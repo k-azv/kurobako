@@ -620,6 +620,7 @@ function TextEditorSurface({
     body.addEventListener("keydown", handleKeyDown);
     return () => body.removeEventListener("keydown", handleKeyDown);
   }, [compositionRef, editor]);
+  const backdropFilter = surfaceMotion.backdropDuration === 0 ? "none" : "blur(var(--blur-scrim))";
   return (
     <TooltipProvider delay={280} closeDelay={80}>
       <motion.div
@@ -628,7 +629,11 @@ function TextEditorSurface({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: surfaceMotion.backdropDuration, ease: EDITOR_WINDOW_EASE }}
-        style={{ pointerEvents: isPresent ? "auto" : "none" }}
+        style={{
+          pointerEvents: isPresent ? "auto" : "none",
+          backdropFilter,
+          WebkitBackdropFilter: backdropFilter,
+        }}
         onPointerDown={closeEditor}
       >
         <motion.section

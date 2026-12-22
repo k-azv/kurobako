@@ -622,7 +622,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
       noticeElement = (
         <button
           type="button"
-          className="ui-feedback-toast ui-surface-hud pointer-events-auto max-w-[min(560px,100%)] cursor-pointer rounded-md border border-status-done/30 bg-elevated px-3.5 py-2 text-xs font-medium text-ink-primary transition-[background-color,border-color,color,transform] duration-150 ease-optical hover:border-rim-focused hover:bg-well active:scale-[0.99] motion-reduce:transition-none"
+          className="ui-feedback-toast ui-surface-hud pointer-events-auto max-w-[min(560px,100%)] cursor-pointer rounded-md border border-status-done/30 bg-glass-hud px-3.5 py-2 text-xs font-medium text-ink-primary transition-[background-color,border-color,color,transform] duration-150 ease-optical hover:border-rim-focused hover:bg-well active:scale-[0.99] motion-reduce:transition-none"
           data-testid="canvas-notice"
           onClick={activateNotice}
         >
@@ -634,7 +634,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
         <Surface
           variant="hud"
           radius="md"
-          className="ui-feedback-toast pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-elevated px-3.5 py-2 text-xs font-medium text-ink-primary"
+          className="ui-feedback-toast pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-glass-hud px-3.5 py-2 text-xs font-medium text-ink-primary"
           role="status"
           data-testid="canvas-notice"
         >

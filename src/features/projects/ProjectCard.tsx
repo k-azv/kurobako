@@ -260,6 +260,10 @@ export function ProjectCard({
       {opening ? (
         <span
           className="absolute inset-0 z-[3] grid place-items-center bg-canvas/72 text-ink-primary"
+          style={{
+            backdropFilter: "blur(var(--blur-subtle))",
+            WebkitBackdropFilter: "blur(var(--blur-subtle))",
+          }}
           aria-hidden="true"
         >
           <LoaderCircle className="spin" size={18} />

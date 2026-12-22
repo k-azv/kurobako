@@ -52,10 +52,10 @@
 
 .ui-dialog-backdrop.is-dragging-out,
 body.library-dragging .ui-dialog-backdrop {
-  background: color-mix(in srgb, var(--surface-canvas) 16%, transparent);
+  background: color-mix(in srgb, var(--surface-canvas) 14%, transparent);
   opacity: 1;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  backdrop-filter: blur(var(--blur-subtle));
+  -webkit-backdrop-filter: blur(var(--blur-subtle));
   transition:
     background-color var(--motion-fast) var(--motion-ease-optical),
     opacity var(--motion-fast) var(--motion-ease-optical);

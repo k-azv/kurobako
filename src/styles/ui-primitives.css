@@ -234,11 +234,13 @@
     padding: 6px 9px;
     border: 1px solid var(--rim-focused);
     border-radius: var(--corner-sm);
-    background: var(--surface-elevated);
+    background: var(--surface-glass-menu);
     box-shadow: var(--elevation-hud-pill);
     color: var(--ink-primary);
     font-size: var(--type-sm);
     line-height: 1.45;
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
     transform-origin: var(--transform-origin);
     transition:
       opacity var(--motion-micro) var(--motion-ease-optical),
@@ -266,19 +268,21 @@
     transform: translateX(-3px) scale(0.98);
   }
 
-  /* 嵌套弹窗与父弹窗的 Backdrop/Viewport 共用同一 z-index，靠 DOM 顺序叠放；全站禁止模态全屏 blur */
+  /* 嵌套弹窗与父弹窗共用同一 z-index 靠 DOM 顺序叠放；二层遮罩显式禁模糊以避免全屏双模糊重算 */
   .ui-dialog-backdrop {
     position: fixed;
     z-index: 90;
     inset: 0;
     background: var(--surface-scrim);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    backdrop-filter: blur(var(--blur-scrim));
+    -webkit-backdrop-filter: blur(var(--blur-scrim));
     transition: opacity var(--motion-micro) var(--motion-ease-optical);
   }
 
   .ui-dialog-backdrop ~ .ui-dialog-backdrop {
     background: var(--surface-scrim-nested);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   .ui-dialog-viewport {
@@ -413,6 +417,8 @@
     box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
     transform-origin: var(--transform-origin);
     transition:
       opacity var(--motion-fast) var(--motion-ease-optical),
@@ -509,6 +515,8 @@
     box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
     transform-origin: var(--transform-origin);
     transition:
       opacity var(--motion-fast) var(--motion-ease-optical),
@@ -592,6 +600,8 @@
     box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
     transform-origin: var(--transform-origin);
     transition:
       opacity var(--motion-fast) var(--motion-ease-optical),
@@ -807,6 +817,8 @@
     box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
     transform-origin: var(--transform-origin);
     transition:
       opacity var(--motion-fast) var(--motion-ease-optical),
@@ -1312,6 +1324,8 @@
     box-shadow: var(--elevation-hud-pill);
     color: var(--ink-secondary);
     cursor: pointer;
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
     transition:
       background-color var(--motion-fast) var(--motion-ease-optical),
       color var(--motion-fast) var(--motion-ease-optical),
@@ -1332,8 +1346,10 @@
   .volume-popover--vertical {
     border: 1px solid var(--rim-resting);
     border-radius: var(--corner-pill);
-    background: var(--surface-elevated);
+    background: var(--surface-glass-popover);
     box-shadow: var(--elevation-hud-pill);
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
   }
 
   .volume-popover--horizontal {
@@ -1501,12 +1517,18 @@
   /* WebKitGTK HiDPI 拖拽合成对多层阴影敏感，常驻 HUD 浮层收拢为紧凑阴影 + 1px 顶边微高光 */
   .ui-surface-hud {
     border: 1px solid var(--rim-resting);
+    background: var(--surface-glass-hud);
     box-shadow: var(--elevation-hud-pill);
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
   }
 
   .ui-surface-hud--focused {
     border: 1px solid var(--rim-focused);
+    background: var(--surface-glass-hud);
     box-shadow: var(--elevation-hud-pill);
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
   }
 
   .ui-feedback-toast {
@@ -1517,6 +1539,118 @@
     @starting-style {
       opacity: 1;
       transform: translateY(6px);
+    }
+  }
+
+  .viewer-stage-chrome {
+    opacity: 0;
+    transform: translateY(-4px);
+    transition:
+      opacity var(--motion-normal) var(--motion-ease-optical) 180ms,
+      transform var(--motion-normal) var(--motion-ease-optical) 180ms;
+  }
+
+  .media-viewer[data-chrome-visible="true"] .viewer-stage-chrome,
+  .media-viewer:hover .viewer-stage-chrome,
+  .media-viewer:focus-within .viewer-stage-chrome,
+  .viewer-stage-chrome:hover,
+  .viewer-stage-chrome:focus-within {
+    opacity: 1;
+    transform: translateY(0);
+    transition-duration: var(--motion-fast);
+    transition-delay: 0ms;
+  }
+
+  @media (hover: none) {
+    .viewer-stage-chrome {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .viewer-stage-orb {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--rim-focused);
+    border-radius: var(--corner-pill);
+    background: var(--surface-media-overlay);
+    box-shadow: var(--elevation-hud-pill);
+    color: var(--ink-primary);
+    cursor: pointer;
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
+    transition:
+      background-color var(--motion-fast) var(--motion-ease-optical),
+      border-color var(--motion-fast) var(--motion-ease-optical),
+      color var(--motion-fast) var(--motion-ease-optical),
+      transform var(--motion-micro) var(--motion-ease-optical);
+  }
+
+  .viewer-stage-orb:hover:not(:disabled) {
+    border-color: var(--border-emphasis);
+    background: var(--surface-glass-menu);
+  }
+
+  .viewer-stage-orb:active:not(:disabled) {
+    transform: scale(0.94);
+  }
+
+  .viewer-stage-orb:disabled {
+    cursor: wait;
+    opacity: 0.55;
+  }
+
+  .viewer-stage-orb[aria-pressed="true"] {
+    border-color: var(--accent-primary);
+    background: var(--accent-primary);
+    color: var(--ink-inverse);
+  }
+
+  .viewer-stage-orb[aria-pressed="true"]:hover:not(:disabled) {
+    border-color: var(--accent-primary-hover);
+    background: var(--accent-primary-hover);
+  }
+
+  .viewer-video-bar {
+    border: 1px solid var(--rim-resting);
+    border-radius: var(--corner-pill);
+    background: var(--surface-media-overlay);
+    box-shadow: var(--elevation-hud-pill);
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
+    transition:
+      opacity var(--motion-normal) var(--motion-ease-optical),
+      transform var(--motion-normal) var(--motion-ease-optical);
+  }
+
+  .media-viewer[data-chrome-visible="false"]:not(:hover):not(:focus-within)
+    .viewer-video-bar[data-playing="true"] {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  @media (hover: none) {
+    .media-viewer[data-chrome-visible="false"] .viewer-video-bar[data-playing="true"] {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .viewer-inspector {
+    background: var(--surface-glass-panel);
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
+    transition:
+      opacity var(--motion-normal) var(--motion-ease-optical),
+      transform var(--motion-normal) var(--motion-ease-optical);
+
+    @starting-style {
+      opacity: 0;
+      transform: translateX(12px);
     }
   }
 }

@@ -778,7 +778,7 @@ ${prepareCssForTestDom(compiled)}
     host.appendChild(probe);
     document.body.appendChild(host);
 
-    expect(getComputedStyle(probe).backgroundColor).toBe("#090a0d");
+    expect(getComputedStyle(probe).backgroundColor).toBe("#08090c");
     expect(getComputedStyle(probe).color).toBe("#f4f6fa");
     expect(getComputedStyle(probe).borderRadius).toBe("8px");
 

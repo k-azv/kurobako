@@ -3,67 +3,67 @@
   font-family: var(--type-sans);
   font-synthesis: none;
 
-  /* 中性炭黑石板灰 5 级不透明表面阶梯（饱和度 ≤ 13%，HUD/浮层零透底） */
-  --surface-canvas: #090a0d;
-  --surface-sunken: #101216;
-  --surface-base: #15181f;
-  --surface-panel: #1b1f28;
-  --surface-elevated: #222732;
-  --surface-well: #2a303d;
-  --surface-glass-hud: var(--surface-elevated);
-  --surface-glass-popover: var(--surface-elevated);
-  --surface-glass-menu: var(--surface-elevated);
-  --surface-glass-panel: var(--surface-panel);
-  --surface-media-overlay: rgba(9, 10, 13, 0.92);
-  --surface-input: rgba(6, 7, 10, 0.42);
-  --surface-input-hover: rgba(6, 7, 10, 0.54);
-  --surface-scrim: rgba(6, 7, 10, 0.78);
-  --surface-scrim-nested: rgba(6, 7, 10, 0.56);
-  --surface-disabled: rgba(255, 255, 255, 0.06);
+  /* 极深冷黑暗房表面明度阶梯（还原 a90738c0）+ 真毛玻璃透光基底 */
+  --surface-canvas: #08090c;
+  --surface-sunken: #0d0f14;
+  --surface-base: #101319;
+  --surface-panel: #12151c;
+  --surface-elevated: #14171f;
+  --surface-well: #1b202b;
+  --surface-glass-hud: rgba(14, 17, 23, 0.78);
+  --surface-glass-panel: rgba(16, 19, 26, 0.78);
+  --surface-glass-popover: rgba(16, 19, 26, 0.84);
+  --surface-glass-menu: rgba(16, 19, 26, 0.86);
+  --surface-media-overlay: rgba(10, 12, 16, 0.74);
+  --surface-input: rgba(0, 0, 0, 0.36);
+  --surface-input-hover: rgba(0, 0, 0, 0.48);
+  --surface-scrim: rgba(0, 0, 0, 0.72);
+  --surface-scrim-nested: rgba(0, 0, 0, 0.46);
+  --surface-disabled: rgba(255, 255, 255, 0.055);
 
-  /* 文字与主强调 */
+  /* 文字与主强调（极深暗底对比度校核） */
   --ink-primary: #f4f6fa;
-  --ink-secondary: #9ba3b2;
-  --ink-muted: #7f8899;
-  --ink-inverse: #090a0d;
+  --ink-secondary: #949cab;
+  --ink-muted: #7c8596;
+  --ink-inverse: #08090c;
   --ink-on-strong: #ffffff;
-  --ink-disabled: rgba(244, 246, 250, 0.34);
-  --accent-primary: #f4f6fa;
+  --ink-disabled: rgba(244, 246, 250, 0.36);
+  --accent-primary: #f8fafc;
   --accent-primary-hover: #ffffff;
 
   /* 交互透明阶梯 */
   --interactive-subtle: rgba(255, 255, 255, 0.04);
   --interactive-rest: rgba(255, 255, 255, 0.06);
-  --interactive-hover: rgba(255, 255, 255, 0.09);
-  --interactive-active: rgba(255, 255, 255, 0.13);
-  --interactive-strong: rgba(255, 255, 255, 0.18);
+  --interactive-hover: rgba(255, 255, 255, 0.085);
+  --interactive-active: rgba(255, 255, 255, 0.125);
+  --interactive-strong: rgba(255, 255, 255, 0.165);
 
-  /* 边框、1px 顶边微高光与画布线 */
+  /* 边框、1px 光学顶边微高光与画布线 */
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
   --border-emphasis: rgba(255, 255, 255, 0.24);
   --border-disabled: rgba(255, 255, 255, 0.08);
-  --border-handle: rgba(244, 246, 250, 0.54);
+  --border-handle: rgba(244, 246, 250, 0.52);
   --rim-resting: rgba(255, 255, 255, 0.09);
-  --rim-highlight: rgba(255, 255, 255, 0.11);
-  --rim-focused: rgba(255, 255, 255, 0.22);
-  --rim-snap: rgba(244, 246, 250, 0.48);
-  --canvas-dot: rgba(255, 255, 255, 0.09);
-  --canvas-edge: rgba(244, 246, 250, 0.32);
-  --canvas-edge-hover: rgba(244, 246, 250, 0.6);
-  --canvas-edge-selected: rgba(244, 246, 250, 0.88);
-  --canvas-connection: rgba(244, 246, 250, 0.62);
-  --canvas-selection-bg: rgba(244, 246, 250, 0.05);
-  --canvas-selection-border: rgba(244, 246, 250, 0.28);
+  --rim-highlight: rgba(255, 255, 255, 0.13);
+  --rim-focused: rgba(255, 255, 255, 0.2);
+  --rim-snap: rgba(244, 246, 250, 0.44);
+  --canvas-dot: rgba(255, 255, 255, 0.065);
+  --canvas-edge: rgba(244, 246, 250, 0.28);
+  --canvas-edge-hover: rgba(244, 246, 250, 0.54);
+  --canvas-edge-selected: rgba(244, 246, 250, 0.84);
+  --canvas-connection: rgba(244, 246, 250, 0.58);
+  --canvas-selection-bg: rgba(244, 246, 250, 0.04);
+  --canvas-selection-border: rgba(244, 246, 250, 0.24);
   --selection-bg: rgba(244, 246, 250, 0.2);
 
-  /* 状态色（克制高对比语义阶梯） */
-  --status-done: #8fc4ab;
+  /* 状态色（还原 a90738c0 与 DESIGN.md 暗房高对比色值） */
+  --status-done: #93c4ae;
   --status-running: #f4f6fa;
-  --status-failed: #f3a6a6;
-  --status-warning: #d4aa72;
-  --status-danger-strong: #a33232;
-  --status-danger-strong-hover: #8c2929;
+  --status-failed: #e59494;
+  --status-warning: #d8b07a;
+  --status-danger-strong: #b91c1c;
+  --status-danger-strong-hover: #991b1b;
   --status-done-soft: color-mix(in srgb, var(--status-done) 12%, transparent);
   --status-failed-soft: color-mix(in srgb, var(--status-failed) 12%, transparent);
   --status-failed-soft-strong: color-mix(in srgb, var(--status-failed) 18%, transparent);
@@ -76,7 +76,7 @@
   --focus-ring: rgba(244, 246, 250, 0.56);
   --focus-media-ring: rgba(244, 246, 250, 0.92);
   --focus-media-backdrop: rgba(8, 9, 12, 0.85);
-  --wave-unplayed: #4a505e;
+  --wave-unplayed: #4a4f5a;
   --wave-played: #f4f6fa;
 
   /* 连续同心圆角阶梯 */
@@ -97,23 +97,24 @@
   --elevation-aperture-resting: none;
   --elevation-aperture-hover: none;
   --elevation-aperture-focused: 0 0 0 1px rgba(8, 9, 12, 0.92), 0 0 0 2.5px var(--focus-media-ring);
+  /* 阴影（保留零光晕双层节点选中环 + 1px 玻璃顶边微高光） */
   --elevation-floating-composer:
-    0 12px 30px rgba(0, 0, 0, 0.56), inset 0 1px 0 0 var(--rim-highlight);
-  --elevation-hud-pill: 0 6px 16px rgba(0, 0, 0, 0.4);
-  --elevation-card-sm: 0 4px 12px rgba(0, 0, 0, 0.34), inset 0 0 0 1px var(--rim-resting);
+    0 20px 52px rgba(0, 0, 0, 0.72), inset 0 1px 0 0 var(--rim-highlight);
+  --elevation-hud-pill: 0 8px 24px rgba(0, 0, 0, 0.52), inset 0 1px 0 0 var(--rim-highlight);
+  --elevation-card-sm: 0 6px 18px rgba(0, 0, 0, 0.48), inset 0 1px 0 0 var(--rim-resting);
   --elevation-thumb: 0 1px 2px rgba(0, 0, 0, 0.4);
 
-  /* 思考力度控件 Token（中性炭黑石板灰对齐，待 Phase 3 迁回 configuration 层） */
-  --effort-dot-bg: #2a303d;
+  /* 思考力度控件 Token（对齐 #08090c 暗房） */
+  --effort-dot-bg: #2b313f;
   --effort-dot-border: rgba(244, 246, 250, 0.24);
   --elevation-effort-thumb: 0 0 0 1px rgba(244, 246, 250, 0.32), 0 2px 4px rgba(0, 0, 0, 0.5);
   --elevation-effort-thumb-off: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 2px 4px rgba(0, 0, 0, 0.5);
   --elevation-effort-thumb-locked: 0 0 0 1px color-mix(in srgb, var(--ink-primary) 18%, transparent);
   --elevation-effort-thumb-locked-off: 0 0 0 1px
     color-mix(in srgb, var(--ink-primary) 14%, transparent);
-  --effort-pill-bg: rgba(255, 255, 255, 0.03);
+  --effort-pill-bg: rgba(255, 255, 255, 0.025);
   --effort-pill-border: rgba(255, 255, 255, 0.08);
-  --effort-pill-ink: #7f8899;
+  --effort-pill-ink: #7c8596;
   --effort-pill-hover-bg: rgba(255, 255, 255, 0.06);
   --effort-pill-hover-border: rgba(255, 255, 255, 0.16);
   --effort-pill-active-bg: rgba(244, 246, 250, 0.13);
@@ -122,10 +123,10 @@
   --effort-pill-active-hover-border: rgba(244, 246, 250, 0.44);
   --elevation-effort-pill-active: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 
-  /* 保留模糊 Token 供门禁与兼容引用；全站模态与浮层已禁用 backdrop-filter */
-  --blur-subtle: 2px;
+  /* 模糊 Token（严格保留 check-style-gates.mjs 白名单 3 档变量名） */
+  --blur-subtle: 4px;
   --blur-scrim: 8px;
-  --blur-panel: 12px;
+  --blur-panel: 16px;
 
   /* 统一 3 档动效时长 Token */
   --motion-ease-optical: cubic-bezier(0.22, 1, 0.36, 1);

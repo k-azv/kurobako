@@ -407,7 +407,7 @@ function ProjectHomeContent({
 
         {duplicateToast ? (
           <div
-            className="ui-feedback-toast fixed bottom-5 left-1/2 z-50 flex w-max max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-md border border-border-subtle bg-elevated py-2 pr-2 pl-3 text-xs font-medium text-ink-primary shadow-hud-pill"
+            className="ui-feedback-toast ui-surface-hud fixed bottom-5 left-1/2 z-50 flex w-max max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-md border border-rim-resting bg-glass-hud py-2 pr-2 pl-3 text-xs font-medium text-ink-primary shadow-hud-pill"
             data-testid="project-duplicate-toast"
             role="status"
             aria-live="polite"

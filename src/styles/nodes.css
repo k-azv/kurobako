@@ -145,6 +145,11 @@
   display: none;
 }
 
+.version-strip {
+  backdrop-filter: blur(var(--blur-panel));
+  -webkit-backdrop-filter: blur(var(--blur-panel));
+}
+
 /* 展开飞行阶段隐藏真实卡片上的悬停动作键，交接后再沿既有 160ms transition-opacity 平滑淡入，避免 0ms 硬弹 */
 .version-strip[data-transitioning="true"] .version-delete,
 .version-strip[data-transitioning="true"] .version-apply {
@@ -166,6 +171,8 @@
 }
 
 .audio-version-drawer {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   animation: audioDrawerIn var(--motion-normal) var(--motion-ease-optical);
 }
 .audio-version-drawer-exit {
