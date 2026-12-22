@@ -357,16 +357,18 @@ function MetadataPanelContent({
     }
   };
 
-  const copyPrompt = () =>
-    metadata
-      ? copyToClipboard(
-          archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs),
-          setPromptCopyState,
-        )
-      : Promise.resolve();
+  const copyPrompt = async () => {
+    if (!metadata) return;
+    await copyToClipboard(
+      archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs),
+      setPromptCopyState,
+    );
+  };
 
-  const copyRawJSON = () =>
-    metadata ? copyToClipboard(metadata.params_json, setCopyState) : Promise.resolve();
+  const copyRawJSON = async () => {
+    if (!metadata) return;
+    await copyToClipboard(metadata.params_json, setCopyState);
+  };
 
   const applyFeedback = applyControl?.feedback ?? "";
   const applyFailed = applyControl?.failed ?? false;

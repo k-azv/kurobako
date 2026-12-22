@@ -290,63 +290,73 @@ describe("UI primitives", () => {
     ).toBeTruthy();
   });
 
-  test("Dialog sizes, DialogHeader close button, segmented TabsList, and trigger shapes expose expected classes", async () => {
+  test("Dialog size variants, DialogHeader close button, and segmented TabsList expose expected classes", async () => {
     const view = await render(
       <div>
-        {(["compact", "wide", "stage"] as const).map((size) => (
-          <Dialog key={size} open>
-            <DialogContent size={size} data-testid={`dialog-${size}`}>
-              {size === "compact" ? (
-                <DialogHeader closeLabel="关闭">
-                  <DialogTitle>{size}</DialogTitle>
-                </DialogHeader>
-              ) : (
-                <DialogTitle>{size}</DialogTitle>
-              )}
-            </DialogContent>
-          </Dialog>
-        ))}
+        <Dialog open>
+          <DialogContent size="compact" data-testid="dialog-compact">
+            <DialogHeader closeLabel="关闭">
+              <DialogTitle>Compact</DialogTitle>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>
+        <Dialog open>
+          <DialogContent size="wide" data-testid="dialog-wide">
+            <DialogTitle>Wide</DialogTitle>
+          </DialogContent>
+        </Dialog>
+        <Dialog open>
+          <DialogContent size="stage" data-testid="dialog-stage">
+            <DialogTitle>Stage</DialogTitle>
+          </DialogContent>
+        </Dialog>
         <Tabs defaultValue="a">
           <TabsList variant="segmented" data-testid="tabs-segmented">
             <TabsTab value="a">A</TabsTab>
             <TabsTab value="b">B</TabsTab>
           </TabsList>
         </Tabs>
-        {(["rect", "pill"] as const).map((shape) => (
-          <div key={shape}>
-            <Select defaultValue="a">
-              <SelectTrigger
-                shape={shape === "pill" ? "pill" : undefined}
-                data-testid={`select-${shape}`}
-              >
-                A
-              </SelectTrigger>
-            </Select>
-            <ComboboxRoot>
-              <ComboboxTrigger
-                shape={shape === "pill" ? "pill" : undefined}
-                data-testid={`combobox-${shape}`}
-              >
-                B
-              </ComboboxTrigger>
-            </ComboboxRoot>
-          </div>
-        ))}
       </div>,
     );
 
-    for (const size of ["compact", "wide", "stage"]) {
-      expect(view.byTestID(`dialog-${size}`).className).toContain(`ui-dialog--${size}`);
-    }
+    expect(view.byTestID("dialog-compact").className).toContain("ui-dialog--compact");
+    expect(view.byTestID("dialog-wide").className).toContain("ui-dialog--wide");
+    expect(view.byTestID("dialog-stage").className).toContain("ui-dialog--stage");
     expect(view.byRole("button", "关闭").className).toContain("ui-dialog-close");
     expect(view.byTestID("tabs-segmented").className).toContain("ui-tabs-list--segmented");
+  });
 
-    for (const kind of ["select", "combobox"]) {
-      expect(view.byTestID(`${kind}-rect`).className).toContain(`ui-${kind}-trigger`);
-      expect(view.byTestID(`${kind}-rect`).className).not.toContain(`ui-${kind}-trigger--pill`);
-      expect(view.byTestID(`${kind}-pill`).className).toContain(`ui-${kind}-trigger`);
-      expect(view.byTestID(`${kind}-pill`).className).toContain(`ui-${kind}-trigger--pill`);
-    }
+  test("SelectTrigger and ComboboxTrigger default to rect shape and opt into pill modifier", async () => {
+    const view = await render(
+      <div>
+        <Select defaultValue="a">
+          <SelectTrigger data-testid="select-rect">A</SelectTrigger>
+        </Select>
+        <Select defaultValue="a">
+          <SelectTrigger shape="pill" data-testid="select-pill">
+            A
+          </SelectTrigger>
+        </Select>
+        <ComboboxRoot>
+          <ComboboxTrigger data-testid="combobox-rect">B</ComboboxTrigger>
+        </ComboboxRoot>
+        <ComboboxRoot>
+          <ComboboxTrigger shape="pill" data-testid="combobox-pill">
+            B
+          </ComboboxTrigger>
+        </ComboboxRoot>
+      </div>,
+    );
+
+    expect(view.byTestID("select-rect").className).toContain("ui-select-trigger");
+    expect(view.byTestID("select-rect").className).not.toContain("ui-select-trigger--pill");
+    expect(view.byTestID("select-pill").className).toContain("ui-select-trigger");
+    expect(view.byTestID("select-pill").className).toContain("ui-select-trigger--pill");
+
+    expect(view.byTestID("combobox-rect").className).toContain("ui-combobox-trigger");
+    expect(view.byTestID("combobox-rect").className).not.toContain("ui-combobox-trigger--pill");
+    expect(view.byTestID("combobox-pill").className).toContain("ui-combobox-trigger");
+    expect(view.byTestID("combobox-pill").className).toContain("ui-combobox-trigger--pill");
   });
 
   test("Ellipsis stays static on button hover by default instead of playing the loading-like dot animation", async () => {

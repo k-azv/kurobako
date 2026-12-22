@@ -14,7 +14,8 @@ export type DialogContentProps = Omit<
   className?: string;
   backdropClassName?: string;
   viewportClassName?: string;
-  onEscapeDismiss?: (() => void) | null;
+  onEscapeDismiss?: () => void;
+  disableEscapeDismiss?: boolean;
   children?: ReactNode;
 };
 
@@ -24,12 +25,17 @@ export const DialogClose = DialogPrimitive.Close;
 export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;
 
+export interface DialogCloseButtonProps extends Omit<
+  ComponentProps<typeof DialogPrimitive.Close>,
+  "className" | "children"
+> {
+  className?: string;
+}
+
 export function DialogCloseButton({
   className,
   ...props
-}: Omit<ComponentProps<typeof DialogPrimitive.Close>, "className" | "children"> & {
-  className?: string;
-}): React.JSX.Element {
+}: DialogCloseButtonProps): React.JSX.Element {
   return (
     <DialogPrimitive.Close {...props} className={cn("ui-dialog-close", className)}>
       <XIcon size={15} aria-hidden="true" />
@@ -52,23 +58,27 @@ export function DialogHeader({
   onClose,
   children,
 }: DialogHeaderProps): React.JSX.Element {
+  let closeControl: ReactNode = null;
+  if (closeLabel && onClose) {
+    closeControl = (
+      <button
+        type="button"
+        className="ui-dialog-close"
+        aria-label={closeLabel}
+        disabled={closeDisabled}
+        onClick={onClose}
+      >
+        <XIcon size={15} aria-hidden="true" />
+      </button>
+    );
+  } else if (closeLabel) {
+    closeControl = <DialogCloseButton aria-label={closeLabel} disabled={closeDisabled} />;
+  }
+
   return (
     <header className={cn("ui-dialog-header", className)}>
       <div className="min-w-0 flex-1">{children}</div>
-      {closeLabel && onClose ? (
-        <button
-          type="button"
-          className="ui-dialog-close"
-          aria-label={closeLabel}
-          disabled={closeDisabled}
-          onClick={onClose}
-        >
-          <XIcon size={15} aria-hidden="true" />
-        </button>
-      ) : null}
-      {closeLabel && !onClose ? (
-        <DialogCloseButton aria-label={closeLabel} disabled={closeDisabled} />
-      ) : null}
+      {closeControl}
     </header>
   );
 }
@@ -79,6 +89,7 @@ export function DialogContent({
   backdropClassName,
   viewportClassName,
   onEscapeDismiss,
+  disableEscapeDismiss = false,
   onKeyDown,
   ...props
 }: DialogContentProps): React.JSX.Element {
@@ -95,14 +106,16 @@ export function DialogContent({
           onKeyDown={(event) => {
             onKeyDown?.(event);
             if (
-              onEscapeDismiss !== undefined &&
+              (disableEscapeDismiss || onEscapeDismiss) &&
               event.key === "Escape" &&
               !event.defaultPrevented &&
               !isImeComposingKeyEvent(event.nativeEvent, null)
             ) {
               event.preventDefault();
               event.stopPropagation();
-              onEscapeDismiss?.();
+              if (!disableEscapeDismiss) {
+                onEscapeDismiss?.();
+              }
               return;
             }
             event.stopPropagation();

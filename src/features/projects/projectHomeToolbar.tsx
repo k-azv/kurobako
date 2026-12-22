@@ -73,7 +73,7 @@ export function renderProjectCreateDialog({
       <DialogContent
         size="compact"
         data-testid="create-project-dialog"
-        onEscapeDismiss={creating ? null : undefined}
+        disableEscapeDismiss={creating}
       >
         <form className="grid gap-3.5" onSubmit={createProject}>
           <DialogHeader

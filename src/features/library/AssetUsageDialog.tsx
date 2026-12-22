@@ -682,7 +682,8 @@ export function LibraryDeleteDialog({
         size="compact"
         className="flex flex-col gap-3.5"
         data-testid="library-delete-dialog"
-        onEscapeDismiss={deleting ? null : onCancel}
+        disableEscapeDismiss={deleting}
+        onEscapeDismiss={onCancel}
       >
         <DialogHeader
           closeLabel={messages.libraryDeleteCloseAriaLabel()}

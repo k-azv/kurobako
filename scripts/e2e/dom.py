@@ -723,10 +723,15 @@ def read_tooltip(automation: Automation, selector: str, label: str, *, expected:
     sel = json.dumps(selector)
     automation.eval(
         f"const el=document.querySelector({sel});if(!el)throw new Error('missing '+{sel});"
-        "const r=el.getBoundingClientRect();"
-        "const opts={bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'};"
-        "for(const [t,b] of [['pointerover',true],['mouseover',true],['pointerenter',false],['mouseenter',false],['pointermove',true],['mousemove',true]])"
-        "el.dispatchEvent(new (t.startsWith('pointer')?PointerEvent:MouseEvent)(t,{...opts,bubbles:b}));return true;"
+        "const rect=el.getBoundingClientRect();"
+        "const base={cancelable:true,view:window,clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2,pointerType:'mouse'};"
+        "el.dispatchEvent(new PointerEvent('pointerover',{...base,bubbles:true}));"
+        "el.dispatchEvent(new MouseEvent('mouseover',{...base,bubbles:true}));"
+        "el.dispatchEvent(new PointerEvent('pointerenter',{...base,bubbles:false}));"
+        "el.dispatchEvent(new MouseEvent('mouseenter',{...base,bubbles:false}));"
+        "el.dispatchEvent(new PointerEvent('pointermove',{...base,bubbles:true}));"
+        "el.dispatchEvent(new MouseEvent('mousemove',{...base,bubbles:true}));"
+        "return true;"
     )
     cond = (
         f"const ts=document.querySelectorAll('.ui-tooltip-popup');return ts.length>0&&ts[ts.length-1].textContent.trim()==={json.dumps(expected)};"
@@ -738,9 +743,15 @@ def read_tooltip(automation: Automation, selector: str, label: str, *, expected:
         "const ts=document.querySelectorAll('.ui-tooltip-popup');return ts[ts.length-1]?.textContent??'';"
     )
     automation.eval(
-        f"const el=document.querySelector({sel}),opts={{bubbles:true,cancelable:true,view:window,pointerType:'mouse'}};"
-        "if(el)for(const [t,b] of [['pointerout',true],['mouseout',true],['pointerleave',false],['mouseleave',false]])"
-        "el.dispatchEvent(new (t.startsWith('pointer')?PointerEvent:MouseEvent)(t,{...opts,bubbles:b}));return true;"
+        f"const el=document.querySelector({sel});"
+        "if(el){"
+        "const base={cancelable:true,view:window,pointerType:'mouse'};"
+        "el.dispatchEvent(new PointerEvent('pointerout',{...base,bubbles:true}));"
+        "el.dispatchEvent(new MouseEvent('mouseout',{...base,bubbles:true}));"
+        "el.dispatchEvent(new PointerEvent('pointerleave',{...base,bubbles:false}));"
+        "el.dispatchEvent(new MouseEvent('mouseleave',{...base,bubbles:false}));"
+        "}"
+        "return true;"
     )
     wait_for(
         automation,

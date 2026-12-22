@@ -625,7 +625,8 @@ export function FolderMoveDialog({
         size="compact"
         className="flex flex-col gap-3.5"
         data-testid="library-move-dialog"
-        onEscapeDismiss={busy ? null : () => onOpenChange(false)}
+        disableEscapeDismiss={busy}
+        onEscapeDismiss={() => onOpenChange(false)}
       >
         <DialogHeader
           closeLabel={messages.libraryMoveDialogCloseAriaLabel()}

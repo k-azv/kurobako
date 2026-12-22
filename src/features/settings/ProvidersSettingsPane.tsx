@@ -853,7 +853,8 @@ export function ProvidersSettingsPane({
         <DialogContent
           size="compact"
           data-testid="providers-delete-confirm"
-          onEscapeDismiss={busy ? null : () => setDeleteConfirmOpen(false)}
+          disableEscapeDismiss={busy}
+          onEscapeDismiss={() => setDeleteConfirmOpen(false)}
         >
           <DangerDialogLead
             title={messages.providersDeleteConfirmTitle()}
