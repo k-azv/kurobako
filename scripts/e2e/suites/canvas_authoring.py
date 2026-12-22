@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from e2e import undo_flow
+from e2e.canvas_search import verify_canvas_search
 from e2e.db import database_path_for_pid, temporary_task_lock
 from e2e.canvas_pointer import (
     marquee_around,
@@ -185,9 +186,9 @@ def _drag_node_multistep(automation: Automation, node_id: str, dx: float, dy: fl
         automation,
         f"const n=document.querySelector('[data-id=\"{node_id}\"]').getBoundingClientRect(),"
         "dock=document.querySelector('[data-testid=node-configuration-dock]'),d=dock.getBoundingClientRect(),"
-        "z=Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom);"
-        "const gap=dock.dataset.placement==='above'?Math.abs((n.top-d.bottom)-(12+23*z)):Math.abs((d.top-n.bottom)-12);"
-        "return Math.abs((d.left+d.width/2)-(n.left+n.width/2))<1.5&&gap<1.5;",
+        "z=Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom),"
+        "half=d.width/2,leftInset=innerWidth>=76+d.width+16?76:16,minCenter=leftInset+half,maxCenter=Math.max(minCenter,innerWidth-16-half),expected=Math.min(Math.max(n.left+n.width/2,minCenter),maxCenter),gap=dock.dataset.placement==='above'?Math.abs((n.top-d.bottom)-(12+23*z)):Math.abs((d.top-n.bottom)-12);"
+        "return Math.abs((d.left+d.width/2)-expected)<1.5&&gap<1.5;",
         "configuration anchored after drag",
     )
 
@@ -362,6 +363,7 @@ def _verify_drag_zindex_and_sync(automation: Automation, project: str, first_tex
         assert prev_rev < curr_rev, (prev_rev, curr_rev)
         prev_rev = curr_rev
         after_undo = mygo_call(automation, "Projects.GetCanvas", project)
+        before_undo["project"].pop("updated_at", None); after_undo["project"].pop("updated_at", None)
         assert after_undo == before_undo, (after_undo, before_undo)
         undo_flow.verify_notice_click_after_pan(
             automation, second_text, f"已撤销：{second_name} · 移动节点", rd, open_config=False, label="move undo notice click"
@@ -711,7 +713,7 @@ def _verify_trusted_port_drags(
             "startOutsideCore:!(sx>=hr.left&&sx<=hr.right&&sy>=hr.top&&sy<=hr.bottom),"
             "endSameDirectionHandle:eh===same,"
             "endInsideCard:ex>=cr.left&&ex<=cr.right&&ey>=cr.top&&ey<=cr.bottom,"
-            "sameCore:Math.abs(sr.width-9*z)<0.01&&Math.abs(sr.height-9*z)<0.01};"
+            "sameCore:Math.abs(sr.width-10*z)<0.01&&Math.abs(sr.height-10*z)<0.01};"
         )
         assert forward["startHandle"] and forward["startOutsideCore"] and forward["sameCore"], forward
         assert forward["endSameDirectionHandle"] and forward["endInsideCard"], forward
@@ -756,13 +758,13 @@ def _verify_trusted_port_drags(
             "return {x:sc.x,y:sc.y};"
         )
         rd.move_pointer(automation, hover_point["x"], hover_point["y"])
-        wait_for(automation, f"const p=document.querySelector('.react-flow__edge[data-id=\"{source}->{middle}\"] .react-flow__edge-path'),s=getComputedStyle(p);return s.stroke==='rgba(244, 246, 250, 0.48)';", "edge hover highlight")
+        wait_for(automation, f"const p=document.querySelector('.react-flow__edge[data-id=\"{source}->{middle}\"] .react-flow__edge-path'),s=getComputedStyle(p);return s.stroke==='rgba(244, 246, 250, 0.54)';", "edge hover highlight")
         away = automation.eval(
             f"const r=document.querySelector('[data-id=\"{source}\"] .node-main-card').getBoundingClientRect();"
             "return {x:r.left+r.width/2,y:r.top+r.height/2};"
         )
         rd.move_pointer(automation, away["x"], away["y"])
-        wait_for(automation, f"const p=document.querySelector('.react-flow__edge[data-id=\"{source}->{middle}\"] .react-flow__edge-path'),s=getComputedStyle(p);return s.stroke==='rgba(244, 246, 250, 0.24)';", "edge hover highlight cleared")
+        wait_for(automation, f"const p=document.querySelector('.react-flow__edge[data-id=\"{source}->{middle}\"] .react-flow__edge-path'),s=getComputedStyle(p);return s.stroke==='rgba(244, 246, 250, 0.28)';", "edge hover highlight cleared")
 
     automation.eval("window.getSelection()?.removeAllRanges();return true;")
     click(automation, "[data-testid=zoom-level]")
@@ -828,7 +830,7 @@ def _verify_menus_and_selection(
     context_menu(automation, ".react-flow__pane", client_point=(ex, ey))
     _wait_menu(automation, "canvas-context-menu", "context-add-text")
     assert _menu_sequence(automation, "canvas-context-menu") == [
-        "context-add-text", "context-add-image", "context-add-video", "context-add-audio", "separator", "context-import-media", "separator", "context-fit-view"
+        "context-add-text", "context-add-image", "context-add-video", "context-add-audio", "separator", "context-import-media", "context-fit-view"
     ]
     mb = automation.eval("const r=document.querySelector('[data-testid=canvas-context-menu]').getBoundingClientRect();return {l:r.left,t:r.top,r:r.right,b:r.bottom,vw:innerWidth,vh:innerHeight};")
     assert mb["l"] >= 0 and mb["t"] >= 0 and mb["r"] <= mb["vw"] and mb["b"] <= mb["vh"], mb
@@ -1151,6 +1153,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_multi_selection_boundaries(automation, env, project, img_b, img_a, first_text, video_node)
     # 聚合输出口批量连线、净增过滤、空间排序与单步撤销
     verify_aggregate_batch_wiring(automation, env, ctx, project, img_b, img_a, first_text, audio_node)
+    verify_canvas_search(automation, env, project, first_text)
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")

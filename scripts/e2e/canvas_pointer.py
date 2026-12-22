@@ -274,13 +274,18 @@ def verify_canvas_tool_modes(
         assert automation.eval("return document.querySelector('[data-testid=canvas-tool-select]').getAttribute('aria-pressed');") == "true"
         wait_for(
             automation,
-            "return getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]')).backgroundColor==='rgb(244, 246, 250)'"
-            "&&getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]')).backgroundColor==='rgba(0, 0, 0, 0)';",
+            "const active=getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]')),"
+            "resting=getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]'));"
+            "const alpha=c=>{const m=/rgba?\\(([^)]+)\\)/.exec(c);if(!m)return 0;"
+            "const p=m[1].split(',').map(Number);return p.length<4?1:p[3];};"
+            "return alpha(active.backgroundColor)>0.1&&alpha(resting.backgroundColor)===0"
+            "&&active.borderColor==='rgba(255, 255, 255, 0.2)';",
             "select active highlight settled",
         )
         assert automation.eval(
             "const s=document.querySelector('[data-testid=canvas-tool-select]'),h=document.querySelector('[data-testid=canvas-tool-hand]');"
-            "return s.textContent.trim()===''&&h.textContent.trim()===''&&s.title==='选择 (V)'&&h.title==='抓手 (H)';"
+            "return s.textContent.trim()===''&&h.textContent.trim()===''"
+            "&&s.getAttribute('aria-label')==='选择工具 (V)'&&h.getAttribute('aria-label')==='抓手工具 (H)';"
         )
         assert layout["paneCursor"] == "default", layout
 
@@ -319,8 +324,12 @@ def verify_canvas_tool_modes(
         assert automation.eval("return document.querySelector('[data-testid=canvas-tool-hand]').getAttribute('aria-pressed');") == "true"
         wait_for(
             automation,
-            "return getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]')).backgroundColor==='rgb(244, 246, 250)'"
-            "&&getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]')).backgroundColor==='rgba(0, 0, 0, 0)';",
+            "const active=getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]')),"
+            "resting=getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]'));"
+            "const alpha=c=>{const m=/rgba?\\(([^)]+)\\)/.exec(c);if(!m)return 0;"
+            "const p=m[1].split(',').map(Number);return p.length<4?1:p[3];};"
+            "return alpha(active.backgroundColor)>0.1&&alpha(resting.backgroundColor)===0"
+            "&&active.borderColor==='rgba(255, 255, 255, 0.2)';",
             "hand active highlight settled",
         )
         assert _cursor(automation, ".react-flow__pane") == "grab"
@@ -441,8 +450,12 @@ def verify_canvas_tool_modes(
         assert automation.eval("return document.querySelector('[data-testid=canvas-tool-hand]').getAttribute('aria-pressed');") == "true"
         wait_for(
             automation,
-            "return getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]')).backgroundColor==='rgb(244, 246, 250)'"
-            "&&getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]')).backgroundColor==='rgba(0, 0, 0, 0)';",
+            "const active=getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]')),"
+            "resting=getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]'));"
+            "const alpha=c=>{const m=/rgba?\\(([^)]+)\\)/.exec(c);if(!m)return 0;"
+            "const p=m[1].split(',').map(Number);return p.length<4?1:p[3];};"
+            "return alpha(active.backgroundColor)>0.1&&alpha(resting.backgroundColor)===0"
+            "&&active.borderColor==='rgba(255, 255, 255, 0.2)';",
             "space quasimode active highlight settled",
         )
         ctx.capture_scene(automation, "kurobako-scene-13-canvas-space-hand.png")

@@ -1,0 +1,304 @@
+"""真实桌面可信键盘验证画布节点搜索：Ctrl+F 首定位、线性过渡缩放恒定、高亮描边与 Escape 交焦"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from typing import Any
+
+from .dom import (
+    add_node,
+    click,
+    close_config,
+    exists,
+    flush_pending,
+    mygo_call,
+    node_context,
+    read_viewport,
+    wait_selector,
+    wait_viewport_stable,
+)
+from .harness import Automation, wait_for
+from .remote_desktop import KEY_ESC, KEY_F, RemoteDesktopSession
+
+
+def _alpha_of(color: str) -> float | None:
+    match = re.search(r"rgba?\(([^)]+)\)", color)
+    if not match:
+        return None
+    parts = [part.strip() for part in match.group(1).split(",")]
+    return 1.0 if len(parts) < 4 else float(parts[3])
+
+
+def _assert_search_outline(style: dict[str, Any], label: str, *, width: str, offset: str, alpha: float) -> None:
+    assert style["outlineStyle"] == "solid", (label, style)
+    assert style["outlineWidth"] == width, (label, style)
+    assert style["outlineOffset"] == offset, (label, style)
+    assert "244, 246, 250" in style["outlineColor"], (label, style)
+    actual_alpha = _alpha_of(style["outlineColor"])
+    assert actual_alpha is not None and abs(actual_alpha - alpha) < 0.03, (label, style)
+
+
+def verify_canvas_search(automation: Automation, env: dict[str, str], project: str, unmatched_node: str) -> None:
+    if exists(automation, "[data-testid=node-configuration-dock]"):
+        close_config(automation)
+    click(automation, "[data-testid=zoom-level]")
+    wait_for(
+        automation,
+        "return Math.abs(Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom)-1)<0.01;",
+        "zoom 100% for canvas search setup",
+    )
+    time.sleep(0.25)
+    flush_pending(automation)
+
+    # 先创建阅读顺序靠右的节点再创建靠左节点，首定位仍应由空间顺序选出左上命中
+    def rename_for_search(nid: str, name: str) -> None:
+        node_context(automation, nid, "node-context-rename")
+        selector = f"[data-testid=node-name-input-floating-{nid}]"
+        wait_selector(automation, selector, f"search node rename input {nid}")
+        automation.eval(
+            f"const i=document.querySelector({json.dumps(selector)});i.focus();"
+            f"Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,{json.dumps(name)});"
+            f"i.dispatchEvent(new InputEvent('input',{{bubbles:true,inputType:'insertText',data:{json.dumps(name)}}}));"
+            "i.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));"
+            f"i.dispatchEvent(new CompositionEvent('compositionend',{{bubbles:true,data:{json.dumps(name)}}}));"
+            "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,bubbles:true,cancelable:true}));return true;"
+        )
+        wait_for(
+            automation,
+            f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(nid)});return n.name==={json.dumps(name)};",
+            f"search node stored name {name}",
+        )
+        wait_for(
+            automation,
+            f"return document.querySelector('[data-testid=node-name-label-floating-{nid}]')?.textContent==={json.dumps(name)};",
+            f"search node rendered name {name}",
+        )
+
+    right_node = add_node(automation, "image")
+    rename_for_search(right_node, "Aurora Shot 2")
+    left_node = add_node(automation, "image")
+    rename_for_search(left_node, "Aurora Shot 1")
+    mygo_call(
+        automation,
+        "Projects.UpdateNodePositions",
+        project,
+        [
+            {"id": left_node, "x": 180, "y": 140, "z_index": 30},
+            {"id": right_node, "x": 620, "y": 148, "z_index": 31},
+        ],
+    )
+    flush_pending(automation)
+    for nid, (pos_x, pos_y) in ((left_node, (180, 140)), (right_node, (620, 148))):
+        wait_for(
+            automation,
+            f"const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-id=\"{nid}\"]')).transform);"
+            f"return Math.abs(m.m41-{pos_x})<0.5&&Math.abs(m.m42-{pos_y})<0.5;",
+            f"search node layout {nid}",
+        )
+
+    click(automation, "[data-testid=zoom-out]")
+    wait_for(
+        automation,
+        "const z=Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom);return z>0.6&&z<0.99;",
+        "non-default zoom for canvas search",
+    )
+    initial_viewport = wait_viewport_stable(automation, "search initial viewport")
+    assert abs(initial_viewport[2] - 1.0) > 0.05, initial_viewport
+    initial_scale = automation.eval(
+        "const vp=document.querySelector('.react-flow__viewport');"
+        "return new DOMMatrixReadOnly(getComputedStyle(vp).transform).a;"
+    )
+    assert abs(initial_scale - initial_viewport[2]) < 0.01, (initial_scale, initial_viewport)
+
+    trigger = automation.eval(
+        "const t=document.querySelector('[data-testid=canvas-search-trigger]'),c=document.querySelector('[data-testid=canvas-view-controls]');"
+        "if(!t||!c)throw new Error('missing search trigger');"
+        "const r=t.getBoundingClientRect(),cr=c.getBoundingClientRect();"
+        "return {aria:t.getAttribute('aria-label')??'',width:r.width,height:r.height,"
+        "inside:r.left>=cr.left&&r.right<=cr.right&&r.top>=cr.top&&r.bottom<=cr.bottom};"
+    )
+    assert trigger["aria"] and trigger["inside"], trigger
+    assert abs(trigger["width"] - 30) < 1.5 and abs(trigger["height"] - 30) < 1.5, trigger
+
+    with RemoteDesktopSession(env) as rd:
+        for _ in range(3):
+            if automation.eval("return document.hasFocus();"):
+                break
+            rd.press_tab()
+            time.sleep(0.2)
+        assert automation.eval("return document.hasFocus();"), "window did not gain keyboard focus"
+        focused_canvas = automation.eval(
+            "const canvas=document.querySelector('.ticket-canvas');canvas.focus();"
+            "window.__searchKeyProbe=[];"
+            "const probe=e=>{if(e.key.toLowerCase()==='f')"
+            "window.__searchKeyProbe.push({key:e.key,ctrl:e.ctrlKey,trusted:e.isTrusted,prevented:e.defaultPrevented});};"
+            "window.addEventListener('keydown',probe,true);"
+            "window.__searchProbeOff=()=>window.removeEventListener('keydown',probe,true);"
+            "return document.activeElement===canvas;"
+        )
+        assert focused_canvas, "canvas did not accept focus before Ctrl+F"
+        rd.press_keycode(KEY_F, ctrl=True)
+        wait_selector(automation, "[data-testid=canvas-search-bar]", "canvas search bar open", visible=True)
+        wait_for(
+            automation,
+            "return document.activeElement===document.querySelector('[data-testid=canvas-search-input]');",
+            "search input focused by Ctrl+F",
+        )
+        probe = automation.eval(
+            "window.__searchProbeOff?.();const entries=window.__searchKeyProbe;"
+            "delete window.__searchProbeOff;delete window.__searchKeyProbe;return entries;"
+        )
+        assert any(
+            entry["key"].lower() == "f" and entry["ctrl"] and entry["trusted"] and entry["prevented"]
+            for entry in probe
+        ), probe
+
+        layout = automation.eval(
+            "const bar=document.querySelector('[data-testid=canvas-search-bar]'),br=bar.getBoundingClientRect(),"
+            "hud=document.querySelector('.workspace-top-hud').getBoundingClientRect(),"
+            "controls=document.querySelector('[data-testid=canvas-view-controls]').getBoundingClientRect(),"
+            "workspace=document.querySelector('[data-testid=\"workspace\"]').getBoundingClientRect(),"
+            "input=document.querySelector('[data-testid=canvas-search-input]'),ir=input.getBoundingClientRect();"
+            "return {top:br.top,bottom:br.bottom,left:br.left,right:br.right,width:br.width,height:br.height,"
+            "hudBottom:hud.bottom,controlsTop:controls.top,workspaceWidth:workspace.width,workspaceHeight:workspace.height,"
+            "inputWidth:ir.width,inputType:input.type,placeholder:input.getAttribute('placeholder')??'',"
+            "inputAria:input.getAttribute('aria-label')??'',barRole:bar.getAttribute('role'),barAria:bar.getAttribute('aria-label')??'',"
+            "closeAria:document.querySelector('[data-testid=canvas-search-close]')?.getAttribute('aria-label')??''};"
+        )
+        assert layout["barRole"] == "search" and layout["barAria"], layout
+        assert layout["inputType"] == "text" and layout["inputWidth"] > 150, layout
+        assert layout["inputAria"] and layout["placeholder"] and layout["closeAria"], layout
+        assert abs(layout["width"] - 320) < 1.5 and abs(layout["height"] - 36) < 1.5, layout
+        assert layout["left"] >= 8 and layout["right"] <= layout["workspaceWidth"] - 17, layout
+        assert abs((layout["workspaceWidth"] - layout["right"]) - 18) < 1.5, layout
+        assert layout["top"] >= layout["hudBottom"] + 10, layout
+        assert abs((layout["top"] - layout["hudBottom"]) - 12) < 1.5, layout
+        assert layout["bottom"] < layout["controlsTop"] - 8, layout
+        assert layout["bottom"] < layout["workspaceHeight"] - 8, layout
+        opened_viewport = read_viewport(automation)
+        assert all(abs(a - b) < 0.001 for a, b in zip(initial_viewport, opened_viewport)), (initial_viewport, opened_viewport)
+
+        query_text = "  AURORA  "
+        samples = automation.eval(
+            "const input=document.querySelector('[data-testid=canvas-search-input]');"
+            "const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
+            f"setter.call(input,{json.dumps(query_text)});"
+            "input.dispatchEvent(new Event('input',{bubbles:true}));"
+            "const ws=document.querySelector('[data-testid=\"workspace\"]'),vp=document.querySelector('.react-flow__viewport');"
+            "const out=[];const started=performance.now();"
+            "await new Promise(resolve=>{const tick=()=>{"
+            "const m=new DOMMatrixReadOnly(getComputedStyle(vp).transform);"
+            "out.push({t:performance.now()-started,wsX:Number(ws.dataset.viewportX),wsY:Number(ws.dataset.viewportY),"
+            "wsZoom:Number(ws.dataset.viewportZoom),scale:m.a,tx:m.e,ty:m.f,"
+            "active:document.activeElement?.getAttribute('data-testid')??''});"
+            "if(performance.now()-started<600)requestAnimationFrame(tick);else resolve();};requestAnimationFrame(tick);});"
+            "return out;"
+        )
+        assert len(samples) >= 5, len(samples)
+        assert all(sample["active"] == "canvas-search-input" for sample in samples), samples[:3]
+        max_scale_drift = max(abs(sample["scale"] - initial_scale) for sample in samples)
+        assert max_scale_drift < 0.0005, (max_scale_drift, initial_scale, [(s["t"], s["scale"]) for s in samples])
+        max_zoom_drift = max(abs(sample["wsZoom"] - initial_viewport[2]) for sample in samples)
+        assert max_zoom_drift < 0.0005, (max_zoom_drift, initial_viewport[2], [(s["t"], s["wsZoom"]) for s in samples])
+        tx_span = max(sample["tx"] for sample in samples) - min(sample["tx"] for sample in samples)
+        ty_span = max(sample["ty"] for sample in samples) - min(sample["ty"] for sample in samples)
+        assert tx_span > 10 or ty_span > 10, (tx_span, ty_span)
+
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=canvas-search-count]')?.textContent.trim()==='1 / 2';",
+            "search match count 1 / 2",
+        )
+        wait_for(
+            automation,
+            f"const c=document.querySelector('.ticket-canvas').getBoundingClientRect(),"
+            f"n=document.querySelector('[data-id=\"{left_node}\"]').getBoundingClientRect();"
+            "return Math.abs((n.left+n.width/2)-(c.left+c.width/2))<2"
+            "&&Math.abs((n.top+n.height/2)-(c.top+c.height/2))<2;",
+            "first matching node centered in canvas",
+        )
+        centered = automation.eval(
+            f"const c=document.querySelector('.ticket-canvas').getBoundingClientRect(),"
+            f"n=document.querySelector('[data-id=\"{left_node}\"]').getBoundingClientRect();"
+            "return {dx:(n.left+n.width/2)-(c.left+c.width/2),dy:(n.top+n.height/2)-(c.top+c.height/2),"
+            "nodeWidth:n.width,nodeHeight:n.height};"
+        )
+        assert abs(centered["dx"]) < 2 and abs(centered["dy"]) < 2, centered
+        final_viewport = wait_viewport_stable(automation, "search centered viewport")
+        assert abs(final_viewport[2] - initial_viewport[2]) < 0.001, (initial_viewport, final_viewport)
+        assert abs(final_viewport[0] - initial_viewport[0]) + abs(final_viewport[1] - initial_viewport[1]) > 10, (
+            initial_viewport,
+            final_viewport,
+        )
+        final_scale = automation.eval(
+            "const vp=document.querySelector('.react-flow__viewport');"
+            "return new DOMMatrixReadOnly(getComputedStyle(vp).transform).a;"
+        )
+        assert abs(final_scale - initial_scale) < 0.0005, (initial_scale, final_scale)
+
+        styles = automation.eval(
+            f"const ids={json.dumps([left_node, right_node, unmatched_node])};"
+            "const read=id=>{const node=document.querySelector('[data-id=\"'+id+'\"]');"
+            "if(!node)throw new Error('missing search style node '+id);"
+            "const card=node.querySelector('.node-main-card'),s=getComputedStyle(card);"
+            "const marks=[...node.querySelectorAll('.node-name-search-mark')];"
+            "return {match:node.querySelector('.canvas-node').dataset.searchMatch??null,"
+            "outlineColor:s.outlineColor,outlineWidth:s.outlineWidth,outlineStyle:s.outlineStyle,outlineOffset:s.outlineOffset,"
+            "opacity:Number(s.opacity),markTexts:marks.map(m=>m.textContent),"
+            "markCurrent:marks.map(m=>m.dataset.searchCurrent??null)};};"
+            "const canvas=document.querySelector('.ticket-canvas');"
+            "return {nodes:Object.fromEntries(ids.map(id=>[id,read(id)])),"
+            "searchActive:canvas.dataset.searchActive??null,"
+            "selected:[...document.querySelectorAll('.react-flow__node.selected')].map(n=>n.dataset.id),"
+            "activeTestId:document.activeElement?.getAttribute('data-testid')??'',"
+            "configDock:!!document.querySelector('[data-testid=node-configuration-dock]'),"
+            "markCount:document.querySelectorAll('.node-name-search-mark').length,"
+            "count:document.querySelector('[data-testid=canvas-search-count]')?.textContent.trim()??'',"
+            "status:document.querySelector('[data-testid=canvas-search-status]')?.textContent.trim()??'',"
+            "inputValue:document.querySelector('[data-testid=canvas-search-input]')?.value??''};"
+        )
+        left_style = styles["nodes"][left_node]
+        right_style = styles["nodes"][right_node]
+        unmatched_style = styles["nodes"][unmatched_node]
+        assert styles["searchActive"] == "true", styles
+        assert styles["selected"] == [left_node] and not styles["configDock"], styles
+        assert styles["activeTestId"] == "canvas-search-input", styles
+        assert styles["count"] == "1 / 2" and "1" in styles["status"] and "2" in styles["status"], styles
+        assert styles["inputValue"] == query_text and styles["markCount"] == 2, styles
+        assert left_style["match"] == "current" and right_style["match"] == "match", styles
+        assert unmatched_style["match"] is None, styles
+        _assert_search_outline(left_style, "current search match", width="2px", offset="2px", alpha=1.0)
+        _assert_search_outline(right_style, "secondary search match", width="1px", offset="1px", alpha=0.44)
+        assert left_style["markTexts"] == ["Aurora"] and left_style["markCurrent"] == ["true"], left_style
+        assert right_style["markTexts"] == ["Aurora"] and right_style["markCurrent"] == [None], right_style
+        assert abs(unmatched_style["opacity"] - 0.62) < 0.02, unmatched_style
+
+        before_escape = wait_viewport_stable(automation, "search before escape viewport")
+        rd.press_keycode(KEY_ESC)
+        wait_selector(automation, "[data-testid=canvas-search-bar]", "search bar closed by Escape", absent=True)
+        wait_for(
+            automation,
+            f"return document.activeElement?.matches('[data-id=\"{left_node}\"] [data-canvas-main-card]');",
+            "Escape focus handoff to located node card",
+        )
+        time.sleep(0.3)
+        after_escape = read_viewport(automation)
+        assert all(abs(a - b) < 0.001 for a, b in zip(before_escape, after_escape)), (before_escape, after_escape)
+        cleared = automation.eval(
+            "const canvas=document.querySelector('.ticket-canvas');"
+            f"const card=document.querySelector('[data-id=\"{left_node}\"] .node-main-card'),s=getComputedStyle(card);"
+            f"const other=document.querySelector('[data-id=\"{unmatched_node}\"] .node-main-card');"
+            "return {searchActive:canvas.dataset.searchActive??null,"
+            "matchCount:document.querySelectorAll('[data-search-match]').length,"
+            "markCount:document.querySelectorAll('.node-name-search-mark').length,"
+            "outlineColor:s.outlineColor,outlineWidth:s.outlineWidth,outlineOffset:s.outlineOffset,outlineStyle:s.outlineStyle,"
+            "unmatchedOpacity:other?Number(getComputedStyle(other).opacity):null,"
+            "selected:[...document.querySelectorAll('.react-flow__node.selected')].map(n=>n.dataset.id),"
+            "configDock:!!document.querySelector('[data-testid=node-configuration-dock]')};"
+        )
+        assert cleared["searchActive"] is None and cleared["matchCount"] == 0 and cleared["markCount"] == 0, cleared
+        assert cleared["selected"] == [left_node] and not cleared["configDock"], cleared
+        assert cleared["unmatchedOpacity"] is not None and abs(cleared["unmatchedOpacity"] - 1.0) < 0.02, cleared
+        _assert_search_outline(cleared, "focus handoff ring", width="2px", offset="2px", alpha=0.56)
