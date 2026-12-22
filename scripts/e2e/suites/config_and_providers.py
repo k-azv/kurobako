@@ -248,13 +248,13 @@ def _add_custom_model(
         _wait_attr(automation, "provider-model-modal-reasoning", "aria-checked", "true", "reasoning override on")
         dom.wait_selector(automation, _sel("provider-model-modal-efforts"), "scheme B effort pills")
         expected_efforts = [
-            ("off", "关闭"),
-            ("minimal", "极低"),
-            ("low", "低"),
-            ("medium", "中"),
-            ("high", "高"),
-            ("xhigh", "极高"),
-            ("max", "最高"),
+            ("off", "Off"),
+            ("minimal", "Minimal"),
+            ("low", "Low"),
+            ("medium", "Medium"),
+            ("high", "High"),
+            ("xhigh", "XHigh"),
+            ("max", "Max"),
         ]
         for level, label in expected_efforts:
             _wait_attr(automation, f"provider-model-modal-effort-{level}", "aria-pressed", "true", f"effort {level} default on")
@@ -584,8 +584,8 @@ def _verify_same_as_text_model(automation: Automation, provider_id: str, text_no
         "configuration-effort-tick-high",
         "configuration-effort-tick-max",
     ], ticks
-    assert [tick["label"] for tick in ticks] == ["低", "高", "最高"], ticks
-    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "高"
+    assert [tick["label"] for tick in ticks] == ["Low", "High", "Max"], ticks
+    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "High"
     dom.click(automation, _sel("configuration-model-trigger"))
     dom.wait_selector(automation, _sel("configuration-model-popover"), "same-as model popover close", absent=True)
     dom.close_config(automation)
@@ -783,11 +783,11 @@ def _verify_disabled_model_enable(
     dom.wait_selector(automation, _sel("configuration-effort-view"), "back to effort view")
     dom.click(automation, _sel("configuration-effort-tick-medium"))
     dom.wait_config(automation, text_node, lambda d: d["params"].get("reasoning_effort") == "medium", "reasoning medium")
-    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "中"
+    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "Medium"
     dom.click(automation, _sel("configuration-effort-tick-high"))
     dom.wait_config(automation, text_node, lambda d: d["params"].get("reasoning_effort") == "high", "reasoning high")
-    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "高"
-    assert dom.text_of(automation, _sel("configuration-effort-pill-label")) == "高"
+    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "High"
+    assert dom.text_of(automation, _sel("configuration-effort-pill-label")) == "High"
     dom.click(automation, _sel("configuration-model-trigger"))
     dom.wait_selector(automation, _sel("configuration-model-popover"), "merged popover close", absent=True)
     dom.flush_pending(automation)

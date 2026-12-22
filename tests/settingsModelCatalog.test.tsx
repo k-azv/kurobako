@@ -637,10 +637,10 @@ describe("settings model catalog", () => {
     const modal = view.byTestID("provider-model-modal");
     expect(modal.textContent).not.toContain("models.dev");
     expect(modal.textContent).not.toContain("恢复自动");
-    expect(view.byTestID("provider-model-modal-effort-off").textContent).toBe("关闭");
-    expect(view.byTestID("provider-model-modal-effort-low").textContent).toBe("低");
-    expect(view.byTestID("provider-model-modal-effort-high").textContent).toBe("高");
-    expect(view.byTestID("provider-model-modal-effort-max").textContent).toBe("最高");
+    expect(view.byTestID("provider-model-modal-effort-off").textContent).toBe("Off");
+    expect(view.byTestID("provider-model-modal-effort-low").textContent).toBe("Low");
+    expect(view.byTestID("provider-model-modal-effort-high").textContent).toBe("High");
+    expect(view.byTestID("provider-model-modal-effort-max").textContent).toBe("Max");
     expect(view.queryTestID("provider-model-modal-effort-minimal")).toBeNull();
     expect(view.queryTestID("provider-model-modal-effort-medium")).toBeNull();
     expect(view.queryTestID("provider-model-modal-effort-xhigh")).toBeNull();
@@ -687,13 +687,13 @@ describe("settings model catalog", () => {
       "unknown model 7 efforts visible",
     );
     for (const [key, label] of [
-      ["off", "关闭"],
-      ["minimal", "极低"],
-      ["low", "低"],
-      ["medium", "中"],
-      ["high", "高"],
-      ["xhigh", "极高"],
-      ["max", "最高"],
+      ["off", "Off"],
+      ["minimal", "Minimal"],
+      ["low", "Low"],
+      ["medium", "Medium"],
+      ["high", "High"],
+      ["xhigh", "XHigh"],
+      ["max", "Max"],
     ] as const) {
       const pill = view.byTestID(`provider-model-modal-effort-${key}`);
       expect(pill.textContent).toBe(label);
