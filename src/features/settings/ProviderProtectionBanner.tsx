@@ -175,12 +175,7 @@ export function ProviderProtectionBanner({
         <DialogContent
           size="compact"
           data-testid="providers-reset-confirm"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            closeResetConfirm();
-          }}
+          onEscapeDismiss={closeResetConfirm}
         >
           <div className="flex items-start gap-3">
             <CircleAlert

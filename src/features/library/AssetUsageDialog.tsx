@@ -88,13 +88,7 @@ export function AssetUsageDialog({
         className={isTier2 ? "w-[min(520px,100%)]" : undefined}
         data-testid="asset-usage-dialog"
         data-tier={isTier2 ? "2" : undefined}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-          }
-        }}
+        onEscapeDismiss={onClose}
       >
         <div key={isTier2 ? "tier-2" : "tier-1"} className="library-step-fade">
           <DialogTitle className="m-0 text-[15px] font-semibold">
@@ -359,12 +353,7 @@ export function LibraryTextPreviewDialog({
         size="default"
         className="flex w-[min(520px,100%)] flex-col overflow-hidden p-0"
         data-testid="library-text-preview-dialog"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.defaultPrevented) return;
-          event.preventDefault();
-          event.stopPropagation();
-          onOpenChange(false);
-        }}
+        onEscapeDismiss={() => onOpenChange(false)}
       >
         <DialogHeader
           className="flex-none px-5 pt-4 pb-3"
@@ -537,12 +526,7 @@ function SavedPromptDetailDialogContent({
         size="default"
         className="flex flex-col overflow-hidden p-0"
         data-testid="saved-prompt-detail-dialog"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.defaultPrevented) return;
-          event.preventDefault();
-          event.stopPropagation();
-          onOpenChange(false);
-        }}
+        onEscapeDismiss={() => onOpenChange(false)}
       >
         <DialogHeader
           className="flex-none px-5 pt-4 pb-3"
@@ -725,13 +709,7 @@ export function LibraryDeleteDialog({
         size="compact"
         className="flex flex-col gap-3.5"
         data-testid="library-delete-dialog"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (deleting) return;
-          onCancel();
-        }}
+        onEscapeDismiss={deleting ? null : onCancel}
       >
         <DialogHeader
           closeLabel={messages.libraryDeleteCloseAriaLabel()}

@@ -190,13 +190,7 @@ export const ReferencePicker = memo(function ReferencePicker({
           event.preventDefault();
           event.stopPropagation();
         }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            onOpenChange(false);
-          }
-        }}
+        onEscapeDismiss={() => onOpenChange(false)}
       >
         {visible ? (
           <ReferencePickerPanel

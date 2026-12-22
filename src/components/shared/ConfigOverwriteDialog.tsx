@@ -265,11 +265,7 @@ export function ConfigOverwriteDialog({
         viewportClassName="z-[130]"
         data-testid="config-overwrite-dialog"
         initialFocus={cancelRef}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          onCancel();
-        }}
+        onEscapeDismiss={onCancel}
       >
         <DialogHeader closeLabel={messages.sharedConfigOverwriteClose()} onClose={onCancel}>
           <DialogTitle className="config-overwrite-title m-0 text-sm font-semibold leading-[1.4]">

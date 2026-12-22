@@ -417,6 +417,14 @@ export function ProviderModelModal({
   const helpButtonClass =
     "grid size-[18px] flex-none cursor-help place-items-center rounded-full border border-border-strong bg-transparent p-0 text-[11px] font-semibold text-ink-secondary transition-colors duration-150 ease-optical hover:border-border-emphasis hover:bg-interactive-hover hover:text-ink-primary";
 
+  const renderHelpTooltip = (testID: string, label: string) => (
+    <TooltipHint label={label} delay={0} contentClassName={tooltipClass}>
+      <button type="button" className={helpButtonClass} data-testid={testID} aria-label={label}>
+        ?
+      </button>
+    </TooltipHint>
+  );
+
   return (
     <Dialog
       open
@@ -537,20 +545,10 @@ export function ProviderModelModal({
                   >
                     {messages.providersModelSameAsLabel()}
                   </span>
-                  <TooltipHint
-                    label={messages.providersModelSameAsTooltip()}
-                    delay={0}
-                    contentClassName={tooltipClass}
-                  >
-                    <button
-                      type="button"
-                      className={helpButtonClass}
-                      data-testid="provider-model-modal-same-as-help"
-                      aria-label={messages.providersModelSameAsTooltip()}
-                    >
-                      ?
-                    </button>
-                  </TooltipHint>
+                  {renderHelpTooltip(
+                    "provider-model-modal-same-as-help",
+                    messages.providersModelSameAsTooltip(),
+                  )}
                 </span>
                 <SameAsCombobox
                   label={messages.providersModelSameAsLabel()}
@@ -627,20 +625,10 @@ export function ProviderModelModal({
                     >
                       {messages.providersModelOverrideReasoning()}
                     </span>
-                    <TooltipHint
-                      label={messages.providersModelOverrideReasoningTooltip()}
-                      delay={0}
-                      contentClassName={tooltipClass}
-                    >
-                      <button
-                        type="button"
-                        className={helpButtonClass}
-                        data-testid="provider-model-modal-reasoning-help"
-                        aria-label={messages.providersModelOverrideReasoningTooltip()}
-                      >
-                        ?
-                      </button>
-                    </TooltipHint>
+                    {renderHelpTooltip(
+                      "provider-model-modal-reasoning-help",
+                      messages.providersModelOverrideReasoningTooltip(),
+                    )}
                   </span>
                   <Switch
                     checked={displayReasoning}
@@ -692,20 +680,10 @@ export function ProviderModelModal({
                     >
                       {messages.providersModelOverrideMaxOutput()}
                     </label>
-                    <TooltipHint
-                      label={messages.providersModelOverrideMaxOutputTooltip()}
-                      delay={0}
-                      contentClassName={tooltipClass}
-                    >
-                      <button
-                        type="button"
-                        className={helpButtonClass}
-                        data-testid="provider-model-modal-max-output-help"
-                        aria-label={messages.providersModelOverrideMaxOutputTooltip()}
-                      >
-                        ?
-                      </button>
-                    </TooltipHint>
+                    {renderHelpTooltip(
+                      "provider-model-modal-max-output-help",
+                      messages.providersModelOverrideMaxOutputTooltip(),
+                    )}
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5">
                     <InputWell

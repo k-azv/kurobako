@@ -233,11 +233,7 @@ function SaveToLibraryDialogContent({
         size="default"
         className="flex w-[min(480px,100%)] flex-col gap-3.5"
         data-testid="save-library-dialog"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.defaultPrevented) return;
-          event.preventDefault();
-          handleDialogOpenChange(false);
-        }}
+        onEscapeDismiss={() => handleDialogOpenChange(false)}
       >
         <form
           className="flex flex-col gap-3.5"

@@ -815,28 +815,12 @@ export function ProvidersSettingsPane({
         <DialogContent
           size="compact"
           data-testid="providers-dirty-dialog"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            setPendingGuard(null);
-          }}
+          onEscapeDismiss={() => setPendingGuard(null)}
         >
-          <div className="flex items-start gap-3">
-            <CircleAlert
-              className="mt-0.5 flex-none text-status-failed"
-              size={17}
-              aria-hidden="true"
-            />
-            <div className="min-w-0">
-              <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
-                {messages.providersDirtyTitle()}
-              </DialogTitle>
-              <DialogDescription className="mt-1.5 mb-0 text-xs leading-normal text-ink-secondary">
-                {messages.providersDirtyDescription()}
-              </DialogDescription>
-            </div>
-          </div>
+          <DangerDialogLead
+            title={messages.providersDirtyTitle()}
+            description={messages.providersDirtyDescription()}
+          />
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button
               data-testid="providers-dirty-continue"
@@ -869,28 +853,12 @@ export function ProvidersSettingsPane({
         <DialogContent
           size="compact"
           data-testid="providers-delete-confirm"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (!busy) setDeleteConfirmOpen(false);
-          }}
+          onEscapeDismiss={busy ? null : () => setDeleteConfirmOpen(false)}
         >
-          <div className="flex items-start gap-3">
-            <CircleAlert
-              className="mt-0.5 flex-none text-status-failed"
-              size={17}
-              aria-hidden="true"
-            />
-            <div className="min-w-0">
-              <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
-                {messages.providersDeleteConfirmTitle()}
-              </DialogTitle>
-              <DialogDescription className="mt-1.5 mb-0 text-xs leading-normal text-ink-secondary">
-                {messages.providersDeleteConfirmBody()}
-              </DialogDescription>
-            </div>
-          </div>
+          <DangerDialogLead
+            title={messages.providersDeleteConfirmTitle()}
+            description={messages.providersDeleteConfirmBody()}
+          />
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button
               data-testid="providers-delete-confirm-cancel"
@@ -916,6 +884,22 @@ export function ProvidersSettingsPane({
           </div>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function DangerDialogLead({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="flex items-start gap-3">
+      <CircleAlert className="mt-0.5 flex-none text-status-failed" size={17} aria-hidden="true" />
+      <div className="min-w-0">
+        <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
+          {title}
+        </DialogTitle>
+        <DialogDescription className="mt-1.5 mb-0 text-xs leading-normal text-ink-secondary">
+          {description}
+        </DialogDescription>
+      </div>
     </div>
   );
 }

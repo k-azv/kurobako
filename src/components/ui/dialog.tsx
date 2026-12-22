@@ -13,6 +13,7 @@ export type DialogContentProps = Omit<
   className?: string;
   backdropClassName?: string;
   viewportClassName?: string;
+  onEscapeDismiss?: (() => void) | null;
   children?: ReactNode;
 };
 
@@ -76,6 +77,7 @@ export function DialogContent({
   className,
   backdropClassName,
   viewportClassName,
+  onEscapeDismiss,
   onKeyDown,
   ...props
 }: DialogContentProps): React.JSX.Element {
@@ -91,6 +93,16 @@ export function DialogContent({
           {...props}
           onKeyDown={(event) => {
             onKeyDown?.(event);
+            if (
+              onEscapeDismiss !== undefined &&
+              event.key === "Escape" &&
+              !event.defaultPrevented
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              onEscapeDismiss?.();
+              return;
+            }
             event.stopPropagation();
           }}
           className={cn("ui-dialog", size !== "default" && `ui-dialog--${size}`, className)}

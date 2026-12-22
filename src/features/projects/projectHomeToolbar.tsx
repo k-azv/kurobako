@@ -73,12 +73,7 @@ export function renderProjectCreateDialog({
       <DialogContent
         size="compact"
         data-testid="create-project-dialog"
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && creating) {
-            event.preventDefault();
-            event.stopPropagation();
-          }
-        }}
+        onEscapeDismiss={creating ? null : undefined}
       >
         <form className="grid gap-3.5" onSubmit={createProject}>
           <DialogHeader

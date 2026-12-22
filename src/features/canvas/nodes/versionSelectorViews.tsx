@@ -33,6 +33,13 @@ import { stackCardStyle, useInlineVersionTransition } from "./InlineVersionTrans
 
 const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
+function stopClick<Target extends HTMLElement>(action: (target: Target) => void) {
+  return (event: ReactMouseEvent<Target>) => {
+    event.stopPropagation();
+    action(event.currentTarget);
+  };
+}
+
 type VersionApplyButtonState = "idle" | "applying" | "applied";
 
 const AUDIO_APPLY_TONE_CLASS: Record<VersionApplyButtonState, string> = {
@@ -308,10 +315,7 @@ function AudioVersionTrackFrame({
         aria-label={paused ? messages.nodeCardPlayAudition() : messages.nodeCardPauseAudition()}
         disabled={!onToggle}
         onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          onToggle?.();
-        }}
+        onClick={stopClick(() => onToggle?.())}
         onDoubleClick={(event) => event.stopPropagation()}
       >
         {paused ? <Play size={11} variant="fill" /> : <Pause size={11} variant="fill" />}
@@ -354,10 +358,7 @@ function AudioVersionTrackFrame({
           disabled={taskLocked || applyDisabled}
           aria-busy={applying || undefined}
           onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            onApply(event.currentTarget);
-          }}
+          onClick={stopClick(onApply)}
           onDoubleClick={(event) => event.stopPropagation()}
         >
           {renderApplyButtonIcon(applyState, 11)}
@@ -378,10 +379,7 @@ function AudioVersionTrackFrame({
             title={messages.nodeCardDeleteVersion()}
             disabled={taskLocked}
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete();
-            }}
+            onClick={stopClick(onDelete)}
             onDoubleClick={(event) => event.stopPropagation()}
           >
             <XIcon size={10} />
@@ -432,10 +430,7 @@ function VersionStackTrigger({
       onPointerLeave={onPointerLeave}
       onFocus={onPrefetch}
       onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => {
-        event.stopPropagation();
-        onClick(event.currentTarget);
-      }}
+      onClick={stopClick(onClick)}
       onDoubleClick={(event) => event.stopPropagation()}
     >
       {stack.length ? (
@@ -558,10 +553,7 @@ function VersionThumbnail({
           title={messages.nodeCardDeleteVersion()}
           disabled={taskLocked}
           onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDelete();
-          }}
+          onClick={stopClick(onDelete)}
           onDoubleClick={(event) => event.stopPropagation()}
         >
           <XIcon size={9} />
@@ -584,10 +576,7 @@ function VersionThumbnail({
         disabled={taskLocked || applyDisabled}
         aria-busy={applying || undefined}
         onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          onApply(event.currentTarget);
-        }}
+        onClick={stopClick(onApply)}
         onDoubleClick={(event) => event.stopPropagation()}
       >
         {renderApplyButtonIcon(applyState, 9)}
@@ -657,10 +646,7 @@ function VersionListPlaceholder({
         aria-label={messages.nodeCardRetryVersionListAriaLabel()}
         title={messages.nodeCardLoadErrorRetryTitle(loadError)}
         onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          retryLoad();
-        }}
+        onClick={stopClick(retryLoad)}
         onDoubleClick={(event) => event.stopPropagation()}
       >
         <RotateCcw size={11} />
@@ -799,10 +785,7 @@ export function FloatingVersionStack({
               data-testid={`version-collapse-${nodeID}`}
               aria-label={messages.nodeCardCollapseVersionHistoryAriaLabel()}
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                transition.collapse(event.currentTarget);
-              }}
+              onClick={stopClick(transition.collapse)}
               onDoubleClick={(event) => event.stopPropagation()}
             >
               <ChevronRight size={12} />
@@ -943,10 +926,7 @@ function AudioVersionDrawer({
         data-testid={`version-collapse-${nodeID}`}
         aria-label={messages.nodeCardCollapseVersionHistoryAriaLabel()}
         onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggle();
-        }}
+        onClick={stopClick(toggle)}
         onDoubleClick={(event) => event.stopPropagation()}
       >
         <ChevronUp size={10} />
