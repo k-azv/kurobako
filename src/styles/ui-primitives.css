@@ -1,4 +1,44 @@
 @layer components {
+  /* 共享禁用态与面板级毛玻璃原语清单 */
+  :is(
+    .ui-button:disabled,
+    .ui-dialog-close:disabled,
+    .ui-select-trigger[data-disabled],
+    .ui-combobox-trigger:disabled,
+    .ui-combobox-search > button:disabled,
+    .ui-switch:disabled
+  ) {
+    cursor: not-allowed;
+    opacity: 0.48;
+  }
+
+  :is(
+    .ui-tabs-tab[data-disabled],
+    .ui-collapsible-trigger:disabled,
+    .ui-slider-root[data-disabled]
+  ) {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  :is(
+    .ui-tooltip-popup,
+    .ui-popover,
+    .ui-select-popup,
+    .ui-combobox-popup,
+    .ui-menu-popup,
+    .volume-popover,
+    .volume-control--horizontal .volume-mute-button,
+    .ui-surface-hud,
+    .ui-surface-hud--focused,
+    .viewer-stage-orb,
+    .viewer-video-bar,
+    .viewer-inspector
+  ) {
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
+  }
+
   .ui-button {
     display: inline-flex;
     align-items: center;
@@ -16,11 +56,6 @@
       color var(--motion-fast) var(--motion-ease-optical),
       transform var(--motion-micro) var(--motion-ease-optical),
       opacity var(--motion-fast) var(--motion-ease-optical);
-  }
-
-  .ui-button:disabled {
-    cursor: not-allowed;
-    opacity: 0.48;
   }
 
   .ui-button:active:not(:disabled) {
@@ -222,8 +257,6 @@
     color: var(--ink-primary);
     font-size: var(--type-sm);
     line-height: 1.45;
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
     transform-origin: var(--transform-origin);
     transition:
       opacity var(--motion-micro) var(--motion-ease-optical),
@@ -363,11 +396,6 @@
     transform: scale(0.96);
   }
 
-  .ui-dialog-close:disabled {
-    cursor: not-allowed;
-    opacity: 0.48;
-  }
-
   .ui-dialog[data-ending-style],
   .ui-dialog-backdrop:is([data-starting-style], [data-ending-style]) {
     opacity: 0;
@@ -394,8 +422,6 @@
     box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
     transform-origin: var(--transform-origin);
     transition:
       opacity var(--motion-fast) var(--motion-ease-optical),
@@ -487,12 +513,6 @@
   :is(.ui-select-trigger, .ui-combobox-trigger)[data-popup-open] {
     border-color: var(--border-emphasis);
     background: var(--surface-input-hover);
-  }
-
-  .ui-select-trigger[data-disabled],
-  .ui-combobox-trigger:disabled {
-    cursor: not-allowed;
-    opacity: 0.48;
   }
 
   .ui-select-trigger--pill,
@@ -591,11 +611,6 @@
 
   .ui-combobox-search > button:active:not(:disabled) {
     transform: scale(0.94);
-  }
-
-  .ui-combobox-search > button:disabled {
-    cursor: not-allowed;
-    opacity: 0.48;
   }
 
   .ui-combobox-list {
@@ -839,11 +854,6 @@
     color: var(--ink-primary);
   }
 
-  .ui-tabs-tab[data-disabled] {
-    cursor: not-allowed;
-    opacity: 0.45;
-  }
-
   .ui-collapsible-trigger {
     display: flex;
     width: 100%;
@@ -863,11 +873,6 @@
 
   .ui-collapsible-trigger:hover:not(:disabled) {
     color: var(--ink-primary);
-  }
-
-  .ui-collapsible-trigger:disabled {
-    cursor: not-allowed;
-    opacity: 0.45;
   }
 
   .ui-collapsible-chevron {
@@ -893,11 +898,6 @@
   .ui-collapsible-panel[data-ending-style] {
     opacity: 0;
     transform: translateY(-4px);
-  }
-
-  .ui-slider-root[data-disabled] {
-    cursor: not-allowed;
-    opacity: 0.45;
   }
 
   .ui-slider-control {
@@ -1082,8 +1082,6 @@
     box-shadow: var(--elevation-hud-pill);
     opacity: 0;
     pointer-events: none;
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
     transition:
       opacity var(--motion-fast) var(--motion-ease-optical) 120ms,
       transform var(--motion-normal) var(--motion-ease-optical) 120ms;
@@ -1113,8 +1111,6 @@
     border: 1px solid var(--rim-resting);
     background: var(--surface-glass-hud);
     box-shadow: var(--elevation-hud-pill);
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
   }
 
   .volume-control--horizontal .volume-mute-button:hover {
@@ -1231,11 +1227,6 @@
     transform: scale(0.96);
   }
 
-  .ui-switch:disabled {
-    cursor: not-allowed;
-    opacity: 0.48;
-  }
-
   .ui-switch[data-checked] {
     background: var(--ink-primary);
     border-color: var(--ink-primary);
@@ -1280,8 +1271,6 @@
     border: 1px solid var(--rim-resting);
     background: var(--surface-glass-hud);
     box-shadow: var(--elevation-hud-pill);
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
   }
 
   .ui-surface-hud--focused {
@@ -1335,8 +1324,6 @@
     box-shadow: var(--elevation-hud-pill);
     color: var(--ink-primary);
     cursor: pointer;
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
     transition:
       background-color var(--motion-fast) var(--motion-ease-optical),
       border-color var(--motion-fast) var(--motion-ease-optical),
@@ -1374,8 +1361,6 @@
     border-radius: var(--corner-pill);
     background: var(--surface-media-overlay);
     box-shadow: var(--elevation-hud-pill);
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
     transition:
       opacity var(--motion-normal) var(--motion-ease-optical),
       transform var(--motion-normal) var(--motion-ease-optical);
@@ -1415,8 +1400,6 @@
     height: 100%;
     flex: none;
     background: var(--surface-glass-panel);
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
     opacity: 0;
     transform: translate3d(24px, 0, 0);
     pointer-events: none;
