@@ -665,7 +665,7 @@ export function ProviderModelModal({
                         {messages.panelThinkingEffortLabel()}
                       </span>
                       <div
-                        className="flex flex-wrap items-center gap-1.5 py-px"
+                        className="flex flex-wrap items-center gap-1 py-px"
                         role="group"
                         aria-label={messages.panelThinkingEffortLabel()}
                       >
@@ -676,7 +676,7 @@ export function ProviderModelModal({
                               key={level}
                               type="button"
                               className={cn(
-                                "inline-flex h-[26px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-sm border px-2.5 text-xs select-none transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
+                                "inline-flex h-[26px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-sm border px-2 text-xs select-none transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
                                 pressed
                                   ? "border-border-emphasis bg-interactive-strong font-semibold text-ink-primary hover:not-disabled:border-ink-primary/50 hover:not-disabled:bg-interactive-strong"
                                   : "border-border-subtle bg-input font-medium text-ink-muted hover:not-disabled:border-border-strong hover:not-disabled:text-ink-secondary",
