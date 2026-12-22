@@ -49,6 +49,7 @@ const regions = [
   "[data-testid=project-card-menu]", "[data-testid=project-duplicate-toast]",
   "[data-testid=delete-project-dialog]", "[data-testid=project-reclaim-warning]",
   "[data-testid=project-hud]", "[data-testid=canvas-toolbar]", "[data-testid=canvas-view-controls]",
+  "[data-testid=canvas-search-bar]",
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
   "[data-testid=viewer-stage-tools]", "[data-testid=viewer-footer]",
@@ -64,6 +65,7 @@ const controls = [
   "[data-testid=delete-project-open]", "[data-testid=project-reclaim-warning-dismiss]",
   "[data-testid=project-hud] button", "[data-testid=project-hud] a",
   "[data-testid=canvas-toolbar] button", "[data-testid=canvas-view-controls] button",
+  "[data-testid=canvas-search-bar] button",
   "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
   "[data-testid=viewer-stage-tools] button", "[data-testid=viewer-footer] button",
   "[data-testid^=node-name-label-floating-]",
@@ -480,3 +482,171 @@ def verify_project_delete_blocked_i18n(
         f"return document.querySelector('[data-testid=\"workspace\"]')?.dataset.projectId==={json.dumps(project_id)};",
         f"{tag} blocked open project workspace",
     )
+
+
+def _assert_localized_search_value(
+    actual: str, expected: dict[str, Any], key: str, label: str
+) -> None:
+    if expected.get("pseudo"):
+        if not (actual.startswith("[") and actual.endswith("]")):
+            raise AssertionError(f"{label} is not pseudo-localized: {actual!r}")
+        return
+    want = expected[key]
+    if actual != want:
+        raise AssertionError(f"{label} = {actual!r}, want {want!r}")
+
+
+def verify_canvas_search_i18n(
+    automation: Automation, tag: str, expected: dict[str, Any]
+) -> None:
+    before_count = dom.count(automation, ".react-flow__node")
+    node_id = dom.add_node(automation, "image")
+    wait_for(
+        automation,
+        f"return document.querySelectorAll('.react-flow__node').length==={before_count + 1};",
+        f"{tag} canvas search fixture node",
+    )
+    node_name = str(dom.get_node(automation, node_id)["name"])
+    assert node_name, node_id
+
+    dom.wait_selector(
+        automation, "[data-testid=canvas-search-trigger]", f"{tag} canvas search trigger", visible=True
+    )
+    trigger_aria = automation.eval(
+        "return document.querySelector('[data-testid=canvas-search-trigger]')?.getAttribute('aria-label')??'';"
+    )
+    _assert_localized_search_value(
+        trigger_aria, expected, "canvas_search_trigger_aria", f"{tag} canvas search trigger aria"
+    )
+    trigger_tooltip = dom.read_tooltip(
+        automation, "[data-testid=canvas-search-trigger]", f"{tag} canvas search trigger tooltip"
+    )
+    _assert_localized_search_value(
+        trigger_tooltip, expected, "canvas_search_trigger_title", f"{tag} canvas search trigger tooltip"
+    )
+
+    dom.real_click(automation, "[data-testid=canvas-search-trigger]")
+    dom.wait_selector(automation, "[data-testid=canvas-search-bar]", f"{tag} canvas search bar", visible=True)
+    wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='canvas-search-input';",
+        f"{tag} canvas search input focus",
+    )
+    labels = automation.eval(
+        "return {bar:document.querySelector('[data-testid=canvas-search-bar]')?.getAttribute('aria-label')??'',"
+        "inputAria:document.querySelector('[data-testid=canvas-search-input]')?.getAttribute('aria-label')??'',"
+        "placeholder:document.querySelector('[data-testid=canvas-search-input]')?.getAttribute('placeholder')??'',"
+        "prev:document.querySelector('[data-testid=canvas-search-prev]')?.getAttribute('aria-label')??'',"
+        "next:document.querySelector('[data-testid=canvas-search-next]')?.getAttribute('aria-label')??'',"
+        "close:document.querySelector('[data-testid=canvas-search-close]')?.getAttribute('aria-label')??''};"
+    )
+    for key, field, label in (
+        ("canvas_search_bar_aria", "bar", "bar aria"),
+        ("canvas_search_input_aria", "inputAria", "input aria"),
+        ("canvas_search_input_placeholder", "placeholder", "input placeholder"),
+        ("canvas_search_prev_aria", "prev", "previous aria"),
+        ("canvas_search_next_aria", "next", "next aria"),
+        ("canvas_search_close_aria", "close", "close aria"),
+    ):
+        _assert_localized_search_value(labels[field], expected, key, f"{tag} canvas search {label}")
+
+    dom.set_input(automation, "canvas-search-input", "no-such-node-name-i18n")
+    wait_for(
+        automation,
+        "return document.querySelector('[data-testid=canvas-search-count]')?.textContent.trim()==='0 / 0';",
+        f"{tag} canvas search zero count",
+    )
+    zero_state = automation.eval(
+        "return {status:document.querySelector('[data-testid=canvas-search-status]')?.textContent.trim()??'',"
+        "prevDisabled:document.querySelector('[data-testid=canvas-search-prev]')?.disabled??null,"
+        "nextDisabled:document.querySelector('[data-testid=canvas-search-next]')?.disabled??null};"
+    )
+    _assert_localized_search_value(
+        zero_state["status"], expected, "canvas_search_status_empty", f"{tag} canvas search zero status"
+    )
+    assert zero_state["prevDisabled"] is True and zero_state["nextDisabled"] is True, zero_state
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} canvas search zero state")
+    assert_layout_clean(automation, f"{tag} canvas search zero state")
+
+    dom.set_input(automation, "canvas-search-input", node_name)
+    wait_for(
+        automation,
+        "return document.querySelector('[data-testid=canvas-search-count]')?.textContent.trim()==='1 / 1';",
+        f"{tag} canvas search single count",
+    )
+    match_state = automation.eval(
+        "const bar=document.querySelector('[data-testid=canvas-search-bar]');"
+        "return {status:document.querySelector('[data-testid=canvas-search-status]')?.textContent.trim()??'',"
+        "prevDisabled:document.querySelector('[data-testid=canvas-search-prev]')?.disabled??null,"
+        "nextDisabled:document.querySelector('[data-testid=canvas-search-next]')?.disabled??null,"
+        "inputWidth:document.querySelector('[data-testid=canvas-search-input]')?.getBoundingClientRect().width??0,"
+        "barScrollWidth:bar?.scrollWidth??0,barClientWidth:bar?.clientWidth??0};"
+    )
+    _assert_localized_search_value(
+        match_state["status"], expected, "canvas_search_status_match", f"{tag} canvas search match status"
+    )
+    assert match_state["prevDisabled"] is False and match_state["nextDisabled"] is False, match_state
+    assert match_state["inputWidth"] > 100, match_state
+    assert match_state["barScrollWidth"] <= match_state["barClientWidth"] + 1, match_state
+    prev_tooltip = dom.read_tooltip(
+        automation, "[data-testid=canvas-search-prev]", f"{tag} canvas search previous tooltip"
+    )
+    _assert_localized_search_value(
+        prev_tooltip, expected, "canvas_search_prev_title", f"{tag} canvas search previous tooltip"
+    )
+    next_tooltip = dom.read_tooltip(
+        automation, "[data-testid=canvas-search-next]", f"{tag} canvas search next tooltip"
+    )
+    _assert_localized_search_value(
+        next_tooltip, expected, "canvas_search_next_title", f"{tag} canvas search next tooltip"
+    )
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} canvas search bar")
+    assert_canvas_search_bar_layout_clean(automation, f"{tag} canvas search bar")
+
+    dom.click(automation, "[data-testid=canvas-search-close]")
+    dom.wait_selector(automation, "[data-testid=canvas-search-bar]", f"{tag} canvas search bar closed", absent=True)
+    dom.flush_pending(automation)
+
+
+def assert_canvas_search_bar_layout_clean(automation: Automation, label: str) -> None:
+    violations = automation.eval(
+        r"""
+        const bar = document.querySelector("[data-testid=canvas-search-bar]");
+        if (!bar) return [{kind: "search-bar-missing"}];
+        const violations = [];
+        if (document.documentElement.scrollWidth > innerWidth + 1 || document.body.scrollWidth > innerWidth + 1) {
+          violations.push({kind: "document-horizontal-overflow", doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, vw: innerWidth});
+        }
+        const rect = bar.getBoundingClientRect();
+        if (rect.left < -0.5 || rect.right > innerWidth + 0.5 || rect.top < -0.5 || rect.bottom > innerHeight + 0.5) {
+          violations.push({kind: "search-bar-out-of-viewport", rect});
+        }
+        if (bar.scrollWidth > bar.clientWidth + 1) {
+          violations.push({kind: "search-bar-overflow", sw: bar.scrollWidth, cw: bar.clientWidth});
+        }
+        for (const el of bar.querySelectorAll("*")) {
+          if (["INPUT", "TEXTAREA", "SELECT", "BR", "SCRIPT", "STYLE"].includes(el.tagName)) continue;
+          if (el.closest("svg") || el.classList.contains("sr-only")) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 2 || r.height <= 2) continue;
+          if (r.left < rect.left - 0.5 || r.right > rect.right + 0.5) {
+            violations.push({kind: "search-bar-child-out", tag: el.tagName, testid: el.getAttribute("data-testid") || ""});
+          }
+          const text = (el.innerText || "").trim();
+          if (text && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 2) {
+            violations.push({kind: "search-bar-text-clip", tag: el.tagName, sw: el.scrollWidth, cw: el.clientWidth, text});
+          }
+        }
+        for (const button of bar.querySelectorAll("button")) {
+          const r = button.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0 || r.left < rect.left - 0.5 || r.right > rect.right + 0.5) {
+            violations.push({kind: "search-bar-button-clipped", testid: button.getAttribute("data-testid") || ""});
+          }
+        }
+        return violations.slice(0, 30);
+        """
+    )
+    if violations:
+        raise AssertionError(f"canvas search bar layout overflow on {label}: {violations}")

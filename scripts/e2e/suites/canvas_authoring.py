@@ -1153,7 +1153,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_multi_selection_boundaries(automation, env, project, img_b, img_a, first_text, video_node)
     # 聚合输出口批量连线、净增过滤、空间排序与单步撤销
     verify_aggregate_batch_wiring(automation, env, ctx, project, img_b, img_a, first_text, audio_node)
-    verify_canvas_search(automation, env, project, first_text)
+    verify_canvas_search(automation, env, project, first_text, ctx)
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")

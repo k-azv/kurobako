@@ -12,6 +12,7 @@ from e2e.fake_provider import FakeProviderServer
 from e2e.i18n_checks import (
     assert_layout_clean as _assert_layout_clean,
     assert_no_cjk as _assert_no_cjk,
+    verify_canvas_search_i18n as _verify_canvas_search_i18n,
     verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
     verify_project_management_i18n as _verify_project_management_i18n,
     wait_card_id_by_title as _wait_card_id_by_title,
@@ -99,6 +100,18 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "delete_blocked": "Project still has unfinished generation tasks",
         "reclaim_warning": "Project deleted, but some files could not be cleaned up",
         "reclaim_warning_dismiss_aria": "Dismiss deletion warning",
+        "canvas_search_trigger_aria": "Search nodes (Ctrl+F)",
+        "canvas_search_trigger_title": "Search (Ctrl+F)",
+        "canvas_search_bar_aria": "Search canvas nodes",
+        "canvas_search_input_aria": "Search node names",
+        "canvas_search_input_placeholder": "Search node names",
+        "canvas_search_prev_aria": "Previous match (Shift+Enter)",
+        "canvas_search_prev_title": "Previous (Shift+Enter)",
+        "canvas_search_next_aria": "Next match (Enter)",
+        "canvas_search_next_title": "Next (Enter)",
+        "canvas_search_close_aria": "Close search",
+        "canvas_search_status_empty": "No matching nodes",
+        "canvas_search_status_match": "1 of 1 matching nodes",
         "pseudo": False,
     },
     "zh-Hans": {
@@ -147,6 +160,18 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "delete_blocked": "项目仍有关联的未终结任务",
         "reclaim_warning": "项目已删除，但部分文件未清理完成",
         "reclaim_warning_dismiss_aria": "关闭删除警告",
+        "canvas_search_trigger_aria": "搜索节点 (Ctrl+F)",
+        "canvas_search_trigger_title": "搜索 (Ctrl+F)",
+        "canvas_search_bar_aria": "搜索画布节点",
+        "canvas_search_input_aria": "搜索节点名称",
+        "canvas_search_input_placeholder": "搜索节点名称",
+        "canvas_search_prev_aria": "上一个匹配 (Shift+Enter)",
+        "canvas_search_prev_title": "上一个 (Shift+Enter)",
+        "canvas_search_next_aria": "下一个匹配 (Enter)",
+        "canvas_search_next_title": "下一个 (Enter)",
+        "canvas_search_close_aria": "关闭搜索",
+        "canvas_search_status_empty": "没有匹配的节点",
+        "canvas_search_status_match": "第 1 个，共 1 个匹配节点",
         "pseudo": False,
     },
     "en-XA": {
@@ -433,6 +458,7 @@ def _run_locale(
                     provider = _create_provider(automation, fake.base_url)
                     state = {"project": project_id, "provider": provider["id"]}
 
+                _verify_canvas_search_i18n(automation, tag, expected)
                 _verify_tray_restore(automation, session, env, expected["tray_show"], tag)
                 project_id, provider_id = state["project"], state["provider"]
                 _submit_queued_task(automation, project_id, provider_id, "queued task 1", 0)
