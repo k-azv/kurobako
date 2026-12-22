@@ -401,7 +401,7 @@ function FormatButton({
       <Button
         variant="ghost"
         className={cn(
-          "h-7 w-[30px] flex-none rounded-xs border p-0 text-ink-secondary transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.95] disabled:cursor-default disabled:opacity-[0.42]",
+          "h-7 w-[30px] flex-none rounded-xs border p-0 text-ink-secondary transition-[background-color,border-color,color,transform] duration-150 ease-optical disabled:cursor-default disabled:opacity-[0.42]",
           active
             ? "border-border-strong bg-interactive-active text-ink-primary"
             : "border-transparent bg-transparent hover:border-border-strong hover:bg-interactive-hover hover:text-ink-primary",

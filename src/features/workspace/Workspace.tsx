@@ -402,7 +402,7 @@ function WorkspaceProjectPill({
       <div className="project-name-sizer grid max-w-[min(32vw,260px)] min-w-0 items-center transition-[min-width] duration-150 ease-optical focus-within:min-w-[min(180px,30vw)] max-[960px]:max-w-[min(30vw,190px)] max-[960px]:focus-within:min-w-[min(150px,28vw)] max-[760px]:max-w-[min(34vw,150px)] max-[480px]:max-w-none max-[480px]:flex-[1_1_90px] max-[480px]:focus-within:min-w-0">
         <span
           aria-hidden="true"
-          className="invisible col-start-1 row-start-1 min-w-[64px] truncate px-[7px] py-[3px] text-[13px] font-semibold whitespace-pre"
+          className="invisible col-start-1 row-start-1 min-w-[64px] truncate border border-transparent px-[7px] py-[3px] text-[13px] font-semibold whitespace-pre"
         >
           {name || " "}
         </span>

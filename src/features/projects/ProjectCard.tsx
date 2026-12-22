@@ -88,7 +88,12 @@ export function ProjectCard({
       setTitleTruncated(false);
       return;
     }
+    const el = titleRef.current;
     checkTitleTruncation();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(checkTitleTruncation);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [checkTitleTruncation, project.name, renaming]);
 
   const pinned = isProjectPinned(project);

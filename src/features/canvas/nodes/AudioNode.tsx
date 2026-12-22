@@ -174,7 +174,7 @@ function AudioPlayer({
           ref={scrubberRowRef}
           inert={playback.paused}
           className={cn(
-            "audio-scrubber-row mt-2 flex h-[22px] flex-none items-center overflow-hidden transition-[opacity,transform] duration-[150ms] ease-optical",
+            "audio-scrubber-row mt-2 flex h-[22px] flex-none items-center overflow-hidden transition-[opacity,translate] duration-[150ms] ease-optical",
             playback.paused
               ? "pointer-events-none -translate-y-1 opacity-0"
               : "translate-y-0 opacity-100",

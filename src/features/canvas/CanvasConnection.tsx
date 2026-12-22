@@ -573,7 +573,19 @@ const EDGE_CLEARANCE_PX = 40;
 const DEFAULT_OBSTACLE_WIDTH_PX = 224;
 const DEFAULT_OBSTACLE_HEIGHT_PX = 144;
 
-function computeObstacleArcY(
+export function buildCanvasEdgePath(
+  edge: Pick<EdgeProps, "sourceX" | "sourceY" | "targetX" | "targetY">,
+  arcY: number,
+): string {
+  const { sourceX, sourceY, targetX, targetY } = edge;
+  const span = Math.max(80, Math.abs(targetX - sourceX) * 0.28);
+  const dir = targetX >= sourceX ? 1 : -1;
+  const avgY = (sourceY + targetY) / 2;
+  const ctrlY = avgY + (arcY - avgY) * (4 / 3);
+  return `M ${sourceX} ${sourceY} C ${sourceX + dir * span} ${ctrlY}, ${targetX - dir * span} ${ctrlY}, ${targetX} ${targetY}`;
+}
+
+export function computeObstacleArcY(
   edge: Pick<EdgeProps, "source" | "target" | "sourceX" | "sourceY" | "targetX" | "targetY">,
   nodes: readonly Pick<Node, "id" | "position" | "measured">[],
 ): number | null {
@@ -606,13 +618,47 @@ function computeObstacleArcY(
 }
 
 const CanvasEdge = memo(function CanvasEdge(props: EdgeProps): ReactElement {
-  const { id, sourceX, sourceY, targetX, targetY, markerEnd, style } = props;
-  const arcY = useStore((state) => computeObstacleArcY(props, state.nodes));
+  const { id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, style } = props;
+  const obstacleCacheRef = useRef<{
+    nodes: readonly Node[] | null;
+    source: string;
+    target: string;
+    sourceX: number;
+    sourceY: number;
+    targetX: number;
+    targetY: number;
+    arcY: number | null;
+  } | null>(null);
+  const arcY = useStore((state) => {
+    const cached = obstacleCacheRef.current;
+    if (
+      cached &&
+      cached.nodes === state.nodes &&
+      cached.source === source &&
+      cached.target === target &&
+      cached.sourceX === sourceX &&
+      cached.sourceY === sourceY &&
+      cached.targetX === targetX &&
+      cached.targetY === targetY
+    ) {
+      return cached.arcY;
+    }
+    const nextArcY = computeObstacleArcY(props, state.nodes);
+    obstacleCacheRef.current = {
+      nodes: state.nodes,
+      source,
+      target,
+      sourceX,
+      sourceY,
+      targetX,
+      targetY,
+      arcY: nextArcY,
+    };
+    return nextArcY;
+  });
   let path: string;
   if (arcY !== null) {
-    const span = Math.max(80, Math.abs(targetX - sourceX) * 0.28);
-    const dir = targetX >= sourceX ? 1 : -1;
-    path = `M ${sourceX} ${sourceY} C ${sourceX + dir * span} ${arcY}, ${targetX - dir * span} ${arcY}, ${targetX} ${targetY}`;
+    path = buildCanvasEdgePath(props, arcY);
   } else {
     [path] = getBezierPath(props);
   }

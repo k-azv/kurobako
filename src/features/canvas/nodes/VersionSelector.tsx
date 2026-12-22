@@ -600,7 +600,6 @@ export function VersionSelector({
     root,
     expanded,
     nodeID,
-    versionCount,
     selectedVersionID,
     taskLocked,
     loadError,

@@ -550,7 +550,7 @@ function VersionThumbnail({
         </span>
       ) : (
         <button
-          className="version-delete nodrag nowheel pointer-events-none absolute top-[1px] right-[1px] z-[4] grid h-[14px] w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[150ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
+          className="version-delete nodrag nowheel pointer-events-none absolute top-[1px] right-[1px] z-[4] grid h-[13px] w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[150ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
           type="button"
           data-media-focus="inset"
           data-testid={`version-delete-${version.id}`}
@@ -569,7 +569,7 @@ function VersionThumbnail({
       )}
       <button
         className={cn(
-          "version-apply nodrag nowheel absolute right-[1px] bottom-[1px] z-[4] grid h-[14px] w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 transition-opacity duration-[150ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
+          "version-apply nodrag nowheel absolute right-[1px] bottom-[1px] z-[4] grid h-[13px] w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 transition-opacity duration-[150ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
           applying || applied
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0 group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100",
@@ -600,7 +600,6 @@ interface VersionStackSharedProps {
   root: RefObject<HTMLDivElement | null>;
   expanded: boolean;
   nodeID: string;
-  versionCount: number;
   selectedVersionID: string;
   taskLocked: boolean;
   loadError: string;
@@ -855,7 +854,7 @@ function AudioVersionDrawer({
   retryLoad,
 }: Omit<
   RenderAudioVersionStackProps,
-  "root" | "expanded" | "versionCount" | "prefetchVersions" | "dialog" | "menu" | "deleteDialog"
+  "root" | "expanded" | "prefetchVersions" | "dialog" | "menu" | "deleteDialog"
 >): ReactElement {
   const { messages } = useLocale();
   const listRef = useRef<HTMLDivElement>(null);
@@ -958,7 +957,6 @@ function AudioVersionDrawer({
 function AudioVersionStack({
   root,
   expanded,
-  versionCount: _versionCount,
   prefetchVersions,
   dialog,
   menu,

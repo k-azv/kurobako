@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { Edge } from "@xyflow/react";
 import {
   CONNECTION_SNAP_RADIUS_CSS_PX,
+  buildCanvasEdgePath,
+  computeObstacleArcY,
   connectionAllowed,
   resolveAggregateDrop,
   resolveConnectionDrop,
@@ -312,4 +314,45 @@ describe("canvas connection validity", () => {
   ])("connectionAllowed(#%#)", (conn, edges, expected) =>
     expect(connectionAllowed(conn, edges)).toBe(expected),
   );
+});
+
+describe("canvas obstacle detour bezier geometry", () => {
+  test.each([
+    {
+      name: "OCR wide obstacle counterexample",
+      edge: { source: "a", target: "c", sourceX: 0, sourceY: 0, targetX: 400, targetY: 0 },
+      obstacle: { id: "b", position: { x: 88, y: -72 }, measured: { width: 224, height: 144 } },
+    },
+    {
+      name: "standard 3-node layout",
+      edge: { source: "a", target: "c", sourceX: 224, sourceY: 63, targetX: 648, targetY: 63 },
+      obstacle: { id: "b", position: { x: 324, y: 0 }, measured: { width: 224, height: 126 } },
+    },
+  ])("keeps smooth cubic curve outside obstacle bounds ($name)", ({ edge, obstacle }) => {
+    const arcY = computeObstacleArcY(edge, [obstacle]);
+    expect(arcY).not.toBeNull();
+    const path = buildCanvasEdgePath(edge, arcY!);
+    const match = path.match(
+      /^M ([\d.-]+) ([\d.-]+) C ([\d.-]+) ([\d.-]+), ([\d.-]+) ([\d.-]+), ([\d.-]+) ([\d.-]+)$/,
+    );
+    expect(match).not.toBeNull();
+    const [, x0, y0, x1, y1, x2, y2, x3, y3] = match!.map(Number) as number[];
+    const cubic = (p0: number, p1: number, p2: number, p3: number, ratio: number) =>
+      (1 - ratio) ** 3 * p0 +
+      3 * (1 - ratio) ** 2 * ratio * p1 +
+      3 * (1 - ratio) * ratio ** 2 * p2 +
+      ratio ** 3 * p3;
+    const minX = obstacle.position.x;
+    const maxX = obstacle.position.x + obstacle.measured.width;
+    const minY = obstacle.position.y;
+    const maxY = obstacle.position.y + obstacle.measured.height;
+    for (let step = 0; step <= 200; step += 1) {
+      const ratio = step / 200;
+      const px = cubic(x0!, x1!, x2!, x3!, ratio);
+      const py = cubic(y0!, y1!, y2!, y3!, ratio);
+      const insideObstacle = px > minX && px < maxX && py > minY && py < maxY;
+      expect(insideObstacle).toBe(false);
+    }
+    expect(cubic(y0!, y1!, y2!, y3!, 0.5)).toBeCloseTo(arcY!, 5);
+  });
 });
