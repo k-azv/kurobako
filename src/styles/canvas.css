@@ -134,6 +134,23 @@
   stroke-width: 2.25;
 }
 
+.react-flow__edge.is-connection-feedback {
+  pointer-events: none;
+}
+
+.react-flow__edge.is-recently-created .react-flow__edge-path,
+.react-flow__edge.is-recently-created-fading .react-flow__edge-path {
+  opacity: 1;
+  transition:
+    opacity var(--motion-fast) var(--motion-ease-optical),
+    stroke var(--motion-fast) var(--motion-ease-optical),
+    stroke-width var(--motion-fast) var(--motion-ease-optical);
+}
+
+.react-flow__edge.is-recently-created-fading .react-flow__edge-path {
+  opacity: 0;
+}
+
 .react-flow__connection-path,
 .canvas-aggregate-wire-path {
   stroke: var(--canvas-connection);

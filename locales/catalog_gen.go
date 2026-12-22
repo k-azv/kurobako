@@ -11396,6 +11396,76 @@ func (msgs Messages) CanvasSearchTriggerTitle() string {
 	return Catalog.Format(msgs.locale, "canvasSearchTriggerTitle", nil)
 }
 
+// CanvasConnectionVisibilityAll says "Show all"
+// in the language the app shows.
+//
+// Radio menu option and trigger mode name for showing every canvas
+// connection.
+func CanvasConnectionVisibilityAll() string { return In(i18n.Locale()).CanvasConnectionVisibilityAll() }
+
+// CanvasConnectionVisibilityAll says "Show all"
+// in the language of msgs.
+//
+// Radio menu option and trigger mode name for showing every canvas
+// connection.
+func (msgs Messages) CanvasConnectionVisibilityAll() string {
+	return Catalog.Format(msgs.locale, "canvasConnectionVisibilityAll", nil)
+}
+
+// CanvasConnectionVisibilityFocused says "Current node only"
+// in the language the app shows.
+//
+// Radio menu option and trigger mode name for showing only connections of
+// focused canvas nodes.
+func CanvasConnectionVisibilityFocused() string {
+	return In(i18n.Locale()).CanvasConnectionVisibilityFocused()
+}
+
+// CanvasConnectionVisibilityFocused says "Current node only"
+// in the language of msgs.
+//
+// Radio menu option and trigger mode name for showing only connections of
+// focused canvas nodes.
+func (msgs Messages) CanvasConnectionVisibilityFocused() string {
+	return Catalog.Format(msgs.locale, "canvasConnectionVisibilityFocused", nil)
+}
+
+// CanvasConnectionVisibilityHidden says "Hide all"
+// in the language the app shows.
+//
+// Radio menu option and trigger mode name for hiding every canvas
+// connection.
+func CanvasConnectionVisibilityHidden() string {
+	return In(i18n.Locale()).CanvasConnectionVisibilityHidden()
+}
+
+// CanvasConnectionVisibilityHidden says "Hide all"
+// in the language of msgs.
+//
+// Radio menu option and trigger mode name for hiding every canvas
+// connection.
+func (msgs Messages) CanvasConnectionVisibilityHidden() string {
+	return Catalog.Format(msgs.locale, "canvasConnectionVisibilityHidden", nil)
+}
+
+// CanvasConnectionVisibilityTrigger says "Connections: {mode}"
+// in the language the app shows.
+//
+// Accessible label and tooltip of the canvas bottom bar connection
+// visibility button showing the current mode.
+func CanvasConnectionVisibilityTrigger(mode string) string {
+	return In(i18n.Locale()).CanvasConnectionVisibilityTrigger(mode)
+}
+
+// CanvasConnectionVisibilityTrigger says "Connections: {mode}"
+// in the language of msgs.
+//
+// Accessible label and tooltip of the canvas bottom bar connection
+// visibility button showing the current mode.
+func (msgs Messages) CanvasConnectionVisibilityTrigger(mode string) string {
+	return Catalog.Format(msgs.locale, "canvasConnectionVisibilityTrigger", map[string]any{"mode": mode})
+}
+
 // CanvasSearchBarAriaLabel says "Search canvas nodes"
 // in the language the app shows.
 //

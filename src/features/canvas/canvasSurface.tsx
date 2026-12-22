@@ -9,7 +9,7 @@ import type {
   RefObject,
   SetStateAction,
 } from "react";
-import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import {
   Background,
@@ -38,6 +38,7 @@ import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/
 import type {
   CanvasNotice,
   CanvasReadState,
+  HighlightedReferenceEdge,
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
@@ -58,10 +59,16 @@ import {
   type SelectionMenuEdge,
 } from "./CanvasContextMenu";
 import { canvasStore, type CanvasTextSaver, type DragSession } from "./canvasStore";
+import {
+  collectFocusedNodeIDs,
+  filterInteractiveEdgeChanges,
+  projectCanvasEdges,
+} from "./canvasConnectionVisibility";
 import type { CanvasToolMode } from "./canvasToolMode";
 import { CanvasSearchBar } from "./CanvasSearchBar";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
 import {
+  CanvasConnectionVisibilityContext,
   CanvasSearchContext,
   EditingTextContext,
   MultiSelectionContext,
@@ -221,6 +228,8 @@ export interface CanvasSurfaceProps
   extends NodeClickProps, CreateNodeMenuHandlerProps, CreateSelectionMenuHandlerProps {
   nodes: CanvasFlowNode[];
   edges: Edge[];
+  highlightedReferenceEdge: HighlightedReferenceEdge | null;
+  isEdgeInteractive: (edge: Edge) => boolean;
   viewport: Viewport;
   flow: RefObject<FlowInstance | null>;
   connectionLineComponent: (
@@ -321,6 +330,47 @@ interface CanvasFlowSurfaceProps extends CanvasSurfaceProps {
 function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const inputRef = useRef(input);
   inputRef.current = input;
+  const visibilityContext = useContext(CanvasConnectionVisibilityContext);
+  const visibilityStore = visibilityContext.store;
+  const visibilityStoreRef = useRef(visibilityStore);
+  visibilityStoreRef.current = visibilityStore;
+  const visibilityMode = useStore(visibilityStore, (state) => state.mode);
+  const activeDrag = useStore(visibilityStore, (state) => state.activeDrag);
+  const recentlyCreatedEdges = useStore(visibilityStore, (state) => state.recentlyCreatedEdges);
+  const focusedNodeIDs = useMemo(
+    () =>
+      collectFocusedNodeIDs({
+        selectedNodeIDs: input.nodes.filter((node) => node.selected).map((node) => node.id),
+      }),
+    [input.nodes],
+  );
+  const previousProjectedEdgesRef = useRef<readonly Edge[] | null>(null);
+  const displayedEdges = useMemo(
+    () =>
+      projectCanvasEdges(input.edges, {
+        mode: visibilityMode,
+        focusedNodeIDs,
+        highlightedReferenceEdge: input.highlightedReferenceEdge,
+        activeDrag,
+        recentlyCreatedEdges,
+        previousProjectedEdges: previousProjectedEdgesRef.current,
+      }),
+    [
+      activeDrag,
+      focusedNodeIDs,
+      input.edges,
+      input.highlightedReferenceEdge,
+      recentlyCreatedEdges,
+      visibilityMode,
+    ],
+  );
+  previousProjectedEdgesRef.current = displayedEdges;
+  const handleSelectionContextMenu = useCallback(
+    (event: ReactMouseEvent<Element>, selected: CanvasFlowNode[]) => {
+      createSelectionMenuHandler(inputRef.current)(event, selected);
+    },
+    [],
+  );
 
   const handlers = useMemo(
     () => ({
@@ -334,7 +384,21 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         canvasStore.getState().applyFlowNodeChanges(changes, promoted);
       },
       onEdgesChange: (changes: EdgeChange[]) => {
-        canvasStore.getState().applyFlowEdgeChanges(changes);
+        const current = inputRef.current;
+        const visibility = visibilityStoreRef.current.getState();
+        const focused = collectFocusedNodeIDs({
+          selectedNodeIDs: canvasStore
+            .getState()
+            .nodes.filter((node) => node.selected)
+            .map((node) => node.id),
+        });
+        const filtered = filterInteractiveEdgeChanges(
+          changes,
+          current.edgesRef.current,
+          visibility.mode,
+          focused,
+        );
+        canvasStore.getState().applyFlowEdgeChanges(filtered);
       },
       isValidConnection: (connection: Connection | Edge) =>
         connectionAllowed(connection, inputRef.current.edgesRef.current),
@@ -362,7 +426,12 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       },
       onEdgeContextMenu: (event: ReactMouseEvent<Element>, edge: Edge) => {
         const current = inputRef.current;
-        createEdgeMenuHandler(current.setMenu, current.edgeElement, current.canvas)(event, edge);
+        createEdgeMenuHandler(
+          current.setMenu,
+          current.edgeElement,
+          current.canvas,
+          current.isEdgeInteractive,
+        )(event, edge);
       },
       onPaneContextMenu: (event: MouseEvent | ReactMouseEvent<Element>) => {
         createPaneMenuHandler(inputRef.current)(event);
@@ -424,13 +493,13 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         void current.commitMovedPositions(positions).catch(() => {});
       },
     }),
-    [],
+    [handleSelectionContextMenu],
   );
 
   return (
     <ReactFlow<CanvasFlowNode, Edge>
       nodes={input.nodes}
-      edges={input.edges}
+      edges={displayedEdges}
       nodeTypes={canvasNodeTypes}
       edgeTypes={canvasEdgeTypes}
       defaultViewport={input.viewport}
@@ -491,9 +560,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         setDragging={input.setDragging}
         setConfigurationAnchorPending={input.setConfigurationAnchorPending}
         scheduleAnchor={input.scheduleAnchor}
-        onContextMenu={(event, selected) =>
-          createSelectionMenuHandler(inputRef.current)(event, selected)
-        }
+        onContextMenu={handleSelectionContextMenu}
         clearSelection={input.clearSelection}
         aggregateDragRef={input.aggregateDragRef}
         aggregateCommit={input.aggregateCommit}
@@ -589,20 +656,20 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     };
   }, []);
 
-  const closeBlankCanvasLayers = () => {
+  const closeBlankCanvasLayers = useCallback(() => {
     setMenu(null);
     setConfigurationNode(null);
     setExpandedVersionNodeID(null);
-  };
+  }, [setConfigurationNode, setExpandedVersionNodeID, setMenu]);
 
-  const clearSelection = () => {
+  const clearSelection = useCallback(() => {
     canvasStore.getState().clearSelection();
     closeBlankCanvasLayers();
-  };
+  }, [closeBlankCanvasLayers]);
 
-  const selectOnlyNode = (nodeID: string) => {
+  const selectOnlyNode = useCallback((nodeID: string) => {
     canvasStore.getState().selectOnlyNode(nodeID);
-  };
+  }, []);
 
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
   const noticeTarget = notice?.target;
@@ -767,6 +834,13 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       onDeleteNodes={(ids) => deleteNodes(ids)}
                       onDeleteSelection={(ids, selectedEdges) => deleteNodes(ids, selectedEdges)}
                       onDisconnect={(source, target) => {
+                        const liveEdge = canvasStore
+                          .getState()
+                          .edges.find((edge) => edge.source === source && edge.target === target);
+                        if (!liveEdge || !context.isEdgeInteractive(liveEdge)) {
+                          setMenu(null);
+                          return;
+                        }
                         void changeReference(source, target, false);
                       }}
                     />

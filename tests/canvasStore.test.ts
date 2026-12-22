@@ -130,6 +130,53 @@ describe("canvasStore", () => {
     expect(store.getState().edges.some((edge) => edge.selected)).toBe(false);
   });
 
+  test("clearSelectedEdges 仅清除已选边并保持节点选区与无变更引用", () => {
+    const store = createCanvasStore();
+    store.getState().applySnapshot(
+      makeCanvasSnapshot("project-a", [
+        makeCanvasNode({ node: { id: "node-1", name: "左" }, x: 10, y: 20, z_index: 1 }),
+        makeCanvasNode({
+          node: {
+            id: "node-2",
+            name: "右",
+            node_references: [
+              { source_node_id: "node-1", source_type: "image", current_asset_id: "" },
+            ],
+          },
+          x: 200,
+          y: 40,
+          z_index: 2,
+        }),
+      ]),
+      1,
+    );
+    store.getState().applyFlowNodeChanges([{ id: "node-1", type: "select", selected: true }]);
+    store.getState().applyFlowEdgeChanges([{ id: "node-1->node-2", type: "select", selected: true }]);
+    expect(store.getState().nodes.filter((node) => node.selected).map((node) => node.id)).toEqual([
+      "node-1",
+    ]);
+    expect(store.getState().edges.filter((edge) => edge.selected).map((edge) => edge.id)).toEqual([
+      "node-1->node-2",
+    ]);
+
+    store.getState().clearSelectedEdges();
+    expect(store.getState().nodes.filter((node) => node.selected).map((node) => node.id)).toEqual([
+      "node-1",
+    ]);
+    expect(store.getState().edges.some((edge) => edge.selected)).toBe(false);
+    expect(store.getState().edges).toHaveLength(1);
+
+    const edgesAfter = store.getState().edges;
+    let notifications = 0;
+    const unsubscribe = store.subscribe(() => {
+      notifications += 1;
+    });
+    store.getState().clearSelectedEdges();
+    unsubscribe();
+    expect(notifications).toBe(0);
+    expect(store.getState().edges).toBe(edgesAfter);
+  });
+
   test("结构共享保持未变化节点、连线与数组引用稳定", () => {
     const store = createCanvasStore();
     const firstSnapshot = makeCanvasSnapshot("project-a", [

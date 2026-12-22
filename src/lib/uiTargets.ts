@@ -2,7 +2,7 @@ const textEntryControls =
   "input:not([type='range']):not([type='checkbox']):not([type='radio']),textarea,select,[contenteditable='true']";
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
 const toolShortcutBlockedSelector = `${textEntrySelector},.canvas-search-bar,audio,video,[role='slider'],.media-scrubber,[data-media-playback-control]`;
-const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem']`;
+const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem'],[role='menuitemradio']`;
 
 const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .canvas-search-bar, .hud-pill, .task-trigger, .canvas-view-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
 

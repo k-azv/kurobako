@@ -108,12 +108,43 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(controls.byTestID("zoom-level"), "aria-label", "Reset to 100%");
     expectAttr(controls.byTestID("zoom-fit"), "aria-label", "Fit view");
     expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "Search nodes (Ctrl+F)");
+    expectAttr(
+      controls.byTestID("canvas-connection-visibility-trigger"),
+      "aria-label",
+      "Connections: Show all",
+    );
+    await click(controls.byTestID("canvas-connection-visibility-trigger"));
+    await waitFor(
+      () => Boolean(controls.queryTestID("canvas-connection-visibility-menu")),
+      "standalone connection visibility menu",
+    );
+    expectText(
+      controls.byTestID("canvas-connection-visibility-all"),
+      "Show all",
+    );
+    expectText(
+      controls.byTestID("canvas-connection-visibility-focused"),
+      "Current node only",
+    );
+    expectText(
+      controls.byTestID("canvas-connection-visibility-hidden"),
+      "Hide all",
+    );
+    expectAttr(controls.byTestID("canvas-connection-visibility-all"), "aria-checked", "true");
     await switchLocale("zh-Hans");
     expectAttr(controls.byTestID("canvas-tool-select"), "aria-label", "选择工具 (V)");
     expectAttr(controls.byTestID("canvas-tool-hand"), "aria-label", "抓手工具 (H)");
     expectAttr(controls.byTestID("zoom-out"), "aria-label", "缩小");
     expectAttr(controls.byTestID("zoom-fit"), "aria-label", "适应画布");
     expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "搜索节点 (Ctrl+F)");
+    expectAttr(
+      controls.byTestID("canvas-connection-visibility-trigger"),
+      "aria-label",
+      "连线显示：全部显示",
+    );
+    expectText(controls.byTestID("canvas-connection-visibility-all"), "全部显示");
+    expectText(controls.byTestID("canvas-connection-visibility-focused"), "仅当前节点");
+    expectText(controls.byTestID("canvas-connection-visibility-hidden"), "全部隐藏");
   });
 
   test("canvas search bar follows runtime locale switches", async () => {

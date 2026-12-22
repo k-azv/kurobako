@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -79,7 +80,9 @@ function frameRect(selected: readonly CanvasFlowNode[]): FrameRect | null {
   };
 }
 
-export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactElement | null {
+export const MultiSelectionFrame = memo(function MultiSelectionFrame(
+  props: MultiSelectionFrameProps,
+): ReactElement | null {
   const selected = props.nodes.filter((node) => node.selected);
   const rect = frameRect(selected);
   const viewport = useViewport();
@@ -269,4 +272,4 @@ export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactEleme
       />
     </>
   );
-}
+});

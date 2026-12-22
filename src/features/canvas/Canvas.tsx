@@ -84,6 +84,7 @@ import {
 import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { CanvasSurface } from "./canvasSurface";
 import {
+  CanvasConnectionVisibilityContext,
   CanvasSearchContext,
   type ExpandedVersionStoreState,
   type SelectedNodeStore,
@@ -94,6 +95,7 @@ import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
+import { useCanvasConnectionVisibility } from "./useCanvasConnectionVisibility";
 import { useCanvasNodeFocus } from "./useCanvasNodeFocus";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
 import { useCanvasSearch } from "./useCanvasSearch";
@@ -257,20 +259,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useEffect(() => {
     setHighlightedReferenceEdge(null);
   }, [configurationNode]);
-  const displayedEdges = useMemo(() => {
-    if (!highlightedReferenceEdge) return edges;
-    return edges.map((edge) =>
-      edge.source === highlightedReferenceEdge.sourceNodeID &&
-      edge.target === highlightedReferenceEdge.targetNodeID
-        ? {
-            ...edge,
-            className: edge.className
-              ? `${edge.className} is-ref-highlighted`
-              : "is-ref-highlighted",
-          }
-        : edge,
-    );
-  }, [edges, highlightedReferenceEdge]);
   const expandedStore = useMemo(
     () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
     [],
@@ -729,6 +717,30 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     handoffFocusToNodeCard,
   });
 
+  const clearSelectedEdges = useCallback(() => canvasStore.getState().clearSelectedEdges(), []);
+  const connectionVisibility = useCanvasConnectionVisibility({
+    projectID,
+    onClearSelectedEdges: clearSelectedEdges,
+  });
+  const isEdgeInteractiveRef = useRef(connectionVisibility.isEdgeInteractive);
+  isEdgeInteractiveRef.current = connectionVisibility.isEdgeInteractive;
+
+  useEffect(() => {
+    if (menu?.kind !== "edge") return;
+    const edgeID = menu.edgeID;
+    const checkEdgeAvailable = () => {
+      const edge = canvasStore.getState().edges.find((candidate) => candidate.id === edgeID);
+      if (!edge || !isEdgeInteractiveRef.current(edge)) setMenu(null);
+    };
+    checkEdgeAvailable();
+    const unsubscribeCanvas = canvasStore.subscribe(checkEdgeAvailable);
+    const unsubscribeVisibility = connectionVisibility.context.store.subscribe(checkEdgeAvailable);
+    return () => {
+      unsubscribeCanvas();
+      unsubscribeVisibility();
+    };
+  }, [connectionVisibility.context.store, menu]);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && (connectionDrag.current || aggregateDragRef.current)) return;
@@ -787,7 +799,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         hasSelection: () => {
           const state = canvasStore.getState();
           return (
-            state.nodes.some((node) => node.selected) || state.edges.some((edge) => edge.selected)
+            state.nodes.some((node) => node.selected) ||
+            state.edges.some(
+              (edge) => edge.selected && connectionVisibility.isEdgeInteractive(edge),
+            )
           );
         },
         toolMode: canvasStore.getState().toolMode,
@@ -818,6 +833,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   }, [
     closeSearch,
     configurationNode,
+    connectionVisibility.isEdgeInteractive,
     expandedStore,
     openSearch,
     searchComposingRef,
@@ -930,6 +946,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     closeMatchingNodeUI,
     reloadCanvas,
     edgesRef,
+    isEdgeInteractive: connectionVisibility.isEdgeInteractive,
     connectionDrag,
     exportCoordinator: mediaExport.controller,
     fileDialogOpen: fileDialogOpenRef,
@@ -938,6 +955,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const interactions = useCanvasInteractions({
     nodesRef,
     edges,
+    isEdgeInteractive: connectionVisibility.isEdgeInteractive,
     deleteNodes: nodeActions.deleteNodes,
     undo: async () => {
       await undo();
@@ -955,7 +973,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     replaceNodes,
   });
 
-  const keyboardMenu = createCanvasKeyboardMenu({ canvas, edges, taskViewRef, nodesRef, setMenu });
+  const keyboardMenu = createCanvasKeyboardMenu({
+    canvas,
+    edges,
+    taskViewRef,
+    nodesRef,
+    setMenu,
+    isEdgeInteractive: connectionVisibility.isEdgeInteractive,
+  });
   const nodeNaming = useCanvasNodeNaming({
     canvas,
     records,
@@ -1176,75 +1201,79 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   return (
     <CanvasSearchContext value={searchContext}>
-      <CanvasSurface
-        {...assetActions}
-        {...nodeActions}
-        {...interactions}
-        {...keyboardMenu}
-        nodes={nodes}
-        edges={displayedEdges}
-        viewport={viewport}
-        flow={flow}
-        canvas={canvas}
-        connectionLineComponent={connectionLineComponent}
-        edgesRef={edgesRef}
-        nodesRef={nodesRef}
-        records={records}
-        connectionDrag={connectionDrag}
-        onMove={onMove}
-        anchorFrame={anchorFrame}
-        setConfigurationAnchorPending={setConfigurationAnchorPending}
-        dragSessions={dragSessions}
-        setDragging={setDragging}
-        commitMovedPositions={positionSaver.commitMovedPositions}
-        retryFailedPositions={positionSaver.retryFailedPositions}
-        detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
-        retryDetachedPromptSaves={retryDetachedPromptSaves}
-        discardDetachedPromptSaves={discardDetachedPromptSaves}
-        getExpandedVersionNodeID={getExpandedVersionNodeID}
-        setExpandedVersionNodeID={setExpandedVersionNodeID}
-        configurationNode={configurationNode}
-        setConfigurationNode={setConfigurationNode}
-        openConfigurationNode={anchor.openConfigurationNode}
-        scheduleAnchor={anchor.scheduleAnchor}
-        replaceNodes={replaceNodes}
-        setMenu={setMenu}
-        menu={menu}
-        nodeMenuRecord={nodeMenuRecord}
-        versionSelectorContext={versionSelectorContext}
-        textDocuments={textDocuments}
-        editing={editing}
-        playbackSuspension={playbackSuspension}
-        notifyNodeResize={notifyNodeResize}
-        nodeNameContext={nodeNaming.context}
-        renameNodeFromMenu={nodeNaming.renameNodeFromMenu}
-        setLibraryOpen={setLibraryOpen}
-        hasOpenViewer={Boolean(viewer)}
-        exportState={mediaExport.state}
-        overlays={renderOverlays?.(overlaySlot)}
-        textEditorRef={textEditorRef}
-        textSaver={textSaver}
-        notice={notice}
-        focusCanvasNode={focusNode}
-        dismissNotice={dismissNotice}
-        error={error}
-        positionError={positionError}
-        canvasReadState={canvasReadState}
-        toolMode={toolMode}
-        aggregateDragRef={aggregateDragRef}
-        aggregateCommit={commitAggregateReferences}
-        onOnboardingNodeCreated={setOnboardingFocusNodeID}
-        configOverwriteOverlay={configOverwriteUi.overlay}
-        configApplyNotice={configOverwriteUi.configApplyNotice}
-        versionApplyError={configOverwriteUi.versionApplyError}
-        reloadingVersionApplyError={configOverwriteUi.reloadingVersionApplyError}
-        undoingVersionApplyError={configOverwriteUi.undoingVersionApplyError}
-        onRetryVersionApplyReload={configOverwriteUi.retryVersionApplyReload}
-        onUndoVersionApplyError={configOverwriteUi.undoVersionApplyError}
-        onDismissVersionApplyError={configOverwriteUi.dismissVersionApplyError}
-      >
-        {children}
-      </CanvasSurface>
+      <CanvasConnectionVisibilityContext value={connectionVisibility.context}>
+        <CanvasSurface
+          {...assetActions}
+          {...nodeActions}
+          {...interactions}
+          {...keyboardMenu}
+          nodes={nodes}
+          edges={edges}
+          highlightedReferenceEdge={highlightedReferenceEdge}
+          isEdgeInteractive={connectionVisibility.isEdgeInteractive}
+          viewport={viewport}
+          flow={flow}
+          canvas={canvas}
+          connectionLineComponent={connectionLineComponent}
+          edgesRef={edgesRef}
+          nodesRef={nodesRef}
+          records={records}
+          connectionDrag={connectionDrag}
+          onMove={onMove}
+          anchorFrame={anchorFrame}
+          setConfigurationAnchorPending={setConfigurationAnchorPending}
+          dragSessions={dragSessions}
+          setDragging={setDragging}
+          commitMovedPositions={positionSaver.commitMovedPositions}
+          retryFailedPositions={positionSaver.retryFailedPositions}
+          detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
+          retryDetachedPromptSaves={retryDetachedPromptSaves}
+          discardDetachedPromptSaves={discardDetachedPromptSaves}
+          getExpandedVersionNodeID={getExpandedVersionNodeID}
+          setExpandedVersionNodeID={setExpandedVersionNodeID}
+          configurationNode={configurationNode}
+          setConfigurationNode={setConfigurationNode}
+          openConfigurationNode={anchor.openConfigurationNode}
+          scheduleAnchor={anchor.scheduleAnchor}
+          replaceNodes={replaceNodes}
+          setMenu={setMenu}
+          menu={menu}
+          nodeMenuRecord={nodeMenuRecord}
+          versionSelectorContext={versionSelectorContext}
+          textDocuments={textDocuments}
+          editing={editing}
+          playbackSuspension={playbackSuspension}
+          notifyNodeResize={notifyNodeResize}
+          nodeNameContext={nodeNaming.context}
+          renameNodeFromMenu={nodeNaming.renameNodeFromMenu}
+          setLibraryOpen={setLibraryOpen}
+          hasOpenViewer={Boolean(viewer)}
+          exportState={mediaExport.state}
+          overlays={renderOverlays?.(overlaySlot)}
+          textEditorRef={textEditorRef}
+          textSaver={textSaver}
+          notice={notice}
+          focusCanvasNode={focusNode}
+          dismissNotice={dismissNotice}
+          error={error}
+          positionError={positionError}
+          canvasReadState={canvasReadState}
+          toolMode={toolMode}
+          aggregateDragRef={aggregateDragRef}
+          aggregateCommit={commitAggregateReferences}
+          onOnboardingNodeCreated={setOnboardingFocusNodeID}
+          configOverwriteOverlay={configOverwriteUi.overlay}
+          configApplyNotice={configOverwriteUi.configApplyNotice}
+          versionApplyError={configOverwriteUi.versionApplyError}
+          reloadingVersionApplyError={configOverwriteUi.reloadingVersionApplyError}
+          undoingVersionApplyError={configOverwriteUi.undoingVersionApplyError}
+          onRetryVersionApplyReload={configOverwriteUi.retryVersionApplyReload}
+          onUndoVersionApplyError={configOverwriteUi.undoVersionApplyError}
+          onDismissVersionApplyError={configOverwriteUi.dismissVersionApplyError}
+        >
+          {children}
+        </CanvasSurface>
+      </CanvasConnectionVisibilityContext>
     </CanvasSearchContext>
   );
 });

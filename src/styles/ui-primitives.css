@@ -730,6 +730,17 @@
     font-weight: 500;
   }
 
+  .ui-menu-item[aria-checked="true"] {
+    color: var(--ink-primary);
+  }
+
+  .ui-menu-radio-check {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    color: var(--ink-primary);
+  }
+
   .ui-menu-item[data-disabled] {
     opacity: 0.42;
   }

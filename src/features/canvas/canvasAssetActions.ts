@@ -508,6 +508,8 @@ export function createCanvasAssetActions(
   };
 }
 
+const alwaysInteractiveEdge = () => true;
+
 export interface CreateCanvasNodeActionsInput {
   projectID: string;
   rejectTaskLockedContentChange: (nodeID: string) => boolean;
@@ -540,6 +542,7 @@ export interface CreateCanvasNodeActionsInput {
   closeMatchingNodeUI: (shouldClose: (nodeID: string) => boolean) => void;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   edgesRef: RefObject<Edge[]>;
+  isEdgeInteractive?: (edge: Edge) => boolean;
   connectionDrag: RefObject<ConnectionDragState | null>;
   exportCoordinator: MediaExportController;
   fileDialogOpen?: RefObject<boolean>;
@@ -592,6 +595,7 @@ export function createCanvasNodeActions(
     closeMatchingNodeUI,
     reloadCanvas,
     edgesRef,
+    isEdgeInteractive = alwaysInteractiveEdge,
     connectionDrag,
     exportCoordinator,
     fileDialogOpen,
@@ -822,7 +826,12 @@ export function createCanvasNodeActions(
   };
 
   const deleteNodes = (ids: string[], selectedEdges: readonly SelectionMenuEdge[] = []) => {
-    if (!ids.length && !selectedEdges.length) return;
+    const liveEdgesByID = new Map(edgesRef.current.map((edge) => [edge.id, edge]));
+    const interactiveSelectedEdges = selectedEdges.filter((edge) => {
+      const liveEdge = liveEdgesByID.get(edge.id);
+      return liveEdge === undefined || isEdgeInteractive(liveEdge);
+    });
+    if (!ids.length && !interactiveSelectedEdges.length) return;
     if (hasTaskLockedNode(ids, taskViewRef.current.lockedNodeIDs)) {
       setError(activeMessages().canvasTaskLockedDelete());
       return;
@@ -830,7 +839,7 @@ export function createCanvasNodeActions(
     void run(async () => {
       const deletedNodeIDs = new Set(ids);
       const survivingTargets = new Set<string>();
-      for (const edge of selectedEdges) {
+      for (const edge of interactiveSelectedEdges) {
         if (!deletedNodeIDs.has(edge.target)) survivingTargets.add(edge.target);
       }
       for (const edge of edgesRef.current) {
@@ -844,7 +853,7 @@ export function createCanvasNodeActions(
       await api.projects.deleteCanvasSelection(
         projectID,
         ids,
-        selectedEdges.map((edge) => ({
+        interactiveSelectedEdges.map((edge) => ({
           source_node_id: edge.source,
           target_node_id: edge.target,
           role: "",
@@ -912,6 +921,7 @@ export function createCanvasNodeActions(
 export interface UseCanvasInteractionsInput {
   nodesRef: RefObject<CanvasFlowNode[]>;
   edges: Edge[];
+  isEdgeInteractive?: (edge: Edge) => boolean;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
   undo: () => Promise<void>;
   isTaskLocked: (nodeID: string) => boolean;
@@ -939,6 +949,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
   const {
     nodesRef,
     edges,
+    isEdgeInteractive = alwaysInteractiveEdge,
     deleteNodes,
     undo,
     isTaskLocked,
@@ -956,7 +967,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
 
   const removeSelection = () => {
     const ids = nodesRef.current.filter((node) => node.selected).map((node) => node.id);
-    const selectedEdges = edges.filter((edge) => edge.selected);
+    const selectedEdges = edges.filter((edge) => edge.selected && isEdgeInteractive(edge));
     deleteNodes(ids, selectedEdges);
   };
   const runUndo = () => {
@@ -976,7 +987,8 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
         insideConfigurationDock: () => isInsideConfigurationDock(event.target),
         insideSearchBar: () => isInsideCanvasSearch(event.target),
         hasSelection: () =>
-          nodesRef.current.some((node) => node.selected) || edges.some((edge) => edge.selected),
+          nodesRef.current.some((node) => node.selected) ||
+          edges.some((edge) => edge.selected && isEdgeInteractive(edge)),
       });
       switch (decision.kind) {
         case "delegate_to_editor":
@@ -1000,7 +1012,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [edges, nodesRef]);
+  }, [edges, isEdgeInteractive, nodesRef]);
 
   const resolveMediaDropTarget = (target: Element, kind: NodeKind) => {
     const nodeElement = target.closest<HTMLElement>(".react-flow__node");

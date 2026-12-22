@@ -4396,6 +4396,30 @@ export interface Messages {
    */
   canvasSearchTriggerTitle(): string;
   /**
+   * Radio menu option and trigger mode name for showing every canvas connection.
+   *
+   * `Show all`
+   */
+  canvasConnectionVisibilityAll(): string;
+  /**
+   * Radio menu option and trigger mode name for showing only connections of focused canvas nodes.
+   *
+   * `Current node only`
+   */
+  canvasConnectionVisibilityFocused(): string;
+  /**
+   * Radio menu option and trigger mode name for hiding every canvas connection.
+   *
+   * `Hide all`
+   */
+  canvasConnectionVisibilityHidden(): string;
+  /**
+   * Accessible label and tooltip of the canvas bottom bar connection visibility button showing the current mode.
+   *
+   * `Connections: {mode}`
+   */
+  canvasConnectionVisibilityTrigger(mode: string): string;
+  /**
    * Accessible label for the floating canvas node search bar landmark.
    *
    * `Search canvas nodes`
@@ -8233,6 +8257,10 @@ const catalog = createCatalog<Messages>({
     "canvasFitView": [],
     "canvasSearchTriggerAriaLabel": [],
     "canvasSearchTriggerTitle": [],
+    "canvasConnectionVisibilityAll": [],
+    "canvasConnectionVisibilityFocused": [],
+    "canvasConnectionVisibilityHidden": [],
+    "canvasConnectionVisibilityTrigger": ["mode"],
     "canvasSearchBarAriaLabel": [],
     "canvasSearchInputAriaLabel": [],
     "canvasSearchInputPlaceholder": [],
@@ -9484,6 +9512,10 @@ const catalog = createCatalog<Messages>({
       "canvasFitView": "Fit view",
       "canvasSearchTriggerAriaLabel": "Search nodes (Ctrl+F)",
       "canvasSearchTriggerTitle": "Search (Ctrl+F)",
+      "canvasConnectionVisibilityAll": "Show all",
+      "canvasConnectionVisibilityFocused": "Current node only",
+      "canvasConnectionVisibilityHidden": "Hide all",
+      "canvasConnectionVisibilityTrigger": "Connections: {mode}",
       "canvasSearchBarAriaLabel": "Search canvas nodes",
       "canvasSearchInputAriaLabel": "Search node names",
       "canvasSearchInputPlaceholder": "Search node names",
@@ -10734,6 +10766,10 @@ const catalog = createCatalog<Messages>({
       "canvasFitView": "适应画布",
       "canvasSearchTriggerAriaLabel": "搜索节点 (Ctrl+F)",
       "canvasSearchTriggerTitle": "搜索 (Ctrl+F)",
+      "canvasConnectionVisibilityAll": "全部显示",
+      "canvasConnectionVisibilityFocused": "仅当前节点",
+      "canvasConnectionVisibilityHidden": "全部隐藏",
+      "canvasConnectionVisibilityTrigger": "连线显示：{mode}",
       "canvasSearchBarAriaLabel": "搜索画布节点",
       "canvasSearchInputAriaLabel": "搜索节点名称",
       "canvasSearchInputPlaceholder": "搜索节点名称",

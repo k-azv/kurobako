@@ -3798,6 +3798,28 @@
   "@canvasSearchTriggerTitle": {
     "description": "Tooltip title for the canvas bottom bar node search button with its shortcut."
   },
+  "canvasConnectionVisibilityAll": "Show all",
+  "@canvasConnectionVisibilityAll": {
+    "description": "Radio menu option and trigger mode name for showing every canvas connection."
+  },
+  "canvasConnectionVisibilityFocused": "Current node only",
+  "@canvasConnectionVisibilityFocused": {
+    "description": "Radio menu option and trigger mode name for showing only connections of focused canvas nodes."
+  },
+  "canvasConnectionVisibilityHidden": "Hide all",
+  "@canvasConnectionVisibilityHidden": {
+    "description": "Radio menu option and trigger mode name for hiding every canvas connection."
+  },
+  "canvasConnectionVisibilityTrigger": "Connections: {mode}",
+  "@canvasConnectionVisibilityTrigger": {
+    "description": "Accessible label and tooltip of the canvas bottom bar connection visibility button showing the current mode.",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "Show all"
+      }
+    }
+  },
   "canvasSearchBarAriaLabel": "Search canvas nodes",
   "@canvasSearchBarAriaLabel": {
     "description": "Accessible label for the floating canvas node search bar landmark."

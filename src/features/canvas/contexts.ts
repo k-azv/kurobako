@@ -8,6 +8,11 @@ import type {
   VersionSwitchResult,
 } from "@/components/shared/workspaceContracts";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
+import {
+  createIdleConnectionVisibilityState,
+  type ConnectionVisibilityMode,
+  type ConnectionVisibilityStoreState,
+} from "./canvasConnectionVisibility";
 import type { CanvasSearchMatch } from "./canvasSearch";
 import type { CanvasPlaybackArbitrator, PlaybackFocusRegistry } from "./usePlaybackLifecycle";
 
@@ -107,6 +112,31 @@ export const CanvasSearchContext = createContext<CanvasSearchContextValue>({
   setComposing: () => {},
   isComposing: () => false,
 });
+
+const defaultConnectionVisibilityStore = createStore<ConnectionVisibilityStoreState>(() =>
+  createIdleConnectionVisibilityState(),
+);
+
+export interface CanvasConnectionVisibilityContextValue {
+  store: StoreApi<ConnectionVisibilityStoreState>;
+  setMode: (mode: ConnectionVisibilityMode) => void;
+  setHoveredNodeID: (nodeID: string | null) => void;
+  clearHoveredNodeID: (nodeID: string) => void;
+  setFocusedNodeID: (nodeID: string | null) => void;
+  beginDrag: (nodeIDs: Iterable<string>) => void;
+  endDrag: () => void;
+}
+
+export const CanvasConnectionVisibilityContext =
+  createContext<CanvasConnectionVisibilityContextValue>({
+    store: defaultConnectionVisibilityStore,
+    setMode: () => {},
+    setHoveredNodeID: () => {},
+    clearHoveredNodeID: () => {},
+    setFocusedNodeID: () => {},
+    beginDrag: () => {},
+    endDrag: () => {},
+  });
 
 export interface ExpandedVersionStoreState {
   readonly expandedNodeID: string | null;

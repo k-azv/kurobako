@@ -43,6 +43,8 @@ import { visibleCanvasCenter } from "./projectAssetPlacement";
 
 export type SelectionMenuEdge = Pick<Edge, "id" | "source" | "target">;
 
+const alwaysInteractive = () => true;
+
 export interface SelectionMenuTargets {
   readonly nodeIDs: string[];
   readonly edges: SelectionMenuEdge[];
@@ -51,6 +53,7 @@ export interface SelectionMenuTargets {
 export function collectSelectionMenuTargets(
   selectedNodes: readonly { readonly id: string }[],
   edges: readonly Edge[],
+  isEdgeInteractive: (edge: Edge) => boolean = alwaysInteractive,
 ): SelectionMenuTargets {
   const nodeIDs = selectedNodes.map((node) => node.id);
   const selectedNodeIDs = new Set(nodeIDs);
@@ -59,7 +62,10 @@ export function collectSelectionMenuTargets(
     edges: edges
       .filter(
         (edge) =>
-          edge.selected && !selectedNodeIDs.has(edge.source) && !selectedNodeIDs.has(edge.target),
+          edge.selected &&
+          isEdgeInteractive(edge) &&
+          !selectedNodeIDs.has(edge.source) &&
+          !selectedNodeIDs.has(edge.target),
       )
       .map(({ id, source, target }) => ({ id, source, target })),
   };
@@ -203,8 +209,14 @@ export function createEdgeMenuHandler(
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>,
   edgeElement: (edgeID: string) => SVGGElement | null,
   canvas: RefObject<HTMLDivElement | null>,
+  isEdgeInteractive: (edge: Edge) => boolean = alwaysInteractive,
 ): (event: ReactMouseEvent<Element, MouseEvent>, edge: Edge) => void {
   return (event, edge) => {
+    if (!isEdgeInteractive(edge)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
     if (shouldPreserveNativeContextMenu(nativeEvent)) {
       event.stopPropagation();
@@ -289,6 +301,7 @@ interface CreateCanvasKeyboardMenuOptions {
   taskViewRef: RefObject<ProjectTaskView>;
   nodesRef: RefObject<CanvasFlowNode[]>;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
+  isEdgeInteractive?: (edge: Edge) => boolean;
 }
 
 export function createCanvasKeyboardMenu({
@@ -297,6 +310,7 @@ export function createCanvasKeyboardMenu({
   taskViewRef,
   nodesRef,
   setMenu,
+  isEdgeInteractive = alwaysInteractive,
 }: CreateCanvasKeyboardMenuOptions): {
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   nodeElement: (nodeID: string) => HTMLElement | null;
@@ -361,7 +375,7 @@ export function createCanvasKeyboardMenu({
     anchor: MenuAnchor,
     returnFocus: Element | null,
   ): CanvasMenu => {
-    const targets = collectSelectionMenuTargets(selectedNodes, edges);
+    const targets = collectSelectionMenuTargets(selectedNodes, edges, isEdgeInteractive);
     return {
       kind: "selection",
       anchor,
@@ -428,7 +442,7 @@ export function createCanvasKeyboardMenu({
     if (focusTarget && edgeTarget === focusTarget) {
       const edgeID = edgeTarget.dataset.id;
       const edge = edgeID ? edges.find((candidate) => candidate.id === edgeID) : undefined;
-      if (!edgeID || !edge) return false;
+      if (!edgeID || !edge || !isEdgeInteractive(edge)) return false;
       event.preventDefault();
       event.stopPropagation();
       setMenu({
@@ -448,7 +462,7 @@ export function createCanvasKeyboardMenu({
     event.stopPropagation();
     const returnFocus = focusTarget ?? canvas.current;
     const selectedNodes = nodesRef.current.filter((node) => node.selected);
-    const targets = collectSelectionMenuTargets(selectedNodes, edges);
+    const targets = collectSelectionMenuTargets(selectedNodes, edges, isEdgeInteractive);
     if (targets.nodeIDs.length + targets.edges.length > 1) {
       setMenu(selectionMenu(selectedNodes, selectionMenuAnchor(targets), returnFocus));
       return true;
@@ -466,7 +480,7 @@ export function createCanvasKeyboardMenu({
       });
       return true;
     }
-    const selectedEdge = edges.find((edge) => edge.selected);
+    const selectedEdge = edges.find((edge) => edge.selected && isEdgeInteractive(edge));
     if (selectedEdge) {
       setMenu({
         kind: "edge",

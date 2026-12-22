@@ -10,6 +10,7 @@ import {
 } from "react";
 import { cn } from "@/lib/utils";
 import { focusConnectedElement, isConnectedFocusable } from "@/lib/focus";
+import { Check } from "@/components/ui/icons";
 
 type PositionerProps = ComponentProps<typeof MenuPrimitive.Positioner>;
 type PositionerAnchor = NonNullable<PositionerProps["anchor"]>;
@@ -21,6 +22,7 @@ export type MenuAnchor =
 
 export const Menu = MenuPrimitive.Root;
 export const MenuTrigger = MenuPrimitive.Trigger;
+export const MenuRadioGroup = MenuPrimitive.RadioGroup;
 
 export function menuPointAnchor(left: number, top: number): MenuAnchor {
   return { kind: "point", x: left, y: top };
@@ -109,6 +111,39 @@ export function MenuItem({
       {icon}
       {children}
     </MenuPrimitive.Item>
+  );
+}
+
+export type MenuRadioItemProps = Omit<
+  ComponentProps<typeof MenuPrimitive.RadioItem>,
+  "className"
+> & {
+  className?: string;
+  testID?: string;
+  icon?: ReactNode;
+};
+
+export function MenuRadioItem({
+  className,
+  testID,
+  icon,
+  closeOnClick = true,
+  children,
+  ...props
+}: MenuRadioItemProps): ReactElement {
+  return (
+    <MenuPrimitive.RadioItem
+      {...props}
+      closeOnClick={closeOnClick}
+      data-testid={testID}
+      className={cn("ui-menu-item", className)}
+    >
+      {icon}
+      {children}
+      <MenuPrimitive.RadioItemIndicator className="ui-menu-radio-check" aria-hidden="true">
+        <Check size={14} />
+      </MenuPrimitive.RadioItemIndicator>
+    </MenuPrimitive.RadioItem>
   );
 }
 
@@ -240,13 +275,18 @@ function useMenuEntryFocus(
     const frame = requestAnimationFrame(() => {
       const popup = popupRef.current;
       if (!popup) return;
-      const firstEnabled = Array.from(
-        popup.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-      ).find(
+      const items = Array.from(
+        popup.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'),
+      ).filter(
         (item) =>
           !item.hasAttribute("data-disabled") && item.getAttribute("aria-disabled") !== "true",
       );
-      (firstEnabled ?? popup).focus({ preventScroll: true });
+      const checked = items.find(
+        (item) =>
+          item.getAttribute("role") === "menuitemradio" &&
+          item.getAttribute("aria-checked") === "true",
+      );
+      (checked ?? items[0] ?? popup).focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [open, popupRef]);
