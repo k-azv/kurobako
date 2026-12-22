@@ -211,7 +211,7 @@ def verify_canvas_search(
         opened_viewport = read_viewport(automation)
         assert all(abs(a - b) < 0.001 for a, b in zip(initial_viewport, opened_viewport)), (initial_viewport, opened_viewport)
 
-        query_text = " aurora "
+        query_text = "aurora "
         automation.eval(
             "window.__searchInputProbe={samples:[],inputs:[],stop:false,done:false};"
             "const input=document.querySelector('[data-testid=canvas-search-input]');"
@@ -225,9 +225,27 @@ def verify_canvas_search(
             "if(window.__searchInputProbe.stop){window.__searchInputProbe.done=true;return;}"
             "requestAnimationFrame(tick);};requestAnimationFrame(tick);return true;"
         )
+        wait_for(
+            automation,
+            "return window.__searchInputProbe.samples.length>0;",
+            "search input probe initial frame",
+            interval=0.01,
+        )
         query_keycodes = {" ": KEY_SPACE, "a": KEY_A, "o": KEY_O, "r": KEY_R, "u": KEY_U}
-        for char in query_text:
-            rd.press_keycode(query_keycodes[char])
+        rd.press_keycode(query_keycodes[query_text[0]])
+        movement_deadline = time.monotonic() + 2.0
+        while time.monotonic() < movement_deadline:
+            if automation.eval(
+                "const s=window.__searchInputProbe.samples;if(s.length===0)return false;"
+                "const a=s[0],b=s[s.length-1];"
+                "return Math.abs(b.tx-a.tx)+Math.abs(b.ty-a.ty)>0.5;"
+            ):
+                break
+            time.sleep(0.005)
+        else:
+            raise AssertionError("viewport did not leave initial position after first search character")
+        for char in query_text[1:]:
+            rd.press_keycode(query_keycodes[char], hold_s=0.015)
         wait_for(
             automation,
             f"return document.querySelector('[data-testid=canvas-search-input]')?.value==={json.dumps(query_text)};",
@@ -246,6 +264,7 @@ def verify_canvas_search(
             "&&Math.abs((n.top+n.height/2)-(c.top+c.height/2))<2;",
             "first matching node centered in canvas",
         )
+        final_viewport = wait_viewport_stable(automation, "search centered viewport")
         automation.eval("window.__searchInputProbe.stop=true;return true;")
         wait_for(
             automation,
@@ -269,6 +288,41 @@ def verify_canvas_search(
         tx_span = max(sample["tx"] for sample in samples) - min(sample["tx"] for sample in samples)
         ty_span = max(sample["ty"] for sample in samples) - min(sample["ty"] for sample in samples)
         assert tx_span > 10 or ty_span > 10, (tx_span, ty_span)
+        initial_tx, initial_ty = samples[0]["tx"], samples[0]["ty"]
+        final_tx, final_ty = samples[-1]["tx"], samples[-1]["ty"]
+        assert abs(samples[-1]["tx"] - samples[-2]["tx"]) < 0.01 and abs(samples[-1]["ty"] - samples[-2]["ty"]) < 0.01, samples[-2:]
+
+        def _viewport_distance(sample: dict[str, Any], tx: float, ty: float) -> float:
+            return abs(sample["tx"] - tx) + abs(sample["ty"] - ty)
+
+        movement_start = next(
+            (
+                index
+                for index, sample in enumerate(samples)
+                if _viewport_distance(sample, initial_tx, initial_ty) > 0.5
+            ),
+            None,
+        )
+        assert movement_start is not None, (initial_tx, initial_ty, samples[:5])
+        overlapping_char_changes = [
+            (index, samples[index]["value"])
+            for index in range(1, len(samples))
+            if index > movement_start
+            and samples[index]["value"] != samples[index - 1]["value"]
+            and len(samples[index]["value"]) > len(query_text[0])
+            and samples[index]["value"].startswith(query_text[0])
+            and _viewport_distance(samples[index], initial_tx, initial_ty) > 0.5
+            and _viewport_distance(samples[index], final_tx, final_ty) > 0.5
+        ]
+        assert overlapping_char_changes, (
+            movement_start,
+            (initial_tx, initial_ty),
+            (final_tx, final_ty),
+            [
+                (index, sample["value"], sample["tx"], sample["ty"])
+                for index, sample in enumerate(samples)
+            ],
+        )
         typed_values = [entry["value"] for entry in typed_inputs]
         assert len(typed_values) >= len(query_text), typed_values
         assert all(entry["trusted"] for entry in typed_inputs), typed_inputs
@@ -283,7 +337,6 @@ def verify_canvas_search(
             "nodeWidth:n.width,nodeHeight:n.height};"
         )
         assert abs(centered["dx"]) < 2 and abs(centered["dy"]) < 2, centered
-        final_viewport = wait_viewport_stable(automation, "search centered viewport")
         assert abs(final_viewport[2] - initial_viewport[2]) < 0.001, (initial_viewport, final_viewport)
         assert abs(final_viewport[0] - initial_viewport[0]) + abs(final_viewport[1] - initial_viewport[1]) > 10, (
             initial_viewport,

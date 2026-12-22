@@ -238,7 +238,7 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
     const candidates = buildSearchCandidates(nodes, flow.current, storeState.records);
     if (sameCandidates(lastCandidatesRef.current, candidates)) return;
     lastCandidatesRef.current = candidates;
-    const snapshot = computeCanvasSearchSnapshot(candidates, state.query);
+    const snapshot = computeCanvasSearchSnapshot(candidates, state.normalizedQuery);
     if (sameMatches(state.matches, snapshot.matches)) return;
     const selection = reconcileCanvasSearchSelection(
       snapshot.matches,

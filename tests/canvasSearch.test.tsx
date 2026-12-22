@@ -234,6 +234,43 @@ describe("canvas node search integration", () => {
     expect(document.activeElement).toBe(input);
   });
 
+  test("passive position refresh during IME composition keeps committed query until compositionend locates", async () => {
+    const harness = await mountSearchWorkspace();
+    const { view, backend } = harness;
+    const canvas = canvasElement(view);
+    canvas.focus();
+    await pressCtrlF(canvas);
+    const input = view.byTestID<HTMLInputElement>("canvas-search-input");
+    await setInput(input, "晴天");
+    await waitFor(() => view.queryTestID("canvas-search-count")?.textContent === "1 / 1", "committed query located");
+    expect(selectedNodeIDs()).toEqual(["node-other"]);
+    expectCenteredOn(view, 520, 400);
+    const committedTransform = viewportTransform(view);
+    await act(async () => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await dispatchNativeInput(input, "雨夜");
+    expect(input.value).toBe("雨夜");
+    harness.replaceNodes(
+      harness.currentNodes().map((entry) => (entry.node.id === "node-low" ? { ...entry, x: 120 } : entry)),
+    );
+    await act(async () => {
+      backend.emit("resourceChanged", { resource: "project", id: project.id, kind: "updated", revision: 4 });
+    });
+    await waitFor(
+      () => canvasStore.getState().nodes.find((node) => node.id === "node-low")?.position.x === 120,
+      "passive node position refresh applied",
+    );
+    expect(view.queryTestID("canvas-search-count")?.textContent).toBe("1 / 1");
+    expect(selectedNodeIDs()).toEqual(["node-other"]);
+    expect(viewportTransform(view)).toBe(committedTransform);
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "雨夜" }));
+    });
+    await waitFor(() => view.queryTestID("canvas-search-count")?.textContent === "1 / 3", "composition commit locates");
+    expect(selectedNodeIDs()).toEqual(["node-top"]);
+    expectCenteredOn(view, 80, 100);
+    expect(document.activeElement).toBe(input);
+  });
+
   test("Ctrl+F stays isolated from text inputs, inline rename, and blocking dialogs", async () => {
     const { view } = await mountSearchWorkspace();
     const projectName = view.byTestID<HTMLInputElement>("project-name");
