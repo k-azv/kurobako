@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from e2e import undo_flow
+from e2e.canvas_connection_visibility import verify_canvas_connection_visibility
 from e2e.canvas_search import verify_canvas_search
 from e2e.db import database_path_for_pid, temporary_task_lock
 from e2e.canvas_pointer import (
@@ -53,15 +54,9 @@ from e2e.dom import (
 from e2e.harness import Automation, SuiteContext, run_two_phase_suite, wait_for, wait_until
 from e2e.media_fixtures import write_png
 from e2e.remote_desktop import (
-    BTN_LEFT,
-    BTN_RIGHT,
-    CLICK_SEQUENCE,
-    RemoteDesktopSession,
-    assert_native_popup_dismissed,
-    clear_pointer_log,
-    read_pointer_log,
-    trusted_events,
-    wait_pointer_event,
+    BTN_LEFT, BTN_RIGHT, CLICK_SEQUENCE, RemoteDesktopSession,
+    assert_native_popup_dismissed, clear_pointer_log, read_pointer_log,
+    trusted_events, wait_pointer_event,
 )
 
 
@@ -1154,6 +1149,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     # 聚合输出口批量连线、净增过滤、空间排序与单步撤销
     verify_aggregate_batch_wiring(automation, env, ctx, project, img_b, img_a, first_text, audio_node)
     verify_canvas_search(automation, env, project, first_text, ctx)
+    verify_canvas_connection_visibility(ctx)
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")

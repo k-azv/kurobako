@@ -49,7 +49,7 @@ const regions = [
   "[data-testid=project-card-menu]", "[data-testid=project-duplicate-toast]",
   "[data-testid=delete-project-dialog]", "[data-testid=project-reclaim-warning]",
   "[data-testid=project-hud]", "[data-testid=canvas-toolbar]", "[data-testid=canvas-view-controls]",
-  "[data-testid=canvas-search-bar]",
+  "[data-testid=canvas-search-bar]", "[data-testid=canvas-connection-visibility-menu]",
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
   "[data-testid=viewer-stage-tools]", "[data-testid=viewer-footer]",
@@ -66,6 +66,7 @@ const controls = [
   "[data-testid=project-hud] button", "[data-testid=project-hud] a",
   "[data-testid=canvas-toolbar] button", "[data-testid=canvas-view-controls] button",
   "[data-testid=canvas-search-bar] button",
+  "[data-testid=canvas-connection-visibility-trigger]", "[role=menuitemradio]",
   "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
   "[data-testid=viewer-stage-tools] button", "[data-testid=viewer-footer] button",
   "[data-testid^=node-name-label-floating-]",
@@ -607,6 +608,107 @@ def verify_canvas_search_i18n(
 
     dom.click(automation, "[data-testid=canvas-search-close]")
     dom.wait_selector(automation, "[data-testid=canvas-search-bar]", f"{tag} canvas search bar closed", absent=True)
+    dom.flush_pending(automation)
+
+
+def _verify_connection_visibility_trigger(
+    automation: Automation, tag: str, expected: dict[str, Any], mode: str, label: str
+) -> None:
+    dom.wait_selector(
+        automation,
+        "[data-testid=canvas-connection-visibility-trigger]",
+        f"{tag} connection visibility trigger",
+        visible=True,
+    )
+    actual = automation.eval(
+        "return document.querySelector('[data-testid=canvas-connection-visibility-trigger]')?.getAttribute('aria-label')??'';"
+    )
+    _assert_localized_search_value(
+        actual, expected, f"canvas_connection_visibility_trigger_{mode}", f"{tag} connection visibility trigger ({label})"
+    )
+
+
+def verify_canvas_connection_visibility_i18n(
+    automation: Automation, tag: str, expected: dict[str, Any]
+) -> None:
+    _verify_connection_visibility_trigger(automation, tag, expected, "all", "all")
+    trigger_tooltip = dom.read_tooltip(
+        automation,
+        "[data-testid=canvas-connection-visibility-trigger]",
+        f"{tag} connection visibility trigger tooltip",
+    )
+    _assert_localized_search_value(
+        trigger_tooltip,
+        expected,
+        "canvas_connection_visibility_trigger_all",
+        f"{tag} connection visibility trigger tooltip",
+    )
+    dom.real_click(automation, "[data-testid=canvas-connection-visibility-trigger]")
+    dom.wait_selector(
+        automation, "[data-testid=canvas-connection-visibility-menu]", f"{tag} connection visibility menu", visible=True
+    )
+    menu = automation.eval(
+        "const m=document.querySelector('[data-testid=canvas-connection-visibility-menu]');"
+        "return {aria:m?.getAttribute('aria-label')??'',"
+        "items:[...m?.querySelectorAll('[role=menuitemradio]')??[]].map(e=>({text:(e.textContent??'').trim(),checked:e.getAttribute('aria-checked')??''}))};"
+    )
+    _assert_localized_search_value(
+        menu["aria"], expected, "canvas_connection_visibility_trigger_all", f"{tag} connection visibility menu aria"
+    )
+    assert [item["checked"] for item in menu["items"]] == ["true", "false", "false"], menu
+    for item, key in zip(
+        menu["items"],
+        ("canvas_connection_visibility_all", "canvas_connection_visibility_focused", "canvas_connection_visibility_hidden"),
+        strict=True,
+    ):
+        _assert_localized_search_value(item["text"], expected, key, f"{tag} connection visibility option {key}")
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} connection visibility menu")
+    assert_layout_clean(automation, f"{tag} connection visibility menu")
+
+    dom.real_click(automation, "[data-testid=canvas-connection-visibility-focused]")
+    dom.wait_selector(
+        automation, "[data-testid=canvas-connection-visibility-menu]", f"{tag} visibility menu closed", absent=True
+    )
+    _verify_connection_visibility_trigger(automation, tag, expected, "focused", "focused")
+    assert_layout_clean(automation, f"{tag} connection visibility focused trigger")
+
+    dom.real_click(automation, "[data-testid=canvas-connection-visibility-trigger]")
+    dom.wait_selector(
+        automation, "[data-testid=canvas-connection-visibility-menu]", f"{tag} visibility menu reopen", visible=True
+    )
+    menu_aria = automation.eval(
+        "return document.querySelector('[data-testid=canvas-connection-visibility-menu]')?.getAttribute('aria-label')??'';"
+    )
+    _assert_localized_search_value(
+        menu_aria, expected, "canvas_connection_visibility_trigger_focused", f"{tag} focused visibility menu aria"
+    )
+    dom.real_click(automation, "[data-testid=canvas-connection-visibility-hidden]")
+    dom.wait_selector(
+        automation, "[data-testid=canvas-connection-visibility-menu]", f"{tag} visibility menu closed again", absent=True
+    )
+    _verify_connection_visibility_trigger(automation, tag, expected, "hidden", "hidden")
+    assert_layout_clean(automation, f"{tag} connection visibility hidden trigger")
+
+    dom.real_click(automation, "[data-testid=canvas-connection-visibility-trigger]")
+    dom.wait_selector(
+        automation, "[data-testid=canvas-connection-visibility-menu]", f"{tag} visibility menu final open", visible=True
+    )
+    menu_final = automation.eval(
+        "const m=document.querySelector('[data-testid=canvas-connection-visibility-menu]');"
+        "return {aria:m?.getAttribute('aria-label')??'',"
+        "checked:[...m?.querySelectorAll('[role=menuitemradio]')??[]].map(e=>e.getAttribute('aria-checked')??'')};"
+    )
+    _assert_localized_search_value(
+        menu_final["aria"], expected, "canvas_connection_visibility_trigger_hidden", f"{tag} hidden visibility menu aria"
+    )
+    assert menu_final["checked"] == ["false", "false", "true"], menu_final
+    assert_layout_clean(automation, f"{tag} connection visibility hidden menu")
+    dom.real_click(automation, "[data-testid=canvas-connection-visibility-all]")
+    dom.wait_selector(
+        automation, "[data-testid=canvas-connection-visibility-menu]", f"{tag} visibility menu final closed", absent=True
+    )
+    _verify_connection_visibility_trigger(automation, tag, expected, "all", "restored")
     dom.flush_pending(automation)
 
 

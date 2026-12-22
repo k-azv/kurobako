@@ -12,6 +12,7 @@ from e2e.fake_provider import FakeProviderServer
 from e2e.i18n_checks import (
     assert_layout_clean as _assert_layout_clean,
     assert_no_cjk as _assert_no_cjk,
+    verify_canvas_connection_visibility_i18n as _verify_canvas_connection_visibility_i18n,
     verify_canvas_search_i18n as _verify_canvas_search_i18n,
     verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
     verify_project_management_i18n as _verify_project_management_i18n,
@@ -112,6 +113,12 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "canvas_search_close_aria": "Close search",
         "canvas_search_status_empty": "No matching nodes",
         "canvas_search_status_match": "1 of 1 matching nodes",
+        "canvas_connection_visibility_trigger_all": "Connections: Show all",
+        "canvas_connection_visibility_trigger_focused": "Connections: Current node only",
+        "canvas_connection_visibility_trigger_hidden": "Connections: Hide all",
+        "canvas_connection_visibility_all": "Show all",
+        "canvas_connection_visibility_focused": "Current node only",
+        "canvas_connection_visibility_hidden": "Hide all",
         "pseudo": False,
     },
     "zh-Hans": {
@@ -172,6 +179,12 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "canvas_search_close_aria": "关闭搜索",
         "canvas_search_status_empty": "没有匹配的节点",
         "canvas_search_status_match": "第 1 个，共 1 个匹配节点",
+        "canvas_connection_visibility_trigger_all": "连线显示：全部显示",
+        "canvas_connection_visibility_trigger_focused": "连线显示：仅当前节点",
+        "canvas_connection_visibility_trigger_hidden": "连线显示：全部隐藏",
+        "canvas_connection_visibility_all": "全部显示",
+        "canvas_connection_visibility_focused": "仅当前节点",
+        "canvas_connection_visibility_hidden": "全部隐藏",
         "pseudo": False,
     },
     "en-XA": {
@@ -458,6 +471,7 @@ def _run_locale(
                     provider = _create_provider(automation, fake.base_url)
                     state = {"project": project_id, "provider": provider["id"]}
 
+                _verify_canvas_connection_visibility_i18n(automation, tag, expected)
                 _verify_canvas_search_i18n(automation, tag, expected)
                 _verify_tray_restore(automation, session, env, expected["tray_show"], tag)
                 project_id, provider_id = state["project"], state["provider"]
