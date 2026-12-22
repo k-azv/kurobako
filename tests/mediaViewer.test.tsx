@@ -134,6 +134,11 @@ describe("MediaViewer version preview, selection, export, and dismiss", () => {
       expect(view.queryTestID("viewer-metadata-panel")).not.toBeNull();
       await pressStage(view, "Escape");
       expect(view.queryTestID("viewer-metadata-panel")).toBeNull();
+      const closedInspector = view.byTestID("media-viewer").querySelector<HTMLElement>(".viewer-inspector");
+      expect(closedInspector).not.toBeNull();
+      expect(closedInspector?.getAttribute("aria-hidden")).toBe("true");
+      expect(closedInspector?.hasAttribute("inert")).toBe(true);
+      expect(closedInspector?.textContent).toContain("雨夜镜头");
       expect(close).not.toHaveBeenCalled();
       await pressStage(view, "Escape");
       expect(close).toHaveBeenCalled();

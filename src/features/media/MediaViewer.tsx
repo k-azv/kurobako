@@ -11,7 +11,6 @@ import {
   type RefObject,
 } from "react";
 import { useWavesurfer } from "@wavesurfer/react";
-import { useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -67,6 +66,7 @@ import {
 import { useLocale } from "@/lib/i18n";
 import type { MediaKind } from "@/lib/mediaAssets";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
+import { cn } from "@/lib/utils";
 import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
 
 export type { ViewerMedia };
@@ -197,26 +197,10 @@ function MediaViewerContent({
     versionState.effectiveValue.versionID &&
     onApplyVersionConfig,
   );
-  const showMetadataPanel = Boolean(
-    metadataState.metadataOpen &&
-    (metadataState.metadata || metadataState.metadataError || canApplyConfig),
+  const hasMetadataPanel = Boolean(
+    metadataState.metadata || metadataState.metadataError || canApplyConfig,
   );
-  const reducedMotion = useReducedMotion() === true;
-  const prevMetadataOpenRef = useRef(showMetadataPanel);
-  const [inspectorExiting, setInspectorExiting] = useState(false);
-
-  useLayoutEffect(() => {
-    const wasOpen = prevMetadataOpenRef.current;
-    prevMetadataOpenRef.current = showMetadataPanel;
-    if (showMetadataPanel || reducedMotion) {
-      setInspectorExiting(false);
-      return;
-    }
-    if (!wasOpen) return;
-    setInspectorExiting(true);
-    const timer = window.setTimeout(() => setInspectorExiting(false), 260);
-    return () => window.clearTimeout(timer);
-  }, [reducedMotion, showMetadataPanel]);
+  const showMetadataPanel = Boolean(metadataState.metadataOpen && hasMetadataPanel);
   const metadataAvailable = Boolean(metadataState.metadata || metadataState.metadataError);
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
   const chromeVisible =
@@ -266,7 +250,10 @@ function MediaViewerContent({
       >
         <DialogContent
           size="stage"
-          className="media-viewer relative flex max-h-[calc(100vh-32px)] w-[min(1080px,calc(100vw-48px))] flex-col overflow-hidden rounded-xl border border-rim-resting bg-canvas text-ink-primary shadow-floating-composer max-[760px]:max-h-[calc(100vh-24px)] max-[760px]:w-[calc(100vw-24px)]"
+          className={cn(
+            "media-viewer relative flex max-h-[calc(100vh-32px)] w-[min(1080px,calc(100vw-48px))] flex-col overflow-hidden rounded-xl border border-rim-resting bg-canvas text-ink-primary shadow-floating-composer max-[760px]:max-h-[calc(100vh-24px)] max-[760px]:w-[calc(100vw-24px)]",
+            value.kind !== "audio" && "min-[761px]:h-[min(82vh,680px)]",
+          )}
           data-testid="media-viewer"
           data-chrome-visible={chromeVisible ? "true" : "false"}
           aria-label={messages.viewerDialogAriaLabel()}
@@ -375,8 +362,9 @@ function MediaViewerContent({
               className="viewer-inspector-slot"
               data-metadata-open={showMetadataPanel ? "true" : "false"}
             >
-              {showMetadataPanel ? (
+              {hasMetadataPanel ? (
                 <MetadataPanel
+                  open={showMetadataPanel}
                   metadata={metadataState.metadata}
                   previews={metadataState.metadataPreviews}
                   error={metadataState.metadataError}
@@ -401,9 +389,6 @@ function MediaViewerContent({
                       : undefined
                   }
                 />
-              ) : null}
-              {!showMetadataPanel && inspectorExiting ? (
-                <div className="viewer-inspector-exit-shell" aria-hidden="true" />
               ) : null}
             </div>
           </div>

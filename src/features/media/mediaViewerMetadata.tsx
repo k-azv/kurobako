@@ -312,6 +312,7 @@ interface MetadataPanelApplyControl {
 }
 
 interface MetadataPanelProps {
+  open?: boolean;
   metadata: AssetMetadata | null;
   previews: Record<string, MediaPreview>;
   error: string;
@@ -328,6 +329,7 @@ export function MetadataPanel(props: MetadataPanelProps): React.JSX.Element {
 }
 
 function MetadataPanelContent({
+  open = true,
   metadata,
   previews,
   error,
@@ -387,8 +389,10 @@ function MetadataPanelContent({
     <TooltipProvider delay={280}>
       <section
         className="viewer-inspector scroll-fade-bottom flex min-h-0 flex-col overflow-y-auto border-l border-border-subtle max-[760px]:border-t max-[760px]:border-l-0"
-        data-testid="viewer-metadata-panel"
+        data-testid={open ? "viewer-metadata-panel" : undefined}
         aria-label={messages.viewerMetadataLabel()}
+        aria-hidden={!open || undefined}
+        inert={!open}
       >
         <header className="flex h-[54px] flex-none items-center border-b border-border-subtle pr-[132px] pl-4">
           <span className="truncate text-[13px] font-semibold tracking-[-0.005em] text-ink-primary">

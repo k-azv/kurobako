@@ -1651,6 +1651,7 @@
     position: relative;
     display: flex;
     width: 0;
+    height: 100%;
     min-height: 0;
     flex: none;
     overflow: hidden;
@@ -1664,16 +1665,24 @@
   .viewer-inspector {
     width: 316px;
     min-width: 316px;
+    height: 100%;
     flex: none;
     background: var(--surface-glass-panel);
     backdrop-filter: blur(var(--blur-panel));
     -webkit-backdrop-filter: blur(var(--blur-panel));
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+    pointer-events: none;
     will-change: transform, opacity;
     transition:
       opacity 200ms var(--motion-ease-optical),
       transform 260ms var(--motion-ease-optical);
+  }
+
+  .viewer-inspector-slot[data-metadata-open="true"] .viewer-inspector {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
 
     @starting-style {
       opacity: 0;
@@ -1681,33 +1690,9 @@
     }
   }
 
-  .viewer-inspector-exit-shell {
-    position: absolute;
-    inset: 0;
-    width: 316px;
-    border-left: 1px solid var(--border-subtle);
-    background: var(--surface-glass-panel);
-    backdrop-filter: blur(var(--blur-panel));
-    -webkit-backdrop-filter: blur(var(--blur-panel));
-    pointer-events: none;
-    animation: viewerInspectorExit 200ms var(--motion-ease-optical) forwards;
-  }
-
-  @keyframes viewerInspectorExit {
-    from {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
-    to {
-      opacity: 0;
-      transform: translate3d(24px, 0, 0);
-    }
-  }
-
   @media (max-width: 960px) {
     .viewer-inspector-slot[data-metadata-open="true"],
-    .viewer-inspector,
-    .viewer-inspector-exit-shell {
+    .viewer-inspector {
       width: 284px;
       min-width: 284px;
     }
@@ -1716,6 +1701,7 @@
   @media (max-width: 760px) {
     .viewer-inspector-slot {
       width: 100%;
+      height: auto;
       max-height: 0;
       transition: max-height 260ms var(--motion-ease-optical);
     }
@@ -1725,15 +1711,10 @@
       max-height: 44vh;
     }
 
-    .viewer-inspector,
-    .viewer-inspector-exit-shell {
+    .viewer-inspector {
       width: 100%;
       min-width: 0;
-    }
-
-    .viewer-inspector-exit-shell {
-      border-top: 1px solid var(--border-subtle);
-      border-left: 0;
+      height: auto;
     }
   }
 
@@ -1741,11 +1722,6 @@
     .viewer-inspector-slot,
     .viewer-inspector {
       transition: none;
-    }
-
-    .viewer-inspector-exit-shell {
-      display: none;
-      animation: none;
     }
   }
 }
