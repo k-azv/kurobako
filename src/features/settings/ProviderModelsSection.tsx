@@ -189,9 +189,9 @@ export function ProviderModelsSection({
             <button
               key={key}
               className={cn(
-                "h-7 min-w-0 flex-1 cursor-pointer truncate rounded-xs border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
+                "h-7 min-w-0 flex-1 cursor-pointer truncate rounded-sm border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
                 active
-                  ? "bg-interactive-active text-ink-primary"
+                  ? "bg-interactive-active text-ink-primary shadow-rim-highlight"
                   : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
               )}
               data-testid={`provider-model-filter-${key}`}

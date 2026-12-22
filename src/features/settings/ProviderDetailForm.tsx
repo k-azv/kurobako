@@ -71,9 +71,9 @@ function pingVariantFor(passed: number, failed: number): "done" | "danger" | "wa
 
 function segmentButtonClass(active: boolean): string {
   return cn(
-    "h-7 shrink-0 cursor-pointer whitespace-nowrap rounded-xs border-0 px-2.5 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
+    "h-7 shrink-0 cursor-pointer whitespace-nowrap rounded-sm border-0 px-2.5 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
     active
-      ? "bg-interactive-active text-ink-primary"
+      ? "bg-interactive-active text-ink-primary shadow-rim-highlight"
       : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
   );
 }

@@ -426,7 +426,7 @@ export function ProviderModelModal({
     >
       <TooltipProvider>
         <DialogContent
-          className="flex max-h-[calc(100vh-32px)] w-[min(512px,calc(100vw-32px))] flex-col overflow-hidden p-0"
+          className="flex max-h-[calc(100vh-32px)] w-[min(560px,calc(100vw-32px))] flex-col overflow-hidden p-0"
           data-testid="provider-model-modal"
           onKeyDown={handleKeyDown}
         >
@@ -509,9 +509,9 @@ export function ProviderModelModal({
                     <button
                       key={kind}
                       className={cn(
-                        "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 truncate rounded-xs border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
+                        "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 truncate rounded-sm border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
                         active
-                          ? "bg-interactive-active text-ink-primary"
+                          ? "bg-interactive-active text-ink-primary shadow-rim-highlight"
                           : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
                       )}
                       data-testid={`provider-model-modal-kind-${kind}`}
@@ -665,7 +665,7 @@ export function ProviderModelModal({
                         {messages.panelThinkingEffortLabel()}
                       </span>
                       <div
-                        className="flex flex-wrap items-center gap-1 py-px"
+                        className="flex flex-nowrap items-center gap-1 overflow-x-auto py-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                         role="group"
                         aria-label={messages.panelThinkingEffortLabel()}
                       >
@@ -675,26 +675,19 @@ export function ProviderModelModal({
                             <button
                               key={level}
                               type="button"
-                              className={cn(
-                                "inline-flex h-[26px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-sm border px-2 text-xs select-none transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
-                                pressed
-                                  ? "border-border-emphasis bg-interactive-strong font-semibold text-ink-primary hover:not-disabled:border-ink-primary/50 hover:not-disabled:bg-interactive-strong"
-                                  : "border-border-subtle bg-input font-medium text-ink-muted hover:not-disabled:border-border-strong hover:not-disabled:text-ink-secondary",
-                              )}
+                              className="effort-level-pill"
                               data-testid={`provider-model-modal-effort-${level}`}
                               aria-pressed={pressed}
                               disabled={disabled}
                               onClick={() => toggleEffort(level)}
                             >
-                              {pressed ? (
-                                <Check
-                                  size={11}
-                                  strokeWidth={2.5}
-                                  className="shrink-0 text-ink-primary"
-                                  aria-hidden="true"
-                                />
-                              ) : null}
-                              {reasoningEffortLabel(level)}
+                              <Check
+                                size={11}
+                                strokeWidth={2.5}
+                                className="effort-level-pill-check"
+                                aria-hidden="true"
+                              />
+                              <span>{reasoningEffortLabel(level)}</span>
                             </button>
                           );
                         })}
@@ -807,9 +800,9 @@ export function ProviderModelModal({
                         <button
                           key={modeOption}
                           className={cn(
-                            "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center truncate rounded-xs border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
+                            "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center truncate rounded-sm border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
                             selected
-                              ? "bg-interactive-active text-ink-primary"
+                              ? "bg-interactive-active text-ink-primary shadow-rim-highlight"
                               : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
                           )}
                           data-testid={`provider-model-modal-mode-${modeOption}`}

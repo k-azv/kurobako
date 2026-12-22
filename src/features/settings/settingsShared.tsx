@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { AudioLines, FileText, Film, ImageIcon } from "@/components/ui/icons";
 
 export const SEGMENT_TRACK =
-  "flex min-w-0 gap-0.5 rounded-sm border border-border-subtle bg-input p-[2px]";
+  "flex min-w-0 gap-0.5 rounded-md border border-border-subtle bg-input p-[3px]";
 
 export function modelKindIcon(nodeKind: string, size = 13): JSX.Element {
   switch (nodeKind) {
