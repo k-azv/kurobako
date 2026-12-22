@@ -61,6 +61,7 @@ func checkModuleDependencies(packages []listedPackage) []string {
 		"generation": "asset platform", "library": "asset platform",
 		"edit": "asset platform", "search": "project node asset platform",
 		"undo": "project node asset generation platform",
+		"app":  "project node asset generation library undo platform",
 	}
 	for _, pkg := range packages {
 		if !strings.HasPrefix(pkg.ImportPath, internalPrefix) {
@@ -169,7 +170,8 @@ func TestModuleDependencyRules(t *testing.T) {
 	otherProviderPrefix := generationPrefix + "/provider/otherprovider"
 	conformancePrefix := generationPrefix + "/conformance"
 	base := []listedPackage{
-		{ImportPath: modulePrefix, Imports: []string{generationPrefix, llmPrefix, providerPrefix}},
+		{ImportPath: modulePrefix, Imports: []string{internalPrefix + "app", generationPrefix, llmPrefix, providerPrefix}},
+		{ImportPath: internalPrefix + "app", Imports: []string{projectPackage, nodePackage, internalPrefix + "asset", generationPrefix, internalPrefix + "library", internalPrefix + "undo", internalPrefix + "platform"}},
 		{ImportPath: generationPrefix, Imports: []string{internalPrefix + "asset", internalPrefix + "platform"}},
 		{ImportPath: llmPrefix, Imports: []string{generationPrefix, internalPrefix + "platform", internalPrefix + "asset"}},
 		{ImportPath: providerPrefix, Imports: []string{generationPrefix, internalPrefix + "asset", internalPrefix + "platform"}},
@@ -196,6 +198,10 @@ func TestModuleDependencyRules(t *testing.T) {
 		{"G4 node imports conformance", "must not import conformance package", listedPackage{ImportPath: nodePackage, Imports: []string{conformancePrefix}}},
 		{"G5 node imports llm", "must not import implementation subpackage", listedPackage{ImportPath: nodePackage, Imports: []string{llmPrefix}}},
 		{"G5 project imports provider", "must not import implementation subpackage", listedPackage{ImportPath: projectPackage, Imports: []string{providerPrefix}}},
+		{"G5 app imports llm", "must not import implementation subpackage", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{llmPrefix}}},
+		{"G5 app imports provider", "must not import implementation subpackage", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{providerPrefix}}},
+		{"app imports testkit", "forbidden dependency app -> testkit", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{internalPrefix + "testkit"}}},
+		{"app imports locales", "forbidden locales dependency", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{modulePrefix + "/locales"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -306,7 +312,7 @@ func assertPackageDocGo(t *testing.T, root, relativePackage string) {
 func TestDomainPackageDocGo(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
-	domains := []string{"project", "node", "asset", "library", "generation", "undo"}
+	domains := []string{"app", "project", "node", "asset", "library", "generation", "undo"}
 	for _, domain := range domains {
 		t.Run(domain, func(t *testing.T) {
 			t.Parallel()

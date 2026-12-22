@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -30,9 +30,7 @@ const (
 
 type libraryAuthEnv struct {
 	ctx                                        context.Context
-	services                                   *appServices
-	nodes                                      nodesAPI
-	projects                                   projectsAPI
+	services                                   *Services
 	source, target, shared                     project.Project
 	sourceImg, wireImg                         asset.Asset
 	projItem, globItem, projTxt, globTxt, tgtI library.AssetItem
@@ -53,28 +51,28 @@ func newLibraryAuthEnv(t *testing.T) *libraryAuthEnv {
 	t.Helper()
 	s := openAppServices(t)
 	ctx := context.Background()
-	e := &libraryAuthEnv{ctx: ctx, services: s, nodes: nodesAPI{service: s.nodes}, projects: projectsAPI{service: s.projects}}
-	e.source = must(e.projects.CreateProject(ctx, "来源项目"))(t)
-	e.target = must(e.projects.CreateProject(ctx, "目标项目"))(t)
-	e.shared = must(e.projects.CreateProject(ctx, "共享项目"))(t)
+	e := &libraryAuthEnv{ctx: ctx, services: s}
+	e.source = must(s.Projects.CreateProject(ctx, "来源项目"))(t)
+	e.target = must(s.Projects.CreateProject(ctx, "目标项目"))(t)
+	e.shared = must(s.Projects.CreateProject(ctx, "共享项目"))(t)
 	e.sourceImg = mustImportPNG(t, s, e.source.ID, "auth-src.png", 6, 4, 10)
 	e.wireImg = mustImportPNG(t, s, e.target.ID, "auth-wire.png", 6, 4, 20)
 	saveM := func(scope, pid, aid, name string) library.AssetItem {
-		return must(s.libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{Scope: scope, ProjectID: pid, AssetID: aid, Name: name}))(t)
+		return must(s.Libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{Scope: scope, ProjectID: pid, AssetID: aid, Name: name}))(t)
 	}
 	saveT := func(scope, pid, name string) library.AssetItem {
-		return must(s.libraries.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{Scope: scope, ProjectID: pid, Name: name, TextBody: "文本条目"}))(t)
+		return must(s.Libraries.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{Scope: scope, ProjectID: pid, Name: name, TextBody: "文本条目"}))(t)
 	}
 	e.projItem = saveM(library.ScopeProject, e.source.ID, e.sourceImg.ID, "项目媒体")
 	e.globItem = saveM(library.ScopeGlobal, "", e.sourceImg.ID, "全局媒体")
 	e.projTxt = saveT(library.ScopeProject, e.source.ID, "项目文本")
 	e.globTxt = saveT(library.ScopeGlobal, "", "全局文本")
 	e.tgtI = saveM(library.ScopeProject, e.target.ID, e.wireImg.ID, "目标媒体")
-	e.wireSource = must(e.nodes.CreateNode(ctx, e.target.ID, "image"))(t)
-	must(e.nodes.SetNodeContent(ctx, e.wireSource.ID, e.wireImg.ID))(t)
-	e.targetNode = must(e.nodes.CreateNode(ctx, e.target.ID, "image"))(t)
-	mustOK(t, e.nodes.AddNodeReference(ctx, e.wireSource.ID, e.targetNode.ID))
-	e.configRevision = must(e.nodes.GetNodeConfig(ctx, e.targetNode.ID))(t).Revision
+	e.wireSource = must(s.Nodes.CreateNode(ctx, e.target.ID, "image"))(t)
+	must(s.Nodes.SetNodeContent(ctx, e.wireSource.ID, e.wireImg.ID))(t)
+	e.targetNode = must(s.Nodes.CreateNode(ctx, e.target.ID, "image"))(t)
+	mustOK(t, s.Nodes.AddNodeReference(ctx, e.wireSource.ID, e.targetNode.ID))
+	e.configRevision = must(s.Nodes.GetNodeConfig(ctx, e.targetNode.ID))(t).Revision
 	return e
 }
 
@@ -98,7 +96,7 @@ func (e *libraryAuthEnv) insertPrompt(t *testing.T, id, scope, pid, prompt strin
 			Args: []any{fmt.Sprintf("%s-att-%d-%s", id, s.slot, s.role), id, s.slot, s.role, s.role + " 参考图", e.sourceImg.BlobID},
 		})
 	}
-	mustExec(t, e.services.store, stmts...)
+	mustExec(t, e.services.Store, stmts...)
 }
 
 func (e *libraryAuthEnv) captureState(t *testing.T, nodeID, projectID string) libraryAuthSnapshot {
@@ -115,15 +113,43 @@ func (e *libraryAuthEnv) captureState(t *testing.T, nodeID, projectID string) li
 	}
 	rows := make(map[string][][]any, len(queries))
 	for k, q := range queries {
-		rows[k] = must(e.services.store.Query(e.ctx, q))(t).Values
+		rows[k] = must(e.services.Store.Query(e.ctx, q))(t).Values
 	}
 	return libraryAuthSnapshot{
-		node:          must(e.nodes.GetNode(e.ctx, nodeID))(t),
-		config:        must(e.nodes.GetNodeConfig(e.ctx, nodeID))(t),
-		canvas:        must(e.projects.GetCanvas(e.ctx, projectID))(t),
-		projectAssets: must(e.services.assets.ListProjectAssets(e.ctx, projectID))(t),
+		node:          must(e.services.Nodes.GetNode(e.ctx, nodeID))(t),
+		config:        must(e.services.Nodes.GetNodeConfig(e.ctx, nodeID))(t),
+		canvas:        must(e.services.Projects.GetCanvas(e.ctx, projectID))(t),
+		projectAssets: must(e.services.Assets.ListProjectAssets(e.ctx, projectID))(t),
 		rows:          rows,
-		blobHolders:   must(e.services.libraries.BlobHolders(e.ctx, e.sourceImg.BlobID))(t),
+		blobHolders:   must(e.services.Libraries.BlobHolders(e.ctx, e.sourceImg.BlobID))(t),
+	}
+}
+
+func TestSavedPromptAdapterEnforcesScopeAndMapsRecipe(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := testkit.OpenStore(t, append(asset.Migrations(), library.Migrations()...)...)
+	globalPromptJSON := must(asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText("全局正文")))(t)
+	projectPromptJSON := must(asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText("项目正文")))(t)
+	mustExec(t, store,
+		sqlite.Statement{SQL: `INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,created_at) VALUES('blob','image','image/png','shared.png',12,1)`},
+		sqlite.Statement{SQL: `INSERT INTO saved_prompts(id,scope,name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('global-prompt','global','全局提示词','image','provider','model','reference',?,'{"seed":"1"}',1,1)`, Args: []any{globalPromptJSON}},
+		sqlite.Statement{SQL: `INSERT INTO saved_prompt_attachments(id,saved_prompt_id,slot_index,role,kind,name,blob_id) VALUES('global-attachment','global-prompt',0,'first_frame','image','首帧','blob')`},
+		sqlite.Statement{SQL: `INSERT INTO saved_prompts(id,scope,project_id,name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('project-prompt','project','project-a','项目提示词','image','provider','model','reference',?,'{}',1,1)`, Args: []any{projectPromptJSON}},
+	)
+	changes := testkit.NewChanges(t)
+	adapter := savedPromptAdapter{library: library.New(store, asset.New(store, changes, testkit.NewMediaServer(t)), changes)}
+
+	recipe := must(adapter.GetSavedPromptRecipe(ctx, "global-prompt", "project-b"))(t)
+	if recipe.Scope != library.ScopeGlobal || asset.ArchivedPromptTokensPlainText(recipe.Prompt) != "全局正文" || len(recipe.Attachments) != 1 || recipe.Attachments[0].BlobID != "blob" {
+		t.Fatalf("global recipe = %#v", recipe)
+	}
+	must(adapter.GetSavedPromptRecipe(ctx, "project-prompt", "project-a"))(t)
+	if _, err := adapter.GetSavedPromptRecipe(ctx, "project-prompt", "project-b"); !errors.Is(err, library.ErrScopeMismatch) {
+		t.Fatalf("cross-project prompt = %v", err)
+	}
+	if _, err := adapter.GetSavedPromptRecipe(ctx, "missing", "project-a"); !errors.Is(err, library.ErrPromptNotFound) {
+		t.Fatalf("missing prompt = %v", err)
 	}
 }
 
@@ -138,25 +164,24 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			role string
 		}{0, "reference"})
 
-		videoNode := must(e.nodes.CreateNode(e.ctx, e.target.ID, "video"))(t)
-		filledNode := must(e.nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
-		must(e.nodes.FillEmptyNodeFromLibraryItem(e.ctx, filledNode.ID, e.globItem.ID))(t)
-		lockedNode := must(e.nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
-		mustExec(t, e.services.store, sqlite.Statement{
+		videoNode := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "video"))(t)
+		filledNode := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
+		must(e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, filledNode.ID, e.globItem.ID))(t)
+		lockedNode := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
+		mustExec(t, e.services.Store, sqlite.Statement{
 			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('auth-lock',?,?,'image','queued','provider','model','reference',1,1)`,
 			Args: []any{e.target.ID, lockedNode.ID},
 		})
-		lockedRev := must(e.nodes.GetNodeConfig(e.ctx, lockedNode.ID))(t).Revision
+		lockedRev := must(e.services.Nodes.GetNodeConfig(e.ctx, lockedNode.ID))(t).Revision
 		prov := createMediaProvider(t, e.services, "配额账号")
-		quotaNode := must(e.nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
+		quotaNode := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
 		expectedRev, providerID, modelID, inputMode := 0, prov.ID, "image-01", "reference"
 		refs := []node.ReferenceSlot{{Kind: "independent_asset", AssetID: e.wireImg.ID, Role: "reference"}}
-		quotaRev := must(e.nodes.UpdateNodeConfig(e.ctx, quotaNode.ID, node.NodeConfigPatch{
+		quotaRev := must(e.services.Nodes.UpdateNodeConfig(e.ctx, quotaNode.ID, node.NodeConfigPatch{
 			ExpectedRevision: &expectedRev, ProviderID: &providerID, ModelID: &modelID, InputMode: &inputMode,
 			References: &refs,
 		}))(t).Revision
 
-		// 种子缺陷 #7：跨项目/全局/未授权/写失败必须拒绝且不改变任何存储或发布变更事件
 		cases := []struct {
 			name, pid, nid, target string
 			op                     libAuthOp
@@ -205,18 +230,18 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 					statePID = e.target.ID
 				}
 				before := e.captureState(t, tc.nid, statePID)
-				rec := testkit.NewChangeRecorder(t, e.services.changes)
+				rec := testkit.NewChangeRecorder(t, e.services.Changes)
 				var err error
-				config := must(e.nodes.GetNodeConfig(e.ctx, tc.nid))(t)
+				config := must(e.services.Nodes.GetNodeConfig(e.ctx, tc.nid))(t)
 				switch tc.op {
 				case authOpCreate:
-					_, err = e.projects.CreateCanvasNodeFromLibraryItem(e.ctx, tc.pid, tc.target, 30, 40)
+					_, err = e.services.Projects.CreateCanvasNodeFromLibraryItem(e.ctx, tc.pid, tc.target, 30, 40)
 				case authOpFill:
-					_, err = e.nodes.FillEmptyNodeFromLibraryItem(e.ctx, tc.nid, tc.target)
+					_, err = e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, tc.nid, tc.target)
 				case authOpAddRef:
-					_, err = e.nodes.AddConfigLibraryReference(e.ctx, tc.nid, tc.rev, tc.target, "reference")
+					_, err = e.services.Nodes.AddConfigLibraryReference(e.ctx, tc.nid, tc.rev, tc.target, "reference")
 				case authOpApplyPrompt:
-					_, err = e.nodes.ApplySavedPrompt(e.ctx, tc.nid, int64(tc.rev), testWireSignature(config.References), tc.target)
+					_, err = e.services.Nodes.ApplySavedPrompt(e.ctx, tc.nid, int64(tc.rev), testWireSignature(config.References), tc.target)
 				}
 				if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tc.wantErr)
@@ -265,41 +290,41 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			}{0, "reference"},
 		)
 
-		createdSame := must(e.projects.CreateCanvasNodeFromLibraryItem(e.ctx, e.source.ID, e.projItem.ID, 10, 20))(t)
-		g1 := must(e.projects.CreateCanvasNodeFromLibraryItem(e.ctx, e.shared.ID, e.globItem.ID, 1, 2))(t)
-		g2 := must(e.projects.CreateCanvasNodeFromLibraryItem(e.ctx, e.shared.ID, e.globItem.ID, 3, 4))(t)
+		createdSame := must(e.services.Projects.CreateCanvasNodeFromLibraryItem(e.ctx, e.source.ID, e.projItem.ID, 10, 20))(t)
+		g1 := must(e.services.Projects.CreateCanvasNodeFromLibraryItem(e.ctx, e.shared.ID, e.globItem.ID, 1, 2))(t)
+		g2 := must(e.services.Projects.CreateCanvasNodeFromLibraryItem(e.ctx, e.shared.ID, e.globItem.ID, 3, 4))(t)
 		if createdSame.Node.CurrentAssetID != e.sourceImg.ID || g1.Node.CurrentAssetID == "" || g1.Node.CurrentAssetID != g2.Node.CurrentAssetID || g2.ZIndex != 2 {
 			t.Fatalf("create nodes = %#v / %#v / %#v", createdSame, g1, g2)
 		}
-		if got := testkit.RowCount(t, e.services.store, "SELECT COUNT(*) FROM project_assets WHERE project_id=? AND blob_id=?", e.shared.ID, e.sourceImg.BlobID); got != 1 {
+		if got := testkit.RowCount(t, e.services.Store, "SELECT COUNT(*) FROM project_assets WHERE project_id=? AND blob_id=?", e.shared.ID, e.sourceImg.BlobID); got != 1 {
 			t.Fatalf("shared project assets = %d, want 1", got)
 		}
 
-		srcEmpty := must(e.nodes.CreateNode(e.ctx, e.source.ID, "image"))(t)
-		if filled := must(e.nodes.FillEmptyNodeFromLibraryItem(e.ctx, srcEmpty.ID, e.projItem.ID))(t); filled.CurrentAssetID != e.sourceImg.ID {
+		srcEmpty := must(e.services.Nodes.CreateNode(e.ctx, e.source.ID, "image"))(t)
+		if filled := must(e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, srcEmpty.ID, e.projItem.ID))(t); filled.CurrentAssetID != e.sourceImg.ID {
 			t.Fatalf("same-project fill = %#v", filled)
 		}
-		tgtA, tgtB := must(e.nodes.CreateNode(e.ctx, e.target.ID, "image"))(t), must(e.nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
-		fA, fB := must(e.nodes.FillEmptyNodeFromLibraryItem(e.ctx, tgtA.ID, e.globItem.ID))(t), must(e.nodes.FillEmptyNodeFromLibraryItem(e.ctx, tgtB.ID, e.globItem.ID))(t)
+		tgtA, tgtB := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t), must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
+		fA, fB := must(e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, tgtA.ID, e.globItem.ID))(t), must(e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, tgtB.ID, e.globItem.ID))(t)
 		if fA.CurrentAssetID == "" || fA.CurrentAssetID != fB.CurrentAssetID {
 			t.Fatalf("global fill = %#v / %#v", fA, fB)
 		}
 
-		added := must(e.nodes.AddConfigLibraryReference(e.ctx, e.targetNode.ID, e.configRevision, e.globItem.ID, "reference"))(t)
+		added := must(e.services.Nodes.AddConfigLibraryReference(e.ctx, e.targetNode.ID, e.configRevision, e.globItem.ID, "reference"))(t)
 		if len(added.References) != 2 || added.References[0].SourceNodeID != e.wireSource.ID || added.References[1].Media == nil {
 			t.Fatalf("global add ref = %#v", added)
 		}
 
 		srcWireImg := mustImportPNG(t, e.services, e.source.ID, "src-wire.png", 6, 4, 30)
-		srcWire, srcTarget := must(e.nodes.CreateNode(e.ctx, e.source.ID, "image"))(t), must(e.nodes.CreateNode(e.ctx, e.source.ID, "image"))(t)
-		must(e.nodes.SetNodeContent(e.ctx, srcWire.ID, srcWireImg.ID))(t)
-		mustOK(t, e.nodes.AddNodeReference(e.ctx, srcWire.ID, srcTarget.ID))
-		srcConfig := must(e.nodes.GetNodeConfig(e.ctx, srcTarget.ID))(t)
-		if applied := must(e.nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, int64(srcConfig.Revision), testWireSignature(srcConfig.References), "prompt-project"))(t); generation.PromptTokensPlainText(applied.Prompt) != "项目提示词" || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
+		srcWire, srcTarget := must(e.services.Nodes.CreateNode(e.ctx, e.source.ID, "image"))(t), must(e.services.Nodes.CreateNode(e.ctx, e.source.ID, "image"))(t)
+		must(e.services.Nodes.SetNodeContent(e.ctx, srcWire.ID, srcWireImg.ID))(t)
+		mustOK(t, e.services.Nodes.AddNodeReference(e.ctx, srcWire.ID, srcTarget.ID))
+		srcConfig := must(e.services.Nodes.GetNodeConfig(e.ctx, srcTarget.ID))(t)
+		if applied := must(e.services.Nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, int64(srcConfig.Revision), testWireSignature(srcConfig.References), "prompt-project"))(t); generation.PromptTokensPlainText(applied.Prompt) != "项目提示词" || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
 			t.Fatalf("same-project apply prompt = %#v", applied)
 		}
 
-		appliedGlobal := must(e.nodes.ApplySavedPrompt(e.ctx, e.targetNode.ID, int64(added.Revision), testWireSignature(added.References), "prompt-global"))(t)
+		appliedGlobal := must(e.services.Nodes.ApplySavedPrompt(e.ctx, e.targetNode.ID, int64(added.Revision), testWireSignature(added.References), "prompt-global"))(t)
 		if generation.PromptTokensPlainText(appliedGlobal.Prompt) != "全局提示词" || len(appliedGlobal.References) != 3 ||
 			appliedGlobal.References[0].SourceNodeID != e.wireSource.ID ||
 			appliedGlobal.References[1].Role != "reference" || appliedGlobal.References[2].Role != "last_frame" ||
@@ -307,7 +332,7 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			t.Fatalf("global apply prompt = %#v", appliedGlobal)
 		}
 		var locs []string
-		for _, u := range must(e.services.assets.AssetUsages(e.ctx, appliedGlobal.References[1].AssetID))(t) {
+		for _, u := range must(e.services.Assets.AssetUsages(e.ctx, appliedGlobal.References[1].AssetID))(t) {
 			if u.NodeID == e.targetNode.ID && u.Kind == "node_config" && u.Tier == asset.UsageTierBlocking {
 				locs = append(locs, u.Location)
 			}
@@ -316,7 +341,7 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 		if !slices.Equal(locs, []string{"config:reference:1:reference", "config:reference:2:last_frame"}) {
 			t.Fatalf("global prompt usages = %v", locs)
 		}
-		if got := testkit.RowCount(t, e.services.store, "SELECT COUNT(*) FROM blobs WHERE id=?", e.sourceImg.BlobID); got != 1 {
+		if got := testkit.RowCount(t, e.services.Store, "SELECT COUNT(*) FROM blobs WHERE id=?", e.sourceImg.BlobID); got != 1 {
 			t.Fatalf("shared blob rows = %d, want 1", got)
 		}
 	})

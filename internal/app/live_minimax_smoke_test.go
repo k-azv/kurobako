@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -155,7 +155,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	t.Helper()
 	ctx, dataDir := context.Background(), t.TempDir()
 	dbPath := filepath.Join(dataDir, "kurobako.db")
-	opts := []func(*appServiceOptions){func(o *appServiceOptions) {
+	opts := []func(*Options){func(o *Options) {
 		if cfg.Fast {
 			withFastEngine(o)
 			return
@@ -163,94 +163,94 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 		o.Engine.GlobalSlotLimit, o.Engine.PerProviderSlotLimit = 4, 4
 	}}
 	s := openAppServicesAt(t, dataDir, dbPath, opts...)
-	proj := must(s.projects.CreateProject(ctx, "MiniMax Live 冒烟"))(t)
-	provider := must(s.catalog.CreateProvider(ctx, liveMediaProviderInput("MiniMax Live 主账号", cfg)))(t)
+	proj := must(s.Projects.CreateProject(ctx, "MiniMax Live 冒烟"))(t)
+	provider := must(s.Catalog.CreateProvider(ctx, liveMediaProviderInput("MiniMax Live 主账号", cfg)))(t)
 
-	voices := must(s.catalog.ListOptions(ctx, provider.ID, "speech-2.8-turbo", "voice_id", true))(t)
+	voices := must(s.Catalog.ListOptions(ctx, provider.ID, "speech-2.8-turbo", "voice_id", true))(t)
 	if len(voices.Options) == 0 || voices.RefreshError != nil {
 		t.Fatalf("get_voice = %#v", voices)
 	}
 	report := liveMiniMaxSmokeReport{Voices: len(voices.Options)}
 
-	audioNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "audio", 0, 0))(t)
+	audioNode := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "audio", 0, 0))(t)
 	saveConfig(t, s, audioNode.Node.ID, provider.ID, "speech-2.8-turbo", generation.NodeKindAudio, "tts", "你好，测试语音合成", nil,
 		map[string]string{"voice_id": voices.Options[0].Value, "audio_format": "mp3"})
 	ttsTask := smokeSubmitAndWait(t, s, audioNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded)
 	report.TTSStatus, report.TTSAssetID = ttsTask.Status, ttsTask.OutputAssetID
-	report.TTSVer = must(s.nodes.ListNodeVersions(ctx, audioNode.Node.ID))(t)[0].VersionNumber
+	report.TTSVer = must(s.Nodes.ListNodeVersions(ctx, audioNode.Node.ID))(t)[0].VersionNumber
 	assertSmokeExport(t, s, report.TTSAssetID, "tts.mp3")
 
 	refAsset := mustImportPNG(t, s, proj.ID, "reference.png", 64, 64, 10)
-	imageNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
+	imageNode := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
 	saveConfig(t, s, imageNode.Node.ID, provider.ID, "image-01", generation.NodeKindImage, "reference", "参考图生成极简插图",
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: refAsset.ID, Role: "reference"}}, map[string]string{"aspect_ratio": "1:1"})
 	imgTask := smokeSubmitAndWait(t, s, imageNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded)
 	report.ImageStatus = imgTask.Status
-	imgVersions := must(s.nodes.ListNodeVersions(ctx, imageNode.Node.ID))(t)
+	imgVersions := must(s.Nodes.ListNodeVersions(ctx, imageNode.Node.ID))(t)
 	if len(imgVersions) != 1 {
 		t.Fatalf("image versions = %#v", imgVersions)
 	}
 	report.ImgVer = imgVersions[0].VersionNumber
-	if meta := must(s.assets.GetAssetMetadata(ctx, imgTask.OutputAssetID))(t); meta == nil || len(meta.Inputs) != 1 || meta.Inputs[0].InputAssetID != refAsset.ID {
+	if meta := must(s.Assets.GetAssetMetadata(ctx, imgTask.OutputAssetID))(t); meta == nil || len(meta.Inputs) != 1 || meta.Inputs[0].InputAssetID != refAsset.ID {
 		t.Fatalf("image metadata = %#v", meta)
 	}
 	assertSmokeExport(t, s, imgTask.OutputAssetID, "image.png")
 
-	lyricsNode := must(s.projects.CreateCanvasNodeWithText(ctx, proj.ID, "[verse]\n星光落在海面", 0, 0))(t)
-	mustOK(t, s.nodes.AddNodeReference(ctx, lyricsNode.Node.ID, audioNode.Node.ID))
+	lyricsNode := must(s.Projects.CreateCanvasNodeWithText(ctx, proj.ID, "[verse]\n星光落在海面", 0, 0))(t)
+	mustOK(t, s.Nodes.AddNodeReference(ctx, lyricsNode.Node.ID, audioNode.Node.ID))
 	saveConfig(t, s, audioNode.Node.ID, provider.ID, "music-2.0", generation.NodeKindAudio, "music", "温暖流行短歌",
 		[]node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: lyricsNode.Node.ID, Role: "reference"}})
 	report.MusicStatus = generation.TaskStatusFailed
 	report.MusicCode = "submit_failed"
-	if sub, err := s.nodes.SubmitNodeTask(ctx, audioNode.Node.ID); err == nil {
-		mt := smokeWaitTask(t, s.catalog, sub.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded, generation.TaskStatusFailed, generation.TaskStatusUncertain)
+	if sub, err := s.Nodes.SubmitNodeTask(ctx, audioNode.Node.ID); err == nil {
+		mt := smokeWaitTask(t, s.Catalog, sub.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded, generation.TaskStatusFailed, generation.TaskStatusUncertain)
 		report.MusicStatus, report.MusicCode, report.MusicParams = mt.Status, mt.ErrorCode, mt.ErrorParams
 	} else {
 		report.MusicParams = map[string]string{"submit_error": err.Error()}
 	}
-	musicVersions := must(s.nodes.ListNodeVersions(ctx, audioNode.Node.ID))(t)
+	musicVersions := must(s.Nodes.ListNodeVersions(ctx, audioNode.Node.ID))(t)
 	report.MusicVers = len(musicVersions)
 	if report.MusicStatus == generation.TaskStatusSucceeded && len(musicVersions) == 2 {
 		assertSmokeExport(t, s, musicVersions[1].OutputAssetID, "music.mp3")
 	}
 	assertSmokeExport(t, s, report.TTSAssetID, "tts-v1.mp3")
 	report.TTSRetained = true
-	report.MusicUnlocked = generation.EnsureNodeWritable(ctx, s.store, audioNode.Node.ID) == nil
+	report.MusicUnlocked = generation.EnsureNodeWritable(ctx, s.Store, audioNode.Node.ID) == nil
 
-	hailuoNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	hailuoNode := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
 	saveConfig(t, s, hailuoNode.Node.ID, provider.ID, "MiniMax-Hailuo-02", generation.NodeKindVideo, "text-to-video", "一只小鹿穿过晨雾", nil,
 		map[string]string{"resolution": "768P", "duration": "6"})
 	hTask := smokeSubmitAndWait(t, s, hailuoNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded)
 	report.HailuoStatus = hTask.Status
-	report.HailuoVer = must(s.nodes.ListNodeVersions(ctx, hailuoNode.Node.ID))(t)[0].VersionNumber
+	report.HailuoVer = must(s.Nodes.ListNodeVersions(ctx, hailuoNode.Node.ID))(t)[0].VersionNumber
 	assertSmokeExport(t, s, hTask.OutputAssetID, "hailuo.mp4")
 
-	restartNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	restartNode := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
 	saveConfig(t, s, restartNode.Node.ID, provider.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "镜头缓慢推向远山", nil)
-	restartTask := must(s.nodes.SubmitNodeTask(ctx, restartNode.Node.ID))(t)
+	restartTask := must(s.Nodes.SubmitNodeTask(ctx, restartNode.Node.ID))(t)
 	testkit.Eventually(t, cfg.TaskTimeout, "restart remote id", func() bool {
-		report.RestartRemoteID = must(s.catalog.GetTask(ctx, restartTask.ID))(t).RemoteTaskID
+		report.RestartRemoteID = must(s.Catalog.GetTask(ctx, restartTask.ID))(t).RemoteTaskID
 		return report.RestartRemoteID != ""
 	})
 	if cfg.V2CreateCount != nil {
 		report.V2BeforeRestart = cfg.V2CreateCount()
 	}
-	if must(s.catalog.ActiveLocalTaskCount(ctx))(t) < 1 {
+	if must(s.Catalog.ActiveLocalTaskCount(ctx))(t) < 1 {
 		t.Fatal("ActiveLocalTaskCount < 1")
 	}
-	mustOK(t, s.catalog.PauseForQuit(ctx, 5*time.Second))
-	mustOK(t, closeAssembledServices(s))
+	mustOK(t, s.Catalog.PauseForQuit(ctx, 5*time.Second))
+	mustOK(t, s.Close())
 	if cfg.BeforeRestart != nil {
 		cfg.BeforeRestart()
 	}
 	s = openAppServicesAt(t, dataDir, dbPath, opts...)
-	recovered := smokeWaitTask(t, s.catalog, restartTask.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded, generation.TaskStatusFailed, generation.TaskStatusUncertain)
+	recovered := smokeWaitTask(t, s.Catalog, restartTask.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded, generation.TaskStatusFailed, generation.TaskStatusUncertain)
 	if recovered.Status != generation.TaskStatusSucceeded || recovered.RemoteTaskID != report.RestartRemoteID {
 		t.Fatalf("recovered restart task = %#v, want remote %q", recovered, report.RestartRemoteID)
 	}
 	report.RestartStatus = recovered.Status
 	report.RestartVideoAssetID = recovered.OutputAssetID
-	restartVersions := must(s.nodes.ListNodeVersions(ctx, restartNode.Node.ID))(t)
+	restartVersions := must(s.Nodes.ListNodeVersions(ctx, restartNode.Node.ID))(t)
 	if len(restartVersions) != 1 {
 		t.Fatalf("restart versions = %#v", restartVersions)
 	}
@@ -274,10 +274,10 @@ func liveMediaProviderInput(name string, cfg liveMiniMaxSmokeConfig) generation.
 	return input
 }
 
-func smokeSubmitAndWait(t *testing.T, s *appServices, nodeID string, timeout time.Duration, want ...generation.TaskStatus) generation.TaskSummary {
+func smokeSubmitAndWait(t *testing.T, s *Services, nodeID string, timeout time.Duration, want ...generation.TaskStatus) generation.TaskSummary {
 	t.Helper()
-	sub := must(s.nodes.SubmitNodeTask(context.Background(), nodeID))(t)
-	return smokeWaitTask(t, s.catalog, sub.ID, timeout, want...)
+	sub := must(s.Nodes.SubmitNodeTask(context.Background(), nodeID))(t)
+	return smokeWaitTask(t, s.Catalog, sub.ID, timeout, want...)
 }
 
 func smokeWaitTask(t *testing.T, catalog *generation.Service, taskID string, timeout time.Duration, want ...generation.TaskStatus) generation.TaskSummary {
@@ -301,10 +301,10 @@ func smokeWaitTask(t *testing.T, catalog *generation.Service, taskID string, tim
 	return last
 }
 
-func assertSmokeExport(t *testing.T, s *appServices, assetID, name string) {
+func assertSmokeExport(t *testing.T, s *Services, assetID, name string) {
 	t.Helper()
 	target := filepath.Join(t.TempDir(), name)
-	mustOK(t, s.assets.ExportAssetToFile(context.Background(), assetID, target))
+	mustOK(t, s.Assets.ExportAssetToFile(context.Background(), assetID, target))
 	if info := must(os.Stat(target))(t); info.Size() == 0 {
 		t.Fatalf("exported %s is empty", name)
 	}

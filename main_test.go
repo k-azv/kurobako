@@ -2,17 +2,11 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
-
-	"github.com/egoist/mygo/plugins/sqlite"
-	"github.com/k-azv/kurobako/internal/asset"
-	"github.com/k-azv/kurobako/internal/library"
-	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 // serial: 修改环境变量，不启用 t.Parallel()
@@ -85,33 +79,5 @@ func TestClipboardMediaPathAcceptsMediaExtensions(t *testing.T) {
 		if got := isClipboardMediaPath(tc.path); got != tc.want {
 			t.Errorf("isClipboardMediaPath(%q) = %v, want %v", tc.path, got, tc.want)
 		}
-	}
-}
-
-func TestSavedPromptAdapterEnforcesScopeAndMapsRecipe(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	store := testkit.OpenStore(t, append(asset.Migrations(), library.Migrations()...)...)
-	globalPromptJSON := must(asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText("全局正文")))(t)
-	projectPromptJSON := must(asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText("项目正文")))(t)
-	mustExec(t, store,
-		sqlite.Statement{SQL: `INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,created_at) VALUES('blob','image','image/png','shared.png',12,1)`},
-		sqlite.Statement{SQL: `INSERT INTO saved_prompts(id,scope,name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('global-prompt','global','全局提示词','image','provider','model','reference',?,'{"seed":"1"}',1,1)`, Args: []any{globalPromptJSON}},
-		sqlite.Statement{SQL: `INSERT INTO saved_prompt_attachments(id,saved_prompt_id,slot_index,role,kind,name,blob_id) VALUES('global-attachment','global-prompt',0,'first_frame','image','首帧','blob')`},
-		sqlite.Statement{SQL: `INSERT INTO saved_prompts(id,scope,project_id,name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('project-prompt','project','project-a','项目提示词','image','provider','model','reference',?,'{}',1,1)`, Args: []any{projectPromptJSON}},
-	)
-	changes := testkit.NewChanges(t)
-	adapter := savedPromptAdapter{library: library.New(store, asset.New(store, changes, testkit.NewMediaServer(t)), changes)}
-
-	recipe := must(adapter.GetSavedPromptRecipe(ctx, "global-prompt", "project-b"))(t)
-	if recipe.Scope != library.ScopeGlobal || asset.ArchivedPromptTokensPlainText(recipe.Prompt) != "全局正文" || len(recipe.Attachments) != 1 || recipe.Attachments[0].BlobID != "blob" {
-		t.Fatalf("global recipe = %#v", recipe)
-	}
-	must(adapter.GetSavedPromptRecipe(ctx, "project-prompt", "project-a"))(t)
-	if _, err := adapter.GetSavedPromptRecipe(ctx, "project-prompt", "project-b"); !errors.Is(err, library.ErrScopeMismatch) {
-		t.Fatalf("cross-project prompt = %v", err)
-	}
-	if _, err := adapter.GetSavedPromptRecipe(ctx, "missing", "project-a"); !errors.Is(err, library.ErrPromptNotFound) {
-		t.Fatalf("missing prompt = %v", err)
 	}
 }

@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -27,8 +27,6 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-const assemblyChildEnv = "KUROBAKO_ASSEMBLY_CHILD"
-
 func must[T any](v T, err error) func(*testing.T) T {
 	return func(t *testing.T) T {
 		t.Helper()
@@ -46,24 +44,15 @@ func mustOK(t *testing.T, err error) {
 	}
 }
 
-func closeAssembledServices(services *appServices) error {
-	if services == nil {
-		return nil
-	}
-	catalogErr := services.catalog.Close()
-	services.changes.Close()
-	return errors.Join(catalogErr, services.store.Close(), services.media.Close())
-}
-
-func openAppServices(t *testing.T, opts ...func(*appServiceOptions)) *appServices {
+func openAppServices(t *testing.T, opts ...func(*Options)) *Services {
 	t.Helper()
 	dataDir := t.TempDir()
 	return openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), opts...)
 }
 
-func openAppServicesAt(t *testing.T, dataDir, dbPath string, opts ...func(*appServiceOptions)) *appServices {
+func openAppServicesAt(t *testing.T, dataDir, dbPath string, opts ...func(*Options)) *Services {
 	t.Helper()
-	cfg := appServiceOptions{DataDir: dataDir, DBPath: dbPath}
+	cfg := Options{DataDir: dataDir, DBPath: dbPath}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&cfg)
@@ -77,17 +66,14 @@ func openAppServicesAt(t *testing.T, dataDir, dbPath string, opts ...func(*appSe
 			return minimax.Register(reg, minimax.Options{DataDir: cfg.DataDir})
 		}
 	}
-	services := must(assembleAppServices(context.Background(), cfg))(t)
-	var closeOnce sync.Once
-	t.Cleanup(func() {
-		closeOnce.Do(func() { _ = closeAssembledServices(services) })
-	})
+	services := must(Assemble(context.Background(), cfg))(t)
+	t.Cleanup(func() { _ = services.Close() })
 	return services
 }
 
 var assemblyEngineClockOrigin = time.Now()
 
-func withFastEngine(opts *appServiceOptions) {
+func withFastEngine(opts *Options) {
 	opts.Engine.GlobalSlotLimit, opts.Engine.PerProviderSlotLimit = 4, 4
 	opts.Engine.Now = func() time.Time {
 		return assemblyEngineClockOrigin.Add(time.Since(assemblyEngineClockOrigin) * 20)
@@ -127,26 +113,6 @@ func allMiniMaxAssemblyModels() []generation.ProviderModelInput {
 	return models
 }
 
-// runAssemblyChild 在独立子进程中隔离会修改 mygo.App 全局钩子的测试
-func runAssemblyChild(t *testing.T, name string) bool {
-	t.Helper()
-	if os.Getenv(assemblyChildEnv) == "1" {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+name+"$")
-	command.Env = append(os.Environ(), assemblyChildEnv+"=1")
-	output, err := command.CombinedOutput()
-	if ctx.Err() != nil {
-		t.Fatalf("%s child hung: %v\n%s", name, ctx.Err(), output)
-	}
-	if err != nil {
-		t.Fatalf("%s child: %v\n%s", name, err, output)
-	}
-	return true
-}
-
 func setLoopbackGuard(t *testing.T, enabled bool) {
 	t.Helper()
 	previous := platform.LoopbackGuardEnabled()
@@ -161,31 +127,31 @@ func mustExec(t *testing.T, store *platform.Store, stmts ...sqlite.Statement) {
 	}
 }
 
-func mustImportPNG(t *testing.T, services *appServices, projectID, name string, w, h int, shade uint8) asset.Asset {
+func mustImportPNG(t *testing.T, services *Services, projectID, name string, w, h int, shade uint8) asset.Asset {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
 	mustOK(t, os.WriteFile(path, testkit.PNGShade(w, h, shade), 0o600))
-	return must(services.assets.ImportImageFile(context.Background(), projectID, path))(t)
+	return must(services.Assets.ImportImageFile(context.Background(), projectID, path))(t)
 }
 
-func createMediaProvider(t *testing.T, services *appServices, name string) generation.ProviderSummary {
+func createMediaProvider(t *testing.T, services *Services, name string) generation.ProviderSummary {
 	t.Helper()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	return createMediaProviderAtURL(t, services, name, fake.URL())
 }
 
-func createMediaProviderAtURL(t *testing.T, services *appServices, name, baseURL string) generation.ProviderSummary {
+func createMediaProviderAtURL(t *testing.T, services *Services, name, baseURL string) generation.ProviderSummary {
 	t.Helper()
-	return must(services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+	return must(services.Catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
 		Name: name, PresetID: "minimax", BaseURL: baseURL, APIKey: "assembly-media-key",
 		Models: allMiniMaxAssemblyModels(),
 	}))(t)
 }
 
-func createTextProvider(t *testing.T, services *appServices, name, baseURL string) (generation.ProviderSummary, string) {
+func createTextProvider(t *testing.T, services *Services, name, baseURL string) (generation.ProviderSummary, string) {
 	t.Helper()
 	const modelID = "assembly-text"
-	p := must(services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+	p := must(services.Catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
 		Name: name, BaseURL: baseURL, APIKey: "assembly-text-key",
 		Models: []generation.ProviderModelInput{{
 			ModelID: modelID, NodeKind: generation.NodeKindText,
@@ -197,15 +163,15 @@ func createTextProvider(t *testing.T, services *appServices, name, baseURL strin
 
 func saveConfig(
 	t *testing.T,
-	services *appServices,
+	services *Services,
 	nodeID, providerID, modelID, kind, mode, prompt string,
 	refs []node.ReferenceSlot,
 	paramOverrides ...map[string]string,
 ) node.NodeConfig {
 	t.Helper()
 	ctx := context.Background()
-	model := services.catalog.ResolveModelForNode(ctx, providerID, modelID, kind)
-	current := must(services.nodes.GetNodeConfig(ctx, nodeID))(t)
+	model := services.Catalog.ResolveModelForNode(ctx, providerID, modelID, kind)
+	current := must(services.Nodes.GetNodeConfig(ctx, nodeID))(t)
 	current.ProviderID = providerID
 	current.ModelID = modelID
 	current.InputMode = mode
@@ -217,7 +183,7 @@ func saveConfig(
 	if refs != nil {
 		current.References = refs
 	}
-	return must(services.nodes.SaveNodeConfig(ctx, nodeID, current))(t)
+	return must(services.Nodes.SaveNodeConfig(ctx, nodeID, current))(t)
 }
 
 func waitTask(t *testing.T, catalog *generation.Service, taskID string, pred func(generation.TaskSummary) bool) generation.TaskSummary {
@@ -280,4 +246,32 @@ func managedFiles(t *testing.T, root string) []string {
 	}))
 	sort.Strings(files)
 	return files
+}
+
+var (
+	assemblyMP4Once sync.Once
+	assemblyMP4Data []byte
+	assemblyMP4Err  error
+)
+
+func cachedAssemblyMP4(t *testing.T) []byte {
+	t.Helper()
+	assemblyMP4Once.Do(func() {
+		dir, err := os.MkdirTemp("", "kurobako-assembly-mp4-*")
+		if err != nil {
+			assemblyMP4Err = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		path := filepath.Join(dir, "sample.mp4")
+		if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=16x16:rate=10", "-t", "0.2", "-c:v", "mpeg4", path).CombinedOutput(); err != nil {
+			assemblyMP4Err = fmt.Errorf("ffmpeg: %v %s", err, out)
+			return
+		}
+		assemblyMP4Data, assemblyMP4Err = os.ReadFile(path)
+	})
+	if assemblyMP4Err != nil {
+		t.Fatalf("cached assembly mp4: %v", assemblyMP4Err)
+	}
+	return assemblyMP4Data
 }

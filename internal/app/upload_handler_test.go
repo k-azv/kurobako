@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -21,9 +21,9 @@ import (
 	"github.com/k-azv/kurobako/internal/undo"
 )
 
-func uploadEndpoint(t *testing.T, services *appServices, path, origin string, params map[string]string) string {
+func uploadEndpoint(t *testing.T, services *Services, path, origin string, params map[string]string) string {
 	t.Helper()
-	parsed, err := url.Parse(services.media.UploadURL(origin))
+	parsed, err := url.Parse(services.Media.UploadURL(origin))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,10 +65,7 @@ func TestMediaUploadHandlerCanvasNodeRoute(t *testing.T) {
 	services := openAppServices(t)
 	ctx := context.Background()
 	origin := "http://localhost:5173"
-	projectRecord, err := services.projects.CreateProject(ctx, "上传画布")
-	if err != nil {
-		t.Fatal(err)
-	}
+	projectRecord := must(services.Projects.CreateProject(ctx, "上传画布"))(t)
 	pngData := testkit.PNG(7, 3)
 	endpoint := uploadEndpoint(t, services, "/upload/canvas-node", origin, map[string]string{
 		"project_id": projectRecord.ID, "name": "上传照片.png", "x": "12.5", "y": "-3",
@@ -78,29 +75,25 @@ func TestMediaUploadHandlerCanvasNodeRoute(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", status, body)
 	}
 	var value project.CanvasNode
-	if err := json.Unmarshal(body, &value); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal(body, &value))
 	if value.X != 12.5 || value.Y != -3 || value.ZIndex != 1 || value.Node.Type != "image" ||
 		value.Node.Name != "上传照片" || value.Node.CurrentAssetID == "" ||
 		value.Node.Media == nil || value.Node.Media.Width != 7 || value.Node.Media.Height != 3 {
 		t.Fatalf("canvas node = %#v", value)
 	}
 	response, err := http.Get(value.Node.Media.MediaURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, err)
 	fetched, err := io.ReadAll(response.Body)
 	response.Body.Close()
 	if err != nil || response.StatusCode != http.StatusOK || !bytes.Equal(fetched, pngData) {
 		t.Fatalf("media fetch status=%d err=%v", response.StatusCode, err)
 	}
-	canvas, err := services.projects.GetCanvas(ctx, projectRecord.ID)
-	if err != nil || len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != value.Node.ID ||
+	canvas := must(services.Projects.GetCanvas(ctx, projectRecord.ID))(t)
+	if len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != value.Node.ID ||
 		canvas.Nodes[0].X != 12.5 || canvas.Nodes[0].Y != -3 || canvas.Nodes[0].ZIndex != 1 {
-		t.Fatalf("canvas = %#v, err=%v", canvas, err)
+		t.Fatalf("canvas = %#v", canvas)
 	}
-	if files := managedFiles(t, services.media.Root()); len(files) != 1 {
+	if files := managedFiles(t, services.Media.Root()); len(files) != 1 {
 		t.Fatalf("managed files = %v", files)
 	}
 }
@@ -110,14 +103,8 @@ func TestMediaUploadHandlerNodeMediaRoutes(t *testing.T) {
 	services := openAppServices(t)
 	ctx := context.Background()
 	origin := "http://localhost:5173"
-	projectRecord, err := services.projects.CreateProject(ctx, "上传节点")
-	if err != nil {
-		t.Fatal(err)
-	}
-	emptyNode, err := services.nodes.CreateNode(ctx, projectRecord.ID, "image")
-	if err != nil {
-		t.Fatal(err)
-	}
+	projectRecord := must(services.Projects.CreateProject(ctx, "上传节点"))(t)
+	emptyNode := must(services.Nodes.CreateNode(ctx, projectRecord.ID, "image"))(t)
 
 	fillEndpoint := uploadEndpoint(t, services, "/upload/node-fill-empty", origin, map[string]string{
 		"node_id": emptyNode.ID, "name": "填充.png",
@@ -127,9 +114,7 @@ func TestMediaUploadHandlerNodeMediaRoutes(t *testing.T) {
 		t.Fatalf("fill status = %d, body = %s", status, body)
 	}
 	var filled node.Node
-	if err := json.Unmarshal(body, &filled); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal(body, &filled))
 	if filled.CurrentAssetID == "" || filled.Name != "填充" || !filled.TypeLocked ||
 		filled.Media == nil || filled.Media.Width != 5 {
 		t.Fatalf("filled node = %#v", filled)
@@ -143,9 +128,7 @@ func TestMediaUploadHandlerNodeMediaRoutes(t *testing.T) {
 		t.Fatalf("replace status = %d, body = %s", status, body)
 	}
 	var replaced node.ImportNodeMediaResult
-	if err := json.Unmarshal(body, &replaced); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal(body, &replaced))
 	if replaced.PreviousAssetID != filled.CurrentAssetID ||
 		replaced.Node.CurrentAssetID == filled.CurrentAssetID ||
 		replaced.Node.Media == nil || replaced.Node.Media.Width != 3 || replaced.Node.Name != "填充" {
@@ -160,13 +143,11 @@ func TestMediaUploadHandlerNodeMediaRoutes(t *testing.T) {
 		t.Fatalf("legacy status = %d, body = %s", status, body)
 	}
 	var imported asset.Asset
-	if err := json.Unmarshal(body, &imported); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal(body, &imported))
 	if imported.Kind != "image" || imported.Width != 3 || imported.ProjectID != projectRecord.ID {
 		t.Fatalf("legacy import = %#v", imported)
 	}
-	if files := managedFiles(t, services.media.Root()); len(files) != 3 {
+	if files := managedFiles(t, services.Media.Root()); len(files) != 3 {
 		t.Fatalf("managed files = %v", files)
 	}
 }
@@ -176,10 +157,7 @@ func TestMediaUploadHandlerRejectsUntrustedRequests(t *testing.T) {
 	services := openAppServices(t)
 	ctx := context.Background()
 	origin := "http://localhost:5173"
-	projectRecord, err := services.projects.CreateProject(ctx, "拒绝上传")
-	if err != nil {
-		t.Fatal(err)
-	}
+	projectRecord := must(services.Projects.CreateProject(ctx, "拒绝上传"))(t)
 	canvasParams := map[string]string{
 		"project_id": projectRecord.ID, "name": "拒绝.png", "x": "0", "y": "0",
 	}
@@ -223,12 +201,12 @@ func TestMediaUploadHandlerRejectsUntrustedRequests(t *testing.T) {
 			t.Fatalf("%s status = %d, want %d, body = %s", tc.name, status, tc.status, body)
 		}
 	}
-	if files := managedFiles(t, services.media.Root()); len(files) != 0 {
+	if files := managedFiles(t, services.Media.Root()); len(files) != 0 {
 		t.Fatalf("rejected uploads left media files: %v", files)
 	}
-	if testkit.RowCount(t, services.store, "SELECT COUNT(*) FROM nodes") != 0 ||
-		testkit.RowCount(t, services.store, "SELECT COUNT(*) FROM project_assets") != 0 ||
-		testkit.RowCount(t, services.store, "SELECT COUNT(*) FROM blobs") != 0 {
+	if testkit.RowCount(t, services.Store, "SELECT COUNT(*) FROM nodes") != 0 ||
+		testkit.RowCount(t, services.Store, "SELECT COUNT(*) FROM project_assets") != 0 ||
+		testkit.RowCount(t, services.Store, "SELECT COUNT(*) FROM blobs") != 0 {
 		t.Fatal("rejected uploads left database residue")
 	}
 }
@@ -238,15 +216,8 @@ func TestMediaUploadHandlerNodeFillEmptyRecordsUndoAndRestoresEmpty(t *testing.T
 	services := openAppServices(t)
 	ctx := context.Background()
 	origin := "http://localhost:5173"
-	projAPI := projectsAPI{service: services.projects, undo: services.undo}
-	proj, err := projAPI.CreateProject(ctx, "上传首填撤销")
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := projAPI.CreateCanvasNode(ctx, proj.ID, "image", 10, 20)
-	if err != nil {
-		t.Fatal(err)
-	}
+	proj := must(services.Projects.CreateProject(ctx, "上传首填撤销"))(t)
+	created := must(services.Undo.CreateCanvasNode(ctx, proj.ID, "image", 10, 20))(t)
 	endpoint := uploadEndpoint(t, services, "/upload/node-fill-empty", origin, map[string]string{
 		"node_id": created.Node.ID, "name": "上传填充.png",
 	})
@@ -255,60 +226,50 @@ func TestMediaUploadHandlerNodeFillEmptyRecordsUndoAndRestoresEmpty(t *testing.T
 		t.Fatalf("fill status = %d, body = %s", status, body)
 	}
 	var filled node.Node
-	if err := json.Unmarshal(body, &filled); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal(body, &filled))
 	if filled.CurrentAssetID == "" || filled.Name != "上传填充" || !filled.TypeLocked || !filled.NameIsAuto {
 		t.Fatalf("filled = %#v", filled)
 	}
-	st, err := services.undo.State(ctx, proj.ID)
-	if err != nil || st.Depth != 2 || st.NextKind != undo.KindNodeContent {
-		t.Fatalf("state after upload fill = %#v, err=%v", st, err)
+	st := must(services.Undo.State(ctx, proj.ID))(t)
+	if st.Depth != 2 || st.NextKind != undo.KindNodeContent {
+		t.Fatalf("state after upload fill = %#v", st)
 	}
-	res, err := services.undo.Undo(ctx, proj.ID)
-	if err != nil || !res.Applied || res.Kind != undo.KindNodeContent ||
+	res := must(services.Undo.Undo(ctx, proj.ID))(t)
+	if !res.Applied || res.Kind != undo.KindNodeContent ||
 		res.TargetNodeID != created.Node.ID || res.OpensConfig {
-		t.Fatalf("undo upload fill = %#v, err=%v", res, err)
+		t.Fatalf("undo upload fill = %#v", res)
 	}
-	restored, err := services.nodes.GetNode(ctx, created.Node.ID)
-	if err != nil || restored.CurrentAssetID != "" || restored.TypeLocked ||
+	restored := must(services.Nodes.GetNode(ctx, created.Node.ID))(t)
+	if restored.CurrentAssetID != "" || restored.TypeLocked ||
 		restored.Name != created.Node.Name || !restored.NameIsAuto {
-		t.Fatalf("restored after upload fill undo = %#v, err=%v", restored, err)
+		t.Fatalf("restored after upload fill undo = %#v", restored)
 	}
-	canvas, err := services.projects.GetCanvas(ctx, proj.ID)
-	if err != nil || len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != created.Node.ID {
-		t.Fatalf("canvas after first upload undo = %#v, err=%v", canvas, err)
+	canvas := must(services.Projects.GetCanvas(ctx, proj.ID))(t)
+	if len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != created.Node.ID {
+		t.Fatalf("canvas after first upload undo = %#v", canvas)
 	}
-	deleteRes, err := services.undo.Undo(ctx, proj.ID)
-	if err != nil || !deleteRes.Applied || deleteRes.Kind != undo.KindCreateNode {
-		t.Fatalf("second undo = %#v, err=%v", deleteRes, err)
+	deleteRes := must(services.Undo.Undo(ctx, proj.ID))(t)
+	if !deleteRes.Applied || deleteRes.Kind != undo.KindCreateNode {
+		t.Fatalf("second undo = %#v", deleteRes)
 	}
-	if canvas, err := services.projects.GetCanvas(ctx, proj.ID); err != nil || len(canvas.Nodes) != 0 {
-		t.Fatalf("canvas after second upload undo = %#v, err=%v", canvas, err)
+	if canvas := must(services.Projects.GetCanvas(ctx, proj.ID))(t); len(canvas.Nodes) != 0 {
+		t.Fatalf("canvas after second upload undo = %#v", canvas)
 	}
 }
 
-func TestMediaUploadHandlerPendingRoute(t *testing.T) {
+func TestMediaUploadHandlerPendingRouteAndConflict(t *testing.T) {
 	t.Parallel()
 	services := openAppServices(t)
 	ctx := context.Background()
 	origin := "http://localhost:5173"
-	projectRecord, err := services.projects.CreateProject(ctx, "pending 上传")
-	if err != nil {
-		t.Fatal(err)
-	}
+	projectRecord := must(services.Projects.CreateProject(ctx, "pending 上传"))(t)
 
-	// 缺少 asset_id 返回 400
 	missingEndpoint := uploadEndpoint(t, services, "/upload/pending", origin, nil)
 	if status, _, _ := doMediaUpload(t, http.MethodPost, missingEndpoint, origin, "image/png", testkit.PNG(2, 2)); status != http.StatusBadRequest {
 		t.Fatalf("missing asset_id status = %d, want 400", status)
 	}
 
-	// 正常完成 pending 上传
-	pending, err := services.assets.BeginPendingUpload(ctx, projectRecord.ID, "image", "占位图.png")
-	if err != nil {
-		t.Fatal(err)
-	}
+	pending := must(services.Assets.BeginPendingUpload(ctx, projectRecord.ID, "image", "占位图.png"))(t)
 	pngData := testkit.PNG(6, 4)
 	completeEndpoint := uploadEndpoint(t, services, "/upload/pending", origin, map[string]string{
 		"asset_id": pending.ID, "name": "完成图.png",
@@ -318,21 +279,15 @@ func TestMediaUploadHandlerPendingRoute(t *testing.T) {
 		t.Fatalf("pending complete status = %d, body = %s", status, body)
 	}
 	var ready asset.Asset
-	if err := json.Unmarshal(body, &ready); err != nil {
-		t.Fatal(err)
-	}
+	mustOK(t, json.Unmarshal(body, &ready))
 	if ready.ID != pending.ID || ready.Status != asset.StatusReady || ready.BlobID == "" || ready.Width != 6 || ready.Height != 4 {
 		t.Fatalf("ready asset = %#v", ready)
 	}
-	if files := managedFiles(t, services.media.Root()); len(files) != 1 {
+	if files := managedFiles(t, services.Media.Root()); len(files) != 1 {
 		t.Fatalf("managed files = %v", files)
 	}
 
-	// 损坏载荷导致 pending 转为 failed 且不遗留受管文件
-	broken, err := services.assets.BeginPendingUpload(ctx, projectRecord.ID, "image", "坏图.png")
-	if err != nil {
-		t.Fatal(err)
-	}
+	broken := must(services.Assets.BeginPendingUpload(ctx, projectRecord.ID, "image", "坏图.png"))(t)
 	brokenEndpoint := uploadEndpoint(t, services, "/upload/pending", origin, map[string]string{
 		"asset_id": broken.ID, "name": "坏图.png",
 	})
@@ -340,108 +295,19 @@ func TestMediaUploadHandlerPendingRoute(t *testing.T) {
 	if status != http.StatusBadRequest {
 		t.Fatalf("corrupt pending status = %d, want 400", status)
 	}
-	failed, err := services.assets.GetAsset(ctx, broken.ID)
-	if err != nil || failed.Status != asset.StatusFailed || failed.BlobID != "" {
-		t.Fatalf("failed asset = %#v, err=%v", failed, err)
+	failed := must(services.Assets.GetAsset(ctx, broken.ID))(t)
+	if failed.Status != asset.StatusFailed || failed.BlobID != "" {
+		t.Fatalf("failed asset = %#v", failed)
 	}
-	if files := managedFiles(t, services.media.Root()); len(files) != 1 {
+	if files := managedFiles(t, services.Media.Root()); len(files) != 1 {
 		t.Fatalf("managed files after corrupt pending = %v", files)
 	}
-}
 
-type failingBlobHolderChecker struct {
-	mu  sync.Mutex
-	err error
-}
-
-func (c *failingBlobHolderChecker) BlobHolders(context.Context, string) ([]asset.BlobHolder, error) {
-	c.mu.Lock()
-	err := c.err
-	c.mu.Unlock()
-	return nil, err
-}
-
-func (c *failingBlobHolderChecker) clear() {
-	c.mu.Lock()
-	c.err = nil
-	c.mu.Unlock()
-}
-
-func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndRoutesFirstFill(t *testing.T) {
-	t.Parallel()
-	services := openAppServices(t)
-	ctx := context.Background()
-	projAPI := projectsAPI{service: services.projects, undo: services.undo}
-	nodeAPI := nodesAPI{service: services.nodes, undo: services.undo}
-
-	// 1. 空节点首填经绑定路由进入撤销栈，压入 node_content 并可撤销恢复为空节点
-	proj, err := projAPI.CreateProject(ctx, "统一首填与删项清栈")
-	if err != nil {
-		t.Fatal(err)
-	}
-	emptyNode, err := projAPI.CreateCanvasNode(ctx, proj.ID, "image", 10, 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	imgAsset, err := services.assets.ImportImageFile(ctx, proj.ID, testkit.WritePNG(t, "", "first.png", 4, 4))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := nodeAPI.FillEmptyNodeFromAsset(ctx, emptyNode.Node.ID, imgAsset.ID); err != nil {
-		t.Fatal(err)
-	}
-	st, err := services.undo.State(ctx, proj.ID)
-	if err != nil || st.Depth != 2 || st.NextKind != undo.KindNodeContent {
-		t.Fatalf("FillEmptyNodeFromAsset state = %#v, err=%v", st, err)
-	}
-	undoRes, err := services.undo.Undo(ctx, proj.ID)
-	if err != nil || !undoRes.Applied || undoRes.Kind != undo.KindNodeContent ||
-		undoRes.State.Depth != 1 || undoRes.State.NextKind != undo.KindCreateNode {
-		t.Fatalf("undo FillEmptyNodeFromAsset = %#v, err=%v", undoRes, err)
-	}
-	restored, err := nodeAPI.GetNode(ctx, emptyNode.Node.ID)
-	if err != nil || restored.CurrentAssetID != "" || restored.TypeLocked || restored.Name != emptyNode.Node.Name {
-		t.Fatalf("restored empty node = %#v, err=%v", restored, err)
-	}
-
-	// 2. DeleteProject 数据库事务提交后即便 Blob 回收失败，也必须清空项目撤销栈并注销活跃 pending
-	pending, err := services.assets.BeginPendingUpload(ctx, proj.ID, "image", "orphan.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sentinel := errors.New("reclaim failed sentinel")
-	checker := &failingBlobHolderChecker{err: sentinel}
-	services.assets.RegisterBlobHolderChecker(checker)
-	delErr := projAPI.DeleteProject(ctx, proj.ID)
-	if !errors.Is(delErr, sentinel) || !errors.Is(delErr, project.ErrProjectReclaimFailed) {
-		t.Fatalf("DeleteProject err = %v, want wrapped sentinel + ErrProjectReclaimFailed", delErr)
-	}
-	afterClear, err := services.undo.State(ctx, proj.ID)
-	if err != nil || afterClear.CanUndo || afterClear.Depth != 0 {
-		t.Fatalf("undo stack leaked after committed DeleteProject: %#v, err=%v", afterClear, err)
-	}
-	checker.clear()
-	if err := services.assets.CleanupIncompleteArchives(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := services.assets.GetAsset(ctx, pending.ID); !errors.Is(err, asset.ErrAssetNotFound) {
-		t.Fatalf("pending upload survived DeleteProject: err=%v", err)
-	}
-
-	// 3. 并发重复 POST /upload/pending 仅一个成功（200），重复请求返回 409 Conflict
-	proj2, err := projAPI.CreateProject(ctx, "并发 pending HTTP")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pending2, err := services.assets.BeginPendingUpload(ctx, proj2.ID, "image", "http-race.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	origin := "http://localhost:5173"
-	endpoint := uploadEndpoint(t, services, "/upload/pending", origin, map[string]string{
-		"asset_id": pending2.ID, "name": "http-race.png",
+	// 并发重复 POST /upload/pending 仅一个成功（200），重复请求返回 409 Conflict
+	pendingRace := must(services.Assets.BeginPendingUpload(ctx, projectRecord.ID, "image", "http-race.png"))(t)
+	raceEndpoint := uploadEndpoint(t, services, "/upload/pending", origin, map[string]string{
+		"asset_id": pendingRace.ID, "name": "http-race.png",
 	})
-	pngData := testkit.PNG(6, 4)
 	pr, pw := io.Pipe()
 	started := make(chan struct{})
 	var (
@@ -451,7 +317,7 @@ func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndRoutesFirstFill(t
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		req, err := http.NewRequest(http.MethodPost, endpoint, pr)
+		req, err := http.NewRequest(http.MethodPost, raceEndpoint, pr)
 		if err != nil {
 			return
 		}
@@ -470,9 +336,8 @@ func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndRoutesFirstFill(t
 		close(started)
 	}()
 	<-started
-	// 等待服务端真正进入 CompletePendingUpload 并创建临时归档文件（此时已认领上传权）后再发重复 POST
 	testkit.Eventually(t, 0, "first pending upload creates temp archive", func() bool {
-		entries, err := os.ReadDir(services.media.Root())
+		entries, err := os.ReadDir(services.Media.Root())
 		if err != nil {
 			return false
 		}
@@ -483,7 +348,7 @@ func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndRoutesFirstFill(t
 		}
 		return false
 	})
-	secondStatus, _, secondBody := doMediaUpload(t, http.MethodPost, endpoint, origin, "image/png", []byte("corrupt"))
+	secondStatus, _, secondBody := doMediaUpload(t, http.MethodPost, raceEndpoint, origin, "image/png", []byte("corrupt"))
 	_, _ = pw.Write(pngData[8:])
 	_ = pw.Close()
 	wg.Wait()
@@ -502,18 +367,15 @@ func (checker failingProjectChecker) ProjectExists(context.Context, string) (boo
 	return false, checker.err
 }
 
-func TestUploadHandlerStructuredErrorsAndBindingWireProtocol(t *testing.T) {
+func TestUploadHandlerStructuredErrors(t *testing.T) {
 	t.Parallel()
 	services := openAppServices(t)
 	ctx := context.Background()
 	origin := "http://localhost:5173"
-	projectRecord, err := services.projects.CreateProject(ctx, "错误协议")
-	if err != nil {
-		t.Fatal(err)
-	}
+	projectRecord := must(services.Projects.CreateProject(ctx, "错误协议"))(t)
 	pngData := testkit.PNG(3, 3)
 
-	assertUploadError := func(name string, path string, params map[string]string, body []byte, wantStatus int) []byte {
+	assertUploadError := func(name, path string, params map[string]string, body []byte, wantStatus int) []byte {
 		t.Helper()
 		endpoint := uploadEndpoint(t, services, path, origin, params)
 		status, _, payload := doMediaUpload(t, http.MethodPost, endpoint, origin, "image/png", body)
@@ -540,43 +402,27 @@ func TestUploadHandlerStructuredErrorsAndBindingWireProtocol(t *testing.T) {
 		}
 	}
 
-	payload := assertUploadError("missing project", "/upload/canvas-node",
-		map[string]string{"name": "a.png", "x": "0", "y": "0"}, pngData, http.StatusBadRequest)
-	assertCode("missing project", payload, "project_id_required")
-
-	payload = assertUploadError("invalid coordinate", "/upload/canvas-node",
-		map[string]string{"project_id": projectRecord.ID, "name": "a.png", "x": "NaN", "y": "0"}, pngData, http.StatusBadRequest)
-	assertCode("invalid coordinate", payload, "invalid_canvas_position")
-
-	payload = assertUploadError("missing pending asset", "/upload/pending", nil, pngData, http.StatusBadRequest)
-	assertCode("missing pending asset", payload, "asset_id_required")
-
-	payload = assertUploadError("missing fill node", "/upload/node-fill-empty", nil, pngData, http.StatusBadRequest)
-	assertCode("missing fill node", payload, "node_id_required")
-
-	payload = assertUploadError("missing replace node", "/upload/node-replace", nil, pngData, http.StatusBadRequest)
-	assertCode("missing replace node", payload, "node_id_required")
-
-	payload = assertUploadError("empty media", "/upload", map[string]string{"project_id": projectRecord.ID, "name": "empty.png"}, nil, http.StatusBadRequest)
-	assertCode("empty media", payload, "media_empty")
+	for _, tc := range []struct {
+		name, path, wantCode string
+		params               map[string]string
+		body                 []byte
+	}{
+		{"missing project", "/upload/canvas-node", "project_id_required", map[string]string{"name": "a.png", "x": "0", "y": "0"}, pngData},
+		{"invalid coordinate", "/upload/canvas-node", "invalid_canvas_position", map[string]string{"project_id": projectRecord.ID, "name": "a.png", "x": "NaN", "y": "0"}, pngData},
+		{"missing pending asset", "/upload/pending", "asset_id_required", nil, pngData},
+		{"missing fill node", "/upload/node-fill-empty", "node_id_required", nil, pngData},
+		{"missing replace node", "/upload/node-replace", "node_id_required", nil, pngData},
+		{"empty media", "/upload", "media_empty", map[string]string{"project_id": projectRecord.ID, "name": "empty.png"}, nil},
+	} {
+		payload := assertUploadError(tc.name, tc.path, tc.params, tc.body, http.StatusBadRequest)
+		assertCode(tc.name, payload, tc.wantCode)
+	}
 
 	secret := errors.New("sqlite: disk I/O upload-secret")
-	services.assets.RegisterProjectChecker(failingProjectChecker{err: secret})
-	payload = assertUploadError("internal failure", "/upload", map[string]string{"project_id": projectRecord.ID, "name": "secret.png"}, pngData, http.StatusBadRequest)
+	services.Assets.RegisterProjectChecker(failingProjectChecker{err: secret})
+	payload := assertUploadError("internal failure", "/upload", map[string]string{"project_id": projectRecord.ID, "name": "secret.png"}, pngData, http.StatusBadRequest)
 	assertCode("internal failure", payload, "internal_error")
 	if strings.Contains(string(payload), "upload-secret") || strings.Contains(string(payload), "sqlite") {
 		t.Fatalf("internal failure leaked payload: %s", payload)
-	}
-
-	nodeAPI := nodesAPI{service: services.nodes, undo: services.undo}
-	_, missingErr := nodeAPI.GetNode(ctx, "missing-node")
-	if missingErr == nil || !strings.HasPrefix(missingErr.Error(), platform.AppErrorPrefix) {
-		t.Fatalf("binding error = %v", missingErr)
-	}
-	if appErr, ok := platform.AsAppError(missingErr); !ok || appErr.Code != "node_not_found" {
-		t.Fatalf("binding app error = %v", missingErr)
-	}
-	if !strings.Contains(missingErr.Error(), `"code":"node_not_found"`) {
-		t.Fatalf("binding encoded error = %q", missingErr.Error())
 	}
 }

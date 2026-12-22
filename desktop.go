@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	"github.com/k-azv/kurobako/internal/app"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
@@ -27,7 +28,7 @@ type desktop struct {
 	coordinator         *platform.QuitCoordinator
 	files               *desktopFiles
 	singleInstance      *platform.SingleInstance
-	services            *appServices
+	services            *app.Services
 	catalog             *generation.Service
 	confirmQuit         func(activeCount int) (bool, error)
 	quitFinalizeTimeout time.Duration
@@ -37,17 +38,17 @@ type desktop struct {
 	pendingActivate atomic.Bool
 }
 
-func (a *desktop) configure(services *appServices) {
+func (a *desktop) configure(services *app.Services) {
 	files := &desktopFiles{}
-	bindServices(services.nodes, services.catalog, services.assets, files, services.projects, services.libraries, services.undo, services.openConfigPath)
+	bindServices(services.Nodes, services.Catalog, services.Assets, files, services.Projects, services.Libraries, services.Undo, services.OpenConfigPath)
 	a.services = services
-	a.catalog = services.catalog
+	a.catalog = services.Catalog
 	a.coordinator = platform.NewQuitCoordinator(
-		services.store,
-		services.changes,
+		services.Store,
+		services.Changes,
 		a.flushFrontend,
-		services.catalog,
-		services.media,
+		services.Catalog,
+		services.Media,
 	)
 	a.files = files
 	mygo.App.OnWindowAllClosed(func() {})
@@ -324,15 +325,15 @@ func (a *desktop) forceShutdownResources() {
 	if a.services == nil {
 		return
 	}
-	a.services.store.StopWrites()
-	a.services.changes.Close()
-	if err := a.services.catalog.Close(); err != nil {
+	a.services.Store.StopWrites()
+	a.services.Changes.Close()
+	if err := a.services.Catalog.Close(); err != nil {
 		log.Error().Err(err).Msg("close generation during session end")
 	}
-	if err := a.services.media.Close(); err != nil {
+	if err := a.services.Media.Close(); err != nil {
 		log.Error().Err(err).Msg("close media during session end")
 	}
-	if err := a.services.store.Close(); err != nil {
+	if err := a.services.Store.Close(); err != nil {
 		log.Error().Err(err).Msg("close database during session end")
 	}
 }

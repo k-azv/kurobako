@@ -1,10 +1,11 @@
-package main
+package app
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -17,7 +18,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-type appServiceOptions struct {
+type Options struct {
 	DataDir          string
 	DBPath           string
 	MediaRoot        string
@@ -27,20 +28,47 @@ type appServiceOptions struct {
 	ConfigureService func(*generation.Service) error
 }
 
-type appServices struct {
-	store          *platform.Store
-	media          *platform.MediaServer
-	changes        *platform.Changes
-	assets         *asset.Service
-	catalog        *generation.Service
-	nodes          *node.Service
-	projects       *project.Service
-	libraries      *library.Service
-	undo           *undo.Service
-	openConfigPath func(string) error
+type Services struct {
+	Store          *platform.Store
+	Media          *platform.MediaServer
+	Changes        *platform.Changes
+	Assets         *asset.Service
+	Catalog        *generation.Service
+	Nodes          *node.Service
+	Projects       *project.Service
+	Libraries      *library.Service
+	Undo           *undo.Service
+	OpenConfigPath func(string) error
+
+	closeOnce sync.Once
+	closeErr  error
 }
 
-func appMigrations() []platform.Migration {
+// Close 幂等关闭任务引擎、事件总线、数据库与媒体服务
+func (s *Services) Close() error {
+	if s == nil {
+		return nil
+	}
+	s.closeOnce.Do(func() {
+		var catalogErr, storeErr, mediaErr error
+		if s.Catalog != nil {
+			catalogErr = s.Catalog.Close()
+		}
+		if s.Changes != nil {
+			s.Changes.Close()
+		}
+		if s.Store != nil {
+			storeErr = s.Store.Close()
+		}
+		if s.Media != nil {
+			mediaErr = s.Media.Close()
+		}
+		s.closeErr = errors.Join(catalogErr, storeErr, mediaErr)
+	})
+	return s.closeErr
+}
+
+func Migrations() []platform.Migration {
 	migrations := append(project.Migrations(), asset.Migrations()...)
 	migrations = append(migrations, generation.Migrations()...)
 	migrations = append(migrations, node.Migrations()...)
@@ -170,7 +198,7 @@ func (duplication projectDuplication) PrepareClone(ctx context.Context, srcProje
 	return project.ClonePlan{Statements: statements, NodeIDMap: nodeIDMap}, nil
 }
 
-func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *appServices, err error) {
+func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 	if options.DataDir == "" || options.DBPath == "" {
 		return nil, fmt.Errorf("app: data directory and database path are required")
 	}
@@ -190,7 +218,7 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 		_ = media.Close()
 		_ = store.Close()
 	}
-	if err := store.Migrate(ctx, appMigrations()...); err != nil {
+	if err := store.Migrate(ctx, Migrations()...); err != nil {
 		cleanup()
 		return nil, err
 	}
@@ -252,9 +280,9 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 		cleanup()
 		return nil, err
 	}
-	return &appServices{
-		store: store, media: media, changes: changes, assets: assets,
-		catalog: catalog, nodes: nodes, projects: projects, libraries: libraries,
-		undo: undoService, openConfigPath: options.OpenConfigPath,
+	return &Services{
+		Store: store, Media: media, Changes: changes, Assets: assets,
+		Catalog: catalog, Nodes: nodes, Projects: projects, Libraries: libraries,
+		Undo: undoService, OpenConfigPath: options.OpenConfigPath,
 	}, nil
 }

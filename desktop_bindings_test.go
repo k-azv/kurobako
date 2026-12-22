@@ -1,0 +1,624 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/k-azv/kurobako/internal/app"
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/generation/llm"
+	"github.com/k-azv/kurobako/internal/generation/provider/minimax"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/testkit"
+	"github.com/k-azv/kurobako/internal/undo"
+	"github.com/k-azv/kurobako/locales"
+)
+
+const desktopChildEnv = "KUROBAKO_ASSEMBLY_CHILD"
+
+func must[T any](v T, err error) func(*testing.T) T {
+	return func(t *testing.T) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+}
+
+func mustOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+var desktopEngineClockOrigin = time.Now()
+
+func withFastDesktopEngine(opts *app.Options) {
+	opts.Engine.GlobalSlotLimit, opts.Engine.PerProviderSlotLimit = 4, 4
+	opts.Engine.Now = func() time.Time {
+		return desktopEngineClockOrigin.Add(time.Since(desktopEngineClockOrigin) * 20)
+	}
+	opts.Engine.After = func(duration time.Duration) <-chan time.Time {
+		if duration > 0 {
+			duration /= 20
+		}
+		if duration < time.Millisecond {
+			duration = time.Millisecond
+		}
+		return time.After(duration)
+	}
+}
+
+func openDesktopServices(t *testing.T, opts ...func(*app.Options)) *app.Services {
+	t.Helper()
+	dataDir := t.TempDir()
+	return openDesktopServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), opts...)
+}
+
+func openDesktopServicesAt(t *testing.T, dataDir, dbPath string, opts ...func(*app.Options)) *app.Services {
+	t.Helper()
+	cfg := app.Options{DataDir: dataDir, DBPath: dbPath}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	if cfg.RegisterRegistry == nil {
+		cfg.RegisterRegistry = func(reg *generation.Registry) error {
+			if _, err := llm.Register(reg, llm.Options{DataDir: cfg.DataDir}); err != nil {
+				return err
+			}
+			return minimax.Register(reg, minimax.Options{DataDir: cfg.DataDir})
+		}
+	}
+	services := must(app.Assemble(context.Background(), cfg))(t)
+	t.Cleanup(func() { _ = services.Close() })
+	return services
+}
+
+// runDesktopChild 在独立子进程中隔离会修改 mygo.App 全局钩子的桌面退出测试
+func runDesktopChild(t *testing.T, name string) bool {
+	t.Helper()
+	if os.Getenv(desktopChildEnv) == "1" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+name+"$")
+	command.Env = append(os.Environ(), desktopChildEnv+"=1")
+	output, err := command.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("%s child hung: %v\n%s", name, ctx.Err(), output)
+	}
+	if err != nil {
+		t.Fatalf("%s child: %v\n%s", name, err, output)
+	}
+	return true
+}
+
+func createDesktopMediaProvider(t *testing.T, services *app.Services, name, baseURL string) generation.ProviderSummary {
+	t.Helper()
+	models := []generation.ProviderModelInput{
+		{ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true},
+		{ModelID: "image-01", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceBuiltin, Enabled: true},
+	}
+	return must(services.Catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name: name, PresetID: "minimax", BaseURL: baseURL, APIKey: "desktop-media-key", Models: models,
+	}))(t)
+}
+
+func saveDesktopConfig(t *testing.T, services *app.Services, nodeID, providerID, modelID, kind, mode, prompt string, refs []node.ReferenceSlot) {
+	t.Helper()
+	ctx := context.Background()
+	model := services.Catalog.ResolveModelForNode(ctx, providerID, modelID, kind)
+	current := must(services.Nodes.GetNodeConfig(ctx, nodeID))(t)
+	current.ProviderID, current.ModelID, current.InputMode = providerID, modelID, mode
+	current.Prompt = generation.PromptTokensFromText(prompt)
+	current.Params = generation.DefaultParamValues(model.Capabilities, mode)
+	if refs != nil {
+		current.References = refs
+	}
+	must(services.Nodes.SaveNodeConfig(ctx, nodeID, current))(t)
+}
+
+func waitDesktopTask(t *testing.T, catalog *generation.Service, taskID string, pred func(generation.TaskSummary) bool) generation.TaskSummary {
+	t.Helper()
+	var last generation.TaskSummary
+	testkit.Eventually(t, 5*time.Second, fmt.Sprintf("task %s", taskID), func() bool {
+		last = must(catalog.GetTask(context.Background(), taskID))(t)
+		return pred(last)
+	})
+	return last
+}
+
+var (
+	desktopMP4Once sync.Once
+	desktopMP4Data []byte
+	desktopMP4Err  error
+)
+
+func cachedDesktopMP4(t *testing.T) []byte {
+	t.Helper()
+	desktopMP4Once.Do(func() {
+		dir, err := os.MkdirTemp("", "kurobako-desktop-mp4-*")
+		if err != nil {
+			desktopMP4Err = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		path := filepath.Join(dir, "sample.mp4")
+		if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=16x16:rate=10", "-t", "0.2", "-c:v", "mpeg4", path).CombinedOutput(); err != nil {
+			desktopMP4Err = fmt.Errorf("ffmpeg: %v %s", err, out)
+			return
+		}
+		desktopMP4Data, desktopMP4Err = os.ReadFile(path)
+	})
+	if desktopMP4Err != nil {
+		t.Fatalf("cached desktop mp4: %v", desktopMP4Err)
+	}
+	return desktopMP4Data
+}
+
+func TestQuitConfirmationStatesActiveCountAndConsequence(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		locale, title, message string
+		buttons                []string
+		count                  int
+	}{
+		{
+			locale: "zh-Hans", title: "确认退出 Kurobako", count: 3,
+			message: "当前仍有 3 个进行中的任务，退出后将中断本地未发出的排队任务，已发往远端的任务会在下次启动时继续接回",
+			buttons: []string{"取消", "确认退出"},
+		},
+		{
+			locale: "en", title: "Quit Kurobako?", count: 1,
+			message: "There is 1 task still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.",
+			buttons: []string{"Cancel", "Quit"},
+		},
+		{
+			locale: "en", title: "Quit Kurobako?", count: 3,
+			message: "There are 3 tasks still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.",
+			buttons: []string{"Cancel", "Quit"},
+		},
+	} {
+		spec := quitConfirmation(locales.In(tc.locale), tc.count)
+		if spec.Title != tc.title || spec.Message != tc.message || !slices.Equal(spec.Buttons, tc.buttons) {
+			t.Fatalf("quitConfirmation(%q, %d) = (%q, %q, %q), want (%q, %q, %q)", tc.locale, tc.count, spec.Title, spec.Message, spec.Buttons, tc.title, tc.message, tc.buttons)
+		}
+	}
+}
+
+func TestAssemblyShutdownCancelsBlockedWorkerAndKeepsIntermediateState(t *testing.T) {
+	t.Parallel()
+	if runDesktopChild(t, "TestAssemblyShutdownCancelsBlockedWorkerAndKeepsIntermediateState") {
+		return
+	}
+	entered, canceled := make(chan struct{}, 1), make(chan struct{})
+	emergency := make(chan struct{})
+	var enterOnce, cancelOnce, emergentOnce sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/image_generation" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		enterOnce.Do(func() {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+		})
+		select {
+		case <-r.Context().Done():
+		case <-emergency:
+		}
+		cancelOnce.Do(func() { close(canceled) })
+	}))
+	t.Cleanup(func() {
+		emergentOnce.Do(func() { close(emergency) })
+		srv.Close()
+	})
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	s := openDesktopServicesAt(t, dataDir, dbPath, withFastDesktopEngine)
+	prov := createDesktopMediaProvider(t, s, "关闭账号", srv.URL)
+	ctx := context.Background()
+	proj := must(s.Projects.CreateProject(ctx, "关闭项目"))(t)
+	nodeView := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
+	inputPath := filepath.Join(t.TempDir(), "shutdown-in.png")
+	mustOK(t, os.WriteFile(inputPath, testkit.PNGShade(6, 4, 10), 0o600))
+	input := must(s.Assets.ImportImageFile(ctx, proj.ID, inputPath))(t)
+	saveDesktopConfig(t, s, nodeView.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "关闭等待",
+		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: input.ID, Role: "reference"}})
+	shell := &desktop{}
+	shell.configure(s)
+	task, err := s.Nodes.SubmitNodeTask(ctx, nodeView.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not reach blocked submit")
+	}
+	shutCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := shell.shutdown(shutCtx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not observe shutdown cancellation")
+	}
+
+	reopened := testkit.OpenStoreAt(t, dbPath)
+	rows, err := reopened.Query(ctx, "SELECT status,submit_evidence,remote_task_id FROM generation_tasks WHERE id=?", task.ID)
+	if err != nil || len(rows.Values) != 1 || rows.Values[0][0] != "submitting" ||
+		rows.Values[0][1] != string(generation.SubmitEvidenceAmbiguous) || rows.Values[0][2] != "" {
+		t.Fatalf("persisted intermediate task = %#v, %v", rows.Values, err)
+	}
+	if testkit.RowCount(t, reopened, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID) != 1 ||
+		testkit.RowCount(t, reopened, "SELECT COUNT(*) FROM generation_versions WHERE task_id=?", task.ID) != 0 {
+		t.Fatal("unexpected frozen inputs or versions after shutdown")
+	}
+	if _, err := reopened.Query(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	testkit.AssertForeignKeys(t, reopened)
+}
+
+func TestQuitCancelDoesNotPauseScheduler(t *testing.T) {
+	t.Parallel()
+	if runDesktopChild(t, "TestQuitCancelDoesNotPauseScheduler") {
+		return
+	}
+	ctx := context.Background()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetInitialV2Status("queued")
+	s := openDesktopServices(t, withFastDesktopEngine)
+	shell := &desktop{}
+	shell.configure(s)
+	t.Cleanup(func() { _ = shell.shutdown(context.Background()) })
+
+	proj := must(s.Projects.CreateProject(ctx, "退出取消"))(t)
+	prov := createDesktopMediaProvider(t, s, "退出取消账号", fake.URL())
+	first := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	saveDesktopConfig(t, s, first.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "取消确认期间的任务", nil)
+	t1 := must(s.Nodes.SubmitNodeTask(ctx, first.Node.ID))(t)
+	waitDesktopTask(t, s.Catalog, t1.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+
+	confirmedCount := -1
+	shell.confirmQuit = func(active int) (bool, error) {
+		confirmedCount = active
+		return false, nil
+	}
+	if quitting, err := shell.attemptQuit(ctx, false); quitting || err != nil || confirmedCount != 1 || shell.quitPending || shell.allowQuit {
+		t.Fatalf("canceled quit = (%v, %v), count=%d pending=%v allow=%v", quitting, err, confirmedCount, shell.quitPending, shell.allowQuit)
+	}
+	second := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 240, 0))(t)
+	saveDesktopConfig(t, s, second.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "取消确认后仍需派发", nil)
+	t2 := must(s.Nodes.SubmitNodeTask(ctx, second.Node.ID))(t)
+	waitDesktopTask(t, s.Catalog, t2.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+}
+
+func TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget(t *testing.T) {
+	t.Parallel()
+	if runDesktopChild(t, "TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget") {
+		return
+	}
+	ctx := context.Background()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetInitialV2Status("queued")
+	s := openDesktopServices(t, withFastDesktopEngine)
+	shell := &desktop{}
+	shell.configure(s)
+	const budget = 250 * time.Millisecond
+	shell.quitFinalizeTimeout = budget
+	proj := must(s.Projects.CreateProject(ctx, "确认耗时"))(t)
+	prov := createDesktopMediaProvider(t, s, "确认耗时账号", fake.URL())
+	cn := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	saveDesktopConfig(t, s, cn.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "确认耗时任务", nil)
+	task := must(s.Nodes.SubmitNodeTask(ctx, cn.Node.ID))(t)
+	waitDesktopTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+
+	var (
+		saveCtxErr   error
+		saveDeadline time.Duration
+	)
+	shell.coordinator = platform.NewQuitCoordinator(s.Store, s.Changes, func(saveCtx context.Context) error {
+		saveCtxErr = saveCtx.Err()
+		if deadline, ok := saveCtx.Deadline(); ok {
+			saveDeadline = time.Until(deadline)
+		}
+		return errors.New("probe save failed")
+	}, s.Catalog, s.Media)
+	shell.confirmQuit = func(int) (bool, error) {
+		timer := time.NewTimer(budget + 150*time.Millisecond)
+		defer timer.Stop()
+		<-timer.C
+		return true, nil
+	}
+	quitting, err := shell.attemptQuit(ctx, false)
+	if quitting || !errors.Is(err, platform.ErrQuitSaveFailed) {
+		t.Fatalf("probe quit = (%v, %v)", quitting, err)
+	}
+	if saveCtxErr != nil || saveDeadline < budget/2 {
+		t.Fatalf("save context err=%v remaining=%v, want remaining > %v", saveCtxErr, saveDeadline, budget/2)
+	}
+	if shell.quitPending || shell.allowQuit {
+		t.Fatalf("quit state after failed save = pending=%v allow=%v", shell.quitPending, shell.allowQuit)
+	}
+}
+
+func TestQuitDoesNotConfirmForOnlyUncertainTasks(t *testing.T) {
+	t.Parallel()
+	if runDesktopChild(t, "TestQuitDoesNotConfirmForOnlyUncertainTasks") {
+		return
+	}
+	ctx := context.Background()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetFault("/v2/video_generation", testkit.MiniMaxFault{
+		Status: http.StatusServiceUnavailable, Body: `{"error":{"message":"unavailable"}}`,
+	})
+	s := openDesktopServices(t, withFastDesktopEngine)
+	shell := &desktop{}
+	shell.configure(s)
+	proj := must(s.Projects.CreateProject(ctx, "待确认退出"))(t)
+	prov := createDesktopMediaProvider(t, s, "待确认账号", fake.URL())
+	cn := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	saveDesktopConfig(t, s, cn.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "待确认任务", nil)
+	task := must(s.Nodes.SubmitNodeTask(ctx, cn.Node.ID))(t)
+	uncertain := waitDesktopTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusUncertain
+	})
+	if uncertain.RemoteTaskID != "" {
+		t.Fatalf("uncertain task has remote id %q", uncertain.RemoteTaskID)
+	}
+	if count, err := s.Catalog.ActiveLocalTaskCount(ctx); err != nil || count != 0 {
+		t.Fatalf("ActiveLocalTaskCount = %d, %v", count, err)
+	}
+	confirmCalls := 0
+	shell.confirmQuit = func(int) (bool, error) {
+		confirmCalls++
+		return false, nil
+	}
+	if quitting, err := shell.attemptQuit(ctx, false); err != nil || !quitting || confirmCalls != 0 || shell.quitPending || !shell.allowQuit {
+		t.Fatalf("uncertain-only quit = (%v, %v), confirms=%d", quitting, err, confirmCalls)
+	}
+}
+
+func TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask(t *testing.T) {
+	t.Parallel()
+	if runDesktopChild(t, "TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask") {
+		return
+	}
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetInitialV2Status("queued")
+	fake.SetMediaBytes(nil, nil, cachedDesktopMP4(t))
+	s := openDesktopServicesAt(t, dataDir, dbPath, withFastDesktopEngine)
+	shell := &desktop{}
+	shell.configure(s)
+
+	proj := must(s.Projects.CreateProject(ctx, "保存失败恢复"))(t)
+	prov := createDesktopMediaProvider(t, s, "保存失败账号", fake.URL())
+	first := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	saveDesktopConfig(t, s, first.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "退出恢复任务", nil)
+	t1 := must(s.Nodes.SubmitNodeTask(ctx, first.Node.ID))(t)
+	waitDesktopTask(t, s.Catalog, t1.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+
+	confirmCalls := 0
+	pausedDuringSave := false
+	shell.confirmQuit = func(int) (bool, error) {
+		confirmCalls++
+		return true, nil
+	}
+	shell.coordinator = platform.NewQuitCoordinator(s.Store, s.Changes, func(saveCtx context.Context) error {
+		_, _, submitErr := s.Catalog.SubmitTask(saveCtx, generation.TaskSubmission{
+			ProjectID: proj.ID, NodeID: first.Node.ID, NodeKind: generation.NodeKindVideo,
+			ProviderID: prov.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video",
+		})
+		pausedDuringSave = errors.Is(submitErr, generation.ErrTaskEnginePaused)
+		return errors.New("flush pending failed")
+	}, s.Catalog, s.Media)
+	if quitting, err := shell.attemptQuit(ctx, false); quitting || !errors.Is(err, platform.ErrQuitSaveFailed) ||
+		!pausedDuringSave || confirmCalls != 1 || shell.quitPending || shell.allowQuit {
+		t.Fatalf("save failure quit = (%v, %v) paused=%v confirms=%d", quitting, err, pausedDuringSave, confirmCalls)
+	}
+	if _, err := s.Projects.CreateProject(ctx, "恢复后写入"); err != nil {
+		t.Fatalf("database not writable after save failure: %v", err)
+	}
+	second := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 240, 0))(t)
+	saveDesktopConfig(t, s, second.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "恢复后继续派发", nil)
+	t2 := must(s.Nodes.SubmitNodeTask(ctx, second.Node.ID))(t)
+	waitDesktopTask(t, s.Catalog, t2.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+
+	submitsBeforeRestart := fake.Count("/v2/video_generation")
+	mustOK(t, s.Close())
+	fake.CompleteQueued()
+	restarted := openDesktopServicesAt(t, dataDir, dbPath, withFastDesktopEngine)
+	r1 := waitDesktopTask(t, restarted.Catalog, t1.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded
+	})
+	r2 := waitDesktopTask(t, restarted.Catalog, t2.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded
+	})
+	if r1.OutputAssetID == "" || r2.OutputAssetID == "" ||
+		r1.RemoteTaskID == "" || r2.RemoteTaskID == "" ||
+		fake.Count("/v2/video_generation") != submitsBeforeRestart ||
+		fake.Count("/v2/query/video_generation/") == 0 {
+		t.Fatalf("recovered tasks = %#v / %#v submits=%d queries=%d",
+			r1, r2, fake.Count("/v2/video_generation"), fake.Count("/v2/query/video_generation/"))
+	}
+	if detail := must(restarted.Nodes.GetNode(ctx, first.Node.ID))(t); detail.CurrentAssetID != r1.OutputAssetID {
+		t.Fatalf("recovered node = %#v", detail)
+	}
+	saveDesktopConfig(t, restarted, first.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "恢复后已解锁", nil)
+}
+
+func TestGenerationAPIOpenProviderConfigFileUsesWhitelistAndInjectedOpener(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	valid := []byte("{\n  \"schema_version\": 1,\n  \"providers\": []\n}\n")
+	mustOK(t, os.WriteFile(filepath.Join(dataDir, "providers.json"), valid, 0o600))
+	mustOK(t, os.WriteFile(filepath.Join(dataDir, "providers.json.bak"), valid, 0o600))
+	services := openDesktopServicesAt(t, dataDir, filepath.Join(dataDir, "config-open.db"))
+	opened := []string{}
+	api := generationAPI{service: services.Catalog, openConfigPath: func(path string) error {
+		opened = append(opened, path)
+		return nil
+	}}
+	mustOK(t, api.OpenProviderConfigFile(ctx, generation.ProviderConfigFileTarget{Kind: "primary"}))
+	mustOK(t, api.OpenProviderConfigFile(ctx, generation.ProviderConfigFileTarget{Kind: "backup"}))
+	if len(opened) != 2 || opened[0] != filepath.Join(dataDir, "providers.json") ||
+		opened[1] != filepath.Join(dataDir, "providers.json.bak") {
+		t.Fatalf("opened paths = %v", opened)
+	}
+	for _, target := range []generation.ProviderConfigFileTarget{
+		{Kind: "corrupt", FileID: "not-registered"},
+		{Kind: "custom", FileID: opened[0]},
+	} {
+		err := api.OpenProviderConfigFile(ctx, target)
+		appErr, ok := platform.AsAppError(err)
+		if !ok || appErr.Code != "provider_config_file_forbidden" {
+			t.Fatalf("forbidden %#v err = %v", target, err)
+		}
+	}
+	if len(opened) != 2 {
+		t.Fatalf("forbidden target reached opener: %v", opened)
+	}
+	apiWithoutOpener := generationAPI{service: services.Catalog}
+	if err := apiWithoutOpener.OpenProviderConfigFile(ctx, generation.ProviderConfigFileTarget{Kind: "primary"}); err == nil {
+		t.Fatal("missing opener should fail")
+	}
+}
+
+// serial: 修改进程级 MYGO_LOCALE，验证绑定按当前界面语言读取副本后缀
+func TestProjectsAPIDuplicateProjectUsesActiveLocaleSuffix(t *testing.T) {
+	ctx := context.Background()
+	s := openDesktopServices(t)
+	api := projectsAPI{service: s.Projects}
+	for _, tc := range []struct {
+		locale string
+		want   string
+	}{
+		{locale: "en", want: "镜 Copy"},
+		{locale: "zh-Hans", want: "镜 副本"},
+	} {
+		t.Run(tc.locale, func(t *testing.T) {
+			t.Setenv("MYGO_LOCALE", tc.locale)
+			src := must(s.Projects.CreateProject(ctx, "镜"))(t)
+			clone := must(api.DuplicateProject(ctx, src.ID))(t)
+			if clone.Name != tc.want || clone.ID == src.ID || clone.PinnedAt != nil {
+				t.Fatalf("DuplicateProject binding clone = %+v, want name %q unpinned with new id", clone, tc.want)
+			}
+		})
+	}
+}
+
+type failingDesktopBlobHolderChecker struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (c *failingDesktopBlobHolderChecker) BlobHolders(context.Context, string) ([]asset.BlobHolder, error) {
+	c.mu.Lock()
+	err := c.err
+	c.mu.Unlock()
+	return nil, err
+}
+
+func (c *failingDesktopBlobHolderChecker) clear() {
+	c.mu.Lock()
+	c.err = nil
+	c.mu.Unlock()
+}
+
+func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *testing.T) {
+	t.Parallel()
+	services := openDesktopServices(t)
+	ctx := context.Background()
+	projAPI := projectsAPI{service: services.Projects, undo: services.Undo}
+	nodeAPI := nodesAPI{service: services.Nodes, undo: services.Undo}
+
+	// 1. 空节点首填经绑定路由进入撤销栈，压入 node_content 并可撤销恢复为空节点
+	proj := must(projAPI.CreateProject(ctx, "统一首填与删项清栈"))(t)
+	emptyNode := must(projAPI.CreateCanvasNode(ctx, proj.ID, "image", 10, 20))(t)
+	imgAsset := must(services.Assets.ImportImageFile(ctx, proj.ID, testkit.WritePNG(t, "", "first.png", 4, 4)))(t)
+	must(nodeAPI.FillEmptyNodeFromAsset(ctx, emptyNode.Node.ID, imgAsset.ID))(t)
+	st := must(services.Undo.State(ctx, proj.ID))(t)
+	if st.Depth != 2 || st.NextKind != undo.KindNodeContent {
+		t.Fatalf("FillEmptyNodeFromAsset state = %#v", st)
+	}
+	undoRes := must(services.Undo.Undo(ctx, proj.ID))(t)
+	if !undoRes.Applied || undoRes.Kind != undo.KindNodeContent ||
+		undoRes.State.Depth != 1 || undoRes.State.NextKind != undo.KindCreateNode {
+		t.Fatalf("undo FillEmptyNodeFromAsset = %#v", undoRes)
+	}
+	restored := must(nodeAPI.GetNode(ctx, emptyNode.Node.ID))(t)
+	if restored.CurrentAssetID != "" || restored.TypeLocked || restored.Name != emptyNode.Node.Name {
+		t.Fatalf("restored empty node = %#v", restored)
+	}
+
+	// 2. DeleteProject 数据库事务提交后即便 Blob 回收失败，也必须清空项目撤销栈并注销活跃 pending
+	pending := must(services.Assets.BeginPendingUpload(ctx, proj.ID, "image", "orphan.png"))(t)
+	sentinel := errors.New("reclaim failed sentinel")
+	checker := &failingDesktopBlobHolderChecker{err: sentinel}
+	services.Assets.RegisterBlobHolderChecker(checker)
+	delErr := projAPI.DeleteProject(ctx, proj.ID)
+	if !errors.Is(delErr, sentinel) || !errors.Is(delErr, project.ErrProjectReclaimFailed) {
+		t.Fatalf("DeleteProject err = %v, want wrapped sentinel + ErrProjectReclaimFailed", delErr)
+	}
+	if afterClear := must(services.Undo.State(ctx, proj.ID))(t); afterClear.CanUndo || afterClear.Depth != 0 {
+		t.Fatalf("undo stack leaked after committed DeleteProject: %#v", afterClear)
+	}
+	checker.clear()
+	mustOK(t, services.Assets.CleanupIncompleteArchives(ctx))
+	if _, err := services.Assets.GetAsset(ctx, pending.ID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("pending upload survived DeleteProject: err=%v", err)
+	}
+
+	// 3. 绑定层错误统一编码为结构化 kurobako_err: 协议载荷
+	_, missingErr := nodeAPI.GetNode(ctx, "missing-node")
+	if missingErr == nil || !strings.HasPrefix(missingErr.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("binding error = %v", missingErr)
+	}
+	if appErr, ok := platform.AsAppError(missingErr); !ok || appErr.Code != "node_not_found" {
+		t.Fatalf("binding app error = %v", missingErr)
+	}
+	if !strings.Contains(missingErr.Error(), `"code":"node_not_found"`) {
+		t.Fatalf("binding encoded error = %q", missingErr.Error())
+	}
+}
