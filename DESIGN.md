@@ -57,10 +57,10 @@ typography:
     lineHeight: 1.35
 corner:
   micro: "2px"
-  xs: "5px"
-  sm: "10px"
+  xs: "6px"
+  sm: "8px"
   md: "12px"
-  lg: "14px"
+  lg: "16px"
   xl: "20px"
   2xl: "22px"
   pill: "999px"
@@ -114,7 +114,7 @@ Name: Kurobako
 Colors: primary: accent-primary #F8FAFC; secondary: status-done #93C4AE; neutral: surface-canvas #08090C; secondary: status-running #F4F6FA; secondary: status-failed #E59494; neutral: surface-panel #12151C (+4 more in the sidecar)
 Fonts: Inter (display, headline, title, body, label); JetBrains Mono (mono)
 Spacing: xs 6px, sm 8px, md 12px, lg 16px, xl 22px, 2xl 28px
-Radius: micro 2px, xs 5px, sm 10px, md 12px, lg 14px, xl 20px, 2xl 22px, pill 999px
+Radius: micro 2px, xs 6px, sm 8px, md 12px, lg 16px, xl 20px, 2xl 22px, pill 999px
 North Star: "The Darkroom Optical Aperture"
 Token Authority: `src/styles/tokens.css` 为设计 Token 唯一真相源（Layer 1 `:root` 语义变量 + Layer 2 Tailwind v4 `@theme inline` 闭集映射）；所有基础视觉令牌、闭集 Tailwind 类与 Base UI 隔离边界（`src/components/ui/`）由 `bun run check:styles` 与 `bun run check:arch` 强制守卫
 Rules:
@@ -133,11 +133,13 @@ Rules:
 - The Scale-Appropriate Disclosure Rule. 遵循 `Progressive Disclosure（渐进式披露）` 与按规模选型：仅 2–4 项固定闭集使用分段控件或平铺，语言、预设等会持续增长的集合首期即采用下拉菜单或可搜索列表；居中大模态内承接二级选择时优先原位平滑切换（`←` 返回 + `200ms` `--motion-ease-optical`），避免弹窗套弹窗
 - The Incumbent Refinement Rule. 优化既有控件或边缘态体验及产出设计原型（含 Artideck）时，默认立足现有控件与结构本体演进，不擅自删除原控件、跳过流程或另造新组件（确需替换须单列理由先征得同意），并严守本文既有规则与真实列表数据约束，不在产品界面中塞入解释性文案或虚构标签
 - The Honest Microcopy Rule. 面向用户的微文案（Tooltip、帮助提示、空态等）须主语明确并只描述用户可观察效果，不泄露代码仓库内部术语或穷举随版本扩展的具体能力清单；描述开关与选项的正反状态前须核对真实底层契约，不按直觉臆断反向态
+- The Component Shape Taxonomy Rule. 全站操作按钮（`<Button>`、横幅与弹窗确认操作、卡片主操作）、顶栏搜索/排序与悬浮 HUD/参数触发器采用全圆角胶囊（`--corner-pill` `999px`）；表单文本/数字输入框与表单内 `<Select>`/`<Combobox>` 触发器采用 `8px` 圆角矩形（`--corner-sm`，`shape="rect"` 默认态）；资源库平铺筛选页签采用无框细底线（`--ink-primary` 激活文字 + `2px` 底部中性指示线）；容器、弹窗与分段切换控件采用稳态圆角矩形并遵守同心圆角公式 `Outer - padding ≈ Inner`（分段外轨 `--corner-md` `12px` + `3px` 内边距 + 激活块 `--corner-sm` `8px`，选中不变形）；仅多选筛选芯片（如 `Thinking Effort`）允许在勾选态执行 `180ms` `--motion-ease-optical` 无回弹形变（`--corner-sm` `8px` → `--corner-pill` `999px` + `✓`）
+- The Zero-Shift Dynamic Controls Rule. 展示文案随选项或语言变化的下拉触发器与切换控件（如首页排序下拉）必须按全部候选文案的自然最大宽度锁定占位（采用 CSS Grid 同格生成内容占位且不污染 `textContent`，禁止硬编码语言像素宽），确保切换选项时不改变自身宽度或推动相邻控件位移
 Elevation:
-- Aperture Resting: `--elevation-aperture-resting` (`0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px var(--rim-resting)`)
-- Aperture Focused: `--elevation-aperture-focused` (`0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px var(--rim-focused)`)
-- Floating Composer: `--elevation-floating-composer` (`0 28px 68px rgba(0, 0, 0, 0.82)`)
-- HUD Pill: `--elevation-hud-pill` (`0 10px 28px rgba(0, 0, 0, 0.52)`)
+- Aperture Resting: `--elevation-aperture-resting` (`none`)
+- Aperture Focused: `--elevation-aperture-focused` (`0 0 0 1px rgba(244, 246, 250, 0.64), 0 0 0 4px rgba(244, 246, 250, 0.11), 0 14px 32px rgba(0, 0, 0, 0.62)`)
+- Floating Composer: `--elevation-floating-composer` (`0 20px 52px rgba(0, 0, 0, 0.72), inset 0 1px 0 0 var(--rim-highlight)`)
+- HUD Pill: `--elevation-hud-pill` (`0 8px 24px rgba(0, 0, 0, 0.52), inset 0 1px 0 0 var(--rim-highlight)`)
 Don't:
 - Don't 在媒体画面外围额外包裹一层厚重的实色卡片底板或固定表头栏
 - Don't 在界面中使用偏棕或高饱和度的画布背景色，以免干扰创作者对画面色彩的判断
@@ -146,7 +148,7 @@ Don't:
 - Don't 在可通过图标、样式、空间层级或激活态自解释的控件（如「选择 / 抓手」工具模式按钮）旁追加说明性文字标签重复解释组件用途
 - Don't 在悬停 Tooltip 中重复展示界面表面已可见的文本、角色、引用来源状态，或暴露无上下文的内部序号
 Do:
-- Do 让图片与视频直接撑满 `10px` 微倒角容器边界，不叠加装饰性文字或发光状态点
+- Do 让图片与视频直接撑满 `8px` 微倒角容器边界（`--corner-sm`），不叠加装饰性文字或发光状态点
 - Do 在生成面板内部使用清晰的明度阶梯（`--surface-panel` 面板底 → `--surface-input` 输入井 → `--interactive-rest` 参数胶囊）来建立视觉分区
 - Do 将画布底栏最右侧生成按钮渲染为 `34×34px` 纯白圆形（`999px`），箭头图标居中
 - Do 将组件圆角限定在 `--corner-xs / sm / md / lg / xl / 2xl / pill` 阶梯（对应 Tailwind `rounded-xs / sm / md / lg / xl / 2xl / pill`）；音频波形条使用 `--corner-micro`（`2px`）微图形圆角，圆形图标使用 `50%`

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { render } from "./helpers/dom";
 import { VolumeControl } from "../src/components/shared/VolumeControl";
 import { Chip } from "../src/components/ui/chip";
+import { ComboboxRoot, ComboboxTrigger } from "../src/components/ui/combobox";
 import {
   Dialog,
   DialogContent,
@@ -16,6 +17,7 @@ import { Ellipsis } from "../src/components/ui/icons";
 import { InputWell, TextAreaWell } from "../src/components/ui/input-well";
 import { MediaFrame } from "../src/components/ui/media-frame";
 import { Popover, PopoverTrigger } from "../src/components/ui/popover";
+import { Select, SelectTrigger } from "../src/components/ui/select";
 import {
   Slider,
   SliderControl,
@@ -322,6 +324,39 @@ describe("UI primitives", () => {
     expect(view.byTestID("dialog-stage").className).toContain("ui-dialog--stage");
     expect(view.byRole("button", "关闭").className).toContain("ui-dialog-close");
     expect(view.byTestID("tabs-segmented").className).toContain("ui-tabs-list--segmented");
+  });
+
+  test("SelectTrigger and ComboboxTrigger default to rect shape and opt into pill modifier", async () => {
+    const view = await render(
+      <div>
+        <Select defaultValue="a">
+          <SelectTrigger data-testid="select-rect">A</SelectTrigger>
+        </Select>
+        <Select defaultValue="a">
+          <SelectTrigger shape="pill" data-testid="select-pill">
+            A
+          </SelectTrigger>
+        </Select>
+        <ComboboxRoot>
+          <ComboboxTrigger data-testid="combobox-rect">B</ComboboxTrigger>
+        </ComboboxRoot>
+        <ComboboxRoot>
+          <ComboboxTrigger shape="pill" data-testid="combobox-pill">
+            B
+          </ComboboxTrigger>
+        </ComboboxRoot>
+      </div>,
+    );
+
+    expect(view.byTestID("select-rect").className).toContain("ui-select-trigger");
+    expect(view.byTestID("select-rect").className).not.toContain("ui-select-trigger--pill");
+    expect(view.byTestID("select-pill").className).toContain("ui-select-trigger");
+    expect(view.byTestID("select-pill").className).toContain("ui-select-trigger--pill");
+
+    expect(view.byTestID("combobox-rect").className).toContain("ui-combobox-trigger");
+    expect(view.byTestID("combobox-rect").className).not.toContain("ui-combobox-trigger--pill");
+    expect(view.byTestID("combobox-pill").className).toContain("ui-combobox-trigger");
+    expect(view.byTestID("combobox-pill").className).toContain("ui-combobox-trigger--pill");
   });
 
   test("Ellipsis stays static on button hover by default instead of playing the loading-like dot animation", async () => {

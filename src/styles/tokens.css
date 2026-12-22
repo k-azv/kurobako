@@ -96,7 +96,10 @@
   --elevation-rim-disabled: inset 0 0 0 1px var(--border-disabled);
   --elevation-aperture-resting: none;
   --elevation-aperture-hover: none;
-  --elevation-aperture-focused: 0 0 0 1px rgba(8, 9, 12, 0.92), 0 0 0 2.5px var(--focus-media-ring);
+  /* 收敛阴影扩散半径 + 1px 顶边微高光 + 柔和光学微晕节点选中态 */
+  --elevation-aperture-focused:
+    0 0 0 1px rgba(244, 246, 250, 0.64), 0 0 0 4px rgba(244, 246, 250, 0.11),
+    0 14px 32px rgba(0, 0, 0, 0.62);
   /* 阴影（保留零光晕双层节点选中环 + 1px 玻璃顶边微高光） */
   --elevation-floating-composer:
     0 20px 52px rgba(0, 0, 0, 0.72), inset 0 1px 0 0 var(--rim-highlight);

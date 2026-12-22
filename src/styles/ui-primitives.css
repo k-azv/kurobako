@@ -5,7 +5,7 @@
     justify-content: center;
     gap: 8px;
     border: 1px solid transparent;
-    border-radius: var(--corner-sm);
+    border-radius: var(--corner-pill);
     cursor: pointer;
     font-weight: 600;
     white-space: nowrap;
@@ -123,14 +123,12 @@
     height: 24px;
     gap: 5px;
     padding: 0 8px;
-    border-radius: var(--corner-xs);
     font-size: var(--type-xs);
   }
 
   .ui-button--sm {
     height: 28px;
     padding: 0 10px;
-    border-radius: var(--corner-xs);
     font-size: var(--type-xs);
   }
 
@@ -490,6 +488,10 @@
     opacity: 0.48;
   }
 
+  .ui-select-trigger--pill {
+    border-radius: var(--corner-pill);
+  }
+
   .ui-select-icon {
     display: inline-flex;
     color: var(--ink-muted);
@@ -591,6 +593,10 @@
   .ui-combobox-trigger:disabled {
     cursor: not-allowed;
     opacity: 0.48;
+  }
+
+  .ui-combobox-trigger--pill {
+    border-radius: var(--corner-pill);
   }
 
   .ui-combobox-popup {
@@ -992,9 +998,9 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 2px;
+    padding: 3px;
     border: 1px solid var(--border-subtle);
-    border-radius: var(--corner-sm);
+    border-radius: var(--corner-md);
     background: var(--surface-input);
   }
 
@@ -1003,7 +1009,7 @@
     flex: none;
     padding: 0 11px;
     border: 0;
-    border-radius: var(--corner-xs);
+    border-radius: var(--corner-sm);
     background: transparent;
     color: var(--ink-muted);
     cursor: pointer;
@@ -1028,6 +1034,7 @@
 
   .ui-tabs-tab[data-active] {
     background: var(--interactive-active);
+    box-shadow: var(--elevation-rim-highlight);
     color: var(--ink-primary);
   }
 
@@ -1640,17 +1647,105 @@
     }
   }
 
+  .viewer-inspector-slot {
+    position: relative;
+    display: flex;
+    width: 0;
+    min-height: 0;
+    flex: none;
+    overflow: hidden;
+    transition: width 260ms var(--motion-ease-optical);
+  }
+
+  .viewer-inspector-slot[data-metadata-open="true"] {
+    width: 316px;
+  }
+
   .viewer-inspector {
+    width: 316px;
+    min-width: 316px;
+    flex: none;
     background: var(--surface-glass-panel);
     backdrop-filter: blur(var(--blur-panel));
     -webkit-backdrop-filter: blur(var(--blur-panel));
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    will-change: transform, opacity;
     transition:
-      opacity var(--motion-normal) var(--motion-ease-optical),
-      transform var(--motion-normal) var(--motion-ease-optical);
+      opacity 200ms var(--motion-ease-optical),
+      transform 260ms var(--motion-ease-optical);
 
     @starting-style {
       opacity: 0;
-      transform: translateX(12px);
+      transform: translate3d(24px, 0, 0);
+    }
+  }
+
+  .viewer-inspector-exit-shell {
+    position: absolute;
+    inset: 0;
+    width: 316px;
+    border-left: 1px solid var(--border-subtle);
+    background: var(--surface-glass-panel);
+    backdrop-filter: blur(var(--blur-panel));
+    -webkit-backdrop-filter: blur(var(--blur-panel));
+    pointer-events: none;
+    animation: viewerInspectorExit 200ms var(--motion-ease-optical) forwards;
+  }
+
+  @keyframes viewerInspectorExit {
+    from {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      opacity: 0;
+      transform: translate3d(24px, 0, 0);
+    }
+  }
+
+  @media (max-width: 960px) {
+    .viewer-inspector-slot[data-metadata-open="true"],
+    .viewer-inspector,
+    .viewer-inspector-exit-shell {
+      width: 284px;
+      min-width: 284px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .viewer-inspector-slot {
+      width: 100%;
+      max-height: 0;
+      transition: max-height 260ms var(--motion-ease-optical);
+    }
+
+    .viewer-inspector-slot[data-metadata-open="true"] {
+      width: 100%;
+      max-height: 44vh;
+    }
+
+    .viewer-inspector,
+    .viewer-inspector-exit-shell {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .viewer-inspector-exit-shell {
+      border-top: 1px solid var(--border-subtle);
+      border-left: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .viewer-inspector-slot,
+    .viewer-inspector {
+      transition: none;
+    }
+
+    .viewer-inspector-exit-shell {
+      display: none;
+      animation: none;
     }
   }
 }
@@ -1716,22 +1811,26 @@
 
 .effort-level-pill {
   display: inline-flex;
-  height: 26px;
+  height: 28px;
+  flex: none;
   align-items: center;
   justify-content: center;
-  padding: 0 11px;
+  gap: 4px;
+  padding: 0 9px;
   border: 1px solid var(--effort-pill-border);
   border-radius: var(--corner-sm);
-  background: var(--effort-pill-bg);
+  background: var(--surface-input);
   color: var(--effort-pill-ink);
   cursor: pointer;
-  font-size: var(--type-sm);
+  font-size: 11.5px;
   font-weight: 500;
+  white-space: nowrap;
   user-select: none;
   transition:
-    background-color var(--motion-fast) var(--motion-ease-optical),
-    border-color var(--motion-fast) var(--motion-ease-optical),
-    color var(--motion-fast) var(--motion-ease-optical),
+    border-radius 180ms var(--motion-ease-optical),
+    background-color 180ms var(--motion-ease-optical),
+    border-color 180ms var(--motion-ease-optical),
+    color 180ms var(--motion-ease-optical),
     transform var(--motion-micro) var(--motion-ease-optical);
 }
 
@@ -1747,9 +1846,11 @@
 
 .effort-level-pill[aria-pressed="true"] {
   border-color: var(--effort-pill-active-border);
+  border-radius: var(--corner-pill);
   background: var(--effort-pill-active-bg);
-  box-shadow: none;
+  box-shadow: var(--elevation-effort-pill-active);
   color: var(--ink-primary);
+  font-weight: 600;
 }
 
 .effort-level-pill[aria-pressed="true"]:not(:disabled):hover {
@@ -1761,4 +1862,24 @@
 .effort-level-pill:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+.effort-level-pill-check {
+  width: 0;
+  height: 11px;
+  flex: none;
+  margin-right: -4px;
+  overflow: hidden;
+  opacity: 0;
+  color: var(--ink-primary);
+  transition:
+    width 180ms var(--motion-ease-optical),
+    opacity 160ms var(--motion-ease-optical),
+    margin-right 180ms var(--motion-ease-optical);
+}
+
+.effort-level-pill[aria-pressed="true"] .effort-level-pill-check {
+  width: 11px;
+  margin-right: 0;
+  opacity: 1;
 }

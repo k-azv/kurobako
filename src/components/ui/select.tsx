@@ -46,13 +46,18 @@ export const SelectValue = SelectPrimitive.Value;
 
 export function SelectTrigger({
   className,
+  shape = "rect",
   children,
   ...props
 }: Omit<ComponentProps<typeof SelectPrimitive.Trigger>, "className"> & {
   className?: string;
+  shape?: "rect" | "pill";
 }): React.JSX.Element {
   return (
-    <SelectPrimitive.Trigger {...props} className={cn("ui-select-trigger", className)}>
+    <SelectPrimitive.Trigger
+      {...props}
+      className={cn("ui-select-trigger", shape === "pill" && "ui-select-trigger--pill", className)}
+    >
       {children}
       <SelectPrimitive.Icon className="ui-select-icon">
         <ChevronDown size={14} />

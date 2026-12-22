@@ -57,10 +57,10 @@ typography:
     lineHeight: 1.35
 corner:
   micro: "2px"
-  xs: "5px"
-  sm: "10px"
+  xs: "6px"
+  sm: "8px"
   md: "12px"
-  lg: "14px"
+  lg: "16px"
   xl: "20px"
   2xl: "22px"
   pill: "999px"
@@ -186,29 +186,41 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 
 ## Elevation & Depth
 
-系统通过深邃环境阴影、受控毛玻璃模糊（`--blur-subtle` `2px`、`--blur-scrim` `8px`、`--blur-panel` `12px`）与 `1px` 内缘高光构建纵深感
+系统通过深邃环境阴影、受控毛玻璃模糊（`--blur-subtle` `4px`、`--blur-scrim` `8px`、`--blur-panel` `16px`）与 `1px` 内缘高光构建纵深感
 
 ### Shadow Vocabulary
-- **Aperture Resting** (`0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.08)`): 用于画布上常规满幅画面容器
-- **Aperture Focused** (`0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px rgba(255, 255, 255, 0.18)`): 用于当前激活的节点容器（不加彩色焦点环）
-- **Floating Composer** (`0 28px 68px rgba(0, 0, 0, 0.82)`): 用于悬浮在画布上方的毛玻璃生成面板与弹出层
-- **HUD Pill** (`0 10px 28px rgba(0, 0, 0, 0.52)`): 用于顶部悬浮导航胶囊、左侧工具栏与左下角缩放控制栏
+- **Aperture Resting** (`none`): 用于画布上常规满幅画面容器
+- **Aperture Focused** (`0 0 0 1px rgba(244, 246, 250, 0.64), 0 0 0 4px rgba(244, 246, 250, 0.11), 0 14px 32px rgba(0, 0, 0, 0.62)`): 用于当前激活的节点容器，以 `1px` 细腻高光边与柔和光学微晕替代双层硬边（不加彩色焦点环）
+- **Floating Composer** (`0 20px 52px rgba(0, 0, 0, 0.72), inset 0 1px 0 0 var(--rim-highlight)`): 用于悬浮在画布上方的毛玻璃生成面板与弹出层
+- **HUD Pill** (`0 8px 24px rgba(0, 0, 0, 0.52), inset 0 1px 0 0 var(--rim-highlight)`): 用于顶部悬浮导航胶囊、左侧工具栏与左下角缩放控制栏
 
 ### Named Rules
 **The Progressive Disclosure Rule.** 悬停控件与常规浮层采用 `160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)` 渐进显隐，折叠版照片叠片与音频抽屉边沿常驻露出触发口，展开过程采用 `280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)` 物理过渡
 
 ## Shapes
 
-采用同心圆角阶梯（Concentric Radii）与胶囊控件结合的几何语言，微图形例外使用 `--corner-micro`（`2px`），常规组件圆角仅使用 `--corner-xs`（`5px`）、`--corner-sm`（`10px`）、`--corner-md`（`12px`）、`--corner-lg`（`14px`）、`--corner-xl`（`20px`）、`--corner-2xl`（`22px`）与 `--corner-pill`（`999px`）：
-- **画布节点容器**：`10px` 微倒角（`--corner-sm`），降低四角画面遮挡同时保持克制圆润；内部照片叠片采用 `5px` 圆角（`--corner-xs`）
-- **悬浮毛玻璃生成面板**：外框 `22px` 圆角，内部嵌套 `14px` 圆角的深色提示词输入井与 `12px` 圆角的方形参考槽位，保持内外边距与圆角曲率同心匹配
-- **交互控件与标签**：按钮、模型参数项、参考图芯片与顶部导航栏统一采用全圆角胶囊（`999px`）
+采用同心圆角阶梯（Concentric Radii）与胶囊控件结合的几何语言，微图形例外使用 `--corner-micro`（`2px`），常规组件圆角仅使用 `--corner-xs`（`6px`）、`--corner-sm`（`8px`）、`--corner-md`（`12px`）、`--corner-lg`（`16px`）、`--corner-xl`（`20px`）、`--corner-2xl`（`22px`）与 `--corner-pill`（`999px`）：
+- **画布节点容器**：`8px` 微倒角（`--corner-sm`），降低四角画面遮挡同时保持克制圆润；内部照片叠片采用 `6px` 圆角（`--corner-xs`）
+- **悬浮毛玻璃生成面板**：外框 `22px` 圆角，内部嵌套 `16px` 圆角的深色提示词输入井与 `12px` 圆角的方形参考槽位，保持内外边距与圆角曲率同心匹配
+- **交互控件与标签**：操作按钮、顶栏搜索与排序触发器、模型参数胶囊、参考图芯片与顶部导航栏采用全圆角胶囊（`999px`）；表单输入与表单下拉采用 `8px` 圆角矩形（`--corner-sm`）
 - **微图形例外**：音频波形条使用 `2px` 圆角；圆形图标与圆形按钮使用 `50%`。除此之外不使用阶梯外的圆角字面值
+
+### Component Shape Taxonomy
+
+| 控件类别 | 形态与圆角 Token | 适用范围 | 选中 / 切换规则 |
+| --- | --- | --- | --- |
+| **Pill（全圆角胶囊）** | `--corner-pill`（`999px`） | `<Button>` 全尺寸（`xs/sm/md/lg/icon`）、横幅与弹窗操作、卡片主操作、顶栏搜索/排序与悬浮 HUD/参数触发器（`shape="pill"`） | 正方形图标按钮自动呈现正圆；不因选中改写圆角 |
+| **Rounded Rectangle（稳态圆角矩形）** | `--corner-sm`（`8px`） | 表单文本/数字输入框与表单内 `<Select>` / `<Combobox>` 触发器（默认 `shape="rect"`） | 仅切换描边与背景明度，不变形 |
+| **Underline Tab（无框细底线页签）** | 无背景框与圆角 | 资源库平铺文字筛选页签 | 激活文字 `--ink-primary` 配 `2px` 底部中性指示线 |
+| **Concentric Segmented Control（同心分段轨道）** | 外轨 `--corner-md`（`12px`）、`padding: 3px`、激活块 `--corner-sm`（`8px`） | 2–4 项固定闭集轨道切换（满足 `Outer - padding ≈ Inner`） | 仅平滑切换激活块背景与 `--elevation-rim-highlight` 顶边微高光，选中不变形 |
+| **State Shape Morphing（形变筛选芯片，唯一例外）** | 未选 `--corner-sm`（`8px`）→ 已选 `--corner-pill`（`999px`） | 多选筛选芯片（如 `Thinking Effort` 7 项开关） | 执行 `180ms` `--motion-ease-optical` 无回弹圆角形变并平滑显隐 `✓` |
+
+**The Component Shape Taxonomy Rule.** 全站按钮、表单输入、下拉触发器、页签、分段轨道与多选筛选芯片严格按上述五类形态分工，仅多选筛选芯片允许在勾选态执行圆角形变
 
 ## Components
 
 ### Buttons
-- **Shape:** 全圆角胶囊形态（`999px` radius）
+- **Shape:** 全尺寸（`xs/sm/md/lg/icon`）统一采用全圆角胶囊形态（`--corner-pill` `999px`），等宽高的 `--icon` 变体自然呈现正圆
 - **Primary:** 纯白高对比底色（`#F8FAFC`）配深炭黑文字（`#08090C`），字号 `13px`、字重 `700`，内边距 `8px 24px`
 - **Generate Circle:** 画布底栏最右侧生成按钮为 `34×34px` 纯白圆形（`999px`），箭头图标居中，不使用文字标签
 - **Hover / Focus:** 悬停时亮度提升至 `#FFFFFF` 并微幅缩放；暗房面板焦点态使用提亮后的全局中性焦点轮廓 `--focus-ring`（`rgba(244, 246, 250, 0.56)`），媒体叠层按钮使用双层焦点环
@@ -225,15 +237,26 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 - **Reference Chip:** 左侧内嵌 `22px × 22px` 圆形缩略图预览，内边距 `4px 12px 4px 5px`，右侧配 `12px` 标签文字
 - **Sequence Slot Track:** 当承载多帧顺序参考时，芯片按序横向排列并支持拖拽调整顺序
 
+### Multi-Select Filter Chips
+- **Thinking Effort Chips:** `.effort-level-pill` 与 `.effort-level-pill-check` 构成 7 项英文单行排布的多选芯片（高度 `28px`、字号 `11.5px`、`white-space: nowrap`）
+- **State Transition:** 未选态保持 `8px` 圆角矩形（`--corner-sm`）；选中态在 `180ms` `--motion-ease-optical` 下无回弹形变为 `999px` 胶囊（`--corner-pill`），背景与描边切换为激活 Token 并叠印 `--elevation-effort-pill-active` 顶边微高光，同时以宽度/透明度过渡展开 `11px` 对勾图标
+
+### Tabs & Segmented Controls
+- **Underline Tab:** 用于资源库等平铺文字筛选，无边框与胶囊背景，激活项使用 `--ink-primary` 文字并叠加 `2px` 底部中性指示线
+- **Concentric Segmented Control:** `.ui-tabs-list--segmented` 采用 `--corner-md`（`12px`）外轨与 `3px` 内边距，内部 `.ui-tabs-tab` 采用 `--corner-sm`（`8px`）稳态圆角并满足 `Outer - padding ≈ Inner` 同心曲率，激活项叠加 `--elevation-rim-highlight` 且不变形
+
 ### Cards / Containers
-- **Full-Bleed Aperture Card:** 圆角 `10px`，内部媒体 `100%` 填充（不加常驻文字标题遮罩，不在卡片上标写节点类型字样）；图片与视频右下角紧凑放置折叠照片叠片（`5px` 圆角），音频节点底部露出层叠音轨抽屉边沿；连线拖拽命中时以 `1px` 中性内描边提示，对应端口实心亮，卡片几何不变
-- **Floating Glass Composer:** 圆角 `22px`（`--corner-2xl`），背景 `--surface-glass-popover`（`rgba(18, 21, 28, 0.98)`），配 `backdrop-filter: blur(var(--blur-panel))`（`12px`）与 `1px` 微弱内描边，内边距 `14px 16px`
+- **Full-Bleed Aperture Card:** 圆角 `8px`（`--corner-sm`），内部媒体 `100%` 填充（不加常驻文字标题遮罩，不在卡片上标写节点类型字样）；图片与视频右下角紧凑放置折叠照片叠片（`6px` 圆角），音频节点底部露出层叠音轨抽屉边沿；连线拖拽命中时以 `1px` 中性内描边提示，对应端口实心亮，卡片几何不变
+- **Floating Glass Composer:** 圆角 `22px`（`--corner-2xl`），背景 `--surface-glass-popover`（`rgba(16, 19, 26, 0.84)`），配 `backdrop-filter: blur(var(--blur-panel))`（`16px`）与 `1px` 微弱内描边，内边距 `14px 16px`
 - **In-Frame Version Stack:** 图片与视频点击右下角叠片原地展开历史缩略帧（`50px × 31px`），音频点击底部边沿以脱离文档流的离散悬浮卡片向下展开历史音轨，均不触发编辑区展开也不改变节点几何与连线位置
 
 ### Inputs / Fields
-- **Style:** 采用内嵌暗井式设计（Prompt Well），背景 `rgba(0, 0, 0, 0.36)`，无多余内边框，圆角 `14px`，内边距 `10px 12px`
+- **Style:** 采用内嵌暗井式设计（Prompt Well），背景 `rgba(0, 0, 0, 0.36)`，无多余内边框，圆角 `16px`（`--corner-lg`），内边距 `10px 12px`
+- **Select / Combobox Trigger Shape:** `<SelectTrigger>` 与 `<ComboboxTrigger>` 默认 `shape="rect"`（`--corner-sm` `8px`），用于设置表单、弹窗与行内参数字段；顶栏搜索/排序与画布悬浮 HUD/配置触发器显式传入 `shape="pill"`（`--corner-pill` `999px`）
 - **Focus:** 背景微加深至 `--surface-input-hover`（`rgba(0, 0, 0, 0.48)`），通过明度阶梯区分边界，不滥用内部元素边框
 - **Error:** 在输入井与底栏之间内嵌浅红提示条（`var(--status-failed)` on `var(--status-failed-soft)`），完整保留用户已输入的文本与参考项
+
+**The Zero-Shift Dynamic Controls Rule.** 展示文案随选项或语言变化的下拉触发器与切换控件（如首页排序下拉）必须按全部候选文案的自然最大宽度锁定占位（使用 CSS Grid 同格与伪元素生成内容占位，不污染 `textContent` 且禁止硬编码语言像素宽），避免切换选项时引发自身宽度抖动或推动相邻控件位移
 
 ### Navigation
 - **Top HUD Pills:** 左右分置的悬浮毛玻璃胶囊（`999px` radius，`6px 14px` padding），左侧承载项目返回、名称编辑与保存状态，右侧承载全局音量入口与任务列表，左下角提供独立缩放控制栏；具体布局与控件形态以 [.impeccable/surfaces/canvas-workspace.md](.impeccable/surfaces/canvas-workspace.md) 为准
@@ -252,7 +275,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 ## Do's and Don'ts
 
 ### Do:
-- **Do** 让图片与视频直接撑满 `10px` 微倒角容器边界，不叠加装饰性文字或发光状态点
+- **Do** 让图片与视频直接撑满 `8px` 微倒角容器边界（`--corner-sm`），不叠加装饰性文字或发光状态点
 - **Do** 在生成面板内部使用清晰的明度阶梯（`#12151C` 面板底 `--surface-panel` → `rgba(0,0,0,0.36)` 输入井 → `rgba(255,255,255,0.06)` 参数胶囊）来建立视觉分区
 - **Do** 将所有展开的编辑与版本控件就近锚定在当前激活的节点周围，并在全画布范围内保持单一激活展开实例
 - **Do** 常规显隐使用 `160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)`，版本展开与共享容器形变使用 `280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)`

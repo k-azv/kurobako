@@ -149,7 +149,7 @@ def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: Remo
         "fontSize": "11px",
         "fontWeight": "700",
         "height": "28px",
-        "borderRadius": "6px",
+        "borderRadius": "999px",
     }, btn_style
 
     dom.type_in_editor(automation, "减弱动态效果正文")

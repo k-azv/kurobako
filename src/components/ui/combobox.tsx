@@ -10,11 +10,22 @@ export const ComboboxCollection = ComboboxPrimitive.Collection;
 
 export function ComboboxTrigger({
   className,
+  shape = "rect",
   ...props
 }: Omit<ComponentProps<typeof ComboboxPrimitive.Trigger>, "className"> & {
   className?: string;
+  shape?: "rect" | "pill";
 }): React.JSX.Element {
-  return <ComboboxPrimitive.Trigger {...props} className={cn("ui-combobox-trigger", className)} />;
+  return (
+    <ComboboxPrimitive.Trigger
+      {...props}
+      className={cn(
+        "ui-combobox-trigger",
+        shape === "pill" && "ui-combobox-trigger--pill",
+        className,
+      )}
+    />
+  );
 }
 
 type ComboboxSearchProps = ComponentProps<typeof ComboboxPrimitive.Input> & {
