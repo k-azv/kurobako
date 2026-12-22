@@ -157,7 +157,6 @@ export function SettingsModalProvider({ children }: SettingsModalProviderProps):
                 section={section}
                 targetProviderId={targetProviderId}
                 onSectionChange={changeSection}
-                onClose={requestClose}
                 finalFocus={resolveFinalFocus}
               />
             </Dialog>

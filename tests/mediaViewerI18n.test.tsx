@@ -465,4 +465,22 @@ describe("media viewer and metadata bilingual rendering", () => {
       metadataSpy.mockRestore();
     }
   });
+
+  test("zh-Hans metadata panel ignores prototype keys like __proto__ and constructor", async () => {
+    setLocaleForTest("zh-Hans");
+    const metadataSpy = spyOn(Assets, "getAssetMetadata").mockResolvedValue({
+      ...baseMeta,
+      params_json: '{"__proto__":"safe","constructor":"ctor","prompt_optimizer":true}',
+    });
+    try {
+      const view = await render(imageViewerElement({ metadataOpen: true }));
+      await flushMicrotasks(3);
+      const text = view.byTestID("viewer-metadata-panel").textContent ?? "";
+      expect(text).toContain("提示词优化");
+      expect(text).toContain("constructor");
+      expect(text).toContain("ctor");
+    } finally {
+      metadataSpy.mockRestore();
+    }
+  });
 });

@@ -9,7 +9,6 @@ export interface SettingsModalProps {
   section: SettingsSection;
   targetProviderId: string | null;
   onSectionChange: (section: SettingsSection) => void;
-  onClose: () => void;
   finalFocus: () => boolean | HTMLElement;
 }
 
@@ -23,7 +22,6 @@ export function SettingsModal({
   section,
   targetProviderId,
   onSectionChange,
-  onClose: _onClose,
   finalFocus,
 }: SettingsModalProps): React.JSX.Element {
   const { messages } = useLocale();

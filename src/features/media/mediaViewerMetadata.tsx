@@ -199,8 +199,8 @@ const KNOWN_ZH_PARAMETER_LABELS: Readonly<Record<string, string>> = {
 };
 
 function resolveLocalizedParameterLabel(key: string, locale: string): string {
-  if (locale.toLowerCase().startsWith("zh") && KNOWN_ZH_PARAMETER_LABELS[key]) {
-    return KNOWN_ZH_PARAMETER_LABELS[key];
+  if (locale.toLowerCase().startsWith("zh") && Object.hasOwn(KNOWN_ZH_PARAMETER_LABELS, key)) {
+    return KNOWN_ZH_PARAMETER_LABELS[key]!;
   }
   if (!key.includes("_")) return key;
   return key

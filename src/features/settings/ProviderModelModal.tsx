@@ -642,7 +642,7 @@ export function ProviderModelModal({
                   <div className="flex flex-col gap-2" data-testid="provider-model-modal-efforts">
                     <span className="text-xs font-medium text-ink-secondary">Thinking Effort</span>
                     <div
-                      className="flex flex-nowrap items-center gap-1 overflow-x-auto py-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                      className="flex flex-nowrap items-center gap-1 overflow-x-auto py-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[520px]:flex-wrap max-[520px]:overflow-x-visible"
                       role="group"
                       aria-label="Thinking Effort"
                     >

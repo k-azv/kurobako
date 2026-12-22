@@ -817,41 +817,45 @@ export function SortableReferenceSlot({
     [id, registerSlotNode, setSortableNodeRef],
   );
   const captionRef = useRef<HTMLDivElement>(null);
-  const [captionWidth, setCaptionWidth] = useState(DEFAULT_SLOT_CAPTION_WIDTH);
-
-  useLayoutEffect(() => {
-    const element = captionRef.current;
-    if (!element) return;
-    const syncWidth = () => {
-      const measured = element.clientWidth;
-      if (measured > 0) {
-        setCaptionWidth((current) => (Math.abs(current - measured) >= 0.5 ? measured : current));
-      }
-    };
-    if (typeof ResizeObserver === "undefined") {
-      syncWidth();
-      return;
-    }
-    const observer = new ResizeObserver(syncWidth);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
   const isDragActive = sortable.active !== null;
   const compatibleRoles = roles.filter(
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
   );
   const chooseRole = !orderedImageMode && compatibleRoles.length > 1;
   const fixedRole = isFixedSemanticRole(slot.role, roleMeta);
-  const captionLayout = useMemo(() => {
-    if (fixedRole) {
-      return { text: roleLabel(slot.role), truncated: false };
-    }
-    const measure = createTextWidthMeasurer(captionRef.current);
-    return truncateMiddleToWidth(displayName, captionWidth, measure);
-  }, [captionWidth, displayName, fixedRole, locale, slot.role]);
+  const [captionLayout, setCaptionLayout] = useState<{ text: string; truncated: boolean }>(() =>
+    fixedRole
+      ? { text: roleLabel(slot.role), truncated: false }
+      : truncateMiddleToWidth(
+          displayName,
+          DEFAULT_SLOT_CAPTION_WIDTH,
+          createTextWidthMeasurer(null),
+        ),
+  );
+
+  useLayoutEffect(() => {
+    if (fixedRole) return;
+    const element = captionRef.current;
+    if (!element) return;
+    const syncCaption = () => {
+      const width = element.clientWidth || DEFAULT_SLOT_CAPTION_WIDTH;
+      const next = truncateMiddleToWidth(displayName, width, createTextWidthMeasurer(element));
+      setCaptionLayout((current) =>
+        current.text === next.text && current.truncated === next.truncated ? current : next,
+      );
+    };
+    syncCaption();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncCaption);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [displayName, fixedRole, locale]);
+
+  const resolvedCaptionLayout = fixedRole
+    ? { text: roleLabel(slot.role), truncated: false }
+    : captionLayout;
   const tooltipText =
-    displayName && (fixedRole || captionLayout.truncated || chooseRole) ? displayName : "";
+    displayName && (fixedRole || resolvedCaptionLayout.truncated || chooseRole) ? displayName : "";
 
   const dragHandle = (
     <div
@@ -954,7 +958,7 @@ export function SortableReferenceSlot({
           </ConfigurationSelect>
         ) : (
           <span className="reference-slot-role-label min-w-0 max-w-full truncate">
-            {captionLayout.text}
+            {resolvedCaptionLayout.text}
           </span>
         )}
       </div>

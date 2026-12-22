@@ -63,32 +63,38 @@ function clampMentionPosition(
   anchorTop: number,
   anchorBottom: number,
   menuHeight: number,
-): { left: number; top: number } {
+  obstacles?: { footerRect?: DOMRect | null; quotaRect?: DOMRect | null },
+): { left: number; top: number; maxHeight: number } {
   const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1280;
   const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 720;
   const width = Math.min(MENU_WIDTH, Math.max(0, viewportWidth - MENU_MARGIN * 2));
   let left = Math.max(MENU_MARGIN, Math.min(anchorLeft, viewportWidth - width - MENU_MARGIN));
   let maxBottom = viewportHeight - MENU_MARGIN;
-  const footerRect = readElementRect("configuration-footer");
+  const footerRect = obstacles?.footerRect ?? null;
   if (footerRect && left < footerRect.right && left + width > footerRect.left) {
     maxBottom = Math.min(maxBottom, footerRect.top - 8);
   }
-  const flipsAbove = anchorBottom + menuHeight > maxBottom;
+  const spaceBelow = Math.max(0, maxBottom - anchorBottom);
+  const spaceAbove = Math.max(0, anchorTop - MENU_MARGIN);
+  const flipsAbove = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+  const availableSpace = flipsAbove ? spaceAbove : spaceBelow;
+  const maxHeight = Math.min(MENU_MAX_HEIGHT, Math.max(48, availableSpace));
+  const effectiveHeight = Math.min(menuHeight, maxHeight);
   const top = flipsAbove
-    ? Math.max(MENU_MARGIN, anchorTop - menuHeight)
+    ? Math.max(MENU_MARGIN, anchorTop - effectiveHeight)
     : Math.max(MENU_MARGIN, anchorBottom);
-  const quotaRect = flipsAbove ? readElementRect("configuration-quota") : null;
+  const quotaRect = flipsAbove ? (obstacles?.quotaRect ?? null) : null;
   if (
     quotaRect &&
     top < quotaRect.bottom + 6 &&
-    top + menuHeight > quotaRect.top - 6 &&
+    top + effectiveHeight > quotaRect.top - 6 &&
     left < quotaRect.right + 6 &&
     left + width > quotaRect.left - 6
   ) {
     const shiftedLeft = quotaRect.left - width - 8;
     if (shiftedLeft >= MENU_MARGIN) left = shiftedLeft;
   }
-  return { left, top };
+  return { left, top, maxHeight };
 }
 
 interface PromptMentionMenuProps {
@@ -117,7 +123,7 @@ export function PromptMentionMenu({
   const { messages } = useLocale();
   const menuRef = useRef<HTMLDivElement>(null);
   const optionRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
-  const [coords, setCoords] = useState<{ left: number; top: number }>(() =>
+  const [coords, setCoords] = useState<{ left: number; top: number; maxHeight: number }>(() =>
     clampMentionPosition(
       anchorLeft,
       anchorTop,
@@ -128,9 +134,14 @@ export function PromptMentionMenu({
 
   useLayoutEffect(() => {
     const measuredHeight = menuRef.current?.offsetHeight || estimateMentionMenuHeight(items.length);
-    const next = clampMentionPosition(anchorLeft, anchorTop, anchorBottom, measuredHeight);
+    const next = clampMentionPosition(anchorLeft, anchorTop, anchorBottom, measuredHeight, {
+      footerRect: readElementRect("configuration-footer"),
+      quotaRect: readElementRect("configuration-quota"),
+    });
     setCoords((current) =>
-      Math.abs(current.left - next.left) < 1 && Math.abs(current.top - next.top) < 1
+      Math.abs(current.left - next.left) < 1 &&
+      Math.abs(current.top - next.top) < 1 &&
+      Math.abs(current.maxHeight - next.maxHeight) < 1
         ? current
         : next,
     );
@@ -146,7 +157,7 @@ export function PromptMentionMenu({
       ref={menuRef}
       id={id}
       className="prompt-mention-menu fixed z-[110] flex max-h-[256px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-0.5 overflow-y-auto rounded-md border border-rim-focused bg-glass-menu p-1.5 shadow-floating-composer"
-      style={{ left: coords.left, top: coords.top }}
+      style={{ left: coords.left, top: coords.top, maxHeight: coords.maxHeight }}
       role="listbox"
       aria-label={messages.panelMentionMenuAriaLabel()}
       data-testid="prompt-mention-menu"

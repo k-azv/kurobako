@@ -5,6 +5,7 @@ import { act } from "react";
 import type { EvaluatedMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PromptEditor } from "@/features/configuration/PromptEditor";
+import { PromptMentionMenu } from "@/features/configuration/PromptMentionMenu";
 import { buildPromptReferences } from "@/features/configuration/promptReferences";
 import { setLocaleForTest } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML } from "@/lib/promptTokens";
@@ -762,5 +763,46 @@ describe("PromptEditor English mention menu and fallback labels", () => {
     expect(
       document.querySelector('[data-testid="prompt-mention-menu"]')?.textContent,
     ).toContain("暂无已挂载参考，可拖线或点击 + 添加");
+  });
+
+  test("PromptMentionMenu stays below cursor and clamps maxHeight when anchor is near viewport top", async () => {
+    const prevInnerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { value: 240, configurable: true });
+    registerCleanup(() => {
+      Object.defineProperty(window, "innerHeight", { value: prevInnerHeight, configurable: true });
+    });
+    const slots: ReferenceSlot[] = Array.from({ length: 8 }, (_item, index) => ({
+      ...independentReferenceSlot(
+        `asset-${index}`,
+        "reference",
+        makeMediaPreview({
+          media_url: `/ref-${index}.png`,
+          mime_type: "image/png",
+          name: `ref-${index}.png`,
+        }),
+      ),
+      id: `slot-${index}`,
+    }));
+    const items = buildPromptReferences(slots, {
+      sources: {},
+      slotKind: () => "image",
+      mode: omniMode(),
+    }).items;
+    const view = await render(
+      <PromptMentionMenu
+        id="mention-top-test"
+        items={items}
+        hasAnyReferences
+        activeIndex={0}
+        anchorLeft={40}
+        anchorTop={40}
+        anchorBottom={68}
+        onHoverIndex={() => {}}
+        onSelect={() => {}}
+      />,
+    );
+    const menu = view.byTestID("prompt-mention-menu");
+    expect(Number.parseFloat(menu.style.top)).toBe(68);
+    expect(Number.parseFloat(menu.style.maxHeight)).toBe(160);
   });
 });

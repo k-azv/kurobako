@@ -883,33 +883,59 @@ export function ConfigurationDockShell({
   const reducedMotion = usePrefersReducedMotion();
   const previousTopRef = useRef<number | null>(null);
   const previousNodeIDRef = useRef(nodeID);
+  const activeAnimationRef = useRef<Animation | null>(null);
+
+  useEffect(() => {
+    return () => {
+      activeAnimationRef.current?.cancel();
+      activeAnimationRef.current = null;
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const element = dock.current;
     if (!element) return;
     if (previousNodeIDRef.current !== nodeID) {
+      activeAnimationRef.current?.cancel();
+      activeAnimationRef.current = null;
       previousNodeIDRef.current = nodeID;
       previousTopRef.current = null;
       return;
     }
     if (!drawerTransition) {
+      activeAnimationRef.current?.cancel();
+      activeAnimationRef.current = null;
       return;
+    }
+    const running = activeAnimationRef.current;
+    const currentVisualTop = running ? element.getBoundingClientRect().top : null;
+    if (running) {
+      running.cancel();
+      activeAnimationRef.current = null;
     }
     const nextTop = element.getBoundingClientRect().top;
-    const prevTop = previousTopRef.current;
+    const startTop = currentVisualTop ?? previousTopRef.current;
     previousTopRef.current = nextTop;
-    if (reducedMotion || prevTop === null || typeof element.animate !== "function") {
+    if (reducedMotion || startTop === null || typeof element.animate !== "function") {
       return;
     }
-    const deltaY = prevTop - nextTop;
+    const deltaY = startTop - nextTop;
     if (Math.abs(deltaY) < 1) return;
-    element.animate(
+    const animation = element.animate(
       [
         { transform: `translate3d(-50%, ${deltaY}px, 0)` },
         { transform: "translate3d(-50%, 0, 0)" },
       ],
       { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
+    activeAnimationRef.current = animation;
+    const clearAnimation = () => {
+      if (activeAnimationRef.current === animation) {
+        activeAnimationRef.current = null;
+      }
+    };
+    animation.onfinish = clearAnimation;
+    animation.oncancel = clearAnimation;
   }, [dock, drawerTransition, layout.bottom, layout.top, nodeID, reducedMotion]);
 
   useEffect(() => {
