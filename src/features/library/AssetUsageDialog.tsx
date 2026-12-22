@@ -303,48 +303,56 @@ export interface LibraryTextPreviewDialogProps {
   onAddToCanvas?: (item: AssetItem) => void;
 }
 
+function useTransientCopy(resetKey: unknown) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  const sessionRef = useRef(0);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    sessionRef.current += 1;
+    clearTimer();
+    setCopied(false);
+    return () => {
+      sessionRef.current += 1;
+      clearTimer();
+    };
+  }, [clearTimer, resetKey]);
+
+  const copyText = async (text: string) => {
+    const session = sessionRef.current;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (session !== sessionRef.current) return;
+      clearTimer();
+      setCopied(true);
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        if (session === sessionRef.current) setCopied(false);
+      }, 1500);
+    } catch {
+      // 受限环境可能不支持剪贴板 API
+    }
+  };
+
+  return { copied, copyText };
+}
+
 export function LibraryTextPreviewDialog({
   item,
   onOpenChange,
   onAddToCanvas,
 }: LibraryTextPreviewDialogProps): ReactElement {
   const { messages } = useLocale();
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
-  const copySessionRef = useRef(0);
-
-  const clearCopyTimer = useCallback(() => {
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    copySessionRef.current += 1;
-    clearCopyTimer();
-    setCopied(false);
-    return () => {
-      copySessionRef.current += 1;
-      clearCopyTimer();
-    };
-  }, [clearCopyTimer, item?.id]);
-
-  const copyBody = async () => {
-    if (!item?.text_body) return;
-    const session = copySessionRef.current;
-    try {
-      await navigator.clipboard.writeText(item.text_body);
-      if (session !== copySessionRef.current) return;
-      clearCopyTimer();
-      setCopied(true);
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        if (session === copySessionRef.current) setCopied(false);
-      }, 1500);
-    } catch {
-      // 受限环境可能不支持剪贴板 API
-    }
+  const { copied, copyText } = useTransientCopy(item?.id);
+  const copyBody = () => {
+    if (item?.text_body) void copyText(item.text_body);
   };
 
   return (
@@ -439,26 +447,7 @@ function SavedPromptDetailDialogContent({
 }: SavedPromptDetailDialogProps): ReactElement {
   const { messages } = useLocale();
   const resolvedApplyLabel = applyLabel ?? messages.libraryActionApply();
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
-  const copySessionRef = useRef(0);
-
-  const clearCopyTimer = useCallback(() => {
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    copySessionRef.current += 1;
-    clearCopyTimer();
-    setCopied(false);
-    return () => {
-      copySessionRef.current += 1;
-      clearCopyTimer();
-    };
-  }, [clearCopyTimer, prompt]);
+  const { copied, copyText } = useTransientCopy(prompt);
 
   const providersQuery = useQuery({
     queryKey: queryKeys.providers.state(),
@@ -503,21 +492,8 @@ function SavedPromptDetailDialogContent({
     [messages, prompt],
   );
 
-  const copyPrompt = async () => {
-    if (!hasPromptContent) return;
-    const session = copySessionRef.current;
-    try {
-      await navigator.clipboard.writeText(promptDisplayText);
-      if (session !== copySessionRef.current) return;
-      clearCopyTimer();
-      setCopied(true);
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        if (session === copySessionRef.current) setCopied(false);
-      }, 1500);
-    } catch {
-      // 受限环境可能不支持剪贴板 API
-    }
+  const copyPrompt = () => {
+    if (hasPromptContent) void copyText(promptDisplayText);
   };
 
   return (

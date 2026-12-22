@@ -344,28 +344,29 @@ function MetadataPanelContent({
     setHighlightedSlotIndex(null);
   }, [metadata?.asset_id]);
 
-  const copyPrompt = async () => {
-    if (!metadata) return;
+  const copyToClipboard = async (
+    text: string,
+    setState: Dispatch<SetStateAction<"idle" | "copied" | "failed">>,
+  ) => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
-      const text = archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs);
       await navigator.clipboard.writeText(text);
-      setPromptCopyState("copied");
+      setState("copied");
     } catch {
-      setPromptCopyState("failed");
+      setState("failed");
     }
   };
 
-  const copyRawJSON = async () => {
-    if (!metadata) return;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
-      await navigator.clipboard.writeText(metadata.params_json);
-      setCopyState("copied");
-    } catch {
-      setCopyState("failed");
-    }
-  };
+  const copyPrompt = () =>
+    metadata
+      ? copyToClipboard(
+          archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs),
+          setPromptCopyState,
+        )
+      : Promise.resolve();
+
+  const copyRawJSON = () =>
+    metadata ? copyToClipboard(metadata.params_json, setCopyState) : Promise.resolve();
 
   const applyFeedback = applyControl?.feedback ?? "";
   const applyFailed = applyControl?.failed ?? false;
