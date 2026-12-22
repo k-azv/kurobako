@@ -717,3 +717,35 @@ def wait_dialog_settled(automation: Automation, selector: str, label: str = "dia
         label,
     )
     automation.eval("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return true;")
+
+
+def read_tooltip(automation: Automation, selector: str, label: str, *, expected: str | None = None) -> str:
+    sel = json.dumps(selector)
+    automation.eval(
+        f"const el=document.querySelector({sel});if(!el)throw new Error('missing '+{sel});"
+        "const r=el.getBoundingClientRect();"
+        "const opts={bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'};"
+        "for(const [t,b] of [['pointerover',true],['mouseover',true],['pointerenter',false],['mouseenter',false],['pointermove',true],['mousemove',true]])"
+        "el.dispatchEvent(new (t.startsWith('pointer')?PointerEvent:MouseEvent)(t,{...opts,bubbles:b}));return true;"
+    )
+    cond = (
+        f"const ts=document.querySelectorAll('.ui-tooltip-popup');return ts.length>0&&ts[ts.length-1].textContent.trim()==={json.dumps(expected)};"
+        if expected is not None
+        else "const ts=document.querySelectorAll('.ui-tooltip-popup');return ts.length>0&&ts[ts.length-1].textContent.trim().length>0;"
+    )
+    wait_for(automation, cond, label, timeout=5.0)
+    text = automation.eval(
+        "const ts=document.querySelectorAll('.ui-tooltip-popup');return ts[ts.length-1]?.textContent??'';"
+    )
+    automation.eval(
+        f"const el=document.querySelector({sel}),opts={{bubbles:true,cancelable:true,view:window,pointerType:'mouse'}};"
+        "if(el)for(const [t,b] of [['pointerout',true],['mouseout',true],['pointerleave',false],['mouseleave',false]])"
+        "el.dispatchEvent(new (t.startsWith('pointer')?PointerEvent:MouseEvent)(t,{...opts,bubbles:b}));return true;"
+    )
+    wait_for(
+        automation,
+        "return document.querySelectorAll('.ui-tooltip-popup').length===0;",
+        f"{label} closed",
+        timeout=5.0,
+    )
+    return text

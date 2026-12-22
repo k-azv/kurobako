@@ -220,44 +220,6 @@ def verify_project_management_i18n(
         f"{tag} sort popup closed",
     )
 
-    def _read_tooltip(selector: str, label: str) -> str:
-        automation.eval(
-            f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
-            "const r=el.getBoundingClientRect();"
-            "const opts={bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'};"
-            "el.dispatchEvent(new PointerEvent('pointerover',opts));"
-            "el.dispatchEvent(new MouseEvent('mouseover',opts));"
-            "el.dispatchEvent(new PointerEvent('pointerenter',{...opts,bubbles:false}));"
-            "el.dispatchEvent(new MouseEvent('mouseenter',{...opts,bubbles:false}));"
-            "el.dispatchEvent(new PointerEvent('pointermove',opts));"
-            "el.dispatchEvent(new MouseEvent('mousemove',opts));"
-            "return true;"
-        )
-        wait_for(
-            automation,
-            "const ts=document.querySelectorAll('.ui-tooltip-popup');return ts.length>0 && ts[ts.length-1].textContent.trim().length>0;",
-            label,
-            timeout=5.0,
-        )
-        text = automation.eval(
-            "const ts=document.querySelectorAll('.ui-tooltip-popup');return ts[ts.length-1]?.textContent??'';"
-        )
-        automation.eval(
-            f"const el=document.querySelector({json.dumps(selector)});"
-            "const opts={bubbles:true,cancelable:true,view:window,pointerType:'mouse'};"
-            "el?.dispatchEvent(new PointerEvent('pointerout',opts));"
-            "el?.dispatchEvent(new MouseEvent('mouseout',opts));"
-            "el?.dispatchEvent(new PointerEvent('pointerleave',{...opts,bubbles:false}));"
-            "el?.dispatchEvent(new MouseEvent('mouseleave',{...opts,bubbles:false}));return true;"
-        )
-        wait_for(
-            automation,
-            "return document.querySelectorAll('.ui-tooltip-popup').length===0;",
-            f"{label} closed",
-            timeout=5.0,
-        )
-        return text
-
     card = automation.eval(
         f"""
         const c=document.querySelector('[data-testid="project-card-{project_id}"]');
@@ -276,21 +238,24 @@ def verify_project_management_i18n(
     assert card["updated"].startswith(expected["card_updated_prefix"]) and len(card["updated"]) > len(
         expected["card_updated_prefix"]
     ), card
-    updated_tooltip = _read_tooltip(
+    updated_tooltip = dom.read_tooltip(
+        automation,
         f'[data-testid="project-card-{project_id}"] [data-testid="project-card-updated"]',
         f"{tag} project card updated tooltip",
     )
     assert updated_tooltip.startswith(expected["card_updated_title_prefix"]) and (
         "\n" + expected["card_created_title_prefix"]
     ) in updated_tooltip, updated_tooltip
-    pin_tooltip = _read_tooltip(
+    pin_tooltip = dom.read_tooltip(
+        automation,
         f'[data-testid="project-card-pin-{project_id}"]',
         f"{tag} project card pin tooltip",
     )
     assert pin_tooltip == expected["pin"], pin_tooltip
     assert card["pinAria"] == expected["pin_aria"].format(name=project_name), card
     assert card["pinPressed"] == "false", card
-    more_tooltip = _read_tooltip(
+    more_tooltip = dom.read_tooltip(
+        automation,
         f'[data-testid="project-card-more-{project_id}"]',
         f"{tag} project card more tooltip",
     )

@@ -24,6 +24,7 @@ from e2e.dom import (
     pan_canvas,
     press_escape,
     press_key,
+    read_tooltip,
     read_viewport,
     real_click,
     replace_editor_text,
@@ -689,34 +690,14 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
     assert card_info["cards"] >= 1 and card_info["cover"] and card_info["cover"]["placeholder"], card_info
     assert abs(card_info["cover"]["ratio"] - 16 / 9) < 0.03 and card_info["counts"].endswith("节点 · 0 素材"), card_info
     assert card_info["updated"].startswith("编辑于 "), card_info
+    updated_sel = f'[data-testid="project-card-{project_id}"] [data-testid="project-card-updated"]'
     updated_hit = automation.eval(
-        f"const u=document.querySelector('[data-testid=\"project-card-{project_id}\"] [data-testid=\"project-card-updated\"]');"
+        f"const u=document.querySelector({json.dumps(updated_sel)});"
         "const r=u.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);"
-        "const evOpts={bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'};"
-        "u.dispatchEvent(new PointerEvent('pointerover',evOpts));"
-        "u.dispatchEvent(new MouseEvent('mouseover',evOpts));"
-        "u.dispatchEvent(new PointerEvent('pointerenter',{...evOpts,bubbles:false}));"
-        "u.dispatchEvent(new MouseEvent('mouseenter',{...evOpts,bubbles:false}));"
-        "u.dispatchEvent(new PointerEvent('pointermove',evOpts));"
-        "u.dispatchEvent(new MouseEvent('mousemove',evOpts));"
         "return {testid:hit?.getAttribute('data-testid')??''};"
     )
     assert updated_hit["testid"] == "project-card-updated", updated_hit
-    wait_for(
-        automation,
-        "const t=document.querySelector('.ui-tooltip-popup');return Boolean(t&&t.textContent.trim().length>0);",
-        "project card updated tooltip",
-        timeout=5.0,
-    )
-    updated_title = automation.eval("return document.querySelector('.ui-tooltip-popup')?.textContent??'';")
-    automation.eval(
-        f"const u=document.querySelector('[data-testid=\"project-card-{project_id}\"] [data-testid=\"project-card-updated\"]');"
-        "const evOpts={bubbles:true,cancelable:true,view:window,pointerType:'mouse'};"
-        "u?.dispatchEvent(new PointerEvent('pointerout',evOpts));"
-        "u?.dispatchEvent(new MouseEvent('mouseout',evOpts));"
-        "u?.dispatchEvent(new PointerEvent('pointerleave',{...evOpts,bubbles:false}));"
-        "u?.dispatchEvent(new MouseEvent('mouseleave',{...evOpts,bubbles:false}));return true;"
-    )
+    updated_title = read_tooltip(automation, updated_sel, "project card updated tooltip")
     updated_title_lines = [line.strip() for line in updated_title.splitlines() if line.strip()]
     assert len(updated_title_lines) == 2, updated_title
     for line, prefix in zip(updated_title_lines, ("更新于 ", "创建于 ")):
