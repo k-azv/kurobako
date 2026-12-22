@@ -72,11 +72,10 @@ export function useCanvasNodeFocus(options: UseCanvasNodeFocusOptions): CanvasNo
       canvasStore.getState().selectOnlyNode(nodeID);
       if (centerOptions.openConfig) {
         openConfigurationNode(nodeID);
-        setExpandedVersionNodeID((current) => (current === nodeID ? current : null));
       } else {
         setConfigurationNode((current) => (current === nodeID ? current : null));
-        setExpandedVersionNodeID((current) => (current === nodeID ? current : null));
       }
+      setExpandedVersionNodeID((current) => (current === nodeID ? current : null));
       void instance.setCenter(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, {
         zoom: instance.getZoom(),
         duration: reducedMotion ? 0 : 260,

@@ -18,17 +18,16 @@ import {
 } from "./contexts";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
+import type { CanvasNodeFocusControls } from "./useCanvasNodeFocus";
 
-export interface UseCanvasSearchOptions {
+export interface UseCanvasSearchOptions extends Pick<
+  CanvasNodeFocusControls,
+  "centerAndSelectNode" | "handoffFocusToNodeCard"
+> {
   projectID: string;
   canvas: RefObject<HTMLDivElement | null>;
   flow: RefObject<FlowInstance | null>;
   nodes: readonly CanvasFlowNode[];
-  centerAndSelectNode: (
-    nodeID: string,
-    options: { openConfig: boolean; interpolate?: "linear" },
-  ) => boolean;
-  handoffFocusToNodeCard: (nodeID: string) => void;
 }
 
 export interface CanvasSearchController {
@@ -104,7 +103,7 @@ function sameMatches(
   return true;
 }
 
-// 选区、名称、位置与尺寸签名未变时跳过被动重算，避免拖拽选区或任务状态刷新触发搜索快照重建
+// 候选节点的 ID、名称、位置与尺寸签名未变时跳过被动重算，避免选区拖拽或任务状态刷新触发搜索快照重建
 export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchController {
   const { projectID, canvas, flow, nodes, centerAndSelectNode, handoffFocusToNodeCard } = options;
   const store = useMemo(
@@ -155,10 +154,16 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
     searchComposingRef.current = composing;
   }, []);
 
+  const isComposing = useCallback(() => searchComposingRef.current, []);
+
   const setQuery = useCallback(
-    (rawQuery: string) => {
+    (rawQuery: string, options?: { composing?: boolean }) => {
       const current = store.getState();
       if (!current.open) return;
+      if (options?.composing) {
+        if (current.query !== rawQuery) store.setState({ query: rawQuery });
+        return;
+      }
       const normalizedQuery = rawQuery.trim().toLowerCase();
       if (normalizedQuery === current.normalizedQuery) {
         if (current.query !== rawQuery) store.setState({ query: rawQuery });
@@ -251,8 +256,8 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
   }, [flow, nodes, store]);
 
   const context = useMemo<CanvasSearchContextValue>(
-    () => ({ store, openSearch, closeSearch, setQuery, stepMatch, setComposing }),
-    [closeSearch, openSearch, setComposing, setQuery, stepMatch, store],
+    () => ({ store, openSearch, closeSearch, setQuery, stepMatch, setComposing, isComposing }),
+    [closeSearch, isComposing, openSearch, setComposing, setQuery, stepMatch, store],
   );
 
   return { context, openSearch, closeSearch, searchComposingRef };

@@ -43,6 +43,7 @@ import { SerialQueue } from "@/lib/asyncQueue";
 import { isMissingUndoAssetError } from "@/lib/errorMessages";
 import { focusConnectedElement } from "@/lib/focus";
 import { activeMessages } from "@/lib/i18n";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import {
   configurationTaskActionFeedback,
@@ -85,6 +86,7 @@ import { CanvasSurface } from "./canvasSurface";
 import {
   CanvasSearchContext,
   type ExpandedVersionStoreState,
+  type SelectedNodeStore,
   type VersionSelectorContextValue,
 } from "./contexts";
 import { createCanvasVersionOperations } from "./configOverwritePreview";
@@ -273,8 +275,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
     [],
   );
-  const selectedNodeStore = useMemo(
-    () => createStore<{ readonly selectedNodeID: string | null }>(() => ({ selectedNodeID: null })),
+  const selectedNodeStore = useMemo<SelectedNodeStore>(
+    () => createStore(() => ({ selectedNodeID: null })),
     [],
   );
   const getExpandedVersionNodeID = useCallback(
@@ -296,16 +298,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [saveLibrarySource, setSaveLibrarySource] = useState<SaveToLibrarySource | null>(null);
   const [savePromptSource, setSavePromptSource] = useState<SavePromptSource | null>(null);
-  const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [editing, setEditing] = useState<TextEditingSession | null>(null);
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
   const [onboardingFocusNodeID, setOnboardingFocusNodeID] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (selectedNodeStore.getState().selectedNodeID === selectedNodeID) return;
-    selectedNodeStore.setState({ selectedNodeID });
-  }, [selectedNodeID, selectedNodeStore]);
 
   const connectionDrag = useRef<ConnectionDragState | null>(null);
   const aggregateDragRef = useRef(false);
@@ -704,7 +700,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setConfigurationNode,
     nodes,
     nodesRef,
-    setSelectedNodeID,
+    selectedNodeStore,
     viewport,
   });
 
@@ -777,10 +773,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
             return;
         }
       }
-      if (
-        event.key === "Escape" &&
-        (event.isComposing || event.keyCode === 229 || searchComposingRef.current)
-      ) {
+      if (event.key === "Escape" && isImeComposingKeyEvent(event, searchComposingRef.current)) {
         return;
       }
 
@@ -1024,15 +1017,16 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   );
 
   const selectedLibraryNode = useMemo(() => {
-    if (!libraryOpen || !selectedNodeID) return undefined;
-    const match = nodes.find((candidate) => candidate.id === selectedNodeID);
-    if (!match) return undefined;
+    if (!libraryOpen) return undefined;
+    const selected = nodes.filter((node) => node.selected);
+    if (selected.length !== 1) return undefined;
+    const match = selected[0]!;
     return {
       nodeID: match.id,
       type: match.type ?? "image",
       taskLocked: Boolean(match.data.taskLocked),
     };
-  }, [libraryOpen, nodes, selectedNodeID]);
+  }, [libraryOpen, nodes]);
 
   const libraryCanvasNodes = useMemo(
     () =>

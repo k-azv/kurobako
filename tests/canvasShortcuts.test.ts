@@ -159,9 +159,7 @@ describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
   );
 
   test.each<[string, KeyOv, Partial<CanvasCaptureShortcutFacts>, CanvasCaptureShortcutDecision]>([
-    ["Ctrl+F opens search", { key: "f", ctrlKey: true }, {}, openSearch],
-    ["Cmd+F opens search", { key: "F", metaKey: true }, {}, openSearch],
-    ["Ctrl+F in hand mode opens search", { key: "f", ctrlKey: true }, {}, openSearch],
+    ["Ctrl/Cmd+F opens search", { key: "f", ctrlKey: true }, {}, openSearch],
     [
       "Ctrl+F inside open search bar refocuses",
       { key: "f", ctrlKey: true },

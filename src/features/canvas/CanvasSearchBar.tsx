@@ -10,6 +10,7 @@ import { useStore } from "zustand";
 import { ChevronDown, ChevronUp, Search, XIcon } from "@/components/ui/icons";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useLocale } from "@/lib/i18n";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { CanvasSearchContext } from "./contexts";
 
 const SEARCH_BAR_FALLBACK_TOP = 66;
@@ -30,7 +31,6 @@ export function CanvasSearchBar(): ReactElement | null {
   const focusRequestSeq = useStore(context.store, (state) => state.focusRequestSeq);
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const composingRef = useRef(false);
   const [top, setTop] = useState(SEARCH_BAR_FALLBACK_TOP);
 
   useEffect(() => {
@@ -88,11 +88,7 @@ export function CanvasSearchBar(): ReactElement | null {
   }
 
   const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (
-      event.nativeEvent.isComposing ||
-      event.nativeEvent.keyCode === 229 ||
-      composingRef.current
-    ) {
+    if (isImeComposingKeyEvent(event.nativeEvent, context.isComposing())) {
       return;
     }
     if (event.key === "Enter") {
@@ -136,15 +132,14 @@ export function CanvasSearchBar(): ReactElement | null {
         value={query}
         autoComplete="off"
         spellCheck={false}
-        onChange={(event) => context.setQuery(event.target.value)}
+        onChange={(event) =>
+          context.setQuery(event.target.value, { composing: context.isComposing() })
+        }
         onKeyDown={handleInputKeyDown}
-        onCompositionStart={() => {
-          composingRef.current = true;
-          context.setComposing(true);
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false;
+        onCompositionStart={() => context.setComposing(true)}
+        onCompositionEnd={(event) => {
           context.setComposing(false);
+          context.setQuery(event.currentTarget.value);
         }}
       />
       {hasQuery ? (

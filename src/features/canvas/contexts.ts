@@ -27,9 +27,11 @@ export const EditingTextContext = createContext<string | null>(null);
 
 export const MultiSelectionContext = createContext<ReadonlySet<string> | null>(null);
 
+export type SelectedNodeStore = StoreApi<{ readonly selectedNodeID: string | null }>;
+
 interface PlaybackSuspensionContextValue extends PlaybackFocusRegistry {
   suspended: boolean;
-  selectedNodeStore: StoreApi<{ readonly selectedNodeID: string | null }>;
+  selectedNodeStore: SelectedNodeStore;
   arbitrator: CanvasPlaybackArbitrator;
 }
 
@@ -37,7 +39,7 @@ const defaultPlaybackStore = createStore<{ readonly playingID: string | null }>(
   playingID: null,
 }));
 
-const defaultSelectedNodeStore = createStore<{ readonly selectedNodeID: string | null }>(() => ({
+const defaultSelectedNodeStore: SelectedNodeStore = createStore(() => ({
   selectedNodeID: null,
 }));
 
@@ -90,9 +92,10 @@ export interface CanvasSearchContextValue {
   store: StoreApi<CanvasSearchStoreState>;
   openSearch: () => void;
   closeSearch: () => void;
-  setQuery: (query: string) => void;
+  setQuery: (query: string, options?: { composing?: boolean }) => void;
   stepMatch: (direction: "next" | "prev") => void;
   setComposing: (composing: boolean) => void;
+  isComposing: () => boolean;
 }
 
 export const CanvasSearchContext = createContext<CanvasSearchContextValue>({
@@ -102,6 +105,7 @@ export const CanvasSearchContext = createContext<CanvasSearchContextValue>({
   setQuery: () => {},
   stepMatch: () => {},
   setComposing: () => {},
+  isComposing: () => false,
 });
 
 export interface ExpandedVersionStoreState {

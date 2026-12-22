@@ -1,3 +1,4 @@
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { isCanvasSearchShortcut, isUndoRedoShortcut, isUndoShortcut } from "@/lib/uiTargets";
 import type { CanvasToolMode } from "./canvasToolMode";
 
@@ -80,10 +81,6 @@ function readFact(value: FactValue): boolean {
   return typeof value === "function" ? value() : value;
 }
 
-function isImeComposing(keyEvent: CanvasShortcutKeyEvent): boolean {
-  return keyEvent.isComposing === true || keyEvent.keyCode === 229;
-}
-
 function decideOverlayUndoIsolation(
   keyEvent: CanvasShortcutKeyEvent,
   hasBlockingOverlay: FactValue,
@@ -106,7 +103,7 @@ export function decideCanvasCaptureShortcut(
   if (isolation === "delegate_to_editor") return { kind: "delegate_to_editor" };
   if (isolation === "block_penetration") return { kind: "block_penetration" };
   if (isCanvasSearchShortcut(facts.keyEvent)) {
-    if (facts.keyEvent.defaultPrevented || isImeComposing(facts.keyEvent)) {
+    if (facts.keyEvent.defaultPrevented || isImeComposingKeyEvent(facts.keyEvent)) {
       return { kind: "delegate_to_editor" };
     }
     if (
@@ -123,7 +120,7 @@ export function decideCanvasCaptureShortcut(
   if (facts.keyEvent.key === "Escape") {
     if (
       facts.keyEvent.defaultPrevented ||
-      isImeComposing(facts.keyEvent) ||
+      isImeComposingKeyEvent(facts.keyEvent) ||
       readFact(facts.isSearchComposing)
     ) {
       return { kind: "delegate_to_editor" };

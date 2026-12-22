@@ -11,7 +11,6 @@ import type {
 } from "react";
 import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
-import type { StoreApi } from "zustand/vanilla";
 import {
   Background,
   ReactFlow,
@@ -70,6 +69,7 @@ import {
   PlaybackSuspensionContext,
   TextDocumentContext,
   VersionSelectorContext,
+  type SelectedNodeStore,
   type VersionSelectorContextValue,
 } from "./contexts";
 import { MultiSelectionFrame } from "./MultiSelectionFrame";
@@ -250,7 +250,7 @@ export interface CanvasSurfaceProps
   editing: TextEditingSession | null;
   playbackSuspension: {
     suspended: boolean;
-    selectedNodeStore: StoreApi<{ readonly selectedNodeID: string | null }>;
+    selectedNodeStore: SelectedNodeStore;
     arbitrator: CanvasPlaybackArbitrator;
     registerFocusListener: (listener: (suspended: boolean) => void) => () => void;
     registerPauseHandler: (pause: () => void) => () => void;

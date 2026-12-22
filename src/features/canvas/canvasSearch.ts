@@ -172,6 +172,7 @@ export function resolveCanvasNodeBounds(
   if (!internal && !flowNode && !fallbackNode && !fallbackRecord) return null;
   const hasParent = Boolean(internal?.parentId ?? fallbackNode?.parentId ?? flowNode?.parentId);
   let position: { readonly x: number; readonly y: number } | undefined;
+  // 顶层节点直读受控最新 position 防撤销后读到 React Flow 延迟同步的旧内部坐标，分组子节点走绝对坐标
   if (hasParent) {
     position =
       internal?.internals?.positionAbsolute ?? fallbackNode?.position ?? flowNode?.position;

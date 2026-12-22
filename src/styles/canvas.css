@@ -405,3 +405,9 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+:where(:root[data-focus-modality="keyboard"])
+  .canvas-search-bar:has([data-testid="canvas-search-input"]:focus) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

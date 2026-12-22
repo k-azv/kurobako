@@ -18,12 +18,27 @@ function flushEditorDomObserver(view: EditorView): void {
   internals.domObserver.flush();
 }
 
-/** 判断键盘事件是否处于 IME 组合或 keyCode 229 态，避免截停输入法默认处理 */
+export interface ImeComposingKeyEventState {
+  readonly isComposing?: boolean;
+  readonly keyCode?: number;
+}
+
+/**
+ * 判断键盘事件是否处于 IME 组合态：原生 `isComposing`、WebKitGTK/Chromium 组合期
+ * 遗留 `keyCode === 229` 或调用方跟踪的组合状态任一为真。缺少该守卫时，WebKitGTK
+ * 中文输入法选词候选期间按 Enter/Escape/Ctrl+F 会触发画布搜索跳转、关闭搜索栏或
+ * 误触快捷键；守卫测试：tests/canvasSearch.test.tsx、tests/canvasShortcuts.test.ts、
+ * tests/textEditor.test.tsx。
+ */
 export function isImeComposingKeyEvent(
-  event: Pick<KeyboardEvent, "isComposing" | "keyCode">,
-  composition: ImeComposition | null | undefined,
+  event: ImeComposingKeyEventState,
+  composition?: ImeComposition | boolean | null,
 ): boolean {
-  return event.isComposing || event.keyCode === 229 || composition?.isComposing === true;
+  return (
+    event.isComposing === true ||
+    event.keyCode === 229 ||
+    (typeof composition === "boolean" ? composition : composition?.isComposing === true)
+  );
 }
 
 /** compositionend 后延后一微任务再结算以等待 ProseMirror 同步 DOM；仅 settling 态允许同步 flushPending */

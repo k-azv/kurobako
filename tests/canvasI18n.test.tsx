@@ -137,6 +137,7 @@ describe("canvas chrome bilingual rendering", () => {
           setQuery: noop,
           stepMatch: noop,
           setComposing: noop,
+          isComposing: () => false,
         }}
       >
         <CanvasSearchBar />

@@ -11,6 +11,7 @@ import type { NodeKind } from "@/components/nodeKinds";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
 import { computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
 import type { DragSession } from "./canvasStore";
+import type { SelectedNodeStore } from "./contexts";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 
@@ -149,7 +150,7 @@ export function useCanvasAnchor(options: {
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   nodes: CanvasFlowNode[];
   nodesRef: RefObject<CanvasFlowNode[]>;
-  setSelectedNodeID: Dispatch<SetStateAction<string | null>>;
+  selectedNodeStore: SelectedNodeStore;
   viewport: Viewport;
 }): CanvasAnchorControls {
   const {
@@ -168,7 +169,7 @@ export function useCanvasAnchor(options: {
     setConfigurationNode,
     nodes,
     nodesRef,
-    setSelectedNodeID,
+    selectedNodeStore,
     viewport,
   } = options;
   const configurationNodeRef = useRef(configurationNode);
@@ -268,9 +269,11 @@ export function useCanvasAnchor(options: {
     const selected = nodes.filter((node) => node.selected);
     selectedID.current = selected.length === 1 ? selected[0]!.id : null;
     selectedType.current = selected.length === 1 ? (selected[0]!.type as NodeKind) : null;
-    setSelectedNodeID((current) => (current === selectedID.current ? current : selectedID.current));
+    if (selectedNodeStore.getState().selectedNodeID !== selectedID.current) {
+      selectedNodeStore.setState({ selectedNodeID: selectedID.current });
+    }
     scheduleAnchor();
-  }, [nodes, scheduleAnchor, selectedID, selectedType, setSelectedNodeID]);
+  }, [nodes, scheduleAnchor, selectedID, selectedNodeStore, selectedType]);
 
   useEffect(() => {
     scheduleAnchor();
