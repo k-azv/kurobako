@@ -37,8 +37,11 @@
   .task-progress[data-indeterminate="true"] .task-progress-fill,
   .node-task-progress[data-indeterminate="true"] .node-task-progress-fill {
     width: 100%;
-    background: var(--status-running);
     transform: none;
     animation: task-progress-pulse 1.8s ease-in-out infinite !important;
+  }
+
+  .task-progress[data-indeterminate="true"] .task-progress-fill {
+    background: var(--status-running);
   }
 }

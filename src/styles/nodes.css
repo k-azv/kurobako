@@ -172,7 +172,7 @@
   animation: audioDrawerIn var(--motion-normal) var(--motion-ease-optical);
 }
 .audio-version-drawer-exit {
-  animation: audioDrawerIn var(--motion-fast) var(--motion-ease-optical) reverse forwards;
+  animation: audioDrawerOut var(--motion-fast) var(--motion-ease-optical) forwards;
 }
 @keyframes audioDrawerIn {
   from {
@@ -182,6 +182,16 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+@keyframes audioDrawerOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
   }
 }
 .audio-version-list {

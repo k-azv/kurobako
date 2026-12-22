@@ -1,13 +1,11 @@
 @layer components {
   /* 共享禁用态与面板级毛玻璃原语清单 */
-  :is(
-    .ui-button:disabled,
-    .ui-dialog-close:disabled,
-    .ui-select-trigger[data-disabled],
-    .ui-combobox-trigger:disabled,
-    .ui-combobox-search > button:disabled,
-    .ui-switch:disabled
-  ) {
+  .ui-button:disabled,
+  .ui-dialog-close:disabled,
+  .ui-select-trigger[data-disabled],
+  .ui-combobox-trigger:disabled,
+  .ui-combobox-search > button:disabled,
+  .ui-switch:disabled {
     cursor: not-allowed;
     opacity: 0.48;
   }
@@ -21,20 +19,18 @@
     opacity: 0.45;
   }
 
-  :is(
-    .ui-tooltip-popup,
-    .ui-popover,
-    .ui-select-popup,
-    .ui-combobox-popup,
-    .ui-menu-popup,
-    .volume-popover,
-    .volume-control--horizontal .volume-mute-button,
-    .ui-surface-hud,
-    .ui-surface-hud--focused,
-    .viewer-stage-orb,
-    .viewer-video-bar,
-    .viewer-inspector
-  ) {
+  .ui-tooltip-popup,
+  .ui-popover,
+  .ui-select-popup,
+  .ui-combobox-popup,
+  .ui-menu-popup,
+  .volume-popover,
+  .volume-control--horizontal .volume-mute-button,
+  .ui-surface-hud,
+  .ui-surface-hud--focused,
+  .viewer-stage-orb,
+  .viewer-video-bar,
+  .viewer-inspector {
     backdrop-filter: blur(var(--blur-panel));
     -webkit-backdrop-filter: blur(var(--blur-panel));
   }
@@ -369,10 +365,16 @@
     gap: 12px;
   }
 
-  :is(.ui-dialog-close, .ui-combobox-search > button, .volume-control .volume-mute-button) {
-    display: grid;
-    padding: 0;
+  .ui-dialog-close {
+    display: inline-grid;
+    width: 28px;
+    height: 28px;
+    flex: none;
     place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--corner-sm);
+    background: transparent;
     color: var(--ink-secondary);
     cursor: pointer;
     transition:
@@ -381,23 +383,9 @@
       transform var(--motion-micro) var(--motion-ease-optical);
   }
 
-  :is(.ui-dialog-close, .ui-combobox-search > button) {
-    border: 0;
-    background: transparent;
-  }
-
-  :is(.ui-dialog-close, .ui-combobox-search > button):hover:not(:disabled),
-  .volume-control--vertical .volume-mute-button:hover {
+  .ui-dialog-close:hover:not(:disabled) {
     background: var(--interactive-hover);
     color: var(--ink-primary);
-  }
-
-  .ui-dialog-close {
-    display: inline-grid;
-    width: 28px;
-    height: 28px;
-    flex: none;
-    border-radius: var(--corner-sm);
   }
 
   .ui-dialog-close:active:not(:disabled) {
@@ -596,9 +584,25 @@
   }
 
   .ui-combobox-search > button {
+    display: grid;
     width: 22px;
     height: 22px;
+    place-items: center;
+    padding: 0;
+    border: 0;
     border-radius: var(--corner-xs);
+    background: transparent;
+    color: var(--ink-secondary);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast) var(--motion-ease-optical),
+      color var(--motion-fast) var(--motion-ease-optical),
+      transform var(--motion-micro) var(--motion-ease-optical);
+  }
+
+  .ui-combobox-search > button:hover:not(:disabled) {
+    background: var(--interactive-hover);
+    color: var(--ink-primary);
   }
 
   .ui-combobox-search > button:active:not(:disabled) {
@@ -953,30 +957,29 @@
     background: transparent;
   }
 
-  .media-scrubber-track::before,
-  .media-scrubber-fill {
-    transform: scaleY(0.75);
-    transform-origin: center;
-    transition: transform var(--motion-fast) var(--motion-ease-optical);
-  }
-
   .media-scrubber-track::before {
     position: absolute;
     inset: 0;
     border-radius: inherit;
     background: var(--interactive-strong);
     content: "";
+    transform: scaleY(0.75);
+    transform-origin: center;
     transition:
       transform var(--motion-fast) var(--motion-ease-optical),
       background-color var(--motion-fast) var(--motion-ease-optical);
   }
 
+  .media-scrubber-fill {
+    transform: scaleY(0.75);
+    transform-origin: center;
+    transition: transform var(--motion-fast) var(--motion-ease-optical);
+  }
+
   .media-scrubber-control:hover .media-scrubber-track::before,
   .media-scrubber-root[data-dragging] .media-scrubber-track::before,
   .media-scrubber-control:hover .media-scrubber-fill,
-  .media-scrubber-root[data-dragging] .media-scrubber-fill,
-  .media-scrubber--edge .media-scrubber-control:is(:hover, :focus-within) .media-scrubber-fill,
-  .media-scrubber--edge .media-scrubber-root[data-dragging] .media-scrubber-fill {
+  .media-scrubber-root[data-dragging] .media-scrubber-fill {
     transform: scaleY(1);
   }
 
@@ -1014,6 +1017,11 @@
     background: color-mix(in srgb, var(--ink-primary) 36%, transparent);
   }
 
+  .media-scrubber--edge .media-scrubber-control:is(:hover, :focus-within) .media-scrubber-fill,
+  .media-scrubber--edge .media-scrubber-root[data-dragging] .media-scrubber-fill {
+    transform: scaleY(1);
+  }
+
   .media-scrubber--edge .media-scrubber-thumb {
     width: 8px;
     height: 8px;
@@ -1035,7 +1043,16 @@
   }
 
   .volume-control .volume-mute-button {
+    display: grid;
+    padding: 0;
     border-radius: 50%;
+    place-items: center;
+    color: var(--ink-secondary);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast) var(--motion-ease-optical),
+      color var(--motion-fast) var(--motion-ease-optical),
+      transform var(--motion-micro) var(--motion-ease-optical);
   }
 
   .volume-control .volume-mute-button:active {
@@ -1137,6 +1154,11 @@
     flex: none;
     border: 0;
     background: transparent;
+  }
+
+  .volume-control--vertical .volume-mute-button:hover {
+    background: var(--interactive-hover);
+    color: var(--ink-primary);
   }
 
   .volume-popover--vertical {
