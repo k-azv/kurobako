@@ -1,12 +1,23 @@
-import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
+} from "react";
 import { useStore } from "zustand";
-import { Search, XIcon } from "@/components/ui/icons";
+import { ChevronDown, ChevronUp, Search, XIcon } from "@/components/ui/icons";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { useLocale } from "@/lib/i18n";
 import { CanvasSearchContext } from "./contexts";
 
 const SEARCH_BAR_FALLBACK_TOP = 66;
 const SEARCH_BAR_HUD_GAP = 12;
 const SEARCH_BAR_MIN_TOP = 16;
+
+const navBtnClass =
+  "grid size-[26px] flex-none cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-secondary disabled:active:scale-100";
 
 export function CanvasSearchBar(): ReactElement | null {
   const { messages } = useLocale();
@@ -19,6 +30,7 @@ export function CanvasSearchBar(): ReactElement | null {
   const focusRequestSeq = useStore(context.store, (state) => state.focusRequestSeq);
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const composingRef = useRef(false);
   const [top, setTop] = useState(SEARCH_BAR_FALLBACK_TOP);
 
   useEffect(() => {
@@ -64,6 +76,7 @@ export function CanvasSearchBar(): ReactElement | null {
     activeNodeID === null ? -1 : matches.findIndex((match) => match.nodeID === activeNodeID);
   const currentNumber = activeIndex >= 0 ? activeIndex + 1 : 1;
   const hasQuery = normalizedQuery.length > 0;
+  const navigationDisabled = !hasQuery || matches.length === 0;
   let countText = "";
   let statusText = "";
   if (hasQuery) {
@@ -74,10 +87,39 @@ export function CanvasSearchBar(): ReactElement | null {
         : messages.canvasSearchStatusMatches(currentNumber, matches.length);
   }
 
+  const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      composingRef.current
+    ) {
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      context.stepMatch(event.shiftKey ? "prev" : "next");
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      context.stepMatch("next");
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      context.stepMatch("prev");
+    }
+  };
+
+  const stepFromButton = (direction: "next" | "prev") => {
+    context.stepMatch(direction);
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
   return (
     <div
       ref={barRef}
-      className="canvas-search-bar ui-surface-hud pointer-events-auto absolute right-[18px] z-[75] flex h-9 w-[320px] max-w-[calc(100%-36px)] items-center gap-1.5 rounded-pill border border-border-subtle bg-glass-hud pr-1 pl-3 max-[760px]:right-3 max-[760px]:max-w-[calc(100%-24px)]"
+      className="canvas-search-bar ui-surface-hud pointer-events-auto absolute right-[18px] z-[75] flex h-9 w-[320px] max-w-[calc(100%-36px)] items-center gap-1 rounded-pill border border-border-subtle bg-glass-hud pr-1 pl-2.5 max-[760px]:right-3 max-[760px]:max-w-[calc(100%-24px)]"
       style={{ top }}
       role="search"
       aria-label={messages.canvasSearchBarAriaLabel()}
@@ -95,8 +137,15 @@ export function CanvasSearchBar(): ReactElement | null {
         autoComplete="off"
         spellCheck={false}
         onChange={(event) => context.setQuery(event.target.value)}
-        onCompositionStart={() => context.setComposing(true)}
-        onCompositionEnd={() => context.setComposing(false)}
+        onKeyDown={handleInputKeyDown}
+        onCompositionStart={() => {
+          composingRef.current = true;
+          context.setComposing(true);
+        }}
+        onCompositionEnd={() => {
+          composingRef.current = false;
+          context.setComposing(false);
+        }}
       />
       {hasQuery ? (
         <span
@@ -106,8 +155,34 @@ export function CanvasSearchBar(): ReactElement | null {
           {countText}
         </span>
       ) : null}
+      <TooltipHint label={messages.canvasSearchPreviousTitle()} side="bottom" sideOffset={8}>
+        <button
+          className={navBtnClass}
+          type="button"
+          data-testid="canvas-search-prev"
+          aria-label={messages.canvasSearchPreviousAriaLabel()}
+          disabled={navigationDisabled}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => stepFromButton("prev")}
+        >
+          <ChevronUp size={14} aria-hidden="true" />
+        </button>
+      </TooltipHint>
+      <TooltipHint label={messages.canvasSearchNextTitle()} side="bottom" sideOffset={8}>
+        <button
+          className={navBtnClass}
+          type="button"
+          data-testid="canvas-search-next"
+          aria-label={messages.canvasSearchNextAriaLabel()}
+          disabled={navigationDisabled}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => stepFromButton("next")}
+        >
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      </TooltipHint>
       <button
-        className="grid size-[26px] flex-none cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]"
+        className={navBtnClass}
         type="button"
         data-testid="canvas-search-close"
         aria-label={messages.canvasSearchCloseAriaLabel()}

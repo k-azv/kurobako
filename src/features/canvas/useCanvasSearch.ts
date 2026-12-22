@@ -6,6 +6,7 @@ import {
   computeCanvasSearchSnapshot,
   reconcileCanvasSearchSelection,
   resolveCanvasNodeBounds,
+  stepCanvasSearchMatch,
   type CanvasSearchCandidate,
   type CanvasSearchMatch,
 } from "./canvasSearch";
@@ -192,6 +193,18 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
     [flow, store],
   );
 
+  const stepMatch = useCallback(
+    (direction: "next" | "prev") => {
+      const current = store.getState();
+      if (!current.open) return;
+      const targetNodeID = stepCanvasSearchMatch(current.matches, current.activeNodeID, direction);
+      if (!targetNodeID) return;
+      store.setState({ activeNodeID: targetNodeID, locatedNodeID: targetNodeID });
+      centerAndSelectRef.current(targetNodeID, { openConfig: false, interpolate: "linear" });
+    },
+    [store],
+  );
+
   const closeSearch = useCallback(() => {
     const current = store.getState();
     if (!current.open) return;
@@ -238,8 +251,8 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
   }, [flow, nodes, store]);
 
   const context = useMemo<CanvasSearchContextValue>(
-    () => ({ store, openSearch, closeSearch, setQuery, setComposing }),
-    [closeSearch, openSearch, setComposing, setQuery, store],
+    () => ({ store, openSearch, closeSearch, setQuery, stepMatch, setComposing }),
+    [closeSearch, openSearch, setComposing, setQuery, stepMatch, store],
   );
 
   return { context, openSearch, closeSearch, searchComposingRef };

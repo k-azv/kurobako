@@ -11452,6 +11452,70 @@ func (msgs Messages) CanvasSearchCloseAriaLabel() string {
 	return Catalog.Format(msgs.locale, "canvasSearchCloseAriaLabel", nil)
 }
 
+// CanvasSearchPreviousAriaLabel says "Previous match (Shift+Enter)"
+// in the language the app shows.
+//
+// Accessible label for the canvas node search button that jumps to the
+// previous match with its shortcut.
+func CanvasSearchPreviousAriaLabel() string { return In(i18n.Locale()).CanvasSearchPreviousAriaLabel() }
+
+// CanvasSearchPreviousAriaLabel says "Previous match (Shift+Enter)"
+// in the language of msgs.
+//
+// Accessible label for the canvas node search button that jumps to the
+// previous match with its shortcut.
+func (msgs Messages) CanvasSearchPreviousAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasSearchPreviousAriaLabel", nil)
+}
+
+// CanvasSearchPreviousTitle says "Previous (Shift+Enter)"
+// in the language the app shows.
+//
+// Tooltip title for the canvas node search previous match button with its
+// shortcut.
+func CanvasSearchPreviousTitle() string { return In(i18n.Locale()).CanvasSearchPreviousTitle() }
+
+// CanvasSearchPreviousTitle says "Previous (Shift+Enter)"
+// in the language of msgs.
+//
+// Tooltip title for the canvas node search previous match button with its
+// shortcut.
+func (msgs Messages) CanvasSearchPreviousTitle() string {
+	return Catalog.Format(msgs.locale, "canvasSearchPreviousTitle", nil)
+}
+
+// CanvasSearchNextAriaLabel says "Next match (Enter)"
+// in the language the app shows.
+//
+// Accessible label for the canvas node search button that jumps to the next
+// match with its shortcut.
+func CanvasSearchNextAriaLabel() string { return In(i18n.Locale()).CanvasSearchNextAriaLabel() }
+
+// CanvasSearchNextAriaLabel says "Next match (Enter)"
+// in the language of msgs.
+//
+// Accessible label for the canvas node search button that jumps to the next
+// match with its shortcut.
+func (msgs Messages) CanvasSearchNextAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasSearchNextAriaLabel", nil)
+}
+
+// CanvasSearchNextTitle says "Next (Enter)"
+// in the language the app shows.
+//
+// Tooltip title for the canvas node search next match button with its
+// shortcut.
+func CanvasSearchNextTitle() string { return In(i18n.Locale()).CanvasSearchNextTitle() }
+
+// CanvasSearchNextTitle says "Next (Enter)"
+// in the language of msgs.
+//
+// Tooltip title for the canvas node search next match button with its
+// shortcut.
+func (msgs Messages) CanvasSearchNextTitle() string {
+	return Catalog.Format(msgs.locale, "canvasSearchNextTitle", nil)
+}
+
 // CanvasSearchStatusNoMatches says "No matching nodes"
 // in the language the app shows.
 //

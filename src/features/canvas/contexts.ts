@@ -91,6 +91,7 @@ export interface CanvasSearchContextValue {
   openSearch: () => void;
   closeSearch: () => void;
   setQuery: (query: string) => void;
+  stepMatch: (direction: "next" | "prev") => void;
   setComposing: (composing: boolean) => void;
 }
 
@@ -99,6 +100,7 @@ export const CanvasSearchContext = createContext<CanvasSearchContextValue>({
   openSearch: () => {},
   closeSearch: () => {},
   setQuery: () => {},
+  stepMatch: () => {},
   setComposing: () => {},
 });
 

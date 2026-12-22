@@ -140,6 +140,22 @@ export function reconcileCanvasSearchSelection(
   return { activeNodeID: nextMatches[nextIndex]!.nodeID, locatedNodeID: null };
 }
 
+export function stepCanvasSearchMatch(
+  matches: readonly CanvasSearchMatch[],
+  activeNodeID: string | null,
+  direction: "next" | "prev",
+): string | null {
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0]!.nodeID;
+  const index =
+    activeNodeID === null ? -1 : matches.findIndex((match) => match.nodeID === activeNodeID);
+  if (index < 0) {
+    return direction === "next" ? matches[0]!.nodeID : matches[matches.length - 1]!.nodeID;
+  }
+  const delta = direction === "next" ? 1 : -1;
+  return matches[(index + delta + matches.length) % matches.length]!.nodeID;
+}
+
 export function resolveCanvasNodeBounds(
   nodeID: string,
   flow: Pick<FlowInstance, "getInternalNode" | "getNode"> | null,

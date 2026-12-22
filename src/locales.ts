@@ -4420,6 +4420,30 @@ export interface Messages {
    */
   canvasSearchCloseAriaLabel(): string;
   /**
+   * Accessible label for the canvas node search button that jumps to the previous match with its shortcut.
+   *
+   * `Previous match (Shift+Enter)`
+   */
+  canvasSearchPreviousAriaLabel(): string;
+  /**
+   * Tooltip title for the canvas node search previous match button with its shortcut.
+   *
+   * `Previous (Shift+Enter)`
+   */
+  canvasSearchPreviousTitle(): string;
+  /**
+   * Accessible label for the canvas node search button that jumps to the next match with its shortcut.
+   *
+   * `Next match (Enter)`
+   */
+  canvasSearchNextAriaLabel(): string;
+  /**
+   * Tooltip title for the canvas node search next match button with its shortcut.
+   *
+   * `Next (Enter)`
+   */
+  canvasSearchNextTitle(): string;
+  /**
    * Screen reader status announced when the canvas node search query has no matches.
    *
    * `No matching nodes`
@@ -8213,6 +8237,10 @@ const catalog = createCatalog<Messages>({
     "canvasSearchInputAriaLabel": [],
     "canvasSearchInputPlaceholder": [],
     "canvasSearchCloseAriaLabel": [],
+    "canvasSearchPreviousAriaLabel": [],
+    "canvasSearchPreviousTitle": [],
+    "canvasSearchNextAriaLabel": [],
+    "canvasSearchNextTitle": [],
     "canvasSearchStatusNoMatches": [],
     "canvasSearchStatusMatches": ["current", "total"],
     "canvasSelectionNodeCount": ["count"],
@@ -9460,6 +9488,10 @@ const catalog = createCatalog<Messages>({
       "canvasSearchInputAriaLabel": "Search node names",
       "canvasSearchInputPlaceholder": "Search node names",
       "canvasSearchCloseAriaLabel": "Close search",
+      "canvasSearchPreviousAriaLabel": "Previous match (Shift+Enter)",
+      "canvasSearchPreviousTitle": "Previous (Shift+Enter)",
+      "canvasSearchNextAriaLabel": "Next match (Enter)",
+      "canvasSearchNextTitle": "Next (Enter)",
       "canvasSearchStatusNoMatches": "No matching nodes",
       "canvasSearchStatusMatches": "{current} of {total} matching nodes",
       "canvasSelectionNodeCount": "{count, plural, one {# node} other {# nodes}}",
@@ -10706,6 +10738,10 @@ const catalog = createCatalog<Messages>({
       "canvasSearchInputAriaLabel": "搜索节点名称",
       "canvasSearchInputPlaceholder": "搜索节点名称",
       "canvasSearchCloseAriaLabel": "关闭搜索",
+      "canvasSearchPreviousAriaLabel": "上一个匹配 (Shift+Enter)",
+      "canvasSearchPreviousTitle": "上一个 (Shift+Enter)",
+      "canvasSearchNextAriaLabel": "下一个匹配 (Enter)",
+      "canvasSearchNextTitle": "下一个 (Enter)",
       "canvasSearchStatusNoMatches": "没有匹配的节点",
       "canvasSearchStatusMatches": "第 {current} 个，共 {total} 个匹配节点",
       "canvasSelectionNodeCount": "{count, plural, other {# 个节点}}",

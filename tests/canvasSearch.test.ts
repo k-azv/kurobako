@@ -4,6 +4,7 @@ import {
   findNameMatchRanges,
   reconcileCanvasSearchSelection,
   resolveCanvasNodeBounds,
+  stepCanvasSearchMatch,
   type CanvasSearchCandidate,
 } from "@/features/canvas/canvasSearch";
 import type { FlowInstance } from "@/features/canvas/projectAssetPlacement";
@@ -132,6 +133,70 @@ describe("canvas search selection reconciliation", () => {
       activeNodeID: "a",
       locatedNodeID: null,
     });
+  });
+
+  test("keeps the same active node when spatial reordering moves its index", () => {
+    const before = computeCanvasSearchSnapshot(
+      [
+        candidate("a", "Shot", 0, 0),
+        candidate("b", "Shot", 400, 0),
+        candidate("c", "Shot", 800, 400),
+      ],
+      "shot",
+    );
+    expect(before.matches.map((match) => match.nodeID)).toEqual(["a", "b", "c"]);
+    const reordered = computeCanvasSearchSnapshot(
+      [
+        candidate("a", "Shot", 0, 0),
+        candidate("b", "Shot", 400, 800),
+        candidate("c", "Shot", 800, 400),
+      ],
+      "shot",
+    );
+    expect(reordered.matches.map((match) => match.nodeID)).toEqual(["a", "c", "b"]);
+    expect(
+      reconcileCanvasSearchSelection(reordered.matches, before.matches, "b", "b"),
+    ).toEqual({ activeNodeID: "b", locatedNodeID: "b" });
+    const removed = computeCanvasSearchSnapshot(
+      [candidate("a", "Shot", 0, 0), candidate("c", "Shot", 800, 400)],
+      "shot",
+    );
+    expect(
+      reconcileCanvasSearchSelection(removed.matches, reordered.matches, "b", "b"),
+    ).toEqual({ activeNodeID: "c", locatedNodeID: null });
+  });
+});
+
+describe("stepCanvasSearchMatch", () => {
+  const matches = (...ids: string[]) => ids.map((nodeID) => ({ nodeID, ranges: [] }));
+
+  test("returns null for an empty match list", () => {
+    expect(stepCanvasSearchMatch([], null, "next")).toBeNull();
+    expect(stepCanvasSearchMatch([], "a", "prev")).toBeNull();
+  });
+
+  test("returns the same node for a single result so it can recenter after panning", () => {
+    expect(stepCanvasSearchMatch(matches("only"), "only", "next")).toBe("only");
+    expect(stepCanvasSearchMatch(matches("only"), "only", "prev")).toBe("only");
+    expect(stepCanvasSearchMatch(matches("only"), null, "next")).toBe("only");
+  });
+
+  test("cycles forward and backward with wrap-around across multiple matches", () => {
+    const list = matches("a", "b", "c");
+    expect(stepCanvasSearchMatch(list, "a", "next")).toBe("b");
+    expect(stepCanvasSearchMatch(list, "b", "next")).toBe("c");
+    expect(stepCanvasSearchMatch(list, "c", "next")).toBe("a");
+    expect(stepCanvasSearchMatch(list, "a", "prev")).toBe("c");
+    expect(stepCanvasSearchMatch(list, "c", "prev")).toBe("b");
+    expect(stepCanvasSearchMatch(list, "b", "prev")).toBe("a");
+  });
+
+  test("enters from the start on next and from the end on prev when active node is missing", () => {
+    const list = matches("a", "b", "c");
+    expect(stepCanvasSearchMatch(list, null, "next")).toBe("a");
+    expect(stepCanvasSearchMatch(list, null, "prev")).toBe("c");
+    expect(stepCanvasSearchMatch(list, "gone", "next")).toBe("a");
+    expect(stepCanvasSearchMatch(list, "gone", "prev")).toBe("c");
   });
 });
 

@@ -135,6 +135,7 @@ describe("canvas chrome bilingual rendering", () => {
           openSearch: noop,
           closeSearch: noop,
           setQuery: noop,
+          stepMatch: noop,
           setComposing: noop,
         }}
       >
@@ -145,6 +146,10 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(search.byTestID("canvas-search-input"), "aria-label", "Search node names");
     expectAttr(search.byTestID("canvas-search-input"), "placeholder", "Search node names");
     expectAttr(search.byTestID("canvas-search-close"), "aria-label", "Close search");
+    expectAttr(search.byTestID("canvas-search-prev"), "aria-label", "Previous match (Shift+Enter)");
+    expectAttr(search.byTestID("canvas-search-next"), "aria-label", "Next match (Enter)");
+    expect(search.byTestID<HTMLButtonElement>("canvas-search-prev").disabled).toBe(false);
+    expect(search.byTestID<HTMLButtonElement>("canvas-search-next").disabled).toBe(false);
     expectText(search.byTestID("canvas-search-count"), "1 / 1");
     expectText(search.byTestID("canvas-search-status"), "1 of 1 matching nodes");
 
@@ -153,6 +158,8 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(search.byTestID("canvas-search-input"), "aria-label", "搜索节点名称");
     expectAttr(search.byTestID("canvas-search-input"), "placeholder", "搜索节点名称");
     expectAttr(search.byTestID("canvas-search-close"), "aria-label", "关闭搜索");
+    expectAttr(search.byTestID("canvas-search-prev"), "aria-label", "上一个匹配 (Shift+Enter)");
+    expectAttr(search.byTestID("canvas-search-next"), "aria-label", "下一个匹配 (Enter)");
     expectText(search.byTestID("canvas-search-status"), "第 1 个，共 1 个匹配节点");
 
     await act(async () => {
@@ -166,6 +173,8 @@ describe("canvas chrome bilingual rendering", () => {
     });
     expectText(search.byTestID("canvas-search-count"), "0 / 0");
     expectText(search.byTestID("canvas-search-status"), "没有匹配的节点");
+    expect(search.byTestID<HTMLButtonElement>("canvas-search-prev").disabled).toBe(true);
+    expect(search.byTestID<HTMLButtonElement>("canvas-search-next").disabled).toBe(true);
     await switchLocale("en");
     expectText(search.byTestID("canvas-search-count"), "0 / 0");
     expectText(search.byTestID("canvas-search-status"), "No matching nodes");

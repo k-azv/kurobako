@@ -3814,6 +3814,22 @@
   "@canvasSearchCloseAriaLabel": {
     "description": "Accessible label for closing the floating canvas node search bar."
   },
+  "canvasSearchPreviousAriaLabel": "Previous match (Shift+Enter)",
+  "@canvasSearchPreviousAriaLabel": {
+    "description": "Accessible label for the canvas node search button that jumps to the previous match with its shortcut."
+  },
+  "canvasSearchPreviousTitle": "Previous (Shift+Enter)",
+  "@canvasSearchPreviousTitle": {
+    "description": "Tooltip title for the canvas node search previous match button with its shortcut."
+  },
+  "canvasSearchNextAriaLabel": "Next match (Enter)",
+  "@canvasSearchNextAriaLabel": {
+    "description": "Accessible label for the canvas node search button that jumps to the next match with its shortcut."
+  },
+  "canvasSearchNextTitle": "Next (Enter)",
+  "@canvasSearchNextTitle": {
+    "description": "Tooltip title for the canvas node search next match button with its shortcut."
+  },
   "canvasSearchStatusNoMatches": "No matching nodes",
   "@canvasSearchStatusNoMatches": {
     "description": "Screen reader status announced when the canvas node search query has no matches."
