@@ -15,7 +15,7 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import { api, type CanvasNode, type NodeVersion } from "@/api/client";
+import { api, type CanvasNode, type NodeLayout, type NodeVersion } from "@/api/client";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
@@ -75,7 +75,7 @@ import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
 import { decideCanvasCaptureShortcut, decideCanvasToolShortcut } from "./canvasShortcuts";
 import {
   canvasStore,
-  createPositionSaver,
+  createCanvasLayoutSaver,
   createTextSaver,
   useCanvasStore,
   type CanvasProjectSyncHandle,
@@ -502,14 +502,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [bumpTextRevision, dismissNodeLengthHint, isTaskLocked, queue],
   );
 
-  const positionSaver = useMemo(
+  const layoutSaver = useMemo(
     () =>
-      createPositionSaver({
+      createCanvasLayoutSaver({
         projectID,
         queue,
         dragSessions,
-        onApplySavedPositions: (positions) => {
-          syncHandleRef.current?.applySavedPositions(positions);
+        onApplySavedLayouts: (layouts) => {
+          syncHandleRef.current?.applySavedLayouts(layouts);
         },
         onError: setPositionError,
       }),
@@ -528,7 +528,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       },
       invalidateCleanTextBody: (nodeID) => textSaver.invalidateCleanTextBody(nodeID),
       discardTextState: (nodeID) => textSaver.discardTextState(nodeID),
-      discardPosition: (nodeID) => positionSaver.discardPosition(nodeID),
+      discardNode: (nodeID) => layoutSaver.discardNode(nodeID),
       onNodeDeleted: (nodeID) => {
         audioDrawerHeights.current.delete(nodeID);
         discardFailedEntityWrite(nodeID);
@@ -544,12 +544,16 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       sync.dispose();
       if (syncHandleRef.current === sync) syncHandleRef.current = null;
     };
-  }, [closeMatchingNodeUI, positionSaver, projectID, pruneNodeUI, queue, textSaver]);
+  }, [closeMatchingNodeUI, layoutSaver, projectID, pruneNodeUI, queue, textSaver]);
 
   useEffect(() => () => canvasStore.getState().reset(), [projectID]);
 
   const reloadCanvas = useCallback(async (changedNodeID?: string): Promise<void> => {
     await syncHandleRef.current?.reload(changedNodeID);
+  }, []);
+
+  const applySavedLayouts = useCallback((layouts: readonly NodeLayout[]) => {
+    syncHandleRef.current?.applySavedLayouts(layouts);
   }, []);
 
   const run = useCallback(
@@ -567,11 +571,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     textEditorRef.current?.flushPendingComposition();
     await Promise.all([
       textSaver.flushAllText(),
-      positionSaver.flushPendingPositions(),
+      layoutSaver.flushPendingLayouts(),
       flushAllEntityWriters(),
     ]);
     await queue.waitTail();
-  }, [positionSaver, queue, textSaver]);
+  }, [layoutSaver, queue, textSaver]);
 
   useEffect(() => canvasStore.getState().registerPreUndoFlush(flushAllPending), [flushAllPending]);
 
@@ -579,6 +583,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     projectID,
     queue,
     reloadCanvas,
+    applySavedLayouts,
     showNotice,
     setError,
     dismissNodeLengthHint,
@@ -1211,8 +1216,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           setConfigurationAnchorPending={setConfigurationAnchorPending}
           dragSessions={dragSessions}
           setDragging={setDragging}
-          commitMovedPositions={positionSaver.commitMovedPositions}
-          retryFailedPositions={positionSaver.retryFailedPositions}
+          commitMovedPositions={layoutSaver.commitMovedPositions}
+          retryFailedPositions={layoutSaver.retryFailedLayouts}
           detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
           retryDetachedPromptSaves={retryDetachedPromptSaves}
           discardDetachedPromptSaves={discardDetachedPromptSaves}

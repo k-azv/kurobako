@@ -6,7 +6,11 @@ import {
   createAppQueryClient,
   queryKeys,
 } from "@/api/queries";
-import { createCanvasStore, createPositionSaver, createTextSaver } from "@/features/canvas/canvasStore";
+import {
+  createCanvasLayoutSaver,
+  createCanvasStore,
+  createTextSaver,
+} from "@/features/canvas/canvasStore";
 import { effectiveCanvasToolMode } from "@/features/canvas/canvasToolMode";
 import { SerialQueue } from "@/lib/asyncQueue";
 import { makeCanvasNode, makeProject, makeTaskSummary } from "./helpers/factories";
@@ -45,11 +49,14 @@ describe("canvasStore", () => {
     expect(store.getState().nodes).toBe(nodesBeforeStale);
     expect(store.getState().nodes[0]?.data.name).toBe("版本 5");
 
-    // applyPositions 同样遵循单调去重
-    expect(store.getState().applyPositions([{ id: "node-1", x: 999, y: 999, z_index: 9 }], 4)).toBe(
-      false,
-    );
+    // applyLayouts 同样遵循单调去重
+    expect(
+      store
+        .getState()
+        .applyLayouts([{ id: "node-1", x: 999, y: 999, width: 400, height: 225, z_index: 9 }], 4),
+    ).toBe(false);
     expect(store.getState().nodes[0]?.position).toEqual({ x: 50, y: 60 });
+    expect(store.getState().nodes[0]?.data.layoutWidth).toBe(224);
 
     // 同版本或更高版本允许应用
     const newer = makeCanvasSnapshot("project-a", [
@@ -248,40 +255,61 @@ describe("canvasStore", () => {
     const staticBeforeDrag = store.getState().nodes[1];
 
     // 拖动过程纯局部更新：仅变更被拖动节点，静止节点保持引用不变，后端记录不被篡改
-    store.getState().setActiveDragPositions({ "node-drag": { x: 145, y: 185, zIndex: 10 } });
+    store.getState().setActiveLayoutOverlays({ "node-drag": { x: 145, y: 185, zIndex: 10 } });
     expect(store.getState().nodes[0]?.position).toEqual({ x: 145, y: 185 });
     expect(store.getState().nodes[0]?.zIndex).toBe(10);
     expect(store.getState().nodes[1]).toBe(staticBeforeDrag);
     expect(store.getState().records[0]?.x).toBe(100);
 
-    // 拖拽期间收到服务端位置或快照刷新，被拖拽节点不得回弹
-    store.getState().applyPositions(
+    // 拖拽期间收到服务端布局或快照刷新，被拖拽节点不得回弹
+    store.getState().applyLayouts(
       [
-        { id: "node-drag", x: 110, y: 110, z_index: 1 },
-        { id: "node-static", x: 320, y: 140, z_index: 2 },
+        { id: "node-drag", x: 110, y: 110, width: 300, height: 168.75, z_index: 1 },
+        { id: "node-static", x: 320, y: 140, width: 224, height: 126, z_index: 2 },
       ],
       2,
     );
     expect(store.getState().nodes[0]?.position).toEqual({ x: 145, y: 185 });
     expect(store.getState().nodes[1]?.position).toEqual({ x: 320, y: 140 });
     expect(store.getState().records[0]?.x).toBe(110);
+    expect(store.getState().records[0]?.width).toBe(300);
 
-    // 结束拖拽后释放局部坐标，节点平滑对齐最新服务端记录
-    store.getState().clearActiveDragPositions(["node-drag"]);
-    expect(store.getState().activeDragPositions["node-drag"]).toBeUndefined();
+    // 结束拖拽后释放局部覆盖层，节点平滑对齐最新服务端记录（含新尺寸）
+    store.getState().clearActiveLayoutOverlays(["node-drag"]);
+    expect(store.getState().activeLayoutOverlays["node-drag"]).toBeUndefined();
     expect(store.getState().nodes[0]?.position).toEqual({ x: 110, y: 110 });
+    expect(store.getState().nodes[0]?.data.layoutWidth).toBe(300);
 
-    // applyFlowNodeChanges 在拖拽帧仅更新局部瞬态坐标与 dragging 标记，保持静止节点引用
+    // 纯尺寸变更（x, y 不变）必须替换变更节点及其 data 引用，同时保持未变更节点引用稳定
+    const nodeBeforeResize = store.getState().nodes[0];
+    const dataBeforeResize = nodeBeforeResize?.data;
+    const staticBeforeResize = store.getState().nodes[1];
+    store.getState().applyLayouts(
+      [{ id: "node-drag", x: 110, y: 110, width: 420, height: 236.25, z_index: 1 }],
+      3,
+    );
+    expect(store.getState().nodes[0]).not.toBe(nodeBeforeResize);
+    expect(store.getState().nodes[0]?.data).not.toBe(dataBeforeResize);
+    expect(store.getState().nodes[0]?.data.layoutWidth).toBe(420);
+    expect(store.getState().nodes[0]?.data.layoutHeight).toBe(236.25);
+    expect(store.getState().nodes[1]).toBe(staticBeforeResize);
+
+    // applyFlowNodeChanges 在拖拽帧仅更新局部瞬态坐标与 dragging 标记，保持静止节点引用与既有尺寸覆盖
     const staticBeforeFlowDrag = store.getState().nodes[1];
+    store.getState().setActiveLayoutOverlays({
+      "node-drag": { x: 110, y: 110, width: 450, height: 253.125 },
+    });
     store.getState().applyFlowNodeChanges(
       [{ id: "node-drag", type: "position", dragging: true, position: { x: 260, y: 310 } }],
       new Map([["node-drag", 12]]),
     );
     expect(store.getState().nodes[0]?.position).toEqual({ x: 260, y: 310 });
     expect(store.getState().nodes[0]?.dragging).toBe(true);
-    expect(store.getState().activeDragPositions["node-drag"]).toEqual({
+    expect(store.getState().activeLayoutOverlays["node-drag"]).toEqual({
       x: 260,
       y: 310,
+      width: 450,
+      height: 253.125,
       zIndex: 12,
     });
     expect(store.getState().nodes[1]).toBe(staticBeforeFlowDrag);
@@ -353,12 +381,12 @@ describe("canvasStore", () => {
       },
       invalidateCleanTextBody: () => {},
       discardTextState: () => {},
-      discardPosition: () => {},
+      discardNode: () => {},
       onNodeDeleted: () => {},
       pruneNodeUI: () => {},
-      fetchPositions: async (_projectID, nodeIDs) => {
+      fetchLayouts: async (_projectID, nodeIDs) => {
         layoutEvents.push([nodeIDs, hub.getLastRevision()]);
-        return nodeIDs.map((id) => ({ id, x: 100, y: 200, z_index: 2 }));
+        return nodeIDs.map((id) => ({ id, x: 100, y: 200, width: 224, height: 126, z_index: 2 }));
       },
       fetchCanvas: async (projectID) => {
         canvasEvents.push(`canvas:${hub.getLastRevision()}`);
@@ -478,7 +506,7 @@ describe("canvasStore", () => {
       },
       invalidateCleanTextBody: (id) => invalidated.push(id),
       discardTextState: (id) => discardedText.push(id),
-      discardPosition: () => {},
+      discardNode: () => {},
       onNodeDeleted: (id) => deleted.push(id),
       pruneNodeUI: (live) => pruned.push(live),
       fetchCanvas: async (pid) => {
@@ -486,9 +514,9 @@ describe("canvasStore", () => {
         if (failLoad) throw new Error("offline");
         return makeCanvasSnapshot(pid, nodes);
       },
-      fetchPositions: async (pid, ids) => {
+      fetchLayouts: async (pid, ids) => {
         fetchedPositions.push([pid, ids]);
-        return [{ id: "node-a", x: 120, y: 240, z_index: 9 }];
+        return [{ id: "node-a", x: 120, y: 240, width: 320, height: 180, z_index: 9 }];
       },
       subscribe: hub.subscribe,
     });
@@ -506,7 +534,7 @@ describe("canvasStore", () => {
     expect(nextZ).toBe(5);
     expect([...pruned[0]!]).toEqual(["node-a", "node-b"]);
 
-    // canvas-layout 仅调用 GetCanvasPositions 而不整图重读
+    // canvas-layout 仅调用 GetCanvasLayouts 而不整图重读，且更新完整几何字段
     fetchedCanvas.length = 0;
     hubChannel.emit?.({
       resource: "canvas-layout",
@@ -518,7 +546,11 @@ describe("canvasStore", () => {
     await queue.waitTail();
     expect(fetchedPositions).toEqual([["project-a", ["node-a"]]]);
     expect(fetchedCanvas).toEqual([]);
-    expect(store.getState().nodes[0]).toMatchObject({ position: { x: 120, y: 240 }, zIndex: 9 });
+    expect(store.getState().nodes[0]).toMatchObject({
+      position: { x: 120, y: 240 },
+      zIndex: 9,
+      data: { layoutWidth: 320, layoutHeight: 180 },
+    });
     expect(nextZ).toBe(10);
 
     // 节点删除事件清理文本与 UI，并触发画布重读
@@ -559,7 +591,7 @@ describe("canvasStore", () => {
       { id: "node-a", type: "position", dragging: true, position: { x: 99, y: 88 } },
     ]);
     expect(store.getState().nodeProjection).toBe(projectionBeforeDrag);
-    store.getState().clearActiveDragPositions(["node-a"]);
+    store.getState().clearActiveLayoutOverlays(["node-a"]);
 
     let nextZ = 3;
     const fetchedPositions: Array<string[]> = [];
@@ -573,15 +605,15 @@ describe("canvasStore", () => {
       },
       invalidateCleanTextBody: () => {},
       discardTextState: () => {},
-      discardPosition: () => {},
+      discardNode: () => {},
       onNodeDeleted: () => {},
       pruneNodeUI: () => {},
-      fetchPositions: async (_pid, ids) => {
+      fetchLayouts: async (_pid, ids) => {
         fetchedPositions.push(ids);
         return ids.map((id) =>
           id === "node-a"
-            ? { id, x: 120, y: 120, z_index: 5 }
-            : { id, x: 220, y: 220, z_index: 6 },
+            ? { id, x: 120, y: 120, width: 224, height: 126, z_index: 5 }
+            : { id, x: 220, y: 220, width: 224, height: 126, z_index: 6 },
         );
       },
       fetchCanvas: async (pid) => {
@@ -607,7 +639,11 @@ describe("canvasStore", () => {
     expect(store.getState().nodes.find((node) => node.id === "node-a")?.position).toEqual({ x: 120, y: 120 });
 
     // 2) node-a 的更旧布局 r11 被按节点拒绝
-    expect(store.getState().applyPositions([{ id: "node-a", x: 1, y: 1, z_index: 1 }], 11)).toBe(false);
+    expect(
+      store
+        .getState()
+        .applyLayouts([{ id: "node-a", x: 1, y: 1, width: 224, height: 126, z_index: 1 }], 11),
+    ).toBe(false);
 
     // 3) 迟到的 node-b r11 布局变更仍然正常应用
     hubChannel.emit?.({
@@ -652,7 +688,7 @@ describe("canvasStore", () => {
       setNextZIndex: () => {},
       invalidateCleanTextBody: () => {},
       discardTextState: (id) => discardedText.push(id),
-      discardPosition: (id) => discardedPos.push(id),
+      discardNode: (id) => discardedPos.push(id),
       onNodeDeleted: () => {},
       pruneNodeUI: () => prunedCalls.push(1),
       fetchCanvas: async () => makeCanvasSnapshot("project-a", []),
@@ -749,16 +785,44 @@ describe("canvasStore", () => {
     }
   });
 
-  test("createPositionSaver 在存在 failedPositions 时阻止 flushPendingPositions 静默成功", async () => {
+  test("createCanvasLayoutSaver 严格按 FIFO 保序提交缩放与移动并在失败时暂停队列不吞并独立撤销步", async () => {
+    const store = createCanvasStore();
     const queue = new SerialQueue();
-    let shouldFail = true;
-    const savedCalls: number[] = [];
+    const calls: string[] = [];
+    let failFirstResize = true;
+    const baseNode = makeCanvasNode({
+      node: { id: "node-1", type: "image" },
+      x: 100,
+      y: 100,
+      width: 224,
+      height: 126,
+      z_index: 1,
+    });
+    const otherNode = makeCanvasNode({
+      node: { id: "node-2", type: "image" },
+      x: 400,
+      y: 100,
+      width: 224,
+      height: 126,
+      z_index: 2,
+    });
+    store.getState().applySnapshot(makeCanvasSnapshot("project-a", [baseNode, otherNode]), 1);
+
     const globals = Object.assign(globalThis, {
       mygo: {
-        call: async (method: string) => {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Projects.UpdateNodeLayout") {
+            const layout = args[1] as { id: string; width: number };
+            calls.push(`resize:${layout.id}:${layout.width}`);
+            if (failFirstResize) {
+              failFirstResize = false;
+              throw new Error("layout disk error");
+            }
+            return undefined;
+          }
           if (method === "Projects.UpdateNodePositions") {
-            savedCalls.push(1);
-            if (shouldFail) throw new Error("position disk error");
+            const positions = args[1] as Array<{ id: string; x: number }>;
+            calls.push(`move:${positions.map((p) => `${p.id}@${p.x}`).join(",")}`);
             return undefined;
           }
           throw new Error(`unexpected ${method}`);
@@ -768,25 +832,60 @@ describe("canvasStore", () => {
     });
 
     try {
-      const saver = createPositionSaver({
+      const errors: string[] = [];
+      const saver = createCanvasLayoutSaver({
         projectID: "project-a",
         queue,
-        dragSessions: { current: new Map() },
-        onApplySavedPositions: () => {},
-        onError: () => {},
+        store,
+        onApplySavedLayouts: (layouts) => {
+          store.getState().applyLayouts(layouts);
+        },
+        onError: (msg) => errors.push(msg),
       });
 
+      // 1) 第一次缩放失败：留在队首暂停队列
       await expect(
-        saver.commitMovedPositions([{ id: "node-1", x: 100, y: 200, z_index: 2 }]),
-      ).rejects.toThrow("position disk error");
+        saver.commitResizedLayout({ id: "node-1", x: 100, y: 100, width: 320, height: 180 }),
+      ).rejects.toThrow("layout disk error");
 
-      // pendingPositions 已清空，但 failedPositions 非空，flushPendingPositions 不得静默放行
-      await expect(saver.flushPendingPositions()).rejects.toThrow("position disk error");
-      expect(savedCalls.length).toBe(2);
+      // 2) 失败期间继续缩放与移动：绝不越过失败队首抢先写库，也绝不合并覆盖前次缩放，且视觉覆盖层连续反映最新态
+      await saver.commitResizedLayout({ id: "node-1", x: 100, y: 100, width: 480, height: 270 });
+      await saver.commitMovedPositions([
+        { id: "node-1", x: 180, y: 140, z_index: 5 },
+        { id: "node-2", x: 480, y: 140, z_index: 6 },
+      ]);
+      expect(calls).toEqual(["resize:node-1:320"]);
+      expect(store.getState().nodes[0]?.position).toEqual({ x: 180, y: 140 });
+      expect(store.getState().nodes[0]?.data.layoutWidth).toBe(480);
+      expect(store.getState().nodes[0]?.zIndex).toBe(5);
 
-      shouldFail = false;
-      await saver.flushPendingPositions();
-      expect(savedCalls.length).toBe(3);
+      // 3) 冲刷/重试：严格按 resize(320) -> resize(480) -> move(180) 顺序落盘并清空覆盖层
+      await saver.flushPendingLayouts();
+      expect(calls).toEqual([
+        "resize:node-1:320",
+        "resize:node-1:320",
+        "resize:node-1:480",
+        "move:node-1@180,node-2@480",
+      ]);
+      expect(store.getState().activeLayoutOverlays["node-1"]).toBeUndefined();
+      expect(store.getState().records[0]?.width).toBe(480);
+      expect(store.getState().records[0]?.x).toBe(180);
+      expect(store.getState().records[0]?.z_index).toBe(5);
+      expect(errors.at(-1)).toBe("");
+
+      // 4) discardNode 从批量移动项中过滤已删节点并丢弃该节点的缩放项
+      failFirstResize = true;
+      await expect(
+        saver.commitResizedLayout({ id: "node-1", x: 180, y: 140, width: 520, height: 292.5 }),
+      ).rejects.toThrow("layout disk error");
+      await saver.commitMovedPositions([
+        { id: "node-1", x: 200, y: 160, z_index: 7 },
+        { id: "node-2", x: 500, y: 160, z_index: 8 },
+      ]);
+      calls.length = 0;
+      saver.discardNode("node-1");
+      await saver.flushPendingLayouts();
+      expect(calls).toEqual(["move:node-2@500"]);
     } finally {
       Reflect.deleteProperty(globals, "mygo");
     }

@@ -1,5 +1,5 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
-import { api, type UndoResult } from "@/api/client";
+import { api, type NodeLayout, type UndoResult } from "@/api/client";
 import type { CanvasNoticeTarget } from "@/components/shared/workspaceContracts";
 import type { SerialQueue } from "@/lib/asyncQueue";
 import { isMissingUndoAssetError } from "@/lib/errorMessages";
@@ -12,6 +12,7 @@ export interface UseProjectHistoryOptions {
   projectID: string;
   queue: SerialQueue;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
+  applySavedLayouts: (layouts: readonly NodeLayout[]) => void;
   showNotice: (text: string, target?: CanvasNoticeTarget) => void;
   setError: Dispatch<SetStateAction<string>>;
   dismissNodeLengthHint: (nodeID: string) => void;
@@ -23,7 +24,15 @@ export interface ProjectHistoryActions {
 }
 
 export function useProjectHistory(options: UseProjectHistoryOptions): ProjectHistoryActions {
-  const { projectID, queue, reloadCanvas, showNotice, setError, dismissNodeLengthHint } = options;
+  const {
+    projectID,
+    queue,
+    reloadCanvas,
+    applySavedLayouts,
+    showNotice,
+    setError,
+    dismissNodeLengthHint,
+  } = options;
 
   const executeHistory = useCallback(
     async (direction: HistoryDirection): Promise<boolean> => {
@@ -67,7 +76,15 @@ export function useProjectHistory(options: UseProjectHistoryOptions): ProjectHis
         if (result.kind === "text_body" && targetNodeID) {
           dismissNodeLengthHint(targetNodeID);
         }
-        await reloadCanvas(targetNodeID || undefined);
+        const hasLocalTarget =
+          Boolean(targetNodeID) &&
+          canvasStore.getState().records.some((record) => record.node.id === targetNodeID);
+        if (result.kind === "resize_node" && hasLocalTarget) {
+          const layouts = await api.projects.getCanvasLayouts(projectID, [targetNodeID]);
+          applySavedLayouts(layouts);
+        } else {
+          await reloadCanvas(targetNodeID || undefined);
+        }
         const liveTarget = targetNodeID
           ? canvasStore.getState().records.find((record) => record.node.id === targetNodeID)
           : undefined;
@@ -83,7 +100,7 @@ export function useProjectHistory(options: UseProjectHistoryOptions): ProjectHis
         return true;
       });
     },
-    [dismissNodeLengthHint, projectID, queue, reloadCanvas, setError, showNotice],
+    [applySavedLayouts, dismissNodeLengthHint, projectID, queue, reloadCanvas, setError, showNotice],
   );
 
   const undo = useCallback(() => executeHistory("undo"), [executeHistory]);

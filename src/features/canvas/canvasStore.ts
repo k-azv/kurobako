@@ -13,6 +13,8 @@ import {
   type CanvasNode,
   type MediaPreview,
   type Node,
+  type NodeLayout,
+  type NodeLayoutUpdate,
   type Position,
   type Project,
   type TaskSummary,
@@ -32,9 +34,11 @@ import { activeMessages } from "@/lib/i18n";
 import type { CanvasToolMode } from "./canvasToolMode";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
-interface ActiveDragPosition {
+export interface ActiveLayoutOverlay {
   readonly x: number;
   readonly y: number;
+  readonly width?: number;
+  readonly height?: number;
   readonly zIndex?: number;
 }
 
@@ -53,17 +57,17 @@ interface CanvasProjectSyncOptions {
   setNextZIndex: (next: number) => void;
   invalidateCleanTextBody: (nodeID: string) => void;
   discardTextState: (nodeID: string) => void;
-  discardPosition: (nodeID: string) => void;
+  discardNode: (nodeID: string) => void;
   onNodeDeleted: (nodeID: string) => void;
   pruneNodeUI: (liveNodeIDs: ReadonlySet<string>) => void;
   fetchCanvas?: (projectID: string) => Promise<Canvas>;
-  fetchPositions?: (projectID: string, nodeIDs: string[]) => Promise<Position[]>;
+  fetchLayouts?: (projectID: string, nodeIDs: string[]) => Promise<NodeLayout[]>;
   subscribe?: (listener: ResourceChangeListener) => () => void;
 }
 
 export interface CanvasProjectSyncHandle {
   reload: (changedNodeID?: string, revision?: number) => Promise<void>;
-  applySavedPositions: (positions: readonly Position[], revision?: number) => void;
+  applySavedLayouts: (layouts: readonly NodeLayout[], revision?: number) => void;
   enqueueInitialLoad: () => void;
   dispose: () => void;
 }
@@ -76,14 +80,14 @@ export interface CanvasStoreState {
   readonly nodeProjection: CanvasNodeProjectionMap;
   readonly lastRevision: number;
   readonly readState: CanvasReadState;
-  readonly activeDragPositions: Readonly<Record<string, ActiveDragPosition>>;
+  readonly activeLayoutOverlays: Readonly<Record<string, ActiveLayoutOverlay>>;
   readonly taskView: CanvasTaskView;
   readonly toolMode: CanvasToolMode;
   readonly spacePanActive: boolean;
   setToolMode: (mode: CanvasToolMode) => void;
   setSpacePanActive: (active: boolean) => void;
   applySnapshot: (snapshot: Canvas, revision?: number, changedNodeID?: string) => boolean;
-  applyPositions: (positions: readonly Position[], revision?: number) => boolean;
+  applyLayouts: (layouts: readonly NodeLayout[], revision?: number) => boolean;
   applyTaskView: (taskView: CanvasTaskView) => void;
   applyFlowNodeChanges: (
     changes: NodeChange<CanvasFlowNode>[],
@@ -96,8 +100,11 @@ export interface CanvasStoreState {
   updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   updateNodeRecord: (node: Node) => void;
   setReadState: (next: CanvasReadState) => void;
-  setActiveDragPositions: (updates: Readonly<Record<string, ActiveDragPosition>>) => void;
-  clearActiveDragPositions: (nodeIDs?: readonly string[]) => void;
+  setActiveLayoutOverlays: (
+    updates: Readonly<Record<string, ActiveLayoutOverlay>>,
+    replace?: boolean,
+  ) => void;
+  clearActiveLayoutOverlays: (nodeIDs?: readonly string[]) => void;
   registerPreUndoFlush: (flush: PreUndoFlushCallback) => () => void;
   flushBeforeUndo: () => Promise<void>;
   startProjectSync: (options: CanvasProjectSyncOptions) => CanvasProjectSyncHandle;
@@ -180,7 +187,7 @@ function reconcileEdges(records: readonly CanvasNode[], currentEdges: readonly E
 function reconcileNodes(
   records: readonly CanvasNode[],
   currentNodes: readonly CanvasFlowNode[],
-  activeDragPositions: Readonly<Record<string, ActiveDragPosition>>,
+  activeLayoutOverlays: Readonly<Record<string, ActiveLayoutOverlay>>,
   taskView: CanvasTaskView,
   changedNodeID?: string,
 ): CanvasFlowNode[] {
@@ -189,10 +196,12 @@ function reconcileNodes(
 
   for (const record of records) {
     const existing = existingByID.get(record.node.id);
-    const drag = activeDragPositions[record.node.id];
-    const nextX = drag ? drag.x : record.x;
-    const nextY = drag ? drag.y : record.y;
-    const nextZIndex = drag?.zIndex ?? record.z_index;
+    const overlay = activeLayoutOverlays[record.node.id];
+    const nextX = overlay ? overlay.x : record.x;
+    const nextY = overlay ? overlay.y : record.y;
+    const nextZIndex = overlay?.zIndex ?? record.z_index;
+    const nextLayoutWidth = overlay?.width ?? record.width;
+    const nextLayoutHeight = overlay?.height ?? record.height;
     const nextType = record.node.type as NodeKind;
     const nextMedia = record.node.media ?? null;
     const nextRevision =
@@ -206,6 +215,8 @@ function reconcileNodes(
       existing.data.name === record.node.name &&
       existing.data.currentAssetID === record.node.current_asset_id &&
       sameMediaPreview(existing.data.media, nextMedia) &&
+      existing.data.layoutWidth === nextLayoutWidth &&
+      existing.data.layoutHeight === nextLayoutHeight &&
       existing.data.versionCount === record.node.version_count &&
       existing.data.selectedVersionID === record.node.selected_version_id &&
       existing.data.revision === nextRevision &&
@@ -240,6 +251,8 @@ function reconcileNodes(
             name: record.node.name,
             currentAssetID: record.node.current_asset_id,
             media: nextMedia,
+            layoutWidth: nextLayoutWidth,
+            layoutHeight: nextLayoutHeight,
             versionCount: record.node.version_count,
             selectedVersionID: record.node.selected_version_id,
             revision: nextRevision,
@@ -256,15 +269,15 @@ function reconcileNodes(
     : nextNodes;
 }
 
-function pruneActiveDragPositions(
-  current: Readonly<Record<string, ActiveDragPosition>>,
+function pruneActiveLayoutOverlays(
+  current: Readonly<Record<string, ActiveLayoutOverlay>>,
   liveNodeIDs: ReadonlySet<string>,
-): Readonly<Record<string, ActiveDragPosition>> {
+): Readonly<Record<string, ActiveLayoutOverlay>> {
   let pruned = false;
-  const next: Record<string, ActiveDragPosition> = {};
-  for (const [nodeID, position] of Object.entries(current)) {
+  const next: Record<string, ActiveLayoutOverlay> = {};
+  for (const [nodeID, overlay] of Object.entries(current)) {
     if (liveNodeIDs.has(nodeID)) {
-      next[nodeID] = position;
+      next[nodeID] = overlay;
     } else {
       pruned = true;
     }
@@ -309,7 +322,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
     nodeProjection: emptyNodeProjection,
     lastRevision: 0,
     readState: "loading",
-    activeDragPositions: {},
+    activeLayoutOverlays: {},
     taskView: emptyTaskView,
     toolMode: "select",
     spacePanActive: false,
@@ -343,9 +356,9 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
           if (!liveNodeIDs.has(nodeID)) nodeLayoutRevisions.delete(nodeID);
         }
       }
-      const nextDragPositions = switchedProject
+      const nextOverlays = switchedProject
         ? {}
-        : pruneActiveDragPositions(state.activeDragPositions, liveNodeIDs);
+        : pruneActiveLayoutOverlays(state.activeLayoutOverlays, liveNodeIDs);
       const nextProject =
         !switchedProject && sameProject(state.project, snapshot.project)
           ? state.project
@@ -353,7 +366,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       const nextNodes = reconcileNodes(
         snapshot.nodes,
         baseNodes,
-        nextDragPositions,
+        nextOverlays,
         state.taskView,
         changedNodeID,
       );
@@ -372,66 +385,77 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         edges: nextEdges,
         nodeProjection: nextProjection,
         lastRevision: nextRevision,
-        activeDragPositions: nextDragPositions,
+        activeLayoutOverlays: nextOverlays,
       });
       return true;
     },
 
-    applyPositions(positions, revision): boolean {
+    applyLayouts(layouts, revision): boolean {
       const state = get();
-      if (positions.length === 0) {
+      if (layouts.length === 0) {
         return !isStaleRevision(revision, state.lastRevision);
       }
 
-      const positionsByID = new Map<string, Position>();
-      for (const position of positions) {
+      const layoutsByID = new Map<string, NodeLayout>();
+      for (const layout of layouts) {
         const floorRevision = Math.max(
           state.lastRevision,
-          nodeLayoutRevisions.get(position.id) ?? 0,
+          nodeLayoutRevisions.get(layout.id) ?? 0,
         );
         if (isStaleRevision(revision, floorRevision)) continue;
-        positionsByID.set(position.id, position);
-        if (revision !== undefined && revision > (nodeLayoutRevisions.get(position.id) ?? 0)) {
-          nodeLayoutRevisions.set(position.id, revision);
+        layoutsByID.set(layout.id, layout);
+        if (revision !== undefined && revision > (nodeLayoutRevisions.get(layout.id) ?? 0)) {
+          nodeLayoutRevisions.set(layout.id, revision);
         }
       }
-      if (positionsByID.size === 0) {
+      if (layoutsByID.size === 0) {
         return false;
       }
 
       let recordsChanged = false;
       const nextRecords = state.records.map((record) => {
-        const position = positionsByID.get(record.node.id);
+        const layout = layoutsByID.get(record.node.id);
         if (
-          !position ||
-          (record.x === position.x &&
-            record.y === position.y &&
-            record.z_index === position.z_index)
+          !layout ||
+          (record.x === layout.x &&
+            record.y === layout.y &&
+            record.width === layout.width &&
+            record.height === layout.height &&
+            record.z_index === layout.z_index)
         ) {
           return record;
         }
         recordsChanged = true;
-        return { ...record, x: position.x, y: position.y, z_index: position.z_index };
+        return {
+          ...record,
+          x: layout.x,
+          y: layout.y,
+          width: layout.width,
+          height: layout.height,
+          z_index: layout.z_index,
+        };
       });
 
       let nodesChanged = false;
       const nextNodes = state.nodes.map((node) => {
-        const position = positionsByID.get(node.id);
-        if (!position || state.activeDragPositions[node.id]) {
+        const layout = layoutsByID.get(node.id);
+        if (!layout || state.activeLayoutOverlays[node.id]) {
           return node;
         }
-        if (
-          node.position.x === position.x &&
-          node.position.y === position.y &&
-          node.zIndex === position.z_index
-        ) {
+        const positionUnchanged = node.position.x === layout.x && node.position.y === layout.y;
+        const sizeUnchanged =
+          node.data.layoutWidth === layout.width && node.data.layoutHeight === layout.height;
+        if (positionUnchanged && node.zIndex === layout.z_index && sizeUnchanged) {
           return node;
         }
         nodesChanged = true;
         return {
           ...node,
-          position: { x: position.x, y: position.y },
-          zIndex: position.z_index,
+          position: positionUnchanged ? node.position : { x: layout.x, y: layout.y },
+          zIndex: layout.z_index,
+          data: sizeUnchanged
+            ? node.data
+            : { ...node.data, layoutWidth: layout.width, layoutHeight: layout.height },
         };
       });
 
@@ -449,7 +473,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       const nextNodes = reconcileNodes(
         state.records,
         state.nodes,
-        state.activeDragPositions,
+        state.activeLayoutOverlays,
         taskView,
       );
       set({ taskView, nodes: nextNodes });
@@ -459,12 +483,11 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       if (changes.length === 0) return;
       const state = get();
       const nextNodes = applyNodeChanges(changes, state.nodes);
-      let nextDragPositions: Record<string, ActiveDragPosition> | null = null;
+      let nextOverlays: Record<string, ActiveLayoutOverlay> | null = null;
       for (const change of changes) {
         if (change.type !== "position" || !change.dragging || !change.position) continue;
-        const zIndex =
-          promotedZIndex?.get(change.id) ?? state.activeDragPositions[change.id]?.zIndex;
-        const current = (nextDragPositions ?? state.activeDragPositions)[change.id];
+        const current = (nextOverlays ?? state.activeLayoutOverlays)[change.id];
+        const zIndex = promotedZIndex?.get(change.id) ?? current?.zIndex;
         if (
           current &&
           current.x === change.position.x &&
@@ -473,19 +496,20 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         ) {
           continue;
         }
-        if (!nextDragPositions) {
-          nextDragPositions = { ...state.activeDragPositions };
+        if (!nextOverlays) {
+          nextOverlays = { ...state.activeLayoutOverlays };
         }
-        nextDragPositions[change.id] = {
+        nextOverlays[change.id] = {
+          ...(current ?? {}),
           x: change.position.x,
           y: change.position.y,
           ...(zIndex !== undefined ? { zIndex } : {}),
         };
       }
-      if (nextNodes === state.nodes && !nextDragPositions) return;
+      if (nextNodes === state.nodes && !nextOverlays) return;
       set({
         nodes: nextNodes,
-        ...(nextDragPositions ? { activeDragPositions: nextDragPositions } : {}),
+        ...(nextOverlays ? { activeLayoutOverlays: nextOverlays } : {}),
       });
     },
 
@@ -580,86 +604,74 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       set({ readState: next });
     },
 
-    setActiveDragPositions(updates): void {
+    setActiveLayoutOverlays(updates, replace = false): void {
       const entries = Object.entries(updates);
       if (entries.length === 0) return;
 
       const state = get();
-      const nextDragPositions: Record<string, ActiveDragPosition> = {
-        ...state.activeDragPositions,
+      const nextOverlays: Record<string, ActiveLayoutOverlay> = {
+        ...state.activeLayoutOverlays,
       };
-      let dragChanged = false;
-      for (const [nodeID, nextPosition] of entries) {
-        const current = state.activeDragPositions[nodeID];
+      let overlayChanged = false;
+      for (const [nodeID, nextOverlay] of entries) {
+        const current = state.activeLayoutOverlays[nodeID];
+        const merged: ActiveLayoutOverlay = replace
+          ? nextOverlay
+          : {
+              ...(current ?? {}),
+              x: nextOverlay.x,
+              y: nextOverlay.y,
+              ...(nextOverlay.width !== undefined ? { width: nextOverlay.width } : {}),
+              ...(nextOverlay.height !== undefined ? { height: nextOverlay.height } : {}),
+              ...(nextOverlay.zIndex !== undefined ? { zIndex: nextOverlay.zIndex } : {}),
+            };
         if (
           current &&
-          current.x === nextPosition.x &&
-          current.y === nextPosition.y &&
-          current.zIndex === nextPosition.zIndex
+          current.x === merged.x &&
+          current.y === merged.y &&
+          current.width === merged.width &&
+          current.height === merged.height &&
+          current.zIndex === merged.zIndex
         ) {
           continue;
         }
-        dragChanged = true;
-        nextDragPositions[nodeID] = nextPosition;
+        overlayChanged = true;
+        nextOverlays[nodeID] = merged;
       }
-      if (!dragChanged) return;
+      if (!overlayChanged) return;
 
-      let nodesChanged = false;
-      const nextNodes = state.nodes.map((node) => {
-        const drag = updates[node.id];
-        if (!drag) return node;
-        const nextZIndex = drag.zIndex ?? node.zIndex;
-        if (
-          node.position.x === drag.x &&
-          node.position.y === drag.y &&
-          node.zIndex === nextZIndex
-        ) {
-          return node;
-        }
-        nodesChanged = true;
-        return {
-          ...node,
-          position: { x: drag.x, y: drag.y },
-          zIndex: nextZIndex,
-        };
-      });
-
+      const nextNodes = reconcileNodes(state.records, state.nodes, nextOverlays, state.taskView);
       set({
-        activeDragPositions: nextDragPositions,
-        nodes: nodesChanged ? nextNodes : state.nodes,
+        activeLayoutOverlays: nextOverlays,
+        nodes: nextNodes,
       });
     },
 
-    clearActiveDragPositions(nodeIDs): void {
+    clearActiveLayoutOverlays(nodeIDs): void {
       const state = get();
-      const existingKeys = Object.keys(state.activeDragPositions);
+      const existingKeys = Object.keys(state.activeLayoutOverlays);
       if (existingKeys.length === 0) return;
 
-      let nextDragPositions: Record<string, ActiveDragPosition>;
+      let nextOverlays: Record<string, ActiveLayoutOverlay>;
       if (!nodeIDs) {
-        nextDragPositions = {};
+        nextOverlays = {};
       } else {
         const removalSet = new Set(nodeIDs);
         let removed = false;
-        nextDragPositions = {};
-        for (const [nodeID, position] of Object.entries(state.activeDragPositions)) {
+        nextOverlays = {};
+        for (const [nodeID, overlay] of Object.entries(state.activeLayoutOverlays)) {
           if (removalSet.has(nodeID)) {
             removed = true;
           } else {
-            nextDragPositions[nodeID] = position;
+            nextOverlays[nodeID] = overlay;
           }
         }
         if (!removed) return;
       }
 
-      const nextNodes = reconcileNodes(
-        state.records,
-        state.nodes,
-        nextDragPositions,
-        state.taskView,
-      );
+      const nextNodes = reconcileNodes(state.records, state.nodes, nextOverlays, state.taskView);
       set({
-        activeDragPositions: nextDragPositions,
+        activeLayoutOverlays: nextOverlays,
         nodes: nextNodes,
       });
     },
@@ -690,15 +702,15 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       activeEpoch = epoch;
       const isCurrent = () => activeEpoch === epoch;
       const fetchCanvas = options.fetchCanvas ?? api.projects.getCanvas;
-      const fetchPositions = options.fetchPositions ?? api.projects.getCanvasPositions;
+      const fetchLayouts = options.fetchLayouts ?? api.projects.getCanvasLayouts;
       const subscribe = options.subscribe ?? subscribeResourceChanges;
 
-      const applySavedPositions = (positions: readonly Position[], revision?: number) => {
-        if (!positions.length) return;
-        const accepted = get().applyPositions(positions, revision);
+      const applySavedLayouts = (layouts: readonly NodeLayout[], revision?: number) => {
+        if (!layouts.length) return;
+        const accepted = get().applyLayouts(layouts, revision);
         if (!accepted) return;
         options.setNextZIndex(
-          Math.max(options.getNextZIndex(), ...positions.map(({ z_index }) => z_index + 1)),
+          Math.max(options.getNextZIndex(), ...layouts.map(({ z_index }) => z_index + 1)),
         );
       };
 
@@ -714,7 +726,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         for (const record of previousRecords) {
           if (liveNodeIDs.has(record.node.id)) continue;
           options.discardTextState(record.node.id);
-          options.discardPosition(record.node.id);
+          options.discardNode(record.node.id);
         }
         options.setNextZIndex(
           Math.max(options.getNextZIndex(), ...snapshot.nodes.map((record) => record.z_index + 1)),
@@ -741,8 +753,8 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
           if (freshNodeIDs.length === 0) return;
           void options.queue.enqueue(async () => {
             if (!isCurrent()) return;
-            const positions = await fetchPositions(options.projectID, freshNodeIDs);
-            if (isCurrent()) applySavedPositions(positions, change.revision || undefined);
+            const layouts = await fetchLayouts(options.projectID, freshNodeIDs);
+            if (isCurrent()) applySavedLayouts(layouts, change.revision || undefined);
           });
           return;
         }
@@ -798,7 +810,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         unsubscribe();
       };
 
-      return { reload, applySavedPositions, enqueueInitialLoad, dispose };
+      return { reload, applySavedLayouts, enqueueInitialLoad, dispose };
     },
 
     reset(): void {
@@ -813,7 +825,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         nodeProjection: emptyNodeProjection,
         lastRevision: 0,
         readState: "loading",
-        activeDragPositions: {},
+        activeLayoutOverlays: {},
         taskView: emptyTaskView,
         toolMode: "select",
         spacePanActive: false,
@@ -1005,76 +1017,159 @@ export function createTextSaver(options: {
   };
 }
 
-export interface CanvasPositionSaver {
+export interface CanvasLayoutSaver {
   commitMovedPositions: (positions: Position[]) => Promise<void>;
-  retryFailedPositions: () => Promise<void>;
-  discardPosition: (nodeID: string) => void;
-  flushPendingPositions: () => Promise<void>;
+  commitResizedLayout: (layout: NodeLayoutUpdate) => Promise<void>;
+  retryFailedLayouts: () => Promise<void>;
+  discardNode: (nodeID: string) => void;
+  flushPendingLayouts: () => Promise<void>;
+  syncOverlays: (nodeIDs?: readonly string[]) => void;
+  getEffectiveLayout: (nodeID: string) => NodeLayoutUpdate | null;
 }
 
-export function createPositionSaver(options: {
+type LayoutCommitItem =
+  | { readonly kind: "move"; readonly positions: Position[] }
+  | { readonly kind: "resize"; readonly layout: NodeLayoutUpdate };
+
+function commitItemNodeIDs(item: LayoutCommitItem): string[] {
+  return item.kind === "move" ? item.positions.map((position) => position.id) : [item.layout.id];
+}
+
+export function createCanvasLayoutSaver(options: {
   projectID: string;
   queue: SerialQueue;
-  dragSessions: RefObject<Map<string, DragSession>>;
-  onApplySavedPositions: (positions: readonly Position[]) => void;
+  store?: StoreApi<CanvasStoreState>;
+  dragSessions?: RefObject<Map<string, DragSession>>;
+  getActiveGestureOverlay?: (nodeID: string) => ActiveLayoutOverlay | undefined;
+  onApplySavedLayouts: (layouts: readonly NodeLayout[]) => void;
   onError: (message: string) => void;
-}): CanvasPositionSaver {
-  const { projectID, queue, dragSessions, onApplySavedPositions, onError } = options;
-  const pendingPositions = new Map<string, Position>();
-  const failedPositions = new Map<string, Position>();
+}): CanvasLayoutSaver {
+  const {
+    projectID,
+    queue,
+    store = canvasStore,
+    dragSessions,
+    getActiveGestureOverlay,
+    onApplySavedLayouts,
+    onError,
+  } = options;
+  // 按手势完成顺序严格 FIFO 排队，绝不合并覆盖同一节点的连续操作或让后续手势越过失败队首
+  const items: LayoutCommitItem[] = [];
+  let failedCause: unknown = null;
 
   const isActivelyDragged = (nodeID: string): boolean => {
+    if (!dragSessions) return false;
     for (const session of dragSessions.current.values()) {
       if (session.promoted.has(nodeID)) return true;
     }
     return false;
   };
 
-  const syncStoreDragOverlay = (positions: readonly Position[]) => {
-    const updates: Record<string, ActiveDragPosition> = {};
-    for (const position of positions) {
-      updates[position.id] = { x: position.x, y: position.y, zIndex: position.z_index };
+  const queuedOverlayForNode = (nodeID: string): ActiveLayoutOverlay | undefined => {
+    let overlay: ActiveLayoutOverlay | undefined;
+    for (const item of items) {
+      if (item.kind === "move") {
+        const match = item.positions.find((position) => position.id === nodeID);
+        if (!match) continue;
+        overlay = {
+          ...(overlay ?? {}),
+          x: match.x,
+          y: match.y,
+          zIndex: match.z_index,
+        };
+      } else if (item.layout.id === nodeID) {
+        overlay = {
+          ...(overlay ?? {}),
+          x: item.layout.x,
+          y: item.layout.y,
+          width: item.layout.width,
+          height: item.layout.height,
+        };
+      }
     }
-    canvasStore.getState().setActiveDragPositions(updates);
+    return overlay;
   };
 
-  const flushBatch = async (includeFailed: boolean): Promise<void> => {
-    if (!includeFailed && pendingPositions.size === 0) return;
-    await queue.enqueue(async () => {
-      // 显式 flush/重试须在队列内等待在途批次结算后复查 failedPositions，避免存在未落盘坐标时误放行退出或撤销
-      if (includeFailed && failedPositions.size > 0) {
-        const retryBatch: Position[] = [];
-        for (const [nodeID, position] of failedPositions) {
-          if (!pendingPositions.has(nodeID)) {
-            pendingPositions.set(nodeID, position);
-            retryBatch.push(position);
-          }
-        }
-        if (retryBatch.length > 0) syncStoreDragOverlay(retryBatch);
+  const syncOverlays = (nodeIDs?: readonly string[]) => {
+    const state = store.getState();
+    const candidates = new Set<string>(nodeIDs ?? []);
+    if (!nodeIDs) {
+      for (const id of Object.keys(state.activeLayoutOverlays)) candidates.add(id);
+      for (const item of items) {
+        for (const id of commitItemNodeIDs(item)) candidates.add(id);
       }
-      while (pendingPositions.size > 0) {
-        const batch = Array.from(pendingPositions.values());
-        const committedSnapshot = new Map(batch.map((position) => [position.id, position]));
+    }
+    const updates: Record<string, ActiveLayoutOverlay> = {};
+    const clearIDs: string[] = [];
+    for (const nodeID of candidates) {
+      const queued = queuedOverlayForNode(nodeID);
+      const gesture = getActiveGestureOverlay?.(nodeID);
+      if (gesture) {
+        updates[nodeID] = { ...(queued ?? {}), ...gesture };
+      } else if (queued) {
+        updates[nodeID] = queued;
+      } else if (!isActivelyDragged(nodeID)) {
+        clearIDs.push(nodeID);
+      }
+    }
+    if (clearIDs.length > 0) state.clearActiveLayoutOverlays(clearIDs);
+    if (Object.keys(updates).length > 0) state.setActiveLayoutOverlays(updates, true);
+  };
+
+  const commitItemToRecords = (item: LayoutCommitItem) => {
+    const currentRecords = store.getState().records;
+    if (item.kind === "move") {
+      const byID = new Map(currentRecords.map((record) => [record.node.id, record]));
+      const saved: NodeLayout[] = [];
+      for (const position of item.positions) {
+        const record = byID.get(position.id);
+        if (!record) continue;
+        saved.push({
+          id: position.id,
+          x: position.x,
+          y: position.y,
+          width: record.width,
+          height: record.height,
+          z_index: position.z_index,
+        });
+      }
+      if (saved.length > 0) onApplySavedLayouts(saved);
+      return;
+    }
+    const record = currentRecords.find((candidate) => candidate.node.id === item.layout.id);
+    if (!record) return;
+    onApplySavedLayouts([{ ...item.layout, z_index: record.z_index }]);
+  };
+
+  const flushQueue = async (includeFailed: boolean): Promise<void> => {
+    if (items.length === 0) return;
+    if (!includeFailed && failedCause !== null) return;
+    await queue.enqueue(async () => {
+      if (includeFailed && failedCause !== null) {
+        failedCause = null;
+      }
+      while (items.length > 0 && failedCause === null) {
+        const head = items[0]!;
+        const affectedIDs = commitItemNodeIDs(head);
         try {
-          await api.projects.updateNodePositions(projectID, batch);
-        } catch (cause) {
-          for (const position of batch) {
-            failedPositions.set(position.id, position);
-            if (pendingPositions.get(position.id) === position)
-              pendingPositions.delete(position.id);
+          if (head.kind === "move") {
+            await api.projects.updateNodePositions(projectID, head.positions);
+          } else {
+            await api.projects.updateNodeLayout(projectID, head.layout);
           }
+        } catch (cause) {
+          failedCause = cause;
           onError(translateLibraryError(cause, activeMessages().canvasMediaOperationFailed()));
           throw cause;
         }
-        const clearedIDs: string[] = [];
-        for (const [nodeID, saved] of committedSnapshot) {
-          if (pendingPositions.get(nodeID) === saved) pendingPositions.delete(nodeID);
-          failedPositions.delete(nodeID);
-          if (!pendingPositions.has(nodeID) && !isActivelyDragged(nodeID)) clearedIDs.push(nodeID);
+        if (items[0] === head) {
+          items.shift();
         }
-        onApplySavedPositions(batch);
-        if (clearedIDs.length) canvasStore.getState().clearActiveDragPositions(clearedIDs);
-        if (failedPositions.size === 0) onError("");
+        commitItemToRecords(head);
+        syncOverlays(affectedIDs);
+        if (failedCause === null) {
+          onError("");
+        }
       }
     }, false);
   };
@@ -1082,23 +1177,55 @@ export function createPositionSaver(options: {
   return {
     commitMovedPositions: async (positions) => {
       if (!positions.length) return;
-      for (const position of positions) {
-        pendingPositions.set(position.id, position);
-        failedPositions.delete(position.id);
+      const cloned = positions.map((position) => ({ ...position }));
+      items.push({ kind: "move", positions: cloned });
+      syncOverlays(cloned.map((position) => position.id));
+      await flushQueue(false);
+    },
+    commitResizedLayout: async (layout) => {
+      const cloned = { ...layout };
+      items.push({ kind: "resize", layout: cloned });
+      syncOverlays([cloned.id]);
+      await flushQueue(false);
+    },
+    retryFailedLayouts: async () => {
+      if (items.length === 0 || failedCause === null) return;
+      await flushQueue(true);
+    },
+    discardNode: (nodeID) => {
+      const previousHead = items[0];
+      const nextItems: LayoutCommitItem[] = [];
+      for (const item of items) {
+        if (item.kind === "move") {
+          const remaining = item.positions.filter((position) => position.id !== nodeID);
+          if (remaining.length > 0) {
+            nextItems.push({ kind: "move", positions: remaining });
+          }
+        } else if (item.layout.id !== nodeID) {
+          nextItems.push(item);
+        }
       }
-      syncStoreDragOverlay(positions);
-      await flushBatch(false);
+      items.length = 0;
+      items.push(...nextItems);
+      if (failedCause !== null && (items.length === 0 || items[0] !== previousHead)) {
+        failedCause = null;
+        onError("");
+      }
+      syncOverlays([nodeID]);
     },
-    retryFailedPositions: async () => {
-      if (failedPositions.size === 0) return;
-      await flushBatch(true);
+    flushPendingLayouts: () => flushQueue(true),
+    syncOverlays,
+    getEffectiveLayout: (nodeID) => {
+      const record = store.getState().records.find((candidate) => candidate.node.id === nodeID);
+      if (!record) return null;
+      const queued = queuedOverlayForNode(nodeID);
+      return {
+        id: nodeID,
+        x: queued?.x ?? record.x,
+        y: queued?.y ?? record.y,
+        width: queued?.width ?? record.width,
+        height: queued?.height ?? record.height,
+      };
     },
-    discardPosition: (nodeID) => {
-      pendingPositions.delete(nodeID);
-      failedPositions.delete(nodeID);
-      canvasStore.getState().clearActiveDragPositions([nodeID]);
-      if (failedPositions.size === 0) onError("");
-    },
-    flushPendingPositions: () => flushBatch(true),
   };
 }

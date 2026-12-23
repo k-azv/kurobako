@@ -17,10 +17,12 @@ import { NodeNameControl } from "@/components/shared/NodeNameControl";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-interface CanvasNodeData extends Record<string, unknown> {
+export interface CanvasNodeData extends Record<string, unknown> {
   name: string;
   currentAssetID: string;
   media: MediaPreview | null;
+  layoutWidth: number;
+  layoutHeight: number;
   revision: number;
   versionCount: number;
   selectedVersionID: string;

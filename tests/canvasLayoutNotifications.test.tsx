@@ -48,7 +48,7 @@ test("open workspace and library only read positions for layout notifications", 
       id: project.id,
       layout: { node_ids: ["node"] },
     });
-    expect(calls).toEqual(["Projects.GetCanvasPositions"]);
+    expect(calls).toEqual(["Projects.GetCanvasLayouts"]);
 
     calls.length = 0;
     await publish({ resource: "project", kind: "canvas-updated", id: project.id });
