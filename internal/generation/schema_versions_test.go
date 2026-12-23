@@ -165,7 +165,13 @@ func TestRecentVersionRowQueries(t *testing.T) {
 			('other-v2','p2','other',NULL,2,'b2',20)`},
 	)
 
-	byNode, err := generation.ListProjectRecentVersionRows(ctx, store, "p1", 3)
+	empty, err := generation.ListProjectRecentVersionRows(ctx, store, "p1", nil, 3)
+	noErr(t, err)
+	if len(empty) != 0 {
+		t.Fatalf("empty candidate query = %#v, want empty", empty)
+	}
+
+	byNode, err := generation.ListProjectRecentVersionRows(ctx, store, "p1", []string{"n2", "n5", "n5", "other"}, 3)
 	noErr(t, err)
 	if len(byNode) != 2 {
 		t.Fatalf("project recent nodes = %#v, want only n2 and n5", byNode)

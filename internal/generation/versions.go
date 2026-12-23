@@ -43,35 +43,47 @@ func ListNodeVersionRows(ctx context.Context, store *platform.Store, nodeID stri
 	return versions, nil
 }
 
-func ListProjectRecentVersionRows(ctx context.Context, store *platform.Store, projectID string, limit int) (map[string][]VersionRow, error) {
+func ListProjectRecentVersionRows(ctx context.Context, store *platform.Store, projectID string, nodeIDs []string, limit int) (map[string][]VersionRow, error) {
 	if store == nil {
 		return nil, fmt.Errorf("generation: store is unavailable")
 	}
 	byNode := map[string][]VersionRow{}
-	if limit <= 0 {
+	uniqueIDs := uniqueUsageIDs(nodeIDs)
+	if limit <= 0 || len(uniqueIDs) == 0 {
 		return byNode, nil
 	}
-	rows, err := store.Query(ctx, `SELECT
-		id,project_id,node_id,task_id,version_number,output_asset_id,created_at
-		FROM (
-			SELECT
-				id,project_id,node_id,COALESCE(task_id,'') AS task_id,version_number,output_asset_id,created_at,
-				ROW_NUMBER() OVER (PARTITION BY node_id ORDER BY version_number DESC,created_at DESC) AS rn,
-				COUNT(*) OVER (PARTITION BY node_id) AS cnt
-			FROM generation_versions
-			WHERE project_id=?
-		)
-		WHERE cnt >= 2 AND rn <= ?
-		ORDER BY node_id ASC,version_number ASC,created_at ASC`, projectID, limit)
+	err := platform.EachIDBatch(uniqueIDs, func(batch []string) error {
+		args := make([]any, 0, len(batch)+2)
+		args = append(args, projectID)
+		for _, nodeID := range batch {
+			args = append(args, nodeID)
+		}
+		args = append(args, limit)
+		rows, err := store.Query(ctx, `SELECT
+			id,project_id,node_id,task_id,version_number,output_asset_id,created_at
+			FROM (
+				SELECT
+					id,project_id,node_id,COALESCE(task_id,'') AS task_id,version_number,output_asset_id,created_at,
+					ROW_NUMBER() OVER (PARTITION BY node_id ORDER BY version_number DESC,created_at DESC) AS rn
+				FROM generation_versions
+				WHERE project_id=? AND node_id IN (`+platform.SQLPlaceholders(len(batch))+`)
+			)
+			WHERE rn <= ?
+			ORDER BY node_id ASC,version_number ASC,created_at ASC`, args...)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			version, err := versionRowFromValues(row)
+			if err != nil {
+				return err
+			}
+			byNode[version.NodeID] = append(byNode[version.NodeID], version)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	for _, row := range rows.Values {
-		version, err := versionRowFromValues(row)
-		if err != nil {
-			return nil, err
-		}
-		byNode[version.NodeID] = append(byNode[version.NodeID], version)
 	}
 	return byNode, nil
 }

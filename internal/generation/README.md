@@ -109,6 +109,6 @@ H3 视频仅 `MiniMax-H3-Max` 声明 `prompt_expansion_mode` 并映射到出站 
 
 `CloneProjectVersionStatements` 为目标项目生成版本克隆语句与版本 ID 映射：重映射节点与产出素材，保留 `version_number` 与 `created_at` 且 `task_id` 写 `NULL`，不复制 `generation_tasks` 与 `generation_task_inputs`；缺少节点或产出素材映射时返回错误。该入口只构造语句，不执行写入或发布通知
 
-[versions.go](versions.go) 向 node 暴露版本行读取、计数、删除与恢复：`ListNodeVersionRows` 按版本号与创建时间升序，`GetNodeVersionRow` 限定节点，`ListNodeSucceededTaskIDs` 按 ID 升序返回节点 `status='succeeded'` 任务 ID 列表，计数与单行删除由 `CountNodeVersions`/`CountProjectNodeVersions`/`DeleteGenerationVersionStatement` 提供。`RestoreVersionStatements` 仅在任务存在、项目与节点一致且未被占用时保留任务关联，否则写 `NULL`；版本选取与 metadata 恢复由 [node](../node/README.md#生成版本历史与配置恢复) 维护
+[versions.go](versions.go) 向 node 暴露版本行读取、计数、删除与恢复：`ListNodeVersionRows` 按版本号与创建时间升序，`ListProjectRecentVersionRows` 按项目与调用方传入的候选节点 ID 分批执行 `ROW_NUMBER()` 窗口查询（不 JOIN `nodes` 表，跳过空 ID 并去重，无候选节点或 `limit <= 0` 时零查询），返回每节点最近至多 `limit` 条并按 `node_id`、`version_number`、`created_at` 升序分组，`ListNodeRecentVersionRows` 按目标节点倒序 `LIMIT` 读取最近至多 `limit` 条并反转为 `version_number` 与 `created_at` 升序，`GetNodeVersionRow` 限定节点，`ListNodeSucceededTaskIDs` 按 ID 升序返回节点 `status='succeeded'` 任务 ID 列表，计数与单行删除由 `CountNodeVersions`/`CountProjectNodeVersions`/`DeleteGenerationVersionStatement` 提供。`RestoreVersionStatements` 仅在任务存在、项目与节点一致且未被占用时保留任务关联，否则写 `NULL`；版本选取与 metadata 恢复由 [node](../node/README.md#生成版本历史与配置恢复) 维护
 
 验证：`CGO_ENABLED=0 go test ./internal/generation/...` 与 `CGO_ENABLED=1 go test -race ./internal/generation/...`

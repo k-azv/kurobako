@@ -210,16 +210,16 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	if err != nil {
 		return nil, err
 	}
-	hasPreviewCandidate := false
+	var previewNodeIDs []string
 	for index := range summaries {
 		summaries[index].VersionCount = versionCounts[summaries[index].ID]
-		if supportsVersionPreviews(summaries[index].Type, summaries[index].VersionCount) {
-			hasPreviewCandidate = true
+		if shouldAttachVersionPreviews(summaries[index].Type, summaries[index].VersionCount) {
+			previewNodeIDs = append(previewNodeIDs, summaries[index].ID)
 		}
 	}
 	var recentVersions map[string][]generation.VersionRow
-	if hasPreviewCandidate {
-		recentVersions, err = generation.ListProjectRecentVersionRows(ctx, service.store, projectID, maxNodeVersionPreviews)
+	if len(previewNodeIDs) > 0 {
+		recentVersions, err = generation.ListProjectRecentVersionRows(ctx, service.store, projectID, previewNodeIDs, maxNodeVersionPreviews)
 		if err != nil {
 			return nil, err
 		}
@@ -324,7 +324,7 @@ func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 		return Node{}, operationErr
 	}
 	var recentVersions map[string][]generation.VersionRow
-	if supportsVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
+	if shouldAttachVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
 		versionRows, versionErr := generation.ListNodeRecentVersionRows(ctx, service.store, id, maxNodeVersionPreviews)
 		if versionErr != nil {
 			return Node{}, versionErr
@@ -415,7 +415,7 @@ func (service *Service) SetNodeContentCaptured(ctx context.Context, id, aid stri
 
 const maxNodeVersionPreviews = 3
 
-func supportsVersionPreviews(nodeType string, versionCount int) bool {
+func shouldAttachVersionPreviews(nodeType string, versionCount int) bool {
 	return (nodeType == "image" || nodeType == "video") && versionCount >= 2
 }
 
@@ -441,7 +441,7 @@ func (service *Service) attachMediaPreviewsWithVersions(ctx context.Context, nod
 		for _, reference := range nodeRecord.NodeReferences {
 			collect(reference.CurrentAssetID)
 		}
-		if supportsVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
+		if shouldAttachVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
 			for _, version := range recentVersions[nodeRecord.ID] {
 				collect(version.OutputAssetID)
 			}
@@ -469,7 +469,7 @@ func (service *Service) attachMediaPreviewsWithVersions(ctx context.Context, nod
 				reference.SourceMedia = &preview
 			}
 		}
-		if !supportsVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
+		if !shouldAttachVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
 			continue
 		}
 		rows := recentVersions[nodeRecord.ID]
