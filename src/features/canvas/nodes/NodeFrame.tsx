@@ -1,7 +1,7 @@
 import { Handle, Position, useUpdateNodeInternals, type Node as FlowNode } from "@xyflow/react";
 import { useContext, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useStore } from "zustand";
-import type { MediaPreview, TaskSummary } from "@/api/client";
+import type { MediaPreview, NodeVersionPreview, TaskSummary } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import { taskNodeOverlayState, useTaskErrorMessage } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
@@ -30,6 +30,7 @@ interface CanvasNodeData extends Record<string, unknown> {
   revision: number;
   versionCount: number;
   selectedVersionID: string;
+  versionPreviews?: NodeVersionPreview[];
   taskLocked?: boolean;
   displayTask?: TaskSummary | null;
   latestTask?: TaskSummary | null;

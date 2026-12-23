@@ -6,6 +6,7 @@ import {
   type Node,
   type NodeConfig,
   type NodeVersion,
+  type NodeVersionPreview,
   type SelectVersionResult,
 } from "@/api/client";
 import { flushEntityWriter } from "@/api/useEntityWriter";
@@ -121,6 +122,11 @@ export interface CanvasVersionOperationsDeps {
   getNodeConfig?: (nodeID: string) => Promise<NodeConfig>;
   listNodeVersions?: (nodeID: string) => Promise<NodeVersion[]>;
   deleteGenerationVersion?: (nodeID: string, versionID: string) => Promise<NodeVersion[]>;
+  onSyncNodeVersions?: (
+    nodeID: string,
+    versionCount: number,
+    versionPreviews: NodeVersionPreview[] | undefined,
+  ) => void;
 }
 
 export function formatVersionApplyNotice(result: ApplyVersionConfigResult): string {
@@ -155,6 +161,28 @@ function buildVersionConfigReceipt(options: {
     ...(skipped ? { skipped } : {}),
     ...(undoCommandID ? { undoCommandID } : {}),
   };
+}
+
+function buildNodeVersionPreviews(
+  nodeType: string,
+  remaining: readonly NodeVersion[],
+): NodeVersionPreview[] | undefined {
+  if ((nodeType !== "image" && nodeType !== "video") || remaining.length < 2) {
+    return undefined;
+  }
+  return [...remaining]
+    .sort((left, right) => {
+      if (left.version_number !== right.version_number) {
+        return left.version_number - right.version_number;
+      }
+      return left.created_at - right.created_at;
+    })
+    .slice(-3)
+    .map((version) => ({
+      id: version.id,
+      version_number: version.version_number,
+      ...(version.media ? { media: version.media } : {}),
+    }));
 }
 
 function defaultFormatError(cause: unknown): string {
@@ -231,6 +259,10 @@ export function createCanvasVersionOperations(
   const deleteVersion =
     deps.deleteGenerationVersion ??
     ((id: string, versionID: string) => api.nodes.deleteGenerationVersion(id, versionID));
+  const syncNodeVersions =
+    deps.onSyncNodeVersions ??
+    ((id: string, versionCount: number, versionPreviews: NodeVersionPreview[] | undefined) =>
+      canvasStore.getState().syncNodeVersionSummary(id, versionCount, versionPreviews));
 
   const pendingReloadReceipts = new Map<string, ConfigApplicationReceipt>();
   const inFlightApplyNodes = new Set<string>();
@@ -661,6 +693,7 @@ export function createCanvasVersionOperations(
         throw new Error(formatError(cause));
       }
       const collapsed = remaining.length < 2;
+      syncNodeVersions(nodeID, remaining.length, buildNodeVersionPreviews(node.type, remaining));
       if (collapsed) {
         deps.onCollapseVersionUI(nodeID);
       }

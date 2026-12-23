@@ -15,6 +15,7 @@ import {
   type Node,
   type NodeLayout,
   type NodeLayoutUpdate,
+  type NodeVersionPreview,
   type Position,
   type Project,
   type TaskSummary,
@@ -99,6 +100,11 @@ export interface CanvasStoreState {
   clearSelectedEdges: () => void;
   updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   updateNodeRecord: (node: Node) => void;
+  syncNodeVersionSummary: (
+    nodeID: string,
+    versionCount: number,
+    versionPreviews: NodeVersionPreview[] | undefined,
+  ) => void;
   setReadState: (next: CanvasReadState) => void;
   setActiveLayoutOverlays: (
     updates: Readonly<Record<string, ActiveLayoutOverlay>>,
@@ -131,6 +137,27 @@ function sameMediaPreview(left: MediaPreview | null, right: MediaPreview | null)
     left.size_bytes === right.size_bytes &&
     left.has_metadata === right.has_metadata
   );
+}
+
+function sameVersionPreviews(
+  left: readonly NodeVersionPreview[] | undefined,
+  right: readonly NodeVersionPreview[] | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const leftItem = left[index]!;
+    const rightItem = right[index]!;
+    if (
+      leftItem.id !== rightItem.id ||
+      leftItem.version_number !== rightItem.version_number ||
+      !sameMediaPreview(leftItem.media ?? null, rightItem.media ?? null)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function sameProject(left: Project | null, right: Project): boolean {
@@ -204,6 +231,7 @@ function reconcileNodes(
     const nextLayoutHeight = overlay?.height ?? record.height;
     const nextType = record.node.type as NodeKind;
     const nextMedia = record.node.media ?? null;
+    const nextVersionPreviews = record.node.version_previews;
     const nextRevision =
       (existing?.data.revision ?? 0) + (changedNodeID === record.node.id ? 1 : 0);
     const nextTaskLocked = taskView.lockedNodeIDs.has(record.node.id);
@@ -219,6 +247,7 @@ function reconcileNodes(
       existing.data.layoutHeight === nextLayoutHeight &&
       existing.data.versionCount === record.node.version_count &&
       existing.data.selectedVersionID === record.node.selected_version_id &&
+      sameVersionPreviews(existing.data.versionPreviews, nextVersionPreviews) &&
       existing.data.revision === nextRevision &&
       Boolean(existing.data.taskLocked) === nextTaskLocked &&
       (existing.data.displayTask ?? null) === nextDisplayTask &&
@@ -255,6 +284,7 @@ function reconcileNodes(
             layoutHeight: nextLayoutHeight,
             versionCount: record.node.version_count,
             selectedVersionID: record.node.selected_version_id,
+            ...(nextVersionPreviews !== undefined ? { versionPreviews: nextVersionPreviews } : {}),
             revision: nextRevision,
             taskLocked: nextTaskLocked,
             displayTask: nextDisplayTask,
@@ -593,6 +623,39 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       set({
         records: nextRecords,
         nodeProjection: nextProjection,
+      });
+    },
+
+    syncNodeVersionSummary(nodeID, versionCount, versionPreviews): void {
+      const state = get();
+      let changed = false;
+      const nextRecords = state.records.map((record) => {
+        if (record.node.id !== nodeID) return record;
+        if (
+          record.node.version_count === versionCount &&
+          sameVersionPreviews(record.node.version_previews, versionPreviews)
+        ) {
+          return record;
+        }
+        changed = true;
+        const nextNode: Node = { ...record.node, version_count: versionCount };
+        if (versionPreviews !== undefined) {
+          nextNode.version_previews = versionPreviews;
+        } else {
+          delete nextNode.version_previews;
+        }
+        return { ...record, node: nextNode };
+      });
+      if (!changed) return;
+      const nextNodes = reconcileNodes(
+        nextRecords,
+        state.nodes,
+        state.activeLayoutOverlays,
+        state.taskView,
+      );
+      set({
+        records: nextRecords,
+        nodes: nextNodes,
       });
     },
 
