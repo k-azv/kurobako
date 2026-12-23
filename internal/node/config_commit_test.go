@@ -333,7 +333,7 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, restoreRes, err := service.RestoreNodesStatements(ctx, "project-1", nil, delPlan.References)
+	_, restoreRes, err := service.RestoreNodesStatements(ctx, "project-1", nil, delPlan.References, node.RestoreNodesOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,7 +40,7 @@
 
 删除节点解除配置与画布布局引用，素材保留。`DeleteSelectionStatements` 先经 generation 未终结任务谓词校验整批节点，在同一写作用域捕获节点身份、配置、素材槽位、当前素材、选用版本、下一版本号、全部版本行与被删边（含目标配置 `role`、槽位序号与 `id`）；批次删边、从存活下游移槽并递增 `revision`，再删除版本与节点。`DeleteNode` 提交后先发布被删节点 `deleted`，再发布下游 `updated`
 
-`RestoreNodesStatements` 拒绝重复、跨项目与已存在 ID，核查素材与版本产出，过滤已删独立槽位并累计 `SkippedAssetCount`/`SkippedVersionCount`。文本节点、从未持有媒体的空节点、仍有存活媒体或独立素材的节点可恢复；媒体全删的节点仅在配置保留非空提示词、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`；整批无一可恢复时返回 `ErrRestoreMediaDeleted`
+`RestoreNodesStatements` 拒绝重复、跨项目与已存在 ID，核查素材与版本产出，过滤已删独立槽位并累计 `SkippedAssetCount`/`SkippedVersionCount`。文本节点、从未持有媒体的空节点、仍有存活媒体或独立素材的节点可恢复；媒体全删的节点仅在配置保留非空提示词、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`；整批无一可恢复时返回 `ErrRestoreMediaDeleted`。`RestoreNodesOptions{RequirePrimaryAsset}` 为 `create_node` 重做启用：快照原有非空主内容素材缺失时直接返回 `ErrRestoreMediaDeleted` 且不插入空节点，主内容原本为空或仍存活时强制恢复该节点，仅附属独立素材或连线缺失计入跳过计数；`RestoreNodesResult` 额外返回不序列化的 `RestoredReferences`（完成全部槽位分配与 `ensureReferenceSlotIDs` 后最终落盘的连线快照，含 `SlotID`、`Role` 与 `SlotIndex`）和 `RestoredBaselines`（逐恢复节点的 `VersionIDs`、`SucceededTaskIDs`、`CurrentAssetID`、`SelectedVersionID` 与 `TextBody`），已存在连线计入 `SkippedReferenceCount`。`EnsureNodesWritable` 在调用方写作用域内批量校验节点任务锁，`NodeOutcomeBaseline` 读取节点当前版本集合、成功任务集合与内容基线供删除重做守卫比对
 
 恢复按外键顺序插入节点（`selected_version_id` 暂空、`next_version_number` 保留、当前素材仅存活时写入），恢复存活版本并在原选用版本恢复且仍为当前素材时回填 `selected_version_id`，恢复两端存活连线，写入过滤后的配置与 `node_config_assets`，最后为接收入边的下游补槽并递增 `revision`。补入槽位按快照 `SlotIndex` 升序插回，写回 `SlotID` 或分配新身份，下游新编辑与角色不变
 

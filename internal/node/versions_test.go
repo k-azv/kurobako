@@ -459,7 +459,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if _, err := assets.DeleteProjectAsset(ctx, ind, nil, false); err != nil {
 			t.Fatal(err)
 		}
-		_, res, err := nodes.RestoreNodesStatements(ctx, "project", plan.DeletedNodes, nil)
+		_, res, err := nodes.RestoreNodesStatements(ctx, "project", plan.DeletedNodes, nil, node.RestoreNodesOptions{})
 		if !errors.Is(err, node.ErrRestoreMediaDeleted) || res.SkippedNodeCount != 1 || res.SkippedAssetCount != 2 || len(res.RestoredNodeIDs) != 0 {
 			t.Fatalf("restore rejected = %#v, err=%v", res, err)
 		}
@@ -507,7 +507,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if _, err := assets.DeleteProjectAsset(ctx, ind, nil, false); err != nil {
 			t.Fatal(err)
 		}
-		stmts, res, err := nodes.RestoreNodesStatements(ctx, "project", plan.DeletedNodes, nil)
+		stmts, res, err := nodes.RestoreNodesStatements(ctx, "project", plan.DeletedNodes, nil, node.RestoreNodesOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -560,7 +560,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if _, err := assets.DeleteProjectAsset(ctx, curr, nil, false); err != nil {
 			t.Fatal(err)
 		}
-		s3, r3, err := nodes.RestoreNodesStatements(ctx, "project", p2.DeletedNodes, nil)
+		s3, r3, err := nodes.RestoreNodesStatements(ctx, "project", p2.DeletedNodes, nil, node.RestoreNodesOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}

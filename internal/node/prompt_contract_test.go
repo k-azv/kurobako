@@ -270,7 +270,7 @@ func TestRestoreNodesStatementsPreservesStructuredPromptRef(t *testing.T) {
 	if _, err := f.store.Transaction(f.ctx, deleted.Statements); err != nil {
 		t.Fatal(err)
 	}
-	statements, result, err := f.nodes.RestoreNodesStatements(f.ctx, "project", deleted.DeletedNodes, deleted.References)
+	statements, result, err := f.nodes.RestoreNodesStatements(f.ctx, "project", deleted.DeletedNodes, deleted.References, node.RestoreNodesOptions{})
 	if err != nil || len(result.RestoredNodeIDs) != 1 {
 		t.Fatalf("restore result = %#v, err=%v", result, err)
 	}

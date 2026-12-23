@@ -483,14 +483,15 @@ func TestRedoBranchInvalidationBoundariesAndEmptyOrRetryableSettlement(t *testin
 		!res.State.CanRedo || res.State.RedoDepth != 2 || res.State.NextRedoKind != undo.KindEditConfig {
 		t.Fatalf("undo edit_config with inverse = %#v, err=%v", res, err)
 	}
-	// 过渡期尚未迁入 inverse 的 create_node 撤销不遗留可跨越缺口的 Redo 分支
+	// 已接入 inverse 的 create_node 撤销后可重做
 	if res, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0); err != nil {
 		t.Fatal(err)
 	} else if res.Node.ID == "" {
 		t.Fatal("missing created node")
 	}
-	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindCreateNode || res.State.CanRedo {
-		t.Fatalf("undo create_node transitional = %#v, err=%v", res, err)
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindCreateNode ||
+		!res.State.CanRedo || res.State.RedoDepth != 1 || res.State.NextRedoKind != undo.KindCreateNode {
+		t.Fatalf("undo create_node = %#v, err=%v", res, err)
 	}
 }
 
