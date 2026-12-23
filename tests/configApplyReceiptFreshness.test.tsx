@@ -7,7 +7,7 @@ import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { deriveProjectTaskView } from "@/lib/taskState";
 import type { UndoResult } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
-import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
+import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import {
   makeApplyVersionResult,
   makeCanvasNode,
@@ -36,6 +36,7 @@ interface ReceiptHarnessOptions {
   applyUndoID?: () => string | undefined;
   stateHandler?: () => unknown;
   undoHandler?: (projectID: string, commandID: string) => UndoResult | Promise<UndoResult>;
+  redoHandler?: (projectID: string) => UndoResult | Promise<UndoResult>;
   reloadError?: () => Error | null;
 }
 
@@ -125,6 +126,9 @@ function mountReceiptCanvas(options: ReceiptHarnessOptions = {}) {
         case "Undo.UndoCommand":
           if (!options.undoHandler) throw new Error("unexpected Undo.UndoCommand");
           return options.undoHandler(String(args[0]), String(args[1]));
+        case "Undo.Redo":
+          if (!options.redoHandler) throw new Error("unexpected Undo.Redo");
+          return options.redoHandler(String(args[0]));
         default:
           return undefined;
       }
@@ -530,6 +534,85 @@ describe("config application receipt stack-head freshness", () => {
       () => view.queryTestID("config-apply-notice") === null,
       "receipt cleared on State failure",
     );
+  });
+
+  test("re-runs redo shortcut after receipt undo and shows a clickable redo notice that opens config", async () => {
+    const redoCalls: unknown[][] = [];
+    const harness = mountReceiptCanvas({
+      undoHandler: (_projectID, commandID) => ({
+        applied: true,
+        kind: "select_version_with_config",
+        command_id: commandID,
+        target_node_id: "node-1",
+        opens_config: true,
+        state: {
+          project_id: "project",
+          can_undo: false,
+          depth: 0,
+          can_redo: true,
+          redo_depth: 1,
+          next_redo_kind: "select_version_with_config",
+        },
+      }),
+      redoHandler: (projectID) => {
+        redoCalls.push([projectID]);
+        return {
+          applied: true,
+          kind: "select_version_with_config",
+          command_id: "cmd-apply",
+          target_node_id: "node-1",
+          opens_config: true,
+          state: {
+            project_id: "project",
+            can_undo: true,
+            depth: 1,
+            can_redo: false,
+            redo_depth: 0,
+            head_command_id: "cmd-apply",
+          },
+        };
+      },
+    });
+    const view = await harness.ready();
+    await act(async () => {
+      await applyConfigOnNode1(harness);
+    });
+    await waitFor(
+      () => Boolean(view.queryTestID("config-apply-notice")),
+      "active receipt visible before redo loop",
+    );
+
+    await click(view.byTestID("undo-config-apply"));
+    await waitFor(
+      () => view.queryTestID("config-apply-notice") === null,
+      "receipt dismissed after undo",
+    );
+    await waitFor(
+      () =>
+        view.queryTestID("canvas-notice")?.textContent?.includes("已撤销本次应用") ?? false,
+      "receipt undo notice",
+    );
+
+    await pressKey(window, "z", { ctrlKey: true, shiftKey: true });
+    await waitFor(() => redoCalls.length === 1, "redo shortcut calls backend");
+    expect(redoCalls[0]).toEqual(["project"]);
+    await waitFor(
+      () =>
+        view.queryTestID("canvas-notice")?.textContent?.includes(
+          "已重做：主图节点 · 切换版本并应用配置",
+        ) ?? false,
+      "redo summary notice",
+    );
+    const notice = view.byTestID<HTMLButtonElement>("canvas-notice");
+    expect(notice.tagName).toBe("BUTTON");
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
+    expect(harness.getSlot().configurationNode).toBeNull();
+    await click(notice);
+    await waitFor(
+      () => harness.getSlot().configurationNode === "node-1",
+      "redo notice opens config per opens_config",
+    );
+    expect(view.queryTestID("canvas-notice")).toBeNull();
   });
 
   test("keeps in-flight receipt undo on UndoCommand and surfaces backend superseded notice", async () => {
