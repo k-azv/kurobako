@@ -74,6 +74,138 @@ func TestAssembledTextOverwriteUndoRestoresOldScript(t *testing.T) {
 	}
 }
 
+func TestAssembledTextOverwriteClearsRedoAndRedoRestoresGeneratedBody(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeSSEChatStream(w, "生成的新剧本")
+	}))
+	t.Cleanup(srv.Close)
+	s := openAppServices(t, withFastEngine)
+	proj := must(s.Projects.CreateProject(ctx, "文本覆写重做"))(t)
+	cn := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 0, 0))(t)
+	holder := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 200, 0))(t)
+	oldNode := must(s.Nodes.UpdateTextNodeBody(ctx, cn.Node.ID, "旧剧本正文"))(t)
+	oldAssetID := oldNode.CurrentAssetID
+	must(s.Nodes.SetNodeContent(ctx, holder.Node.ID, oldAssetID))(t)
+	if _, err := s.Undo.RenameNode(ctx, cn.Node.ID, "覆写前名称"); err != nil {
+		t.Fatal(err)
+	}
+	undoneRename := must(s.Undo.Undo(ctx, proj.ID))(t)
+	if !undoneRename.Applied || !undoneRename.State.CanRedo || undoneRename.State.RedoDepth != 1 ||
+		undoneRename.State.NextRedoKind != undo.KindRenameNode {
+		t.Fatalf("seed redo before overwrite = %#v", undoneRename)
+	}
+	provider, modelID := createTextProvider(t, s, "文本覆写重做账号", srv.URL)
+	saveConfig(t, s, cn.Node.ID, provider.ID, modelID, generation.NodeKindText, "script", "续写重做", nil)
+
+	task := must(s.Nodes.SubmitNodeTask(ctx, cn.Node.ID))(t)
+	finished := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
+	})
+	if finished.Status != generation.TaskStatusSucceeded || finished.OutputAssetID == "" ||
+		finished.OutputAssetID == oldAssetID {
+		t.Fatalf("finished task = %#v, want new copy-on-write output distinct from %s", finished, oldAssetID)
+	}
+	generated := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
+	if generated.TextBody != "生成的新剧本" || generated.CurrentAssetID != finished.OutputAssetID {
+		t.Fatalf("generated node = %#v", generated)
+	}
+	held := must(s.Nodes.GetNode(ctx, holder.Node.ID))(t)
+	if held.CurrentAssetID != oldAssetID || held.TextBody != "旧剧本正文" {
+		t.Fatalf("shared old asset mutated = %#v", held)
+	}
+	state := must(s.Undo.State(ctx, proj.ID))(t)
+	if !state.CanUndo || state.Depth != 1 || state.NextKind != undo.KindTextBody ||
+		state.CanRedo || state.RedoDepth != 0 {
+		t.Fatalf("state after overwrite = %#v", state)
+	}
+
+	undone := must(s.Undo.Undo(ctx, proj.ID))(t)
+	if !undone.Applied || undone.Kind != undo.KindTextBody || undone.TargetNodeID != cn.Node.ID ||
+		undone.OpensConfig || !undone.State.CanRedo || undone.State.RedoDepth != 1 ||
+		undone.State.NextRedoKind != undo.KindTextBody {
+		t.Fatalf("undo overwrite = %#v", undone)
+	}
+	restored := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
+	if restored.TextBody != "旧剧本正文" || restored.CurrentAssetID != oldAssetID {
+		t.Fatalf("restored node = %#v", restored)
+	}
+	redone := must(s.Undo.Redo(ctx, proj.ID))(t)
+	if !redone.Applied || redone.Kind != undo.KindTextBody || redone.TargetNodeID != cn.Node.ID ||
+		redone.OpensConfig || !redone.State.CanUndo || redone.State.NextKind != undo.KindTextBody {
+		t.Fatalf("redo overwrite = %#v", redone)
+	}
+	redoneNode := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
+	if redoneNode.TextBody != "生成的新剧本" || redoneNode.CurrentAssetID != finished.OutputAssetID ||
+		redoneNode.SelectedVersionID != "" {
+		t.Fatalf("redone node = %#v", redoneNode)
+	}
+}
+
+func TestAssembledTextContentRedoSkipsAfterEmptyAssetGeneration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeSSEChatStream(w, "异步生成正文")
+	}))
+	t.Cleanup(srv.Close)
+	s := openAppServices(t, withFastEngine)
+	proj := must(s.Projects.CreateProject(ctx, "文本内容重做保护"))(t)
+	cn := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 0, 0))(t)
+	emptyAsset, err := s.Assets.CreateText(ctx, proj.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := s.Assets.CreateText(ctx, proj.ID, "替换正文")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo.SetNodeContent(ctx, cn.Node.ID, emptyAsset.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo.SetNodeContent(ctx, cn.Node.ID, replacement.ID); err != nil {
+		t.Fatal(err)
+	}
+	undone := must(s.Undo.Undo(ctx, proj.ID))(t)
+	if !undone.Applied || undone.Kind != undo.KindNodeContent ||
+		undone.TargetNodeID != cn.Node.ID || undone.OpensConfig {
+		t.Fatalf("undo replacement = %#v", undone)
+	}
+	restored := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
+	if restored.CurrentAssetID != emptyAsset.ID || restored.TextBody != "" {
+		t.Fatalf("restored node = %#v", restored)
+	}
+	provider, modelID := createTextProvider(t, s, "文本内容重做账号", srv.URL)
+	saveConfig(t, s, cn.Node.ID, provider.ID, modelID, generation.NodeKindText, "script", "异步生成正文", nil)
+
+	task := must(s.Nodes.SubmitNodeTask(ctx, cn.Node.ID))(t)
+	finished := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
+	})
+	if finished.Status != generation.TaskStatusSucceeded || finished.OutputAssetID != emptyAsset.ID {
+		t.Fatalf("finished task = %#v", finished)
+	}
+	generated := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
+	if generated.CurrentAssetID != emptyAsset.ID || generated.TextBody != "异步生成正文" {
+		t.Fatalf("generated node = %#v", generated)
+	}
+	state := must(s.Undo.State(ctx, proj.ID))(t)
+	if !state.CanRedo || state.RedoDepth != 1 || state.NextRedoKind != undo.KindNodeContent {
+		t.Fatalf("state after empty-body generation = %#v", state)
+	}
+	skipped := must(s.Undo.Redo(ctx, proj.ID))(t)
+	if skipped.Applied || skipped.Kind != undo.KindNodeContent ||
+		skipped.NoticeCode != undo.NoticeContentChangedSkipped ||
+		skipped.TargetNodeID != cn.Node.ID || skipped.OpensConfig {
+		t.Fatalf("redo content after in-place generation = %#v", skipped)
+	}
+	protected := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
+	if protected.CurrentAssetID != emptyAsset.ID || protected.TextBody != "异步生成正文" {
+		t.Fatalf("generated node clobbered = %#v", protected)
+	}
+}
+
 func TestAssembledTextEmptyNodeGenerationAndFailureLeaveUndoUntouched(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -100,6 +232,14 @@ func TestAssembledTextEmptyNodeGenerationAndFailureLeaveUndoUntouched(t *testing
 	provider, modelID := createTextProvider(t, s, "文本空节点账号", srv.URL)
 
 	emptyNode := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 0, 0))(t)
+	if _, err := s.Undo.RenameNode(ctx, emptyNode.Node.ID, "生成前名称"); err != nil {
+		t.Fatal(err)
+	}
+	undoneRename := must(s.Undo.Undo(ctx, proj.ID))(t)
+	if !undoneRename.Applied || !undoneRename.State.CanRedo || undoneRename.State.RedoDepth != 1 ||
+		undoneRename.State.NextRedoKind != undo.KindRenameNode {
+		t.Fatalf("seed redo before empty generation = %#v", undoneRename)
+	}
 	saveConfig(t, s, emptyNode.Node.ID, provider.ID, modelID, generation.NodeKindText, "script", "写第一版", nil)
 	task := must(s.Nodes.SubmitNodeTask(ctx, emptyNode.Node.ID))(t)
 	finished := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
@@ -112,8 +252,10 @@ func TestAssembledTextEmptyNodeGenerationAndFailureLeaveUndoUntouched(t *testing
 	if n.TextBody != "空节点首版正文" {
 		t.Fatalf("empty node generated = %#v", n)
 	}
-	if state := must(s.Undo.State(ctx, proj.ID))(t); state.Depth != 0 || state.CanUndo {
-		t.Fatalf("first generation pushed undo: %#v", state)
+	state := must(s.Undo.State(ctx, proj.ID))(t)
+	if state.Depth != 0 || state.CanUndo || !state.CanRedo || state.RedoDepth != 1 ||
+		state.NextRedoKind != undo.KindRenameNode {
+		t.Fatalf("first generation altered redo stack: %#v", state)
 	}
 
 	failNode := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 200, 0))(t)
@@ -133,8 +275,10 @@ func TestAssembledTextEmptyNodeGenerationAndFailureLeaveUndoUntouched(t *testing
 	if preserved.TextBody != "保留原稿" {
 		t.Fatalf("failed generation mutated node = %#v", preserved)
 	}
-	if state := must(s.Undo.State(ctx, proj.ID))(t); state.Depth != 0 || state.CanUndo {
-		t.Fatalf("failed generation pushed undo: %#v", state)
+	state = must(s.Undo.State(ctx, proj.ID))(t)
+	if state.Depth != 0 || state.CanUndo || !state.CanRedo || state.RedoDepth != 1 ||
+		state.NextRedoKind != undo.KindRenameNode {
+		t.Fatalf("failed generation altered redo stack: %#v", state)
 	}
 }
 
