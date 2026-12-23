@@ -66,6 +66,7 @@ import {
 import { canvasStore, type CanvasTextSaver, type DragSession } from "./canvasStore";
 import { filterInteractiveEdgeChanges, projectCanvasEdges } from "./canvasConnectionVisibility";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
+import { BatchExportDialog } from "./BatchExportDialog";
 import { CanvasSearchBar } from "./CanvasSearchBar";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
 import {
@@ -231,6 +232,9 @@ export interface CanvasSurfaceProps
   extends NodeClickProps, CreateNodeMenuHandlerProps, CreateSelectionMenuHandlerProps {
   nodes: CanvasFlowNode[];
   edges: Edge[];
+  projectID: string;
+  batchExportOpen: boolean;
+  setBatchExportOpen: Dispatch<SetStateAction<boolean>>;
   highlightedReferenceEdge: HighlightedReferenceEdge | null;
   isEdgeInteractive: (edge: Edge) => boolean;
   getFocusedNodeIDs: () => ReadonlySet<string>;
@@ -652,6 +656,9 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     deleteNodes,
     changeReference,
     setLibraryOpen,
+    projectID,
+    batchExportOpen,
+    setBatchExportOpen,
     hasOpenViewer,
     exportState,
     overlays,
@@ -907,6 +914,18 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       setMenu(null);
                       setLibraryOpen(true);
                     }}
+                    onOpenBatchExport={() => {
+                      setMenu(null);
+                      setBatchExportOpen(true);
+                    }}
+                  />
+
+                  <BatchExportDialog
+                    open={batchExportOpen}
+                    projectID={projectID}
+                    textEditorRef={textEditorRef}
+                    textSaver={textSaver}
+                    onClose={() => setBatchExportOpen(false)}
                   />
 
                   {menu ? (

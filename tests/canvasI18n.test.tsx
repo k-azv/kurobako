@@ -71,10 +71,16 @@ describe("canvas chrome bilingual rendering", () => {
     setLocaleForTest("en");
     const toolbar = await render(
       <TooltipProvider>
-        <CanvasToolbar onAdd={noop} onImport={noop} onOpenLibrary={noop} />
+        <CanvasToolbar
+          onAdd={noop}
+          onImport={noop}
+          onOpenLibrary={noop}
+          onOpenBatchExport={noop}
+        />
       </TooltipProvider>,
     );
     expectAttr(toolbar.byTestID("toolbar-add"), "aria-label", "Add Node");
+    expectAttr(toolbar.byTestID("toolbar-export"), "aria-label", "Export Outputs");
     await click(toolbar.byTestID("toolbar-add"));
     await waitFor(() => Boolean(toolbar.queryTestID("add-text")), "create popover");
     expectText(toolbar.queryTestID("add-text"), "Text");
@@ -84,6 +90,7 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(toolbar.byTestID("toolbar-add"), "aria-label", "添加节点");
     expectAttr(toolbar.byTestID("toolbar-library"), "aria-label", "资源库");
     expectAttr(toolbar.byTestID("toolbar-import"), "aria-label", "导入本地媒体");
+    expectAttr(toolbar.byTestID("toolbar-export"), "aria-label", "导出成果");
     expectText(toolbar.queryTestID("add-text"), "文本");
     expectText(document.body, "新建节点");
     await toolbar.unmount();

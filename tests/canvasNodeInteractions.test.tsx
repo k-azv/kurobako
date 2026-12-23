@@ -169,7 +169,12 @@ describe("canvas nodes and focus handoff regressions", () => {
 
   test("TextEditor, CanvasToolbar, and ConfigOverwriteDialog follow unified motion rules", async () => {
     const toolbarView = await render(
-      <CanvasToolbar onAdd={() => {}} onImport={() => {}} onOpenLibrary={() => {}} />,
+      <CanvasToolbar
+        onAdd={() => {}}
+        onImport={() => {}}
+        onOpenLibrary={() => {}}
+        onOpenBatchExport={() => {}}
+      />,
     );
     expect(toolbarView.byTestID("toolbar-add").className).toContain("duration-150");
     expect(toolbarView.byTestID("toolbar-add").className).not.toContain("hover:scale-");

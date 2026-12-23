@@ -148,7 +148,12 @@ describe("empty canvas", () => {
 
   test("restores trigger focus for toolbar creation and failed empty-canvas creation", async () => {
     const toolbarView = await render(
-      <CanvasToolbar onAdd={() => {}} onImport={() => {}} onOpenLibrary={() => {}} />,
+      <CanvasToolbar
+        onAdd={() => {}}
+        onImport={() => {}}
+        onOpenLibrary={() => {}}
+        onOpenBatchExport={() => {}}
+      />,
     );
     const toolbarTrigger = toolbarView.byTestID("toolbar-add");
     toolbarTrigger.focus();

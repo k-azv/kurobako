@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Library, Plus, Upload } from "@/components/ui/icons";
+import { Download, Library, Plus, Upload } from "@/components/ui/icons";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Surface } from "@/components/ui/surface";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -114,10 +114,12 @@ export function CanvasToolbar({
   onAdd,
   onImport,
   onOpenLibrary,
+  onOpenBatchExport,
 }: {
   onAdd: (kind: NodeKind) => void;
   onImport: () => void;
   onOpenLibrary: () => void;
+  onOpenBatchExport: () => void;
 }): React.JSX.Element {
   const { messages } = useLocale();
   return (
@@ -160,6 +162,19 @@ export function CanvasToolbar({
           onClick={onImport}
         >
           <Upload size={16} />
+        </Button>
+      </TooltipHint>
+
+      <TooltipHint label={messages.batchExportToolbarLabel()} side="right" sideOffset={10}>
+        <Button
+          variant="icon"
+          size="md"
+          className="rounded-pill! text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+          data-testid="toolbar-export"
+          aria-label={messages.batchExportToolbarLabel()}
+          onClick={onOpenBatchExport}
+        >
+          <Download size={16} />
         </Button>
       </TooltipHint>
     </Surface>

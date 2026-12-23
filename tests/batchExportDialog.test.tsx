@@ -1,0 +1,621 @@
+import { act } from "react";
+import { describe, expect, test } from "bun:test";
+import type {
+  BatchExportCandidates,
+  BatchExportCanvasNodeCandidate,
+  BatchExportProgress,
+  BatchExportRequest,
+  BatchExportResult,
+  CanvasNode,
+} from "@/mygo";
+import { BatchExportDialog } from "@/features/canvas/BatchExportDialog";
+import { createTextSaver, type CanvasTextSaver } from "@/features/canvas/canvasStore";
+import { SerialQueue } from "@/lib/asyncQueue";
+import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
+import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
+import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
+
+const project = makeProject({ id: "proj-export", name: "批量导出测试" });
+
+const EXTENSION_BY_KIND: Readonly<Record<string, string>> = {
+  text: ".md",
+  video: ".mp4",
+  audio: ".wav",
+  image: ".png",
+};
+
+const MIME_BY_KIND: Readonly<Record<string, string>> = {
+  text: "text/markdown",
+  video: "video/mp4",
+  audio: "audio/wav",
+  image: "image/png",
+};
+
+function makeCanvasCandidate(
+  overrides: Partial<BatchExportCanvasNodeCandidate> & { node_id: string },
+): BatchExportCanvasNodeCandidate {
+  const kind = overrides.kind ?? "image";
+  const assetID = overrides.asset_id ?? `asset-${overrides.node_id}`;
+  const blobID = overrides.blob_id ?? `blob-${overrides.node_id}`;
+  const name = overrides.name ?? overrides.node_id;
+  const extension = EXTENSION_BY_KIND[kind] ?? ".png";
+  return {
+    name,
+    kind,
+    x: 0,
+    y: 0,
+    width: 224,
+    height: 126,
+    z_index: 1,
+    asset_id: assetID,
+    blob_id: blobID,
+    text_hash: kind === "text" ? `hash-${overrides.node_id}` : "",
+    text_preview: kind === "text" ? "第一行分镜剧本" : "",
+    extension,
+    suggested_file_name: `${name}${extension}`,
+    dedup_key: kind === "text" ? `text:${assetID}` : `blob:${blobID}`,
+    has_metadata: false,
+    version_number: 0,
+    version_count: 1,
+    media_url: kind === "text" ? "" : `http://local/${overrides.node_id}${extension}`,
+    mime_type: MIME_BY_KIND[kind] ?? "image/png",
+    size_bytes: 2048,
+    width_px: kind === "text" || kind === "audio" ? 0 : 1280,
+    height_px: kind === "text" || kind === "audio" ? 0 : 720,
+    duration_ms: kind === "video" || kind === "audio" ? 5000 : 0,
+    fps: kind === "video" ? 24 : 0,
+    ...overrides,
+  };
+}
+
+function makeWorkspaceNodes(): CanvasNode[] {
+  return [
+    makeCanvasNode({
+      node: {
+        id: "node-img-upload",
+        project_id: project.id,
+        name: "参考图",
+        type: "image",
+        current_asset_id: "asset-upload",
+        media: makeMediaPreview({ name: "参考图.png", media_url: "http://local/upload.png" }),
+      },
+      x: 400,
+      y: 20,
+      z_index: 1,
+    }),
+    makeCanvasNode({
+      node: {
+        id: "node-video-gen",
+        project_id: project.id,
+        name: "主镜头",
+        type: "video",
+        current_asset_id: "asset-video",
+        media: makeMediaPreview({
+          name: "主镜头.mp4",
+          media_url: "http://local/video.mp4",
+          has_metadata: true,
+        }),
+      },
+      x: 60,
+      y: 20,
+      z_index: 2,
+    }),
+    makeCanvasNode({
+      node: {
+        id: "node-text",
+        project_id: project.id,
+        name: "分镜剧本",
+        type: "text",
+        current_asset_id: "asset-text",
+        text_body: "第一行分镜剧本",
+      },
+      x: 60,
+      y: 240,
+      z_index: 3,
+    }),
+  ];
+}
+
+function makeDefaultCandidates(): BatchExportCandidates {
+  return {
+    project_id: project.id,
+    canvas_nodes: [
+      makeCanvasCandidate({
+        node_id: "node-img-dup-b",
+        name: "重复图 B",
+        kind: "image",
+        x: 400,
+        y: 240,
+        asset_id: "asset-dup-b",
+        blob_id: "blob-shared",
+        dedup_key: "blob:shared",
+        has_metadata: true,
+      }),
+      makeCanvasCandidate({
+        node_id: "node-video-gen",
+        name: "主镜头",
+        kind: "video",
+        x: 60,
+        y: 20,
+        asset_id: "asset-video",
+        blob_id: "blob-video",
+        dedup_key: "blob:video",
+        has_metadata: true,
+        version_number: 2,
+        version_count: 3,
+      }),
+      makeCanvasCandidate({
+        node_id: "node-img-upload",
+        name: "参考图",
+        kind: "image",
+        x: 400,
+        y: 20,
+        asset_id: "asset-upload",
+        blob_id: "blob-upload",
+        dedup_key: "blob:upload",
+        has_metadata: false,
+      }),
+      makeCanvasCandidate({
+        node_id: "node-img-dup-a",
+        name: "重复图 A",
+        kind: "image",
+        x: 60,
+        y: 240,
+        asset_id: "asset-dup-a",
+        blob_id: "blob-shared",
+        dedup_key: "blob:shared",
+        has_metadata: true,
+      }),
+      makeCanvasCandidate({
+        node_id: "node-text",
+        name: "分镜剧本",
+        kind: "text",
+        x: 700,
+        y: 240,
+        asset_id: "asset-text",
+        blob_id: "",
+        dedup_key: "text:asset-text",
+        text_hash: "hash-text-v1",
+        text_preview: "场次 1：雨夜天台",
+        has_metadata: false,
+      }),
+    ],
+    project_assets: [],
+  };
+}
+
+function makeFakeTextSaver(
+  overrides: Partial<CanvasTextSaver> = {},
+): CanvasTextSaver {
+  return {
+    getTextBody: () => undefined,
+    setTextBodySnapshot: (_id, body) => body,
+    stageText: () => {},
+    flushText: () => {},
+    flushTextAndWait: async () => {},
+    invalidateCleanTextBody: () => {},
+    discardTextState: () => {},
+    flushAllText: async () => {},
+    clearTimers: () => {},
+    ...overrides,
+  };
+}
+
+describe("BatchExportDialog and toolbar flow", () => {
+  test("toolbar button opens dialog in 2D order with generated-only preselection, cross-filter accumulation, and live dedup promotion", async () => {
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: makeWorkspaceNodes(),
+      handle: async (method) => {
+        if (method === "Projects.GetBatchExportCandidates") return makeDefaultCandidates();
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(document.querySelector('[data-id="node-video-gen"]')), "nodes");
+
+    await click(view.byTestID("toolbar-export"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-list")), "batch export list");
+
+    // Generated-only starts enabled when at least one candidate has metadata
+    const genChip = view.byTestID("batch-export-generated-only");
+    expect(genChip.getAttribute("aria-pressed")).toBe("true");
+
+    // Visible order follows 2D reading order: (60,20) video, (60,240) dup-a, (400,240) dup-b
+    const rows = Array.from(
+      view.byTestID("batch-export-list").querySelectorAll<HTMLElement>("[data-export-item-id]"),
+    );
+    expect(rows.map((row) => row.dataset.exportItemId)).toEqual([
+      "node-video-gen",
+      "node-img-dup-a",
+      "node-img-dup-b",
+    ]);
+
+    // dup-b shares blob:shared with dup-a -> 2 files planned, 1 duplicate merged
+    expect(view.queryTestID("batch-export-dup-node-img-dup-a")).toBeNull();
+    expect(view.byTestID("batch-export-dup-node-img-dup-b").textContent).toContain("重复素材");
+    expect(view.byTestID("batch-export-summary").textContent).toContain("将导出 2 个文件");
+    expect(view.byTestID("batch-export-summary").textContent).toContain("已合并 1 项重复");
+    expect(view.byTestID("batch-export-submit").textContent).toContain("（2）");
+
+    // Unchecking dup-a promotes dup-b as primary owner of blob:shared
+    await click(view.byTestID("batch-export-check-node-img-dup-a"));
+    expect(view.queryTestID("batch-export-dup-node-img-dup-b")).toBeNull();
+    expect(view.byTestID("batch-export-summary").textContent).toContain("将导出 2 个文件");
+    expect(view.byTestID("batch-export-summary").textContent).not.toContain("已合并");
+
+    // Turning off generated-only keeps existing selection and reveals text + upload image
+    await click(genChip);
+    expect(genChip.getAttribute("aria-pressed")).toBe("false");
+    expect(view.byTestID("batch-export-check-node-video-gen").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(view.byTestID("batch-export-check-node-img-upload").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+
+    // Filter to text tab, select all visible -> adds text without dropping video or dup-b
+    await click(view.byTestID("batch-export-kind-text"));
+    await click(view.byTestID("batch-export-toggle-visible"));
+    expect(view.byTestID("batch-export-submit").textContent).toContain("（3）");
+
+    // Toggle visible again deselects only text
+    await click(view.byTestID("batch-export-toggle-visible"));
+    expect(view.byTestID("batch-export-submit").textContent).toContain("（2）");
+
+    // Clear selection disables submit button
+    await click(view.byTestID("batch-export-clear-selection"));
+    const submit = view.byTestID<HTMLButtonElement>("batch-export-submit");
+    expect(submit.disabled).toBe(true);
+    expect(submit.textContent).toContain("（0）");
+
+    // Never invoked unrelated position/config flushes
+    expect(backend.calls.some((call) => call.method === "Projects.UpdateNodePositions")).toBe(
+      false,
+    );
+    expect(backend.calls.some((call) => call.method === "Nodes.UpdateNodeConfig")).toBe(false);
+  });
+
+  test("falls back to All and preselects all non-empty items when no item has metadata; shows empty state for empty canvas", async () => {
+    const noMetaCandidates: BatchExportCandidates = {
+      project_id: project.id,
+      canvas_nodes: [
+        makeCanvasCandidate({ node_id: "u1", name: "导入图", kind: "image", has_metadata: false }),
+        makeCanvasCandidate({ node_id: "t1", name: "剧本", kind: "text", has_metadata: false }),
+      ],
+      project_assets: [],
+    };
+    const backend = createWorkspaceBackend({
+      project,
+      handle: async (method) => {
+        if (method === "Projects.GetBatchExportCandidates") return noMetaCandidates;
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await click(view.byTestID("toolbar-export"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-list")), "fallback list");
+    expect(view.byTestID("batch-export-generated-only").getAttribute("aria-pressed")).toBe("false");
+    expect(view.byTestID("batch-export-submit").textContent).toContain("（2）");
+    await view.unmount();
+
+    const emptyBackend = createWorkspaceBackend({
+      project,
+      handle: async (method) => {
+        if (method === "Projects.GetBatchExportCandidates") {
+          return { project_id: project.id, canvas_nodes: [], project_assets: [] };
+        }
+        return undefined;
+      },
+    });
+    const emptyView = await mountWorkspace({ mygo: emptyBackend.mygo, project });
+    await click(emptyView.byTestID("toolbar-export"));
+    await waitFor(() => Boolean(emptyView.queryTestID("batch-export-empty")), "empty state");
+    expect(emptyView.byTestID<HTMLButtonElement>("batch-export-submit").disabled).toBe(true);
+  });
+
+  test("flushes only text drafts on open and pre-export, blocking continue on flush failure", async () => {
+    const calls: string[] = [];
+    let failAllFlush = true;
+    let failOneFlush = false;
+    const mygo = createWorkspaceBackend({
+      project,
+      handle: async (method) => {
+        calls.push(method);
+        if (method === "Projects.GetBatchExportCandidates") {
+          return {
+            project_id: project.id,
+            canvas_nodes: [
+              makeCanvasCandidate({
+                node_id: "node-text",
+                name: "分镜剧本",
+                kind: "text",
+                text_hash: "hash-t1",
+              }),
+            ],
+            project_assets: [],
+          };
+        }
+        if (method === "MediaFiles.ChooseExportDirectory") return "/tmp/exports";
+        return undefined;
+      },
+    });
+    const textEditorRef = {
+      current: {
+        flushPendingComposition: () => {
+          calls.push("flushIME");
+        },
+      },
+    };
+    const textSaver = makeFakeTextSaver({
+      flushAllText: async () => {
+        calls.push("flushAllText");
+        if (failAllFlush) throw new Error("disk full");
+      },
+      flushTextAndWait: async (id) => {
+        calls.push(`flushTextAndWait:${id}`);
+        if (failOneFlush) {
+          throw new Error('kurobako_err:{"code":"export_failed"}');
+        }
+      },
+    });
+
+    Object.assign(globalThis, { mygo: mygo.mygo });
+    try {
+      const view = await render(
+        <BatchExportDialog
+          open
+          projectID={project.id}
+          textEditorRef={textEditorRef}
+          textSaver={textSaver}
+          onClose={() => {}}
+        />,
+      );
+
+      await waitFor(() => Boolean(view.queryRole("alert")), "open flush error");
+      expect(calls).toEqual(["flushIME", "flushAllText"]);
+      expect(calls).not.toContain("Projects.GetBatchExportCandidates");
+
+      // Retry open flush succeeds and loads candidates
+      failAllFlush = false;
+      await click(view.byTestID("batch-export-retry-load"));
+      await waitFor(() => Boolean(view.queryTestID("batch-export-list")), "list after retry");
+
+      // Fail pre-export text flush -> blocks directory picker
+      failOneFlush = true;
+      await click(view.byTestID("batch-export-submit"));
+      await waitFor(() => Boolean(view.queryRole("alert")), "pre-export flush alert");
+      expect(calls).toContain("flushTextAndWait:node-text");
+      expect(calls).not.toContain("MediaFiles.ChooseExportDirectory");
+    } finally {
+      Reflect.deleteProperty(globalThis, "mygo");
+    }
+  });
+
+  test("cancelling directory picker keeps selections intact without starting export", async () => {
+    const backend = createWorkspaceBackend({
+      project,
+      handle: async (method) => {
+        if (method === "Projects.GetBatchExportCandidates") return makeDefaultCandidates();
+        if (method === "MediaFiles.ChooseExportDirectory") return "";
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await click(view.byTestID("toolbar-export"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-list")), "list");
+
+    await click(view.byTestID("batch-export-submit"));
+    await flushMicrotasks(2);
+
+    expect(view.queryTestID("batch-export-list")).not.toBeNull();
+    expect(view.queryTestID("batch-export-running")).toBeNull();
+    expect(view.byTestID("batch-export-submit").textContent).toContain("（2）");
+    expect(backend.calls.some((call) => call.method === "Projects.ExportProjectBatch")).toBe(false);
+  });
+
+  test("isolates progress events by job_id and seq, blocks dismiss while running, opens folder, and closes without duplicate notice", async () => {
+    const exportDeferred = Promise.withResolvers<BatchExportResult>();
+    let capturedReq: BatchExportRequest | null = null;
+    let openDirError: Error | null = null;
+    const openedDirs: string[] = [];
+
+    const backend = createWorkspaceBackend({
+      project,
+      handle: async (method, args) => {
+        if (method === "Projects.GetBatchExportCandidates") return makeDefaultCandidates();
+        if (method === "MediaFiles.ChooseExportDirectory") return "/exports/final";
+        if (method === "Projects.ExportProjectBatch") {
+          capturedReq = args[0] as BatchExportRequest;
+          return exportDeferred.promise;
+        }
+        if (method === "MediaFiles.OpenExportDirectory") {
+          const dir = String(args[0]);
+          openedDirs.push(dir);
+          if (openDirError) throw openDirError;
+          return null;
+        }
+        return undefined;
+      },
+    });
+
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await click(view.byTestID("toolbar-export"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-list")), "list");
+
+    await click(view.byTestID("batch-export-submit"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-running")), "running view");
+    expect(capturedReq).not.toBeNull();
+    const jobID = capturedReq!.job_id;
+    expect(jobID.length).toBeGreaterThan(0);
+    expect(capturedReq!.source).toBe("canvas_nodes");
+    expect(capturedReq!.items.map((item) => item.id)).toEqual([
+      "node-video-gen",
+      "node-img-dup-a",
+      "node-img-dup-b",
+    ]);
+
+    const emitProgress = (progress: BatchExportProgress) => {
+      backend.emit("batchExportProgress", progress);
+    };
+
+    // Wrong job_id is ignored
+    await act(async () => {
+      emitProgress({
+        job_id: "stale-job",
+        seq: 99,
+        phase: "running",
+        total: 2,
+        completed: 2,
+        exported: 2,
+        failed: 0,
+        deduped: 0,
+        current_name: "错误任务",
+      });
+    });
+    expect(view.byTestID("batch-export-running").textContent).not.toContain("错误任务");
+
+    // Monotonic progress updates; older seq is ignored
+    await act(async () => {
+      emitProgress({
+        job_id: jobID,
+        seq: 2,
+        phase: "running",
+        total: 2,
+        completed: 1,
+        exported: 1,
+        failed: 0,
+        deduped: 1,
+        current_name: "重复图 A",
+      });
+    });
+    expect(view.byTestID("batch-export-running").textContent).toContain("1 / 2");
+    expect(view.byTestID("batch-export-running").textContent).toContain("重复图 A");
+
+    await act(async () => {
+      emitProgress({
+        job_id: jobID,
+        seq: 1,
+        phase: "running",
+        total: 2,
+        completed: 0,
+        exported: 0,
+        failed: 0,
+        deduped: 0,
+        current_name: "主镜头",
+      });
+    });
+    expect(view.byTestID("batch-export-running").textContent).toContain("1 / 2");
+    expect(view.byTestID("batch-export-running").textContent).toContain("重复图 A");
+
+    // Escape and close button cannot dismiss while running
+    await pressKey(view.byTestID("batch-export-dialog"), "Escape");
+    await flushMicrotasks();
+    expect(view.queryTestID("batch-export-running")).not.toBeNull();
+    const closeBtn = view
+      .byTestID("batch-export-dialog")
+      .querySelector<HTMLButtonElement>(".ui-dialog-close");
+    expect(closeBtn?.disabled).toBe(true);
+
+    // Complete export
+    await act(async () => {
+      exportDeferred.resolve({
+        job_id: jobID,
+        target_dir: "/exports/final",
+        total_selected: 3,
+        planned_files: 2,
+        exported_count: 2,
+        deduped_count: 1,
+        failed_count: 0,
+        cancelled_count: 0,
+        items: [
+          {
+            id: "node-video-gen",
+            display_name: "主镜头",
+            status: "exported",
+            file_name: "主镜头.mp4",
+            file_path: "/exports/final/主镜头.mp4",
+          },
+          {
+            id: "node-img-dup-a",
+            display_name: "重复图 A",
+            status: "exported",
+            file_name: "重复图 A (2).png",
+            file_path: "/exports/final/重复图 A (2).png",
+          },
+          {
+            id: "node-img-dup-b",
+            display_name: "重复图 B",
+            status: "deduped",
+            dedup_of_id: "node-img-dup-a",
+          },
+        ],
+      });
+    });
+
+    await waitFor(() => Boolean(view.queryTestID("batch-export-result")), "result view");
+    const resultText = view.byTestID("batch-export-result").textContent ?? "";
+    expect(resultText).toContain("成功 2 项");
+    expect(resultText).toContain("跳过重复 1 项");
+    expect(resultText).toContain("/exports/final");
+    expect(resultText).toContain("重复图 A (2).png");
+
+    // Open folder failure renders in-place alert
+    openDirError = new Error('kurobako_err:{"code":"export_directory_missing"}');
+    await click(view.byTestID("batch-export-open-folder"));
+    await waitFor(() => Boolean(view.queryRole("alert")), "open folder error");
+    expect(view.byRole("alert").textContent).toContain("导出目录已不存在");
+    expect(openedDirs).toEqual(["/exports/final"]);
+
+    // Open folder success clears alert
+    openDirError = null;
+    await click(view.byTestID("batch-export-open-folder"));
+    await waitFor(() => view.queryRole("alert") === null, "alert cleared");
+    expect(openedDirs).toEqual(["/exports/final", "/exports/final"]);
+
+    // Done closes dialog with no duplicate bottom canvas notice
+    await click(view.byTestID("batch-export-done"));
+    await waitFor(() => view.queryTestID("batch-export-dialog") === null, "dialog closed");
+    expect(view.queryTestID("canvas-notice")).toBeNull();
+  });
+
+  test("does not invoke position saver or entity writers when using textSaver flush directly", async () => {
+    const queue = new SerialQueue(() => {});
+    const saver = createTextSaver({
+      queue,
+      isTaskLocked: () => false,
+      onError: () => {},
+      clearErrorIfCurrent: () => {},
+      onRevisionChange: () => {},
+    });
+    const mygo = createWorkspaceBackend({
+      project,
+      handle: async (method) => {
+        if (method === "Projects.GetBatchExportCandidates") {
+          return { project_id: project.id, canvas_nodes: [], project_assets: [] };
+        }
+        return undefined;
+      },
+    });
+    Object.assign(globalThis, { mygo: mygo.mygo });
+    try {
+      const view = await render(
+        <BatchExportDialog
+          open
+          projectID={project.id}
+          textEditorRef={{ current: null }}
+          textSaver={saver}
+          onClose={() => {}}
+        />,
+      );
+      await waitFor(() => Boolean(view.queryTestID("batch-export-empty")), "empty");
+      expect(mygo.calls.map((call) => call.method)).toEqual(["Projects.GetBatchExportCandidates"]);
+    } finally {
+      saver.clearTimers();
+      Reflect.deleteProperty(globalThis, "mygo");
+    }
+  });
+});
