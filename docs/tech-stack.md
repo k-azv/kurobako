@@ -9,7 +9,7 @@
 | MyGo | 桌面窗口、应用生命周期、系统原生 WebView 承载、类型化绑定、原生 ARB i18n 目录（`en`/`zh-Hans`）与本地系统能力（保留后续按需混用 MyGo Native UI 的空间） | 桌面运行、构建、打包、Linux WebKitGTK 硬件加速与双端强类型消息目录已接入；目标平台安装验证按阶段完成 |
 | Go | 业务模块、持久化、任务调度、媒体流服务及 CLI 后台实现 | 业务模块与本地服务已接入；依赖版本以 `go.mod` 为准 |
 | React + TypeScript | WebView 界面与类型化前端开发 | 工程配置与依赖版本已接入 |
-| Zustand（`zustand`） | 画布高频热路径状态（节点/连线/内容投影、拖拽瞬态坐标 `activeDragPositions`、项目同步）及跨模块轻量外部状态订阅 | `canvasStore`、未落盘写失败状态与共享媒体/播放控制状态已接入 |
+| Zustand（`zustand`） | 画布高频热路径状态（节点/连线/内容投影、移动与缩放瞬态叠层 `activeLayoutOverlays`、项目同步）及跨模块轻量外部状态订阅 | `canvasStore`、未落盘写失败状态与共享媒体/播放控制状态已接入 |
 | TanStack Query（`@tanstack/react-query`） | 前端服务端读模型缓存、失效重读与按 `resourceChanged` 事件桥接的统一刷新 | `src/api/queries.ts` 与项目、任务、资源库、素材元数据及供应商查询已接入 |
 | Knip（`knip`） | 前端死代码、未使用文件/导出/类型与依赖的静态门禁检测 | 已接入 `bun run check:dead` 与 `knip.json` |
 | React Flow（`@xyflow/react`） | 节点画布、视口、选择与连线交互 | 画布、视口、选择、连线、四类自定义节点、拖动置顶与 `z_index` 持久化已接入；实际负载验证待完成 |
