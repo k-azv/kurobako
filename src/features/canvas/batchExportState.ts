@@ -1,7 +1,10 @@
 import type {
+  BatchExportAssetCandidate,
   BatchExportCanvasNodeCandidate,
   BatchExportItemRequest,
+  BatchExportItemResult,
   BatchExportProgress,
+  BatchExportResult,
   BatchExportSource,
 } from "@/api/client";
 import { orderAggregateSourceIDs } from "./aggregateSources";
@@ -15,6 +18,20 @@ export const BATCH_EXPORT_KIND_ORDER: readonly BatchExportKind[] = [
   "audio",
   "text",
 ];
+
+export const BATCH_EXPORT_ASSET_KIND_ORDER: readonly BatchExportKind[] = [
+  "video",
+  "image",
+  "audio",
+];
+
+export interface BatchExportSourceState {
+  readonly initialized: boolean;
+  readonly kindFilter: BatchExportKindFilter;
+  readonly onlyGenerated: boolean;
+  readonly selectedIDs: Set<string>;
+  readonly emptySelectionHint: boolean;
+}
 
 export interface BatchExportItem {
   readonly id: string;
@@ -114,6 +131,60 @@ export function toBatchExportCanvasItem(
     heightPx: candidate.height_px,
     durationMS: candidate.duration_ms,
     fps: candidate.fps,
+  };
+}
+
+export function toBatchExportAssetItem(candidate: BatchExportAssetCandidate): BatchExportItem {
+  return {
+    id: candidate.asset_id,
+    source: "project_assets",
+    name: candidate.name,
+    kind: normalizeBatchExportKind(candidate.kind),
+    assetID: candidate.asset_id,
+    blobID: candidate.blob_id,
+    textHash: "",
+    textPreview: "",
+    extension: candidate.extension,
+    suggestedFileName: candidate.suggested_file_name,
+    dedupKey: candidate.dedup_key,
+    hasMetadata: candidate.has_metadata,
+    versionNumber: candidate.version_number,
+    versionCount: 0,
+    mediaURL: candidate.media_url,
+    thumbnailURL: candidate.thumbnail_url,
+    mimeType: candidate.mime_type,
+    sizeBytes: candidate.size_bytes,
+    widthPx: candidate.width_px,
+    heightPx: candidate.height_px,
+    durationMS: candidate.duration_ms,
+    fps: candidate.fps,
+  };
+}
+
+export function createEmptySourceState(): BatchExportSourceState {
+  return {
+    initialized: false,
+    kindFilter: "all",
+    onlyGenerated: false,
+    selectedIDs: new Set<string>(),
+    emptySelectionHint: false,
+  };
+}
+
+export function reconcileBatchExportSourceState(
+  state: BatchExportSourceState,
+  nextItems: readonly BatchExportItem[],
+): BatchExportSourceState {
+  if (!state.initialized) return state;
+  const liveIDs = new Set(nextItems.map((item) => item.id));
+  const selectedIDs = new Set<string>();
+  for (const id of state.selectedIDs) {
+    if (liveIDs.has(id)) selectedIDs.add(id);
+  }
+  return {
+    ...state,
+    selectedIDs,
+    emptySelectionHint: state.emptySelectionHint && selectedIDs.size === 0,
   };
 }
 
@@ -256,4 +327,64 @@ export function applyBatchExportProgress(
     return tracker;
   }
   return { jobID: tracker.jobID, lastSeq: incoming.seq, progress: incoming };
+}
+
+export function extractFailedRetryItems(
+  submittedItems: readonly BatchExportItemRequest[],
+  result: BatchExportResult,
+): BatchExportItemRequest[] {
+  const retryableIDs = new Set<string>();
+  for (const item of result.items) {
+    if (item.status === "failed" || item.status === "cancelled") {
+      retryableIDs.add(item.id);
+    }
+  }
+  if (retryableIDs.size === 0) return [];
+  return submittedItems.filter((item) => retryableIDs.has(item.id));
+}
+
+export function mergeSameDirBatchExportResult(
+  previous: BatchExportResult,
+  retry: BatchExportResult,
+): BatchExportResult {
+  const retryByID = new Map<string, BatchExportItemResult>();
+  for (const item of retry.items) {
+    retryByID.set(item.id, item);
+  }
+  const mergedItems = previous.items.map((item) => {
+    if (item.status === "exported" || item.status === "deduped") return item;
+    return retryByID.get(item.id) ?? item;
+  });
+
+  let exportedCount = 0;
+  let dedupedCount = 0;
+  let failedCount = 0;
+  let cancelledCount = 0;
+  for (const item of mergedItems) {
+    switch (item.status) {
+      case "exported":
+        exportedCount += 1;
+        break;
+      case "deduped":
+        dedupedCount += 1;
+        break;
+      case "failed":
+        failedCount += 1;
+        break;
+      case "cancelled":
+        cancelledCount += 1;
+        break;
+    }
+  }
+  return {
+    job_id: retry.job_id,
+    target_dir: retry.target_dir || previous.target_dir,
+    total_selected: mergedItems.length,
+    planned_files: previous.planned_files,
+    exported_count: exportedCount,
+    deduped_count: dedupedCount,
+    failed_count: failedCount,
+    cancelled_count: cancelledCount,
+    items: mergedItems,
+  };
 }

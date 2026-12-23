@@ -1,9 +1,10 @@
 import { useId, useState, type ReactElement, type RefObject } from "react";
-import type { BatchExportResult } from "@/api/client";
+import type { BatchExportResult, BatchExportSource } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import {
   AudioLines,
   Check,
@@ -19,6 +20,7 @@ import { formatByteSize, formatDimensions, formatDuration } from "@/lib/formatte
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
+  BATCH_EXPORT_ASSET_KIND_ORDER,
   BATCH_EXPORT_KIND_ORDER,
   type BatchExportItem,
   type BatchExportKind,
@@ -238,7 +240,8 @@ function BatchExportRow({
                 {messages.batchExportGeneratedBadge()}
               </Chip>
             ) : null}
-            {item.versionCount > 1 && item.versionNumber > 0 ? (
+            {(item.source === "project_assets" || item.versionCount > 1) &&
+            item.versionNumber > 0 ? (
               <Chip variant="subtle" size="xs" tabular className="shrink-0">
                 {messages.sharedVersionBadge(item.versionNumber)}
               </Chip>
@@ -262,9 +265,13 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
   const controller = useBatchExport(props);
   const { phase, dedupPlan, progressTracker, result, fatalErrorCause, targetDir } = controller;
 
+  const availableKinds =
+    controller.activeSource === "project_assets"
+      ? BATCH_EXPORT_ASSET_KIND_ORDER
+      : BATCH_EXPORT_KIND_ORDER;
   const kindFilters: Array<[BatchExportKindFilter, string]> = [
     ["all", messages.batchExportFilterAll()],
-    ...BATCH_EXPORT_KIND_ORDER.map((kind): [BatchExportKindFilter, string] => [
+    ...availableKinds.map((kind): [BatchExportKindFilter, string] => [
       kind,
       kindLabel(kind, messages),
     ]),
@@ -347,7 +354,9 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
         data-testid="batch-export-empty"
         className="flex min-h-[200px] items-center justify-center rounded-lg border border-dashed border-border-subtle px-4 text-center text-xs text-ink-muted"
       >
-        {messages.batchExportEmptyCanvas()}
+        {controller.activeSource === "project_assets"
+          ? messages.batchExportEmptyAssets()
+          : messages.batchExportEmptyCanvas()}
       </div>
     );
   } else if (controller.visibleItems.length === 0) {
@@ -521,6 +530,25 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
 
         {phase === "select" ? (
           <>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-5 py-2.5">
+              <Tabs
+                value={controller.activeSource}
+                onValueChange={(value) => {
+                  if (value === "canvas_nodes" || value === "project_assets") {
+                    controller.setActiveSource(value as BatchExportSource);
+                  }
+                }}
+              >
+                <TabsList variant="segmented" aria-label={messages.batchExportSourceAriaLabel()}>
+                  <TabsTab value="canvas_nodes" data-testid="batch-export-source-canvas">
+                    {messages.batchExportSourceCanvas()}
+                  </TabsTab>
+                  <TabsTab value="project_assets" data-testid="batch-export-source-assets">
+                    {messages.batchExportSourceAssets()}
+                  </TabsTab>
+                </TabsList>
+              </Tabs>
+            </div>
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border-subtle px-5 pt-1">
               <div
                 className="flex flex-wrap items-center gap-3.5"
@@ -627,36 +655,56 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
         ) : null}
 
         {phase === "running" ? (
-          <div
-            data-testid="batch-export-running"
-            className="flex min-h-[220px] flex-1 flex-col justify-center gap-4 px-5 py-8"
-          >
-            <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="flex min-w-0 items-center gap-2 text-ink-primary">
-                <LoaderCircle className="spin shrink-0" size={14} aria-hidden="true" />
-                <span className="truncate">
-                  {progress?.current_name
-                    ? messages.batchExportCurrentFile(progress.current_name)
-                    : messages.batchExportPreparing()}
-                </span>
-              </span>
-              <span className="shrink-0 font-mono text-ink-secondary tabular-nums">
-                {progressCompleted} / {progressTotal}
-              </span>
-            </div>
+          <>
             <div
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={progressTotal}
-              aria-valuenow={progressCompleted}
-              className="h-1.5 w-full overflow-hidden rounded-pill bg-interactive-active"
+              data-testid="batch-export-running"
+              className="flex min-h-[220px] flex-1 flex-col justify-center gap-4 px-5 py-8"
             >
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <span className="flex min-w-0 items-center gap-2 text-ink-primary">
+                  <LoaderCircle className="spin shrink-0" size={14} aria-hidden="true" />
+                  <span className="truncate">
+                    {progress?.current_name
+                      ? messages.batchExportCurrentFile(progress.current_name)
+                      : messages.batchExportPreparing()}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-ink-secondary tabular-nums">
+                  {progressCompleted} / {progressTotal}
+                </span>
+              </div>
               <div
-                className="h-full rounded-pill bg-status-running transition-[width] duration-150 ease-optical motion-reduce:transition-none"
-                style={{ width: `${progressPercent}%` }}
-              />
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={progressTotal}
+                aria-valuenow={progressCompleted}
+                className="h-1.5 w-full overflow-hidden rounded-pill bg-interactive-active"
+              >
+                <div
+                  className="h-full rounded-pill bg-status-running transition-[width] duration-150 ease-optical motion-reduce:transition-none"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
             </div>
-          </div>
+            <footer className="flex shrink-0 items-center justify-end border-t border-border-subtle px-5 py-3">
+              <Button
+                variant="secondary"
+                size="md"
+                data-testid="batch-export-cancel-job"
+                disabled={controller.cancelling}
+                onClick={() => void controller.cancelExport()}
+              >
+                {controller.cancelling ? (
+                  <>
+                    <LoaderCircle className="spin" size={14} aria-hidden="true" />
+                    <span>{messages.batchExportCancelling()}</span>
+                  </>
+                ) : (
+                  messages.batchExportCancelJob()
+                )}
+              </Button>
+            </footer>
+          </>
         ) : null}
 
         {phase === "result" ? (
@@ -666,6 +714,16 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
               className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-5 py-4"
             >
               {resultBody}
+
+              {actionErrorText ? (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-md border border-status-failed-border bg-status-failed-soft px-3 py-2 text-xs text-status-failed"
+                >
+                  <CircleAlert size={14} className="shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{actionErrorText}</span>
+                </div>
+              ) : null}
 
               {openFolderErrorText ? (
                 <div
@@ -678,7 +736,7 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
               ) : null}
             </div>
 
-            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-5 py-3">
+            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-5 py-3">
               <div>
                 {result && result.exported_count > 0 ? (
                   <Button
@@ -693,21 +751,49 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
                   </Button>
                 ) : null}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 {showBackToList ? (
                   <Button
                     variant="secondary"
                     size="md"
                     data-testid="batch-export-back"
+                    disabled={controller.choosingDirectory}
                     onClick={controller.backToList}
                   >
                     {messages.batchExportBackToList()}
                   </Button>
                 ) : null}
+                {controller.canRetryNewDirectory ? (
+                  <Button
+                    variant={controller.canRetryFailed ? "secondary" : "primary"}
+                    size="md"
+                    data-testid="batch-export-retry-new-dir"
+                    disabled={controller.choosingDirectory}
+                    onClick={() => void controller.retryWithNewDirectory()}
+                  >
+                    {messages.batchExportRetryNewDirectory()}
+                  </Button>
+                ) : null}
+                {controller.canRetryFailed ? (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    data-testid="batch-export-retry-failed"
+                    disabled={controller.choosingDirectory}
+                    onClick={() => void controller.retryFailedItems()}
+                  >
+                    {messages.batchExportRetryFailed()}
+                  </Button>
+                ) : null}
                 <Button
-                  variant="primary"
+                  variant={
+                    controller.canRetryFailed || controller.canRetryNewDirectory
+                      ? "secondary"
+                      : "primary"
+                  }
                   size="md"
                   data-testid="batch-export-done"
+                  disabled={controller.choosingDirectory}
                   onClick={controller.requestClose}
                 >
                   {messages.batchExportDone()}
