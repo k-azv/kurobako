@@ -110,17 +110,19 @@ function CanvasNodeCreateMenu({
   );
 }
 
+export interface CanvasToolbarProps {
+  onAdd: (kind: NodeKind) => void;
+  onImport: () => void;
+  onOpenLibrary: () => void;
+  onOpenBatchExport: () => void;
+}
+
 export function CanvasToolbar({
   onAdd,
   onImport,
   onOpenLibrary,
   onOpenBatchExport,
-}: {
-  onAdd: (kind: NodeKind) => void;
-  onImport: () => void;
-  onOpenLibrary: () => void;
-  onOpenBatchExport: () => void;
-}): React.JSX.Element {
+}: CanvasToolbarProps): React.JSX.Element {
   const { messages } = useLocale();
   return (
     <Surface
