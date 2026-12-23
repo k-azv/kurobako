@@ -26,6 +26,7 @@ import {
   type AggregateDrop,
 } from "./CanvasConnection";
 import { CanvasConnectionVisibilityContext } from "./contexts";
+import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
 interface AggregateFrameRect {
@@ -48,8 +49,6 @@ const PORT_SIZE_PX = 22;
 const PORT_GAP_PX = 12;
 const AUTO_PAN_EDGE_PX = 56;
 const AUTO_PAN_MAX_STEP_PX = 14;
-const DEFAULT_NODE_WIDTH = 224;
-const DEFAULT_NODE_HEIGHT = 126;
 
 interface WireDragState {
   pointerID: number;
@@ -67,13 +66,9 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function aggregateSource(node: CanvasFlowNode): AggregateSource {
-  return {
-    id: node.id,
-    x: node.position.x,
-    y: node.position.y,
-    width: node.measured?.width ?? DEFAULT_NODE_WIDTH,
-    height: node.measured?.height ?? DEFAULT_NODE_HEIGHT,
-  };
+  const bounds = resolveCanvasNodeBounds(node.id, null, node);
+  if (bounds) return { id: node.id, ...bounds };
+  return { id: node.id, x: node.position.x, y: node.position.y, width: 0, height: 0 };
 }
 
 function handleCenter(handle: HTMLElement): { clientX: number; clientY: number } {

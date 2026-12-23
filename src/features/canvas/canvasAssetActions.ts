@@ -62,6 +62,7 @@ import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
 import { canvasStore, type CanvasTextSaver } from "./canvasStore";
 import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { previewSavedPromptConfig } from "./configOverwritePreview";
+import { resolveCanvasNodeBounds, resolveNodeDisplaySize } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import {
   createCanvasNodeFromProjectAsset,
@@ -225,12 +226,31 @@ export function createCanvasAssetActions(
   } = context;
   let localCommitSeq = 0;
 
+  const existingPlacementBoxes = (liveFlow: FlowInstance | null) => {
+    const flowNodesByID = new Map(canvasStore.getState().nodes.map((node) => [node.id, node]));
+    return records.current
+      .map((record) =>
+        resolveCanvasNodeBounds(
+          record.node.id,
+          liveFlow,
+          flowNodesByID.get(record.node.id),
+          record,
+        ),
+      )
+      .filter((box): box is NonNullable<typeof box> => box !== null);
+  };
+
   const add = (kind: NodeKind, screenPoint?: { x: number; y: number }): Promise<string | null> => {
     setMenu(null);
     return run(async () => {
       const position = screenPoint
         ? flow.current!.screenToFlowPosition(screenPoint)
-        : defaultNodePlacement(flow.current!, canvas.current, records.current);
+        : defaultNodePlacement(
+            flow.current!,
+            canvas.current,
+            existingPlacementBoxes(flow.current),
+            resolveNodeDisplaySize({ kind }),
+          );
       const value = await api.projects.createCanvasNode(projectID, kind, position.x, position.y);
       try {
         await reloadCanvas();
@@ -340,9 +360,16 @@ export function createCanvasAssetActions(
     source: LocalMediaSource,
     offset = { x: 0, y: 0 },
   ): Promise<string> => {
+    const inferredKind =
+      source.kind === "path" ? mediaKindFromPath(source.path) : mediaKindFromFile(source.file);
     const position = screenPoint
       ? flow.current!.screenToFlowPosition(screenPoint)
-      : defaultNodePlacement(flow.current!, canvas.current, records.current);
+      : defaultNodePlacement(
+          flow.current!,
+          canvas.current,
+          existingPlacementBoxes(flow.current),
+          resolveNodeDisplaySize({ kind: inferredKind ?? "image" }),
+        );
     const createdID = await createNodeFromMedia(
       projectID,
       source,

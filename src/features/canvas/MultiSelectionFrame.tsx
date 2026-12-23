@@ -15,10 +15,9 @@ import type { Position } from "@/api/client";
 import { AggregateWire } from "./AggregateWire";
 import { canvasStore, type DragSession } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
+import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
-const DEFAULT_NODE_WIDTH = 224;
-const DEFAULT_NODE_HEIGHT = 126;
 const DRAG_THRESHOLD_PX = 5;
 const FRAME_PADDING_X = 20;
 const FRAME_PADDING_TOP = 32;
@@ -65,13 +64,14 @@ function frameRect(selected: readonly CanvasFlowNode[]): FrameRect | null {
   let right = Number.NEGATIVE_INFINITY;
   let bottom = Number.NEGATIVE_INFINITY;
   for (const node of selected) {
-    const width = node.measured?.width ?? DEFAULT_NODE_WIDTH;
-    const height = node.measured?.height ?? DEFAULT_NODE_HEIGHT;
-    left = Math.min(left, node.position.x);
-    top = Math.min(top, node.position.y);
-    right = Math.max(right, node.position.x + width);
-    bottom = Math.max(bottom, node.position.y + height);
+    const bounds = resolveCanvasNodeBounds(node.id, null, node);
+    if (!bounds) continue;
+    left = Math.min(left, bounds.x);
+    top = Math.min(top, bounds.y);
+    right = Math.max(right, bounds.x + bounds.width);
+    bottom = Math.max(bottom, bounds.y + bounds.height);
   }
+  if (!Number.isFinite(left)) return null;
   return {
     x: left - FRAME_PADDING_X,
     y: top - FRAME_PADDING_TOP,

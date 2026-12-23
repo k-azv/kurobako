@@ -681,6 +681,21 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         event.stopPropagation();
         return;
       }
+      if (
+        (event.key === " " || event.key === "Spacebar") &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !hasBlockingOverlay() &&
+        !hasOpenEscapeLayer(event.target) &&
+        !isTextEntryTarget(event.target) &&
+        cancelActiveResizeRef.current()
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        canvasStore.getState().setSpacePanActive(true);
+        return;
+      }
       if (versionDrag.handleCaptureKeyDown(event)) return;
       if (event.key === "Escape" && (connectionDrag.current || aggregateDragRef.current)) return;
       const decision = decideCanvasCaptureShortcut({

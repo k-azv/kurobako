@@ -13,10 +13,13 @@ import {
   type EdgeTypes,
   type Node,
 } from "@xyflow/react";
+import type { MediaPreview } from "@/api/client";
+import type { NodeKind } from "@/components/nodeKinds";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { netAggregateSourceIDs } from "./aggregateSources";
 import { canvasStore } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
+import { resolveNodeDisplaySize } from "./nodeGeometry";
 
 type ConnectionHandleType = "source" | "target";
 
@@ -652,8 +655,15 @@ export function createCanvasConnectionLine(drag: {
 }
 
 const EDGE_CLEARANCE_PX = 40;
-const DEFAULT_OBSTACLE_WIDTH_PX = 224;
-const DEFAULT_OBSTACLE_HEIGHT_PX = 144;
+
+type ObstacleNode = Pick<Node, "id" | "position" | "measured"> & {
+  readonly type?: string;
+  readonly data?: {
+    readonly layoutWidth?: number;
+    readonly layoutHeight?: number;
+    readonly media?: MediaPreview | null;
+  };
+};
 
 export function buildCanvasEdgePath(
   edge: Pick<EdgeProps, "sourceX" | "sourceY" | "targetX" | "targetY">,
@@ -669,7 +679,7 @@ export function buildCanvasEdgePath(
 
 export function computeObstacleArcY(
   edge: Pick<EdgeProps, "source" | "target" | "sourceX" | "sourceY" | "targetX" | "targetY">,
-  nodes: readonly Pick<Node, "id" | "position" | "measured">[],
+  nodes: readonly ObstacleNode[],
 ): number | null {
   const { source, target, sourceX, sourceY, targetX, targetY } = edge;
   const minX = Math.min(sourceX, targetX);
@@ -680,8 +690,15 @@ export function computeObstacleArcY(
   let obstacleBottom = -Infinity;
   for (const node of nodes) {
     if (node.id === source || node.id === target) continue;
-    const nodeWidth = node.measured?.width ?? DEFAULT_OBSTACLE_WIDTH_PX;
-    const nodeHeight = node.measured?.height ?? DEFAULT_OBSTACLE_HEIGHT_PX;
+    const size = resolveNodeDisplaySize({
+      kind: (node.type ?? "text") as NodeKind,
+      width: node.data?.layoutWidth ?? node.measured?.width,
+      height: node.data?.layoutHeight,
+      media: node.data?.media,
+      measuredHeight: node.measured?.height,
+    });
+    const nodeWidth = size.width;
+    const nodeHeight = size.height;
     if (node.position.x + nodeWidth <= minX + 16 || node.position.x >= maxX - 16) continue;
     const midX = node.position.x + nodeWidth / 2;
     const progress =

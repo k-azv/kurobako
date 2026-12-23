@@ -3,10 +3,10 @@ import {
   computeCanvasSearchSnapshot,
   findNameMatchRanges,
   reconcileCanvasSearchSelection,
-  resolveCanvasNodeBounds,
   stepCanvasSearchMatch,
   type CanvasSearchCandidate,
 } from "@/features/canvas/canvasSearch";
+import { resolveCanvasNodeBounds } from "@/features/canvas/nodeGeometry";
 import type { FlowInstance } from "@/features/canvas/projectAssetPlacement";
 
 const candidate = (
@@ -201,12 +201,12 @@ describe("stepCanvasSearchMatch", () => {
 });
 
 describe("resolveCanvasNodeBounds", () => {
-  test("prefers the latest controlled top-level position over stale flow or record positions", () => {
+  test("prefers authoritative layoutWidth/media and controlled position over stale measured or record values", () => {
     const flow = fakeFlow({
       internal: {
         "node-1": {
           position: { x: 10, y: 20 },
-          measured: { width: 300, height: 150 },
+          measured: { width: 224, height: 126 },
           internals: { positionAbsolute: { x: 10, y: 20 } },
         },
       },
@@ -219,11 +219,16 @@ describe("resolveCanvasNodeBounds", () => {
         id: "node-1",
         type: "image",
         position: { x: 90, y: 80 },
-        measured: { width: 300, height: 150 },
+        measured: { width: 224, height: 126 },
+        data: {
+          layoutWidth: 400,
+          layoutHeight: 126,
+          media: { width: 800, height: 400 },
+        },
       } as never,
       { node: { type: "image" }, x: 1, y: 2, width: 200, height: 100, z_index: 1 } as never,
     );
-    expect(bounds).toEqual({ x: 90, y: 80, width: 300, height: 150 });
+    expect(bounds).toEqual({ x: 90, y: 80, width: 400, height: 200 });
   });
 
   test("prefers React Flow absolute position for nodes with a parent", () => {
@@ -251,7 +256,7 @@ describe("resolveCanvasNodeBounds", () => {
     expect(bounds).toEqual({ x: 310, y: 420, width: 224, height: 126 });
   });
 
-  test("resolves size priority and audio default height from flow, record, and type fallbacks", () => {
+  test("resolves size priority and audio default height from layout, media, flow, and record fallbacks", () => {
     const flow = fakeFlow({
       nodes: {
         "node-1": { position: { x: 5, y: 6 }, width: 260, height: 140 },
@@ -261,10 +266,15 @@ describe("resolveCanvasNodeBounds", () => {
       resolveCanvasNodeBounds(
         "node-1",
         flow,
-        { id: "node-1", type: "image", position: { x: 5, y: 6 } } as never,
+        {
+          id: "node-1",
+          type: "image",
+          position: { x: 5, y: 6 },
+          data: { layoutWidth: 320, layoutHeight: 126, media: { width: 1600, height: 800 } },
+        } as never,
         { node: { type: "image" }, x: 5, y: 6, width: 200, height: 100, z_index: 1 } as never,
       ),
-    ).toEqual({ x: 5, y: 6, width: 260, height: 140 });
+    ).toEqual({ x: 5, y: 6, width: 320, height: 160 });
 
     expect(
       resolveCanvasNodeBounds(
@@ -282,7 +292,7 @@ describe("resolveCanvasNodeBounds", () => {
         undefined,
         { node: { type: "image" }, x: 7, y: 8, width: 180, height: 90, z_index: 1 } as never,
       ),
-    ).toEqual({ x: 7, y: 8, width: 180, height: 90 });
+    ).toEqual({ x: 7, y: 8, width: 180, height: 180 / (16 / 9) });
 
     expect(resolveCanvasNodeBounds("missing", null, undefined, undefined)).toBeNull();
   });

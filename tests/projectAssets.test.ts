@@ -131,12 +131,19 @@ test("defaultNodePlacement avoids existing nodes across wide grids, narrow clamp
     }) as HTMLElement;
   const overlapsAny = (
     pos: { x: number; y: number },
-    existing: readonly { x: number; y: number }[],
+    existing: readonly { x: number; y: number; width?: number; height?: number }[],
+    size = { width: 224, height: 126 },
   ) =>
-    existing.some(
-      (box) =>
-        pos.x < box.x + 224 && pos.x + 224 > box.x && pos.y < box.y + 126 && pos.y + 126 > box.y,
-    );
+    existing.some((box) => {
+      const boxW = box.width ?? 224;
+      const boxH = box.height ?? 126;
+      return (
+        pos.x < box.x + boxW &&
+        pos.x + size.width > box.x &&
+        pos.y < box.y + boxH &&
+        pos.y + size.height > box.y
+      );
+    });
 
   try {
     Object.assign(window, { innerWidth: 1280, innerHeight: 800 });
@@ -162,18 +169,42 @@ test("defaultNodePlacement avoids existing nodes across wide grids, narrow clamp
       centerSlots.push({ ...pos, width: 224, height: 126 });
     }
 
-    // Narrow viewport (360x420): 8+ nodes never land on identical coordinates after boundary clamping
+    // Narrow viewport (360x420): 8+ nodes never overlap or land on identical coordinates
     Object.assign(window, { innerWidth: 360, innerHeight: 420 });
     const narrowCanvas = fakeCanvas(360, 420);
     const narrowNodes: Array<{ x: number; y: number; width: number; height: number }> = [];
     for (let idx = 0; idx < 9; idx += 1) {
       const pos = defaultNodePlacement(flow, narrowCanvas, narrowNodes);
+      expect(overlapsAny(pos, narrowNodes)).toBe(false);
       const duplicate = narrowNodes.some(
         (existing) => Math.abs(existing.x - pos.x) < 24 && Math.abs(existing.y - pos.y) < 24,
       );
       expect(duplicate).toBe(false);
       narrowNodes.push({ ...pos, width: 224, height: 126 });
     }
+
+    // Narrow viewport (600x600) completely covered by an enlarged 900x900 node expands outside with zero overlap
+    Object.assign(window, { innerWidth: 600, innerHeight: 600 });
+    const coveredCanvas = fakeCanvas(600, 600);
+    const hugeExisting = [{ x: -150, y: -150, width: 900, height: 900 }];
+    const escaped = defaultNodePlacement(flow, coveredCanvas, hugeExisting);
+    expect(overlapsAny(escaped, hugeExisting)).toBe(false);
+
+    // Custom targetSize avoids overlap using the incoming node's real dimensions
+    const targetAudioSize = { width: 224, height: 64 };
+    const slotWithAudio = defaultNodePlacement(
+      flow,
+      coveredCanvas,
+      [{ x: 100, y: 100, width: 224, height: 126 }],
+      targetAudioSize,
+    );
+    expect(
+      overlapsAny(slotWithAudio, [{ x: 100, y: 100, width: 224, height: 126 }], targetAudioSize),
+    ).toBe(false);
+    const tallTarget = { width: 400, height: 300 };
+    const wideBlocker = [{ x: 100, y: 100, width: 1200, height: 1200 }];
+    const wideEscaped = defaultNodePlacement(flow, coveredCanvas, wideBlocker, tallTarget);
+    expect(overlapsAny(wideEscaped, wideBlocker, tallTarget)).toBe(false);
   } finally {
     Object.assign(window, { innerWidth: prevWidth, innerHeight: prevHeight });
   }

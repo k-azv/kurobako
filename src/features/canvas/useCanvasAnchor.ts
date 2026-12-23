@@ -12,6 +12,7 @@ import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts"
 import { computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
 import type { DragSession } from "./canvasStore";
 import type { SelectedNodeStore } from "./contexts";
+import { resolveNodeDisplaySize } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 
@@ -68,14 +69,23 @@ export function computeAnchor(options: {
   const { nodeID, container, flow, nodes, fallbackType, canvasRect, drawerHeight, bottomHudInset } =
     options;
   if (!container) return null;
-  const flowNode = flow?.getNode(nodeID) ?? nodes.find((candidate) => candidate.id === nodeID);
+  const controlledNode = nodes.find((candidate) => candidate.id === nodeID);
+  const liveFlowNode = flow?.getNode(nodeID);
+  const flowNode = controlledNode ?? liveFlowNode;
   const type = (flowNode?.type ?? fallbackType) as NodeKind | null;
   if (!type) return null;
 
   if (flowNode && flow && canvasRect && canvasRect.width > 0) {
     const currentViewport = flow.getViewport();
-    const width = (flowNode.measured?.width ?? flowNode.width ?? 224) * currentViewport.zoom;
-    const height = (flowNode.measured?.height ?? flowNode.height ?? 126) * currentViewport.zoom;
+    const size = resolveNodeDisplaySize({
+      kind: type,
+      width: flowNode.data?.layoutWidth ?? flowNode.measured?.width ?? flowNode.width,
+      height: flowNode.data?.layoutHeight,
+      media: flowNode.data?.media,
+      measuredHeight: controlledNode?.measured?.height ?? liveFlowNode?.measured?.height,
+    });
+    const width = size.width * currentViewport.zoom;
+    const height = size.height * currentViewport.zoom;
     const posX = canvasRect.left + flowNode.position.x * currentViewport.zoom + currentViewport.x;
     const posY = canvasRect.top + flowNode.position.y * currentViewport.zoom + currentViewport.y;
     const nameTop = posY - NODE_NAME_TOP_CLEARANCE * currentViewport.zoom;
@@ -101,7 +111,7 @@ export function computeAnchor(options: {
   const element = container.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`);
   if (!element) return null;
   const rect = element.getBoundingClientRect();
-  const zoom = flow?.getZoom() ?? (rect.width > 0 ? rect.width / 224 : 1);
+  const zoom = flow?.getZoom() ?? 1;
   const nameTop = rect.top - NODE_NAME_TOP_CLEARANCE * zoom;
   const drawerBottom =
     drawerHeight !== undefined

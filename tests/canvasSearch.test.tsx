@@ -1009,6 +1009,7 @@ describe("canvas node search live sync", () => {
             mime_type: "video/mp4",
             media_url: "/rain.mp4",
             thumbnail_url: "/rain.jpg",
+            width: 1600, height: 900,
           }),
         }),
         x: 80,
