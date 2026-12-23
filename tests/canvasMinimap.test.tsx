@@ -1058,7 +1058,7 @@ describe("canvas minimap integration", () => {
     const cssText = readFileSync(CSS_PATH, "utf8");
     const narrowMediaBlock = extractCssBlock(cssText, /@media\s*\(\s*max-width:\s*760px\s*\)/);
     expect(narrowMediaBlock).not.toBe("");
-    const narrowMinimapBlock = extractCssBlock(narrowMediaBlock, /\.canvas-minimap\b/);
+    const narrowMinimapBlock = extractCssBlock(narrowMediaBlock, /\.canvas-minimap\s*\{/);
     expect(narrowMinimapBlock).toContain("width: 156px;");
     expect(narrowMinimapBlock).toContain("height: 100px;");
     expect(narrowMinimapBlock).toContain("right: 12px;");

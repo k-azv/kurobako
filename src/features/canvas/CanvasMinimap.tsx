@@ -167,7 +167,6 @@ function CanvasMinimapContent(): ReactElement {
   const sizeRef = useRef(size);
   sizeRef.current = size;
   const [overrideFrame, setOverrideFrame] = useState<MinimapFrame | null>(null);
-  const overrideFrameRef = useRef<MinimapFrame | null>(null);
 
   const minimap = useContext(CanvasMinimapContext);
   const isDragging = useZustandStore(minimap.store, (state) => state.dragging);
@@ -211,7 +210,6 @@ function CanvasMinimapContent(): ReactElement {
   }, [getInternalNode, getNode, rfStore]);
 
   const clearOverrideFrame = useCallback(() => {
-    overrideFrameRef.current = null;
     setOverrideFrame(null);
   }, []);
 
@@ -229,7 +227,6 @@ function CanvasMinimapContent(): ReactElement {
         return;
       }
       const startTime = performance.now();
-      overrideFrameRef.current = fromFrame;
       setOverrideFrame(fromFrame);
       const step = (now: number) => {
         settleFrameRef.current = null;
@@ -246,7 +243,6 @@ function CanvasMinimapContent(): ReactElement {
         }
         const eased = 1 - (1 - progress) ** 3;
         const nextFrame = interpolateMinimapFrame(fromFrame, liveTarget, eased);
-        overrideFrameRef.current = nextFrame;
         setOverrideFrame(nextFrame);
         settleFrameRef.current = requestAnimationFrame(step);
       };
@@ -268,7 +264,6 @@ function CanvasMinimapContent(): ReactElement {
         startSettleFrom(gesture.frame);
       } else {
         cancelSettle();
-        overrideFrameRef.current = null;
       }
     },
     [cancelSettle, minimap.setDragging, minimap.store, startSettleFrom],
@@ -371,7 +366,7 @@ function CanvasMinimapContent(): ReactElement {
     const origin = isPointInMinimapRect(startLocalPoint, projection.viewportRect)
       ? "viewport"
       : "outside";
-    const frame: MinimapFrame = overrideFrameRef.current ?? {
+    const frame: MinimapFrame = {
       scale: projection.scale,
       worldOriginX: projection.worldOriginX,
       worldOriginY: projection.worldOriginY,
@@ -400,7 +395,6 @@ function CanvasMinimapContent(): ReactElement {
       grabOffsetWorld,
       element: event.currentTarget,
     };
-    overrideFrameRef.current = frame;
     setOverrideFrame(frame);
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };

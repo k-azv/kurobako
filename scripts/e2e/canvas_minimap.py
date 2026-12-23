@@ -348,7 +348,11 @@ def _run_minimap_navigation_flow(automation: Automation, env: dict[str, str], te
         assert automation.eval(
             f"return document.querySelector({json.dumps(MINIMAP_TOGGLE)})?.getAttribute('aria-pressed');"
         ) == "true"
-        space_log = automation.eval("const log=window.__focusProbeLog.slice();delete window.__focusProbeLog;return log;")
+        space_log = automation.eval(
+            "const log=window.__focusProbeLog.slice();"
+            "if (Array.isArray(window.__focusProbeLog)) window.__focusProbeLog.length = 0;"
+            "return log;"
+        )
         assert any(
             e["type"] == "keydown" and e.get("key") == " " and e.get("trusted") is True
             for e in space_log
