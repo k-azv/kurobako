@@ -1,5 +1,5 @@
 import MarkdownIt from "markdown-it";
-import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ImageIcon } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -16,22 +16,44 @@ type MarkdownToken = ReturnType<typeof markdown.parse>[number];
 export const MarkdownPreview = memo(function MarkdownPreview({
   source,
   selectable = true,
+  clamp = !selectable,
 }: {
   source: string;
   selectable?: boolean;
+  clamp?: boolean;
 }): React.JSX.Element {
   const { messages } = useLocale();
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
   const empty = !source.trim();
   const content = useMemo(
     () => (empty ? null : renderTokenSequence(markdown.parse(source, {}), "root", selectable)),
     [empty, selectable, source],
   );
+
+  useLayoutEffect(() => {
+    if (selectable || empty) {
+      setOverflowing(false);
+      return;
+    }
+    const element = previewRef.current;
+    if (!element) return;
+    const measure = () => {
+      setOverflowing(element.scrollHeight > element.clientHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [clamp, empty, selectable, source]);
+
   if (empty) {
     return (
       <div
         className={cn(
           "grid min-h-[94px] place-items-center text-[11.5px] text-ink-muted",
           selectable ? "select-text" : "select-none",
+          !selectable && !clamp && "flex-1",
         )}
       >
         <span>{messages.sharedMarkdownDoubleClickToEdit()}</span>
@@ -40,9 +62,17 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   }
   return (
     <div
+      ref={selectable ? undefined : previewRef}
       className={cn(
         "markdown-preview",
-        selectable ? "select-text" : "markdown-preview--clamped select-none",
+        selectable
+          ? "select-text"
+          : cn(
+              // 自适应态父容器仅有 max-height，使用 shrink 避免 flex-1 的 0% 基准折叠内容高度
+              "min-h-0 overflow-hidden select-none",
+              clamp ? "markdown-preview--clamped shrink" : "flex-1",
+              overflowing && "markdown-preview--faded",
+            ),
       )}
     >
       {content}

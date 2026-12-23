@@ -208,11 +208,19 @@ export function NodeFrame({
           className={cn(
             "node-main-card relative z-[6] w-full overflow-hidden rounded-sm bg-panel shadow-aperture-resting outline-none transition-[box-shadow] duration-[150ms] ease-optical",
             `${variant}-node-card`,
-            variant === "text" && "min-h-[126px] max-h-[188px] bg-elevated",
+            variant === "text" &&
+              (displaySize.explicitHeight
+                ? "min-h-[126px] bg-elevated"
+                : "min-h-[126px] max-h-[188px] bg-elevated"),
             variant === "video" && "bg-sunken",
             variant === "audio" && "flex h-16 flex-col px-3.5 py-3",
             mainCardClassName,
           )}
+          style={
+            variant === "text" && displaySize.explicitHeight
+              ? { height: displaySize.height }
+              : undefined
+          }
           data-canvas-main-card={nodeID}
           tabIndex={-1}
         >

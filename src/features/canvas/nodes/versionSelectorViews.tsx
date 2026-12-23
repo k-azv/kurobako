@@ -906,7 +906,7 @@ function AudioVersionDrawer({
   return (
     <div
       ref={drawer}
-      className="audio-version-drawer nowheel pointer-events-auto absolute top-[10px] left-0 flex w-[224px] flex-col gap-1.5 border-0 bg-transparent p-0"
+      className="audio-version-drawer nowheel pointer-events-auto absolute top-[10px] left-0 flex w-full flex-col gap-1.5 border-0 bg-transparent p-0"
       data-testid={`audio-version-drawer-${nodeID}`}
       data-node-id={nodeID}
       data-actions-expanded={actionsExpanded ? "true" : "false"}
@@ -1020,7 +1020,7 @@ function AudioVersionStack({
     <div
       ref={root}
       className={cn(
-        "version-selector audio-version-selector nodrag nowheel pointer-events-none absolute top-[calc(100%-7px)] left-0 w-[224px]",
+        "version-selector audio-version-selector nodrag nowheel pointer-events-none absolute top-[calc(100%-7px)] left-0 w-full",
         expanded ? "is-expanded z-[16]" : "z-[4]",
       )}
       data-version-selector="true"
@@ -1032,7 +1032,7 @@ function AudioVersionStack({
         <AudioVersionDrawer {...drawerProps} />
       ) : (
         <button
-          className="group/lip nodrag nowheel pointer-events-auto relative mx-auto block h-3.5 w-[224px] cursor-pointer border-0 bg-transparent p-0 before:absolute before:inset-x-0 before:top-0 before:h-6 before:content-['']"
+          className="group/lip nodrag nowheel pointer-events-auto relative mx-auto block h-3.5 w-full cursor-pointer border-0 bg-transparent p-0 before:absolute before:inset-x-0 before:top-0 before:h-6 before:content-['']"
           type="button"
           data-testid={`version-trigger-${nodeID}`}
           aria-label={messages.nodeCardVersionHistoryAriaLabel()}
@@ -1065,7 +1065,7 @@ function AudioVersionStack({
       {exitGhost ? (
         <div
           key={exitGhost.key}
-          className="audio-version-drawer-exit pointer-events-none absolute top-[10px] left-0 z-[15] flex w-[224px] flex-col gap-1.5 overflow-hidden"
+          className="audio-version-drawer-exit pointer-events-none absolute top-[10px] left-0 z-[15] flex w-full flex-col gap-1.5 overflow-hidden"
           style={exitGhost.height > 0 ? { maxHeight: `${exitGhost.height}px` } : undefined}
           aria-hidden="true"
           onAnimationEnd={() =>

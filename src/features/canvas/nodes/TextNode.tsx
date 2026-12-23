@@ -14,13 +14,17 @@ import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { TextReasoningBar } from "@/components/shared/TextReasoningBar";
 import { EditingTextContext, TextDocumentContext } from "@/features/canvas/contexts";
+import { resolveNodeDisplaySize } from "@/features/canvas/nodeGeometry";
 
 export function TextNode({
   id,
   data,
+  selected = false,
 }: {
   id: string;
   data: {
+    layoutWidth?: number;
+    layoutHeight?: number;
     revision?: number;
     textBody?: string;
     name: string;
@@ -29,6 +33,7 @@ export function TextNode({
     displayTask?: TaskSummary | null;
     latestTask?: TaskSummary | null;
   };
+  selected?: boolean;
 }): React.JSX.Element {
   const documents = useContext(TextDocumentContext);
   const editing = useContext(EditingTextContext);
@@ -115,24 +120,38 @@ export function TextNode({
       ? data.latestTask.finish_reason
       : "";
 
+  const displaySize = resolveNodeDisplaySize({
+    kind: "text",
+    width: data.layoutWidth,
+    height: data.layoutHeight,
+  });
+
   return (
     <NodeFrame
       nodeID={id}
       name={data.name}
       variant="text"
+      layoutWidth={data.layoutWidth}
+      layoutHeight={data.layoutHeight}
+      selected={selected}
+      resizable
       hidden={editing === id}
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
       afterCard={
         lengthFinishReason ? (
-          <TextLengthHint finishReason={lengthFinishReason} className="mt-1.5 w-[224px]" />
+          <TextLengthHint
+            finishReason={lengthFinishReason}
+            className="absolute top-full left-0 mt-1.5 w-full"
+          />
         ) : undefined
       }
     >
       <div
         ref={holder}
         className={cn(
-          "max-h-[188px] cursor-default overflow-hidden px-[18px]",
+          "flex cursor-default flex-col overflow-hidden px-[18px]",
+          displaySize.explicitHeight ? "h-full min-h-0" : "max-h-[188px]",
           data.displayTask ? "pt-9 pb-4" : "py-4",
         )}
       >
@@ -140,10 +159,10 @@ export function TextNode({
           <TextReasoningBar
             reasoning={reasoning}
             active={stream.status === "attached" && stream.phase === "streaming"}
-            className="mb-2"
+            className="mb-2 flex-none"
           />
         ) : null}
-        <MarkdownPreview source={body} selectable={false} />
+        <MarkdownPreview source={body} selectable={false} clamp={!displaySize.explicitHeight} />
         {readError ? (
           <p
             className="m-0 border-t border-border-subtle px-3 py-2 text-[11.5px] text-status-failed"

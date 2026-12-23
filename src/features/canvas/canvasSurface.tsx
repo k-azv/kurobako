@@ -101,13 +101,13 @@ const CanvasFlowNodeView = memo(function CanvasFlowNodeView({
 }: NodeProps<CanvasFlowNode>): ReactElement {
   switch (type) {
     case "text":
-      return <TextNode id={id} data={data} />;
+      return <TextNode id={id} data={data} selected={selected} />;
     case "image":
       return <ImageNode id={id} data={data} selected={selected} />;
     case "video":
-      return <VideoNode id={id} data={data} />;
+      return <VideoNode id={id} data={data} selected={selected} />;
     case "audio":
-      return <AudioNode id={id} data={data} />;
+      return <AudioNode id={id} data={data} selected={selected} />;
   }
 });
 

@@ -14,17 +14,21 @@ const audioWaveHeights = [7, 14, 18, 11, 15] as const;
 export function AudioNode({
   id,
   data,
+  selected = false,
 }: {
   id: string;
   data: {
     media?: MediaPreview | null;
     name: string;
+    layoutWidth?: number;
+    layoutHeight?: number;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
+  selected?: boolean;
 }): React.JSX.Element {
   if (!data.media) {
     return (
@@ -32,6 +36,11 @@ export function AudioNode({
         nodeID={id}
         name={data.name}
         variant="audio"
+        layoutWidth={data.layoutWidth}
+        layoutHeight={data.layoutHeight}
+        media={null}
+        selected={selected}
+        resizable
         taskLocked={data.taskLocked}
         displayTask={data.displayTask}
         afterCard={
@@ -49,24 +58,28 @@ export function AudioNode({
       </NodeFrame>
     );
   }
-  return <AudioPlayer id={id} media={data.media} data={data} />;
+  return <AudioPlayer id={id} media={data.media} data={data} selected={selected} />;
 }
 
 function AudioPlayer({
   id,
   media,
   data,
+  selected,
 }: {
   id: string;
   media: MediaPreview;
   data: {
     name: string;
+    layoutWidth?: number;
+    layoutHeight?: number;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
+  selected: boolean;
 }) {
   const { messages } = useLocale();
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
@@ -99,6 +112,11 @@ function AudioPlayer({
       nodeID={id}
       name={data.name}
       variant="audio"
+      layoutWidth={data.layoutWidth}
+      layoutHeight={data.layoutHeight}
+      media={media}
+      selected={selected}
+      resizable
       mainCardClassName={playback.paused ? "" : "h-[88px]"}
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}

@@ -81,6 +81,10 @@
 .markdown-preview--clamped {
   max-height: 156px;
   overflow: hidden;
+}
+
+.markdown-preview--faded {
+  overflow: hidden;
   /* mask-image 仅取 alpha 通道，借用不透明语义底色避免触发裸颜色门禁 */
   -webkit-mask-image: linear-gradient(to bottom, var(--surface-canvas) 84%, transparent 100%);
   mask-image: linear-gradient(to bottom, var(--surface-canvas) 84%, transparent 100%);
@@ -387,4 +391,92 @@
   border-bottom-width: 1.5px;
   border-left-width: 1.5px;
   border-bottom-left-radius: var(--corner-micro);
+}
+
+.node-resize-handle--n,
+.node-resize-handle--s {
+  right: 8px;
+  left: 8px;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.node-resize-handle--n {
+  top: -6px;
+}
+
+.node-resize-handle--s {
+  bottom: -6px;
+}
+
+.node-resize-handle--w,
+.node-resize-handle--e {
+  top: 8px;
+  bottom: 8px;
+  width: 10px;
+}
+
+.node-resize-handle--w {
+  left: -6px;
+}
+
+.node-resize-handle--e {
+  right: -6px;
+}
+
+.node-resize-handle--audio-edge {
+  top: 0;
+  bottom: 0;
+  width: 11px;
+}
+
+.node-resize-handle--w.node-resize-handle--audio-edge {
+  left: -7px;
+}
+
+.node-resize-handle--e.node-resize-handle--audio-edge {
+  right: -7px;
+}
+
+/* 垂直中点留出 36px 间隙避让 28×28px 连线端口热区，避免左右边缩放热区抢占连线起拖 */
+.node-resize-edge-band {
+  position: absolute;
+  inset-inline: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.node-resize-edge-band--top {
+  top: 0;
+  bottom: calc(50% + 18px);
+}
+
+.node-resize-edge-band--bottom {
+  top: calc(50% + 18px);
+  bottom: 0;
+}
+
+.node-resize-handle--audio-edge .node-resize-edge-band::after {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 1.5px;
+  border-radius: var(--corner-pill);
+  background: var(--border-handle);
+  content: "";
+  transition: background-color var(--motion-fast) var(--motion-ease-optical);
+}
+
+.node-resize-handle--w.node-resize-handle--audio-edge .node-resize-edge-band::after {
+  left: 4px;
+}
+
+.node-resize-handle--e.node-resize-handle--audio-edge .node-resize-edge-band::after {
+  right: 4px;
+}
+
+.node-resize-handle--audio-edge:hover .node-resize-edge-band::after,
+.node-resize-handle--audio-edge:active .node-resize-edge-band::after {
+  background: var(--ink-primary);
 }

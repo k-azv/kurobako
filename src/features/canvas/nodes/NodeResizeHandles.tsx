@@ -41,69 +41,87 @@ export function NodeResizeHandles({
       data-resize-handles={nodeID}
       data-compact-height={compactHeight ? "true" : undefined}
     >
-      {handles.map((handle) => (
-        <div
-          key={handle}
-          className={cn(
-            "node-resize-handle nodrag nowheel pointer-events-auto absolute",
-            `node-resize-handle--${handle}`,
-          )}
-          data-resize-handle={handle}
-          data-testid={`resize-handle-${nodeID}-${handle}`}
-          tabIndex={-1}
-          aria-hidden="true"
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            event.stopPropagation();
-            event.preventDefault();
-            const card = event.currentTarget
-              .closest(".canvas-node")
-              ?.querySelector<HTMLElement>("[data-canvas-main-card]");
-            const measuredHeight =
-              card && card.offsetHeight > 0
-                ? card.offsetHeight
-                : card?.getBoundingClientRect().height;
-            const started = resize.beginResize({
-              nodeID,
-              kind,
-              handle,
-              pointerID: event.pointerId,
-              clientX: event.clientX,
-              clientY: event.clientY,
-              measuredHeight,
-            });
-            if (started) {
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-            }
-          }}
-          onPointerMove={(event) => {
-            event.stopPropagation();
-            resize.updateResize(event.pointerId, event.clientX, event.clientY);
-          }}
-          onPointerUp={(event) => {
-            event.stopPropagation();
-            resize.commitResize(event.pointerId);
-            if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-              event.currentTarget.releasePointerCapture?.(event.pointerId);
-            }
-          }}
-          onPointerCancel={(event) => {
-            event.stopPropagation();
-            resize.cancelResize(event.pointerId);
-          }}
-          onLostPointerCapture={(event) => {
-            resize.cancelResize(event.pointerId);
-          }}
-          onClick={(event) => {
-            event.stopPropagation();
-          }}
-          onDoubleClick={(event) => {
-            event.stopPropagation();
-            event.preventDefault();
-            resize.resetNodeSize(nodeID);
-          }}
-        />
-      ))}
+      {handles.map((handle) => {
+        const isSideEdge = handle === "w" || handle === "e";
+        return (
+          <div
+            key={handle}
+            className={cn(
+              "node-resize-handle nodrag nowheel absolute",
+              isSideEdge ? "pointer-events-none" : "pointer-events-auto",
+              `node-resize-handle--${handle}`,
+              isSideEdge && kind === "audio" && "node-resize-handle--audio-edge",
+            )}
+            data-resize-handle={handle}
+            data-testid={`resize-handle-${nodeID}-${handle}`}
+            tabIndex={-1}
+            aria-hidden="true"
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.stopPropagation();
+              event.preventDefault();
+              const card = event.currentTarget
+                .closest(".canvas-node")
+                ?.querySelector<HTMLElement>("[data-canvas-main-card]");
+              const measuredHeight =
+                card && card.offsetHeight > 0
+                  ? card.offsetHeight
+                  : card?.getBoundingClientRect().height;
+              const started = resize.beginResize({
+                nodeID,
+                kind,
+                handle,
+                pointerID: event.pointerId,
+                clientX: event.clientX,
+                clientY: event.clientY,
+                measuredHeight,
+              });
+              if (started) {
+                event.currentTarget.setPointerCapture?.(event.pointerId);
+              }
+            }}
+            onPointerMove={(event) => {
+              event.stopPropagation();
+              resize.updateResize(event.pointerId, event.clientX, event.clientY);
+            }}
+            onPointerUp={(event) => {
+              event.stopPropagation();
+              resize.commitResize(event.pointerId);
+              if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+                event.currentTarget.releasePointerCapture?.(event.pointerId);
+              }
+            }}
+            onPointerCancel={(event) => {
+              event.stopPropagation();
+              resize.cancelResize(event.pointerId);
+            }}
+            onLostPointerCapture={(event) => {
+              resize.cancelResize(event.pointerId);
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+            }}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              event.preventDefault();
+              resize.resetNodeSize(nodeID);
+            }}
+          >
+            {isSideEdge ? (
+              <>
+                <span
+                  className="node-resize-edge-band node-resize-edge-band--top pointer-events-auto"
+                  aria-hidden="true"
+                />
+                <span
+                  className="node-resize-edge-band node-resize-edge-band--bottom pointer-events-auto"
+                  aria-hidden="true"
+                />
+              </>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

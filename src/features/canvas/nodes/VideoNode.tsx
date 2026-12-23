@@ -12,17 +12,21 @@ import { VersionSelector } from "./VersionSelector";
 export function VideoNode({
   id,
   data,
+  selected = false,
 }: {
   id: string;
   data: {
     media?: MediaPreview | null;
     name: string;
+    layoutWidth?: number;
+    layoutHeight?: number;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
+  selected?: boolean;
 }): React.JSX.Element {
   if (!data.media) {
     return (
@@ -30,6 +34,11 @@ export function VideoNode({
         nodeID={id}
         name={data.name}
         variant="video"
+        layoutWidth={data.layoutWidth}
+        layoutHeight={data.layoutHeight}
+        media={null}
+        selected={selected}
+        resizable
         taskLocked={data.taskLocked}
         displayTask={data.displayTask}
       >
@@ -44,24 +53,28 @@ export function VideoNode({
       </NodeFrame>
     );
   }
-  return <VideoPlayer id={id} media={data.media} data={data} />;
+  return <VideoPlayer id={id} media={data.media} data={data} selected={selected} />;
 }
 
 function VideoPlayer({
   id,
   media,
   data,
+  selected,
 }: {
   id: string;
   media: MediaPreview;
   data: {
     name: string;
+    layoutWidth?: number;
+    layoutHeight?: number;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
+  selected: boolean;
 }) {
   const { messages } = useLocale();
   const versionCtx = useContext(VersionSelectorContext);
@@ -95,6 +108,11 @@ function VideoPlayer({
       nodeID={id}
       name={data.name}
       variant="video"
+      layoutWidth={data.layoutWidth}
+      layoutHeight={data.layoutHeight}
+      media={media}
+      selected={selected}
+      resizable
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
     >
