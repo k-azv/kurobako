@@ -388,6 +388,9 @@ describe("version direct drag branch to canvas", () => {
     expect(ghost.getAttribute("data-version-drag-ghost")).toBe("true");
     expect(ghost.textContent).toContain("V2");
     expect(ghost.querySelector("img")).not.toBeNull();
+    const portraitCard = ghost.firstElementChild as HTMLElement;
+    expect(portraitCard.style.width).toBe("48px");
+    expect(portraitCard.style.height).toBe("85px");
     expect(view.queryTestID("version-context-menu")).toBeNull();
 
     // 释放在其他已有节点上方仍判定为有效画布落点并居中偏移（9:16 竖图）
@@ -424,7 +427,11 @@ describe("version direct drag branch to canvas", () => {
     await dispatchPointer(v3Thumb, "pointerdown", { button: 0, pointerId: 3, clientX: 60, clientY: 60 });
     await dispatchPointer(window, "pointermove", { pointerId: 3, clientX: 80, clientY: 90 });
     expect(view.queryTestID("version-context-menu")).toBeNull();
-    expect(view.byTestID("version-drag-ghost").textContent).toContain("V3");
+    const squareGhost = view.byTestID("version-drag-ghost");
+    expect(squareGhost.textContent).toContain("V3");
+    const squareCard = squareGhost.firstElementChild as HTMLElement;
+    expect(squareCard.style.width).toBe("64px");
+    expect(squareCard.style.height).toBe("64px");
     await dispatchPointer(window, "pointerup", { button: 0, pointerId: 3, clientX: 700, clientY: 400 });
     await waitFor(() => harness.branchCalls.length === 2, "square branch created");
     expect(harness.branchCalls[1]!.x).toBeCloseTo(700 - 112, 5);
