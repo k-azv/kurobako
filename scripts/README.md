@@ -24,9 +24,9 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 设置大模态开关不卸载画布与视口、预设与自定义供应商及模型 `binding`（媒体「等同于 / 按协议绑定」分组协议选择与文本 Scheme B 思考力度胶囊）、自定义别名文本模型经「等同于」检索关联标准模型（确定性 `models_dev_cache.json`）及生成面板 Thinking Effort 档位一致性、0 模型草稿 `Ping` 返回 `unsupported` 可保存、在途任务锁胶囊与禁用控件、生成面板汇总胶囊/音频独立音色胶囊（含手输自定义 ID）/文本合并模型与思考力度滑杆弹层/互斥自动吸附/`disabled` 模型原地一键启用/切模型换框重置与 `Ctrl+Z` 恢复、真实磁盘双损坏只读保护态经「重新加载」与「重置配置」退出 |
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 真实生产启动装配（先注册后加载 `providers.json`）全链路：MiniMax 全模态媒体生成、4 协议 `textStream` 流式渲染与默认折叠思考终态丢弃、非空节点主动停止「保留并还原」二选一、任务锁定、顶栏列表、取消/放弃、退出二次确认，以及真实双进程强制终止重启恢复闭环（`RemoteHandle` 轻退避续查归档、同步直出有效 URL 跨重启续下归档、过期/失效 URL 反馈与双损坏保护态挂起在途远端任务不误杀） |
-| `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用、统一项目撤销时间线与版本配置应用回执、生成信息结构化提示词与归档引用标签 |
+| `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用、统一项目撤销时间线与版本配置应用回执、生成信息结构化提示词与归档引用标签，以及经 [version_branch_flow.py](e2e/version_branch_flow.py) 执行的真实 `RemoteDesktop` 图片缩略图/音频抽屉行拖出（`>600ms` 无误弹与原选择器保持开启）、版本右键菜单连续拉出右侧无重叠排布、生成面板历史配方与独立参考恢复及独立接线、大查看器拉出反馈与关闭交接、真实 `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` 撤销重做闭环 |
 | `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `data-focus-modality` 输入模态区分、`Shift+F10` 菜单焦点归还、未保存确认框与版本缩略图的指针/键盘焦点环对比、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
-| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷与在途任务多语言复数弹窗及原生弹窗取消路径、核心界面与项目管理新文案（排序、置顶/取消置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警、相对时间）在双语下无硬编码漏翻与顶栏/卡片/弹层横向溢出、副本名称按创建瞬间语言冻结，画布节点搜索入口与悬浮搜索栏（含上下跳转按钮、计数与状态）、连线显示触发器与三选项单选菜单及画布撤销/重做轻提示的双语文案与横向溢出核验，以及清除 `MYGO_LOCALE` 的设置模态语言切换跨重启持久化闭环 |
+| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷与在途任务多语言复数弹窗及原生弹窗取消路径、核心界面与项目管理新文案（排序、置顶/取消置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警、相对时间）在双语下无硬编码漏翻与顶栏/卡片/弹层横向溢出、副本名称按创建瞬间语言冻结，画布节点搜索入口与悬浮搜索栏（含上下跳转按钮、计数与状态）、连线显示触发器与三选项单选菜单、画布撤销/重做轻提示及版本拉出入口（版本右键菜单、大查看器底栏、查看器内反馈与底部交接轻提示）的双语文案与横向溢出核验，以及清除 `MYGO_LOCALE` 的设置模态语言切换跨重启持久化闭环 |
 
 独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
@@ -44,6 +44,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [remote_desktop.py](e2e/remote_desktop.py) | 隔离 `GSETTINGS_BACKEND=keyfile` 减弱动态配置、`org.gnome.Mutter.RemoteDesktop` 可信键盘与虚拟指针注入、指针视口校准与事件探针及边缘像素亮度对比 |
 | [canvas_pointer.py](e2e/canvas_pointer.py) | 画布可信指针框选（真实 evdev 左键拖拽）、Select/Hand 与 `Space` 准模式、抓手拖动来源、底部 HUD 与导出回执避让辅助、聚合输出口批量连线与净增过滤验收 |
 | [undo_flow.py](e2e/undo_flow.py) | 统一项目撤销/重做时间线共享流程：版本切换对话框与合并回执校验、布局事件断言、可点击撤销/重做轻提示定位、画布移动重做快捷键与探针校验、提示词与文本编辑器本地撤销/重做隔离、空媒体节点首填两步撤销及提示词编辑会话提交验证 |
+| [version_branch_flow.py](e2e/version_branch_flow.py) | 多版本选择/右键菜单/查看器交互原语与历史生成版本拉出独立节点桌面 E2E 闭环（图片版本条与音频抽屉真实 `RemoteDesktop` 拖出、右键菜单连续无重叠排布、生成面板配方与参考恢复及独立接线、大查看器拉出反馈与关闭交接、真实 `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` 撤销重做） |
 | [i18n_checks.py](e2e/i18n_checks.py) | 多语言界面硬编码 CJK 漏翻与关键区域/控件横向溢出扫描原语，项目管理排序、置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警与相对时间双语文案和布局验收流程，以及画布节点搜索入口与悬浮搜索栏、画布连线显示触发器与三选项单选菜单、画布撤销/重做轻提示多语言文案与横向溢出验收 |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
