@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -352,6 +353,124 @@ func (service *Service) ApplyVersionConfigWithTransition(
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	return result, transition, nil
+}
+
+const (
+	VersionBranchConfigFallbackMissing = "metadata_missing"
+	VersionBranchConfigFallbackInvalid = "metadata_invalid"
+)
+
+type PreparedNodeFromVersion struct {
+	Node                    Node
+	Statements              []sqlite.Statement
+	ConfigRestored          bool
+	ConfigFallbackReason    string
+	SkippedRemovedCount     int
+	SkippedRemovedNames     []string
+	SkippedUnwiredTextCount int
+	SkippedUnwiredTextNames []string
+}
+
+// PrepareNodeFromVersionStatements 须在调用方 Store.WithWrite 内执行；
+// 只读源节点归档版本并构造全新独立节点语句，绝不检查源节点任务锁或修改源节点与素材表
+func (service *Service) PrepareNodeFromVersionStatements(
+	ctx context.Context,
+	projectID, sourceNodeID, versionID string,
+) (PreparedNodeFromVersion, error) {
+	sourceNode, err := service.getNode(ctx, sourceNodeID)
+	if err != nil {
+		return PreparedNodeFromVersion{}, err
+	}
+	if sourceNode.ProjectID != projectID {
+		return PreparedNodeFromVersion{}, platform.NewAppError("node_wrong_project", nil)
+	}
+	version, err := generation.GetNodeVersionRow(ctx, service.store, sourceNodeID, versionID)
+	if errors.Is(err, generation.ErrVersionNotFound) {
+		return PreparedNodeFromVersion{}, ErrVersionNotFound
+	}
+	if err != nil {
+		return PreparedNodeFromVersion{}, err
+	}
+	if version.ProjectID != projectID {
+		return PreparedNodeFromVersion{}, ErrVersionNotFound
+	}
+	outputAsset, err := service.assets.GetAsset(ctx, version.OutputAssetID)
+	if err != nil {
+		return PreparedNodeFromVersion{}, err
+	}
+	if !assetReady(outputAsset) {
+		return PreparedNodeFromVersion{}, ErrAssetNotReady
+	}
+	rule, known := rules[sourceNode.Type]
+	if !known || outputAsset.Kind == "text" || outputAsset.Kind != rule.ContentKind || outputAsset.ProjectID != projectID {
+		return PreparedNodeFromVersion{}, platform.NewAppError("version_output_incompatible", nil)
+	}
+	baseName := strings.TrimSpace(sourceNode.Name)
+	if baseName == "" {
+		baseName = nodeKindNamePrefix(sourceNode.Type)
+	}
+	preferred := fmt.Sprintf("%s V%d", baseName, version.VersionNumber)
+	name, err := service.allocateAutomaticNodeName(ctx, projectID, sourceNode.Type, preferred, "")
+	if err != nil {
+		return PreparedNodeFromVersion{}, err
+	}
+
+	created := NewNode(projectID, sourceNode.Type)
+	created.Name = name
+	created.NameIsAuto = true
+	created.CurrentAssetID = outputAsset.ID
+	created.TypeLocked = true
+	created.Media = service.assets.Preview(outputAsset)
+	created.NodeReferences = []NodeReference{}
+
+	result := PreparedNodeFromVersion{
+		SkippedRemovedNames:     []string{},
+		SkippedUnwiredTextNames: []string{},
+	}
+	metadata, err := service.assets.GetAssetMetadata(ctx, version.OutputAssetID)
+	if err != nil {
+		return PreparedNodeFromVersion{}, err
+	}
+	switch {
+	case metadata == nil:
+		result.ConfigFallbackReason = VersionBranchConfigFallbackMissing
+	case metadata.ProjectID != projectID:
+		result.ConfigFallbackReason = VersionBranchConfigFallbackInvalid
+	default:
+		params, paramErr := parseVersionParamsJSON(metadata.ParamsJSON)
+		if paramErr != nil {
+			result.ConfigFallbackReason = VersionBranchConfigFallbackInvalid
+			break
+		}
+		derived, deriveErr := service.deriveInputsFromAssetMetadata(ctx, metadata, nil)
+		if deriveErr != nil {
+			return PreparedNodeFromVersion{}, deriveErr
+		}
+		storedCfg := storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, created.Type))
+		storedCfg.ProviderID = metadata.ProviderID
+		storedCfg.ModelID = metadata.ModelID
+		storedCfg.InputMode = metadata.InputMode
+		storedCfg.Prompt = restoreArchivedPromptTokens(metadata.Prompt, derived.slotIDByArchivedIndex)
+		storedCfg.Params = cloneStringMap(params)
+		storedCfg.References = sanitizeReferenceSlots(derived.independent)
+		preparedConfig, configErr := service.completeConfigViewWithAssets(ctx, created, storedCfg, 1, true, nil)
+		if configErr != nil {
+			return PreparedNodeFromVersion{}, configErr
+		}
+		created.Config = &preparedConfig
+		result.ConfigRestored = true
+		result.SkippedRemovedCount = len(derived.skippedRemovedNames)
+		result.SkippedRemovedNames = derived.skippedRemovedNames
+		result.SkippedUnwiredTextCount = len(derived.skippedUnwiredTextNames)
+		result.SkippedUnwiredTextNames = derived.skippedUnwiredTextNames
+	}
+	statements, err := service.CreateNodeStatements(created)
+	if err != nil {
+		return PreparedNodeFromVersion{}, err
+	}
+	result.Node = created
+	result.Statements = statements
+	return result, nil
 }
 
 func restoreArchivedPromptTokens(tokens []asset.ArchivedPromptToken, slotIDByArchivedIndex map[int]string) []generation.PromptToken {

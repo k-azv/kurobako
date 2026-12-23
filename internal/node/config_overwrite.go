@@ -614,6 +614,170 @@ func archivedPromptTokensForPreview(
 	return converted
 }
 
+type derivedMetadataInputs struct {
+	independent             []ReferenceSlot
+	slotIDByArchivedIndex   map[int]string
+	added                   []ConfigOverwriteReferenceItem
+	skipped                 []ConfigOverwriteReferenceItem
+	skippedRemovedNames     []string
+	skippedUnwiredTextNames []string
+}
+
+// deriveInputsFromAssetMetadata 按 SlotIndex 升序推导直接输入：wireRefs 为空时不参与连线去重，
+// 存活且就绪的媒体输入全部转为新建的 independent_asset 槽位并生成对应 slot_id 映射
+func (service *Service) deriveInputsFromAssetMetadata(
+	ctx context.Context,
+	metadata *asset.AssetMetadata,
+	wireRefs []ReferenceSlot,
+) (derivedMetadataInputs, error) {
+	type existingWire struct {
+		slotID  string
+		assetID string
+		blobID  string
+		role    string
+		used    bool
+	}
+	wires := make([]existingWire, 0, len(wireRefs))
+	for _, slot := range wireRefs {
+		if slot.AssetID == "" {
+			continue
+		}
+		assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
+		if err != nil {
+			return derivedMetadataInputs{}, err
+		}
+		wires = append(wires, existingWire{
+			slotID: slot.ID, assetID: slot.AssetID, blobID: assetRecord.BlobID,
+			role: normalizeSlotRole(slot.Role),
+		})
+	}
+
+	inputs := append([]asset.AssetMetadataInput(nil), metadata.Inputs...)
+	sort.SliceStable(inputs, func(left, right int) bool {
+		return inputs[left].SlotIndex < inputs[right].SlotIndex
+	})
+	type survivingMediaInput struct {
+		input       asset.AssetMetadataInput
+		role        string
+		assetRecord asset.Asset
+		matchedWire string
+	}
+	mediaInputs := make([]survivingMediaInput, 0, len(inputs))
+	derived := derivedMetadataInputs{
+		independent:             []ReferenceSlot{},
+		slotIDByArchivedIndex:   make(map[int]string, len(inputs)),
+		added:                   []ConfigOverwriteReferenceItem{},
+		skipped:                 []ConfigOverwriteReferenceItem{},
+		skippedRemovedNames:     []string{},
+		skippedUnwiredTextNames: []string{},
+	}
+	for _, input := range inputs {
+		inputRole := normalizeSlotRole(input.Role)
+		if input.Kind == "text" {
+			if input.Removed {
+				derived.skippedRemovedNames = append(derived.skippedRemovedNames, input.Name)
+				derived.skipped = append(derived.skipped, metadataSkippedReference(input, "removed"))
+				continue
+			}
+			matchedWireID := ""
+			if input.InputAssetID != "" {
+				for index := range wires {
+					if wires[index].used || wires[index].assetID != input.InputAssetID {
+						continue
+					}
+					wires[index].used = true
+					matchedWireID = wires[index].slotID
+					break
+				}
+			}
+			if matchedWireID == "" {
+				derived.skippedUnwiredTextNames = append(derived.skippedUnwiredTextNames, input.Name)
+				derived.skipped = append(derived.skipped, metadataSkippedReference(input, "unwired_text"))
+				continue
+			}
+			derived.slotIDByArchivedIndex[input.SlotIndex] = matchedWireID
+			continue
+		}
+		if input.Removed || input.InputAssetID == "" {
+			derived.skippedRemovedNames = append(derived.skippedRemovedNames, input.Name)
+			derived.skipped = append(derived.skipped, metadataSkippedReference(input, "removed"))
+			continue
+		}
+		assetRecord, err := service.assets.GetAsset(ctx, input.InputAssetID)
+		if errors.Is(err, asset.ErrAssetNotFound) {
+			derived.skippedRemovedNames = append(derived.skippedRemovedNames, input.Name)
+			derived.skipped = append(derived.skipped, metadataSkippedReference(input, "removed"))
+			continue
+		}
+		if err != nil {
+			return derivedMetadataInputs{}, err
+		}
+		if !assetReady(assetRecord) {
+			derived.skippedRemovedNames = append(derived.skippedRemovedNames, input.Name)
+			derived.skipped = append(derived.skipped, metadataSkippedReference(input, "removed"))
+			continue
+		}
+		mediaInputs = append(mediaInputs, survivingMediaInput{
+			input: input, role: inputRole, assetRecord: assetRecord,
+		})
+	}
+	// Pass 1 优先精确匹配 (asset_id, role)，防止排在前面的同 Blob 输入抢占后续精确连线
+	for idx := range mediaInputs {
+		item := &mediaInputs[idx]
+		for wireIdx := range wires {
+			if wires[wireIdx].used || wires[wireIdx].role != item.role || wires[wireIdx].assetID != item.assetRecord.ID {
+				continue
+			}
+			wires[wireIdx].used = true
+			item.matchedWire = wires[wireIdx].slotID
+			derived.slotIDByArchivedIndex[item.input.SlotIndex] = wires[wireIdx].slotID
+			break
+		}
+	}
+	for idx := range mediaInputs {
+		item := &mediaInputs[idx]
+		if item.matchedWire != "" || item.assetRecord.BlobID == "" {
+			continue
+		}
+		for wireIdx := range wires {
+			if wires[wireIdx].used || wires[wireIdx].role != item.role || wires[wireIdx].blobID != item.assetRecord.BlobID {
+				continue
+			}
+			wires[wireIdx].used = true
+			item.matchedWire = wires[wireIdx].slotID
+			derived.slotIDByArchivedIndex[item.input.SlotIndex] = wires[wireIdx].slotID
+			break
+		}
+	}
+	for _, item := range mediaInputs {
+		if item.matchedWire != "" {
+			continue
+		}
+		newSlot := ReferenceSlot{
+			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: item.assetRecord.ID, Role: item.input.Role,
+		}
+		derived.independent = append(derived.independent, newSlot)
+		derived.slotIDByArchivedIndex[item.input.SlotIndex] = newSlot.ID
+		name := item.input.Name
+		if name == "" {
+			name = item.assetRecord.Name
+		}
+		kind := item.input.Kind
+		if kind == "" {
+			kind = item.assetRecord.Kind
+		}
+		blobID := item.assetRecord.BlobID
+		if blobID == "" {
+			blobID = item.input.InputBlobID
+		}
+		derived.added = append(derived.added, ConfigOverwriteReferenceItem{
+			Key: fmt.Sprintf("metadata:%d", item.input.SlotIndex), AssetID: item.assetRecord.ID,
+			BlobID: blobID, Name: name, Kind: kind, Role: item.input.Role,
+		})
+	}
+	return derived, nil
+}
+
 func (service *Service) planVersionOverwrite(ctx context.Context, oc overwriteContext, versionID string, preview ConfigOverwritePreviewResult) (plannedOverwrite, error) {
 	version, err := generation.GetNodeVersionRow(ctx, service.store, oc.record.ID, versionID)
 	if errors.Is(err, generation.ErrVersionNotFound) {
@@ -639,157 +803,18 @@ func (service *Service) planVersionOverwrite(ctx context.Context, oc overwriteCo
 	if err != nil {
 		return plannedOverwrite{}, err
 	}
-
-	type existingWire struct {
-		slotID  string
-		assetID string
-		blobID  string
-		role    string
-		used    bool
-	}
-	wires := make([]existingWire, 0, len(oc.wireRefs))
-	for _, slot := range oc.wireRefs {
-		if slot.AssetID == "" {
-			continue
-		}
-		assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
-		if err != nil {
-			return plannedOverwrite{}, err
-		}
-		wires = append(wires, existingWire{
-			slotID: slot.ID, assetID: slot.AssetID, blobID: assetRecord.BlobID,
-			role: normalizeSlotRole(slot.Role),
-		})
-	}
-
-	inputs := append([]asset.AssetMetadataInput(nil), metadata.Inputs...)
-	sort.SliceStable(inputs, func(left, right int) bool {
-		return inputs[left].SlotIndex < inputs[right].SlotIndex
-	})
-	type survivingMediaInput struct {
-		input       asset.AssetMetadataInput
-		role        string
-		assetRecord asset.Asset
-		matchedWire string
-	}
-	mediaInputs := make([]survivingMediaInput, 0, len(inputs))
-	slotIDByArchivedIndex := make(map[int]string, len(inputs))
-	skippedRemovedNames := []string{}
-	skippedUnwiredTextNames := []string{}
-	for _, input := range inputs {
-		inputRole := normalizeSlotRole(input.Role)
-		if input.Kind == "text" {
-			if input.Removed {
-				skippedRemovedNames = append(skippedRemovedNames, input.Name)
-				preview.Skipped = append(preview.Skipped, metadataSkippedReference(input, "removed"))
-				continue
-			}
-			matchedWireID := ""
-			if input.InputAssetID != "" {
-				for index := range wires {
-					if wires[index].used || wires[index].assetID != input.InputAssetID {
-						continue
-					}
-					wires[index].used = true
-					matchedWireID = wires[index].slotID
-					break
-				}
-			}
-			if matchedWireID == "" {
-				skippedUnwiredTextNames = append(skippedUnwiredTextNames, input.Name)
-				preview.Skipped = append(preview.Skipped, metadataSkippedReference(input, "unwired_text"))
-				continue
-			}
-			slotIDByArchivedIndex[input.SlotIndex] = matchedWireID
-			continue
-		}
-		if input.Removed || input.InputAssetID == "" {
-			skippedRemovedNames = append(skippedRemovedNames, input.Name)
-			preview.Skipped = append(preview.Skipped, metadataSkippedReference(input, "removed"))
-			continue
-		}
-		assetRecord, err := service.assets.GetAsset(ctx, input.InputAssetID)
-		if errors.Is(err, asset.ErrAssetNotFound) {
-			skippedRemovedNames = append(skippedRemovedNames, input.Name)
-			preview.Skipped = append(preview.Skipped, metadataSkippedReference(input, "removed"))
-			continue
-		}
-		if err != nil {
-			return plannedOverwrite{}, err
-		}
-		if !assetReady(assetRecord) {
-			skippedRemovedNames = append(skippedRemovedNames, input.Name)
-			preview.Skipped = append(preview.Skipped, metadataSkippedReference(input, "removed"))
-			continue
-		}
-		mediaInputs = append(mediaInputs, survivingMediaInput{
-			input: input, role: inputRole, assetRecord: assetRecord,
-		})
-	}
-	// Pass 1 优先精确匹配 (asset_id, role)，防止排在前面的同 Blob 输入抢占后续精确连线
-	for idx := range mediaInputs {
-		item := &mediaInputs[idx]
-		for wireIdx := range wires {
-			if wires[wireIdx].used || wires[wireIdx].role != item.role || wires[wireIdx].assetID != item.assetRecord.ID {
-				continue
-			}
-			wires[wireIdx].used = true
-			item.matchedWire = wires[wireIdx].slotID
-			slotIDByArchivedIndex[item.input.SlotIndex] = wires[wireIdx].slotID
-			break
-		}
-	}
-	for idx := range mediaInputs {
-		item := &mediaInputs[idx]
-		if item.matchedWire != "" || item.assetRecord.BlobID == "" {
-			continue
-		}
-		for wireIdx := range wires {
-			if wires[wireIdx].used || wires[wireIdx].role != item.role || wires[wireIdx].blobID != item.assetRecord.BlobID {
-				continue
-			}
-			wires[wireIdx].used = true
-			item.matchedWire = wires[wireIdx].slotID
-			slotIDByArchivedIndex[item.input.SlotIndex] = wires[wireIdx].slotID
-			break
-		}
-	}
-	independent := []ReferenceSlot{}
-	added := []ConfigOverwriteReferenceItem{}
-	for _, item := range mediaInputs {
-		if item.matchedWire != "" {
-			continue
-		}
-		newSlot := ReferenceSlot{
-			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: item.assetRecord.ID, Role: item.input.Role,
-		}
-		independent = append(independent, newSlot)
-		slotIDByArchivedIndex[item.input.SlotIndex] = newSlot.ID
-		name := item.input.Name
-		if name == "" {
-			name = item.assetRecord.Name
-		}
-		kind := item.input.Kind
-		if kind == "" {
-			kind = item.assetRecord.Kind
-		}
-		blobID := item.assetRecord.BlobID
-		if blobID == "" {
-			blobID = item.input.InputBlobID
-		}
-		added = append(added, ConfigOverwriteReferenceItem{
-			Key: fmt.Sprintf("metadata:%d", item.input.SlotIndex), AssetID: item.assetRecord.ID,
-			BlobID: blobID, Name: name, Kind: kind, Role: item.input.Role,
-		})
+	derived, err := service.deriveInputsFromAssetMetadata(ctx, metadata, oc.wireRefs)
+	if err != nil {
+		return plannedOverwrite{}, err
 	}
 
 	next := oc.config
 	next.ProviderID = metadata.ProviderID
 	next.ModelID = metadata.ModelID
 	next.InputMode = metadata.InputMode
-	next.Prompt = restoreArchivedPromptTokens(metadata.Prompt, slotIDByArchivedIndex)
+	next.Prompt = restoreArchivedPromptTokens(metadata.Prompt, derived.slotIDByArchivedIndex)
 	next.Params = cloneStringMap(params)
-	next.References = sanitizeReferenceSlots(append(cloneReferenceSlots(oc.wireRefs), independent...))
+	next.References = sanitizeReferenceSlots(append(cloneReferenceSlots(oc.wireRefs), derived.independent...))
 
 	preview.SourceKind = ConfigOverwriteTargetVersion
 	preview.VersionNumber = version.VersionNumber
@@ -798,12 +823,12 @@ func (service *Service) planVersionOverwrite(ctx context.Context, oc overwriteCo
 	preview.PromptChanged = currentPromptComparisonKey(oc.config.Prompt) !=
 		archivedPromptComparisonKey(metadata.Prompt, archivedInputSlots(metadata.Inputs))
 	preview.ChangedParameterKeys = changedParamKeys(oc.config.Params, params)
-	preview.PromptAfter = archivedPromptTokensForPreview(metadata.Prompt, slotIDByArchivedIndex, archivedInputSlots(metadata.Inputs))
-	preview.Added = added
-	preview.Skipped = append([]ConfigOverwriteReferenceItem{}, preview.Skipped...)
+	preview.PromptAfter = archivedPromptTokensForPreview(metadata.Prompt, derived.slotIDByArchivedIndex, archivedInputSlots(metadata.Inputs))
+	preview.Added = derived.added
+	preview.Skipped = append(preview.Skipped, derived.skipped...)
 	return plannedOverwrite{
 		Preview: preview, NextStored: next,
-		SkippedRemovedNames: skippedRemovedNames, SkippedUnwiredTextNames: skippedUnwiredTextNames,
+		SkippedRemovedNames: derived.skippedRemovedNames, SkippedUnwiredTextNames: derived.skippedUnwiredTextNames,
 	}, nil
 }
 
