@@ -270,8 +270,17 @@ export function computeResizedLayout(input: ComputeResizedLayoutInput): ResizedL
   if (movesTop || movesBottom) {
     const signY = movesBottom ? 1 : -1;
     const baseHeight = Math.max(start.height, MIN_TEXT_NODE_HEIGHT);
-    height = clamp(baseHeight + signY * deltaFlowY, MIN_TEXT_NODE_HEIGHT, MAX_TEXT_NODE_HEIGHT);
-    posY = movesTop ? start.y + baseHeight - height : start.y;
+    const nextHeight = clamp(
+      baseHeight + signY * deltaFlowY,
+      MIN_TEXT_NODE_HEIGHT,
+      MAX_TEXT_NODE_HEIGHT,
+    );
+    if (!start.explicitHeight && Math.abs(nextHeight - start.height) < 0.5) {
+      height = DEFAULT_TEXT_NODE_HEIGHT;
+    } else {
+      height = nextHeight;
+      posY = movesTop ? start.y + baseHeight - nextHeight : start.y;
+    }
   } else {
     height = start.explicitHeight
       ? clamp(start.height, MIN_TEXT_NODE_HEIGHT, MAX_TEXT_NODE_HEIGHT)

@@ -147,6 +147,38 @@ describe("nodeGeometry", () => {
       media: null,
     });
     expect(textVertical).toEqual({ x: 10, y: 20, width: 224, height: 240 });
+
+    // 空文本自适应态处于 126px 下限时继续收缩，未发生实际高度变化则保持自适应 height=0
+    const emptyTextShrunk = computeResizedLayout({
+      start: { x: 10, y: 20, width: 224, height: 126, explicitHeight: false },
+      handle: "s",
+      deltaFlowX: 0,
+      deltaFlowY: -40,
+      kind: "text",
+      media: null,
+    });
+    expect(emptyTextShrunk).toEqual({ x: 10, y: 20, width: 224, height: 0 });
+
+    const emptyTextShrunkTop = computeResizedLayout({
+      start: { x: 10, y: 20, width: 224, height: 126, explicitHeight: false },
+      handle: "n",
+      deltaFlowX: 0,
+      deltaFlowY: 40,
+      kind: "text",
+      media: null,
+    });
+    expect(emptyTextShrunkTop).toEqual({ x: 10, y: 20, width: 224, height: 0 });
+
+    // 180px 自适应文本向上收缩至 140px 产生实际变化，仍转为显式 140px
+    const tallAdaptiveShrunk = computeResizedLayout({
+      start: { x: 10, y: 20, width: 224, height: 180, explicitHeight: false },
+      handle: "s",
+      deltaFlowX: 0,
+      deltaFlowY: -40,
+      kind: "text",
+      media: null,
+    });
+    expect(tallAdaptiveShrunk).toEqual({ x: 10, y: 20, width: 224, height: 140 });
   });
 
   test("computeResetNodeLayout preserves top-left and handles cross-type idempotency", () => {
