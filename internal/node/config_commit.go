@@ -28,6 +28,69 @@ type NodeConfigPatch struct {
 	ExpectedPrompt     *[]generation.PromptToken `json:"-"`
 	ExpectedNodeType   string                    `json:"-"`
 	ReferenceRestore   *ReferenceRestorePatch    `json:"-"`
+	// ExpectedPromptSlotSources 记录待恢复提示词引用槽位的期望来源，回放前检测槽位身份是否被外部占用改绑
+	ExpectedPromptSlotSources map[string]PromptSlotSource `json:"-"`
+}
+
+// PromptSlotSource 按槽位类型比较来源身份：node_reference 比对 Kind+SourceNodeID，independent_asset 比对 Kind+AssetID
+type PromptSlotSource struct {
+	Kind         string
+	SourceNodeID string
+	AssetID      string
+}
+
+func PromptSlotSourceFor(slot ReferenceSlot) PromptSlotSource {
+	if slot.Kind == "node_reference" {
+		return PromptSlotSource{Kind: slot.Kind, SourceNodeID: slot.SourceNodeID}
+	}
+	return PromptSlotSource{Kind: slot.Kind, AssetID: slot.AssetID}
+}
+
+// ExtractPromptSlotSources 提取提示词引用槽位在给定配置快照中的期望来源
+func ExtractPromptSlotSources(prompt []generation.PromptToken, references []ReferenceSlot) map[string]PromptSlotSource {
+	referenced := make(map[string]bool, len(prompt))
+	for _, token := range generation.NormalizePromptTokens(prompt) {
+		if token.Type == generation.PromptTokenTypeRef && token.SlotID != "" {
+			referenced[token.SlotID] = true
+		}
+	}
+	sources := map[string]PromptSlotSource{}
+	if len(referenced) == 0 {
+		return sources
+	}
+	for _, slot := range references {
+		if slot.ID != "" && referenced[slot.ID] {
+			sources[slot.ID] = PromptSlotSourceFor(slot)
+		}
+	}
+	return sources
+}
+
+// guardPromptSlotSources 返回待恢复提示词是否引用了最终 References 中来源已变的槽位；来源缺失视为不一致
+func guardPromptSlotSources(prompt []generation.PromptToken, references []ReferenceSlot, expected map[string]PromptSlotSource) bool {
+	if len(prompt) == 0 {
+		return false
+	}
+	actual := make(map[string]PromptSlotSource, len(references))
+	for _, slot := range references {
+		if slot.ID != "" {
+			actual[slot.ID] = PromptSlotSourceFor(slot)
+		}
+	}
+	for _, token := range generation.NormalizePromptTokens(prompt) {
+		if token.Type != generation.PromptTokenTypeRef || token.SlotID == "" {
+			continue
+		}
+		source, exists := actual[token.SlotID]
+		if !exists {
+			continue
+		}
+		expectedSource, ok := expected[token.SlotID]
+		if !ok || expectedSource != source {
+			return true
+		}
+	}
+	return false
 }
 
 func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeConfig, error) {
@@ -48,8 +111,13 @@ func (service *Service) RestoreNodeConfigFields(ctx context.Context, nodeID stri
 
 // RestoreNodeConfigFieldsChecked 与 RestoreNodeConfigFields 相同，并额外返回本次是否实际写入变更（例如仅恢复提示词但当前提示词已被后续手动修改时返回 applied=false）
 func (service *Service) RestoreNodeConfigFieldsChecked(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeConfig, bool, error) {
-	saved, _, applied, err := service.commitNodeConfigPatch(ctx, nodeID, patch, false)
+	saved, _, applied, err := service.RestoreNodeConfigFieldsWithTransition(ctx, nodeID, patch)
 	return saved, applied, err
+}
+
+// RestoreNodeConfigFieldsWithTransition 在字面恢复配置字段的同时返回事务内实际提交的前后快照，供撤销栈构造下一方向字段级补丁
+func (service *Service) RestoreNodeConfigFieldsWithTransition(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeConfig, NodeConfigTransition, bool, error) {
+	return service.commitNodeConfigPatch(ctx, nodeID, patch, false)
 }
 
 func (service *Service) CommitPromptEdit(
@@ -128,10 +196,15 @@ func (service *Service) CommitPromptEditWithTransition(
 			persisted = true
 			saved = prepared
 		}
-		beforeView := nodeConfigFromStored(config)
+		snapshot := configSnapshotForUndo(config, target.linkedReferences, revision)
+		beforeView := snapshot
 		beforeView.Prompt = generation.ClonePromptTokens(baseline)
-		afterView := nodeConfigFromStored(config)
+		afterView := snapshot
 		afterView.Prompt = generation.ClonePromptTokens(final)
+		if persisted {
+			afterView.Revision = revision + 1
+			afterView.ExpectedRevision = revision + 1
+		}
 		transition = NodeConfigTransition{
 			ProjectID: target.projectID,
 			NodeType:  target.nodeType,
@@ -296,6 +369,11 @@ func (service *Service) planNodeConfigCommit(
 		if err := service.attachMediaPreviews(ctx, []*Node{&preparedRecord}); err != nil {
 			return nil, storedNodeConfig{}, Node{}, nil, false, err
 		}
+	}
+
+	if !applyModelRules && patch.Prompt != nil &&
+		guardPromptSlotSources(nextConfig.Prompt, nextConfig.References, patch.ExpectedPromptSlotSources) {
+		nextConfig.Prompt = generation.ClonePromptTokens(config.Prompt)
 	}
 
 	didChange := applyModelRules || refsDiff || !nodeConfigEqual(config, nextConfig)

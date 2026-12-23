@@ -42,23 +42,32 @@ type RestoreVersionAndConfigRequest struct {
 }
 
 type RestoreVersionAndConfigResult struct {
-	Node           Node
-	ConfigRestored bool
-	ConfigSkipped  bool
+	Node             Node
+	BeforeContent    NodeContentSnapshot
+	ConfigRestored   bool
+	ConfigSkipped    bool
+	ConfigTransition *NodeConfigTransition
+	Applied          bool
 }
 
-func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, nodeID string, current Node, state NodeContentRestore) (sqlite.Statement, error) {
+type nodeContentRestoreState struct {
+	assetID           string
+	selectedVersionID string
+	typeLocked        bool
+}
+
+func (service *Service) planNodeContentRestore(ctx context.Context, nodeID string, current Node, state NodeContentRestore) (sqlite.Statement, nodeContentRestoreState, error) {
 	if state.CheckExpectedCurrent &&
 		(current.CurrentAssetID != state.ExpectedAssetID || current.SelectedVersionID != state.ExpectedSelectedVersionID) {
-		return sqlite.Statement{}, platform.WrapAppError("undo_target_content_changed", nil, ErrUndoTargetChanged)
+		return sqlite.Statement{}, nodeContentRestoreState{}, platform.WrapAppError("undo_target_content_changed", nil, ErrUndoTargetChanged)
 	}
 	if state.AssetID != "" {
 		assetRecord, err := service.assets.GetAsset(ctx, state.AssetID)
 		if err != nil {
-			return sqlite.Statement{}, err
+			return sqlite.Statement{}, nodeContentRestoreState{}, err
 		}
 		if !assetReady(assetRecord) || rules[current.Type].ContentKind != assetRecord.Kind || current.ProjectID != assetRecord.ProjectID {
-			return sqlite.Statement{}, platform.NewAppError("node_content_incompatible", nil)
+			return sqlite.Statement{}, nodeContentRestoreState{}, platform.NewAppError("node_content_incompatible", nil)
 		}
 	}
 	selectedVersionID := ""
@@ -70,11 +79,12 @@ func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, no
 		case errors.Is(err, generation.ErrVersionNotFound):
 			// 目标版本已被显式删除时仅恢复对应素材指针，避免破坏撤销
 		case err != nil:
-			return sqlite.Statement{}, err
+			return sqlite.Statement{}, nodeContentRestoreState{}, err
 		}
 	}
 	// 节点一旦存在生成版本或非空内容，不可解除 type_locked
 	typeLocked := state.TypeLocked || state.AssetID != "" || current.VersionCount > 0
+	desired := nodeContentRestoreState{assetID: state.AssetID, selectedVersionID: selectedVersionID, typeLocked: typeLocked}
 	if state.RestoreName {
 		return sqlite.Statement{
 			SQL: `UPDATE nodes
@@ -85,7 +95,7 @@ func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, no
 					name_is_auto=?
 				WHERE id=?`,
 			Args: []any{state.AssetID, selectedVersionID, typeLocked, state.Name, state.NameIsAuto, nodeID},
-		}, nil
+		}, desired, nil
 	}
 	return sqlite.Statement{
 		SQL: `UPDATE nodes
@@ -94,7 +104,12 @@ func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, no
 				type_locked=?
 			WHERE id=?`,
 		Args: []any{state.AssetID, selectedVersionID, typeLocked, nodeID},
-	}, nil
+	}, desired, nil
+}
+
+func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, nodeID string, current Node, state NodeContentRestore) (sqlite.Statement, error) {
+	stmt, _, err := service.planNodeContentRestore(ctx, nodeID, current, state)
+	return stmt, err
 }
 
 func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, state NodeContentRestore) (Node, error) {
@@ -203,7 +218,8 @@ func (service *Service) RestoreNodeVersionAndConfig(
 ) (RestoreVersionAndConfigResult, error) {
 	var result RestoreVersionAndConfigResult
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
-		contentStmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, req.Content)
+		result.BeforeContent = snapshotFromNode(current)
+		contentStmt, contentState, err := service.planNodeContentRestore(ctx, nodeID, current, req.Content)
 		if err != nil {
 			return err
 		}
@@ -225,7 +241,7 @@ func (service *Service) RestoreNodeVersionAndConfig(
 					nodeType:         current.Type,
 					linkedReferences: current.NodeReferences,
 				}
-				configStatements, _, _, _, didChange, err := service.planNodeConfigCommit(
+				configStatements, nextConfig, preparedRecord, _, didChange, err := service.planNodeConfigCommit(
 					ctx, nodeID, target, config, revision, *req.InverseConfig, false,
 				)
 				if err != nil {
@@ -234,8 +250,22 @@ func (service *Service) RestoreNodeVersionAndConfig(
 				if didChange {
 					statements = append(statements, configStatements...)
 					result.ConfigRestored = true
+					transition := NodeConfigTransition{
+						ProjectID: current.ProjectID,
+						NodeType:  current.Type,
+						Before:    configSnapshotForUndo(config, current.NodeReferences, revision),
+						After:     configSnapshotForUndo(nextConfig, preparedRecord.NodeReferences, revision+1),
+					}
+					result.ConfigTransition = &transition
 				}
 			}
+		}
+		contentChanged := current.CurrentAssetID != contentState.assetID ||
+			current.SelectedVersionID != contentState.selectedVersionID ||
+			current.TypeLocked != contentState.typeLocked
+		if !contentChanged && !result.ConfigRestored {
+			result.Node = current
+			return nil
 		}
 		statements = append(statements, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()))
 		if _, err = service.store.Transaction(ctx, statements); err != nil {
@@ -246,12 +276,13 @@ func (service *Service) RestoreNodeVersionAndConfig(
 			return err
 		}
 		result.Node = loaded
+		result.Applied = true
 		return nil
 	})
 	if err != nil {
 		return RestoreVersionAndConfigResult{}, err
 	}
-	if service.changes != nil {
+	if result.Applied && service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
 	return result, nil
@@ -381,53 +412,85 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 	return err
 }
 
-func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, prevName string, prevNameIsAuto bool, prevConfig *NodeConfigPatch) (Node, error) {
-	var updated Node
+type RestoreNodeTypeRequest struct {
+	Type         string
+	Name         string
+	NameIsAuto   bool
+	Config       *NodeConfigPatch
+	ExpectedType string
+}
+
+func (service *Service) RestoreNodeTypeChecked(ctx context.Context, nodeID string, req RestoreNodeTypeRequest) (Node, NodeContentSnapshot, *NodeConfigTransition, error) {
+	var (
+		updated    Node
+		before     NodeContentSnapshot
+		transition *NodeConfigTransition
+	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
+		if req.ExpectedType != "" && current.Type != req.ExpectedType {
+			return platform.WrapAppError("undo_target_type_changed", nil, ErrUndoTargetChanged)
+		}
 		if current.TypeLocked {
 			return platform.NewAppError("node_type_locked", nil)
 		}
-		if _, ok := rules[prevType]; !ok {
+		if _, ok := rules[req.Type]; !ok {
 			return platform.NewAppError("invalid_node_type", nil)
+		}
+		if req.Config != nil && req.Config.ExpectedNodeType != "" && req.Config.ExpectedNodeType != req.Type {
+			return platform.WrapAppError("undo_target_type_changed", nil, ErrUndoTargetChanged)
 		}
 		statements := []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET type=?,name=?,name_is_auto=? WHERE id=?",
-			Args: []any{prevType, prevName, prevNameIsAuto, nodeID},
+			Args: []any{req.Type, req.Name, req.NameIsAuto, nodeID},
 		}}
-		if prevConfig != nil {
+		if req.Config != nil {
 			config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 			if err != nil {
 				return err
 			}
 			if !exists {
-				config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, prevType))
+				config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, req.Type))
 				revision = 0
 			}
-			target := configTarget{projectID: current.ProjectID, nodeType: prevType, linkedReferences: current.NodeReferences}
-			restoredConfig, err := service.applyNodeConfigPatch(ctx, target, config, *prevConfig, false)
+			beforeSnapshot := configSnapshotForUndo(config, current.NodeReferences, revision)
+			target := configTarget{projectID: current.ProjectID, nodeType: req.Type, linkedReferences: current.NodeReferences}
+			restoredConfig, err := service.applyNodeConfigPatch(ctx, target, config, *req.Config, false)
 			if err != nil {
 				return err
 			}
-			if prevConfig.ReferenceRestore != nil {
+			nextRefs := current.NodeReferences
+			if req.Config.ReferenceRestore != nil {
 				currentMerged := sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, current.NodeReferences))
 				restoredConfig.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(mergeReferenceRestore(
-					sanitizeReferenceSlots(prevConfig.ReferenceRestore.Before),
-					sanitizeReferenceSlots(prevConfig.ReferenceRestore.After),
+					sanitizeReferenceSlots(req.Config.ReferenceRestore.Before),
+					sanitizeReferenceSlots(req.Config.ReferenceRestore.After),
 					currentMerged,
 				)))
-				refStatements, _, _, err := service.prepareReferenceRestoreStatements(
+				refStatements, refs, _, err := service.prepareReferenceRestoreStatements(
 					ctx, nodeID, current.ProjectID, current.NodeReferences, restoredConfig.References,
 				)
 				if err != nil {
 					return err
 				}
 				statements = append(statements, refStatements...)
+				nextRefs = refs
+			}
+			if req.Config.Prompt != nil && guardPromptSlotSources(restoredConfig.Prompt, restoredConfig.References, req.Config.ExpectedPromptSlotSources) {
+				restoredConfig.Prompt = generation.ClonePromptTokens(config.Prompt)
 			}
 			configStatements, err := nodeConfigStatements(nodeID, restoredConfig, revision+1)
 			if err != nil {
 				return err
 			}
 			statements = append(statements, configStatements...)
+			cfgTransition := NodeConfigTransition{
+				ProjectID: current.ProjectID,
+				NodeType:  current.Type,
+				Before:    beforeSnapshot,
+				After:     configSnapshotForUndo(restoredConfig, nextRefs, revision+1),
+			}
+			transition = &cfgTransition
 		}
 		statements = append(statements, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
@@ -441,10 +504,10 @@ func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, p
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, nil, err
 	}
 	if service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
-	return updated, nil
+	return updated, before, transition, nil
 }

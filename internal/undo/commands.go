@@ -167,7 +167,7 @@ type editConfigCommand struct {
 
 func (editConfigCommand) kind() string { return KindEditConfig }
 func (cmd editConfigCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	_, applied, err := service.nodes.RestoreNodeConfigFieldsChecked(ctx, cmd.nodeID, cmd.patch)
+	_, transition, applied, err := service.nodes.RestoreNodeConfigFieldsWithTransition(ctx, cmd.nodeID, cmd.patch)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
 		return applyOutcome{
 			applied: false, noticeCode: NoticeNodeTypeChangedSkipped,
@@ -189,7 +189,13 @@ func (cmd editConfigCommand) apply(ctx context.Context, service *Service) (apply
 			targetNodeID: cmd.nodeID, opensConfig: true,
 		}, nil
 	}
-	return applyOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: true}, nil
+	var inverse command
+	if patch, changed := buildConfigInversePatch(transition.NodeType, transition.Before, transition.After); changed {
+		inverse = editConfigCommand{nodeID: cmd.nodeID, patch: patch}
+	}
+	return applyOutcome{
+		applied: true, targetNodeID: cmd.nodeID, opensConfig: true, inverse: inverse,
+	}, nil
 }
 
 type selectVersionCommand struct {
@@ -198,6 +204,7 @@ type selectVersionCommand struct {
 	inverseConfig       *node.NodeConfigPatch
 	expectedAfterConfig *node.NodeConfig
 	withConfig          bool
+	configNarrowed      bool
 }
 
 func (cmd selectVersionCommand) kind() string {
@@ -222,13 +229,56 @@ func (cmd selectVersionCommand) apply(ctx context.Context, service *Service) (ap
 	if err != nil {
 		return applyOutcome{}, err
 	}
-	if result.ConfigSkipped {
+	if !result.Applied {
 		return applyOutcome{
-			applied: true, noticeCode: NoticeVersionRestoredConfigSkipped,
+			applied: false, noticeCode: NoticeConfigUnchangedOrEditedSkipped,
 			targetNodeID: cmd.nodeID,
 		}, nil
 	}
-	return applyOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: cmd.withConfig}, nil
+	narrowed := cmd.configNarrowed || (cmd.withConfig && result.ConfigSkipped)
+	var (
+		inverseConfig       *node.NodeConfigPatch
+		expectedAfterConfig *node.NodeConfig
+	)
+	if cmd.withConfig && !narrowed {
+		if result.ConfigTransition != nil {
+			if patch, changed := buildConfigInversePatch(
+				result.ConfigTransition.NodeType, result.ConfigTransition.Before, result.ConfigTransition.After,
+			); changed {
+				inverseConfig = &patch
+			}
+			afterCopy := result.ConfigTransition.After
+			expectedAfterConfig = &afterCopy
+		} else if cmd.expectedAfterConfig != nil {
+			expectedCopy := *cmd.expectedAfterConfig
+			expectedAfterConfig = &expectedCopy
+		}
+	}
+	noticeCode := ""
+	if cmd.withConfig && result.ConfigSkipped {
+		noticeCode = NoticeVersionRestoredConfigSkipped
+	}
+	return applyOutcome{
+		applied:      true,
+		noticeCode:   noticeCode,
+		targetNodeID: cmd.nodeID,
+		opensConfig:  cmd.withConfig && cmd.expectedAfterConfig != nil && !narrowed,
+		inverse: selectVersionCommand{
+			nodeID: cmd.nodeID,
+			restore: node.NodeContentRestore{
+				AssetID:                   result.BeforeContent.AssetID,
+				SelectedVersionID:         result.BeforeContent.SelectedVersionID,
+				TypeLocked:                result.BeforeContent.TypeLocked,
+				CheckExpectedCurrent:      true,
+				ExpectedAssetID:           result.Node.CurrentAssetID,
+				ExpectedSelectedVersionID: result.Node.SelectedVersionID,
+			},
+			inverseConfig:       inverseConfig,
+			expectedAfterConfig: expectedAfterConfig,
+			withConfig:          cmd.withConfig,
+			configNarrowed:      narrowed,
+		},
+	}, nil
 }
 
 type renameNodeCommand struct {
@@ -255,21 +305,62 @@ func (cmd renameNodeCommand) apply(ctx context.Context, service *Service) (apply
 }
 
 type changeNodeTypeCommand struct {
-	nodeID         string
-	prevType       string
-	prevName       string
-	prevNameIsAuto bool
-	inverseConfig  *node.NodeConfigPatch
+	nodeID           string
+	targetType       string
+	targetName       string
+	targetNameIsAuto bool
+	expectedType     string
+	configPatch      *node.NodeConfigPatch
 }
 
 func (changeNodeTypeCommand) kind() string { return KindChangeNodeType }
 func (cmd changeNodeTypeCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	if _, err := service.nodes.RestoreNodeType(
-		ctx, cmd.nodeID, cmd.prevType, cmd.prevName, cmd.prevNameIsAuto, cmd.inverseConfig,
-	); err != nil {
+	updated, before, transition, err := service.nodes.RestoreNodeTypeChecked(ctx, cmd.nodeID, node.RestoreNodeTypeRequest{
+		Type:         cmd.targetType,
+		Name:         cmd.targetName,
+		NameIsAuto:   cmd.targetNameIsAuto,
+		Config:       cmd.configPatch,
+		ExpectedType: cmd.expectedType,
+	})
+	if errors.Is(err, node.ErrUndoTargetChanged) {
+		return applyOutcome{
+			applied: false, noticeCode: NoticeNodeTypeChangedSkipped,
+			targetNodeID: cmd.nodeID, opensConfig: true,
+		}, nil
+	}
+	if isNodeTypeLockedError(err) {
+		return applyOutcome{
+			applied: false, noticeCode: NoticeNodeTypeLockedSkipped,
+			targetNodeID: cmd.nodeID, opensConfig: true,
+		}, nil
+	}
+	if err != nil {
 		return applyOutcome{}, err
 	}
-	return applyOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: true}, nil
+	var inverseConfig *node.NodeConfigPatch
+	if transition != nil {
+		if patch, changed := buildConfigInversePatch(transition.NodeType, transition.Before, transition.After); changed {
+			inverseConfig = &patch
+		}
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.nodeID,
+		opensConfig:  true,
+		inverse: changeNodeTypeCommand{
+			nodeID:           cmd.nodeID,
+			targetType:       before.NodeType,
+			targetName:       before.Name,
+			targetNameIsAuto: before.NameIsAuto,
+			expectedType:     updated.Type,
+			configPatch:      inverseConfig,
+		},
+	}, nil
+}
+
+func isNodeTypeLockedError(err error) bool {
+	appErr, ok := platform.AsAppError(err)
+	return ok && appErr.Code == "node_type_locked"
 }
 
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []project.Position) error {
@@ -831,11 +922,12 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 			}
 		}
 		_, pushed := service.pushOnStack(projectID, stack, epoch, changeNodeTypeCommand{
-			nodeID:         id,
-			prevType:       before.NodeType,
-			prevName:       before.Name,
-			prevNameIsAuto: before.NameIsAuto,
-			inverseConfig:  inverseConfig,
+			nodeID:           id,
+			targetType:       before.NodeType,
+			targetName:       before.Name,
+			targetNameIsAuto: before.NameIsAuto,
+			expectedType:     after.Type,
+			configPatch:      inverseConfig,
 		})
 		return pushed
 	}); err != nil {
@@ -910,9 +1002,10 @@ func (service *Service) CommitPromptEdit(
 		_, pushed := service.pushOnStack(projectID, stack, epoch, editConfigCommand{
 			nodeID: nodeID,
 			patch: node.NodeConfigPatch{
-				ExpectedNodeType: transition.NodeType,
-				Prompt:           &baseline,
-				ExpectedPrompt:   &final,
+				ExpectedNodeType:          transition.NodeType,
+				Prompt:                    &baseline,
+				ExpectedPrompt:            &final,
+				ExpectedPromptSlotSources: node.ExtractPromptSlotSources(baseline, transition.Before.References),
 			},
 		})
 		return pushed
@@ -1165,6 +1258,7 @@ func buildConfigInversePatch(nodeType string, before, after node.NodeConfig) (no
 		afterValue := generation.ClonePromptTokens(after.Prompt)
 		patch.Prompt = &prevValue
 		patch.ExpectedPrompt = &afterValue
+		patch.ExpectedPromptSlotSources = node.ExtractPromptSlotSources(prevValue, before.References)
 		changed = true
 	}
 

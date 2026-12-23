@@ -459,7 +459,7 @@ func TestRedoBranchInvalidationBoundariesAndEmptyOrRetryableSettlement(t *testin
 	if err != nil || empty.Applied || empty.State.CanRedo || empty.State.RedoDepth != 0 {
 		t.Fatalf("empty redo = %#v, err=%v", empty, err)
 	}
-	// 过渡期未接入 inverse 的命令（edit_config）应用成功时清空既有 Redo 栈
+	// 已迁入 inverse 的 edit_config 撤销后保留反向条目在 Redo 栈
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 		SQL: "UPDATE generation_tasks SET status='failed',finished_at=? WHERE id='branch-lock-task'", Args: []any{now},
 	}}); err != nil {
@@ -477,13 +477,13 @@ func TestRedoBranchInvalidationBoundariesAndEmptyOrRetryableSettlement(t *testin
 	}
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindMoveNodes ||
 		!res.State.CanRedo || res.State.RedoDepth != 1 {
-		t.Fatalf("undo move before transitional = %#v, err=%v", res, err)
+		t.Fatalf("undo move before edit_config = %#v, err=%v", res, err)
 	}
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindEditConfig ||
-		res.State.CanRedo || res.State.RedoDepth != 0 {
-		t.Fatalf("undo edit_config transitional = %#v, err=%v", res, err)
+		!res.State.CanRedo || res.State.RedoDepth != 2 || res.State.NextRedoKind != undo.KindEditConfig {
+		t.Fatalf("undo edit_config with inverse = %#v, err=%v", res, err)
 	}
-	// 未迁入命令的撤销同样不遗留可跨越缺口的 Redo 分支
+	// 过渡期尚未迁入 inverse 的 create_node 撤销不遗留可跨越缺口的 Redo 分支
 	if res, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0); err != nil {
 		t.Fatal(err)
 	} else if res.Node.ID == "" {
