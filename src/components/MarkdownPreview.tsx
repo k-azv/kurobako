@@ -39,7 +39,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
     const element = previewRef.current;
     if (!element) return;
     const measure = () => {
-      setOverflowing(element.scrollHeight > element.clientHeight + 1);
+      setOverflowing(element.scrollHeight > element.clientHeight + 4);
     };
     measure();
     const observer = new ResizeObserver(measure);
