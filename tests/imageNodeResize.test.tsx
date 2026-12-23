@@ -341,6 +341,32 @@ describe("image node corner resize end-to-end", () => {
           await pressKey(window, "z", { ctrlKey: true });
         },
       },
+      {
+        name: "Ctrl+Shift+Z",
+        trigger: async () => {
+          await pressKey(window, "Z", { ctrlKey: true, shiftKey: true });
+        },
+      },
+      {
+        name: "Ctrl+Y",
+        trigger: async () => {
+          await pressKey(window, "y", { ctrlKey: true });
+        },
+      },
+      {
+        name: "Space while focused on node button",
+        trigger: async () => {
+          const nameButton = view.byTestID<HTMLButtonElement>("node-name-label-floating-img-1");
+          await act(async () => {
+            nameButton.focus();
+          });
+          await pressKey(nameButton, " ");
+          expect(view.queryTestID("resize-handle-img-1-se")).toBeNull();
+          await act(async () => {
+            window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+          });
+        },
+      },
     ];
 
     for (let index = 0; index < cases.length; index += 1) {
