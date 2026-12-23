@@ -72,6 +72,7 @@ import { CanvasSearchBar } from "./CanvasSearchBar";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
 import {
   CanvasConnectionVisibilityContext,
+  CanvasMinimapContext,
   CanvasSearchContext,
   EditingTextContext,
   MultiSelectionContext,
@@ -351,6 +352,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const inputRef = useRef(input);
   inputRef.current = input;
   const visibilityContext = useContext(CanvasConnectionVisibilityContext);
+  const minimapContext = useContext(CanvasMinimapContext);
   const visibilityStore = visibilityContext.store;
   const visibilityStoreRef = useRef(visibilityStore);
   visibilityStoreRef.current = visibilityStore;
@@ -361,6 +363,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const recentlyCreatedEdges = useStore(visibilityStore, (state) => state.recentlyCreatedEdges);
   const focusedNodeID = useStore(visibilityStore, (state) => state.focusedNodeID);
   const hoveredNodeID = useStore(visibilityStore, (state) => state.hoveredNodeID);
+  const minimapPanning = useStore(minimapContext.store, (state) => state.dragging);
   const expandedVersionNodeID = useStore(
     input.versionSelectorContext.expandedStore,
     (state) => state.expandedNodeID,
@@ -378,6 +381,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       input.nodes,
       input.panning,
       input.wheelPanning,
+      minimapPanning,
     ],
   );
   const previousProjectedEdgesRef = useRef<readonly Edge[] | null>(null);
@@ -703,6 +707,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
   const reducedMotion = usePrefersReducedMotion();
   const searchContext = useContext(CanvasSearchContext);
   const connectionVisibility = useContext(CanvasConnectionVisibilityContext);
+  const minimapContext = useContext(CanvasMinimapContext);
   const hasActiveSearchQuery = useStore(
     searchContext.store,
     (state) => state.open && state.normalizedQuery.length > 0,
@@ -758,10 +763,12 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     const unsubscribeCanvas = canvasStore.subscribe(checkEdgeAvailable);
     const unsubscribeVisibility = connectionVisibility.store.subscribe(checkEdgeAvailable);
     const unsubscribeExpanded = versionSelectorContext.expandedStore.subscribe(checkEdgeAvailable);
+    const unsubscribeMinimap = minimapContext.store.subscribe(checkEdgeAvailable);
     return () => {
       unsubscribeCanvas();
       unsubscribeVisibility();
       unsubscribeExpanded();
+      unsubscribeMinimap();
     };
   }, [
     configurationNode,
@@ -769,6 +776,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     context.isEdgeInteractive,
     dragging,
     menu,
+    minimapContext.store,
     panning,
     setMenu,
     versionSelectorContext.expandedStore,

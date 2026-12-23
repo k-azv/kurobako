@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { createStore } from "zustand/vanilla";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import {
   createIdleCanvasMinimapState,
   type CanvasMinimapContextValue,
@@ -10,15 +10,43 @@ export interface UseCanvasMinimapOptions {
   projectID: string;
 }
 
-export function useCanvasMinimap(options: UseCanvasMinimapOptions): CanvasMinimapContextValue {
+export interface CanvasMinimapController {
+  readonly context: CanvasMinimapContextValue;
+  readonly store: StoreApi<CanvasMinimapStoreState>;
+  readonly cancelActiveDrag: () => boolean;
+}
+
+export function useCanvasMinimap(options: UseCanvasMinimapOptions): CanvasMinimapController {
   const { projectID } = options;
   const store = useMemo(
     () => createStore<CanvasMinimapStoreState>(() => createIdleCanvasMinimapState()),
     [],
   );
+  const cancelDragRef = useRef<(() => boolean) | null>(null);
+
+  const registerCancelDrag = useCallback((cancel: () => boolean) => {
+    cancelDragRef.current = cancel;
+    return () => {
+      if (cancelDragRef.current === cancel) {
+        cancelDragRef.current = null;
+      }
+    };
+  }, []);
+
+  const cancelActiveDrag = useCallback(() => cancelDragRef.current?.() ?? false, []);
+
+  const setDragging = useCallback(
+    (dragging: boolean) => {
+      if (store.getState().dragging === dragging) return;
+      store.setState({ dragging });
+    },
+    [store],
+  );
 
   const reset = useCallback(() => {
-    if (store.getState().open) return;
+    cancelDragRef.current?.();
+    const state = store.getState();
+    if (state.open && !state.dragging) return;
     store.setState(createIdleCanvasMinimapState());
   }, [store]);
 
@@ -32,8 +60,22 @@ export function useCanvasMinimap(options: UseCanvasMinimapOptions): CanvasMinima
   useEffect(() => reset, [reset]);
 
   const toggle = useCallback(() => {
-    store.setState((state) => ({ open: !state.open }));
+    const state = store.getState();
+    if (state.open) {
+      cancelDragRef.current?.();
+      store.setState({ open: false, dragging: false });
+      return;
+    }
+    store.setState({ open: true });
   }, [store]);
 
-  return useMemo<CanvasMinimapContextValue>(() => ({ store, toggle }), [store, toggle]);
+  const context = useMemo<CanvasMinimapContextValue>(
+    () => ({ store, toggle, setDragging, registerCancelDrag }),
+    [registerCancelDrag, setDragging, store, toggle],
+  );
+
+  return useMemo<CanvasMinimapController>(
+    () => ({ context, store, cancelActiveDrag }),
+    [cancelActiveDrag, context, store],
+  );
 }

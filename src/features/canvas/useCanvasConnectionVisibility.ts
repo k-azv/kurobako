@@ -12,7 +12,11 @@ import {
 } from "./canvasConnectionVisibility";
 import { createCanvasConnectionFeedbackController } from "./canvasConnectionFeedback";
 import { canvasStore } from "./canvasStore";
-import type { CanvasConnectionVisibilityContextValue, ExpandedVersionStoreState } from "./contexts";
+import type {
+  CanvasConnectionVisibilityContextValue,
+  CanvasMinimapStoreState,
+  ExpandedVersionStoreState,
+} from "./contexts";
 
 export interface CanvasConnectionVisibilityFocusContext {
   configurationNodeID: string | null;
@@ -27,6 +31,7 @@ export interface UseCanvasConnectionVisibilityOptions {
   onClearSelectedEdges: () => void;
   focusContextRef: RefObject<CanvasConnectionVisibilityFocusContext>;
   expandedStore: StoreApi<ExpandedVersionStoreState>;
+  minimapStore: StoreApi<CanvasMinimapStoreState>;
   getReducedMotion: () => boolean;
 }
 
@@ -47,6 +52,7 @@ export function useCanvasConnectionVisibility(
     onClearSelectedEdges,
     focusContextRef,
     expandedStore,
+    minimapStore,
     getReducedMotion,
   } = options;
   const store = useMemo(
@@ -76,9 +82,10 @@ export function useCanvasConnectionVisibility(
       dragging: Boolean(focusContext?.dragging),
       panning: Boolean(focusContext?.panning),
       wheelPanning: Boolean(focusContext?.wheelPanning),
+      minimapPanning: minimapStore.getState().dragging,
       activeDrag: visibility.activeDrag,
     });
-  }, [expandedStore, focusContextRef, store]);
+  }, [expandedStore, focusContextRef, minimapStore, store]);
 
   const isEdgeInteractive = useCallback<CanvasConnectionVisibilityController["isEdgeInteractive"]>(
     (edge) => {
@@ -143,12 +150,14 @@ export function useCanvasConnectionVisibility(
     const unsubscribeCanvas = canvasStore.subscribe(prune);
     const unsubscribeVisibility = store.subscribe(prune);
     const unsubscribeExpanded = expandedStore.subscribe(prune);
+    const unsubscribeMinimap = minimapStore.subscribe(prune);
     return () => {
       unsubscribeCanvas();
       unsubscribeVisibility();
       unsubscribeExpanded();
+      unsubscribeMinimap();
     };
-  }, [expandedStore, pruneRecentlyCreatedEdges, store]);
+  }, [expandedStore, minimapStore, pruneRecentlyCreatedEdges, store]);
 
   const configurationNodeID = focusContextRef.current.configurationNodeID;
   useEffect(() => {

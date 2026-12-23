@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -7,23 +8,54 @@ import {
   useState,
   type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from "react";
-import { useStore, useStoreApi, type Edge, type ReactFlowState } from "@xyflow/react";
+import { useReactFlow, useStore, useStoreApi, type Edge, type ReactFlowState } from "@xyflow/react";
 import { useStore as useZustandStore } from "zustand";
 import type { CanvasNode } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
+import { usePrefersReducedMotion } from "@/lib/reducedMotion";
+import { cn } from "@/lib/utils";
 import {
   buildMinimapMaskPath,
+  computeMinimapDragViewport,
+  isPointInMinimapRect,
+  MINIMAP_CLICK_DRAG_THRESHOLD_PX,
   MINIMAP_DEFAULT_HEIGHT,
   MINIMAP_DEFAULT_WIDTH,
+  minimapPointToWorld,
+  minimapViewportCenterWorld,
   projectCanvasMinimap,
+  viewportCenteredOnWorld,
   type MinimapBoundsFlow,
+  type MinimapFrame,
+  type MinimapPoint,
 } from "./canvasMinimapProjection";
 import { useCanvasStore } from "./canvasStore";
 import { CanvasMinimapContext, CanvasSearchContext } from "./contexts";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
+
+const MINIMAP_CLICK_DURATION_MS = 180;
+
+interface MinimapGesture {
+  readonly pointerID: number;
+  readonly origin: "viewport" | "outside";
+  readonly startClientX: number;
+  readonly startClientY: number;
+  readonly startLocalPoint: MinimapPoint;
+  readonly frame: MinimapFrame;
+  readonly zoom: number;
+  readonly grabOffsetWorld: MinimapPoint;
+  readonly element: HTMLDivElement;
+  dragging: boolean;
+}
+
+function localMinimapPoint(svg: SVGSVGElement, clientX: number, clientY: number): MinimapPoint {
+  const rect = svg.getBoundingClientRect();
+  return { x: clientX - rect.left, y: clientY - rect.top };
+}
 
 interface InternalNodeSnapshot {
   readonly id: string;
@@ -118,12 +150,22 @@ function handleDrop(event: ReactDragEvent<HTMLDivElement>): void {
 
 function CanvasMinimapContent(): ReactElement {
   const { messages } = useLocale();
+  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
+
   const containerRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const gestureRef = useRef<MinimapGesture | null>(null);
   const [size, setSize] = useState<MinimapSize>({
     width: MINIMAP_DEFAULT_WIDTH,
     height: MINIMAP_DEFAULT_HEIGHT,
   });
+  const [frozenFrame, setFrozenFrame] = useState<MinimapFrame | null>(null);
 
+  const minimap = useContext(CanvasMinimapContext);
+  const isDragging = useZustandStore(minimap.store, (state) => state.dragging);
+  const { setViewport } = useReactFlow<CanvasFlowNode, Edge>();
   const rfStore = useStoreApi<CanvasFlowNode, Edge>();
   const transform = useStore(selectTransform, sameTransform);
   const containerWidth = useStore((state) => state.width);
@@ -141,6 +183,40 @@ function CanvasMinimapContent(): ReactElement {
   const rangesByNodeID = useZustandStore(searchContext.store, (state) => state.rangesByNodeID);
   const activeNodeID = useZustandStore(searchContext.store, (state) => state.activeNodeID);
 
+  const cancelGesture = useCallback(
+    (pointerID?: number): boolean => {
+      const gesture = gestureRef.current;
+      if (!gesture) return false;
+      if (pointerID !== undefined && gesture.pointerID !== pointerID) return false;
+      gestureRef.current = null;
+      if (gesture.element.hasPointerCapture?.(gesture.pointerID)) {
+        gesture.element.releasePointerCapture?.(gesture.pointerID);
+      }
+      setFrozenFrame(null);
+      if (gesture.dragging) {
+        minimap.setDragging(false);
+      }
+      return true;
+    },
+    [minimap.setDragging],
+  );
+
+  useEffect(() => {
+    const unregister = minimap.registerCancelDrag(() => cancelGesture());
+    return () => {
+      unregister();
+      cancelGesture();
+    };
+  }, [cancelGesture, minimap.registerCancelDrag]);
+
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      cancelGesture();
+    };
+    window.addEventListener("blur", handleWindowBlur);
+    return () => window.removeEventListener("blur", handleWindowBlur);
+  }, [cancelGesture]);
+
   useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
@@ -154,7 +230,7 @@ function CanvasMinimapContent(): ReactElement {
   }, []);
 
   useEffect(() => {
-    const element = containerRef.current;
+    const element = svgRef.current;
     if (!element) return;
     const measure = () => {
       const rect = element.getBoundingClientRect();
@@ -186,10 +262,12 @@ function CanvasMinimapContent(): ReactElement {
       containerHeight,
       minimapWidth: size.width,
       minimapHeight: size.height,
+      frozenFrame,
     });
   }, [
     containerHeight,
     containerWidth,
+    frozenFrame,
     internalNodes,
     nodes,
     records,
@@ -199,6 +277,104 @@ function CanvasMinimapContent(): ReactElement {
     transform,
   ]);
 
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    if (event.button !== 0 || gestureRef.current !== null || !projection || !svgRef.current) return;
+    const rfState = rfStore.getState();
+    if (rfState.width <= 0 || rfState.height <= 0) return;
+    event.preventDefault();
+    const startLocalPoint = localMinimapPoint(svgRef.current, event.clientX, event.clientY);
+    const origin = isPointInMinimapRect(startLocalPoint, projection.viewportRect)
+      ? "viewport"
+      : "outside";
+    const frame: MinimapFrame = {
+      scale: projection.scale,
+      worldOriginX: projection.worldOriginX,
+      worldOriginY: projection.worldOriginY,
+    };
+    const currentTransform = rfState.transform;
+    const grabOffsetWorld: MinimapPoint =
+      origin === "viewport"
+        ? (() => {
+            const pointerWorld = minimapPointToWorld(startLocalPoint, frame);
+            const centerWorld = minimapViewportCenterWorld(
+              currentTransform,
+              rfState.width,
+              rfState.height,
+            );
+            return { x: pointerWorld.x - centerWorld.x, y: pointerWorld.y - centerWorld.y };
+          })()
+        : { x: 0, y: 0 };
+    gestureRef.current = {
+      pointerID: event.pointerId,
+      origin,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startLocalPoint,
+      frame,
+      zoom: currentTransform[2],
+      grabOffsetWorld,
+      element: event.currentTarget,
+      dragging: false,
+    };
+    setFrozenFrame(frame);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    const gesture = gestureRef.current;
+    if (!gesture || gesture.pointerID !== event.pointerId || !svgRef.current) return;
+    if (!gesture.dragging) {
+      const distance = Math.hypot(
+        event.clientX - gesture.startClientX,
+        event.clientY - gesture.startClientY,
+      );
+      if (distance <= MINIMAP_CLICK_DRAG_THRESHOLD_PX) return;
+      gesture.dragging = true;
+      minimap.setDragging(true);
+    }
+    const rfState = rfStore.getState();
+    const localPoint = localMinimapPoint(svgRef.current, event.clientX, event.clientY);
+    const target = computeMinimapDragViewport({
+      pointer: localPoint,
+      grabOffsetWorld: gesture.grabOffsetWorld,
+      frame: gesture.frame,
+      zoom: gesture.zoom,
+      containerWidth: rfState.width,
+      containerHeight: rfState.height,
+    });
+    void setViewport(target, { duration: 0 });
+  };
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    const gesture = gestureRef.current;
+    if (!gesture || gesture.pointerID !== event.pointerId) return;
+    gestureRef.current = null;
+    if (gesture.element.hasPointerCapture?.(gesture.pointerID)) {
+      gesture.element.releasePointerCapture?.(gesture.pointerID);
+    }
+    setFrozenFrame(null);
+    if (gesture.dragging) {
+      minimap.setDragging(false);
+      return;
+    }
+    if (gesture.origin === "viewport") return;
+    const rfState = rfStore.getState();
+    const targetCenter = minimapPointToWorld(gesture.startLocalPoint, gesture.frame);
+    const target = viewportCenteredOnWorld(
+      targetCenter,
+      gesture.zoom,
+      rfState.width,
+      rfState.height,
+    );
+    void setViewport(target, {
+      duration: reducedMotionRef.current ? 0 : MINIMAP_CLICK_DURATION_MS,
+      interpolate: "linear",
+    });
+  };
+
   const maskPath = projection
     ? buildMinimapMaskPath(size.width, size.height, projection.viewportRect)
     : null;
@@ -206,12 +382,25 @@ function CanvasMinimapContent(): ReactElement {
   return (
     <div
       ref={containerRef}
-      className="canvas-minimap ui-surface-hud nodrag nowheel canvas-pan-ignore"
+      className={cn(
+        "canvas-minimap ui-surface-hud nodrag nowheel canvas-pan-ignore",
+        isDragging && "is-dragging",
+      )}
       role="region"
       aria-label={messages.canvasMinimapAriaLabel()}
       data-testid="canvas-minimap"
+      data-dragging={isDragging ? "true" : undefined}
       data-search-active={searchActive ? "true" : undefined}
-      onPointerDown={stopBubble}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={(event) => {
+        event.stopPropagation();
+        cancelGesture(event.pointerId);
+      }}
+      onLostPointerCapture={(event) => {
+        cancelGesture(event.pointerId);
+      }}
       onMouseDown={stopBubble}
       onClick={stopBubble}
       onDoubleClick={stopBubble}
@@ -220,6 +409,7 @@ function CanvasMinimapContent(): ReactElement {
       onDrop={handleDrop}
     >
       <svg
+        ref={svgRef}
         className="canvas-minimap-svg"
         viewBox={`0 0 ${size.width} ${size.height}`}
         width={size.width}

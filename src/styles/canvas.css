@@ -448,8 +448,13 @@
   overflow: hidden;
   border-radius: var(--corner-md);
   pointer-events: auto;
-  cursor: default;
+  cursor: pointer;
   user-select: none;
+}
+
+.canvas-minimap.is-dragging,
+.canvas-minimap.is-dragging .canvas-minimap-viewport {
+  cursor: grabbing;
 }
 
 .canvas-minimap-svg {
@@ -494,7 +499,8 @@
   stroke: var(--ink-primary);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
-  pointer-events: none;
+  pointer-events: all;
+  cursor: grab;
 }
 
 @media (max-width: 760px) {

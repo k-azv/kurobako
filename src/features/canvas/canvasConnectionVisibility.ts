@@ -50,6 +50,7 @@ export interface HoverSuppressionState {
   readonly dragging: boolean;
   readonly panning: boolean;
   readonly wheelPanning: boolean;
+  readonly minimapPanning: boolean;
   readonly activeDrag: ReadonlySet<string> | null;
 }
 
@@ -58,6 +59,7 @@ export function isHoverEnabled(state: HoverSuppressionState): boolean {
     !state.dragging &&
     !state.panning &&
     !state.wheelPanning &&
+    !state.minimapPanning &&
     (!state.activeDrag || state.activeDrag.size === 0)
   );
 }

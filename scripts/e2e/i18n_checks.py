@@ -52,6 +52,7 @@ const regions = [
   "[data-testid=delete-project-dialog]", "[data-testid=project-reclaim-warning]",
   "[data-testid=project-hud]", "[data-testid=canvas-toolbar]", "[data-testid=canvas-view-controls]",
   "[data-testid=canvas-search-bar]", "[data-testid=canvas-connection-visibility-menu]",
+  "[data-testid=canvas-minimap]",
   "[data-testid=canvas-notice]",
   "[data-testid=selection-context-menu]", "[data-testid=batch-export-dialog]",
   "[data-testid=version-context-menu]", "[data-testid=viewer-branch-feedback]",
@@ -72,6 +73,7 @@ const controls = [
   "[data-testid=canvas-toolbar] button", "[data-testid=canvas-view-controls] button",
   "[data-testid=canvas-search-bar] button",
   "[data-testid=canvas-connection-visibility-trigger]", "[role=menuitemradio]",
+  "[data-testid=canvas-minimap-toggle]",
   "[data-testid=selection-context-export]",
   "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
   "[data-testid=viewer-stage-tools] button", "[data-testid=viewer-footer] button",
@@ -501,6 +503,40 @@ def _assert_localized_search_value(
     want = expected[key]
     if actual != want:
         raise AssertionError(f"{label} = {actual!r}, want {want!r}")
+
+
+def verify_canvas_minimap_i18n(
+    automation: Automation, tag: str, expected: dict[str, Any], *, label_suffix: str = ""
+) -> None:
+    scope = f"{tag}{label_suffix}"
+    dom.wait_selector(
+        automation, "[data-testid=canvas-minimap-toggle]", f"{scope} minimap toggle", visible=True
+    )
+    dom.wait_selector(
+        automation, "[data-testid=canvas-minimap]", f"{scope} minimap region", visible=True
+    )
+    state = automation.eval(
+        "const t=document.querySelector('[data-testid=canvas-minimap-toggle]');"
+        "const m=document.querySelector('[data-testid=canvas-minimap]');"
+        "return {toggleAria:t?.getAttribute('aria-label')??'',pressed:t?.getAttribute('aria-pressed')??'',"
+        "role:m?.getAttribute('role')??'',aria:m?.getAttribute('aria-label')??''};"
+    )
+    assert state["pressed"] == "true" and state["role"] == "region", (scope, state)
+    _assert_localized_search_value(
+        state["toggleAria"], expected, "canvas_minimap_toggle_aria", f"{scope} minimap toggle aria"
+    )
+    _assert_localized_search_value(
+        state["aria"], expected, "canvas_minimap_aria", f"{scope} minimap aria"
+    )
+    toggle_tooltip = dom.read_tooltip(
+        automation, "[data-testid=canvas-minimap-toggle]", f"{scope} minimap toggle tooltip"
+    )
+    _assert_localized_search_value(
+        toggle_tooltip, expected, "canvas_minimap_toggle_title", f"{scope} minimap toggle tooltip"
+    )
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{scope} canvas minimap")
+    assert_layout_clean(automation, f"{scope} canvas minimap")
 
 
 def verify_canvas_search_i18n(

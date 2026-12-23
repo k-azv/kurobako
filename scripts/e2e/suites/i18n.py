@@ -14,6 +14,7 @@ from e2e.i18n_checks import (
     assert_no_cjk as _assert_no_cjk,
     verify_batch_export_i18n as _verify_batch_export_i18n,
     verify_canvas_connection_visibility_i18n as _verify_canvas_connection_visibility_i18n,
+    verify_canvas_minimap_i18n as _verify_canvas_minimap_i18n,
     verify_canvas_redo_i18n as _verify_canvas_redo_i18n,
     verify_canvas_search_i18n as _verify_canvas_search_i18n,
     verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
@@ -122,6 +123,9 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "canvas_connection_visibility_all": "Show all",
         "canvas_connection_visibility_focused": "Current node only",
         "canvas_connection_visibility_hidden": "Hide all",
+        "canvas_minimap_toggle_aria": "Toggle minimap",
+        "canvas_minimap_toggle_title": "Minimap",
+        "canvas_minimap_aria": "Canvas minimap",
         "redo_summary_prefix": "Redid: ",
         "redo_move_action": "Move nodes",
         "nothing_to_redo": "Nothing to redo",
@@ -218,6 +222,9 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "canvas_connection_visibility_all": "全部显示",
         "canvas_connection_visibility_focused": "仅当前节点",
         "canvas_connection_visibility_hidden": "全部隐藏",
+        "canvas_minimap_toggle_aria": "显示或隐藏小地图",
+        "canvas_minimap_toggle_title": "小地图",
+        "canvas_minimap_aria": "画布小地图",
         "redo_summary_prefix": "已重做：",
         "redo_move_action": "移动节点",
         "nothing_to_redo": "没有可重做的操作",
@@ -535,6 +542,7 @@ def _run_locale(
                     state = {"project": project_id, "provider": provider["id"]}
 
                 _verify_canvas_connection_visibility_i18n(automation, tag, expected)
+                _verify_canvas_minimap_i18n(automation, tag, expected)
                 _verify_canvas_search_i18n(automation, tag, expected)
                 _verify_canvas_redo_i18n(automation, tag, expected, state["project"])
                 _verify_version_branch_i18n(automation, tag, expected, session.pid, temp_path)
@@ -969,6 +977,7 @@ def _verify_batch_export_narrow_i18n(
                 project_id = dom.create_project(automation, "Batch Export Narrow")
                 dom.wait_for_saved(automation)
                 provider = _create_provider(automation, fake.base_url)
+                _verify_canvas_minimap_i18n(automation, tag, expected, label_suffix=" 860x560")
                 _verify_batch_export_i18n(
                     automation,
                     tag,

@@ -542,12 +542,15 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     dismissNodeLengthHint,
   });
 
+  const minimap = useCanvasMinimap({ projectID });
+
   const connectionVisibility = useCanvasConnectionVisibility({
     projectID,
     canvas,
     onClearSelectedEdges: () => canvasStore.getState().clearSelectedEdges(),
     focusContextRef,
     expandedStore,
+    minimapStore: minimap.store,
     getReducedMotion: () => reducedMotion,
   });
 
@@ -676,8 +679,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     handoffFocusToNodeCard,
   });
 
-  const minimap = useCanvasMinimap({ projectID });
-
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const resizeAction = decideActiveResizeShortcut({
@@ -695,6 +696,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         else if (resizeAction === "activate_space_pan") {
           canvasStore.getState().setSpacePanActive(true);
         }
+        return;
+      }
+      if (event.key === "Escape" && minimap.cancelActiveDrag()) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
         return;
       }
       if (versionDrag.handleCaptureKeyDown(event)) return;
@@ -790,6 +797,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     configurationNode,
     connectionVisibility.isEdgeInteractive,
     expandedStore,
+    minimap.cancelActiveDrag,
     openSearch,
     redo,
     searchComposingRef,
@@ -1180,7 +1188,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   return (
     <CanvasSearchContext value={searchContext}>
       <CanvasConnectionVisibilityContext value={connectionVisibility.context}>
-        <CanvasMinimapContext value={minimap}>
+        <CanvasMinimapContext value={minimap.context}>
           <NodeResizeGestureContext value={canvasResize.context}>
             <CanvasSurface
               {...assetActions}

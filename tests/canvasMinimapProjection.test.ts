@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { CanvasNode } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import { buildMinimapMaskPath, projectCanvasMinimap } from "@/features/canvas/canvasMinimapProjection";
+import {
+  buildMinimapMaskPath,
+  computeMinimapDragViewport,
+  isPointInMinimapRect,
+  minimapPointToWorld,
+  minimapViewportCenterWorld,
+  projectCanvasMinimap,
+  viewportCenteredOnWorld,
+} from "@/features/canvas/canvasMinimapProjection";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { makeCanvasNode, makeMediaPreview, makeNode } from "./helpers/factories";
 
@@ -287,5 +295,143 @@ describe("canvasMinimap projection", () => {
     expect(maskPath).toBe(
       `M0 0H200V128H0Z M${vp.x} ${vp.y}H${vp.x + vp.width}V${vp.y + vp.height}H${vp.x}Z`,
     );
+  });
+
+  test("converts minimap points, hit-tests min-sized viewport rect, centers linearly across zooms, and keeps frozen frame drag 1:1", () => {
+    const nodeA = makeCanvasNode({ node: makeNode({ id: "a", type: "image" }), x: 0, y: 0 });
+    const nodeB = makeCanvasNode({ node: makeNode({ id: "b", type: "image" }), x: 2000, y: 1200 });
+    const nodes = [toFlowNode(nodeA), toFlowNode(nodeB)];
+    const records = [nodeA, nodeB];
+
+    for (const zoom of [0.25, 1, 2.5]) {
+      const transform: readonly [number, number, number] = [-120 * zoom, 80 * zoom, zoom];
+      const containerWidth = 1000;
+      const containerHeight = 640;
+      const projection = projectCanvasMinimap({
+        nodes,
+        records,
+        flow: null,
+        transform,
+        containerWidth,
+        containerHeight,
+        minimapWidth: 200,
+        minimapHeight: 128,
+      })!;
+
+      // 视口框中心反算与当前视口世界中心完全一致
+      const vpCenter = {
+        x: projection.viewportRect.x + projection.viewportRect.width / 2,
+        y: projection.viewportRect.y + projection.viewportRect.height / 2,
+      };
+      const expectedCenter = minimapViewportCenterWorld(transform, containerWidth, containerHeight);
+      expect(expectedCenter.x).toBeCloseTo(120 + 500 / zoom, 4);
+      expect(expectedCenter.y).toBeCloseTo(-80 + 320 / zoom, 4);
+      const inverted = minimapPointToWorld(vpCenter, projection);
+      expect(inverted.x).toBeCloseTo(expectedCenter.x, 4);
+      expect(inverted.y).toBeCloseTo(expectedCenter.y, 4);
+
+      // 居中视口保持缩放恒定并精确对准目标世界坐标
+      const targetWorld = { x: 1450, y: 780 };
+      const centered = viewportCenteredOnWorld(targetWorld, zoom, containerWidth, containerHeight);
+      expect(centered.zoom).toBe(zoom);
+      expect((-centered.x + containerWidth / 2) / centered.zoom).toBeCloseTo(targetWorld.x, 4);
+      expect((-centered.y + containerHeight / 2) / centered.zoom).toBeCloseTo(targetWorld.y, 4);
+
+      // 命中判定覆盖投影视口框边界（含最小尺寸兜底）且排除框外 0.1px 位置
+      const rect = projection.viewportRect;
+      expect(isPointInMinimapRect({ x: rect.x, y: rect.y }, rect)).toBe(true);
+      expect(isPointInMinimapRect({ x: rect.x + rect.width, y: rect.y + rect.height }, rect)).toBe(
+        true,
+      );
+      expect(isPointInMinimapRect({ x: rect.x - 0.1, y: rect.y + rect.height / 2 }, rect)).toBe(
+        false,
+      );
+      expect(isPointInMinimapRect({ x: rect.x + rect.width / 2, y: rect.y + rect.height + 0.1 }, rect)).toBe(
+        false,
+      );
+    }
+
+    // 拖拽期冻结投影帧 + 保偏移 1:1 跟随（按下零跳移、拖过节点边界零重缩放）
+    const startTransform: readonly [number, number, number] = [0, 0, 1];
+    const startProjection = projectCanvasMinimap({
+      nodes,
+      records,
+      flow: null,
+      transform: startTransform,
+      containerWidth: 1000,
+      containerHeight: 600,
+      minimapWidth: 200,
+      minimapHeight: 128,
+    })!;
+    const frozenFrame = {
+      scale: startProjection.scale,
+      worldOriginX: startProjection.worldOriginX,
+      worldOriginY: startProjection.worldOriginY,
+    };
+    const grabLocal = {
+      x: startProjection.viewportRect.x + 12,
+      y: startProjection.viewportRect.y + 7,
+    };
+    const startCenter = minimapViewportCenterWorld(startTransform, 1000, 600);
+    const grabWorld = minimapPointToWorld(grabLocal, frozenFrame);
+    const grabOffsetWorld = {
+      x: grabWorld.x - startCenter.x,
+      y: grabWorld.y - startCenter.y,
+    };
+
+    // 指针原地未动：视口与起始完全一致（零跳移）
+    const stationary = computeMinimapDragViewport({
+      pointer: grabLocal,
+      grabOffsetWorld,
+      frame: frozenFrame,
+      zoom: 1,
+      containerWidth: 1000,
+      containerHeight: 600,
+    });
+    expect(stationary.x).toBeCloseTo(startTransform[0], 4);
+    expect(stationary.y).toBeCloseTo(startTransform[1], 4);
+    expect(stationary.zoom).toBe(1);
+
+    // 拖出远端边缘 160px, 80px（越过节点包围盒）：按冻结比例尺 1:1 移动且视口框仍在同一冻结帧内精确移动
+    const movedLocal = { x: grabLocal.x + 160, y: grabLocal.y + 80 };
+    const dragged = computeMinimapDragViewport({
+      pointer: movedLocal,
+      grabOffsetWorld,
+      frame: frozenFrame,
+      zoom: 1,
+      containerWidth: 1000,
+      containerHeight: 600,
+    });
+    expect(dragged.x).toBeCloseTo(startTransform[0] - 160 / frozenFrame.scale, 4);
+    expect(dragged.y).toBeCloseTo(startTransform[1] - 80 / frozenFrame.scale, 4);
+
+    const dynamicFar = projectCanvasMinimap({
+      nodes,
+      records,
+      flow: null,
+      transform: [dragged.x, dragged.y, dragged.zoom],
+      containerWidth: 1000,
+      containerHeight: 600,
+      minimapWidth: 200,
+      minimapHeight: 128,
+    })!;
+    const frozenFar = projectCanvasMinimap({
+      nodes,
+      records,
+      flow: null,
+      transform: [dragged.x, dragged.y, dragged.zoom],
+      containerWidth: 1000,
+      containerHeight: 600,
+      minimapWidth: 200,
+      minimapHeight: 128,
+      frozenFrame,
+    })!;
+    expect(frozenFar.scale).toBe(frozenFrame.scale);
+    expect(frozenFar.worldOriginX).toBe(frozenFrame.worldOriginX);
+    expect(frozenFar.worldOriginY).toBe(frozenFrame.worldOriginY);
+    expect(frozenFar.viewportRect.x).toBeCloseTo(startProjection.viewportRect.x + 160, 4);
+    expect(frozenFar.viewportRect.y).toBeCloseTo(startProjection.viewportRect.y + 80, 4);
+    // 非冻结动态投影在拖远后会重缩放（验证冻结确实阻止了比例尺漂移）
+    expect(dynamicFar.scale).toBeLessThan(frozenFrame.scale);
   });
 });

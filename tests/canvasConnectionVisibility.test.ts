@@ -82,12 +82,19 @@ describe("canvas connection visibility pure projection", () => {
     ).toEqual(new Set());
   });
 
-  test("isHoverEnabled is suppressed by dragging, panning, wheel panning, or active drag", () => {
-    const idle = { dragging: false, panning: false, wheelPanning: false, activeDrag: null };
+  test("isHoverEnabled is suppressed by dragging, panning, wheel panning, minimap panning, or active drag", () => {
+    const idle = {
+      dragging: false,
+      panning: false,
+      wheelPanning: false,
+      minimapPanning: false,
+      activeDrag: null,
+    };
     expect(isHoverEnabled(idle)).toBe(true);
     expect(isHoverEnabled({ ...idle, dragging: true })).toBe(false);
     expect(isHoverEnabled({ ...idle, panning: true })).toBe(false);
     expect(isHoverEnabled({ ...idle, wheelPanning: true })).toBe(false);
+    expect(isHoverEnabled({ ...idle, minimapPanning: true })).toBe(false);
     expect(isHoverEnabled({ ...idle, activeDrag: new Set(["a"]) })).toBe(false);
   });
 
@@ -101,6 +108,7 @@ describe("canvas connection visibility pure projection", () => {
       dragging: false,
       panning: false,
       wheelPanning: false,
+      minimapPanning: false,
       activeDrag: null,
     };
     const withoutHover = new Set(["selected-a", "selected-b", "config", "expanded", "focused"]);
@@ -108,6 +116,7 @@ describe("canvas connection visibility pure projection", () => {
     expect(resolveFocusedNodeIDs({ ...idle, dragging: true })).toEqual(withoutHover);
     expect(resolveFocusedNodeIDs({ ...idle, panning: true })).toEqual(withoutHover);
     expect(resolveFocusedNodeIDs({ ...idle, wheelPanning: true })).toEqual(withoutHover);
+    expect(resolveFocusedNodeIDs({ ...idle, minimapPanning: true })).toEqual(withoutHover);
     expect(resolveFocusedNodeIDs({ ...idle, activeDrag: new Set(["drag-source"]) })).toEqual(
       withoutHover,
     );

@@ -1,3 +1,4 @@
+import type { Viewport } from "@xyflow/react";
 import type { CanvasNode } from "@/api/client";
 import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
@@ -5,6 +6,7 @@ import type { FlowInstance } from "./projectAssetPlacement";
 
 export const MINIMAP_DEFAULT_WIDTH = 200;
 export const MINIMAP_DEFAULT_HEIGHT = 128;
+export const MINIMAP_CLICK_DRAG_THRESHOLD_PX = 3;
 
 const MINIMAP_PADDING_RATIO = 0.1;
 const MINIMAP_MIN_NODE_WIDTH = 3;
@@ -26,12 +28,20 @@ interface MinimapProjectedNode extends MinimapRect {
   readonly selected: boolean;
 }
 
-export interface MinimapProjection {
-  readonly nodes: readonly MinimapProjectedNode[];
-  readonly viewportRect: MinimapRect;
+export interface MinimapPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface MinimapFrame {
   readonly scale: number;
   readonly worldOriginX: number;
   readonly worldOriginY: number;
+}
+
+export interface MinimapProjection extends MinimapFrame {
+  readonly nodes: readonly MinimapProjectedNode[];
+  readonly viewportRect: MinimapRect;
 }
 
 export type MinimapBoundsFlow = Pick<FlowInstance, "getNode"> &
@@ -46,6 +56,16 @@ export interface MinimapProjectionInput {
   readonly containerHeight: number;
   readonly minimapWidth: number;
   readonly minimapHeight: number;
+  readonly frozenFrame?: MinimapFrame | null;
+}
+
+export interface ComputeMinimapDragViewportInput {
+  readonly pointer: MinimapPoint;
+  readonly grabOffsetWorld: MinimapPoint;
+  readonly frame: MinimapFrame;
+  readonly zoom: number;
+  readonly containerWidth: number;
+  readonly containerHeight: number;
 }
 
 export function projectCanvasMinimap(input: MinimapProjectionInput): MinimapProjection | null {
@@ -58,6 +78,7 @@ export function projectCanvasMinimap(input: MinimapProjectionInput): MinimapProj
     containerHeight,
     minimapWidth,
     minimapHeight,
+    frozenFrame = null,
   } = input;
   const [translateX, translateY, zoom] = transform;
   if (
@@ -106,20 +127,35 @@ export function projectCanvasMinimap(input: MinimapProjectionInput): MinimapProj
   }
   items.sort((left, right) => left.stackZ - right.stackZ);
 
-  const rawWidth = maxX - minX;
-  const rawHeight = maxY - minY;
-  const padX = rawWidth * MINIMAP_PADDING_RATIO;
-  const padY = rawHeight * MINIMAP_PADDING_RATIO;
-  const paddedMinX = minX - padX;
-  const paddedMinY = minY - padY;
-  const paddedWidth = Math.max(rawWidth + padX * 2, viewportWorld.width);
-  const paddedHeight = Math.max(rawHeight + padY * 2, viewportWorld.height);
+  let scale: number;
+  let worldOriginX: number;
+  let worldOriginY: number;
+  if (
+    frozenFrame &&
+    Number.isFinite(frozenFrame.scale) &&
+    frozenFrame.scale > 0 &&
+    Number.isFinite(frozenFrame.worldOriginX) &&
+    Number.isFinite(frozenFrame.worldOriginY)
+  ) {
+    scale = frozenFrame.scale;
+    worldOriginX = frozenFrame.worldOriginX;
+    worldOriginY = frozenFrame.worldOriginY;
+  } else {
+    const rawWidth = maxX - minX;
+    const rawHeight = maxY - minY;
+    const padX = rawWidth * MINIMAP_PADDING_RATIO;
+    const padY = rawHeight * MINIMAP_PADDING_RATIO;
+    const paddedMinX = minX - padX;
+    const paddedMinY = minY - padY;
+    const paddedWidth = Math.max(rawWidth + padX * 2, viewportWorld.width);
+    const paddedHeight = Math.max(rawHeight + padY * 2, viewportWorld.height);
 
-  const scale = Math.min(minimapWidth / paddedWidth, minimapHeight / paddedHeight);
-  const worldSpanWidth = minimapWidth / scale;
-  const worldSpanHeight = minimapHeight / scale;
-  const worldOriginX = paddedMinX - (worldSpanWidth - paddedWidth) / 2;
-  const worldOriginY = paddedMinY - (worldSpanHeight - paddedHeight) / 2;
+    scale = Math.min(minimapWidth / paddedWidth, minimapHeight / paddedHeight);
+    const worldSpanWidth = minimapWidth / scale;
+    const worldSpanHeight = minimapHeight / scale;
+    worldOriginX = paddedMinX - (worldSpanWidth - paddedWidth) / 2;
+    worldOriginY = paddedMinY - (worldSpanHeight - paddedHeight) / 2;
+  }
 
   const projectRectWithMinSize = (
     rect: MinimapRect,
@@ -162,4 +198,58 @@ export function buildMinimapMaskPath(
 ): string {
   const { x: left, y: top, width, height } = viewportRect;
   return `M0 0H${minimapWidth}V${minimapHeight}H0Z M${left} ${top}H${left + width}V${top + height}H${left}Z`;
+}
+
+export function isPointInMinimapRect(point: MinimapPoint, rect: MinimapRect): boolean {
+  return (
+    point.x >= rect.x &&
+    point.x <= rect.x + rect.width &&
+    point.y >= rect.y &&
+    point.y <= rect.y + rect.height
+  );
+}
+
+export function minimapPointToWorld(point: MinimapPoint, frame: MinimapFrame): MinimapPoint {
+  return {
+    x: frame.worldOriginX + point.x / frame.scale,
+    y: frame.worldOriginY + point.y / frame.scale,
+  };
+}
+
+export function minimapViewportCenterWorld(
+  transform: readonly [number, number, number],
+  containerWidth: number,
+  containerHeight: number,
+): MinimapPoint {
+  const [translateX, translateY, zoom] = transform;
+  return {
+    x: (-translateX + containerWidth / 2) / zoom,
+    y: (-translateY + containerHeight / 2) / zoom,
+  };
+}
+
+export function viewportCenteredOnWorld(
+  worldCenter: MinimapPoint,
+  zoom: number,
+  containerWidth: number,
+  containerHeight: number,
+): Viewport {
+  return {
+    x: containerWidth / 2 - worldCenter.x * zoom,
+    y: containerHeight / 2 - worldCenter.y * zoom,
+    zoom,
+  };
+}
+
+export function computeMinimapDragViewport(input: ComputeMinimapDragViewportInput): Viewport {
+  const pointerWorld = minimapPointToWorld(input.pointer, input.frame);
+  return viewportCenteredOnWorld(
+    {
+      x: pointerWorld.x - input.grabOffsetWorld.x,
+      y: pointerWorld.y - input.grabOffsetWorld.y,
+    },
+    input.zoom,
+    input.containerWidth,
+    input.containerHeight,
+  );
 }
