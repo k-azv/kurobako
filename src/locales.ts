@@ -4774,11 +4774,71 @@ export interface Messages {
    */
   batchExportBackToList(): string;
   /**
+   * Accessible label for the source segmented switcher in the batch export dialog.
+   *
+   * `Export source`
+   */
+  batchExportSourceAriaLabel(): string;
+  /**
+   * Segmented tab label showing exportable non-empty nodes on the canvas.
+   *
+   * `Canvas Nodes`
+   */
+  batchExportSourceCanvas(): string;
+  /**
+   * Segmented tab label showing all ready media assets in the current project, including historical versions.
+   *
+   * `Project Assets`
+   */
+  batchExportSourceAssets(): string;
+  /**
+   * Empty state shown when the project has no ready media assets to export.
+   *
+   * `No ready media assets in this project`
+   */
+  batchExportEmptyAssets(): string;
+  /**
+   * Status notice shown when nodes chosen via the selection context menu turn out to be empty after flushing and querying.
+   *
+   * `Selected nodes have no exportable content. You can still pick other items below.`
+   */
+  batchExportEmptySelectionHint(): string;
+  /**
+   * Button label to cancel an in-progress batch export.
+   *
+   * `Cancel export`
+   */
+  batchExportCancelJob(): string;
+  /**
+   * Button label shown while waiting for a batch export cancellation to take effect.
+   *
+   * `Cancelling...`
+   */
+  batchExportCancelling(): string;
+  /**
+   * Primary recovery button retrying only failed or cancelled items into the same output folder.
+   *
+   * `Retry failed items`
+   */
+  batchExportRetryFailed(): string;
+  /**
+   * Recovery button choosing a different output folder and retrying the remaining or full batch.
+   *
+   * `Choose another folder & retry`
+   */
+  batchExportRetryNewDirectory(): string;
+  /**
    * Fallback label when a candidate has neither a name nor a suggested filename.
    *
    * `Untitled`
    */
   batchExportUntitledFallback(): string;
+  /**
+   * Context menu item opening the batch export dialog preselected with the selected canvas nodes.
+   *
+   * `Export Selected Outputs...`
+   */
+  canvasMenuExportSelection(): string;
   /**
    * Accessible label for the empty canvas onboarding guide.
    *
@@ -8824,7 +8884,17 @@ const catalog = createCatalog<Messages>({
     "batchExportOpenFolderFailed": [],
     "batchExportDone": [],
     "batchExportBackToList": [],
+    "batchExportSourceAriaLabel": [],
+    "batchExportSourceCanvas": [],
+    "batchExportSourceAssets": [],
+    "batchExportEmptyAssets": [],
+    "batchExportEmptySelectionHint": [],
+    "batchExportCancelJob": [],
+    "batchExportCancelling": [],
+    "batchExportRetryFailed": [],
+    "batchExportRetryNewDirectory": [],
     "batchExportUntitledFallback": [],
+    "canvasMenuExportSelection": [],
     "canvasEmptyGuideAriaLabel": [],
     "canvasToolModeGroupAriaLabel": [],
     "canvasToolSelectAriaLabel": [],
@@ -10163,7 +10233,17 @@ const catalog = createCatalog<Messages>({
       "batchExportOpenFolderFailed": "Failed to open export folder",
       "batchExportDone": "Done",
       "batchExportBackToList": "Back to list",
+      "batchExportSourceAriaLabel": "Export source",
+      "batchExportSourceCanvas": "Canvas Nodes",
+      "batchExportSourceAssets": "Project Assets",
+      "batchExportEmptyAssets": "No ready media assets in this project",
+      "batchExportEmptySelectionHint": "Selected nodes have no exportable content. You can still pick other items below.",
+      "batchExportCancelJob": "Cancel export",
+      "batchExportCancelling": "Cancelling...",
+      "batchExportRetryFailed": "Retry failed items",
+      "batchExportRetryNewDirectory": "Choose another folder & retry",
       "batchExportUntitledFallback": "Untitled",
+      "canvasMenuExportSelection": "Export Selected Outputs...",
       "canvasEmptyGuideAriaLabel": "Get started on empty canvas",
       "canvasToolModeGroupAriaLabel": "Canvas tool mode",
       "canvasToolSelectAriaLabel": "Select tool (V)",
@@ -11501,7 +11581,17 @@ const catalog = createCatalog<Messages>({
       "batchExportOpenFolderFailed": "打开导出文件夹失败",
       "batchExportDone": "完成",
       "batchExportBackToList": "返回清单",
+      "batchExportSourceAriaLabel": "导出内容来源",
+      "batchExportSourceCanvas": "画布节点",
+      "batchExportSourceAssets": "本项目素材",
+      "batchExportEmptyAssets": "当前项目暂无可导出的媒体素材",
+      "batchExportEmptySelectionHint": "所选节点暂无可导出内容，你仍可从下方清单中勾选其他节点",
+      "batchExportCancelJob": "取消导出",
+      "batchExportCancelling": "正在取消…",
+      "batchExportRetryFailed": "重试失败项",
+      "batchExportRetryNewDirectory": "更换目录并重试",
       "batchExportUntitledFallback": "未命名",
+      "canvasMenuExportSelection": "导出选中成果…",
       "canvasEmptyGuideAriaLabel": "空画布起步",
       "canvasToolModeGroupAriaLabel": "画布工具模式",
       "canvasToolSelectAriaLabel": "选择工具 (V)",

@@ -4126,9 +4126,49 @@
   "@batchExportBackToList": {
     "description": "Secondary button label returning from export results to refresh the candidate list."
   },
+  "batchExportSourceAriaLabel": "Export source",
+  "@batchExportSourceAriaLabel": {
+    "description": "Accessible label for the source segmented switcher in the batch export dialog."
+  },
+  "batchExportSourceCanvas": "Canvas Nodes",
+  "@batchExportSourceCanvas": {
+    "description": "Segmented tab label showing exportable non-empty nodes on the canvas."
+  },
+  "batchExportSourceAssets": "Project Assets",
+  "@batchExportSourceAssets": {
+    "description": "Segmented tab label showing all ready media assets in the current project, including historical versions."
+  },
+  "batchExportEmptyAssets": "No ready media assets in this project",
+  "@batchExportEmptyAssets": {
+    "description": "Empty state shown when the project has no ready media assets to export."
+  },
+  "batchExportEmptySelectionHint": "Selected nodes have no exportable content. You can still pick other items below.",
+  "@batchExportEmptySelectionHint": {
+    "description": "Status notice shown when nodes chosen via the selection context menu turn out to be empty after flushing and querying."
+  },
+  "batchExportCancelJob": "Cancel export",
+  "@batchExportCancelJob": {
+    "description": "Button label to cancel an in-progress batch export."
+  },
+  "batchExportCancelling": "Cancelling...",
+  "@batchExportCancelling": {
+    "description": "Button label shown while waiting for a batch export cancellation to take effect."
+  },
+  "batchExportRetryFailed": "Retry failed items",
+  "@batchExportRetryFailed": {
+    "description": "Primary recovery button retrying only failed or cancelled items into the same output folder."
+  },
+  "batchExportRetryNewDirectory": "Choose another folder & retry",
+  "@batchExportRetryNewDirectory": {
+    "description": "Recovery button choosing a different output folder and retrying the remaining or full batch."
+  },
   "batchExportUntitledFallback": "Untitled",
   "@batchExportUntitledFallback": {
     "description": "Fallback label when a candidate has neither a name nor a suggested filename."
+  },
+  "canvasMenuExportSelection": "Export Selected Outputs...",
+  "@canvasMenuExportSelection": {
+    "description": "Context menu item opening the batch export dialog preselected with the selected canvas nodes."
   },
   "canvasEmptyGuideAriaLabel": "Get started on empty canvas",
   "@canvasEmptyGuideAriaLabel": {

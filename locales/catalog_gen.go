@@ -12412,6 +12412,144 @@ func (msgs Messages) BatchExportBackToList() string {
 	return Catalog.Format(msgs.locale, "batchExportBackToList", nil)
 }
 
+// BatchExportSourceAriaLabel says "Export source"
+// in the language the app shows.
+//
+// Accessible label for the source segmented switcher in the batch export
+// dialog.
+func BatchExportSourceAriaLabel() string { return In(i18n.Locale()).BatchExportSourceAriaLabel() }
+
+// BatchExportSourceAriaLabel says "Export source"
+// in the language of msgs.
+//
+// Accessible label for the source segmented switcher in the batch export
+// dialog.
+func (msgs Messages) BatchExportSourceAriaLabel() string {
+	return Catalog.Format(msgs.locale, "batchExportSourceAriaLabel", nil)
+}
+
+// BatchExportSourceCanvas says "Canvas Nodes"
+// in the language the app shows.
+//
+// Segmented tab label showing exportable non-empty nodes on the canvas.
+func BatchExportSourceCanvas() string { return In(i18n.Locale()).BatchExportSourceCanvas() }
+
+// BatchExportSourceCanvas says "Canvas Nodes"
+// in the language of msgs.
+//
+// Segmented tab label showing exportable non-empty nodes on the canvas.
+func (msgs Messages) BatchExportSourceCanvas() string {
+	return Catalog.Format(msgs.locale, "batchExportSourceCanvas", nil)
+}
+
+// BatchExportSourceAssets says "Project Assets"
+// in the language the app shows.
+//
+// Segmented tab label showing all ready media assets in the current
+// project, including historical versions.
+func BatchExportSourceAssets() string { return In(i18n.Locale()).BatchExportSourceAssets() }
+
+// BatchExportSourceAssets says "Project Assets"
+// in the language of msgs.
+//
+// Segmented tab label showing all ready media assets in the current
+// project, including historical versions.
+func (msgs Messages) BatchExportSourceAssets() string {
+	return Catalog.Format(msgs.locale, "batchExportSourceAssets", nil)
+}
+
+// BatchExportEmptyAssets says "No ready media assets in this project"
+// in the language the app shows.
+//
+// Empty state shown when the project has no ready media assets to export.
+func BatchExportEmptyAssets() string { return In(i18n.Locale()).BatchExportEmptyAssets() }
+
+// BatchExportEmptyAssets says "No ready media assets in this project"
+// in the language of msgs.
+//
+// Empty state shown when the project has no ready media assets to export.
+func (msgs Messages) BatchExportEmptyAssets() string {
+	return Catalog.Format(msgs.locale, "batchExportEmptyAssets", nil)
+}
+
+// BatchExportEmptySelectionHint says "Selected nodes have no exportable content. You can still pick other items below."
+// in the language the app shows.
+//
+// Status notice shown when nodes chosen via the selection context menu turn
+// out to be empty after flushing and querying.
+func BatchExportEmptySelectionHint() string { return In(i18n.Locale()).BatchExportEmptySelectionHint() }
+
+// BatchExportEmptySelectionHint says "Selected nodes have no exportable content. You can still pick other items below."
+// in the language of msgs.
+//
+// Status notice shown when nodes chosen via the selection context menu turn
+// out to be empty after flushing and querying.
+func (msgs Messages) BatchExportEmptySelectionHint() string {
+	return Catalog.Format(msgs.locale, "batchExportEmptySelectionHint", nil)
+}
+
+// BatchExportCancelJob says "Cancel export"
+// in the language the app shows.
+//
+// Button label to cancel an in-progress batch export.
+func BatchExportCancelJob() string { return In(i18n.Locale()).BatchExportCancelJob() }
+
+// BatchExportCancelJob says "Cancel export"
+// in the language of msgs.
+//
+// Button label to cancel an in-progress batch export.
+func (msgs Messages) BatchExportCancelJob() string {
+	return Catalog.Format(msgs.locale, "batchExportCancelJob", nil)
+}
+
+// BatchExportCancelling says "Cancelling..."
+// in the language the app shows.
+//
+// Button label shown while waiting for a batch export cancellation to take
+// effect.
+func BatchExportCancelling() string { return In(i18n.Locale()).BatchExportCancelling() }
+
+// BatchExportCancelling says "Cancelling..."
+// in the language of msgs.
+//
+// Button label shown while waiting for a batch export cancellation to take
+// effect.
+func (msgs Messages) BatchExportCancelling() string {
+	return Catalog.Format(msgs.locale, "batchExportCancelling", nil)
+}
+
+// BatchExportRetryFailed says "Retry failed items"
+// in the language the app shows.
+//
+// Primary recovery button retrying only failed or cancelled items into the
+// same output folder.
+func BatchExportRetryFailed() string { return In(i18n.Locale()).BatchExportRetryFailed() }
+
+// BatchExportRetryFailed says "Retry failed items"
+// in the language of msgs.
+//
+// Primary recovery button retrying only failed or cancelled items into the
+// same output folder.
+func (msgs Messages) BatchExportRetryFailed() string {
+	return Catalog.Format(msgs.locale, "batchExportRetryFailed", nil)
+}
+
+// BatchExportRetryNewDirectory says "Choose another folder & retry"
+// in the language the app shows.
+//
+// Recovery button choosing a different output folder and retrying the
+// remaining or full batch.
+func BatchExportRetryNewDirectory() string { return In(i18n.Locale()).BatchExportRetryNewDirectory() }
+
+// BatchExportRetryNewDirectory says "Choose another folder & retry"
+// in the language of msgs.
+//
+// Recovery button choosing a different output folder and retrying the
+// remaining or full batch.
+func (msgs Messages) BatchExportRetryNewDirectory() string {
+	return Catalog.Format(msgs.locale, "batchExportRetryNewDirectory", nil)
+}
+
 // BatchExportUntitledFallback says "Untitled"
 // in the language the app shows.
 //
@@ -12426,6 +12564,22 @@ func BatchExportUntitledFallback() string { return In(i18n.Locale()).BatchExport
 // filename.
 func (msgs Messages) BatchExportUntitledFallback() string {
 	return Catalog.Format(msgs.locale, "batchExportUntitledFallback", nil)
+}
+
+// CanvasMenuExportSelection says "Export Selected Outputs..."
+// in the language the app shows.
+//
+// Context menu item opening the batch export dialog preselected with the
+// selected canvas nodes.
+func CanvasMenuExportSelection() string { return In(i18n.Locale()).CanvasMenuExportSelection() }
+
+// CanvasMenuExportSelection says "Export Selected Outputs..."
+// in the language of msgs.
+//
+// Context menu item opening the batch export dialog preselected with the
+// selected canvas nodes.
+func (msgs Messages) CanvasMenuExportSelection() string {
+	return Catalog.Format(msgs.locale, "canvasMenuExportSelection", nil)
 }
 
 // CanvasEmptyGuideAriaLabel says "Get started on empty canvas"
