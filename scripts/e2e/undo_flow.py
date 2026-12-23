@@ -575,3 +575,59 @@ def verify_panel_undo_after_version_switch(
     )
     wait_for(automation, "return !document.querySelector('[data-testid=config-apply-notice]');", "receipt cleared by panel undo")
     wait_clickable_undo_notice(automation, "切换版本并应用配置", "panel undo notice")
+
+
+def verify_receipt_redo_shortcut_loop(
+    automation: Automation,
+    node_id: str,
+    target_version: dict[str, Any],
+    target_prompt: str,
+    independent_asset_id: str,
+    base_version: dict[str, Any],
+    base_prompt: str,
+    base_aspect_ratio: str,
+    env: dict[str, str],
+) -> None:
+    """回执定向撤销后条目进入 Redo 栈：合法焦点按快捷键重做并验证版本配置恢复、可点击轻提示与基线还原"""
+    dom.close_config(automation)
+    with RemoteDesktopSession(env) as rd:
+        for _ in range(3):
+            if automation.eval("return document.hasFocus();"):
+                break
+            rd.press_tab()
+            time.sleep(0.15)
+        automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
+        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
+        wait_until(
+            lambda: dom.get_node(automation, node_id)["selected_version_id"] == target_version["id"]
+            and dom.get_node(automation, node_id)["current_asset_id"] == target_version["output_asset_id"]
+            and dom.config_prompt_text(cfg := dom.get_config(automation, node_id)) == target_prompt
+            and any(r["kind"] == "independent_asset" and r["asset_id"] == independent_asset_id for r in cfg["references"]),
+            "receipt redo shortcut restores version and config",
+            timeout=20.0,
+        )
+        wait_for(
+            automation,
+            "const n=document.querySelector('[data-testid=canvas-notice]');"
+            "return Boolean(n)&&n.tagName==='BUTTON'&&n.textContent.includes('已重做：')&&"
+            "n.textContent.includes('切换版本并应用配置')&&!document.querySelector('[data-testid=config-apply-notice]');",
+            "receipt redo shortcut clickable notice without receipt",
+        )
+        click_undo_notice_and_verify(
+            automation,
+            node_id,
+            "切换版本并应用配置",
+            open_config=True,
+            label="receipt redo notice",
+            rd=rd,
+        )
+    dom.close_config(automation)
+    dom.canvas_key(automation, "z", control=True)
+    wait_until(
+        lambda: dom.get_node(automation, node_id)["selected_version_id"] == base_version["id"]
+        and dom.config_prompt_text(cfg := dom.get_config(automation, node_id)) == base_prompt
+        and cfg["params"].get("aspect_ratio") == base_aspect_ratio
+        and all(r["kind"] != "independent_asset" for r in cfg["references"]),
+        "restore baseline after redo closed loop",
+        timeout=20.0,
+    )

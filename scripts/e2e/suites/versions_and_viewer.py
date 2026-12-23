@@ -17,6 +17,7 @@ from e2e.undo_flow import (
     el_click as _el_click,
     switch_version as _switch_version,
     verify_panel_undo_after_version_switch,
+    verify_receipt_redo_shortcut_loop,
     wait_clickable_undo_notice,
     wait_receipt_icon_label,
 )
@@ -547,6 +548,8 @@ def _verify_image_versions_and_undo(
         "receipt undo button reverts version and config",
         timeout=20.0,
     )
+
+    verify_receipt_redo_shortcut_loop(automation, image_id, image_v1, "版本一提示词", ref_asset, image_v2, "版本二提示词", "4:3", env)
 
     # 同配置双版本节点：配置原本一致时切版本并应用配置仍显示合并回执并由 [↺] 同步撤回
     mirror_id = dom.add_node_at(automation, "image", 930, 210)
