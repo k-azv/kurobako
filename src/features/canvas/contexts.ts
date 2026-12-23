@@ -9,6 +9,7 @@ import type {
 import type {
   VersionApplyOutcome,
   VersionDeleteResult,
+  VersionKind,
   VersionSwitchResult,
 } from "@/components/shared/workspaceContracts";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
@@ -148,6 +149,17 @@ const defaultExpandedStore = createStore<ExpandedVersionStoreState>(() => ({
   expandedNodeID: null,
 }));
 
+export interface VersionDragCandidate {
+  readonly sourceNodeID: string;
+  readonly kind: VersionKind;
+  readonly version: NodeVersion;
+  readonly pointerID: number;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly target: EventTarget | null;
+  readonly onActivated: () => void;
+}
+
 export interface VersionSelectorContextValue {
   expandedStore: StoreApi<ExpandedVersionStoreState>;
   setExpandedNodeID: (nodeID: string | null) => void;
@@ -164,6 +176,7 @@ export interface VersionSelectorContextValue {
     version: NodeVersion,
     options: BranchVersionOptions,
   ) => Promise<VersionBranchOutcome>;
+  onStartVersionDrag: (candidate: VersionDragCandidate) => void;
   onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
   onRetryVersionConfig: (
     nodeID: string,
@@ -192,6 +205,7 @@ export const VersionSelectorContext = createContext<VersionSelectorContextValue>
   }),
   onApplyVersionConfig: async () => ({ status: "applied", message: "" }),
   onBranchVersion: async () => ({ status: "failed", message: "" }),
+  onStartVersionDrag: () => {},
   onDeleteVersion: async () => ({ remaining: [], collapsed: true }),
   onRetryVersionConfig: async () => ({ status: "write-failed", message: "" }),
   onRetryVersionCanvasReload: async () => ({ status: "reload-failed", message: "" }),

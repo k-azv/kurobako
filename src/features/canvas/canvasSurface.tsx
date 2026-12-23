@@ -88,6 +88,7 @@ import { TextNode } from "./nodes/TextNode";
 import { VideoNode } from "./nodes/VideoNode";
 import type { FlowInstance } from "./projectAssetPlacement";
 import { TextEditor, type TextEditorHandle } from "./TextEditor";
+import { VersionDragGhost, type VersionDragGhostState } from "./VersionDragGhost";
 import type { CanvasPlaybackArbitrator } from "./usePlaybackLifecycle";
 import type { CanvasConnectionVisibilityFocusContext } from "./useCanvasConnectionVisibility";
 
@@ -288,6 +289,7 @@ export interface CanvasSurfaceProps
   hasOpenViewer: boolean;
   exportState: MediaExportSnapshot;
   overlays?: ReactNode;
+  versionDragGhost?: VersionDragGhostState | null;
   retryFailedPositions: () => Promise<void>;
   detachedPromptError: string;
   retryDetachedPromptSaves: () => Promise<void>;
@@ -653,6 +655,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     hasOpenViewer,
     exportState,
     overlays,
+    versionDragGhost,
     textEditorRef,
     textSaver,
     closeTextEditor,
@@ -953,6 +956,8 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   ) : null}
 
                   {overlays}
+
+                  {versionDragGhost ? <VersionDragGhost ghost={versionDragGhost} /> : null}
 
                   <AnimatePresence>
                     {editing ? (

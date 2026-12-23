@@ -105,6 +105,7 @@ import { useCanvasSearch } from "./useCanvasSearch";
 import { useConfigOverwriteUi } from "./useConfigOverwriteUi";
 import { useProjectHistory } from "./useProjectHistory";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
+import { useVersionDragBranch } from "./useVersionDragBranch";
 
 export type { SelectedNodeAnchor };
 
@@ -683,6 +684,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     ],
   );
 
+  const versionDrag = useVersionDragBranch(canvas, flow, toolMode, versionOps.branchVersionToNode);
+
   const anchor = useCanvasAnchor({
     dragSessions,
     anchorCallback,
@@ -730,6 +733,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (versionDrag.handleCaptureKeyDown(event)) return;
       if (event.key === "Escape" && (connectionDrag.current || aggregateDragRef.current)) return;
       const decision = decideCanvasCaptureShortcut({
         keyEvent: event,
@@ -827,6 +831,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     searchContext.store,
     setConfigurationNode,
     setExpandedVersionNodeID,
+    versionDrag.handleCaptureKeyDown,
   ]);
 
   useEffect(() => {
@@ -1011,6 +1016,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         versionActionRef.current.versionOps.applyVersionConfig(nodeID, versionID),
       onBranchVersion: (nodeID, version, options) =>
         versionActionRef.current.versionOps.branchVersionToNode(nodeID, version, options),
+      onStartVersionDrag: versionDrag.startDrag,
       onDeleteVersion: (nodeID, versionID) =>
         versionActionRef.current.versionOps.deleteGenerationVersion(nodeID, versionID),
       onRetryVersionConfig: (nodeID, version, previewPlan) =>
@@ -1247,6 +1253,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           hasOpenViewer={Boolean(viewer)}
           exportState={mediaExport.state}
           overlays={renderOverlays?.(overlaySlot)}
+          versionDragGhost={versionDrag.ghost}
           textEditorRef={textEditorRef}
           textSaver={textSaver}
           notice={notice}

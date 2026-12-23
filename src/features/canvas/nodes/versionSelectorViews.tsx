@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -79,6 +80,7 @@ interface AudioVersionTrackProps {
   onPointerSwitch: () => void;
   onPreview: (trigger: HTMLElement) => void;
   onApply: (trigger: HTMLElement) => void;
+  onStartDrag: (event: ReactPointerEvent<HTMLElement>) => void;
   onDelete: () => void;
   onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
@@ -239,6 +241,7 @@ function AudioVersionTrackFrame({
   onPointerSwitch,
   onPreview,
   onApply,
+  onStartDrag,
   onDelete,
   onOpenMenu,
   onOpenMenuKeyDown,
@@ -276,7 +279,10 @@ function AudioVersionTrackFrame({
       }
       aria-current={selected ? "true" : undefined}
       onContextMenu={onOpenMenu}
-      onPointerDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        onStartDrag(event);
+      }}
       onClick={(event) => {
         event.stopPropagation();
         if (!interactive || event.detail > 1) return;
@@ -477,6 +483,7 @@ interface VersionThumbnailProps {
   onPointerSwitch: () => void;
   onPreview: (trigger: HTMLElement) => void;
   onApply: (trigger: HTMLElement) => void;
+  onStartDrag?: (event: ReactPointerEvent<HTMLElement>) => void;
   onDelete: () => void;
   onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
@@ -493,6 +500,7 @@ function VersionThumbnail({
   onPointerSwitch,
   onPreview,
   onApply,
+  onStartDrag,
   onDelete,
   onOpenMenu,
   onOpenMenuKeyDown,
@@ -516,7 +524,10 @@ function VersionThumbnail({
         aria-label={messages.nodeCardSwitchToVersionAriaLabel(version.version_number)}
         aria-current={selected ? "true" : undefined}
         aria-disabled={taskLocked || selected}
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          onStartDrag?.(event);
+        }}
         onClick={(event) => {
           event.stopPropagation();
           if (taskLocked || selected) return;
@@ -609,6 +620,7 @@ interface VersionStackSharedProps {
   requestPointerSwitch: (version: NodeVersion) => void;
   previewVersion: (version: NodeVersion, trigger: HTMLElement) => void;
   applyVersion: (version: NodeVersion, trigger?: HTMLElement | null) => void;
+  startVersionDrag: (version: NodeVersion, event: ReactPointerEvent<HTMLElement>) => void;
   deleteVersion: (version: NodeVersion) => void;
   openVersionMenu: (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => void;
   openVersionMenuFromKeyboard: (
@@ -713,6 +725,7 @@ export function FloatingVersionStack({
   requestPointerSwitch,
   previewVersion,
   applyVersion,
+  startVersionDrag,
   deleteVersion,
   openVersionMenu,
   openVersionMenuFromKeyboard,
@@ -777,6 +790,11 @@ export function FloatingVersionStack({
                   onPointerSwitch={() => requestPointerSwitch(version)}
                   onPreview={(trigger) => previewVersion(version, trigger)}
                   onApply={(trigger) => applyVersion(version, trigger)}
+                  onStartDrag={
+                    transition.transitioning
+                      ? undefined
+                      : (event) => startVersionDrag(version, event)
+                  }
                   onDelete={() => deleteVersion(version)}
                   onOpenMenu={(event) => openVersionMenu(version, event)}
                   onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
@@ -847,6 +865,7 @@ function AudioVersionDrawer({
   requestPointerSwitch,
   previewVersion,
   applyVersion,
+  startVersionDrag,
   deleteVersion,
   openVersionMenu,
   openVersionMenuFromKeyboard,
@@ -920,6 +939,7 @@ function AudioVersionDrawer({
             onPointerSwitch={() => requestPointerSwitch(version)}
             onPreview={(trigger) => previewVersion(version, trigger)}
             onApply={(trigger) => applyVersion(version, trigger)}
+            onStartDrag={(event) => startVersionDrag(version, event)}
             onDelete={() => deleteVersion(version)}
             onOpenMenu={(event) => openVersionMenu(version, event)}
             onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
