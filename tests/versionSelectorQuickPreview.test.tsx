@@ -356,4 +356,69 @@ describe("version selector pointer preview, menu, and shared list", () => {
     expect(snap5.cards[0]!.stripOpacity).toBe(1);
     expect(snap5.collapsedClipLeft).toBeGreaterThan(2);
   });
+
+  test("renders collapsed stack cards and collapse/expand transitions without border-canvas while preserving shadows and rims", async () => {
+    const versions = [ver("v1", 1), ver("v2", 2)];
+    activeSpy?.mockRestore();
+    activeSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const harness = makeHarness({ initialVersions: versions, selectedVersionID: "v1" });
+    const view = await render(harness.first);
+    const trigger = view.byTestID("version-trigger-node");
+
+    const assertBorderlessCard = (frame: HTMLElement) => {
+      expect(frame.classList.contains("border-canvas")).toBe(false);
+      expect(frame.classList.contains("border")).toBe(false);
+      expect(frame.classList.contains("shadow-card-sm")).toBe(true);
+      expect(frame.classList.contains("rounded-xs")).toBe(true);
+      expect(frame.classList.contains("overflow-hidden")).toBe(true);
+    };
+
+    const placeholders = trigger.querySelectorAll<HTMLElement>(":scope > span.version-stack-card");
+    expect(placeholders).toHaveLength(2);
+    placeholders.forEach(assertBorderlessCard);
+
+    await act(async () => {
+      trigger.focus();
+    });
+    await flushMicrotasks(2);
+    const stackCards = trigger.querySelectorAll<HTMLElement>(":scope > span.version-stack-card");
+    expect(stackCards).toHaveLength(2);
+    stackCards.forEach(assertBorderlessCard);
+
+    await click(trigger);
+    await flushMicrotasks(1);
+    const strip = view.byTestID("version-strip-node");
+    const scroll = strip.querySelector<HTMLElement>(".version-strip-scroll")!;
+    Object.defineProperty(strip, "offsetWidth", { configurable: true, value: 160 });
+    Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 136 });
+    expect(view.container.querySelector('[data-version-id="v2"] .shadow-rim-subtle')).not.toBeNull();
+    expect(view.container.querySelector('[data-version-id="v1"] .bg-ink-primary svg')).not.toBeNull();
+
+    const assertStage = (direction: "collapse" | "expand") => {
+      const stage = view.container.querySelector<HTMLElement>(".version-transition-stage");
+      expect(stage).not.toBeNull();
+      expect(stage!.dataset.transitionDirection).toBe(direction);
+      expect(stage!.querySelectorAll(".border-canvas")).toHaveLength(0);
+      const cards = Array.from(stage!.querySelectorAll<HTMLElement>(".origin-bottom-right"));
+      expect(cards).toHaveLength(2);
+      for (const card of cards) {
+        const shadow = card.querySelector<HTMLElement>(":scope > span.shadow-card-sm");
+        expect(shadow).not.toBeNull();
+        expect(shadow!.classList.contains("rounded-xs")).toBe(true);
+      }
+      const selectedCard = cards.find((card) => card.textContent?.includes("V1"))!;
+      const unselectedCard = cards.find((card) => card.textContent?.includes("V2"))!;
+      expect(selectedCard.querySelector(".border-ink-primary .bg-ink-primary svg")).not.toBeNull();
+      expect(selectedCard.querySelector(".shadow-rim-subtle")).toBeNull();
+      expect(unselectedCard.querySelector(".shadow-rim-subtle")).not.toBeNull();
+      expect(unselectedCard.querySelector(".border-ink-primary")).toBeNull();
+    };
+
+    await click(view.byTestID("version-collapse-node"));
+    await flushMicrotasks(1);
+    assertStage("collapse");
+    await click(view.byTestID("version-trigger-node"));
+    await flushMicrotasks(1);
+    assertStage("expand");
+  });
 });

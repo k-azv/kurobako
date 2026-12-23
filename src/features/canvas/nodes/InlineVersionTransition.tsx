@@ -292,11 +292,6 @@ function renderTransitionStage(
                 {card.selected ? null : (
                   <span className="absolute inset-0 rounded-xs shadow-rim-subtle" />
                 )}
-                <motion.span
-                  className="pointer-events-none absolute inset-0 z-[3] rounded-xs border border-canvas"
-                  variants={FADE_OUT}
-                  transition={{ duration: 0.16, ease: OPTICAL_EASE }}
-                />
               </div>
             </motion.div>
           );

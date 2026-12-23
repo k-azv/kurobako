@@ -463,7 +463,7 @@ function VersionStackTrigger({
   const { messages } = useLocale();
   const stack = versions.slice(-3);
   const stackFrameClass =
-    "version-stack-card absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs border border-canvas shadow-card-sm";
+    "version-stack-card absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs shadow-card-sm";
   return (
     <button
       className={cn(
