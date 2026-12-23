@@ -12,6 +12,7 @@ from e2e.fake_provider import FakeProviderServer
 from e2e.i18n_checks import (
     assert_layout_clean as _assert_layout_clean,
     assert_no_cjk as _assert_no_cjk,
+    verify_batch_export_i18n as _verify_batch_export_i18n,
     verify_canvas_connection_visibility_i18n as _verify_canvas_connection_visibility_i18n,
     verify_canvas_redo_i18n as _verify_canvas_redo_i18n,
     verify_canvas_search_i18n as _verify_canvas_search_i18n,
@@ -128,6 +129,29 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "branch_created_prefix": 'Branched V1 to "',
         "branch_detail_separator": "; ",
         "branch_fallback_missing": "metadata missing, used default config",
+        "batch_export_toolbar": "Export Outputs",
+        "batch_export_selection_item": "Export Selected Outputs...",
+        "batch_export_source_canvas": "Canvas Nodes",
+        "batch_export_source_assets": "Project Assets",
+        "batch_export_filter_all": "All",
+        "batch_export_filter_video": "Video",
+        "batch_export_filter_image": "Image",
+        "batch_export_filter_audio": "Audio",
+        "batch_export_filter_text": "Text",
+        "batch_export_generated_only": "Generated only",
+        "batch_export_duplicate_hint": "Duplicate · merged",
+        "batch_export_summary_planned_1": "1 file to export",
+        "batch_export_summary_deduped_1": "1 duplicate merged",
+        "batch_export_submit_1": "Choose folder & export (1)",
+        "batch_export_result_exported_1": "1 exported",
+        "batch_export_result_deduped_1": "1 duplicate skipped",
+        "batch_export_result_dir_label": "Output folder",
+        "batch_export_result_files_label": "Exported files",
+        "batch_export_open_folder": "Open Folder",
+        "batch_export_done": "Done",
+        "batch_export_back": "Back to list",
+        "batch_export_retry_new_dir": "Choose another folder & retry",
+        "batch_export_err_target_invalid": "Cannot overwrite the managed media file",
         "pseudo": False,
     },
     "zh-Hans": {
@@ -201,6 +225,29 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "branch_created_prefix": "已将 V1 拉出为独立节点「",
         "branch_detail_separator": "；",
         "branch_fallback_missing": "元数据缺失，已使用默认配置",
+        "batch_export_toolbar": "导出成果",
+        "batch_export_selection_item": "导出选中成果…",
+        "batch_export_source_canvas": "画布节点",
+        "batch_export_source_assets": "本项目素材",
+        "batch_export_filter_all": "全部",
+        "batch_export_filter_video": "视频",
+        "batch_export_filter_image": "图片",
+        "batch_export_filter_audio": "音频",
+        "batch_export_filter_text": "文本",
+        "batch_export_generated_only": "仅已生成",
+        "batch_export_duplicate_hint": "重复素材 · 已合并",
+        "batch_export_summary_planned_1": "将导出 1 个文件",
+        "batch_export_summary_deduped_1": "已合并 1 项重复",
+        "batch_export_submit_1": "选择目录并导出（1）",
+        "batch_export_result_exported_1": "成功 1 项",
+        "batch_export_result_deduped_1": "跳过重复 1 项",
+        "batch_export_result_dir_label": "目标目录",
+        "batch_export_result_files_label": "已导出文件",
+        "batch_export_open_folder": "打开文件夹",
+        "batch_export_done": "完成",
+        "batch_export_back": "返回清单",
+        "batch_export_retry_new_dir": "更换目录并重试",
+        "batch_export_err_target_invalid": "导出目标无效，不能覆盖受管媒体文件",
         "pseudo": False,
     },
     "en-XA": {
@@ -491,6 +538,14 @@ def _run_locale(
                 _verify_canvas_search_i18n(automation, tag, expected)
                 _verify_canvas_redo_i18n(automation, tag, expected, state["project"])
                 _verify_version_branch_i18n(automation, tag, expected, session.pid, temp_path)
+                _verify_batch_export_i18n(
+                    automation,
+                    tag,
+                    expected,
+                    state["provider"],
+                    temp_path,
+                    return_to_project_id=state["project"],
+                )
                 _verify_tray_restore(automation, session, env, expected["tray_show"], tag)
                 project_id, provider_id = state["project"], state["provider"]
                 _submit_queued_task(automation, project_id, provider_id, "queued task 1", 0)
@@ -887,8 +942,59 @@ def _verify_locale_persistence(ctx: SuiteContext) -> None:
                 second.close(graceful=False)
 
 
+def _verify_batch_export_narrow_i18n(
+    ctx: SuiteContext, tag: str, expected: dict[str, Any], fake: FakeProviderServer
+) -> None:
+    with ctx.make_temp_dir(prefix=f"kb-i18n-exp-{tag.lower()[:3]}-") as temp:
+        temp_path = Path(temp)
+        socket_path = temp_path / "automation.sock"
+        env = make_app_env(
+            os.environ.copy(),
+            temp_path / "config",
+            temp_path / "data",
+            socket_path,
+            extra={**ctx.extra_env, "MYGO_LOCALE": tag},
+        )
+        with isolated_desktop(temp_path, env, content_size="860x560"):
+            session = start_app(
+                ctx.app,
+                env,
+                socket_path,
+                temp_path / "narrow.log",
+                wait_selector="[data-testid=project-list]",
+            )
+            try:
+                automation = session.automation
+                _assert_html_lang(automation, expected["html_lang"])
+                project_id = dom.create_project(automation, "Batch Export Narrow")
+                dom.wait_for_saved(automation)
+                provider = _create_provider(automation, fake.base_url)
+                _verify_batch_export_i18n(
+                    automation,
+                    tag,
+                    expected,
+                    provider["id"],
+                    temp_path,
+                    existing_project_id=project_id,
+                    label_suffix=" 860x560",
+                )
+                automation.menu(expected["menu_file"], expected["menu_quit"])
+                wait_until(
+                    lambda: session.process.poll() is not None,
+                    f"{tag} narrow quit through localized menu",
+                    timeout=10.0,
+                )
+                if session.process.returncode != 0:
+                    raise AssertionError(
+                        f"{tag} narrow quit exited with status {session.process.returncode}"
+                    )
+            finally:
+                session.close(graceful=False)
+
+
 def run(ctx: SuiteContext) -> None:
     with FakeProviderServer(queued_markers=("queued task",)) as fake:
         for tag, expected in LOCALE_CASES.items():
             _run_locale(ctx, tag, expected, fake)
+            _verify_batch_export_narrow_i18n(ctx, tag, expected, fake)
     _verify_locale_persistence(ctx)

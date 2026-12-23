@@ -53,6 +53,7 @@ const regions = [
   "[data-testid=project-hud]", "[data-testid=canvas-toolbar]", "[data-testid=canvas-view-controls]",
   "[data-testid=canvas-search-bar]", "[data-testid=canvas-connection-visibility-menu]",
   "[data-testid=canvas-notice]",
+  "[data-testid=selection-context-menu]", "[data-testid=batch-export-dialog]",
   "[data-testid=version-context-menu]", "[data-testid=viewer-branch-feedback]",
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
@@ -71,6 +72,7 @@ const controls = [
   "[data-testid=canvas-toolbar] button", "[data-testid=canvas-view-controls] button",
   "[data-testid=canvas-search-bar] button",
   "[data-testid=canvas-connection-visibility-trigger]", "[role=menuitemradio]",
+  "[data-testid=selection-context-export]",
   "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
   "[data-testid=viewer-stage-tools] button", "[data-testid=viewer-footer] button",
   "[data-testid^=node-name-label-floating-]",
@@ -993,3 +995,298 @@ def verify_version_branch_i18n(
 
     dom.press_escape(automation, ".ticket-canvas")
     dom.flush_pending(automation)
+
+
+def assert_batch_export_layout_clean(automation: Automation, label: str) -> None:
+    violations = automation.eval(
+        r"""
+        const dialog = document.querySelector("[data-testid=batch-export-dialog]");
+        if (!dialog) return [{kind: "dialog-missing"}];
+        const violations = [];
+        const visible = (el) => {
+          if (!el || !el.getClientRects().length) return false;
+          const style = getComputedStyle(el);
+          return style.display !== "none" && style.visibility !== "hidden";
+        };
+        if (document.documentElement.scrollWidth > innerWidth + 1 || document.body.scrollWidth > innerWidth + 1) {
+          violations.push({kind: "document-horizontal-overflow", doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, vw: innerWidth});
+        }
+        const dr = dialog.getBoundingClientRect();
+        if (dr.left < -0.5 || dr.right > innerWidth + 0.5 || dr.top < -0.5 || dr.bottom > innerHeight + 0.5) {
+          violations.push({kind: "dialog-out-of-viewport", rect: {l: dr.left, r: dr.right, t: dr.top, b: dr.bottom}, vw: innerWidth, vh: innerHeight});
+        }
+        if (dialog.scrollWidth > dialog.clientWidth + 1) {
+          violations.push({kind: "dialog-horizontal-overflow", sw: dialog.scrollWidth, cw: dialog.clientWidth});
+        }
+        for (const body of dialog.querySelectorAll("[data-testid=batch-export-list], [data-testid=batch-export-result]")) {
+          if (visible(body) && body.scrollWidth > body.clientWidth + 1) {
+            violations.push({kind: "body-horizontal-overflow", testid: body.getAttribute("data-testid"), sw: body.scrollWidth, cw: body.clientWidth});
+          }
+          const parent = body.parentElement;
+          if (parent && visible(parent) && parent.scrollWidth > parent.clientWidth + 1) {
+            violations.push({kind: "scroll-parent-overflow", testid: body.getAttribute("data-testid"), sw: parent.scrollWidth, cw: parent.clientWidth});
+          }
+        }
+        const inScrollable = (el) => Boolean(el.closest("[data-testid=batch-export-list], [data-testid=batch-export-result]"));
+        const chromeControls = [];
+        for (const el of dialog.querySelectorAll("button, [role=tab], [data-testid^=batch-export-dup-]")) {
+          if (!visible(el)) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) {
+            violations.push({kind: "control-collapsed", testid: el.getAttribute("data-testid") || "", text: (el.innerText || "").trim()});
+            continue;
+          }
+          const scrollable = inScrollable(el);
+          if (r.left < dr.left - 0.5 || r.right > dr.right + 0.5 || (!scrollable && (r.top < dr.top - 0.5 || r.bottom > dr.bottom + 0.5))) {
+            violations.push({kind: "control-outside-dialog", testid: el.getAttribute("data-testid") || "", text: (el.innerText || "").trim(), rect: {l: r.left, r: r.right, t: r.top, b: r.bottom}, dr: {l: dr.left, r: dr.right, t: dr.top, b: dr.bottom}});
+          }
+          const text = (el.innerText || "").trim();
+          if (text) {
+            const overflowSelf = el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 2;
+            const overflowChild = [...el.querySelectorAll("*")].some(
+              (c) => visible(c) && (c.innerText || "").trim() && c.scrollWidth > c.clientWidth + 1 && c.clientWidth > 2
+            );
+            if (overflowSelf || overflowChild) {
+              violations.push({kind: "control-text-clipped", testid: el.getAttribute("data-testid") || "", text, sw: el.scrollWidth, cw: el.clientWidth});
+            }
+          }
+          if (!scrollable) chromeControls.push({el, r, testid: el.getAttribute("data-testid") || "", text});
+        }
+        for (let i = 0; i < chromeControls.length; i++) {
+          for (let j = i + 1; j < chromeControls.length; j++) {
+            const a = chromeControls[i], b = chromeControls[j];
+            if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+            const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+            const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+            if (ox > 1 && oy > 1) {
+              violations.push({kind: "control-overlap", a: a.testid || a.text, b: b.testid || b.text, ox, oy});
+            }
+          }
+        }
+        return violations.slice(0, 30);
+        """
+    )
+    if violations:
+        raise AssertionError(f"batch export layout overflow on {label}: {violations}")
+
+
+def verify_batch_export_i18n(
+    automation: Automation,
+    tag: str,
+    expected: dict[str, Any],
+    provider_id: str,
+    temp_path: Path,
+    *,
+    existing_project_id: str | None = None,
+    return_to_project_id: str | None = None,
+    label_suffix: str = "",
+) -> None:
+    if dom.exists(automation, "[data-testid=node-configuration-dock]"):
+        dom.close_config(automation)
+    if dom.exists(automation, "[data-testid=media-viewer]"):
+        dom.close_viewer(automation)
+
+    project_id = existing_project_id or dom.create_project(automation, "Batch Export I18n")
+    dom.wait_for_saved(automation)
+    scope = f"{tag}{label_suffix}"
+    slug = scope.lower().replace(" ", "-")
+    try:
+        img_path = write_png(temp_path / f"i18n-exp-{slug}.png", 12, 8, (80, 140, 180))
+        img_a = dom.add_node_at(automation, "image", 140, 140)
+        asset_a = dom.import_node_media(automation, img_a, img_path)
+        automation.eval(
+            f"await window.mygo.call('Assets.RecordAssetMetadata', {{asset_id:{json.dumps(asset_a)},project_id:{json.dumps(project_id)},"
+            f"provider_id:{json.dumps(provider_id)},model_id:'image-01',input_mode:'text-to-image',"
+            "prompt:[{type:'text',text:'i18n batch export'}],params_json:'{}',created_at:0,inputs:[]});return true;"
+        )
+        dom.rename_node(automation, img_a, "Export A")
+        img_dup = str(
+            dom.mygo_call(automation, "Projects.CreateCanvasNodeFromAsset", project_id, asset_a, 420, 140)["node"]["id"]
+        )
+        dom.wait_selector(automation, f'[data-id="{img_dup}"]', f"{scope} batch export dup node")
+        dom.rename_node(automation, img_dup, "Export A Dup")
+
+        txt_node = dom.add_node_at(automation, "text", 140, 340)
+        dom.open_text_editor(automation, txt_node)
+        dom.type_in_editor(automation, "Export script line")
+        dom.close_text_editor(automation)
+        dom.flush_pending(automation)
+        dom.rename_node(automation, txt_node, "Export Script")
+
+        dom.mygo_call(
+            automation,
+            "Projects.UpdateNodePositions",
+            project_id,
+            [
+                {"id": img_a, "x": 140, "y": 140, "z_index": 20},
+                {"id": img_dup, "x": 420, "y": 140, "z_index": 21},
+                {"id": txt_node, "x": 140, "y": 340, "z_index": 22},
+            ],
+        )
+        dom.click(automation, "[data-testid=zoom-fit]")
+        dom.wait_viewport_stable(automation, f"{scope} batch export fit")
+
+        # 校验左侧工具栏导出按钮 aria-label 与 tooltip
+        toolbar_aria = automation.eval(
+            "return document.querySelector('[data-testid=toolbar-export]')?.getAttribute('aria-label')??'';"
+        )
+        _assert_localized_search_value(toolbar_aria, expected, "batch_export_toolbar", f"{scope} toolbar export aria")
+        toolbar_tip = dom.read_tooltip(automation, "[data-testid=toolbar-export]", f"{scope} toolbar export tooltip")
+        _assert_localized_search_value(toolbar_tip, expected, "batch_export_toolbar", f"{scope} toolbar export tooltip")
+
+        # 框选共享 Blob 的两节点，打开多选右键菜单验证「导出选中成果…」
+        bounds = automation.eval(
+            f"const rects={json.dumps([img_a, img_dup])}.map(id=>document.querySelector('[data-id=\"'+id+'\"]').getBoundingClientRect());"
+            "return {left:Math.min(...rects.map(r=>r.left))-16,top:Math.min(...rects.map(r=>r.top))-16,"
+            "right:Math.max(...rects.map(r=>r.right))+16,bottom:Math.max(...rects.map(r=>r.bottom))+16};"
+        )
+        automation.eval(
+            "const p=document.querySelector('.react-flow__pane');p.setPointerCapture=()=>{};p.releasePointerCapture=()=>{};"
+            "const b={bubbles:true,cancelable:true,view:window,button:0,pointerId:1,pointerType:'mouse',isPrimary:true};"
+            f"p.dispatchEvent(new PointerEvent('pointerdown',{{...b,buttons:1,clientX:{bounds['left']},clientY:{bounds['top']}}}));"
+            f"p.dispatchEvent(new PointerEvent('pointermove',{{...b,buttons:1,clientX:{(bounds['left'] + bounds['right']) / 2},clientY:{(bounds['top'] + bounds['bottom']) / 2}}}));"
+            "await new Promise(res=>requestAnimationFrame(res));"
+            f"p.dispatchEvent(new PointerEvent('pointermove',{{...b,buttons:1,clientX:{bounds['right']},clientY:{bounds['bottom']}}}));"
+            "await new Promise(res=>requestAnimationFrame(res));"
+            f"p.dispatchEvent(new PointerEvent('pointerup',{{...b,buttons:0,clientX:{bounds['right']},clientY:{bounds['bottom']}}}));"
+            f"p.dispatchEvent(new MouseEvent('click',{{...b,clientX:{bounds['right']},clientY:{bounds['bottom']}}}));return true;"
+        )
+        wait_for(
+            automation,
+            f"return document.querySelector('[data-id=\"{img_a}\"]')?.classList.contains('selected')"
+            f" && document.querySelector('[data-id=\"{img_dup}\"]')?.classList.contains('selected');",
+            f"{scope} batch export pair selected",
+        )
+        dom.context_menu(automation, f'[data-id="{img_a}"]')
+        dom.wait_selector(automation, "[data-testid=selection-context-menu]", f"{scope} selection menu", visible=True)
+        dom.wait_dialog_settled(automation, "[data-testid=selection-context-menu]", f"{scope} selection menu settled")
+        _assert_localized_search_value(
+            dom.text_of(automation, "[data-testid=selection-context-export]"),
+            expected,
+            "batch_export_selection_item",
+            f"{scope} selection context export item",
+        )
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} selection context menu")
+        assert_layout_clean(automation, f"{scope} selection context menu")
+
+        # 选单态：画布节点视图（含重复标注）
+        dom.click(automation, "[data-testid=selection-context-export]")
+        dom.wait_selector(automation, "[data-testid=batch-export-dialog]", f"{scope} batch export dialog", visible=True)
+        wait_for(
+            automation,
+            f"return !!document.querySelector('[data-testid=\"batch-export-dup-{img_dup}\"]');",
+            f"{scope} batch export duplicate badge",
+        )
+        dom.wait_dialog_settled(automation, "[data-testid=batch-export-dialog]", f"{scope} batch export dialog settled")
+
+        for selector, key, desc in (
+            ("[data-testid=batch-export-source-canvas]", "batch_export_source_canvas", "source canvas tab"),
+            ("[data-testid=batch-export-source-assets]", "batch_export_source_assets", "source assets tab"),
+            ("[data-testid=batch-export-kind-all]", "batch_export_filter_all", "filter all"),
+            ("[data-testid=batch-export-kind-video]", "batch_export_filter_video", "filter video"),
+            ("[data-testid=batch-export-kind-image]", "batch_export_filter_image", "filter image"),
+            ("[data-testid=batch-export-kind-audio]", "batch_export_filter_audio", "filter audio"),
+            ("[data-testid=batch-export-kind-text]", "batch_export_filter_text", "filter text"),
+            ("[data-testid=batch-export-generated-only]", "batch_export_generated_only", "generated only chip"),
+            (f'[data-testid="batch-export-dup-{img_dup}"]', "batch_export_duplicate_hint", "duplicate badge"),
+            ("[data-testid=batch-export-submit]", "batch_export_submit_1", "submit button"),
+        ):
+            _assert_localized_search_value(dom.text_of(automation, selector), expected, key, f"{scope} {desc}")
+        if not expected.get("pseudo"):
+            summary = dom.text_of(automation, "[data-testid=batch-export-summary]")
+            assert expected["batch_export_summary_planned_1"] in summary, (scope, summary)
+            assert expected["batch_export_summary_deduped_1"] in summary, (scope, summary)
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} batch export select canvas")
+        assert_batch_export_layout_clean(automation, f"{scope} batch export select canvas")
+
+        # 双来源切换：本项目素材视图
+        dom.click(automation, "[data-testid=batch-export-source-assets]")
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=batch-export-source-assets]')?.getAttribute('aria-selected')==='true'"
+            f" && !!document.querySelector('[data-testid=\"batch-export-check-{asset_a}\"]');",
+            f"{scope} batch export assets tab",
+        )
+        assert not dom.exists(automation, "[data-testid=batch-export-kind-text]")
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} batch export select assets")
+        assert_batch_export_layout_clean(automation, f"{scope} batch export select assets")
+
+        # 切回画布节点执行真实导出并验证结果态（含重复跳过）
+        dom.click(automation, "[data-testid=batch-export-source-canvas]")
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=batch-export-source-canvas]')?.getAttribute('aria-selected')==='true';",
+            f"{scope} batch export back to canvas tab",
+        )
+        out_dir = temp_path / f"i18n-out-{slug}"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        dom.install_native_responses(automation, {"MediaFiles.ChooseExportDirectory": str(out_dir)})
+        dom.click(automation, "[data-testid=batch-export-submit]")
+        dom.wait_selector(automation, "[data-testid=batch-export-result]", f"{scope} batch export result", visible=True)
+        dom.wait_dialog_settled(automation, "[data-testid=batch-export-dialog]", f"{scope} batch export result settled")
+        _assert_localized_search_value(
+            dom.text_of(automation, "[data-testid=batch-export-open-folder]"),
+            expected,
+            "batch_export_open_folder",
+            f"{scope} open folder button",
+        )
+        _assert_localized_search_value(
+            dom.text_of(automation, "[data-testid=batch-export-done]"),
+            expected,
+            "batch_export_done",
+            f"{scope} done button",
+        )
+        if not expected.get("pseudo"):
+            res_text = dom.text_of(automation, "[data-testid=batch-export-result]")
+            assert expected["batch_export_result_exported_1"] in res_text, (scope, res_text)
+            assert expected["batch_export_result_deduped_1"] in res_text, (scope, res_text)
+            assert expected["batch_export_result_dir_label"] in res_text, (scope, res_text)
+            assert expected["batch_export_result_files_label"] in res_text, (scope, res_text)
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} batch export result")
+        assert_batch_export_layout_clean(automation, f"{scope} batch export result")
+        dom.click(automation, "[data-testid=batch-export-done]")
+        dom.wait_selector(automation, "[data-testid=batch-export-dialog]", f"{scope} result closed", absent=True)
+
+        # 目录级错误结果态（验证返回清单与更换目录重试按钮文案及布局）
+        media_root = temp_path / "config" / "Kurobako" / "media"
+        dom.click(automation, "[data-testid=toolbar-export]")
+        dom.wait_selector(automation, "[data-testid=batch-export-dialog]", f"{scope} error dialog", visible=True)
+        wait_for(
+            automation,
+            f"return !!document.querySelector('[data-testid=\"batch-export-check-{img_a}\"]');",
+            f"{scope} error dialog loaded",
+        )
+        dom.install_native_responses(automation, {"MediaFiles.ChooseExportDirectory": str(media_root)})
+        dom.click(automation, "[data-testid=batch-export-submit]")
+        dom.wait_selector(automation, "[data-testid=batch-export-result]", f"{scope} dir error result", visible=True)
+        dom.wait_dialog_settled(automation, "[data-testid=batch-export-dialog]", f"{scope} dir error result settled")
+        _assert_localized_search_value(
+            dom.text_of(automation, "[data-testid=batch-export-back]"),
+            expected,
+            "batch_export_back",
+            f"{scope} back to list button",
+        )
+        _assert_localized_search_value(
+            dom.text_of(automation, "[data-testid=batch-export-retry-new-dir]"),
+            expected,
+            "batch_export_retry_new_dir",
+            f"{scope} retry new directory button",
+        )
+        if not expected.get("pseudo"):
+            err_text = dom.text_of(automation, "[data-testid=batch-export-result]")
+            assert expected["batch_export_err_target_invalid"] in err_text, (scope, err_text)
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} batch export dir error result")
+        assert_batch_export_layout_clean(automation, f"{scope} batch export dir error result")
+        dom.click(automation, "[data-testid=batch-export-done]")
+        dom.wait_selector(automation, "[data-testid=batch-export-dialog]", f"{scope} error dialog closed", absent=True)
+        dom.flush_pending(automation)
+    finally:
+        if return_to_project_id and return_to_project_id != project_id:
+            dom.back_to_projects(automation)
+            dom.open_project(automation, return_to_project_id)
+            dom.wait_for_saved(automation)
