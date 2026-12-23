@@ -6,7 +6,7 @@
 
 `Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_config_assets` 与 `node_references`，版本 7 为 `nodes` 增加 `name` 与 `name_is_auto`；`nodes` 保存当前素材、名称、可空 `selected_version_id` 与单调递增 `next_version_number`，`node_config` 保存配置 JSON 与单调递增 `revision`。类型为 `text`、`image`、`video`、`audio`
 
-`SetNodeContent` 校验素材并固定类型；`ChangeNodeType` 只允许未固定节点，变化时同一事务删除独立素材槽位、重置默认配置、为保留连线重建带新 `id` 的槽位并递增 `revision`。撤销无生成版本的首次填充时 `RestoreNodeContent` 可解除类型锁，并在记录名称变化时还原快照保存的名称与 `name_is_auto`（自定义名称保持不变）；`SetNodeContent` 置空 `selected_version_id` 并保留版本
+`SetNodeContent` 校验素材并固定类型；`ChangeNodeType` 只允许未固定节点，变化时同一事务删除独立素材槽位、重置默认配置、为保留连线重建带新 `id` 的槽位并递增 `revision`。`RestoreNodeContent` 委托 `RestoreNodeContentCaptured` 在节点写锁内返回提交前后快照供双向命令构造对侧基线，撤销无生成版本的首次填充时可解除类型锁，并在记录名称变化时还原快照保存的名称与 `name_is_auto`（自定义名称保持不变），`NodeContentRestore` 还可附带 `CheckExpectedTextBody` 与 `ExpectedTextBody` 校验文本正文基线；`SetNodeContent` 置空 `selected_version_id` 并保留版本
 
 `ProjectSummary` 返回节点数、就绪媒体素材数、封面类型、`cover_media_url` 与可空 `cover_thumbnail_url`；封面优先取画布图片/视频节点当前素材，无媒体节点时回退本项目首个图片/视频素材，缩略图地址直接复用 [asset](../asset/README.md) `MediaPreview.ThumbnailURL`
 
@@ -36,7 +36,7 @@
 
 `ApplyVersionConfig`（[versions.go](versions.go)）在节点写锁内强校验 `expected_revision` 与非空 `expected_wire_signature`（任一不匹配返回 `ErrConfigRevisionConflict`），从版本成果单跳 `Asset Metadata` 恢复提示词、供应商、模型、模式与参数。既有连线按原顺序与角色保留；历史文本输入仅在已有连线指向同一素材时去重，断线文本跳过并计入 `skipped_unwired_text_count`，不创建独立素材。媒体输入按 `(asset_id, role)` 优先于 `(blob_id, role)` 与连线 1 对 1 去重，存活且非重复者以 `independent_asset` 替换旧槽位，同素材多角色分别保留；`removed` 或已删除输入计入 `skipped_removed_count`，同 Blob 多角色去重只针对已保留连线并保留 metadata 多槽位角色。结构化提示词按原 `slot_index` 重映射到复用的连线槽位或新建独立槽位 `id`，无法匹配或指向被跳过输入的引用保留 `fallback_label`（保存允许通过，提交返回 `prompt_ref_invalid`）。结果与递增 `revision` 同事务写入，分级校验诊断不阻止保存但阻止 `SubmitNodeTask`
 
-文本正文经 `UpdateTextNodeBody` 在节点写锁与任务锁内按内容调用 [asset](../asset/README.md) 的 `CreateTextStatements`/`EditTextStatements` 并发布素材与节点通知
+文本正文经 `UpdateTextNodeBody` 在节点写锁与任务锁内按内容调用 [asset](../asset/README.md) 的 `CreateTextStatements`/`EditTextStatements` 并发布素材与节点通知；`RestoreTextNodeBody` 委托 `RestoreTextNodeBodyCaptured` 在写锁内校验当前素材、选用版本与正文，切回既有素材时额外校验目标素材当前正文与捕获值一致，原地恢复因外部共享触发写时复制时返回已分叉的新独占素材与提交前后快照而不改动共享原素材
 
 删除节点解除配置与画布布局引用，素材保留。`DeleteSelectionStatements` 先经 generation 未终结任务谓词校验整批节点，在同一写作用域捕获节点身份、配置、素材槽位、当前素材、选用版本、下一版本号、全部版本行与被删边（含目标配置 `role`、槽位序号与 `id`）；批次删边、从存活下游移槽并递增 `revision`，再删除版本与节点。`DeleteNode` 提交后先发布被删节点 `deleted`，再发布下游 `updated`
 
@@ -50,9 +50,9 @@
 
 ## 节点引用
 
-`AddNodeReference` 校验两节点存在、同项目且不同并拒绝重复，在同一事务插入 `node_references`、确保目标配置含对应槽位并递增 `revision`，目标无配置时先写默认配置。新槽位分配持久化 `id`；`RemoveNodeReference` 的断线快照记录 `role`、`SlotIndex` 与 `SlotID`，撤销经 `RestoreNodeReference` 写回原 `id`，普通重连改用新 `id`。角色优先取接受源类型、未超限且无互斥的 `reference`，否则取其他兼容角色，无法解析模型或无兼容角色时回退 `reference`，专职图片角色已满不重复返回 `last_frame`。模式只提供专职图片角色时，增删与保存按图片顺序重规范，文本槽位不变，超容量图片存为非专职 `reference` 交分级校验。`RemoveNodeReference` 供画布删线与文本参考移除共用，有连线时删边、移槽、重规范并递增 `revision`，无连线时幂等成功且不通知
+`AddNodeReference` 校验两节点存在、同项目且不同并拒绝重复，在同一事务插入 `node_references`、确保目标配置含对应槽位并递增 `revision`，目标无配置时先写默认配置。新槽位分配持久化 `id`；`RemoveNodeReference` 的断线快照记录 `role`、`SlotIndex` 与 `SlotID`，撤销经 `RestoreNodeReference` 写回原 `id`，普通重连改用新 `id`。`RemoveNodeReferenceCaptured` 在单写锁与事务内捕获实际移除边的 `DeletedReferenceSnapshot`；`RestoreNodeReference` 委托 `RestoreNodeReferenceCaptured`，目标边已存在时不写库、不递增 `revision` 并返回 `applied=false`，否则空闲原 `SlotID` 精确恢复、外部占用冲突时经 `allocateUniqueReferenceSlotID` 去重，返回最终落盘快照。角色优先取接受源类型、未超限且无互斥的 `reference`，否则取其他兼容角色，无法解析模型或无兼容角色时回退 `reference`，专职图片角色已满不重复返回 `last_frame`。模式只提供专职图片角色时，增删与保存按图片顺序重规范，文本槽位不变，超容量图片存为非专职 `reference` 交分级校验。`RemoveNodeReference` 供画布删线与文本参考移除共用，有连线时删边、移槽、重规范并递增 `revision`，无连线时幂等成功且不通知
 
-`AddNodeReferencesCaptured`/`AddNodeReferences` 在单次写锁与事务内按传入顺序去重批量建引用；缺失或跨项目源混入有效源时整批回滚，自环与已存在边跳过。写入把已有实时边（含缺槽位边）与配置槽位按源 ID 去重合并后追加并重规范专职图片角色，`revision` 只加一次并发布单次通知；净增为空不写库不通知。`RemoveNodeReferences` 在同写锁与事务内删除指定边与槽位、重规范并单次递增 `revision`，边均不存在时不写库不通知；批量与单边接口一致，不受任务锁限制
+`AddNodeReferencesCaptured`/`AddNodeReferences` 在单次写锁与事务内按传入顺序去重批量建引用；缺失或跨项目源混入有效源时整批回滚，自环与已存在边跳过。写入把已有实时边（含缺槽位边）与配置槽位按源 ID 去重合并后追加并重规范专职图片角色，`revision` 只加一次并发布单次通知；净增为空不写库不通知。`RemoveNodeReferencesCaptured`/`RemoveNodeReferences` 在同写锁与事务内从删除前配置捕获全部移除边的 `role`、`SlotIndex` 与 `SlotID`，删除边与槽位、重规范并单次递增 `revision`，边均不存在时不写库不通知。`RestoreNodeReferences` 在单写锁与事务内先校验全部来源节点存在、非自引用且同项目，任意非法或缺失时整批回滚且不改变配置与 `revision`，再过滤当前已有边仅恢复缺失子集并按原 `SlotIndex` 稳定排序插入槽位、去重 `SlotID`、重规范专职图片角色、单次递增 `revision` 并返回实际新增来源 ID；净增为空时不写库不递增 `revision`。连线增删与恢复（含 `RestoreNodeReference`、`RestoreNodeReferences`）均不受任务锁限制
 
 画布连线事务见 [references.go](references.go)，角色与准入纯规则见 [reference_rules.go](reference_rules.go)。引用由 `node_references` 维护，节点删除时外键清理；`GetNode` 与 `ListProjectNodeSummaries` 返回源节点 ID、类型、当前素材 ID 与媒体展示，读取时跟随源节点当前内容。引用只含直接来源；删除撤销时序见 [project](../project/README.md#画布节点)。节点层 `FillEmptyNodeFrom*Captured`、`FillEmptyTextNode*Captured`、`SetNodeContentCaptured` 与 `SetNodeMediaFrom*Captured` 在节点写锁内捕获提交前 `NodeContentSnapshot`，供撤销服务将空节点首填与已有内容替换均登记为单条内容撤销项
 
@@ -108,6 +108,6 @@
 
 `SubmitNodeTask` 在统一节点写锁边界内重读节点、配置与连线，执行 generation 的节点任务谓词，再按引用顺序解析源内容与独立素材，使用素材实际 kind、name、asset id 与正文，保留空引用并传播其他读取错误，只冻结可用输入并保留顺序与角色与 `source_node_id`。提交前调用与读取视图相同的 `evaluateConfig`，校验输入模式、参数取值、`ExtraValidator.ValidateExtra` 与强制 `FileUploader` 可用性；双损坏只读保护态返回 `provider_store_protected`，禁用模型返回 `model_disabled`，缺失供应商/模型返回 `provider_unavailable_reselect` / `model_unavailable_reselect`，模型类型不匹配返回 `model_node_kind_mismatch`，其余问题把 `evaluated.SubmitErrors` 经 `platform.NewValidationAppError` 编码为 `config_validation_failed`（保留完整 `Code`、`Field` 与 `Params`，含 `provider_file_uploader_required` 等），失败不写任务或冻结行。通过后以 `EffectiveParamValues` 过滤后的有效参数提交，`generation.SubmitTask` 在同一写事务内冻结 `execution_snapshot_json`（解析后 `binding`、有效连接地址、节点类型与输入模式、有效参数、文本能力与三值 `cancel_capability`，不含凭据）并创建 `pending` / `not_sent` 任务；`slot_id` 按冻结顺序映射为跳过空槽后的 `slot_index`，提示词改写为 `[]asset.ArchivedPromptToken`（引用 `fallback_label` 取源节点当前 `nodes.name`，为空回落 token 快照，独立素材取去扩展名名称；机械素材名按提交瞬间界面语言生成 `<类型前缀> <序号>` 并冻结落盘）。无法解析为冻结输入的引用拒绝提交；空首帧即使尾帧有效也返回 `role_required`。提交回调在写作用域退出后同批发布 `task/created` 与 `provider/tasks_changed` 并唤醒调度器，失败不通知也不入队
 
-配置保存与内容写入、类型切换、文本正文更新、任务提交及单节点删除共用未终结任务锁；连线增删与 `RenameNode` 不受限制。`DeleteCanvasNodes` 删除前复用同一 batch guard，任一节点有任务时整批保持原状，锁错误为 `generation.ErrNodeLocked`。任务终结并清理冻结行后受锁入口恢复；受锁入口共用同一写锁边界，提交成功后才发布节点变化
+配置保存与内容写入、类型切换、文本正文更新、任务提交及单节点删除共用未终结任务锁；连线增删、连线恢复与 `RenameNode` 不受限制。`DeleteCanvasNodes` 删除前复用同一 batch guard，任一节点有任务时整批保持原状，锁错误为 `generation.ErrNodeLocked`。任务终结并清理冻结行后受锁入口恢复；受锁入口共用同一写锁边界，提交成功后才发布节点变化
 
 验证：`go test ./internal/node`

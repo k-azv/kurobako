@@ -334,6 +334,30 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 		}
 	})
 
+	textRedoNode := must(s.Projects.CreateCanvasNode(ctx, projectID, "text", 0, 0))(t)
+	must(s.Undo.UpdateTextNodeBody(ctx, textRedoNode.Node.ID, "初稿"))(t)
+	must(s.Undo.UpdateTextNodeBody(ctx, textRedoNode.Node.ID, "二稿"))(t)
+	assertUpdatedAtAdvances(t, "applied text_body undo", s, projectID, func() {
+		if res := must(s.Undo.Undo(ctx, projectID))(t); !res.Applied || res.Kind != undo.KindTextBody {
+			t.Fatalf("applied text_body undo = %#v", res)
+		}
+	})
+	assertUpdatedAtAdvances(t, "applied text_body redo", s, projectID, func() {
+		if res := must(s.Undo.Redo(ctx, projectID))(t); !res.Applied || res.Kind != undo.KindTextBody {
+			t.Fatalf("applied text_body redo = %#v", res)
+		}
+	})
+	if res := must(s.Undo.Undo(ctx, projectID))(t); !res.Applied || res.Kind != undo.KindTextBody {
+		t.Fatalf("undo text_body before drifted redo = %#v", res)
+	}
+	must(s.Nodes.UpdateTextNodeBody(ctx, textRedoNode.Node.ID, "外部新正文"))(t)
+	assertUpdatedAtUnchanged(t, "skipped text_body redo", s, projectID, func() {
+		if res := must(s.Undo.Redo(ctx, projectID))(t); res.Applied || res.Kind != undo.KindTextBody ||
+			res.NoticeCode != undo.NoticeTextChangedSkipped {
+			t.Fatalf("skipped text_body redo = %#v", res)
+		}
+	})
+
 	skipMoveNode := createNode("image")
 	mustOK(t, s.Undo.UpdateNodePositions(ctx, projectID, []project.Position{{ID: skipMoveNode.Node.ID, X: 20, Y: 30, ZIndex: skipMoveNode.ZIndex}}))
 	if res := must(s.Undo.Undo(ctx, projectID))(t); !res.Applied || res.Kind != undo.KindMoveNodes {

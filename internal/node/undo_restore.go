@@ -3,8 +3,10 @@ package node
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"sort"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -22,6 +24,8 @@ type NodeContentRestore struct {
 	CheckExpectedCurrent      bool
 	ExpectedAssetID           string
 	ExpectedSelectedVersionID string
+	CheckExpectedTextBody     bool
+	ExpectedTextBody          string
 }
 
 type TextBodyRestore struct {
@@ -59,6 +63,9 @@ type nodeContentRestoreState struct {
 func (service *Service) planNodeContentRestore(ctx context.Context, nodeID string, current Node, state NodeContentRestore) (sqlite.Statement, nodeContentRestoreState, error) {
 	if state.CheckExpectedCurrent &&
 		(current.CurrentAssetID != state.ExpectedAssetID || current.SelectedVersionID != state.ExpectedSelectedVersionID) {
+		return sqlite.Statement{}, nodeContentRestoreState{}, platform.WrapAppError("undo_target_content_changed", nil, ErrUndoTargetChanged)
+	}
+	if state.CheckExpectedTextBody && current.TextBody != state.ExpectedTextBody {
 		return sqlite.Statement{}, nodeContentRestoreState{}, platform.WrapAppError("undo_target_content_changed", nil, ErrUndoTargetChanged)
 	}
 	if state.AssetID != "" {
@@ -113,8 +120,17 @@ func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, no
 }
 
 func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, state NodeContentRestore) (Node, error) {
-	var updated Node
+	updated, _, err := service.RestoreNodeContentCaptured(ctx, nodeID, state)
+	return updated, err
+}
+
+func (service *Service) RestoreNodeContentCaptured(ctx context.Context, nodeID string, state NodeContentRestore) (Node, NodeContentSnapshot, error) {
+	var (
+		updated Node
+		before  NodeContentSnapshot
+	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, state)
 		if err != nil {
 			return err
@@ -130,30 +146,39 @@ func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, s
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, err
 	}
 	if service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
-	return updated, nil
+	return updated, before, nil
 }
 
 func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, state TextBodyRestore) (Node, error) {
+	updated, _, _, err := service.RestoreTextNodeBodyCaptured(ctx, nodeID, state)
+	return updated, err
+}
+
+func (service *Service) RestoreTextNodeBodyCaptured(ctx context.Context, nodeID string, state TextBodyRestore) (Node, NodeContentSnapshot, bool, error) {
 	var (
-		changes []platform.Change
-		updated Node
+		changes   []platform.Change
+		updated   Node
+		before    NodeContentSnapshot
+		cowForked bool
 	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		if current.Type != "text" {
 			return platform.NewAppError("text_node_required", nil)
 		}
+		before = snapshotFromNode(current)
 		if state.CheckExpectedCurrent &&
 			(current.CurrentAssetID != state.ExpectedAssetID ||
 				current.SelectedVersionID != state.ExpectedSelectedVersionID ||
 				current.TextBody != state.ExpectedTextBody) {
 			return platform.WrapAppError("undo_target_text_changed", nil, ErrUndoTargetChanged)
 		}
-		if state.PrevAssetID == "" || state.PrevSelectedVersionID != "" || state.PrevAssetID != state.ExpectedAssetID {
+		pointerSwitch := state.PrevAssetID == "" || state.PrevSelectedVersionID != "" || state.PrevAssetID != state.ExpectedAssetID
+		if pointerSwitch {
 			stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, NodeContentRestore{
 				AssetID:           state.PrevAssetID,
 				SelectedVersionID: state.PrevSelectedVersionID,
@@ -161,6 +186,15 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 			})
 			if err != nil {
 				return err
+			}
+			if state.PrevAssetID != "" {
+				targetAsset, err := service.assets.GetAsset(ctx, state.PrevAssetID)
+				if err != nil {
+					return err
+				}
+				if targetAsset.TextBody != state.PrevTextBody {
+					return platform.WrapAppError("undo_target_text_changed", nil, ErrUndoTargetChanged)
+				}
 			}
 			if _, err := service.store.Transaction(ctx, []sqlite.Statement{stmt, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli())}); err != nil {
 				return err
@@ -184,17 +218,20 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 			return err
 		}
 		updated = loaded
+		if !pointerSwitch && state.PrevAssetID != "" && updated.CurrentAssetID != before.AssetID {
+			cowForked = true
+		}
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, false, err
 	}
 	if service.changes != nil {
 		for _, change := range changes {
 			service.changes.Publish(change)
 		}
 	}
-	return updated, nil
+	return updated, before, cowForked, nil
 }
 
 func configMatchesAppliedVersion(current storedNodeConfig, expectedAfter NodeConfig) bool {
@@ -320,7 +357,21 @@ func (service *Service) RestoreNodeName(ctx context.Context, nodeID, name string
 }
 
 func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedReferenceSnapshot) error {
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+	_, _, err := service.RestoreNodeReferenceCaptured(ctx, ref)
+	return err
+}
+
+func (service *Service) RestoreNodeReferenceCaptured(ctx context.Context, ref DeletedReferenceSnapshot) (restored DeletedReferenceSnapshot, applied bool, err error) {
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		rows, err := service.store.Query(ctx,
+			"SELECT 1 FROM node_references WHERE source_node_id=? AND target_node_id=?",
+			ref.SourceNodeID, ref.TargetNodeID)
+		if err != nil {
+			return err
+		}
+		if len(rows.Values) > 0 {
+			return nil
+		}
 		source, err := service.getNode(ctx, ref.SourceNodeID)
 		if err != nil {
 			return err
@@ -331,9 +382,6 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 		}
 		if ref.SourceNodeID == ref.TargetNodeID || source.ProjectID != target.ProjectID {
 			return platform.NewAppError("incompatible_node_reference", nil)
-		}
-		if err := generation.EnsureNodeWritable(ctx, service.store, ref.TargetNodeID); err != nil {
-			return err
 		}
 		config, revision, exists, err := service.loadNodeConfig(ctx, ref.TargetNodeID)
 		if err != nil {
@@ -393,6 +441,22 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 			})
 		}
 		service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
+		for index, slot := range config.References {
+			if slot.Kind == "node_reference" && slot.SourceNodeID == ref.SourceNodeID {
+				restored = DeletedReferenceSnapshot{
+					SourceNodeID: ref.SourceNodeID,
+					TargetNodeID: ref.TargetNodeID,
+					Role:         slot.Role,
+					SlotIndex:    index,
+					SlotID:       slot.ID,
+				}
+				applied = true
+				break
+			}
+		}
+		if !applied {
+			return fmt.Errorf("node: restored reference slot missing for %s", ref.SourceNodeID)
+		}
 		configStatements, err := nodeConfigStatements(ref.TargetNodeID, config, revision+1)
 		if err != nil {
 			return err
@@ -403,13 +467,172 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 		}}
 		statements = append(statements, configStatements...)
 		statements = append(statements, platform.TouchProjectStatement(target.ProjectID, time.Now().UnixMilli()))
-		_, err = service.store.Transaction(ctx, statements)
-		return err
+		if _, err = service.store.Transaction(ctx, statements); err != nil {
+			applied = false
+			return err
+		}
+		return nil
 	})
-	if err == nil && service.changes != nil {
+	if err == nil && applied && service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: ref.TargetNodeID, Kind: "updated"})
 	}
-	return err
+	return restored, applied, err
+}
+
+func (service *Service) RestoreNodeReferences(ctx context.Context, refs []DeletedReferenceSnapshot) (projectID string, addedSourceIDs []string, err error) {
+	addedSourceIDs = []string{}
+	if len(refs) == 0 {
+		return "", addedSourceIDs, nil
+	}
+	targetID := refs[0].TargetNodeID
+	uniqueSourceIDs := make([]string, 0, len(refs))
+	seen := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		if ref.TargetNodeID != targetID {
+			return "", addedSourceIDs, platform.NewAppError("incompatible_node_reference", nil)
+		}
+		if _, ok := seen[ref.SourceNodeID]; ok {
+			continue
+		}
+		seen[ref.SourceNodeID] = struct{}{}
+		uniqueSourceIDs = append(uniqueSourceIDs, ref.SourceNodeID)
+	}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		target, err := service.getNode(ctx, targetID)
+		if err != nil {
+			return err
+		}
+		sources := make(map[string]Node, len(uniqueSourceIDs))
+		for _, sourceID := range uniqueSourceIDs {
+			if sourceID == targetID {
+				return platform.NewAppError("incompatible_node_reference", nil)
+			}
+			source, err := service.getNode(ctx, sourceID)
+			if err != nil {
+				return err
+			}
+			if source.ProjectID != target.ProjectID {
+				return platform.NewAppError("incompatible_node_reference", nil)
+			}
+			sources[sourceID] = source
+		}
+		projectID = target.ProjectID
+		links, err := service.queryNodeReferences(ctx, []string{targetID})
+		if err != nil {
+			return err
+		}
+		handled := make(map[string]struct{}, len(links)+len(uniqueSourceIDs))
+		for _, link := range links {
+			if link.targetNodeID == targetID {
+				handled[link.sourceNodeID] = struct{}{}
+			}
+		}
+		pending := append([]DeletedReferenceSnapshot(nil), refs...)
+		sort.SliceStable(pending, func(left, right int) bool {
+			leftIndex, rightIndex := pending[left].SlotIndex, pending[right].SlotIndex
+			if leftIndex < 0 {
+				return false
+			}
+			if rightIndex < 0 {
+				return true
+			}
+			return leftIndex < rightIndex
+		})
+		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, target.Type))
+			revision = 0
+		}
+		added := make([]string, 0, len(pending))
+		for _, reference := range pending {
+			sourceID := reference.SourceNodeID
+			if _, done := handled[sourceID]; done {
+				continue
+			}
+			handled[sourceID] = struct{}{}
+			source := sources[sourceID]
+			role := reference.Role
+			if role == "" {
+				role = "reference"
+			}
+			found := false
+			for index := range config.References {
+				if config.References[index].Kind == "node_reference" && config.References[index].SourceNodeID == sourceID {
+					config.References[index].Role = role
+					preferred := reference.SlotID
+					if preferred == "" {
+						preferred = config.References[index].ID
+					}
+					config.References[index].ID = allocateUniqueReferenceSlotID(config.References, preferred, index)
+					found = true
+					break
+				}
+			}
+			if !found {
+				slotIndex := reference.SlotIndex
+				if slotIndex < 0 || slotIndex > len(config.References) {
+					slotIndex = len(config.References)
+				}
+				slotID := allocateUniqueReferenceSlotID(config.References, reference.SlotID, -1)
+				config.References = append(config.References, ReferenceSlot{})
+				copy(config.References[slotIndex+1:], config.References[slotIndex:])
+				config.References[slotIndex] = ReferenceSlot{
+					ID:           slotID,
+					Kind:         "node_reference",
+					SourceNodeID: sourceID,
+					Role:         role,
+				}
+			}
+			hasSource := false
+			for _, existing := range target.NodeReferences {
+				if existing.SourceNodeID == sourceID {
+					hasSource = true
+					break
+				}
+			}
+			if !hasSource {
+				target.NodeReferences = append(target.NodeReferences, NodeReference{
+					SourceNodeID:   sourceID,
+					SourceType:     source.Type,
+					CurrentAssetID: source.CurrentAssetID,
+				})
+			}
+			added = append(added, sourceID)
+		}
+		if len(added) == 0 {
+			return nil
+		}
+		config.References = ensureReferenceSlotIDs(config.References)
+		service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
+		configStatements, err := nodeConfigStatements(targetID, config, revision+1)
+		if err != nil {
+			return err
+		}
+		statements := make([]sqlite.Statement, 0, len(added)+len(configStatements)+1)
+		for _, sourceID := range added {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?) ON CONFLICT DO NOTHING",
+				Args: []any{sourceID, targetID},
+			})
+		}
+		statements = append(statements, configStatements...)
+		statements = append(statements, platform.TouchProjectStatement(target.ProjectID, time.Now().UnixMilli()))
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
+			return err
+		}
+		addedSourceIDs = added
+		return nil
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if len(addedSourceIDs) > 0 && service.changes != nil {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
+	}
+	return projectID, addedSourceIDs, nil
 }
 
 type RestoreNodeTypeRequest struct {
