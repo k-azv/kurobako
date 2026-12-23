@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { normalizeCanvasShiftWheel } from "@/features/canvas/Canvas";
+import { normalizeCanvasShiftWheel } from "@/features/canvas/canvasShortcuts";
 
 beforeEach(() => {
   document.body.innerHTML = `

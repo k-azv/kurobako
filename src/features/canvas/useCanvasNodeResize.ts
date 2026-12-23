@@ -3,7 +3,7 @@ import type { MediaPreview, NodeLayoutUpdate } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import { canvasStore, type ActiveLayoutOverlay, type CanvasLayoutSaver } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
-import type { BeginNodeResizeInput, CanvasResizeContextValue } from "./contexts";
+import type { BeginNodeResizeInput, NodeResizeGestureContextValue } from "./contexts";
 import {
   computeResetNodeLayout,
   computeResizedLayout,
@@ -47,10 +47,10 @@ export interface UseCanvasNodeResizeOptions {
 }
 
 export interface CanvasNodeResizeController {
-  context: CanvasResizeContextValue;
+  context: NodeResizeGestureContextValue;
   resizing: boolean;
   cancelActiveResize: () => boolean;
-  cancelIfNode: (nodeID: string) => void;
+  cancelResizeForNode: (nodeID: string) => void;
   getActiveResizeOverlay: (nodeID: string) => ActiveLayoutOverlay | undefined;
 }
 
@@ -83,7 +83,7 @@ export function useCanvasNodeResize(
     return true;
   }, [cancelResize]);
 
-  const cancelIfNode = useCallback(
+  const cancelResizeForNode = useCallback(
     (nodeID: string): void => {
       if (activeRef.current?.nodeID === nodeID) {
         cancelResize();
@@ -224,22 +224,23 @@ export function useCanvasNodeResize(
     };
   }, [cancelResize]);
 
-  const context = useMemo<CanvasResizeContextValue>(
+  const context = useMemo<NodeResizeGestureContextValue>(
     () => ({
       beginResize,
       updateResize,
       commitResize,
       cancelResize,
+      cancelResizeForNode,
       resetNodeSize,
     }),
-    [beginResize, cancelResize, commitResize, resetNodeSize, updateResize],
+    [beginResize, cancelResize, cancelResizeForNode, commitResize, resetNodeSize, updateResize],
   );
 
   return {
     context,
     resizing,
     cancelActiveResize,
-    cancelIfNode,
+    cancelResizeForNode,
     getActiveResizeOverlay,
   };
 }

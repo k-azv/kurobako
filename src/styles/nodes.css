@@ -312,37 +312,27 @@
 }
 
 .node-resize-handle--nw {
-  top: -8px;
+  top: calc(-1 * var(--resize-corner-outset, 8px));
   left: -8px;
   cursor: nwse-resize;
 }
 
 .node-resize-handle--ne {
-  top: -8px;
+  top: calc(-1 * var(--resize-corner-outset, 8px));
   right: -8px;
   cursor: nesw-resize;
 }
 
 .node-resize-handle--se {
   right: -8px;
-  bottom: -8px;
+  bottom: calc(-1 * var(--resize-corner-outset, 8px));
   cursor: nwse-resize;
 }
 
 .node-resize-handle--sw {
-  bottom: -8px;
+  bottom: calc(-1 * var(--resize-corner-outset, 8px));
   left: -8px;
   cursor: nesw-resize;
-}
-
-.node-resize-handles[data-compact-height="true"]
-  :is(.node-resize-handle--nw, .node-resize-handle--ne) {
-  top: -12px;
-}
-
-.node-resize-handles[data-compact-height="true"]
-  :is(.node-resize-handle--se, .node-resize-handle--sw) {
-  bottom: -12px;
 }
 
 .node-resize-handle::after {

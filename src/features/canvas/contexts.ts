@@ -83,19 +83,21 @@ export interface BeginNodeResizeInput {
   readonly measuredHeight?: number;
 }
 
-export interface CanvasResizeContextValue {
+export interface NodeResizeGestureContextValue {
   beginResize: (input: BeginNodeResizeInput) => boolean;
   updateResize: (pointerID: number, clientX: number, clientY: number) => void;
   commitResize: (pointerID: number) => void;
   cancelResize: (pointerID?: number) => void;
+  cancelResizeForNode: (nodeID: string) => void;
   resetNodeSize: (nodeID: string) => void;
 }
 
-export const CanvasResizeContext = createContext<CanvasResizeContextValue>({
+export const NodeResizeGestureContext = createContext<NodeResizeGestureContextValue>({
   beginResize: () => false,
   updateResize: () => {},
   commitResize: () => {},
   cancelResize: () => {},
+  cancelResizeForNode: () => {},
   resetNodeSize: () => {},
 });
 

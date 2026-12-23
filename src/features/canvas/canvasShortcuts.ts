@@ -97,6 +97,42 @@ function decideOverlayUndoIsolation(
   return "block_penetration";
 }
 
+type ActiveResizeShortcutAction = "cancel" | "undo" | "redo" | "activate_space_pan";
+
+export interface ActiveResizeShortcutFacts {
+  readonly keyEvent: CanvasShortcutKeyEvent;
+  readonly hasBlockingOverlay: FactValue;
+  readonly hasOpenEscapeLayer: FactValue;
+  readonly isTextEntryTarget: FactValue;
+  readonly isSearchComposing: FactValue;
+}
+
+export function decideActiveResizeShortcut(
+  facts: ActiveResizeShortcutFacts,
+): ActiveResizeShortcutAction | null {
+  const { keyEvent } = facts;
+  if (keyEvent.key === "Escape") return "cancel";
+  if (
+    (isUndoShortcut(keyEvent) || isRedoShortcut(keyEvent)) &&
+    !isImeComposingKeyEvent(keyEvent, readFact(facts.isSearchComposing)) &&
+    !readFact(facts.hasBlockingOverlay)
+  ) {
+    return isUndoShortcut(keyEvent) ? "undo" : "redo";
+  }
+  if (
+    (keyEvent.key === " " || keyEvent.key === "Spacebar") &&
+    !keyEvent.ctrlKey &&
+    !keyEvent.metaKey &&
+    !keyEvent.altKey &&
+    !readFact(facts.hasBlockingOverlay) &&
+    !readFact(facts.hasOpenEscapeLayer) &&
+    !readFact(facts.isTextEntryTarget)
+  ) {
+    return "activate_space_pan";
+  }
+  return null;
+}
+
 export function decideCanvasCaptureShortcut(
   facts: CanvasCaptureShortcutFacts,
 ): CanvasCaptureShortcutDecision {
@@ -250,4 +286,37 @@ export function decideCanvasToolShortcut(
   }
 
   return delegate;
+}
+
+export function normalizeCanvasShiftWheel(event: WheelEvent): void {
+  const target = event.target;
+  if (
+    !event.shiftKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.defaultPrevented ||
+    !(target instanceof Element) ||
+    !target.closest(".react-flow__renderer") ||
+    target.closest(".nowheel")
+  ) {
+    return;
+  }
+
+  // React Flow replaces deltaX with deltaY when Shift is held on Linux.
+  // WebKitGTK can already deliver the movement on deltaX.
+  const deltaX = event.deltaX || event.deltaY;
+  if (!deltaX) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  target.dispatchEvent(
+    new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      deltaMode: event.deltaMode,
+      deltaX,
+    }),
+  );
 }

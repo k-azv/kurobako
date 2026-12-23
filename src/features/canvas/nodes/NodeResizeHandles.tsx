@@ -1,6 +1,6 @@
-import { useContext, type ReactElement } from "react";
+import { useContext, useEffect, type CSSProperties, type ReactElement } from "react";
 import type { NodeKind } from "@/components/nodeKinds";
-import { CanvasResizeContext } from "@/features/canvas/contexts";
+import { NodeResizeGestureContext } from "@/features/canvas/contexts";
 import type { ResizeHandle } from "@/features/canvas/nodeGeometry";
 import { cn } from "@/lib/utils";
 
@@ -30,16 +30,18 @@ export function NodeResizeHandles({
   kind,
   displayHeight,
 }: NodeResizeHandlesProps): ReactElement {
-  const resize = useContext(CanvasResizeContext);
+  const resize = useContext(NodeResizeGestureContext);
   const handles = handlesForKind(kind);
-  // 极端超宽图缩小时高度 < 36px，角点命中区向外偏移以避开垂直中点的 28×28px 连线端口热区
-  const compactHeight = displayHeight < 36;
+  // 极端超宽图缩小时高度 < 36px，12px 高角点需外移至 [-T, -T+12] 与中点 28×28px 端口热区 [h/2-14, h/2+14] 零重叠
+  const cornerOutset = displayHeight < 36 ? Math.ceil(26 - displayHeight / 2) : 8;
+
+  useEffect(() => () => resize.cancelResizeForNode(nodeID), [nodeID, resize]);
 
   return (
     <div
       className="node-resize-handles pointer-events-none absolute inset-0 z-[12]"
       data-resize-handles={nodeID}
-      data-compact-height={compactHeight ? "true" : undefined}
+      style={{ "--resize-corner-outset": `${cornerOutset}px` } as CSSProperties}
     >
       {handles.map((handle) => {
         const isSideEdge = handle === "w" || handle === "e";

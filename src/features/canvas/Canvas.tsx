@@ -72,12 +72,13 @@ import { netAggregateSourceIDs } from "./aggregateSources";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
+import { projectViewerMedia, projectViewerVersions } from "./canvasProjectors";
 import {
+  decideActiveResizeShortcut,
+  decideCanvasCaptureShortcut,
+  decideCanvasToolShortcut,
   normalizeCanvasShiftWheel,
-  projectViewerMedia,
-  projectViewerVersions,
-} from "./canvasProjectors";
-import { decideCanvasCaptureShortcut, decideCanvasToolShortcut } from "./canvasShortcuts";
+} from "./canvasShortcuts";
 import {
   canvasStore,
   createCanvasLayoutSaver,
@@ -91,8 +92,8 @@ import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { CanvasSurface, type BatchExportLaunchRequest } from "./canvasSurface";
 import {
   CanvasConnectionVisibilityContext,
-  CanvasResizeContext,
   CanvasSearchContext,
+  NodeResizeGestureContext,
   type ExpandedVersionStoreState,
   type SelectedNodeStore,
   type VersionSelectorContextValue,
@@ -117,7 +118,6 @@ import { useViewerBranchHandoff } from "./useViewerBranchHandoff";
 import { useVersionDragBranch } from "./useVersionDragBranch";
 
 export type { SelectedNodeAnchor };
-export { normalizeCanvasShiftWheel, projectViewerMedia, projectViewerVersions };
 
 export interface CanvasHandle {
   focusNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
@@ -266,7 +266,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const discardNodeFeedbackRef = useRef<(nodeID: string) => void>(() => {});
   const fileDialogOpenRef = useRef(false);
   const cancelActiveResizeRef = useRef<() => boolean>(() => false);
-  const cancelIfResizeNodeRef = useRef<(nodeID: string) => void>(() => {});
+  const cancelResizeForNodeRef = useRef<(nodeID: string) => void>(() => {});
   const getActiveResizeOverlayRef = useRef<(nodeID: string) => ActiveLayoutOverlay | undefined>(
     () => undefined,
   );
@@ -474,7 +474,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       discardTextState: (nodeID) => textSaver.discardTextState(nodeID),
       discardNode: (nodeID) => layoutSaver.discardNode(nodeID),
       onNodeDeleted: (nodeID) => {
-        cancelIfResizeNodeRef.current(nodeID);
+        cancelResizeForNodeRef.current(nodeID);
         audioDrawerHeights.current.delete(nodeID);
         discardFailedEntityWrite(nodeID);
         discardNodeFeedbackRef.current(nodeID);
@@ -644,7 +644,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     scheduleAnchor,
   });
   cancelActiveResizeRef.current = canvasResize.cancelActiveResize;
-  cancelIfResizeNodeRef.current = canvasResize.cancelIfNode;
+  cancelResizeForNodeRef.current = canvasResize.cancelResizeForNode;
   getActiveResizeOverlayRef.current = canvasResize.getActiveResizeOverlay;
   const effectiveDragging = dragging || canvasResize.resizing;
   focusContextRef.current.dragging = effectiveDragging;
@@ -676,24 +676,21 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && cancelActiveResizeRef.current()) {
+      const resizeAction = decideActiveResizeShortcut({
+        keyEvent: event,
+        hasBlockingOverlay: () => hasBlockingOverlay(),
+        hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
+        isTextEntryTarget: () => isTextEntryTarget(event.target),
+        isSearchComposing: () => searchComposingRef.current,
+      });
+      if (resizeAction && cancelActiveResizeRef.current()) {
         event.preventDefault();
         event.stopPropagation();
-        return;
-      }
-      if (
-        (event.key === " " || event.key === "Spacebar") &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        !hasBlockingOverlay() &&
-        !hasOpenEscapeLayer(event.target) &&
-        !isTextEntryTarget(event.target) &&
-        cancelActiveResizeRef.current()
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        canvasStore.getState().setSpacePanActive(true);
+        if (resizeAction === "undo") void undo().catch(() => {});
+        else if (resizeAction === "redo") void redo().catch(() => {});
+        else if (resizeAction === "activate_space_pan") {
+          canvasStore.getState().setSpacePanActive(true);
+        }
         return;
       }
       if (versionDrag.handleCaptureKeyDown(event)) return;
@@ -790,10 +787,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     connectionVisibility.isEdgeInteractive,
     expandedStore,
     openSearch,
+    redo,
     searchComposingRef,
     searchContext.store,
     setConfigurationNode,
     setExpandedVersionNodeID,
+    undo,
     versionDrag.handleCaptureKeyDown,
   ]);
 
@@ -1177,7 +1176,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   return (
     <CanvasSearchContext value={searchContext}>
       <CanvasConnectionVisibilityContext value={connectionVisibility.context}>
-        <CanvasResizeContext value={canvasResize.context}>
+        <NodeResizeGestureContext value={canvasResize.context}>
           <CanvasSurface
             {...assetActions}
             {...nodeActions}
@@ -1256,7 +1255,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           >
             {children}
           </CanvasSurface>
-        </CanvasResizeContext>
+        </NodeResizeGestureContext>
       </CanvasConnectionVisibilityContext>
     </CanvasSearchContext>
   );
