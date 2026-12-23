@@ -232,3 +232,61 @@ func (service *Service) CreateCanvasNodeFromSavedPrompt(ctx context.Context, pro
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
 	return value, nil
 }
+
+type CreateCanvasNodeFromVersionResult struct {
+	Node                    CanvasNode `json:"node"`
+	ConfigRestored          bool       `json:"config_restored"`
+	ConfigFallbackReason    string     `json:"config_fallback_reason,omitempty"`
+	SkippedRemovedCount     int        `json:"skipped_removed_count"`
+	SkippedRemovedNames     []string   `json:"skipped_removed_names"`
+	SkippedUnwiredTextCount int        `json:"skipped_unwired_text_count"`
+	SkippedUnwiredTextNames []string   `json:"skipped_unwired_text_names"`
+}
+
+func (service *Service) CreateCanvasNodeFromVersion(
+	ctx context.Context,
+	projectID, sourceNodeID, versionID string,
+	positionX, positionY float64,
+) (result CreateCanvasNodeFromVersionResult, err error) {
+	if err := validateCanvasPosition(positionX, positionY); err != nil {
+		return CreateCanvasNodeFromVersionResult{}, err
+	}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		prepared, operationErr := service.nodes.PrepareNodeFromVersionStatements(ctx, projectID, sourceNodeID, versionID)
+		if operationErr != nil {
+			return operationErr
+		}
+		value := CanvasNode{
+			Node: prepared.Node, X: positionX, Y: positionY,
+			Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex,
+		}
+		statements := append(prepared.Statements, service.layoutStatement(projectID, value),
+			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		result = CreateCanvasNodeFromVersionResult{
+			Node:                    value,
+			ConfigRestored:          prepared.ConfigRestored,
+			ConfigFallbackReason:    prepared.ConfigFallbackReason,
+			SkippedRemovedCount:     prepared.SkippedRemovedCount,
+			SkippedRemovedNames:     prepared.SkippedRemovedNames,
+			SkippedUnwiredTextCount: prepared.SkippedUnwiredTextCount,
+			SkippedUnwiredTextNames: prepared.SkippedUnwiredTextNames,
+		}
+		return nil
+	})
+	if err != nil {
+		return CreateCanvasNodeFromVersionResult{}, err
+	}
+	service.publishCanvas(projectID)
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: result.Node.Node.ID, Kind: "created"})
+	return result, nil
+}
