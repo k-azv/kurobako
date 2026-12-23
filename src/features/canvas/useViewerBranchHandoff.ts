@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import type { NodeVersion } from "@/api/client";
 import {
   formatVersionBranchFeedback,
+  formatVersionBranchReloadFailed,
   type BranchVersionFeedback,
   type BranchVersionOptions,
   type VersionBranchOutcome,
@@ -23,37 +24,34 @@ type ShowNoticeFn = (
   options?: CanvasNoticeOptions,
 ) => void;
 
-interface PendingViewerBranchFeedback {
-  seq: number;
-  feedback: BranchVersionFeedback;
-}
-
 export function useViewerBranchHandoff(
   projectID: string,
   hasOpenViewer: boolean,
   branchVersionToNode: BranchVersionFn,
   showNotice: ShowNoticeFn,
+  setError: (message: string) => void,
 ): BranchVersionFn {
-  const pendingRef = useRef<PendingViewerBranchFeedback | null>(null);
+  const pendingRef = useRef<BranchVersionFeedback | null>(null);
   const requestSeqRef = useRef(0);
   const latestSuccessSeqRef = useRef(0);
   const projectEpochRef = useRef(0);
   const hasOpenViewerRef = useRef(hasOpenViewer);
   const prevHasOpenViewerRef = useRef(hasOpenViewer);
   const showNoticeRef = useRef(showNotice);
+  const setErrorRef = useRef(setError);
   const branchRef = useRef(branchVersionToNode);
 
   hasOpenViewerRef.current = hasOpenViewer;
   showNoticeRef.current = showNotice;
+  setErrorRef.current = setError;
   branchRef.current = branchVersionToNode;
 
   const handoffPending = useCallback(() => {
-    const pending = pendingRef.current;
-    if (!pending) return;
+    const feedback = pendingRef.current;
+    if (!feedback) return;
     pendingRef.current = null;
-    const remainingMs = pending.feedback.expiresAt - Date.now();
+    const remainingMs = feedback.expiresAt - Date.now();
     if (remainingMs <= 0) return;
-    const { feedback } = pending;
     showNoticeRef.current(
       formatVersionBranchFeedback(feedback),
       { nodeID: feedback.nodeID, opensConfig: false },
@@ -98,15 +96,23 @@ export function useViewerBranchHandoff(
       const seq = ++requestSeqRef.current;
       const epoch = projectEpochRef.current;
       const outcome = await branchRef.current(sourceNodeID, version, options);
-      if (
-        outcome.status === "branched" &&
-        epoch === projectEpochRef.current &&
-        seq >= latestSuccessSeqRef.current
-      ) {
+      if (epoch !== projectEpochRef.current) return outcome;
+      if (outcome.status === "branched" && seq >= latestSuccessSeqRef.current) {
         latestSuccessSeqRef.current = seq;
-        pendingRef.current = { seq, feedback: outcome.feedback };
+        pendingRef.current = outcome.feedback;
         if (!hasOpenViewerRef.current) {
           handoffPending();
+        }
+      } else if (outcome.status === "failed" && !hasOpenViewerRef.current) {
+        if (outcome.reloadTarget) {
+          const { feedback, reason } = outcome.reloadTarget;
+          showNoticeRef.current(
+            formatVersionBranchReloadFailed(feedback, reason),
+            { nodeID: feedback.nodeID, opensConfig: false },
+            { renderMessage: () => formatVersionBranchReloadFailed(feedback, reason) },
+          );
+        } else {
+          setErrorRef.current(outcome.message);
         }
       }
       return outcome;

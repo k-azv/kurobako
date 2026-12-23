@@ -27,8 +27,9 @@ import {
 } from "@/api/useEntityWriter";
 import type { NodeKind } from "@/components/nodeKinds";
 import { useMediaExport } from "@/components/shared/mediaExport";
-import type {
-  CanvasNodeProjectionMap,
+import {
+  DEFAULT_CANVAS_NOTICE_DURATION_MS,
+  type CanvasNodeProjectionMap,
   CanvasNotice,
   CanvasNoticeOptions,
   CanvasNoticeTarget,
@@ -370,8 +371,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         window.clearTimeout(noticeTimer.current);
         noticeTimer.current = undefined;
       }
-      const rawDuration = options?.durationMs ?? 3200;
-      const durationMs = Number.isFinite(rawDuration) ? Math.max(0, rawDuration) : 3200;
+      const rawDuration = options?.durationMs ?? DEFAULT_CANVAS_NOTICE_DURATION_MS;
+      const durationMs = Number.isFinite(rawDuration)
+        ? Math.max(0, rawDuration)
+        : DEFAULT_CANVAS_NOTICE_DURATION_MS;
       if (durationMs === 0) {
         setNotice(null);
         return;
@@ -1064,6 +1067,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     hasBottomViewer,
     versionOps.branchVersionToNode,
     showNotice,
+    setError,
   );
   const hasDetachedPromptError = detachedPromptFailures.length > 0;
   useEffect(() => {

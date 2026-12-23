@@ -86,9 +86,9 @@ export async function previewSavedPromptConfig(
 }
 
 export interface CanvasVersionOperationsDeps {
-  projectID?: string;
-  getFlow?: () => FlowInstance | null;
-  enqueue?: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
+  projectID: string;
+  getFlow: () => FlowInstance | null;
+  enqueue: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   isTaskLocked: (nodeID: string) => boolean;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   onCollapseVersionUI: (nodeID: string) => void;
@@ -558,15 +558,17 @@ export function createCanvasVersionOperations(
     },
 
     branchVersionToNode(sourceNodeID, version, options): Promise<VersionBranchOutcome> {
+      const failCreate = (message: string): VersionBranchOutcome => {
+        if (options.source !== "viewer") deps.onError(message);
+        return { status: "failed", message };
+      };
       const execute = async (): Promise<VersionBranchOutcome> => {
         const state = canvasStore.getState();
         const sourceRecord = state.records.find((record) => record.node.id === sourceNodeID);
         if (!sourceRecord) {
-          const message = activeMessages().errNodeNotFound();
-          if (options.source !== "viewer") deps.onError(message);
-          return { status: "failed", message };
+          return failCreate(activeMessages().errNodeNotFound());
         }
-        const flowInstance = deps.getFlow?.() ?? null;
+        const flowInstance = deps.getFlow();
         const sourceNode = state.nodes.find((node) => node.id === sourceNodeID);
         const sourceKind = (sourceNode?.type ?? sourceRecord.node.type) as VersionKind;
         const targetSize = deriveVersionNodeSize(sourceKind, version.media ?? null);
@@ -576,9 +578,7 @@ export function createCanvasVersionOperations(
         } else {
           const sourceBox = resolveCanvasObstacleBox(flowInstance, sourceNode, sourceRecord);
           if (!sourceBox) {
-            const message = activeMessages().errNodeNotFound();
-            if (options.source !== "viewer") deps.onError(message);
-            return { status: "failed", message };
+            return failCreate(activeMessages().errNodeNotFound());
           }
           const nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
           const existingBoxes = state.records
@@ -592,32 +592,37 @@ export function createCanvasVersionOperations(
         let created: CreateCanvasNodeFromVersionResult;
         try {
           created = await api.projects.createCanvasNodeFromVersion(
-            deps.projectID ?? "",
+            deps.projectID,
             sourceNodeID,
             version.id,
             position.x,
             position.y,
           );
         } catch (cause) {
-          const message = formatVersionBranchError(cause);
-          if (options.source !== "viewer") deps.onError(message);
-          return { status: "failed", message };
+          return failCreate(formatVersionBranchError(cause));
+        }
+
+        const target: CanvasNoticeTarget = { nodeID: created.node.node.id, opensConfig: false };
+        try {
+          await deps.reloadCanvas(created.node.node.id);
+        } catch (cause) {
+          const reason = formatError(cause);
+          const reloadFeedback = createBranchVersionFeedback(created, version.version_number);
+          const message = formatVersionBranchReloadFailed(reloadFeedback, reason);
+          if (options.source !== "viewer") {
+            deps.onNotice(message, target, {
+              renderMessage: () =>
+                formatVersionBranchReloadFailed(reloadFeedback, formatError(cause)),
+            });
+          }
+          return {
+            status: "failed",
+            message,
+            reloadTarget: { feedback: reloadFeedback, reason },
+          };
         }
 
         const feedback = createBranchVersionFeedback(created, version.version_number);
-        const target: CanvasNoticeTarget = { nodeID: feedback.nodeID, opensConfig: false };
-        try {
-          await deps.reloadCanvas(feedback.nodeID);
-        } catch (cause) {
-          const message = formatVersionBranchReloadFailed(feedback, formatError(cause));
-          if (options.source !== "viewer") {
-            deps.onNotice(message, target, {
-              renderMessage: () => formatVersionBranchReloadFailed(feedback, formatError(cause)),
-            });
-          }
-          return { status: "failed", message, reloadFailed: true };
-        }
-
         if (options.source !== "viewer" && shouldShowBranchCanvasNotice(feedback, options.source)) {
           deps.onNotice(formatVersionBranchFeedback(feedback), target, {
             renderMessage: () => formatVersionBranchFeedback(feedback),
@@ -625,7 +630,7 @@ export function createCanvasVersionOperations(
         }
         return { status: "branched", feedback };
       };
-      return deps.enqueue ? deps.enqueue(execute, false) : execute();
+      return deps.enqueue(execute, false);
     },
 
     async deleteGenerationVersion(nodeID, versionID): Promise<VersionDeleteResult> {

@@ -1,4 +1,3 @@
-import type { ApplyVersionConfigResult } from "@/api/client";
 import { formatConjunctionList } from "@/lib/formatters";
 import { activeMessages } from "@/lib/i18n";
 import type {
@@ -6,8 +5,15 @@ import type {
   ConfigApplicationReceiptSkipped,
 } from "./workspaceContracts";
 
+export interface ReceiptSkippedCounts {
+  skipped_removed_count: number;
+  skipped_removed_names?: readonly string[];
+  skipped_unwired_text_count: number;
+  skipped_unwired_text_names?: readonly string[];
+}
+
 export function receiptSkippedFromApplyResult(
-  result: ApplyVersionConfigResult | undefined,
+  result: ReceiptSkippedCounts | undefined,
 ): ConfigApplicationReceiptSkipped | undefined {
   if (!result) return undefined;
   const removedCount = Math.max(0, result.skipped_removed_count || 0);

@@ -120,6 +120,9 @@ function createVersionHarness(options: HarnessOptions = {}) {
     };
   };
   const ops = createCanvasVersionOperations({
+    projectID: "proj-1",
+    getFlow: () => null,
+    enqueue: (work) => work(),
     isTaskLocked: (nodeID) => lockedNodes.has(nodeID),
     getNode: async () => {
       calls.getNodeCalls += 1;
@@ -729,6 +732,9 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     let selectedVersionID = "v0";
 
     const ops = createCanvasVersionOperations({
+      projectID: "proj-1",
+      getFlow: () => null,
+      enqueue: (work) => work(),
       isTaskLocked: () => false,
       allocateCommitSeq: () => ++nextSeq,
       reloadCanvas: async (nodeID) => {
@@ -854,6 +860,9 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     const gate = Promise.withResolvers<void>();
     har.state.reloadError = undefined;
     const ops = createCanvasVersionOperations({
+      projectID: "proj-1",
+      getFlow: () => null,
+      enqueue: (work) => work(),
       isTaskLocked: () => false,
       reloadCanvas: async () => gate.promise,
       onCollapseVersionUI: () => {},

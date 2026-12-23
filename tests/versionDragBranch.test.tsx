@@ -253,6 +253,11 @@ async function attemptNoGhostDrag(
   await dispatchPointer(window, "pointerup", { pointerId, clientX: 60, clientY: 60 });
 }
 
+async function beginDragOut(target: HTMLElement, pointerId: number): Promise<void> {
+  await dispatchPointer(target, "pointerdown", { button: 0, pointerId, clientX: 40, clientY: 40 });
+  await dispatchPointer(window, "pointermove", { pointerId, clientX: 80, clientY: 80 });
+}
+
 describe("version direct drag branch to canvas", () => {
   test("preserves click switch within 5px and activates portrait ghost drag past 5px with centered drop, silent clean feedback, and open selector", async () => {
     setLocaleForTest("zh-Hans");
@@ -808,13 +813,7 @@ describe("version direct drag branch to canvas", () => {
     )!;
     const selector = v2Thumb.closest<HTMLElement>("[data-version-selector]")!;
     stubElementsFromPoint(() => [selector, pane]);
-    await dispatchPointer(v2Thumb, "pointerdown", {
-      button: 0,
-      pointerId: 50,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 50, clientX: 80, clientY: 80 });
+    await beginDragOut(v2Thumb, 50);
     expect(view.queryTestID("version-drag-ghost")).not.toBeNull();
     await dispatchPointer(window, "pointerup", { pointerId: 50, clientX: 80, clientY: 80 });
     expect(view.queryTestID("version-drag-ghost")).toBeNull();
@@ -871,13 +870,7 @@ describe("version direct drag branch to canvas", () => {
     )!;
 
     // 1. 拖出期间按 Escape：仅静默取消拖出，原版本选择器与生成面板保持打开；移回原缩略图松手不误弹确认框或查看器
-    await dispatchPointer(v2Thumb, "pointerdown", {
-      button: 0,
-      pointerId: 60,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 60, clientX: 80, clientY: 80 });
+    await beginDragOut(v2Thumb, 60);
     expect(view.queryTestID("version-drag-ghost")).not.toBeNull();
     let escapeBubbleReached = false;
     const onEscapeBubble = () => {
@@ -885,6 +878,7 @@ describe("version direct drag branch to canvas", () => {
     };
     canvasRoot.addEventListener("keydown", onEscapeBubble);
     await pressKey(v2Thumb, "Escape");
+    await pressKey(v2Thumb, "Escape", { repeat: true });
     canvasRoot.removeEventListener("keydown", onEscapeBubble);
     expect(escapeBubbleReached).toBe(false);
     expect(view.queryTestID("version-drag-ghost")).toBeNull();
@@ -899,21 +893,23 @@ describe("version direct drag branch to canvas", () => {
       v2Thumb.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
     });
     await clock.advance(700);
+    // click 抑制定时器清理后若未松开 Escape，长按重复事件仍不得穿透关闭面板/选择器
+    await pressKey(canvasRoot, "Escape", { repeat: true });
+    expect(harness.getSlot().configurationNode).toBe("src-1");
+    expect(view.queryTestID("version-strip-src-1")).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: "Escape" }));
+    });
     expect(view.queryTestID("version-switch-dialog")).toBeNull();
     expect(harness.viewerOpenCalls).toEqual([]);
     expect(harness.branchCalls).toEqual([]);
 
-    // 2. 缩略图持焦时拖出按 Space：仅取消拖出，不触发抓手准模式，松手不误弹
+    // 2. 缩略图持焦时拖出按 Space：仅取消拖出，不触发抓手准模式，长按重复也不穿透，松手不误弹
     await flushMicrotasks(1);
     await act(async () => v2Thumb.focus());
-    await dispatchPointer(v2Thumb, "pointerdown", {
-      button: 0,
-      pointerId: 61,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 61, clientX: 80, clientY: 80 });
+    await beginDragOut(v2Thumb, 61);
     await pressKey(v2Thumb, " ");
+    await pressKey(v2Thumb, " ", { repeat: true });
     expect(view.queryTestID("version-drag-ghost")).toBeNull();
     expect(canvasStore.getState().spacePanActive).toBe(false);
     expect(canvasRoot.dataset.canvasTool).toBe("select");
@@ -922,40 +918,25 @@ describe("version direct drag branch to canvas", () => {
       v2Thumb.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
     });
     await clock.advance(700);
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: " " }));
+    });
     expect(view.queryTestID("version-switch-dialog")).toBeNull();
 
     // 3. blur / pointercancel / 工具模式切 hand 均静默取消且零写入；切 hand 取消后松手同样吞掉 click
     await flushMicrotasks(1);
-    await dispatchPointer(v2Thumb, "pointerdown", {
-      button: 0,
-      pointerId: 62,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 62, clientX: 80, clientY: 80 });
+    await beginDragOut(v2Thumb, 62);
     await act(async () => {
       window.dispatchEvent(new Event("blur"));
     });
     expect(view.queryTestID("version-drag-ghost")).toBeNull();
 
-    await dispatchPointer(v2Thumb, "pointerdown", {
-      button: 0,
-      pointerId: 63,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 63, clientX: 80, clientY: 80 });
+    await beginDragOut(v2Thumb, 63);
     await dispatchPointer(window, "pointercancel", { pointerId: 63 });
     expect(view.queryTestID("version-drag-ghost")).toBeNull();
 
     await flushMicrotasks(1);
-    await dispatchPointer(v2Thumb, "pointerdown", {
-      button: 0,
-      pointerId: 64,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 64, clientX: 80, clientY: 80 });
+    await beginDragOut(v2Thumb, 64);
     await act(async () => canvasStore.getState().setToolMode("hand"));
     expect(view.queryTestID("version-drag-ghost")).toBeNull();
     await act(async () => {
@@ -967,13 +948,7 @@ describe("version direct drag branch to canvas", () => {
     expect(harness.branchCalls).toEqual([]);
 
     // 释放于无效区域（无 dblclick）后下一个宏任务必须解除点击抑制，避免吞掉后续程序化或无障碍 click
-    await dispatchPointer(v2Thumb, "pointerdown", {
-      button: 0,
-      pointerId: 65,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 65, clientX: 80, clientY: 80 });
+    await beginDragOut(v2Thumb, 65);
     await dispatchPointer(window, "pointerup", { pointerId: 65, clientX: 40, clientY: 40 });
     await flushMicrotasks(1);
     let followUpClickCount = 0;
@@ -1045,15 +1020,10 @@ describe("version direct drag branch to canvas", () => {
     );
     const av2Row = audView.container.querySelector<HTMLElement>('[data-version-id="av2"]')!;
     await act(async () => av2Row.focus());
-    await dispatchPointer(av2Row, "pointerdown", {
-      button: 0,
-      pointerId: 70,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 70, clientX: 80, clientY: 80 });
+    await beginDragOut(av2Row, 70);
     expect(audView.queryTestID("version-drag-ghost")).not.toBeNull();
     await pressKey(av2Row, " ");
+    await pressKey(av2Row, " ", { repeat: true });
     expect(audView.queryTestID("version-drag-ghost")).toBeNull();
     expect(audView.queryTestID("version-switch-dialog")).toBeNull();
     expect(canvasStore.getState().spacePanActive).toBe(false);
@@ -1062,9 +1032,15 @@ describe("version direct drag branch to canvas", () => {
       av2Row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
     });
     await clock.advance(700);
+    // click 抑制定时器清理后若仍按住 Space，重复事件仍不得误触发切换确认框
+    await pressKey(av2Row, " ", { repeat: true });
     expect(audView.queryTestID("version-switch-dialog")).toBeNull();
+    expect(canvasStore.getState().spacePanActive).toBe(false);
 
-    // 非拖出态音频行持焦按 Space 仍正常进入切换确认
+    // 松开 Space 后，非拖出态音频行持焦按 Space 恢复正常切换确认
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: " " }));
+    });
     await flushMicrotasks(1);
     await pressKey(av2Row, " ");
     await waitFor(
@@ -1075,13 +1051,7 @@ describe("version direct drag branch to canvas", () => {
     await waitFor(() => !audView.queryTestID("version-switch-dialog"), "audio dialog closed");
 
     // 卸载时清理活跃拖出状态，不抛出异常也不写入
-    await dispatchPointer(av2Row, "pointerdown", {
-      button: 0,
-      pointerId: 71,
-      clientX: 40,
-      clientY: 40,
-    });
-    await dispatchPointer(window, "pointermove", { pointerId: 71, clientX: 80, clientY: 80 });
+    await beginDragOut(av2Row, 71);
     expect(audView.queryTestID("version-drag-ghost")).not.toBeNull();
     await audView.unmount();
     expect(audView.queryTestID("version-drag-ghost")).toBeNull();

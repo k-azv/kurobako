@@ -119,6 +119,8 @@ export interface ConfigApplicationReceiptSkipped {
   unwiredTextNames: string[];
 }
 
+export const DEFAULT_CANVAS_NOTICE_DURATION_MS = 3200;
+
 export interface CanvasNoticeTarget {
   nodeID: string;
   opensConfig: boolean;

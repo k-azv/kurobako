@@ -12,7 +12,7 @@ const visualByKind = {
   audio: { Icon: AudioLines, kind: "audio" },
 } as const;
 
-const versionWaveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
+export const VERSION_WAVEFORM_HEIGHTS = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
 export function MediaAssetVisual({
   kind,
@@ -109,7 +109,7 @@ export function VersionVisual({
     return (
       <span className="version-audio-preview grid size-full place-items-center gap-[5px] bg-sunken">
         <span className="flex h-6 items-center gap-[3px]" aria-hidden="true">
-          {versionWaveformHeights.map((height, index) => (
+          {VERSION_WAVEFORM_HEIGHTS.map((height, index) => (
             <i
               key={`${height}-${index}`}
               className="block w-[3px] rounded-micro bg-ink-primary"

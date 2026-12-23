@@ -23,7 +23,7 @@ import {
   SlidersHorizontal,
   XIcon,
 } from "@/components/ui/icons";
-import { VersionVisual } from "@/components/shared/MediaAssetVisual";
+import { VERSION_WAVEFORM_HEIGHTS, VersionVisual } from "@/components/shared/MediaAssetVisual";
 import { formatPlaybackTime } from "@/components/shared/MediaScrubber";
 import type { VersionKind } from "@/components/shared/workspaceContracts";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
@@ -31,8 +31,6 @@ import { useLocale } from "@/lib/i18n";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import { stackCardStyle, useInlineVersionTransition } from "./InlineVersionTransition";
-
-const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
 type VersionApplyButtonState = "idle" | "applying" | "applied";
 
@@ -326,7 +324,7 @@ function AudioVersionTrackFrame({
         className="audio-version-wave flex h-[18px] min-w-0 flex-1 items-center gap-[1.5px] overflow-hidden"
         aria-hidden="true"
       >
-        {waveformHeights.map((height, index) => (
+        {VERSION_WAVEFORM_HEIGHTS.map((height, index) => (
           <span
             key={`${height}-${index}`}
             className={cn(

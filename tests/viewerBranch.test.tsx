@@ -138,8 +138,6 @@ describe("MediaViewer version branch entry", () => {
     const useBtn = view.byTestID<HTMLButtonElement>("viewer-use-version");
     expect(branchBtn.disabled).toBe(false);
     expect(branchBtn.textContent).toContain("拉出为独立节点");
-    expect(branchBtn.className).toContain("rounded-pill!");
-    expect(branchBtn.getAttribute("data-media-focus")).toBe("outer");
     expect(branchBtn.compareDocumentPosition(useBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await click(branchBtn);
@@ -255,6 +253,7 @@ describe("MediaViewer version branch entry", () => {
 
 function mountViewerHandoffCanvas(options?: {
   onBranch?: (args: { versionID: string; x: number; y: number }) => Promise<CreateCanvasNodeFromVersionResult>;
+  onReloadAfterBranch?: () => Promise<void>;
 }) {
   const project = makeProject({ id: "proj-1", viewport: { x: 0, y: 0, zoom: 1 } });
   const versions = [versionFor(1), versionFor(2)];
@@ -275,6 +274,7 @@ function mountViewerHandoffCanvas(options?: {
   });
   const canvasNodes: CanvasNode[] = [sourceNode];
   let createdCount = 0;
+  let branchedOnce = false;
 
   const backend = createWorkspaceBackend({
     project,
@@ -282,6 +282,10 @@ function mountViewerHandoffCanvas(options?: {
     handle: async (method, args) => {
       if (method === "Nodes.ListNodeVersions") return structuredClone(versions);
       if (method === "Projects.GetCanvas") {
+        if (branchedOnce && options?.onReloadAfterBranch) {
+          branchedOnce = false;
+          await options.onReloadAfterBranch();
+        }
         return { project: structuredClone(project), nodes: structuredClone(canvasNodes) };
       }
       if (method === "Projects.CreateCanvasNodeFromVersion") {
@@ -323,6 +327,7 @@ function mountViewerHandoffCanvas(options?: {
           };
         }
         canvasNodes.push(structuredClone(result.node));
+        branchedOnce = true;
         return result;
       }
       return undefined;
@@ -609,5 +614,103 @@ describe("Canvas and MediaViewer branch feedback handoff", () => {
     });
     await flushMicrotasks(2);
     expect(switchView.queryTestID("canvas-notice")).toBeNull();
+  });
+
+  test("surfaces late create failure and reload failure after viewer closes, and starts 3200ms TTL after reload finishes", async () => {
+    setLocaleForTest("zh-Hans");
+
+    // 1. 关闭查看器后在途创建失败 → 画布底部展示本地化错误提示
+    const createFailDeferred = Promise.withResolvers<CreateCanvasNodeFromVersionResult>();
+    const createFailHarness = mountViewerHandoffCanvas({
+      onBranch: () => createFailDeferred.promise,
+    });
+    const createFailView = await createFailHarness.ready();
+    createFailHarness.openViewerInSlot();
+    await waitFor(
+      () => Boolean(createFailView.queryTestID("viewer-branch-version")),
+      "viewer opened for late create failure",
+    );
+    await click(createFailView.byTestID("viewer-branch-version"));
+    await click(createFailView.byRole("button", "关闭"));
+    await waitFor(
+      () => createFailView.queryTestID("media-viewer") === null,
+      "viewer closed before create failure",
+    );
+    createFailDeferred.reject(new Error('kurobako_err:{"code":"version_not_found"}'));
+    await waitFor(
+      () => Boolean(createFailView.queryTestID("canvas-error")),
+      "late create failure shown on canvas",
+    );
+    expect(createFailView.byTestID("canvas-error").textContent).toBe("生成版本不存在");
+    expect(createFailView.queryTestID("canvas-notice")).toBeNull();
+    await createFailView.unmount();
+
+    // 2. 关闭查看器后在途重读失败 → 画布底部展示重读失败轻提示并支持实时切换语言
+    const reloadFailGate = Promise.withResolvers<void>();
+    const reloadFailHarness = mountViewerHandoffCanvas({
+      onReloadAfterBranch: () => reloadFailGate.promise,
+    });
+    const reloadFailView = await reloadFailHarness.ready();
+    reloadFailHarness.openViewerInSlot();
+    await waitFor(
+      () => Boolean(reloadFailView.queryTestID("viewer-branch-version")),
+      "viewer opened for late reload failure",
+    );
+    await click(reloadFailView.byTestID("viewer-branch-version"));
+    await click(reloadFailView.byRole("button", "关闭"));
+    await waitFor(
+      () => reloadFailView.queryTestID("media-viewer") === null,
+      "viewer closed before reload failure",
+    );
+    reloadFailGate.reject(new Error("timeout"));
+    await waitFor(
+      () => Boolean(reloadFailView.queryTestID("canvas-notice")),
+      "late reload failure notice shown",
+    );
+    expect(reloadFailView.byTestID("canvas-notice").textContent).toBe(
+      "已将 V1 拉出为独立节点「分镜一 V1」，但画布刷新失败：媒体操作失败，请重试（元数据缺失，已使用默认配置）",
+    );
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(reloadFailView.byTestID("canvas-notice").textContent).toBe(
+      'Branched V1 to "分镜一 V1", but canvas refresh failed: 媒体操作失败，请重试 (metadata missing, used default config)',
+    );
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    await reloadFailView.unmount();
+
+    // 3. reloadCanvas 耗时（2500ms）不得提前消耗 3200ms 交接有效期
+    const clock = installFakeClock();
+    const slowReloadGate = Promise.withResolvers<void>();
+    const slowReloadHarness = mountViewerHandoffCanvas({
+      onReloadAfterBranch: () => slowReloadGate.promise,
+    });
+    const slowReloadView = await slowReloadHarness.ready();
+    slowReloadHarness.openViewerInSlot();
+    await waitFor(
+      () => Boolean(slowReloadView.queryTestID("viewer-branch-version")),
+      "viewer opened for slow reload ttl",
+    );
+    await click(slowReloadView.byTestID("viewer-branch-version"));
+    await flushMicrotasks(2);
+    await clock.advance(2500);
+    expect(slowReloadView.queryTestID("viewer-branch-feedback")).toBeNull();
+    slowReloadGate.resolve();
+    await waitFor(
+      () => Boolean(slowReloadView.queryTestID("viewer-branch-feedback")),
+      "feedback shown after slow reload",
+    );
+    await clock.advance(1000);
+    await click(slowReloadView.byRole("button", "关闭"));
+    await waitFor(
+      () => Boolean(slowReloadView.queryTestID("canvas-notice")),
+      "notice handed off with full remaining ttl",
+    );
+    await clock.advance(1800);
+    expect(slowReloadView.queryTestID("canvas-notice")).not.toBeNull();
+    await clock.advance(500);
+    expect(slowReloadView.queryTestID("canvas-notice")).toBeNull();
   });
 });

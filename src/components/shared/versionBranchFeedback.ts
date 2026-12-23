@@ -1,7 +1,11 @@
 import type { CreateCanvasNodeFromVersionResult } from "@/api/client";
-import { formatReceiptSkippedSummary } from "@/components/shared/configReceipt";
+import {
+  formatReceiptSkippedSummary,
+  receiptSkippedFromApplyResult,
+} from "@/components/shared/configReceipt";
 import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
+import { DEFAULT_CANVAS_NOTICE_DURATION_MS } from "./workspaceContracts";
 
 export type VersionBranchSource = "drag" | "menu" | "viewer";
 
@@ -25,18 +29,19 @@ export interface BranchVersionFeedback {
 
 export type VersionBranchOutcome =
   | { status: "branched"; feedback: BranchVersionFeedback }
-  | { status: "failed"; message: string; reloadFailed?: boolean };
-
-const DEFAULT_VERSION_BRANCH_NOTICE_TTL_MS = 3200;
+  | {
+      status: "failed";
+      message: string;
+      reloadTarget?: { feedback: BranchVersionFeedback; reason: string };
+    };
 
 export function createBranchVersionFeedback(
   result: CreateCanvasNodeFromVersionResult,
   versionNumber: number,
-  ttlMs = DEFAULT_VERSION_BRANCH_NOTICE_TTL_MS,
+  ttlMs = DEFAULT_CANVAS_NOTICE_DURATION_MS,
   now = Date.now(),
 ): BranchVersionFeedback {
-  const removedCount = Math.max(0, result.skipped_removed_count || 0);
-  const unwiredTextCount = Math.max(0, result.skipped_unwired_text_count || 0);
+  const skipped = receiptSkippedFromApplyResult(result);
   return {
     nodeID: result.node.node.id,
     nodeName: result.node.node.name,
@@ -45,11 +50,10 @@ export function createBranchVersionFeedback(
     ...(result.config_fallback_reason
       ? { configFallbackReason: result.config_fallback_reason }
       : {}),
-    skippedRemovedCount: removedCount,
-    skippedRemovedNames: removedCount > 0 ? [...(result.skipped_removed_names ?? [])] : [],
-    skippedUnwiredTextCount: unwiredTextCount,
-    skippedUnwiredTextNames:
-      unwiredTextCount > 0 ? [...(result.skipped_unwired_text_names ?? [])] : [],
+    skippedRemovedCount: skipped?.removedCount ?? 0,
+    skippedRemovedNames: skipped?.removedNames ?? [],
+    skippedUnwiredTextCount: skipped?.unwiredTextCount ?? 0,
+    skippedUnwiredTextNames: skipped?.unwiredTextNames ?? [],
     expiresAt: now + Math.max(0, ttlMs),
   };
 }

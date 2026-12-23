@@ -1,9 +1,7 @@
 import type { ReactElement } from "react";
 import type { NodeVersion } from "@/api/client";
-import { VersionVisual } from "@/components/shared/MediaAssetVisual";
+import { VERSION_WAVEFORM_HEIGHTS, VersionVisual } from "@/components/shared/MediaAssetVisual";
 import type { VersionKind } from "@/components/shared/workspaceContracts";
-
-const GHOST_WAVEFORM_HEIGHTS = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
 export interface VersionDragGhostState {
   readonly kind: VersionKind;
@@ -26,7 +24,7 @@ export function VersionDragGhost({ ghost }: { ghost: VersionDragGhostState }): R
       {ghost.kind === "audio" ? (
         <div className="flex h-[38px] items-center gap-2 rounded-sm bg-glass-popover px-2.5 opacity-90 shadow-hud-pill ring-1 ring-inset ring-rim-highlight">
           <span className="flex h-[18px] items-center gap-[1.5px]">
-            {GHOST_WAVEFORM_HEIGHTS.map((height, index) => (
+            {VERSION_WAVEFORM_HEIGHTS.map((height, index) => (
               <span
                 key={`${height}-${index}`}
                 className="w-0.5 flex-none rounded-micro bg-wave-played"

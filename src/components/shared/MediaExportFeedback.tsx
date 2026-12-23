@@ -2,6 +2,7 @@ import { Check, CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { MediaExportSnapshot } from "./mediaExport";
+import { ViewerStatusBanner } from "./ViewerStatusBanner";
 
 type ActiveMessages = ReturnType<typeof useLocale>["messages"];
 
@@ -22,34 +23,19 @@ export function MediaExportFeedback({
   const details = exportFeedbackDetails(state, messages);
   const saved = state.status === "saved";
 
+  let tone: "neutral" | "success" | "error" = "neutral";
+  if (failed) tone = "error";
+  else if (saved) tone = "success";
+
   return (
-    <div
-      className={cn(
-        "ui-feedback-toast flex min-w-0 items-start gap-2 rounded-md border border-border-subtle bg-elevated text-[11px] leading-[1.45] text-ink-primary select-text",
-        placement === "viewer"
-          ? "mx-3.5 mt-2 flex-none px-2.5 py-2"
-          : "w-max max-w-[min(620px,100%)] px-3 py-2 shadow-hud-pill",
-        saved && "border-status-done/28",
-        failed && "border-status-failed-border bg-sunken text-status-failed",
-      )}
-      role={failed ? "alert" : "status"}
-      aria-live={failed ? "assertive" : "polite"}
-      aria-atomic="true"
-      aria-busy={busy}
-      data-placement={placement}
-      data-state={state.status}
-      data-testid="media-export-feedback"
+    <ViewerStatusBanner
+      placement={placement}
+      tone={tone}
+      busy={busy}
+      icon={exportFeedbackIcon(state)}
+      state={state.status}
+      testID="media-export-feedback"
     >
-      <span
-        className={cn(
-          "grid flex-none place-items-center pt-px text-ink-secondary",
-          saved && "text-status-done",
-          failed && "text-status-failed",
-        )}
-        aria-hidden="true"
-      >
-        {exportFeedbackIcon(state)}
-      </span>
       <span className="grid min-w-0 gap-0.5">
         <span className="[overflow-wrap:anywhere]">{details.message}</span>
         {details.path ? (
@@ -63,7 +49,7 @@ export function MediaExportFeedback({
           </code>
         ) : null}
       </span>
-    </div>
+    </ViewerStatusBanner>
   );
 }
 

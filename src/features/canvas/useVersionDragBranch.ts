@@ -4,6 +4,7 @@ import type {
   BranchVersionOptions,
   VersionBranchOutcome,
 } from "@/components/shared/versionBranchFeedback";
+import { blockingOverlaySelector } from "@/lib/uiTargets";
 import { canvasStore } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
 import type { VersionDragCandidate } from "./contexts";
@@ -30,28 +31,17 @@ const VERSION_DROP_BLOCKING_SELECTOR = [
   ".workspace-top-hud",
   '[data-testid="workspace-settings-button"]',
   ".canvas-search-bar",
-  ".ui-menu-popup",
   ".canvas-bottom-feedback",
-  '[role="dialog"]',
-  '[role="menu"]',
-  ".ui-popover",
-  ".ui-select-popup",
-  ".ui-combobox-popup",
-  ".library-backdrop",
-  ".media-viewer",
-  ".text-editor-window",
-  ".version-dialog-viewport",
+  blockingOverlaySelector,
 ].join(",");
 
 const VERSION_DRAG_GHOST_SELECTOR = '[data-version-drag-ghost="true"]';
 
-interface PendingVersionDrag {
+interface VersionDragEntry {
   readonly candidate: VersionDragCandidate;
 }
 
-interface ActiveVersionDrag {
-  readonly candidate: VersionDragCandidate;
-}
+type CancelKey = "Escape" | "Space";
 
 interface GestureSuppression {
   readonly pointerID: number;
@@ -122,8 +112,10 @@ function toGhostState(
   };
 }
 
-function isCancelKey(key: string): boolean {
-  return key === "Escape" || key === " " || key === "Spacebar";
+function normalizeCancelKey(key: string): CancelKey | null {
+  if (key === "Escape") return "Escape";
+  if (key === " " || key === "Spacebar") return "Space";
+  return null;
 }
 
 export function useVersionDragBranch(
@@ -137,8 +129,9 @@ export function useVersionDragBranch(
   ) => Promise<VersionBranchOutcome>,
 ): VersionDragBranchHandle {
   const [ghostState, setGhostState] = useState<VersionDragGhostState | null>(null);
-  const pendingRef = useRef<PendingVersionDrag | null>(null);
-  const activeRef = useRef<ActiveVersionDrag | null>(null);
+  const pendingRef = useRef<VersionDragEntry | null>(null);
+  const activeRef = useRef<VersionDragEntry | null>(null);
+  const suppressedCancelKeyRef = useRef<CancelKey | null>(null);
   const suppressionRef = useRef<GestureSuppression | null>(null);
   const suppressionTimerRef = useRef<number | null>(null);
   const listeningRef = useRef(false);
@@ -156,7 +149,12 @@ export function useVersionDragBranch(
   }, []);
 
   const syncListeners = useCallback(() => {
-    if (!pendingRef.current && !activeRef.current && !suppressionRef.current) {
+    if (
+      !pendingRef.current &&
+      !activeRef.current &&
+      !suppressionRef.current &&
+      suppressedCancelKeyRef.current === null
+    ) {
       detachRef.current();
     }
   }, []);
@@ -202,6 +200,7 @@ export function useVersionDragBranch(
     onPointerCancel: (event: PointerEvent) => void;
     onClick: (event: MouseEvent) => void;
     onKeyDown: () => void;
+    onKeyUp: (event: KeyboardEvent) => void;
     onBlur: () => void;
   } | null>(null);
 
@@ -217,6 +216,12 @@ export function useVersionDragBranch(
     };
     const onKeyDown = () => {
       clearEndedSuppression();
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      const suppressed = suppressedCancelKeyRef.current;
+      if (!suppressed || normalizeCancelKey(event.key) !== suppressed) return;
+      suppressedCancelKeyRef.current = null;
+      syncListeners();
     };
     const onPointerMove = (event: PointerEvent) => {
       const active = activeRef.current;
@@ -303,6 +308,7 @@ export function useVersionDragBranch(
       }
     };
     const onBlur = () => {
+      suppressedCancelKeyRef.current = null;
       cancelDrag(true);
     };
     handlersRef.current = {
@@ -312,6 +318,7 @@ export function useVersionDragBranch(
       onPointerCancel,
       onClick,
       onKeyDown,
+      onKeyUp,
       onBlur,
     };
   }
@@ -326,6 +333,7 @@ export function useVersionDragBranch(
     window.removeEventListener("click", handlers.onClick, true);
     window.removeEventListener("dblclick", handlers.onClick, true);
     window.removeEventListener("keydown", handlers.onKeyDown, true);
+    window.removeEventListener("keyup", handlers.onKeyUp, true);
     window.removeEventListener("blur", handlers.onBlur);
     listeningRef.current = false;
   }, []);
@@ -341,6 +349,7 @@ export function useVersionDragBranch(
     window.addEventListener("click", handlers.onClick, true);
     window.addEventListener("dblclick", handlers.onClick, true);
     window.addEventListener("keydown", handlers.onKeyDown, true);
+    window.addEventListener("keyup", handlers.onKeyUp, true);
     window.addEventListener("blur", handlers.onBlur);
     listeningRef.current = true;
   }, []);
@@ -359,10 +368,19 @@ export function useVersionDragBranch(
 
   const handleCaptureKeyDown = useCallback(
     (event: KeyboardEvent): boolean => {
-      if (!activeRef.current || !isCancelKey(event.key)) return false;
+      const cancelKey = normalizeCancelKey(event.key);
+      if (!cancelKey) return false;
+      if (suppressedCancelKeyRef.current === cancelKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        return true;
+      }
+      if (!activeRef.current) return false;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
+      suppressedCancelKeyRef.current = cancelKey;
       cancelDrag(false);
       return true;
     },
@@ -377,6 +395,7 @@ export function useVersionDragBranch(
     () => () => {
       pendingRef.current = null;
       activeRef.current = null;
+      suppressedCancelKeyRef.current = null;
       clearSuppression();
       detachListeners();
     },

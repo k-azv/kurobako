@@ -18,7 +18,7 @@ const escapeLayerSelectors = [
 
 const escapeLayerSelector = escapeLayerSelectors.join(", ");
 
-const blockingOverlaySelector = [
+export const blockingOverlaySelector = [
   ...escapeLayerSelectors,
   "[role='dialog']:not(.node-configuration)",
   "[role='menu']",

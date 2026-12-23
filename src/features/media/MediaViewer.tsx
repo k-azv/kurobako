@@ -19,7 +19,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  CircleAlert,
   Download,
   Info,
   LoaderCircle,
@@ -47,12 +46,8 @@ import {
   type UseMediaPlaybackResult,
 } from "@/components/shared/useMediaPlayback";
 import { VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
-import {
-  formatVersionBranchError,
-  formatVersionBranchFeedback,
-  type BranchVersionFeedback,
-  type VersionBranchOutcome,
-} from "@/components/shared/versionBranchFeedback";
+import type { VersionBranchOutcome } from "@/components/shared/versionBranchFeedback";
+import { ViewerBranchFeedback } from "@/components/shared/ViewerStatusBanner";
 import { VolumeControl } from "@/components/shared/VolumeControl";
 import type {
   VersionApplyOutcome,
@@ -76,6 +71,7 @@ import type { MediaKind } from "@/lib/mediaAssets";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { cn } from "@/lib/utils";
 import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
+import { useViewerVersionBranch } from "./useViewerVersionBranch";
 
 export type { ViewerMedia };
 
@@ -512,133 +508,6 @@ function useViewerVersionState(value: ViewerMedia) {
     setPreviewVersionID,
     effectiveValue,
   };
-}
-
-type ViewerBranchInlineFeedback =
-  | { kind: "success"; nodeID: string; versionID: string; data: BranchVersionFeedback }
-  | { kind: "error"; nodeID: string; versionID: string; message: string };
-
-function useViewerVersionBranch(
-  nodeID: string | undefined,
-  previewVersion: NodeVersion | null,
-  onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>,
-) {
-  const [branching, setBranching] = useState(false);
-  const [inlineFeedback, setInlineFeedback] = useState<ViewerBranchInlineFeedback | null>(null);
-  const branchingRef = useRef(false);
-  const branchSeqRef = useRef(0);
-  const mountedRef = useRef(true);
-  const currentNodeID = nodeID ?? "";
-  const currentVersionID = previewVersion?.id ?? "";
-  const nodeIDRef = useRef(currentNodeID);
-  const versionIDRef = useRef(currentVersionID);
-  nodeIDRef.current = currentNodeID;
-  versionIDRef.current = currentVersionID;
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    setInlineFeedback(null);
-  }, [currentNodeID, currentVersionID]);
-
-  const branchCurrentVersion = useCallback(async (): Promise<void> => {
-    if (!previewVersion || !onBranchVersion || branchingRef.current) return;
-    const seq = ++branchSeqRef.current;
-    const sourceNodeID = nodeIDRef.current;
-    const sourceVersionID = previewVersion.id;
-    branchingRef.current = true;
-    setBranching(true);
-    setInlineFeedback(null);
-    let nextFeedback: ViewerBranchInlineFeedback;
-    try {
-      const outcome = await onBranchVersion(previewVersion);
-      if (outcome.status === "branched") {
-        nextFeedback = {
-          kind: "success",
-          nodeID: sourceNodeID,
-          versionID: sourceVersionID,
-          data: outcome.feedback,
-        };
-      } else {
-        nextFeedback = {
-          kind: "error",
-          nodeID: sourceNodeID,
-          versionID: sourceVersionID,
-          message: outcome.message,
-        };
-      }
-    } catch (cause) {
-      nextFeedback = {
-        kind: "error",
-        nodeID: sourceNodeID,
-        versionID: sourceVersionID,
-        message: formatVersionBranchError(cause),
-      };
-    } finally {
-      if (seq === branchSeqRef.current) {
-        branchingRef.current = false;
-        if (mountedRef.current) setBranching(false);
-      }
-    }
-    if (
-      mountedRef.current &&
-      seq === branchSeqRef.current &&
-      nodeIDRef.current === sourceNodeID &&
-      versionIDRef.current === sourceVersionID
-    ) {
-      setInlineFeedback(nextFeedback);
-    }
-  }, [onBranchVersion, previewVersion]);
-
-  const feedback =
-    inlineFeedback &&
-    inlineFeedback.nodeID === currentNodeID &&
-    inlineFeedback.versionID === currentVersionID
-      ? inlineFeedback
-      : null;
-
-  return { branching, feedback, branchCurrentVersion };
-}
-
-function ViewerBranchFeedback({
-  feedback,
-}: {
-  feedback: ViewerBranchInlineFeedback;
-}): ReactElement {
-  useLocale();
-  const failed = feedback.kind === "error";
-  const text = failed ? feedback.message : formatVersionBranchFeedback(feedback.data);
-
-  return (
-    <div
-      className={cn(
-        "ui-feedback-toast mx-3.5 my-2 flex min-w-0 flex-none items-start gap-2 rounded-md border border-border-subtle bg-elevated px-2.5 py-2 text-[11px] leading-[1.45] text-ink-primary select-text",
-        !failed && "border-status-done/28",
-        failed && "border-status-failed-border bg-sunken text-status-failed",
-      )}
-      role={failed ? "alert" : "status"}
-      aria-live={failed ? "assertive" : "polite"}
-      aria-atomic="true"
-      data-state={failed ? "failed" : "branched"}
-      data-testid="viewer-branch-feedback"
-    >
-      <span
-        className={cn(
-          "grid flex-none place-items-center pt-px",
-          failed ? "text-status-failed" : "text-status-done",
-        )}
-        aria-hidden="true"
-      >
-        {failed ? <CircleAlert size={14} /> : <Check size={14} />}
-      </span>
-      <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
-    </div>
-  );
 }
 
 function useViewerFocusReturn(value: ViewerMedia): () => boolean {
