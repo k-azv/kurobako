@@ -548,8 +548,13 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 }
 
 func (service *Service) RemoveNodeReferences(ctx context.Context, sourceIDs []string, targetID string) error {
-	removed := false
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+	_, _, err := service.RemoveNodeReferencesCaptured(ctx, sourceIDs, targetID)
+	return err
+}
+
+func (service *Service) RemoveNodeReferencesCaptured(ctx context.Context, sourceIDs []string, targetID string) (projectID string, removedRefs []DeletedReferenceSnapshot, err error) {
+	removedRefs = []DeletedReferenceSnapshot{}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		uniqueSourceIDs := uniqueNodeIDs(sourceIDs)
 		if len(uniqueSourceIDs) == 0 {
 			return nil
@@ -565,9 +570,11 @@ func (service *Service) RemoveNodeReferences(ctx context.Context, sourceIDs []st
 			}
 		}
 		deleteIDs := make([]string, 0, len(uniqueSourceIDs))
+		deleteSet := make(map[string]struct{}, len(uniqueSourceIDs))
 		for _, sourceID := range uniqueSourceIDs {
 			if _, ok := existing[sourceID]; ok {
 				deleteIDs = append(deleteIDs, sourceID)
+				deleteSet[sourceID] = struct{}{}
 			}
 		}
 		if len(deleteIDs) == 0 {
@@ -577,10 +584,7 @@ func (service *Service) RemoveNodeReferences(ctx context.Context, sourceIDs []st
 		if err != nil {
 			return err
 		}
-		requested := make(map[string]struct{}, len(uniqueSourceIDs))
-		for _, sourceID := range uniqueSourceIDs {
-			requested[sourceID] = struct{}{}
-		}
+		projectID = target.ProjectID
 		args := make([]any, 0, len(deleteIDs)+1)
 		args = append(args, targetID)
 		for _, sourceID := range deleteIDs {
@@ -594,11 +598,25 @@ func (service *Service) RemoveNodeReferences(ctx context.Context, sourceIDs []st
 		if err != nil {
 			return err
 		}
+		captured := make(map[string]struct{}, len(deleteIDs))
+		capturedRefs := make([]DeletedReferenceSnapshot, 0, len(deleteIDs))
 		if exists {
 			kept := make([]ReferenceSlot, 0, len(config.References))
-			for _, slot := range config.References {
+			for slotIndex, slot := range config.References {
 				if slot.Kind == "node_reference" {
-					if _, remove := requested[slot.SourceNodeID]; remove {
+					if _, remove := deleteSet[slot.SourceNodeID]; remove {
+						role := slot.Role
+						if role == "" {
+							role = "reference"
+						}
+						capturedRefs = append(capturedRefs, DeletedReferenceSnapshot{
+							SourceNodeID: slot.SourceNodeID,
+							TargetNodeID: targetID,
+							Role:         role,
+							SlotIndex:    slotIndex,
+							SlotID:       slot.ID,
+						})
+						captured[slot.SourceNodeID] = struct{}{}
 						continue
 					}
 				}
@@ -612,17 +630,31 @@ func (service *Service) RemoveNodeReferences(ctx context.Context, sourceIDs []st
 			}
 			statements = append(statements, configStatements...)
 		}
+		for _, sourceID := range deleteIDs {
+			if _, ok := captured[sourceID]; ok {
+				continue
+			}
+			capturedRefs = append(capturedRefs, DeletedReferenceSnapshot{
+				SourceNodeID: sourceID,
+				TargetNodeID: targetID,
+				Role:         "reference",
+				SlotIndex:    -1,
+			})
+		}
 		statements = append(statements, platform.TouchProjectStatement(target.ProjectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
-		removed = true
+		removedRefs = capturedRefs
 		return nil
 	})
-	if err == nil && removed {
+	if err != nil {
+		return "", nil, err
+	}
+	if len(removedRefs) > 0 && service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
 	}
-	return err
+	return projectID, removedRefs, nil
 }
 
 func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, removedRef DeletedReferenceSnapshot, removed bool, err error) {
