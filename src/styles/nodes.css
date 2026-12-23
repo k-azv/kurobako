@@ -417,15 +417,15 @@
 .node-resize-handle--audio-edge {
   top: 0;
   bottom: 0;
-  width: 11px;
+  width: 12px;
 }
 
 .node-resize-handle--w.node-resize-handle--audio-edge {
-  left: -7px;
+  left: -9px;
 }
 
 .node-resize-handle--e.node-resize-handle--audio-edge {
-  right: -7px;
+  right: -9px;
 }
 
 /* 垂直中点留出 36px 间隙避让 28×28px 连线端口热区，避免左右边缩放热区抢占连线起拖 */
@@ -449,21 +449,21 @@
 
 .node-resize-handle--audio-edge .node-resize-edge-band::after {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  width: 1.5px;
+  top: 1px;
+  bottom: 2px;
+  width: 2px;
   border-radius: var(--corner-pill);
-  background: var(--border-handle);
+  background: var(--ink-secondary);
   content: "";
   transition: background-color var(--motion-fast) var(--motion-ease-optical);
 }
 
 .node-resize-handle--w.node-resize-handle--audio-edge .node-resize-edge-band::after {
-  left: 4px;
+  left: 3px;
 }
 
 .node-resize-handle--e.node-resize-handle--audio-edge .node-resize-edge-band::after {
-  right: 4px;
+  right: 3px;
 }
 
 .node-resize-handle--audio-edge:hover .node-resize-edge-band::after,
