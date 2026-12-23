@@ -7,7 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import type { NodeVersion } from "@/api/client";
+import type { NodeVersion, NodeVersionPreview } from "@/api/client";
 import { Check, ChevronRight } from "@/components/ui/icons";
 import { VersionVisual } from "@/components/shared/MediaAssetVisual";
 import type { VersionKind } from "@/components/shared/workspaceContracts";
@@ -45,7 +45,7 @@ export interface MeasuredStripGeometry {
 }
 
 interface InlineTransitionCard {
-  version: NodeVersion;
+  version: NodeVersionPreview;
   selected: boolean;
   inStack: boolean;
   stackX: number;
@@ -110,28 +110,35 @@ export function buildInlineStackSnapshot(
   selectedVersionID: string,
   geometry: MeasuredStripGeometry,
   stackHovered = false,
+  stackVersions?: readonly NodeVersionPreview[],
 ): InlineStackSnapshot | null {
   if (!versions.length || geometry.stripWidth <= 0) return null;
 
-  const stackStart = Math.max(0, versions.length - 3);
-  const deepestDepth = versions.length - 1 - stackStart;
+  const targetStack = stackVersions?.length ? stackVersions.slice(-3) : versions.slice(-3);
+  const targetDepthByID = new Map<string, number>();
+  for (let index = 0; index < targetStack.length; index++) {
+    targetDepthByID.set(targetStack[index]!.id, targetStack.length - 1 - index);
+  }
+  const deepestDepth = targetStack.length - 1;
   const stepX = stackHovered ? STACK_HOVER_STEP_X : STACK_REST_STEP_X;
   const contentWidth = versions.length * THUMB_STRIDE_PX - THUMB_GAP_PX;
   const hasOverflow = contentWidth > geometry.clientWidth + 1;
   const scrollRight = STRIP_PADDING_PX + geometry.clientWidth;
-  const cards: InlineTransitionCard[] = [];
+  const offStackCards: InlineTransitionCard[] = [];
+  const stackCardByID = new Map<string, InlineTransitionCard>();
 
   for (let index = 0; index < versions.length; index++) {
     const version = versions[index]!;
     const leftInStrip = STRIP_PADDING_PX + index * THUMB_STRIDE_PX - geometry.scrollLeft;
     const rightInStrip = leftInStrip + STRIP_THUMB_WIDTH;
     const visible = rightInStrip > STRIP_PADDING_PX + 0.5 && leftInStrip < scrollRight - 0.5;
-    const inStack = index >= stackStart;
+    const targetDepth = targetDepthByID.get(version.id);
+    const inStack = targetDepth !== undefined;
     if (!inStack && !visible) continue;
 
-    const clampedDepth = Math.min(versions.length - 1 - index, deepestDepth);
+    const clampedDepth = targetDepth ?? deepestDepth;
     // 最左侧卡片与托盘左缘同频 0 延迟起步，避免展开期托盘超前拉出黑色空隙；右侧上层卡以极轻级联紧随
-    cards.push({
+    const card: InlineTransitionCard = {
       version,
       selected: version.id === selectedVersionID,
       inStack,
@@ -140,6 +147,30 @@ export function buildInlineStackSnapshot(
       stripX: -(geometry.stripWidth - (visible ? rightInStrip : scrollRight)),
       stripOpacity: visible ? 1 : 0,
       delaySec: (deepestDepth - clampedDepth) * 0.012,
+    };
+    if (inStack) stackCardByID.set(version.id, card);
+    else offStackCards.push(card);
+  }
+
+  // 按折叠目标底层到顶层顺序排列叠片卡，并为展开条尚未拉回的新版本补齐淡入卡，避免收起终点跳变
+  const cards = [...offStackCards];
+  for (let index = 0; index < targetStack.length; index++) {
+    const version = targetStack[index]!;
+    const existing = stackCardByID.get(version.id);
+    if (existing) {
+      cards.push(existing);
+      continue;
+    }
+    const depth = targetStack.length - 1 - index;
+    cards.push({
+      version,
+      selected: version.id === selectedVersionID,
+      inStack: true,
+      stackX: 0 - depth * stepX,
+      stackY: 0 - depth * STACK_STEP_Y,
+      stripX: -(geometry.stripWidth - scrollRight),
+      stripOpacity: 0,
+      delaySec: (deepestDepth - depth) * 0.012,
     });
   }
 
@@ -307,6 +338,7 @@ interface UseInlineVersionTransitionParams {
   kind: VersionKind;
   expanded: boolean;
   orderedVersions: NodeVersion[];
+  stackVersions?: readonly NodeVersionPreview[];
   selectedVersionID: string;
   toggle: () => void;
 }
@@ -314,7 +346,7 @@ interface UseInlineVersionTransitionParams {
 export function useInlineVersionTransition(
   params: UseInlineVersionTransitionParams,
 ): InlineVersionTransitionHandle {
-  const { stripRef, nodeID, expanded, orderedVersions, selectedVersionID } = params;
+  const { stripRef, nodeID, expanded, orderedVersions, stackVersions, selectedVersionID } = params;
   const reducedMotion = useReducedMotion() === true;
   const ctrlRef = useRef({
     seq: 0,
@@ -373,6 +405,7 @@ export function useInlineVersionTransition(
             selectedVersionID,
             ctrl.lastGeometry,
             ready && hovered,
+            stackVersions,
           )
         : null;
     if (!snapshot) {
@@ -391,7 +424,15 @@ export function useInlineVersionTransition(
       collapseHovered: !ready && hovered,
       snapshot,
     }));
-  }, [expanded, nodeID, orderedVersions, reducedMotion, selectedVersionID, stripRef]);
+  }, [
+    expanded,
+    nodeID,
+    orderedVersions,
+    reducedMotion,
+    selectedVersionID,
+    stackVersions,
+    stripRef,
+  ]);
 
   return {
     transitioning: flight !== null,

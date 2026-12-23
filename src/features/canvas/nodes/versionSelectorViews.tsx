@@ -784,18 +784,19 @@ export function FloatingVersionStack({
   deleteDialog,
 }: RenderFloatingVersionStackProps): React.JSX.Element {
   const { messages } = useLocale();
+  const stackVersions: readonly NodeVersionPreview[] =
+    versionPreviews !== undefined ? versionPreviews : orderedVersions;
   const transition = useInlineVersionTransition({
     stripRef: strip,
     nodeID,
     kind,
     expanded,
     orderedVersions,
+    stackVersions,
     selectedVersionID,
     toggle,
   });
   const hideRealStrip = transition.transitioning && expanded;
-  const stackVersions: readonly NodeVersionPreview[] =
-    versionPreviews !== undefined ? versionPreviews : orderedVersions;
   return (
     <div
       ref={root}

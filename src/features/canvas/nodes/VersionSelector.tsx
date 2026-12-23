@@ -191,17 +191,27 @@ interface LoadedVersionsCache {
 }
 
 function buildVersionPreviewSignature(previews: readonly NodeVersionPreview[] | undefined): string {
-  if (previews === undefined) return "unset";
-  return previews
-    .map((item) =>
-      [
-        item.id,
-        String(item.version_number),
-        item.media?.media_url ?? "",
-        item.media?.thumbnail_url ?? "",
-      ].join("\x1f"),
-    )
-    .join("\x1e");
+  if (previews === undefined) return "undefined";
+  return JSON.stringify(
+    previews.map((item) => [
+      item.id,
+      item.version_number,
+      item.media
+        ? [
+            item.media.media_url,
+            item.media.thumbnail_url ?? null,
+            item.media.name,
+            item.media.mime_type,
+            item.media.width,
+            item.media.height,
+            item.media.duration_ms,
+            item.media.fps,
+            item.media.size_bytes,
+            item.media.has_metadata,
+          ]
+        : null,
+    ]),
+  );
 }
 
 interface VersionSelectorProps {
@@ -256,7 +266,7 @@ export function VersionSelector({
     () => buildVersionPreviewSignature(versionPreviews),
     [versionPreviews],
   );
-  const versionKey = `${nodeID}\0${versionCount}\0${selectedVersionID}\0${previewSignature}`;
+  const versionKey = JSON.stringify([nodeID, versionCount, selectedVersionID, previewSignature]);
   const currentNodeIDRef = useRef(nodeID);
   const versionKeyRef = useRef(versionKey);
 

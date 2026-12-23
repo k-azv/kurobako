@@ -7,6 +7,7 @@ import { VersionVisual } from "@/components/shared/MediaAssetVisual";
 import { canvasStore, createCanvasStore } from "@/features/canvas/canvasStore";
 import { createCanvasVersionOperations } from "@/features/canvas/configOverwritePreview";
 import { VersionSelectorContext, type ExpandedVersionStoreState } from "@/features/canvas/contexts";
+import { buildInlineStackSnapshot } from "@/features/canvas/nodes/InlineVersionTransition";
 import { ImageNode } from "@/features/canvas/nodes/ImageNode";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
 import { VideoNode } from "@/features/canvas/nodes/VideoNode";
@@ -791,8 +792,16 @@ describe("version stack preview visual and sync", () => {
       </VersionSelectorContext>
     );
 
-    const p123 = [makePreview("v1", 1), makePreview("v2", 2), makePreview("v3", 3)];
-    const p234 = [makePreview("v2", 2), makePreview("v3", 3), makePreview("v4", 4)];
+    const p123 = [
+      makePreview("v1", 1, { thumbnail_url: VALID_GIF }),
+      makePreview("v2", 2, { thumbnail_url: VALID_PNG }),
+      makePreview("v3", 3, { thumbnail_url: VALID_GIF }),
+    ];
+    const p234 = [
+      makePreview("v2", 2, { thumbnail_url: VALID_PNG }),
+      makePreview("v3", 3, { thumbnail_url: VALID_GIF }),
+      makePreview("v4", 4, { thumbnail_url: "/thumb/v4-new.jpg" }),
+    ];
     const view = await render(renderNode(3, "v3", p123));
 
     // 悬停预取后点击展开，播放无黑边共享卡片展开过渡
@@ -813,13 +822,50 @@ describe("version stack preview visual and sync", () => {
     expect(callCount).toBe(2);
     expect(view.container.querySelectorAll("[data-version-id]")).toHaveLength(3);
 
-    // 刷新尚未返回时点击收起：收起过渡动画仍捕获 3 张卡片且无 border-canvas
+    // 刷新尚未返回时点击收起：快照对齐折叠目标 V2/V3/V4（V1 淡出、V4 从不可见显形）并与底层叠片一致且无 border-canvas
+    const snapshot = buildInlineStackSnapshot(
+      v123,
+      "v4",
+      { stripWidth: 180, scrollLeft: 0, clientWidth: 156 },
+      false,
+      p234,
+    )!;
+    expect(
+      snapshot.cards.map(({ version, inStack, stackX, stackY, stripOpacity }) => ({
+        id: version.id,
+        inStack,
+        stackX,
+        stackY,
+        stripOpacity,
+      })),
+    ).toEqual([
+      { id: "v1", inStack: false, stackX: -6, stackY: -4, stripOpacity: 1 },
+      { id: "v2", inStack: true, stackX: -6, stackY: -4, stripOpacity: 1 },
+      { id: "v3", inStack: true, stackX: -3, stackY: -2, stripOpacity: 1 },
+      { id: "v4", inStack: true, stackX: 0, stackY: 0, stripOpacity: 0 },
+    ]);
+
     await click(view.byTestID("version-collapse-node"));
     await flushMicrotasks(1);
     const stage = view.container.querySelector<HTMLElement>(".version-transition-stage");
     expect(stage?.dataset.transitionDirection).toBe("collapse");
     expect(stage?.querySelectorAll(".border-canvas")).toHaveLength(0);
-    expect(stage?.querySelectorAll(".origin-bottom-right")).toHaveLength(3);
+    const stageCards = Array.from(stage?.querySelectorAll<HTMLElement>(".origin-bottom-right") ?? []);
+    expect(stageCards).toHaveLength(4);
+    expect(stageCards.map((card) => card.querySelector(".font-mono")?.textContent)).toEqual([
+      "V1",
+      "V2",
+      "V3",
+      "V4",
+    ]);
+    expect(stageCards.map((card) => card.style.zIndex)).toEqual(["1", "2", "3", "4"]);
+    const triggerSrcs = Array.from(
+      view.byTestID("version-trigger-node").querySelectorAll<HTMLImageElement>(":scope > span.version-stack-card img"),
+    ).map((img) => img.getAttribute("src"));
+    expect(triggerSrcs).toEqual([VALID_PNG, VALID_GIF, "/thumb/v4-new.jpg"]);
+    expect(
+      stageCards.slice(1).map((card) => card.querySelector("img")?.getAttribute("src")),
+    ).toEqual(triggerSrcs);
 
     // 旧刷新返回后不应写入过期状态或触发额外请求
     await act(async () => refreshDeferred.resolve(v1234));

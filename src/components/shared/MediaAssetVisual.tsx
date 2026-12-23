@@ -101,6 +101,7 @@ export function VersionVisual({
 }): React.JSX.Element {
   const { messages } = useLocale();
   const [failedPoster, setFailedPoster] = useState<string | null>(null);
+  // 无 IntersectionObserver 环境无法收到相交回调，默认可见以避免缺封面或封面失败视频永久停留暗室空白占位；守卫测试见 tests/versionStackPreviewSync.test.tsx
   const [inView, setInView] = useState(() => typeof IntersectionObserver === "undefined");
   const fallbackRef = useRef<HTMLSpanElement>(null);
   const media = version.media;
@@ -116,6 +117,7 @@ export function VersionVisual({
     }
     const element = fallbackRef.current;
     if (!element) return;
+    // 缺封面或封面加载失败的视频仅在真正进入视口（rootMargin: "0px"）后挂载 <video>；移除门控会让超大画布首屏集中发起大量无封面视频元数据请求，守卫测试见 tests/versionStackPreviewSync.test.tsx
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry?.isIntersecting) {
