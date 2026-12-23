@@ -9,7 +9,7 @@ import subprocess
 import time
 from typing import Any
 
-from e2e import db, dom, media_fixtures, providers
+from e2e import batch_export_flow, db, dom, media_fixtures, providers
 from e2e.harness import (
     Automation,
     SuiteContext,
@@ -219,6 +219,8 @@ def _verify_image_flow(automation: Automation, project: str, fixtures: dict[str,
     assert len(dom.mygo_call(automation, "Assets.ListProjectAssets", project)) == before_assets
 
     empty_node = dom.add_node(automation, "image")
+    # 创建节点弹出层退场动画期间 .ui-popover 仍命中 hasBlockingOverlay()，须等卸载后再派发拖放
+    dom.wait_selector(automation, "[data-testid=add-image]", "create popover closed before local drop", absent=True)
     dom.dispatch_file_event(automation, drag_path, f'[data-id="{empty_node}"]')
     _wait_image(automation, empty_node, dw, dh)
     dom.canvas_key(automation, "z", control=True)
@@ -227,6 +229,7 @@ def _verify_image_flow(automation: Automation, project: str, fixtures: dict[str,
     wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===1;", "undo local drop removes empty node")
 
     uri_node = dom.add_node(automation, "image")
+    dom.wait_selector(automation, "[data-testid=add-image]", "create popover closed before uri drop", absent=True)
     _dispatch_uri_drop(automation, drag_path, f'[data-id="{uri_node}"]')
     _wait_image(automation, uri_node, dw, dh)
     dom.canvas_key(automation, "z", control=True)
@@ -395,9 +398,11 @@ def _verify_canvas_playback_and_hud_volume(
         wait_for(automation, "return document.activeElement?.classList.contains('ticket-canvas');", f"{kind} export canvas focus")
 
     # 单活跃播放仲裁 + 焦点自动暂停（.volume-control 豁免）
+    # webkit2gtk4.1-2.54.5 / gstreamer1-1.28.10 下已播放并暂停过的 <video> 置 loop=true 再播后调用 pause() 会永久死锁主线程；
+    # 夹具视频长 10s，改置 currentTime=0 避免循环触发该宿主缺陷（待 WebKitGTK 修复后恢复 loop=true）
     automation.eval(
         f"window.__players=[document.querySelector('[data-id=\"{audio_id}\"] audio'),document.querySelector('[data-id=\"{video_id}\"] video')];"
-        "window.__players.forEach(p=>{p.loop=true;});window.__players[1].muted=true;return true;"
+        "window.__players[0].loop=true;window.__players[1].currentTime=0;window.__players[1].muted=true;return true;"
     )
     _deselect(automation)
     dom.click(automation, f"[data-testid=video-play-{video_id}]")
@@ -813,6 +818,10 @@ def _run_first(ctx: SuiteContext, automation: Automation, _window: int, pid: int
     wait_for(automation, "const p=document.querySelector('[data-testid=hud-volume-popover]');return p&&parseFloat(getComputedStyle(p).opacity)>0.95;", "open hud volume")
     dom.drag_slider(automation, "[data-testid=hud-volume-slider]", 0.5, 0.7)
     wait_for(automation, "return document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='70%';", "persist 70%")
+    dom.flush_pending(automation)
+    batch_export_flow.verify_batch_export_flow(
+        automation, pid, temp_path, fixtures, deselect=_deselect, select_box=_select_box
+    )
     dom.flush_pending(automation)
     automation.menu("文件", "退出 Kurobako")
     return {"project": project, "image_node": image_node, "video_id": video_id, "primary_bytes": fixtures["images"]["primary"][0].read_bytes(), "media_dir": str(media_dir)}

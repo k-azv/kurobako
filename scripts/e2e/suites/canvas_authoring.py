@@ -881,7 +881,8 @@ def _verify_menus_and_selection(
             "return {dispatched:r.dispatchEvent(e),prevented:e.defaultPrevented};"
         )
         assert ev == {"dispatched": False, "prevented": True}, ev
-        _wait_menu(automation, "selection-context-menu", None)
+        _wait_menu(automation, "selection-context-menu", "selection-context-export")
+        assert automation.eval("return !document.querySelector('[data-testid=selection-context-export]').hasAttribute('data-disabled');")
         assert automation.eval("return document.querySelector('[data-testid=selection-context-delete]').textContent.trim();") == "删除 2 个节点"
         assert automation.eval("return document.querySelector('[data-testid=selection-context-delete]').hasAttribute('data-disabled');")
         _close_menu(automation, "selection-context-menu")
@@ -923,13 +924,13 @@ def _verify_menus_and_selection(
 
     # 多选成员的指针右键由多选菜单接管，且不改变当前选中集合
     context_menu(automation, f'[data-id="{source}"]')
-    _wait_menu(automation, "selection-context-menu", "selection-context-delete")
+    _wait_menu(automation, "selection-context-menu", "selection-context-export")
     assert not exists(automation, "[data-testid=node-context-menu]")
     assert automation.eval("return document.querySelectorAll('.react-flow__node.selected').length===2;")
     _close_menu(automation, "selection-context-menu")
 
     automation.eval("const c=document.querySelector('.ticket-canvas');c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true}));return true;")
-    _wait_menu(automation, "selection-context-menu", "selection-context-delete")
+    _wait_menu(automation, "selection-context-menu", "selection-context-export")
     assert automation.eval("return document.querySelector('[data-testid=selection-context-delete]').textContent.trim();") == "删除 2 个节点、1 条连线"
     before_edges = sorted(canvas_edges(automation))
     before_total = len(all_ids)
