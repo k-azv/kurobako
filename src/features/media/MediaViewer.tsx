@@ -763,7 +763,7 @@ function MediaViewerStage({
   return (
     <div
       ref={stage}
-      className="relative flex h-[min(68vh,600px)] min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-canvas p-0"
+      className="relative flex h-[min(68vh,600px)] min-h-[260px] flex-1 items-center justify-center overflow-hidden bg-canvas p-0"
       data-media-focus="inset-overlay"
       role="group"
       aria-label={messages.viewerStageAriaLabel()}

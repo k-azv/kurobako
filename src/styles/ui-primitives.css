@@ -1186,6 +1186,7 @@
     justify-items: center;
     gap: 8px;
     padding: 10px 0 11px;
+    background: var(--surface-media-overlay);
     transform: translateX(-50%) translateY(4px) scale(0.97);
     transform-origin: bottom center;
   }
