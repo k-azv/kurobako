@@ -275,7 +275,11 @@ export function computeResizedLayout(input: ComputeResizedLayoutInput): ResizedL
       MIN_TEXT_NODE_HEIGHT,
       MAX_TEXT_NODE_HEIGHT,
     );
-    if (!start.explicitHeight && Math.abs(nextHeight - start.height) < 0.5) {
+    if (
+      !start.explicitHeight &&
+      Math.abs(width - start.width) < 0.5 &&
+      Math.abs(nextHeight - start.height) < 0.5
+    ) {
       height = DEFAULT_TEXT_NODE_HEIGHT;
     } else {
       height = nextHeight;

@@ -179,6 +179,27 @@ describe("nodeGeometry", () => {
       media: null,
     });
     expect(tallAdaptiveShrunk).toEqual({ x: 10, y: 20, width: 224, height: 140 });
+
+    // 自适应文本 224×188 拖拽 ne 横向拉宽 +500px 且 dy 经历 0 -> 1 -> 0 时锁定显式高度，sw 角点保持锚定
+    const adaptiveCornerStart = { x: 10, y: 20, width: 224, height: 188, explicitHeight: false };
+    const anchorSwX = adaptiveCornerStart.x;
+    const anchorSwY = adaptiveCornerStart.y + adaptiveCornerStart.height;
+    const cornerFrames = [0, 1, 0].map((deltaFlowY) =>
+      computeResizedLayout({
+        start: adaptiveCornerStart,
+        handle: "ne",
+        deltaFlowX: 500,
+        deltaFlowY,
+        kind: "text",
+        media: null,
+      }),
+    );
+    expect(cornerFrames.map((frame) => frame.height)).toEqual([188, 187, 188]);
+    for (const frame of cornerFrames) {
+      expect(frame.width).toBe(724);
+      expect(frame.x).toBe(anchorSwX);
+      expect(frame.y + frame.height).toBe(anchorSwY);
+    }
   });
 
   test("computeResetNodeLayout preserves top-left and handles cross-type idempotency", () => {
