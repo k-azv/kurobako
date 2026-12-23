@@ -361,15 +361,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     ) {
       setMenu(null);
     }
-  }, [
-    batchExportRequest,
-    editing,
-    libraryOpen,
-    menu,
-    saveLibrarySource,
-    savePromptSource,
-    viewer,
-  ]);
+  }, [batchExportRequest, editing, libraryOpen, menu, saveLibrarySource, savePromptSource, viewer]);
 
   useEffect(() => {
     onCanvasReadStateChange(canvasReadState);

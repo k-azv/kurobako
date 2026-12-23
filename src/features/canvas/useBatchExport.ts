@@ -558,7 +558,15 @@ export function useBatchExport({
       submittedItems: requestItems,
       baseResult: null,
     });
-  }, [chooseTargetDirectory, choosingDirectory, dedupPlan, flushTextDrafts, loadPhase, phase, runExportJob]);
+  }, [
+    chooseTargetDirectory,
+    choosingDirectory,
+    dedupPlan,
+    flushTextDrafts,
+    loadPhase,
+    phase,
+    runExportJob,
+  ]);
 
   const cancelExport = useCallback(async () => {
     if (phase !== "running") return;
@@ -584,7 +592,9 @@ export function useBatchExport({
     return extractFailedRetryItems(submittedItemsRef.current, result);
   }, [result]);
 
-  const canRetryFailed = Boolean(result && (result.target_dir || targetDir) && retryItems.length > 0);
+  const canRetryFailed = Boolean(
+    result && (result.target_dir || targetDir) && retryItems.length > 0,
+  );
   const canRetryNewDirectory = Boolean(
     (fatalErrorCause && submittedItemsRef.current.length > 0) || retryItems.length > 0,
   );
