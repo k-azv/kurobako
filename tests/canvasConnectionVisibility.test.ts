@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Edge, EdgeChange } from "@xyflow/react";
+import { createStore } from "zustand/vanilla";
 import {
   collectFocusedNodeIDs,
   createIdleConnectionVisibilityState,
@@ -9,9 +10,16 @@ import {
   isHoverEnabled,
   projectCanvasEdges,
   resolveFocusedNodeIDs,
+  type ConnectionVisibilityStoreState,
   type RecentlyCreatedEdgeEntry,
   type RecentlyCreatedEdgeStage,
 } from "@/features/canvas/canvasConnectionVisibility";
+import {
+  createCanvasConnectionFeedbackController,
+  RECENTLY_CREATED_EDGE_FADE_MS,
+  RECENTLY_CREATED_EDGE_HOLD_MS,
+} from "@/features/canvas/canvasConnectionFeedback";
+import { installFakeClock } from "./helpers/fakeTimers";
 
 function recentEdge(stage: RecentlyCreatedEdgeStage): RecentlyCreatedEdgeEntry {
   return { stage };
@@ -408,5 +416,193 @@ describe("canvas connection visibility pure projection", () => {
     expect(
       filterInteractiveSelectedEdges(edges, "all", new Set()).map((edge) => edge.id),
     ).toEqual(["a->b", "c->d"]);
+  });
+});
+
+function createFeedbackHarness(
+  edges: Edge[],
+  options: { mode?: "all" | "focused" | "hidden"; reducedMotion?: boolean } = {},
+) {
+  const store = createStore<ConnectionVisibilityStoreState>(() => ({
+    ...createIdleConnectionVisibilityState(),
+    mode: options.mode ?? "hidden",
+  }));
+  const interactiveIDs = new Set<string>();
+  let reducedMotion = options.reducedMotion ?? false;
+  const controller = createCanvasConnectionFeedbackController({
+    store,
+    getEdges: () => edges,
+    isEdgeInteractive: (edge) => interactiveIDs.has(edge.id),
+    getReducedMotion: () => reducedMotion,
+  });
+  return {
+    store,
+    controller,
+    interactiveIDs,
+    setReducedMotion: (next: boolean) => {
+      reducedMotion = next;
+    },
+    setMode: (mode: "all" | "focused" | "hidden") => store.setState({ mode }),
+  };
+}
+
+function recentStages(
+  store: ReturnType<typeof createFeedbackHarness>["store"],
+): Record<string, RecentlyCreatedEdgeStage> {
+  return Object.fromEntries(
+    Array.from(store.getState().recentlyCreatedEdges.entries()).map(([id, entry]) => [
+      id,
+      entry.stage,
+    ]),
+  );
+}
+
+describe("canvas connection feedback reveal lifecycle", () => {
+  test("reveal holds 1200ms, fades 150ms, refreshes repeated edges, and skips missing or interactive edges", async () => {
+    const clock = installFakeClock(150);
+    const edges = [
+      makeEdge({ id: "a->b", source: "a", target: "b" }),
+      makeEdge({ id: "c->d", source: "c", target: "d" }),
+    ];
+    const { store, controller, interactiveIDs } = createFeedbackHarness(edges);
+    interactiveIDs.add("a->b");
+    controller.revealCreatedEdges(["a", "c", "missing", "a"], "b");
+    expect(recentStages(store)).toEqual({});
+    controller.revealCreatedEdges(["a"], "b");
+    expect(recentStages(store)).toEqual({});
+    interactiveIDs.clear();
+    controller.revealCreatedEdges(["a", "missing", "a"], "b");
+    expect(recentStages(store)).toEqual({ "a->b": "holding" });
+    await clock.advance(600);
+    controller.revealCreatedEdges(["a"], "b");
+    await clock.advance(600);
+    expect(recentStages(store)).toEqual({ "a->b": "holding" });
+    await clock.advance(RECENTLY_CREATED_EDGE_HOLD_MS - 601);
+    expect(recentStages(store)).toEqual({ "a->b": "holding" });
+    await clock.advance(1);
+    expect(recentStages(store)).toEqual({ "a->b": "fading" });
+    await clock.advance(RECENTLY_CREATED_EDGE_FADE_MS - 1);
+    expect(recentStages(store)).toEqual({ "a->b": "fading" });
+    await clock.advance(1);
+    expect(recentStages(store)).toEqual({});
+  });
+
+  test("multi-edge timers stay independent and repeated reveal restarts only the target edge", async () => {
+    const clock = installFakeClock(150);
+    const edges = [
+      makeEdge({ id: "a->x", source: "a", target: "x" }),
+      makeEdge({ id: "c->x", source: "c", target: "x" }),
+    ];
+    const { store, controller } = createFeedbackHarness(edges);
+    controller.revealCreatedEdges(["a", "c"], "x");
+    expect(recentStages(store)).toEqual({ "a->x": "holding", "c->x": "holding" });
+    await clock.advance(600);
+    controller.revealCreatedEdges(["c"], "x");
+    await clock.advance(600);
+    expect(recentStages(store)).toEqual({ "a->x": "fading", "c->x": "holding" });
+    await clock.advance(150);
+    expect(recentStages(store)).toEqual({ "c->x": "holding" });
+    await clock.advance(450);
+    expect(recentStages(store)).toEqual({ "c->x": "fading" });
+    await clock.advance(150);
+    expect(recentStages(store)).toEqual({});
+  });
+
+  test("reduced motion keeps the full 1200ms hold and removes the edge without a fading stage", async () => {
+    const clock = installFakeClock(150);
+    const edges = [makeEdge({ id: "a->b", source: "a", target: "b" })];
+    const { store, controller, setReducedMotion } = createFeedbackHarness(edges);
+    controller.revealCreatedEdges(["a"], "b");
+    await clock.advance(600);
+    setReducedMotion(true);
+    await clock.advance(599);
+    expect(recentStages(store)).toEqual({ "a->b": "holding" });
+    await clock.advance(1);
+    expect(recentStages(store)).toEqual({});
+    const stages: RecentlyCreatedEdgeStage[] = [];
+    const unsubscribe = store.subscribe((state) => {
+      const entry = state.recentlyCreatedEdges.get("a->b");
+      if (entry) stages.push(entry.stage);
+    });
+    controller.revealCreatedEdges(["a"], "b");
+    await clock.advance(1200);
+    unsubscribe();
+    expect(stages).toEqual(["holding"]);
+    expect(recentStages(store)).toEqual({});
+  });
+
+  test("active drag keeps an edge visible as read-only feedback after its fading timer expires", async () => {
+    const clock = installFakeClock(150);
+    const edge = makeEdge({ id: "a->b", source: "a", target: "b" });
+    const { store, controller, setMode } = createFeedbackHarness([edge]);
+    controller.revealCreatedEdges(["a"], "b");
+    await clock.advance(1200);
+    expect(recentStages(store)).toEqual({ "a->b": "fading" });
+    store.setState({ activeDrag: new Set(["a"]) });
+    const duringDrag = projectCanvasEdges([edge], {
+      mode: "hidden",
+      focusedNodeIDs: new Set(),
+      activeDrag: store.getState().activeDrag,
+      recentlyCreatedEdges: store.getState().recentlyCreatedEdges,
+    });
+    expect(duringDrag[0]).toMatchObject({
+      hidden: false,
+      selectable: false,
+      focusable: false,
+    });
+    expect(classesOf(duringDrag[0]!)).toEqual(["is-connection-feedback"]);
+    await clock.advance(150);
+    expect(recentStages(store)).toEqual({});
+    const afterFade = projectCanvasEdges([edge], {
+      mode: "hidden",
+      focusedNodeIDs: new Set(),
+      activeDrag: store.getState().activeDrag,
+      recentlyCreatedEdges: store.getState().recentlyCreatedEdges,
+    });
+    expect(afterFade[0]).toMatchObject({ hidden: false, selectable: false, focusable: false });
+    expect(classesOf(afterFade[0]!)).toEqual(["is-connection-feedback"]);
+    store.setState({ activeDrag: null });
+    const afterCancel = projectCanvasEdges([edge], {
+      mode: "hidden",
+      focusedNodeIDs: new Set(),
+      activeDrag: store.getState().activeDrag,
+      recentlyCreatedEdges: store.getState().recentlyCreatedEdges,
+    });
+    expect(afterCancel[0]).toMatchObject({
+      hidden: true,
+      selectable: false,
+      focusable: false,
+    });
+    setMode("focused");
+    const normal = projectCanvasEdges([edge], {
+      mode: "focused",
+      focusedNodeIDs: new Set(["a"]),
+    });
+    expect(normal[0]).toBe(edge);
+  });
+
+  test("prune removes deleted or normally visible edges, cancels timers, and clear removes everything", async () => {
+    const clock = installFakeClock(150);
+    const edges = [
+      makeEdge({ id: "a->b", source: "a", target: "b" }),
+      makeEdge({ id: "c->d", source: "c", target: "d" }),
+    ];
+    const { store, controller, interactiveIDs } = createFeedbackHarness(edges);
+    controller.revealCreatedEdges(["a"], "b");
+    controller.revealCreatedEdges(["c"], "d");
+    expect(recentStages(store)).toEqual({ "a->b": "holding", "c->d": "holding" });
+    interactiveIDs.add("a->b");
+    controller.pruneRecentlyCreatedEdges(edges);
+    expect(recentStages(store)).toEqual({ "c->d": "holding" });
+    await clock.advance(600);
+    controller.pruneRecentlyCreatedEdges(edges.filter((edge) => edge.id !== "c->d"));
+    expect(recentStages(store)).toEqual({});
+    await clock.advance(2000);
+    expect(recentStages(store)).toEqual({});
+    controller.revealCreatedEdges(["a"], "b");
+    controller.clearRecentlyCreatedEdges();
+    expect(recentStages(store)).toEqual({});
+    await clock.advance(2000);
+    expect(recentStages(store)).toEqual({});
   });
 });

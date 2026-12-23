@@ -15,6 +15,7 @@ import {
   Background,
   ReactFlow,
   SelectionMode,
+  useStoreApi,
   type Connection,
   type ConnectionLineComponentProps,
   type Edge,
@@ -330,6 +331,64 @@ interface CanvasFlowSurfaceProps extends CanvasSurfaceProps {
   selectOnlyNode: (nodeID: string) => void;
 }
 
+interface ConnectionDragCancelControllerProps {
+  drag: RefObject<ConnectionDragState | null>;
+  toolMode: CanvasToolMode;
+  endDrag: () => void;
+}
+
+function ConnectionDragCancelController({
+  drag,
+  toolMode,
+  endDrag,
+}: ConnectionDragCancelControllerProps): null {
+  const store = useStoreApi();
+
+  const cancelActiveConnection = useCallback(() => {
+    const active = drag.current;
+    if (!active || active.cancelled) return;
+    active.cancelled = true;
+    endDrag();
+    const { cancelConnection, domNode } = store.getState();
+    cancelConnection();
+    // React Flow 12 ends edge auto-pan and removes drag listeners on mouseup.
+    // The cancelled flag prevents its onConnect and onConnectEnd from committing.
+    domNode?.getRootNode().dispatchEvent(new MouseEvent("mouseup"));
+  }, [drag, endDrag, store]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const active = drag.current;
+      if (!active || active.cancelled) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelActiveConnection();
+    };
+    const onBlur = () => {
+      const active = drag.current;
+      if (!active || active.cancelled) return;
+      cancelActiveConnection();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onBlur);
+      // StrictMode 首轮挂载清理没有活跃拖线；仅真实卸载时终止拖线
+      if (drag.current && !drag.current.cancelled) cancelActiveConnection();
+    };
+  }, [cancelActiveConnection, drag]);
+
+  useEffect(() => {
+    if (toolMode !== "select" && drag.current && !drag.current.cancelled) {
+      cancelActiveConnection();
+    }
+  }, [cancelActiveConnection, drag, toolMode]);
+
+  return null;
+}
+
 function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const inputRef = useRef(input);
   inputRef.current = input;
@@ -337,6 +396,8 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const visibilityStore = visibilityContext.store;
   const visibilityStoreRef = useRef(visibilityStore);
   visibilityStoreRef.current = visibilityStore;
+  const beginDragRef = useRef(visibilityContext.beginDrag);
+  beginDragRef.current = visibilityContext.beginDrag;
   const visibilityMode = useStore(visibilityStore, (state) => state.mode);
   const activeDrag = useStore(visibilityStore, (state) => state.activeDrag);
   const recentlyCreatedEdges = useStore(visibilityStore, (state) => state.recentlyCreatedEdges);
@@ -414,10 +475,14 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       isValidConnection: (connection: Connection | Edge) =>
         connectionAllowed(connection, inputRef.current.edgesRef.current),
       onConnectStart: (_event: MouseEvent | TouchEvent, params: OnConnectStartParams) => {
-        inputRef.current.connectionDrag.current =
-          params.nodeId && (params.handleType === "source" || params.handleType === "target")
-            ? { nodeID: params.nodeId, handleType: params.handleType, cancelled: false }
-            : null;
+        const nodeID = params.nodeId;
+        const handleType = params.handleType;
+        if (nodeID && (handleType === "source" || handleType === "target")) {
+          inputRef.current.connectionDrag.current = { nodeID, handleType, cancelled: false };
+          beginDragRef.current([nodeID]);
+          return;
+        }
+        inputRef.current.connectionDrag.current = null;
       },
       onConnect: (connection: Connection) => {
         if (inputRef.current.connectionDrag.current) return;
@@ -579,6 +644,11 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       className="flow-canvas"
       data-testid="flow-canvas"
     >
+      <ConnectionDragCancelController
+        drag={input.connectionDrag}
+        toolMode={input.toolMode}
+        endDrag={visibilityContext.endDrag}
+      />
       <Background gap={24} color="var(--canvas-dot)" bgColor="var(--surface-canvas)" />
       <MultiSelectionFrame
         nodes={input.nodes}

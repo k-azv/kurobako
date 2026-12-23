@@ -70,6 +70,7 @@ import {
   useCanvasInteractions,
   type TextEditingSession,
 } from "./canvasAssetActions";
+import { netAggregateSourceIDs } from "./aggregateSources";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
 import { decideCanvasCaptureShortcut, decideCanvasToolShortcut } from "./canvasShortcuts";
@@ -629,18 +630,31 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     });
   }, [dismissNodeLengthHint, projectID, queue, reloadCanvas, showNotice]);
 
+  const connectionVisibility = useCanvasConnectionVisibility({
+    projectID,
+    canvas,
+    onClearSelectedEdges: () => canvasStore.getState().clearSelectedEdges(),
+    focusContextRef,
+    getExpandedVersionNodeID,
+    getReducedMotion: () => reducedMotion,
+  });
+
   const commitAggregateReferences = useCallback(
     async (sourceIDs: string[], targetID: string): Promise<void> => {
       await run(async () => {
+        // 延迟刷新期间可能有重复或部分重叠的批量提交，队列内按最新边集合复算净增
+        const netIDs = netAggregateSourceIDs(sourceIDs, canvasStore.getState().edges, targetID);
+        if (netIDs.length === 0) return;
         // 先排空 IME 组合与目标节点未提交配置，避免迟到的配置保存覆盖刚写入的连线
         promptEditorFlushRef.current?.();
         textEditorRef.current?.flushPendingComposition();
         await flushEntityWriter(targetID);
-        await enqueueEntityWrite(targetID, () => api.nodes.addNodeReferences(sourceIDs, targetID));
+        await enqueueEntityWrite(targetID, () => api.nodes.addNodeReferences(netIDs, targetID));
         await reloadCanvas(targetID);
+        connectionVisibility.revealCreatedEdges(netIDs, targetID);
       });
     },
-    [reloadCanvas, run],
+    [connectionVisibility.revealCreatedEdges, reloadCanvas, run],
   );
 
   const configOverwriteUi = useConfigOverwriteUi({
@@ -726,15 +740,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     nodes,
     centerAndSelectNode,
     handoffFocusToNodeCard,
-  });
-
-  const clearSelectedEdges = useCallback(() => canvasStore.getState().clearSelectedEdges(), []);
-  const connectionVisibility = useCanvasConnectionVisibility({
-    projectID,
-    canvas,
-    onClearSelectedEdges: clearSelectedEdges,
-    focusContextRef,
-    getExpandedVersionNodeID,
   });
 
   useEffect(() => {
@@ -944,6 +949,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     edgesRef,
     isEdgeInteractive: connectionVisibility.isEdgeInteractive,
     connectionDrag,
+    endDrag: connectionVisibility.context.endDrag,
+    revealCreatedEdges: connectionVisibility.revealCreatedEdges,
     exportCoordinator: mediaExport.controller,
     fileDialogOpen: fileDialogOpenRef,
   });

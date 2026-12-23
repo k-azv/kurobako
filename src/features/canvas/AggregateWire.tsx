@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -24,6 +25,7 @@ import {
   resolveAggregateDrop,
   type AggregateDrop,
 } from "./CanvasConnection";
+import { CanvasConnectionVisibilityContext } from "./contexts";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
 interface AggregateFrameRect {
@@ -81,6 +83,7 @@ function handleCenter(handle: HTMLElement): { clientX: number; clientY: number }
 
 export function AggregateWire(props: AggregateWireProps): ReactElement | null {
   const { messages } = useLocale();
+  const { beginDrag, endDrag } = useContext(CanvasConnectionVisibilityContext);
   const viewport = useViewport();
   const store = useStoreApi();
   const flow = useReactFlow<CanvasFlowNode>();
@@ -99,7 +102,8 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
     latest.current.activeRef.current = false;
     clearConnectionHighlight(highlight.current);
     setActiveDrag(null);
-  }, []);
+    endDrag();
+  }, [endDrag]);
 
   useEffect(() => {
     if (!dragging) return;
@@ -144,16 +148,21 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
       event.stopPropagation();
       cleanup();
     };
+    const blur = (): void => {
+      cleanup();
+    };
 
     window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", finish, true);
     window.addEventListener("pointercancel", cancel, true);
     window.addEventListener("lostpointercapture", cancel, true);
+    window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", finish, true);
       window.removeEventListener("pointercancel", cancel, true);
       window.removeEventListener("lostpointercapture", cancel, true);
+      window.removeEventListener("blur", blur);
     };
   }, [cleanup, dragging, store]);
 
@@ -178,8 +187,9 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
       drag.current = null;
       latest.current.activeRef.current = false;
       clearConnectionHighlight(highlight.current);
+      endDrag();
     },
-    [],
+    [endDrag],
   );
 
   useEffect(() => {
@@ -297,6 +307,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
       pointer,
     };
     props.activeRef.current = true;
+    beginDrag(memberIDs);
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setActiveDrag({ memberIDs, pointer });
   };

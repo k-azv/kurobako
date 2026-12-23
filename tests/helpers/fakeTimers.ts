@@ -12,6 +12,7 @@ interface PendingTimer {
 
 export interface FakeClock {
   advance: (ms: number) => Promise<void>;
+  pendingCount: () => number;
   restore: () => void;
 }
 
@@ -70,6 +71,7 @@ export function installFakeClock(minDelayMs = DEFAULT_INTERCEPT_MIN_DELAY_MS): F
       });
       await flushMicrotasks(1);
     },
+    pendingCount: () => pending.size,
     restore,
   };
 }
