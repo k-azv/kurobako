@@ -658,6 +658,19 @@ func (service *Service) RemoveNodeReferencesCaptured(ctx context.Context, source
 }
 
 func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, removedRef DeletedReferenceSnapshot, removed bool, err error) {
+	return service.removeNodeReferenceCaptured(ctx, sourceID, targetID, "")
+}
+
+// 外部重建同向连线会分配新槽位身份，撤销重做按期望 SlotID 校验避免误删后续新连线
+func (service *Service) RemoveNodeReferenceCapturedIfSlotMatches(
+	ctx context.Context, sourceID, targetID, expectedSlotID string,
+) (projectID string, removedRef DeletedReferenceSnapshot, removed bool, err error) {
+	return service.removeNodeReferenceCaptured(ctx, sourceID, targetID, expectedSlotID)
+}
+
+func (service *Service) removeNodeReferenceCaptured(
+	ctx context.Context, sourceID, targetID, expectedSlotID string,
+) (projectID string, removedRef DeletedReferenceSnapshot, removed bool, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx, "SELECT 1 FROM node_references WHERE source_node_id=? AND target_node_id=?", sourceID, targetID)
 		if err != nil {
@@ -685,6 +698,9 @@ func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceI
 			filtered := make([]ReferenceSlot, 0, len(config.References))
 			for idx, slot := range config.References {
 				if slot.Kind == "node_reference" && slot.SourceNodeID == sourceID {
+					if expectedSlotID != "" && slot.ID != expectedSlotID {
+						return nil
+					}
 					if slot.Role != "" {
 						role = slot.Role
 					}

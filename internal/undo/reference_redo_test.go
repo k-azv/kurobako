@@ -262,6 +262,71 @@ func TestRedoRemoveReferenceRoundTripAndSkipsChangedEdges(t *testing.T) {
 	}
 }
 
+func TestRedoRemoveReferenceSkipsSlotIdentityMismatch(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	ctx := f.ctx
+	proj := f.createProject(t, "移除连线重做槽位身份")
+	src, err := f.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := f.projects.CreateCanvasNode(ctx, proj.ID, "image", 120, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	original := wireSlotsOf(t, f, dst.Node.ID)
+	if len(original) != 1 || original[0].ID == "" {
+		t.Fatalf("original wire slots = %#v", original)
+	}
+	if err := f.undo.RemoveNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	undone, err := f.undo.Undo(ctx, proj.ID)
+	if err != nil || !undone.Applied || undone.Kind != undo.KindRemoveReference ||
+		undone.TargetNodeID != dst.Node.ID || undone.NoticeCode != "" ||
+		undone.State.NextRedoKind != undo.KindRemoveReference {
+		t.Fatalf("undo remove reference = %#v, err=%v", undone, err)
+	}
+	restored := wireSlotsOf(t, f, dst.Node.ID)
+	if len(restored) != 1 || restored[0].ID != original[0].ID {
+		t.Fatalf("restored wire slots = %#v, want %#v", restored, original)
+	}
+
+	if err := f.nodes.RemoveNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt := wireSlotsOf(t, f, dst.Node.ID)
+	if len(rebuilt) != 1 || rebuilt[0].ID == "" || rebuilt[0].ID == original[0].ID {
+		t.Fatalf("rebuilt wire slots = %#v, want new slot id != %q", rebuilt, original[0].ID)
+	}
+	revisionBefore := configRevision(t, f, dst.Node.ID)
+	skipped, err := f.undo.Redo(ctx, proj.ID)
+	if err != nil || skipped.Applied || skipped.Kind != undo.KindRemoveReference ||
+		skipped.NoticeCode != undo.NoticeReferenceChangedSkipped ||
+		skipped.TargetNodeID != dst.Node.ID || skipped.OpensConfig ||
+		skipped.State.CanRedo || skipped.State.RedoDepth != 0 {
+		t.Fatalf("redo remove reference with rebuilt slot = %#v, err=%v", skipped, err)
+	}
+	if revision := configRevision(t, f, dst.Node.ID); revision != revisionBefore {
+		t.Fatalf("skipped remove redo bumped revision to %d, want %d", revision, revisionBefore)
+	}
+	kept := wireSlotsOf(t, f, dst.Node.ID)
+	if len(kept) != 1 || kept[0].ID != rebuilt[0].ID {
+		t.Fatalf("wire slots after skipped remove redo = %#v, want %#v", kept, rebuilt)
+	}
+	detail, err := f.nodes.GetNode(ctx, dst.Node.ID)
+	if err != nil || len(detail.NodeReferences) != 1 || detail.NodeReferences[0].SourceNodeID != src.Node.ID {
+		t.Fatalf("node references after skipped remove redo = %#v, err=%v", detail.NodeReferences, err)
+	}
+}
+
 func TestRedoAddReferencesRoundTripKeepsOrderAndPartialRestore(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)

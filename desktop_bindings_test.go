@@ -660,7 +660,7 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 		t.Fatalf("canvas after undoAPI.Undo = %#v", canvas)
 	}
 
-	// 5. Undo.Redo 与扩展 StackState 字段经绑定暴露：移动节点撤销后可重做，跳过与空栈结构化返回
+	// 4. Undo.Redo 与扩展 StackState 字段经绑定暴露：移动节点撤销后可重做，跳过与空栈结构化返回
 	moveProj := must(projAPI.CreateProject(ctx, "重做绑定"))(t)
 	moveNode := must(services.Projects.CreateCanvasNode(ctx, moveProj.ID, "image", 10, 20))(t)
 	mustOK(t, projAPI.UpdateNodePositions(ctx, moveProj.ID, []project.Position{
@@ -711,7 +711,7 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 		t.Fatalf("Undo empty project error = %v", missingUndoErr)
 	}
 
-	// 4. 绑定层错误统一编码为结构化 kurobako_err: 协议载荷
+	// 5. 绑定层错误统一编码为结构化 kurobako_err: 协议载荷
 	_, missingErr := nodeAPI.GetNode(ctx, "missing-node")
 	if missingErr == nil || !strings.HasPrefix(missingErr.Error(), platform.AppErrorPrefix) {
 		t.Fatalf("binding error = %v", missingErr)

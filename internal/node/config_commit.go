@@ -46,7 +46,6 @@ func PromptSlotSourceFor(slot ReferenceSlot) PromptSlotSource {
 	return PromptSlotSource{Kind: slot.Kind, AssetID: slot.AssetID}
 }
 
-// ExtractPromptSlotSources 提取提示词引用槽位在给定配置快照中的期望来源
 func ExtractPromptSlotSources(prompt []generation.PromptToken, references []ReferenceSlot) map[string]PromptSlotSource {
 	referenced := make(map[string]bool, len(prompt))
 	for _, token := range generation.NormalizePromptTokens(prompt) {
@@ -66,7 +65,7 @@ func ExtractPromptSlotSources(prompt []generation.PromptToken, references []Refe
 	return sources
 }
 
-// guardPromptSlotSources 返回待恢复提示词是否引用了最终 References 中来源已变的槽位；来源缺失视为不一致
+// guardPromptSlotSources 仅当待恢复提示词引用的槽位仍存在于最终 References 且来源与期望不符（含期望未记录该槽位来源）时判冲突，槽位不存在时放行保留断链引用
 func guardPromptSlotSources(prompt []generation.PromptToken, references []ReferenceSlot, expected map[string]PromptSlotSource) bool {
 	if len(prompt) == 0 {
 		return false

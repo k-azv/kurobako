@@ -67,6 +67,74 @@ func TestRedoDeleteSelectionRoundTripWithExistingVersions(t *testing.T) {
 	}
 }
 
+func TestRedoDeleteSelectionRebindsTextBaselineAfterCoW(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "删除重做-写时复制基线重绑定")
+	created, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	textID := created.Node.ID
+	if _, err := f.undo.UpdateTextNodeBody(f.ctx, textID, "初稿"); err != nil {
+		t.Fatal(err)
+	}
+	secondDraft, err := f.undo.UpdateTextNodeBody(f.ctx, textID, "二稿")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedAssetID := secondDraft.CurrentAssetID
+	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{textID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	undoneDelete, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !undoneDelete.Applied || undoneDelete.Kind != undo.KindDeleteSelection ||
+		undoneDelete.TargetNodeID != textID || undoneDelete.OpensConfig || undoneDelete.NoticeCode != "" {
+		t.Fatalf("undo delete text = %#v, err=%v", undoneDelete, err)
+	}
+	restored, err := f.nodes.GetNode(f.ctx, textID)
+	if err != nil || restored.CurrentAssetID != sharedAssetID || restored.TextBody != "二稿" {
+		t.Fatalf("restored text node = %#v, err=%v", restored, err)
+	}
+
+	other, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.SetNodeContent(f.ctx, other.ID, sharedAssetID); err != nil {
+		t.Fatal(err)
+	}
+	undoneDraft, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !undoneDraft.Applied || undoneDraft.Kind != undo.KindTextBody || undoneDraft.TargetNodeID != textID {
+		t.Fatalf("undo second draft = %#v, err=%v", undoneDraft, err)
+	}
+	forked, err := f.nodes.GetNode(f.ctx, textID)
+	if err != nil || forked.CurrentAssetID == sharedAssetID || forked.TextBody != "初稿" {
+		t.Fatalf("forked text node after copy-on-write undo = %#v, err=%v", forked, err)
+	}
+
+	redoneDraft, err := f.undo.Redo(f.ctx, proj.ID)
+	if err != nil || !redoneDraft.Applied || redoneDraft.Kind != undo.KindTextBody || redoneDraft.TargetNodeID != textID {
+		t.Fatalf("redo second draft = %#v, err=%v", redoneDraft, err)
+	}
+	redoneDraftNode, err := f.nodes.GetNode(f.ctx, textID)
+	if err != nil || redoneDraftNode.CurrentAssetID != forked.CurrentAssetID || redoneDraftNode.TextBody != "二稿" {
+		t.Fatalf("text node after redo second draft = %#v, err=%v", redoneDraftNode, err)
+	}
+	redoneDelete, err := f.undo.Redo(f.ctx, proj.ID)
+	if err != nil || !redoneDelete.Applied || redoneDelete.Kind != undo.KindDeleteSelection ||
+		redoneDelete.NoticeCode != "" || redoneDelete.OpensConfig {
+		t.Fatalf("redo delete selection after copy-on-write = %#v, err=%v", redoneDelete, err)
+	}
+	if _, err := f.nodes.GetNode(f.ctx, textID); err == nil {
+		t.Fatal("text node survived redo delete selection after copy-on-write")
+	}
+	shared, err := f.nodes.GetNode(f.ctx, other.ID)
+	if err != nil || shared.CurrentAssetID != sharedAssetID || shared.TextBody != "二稿" {
+		t.Fatalf("shared original asset node = %#v, err=%v", shared, err)
+	}
+}
+
 func TestRedoDeleteSelectionSkipsBatchOnNewOutputs(t *testing.T) {
 	t.Parallel()
 

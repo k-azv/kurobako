@@ -99,7 +99,7 @@ type command interface {
 	apply(ctx context.Context, service *Service) (applyOutcome, error)
 }
 
-// optional command capability consumed by undo settlement when a text restore forks a new exclusive asset
+// 文本恢复分叉出新的独占素材时由撤销结算调用的可选命令能力
 type textAssetRebindable interface {
 	rebindTextAsset(rebind textAssetRebind) command
 }
@@ -345,44 +345,14 @@ func (service *Service) ClearProject(_ context.Context, projectID string) error 
 }
 
 func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult, error) {
-	if projectID == "" {
-		return UndoResult{}, platform.NewAppError("project_id_required", nil)
-	}
-	stack, epoch, unlock := service.acquireProjectLock(projectID, false)
-	if stack == nil {
-		return UndoResult{State: StackState{ProjectID: projectID}}, nil
-	}
-	stackChanged := false
-	defer func() {
-		if stackChanged {
-			service.publishUndoChanged(projectID)
-		}
-	}()
-	defer unlock()
-
-	service.mu.Lock()
-	var (
-		entry stackEntry
-		found bool
-	)
-	if service.stacks[projectID] == stack && stack.epoch == epoch && len(stack.entries) > 0 {
-		entry = stack.entries[len(stack.entries)-1]
-		found = true
-	}
-	service.mu.Unlock()
-	if !found {
-		service.mu.Lock()
-		state := service.stateLocked(projectID)
-		service.mu.Unlock()
-		return UndoResult{State: state}, nil
-	}
-
-	result, changed, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, directionUndo, entry)
-	stackChanged = changed
-	return result, err
+	return service.applyTop(ctx, projectID, directionUndo)
 }
 
 func (service *Service) Redo(ctx context.Context, projectID string) (UndoResult, error) {
+	return service.applyTop(ctx, projectID, directionRedo)
+}
+
+func (service *Service) applyTop(ctx context.Context, projectID string, direction historyDirection) (UndoResult, error) {
 	if projectID == "" {
 		return UndoResult{}, platform.NewAppError("project_id_required", nil)
 	}
@@ -403,8 +373,12 @@ func (service *Service) Redo(ctx context.Context, projectID string) (UndoResult,
 		entry stackEntry
 		found bool
 	)
-	if service.stacks[projectID] == stack && stack.epoch == epoch && len(stack.redoEntries) > 0 {
-		entry = stack.redoEntries[len(stack.redoEntries)-1]
+	source := &stack.entries
+	if direction == directionRedo {
+		source = &stack.redoEntries
+	}
+	if service.stacks[projectID] == stack && stack.epoch == epoch && len(*source) > 0 {
+		entry = (*source)[len(*source)-1]
 		found = true
 	}
 	service.mu.Unlock()
@@ -415,7 +389,7 @@ func (service *Service) Redo(ctx context.Context, projectID string) (UndoResult,
 		return UndoResult{State: state}, nil
 	}
 
-	result, changed, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, directionRedo, entry)
+	result, changed, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, direction, entry)
 	stackChanged = changed
 	return result, err
 }

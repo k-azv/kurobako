@@ -148,7 +148,6 @@ def assert_layout_event(automation: Automation, project_id: str, node_id: str) -
     return revision
 
 
-
 def _centered_on_node_script(node_id: str, tolerance: float) -> str:
     return (
         f"const n=document.querySelector('.react-flow__node[data-id=\"{node_id}\"]')?.getBoundingClientRect(),"

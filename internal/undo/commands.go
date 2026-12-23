@@ -132,6 +132,24 @@ func (cmd redoDeleteSelectionCommand) apply(ctx context.Context, service *Servic
 	}, nil
 }
 
+func (cmd redoDeleteSelectionCommand) rebindTextAsset(rebind textAssetRebind) command {
+	baselines := slices.Clone(cmd.request.Baselines)
+	matched := false
+	for index, baseline := range baselines {
+		if baseline.NodeID == rebind.nodeID &&
+			baseline.CurrentAssetID == rebind.oldAssetID &&
+			baseline.SelectedVersionID == "" {
+			baselines[index].CurrentAssetID = rebind.newAssetID
+			matched = true
+		}
+	}
+	if !matched {
+		return cmd
+	}
+	cmd.request.Baselines = baselines
+	return cmd
+}
+
 func restoreNodesOutcome(result node.RestoreNodesResult) applyOutcome {
 	target := ""
 	if len(result.RestoredNodeIDs) > 0 {
@@ -232,7 +250,9 @@ type removeReferenceCommand struct {
 
 func (cmd removeReferenceCommand) kind() string { return cmd.opKind }
 func (cmd removeReferenceCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	_, removedRef, removed, err := service.nodes.RemoveNodeReferenceCaptured(ctx, cmd.ref.SourceNodeID, cmd.ref.TargetNodeID)
+	_, removedRef, removed, err := service.nodes.RemoveNodeReferenceCapturedIfSlotMatches(
+		ctx, cmd.ref.SourceNodeID, cmd.ref.TargetNodeID, cmd.ref.SlotID,
+	)
 	if err != nil {
 		return applyOutcome{}, err
 	}
@@ -348,25 +368,22 @@ func (cmd textBodyCommand) apply(ctx context.Context, service *Service) (applyOu
 		return applyOutcome{}, err
 	}
 	inverseRestore := textBodyRestoreFromSnapshots(before, after)
-	outcome := applyOutcome{
-		applied:      true,
-		targetNodeID: cmd.nodeID,
-		inverse: textBodyCommand{
-			nodeID:  cmd.nodeID,
-			restore: inverseRestore,
-		},
-	}
+	var rebind *textAssetRebind
 	if cowForked {
 		inverseRestore.PrevAssetID = after.CurrentAssetID
 		inverseRestore.ExpectedAssetID = after.CurrentAssetID
-		outcome.inverse = textBodyCommand{nodeID: cmd.nodeID, restore: inverseRestore}
-		outcome.textAssetRebind = &textAssetRebind{
+		rebind = &textAssetRebind{
 			nodeID:     cmd.nodeID,
 			oldAssetID: before.AssetID,
 			newAssetID: after.CurrentAssetID,
 		}
 	}
-	return outcome, nil
+	return applyOutcome{
+		applied:         true,
+		targetNodeID:    cmd.nodeID,
+		inverse:         textBodyCommand{nodeID: cmd.nodeID, restore: inverseRestore},
+		textAssetRebind: rebind,
+	}, nil
 }
 
 func (cmd textBodyCommand) rebindTextAsset(rebind textAssetRebind) command {

@@ -117,12 +117,12 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 }
 
 function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
+  const { activeTask, failureTask, onUndo, onRedo } = props;
   const {
     nodeID,
     projectID,
     anchor,
     suspended,
-    activeTask,
     close,
     closeCanvasLayer,
     registerPromptEditorFlush,
@@ -1105,8 +1105,8 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
       setModelPopoverOpen={setModelPopoverOpen}
       closeCanvasLayerRef={closeCanvasLayerRef}
       restoreDockFocus={restoreDockFocus}
-      onUndo={props.onUndo}
-      onRedo={props.onRedo}
+      onUndo={onUndo}
+      onRedo={onRedo}
       addBrowserFile={referenceActions.addBrowserFile}
       addLocalPath={referenceActions.addLocalPath}
       addLocalPathRef={referenceActions.addLocalPathRef}
@@ -1122,7 +1122,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             activeTask={activeTask}
             latestTask={props.latestTask}
             currentAssetID={node?.current_asset_id}
-            failureTask={props.failureTask}
+            failureTask={failureTask}
             taskActions={taskActions}
             pendingTaskAction={props.pendingTaskAction}
             onTaskAction={props.onTaskAction}
