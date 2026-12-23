@@ -50,6 +50,7 @@ const regions = [
   "[data-testid=delete-project-dialog]", "[data-testid=project-reclaim-warning]",
   "[data-testid=project-hud]", "[data-testid=canvas-toolbar]", "[data-testid=canvas-view-controls]",
   "[data-testid=canvas-search-bar]", "[data-testid=canvas-connection-visibility-menu]",
+  "[data-testid=canvas-notice]",
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
   "[data-testid=viewer-stage-tools]", "[data-testid=viewer-footer]",
@@ -608,6 +609,121 @@ def verify_canvas_search_i18n(
 
     dom.click(automation, "[data-testid=canvas-search-close]")
     dom.wait_selector(automation, "[data-testid=canvas-search-bar]", f"{tag} canvas search bar closed", absent=True)
+    dom.flush_pending(automation)
+
+
+def verify_canvas_redo_i18n(
+    automation: Automation, tag: str, expected: dict[str, Any], project: str
+) -> None:
+    if dom.exists(automation, "[data-testid=node-configuration-dock]"):
+        dom.close_config(automation)
+    before_count = dom.count(automation, ".react-flow__node")
+    node_id = dom.add_node(automation, "image")
+    wait_for(
+        automation,
+        f"return document.querySelectorAll('.react-flow__node').length==={before_count + 1};",
+        f"{tag} canvas redo fixture node",
+    )
+    dom.wait_selector(automation, "[data-testid=add-image]", f"{tag} add image menu closed", absent=True)
+    node_name = str(dom.get_node(automation, node_id)["name"])
+    assert node_name, node_id
+    original = next(
+        entry
+        for entry in dom.mygo_call(automation, "Projects.GetCanvas", project)["nodes"]
+        if entry["node"]["id"] == node_id
+    )
+    target_x, target_y, target_z = original["x"] + 140, original["y"] + 90, original["z_index"] + 5
+    dom.mygo_call(
+        automation,
+        "Projects.UpdateNodePositions",
+        project,
+        [{"id": node_id, "x": target_x, "y": target_y, "z_index": target_z}],
+    )
+    dom.flush_pending(automation)
+    wait_for(
+        automation,
+        f"const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-id=\"{node_id}\"]')).transform);"
+        f"return Math.abs(m.m41-{target_x})<0.5&&Math.abs(m.m42-{target_y})<0.5;",
+        f"{tag} redo fixture move",
+    )
+    dom.canvas_key(automation, "z", control=True)
+    wait_for(
+        automation,
+        f"const s=await window.mygo.call('Undo.State',{json.dumps(project)});"
+        "return s.can_redo===true&&s.redo_depth>=1&&s.next_redo_kind==='move_nodes';",
+        f"{tag} move pushed to redo stack",
+    )
+    wait_for(
+        automation,
+        "const n=document.querySelector('[data-testid=canvas-notice]');return n?.tagName==='BUTTON';",
+        f"{tag} undo notice before redo",
+    )
+    undo_text = dom.text_of(automation, "[data-testid=canvas-notice]")
+    dom.canvas_key(automation, "y", control=True)
+    want_redo = (
+        f"{expected['redo_summary_prefix']}{node_name} · {expected['redo_move_action']}"
+        if not expected.get("pseudo")
+        else ""
+    )
+    if expected.get("pseudo"):
+        wait_for(
+            automation,
+            f"const n=document.querySelector('[data-testid=canvas-notice]'),t=(n?.textContent??'').trim();"
+            f"return n?.tagName==='BUTTON'&&t!=={json.dumps(undo_text)}&&t.startsWith('[')&&t.endsWith(']');",
+            f"{tag} redo notice pill",
+        )
+    else:
+        wait_for(
+            automation,
+            f"const n=document.querySelector('[data-testid=canvas-notice]');"
+            f"return n?.tagName==='BUTTON'&&(n.textContent??'').trim()==={json.dumps(want_redo)};",
+            f"{tag} redo notice pill",
+        )
+    notice_text = dom.text_of(automation, "[data-testid=canvas-notice]")
+    if expected.get("pseudo"):
+        assert notice_text.startswith("[") and notice_text.endswith("]"), notice_text
+    else:
+        assert notice_text == want_redo, (notice_text, want_redo)
+    geometry = automation.eval(
+        "const n=document.querySelector('[data-testid=canvas-notice]'),r=n.getBoundingClientRect();"
+        "return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,"
+        "scrollWidth:n.scrollWidth,clientWidth:n.clientWidth,vw:innerWidth,vh:innerHeight};"
+    )
+    assert (
+        geometry["width"] > 0
+        and geometry["height"] > 0
+        and geometry["left"] >= -0.5
+        and geometry["right"] <= geometry["vw"] + 0.5
+        and geometry["top"] >= -0.5
+        and geometry["bottom"] <= geometry["vh"] + 0.5
+        and geometry["scrollWidth"] <= geometry["clientWidth"] + 1
+    ), geometry
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} canvas redo notice")
+    dom.click(automation, "[data-testid=zoom-fit]")
+    wait_for(
+        automation,
+        "const labels=[...document.querySelectorAll('[data-testid^=node-name-label-floating-]')];"
+        "return labels.every(el=>{const r=el.getBoundingClientRect();"
+        "return r.left>=-0.5&&r.top>=-0.5&&r.right<=innerWidth+0.5&&r.bottom<=innerHeight+0.5;});",
+        f"{tag} canvas redo notice layout fit",
+    )
+    assert_layout_clean(automation, f"{tag} canvas redo notice")
+
+    dom.canvas_key(automation, "y", control=True)
+    wait_for(
+        automation,
+        "const n=document.querySelector('[data-testid=canvas-notice]');return n?.getAttribute('role')==='status';",
+        f"{tag} empty redo notice",
+    )
+    empty_text = dom.text_of(automation, "[data-testid=canvas-notice]")
+    if expected.get("pseudo"):
+        assert empty_text.startswith("[") and empty_text.endswith("]"), empty_text
+    else:
+        assert empty_text == expected["nothing_to_redo"], (empty_text, expected["nothing_to_redo"])
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} empty redo notice")
+    assert_layout_clean(automation, f"{tag} empty redo notice")
     dom.flush_pending(automation)
 
 

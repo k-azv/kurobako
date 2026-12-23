@@ -121,6 +121,34 @@ def wait_undo_notice_absent(automation: Automation, label: str, *, timeout: floa
     wait_for(automation, "return !document.querySelector('[data-testid=canvas-notice]');", label, timeout=timeout)
 
 
+def capture_layout_events(automation: Automation) -> None:
+    automation.eval(
+        "window.__layoutEvents=[];"
+        "window.__stopLayoutEvents=window.mygo.on('resourceChanged',ev=>{"
+        "if(ev.resource==='canvas-layout'||ev.resource==='project')window.__layoutEvents.push(ev);});return true;"
+    )
+
+
+def assert_layout_event(automation: Automation, project_id: str, node_id: str) -> int:
+    wait_for(automation, "return window.__layoutEvents.length>0;", "layout notification")
+    events = automation.eval(
+        "window.__stopLayoutEvents();const e=window.__layoutEvents;delete window.__stopLayoutEvents;delete window.__layoutEvents;return e;"
+    )
+    assert len(events) == 1, events
+    event = events[0]
+    revision = event.get("revision")
+    assert (
+        event.get("resource") == "canvas-layout"
+        and event.get("id") == project_id
+        and event.get("kind") == "updated"
+        and event.get("layout") == {"node_ids": [node_id]}
+        and type(revision) is int
+        and revision > 0
+    ), events
+    return revision
+
+
+
 def _centered_on_node_script(node_id: str, tolerance: float) -> str:
     return (
         f"const n=document.querySelector('.react-flow__node[data-id=\"{node_id}\"]')?.getBoundingClientRect(),"
@@ -204,6 +232,7 @@ def verify_prompt_editor_local_undo_isolation(
     appended_prompt: str,
     expected_mode_label: str | None = None,
 ) -> None:
+    dom.open_config(automation, node_id)
     dom.set_prompt(automation, base_prompt)
     dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == base_prompt, "prompt base")
     time.sleep(0.65)
@@ -222,20 +251,35 @@ def verify_prompt_editor_local_undo_isolation(
         automation.eval("document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.focus();return true;")
         rd.press_keycode(KEY_Z, ctrl=True)
         dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == base_prompt, "prompt undo")
+        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
+        dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == full_prompt, "prompt redo via Ctrl+Shift+Z")
+        rd.press_keycode(KEY_Z, ctrl=True)
+        dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == base_prompt, "prompt second undo")
         rd.press_keycode(KEY_Y, ctrl=True)
-        dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == full_prompt, "prompt redo")
+        dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == full_prompt, "prompt redo via Ctrl+Y")
         for _ in range(4):
             rd.press_keycode(KEY_Z, ctrl=True)
         time.sleep(0.5)
         state = dom.mygo_call(automation, "Undo.State", project)
-        assert state["depth"] == undo_before["depth"] and state["head_command_id"] == undo_before["head_command_id"], (state, undo_before)
+        for key in ("depth", "head_command_id", "redo_depth", "next_redo_kind"):
+            assert state.get(key) == undo_before.get(key), (key, state, undo_before)
         assert sorted(dom.canvas_edges(automation)) == edges_before
         if expected_mode_label is not None:
             assert dom.text_of(automation, ".configuration-mode-tabs button.is-active") == expected_mode_label
         assert not dom.exists(automation, "[data-testid=canvas-notice]")
+        for _ in range(3):
+            rd.press_keycode(KEY_Y, ctrl=True)
+        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
+        time.sleep(0.5)
+        state = dom.mygo_call(automation, "Undo.State", project)
+        for key in ("depth", "head_command_id", "redo_depth", "next_redo_kind"):
+            assert state.get(key) == undo_before.get(key), (key, state, undo_before)
+        assert not dom.exists(automation, "[data-testid=canvas-notice]")
         for _ in range(4):
             rd.press_keycode(KEY_Y, ctrl=True)
     dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == full_prompt, "prompt redo after exhaustion")
+    dom.close_config(automation)
+    dom.flush_pending(automation)
 
 
 def verify_empty_media_first_fill_undo(automation: Automation, project: str, temp_path: Path) -> None:
@@ -268,6 +312,94 @@ def verify_empty_media_first_fill_undo(automation: Automation, project: str, tem
     )
 
 
+def verify_canvas_redo_shortcuts(
+    automation: Automation,
+    project: str,
+    node_id: str,
+    node_name: str,
+    before_undo: dict[str, Any],
+    after_drag: dict[str, Any],
+    rd: RemoteDesktopSession,
+) -> None:
+    # 真实 Ctrl+Shift+Z / Ctrl+Y 触发画布重做，点击重做轻提示居中选中且不展开面板
+    for _ in range(4):
+        if automation.eval("return document.hasFocus();"):
+            break
+        rd.press_tab()
+        time.sleep(0.15)
+    automation.eval(
+        "const canvas=document.querySelector('.ticket-canvas');canvas.focus();"
+        "window.__redoKeyProbe=[];"
+        "window.__redoKeyProbeListener=e=>{"
+        "if(!['z','y'].includes(String(e.key).toLowerCase()))return;"
+        "window.__redoKeyProbe.push({key:String(e.key).toLowerCase(),ctrl:e.ctrlKey,shift:e.shiftKey,"
+        "alt:e.altKey,meta:e.metaKey,trusted:e.isTrusted,prevented:e.defaultPrevented});};"
+        "window.addEventListener('keydown',window.__redoKeyProbeListener);return true;"
+    )
+    after_drag_entry = next(e for e in after_drag["nodes"] if e["node"]["id"] == node_id)
+    before_drag_entry = next(e for e in before_undo["nodes"] if e["node"]["id"] == node_id)
+    assert (after_drag_entry["x"], after_drag_entry["y"]) != (before_drag_entry["x"], before_drag_entry["y"]), (before_drag_entry, after_drag_entry)
+    redo_expected_notice = f"已重做：{node_name} · 移动节点"
+    rd.press_keycode(KEY_Z, ctrl=True, shift=True)
+    wait_for(
+        automation,
+        f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)}),e=c.nodes.find(v=>v.node.id==={json.dumps(node_id)});"
+        f"return Boolean(e)&&Math.abs(e.x-{after_drag_entry['x']})<0.01&&Math.abs(e.y-{after_drag_entry['y']})<0.01&&e.z_index==={after_drag_entry['z_index']};",
+        "Ctrl+Shift+Z redo restores dragged position",
+    )
+    wait_for(
+        automation,
+        f"const n=document.querySelector('[data-testid=canvas-notice]');return n?.tagName==='BUTTON'&&n.textContent.includes({json.dumps(redo_expected_notice)});",
+        "redo Ctrl+Shift+Z notice",
+    )
+    probe = automation.eval("return window.__redoKeyProbe.slice();")
+    assert any(
+        e["key"] == "z" and e["ctrl"] and e["shift"] and e["trusted"] and e["prevented"]
+        for e in probe
+    ), probe
+    verify_notice_click_after_pan(
+        automation, node_id, redo_expected_notice, rd, open_config=False, label="move redo notice click"
+    )
+
+    automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
+    rd.press_keycode(KEY_Z, ctrl=True)
+    wait_for(
+        automation,
+        f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)}),e=c.nodes.find(v=>v.node.id==={json.dumps(node_id)});"
+        f"return Boolean(e)&&Math.abs(e.x-{before_drag_entry['x']})<0.01&&Math.abs(e.y-{before_drag_entry['y']})<0.01;",
+        "Ctrl+Z undo before Ctrl+Y redo",
+    )
+    rd.press_keycode(KEY_Y, ctrl=True)
+    wait_for(
+        automation,
+        f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)}),e=c.nodes.find(v=>v.node.id==={json.dumps(node_id)});"
+        f"return Boolean(e)&&Math.abs(e.x-{after_drag_entry['x']})<0.01&&Math.abs(e.y-{after_drag_entry['y']})<0.01;",
+        "Ctrl+Y redo restores dragged position",
+    )
+    wait_for(
+        automation,
+        f"const n=document.querySelector('[data-testid=canvas-notice]');return n?.tagName==='BUTTON'&&n.textContent.includes({json.dumps(redo_expected_notice)});",
+        "redo Ctrl+Y notice",
+    )
+    probe = automation.eval("return window.__redoKeyProbe.slice();")
+    assert any(
+        e["key"] == "y" and e["ctrl"] and not e["shift"] and e["trusted"] and e["prevented"]
+        for e in probe
+    ), probe
+    automation.eval(
+        "window.removeEventListener('keydown',window.__redoKeyProbeListener);"
+        "delete window.__redoKeyProbe;delete window.__redoKeyProbeListener;return true;"
+    )
+    rd.press_keycode(KEY_Z, ctrl=True)
+    wait_for(
+        automation,
+        f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)}),e=c.nodes.find(v=>v.node.id==={json.dumps(node_id)});"
+        f"return Boolean(e)&&Math.abs(e.x-{before_drag_entry['x']})<0.01&&Math.abs(e.y-{before_drag_entry['y']})<0.01;",
+        "Ctrl+Z restores pre-redo state",
+    )
+    dom.flush_pending(automation)
+
+
 def verify_text_editor_local_undo_isolation(
     automation: Automation, project: str, text_node: str, env: dict[str, str], *, typed_text: str = "剧本初稿"
 ) -> None:
@@ -284,17 +416,37 @@ def verify_text_editor_local_undo_isolation(
         automation.eval("document.querySelector('.text-editor-window .tiptap')?.focus();return true;")
         rd.press_keycode(KEY_Z, ctrl=True)
         wait_for(automation, f"return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local undo")
-        rd.press_keycode(KEY_Y, ctrl=True)
-        wait_for(automation, f"return document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local redo")
+        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
+        wait_for(automation, f"return document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local redo via Ctrl+Shift+Z")
         rd.press_keycode(KEY_Z, ctrl=True)
         wait_for(automation, f"return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor second local undo")
+        rd.press_keycode(KEY_Y, ctrl=True)
+        wait_for(automation, f"return document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local redo via Ctrl+Y")
+        rd.press_keycode(KEY_Z, ctrl=True)
+        wait_for(automation, f"return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor third local undo")
         for _ in range(4):
             rd.press_keycode(KEY_Z, ctrl=True)
         time.sleep(0.15)
         assert not dom.exists(automation, "[data-testid=canvas-notice]"), "local undo must not trigger project undo notice"
         state = dom.mygo_call(automation, "Undo.State", project)
+        # 编辑器防抖保存可能登记新的 text_body 步骤，但本地撤销不得消耗项目栈或产生重做栈
         assert state["depth"] >= undo_before["depth"], (state, undo_before)
+        for key in ("redo_depth", "next_redo_kind"):
+            assert state.get(key) == undo_before.get(key), (key, state, undo_before)
         assert dom.exists(automation, ".text-editor-window") and dom.exists(automation, f'[data-id="{text_node}"]'), "local undo must not penetrate canvas"
+        rd.press_keycode(KEY_Y, ctrl=True)
+        wait_for(automation, f"return document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local redo before exhaustion")
+        for _ in range(3):
+            rd.press_keycode(KEY_Y, ctrl=True)
+        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
+        time.sleep(0.15)
+        assert not dom.exists(automation, "[data-testid=canvas-notice]"), "exhausted local redo must not trigger project redo notice"
+        state = dom.mygo_call(automation, "Undo.State", project)
+        assert state["depth"] >= undo_before["depth"], (state, undo_before)
+        for key in ("redo_depth", "next_redo_kind"):
+            assert state.get(key) == undo_before.get(key), (key, state, undo_before)
+        rd.press_keycode(KEY_Z, ctrl=True)
+        wait_for(automation, f"return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor restores empty after redo isolation")
 
 
 def verify_prompt_editing_session_and_undo_notice(

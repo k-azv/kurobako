@@ -13,6 +13,7 @@ from e2e.i18n_checks import (
     assert_layout_clean as _assert_layout_clean,
     assert_no_cjk as _assert_no_cjk,
     verify_canvas_connection_visibility_i18n as _verify_canvas_connection_visibility_i18n,
+    verify_canvas_redo_i18n as _verify_canvas_redo_i18n,
     verify_canvas_search_i18n as _verify_canvas_search_i18n,
     verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
     verify_project_management_i18n as _verify_project_management_i18n,
@@ -119,6 +120,9 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "canvas_connection_visibility_all": "Show all",
         "canvas_connection_visibility_focused": "Current node only",
         "canvas_connection_visibility_hidden": "Hide all",
+        "redo_summary_prefix": "Redid: ",
+        "redo_move_action": "Move nodes",
+        "nothing_to_redo": "Nothing to redo",
         "pseudo": False,
     },
     "zh-Hans": {
@@ -185,6 +189,9 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "canvas_connection_visibility_all": "全部显示",
         "canvas_connection_visibility_focused": "仅当前节点",
         "canvas_connection_visibility_hidden": "全部隐藏",
+        "redo_summary_prefix": "已重做：",
+        "redo_move_action": "移动节点",
+        "nothing_to_redo": "没有可重做的操作",
         "pseudo": False,
     },
     "en-XA": {
@@ -473,6 +480,7 @@ def _run_locale(
 
                 _verify_canvas_connection_visibility_i18n(automation, tag, expected)
                 _verify_canvas_search_i18n(automation, tag, expected)
+                _verify_canvas_redo_i18n(automation, tag, expected, state["project"])
                 _verify_tray_restore(automation, session, env, expected["tray_show"], tag)
                 project_id, provider_id = state["project"], state["provider"]
                 _submit_queued_task(automation, project_id, provider_id, "queued task 1", 0)

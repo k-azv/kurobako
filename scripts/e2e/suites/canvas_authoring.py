@@ -102,33 +102,6 @@ def _close_menu(automation: Automation, test_id: str) -> None:
     wait_selector(automation, f"[data-testid={test_id}]", f"{test_id} close", absent=True)
 
 
-def _capture_layout_events(automation: Automation) -> None:
-    automation.eval(
-        "window.__layoutEvents=[];"
-        "window.__stopLayoutEvents=window.mygo.on('resourceChanged',ev=>{"
-        "if(ev.resource==='canvas-layout'||ev.resource==='project')window.__layoutEvents.push(ev);});return true;"
-    )
-
-
-def _assert_layout_event(automation: Automation, project_id: str, node_id: str) -> int:
-    wait_for(automation, "return window.__layoutEvents.length>0;", "layout notification")
-    events = automation.eval(
-        "window.__stopLayoutEvents();const e=window.__layoutEvents;delete window.__stopLayoutEvents;delete window.__layoutEvents;return e;"
-    )
-    assert len(events) == 1, events
-    event = events[0]
-    revision = event.get("revision")
-    assert (
-        event.get("resource") == "canvas-layout"
-        and event.get("id") == project_id
-        and event.get("kind") == "updated"
-        and event.get("layout") == {"node_ids": [node_id]}
-        and type(revision) is int
-        and revision > 0
-    ), events
-    return revision
-
-
 def _drag_node_multistep(automation: Automation, node_id: str, dx: float, dy: float, steps: int = 10) -> None:
     state = automation.eval(
         f"const n=document.querySelector('[data-id=\"{node_id}\"]'),c=n.querySelector('.node-main-card');"
@@ -333,6 +306,7 @@ def _verify_drag_zindex_and_sync(automation: Automation, project: str, first_tex
     select_option(automation, "[aria-label=节点类型]", "文本")
     wait_for(automation, f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(second_text)})).type==='text';", "switch back to text")
     close_config(automation)
+    undo_flow.verify_prompt_editor_local_undo_isolation(automation, project, second_text, env, base_prompt="基础提示词", appended_prompt="追加")
 
     def rect(nid: str) -> dict[str, float]:
         return automation.eval(f"const r=document.querySelector('[data-id=\"{nid}\"]').getBoundingClientRect();return {{left:r.left,top:r.top}};")
@@ -345,16 +319,17 @@ def _verify_drag_zindex_and_sync(automation: Automation, project: str, first_tex
     flush_pending(automation)
     before_undo = mygo_call(automation, "Projects.GetCanvas", project)
     second_name = next(e["node"] for e in before_undo["nodes"] if e["node"]["id"] == second_text)["name"]
-    _capture_layout_events(automation)
+    undo_flow.capture_layout_events(automation)
     drag_node(automation, second_text, 80, 45)
     flush_pending(automation)
-    prev_rev = _assert_layout_event(automation, project, second_text)
+    after_drag = mygo_call(automation, "Projects.GetCanvas", project)
+    prev_rev = undo_flow.assert_layout_event(automation, project, second_text)
     with RemoteDesktopSession(env) as rd:
         rd.calibrate_pointer(automation)
-        _capture_layout_events(automation)
+        undo_flow.capture_layout_events(automation)
         canvas_key(automation, "z", control=True)
         flush_pending(automation)
-        curr_rev = _assert_layout_event(automation, project, second_text)
+        curr_rev = undo_flow.assert_layout_event(automation, project, second_text)
         assert prev_rev < curr_rev, (prev_rev, curr_rev)
         prev_rev = curr_rev
         after_undo = mygo_call(automation, "Projects.GetCanvas", project)
@@ -365,12 +340,14 @@ def _verify_drag_zindex_and_sync(automation: Automation, project: str, first_tex
             automation, second_text, f"已撤销：{second_name} · 移动节点", rd, open_config=False, label="move undo notice click"
         )
 
+        undo_flow.verify_canvas_redo_shortcuts(automation, project, second_text, second_name, before_undo, after_drag, rd)
+
     before_second = next(e for e in before_undo["nodes"] if e["node"]["id"] == second_text)
     open_library(automation, "project")
     for nx in (before_second["x"] + 12, before_second["x"]):
-        _capture_layout_events(automation)
+        undo_flow.capture_layout_events(automation)
         mygo_call(automation, "Projects.UpdateNodePositions", project, [{"id": second_text, "x": nx, "y": before_second["y"], "z_index": before_second["z_index"]}])
-        curr_rev = _assert_layout_event(automation, project, second_text)
+        curr_rev = undo_flow.assert_layout_event(automation, project, second_text)
         assert prev_rev < curr_rev, (prev_rev, curr_rev)
         prev_rev = curr_rev
         wait_for(
