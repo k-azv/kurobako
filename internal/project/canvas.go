@@ -15,7 +15,27 @@ import (
 const (
 	defaultCanvasNodeWidth  = 224
 	defaultCanvasNodeHeight = 126
+	defaultAudioNodeHeight  = 64
+	defaultTextNodeHeight   = 0
+
+	minMediaNodeWidth  = 160
+	minAudioNodeWidth  = 180
+	minTextNodeWidth   = 160
+	maxCanvasNodeWidth = 1200
+	minTextNodeHeight  = 126
+	maxTextNodeHeight  = 960
 )
+
+func defaultCanvasNodeDimensions(kind string) (width, height float64) {
+	switch kind {
+	case "audio":
+		return defaultCanvasNodeWidth, defaultAudioNodeHeight
+	case "text":
+		return defaultCanvasNodeWidth, defaultTextNodeHeight
+	default:
+		return defaultCanvasNodeWidth, defaultCanvasNodeHeight
+	}
+}
 
 type CanvasNode struct {
 	Node   node.Node `json:"node"`
@@ -31,6 +51,24 @@ type Position struct {
 	X      float64 `json:"x"`
 	Y      float64 `json:"y"`
 	ZIndex int     `json:"z_index"`
+}
+
+type NodeLayout struct {
+	ID     string  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+	ZIndex int     `json:"z_index"`
+}
+
+// NodeLayoutUpdate 不含 z_index，确保单节点缩放或恢复不会改变叠放层级
+type NodeLayoutUpdate struct {
+	ID     string  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
 }
 
 type Canvas struct {
@@ -146,6 +184,135 @@ func (service *Service) GetCanvasPositions(ctx context.Context, projectID string
 		})
 	})
 	return positions, err
+}
+
+func (service *Service) GetCanvasLayouts(ctx context.Context, projectID string, nodeIDs []string) ([]NodeLayout, error) {
+	layouts := []NodeLayout{}
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		return platform.EachIDBatch(uniqueCanvasIDs(nodeIDs), func(batch []string) error {
+			args := []any{projectID}
+			for _, id := range batch {
+				args = append(args, id)
+			}
+			rows, err := service.store.Query(ctx, `SELECT node_id,x,y,width,height,z_index FROM canvas_nodes
+				WHERE project_id=? AND node_id IN (`+platform.SQLPlaceholders(len(batch))+`)`, args...)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				zIndex, err := canvasZIndex(row[5])
+				if err != nil {
+					return err
+				}
+				layouts = append(layouts, NodeLayout{
+					ID:     row[0].(string),
+					X:      row[1].(float64),
+					Y:      row[2].(float64),
+					Width:  row[3].(float64),
+					Height: row[4].(float64),
+					ZIndex: zIndex,
+				})
+			}
+			return nil
+		})
+	})
+	return layouts, err
+}
+
+func (service *Service) UpdateNodeLayout(ctx context.Context, projectID string, layout NodeLayoutUpdate) error {
+	_, _, _, err := service.UpdateNodeLayoutCaptured(ctx, projectID, layout)
+	return err
+}
+
+// UpdateNodeLayoutCaptured 在单一写作用域内按节点当前类型校验边界并原子更新单节点布局，保持 z_index 不变
+func (service *Service) UpdateNodeLayoutCaptured(ctx context.Context, projectID string, layout NodeLayoutUpdate) (before, after NodeLayoutUpdate, changed bool, err error) {
+	return service.applyNodeLayoutCaptured(ctx, projectID, layout, true)
+}
+
+// RestoreNodeLayoutCaptured 供项目撤销/重做使用，仅校验有限且宽高合法以兼容跨类型切换后的历史尺寸回放
+func (service *Service) RestoreNodeLayoutCaptured(ctx context.Context, projectID string, layout NodeLayoutUpdate) (before, after NodeLayoutUpdate, changed bool, err error) {
+	return service.applyNodeLayoutCaptured(ctx, projectID, layout, false)
+}
+
+func (service *Service) applyNodeLayoutCaptured(ctx context.Context, projectID string, layout NodeLayoutUpdate, enforceTypeBounds bool) (before, after NodeLayoutUpdate, changed bool, err error) {
+	if !isFiniteFloat(layout.X) || !isFiniteFloat(layout.Y) || !isFiniteFloat(layout.Width) || !isFiniteFloat(layout.Height) {
+		return NodeLayoutUpdate{}, NodeLayoutUpdate{}, false, platform.NewAppError("invalid_canvas_layout", nil)
+	}
+	if !enforceTypeBounds && (layout.Width <= 0 || layout.Height < 0) {
+		return NodeLayoutUpdate{}, NodeLayoutUpdate{}, false, platform.NewAppError("invalid_canvas_layout", nil)
+	}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		rows, err := service.store.Query(ctx, `SELECT c.x,c.y,c.width,c.height,n.type
+			FROM canvas_nodes c JOIN nodes n ON n.id=c.node_id
+			WHERE c.project_id=? AND c.node_id=?`, projectID, layout.ID)
+		if err != nil {
+			return err
+		}
+		if len(rows.Values) == 0 {
+			return nil
+		}
+		row := rows.Values[0]
+		previous := NodeLayoutUpdate{
+			ID:     layout.ID,
+			X:      row[0].(float64),
+			Y:      row[1].(float64),
+			Width:  row[2].(float64),
+			Height: row[3].(float64),
+		}
+		kind := row[4].(string)
+		if enforceTypeBounds && !isValidCanvasLayoutForKind(kind, layout.Width, layout.Height) {
+			return platform.NewAppError("invalid_canvas_layout", nil)
+		}
+		if previous == layout {
+			return nil
+		}
+		results, err := service.store.Transaction(ctx, []sqlite.Statement{
+			{
+				SQL:  "UPDATE canvas_nodes SET x=?,y=?,width=?,height=? WHERE project_id=? AND node_id=?",
+				Args: []any{layout.X, layout.Y, layout.Width, layout.Height, projectID, layout.ID},
+			},
+			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()),
+		})
+		if err != nil {
+			return err
+		}
+		if len(results) > 0 && results[0].Changes > 0 {
+			before = previous
+			after = layout
+			changed = true
+		}
+		return nil
+	})
+	if err != nil || !changed {
+		return NodeLayoutUpdate{}, NodeLayoutUpdate{}, false, err
+	}
+	service.changes.Publish(platform.Change{
+		Resource: platform.CanvasLayoutResource,
+		ID:       projectID,
+		Kind:     "updated",
+		Layout:   &platform.CanvasLayoutChange{NodeIDs: []string{layout.ID}},
+	})
+	return before, after, true, nil
+}
+
+func isFiniteFloat(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func isValidCanvasLayoutForKind(kind string, width, height float64) bool {
+	if width > maxCanvasNodeWidth {
+		return false
+	}
+	switch kind {
+	case "image", "video":
+		return width >= minMediaNodeWidth && height > 0
+	case "audio":
+		return width >= minAudioNodeWidth && height == defaultAudioNodeHeight
+	case "text":
+		return width >= minTextNodeWidth && (height == defaultTextNodeHeight || (height >= minTextNodeHeight && height <= maxTextNodeHeight))
+	default:
+		return false
+	}
 }
 
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []Position) error {

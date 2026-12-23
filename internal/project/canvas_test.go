@@ -258,7 +258,7 @@ func TestCanvasRestoreAndBatchRollback(t *testing.T) {
 		f := newProjectFixture(t)
 		pr, _ := f.projects.CreateProject(f.ctx, "画布")
 		v, err := f.projects.CreateCanvasNode(f.ctx, pr.ID, "text", 10, 20)
-		if err != nil || v.Width != 224 || v.Height != 126 {
+		if err != nil || v.Width != 224 || v.Height != 0 {
 			t.Fatalf("create = %#v, err=%v", v, err)
 		}
 		if _, err := f.nodes.UpdateTextNodeBody(f.ctx, v.Node.ID, "剧本"); err != nil {

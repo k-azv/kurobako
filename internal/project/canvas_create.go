@@ -23,7 +23,8 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 		if operationErr != nil {
 			return operationErr
 		}
-		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
+		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
 			platform.TouchProjectStatement(projectID, time.Now().UnixMilli())))
 		return operationErr
@@ -48,7 +49,8 @@ func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID
 		if operationErr != nil {
 			return operationErr
 		}
-		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
+		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
 			platform.TouchProjectStatement(projectID, time.Now().UnixMilli())))
 		return operationErr
@@ -76,7 +78,8 @@ func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, pro
 		if operationErr != nil {
 			return operationErr
 		}
-		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
+		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
 			platform.TouchProjectStatement(projectID, time.Now().UnixMilli())))
 		return operationErr
@@ -107,7 +110,8 @@ func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context,
 		if assetID == "" {
 			return platform.NewAppError("library_text_node_missing_asset", nil)
 		}
-		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
+		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
 			platform.TouchProjectStatement(projectID, time.Now().UnixMilli())))
 		return operationErr
@@ -133,7 +137,8 @@ func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID,
 		if operationErr != nil {
 			return operationErr
 		}
-		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
+		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
 			platform.TouchProjectStatement(projectID, time.Now().UnixMilli())))
 		return operationErr
@@ -182,7 +187,8 @@ func (service *Service) createCanvasNodeFromPreparedMedia(ctx context.Context, p
 		if operationErr != nil {
 			return operationErr
 		}
-		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
+		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		if _, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
 			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))); operationErr != nil {
 			return operationErr
@@ -217,7 +223,8 @@ func (service *Service) CreateCanvasNodeFromSavedPrompt(ctx context.Context, pro
 			return operationErr
 		}
 		createdAssetIDs = assetIDs
-		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
+		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
 			platform.TouchProjectStatement(projectID, time.Now().UnixMilli())))
 		return operationErr
@@ -263,9 +270,10 @@ func (service *Service) CreateCanvasNodeFromVersion(
 		if operationErr != nil {
 			return operationErr
 		}
+		width, height := defaultCanvasNodeDimensions(prepared.Node.Type)
 		value := CanvasNode{
 			Node: prepared.Node, X: positionX, Y: positionY,
-			Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex,
+			Width: width, Height: height, ZIndex: zIndex,
 		}
 		statements := append(prepared.Statements, service.layoutStatement(projectID, value),
 			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
