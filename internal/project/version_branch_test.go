@@ -560,3 +560,74 @@ func TestCreateCanvasNodeFromVersionRejectsInvalidInputs(t *testing.T) {
 			testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM nodes"), nodesBefore, recorder.Snapshot())
 	}
 }
+
+func TestCreateCanvasNodeFromVersionSkippedEmptyMetadataNames(t *testing.T) {
+	t.Parallel()
+	f := newProjectFixture(t)
+	pid := firstMiniMaxProviderID(t, f)
+	proj, err := f.projects.CreateProject(f.ctx, "空名跳过回退")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	textInput, err := f.assets.CreateText(f.ctx, proj.ID, "旧脚本内容")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outWithFallback := f.importPNG(t, proj.ID, "with-fallback.png", 8, 8)
+	outUnnamed := f.importPNG(t, proj.ID, "unnamed.png", 8, 8)
+	slot0 := 0
+	if err := f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
+		AssetID: outWithFallback.ID, ProjectID: proj.ID, ProviderID: pid,
+		ModelID: "MiniMax-H3-Image", InputMode: "reference",
+		Prompt: []asset.ArchivedPromptToken{
+			asset.NewArchivedTextToken("参照 "),
+			asset.NewArchivedRefToken(slot0, "  历史脚本名  "),
+		},
+		ParamsJSON: `{}`,
+		Inputs: []asset.AssetMetadataInput{
+			{SlotIndex: slot0, Role: "reference", Kind: "text", Name: "", InputAssetID: textInput.ID},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
+		AssetID: outUnnamed.ID, ProjectID: proj.ID, ProviderID: pid,
+		ModelID: "MiniMax-H3-Image", InputMode: "reference",
+		Prompt:     asset.ArchivedPromptTokensFromText("无引用的历史提示词"),
+		ParamsJSON: `{}`,
+		Inputs: []asset.AssetMetadataInput{
+			{SlotIndex: 0, Role: "reference", Kind: "text", Name: "   ", InputAssetID: textInput.ID},
+			{SlotIndex: 1, Role: "reference", Kind: "text", Name: "", InputAssetID: textInput.ID, Removed: true},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seedVersionRow(t, f, proj.ID, source.Node.ID, "v-fallback", 1, outWithFallback.ID, 100)
+	seedVersionRow(t, f, proj.ID, source.Node.ID, "v-unnamed", 2, outUnnamed.ID, 200)
+
+	withFallback, err := f.projects.CreateCanvasNodeFromVersion(f.ctx, proj.ID, source.Node.ID, "v-fallback", 120, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withFallback.SkippedUnwiredTextCount != 1 ||
+		!reflect.DeepEqual(withFallback.SkippedUnwiredTextNames, []string{"历史脚本名"}) ||
+		withFallback.SkippedRemovedCount != 0 ||
+		withFallback.SkippedRemovedNames == nil || len(withFallback.SkippedRemovedNames) != 0 {
+		t.Fatalf("withFallback skipped = %#v", withFallback)
+	}
+
+	unnamed, err := f.projects.CreateCanvasNodeFromVersion(f.ctx, proj.ID, source.Node.ID, "v-unnamed", 240, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unnamed.SkippedUnwiredTextCount != 1 ||
+		unnamed.SkippedUnwiredTextNames == nil || len(unnamed.SkippedUnwiredTextNames) != 0 ||
+		unnamed.SkippedRemovedCount != 1 ||
+		unnamed.SkippedRemovedNames == nil || len(unnamed.SkippedRemovedNames) != 0 {
+		t.Fatalf("unnamed skipped = %#v", unnamed)
+	}
+}

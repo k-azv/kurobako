@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -289,13 +290,13 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil || meta == nil {
 		t.Fatalf("metadata = %#v, err=%v", meta, err)
 	}
-	// 空槽被跳过，5 条有效冻结输入按 0..4 连续编号；asset_metadata_inputs.name 保持真实 project_assets.name（文本为空串）
+	// 空槽被跳过，5 条有效冻结输入按 0..4 连续编号；文本节点资产名为空时保留源节点名
 	if len(meta.Inputs) != 5 {
 		t.Fatalf("meta inputs len = %d, want 5: %#v", len(meta.Inputs), meta.Inputs)
 	}
 	if meta.Inputs[0].InputAssetID != imgDual.ID || meta.Inputs[1].InputAssetID != imgDual.ID ||
 		meta.Inputs[2].InputAssetID != imgSoftDelete.ID || meta.Inputs[3].Kind != "text" ||
-		meta.Inputs[3].Name != "" || meta.Inputs[4].Kind != "text" || meta.Inputs[4].Name != "" {
+		meta.Inputs[3].Name != "氛围脚本" || meta.Inputs[4].Kind != "text" || meta.Inputs[4].Name != "台词约束" {
 		t.Fatalf("meta inputs = %#v", meta.Inputs)
 	}
 	wantArchivedPrompt := []asset.ArchivedPromptToken{
@@ -457,8 +458,13 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply version config failed: %v", err)
 	}
-	if applied.SkippedRemovedCount != 1 || applied.SkippedUnwiredTextCount != 2 {
-		t.Fatalf("skipped counts = removed:%d unwiredText:%d", applied.SkippedRemovedCount, applied.SkippedUnwiredTextCount)
+	if applied.SkippedRemovedCount != 1 ||
+		!reflect.DeepEqual(applied.SkippedRemovedNames, []string{"待删素材.png"}) ||
+		applied.SkippedUnwiredTextCount != 2 ||
+		!reflect.DeepEqual(applied.SkippedUnwiredTextNames, []string{"氛围脚本", "台词约束"}) {
+		t.Fatalf("skipped = removed:%d(%#v) unwiredText:%d(%#v)",
+			applied.SkippedRemovedCount, applied.SkippedRemovedNames,
+			applied.SkippedUnwiredTextCount, applied.SkippedUnwiredTextNames)
 	}
 
 	// 验证一对一连线复用：slot_index=0 消费 wireDualNode 连线，slot_index=1 新建独立槽，绝不折叠错绑

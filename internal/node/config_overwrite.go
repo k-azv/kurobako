@@ -138,7 +138,9 @@ type plannedOverwrite struct {
 	Preview                 ConfigOverwritePreviewResult
 	NextStored              storedNodeConfig
 	AttachmentPlan          *savedPromptAttachmentPlan
+	SkippedRemovedCount     int
 	SkippedRemovedNames     []string
+	SkippedUnwiredTextCount int
 	SkippedUnwiredTextNames []string
 }
 
@@ -619,8 +621,17 @@ type derivedMetadataInputs struct {
 	slotIDByArchivedIndex   map[int]string
 	added                   []ConfigOverwriteReferenceItem
 	skipped                 []ConfigOverwriteReferenceItem
+	skippedRemovedCount     int
 	skippedRemovedNames     []string
+	skippedUnwiredTextCount int
 	skippedUnwiredTextNames []string
+}
+
+func skippedMetadataInputName(input asset.AssetMetadataInput, promptFallbackBySlot map[int]string) string {
+	if name := strings.TrimSpace(input.Name); name != "" {
+		return name
+	}
+	return promptFallbackBySlot[input.SlotIndex]
 }
 
 // deriveInputsFromAssetMetadata 按 SlotIndex 升序推导直接输入：wireRefs 为空时不参与连线去重，
@@ -652,6 +663,16 @@ func (service *Service) deriveInputsFromAssetMetadata(
 		})
 	}
 
+	promptFallbackBySlot := make(map[int]string, len(metadata.Prompt))
+	for _, token := range metadata.Prompt {
+		if token.Type != asset.ArchivedPromptTokenTypeRef || token.SlotIndex == nil || *token.SlotIndex < 0 {
+			continue
+		}
+		if label := strings.TrimSpace(token.FallbackLabel); label != "" && promptFallbackBySlot[*token.SlotIndex] == "" {
+			promptFallbackBySlot[*token.SlotIndex] = label
+		}
+	}
+
 	inputs := append([]asset.AssetMetadataInput(nil), metadata.Inputs...)
 	sort.SliceStable(inputs, func(left, right int) bool {
 		return inputs[left].SlotIndex < inputs[right].SlotIndex
@@ -671,12 +692,26 @@ func (service *Service) deriveInputsFromAssetMetadata(
 		skippedRemovedNames:     []string{},
 		skippedUnwiredTextNames: []string{},
 	}
+	recordSkipped := func(input asset.AssetMetadataInput, reason string) {
+		name := skippedMetadataInputName(input, promptFallbackBySlot)
+		if reason == "unwired_text" {
+			derived.skippedUnwiredTextCount++
+			if name != "" {
+				derived.skippedUnwiredTextNames = append(derived.skippedUnwiredTextNames, name)
+			}
+		} else {
+			derived.skippedRemovedCount++
+			if name != "" {
+				derived.skippedRemovedNames = append(derived.skippedRemovedNames, name)
+			}
+		}
+		derived.skipped = append(derived.skipped, metadataSkippedReference(input, reason, name))
+	}
 	for _, input := range inputs {
 		inputRole := normalizeSlotRole(input.Role)
 		if input.Kind == "text" {
 			if input.Removed {
-				derived.skippedRemovedNames = append(derived.skippedRemovedNames, input.Name)
-				derived.skipped = append(derived.skipped, metadataSkippedReference(input, "removed"))
+				recordSkipped(input, "removed")
 				continue
 			}
 			matchedWireID := ""
@@ -691,30 +726,26 @@ func (service *Service) deriveInputsFromAssetMetadata(
 				}
 			}
 			if matchedWireID == "" {
-				derived.skippedUnwiredTextNames = append(derived.skippedUnwiredTextNames, input.Name)
-				derived.skipped = append(derived.skipped, metadataSkippedReference(input, "unwired_text"))
+				recordSkipped(input, "unwired_text")
 				continue
 			}
 			derived.slotIDByArchivedIndex[input.SlotIndex] = matchedWireID
 			continue
 		}
 		if input.Removed || input.InputAssetID == "" {
-			derived.skippedRemovedNames = append(derived.skippedRemovedNames, input.Name)
-			derived.skipped = append(derived.skipped, metadataSkippedReference(input, "removed"))
+			recordSkipped(input, "removed")
 			continue
 		}
 		assetRecord, err := service.assets.GetAsset(ctx, input.InputAssetID)
 		if errors.Is(err, asset.ErrAssetNotFound) {
-			derived.skippedRemovedNames = append(derived.skippedRemovedNames, input.Name)
-			derived.skipped = append(derived.skipped, metadataSkippedReference(input, "removed"))
+			recordSkipped(input, "removed")
 			continue
 		}
 		if err != nil {
 			return derivedMetadataInputs{}, err
 		}
 		if !assetReady(assetRecord) {
-			derived.skippedRemovedNames = append(derived.skippedRemovedNames, input.Name)
-			derived.skipped = append(derived.skipped, metadataSkippedReference(input, "removed"))
+			recordSkipped(input, "removed")
 			continue
 		}
 		mediaInputs = append(mediaInputs, survivingMediaInput{
@@ -828,14 +859,17 @@ func (service *Service) planVersionOverwrite(ctx context.Context, oc overwriteCo
 	preview.Skipped = append(preview.Skipped, derived.skipped...)
 	return plannedOverwrite{
 		Preview: preview, NextStored: next,
-		SkippedRemovedNames: derived.skippedRemovedNames, SkippedUnwiredTextNames: derived.skippedUnwiredTextNames,
+		SkippedRemovedCount:     derived.skippedRemovedCount,
+		SkippedRemovedNames:     derived.skippedRemovedNames,
+		SkippedUnwiredTextCount: derived.skippedUnwiredTextCount,
+		SkippedUnwiredTextNames: derived.skippedUnwiredTextNames,
 	}, nil
 }
 
-func metadataSkippedReference(input asset.AssetMetadataInput, reason string) ConfigOverwriteReferenceItem {
+func metadataSkippedReference(input asset.AssetMetadataInput, reason, name string) ConfigOverwriteReferenceItem {
 	return ConfigOverwriteReferenceItem{
 		Key: fmt.Sprintf("metadata:%d", input.SlotIndex), AssetID: input.InputAssetID,
-		BlobID: input.InputBlobID, Name: input.Name, Kind: input.Kind, Role: input.Role, Reason: reason,
+		BlobID: input.InputBlobID, Name: name, Kind: input.Kind, Role: input.Role, Reason: reason,
 	}
 }
 

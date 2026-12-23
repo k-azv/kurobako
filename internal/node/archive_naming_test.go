@@ -1,7 +1,9 @@
 package node_test
 
 import (
+	"context"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
@@ -238,5 +240,105 @@ func TestArchiveFallbackLabelHumanizesMechanicalFilename(t *testing.T) {
 	}
 	if len(metadata.Prompt) != 2 || metadata.Prompt[1].FallbackLabel != "Image 1" {
 		t.Fatalf("archived prompt = %#v, want FallbackLabel 'Image 1'", metadata.Prompt)
+	}
+}
+
+func TestSyncArchiveAndBranchPreservesTextNodeName(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetMediaBytes(testkit.PNG(6, 4), nil, nil)
+	f := newMiniMaxEnv(t, defaultEngineOptions())
+	provider := createMiniMaxProvider(t, f, "文本输入命名账号", fake.URL(), "text-node-name-key")
+	refImg := importTestImage(t, f.assets, "project", "ref.png", 4, 4)
+
+	textSrc, err := f.nodes.CreateNode(f.ctx, "project", "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.RenameNode(f.ctx, textSrc.ID, "脚本说明"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, textSrc.ID, "主角走过雨夜街道"); err != nil {
+		t.Fatal(err)
+	}
+	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(f.ctx, textSrc.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	model := f.catalog.ResolveModelForNode(f.ctx, provider.ID, "image-01", generation.NodeKindImage)
+	config, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.ProviderID, config.ModelID, config.InputMode = provider.ID, "image-01", "reference"
+	config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
+	config.References = append(config.References, node.ReferenceSlot{
+		Kind: "independent_asset", AssetID: refImg.ID, Role: "reference",
+	})
+	saved, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var textSlotID string
+	for _, slot := range saved.References {
+		if slot.Kind == "node_reference" && slot.SourceNodeID == textSrc.ID {
+			textSlotID = slot.ID
+			break
+		}
+	}
+	if textSlotID == "" {
+		t.Fatalf("missing text slot in %#v", saved.References)
+	}
+	saved.Prompt = []generation.PromptToken{
+		{Type: generation.PromptTokenTypeText, Text: "按 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: textSlotID, FallbackLabel: "脚本说明"},
+		{Type: generation.PromptTokenTypeText, Text: " 生成"},
+	}
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, saved); err != nil {
+		t.Fatal(err)
+	}
+	summary, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := waitForTask(t, f.catalog, summary.ID, func(s generation.TaskSummary) bool {
+		return s.Status == generation.TaskStatusSucceeded || s.Status == generation.TaskStatusFailed
+	})
+	if finished.Status != generation.TaskStatusSucceeded {
+		t.Fatalf("finished = %#v", finished)
+	}
+	metadata, err := f.assets.GetAssetMetadata(f.ctx, finished.OutputAssetID)
+	if err != nil || metadata == nil {
+		t.Fatalf("metadata = %#v, err=%v", metadata, err)
+	}
+	var archivedTextName string
+	for _, input := range metadata.Inputs {
+		if input.Kind == "text" {
+			archivedTextName = input.Name
+			break
+		}
+	}
+	if archivedTextName != "脚本说明" {
+		t.Fatalf("archived text input name = %q, want %q (inputs=%#v)", archivedTextName, "脚本说明", metadata.Inputs)
+	}
+	versions, err := f.nodes.ListNodeVersions(f.ctx, target.ID)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("versions = %#v, err=%v", versions, err)
+	}
+	var prepared node.PreparedNodeFromVersion
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		var prepErr error
+		prepared, prepErr = f.nodes.PrepareNodeFromVersionStatements(ctx, "project", target.ID, versions[0].ID)
+		return prepErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if prepared.SkippedUnwiredTextCount != 1 ||
+		!reflect.DeepEqual(prepared.SkippedUnwiredTextNames, []string{"脚本说明"}) {
+		t.Fatalf("prepared skipped unwired text = count:%d names:%#v",
+			prepared.SkippedUnwiredTextCount, prepared.SkippedUnwiredTextNames)
 	}
 }

@@ -162,7 +162,7 @@ func TestSubmitNodeTaskFreezesPromptAndInputsFromSameRevision(t *testing.T) {
 	if got := frozenPrompt(t, f, task.ID); !asset.ArchivedPromptTokensEqual(got, wantFrozen) {
 		t.Fatalf("frozen prompt = %#v", got)
 	}
-	wantNames := []string{imageB.Name, "", imageA.Name, "", video.Name, imageA.Name}
+	wantNames := []string{imageB.Name, text1.Name, imageA.Name, text2.Name, video.Name, imageA.Name}
 	gotNames := frozenInputNames(t, f, task.ID)
 	if len(gotNames) != len(wantNames) {
 		t.Fatalf("frozen input names = %#v", gotNames)

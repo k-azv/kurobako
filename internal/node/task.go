@@ -246,9 +246,13 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		if slot.slotID != "" {
 			frozenSlotIndices[slot.slotID] = len(frozen)
 		}
+		name := strings.TrimSpace(slot.asset.Name)
+		if name == "" {
+			name = strings.TrimSpace(slot.label)
+		}
 		frozen = append(frozen, generation.FrozenInput{
 			SlotIndex: len(frozen), Role: slot.role, Kind: slot.kind,
-			Name: slot.asset.Name, AssetID: slot.asset.ID, BlobID: slot.asset.BlobID,
+			Name: name, AssetID: slot.asset.ID, BlobID: slot.asset.BlobID,
 			SourceNodeID: slot.sourceNodeID,
 		})
 	}

@@ -252,9 +252,9 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 			}
 			applyResult := ApplyVersionConfigResult{
 				Config:                  prepared,
-				SkippedRemovedCount:     len(planned.SkippedRemovedNames),
+				SkippedRemovedCount:     planned.SkippedRemovedCount,
 				SkippedRemovedNames:     planned.SkippedRemovedNames,
-				SkippedUnwiredTextCount: len(planned.SkippedUnwiredTextNames),
+				SkippedUnwiredTextCount: planned.SkippedUnwiredTextCount,
 				SkippedUnwiredTextNames: planned.SkippedUnwiredTextNames,
 			}
 			statements = append(statements, configStatements...)
@@ -335,9 +335,9 @@ func (service *Service) ApplyVersionConfigWithTransition(
 		}
 		result = ApplyVersionConfigResult{
 			Config:                  prepared,
-			SkippedRemovedCount:     len(planned.SkippedRemovedNames),
+			SkippedRemovedCount:     planned.SkippedRemovedCount,
 			SkippedRemovedNames:     planned.SkippedRemovedNames,
-			SkippedUnwiredTextCount: len(planned.SkippedUnwiredTextNames),
+			SkippedUnwiredTextCount: planned.SkippedUnwiredTextCount,
 			SkippedUnwiredTextNames: planned.SkippedUnwiredTextNames,
 		}
 		transition = NodeConfigTransition{
@@ -459,9 +459,9 @@ func (service *Service) PrepareNodeFromVersionStatements(
 		}
 		created.Config = &preparedConfig
 		result.ConfigRestored = true
-		result.SkippedRemovedCount = len(derived.skippedRemovedNames)
+		result.SkippedRemovedCount = derived.skippedRemovedCount
 		result.SkippedRemovedNames = derived.skippedRemovedNames
-		result.SkippedUnwiredTextCount = len(derived.skippedUnwiredTextNames)
+		result.SkippedUnwiredTextCount = derived.skippedUnwiredTextCount
 		result.SkippedUnwiredTextNames = derived.skippedUnwiredTextNames
 	}
 	statements, err := service.CreateNodeStatements(created)
