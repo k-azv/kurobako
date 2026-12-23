@@ -459,7 +459,7 @@ func TestRedoBranchInvalidationBoundariesAndEmptyOrRetryableSettlement(t *testin
 	if err != nil || empty.Applied || empty.State.CanRedo || empty.State.RedoDepth != 0 {
 		t.Fatalf("empty redo = %#v, err=%v", empty, err)
 	}
-	// 已迁入 inverse 的 edit_config 撤销后保留反向条目在 Redo 栈
+	// edit_config 撤销后将反向条目压入 Redo 栈
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 		SQL: "UPDATE generation_tasks SET status='failed',finished_at=? WHERE id='branch-lock-task'", Args: []any{now},
 	}}); err != nil {
@@ -481,9 +481,9 @@ func TestRedoBranchInvalidationBoundariesAndEmptyOrRetryableSettlement(t *testin
 	}
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindEditConfig ||
 		!res.State.CanRedo || res.State.RedoDepth != 2 || res.State.NextRedoKind != undo.KindEditConfig {
-		t.Fatalf("undo edit_config with inverse = %#v, err=%v", res, err)
+		t.Fatalf("undo edit_config = %#v, err=%v", res, err)
 	}
-	// 已接入 inverse 的 create_node 撤销后可重做
+	// create_node 撤销后将恢复命令压入 Redo 栈
 	if res, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0); err != nil {
 		t.Fatal(err)
 	} else if res.Node.ID == "" {

@@ -484,6 +484,10 @@ func (service *Service) executeAndSettleTop(
 	entry stackEntry,
 ) (UndoResult, bool, error) {
 	outcome, err := entry.cmd.apply(ctx, service)
+	if err == nil && outcome.applied && outcome.inverse == nil {
+		// 强不变量：实际应用必须生成对侧反向命令；缺失说明命令实现违约，按内部错误消耗死项
+		err = platform.NewAppError(platform.CodeInternalError, nil)
+	}
 	service.mu.Lock()
 	shouldConsume := err == nil || !shouldRetainOnApplyError(err)
 	changed := false
@@ -496,16 +500,11 @@ func (service *Service) executeAndSettleTop(
 			popStackEntry(source)
 			changed = true
 			if err == nil && outcome.applied {
-				if outcome.inverse != nil {
-					inverseEntry := stackEntry{id: entry.id, cmd: outcome.inverse}
-					if direction == directionUndo {
-						stack.redoEntries = append(stack.redoEntries, inverseEntry)
-					} else {
-						stack.entries = append(stack.entries, inverseEntry)
-					}
-				} else if direction == directionUndo {
-					// 过渡期未接入 inverse 的命令撤销后不可重做，避免 Redo 跨越缺口破坏时间线顺序
-					clearStackEntries(&stack.redoEntries)
+				inverseEntry := stackEntry{id: entry.id, cmd: outcome.inverse}
+				if direction == directionUndo {
+					stack.redoEntries = append(stack.redoEntries, inverseEntry)
+				} else {
+					stack.entries = append(stack.entries, inverseEntry)
 				}
 				if outcome.textAssetRebind != nil {
 					rebindTextAssetLocked(stack, *outcome.textAssetRebind)
