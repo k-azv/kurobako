@@ -78,6 +78,7 @@ import {
   createCanvasLayoutSaver,
   createTextSaver,
   useCanvasStore,
+  type ActiveLayoutOverlay,
   type CanvasProjectSyncHandle,
   type DragSession,
 } from "./canvasStore";
@@ -85,6 +86,7 @@ import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { CanvasSurface, type BatchExportLaunchRequest } from "./canvasSurface";
 import {
   CanvasConnectionVisibilityContext,
+  CanvasResizeContext,
   CanvasSearchContext,
   type ExpandedVersionStoreState,
   type SelectedNodeStore,
@@ -95,6 +97,7 @@ import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
+import { useCanvasNodeResize } from "./useCanvasNodeResize";
 import {
   useCanvasConnectionVisibility,
   type CanvasConnectionVisibilityFocusContext,
@@ -327,6 +330,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const syncHandleRef = useRef<CanvasProjectSyncHandle | null>(null);
   const discardNodeFeedbackRef = useRef<(nodeID: string) => void>(() => {});
   const fileDialogOpenRef = useRef(false);
+  const cancelActiveResizeRef = useRef<() => boolean>(() => false);
+  const cancelIfResizeNodeRef = useRef<(nodeID: string) => void>(() => {});
+  const getActiveResizeOverlayRef = useRef<(nodeID: string) => ActiveLayoutOverlay | undefined>(
+    () => undefined,
+  );
 
   taskViewRef.current = taskView;
   editingID.current = editing?.id ?? null;
@@ -508,6 +516,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         projectID,
         queue,
         dragSessions,
+        getActiveGestureOverlay: (nodeID) => getActiveResizeOverlayRef.current(nodeID),
         onApplySavedLayouts: (layouts) => {
           syncHandleRef.current?.applySavedLayouts(layouts);
         },
@@ -530,6 +539,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       discardTextState: (nodeID) => textSaver.discardTextState(nodeID),
       discardNode: (nodeID) => layoutSaver.discardNode(nodeID),
       onNodeDeleted: (nodeID) => {
+        cancelIfResizeNodeRef.current(nodeID);
         audioDrawerHeights.current.delete(nodeID);
         discardFailedEntityWrite(nodeID);
         discardNodeFeedbackRef.current(nodeID);
@@ -566,7 +576,13 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     promptEditorFlushRef.current = flush;
   }, []);
 
+  const flushPendingCanvasLayouts = useCallback(async () => {
+    cancelActiveResizeRef.current();
+    await layoutSaver.flushPendingLayouts();
+  }, [layoutSaver]);
+
   const flushAllPending = useCallback(async () => {
+    cancelActiveResizeRef.current();
     promptEditorFlushRef.current?.();
     textEditorRef.current?.flushPendingComposition();
     await Promise.all([
@@ -685,6 +701,19 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const { scheduleAnchor, openConfigurationNode } = anchor;
 
+  const canvasResize = useCanvasNodeResize({
+    flow,
+    layoutSaver,
+    toolMode,
+    anchorFrame,
+    scheduleAnchor,
+  });
+  cancelActiveResizeRef.current = canvasResize.cancelActiveResize;
+  cancelIfResizeNodeRef.current = canvasResize.cancelIfNode;
+  getActiveResizeOverlayRef.current = canvasResize.getActiveResizeOverlay;
+  const effectiveDragging = dragging || canvasResize.resizing;
+  focusContextRef.current.dragging = effectiveDragging;
+
   const { centerAndSelectNode, handoffFocusToNodeCard, focusNode, scheduleOnboardingFocus } =
     useCanvasNodeFocus({
       canvas,
@@ -712,6 +741,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && cancelActiveResizeRef.current()) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (versionDrag.handleCaptureKeyDown(event)) return;
       if (event.key === "Escape" && (connectionDrag.current || aggregateDragRef.current)) return;
       const decision = decideCanvasCaptureShortcut({
@@ -923,6 +957,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     connectionDrag,
     exportCoordinator: mediaExport.controller,
     fileDialogOpen: fileDialogOpenRef,
+    flushPendingLayouts: flushPendingCanvasLayouts,
   });
 
   const interactions = useCanvasInteractions({
@@ -1147,7 +1182,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     configurationNode,
     setConfigurationNode,
     selectedAnchor,
-    dragging,
+    dragging: effectiveDragging,
     configurationAnchorPending,
     configurationActiveTask,
     configurationLatestTask,
@@ -1161,6 +1196,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     onTaskAction,
     onDismissTaskActionError,
     enqueueConfigWork: (work) => run(work, false),
+    flushPendingCanvasLayouts,
     undoProject: undo,
     redoProject: redo,
     closeCanvasLayer: anchor.closeCanvasLayer,
@@ -1191,17 +1227,18 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   return (
     <CanvasSearchContext value={searchContext}>
       <CanvasConnectionVisibilityContext value={connectionVisibility.context}>
-        <CanvasSurface
-          {...assetActions}
-          {...nodeActions}
-          {...interactions}
-          {...keyboardMenu}
-          nodes={nodes}
-          edges={edges}
-          highlightedReferenceEdge={highlightedReferenceEdge}
-          isEdgeInteractive={connectionVisibility.isEdgeInteractive}
-          getFocusedNodeIDs={connectionVisibility.getFocusedNodeIDs}
-          dragging={dragging}
+        <CanvasResizeContext value={canvasResize.context}>
+          <CanvasSurface
+            {...assetActions}
+            {...nodeActions}
+            {...interactions}
+            {...keyboardMenu}
+            nodes={nodes}
+            edges={edges}
+            highlightedReferenceEdge={highlightedReferenceEdge}
+            isEdgeInteractive={connectionVisibility.isEdgeInteractive}
+            getFocusedNodeIDs={connectionVisibility.getFocusedNodeIDs}
+            dragging={effectiveDragging}
           focusContextRef={focusContextRef}
           viewport={viewport}
           flow={flow}
@@ -1269,6 +1306,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         >
           {children}
         </CanvasSurface>
+        </CanvasResizeContext>
       </CanvasConnectionVisibilityContext>
     </CanvasSearchContext>
   );

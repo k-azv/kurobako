@@ -100,6 +100,7 @@ export interface NodeConfigurationProps {
   pendingTaskAction?: TaskAction;
   onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
   enqueue: (work: () => Promise<void>) => Promise<void>;
+  flushPendingCanvasLayouts?: () => Promise<void>;
   onUndo?: () => Promise<void>;
   onRedo?: () => Promise<void>;
   close: () => void;
@@ -123,6 +124,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     projectID,
     anchor,
     suspended,
+    flushPendingCanvasLayouts,
     close,
     closeCanvasLayer,
     registerPromptEditorFlush,
@@ -810,6 +812,8 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
       setPendingMutations((count) => count + 1);
       void (async () => {
         try {
+          if (flushPendingCanvasLayouts) await flushPendingCanvasLayouts();
+          if (!isCurrentSession(session)) return;
           await flushEntityWriter(nodeID);
           if (!isCurrentSession(session)) return;
           await enqueueEntityWrite(nodeID, async () => {
@@ -837,6 +841,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     },
     [
       clearMutationErrorState,
+      flushPendingCanvasLayouts,
       isCurrentSession,
       node,
       nodeID,

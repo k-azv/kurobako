@@ -6,16 +6,20 @@ import type { NodeKind } from "@/components/nodeKinds";
 import { taskNodeOverlayState, useTaskErrorMessage } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/chip";
+import { useCanvasStore } from "@/features/canvas/canvasStore";
 import type { CanvasSearchNodeState } from "@/features/canvas/canvasSearch";
+import { effectiveCanvasToolMode } from "@/features/canvas/canvasToolMode";
 import {
   CanvasSearchContext,
   NodeResizeContext,
   MultiSelectionContext,
   type CanvasSearchStoreState,
 } from "@/features/canvas/contexts";
+import { resolveNodeDisplaySize } from "@/features/canvas/nodeGeometry";
 import { NodeNameControl } from "@/components/shared/NodeNameControl";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { NodeResizeHandles } from "./NodeResizeHandles";
 
 export interface CanvasNodeData extends Record<string, unknown> {
   name: string;
@@ -58,7 +62,7 @@ export function EmptyMediaNode({
     <div
       className={cn(
         "empty-media-node grid w-full place-items-center rounded-sm border border-dashed border-interactive-strong bg-panel/72 text-ink-secondary",
-        compact ? "h-full min-h-0 p-0" : "min-h-[126px] p-[18px]",
+        compact ? "h-full min-h-0 p-0" : "aspect-[16/9] p-[18px]",
       )}
       aria-label={messages.nodeCardImportEmptyAriaLabel(kindLabel)}
       role="img"
@@ -119,6 +123,11 @@ interface NodeFrameProps {
   nodeID: string;
   name: string;
   variant: "text" | "image" | "video" | "audio";
+  layoutWidth?: number;
+  layoutHeight?: number;
+  media?: MediaPreview | null;
+  selected?: boolean;
+  resizable?: boolean;
   mainCardClassName?: string;
   hidden?: boolean;
   taskLocked?: boolean;
@@ -131,6 +140,11 @@ export function NodeFrame({
   nodeID,
   name,
   variant,
+  layoutWidth,
+  layoutHeight,
+  media = null,
+  selected = false,
+  resizable = false,
   mainCardClassName = "",
   hidden = false,
   taskLocked = false,
@@ -141,27 +155,37 @@ export function NodeFrame({
   const { messages } = useLocale();
   const root = useRef<HTMLElement>(null);
   useNodeInternals(nodeID, root);
+  const toolMode = useCanvasStore(effectiveCanvasToolMode);
   const taskOverlay = taskNodeOverlayState(displayTask);
   const taskError = useTaskErrorMessage(displayTask);
   const multiSelected = useContext(MultiSelectionContext)?.has(nodeID) ?? false;
   const searchStore = useContext(CanvasSearchContext).store;
   const searchMatchState = useStore(searchStore, (state) => selectSearchNodeState(state, nodeID));
   const searchRanges = useStore(searchStore, (state) => state.rangesByNodeID.get(nodeID));
+  const displaySize = resolveNodeDisplaySize({
+    kind: variant,
+    width: layoutWidth,
+    height: layoutHeight,
+    media,
+  });
+  const showResizeHandles =
+    resizable && selected && !multiSelected && !hidden && toolMode === "select";
 
   return (
     <article
       ref={root}
       className={cn(
-        "canvas-node w-[224px] overflow-visible text-ink-primary",
+        "canvas-node overflow-visible text-ink-primary",
         `${variant}-node`,
         hidden && "is-editor-source",
       )}
+      style={{ width: displaySize.width }}
       data-task-locked={taskLocked ? "true" : undefined}
       data-multi-selected={multiSelected ? "true" : undefined}
       data-search-match={searchMatchState === "none" ? undefined : searchMatchState}
       aria-busy={taskLocked ? "true" : undefined}
     >
-      <div className="relative w-[224px]">
+      <div className="relative w-full">
         <NodeNameControl
           nodeID={nodeID}
           name={name}
@@ -182,7 +206,7 @@ export function NodeFrame({
         />
         <div
           className={cn(
-            "node-main-card relative z-[6] w-[224px] overflow-hidden rounded-sm bg-panel shadow-aperture-resting outline-none transition-[box-shadow] duration-[150ms] ease-optical",
+            "node-main-card relative z-[6] w-full overflow-hidden rounded-sm bg-panel shadow-aperture-resting outline-none transition-[box-shadow] duration-[150ms] ease-optical",
             `${variant}-node-card`,
             variant === "text" && "min-h-[126px] max-h-[188px] bg-elevated",
             variant === "video" && "bg-sunken",
@@ -239,6 +263,9 @@ export function NodeFrame({
             </div>
           ) : null}
         </div>
+        {showResizeHandles ? (
+          <NodeResizeHandles nodeID={nodeID} kind={variant} displayHeight={displaySize.height} />
+        ) : null}
         {afterCard}
       </div>
     </article>

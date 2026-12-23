@@ -276,6 +276,7 @@ export interface CanvasOverlaySlotProps {
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   enqueueConfigWork: (work: () => Promise<void>) => Promise<void>;
+  flushPendingCanvasLayouts?: () => Promise<void>;
   undoProject: () => Promise<boolean>;
   redoProject: () => Promise<boolean>;
   closeCanvasLayer: () => void;

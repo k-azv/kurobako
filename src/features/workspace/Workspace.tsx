@@ -88,6 +88,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           pendingTaskAction={slot.configurationPendingTaskAction}
           onTaskAction={slot.onTaskAction}
           enqueue={slot.enqueueConfigWork}
+          flushPendingCanvasLayouts={slot.flushPendingCanvasLayouts}
           onUndo={async () => {
             await slot.undoProject().catch(() => {});
           }}

@@ -1,6 +1,7 @@
 import { createContext } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { NodeVersion } from "@/api/client";
+import type { NodeKind } from "@/components/nodeKinds";
 import type { NodeNameHighlightRange } from "@/components/shared/NodeNameControl";
 import type {
   BranchVersionOptions,
@@ -19,6 +20,7 @@ import {
   type ConnectionVisibilityStoreState,
 } from "./canvasConnectionVisibility";
 import type { CanvasSearchMatch } from "./canvasSearch";
+import type { ResizeHandle } from "./nodeGeometry";
 import type { CanvasPlaybackArbitrator, PlaybackFocusRegistry } from "./usePlaybackLifecycle";
 
 export const TextDocumentContext = createContext<{
@@ -70,6 +72,32 @@ export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContext
 });
 
 export const NodeResizeContext = createContext<(nodeID: string) => void>(() => {});
+
+export interface BeginNodeResizeInput {
+  readonly nodeID: string;
+  readonly kind: NodeKind;
+  readonly handle: ResizeHandle;
+  readonly pointerID: number;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly measuredHeight?: number;
+}
+
+export interface CanvasResizeContextValue {
+  beginResize: (input: BeginNodeResizeInput) => boolean;
+  updateResize: (pointerID: number, clientX: number, clientY: number) => void;
+  commitResize: (pointerID: number) => void;
+  cancelResize: (pointerID?: number) => void;
+  resetNodeSize: (nodeID: string) => void;
+}
+
+export const CanvasResizeContext = createContext<CanvasResizeContextValue>({
+  beginResize: () => false,
+  updateResize: () => {},
+  commitResize: () => {},
+  cancelResize: () => {},
+  resetNodeSize: () => {},
+});
 
 export interface CanvasSearchStoreState {
   readonly open: boolean;

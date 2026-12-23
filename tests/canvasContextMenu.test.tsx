@@ -129,6 +129,8 @@ describe("canvas selection and context menus", () => {
           name: id,
           currentAssetID,
           media: hasMedia ? makeMediaPreview({ name: `${id}.png`, media_url: "/m.png" }) : null,
+          layoutWidth: 224,
+          layoutHeight: 126,
           revision: 0,
           versionCount: 0,
           selectedVersionID: "",
@@ -295,7 +297,7 @@ describe("canvas selection and context menus", () => {
     canvasEl.appendChild(nodeEl);
 
     let opened: CanvasMenu | null = null;
-    const flowNode = { id: specialID, type: "image", position: { x: 0, y: 0 }, selected: true, data: { name: "特殊节点", currentAssetID: "", media: null, revision: 0, versionCount: 0, selectedVersionID: "" } } as CanvasFlowNode;
+    const flowNode = { id: specialID, type: "image", position: { x: 0, y: 0 }, selected: true, data: { name: "特殊节点", currentAssetID: "", media: null, layoutWidth: 224, layoutHeight: 126, revision: 0, versionCount: 0, selectedVersionID: "" } } as CanvasFlowNode;
     const keyboard = createCanvasKeyboardMenu({
       canvas: { current: canvasEl },
       edges: [],
@@ -328,6 +330,8 @@ describe("canvas selection and context menus", () => {
           name: "锁定成图",
           currentAssetID: "asset-1",
           media: makeMediaPreview({ name: "a.png", media_url: "/a.png" }),
+          layoutWidth: 224,
+          layoutHeight: 126,
           revision: 0,
           versionCount: 0,
           selectedVersionID: "",
@@ -343,6 +347,8 @@ describe("canvas selection and context menus", () => {
           name: "空白剧本",
           currentAssetID: "asset-text",
           media: null,
+          layoutWidth: 224,
+          layoutHeight: 0,
           revision: 0,
           versionCount: 0,
           selectedVersionID: "",

@@ -8,17 +8,21 @@ import { VersionSelector } from "./VersionSelector";
 export function ImageNode({
   id,
   data,
+  selected = false,
 }: {
   id: string;
   data: {
     media?: MediaPreview | null;
     name: string;
+    layoutWidth?: number;
+    layoutHeight?: number;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
+  selected?: boolean;
 }): React.JSX.Element {
   const media = data.media;
   return (
@@ -26,6 +30,11 @@ export function ImageNode({
       nodeID={id}
       name={data.name}
       variant="image"
+      layoutWidth={data.layoutWidth}
+      layoutHeight={data.layoutHeight}
+      media={media}
+      selected={selected}
+      resizable
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
     >

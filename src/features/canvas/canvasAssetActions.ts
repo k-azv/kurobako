@@ -552,6 +552,7 @@ export interface CreateCanvasNodeActionsInput {
   connectionDrag: RefObject<ConnectionDragState | null>;
   exportCoordinator: MediaExportController;
   fileDialogOpen?: RefObject<boolean>;
+  flushPendingLayouts?: () => Promise<void>;
 }
 
 export interface CanvasNodeActionsResult {
@@ -605,6 +606,7 @@ export function createCanvasNodeActions(
     connectionDrag,
     exportCoordinator,
     fileDialogOpen,
+    flushPendingLayouts,
   } = context;
   const { isEdgeInteractive, endDrag, revealCreatedEdges } = connectionVisibility;
 
@@ -843,35 +845,44 @@ export function createCanvasNodeActions(
       setError(activeMessages().canvasTaskLockedDelete());
       return;
     }
-    void run(async () => {
-      const deletedNodeIDs = new Set(ids);
-      const survivingTargets = new Set<string>();
-      for (const edge of interactiveSelectedEdges) {
-        if (!deletedNodeIDs.has(edge.target)) survivingTargets.add(edge.target);
-      }
-      for (const edge of edgesRef.current) {
-        if (deletedNodeIDs.has(edge.source) && !deletedNodeIDs.has(edge.target)) {
-          survivingTargets.add(edge.target);
+    void (async () => {
+      if (flushPendingLayouts) {
+        try {
+          await flushPendingLayouts();
+        } catch {
+          return;
         }
       }
-      await Promise.all(
-        Array.from(survivingTargets).map((targetID) => flushEntityWriter(targetID)),
-      );
-      await api.projects.deleteCanvasSelection(
-        projectID,
-        ids,
-        interactiveSelectedEdges.map((edge) => ({
-          source_node_id: edge.source,
-          target_node_id: edge.target,
-          role: "",
-          slot_index: -1,
-        })),
-      );
-      for (const id of ids) audioDrawerHeights.current.delete(id);
-      closeMatchingNodeUI((candidate) => ids.includes(candidate));
-      for (const id of ids) textSaver.discardTextState(id);
-      await reloadCanvas();
-    });
+      void run(async () => {
+        const deletedNodeIDs = new Set(ids);
+        const survivingTargets = new Set<string>();
+        for (const edge of interactiveSelectedEdges) {
+          if (!deletedNodeIDs.has(edge.target)) survivingTargets.add(edge.target);
+        }
+        for (const edge of edgesRef.current) {
+          if (deletedNodeIDs.has(edge.source) && !deletedNodeIDs.has(edge.target)) {
+            survivingTargets.add(edge.target);
+          }
+        }
+        await Promise.all(
+          Array.from(survivingTargets).map((targetID) => flushEntityWriter(targetID)),
+        );
+        await api.projects.deleteCanvasSelection(
+          projectID,
+          ids,
+          interactiveSelectedEdges.map((edge) => ({
+            source_node_id: edge.source,
+            target_node_id: edge.target,
+            role: "",
+            slot_index: -1,
+          })),
+        );
+        for (const id of ids) audioDrawerHeights.current.delete(id);
+        closeMatchingNodeUI((candidate) => ids.includes(candidate));
+        for (const id of ids) textSaver.discardTextState(id);
+        await reloadCanvas();
+      });
+    })();
   };
 
   const changeReference = (source: string, target: string, connect: boolean) => {

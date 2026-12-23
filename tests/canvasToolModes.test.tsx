@@ -19,6 +19,8 @@ const flowNode = {
     name: "镜头 1",
     currentAssetID: "",
     media: null,
+    layoutWidth: 224,
+    layoutHeight: 126,
     versionCount: 0,
     selectedVersionID: "",
     revision: 0,

@@ -97,12 +97,13 @@ const CanvasFlowNodeView = memo(function CanvasFlowNodeView({
   id,
   type,
   data,
+  selected,
 }: NodeProps<CanvasFlowNode>): ReactElement {
   switch (type) {
     case "text":
       return <TextNode id={id} data={data} />;
     case "image":
-      return <ImageNode id={id} data={data} />;
+      return <ImageNode id={id} data={data} selected={selected} />;
     case "video":
       return <VideoNode id={id} data={data} />;
     case "audio":
@@ -121,7 +122,7 @@ function isInteractiveNodeControl(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return Boolean(
     target.closest(
-      "button,input,textarea,select,[role='slider'],[contenteditable='true'],.react-flow__handle,.react-flow__node .nodrag,.version-selector,.version-switch-dialog",
+      "button,input,textarea,select,[role='slider'],[contenteditable='true'],.react-flow__handle,.react-flow__node .nodrag,.node-resize-handle,.version-selector,.version-switch-dialog",
     ),
   );
 }
