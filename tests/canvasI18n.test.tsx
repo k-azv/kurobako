@@ -120,6 +120,8 @@ describe("canvas chrome bilingual rendering", () => {
       "aria-label",
       "Connections: Show all",
     );
+    expectAttr(controls.byTestID("canvas-minimap-toggle"), "aria-label", "Toggle minimap");
+    expectAttr(controls.byTestID("canvas-minimap-toggle"), "aria-pressed", "true");
     await click(controls.byTestID("canvas-connection-visibility-trigger"));
     await waitFor(
       () => Boolean(controls.queryTestID("canvas-connection-visibility-menu")),
@@ -149,6 +151,7 @@ describe("canvas chrome bilingual rendering", () => {
       "aria-label",
       "连线显示：全部显示",
     );
+    expectAttr(controls.byTestID("canvas-minimap-toggle"), "aria-label", "显示或隐藏小地图");
     expectText(controls.byTestID("canvas-connection-visibility-all"), "全部显示");
     expectText(controls.byTestID("canvas-connection-visibility-focused"), "仅当前节点");
     expectText(controls.byTestID("canvas-connection-visibility-hidden"), "全部隐藏");

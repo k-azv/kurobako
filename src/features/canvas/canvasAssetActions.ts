@@ -1111,6 +1111,13 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
   };
 
   const drop = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest(".canvas-minimap")) {
+      if (hasDraggedFiles(event.dataTransfer)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "none";
+      }
+      return;
+    }
     const dropped = droppedMediaFromDataTransfer(event.dataTransfer);
     if (!dropped) {
       if (hasDraggedFiles(event.dataTransfer)) event.preventDefault();
@@ -1183,7 +1190,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     if (
       !(target instanceof Element) ||
       !canvas.current?.contains(target) ||
-      target.closest(".node-configuration")
+      target.closest(".node-configuration, .canvas-minimap")
     ) {
       return;
     }

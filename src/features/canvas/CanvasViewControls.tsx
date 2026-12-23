@@ -7,6 +7,7 @@ import {
   EyeOff,
   Hand,
   Link,
+  MapIcon,
   Minus,
   MousePointer2,
   Plus,
@@ -32,7 +33,11 @@ import {
 } from "./canvasConnectionVisibility";
 import { canvasStore, useCanvasStore } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
-import { CanvasConnectionVisibilityContext, CanvasSearchContext } from "./contexts";
+import {
+  CanvasConnectionVisibilityContext,
+  CanvasMinimapContext,
+  CanvasSearchContext,
+} from "./contexts";
 
 export interface CanvasViewControlsProps {
   onRegisterViewportSync: (fn: (next: Viewport) => void) => void;
@@ -72,12 +77,14 @@ export const CanvasViewControls = memo(function CanvasViewControls({
   const reducedMotion = usePrefersReducedMotion();
   const searchContext = useContext(CanvasSearchContext);
   const connectionVisibility = useContext(CanvasConnectionVisibilityContext);
+  const minimap = useContext(CanvasMinimapContext);
   const zoomPercent = useStore(selectZoomPercent);
   const toolMode = useCanvasStore(selectToolMode);
   const visibilityMode = useZustandStore(
     connectionVisibility.store,
     selectConnectionVisibilityMode,
   );
+  const minimapOpen = useZustandStore(minimap.store, (state) => state.open);
   const [visibilityMenuOpen, setVisibilityMenuOpen] = useState(false);
   const [visibilityTooltipOpen, setVisibilityTooltipOpen] = useState(false);
   const { fitView, setViewport, zoomIn, zoomOut, zoomTo } = useReactFlow();
@@ -262,6 +269,18 @@ export const CanvasViewControls = memo(function CanvasViewControls({
           </MenuRadioGroup>
         </MenuContent>
       </Menu>
+      <TooltipHint label={messages.canvasMinimapToggleTitle()} sideOffset={10}>
+        <button
+          className={cn(toolBtnBaseClass, minimapOpen ? toolBtnActiveClass : toolBtnRestingClass)}
+          type="button"
+          data-testid="canvas-minimap-toggle"
+          aria-pressed={minimapOpen}
+          aria-label={messages.canvasMinimapToggleAriaLabel()}
+          onClick={() => minimap.toggle()}
+        >
+          <MapIcon size={15} />
+        </button>
+      </TooltipHint>
     </Panel>
   );
 });

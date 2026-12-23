@@ -4248,6 +4248,18 @@
       }
     }
   },
+  "canvasMinimapToggleAriaLabel": "Toggle minimap",
+  "@canvasMinimapToggleAriaLabel": {
+    "description": "Accessible label for the canvas bottom bar button that shows or hides the minimap."
+  },
+  "canvasMinimapToggleTitle": "Minimap",
+  "@canvasMinimapToggleTitle": {
+    "description": "Tooltip title for the canvas bottom bar minimap toggle button."
+  },
+  "canvasMinimapAriaLabel": "Canvas minimap",
+  "@canvasMinimapAriaLabel": {
+    "description": "Accessible label for the floating canvas minimap navigation region."
+  },
   "canvasSearchBarAriaLabel": "Search canvas nodes",
   "@canvasSearchBarAriaLabel": {
     "description": "Accessible label for the floating canvas node search bar landmark."

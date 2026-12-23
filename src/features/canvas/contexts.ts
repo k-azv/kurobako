@@ -172,6 +172,28 @@ export const CanvasConnectionVisibilityContext =
     endDrag: () => {},
   });
 
+export interface CanvasMinimapStoreState {
+  readonly open: boolean;
+}
+
+export function createIdleCanvasMinimapState(): CanvasMinimapStoreState {
+  return { open: true };
+}
+
+const defaultCanvasMinimapStore = createStore<CanvasMinimapStoreState>(() =>
+  createIdleCanvasMinimapState(),
+);
+
+export interface CanvasMinimapContextValue {
+  store: StoreApi<CanvasMinimapStoreState>;
+  toggle: () => void;
+}
+
+export const CanvasMinimapContext = createContext<CanvasMinimapContextValue>({
+  store: defaultCanvasMinimapStore,
+  toggle: () => {},
+});
+
 export interface ExpandedVersionStoreState {
   readonly expandedNodeID: string | null;
 }

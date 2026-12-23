@@ -1,0 +1,165 @@
+import type { CanvasNode } from "@/api/client";
+import { resolveCanvasNodeBounds } from "./nodeGeometry";
+import type { CanvasFlowNode } from "./nodes/NodeFrame";
+import type { FlowInstance } from "./projectAssetPlacement";
+
+export const MINIMAP_DEFAULT_WIDTH = 200;
+export const MINIMAP_DEFAULT_HEIGHT = 128;
+
+const MINIMAP_PADDING_RATIO = 0.1;
+const MINIMAP_MIN_NODE_WIDTH = 3;
+const MINIMAP_MIN_NODE_HEIGHT = 2;
+const MINIMAP_MIN_VIEWPORT_WIDTH = 12;
+const MINIMAP_MIN_VIEWPORT_HEIGHT = 8;
+// 对齐 @xyflow/system 的 SELECTED_NODE_Z（elevateNodesOnSelect 默认值），确保首帧未入 internal 表时选中置顶一致
+const SELECTED_NODE_Z_OFFSET = 1000;
+
+export interface MinimapRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface MinimapProjectedNode extends MinimapRect {
+  readonly id: string;
+  readonly selected: boolean;
+}
+
+export interface MinimapProjection {
+  readonly nodes: readonly MinimapProjectedNode[];
+  readonly viewportRect: MinimapRect;
+  readonly scale: number;
+  readonly worldOriginX: number;
+  readonly worldOriginY: number;
+}
+
+export type MinimapBoundsFlow = Pick<FlowInstance, "getNode"> &
+  Partial<Pick<FlowInstance, "getInternalNode">>;
+
+export interface MinimapProjectionInput {
+  readonly nodes: readonly CanvasFlowNode[];
+  readonly records: readonly CanvasNode[];
+  readonly flow: MinimapBoundsFlow | null;
+  readonly transform: readonly [number, number, number];
+  readonly containerWidth: number;
+  readonly containerHeight: number;
+  readonly minimapWidth: number;
+  readonly minimapHeight: number;
+}
+
+export function projectCanvasMinimap(input: MinimapProjectionInput): MinimapProjection | null {
+  const {
+    nodes,
+    records,
+    flow,
+    transform,
+    containerWidth,
+    containerHeight,
+    minimapWidth,
+    minimapHeight,
+  } = input;
+  const [translateX, translateY, zoom] = transform;
+  if (
+    !Number.isFinite(zoom) ||
+    zoom <= 0 ||
+    !Number.isFinite(containerWidth) ||
+    containerWidth <= 0 ||
+    !Number.isFinite(containerHeight) ||
+    containerHeight <= 0 ||
+    !Number.isFinite(minimapWidth) ||
+    minimapWidth <= 0 ||
+    !Number.isFinite(minimapHeight) ||
+    minimapHeight <= 0
+  ) {
+    return null;
+  }
+
+  const viewportWorld: MinimapRect = {
+    x: -translateX / zoom,
+    y: -translateY / zoom,
+    width: containerWidth / zoom,
+    height: containerHeight / zoom,
+  };
+
+  let minX = viewportWorld.x;
+  let minY = viewportWorld.y;
+  let maxX = viewportWorld.x + viewportWorld.width;
+  let maxY = viewportWorld.y + viewportWorld.height;
+
+  const recordsByID = new Map(records.map((record) => [record.node.id, record]));
+  const items: Array<{ id: string; selected: boolean; stackZ: number; bounds: MinimapRect }> = [];
+
+  for (const node of nodes) {
+    const bounds = resolveCanvasNodeBounds(node.id, flow, node, recordsByID.get(node.id));
+    if (!bounds) continue;
+    const internalZ = flow?.getInternalNode?.(node.id)?.internals?.z;
+    const stackZ =
+      typeof internalZ === "number" && Number.isFinite(internalZ)
+        ? internalZ
+        : (node.zIndex ?? 0) + (node.selected ? SELECTED_NODE_Z_OFFSET : 0);
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + bounds.width);
+    maxY = Math.max(maxY, bounds.y + bounds.height);
+    items.push({ id: node.id, selected: Boolean(node.selected), stackZ, bounds });
+  }
+  items.sort((left, right) => left.stackZ - right.stackZ);
+
+  const rawWidth = maxX - minX;
+  const rawHeight = maxY - minY;
+  const padX = rawWidth * MINIMAP_PADDING_RATIO;
+  const padY = rawHeight * MINIMAP_PADDING_RATIO;
+  const paddedMinX = minX - padX;
+  const paddedMinY = minY - padY;
+  const paddedWidth = Math.max(rawWidth + padX * 2, viewportWorld.width);
+  const paddedHeight = Math.max(rawHeight + padY * 2, viewportWorld.height);
+
+  const scale = Math.min(minimapWidth / paddedWidth, minimapHeight / paddedHeight);
+  const worldSpanWidth = minimapWidth / scale;
+  const worldSpanHeight = minimapHeight / scale;
+  const worldOriginX = paddedMinX - (worldSpanWidth - paddedWidth) / 2;
+  const worldOriginY = paddedMinY - (worldSpanHeight - paddedHeight) / 2;
+
+  const projectRectWithMinSize = (
+    rect: MinimapRect,
+    minWidth: number,
+    minHeight: number,
+  ): MinimapRect => {
+    const centerX = (rect.x + rect.width / 2 - worldOriginX) * scale;
+    const centerY = (rect.y + rect.height / 2 - worldOriginY) * scale;
+    const width = Math.max(rect.width * scale, minWidth);
+    const height = Math.max(rect.height * scale, minHeight);
+    return {
+      x: centerX - width / 2,
+      y: centerY - height / 2,
+      width,
+      height,
+    };
+  };
+
+  return {
+    nodes: items.map((item) => ({
+      id: item.id,
+      selected: item.selected,
+      ...projectRectWithMinSize(item.bounds, MINIMAP_MIN_NODE_WIDTH, MINIMAP_MIN_NODE_HEIGHT),
+    })),
+    viewportRect: projectRectWithMinSize(
+      viewportWorld,
+      MINIMAP_MIN_VIEWPORT_WIDTH,
+      MINIMAP_MIN_VIEWPORT_HEIGHT,
+    ),
+    scale,
+    worldOriginX,
+    worldOriginY,
+  };
+}
+
+export function buildMinimapMaskPath(
+  minimapWidth: number,
+  minimapHeight: number,
+  viewportRect: MinimapRect,
+): string {
+  const { x: left, y: top, width, height } = viewportRect;
+  return `M0 0H${minimapWidth}V${minimapHeight}H0Z M${left} ${top}H${left + width}V${top + height}H${left}Z`;
+}

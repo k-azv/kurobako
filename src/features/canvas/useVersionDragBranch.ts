@@ -28,6 +28,7 @@ const VERSION_DROP_BLOCKING_SELECTOR = [
   ".node-configuration",
   ".canvas-toolbar",
   ".canvas-view-controls",
+  ".canvas-minimap",
   ".workspace-top-hud",
   '[data-testid="workspace-settings-button"]',
   ".canvas-search-bar",

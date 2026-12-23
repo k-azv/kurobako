@@ -436,3 +436,72 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+/* 位于 ReactFlow 根容器的 z-index: 0 独立堆叠上下文内：高于节点/面板/聚合输出口，天然低于外部工作区 HUD 与弹层 */
+.canvas-minimap {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 8;
+  width: 200px;
+  height: 128px;
+  overflow: hidden;
+  border-radius: var(--corner-md);
+  pointer-events: auto;
+  cursor: default;
+  user-select: none;
+}
+
+.canvas-minimap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.canvas-minimap-node {
+  fill: var(--interactive-strong);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.canvas-minimap-node.is-selected {
+  fill: var(--border-emphasis);
+  stroke: var(--ink-primary);
+}
+
+.canvas-minimap[data-search-active="true"] .canvas-minimap-node:not([data-search-match]) {
+  opacity: 0.35;
+}
+
+.canvas-minimap-node[data-search-match="match"] {
+  fill: var(--ink-secondary);
+  stroke: var(--rim-snap);
+}
+
+.canvas-minimap-node[data-search-match="current"] {
+  fill: var(--ink-primary);
+  stroke: var(--ink-primary);
+}
+
+.canvas-minimap-mask {
+  fill: var(--surface-scrim-nested);
+  pointer-events: none;
+}
+
+.canvas-minimap-viewport {
+  fill: none;
+  stroke: var(--ink-primary);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  .canvas-minimap {
+    right: 12px;
+    bottom: 68px;
+    width: 156px;
+    height: 100px;
+  }
+}

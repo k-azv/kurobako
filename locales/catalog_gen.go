@@ -12864,6 +12864,50 @@ func (msgs Messages) CanvasConnectionVisibilityTrigger(mode string) string {
 	return Catalog.Format(msgs.locale, "canvasConnectionVisibilityTrigger", map[string]any{"mode": mode})
 }
 
+// CanvasMinimapToggleAriaLabel says "Toggle minimap"
+// in the language the app shows.
+//
+// Accessible label for the canvas bottom bar button that shows or hides the
+// minimap.
+func CanvasMinimapToggleAriaLabel() string { return In(i18n.Locale()).CanvasMinimapToggleAriaLabel() }
+
+// CanvasMinimapToggleAriaLabel says "Toggle minimap"
+// in the language of msgs.
+//
+// Accessible label for the canvas bottom bar button that shows or hides the
+// minimap.
+func (msgs Messages) CanvasMinimapToggleAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasMinimapToggleAriaLabel", nil)
+}
+
+// CanvasMinimapToggleTitle says "Minimap"
+// in the language the app shows.
+//
+// Tooltip title for the canvas bottom bar minimap toggle button.
+func CanvasMinimapToggleTitle() string { return In(i18n.Locale()).CanvasMinimapToggleTitle() }
+
+// CanvasMinimapToggleTitle says "Minimap"
+// in the language of msgs.
+//
+// Tooltip title for the canvas bottom bar minimap toggle button.
+func (msgs Messages) CanvasMinimapToggleTitle() string {
+	return Catalog.Format(msgs.locale, "canvasMinimapToggleTitle", nil)
+}
+
+// CanvasMinimapAriaLabel says "Canvas minimap"
+// in the language the app shows.
+//
+// Accessible label for the floating canvas minimap navigation region.
+func CanvasMinimapAriaLabel() string { return In(i18n.Locale()).CanvasMinimapAriaLabel() }
+
+// CanvasMinimapAriaLabel says "Canvas minimap"
+// in the language of msgs.
+//
+// Accessible label for the floating canvas minimap navigation region.
+func (msgs Messages) CanvasMinimapAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasMinimapAriaLabel", nil)
+}
+
 // CanvasSearchBarAriaLabel says "Search canvas nodes"
 // in the language the app shows.
 //

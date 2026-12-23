@@ -4948,6 +4948,24 @@ export interface Messages {
    */
   canvasConnectionVisibilityTrigger(mode: string): string;
   /**
+   * Accessible label for the canvas bottom bar button that shows or hides the minimap.
+   *
+   * `Toggle minimap`
+   */
+  canvasMinimapToggleAriaLabel(): string;
+  /**
+   * Tooltip title for the canvas bottom bar minimap toggle button.
+   *
+   * `Minimap`
+   */
+  canvasMinimapToggleTitle(): string;
+  /**
+   * Accessible label for the floating canvas minimap navigation region.
+   *
+   * `Canvas minimap`
+   */
+  canvasMinimapAriaLabel(): string;
+  /**
    * Accessible label for the floating canvas node search bar landmark.
    *
    * `Search canvas nodes`
@@ -8925,6 +8943,9 @@ const catalog = createCatalog<Messages>({
     "canvasConnectionVisibilityFocused": [],
     "canvasConnectionVisibilityHidden": [],
     "canvasConnectionVisibilityTrigger": ["mode"],
+    "canvasMinimapToggleAriaLabel": [],
+    "canvasMinimapToggleTitle": [],
+    "canvasMinimapAriaLabel": [],
     "canvasSearchBarAriaLabel": [],
     "canvasSearchInputAriaLabel": [],
     "canvasSearchInputPlaceholder": [],
@@ -10276,6 +10297,9 @@ const catalog = createCatalog<Messages>({
       "canvasConnectionVisibilityFocused": "Current node only",
       "canvasConnectionVisibilityHidden": "Hide all",
       "canvasConnectionVisibilityTrigger": "Connections: {mode}",
+      "canvasMinimapToggleAriaLabel": "Toggle minimap",
+      "canvasMinimapToggleTitle": "Minimap",
+      "canvasMinimapAriaLabel": "Canvas minimap",
       "canvasSearchBarAriaLabel": "Search canvas nodes",
       "canvasSearchInputAriaLabel": "Search node names",
       "canvasSearchInputPlaceholder": "Search node names",
@@ -11626,6 +11650,9 @@ const catalog = createCatalog<Messages>({
       "canvasConnectionVisibilityFocused": "仅当前节点",
       "canvasConnectionVisibilityHidden": "全部隐藏",
       "canvasConnectionVisibilityTrigger": "连线显示：{mode}",
+      "canvasMinimapToggleAriaLabel": "显示或隐藏小地图",
+      "canvasMinimapToggleTitle": "小地图",
+      "canvasMinimapAriaLabel": "画布小地图",
       "canvasSearchBarAriaLabel": "搜索画布节点",
       "canvasSearchInputAriaLabel": "搜索节点名称",
       "canvasSearchInputPlaceholder": "搜索节点名称",

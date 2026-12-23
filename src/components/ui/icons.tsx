@@ -39,6 +39,7 @@ import {
   ListTodo as KubaiListTodo,
   LoaderCircle as KubaiLoaderCircle,
   Lock as KubaiLock,
+  Map as KubaiMap,
   Minus as KubaiMinus,
   MoreHorizontal as KubaiMoreHorizontal,
   Pause as KubaiPause,
@@ -139,6 +140,7 @@ export const ListOrdered: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiL
 export const ListTodo: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiListTodo);
 export const LoaderCircle: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLoaderCircle);
 export const Lock: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLock);
+export const MapIcon: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMap, "MapIcon");
 export const Minus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMinus);
 export const MousePointer2: IconComponent = /* @__PURE__ */ withAutoTrigger(
   KubaiCursor,

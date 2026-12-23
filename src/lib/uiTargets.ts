@@ -1,10 +1,10 @@
 const textEntryControls =
   "input:not([type='range']):not([type='checkbox']):not([type='radio']),textarea,select,[contenteditable='true'],[role='textbox']";
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
-const toolShortcutBlockedSelector = `${textEntrySelector},.canvas-search-bar,audio,video,[role='slider'],.media-scrubber,[data-media-playback-control]`;
+const toolShortcutBlockedSelector = `${textEntrySelector},.canvas-search-bar,.canvas-minimap,audio,video,[role='slider'],.media-scrubber,[data-media-playback-control]`;
 const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem'],[role='menuitemradio'],.audio-version-track`;
 
-const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .canvas-search-bar, .hud-pill, .task-trigger, .canvas-view-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
+const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .canvas-search-bar, .canvas-minimap, .hud-pill, .task-trigger, .canvas-view-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
 
 const escapeLayerSelectors = [
   ".ui-dialog",

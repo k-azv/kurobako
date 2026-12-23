@@ -67,6 +67,7 @@ import { canvasStore, type CanvasTextSaver, type DragSession } from "./canvasSto
 import { filterInteractiveEdgeChanges, projectCanvasEdges } from "./canvasConnectionVisibility";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
 import { BatchExportDialog } from "./BatchExportDialog";
+import { CanvasMinimap } from "./CanvasMinimap";
 import { CanvasSearchBar } from "./CanvasSearchBar";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
 import {
@@ -134,7 +135,7 @@ function isNodeNameTrigger(target: EventTarget | null): boolean {
 function isBlankCanvasTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element) || !target.closest(".react-flow__pane")) return false;
   return !target.closest(
-    ".react-flow__node,.react-flow__edge,.react-flow__handle,.react-flow__panel,.react-flow__nodesselection,.react-flow__selection,.react-flow__connectionline",
+    ".react-flow__node,.react-flow__edge,.react-flow__handle,.react-flow__panel,.react-flow__nodesselection,.react-flow__selection,.react-flow__connectionline,.canvas-minimap",
   );
 }
 
@@ -628,6 +629,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         aggregateCommit={input.aggregateCommit}
       />
       {input.children}
+      <CanvasMinimap />
     </ReactFlow>
   );
 }
