@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -220,6 +221,62 @@ function AudioVersionTrack(props: AudioVersionTrackProps): ReactElement {
   );
 }
 
+function audioWaveformBarCount(width: number): number {
+  if (width <= 0) return VERSION_WAVEFORM_HEIGHTS.length;
+  return Math.max(VERSION_WAVEFORM_HEIGHTS.length, Math.floor((width + 2) / 4));
+}
+
+function sampleWaveformHeights(count: number): number[] {
+  const base = VERSION_WAVEFORM_HEIGHTS;
+  return Array.from({ length: count }, (_entry, index) => {
+    const height = base[index % base.length]!;
+    const cycle = Math.floor(index / base.length);
+    if (cycle === 0) return height;
+    const offset = ((cycle * 3 + index) % 5) - 2;
+    return Math.min(16, Math.max(4, height + offset));
+  });
+}
+
+function AudioVersionWaveform({ selected }: { selected: boolean }): ReactElement {
+  const waveRef = useRef<HTMLSpanElement>(null);
+  const [barCount, setBarCount] = useState<number>(VERSION_WAVEFORM_HEIGHTS.length);
+
+  useLayoutEffect(() => {
+    const element = waveRef.current;
+    if (!element) return;
+    const measure = () => {
+      const next = audioWaveformBarCount(element.clientWidth);
+      setBarCount((current) => (current === next ? current : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const heights = useMemo(() => sampleWaveformHeights(barCount), [barCount]);
+
+  return (
+    <span
+      ref={waveRef}
+      className="audio-version-wave flex h-[18px] min-w-0 flex-1 items-center justify-between overflow-hidden"
+      aria-hidden="true"
+    >
+      {heights.map((height, index) => (
+        <span
+          key={index}
+          className={cn(
+            "w-0.5 flex-none origin-center rounded-micro",
+            selected ? "bg-wave-played" : "bg-wave-unplayed",
+          )}
+          style={{ height: `${height}px` }}
+        />
+      ))}
+    </span>
+  );
+}
+
 interface AudioVersionTrackFrameProps extends Omit<AudioVersionTrackProps, "nodeID"> {
   playing: boolean;
   paused: boolean;
@@ -320,21 +377,7 @@ function AudioVersionTrackFrame({
       >
         {paused ? <Play size={11} variant="fill" /> : <Pause size={11} variant="fill" />}
       </button>
-      <span
-        className="audio-version-wave flex h-[18px] min-w-0 flex-1 items-center gap-[1.5px] overflow-hidden"
-        aria-hidden="true"
-      >
-        {VERSION_WAVEFORM_HEIGHTS.map((height, index) => (
-          <span
-            key={`${height}-${index}`}
-            className={cn(
-              "w-0.5 flex-none origin-center rounded-micro",
-              selected ? "bg-wave-played" : "bg-wave-unplayed",
-            )}
-            style={{ height: `${height}px` }}
-          />
-        ))}
-      </span>
+      <AudioVersionWaveform selected={selected} />
       <span className="audio-version-meta grid min-w-12 flex-none justify-items-end gap-px">
         <b className="font-mono text-[11px] font-semibold leading-[1.3] tabular-nums whitespace-nowrap text-ink-primary">
           V{version.version_number}

@@ -287,6 +287,92 @@ describe("video, audio, and text node resize", () => {
     expect(updates).toHaveLength(3);
   });
 
+  test("AudioVersionWaveform scales bar count to fill widened audio version drawer tracks", async () => {
+    const project: Project = makeProject({ id: "resize-audio-wave", name: "音频波形缩放" });
+    const audioMedia = makeMediaPreview({
+      mime_type: "audio/mpeg",
+      name: "wave.mp3",
+      media_url: "/wave.mp3",
+      duration_ms: 12_000,
+      width: 0,
+      height: 0,
+    });
+    const versions = [1, 2].map((num) =>
+      makeVersion({ id: `wv${num}`, version_number: num, media: audioMedia }),
+    );
+    const nodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: {
+          id: "aud-wave",
+          type: "audio",
+          name: "波形音频",
+          media: audioMedia,
+          version_count: 2,
+          selected_version_id: "wv2",
+        },
+        x: 100,
+        y: 100,
+        width: 224,
+        height: 64,
+        z_index: 1,
+      }),
+    ];
+    const backend = createWorkspaceBackend({
+      project,
+      nodes,
+      handle: async (method): Promise<unknown> => {
+        if (method === "Nodes.ListNodeVersions") return versions;
+        return undefined;
+      },
+    });
+    const origResizeObserver = globalThis.ResizeObserver;
+    const observers = new Set<ResizeObserverCallback>();
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {
+        observers.add(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        observers.delete(this.callback);
+      }
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      const view = await mountWorkspace({ mygo: backend.mygo, project });
+      await waitFor(
+        () => Boolean(view.container.querySelector('[data-id="aud-wave"]')),
+        "audio wave mounted",
+      );
+      await click(view.byTestID("version-trigger-aud-wave"));
+      await waitFor(
+        () => Boolean(view.queryTestID("audio-version-drawer-aud-wave")),
+        "audio wave drawer",
+      );
+
+      const wave = view.container.querySelector<HTMLElement>(
+        '[data-testid="audio-version-drawer-aud-wave"] .audio-version-wave',
+      )!;
+      expect(wave.className).toContain("justify-between");
+      expect(wave.querySelectorAll("span")).toHaveLength(12);
+
+      let mockWidth = 112;
+      Object.defineProperty(wave, "clientWidth", { configurable: true, get: () => mockWidth });
+      await act(async () => {
+        for (const cb of observers) cb([], {} as ResizeObserver);
+      });
+      expect(wave.querySelectorAll("span")).toHaveLength(28);
+
+      mockWidth = 308;
+      await act(async () => {
+        for (const cb of observers) cb([], {} as ResizeObserver);
+      });
+      expect(wave.querySelectorAll("span")).toHaveLength(77);
+    } finally {
+      globalThis.ResizeObserver = origResizeObserver;
+    }
+  });
+
   test("TextNode exposes 8 handles, starts adaptive drags from measured main-card height without hint pollution, lifts 188px clamp with overflow-only fade, hides handles when editing, and resets to 224x0", async () => {
     const project: Project = makeProject({ id: "resize-text", name: "文本缩放" });
     const longBody = Array.from(
