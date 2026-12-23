@@ -3,6 +3,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { act, createRef } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
+import { isTextEntryTarget } from "@/lib/uiTargets";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { PromptEditor, type PromptEditorHandle } from "@/features/configuration/PromptEditor";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
@@ -371,6 +372,11 @@ describe("PromptEditor IME composition", () => {
     };
     document.body.addEventListener("keydown", listener);
     registerCleanup(() => document.body.removeEventListener("keydown", listener));
+    expect(ed.dom.getAttribute("contenteditable")).toBe("false");
+    expect(ed.dom.getAttribute("tabindex")).toBe("0");
+    expect(isTextEntryTarget(ed.dom)).toBe(true);
+    await act(async () => ed.dom.focus());
+    expect(document.activeElement).toBe(ed.dom);
 
     for (const options of [
       { key: "z", ctrlKey: true },
@@ -383,6 +389,7 @@ describe("PromptEditor IME composition", () => {
       const event = await pressEditorKey(ed.dom, options.key, options);
       expect(event.defaultPrevented).toBe(true);
       expect(outerKeys).toEqual([]);
+      expect(document.activeElement).toBe(ed.dom);
     }
 
     const passthrough = await pressEditorKey(ed.dom, "y", { ctrlKey: true, shiftKey: true });
@@ -604,6 +611,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
     const textbox = disabledView.byTestID("configuration-prompt-input");
     expect(textbox.getAttribute("aria-disabled")).toBe("true");
     expect(textbox.getAttribute("contenteditable")).toBe("false");
+    expect(textbox.getAttribute("tabindex")).toBe("-1");
     expect(textbox.className).toContain("[&[contenteditable=false][aria-disabled=false]]:cursor-text");
     expect(textbox.className).not.toContain("[&[contenteditable=false]]:cursor-text");
   });

@@ -850,6 +850,7 @@ function usePromptEditableSync(
       closeMention();
     }
     const root = editor.view.dom;
+    root.setAttribute("tabindex", disabled ? "-1" : "0");
     root.setAttribute("aria-readonly", String(readOnly || disabled));
     root.setAttribute("aria-disabled", String(disabled));
     root.setAttribute("aria-label", messages.panelPromptInputAriaLabel());
@@ -1106,6 +1107,7 @@ function usePromptEditorInstance({
           "aria-multiline": "true",
           "aria-readonly": String(readOnly || disabled),
           "aria-disabled": String(disabled),
+          tabindex: disabled ? "-1" : "0",
         },
         handleKeyDown(_view, event) {
           const activeMention = mentionStateRef.current;

@@ -1,5 +1,5 @@
 const textEntryControls =
-  "input:not([type='range']):not([type='checkbox']):not([type='radio']),textarea,select,[contenteditable='true']";
+  "input:not([type='range']):not([type='checkbox']):not([type='radio']),textarea,select,[contenteditable='true'],[role='textbox']";
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
 const toolShortcutBlockedSelector = `${textEntrySelector},.canvas-search-bar,audio,video,[role='slider'],.media-scrubber,[data-media-playback-control]`;
 const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem'],[role='menuitemradio']`;

@@ -729,6 +729,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       if (decision.kind === "block_penetration") {
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
         return;
       }
       if (decision.kind === "execute_canvas_action") {

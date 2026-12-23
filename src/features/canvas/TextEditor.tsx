@@ -235,7 +235,11 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
   useEffect(() => {
     if (!editor) return;
     const frame = requestAnimationFrame(() => {
-      editor.commands.focus("end");
+      if (editor.isEditable) {
+        editor.commands.focus("end");
+      } else {
+        editor.view.dom.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [editor]);
@@ -307,6 +311,7 @@ function useTextEditorInstance({
         attributes: {
           class: "markdown-editor-content",
           role: "textbox",
+          tabindex: "0",
           "aria-label": activeMessages().editorTextboxAriaLabel(),
           "aria-multiline": "true",
         },
@@ -603,16 +608,15 @@ function TextEditorSurface({
   compositionRef,
 }: TextEditorSurfaceProps) {
   const messages = activeMessages();
-  const bodyRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const body = bodyRef.current;
-    if (!body) return;
+    const container = windowRef.current;
+    if (!container) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       stopLocalUndoRedoEvent(event, isImeComposingKeyEvent(event, compositionRef.current));
     };
-    body.addEventListener("keydown", handleKeyDown);
-    return () => body.removeEventListener("keydown", handleKeyDown);
-  }, [compositionRef, editor]);
+    container.addEventListener("keydown", handleKeyDown);
+    return () => container.removeEventListener("keydown", handleKeyDown);
+  }, [compositionRef, editor, windowRef]);
   const backdropFilter = surfaceMotion.backdropDuration === 0 ? "none" : "blur(var(--blur-scrim))";
   return (
     <motion.div
@@ -673,7 +677,7 @@ function TextEditorSurface({
             {messages.editorDone()}
           </Button>
         </header>
-        <div className="text-editor-body min-h-0 flex-1 overflow-auto" ref={bodyRef}>
+        <div className="text-editor-body min-h-0 flex-1 overflow-auto">
           <EditorContent editor={editor} />
         </div>
       </motion.section>

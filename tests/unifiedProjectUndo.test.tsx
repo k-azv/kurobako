@@ -437,4 +437,102 @@ describe("unified project undo cutover", () => {
     );
     expect(redoCalls).toBe(0);
   });
+
+  test("task-locked read-only prompt keeps focus and isolates undo/redo shortcuts from project history", async () => {
+    const undoCalls: unknown[][] = [];
+    const redoCalls: unknown[][] = [];
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: canvasNodes(),
+      tasks: [
+        makeTaskSummary({
+          id: "task-lock-prompt",
+          project_id: project.id,
+          node_id: "node-1",
+          node_kind: "image",
+          status: "running",
+        }),
+      ],
+      configs: { "node-1": makeConfig({ prompt: "锁定提示词" }) },
+      handle: async (method, args) => {
+        if (method === "Nodes.ListNodeVersions") return [];
+        if (method === "Generation.ListModels") return [];
+        if (method === "Undo.Undo") {
+          undoCalls.push(args);
+          return emptyUndoResult();
+        }
+        if (method === "Undo.Redo") {
+          redoCalls.push(args);
+          return emptyUndoResult();
+        }
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(document.querySelector('[data-id="node-1"]')), "canvas node");
+    const card = document.querySelector<HTMLElement>('[data-canvas-main-card="node-1"]')!;
+    await act(async () => {
+      card.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await waitFor(
+      () => view.queryTestID("node-configuration-dock")?.dataset.readOnly === "true",
+      "task-locked panel docks",
+    );
+    const prompt = view.byTestID("configuration-prompt-input");
+    await waitFor(() => prompt.textContent === "锁定提示词", "locked prompt loaded");
+    expect(prompt.getAttribute("contenteditable")).toBe("false");
+    expect(prompt.getAttribute("tabindex")).toBe("0");
+    await act(async () => prompt.focus());
+    expect(document.activeElement).toBe(prompt);
+
+    for (const options of [
+      { key: "z", ctrlKey: true },
+      { key: "z", ctrlKey: true, shiftKey: true },
+      { key: "y", ctrlKey: true },
+    ]) {
+      await pressKey(document.activeElement ?? document.body, options.key, options);
+      expect(document.activeElement).toBe(prompt);
+    }
+    expect(undoCalls).toEqual([]);
+    expect(redoCalls).toEqual([]);
+  });
+
+  test("expanded generation panel redo node_locked shows only the canvas bottom error", async () => {
+    let redoCalls = 0;
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: canvasNodes(),
+      configs: { "node-1": makeConfig({ revision: 1, prompt: "初始" }) },
+      handle: async (method) => {
+        if (method === "Nodes.ListNodeVersions") return [];
+        if (method === "Generation.ListModels") return [];
+        if (method === "Undo.Redo") {
+          redoCalls += 1;
+          throw new Error('kurobako_err:{"code":"node_locked"}');
+        }
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(document.querySelector('[data-id="node-1"]')), "canvas node");
+    const card = document.querySelector<HTMLElement>('[data-canvas-main-card="node-1"]')!;
+    await act(async () => {
+      card.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await waitFor(
+      () => view.queryTestID("node-configuration-dock")?.dataset.nodeId === "node-1",
+      "generation panel docks",
+    );
+    const dock = view.byTestID("node-configuration-dock");
+    const prompt = view.byTestID("configuration-prompt-input");
+    await waitFor(() => prompt.textContent === "初始", "prompt loaded");
+    await waitFor(() => document.activeElement === dock, "panel shell focus");
+
+    await pressKey(dock, "Z", { ctrlKey: true, shiftKey: true });
+    await waitFor(() => redoCalls === 1, "redo invoked");
+    await waitFor(() => Boolean(view.queryTestID("canvas-error")), "canvas error shown");
+    expect(view.byTestID("canvas-error").textContent).toContain("节点存在未结束的生成任务");
+    expect(document.querySelectorAll('[data-testid="canvas-error"]')).toHaveLength(1);
+    expect(view.queryTestID("configuration-feedback")).toBeNull();
+  });
 });

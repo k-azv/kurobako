@@ -18,7 +18,7 @@ const esc = (extra: { isComposing?: boolean; keyCode?: number }) =>
     extra.keyCode ? { keyCode: extra.keyCode } : {},
   );
 
-async function renderTextEditor(initialBody = "正文") {
+async function renderTextEditor(initialBody = "正文", readOnly = false) {
   const views = new Set<EditorView>();
   const updateStates: EditorView[] = [];
   const proto = EditorView.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
@@ -42,6 +42,7 @@ async function renderTextEditor(initialBody = "正文") {
     nodeID: "node",
     initialBody,
     sourceRect: null,
+    readOnly,
     onChange: (val: string) => events.push(`change:${val}`),
     onFlush: () => events.push("flush"),
     onClose: () => events.push("close"),
@@ -156,9 +157,8 @@ describe("TextEditor local undo isolation", () => {
     const listener = (event: KeyboardEvent) => {
       outerKeys.push(event);
     };
-    const section = document.querySelector<HTMLElement>('[data-testid="text-editor-window"]')!;
-    section.addEventListener("keydown", listener);
-    registerCleanup(() => section.removeEventListener("keydown", listener));
+    window.addEventListener("keydown", listener);
+    registerCleanup(() => window.removeEventListener("keydown", listener));
     const press = async (key: string, options: KeyboardEventInit = {}) => {
       const event = new KeyboardEvent("keydown", {
         key,
@@ -207,9 +207,8 @@ describe("TextEditor local undo isolation", () => {
     const listener = (event: KeyboardEvent) => {
       outerKeys.push(event);
     };
-    const section = document.querySelector<HTMLElement>('[data-testid="text-editor-window"]')!;
-    section.addEventListener("keydown", listener);
-    registerCleanup(() => section.removeEventListener("keydown", listener));
+    window.addEventListener("keydown", listener);
+    registerCleanup(() => window.removeEventListener("keydown", listener));
     await act(async () => {
       ed.dom.focus();
       ime(ed.dom, "compositionstart");
@@ -225,6 +224,49 @@ describe("TextEditor local undo isolation", () => {
     });
     expect(event.defaultPrevented).toBe(false);
     expect(outerKeys).toEqual([]);
+  });
+
+  test("keeps focus and isolates undo/redo shortcuts in read-only TextEditor from window", async () => {
+    const ed = await renderTextEditor("只读正文", true);
+    expect(ed.dom.getAttribute("contenteditable")).toBe("false");
+    expect(ed.dom.getAttribute("tabindex")).toBe("0");
+    expect(document.activeElement).toBe(ed.dom);
+    const outerKeys: KeyboardEvent[] = [];
+    const listener = (event: KeyboardEvent) => {
+      outerKeys.push(event);
+    };
+    window.addEventListener("keydown", listener);
+    registerCleanup(() => window.removeEventListener("keydown", listener));
+    const press = async (target: HTMLElement, key: string, options: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      });
+      await act(async () => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    await act(async () => ed.dom.focus());
+    expect(document.activeElement).toBe(ed.dom);
+    await act(async () => ed.closeBtn().focus());
+    expect(document.activeElement).toBe(ed.closeBtn());
+
+    for (const options of [
+      { key: "z", ctrlKey: true },
+      { key: "z", ctrlKey: true, shiftKey: true },
+      { key: "y", ctrlKey: true },
+    ]) {
+      const bodyEvent = await press(ed.dom, options.key, options);
+      expect(bodyEvent.defaultPrevented).toBe(true);
+      expect(outerKeys).toEqual([]);
+      const buttonEvent = await press(ed.closeBtn(), options.key, options);
+      expect(buttonEvent.defaultPrevented).toBe(true);
+      expect(outerKeys).toEqual([]);
+    }
   });
 });
 

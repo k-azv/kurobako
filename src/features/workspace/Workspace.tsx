@@ -83,10 +83,10 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           onTaskAction={slot.onTaskAction}
           enqueue={slot.enqueueConfigWork}
           onUndo={async () => {
-            await slot.undoProject();
+            await slot.undoProject().catch(() => {});
           }}
           onRedo={async () => {
-            await slot.redoProject();
+            await slot.redoProject().catch(() => {});
           }}
           close={() => slot.setConfigurationNode(null)}
           closeCanvasLayer={slot.closeCanvasLayer}

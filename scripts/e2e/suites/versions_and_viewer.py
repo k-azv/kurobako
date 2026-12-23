@@ -286,9 +286,9 @@ def _verify_audio_drawer_and_preemption(
     assert drawer_style["col"]["top"] >= drawer_style["tracks"][-1]["bottom"] + 3, drawer_style
     assert automation.eval(f"return document.querySelectorAll('[data-testid=audio-version-drawer-{audio_id}] audio').length;") == 0
 
-    _el_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
+    dom.real_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
     harness.wait_for(automation, f"const a=document.querySelector('.audio-version-track[data-version-id=\"{audio_v1['id']}\"] audio');return Boolean(a)&&!a.paused&&a.currentTime>0;", "audio audition play")
-    _el_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
+    dom.real_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
     harness.wait_for(automation, f"const a=document.querySelector('.audio-version-track[data-version-id=\"{audio_v1['id']}\"] audio');return Boolean(a)&&a.paused;", "audio audition pause")
 
     other_wav = write_wav(temp_path / "media" / "other-audio.wav", frequency=880, duration_ms=65000)
@@ -311,7 +311,7 @@ def _verify_audio_drawer_and_preemption(
         (f"[data-testid=audio-play-{other_id}]", "!o.paused && o.currentTime>0 && t.paused", "other reclaims"),
         (f"[data-testid=audio-play-{other_id}]", "o.paused", "other pause before delete"),
     ):
-        _el_click(automation, btn)
+        dom.real_click(automation, btn)
         harness.wait_for(automation, f"const o=window.__otherAud,t=window.__trackAud;return {cond};", lbl)
 
     dom.deselect_canvas(automation)
@@ -360,7 +360,7 @@ def _verify_audio_drawer_and_preemption(
         (f"[data-testid=version-audio-play-{audio_v1['id']}]", "!t.paused && t.currentTime>0 && m.paused", "track reclaims main"),
         (f"[data-testid=audio-play-{audio_id}]", "!m.paused && m.currentTime>0 && t.paused", "main reclaims before collapse"),
     ):
-        _el_click(automation, btn)
+        dom.real_click(automation, btn)
         harness.wait_for(automation, f"const m=window.__mainAud,t=window.__trackAud;return {cond};", lbl)
 
     dom.click(automation, f"[data-testid=version-collapse-{audio_id}]")
