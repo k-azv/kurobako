@@ -62,6 +62,12 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
               ? (versionID) => slot.applyVersionConfig(slot.viewer!.nodeID!, versionID)
               : undefined
           }
+          onBranchVersion={
+            slot.viewer.nodeID
+              ? (version) =>
+                  slot.branchVersionToNode(slot.viewer!.nodeID!, version, { source: "viewer" })
+              : undefined
+          }
           versionApplyFeedback={slot.versionApplyFeedback}
         />
       ) : null}

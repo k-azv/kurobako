@@ -19,11 +19,13 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CircleAlert,
   Download,
   Info,
   LoaderCircle,
   Pause,
   Play,
+  SquareArrowUpRight,
   XIcon,
 } from "@/components/ui/icons";
 import {
@@ -45,6 +47,12 @@ import {
   type UseMediaPlaybackResult,
 } from "@/components/shared/useMediaPlayback";
 import { VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
+import {
+  formatVersionBranchError,
+  formatVersionBranchFeedback,
+  type BranchVersionFeedback,
+  type VersionBranchOutcome,
+} from "@/components/shared/versionBranchFeedback";
 import { VolumeControl } from "@/components/shared/VolumeControl";
 import type {
   VersionApplyOutcome,
@@ -146,6 +154,7 @@ interface MediaViewerProps {
   exportMedia: (value: ViewerMedia) => void;
   exportState: MediaExportSnapshot;
   onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>;
+  onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>;
   versionSwitchFlow?: ViewerVersionSwitchFlow;
   versionApplyFeedback?: ViewerVersionApplyFeedback;
 }
@@ -164,11 +173,17 @@ function MediaViewerContent({
   exportMedia,
   exportState,
   onApplyVersionConfig,
+  onBranchVersion,
   versionSwitchFlow,
   versionApplyFeedback,
 }: MediaViewerProps): React.JSX.Element {
   const { messages } = useLocale();
   const versionState = useViewerVersionState(value);
+  const branchState = useViewerVersionBranch(
+    value.nodeID,
+    versionState.previewVersion,
+    onBranchVersion,
+  );
   const [pendingSelection, setPendingSelection] = useState<NodeVersion | null>(null);
   const selectionAnchor = useRef<HTMLDivElement>(null);
   const restoreViewerFocus = useViewerFocusReturn(value);
@@ -196,6 +211,12 @@ function MediaViewerContent({
     versionState.effectiveValue.nodeID &&
     versionState.effectiveValue.versionID &&
     onApplyVersionConfig,
+  );
+  const showBranchVersion = Boolean(
+    value.nodeID &&
+    versionState.versions.length >= 2 &&
+    versionState.previewVersion?.media?.media_url &&
+    onBranchVersion,
   );
   const hasMetadataPanel = Boolean(
     metadataState.metadata || metadataState.metadataError || canApplyConfig,
@@ -343,6 +364,7 @@ function MediaViewerContent({
               element={element}
             />
             <MediaExportFeedback state={exportState} placement="viewer" />
+            {branchState.feedback ? <ViewerBranchFeedback feedback={branchState.feedback} /> : null}
           </div>
           <div
             className="viewer-inspector-slot"
@@ -386,6 +408,9 @@ function MediaViewerContent({
           previousVersion={versionState.previousVersion}
           nextVersion={versionState.nextVersion}
           selectedVersionID={versionState.selectedVersionID}
+          showBranchVersion={showBranchVersion}
+          branching={branchState.branching}
+          onBranchVersion={() => void branchState.branchCurrentVersion()}
           canSelectVersion={Boolean(versionSwitchFlow)}
           showSelectVersion={
             Boolean(versionSwitchFlow) &&
@@ -489,6 +514,133 @@ function useViewerVersionState(value: ViewerMedia) {
   };
 }
 
+type ViewerBranchInlineFeedback =
+  | { kind: "success"; nodeID: string; versionID: string; data: BranchVersionFeedback }
+  | { kind: "error"; nodeID: string; versionID: string; message: string };
+
+function useViewerVersionBranch(
+  nodeID: string | undefined,
+  previewVersion: NodeVersion | null,
+  onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>,
+) {
+  const [branching, setBranching] = useState(false);
+  const [inlineFeedback, setInlineFeedback] = useState<ViewerBranchInlineFeedback | null>(null);
+  const branchingRef = useRef(false);
+  const branchSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const currentNodeID = nodeID ?? "";
+  const currentVersionID = previewVersion?.id ?? "";
+  const nodeIDRef = useRef(currentNodeID);
+  const versionIDRef = useRef(currentVersionID);
+  nodeIDRef.current = currentNodeID;
+  versionIDRef.current = currentVersionID;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setInlineFeedback(null);
+  }, [currentNodeID, currentVersionID]);
+
+  const branchCurrentVersion = useCallback(async (): Promise<void> => {
+    if (!previewVersion || !onBranchVersion || branchingRef.current) return;
+    const seq = ++branchSeqRef.current;
+    const sourceNodeID = nodeIDRef.current;
+    const sourceVersionID = previewVersion.id;
+    branchingRef.current = true;
+    setBranching(true);
+    setInlineFeedback(null);
+    let nextFeedback: ViewerBranchInlineFeedback;
+    try {
+      const outcome = await onBranchVersion(previewVersion);
+      if (outcome.status === "branched") {
+        nextFeedback = {
+          kind: "success",
+          nodeID: sourceNodeID,
+          versionID: sourceVersionID,
+          data: outcome.feedback,
+        };
+      } else {
+        nextFeedback = {
+          kind: "error",
+          nodeID: sourceNodeID,
+          versionID: sourceVersionID,
+          message: outcome.message,
+        };
+      }
+    } catch (cause) {
+      nextFeedback = {
+        kind: "error",
+        nodeID: sourceNodeID,
+        versionID: sourceVersionID,
+        message: formatVersionBranchError(cause),
+      };
+    } finally {
+      if (seq === branchSeqRef.current) {
+        branchingRef.current = false;
+        if (mountedRef.current) setBranching(false);
+      }
+    }
+    if (
+      mountedRef.current &&
+      seq === branchSeqRef.current &&
+      nodeIDRef.current === sourceNodeID &&
+      versionIDRef.current === sourceVersionID
+    ) {
+      setInlineFeedback(nextFeedback);
+    }
+  }, [onBranchVersion, previewVersion]);
+
+  const feedback =
+    inlineFeedback &&
+    inlineFeedback.nodeID === currentNodeID &&
+    inlineFeedback.versionID === currentVersionID
+      ? inlineFeedback
+      : null;
+
+  return { branching, feedback, branchCurrentVersion };
+}
+
+function ViewerBranchFeedback({
+  feedback,
+}: {
+  feedback: ViewerBranchInlineFeedback;
+}): ReactElement {
+  useLocale();
+  const failed = feedback.kind === "error";
+  const text = failed ? feedback.message : formatVersionBranchFeedback(feedback.data);
+
+  return (
+    <div
+      className={cn(
+        "ui-feedback-toast mx-3.5 my-2 flex min-w-0 flex-none items-start gap-2 rounded-md border border-border-subtle bg-elevated px-2.5 py-2 text-[11px] leading-[1.45] text-ink-primary select-text",
+        !failed && "border-status-done/28",
+        failed && "border-status-failed-border bg-sunken text-status-failed",
+      )}
+      role={failed ? "alert" : "status"}
+      aria-live={failed ? "assertive" : "polite"}
+      aria-atomic="true"
+      data-state={failed ? "failed" : "branched"}
+      data-testid="viewer-branch-feedback"
+    >
+      <span
+        className={cn(
+          "grid flex-none place-items-center pt-px",
+          failed ? "text-status-failed" : "text-status-done",
+        )}
+        aria-hidden="true"
+      >
+        {failed ? <CircleAlert size={14} /> : <Check size={14} />}
+      </span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+    </div>
+  );
+}
+
 function useViewerFocusReturn(value: ViewerMedia): () => boolean {
   return useCallback(() => {
     const trigger = value.versionTrigger ?? null;
@@ -524,6 +676,9 @@ interface ViewerFooterProps {
   previousVersion: NodeVersion | null;
   nextVersion: NodeVersion | null;
   selectedVersionID: string;
+  showBranchVersion: boolean;
+  branching: boolean;
+  onBranchVersion: () => void;
   canSelectVersion: boolean;
   showSelectVersion: boolean;
   selectionAnchor: RefObject<HTMLDivElement | null>;
@@ -539,6 +694,9 @@ function ViewerFooter({
   previousVersion,
   nextVersion,
   selectedVersionID,
+  showBranchVersion,
+  branching,
+  onBranchVersion,
   canSelectVersion,
   showSelectVersion,
   selectionAnchor,
@@ -547,6 +705,9 @@ function ViewerFooter({
 }: ViewerFooterProps) {
   const { messages } = useLocale();
   const viewerName = media.name || messages.viewerMediaFallbackName();
+  let selectionWrapClass = "flex flex-none";
+  if (showSelectVersion && showBranchVersion) selectionWrapClass = "ml-2 flex flex-none";
+  else if (showSelectVersion && versions.length) selectionWrapClass = "ml-3 flex flex-none";
   const stepButtonClass =
     "grid size-6 flex-none cursor-pointer place-items-center rounded-xs border border-transparent bg-interactive-rest p-0 text-ink-secondary transition-[background-color,border-color,color,transform] duration-150 ease-optical hover:not-disabled:border-border-subtle hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary active:not-disabled:scale-[0.94] disabled:cursor-default disabled:opacity-35";
 
@@ -572,7 +733,7 @@ function ViewerFooter({
           {viewerSpecs(kind, media)}
         </div>
       </div>
-      {versions.length || (previewVersion && canSelectVersion) ? (
+      {versions.length || showBranchVersion || (previewVersion && canSelectVersion) ? (
         <div className="flex flex-none items-center">
           {versions.length ? (
             <div
@@ -629,13 +790,31 @@ function ViewerFooter({
               </TooltipHint>
             </div>
           ) : null}
-          {previewVersion && canSelectVersion ? (
-            <div
-              ref={selectionAnchor}
-              className={
-                showSelectVersion && versions.length ? "ml-3 flex flex-none" : "flex flex-none"
-              }
+          {showBranchVersion ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className={cn(
+                "h-[28px] gap-1.5 rounded-pill! px-3 text-[11px] font-semibold",
+                versions.length && "ml-3",
+              )}
+              data-media-focus="outer"
+              data-testid="viewer-branch-version"
+              aria-busy={branching || undefined}
+              disabled={branching}
+              onClick={onBranchVersion}
             >
+              {branching ? (
+                <LoaderCircle className="spin" size={13} />
+              ) : (
+                <SquareArrowUpRight size={13} />
+              )}
+              <span>{messages.nodeCardBranchVersion()}</span>
+            </Button>
+          ) : null}
+          {previewVersion && canSelectVersion ? (
+            <div ref={selectionAnchor} className={selectionWrapClass}>
               {showSelectVersion ? (
                 <Button
                   type="button"

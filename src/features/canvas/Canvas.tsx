@@ -105,6 +105,7 @@ import { useCanvasSearch } from "./useCanvasSearch";
 import { useConfigOverwriteUi } from "./useConfigOverwriteUi";
 import { useProjectHistory } from "./useProjectHistory";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
+import { useViewerBranchHandoff } from "./useViewerBranchHandoff";
 
 export type { SelectedNodeAnchor };
 
@@ -1093,6 +1094,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   }, [configurationNode, failedEntityWrites, storeRecords]);
 
   const hasBottomViewer = Boolean(viewer);
+  const branchVersionToNode = useViewerBranchHandoff(
+    projectID,
+    hasBottomViewer,
+    versionOps.branchVersionToNode,
+    showNotice,
+  );
   const hasDetachedPromptError = detachedPromptFailures.length > 0;
   useEffect(() => {
     scheduleAnchor();
@@ -1147,7 +1154,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     exportState: mediaExport.state,
     versionSwitchFlow: versionSelectorContext,
     applyVersionConfig: versionOps.applyVersionConfig,
-    branchVersionToNode: versionOps.branchVersionToNode,
+    branchVersionToNode,
     versionApplyFeedback: viewerApplyFeedback,
     configurationNode,
     setConfigurationNode,
