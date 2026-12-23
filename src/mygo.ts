@@ -228,6 +228,16 @@ export interface ConfigReferenceKindAdmission {
   default_role?: string;
 }
 
+export interface CreateCanvasNodeFromVersionResult {
+  node: CanvasNode;
+  config_restored: boolean;
+  config_fallback_reason?: string;
+  skipped_removed_count: number;
+  skipped_removed_names: string[];
+  skipped_unwired_text_count: number;
+  skipped_unwired_text_names: string[];
+}
+
 export interface CreateFolderInput {
   scope: string;
   project_id: string;
@@ -1290,6 +1300,9 @@ export const Projects = {
   },
   createCanvasNodeFromSavedPrompt(projectID: string, savedPromptID: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromSavedPrompt", projectID, savedPromptID, positionX, positionY);
+  },
+  createCanvasNodeFromVersion(projectID: string, sourceNodeID: string, versionID: string, positionX: number, positionY: number): Promise<CreateCanvasNodeFromVersionResult> {
+    return call("Projects.CreateCanvasNodeFromVersion", projectID, sourceNodeID, versionID, positionX, positionY);
   },
   createCanvasNodeWithText(projectID: string, textBody: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeWithText", projectID, textBody, positionX, positionY);

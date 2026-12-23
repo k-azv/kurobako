@@ -147,6 +147,13 @@ func (api projectsAPI) CreateCanvasNodeFromSavedPrompt(ctx context.Context, proj
 	return wireValue(api.service.CreateCanvasNodeFromSavedPrompt(ctx, projectID, savedPromptID, positionX, positionY))
 }
 
+func (api projectsAPI) CreateCanvasNodeFromVersion(ctx context.Context, projectID, sourceNodeID, versionID string, positionX, positionY float64) (project.CreateCanvasNodeFromVersionResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.CreateCanvasNodeFromVersion(ctx, projectID, sourceNodeID, versionID, positionX, positionY))
+	}
+	return wireValue(api.service.CreateCanvasNodeFromVersion(ctx, projectID, sourceNodeID, versionID, positionX, positionY))
+}
+
 func (api projectsAPI) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (project.CanvasNode, error) {
 	if api.undo != nil {
 		return wireValue(api.undo.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY))
