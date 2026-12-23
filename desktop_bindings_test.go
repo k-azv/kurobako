@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -778,7 +781,7 @@ func TestProjectsAPIBatchExportRegistersTrustedDirAndShutdownPathsCloseExports(t
 		t.Fatalf("opened = %v, want [%q]", opened, wantEval)
 	}
 
-	// QuitCoordinator 须包含 BatchExportCloser，关闭后拒绝新作业且可幂等重复调用
+	// QuitCoordinator 须包含 BatchExportCloser：在真实写入第 2 个文件 .kurobako-export-*.tmp 期间关闭不死锁、保留第 1 个文件、零残片并拒绝新作业
 	if api.CancelBatchExport(ctx, "job-bind-early") {
 		t.Fatal("early cancel returned true")
 	}
@@ -786,7 +789,9 @@ func TestProjectsAPIBatchExportRegistersTrustedDirAndShutdownPathsCloseExports(t
 	shell.coordinator = platform.NewQuitCoordinator(
 		s.Store, s.Changes, nil, s.Projects.BatchExportCloser(), s.Catalog, s.Media,
 	)
-	mustOK(t, shell.coordinator.Shutdown(ctx))
+	assertMidWriteBatchExportShutdown(t, s, proj.ID, "coordinator.Shutdown", func() error {
+		return shell.coordinator.Shutdown(ctx)
+	})
 	afterQuitDir := t.TempDir()
 	_, err := api.ExportProjectBatch(ctx, project.BatchExportRequest{
 		ProjectID: proj.ID, JobID: "job-after-quit", Source: project.BatchExportSourceCanvasNodes,
@@ -796,18 +801,121 @@ func TestProjectsAPIBatchExportRegistersTrustedDirAndShutdownPathsCloseExports(t
 		t.Fatalf("export after coordinator.Shutdown err = %v, want export_cancelled", err)
 	}
 
-	// forceShutdownResources 路径同样须关闭批量导出
+	// forceShutdownResources 路径同样须在真实临时文件写入期间取消、等待清理完成且零残片
 	s2 := openDesktopServices(t)
 	proj2 := must(s2.Projects.CreateProject(ctx, "强制关闭批量导出"))(t)
 	img2 := must(s2.Assets.ImportImageFile(ctx, proj2.ID, testkit.WritePNG(t, "", "pic2.png", 6, 6)))(t)
 	cn2 := must(s2.Projects.CreateCanvasNodeFromAsset(ctx, proj2.ID, img2.ID, 0, 0))(t)
 	shell2 := &desktop{services: s2}
-	shell2.forceShutdownResources()
+	assertMidWriteBatchExportShutdown(t, s2, proj2.ID, "forceShutdownResources", func() error {
+		shell2.forceShutdownResources()
+		return nil
+	})
 	_, err = s2.Projects.ExportProjectBatch(ctx, project.BatchExportRequest{
 		ProjectID: proj2.ID, JobID: "job-after-force", Source: project.BatchExportSourceCanvasNodes,
 		TargetDir: t.TempDir(), Items: []project.BatchExportItemRequest{{ID: cn2.Node.ID, ExpectedAssetID: img2.ID}},
 	}, nil)
 	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "export_cancelled" {
 		t.Fatalf("export after forceShutdownResources err = %v, want export_cancelled", err)
+	}
+}
+
+func assertMidWriteBatchExportShutdown(
+	t *testing.T,
+	services *app.Services,
+	projectID, label string,
+	shutdown func() error,
+) {
+	t.Helper()
+	ctx := context.Background()
+	firstBody := "desktop-first-export-" + label
+	largeBody := strings.Repeat("desktop-mid-write-chunk-", 8000) // ~192 KiB > 64 KiB 分块大小
+	firstHash := sha256.Sum256([]byte(firstBody))
+	largeHash := sha256.Sum256([]byte(largeBody))
+	firstNode := must(services.Projects.CreateCanvasNodeWithText(ctx, projectID, firstBody, 0, 80))(t)
+	largeNode := must(services.Projects.CreateCanvasNodeWithText(ctx, projectID, largeBody, 120, 80))(t)
+	must(services.Nodes.RenameNode(ctx, firstNode.Node.ID, "已完成"))(t)
+	must(services.Nodes.RenameNode(ctx, largeNode.Node.ID, "大文件"))(t)
+
+	outDir := t.TempDir()
+	var firstCompleted atomic.Bool
+	var readyOnce sync.Once
+	tmpReady := make(chan struct{})
+	release := make(chan struct{})
+	services.Assets.SetBatchExportChunkHook(func(tmpPath string, written int64) {
+		if !firstCompleted.Load() {
+			return
+		}
+		if !strings.HasPrefix(filepath.Base(tmpPath), ".kurobako-export-") {
+			return
+		}
+		info, statErr := os.Stat(tmpPath)
+		if statErr != nil || info.Size() != written || written <= 0 || written >= int64(len(largeBody)) {
+			t.Errorf("%s unexpected partial tmp state: path=%s written=%d err=%v info=%v", label, tmpPath, written, statErr, info)
+		}
+		readyOnce.Do(func() {
+			close(tmpReady)
+			<-release
+		})
+	})
+	t.Cleanup(func() { services.Assets.SetBatchExportChunkHook(nil) })
+
+	exportDone := make(chan project.BatchExportResult, 1)
+	exportErrCh := make(chan error, 1)
+	go func() {
+		res, err := services.Projects.ExportProjectBatch(ctx, project.BatchExportRequest{
+			ProjectID: projectID,
+			JobID:     "job-mid-shutdown-" + label,
+			Source:    project.BatchExportSourceCanvasNodes,
+			TargetDir: outDir,
+			Items: []project.BatchExportItemRequest{
+				{ID: firstNode.Node.ID, DisplayName: "已完成", ExpectedAssetID: firstNode.Node.CurrentAssetID, ExpectedTextHash: hex.EncodeToString(firstHash[:])},
+				{ID: largeNode.Node.ID, DisplayName: "大文件", ExpectedAssetID: largeNode.Node.CurrentAssetID, ExpectedTextHash: hex.EncodeToString(largeHash[:])},
+			},
+		}, func(p project.BatchExportProgress) {
+			if p.Exported == 1 {
+				firstCompleted.Store(true)
+			}
+		})
+		exportDone <- res
+		exportErrCh <- err
+	}()
+	select {
+	case <-tmpReady:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s timed out waiting for second file partial .tmp write", label)
+	}
+
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- shutdown() }()
+	select {
+	case err := <-shutdownDone:
+		t.Fatalf("%s returned before in-flight batch export finished: %v", label, err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-shutdownDone:
+		if err != nil {
+			t.Fatalf("%s err = %v", label, err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s deadlocked", label)
+	}
+	if err := <-exportErrCh; err != nil {
+		t.Fatalf("%s export err = %v", label, err)
+	}
+	res := <-exportDone
+	if res.ExportedCount != 1 || res.CancelledCount != 1 ||
+		res.Items[0].Status != project.BatchExportItemExported ||
+		res.Items[1].Status != project.BatchExportItemCancelled {
+		t.Fatalf("%s result = %#v, want 1 exported / 1 cancelled", label, res)
+	}
+	entries := must(os.ReadDir(outDir))(t)
+	if len(entries) != 1 || entries[0].Name() != "已完成.md" {
+		t.Fatalf("%s outDir entries = %v, want [已完成.md] with zero .tmp residues", label, entries)
+	}
+	if got := must(os.ReadFile(filepath.Join(outDir, "已完成.md")))(t); string(got) != firstBody {
+		t.Fatalf("%s first exported file mismatch: %q", label, got)
 	}
 }

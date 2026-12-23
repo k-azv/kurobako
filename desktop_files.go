@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,13 +206,7 @@ func (files *desktopFiles) OpenExportDirectory(ctx context.Context, dirPath stri
 		return platform.WireError(platform.NewAppError("export_directory_forbidden", nil))
 	}
 	info, err := os.Stat(cleanAbs)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return platform.WireError(platform.NewAppError("export_directory_missing", nil))
-		}
-		return platform.WireError(platform.NewAppError("export_directory_missing", nil))
-	}
-	if !info.IsDir() {
+	if err != nil || !info.IsDir() {
 		return platform.WireError(platform.NewAppError("export_directory_missing", nil))
 	}
 	currentEval, err := filepath.EvalSymlinks(cleanAbs)
