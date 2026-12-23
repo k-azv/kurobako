@@ -33,6 +33,28 @@ func (cmd moveNodesCommand) apply(ctx context.Context, service *Service) (applyO
 	}, nil
 }
 
+type resizeNodeCommand struct {
+	projectID string
+	layout    project.NodeLayoutUpdate
+}
+
+func (resizeNodeCommand) kind() string { return KindResizeNode }
+func (cmd resizeNodeCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	before, _, changed, err := service.projects.RestoreNodeLayoutCaptured(ctx, cmd.projectID, cmd.layout)
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if !changed {
+		return applyOutcome{applied: false, noticeCode: NoticeTargetsUnavailableSkipped}, nil
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.layout.ID,
+		opensConfig:  false,
+		inverse:      resizeNodeCommand{projectID: cmd.projectID, layout: before},
+	}, nil
+}
+
 type createNodeCommand struct {
 	projectID string
 	nodeID    string
@@ -622,6 +644,23 @@ func (service *Service) UpdateNodePositions(ctx context.Context, projectID strin
 			return false
 		}
 		_, pushed := service.pushOnStack(projectID, stack, epoch, moveNodesCommand{projectID: projectID, positions: before})
+		return pushed
+	})
+	return runErr
+}
+
+func (service *Service) UpdateNodeLayout(ctx context.Context, projectID string, layout project.NodeLayoutUpdate) error {
+	var runErr error
+	service.runProjectUndoable(projectID, func(stack *projectStack, epoch uint64) bool {
+		before, _, changed, err := service.projects.UpdateNodeLayoutCaptured(ctx, projectID, layout)
+		if err != nil {
+			runErr = err
+			return false
+		}
+		if !changed {
+			return false
+		}
+		_, pushed := service.pushOnStack(projectID, stack, epoch, resizeNodeCommand{projectID: projectID, layout: before})
 		return pushed
 	})
 	return runErr

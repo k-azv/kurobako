@@ -29,6 +29,7 @@ const (
 	KindSelectVersionWithConfig = "select_version_with_config"
 	KindRenameNode              = "rename_node"
 	KindChangeNodeType          = "change_node_type"
+	KindResizeNode              = "resize_node"
 )
 
 const (

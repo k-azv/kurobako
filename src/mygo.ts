@@ -612,6 +612,24 @@ export interface NodeConfigPatch {
   references?: ReferenceSlot[];
 }
 
+export interface NodeLayout {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  z_index: number;
+}
+
+/** NodeLayoutUpdate 不含 z_index，确保单节点缩放或恢复不会改变叠放层级 */
+export interface NodeLayoutUpdate {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface NodeReference {
   source_node_id: string;
   source_type: string;
@@ -1455,6 +1473,9 @@ export const Projects = {
   getCanvas(id: string): Promise<Canvas> {
     return call("Projects.GetCanvas", id);
   },
+  getCanvasLayouts(projectID: string, nodeIDs: string[]): Promise<NodeLayout[]> {
+    return call("Projects.GetCanvasLayouts", projectID, nodeIDs);
+  },
   getCanvasPositions(projectID: string, nodeIDs: string[]): Promise<Position[]> {
     return call("Projects.GetCanvasPositions", projectID, nodeIDs);
   },
@@ -1472,6 +1493,9 @@ export const Projects = {
   },
   setProjectPinned(id: string, pinned: boolean): Promise<Project> {
     return call("Projects.SetProjectPinned", id, pinned);
+  },
+  updateNodeLayout(projectID: string, layout: NodeLayoutUpdate): Promise<void> {
+    return call("Projects.UpdateNodeLayout", projectID, layout);
   },
   updateNodePositions(projectID: string, positions: Position[]): Promise<void> {
     return call("Projects.UpdateNodePositions", projectID, positions);

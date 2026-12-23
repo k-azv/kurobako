@@ -134,6 +134,10 @@
   "@errInvalidCanvasPosition": {
     "description": "Error when node placement coordinates on the canvas are invalid."
   },
+  "errInvalidCanvasLayout": "Invalid node layout size or coordinates",
+  "@errInvalidCanvasLayout": {
+    "description": "Error when a canvas node layout update contains non-finite coordinates or out-of-bounds dimensions."
+  },
   "errNodeWrongProject": "Node does not belong to the current project",
   "@errNodeWrongProject": {
     "description": "Error when a node belongs to a different project."
@@ -851,6 +855,10 @@
   "undoKindMoveNodes": "Move nodes",
   "@undoKindMoveNodes": {
     "description": "Undo action label for moving nodes on the canvas."
+  },
+  "undoKindResizeNode": "Resize node",
+  "@undoKindResizeNode": {
+    "description": "Undo action label for resizing a canvas node."
   },
   "undoKindCreateNode": "Create node",
   "@undoKindCreateNode": {

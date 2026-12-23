@@ -508,6 +508,22 @@ func (msgs Messages) ErrInvalidCanvasPosition() string {
 	return Catalog.Format(msgs.locale, "errInvalidCanvasPosition", nil)
 }
 
+// ErrInvalidCanvasLayout says "Invalid node layout size or coordinates"
+// in the language the app shows.
+//
+// Error when a canvas node layout update contains non-finite coordinates or
+// out-of-bounds dimensions.
+func ErrInvalidCanvasLayout() string { return In(i18n.Locale()).ErrInvalidCanvasLayout() }
+
+// ErrInvalidCanvasLayout says "Invalid node layout size or coordinates"
+// in the language of msgs.
+//
+// Error when a canvas node layout update contains non-finite coordinates or
+// out-of-bounds dimensions.
+func (msgs Messages) ErrInvalidCanvasLayout() string {
+	return Catalog.Format(msgs.locale, "errInvalidCanvasLayout", nil)
+}
+
 // ErrNodeWrongProject says "Node does not belong to the current project"
 // in the language the app shows.
 //
@@ -2912,6 +2928,20 @@ func UndoKindMoveNodes() string { return In(i18n.Locale()).UndoKindMoveNodes() }
 // Undo action label for moving nodes on the canvas.
 func (msgs Messages) UndoKindMoveNodes() string {
 	return Catalog.Format(msgs.locale, "undoKindMoveNodes", nil)
+}
+
+// UndoKindResizeNode says "Resize node"
+// in the language the app shows.
+//
+// Undo action label for resizing a canvas node.
+func UndoKindResizeNode() string { return In(i18n.Locale()).UndoKindResizeNode() }
+
+// UndoKindResizeNode says "Resize node"
+// in the language of msgs.
+//
+// Undo action label for resizing a canvas node.
+func (msgs Messages) UndoKindResizeNode() string {
+	return Catalog.Format(msgs.locale, "undoKindResizeNode", nil)
 }
 
 // UndoKindCreateNode says "Create node"

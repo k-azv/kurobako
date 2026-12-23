@@ -100,11 +100,22 @@ func (api projectsAPI) GetCanvasPositions(ctx context.Context, projectID string,
 	return wireValue(api.service.GetCanvasPositions(ctx, projectID, nodeIDs))
 }
 
+func (api projectsAPI) GetCanvasLayouts(ctx context.Context, projectID string, nodeIDs []string) ([]project.NodeLayout, error) {
+	return wireValue(api.service.GetCanvasLayouts(ctx, projectID, nodeIDs))
+}
+
 func (api projectsAPI) UpdateNodePositions(ctx context.Context, projectID string, positions []project.Position) error {
 	if api.undo != nil {
 		return wireError(api.undo.UpdateNodePositions(ctx, projectID, positions))
 	}
 	return wireError(api.service.UpdateNodePositions(ctx, projectID, positions))
+}
+
+func (api projectsAPI) UpdateNodeLayout(ctx context.Context, projectID string, layout project.NodeLayoutUpdate) error {
+	if api.undo != nil {
+		return wireError(api.undo.UpdateNodeLayout(ctx, projectID, layout))
+	}
+	return wireError(api.service.UpdateNodeLayout(ctx, projectID, layout))
 }
 
 // 画布节点创建

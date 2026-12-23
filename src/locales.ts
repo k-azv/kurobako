@@ -196,6 +196,12 @@ export interface Messages {
    */
   errInvalidCanvasPosition(): string;
   /**
+   * Error when a canvas node layout update contains non-finite coordinates or out-of-bounds dimensions.
+   *
+   * `Invalid node layout size or coordinates`
+   */
+  errInvalidCanvasLayout(): string;
+  /**
    * Error when a node belongs to a different project.
    *
    * `Node does not belong to the current project`
@@ -1173,6 +1179,12 @@ export interface Messages {
    * `Move nodes`
    */
   undoKindMoveNodes(): string;
+  /**
+   * Undo action label for resizing a canvas node.
+   *
+   * `Resize node`
+   */
+  undoKindResizeNode(): string;
   /**
    * Undo action label for creating a canvas node.
    *
@@ -8121,6 +8133,7 @@ const catalog = createCatalog<Messages>({
     "errProjectHasActiveTasks": [],
     "errInvalidViewport": [],
     "errInvalidCanvasPosition": [],
+    "errInvalidCanvasLayout": [],
     "errNodeWrongProject": [],
     "errNodeNotOnCanvas": [],
     "errLibraryTextNodeMissingAsset": [],
@@ -8284,6 +8297,7 @@ const catalog = createCatalog<Messages>({
     "errRemoteBusinessError": [],
     "errUndoCommandIdRequired": [],
     "undoKindMoveNodes": [],
+    "undoKindResizeNode": [],
     "undoKindCreateNode": [],
     "undoKindDeleteSelection": [],
     "undoKindAddReference": [],
@@ -9470,6 +9484,7 @@ const catalog = createCatalog<Messages>({
       "errProjectHasActiveTasks": "Project still has unfinished generation tasks",
       "errInvalidViewport": "Invalid viewport settings",
       "errInvalidCanvasPosition": "Invalid canvas position",
+      "errInvalidCanvasLayout": "Invalid node layout size or coordinates",
       "errNodeWrongProject": "Node does not belong to the current project",
       "errNodeNotOnCanvas": "Node is not on the canvas",
       "errLibraryTextNodeMissingAsset": "Text node is missing its linked asset",
@@ -9633,6 +9648,7 @@ const catalog = createCatalog<Messages>({
       "errRemoteBusinessError": "Remote service returned an unexpected error. Please try again later",
       "errUndoCommandIdRequired": "Undo command ID is required",
       "undoKindMoveNodes": "Move nodes",
+      "undoKindResizeNode": "Resize node",
       "undoKindCreateNode": "Create node",
       "undoKindDeleteSelection": "Delete canvas items",
       "undoKindAddReference": "Add link",
@@ -10818,6 +10834,7 @@ const catalog = createCatalog<Messages>({
       "errProjectHasActiveTasks": "项目仍有关联的未终结任务",
       "errInvalidViewport": "视口参数无效",
       "errInvalidCanvasPosition": "画布位置无效",
+      "errInvalidCanvasLayout": "节点布局尺寸或坐标无效",
       "errNodeWrongProject": "节点不属于当前项目",
       "errNodeNotOnCanvas": "节点不在画布上",
       "errLibraryTextNodeMissingAsset": "文本节点缺少关联素材",
@@ -10981,6 +10998,7 @@ const catalog = createCatalog<Messages>({
       "errRemoteBusinessError": "远端服务返回异常，请稍后重试",
       "errUndoCommandIdRequired": "缺少撤销命令标识",
       "undoKindMoveNodes": "移动节点",
+      "undoKindResizeNode": "调整大小",
       "undoKindCreateNode": "创建节点",
       "undoKindDeleteSelection": "删除画布元素",
       "undoKindAddReference": "添加连线",
