@@ -64,6 +64,29 @@ export function collectSelectionMenuTargets(
   };
 }
 
+export function selectionHasExportableNode(
+  nodeIDs: readonly string[],
+  nodes: readonly CanvasFlowNode[],
+  getTextBody: (nodeID: string) => string | undefined,
+): boolean {
+  const byID = new Map(nodes.map((node) => [node.id, node]));
+  for (const nodeID of nodeIDs) {
+    const node = byID.get(nodeID);
+    if (!node) continue;
+    if (node.type === "text") {
+      const knownBody = getTextBody(nodeID);
+      if (knownBody !== undefined) {
+        if (knownBody.trim() !== "") return true;
+      } else if (node.data.currentAssetID) {
+        return true;
+      }
+      continue;
+    }
+    if (node.data.media && node.data.currentAssetID) return true;
+  }
+  return false;
+}
+
 export function selectionMenuDeleteLabel(targets: SelectionMenuTargets): string {
   const messages = activeMessages();
   const counts: string[] = [];
@@ -107,6 +130,7 @@ export type CanvasMenu =
       nodeIDs: string[];
       edges: SelectionMenuEdge[];
       taskLocked: boolean;
+      canExport: boolean;
     });
 
 export interface CreatePaneMenuHandlerProps extends CreateSelectionMenuHandlerProps {
@@ -295,6 +319,7 @@ interface CreateCanvasKeyboardMenuOptions {
   nodesRef: RefObject<CanvasFlowNode[]>;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   isEdgeInteractive: (edge: Edge) => boolean;
+  getTextBody: (nodeID: string) => string | undefined;
 }
 
 export function createCanvasKeyboardMenu({
@@ -304,6 +329,7 @@ export function createCanvasKeyboardMenu({
   nodesRef,
   setMenu,
   isEdgeInteractive,
+  getTextBody,
 }: CreateCanvasKeyboardMenuOptions): {
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   nodeElement: (nodeID: string) => HTMLElement | null;
@@ -377,6 +403,7 @@ export function createCanvasKeyboardMenu({
       nodeIDs: targets.nodeIDs,
       edges: targets.edges,
       taskLocked: hasTaskLockedNode(targets.nodeIDs, taskViewRef.current.lockedNodeIDs),
+      canExport: selectionHasExportableNode(targets.nodeIDs, nodesRef.current, getTextBody),
     };
   };
 
@@ -519,6 +546,7 @@ export interface CanvasContextMenuProps {
   onRename: (nodeID: string) => void;
   onDeleteNodes: (nodeIDs: string[]) => void;
   onDeleteSelection: (nodeIDs: string[], edges: SelectionMenuEdge[]) => void;
+  onExportSelection: (nodeIDs: string[]) => void;
   onDisconnect: (source: string, target: string) => void;
 }
 
@@ -540,6 +568,7 @@ export function CanvasContextMenu({
   onRename,
   onDeleteNodes,
   onDeleteSelection,
+  onExportSelection,
   onDisconnect,
 }: CanvasContextMenuProps): ReactElement | null {
   const { messages } = useLocale();
@@ -588,6 +617,15 @@ export function CanvasContextMenu({
         testID="selection-context-menu"
         finalFocus={focusReturn.finalFocus}
       >
+        <MenuItem
+          testID="selection-context-export"
+          icon={<Download size={15} />}
+          disabled={!menu.canExport}
+          onClick={() => runAction(true, () => onExportSelection(menu.nodeIDs))}
+        >
+          {messages.canvasMenuExportSelection()}
+        </MenuItem>
+        <MenuSeparator />
         <MenuItem
           testID="selection-context-delete"
           icon={<Trash2 size={15} />}

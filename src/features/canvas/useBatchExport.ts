@@ -6,7 +6,7 @@ import {
   buildBatchExportItemRequests,
   computeBatchExportDedupPlan,
   createBatchExportProgressTracker,
-  deriveInitialBatchExportSelection,
+  deriveInitialCanvasSelection,
   filterBatchExportItems,
   orderBatchExportCanvasNodes,
   toggleBatchExportSelection,
@@ -26,6 +26,7 @@ type BatchExportLoadPhase = "loading" | "ready" | "error";
 interface UseBatchExportOptions {
   open: boolean;
   projectID: string;
+  initialSelectedNodeIDs?: readonly string[];
   textEditorRef: RefObject<TextEditorHandle | null>;
   textSaver: CanvasTextSaver;
   onClose: () => void;
@@ -51,6 +52,7 @@ export interface BatchExportController {
   setOnlyGenerated: (value: boolean | ((current: boolean) => boolean)) => void;
   selectedIDs: Set<string>;
   allVisibleSelected: boolean;
+  showEmptySelectionHint: boolean;
   dedupPlan: BatchExportDedupPlan;
   choosingDirectory: boolean;
   actionErrorKind: "flush" | "choose" | null;
@@ -76,6 +78,7 @@ export interface BatchExportController {
 export function useBatchExport({
   open,
   projectID,
+  initialSelectedNodeIDs,
   textEditorRef,
   textSaver,
   onClose,
@@ -89,6 +92,7 @@ export function useBatchExport({
   const [kindFilter, setKindFilter] = useState<BatchExportKindFilter>("all");
   const [onlyGenerated, setOnlyGenerated] = useState(false);
   const [selectedIDs, setSelectedIDs] = useState<Set<string>>(() => new Set());
+  const [emptySelectionHint, setEmptySelectionHint] = useState(false);
 
   const [choosingDirectory, setChoosingDirectory] = useState(false);
   const [actionErrorKind, setActionErrorKind] = useState<"flush" | "choose" | null>(null);
@@ -105,6 +109,10 @@ export function useBatchExport({
   const sessionRef = useRef(0);
   const progressUnsubRef = useRef<(() => void) | null>(null);
   const submittedItemsRef = useRef<BatchExportItemRequest[]>([]);
+  const initialSelectedRef = useRef<readonly string[] | undefined>(initialSelectedNodeIDs);
+  if (open && phase === "select" && items.length === 0) {
+    initialSelectedRef.current = initialSelectedNodeIDs;
+  }
 
   const releaseProgressSubscription = useCallback(() => {
     const unsubscribe = progressUnsubRef.current;
@@ -150,11 +158,12 @@ export function useBatchExport({
       const ordered = orderBatchExportCanvasNodes(snapshot.canvas_nodes).map(
         toBatchExportCanvasItem,
       );
-      const initial = deriveInitialBatchExportSelection(ordered);
+      const initial = deriveInitialCanvasSelection(ordered, initialSelectedRef.current);
       setItems(ordered);
       setKindFilter("all");
       setOnlyGenerated(initial.onlyGenerated);
       setSelectedIDs(initial.selectedIDs);
+      setEmptySelectionHint(initial.emptySelectionHint);
       setLoadPhase("ready");
     } catch (cause) {
       if (session !== sessionRef.current) return;
@@ -177,6 +186,8 @@ export function useBatchExport({
     setKindFilter("all");
     setOnlyGenerated(false);
     setSelectedIDs(new Set());
+    setEmptySelectionHint(false);
+    initialSelectedRef.current = initialSelectedNodeIDs;
     setChoosingDirectory(false);
     setActionErrorKind(null);
     setActionErrorCause(null);
@@ -206,6 +217,8 @@ export function useBatchExport({
 
   const allVisibleSelected =
     visibleItems.length > 0 && visibleItems.every((item) => selectedIDs.has(item.id));
+  const showEmptySelectionHint =
+    emptySelectionHint && selectedIDs.size === 0 && items.length > 0;
   const isRunning = phase === "running" || choosingDirectory;
 
   const toggleItem = useCallback((itemID: string) => {
@@ -356,6 +369,7 @@ export function useBatchExport({
     setOnlyGenerated,
     selectedIDs,
     allVisibleSelected,
+    showEmptySelectionHint,
     dedupPlan,
     choosingDirectory,
     actionErrorKind,

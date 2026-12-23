@@ -228,13 +228,17 @@ export function handleNodeDoubleClick(
   input.openViewer(node.id);
 }
 
+export type BatchExportLaunchRequest =
+  | { mode: "toolbar" }
+  | { mode: "selection"; nodeIDs: string[] };
+
 export interface CanvasSurfaceProps
   extends NodeClickProps, CreateNodeMenuHandlerProps, CreateSelectionMenuHandlerProps {
   nodes: CanvasFlowNode[];
   edges: Edge[];
   projectID: string;
-  batchExportOpen: boolean;
-  setBatchExportOpen: Dispatch<SetStateAction<boolean>>;
+  batchExportRequest: BatchExportLaunchRequest | null;
+  setBatchExportRequest: Dispatch<SetStateAction<BatchExportLaunchRequest | null>>;
   highlightedReferenceEdge: HighlightedReferenceEdge | null;
   isEdgeInteractive: (edge: Edge) => boolean;
   getFocusedNodeIDs: () => ReadonlySet<string>;
@@ -657,8 +661,8 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     changeReference,
     setLibraryOpen,
     projectID,
-    batchExportOpen,
-    setBatchExportOpen,
+    batchExportRequest,
+    setBatchExportRequest,
     hasOpenViewer,
     exportState,
     overlays,
@@ -916,16 +920,21 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     }}
                     onOpenBatchExport={() => {
                       setMenu(null);
-                      setBatchExportOpen(true);
+                      setBatchExportRequest({ mode: "toolbar" });
                     }}
                   />
 
                   <BatchExportDialog
-                    open={batchExportOpen}
+                    open={batchExportRequest !== null}
                     projectID={projectID}
+                    initialSelectedNodeIDs={
+                      batchExportRequest?.mode === "selection"
+                        ? batchExportRequest.nodeIDs
+                        : undefined
+                    }
                     textEditorRef={textEditorRef}
                     textSaver={textSaver}
-                    onClose={() => setBatchExportOpen(false)}
+                    onClose={() => setBatchExportRequest(null)}
                   />
 
                   {menu ? (
@@ -961,6 +970,10 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       onRename={renameNodeFromMenu}
                       onDeleteNodes={(ids) => deleteNodes(ids)}
                       onDeleteSelection={(ids, selectedEdges) => deleteNodes(ids, selectedEdges)}
+                      onExportSelection={(nodeIDs) => {
+                        setMenu(null);
+                        setBatchExportRequest({ mode: "selection", nodeIDs });
+                      }}
                       onDisconnect={(source, target) => {
                         const liveEdge = canvasStore
                           .getState()

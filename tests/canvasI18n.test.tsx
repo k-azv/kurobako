@@ -60,7 +60,7 @@ function mediaNode(hasMetadata: boolean): CanvasNode {
 const menuProps = {
   onClose: noop, onAdd: noop, onImportLocal: noop, onFitView: noop, onPreview: noop,
   onMetadata: noop, onReplace: noop, onExport: noop, onSaveLibrary: noop, onSavePrompt: noop,
-  onEditText: noop, onRename: noop, onDeleteNodes: noop, onDeleteSelection: noop, onDisconnect: noop,
+  onEditText: noop, onRename: noop, onDeleteNodes: noop, onDeleteSelection: noop, onExportSelection: noop, onDisconnect: noop,
 };
 
 const anchor = menuPointAnchor(12, 18);
@@ -241,10 +241,12 @@ describe("canvas chrome bilingual rendering", () => {
       expectText(nodeView.byTestID(id), label);
     }
     await nodeView.unmount();
-    const selectionView = await render(<CanvasContextMenu {...menuProps} menu={{ kind: "selection", anchor, returnFocus: null, nodeIDs: ["a", "b"], edges: [{ id: "e", source: "c", target: "d" }], taskLocked: false }} />);
+    const selectionView = await render(<CanvasContextMenu {...menuProps} menu={{ kind: "selection", anchor, returnFocus: null, nodeIDs: ["a", "b"], edges: [{ id: "e", source: "c", target: "d" }], taskLocked: false, canExport: true }} />);
     await flushMicrotasks(2);
+    expectText(selectionView.byTestID("selection-context-export"), "Export Selected Outputs...");
     expectText(selectionView.byTestID("selection-context-delete"), "Delete 2 nodes and 1 link");
     await switchLocale("zh-Hans");
+    expectText(selectionView.byTestID("selection-context-export"), "导出选中成果…");
     expectText(selectionView.byTestID("selection-context-delete"), "删除 2 个节点、1 条连线");
     await selectionView.unmount();
     const edgeView = await render(<CanvasContextMenu {...menuProps} menu={{ kind: "edge", anchor, returnFocus: null, edgeID: "e", source: "a", target: "b" }} />);

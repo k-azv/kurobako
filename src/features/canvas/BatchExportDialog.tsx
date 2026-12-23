@@ -33,6 +33,7 @@ type ActiveMessages = ReturnType<typeof useLocale>["messages"];
 export interface BatchExportDialogProps {
   open: boolean;
   projectID: string;
+  initialSelectedNodeIDs?: readonly string[];
   textEditorRef: RefObject<TextEditorHandle | null>;
   textSaver: CanvasTextSaver;
   onClose: () => void;
@@ -360,17 +361,29 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
     );
   } else {
     selectBody = (
-      <ul className="m-0 grid list-none gap-1.5 p-0" data-testid="batch-export-list">
-        {controller.visibleItems.map((item) => (
-          <BatchExportRow
-            key={item.id}
-            item={item}
-            selected={controller.selectedIDs.has(item.id)}
-            duplicateOf={dedupPlan.duplicateOfByID.get(item.id)}
-            onToggle={controller.toggleItem}
-          />
-        ))}
-      </ul>
+      <>
+        {controller.showEmptySelectionHint ? (
+          <div
+            role="status"
+            data-testid="batch-export-empty-selection-hint"
+            className="mb-2.5 flex items-center gap-2 rounded-md border border-status-warning-border bg-status-warning-soft px-3 py-2 text-xs text-status-warning"
+          >
+            <CircleAlert size={14} className="shrink-0" aria-hidden="true" />
+            <span>{messages.batchExportEmptySelectionHint()}</span>
+          </div>
+        ) : null}
+        <ul className="m-0 grid list-none gap-1.5 p-0" data-testid="batch-export-list">
+          {controller.visibleItems.map((item) => (
+            <BatchExportRow
+              key={item.id}
+              item={item}
+              selected={controller.selectedIDs.has(item.id)}
+              duplicateOf={dedupPlan.duplicateOfByID.get(item.id)}
+              onToggle={controller.toggleItem}
+            />
+          ))}
+        </ul>
+      </>
     );
   }
 

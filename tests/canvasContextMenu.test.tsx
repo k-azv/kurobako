@@ -5,6 +5,7 @@ import {
   CanvasContextMenu,
   collectSelectionMenuTargets,
   createCanvasKeyboardMenu,
+  selectionHasExportableNode,
   selectionMenuDeleteLabel,
   type CanvasMenu,
 } from "@/features/canvas/CanvasContextMenu";
@@ -64,6 +65,7 @@ const baseProps = {
   onRename: noop,
   onDeleteNodes: noop,
   onDeleteSelection: noop,
+  onExportSelection: noop,
   onDisconnect: noop,
 };
 const anchor = menuPointAnchor(12, 18);
@@ -111,13 +113,60 @@ describe("canvas selection and context menus", () => {
     ).toBe("删除 2 条连线");
   });
 
-  test("renders selection delete label, executes with targets, and respects task lock", async () => {
-    const calls: Array<{
+  test("evaluates selectionHasExportableNode for media, known text, offscreen text, and edge-only selections", () => {
+    const mkFlow = (
+      id: string,
+      type: "image" | "video" | "audio" | "text",
+      currentAssetID: string,
+      hasMedia: boolean,
+    ): CanvasFlowNode =>
+      ({
+        id,
+        type,
+        position: { x: 0, y: 0 },
+        selected: true,
+        data: {
+          name: id,
+          currentAssetID,
+          media: hasMedia ? makeMediaPreview({ name: `${id}.png`, media_url: "/m.png" }) : null,
+          revision: 0,
+          versionCount: 0,
+          selectedVersionID: "",
+        },
+      }) as CanvasFlowNode;
+
+    const nodes = [
+      mkFlow("img-ready", "image", "a1", true),
+      mkFlow("img-no-asset", "image", "", true),
+      mkFlow("img-empty", "image", "a2", false),
+      mkFlow("txt-known-ok", "text", "t1", false),
+      mkFlow("txt-known-blank", "text", "t2", false),
+      mkFlow("txt-offscreen-ok", "text", "t3", false),
+      mkFlow("txt-offscreen-empty", "text", "", false),
+    ];
+    const bodies = new Map<string, string>([
+      ["txt-known-ok", "  第一幕  "],
+      ["txt-known-blank", "  \n\t  "],
+    ]);
+    const getTextBody = (id: string) => bodies.get(id);
+
+    expect(selectionHasExportableNode([], nodes, getTextBody)).toBe(false);
+    expect(selectionHasExportableNode(["img-no-asset", "img-empty"], nodes, getTextBody)).toBe(false);
+    expect(selectionHasExportableNode(["txt-known-blank", "txt-offscreen-empty"], nodes, getTextBody)).toBe(false);
+    expect(selectionHasExportableNode(["img-ready"], nodes, getTextBody)).toBe(true);
+    expect(selectionHasExportableNode(["txt-known-ok"], nodes, getTextBody)).toBe(true);
+    expect(selectionHasExportableNode(["txt-offscreen-ok"], nodes, getTextBody)).toBe(true);
+    expect(selectionHasExportableNode(["txt-known-blank", "img-ready"], nodes, getTextBody)).toBe(true);
+  });
+
+  test("renders selection export above separator and delete, staying enabled under task lock when exportable", async () => {
+    const deleteCalls: Array<{
       nodeIDs: string[];
       edges: Array<{ id: string; source: string; target: string }>;
     }> = [];
+    const exportCalls: string[][] = [];
     const edges = [{ id: "independent", source: "node-c", target: "node-d" }];
-    const selEl = (taskLocked: boolean) => (
+    const selEl = (taskLocked: boolean, canExport: boolean) => (
       <CanvasContextMenu
         {...baseProps}
         menu={{
@@ -127,23 +176,40 @@ describe("canvas selection and context menus", () => {
           nodeIDs: ["node-a", "node-b"],
           edges,
           taskLocked,
+          canExport,
         }}
-        onDeleteSelection={(nodeIDs, nextEdges) => calls.push({ nodeIDs, edges: nextEdges })}
+        onExportSelection={(nodeIDs) => exportCalls.push(nodeIDs)}
+        onDeleteSelection={(nodeIDs, nextEdges) => deleteCalls.push({ nodeIDs, edges: nextEdges })}
       />
     );
-    const view = await render(selEl(false));
+    const view = await render(selEl(false, true));
     await flushMicrotasks(2);
+    expect(menuSeq("selection-context-menu")).toEqual([
+      "selection-context-export",
+      "separator",
+      "selection-context-delete",
+    ]);
+    expect(view.byTestID("selection-context-export").textContent).toContain("导出选中成果…");
     expect(view.byTestID("selection-context-delete").textContent).toContain(
       "删除 2 个节点、1 条连线",
     );
     await click(view.byTestID("selection-context-delete"));
-    expect(calls).toEqual([{ nodeIDs: ["node-a", "node-b"], edges }]);
+    expect(deleteCalls).toEqual([{ nodeIDs: ["node-a", "node-b"], edges }]);
 
-    await view.rerender(selEl(true));
+    await view.rerender(selEl(true, true));
     await flushMicrotasks(2);
     expect(view.byTestID("selection-context-delete").hasAttribute("data-disabled")).toBe(true);
+    expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(false);
     await click(view.byTestID("selection-context-delete"));
-    expect(calls).toHaveLength(1);
+    expect(deleteCalls).toHaveLength(1);
+    await click(view.byTestID("selection-context-export"));
+    expect(exportCalls).toEqual([["node-a", "node-b"]]);
+
+    await view.rerender(selEl(false, false));
+    await flushMicrotasks(2);
+    expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(true);
+    await click(view.byTestID("selection-context-export"));
+    expect(exportCalls).toHaveLength(1);
   });
 
   test("keeps rename available under task lock and disables export while saving", async () => {
@@ -237,6 +303,7 @@ describe("canvas selection and context menus", () => {
       nodesRef: { current: [flowNode] },
       setMenu: (value) => { opened = typeof value === "function" ? value(opened) : value; },
       isEdgeInteractive: () => true,
+      getTextBody: () => undefined,
     });
 
     expect(keyboard.nodeElement(specialID)).toBe(nodeEl);
@@ -245,5 +312,80 @@ describe("canvas selection and context menus", () => {
     const handled = keyboard.openContextMenuFromKeyboard({ key: "F10", shiftKey: true, target: mainCard, currentTarget: canvasEl, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; } } as unknown as ReactKeyboardEvent<HTMLDivElement>);
     expect(handled && prevented && stopped).toBe(true);
     expect(opened).toMatchObject({ kind: "node", nodeID: specialID, returnFocus: mainCard });
+  });
+
+  test("opens selection menu via ContextMenu key with taskLocked true and canExport true when an exportable node is selected", () => {
+    const canvasEl = document.createElement("div");
+    canvasEl.className = "ticket-canvas";
+    let opened: CanvasMenu | null = null;
+    const nodes: CanvasFlowNode[] = [
+      {
+        id: "locked-media",
+        type: "image",
+        position: { x: 0, y: 0 },
+        selected: true,
+        data: {
+          name: "锁定成图",
+          currentAssetID: "asset-1",
+          media: makeMediaPreview({ name: "a.png", media_url: "/a.png" }),
+          revision: 0,
+          versionCount: 0,
+          selectedVersionID: "",
+          taskLocked: true,
+        },
+      } as CanvasFlowNode,
+      {
+        id: "blank-text",
+        type: "text",
+        position: { x: 300, y: 0 },
+        selected: true,
+        data: {
+          name: "空白剧本",
+          currentAssetID: "asset-text",
+          media: null,
+          revision: 0,
+          versionCount: 0,
+          selectedVersionID: "",
+        },
+      } as CanvasFlowNode,
+    ];
+    const bodies = new Map([["blank-text", "   "]]);
+    const keyboard = createCanvasKeyboardMenu({
+      canvas: { current: canvasEl },
+      edges: [],
+      taskViewRef: {
+        current: {
+          activeTaskByNode: new Map(),
+          latestTaskByNode: new Map(),
+          nodeDisplayTaskByNode: new Map(),
+          lockedNodeIDs: new Set(["locked-media"]),
+          nonTerminalCount: 1,
+          unhandledFailedCount: 0,
+          pinnedTasks: [],
+          recentCompletedTasks: [],
+          clearableCompletedIDs: [],
+        },
+      },
+      nodesRef: { current: nodes },
+      setMenu: (value) => { opened = typeof value === "function" ? value(opened) : value; },
+      isEdgeInteractive: () => true,
+      getTextBody: (id) => bodies.get(id),
+    });
+
+    const handled = keyboard.openContextMenuFromKeyboard({
+      key: "ContextMenu",
+      shiftKey: false,
+      target: canvasEl,
+      currentTarget: canvasEl,
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    } as unknown as ReactKeyboardEvent<HTMLDivElement>);
+    expect(handled).toBe(true);
+    expect(opened).toMatchObject({
+      kind: "selection",
+      nodeIDs: ["locked-media", "blank-text"],
+      taskLocked: true,
+      canExport: true,
+    });
   });
 });

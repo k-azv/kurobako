@@ -13,7 +13,7 @@ import { createTextSaver, type CanvasTextSaver } from "@/features/canvas/canvasS
 import { SerialQueue } from "@/lib/asyncQueue";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
+import { makeCanvasNode, makeMediaPreview, makeProject, makeTaskSummary } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
@@ -580,6 +580,190 @@ describe("BatchExportDialog and toolbar flow", () => {
     await click(view.byTestID("batch-export-done"));
     await waitFor(() => view.queryTestID("batch-export-dialog") === null, "dialog closed");
     expect(view.queryTestID("canvas-notice")).toBeNull();
+  });
+
+  test("selection context menu opens canvas view with All filter, preselects only valid chosen nodes even under task lock, and shows empty hint when chosen offscreen text turns out blank", async () => {
+    const task = makeTaskSummary({
+      id: "task-running",
+      project_id: project.id,
+      node_id: "node-video-gen",
+      node_kind: "video",
+      status: "running",
+    });
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: makeWorkspaceNodes(),
+      tasks: [task],
+      handle: async (method) => {
+        if (method === "Projects.GetBatchExportCandidates") return makeDefaultCandidates();
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(document.querySelector('[data-id="node-video-gen"]')), "nodes");
+
+    const clickCard = async (id: string, shiftKey = false) => {
+      const card = document.querySelector<HTMLElement>(`[data-canvas-main-card="${id}"]`)!;
+      if (shiftKey) {
+        await act(async () => {
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Shift" }),
+          );
+        });
+      }
+      await act(async () => {
+        card.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, shiftKey }),
+        );
+      });
+      if (shiftKey) {
+        await act(async () => {
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: "Shift" }),
+          );
+        });
+      }
+      await flushMicrotasks();
+    };
+    await clickCard("node-video-gen");
+    await clickCard("node-img-upload", true);
+    await waitFor(
+      () => document.querySelectorAll(".react-flow__node.selected").length === 2,
+      "two nodes selected",
+    );
+
+    const lockedCard = document.querySelector<HTMLElement>('[data-canvas-main-card="node-video-gen"]')!;
+    await act(async () => {
+      lockedCard.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: 100,
+          clientY: 60,
+        }),
+      );
+    });
+    await waitFor(
+      () => Boolean(view.queryTestID("selection-context-menu")),
+      "selection context menu",
+    );
+    expect(view.byTestID("selection-context-delete").hasAttribute("data-disabled")).toBe(true);
+    expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(false);
+
+    await click(view.byTestID("selection-context-export"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-list")), "batch export list");
+    expect(view.byTestID("batch-export-generated-only").getAttribute("aria-pressed")).toBe("false");
+    expect(view.byTestID("batch-export-check-node-video-gen").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(view.byTestID("batch-export-check-node-img-upload").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(view.byTestID("batch-export-check-node-text").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    expect(view.byTestID("batch-export-check-node-img-dup-a").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    expect(view.queryTestID("batch-export-empty-selection-hint")).toBeNull();
+    // Unselected canvas nodes remain available to add
+    await click(view.byTestID("batch-export-check-node-text"));
+    expect(view.byTestID("batch-export-submit").textContent).toContain("（3）");
+    await view.unmount();
+
+    // Offscreen blank text nodes: menu enables initially via current_asset_id, dialog shows hint without auto-checking other nodes
+    const blankNodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: {
+          id: "blank-a",
+          project_id: project.id,
+          name: "空剧本 A",
+          type: "text",
+          current_asset_id: "asset-blank-a",
+        },
+        x: 60,
+        y: 20,
+      }),
+      makeCanvasNode({
+        node: {
+          id: "blank-b",
+          project_id: project.id,
+          name: "空剧本 B",
+          type: "text",
+          current_asset_id: "asset-blank-b",
+        },
+        x: 340,
+        y: 20,
+      }),
+      makeCanvasNode({
+        node: {
+          id: "other-img",
+          project_id: project.id,
+          name: "其他成图",
+          type: "image",
+          current_asset_id: "asset-other-img",
+          media: makeMediaPreview({ name: "other.png", media_url: "http://local/other.png" }),
+        },
+        x: 620,
+        y: 20,
+      }),
+    ];
+    const blankBackend = createWorkspaceBackend({
+      project,
+      nodes: blankNodes,
+      handle: async (method) => {
+        if (method === "Projects.GetBatchExportCandidates") {
+          return {
+            project_id: project.id,
+            canvas_nodes: [
+              makeCanvasCandidate({
+                node_id: "other-img",
+                name: "其他成图",
+                kind: "image",
+                asset_id: "asset-other-img",
+              }),
+            ],
+            project_assets: [],
+          };
+        }
+        return undefined;
+      },
+    });
+    const blankView = await mountWorkspace({ mygo: blankBackend.mygo, project });
+    await waitFor(() => Boolean(document.querySelector('[data-id="blank-b"]')), "blank nodes");
+    for (const [index, id] of ["blank-a", "blank-b"].entries()) {
+      await clickCard(id, index > 0);
+    }
+    await waitFor(
+      () => document.querySelectorAll(".react-flow__node.selected").length === 2,
+      "two blank nodes selected",
+    );
+    await act(async () => {
+      document.querySelector<HTMLElement>('[data-canvas-main-card="blank-a"]')!.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: 100,
+          clientY: 60,
+        }),
+      );
+    });
+    await waitFor(
+      () => Boolean(blankView.queryTestID("selection-context-export")),
+      "export enabled for offscreen text with asset id",
+    );
+    expect(blankView.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(false);
+    await click(blankView.byTestID("selection-context-export"));
+    await waitFor(
+      () => Boolean(blankView.queryTestID("batch-export-empty-selection-hint")),
+      "empty selection hint",
+    );
+    expect(blankView.byTestID("batch-export-check-other-img").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    expect(blankView.byTestID<HTMLButtonElement>("batch-export-submit").disabled).toBe(true);
   });
 
   test("does not invoke position saver or entity writers when using textSaver flush directly", async () => {

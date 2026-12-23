@@ -146,6 +146,32 @@ export function deriveInitialBatchExportSelection(items: readonly BatchExportIte
   };
 }
 
+export function deriveInitialCanvasSelection(
+  items: readonly BatchExportItem[],
+  initialSelectedNodeIDs?: readonly string[],
+): {
+  onlyGenerated: boolean;
+  selectedIDs: Set<string>;
+  emptySelectionHint: boolean;
+} {
+  if (initialSelectedNodeIDs === undefined) {
+    return {
+      ...deriveInitialBatchExportSelection(items),
+      emptySelectionHint: false,
+    };
+  }
+  const targetSet = new Set(initialSelectedNodeIDs);
+  const selectedIDs = new Set<string>();
+  for (const item of items) {
+    if (targetSet.has(item.id)) selectedIDs.add(item.id);
+  }
+  return {
+    onlyGenerated: false,
+    selectedIDs,
+    emptySelectionHint: selectedIDs.size === 0,
+  };
+}
+
 export function toggleBatchExportSelection(
   selectedIDs: ReadonlySet<string>,
   itemID: string,

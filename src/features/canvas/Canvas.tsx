@@ -82,7 +82,7 @@ import {
   type DragSession,
 } from "./canvasStore";
 import { effectiveCanvasToolMode } from "./canvasToolMode";
-import { CanvasSurface } from "./canvasSurface";
+import { CanvasSurface, type BatchExportLaunchRequest } from "./canvasSurface";
 import {
   CanvasConnectionVisibilityContext,
   CanvasSearchContext,
@@ -290,7 +290,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedNodeAnchor | null>(null);
   const [configurationAnchorPending, setConfigurationAnchorPending] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [batchExportOpen, setBatchExportOpen] = useState(false);
+  const [batchExportRequest, setBatchExportRequest] = useState<BatchExportLaunchRequest | null>(
+    null,
+  );
   const [saveLibrarySource, setSaveLibrarySource] = useState<SaveToLibrarySource | null>(null);
   const [savePromptSource, setSavePromptSource] = useState<SavePromptSource | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -350,11 +352,24 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useEffect(() => {
     if (
       menu &&
-      (viewer || editing || libraryOpen || batchExportOpen || saveLibrarySource || savePromptSource)
+      (viewer ||
+        editing ||
+        libraryOpen ||
+        batchExportRequest !== null ||
+        saveLibrarySource ||
+        savePromptSource)
     ) {
       setMenu(null);
     }
-  }, [batchExportOpen, editing, libraryOpen, menu, saveLibrarySource, savePromptSource, viewer]);
+  }, [
+    batchExportRequest,
+    editing,
+    libraryOpen,
+    menu,
+    saveLibrarySource,
+    savePromptSource,
+    viewer,
+  ]);
 
   useEffect(() => {
     onCanvasReadStateChange(canvasReadState);
@@ -942,6 +957,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     nodesRef,
     setMenu,
     isEdgeInteractive: connectionVisibility.isEdgeInteractive,
+    getTextBody: textSaver.getTextBody,
   });
   const nodeNaming = useCanvasNodeNaming({
     canvas,
@@ -1225,8 +1241,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           renameNodeFromMenu={nodeNaming.renameNodeFromMenu}
           setLibraryOpen={setLibraryOpen}
           projectID={projectID}
-          batchExportOpen={batchExportOpen}
-          setBatchExportOpen={setBatchExportOpen}
+          batchExportRequest={batchExportRequest}
+          setBatchExportRequest={setBatchExportRequest}
           hasOpenViewer={Boolean(viewer)}
           exportState={mediaExport.state}
           overlays={renderOverlays?.(overlaySlot)}
