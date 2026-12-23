@@ -18,7 +18,7 @@
 
 空节点首填按来源取名：本地文件与本项目非 AI 素材取去扩展名后的素材名，生成成果、无名上传与临时位图回退类型默认名，重名追加 ` 2`、` 3`；资源库条目取条目名去扩展名且同一 Blob 的不同条目不共享名称；文本入口为 `FillEmptyTextNodeFromLibraryItem`/`PrepareNodeFromLibraryTextItemStatements`，普通 `FillEmptyTextNode` 保留原名，新建节点用机械默认名
 
-只有 `name_is_auto = 1` 且内容为空的节点会在首次填素材或 `ChangeNodeType` 时改名；手动名称在后续内容与版本变化后保持。`RenameNode`（[naming.go](naming.go)）在独立写作用域写非空名称并置 `name_is_auto = 0`，空名称按类型重分配默认名并置回 `1`；不检查任务锁也不依赖 revision，发布 `renamed`。快照与撤销恢复保存两个字段；自动命名只避开当时已占用名称
+只有 `name_is_auto = 1` 且内容为空的节点会在首次填素材或 `ChangeNodeType` 时改名；手动名称在后续内容与版本变化后保持。`RenameNode`（[naming.go](naming.go)）在独立写作用域写非空名称并置 `name_is_auto = 0`，空名称按类型重分配默认名并置回 `1`；`RenameNodeCaptured` 在同一写作用域内返回提交前节点快照，`RenameNode` 委托该入口；`RestoreNodeName`（[undo_restore.go](undo_restore.go)）按传入名称与 `name_is_auto` 写回并在写作用域内捕获被替换前的快照供撤销与重做构造反向命令；两者均不检查任务锁也不依赖 revision，`RenameNode` 发布 `renamed`。快照与撤销恢复保存两个字段；自动命名只避开当时已占用名称
 
 ## 媒体导入与预提交素材
 

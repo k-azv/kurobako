@@ -38,7 +38,7 @@
 
 执行 `CanvasMigrations()` 后接入 [node](../node/README.md) 模块；迁移版本 6 创建 `canvas_nodes` 与 `(project_id, z_index)` 索引
 
-`GetCanvas` 返回视口与节点布局及展示摘要，正文与配置经 `Nodes.GetNode` 按需读取；布局按 `z_index` 升序、同值按 `rowid` 升序。`CreateCanvasNode` 创建节点与初始尺寸 `224×126` 的布局，在写事务内分配递增 `z_index` 与最小未占用默认名称；`CreateCanvasNodeFromAsset` 绑定已有素材并原子分配名称、内容与布局；`UpdateNodePositions` 在写作用域内读取当前布局，仅对存在且坐标或层级实际变化的节点写库、追加一次项目时间更新并发布 `canvas-layout` 的 `updated`，空请求、无变化或未知节点不写库不通知也不推进 `updated_at`；`GetCanvasPositions` 只返回该项目存活节点的坐标与层级
+`GetCanvas` 返回视口与节点布局及展示摘要，正文与配置经 `Nodes.GetNode` 按需读取；布局按 `z_index` 升序、同值按 `rowid` 升序。`CreateCanvasNode` 创建节点与初始尺寸 `224×126` 的布局，在写事务内分配递增 `z_index` 与最小未占用默认名称；`CreateCanvasNodeFromAsset` 绑定已有素材并原子分配名称、内容与布局；`UpdateNodePositions` 在写作用域内读取当前布局，仅对存在且坐标或层级实际变化的节点写库、追加一次项目时间更新并发布 `canvas-layout` 的 `updated`，空请求、无变化或未知节点不写库不通知也不推进 `updated_at`；`UpdateNodePositionsCaptured` 在同一写作用域内返回实际变化节点的提交前与提交后坐标（同一 ID 重复输入取最后值），`UpdateNodePositions` 委托该入口；`GetCanvasPositions` 只返回该项目存活节点的坐标与层级
 
 `CreateCanvasNodeFromLibraryItem`/`CreateCanvasNodeFromLibraryTextItem`/`CreateCanvasNodeWithText` 分别绑定资源库媒体条目、文本条目与普通正文：媒体条目复用共享 `Blob`，目标项目缺少该 `blob_id` 时登记新的 `ProjectAsset`，名称按 [node 素材命名规则](../node/README.md#节点名称与自动命名) 从条目名分配；文本条目沿用条目名，普通正文使用机械默认名称。`CreateCanvasNodeFromMediaFile`/`CreateCanvasNodeFromMediaReader` 从本地路径或流式上传准备受管媒体，提交成功后移交所有权，失败时释放未提交文件；`CreateCanvasNodeFromSavedPrompt` 应用已保存提示词配方。所有入口经 node 准备方法组合素材、节点与布局语句，在同一写作用域单事务提交并追加一次项目 `updated_at` 更新，提交后按需发布 `AssetResource`、`canvas-updated` 与 `NodeResource` 通知
 

@@ -254,7 +254,7 @@ flowchart TD
 - **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误与取消结果轻提示（打开列表不清除），任务列表、画布任务状态与生成面板统一消费后端 10 态 `TaskSummary` 与权威 `allowed_actions`；文本流式任务另经受控 `textStream` 订阅驱动节点卡片实时正文与默认折叠的轻量思考状态条（点击展开，严禁混入正文，终态 `closed` 立即释放思考并以数据库正文为准），`finish_reason == "length"` 在节点卡片、生成面板与任务列表展示长度截断轻提示。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，`cancel` 消费 `CancelTaskResult` 四态并刷新任务状态（`cancelled` 落终态，`accepted`、`already_completed` 与 `unsupported_in_state` 以可关闭的双语轻提示说明且不视为错误），`refresh` 立即回查远端或仅重下直出产物且不重新提交生成，文本 `running` 的 `stop` 调用 `StopTextTask` 并在 `awaiting_decision` 时复用 `ui/dialog` 展示冻结正文预览与「保留并覆盖 / 还原原正文」二选一弹窗、经 `ResolveStoppedTextTask` 落盘（`keep` 登记项目撤销，失败保留弹窗可重试），重新进入项目时由 `AttachTextTaskStream` 的 `awaiting_decision` 快照自动恢复该弹窗；其余允许动作由对应后端绑定复核状态，越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
 - **资源库与双模式拖拽**：三标签弹窗订阅 `resourceChanged` 刷新当前范围；弹窗内拖拽用于目录整理，拖出进入画布投放模式并按叠放序命中。媒体入画布共享 `Blob` 不复制文件；非空节点应用提示词先做覆盖差异确认，空白画布单事务建节点并写入配方
 - **媒体查看器、播放与导出**：查看器共用画布节点、历史版本与资源库条目（资源库按 `blob_id` 读取并跳过项目 metadata 查询），统一管理受管媒体释放、协同/独立播放仲裁与全局音量同步（关闭不自动续播画布）。另存为由跨入口单一在途状态机持有，固定发起时媒体快照并防重入，关闭查看器后未到期回执交由画布承接
-- **分层 `Escape` 与统一项目撤销**：`Escape` 按顶层菜单/遮罩/确认框/弹层 → 生成面板 → 选择模式多选集合逐层消费，每次只关一层。window 级快捷键按 DOM 阻塞事实隔离遮罩与文本输入：文本与提示词编辑器在编辑器边界截停本地撤销/重做并在本地历史耗尽后继续截停不穿透；生成面板非输入控件（含任务只读态面板外框）与画布或 `document.body` 焦点按 `Ctrl+Z` 均先冲刷待保存输入再调用同一项目撤销时间线，栈空时统一提示无可撤销操作，契约见 [undo](../internal/undo/README.md)
+- **分层 `Escape` 与统一项目撤销/重做**：`Escape` 按顶层菜单/遮罩/确认框/弹层 → 生成面板 → 选择模式多选集合逐层消费，每次只关一层。window 级快捷键按 DOM 阻塞事实隔离遮罩与文本输入：文本与提示词编辑器（含只读生成面板提示词）在编辑器边界截停本地撤销/重做并在本地历史耗尽后继续截停不穿透；生成面板非输入控件（含任务只读态面板外框）与画布或 `document.body` 焦点按 `Ctrl+Z` 执行撤销、按 `Ctrl+Shift+Z` / `Ctrl+Y`（macOS 为 `Cmd+Shift+Z` / `Cmd+Y`）执行重做，均先冲刷待保存输入再调用同一项目双向时间线，栈空时统一提示无可撤销或可重做操作，契约见 [undo](../internal/undo/README.md) 与 [canvas-workspace 可点击撤销与重做轻提示](../.impeccable/surfaces/canvas-workspace.md#可点击撤销与重做轻提示)
 
 ### 任务身份与删除保护定位
 
@@ -389,6 +389,7 @@ flowchart TD
 - 自动化架构门禁：[deps_test.go](../internal/platform/deps_test.go)、[check-arch-gates.mjs](../scripts/check-arch-gates.mjs)、[check-i18n.mjs](../scripts/check-i18n.mjs)
 - 本地化边界决策：[ADR 0010](adr/0010-localize-business-contracts-at-frontend-boundary.md)
 - 统一项目撤销时间线决策：[ADR 0011](adr/0011-unified-project-undo-timeline.md)
+- 双向项目撤销与重做决策：[ADR 0015](adr/0015-bidirectional-project-undo-history.md)
 - 统一供应商注册表与能力声明架构决策：[ADR 0012](adr/0012-unified-provider-registry-and-capability-architecture.md)
 - 统一异步任务引擎与异常恢复决策：[ADR 0013](adr/0013-unified-lro-engine-and-ambiguous-outcome-recovery.md)
 
