@@ -15,7 +15,8 @@
   }
 }
 
-.node-configuration[data-placement="above"] {
+.node-configuration[data-placement="above"],
+.node-configuration[data-placement="viewport"] {
   transform-origin: bottom center;
   animation-name: composer-in-above;
 }

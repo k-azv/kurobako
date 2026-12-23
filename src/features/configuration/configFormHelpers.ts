@@ -27,6 +27,8 @@ const configurationGap = 12;
 const configurationMargin = 16;
 // 左侧浮动工具栏右缘为 18(left) + 7*2(padding) + 34(button) = 66px，留 10px 间距
 const leftToolbarSafeMargin = 76;
+// 顶栏 HUD 为 top: 16px + 胶囊高 40px + 12px 间距
+const topHudSafeMargin = 68;
 const configurationMinimumHeight = 220;
 
 export interface ConfigurationDockLayout {
@@ -74,26 +76,23 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
   const effectiveBottom = Math.max(anchor.bottom, anchor.drawerBottom ?? anchor.bottom);
   const effectiveTop = Math.min(anchor.y, anchor.nameTop ?? anchor.y);
   const availableBelow = viewportHeight - effectiveBottom - configurationGap - bottomHudInset;
-  const availableAbove = effectiveTop - configurationGap - configurationMargin;
+  const availableAbove = effectiveTop - configurationGap - topHudSafeMargin;
   let placement: "above" | "below" | "viewport" = "below";
   if (availableBelow < configurationMinimumHeight) {
-    placement = availableAbove > availableBelow ? "above" : "below";
-  }
-  if (availableBelow < 1 && availableAbove < 1) {
-    placement = "viewport";
+    placement = availableAbove >= configurationMinimumHeight ? "above" : "viewport";
   }
   if (placement === "viewport") {
     return {
       left,
       leftInset,
-      top: configurationMargin,
+      bottom: bottomHudInset,
       width,
-      maxHeight: Math.max(1, viewportHeight - configurationMargin - bottomHudInset),
+      maxHeight: Math.max(1, viewportHeight - topHudSafeMargin - bottomHudInset),
       placement,
     };
   }
   if (placement === "above") {
-    const maximumBottom = Math.max(configurationMargin, viewportHeight - configurationMargin - 1);
+    const maximumBottom = Math.max(topHudSafeMargin, viewportHeight - topHudSafeMargin - 1);
     const minimumBottom = Math.min(bottomHudInset, maximumBottom);
     const bottom = Math.min(
       Math.max(minimumBottom, viewportHeight - effectiveTop + configurationGap),
@@ -104,15 +103,12 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
       leftInset,
       bottom,
       width,
-      maxHeight: Math.max(1, viewportHeight - configurationMargin - bottom),
+      maxHeight: Math.max(1, viewportHeight - topHudSafeMargin - bottom),
       placement,
     };
   }
-  const maximumTop = Math.max(configurationMargin, viewportHeight - bottomHudInset - 1);
-  const top = Math.min(
-    Math.max(configurationMargin, effectiveBottom + configurationGap),
-    maximumTop,
-  );
+  const maximumTop = Math.max(topHudSafeMargin, viewportHeight - bottomHudInset - 1);
+  const top = Math.min(Math.max(topHudSafeMargin, effectiveBottom + configurationGap), maximumTop);
   return {
     left,
     leftInset,

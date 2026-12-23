@@ -86,7 +86,10 @@ describe("configurationLayout bottom HUD reservation", () => {
       const withStacked = configurationLayout(
         anchor({ centerX: 430, y: 80, bottom: 206, bottomHudInset: stackedInset }),
       );
-      expect(withStacked.top! + withStacked.maxHeight).toBe(shortViewport.height - stackedInset);
+      expect(withStacked.placement).toBe("viewport");
+      expect(withStacked.bottom).toBe(stackedInset);
+      expect(shortViewport.height - withStacked.bottom! - withStacked.maxHeight).toBe(68);
+      expect(withStacked.maxHeight).toBeGreaterThanOrEqual(220);
 
       // Left-edge node clears the floating left toolbar (66px right edge + 10px gap = 76px)
       const leftEdge = configurationLayout(anchor({ centerX: 180, y: 80, bottom: 206 }));
@@ -101,18 +104,20 @@ describe("configurationLayout bottom HUD reservation", () => {
     }, { width: 640, height: 560 });
   });
 
-  test("viewport placement reserves the dynamic bottom HUD inset", () => {
+  test("viewport placement anchors to bottom HUD inset and reserves top HUD clearance", () => {
     withViewport(() => {
       const inset = computeCanvasBottomHudInset(60);
       const layout = configurationLayout(
         anchor({ y: 10, bottom: 800, centerY: 405, bottomHudInset: inset }),
       );
       expect(layout.placement).toBe("viewport");
-      expect(layout.top! + layout.maxHeight).toBe(defaultViewport.height - inset);
+      expect(layout.top).toBeUndefined();
+      expect(layout.bottom).toBe(inset);
+      expect(defaultViewport.height - layout.bottom! - layout.maxHeight).toBe(68);
     });
   });
 
-  test("above placement never descends into the dynamic bottom HUD inset", () => {
+  test("above placement never descends into the dynamic bottom HUD inset or overlaps top HUD", () => {
     withViewport(() => {
       const inset = computeCanvasBottomHudInset(60);
       const layout = configurationLayout(
@@ -120,7 +125,7 @@ describe("configurationLayout bottom HUD reservation", () => {
       );
       expect(layout.placement).toBe("above");
       expect(layout.bottom!).toBeGreaterThanOrEqual(inset);
-      expect(layout.bottom! + layout.maxHeight).toBe(defaultViewport.height - 16);
+      expect(layout.bottom! + layout.maxHeight).toBe(defaultViewport.height - 68);
     });
   });
 
@@ -131,30 +136,68 @@ describe("configurationLayout bottom HUD reservation", () => {
       );
       expect(layout.placement).toBe("above");
       expect(layout.bottom).toBe(defaultViewport.height - 770 + 12);
-      expect(layout.bottom! + layout.maxHeight).toBe(defaultViewport.height - 16);
+      expect(layout.bottom! + layout.maxHeight).toBe(defaultViewport.height - 68);
     });
   });
 
-  test("nameTop shrinking availableAbove flips above placement to below or viewport", () => {
-    const flipViewport = { width: 1280, height: 695 };
+  test("nameTop shrinking availableAbove below minimum flips above placement to bottom-safe viewport", () => {
+    const flipViewport = { width: 1280, height: 725 };
     withViewport(() => {
-      const base = anchor({ y: 270, bottom: 396, centerX: 212, centerY: 333 });
-      expect(configurationLayout({ ...base, nameTop: 270 }).placement).toBe("above");
-      const layout = configurationLayout({ ...base, nameTop: 240 });
-      expect(layout.placement).toBe("below");
-      expect(layout.top).toBe(408);
-      expect(layout.top! + layout.maxHeight).toBe(flipViewport.height - canvasFeedbackBottom);
-    }, flipViewport);
-
-    const viewportFallback = { width: 1280, height: 560 };
-    withViewport(() => {
-      const base = anchor({ y: 50, bottom: 520, centerX: 212, centerY: 113 });
-      expect(configurationLayout({ ...base, nameTop: 50 }).placement).toBe("above");
-      const layout = configurationLayout({ ...base, nameTop: 20 });
+      const base = anchor({ y: 300, bottom: 426, centerX: 212, centerY: 363 });
+      expect(configurationLayout({ ...base, nameTop: 300 }).placement).toBe("above");
+      const layout = configurationLayout({ ...base, nameTop: 270 });
       expect(layout.placement).toBe("viewport");
-      expect(layout.top).toBe(16);
-      expect(layout.top! + layout.maxHeight).toBe(viewportFallback.height - canvasFeedbackBottom);
-    }, viewportFallback);
+      expect(layout.top).toBeUndefined();
+      expect(layout.bottom).toBe(canvasFeedbackBottom);
+      expect(flipViewport.height - layout.bottom! - layout.maxHeight).toBe(68);
+      expect(layout.maxHeight).toBeGreaterThanOrEqual(220);
+    }, flipViewport);
+  });
+
+  test("tall portrait image and stretched text nodes stay clear of top HUD and avoid squashing", () => {
+    withViewport(() => {
+      const portrait = configurationLayout(
+        anchor({
+          type: "image",
+          x: 200,
+          y: 140,
+          width: 380,
+          height: 506.7,
+          right: 580,
+          bottom: 646.7,
+          centerX: 390,
+          centerY: 393.35,
+          nameTop: 117,
+        }),
+      );
+      expect(portrait.placement).toBe("viewport");
+      expect(portrait.bottom).toBe(canvasFeedbackBottom);
+      expect(portrait.maxHeight).toBeGreaterThanOrEqual(220);
+      expect(defaultViewport.height - portrait.bottom! - portrait.maxHeight).toBeGreaterThanOrEqual(
+        68,
+      );
+
+      const tallText = configurationLayout(
+        anchor({
+          type: "text",
+          x: 200,
+          y: 280,
+          width: 224,
+          height: 338,
+          right: 424,
+          bottom: 618,
+          centerX: 312,
+          centerY: 449,
+          nameTop: 257,
+        }),
+      );
+      expect(tallText.placement).toBe("viewport");
+      expect(tallText.bottom).toBe(canvasFeedbackBottom);
+      expect(tallText.maxHeight).toBeGreaterThanOrEqual(220);
+      expect(defaultViewport.height - tallText.bottom! - tallText.maxHeight).toBeGreaterThanOrEqual(
+        68,
+      );
+    });
   });
 });
 
