@@ -17,6 +17,7 @@ from e2e.i18n_checks import (
     verify_canvas_search_i18n as _verify_canvas_search_i18n,
     verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
     verify_project_management_i18n as _verify_project_management_i18n,
+    verify_version_branch_i18n as _verify_version_branch_i18n,
     wait_card_id_by_title as _wait_card_id_by_title,
 )
 from e2e.harness import (
@@ -123,6 +124,9 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "redo_summary_prefix": "Redid: ",
         "redo_move_action": "Move nodes",
         "nothing_to_redo": "Nothing to redo",
+        "branch_version": "Branch to New Node",
+        "branch_created_prefix": 'Branched V1 to "',
+        "branch_fallback_missing": "metadata missing, used default config",
         "pseudo": False,
     },
     "zh-Hans": {
@@ -192,6 +196,9 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "redo_summary_prefix": "已重做：",
         "redo_move_action": "移动节点",
         "nothing_to_redo": "没有可重做的操作",
+        "branch_version": "拉出为独立节点",
+        "branch_created_prefix": "已将 V1 拉出为独立节点「",
+        "branch_fallback_missing": "元数据缺失，已使用默认配置",
         "pseudo": False,
     },
     "en-XA": {
@@ -481,6 +488,7 @@ def _run_locale(
                 _verify_canvas_connection_visibility_i18n(automation, tag, expected)
                 _verify_canvas_search_i18n(automation, tag, expected)
                 _verify_canvas_redo_i18n(automation, tag, expected, state["project"])
+                _verify_version_branch_i18n(automation, tag, expected, session.pid, temp_path)
                 _verify_tray_restore(automation, session, env, expected["tray_show"], tag)
                 project_id, provider_id = state["project"], state["provider"]
                 _submit_queued_task(automation, project_id, provider_id, "queued task 1", 0)

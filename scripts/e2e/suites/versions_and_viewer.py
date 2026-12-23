@@ -21,6 +21,17 @@ from e2e.undo_flow import (
     wait_clickable_undo_notice,
     wait_receipt_icon_label,
 )
+from e2e.version_branch_flow import (
+    ensure_strip as _ensure_strip,
+    generate_version as _generate_version,
+    node_versions as _node_versions,
+    open_config as _open_config,
+    pointer_contextmenu as _pointer_contextmenu,
+    pointer_version_click as _pointer_version_click,
+    press_shift_f10 as _press_shift_f10,
+    verify_version_branch_to_node as _verify_version_branch_to_node,
+    wait_menu as _wait_menu,
+)
 
 
 LOCKED_PROMPT = "锁定版本菜单"
@@ -42,10 +53,6 @@ class _VersionSuiteProvider(FakeProviderServer):
         return super().record_image(prompt, raw)
 
 
-def _node_versions(automation: harness.Automation, node_id: str) -> list[dict[str, Any]]:
-    return dom.mygo_call(automation, "Nodes.ListNodeVersions", node_id)
-
-
 def _ensure_minimax(automation: harness.Automation, base_url: str) -> str:
     return providers.ensure_minimax_provider(
         automation,
@@ -53,21 +60,6 @@ def _ensure_minimax(automation: harness.Automation, base_url: str) -> str:
         name="MiniMax 验收账号",
         models=("speech-2.8-turbo", "image-01", "MiniMax-H3"),
     )
-
-
-def _generate_version(automation: harness.Automation, node_id: str, expected_count: int, label: str) -> list[dict[str, Any]]:
-    dom.click(automation, "[aria-label=生成]")
-
-    def _ready() -> list[dict[str, Any]] | None:
-        node = dom.get_node(automation, node_id)
-        versions = _node_versions(automation, node_id)
-        if node["version_count"] == expected_count and len(versions) == expected_count and node["current_asset_id"] and node["selected_version_id"] == versions[-1]["id"]:
-            return versions
-        return None
-
-    versions = harness.wait_until(_ready, label, timeout=40.0)
-    dom.wait_node_lock(automation, node_id, locked=False)
-    return versions
 
 
 def _wait_versions(automation: harness.Automation, node_id: str, count: int, label: str) -> list[dict[str, Any]]:
@@ -78,61 +70,10 @@ def _wait_versions(automation: harness.Automation, node_id: str, count: int, lab
     )
 
 
-def _open_config(automation: harness.Automation, node_id: str) -> None:
-    dom.open_config(automation, node_id, click_fraction=(0.82, 0.18))
-
-
-def _ensure_strip(automation: harness.Automation, node_id: str) -> None:
-    if not dom.exists(automation, f"[data-testid=version-strip-{node_id}]"):
-        dom.click(automation, f"[data-testid=version-trigger-{node_id}]")
-        dom.wait_selector(automation, f"[data-testid=version-strip-{node_id}]", f"version strip {node_id}")
-
-
 def _open_viewer_card(automation: harness.Automation, node_id: str) -> None:
     r = dom.rect_of(automation, f'[data-id="{node_id}"] .node-main-card')
     dom.double_click(automation, f'[data-id="{node_id}"] .node-main-card', point=(r["left"] + r["width"] * 0.82, r["top"] + r["height"] * 0.18))
     dom.wait_selector(automation, "[aria-label=媒体查看器]", "media viewer")
-
-
-def _pointer_version_click(automation: harness.Automation, selector: str, *, double: bool = False, interval_ms: int = 70) -> None:
-    automation.eval(
-        f"const target=document.querySelector({json.dumps(selector)});if(!target)throw new Error('missing pointer target '+{json.dumps(selector)});"
-        "target.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'});"
-        "const rect=target.getBoundingClientRect();let x=0,y=0,hit=null;"
-        "for(const [fx,fy] of [[0.32,0.42],[0.5,0.5],[0.22,0.28],[0.5,0.28]]){"
-        "x=rect.left+rect.width*fx;y=rect.top+rect.height*fy;const c=document.elementFromPoint(x,y);if(c&&target.contains(c)){hit=c;break;}}"
-        "if(!hit)throw new Error('pointer target obscured');"
-        "const b={bubbles:true,cancelable:true,view:window,button:0,clientX:x,clientY:y};"
-        "const send=d=>{const p={...b,detail:d,pointerId:1,pointerType:'mouse',isPrimary:true};"
-        "hit.dispatchEvent(new PointerEvent('pointerdown',{...p,buttons:1}));hit.dispatchEvent(new MouseEvent('mousedown',{...b,detail:d,buttons:1}));"
-        "hit.dispatchEvent(new PointerEvent('pointerup',p));hit.dispatchEvent(new MouseEvent('mouseup',{...b,detail:d}));"
-        "hit.dispatchEvent(new MouseEvent('click',{...b,detail:d}));};"
-        f"send(1);if({str(double).lower()}){{await new Promise(res=>setTimeout(res,{interval_ms}));send(2);hit.dispatchEvent(new MouseEvent('dblclick',{{...b,detail:2}}));}}"
-        "return true;"
-    )
-
-
-def _press_shift_f10(automation: harness.Automation, selector: str) -> None:
-    res = automation.eval(
-        "const open=document.querySelector('.ui-menu-popup');"
-        "if(open){(document.activeElement||open).dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));"
-        "await new Promise(res=>setTimeout(res,100));}"
-        f"const t=document.querySelector({json.dumps(selector)});if(!t)throw new Error('missing context target '+{json.dumps(selector)});"
-        "const f=t.querySelector('.version-thumbnail-select')||t.querySelector('.audio-version-play')||t;"
-        "f.focus();const ev=new KeyboardEvent('keydown',{key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true});t.dispatchEvent(ev);return ev.defaultPrevented;"
-    )
-    assert res, (selector, res)
-
-
-def _pointer_contextmenu(automation: harness.Automation, selector: str) -> None:
-    res = automation.eval(
-        f"const t=document.querySelector({json.dumps(selector)});if(!t)throw new Error('missing context target '+{json.dumps(selector)});"
-        "const r=t.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);"
-        "if(!hit||!t.contains(hit))throw new Error('context target obscured');"
-        "const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,buttons:2,clientX:x,clientY:y});"
-        "hit.dispatchEvent(ev);return ev.defaultPrevented;"
-    )
-    assert res, (selector, res)
 
 
 def _select_box(automation: harness.Automation, selected_ids: list[str]) -> None:
@@ -212,14 +153,6 @@ def _viewer_state(automation: harness.Automation) -> dict[str, Any]:
         "selected:v.querySelector('[data-testid=viewer-version-selected]')?.textContent?.trim()??'',"
         "hasUse:Boolean(u),useDisabled:Boolean(u?.disabled),previousDisabled:Boolean(p?.disabled),nextDisabled:Boolean(n?.disabled),"
         "metadata:Boolean(v.querySelector('[data-testid=viewer-metadata-panel]'))};"
-    )
-
-
-def _wait_menu(automation: harness.Automation, first_test_id: str = "version-context-preview") -> None:
-    harness.wait_for(
-        automation,
-        f"return !!document.querySelector('[data-testid=version-context-menu]')&&document.activeElement?.getAttribute('data-testid')==={json.dumps(first_test_id)};",
-        "version context menu",
     )
 
 
@@ -1087,6 +1020,7 @@ def run(ctx: harness.SuiteContext) -> None:
                 dom.flush_pending(automation)
                 ctx.capture_scene(automation, "04-before-restart.png")
                 _verify_pointer_viewer_and_menus(automation, fake, db.database_path_for_pid(pid), temp_path)
+                _verify_version_branch_to_node(automation, provider_id, temp_path, env)
 
                 dom.flush_pending(automation)
                 automation.eval("window.__kurobakoE2EConfirmQuit=()=>true;return true;")

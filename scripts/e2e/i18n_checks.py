@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
-from e2e import dom
+from e2e import db, dom
 from e2e.harness import Automation, wait_for
+from e2e.media_fixtures import write_png
 
 
 CJK_SCAN_JS = r"""
@@ -51,6 +53,7 @@ const regions = [
   "[data-testid=project-hud]", "[data-testid=canvas-toolbar]", "[data-testid=canvas-view-controls]",
   "[data-testid=canvas-search-bar]", "[data-testid=canvas-connection-visibility-menu]",
   "[data-testid=canvas-notice]",
+  "[data-testid=version-context-menu]", "[data-testid=viewer-branch-feedback]",
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
   "[data-testid=viewer-stage-tools]", "[data-testid=viewer-footer]",
@@ -868,3 +871,123 @@ def assert_canvas_search_bar_layout_clean(automation: Automation, label: str) ->
     )
     if violations:
         raise AssertionError(f"canvas search bar layout overflow on {label}: {violations}")
+
+
+def _assert_branch_text(actual: str, expected: dict[str, Any], parts: tuple[str, ...], label: str) -> None:
+    if expected.get("pseudo"):
+        if not (actual.startswith("[") and actual.endswith("]")):
+            raise AssertionError(f"{label} is not pseudo-localized: {actual!r}")
+        return
+    for key in parts:
+        want = expected[key]
+        if want not in actual:
+            raise AssertionError(f"{label} = {actual!r}, missing {want!r}")
+
+
+def verify_version_branch_i18n(
+    automation: Automation, tag: str, expected: dict[str, Any], pid: int, temp_path: Path
+) -> None:
+    if dom.exists(automation, "[data-testid=node-configuration-dock]"):
+        dom.close_config(automation)
+    dom.click(automation, "[data-testid=zoom-level]")
+    wait_for(
+        automation,
+        "const w=document.querySelector('[data-testid=workspace]');return Math.abs(Number(w.dataset.viewportZoom)-1)<0.01;",
+        f"{tag} branch zoom reset",
+    )
+    src_node = dom.add_node_at(automation, "image", 240, 160)
+    spare_node = dom.add_node_at(automation, "image", 560, 160)
+    asset_1 = dom.import_node_media(automation, src_node, write_png(temp_path / f"branch-i18n-{tag}-1.png", 320, 180, (70, 120, 170)))
+    asset_2 = dom.import_node_media(automation, spare_node, write_png(temp_path / f"branch-i18n-{tag}-2.png", 320, 180, (120, 90, 150)))
+    versions = db.insert_generation_versions(db.database_path_for_pid(pid), src_node, [asset_1, asset_2])
+    dom.mygo_call(automation, "Nodes.SelectNodeVersion", src_node, versions[1]["id"])
+    wait_for(
+        automation,
+        f"return Boolean(document.querySelector('[data-testid=version-trigger-{src_node}]'));",
+        f"{tag} branch version trigger",
+    )
+    dom.click(automation, f"[data-testid=version-trigger-{src_node}]")
+    dom.wait_selector(automation, f"[data-testid=version-strip-{src_node}]", f"{tag} branch version strip")
+
+    v1_sel = f'[data-testid=version-strip-{src_node}] [data-version-id="{versions[0]["id"]}"]'
+    res = automation.eval(
+        f"const t=document.querySelector({json.dumps(v1_sel)});if(!t)throw new Error('missing branch menu target');"
+        "const f=t.querySelector('.version-thumbnail-select')||t;f.focus();"
+        "const ev=new KeyboardEvent('keydown',{key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true});"
+        "t.dispatchEvent(ev);return ev.defaultPrevented;"
+    )
+    assert res, (tag, res)
+    dom.wait_selector(automation, "[data-testid=version-context-menu]", f"{tag} version context menu", visible=True)
+    dom.wait_dialog_settled(automation, "[data-testid=version-context-menu]", f"{tag} version menu settled")
+    branch_item_text = dom.text_of(automation, "[data-testid=version-context-branch]")
+    _assert_branch_text(branch_item_text, expected, ("branch_version",), f"{tag} version context branch item")
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} version context menu")
+    assert_layout_clean(automation, f"{tag} version context menu")
+
+    dom.click(automation, "[data-testid=version-context-branch]")
+    wait_for(
+        automation,
+        "const n=document.querySelector('[data-testid=canvas-notice]');return n?.tagName==='BUTTON';",
+        f"{tag} menu branch notice",
+    )
+    menu_notice = dom.text_of(automation, "[data-testid=canvas-notice]")
+    _assert_branch_text(
+        menu_notice,
+        expected,
+        ("branch_created_prefix", "branch_fallback_missing"),
+        f"{tag} menu branch notice",
+    )
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} menu branch notice")
+    assert_layout_clean(automation, f"{tag} menu branch notice")
+
+    res = automation.eval(
+        f"const t=document.querySelector({json.dumps(v1_sel)});if(!t)throw new Error('missing preview menu target');"
+        "const f=t.querySelector('.version-thumbnail-select')||t;f.focus();"
+        "const ev=new KeyboardEvent('keydown',{key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true});"
+        "t.dispatchEvent(ev);return ev.defaultPrevented;"
+    )
+    assert res, (tag, res)
+    dom.wait_selector(automation, "[data-testid=version-context-preview]", f"{tag} preview menu item", visible=True)
+    dom.click(automation, "[data-testid=version-context-preview]")
+    dom.wait_selector(automation, "[data-testid=viewer-branch-version]", f"{tag} viewer branch button", visible=True)
+    viewer_button_text = dom.text_of(automation, "[data-testid=viewer-branch-version]")
+    _assert_branch_text(viewer_button_text, expected, ("branch_version",), f"{tag} viewer branch button")
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} viewer branch footer")
+    assert_layout_clean(automation, f"{tag} viewer branch footer")
+
+    dom.click(automation, "[data-testid=viewer-branch-version]")
+    dom.wait_selector(automation, "[data-testid=viewer-branch-feedback]", f"{tag} viewer branch feedback", visible=True)
+    viewer_feedback = dom.text_of(automation, "[data-testid=viewer-branch-feedback]")
+    _assert_branch_text(
+        viewer_feedback,
+        expected,
+        ("branch_created_prefix", "branch_fallback_missing"),
+        f"{tag} viewer branch feedback",
+    )
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} viewer branch feedback")
+    assert_layout_clean(automation, f"{tag} viewer branch feedback")
+
+    dom.press_escape(automation, "[data-testid=media-viewer]")
+    dom.wait_selector(automation, "[data-testid=media-viewer]", f"{tag} viewer closed", absent=True)
+    wait_for(
+        automation,
+        "const n=document.querySelector('[data-testid=canvas-notice]');return n?.tagName==='BUTTON';",
+        f"{tag} viewer branch handoff notice",
+    )
+    handoff_notice = dom.text_of(automation, "[data-testid=canvas-notice]")
+    _assert_branch_text(
+        handoff_notice,
+        expected,
+        ("branch_created_prefix", "branch_fallback_missing"),
+        f"{tag} viewer branch handoff notice",
+    )
+    if tag != "zh-Hans":
+        assert_no_cjk(automation, f"{tag} viewer branch handoff notice")
+    assert_layout_clean(automation, f"{tag} viewer branch handoff notice")
+
+    dom.press_escape(automation, ".ticket-canvas")
+    dom.flush_pending(automation)
