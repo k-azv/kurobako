@@ -671,13 +671,13 @@ type batchExportSourceRow struct {
 }
 
 type plannedBatchExportWrite struct {
-	resultIndex  int
-	kind         string
-	baseName     string
-	ext          string
-	displayName  string
-	relativePath string
-	textBody     string
+	resultIndex       int
+	kind              string
+	baseName          string
+	ext               string
+	suggestedFileName string
+	relativePath      string
+	textBody          string
 }
 
 func (service *Service) ExportProjectBatch(
@@ -723,13 +723,7 @@ func (service *Service) ExportProjectBatch(
 	}
 
 	result, writeQueue := service.planBatchExport(jobID, cleanAbs, req.Source, req.Items, sourceRows)
-
-	workerDone := make(chan struct{})
-	go func() {
-		defer close(workerDone)
-		service.runBatchExportWrites(jobCtx, resolvedDir, writeQueue, &result, onProgress)
-	}()
-	<-workerDone
+	service.runBatchExportWrites(jobCtx, resolvedDir, writeQueue, &result, onProgress)
 	return result, nil
 }
 
@@ -960,18 +954,19 @@ func (service *Service) planBatchExport(
 			baseName = canvasExportBaseName(row.nodeName, row.assetName)
 		}
 		ext := service.batchExport.CanonicalExtension(row.kind, row.mimeType, row.relativePath)
+		stem, normalizedExt := service.batchExport.SanitizeExportFileName(baseName, ext, row.kind)
 		result.Items[index] = BatchExportItemResult{
 			ID:          item.ID,
 			DisplayName: displayName,
 		}
 		writeQueue = append(writeQueue, plannedBatchExportWrite{
-			resultIndex:  index,
-			kind:         row.kind,
-			baseName:     baseName,
-			ext:          ext,
-			displayName:  displayName,
-			relativePath: row.relativePath,
-			textBody:     row.textBody,
+			resultIndex:       index,
+			kind:              row.kind,
+			baseName:          baseName,
+			ext:               ext,
+			suggestedFileName: stem + normalizedExt,
+			relativePath:      row.relativePath,
+			textBody:          row.textBody,
 		})
 	}
 	result.PlannedFiles = len(writeQueue)
@@ -1021,7 +1016,7 @@ func (service *Service) runBatchExportWrites(
 
 	firstName := ""
 	if len(writeQueue) > 0 {
-		firstName = writeQueue[0].displayName
+		firstName = writeQueue[0].suggestedFileName
 	}
 	emit(BatchExportPhaseRunning, firstName)
 
@@ -1063,7 +1058,7 @@ func (service *Service) runBatchExportWrites(
 		}
 		completed++
 		if index+1 < len(writeQueue) {
-			emit(BatchExportPhaseRunning, writeQueue[index+1].displayName)
+			emit(BatchExportPhaseRunning, writeQueue[index+1].suggestedFileName)
 		}
 	}
 

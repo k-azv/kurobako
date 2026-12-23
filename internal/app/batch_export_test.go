@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -324,19 +326,27 @@ func TestAssembledBatchExportExecutionDedupDriftAndReadOnly(t *testing.T) {
 		t.Fatalf("exported text = %q", got)
 	}
 
-	// 验证单调递增 seq 进度事件
+	// 验证单调递增 seq 进度事件且 current_name 为清洗后的目标文件名
 	if len(events) < 2 || events[0].Seq != 1 || events[0].Phase != project.BatchExportPhaseRunning ||
+		events[0].CurrentName != "镜头.png" ||
 		events[len(events)-1].Phase != project.BatchExportPhaseCompleted ||
 		events[len(events)-1].Exported != 3 || events[len(events)-1].Failed != 6 ||
 		events[len(events)-1].Deduped != 1 || events[len(events)-1].Completed != res.PlannedFiles {
 		t.Fatalf("progress events = %#v", events)
 	}
 	var prevSeq uint64
+	seenNames := make(map[string]bool)
 	for _, ev := range events {
 		if ev.JobID != "job-main" || ev.Seq <= prevSeq {
 			t.Fatalf("non-monotonic progress event: %#v (prev=%d)", ev, prevSeq)
 		}
 		prevSeq = ev.Seq
+		if ev.CurrentName != "" {
+			seenNames[ev.CurrentName] = true
+		}
+	}
+	if !seenNames["镜头.png"] || !seenNames["剧本.md"] {
+		t.Fatalf("progress current_name missing sanitized filenames: %#v", seenNames)
 	}
 
 	// 恢复缺失文件后仅重试失败子集，应补齐缺失文件且不覆盖既有导出文件
@@ -356,9 +366,31 @@ func TestAssembledBatchExportExecutionDedupDriftAndReadOnly(t *testing.T) {
 		t.Fatalf("retryRes = %#v", retryRes)
 	}
 
-	// 验证 project_assets 来源导出（含同一 Blob 去重）
+	// 验证 project_assets 来源导出（含同一 Blob 去重）及非法文件名字符清洗后的进度 current_name
 	dupAsset := must(s.Assets.ImportImageFile(ctx, proj.ID, testkit.WritePNG(t, "", "asset-dup.png", 4, 4)))(t)
 	reused := must(s.Assets.ReuseBlobInProject(ctx, proj.ID, dupAsset.BlobID, "reused"))(t)
+	colonNode := must(s.Projects.CreateCanvasNodeWithText(ctx, proj.ID, "colon body", 80, 10))(t)
+	must(s.Nodes.RenameNode(ctx, colonNode.Node.ID, "镜头:01"))(t)
+	colonDir := t.TempDir()
+	var colonEvents []project.BatchExportProgress
+	colonRes := must(s.Projects.ExportProjectBatch(ctx, project.BatchExportRequest{
+		ProjectID: proj.ID,
+		JobID:     "job-sanitized-name",
+		Source:    project.BatchExportSourceCanvasNodes,
+		TargetDir: colonDir,
+		Items: []project.BatchExportItemRequest{{
+			ID:               colonNode.Node.ID,
+			DisplayName:      "镜头:01",
+			ExpectedAssetID:  colonNode.Node.CurrentAssetID,
+			ExpectedTextHash: sha256HexString("colon body"),
+		}},
+	}, func(p project.BatchExportProgress) {
+		colonEvents = append(colonEvents, p)
+	}))(t)
+	if colonRes.ExportedCount != 1 || colonRes.Items[0].FileName != "镜头-01.md" ||
+		len(colonEvents) == 0 || colonEvents[0].CurrentName != "镜头-01.md" {
+		t.Fatalf("sanitized progress mismatch: res=%#v events=%#v", colonRes, colonEvents)
+	}
 	assetTarget := t.TempDir()
 	assetRes := must(s.Projects.ExportProjectBatch(ctx, project.BatchExportRequest{
 		ProjectID: proj.ID,
@@ -463,27 +495,60 @@ func TestAssembledBatchExportCancelBusyAndShutdownCleanup(t *testing.T) {
 		t.Fatalf("midDir files = %v, want [一.png]", entries)
 	}
 
-	// 3. 服务关闭（Services.Close / CloseBatchExports）须幂等取消活跃作业并等待清理完成
+	// 3. 服务关闭（Services.Close / CloseBatchExports）须在第 2 个文件真实写入 .kurobako-export-*.tmp 期间取消并等待残片清理完成
+	firstBody := "first-completed-export"
+	largeBody := strings.Repeat("kurobako-mid-write-chunk-", 8000) // ~200 KiB > 64 KiB 分块大小
+	firstText := must(s.Projects.CreateCanvasNodeWithText(ctx, proj.ID, firstBody, 0, 120))(t)
+	largeText := must(s.Projects.CreateCanvasNodeWithText(ctx, proj.ID, largeBody, 100, 120))(t)
+	must(s.Nodes.RenameNode(ctx, firstText.Node.ID, "已完成"))(t)
+	must(s.Nodes.RenameNode(ctx, largeText.Node.ID, "大文件"))(t)
+	closeItems := []project.BatchExportItemRequest{
+		{ID: firstText.Node.ID, DisplayName: "已完成", ExpectedAssetID: firstText.Node.CurrentAssetID, ExpectedTextHash: sha256HexString(firstBody)},
+		{ID: largeText.Node.ID, DisplayName: "大文件", ExpectedAssetID: largeText.Node.CurrentAssetID, ExpectedTextHash: sha256HexString(largeBody)},
+	}
+
 	closeDir := t.TempDir()
-	// 注入大文件并停在首个事件回调，确保关闭动作取消活跃作业且等待 worker 完成
-	inProgress := make(chan struct{})
+	var firstCompleted atomic.Bool
+	var readyOnce sync.Once
+	tmpReady := make(chan struct{})
 	release := make(chan struct{})
+	s.Assets.SetBatchExportChunkHook(func(tmpPath string, written int64) {
+		if !firstCompleted.Load() {
+			return
+		}
+		if !strings.HasPrefix(filepath.Base(tmpPath), ".kurobako-export-") {
+			return
+		}
+		info, statErr := os.Stat(tmpPath)
+		if statErr != nil || info.Size() != written || written <= 0 || written >= int64(len(largeBody)) {
+			t.Errorf("unexpected partial tmp state: path=%s written=%d err=%v info=%v", tmpPath, written, statErr, info)
+		}
+		readyOnce.Do(func() {
+			close(tmpReady)
+			<-release
+		})
+	})
+	t.Cleanup(func() { s.Assets.SetBatchExportChunkHook(nil) })
+
 	exportDone := make(chan project.BatchExportResult, 1)
 	exportErrCh := make(chan error, 1)
 	go func() {
 		res, err := s.Projects.ExportProjectBatch(ctx, project.BatchExportRequest{
 			ProjectID: proj.ID, JobID: "job-close", Source: project.BatchExportSourceCanvasNodes,
-			TargetDir: closeDir, Items: items,
+			TargetDir: closeDir, Items: closeItems,
 		}, func(p project.BatchExportProgress) {
-			if p.Seq == 1 {
-				close(inProgress)
-				<-release
+			if p.Exported == 1 {
+				firstCompleted.Store(true)
 			}
 		})
 		exportDone <- res
 		exportErrCh <- err
 	}()
-	<-inProgress
+	select {
+	case <-tmpReady:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for second file partial .tmp write")
+	}
 
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- s.Close() }()
@@ -493,18 +558,29 @@ func TestAssembledBatchExportCancelBusyAndShutdownCleanup(t *testing.T) {
 	case <-time.After(30 * time.Millisecond):
 	}
 	close(release)
-	if err := <-closeDone; err != nil {
-		t.Fatalf("Services.Close err = %v", err)
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("Services.Close err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Services.Close deadlocked")
 	}
 	if err := <-exportErrCh; err != nil {
 		t.Fatalf("export during close err = %v", err)
 	}
 	closedRes := <-exportDone
-	if closedRes.ExportedCount != 0 || closedRes.CancelledCount != 2 {
-		t.Fatalf("closedRes = %#v, want 0 exported / 2 cancelled", closedRes)
+	if closedRes.ExportedCount != 1 || closedRes.CancelledCount != 1 ||
+		closedRes.Items[0].Status != project.BatchExportItemExported ||
+		closedRes.Items[1].Status != project.BatchExportItemCancelled {
+		t.Fatalf("closedRes = %#v, want 1 exported / 1 cancelled", closedRes)
 	}
-	if entries := must(os.ReadDir(closeDir))(t); len(entries) != 0 {
-		t.Fatalf("closeDir left files: %v", entries)
+	closeEntries := must(os.ReadDir(closeDir))(t)
+	if len(closeEntries) != 1 || closeEntries[0].Name() != "已完成.md" {
+		t.Fatalf("closeDir entries = %v, want [已完成.md] with zero .tmp residues", closeEntries)
+	}
+	if got := must(os.ReadFile(filepath.Join(closeDir, "已完成.md")))(t); string(got) != firstBody {
+		t.Fatalf("first exported file bytes mismatch: %q", got)
 	}
 	// 幂等重复调用
 	if err := s.Projects.CloseBatchExports(); err != nil {

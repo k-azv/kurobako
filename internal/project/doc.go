@@ -1,11 +1,13 @@
-// Package project 管理项目元数据、视口状态、画布节点布局（canvas_nodes）以及项目级删除与复制编排
+// Package project 管理项目元数据、视口状态、画布节点布局（canvas_nodes）、项目级删除与复制编排以及只读批量导出编排
 //
 // 核心不变量：
 //   - 每条画布布局对应同项目中的一个节点，每个节点至多有一条布局；视口缩放恒为正有限数、画布坐标恒为有限数
 //   - 置顶切换只写 pinned_at 不推进 updated_at；项目 updated_at 仅由内容写事务显式推进，视口写入与置顶切换保持原值
 //   - 项目存在非终态生成任务时禁止删除；删除须在单事务内清理画布、节点、素材与历史后再回收孤儿 Blob
 //   - 项目复制在单事务内克隆画布、素材、版本与项目资源库，名称按 UTF-16 120 码元去重截断且落盘冻结；不复制生成任务，脏引用使整笔回滚
+//   - 批量导出同一时刻至多运行一个活跃作业，候选与来源行各由单条 SQL 只读快照读取；导出全程零数据库写入、不推进 updated_at、不触碰撤销栈且不发布 resourceChanged，退出时须取消活跃作业并等待当前文件句柄与临时文件清理完成
 //
-// 公开业务入口集中在 Service（项目 CRUD、置顶切换、项目复制、视口更新、画布读取与节点创建/定位/选区删除/快照恢复），
+// 公开业务入口集中在 Service（项目 CRUD、置顶切换、项目复制、视口更新、画布读取与节点创建/定位/选区删除/快照恢复、
+// 批量导出 GetBatchExportCandidates/ExportProjectBatch/CancelBatchExport/CloseBatchExports/BatchExportCloser），
 // 数据库迁移由 Migrations 与 CanvasMigrations 提供
 package project

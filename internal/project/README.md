@@ -17,7 +17,7 @@
 | `ProjectExists(ctx, id)` | 查询记录是否存在，供素材写入校验 |
 | `GetBatchExportCandidates(ctx, projectID)` | 在 `Store.WithRead` 内用单条 `UNION ALL` SQL 原子快照返回画布节点与本项目就绪媒体候选（零写库） |
 | `ExportProjectBatch(ctx, req, onProgress)` | 登记单活跃作业、校验目录与预期指纹、按请求序去重并顺序落盘，严守零 SQLite 写入与零撤销变更 |
-| `CancelBatchExport(ctx, jobID)` | 取消当前匹配活跃作业，或在启动前记入有界 `earlyCancels`（上限 64） |
+| `CancelBatchExport(ctx, jobID)` | 取消当前匹配活跃作业，或在作业启动前记录有界提前取消标记（上限 64） |
 | `CloseBatchExports()` / `BatchExportCloser()` | 幂等取消活跃作业并阻塞等待当前文件句柄与临时文件清理完毕 |
 
 名称去除首尾空白后不能为空；视口坐标必须有限，`zoom` 必须大于 0。`Project` 返回 `created_at`、`updated_at`（毫秒 Unix 时间戳）、可空 `pinned_at`（未置顶为 `NULL` / 省略）与可空 `cover_thumbnail_url`；创建、重命名与产生实际写入的画布内容操作更新 `updated_at`，置顶切换与画布视口写入保持原时间。`projects` 表建索引 `projects_pinned_updated(pinned_at IS NOT NULL DESC, updated_at DESC, id ASC)` 支撑默认列表顺序。节点数、素材数、封面媒体与封面缩略图摘要由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充，project 批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入，未执行 `CanvasMigrations` 则传入空顺序。成功写入后发布 `platform.ProjectResource` 变化（置顶切换发布 `pinned` / `unpinned`），失败写入不发布
@@ -42,7 +42,7 @@
 
 [batch_export.go](batch_export.go) 通过 `Dependencies.BatchExport` 接入 `asset.Service`（零导入 `asset`）。`GetBatchExportCandidates` 在单条 `UNION ALL` SQL 中同时读取项目存在性、`canvas_nodes`（文本经 `strings.TrimSpace` 过滤并附带正文 SHA-256 `text_hash` 与首行 `text_preview`）与 `project_assets`（仅 `ready` 媒体，不含文本），并按画布 `z_index ASC, rowid ASC` 及素材 `created_at DESC, id ASC` 排序
 
-`ExportProjectBatch` 先校验请求并原子登记唯一 `activeExport`（已有活跃作业返 `batch_export_busy`，消费 `earlyCancels`），再校验目标目录，随后在单条 SQL 快照中解析来源行；画布项强制核对 `expected_asset_id`（文本项含 `expected_text_hash`），缺失或不匹配均在去重前标记 `failed(export_source_changed)`。仅有效规划项按请求序以 `blob:<blob_id>` / `asset:<asset_id>` / `text:<asset_id>` 去重，退出读作用域后由受控 worker 顺序写盘并发送单调递增 `seq` 进度事件；批量导出本身零数据库写入、不刷新 `updated_at`、不触碰撤销栈也不发布 `resourceChanged`，也不计入 `ActiveLocalTaskCount`。`BatchExportCloser` 与 `CloseBatchExports` 已同时接入 `QuitCoordinator`、`forceShutdownResources` 与 `Services.Close`
+`ExportProjectBatch` 先校验请求并原子登记唯一活跃作业（已有活跃作业返 `batch_export_busy`，并消费已记录的提前取消标记），再校验目标目录，随后在单条 SQL 快照中解析来源行；画布项强制核对 `expected_asset_id`（文本项含 `expected_text_hash`），缺失或不匹配均在去重前标记 `failed(export_source_changed)`。仅有效规划项按请求序以 `blob:<blob_id>` / `asset:<asset_id>` / `text:<asset_id>` 去重，退出读作用域后在当前调用栈顺序写盘并发送单调递增 `seq` 进度事件（`current_name` 为清洗后的目标文件名）；批量导出本身零数据库写入、不刷新 `updated_at`、不触碰撤销栈也不发布 `resourceChanged`，也不计入 `ActiveLocalTaskCount`。`BatchExportCloser` 与 `CloseBatchExports` 已同时接入 `QuitCoordinator`、`forceShutdownResources` 与 `Services.Close`
 
 ## 画布节点
 
