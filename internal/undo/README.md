@@ -4,7 +4,7 @@
 
 撤销与重做历史不跨应用重启持久化，也不记录 CLI、异步生成归档或不可逆物理删除；项目删除服务完成回收并返回后，桌面 IPC 层（[bindings.go](../../bindings.go)）在删除成功或返回 `ErrProjectReclaimFailed` 时立即经 `ClearProject` 清理对应双栈。前端在调用撤销或重做前冲刷待提交写入并等待写入队列排空
 
-实际执行的撤销与重做经节点与画布恢复写路径提交并推进所属项目 `updated_at`；因目标内容变化、提示词漂移或素材缺失而跳过且未写入的执行保持原项目时间
+实际执行的撤销与重做经节点与画布恢复写路径提交并推进所属项目 `updated_at`；因目标内容变化、提示词漂移、素材缺失或连线状态变化而跳过且未写入的执行保持原项目时间
 
 ## 双向时间线与命令标识
 
@@ -12,7 +12,7 @@
 
 命令类型包括 `move_nodes`、`create_node`、`delete_selection`、`add_reference`、`add_references`、`remove_reference`、`node_content`、`text_body`、`edit_config`、`select_version`、`select_version_with_config`、`rename_node` 与 `change_node_type`；纯提示词防抖草稿补丁由 `UpdateNodeConfig` 直接落盘，不入栈也不占用项目串行锁；提示词编辑会话结算经 `CommitPromptEdit` 在项目串行锁与节点写锁内校验 `expected_revision`，先确保最终文本落盘再按归一化基线与最终值比较，净变更非空时压入单条 `edit_config` 命令，基线与最终值一致时只落盘不入栈
 
-命令统一实现方向中性的 `apply(ctx, service)` 并按实际提交结果返回 `applyOutcome`：`move_nodes` 经 `project.Service.UpdateNodePositionsCaptured` 用实际变化节点的提交前坐标构造反向移动，`rename_node` 经 `node.Service.RestoreNodeName` 捕获的提交前名称与 `name_is_auto` 构造反向命名，其余 11 类命令统一迁移签名并在当前阶段返回空 `inverse`；过渡期撤销成功但 `inverse` 为空时清空重做栈，避免重做跨越未迁入命令
+命令统一实现方向中性的 `apply(ctx, service)` 并按实际提交结果返回 `applyOutcome`：`move_nodes` 经 `project.Service.UpdateNodePositionsCaptured` 用实际变化节点的提交前坐标构造反向移动，`rename_node` 经 `node.Service.RestoreNodeName` 捕获的提交前名称与 `name_is_auto` 构造反向命名，`add_reference`、`add_references` 与 `remove_reference` 双向往返均保持原操作 `kind`：`add_reference` 撤销经 `node.Service.RemoveNodeReferenceCaptured` 捕获实际移除的 `DeletedReferenceSnapshot`，`add_references` 撤销经 `node.Service.RemoveNodeReferencesCaptured` 在同写锁与事务内捕获全部移除槽位的 `SlotID`、`Role` 与 `SlotIndex`，重做分别经 `RestoreNodeReferenceCaptured` 与 `RestoreNodeReferences` 原子恢复原顺序与空闲原 `SlotID`（外部占用时去重分配，实际落盘身份写回反向命令），`remove_reference` 重做按已恢复连线捕获删除并刷新反向快照；边已存在或已缺失时返回 `reference_changed_skipped` 并消耗死项，纯连线恢复不受任务锁限制；其余 8 类命令（`create_node`、`delete_selection`、`node_content`、`text_body`、`edit_config`、`select_version`、`select_version_with_config`、`change_node_type`）在当前阶段返回空 `inverse`，过渡期撤销成功但 `inverse` 为空时清空重做栈，避免重做跨越未迁入命令
 
 `Undo`、命中栈顶的 `UndoCommand` 与 `Redo` 共用统一四态结算：成功应用时弹出源栈并用原 `commandID` 将 `inverse` 压入对侧栈顶；守卫跳过（`applied=false`）与永久错误消费源栈死项且不压对侧栈；`ErrNodeLocked`、`context.Canceled` 与 `context.DeadlineExceeded` 保留源栈顶可重试且不发布 `undo` 事件；成功或跳过按结果写入 `UndoResult`，仅在实际栈状态变化时发布 `undo` 事件。任何新历史条目成功入栈（含异步文本覆写入栈）在校验栈身份与 `epoch` 后清空重做栈，零净变化写入、纯提示词防抖草稿、失败或锁定写入与异步媒体生成不清空重做栈
 
@@ -34,7 +34,7 @@
 - **节点类型强绑定**：配置逆补丁绑定创建时的节点类型，写锁内校验模型与当前类型兼容，阻止跨类型写回；节点类型切换保留该节点此前的配置撤销记录，线性时间线顺序保证先撤销类型切换再到达更早的配置编辑
 - **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 在 `applyConfig` 为真时要求传入 `expectedConfigRevision` 与非空 `expectedWireSignature` 并在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 单事务原子回退版本指针与匹配配置，配置原本一致时无需写回但仍校验外部漂移（漂移时跳过配置恢复并返回 `version_restored_config_skipped`），缺失旧独立素材时整笔回滚，并支持链式撤销
 - **空节点首填与已有内容替换均登记单条撤销项**：`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyNodeFromMediaFile`、`FillEmptyNodeFromMediaReader` 与空节点上的 `SetNodeContent`/`SetNodeMediaFrom*` 在节点写锁内捕获提交前快照并记录 `node_content`，撤销后恢复为空节点（无生成版本时还原自动名称并解除类型锁，保留自定义名称）；显式替换已有内容同样恢复先前内容；原子创建带媒体节点仍仅压入单条 `create_node`
-- **批量引用单步撤销**：`AddNodeReferences` 只在实际新增非空时压入单条命令，撤销仅删除本次新增的边与槽位并保留连线前已有的同向边，净增为空不产生记录
+- **批量引用单步双向重放**：`AddNodeReferences` 只在实际新增非空时压入单条命令，撤销仅删除本次新增的边与槽位并保留连线前已有的同向边，重做仅恢复缺失子集并按原 `SlotIndex` 与 `SlotID` 身份稳定恢复，净增为空不产生记录
 - **并发清栈与失败保留安全**：可重试错误（`generation.ErrNodeLocked`、`context.Canceled`、`context.DeadlineExceeded`）保留源栈顶，非可重试错误弹出死项且不压对侧栈，`UndoCommand` 继续仅校验撤销栈顶；`ClearProject` 与在途写入、撤销或重做并发时不会写入已清空栈或触发 nil map
 
 ## 公开入口与验证
