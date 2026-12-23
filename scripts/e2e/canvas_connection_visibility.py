@@ -27,6 +27,7 @@ from .remote_desktop import (
 TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
 MENU = "[data-testid=canvas-connection-visibility-menu]"
 ALL_ITEM = "[data-testid=canvas-connection-visibility-all]"
+FOCUSED_ITEM = "[data-testid=canvas-connection-visibility-focused]"
 HIDDEN_ITEM = "[data-testid=canvas-connection-visibility-hidden]"
 
 
@@ -392,4 +393,286 @@ def verify_canvas_connection_visibility(ctx: SuiteContext) -> None:
                 socket_path,
                 temp_path / "connection-visibility.log",
                 lambda automation, _w, _p: _run_connection_visibility_flow(automation, env),
+            )
+
+
+def _wait_visible_edges(automation: Automation, expected: list[str], label: str) -> None:
+    expected_json = json.dumps(sorted(expected))
+    wait_for(
+        automation,
+        f"const expected={expected_json};"
+        "const e=[...document.querySelectorAll('.react-flow__edge')].map(el=>el.getAttribute('data-id')).sort();"
+        "return JSON.stringify(e)===JSON.stringify(expected);",
+        label,
+    )
+
+
+def _node_card_center(automation: Automation, node_id: str) -> tuple[float, float]:
+    point = automation.eval(
+        f"const r=document.querySelector('[data-id=\"{node_id}\"] .node-main-card').getBoundingClientRect();"
+        "return {x:r.left+r.width/2,y:r.top+r.height/2};"
+    )
+    return float(point["x"]), float(point["y"])
+
+
+def _blank_canvas_point(automation: Automation) -> tuple[float, float]:
+    point = automation.eval(
+        "for(const [fx,fy] of [[0.82,0.62],[0.74,0.7],[0.9,0.5],[0.7,0.55]]){"
+        "const x=innerWidth*fx,y=innerHeight*fy,h=document.elementFromPoint(x,y);"
+        "if(h&&h.classList.contains('react-flow__pane'))return {x,y};}"
+        "throw new Error('no blank canvas point');"
+    )
+    return float(point["x"]), float(point["y"])
+
+
+def _arrange_focused_fixture(
+    automation: Automation, project: str, node_ids: list[str]
+) -> None:
+    placements = [
+        (node_ids[0], 100, 140, 10),
+        (node_ids[1], 460, 140, 11),
+        (node_ids[2], 100, 430, 12),
+        (node_ids[3], 460, 430, 13),
+    ]
+    dom.mygo_call(
+        automation,
+        "Projects.UpdateNodePositions",
+        project,
+        [{"id": nid, "x": x, "y": y, "z_index": z} for nid, x, y, z in placements],
+    )
+    dom.flush_pending(automation)
+    for nid, x, y, _ in placements:
+        wait_for(
+            automation,
+            f"const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-id=\"{nid}\"]')).transform);"
+            f"return Math.abs(m.m41-{x})<0.5&&Math.abs(m.m42-{y})<0.5;",
+            f"focused fixture layout {nid}",
+        )
+    dom.click(automation, "[data-testid=zoom-level]")
+    wait_for(
+        automation,
+        "return Math.abs(Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom)-1)<0.01;",
+        "focused fixture zoom 100%",
+    )
+    time.sleep(0.25)
+
+
+def _run_focused_connection_flow(automation: Automation, env: dict[str, str]) -> None:
+    project = dom.create_project(automation, f"Focused Connections {time.strftime('%H%M%S')}")
+    dom.wait_selector(automation, "[data-testid=toolbar-add]", "focused toolbar ready")
+    nodes = [dom.add_node(automation, "image") for _ in range(4)]
+    node_a, node_b, node_c, node_d = nodes
+    _arrange_focused_fixture(automation, project, nodes)
+    dom.connect_nodes(automation, node_a, node_b)
+    dom.connect_nodes(automation, node_b, node_c)
+    dom.connect_nodes(automation, node_c, node_d)
+    edge_ab, edge_bc, edge_cd = (
+        f"{node_a}->{node_b}",
+        f"{node_b}->{node_c}",
+        f"{node_c}->{node_d}",
+    )
+    dom.wait_edges_and_refs(automation, 3, {node_b: 1, node_c: 1, node_d: 1})
+    dom.deselect_canvas(automation)
+    wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node.selected').length===0;",
+        "focused clean selection",
+    )
+    blueprint = {
+        node_a: [edge_ab],
+        node_b: [edge_ab, edge_bc],
+        node_c: [edge_bc, edge_cd],
+        node_d: [edge_cd],
+    }
+
+    with RemoteDesktopSession(env) as rd:
+        _ensure_keyboard_focus(automation, rd)
+        rd.click_selector(automation, TRIGGER)
+        dom.wait_selector(automation, MENU, "focused visibility menu", visible=True)
+        rd.click_selector(automation, FOCUSED_ITEM)
+        dom.wait_selector(automation, MENU, "focused visibility menu close", absent=True)
+        wait_for(
+            automation,
+            "const t=document.querySelector('[data-testid=canvas-connection-visibility-trigger]');"
+            "return t?.getAttribute('aria-label')==='连线显示：仅当前节点';",
+            "focused mode trigger label",
+        )
+        _wait_visible_edges(automation, [], "focused idle hides all edges")
+        blank = _blank_canvas_point(automation)
+
+        # 真实指针悬停巡检：选择模式下悬停节点显示直接输入输出，移开即隐
+        for node_id in (node_b, node_c, node_d):
+            bx, by = _node_card_center(automation, node_id)
+            rd.move_pointer(automation, bx, by)
+            _wait_visible_edges(automation, blueprint[node_id], f"trusted hover {node_id}")
+            state = automation.eval(
+                "return {selected:document.querySelectorAll('.react-flow__node.selected').length,"
+                "dock:!!document.querySelector('[data-testid=node-configuration-dock]')};"
+            )
+            assert state == {"selected": 0, "dock": False}, (node_id, state)
+        rd.move_pointer(automation, blank[0], blank[1])
+        _wait_visible_edges(automation, [], "trusted hover leave hides edges")
+
+        # 抓手模式下悬停未选中节点同样预览，移开后隐藏
+        rd.click_selector(automation, "[data-testid=canvas-tool-hand]")
+        wait_for(
+            automation,
+            "return document.querySelector('.ticket-canvas').dataset.canvasTool==='hand';",
+            "focused hand mode",
+        )
+        bx, by = _node_card_center(automation, node_b)
+        rd.move_pointer(automation, bx, by)
+        _wait_visible_edges(automation, blueprint[node_b], "hand hover node")
+        rd.move_pointer(automation, blank[0], blank[1])
+        _wait_visible_edges(automation, [], "hand hover leave")
+        rd.click_selector(automation, "[data-testid=canvas-tool-select]")
+        wait_for(
+            automation,
+            "return document.querySelector('.ticket-canvas').dataset.canvasTool==='select';",
+            "focused select mode restored",
+        )
+
+        # 真实键盘 Tab 在节点间切换焦点：焦点所在节点关联线即时切换
+        rd.move_pointer(automation, blank[0], blank[1])
+        _wait_visible_edges(automation, [], "keyboard focus starts clean")
+        automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
+        time.sleep(0.05)
+        visited: list[str] = []
+        for _ in range(24):
+            rd.press_tab()
+            time.sleep(0.06)
+            focus = automation.eval(
+                "const el=document.activeElement;"
+                "const node=el?.closest?.('.react-flow__node[data-id]');"
+                "return {nodeID:node?.getAttribute('data-id')??null,tag:el?.tagName??'',"
+                "testid:el?.getAttribute?.('data-testid')??''};"
+            )
+            node_id = focus["nodeID"]
+            if not node_id:
+                continue
+            _wait_visible_edges(automation, blueprint[node_id], f"keyboard focus {node_id}")
+            visited.append(node_id)
+            if len(set(visited)) >= 3:
+                break
+        assert len(set(visited)) >= 3, visited
+        automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
+        _wait_visible_edges(automation, [], "keyboard focus leave clears edges")
+
+        # 抓手拖动平移期间保持当前节点连线稳定，松手后焦点保留直至焦点移出
+        rd.click_selector(automation, "[data-testid=canvas-tool-hand]")
+        wait_for(
+            automation,
+            "return document.querySelector('.ticket-canvas').dataset.canvasTool==='hand';",
+            "pan stability hand mode",
+        )
+        bx, by = _node_card_center(automation, node_b)
+        rd.move_pointer(automation, bx, by)
+        _wait_visible_edges(automation, blueprint[node_b], "hover before hand pan")
+        viewport_before = automation.eval(
+            "const w=document.querySelector('[data-testid=\"workspace\"]');"
+            "return [Number(w.dataset.viewportX),Number(w.dataset.viewportY)];"
+        )
+        rd.pointer_down()
+        try:
+            for dx, dy in ((10, 0), (20, 4), (30, 8), (36, 12)):
+                rd.move_pointer(automation, bx + dx, by + dy)
+                _wait_visible_edges(automation, blueprint[node_b], f"hand pan stable {dx}")
+        finally:
+            rd.pointer_up()
+        wait_for(
+            automation,
+            "return !document.querySelector('.ticket-canvas').dataset.canvasPanning;",
+            "hand pan release",
+        )
+        viewport_after = automation.eval(
+            "const w=document.querySelector('[data-testid=\"workspace\"]');"
+            "return [Number(w.dataset.viewportX),Number(w.dataset.viewportY)];"
+        )
+        assert viewport_after != viewport_before, (viewport_before, viewport_after)
+        _wait_visible_edges(automation, blueprint[node_b], "hand pan keeps focused node edges")
+        rd.move_pointer(automation, blank[0], blank[1])
+        _wait_visible_edges(
+            automation, blueprint[node_b], "card focus keeps edges after pointer leaves"
+        )
+        automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
+        _wait_visible_edges(automation, [], "focus leave hides edges after pan")
+        rd.click_selector(automation, "[data-testid=canvas-tool-select]")
+        wait_for(
+            automation,
+            "return document.querySelector('.ticket-canvas').dataset.canvasTool==='select';",
+            "drag stability select mode",
+        )
+
+        # 节点拖动期间保持被拖节点关联线稳定且不闪烁沿途节点
+        rd.move_pointer(automation, blank[0], blank[1])
+        _wait_visible_edges(automation, [], "drag stability starts clean")
+        rd.click_selector(automation, f"[data-testid=node-name-label-floating-{node_a}]")
+        wait_for(
+            automation,
+            f"return document.querySelectorAll('.react-flow__node.selected').length===1"
+            f"&&!!document.querySelector('.react-flow__node[data-id=\"{node_a}\"].selected');",
+            "selected node a before drag",
+        )
+        assert not dom.exists(automation, "[data-testid=node-configuration-dock]"), "name click stays panel-free"
+        _wait_visible_edges(automation, [edge_ab], "selected node a edges")
+        start_x, start_y = _node_card_center(automation, node_a)
+        target_x, target_y = _node_card_center(automation, node_b)
+        rd.move_pointer(automation, start_x, start_y)
+        rd.pointer_down()
+        try:
+            dx_total, dy_total = target_x - start_x, target_y - start_y
+            first = True
+            for step in range(1, 7):
+                fraction = step / 6
+                rd.move_pointer(
+                    automation,
+                    start_x + dx_total * fraction,
+                    start_y + dy_total * fraction,
+                )
+                if first:
+                    wait_for(
+                        automation,
+                        f"return document.querySelector('.react-flow__node[data-id=\"{node_a}\"]')?.classList.contains('dragging')===true;",
+                        "node drag active",
+                    )
+                    first = False
+                _wait_visible_edges(automation, [edge_ab], f"node drag step {step}")
+        finally:
+            rd.pointer_up()
+        wait_for(
+            automation,
+            f"return !document.querySelector('.react-flow__node[data-id=\"{node_a}\"]')?.classList.contains('dragging');",
+            "node drag ended",
+        )
+        _wait_visible_edges(automation, [edge_ab], "node drag ended edges stable")
+        dom.flush_pending(automation)
+
+        rd.move_pointer(automation, blank[0], blank[1])
+        wait_for(
+            automation,
+            f"return document.querySelectorAll('.react-flow__node.selected').length===1;",
+            "selection retained after drag",
+        )
+    dom.flush_pending(automation)
+    automation.menu("文件", "退出 Kurobako")
+
+
+def verify_canvas_focused_connections(ctx: SuiteContext) -> None:
+    with ctx.make_temp_dir(prefix="kb-focused-connections-") as temp:
+        temp_path = Path(temp)
+        socket_path = temp_path / "automation.sock"
+        env = make_app_env(
+            os.environ.copy(),
+            temp_path / "config",
+            temp_path / "data",
+            socket_path,
+            extra=ctx.extra_env,
+        )
+        with isolated_desktop(temp_path, env):
+            launch_and_run(
+                ctx.app,
+                env,
+                socket_path,
+                temp_path / "focused-connections.log",
+                lambda automation, _w, _p: _run_focused_connection_flow(automation, env),
             )
