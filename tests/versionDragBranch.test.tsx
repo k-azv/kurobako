@@ -388,8 +388,8 @@ describe("version direct drag branch to canvas", () => {
     // 释放在其他已有节点上方仍判定为有效画布落点并居中偏移（9:16 竖图）
     const otherCard = document.querySelector<HTMLElement>('[data-canvas-main-card="other-1"]')!;
     stubElementsFromPoint(() => [ghost, otherCard, pane]);
-    await dispatchPointer(window, "pointerup", { button: 0, pointerId: 2, clientX: 600, clientY: 320 });
     await act(async () => {
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, button: 0, pointerId: 2, clientX: 600, clientY: 320 }));
       v2Thumb.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
       v2Thumb.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
     });
@@ -893,8 +893,8 @@ describe("version direct drag branch to canvas", () => {
 
     // 指针仍在按住状态移回原缩略图松手 + 合成 click / dblclick
     await dispatchPointer(window, "pointermove", { pointerId: 60, clientX: 40, clientY: 40 });
-    await dispatchPointer(window, "pointerup", { pointerId: 60, clientX: 40, clientY: 40 });
     await act(async () => {
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 60, clientX: 40, clientY: 40 }));
       v2Thumb.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
       v2Thumb.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
     });
@@ -917,8 +917,10 @@ describe("version direct drag branch to canvas", () => {
     expect(view.queryTestID("version-drag-ghost")).toBeNull();
     expect(canvasStore.getState().spacePanActive).toBe(false);
     expect(canvasRoot.dataset.canvasTool).toBe("select");
-    await dispatchPointer(window, "pointerup", { pointerId: 61, clientX: 40, clientY: 40 });
-    await pointerClick(v2Thumb);
+    await act(async () => {
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 61, clientX: 40, clientY: 40 }));
+      v2Thumb.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
     await clock.advance(700);
     expect(view.queryTestID("version-switch-dialog")).toBeNull();
 
@@ -956,11 +958,34 @@ describe("version direct drag branch to canvas", () => {
     await dispatchPointer(window, "pointermove", { pointerId: 64, clientX: 80, clientY: 80 });
     await act(async () => canvasStore.getState().setToolMode("hand"));
     expect(view.queryTestID("version-drag-ghost")).toBeNull();
-    await dispatchPointer(window, "pointerup", { pointerId: 64, clientX: 40, clientY: 40 });
-    await pointerClick(v2Thumb);
+    await act(async () => {
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 64, clientX: 40, clientY: 40 }));
+      v2Thumb.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
     await clock.advance(700);
     expect(view.queryTestID("version-switch-dialog")).toBeNull();
     expect(harness.branchCalls).toEqual([]);
+
+    // 释放于无效区域（无 dblclick）后下一个宏任务必须解除点击抑制，避免吞掉后续程序化或无障碍 click
+    await dispatchPointer(v2Thumb, "pointerdown", {
+      button: 0,
+      pointerId: 65,
+      clientX: 40,
+      clientY: 40,
+    });
+    await dispatchPointer(window, "pointermove", { pointerId: 65, clientX: 80, clientY: 80 });
+    await dispatchPointer(window, "pointerup", { pointerId: 65, clientX: 40, clientY: 40 });
+    await flushMicrotasks(1);
+    let followUpClickCount = 0;
+    const followUp = () => {
+      followUpClickCount += 1;
+    };
+    canvasRoot.addEventListener("click", followUp);
+    await act(async () => {
+      canvasRoot.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    canvasRoot.removeEventListener("click", followUp);
+    expect(followUpClickCount).toBe(1);
 
     // 非拖出态按 Escape 仍正常关闭画布层（版本选择器 + 生成面板），按 Space 进入抓手准模式
     await act(async () => canvasStore.getState().setToolMode("select"));

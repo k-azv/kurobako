@@ -140,6 +140,7 @@ export function useVersionDragBranch(
   const pendingRef = useRef<PendingVersionDrag | null>(null);
   const activeRef = useRef<ActiveVersionDrag | null>(null);
   const suppressionRef = useRef<GestureSuppression | null>(null);
+  const suppressionTimerRef = useRef<number | null>(null);
   const listeningRef = useRef(false);
   const onBranchRef = useRef(onBranch);
   onBranchRef.current = onBranch;
@@ -147,6 +148,10 @@ export function useVersionDragBranch(
   const detachRef = useRef<() => void>(() => {});
 
   const clearSuppression = useCallback(() => {
+    if (suppressionTimerRef.current !== null) {
+      window.clearTimeout(suppressionTimerRef.current);
+      suppressionTimerRef.current = null;
+    }
     suppressionRef.current = null;
   }, []);
 
@@ -169,11 +174,26 @@ export function useVersionDragBranch(
     [clearSuppression, syncListeners],
   );
 
-  const settleSuppressionOnPointerEnd = useCallback((pointerID: number) => {
-    const current = suppressionRef.current;
-    if (!current || current.pointerID !== pointerID) return;
-    current.pointerEnded = true;
-  }, []);
+  const settleSuppressionOnPointerEnd = useCallback(
+    (pointerID: number) => {
+      const current = suppressionRef.current;
+      if (!current || current.pointerID !== pointerID) return;
+      current.pointerEnded = true;
+      if (suppressionTimerRef.current !== null) {
+        window.clearTimeout(suppressionTimerRef.current);
+      }
+      // 跨元素拖放松手通常不派发 dblclick（WebKitGTK 下甚至不派发 click）；
+      // 若不在此后一个宏任务自动清理，后续无 pointerdown 前导的程序化或无障碍 click 会被永久吞掉
+      suppressionTimerRef.current = window.setTimeout(() => {
+        suppressionTimerRef.current = null;
+        if (suppressionRef.current === current && current.pointerEnded) {
+          clearSuppression();
+          syncListeners();
+        }
+      }, 0);
+    },
+    [clearSuppression, syncListeners],
+  );
 
   const handlersRef = useRef<{
     onPointerDown: (event: PointerEvent) => void;
