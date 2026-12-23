@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from e2e import undo_flow
 from e2e.canvas_connection_visibility import verify_canvas_connection_visibility
+from e2e.canvas_connection_feedback import verify_canvas_connection_feedback
 from e2e.canvas_search import verify_canvas_search
 from e2e.db import database_path_for_pid, temporary_task_lock
 from e2e.canvas_pointer import (
@@ -1150,6 +1151,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_aggregate_batch_wiring(automation, env, ctx, project, img_b, img_a, first_text, audio_node)
     verify_canvas_search(automation, env, project, first_text, ctx)
     verify_canvas_connection_visibility(ctx)
+    verify_canvas_connection_feedback(ctx)
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")
