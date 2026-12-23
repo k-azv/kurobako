@@ -1,5 +1,10 @@
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
-import { isCanvasSearchShortcut, isUndoRedoShortcut, isUndoShortcut } from "@/lib/uiTargets";
+import {
+  isCanvasSearchShortcut,
+  isRedoShortcut,
+  isUndoRedoShortcut,
+  isUndoShortcut,
+} from "@/lib/uiTargets";
 import type { CanvasToolMode } from "./canvasToolMode";
 
 export interface CanvasShortcutKeyEvent {
@@ -54,7 +59,7 @@ export interface CanvasToolShortcutFacts {
 
 type CanvasCaptureAction = "close_canvas_layer" | "open_search" | "close_search";
 
-type CanvasBubbleAction = "undo" | "delete_selection";
+type CanvasBubbleAction = "undo" | "redo" | "delete_selection";
 
 type CanvasToolAction = "set_select" | "set_hand" | "activate_space_pan" | "clear_selection";
 
@@ -157,8 +162,12 @@ export function decideCanvasBubbleShortcut(
   if (isolation === "delegate_to_editor") return { kind: "delegate_to_editor" };
   if (facts.keyEvent.defaultPrevented) return { kind: "delegate_to_editor" };
   const undo = isUndoShortcut(facts.keyEvent);
+  const redo = isRedoShortcut(facts.keyEvent);
   const deletesSelection = facts.keyEvent.key === "Delete" || facts.keyEvent.key === "Backspace";
-  if (!undo && !deletesSelection) return { kind: "delegate_to_editor" };
+  if (!undo && !redo && !deletesSelection) return { kind: "delegate_to_editor" };
+  if ((undo || redo) && isImeComposingKeyEvent(facts.keyEvent)) {
+    return { kind: "delegate_to_editor" };
+  }
   if (isolation === "not_undo_redo" && readFact(facts.hasBlockingOverlay)) {
     return { kind: "delegate_to_editor" };
   }
@@ -171,6 +180,9 @@ export function decideCanvasBubbleShortcut(
   }
   if (undo) {
     return { kind: "execute_canvas_action", action: "undo" };
+  }
+  if (redo) {
+    return { kind: "execute_canvas_action", action: "redo" };
   }
   if (readFact(facts.hasSelection)) {
     return { kind: "execute_canvas_action", action: "delete_selection" };

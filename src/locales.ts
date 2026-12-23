@@ -1246,6 +1246,120 @@ export interface Messages {
    */
   undoNoticeRestoredWithSkipped(details: string): string;
   /**
+   * Notice shown when a targeted undo command is no longer available in the redo direction.
+   *
+   * `This action has already been redone or has expired`
+   */
+  undoNoticeAlreadyUndoneOrExpiredRedo(): string;
+  /**
+   * Notice shown when a redo operation is skipped because newer edits exist.
+   *
+   * `Newer edits exist; cannot redo this change`
+   */
+  undoNoticeSupersededByNewerEditRedo(): string;
+  /**
+   * Notice shown when redoing node creation is skipped because the node already has generated outputs.
+   *
+   * `Node already has generated outputs; skipped redoing creation`
+   */
+  undoNoticeCreateSkippedHasOutputsRedo(): string;
+  /**
+   * Notice shown when redoing a node content change is skipped because the node content was modified afterward.
+   *
+   * `Node content has been updated; skipped redo`
+   */
+  undoNoticeContentChangedSkippedRedo(): string;
+  /**
+   * Notice shown when redoing a text body edit is skipped because the text was modified afterward.
+   *
+   * `Text content has been updated; skipped redo`
+   */
+  undoNoticeTextChangedSkippedRedo(): string;
+  /**
+   * Notice shown when redoing a node config edit is skipped because the node type has changed.
+   *
+   * `Node type has changed; skipped config redo`
+   */
+  undoNoticeNodeTypeChangedSkippedRedo(): string;
+  /**
+   * Notice shown when redoing a config edit is skipped because the prompt was edited afterward.
+   *
+   * `Prompt was edited later; skipped redo restore`
+   */
+  undoNoticePromptEditedSkippedRedo(): string;
+  /**
+   * Notice shown when redoing a config edit is skipped because the config already matches the target or was edited afterward.
+   *
+   * `Config already matches target or was edited later; skipped redo restore`
+   */
+  undoNoticeConfigUnchangedOrEditedSkippedRedo(): string;
+  /**
+   * Notice shown when redoing a version selection is skipped because the node content was modified afterward.
+   *
+   * `Node content has been updated; skipped version redo`
+   */
+  undoNoticeVersionContentChangedSkippedRedo(): string;
+  /**
+   * Notice shown when redoing a version selection restores the version but skips restoring its config due to newer config edits.
+   *
+   * `Current config was edited later; restored node version only`
+   */
+  undoNoticeVersionRestoredConfigSkippedRedo(): string;
+  /**
+   * Notice shown after redoing a canvas deletion restore when some items or links had to be skipped.
+   *
+   * `Redone; skipped {details}`
+   */
+  undoNoticeRestoredWithSkippedRedo(details: string): string;
+  /**
+   * Notice shown when undoing a batch command finds no live target nodes to restore.
+   *
+   * `Targets are no longer available; skipped undo`
+   */
+  undoNoticeTargetsUnavailableSkipped(): string;
+  /**
+   * Notice shown when redoing a batch command finds no live target nodes to update.
+   *
+   * `Targets are no longer available; skipped redo`
+   */
+  undoNoticeTargetsUnavailableSkippedRedo(): string;
+  /**
+   * Notice shown when undoing a deletion is skipped because target nodes gained new generated outputs.
+   *
+   * `Nodes have new generated outputs; skipped undo`
+   */
+  undoNoticeDeleteSkippedNewOutputs(): string;
+  /**
+   * Notice shown when redoing a deletion is skipped because restored nodes gained new generated outputs or drifted content.
+   *
+   * `Nodes have new generated outputs since restore; skipped redo`
+   */
+  undoNoticeDeleteSkippedNewOutputsRedo(): string;
+  /**
+   * Notice shown when undoing a link command is skipped because the target link already exists or is missing.
+   *
+   * `Links have changed; skipped undo`
+   */
+  undoNoticeReferenceChangedSkipped(): string;
+  /**
+   * Notice shown when redoing a link command is skipped because the target link already exists or is missing.
+   *
+   * `Links have changed; skipped redo`
+   */
+  undoNoticeReferenceChangedSkippedRedo(): string;
+  /**
+   * Notice shown when undoing a node type change is skipped because the node type is now locked.
+   *
+   * `Node type is locked; skipped undo`
+   */
+  undoNoticeNodeTypeLockedSkipped(): string;
+  /**
+   * Notice shown when redoing a node type change is skipped because the node type is locked.
+   *
+   * `Node type is locked; skipped redo`
+   */
+  undoNoticeNodeTypeLockedSkippedRedo(): string;
+  /**
    * Count fragment for skipped nodes in partial deletion restore notice, joined via Intl.ListFormat.
    *
    * `{count, plural, one {# node} other {# nodes}}`
@@ -3975,6 +4089,30 @@ export interface Messages {
    * `Undid: {action}`
    */
   canvasUndidAction(action: string): string;
+  /**
+   * Notice shown when a redo operation cannot proceed because the referenced media asset was deleted.
+   *
+   * `Asset was deleted; cannot redo`
+   */
+  canvasRedoAssetDeleted(): string;
+  /**
+   * Fallback notice shown when triggering canvas redo with an empty redo stack.
+   *
+   * `Nothing to redo`
+   */
+  canvasNothingToRedo(): string;
+  /**
+   * Bottom redo notice shown after redoing an action that affected a live canvas node.
+   *
+   * `Redid: {node} · {action}`
+   */
+  canvasRedidNodeAction(node: string, action: string): string;
+  /**
+   * Bottom redo notice shown after redoing an action without a single live target node.
+   *
+   * `Redid: {action}`
+   */
+  canvasRedidAction(action: string): string;
   /**
    * Error message when attempting to delete a node that has an active generation task.
    *
@@ -7732,6 +7870,25 @@ const catalog = createCatalog<Messages>({
     "undoNoticeVersionContentChangedSkipped": [],
     "undoNoticeVersionRestoredConfigSkipped": [],
     "undoNoticeRestoredWithSkipped": ["details"],
+    "undoNoticeAlreadyUndoneOrExpiredRedo": [],
+    "undoNoticeSupersededByNewerEditRedo": [],
+    "undoNoticeCreateSkippedHasOutputsRedo": [],
+    "undoNoticeContentChangedSkippedRedo": [],
+    "undoNoticeTextChangedSkippedRedo": [],
+    "undoNoticeNodeTypeChangedSkippedRedo": [],
+    "undoNoticePromptEditedSkippedRedo": [],
+    "undoNoticeConfigUnchangedOrEditedSkippedRedo": [],
+    "undoNoticeVersionContentChangedSkippedRedo": [],
+    "undoNoticeVersionRestoredConfigSkippedRedo": [],
+    "undoNoticeRestoredWithSkippedRedo": ["details"],
+    "undoNoticeTargetsUnavailableSkipped": [],
+    "undoNoticeTargetsUnavailableSkippedRedo": [],
+    "undoNoticeDeleteSkippedNewOutputs": [],
+    "undoNoticeDeleteSkippedNewOutputsRedo": [],
+    "undoNoticeReferenceChangedSkipped": [],
+    "undoNoticeReferenceChangedSkippedRedo": [],
+    "undoNoticeNodeTypeLockedSkipped": [],
+    "undoNoticeNodeTypeLockedSkippedRedo": [],
     "undoNoticeSkippedNodes": ["count"],
     "undoNoticeSkippedAssets": ["count"],
     "undoNoticeSkippedVersions": ["count"],
@@ -8187,6 +8344,10 @@ const catalog = createCatalog<Messages>({
     "canvasNothingToUndo": [],
     "canvasUndidNodeAction": ["node", "action"],
     "canvasUndidAction": ["action"],
+    "canvasRedoAssetDeleted": [],
+    "canvasNothingToRedo": [],
+    "canvasRedidNodeAction": ["node", "action"],
+    "canvasRedidAction": ["action"],
     "canvasTaskLockedDelete": [],
     "canvasTaskLockedModify": [],
     "canvasMediaOperationFailed": [],
@@ -8987,6 +9148,25 @@ const catalog = createCatalog<Messages>({
       "undoNoticeVersionContentChangedSkipped": "Node content has been updated; skipped version undo",
       "undoNoticeVersionRestoredConfigSkipped": "Current config was edited later; restored node version only",
       "undoNoticeRestoredWithSkipped": "Restored; skipped {details}",
+      "undoNoticeAlreadyUndoneOrExpiredRedo": "This action has already been redone or has expired",
+      "undoNoticeSupersededByNewerEditRedo": "Newer edits exist; cannot redo this change",
+      "undoNoticeCreateSkippedHasOutputsRedo": "Node already has generated outputs; skipped redoing creation",
+      "undoNoticeContentChangedSkippedRedo": "Node content has been updated; skipped redo",
+      "undoNoticeTextChangedSkippedRedo": "Text content has been updated; skipped redo",
+      "undoNoticeNodeTypeChangedSkippedRedo": "Node type has changed; skipped config redo",
+      "undoNoticePromptEditedSkippedRedo": "Prompt was edited later; skipped redo restore",
+      "undoNoticeConfigUnchangedOrEditedSkippedRedo": "Config already matches target or was edited later; skipped redo restore",
+      "undoNoticeVersionContentChangedSkippedRedo": "Node content has been updated; skipped version redo",
+      "undoNoticeVersionRestoredConfigSkippedRedo": "Current config was edited later; restored node version only",
+      "undoNoticeRestoredWithSkippedRedo": "Redone; skipped {details}",
+      "undoNoticeTargetsUnavailableSkipped": "Targets are no longer available; skipped undo",
+      "undoNoticeTargetsUnavailableSkippedRedo": "Targets are no longer available; skipped redo",
+      "undoNoticeDeleteSkippedNewOutputs": "Nodes have new generated outputs; skipped undo",
+      "undoNoticeDeleteSkippedNewOutputsRedo": "Nodes have new generated outputs since restore; skipped redo",
+      "undoNoticeReferenceChangedSkipped": "Links have changed; skipped undo",
+      "undoNoticeReferenceChangedSkippedRedo": "Links have changed; skipped redo",
+      "undoNoticeNodeTypeLockedSkipped": "Node type is locked; skipped undo",
+      "undoNoticeNodeTypeLockedSkippedRedo": "Node type is locked; skipped redo",
       "undoNoticeSkippedNodes": "{count, plural, one {# node} other {# nodes}}",
       "undoNoticeSkippedAssets": "{count, plural, one {# asset} other {# assets}}",
       "undoNoticeSkippedVersions": "{count, plural, one {# version} other {# versions}}",
@@ -9442,6 +9622,10 @@ const catalog = createCatalog<Messages>({
       "canvasNothingToUndo": "Nothing to undo",
       "canvasUndidNodeAction": "Undid: {node} · {action}",
       "canvasUndidAction": "Undid: {action}",
+      "canvasRedoAssetDeleted": "Asset was deleted; cannot redo",
+      "canvasNothingToRedo": "Nothing to redo",
+      "canvasRedidNodeAction": "Redid: {node} · {action}",
+      "canvasRedidAction": "Redid: {action}",
       "canvasTaskLockedDelete": "Cannot delete node while a generation task is active",
       "canvasTaskLockedModify": "Cannot modify content while a generation task is active",
       "canvasMediaOperationFailed": "Media operation failed. Please try again",
@@ -10241,6 +10425,25 @@ const catalog = createCatalog<Messages>({
       "undoNoticeVersionContentChangedSkipped": "节点当前内容已更新，已跳过本次版本撤销",
       "undoNoticeVersionRestoredConfigSkipped": "当前配置已被后续编辑，仅恢复节点版本",
       "undoNoticeRestoredWithSkipped": "已恢复，跳过 {details}",
+      "undoNoticeAlreadyUndoneOrExpiredRedo": "该操作已重做或已失效",
+      "undoNoticeSupersededByNewerEditRedo": "已有更新操作，无法重做本次应用",
+      "undoNoticeCreateSkippedHasOutputsRedo": "节点已有生成成果，已跳过重做创建",
+      "undoNoticeContentChangedSkippedRedo": "节点当前内容已更新，已跳过本次重做",
+      "undoNoticeTextChangedSkippedRedo": "文本内容已更新，已跳过本次重做",
+      "undoNoticeNodeTypeChangedSkippedRedo": "节点类型已变更，已跳过本次配置重做",
+      "undoNoticePromptEditedSkippedRedo": "提示词已被后续编辑，已跳过本次重做恢复",
+      "undoNoticeConfigUnchangedOrEditedSkippedRedo": "配置已与目标一致或已被后续编辑，已跳过本次重做恢复",
+      "undoNoticeVersionContentChangedSkippedRedo": "节点当前内容已更新，已跳过本次版本重做",
+      "undoNoticeVersionRestoredConfigSkippedRedo": "当前配置已被后续编辑，仅恢复节点版本",
+      "undoNoticeRestoredWithSkippedRedo": "已重做，跳过 {details}",
+      "undoNoticeTargetsUnavailableSkipped": "目标已不可用，已跳过本次撤销",
+      "undoNoticeTargetsUnavailableSkippedRedo": "目标已不可用，已跳过本次重做",
+      "undoNoticeDeleteSkippedNewOutputs": "节点已有新的生成成果，已跳过本次撤销",
+      "undoNoticeDeleteSkippedNewOutputsRedo": "节点在恢复后有了新的生成成果，已跳过本次重做",
+      "undoNoticeReferenceChangedSkipped": "连线已变化，已跳过本次撤销",
+      "undoNoticeReferenceChangedSkippedRedo": "连线已变化，已跳过本次重做",
+      "undoNoticeNodeTypeLockedSkipped": "节点类型已锁定，已跳过本次撤销",
+      "undoNoticeNodeTypeLockedSkippedRedo": "节点类型已锁定，已跳过本次重做",
       "undoNoticeSkippedNodes": "{count, plural, other {# 个节点}}",
       "undoNoticeSkippedAssets": "{count, plural, other {# 个素材}}",
       "undoNoticeSkippedVersions": "{count, plural, other {# 个版本}}",
@@ -10696,6 +10899,10 @@ const catalog = createCatalog<Messages>({
       "canvasNothingToUndo": "没有可撤销的操作",
       "canvasUndidNodeAction": "已撤销：{node} · {action}",
       "canvasUndidAction": "已撤销：{action}",
+      "canvasRedoAssetDeleted": "素材已删除，无法重做",
+      "canvasNothingToRedo": "没有可重做的操作",
+      "canvasRedidNodeAction": "已重做：{node} · {action}",
+      "canvasRedidAction": "已重做：{action}",
       "canvasTaskLockedDelete": "节点存在未结束的生成任务，暂时无法删除",
       "canvasTaskLockedModify": "节点存在未结束的生成任务，暂时无法修改内容",
       "canvasMediaOperationFailed": "媒体操作失败，请重试",

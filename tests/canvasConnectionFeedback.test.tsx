@@ -684,7 +684,7 @@ describe("canvas connection feedback integration", () => {
           target_node_id: "node-d",
           opens_config: false,
           command_id: "cmd-undo-edge",
-          state: { project_id: feedbackProject.id, can_undo: false, depth: 0 },
+          state: { project_id: feedbackProject.id, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
         };
       },
     });

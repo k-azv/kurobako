@@ -117,6 +117,8 @@ function mountReceiptCanvas(options: ReceiptHarnessOptions = {}) {
             project_id: project.id,
             can_undo: Boolean(headCommandID),
             depth: headCommandID ? 1 : 0,
+            can_redo: false,
+            redo_depth: 0,
             ...(headCommandID ? { head_command_id: headCommandID } : {}),
           };
         }
@@ -206,6 +208,8 @@ const receiptState = (headCommandID?: string) => ({
   project_id: "project",
   can_undo: Boolean(headCommandID),
   depth: headCommandID ? 1 : 0,
+  can_redo: false,
+  redo_depth: 0,
   ...(headCommandID ? { head_command_id: headCommandID } : {}),
 });
 

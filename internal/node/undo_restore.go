@@ -257,13 +257,17 @@ func (service *Service) RestoreNodeVersionAndConfig(
 	return result, nil
 }
 
-func (service *Service) RestoreNodeName(ctx context.Context, nodeID, name string, nameIsAuto bool) (Node, error) {
-	var updated Node
+func (service *Service) RestoreNodeName(ctx context.Context, nodeID, name string, nameIsAuto bool) (Node, NodeContentSnapshot, error) {
+	var (
+		updated Node
+		before  NodeContentSnapshot
+	)
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		current, err := service.getNode(ctx, nodeID)
 		if err != nil {
 			return err
 		}
+		before = snapshotFromNode(current)
 		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET name=?,name_is_auto=? WHERE id=?",
 			Args: []any{name, nameIsAuto, nodeID},
@@ -276,12 +280,12 @@ func (service *Service) RestoreNodeName(ctx context.Context, nodeID, name string
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, err
 	}
 	if service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "renamed"})
 	}
-	return updated, nil
+	return updated, before, nil
 }
 
 func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedReferenceSnapshot) error {

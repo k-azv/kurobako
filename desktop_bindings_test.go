@@ -660,6 +660,57 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 		t.Fatalf("canvas after undoAPI.Undo = %#v", canvas)
 	}
 
+	// 5. Undo.Redo 与扩展 StackState 字段经绑定暴露：移动节点撤销后可重做，跳过与空栈结构化返回
+	moveProj := must(projAPI.CreateProject(ctx, "重做绑定"))(t)
+	moveNode := must(services.Projects.CreateCanvasNode(ctx, moveProj.ID, "image", 10, 20))(t)
+	mustOK(t, projAPI.UpdateNodePositions(ctx, moveProj.ID, []project.Position{
+		{ID: moveNode.Node.ID, X: 60, Y: 70, ZIndex: moveNode.ZIndex},
+	}))
+	if st := must(undoBinding.State(ctx, moveProj.ID))(t); !st.CanUndo || st.Depth != 1 || st.CanRedo || st.RedoDepth != 0 {
+		t.Fatalf("move state = %#v", st)
+	}
+	undoneMove := must(undoBinding.Undo(ctx, moveProj.ID))(t)
+	if !undoneMove.Applied || undoneMove.Kind != undo.KindMoveNodes ||
+		!undoneMove.State.CanRedo || undoneMove.State.RedoDepth != 1 ||
+		undoneMove.State.NextRedoKind != undo.KindMoveNodes {
+		t.Fatalf("undoAPI.Undo move = %#v", undoneMove)
+	}
+	redoneMove := must(undoBinding.Redo(ctx, moveProj.ID))(t)
+	if !redoneMove.Applied || redoneMove.Kind != undo.KindMoveNodes ||
+		redoneMove.TargetNodeID != moveNode.Node.ID ||
+		!redoneMove.State.CanUndo || redoneMove.State.CanRedo || redoneMove.State.RedoDepth != 0 {
+		t.Fatalf("undoAPI.Redo move = %#v", redoneMove)
+	}
+	movedPositions := must(projAPI.GetCanvasPositions(ctx, moveProj.ID, []string{moveNode.Node.ID}))(t)
+	if len(movedPositions) != 1 || movedPositions[0].X != 60 || movedPositions[0].Y != 70 {
+		t.Fatalf("redone positions = %#v", movedPositions)
+	}
+	emptyRedo := must(undoBinding.Redo(ctx, moveProj.ID))(t)
+	if emptyRedo.Applied || emptyRedo.State.CanRedo || emptyRedo.State.RedoDepth != 0 {
+		t.Fatalf("empty undoAPI.Redo = %#v", emptyRedo)
+	}
+	// 删除项目同时清空双栈
+	if _, err := undoBinding.Undo(ctx, moveProj.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st := must(undoBinding.State(ctx, moveProj.ID))(t); !st.CanRedo || st.RedoDepth != 1 {
+		t.Fatalf("redo state before delete = %#v", st)
+	}
+	mustOK(t, projAPI.DeleteProject(ctx, moveProj.ID))
+	if st := must(undoBinding.State(ctx, moveProj.ID))(t); st.CanUndo || st.CanRedo || st.Depth != 0 || st.RedoDepth != 0 {
+		t.Fatalf("state after DeleteProject = %#v", st)
+	}
+	_, missingRedoErr := undoBinding.Redo(ctx, moveProj.ID)
+	if missingRedoErr != nil {
+		t.Fatalf("empty Redo error = %v", missingRedoErr)
+	}
+	// 结构化错误编码经绑定保持
+	_, missingUndoErr := undoBinding.Undo(ctx, "")
+	if missingUndoErr == nil || !strings.HasPrefix(missingUndoErr.Error(), platform.AppErrorPrefix) ||
+		!strings.Contains(missingUndoErr.Error(), `"code":"project_id_required"`) {
+		t.Fatalf("Undo empty project error = %v", missingUndoErr)
+	}
+
 	// 4. 绑定层错误统一编码为结构化 kurobako_err: 协议载荷
 	_, missingErr := nodeAPI.GetNode(ctx, "missing-node")
 	if missingErr == nil || !strings.HasPrefix(missingErr.Error(), platform.AppErrorPrefix) {

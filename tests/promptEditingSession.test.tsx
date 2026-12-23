@@ -20,7 +20,7 @@ import {
   type RenderedView,
 } from "./helpers/dom";
 import { installFakeClock } from "./helpers/fakeTimers";
-import { makeConfig, makeNode } from "./helpers/factories";
+import { makeConfig, makeNode, makeTaskSummary } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -833,6 +833,7 @@ describe("prompt editing session lifecycle", () => {
       return [];
     });
     let undoCount = 0;
+    let redoCount = 0;
     const rendered = await render(
       <SettingsModalProvider>
         <NodeConfiguration
@@ -844,6 +845,9 @@ describe("prompt editing session lifecycle", () => {
           enqueue={(work) => work()}
           onUndo={async () => {
             undoCount += 1;
+          }}
+          onRedo={async () => {
+            redoCount += 1;
           }}
           close={() => {}}
           closeCanvasLayer={() => {}}
@@ -862,6 +866,83 @@ describe("prompt editing session lifecycle", () => {
     await pressKey(dom, "z", { ctrlKey: true });
     expect(view.state.doc.textContent).toBe("A");
     expect(undoCount).toBe(0);
+    await pressKey(dom, "z", { ctrlKey: true, shiftKey: true });
+    expect(view.state.doc.textContent).toBe("AB");
+    expect(redoCount).toBe(0);
+    await pressKey(dom, "z", { ctrlKey: true });
+    await pressKey(dom, "y", { ctrlKey: true });
+    expect(view.state.doc.textContent).toBe("AB");
+    expect(redoCount).toBe(0);
+    await pressKey(dom, "y", { ctrlKey: true });
+    await pressKey(dom, "Z", { ctrlKey: true, shiftKey: true });
+    expect(view.state.doc.textContent).toBe("AB");
+    expect(undoCount).toBe(0);
+    expect(redoCount).toBe(0);
+  });
+
+  test("read-only locked prompt input isolates undo and redo shortcuts from the project timeline", async () => {
+    const views = captureViews();
+    const config = makeConfig({ revision: 1, prompt: "锁定提示词" });
+    installMygo(async (method) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: "node-readonly-prompt", type: "image" });
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+      if (method === "Generation.ListModels") return [];
+      if (method === "Nodes.UpdateNodeConfig" || method === "Nodes.CommitPromptEdit") {
+        return structuredClone(config);
+      }
+      return [];
+    });
+    let undoCount = 0;
+    let redoCount = 0;
+    const rendered = await render(
+      <SettingsModalProvider>
+        <NodeConfiguration
+          nodeID="node-readonly-prompt"
+          projectID="project"
+          anchor={anchorFor("node-readonly-prompt")}
+          suspended={false}
+          activeTask={makeTaskSummary({
+            id: "task-readonly-prompt",
+            node_id: "node-readonly-prompt",
+            status: "running",
+          })}
+          failureTask={null}
+          enqueue={(work) => work()}
+          onUndo={async () => {
+            undoCount += 1;
+          }}
+          onRedo={async () => {
+            redoCount += 1;
+          }}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </SettingsModalProvider>,
+    );
+    registerCleanup(settle);
+    await waitFor(() => views.size >= 1, "editor ready");
+    const dom = rendered.byTestID("configuration-prompt-input");
+    await waitFor(() => rendered.byTestID("node-configuration-dock").dataset.readOnly === "true", "read-only dock");
+    await act(async () => dom.focus());
+    for (const options of [
+      { key: "z", ctrlKey: true },
+      { key: "z", ctrlKey: true, shiftKey: true },
+      { key: "y", ctrlKey: true },
+      { key: "Z", metaKey: true, shiftKey: true },
+      { key: "Y", metaKey: true },
+    ]) {
+      const event = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      });
+      await act(async () => {
+        dom.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(true);
+    }
+    expect(undoCount).toBe(0);
+    expect(redoCount).toBe(0);
   });
 
   test("external project undo refreshes open prompt editor, resets local history, baseline and confirmed revision", async () => {

@@ -196,7 +196,7 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 	if gotNode.CurrentAssetID != firstAsset.ID {
 		t.Fatalf("RestoreNodeContent asset = %q, want %q", gotNode.CurrentAssetID, firstAsset.ID)
 	}
-	if _, err := service.RestoreNodeName(ctx, target.ID, "自定义名", false); err != nil {
+	if _, _, err := service.RestoreNodeName(ctx, target.ID, "自定义名", false); err != nil {
 		t.Fatal(err)
 	}
 	gotNode, err = service.GetNode(ctx, target.ID)

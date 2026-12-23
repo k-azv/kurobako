@@ -1,0 +1,92 @@
+import { useCallback, type Dispatch, type SetStateAction } from "react";
+import { api, type UndoResult } from "@/api/client";
+import type { CanvasNoticeTarget } from "@/components/shared/workspaceContracts";
+import type { SerialQueue } from "@/lib/asyncQueue";
+import { isMissingUndoAssetError } from "@/lib/errorMessages";
+import { activeMessages } from "@/lib/i18n";
+import { undoNoticeMessage, undoSummaryMessage, type HistoryDirection } from "@/lib/undoMessages";
+import { errorMessage } from "./canvasAssetActions";
+import { canvasStore } from "./canvasStore";
+
+export interface UseProjectHistoryOptions {
+  projectID: string;
+  queue: SerialQueue;
+  reloadCanvas: (changedNodeID?: string) => Promise<void>;
+  showNotice: (text: string, target?: CanvasNoticeTarget) => void;
+  setError: Dispatch<SetStateAction<string>>;
+  dismissNodeLengthHint: (nodeID: string) => void;
+}
+
+export interface ProjectHistoryActions {
+  undo: () => Promise<boolean>;
+  redo: () => Promise<boolean>;
+}
+
+export function useProjectHistory(options: UseProjectHistoryOptions): ProjectHistoryActions {
+  const { projectID, queue, reloadCanvas, showNotice, setError, dismissNodeLengthHint } = options;
+
+  const executeHistory = useCallback(
+    async (direction: HistoryDirection): Promise<boolean> => {
+      try {
+        await canvasStore.getState().flushBeforeUndo();
+      } catch (cause) {
+        setError(errorMessage(cause));
+        throw cause;
+      }
+      return queue.enqueue(async () => {
+        let result: UndoResult;
+        try {
+          result =
+            direction === "redo" ? await api.undo.redo(projectID) : await api.undo.undo(projectID);
+        } catch (cause) {
+          if (isMissingUndoAssetError(cause)) {
+            showNotice(
+              direction === "redo"
+                ? activeMessages().canvasRedoAssetDeleted()
+                : activeMessages().canvasUndoAssetDeleted(),
+            );
+            return false;
+          }
+          throw cause;
+        }
+        const noticeMessage = undoNoticeMessage(
+          result.notice_code,
+          result.notice_params,
+          direction,
+        );
+        if (!result.applied) {
+          showNotice(
+            noticeMessage ||
+              (direction === "redo"
+                ? activeMessages().canvasNothingToRedo()
+                : activeMessages().canvasNothingToUndo()),
+          );
+          return false;
+        }
+        const targetNodeID = result.target_node_id || "";
+        if (result.kind === "text_body" && targetNodeID) {
+          dismissNodeLengthHint(targetNodeID);
+        }
+        await reloadCanvas(targetNodeID || undefined);
+        const liveTarget = targetNodeID
+          ? canvasStore.getState().records.find((record) => record.node.id === targetNodeID)
+          : undefined;
+        const message =
+          noticeMessage ||
+          undoSummaryMessage(result.kind, liveTarget?.node.name || undefined, direction);
+        showNotice(
+          message,
+          liveTarget
+            ? { nodeID: targetNodeID, opensConfig: Boolean(result.opens_config) }
+            : undefined,
+        );
+        return true;
+      });
+    },
+    [dismissNodeLengthHint, projectID, queue, reloadCanvas, setError, showNotice],
+  );
+
+  const undo = useCallback(() => executeHistory("undo"), [executeHistory]);
+  const redo = useCallback(() => executeHistory("redo"), [executeHistory]);
+  return { undo, redo };
+}

@@ -927,7 +927,7 @@ describe("canvas node search live sync", () => {
       target_node_id: "node-side",
       opens_config: false,
       command_id: "cmd-move",
-      state: { project_id: project.id, can_undo: false, depth: 0 },
+      state: { project_id: project.id, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
     };
     harness.replaceNodes(originalNodes);
     canvas.focus();

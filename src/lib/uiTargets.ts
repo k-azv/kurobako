@@ -81,11 +81,21 @@ export function isUndoShortcut(
   );
 }
 
-export function isUndoRedoShortcut(
-  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">,
+export function isRedoShortcut(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
 ): boolean {
   const key = event.key.toLowerCase();
-  return Boolean((event.ctrlKey || event.metaKey) && (key === "z" || key === "y"));
+  return Boolean(
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    ((event.shiftKey && key === "z") || (!event.shiftKey && key === "y")),
+  );
+}
+
+export function isUndoRedoShortcut(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+): boolean {
+  return isUndoShortcut(event) || isRedoShortcut(event);
 }
 
 export function stopLocalUndoRedoEvent(event: KeyboardEvent, isComposing: boolean): void {
@@ -97,7 +107,7 @@ export function stopLocalUndoRedoEvent(event: KeyboardEvent, isComposing: boolea
 }
 
 export function shouldIsolateOverlayUndo(
-  event: Pick<KeyboardEvent, "target" | "key" | "ctrlKey" | "metaKey">,
+  event: Pick<KeyboardEvent, "target" | "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
 ): boolean {
   if (!isUndoRedoShortcut(event) || !hasBlockingOverlay()) return false;
   return !(isTextEntryTarget(event.target) && hasBlockingOverlay(event.target));

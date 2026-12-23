@@ -46,6 +46,7 @@ import {
 } from "@/lib/fileDrop";
 import { catalogModeLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { hasDraggedFiles, mediaFileFrom } from "@/lib/mediaAssets";
 import {
   TASK_ACTION_LABELS,
@@ -58,6 +59,7 @@ import {
 } from "@/lib/taskState";
 import {
   hasBlockingOverlay,
+  isRedoShortcut,
   isTextEntryTarget,
   isUndoShortcut,
   shouldIsolateOverlayUndo,
@@ -806,6 +808,7 @@ export interface ConfigurationDockShellProps {
   closeCanvasLayerRef: RefObject<() => void>;
   restoreDockFocus: () => void;
   onUndo?: () => Promise<void>;
+  onRedo?: () => Promise<void>;
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
   addLocalPathRef: RefObject<(path: string) => Promise<void>>;
@@ -872,6 +875,7 @@ export function ConfigurationDockShell({
   closeCanvasLayerRef,
   restoreDockFocus,
   onUndo,
+  onRedo,
   addBrowserFile,
   addLocalPath,
   addLocalPathRef,
@@ -1017,6 +1021,7 @@ export function ConfigurationDockShell({
           dock,
           suspended,
           onUndo,
+          onRedo,
           pickerOpen,
           setPickerOpen,
           modelPopoverOpen,
@@ -1055,6 +1060,7 @@ function handleDockKeyDown(
     dock: RefObject<HTMLElement | null>;
     suspended: boolean;
     onUndo?: () => Promise<void>;
+    onRedo?: () => Promise<void>;
     pickerOpen: boolean;
     setPickerOpen: Dispatch<SetStateAction<boolean>>;
     modelPopoverOpen: boolean;
@@ -1083,13 +1089,18 @@ function handleDockKeyDown(
     return;
   }
   const textEntry = isTextEntryTarget(event.target);
-  if (isUndoShortcut(event.nativeEvent)) {
+  const keyEvent = event.nativeEvent;
+  const undo = isUndoShortcut(keyEvent);
+  const redo = isRedoShortcut(keyEvent);
+  if (undo || redo) {
+    if (event.defaultPrevented || isImeComposingKeyEvent(keyEvent)) return;
     if (textEntry) return;
     event.preventDefault();
     event.stopPropagation();
-    if (context.onUndo) {
+    const action = undo ? context.onUndo : context.onRedo;
+    if (action) {
       const session = context.sessionID.current;
-      void context.onUndo().catch((cause) => {
+      void action().catch((cause) => {
         if (context.isCurrentSession(session)) {
           context.setError(formatConfigurationError(cause));
         }

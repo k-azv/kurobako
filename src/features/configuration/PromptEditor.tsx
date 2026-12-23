@@ -792,7 +792,6 @@ export const PromptEditor = memo(
       const host = editorHostRef.current;
       if (!host) return;
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (handlers.current.readOnly) return;
         stopLocalUndoRedoEvent(event, isImeComposingKeyEvent(event, compositionRef.current));
       };
       host.addEventListener("keydown", handleKeyDown);

@@ -85,6 +85,9 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           onUndo={async () => {
             await slot.undoProject();
           }}
+          onRedo={async () => {
+            await slot.redoProject();
+          }}
           close={() => slot.setConfigurationNode(null)}
           closeCanvasLayer={slot.closeCanvasLayer}
           registerPromptEditorFlush={slot.registerPromptEditorFlush}

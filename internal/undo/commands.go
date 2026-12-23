@@ -14,19 +14,23 @@ import (
 
 type moveNodesCommand struct {
 	projectID string
-	previous  []project.Position
+	positions []project.Position
 }
 
 func (moveNodesCommand) kind() string { return KindMoveNodes }
-func (cmd moveNodesCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
-	if err := service.projects.UpdateNodePositions(ctx, cmd.projectID, cmd.previous); err != nil {
-		return undoOutcome{}, err
+func (cmd moveNodesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	before, _, err := service.projects.UpdateNodePositionsCaptured(ctx, cmd.projectID, cmd.positions)
+	if err != nil {
+		return applyOutcome{}, err
 	}
-	target := ""
-	if len(cmd.previous) > 0 {
-		target = cmd.previous[0].ID
+	if len(before) == 0 {
+		return applyOutcome{applied: false, noticeCode: NoticeTargetsUnavailableSkipped}, nil
 	}
-	return undoOutcome{applied: true, targetNodeID: target}, nil
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: before[0].ID,
+		inverse:      moveNodesCommand{projectID: cmd.projectID, positions: before},
+	}, nil
 }
 
 type createNodeCommand struct {
@@ -35,15 +39,15 @@ type createNodeCommand struct {
 }
 
 func (createNodeCommand) kind() string { return KindCreateNode }
-func (cmd createNodeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd createNodeCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	deleted, err := service.projects.DeleteCreatedCanvasNode(ctx, cmd.projectID, cmd.nodeID)
 	if err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
 	if !deleted {
-		return undoOutcome{applied: false, noticeCode: NoticeCreateSkippedHasOutputs}, nil
+		return applyOutcome{applied: false, noticeCode: NoticeCreateSkippedHasOutputs}, nil
 	}
-	return undoOutcome{applied: true}, nil
+	return applyOutcome{applied: true}, nil
 }
 
 type deleteSelectionCommand struct {
@@ -52,15 +56,15 @@ type deleteSelectionCommand struct {
 }
 
 func (deleteSelectionCommand) kind() string { return KindDeleteSelection }
-func (cmd deleteSelectionCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd deleteSelectionCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	result, err := service.projects.RestoreCanvasNodes(ctx, cmd.projectID, cmd.snapshot)
 	if err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
 	return restoreNodesOutcome(result), nil
 }
 
-func restoreNodesOutcome(result node.RestoreNodesResult) undoOutcome {
+func restoreNodesOutcome(result node.RestoreNodesResult) applyOutcome {
 	target := ""
 	if len(result.RestoredNodeIDs) > 0 {
 		target = result.RestoredNodeIDs[0]
@@ -69,9 +73,9 @@ func restoreNodesOutcome(result node.RestoreNodesResult) undoOutcome {
 	}
 	if result.SkippedNodeCount == 0 && result.SkippedAssetCount == 0 &&
 		result.SkippedVersionCount == 0 && result.SkippedReferenceCount == 0 {
-		return undoOutcome{applied: true, targetNodeID: target}
+		return applyOutcome{applied: true, targetNodeID: target}
 	}
-	return undoOutcome{
+	return applyOutcome{
 		applied:      true,
 		noticeCode:   NoticeRestoredWithSkipped,
 		targetNodeID: target,
@@ -90,11 +94,11 @@ type addReferenceCommand struct {
 }
 
 func (addReferenceCommand) kind() string { return KindAddReference }
-func (cmd addReferenceCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd addReferenceCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	if err := service.nodes.RemoveNodeReference(ctx, cmd.sourceID, cmd.targetID); err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.targetID}, nil
+	return applyOutcome{applied: true, targetNodeID: cmd.targetID}, nil
 }
 
 type addReferencesCommand struct {
@@ -103,11 +107,11 @@ type addReferencesCommand struct {
 }
 
 func (addReferencesCommand) kind() string { return KindAddReferences }
-func (cmd addReferencesCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd addReferencesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	if err := service.nodes.RemoveNodeReferences(ctx, cmd.sourceIDs, cmd.targetID); err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.targetID}, nil
+	return applyOutcome{applied: true, targetNodeID: cmd.targetID}, nil
 }
 
 type removeReferenceCommand struct {
@@ -115,11 +119,11 @@ type removeReferenceCommand struct {
 }
 
 func (removeReferenceCommand) kind() string { return KindRemoveReference }
-func (cmd removeReferenceCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd removeReferenceCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	if err := service.nodes.RestoreNodeReference(ctx, cmd.ref); err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.ref.TargetNodeID}, nil
+	return applyOutcome{applied: true, targetNodeID: cmd.ref.TargetNodeID}, nil
 }
 
 type nodeContentCommand struct {
@@ -128,15 +132,15 @@ type nodeContentCommand struct {
 }
 
 func (nodeContentCommand) kind() string { return KindNodeContent }
-func (cmd nodeContentCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd nodeContentCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	_, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, cmd.restore)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
-		return undoOutcome{applied: false, noticeCode: NoticeContentChangedSkipped, targetNodeID: cmd.nodeID}, nil
+		return applyOutcome{applied: false, noticeCode: NoticeContentChangedSkipped, targetNodeID: cmd.nodeID}, nil
 	}
 	if err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.nodeID}, nil
+	return applyOutcome{applied: true, targetNodeID: cmd.nodeID}, nil
 }
 
 type textBodyCommand struct {
@@ -145,15 +149,15 @@ type textBodyCommand struct {
 }
 
 func (textBodyCommand) kind() string { return KindTextBody }
-func (cmd textBodyCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd textBodyCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	_, err := service.nodes.RestoreTextNodeBody(ctx, cmd.nodeID, cmd.restore)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
-		return undoOutcome{applied: false, noticeCode: NoticeTextChangedSkipped, targetNodeID: cmd.nodeID}, nil
+		return applyOutcome{applied: false, noticeCode: NoticeTextChangedSkipped, targetNodeID: cmd.nodeID}, nil
 	}
 	if err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.nodeID}, nil
+	return applyOutcome{applied: true, targetNodeID: cmd.nodeID}, nil
 }
 
 type editConfigCommand struct {
@@ -162,30 +166,30 @@ type editConfigCommand struct {
 }
 
 func (editConfigCommand) kind() string { return KindEditConfig }
-func (cmd editConfigCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd editConfigCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	_, applied, err := service.nodes.RestoreNodeConfigFieldsChecked(ctx, cmd.nodeID, cmd.patch)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
-		return undoOutcome{
+		return applyOutcome{
 			applied: false, noticeCode: NoticeNodeTypeChangedSkipped,
 			targetNodeID: cmd.nodeID, opensConfig: true,
 		}, nil
 	}
 	if err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
 	if !applied {
 		if cmd.patch.ExpectedPrompt != nil {
-			return undoOutcome{
+			return applyOutcome{
 				applied: false, noticeCode: NoticePromptEditedSkipped,
 				targetNodeID: cmd.nodeID, opensConfig: true,
 			}, nil
 		}
-		return undoOutcome{
+		return applyOutcome{
 			applied: false, noticeCode: NoticeConfigUnchangedOrEditedSkipped,
 			targetNodeID: cmd.nodeID, opensConfig: true,
 		}, nil
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: true}, nil
+	return applyOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: true}, nil
 }
 
 type selectVersionCommand struct {
@@ -203,42 +207,51 @@ func (cmd selectVersionCommand) kind() string {
 	return KindSelectVersion
 }
 
-func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd selectVersionCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	result, err := service.nodes.RestoreNodeVersionAndConfig(ctx, cmd.nodeID, node.RestoreVersionAndConfigRequest{
 		Content:             cmd.restore,
 		InverseConfig:       cmd.inverseConfig,
 		ExpectedAfterConfig: cmd.expectedAfterConfig,
 	})
 	if errors.Is(err, node.ErrUndoTargetChanged) {
-		return undoOutcome{
+		return applyOutcome{
 			applied: false, noticeCode: NoticeVersionContentChangedSkipped,
 			targetNodeID: cmd.nodeID,
 		}, nil
 	}
 	if err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
 	if result.ConfigSkipped {
-		return undoOutcome{
+		return applyOutcome{
 			applied: true, noticeCode: NoticeVersionRestoredConfigSkipped,
 			targetNodeID: cmd.nodeID,
 		}, nil
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: cmd.withConfig}, nil
+	return applyOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: cmd.withConfig}, nil
 }
 
 type renameNodeCommand struct {
 	nodeID         string
-	prevName       string
-	prevNameIsAuto bool
+	targetName     string
+	targetNameAuto bool
 }
 
 func (renameNodeCommand) kind() string { return KindRenameNode }
-func (cmd renameNodeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
-	if _, err := service.nodes.RestoreNodeName(ctx, cmd.nodeID, cmd.prevName, cmd.prevNameIsAuto); err != nil {
-		return undoOutcome{}, err
+func (cmd renameNodeCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	_, before, err := service.nodes.RestoreNodeName(ctx, cmd.nodeID, cmd.targetName, cmd.targetNameAuto)
+	if err != nil {
+		return applyOutcome{}, err
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.nodeID}, nil
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.nodeID,
+		inverse: renameNodeCommand{
+			nodeID:         cmd.nodeID,
+			targetName:     before.Name,
+			targetNameAuto: before.NameIsAuto,
+		},
+	}, nil
 }
 
 type changeNodeTypeCommand struct {
@@ -250,46 +263,27 @@ type changeNodeTypeCommand struct {
 }
 
 func (changeNodeTypeCommand) kind() string { return KindChangeNodeType }
-func (cmd changeNodeTypeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+func (cmd changeNodeTypeCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
 	if _, err := service.nodes.RestoreNodeType(
 		ctx, cmd.nodeID, cmd.prevType, cmd.prevName, cmd.prevNameIsAuto, cmd.inverseConfig,
 	); err != nil {
-		return undoOutcome{}, err
+		return applyOutcome{}, err
 	}
-	return undoOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: true}, nil
+	return applyOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: true}, nil
 }
 
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []project.Position) error {
-	ids := make([]string, 0, len(positions))
-	targetByID := make(map[string]project.Position, len(positions))
-	for _, pos := range positions {
-		ids = append(ids, pos.ID)
-		targetByID[pos.ID] = pos
-	}
 	var runErr error
 	service.runProjectUndoable(projectID, func(stack *projectStack, epoch uint64) bool {
-		before, beforeErr := service.projects.GetCanvasPositions(ctx, projectID, ids)
-		if err := service.projects.UpdateNodePositions(ctx, projectID, positions); err != nil {
+		before, after, err := service.projects.UpdateNodePositionsCaptured(ctx, projectID, positions)
+		if err != nil {
 			runErr = err
 			return false
 		}
-		if beforeErr != nil {
+		if len(before) == 0 || len(after) == 0 {
 			return false
 		}
-		changed := make([]project.Position, 0, len(before))
-		for _, prev := range before {
-			next, ok := targetByID[prev.ID]
-			if !ok {
-				continue
-			}
-			if prev.X != next.X || prev.Y != next.Y || prev.ZIndex != next.ZIndex {
-				changed = append(changed, prev)
-			}
-		}
-		if len(changed) == 0 {
-			return false
-		}
-		_, pushed := service.pushOnStack(projectID, stack, epoch, moveNodesCommand{projectID: projectID, previous: changed})
+		_, pushed := service.pushOnStack(projectID, stack, epoch, moveNodesCommand{projectID: projectID, positions: before})
 		return pushed
 	})
 	return runErr
@@ -803,8 +797,8 @@ func (service *Service) RenameNode(ctx context.Context, nodeID, name string) (no
 		}
 		_, pushed := service.pushOnStack(projectID, stack, epoch, renameNodeCommand{
 			nodeID:         nodeID,
-			prevName:       before.Name,
-			prevNameIsAuto: before.NameIsAuto,
+			targetName:     before.Name,
+			targetNameAuto: before.NameIsAuto,
 		})
 		return pushed
 	}); err != nil {

@@ -937,6 +937,7 @@ export interface UseCanvasInteractionsInput {
   isEdgeInteractive: (edge: Edge) => boolean;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
   undo: () => Promise<void>;
+  redo: () => Promise<void>;
   isTaskLocked: (nodeID: string) => boolean;
   setError: Dispatch<SetStateAction<string>>;
   records: RefObject<CanvasNode[]>;
@@ -965,6 +966,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     isEdgeInteractive,
     deleteNodes,
     undo,
+    redo,
     isTaskLocked,
     setError,
     records,
@@ -986,8 +988,11 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
   const runUndo = () => {
     void undo().catch(() => {});
   };
-  const keyboardActions = useRef({ removeSelection, runUndo });
-  keyboardActions.current = { removeSelection, runUndo };
+  const runRedo = () => {
+    void redo().catch(() => {});
+  };
+  const keyboardActions = useRef({ removeSelection, runUndo, runRedo });
+  keyboardActions.current = { removeSelection, runUndo, runRedo };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1015,6 +1020,10 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
             case "undo":
               event.preventDefault();
               keyboardActions.current.runUndo();
+              return;
+            case "redo":
+              event.preventDefault();
+              keyboardActions.current.runRedo();
               return;
             case "delete_selection":
               event.preventDefault();

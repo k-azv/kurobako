@@ -100,7 +100,11 @@ function installMygo(call: (method: string, ...args: unknown[]) => Promise<unkno
   });
 }
 
-async function mountPrompt(initial: { value: string | PromptToken[]; resetKey: string }) {
+async function mountPrompt(initial: {
+  value: string | PromptToken[];
+  resetKey: string;
+  readOnly?: boolean;
+}) {
   const capture = captureViews();
   const ref = createRef<PromptEditorHandle>();
   const changes: string[] = [];
@@ -111,7 +115,7 @@ async function mountPrompt(initial: { value: string | PromptToken[]; resetKey: s
       nodeID="node"
       resetKey={next.resetKey}
       value={typeof next.value === "string" ? promptTokensFromText(next.value) : next.value}
-      readOnly={false}
+      readOnly={Boolean(next.readOnly)}
       disabled={false}
       onChange={(tokens) => changes.push(promptTokensDisplayText(tokens))}
     />
@@ -353,6 +357,48 @@ describe("PromptEditor IME composition", () => {
     expect(redoYEvent.defaultPrevented).toBe(true);
     expect(ed.view.state.doc.textContent).toBe("初始改");
     expect(outerKeys).toEqual([]);
+  });
+
+  test("isolates undo and redo shortcuts in read-only PromptEditor while preserving passthrough and IME behavior", async () => {
+    const ed = await mountPrompt({
+      value: "只读提示词",
+      resetKey: "reset-readonly-undo",
+      readOnly: true,
+    });
+    const outerKeys: KeyboardEvent[] = [];
+    const listener = (event: KeyboardEvent) => {
+      outerKeys.push(event);
+    };
+    document.body.addEventListener("keydown", listener);
+    registerCleanup(() => document.body.removeEventListener("keydown", listener));
+
+    for (const options of [
+      { key: "z", ctrlKey: true },
+      { key: "Z", metaKey: true },
+      { key: "z", ctrlKey: true, shiftKey: true },
+      { key: "Z", metaKey: true, shiftKey: true },
+      { key: "y", ctrlKey: true },
+      { key: "Y", metaKey: true },
+    ]) {
+      const event = await pressEditorKey(ed.dom, options.key, options);
+      expect(event.defaultPrevented).toBe(true);
+      expect(outerKeys).toEqual([]);
+    }
+
+    const passthrough = await pressEditorKey(ed.dom, "y", { ctrlKey: true, shiftKey: true });
+    expect(passthrough.defaultPrevented).toBe(false);
+    expect(outerKeys).toHaveLength(1);
+    outerKeys.length = 0;
+    const altEvent = await pressEditorKey(ed.dom, "z", { ctrlKey: true, altKey: true });
+    expect(altEvent.defaultPrevented).toBe(false);
+    expect(outerKeys).toHaveLength(1);
+    outerKeys.length = 0;
+
+    await startComp(ed.dom);
+    const composingEvent = await pressEditorKey(ed.dom, "z", { ctrlKey: true, shiftKey: true });
+    expect(composingEvent.defaultPrevented).toBe(false);
+    expect(outerKeys).toEqual([]);
+    await endComp(ed.dom);
   });
 
   test("keeps Ctrl+Z inside PromptEditor without preventing default during active IME composition", async () => {

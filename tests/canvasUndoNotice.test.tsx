@@ -26,7 +26,7 @@ function baseNodes(): CanvasNode[] {
 }
 
 function state(projectID = project.id) {
-  return { project_id: projectID, can_undo: false, depth: 0 };
+  return { project_id: projectID, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 };
 }
 
 async function mountUndoCanvas(options: {

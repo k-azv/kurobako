@@ -43,6 +43,10 @@ const (
 	NoticeVersionContentChangedSkipped   = "version_content_changed_skipped"
 	NoticeVersionRestoredConfigSkipped   = "version_restored_config_skipped"
 	NoticeRestoredWithSkipped            = "restored_with_skipped"
+	NoticeTargetsUnavailableSkipped      = "targets_unavailable_skipped"
+	NoticeDeleteSkippedNewOutputs        = "delete_skipped_new_outputs"
+	NoticeReferenceChangedSkipped        = "reference_changed_skipped"
+	NoticeNodeTypeLockedSkipped          = "node_type_locked_skipped"
 )
 
 type StackState struct {
@@ -51,6 +55,9 @@ type StackState struct {
 	Depth         int    `json:"depth"`
 	NextKind      string `json:"next_kind,omitempty"`
 	HeadCommandID string `json:"head_command_id,omitempty"`
+	CanRedo       bool   `json:"can_redo"`
+	RedoDepth     int    `json:"redo_depth"`
+	NextRedoKind  string `json:"next_redo_kind,omitempty"`
 }
 
 type UndoNoticeParams struct {
@@ -71,17 +78,30 @@ type UndoResult struct {
 	State        StackState        `json:"state"`
 }
 
-type undoOutcome struct {
-	applied      bool
-	noticeCode   string
-	noticeParams *UndoNoticeParams
-	targetNodeID string
-	opensConfig  bool
+type textAssetRebind struct {
+	nodeID     string
+	oldAssetID string
+	newAssetID string
+}
+
+type applyOutcome struct {
+	applied         bool
+	noticeCode      string
+	noticeParams    *UndoNoticeParams
+	targetNodeID    string
+	opensConfig     bool
+	inverse         command
+	textAssetRebind *textAssetRebind
 }
 
 type command interface {
 	kind() string
-	undo(ctx context.Context, service *Service) (undoOutcome, error)
+	apply(ctx context.Context, service *Service) (applyOutcome, error)
+}
+
+// optional command capability consumed by undo settlement when a text restore forks a new exclusive asset
+type textAssetRebindable interface {
+	rebindTextAsset(rebind textAssetRebind) command
 }
 
 type stackEntry struct {
@@ -89,13 +109,21 @@ type stackEntry struct {
 	cmd command
 }
 
+type historyDirection int
+
+const (
+	directionUndo historyDirection = iota
+	directionRedo
+)
+
 type projectStack struct {
-	// execMu 串行化同一项目的可逆写入、入栈、撤销与重试保留；持久存活直到无在途执行且栈为空或被清空
+	// execMu 串行化同一项目的可逆写入、入栈、撤销与重试保留；持久存活直到无在途执行且双栈为空或被清空
 	execMu      sync.Mutex
 	activeExecs int
 	epoch       uint64
 	cleared     bool
 	entries     []stackEntry
+	redoEntries []stackEntry
 }
 
 type Service struct {
@@ -164,7 +192,7 @@ func (service *Service) acquireProjectLock(projectID string, create bool) (*proj
 		stack.execMu.Unlock()
 		service.mu.Lock()
 		stack.activeExecs--
-		if stack.activeExecs == 0 && (stack.cleared || len(stack.entries) == 0) &&
+		if stack.activeExecs == 0 && (stack.cleared || (len(stack.entries) == 0 && len(stack.redoEntries) == 0)) &&
 			service.stacks[projectID] == stack {
 			delete(service.stacks, projectID)
 		}
@@ -220,15 +248,38 @@ func (service *Service) pushOnStack(projectID string, stack *projectStack, epoch
 	if service.stacks[projectID] != stack || stack.epoch != epoch {
 		return "", false
 	}
+	clearStackEntries(&stack.redoEntries)
 	stack.entries = append(stack.entries, entry)
 	limit := service.maxDepth
 	if limit <= 0 {
 		limit = DefaultMaxDepth
 	}
 	if len(stack.entries) > limit {
-		stack.entries = append([]stackEntry(nil), stack.entries[len(stack.entries)-limit:]...)
+		drop := len(stack.entries) - limit
+		for index := range drop {
+			stack.entries[index] = stackEntry{}
+		}
+		stack.entries = append([]stackEntry(nil), stack.entries[drop:]...)
 	}
 	return entry.id, true
+}
+
+func clearStackEntries(entries *[]stackEntry) {
+	for index := range *entries {
+		(*entries)[index] = stackEntry{}
+	}
+	*entries = nil
+}
+
+func popStackEntry(entries *[]stackEntry) (stackEntry, bool) {
+	if len(*entries) == 0 {
+		return stackEntry{}, false
+	}
+	last := len(*entries) - 1
+	entry := (*entries)[last]
+	(*entries)[last] = stackEntry{}
+	*entries = (*entries)[:last]
+	return entry, true
 }
 
 func (service *Service) publishUndoChanged(projectID string) {
@@ -241,14 +292,22 @@ func (service *Service) publishUndoChanged(projectID string) {
 func (service *Service) stateLocked(projectID string) StackState {
 	state := StackState{ProjectID: projectID}
 	stack := service.stacks[projectID]
-	if stack == nil || len(stack.entries) == 0 {
+	if stack == nil {
 		return state
 	}
-	top := stack.entries[len(stack.entries)-1]
-	state.CanUndo = true
-	state.Depth = len(stack.entries)
-	state.NextKind = top.cmd.kind()
-	state.HeadCommandID = top.id
+	if len(stack.entries) > 0 {
+		top := stack.entries[len(stack.entries)-1]
+		state.CanUndo = true
+		state.Depth = len(stack.entries)
+		state.NextKind = top.cmd.kind()
+		state.HeadCommandID = top.id
+	}
+	if len(stack.redoEntries) > 0 {
+		top := stack.redoEntries[len(stack.redoEntries)-1]
+		state.CanRedo = true
+		state.RedoDepth = len(stack.redoEntries)
+		state.NextRedoKind = top.cmd.kind()
+	}
 	return state
 }
 
@@ -268,9 +327,10 @@ func (service *Service) ClearProject(_ context.Context, projectID string) error 
 	}
 	service.mu.Lock()
 	stack := service.stacks[projectID]
-	hadEntries := stack != nil && len(stack.entries) > 0
+	hadEntries := stack != nil && (len(stack.entries) > 0 || len(stack.redoEntries) > 0)
 	if stack != nil {
-		stack.entries = nil
+		clearStackEntries(&stack.entries)
+		clearStackEntries(&stack.redoEntries)
 		stack.epoch++
 		stack.cleared = true
 		if stack.activeExecs == 0 {
@@ -317,8 +377,46 @@ func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult,
 		return UndoResult{State: state}, nil
 	}
 
-	result, popped, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, entry)
-	stackChanged = popped
+	result, changed, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, directionUndo, entry)
+	stackChanged = changed
+	return result, err
+}
+
+func (service *Service) Redo(ctx context.Context, projectID string) (UndoResult, error) {
+	if projectID == "" {
+		return UndoResult{}, platform.NewAppError("project_id_required", nil)
+	}
+	stack, epoch, unlock := service.acquireProjectLock(projectID, false)
+	if stack == nil {
+		return UndoResult{State: StackState{ProjectID: projectID}}, nil
+	}
+	stackChanged := false
+	defer func() {
+		if stackChanged {
+			service.publishUndoChanged(projectID)
+		}
+	}()
+	defer unlock()
+
+	service.mu.Lock()
+	var (
+		entry stackEntry
+		found bool
+	)
+	if service.stacks[projectID] == stack && stack.epoch == epoch && len(stack.redoEntries) > 0 {
+		entry = stack.redoEntries[len(stack.redoEntries)-1]
+		found = true
+	}
+	service.mu.Unlock()
+	if !found {
+		service.mu.Lock()
+		state := service.stateLocked(projectID)
+		service.mu.Unlock()
+		return UndoResult{State: state}, nil
+	}
+
+	result, changed, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, directionRedo, entry)
+	stackChanged = changed
 	return result, err
 }
 
@@ -372,8 +470,8 @@ func (service *Service) UndoCommand(ctx context.Context, projectID, commandID st
 	}
 	service.mu.Unlock()
 
-	result, popped, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, entry)
-	stackChanged = popped
+	result, changed, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, directionUndo, entry)
+	stackChanged = changed
 	return result, err
 }
 
@@ -382,21 +480,43 @@ func (service *Service) executeAndSettleTop(
 	projectID string,
 	stack *projectStack,
 	epoch uint64,
+	direction historyDirection,
 	entry stackEntry,
 ) (UndoResult, bool, error) {
-	outcome, err := entry.cmd.undo(ctx, service)
+	outcome, err := entry.cmd.apply(ctx, service)
 	service.mu.Lock()
-	shouldPop := err == nil || !shouldRetainOnUndoError(err)
-	popped := false
-	if shouldPop && service.stacks[projectID] == stack && stack.epoch == epoch &&
-		len(stack.entries) > 0 && stack.entries[len(stack.entries)-1].id == entry.id {
-		stack.entries = stack.entries[:len(stack.entries)-1]
-		popped = true
+	shouldConsume := err == nil || !shouldRetainOnApplyError(err)
+	changed := false
+	if shouldConsume && service.stacks[projectID] == stack && stack.epoch == epoch {
+		source := &stack.entries
+		if direction == directionRedo {
+			source = &stack.redoEntries
+		}
+		if len(*source) > 0 && (*source)[len(*source)-1].id == entry.id {
+			popStackEntry(source)
+			changed = true
+			if err == nil && outcome.applied {
+				if outcome.inverse != nil {
+					inverseEntry := stackEntry{id: entry.id, cmd: outcome.inverse}
+					if direction == directionUndo {
+						stack.redoEntries = append(stack.redoEntries, inverseEntry)
+					} else {
+						stack.entries = append(stack.entries, inverseEntry)
+					}
+				} else if direction == directionUndo {
+					// 过渡期未接入 inverse 的命令撤销后不可重做，避免 Redo 跨越缺口破坏时间线顺序
+					clearStackEntries(&stack.redoEntries)
+				}
+				if outcome.textAssetRebind != nil {
+					rebindTextAssetLocked(stack, *outcome.textAssetRebind)
+				}
+			}
+		}
 	}
 	state := service.stateLocked(projectID)
 	service.mu.Unlock()
 	if err != nil {
-		return UndoResult{Applied: false, State: state}, popped, err
+		return UndoResult{Applied: false, State: state}, changed, err
 	}
 	return UndoResult{
 		Applied:      outcome.applied,
@@ -407,10 +527,20 @@ func (service *Service) executeAndSettleTop(
 		TargetNodeID: outcome.targetNodeID,
 		OpensConfig:  outcome.opensConfig,
 		State:        state,
-	}, popped, nil
+	}, changed, nil
 }
 
-func shouldRetainOnUndoError(err error) bool {
+func rebindTextAssetLocked(stack *projectStack, rebind textAssetRebind) {
+	for _, entries := range [][]stackEntry{stack.entries, stack.redoEntries} {
+		for index := range entries {
+			if rebindable, ok := entries[index].cmd.(textAssetRebindable); ok {
+				entries[index].cmd = rebindable.rebindTextAsset(rebind)
+			}
+		}
+	}
+}
+
+func shouldRetainOnApplyError(err error) bool {
 	return errors.Is(err, generation.ErrNodeLocked) ||
 		errors.Is(err, context.Canceled) ||
 		errors.Is(err, context.DeadlineExceeded)

@@ -263,6 +263,7 @@ export interface CanvasOverlaySlotProps {
   onDismissTaskActionError: (taskID: string) => void;
   enqueueConfigWork: (work: () => Promise<void>) => Promise<void>;
   undoProject: () => Promise<boolean>;
+  redoProject: () => Promise<boolean>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;

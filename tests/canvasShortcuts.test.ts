@@ -12,6 +12,7 @@ import {
   type CanvasToolShortcutFacts,
 } from "@/features/canvas/canvasShortcuts";
 import { effectiveCanvasToolMode } from "@/features/canvas/canvasToolMode";
+import { isRedoShortcut, isUndoRedoShortcut } from "@/lib/uiTargets";
 
 type KeyOv = Partial<CanvasShortcutKeyEvent>;
 const keyEvt = (ov: KeyOv = {}): CanvasShortcutKeyEvent => ({
@@ -67,7 +68,31 @@ const closeLayer = { kind: "execute_canvas_action", action: "close_canvas_layer"
 const openSearch = { kind: "execute_canvas_action", action: "open_search" } as const;
 const closeSearch = { kind: "execute_canvas_action", action: "close_search" } as const;
 const undoAct = { kind: "execute_canvas_action", action: "undo" } as const;
+const redoAct = { kind: "execute_canvas_action", action: "redo" } as const;
 const deleteAct = { kind: "execute_canvas_action", action: "delete_selection" } as const;
+
+describe("isRedoShortcut & isUndoRedoShortcut predicate matrix", () => {
+  test.each<[string, KeyOv, boolean, boolean]>([
+    ["Ctrl+Z undo", { key: "z", ctrlKey: true }, false, true],
+    ["Cmd+Z undo", { key: "Z", metaKey: true }, false, true],
+    ["Ctrl+Shift+Z redo", { key: "z", ctrlKey: true, shiftKey: true }, true, true],
+    ["Cmd+Shift+Z redo", { key: "Z", metaKey: true, shiftKey: true }, true, true],
+    ["Ctrl+Y redo", { key: "y", ctrlKey: true }, true, true],
+    ["Cmd+Y redo", { key: "Y", metaKey: true }, true, true],
+    ["Ctrl+Shift+Y excluded", { key: "y", ctrlKey: true, shiftKey: true }, false, false],
+    ["Ctrl+Alt+Z excluded", { key: "z", ctrlKey: true, altKey: true }, false, false],
+    ["Ctrl+Alt+Shift+Z excluded", { key: "z", ctrlKey: true, shiftKey: true, altKey: true }, false, false],
+    ["Ctrl+Alt+Y excluded", { key: "y", ctrlKey: true, altKey: true }, false, false],
+    ["plain Z", { key: "z" }, false, false],
+    ["Shift+Z", { key: "Z", shiftKey: true }, false, false],
+    ["Shift+Y", { key: "Y", shiftKey: true }, false, false],
+    ["Ctrl+Shift+F", { key: "f", ctrlKey: true, shiftKey: true }, false, false],
+  ])("%s", (_label, evt, wantRedo, wantUndoRedo) => {
+    const event = keyEvt(evt);
+    expect(isRedoShortcut(event)).toBe(wantRedo);
+    expect(isUndoRedoShortcut(event)).toBe(wantUndoRedo);
+  });
+});
 
 describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
   test("isolates overlay undo/redo and skips lazy overlay/escape/selection facts on ordinary keys", () => {
@@ -106,6 +131,19 @@ describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
     expect(
       decideCanvasCaptureShortcut(capFacts({ keyEvent: keyEvt({ key: "z", ctrlKey: true }) })),
     ).toEqual(delegate);
+    for (const evt of [
+      { key: "y", ctrlKey: true, shiftKey: true },
+      { key: "z", ctrlKey: true, altKey: true },
+      { key: "y", ctrlKey: true, altKey: true },
+    ]) {
+      const keyEvent = keyEvt(evt);
+      expect(decideCanvasCaptureShortcut(capFacts({ keyEvent, hasBlockingOverlay: true }))).toEqual(
+        delegate,
+      );
+      expect(decideCanvasBubbleShortcut(bubFacts({ keyEvent, hasBlockingOverlay: true }))).toEqual(
+        delegate,
+      );
+    }
 
     let lazyReads = 0;
     const read = () => ((lazyReads += 1), true);
@@ -261,12 +299,27 @@ describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
       { insideConfigurationDock: true },
       delegate,
     ],
+    [
+      "configuration dock blocks redo",
+      { key: "y", ctrlKey: true },
+      { insideConfigurationDock: true },
+      delegate,
+    ],
     ["Ctrl+Z undo", { key: "z", ctrlKey: true }, {}, undoAct],
     ["Cmd+Z undo", { key: "Z", metaKey: true }, {}, undoAct],
-    ["Ctrl+Shift+Z", { key: "z", ctrlKey: true, shiftKey: true }, {}, delegate],
-    ["Ctrl+Alt+Z", { key: "z", ctrlKey: true, altKey: true }, {}, delegate],
-    ["Ctrl+Y", { key: "y", ctrlKey: true }, {}, delegate],
-    ["Cmd+Y", { key: "y", metaKey: true }, {}, delegate],
+    ["composing Ctrl+Z delegates", { key: "z", ctrlKey: true, isComposing: true }, {}, delegate],
+    ["keyCode 229 Ctrl+Z delegates", { key: "z", ctrlKey: true, keyCode: 229 }, {}, delegate],
+    ["Ctrl+Shift+Z redo", { key: "z", ctrlKey: true, shiftKey: true }, {}, redoAct],
+    ["Cmd+Shift+Z redo", { key: "Z", metaKey: true, shiftKey: true }, {}, redoAct],
+    ["composing Ctrl+Shift+Z delegates", { key: "z", ctrlKey: true, shiftKey: true, isComposing: true }, {}, delegate],
+    ["keyCode 229 Ctrl+Shift+Z delegates", { key: "z", ctrlKey: true, shiftKey: true, keyCode: 229 }, {}, delegate],
+    ["Ctrl+Y redo", { key: "y", ctrlKey: true }, {}, redoAct],
+    ["Cmd+Y redo", { key: "Y", metaKey: true }, {}, redoAct],
+    ["composing Ctrl+Y delegates", { key: "y", ctrlKey: true, isComposing: true }, {}, delegate],
+    ["Ctrl+Shift+Y excluded", { key: "y", ctrlKey: true, shiftKey: true }, {}, delegate],
+    ["Ctrl+Alt+Z excluded", { key: "z", ctrlKey: true, altKey: true }, {}, delegate],
+    ["Ctrl+Alt+Y excluded", { key: "y", ctrlKey: true, altKey: true }, {}, delegate],
+    ["Ctrl+Alt+Shift+Z excluded", { key: "z", ctrlKey: true, shiftKey: true, altKey: true }, {}, delegate],
     ["Delete with selection", { key: "Delete" }, { hasSelection: true }, deleteAct],
     ["Backspace with selection", { key: "Backspace" }, { hasSelection: true }, deleteAct],
     ["Delete without selection", { key: "Delete" }, {}, delegate],

@@ -46,14 +46,14 @@ function createEmptyCanvasBackend(
       }
       if (method === "Undo.Undo") {
         if (!deletedSnapshot) {
-          return { applied: false, state: { project_id: project.id, can_undo: false, depth: 0 } };
+          return { applied: false, state: { project_id: project.id, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 } };
         }
         canvasNodes = deletedSnapshot.nodes.map(({ versions: _versions, ...entry }) => entry);
         deletedSnapshot = null;
         return {
           applied: true,
           kind: "delete_selection",
-          state: { project_id: project.id, can_undo: false, depth: 0 },
+          state: { project_id: project.id, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
         };
       }
       return undefined;

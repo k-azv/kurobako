@@ -842,6 +842,9 @@ export interface StackState {
   depth: number;
   next_kind?: string;
   head_command_id?: string;
+  can_redo: boolean;
+  redo_depth: number;
+  next_redo_kind?: string;
 }
 
 export type StopTextTaskOutcome = "already_completed" | "already_terminal" | "cancelled_unchanged" | "cancelled_saved_partial" | "awaiting_decision";
@@ -1395,6 +1398,9 @@ export const Library = {
 export const Undo = {
   clearProject(projectID: string): Promise<void> {
     return call("Undo.ClearProject", projectID);
+  },
+  redo(projectID: string): Promise<UndoResult> {
+    return call("Undo.Redo", projectID);
   },
   state(projectID: string): Promise<StackState> {
     return call("Undo.State", projectID);

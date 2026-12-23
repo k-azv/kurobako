@@ -906,6 +906,88 @@
       }
     }
   },
+  "undoNoticeAlreadyUndoneOrExpiredRedo": "This action has already been redone or has expired",
+  "@undoNoticeAlreadyUndoneOrExpiredRedo": {
+    "description": "Notice shown when a targeted undo command is no longer available in the redo direction."
+  },
+  "undoNoticeSupersededByNewerEditRedo": "Newer edits exist; cannot redo this change",
+  "@undoNoticeSupersededByNewerEditRedo": {
+    "description": "Notice shown when a redo operation is skipped because newer edits exist."
+  },
+  "undoNoticeCreateSkippedHasOutputsRedo": "Node already has generated outputs; skipped redoing creation",
+  "@undoNoticeCreateSkippedHasOutputsRedo": {
+    "description": "Notice shown when redoing node creation is skipped because the node already has generated outputs."
+  },
+  "undoNoticeContentChangedSkippedRedo": "Node content has been updated; skipped redo",
+  "@undoNoticeContentChangedSkippedRedo": {
+    "description": "Notice shown when redoing a node content change is skipped because the node content was modified afterward."
+  },
+  "undoNoticeTextChangedSkippedRedo": "Text content has been updated; skipped redo",
+  "@undoNoticeTextChangedSkippedRedo": {
+    "description": "Notice shown when redoing a text body edit is skipped because the text was modified afterward."
+  },
+  "undoNoticeNodeTypeChangedSkippedRedo": "Node type has changed; skipped config redo",
+  "@undoNoticeNodeTypeChangedSkippedRedo": {
+    "description": "Notice shown when redoing a node config edit is skipped because the node type has changed."
+  },
+  "undoNoticePromptEditedSkippedRedo": "Prompt was edited later; skipped redo restore",
+  "@undoNoticePromptEditedSkippedRedo": {
+    "description": "Notice shown when redoing a config edit is skipped because the prompt was edited afterward."
+  },
+  "undoNoticeConfigUnchangedOrEditedSkippedRedo": "Config already matches target or was edited later; skipped redo restore",
+  "@undoNoticeConfigUnchangedOrEditedSkippedRedo": {
+    "description": "Notice shown when redoing a config edit is skipped because the config already matches the target or was edited afterward."
+  },
+  "undoNoticeVersionContentChangedSkippedRedo": "Node content has been updated; skipped version redo",
+  "@undoNoticeVersionContentChangedSkippedRedo": {
+    "description": "Notice shown when redoing a version selection is skipped because the node content was modified afterward."
+  },
+  "undoNoticeVersionRestoredConfigSkippedRedo": "Current config was edited later; restored node version only",
+  "@undoNoticeVersionRestoredConfigSkippedRedo": {
+    "description": "Notice shown when redoing a version selection restores the version but skips restoring its config due to newer config edits."
+  },
+  "undoNoticeRestoredWithSkippedRedo": "Redone; skipped {details}",
+  "@undoNoticeRestoredWithSkippedRedo": {
+    "description": "Notice shown after redoing a canvas deletion restore when some items or links had to be skipped.",
+    "placeholders": {
+      "details": {
+        "type": "String",
+        "example": "1 node and 2 broken links"
+      }
+    }
+  },
+  "undoNoticeTargetsUnavailableSkipped": "Targets are no longer available; skipped undo",
+  "@undoNoticeTargetsUnavailableSkipped": {
+    "description": "Notice shown when undoing a batch command finds no live target nodes to restore."
+  },
+  "undoNoticeTargetsUnavailableSkippedRedo": "Targets are no longer available; skipped redo",
+  "@undoNoticeTargetsUnavailableSkippedRedo": {
+    "description": "Notice shown when redoing a batch command finds no live target nodes to update."
+  },
+  "undoNoticeDeleteSkippedNewOutputs": "Nodes have new generated outputs; skipped undo",
+  "@undoNoticeDeleteSkippedNewOutputs": {
+    "description": "Notice shown when undoing a deletion is skipped because target nodes gained new generated outputs."
+  },
+  "undoNoticeDeleteSkippedNewOutputsRedo": "Nodes have new generated outputs since restore; skipped redo",
+  "@undoNoticeDeleteSkippedNewOutputsRedo": {
+    "description": "Notice shown when redoing a deletion is skipped because restored nodes gained new generated outputs or drifted content."
+  },
+  "undoNoticeReferenceChangedSkipped": "Links have changed; skipped undo",
+  "@undoNoticeReferenceChangedSkipped": {
+    "description": "Notice shown when undoing a link command is skipped because the target link already exists or is missing."
+  },
+  "undoNoticeReferenceChangedSkippedRedo": "Links have changed; skipped redo",
+  "@undoNoticeReferenceChangedSkippedRedo": {
+    "description": "Notice shown when redoing a link command is skipped because the target link already exists or is missing."
+  },
+  "undoNoticeNodeTypeLockedSkipped": "Node type is locked; skipped undo",
+  "@undoNoticeNodeTypeLockedSkipped": {
+    "description": "Notice shown when undoing a node type change is skipped because the node type is now locked."
+  },
+  "undoNoticeNodeTypeLockedSkippedRedo": "Node type is locked; skipped redo",
+  "@undoNoticeNodeTypeLockedSkippedRedo": {
+    "description": "Notice shown when redoing a node type change is skipped because the node type is locked."
+  },
   "undoNoticeSkippedNodes": "{count, plural, one {# node} other {# nodes}}",
   "@undoNoticeSkippedNodes": {
     "description": "Count fragment for skipped nodes in partial deletion restore notice, joined via Intl.ListFormat.",
@@ -3365,6 +3447,38 @@
   "canvasUndidAction": "Undid: {action}",
   "@canvasUndidAction": {
     "description": "Bottom undo notice shown after undoing an action without a single live target node.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Create node"
+      }
+    }
+  },
+  "canvasRedoAssetDeleted": "Asset was deleted; cannot redo",
+  "@canvasRedoAssetDeleted": {
+    "description": "Notice shown when a redo operation cannot proceed because the referenced media asset was deleted."
+  },
+  "canvasNothingToRedo": "Nothing to redo",
+  "@canvasNothingToRedo": {
+    "description": "Fallback notice shown when triggering canvas redo with an empty redo stack."
+  },
+  "canvasRedidNodeAction": "Redid: {node} · {action}",
+  "@canvasRedidNodeAction": {
+    "description": "Bottom redo notice shown after redoing an action that affected a live canvas node.",
+    "placeholders": {
+      "node": {
+        "type": "String",
+        "example": "Main Image"
+      },
+      "action": {
+        "type": "String",
+        "example": "Edit node config"
+      }
+    }
+  },
+  "canvasRedidAction": "Redid: {action}",
+  "@canvasRedidAction": {
+    "description": "Bottom redo notice shown after redoing an action without a single live target node.",
     "placeholders": {
       "action": {
         "type": "String",

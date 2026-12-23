@@ -101,6 +101,7 @@ export interface NodeConfigurationProps {
   onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   onUndo?: () => Promise<void>;
+  onRedo?: () => Promise<void>;
   close: () => void;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush?: (flush: (() => void) | null) => void;
@@ -122,8 +123,6 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     anchor,
     suspended,
     activeTask,
-    failureTask,
-    onUndo,
     close,
     closeCanvasLayer,
     registerPromptEditorFlush,
@@ -1106,7 +1105,8 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
       setModelPopoverOpen={setModelPopoverOpen}
       closeCanvasLayerRef={closeCanvasLayerRef}
       restoreDockFocus={restoreDockFocus}
-      onUndo={onUndo}
+      onUndo={props.onUndo}
+      onRedo={props.onRedo}
       addBrowserFile={referenceActions.addBrowserFile}
       addLocalPath={referenceActions.addLocalPath}
       addLocalPathRef={referenceActions.addLocalPathRef}
@@ -1122,7 +1122,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             activeTask={activeTask}
             latestTask={props.latestTask}
             currentAssetID={node?.current_asset_id}
-            failureTask={failureTask}
+            failureTask={props.failureTask}
             taskActions={taskActions}
             pendingTaskAction={props.pendingTaskAction}
             onTaskAction={props.onTaskAction}

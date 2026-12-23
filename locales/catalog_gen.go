@@ -3116,6 +3116,346 @@ func (msgs Messages) UndoNoticeRestoredWithSkipped(details string) string {
 	return Catalog.Format(msgs.locale, "undoNoticeRestoredWithSkipped", map[string]any{"details": details})
 }
 
+// UndoNoticeAlreadyUndoneOrExpiredRedo says "This action has already been redone or has expired"
+// in the language the app shows.
+//
+// Notice shown when a targeted undo command is no longer available in the
+// redo direction.
+func UndoNoticeAlreadyUndoneOrExpiredRedo() string {
+	return In(i18n.Locale()).UndoNoticeAlreadyUndoneOrExpiredRedo()
+}
+
+// UndoNoticeAlreadyUndoneOrExpiredRedo says "This action has already been redone or has expired"
+// in the language of msgs.
+//
+// Notice shown when a targeted undo command is no longer available in the
+// redo direction.
+func (msgs Messages) UndoNoticeAlreadyUndoneOrExpiredRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeAlreadyUndoneOrExpiredRedo", nil)
+}
+
+// UndoNoticeSupersededByNewerEditRedo says "Newer edits exist; cannot redo this change"
+// in the language the app shows.
+//
+// Notice shown when a redo operation is skipped because newer edits exist.
+func UndoNoticeSupersededByNewerEditRedo() string {
+	return In(i18n.Locale()).UndoNoticeSupersededByNewerEditRedo()
+}
+
+// UndoNoticeSupersededByNewerEditRedo says "Newer edits exist; cannot redo this change"
+// in the language of msgs.
+//
+// Notice shown when a redo operation is skipped because newer edits exist.
+func (msgs Messages) UndoNoticeSupersededByNewerEditRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeSupersededByNewerEditRedo", nil)
+}
+
+// UndoNoticeCreateSkippedHasOutputsRedo says "Node already has generated outputs; skipped redoing creation"
+// in the language the app shows.
+//
+// Notice shown when redoing node creation is skipped because the node
+// already has generated outputs.
+func UndoNoticeCreateSkippedHasOutputsRedo() string {
+	return In(i18n.Locale()).UndoNoticeCreateSkippedHasOutputsRedo()
+}
+
+// UndoNoticeCreateSkippedHasOutputsRedo says "Node already has generated outputs; skipped redoing creation"
+// in the language of msgs.
+//
+// Notice shown when redoing node creation is skipped because the node
+// already has generated outputs.
+func (msgs Messages) UndoNoticeCreateSkippedHasOutputsRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeCreateSkippedHasOutputsRedo", nil)
+}
+
+// UndoNoticeContentChangedSkippedRedo says "Node content has been updated; skipped redo"
+// in the language the app shows.
+//
+// Notice shown when redoing a node content change is skipped because the
+// node content was modified afterward.
+func UndoNoticeContentChangedSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeContentChangedSkippedRedo()
+}
+
+// UndoNoticeContentChangedSkippedRedo says "Node content has been updated; skipped redo"
+// in the language of msgs.
+//
+// Notice shown when redoing a node content change is skipped because the
+// node content was modified afterward.
+func (msgs Messages) UndoNoticeContentChangedSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeContentChangedSkippedRedo", nil)
+}
+
+// UndoNoticeTextChangedSkippedRedo says "Text content has been updated; skipped redo"
+// in the language the app shows.
+//
+// Notice shown when redoing a text body edit is skipped because the text
+// was modified afterward.
+func UndoNoticeTextChangedSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeTextChangedSkippedRedo()
+}
+
+// UndoNoticeTextChangedSkippedRedo says "Text content has been updated; skipped redo"
+// in the language of msgs.
+//
+// Notice shown when redoing a text body edit is skipped because the text
+// was modified afterward.
+func (msgs Messages) UndoNoticeTextChangedSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeTextChangedSkippedRedo", nil)
+}
+
+// UndoNoticeNodeTypeChangedSkippedRedo says "Node type has changed; skipped config redo"
+// in the language the app shows.
+//
+// Notice shown when redoing a node config edit is skipped because the node
+// type has changed.
+func UndoNoticeNodeTypeChangedSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeNodeTypeChangedSkippedRedo()
+}
+
+// UndoNoticeNodeTypeChangedSkippedRedo says "Node type has changed; skipped config redo"
+// in the language of msgs.
+//
+// Notice shown when redoing a node config edit is skipped because the node
+// type has changed.
+func (msgs Messages) UndoNoticeNodeTypeChangedSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeNodeTypeChangedSkippedRedo", nil)
+}
+
+// UndoNoticePromptEditedSkippedRedo says "Prompt was edited later; skipped redo restore"
+// in the language the app shows.
+//
+// Notice shown when redoing a config edit is skipped because the prompt was
+// edited afterward.
+func UndoNoticePromptEditedSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticePromptEditedSkippedRedo()
+}
+
+// UndoNoticePromptEditedSkippedRedo says "Prompt was edited later; skipped redo restore"
+// in the language of msgs.
+//
+// Notice shown when redoing a config edit is skipped because the prompt was
+// edited afterward.
+func (msgs Messages) UndoNoticePromptEditedSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticePromptEditedSkippedRedo", nil)
+}
+
+// UndoNoticeConfigUnchangedOrEditedSkippedRedo says "Config already matches target or was edited later; skipped redo restore"
+// in the language the app shows.
+//
+// Notice shown when redoing a config edit is skipped because the config
+// already matches the target or was edited afterward.
+func UndoNoticeConfigUnchangedOrEditedSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeConfigUnchangedOrEditedSkippedRedo()
+}
+
+// UndoNoticeConfigUnchangedOrEditedSkippedRedo says "Config already matches target or was edited later; skipped redo restore"
+// in the language of msgs.
+//
+// Notice shown when redoing a config edit is skipped because the config
+// already matches the target or was edited afterward.
+func (msgs Messages) UndoNoticeConfigUnchangedOrEditedSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeConfigUnchangedOrEditedSkippedRedo", nil)
+}
+
+// UndoNoticeVersionContentChangedSkippedRedo says "Node content has been updated; skipped version redo"
+// in the language the app shows.
+//
+// Notice shown when redoing a version selection is skipped because the node
+// content was modified afterward.
+func UndoNoticeVersionContentChangedSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeVersionContentChangedSkippedRedo()
+}
+
+// UndoNoticeVersionContentChangedSkippedRedo says "Node content has been updated; skipped version redo"
+// in the language of msgs.
+//
+// Notice shown when redoing a version selection is skipped because the node
+// content was modified afterward.
+func (msgs Messages) UndoNoticeVersionContentChangedSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeVersionContentChangedSkippedRedo", nil)
+}
+
+// UndoNoticeVersionRestoredConfigSkippedRedo says "Current config was edited later; restored node version only"
+// in the language the app shows.
+//
+// Notice shown when redoing a version selection restores the version but
+// skips restoring its config due to newer config edits.
+func UndoNoticeVersionRestoredConfigSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeVersionRestoredConfigSkippedRedo()
+}
+
+// UndoNoticeVersionRestoredConfigSkippedRedo says "Current config was edited later; restored node version only"
+// in the language of msgs.
+//
+// Notice shown when redoing a version selection restores the version but
+// skips restoring its config due to newer config edits.
+func (msgs Messages) UndoNoticeVersionRestoredConfigSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeVersionRestoredConfigSkippedRedo", nil)
+}
+
+// UndoNoticeRestoredWithSkippedRedo says "Redone; skipped {details}"
+// in the language the app shows.
+//
+// Notice shown after redoing a canvas deletion restore when some items or
+// links had to be skipped.
+func UndoNoticeRestoredWithSkippedRedo(details string) string {
+	return In(i18n.Locale()).UndoNoticeRestoredWithSkippedRedo(details)
+}
+
+// UndoNoticeRestoredWithSkippedRedo says "Redone; skipped {details}"
+// in the language of msgs.
+//
+// Notice shown after redoing a canvas deletion restore when some items or
+// links had to be skipped.
+func (msgs Messages) UndoNoticeRestoredWithSkippedRedo(details string) string {
+	return Catalog.Format(msgs.locale, "undoNoticeRestoredWithSkippedRedo", map[string]any{"details": details})
+}
+
+// UndoNoticeTargetsUnavailableSkipped says "Targets are no longer available; skipped undo"
+// in the language the app shows.
+//
+// Notice shown when undoing a batch command finds no live target nodes to
+// restore.
+func UndoNoticeTargetsUnavailableSkipped() string {
+	return In(i18n.Locale()).UndoNoticeTargetsUnavailableSkipped()
+}
+
+// UndoNoticeTargetsUnavailableSkipped says "Targets are no longer available; skipped undo"
+// in the language of msgs.
+//
+// Notice shown when undoing a batch command finds no live target nodes to
+// restore.
+func (msgs Messages) UndoNoticeTargetsUnavailableSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeTargetsUnavailableSkipped", nil)
+}
+
+// UndoNoticeTargetsUnavailableSkippedRedo says "Targets are no longer available; skipped redo"
+// in the language the app shows.
+//
+// Notice shown when redoing a batch command finds no live target nodes to
+// update.
+func UndoNoticeTargetsUnavailableSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeTargetsUnavailableSkippedRedo()
+}
+
+// UndoNoticeTargetsUnavailableSkippedRedo says "Targets are no longer available; skipped redo"
+// in the language of msgs.
+//
+// Notice shown when redoing a batch command finds no live target nodes to
+// update.
+func (msgs Messages) UndoNoticeTargetsUnavailableSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeTargetsUnavailableSkippedRedo", nil)
+}
+
+// UndoNoticeDeleteSkippedNewOutputs says "Nodes have new generated outputs; skipped undo"
+// in the language the app shows.
+//
+// Notice shown when undoing a deletion is skipped because target nodes
+// gained new generated outputs.
+func UndoNoticeDeleteSkippedNewOutputs() string {
+	return In(i18n.Locale()).UndoNoticeDeleteSkippedNewOutputs()
+}
+
+// UndoNoticeDeleteSkippedNewOutputs says "Nodes have new generated outputs; skipped undo"
+// in the language of msgs.
+//
+// Notice shown when undoing a deletion is skipped because target nodes
+// gained new generated outputs.
+func (msgs Messages) UndoNoticeDeleteSkippedNewOutputs() string {
+	return Catalog.Format(msgs.locale, "undoNoticeDeleteSkippedNewOutputs", nil)
+}
+
+// UndoNoticeDeleteSkippedNewOutputsRedo says "Nodes have new generated outputs since restore; skipped redo"
+// in the language the app shows.
+//
+// Notice shown when redoing a deletion is skipped because restored nodes
+// gained new generated outputs or drifted content.
+func UndoNoticeDeleteSkippedNewOutputsRedo() string {
+	return In(i18n.Locale()).UndoNoticeDeleteSkippedNewOutputsRedo()
+}
+
+// UndoNoticeDeleteSkippedNewOutputsRedo says "Nodes have new generated outputs since restore; skipped redo"
+// in the language of msgs.
+//
+// Notice shown when redoing a deletion is skipped because restored nodes
+// gained new generated outputs or drifted content.
+func (msgs Messages) UndoNoticeDeleteSkippedNewOutputsRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeDeleteSkippedNewOutputsRedo", nil)
+}
+
+// UndoNoticeReferenceChangedSkipped says "Links have changed; skipped undo"
+// in the language the app shows.
+//
+// Notice shown when undoing a link command is skipped because the target
+// link already exists or is missing.
+func UndoNoticeReferenceChangedSkipped() string {
+	return In(i18n.Locale()).UndoNoticeReferenceChangedSkipped()
+}
+
+// UndoNoticeReferenceChangedSkipped says "Links have changed; skipped undo"
+// in the language of msgs.
+//
+// Notice shown when undoing a link command is skipped because the target
+// link already exists or is missing.
+func (msgs Messages) UndoNoticeReferenceChangedSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeReferenceChangedSkipped", nil)
+}
+
+// UndoNoticeReferenceChangedSkippedRedo says "Links have changed; skipped redo"
+// in the language the app shows.
+//
+// Notice shown when redoing a link command is skipped because the target
+// link already exists or is missing.
+func UndoNoticeReferenceChangedSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeReferenceChangedSkippedRedo()
+}
+
+// UndoNoticeReferenceChangedSkippedRedo says "Links have changed; skipped redo"
+// in the language of msgs.
+//
+// Notice shown when redoing a link command is skipped because the target
+// link already exists or is missing.
+func (msgs Messages) UndoNoticeReferenceChangedSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeReferenceChangedSkippedRedo", nil)
+}
+
+// UndoNoticeNodeTypeLockedSkipped says "Node type is locked; skipped undo"
+// in the language the app shows.
+//
+// Notice shown when undoing a node type change is skipped because the node
+// type is now locked.
+func UndoNoticeNodeTypeLockedSkipped() string {
+	return In(i18n.Locale()).UndoNoticeNodeTypeLockedSkipped()
+}
+
+// UndoNoticeNodeTypeLockedSkipped says "Node type is locked; skipped undo"
+// in the language of msgs.
+//
+// Notice shown when undoing a node type change is skipped because the node
+// type is now locked.
+func (msgs Messages) UndoNoticeNodeTypeLockedSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeNodeTypeLockedSkipped", nil)
+}
+
+// UndoNoticeNodeTypeLockedSkippedRedo says "Node type is locked; skipped redo"
+// in the language the app shows.
+//
+// Notice shown when redoing a node type change is skipped because the node
+// type is locked.
+func UndoNoticeNodeTypeLockedSkippedRedo() string {
+	return In(i18n.Locale()).UndoNoticeNodeTypeLockedSkippedRedo()
+}
+
+// UndoNoticeNodeTypeLockedSkippedRedo says "Node type is locked; skipped redo"
+// in the language of msgs.
+//
+// Notice shown when redoing a node type change is skipped because the node
+// type is locked.
+func (msgs Messages) UndoNoticeNodeTypeLockedSkippedRedo() string {
+	return Catalog.Format(msgs.locale, "undoNoticeNodeTypeLockedSkippedRedo", nil)
+}
+
 // UndoNoticeSkippedNodes says "{count, plural, one {# node} other {# nodes}}"
 // in the language the app shows.
 //
@@ -10270,6 +10610,72 @@ func CanvasUndidAction(action string) string { return In(i18n.Locale()).CanvasUn
 // target node.
 func (msgs Messages) CanvasUndidAction(action string) string {
 	return Catalog.Format(msgs.locale, "canvasUndidAction", map[string]any{"action": action})
+}
+
+// CanvasRedoAssetDeleted says "Asset was deleted; cannot redo"
+// in the language the app shows.
+//
+// Notice shown when a redo operation cannot proceed because the referenced
+// media asset was deleted.
+func CanvasRedoAssetDeleted() string { return In(i18n.Locale()).CanvasRedoAssetDeleted() }
+
+// CanvasRedoAssetDeleted says "Asset was deleted; cannot redo"
+// in the language of msgs.
+//
+// Notice shown when a redo operation cannot proceed because the referenced
+// media asset was deleted.
+func (msgs Messages) CanvasRedoAssetDeleted() string {
+	return Catalog.Format(msgs.locale, "canvasRedoAssetDeleted", nil)
+}
+
+// CanvasNothingToRedo says "Nothing to redo"
+// in the language the app shows.
+//
+// Fallback notice shown when triggering canvas redo with an empty redo
+// stack.
+func CanvasNothingToRedo() string { return In(i18n.Locale()).CanvasNothingToRedo() }
+
+// CanvasNothingToRedo says "Nothing to redo"
+// in the language of msgs.
+//
+// Fallback notice shown when triggering canvas redo with an empty redo
+// stack.
+func (msgs Messages) CanvasNothingToRedo() string {
+	return Catalog.Format(msgs.locale, "canvasNothingToRedo", nil)
+}
+
+// CanvasRedidNodeAction says "Redid: {node} · {action}"
+// in the language the app shows.
+//
+// Bottom redo notice shown after redoing an action that affected a live
+// canvas node.
+func CanvasRedidNodeAction(node string, action string) string {
+	return In(i18n.Locale()).CanvasRedidNodeAction(node, action)
+}
+
+// CanvasRedidNodeAction says "Redid: {node} · {action}"
+// in the language of msgs.
+//
+// Bottom redo notice shown after redoing an action that affected a live
+// canvas node.
+func (msgs Messages) CanvasRedidNodeAction(node string, action string) string {
+	return Catalog.Format(msgs.locale, "canvasRedidNodeAction", map[string]any{"node": node, "action": action})
+}
+
+// CanvasRedidAction says "Redid: {action}"
+// in the language the app shows.
+//
+// Bottom redo notice shown after redoing an action without a single live
+// target node.
+func CanvasRedidAction(action string) string { return In(i18n.Locale()).CanvasRedidAction(action) }
+
+// CanvasRedidAction says "Redid: {action}"
+// in the language of msgs.
+//
+// Bottom redo notice shown after redoing an action without a single live
+// target node.
+func (msgs Messages) CanvasRedidAction(action string) string {
+	return Catalog.Format(msgs.locale, "canvasRedidAction", map[string]any{"action": action})
 }
 
 // CanvasTaskLockedDelete says "Cannot delete node while a generation task is active"

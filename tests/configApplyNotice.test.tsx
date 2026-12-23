@@ -13,7 +13,7 @@ import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import { deriveProjectTaskView } from "@/lib/taskState";
 import type { ApplyVersionConfigResult, SavedPrompt, UndoResult } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
-import { click, dispatchPointer, flushMicrotasks, render, waitFor } from "./helpers/dom";
+import { click, dispatchPointer, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import { installFakeClock } from "./helpers/fakeTimers";
 import {
   makeApplyVersionResult,
@@ -183,7 +183,18 @@ function mountCanvasWithUndo(options: {
             project_id: project.id,
             can_undo: Boolean(headCommandID),
             depth: headCommandID ? 1 : 0,
+            can_redo: false,
+            redo_depth: 0,
             ...(headCommandID ? { head_command_id: headCommandID } : {}),
+          };
+        case "Undo.Redo":
+          return {
+            applied: true,
+            kind: "edit_config",
+            target_node_id: "node-1",
+            opens_config: false,
+            command_id: "cmd-redo-1",
+            state: { project_id: project.id, can_undo: true, depth: 1, can_redo: false, redo_depth: 0 },
           };
         case "Undo.UndoCommand":
           return options.undoHandler(String(args[0]), String(args[1]));
@@ -389,19 +400,19 @@ describe("ConfigApplyNotice", () => {
       {
         applied: true,
         command_id: "cmd-ver-1",
-        state: { project_id: "project", can_undo: false, depth: 0 },
+        state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
       },
       {
         applied: false,
         notice_code: "superseded_by_newer_edit",
-        state: { project_id: "project", can_undo: true, depth: 2 },
+        state: { project_id: "project", can_undo: true, depth: 2, can_redo: false, redo_depth: 0 },
       },
       {
         applied: true,
         command_id: "cmd-prompt-1",
         notice_code: "restored_with_skipped",
         notice_params: { skipped_edges: 1 },
-        state: { project_id: "project", can_undo: false, depth: 0 },
+        state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
       },
     ];
     const harness = mountCanvasWithUndo({
@@ -430,6 +441,15 @@ describe("ConfigApplyNotice", () => {
     expect(harness.backend.calls.filter((entry) => entry.method === "Undo.UndoCommand")).toEqual([
       { method: "Undo.UndoCommand", args: ["project", "cmd-ver-1"] },
     ]);
+
+    // 定向撤销后按重做快捷键走标准可点击轻提示，不重建回执胶囊
+    await pressKey(window, "z", { ctrlKey: true, shiftKey: true });
+    await waitFor(
+      () => view.queryTestID("canvas-notice")?.textContent?.includes("已重做：图片 1 · 编辑节点配置") ?? false,
+      "redo shortcut after receipt undo",
+    );
+    expect(harness.backend.calls.filter((entry) => entry.method === "Undo.Redo")).toEqual([{ method: "Undo.Redo", args: ["project"] }]);
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
 
     const reloadsBeforeStale = harness.backend.calls.filter(
       (entry) => entry.method === "Projects.GetCanvas",
@@ -494,17 +514,17 @@ describe("ConfigApplyNotice", () => {
       {
         applied: true,
         command_id: "cmd-ver-1",
-        state: { project_id: "project", can_undo: false, depth: 0 },
+        state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
       },
       {
         applied: true,
         command_id: "cmd-switch-1",
-        state: { project_id: "project", can_undo: false, depth: 0 },
+        state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
       },
       {
         applied: true,
         command_id: "cmd-prompt-1",
-        state: { project_id: "project", can_undo: false, depth: 0 },
+        state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
       },
     ];
     const harness = mountCanvasWithUndo({
@@ -731,7 +751,7 @@ describe("ConfigApplyNotice", () => {
     undoA.resolve({
       applied: true,
       command_id: "cmd-ver-1",
-      state: { project_id: "project", can_undo: false, depth: 0 },
+      state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
     });
     await flushMicrotasks(2);
     expect(view.queryTestID("config-apply-notice")).not.toBeNull();
@@ -747,7 +767,7 @@ describe("ConfigApplyNotice", () => {
       undoHandler: () => ({
         applied: true,
         command_id: "cmd-ver-2",
-        state: { project_id: "project", can_undo: false, depth: 0 },
+        state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
       }),
     });
     const view = await harness.ready();
@@ -870,7 +890,7 @@ describe("ConfigApplyNotice", () => {
       applyVersionUndo: {},
       undoHandler: () => ({
         applied: false,
-        state: { project_id: "project", can_undo: false, depth: 0 },
+        state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
       }),
     });
     const view = await harness.ready();
@@ -899,7 +919,7 @@ describe("ConfigApplyNotice", () => {
       undoHandler: () => ({
         applied: true,
         command_id: "cmd-cross",
-        state: { project_id: "project", can_undo: false, depth: 0 },
+        state: { project_id: "project", can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
       }),
     });
     const view = await harness.ready();

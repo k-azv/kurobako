@@ -91,7 +91,7 @@ export async function mountSearchWorkspace(options: MountOptions = {}) {
         return structuredClone(
           options.undoResult?.() ?? {
             applied: false,
-            state: { project_id: project.id, can_undo: false, depth: 0 },
+            state: { project_id: project.id, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
           },
         );
       }

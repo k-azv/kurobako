@@ -107,12 +107,19 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
           };
         }
         case "Undo.State":
-          return { project_id: project.id, can_undo: false, depth: 0 };
+          return { project_id: project.id, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 };
         case "Undo.Undo":
+        case "Undo.Redo":
         case "Undo.UndoCommand":
           return {
             applied: false,
-            state: { project_id: project.id, can_undo: false, depth: 0 },
+            state: {
+              project_id: project.id,
+              can_undo: false,
+              depth: 0,
+              can_redo: false,
+              redo_depth: 0,
+            },
           };
         default:
           throw new Error(`unexpected call ${method}`);

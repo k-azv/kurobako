@@ -15,7 +15,7 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import { api, type CanvasNode, type NodeVersion, type UndoResult } from "@/api/client";
+import { api, type CanvasNode, type NodeVersion } from "@/api/client";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
@@ -40,9 +40,7 @@ import type {
   ViewerMedia,
 } from "@/components/shared/workspaceContracts";
 import { SerialQueue } from "@/lib/asyncQueue";
-import { isMissingUndoAssetError } from "@/lib/errorMessages";
 import { focusConnectedElement } from "@/lib/focus";
-import { activeMessages } from "@/lib/i18n";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import {
@@ -61,7 +59,6 @@ import {
   isInsideConfigurationDock,
   isTextEntryTarget,
 } from "@/lib/uiTargets";
-import { undoNoticeMessage, undoSummaryMessage } from "@/lib/undoMessages";
 import {
   createCanvasAssetActions,
   createCanvasNodeActions,
@@ -105,6 +102,7 @@ import { useCanvasNodeFocus } from "./useCanvasNodeFocus";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
 import { useCanvasSearch } from "./useCanvasSearch";
 import { useConfigOverwriteUi } from "./useConfigOverwriteUi";
+import { useProjectHistory } from "./useProjectHistory";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
 
 export type { SelectedNodeAnchor };
@@ -588,48 +586,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useEffect(() => canvasStore.getState().registerPreUndoFlush(flushAllPending), [flushAllPending]);
 
-  const undo = useCallback(async (): Promise<boolean> => {
-    try {
-      await canvasStore.getState().flushBeforeUndo();
-    } catch (cause) {
-      setError(errorMessage(cause));
-      throw cause;
-    }
-    return queue.enqueue(async () => {
-      let result: UndoResult;
-      try {
-        result = await api.undo.undo(projectID);
-      } catch (cause) {
-        if (isMissingUndoAssetError(cause)) {
-          showNotice(activeMessages().canvasUndoAssetDeleted());
-          return false;
-        }
-        throw cause;
-      }
-      const noticeMessage = undoNoticeMessage(result.notice_code, result.notice_params);
-      if (!result.applied) {
-        showNotice(noticeMessage || activeMessages().canvasNothingToUndo());
-        return false;
-      }
-      const targetNodeID = result.target_node_id || "";
-      if (result.kind === "text_body" && targetNodeID) {
-        dismissNodeLengthHint(targetNodeID);
-      }
-      await reloadCanvas(targetNodeID || undefined);
-      const liveTarget = targetNodeID
-        ? canvasStore.getState().records.find((record) => record.node.id === targetNodeID)
-        : undefined;
-      const message =
-        noticeMessage || undoSummaryMessage(result.kind, liveTarget?.node.name || undefined);
-      showNotice(
-        message,
-        liveTarget
-          ? { nodeID: targetNodeID, opensConfig: Boolean(result.opens_config) }
-          : undefined,
-      );
-      return true;
-    });
-  }, [dismissNodeLengthHint, projectID, queue, reloadCanvas, showNotice]);
+  const { undo, redo } = useProjectHistory({
+    projectID,
+    queue,
+    reloadCanvas,
+    showNotice,
+    setError,
+    dismissNodeLengthHint,
+  });
 
   const connectionVisibility = useCanvasConnectionVisibility({
     projectID,
@@ -961,6 +925,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     undo: async () => {
       await undo();
     },
+    redo: async () => {
+      await redo();
+    },
     isTaskLocked,
     setError,
     records,
@@ -1175,6 +1142,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     onDismissTaskActionError,
     enqueueConfigWork: (work) => run(work, false),
     undoProject: undo,
+    redoProject: redo,
     closeCanvasLayer: anchor.closeCanvasLayer,
     registerPromptEditorFlush,
     onHighlightReferenceEdge: setHighlightedReferenceEdge,

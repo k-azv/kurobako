@@ -701,6 +701,10 @@ func (api undoAPI) Undo(ctx context.Context, projectID string) (undo.UndoResult,
 	return wireValue(api.service.Undo(ctx, projectID))
 }
 
+func (api undoAPI) Redo(ctx context.Context, projectID string) (undo.UndoResult, error) {
+	return wireValue(api.service.Redo(ctx, projectID))
+}
+
 func (api undoAPI) UndoCommand(ctx context.Context, projectID, commandID string) (undo.UndoResult, error) {
 	return wireValue(api.service.UndoCommand(ctx, projectID, commandID))
 }

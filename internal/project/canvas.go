@@ -149,13 +149,31 @@ func (service *Service) GetCanvasPositions(ctx context.Context, projectID string
 }
 
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []Position) error {
+	_, _, err := service.UpdateNodePositionsCaptured(ctx, projectID, positions)
+	return err
+}
+
+// UpdateNodePositionsCaptured 在单一写作用域内返回实际发生位置或叠放层级变化的存活节点前后坐标
+func (service *Service) UpdateNodePositionsCaptured(ctx context.Context, projectID string, positions []Position) (before, after []Position, err error) {
 	var changedNodeIDs []string
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+	before = []Position{}
+	after = []Position{}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if len(positions) == 0 {
 			return nil
 		}
-		ids := make([]string, 0, len(positions))
+		targets := make([]Position, 0, len(positions))
+		targetIndex := make(map[string]int, len(positions))
 		for _, position := range positions {
+			if index, exists := targetIndex[position.ID]; exists {
+				targets[index] = position
+				continue
+			}
+			targetIndex[position.ID] = len(targets)
+			targets = append(targets, position)
+		}
+		ids := make([]string, 0, len(targets))
+		for _, position := range targets {
 			ids = append(ids, position.ID)
 		}
 		current, err := service.GetCanvasPositions(ctx, projectID, ids)
@@ -166,13 +184,15 @@ func (service *Service) UpdateNodePositions(ctx context.Context, projectID strin
 		for _, position := range current {
 			currentByID[position.ID] = position
 		}
-		changed := make([]Position, 0, len(positions))
-		for _, position := range positions {
+		changed := make([]Position, 0, len(targets))
+		beforeByID := make(map[string]Position, len(targets))
+		for _, position := range targets {
 			previous, exists := currentByID[position.ID]
 			if !exists || (previous.X == position.X && previous.Y == position.Y && previous.ZIndex == position.ZIndex) {
 				continue
 			}
 			changed = append(changed, position)
+			beforeByID[position.ID] = previous
 		}
 		if len(changed) == 0 {
 			return nil
@@ -192,12 +212,14 @@ func (service *Service) UpdateNodePositions(ctx context.Context, projectID strin
 		for index := range changed {
 			if index < len(results) && results[index].Changes > 0 {
 				changedNodeIDs = append(changedNodeIDs, changed[index].ID)
+				before = append(before, beforeByID[changed[index].ID])
+				after = append(after, changed[index])
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if len(changedNodeIDs) > 0 {
 		service.changes.Publish(platform.Change{
@@ -207,7 +229,7 @@ func (service *Service) UpdateNodePositions(ctx context.Context, projectID strin
 			Layout:   &platform.CanvasLayoutChange{NodeIDs: uniqueCanvasIDs(changedNodeIDs)},
 		})
 	}
-	return nil
+	return before, after, nil
 }
 
 func (service *Service) nextCanvasZIndex(ctx context.Context, projectID string) (int, error) {

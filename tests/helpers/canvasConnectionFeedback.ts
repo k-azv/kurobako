@@ -437,7 +437,7 @@ export async function mountFeedbackWorkspace(options: FeedbackBackendOptions = {
           if (result) return structuredClone(result);
           return {
             applied: false,
-            state: { project_id: project.id, can_undo: false, depth: 0 },
+            state: { project_id: project.id, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
           };
         }
         default:

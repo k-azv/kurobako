@@ -328,6 +328,23 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 			t.Fatalf("applied undo = %#v", res)
 		}
 	})
+	assertUpdatedAtAdvances(t, "applied move redo", s, projectID, func() {
+		if res := must(s.Undo.Redo(ctx, projectID))(t); !res.Applied || res.Kind != undo.KindMoveNodes {
+			t.Fatalf("applied redo = %#v", res)
+		}
+	})
+
+	skipMoveNode := createNode("image")
+	mustOK(t, s.Undo.UpdateNodePositions(ctx, projectID, []project.Position{{ID: skipMoveNode.Node.ID, X: 20, Y: 30, ZIndex: skipMoveNode.ZIndex}}))
+	if res := must(s.Undo.Undo(ctx, projectID))(t); !res.Applied || res.Kind != undo.KindMoveNodes {
+		t.Fatalf("move undo before skipped redo = %#v", res)
+	}
+	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, projectID, []string{skipMoveNode.Node.ID}))
+	assertUpdatedAtUnchanged(t, "skipped move redo", s, projectID, func() {
+		if res := must(s.Undo.Redo(ctx, projectID))(t); res.Applied || res.NoticeCode != undo.NoticeTargetsUnavailableSkipped {
+			t.Fatalf("skipped move redo = %#v", res)
+		}
+	})
 
 	skipContentNode := createNode("image")
 	must(s.Undo.FillEmptyNodeFromAsset(ctx, skipContentNode.Node.ID, imageAssetA.ID))(t)
