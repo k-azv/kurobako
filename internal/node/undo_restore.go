@@ -22,6 +22,8 @@ type NodeContentRestore struct {
 	CheckExpectedCurrent      bool
 	ExpectedAssetID           string
 	ExpectedSelectedVersionID string
+	CheckExpectedTextBody     bool
+	ExpectedTextBody          string
 }
 
 type TextBodyRestore struct {
@@ -50,6 +52,9 @@ type RestoreVersionAndConfigResult struct {
 func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, nodeID string, current Node, state NodeContentRestore) (sqlite.Statement, error) {
 	if state.CheckExpectedCurrent &&
 		(current.CurrentAssetID != state.ExpectedAssetID || current.SelectedVersionID != state.ExpectedSelectedVersionID) {
+		return sqlite.Statement{}, platform.WrapAppError("undo_target_content_changed", nil, ErrUndoTargetChanged)
+	}
+	if state.CheckExpectedTextBody && current.TextBody != state.ExpectedTextBody {
 		return sqlite.Statement{}, platform.WrapAppError("undo_target_content_changed", nil, ErrUndoTargetChanged)
 	}
 	if state.AssetID != "" {
@@ -98,8 +103,17 @@ func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, no
 }
 
 func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, state NodeContentRestore) (Node, error) {
-	var updated Node
+	updated, _, err := service.RestoreNodeContentCaptured(ctx, nodeID, state)
+	return updated, err
+}
+
+func (service *Service) RestoreNodeContentCaptured(ctx context.Context, nodeID string, state NodeContentRestore) (Node, NodeContentSnapshot, error) {
+	var (
+		updated Node
+		before  NodeContentSnapshot
+	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, state)
 		if err != nil {
 			return err
@@ -115,30 +129,39 @@ func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, s
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, err
 	}
 	if service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
-	return updated, nil
+	return updated, before, nil
 }
 
 func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, state TextBodyRestore) (Node, error) {
+	updated, _, _, err := service.RestoreTextNodeBodyCaptured(ctx, nodeID, state)
+	return updated, err
+}
+
+func (service *Service) RestoreTextNodeBodyCaptured(ctx context.Context, nodeID string, state TextBodyRestore) (Node, NodeContentSnapshot, bool, error) {
 	var (
-		changes []platform.Change
-		updated Node
+		changes   []platform.Change
+		updated   Node
+		before    NodeContentSnapshot
+		cowForked bool
 	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		if current.Type != "text" {
 			return platform.NewAppError("text_node_required", nil)
 		}
+		before = snapshotFromNode(current)
 		if state.CheckExpectedCurrent &&
 			(current.CurrentAssetID != state.ExpectedAssetID ||
 				current.SelectedVersionID != state.ExpectedSelectedVersionID ||
 				current.TextBody != state.ExpectedTextBody) {
 			return platform.WrapAppError("undo_target_text_changed", nil, ErrUndoTargetChanged)
 		}
-		if state.PrevAssetID == "" || state.PrevSelectedVersionID != "" || state.PrevAssetID != state.ExpectedAssetID {
+		pointerSwitch := state.PrevAssetID == "" || state.PrevSelectedVersionID != "" || state.PrevAssetID != state.ExpectedAssetID
+		if pointerSwitch {
 			stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, NodeContentRestore{
 				AssetID:           state.PrevAssetID,
 				SelectedVersionID: state.PrevSelectedVersionID,
@@ -146,6 +169,15 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 			})
 			if err != nil {
 				return err
+			}
+			if state.PrevAssetID != "" {
+				targetAsset, err := service.assets.GetAsset(ctx, state.PrevAssetID)
+				if err != nil {
+					return err
+				}
+				if targetAsset.TextBody != state.PrevTextBody {
+					return platform.WrapAppError("undo_target_text_changed", nil, ErrUndoTargetChanged)
+				}
 			}
 			if _, err := service.store.Transaction(ctx, []sqlite.Statement{stmt, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli())}); err != nil {
 				return err
@@ -169,17 +201,20 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 			return err
 		}
 		updated = loaded
+		if !pointerSwitch && state.PrevAssetID != "" && updated.CurrentAssetID != before.AssetID {
+			cowForked = true
+		}
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, false, err
 	}
 	if service.changes != nil {
 		for _, change := range changes {
 			service.changes.Publish(change)
 		}
 	}
-	return updated, nil
+	return updated, before, cowForked, nil
 }
 
 func configMatchesAppliedVersion(current storedNodeConfig, expectedAfter NodeConfig) bool {
