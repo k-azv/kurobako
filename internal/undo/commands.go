@@ -95,10 +95,20 @@ type addReferenceCommand struct {
 
 func (addReferenceCommand) kind() string { return KindAddReference }
 func (cmd addReferenceCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	if err := service.nodes.RemoveNodeReference(ctx, cmd.sourceID, cmd.targetID); err != nil {
+	_, removedRef, removed, err := service.nodes.RemoveNodeReferenceCaptured(ctx, cmd.sourceID, cmd.targetID)
+	if err != nil {
 		return applyOutcome{}, err
 	}
-	return applyOutcome{applied: true, targetNodeID: cmd.targetID}, nil
+	if !removed {
+		return applyOutcome{
+			applied: false, noticeCode: NoticeReferenceChangedSkipped, targetNodeID: cmd.targetID,
+		}, nil
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.targetID,
+		inverse:      restoreReferenceCommand{opKind: KindAddReference, ref: removedRef},
+	}, nil
 }
 
 type addReferencesCommand struct {
@@ -108,22 +118,117 @@ type addReferencesCommand struct {
 
 func (addReferencesCommand) kind() string { return KindAddReferences }
 func (cmd addReferencesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	if err := service.nodes.RemoveNodeReferences(ctx, cmd.sourceIDs, cmd.targetID); err != nil {
+	_, removedRefs, err := service.nodes.RemoveNodeReferencesCaptured(ctx, cmd.sourceIDs, cmd.targetID)
+	if err != nil {
 		return applyOutcome{}, err
 	}
-	return applyOutcome{applied: true, targetNodeID: cmd.targetID}, nil
+	if len(removedRefs) == 0 {
+		return applyOutcome{
+			applied: false, noticeCode: NoticeReferenceChangedSkipped, targetNodeID: cmd.targetID,
+		}, nil
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.targetID,
+		inverse:      restoreReferencesCommand{opKind: KindAddReferences, refs: removedRefs},
+	}, nil
+}
+
+type restoreReferenceCommand struct {
+	opKind string
+	ref    node.DeletedReferenceSnapshot
+}
+
+func (cmd restoreReferenceCommand) kind() string { return cmd.opKind }
+func (cmd restoreReferenceCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	restored, applied, err := service.nodes.RestoreNodeReferenceCaptured(ctx, cmd.ref)
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if !applied {
+		return applyOutcome{
+			applied: false, noticeCode: NoticeReferenceChangedSkipped, targetNodeID: cmd.ref.TargetNodeID,
+		}, nil
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.ref.TargetNodeID,
+		inverse:      removeReferenceCommand{opKind: cmd.opKind, ref: restored},
+	}, nil
 }
 
 type removeReferenceCommand struct {
-	ref node.DeletedReferenceSnapshot
+	opKind string
+	ref    node.DeletedReferenceSnapshot
 }
 
-func (removeReferenceCommand) kind() string { return KindRemoveReference }
+func (cmd removeReferenceCommand) kind() string { return cmd.opKind }
 func (cmd removeReferenceCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	if err := service.nodes.RestoreNodeReference(ctx, cmd.ref); err != nil {
+	_, removedRef, removed, err := service.nodes.RemoveNodeReferenceCaptured(ctx, cmd.ref.SourceNodeID, cmd.ref.TargetNodeID)
+	if err != nil {
 		return applyOutcome{}, err
 	}
-	return applyOutcome{applied: true, targetNodeID: cmd.ref.TargetNodeID}, nil
+	if !removed {
+		return applyOutcome{
+			applied: false, noticeCode: NoticeReferenceChangedSkipped, targetNodeID: cmd.ref.TargetNodeID,
+		}, nil
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.ref.TargetNodeID,
+		inverse:      restoreReferenceCommand{opKind: cmd.opKind, ref: removedRef},
+	}, nil
+}
+
+type restoreReferencesCommand struct {
+	opKind string
+	refs   []node.DeletedReferenceSnapshot
+}
+
+func (cmd restoreReferencesCommand) kind() string { return cmd.opKind }
+func (cmd restoreReferencesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	targetID := ""
+	if len(cmd.refs) > 0 {
+		targetID = cmd.refs[0].TargetNodeID
+	}
+	_, addedSourceIDs, err := service.nodes.RestoreNodeReferences(ctx, cmd.refs)
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if len(addedSourceIDs) == 0 {
+		return applyOutcome{
+			applied: false, noticeCode: NoticeReferenceChangedSkipped, targetNodeID: targetID,
+		}, nil
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: targetID,
+		inverse:      removeReferencesCommand{opKind: cmd.opKind, targetID: targetID, sourceIDs: addedSourceIDs},
+	}, nil
+}
+
+type removeReferencesCommand struct {
+	opKind    string
+	targetID  string
+	sourceIDs []string
+}
+
+func (cmd removeReferencesCommand) kind() string { return cmd.opKind }
+func (cmd removeReferencesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	_, removedRefs, err := service.nodes.RemoveNodeReferencesCaptured(ctx, cmd.sourceIDs, cmd.targetID)
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if len(removedRefs) == 0 {
+		return applyOutcome{
+			applied: false, noticeCode: NoticeReferenceChangedSkipped, targetNodeID: cmd.targetID,
+		}, nil
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.targetID,
+		inverse:      restoreReferencesCommand{opKind: cmd.opKind, refs: removedRefs},
+	}, nil
 }
 
 type nodeContentCommand struct {
@@ -509,7 +614,7 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 		if runErr != nil || !removed {
 			return false
 		}
-		_, pushed := service.pushOnStack(projectID, stack, epoch, removeReferenceCommand{ref: removedRef})
+		_, pushed := service.pushOnStack(projectID, stack, epoch, restoreReferenceCommand{opKind: KindRemoveReference, ref: removedRef})
 		return pushed
 	}); err != nil {
 		return err
