@@ -20,7 +20,7 @@ function canvasNodes(): CanvasNode[] {
         name: "左卡",
         type: "image",
         version_count: 2,
-        media: makeMediaPreview({ name: "左卡.png", media_url: "/left.png" }),
+        media: makeMediaPreview({ name: "左卡.png", media_url: "/left.png", width: 1600, height: 900 }),
       },
       x: 80,
       y: 120,

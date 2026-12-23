@@ -59,10 +59,12 @@ describe("version branch size derivation and placement", () => {
       width: 224,
       height: 64,
     });
-    expect(deriveVersionNodeSize("image", makeMediaPreview({ width: 1080, height: 1920 }))).toEqual({
-      width: 224,
-      height: 224 * (1920 / 1080),
-    });
+    const portraitImageSize = deriveVersionNodeSize(
+      "image",
+      makeMediaPreview({ width: 1080, height: 1920 }),
+    );
+    expect(portraitImageSize.width).toBe(224);
+    expect(portraitImageSize.height).toBeCloseTo(224 * (1920 / 1080), 10);
     expect(deriveVersionNodeSize("video", makeMediaPreview({ width: 1024, height: 1024 }))).toEqual({
       width: 224,
       height: 224,
@@ -102,33 +104,30 @@ describe("version branch size derivation and placement", () => {
         selectedVersionID: "",
       },
     });
-    expect(resolveCanvasObstacleBox(null, unmeasuredNode, unmeasuredRecord)).toEqual({
-      x: 120,
-      y: 50,
-      width: 224,
-      height: 224 * (1600 / 900),
-    });
+    const unmeasuredBox = resolveCanvasObstacleBox(null, unmeasuredNode, unmeasuredRecord);
+    expect(unmeasuredBox).toMatchObject({ x: 120, y: 50, width: 224 });
+    expect(unmeasuredBox?.height).toBeCloseTo(224 * (1600 / 900), 10);
 
-    const measuredNode = makeFlowNode({
+    const resizedAudioStaleMeasured = makeFlowNode({
       id: "p-measured",
       type: "audio",
       position: { x: 10, y: 20 },
-      measured: { width: 230, height: 88 },
+      measured: { width: 224, height: 88 },
       data: {
         name: "p-measured",
         currentAssetID: "a-2",
         media: makeMediaPreview({ mime_type: "audio/mpeg", width: 0, height: 0 }),
-        layoutWidth: 224,
+        layoutWidth: 420,
         layoutHeight: 64,
         revision: 1,
         versionCount: 2,
         selectedVersionID: "v1",
       },
     });
-    expect(resolveCanvasObstacleBox(null, measuredNode, undefined)).toEqual({
+    expect(resolveCanvasObstacleBox(null, resizedAudioStaleMeasured, undefined)).toEqual({
       x: 10,
       y: 20,
-      width: 230,
+      width: 420,
       height: 88,
     });
 
@@ -205,6 +204,16 @@ describe("version branch size derivation and placement", () => {
     }
     expect(placed[0]).toMatchObject({ x: 360, y: 100 });
     expect(placed[6]).toMatchObject({ x: 360 + landscape.width + 36, y: 100 });
+
+    // 候选网格被 1200x1200 放大障碍全部覆盖耗尽后，改取最右边界 + 36px 杜绝落入障碍内部
+    const giantSource = { x: 0, y: 0, width: 224, height: 126 };
+    const giantObstacle = { x: 260, y: 0, width: 1200, height: 1200 };
+    const escaped = computeRightSideBranchPosition(giantSource, landscape, [
+      giantSource,
+      giantObstacle,
+    ]);
+    expect(escaped).toEqual({ x: 260 + 1200 + 36, y: 0 });
+    expect(escaped.x).toBeGreaterThanOrEqual(giantObstacle.x + giantObstacle.width);
   });
 });
 

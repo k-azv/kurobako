@@ -8,8 +8,8 @@ import {
   type SetStateAction,
 } from "react";
 import { focusConnectedElement } from "@/lib/focus";
-import { resolveCanvasNodeBounds } from "./canvasSearch";
 import { canvasStore } from "./canvasStore";
+import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { FlowInstance } from "./projectAssetPlacement";
 
 export interface UseCanvasNodeFocusOptions {

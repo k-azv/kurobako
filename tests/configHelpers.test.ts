@@ -265,13 +265,13 @@ describe("canvas anchor nameTop calculation", () => {
     expect(anchor?.nameTop).toBe(200 - 23 * 2.5);
   });
 
-  test("DOM fallback derives zoom from node width when flow is absent", () => {
+  test("DOM fallback defaults zoom to 1 when flow is absent instead of dividing width by 224", () => {
     const container = document.createElement("div");
     const element = document.createElement("div");
     element.className = "react-flow__node";
     element.dataset.id = "node-1";
     element.getBoundingClientRect = () =>
-      ({ x: 70, y: 200, left: 70, top: 200, width: 112, height: 63, right: 182, bottom: 263 }) as DOMRect;
+      ({ x: 70, y: 200, left: 70, top: 200, width: 448, height: 224, right: 518, bottom: 424 }) as DOMRect;
     container.append(element);
     const anchor = computeAnchor({
       nodeID: "node-1",
@@ -283,6 +283,38 @@ describe("canvas anchor nameTop calculation", () => {
       drawerHeight: undefined,
       bottomHudInset: 0,
     });
-    expect(anchor?.nameTop).toBe(200 - 23 * 0.5);
+    expect(anchor?.nameTop).toBe(200 - 23);
+  });
+
+  test("flow anchor uses authoritative display size over stale measured bounds", () => {
+    const staleFlowNode = {
+      id: "node-resized",
+      type: "image",
+      position: { x: 100, y: 100 },
+      measured: { width: 224, height: 126 },
+      data: {
+        layoutWidth: 600,
+        layoutHeight: 126,
+        media: { width: 800, height: 400 },
+      },
+    };
+    const anchor = computeAnchor({
+      nodeID: "node-resized",
+      container: document.createElement("div"),
+      flow: {
+        getNode: () => staleFlowNode,
+        getViewport: () => ({ x: 0, y: 0, zoom: 1.5 }),
+        getZoom: () => 1.5,
+      } as never,
+      nodes: [staleFlowNode as never],
+      fallbackType: "image",
+      canvasRect: { ...canvasRect, left: 0, top: 0, x: 0, y: 0 } as DOMRect,
+      drawerHeight: undefined,
+      bottomHudInset: 0,
+    });
+    expect(anchor?.width).toBe(900);
+    expect(anchor?.height).toBe(450);
+    expect(anchor?.centerX).toBe(150 + 450);
+    expect(anchor?.bottom).toBe(150 + 450);
   });
 });

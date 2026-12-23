@@ -4,6 +4,7 @@ import { activeMessages } from "@/lib/i18n";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { ProjectAssetCommit } from "@/components/shared/workspaceContracts";
 import { isMediaKind } from "@/lib/mediaAssets";
+import { resolveNodeDisplaySize } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
 export type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
@@ -12,7 +13,7 @@ type CanvasPoint = { x: number; y: number };
 export type { ProjectAssetCommit };
 
 export const mediaNodeOffset = { x: -112, y: -63 };
-const defaultNodeSize = { width: 224, height: 126 };
+const fallbackNodeSize = resolveNodeDisplaySize({ kind: "image" });
 const widePlacementOffsets = [
   { x: 0, y: 0 },
   { x: 260, y: 0 },
@@ -52,9 +53,18 @@ interface PlacementBox {
   height: number;
 }
 
-function isSlotOccupied(candidate: XYPosition, existing: readonly PlacementBox[]): boolean {
-  const right = candidate.x + defaultNodeSize.width;
-  const bottom = candidate.y + defaultNodeSize.height;
+interface PlacementSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+function isSlotOccupied(
+  candidate: XYPosition,
+  targetSize: PlacementSize,
+  existing: readonly PlacementBox[],
+): boolean {
+  const right = candidate.x + targetSize.width;
+  const bottom = candidate.y + targetSize.height;
   return existing.some(
     (box) =>
       candidate.x < box.x + box.width &&
@@ -64,22 +74,27 @@ function isSlotOccupied(candidate: XYPosition, existing: readonly PlacementBox[]
   );
 }
 
-function hasNearbyNode(candidate: XYPosition, existing: readonly PlacementBox[]): boolean {
-  return existing.some(
-    (box) => Math.abs(candidate.x - box.x) < 24 && Math.abs(candidate.y - box.y) < 24,
-  );
-}
-
 export function defaultNodePlacement(
   flow: FlowInstance,
   canvas: HTMLElement | null,
   existingNodes: readonly { x: number; y: number; width?: number; height?: number }[] = [],
+  targetSize: PlacementSize = fallbackNodeSize,
 ): XYPosition {
+  const candidateSize: PlacementSize = {
+    width:
+      Number.isFinite(targetSize.width) && targetSize.width > 0
+        ? targetSize.width
+        : fallbackNodeSize.width,
+    height:
+      Number.isFinite(targetSize.height) && targetSize.height > 0
+        ? targetSize.height
+        : fallbackNodeSize.height,
+  };
   const existing: PlacementBox[] = existingNodes.map((node) => ({
     x: node.x,
     y: node.y,
-    width: node.width && node.width > 0 ? node.width : defaultNodeSize.width,
-    height: node.height && node.height > 0 ? node.height : defaultNodeSize.height,
+    width: node.width && node.width > 0 ? node.width : fallbackNodeSize.width,
+    height: node.height && node.height > 0 ? node.height : fallbackNodeSize.height,
   }));
   const count = existing.length;
   const canvasBounds = canvas?.getBoundingClientRect();
@@ -91,8 +106,8 @@ export function defaultNodePlacement(
       };
       const topLeft = flow.flowToScreenPosition(legacy);
       const bottomRight = flow.flowToScreenPosition({
-        x: legacy.x + defaultNodeSize.width,
-        y: legacy.y + defaultNodeSize.height,
+        x: legacy.x + candidateSize.width,
+        y: legacy.y + candidateSize.height,
       });
       if (
         topLeft.x < canvasBounds.left + 16 ||
@@ -102,7 +117,7 @@ export function defaultNodePlacement(
       ) {
         break;
       }
-      if (!isSlotOccupied(legacy, existing)) {
+      if (!isSlotOccupied(legacy, candidateSize, existing)) {
         return legacy;
       }
     }
@@ -111,8 +126,8 @@ export function defaultNodePlacement(
   const screenCenter = visibleCanvasCenter(canvas);
   const placementOffsets = window.innerWidth >= 760 ? widePlacementOffsets : narrowPlacementOffsets;
   const zoom = flow.getZoom();
-  const nodeScreenWidth = defaultNodeSize.width * zoom;
-  const nodeScreenHeight = defaultNodeSize.height * zoom;
+  const nodeScreenWidth = candidateSize.width * zoom;
+  const nodeScreenHeight = candidateSize.height * zoom;
   const clampToCanvas = (screenX: number, screenY: number) => {
     if (!canvasBounds) return { x: screenX, y: screenY };
     const minScreenX = canvasBounds.left + 16;
@@ -132,7 +147,7 @@ export function defaultNodePlacement(
       screenCenter.y + slot.y - nodeScreenHeight / 2,
     );
     const candidate = flow.screenToFlowPosition(targetScreen);
-    if (!isSlotOccupied(candidate, existing)) {
+    if (!isSlotOccupied(candidate, candidateSize, existing)) {
       return candidate;
     }
   }
@@ -140,30 +155,34 @@ export function defaultNodePlacement(
   const baseFlow = flow.screenToFlowPosition(
     clampToCanvas(screenCenter.x - nodeScreenWidth / 2, screenCenter.y - nodeScreenHeight / 2),
   );
-  // 固定偏移耗尽或窄窗 clamp 重叠时继续扩展：窄窗沿可视区阶梯错位，宽窗向外扩展无重叠网格
+  // 窄视口候选偏移耗尽后同样执行完整矩形重叠检测，被放大节点盖满时自然回落至下方外圈网格扩展
   if (window.innerWidth < 760) {
     for (let step = 1; step <= existing.length + placementOffsets.length + 1; step += 1) {
       const candidate = { x: baseFlow.x + step * 36, y: baseFlow.y + step * 32 };
-      if (!hasNearbyNode(candidate, existing)) {
+      if (!isSlotOccupied(candidate, candidateSize, existing)) {
         return candidate;
       }
     }
   }
   const safeZoom = Math.max(zoom, 0.25);
-  const stepX = Math.max(260 / safeZoom, defaultNodeSize.width + 36);
-  const stepY = Math.max(150 / safeZoom, defaultNodeSize.height + 24);
+  const stepX = Math.max(260 / safeZoom, candidateSize.width + 36);
+  const stepY = Math.max(150 / safeZoom, candidateSize.height + 24);
   for (let ring = 2; ring <= existing.length + 3; ring += 1) {
     for (let gy = -ring; gy <= ring; gy += 1) {
       for (let gx = -ring; gx <= ring; gx += 1) {
         if (Math.abs(gx) !== ring && Math.abs(gy) !== ring) continue;
         const candidate = { x: baseFlow.x + gx * stepX, y: baseFlow.y + gy * stepY };
-        if (!isSlotOccupied(candidate, existing)) {
+        if (!isSlotOccupied(candidate, candidateSize, existing)) {
           return candidate;
         }
       }
     }
   }
-  return baseFlow;
+  const maxRight = existing.reduce(
+    (right, box) => Math.max(right, box.x + box.width),
+    baseFlow.x + candidateSize.width,
+  );
+  return { x: maxRight + 36, y: baseFlow.y };
 }
 
 export function isNodeKind(value: string): value is NodeKind {

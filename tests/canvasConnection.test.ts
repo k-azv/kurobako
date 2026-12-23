@@ -354,6 +354,21 @@ describe("canvas obstacle detour bezier geometry", () => {
       edge: { source: "a", target: "c", sourceX: 224, sourceY: 63, targetX: 648, targetY: 63 },
       obstacle: { id: "b", position: { x: 324, y: 0 }, measured: { width: 224, height: 126 } },
     },
+    {
+      name: "resized image obstacle with stale measured size",
+      edge: { source: "a", target: "c", sourceX: 0, sourceY: 200, targetX: 1100, targetY: 200 },
+      obstacle: {
+        id: "b",
+        type: "image",
+        position: { x: 250, y: 0 },
+        measured: { width: 224, height: 126 },
+        data: {
+          layoutWidth: 600,
+          layoutHeight: 300,
+          media: { width: 800, height: 400 } as never,
+        },
+      },
+    },
   ])("keeps smooth cubic curve outside obstacle bounds ($name)", ({ edge, obstacle }) => {
     const arcY = computeObstacleArcY(edge, [obstacle]);
     expect(arcY).not.toBeNull();
@@ -369,9 +384,13 @@ describe("canvas obstacle detour bezier geometry", () => {
       3 * (1 - ratio) * ratio ** 2 * p2 +
       ratio ** 3 * p3;
     const minX = obstacle.position.x;
-    const maxX = obstacle.position.x + obstacle.measured.width;
+    const expectedWidth =
+      "data" in obstacle && obstacle.data ? obstacle.data.layoutWidth : obstacle.measured.width;
+    const expectedHeight =
+      "data" in obstacle && obstacle.data ? obstacle.data.layoutHeight : obstacle.measured.height;
+    const maxX = obstacle.position.x + expectedWidth;
     const minY = obstacle.position.y;
-    const maxY = obstacle.position.y + obstacle.measured.height;
+    const maxY = obstacle.position.y + expectedHeight;
     for (let step = 0; step <= 200; step += 1) {
       const ratio = step / 200;
       const px = cubic(x0!, x1!, x2!, x3!, ratio);

@@ -1,6 +1,5 @@
 import type { NodeNameHighlightRange } from "@/components/shared/NodeNameControl";
 import { orderAggregateSourceIDs, type AggregateSource } from "./aggregateSources";
-import type { FlowInstance } from "./projectAssetPlacement";
 
 export interface CanvasSearchMatch {
   readonly nodeID: string;
@@ -21,27 +20,6 @@ interface CanvasSearchSelection {
   readonly activeNodeID: string | null;
   readonly locatedNodeID: string | null;
 }
-
-interface CanvasSearchControlledNode {
-  readonly type?: string;
-  readonly position?: { readonly x: number; readonly y: number };
-  readonly width?: number;
-  readonly height?: number;
-  readonly measured?: { readonly width?: number; readonly height?: number };
-  readonly parentId?: string;
-}
-
-interface CanvasSearchRecord {
-  readonly x: number;
-  readonly y: number;
-  readonly width?: number;
-  readonly height?: number;
-  readonly node?: { readonly type?: string };
-}
-
-const DEFAULT_NODE_WIDTH = 224;
-const DEFAULT_NODE_HEIGHT = 126;
-const DEFAULT_AUDIO_HEIGHT = 64;
 
 function collectRangesInLowerString(
   lowerName: string,
@@ -154,52 +132,4 @@ export function stepCanvasSearchMatch(
   }
   const delta = direction === "next" ? 1 : -1;
   return matches[(index + delta + matches.length) % matches.length]!.nodeID;
-}
-
-export function resolveCanvasNodeBounds(
-  nodeID: string,
-  flow: Pick<FlowInstance, "getInternalNode" | "getNode"> | null,
-  fallbackNode: CanvasSearchControlledNode | undefined,
-  fallbackRecord: CanvasSearchRecord | undefined,
-): {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-} | null {
-  const internal = flow?.getInternalNode(nodeID);
-  const flowNode = flow?.getNode(nodeID);
-  if (!internal && !flowNode && !fallbackNode && !fallbackRecord) return null;
-  const hasParent = Boolean(internal?.parentId ?? fallbackNode?.parentId ?? flowNode?.parentId);
-  let position: { readonly x: number; readonly y: number } | undefined;
-  // 顶层节点直读受控最新 position 防撤销后读到 React Flow 延迟同步的旧内部坐标，分组子节点走绝对坐标
-  if (hasParent) {
-    position =
-      internal?.internals?.positionAbsolute ?? fallbackNode?.position ?? flowNode?.position;
-  } else {
-    position =
-      fallbackNode?.position ?? flowNode?.position ?? internal?.internals?.positionAbsolute;
-  }
-  if (!position && fallbackRecord) position = { x: fallbackRecord.x, y: fallbackRecord.y };
-  if (!position) return null;
-  const width =
-    internal?.measured?.width ??
-    flowNode?.measured?.width ??
-    fallbackNode?.measured?.width ??
-    internal?.width ??
-    flowNode?.width ??
-    fallbackNode?.width ??
-    fallbackRecord?.width ??
-    DEFAULT_NODE_WIDTH;
-  const type = fallbackNode?.type ?? flowNode?.type ?? internal?.type ?? fallbackRecord?.node?.type;
-  const height =
-    internal?.measured?.height ??
-    flowNode?.measured?.height ??
-    fallbackNode?.measured?.height ??
-    internal?.height ??
-    flowNode?.height ??
-    fallbackNode?.height ??
-    fallbackRecord?.height ??
-    (type === "audio" ? DEFAULT_AUDIO_HEIGHT : DEFAULT_NODE_HEIGHT);
-  return { x: position.x, y: position.y, width, height };
 }

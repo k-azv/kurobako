@@ -5,11 +5,11 @@ import { activeFocusElement, focusConnectedElement } from "@/lib/focus";
 import {
   computeCanvasSearchSnapshot,
   reconcileCanvasSearchSelection,
-  resolveCanvasNodeBounds,
   stepCanvasSearchMatch,
   type CanvasSearchCandidate,
   type CanvasSearchMatch,
 } from "./canvasSearch";
+import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import { canvasStore } from "./canvasStore";
 import {
   createIdleCanvasSearchState,

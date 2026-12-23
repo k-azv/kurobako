@@ -134,25 +134,78 @@ export function resolveNodeDisplaySize(input: NodeDisplaySizeInput): NodeDisplay
   };
 }
 
+type BoundsFlow = Pick<FlowInstance, "getNode"> & Partial<Pick<FlowInstance, "getInternalNode">>;
+
+function firstPositiveFinite(
+  ...values: readonly (number | undefined | null)[]
+): number | undefined {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function firstFinite(...values: readonly (number | undefined | null)[]): number | undefined {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
 export function resolveCanvasNodeBounds(
   nodeID: string,
-  flow: FlowInstance | null,
+  flow: BoundsFlow | null,
   fallbackNode?: CanvasFlowNode,
   fallbackRecord?: CanvasNode,
 ): NodeLayoutBounds | null {
-  const liveNode = flow?.getNode(nodeID) ?? fallbackNode;
-  if (!liveNode && !fallbackRecord) return null;
+  const internal = flow?.getInternalNode?.(nodeID);
+  const flowNode = flow?.getNode(nodeID);
+  if (!internal && !flowNode && !fallbackNode && !fallbackRecord) return null;
 
-  const kind = (liveNode?.type ?? fallbackRecord?.node.type ?? "image") as NodeKind;
-  const posX = liveNode?.position.x ?? fallbackRecord?.x ?? 0;
-  const posY = liveNode?.position.y ?? fallbackRecord?.y ?? 0;
-  const width = liveNode?.data.layoutWidth ?? fallbackRecord?.width;
-  const height = liveNode?.data.layoutHeight ?? fallbackRecord?.height;
-  const media = liveNode?.data.media ?? fallbackRecord?.node.media ?? null;
-  const measuredHeight = liveNode?.measured?.height;
+  const hasParent = Boolean(internal?.parentId ?? fallbackNode?.parentId ?? flowNode?.parentId);
+  // 顶层节点直读受控最新 position 防撤销后读到 React Flow 延迟同步的旧内部坐标，分组子节点走绝对坐标
+  const position = hasParent
+    ? (internal?.internals?.positionAbsolute ?? fallbackNode?.position ?? flowNode?.position)
+    : (fallbackNode?.position ?? flowNode?.position ?? internal?.internals?.positionAbsolute);
+  const resolvedPosition =
+    position ?? (fallbackRecord ? { x: fallbackRecord.x, y: fallbackRecord.y } : null);
+  if (!resolvedPosition) return null;
+
+  const kind = (fallbackNode?.type ??
+    flowNode?.type ??
+    internal?.type ??
+    fallbackRecord?.node.type ??
+    "image") as NodeKind;
+  const width = firstPositiveFinite(
+    fallbackNode?.data?.layoutWidth,
+    flowNode?.data?.layoutWidth,
+    fallbackRecord?.width,
+    internal?.measured?.width,
+    flowNode?.measured?.width,
+    fallbackNode?.measured?.width,
+    internal?.width,
+    flowNode?.width,
+    fallbackNode?.width,
+  );
+  const height = firstFinite(
+    fallbackNode?.data?.layoutHeight,
+    flowNode?.data?.layoutHeight,
+    fallbackRecord?.height,
+  );
+  const media =
+    fallbackNode?.data?.media ?? flowNode?.data?.media ?? fallbackRecord?.node.media ?? null;
+  const measuredHeight = firstPositiveFinite(
+    internal?.measured?.height,
+    flowNode?.measured?.height,
+    fallbackNode?.measured?.height,
+  );
   const size = resolveNodeDisplaySize({ kind, width, height, media, measuredHeight });
 
-  return { x: posX, y: posY, width: size.width, height: size.height };
+  return { x: resolvedPosition.x, y: resolvedPosition.y, width: size.width, height: size.height };
 }
 
 export interface ComputeResizedLayoutInput {
