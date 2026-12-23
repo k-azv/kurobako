@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { CanvasNode, NodeLayoutUpdate, Project } from "@/mygo";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
-import { click, flushMicrotasks, pressKey, setInput, waitFor } from "./helpers/dom";
+import { click, dispatchPointer, flushMicrotasks, pressKey, setInput, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeNode, makeProject } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -15,33 +15,6 @@ const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototy
 const originalElementFromPoint = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
 const originalElementsFromPoint = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
 const resizeObservers: Array<{ callback: ResizeObserverCallback; targets: Set<Element> }> = [];
-
-function makePointerEvent(type: string, init: PointerEventInit = {}): Event {
-  if (typeof PointerEvent === "function") {
-    return new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-      pointerId: 41,
-      ...init,
-    });
-  }
-  const event = new MouseEvent(type, {
-    bubbles: true,
-    cancelable: true,
-    button: 0,
-    clientX: init.clientX ?? 0,
-    clientY: init.clientY ?? 0,
-  });
-  Object.defineProperty(event, "pointerId", { value: init.pointerId ?? 41 });
-  return event;
-}
-
-async function dispatchPointer(target: EventTarget, type: string, init: PointerEventInit = {}) {
-  await act(async () => {
-    target.dispatchEvent(makePointerEvent(type, init));
-  });
-}
 
 function stubRect(element: Element, rect: { left: number; top: number; width: number; height: number }) {
   element.getBoundingClientRect = () =>

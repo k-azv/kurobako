@@ -191,11 +191,16 @@ export async function dispatchPointer(
   init: PointerEventInit & MouseEventInit = {},
 ): Promise<void> {
   await act(async () => {
-    const eventInit = { bubbles: true, cancelable: true, ...init };
-    const event =
-      typeof PointerEvent === "function"
-        ? new PointerEvent(type, eventInit)
-        : new MouseEvent(type, eventInit);
+    const eventInit = { bubbles: true, cancelable: true, button: 0, ...init };
+    let event: Event;
+    if (typeof PointerEvent === "function") {
+      event = new PointerEvent(type, eventInit);
+    } else {
+      event = new MouseEvent(type, eventInit);
+      if (init.pointerId !== undefined) {
+        Object.defineProperty(event, "pointerId", { value: init.pointerId });
+      }
+    }
     target.dispatchEvent(event);
   });
 }

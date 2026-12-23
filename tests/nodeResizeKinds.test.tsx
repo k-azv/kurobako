@@ -1,13 +1,12 @@
 import { act } from "react";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import type { Canvas, CanvasNode, NodeLayout, NodeLayoutUpdate, Project, UndoResult } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
-import { click, flushMicrotasks, pressKey, waitFor } from "./helpers/dom";
+import { click, dispatchPointer, flushMicrotasks, pressKey, waitFor } from "./helpers/dom";
 import {
   makeCanvasNode,
+  makeConfig,
   makeMediaPreview,
   makeProject,
   makeTaskSummary,
@@ -16,33 +15,6 @@ import {
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
-
-function makePointerEvent(type: string, init: PointerEventInit = {}): Event {
-  if (typeof PointerEvent === "function") {
-    return new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-      pointerId: 7,
-      ...init,
-    });
-  }
-  const event = new MouseEvent(type, {
-    bubbles: true,
-    cancelable: true,
-    button: 0,
-    clientX: init.clientX ?? 0,
-    clientY: init.clientY ?? 0,
-  });
-  Object.defineProperty(event, "pointerId", { value: init.pointerId ?? 7 });
-  return event;
-}
-
-async function dispatchPointer(target: EventTarget, type: string, init: PointerEventInit = {}) {
-  await act(async () => {
-    target.dispatchEvent(makePointerEvent(type, init));
-  });
-}
 
 async function selectNode(nodeID: string) {
   await act(async () => {
@@ -123,17 +95,14 @@ describe("video, audio, and text node resize", () => {
     const view = await mountWorkspace({ mygo: backend.mygo, project });
     await waitFor(() => Boolean(view.container.querySelector('[data-id="vid-1"]')), "video mounted");
 
-    // 校验手柄样式不侵入右下角内侧 8px 版本叠片区与底部 10px 水平留白进度条
-    const nodesCss = readFileSync(join(import.meta.dir, "../src/styles/nodes.css"), "utf8");
-    expect(nodesCss).toMatch(/\.node-resize-handle--se\s*\{[^}]*right:\s*-8px;[^}]*bottom:\s*-8px;/);
-    expect(nodesCss).toMatch(
-      /\.node-resize-handle--nw,\s*\.node-resize-handle--ne,\s*\.node-resize-handle--se,\s*\.node-resize-handle--sw\s*\{[^}]*width:\s*12px;[^}]*height:\s*12px;/,
-    );
-
     // 空视频节点也提供四角等比缩放（16:9）
     await selectNode("vid-empty");
     await waitFor(() => Boolean(view.queryTestID("resize-handle-vid-empty-se")), "empty video handle");
     expect(view.queryTestID("resize-handle-vid-empty-e")).toBeNull();
+    const emptyHandlesRoot = view.container.querySelector<HTMLElement>(
+      '[data-resize-handles="vid-empty"]',
+    )!;
+    expect(emptyHandlesRoot.style.getPropertyValue("--resize-corner-outset")).toBe("8px");
     const emptySE = view.byTestID("resize-handle-vid-empty-se");
     await dispatchPointer(emptySE, "pointerdown", { clientX: 724, clientY: 246, pointerId: 1 });
     await dispatchPointer(emptySE, "pointermove", { clientX: 820, clientY: 246, pointerId: 1 });
@@ -141,7 +110,7 @@ describe("video, audio, and text node resize", () => {
     await waitFor(() => updates.length === 1, "empty video committed");
     expect(updates[0]).toEqual({ id: "vid-empty", x: 500, y: 120, width: 320, height: 180 });
 
-    // 有媒体视频节点拖拽右下角放大并展开水平版本条，卡片宽度与版本条约束同步放宽
+    // 有媒体视频节点拖拽右下角放大并展开水平版本条，卡片宽度与版本条容器同步放宽
     await selectNode("vid-1");
     await waitFor(() => Boolean(view.queryTestID("resize-handle-vid-1-se")), "video handle");
     expect(view.queryTestID("resize-handle-vid-1-w")).toBeNull();
@@ -160,7 +129,8 @@ describe("video, audio, and text node resize", () => {
     const versionSelector = view.container.querySelector<HTMLElement>(
       '[data-id="vid-1"] .inline-version-selector',
     )!;
-    expect(versionSelector.className).toContain("max-w-[calc(100%-16px)]");
+    expect(article.contains(versionSelector)).toBe(true);
+    expect(versionSelector.style.width).toBe("");
 
     // 换素材 / 切换不同比例版本：保留持久化宽度 400，实时按新比例 1:2 重算高度 800，不写库
     const swappedCanvas: Canvas = {
@@ -256,50 +226,45 @@ describe("video, audio, and text node resize", () => {
       expect(view.queryTestID(`resize-handle-aud-1-${forbidden}`)).toBeNull();
     }
 
-    // 左右边热区通过上下两段子带避让垂直中点 36px 端口区
+    // 左右边热区拆分为上下两段子带避让垂直中点 36px 端口区
     const eastHandle = view.byTestID("resize-handle-aud-1-e");
     const westHandle = view.byTestID("resize-handle-aud-1-w");
-    expect(eastHandle.className).toContain("pointer-events-none");
     expect(eastHandle.querySelectorAll(".node-resize-edge-band")).toHaveLength(2);
     expect(westHandle.querySelectorAll(".node-resize-edge-band")).toHaveLength(2);
 
-    // 音频版本选择器容器与收起态触发唇边全部满宽适配
+    // 音频版本选择器容器、唇边与抽屉无固定内联宽度，随节点容器宽度自适应
+    const article = view.container.querySelector<HTMLElement>('[data-id="aud-1"] .canvas-node')!;
     const selector = view.container.querySelector<HTMLElement>(
       '[data-id="aud-1"] .audio-version-selector',
     )!;
     const lip = view.byTestID("version-trigger-aud-1");
-    expect(selector.className).toContain("w-full");
-    expect(selector.className).not.toContain("w-[224px]");
-    expect(lip.className).toContain("w-full");
-    expect(lip.className).not.toContain("w-[224px]");
+    expect(selector.style.width).toBe("");
+    expect(lip.style.width).toBe("");
 
-    // 展开抽屉并校验满宽及退场幽灵层源规则无硬编码 224px
     await click(lip);
     await waitFor(() => Boolean(view.queryTestID("audio-version-drawer-aud-1")), "audio drawer");
     const drawer = view.byTestID("audio-version-drawer-aud-1");
-    expect(drawer.className).toContain("w-full");
-    expect(drawer.className).not.toContain("w-[224px]");
-    const versionViewsSource = readFileSync(
-      join(import.meta.dir, "../src/features/canvas/nodes/versionSelectorViews.tsx"),
-      "utf8",
-    );
-    expect(versionViewsSource).not.toContain("w-[224px]");
+    expect(article.contains(drawer)).toBe(true);
+    expect(drawer.style.width).toBe("");
 
-    // 播放中主卡渲染为 h-[88px]，拖右边放大至 360 后持久化高度仍为 64
+    // 播放中展开进度条（scrubber 行取消 inert），拖右边放大至 360 后持久化高度仍为 64 且播放态保持
     const audioEl = view.container.querySelector<HTMLAudioElement>('[data-id="aud-1"] audio')!;
-    const card = view.container.querySelector<HTMLElement>('[data-canvas-main-card="aud-1"]')!;
+    const scrubberRow = view.container.querySelector<HTMLElement>(
+      '[data-id="aud-1"] .audio-scrubber-row',
+    )!;
     await act(async () => {
       Object.defineProperty(audioEl, "paused", { configurable: true, value: false });
       audioEl.dispatchEvent(new Event("play"));
     });
-    expect(card.className).toContain("h-[88px]");
+    expect(scrubberRow.hasAttribute("inert")).toBe(false);
 
     await dispatchPointer(eastHandle, "pointerdown", { clientX: 324, clientY: 110, pointerId: 4 });
     await dispatchPointer(eastHandle, "pointermove", { clientX: 460, clientY: 150, pointerId: 4 });
     await dispatchPointer(eastHandle, "pointerup", { clientX: 460, clientY: 150, pointerId: 4 });
     await waitFor(() => updates.length === 1, "audio east resize committed");
     expect(updates[0]).toEqual({ id: "aud-1", x: 100, y: 100, width: 360, height: 64 });
-    expect(card.className).toContain("h-[88px]");
+    expect(article.style.width).toBe("360px");
+    expect(scrubberRow.hasAttribute("inert")).toBe(false);
 
     // 拖左边收缩至下限 180，锚定右边界 460
     await dispatchPointer(westHandle, "pointerdown", { clientX: 100, clientY: 110, pointerId: 5 });
@@ -410,12 +375,10 @@ describe("video, audio, and text node resize", () => {
         "markdown preview loaded",
       );
 
-      // 截断提示条脱离普通文档流并随真实宽度满宽适配
+      // 截断提示条位于主卡外侧且不带固定内联宽度，不污染主卡高度测量
       const hint = view.byTestID("text-length-hint");
-      expect(hint.className).toContain("absolute");
-      expect(hint.className).toContain("top-full");
-      expect(hint.className).toContain("w-full");
-      expect(hint.className).not.toContain("w-[224px]");
+      expect(hint.closest("[data-canvas-main-card]")).toBeNull();
+      expect(hint.style.width).toBe("");
 
       // 单选文本显示四角 + 四边热区，左右边热区避让中点端口
       await selectNode("txt-1");
@@ -426,12 +389,11 @@ describe("video, audio, and text node resize", () => {
       expect(view.byTestID("resize-handle-txt-1-w").querySelectorAll(".node-resize-edge-band")).toHaveLength(2);
       expect(view.byTestID("resize-handle-txt-1-e").querySelectorAll(".node-resize-edge-band")).toHaveLength(2);
 
-      // 自适应态保留 min-h-[126px] max-h-[188px] 与 clamped，无显式 inline height
+      // 自适应态无显式 inline height，预览处于截断态
       const card = view.container.querySelector<HTMLElement>('[data-canvas-main-card="txt-1"]')!;
       const preview = view.container.querySelector<HTMLElement>('[data-id="txt-1"] .markdown-preview')!;
       expect(card.style.height).toBe("");
-      expect(card.className).toContain("max-h-[188px]");
-      expect(preview.className).toContain("markdown-preview--clamped");
+      expect(preview.classList.contains("markdown-preview--clamped")).toBe(true);
 
       // 模拟实测主卡高 172px（不被提示条污染），从底边起拖向下 128px 应平滑落到 300px
       Object.defineProperty(card, "offsetHeight", { configurable: true, value: 172 });
@@ -442,24 +404,29 @@ describe("video, audio, and text node resize", () => {
       await waitFor(() => updates.length === 1, "text south resize committed");
       expect(updates[0]).toEqual({ id: "txt-1", x: 80, y: 90, width: 224, height: 300 });
 
-      // 显式高度 >= 126 固定卡片高度并解除 188px/156px 截断上限，仅真实溢出时加渐隐遮罩
+      // 显式高度 >= 126 固定卡片高度并解除截断上限，溢出差值 > 4px 才触发渐隐遮罩
       expect(card.style.height).toBe("300px");
-      expect(card.className).not.toContain("max-h-[188px]");
-      expect(preview.className).not.toContain("markdown-preview--clamped");
+      expect(preview.classList.contains("markdown-preview--clamped")).toBe(false);
 
-      let mockClientHeight = 268;
+      let mockClientHeight = 337;
       Object.defineProperty(preview, "scrollHeight", { configurable: true, get: () => 340 });
       Object.defineProperty(preview, "clientHeight", { configurable: true, get: () => mockClientHeight });
       await act(async () => {
         for (const cb of observers) cb([], {} as ResizeObserver);
       });
-      expect(preview.className).toContain("markdown-preview--faded");
+      expect(preview.classList.contains("markdown-preview--faded")).toBe(false);
+
+      mockClientHeight = 335;
+      await act(async () => {
+        for (const cb of observers) cb([], {} as ResizeObserver);
+      });
+      expect(preview.classList.contains("markdown-preview--faded")).toBe(true);
 
       mockClientHeight = 400;
       await act(async () => {
         for (const cb of observers) cb([], {} as ResizeObserver);
       });
-      expect(preview.className).not.toContain("markdown-preview--faded");
+      expect(preview.classList.contains("markdown-preview--faded")).toBe(false);
 
       // 双击手柄保持左上角复位为 224×0 自适应，再次双击幂等
       await act(async () => {
@@ -650,7 +617,6 @@ describe("video, audio, and text node resize", () => {
         '[data-canvas-main-card="n-aud-text"]',
       )!;
       expect(audTextCard.style.height).toBe("");
-      expect(audTextCard.className).toContain("max-h-[188px]");
       await act(async () => {
         view
           .byTestID("resize-handle-n-aud-text-s")
@@ -676,15 +642,14 @@ describe("video, audio, and text node resize", () => {
       const card = view.container.querySelector<HTMLElement>('[data-canvas-main-card="n-img"]')!;
       const preview = view.container.querySelector<HTMLElement>('[data-id="n-img"] .markdown-preview')!;
       expect(card.style.height).toBe("126px");
-      expect(card.className).not.toContain("max-h-[188px]");
-      expect(preview.className).not.toContain("markdown-preview--clamped");
+      expect(preview.classList.contains("markdown-preview--clamped")).toBe(false);
 
       Object.defineProperty(preview, "scrollHeight", { configurable: true, get: () => 260 });
       Object.defineProperty(preview, "clientHeight", { configurable: true, get: () => 94 });
       await act(async () => {
         for (const cb of observers) cb([], {} as ResizeObserver);
       });
-      expect(preview.className).toContain("markdown-preview--faded");
+      expect(preview.classList.contains("markdown-preview--faded")).toBe(true);
 
       // 拖底边拉伸至 300px，再双击复位为 224×0 自适应
       await selectNode("n-img");
@@ -703,7 +668,6 @@ describe("video, audio, and text node resize", () => {
       await waitFor(() => layoutUpdates.length === 2, "reset committed");
       expect(layoutUpdates[1]).toEqual({ id: "n-img", x: 100, y: 100, width: 224, height: 0 });
       expect(card.style.height).toBe("");
-      expect(card.className).toContain("max-h-[188px]");
 
       // 连续 3 步撤销：224×0 -> 224×300 -> text 224×126 -> image 224×126
       await pressKey(window, "z", { ctrlKey: true });
@@ -739,5 +703,222 @@ describe("video, audio, and text node resize", () => {
       globalThis.ResizeObserver = origResizeObserver;
       globalThis.IntersectionObserver = origIntersectionObserver;
     }
+  });
+
+  test("scales --resize-corner-outset on ultra-wide nodes so 12px corner handles never overlap the 28px center port hit area", async () => {
+    const project: Project = makeProject({ id: "resize-corner-outset", name: "超宽图角点避让" });
+    const nodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: {
+          id: "wide-16",
+          type: "image",
+          name: "10比1超宽图",
+          media: makeMediaPreview({ width: 1600, height: 160 }),
+        },
+        x: 60,
+        y: 80,
+        width: 160,
+        height: 16,
+        z_index: 1,
+      }),
+      makeCanvasNode({
+        node: {
+          id: "wide-10",
+          type: "image",
+          name: "16比1极宽图",
+          media: makeMediaPreview({ width: 1600, height: 100 }),
+        },
+        x: 320,
+        y: 80,
+        width: 160,
+        height: 10,
+        z_index: 2,
+      }),
+      makeCanvasNode({
+        node: {
+          id: "normal-112",
+          type: "image",
+          name: "常规图",
+          media: makeMediaPreview({ width: 800, height: 400 }),
+        },
+        x: 580,
+        y: 80,
+        width: 224,
+        height: 112,
+        z_index: 3,
+      }),
+    ];
+    const backend = createWorkspaceBackend({ project, nodes });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(view.container.querySelector('[data-id="normal-112"]')), "mounted");
+
+    const cases = [
+      { id: "wide-16", height: 16, expectedOutset: 18 },
+      { id: "wide-10", height: 10, expectedOutset: 21 },
+      { id: "normal-112", height: 112, expectedOutset: 8 },
+    ];
+    for (const tc of cases) {
+      await selectNode(tc.id);
+      await waitFor(() => Boolean(view.queryTestID(`resize-handle-${tc.id}-se`)), `${tc.id} handles`);
+      const handlesRoot = view.container.querySelector<HTMLElement>(
+        `[data-resize-handles="${tc.id}"]`,
+      )!;
+      const raw = handlesRoot.style.getPropertyValue("--resize-corner-outset");
+      expect(raw).toBe(`${tc.expectedOutset}px`);
+      const outset = Number.parseFloat(raw);
+      // 顶部角点区间 [-T, -T+12] 与底部角点区间 [h+T-12, h+T] 均不得侵入端口热区 [h/2-14, h/2+14]
+      expect(-outset + 12).toBeLessThanOrEqual(tc.height / 2 - 14);
+      expect(tc.height + outset - 12).toBeGreaterThanOrEqual(tc.height / 2 + 14);
+    }
+  });
+
+  test("cancels active resize cleanly when empty video or audio node swaps to player subtree on task completion", async () => {
+    const project: Project = makeProject({ id: "resize-media-swap-unmount", name: "播放器切换卸载" });
+    const updates: NodeLayoutUpdate[] = [];
+    const videoMedia = makeMediaPreview({
+      mime_type: "video/mp4",
+      name: "done.mp4",
+      media_url: "/done.mp4",
+      thumbnail_url: "/done.jpg",
+      width: 800,
+      height: 400,
+      duration_ms: 4000,
+    });
+    const audioMedia = makeMediaPreview({
+      mime_type: "audio/mpeg",
+      name: "done.mp3",
+      media_url: "/done.mp3",
+      duration_ms: 5000,
+      width: 0,
+      height: 0,
+    });
+    const nodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: { id: "vid-empty", type: "video", name: "待生成视频" },
+        x: 60,
+        y: 80,
+        width: 224,
+        height: 126,
+        z_index: 1,
+      }),
+      makeCanvasNode({
+        node: { id: "aud-empty", type: "audio", name: "待生成音频" },
+        x: 420,
+        y: 80,
+        width: 224,
+        height: 64,
+        z_index: 2,
+      }),
+    ];
+    const backend = createWorkspaceBackend({
+      project,
+      nodes,
+      configs: { "vid-empty": makeConfig(), "aud-empty": makeConfig() },
+      handle: async (method, args): Promise<unknown> => {
+        if (method === "Projects.UpdateNodeLayout") {
+          updates.push(args[1] as NodeLayoutUpdate);
+          return null;
+        }
+        if (method === "Nodes.ListNodeVersions") return [];
+        return undefined;
+      },
+    });
+
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(view.container.querySelector('[data-id="aud-empty"]')), "mounted");
+
+    // 1) 空视频节点拖拽中完成生成，切换为 VideoPlayer 子树卸载旧手柄
+    const vidCard = view.container.querySelector<HTMLElement>('[data-canvas-main-card="vid-empty"]')!;
+    await act(async () => {
+      vidCard.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await selectNode("vid-empty");
+    await waitFor(() => Boolean(view.queryTestID("resize-handle-vid-empty-se")), "vid handle");
+    await waitFor(
+      () => view.queryTestID("node-configuration-dock")?.dataset.nodeId === "vid-empty",
+      "vid dock",
+    );
+    const oldVidHandle = view.byTestID("resize-handle-vid-empty-se");
+    await dispatchPointer(oldVidHandle, "pointerdown", { clientX: 284, clientY: 206, pointerId: 91 });
+    await dispatchPointer(oldVidHandle, "pointermove", { clientX: 384, clientY: 206, pointerId: 91 });
+    expect(
+      canvasStore.getState().nodes.find((node) => node.id === "vid-empty")?.data.layoutWidth,
+    ).toBe(324);
+    expect(view.byTestID("node-configuration-dock").dataset.suspended).toBe("true");
+
+    const vidDoneCanvas: Canvas = {
+      project,
+      nodes: [
+        makeCanvasNode({
+          node: { id: "vid-empty", type: "video", name: "待生成视频", media: videoMedia },
+          x: 60,
+          y: 80,
+          width: 224,
+          height: 126,
+          z_index: 1,
+        }),
+        nodes[1]!,
+      ],
+    };
+    await act(async () => {
+      canvasStore.getState().applySnapshot(vidDoneCanvas, 10, "vid-empty");
+    });
+    await waitFor(
+      () => Boolean(view.container.querySelector('[data-id="vid-empty"] video')),
+      "video player mounted",
+    );
+    expect(
+      canvasStore.getState().nodes.find((node) => node.id === "vid-empty")?.data.layoutWidth,
+    ).toBe(224);
+    expect(view.byTestID("node-configuration-dock").dataset.suspended).not.toBe("true");
+    await dispatchPointer(oldVidHandle, "pointerup", { clientX: 384, clientY: 206, pointerId: 91 });
+    expect(updates).toHaveLength(0);
+
+    // 2) 空音频节点拖拽中完成生成，切换为 AudioPlayer 子树卸载旧手柄
+    const audCard = view.container.querySelector<HTMLElement>('[data-canvas-main-card="aud-empty"]')!;
+    await act(async () => {
+      audCard.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await selectNode("aud-empty");
+    await waitFor(() => Boolean(view.queryTestID("resize-handle-aud-empty-e")), "aud handle");
+    await waitFor(
+      () => view.queryTestID("node-configuration-dock")?.dataset.nodeId === "aud-empty",
+      "aud dock",
+    );
+    const oldAudHandle = view.byTestID("resize-handle-aud-empty-e");
+    await dispatchPointer(oldAudHandle, "pointerdown", { clientX: 644, clientY: 100, pointerId: 92 });
+    await dispatchPointer(oldAudHandle, "pointermove", { clientX: 744, clientY: 100, pointerId: 92 });
+    expect(
+      canvasStore.getState().nodes.find((node) => node.id === "aud-empty")?.data.layoutWidth,
+    ).toBe(324);
+    expect(view.byTestID("node-configuration-dock").dataset.suspended).toBe("true");
+
+    const audDoneCanvas: Canvas = {
+      project,
+      nodes: [
+        vidDoneCanvas.nodes[0]!,
+        makeCanvasNode({
+          node: { id: "aud-empty", type: "audio", name: "待生成音频", media: audioMedia },
+          x: 420,
+          y: 80,
+          width: 224,
+          height: 64,
+          z_index: 2,
+        }),
+      ],
+    };
+    await act(async () => {
+      canvasStore.getState().applySnapshot(audDoneCanvas, 11, "aud-empty");
+    });
+    await waitFor(
+      () => Boolean(view.container.querySelector('[data-id="aud-empty"] audio')),
+      "audio player mounted",
+    );
+    expect(
+      canvasStore.getState().nodes.find((node) => node.id === "aud-empty")?.data.layoutWidth,
+    ).toBe(224);
+    expect(view.byTestID("node-configuration-dock").dataset.suspended).not.toBe("true");
+    await dispatchPointer(oldAudHandle, "pointerup", { clientX: 744, clientY: 100, pointerId: 92 });
+    expect(updates).toHaveLength(0);
   });
 });

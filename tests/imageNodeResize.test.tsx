@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import type { CanvasNode, NodeLayout, NodeLayoutUpdate, Project, UndoResult } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
-import { pressKey, waitFor } from "./helpers/dom";
+import { dispatchPointer, pressKey, setInput, waitFor } from "./helpers/dom";
 import {
   makeCanvasNode,
   makeConfig,
@@ -14,33 +14,6 @@ import {
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
-
-function makePointerEvent(type: string, init: PointerEventInit = {}): Event {
-  if (typeof PointerEvent === "function") {
-    return new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-      pointerId: 7,
-      ...init,
-    });
-  }
-  const event = new MouseEvent(type, {
-    bubbles: true,
-    cancelable: true,
-    button: 0,
-    clientX: init.clientX ?? 0,
-    clientY: init.clientY ?? 0,
-  });
-  Object.defineProperty(event, "pointerId", { value: init.pointerId ?? 7 });
-  return event;
-}
-
-async function dispatchPointer(target: EventTarget, type: string, init: PointerEventInit = {}) {
-  await act(async () => {
-    target.dispatchEvent(makePointerEvent(type, init));
-  });
-}
 
 async function selectNode(nodeID: string, multi = false) {
   await act(async () => {
@@ -525,5 +498,217 @@ describe("image node corner resize end-to-end", () => {
     await selectTextType();
     await waitFor(() => callOrder.includes("type:text"), "changeNodeType executed after flush");
     expect(callOrder).toEqual(["layout", "layout", "layout", "type:text"]);
+  });
+
+  test("cancels active resize and triggers project undo/redo when Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y fire with search input focused", async () => {
+    const project: Project = makeProject({ id: "resize-search-undo", name: "搜索持焦撤销" });
+    const updates: NodeLayoutUpdate[] = [];
+    const historyCalls: string[] = [];
+    const serverLayout: NodeLayout = {
+      id: "img-1",
+      x: 100,
+      y: 120,
+      width: 224,
+      height: 112,
+      z_index: 2,
+    };
+    const nodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: {
+          id: "img-1",
+          type: "image",
+          name: "核心镜头",
+          media: makeMediaPreview({ width: 800, height: 400 }),
+        },
+        x: serverLayout.x,
+        y: serverLayout.y,
+        width: serverLayout.width,
+        height: serverLayout.height,
+        z_index: serverLayout.z_index,
+      }),
+    ];
+    const backend = createWorkspaceBackend({
+      project,
+      nodes,
+      handle: async (method, args): Promise<unknown> => {
+        if (method === "Projects.UpdateNodeLayout") {
+          updates.push(args[1] as NodeLayoutUpdate);
+          return null;
+        }
+        if (method === "Projects.GetCanvasLayouts") {
+          return [{ ...serverLayout }];
+        }
+        if (method === "Undo.Undo" || method === "Undo.Redo") {
+          historyCalls.push(method);
+          const result: UndoResult = {
+            applied: true,
+            kind: "resize_node",
+            target_node_id: "img-1",
+            opens_config: false,
+            state: {
+              project_id: project.id,
+              can_undo: true,
+              depth: 1,
+              next_kind: "resize_node",
+              can_redo: true,
+              redo_depth: 1,
+              next_redo_kind: "resize_node",
+            },
+          };
+          return result;
+        }
+        return undefined;
+      },
+    });
+
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(view.container.querySelector('[data-id="img-1"]')), "node mounted");
+
+    // 打开搜索并定位节点，确保焦点留在搜索输入框
+    await pressKey(window, "f", { ctrlKey: true });
+    const searchInput = await (async () => {
+      await waitFor(() => Boolean(view.queryTestID("canvas-search-input")), "search open");
+      return view.byTestID<HTMLInputElement>("canvas-search-input");
+    })();
+    await setInput(searchInput, "核心镜头");
+    await waitFor(() => Boolean(view.queryTestID("resize-handle-img-1-se")), "se handle mounted");
+    expect(document.activeElement).toBe(searchInput);
+
+    const se = view.byTestID("resize-handle-img-1-se");
+    // 排除项（Alt / Ctrl+Shift+Y / IME 组合态）不取消缩放也不触发历史命令
+    await dispatchPointer(se, "pointerdown", { clientX: 324, clientY: 232, pointerId: 70 });
+    await dispatchPointer(se, "pointermove", { clientX: 424, clientY: 232, pointerId: 70 });
+    await pressKey(searchInput, "z", { ctrlKey: true, altKey: true });
+    await pressKey(searchInput, "Y", { ctrlKey: true, shiftKey: true });
+    await pressKey(searchInput, "z", { ctrlKey: true, isComposing: true });
+    expect(canvasStore.getState().nodes[0]?.data.layoutWidth).toBe(324);
+    expect(historyCalls).toHaveLength(0);
+    await pressKey(searchInput, "Escape");
+    await dispatchPointer(se, "pointerup", { clientX: 424, clientY: 232, pointerId: 70 });
+    await pressKey(window, "f", { ctrlKey: true });
+    await waitFor(() => Boolean(view.queryTestID("canvas-search-input")), "search reopened");
+    const activeSearchInput = view.byTestID<HTMLInputElement>("canvas-search-input");
+    await setInput(activeSearchInput, "核心镜头");
+    await waitFor(() => Boolean(view.queryTestID("resize-handle-img-1-se")), "se handle ready");
+
+    const shortcuts: Array<{
+      key: string;
+      init: KeyboardEventInit;
+      expectedMethod: string;
+    }> = [
+      { key: "z", init: { ctrlKey: true }, expectedMethod: "Undo.Undo" },
+      { key: "Z", init: { ctrlKey: true, shiftKey: true }, expectedMethod: "Undo.Redo" },
+      { key: "y", init: { ctrlKey: true }, expectedMethod: "Undo.Redo" },
+    ];
+
+    for (let index = 0; index < shortcuts.length; index += 1) {
+      const tc = shortcuts[index]!;
+      const pointerID = 71 + index;
+      const beforeCount = historyCalls.length;
+      expect(document.activeElement).toBe(activeSearchInput);
+
+      await dispatchPointer(se, "pointerdown", { clientX: 324, clientY: 232, pointerId: pointerID });
+      await dispatchPointer(se, "pointermove", { clientX: 424, clientY: 232, pointerId: pointerID });
+      expect(canvasStore.getState().nodes[0]?.data.layoutWidth).toBe(324);
+
+      await pressKey(activeSearchInput, tc.key, tc.init);
+      expect(canvasStore.getState().nodes[0]?.data.layoutWidth).toBe(224);
+      await waitFor(() => historyCalls.length === beforeCount + 1, `${tc.expectedMethod} invoked`);
+      expect(historyCalls[beforeCount]).toBe(tc.expectedMethod);
+
+      await dispatchPointer(se, "pointerup", { clientX: 424, clientY: 232, pointerId: pointerID });
+      expect(updates).toHaveLength(0);
+    }
+  });
+
+  test("cancels active resize cleanly when search locate switches selection and unmounts the handle", async () => {
+    const project: Project = makeProject({ id: "resize-unmount-search", name: "搜索切选卸载" });
+    const updates: NodeLayoutUpdate[] = [];
+    const nodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: {
+          id: "img-a",
+          type: "image",
+          name: "目标甲",
+          media: makeMediaPreview({ width: 800, height: 400 }),
+        },
+        x: 60,
+        y: 80,
+        width: 224,
+        height: 112,
+        z_index: 1,
+      }),
+      makeCanvasNode({
+        node: {
+          id: "img-b",
+          type: "image",
+          name: "目标乙",
+          media: makeMediaPreview({ width: 800, height: 400 }),
+        },
+        x: 420,
+        y: 80,
+        width: 224,
+        height: 112,
+        z_index: 2,
+      }),
+    ];
+    const backend = createWorkspaceBackend({
+      project,
+      nodes,
+      configs: { "img-a": makeConfig(), "img-b": makeConfig() },
+      handle: async (method, args): Promise<unknown> => {
+        if (method === "Projects.UpdateNodeLayout") {
+          updates.push(args[1] as NodeLayoutUpdate);
+          return null;
+        }
+        if (method === "Nodes.ListNodeVersions") return [];
+        return undefined;
+      },
+    });
+
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(view.container.querySelector('[data-id="img-b"]')), "nodes mounted");
+
+    const cardA = view.container.querySelector<HTMLElement>('[data-canvas-main-card="img-a"]')!;
+    await act(async () => {
+      cardA.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await selectNode("img-a");
+    await waitFor(() => Boolean(view.queryTestID("resize-handle-img-a-se")), "handle A mounted");
+    await waitFor(
+      () => view.queryTestID("node-configuration-dock")?.dataset.nodeId === "img-a",
+      "dock A opened",
+    );
+
+    const handleA = view.byTestID("resize-handle-img-a-se");
+    await dispatchPointer(handleA, "pointerdown", { clientX: 284, clientY: 192, pointerId: 80 });
+    await dispatchPointer(handleA, "pointermove", { clientX: 404, clientY: 192, pointerId: 80 });
+    expect(canvasStore.getState().nodes.find((node) => node.id === "img-a")?.data.layoutWidth).toBe(
+      344,
+    );
+    expect(view.byTestID("node-configuration-dock").dataset.suspended).toBe("true");
+
+    // 拖拽中通过 Ctrl+F 定位切选节点 B，卸载节点 A 的手柄
+    await pressKey(window, "f", { ctrlKey: true });
+    await waitFor(() => Boolean(view.queryTestID("canvas-search-input")), "search open");
+    await setInput(view.byTestID<HTMLInputElement>("canvas-search-input"), "目标乙");
+    await waitFor(() => view.queryTestID("resize-handle-img-a-se") === null, "handle A unmounted");
+
+    // A 的临时缩放立即回弹，resizing 状态复原，后续松手零提交
+    expect(canvasStore.getState().nodes.find((node) => node.id === "img-a")?.data.layoutWidth).toBe(
+      224,
+    );
+    await dispatchPointer(handleA, "pointerup", { clientX: 404, clientY: 192, pointerId: 80 });
+    expect(updates).toHaveLength(0);
+
+    const cardB = view.container.querySelector<HTMLElement>('[data-canvas-main-card="img-b"]')!;
+    await act(async () => {
+      cardB.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await waitFor(
+      () => view.queryTestID("node-configuration-dock")?.dataset.nodeId === "img-b",
+      "dock B opened",
+    );
+    expect(view.byTestID("node-configuration-dock").dataset.suspended).not.toBe("true");
   });
 });
