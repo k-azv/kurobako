@@ -226,19 +226,24 @@ func (service *Service) UpdateNodeLayout(ctx context.Context, projectID string, 
 
 // UpdateNodeLayoutCaptured 在单一写作用域内按节点当前类型校验边界并原子更新单节点布局，保持 z_index 不变
 func (service *Service) UpdateNodeLayoutCaptured(ctx context.Context, projectID string, layout NodeLayoutUpdate) (before, after NodeLayoutUpdate, changed bool, err error) {
-	return service.applyNodeLayoutCaptured(ctx, projectID, layout, true)
+	return service.applyNodeLayoutCaptured(ctx, projectID, layout, func(nodeType string) error {
+		if !isValidCanvasLayoutForKind(nodeType, layout.Width, layout.Height) {
+			return platform.NewAppError("invalid_canvas_layout", nil)
+		}
+		return nil
+	})
 }
 
 // RestoreNodeLayoutCaptured 供项目撤销/重做使用，仅校验有限且宽高合法以兼容跨类型切换后的历史尺寸回放
 func (service *Service) RestoreNodeLayoutCaptured(ctx context.Context, projectID string, layout NodeLayoutUpdate) (before, after NodeLayoutUpdate, changed bool, err error) {
-	return service.applyNodeLayoutCaptured(ctx, projectID, layout, false)
-}
-
-func (service *Service) applyNodeLayoutCaptured(ctx context.Context, projectID string, layout NodeLayoutUpdate, enforceTypeBounds bool) (before, after NodeLayoutUpdate, changed bool, err error) {
-	if !isFiniteFloat(layout.X) || !isFiniteFloat(layout.Y) || !isFiniteFloat(layout.Width) || !isFiniteFloat(layout.Height) {
+	if layout.Width <= 0 || layout.Height < 0 {
 		return NodeLayoutUpdate{}, NodeLayoutUpdate{}, false, platform.NewAppError("invalid_canvas_layout", nil)
 	}
-	if !enforceTypeBounds && (layout.Width <= 0 || layout.Height < 0) {
+	return service.applyNodeLayoutCaptured(ctx, projectID, layout, nil)
+}
+
+func (service *Service) applyNodeLayoutCaptured(ctx context.Context, projectID string, layout NodeLayoutUpdate, validate func(nodeType string) error) (before, after NodeLayoutUpdate, changed bool, err error) {
+	if !isFiniteFloat(layout.X) || !isFiniteFloat(layout.Y) || !isFiniteFloat(layout.Width) || !isFiniteFloat(layout.Height) {
 		return NodeLayoutUpdate{}, NodeLayoutUpdate{}, false, platform.NewAppError("invalid_canvas_layout", nil)
 	}
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -260,8 +265,10 @@ func (service *Service) applyNodeLayoutCaptured(ctx context.Context, projectID s
 			Height: row[3].(float64),
 		}
 		kind := row[4].(string)
-		if enforceTypeBounds && !isValidCanvasLayoutForKind(kind, layout.Width, layout.Height) {
-			return platform.NewAppError("invalid_canvas_layout", nil)
+		if validate != nil {
+			if err := validate(kind); err != nil {
+				return err
+			}
 		}
 		if previous == layout {
 			return nil
