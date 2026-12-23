@@ -59,11 +59,7 @@ import {
   type SelectionMenuEdge,
 } from "./CanvasContextMenu";
 import { canvasStore, type CanvasTextSaver, type DragSession } from "./canvasStore";
-import {
-  collectFocusedNodeIDs,
-  filterInteractiveEdgeChanges,
-  projectCanvasEdges,
-} from "./canvasConnectionVisibility";
+import { filterInteractiveEdgeChanges, projectCanvasEdges } from "./canvasConnectionVisibility";
 import type { CanvasToolMode } from "./canvasToolMode";
 import { CanvasSearchBar } from "./CanvasSearchBar";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
@@ -88,6 +84,7 @@ import { VideoNode } from "./nodes/VideoNode";
 import type { FlowInstance } from "./projectAssetPlacement";
 import { TextEditor, type TextEditorHandle } from "./TextEditor";
 import type { CanvasPlaybackArbitrator } from "./usePlaybackLifecycle";
+import type { CanvasConnectionVisibilityFocusContext } from "./useCanvasConnectionVisibility";
 
 const CanvasFlowNodeView = memo(function CanvasFlowNodeView({
   id,
@@ -230,6 +227,9 @@ export interface CanvasSurfaceProps
   edges: Edge[];
   highlightedReferenceEdge: HighlightedReferenceEdge | null;
   isEdgeInteractive: (edge: Edge) => boolean;
+  getFocusedNodeIDs: () => ReadonlySet<string>;
+  dragging: boolean;
+  focusContextRef: RefObject<CanvasConnectionVisibilityFocusContext>;
   viewport: Viewport;
   flow: RefObject<FlowInstance | null>;
   connectionLineComponent: (
@@ -322,7 +322,10 @@ const MULTI_SELECTION_KEY_CODE = ["Shift", "Control", "Meta"];
 const NO_PAN_CLASS_NAME = "canvas-pan-ignore";
 
 interface CanvasFlowSurfaceProps extends CanvasSurfaceProps {
+  panning: boolean;
+  wheelPanning: boolean;
   onPanningChange: (panning: boolean) => void;
+  onWheelPanningChange: (wheelPanning: boolean) => void;
   clearSelection: () => void;
   selectOnlyNode: (nodeID: string) => void;
 }
@@ -337,12 +340,26 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const visibilityMode = useStore(visibilityStore, (state) => state.mode);
   const activeDrag = useStore(visibilityStore, (state) => state.activeDrag);
   const recentlyCreatedEdges = useStore(visibilityStore, (state) => state.recentlyCreatedEdges);
+  const focusedNodeID = useStore(visibilityStore, (state) => state.focusedNodeID);
+  const hoveredNodeID = useStore(visibilityStore, (state) => state.hoveredNodeID);
+  const expandedVersionNodeID = useStore(
+    input.versionSelectorContext.expandedStore,
+    (state) => state.expandedNodeID,
+  );
   const focusedNodeIDs = useMemo(
-    () =>
-      collectFocusedNodeIDs({
-        selectedNodeIDs: input.nodes.filter((node) => node.selected).map((node) => node.id),
-      }),
-    [input.nodes],
+    () => input.getFocusedNodeIDs(),
+    [
+      activeDrag,
+      expandedVersionNodeID,
+      focusedNodeID,
+      hoveredNodeID,
+      input.configurationNode,
+      input.dragging,
+      input.getFocusedNodeIDs,
+      input.nodes,
+      input.panning,
+      input.wheelPanning,
+    ],
   );
   const previousProjectedEdgesRef = useRef<readonly Edge[] | null>(null);
   const displayedEdges = useMemo(
@@ -386,17 +403,11 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       onEdgesChange: (changes: EdgeChange[]) => {
         const current = inputRef.current;
         const visibility = visibilityStoreRef.current.getState();
-        const focused = collectFocusedNodeIDs({
-          selectedNodeIDs: canvasStore
-            .getState()
-            .nodes.filter((node) => node.selected)
-            .map((node) => node.id),
-        });
         const filtered = filterInteractiveEdgeChanges(
           changes,
           current.edgesRef.current,
           visibility.mode,
-          focused,
+          current.getFocusedNodeIDs(),
         );
         canvasStore.getState().applyFlowEdgeChanges(filtered);
       },
@@ -424,6 +435,12 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       onNodeContextMenu: (event: ReactMouseEvent<Element>, node: CanvasFlowNode) => {
         createNodeMenuHandler(inputRef.current)(event, node);
       },
+      onNodeMouseEnter: (_event: ReactMouseEvent<Element>, node: CanvasFlowNode) => {
+        visibilityContext.setHoveredNodeID(node.id);
+      },
+      onNodeMouseLeave: (_event: ReactMouseEvent<Element>, node: CanvasFlowNode) => {
+        visibilityContext.clearHoveredNodeID(node.id);
+      },
       onEdgeContextMenu: (event: ReactMouseEvent<Element>, edge: Edge) => {
         const current = inputRef.current;
         createEdgeMenuHandler(
@@ -448,6 +465,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         }
         // React Flow reports the first pan-on-scroll tick only as a move start.
         if (event?.type === "wheel") {
+          inputRef.current.onWheelPanningChange(true);
           inputRef.current.onMove(event, value);
           inputRef.current.scheduleAnchor();
         }
@@ -455,6 +473,11 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       onMove: (event: MouseEvent | TouchEvent | null, value: Viewport) => {
         inputRef.current.onMove(event, value);
         inputRef.current.scheduleAnchor();
+      },
+      onMoveEnd: (event: MouseEvent | TouchEvent | null) => {
+        if (event?.type === "wheel") {
+          inputRef.current.onWheelPanningChange(false);
+        }
       },
       onNodeDragStart: (_event: MouseEvent | TouchEvent, node: CanvasFlowNode) => {
         const current = inputRef.current;
@@ -493,7 +516,11 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         void current.commitMovedPositions(positions).catch(() => {});
       },
     }),
-    [handleSelectionContextMenu],
+    [
+      handleSelectionContextMenu,
+      visibilityContext.clearHoveredNodeID,
+      visibilityContext.setHoveredNodeID,
+    ],
   );
 
   return (
@@ -515,11 +542,14 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       onNodeClick={handlers.onNodeClick}
       onNodeDoubleClick={handlers.onNodeDoubleClick}
       onNodeContextMenu={handlers.onNodeContextMenu}
+      onNodeMouseEnter={handlers.onNodeMouseEnter}
+      onNodeMouseLeave={handlers.onNodeMouseLeave}
       onEdgeContextMenu={handlers.onEdgeContextMenu}
       onPaneContextMenu={handlers.onPaneContextMenu}
       onPaneClick={handlers.onPaneClick}
       onMoveStart={handlers.onMoveStart}
       onMove={handlers.onMove}
+      onMoveEnd={handlers.onMoveEnd}
       onNodeDragStart={handlers.onNodeDragStart}
       onNodeDragStop={handlers.onNodeDragStop}
       nodeDragThreshold={5}
@@ -627,34 +657,85 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     toolMode,
     setConfigurationNode,
     setExpandedVersionNodeID,
+    configurationNode,
+    dragging,
+    focusContextRef,
   } = context;
   const { messages } = useLocale();
   const reducedMotion = usePrefersReducedMotion();
   const searchContext = useContext(CanvasSearchContext);
+  const connectionVisibility = useContext(CanvasConnectionVisibilityContext);
   const hasActiveSearchQuery = useStore(
     searchContext.store,
     (state) => state.open && state.normalizedQuery.length > 0,
   );
 
   const [panning, setPanning] = useState(false);
+  const [wheelPanning, setWheelPanning] = useState(false);
+  const updatePanning = useCallback(
+    (next: boolean) => {
+      focusContextRef.current.panning = next;
+      setPanning(next);
+    },
+    [focusContextRef],
+  );
+  const updateWheelPanning = useCallback(
+    (next: boolean) => {
+      focusContextRef.current.wheelPanning = next;
+      setWheelPanning(next);
+    },
+    [focusContextRef],
+  );
   const multiSelectionMembers = useMemo(() => {
     const selectedIDs = nodes.filter((node) => node.selected).map((node) => node.id);
     return selectedIDs.length >= 2 ? new Set(selectedIDs) : null;
   }, [nodes]);
 
   useEffect(() => {
-    const clearPanning = () => setPanning(false);
-    window.addEventListener("pointerup", clearPanning, true);
-    window.addEventListener("pointercancel", clearPanning, true);
-    window.addEventListener("mouseup", clearPanning, true);
-    window.addEventListener("blur", clearPanning);
-    return () => {
-      window.removeEventListener("pointerup", clearPanning, true);
-      window.removeEventListener("pointercancel", clearPanning, true);
-      window.removeEventListener("mouseup", clearPanning, true);
-      window.removeEventListener("blur", clearPanning);
+    const clearPointerPanning = () => updatePanning(false);
+    const resetPanningOnBlur = () => {
+      updatePanning(false);
+      updateWheelPanning(false);
     };
-  }, []);
+    window.addEventListener("pointerup", clearPointerPanning, true);
+    window.addEventListener("pointercancel", clearPointerPanning, true);
+    window.addEventListener("mouseup", clearPointerPanning, true);
+    window.addEventListener("blur", resetPanningOnBlur);
+    return () => {
+      window.removeEventListener("pointerup", clearPointerPanning, true);
+      window.removeEventListener("pointercancel", clearPointerPanning, true);
+      window.removeEventListener("mouseup", clearPointerPanning, true);
+      window.removeEventListener("blur", resetPanningOnBlur);
+    };
+  }, [updatePanning, updateWheelPanning]);
+
+  useEffect(() => {
+    if (menu?.kind !== "edge") return;
+    const edgeID = menu.edgeID;
+    const checkEdgeAvailable = () => {
+      const edge = canvasStore.getState().edges.find((candidate) => candidate.id === edgeID);
+      if (!edge || !context.isEdgeInteractive(edge)) setMenu(null);
+    };
+    checkEdgeAvailable();
+    const unsubscribeCanvas = canvasStore.subscribe(checkEdgeAvailable);
+    const unsubscribeVisibility = connectionVisibility.store.subscribe(checkEdgeAvailable);
+    const unsubscribeExpanded = versionSelectorContext.expandedStore.subscribe(checkEdgeAvailable);
+    return () => {
+      unsubscribeCanvas();
+      unsubscribeVisibility();
+      unsubscribeExpanded();
+    };
+  }, [
+    configurationNode,
+    connectionVisibility.store,
+    context.isEdgeInteractive,
+    dragging,
+    menu,
+    panning,
+    setMenu,
+    versionSelectorContext.expandedStore,
+    wheelPanning,
+  ]);
 
   const closeBlankCanvasLayers = useCallback(() => {
     setMenu(null);
@@ -762,7 +843,10 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   <MultiSelectionContext value={multiSelectionMembers}>
                     <CanvasFlowSurface
                       {...context}
-                      onPanningChange={setPanning}
+                      panning={panning}
+                      wheelPanning={wheelPanning}
+                      onPanningChange={updatePanning}
+                      onWheelPanningChange={updateWheelPanning}
                       clearSelection={clearSelection}
                       selectOnlyNode={selectOnlyNode}
                     />

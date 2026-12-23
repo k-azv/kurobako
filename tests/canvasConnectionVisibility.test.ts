@@ -8,6 +8,7 @@ import {
   isEdgeNormallyVisible,
   isHoverEnabled,
   projectCanvasEdges,
+  resolveFocusedNodeIDs,
   type RecentlyCreatedEdgeEntry,
   type RecentlyCreatedEdgeStage,
 } from "@/features/canvas/canvasConnectionVisibility";
@@ -80,6 +81,31 @@ describe("canvas connection visibility pure projection", () => {
     expect(isHoverEnabled({ ...idle, panning: true })).toBe(false);
     expect(isHoverEnabled({ ...idle, wheelPanning: true })).toBe(false);
     expect(isHoverEnabled({ ...idle, activeDrag: new Set(["a"]) })).toBe(false);
+  });
+
+  test("resolveFocusedNodeIDs unions all five sources and suppresses hover under every interaction source", () => {
+    const idle = {
+      selectedNodeIDs: ["selected-a", "selected-b"],
+      configurationNodeID: "config",
+      expandedVersionNodeID: "expanded",
+      focusedNodeID: "focused",
+      hoveredNodeID: "hovered",
+      dragging: false,
+      panning: false,
+      wheelPanning: false,
+      activeDrag: null,
+    };
+    const withoutHover = new Set(["selected-a", "selected-b", "config", "expanded", "focused"]);
+    expect(resolveFocusedNodeIDs(idle)).toEqual(new Set([...withoutHover, "hovered"]));
+    expect(resolveFocusedNodeIDs({ ...idle, dragging: true })).toEqual(withoutHover);
+    expect(resolveFocusedNodeIDs({ ...idle, panning: true })).toEqual(withoutHover);
+    expect(resolveFocusedNodeIDs({ ...idle, wheelPanning: true })).toEqual(withoutHover);
+    expect(resolveFocusedNodeIDs({ ...idle, activeDrag: new Set(["drag-source"]) })).toEqual(
+      withoutHover,
+    );
+    expect(resolveFocusedNodeIDs({ ...idle, activeDrag: new Set() })).toEqual(
+      new Set([...withoutHover, "hovered"]),
+    );
   });
 
   test("isEdgeNormallyVisible follows mode and keeps selected edges visible in focused mode", () => {

@@ -843,7 +843,7 @@ describe("canvas connection visibility projection and hidden safety", () => {
       "edge selected in focused mode",
     );
     expect(edgeExists("node-a->node-b")).toBe(true);
-    expect(renderedEdgeIDs()).toEqual(["node-a->node-b"]);
+    expect(renderedEdgeIDs()).toEqual(["node-a->node-b", "node-b->node-c"]);
     expect(triggerLabel(view)).toBe("连线显示：仅当前节点");
 
     const callsBefore = backend.calls.length;
@@ -867,7 +867,7 @@ describe("canvas connection visibility projection and hidden safety", () => {
     expect(deleteCall!.args[2]).toEqual([
       { source_node_id: "node-a", target_node_id: "node-b", role: "", slot_index: -1 },
     ]);
-    expect(renderedEdgeIDs()).toEqual([]);
+    expect(renderedEdgeIDs()).toEqual(["node-b->node-c"]);
 
     await chooseVisibility(view, "all");
     await waitFor(() => renderedEdgeIDs().length === 3, "remaining edges visible in all mode");

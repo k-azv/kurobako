@@ -95,7 +95,10 @@ import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
-import { useCanvasConnectionVisibility } from "./useCanvasConnectionVisibility";
+import {
+  useCanvasConnectionVisibility,
+  type CanvasConnectionVisibilityFocusContext,
+} from "./useCanvasConnectionVisibility";
 import { useCanvasNodeFocus } from "./useCanvasNodeFocus";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
 import { useCanvasSearch } from "./useCanvasSearch";
@@ -287,6 +290,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [saveLibrarySource, setSaveLibrarySource] = useState<SaveToLibrarySource | null>(null);
   const [savePromptSource, setSavePromptSource] = useState<SavePromptSource | null>(null);
   const [dragging, setDragging] = useState(false);
+  const focusContextRef = useRef<CanvasConnectionVisibilityFocusContext>({
+    configurationNodeID: null,
+    dragging: false,
+    panning: false,
+    wheelPanning: false,
+  });
+  focusContextRef.current.configurationNodeID = configurationNode;
+  focusContextRef.current.dragging = dragging;
   const [editing, setEditing] = useState<TextEditingSession | null>(null);
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
   const [onboardingFocusNodeID, setOnboardingFocusNodeID] = useState<string | null>(null);
@@ -720,26 +731,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const clearSelectedEdges = useCallback(() => canvasStore.getState().clearSelectedEdges(), []);
   const connectionVisibility = useCanvasConnectionVisibility({
     projectID,
+    canvas,
     onClearSelectedEdges: clearSelectedEdges,
+    focusContextRef,
+    getExpandedVersionNodeID,
   });
-  const isEdgeInteractiveRef = useRef(connectionVisibility.isEdgeInteractive);
-  isEdgeInteractiveRef.current = connectionVisibility.isEdgeInteractive;
-
-  useEffect(() => {
-    if (menu?.kind !== "edge") return;
-    const edgeID = menu.edgeID;
-    const checkEdgeAvailable = () => {
-      const edge = canvasStore.getState().edges.find((candidate) => candidate.id === edgeID);
-      if (!edge || !isEdgeInteractiveRef.current(edge)) setMenu(null);
-    };
-    checkEdgeAvailable();
-    const unsubscribeCanvas = canvasStore.subscribe(checkEdgeAvailable);
-    const unsubscribeVisibility = connectionVisibility.context.store.subscribe(checkEdgeAvailable);
-    return () => {
-      unsubscribeCanvas();
-      unsubscribeVisibility();
-    };
-  }, [connectionVisibility.context.store, menu]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1211,6 +1207,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           edges={edges}
           highlightedReferenceEdge={highlightedReferenceEdge}
           isEdgeInteractive={connectionVisibility.isEdgeInteractive}
+          getFocusedNodeIDs={connectionVisibility.getFocusedNodeIDs}
+          dragging={dragging}
+          focusContextRef={focusContextRef}
           viewport={viewport}
           flow={flow}
           canvas={canvas}

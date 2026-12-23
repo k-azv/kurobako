@@ -54,7 +54,25 @@ export interface HoverSuppressionState {
 }
 
 export function isHoverEnabled(state: HoverSuppressionState): boolean {
-  return !state.dragging && !state.panning && !state.wheelPanning && !state.activeDrag;
+  return (
+    !state.dragging &&
+    !state.panning &&
+    !state.wheelPanning &&
+    (!state.activeDrag || state.activeDrag.size === 0)
+  );
+}
+
+export interface FocusedNodeContext extends HoverSuppressionState, FocusedNodeSources {}
+
+export function resolveFocusedNodeIDs(context: FocusedNodeContext): ReadonlySet<string> {
+  return collectFocusedNodeIDs({
+    selectedNodeIDs: context.selectedNodeIDs,
+    configurationNodeID: context.configurationNodeID,
+    expandedVersionNodeID: context.expandedVersionNodeID,
+    focusedNodeID: context.focusedNodeID,
+    hoveredNodeID: context.hoveredNodeID,
+    hoverEnabled: isHoverEnabled(context),
+  });
 }
 
 type VisibilityEdge = Pick<Edge, "source" | "target"> & { readonly selected?: boolean };
