@@ -133,14 +133,31 @@ type nodeContentCommand struct {
 
 func (nodeContentCommand) kind() string { return KindNodeContent }
 func (cmd nodeContentCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	_, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, cmd.restore)
+	after, before, err := service.nodes.RestoreNodeContentCaptured(ctx, cmd.nodeID, cmd.restore)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
 		return applyOutcome{applied: false, noticeCode: NoticeContentChangedSkipped, targetNodeID: cmd.nodeID}, nil
 	}
 	if err != nil {
 		return applyOutcome{}, err
 	}
-	return applyOutcome{applied: true, targetNodeID: cmd.nodeID}, nil
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.nodeID,
+		inverse: nodeContentCommand{
+			nodeID:  cmd.nodeID,
+			restore: nodeContentRestoreFromSnapshots(before, after),
+		},
+	}, nil
+}
+
+func (cmd nodeContentCommand) rebindTextAsset(rebind textAssetRebind) command {
+	if cmd.nodeID != rebind.nodeID ||
+		cmd.restore.ExpectedAssetID != rebind.oldAssetID ||
+		cmd.restore.ExpectedSelectedVersionID != "" {
+		return cmd
+	}
+	cmd.restore.ExpectedAssetID = rebind.newAssetID
+	return cmd
 }
 
 type textBodyCommand struct {
@@ -150,14 +167,44 @@ type textBodyCommand struct {
 
 func (textBodyCommand) kind() string { return KindTextBody }
 func (cmd textBodyCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	_, err := service.nodes.RestoreTextNodeBody(ctx, cmd.nodeID, cmd.restore)
+	after, before, cowForked, err := service.nodes.RestoreTextNodeBodyCaptured(ctx, cmd.nodeID, cmd.restore)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
 		return applyOutcome{applied: false, noticeCode: NoticeTextChangedSkipped, targetNodeID: cmd.nodeID}, nil
 	}
 	if err != nil {
 		return applyOutcome{}, err
 	}
-	return applyOutcome{applied: true, targetNodeID: cmd.nodeID}, nil
+	inverseRestore := textBodyRestoreFromSnapshots(before, after)
+	outcome := applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.nodeID,
+		inverse: textBodyCommand{
+			nodeID:  cmd.nodeID,
+			restore: inverseRestore,
+		},
+	}
+	if cowForked {
+		inverseRestore.PrevAssetID = after.CurrentAssetID
+		inverseRestore.ExpectedAssetID = after.CurrentAssetID
+		outcome.inverse = textBodyCommand{nodeID: cmd.nodeID, restore: inverseRestore}
+		outcome.textAssetRebind = &textAssetRebind{
+			nodeID:     cmd.nodeID,
+			oldAssetID: before.AssetID,
+			newAssetID: after.CurrentAssetID,
+		}
+	}
+	return outcome, nil
+}
+
+func (cmd textBodyCommand) rebindTextAsset(rebind textAssetRebind) command {
+	if cmd.nodeID != rebind.nodeID || cmd.restore.ExpectedAssetID != rebind.oldAssetID {
+		return cmd
+	}
+	if cmd.restore.PrevAssetID == rebind.oldAssetID {
+		cmd.restore.PrevAssetID = rebind.newAssetID
+	}
+	cmd.restore.ExpectedAssetID = rebind.newAssetID
+	return cmd
 }
 
 type editConfigCommand struct {
@@ -229,6 +276,16 @@ func (cmd selectVersionCommand) apply(ctx context.Context, service *Service) (ap
 		}, nil
 	}
 	return applyOutcome{applied: true, targetNodeID: cmd.nodeID, opensConfig: cmd.withConfig}, nil
+}
+
+func (cmd selectVersionCommand) rebindTextAsset(rebind textAssetRebind) command {
+	if cmd.nodeID != rebind.nodeID ||
+		cmd.restore.ExpectedAssetID != rebind.oldAssetID ||
+		cmd.restore.ExpectedSelectedVersionID != "" {
+		return cmd
+	}
+	cmd.restore.ExpectedAssetID = rebind.newAssetID
+	return cmd
 }
 
 type renameNodeCommand struct {
@@ -623,17 +680,8 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 			return false
 		}
 		_, pushed := service.pushOnStack(projectID, stack, epoch, textBodyCommand{
-			nodeID: nodeID,
-			restore: node.TextBodyRestore{
-				PrevAssetID:               before.AssetID,
-				PrevSelectedVersionID:     before.SelectedVersionID,
-				PrevTypeLocked:            before.TypeLocked,
-				PrevTextBody:              before.TextBody,
-				CheckExpectedCurrent:      true,
-				ExpectedAssetID:           after.CurrentAssetID,
-				ExpectedSelectedVersionID: after.SelectedVersionID,
-				ExpectedTextBody:          after.TextBody,
-			},
+			nodeID:  nodeID,
+			restore: textBodyRestoreFromSnapshots(before, after),
 		})
 		return pushed
 	}); err != nil {
@@ -681,20 +729,42 @@ func (service *Service) recordContentChange(
 		return false
 	}
 	_, pushed := service.pushOnStack(projectID, stack, epoch, nodeContentCommand{
-		nodeID: before.NodeID,
-		restore: node.NodeContentRestore{
-			AssetID:                   before.AssetID,
-			SelectedVersionID:         before.SelectedVersionID,
-			TypeLocked:                before.TypeLocked,
-			RestoreName:               nameChanged,
-			Name:                      before.Name,
-			NameIsAuto:                before.NameIsAuto,
-			CheckExpectedCurrent:      true,
-			ExpectedAssetID:           after.CurrentAssetID,
-			ExpectedSelectedVersionID: after.SelectedVersionID,
-		},
+		nodeID:  before.NodeID,
+		restore: nodeContentRestoreFromSnapshots(before, after),
 	})
 	return pushed
+}
+
+func nodeContentRestoreFromSnapshots(before node.NodeContentSnapshot, after node.Node) node.NodeContentRestore {
+	restore := node.NodeContentRestore{
+		AssetID:                   before.AssetID,
+		SelectedVersionID:         before.SelectedVersionID,
+		TypeLocked:                before.TypeLocked,
+		RestoreName:               before.Name != after.Name || before.NameIsAuto != after.NameIsAuto,
+		Name:                      before.Name,
+		NameIsAuto:                before.NameIsAuto,
+		CheckExpectedCurrent:      true,
+		ExpectedAssetID:           after.CurrentAssetID,
+		ExpectedSelectedVersionID: after.SelectedVersionID,
+	}
+	if after.Type == "text" {
+		restore.CheckExpectedTextBody = true
+		restore.ExpectedTextBody = after.TextBody
+	}
+	return restore
+}
+
+func textBodyRestoreFromSnapshots(before node.NodeContentSnapshot, after node.Node) node.TextBodyRestore {
+	return node.TextBodyRestore{
+		PrevAssetID:               before.AssetID,
+		PrevSelectedVersionID:     before.SelectedVersionID,
+		PrevTypeLocked:            before.TypeLocked,
+		PrevTextBody:              before.TextBody,
+		CheckExpectedCurrent:      true,
+		ExpectedAssetID:           after.CurrentAssetID,
+		ExpectedSelectedVersionID: after.SelectedVersionID,
+		ExpectedTextBody:          after.TextBody,
+	}
 }
 
 // WithProjectExecLock 在 Level 0 项目串行锁内执行 commit；成功时在释放锁前仅对实际覆盖既有非空正文的生成登记一次 TextBodyRestore
@@ -759,17 +829,8 @@ func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string)
 			return false
 		}
 		_, pushed := service.pushOnStack(projectID, stack, epoch, textBodyCommand{
-			nodeID: id,
-			restore: node.TextBodyRestore{
-				PrevAssetID:               before.AssetID,
-				PrevSelectedVersionID:     before.SelectedVersionID,
-				PrevTypeLocked:            before.TypeLocked,
-				PrevTextBody:              before.TextBody,
-				CheckExpectedCurrent:      true,
-				ExpectedAssetID:           after.CurrentAssetID,
-				ExpectedSelectedVersionID: after.SelectedVersionID,
-				ExpectedTextBody:          after.TextBody,
-			},
+			nodeID:  id,
+			restore: textBodyRestoreFromSnapshots(before, after),
 		})
 		return pushed
 	}); err != nil {
