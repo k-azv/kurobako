@@ -1,5 +1,6 @@
 import { act } from "react";
 import { describe, expect, test } from "bun:test";
+import { ReactFlowProvider } from "@xyflow/react";
 import type {
   BatchExportCandidates,
   BatchExportProgress,
@@ -9,6 +10,8 @@ import type {
 } from "@/mygo";
 import { BatchExportDialog } from "@/features/canvas/BatchExportDialog";
 import { createTextSaver, type CanvasTextSaver } from "@/features/canvas/canvasStore";
+import { TextDocumentContext } from "@/features/canvas/contexts";
+import { TextNode } from "@/features/canvas/nodes/TextNode";
 import { SerialQueue } from "@/lib/asyncQueue";
 import {
   batchExportTestProject as project,
@@ -73,6 +76,8 @@ function makeWorkspaceNodes(): CanvasNode[] {
 function makeFakeTextSaver(overrides: Partial<CanvasTextSaver> = {}): CanvasTextSaver {
   return {
     getTextBody: () => undefined,
+    getReadableTextBody: () => undefined,
+    setLoadedTextBody: () => {},
     setTextBodySnapshot: (_id, body) => body,
     stageText: () => {},
     flushText: () => {},
@@ -428,6 +433,7 @@ describe("BatchExportDialog and toolbar flow", () => {
     expect(resultText).toContain("跳过重复 1 项");
     expect(resultText).toContain("/exports/final");
     expect(resultText).toContain("重复图 A (2).png");
+    expect(view.queryTestID("batch-export-back")).not.toBeNull();
 
     openDirError = new Error('kurobako_err:{"code":"export_directory_missing"}');
     await click(view.byTestID("batch-export-open-folder"));
@@ -440,7 +446,16 @@ describe("BatchExportDialog and toolbar flow", () => {
     await waitFor(() => view.queryRole("alert") === null, "alert cleared");
     expect(openedDirs).toEqual(["/exports/final", "/exports/final"]);
 
-    await click(view.byTestID("batch-export-done"));
+    // 全部成功态点击「返回清单」可回到选单继续补导（保留未失效勾选并刷新候选）
+    await click(view.byTestID("batch-export-back"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-list")), "back to list after success");
+    expect(view.byTestID("batch-export-check-node-video-gen").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    const cancelBtn = Array.from(
+      view.byTestID("batch-export-dialog").querySelectorAll("button"),
+    ).find((btn) => btn.textContent?.trim() === "取消")!;
+    await click(cancelBtn);
     await waitFor(() => view.queryTestID("batch-export-dialog") === null, "dialog closed");
     expect(view.queryTestID("canvas-notice")).toBeNull();
   });
@@ -629,6 +644,247 @@ describe("BatchExportDialog and toolbar flow", () => {
       "false",
     );
     expect(blankView.byTestID<HTMLButtonElement>("batch-export-submit").disabled).toBe(true);
+  });
+
+  test("lazy-loaded blank text nodes disable selection export, refresh on remote update, and clear on unmount", async () => {
+    const origObserver = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      constructor(private readonly cb: IntersectionObserverCallback) {}
+      observe() {
+        this.cb(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+
+    const textBodies: Record<string, string> = {
+      "blank-a": "   \n\u3000",
+      "blank-b": "   ",
+    };
+    const fetchedIDs: string[] = [];
+    let pendingBlankA: PromiseWithResolvers<CanvasNode["node"]> | null = null;
+    let currentNodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: {
+          id: "blank-a",
+          project_id: project.id,
+          name: "空剧本 A",
+          type: "text",
+          current_asset_id: "asset-blank-a",
+        },
+        x: 60,
+        y: 20,
+      }),
+      makeCanvasNode({
+        node: {
+          id: "blank-b",
+          project_id: project.id,
+          name: "空剧本 B",
+          type: "text",
+          current_asset_id: "asset-blank-b",
+        },
+        x: 340,
+        y: 20,
+      }),
+    ];
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: currentNodes,
+      handle: async (method, args) => {
+        if (method === "Projects.GetCanvas") {
+          return { project, nodes: currentNodes };
+        }
+        if (method === "Nodes.GetNode") {
+          const id = String(args[0]);
+          fetchedIDs.push(id);
+          if (id === "blank-a" && pendingBlankA) {
+            return pendingBlankA.promise;
+          }
+          const match = currentNodes.find((item) => item.node.id === id)!.node;
+          return { ...match, text_body: textBodies[id] ?? "" };
+        }
+        return undefined;
+      },
+    });
+
+    try {
+      const view = await mountWorkspace({ mygo: backend.mygo, project });
+      await waitFor(
+        () => fetchedIDs.includes("blank-a") && fetchedIDs.includes("blank-b"),
+        "both text nodes lazy-loaded",
+      );
+      await flushMicrotasks(4);
+
+      const clickCard = async (id: string, shiftKey = false) => {
+        const card = document.querySelector<HTMLElement>(`[data-canvas-main-card="${id}"]`)!;
+        if (shiftKey) {
+          await act(async () => {
+            window.dispatchEvent(
+              new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Shift" }),
+            );
+          });
+        }
+        await act(async () => {
+          card.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, shiftKey }),
+          );
+        });
+        if (shiftKey) {
+          await act(async () => {
+            window.dispatchEvent(
+              new KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: "Shift" }),
+            );
+          });
+        }
+        await flushMicrotasks();
+      };
+      const openSelectionMenu = async () => {
+        await act(async () => {
+          document.querySelector<HTMLElement>('[data-canvas-main-card="blank-a"]')!.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              button: 2,
+              clientX: 100,
+              clientY: 60,
+            }),
+          );
+        });
+        await waitFor(
+          () => Boolean(view.queryTestID("selection-context-export")),
+          "selection export menu item",
+        );
+      };
+
+      await clickCard("blank-a");
+      await clickCard("blank-b", true);
+      await waitFor(
+        () => document.querySelectorAll(".react-flow__node.selected").length === 2,
+        "two text nodes selected",
+      );
+
+      await openSelectionMenu();
+      expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(true);
+      await pressKey(view.byTestID("selection-context-menu"), "Escape");
+      await waitFor(() => view.queryTestID("selection-context-menu") === null, "menu closed");
+
+      // 远端更新将 blank-a 改为非空正文：invalidateCleanTextBody 清掉旧空白缓存，TextNode 重读后启用导出
+      textBodies["blank-a"] = "远端新正文";
+      fetchedIDs.length = 0;
+      await act(async () => {
+        backend.emit("resourceChanged", {
+          resource: "node",
+          kind: "updated",
+          id: "blank-a",
+          revision: 2,
+        });
+      });
+      await waitFor(() => fetchedIDs.includes("blank-a"), "blank-a refetched");
+      await waitFor(
+        () =>
+          document
+            .querySelector('[data-canvas-main-card="blank-a"]')
+            ?.textContent?.includes("远端新正文") ?? false,
+        "blank-a displays refreshed body",
+      );
+      await openSelectionMenu();
+      expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(false);
+      await pressKey(view.byTestID("selection-context-menu"), "Escape");
+      await waitFor(() => view.queryTestID("selection-context-menu") === null, "menu closed 2");
+
+      // 远端更新改回空白后再次禁用；随后进入挂起更新期间应清理旧空白缓存而非沿用陈旧结果
+      textBodies["blank-a"] = "   ";
+      fetchedIDs.length = 0;
+      await act(async () => {
+        backend.emit("resourceChanged", {
+          resource: "node",
+          kind: "updated",
+          id: "blank-a",
+          revision: 3,
+        });
+      });
+      await waitFor(() => fetchedIDs.includes("blank-a"), "blank-a refetched blank");
+      await waitFor(
+        () =>
+          !(
+            document
+              .querySelector('[data-canvas-main-card="blank-a"]')
+              ?.textContent?.includes("远端新正文") ?? false
+          ),
+        "blank-a cleared",
+      );
+      await openSelectionMenu();
+      expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(true);
+      await pressKey(view.byTestID("selection-context-menu"), "Escape");
+      await waitFor(() => view.queryTestID("selection-context-menu") === null, "menu closed 3");
+
+      pendingBlankA = Promise.withResolvers<CanvasNode["node"]>();
+      await act(async () => {
+        backend.emit("resourceChanged", {
+          resource: "node",
+          kind: "updated",
+          id: "blank-a",
+          revision: 4,
+        });
+      });
+      await flushMicrotasks(4);
+      // 移除 blank-a 时清理缓存，不残留旧条目；若未移除则在拉取完成前已清掉旧空白缓存
+      await openSelectionMenu();
+      expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(false);
+      pendingBlankA.resolve({
+        ...currentNodes[0]!.node,
+        text_body: "最终正文",
+      });
+      pendingBlankA = null;
+      await flushMicrotasks(2);
+      await view.unmount();
+
+      // 验证 TextNode 卸载时会清除已上报的懒加载正文缓存
+      const reported: Array<[string, string | undefined]> = [];
+      const standaloneBackend = createWorkspaceBackend({
+        project,
+        handle: async (method, args) => {
+          if (method === "Nodes.GetNode" && args[0] === "txt-unmount") {
+            return { ...currentNodes[0]!.node, id: "txt-unmount", text_body: "   " };
+          }
+          return undefined;
+        },
+      });
+      Object.assign(globalThis, { mygo: standaloneBackend.mygo });
+      try {
+        const nodeView = await render(
+          <ReactFlowProvider>
+            <TextDocumentContext
+              value={{
+                body: () => undefined,
+                change: () => {},
+                flush: () => {},
+                revision: () => 0,
+                reportLoadedBody: (id, body) => reported.push([id, body]),
+              }}
+            >
+              <TextNode id="txt-unmount" data={{ name: "待卸载", currentAssetID: "asset-u" }} />
+            </TextDocumentContext>
+          </ReactFlowProvider>,
+        );
+        await waitFor(
+          () => reported.some(([id, body]) => id === "txt-unmount" && body === "   "),
+          "reported loaded blank body",
+        );
+        await nodeView.unmount();
+        expect(reported.at(-1)).toEqual(["txt-unmount", undefined]);
+      } finally {
+        Reflect.deleteProperty(globalThis, "mygo");
+      }
+    } finally {
+      globalThis.IntersectionObserver = origObserver;
+    }
   });
 
   test("does not invoke position saver or entity writers when using textSaver flush directly", async () => {

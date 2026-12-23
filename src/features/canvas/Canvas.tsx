@@ -846,6 +846,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       change: (id: string, body: string) => textSaver.stageText(id, body),
       flush: (id: string) => textSaver.flushText(id),
       revision: (id: string) => textRevisions[id] ?? 0,
+      reportLoadedBody: (id: string, body: string | undefined) =>
+        textSaver.setLoadedTextBody(id, body),
     }),
     [textRevisions, textSaver],
   );
@@ -949,7 +951,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     nodesRef,
     setMenu,
     isEdgeInteractive: connectionVisibility.isEdgeInteractive,
-    getTextBody: textSaver.getTextBody,
+    getTextBody: textSaver.getReadableTextBody,
   });
   const nodeNaming = useCanvasNodeNaming({
     canvas,

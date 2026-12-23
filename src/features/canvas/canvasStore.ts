@@ -836,6 +836,8 @@ export type DragSession = {
 
 export interface CanvasTextSaver {
   getTextBody: (nodeID: string) => string | undefined;
+  getReadableTextBody: (nodeID: string) => string | undefined;
+  setLoadedTextBody: (nodeID: string, body: string | undefined) => void;
   setTextBodySnapshot: (nodeID: string, body: string) => string;
   stageText: (nodeID: string, body: string) => void;
   flushText: (nodeID: string) => void;
@@ -858,6 +860,8 @@ export function createTextSaver(options: {
   const { queue, isTaskLocked, onError, clearErrorIfCurrent, onRevisionChange } = options;
   const bodies = new Map<string, string>();
   const savedBodies = new Map<string, string>();
+  // 只读卡片懒加载缓存：独立于 bodies，避免覆盖流式正文或触发 onRevisionChange 误关长度提示
+  const loadedBodies = new Map<string, string>();
   const timers = new Map<string, number>();
   const inFlight = new Map<string, { targetBody: string; promise: Promise<void> }>();
   let lastErrorMessage = "";
@@ -935,6 +939,14 @@ export function createTextSaver(options: {
 
   return {
     getTextBody: (nodeID) => bodies.get(nodeID),
+    getReadableTextBody: (nodeID) => bodies.get(nodeID) ?? loadedBodies.get(nodeID),
+    setLoadedTextBody: (nodeID, body) => {
+      if (body === undefined) {
+        loadedBodies.delete(nodeID);
+        return;
+      }
+      loadedBodies.set(nodeID, body);
+    },
     setTextBodySnapshot: (nodeID, body) => {
       // 保留本地尚未落盘（如上次保存失败或在途）的正文，仅在干净状态下用服务端快照初始化
       if (hasUnsavedLocalText(nodeID)) {
@@ -963,6 +975,7 @@ export function createTextSaver(options: {
       await flushOne(nodeID);
     },
     invalidateCleanTextBody: (nodeID) => {
+      loadedBodies.delete(nodeID);
       if (!bodies.has(nodeID)) return;
       if (hasUnsavedLocalText(nodeID)) return;
       bodies.delete(nodeID);
@@ -971,6 +984,7 @@ export function createTextSaver(options: {
     },
     discardTextState: (nodeID) => {
       clearTimer(nodeID);
+      loadedBodies.delete(nodeID);
       bodies.delete(nodeID);
       savedBodies.delete(nodeID);
     },

@@ -26,6 +26,7 @@ export const TextDocumentContext = createContext<{
   change: (nodeID: string, body: string) => void;
   flush: (nodeID: string) => void;
   revision: (nodeID: string) => number;
+  reportLoadedBody?: (nodeID: string, body: string | undefined) => void;
 }>({
   body: () => undefined,
   change: () => {},

@@ -34,6 +34,8 @@ export function TextNode({
   const editing = useContext(EditingTextContext);
   const holder = useRef<HTMLDivElement>(null);
   const readRequest = useRef(0);
+  const reportLoadedBodyRef = useRef(documents.reportLoadedBody);
+  reportLoadedBodyRef.current = documents.reportLoadedBody;
   const [entered, setEntered] = useState(false);
   const [remoteBody, setRemoteBody] = useState("");
   const [readError, setReadError] = useState("");
@@ -47,10 +49,15 @@ export function TextNode({
       .then((nodeRecord) => {
         if (readRequest.current !== request) return;
         setRemoteBody(nodeRecord.text_body);
+        reportLoadedBodyRef.current?.(id, nodeRecord.text_body);
         setReadError("");
       })
       .catch((cause) => {
-        if (readRequest.current !== request || isMissingNode(cause)) return;
+        if (readRequest.current !== request) return;
+        if (isMissingNode(cause)) {
+          reportLoadedBodyRef.current?.(id, undefined);
+          return;
+        }
         setReadError(errorMessage(cause));
       });
   }, [id]);
@@ -58,6 +65,7 @@ export function TextNode({
   useEffect(
     () => () => {
       readRequest.current += 1;
+      reportLoadedBodyRef.current?.(id, undefined);
     },
     [id],
   );
