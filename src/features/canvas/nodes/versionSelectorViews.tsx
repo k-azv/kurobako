@@ -12,7 +12,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import type { NodeVersion } from "@/api/client";
+import type { NodeVersion, NodeVersionPreview } from "@/api/client";
 import {
   Check,
   ChevronRight,
@@ -442,11 +442,12 @@ function AudioVersionTrackFrame({
 interface VersionStackTriggerProps {
   nodeID: string;
   kind: VersionKind;
-  versions: NodeVersion[];
+  versions: readonly NodeVersionPreview[];
   hiddenVisual: boolean;
   hoverSuppressed: boolean;
   onClick: (buttonElement: HTMLButtonElement) => void;
   onPrefetch: () => void;
+  onFocusPrefetch: () => void;
   onPointerLeave: () => void;
 }
 
@@ -458,6 +459,7 @@ function VersionStackTrigger({
   hoverSuppressed,
   onClick,
   onPrefetch,
+  onFocusPrefetch,
   onPointerLeave,
 }: VersionStackTriggerProps): ReactElement {
   const { messages } = useLocale();
@@ -477,7 +479,7 @@ function VersionStackTrigger({
       aria-expanded="false"
       onPointerEnter={onPrefetch}
       onPointerLeave={onPointerLeave}
-      onFocus={onPrefetch}
+      onFocus={onFocusPrefetch}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
@@ -670,6 +672,7 @@ interface VersionStackSharedProps {
   ) => void;
   toggle: () => void;
   prefetchVersions: () => void;
+  prefetchOnFocus: () => void;
   retryLoad: () => void;
   dialog: React.JSX.Element | null;
   menu: React.JSX.Element | null;
@@ -679,6 +682,7 @@ interface VersionStackSharedProps {
 interface RenderFloatingVersionStackProps extends VersionStackSharedProps {
   strip: RefObject<HTMLDivElement | null>;
   orderedVersions: NodeVersion[];
+  versionPreviews?: NodeVersionPreview[];
   kind: VersionKind;
 }
 
@@ -756,6 +760,7 @@ export function FloatingVersionStack({
   nodeID,
   strip,
   orderedVersions,
+  versionPreviews,
   kind,
   selectedVersionID,
   taskLocked,
@@ -772,6 +777,7 @@ export function FloatingVersionStack({
   openVersionMenuFromKeyboard,
   toggle,
   prefetchVersions,
+  prefetchOnFocus,
   retryLoad,
   dialog,
   menu,
@@ -788,6 +794,8 @@ export function FloatingVersionStack({
     toggle,
   });
   const hideRealStrip = transition.transitioning && expanded;
+  const stackVersions: readonly NodeVersionPreview[] =
+    versionPreviews !== undefined ? versionPreviews : orderedVersions;
   return (
     <div
       ref={root}
@@ -872,11 +880,12 @@ export function FloatingVersionStack({
         <VersionStackTrigger
           nodeID={nodeID}
           kind={kind}
-          versions={orderedVersions}
+          versions={stackVersions}
           hiddenVisual={transition.transitioning && !expanded}
           hoverSuppressed={transition.hoverSuppressed}
           onClick={transition.expand}
           onPrefetch={prefetchVersions}
+          onFocusPrefetch={prefetchOnFocus}
           onPointerLeave={transition.clearHoverSuppression}
         />
       )}
@@ -914,7 +923,7 @@ function AudioVersionDrawer({
   retryLoad,
 }: Omit<
   RenderAudioVersionStackProps,
-  "root" | "expanded" | "prefetchVersions" | "dialog" | "menu" | "deleteDialog"
+  "root" | "expanded" | "prefetchVersions" | "prefetchOnFocus" | "dialog" | "menu" | "deleteDialog"
 >): ReactElement {
   const { messages } = useLocale();
   const listRef = useRef<HTMLDivElement>(null);
@@ -1019,6 +1028,7 @@ function AudioVersionStack({
   root,
   expanded,
   prefetchVersions,
+  prefetchOnFocus,
   dialog,
   menu,
   deleteDialog,
@@ -1081,7 +1091,7 @@ function AudioVersionStack({
           aria-label={messages.nodeCardVersionHistoryAriaLabel()}
           aria-expanded="false"
           onPointerEnter={prefetchVersions}
-          onFocus={prefetchVersions}
+          onFocus={prefetchOnFocus}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();

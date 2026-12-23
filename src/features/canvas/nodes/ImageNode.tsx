@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ImageIcon } from "@/components/ui/icons";
-import type { MediaPreview, TaskSummary } from "@/api/client";
+import type { MediaPreview, NodeVersionPreview, TaskSummary } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { VersionSelector } from "./VersionSelector";
@@ -19,6 +19,7 @@ export function ImageNode({
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
+    versionPreviews?: NodeVersionPreview[];
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -44,6 +45,7 @@ export function ImageNode({
         kind="image"
         versionCount={data.versionCount}
         selectedVersionID={data.selectedVersionID}
+        versionPreviews={data.versionPreviews}
         taskLocked={Boolean(data.taskLocked)}
       />
     </NodeFrame>

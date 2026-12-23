@@ -1,6 +1,6 @@
 import { useCallback, useContext, useLayoutEffect, useRef } from "react";
 import { Pause, Play } from "@/components/ui/icons";
-import type { MediaPreview, TaskSummary } from "@/api/client";
+import type { MediaPreview, NodeVersionPreview, TaskSummary } from "@/api/client";
 import { VersionSelectorContext } from "@/features/canvas/contexts";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -23,6 +23,7 @@ export function VideoNode({
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
+    versionPreviews?: NodeVersionPreview[];
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -48,6 +49,7 @@ export function VideoNode({
           kind="video"
           versionCount={data.versionCount}
           selectedVersionID={data.selectedVersionID}
+          versionPreviews={data.versionPreviews}
           taskLocked={Boolean(data.taskLocked)}
         />
       </NodeFrame>
@@ -71,6 +73,7 @@ function VideoPlayer({
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
+    versionPreviews?: NodeVersionPreview[];
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -190,6 +193,7 @@ function VideoPlayer({
           kind="video"
           versionCount={data.versionCount}
           selectedVersionID={data.selectedVersionID}
+          versionPreviews={data.versionPreviews}
           taskLocked={Boolean(data.taskLocked)}
         />
       ) : null}

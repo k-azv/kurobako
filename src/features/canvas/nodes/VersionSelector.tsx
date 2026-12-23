@@ -15,7 +15,7 @@ import {
   useState,
 } from "react";
 import { useStore } from "zustand";
-import { api, type NodeVersion } from "@/api/client";
+import { api, type NodeVersion, type NodeVersionPreview } from "@/api/client";
 import { VersionDeleteDialog, VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
 import type {
   VersionApplyOutcome,
@@ -184,11 +184,32 @@ function findVersionFocusTarget(root: HTMLElement | null, versionID: string): HT
   return item ? focusTargetFor(item) : root;
 }
 
+interface LoadedVersionsCache {
+  readonly nodeID: string;
+  readonly key: string;
+  readonly items: NodeVersion[];
+}
+
+function buildVersionPreviewSignature(previews: readonly NodeVersionPreview[] | undefined): string {
+  if (previews === undefined) return "unset";
+  return previews
+    .map((item) =>
+      [
+        item.id,
+        String(item.version_number),
+        item.media?.media_url ?? "",
+        item.media?.thumbnail_url ?? "",
+      ].join("\x1f"),
+    )
+    .join("\x1e");
+}
+
 interface VersionSelectorProps {
   nodeID: string;
   kind: VersionKind;
   versionCount: number;
   selectedVersionID: string;
+  versionPreviews?: NodeVersionPreview[];
   taskLocked: boolean;
   placement?: "inline" | "audio";
 }
@@ -198,6 +219,7 @@ export function VersionSelector({
   kind,
   versionCount,
   selectedVersionID,
+  versionPreviews,
   taskLocked,
   placement = "inline",
 }: VersionSelectorProps): ReactElement | null {
@@ -205,10 +227,10 @@ export function VersionSelector({
   const ctx = useContext(VersionSelectorContext);
   const multiSelected = useContext(MultiSelectionContext)?.has(nodeID) ?? false;
   const expanded = useStore(ctx.expandedStore, (state) => state.expandedNodeID === nodeID);
-  const [prefetched, setPrefetched] = useState(false);
+  const [prefetchedKey, setPrefetchedKey] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
-  const [versions, setVersions] = useState<NodeVersion[]>([]);
+  const [loadedVersions, setLoadedVersions] = useState<LoadedVersionsCache | null>(null);
   const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(null);
   const [pendingDelete, setPendingDelete] = useState<NodeVersion | null>(null);
   const [applyingVersionID, setApplyingVersionID] = useState<string | null>(null);
@@ -219,6 +241,7 @@ export function VersionSelector({
   const drawer = useRef<HTMLDivElement>(null);
   const switchTimer = useRef<number | null>(null);
   const flashEpochRef = useRef(0);
+  const listRequestSeqRef = useRef(0);
   const inFlightSeqRef = useRef(0);
   const inFlightApplyRef = useRef<{ nodeID: string; seq: number } | null>(null);
   const appliedTimerRef = useRef<number | null>(null);
@@ -226,19 +249,50 @@ export function VersionSelector({
   const prevExpandedRef = useRef(expanded);
   const focusInsideRef = useRef(false);
   const restoreTriggerFocusRef = useRef(false);
+  const suppressFocusPrefetchRef = useRef(false);
   const onVersionListChangeRef = useRef(ctx.onVersionListChange);
+
+  const previewSignature = useMemo(
+    () => buildVersionPreviewSignature(versionPreviews),
+    [versionPreviews],
+  );
+  const versionKey = `${nodeID}\0${versionCount}\0${selectedVersionID}\0${previewSignature}`;
+  const currentNodeIDRef = useRef(nodeID);
+  const versionKeyRef = useRef(versionKey);
+
+  useLayoutEffect(() => {
+    currentNodeIDRef.current = nodeID;
+    versionKeyRef.current = versionKey;
+  }, [nodeID, versionKey]);
 
   useEffect(() => {
     onVersionListChangeRef.current = ctx.onVersionListChange;
   }, [ctx.onVersionListChange]);
 
   // 延迟到悬停/聚焦预取或实际展开后再请求版本列表，避免画布挂载时并发拉取全部多版本节点
-  const shouldLoad = versionCount >= 2 && (expanded || prefetched);
-  const prefetchVersions = useCallback(() => setPrefetched(true), []);
+  const isPrefetched = prefetchedKey === versionKey;
+  const shouldLoad = versionCount >= 2 && (expanded || isPrefetched);
+  const prefetchVersions = useCallback(() => setPrefetchedKey(versionKey), [versionKey]);
+  const prefetchOnFocus = useCallback(() => {
+    if (suppressFocusPrefetchRef.current) return;
+    prefetchVersions();
+  }, [prefetchVersions]);
   const retryLoad = useCallback(() => {
     setLoadError("");
     setReloadToken((count) => count + 1);
   }, []);
+
+  const isFresh =
+    loadedVersions !== null &&
+    loadedVersions.nodeID === nodeID &&
+    loadedVersions.key === versionKey;
+  // 仅上一帧处于展开态时保留旧完整列表，保障展开刷新无闪烁及刷新期收起过渡捕获快照；折叠态过期后直开显示加载占位
+  const keepStaleForTransition =
+    loadedVersions !== null && loadedVersions.nodeID === nodeID && prevExpandedRef.current;
+  const versions = useMemo(
+    () => (isFresh || keepStaleForTransition ? loadedVersions.items : []),
+    [isFresh, keepStaleForTransition, loadedVersions],
+  );
 
   const clearAppliedTimer = useCallback(() => {
     if (appliedTimerRef.current === null) return;
@@ -257,6 +311,7 @@ export function VersionSelector({
     () => () => {
       clearVersionSwitchTimer(switchTimer);
       flashEpochRef.current += 1;
+      listRequestSeqRef.current += 1;
       inFlightSeqRef.current += 1;
       inFlightApplyRef.current = null;
       clearAppliedTimer();
@@ -319,9 +374,16 @@ export function VersionSelector({
     if (!shouldRestore || versionCount < 2) return;
     const active = document.activeElement;
     if (active && active !== document.body && active !== document.documentElement) return;
-    focusConnectedElement(
-      root.current?.querySelector<HTMLElement>(`[data-testid="version-trigger-${nodeID}"]`) ?? null,
-    );
+    // 收拢回焦会同步触发 onFocus，若不临时抑制会误启动后台 listNodeVersions 预取并破坏折叠态懒失效零重拉契约
+    suppressFocusPrefetchRef.current = true;
+    try {
+      focusConnectedElement(
+        root.current?.querySelector<HTMLElement>(`[data-testid="version-trigger-${nodeID}"]`) ??
+          null,
+      );
+    } finally {
+      suppressFocusPrefetchRef.current = false;
+    }
   }, [expanded, nodeID, versionCount]);
   useEffect(() => {
     if (!expanded || applyingVersionID !== null || taskLocked) return;
@@ -341,24 +403,35 @@ export function VersionSelector({
   }, [applyingVersionID, expanded, taskLocked]);
 
   useEffect(() => {
+    if (expanded) return;
+    setLoadedVersions((current) =>
+      current && (current.nodeID !== nodeID || current.key !== versionKey) ? null : current,
+    );
+    setPrefetchedKey((current) => (current !== null && current !== versionKey ? null : current));
+  }, [expanded, nodeID, versionKey]);
+
+  useEffect(() => {
     if (!shouldLoad) return;
     let active = true;
+    const requestNodeID = nodeID;
+    const requestKey = versionKey;
+    const requestSeq = ++listRequestSeqRef.current;
     setLoadError("");
     void api.nodes
-      .listNodeVersions(nodeID)
+      .listNodeVersions(requestNodeID)
       .then((next) => {
-        if (!active) return;
+        if (!active || listRequestSeqRef.current !== requestSeq) return;
         const ordered = [...next].sort((left, right) => left.version_number - right.version_number);
-        setVersions(ordered);
+        setLoadedVersions({ nodeID: requestNodeID, key: requestKey, items: ordered });
         setLoadError("");
-        setPrefetched(true);
+        setPrefetchedKey(requestKey);
         // 发布回调会随展开状态重建，不能把它的身份变化当成重读版本列表的信号
-        onVersionListChangeRef.current(nodeID, ordered);
+        onVersionListChangeRef.current(requestNodeID, ordered);
       })
       .catch((cause) => {
-        if (!active) return;
-        setVersions([]);
-        setPrefetched(false);
+        if (!active || listRequestSeqRef.current !== requestSeq) return;
+        setLoadedVersions(null);
+        setPrefetchedKey((current) => (current === requestKey ? null : current));
         setLoadError(
           translateLibraryError(cause, activeMessages().nodeCardVersionListLoadFailed()),
         );
@@ -366,7 +439,7 @@ export function VersionSelector({
     return () => {
       active = false;
     };
-  }, [nodeID, reloadToken, selectedVersionID, shouldLoad, versionCount]);
+  }, [nodeID, reloadToken, shouldLoad, versionKey]);
 
   useEffect(() => {
     if (!expanded || placement !== "inline") return;
@@ -590,11 +663,24 @@ export function VersionSelector({
     }
     const version = pendingDelete;
     const deletedIndex = versions.findIndex((item) => item.id === version.id);
-    const result = await ctx.onDeleteVersion(nodeID, version.id);
+    const requestNodeID = nodeID;
+    const seqBeforeDelete = listRequestSeqRef.current;
+    const result = await ctx.onDeleteVersion(requestNodeID, version.id);
     const remaining = [...result.remaining].sort(
       (left, right) => left.version_number - right.version_number,
     );
-    setVersions(remaining);
+    // 仅在删除等待期间没有更新的列表请求启动时写入存活列表，并递增序号丢弃删除前的迟到响应
+    if (
+      currentNodeIDRef.current === requestNodeID &&
+      listRequestSeqRef.current === seqBeforeDelete
+    ) {
+      listRequestSeqRef.current += 1;
+      setLoadedVersions((current) => ({
+        nodeID: requestNodeID,
+        key: current?.nodeID === requestNodeID ? current.key : versionKeyRef.current,
+        items: remaining,
+      }));
+    }
     setPendingDelete(null);
     if (result.collapsed || remaining.length < 2) {
       focusNodeMainCard();
@@ -664,6 +750,7 @@ export function VersionSelector({
     openVersionMenuFromKeyboard,
     toggle,
     prefetchVersions,
+    prefetchOnFocus,
     retryLoad,
     dialog,
     deleteDialog,
@@ -674,6 +761,12 @@ export function VersionSelector({
     return renderAudioVersionStack({ ...sharedProps, drawer, latestFirst });
   }
   return (
-    <FloatingVersionStack {...sharedProps} strip={strip} orderedVersions={versions} kind={kind} />
+    <FloatingVersionStack
+      {...sharedProps}
+      strip={strip}
+      orderedVersions={versions}
+      versionPreviews={versionPreviews}
+      kind={kind}
+    />
   );
 }
