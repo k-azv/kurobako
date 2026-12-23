@@ -60,7 +60,8 @@ export function createResourceEventHub(
         try {
           release();
         } catch {
-          // 旧测试运行时可能已卸载
+          // 宿主运行时切换（如测试替换 globalThis.mygo）时旧桥接可能已卸载，放任异常向上抛出会导致 subscribe 在注册新监听前中断
+          // 守卫测试：tests/canvasStore.test.ts、tests/queries.test.ts
         }
       }
       if (!unsubscribeSource) {
@@ -97,22 +98,23 @@ export function subscribeResourceChanges(listener: ResourceChangeListener): () =
   return defaultResourceEventHub.subscribe(listener);
 }
 
-export function createTextStreamEventHub(
-  source: TextStreamSource,
+function createSimpleEventHub<Event>(
+  label: string,
+  source: (listener: (event: Event) => void) => () => void,
   getSourceKey?: () => unknown,
-): TextStreamEventHub {
-  const listeners = new Map<symbol, TextStreamListener>();
+): { subscribe: (listener: (event: Event) => void) => () => void } {
+  const listeners = new Map<symbol, (event: Event) => void>();
   let unsubscribeSource: (() => void) | null = null;
   let sourceKey: unknown;
 
-  const dispatch = (event: TextStreamEvent): void => {
+  const dispatch = (event: Event): void => {
     for (const listener of Array.from(listeners.values())) {
       listener(event);
     }
   };
 
   return {
-    subscribe(listener: TextStreamListener): () => void {
+    subscribe(listener: (event: Event) => void): () => void {
       const nextSourceKey = getSourceKey?.();
       if (unsubscribeSource && getSourceKey && !Object.is(sourceKey, nextSourceKey)) {
         const release = unsubscribeSource;
@@ -120,14 +122,15 @@ export function createTextStreamEventHub(
         try {
           release();
         } catch {
-          // 旧测试运行时可能已卸载
+          // 宿主运行时切换（如测试替换 globalThis.mygo）时旧桥接可能已卸载，放任异常向上抛出会导致 subscribe 在注册新监听前中断
+          // 守卫测试：tests/textStream.test.tsx、tests/batchExportEvents.test.ts
         }
       }
       if (!unsubscribeSource) {
         sourceKey = nextSourceKey;
         unsubscribeSource = source(dispatch);
       }
-      const token = Symbol("text-stream-listener");
+      const token = Symbol(label);
       listeners.set(token, listener);
       let active = true;
       return () => {
@@ -143,6 +146,13 @@ export function createTextStreamEventHub(
       };
     },
   };
+}
+
+export function createTextStreamEventHub(
+  source: TextStreamSource,
+  getSourceKey?: () => unknown,
+): TextStreamEventHub {
+  return createSimpleEventHub("text-stream-listener", source, getSourceKey);
 }
 
 const defaultTextStreamEventHub = createTextStreamEventHub(
@@ -158,48 +168,7 @@ export function createBatchExportProgressHub(
   source: BatchExportProgressSource,
   getSourceKey?: () => unknown,
 ): BatchExportProgressEventHub {
-  const listeners = new Map<symbol, BatchExportProgressListener>();
-  let unsubscribeSource: (() => void) | null = null;
-  let sourceKey: unknown;
-
-  const dispatch = (progress: BatchExportProgress): void => {
-    for (const listener of Array.from(listeners.values())) {
-      listener(progress);
-    }
-  };
-
-  return {
-    subscribe(listener: BatchExportProgressListener): () => void {
-      const nextSourceKey = getSourceKey?.();
-      if (unsubscribeSource && getSourceKey && !Object.is(sourceKey, nextSourceKey)) {
-        const release = unsubscribeSource;
-        unsubscribeSource = null;
-        try {
-          release();
-        } catch {
-          // 旧测试运行时可能已卸载
-        }
-      }
-      if (!unsubscribeSource) {
-        sourceKey = nextSourceKey;
-        unsubscribeSource = source(dispatch);
-      }
-      const token = Symbol("batch-export-progress-listener");
-      listeners.set(token, listener);
-      let active = true;
-      return () => {
-        if (!active) return;
-        active = false;
-        listeners.delete(token);
-        if (listeners.size === 0 && unsubscribeSource) {
-          const release = unsubscribeSource;
-          unsubscribeSource = null;
-          sourceKey = undefined;
-          release();
-        }
-      };
-    },
-  };
+  return createSimpleEventHub("batch-export-progress-listener", source, getSourceKey);
 }
 
 const defaultBatchExportProgressHub = createBatchExportProgressHub(
