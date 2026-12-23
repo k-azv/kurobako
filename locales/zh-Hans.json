@@ -772,7 +772,7 @@
   "batchExportShowAll": "显示全部",
   "batchExportGeneratedBadge": "AI 生成",
   "batchExportDuplicateHint": "重复素材 · 已合并",
-  "batchExportDuplicateOfHint": "与「{name}」共享素材 · 已合并",
+  "batchExportDuplicateOfHint": "与「{name}」共享素材",
   "batchExportSummaryPlanned": "{count, plural, other {将导出 # 个文件}}",
   "batchExportSummaryDeduped": "{count, plural, other {已合并 # 项重复}}",
   "batchExportCancel": "取消",

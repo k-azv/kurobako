@@ -3980,7 +3980,7 @@
   "@batchExportDuplicateHint": {
     "description": "Compact inline status indicating a selected item shares the same underlying asset as an earlier selected item and will be skipped."
   },
-  "batchExportDuplicateOfHint": "Same asset as {name} · merged",
+  "batchExportDuplicateOfHint": "Same asset as {name}",
   "@batchExportDuplicateOfHint": {
     "description": "Tooltip describing which earlier selected item owns the shared asset for a merged duplicate.",
     "placeholders": {

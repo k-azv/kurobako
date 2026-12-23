@@ -4638,7 +4638,7 @@ export interface Messages {
   /**
    * Tooltip describing which earlier selected item owns the shared asset for a merged duplicate.
    *
-   * `Same asset as {name} · merged`
+   * `Same asset as {name}`
    */
   batchExportDuplicateOfHint(name: string): string;
   /**
@@ -10210,7 +10210,7 @@ const catalog = createCatalog<Messages>({
       "batchExportShowAll": "Show all",
       "batchExportGeneratedBadge": "AI Generated",
       "batchExportDuplicateHint": "Duplicate · merged",
-      "batchExportDuplicateOfHint": "Same asset as {name} · merged",
+      "batchExportDuplicateOfHint": "Same asset as {name}",
       "batchExportSummaryPlanned": "{count, plural, one {# file to export} other {# files to export}}",
       "batchExportSummaryDeduped": "{count, plural, one {# duplicate merged} other {# duplicates merged}}",
       "batchExportCancel": "Cancel",
@@ -11558,7 +11558,7 @@ const catalog = createCatalog<Messages>({
       "batchExportShowAll": "显示全部",
       "batchExportGeneratedBadge": "AI 生成",
       "batchExportDuplicateHint": "重复素材 · 已合并",
-      "batchExportDuplicateOfHint": "与「{name}」共享素材 · 已合并",
+      "batchExportDuplicateOfHint": "与「{name}」共享素材",
       "batchExportSummaryPlanned": "{count, plural, other {将导出 # 个文件}}",
       "batchExportSummaryDeduped": "{count, plural, other {已合并 # 项重复}}",
       "batchExportCancel": "取消",

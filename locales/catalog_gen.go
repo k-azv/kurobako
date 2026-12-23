@@ -12058,7 +12058,7 @@ func (msgs Messages) BatchExportDuplicateHint() string {
 	return Catalog.Format(msgs.locale, "batchExportDuplicateHint", nil)
 }
 
-// BatchExportDuplicateOfHint says "Same asset as {name} · merged"
+// BatchExportDuplicateOfHint says "Same asset as {name}"
 // in the language the app shows.
 //
 // Tooltip describing which earlier selected item owns the shared asset for
@@ -12067,7 +12067,7 @@ func BatchExportDuplicateOfHint(name string) string {
 	return In(i18n.Locale()).BatchExportDuplicateOfHint(name)
 }
 
-// BatchExportDuplicateOfHint says "Same asset as {name} · merged"
+// BatchExportDuplicateOfHint says "Same asset as {name}"
 // in the language of msgs.
 //
 // Tooltip describing which earlier selected item owns the shared asset for
