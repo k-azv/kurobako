@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   formatReceiptLabel,
+  formatReceiptSkippedSummary,
   formatReceiptUndoActionLabel,
   formatReceiptUndoneNotice,
+  receiptSkippedFromApplyResult,
 } from "@/components/shared/configReceipt";
 import type { ConfigApplicationReceipt } from "@/components/shared/workspaceContracts";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
@@ -107,5 +109,43 @@ describe("structured config application receipts", () => {
         undoCommandID: "cmd-prompt",
       }),
     ).toBe('Applied prompt "Recipe"');
+  });
+
+  test("drops blank skipped names instead of rendering empty parentheses", () => {
+    const normalized = receiptSkippedFromApplyResult({
+      skipped_removed_count: 1,
+      skipped_removed_names: ["", "   "],
+      skipped_unwired_text_count: 2,
+      skipped_unwired_text_names: ["  ", " 脚本说明 ", ""],
+    });
+    expect(normalized).toEqual({
+      removedCount: 1,
+      removedNames: [],
+      unwiredTextCount: 2,
+      unwiredTextNames: ["脚本说明"],
+    });
+
+    setLocaleForTest("zh-Hans");
+    expect(formatReceiptSkippedSummary(normalized)).toBe(
+      "已跳过 1 项已删除参考、2 项未连线文本输入（脚本说明）",
+    );
+    expect(
+      formatReceiptSkippedSummary({
+        removedCount: 0,
+        removedNames: [],
+        unwiredTextCount: 1,
+        unwiredTextNames: [""],
+      }),
+    ).toBe("已跳过 1 项未连线文本输入");
+
+    setLocaleForTest("en");
+    expect(
+      formatReceiptSkippedSummary({
+        removedCount: 0,
+        removedNames: [],
+        unwiredTextCount: 1,
+        unwiredTextNames: ["", "   "],
+      }),
+    ).toBe("Skipped 1 unlinked text input");
   });
 });

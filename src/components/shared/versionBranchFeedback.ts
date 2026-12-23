@@ -102,7 +102,7 @@ export function formatVersionBranchFeedback(feedback: BranchVersionFeedback): st
   const base = messages.canvasVersionBranchCreated(feedback.versionNumber, feedback.nodeName);
   const summary = formatVersionBranchSummary(feedback);
   if (!summary) return base;
-  return messages.canvasReceiptWithSkipped(base, summary);
+  return messages.canvasVersionBranchWithDetail(base, summary);
 }
 
 export function formatVersionBranchReloadFailed(
@@ -117,7 +117,7 @@ export function formatVersionBranchReloadFailed(
   );
   const summary = formatVersionBranchSummary(feedback);
   if (!summary) return base;
-  return messages.canvasReceiptWithSkipped(base, summary);
+  return messages.canvasVersionBranchWithDetail(base, summary);
 }
 
 export function formatVersionBranchError(cause: unknown): string {

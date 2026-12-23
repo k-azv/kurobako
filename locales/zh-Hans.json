@@ -1277,6 +1277,7 @@
   "panelEffortFixedHint": "模型固定",
   "nodeCardBranchVersion": "拉出为独立节点",
   "canvasVersionBranchCreated": "已将 V{version} 拉出为独立节点「{name}」",
+  "canvasVersionBranchWithDetail": "{label}；{detail}",
   "canvasVersionBranchFallbackMissing": "元数据缺失，已使用默认配置",
   "canvasVersionBranchFallbackInvalid": "元数据无效，已使用默认配置",
   "canvasVersionBranchFallbackDefault": "已使用默认配置",

@@ -882,6 +882,8 @@ def _assert_branch_text(actual: str, expected: dict[str, Any], parts: tuple[str,
         want = expected[key]
         if want not in actual:
             raise AssertionError(f"{label} = {actual!r}, missing {want!r}")
+    if "()" in actual or "（）" in actual:
+        raise AssertionError(f"{label} contains empty parentheses: {actual!r}")
 
 
 def verify_version_branch_i18n(
@@ -935,7 +937,7 @@ def verify_version_branch_i18n(
     _assert_branch_text(
         menu_notice,
         expected,
-        ("branch_created_prefix", "branch_fallback_missing"),
+        ("branch_created_prefix", "branch_detail_separator", "branch_fallback_missing"),
         f"{tag} menu branch notice",
     )
     if tag != "zh-Hans":
@@ -964,7 +966,7 @@ def verify_version_branch_i18n(
     _assert_branch_text(
         viewer_feedback,
         expected,
-        ("branch_created_prefix", "branch_fallback_missing"),
+        ("branch_created_prefix", "branch_detail_separator", "branch_fallback_missing"),
         f"{tag} viewer branch feedback",
     )
     if tag != "zh-Hans":
@@ -982,7 +984,7 @@ def verify_version_branch_i18n(
     _assert_branch_text(
         handoff_notice,
         expected,
-        ("branch_created_prefix", "branch_fallback_missing"),
+        ("branch_created_prefix", "branch_detail_separator", "branch_fallback_missing"),
         f"{tag} viewer branch handoff notice",
     )
     if tag != "zh-Hans":

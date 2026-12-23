@@ -254,10 +254,24 @@ describe("version branch feedback formatting and locale reactivity", () => {
     setLocaleForTest("zh-Hans");
     expect(formatVersionBranchFeedback(clean)).toBe("已将 V2 拉出为独立节点「镜头一 V2」");
     expect(formatVersionBranchFeedback(skipped)).toBe(
-      "已将 V3 拉出为独立节点「镜头一 V3」（已跳过 1 项已删除参考（旧图.png）、1 项未连线文本输入（旁白））",
+      "已将 V3 拉出为独立节点「镜头一 V3」；已跳过 1 项已删除参考（旧图.png）、1 项未连线文本输入（旁白）",
     );
     expect(formatVersionBranchFeedback(missing)).toBe(
-      "已将 V4 拉出为独立节点「Shot V4」（元数据缺失，已使用默认配置）",
+      "已将 V4 拉出为独立节点「Shot V4」；元数据缺失，已使用默认配置",
+    );
+    const blankSkipped = createBranchVersionFeedback(
+      {
+        node: makeCanvasNode({ node: makeNode({ id: "b-4", name: "镜头一 V5" }) }),
+        config_restored: true,
+        skipped_removed_count: 0,
+        skipped_removed_names: [],
+        skipped_unwired_text_count: 1,
+        skipped_unwired_text_names: [""],
+      },
+      5,
+    );
+    expect(formatVersionBranchFeedback(blankSkipped)).toBe(
+      "已将 V5 拉出为独立节点「镜头一 V5」；已跳过 1 项未连线文本输入",
     );
     expect(formatVersionBranchReloadFailed(clean, "超时")).toBe(
       "已将 V2 拉出为独立节点「镜头一 V2」，但画布刷新失败：超时",
@@ -268,8 +282,14 @@ describe("version branch feedback formatting and locale reactivity", () => {
 
     setLocaleForTest("en");
     expect(formatVersionBranchFeedback(clean)).toBe('Branched V2 to "镜头一 V2"');
+    expect(formatVersionBranchFeedback(skipped)).toBe(
+      'Branched V3 to "镜头一 V3"; Skipped 1 deleted reference (旧图.png) and 1 unlinked text input (旁白)',
+    );
     expect(formatVersionBranchFeedback(missing)).toBe(
-      'Branched V4 to "Shot V4" (metadata missing, used default config)',
+      'Branched V4 to "Shot V4"; metadata missing, used default config',
+    );
+    expect(formatVersionBranchFeedback(blankSkipped)).toBe(
+      'Branched V5 to "镜头一 V5"; Skipped 1 unlinked text input',
     );
     expect(formatVersionBranchReloadFailed(clean, "timeout")).toBe(
       'Branched V2 to "镜头一 V2", but canvas refresh failed: timeout',
@@ -559,13 +579,13 @@ describe("version context menu branch integration", () => {
     const noticeBtn = view.byTestID("canvas-notice");
     expect(noticeBtn.tagName).toBe("BUTTON");
     expect(noticeBtn.textContent).toBe(
-      "已将 V2 拉出为独立节点「分镜一 V2」（已跳过 1 项已删除参考（旧参考.png））",
+      "已将 V2 拉出为独立节点「分镜一 V2」；已跳过 1 项已删除参考（旧参考.png）",
     );
     await act(async () => {
       setLocaleForTest("en");
     });
     expect(view.byTestID("canvas-notice").textContent).toBe(
-      'Branched V2 to "分镜一 V2" (Skipped 1 deleted reference (旧参考.png))',
+      'Branched V2 to "分镜一 V2"; Skipped 1 deleted reference (旧参考.png)',
     );
     await act(async () => {
       setLocaleForTest("zh-Hans");
@@ -583,7 +603,7 @@ describe("version context menu branch integration", () => {
     expect(harness.branchCalls[1]!.x).toBe(360);
     expect(harness.branchCalls[1]!.y).toBeCloseTo(100 + (portraitHeight + 24) * 2, 5);
     expect(view.byTestID("canvas-notice").textContent).toBe(
-      "已将 V2 拉出为独立节点「分镜一 V2 (2)」（元数据缺失，已使用默认配置）",
+      "已将 V2 拉出为独立节点「分镜一 V2 (2)」；元数据缺失，已使用默认配置",
     );
 
     // 点击底部提示单选新节点并关闭提示，不自动展开新节点生成面板

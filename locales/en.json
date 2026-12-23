@@ -6574,6 +6574,20 @@
       }
     }
   },
+  "canvasVersionBranchWithDetail": "{label}; {detail}",
+  "@canvasVersionBranchWithDetail": {
+    "description": "Appends config fallback or skipped reference details to a version branch feedback message.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Branched V1 to \"Shot 1 V1\""
+      },
+      "detail": {
+        "type": "String",
+        "example": "Skipped 1 unlinked text input (Script)"
+      }
+    }
+  },
   "canvasVersionBranchFallbackMissing": "metadata missing, used default config",
   "@canvasVersionBranchFallbackMissing": {
     "description": "Summary clause indicating a branched node fell back to default config because asset metadata was missing."

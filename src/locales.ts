@@ -7666,6 +7666,12 @@ export interface Messages {
    */
   canvasVersionBranchCreated(version: number, name: string): string;
   /**
+   * Appends config fallback or skipped reference details to a version branch feedback message.
+   *
+   * `{label}; {detail}`
+   */
+  canvasVersionBranchWithDetail(label: string, detail: string): string;
+  /**
    * Summary clause indicating a branched node fell back to default config because asset metadata was missing.
    *
    * `metadata missing, used default config`
@@ -8982,6 +8988,7 @@ const catalog = createCatalog<Messages>({
     "panelEffortFixedHint": [],
     "nodeCardBranchVersion": [],
     "canvasVersionBranchCreated": ["version", "name"],
+    "canvasVersionBranchWithDetail": ["label", "detail"],
     "canvasVersionBranchFallbackMissing": [],
     "canvasVersionBranchFallbackInvalid": [],
     "canvasVersionBranchFallbackDefault": [],
@@ -10267,6 +10274,7 @@ const catalog = createCatalog<Messages>({
       "panelEffortFixedHint": "Fixed",
       "nodeCardBranchVersion": "Branch to New Node",
       "canvasVersionBranchCreated": "Branched V{version} to \"{name}\"",
+      "canvasVersionBranchWithDetail": "{label}; {detail}",
       "canvasVersionBranchFallbackMissing": "metadata missing, used default config",
       "canvasVersionBranchFallbackInvalid": "metadata invalid, used default config",
       "canvasVersionBranchFallbackDefault": "used default config",
@@ -11551,6 +11559,7 @@ const catalog = createCatalog<Messages>({
       "panelEffortFixedHint": "模型固定",
       "nodeCardBranchVersion": "拉出为独立节点",
       "canvasVersionBranchCreated": "已将 V{version} 拉出为独立节点「{name}」",
+      "canvasVersionBranchWithDetail": "{label}；{detail}",
       "canvasVersionBranchFallbackMissing": "元数据缺失，已使用默认配置",
       "canvasVersionBranchFallbackInvalid": "元数据无效，已使用默认配置",
       "canvasVersionBranchFallbackDefault": "已使用默认配置",

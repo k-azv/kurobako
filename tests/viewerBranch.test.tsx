@@ -148,7 +148,7 @@ describe("MediaViewer version branch entry", () => {
     const feedback = view.byTestID("viewer-branch-feedback");
     expect(feedback.getAttribute("role")).toBe("status");
     expect(feedback.textContent).toBe(
-      "已将 V1 拉出为独立节点「镜头 A V1」（已跳过 1 项已删除参考（旧参考.png））",
+      "已将 V1 拉出为独立节点「镜头 A V1」；已跳过 1 项已删除参考（旧参考.png）",
     );
 
     // 切换语言时行内成功反馈与按钮文案实时更新
@@ -157,7 +157,7 @@ describe("MediaViewer version branch entry", () => {
     });
     expect(view.byTestID("viewer-branch-version").textContent).toContain("Branch to New Node");
     expect(view.byTestID("viewer-branch-feedback").textContent).toBe(
-      'Branched V1 to "镜头 A V1" (Skipped 1 deleted reference (旧参考.png))',
+      'Branched V1 to "镜头 A V1"; Skipped 1 deleted reference (旧参考.png)',
     );
     await act(async () => {
       setLocaleForTest("zh-Hans");
@@ -459,7 +459,7 @@ describe("Canvas and MediaViewer branch feedback handoff", () => {
     await click(view.byTestID("viewer-branch-version"));
     await waitFor(() => Boolean(view.queryTestID("viewer-branch-feedback")), "inline success");
     expect(view.byTestID("viewer-branch-feedback").textContent).toBe(
-      "已将 V1 拉出为独立节点「分镜一 V1-1」（元数据缺失，已使用默认配置）",
+      "已将 V1 拉出为独立节点「分镜一 V1-1」；元数据缺失，已使用默认配置",
     );
     expect(view.queryTestID("canvas-notice")).toBeNull();
 
@@ -480,7 +480,7 @@ describe("Canvas and MediaViewer branch feedback handoff", () => {
     const notice = view.byTestID("canvas-notice");
     expect(notice.tagName).toBe("BUTTON");
     expect(notice.textContent).toBe(
-      "已将 V1 拉出为独立节点「分镜一 V1-1」（元数据缺失，已使用默认配置）",
+      "已将 V1 拉出为独立节点「分镜一 V1-1」；元数据缺失，已使用默认配置",
     );
 
     // 语言切换实时更新交接提示
@@ -488,7 +488,7 @@ describe("Canvas and MediaViewer branch feedback handoff", () => {
       setLocaleForTest("en");
     });
     expect(view.byTestID("canvas-notice").textContent).toBe(
-      'Branched V1 to "分镜一 V1-1" (metadata missing, used default config)',
+      'Branched V1 to "分镜一 V1-1"; metadata missing, used default config',
     );
     await act(async () => {
       setLocaleForTest("zh-Hans");
@@ -668,13 +668,13 @@ describe("Canvas and MediaViewer branch feedback handoff", () => {
       "late reload failure notice shown",
     );
     expect(reloadFailView.byTestID("canvas-notice").textContent).toBe(
-      "已将 V1 拉出为独立节点「分镜一 V1」，但画布刷新失败：媒体操作失败，请重试（元数据缺失，已使用默认配置）",
+      "已将 V1 拉出为独立节点「分镜一 V1」，但画布刷新失败：媒体操作失败，请重试；元数据缺失，已使用默认配置",
     );
     await act(async () => {
       setLocaleForTest("en");
     });
     expect(reloadFailView.byTestID("canvas-notice").textContent).toBe(
-      'Branched V1 to "分镜一 V1", but canvas refresh failed: Media operation failed. Please try again (metadata missing, used default config)',
+      'Branched V1 to "分镜一 V1", but canvas refresh failed: Media operation failed. Please try again; metadata missing, used default config',
     );
     await act(async () => {
       setLocaleForTest("zh-Hans");

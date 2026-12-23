@@ -19772,6 +19772,24 @@ func (msgs Messages) CanvasVersionBranchCreated(version int, name string) string
 	return Catalog.Format(msgs.locale, "canvasVersionBranchCreated", map[string]any{"version": version, "name": name})
 }
 
+// CanvasVersionBranchWithDetail says "{label}; {detail}"
+// in the language the app shows.
+//
+// Appends config fallback or skipped reference details to a version branch
+// feedback message.
+func CanvasVersionBranchWithDetail(label string, detail string) string {
+	return In(i18n.Locale()).CanvasVersionBranchWithDetail(label, detail)
+}
+
+// CanvasVersionBranchWithDetail says "{label}; {detail}"
+// in the language of msgs.
+//
+// Appends config fallback or skipped reference details to a version branch
+// feedback message.
+func (msgs Messages) CanvasVersionBranchWithDetail(label string, detail string) string {
+	return Catalog.Format(msgs.locale, "canvasVersionBranchWithDetail", map[string]any{"label": label, "detail": detail})
+}
+
 // CanvasVersionBranchFallbackMissing says "metadata missing, used default config"
 // in the language the app shows.
 //

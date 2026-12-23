@@ -542,7 +542,7 @@ describe("version direct drag branch to canvas", () => {
     await waitFor(() => Boolean(view.queryTestID("canvas-notice")), "fallback notice shown");
     const notice = view.byTestID("canvas-notice");
     expect(notice.tagName).toBe("BUTTON");
-    expect(notice.textContent).toBe("已将 V1 拉出为独立节点「旁白 V1」（元数据缺失，已使用默认配置）");
+    expect(notice.textContent).toBe("已将 V1 拉出为独立节点「旁白 V1」；元数据缺失，已使用默认配置");
   });
 
   test("gates out micro-buttons, non-primary button, hand/space modes, missing media, and multi-selection lock", async () => {

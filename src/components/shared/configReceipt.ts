@@ -12,6 +12,10 @@ export interface ReceiptSkippedCounts {
   skipped_unwired_text_names?: readonly string[];
 }
 
+function normalizeSkippedNames(names: readonly string[] | undefined): string[] {
+  return (names ?? []).map((name) => name.trim()).filter(Boolean);
+}
+
 export function receiptSkippedFromApplyResult(
   result: ReceiptSkippedCounts | undefined,
 ): ConfigApplicationReceiptSkipped | undefined {
@@ -21,15 +25,20 @@ export function receiptSkippedFromApplyResult(
   if (removedCount === 0 && unwiredTextCount === 0) return undefined;
   return {
     removedCount,
-    removedNames: removedCount > 0 ? [...(result.skipped_removed_names ?? [])] : [],
+    removedNames: removedCount > 0 ? normalizeSkippedNames(result.skipped_removed_names) : [],
     unwiredTextCount,
-    unwiredTextNames: unwiredTextCount > 0 ? [...(result.skipped_unwired_text_names ?? [])] : [],
+    unwiredTextNames:
+      unwiredTextCount > 0 ? normalizeSkippedNames(result.skipped_unwired_text_names) : [],
   };
 }
 
 function skippedEntry(summary: string, names: string[]): string {
-  if (!names.length) return summary;
-  return activeMessages().canvasVersionApplySkippedWithNames(summary, formatConjunctionList(names));
+  const filtered = normalizeSkippedNames(names);
+  if (!filtered.length) return summary;
+  return activeMessages().canvasVersionApplySkippedWithNames(
+    summary,
+    formatConjunctionList(filtered),
+  );
 }
 
 export function formatReceiptSkippedSummary(
