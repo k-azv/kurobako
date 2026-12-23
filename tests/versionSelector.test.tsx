@@ -160,6 +160,7 @@ function Harness({
               ? onPreview(id)
               : { basis: { revision: 0, wire_signature: "[]" }, preview: null, versionNumber: 2 },
           onApplyVersionConfig: async (_n, id) => onApply(id),
+          onBranchVersion: async () => ({ status: "failed", message: "" }),
           onDeleteVersion: async (_n, id) => {
             const res = await del(id);
             setVersions(res.remaining);

@@ -3,6 +3,10 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { NodeVersion } from "@/api/client";
 import type { NodeNameHighlightRange } from "@/components/shared/NodeNameControl";
 import type {
+  BranchVersionOptions,
+  VersionBranchOutcome,
+} from "@/components/shared/versionBranchFeedback";
+import type {
   VersionApplyOutcome,
   VersionDeleteResult,
   VersionSwitchResult,
@@ -155,6 +159,11 @@ export interface VersionSelectorContextValue {
   ) => Promise<VersionSwitchResult>;
   onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<ConfigPreviewPlan>;
   onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  onBranchVersion: (
+    nodeID: string,
+    version: NodeVersion,
+    options: BranchVersionOptions,
+  ) => Promise<VersionBranchOutcome>;
   onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
   onRetryVersionConfig: (
     nodeID: string,
@@ -182,6 +191,7 @@ export const VersionSelectorContext = createContext<VersionSelectorContextValue>
     preview: null,
   }),
   onApplyVersionConfig: async () => ({ status: "applied", message: "" }),
+  onBranchVersion: async () => ({ status: "failed", message: "" }),
   onDeleteVersion: async () => ({ remaining: [], collapsed: true }),
   onRetryVersionConfig: async () => ({ status: "write-failed", message: "" }),
   onRetryVersionCanvasReload: async () => ({ status: "reload-failed", message: "" }),

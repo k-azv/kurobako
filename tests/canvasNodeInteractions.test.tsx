@@ -106,7 +106,7 @@ describe("canvas nodes and focus handoff regressions", () => {
     try {
       const view = await render(
         <ReactFlowProvider>
-          <VersionSelectorContext value={{ expandedStore, setExpandedNodeID: (next) => expandedStore.setState({ expandedNodeID: next }), onRequestSwitchVersion: async () => ({ apply: null }), onPreviewVersionConfig: async () => ({ basis: { revision: 0, wire_signature: "[]" }, preview: null }), onApplyVersionConfig: noopAsync, onDeleteVersion: async () => ({ remaining: [], collapsed: true }), onRetryVersionConfig: noopAsync, onRetryVersionCanvasReload: noopAsync, onOpenVersionViewer: () => {}, onVersionListChange: () => {}, onAudioDrawerResize: () => {} }}>
+          <VersionSelectorContext value={{ expandedStore, setExpandedNodeID: (next) => expandedStore.setState({ expandedNodeID: next }), onRequestSwitchVersion: async () => ({ apply: null }), onPreviewVersionConfig: async () => ({ basis: { revision: 0, wire_signature: "[]" }, preview: null }), onApplyVersionConfig: noopAsync, onBranchVersion: async () => ({ status: "failed", message: "" }), onDeleteVersion: async () => ({ remaining: [], collapsed: true }), onRetryVersionConfig: noopAsync, onRetryVersionCanvasReload: noopAsync, onOpenVersionViewer: () => {}, onVersionListChange: () => {}, onAudioDrawerResize: () => {} }}>
             <VideoNode id="video-1" data={{ media, name: "视频 1", versionCount: 2, selectedVersionID: "v2" }} />
           </VersionSelectorContext>
         </ReactFlowProvider>,

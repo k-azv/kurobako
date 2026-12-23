@@ -1274,5 +1274,12 @@
   "providersUnsavedChangesHint": "有未保存的修改",
   "providersFilterTypeAriaLabel": "按类型筛选",
   "providersModelOverrideMaxOutputInvalid": "留空使用默认，填 0 使用 API 默认，或输入正整数",
-  "panelEffortFixedHint": "模型固定"
+  "panelEffortFixedHint": "模型固定",
+  "nodeCardBranchVersion": "拉出为独立节点",
+  "canvasVersionBranchCreated": "已将 V{version} 拉出为独立节点「{name}」",
+  "canvasVersionBranchFallbackMissing": "元数据缺失，已使用默认配置",
+  "canvasVersionBranchFallbackInvalid": "元数据无效，已使用默认配置",
+  "canvasVersionBranchFallbackDefault": "已使用默认配置",
+  "canvasVersionBranchReloadFailed": "已将 V{version} 拉出为独立节点「{name}」，但画布刷新失败：{reason}",
+  "canvasVersionBranchFailed": "拉出为独立节点失败"
 }

@@ -56,6 +56,7 @@ import {
   Server as KubaiServer,
   Settings as KubaiSettings,
   Sliders as KubaiSliders,
+  SquareArrowUpRight as KubaiSquareArrowUpRight,
   Sync as KubaiSync,
   Trash as KubaiTrash,
   TriangleAlert as KubaiTriangleAlert,
@@ -161,6 +162,10 @@ export const Settings: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSett
 export const SlidersHorizontal: IconComponent = /* @__PURE__ */ withAutoTrigger(
   KubaiSliders,
   "SlidersHorizontal",
+);
+export const SquareArrowUpRight: IconComponent = /* @__PURE__ */ withAutoTrigger(
+  KubaiSquareArrowUpRight,
+  "SquareArrowUpRight",
 );
 export const Trash2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTrash, "Trash2");
 export const TriangleAlert: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTriangleAlert);

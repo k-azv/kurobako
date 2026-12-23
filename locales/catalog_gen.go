@@ -19737,3 +19737,125 @@ func PanelEffortFixedHint() string { return In(i18n.Locale()).PanelEffortFixedHi
 func (msgs Messages) PanelEffortFixedHint() string {
 	return Catalog.Format(msgs.locale, "panelEffortFixedHint", nil)
 }
+
+// NodeCardBranchVersion says "Branch to New Node"
+// in the language the app shows.
+//
+// Action label to branch a generation version into an independent canvas
+// node in the version context menu and media viewer.
+func NodeCardBranchVersion() string { return In(i18n.Locale()).NodeCardBranchVersion() }
+
+// NodeCardBranchVersion says "Branch to New Node"
+// in the language of msgs.
+//
+// Action label to branch a generation version into an independent canvas
+// node in the version context menu and media viewer.
+func (msgs Messages) NodeCardBranchVersion() string {
+	return Catalog.Format(msgs.locale, "nodeCardBranchVersion", nil)
+}
+
+// CanvasVersionBranchCreated says "Branched V{version} to \"{name}\""
+// in the language the app shows.
+//
+// Notice shown after branching a generation version into a new independent
+// canvas node.
+func CanvasVersionBranchCreated(version int, name string) string {
+	return In(i18n.Locale()).CanvasVersionBranchCreated(version, name)
+}
+
+// CanvasVersionBranchCreated says "Branched V{version} to \"{name}\""
+// in the language of msgs.
+//
+// Notice shown after branching a generation version into a new independent
+// canvas node.
+func (msgs Messages) CanvasVersionBranchCreated(version int, name string) string {
+	return Catalog.Format(msgs.locale, "canvasVersionBranchCreated", map[string]any{"version": version, "name": name})
+}
+
+// CanvasVersionBranchFallbackMissing says "metadata missing, used default config"
+// in the language the app shows.
+//
+// Summary clause indicating a branched node fell back to default config
+// because asset metadata was missing.
+func CanvasVersionBranchFallbackMissing() string {
+	return In(i18n.Locale()).CanvasVersionBranchFallbackMissing()
+}
+
+// CanvasVersionBranchFallbackMissing says "metadata missing, used default config"
+// in the language of msgs.
+//
+// Summary clause indicating a branched node fell back to default config
+// because asset metadata was missing.
+func (msgs Messages) CanvasVersionBranchFallbackMissing() string {
+	return Catalog.Format(msgs.locale, "canvasVersionBranchFallbackMissing", nil)
+}
+
+// CanvasVersionBranchFallbackInvalid says "metadata invalid, used default config"
+// in the language the app shows.
+//
+// Summary clause indicating a branched node fell back to default config
+// because asset metadata was invalid.
+func CanvasVersionBranchFallbackInvalid() string {
+	return In(i18n.Locale()).CanvasVersionBranchFallbackInvalid()
+}
+
+// CanvasVersionBranchFallbackInvalid says "metadata invalid, used default config"
+// in the language of msgs.
+//
+// Summary clause indicating a branched node fell back to default config
+// because asset metadata was invalid.
+func (msgs Messages) CanvasVersionBranchFallbackInvalid() string {
+	return Catalog.Format(msgs.locale, "canvasVersionBranchFallbackInvalid", nil)
+}
+
+// CanvasVersionBranchFallbackDefault says "used default config"
+// in the language the app shows.
+//
+// Generic summary clause indicating a branched node fell back to default
+// config.
+func CanvasVersionBranchFallbackDefault() string {
+	return In(i18n.Locale()).CanvasVersionBranchFallbackDefault()
+}
+
+// CanvasVersionBranchFallbackDefault says "used default config"
+// in the language of msgs.
+//
+// Generic summary clause indicating a branched node fell back to default
+// config.
+func (msgs Messages) CanvasVersionBranchFallbackDefault() string {
+	return Catalog.Format(msgs.locale, "canvasVersionBranchFallbackDefault", nil)
+}
+
+// CanvasVersionBranchReloadFailed says "Branched V{version} to \"{name}\", but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Notice shown when branching a version succeeded on the backend but
+// refreshing the canvas failed.
+func CanvasVersionBranchReloadFailed(version int, name string, reason string) string {
+	return In(i18n.Locale()).CanvasVersionBranchReloadFailed(version, name, reason)
+}
+
+// CanvasVersionBranchReloadFailed says "Branched V{version} to \"{name}\", but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Notice shown when branching a version succeeded on the backend but
+// refreshing the canvas failed.
+func (msgs Messages) CanvasVersionBranchReloadFailed(version int, name string, reason string) string {
+	return Catalog.Format(msgs.locale, "canvasVersionBranchReloadFailed", map[string]any{"version": version, "name": name, "reason": reason})
+}
+
+// CanvasVersionBranchFailed says "Failed to branch version to a new node"
+// in the language the app shows.
+//
+// Fallback error message when branching a generation version into a new
+// canvas node fails.
+func CanvasVersionBranchFailed() string { return In(i18n.Locale()).CanvasVersionBranchFailed() }
+
+// CanvasVersionBranchFailed says "Failed to branch version to a new node"
+// in the language of msgs.
+//
+// Fallback error message when branching a generation version into a new
+// canvas node fails.
+func (msgs Messages) CanvasVersionBranchFailed() string {
+	return Catalog.Format(msgs.locale, "canvasVersionBranchFailed", nil)
+}

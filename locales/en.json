@@ -6555,5 +6555,57 @@
   "panelEffortFixedHint": "Fixed",
   "@panelEffortFixedHint": {
     "description": "Short label indicating the model only supports a single fixed thinking effort level."
+  },
+  "nodeCardBranchVersion": "Branch to New Node",
+  "@nodeCardBranchVersion": {
+    "description": "Action label to branch a generation version into an independent canvas node in the version context menu and media viewer."
+  },
+  "canvasVersionBranchCreated": "Branched V{version} to \"{name}\"",
+  "@canvasVersionBranchCreated": {
+    "description": "Notice shown after branching a generation version into a new independent canvas node.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      },
+      "name": {
+        "type": "String",
+        "example": "Shot 1 V2"
+      }
+    }
+  },
+  "canvasVersionBranchFallbackMissing": "metadata missing, used default config",
+  "@canvasVersionBranchFallbackMissing": {
+    "description": "Summary clause indicating a branched node fell back to default config because asset metadata was missing."
+  },
+  "canvasVersionBranchFallbackInvalid": "metadata invalid, used default config",
+  "@canvasVersionBranchFallbackInvalid": {
+    "description": "Summary clause indicating a branched node fell back to default config because asset metadata was invalid."
+  },
+  "canvasVersionBranchFallbackDefault": "used default config",
+  "@canvasVersionBranchFallbackDefault": {
+    "description": "Generic summary clause indicating a branched node fell back to default config."
+  },
+  "canvasVersionBranchReloadFailed": "Branched V{version} to \"{name}\", but canvas refresh failed: {reason}",
+  "@canvasVersionBranchReloadFailed": {
+    "description": "Notice shown when branching a version succeeded on the backend but refreshing the canvas failed.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      },
+      "name": {
+        "type": "String",
+        "example": "Shot 1 V2"
+      },
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasVersionBranchFailed": "Failed to branch version to a new node",
+  "@canvasVersionBranchFailed": {
+    "description": "Fallback error message when branching a generation version into a new canvas node fails."
   }
 }

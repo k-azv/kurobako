@@ -21,7 +21,13 @@ import type {
   VersionDeleteResult,
   VersionKind,
 } from "@/components/shared/workspaceContracts";
-import { Eye, RotateCcw, SlidersHorizontal, Trash2 } from "@/components/ui/icons";
+import {
+  Eye,
+  RotateCcw,
+  SlidersHorizontal,
+  SquareArrowUpRight,
+  Trash2,
+} from "@/components/ui/icons";
 import {
   ContextMenu,
   MenuItem,
@@ -60,6 +66,7 @@ interface VersionContextMenuProps {
   onPreview: (version: NodeVersion) => void;
   onSwitch: (version: NodeVersion) => void;
   onApply: (version: NodeVersion) => void;
+  onBranch: (version: NodeVersion) => void;
   onDelete: (version: NodeVersion) => void;
 }
 
@@ -72,6 +79,7 @@ function VersionContextMenu({
   onPreview,
   onSwitch,
   onApply,
+  onBranch,
   onDelete,
 }: VersionContextMenuProps): ReactElement {
   const { messages } = useLocale();
@@ -124,6 +132,14 @@ function VersionContextMenu({
         onClick={() => runAction(false, () => onApply(menu.version))}
       >
         {messages.nodeCardApplyConfig()}
+      </MenuItem>
+      <MenuItem
+        testID="version-context-branch"
+        icon={<SquareArrowUpRight size={15} />}
+        disabled={!menu.version.media?.media_url}
+        onClick={() => runAction(false, () => onBranch(menu.version))}
+      >
+        {messages.nodeCardBranchVersion()}
       </MenuItem>
       <MenuSeparator />
       <MenuItem
@@ -523,6 +539,12 @@ export function VersionSelector({
         }, VERSION_APPLIED_FLASH_MS);
       });
   };
+  const branchVersion = (version: NodeVersion) => {
+    if (!version.media?.media_url) return;
+    cancelPendingPointerSwitch();
+    setVersionMenu(null);
+    void ctx.onBranchVersion(nodeID, version, { source: "menu" });
+  };
   const deleteVersion = (version: NodeVersion) => {
     if (pendingVersion || pendingDelete || taskLocked || version.id === selectedVersionID) {
       return;
@@ -592,6 +614,7 @@ export function VersionSelector({
       onPreview={(version) => previewVersion(version, versionMenu.returnFocus)}
       onSwitch={openSwitchDialog}
       onApply={(version) => applyVersion(version, versionMenu.returnFocus)}
+      onBranch={branchVersion}
       onDelete={deleteVersion}
     />
   ) : null;

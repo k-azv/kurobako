@@ -796,6 +796,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
 
   let noticeElement: ReactNode = null;
   if (notice && !error && !positionError && !detachedPromptError) {
+    const noticeText = notice.renderMessage ? notice.renderMessage() : notice.message;
     if (liveNoticeTarget) {
       noticeElement = (
         <button
@@ -804,7 +805,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
           data-testid="canvas-notice"
           onClick={activateNotice}
         >
-          {notice.message}
+          {noticeText}
         </button>
       );
     } else {
@@ -816,7 +817,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
           role="status"
           data-testid="canvas-notice"
         >
-          {notice.message}
+          {noticeText}
         </Surface>
       );
     }

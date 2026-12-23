@@ -101,6 +101,7 @@ function makeHarness(props: Props) {
         onApplyVersionConfig: okApply,
         onRetryVersionConfig: okApply,
         onRetryVersionCanvasReload: okApply,
+        onBranchVersion: async () => ({ status: "failed", message: "" }),
         onDeleteVersion: async () => ({ remaining: cur.initialVersions, collapsed: false }),
         onOpenVersionViewer: (_n, id) => cur.onOpenViewer?.(id),
         onAudioDrawerResize: () => {},
@@ -271,10 +272,14 @@ describe("version selector pointer preview, menu, and shared list", () => {
       "separator",
       "version-context-switch",
       "version-context-apply",
+      "version-context-branch",
       "separator",
       "version-context-delete",
     ]);
     expect(viewL.byTestID("version-context-preview").getAttribute("aria-disabled")).not.toBe(
+      "true",
+    );
+    expect(viewL.byTestID("version-context-branch").getAttribute("aria-disabled")).not.toBe(
       "true",
     );
     await click(viewL.byTestID("version-context-preview"));

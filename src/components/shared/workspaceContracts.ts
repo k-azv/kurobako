@@ -11,6 +11,7 @@ import type { NodeKind } from "@/components/nodeKinds";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
 import type { TaskAction, TaskActionFailure, TaskActionNotice } from "@/lib/taskState";
 import type { MediaExportSnapshot } from "./mediaExport";
+import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
 
 export type CanvasReadState = "loading" | "ready" | "error";
 
@@ -123,8 +124,14 @@ export interface CanvasNoticeTarget {
   opensConfig: boolean;
 }
 
+export interface CanvasNoticeOptions {
+  durationMs?: number;
+  renderMessage?: () => string;
+}
+
 export interface CanvasNotice {
   message: string;
+  renderMessage?: () => string;
   target?: CanvasNoticeTarget;
 }
 
@@ -246,6 +253,11 @@ export interface CanvasOverlaySlotProps {
   exportState: MediaExportSnapshot;
   versionSwitchFlow: ViewerVersionSwitchFlow;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  branchVersionToNode: (
+    sourceNodeID: string,
+    version: NodeVersion,
+    options: BranchVersionOptions,
+  ) => Promise<VersionBranchOutcome>;
   versionApplyFeedback: ViewerVersionApplyFeedback;
   configurationNode: string | null;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
@@ -307,5 +319,5 @@ export interface CanvasOverlaySlotProps {
   setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
   savePromptSource: SavePromptSource | null;
   setSavePromptSource: Dispatch<SetStateAction<SavePromptSource | null>>;
-  showNotice: (text: string, target?: CanvasNoticeTarget) => void;
+  showNotice: (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
 }

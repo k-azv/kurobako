@@ -30,6 +30,7 @@ import { useMediaExport } from "@/components/shared/mediaExport";
 import type {
   CanvasNodeProjectionMap,
   CanvasNotice,
+  CanvasNoticeOptions,
   CanvasNoticeTarget,
   CanvasOverlaySlotProps,
   CanvasReadState,
@@ -403,15 +404,30 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setNotice(null);
   }, []);
 
-  const showNotice = useCallback((text: string, target?: CanvasNoticeTarget) => {
-    setError("");
-    setNotice(target ? { message: text, target } : { message: text });
-    if (noticeTimer.current !== undefined) window.clearTimeout(noticeTimer.current);
-    noticeTimer.current = window.setTimeout(() => {
-      setNotice(null);
-      noticeTimer.current = undefined;
-    }, 3200);
-  }, []);
+  const showNotice = useCallback(
+    (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => {
+      setError("");
+      if (noticeTimer.current !== undefined) {
+        window.clearTimeout(noticeTimer.current);
+        noticeTimer.current = undefined;
+      }
+      const rawDuration = options?.durationMs ?? 3200;
+      const durationMs = Number.isFinite(rawDuration) ? Math.max(0, rawDuration) : 3200;
+      if (durationMs === 0) {
+        setNotice(null);
+        return;
+      }
+      const next: CanvasNotice = { message: text };
+      if (target) next.target = target;
+      if (options?.renderMessage) next.renderMessage = options.renderMessage;
+      setNotice(next);
+      noticeTimer.current = window.setTimeout(() => {
+        setNotice(null);
+        noticeTimer.current = undefined;
+      }, durationMs);
+    },
+    [],
+  );
 
   useEffect(
     () => () => {
@@ -635,6 +651,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const versionOps = useMemo(
     () =>
       createCanvasVersionOperations({
+        projectID,
+        getFlow: () => flow.current,
+        enqueue: run,
         isTaskLocked,
         reloadCanvas,
         onCollapseVersionUI: (nodeID) => {
@@ -656,7 +675,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       configOverwriteUi.onConfigApplied,
       configOverwriteUi.onVersionApplyError,
       isTaskLocked,
+      projectID,
       reloadCanvas,
+      run,
       setExpandedVersionNodeID,
       showNotice,
     ],
@@ -988,6 +1009,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         versionActionRef.current.versionOps.previewVersionConfig(nodeID, versionID),
       onApplyVersionConfig: (nodeID, versionID) =>
         versionActionRef.current.versionOps.applyVersionConfig(nodeID, versionID),
+      onBranchVersion: (nodeID, version, options) =>
+        versionActionRef.current.versionOps.branchVersionToNode(nodeID, version, options),
       onDeleteVersion: (nodeID, versionID) =>
         versionActionRef.current.versionOps.deleteGenerationVersion(nodeID, versionID),
       onRetryVersionConfig: (nodeID, version, previewPlan) =>
@@ -1124,6 +1147,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     exportState: mediaExport.state,
     versionSwitchFlow: versionSelectorContext,
     applyVersionConfig: versionOps.applyVersionConfig,
+    branchVersionToNode: versionOps.branchVersionToNode,
     versionApplyFeedback: viewerApplyFeedback,
     configurationNode,
     setConfigurationNode,

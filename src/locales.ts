@@ -7653,6 +7653,48 @@ export interface Messages {
    * `Fixed`
    */
   panelEffortFixedHint(): string;
+  /**
+   * Action label to branch a generation version into an independent canvas node in the version context menu and media viewer.
+   *
+   * `Branch to New Node`
+   */
+  nodeCardBranchVersion(): string;
+  /**
+   * Notice shown after branching a generation version into a new independent canvas node.
+   *
+   * `Branched V{version} to "{name}"`
+   */
+  canvasVersionBranchCreated(version: number, name: string): string;
+  /**
+   * Summary clause indicating a branched node fell back to default config because asset metadata was missing.
+   *
+   * `metadata missing, used default config`
+   */
+  canvasVersionBranchFallbackMissing(): string;
+  /**
+   * Summary clause indicating a branched node fell back to default config because asset metadata was invalid.
+   *
+   * `metadata invalid, used default config`
+   */
+  canvasVersionBranchFallbackInvalid(): string;
+  /**
+   * Generic summary clause indicating a branched node fell back to default config.
+   *
+   * `used default config`
+   */
+  canvasVersionBranchFallbackDefault(): string;
+  /**
+   * Notice shown when branching a version succeeded on the backend but refreshing the canvas failed.
+   *
+   * `Branched V{version} to "{name}", but canvas refresh failed: {reason}`
+   */
+  canvasVersionBranchReloadFailed(version: number, name: string, reason: string): string;
+  /**
+   * Fallback error message when branching a generation version into a new canvas node fails.
+   *
+   * `Failed to branch version to a new node`
+   */
+  canvasVersionBranchFailed(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8938,6 +8980,13 @@ const catalog = createCatalog<Messages>({
     "providersFilterTypeAriaLabel": [],
     "providersModelOverrideMaxOutputInvalid": [],
     "panelEffortFixedHint": [],
+    "nodeCardBranchVersion": [],
+    "canvasVersionBranchCreated": ["version", "name"],
+    "canvasVersionBranchFallbackMissing": [],
+    "canvasVersionBranchFallbackInvalid": [],
+    "canvasVersionBranchFallbackDefault": [],
+    "canvasVersionBranchReloadFailed": ["version", "name", "reason"],
+    "canvasVersionBranchFailed": [],
   },
   messages: {
     "en": {
@@ -10216,6 +10265,13 @@ const catalog = createCatalog<Messages>({
       "providersFilterTypeAriaLabel": "Filter by type",
       "providersModelOverrideMaxOutputInvalid": "Leave empty for default, enter 0 for API default, or a positive integer.",
       "panelEffortFixedHint": "Fixed",
+      "nodeCardBranchVersion": "Branch to New Node",
+      "canvasVersionBranchCreated": "Branched V{version} to \"{name}\"",
+      "canvasVersionBranchFallbackMissing": "metadata missing, used default config",
+      "canvasVersionBranchFallbackInvalid": "metadata invalid, used default config",
+      "canvasVersionBranchFallbackDefault": "used default config",
+      "canvasVersionBranchReloadFailed": "Branched V{version} to \"{name}\", but canvas refresh failed: {reason}",
+      "canvasVersionBranchFailed": "Failed to branch version to a new node",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -11493,6 +11549,13 @@ const catalog = createCatalog<Messages>({
       "providersFilterTypeAriaLabel": "按类型筛选",
       "providersModelOverrideMaxOutputInvalid": "留空使用默认，填 0 使用 API 默认，或输入正整数",
       "panelEffortFixedHint": "模型固定",
+      "nodeCardBranchVersion": "拉出为独立节点",
+      "canvasVersionBranchCreated": "已将 V{version} 拉出为独立节点「{name}」",
+      "canvasVersionBranchFallbackMissing": "元数据缺失，已使用默认配置",
+      "canvasVersionBranchFallbackInvalid": "元数据无效，已使用默认配置",
+      "canvasVersionBranchFallbackDefault": "已使用默认配置",
+      "canvasVersionBranchReloadFailed": "已将 V{version} 拉出为独立节点「{name}」，但画布刷新失败：{reason}",
+      "canvasVersionBranchFailed": "拉出为独立节点失败",
     },
   },
 });

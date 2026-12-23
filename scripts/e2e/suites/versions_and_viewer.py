@@ -824,18 +824,18 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     _pointer_contextmenu(automation, f'[data-version-id="{img_v1["id"]}"]')
     _wait_menu(automation)
     assert dom.text_of(automation, "[data-testid=version-context-apply]") == "应用配置"
-    assert _menu_disabled_map(automation) == {"version-context-preview": False, "version-context-switch": False, "version-context-apply": False, "version-context-delete": False}
+    assert _menu_disabled_map(automation) == {"version-context-preview": False, "version-context-switch": False, "version-context-apply": False, "version-context-branch": False, "version-context-delete": False}
     seq = automation.eval(
         "return [...document.querySelectorAll('[data-testid=version-context-menu] [role=menuitem],[data-testid=version-context-menu] [role=separator]')]"
         ".map(el=>el.getAttribute('role')==='separator'?'separator':el.getAttribute('data-testid'));"
     )
-    assert seq == ["version-context-preview", "separator", "version-context-switch", "version-context-apply", "separator", "version-context-delete"], seq
+    assert seq == ["version-context-preview", "separator", "version-context-switch", "version-context-apply", "version-context-branch", "separator", "version-context-delete"], seq
     dom.press_escape(automation, "[data-testid=version-context-menu]")
     harness.wait_for(automation, f"return !document.querySelector('[data-testid=version-context-menu]')&&Boolean(document.activeElement?.closest('[data-version-id=\"{img_v1['id']}\"]'));", "menu escape focus return")
 
     _press_shift_f10(automation, f'[data-version-id="{img_v2["id"]}"]')
     _wait_menu(automation)
-    assert _menu_disabled_map(automation) == {"version-context-preview": False, "version-context-switch": True, "version-context-apply": False, "version-context-delete": True}
+    assert _menu_disabled_map(automation) == {"version-context-preview": False, "version-context-switch": True, "version-context-apply": False, "version-context-branch": False, "version-context-delete": True}
     dom.press_escape(automation, "[data-testid=version-context-menu]")
     dom.wait_selector(automation, "[data-testid=version-context-menu]", "menu close", absent=True)
 
@@ -940,7 +940,7 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     _ensure_strip(automation, image_id)
     _press_shift_f10(automation, f'[data-version-id="{img_v2["id"]}"]')
     _wait_menu(automation)
-    assert _menu_disabled_map(automation) == {"version-context-preview": False, "version-context-switch": True, "version-context-apply": True, "version-context-delete": True}
+    assert _menu_disabled_map(automation) == {"version-context-preview": False, "version-context-switch": True, "version-context-apply": True, "version-context-branch": False, "version-context-delete": True}
     dom.click(automation, "[data-testid=version-context-preview]")
     dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "locked viewer open")
     dom.press_key(automation, "[data-testid=media-viewer-stage]", "ArrowLeft", focus=True)

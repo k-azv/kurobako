@@ -2,6 +2,7 @@ import {
   api,
   type ApplyVersionConfigResult,
   type ConfigOverwriteBasis,
+  type CreateCanvasNodeFromVersionResult,
   type Node,
   type NodeConfig,
   type NodeVersion,
@@ -12,12 +13,24 @@ import {
   formatReceiptSkippedSummary,
   receiptSkippedFromApplyResult,
 } from "@/components/shared/configReceipt";
+import {
+  createBranchVersionFeedback,
+  formatVersionBranchError,
+  formatVersionBranchFeedback,
+  formatVersionBranchReloadFailed,
+  shouldShowBranchCanvasNotice,
+  type BranchVersionOptions,
+  type VersionBranchOutcome,
+} from "@/components/shared/versionBranchFeedback";
 import type {
+  CanvasNoticeOptions,
+  CanvasNoticeTarget,
   ConfigApplicationReceipt,
   ConfigApplicationReceiptKind,
   VersionApplyError,
   VersionApplyOutcome,
   VersionDeleteResult,
+  VersionKind,
   VersionSwitchResult,
 } from "@/components/shared/workspaceContracts";
 import {
@@ -30,6 +43,14 @@ import {
 } from "@/lib/configOverwrite";
 import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
+import { canvasStore } from "./canvasStore";
+import type { FlowInstance } from "./projectAssetPlacement";
+import {
+  computeCenteredBranchDropPosition,
+  computeRightSideBranchPosition,
+  deriveVersionNodeSize,
+  resolveCanvasObstacleBox,
+} from "./versionBranchPlacement";
 
 export type { VersionApplyOutcome };
 
@@ -65,10 +86,13 @@ export async function previewSavedPromptConfig(
 }
 
 export interface CanvasVersionOperationsDeps {
+  projectID?: string;
+  getFlow?: () => FlowInstance | null;
+  enqueue?: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   isTaskLocked: (nodeID: string) => boolean;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   onCollapseVersionUI: (nodeID: string) => void;
-  onNotice: (message: string) => void;
+  onNotice: (message: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
   onError: (message: string) => void;
   confirmConfigOverwrite: (preview: ConfigOverwritePreview) => Promise<boolean>;
   onConfigApplied: (receipt: ConfigApplicationReceipt) => void;
@@ -152,6 +176,11 @@ export interface CanvasVersionOperations {
     previewPlan?: ConfigPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+  branchVersionToNode: (
+    sourceNodeID: string,
+    version: NodeVersion,
+    options: BranchVersionOptions,
+  ) => Promise<VersionBranchOutcome>;
   deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
 }
 
@@ -526,6 +555,77 @@ export function createCanvasVersionOperations(
           message: activeMessages().canvasReloadFailed(formatError(cause)),
         };
       }
+    },
+
+    branchVersionToNode(sourceNodeID, version, options): Promise<VersionBranchOutcome> {
+      const execute = async (): Promise<VersionBranchOutcome> => {
+        const state = canvasStore.getState();
+        const sourceRecord = state.records.find((record) => record.node.id === sourceNodeID);
+        if (!sourceRecord) {
+          const message = activeMessages().errNodeNotFound();
+          if (options.source !== "viewer") deps.onError(message);
+          return { status: "failed", message };
+        }
+        const flowInstance = deps.getFlow?.() ?? null;
+        const sourceNode = state.nodes.find((node) => node.id === sourceNodeID);
+        const sourceKind = (sourceNode?.type ?? sourceRecord.node.type) as VersionKind;
+        const targetSize = deriveVersionNodeSize(sourceKind, version.media ?? null);
+        let position: { x: number; y: number };
+        if (options.flowPoint) {
+          position = computeCenteredBranchDropPosition(options.flowPoint, targetSize);
+        } else {
+          const sourceBox = resolveCanvasObstacleBox(flowInstance, sourceNode, sourceRecord);
+          if (!sourceBox) {
+            const message = activeMessages().errNodeNotFound();
+            if (options.source !== "viewer") deps.onError(message);
+            return { status: "failed", message };
+          }
+          const nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
+          const existingBoxes = state.records
+            .map((record) =>
+              resolveCanvasObstacleBox(flowInstance, nodesByID.get(record.node.id), record),
+            )
+            .filter((box): box is NonNullable<typeof box> => box !== null);
+          position = computeRightSideBranchPosition(sourceBox, targetSize, existingBoxes);
+        }
+
+        let created: CreateCanvasNodeFromVersionResult;
+        try {
+          created = await api.projects.createCanvasNodeFromVersion(
+            deps.projectID ?? "",
+            sourceNodeID,
+            version.id,
+            position.x,
+            position.y,
+          );
+        } catch (cause) {
+          const message = formatVersionBranchError(cause);
+          if (options.source !== "viewer") deps.onError(message);
+          return { status: "failed", message };
+        }
+
+        const feedback = createBranchVersionFeedback(created, version.version_number);
+        const target: CanvasNoticeTarget = { nodeID: feedback.nodeID, opensConfig: false };
+        try {
+          await deps.reloadCanvas(feedback.nodeID);
+        } catch (cause) {
+          const message = formatVersionBranchReloadFailed(feedback, formatError(cause));
+          if (options.source !== "viewer") {
+            deps.onNotice(message, target, {
+              renderMessage: () => formatVersionBranchReloadFailed(feedback, formatError(cause)),
+            });
+          }
+          return { status: "failed", message, reloadFailed: true };
+        }
+
+        if (options.source !== "viewer" && shouldShowBranchCanvasNotice(feedback, options.source)) {
+          deps.onNotice(formatVersionBranchFeedback(feedback), target, {
+            renderMessage: () => formatVersionBranchFeedback(feedback),
+          });
+        }
+        return { status: "branched", feedback };
+      };
+      return deps.enqueue ? deps.enqueue(execute, false) : execute();
     },
 
     async deleteGenerationVersion(nodeID, versionID): Promise<VersionDeleteResult> {
