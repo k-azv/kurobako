@@ -545,7 +545,7 @@ function CanvasConnectionLine({
   );
 }
 
-export interface ConnectionDragCancelControllerProps {
+interface ConnectionDragCancelControllerProps {
   drag: RefObject<ConnectionDragState | null>;
   toolMode: CanvasToolMode;
   endDrag: () => void;
@@ -558,6 +558,7 @@ export function ConnectionDragCancelController({
 }: ConnectionDragCancelControllerProps): null {
   const store = useStoreApi();
   const pendingHandleStartRef = useRef(false);
+  const suppressNextHandleClickRef = useRef(false);
 
   const cancelConnectionDrag = useCallback(() => {
     const active = drag.current;
@@ -568,6 +569,10 @@ export function ConnectionDragCancelController({
     endDrag();
     const { cancelConnection, domNode } = store.getState();
     cancelConnection();
+    // Click-connect start survives a drag cancelled before mouseup; clear it so the
+    // release click matches a fresh click and suppress that click for handle targets.
+    store.setState({ connectionClickStartHandle: null });
+    suppressNextHandleClickRef.current = true;
     // React Flow 12 ends edge auto-pan and removes drag listeners on mouseup.
     // The cancelled flag prevents its onConnect and onConnectEnd from committing.
     domNode?.getRootNode().dispatchEvent(new MouseEvent("mouseup"));
@@ -580,8 +585,15 @@ export function ConnectionDragCancelController({
       return Boolean(domNode?.contains(target)) && target.closest(".react-flow__handle") !== null;
     };
     const onPointerDown = (event: PointerEvent) => {
+      suppressNextHandleClickRef.current = false;
       if (effectiveCanvasToolMode(canvasStore.getState()) !== "select") return;
       if (marksHandleStart(event.target)) pendingHandleStartRef.current = true;
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!suppressNextHandleClickRef.current || !marksHandleStart(event.target)) return;
+      suppressNextHandleClickRef.current = false;
+      event.preventDefault();
+      event.stopPropagation();
     };
     const clearPendingHandleStart = () => {
       pendingHandleStartRef.current = false;
@@ -608,6 +620,7 @@ export function ConnectionDragCancelController({
     window.addEventListener("pointercancel", onPointerCancel, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("click", onClick, true);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointerup", clearPendingHandleStart, true);
@@ -615,6 +628,7 @@ export function ConnectionDragCancelController({
       window.removeEventListener("pointercancel", onPointerCancel, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("click", onClick, true);
       // StrictMode 首轮挂载清理没有进行中的拖线；仅真实卸载时终止拖线
       cancelConnectionDrag();
     };

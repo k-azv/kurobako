@@ -217,6 +217,63 @@ describe("canvas connection feedback integration", () => {
     expect(canvasStore.getState().edges).toHaveLength(3);
   });
 
+  test("Escape cancel after a click-port start ignores the trailing handle click and keeps later click connections working", async () => {
+    const { view, backend } = await mountFeedbackWorkspace();
+    await chooseVisibility(view, "hidden");
+    await waitFor(() => renderedEdgeIDs().length === 0, "hidden edges");
+    const source = handleElement("node-a", "source");
+    const target = handleElement("node-c", "target");
+    const targetPoint = handlePoint("node-c", "target");
+    await dispatchMouse(source, "click", handlePoint("node-a", "source"));
+    await flushMicrotasks(1);
+    await dispatchPointer(target, "pointerdown", {
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      clientX: targetPoint.x,
+      clientY: targetPoint.y,
+    });
+    await dispatchMouse(target, "mousedown", targetPoint, { buttons: 1 });
+    await dispatchMouse(document, "mousemove", { x: targetPoint.x - 2, y: targetPoint.y }, { buttons: 1 });
+    await flushMicrotasks(2);
+    await waitFor(
+      () => Boolean(document.querySelector(".canvas-connection-preview")),
+      "connection preview before escape",
+    );
+    await dispatchEscape();
+    await waitFor(
+      () => !document.querySelector(".canvas-connection-preview"),
+      "escape cancels preview",
+    );
+    await dispatchMouse(target, "mouseup", targetPoint, { buttons: 0 });
+    await dispatchMouse(target, "click", targetPoint);
+    await flushMicrotasks(3);
+    expect(
+      backend.calls.some(
+        (call) =>
+          call.method === "Nodes.AddNodeReference" || call.method === "Nodes.AddNodeReferences",
+      ),
+    ).toBe(false);
+    expect(canvasStore.getState().edges).toHaveLength(3);
+
+    await dispatchMouse(source, "click", handlePoint("node-a", "source"));
+    await flushMicrotasks(1);
+    await dispatchMouse(target, "click", targetPoint);
+    await waitFor(
+      () =>
+        backend.calls.some(
+          (call) =>
+            call.method === "Nodes.AddNodeReference" &&
+            call.args[0] === "node-a" &&
+            call.args[1] === "node-c",
+        ),
+      "click-port connection after cancel",
+    );
+    expect(canvasStore.getState().edges.some((edge) => edge.id === "node-a->node-c")).toBe(true);
+  });
+
   test("Escape, window blur, and switching to hand cancel single-node drags immediately without writes", async () => {
     const { view, backend } = await mountFeedbackWorkspace();
     await chooseVisibility(view, "hidden");
