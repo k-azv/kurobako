@@ -270,6 +270,7 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
   test("retains full submitted request on directory-level error for retry in a new folder and re-renders localized errors on locale switch", async () => {
     const chosenDirs = ["/managed/media", "/exports/safe"];
     const requests: BatchExportRequest[] = [];
+    const retryDirDeferred = Promise.withResolvers<BatchExportResult>();
     const backend = createWorkspaceBackend({
       project,
       handle: async (method, args) => {
@@ -283,23 +284,7 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
           if (req.target_dir === "/managed/media") {
             throw new Error('kurobako_err:{"code":"export_target_invalid"}');
           }
-          return {
-            job_id: req.job_id,
-            target_dir: req.target_dir,
-            total_selected: req.items.length,
-            planned_files: 2,
-            exported_count: 2,
-            deduped_count: 1,
-            failed_count: 0,
-            cancelled_count: 0,
-            items: req.items.slice(0, 2).map((item) => ({
-              id: item.id,
-              display_name: item.display_name ?? item.id,
-              status: "exported" as const,
-              file_name: `${item.display_name}.mp4`,
-              file_path: `${req.target_dir}/${item.display_name}.mp4`,
-            })),
-          };
+          return retryDirDeferred.promise;
         }
         return undefined;
       },
@@ -323,15 +308,39 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
     );
 
     await click(view.byTestID("batch-export-retry-new-dir"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-running")), "retry dir running");
+    // 3 项中含 1 项重复，换目录重提在首条进度到达前应显示去重后的 0 / 2
+    expect(view.byTestID("batch-export-running").textContent).toContain("0 / 2");
     await waitFor(() => requests.length === 2, "retried with full request");
     expect(requests[1]!.target_dir).toBe("/exports/safe");
     expect(requests[1]!.items).toEqual(requests[0]!.items);
+    await act(async () => {
+      retryDirDeferred.resolve({
+        job_id: requests[1]!.job_id,
+        target_dir: requests[1]!.target_dir,
+        total_selected: requests[1]!.items.length,
+        planned_files: 2,
+        exported_count: 2,
+        deduped_count: 1,
+        failed_count: 0,
+        cancelled_count: 0,
+        items: requests[1]!.items.slice(0, 2).map((item) => ({
+          id: item.id,
+          display_name: item.display_name ?? item.id,
+          status: "exported" as const,
+          file_name: `${item.display_name}.mp4`,
+          file_path: `${requests[1]!.target_dir}/${item.display_name}.mp4`,
+        })),
+      });
+    });
+    await waitFor(() => Boolean(view.queryTestID("batch-export-result")), "retry dir result");
   });
 
   test("retries only failed subset in-place with result merge, refreshes fingerprints on back to list, and retries remaining subset in new folder", async () => {
     let textHash = "hash-text-v1";
     const chosenDirs = ["/exports/a", "/exports/b"];
     const requests: BatchExportRequest[] = [];
+    const secondRetryDeferred = Promise.withResolvers<BatchExportResult>();
     const backend = createWorkspaceBackend({
       project,
       handle: async (method, args) => {
@@ -382,31 +391,7 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
             };
           }
           if (requests.length === 2) {
-            return {
-              job_id: req.job_id,
-              target_dir: req.target_dir,
-              total_selected: 2,
-              planned_files: 2,
-              exported_count: 1,
-              deduped_count: 0,
-              failed_count: 1,
-              cancelled_count: 0,
-              items: [
-                {
-                  id: "node-img-dup-a",
-                  display_name: "重复图 A",
-                  status: "exported" as const,
-                  file_name: "重复图 A.png",
-                  file_path: "/exports/a/重复图 A.png",
-                },
-                {
-                  id: "node-text",
-                  display_name: "分镜剧本",
-                  status: "failed" as const,
-                  error_code: "export_source_changed",
-                },
-              ],
-            };
+            return secondRetryDeferred.promise;
           }
           return {
             job_id: req.job_id,
@@ -457,6 +442,9 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
     });
 
     await click(view.byTestID("batch-export-retry-failed"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-running")), "same-dir retry running");
+    // 首条进度事件到达前应显示本次重试子集数 0 / 2，而非原整批 0 / 3
+    expect(view.byTestID("batch-export-running").textContent).toContain("0 / 2");
     await waitFor(() => requests.length === 2, "same-dir retry");
     expect(
       backend.calls.filter((call) => call.method === "MediaFiles.ChooseExportDirectory"),
@@ -471,6 +459,33 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
         expected_text_hash: "hash-text-v1",
       },
     ]);
+    await act(async () => {
+      secondRetryDeferred.resolve({
+        job_id: requests[1]!.job_id,
+        target_dir: requests[1]!.target_dir,
+        total_selected: 2,
+        planned_files: 2,
+        exported_count: 1,
+        deduped_count: 0,
+        failed_count: 1,
+        cancelled_count: 0,
+        items: [
+          {
+            id: "node-img-dup-a",
+            display_name: "重复图 A",
+            status: "exported" as const,
+            file_name: "重复图 A.png",
+            file_path: "/exports/a/重复图 A.png",
+          },
+          {
+            id: "node-text",
+            display_name: "分镜剧本",
+            status: "failed" as const,
+            error_code: "export_source_changed",
+          },
+        ],
+      });
+    });
     await waitFor(
       () => view.byTestID("batch-export-result").textContent?.includes("成功 2 项") ?? false,
       "merged result has 2 exported",
@@ -496,6 +511,7 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
   test("retrying in a new folder from partial failure submits only the remaining failed subset", async () => {
     const chosenDirs = ["/exports/old", "/exports/new"];
     const requests: BatchExportRequest[] = [];
+    const newDirDeferred = Promise.withResolvers<BatchExportResult>();
     const backend = createWorkspaceBackend({
       project,
       handle: async (method, args) => {
@@ -539,25 +555,7 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
               ],
             };
           }
-          return {
-            job_id: req.job_id,
-            target_dir: req.target_dir,
-            total_selected: 1,
-            planned_files: 1,
-            exported_count: 1,
-            deduped_count: 0,
-            failed_count: 0,
-            cancelled_count: 0,
-            items: [
-              {
-                id: "node-img-dup-a",
-                display_name: "重复图 A",
-                status: "exported" as const,
-                file_name: "重复图 A.png",
-                file_path: "/exports/new/重复图 A.png",
-              },
-            ],
-          };
+          return newDirDeferred.promise;
         }
         return undefined;
       },
@@ -569,11 +567,35 @@ describe("BatchExportDialog sources, cancellation, and retry flows", () => {
     await waitFor(() => Boolean(view.queryTestID("batch-export-result")), "partial failure");
 
     await click(view.byTestID("batch-export-retry-new-dir"));
+    await waitFor(() => Boolean(view.queryTestID("batch-export-running")), "new dir retry running");
+    // 首条进度到达前应立即显示 0 / 1 而非原整批 0 / 2
+    expect(view.byTestID("batch-export-running").textContent).toContain("0 / 1");
     await waitFor(() => requests.length === 2, "new dir retry");
     expect(requests[1]!.target_dir).toBe("/exports/new");
     expect(requests[1]!.items).toEqual([
       { id: "node-img-dup-a", display_name: "重复图 A", expected_asset_id: "asset-dup-a" },
     ]);
+    await act(async () => {
+      newDirDeferred.resolve({
+        job_id: requests[1]!.job_id,
+        target_dir: requests[1]!.target_dir,
+        total_selected: 1,
+        planned_files: 1,
+        exported_count: 1,
+        deduped_count: 0,
+        failed_count: 0,
+        cancelled_count: 0,
+        items: [
+          {
+            id: "node-img-dup-a",
+            display_name: "重复图 A",
+            status: "exported" as const,
+            file_name: "重复图 A.png",
+            file_path: "/exports/new/重复图 A.png",
+          },
+        ],
+      });
+    });
     await waitFor(
       () => view.byTestID("batch-export-result").textContent?.includes("/exports/new") ?? false,
       "new folder result",

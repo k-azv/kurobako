@@ -306,7 +306,8 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
     : "";
 
   const progress = progressTracker?.progress ?? null;
-  const progressTotal = progress?.total ?? dedupPlan.plannedFileCount;
+  const progressTotal =
+    progress?.total ?? progressTracker?.plannedTotal ?? dedupPlan.plannedFileCount;
   const progressCompleted = progress?.completed ?? 0;
   const progressPercent =
     progressTotal > 0 ? Math.min(100, Math.round((progressCompleted / progressTotal) * 100)) : 0;
@@ -314,7 +315,6 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
   const exportedItems = result?.items.filter((item) => item.status === "exported") ?? [];
   const issueItems =
     result?.items.filter((item) => item.status === "failed" || item.status === "cancelled") ?? [];
-  const showBackToList = Boolean(fatalErrorCause || issueItems.length > 0);
 
   let dialogTitle = messages.batchExportDialogTitle();
   if (phase === "running") dialogTitle = messages.batchExportRunningTitle();
@@ -515,7 +515,7 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
         size="wide"
         disableEscapeDismiss={controller.isRunning}
         data-testid="batch-export-dialog"
-        className="flex min-h-[360px] max-w-[820px] flex-col"
+        className="flex h-[min(640px,82vh)] max-w-[820px] flex-col"
       >
         <DialogHeader
           className="shrink-0 border-b border-border-subtle px-5 py-3.5"
@@ -752,17 +752,15 @@ export function BatchExportDialog(props: BatchExportDialogProps): ReactElement {
                 ) : null}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {showBackToList ? (
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    data-testid="batch-export-back"
-                    disabled={controller.choosingDirectory}
-                    onClick={controller.backToList}
-                  >
-                    {messages.batchExportBackToList()}
-                  </Button>
-                ) : null}
+                <Button
+                  variant="secondary"
+                  size="md"
+                  data-testid="batch-export-back"
+                  disabled={controller.choosingDirectory}
+                  onClick={controller.backToList}
+                >
+                  {messages.batchExportBackToList()}
+                </Button>
                 {controller.canRetryNewDirectory ? (
                   <Button
                     variant={controller.canRetryFailed ? "secondary" : "primary"}

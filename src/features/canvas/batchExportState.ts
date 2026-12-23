@@ -39,10 +39,8 @@ export interface BatchExportItem {
   readonly name: string;
   readonly kind: BatchExportKind;
   readonly assetID: string;
-  readonly blobID: string;
   readonly textHash: string;
   readonly textPreview: string;
-  readonly extension: string;
   readonly suggestedFileName: string;
   readonly dedupKey: string;
   readonly hasMetadata: boolean;
@@ -50,12 +48,10 @@ export interface BatchExportItem {
   readonly versionCount: number;
   readonly mediaURL: string;
   readonly thumbnailURL?: string;
-  readonly mimeType: string;
   readonly sizeBytes: number;
   readonly widthPx: number;
   readonly heightPx: number;
   readonly durationMS: number;
-  readonly fps: number;
 }
 
 export interface BatchExportDedupPlan {
@@ -68,6 +64,7 @@ export interface BatchExportDedupPlan {
 
 export interface BatchExportProgressTracker {
   readonly jobID: string;
+  readonly plannedTotal: number;
   readonly lastSeq: number;
   readonly progress: BatchExportProgress | null;
 }
@@ -114,10 +111,8 @@ export function toBatchExportCanvasItem(
     name: candidate.name,
     kind: normalizeBatchExportKind(candidate.kind),
     assetID: candidate.asset_id,
-    blobID: candidate.blob_id,
     textHash: candidate.text_hash,
     textPreview: candidate.text_preview,
-    extension: candidate.extension,
     suggestedFileName: candidate.suggested_file_name,
     dedupKey: candidate.dedup_key,
     hasMetadata: candidate.has_metadata,
@@ -125,12 +120,10 @@ export function toBatchExportCanvasItem(
     versionCount: candidate.version_count,
     mediaURL: candidate.media_url,
     thumbnailURL: candidate.thumbnail_url,
-    mimeType: candidate.mime_type,
     sizeBytes: candidate.size_bytes,
     widthPx: candidate.width_px,
     heightPx: candidate.height_px,
     durationMS: candidate.duration_ms,
-    fps: candidate.fps,
   };
 }
 
@@ -141,10 +134,8 @@ export function toBatchExportAssetItem(candidate: BatchExportAssetCandidate): Ba
     name: candidate.name,
     kind: normalizeBatchExportKind(candidate.kind),
     assetID: candidate.asset_id,
-    blobID: candidate.blob_id,
     textHash: "",
     textPreview: "",
-    extension: candidate.extension,
     suggestedFileName: candidate.suggested_file_name,
     dedupKey: candidate.dedup_key,
     hasMetadata: candidate.has_metadata,
@@ -152,12 +143,10 @@ export function toBatchExportAssetItem(candidate: BatchExportAssetCandidate): Ba
     versionCount: 0,
     mediaURL: candidate.media_url,
     thumbnailURL: candidate.thumbnail_url,
-    mimeType: candidate.mime_type,
     sizeBytes: candidate.size_bytes,
     widthPx: candidate.width_px,
     heightPx: candidate.height_px,
     durationMS: candidate.duration_ms,
-    fps: candidate.fps,
   };
 }
 
@@ -315,8 +304,11 @@ export function buildBatchExportItemRequests(
   });
 }
 
-export function createBatchExportProgressTracker(jobID: string): BatchExportProgressTracker {
-  return { jobID, lastSeq: 0, progress: null };
+export function createBatchExportProgressTracker(
+  jobID: string,
+  plannedTotal = 0,
+): BatchExportProgressTracker {
+  return { jobID, plannedTotal, lastSeq: 0, progress: null };
 }
 
 export function applyBatchExportProgress(
@@ -326,7 +318,12 @@ export function applyBatchExportProgress(
   if (incoming.job_id !== tracker.jobID || incoming.seq <= tracker.lastSeq) {
     return tracker;
   }
-  return { jobID: tracker.jobID, lastSeq: incoming.seq, progress: incoming };
+  return {
+    jobID: tracker.jobID,
+    plannedTotal: tracker.plannedTotal,
+    lastSeq: incoming.seq,
+    progress: incoming,
+  };
 }
 
 export function extractFailedRetryItems(

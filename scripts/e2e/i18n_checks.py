@@ -1201,6 +1201,39 @@ def verify_batch_export_i18n(
             assert_no_cjk(automation, f"{scope} batch export select canvas")
         assert_batch_export_layout_clean(automation, f"{scope} batch export select canvas")
 
+        # 验证切换类型筛选与「仅已生成」时弹窗顶边、高度与筛选栏不上下跳动
+        measure_js = (
+            "const d=document.querySelector('[data-testid=batch-export-dialog]').getBoundingClientRect();"
+            "const f=document.querySelector('[data-testid=batch-export-kind-all]').getBoundingClientRect();"
+            "return {top:d.top,height:d.height,filterTop:f.top};"
+        )
+        base_metrics = automation.eval(measure_js)
+        dom.click(automation, "[data-testid=batch-export-kind-video]")
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=batch-export-kind-video]')?.getAttribute('aria-pressed')==='true';",
+            f"{scope} filter video active",
+        )
+        video_metrics = automation.eval(measure_js)
+        dom.click(automation, "[data-testid=batch-export-kind-all]")
+        dom.click(automation, "[data-testid=batch-export-generated-only]")
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=batch-export-generated-only]')?.getAttribute('aria-pressed')==='true';",
+            f"{scope} generated only active",
+        )
+        gen_metrics = automation.eval(measure_js)
+        dom.click(automation, "[data-testid=batch-export-generated-only]")
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=batch-export-generated-only]')?.getAttribute('aria-pressed')==='false';",
+            f"{scope} generated only restored",
+        )
+        for check_label, metrics in (("kind-video", video_metrics), ("generated-only", gen_metrics)):
+            assert abs(metrics["top"] - base_metrics["top"]) <= 1, (scope, check_label, base_metrics, metrics)
+            assert abs(metrics["height"] - base_metrics["height"]) <= 1, (scope, check_label, base_metrics, metrics)
+            assert abs(metrics["filterTop"] - base_metrics["filterTop"]) <= 1, (scope, check_label, base_metrics, metrics)
+
         # 双来源切换：本项目素材视图
         dom.click(automation, "[data-testid=batch-export-source-assets]")
         wait_for(
@@ -1232,6 +1265,12 @@ def verify_batch_export_i18n(
             expected,
             "batch_export_open_folder",
             f"{scope} open folder button",
+        )
+        _assert_localized_search_value(
+            dom.text_of(automation, "[data-testid=batch-export-back]"),
+            expected,
+            "batch_export_back",
+            f"{scope} success back to list button",
         )
         _assert_localized_search_value(
             dom.text_of(automation, "[data-testid=batch-export-done]"),

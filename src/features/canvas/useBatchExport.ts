@@ -39,6 +39,7 @@ interface BatchExportAttempt {
   readonly source: BatchExportSource;
   readonly targetDir: string;
   readonly submittedItems: BatchExportItemRequest[];
+  readonly plannedTotal: number;
   readonly baseResult: BatchExportResult | null;
 }
 
@@ -169,6 +170,7 @@ export function useBatchExport({
   const lastLoadPreserveRef = useRef(false);
   const attemptSourceRef = useRef<BatchExportSource>("canvas_nodes");
   const submittedItemsRef = useRef<BatchExportItemRequest[]>([]);
+  const submittedPlannedTotalRef = useRef(0);
   const activeJobIDRef = useRef<string | null>(null);
   const cancelRequestedJobIDRef = useRef<string | null>(null);
   const pendingCancelJobIDRef = useRef<string | null>(null);
@@ -287,6 +289,7 @@ export function useBatchExport({
     itemsBySourceRef.current = createEmptyItemsBySource();
     attemptSourceRef.current = "canvas_nodes";
     submittedItemsRef.current = [];
+    submittedPlannedTotalRef.current = 0;
     setPhase("select");
     setActiveSourceState("canvas_nodes");
     setItemsBySource(createEmptyItemsBySource());
@@ -459,6 +462,7 @@ export function useBatchExport({
       attemptSourceRef.current = attempt.source;
       if (!attempt.baseResult) {
         submittedItemsRef.current = attempt.submittedItems;
+        submittedPlannedTotalRef.current = attempt.plannedTotal;
       }
       activeJobIDRef.current = jobID;
       cancelRequestedJobIDRef.current = null;
@@ -471,7 +475,7 @@ export function useBatchExport({
       setOpenFolderErrorCause(null);
 
       releaseProgressSubscription();
-      setProgressTracker(createBatchExportProgressTracker(jobID));
+      setProgressTracker(createBatchExportProgressTracker(jobID, attempt.plannedTotal));
       const unsubscribe = subscribeBatchExportProgress((incoming) => {
         if (session !== sessionRef.current || incoming.job_id !== activeJobIDRef.current) return;
         setProgressTracker((current) =>
@@ -504,6 +508,7 @@ export function useBatchExport({
         if (session !== sessionRef.current) return;
         // 同目录重试若退化为目录级错误，将待重提集合收敛为本次未成功子集，避免换目录误重导前次已成功项
         submittedItemsRef.current = attempt.submittedItems;
+        submittedPlannedTotalRef.current = attempt.plannedTotal;
         setResult(null);
         setFatalErrorCause(cause);
         setPhase("result");
@@ -556,6 +561,7 @@ export function useBatchExport({
       source,
       targetDir: chosenDir,
       submittedItems: requestItems,
+      plannedTotal: dedupPlan.plannedFileCount,
       baseResult: null,
     });
   }, [
@@ -608,16 +614,17 @@ export function useBatchExport({
       source: attemptSourceRef.current,
       targetDir: retryDir,
       submittedItems: nextRetryItems,
+      plannedTotal: nextRetryItems.length,
       baseResult: result,
     });
   }, [choosingDirectory, phase, result, runExportJob, targetDir]);
 
   const retryWithNewDirectory = useCallback(async () => {
     if (phase !== "result" || choosingDirectory) return;
-    const nextItems =
-      fatalErrorCause || !result
-        ? submittedItemsRef.current
-        : extractFailedRetryItems(submittedItemsRef.current, result);
+    const isFullRetry = Boolean(fatalErrorCause || !result);
+    const nextItems = isFullRetry
+      ? submittedItemsRef.current
+      : extractFailedRetryItems(submittedItemsRef.current, result!);
     if (nextItems.length === 0) return;
 
     const session = sessionRef.current;
@@ -630,6 +637,7 @@ export function useBatchExport({
       source: attemptSourceRef.current,
       targetDir: chosenDir,
       submittedItems: nextItems,
+      plannedTotal: isFullRetry ? submittedPlannedTotalRef.current : nextItems.length,
       baseResult: null,
     });
   }, [chooseTargetDirectory, choosingDirectory, fatalErrorCause, phase, result, runExportJob]);
