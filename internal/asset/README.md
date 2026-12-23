@@ -1,6 +1,6 @@
 # asset
 
-管理底层 `Blob`、项目逻辑素材、单跳生成元数据与两级删除，公开契约见 [service.go](service.go)、[archive.go](archive.go)、[pending.go](pending.go)、[deletion.go](deletion.go)、[blob.go](blob.go) 与 [duplicate.go](duplicate.go)
+管理底层 `Blob`、项目逻辑素材、单跳生成元数据与两级删除，公开契约见 [service.go](service.go)、[archive.go](archive.go)、[pending.go](pending.go)、[deletion.go](deletion.go)、[blob.go](blob.go)、[duplicate.go](duplicate.go)、[export.go](export.go) 与 [batch_export.go](batch_export.go)
 
 ## 数据模型
 
@@ -47,6 +47,8 @@
 ## 文本写时分离与导出
 
 `EditTextStatements` 在写锁内检查占用：仅当请求节点独占 `current_asset_id` 时原地更新 `text_body`，否则分配新的 `asset_id`。`ExportAssetToFile`/`ExportBlobToFile` 写临时文件、复制后 `Sync` 并核对大小，成功后才 `os.Rename` 替换；失败保留已有目标，目标不得指向受管文件自身
+
+批量目录导出原语见 [batch_export.go](batch_export.go)：`CanonicalExtension` 按规范化 MIME（缺失回退源路径扩展名及类型默认）确定真实扩展名（文本固定 `.md`）；`SanitizeExportFileName` 剥离匹配扩展名、替换非法与控制字符、去除首尾空白与点、为 Windows 保留设备名前加 `_` 并在 192 字节 UTF-8 rune 边界内截断；`ValidateExportTargetDir` 在写探针之前对目标与 `media.Root()` 做绝对路径及符号链接解析，凡落入受管根目录即 fail-closed 返回 `export_target_invalid`；`ExportMediaToDirectory`/`ExportTextToDirectory` 以 `os.OpenRoot` 打开受管源、按 64 KiB 分块可取消写入临时文件并 `Sync` 校验大小后通过 `os.Link`（不支持硬链时回退 `O_CREATE|O_EXCL`）按 ` (2)`、` (3)`… 原子不覆盖落盘，取消或失败仅清理自身临时/占位文件；`MediaPreviewURLs` 复用 `media.URL`/`ThumbnailURL` 供只读候选查询直接组装预览地址
 
 验证：`CGO_ENABLED=0 go test ./internal/asset`
 
