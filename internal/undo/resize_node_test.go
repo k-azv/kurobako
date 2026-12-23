@@ -165,3 +165,50 @@ func TestResizeNodeCrossTypeInterleavingAndDeletedTargetSkip(t *testing.T) {
 		t.Fatalf("undo deleted resize = %#v err=%v", res, err)
 	}
 }
+
+func TestResizeNodeEmptyImageToAudioCrossTypeRoundTrip(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "空图切音频缩放")
+	created, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 15, 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 空图片 224×126 切换为 audio 不改写 canvas_nodes，再将音频宽度调至 360（持久化 height=64）
+	if _, err := f.undo.ChangeNodeType(f.ctx, created.Node.ID, "audio"); err != nil {
+		t.Fatal(err)
+	}
+	assertNodeLayout(t, f, proj.ID, created.Node.ID, project.NodeLayout{
+		ID: created.Node.ID, X: 15, Y: 25, Width: 224, Height: 126, ZIndex: created.ZIndex,
+	})
+	if err := f.undo.UpdateNodeLayout(f.ctx, proj.ID, project.NodeLayoutUpdate{
+		ID: created.Node.ID, X: 15, Y: 25, Width: 360, Height: 64,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 连续撤销 2 步回到 image 224×126，再连续重做 2 步回到 audio 360×64，不触发边界校验错误
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindResizeNode {
+		t.Fatalf("undo audio resize = %#v err=%v", res, err)
+	}
+	assertNodeLayout(t, f, proj.ID, created.Node.ID, project.NodeLayout{
+		ID: created.Node.ID, X: 15, Y: 25, Width: 224, Height: 126, ZIndex: created.ZIndex,
+	})
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindChangeNodeType {
+		t.Fatalf("undo type change = %#v err=%v", res, err)
+	}
+	if nodeRecord, err := f.nodes.GetNode(f.ctx, created.Node.ID); err != nil || nodeRecord.Type != "image" {
+		t.Fatalf("restored node type = %#v err=%v", nodeRecord.Type, err)
+	}
+
+	if res, err := f.undo.Redo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindChangeNodeType {
+		t.Fatalf("redo type change = %#v err=%v", res, err)
+	}
+	if res, err := f.undo.Redo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindResizeNode {
+		t.Fatalf("redo audio resize = %#v err=%v", res, err)
+	}
+	assertNodeLayout(t, f, proj.ID, created.Node.ID, project.NodeLayout{
+		ID: created.Node.ID, X: 15, Y: 25, Width: 360, Height: 64, ZIndex: created.ZIndex,
+	})
+}
