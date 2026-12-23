@@ -11784,6 +11784,650 @@ func (msgs Messages) CanvasImportLocalMedia() string {
 	return Catalog.Format(msgs.locale, "canvasImportLocalMedia", nil)
 }
 
+// BatchExportToolbarLabel says "Export Outputs"
+// in the language the app shows.
+//
+// Accessible label and tooltip for opening the batch export dialog from the
+// canvas toolbar.
+func BatchExportToolbarLabel() string { return In(i18n.Locale()).BatchExportToolbarLabel() }
+
+// BatchExportToolbarLabel says "Export Outputs"
+// in the language of msgs.
+//
+// Accessible label and tooltip for opening the batch export dialog from the
+// canvas toolbar.
+func (msgs Messages) BatchExportToolbarLabel() string {
+	return Catalog.Format(msgs.locale, "batchExportToolbarLabel", nil)
+}
+
+// BatchExportDialogTitle says "Export Outputs"
+// in the language the app shows.
+//
+// Heading of the batch export dialog in selection mode.
+func BatchExportDialogTitle() string { return In(i18n.Locale()).BatchExportDialogTitle() }
+
+// BatchExportDialogTitle says "Export Outputs"
+// in the language of msgs.
+//
+// Heading of the batch export dialog in selection mode.
+func (msgs Messages) BatchExportDialogTitle() string {
+	return Catalog.Format(msgs.locale, "batchExportDialogTitle", nil)
+}
+
+// BatchExportCloseAriaLabel says "Close export dialog"
+// in the language the app shows.
+//
+// Accessible label for the close button in the batch export dialog.
+func BatchExportCloseAriaLabel() string { return In(i18n.Locale()).BatchExportCloseAriaLabel() }
+
+// BatchExportCloseAriaLabel says "Close export dialog"
+// in the language of msgs.
+//
+// Accessible label for the close button in the batch export dialog.
+func (msgs Messages) BatchExportCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "batchExportCloseAriaLabel", nil)
+}
+
+// BatchExportFilterKindAriaLabel says "Filter by type"
+// in the language the app shows.
+//
+// Accessible label for the content type filter tabs in the batch export
+// dialog.
+func BatchExportFilterKindAriaLabel() string {
+	return In(i18n.Locale()).BatchExportFilterKindAriaLabel()
+}
+
+// BatchExportFilterKindAriaLabel says "Filter by type"
+// in the language of msgs.
+//
+// Accessible label for the content type filter tabs in the batch export
+// dialog.
+func (msgs Messages) BatchExportFilterKindAriaLabel() string {
+	return Catalog.Format(msgs.locale, "batchExportFilterKindAriaLabel", nil)
+}
+
+// BatchExportFilterAll says "All"
+// in the language the app shows.
+//
+// Filter tab label showing all exportable item types.
+func BatchExportFilterAll() string { return In(i18n.Locale()).BatchExportFilterAll() }
+
+// BatchExportFilterAll says "All"
+// in the language of msgs.
+//
+// Filter tab label showing all exportable item types.
+func (msgs Messages) BatchExportFilterAll() string {
+	return Catalog.Format(msgs.locale, "batchExportFilterAll", nil)
+}
+
+// BatchExportFilterGeneratedOnly says "Generated only"
+// in the language the app shows.
+//
+// Toggle chip label filtering batch export candidates to AI-generated items
+// with metadata.
+func BatchExportFilterGeneratedOnly() string {
+	return In(i18n.Locale()).BatchExportFilterGeneratedOnly()
+}
+
+// BatchExportFilterGeneratedOnly says "Generated only"
+// in the language of msgs.
+//
+// Toggle chip label filtering batch export candidates to AI-generated items
+// with metadata.
+func (msgs Messages) BatchExportFilterGeneratedOnly() string {
+	return Catalog.Format(msgs.locale, "batchExportFilterGeneratedOnly", nil)
+}
+
+// BatchExportSelectAllVisible says "Select all"
+// in the language the app shows.
+//
+// Action label to select every currently visible item in the batch export
+// list.
+func BatchExportSelectAllVisible() string { return In(i18n.Locale()).BatchExportSelectAllVisible() }
+
+// BatchExportSelectAllVisible says "Select all"
+// in the language of msgs.
+//
+// Action label to select every currently visible item in the batch export
+// list.
+func (msgs Messages) BatchExportSelectAllVisible() string {
+	return Catalog.Format(msgs.locale, "batchExportSelectAllVisible", nil)
+}
+
+// BatchExportDeselectAllVisible says "Deselect all"
+// in the language the app shows.
+//
+// Action label to deselect every currently visible item in the batch export
+// list.
+func BatchExportDeselectAllVisible() string { return In(i18n.Locale()).BatchExportDeselectAllVisible() }
+
+// BatchExportDeselectAllVisible says "Deselect all"
+// in the language of msgs.
+//
+// Action label to deselect every currently visible item in the batch export
+// list.
+func (msgs Messages) BatchExportDeselectAllVisible() string {
+	return Catalog.Format(msgs.locale, "batchExportDeselectAllVisible", nil)
+}
+
+// BatchExportClearSelection says "Clear selection"
+// in the language the app shows.
+//
+// Action label to clear all selected items in the current batch export
+// view.
+func BatchExportClearSelection() string { return In(i18n.Locale()).BatchExportClearSelection() }
+
+// BatchExportClearSelection says "Clear selection"
+// in the language of msgs.
+//
+// Action label to clear all selected items in the current batch export
+// view.
+func (msgs Messages) BatchExportClearSelection() string {
+	return Catalog.Format(msgs.locale, "batchExportClearSelection", nil)
+}
+
+// BatchExportLoadingCandidates says "Loading exportable items..."
+// in the language the app shows.
+//
+// Loading status shown while fetching batch export candidates.
+func BatchExportLoadingCandidates() string { return In(i18n.Locale()).BatchExportLoadingCandidates() }
+
+// BatchExportLoadingCandidates says "Loading exportable items..."
+// in the language of msgs.
+//
+// Loading status shown while fetching batch export candidates.
+func (msgs Messages) BatchExportLoadingCandidates() string {
+	return Catalog.Format(msgs.locale, "batchExportLoadingCandidates", nil)
+}
+
+// BatchExportLoadFailed says "Failed to load exportable items"
+// in the language the app shows.
+//
+// Fallback error when loading batch export candidates fails.
+func BatchExportLoadFailed() string { return In(i18n.Locale()).BatchExportLoadFailed() }
+
+// BatchExportLoadFailed says "Failed to load exportable items"
+// in the language of msgs.
+//
+// Fallback error when loading batch export candidates fails.
+func (msgs Messages) BatchExportLoadFailed() string {
+	return Catalog.Format(msgs.locale, "batchExportLoadFailed", nil)
+}
+
+// BatchExportFlushFailed says "Failed to save pending text changes before export"
+// in the language the app shows.
+//
+// Fallback error when flushing unsaved text drafts fails before batch
+// export.
+func BatchExportFlushFailed() string { return In(i18n.Locale()).BatchExportFlushFailed() }
+
+// BatchExportFlushFailed says "Failed to save pending text changes before export"
+// in the language of msgs.
+//
+// Fallback error when flushing unsaved text drafts fails before batch
+// export.
+func (msgs Messages) BatchExportFlushFailed() string {
+	return Catalog.Format(msgs.locale, "batchExportFlushFailed", nil)
+}
+
+// BatchExportRetry says "Retry"
+// in the language the app shows.
+//
+// Button label to retry loading batch export candidates.
+func BatchExportRetry() string { return In(i18n.Locale()).BatchExportRetry() }
+
+// BatchExportRetry says "Retry"
+// in the language of msgs.
+//
+// Button label to retry loading batch export candidates.
+func (msgs Messages) BatchExportRetry() string {
+	return Catalog.Format(msgs.locale, "batchExportRetry", nil)
+}
+
+// BatchExportEmptyCanvas says "No exportable non-empty nodes on this canvas"
+// in the language the app shows.
+//
+// Empty state shown when the canvas has no non-empty nodes to export.
+func BatchExportEmptyCanvas() string { return In(i18n.Locale()).BatchExportEmptyCanvas() }
+
+// BatchExportEmptyCanvas says "No exportable non-empty nodes on this canvas"
+// in the language of msgs.
+//
+// Empty state shown when the canvas has no non-empty nodes to export.
+func (msgs Messages) BatchExportEmptyCanvas() string {
+	return Catalog.Format(msgs.locale, "batchExportEmptyCanvas", nil)
+}
+
+// BatchExportEmptyFiltered says "No items match the current filter"
+// in the language the app shows.
+//
+// Empty state shown when current type or generated-only filters hide all
+// items.
+func BatchExportEmptyFiltered() string { return In(i18n.Locale()).BatchExportEmptyFiltered() }
+
+// BatchExportEmptyFiltered says "No items match the current filter"
+// in the language of msgs.
+//
+// Empty state shown when current type or generated-only filters hide all
+// items.
+func (msgs Messages) BatchExportEmptyFiltered() string {
+	return Catalog.Format(msgs.locale, "batchExportEmptyFiltered", nil)
+}
+
+// BatchExportShowAll says "Show all"
+// in the language the app shows.
+//
+// Action button to clear active filters in the batch export dialog.
+func BatchExportShowAll() string { return In(i18n.Locale()).BatchExportShowAll() }
+
+// BatchExportShowAll says "Show all"
+// in the language of msgs.
+//
+// Action button to clear active filters in the batch export dialog.
+func (msgs Messages) BatchExportShowAll() string {
+	return Catalog.Format(msgs.locale, "batchExportShowAll", nil)
+}
+
+// BatchExportGeneratedBadge says "AI Generated"
+// in the language the app shows.
+//
+// Compact badge marking items that carry generation metadata.
+func BatchExportGeneratedBadge() string { return In(i18n.Locale()).BatchExportGeneratedBadge() }
+
+// BatchExportGeneratedBadge says "AI Generated"
+// in the language of msgs.
+//
+// Compact badge marking items that carry generation metadata.
+func (msgs Messages) BatchExportGeneratedBadge() string {
+	return Catalog.Format(msgs.locale, "batchExportGeneratedBadge", nil)
+}
+
+// BatchExportDuplicateHint says "Duplicate · merged"
+// in the language the app shows.
+//
+// Compact inline status indicating a selected item shares the same
+// underlying asset as an earlier selected item and will be skipped.
+func BatchExportDuplicateHint() string { return In(i18n.Locale()).BatchExportDuplicateHint() }
+
+// BatchExportDuplicateHint says "Duplicate · merged"
+// in the language of msgs.
+//
+// Compact inline status indicating a selected item shares the same
+// underlying asset as an earlier selected item and will be skipped.
+func (msgs Messages) BatchExportDuplicateHint() string {
+	return Catalog.Format(msgs.locale, "batchExportDuplicateHint", nil)
+}
+
+// BatchExportDuplicateOfHint says "Same asset as {name} · merged"
+// in the language the app shows.
+//
+// Tooltip describing which earlier selected item owns the shared asset for
+// a merged duplicate.
+func BatchExportDuplicateOfHint(name string) string {
+	return In(i18n.Locale()).BatchExportDuplicateOfHint(name)
+}
+
+// BatchExportDuplicateOfHint says "Same asset as {name} · merged"
+// in the language of msgs.
+//
+// Tooltip describing which earlier selected item owns the shared asset for
+// a merged duplicate.
+func (msgs Messages) BatchExportDuplicateOfHint(name string) string {
+	return Catalog.Format(msgs.locale, "batchExportDuplicateOfHint", map[string]any{"name": name})
+}
+
+// BatchExportSummaryPlanned says "{count, plural, one {# file to export} other {# files to export}}"
+// in the language the app shows.
+//
+// Footer summary showing the deduplicated count of files that will be
+// written.
+func BatchExportSummaryPlanned(count int) string {
+	return In(i18n.Locale()).BatchExportSummaryPlanned(count)
+}
+
+// BatchExportSummaryPlanned says "{count, plural, one {# file to export} other {# files to export}}"
+// in the language of msgs.
+//
+// Footer summary showing the deduplicated count of files that will be
+// written.
+func (msgs Messages) BatchExportSummaryPlanned(count int) string {
+	return Catalog.Format(msgs.locale, "batchExportSummaryPlanned", map[string]any{"count": count})
+}
+
+// BatchExportSummaryDeduped says "{count, plural, one {# duplicate merged} other {# duplicates merged}}"
+// in the language the app shows.
+//
+// Footer summary showing how many selected duplicate entries will be
+// skipped.
+func BatchExportSummaryDeduped(count int) string {
+	return In(i18n.Locale()).BatchExportSummaryDeduped(count)
+}
+
+// BatchExportSummaryDeduped says "{count, plural, one {# duplicate merged} other {# duplicates merged}}"
+// in the language of msgs.
+//
+// Footer summary showing how many selected duplicate entries will be
+// skipped.
+func (msgs Messages) BatchExportSummaryDeduped(count int) string {
+	return Catalog.Format(msgs.locale, "batchExportSummaryDeduped", map[string]any{"count": count})
+}
+
+// BatchExportCancel says "Cancel"
+// in the language the app shows.
+//
+// Button label to close the batch export dialog without exporting.
+func BatchExportCancel() string { return In(i18n.Locale()).BatchExportCancel() }
+
+// BatchExportCancel says "Cancel"
+// in the language of msgs.
+//
+// Button label to close the batch export dialog without exporting.
+func (msgs Messages) BatchExportCancel() string {
+	return Catalog.Format(msgs.locale, "batchExportCancel", nil)
+}
+
+// BatchExportChooseAndExport says "Choose folder & export ({count})"
+// in the language the app shows.
+//
+// Primary submit button in the batch export dialog showing the deduplicated
+// file count.
+func BatchExportChooseAndExport(count int) string {
+	return In(i18n.Locale()).BatchExportChooseAndExport(count)
+}
+
+// BatchExportChooseAndExport says "Choose folder & export ({count})"
+// in the language of msgs.
+//
+// Primary submit button in the batch export dialog showing the deduplicated
+// file count.
+func (msgs Messages) BatchExportChooseAndExport(count int) string {
+	return Catalog.Format(msgs.locale, "batchExportChooseAndExport", map[string]any{"count": count})
+}
+
+// BatchExportRunningTitle says "Exporting outputs"
+// in the language the app shows.
+//
+// Heading shown while batch export is writing files.
+func BatchExportRunningTitle() string { return In(i18n.Locale()).BatchExportRunningTitle() }
+
+// BatchExportRunningTitle says "Exporting outputs"
+// in the language of msgs.
+//
+// Heading shown while batch export is writing files.
+func (msgs Messages) BatchExportRunningTitle() string {
+	return Catalog.Format(msgs.locale, "batchExportRunningTitle", nil)
+}
+
+// BatchExportCurrentFile says "Writing {name}"
+// in the language the app shows.
+//
+// Live status label naming the item currently being exported.
+func BatchExportCurrentFile(name string) string {
+	return In(i18n.Locale()).BatchExportCurrentFile(name)
+}
+
+// BatchExportCurrentFile says "Writing {name}"
+// in the language of msgs.
+//
+// Live status label naming the item currently being exported.
+func (msgs Messages) BatchExportCurrentFile(name string) string {
+	return Catalog.Format(msgs.locale, "batchExportCurrentFile", map[string]any{"name": name})
+}
+
+// BatchExportPreparing says "Preparing export..."
+// in the language the app shows.
+//
+// Status label shown before the first item write begins.
+func BatchExportPreparing() string { return In(i18n.Locale()).BatchExportPreparing() }
+
+// BatchExportPreparing says "Preparing export..."
+// in the language of msgs.
+//
+// Status label shown before the first item write begins.
+func (msgs Messages) BatchExportPreparing() string {
+	return Catalog.Format(msgs.locale, "batchExportPreparing", nil)
+}
+
+// BatchExportResultSuccessTitle says "Export complete"
+// in the language the app shows.
+//
+// Heading when all planned items were exported successfully.
+func BatchExportResultSuccessTitle() string { return In(i18n.Locale()).BatchExportResultSuccessTitle() }
+
+// BatchExportResultSuccessTitle says "Export complete"
+// in the language of msgs.
+//
+// Heading when all planned items were exported successfully.
+func (msgs Messages) BatchExportResultSuccessTitle() string {
+	return Catalog.Format(msgs.locale, "batchExportResultSuccessTitle", nil)
+}
+
+// BatchExportResultPartialTitle says "Export finished with issues"
+// in the language the app shows.
+//
+// Heading when some items exported and others failed or were cancelled.
+func BatchExportResultPartialTitle() string { return In(i18n.Locale()).BatchExportResultPartialTitle() }
+
+// BatchExportResultPartialTitle says "Export finished with issues"
+// in the language of msgs.
+//
+// Heading when some items exported and others failed or were cancelled.
+func (msgs Messages) BatchExportResultPartialTitle() string {
+	return Catalog.Format(msgs.locale, "batchExportResultPartialTitle", nil)
+}
+
+// BatchExportResultFailedTitle says "Export failed"
+// in the language the app shows.
+//
+// Heading when no items could be exported or the folder validation failed.
+func BatchExportResultFailedTitle() string { return In(i18n.Locale()).BatchExportResultFailedTitle() }
+
+// BatchExportResultFailedTitle says "Export failed"
+// in the language of msgs.
+//
+// Heading when no items could be exported or the folder validation failed.
+func (msgs Messages) BatchExportResultFailedTitle() string {
+	return Catalog.Format(msgs.locale, "batchExportResultFailedTitle", nil)
+}
+
+// BatchExportResultCancelledTitle says "Export cancelled"
+// in the language the app shows.
+//
+// Heading when the batch export was cancelled before completion.
+func BatchExportResultCancelledTitle() string {
+	return In(i18n.Locale()).BatchExportResultCancelledTitle()
+}
+
+// BatchExportResultCancelledTitle says "Export cancelled"
+// in the language of msgs.
+//
+// Heading when the batch export was cancelled before completion.
+func (msgs Messages) BatchExportResultCancelledTitle() string {
+	return Catalog.Format(msgs.locale, "batchExportResultCancelledTitle", nil)
+}
+
+// BatchExportResultExportedCount says "{count, plural, one {# exported} other {# exported}}"
+// in the language the app shows.
+//
+// Summary chip showing the number of successfully written files.
+func BatchExportResultExportedCount(count int) string {
+	return In(i18n.Locale()).BatchExportResultExportedCount(count)
+}
+
+// BatchExportResultExportedCount says "{count, plural, one {# exported} other {# exported}}"
+// in the language of msgs.
+//
+// Summary chip showing the number of successfully written files.
+func (msgs Messages) BatchExportResultExportedCount(count int) string {
+	return Catalog.Format(msgs.locale, "batchExportResultExportedCount", map[string]any{"count": count})
+}
+
+// BatchExportResultDedupedCount says "{count, plural, one {# duplicate skipped} other {# duplicates skipped}}"
+// in the language the app shows.
+//
+// Summary chip showing the number of duplicate items skipped.
+func BatchExportResultDedupedCount(count int) string {
+	return In(i18n.Locale()).BatchExportResultDedupedCount(count)
+}
+
+// BatchExportResultDedupedCount says "{count, plural, one {# duplicate skipped} other {# duplicates skipped}}"
+// in the language of msgs.
+//
+// Summary chip showing the number of duplicate items skipped.
+func (msgs Messages) BatchExportResultDedupedCount(count int) string {
+	return Catalog.Format(msgs.locale, "batchExportResultDedupedCount", map[string]any{"count": count})
+}
+
+// BatchExportResultFailedCount says "{count, plural, one {# failed} other {# failed}}"
+// in the language the app shows.
+//
+// Summary chip showing the number of failed items.
+func BatchExportResultFailedCount(count int) string {
+	return In(i18n.Locale()).BatchExportResultFailedCount(count)
+}
+
+// BatchExportResultFailedCount says "{count, plural, one {# failed} other {# failed}}"
+// in the language of msgs.
+//
+// Summary chip showing the number of failed items.
+func (msgs Messages) BatchExportResultFailedCount(count int) string {
+	return Catalog.Format(msgs.locale, "batchExportResultFailedCount", map[string]any{"count": count})
+}
+
+// BatchExportResultCancelledCount says "{count, plural, one {# cancelled} other {# cancelled}}"
+// in the language the app shows.
+//
+// Summary chip showing the number of cancelled items.
+func BatchExportResultCancelledCount(count int) string {
+	return In(i18n.Locale()).BatchExportResultCancelledCount(count)
+}
+
+// BatchExportResultCancelledCount says "{count, plural, one {# cancelled} other {# cancelled}}"
+// in the language of msgs.
+//
+// Summary chip showing the number of cancelled items.
+func (msgs Messages) BatchExportResultCancelledCount(count int) string {
+	return Catalog.Format(msgs.locale, "batchExportResultCancelledCount", map[string]any{"count": count})
+}
+
+// BatchExportResultDirectoryLabel says "Output folder"
+// in the language the app shows.
+//
+// Label above the selectable destination directory path in the result view.
+func BatchExportResultDirectoryLabel() string {
+	return In(i18n.Locale()).BatchExportResultDirectoryLabel()
+}
+
+// BatchExportResultDirectoryLabel says "Output folder"
+// in the language of msgs.
+//
+// Label above the selectable destination directory path in the result view.
+func (msgs Messages) BatchExportResultDirectoryLabel() string {
+	return Catalog.Format(msgs.locale, "batchExportResultDirectoryLabel", nil)
+}
+
+// BatchExportResultFilesLabel says "Exported files"
+// in the language the app shows.
+//
+// Section heading above the list of exported filenames.
+func BatchExportResultFilesLabel() string { return In(i18n.Locale()).BatchExportResultFilesLabel() }
+
+// BatchExportResultFilesLabel says "Exported files"
+// in the language of msgs.
+//
+// Section heading above the list of exported filenames.
+func (msgs Messages) BatchExportResultFilesLabel() string {
+	return Catalog.Format(msgs.locale, "batchExportResultFilesLabel", nil)
+}
+
+// BatchExportResultIssuesLabel says "Items not exported"
+// in the language the app shows.
+//
+// Section heading above items that failed or were cancelled.
+func BatchExportResultIssuesLabel() string { return In(i18n.Locale()).BatchExportResultIssuesLabel() }
+
+// BatchExportResultIssuesLabel says "Items not exported"
+// in the language of msgs.
+//
+// Section heading above items that failed or were cancelled.
+func (msgs Messages) BatchExportResultIssuesLabel() string {
+	return Catalog.Format(msgs.locale, "batchExportResultIssuesLabel", nil)
+}
+
+// BatchExportOpenFolder says "Open Folder"
+// in the language the app shows.
+//
+// Button label to reveal the output folder in the system file manager.
+func BatchExportOpenFolder() string { return In(i18n.Locale()).BatchExportOpenFolder() }
+
+// BatchExportOpenFolder says "Open Folder"
+// in the language of msgs.
+//
+// Button label to reveal the output folder in the system file manager.
+func (msgs Messages) BatchExportOpenFolder() string {
+	return Catalog.Format(msgs.locale, "batchExportOpenFolder", nil)
+}
+
+// BatchExportOpenFolderFailed says "Failed to open export folder"
+// in the language the app shows.
+//
+// Fallback error when opening the completed export folder fails.
+func BatchExportOpenFolderFailed() string { return In(i18n.Locale()).BatchExportOpenFolderFailed() }
+
+// BatchExportOpenFolderFailed says "Failed to open export folder"
+// in the language of msgs.
+//
+// Fallback error when opening the completed export folder fails.
+func (msgs Messages) BatchExportOpenFolderFailed() string {
+	return Catalog.Format(msgs.locale, "batchExportOpenFolderFailed", nil)
+}
+
+// BatchExportDone says "Done"
+// in the language the app shows.
+//
+// Primary button label closing the batch export result view.
+func BatchExportDone() string { return In(i18n.Locale()).BatchExportDone() }
+
+// BatchExportDone says "Done"
+// in the language of msgs.
+//
+// Primary button label closing the batch export result view.
+func (msgs Messages) BatchExportDone() string {
+	return Catalog.Format(msgs.locale, "batchExportDone", nil)
+}
+
+// BatchExportBackToList says "Back to list"
+// in the language the app shows.
+//
+// Secondary button label returning from export results to refresh the
+// candidate list.
+func BatchExportBackToList() string { return In(i18n.Locale()).BatchExportBackToList() }
+
+// BatchExportBackToList says "Back to list"
+// in the language of msgs.
+//
+// Secondary button label returning from export results to refresh the
+// candidate list.
+func (msgs Messages) BatchExportBackToList() string {
+	return Catalog.Format(msgs.locale, "batchExportBackToList", nil)
+}
+
+// BatchExportUntitledFallback says "Untitled"
+// in the language the app shows.
+//
+// Fallback label when a candidate has neither a name nor a suggested
+// filename.
+func BatchExportUntitledFallback() string { return In(i18n.Locale()).BatchExportUntitledFallback() }
+
+// BatchExportUntitledFallback says "Untitled"
+// in the language of msgs.
+//
+// Fallback label when a candidate has neither a name nor a suggested
+// filename.
+func (msgs Messages) BatchExportUntitledFallback() string {
+	return Catalog.Format(msgs.locale, "batchExportUntitledFallback", nil)
+}
+
 // CanvasEmptyGuideAriaLabel says "Get started on empty canvas"
 // in the language the app shows.
 //

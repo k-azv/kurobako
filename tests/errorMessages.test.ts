@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { formatApiError, uploadPendingMedia } from "@/api/client";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
+  formatErrorCode,
   isMissingAssetError,
   isMissingNode,
   isMissingUndoAssetError,
@@ -179,6 +180,46 @@ describe("structured AppError decoding and bilingual rendering", () => {
     expect(translateLibraryError(appError("folder_not_empty"), "自定义失败")).toContain(
       "该文件夹不为空",
     );
+  });
+
+  test("renders batch export error codes via formatApiError and formatErrorCode on locale switch", () => {
+    const cases: Array<[string, string, string]> = [
+      ["export_target_not_found", "Export folder does not exist", "导出目录不存在"],
+      ["export_target_not_writable", "Export folder is not writable", "导出目录不可写"],
+      [
+        "export_source_changed",
+        "Source content changed. Return to the list and verify before exporting",
+        "源内容已变化，请返回清单重新确认后再导出",
+      ],
+      ["export_cancelled", "Export cancelled", "导出已取消"],
+      ["batch_export_busy", "Another batch export is already in progress", "当前已有批量导出正在进行中"],
+      [
+        "export_directory_forbidden",
+        "This folder is not allowed to be opened",
+        "不允许打开该目录",
+      ],
+      ["export_directory_missing", "Export folder no longer exists", "导出目录已不存在"],
+      ["export_job_id_required", "Export job ID is required", "缺少导出任务标识"],
+      ["export_items_required", "Select at least one item to export", "请至少选择一项要导出的内容"],
+      ["export_invalid_source", "Invalid export source", "导出源无效"],
+    ];
+
+    setLocaleForTest("en");
+    for (const [code, enText] of cases) {
+      expect(formatApiError(appError(code), "general")).toBe(enText);
+      expect(formatErrorCode(code)).toBe(enText);
+    }
+    expect(formatErrorCode("unknown_batch_code", undefined, "Fallback text")).toBe("Fallback text");
+    expect(formatErrorCode("reference_kind_limit_exceeded", { kind: "image", max: "2" })).toBe(
+      "This input mode supports at most 2 image references",
+    );
+
+    setLocaleForTest("zh-Hans");
+    for (const [code, , zhText] of cases) {
+      expect(formatApiError(appError(code), "general")).toBe(zhText);
+      expect(formatErrorCode(code)).toBe(zhText);
+    }
+    expect(formatErrorCode("internal_error", undefined, "回退文案")).toBe("回退文案");
   });
 
   test("predicates recognize stable AppError codes only", () => {

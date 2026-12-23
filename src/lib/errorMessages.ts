@@ -184,6 +184,16 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   export_path_required: "errExportPathRequired",
   export_target_invalid: "errExportTargetInvalid",
   export_failed: "errExportFailed",
+  export_target_not_found: "errExportTargetNotFound",
+  export_target_not_writable: "errExportTargetNotWritable",
+  export_source_changed: "errExportSourceChanged",
+  export_cancelled: "errExportCancelled",
+  batch_export_busy: "errBatchExportBusy",
+  export_directory_forbidden: "errExportDirectoryForbidden",
+  export_directory_missing: "errExportDirectoryMissing",
+  export_job_id_required: "errExportJobIdRequired",
+  export_items_required: "errExportItemsRequired",
+  export_invalid_source: "errExportInvalidSource",
   folder_not_empty: "errFolderNotEmpty",
   folder_cycle: "errFolderCycle",
   folder_not_found: "errFolderNotFound",
@@ -342,6 +352,23 @@ function translateStructuredError(
 
 export function translateLibraryError(error: unknown, fallback?: string): string {
   return translateStructuredError(error, fallback ?? activeMessages().errLibraryOperationFailed());
+}
+
+export function formatErrorCode(
+  code: string,
+  params?: Readonly<Record<string, string>>,
+  fallback?: string,
+): string {
+  const messages = activeMessages();
+  const trimmed = code.trim();
+  const resolvedFallback = fallback ?? messages.errInternalError();
+  if (!trimmed || trimmed === "internal_error") return resolvedFallback;
+  return (
+    renderAppErrorPayload(
+      { code: trimmed, ...(params ? { params: { ...params } } : {}) },
+      messages,
+    ) ?? resolvedFallback
+  );
 }
 
 export function formatApiError(

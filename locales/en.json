@@ -3908,6 +3908,228 @@
   "@canvasImportLocalMedia": {
     "description": "Action label and tooltip to import local image, video, or audio files onto the canvas."
   },
+  "batchExportToolbarLabel": "Export Outputs",
+  "@batchExportToolbarLabel": {
+    "description": "Accessible label and tooltip for opening the batch export dialog from the canvas toolbar."
+  },
+  "batchExportDialogTitle": "Export Outputs",
+  "@batchExportDialogTitle": {
+    "description": "Heading of the batch export dialog in selection mode."
+  },
+  "batchExportCloseAriaLabel": "Close export dialog",
+  "@batchExportCloseAriaLabel": {
+    "description": "Accessible label for the close button in the batch export dialog."
+  },
+  "batchExportFilterKindAriaLabel": "Filter by type",
+  "@batchExportFilterKindAriaLabel": {
+    "description": "Accessible label for the content type filter tabs in the batch export dialog."
+  },
+  "batchExportFilterAll": "All",
+  "@batchExportFilterAll": {
+    "description": "Filter tab label showing all exportable item types."
+  },
+  "batchExportFilterGeneratedOnly": "Generated only",
+  "@batchExportFilterGeneratedOnly": {
+    "description": "Toggle chip label filtering batch export candidates to AI-generated items with metadata."
+  },
+  "batchExportSelectAllVisible": "Select all",
+  "@batchExportSelectAllVisible": {
+    "description": "Action label to select every currently visible item in the batch export list."
+  },
+  "batchExportDeselectAllVisible": "Deselect all",
+  "@batchExportDeselectAllVisible": {
+    "description": "Action label to deselect every currently visible item in the batch export list."
+  },
+  "batchExportClearSelection": "Clear selection",
+  "@batchExportClearSelection": {
+    "description": "Action label to clear all selected items in the current batch export view."
+  },
+  "batchExportLoadingCandidates": "Loading exportable items...",
+  "@batchExportLoadingCandidates": {
+    "description": "Loading status shown while fetching batch export candidates."
+  },
+  "batchExportLoadFailed": "Failed to load exportable items",
+  "@batchExportLoadFailed": {
+    "description": "Fallback error when loading batch export candidates fails."
+  },
+  "batchExportFlushFailed": "Failed to save pending text changes before export",
+  "@batchExportFlushFailed": {
+    "description": "Fallback error when flushing unsaved text drafts fails before batch export."
+  },
+  "batchExportRetry": "Retry",
+  "@batchExportRetry": {
+    "description": "Button label to retry loading batch export candidates."
+  },
+  "batchExportEmptyCanvas": "No exportable non-empty nodes on this canvas",
+  "@batchExportEmptyCanvas": {
+    "description": "Empty state shown when the canvas has no non-empty nodes to export."
+  },
+  "batchExportEmptyFiltered": "No items match the current filter",
+  "@batchExportEmptyFiltered": {
+    "description": "Empty state shown when current type or generated-only filters hide all items."
+  },
+  "batchExportShowAll": "Show all",
+  "@batchExportShowAll": {
+    "description": "Action button to clear active filters in the batch export dialog."
+  },
+  "batchExportGeneratedBadge": "AI Generated",
+  "@batchExportGeneratedBadge": {
+    "description": "Compact badge marking items that carry generation metadata."
+  },
+  "batchExportDuplicateHint": "Duplicate · merged",
+  "@batchExportDuplicateHint": {
+    "description": "Compact inline status indicating a selected item shares the same underlying asset as an earlier selected item and will be skipped."
+  },
+  "batchExportDuplicateOfHint": "Same asset as {name} · merged",
+  "@batchExportDuplicateOfHint": {
+    "description": "Tooltip describing which earlier selected item owns the shared asset for a merged duplicate.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "batchExportSummaryPlanned": "{count, plural, one {# file to export} other {# files to export}}",
+  "@batchExportSummaryPlanned": {
+    "description": "Footer summary showing the deduplicated count of files that will be written.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "batchExportSummaryDeduped": "{count, plural, one {# duplicate merged} other {# duplicates merged}}",
+  "@batchExportSummaryDeduped": {
+    "description": "Footer summary showing how many selected duplicate entries will be skipped.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "batchExportCancel": "Cancel",
+  "@batchExportCancel": {
+    "description": "Button label to close the batch export dialog without exporting."
+  },
+  "batchExportChooseAndExport": "Choose folder & export ({count})",
+  "@batchExportChooseAndExport": {
+    "description": "Primary submit button in the batch export dialog showing the deduplicated file count.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "batchExportRunningTitle": "Exporting outputs",
+  "@batchExportRunningTitle": {
+    "description": "Heading shown while batch export is writing files."
+  },
+  "batchExportCurrentFile": "Writing {name}",
+  "@batchExportCurrentFile": {
+    "description": "Live status label naming the item currently being exported.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Opening Shot"
+      }
+    }
+  },
+  "batchExportPreparing": "Preparing export...",
+  "@batchExportPreparing": {
+    "description": "Status label shown before the first item write begins."
+  },
+  "batchExportResultSuccessTitle": "Export complete",
+  "@batchExportResultSuccessTitle": {
+    "description": "Heading when all planned items were exported successfully."
+  },
+  "batchExportResultPartialTitle": "Export finished with issues",
+  "@batchExportResultPartialTitle": {
+    "description": "Heading when some items exported and others failed or were cancelled."
+  },
+  "batchExportResultFailedTitle": "Export failed",
+  "@batchExportResultFailedTitle": {
+    "description": "Heading when no items could be exported or the folder validation failed."
+  },
+  "batchExportResultCancelledTitle": "Export cancelled",
+  "@batchExportResultCancelledTitle": {
+    "description": "Heading when the batch export was cancelled before completion."
+  },
+  "batchExportResultExportedCount": "{count, plural, one {# exported} other {# exported}}",
+  "@batchExportResultExportedCount": {
+    "description": "Summary chip showing the number of successfully written files.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "batchExportResultDedupedCount": "{count, plural, one {# duplicate skipped} other {# duplicates skipped}}",
+  "@batchExportResultDedupedCount": {
+    "description": "Summary chip showing the number of duplicate items skipped.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "batchExportResultFailedCount": "{count, plural, one {# failed} other {# failed}}",
+  "@batchExportResultFailedCount": {
+    "description": "Summary chip showing the number of failed items.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "batchExportResultCancelledCount": "{count, plural, one {# cancelled} other {# cancelled}}",
+  "@batchExportResultCancelledCount": {
+    "description": "Summary chip showing the number of cancelled items.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "batchExportResultDirectoryLabel": "Output folder",
+  "@batchExportResultDirectoryLabel": {
+    "description": "Label above the selectable destination directory path in the result view."
+  },
+  "batchExportResultFilesLabel": "Exported files",
+  "@batchExportResultFilesLabel": {
+    "description": "Section heading above the list of exported filenames."
+  },
+  "batchExportResultIssuesLabel": "Items not exported",
+  "@batchExportResultIssuesLabel": {
+    "description": "Section heading above items that failed or were cancelled."
+  },
+  "batchExportOpenFolder": "Open Folder",
+  "@batchExportOpenFolder": {
+    "description": "Button label to reveal the output folder in the system file manager."
+  },
+  "batchExportOpenFolderFailed": "Failed to open export folder",
+  "@batchExportOpenFolderFailed": {
+    "description": "Fallback error when opening the completed export folder fails."
+  },
+  "batchExportDone": "Done",
+  "@batchExportDone": {
+    "description": "Primary button label closing the batch export result view."
+  },
+  "batchExportBackToList": "Back to list",
+  "@batchExportBackToList": {
+    "description": "Secondary button label returning from export results to refresh the candidate list."
+  },
+  "batchExportUntitledFallback": "Untitled",
+  "@batchExportUntitledFallback": {
+    "description": "Fallback label when a candidate has neither a name nor a suggested filename."
+  },
   "canvasEmptyGuideAriaLabel": "Get started on empty canvas",
   "@canvasEmptyGuideAriaLabel": {
     "description": "Accessible label for the empty canvas onboarding guide."

@@ -4528,6 +4528,258 @@ export interface Messages {
    */
   canvasImportLocalMedia(): string;
   /**
+   * Accessible label and tooltip for opening the batch export dialog from the canvas toolbar.
+   *
+   * `Export Outputs`
+   */
+  batchExportToolbarLabel(): string;
+  /**
+   * Heading of the batch export dialog in selection mode.
+   *
+   * `Export Outputs`
+   */
+  batchExportDialogTitle(): string;
+  /**
+   * Accessible label for the close button in the batch export dialog.
+   *
+   * `Close export dialog`
+   */
+  batchExportCloseAriaLabel(): string;
+  /**
+   * Accessible label for the content type filter tabs in the batch export dialog.
+   *
+   * `Filter by type`
+   */
+  batchExportFilterKindAriaLabel(): string;
+  /**
+   * Filter tab label showing all exportable item types.
+   *
+   * `All`
+   */
+  batchExportFilterAll(): string;
+  /**
+   * Toggle chip label filtering batch export candidates to AI-generated items with metadata.
+   *
+   * `Generated only`
+   */
+  batchExportFilterGeneratedOnly(): string;
+  /**
+   * Action label to select every currently visible item in the batch export list.
+   *
+   * `Select all`
+   */
+  batchExportSelectAllVisible(): string;
+  /**
+   * Action label to deselect every currently visible item in the batch export list.
+   *
+   * `Deselect all`
+   */
+  batchExportDeselectAllVisible(): string;
+  /**
+   * Action label to clear all selected items in the current batch export view.
+   *
+   * `Clear selection`
+   */
+  batchExportClearSelection(): string;
+  /**
+   * Loading status shown while fetching batch export candidates.
+   *
+   * `Loading exportable items...`
+   */
+  batchExportLoadingCandidates(): string;
+  /**
+   * Fallback error when loading batch export candidates fails.
+   *
+   * `Failed to load exportable items`
+   */
+  batchExportLoadFailed(): string;
+  /**
+   * Fallback error when flushing unsaved text drafts fails before batch export.
+   *
+   * `Failed to save pending text changes before export`
+   */
+  batchExportFlushFailed(): string;
+  /**
+   * Button label to retry loading batch export candidates.
+   *
+   * `Retry`
+   */
+  batchExportRetry(): string;
+  /**
+   * Empty state shown when the canvas has no non-empty nodes to export.
+   *
+   * `No exportable non-empty nodes on this canvas`
+   */
+  batchExportEmptyCanvas(): string;
+  /**
+   * Empty state shown when current type or generated-only filters hide all items.
+   *
+   * `No items match the current filter`
+   */
+  batchExportEmptyFiltered(): string;
+  /**
+   * Action button to clear active filters in the batch export dialog.
+   *
+   * `Show all`
+   */
+  batchExportShowAll(): string;
+  /**
+   * Compact badge marking items that carry generation metadata.
+   *
+   * `AI Generated`
+   */
+  batchExportGeneratedBadge(): string;
+  /**
+   * Compact inline status indicating a selected item shares the same underlying asset as an earlier selected item and will be skipped.
+   *
+   * `Duplicate · merged`
+   */
+  batchExportDuplicateHint(): string;
+  /**
+   * Tooltip describing which earlier selected item owns the shared asset for a merged duplicate.
+   *
+   * `Same asset as {name} · merged`
+   */
+  batchExportDuplicateOfHint(name: string): string;
+  /**
+   * Footer summary showing the deduplicated count of files that will be written.
+   *
+   * `{count, plural, one {# file to export} other {# files to export}}`
+   */
+  batchExportSummaryPlanned(count: number): string;
+  /**
+   * Footer summary showing how many selected duplicate entries will be skipped.
+   *
+   * `{count, plural, one {# duplicate merged} other {# duplicates merged}}`
+   */
+  batchExportSummaryDeduped(count: number): string;
+  /**
+   * Button label to close the batch export dialog without exporting.
+   *
+   * `Cancel`
+   */
+  batchExportCancel(): string;
+  /**
+   * Primary submit button in the batch export dialog showing the deduplicated file count.
+   *
+   * `Choose folder & export ({count})`
+   */
+  batchExportChooseAndExport(count: number): string;
+  /**
+   * Heading shown while batch export is writing files.
+   *
+   * `Exporting outputs`
+   */
+  batchExportRunningTitle(): string;
+  /**
+   * Live status label naming the item currently being exported.
+   *
+   * `Writing {name}`
+   */
+  batchExportCurrentFile(name: string): string;
+  /**
+   * Status label shown before the first item write begins.
+   *
+   * `Preparing export...`
+   */
+  batchExportPreparing(): string;
+  /**
+   * Heading when all planned items were exported successfully.
+   *
+   * `Export complete`
+   */
+  batchExportResultSuccessTitle(): string;
+  /**
+   * Heading when some items exported and others failed or were cancelled.
+   *
+   * `Export finished with issues`
+   */
+  batchExportResultPartialTitle(): string;
+  /**
+   * Heading when no items could be exported or the folder validation failed.
+   *
+   * `Export failed`
+   */
+  batchExportResultFailedTitle(): string;
+  /**
+   * Heading when the batch export was cancelled before completion.
+   *
+   * `Export cancelled`
+   */
+  batchExportResultCancelledTitle(): string;
+  /**
+   * Summary chip showing the number of successfully written files.
+   *
+   * `{count, plural, one {# exported} other {# exported}}`
+   */
+  batchExportResultExportedCount(count: number): string;
+  /**
+   * Summary chip showing the number of duplicate items skipped.
+   *
+   * `{count, plural, one {# duplicate skipped} other {# duplicates skipped}}`
+   */
+  batchExportResultDedupedCount(count: number): string;
+  /**
+   * Summary chip showing the number of failed items.
+   *
+   * `{count, plural, one {# failed} other {# failed}}`
+   */
+  batchExportResultFailedCount(count: number): string;
+  /**
+   * Summary chip showing the number of cancelled items.
+   *
+   * `{count, plural, one {# cancelled} other {# cancelled}}`
+   */
+  batchExportResultCancelledCount(count: number): string;
+  /**
+   * Label above the selectable destination directory path in the result view.
+   *
+   * `Output folder`
+   */
+  batchExportResultDirectoryLabel(): string;
+  /**
+   * Section heading above the list of exported filenames.
+   *
+   * `Exported files`
+   */
+  batchExportResultFilesLabel(): string;
+  /**
+   * Section heading above items that failed or were cancelled.
+   *
+   * `Items not exported`
+   */
+  batchExportResultIssuesLabel(): string;
+  /**
+   * Button label to reveal the output folder in the system file manager.
+   *
+   * `Open Folder`
+   */
+  batchExportOpenFolder(): string;
+  /**
+   * Fallback error when opening the completed export folder fails.
+   *
+   * `Failed to open export folder`
+   */
+  batchExportOpenFolderFailed(): string;
+  /**
+   * Primary button label closing the batch export result view.
+   *
+   * `Done`
+   */
+  batchExportDone(): string;
+  /**
+   * Secondary button label returning from export results to refresh the candidate list.
+   *
+   * `Back to list`
+   */
+  batchExportBackToList(): string;
+  /**
+   * Fallback label when a candidate has neither a name nor a suggested filename.
+   *
+   * `Untitled`
+   */
+  batchExportUntitledFallback(): string;
+  /**
    * Accessible label for the empty canvas onboarding guide.
    *
    * `Get started on empty canvas`
@@ -8531,6 +8783,48 @@ const catalog = createCatalog<Messages>({
     "canvasNewNodeHeading": [],
     "canvasToolbarLibrary": [],
     "canvasImportLocalMedia": [],
+    "batchExportToolbarLabel": [],
+    "batchExportDialogTitle": [],
+    "batchExportCloseAriaLabel": [],
+    "batchExportFilterKindAriaLabel": [],
+    "batchExportFilterAll": [],
+    "batchExportFilterGeneratedOnly": [],
+    "batchExportSelectAllVisible": [],
+    "batchExportDeselectAllVisible": [],
+    "batchExportClearSelection": [],
+    "batchExportLoadingCandidates": [],
+    "batchExportLoadFailed": [],
+    "batchExportFlushFailed": [],
+    "batchExportRetry": [],
+    "batchExportEmptyCanvas": [],
+    "batchExportEmptyFiltered": [],
+    "batchExportShowAll": [],
+    "batchExportGeneratedBadge": [],
+    "batchExportDuplicateHint": [],
+    "batchExportDuplicateOfHint": ["name"],
+    "batchExportSummaryPlanned": ["count"],
+    "batchExportSummaryDeduped": ["count"],
+    "batchExportCancel": [],
+    "batchExportChooseAndExport": ["count"],
+    "batchExportRunningTitle": [],
+    "batchExportCurrentFile": ["name"],
+    "batchExportPreparing": [],
+    "batchExportResultSuccessTitle": [],
+    "batchExportResultPartialTitle": [],
+    "batchExportResultFailedTitle": [],
+    "batchExportResultCancelledTitle": [],
+    "batchExportResultExportedCount": ["count"],
+    "batchExportResultDedupedCount": ["count"],
+    "batchExportResultFailedCount": ["count"],
+    "batchExportResultCancelledCount": ["count"],
+    "batchExportResultDirectoryLabel": [],
+    "batchExportResultFilesLabel": [],
+    "batchExportResultIssuesLabel": [],
+    "batchExportOpenFolder": [],
+    "batchExportOpenFolderFailed": [],
+    "batchExportDone": [],
+    "batchExportBackToList": [],
+    "batchExportUntitledFallback": [],
     "canvasEmptyGuideAriaLabel": [],
     "canvasToolModeGroupAriaLabel": [],
     "canvasToolSelectAriaLabel": [],
@@ -9828,6 +10122,48 @@ const catalog = createCatalog<Messages>({
       "canvasNewNodeHeading": "New Node",
       "canvasToolbarLibrary": "Library",
       "canvasImportLocalMedia": "Import Local Media",
+      "batchExportToolbarLabel": "Export Outputs",
+      "batchExportDialogTitle": "Export Outputs",
+      "batchExportCloseAriaLabel": "Close export dialog",
+      "batchExportFilterKindAriaLabel": "Filter by type",
+      "batchExportFilterAll": "All",
+      "batchExportFilterGeneratedOnly": "Generated only",
+      "batchExportSelectAllVisible": "Select all",
+      "batchExportDeselectAllVisible": "Deselect all",
+      "batchExportClearSelection": "Clear selection",
+      "batchExportLoadingCandidates": "Loading exportable items...",
+      "batchExportLoadFailed": "Failed to load exportable items",
+      "batchExportFlushFailed": "Failed to save pending text changes before export",
+      "batchExportRetry": "Retry",
+      "batchExportEmptyCanvas": "No exportable non-empty nodes on this canvas",
+      "batchExportEmptyFiltered": "No items match the current filter",
+      "batchExportShowAll": "Show all",
+      "batchExportGeneratedBadge": "AI Generated",
+      "batchExportDuplicateHint": "Duplicate · merged",
+      "batchExportDuplicateOfHint": "Same asset as {name} · merged",
+      "batchExportSummaryPlanned": "{count, plural, one {# file to export} other {# files to export}}",
+      "batchExportSummaryDeduped": "{count, plural, one {# duplicate merged} other {# duplicates merged}}",
+      "batchExportCancel": "Cancel",
+      "batchExportChooseAndExport": "Choose folder & export ({count})",
+      "batchExportRunningTitle": "Exporting outputs",
+      "batchExportCurrentFile": "Writing {name}",
+      "batchExportPreparing": "Preparing export...",
+      "batchExportResultSuccessTitle": "Export complete",
+      "batchExportResultPartialTitle": "Export finished with issues",
+      "batchExportResultFailedTitle": "Export failed",
+      "batchExportResultCancelledTitle": "Export cancelled",
+      "batchExportResultExportedCount": "{count, plural, one {# exported} other {# exported}}",
+      "batchExportResultDedupedCount": "{count, plural, one {# duplicate skipped} other {# duplicates skipped}}",
+      "batchExportResultFailedCount": "{count, plural, one {# failed} other {# failed}}",
+      "batchExportResultCancelledCount": "{count, plural, one {# cancelled} other {# cancelled}}",
+      "batchExportResultDirectoryLabel": "Output folder",
+      "batchExportResultFilesLabel": "Exported files",
+      "batchExportResultIssuesLabel": "Items not exported",
+      "batchExportOpenFolder": "Open Folder",
+      "batchExportOpenFolderFailed": "Failed to open export folder",
+      "batchExportDone": "Done",
+      "batchExportBackToList": "Back to list",
+      "batchExportUntitledFallback": "Untitled",
       "canvasEmptyGuideAriaLabel": "Get started on empty canvas",
       "canvasToolModeGroupAriaLabel": "Canvas tool mode",
       "canvasToolSelectAriaLabel": "Select tool (V)",
@@ -11124,6 +11460,48 @@ const catalog = createCatalog<Messages>({
       "canvasNewNodeHeading": "新建节点",
       "canvasToolbarLibrary": "资源库",
       "canvasImportLocalMedia": "导入本地媒体",
+      "batchExportToolbarLabel": "导出成果",
+      "batchExportDialogTitle": "导出成果",
+      "batchExportCloseAriaLabel": "关闭导出弹窗",
+      "batchExportFilterKindAriaLabel": "按类型筛选",
+      "batchExportFilterAll": "全部",
+      "batchExportFilterGeneratedOnly": "仅已生成",
+      "batchExportSelectAllVisible": "全选",
+      "batchExportDeselectAllVisible": "取消全选",
+      "batchExportClearSelection": "清空已选",
+      "batchExportLoadingCandidates": "正在读取可导出内容…",
+      "batchExportLoadFailed": "读取可导出内容失败",
+      "batchExportFlushFailed": "导出前保存文本草稿失败",
+      "batchExportRetry": "重试",
+      "batchExportEmptyCanvas": "当前画布暂无可导出的非空节点",
+      "batchExportEmptyFiltered": "当前筛选条件下没有匹配项",
+      "batchExportShowAll": "显示全部",
+      "batchExportGeneratedBadge": "AI 生成",
+      "batchExportDuplicateHint": "重复素材 · 已合并",
+      "batchExportDuplicateOfHint": "与「{name}」共享素材 · 已合并",
+      "batchExportSummaryPlanned": "{count, plural, other {将导出 # 个文件}}",
+      "batchExportSummaryDeduped": "{count, plural, other {已合并 # 项重复}}",
+      "batchExportCancel": "取消",
+      "batchExportChooseAndExport": "选择目录并导出（{count}）",
+      "batchExportRunningTitle": "正在导出成果",
+      "batchExportCurrentFile": "正在写入 {name}",
+      "batchExportPreparing": "正在准备导出…",
+      "batchExportResultSuccessTitle": "导出完成",
+      "batchExportResultPartialTitle": "部分导出未完成",
+      "batchExportResultFailedTitle": "导出失败",
+      "batchExportResultCancelledTitle": "导出已取消",
+      "batchExportResultExportedCount": "{count, plural, other {成功 # 项}}",
+      "batchExportResultDedupedCount": "{count, plural, other {跳过重复 # 项}}",
+      "batchExportResultFailedCount": "{count, plural, other {失败 # 项}}",
+      "batchExportResultCancelledCount": "{count, plural, other {已取消 # 项}}",
+      "batchExportResultDirectoryLabel": "目标目录",
+      "batchExportResultFilesLabel": "已导出文件",
+      "batchExportResultIssuesLabel": "未导出项",
+      "batchExportOpenFolder": "打开文件夹",
+      "batchExportOpenFolderFailed": "打开导出文件夹失败",
+      "batchExportDone": "完成",
+      "batchExportBackToList": "返回清单",
+      "batchExportUntitledFallback": "未命名",
       "canvasEmptyGuideAriaLabel": "空画布起步",
       "canvasToolModeGroupAriaLabel": "画布工具模式",
       "canvasToolSelectAriaLabel": "选择工具 (V)",
