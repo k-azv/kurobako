@@ -6,7 +6,7 @@
 
 `Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_config_assets` 与 `node_references`，版本 7 为 `nodes` 增加 `name` 与 `name_is_auto`；`nodes` 保存当前素材、名称、可空 `selected_version_id` 与单调递增 `next_version_number`，`node_config` 保存配置 JSON 与单调递增 `revision`。类型为 `text`、`image`、`video`、`audio`
 
-`SetNodeContent` 校验素材并固定类型；`ChangeNodeType` 只允许未固定节点，变化时同一事务删除独立素材槽位、重置默认配置、为保留连线重建带新 `id` 的槽位并递增 `revision`。撤销无生成版本的首次填充时 `RestoreNodeContent` 可解除类型锁，并在记录名称变化时还原快照保存的名称与 `name_is_auto`（自定义名称保持不变）；`SetNodeContent` 置空 `selected_version_id` 并保留版本
+`SetNodeContent` 校验素材并固定类型；`ChangeNodeType` 只允许未固定节点，变化时同一事务删除独立素材槽位、重置默认配置、为保留连线重建带新 `id` 的槽位并递增 `revision`。`RestoreNodeContent` 委托 `RestoreNodeContentCaptured` 在节点写锁内返回提交前后快照供双向命令构造对侧基线，撤销无生成版本的首次填充时可解除类型锁，并在记录名称变化时还原快照保存的名称与 `name_is_auto`（自定义名称保持不变），`NodeContentRestore` 还可附带 `CheckExpectedTextBody` 与 `ExpectedTextBody` 校验文本正文基线；`SetNodeContent` 置空 `selected_version_id` 并保留版本
 
 `ProjectSummary` 返回节点数、就绪媒体素材数、封面类型、`cover_media_url` 与可空 `cover_thumbnail_url`；封面优先取画布图片/视频节点当前素材，无媒体节点时回退本项目首个图片/视频素材，缩略图地址直接复用 [asset](../asset/README.md) `MediaPreview.ThumbnailURL`
 
@@ -36,7 +36,7 @@
 
 `ApplyVersionConfig`（[versions.go](versions.go)）在节点写锁内强校验 `expected_revision` 与非空 `expected_wire_signature`（任一不匹配返回 `ErrConfigRevisionConflict`），从版本成果单跳 `Asset Metadata` 恢复提示词、供应商、模型、模式与参数。既有连线按原顺序与角色保留；历史文本输入仅在已有连线指向同一素材时去重，断线文本跳过并计入 `skipped_unwired_text_count`，不创建独立素材。媒体输入按 `(asset_id, role)` 优先于 `(blob_id, role)` 与连线 1 对 1 去重，存活且非重复者以 `independent_asset` 替换旧槽位，同素材多角色分别保留；`removed` 或已删除输入计入 `skipped_removed_count`，同 Blob 多角色去重只针对已保留连线并保留 metadata 多槽位角色。结构化提示词按原 `slot_index` 重映射到复用的连线槽位或新建独立槽位 `id`，无法匹配或指向被跳过输入的引用保留 `fallback_label`（保存允许通过，提交返回 `prompt_ref_invalid`）。结果与递增 `revision` 同事务写入，分级校验诊断不阻止保存但阻止 `SubmitNodeTask`
 
-文本正文经 `UpdateTextNodeBody` 在节点写锁与任务锁内按内容调用 [asset](../asset/README.md) 的 `CreateTextStatements`/`EditTextStatements` 并发布素材与节点通知
+文本正文经 `UpdateTextNodeBody` 在节点写锁与任务锁内按内容调用 [asset](../asset/README.md) 的 `CreateTextStatements`/`EditTextStatements` 并发布素材与节点通知；`RestoreTextNodeBody` 委托 `RestoreTextNodeBodyCaptured` 在写锁内校验当前素材、选用版本与正文，切回既有素材时额外校验目标素材当前正文与捕获值一致，原地恢复因外部共享触发写时复制时返回已分叉的新独占素材与提交前后快照而不改动共享原素材
 
 删除节点解除配置与画布布局引用，素材保留。`DeleteSelectionStatements` 先经 generation 未终结任务谓词校验整批节点，在同一写作用域捕获节点身份、配置、素材槽位、当前素材、选用版本、下一版本号、全部版本行与被删边（含目标配置 `role`、槽位序号与 `id`）；批次删边、从存活下游移槽并递增 `revision`，再删除版本与节点。`DeleteNode` 提交后先发布被删节点 `deleted`，再发布下游 `updated`
 
