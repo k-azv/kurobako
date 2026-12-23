@@ -606,19 +606,18 @@ export function createCanvasVersionOperations(
         try {
           await deps.reloadCanvas(created.node.node.id);
         } catch (cause) {
-          const reason = formatError(cause);
+          const renderReason = () => formatError(cause);
           const reloadFeedback = createBranchVersionFeedback(created, version.version_number);
-          const message = formatVersionBranchReloadFailed(reloadFeedback, reason);
+          const message = formatVersionBranchReloadFailed(reloadFeedback, renderReason());
           if (options.source !== "viewer") {
             deps.onNotice(message, target, {
-              renderMessage: () =>
-                formatVersionBranchReloadFailed(reloadFeedback, formatError(cause)),
+              renderMessage: () => formatVersionBranchReloadFailed(reloadFeedback, renderReason()),
             });
           }
           return {
             status: "failed",
             message,
-            reloadTarget: { feedback: reloadFeedback, reason },
+            reloadTarget: { feedback: reloadFeedback, renderReason },
           };
         }
 

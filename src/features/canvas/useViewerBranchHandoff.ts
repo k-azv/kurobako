@@ -35,6 +35,7 @@ export function useViewerBranchHandoff(
   const requestSeqRef = useRef(0);
   const latestSuccessSeqRef = useRef(0);
   const projectEpochRef = useRef(0);
+  const viewerSessionRef = useRef(0);
   const hasOpenViewerRef = useRef(hasOpenViewer);
   const prevHasOpenViewerRef = useRef(hasOpenViewer);
   const showNoticeRef = useRef(showNotice);
@@ -71,7 +72,9 @@ export function useViewerBranchHandoff(
   useEffect(() => {
     const wasOpen = prevHasOpenViewerRef.current;
     prevHasOpenViewerRef.current = hasOpenViewer;
-    if (wasOpen && !hasOpenViewer) {
+    if (!wasOpen && hasOpenViewer) {
+      viewerSessionRef.current += 1;
+    } else if (wasOpen && !hasOpenViewer) {
       handoffPending();
     }
   }, [handoffPending, hasOpenViewer]);
@@ -95,6 +98,7 @@ export function useViewerBranchHandoff(
       }
       const seq = ++requestSeqRef.current;
       const epoch = projectEpochRef.current;
+      const viewerSession = viewerSessionRef.current;
       const outcome = await branchRef.current(sourceNodeID, version, options);
       if (epoch !== projectEpochRef.current) return outcome;
       if (outcome.status === "branched" && seq >= latestSuccessSeqRef.current) {
@@ -103,13 +107,16 @@ export function useViewerBranchHandoff(
         if (!hasOpenViewerRef.current) {
           handoffPending();
         }
-      } else if (outcome.status === "failed" && !hasOpenViewerRef.current) {
+      } else if (
+        outcome.status === "failed" &&
+        (!hasOpenViewerRef.current || viewerSession !== viewerSessionRef.current)
+      ) {
         if (outcome.reloadTarget) {
-          const { feedback, reason } = outcome.reloadTarget;
+          const { feedback, renderReason } = outcome.reloadTarget;
           showNoticeRef.current(
-            formatVersionBranchReloadFailed(feedback, reason),
+            formatVersionBranchReloadFailed(feedback, renderReason()),
             { nodeID: feedback.nodeID, opensConfig: false },
-            { renderMessage: () => formatVersionBranchReloadFailed(feedback, reason) },
+            { renderMessage: () => formatVersionBranchReloadFailed(feedback, renderReason()) },
           );
         } else {
           setErrorRef.current(outcome.message);

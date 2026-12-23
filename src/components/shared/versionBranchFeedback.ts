@@ -32,7 +32,7 @@ export type VersionBranchOutcome =
   | {
       status: "failed";
       message: string;
-      reloadTarget?: { feedback: BranchVersionFeedback; reason: string };
+      reloadTarget?: { feedback: BranchVersionFeedback; renderReason: () => string };
     };
 
 export function createBranchVersionFeedback(

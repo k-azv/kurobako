@@ -674,7 +674,7 @@ describe("Canvas and MediaViewer branch feedback handoff", () => {
       setLocaleForTest("en");
     });
     expect(reloadFailView.byTestID("canvas-notice").textContent).toBe(
-      'Branched V1 to "分镜一 V1", but canvas refresh failed: 媒体操作失败，请重试 (metadata missing, used default config)',
+      'Branched V1 to "分镜一 V1", but canvas refresh failed: Media operation failed. Please try again (metadata missing, used default config)',
     );
     await act(async () => {
       setLocaleForTest("zh-Hans");
@@ -712,5 +712,33 @@ describe("Canvas and MediaViewer branch feedback handoff", () => {
     expect(slowReloadView.queryTestID("canvas-notice")).not.toBeNull();
     await clock.advance(500);
     expect(slowReloadView.queryTestID("canvas-notice")).toBeNull();
+    await slowReloadView.unmount();
+
+    // 4. 查看器 A 发起拉出 → 关闭 A → 重新打开查看器 B → A 请求失败：画布仍呈现错误提示不丢失
+    const sessionFailDeferred = Promise.withResolvers<CreateCanvasNodeFromVersionResult>();
+    const sessionFailHarness = mountViewerHandoffCanvas({
+      onBranch: () => sessionFailDeferred.promise,
+    });
+    const sessionFailView = await sessionFailHarness.ready();
+    sessionFailHarness.openViewerInSlot();
+    await waitFor(
+      () => Boolean(sessionFailView.queryTestID("viewer-branch-version")),
+      "viewer A opened",
+    );
+    await click(sessionFailView.byTestID("viewer-branch-version"));
+    await click(sessionFailView.byRole("button", "关闭"));
+    await waitFor(() => sessionFailView.queryTestID("media-viewer") === null, "viewer A closed");
+    sessionFailHarness.openViewerInSlot();
+    await waitFor(
+      () => Boolean(sessionFailView.queryTestID("viewer-branch-version")),
+      "viewer B reopened",
+    );
+    sessionFailDeferred.reject(new Error('kurobako_err:{"code":"version_not_found"}'));
+    await waitFor(
+      () => Boolean(sessionFailView.queryTestID("canvas-error")),
+      "viewer A late failure surfaced while viewer B is open",
+    );
+    expect(sessionFailView.byTestID("canvas-error").textContent).toBe("生成版本不存在");
+    expect(sessionFailView.queryTestID("media-viewer")).not.toBeNull();
   });
 });
