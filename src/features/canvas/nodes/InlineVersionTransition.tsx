@@ -158,7 +158,7 @@ export function buildInlineStackSnapshot(
     const version = targetStack[index]!;
     const existing = stackCardByID.get(version.id);
     if (existing) {
-      cards.push(existing);
+      cards.push({ ...existing, version });
       continue;
     }
     const depth = targetStack.length - 1 - index;
@@ -387,7 +387,7 @@ export function useInlineVersionTransition(
       const measured = measureStrip(scrollEl);
       if (measured) ctrl.lastGeometry = measured;
     }
-    if (reducedMotion) {
+    if (reducedMotion || (expanded && !ready)) {
       setFlight(null);
       return;
     }

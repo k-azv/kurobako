@@ -799,7 +799,10 @@ describe("version stack preview visual and sync", () => {
     ];
     const p234 = [
       makePreview("v2", 2, { thumbnail_url: VALID_PNG }),
-      makePreview("v3", 3, { thumbnail_url: VALID_GIF }),
+      makePreview("v3", 3, {
+        media_url: "/media/v3-fresh.png",
+        thumbnail_url: "/thumb/v3-fresh.jpg",
+      }),
       makePreview("v4", 4, { thumbnail_url: "/thumb/v4-new.jpg" }),
     ];
     const view = await render(renderNode(3, "v3", p123));
@@ -837,12 +840,46 @@ describe("version stack preview visual and sync", () => {
         stackX,
         stackY,
         stripOpacity,
+        thumbnailURL: version.media?.thumbnail_url,
+        mediaURL: version.media?.media_url,
       })),
     ).toEqual([
-      { id: "v1", inStack: false, stackX: -6, stackY: -4, stripOpacity: 1 },
-      { id: "v2", inStack: true, stackX: -6, stackY: -4, stripOpacity: 1 },
-      { id: "v3", inStack: true, stackX: -3, stackY: -2, stripOpacity: 1 },
-      { id: "v4", inStack: true, stackX: 0, stackY: 0, stripOpacity: 0 },
+      {
+        id: "v1",
+        inStack: false,
+        stackX: -6,
+        stackY: -4,
+        stripOpacity: 1,
+        thumbnailURL: VALID_GIF,
+        mediaURL: VALID_GIF,
+      },
+      {
+        id: "v2",
+        inStack: true,
+        stackX: -6,
+        stackY: -4,
+        stripOpacity: 1,
+        thumbnailURL: VALID_PNG,
+        mediaURL: "/media/v2.png",
+      },
+      {
+        id: "v3",
+        inStack: true,
+        stackX: -3,
+        stackY: -2,
+        stripOpacity: 1,
+        thumbnailURL: "/thumb/v3-fresh.jpg",
+        mediaURL: "/media/v3-fresh.png",
+      },
+      {
+        id: "v4",
+        inStack: true,
+        stackX: 0,
+        stackY: 0,
+        stripOpacity: 0,
+        thumbnailURL: "/thumb/v4-new.jpg",
+        mediaURL: "/media/v4.png",
+      },
     ]);
 
     await click(view.byTestID("version-collapse-node"));
@@ -862,7 +899,7 @@ describe("version stack preview visual and sync", () => {
     const triggerSrcs = Array.from(
       view.byTestID("version-trigger-node").querySelectorAll<HTMLImageElement>(":scope > span.version-stack-card img"),
     ).map((img) => img.getAttribute("src"));
-    expect(triggerSrcs).toEqual([VALID_PNG, VALID_GIF, "/thumb/v4-new.jpg"]);
+    expect(triggerSrcs).toEqual([VALID_PNG, "/thumb/v3-fresh.jpg", "/thumb/v4-new.jpg"]);
     expect(
       stageCards.slice(1).map((card) => card.querySelector("img")?.getAttribute("src")),
     ).toEqual(triggerSrcs);
@@ -872,11 +909,17 @@ describe("version stack preview visual and sync", () => {
     await flushMicrotasks(2);
     expect(callCount).toBe(2);
 
-    // 再次直接点击展开（未悬停）：过期缓存已清理，先展示加载占位而非 3 版摘要或旧列表
+    // 再次直接点击展开（未悬停）：过期缓存已清理，清除残留收起过渡并可见展示加载占位而非 3 版摘要或旧列表
     await click(view.byTestID("version-trigger-node"));
     await flushMicrotasks(1);
     expect(callCount).toBe(3);
-    expect(view.queryTestID("version-loading-node")).not.toBeNull();
+    expect(view.container.querySelector(".version-transition-stage")).toBeNull();
+    const reopenedStrip = view.byTestID("version-strip-node");
+    expect(reopenedStrip.classList.contains("opacity-0")).toBe(false);
+    expect(reopenedStrip.dataset.transitioning).toBeUndefined();
+    const loadingPlaceholder = view.byTestID("version-loading-node");
+    expect(reopenedStrip.contains(loadingPlaceholder)).toBe(true);
+    expect(loadingPlaceholder.classList.contains("opacity-0")).toBe(false);
     expect(view.container.querySelectorAll("[data-version-id]")).toHaveLength(0);
     await act(async () => afterReopenDeferred.resolve(v1234));
     await flushMicrotasks(2);
