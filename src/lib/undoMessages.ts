@@ -35,6 +35,8 @@ export function undoKindLabel(kind: string | undefined): string {
       return messages.undoKindRenameNode();
     case "change_node_type":
       return messages.undoKindChangeNodeType();
+    case "resize_node":
+      return messages.undoKindResizeNode();
     default:
       return "";
   }

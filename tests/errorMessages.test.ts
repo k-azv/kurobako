@@ -51,6 +51,9 @@ describe("structured AppError decoding and bilingual rendering", () => {
   test("renders structured codes in en and zh-Hans across IPC and upload errors", () => {
     setLocaleForTest("en");
     expect(formatApiError(appError("node_not_found"), "library")).toBe("Node not found");
+    expect(formatApiError(appError("invalid_canvas_layout"), "general")).toBe(
+      "Invalid node layout size or coordinates",
+    );
     expect(formatApiError(appError("config_revision_conflict"), "configuration")).toBe(
       "Node config was updated. Please submit again",
     );

@@ -24,6 +24,7 @@ const KIND_CASES: ReadonlyArray<{ kind: string; en: string; zh: string }> = [
   },
   { kind: "rename_node", en: "Rename node", zh: "重命名节点" },
   { kind: "change_node_type", en: "Change node type", zh: "切换节点类型" },
+  { kind: "resize_node", en: "Resize node", zh: "调整大小" },
 ];
 
 const NOTICE_CASES: ReadonlyArray<{ code: string; en: string; zh: string }> = [
