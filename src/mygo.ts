@@ -106,6 +106,118 @@ export interface AssetUsage {
   output_name: string;
 }
 
+export interface BatchExportAssetCandidate {
+  asset_id: string;
+  name: string;
+  kind: string;
+  blob_id: string;
+  extension: string;
+  suggested_file_name: string;
+  dedup_key: string;
+  has_metadata: boolean;
+  version_number: number;
+  created_at: number;
+  media_url: string;
+  thumbnail_url?: string;
+  mime_type: string;
+  size_bytes: number;
+  width_px: number;
+  height_px: number;
+  duration_ms: number;
+  fps: number;
+}
+
+export interface BatchExportCandidates {
+  project_id: string;
+  canvas_nodes: BatchExportCanvasNodeCandidate[];
+  project_assets: BatchExportAssetCandidate[];
+}
+
+export interface BatchExportCanvasNodeCandidate {
+  node_id: string;
+  name: string;
+  kind: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  z_index: number;
+  asset_id: string;
+  blob_id: string;
+  text_hash: string;
+  text_preview: string;
+  extension: string;
+  suggested_file_name: string;
+  dedup_key: string;
+  has_metadata: boolean;
+  version_number: number;
+  version_count: number;
+  media_url: string;
+  thumbnail_url?: string;
+  mime_type: string;
+  size_bytes: number;
+  width_px: number;
+  height_px: number;
+  duration_ms: number;
+  fps: number;
+}
+
+export interface BatchExportItemRequest {
+  id: string;
+  display_name?: string;
+  expected_asset_id?: string;
+  expected_text_hash?: string;
+}
+
+export interface BatchExportItemResult {
+  id: string;
+  display_name: string;
+  status: BatchExportItemStatus;
+  file_name?: string;
+  file_path?: string;
+  dedup_of_id?: string;
+  error_code?: string;
+  error_params?: Record<string, string>;
+}
+
+export type BatchExportItemStatus = "exported" | "deduped" | "failed" | "cancelled";
+
+export type BatchExportPhase = "running" | "completed" | "cancelled";
+
+export interface BatchExportProgress {
+  job_id: string;
+  seq: number;
+  phase: BatchExportPhase;
+  total: number;
+  completed: number;
+  exported: number;
+  failed: number;
+  deduped: number;
+  current_name: string;
+}
+
+export interface BatchExportRequest {
+  project_id: string;
+  job_id: string;
+  source: BatchExportSource;
+  target_dir: string;
+  items: BatchExportItemRequest[];
+}
+
+export interface BatchExportResult {
+  job_id: string;
+  target_dir: string;
+  total_selected: number;
+  planned_files: number;
+  exported_count: number;
+  deduped_count: number;
+  failed_count: number;
+  cancelled_count: number;
+  items: BatchExportItemResult[];
+}
+
+export type BatchExportSource = "canvas_nodes" | "project_assets";
+
 export type BindingStatus = "resolved" | "unavailable";
 
 export interface BuiltinMediaModelInfo {
@@ -1268,6 +1380,9 @@ export const Assets = {
 } as const;
 
 export const MediaFiles = {
+  chooseExportDirectory(): Promise<string> {
+    return call("MediaFiles.ChooseExportDirectory");
+  },
   chooseExportPath(suggestedName: string): Promise<string> {
     return call("MediaFiles.ChooseExportPath", suggestedName);
   },
@@ -1277,12 +1392,18 @@ export const MediaFiles = {
   chooseMedia(): Promise<string> {
     return call("MediaFiles.ChooseMedia");
   },
+  openExportDirectory(dirPath: string): Promise<void> {
+    return call("MediaFiles.OpenExportDirectory", dirPath);
+  },
   readClipboardMedia(): Promise<string[]> {
     return call("MediaFiles.ReadClipboardMedia");
   },
 } as const;
 
 export const Projects = {
+  cancelBatchExport(jobID: string): Promise<boolean> {
+    return call("Projects.CancelBatchExport", jobID);
+  },
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
@@ -1324,6 +1445,12 @@ export const Projects = {
   },
   duplicateProject(id: string): Promise<Project> {
     return call("Projects.DuplicateProject", id);
+  },
+  exportProjectBatch(req: BatchExportRequest): Promise<BatchExportResult> {
+    return call("Projects.ExportProjectBatch", req);
+  },
+  getBatchExportCandidates(projectID: string): Promise<BatchExportCandidates> {
+    return call("Projects.GetBatchExportCandidates", projectID);
   },
   getCanvas(id: string): Promise<Canvas> {
     return call("Projects.GetCanvas", id);
@@ -1433,4 +1560,6 @@ export const events = {
   resourceChanged: event<Change>("resourceChanged"),
   /** TextStream 是独立于 resourceChanged 的高频文本流事件频道，不参与全局 revision */
   textStream: event<TextStreamEvent>("textStream"),
+  /** BatchExportProgress 是独立于 resourceChanged 的批量导出进度频道，不参与全局 revision */
+  batchExportProgress: event<BatchExportProgress>("batchExportProgress"),
 } as const;

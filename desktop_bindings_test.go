@@ -723,3 +723,91 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 		t.Fatalf("binding encoded error = %q", missingErr.Error())
 	}
 }
+
+func TestProjectsAPIBatchExportRegistersTrustedDirAndShutdownPathsCloseExports(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openDesktopServices(t)
+	opened := []string{}
+	files := &desktopFiles{openPath: func(dir string) error {
+		opened = append(opened, dir)
+		return nil
+	}}
+	api := projectsAPI{service: s.Projects, undo: s.Undo, files: files}
+
+	proj := must(api.CreateProject(ctx, "绑定批量导出"))(t)
+	img := must(s.Assets.ImportImageFile(ctx, proj.ID, testkit.WritePNG(t, "", "pic.png", 6, 6)))(t)
+	cn := must(api.CreateCanvasNodeFromAsset(ctx, proj.ID, img.ID, 0, 0))(t)
+
+	candidates := must(api.GetBatchExportCandidates(ctx, proj.ID))(t)
+	if len(candidates.CanvasNodes) != 1 || candidates.CanvasNodes[0].NodeID != cn.Node.ID {
+		t.Fatalf("candidates = %#v", candidates)
+	}
+
+	// 零成功项（全部失败）不得登记目录白名单
+	failedDir := t.TempDir()
+	failedRes := must(api.ExportProjectBatch(ctx, project.BatchExportRequest{
+		ProjectID: proj.ID,
+		JobID:     "job-bind-fail",
+		Source:    project.BatchExportSourceCanvasNodes,
+		TargetDir: failedDir,
+		Items:     []project.BatchExportItemRequest{{ID: cn.Node.ID, ExpectedAssetID: "wrong-id"}},
+	}))(t)
+	if failedRes.ExportedCount != 0 || failedRes.FailedCount != 1 {
+		t.Fatalf("failedRes = %#v", failedRes)
+	}
+	if err := files.OpenExportDirectory(ctx, failedDir); err == nil {
+		t.Fatal("failed export unexpectedly whitelisted directory")
+	}
+
+	// 成功导出后应自动登记白名单并允许 OpenExportDirectory 打开
+	okDir := t.TempDir()
+	okRes := must(api.ExportProjectBatch(ctx, project.BatchExportRequest{
+		ProjectID: proj.ID,
+		JobID:     "job-bind-ok",
+		Source:    project.BatchExportSourceCanvasNodes,
+		TargetDir: okDir,
+		Items:     []project.BatchExportItemRequest{{ID: cn.Node.ID, ExpectedAssetID: img.ID}},
+	}))(t)
+	if okRes.ExportedCount != 1 {
+		t.Fatalf("okRes = %#v", okRes)
+	}
+	mustOK(t, files.OpenExportDirectory(ctx, okDir))
+	wantEval, _ := filepath.EvalSymlinks(okDir)
+	if len(opened) != 1 || opened[0] != wantEval {
+		t.Fatalf("opened = %v, want [%q]", opened, wantEval)
+	}
+
+	// QuitCoordinator 须包含 BatchExportCloser，关闭后拒绝新作业且可幂等重复调用
+	if api.CancelBatchExport(ctx, "job-bind-early") {
+		t.Fatal("early cancel returned true")
+	}
+	shell := &desktop{services: s}
+	shell.coordinator = platform.NewQuitCoordinator(
+		s.Store, s.Changes, nil, s.Projects.BatchExportCloser(), s.Catalog, s.Media,
+	)
+	mustOK(t, shell.coordinator.Shutdown(ctx))
+	afterQuitDir := t.TempDir()
+	_, err := api.ExportProjectBatch(ctx, project.BatchExportRequest{
+		ProjectID: proj.ID, JobID: "job-after-quit", Source: project.BatchExportSourceCanvasNodes,
+		TargetDir: afterQuitDir, Items: []project.BatchExportItemRequest{{ID: cn.Node.ID, ExpectedAssetID: img.ID}},
+	})
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "export_cancelled" {
+		t.Fatalf("export after coordinator.Shutdown err = %v, want export_cancelled", err)
+	}
+
+	// forceShutdownResources 路径同样须关闭批量导出
+	s2 := openDesktopServices(t)
+	proj2 := must(s2.Projects.CreateProject(ctx, "强制关闭批量导出"))(t)
+	img2 := must(s2.Assets.ImportImageFile(ctx, proj2.ID, testkit.WritePNG(t, "", "pic2.png", 6, 6)))(t)
+	cn2 := must(s2.Projects.CreateCanvasNodeFromAsset(ctx, proj2.ID, img2.ID, 0, 0))(t)
+	shell2 := &desktop{services: s2}
+	shell2.forceShutdownResources()
+	_, err = s2.Projects.ExportProjectBatch(ctx, project.BatchExportRequest{
+		ProjectID: proj2.ID, JobID: "job-after-force", Source: project.BatchExportSourceCanvasNodes,
+		TargetDir: t.TempDir(), Items: []project.BatchExportItemRequest{{ID: cn2.Node.ID, ExpectedAssetID: img2.ID}},
+	}, nil)
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "export_cancelled" {
+		t.Fatalf("export after forceShutdownResources err = %v, want export_cancelled", err)
+	}
+}

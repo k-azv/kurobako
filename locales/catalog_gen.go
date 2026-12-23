@@ -202,6 +202,24 @@ func (msgs Messages) ShellFileDialogSaveMedia() string {
 	return Catalog.Format(msgs.locale, "shellFileDialogSaveMedia", nil)
 }
 
+// ShellFileDialogChooseExportDirectory says "Choose Export Folder"
+// in the language the app shows.
+//
+// Title of the native folder-picker dialog when choosing a destination
+// directory for batch export.
+func ShellFileDialogChooseExportDirectory() string {
+	return In(i18n.Locale()).ShellFileDialogChooseExportDirectory()
+}
+
+// ShellFileDialogChooseExportDirectory says "Choose Export Folder"
+// in the language of msgs.
+//
+// Title of the native folder-picker dialog when choosing a destination
+// directory for batch export.
+func (msgs Messages) ShellFileDialogChooseExportDirectory() string {
+	return Catalog.Format(msgs.locale, "shellFileDialogChooseExportDirectory", nil)
+}
+
 // ShellFileFilterMedia says "Media Files"
 // in the language the app shows.
 //
@@ -1882,6 +1900,152 @@ func ErrExportFailed() string { return In(i18n.Locale()).ErrExportFailed() }
 // Error when writing or verifying an exported media file fails.
 func (msgs Messages) ErrExportFailed() string {
 	return Catalog.Format(msgs.locale, "errExportFailed", nil)
+}
+
+// ErrExportTargetNotFound says "Export folder does not exist"
+// in the language the app shows.
+//
+// Error when the chosen export directory does not exist.
+func ErrExportTargetNotFound() string { return In(i18n.Locale()).ErrExportTargetNotFound() }
+
+// ErrExportTargetNotFound says "Export folder does not exist"
+// in the language of msgs.
+//
+// Error when the chosen export directory does not exist.
+func (msgs Messages) ErrExportTargetNotFound() string {
+	return Catalog.Format(msgs.locale, "errExportTargetNotFound", nil)
+}
+
+// ErrExportTargetNotWritable says "Export folder is not writable"
+// in the language the app shows.
+//
+// Error when the chosen export directory cannot be written to.
+func ErrExportTargetNotWritable() string { return In(i18n.Locale()).ErrExportTargetNotWritable() }
+
+// ErrExportTargetNotWritable says "Export folder is not writable"
+// in the language of msgs.
+//
+// Error when the chosen export directory cannot be written to.
+func (msgs Messages) ErrExportTargetNotWritable() string {
+	return Catalog.Format(msgs.locale, "errExportTargetNotWritable", nil)
+}
+
+// ErrExportSourceChanged says "Source content changed. Return to the list and verify before exporting"
+// in the language the app shows.
+//
+// Error when a selected canvas node's asset or text content changed before
+// batch export executed or retried.
+func ErrExportSourceChanged() string { return In(i18n.Locale()).ErrExportSourceChanged() }
+
+// ErrExportSourceChanged says "Source content changed. Return to the list and verify before exporting"
+// in the language of msgs.
+//
+// Error when a selected canvas node's asset or text content changed before
+// batch export executed or retried.
+func (msgs Messages) ErrExportSourceChanged() string {
+	return Catalog.Format(msgs.locale, "errExportSourceChanged", nil)
+}
+
+// ErrExportCancelled says "Export cancelled"
+// in the language the app shows.
+//
+// Status message for items stopped by cancelling a batch export.
+func ErrExportCancelled() string { return In(i18n.Locale()).ErrExportCancelled() }
+
+// ErrExportCancelled says "Export cancelled"
+// in the language of msgs.
+//
+// Status message for items stopped by cancelling a batch export.
+func (msgs Messages) ErrExportCancelled() string {
+	return Catalog.Format(msgs.locale, "errExportCancelled", nil)
+}
+
+// ErrBatchExportBusy says "Another batch export is already in progress"
+// in the language the app shows.
+//
+// Error when starting a batch export while another job is still running.
+func ErrBatchExportBusy() string { return In(i18n.Locale()).ErrBatchExportBusy() }
+
+// ErrBatchExportBusy says "Another batch export is already in progress"
+// in the language of msgs.
+//
+// Error when starting a batch export while another job is still running.
+func (msgs Messages) ErrBatchExportBusy() string {
+	return Catalog.Format(msgs.locale, "errBatchExportBusy", nil)
+}
+
+// ErrExportDirectoryForbidden says "This folder is not allowed to be opened"
+// in the language the app shows.
+//
+// Error when opening an export directory that is not in the trusted
+// completed-export whitelist.
+func ErrExportDirectoryForbidden() string { return In(i18n.Locale()).ErrExportDirectoryForbidden() }
+
+// ErrExportDirectoryForbidden says "This folder is not allowed to be opened"
+// in the language of msgs.
+//
+// Error when opening an export directory that is not in the trusted
+// completed-export whitelist.
+func (msgs Messages) ErrExportDirectoryForbidden() string {
+	return Catalog.Format(msgs.locale, "errExportDirectoryForbidden", nil)
+}
+
+// ErrExportDirectoryMissing says "Export folder no longer exists"
+// in the language the app shows.
+//
+// Error when attempting to open a previously exported folder that has been
+// removed.
+func ErrExportDirectoryMissing() string { return In(i18n.Locale()).ErrExportDirectoryMissing() }
+
+// ErrExportDirectoryMissing says "Export folder no longer exists"
+// in the language of msgs.
+//
+// Error when attempting to open a previously exported folder that has been
+// removed.
+func (msgs Messages) ErrExportDirectoryMissing() string {
+	return Catalog.Format(msgs.locale, "errExportDirectoryMissing", nil)
+}
+
+// ErrExportJobIdRequired says "Export job ID is required"
+// in the language the app shows.
+//
+// Validation error when starting a batch export without a job identifier.
+func ErrExportJobIdRequired() string { return In(i18n.Locale()).ErrExportJobIdRequired() }
+
+// ErrExportJobIdRequired says "Export job ID is required"
+// in the language of msgs.
+//
+// Validation error when starting a batch export without a job identifier.
+func (msgs Messages) ErrExportJobIdRequired() string {
+	return Catalog.Format(msgs.locale, "errExportJobIdRequired", nil)
+}
+
+// ErrExportItemsRequired says "Select at least one item to export"
+// in the language the app shows.
+//
+// Validation error when starting a batch export with an empty item list.
+func ErrExportItemsRequired() string { return In(i18n.Locale()).ErrExportItemsRequired() }
+
+// ErrExportItemsRequired says "Select at least one item to export"
+// in the language of msgs.
+//
+// Validation error when starting a batch export with an empty item list.
+func (msgs Messages) ErrExportItemsRequired() string {
+	return Catalog.Format(msgs.locale, "errExportItemsRequired", nil)
+}
+
+// ErrExportInvalidSource says "Invalid export source"
+// in the language the app shows.
+//
+// Validation error when the batch export source value is unrecognized.
+func ErrExportInvalidSource() string { return In(i18n.Locale()).ErrExportInvalidSource() }
+
+// ErrExportInvalidSource says "Invalid export source"
+// in the language of msgs.
+//
+// Validation error when the batch export source value is unrecognized.
+func (msgs Messages) ErrExportInvalidSource() string {
+	return Catalog.Format(msgs.locale, "errExportInvalidSource", nil)
 }
 
 // ErrFolderNotEmpty says "Folder is not empty. Move or delete its contents first"

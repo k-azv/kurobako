@@ -70,6 +70,12 @@ export interface Messages {
    */
   shellFileDialogSaveMedia(): string;
   /**
+   * Title of the native folder-picker dialog when choosing a destination directory for batch export.
+   *
+   * `Choose Export Folder`
+   */
+  shellFileDialogChooseExportDirectory(): string;
+  /**
    * File type filter label covering all supported image, video, and audio formats.
    *
    * `Media Files`
@@ -753,6 +759,66 @@ export interface Messages {
    * `Failed to export media file`
    */
   errExportFailed(): string;
+  /**
+   * Error when the chosen export directory does not exist.
+   *
+   * `Export folder does not exist`
+   */
+  errExportTargetNotFound(): string;
+  /**
+   * Error when the chosen export directory cannot be written to.
+   *
+   * `Export folder is not writable`
+   */
+  errExportTargetNotWritable(): string;
+  /**
+   * Error when a selected canvas node's asset or text content changed before batch export executed or retried.
+   *
+   * `Source content changed. Return to the list and verify before exporting`
+   */
+  errExportSourceChanged(): string;
+  /**
+   * Status message for items stopped by cancelling a batch export.
+   *
+   * `Export cancelled`
+   */
+  errExportCancelled(): string;
+  /**
+   * Error when starting a batch export while another job is still running.
+   *
+   * `Another batch export is already in progress`
+   */
+  errBatchExportBusy(): string;
+  /**
+   * Error when opening an export directory that is not in the trusted completed-export whitelist.
+   *
+   * `This folder is not allowed to be opened`
+   */
+  errExportDirectoryForbidden(): string;
+  /**
+   * Error when attempting to open a previously exported folder that has been removed.
+   *
+   * `Export folder no longer exists`
+   */
+  errExportDirectoryMissing(): string;
+  /**
+   * Validation error when starting a batch export without a job identifier.
+   *
+   * `Export job ID is required`
+   */
+  errExportJobIdRequired(): string;
+  /**
+   * Validation error when starting a batch export with an empty item list.
+   *
+   * `Select at least one item to export`
+   */
+  errExportItemsRequired(): string;
+  /**
+   * Validation error when the batch export source value is unrecognized.
+   *
+   * `Invalid export source`
+   */
+  errExportInvalidSource(): string;
   /**
    * Error when deleting a non-empty library folder.
    *
@@ -7722,6 +7788,7 @@ const catalog = createCatalog<Messages>({
     "shellFileDialogChooseImage": [],
     "shellFileDialogChooseMedia": [],
     "shellFileDialogSaveMedia": [],
+    "shellFileDialogChooseExportDirectory": [],
     "shellFileFilterMedia": [],
     "shellFileFilterImages": [],
     "shellFileFilterVideos": [],
@@ -7836,6 +7903,16 @@ const catalog = createCatalog<Messages>({
     "errExportPathRequired": [],
     "errExportTargetInvalid": [],
     "errExportFailed": [],
+    "errExportTargetNotFound": [],
+    "errExportTargetNotWritable": [],
+    "errExportSourceChanged": [],
+    "errExportCancelled": [],
+    "errBatchExportBusy": [],
+    "errExportDirectoryForbidden": [],
+    "errExportDirectoryMissing": [],
+    "errExportJobIdRequired": [],
+    "errExportItemsRequired": [],
+    "errExportInvalidSource": [],
     "errFolderNotEmpty": [],
     "errFolderCycle": [],
     "errFolderNotFound": [],
@@ -9008,6 +9085,7 @@ const catalog = createCatalog<Messages>({
       "shellFileDialogChooseImage": "Choose Image",
       "shellFileDialogChooseMedia": "Choose Media",
       "shellFileDialogSaveMedia": "Save Media",
+      "shellFileDialogChooseExportDirectory": "Choose Export Folder",
       "shellFileFilterMedia": "Media Files",
       "shellFileFilterImages": "Images",
       "shellFileFilterVideos": "Videos",
@@ -9122,6 +9200,16 @@ const catalog = createCatalog<Messages>({
       "errExportPathRequired": "Export destination path is required",
       "errExportTargetInvalid": "Cannot overwrite the managed media file",
       "errExportFailed": "Failed to export media file",
+      "errExportTargetNotFound": "Export folder does not exist",
+      "errExportTargetNotWritable": "Export folder is not writable",
+      "errExportSourceChanged": "Source content changed. Return to the list and verify before exporting",
+      "errExportCancelled": "Export cancelled",
+      "errBatchExportBusy": "Another batch export is already in progress",
+      "errExportDirectoryForbidden": "This folder is not allowed to be opened",
+      "errExportDirectoryMissing": "Export folder no longer exists",
+      "errExportJobIdRequired": "Export job ID is required",
+      "errExportItemsRequired": "Select at least one item to export",
+      "errExportInvalidSource": "Invalid export source",
       "errFolderNotEmpty": "Folder is not empty. Move or delete its contents first",
       "errFolderCycle": "Cannot move a folder into itself or a subfolder",
       "errFolderNotFound": "Target folder not found or has been deleted",
@@ -10293,6 +10381,7 @@ const catalog = createCatalog<Messages>({
       "shellFileDialogChooseImage": "选择图片",
       "shellFileDialogChooseMedia": "选择媒体",
       "shellFileDialogSaveMedia": "另存媒体",
+      "shellFileDialogChooseExportDirectory": "选择导出文件夹",
       "shellFileFilterMedia": "媒体文件",
       "shellFileFilterImages": "图片",
       "shellFileFilterVideos": "视频",
@@ -10407,6 +10496,16 @@ const catalog = createCatalog<Messages>({
       "errExportPathRequired": "导出目标路径不能为空",
       "errExportTargetInvalid": "导出目标无效，不能覆盖受管媒体文件",
       "errExportFailed": "媒体导出失败",
+      "errExportTargetNotFound": "导出目录不存在",
+      "errExportTargetNotWritable": "导出目录不可写",
+      "errExportSourceChanged": "源内容已变化，请返回清单重新确认后再导出",
+      "errExportCancelled": "导出已取消",
+      "errBatchExportBusy": "当前已有批量导出正在进行中",
+      "errExportDirectoryForbidden": "不允许打开该目录",
+      "errExportDirectoryMissing": "导出目录已不存在",
+      "errExportJobIdRequired": "缺少导出任务标识",
+      "errExportItemsRequired": "请至少选择一项要导出的内容",
+      "errExportInvalidSource": "导出源无效",
       "errFolderNotEmpty": "该文件夹不为空，请先移出或删除其中的内容",
       "errFolderCycle": "不能将文件夹移动到自身或其子目录下",
       "errFolderNotFound": "目标文件夹不存在或已被删除",

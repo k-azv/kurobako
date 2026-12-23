@@ -2,17 +2,31 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
 )
 
+const maxTrustedExportDirs = 32
+
+type trustedExportDir struct {
+	cleanAbs string
+	evalDir  string
+}
+
 type desktopFiles struct {
-	window *mygo.Window
+	window   *mygo.Window
+	openPath func(string) error
+
+	mu                sync.Mutex
+	trustedExportDirs []trustedExportDir
 }
 
 func (files *desktopFiles) ReadClipboardMedia(ctx context.Context) ([]string, error) {
@@ -113,6 +127,104 @@ func saveDialogSpec(msgs locales.Messages, parent *mygo.Window, defaultPath stri
 		Title:       msgs.ShellFileDialogSaveMedia(),
 		DefaultPath: defaultPath,
 	}
+}
+
+func exportDirectoryDialogSpec(msgs locales.Messages, parent *mygo.Window) mygo.OpenDialogOptions {
+	return mygo.OpenDialogOptions{
+		Parent:    parent,
+		Title:     msgs.ShellFileDialogChooseExportDirectory(),
+		Directory: true,
+	}
+}
+
+func (files *desktopFiles) ChooseExportDirectory(ctx context.Context) (string, error) {
+	paths, err := mygo.Dialog.Open(exportDirectoryDialogSpec(appMessages(), files.window))
+	if err != nil {
+		return "", platform.WireError(err)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", platform.WireError(err)
+	}
+	if len(paths) == 0 {
+		return "", nil
+	}
+	return paths[0], nil
+}
+
+// registerTrustedExportDir 保持根包私有，避免生成到 MediaFiles IPC 绑定并被前端任意登记路径
+func (files *desktopFiles) registerTrustedExportDir(dir string) {
+	if strings.TrimSpace(dir) == "" {
+		return
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return
+	}
+	cleanAbs := filepath.Clean(abs)
+	evalDir, err := filepath.EvalSymlinks(cleanAbs)
+	if err != nil {
+		return
+	}
+	files.mu.Lock()
+	defer files.mu.Unlock()
+	filtered := files.trustedExportDirs[:0]
+	for _, entry := range files.trustedExportDirs {
+		if entry.cleanAbs == cleanAbs {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	files.trustedExportDirs = append(filtered, trustedExportDir{cleanAbs: cleanAbs, evalDir: evalDir})
+	if len(files.trustedExportDirs) > maxTrustedExportDirs {
+		excess := len(files.trustedExportDirs) - maxTrustedExportDirs
+		files.trustedExportDirs = append([]trustedExportDir(nil), files.trustedExportDirs[excess:]...)
+	}
+}
+
+func (files *desktopFiles) OpenExportDirectory(ctx context.Context, dirPath string) error {
+	if err := ctx.Err(); err != nil {
+		return platform.WireError(err)
+	}
+	if strings.TrimSpace(dirPath) == "" {
+		return platform.WireError(platform.NewAppError("export_directory_forbidden", nil))
+	}
+	abs, err := filepath.Abs(dirPath)
+	if err != nil {
+		return platform.WireError(platform.NewAppError("export_directory_forbidden", nil))
+	}
+	cleanAbs := filepath.Clean(abs)
+	files.mu.Lock()
+	var matched *trustedExportDir
+	for index := len(files.trustedExportDirs) - 1; index >= 0; index-- {
+		entry := files.trustedExportDirs[index]
+		if entry.cleanAbs == cleanAbs || entry.evalDir == cleanAbs {
+			copied := entry
+			matched = &copied
+			break
+		}
+	}
+	files.mu.Unlock()
+	if matched == nil {
+		return platform.WireError(platform.NewAppError("export_directory_forbidden", nil))
+	}
+	info, err := os.Stat(cleanAbs)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return platform.WireError(platform.NewAppError("export_directory_missing", nil))
+		}
+		return platform.WireError(platform.NewAppError("export_directory_missing", nil))
+	}
+	if !info.IsDir() {
+		return platform.WireError(platform.NewAppError("export_directory_missing", nil))
+	}
+	currentEval, err := filepath.EvalSymlinks(cleanAbs)
+	if err != nil || currentEval != matched.evalDir {
+		return platform.WireError(platform.NewAppError("export_directory_forbidden", nil))
+	}
+	if files.openPath == nil {
+		return platform.WireError(platform.NewAppError("export_directory_forbidden", nil))
+	}
+	return platform.WireError(files.openPath(currentEval))
 }
 
 func mediaDialogSpec(msgs locales.Messages, kind string) (string, []mygo.FileFilter) {

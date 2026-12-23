@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"runtime"
@@ -39,14 +40,19 @@ type desktop struct {
 }
 
 func (a *desktop) configure(services *app.Services, openConfigPath func(string) error) {
-	files := &desktopFiles{}
+	files := &desktopFiles{openPath: mygo.Shell.OpenPath}
 	bindServices(services.Nodes, services.Catalog, services.Assets, files, services.Projects, services.Libraries, services.Undo, openConfigPath)
 	a.services = services
 	a.catalog = services.Catalog
+	var batchExportCloser io.Closer
+	if services.Projects != nil {
+		batchExportCloser = services.Projects.BatchExportCloser()
+	}
 	a.coordinator = platform.NewQuitCoordinator(
 		services.Store,
 		services.Changes,
 		a.flushFrontend,
+		batchExportCloser,
 		services.Catalog,
 		services.Media,
 	)
@@ -327,6 +333,11 @@ func (a *desktop) forceShutdownResources() {
 	}
 	a.services.Store.StopWrites()
 	a.services.Changes.Close()
+	if a.services.Projects != nil {
+		if err := a.services.Projects.CloseBatchExports(); err != nil {
+			log.Error().Err(err).Msg("close batch exports during session end")
+		}
+	}
 	if err := a.services.Catalog.Close(); err != nil {
 		log.Error().Err(err).Msg("close generation during session end")
 	}

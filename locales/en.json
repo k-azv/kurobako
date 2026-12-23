@@ -50,6 +50,10 @@
   "@shellFileDialogSaveMedia": {
     "description": "Title of the native save-file dialog when exporting media."
   },
+  "shellFileDialogChooseExportDirectory": "Choose Export Folder",
+  "@shellFileDialogChooseExportDirectory": {
+    "description": "Title of the native folder-picker dialog when choosing a destination directory for batch export."
+  },
   "shellFileFilterMedia": "Media Files",
   "@shellFileFilterMedia": {
     "description": "File type filter label covering all supported image, video, and audio formats."
@@ -565,6 +569,46 @@
   "errExportFailed": "Failed to export media file",
   "@errExportFailed": {
     "description": "Error when writing or verifying an exported media file fails."
+  },
+  "errExportTargetNotFound": "Export folder does not exist",
+  "@errExportTargetNotFound": {
+    "description": "Error when the chosen export directory does not exist."
+  },
+  "errExportTargetNotWritable": "Export folder is not writable",
+  "@errExportTargetNotWritable": {
+    "description": "Error when the chosen export directory cannot be written to."
+  },
+  "errExportSourceChanged": "Source content changed. Return to the list and verify before exporting",
+  "@errExportSourceChanged": {
+    "description": "Error when a selected canvas node's asset or text content changed before batch export executed or retried."
+  },
+  "errExportCancelled": "Export cancelled",
+  "@errExportCancelled": {
+    "description": "Status message for items stopped by cancelling a batch export."
+  },
+  "errBatchExportBusy": "Another batch export is already in progress",
+  "@errBatchExportBusy": {
+    "description": "Error when starting a batch export while another job is still running."
+  },
+  "errExportDirectoryForbidden": "This folder is not allowed to be opened",
+  "@errExportDirectoryForbidden": {
+    "description": "Error when opening an export directory that is not in the trusted completed-export whitelist."
+  },
+  "errExportDirectoryMissing": "Export folder no longer exists",
+  "@errExportDirectoryMissing": {
+    "description": "Error when attempting to open a previously exported folder that has been removed."
+  },
+  "errExportJobIdRequired": "Export job ID is required",
+  "@errExportJobIdRequired": {
+    "description": "Validation error when starting a batch export without a job identifier."
+  },
+  "errExportItemsRequired": "Select at least one item to export",
+  "@errExportItemsRequired": {
+    "description": "Validation error when starting a batch export with an empty item list."
+  },
+  "errExportInvalidSource": "Invalid export source",
+  "@errExportInvalidSource": {
+    "description": "Validation error when the batch export source value is unrecognized."
   },
   "errFolderNotEmpty": "Folder is not empty. Move or delete its contents first",
   "@errFolderNotEmpty": {

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
 )
 
@@ -64,5 +68,89 @@ func TestMediaDialogSpec(t *testing.T) {
 				t.Fatalf("save dialog spec = %#v, want title %q", saveSpec, tc.saveTitle)
 			}
 		})
+	}
+}
+
+func TestExportDirectoryDialogSpecAndOpenWhitelist(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		tag, wantTitle string
+	}{
+		{tag: "en", wantTitle: "Choose Export Folder"},
+		{tag: "zh-Hans", wantTitle: "选择导出文件夹"},
+	} {
+		spec := exportDirectoryDialogSpec(locales.In(tc.tag), nil)
+		if spec.Title != tc.wantTitle || !spec.Directory {
+			t.Fatalf("%s export dir spec = %#v, want title %q with Directory=true", tc.tag, spec, tc.wantTitle)
+		}
+	}
+
+	assertCode := func(t *testing.T, err error, want string) {
+		t.Helper()
+		appErr, ok := platform.AsAppError(err)
+		if !ok || appErr.Code != want {
+			t.Fatalf("err = %v, want AppError code %q", err, want)
+		}
+	}
+
+	ctx := context.Background()
+	var opened []string
+	files := &desktopFiles{openPath: func(dir string) error {
+		opened = append(opened, dir)
+		return nil
+	}}
+
+	unregistered := t.TempDir()
+	assertCode(t, files.OpenExportDirectory(ctx, unregistered), "export_directory_forbidden")
+	assertCode(t, files.OpenExportDirectory(ctx, ""), "export_directory_forbidden")
+
+	// 注册并放行真实目录
+	trusted := t.TempDir()
+	files.registerTrustedExportDir(trusted)
+	if err := files.OpenExportDirectory(ctx, trusted); err != nil {
+		t.Fatalf("trusted dir rejected: %v", err)
+	}
+	wantEval, _ := filepath.EvalSymlinks(trusted)
+	if !slices.Equal(opened, []string{wantEval}) {
+		t.Fatalf("opened = %v, want [%q]", opened, wantEval)
+	}
+
+	// 已注册目录被删除后返回 export_directory_missing
+	removed := t.TempDir()
+	files.registerTrustedExportDir(removed)
+	if err := os.RemoveAll(removed); err != nil {
+		t.Fatal(err)
+	}
+	assertCode(t, files.OpenExportDirectory(ctx, removed), "export_directory_missing")
+
+	// 软链被替换为非受信任目标后 fail-closed 拒绝
+	realTarget := t.TempDir()
+	swappedTarget := t.TempDir()
+	linkPath := filepath.Join(t.TempDir(), "export-link")
+	if err := os.Symlink(realTarget, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	files.registerTrustedExportDir(linkPath)
+	if err := os.Remove(linkPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(swappedTarget, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	assertCode(t, files.OpenExportDirectory(ctx, linkPath), "export_directory_forbidden")
+
+	// 有界白名单（上限 32）：超出上限时最早登记的目录应被淘汰
+	bounded := &desktopFiles{openPath: func(dir string) error {
+		opened = append(opened, dir)
+		return nil
+	}}
+	dirs := make([]string, 33)
+	for i := range dirs {
+		dirs[i] = t.TempDir()
+		bounded.registerTrustedExportDir(dirs[i])
+	}
+	assertCode(t, bounded.OpenExportDirectory(ctx, dirs[0]), "export_directory_forbidden")
+	if err := bounded.OpenExportDirectory(ctx, dirs[32]); err != nil {
+		t.Fatalf("latest trusted dir rejected: %v", err)
 	}
 }

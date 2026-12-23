@@ -22,13 +22,16 @@ func wireError(err error) error {
 	return platform.WireError(err)
 }
 
+// BatchExportProgress 是独立于 resourceChanged 的批量导出进度频道，不参与全局 revision
+var BatchExportProgress = mygo.NewEvent[project.BatchExportProgress]("batchExportProgress")
+
 func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service, undoService *undo.Service, openConfigPath func(string) error) {
 	mygo.BindAs("App", newAppAPI(mygoLocaleBackend{}))
 	mygo.BindAs("Nodes", nodesAPI{service: nodes, undo: undoService})
 	mygo.BindAs("Generation", generationAPI{service: catalog, openConfigPath: openConfigPath})
 	mygo.BindAs("Assets", assetsAPI{service: assets})
 	mygo.BindAs("MediaFiles", files)
-	mygo.BindAs("Projects", projectsAPI{service: projects, undo: undoService})
+	mygo.BindAs("Projects", projectsAPI{service: projects, undo: undoService, files: files})
 	mygo.BindAs("Library", libraryAPI{service: libraries})
 	mygo.BindAs("Undo", undoAPI{service: undoService})
 }
@@ -40,6 +43,7 @@ func bindServices(nodes *node.Service, catalog *generation.Service, assets *asse
 type projectsAPI struct {
 	service *project.Service
 	undo    *undo.Service
+	files   *desktopFiles
 }
 
 // 项目管理与视口
@@ -179,6 +183,26 @@ func (api projectsAPI) DeleteCanvasSelection(ctx context.Context, projectID stri
 
 func (api projectsAPI) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot project.RestoreCanvasSnapshot) (node.RestoreNodesResult, error) {
 	return wireValue(api.service.RestoreCanvasNodes(ctx, projectID, snapshot))
+}
+
+// 批量导出
+
+func (api projectsAPI) GetBatchExportCandidates(ctx context.Context, projectID string) (project.BatchExportCandidates, error) {
+	return wireValue(api.service.GetBatchExportCandidates(ctx, projectID))
+}
+
+func (api projectsAPI) ExportProjectBatch(ctx context.Context, req project.BatchExportRequest) (project.BatchExportResult, error) {
+	result, err := api.service.ExportProjectBatch(ctx, req, func(progress project.BatchExportProgress) {
+		_ = BatchExportProgress.Broadcast(progress)
+	})
+	if err == nil && result.ExportedCount > 0 && api.files != nil {
+		api.files.registerTrustedExportDir(result.TargetDir)
+	}
+	return wireValue(result, err)
+}
+
+func (api projectsAPI) CancelBatchExport(ctx context.Context, jobID string) bool {
+	return api.service.CancelBatchExport(ctx, jobID)
 }
 
 // ============================================================================
