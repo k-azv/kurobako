@@ -493,7 +493,7 @@ def verify_project_delete_blocked_i18n(
     )
 
 
-def _assert_localized_search_value(
+def _assert_localized_value(
     actual: str, expected: dict[str, Any], key: str, label: str
 ) -> None:
     if expected.get("pseudo"):
@@ -522,16 +522,16 @@ def verify_canvas_minimap_i18n(
         "role:m?.getAttribute('role')??'',aria:m?.getAttribute('aria-label')??''};"
     )
     assert state["pressed"] == "true" and state["role"] == "region", (scope, state)
-    _assert_localized_search_value(
+    _assert_localized_value(
         state["toggleAria"], expected, "canvas_minimap_toggle_aria", f"{scope} minimap toggle aria"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         state["aria"], expected, "canvas_minimap_aria", f"{scope} minimap aria"
     )
     toggle_tooltip = dom.read_tooltip(
         automation, "[data-testid=canvas-minimap-toggle]", f"{scope} minimap toggle tooltip"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         toggle_tooltip, expected, "canvas_minimap_toggle_title", f"{scope} minimap toggle tooltip"
     )
     if tag != "zh-Hans":
@@ -558,13 +558,13 @@ def verify_canvas_search_i18n(
     trigger_aria = automation.eval(
         "return document.querySelector('[data-testid=canvas-search-trigger]')?.getAttribute('aria-label')??'';"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         trigger_aria, expected, "canvas_search_trigger_aria", f"{tag} canvas search trigger aria"
     )
     trigger_tooltip = dom.read_tooltip(
         automation, "[data-testid=canvas-search-trigger]", f"{tag} canvas search trigger tooltip"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         trigger_tooltip, expected, "canvas_search_trigger_title", f"{tag} canvas search trigger tooltip"
     )
 
@@ -591,7 +591,7 @@ def verify_canvas_search_i18n(
         ("canvas_search_next_aria", "next", "next aria"),
         ("canvas_search_close_aria", "close", "close aria"),
     ):
-        _assert_localized_search_value(labels[field], expected, key, f"{tag} canvas search {label}")
+        _assert_localized_value(labels[field], expected, key, f"{tag} canvas search {label}")
 
     dom.set_input(automation, "canvas-search-input", "no-such-node-name-i18n")
     wait_for(
@@ -604,7 +604,7 @@ def verify_canvas_search_i18n(
         "prevDisabled:document.querySelector('[data-testid=canvas-search-prev]')?.disabled??null,"
         "nextDisabled:document.querySelector('[data-testid=canvas-search-next]')?.disabled??null};"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         zero_state["status"], expected, "canvas_search_status_empty", f"{tag} canvas search zero status"
     )
     assert zero_state["prevDisabled"] is True and zero_state["nextDisabled"] is True, zero_state
@@ -626,7 +626,7 @@ def verify_canvas_search_i18n(
         "inputWidth:document.querySelector('[data-testid=canvas-search-input]')?.getBoundingClientRect().width??0,"
         "barScrollWidth:bar?.scrollWidth??0,barClientWidth:bar?.clientWidth??0};"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         match_state["status"], expected, "canvas_search_status_match", f"{tag} canvas search match status"
     )
     assert match_state["prevDisabled"] is False and match_state["nextDisabled"] is False, match_state
@@ -635,13 +635,13 @@ def verify_canvas_search_i18n(
     prev_tooltip = dom.read_tooltip(
         automation, "[data-testid=canvas-search-prev]", f"{tag} canvas search previous tooltip"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         prev_tooltip, expected, "canvas_search_prev_title", f"{tag} canvas search previous tooltip"
     )
     next_tooltip = dom.read_tooltip(
         automation, "[data-testid=canvas-search-next]", f"{tag} canvas search next tooltip"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         next_tooltip, expected, "canvas_search_next_title", f"{tag} canvas search next tooltip"
     )
     if tag != "zh-Hans":
@@ -780,7 +780,7 @@ def _verify_connection_visibility_trigger(
     actual = automation.eval(
         "return document.querySelector('[data-testid=canvas-connection-visibility-trigger]')?.getAttribute('aria-label')??'';"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         actual, expected, f"canvas_connection_visibility_trigger_{mode}", f"{tag} connection visibility trigger ({label})"
     )
 
@@ -794,7 +794,7 @@ def verify_canvas_connection_visibility_i18n(
         "[data-testid=canvas-connection-visibility-trigger]",
         f"{tag} connection visibility trigger tooltip",
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         trigger_tooltip,
         expected,
         "canvas_connection_visibility_trigger_all",
@@ -809,7 +809,7 @@ def verify_canvas_connection_visibility_i18n(
         "return {aria:m?.getAttribute('aria-label')??'',"
         "items:[...m?.querySelectorAll('[role=menuitemradio]')??[]].map(e=>({text:(e.textContent??'').trim(),checked:e.getAttribute('aria-checked')??''}))};"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         menu["aria"], expected, "canvas_connection_visibility_trigger_all", f"{tag} connection visibility menu aria"
     )
     assert [item["checked"] for item in menu["items"]] == ["true", "false", "false"], menu
@@ -818,7 +818,7 @@ def verify_canvas_connection_visibility_i18n(
         ("canvas_connection_visibility_all", "canvas_connection_visibility_focused", "canvas_connection_visibility_hidden"),
         strict=True,
     ):
-        _assert_localized_search_value(item["text"], expected, key, f"{tag} connection visibility option {key}")
+        _assert_localized_value(item["text"], expected, key, f"{tag} connection visibility option {key}")
     if tag != "zh-Hans":
         assert_no_cjk(automation, f"{tag} connection visibility menu")
     assert_layout_clean(automation, f"{tag} connection visibility menu")
@@ -837,7 +837,7 @@ def verify_canvas_connection_visibility_i18n(
     menu_aria = automation.eval(
         "return document.querySelector('[data-testid=canvas-connection-visibility-menu]')?.getAttribute('aria-label')??'';"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         menu_aria, expected, "canvas_connection_visibility_trigger_focused", f"{tag} focused visibility menu aria"
     )
     dom.real_click(automation, "[data-testid=canvas-connection-visibility-hidden]")
@@ -856,7 +856,7 @@ def verify_canvas_connection_visibility_i18n(
         "return {aria:m?.getAttribute('aria-label')??'',"
         "checked:[...m?.querySelectorAll('[role=menuitemradio]')??[]].map(e=>e.getAttribute('aria-checked')??'')};"
     )
-    _assert_localized_search_value(
+    _assert_localized_value(
         menu_final["aria"], expected, "canvas_connection_visibility_trigger_hidden", f"{tag} hidden visibility menu aria"
     )
     assert menu_final["checked"] == ["false", "false", "true"], menu_final
@@ -1166,9 +1166,9 @@ def verify_batch_export_i18n(
         toolbar_aria = automation.eval(
             "return document.querySelector('[data-testid=toolbar-export]')?.getAttribute('aria-label')??'';"
         )
-        _assert_localized_search_value(toolbar_aria, expected, "batch_export_toolbar", f"{scope} toolbar export aria")
+        _assert_localized_value(toolbar_aria, expected, "batch_export_toolbar", f"{scope} toolbar export aria")
         toolbar_tip = dom.read_tooltip(automation, "[data-testid=toolbar-export]", f"{scope} toolbar export tooltip")
-        _assert_localized_search_value(toolbar_tip, expected, "batch_export_toolbar", f"{scope} toolbar export tooltip")
+        _assert_localized_value(toolbar_tip, expected, "batch_export_toolbar", f"{scope} toolbar export tooltip")
 
         # 框选共享 Blob 的两节点，打开多选右键菜单验证「导出选中成果…」
         bounds = automation.eval(
@@ -1196,7 +1196,7 @@ def verify_batch_export_i18n(
         dom.context_menu(automation, f'[data-id="{img_a}"]')
         dom.wait_selector(automation, "[data-testid=selection-context-menu]", f"{scope} selection menu", visible=True)
         dom.wait_dialog_settled(automation, "[data-testid=selection-context-menu]", f"{scope} selection menu settled")
-        _assert_localized_search_value(
+        _assert_localized_value(
             dom.text_of(automation, "[data-testid=selection-context-export]"),
             expected,
             "batch_export_selection_item",
@@ -1228,7 +1228,7 @@ def verify_batch_export_i18n(
             (f'[data-testid="batch-export-dup-{img_dup}"]', "batch_export_duplicate_hint", "duplicate badge"),
             ("[data-testid=batch-export-submit]", "batch_export_submit_1", "submit button"),
         ):
-            _assert_localized_search_value(dom.text_of(automation, selector), expected, key, f"{scope} {desc}")
+            _assert_localized_value(dom.text_of(automation, selector), expected, key, f"{scope} {desc}")
         if not expected.get("pseudo"):
             summary = dom.text_of(automation, "[data-testid=batch-export-summary]")
             assert expected["batch_export_summary_planned_1"] in summary, (scope, summary)
@@ -1296,19 +1296,19 @@ def verify_batch_export_i18n(
         dom.click(automation, "[data-testid=batch-export-submit]")
         dom.wait_selector(automation, "[data-testid=batch-export-result]", f"{scope} batch export result", visible=True)
         dom.wait_dialog_settled(automation, "[data-testid=batch-export-dialog]", f"{scope} batch export result settled")
-        _assert_localized_search_value(
+        _assert_localized_value(
             dom.text_of(automation, "[data-testid=batch-export-open-folder]"),
             expected,
             "batch_export_open_folder",
             f"{scope} open folder button",
         )
-        _assert_localized_search_value(
+        _assert_localized_value(
             dom.text_of(automation, "[data-testid=batch-export-back]"),
             expected,
             "batch_export_back",
             f"{scope} success back to list button",
         )
-        _assert_localized_search_value(
+        _assert_localized_value(
             dom.text_of(automation, "[data-testid=batch-export-done]"),
             expected,
             "batch_export_done",
@@ -1339,13 +1339,13 @@ def verify_batch_export_i18n(
         dom.click(automation, "[data-testid=batch-export-submit]")
         dom.wait_selector(automation, "[data-testid=batch-export-result]", f"{scope} dir error result", visible=True)
         dom.wait_dialog_settled(automation, "[data-testid=batch-export-dialog]", f"{scope} dir error result settled")
-        _assert_localized_search_value(
+        _assert_localized_value(
             dom.text_of(automation, "[data-testid=batch-export-back]"),
             expected,
             "batch_export_back",
             f"{scope} back to list button",
         )
-        _assert_localized_search_value(
+        _assert_localized_value(
             dom.text_of(automation, "[data-testid=batch-export-retry-new-dir]"),
             expected,
             "batch_export_retry_new_dir",

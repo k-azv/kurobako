@@ -134,7 +134,8 @@ export function resolveNodeDisplaySize(input: NodeDisplaySizeInput): NodeDisplay
   };
 }
 
-type BoundsFlow = Pick<FlowInstance, "getNode"> & Partial<Pick<FlowInstance, "getInternalNode">>;
+export type BoundsFlow = Pick<FlowInstance, "getNode"> &
+  Partial<Pick<FlowInstance, "getInternalNode">>;
 
 function firstPositiveFinite(
   ...values: readonly (number | undefined | null)[]

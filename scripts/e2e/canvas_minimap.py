@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import time
@@ -18,7 +19,7 @@ from .harness import (
     wait_for,
 )
 from .media_fixtures import write_png
-from .remote_desktop import KEY_ESC, RemoteDesktopSession
+from .remote_desktop import KEY_ENTER, KEY_ESC, KEY_SPACE, RemoteDesktopSession, install_focus_probe
 
 MINIMAP = "[data-testid=canvas-minimap]"
 MINIMAP_SVG = "[data-testid=canvas-minimap-svg]"
@@ -92,6 +93,7 @@ def _minimap_node_screen_rect(automation: Automation, node_id: str) -> dict[str,
         f"const el=document.querySelector('[data-minimap-node-id=\"{node_id}\"]');"
         "if(!el)return null;const r=el.getBoundingClientRect();"
         "return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height,"
+        "svgX:Number(el.getAttribute('x')),svgY:Number(el.getAttribute('y')),"
         "svgW:Number(el.getAttribute('width')),svgH:Number(el.getAttribute('height'))};"
     )
     assert rect is not None, f"missing minimap node rect for {node_id}"
@@ -190,6 +192,7 @@ def _run_minimap_navigation_flow(automation: Automation, env: dict[str, str], te
             and vp_rect["top"] <= target_y <= vp_rect["bottom"]
         ), (far_mini, vp_rect)
 
+        before_click_vp = dom.read_viewport(automation)
         automation.eval(
             "window.__mmSamples=[];window.__mmStop=false;"
             "const tick=()=>{const w=document.querySelector('[data-testid=\"workspace\"]');"
@@ -209,22 +212,38 @@ def _run_minimap_navigation_flow(automation: Automation, env: dict[str, str], te
                 "minimap outside click centers far node",
                 timeout=4.0,
             )
-            dom.wait_viewport_stable(automation, "minimap click jump settled")
+            after_click_vp = dom.wait_viewport_stable(automation, "minimap click jump settled")
             samples = automation.eval("window.__mmStop=true;const s=window.__mmSamples.slice();delete window.__mmSamples;delete window.__mmStop;return s;")
         except Exception:
             automation.eval("window.__mmStop=true;delete window.__mmSamples;delete window.__mmStop;return true;")
             raise
         assert len(samples) >= 2, samples
         assert all(abs(sample["zoom"] - 0.8) < 0.01 for sample in samples), samples
+        dx = after_click_vp[0] - before_click_vp[0]
+        dy = after_click_vp[1] - before_click_vp[1]
+        total_len = math.hypot(dx, dy)
+        assert total_len > 100, (before_click_vp, after_click_vp)
+        progresses: list[float] = []
+        for sample in samples:
+            rx = sample["tx"] - before_click_vp[0]
+            ry = sample["ty"] - before_click_vp[1]
+            perp = abs(rx * dy - ry * dx) / total_len
+            assert perp < 2.0, (perp, sample, before_click_vp, after_click_vp)
+            progresses.append((rx * dx + ry * dy) / (total_len * total_len))
+        assert all(progresses[i] + 1e-4 >= progresses[i - 1] for i in range(1, len(progresses))), progresses
+        assert any(0.02 < progress < 0.98 for progress in progresses), progresses
 
-        # 3. 真实在小地图视口框内拖拽：grabbing 光标、不污染抓手 panning、连续平移并落盘
+        # 3. 真实在小地图视口框内拖拽：grabbing 光标、不污染抓手 panning、松手前连续平移、冻结节点无漂移并落盘
         before_drag_vp = dom.read_viewport(automation)
+        before_drag_near = _minimap_node_screen_rect(automation, near_id)
+        before_drag_far = _minimap_node_screen_rect(automation, far_id)
         vp_box = automation.eval(
             f"const r=document.querySelector({json.dumps(MINIMAP_VIEWPORT)}).getBoundingClientRect();"
             "return {left:r.left,top:r.top,width:r.width,height:r.height};"
         )
         sx = vp_box["left"] + vp_box["width"] * 0.55
         sy = vp_box["top"] + vp_box["height"] * 0.55
+        drag_samples: list[dict[str, Any]] = []
         rd.move_pointer(automation, sx, sy)
         rd.pointer_down()
         try:
@@ -240,11 +259,42 @@ def _run_minimap_navigation_flow(automation: Automation, env: dict[str, str], te
                 "canvasPanning:document.querySelector('.ticket-canvas')?.hasAttribute('data-canvas-panning')??false};"
             )
             assert dragging_style == {"cursor": "grabbing", "canvasPanning": False}, dragging_style
+            prev_vp_x = before_drag_vp[0]
+            wait_for(
+                automation,
+                f"return Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportX) > {prev_vp_x} + 1;",
+                "minimap drag viewport moved before step loop",
+            )
+            drag_samples.append({
+                "vp": dom.read_viewport(automation),
+                "near": _minimap_node_screen_rect(automation, near_id),
+                "far": _minimap_node_screen_rect(automation, far_id),
+            })
+            prev_vp_x = drag_samples[-1]["vp"][0]
             for step in range(2, 7):
                 rd.move_pointer(automation, sx - 16 - step * 8, sy - 8 - step * 4)
-                time.sleep(0.025)
+                wait_for(
+                    automation,
+                    f"return Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportX) > {prev_vp_x} + 1;",
+                    f"minimap drag step {step} viewport moved before pointer_up",
+                )
+                drag_samples.append({
+                    "vp": dom.read_viewport(automation),
+                    "near": _minimap_node_screen_rect(automation, near_id),
+                    "far": _minimap_node_screen_rect(automation, far_id),
+                })
+                prev_vp_x = drag_samples[-1]["vp"][0]
         finally:
             rd.pointer_up()
+        assert len(drag_samples) == 6, drag_samples
+        for prev, curr in zip(drag_samples, drag_samples[1:], strict=False):
+            assert curr["vp"][0] > prev["vp"][0] + 1, (prev["vp"], curr["vp"])
+            assert curr["vp"][1] > prev["vp"][1] + 0.5, (prev["vp"], curr["vp"])
+        for sample in drag_samples:
+            assert abs(sample["vp"][2] - 0.8) < 0.01, sample["vp"]
+            for key in ("svgX", "svgY", "svgW", "svgH"):
+                assert abs(sample["near"][key] - before_drag_near[key]) < 1e-3, (key, before_drag_near, sample["near"])
+                assert abs(sample["far"][key] - before_drag_far[key]) < 1e-3, (key, before_drag_far, sample["far"])
         wait_for(
             automation,
             f"const m=document.querySelector({json.dumps(MINIMAP)});"
@@ -263,7 +313,7 @@ def _run_minimap_navigation_flow(automation: Automation, env: dict[str, str], te
             "minimap dragged viewport persisted",
         )
 
-        # 4. 点击底栏开关收起与重新展开小地图
+        # 4. 点击与真实键盘 Enter/Space 激活底栏开关收起与重新展开小地图
         rd.click_selector(automation, MINIMAP_TOGGLE)
         dom.wait_selector(automation, MINIMAP, "minimap collapsed via toggle", absent=True)
         assert automation.eval(
@@ -274,6 +324,35 @@ def _run_minimap_navigation_flow(automation: Automation, env: dict[str, str], te
         assert automation.eval(
             f"return document.querySelector({json.dumps(MINIMAP_TOGGLE)})?.getAttribute('aria-pressed');"
         ) == "true"
+
+        install_focus_probe(automation)
+        focused = automation.eval(
+            f"const el=document.querySelector({json.dumps(MINIMAP_TOGGLE)});el.focus();"
+            "window.__focusProbeLog.length=0;"
+            "return document.activeElement?.getAttribute('data-testid')??null;"
+        )
+        assert focused == "canvas-minimap-toggle", focused
+        rd.press_keycode(KEY_ENTER)
+        dom.wait_selector(automation, MINIMAP, "minimap collapsed via trusted Enter", absent=True)
+        assert automation.eval(
+            f"return document.querySelector({json.dumps(MINIMAP_TOGGLE)})?.getAttribute('aria-pressed');"
+        ) == "false"
+        enter_log = automation.eval("const log=window.__focusProbeLog.slice();window.__focusProbeLog.length=0;return log;")
+        assert any(
+            e["type"] == "keydown" and e.get("key") == "Enter" and e.get("trusted") is True
+            for e in enter_log
+        ), enter_log
+
+        rd.press_keycode(KEY_SPACE)
+        dom.wait_selector(automation, MINIMAP, "minimap reopened via trusted Space", visible=True)
+        assert automation.eval(
+            f"return document.querySelector({json.dumps(MINIMAP_TOGGLE)})?.getAttribute('aria-pressed');"
+        ) == "true"
+        space_log = automation.eval("const log=window.__focusProbeLog.slice();delete window.__focusProbeLog;return log;")
+        assert any(
+            e["type"] == "keydown" and e.get("key") == " " and e.get("trusted") is True
+            for e in space_log
+        ), space_log
 
     automation.menu("文件", "退出 Kurobako")
 
