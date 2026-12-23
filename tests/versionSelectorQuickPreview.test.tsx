@@ -102,6 +102,7 @@ function makeHarness(props: Props) {
         onRetryVersionConfig: okApply,
         onRetryVersionCanvasReload: okApply,
         onBranchVersion: async () => ({ status: "failed", message: "" }),
+        onStartVersionDrag: () => {},
         onDeleteVersion: async () => ({ remaining: cur.initialVersions, collapsed: false }),
         onOpenVersionViewer: (_n, id) => cur.onOpenViewer?.(id),
         onAudioDrawerResize: () => {},

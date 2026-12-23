@@ -1,6 +1,7 @@
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
   ReactElement,
   RefObject,
 } from "react";
@@ -37,7 +38,7 @@ import {
   useMenuFocusReturn,
   type MenuAnchor,
 } from "@/components/ui/menu";
-import { VersionSelectorContext } from "@/features/canvas/contexts";
+import { MultiSelectionContext, VersionSelectorContext } from "@/features/canvas/contexts";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
@@ -202,6 +203,7 @@ export function VersionSelector({
 }: VersionSelectorProps): ReactElement | null {
   useLocale();
   const ctx = useContext(VersionSelectorContext);
+  const multiSelected = useContext(MultiSelectionContext)?.has(nodeID) ?? false;
   const expanded = useStore(ctx.expandedStore, (state) => state.expandedNodeID === nodeID);
   const [prefetched, setPrefetched] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -545,6 +547,30 @@ export function VersionSelector({
     setVersionMenu(null);
     void ctx.onBranchVersion(nodeID, version, { source: "menu" });
   };
+  const startVersionDrag = (version: NodeVersion, event: ReactPointerEvent<HTMLElement>) => {
+    if (
+      event.button !== 0 ||
+      multiSelected ||
+      pendingVersion ||
+      pendingDelete ||
+      !version.media?.media_url
+    ) {
+      return;
+    }
+    ctx.onStartVersionDrag({
+      sourceNodeID: nodeID,
+      kind,
+      version,
+      pointerID: event.pointerId,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      target: event.target,
+      onActivated: () => {
+        cancelPendingPointerSwitch();
+        setVersionMenu(null);
+      },
+    });
+  };
   const deleteVersion = (version: NodeVersion) => {
     if (pendingVersion || pendingDelete || taskLocked || version.id === selectedVersionID) {
       return;
@@ -632,6 +658,7 @@ export function VersionSelector({
     requestPointerSwitch,
     previewVersion,
     applyVersion,
+    startVersionDrag,
     deleteVersion,
     openVersionMenu,
     openVersionMenuFromKeyboard,

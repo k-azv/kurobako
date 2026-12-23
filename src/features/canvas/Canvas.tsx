@@ -41,7 +41,6 @@ import type {
   ViewerMedia,
 } from "@/components/shared/workspaceContracts";
 import { SerialQueue } from "@/lib/asyncQueue";
-import { focusConnectedElement } from "@/lib/focus";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import {
@@ -106,6 +105,7 @@ import { useConfigOverwriteUi } from "./useConfigOverwriteUi";
 import { useProjectHistory } from "./useProjectHistory";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
 import { useViewerBranchHandoff } from "./useViewerBranchHandoff";
+import { useVersionDragBranch } from "./useVersionDragBranch";
 
 export type { SelectedNodeAnchor };
 
@@ -302,7 +302,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   focusContextRef.current.dragging = dragging;
   const [editing, setEditing] = useState<TextEditingSession | null>(null);
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
-  const [onboardingFocusNodeID, setOnboardingFocusNodeID] = useState<string | null>(null);
 
   const connectionDrag = useRef<ConnectionDragState | null>(null);
   const aggregateDragRef = useRef(false);
@@ -355,47 +354,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useEffect(() => {
     onCanvasReadStateChange(canvasReadState);
   }, [canvasReadState, onCanvasReadStateChange]);
-
-  useEffect(() => {
-    if (!onboardingFocusNodeID || !nodes.length) return;
-    let cancelled = false;
-    let frame = 0;
-    let attempts = 0;
-
-    // React Flow 新建节点在 ResizeObserver 首帧测量前带有 visibility: hidden，直接 focus() 会被浏览器忽略并跌回 body
-    const focusTarget = (): boolean => {
-      const card = [
-        ...(canvas.current?.querySelectorAll<HTMLElement>("[data-canvas-main-card]") ?? []),
-      ].find((element) => element.dataset.canvasMainCard === onboardingFocusNodeID);
-      if (card && focusConnectedElement(card) && document.activeElement === card) {
-        return true;
-      }
-      focusConnectedElement(canvas.current);
-      return false;
-    };
-
-    const canRetryHandoff = (): boolean => {
-      if (attempts === 0) return true;
-      const active = document.activeElement;
-      return active === null || active === document.body || active === canvas.current;
-    };
-
-    const handoff = (): void => {
-      if (cancelled) return;
-      if (!canRetryHandoff() || focusTarget() || attempts >= 10) {
-        setOnboardingFocusNodeID(null);
-        return;
-      }
-      attempts += 1;
-      frame = requestAnimationFrame(handoff);
-    };
-
-    handoff();
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-    };
-  }, [nodes.length, onboardingFocusNodeID]);
 
   const dismissNotice = useCallback(() => {
     if (noticeTimer.current !== undefined) {
@@ -684,6 +642,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     ],
   );
 
+  const versionDrag = useVersionDragBranch(canvas, flow, toolMode, versionOps.branchVersionToNode);
+
   const anchor = useCanvasAnchor({
     dragSessions,
     anchorCallback,
@@ -706,14 +666,16 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const { scheduleAnchor, openConfigurationNode } = anchor;
 
-  const { centerAndSelectNode, handoffFocusToNodeCard, focusNode } = useCanvasNodeFocus({
-    canvas,
-    flow,
-    reducedMotion,
-    openConfigurationNode,
-    setConfigurationNode,
-    setExpandedVersionNodeID,
-  });
+  const { centerAndSelectNode, handoffFocusToNodeCard, focusNode, scheduleOnboardingFocus } =
+    useCanvasNodeFocus({
+      canvas,
+      flow,
+      hasNodes: nodes.length > 0,
+      reducedMotion,
+      openConfigurationNode,
+      setConfigurationNode,
+      setExpandedVersionNodeID,
+    });
 
   const {
     context: searchContext,
@@ -731,6 +693,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (versionDrag.handleCaptureKeyDown(event)) return;
       if (event.key === "Escape" && (connectionDrag.current || aggregateDragRef.current)) return;
       const decision = decideCanvasCaptureShortcut({
         keyEvent: event,
@@ -828,6 +791,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     searchContext.store,
     setConfigurationNode,
     setExpandedVersionNodeID,
+    versionDrag.handleCaptureKeyDown,
   ]);
 
   useEffect(() => {
@@ -1012,6 +976,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         versionActionRef.current.versionOps.applyVersionConfig(nodeID, versionID),
       onBranchVersion: (nodeID, version, options) =>
         versionActionRef.current.versionOps.branchVersionToNode(nodeID, version, options),
+      onStartVersionDrag: versionDrag.startDrag,
       onDeleteVersion: (nodeID, versionID) =>
         versionActionRef.current.versionOps.deleteGenerationVersion(nodeID, versionID),
       onRetryVersionConfig: (nodeID, version, previewPlan) =>
@@ -1254,6 +1219,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           hasOpenViewer={Boolean(viewer)}
           exportState={mediaExport.state}
           overlays={renderOverlays?.(overlaySlot)}
+          versionDragGhost={versionDrag.ghost}
           textEditorRef={textEditorRef}
           textSaver={textSaver}
           notice={notice}
@@ -1265,7 +1231,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           toolMode={toolMode}
           aggregateDragRef={aggregateDragRef}
           aggregateCommit={commitAggregateReferences}
-          onOnboardingNodeCreated={setOnboardingFocusNodeID}
+          onOnboardingNodeCreated={scheduleOnboardingFocus}
           configOverwriteOverlay={configOverwriteUi.overlay}
           configApplyNotice={configOverwriteUi.configApplyNotice}
           versionApplyError={configOverwriteUi.versionApplyError}

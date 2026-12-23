@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
   type Dispatch,
   type RefObject,
   type SetStateAction,
@@ -14,6 +15,7 @@ import type { FlowInstance } from "./projectAssetPlacement";
 export interface UseCanvasNodeFocusOptions {
   canvas: RefObject<HTMLDivElement | null>;
   flow: RefObject<FlowInstance | null>;
+  hasNodes: boolean;
   reducedMotion: boolean;
   openConfigurationNode: (nodeID: string) => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
@@ -30,13 +32,60 @@ export interface CanvasNodeFocusControls {
     nodeID: string,
     options?: { openConfig?: boolean; allowRecordFallback?: boolean },
   ) => boolean;
+  scheduleOnboardingFocus: (nodeID: string) => void;
+}
+
+function findCanvasMainCard(canvasRoot: HTMLDivElement | null, nodeID: string): HTMLElement | null {
+  const cards = canvasRoot?.querySelectorAll<HTMLElement>("[data-canvas-main-card]");
+  if (!cards) return null;
+  return [...cards].find((element) => element.dataset.canvasMainCard === nodeID) ?? null;
+}
+
+function canRetryCardFocus(canvasRoot: HTMLDivElement | null, attempts: number): boolean {
+  if (attempts === 0) return true;
+  const active = document.activeElement;
+  return active === null || active === document.body || active === canvasRoot;
 }
 
 export function useCanvasNodeFocus(options: UseCanvasNodeFocusOptions): CanvasNodeFocusControls {
-  const { canvas, flow, reducedMotion, openConfigurationNode } = options;
+  const { canvas, flow, hasNodes, reducedMotion, openConfigurationNode } = options;
   const { setConfigurationNode, setExpandedVersionNodeID } = options;
+  const [onboardingFocusNodeID, setOnboardingFocusNodeID] = useState<string | null>(null);
   const focusHandoffFrame = useRef<number | null>(null);
   const focusHandoffRequest = useRef(0);
+
+  useEffect(() => {
+    if (!onboardingFocusNodeID || !hasNodes) return;
+    let cancelled = false;
+    let frame = 0;
+    let attempts = 0;
+
+    // React Flow 新建节点在 ResizeObserver 首帧测量前带有 visibility: hidden，直接 focus() 会被浏览器忽略并跌回 body
+    const focusTarget = (): boolean => {
+      const card = findCanvasMainCard(canvas.current, onboardingFocusNodeID);
+      if (card && focusConnectedElement(card) && document.activeElement === card) {
+        return true;
+      }
+      focusConnectedElement(canvas.current);
+      return false;
+    };
+
+    const handoff = (): void => {
+      if (cancelled) return;
+      if (!canRetryCardFocus(canvas.current, attempts) || focusTarget() || attempts >= 10) {
+        setOnboardingFocusNodeID(null);
+        return;
+      }
+      attempts += 1;
+      frame = requestAnimationFrame(handoff);
+    };
+
+    handoff();
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [canvas, hasNodes, onboardingFocusNodeID]);
 
   useEffect(
     () => () => {
@@ -94,21 +143,13 @@ export function useCanvasNodeFocus(options: UseCanvasNodeFocusOptions): CanvasNo
         focusHandoffFrame.current = null;
       }
       let attempts = 0;
-      const canRetryHandoff = (): boolean => {
-        if (attempts === 0) return true;
-        const active = document.activeElement;
-        return active === null || active === document.body || active === canvas.current;
-      };
       const focusCard = (): void => {
         if (requestSeq !== focusHandoffRequest.current) return;
-        if (!canRetryHandoff()) {
+        if (!canRetryCardFocus(canvas.current, attempts)) {
           focusHandoffFrame.current = null;
           return;
         }
-        const cards = canvas.current?.querySelectorAll<HTMLElement>("[data-canvas-main-card]");
-        const card = cards
-          ? [...cards].find((element) => element.dataset.canvasMainCard === nodeID)
-          : null;
+        const card = findCanvasMainCard(canvas.current, nodeID);
         if (card && focusConnectedElement(card) && document.activeElement === card) {
           focusHandoffFrame.current = null;
           return;
@@ -146,5 +187,10 @@ export function useCanvasNodeFocus(options: UseCanvasNodeFocusOptions): CanvasNo
     [centerAndSelectNode, handoffFocusToNodeCard],
   );
 
-  return { centerAndSelectNode, handoffFocusToNodeCard, focusNode };
+  return {
+    centerAndSelectNode,
+    handoffFocusToNodeCard,
+    focusNode,
+    scheduleOnboardingFocus: setOnboardingFocusNodeID,
+  };
 }
