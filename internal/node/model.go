@@ -33,21 +33,28 @@ type NodeReference struct {
 	SourceMedia    *asset.MediaPreview `json:"media,omitempty"`
 }
 
+type NodeVersionPreview struct {
+	ID            string              `json:"id"`
+	VersionNumber int                 `json:"version_number"`
+	Media         *asset.MediaPreview `json:"media,omitempty"`
+}
+
 type Node struct {
-	Config            *NodeConfig         `json:"config,omitempty"`
-	NodeReferences    []NodeReference     `json:"node_references"`
-	ID                string              `json:"id"`
-	ProjectID         string              `json:"project_id"`
-	Type              string              `json:"type"`
-	Name              string              `json:"name"`
-	NameIsAuto        bool                `json:"name_is_auto"`
-	TypeLocked        bool                `json:"type_locked"`
-	CurrentAssetID    string              `json:"current_asset_id"`
-	SelectedVersionID string              `json:"selected_version_id"`
-	NextVersionNumber int                 `json:"next_version_number"`
-	VersionCount      int                 `json:"version_count"`
-	TextBody          string              `json:"text_body"`
-	Media             *asset.MediaPreview `json:"media,omitempty"`
+	Config            *NodeConfig          `json:"config,omitempty"`
+	NodeReferences    []NodeReference      `json:"node_references"`
+	ID                string               `json:"id"`
+	ProjectID         string               `json:"project_id"`
+	Type              string               `json:"type"`
+	Name              string               `json:"name"`
+	NameIsAuto        bool                 `json:"name_is_auto"`
+	TypeLocked        bool                 `json:"type_locked"`
+	CurrentAssetID    string               `json:"current_asset_id"`
+	SelectedVersionID string               `json:"selected_version_id"`
+	NextVersionNumber int                  `json:"next_version_number"`
+	VersionCount      int                  `json:"version_count"`
+	VersionPreviews   []NodeVersionPreview `json:"version_previews,omitempty"`
+	TextBody          string               `json:"text_body"`
+	Media             *asset.MediaPreview  `json:"media,omitempty"`
 }
 
 type ReferenceSlot struct {

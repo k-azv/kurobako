@@ -210,8 +210,19 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	if err != nil {
 		return nil, err
 	}
+	hasPreviewCandidate := false
 	for index := range summaries {
 		summaries[index].VersionCount = versionCounts[summaries[index].ID]
+		if supportsVersionPreviews(summaries[index].Type, summaries[index].VersionCount) {
+			hasPreviewCandidate = true
+		}
+	}
+	var recentVersions map[string][]generation.VersionRow
+	if hasPreviewCandidate {
+		recentVersions, err = generation.ListProjectRecentVersionRows(ctx, service.store, projectID, maxNodeVersionPreviews)
+		if err != nil {
+			return nil, err
+		}
 	}
 	for index := range summaries {
 		summaries[index].NodeReferences = []NodeReference{}
@@ -247,7 +258,7 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	for index := range summaries {
 		nodePointers[index] = &summaries[index]
 	}
-	if err := service.attachMediaPreviews(ctx, nodePointers); err != nil {
+	if err := service.attachMediaPreviewsWithVersions(ctx, nodePointers, recentVersions); err != nil {
 		return nil, err
 	}
 	return summaries, nil
@@ -312,6 +323,14 @@ func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 	if operationErr != nil {
 		return Node{}, operationErr
 	}
+	var recentVersions map[string][]generation.VersionRow
+	if supportsVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
+		versionRows, versionErr := generation.ListNodeRecentVersionRows(ctx, service.store, id, maxNodeVersionPreviews)
+		if versionErr != nil {
+			return Node{}, versionErr
+		}
+		recentVersions = map[string][]generation.VersionRow{id: versionRows}
+	}
 	if nodeRecord.CurrentAssetID != "" && nodeRecord.Type == "text" {
 		assetRecord, operationErr := service.assets.GetAsset(ctx, nodeRecord.CurrentAssetID)
 		if operationErr != nil {
@@ -334,7 +353,7 @@ func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 	if operationErr != nil {
 		return Node{}, operationErr
 	}
-	if operationErr = service.attachMediaPreviews(ctx, []*Node{&nodeRecord}); operationErr != nil {
+	if operationErr = service.attachMediaPreviewsWithVersions(ctx, []*Node{&nodeRecord}, recentVersions); operationErr != nil {
 		return Node{}, operationErr
 	}
 	return nodeRecord, nil
@@ -394,7 +413,17 @@ func (service *Service) SetNodeContentCaptured(ctx context.Context, id, aid stri
 	return
 }
 
+const maxNodeVersionPreviews = 3
+
+func supportsVersionPreviews(nodeType string, versionCount int) bool {
+	return (nodeType == "image" || nodeType == "video") && versionCount >= 2
+}
+
 func (service *Service) attachMediaPreviews(ctx context.Context, nodes []*Node) error {
+	return service.attachMediaPreviewsWithVersions(ctx, nodes, nil)
+}
+
+func (service *Service) attachMediaPreviewsWithVersions(ctx context.Context, nodes []*Node, recentVersions map[string][]generation.VersionRow) error {
 	assetIDs := []string{}
 	seen := map[string]struct{}{}
 	collect := func(assetID string) {
@@ -411,6 +440,11 @@ func (service *Service) attachMediaPreviews(ctx context.Context, nodes []*Node) 
 		collect(nodeRecord.CurrentAssetID)
 		for _, reference := range nodeRecord.NodeReferences {
 			collect(reference.CurrentAssetID)
+		}
+		if supportsVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
+			for _, version := range recentVersions[nodeRecord.ID] {
+				collect(version.OutputAssetID)
+			}
 		}
 	}
 	if len(assetIDs) == 0 {
@@ -435,6 +469,25 @@ func (service *Service) attachMediaPreviews(ctx context.Context, nodes []*Node) 
 				reference.SourceMedia = &preview
 			}
 		}
+		if !supportsVersionPreviews(nodeRecord.Type, nodeRecord.VersionCount) {
+			continue
+		}
+		rows := recentVersions[nodeRecord.ID]
+		if len(rows) == 0 {
+			continue
+		}
+		items := make([]NodeVersionPreview, 0, len(rows))
+		for _, version := range rows {
+			item := NodeVersionPreview{
+				ID:            version.ID,
+				VersionNumber: version.VersionNumber,
+			}
+			if preview, ok := previews[version.OutputAssetID]; ok {
+				item.Media = &preview
+			}
+			items = append(items, item)
+		}
+		nodeRecord.VersionPreviews = items
 	}
 	return nil
 }

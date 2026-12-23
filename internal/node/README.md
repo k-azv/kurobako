@@ -30,9 +30,9 @@
 
 ## 生成版本历史与配置恢复
 
-`GetNode` 与 `ListProjectNodeSummaries` 的 `version_count` 来自 generation 的 `CountNodeVersions`/`CountProjectNodeVersions`；`NodeProjectID` 在 `Store.WithRead` 内按节点 ID 解析所属项目供撤销服务串行化定位，节点缺失返回 `node_not_found`；`ListNodeVersions` 在 `Store.WithRead` 内按 `version_number` 升序读取并水合媒体预览，不检查任务锁
+`GetNode` 与 `ListProjectNodeSummaries` 的 `version_count` 来自 generation 的 `CountNodeVersions`/`CountProjectNodeVersions`；当节点类型为 `image`/`video` 且 `version_count >= 2` 时，额外填充按 `version_number` 升序（同号按创建时间升序）排列的最近至多 3 条 `version_previews`（`NodeVersionPreview` 仅含 `id`、`version_number` 与可选 `media`，为空时在 JSON 中省略），0/1 版本及 `audio`/`text` 节点不查询也不下发该字段。项目级读取仅在存在符合条件节点时调用一次 `generation.ListProjectRecentVersionRows` 聚合查询，单节点读取调用 `generation.ListNodeRecentVersionRows`（仅扫目标节点索引），并将产出素材合并进既有批量 `GetMediaPreviews` 一次性水合。`NodeProjectID` 在 `Store.WithRead` 内按节点 ID 解析所属项目供撤销服务串行化定位，节点缺失返回 `node_not_found`；`ListNodeVersions` 在 `Store.WithRead` 内按 `version_number` 升序读取并水合媒体预览，不检查任务锁
 
-`SelectNodeVersion` 在节点写锁内校验版本归属与成果素材，只更新当前素材、`selected_version_id` 与 `type_locked`，并在锁内直接构造提交后的节点快照返回而不在锁外重读；`DeleteGenerationVersion` 拒绝删除当前选用版本并返回 `ErrCannotDeleteSelectedVersion`，允许时只删版本单行
+`SelectNodeVersion` 在节点写锁内校验版本归属与成果素材，只更新当前素材、`selected_version_id` 与 `type_locked`，并在锁内直接构造提交后的节点快照返回而不在锁外重读（`committedVersionNode` 直接沿用已读取节点的 `version_previews`，不额外查库）；`DeleteGenerationVersion` 拒绝删除当前选用版本并返回 `ErrCannotDeleteSelectedVersion`，允许时只删版本单行
 
 `ApplyVersionConfig`（[versions.go](versions.go)）在节点写锁内强校验 `expected_revision` 与非空 `expected_wire_signature`（任一不匹配返回 `ErrConfigRevisionConflict`），从版本成果单跳 `Asset Metadata` 恢复提示词、供应商、模型、模式与参数。既有连线按原顺序与角色保留；历史文本输入仅在已有连线指向同一素材时去重，断线文本跳过并计入 `skipped_unwired_text_count`，不创建独立素材。媒体输入按 `(asset_id, role)` 优先于 `(blob_id, role)` 与连线 1 对 1 去重，存活且非重复者以 `independent_asset` 替换旧槽位，同素材多角色分别保留；`removed` 或已删除输入计入 `skipped_removed_count`，同 Blob 多角色去重只针对已保留连线并保留 metadata 多槽位角色。结构化提示词按原 `slot_index` 重映射到复用的连线槽位或新建独立槽位 `id`，无法匹配或指向被跳过输入的引用保留 `fallback_label`（保存允许通过，提交返回 `prompt_ref_invalid`）。结果与递增 `revision` 同事务写入，分级校验诊断不阻止保存但阻止 `SubmitNodeTask`
 

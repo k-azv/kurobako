@@ -577,6 +577,7 @@ export interface Node {
   selected_version_id: string;
   next_version_number: number;
   version_count: number;
+  version_previews?: NodeVersionPreview[];
   text_body: string;
   media?: MediaPreview;
 }
@@ -646,6 +647,12 @@ export interface NodeVersion {
   output_asset_id: string;
   created_at: number;
   selected: boolean;
+  media?: MediaPreview;
+}
+
+export interface NodeVersionPreview {
+  id: string;
+  version_number: number;
   media?: MediaPreview;
 }
 
