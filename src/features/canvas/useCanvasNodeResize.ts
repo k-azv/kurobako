@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { MediaPreview, NodeLayoutUpdate } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import {
-  canvasStore,
-  type ActiveLayoutOverlay,
-  type CanvasLayoutSaver,
-} from "./canvasStore";
+import { canvasStore, type ActiveLayoutOverlay, type CanvasLayoutSaver } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
 import type { BeginNodeResizeInput, CanvasResizeContextValue } from "./contexts";
 import {
@@ -160,14 +156,14 @@ export function useCanvasNodeResize(
     if (!active || active.cancelled || active.pointerID !== pointerID) return;
     const deltaFlowX = (clientX - active.startClientX) / active.zoom;
     const deltaFlowY = (clientY - active.startClientY) / active.zoom;
-    const next = computeResizedLayout(
-      active.startLayout,
-      active.handle,
+    const next = computeResizedLayout({
+      start: active.startLayout,
+      handle: active.handle,
       deltaFlowX,
       deltaFlowY,
-      active.kind,
-      active.media,
-    );
+      kind: active.kind,
+      media: active.media,
+    });
     active.currentLayout = {
       id: active.nodeID,
       x: next.x,
@@ -200,9 +196,7 @@ export function useCanvasNodeResize(
 
   const resetNodeSize = useCallback((nodeID: string): void => {
     if (effectiveCanvasToolMode(canvasStore.getState()) !== "select") return;
-    const record = canvasStore
-      .getState()
-      .records.find((candidate) => candidate.node.id === nodeID);
+    const record = canvasStore.getState().records.find((candidate) => candidate.node.id === nodeID);
     if (!record) return;
     const current = layoutSaverRef.current.getEffectiveLayout(nodeID);
     if (!current) return;

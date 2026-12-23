@@ -63,6 +63,7 @@ import { ConfigurationReferences, useNodeReferenceActions } from "./configuratio
 import { projectReferenceSlots } from "./referenceSlotOrdering";
 import {
   collectReferencedAssetKey,
+  collectReferencedNodeIDs,
   collectSourceTypes,
   configurationLayout,
   EMPTY_ROLE_KINDS,
@@ -118,13 +119,12 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 }
 
 function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
-  const { activeTask, failureTask, onUndo, onRedo } = props;
+  const { activeTask, failureTask, onUndo, onRedo, flushPendingCanvasLayouts } = props;
   const {
     nodeID,
     projectID,
     anchor,
     suspended,
-    flushPendingCanvasLayouts,
     close,
     closeCanvasLayer,
     registerPromptEditorFlush,
@@ -771,12 +771,16 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     queryClient,
   ]);
 
+  const clearTypeSwitchFeedback = useCallback(() => {
+    setTypeChangeRecovery(null);
+    setError("");
+    clearMutationErrorState();
+  }, [clearMutationErrorState]);
+
   const runTypeSwitchRecovery = useCallback(
     async (targetNodeID: string, targetType: string, reloadConfig: boolean, session: number) => {
       if (!reloadConfig) {
-        setTypeChangeRecovery(null);
-        setError("");
-        clearMutationErrorState();
+        clearTypeSwitchFeedback();
         return;
       }
       try {
@@ -786,9 +790,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
         if (promptEditingRef.current?.syncFromServer(latest, true)) {
           setPromptResetEpoch((epoch) => epoch + 1);
         }
-        setTypeChangeRecovery(null);
-        setError("");
-        clearMutationErrorState();
+        clearTypeSwitchFeedback();
       } catch (failureCause) {
         if (!isCurrentSession(session) || closeIfMissingNode(failureCause)) return;
         const message = formatConfigurationError(failureCause);
@@ -799,20 +801,18 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
         mutationRetryRef.current = null;
       }
     },
-    [applyConfig, clearMutationErrorState, closeIfMissingNode, isCurrentSession],
+    [applyConfig, clearTypeSwitchFeedback, closeIfMissingNode, isCurrentSession],
   );
 
   const changeNodeType = useCallback(
     (kind: string) => {
       if (readOnlyRef.current || !node || node.type_locked || node.type === kind) return;
       const session = sessionID.current;
-      setError("");
-      clearMutationErrorState();
-      setTypeChangeRecovery(null);
+      clearTypeSwitchFeedback();
       setPendingMutations((count) => count + 1);
       void (async () => {
         try {
-          if (flushPendingCanvasLayouts) await flushPendingCanvasLayouts();
+          await flushPendingCanvasLayouts?.();
           if (!isCurrentSession(session)) return;
           await flushEntityWriter(nodeID);
           if (!isCurrentSession(session)) return;
@@ -840,7 +840,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
       })();
     },
     [
-      clearMutationErrorState,
+      clearTypeSwitchFeedback,
       flushPendingCanvasLayouts,
       isCurrentSession,
       node,
@@ -923,18 +923,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     () => referenceQuotaEntries(referenceAdmission, reservedUploadKinds),
     [referenceAdmission, reservedUploadKinds],
   );
-  const referencedNodeIDs = useMemo(() => {
-    const ids = new Set<string>();
-    for (const ref of node?.node_references ?? []) {
-      if (ref.source_node_id) ids.add(ref.source_node_id);
-    }
-    for (const slot of config?.references ?? []) {
-      if (slot.kind === "node_reference" && slot.source_node_id) {
-        ids.add(slot.source_node_id);
-      }
-    }
-    return [...ids];
-  }, [node?.node_references, config?.references]);
+  const referencedNodeIDs = useMemo(() => collectReferencedNodeIDs(node, config), [node, config]);
 
   const generate = useCallback(async () => {
     if (

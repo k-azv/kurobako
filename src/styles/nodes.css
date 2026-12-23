@@ -331,11 +331,13 @@
   cursor: nesw-resize;
 }
 
-.node-resize-handles[data-compact-height="true"] :is(.node-resize-handle--nw, .node-resize-handle--ne) {
+.node-resize-handles[data-compact-height="true"]
+  :is(.node-resize-handle--nw, .node-resize-handle--ne) {
   top: -12px;
 }
 
-.node-resize-handles[data-compact-height="true"] :is(.node-resize-handle--se, .node-resize-handle--sw) {
+.node-resize-handles[data-compact-height="true"]
+  :is(.node-resize-handle--se, .node-resize-handle--sw) {
   bottom: -12px;
 }
 
@@ -360,7 +362,7 @@
   left: 4px;
   border-top-width: 1.5px;
   border-left-width: 1.5px;
-  border-top-left-radius: 3px;
+  border-top-left-radius: var(--corner-micro);
 }
 
 .node-resize-handle--ne::after {
@@ -368,7 +370,7 @@
   right: 4px;
   border-top-width: 1.5px;
   border-right-width: 1.5px;
-  border-top-right-radius: 3px;
+  border-top-right-radius: var(--corner-micro);
 }
 
 .node-resize-handle--se::after {
@@ -376,7 +378,7 @@
   bottom: 4px;
   border-right-width: 1.5px;
   border-bottom-width: 1.5px;
-  border-bottom-right-radius: 3px;
+  border-bottom-right-radius: var(--corner-micro);
 }
 
 .node-resize-handle--sw::after {
@@ -384,5 +386,5 @@
   left: 4px;
   border-bottom-width: 1.5px;
   border-left-width: 1.5px;
-  border-bottom-left-radius: 3px;
+  border-bottom-left-radius: var(--corner-micro);
 }

@@ -822,7 +822,7 @@ describe("canvasStore", () => {
           }
           if (method === "Projects.UpdateNodePositions") {
             const positions = args[1] as Array<{ id: string; x: number }>;
-            calls.push(`move:${positions.map((p) => `${p.id}@${p.x}`).join(",")}`);
+            calls.push(`move:${positions.map((pos) => `${pos.id}@${pos.x}`).join(",")}`);
             return undefined;
           }
           throw new Error(`unexpected ${method}`);

@@ -73,14 +73,28 @@ describe("nodeGeometry", () => {
     const startWide = { x: 100, y: 200, width: 300, height: 30 };
 
     // 左上角向内收缩至最小宽度 160，右下角 (400, 230) 保持不动，高度 16 不被裁切或卡死
-    const shrunkNW = computeResizedLayout(startWide, "nw", 220, 0, "image", mediaWide);
+    const shrunkNW = computeResizedLayout({
+      start: startWide,
+      handle: "nw",
+      deltaFlowX: 220,
+      deltaFlowY: 0,
+      kind: "image",
+      media: mediaWide,
+    });
     expect(shrunkNW.width).toBe(160);
     expect(shrunkNW.height).toBeCloseTo(16, 5);
     expect(shrunkNW.x + shrunkNW.width).toBeCloseTo(400, 5);
     expect(shrunkNW.y + shrunkNW.height).toBeCloseTo(230, 5);
 
     // 右上角向外放大，左下角 (100, 230) 保持不动
-    const grownNE = computeResizedLayout(startWide, "ne", 100, 0, "image", mediaWide);
+    const grownNE = computeResizedLayout({
+      start: startWide,
+      handle: "ne",
+      deltaFlowX: 100,
+      deltaFlowY: 0,
+      kind: "image",
+      media: mediaWide,
+    });
     expect(grownNE.width).toBe(400);
     expect(grownNE.height).toBeCloseTo(40, 5);
     expect(grownNE.x).toBeCloseTo(100, 5);
@@ -89,42 +103,49 @@ describe("nodeGeometry", () => {
     // 极端竖图 1:10 放大到最大宽度 1200，左下角与右上角分别按手柄锚定
     const mediaTall = makeMediaPreview({ width: 160, height: 1600 });
     const startTall = { x: 50, y: 50, width: 200, height: 2000 };
-    const maxSW = computeResizedLayout(startTall, "sw", -2000, 0, "video", mediaTall);
+    const maxSW = computeResizedLayout({
+      start: startTall,
+      handle: "sw",
+      deltaFlowX: -2000,
+      deltaFlowY: 0,
+      kind: "video",
+      media: mediaTall,
+    });
     expect(maxSW.width).toBe(1200);
     expect(maxSW.height).toBeCloseTo(12000, 5);
     expect(maxSW.x + maxSW.width).toBeCloseTo(250, 5);
     expect(maxSW.y).toBeCloseTo(50, 5);
 
     // 音频仅横边改宽，高度恒为 64
-    const audioResized = computeResizedLayout(
-      { x: 100, y: 100, width: 224, height: 64 },
-      "w",
-      100,
-      40,
-      "audio",
-      null,
-    );
+    const audioResized = computeResizedLayout({
+      start: { x: 100, y: 100, width: 224, height: 64 },
+      handle: "w",
+      deltaFlowX: 100,
+      deltaFlowY: 40,
+      kind: "audio",
+      media: null,
+    });
     expect(audioResized).toEqual({ x: 144, y: 100, width: 180, height: 64 });
 
     // 文本自适应起拖：纯横边保留 height=0，纵向拖底边从实测高度起步并夹紧 [126, 960]
-    const textHorizontal = computeResizedLayout(
-      { x: 10, y: 20, width: 224, height: 150, explicitHeight: false },
-      "e",
-      80,
-      0,
-      "text",
-      null,
-    );
+    const textHorizontal = computeResizedLayout({
+      start: { x: 10, y: 20, width: 224, height: 150, explicitHeight: false },
+      handle: "e",
+      deltaFlowX: 80,
+      deltaFlowY: 0,
+      kind: "text",
+      media: null,
+    });
     expect(textHorizontal).toEqual({ x: 10, y: 20, width: 304, height: 0 });
 
-    const textVertical = computeResizedLayout(
-      { x: 10, y: 20, width: 224, height: 150, explicitHeight: false },
-      "s",
-      0,
-      90,
-      "text",
-      null,
-    );
+    const textVertical = computeResizedLayout({
+      start: { x: 10, y: 20, width: 224, height: 150, explicitHeight: false },
+      handle: "s",
+      deltaFlowX: 0,
+      deltaFlowY: 90,
+      kind: "text",
+      media: null,
+    });
     expect(textVertical).toEqual({ x: 10, y: 20, width: 224, height: 240 });
   });
 

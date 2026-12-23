@@ -100,7 +100,15 @@ export function useProjectHistory(options: UseProjectHistoryOptions): ProjectHis
         return true;
       });
     },
-    [applySavedLayouts, dismissNodeLengthHint, projectID, queue, reloadCanvas, setError, showNotice],
+    [
+      applySavedLayouts,
+      dismissNodeLengthHint,
+      projectID,
+      queue,
+      reloadCanvas,
+      setError,
+      showNotice,
+    ],
   );
 
   const undo = useCallback(() => executeHistory("undo"), [executeHistory]);

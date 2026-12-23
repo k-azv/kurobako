@@ -398,10 +398,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
 
       const layoutsByID = new Map<string, NodeLayout>();
       for (const layout of layouts) {
-        const floorRevision = Math.max(
-          state.lastRevision,
-          nodeLayoutRevisions.get(layout.id) ?? 0,
-        );
+        const floorRevision = Math.max(state.lastRevision, nodeLayoutRevisions.get(layout.id) ?? 0);
         if (isStaleRevision(revision, floorRevision)) continue;
         layoutsByID.set(layout.id, layout);
         if (revision !== undefined && revision > (nodeLayoutRevisions.get(layout.id) ?? 0)) {
@@ -500,7 +497,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
           nextOverlays = { ...state.activeLayoutOverlays };
         }
         nextOverlays[change.id] = {
-          ...(current ?? {}),
+          ...current,
           x: change.position.x,
           y: change.position.y,
           ...(zIndex !== undefined ? { zIndex } : {}),
@@ -618,7 +615,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         const merged: ActiveLayoutOverlay = replace
           ? nextOverlay
           : {
-              ...(current ?? {}),
+              ...current,
               x: nextOverlay.x,
               y: nextOverlay.y,
               ...(nextOverlay.width !== undefined ? { width: nextOverlay.width } : {}),
@@ -1072,14 +1069,14 @@ export function createCanvasLayoutSaver(options: {
         const match = item.positions.find((position) => position.id === nodeID);
         if (!match) continue;
         overlay = {
-          ...(overlay ?? {}),
+          ...overlay,
           x: match.x,
           y: match.y,
           zIndex: match.z_index,
         };
       } else if (item.layout.id === nodeID) {
         overlay = {
-          ...(overlay ?? {}),
+          ...overlay,
           x: item.layout.x,
           y: item.layout.y,
           width: item.layout.width,
@@ -1105,7 +1102,7 @@ export function createCanvasLayoutSaver(options: {
       const queued = queuedOverlayForNode(nodeID);
       const gesture = getActiveGestureOverlay?.(nodeID);
       if (gesture) {
-        updates[nodeID] = { ...(queued ?? {}), ...gesture };
+        updates[nodeID] = { ...queued, ...gesture };
       } else if (queued) {
         updates[nodeID] = queued;
       } else if (!isActivelyDragged(nodeID)) {

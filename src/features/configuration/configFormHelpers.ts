@@ -486,6 +486,22 @@ export function collectReferencedAssetKey(
   return [...ids].sort().join("|");
 }
 
+export function collectReferencedNodeIDs(
+  node: Node | undefined,
+  config: NodeConfig | undefined,
+): string[] {
+  const ids = new Set<string>();
+  for (const ref of node?.node_references ?? []) {
+    if (ref.source_node_id) ids.add(ref.source_node_id);
+  }
+  for (const slot of config?.references ?? []) {
+    if (slot.kind === "node_reference" && slot.source_node_id) {
+      ids.add(slot.source_node_id);
+    }
+  }
+  return [...ids];
+}
+
 export function shouldRefreshForChange(
   change: { resource: string; kind?: string; id?: string },
   nodeID: string,

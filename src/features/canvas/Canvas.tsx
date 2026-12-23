@@ -15,7 +15,7 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import { api, type CanvasNode, type NodeLayout, type NodeVersion } from "@/api/client";
+import { api, type CanvasNode, type NodeLayout } from "@/api/client";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
@@ -72,6 +72,11 @@ import { netAggregateSourceIDs } from "./aggregateSources";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
+import {
+  normalizeCanvasShiftWheel,
+  projectViewerMedia,
+  projectViewerVersions,
+} from "./canvasProjectors";
 import { decideCanvasCaptureShortcut, decideCanvasToolShortcut } from "./canvasShortcuts";
 import {
   canvasStore,
@@ -112,6 +117,7 @@ import { useViewerBranchHandoff } from "./useViewerBranchHandoff";
 import { useVersionDragBranch } from "./useVersionDragBranch";
 
 export type { SelectedNodeAnchor };
+export { normalizeCanvasShiftWheel, projectViewerMedia, projectViewerVersions };
 
 export interface CanvasHandle {
   focusNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
@@ -135,77 +141,6 @@ export interface CanvasProps {
   onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
   renderOverlays?: (slot: CanvasOverlaySlotProps) => ReactNode;
   children: ReactNode;
-}
-
-export function normalizeCanvasShiftWheel(event: WheelEvent): void {
-  const target = event.target;
-  if (
-    !event.shiftKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.defaultPrevented ||
-    !(target instanceof Element) ||
-    !target.closest(".react-flow__renderer") ||
-    target.closest(".nowheel")
-  ) {
-    return;
-  }
-
-  // React Flow replaces deltaX with deltaY when Shift is held on Linux.
-  // WebKitGTK can already deliver the movement on deltaX.
-  const deltaX = event.deltaX || event.deltaY;
-  if (!deltaX) return;
-
-  event.preventDefault();
-  event.stopPropagation();
-  target.dispatchEvent(
-    new WheelEvent("wheel", {
-      bubbles: true,
-      cancelable: true,
-      clientX: event.clientX,
-      clientY: event.clientY,
-      deltaMode: event.deltaMode,
-      deltaX,
-    }),
-  );
-}
-
-export function projectViewerMedia(
-  viewer: ViewerMedia | null,
-  nodes: readonly CanvasFlowNode[],
-): ViewerMedia | null {
-  if (!viewer?.nodeID) return viewer;
-  const node = nodes.find((candidate) => candidate.id === viewer.nodeID);
-  if (!node) return viewer;
-  const selectedVersionID = node.data.selectedVersionID;
-  const taskLocked = Boolean(node.data.taskLocked);
-  if (viewer.selectedVersionID === selectedVersionID && Boolean(viewer.taskLocked) === taskLocked) {
-    return viewer;
-  }
-  return { ...viewer, selectedVersionID, taskLocked };
-}
-
-export function projectViewerVersions(
-  viewer: ViewerMedia | null,
-  nodeID: string,
-  versions: readonly NodeVersion[],
-): ViewerMedia | null {
-  if (!viewer || viewer.nodeID !== nodeID || viewer.versions === undefined) return viewer;
-  if (
-    viewer.versions.length === versions.length &&
-    viewer.versions.every((version, index) => {
-      const other = versions[index];
-      return (
-        version.id === other?.id &&
-        version.version_number === other.version_number &&
-        version.output_asset_id === other.output_asset_id &&
-        version.media?.media_url === other.media?.media_url
-      );
-    })
-  ) {
-    return viewer;
-  }
-  return { ...viewer, versions: [...versions] };
 }
 
 const EMPTY_LIBRARY_NODES: CanvasOverlaySlotProps["libraryCanvasNodes"] = [];
@@ -1239,73 +1174,73 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
             isEdgeInteractive={connectionVisibility.isEdgeInteractive}
             getFocusedNodeIDs={connectionVisibility.getFocusedNodeIDs}
             dragging={effectiveDragging}
-          focusContextRef={focusContextRef}
-          viewport={viewport}
-          flow={flow}
-          canvas={canvas}
-          connectionLineComponent={connectionLineComponent}
-          edgesRef={edgesRef}
-          nodesRef={nodesRef}
-          records={records}
-          connectionDrag={connectionDrag}
-          onMove={onMove}
-          anchorFrame={anchorFrame}
-          setConfigurationAnchorPending={setConfigurationAnchorPending}
-          dragSessions={dragSessions}
-          setDragging={setDragging}
-          commitMovedPositions={layoutSaver.commitMovedPositions}
-          retryFailedPositions={layoutSaver.retryFailedLayouts}
-          detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
-          retryDetachedPromptSaves={retryDetachedPromptSaves}
-          discardDetachedPromptSaves={discardDetachedPromptSaves}
-          getExpandedVersionNodeID={getExpandedVersionNodeID}
-          setExpandedVersionNodeID={setExpandedVersionNodeID}
-          configurationNode={configurationNode}
-          setConfigurationNode={setConfigurationNode}
-          openConfigurationNode={anchor.openConfigurationNode}
-          scheduleAnchor={anchor.scheduleAnchor}
-          replaceNodes={replaceNodes}
-          setMenu={setMenu}
-          menu={menu}
-          nodeMenuRecord={nodeMenuRecord}
-          versionSelectorContext={versionSelectorContext}
-          textDocuments={textDocuments}
-          editing={editing}
-          playbackSuspension={playbackSuspension}
-          notifyNodeResize={notifyNodeResize}
-          nodeNameContext={nodeNaming.context}
-          renameNodeFromMenu={nodeNaming.renameNodeFromMenu}
-          setLibraryOpen={setLibraryOpen}
-          projectID={projectID}
-          batchExportRequest={batchExportRequest}
-          setBatchExportRequest={setBatchExportRequest}
-          hasOpenViewer={Boolean(viewer)}
-          exportState={mediaExport.state}
-          overlays={renderOverlays?.(overlaySlot)}
-          versionDragGhost={versionDrag.ghost}
-          textEditorRef={textEditorRef}
-          textSaver={textSaver}
-          notice={notice}
-          focusCanvasNode={focusNode}
-          dismissNotice={dismissNotice}
-          error={error}
-          positionError={positionError}
-          canvasReadState={canvasReadState}
-          toolMode={toolMode}
-          aggregateDragRef={aggregateDragRef}
-          aggregateCommit={commitAggregateReferences}
-          onOnboardingNodeCreated={scheduleOnboardingFocus}
-          configOverwriteOverlay={configOverwriteUi.overlay}
-          configApplyNotice={configOverwriteUi.configApplyNotice}
-          versionApplyError={configOverwriteUi.versionApplyError}
-          reloadingVersionApplyError={configOverwriteUi.reloadingVersionApplyError}
-          undoingVersionApplyError={configOverwriteUi.undoingVersionApplyError}
-          onRetryVersionApplyReload={configOverwriteUi.retryVersionApplyReload}
-          onUndoVersionApplyError={configOverwriteUi.undoVersionApplyError}
-          onDismissVersionApplyError={configOverwriteUi.dismissVersionApplyError}
-        >
-          {children}
-        </CanvasSurface>
+            focusContextRef={focusContextRef}
+            viewport={viewport}
+            flow={flow}
+            canvas={canvas}
+            connectionLineComponent={connectionLineComponent}
+            edgesRef={edgesRef}
+            nodesRef={nodesRef}
+            records={records}
+            connectionDrag={connectionDrag}
+            onMove={onMove}
+            anchorFrame={anchorFrame}
+            setConfigurationAnchorPending={setConfigurationAnchorPending}
+            dragSessions={dragSessions}
+            setDragging={setDragging}
+            commitMovedPositions={layoutSaver.commitMovedPositions}
+            retryFailedPositions={layoutSaver.retryFailedLayouts}
+            detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
+            retryDetachedPromptSaves={retryDetachedPromptSaves}
+            discardDetachedPromptSaves={discardDetachedPromptSaves}
+            getExpandedVersionNodeID={getExpandedVersionNodeID}
+            setExpandedVersionNodeID={setExpandedVersionNodeID}
+            configurationNode={configurationNode}
+            setConfigurationNode={setConfigurationNode}
+            openConfigurationNode={anchor.openConfigurationNode}
+            scheduleAnchor={anchor.scheduleAnchor}
+            replaceNodes={replaceNodes}
+            setMenu={setMenu}
+            menu={menu}
+            nodeMenuRecord={nodeMenuRecord}
+            versionSelectorContext={versionSelectorContext}
+            textDocuments={textDocuments}
+            editing={editing}
+            playbackSuspension={playbackSuspension}
+            notifyNodeResize={notifyNodeResize}
+            nodeNameContext={nodeNaming.context}
+            renameNodeFromMenu={nodeNaming.renameNodeFromMenu}
+            setLibraryOpen={setLibraryOpen}
+            projectID={projectID}
+            batchExportRequest={batchExportRequest}
+            setBatchExportRequest={setBatchExportRequest}
+            hasOpenViewer={Boolean(viewer)}
+            exportState={mediaExport.state}
+            overlays={renderOverlays?.(overlaySlot)}
+            versionDragGhost={versionDrag.ghost}
+            textEditorRef={textEditorRef}
+            textSaver={textSaver}
+            notice={notice}
+            focusCanvasNode={focusNode}
+            dismissNotice={dismissNotice}
+            error={error}
+            positionError={positionError}
+            canvasReadState={canvasReadState}
+            toolMode={toolMode}
+            aggregateDragRef={aggregateDragRef}
+            aggregateCommit={commitAggregateReferences}
+            onOnboardingNodeCreated={scheduleOnboardingFocus}
+            configOverwriteOverlay={configOverwriteUi.overlay}
+            configApplyNotice={configOverwriteUi.configApplyNotice}
+            versionApplyError={configOverwriteUi.versionApplyError}
+            reloadingVersionApplyError={configOverwriteUi.reloadingVersionApplyError}
+            undoingVersionApplyError={configOverwriteUi.undoingVersionApplyError}
+            onRetryVersionApplyReload={configOverwriteUi.retryVersionApplyReload}
+            onUndoVersionApplyError={configOverwriteUi.undoVersionApplyError}
+            onDismissVersionApplyError={configOverwriteUi.dismissVersionApplyError}
+          >
+            {children}
+          </CanvasSurface>
         </CanvasResizeContext>
       </CanvasConnectionVisibilityContext>
     </CanvasSearchContext>

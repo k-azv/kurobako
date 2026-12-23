@@ -33,6 +33,8 @@ const flowNode = (
     name: "镜头 A",
     currentAssetID: `asset-${selectedVersionID}`,
     media: preview(Number(selectedVersionID.slice(1))),
+    layoutWidth: 224,
+    layoutHeight: 126,
     revision: 1,
     versionCount,
     selectedVersionID,

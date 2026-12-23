@@ -96,7 +96,7 @@ export const MultiSelectionFrame = memo(function MultiSelectionFrame(
     drag.current = null;
     if (!state.moved) return;
     latest.current.dragSessions.current.delete(state.anchorID);
-    canvasStore.getState().clearActiveDragPositions(Array.from(state.origins.keys()));
+    canvasStore.getState().clearActiveLayoutOverlays(Array.from(state.origins.keys()));
     if (latest.current.dragSessions.current.size === 0) {
       latest.current.setDragging(false);
       latest.current.setConfigurationAnchorPending(false);
@@ -126,7 +126,7 @@ export const MultiSelectionFrame = memo(function MultiSelectionFrame(
         ...(zIndex !== undefined ? { zIndex } : {}),
       };
     }
-    canvasStore.getState().setActiveDragPositions(updates);
+    canvasStore.getState().setActiveLayoutOverlays(updates);
   };
 
   const commitDrag = (state: FrameDragState, clientX: number, clientY: number) => {

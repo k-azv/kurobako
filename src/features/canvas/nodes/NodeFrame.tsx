@@ -21,7 +21,7 @@ import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { NodeResizeHandles } from "./NodeResizeHandles";
 
-export interface CanvasNodeData extends Record<string, unknown> {
+interface CanvasNodeData extends Record<string, unknown> {
   name: string;
   currentAssetID: string;
   media: MediaPreview | null;

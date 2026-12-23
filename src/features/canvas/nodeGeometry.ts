@@ -3,18 +3,17 @@ import type { NodeKind } from "@/components/nodeKinds";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 
-export const DEFAULT_NODE_WIDTH = 224;
-export const DEFAULT_MEDIA_NODE_HEIGHT = 126;
-export const DEFAULT_AUDIO_NODE_HEIGHT = 64;
-export const DEFAULT_TEXT_NODE_HEIGHT = 0;
+const DEFAULT_NODE_WIDTH = 224;
+const DEFAULT_AUDIO_NODE_HEIGHT = 64;
+const DEFAULT_TEXT_NODE_HEIGHT = 0;
 
-export const DEFAULT_MEDIA_ASPECT_RATIO = 16 / 9;
-export const MIN_MEDIA_NODE_WIDTH = 160;
-export const MIN_AUDIO_NODE_WIDTH = 180;
-export const MIN_TEXT_NODE_WIDTH = 160;
-export const MAX_NODE_WIDTH = 1200;
-export const MIN_TEXT_NODE_HEIGHT = 126;
-export const MAX_TEXT_NODE_HEIGHT = 960;
+const DEFAULT_MEDIA_ASPECT_RATIO = 16 / 9;
+const MIN_MEDIA_NODE_WIDTH = 160;
+const MIN_AUDIO_NODE_WIDTH = 180;
+const MIN_TEXT_NODE_WIDTH = 160;
+const MAX_NODE_WIDTH = 1200;
+const MIN_TEXT_NODE_HEIGHT = 126;
+const MAX_TEXT_NODE_HEIGHT = 960;
 
 const RESET_TOLERANCE_PX = 0.01;
 
@@ -61,11 +60,11 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-export function minNodeWidthForKind(kind: NodeKind): number {
+function minNodeWidthForKind(kind: NodeKind): number {
   return kind === "audio" ? MIN_AUDIO_NODE_WIDTH : MIN_MEDIA_NODE_WIDTH;
 }
 
-export function mediaAspectRatio(media?: MediaPreview | null): number {
+function mediaAspectRatio(media?: MediaPreview | null): number {
   if (
     media &&
     Number.isFinite(media.width) &&
@@ -109,7 +108,11 @@ export function resolveNodeDisplaySize(input: NodeDisplaySizeInput): NodeDisplay
     };
   }
 
-  if (typeof rawHeight === "number" && Number.isFinite(rawHeight) && rawHeight >= MIN_TEXT_NODE_HEIGHT) {
+  if (
+    typeof rawHeight === "number" &&
+    Number.isFinite(rawHeight) &&
+    rawHeight >= MIN_TEXT_NODE_HEIGHT
+  ) {
     const height = clamp(rawHeight, MIN_TEXT_NODE_HEIGHT, MAX_TEXT_NODE_HEIGHT);
     return {
       width,
@@ -141,25 +144,28 @@ export function resolveCanvasNodeBounds(
   if (!liveNode && !fallbackRecord) return null;
 
   const kind = (liveNode?.type ?? fallbackRecord?.node.type ?? "image") as NodeKind;
-  const x = liveNode?.position.x ?? fallbackRecord?.x ?? 0;
-  const y = liveNode?.position.y ?? fallbackRecord?.y ?? 0;
+  const posX = liveNode?.position.x ?? fallbackRecord?.x ?? 0;
+  const posY = liveNode?.position.y ?? fallbackRecord?.y ?? 0;
   const width = liveNode?.data.layoutWidth ?? fallbackRecord?.width;
   const height = liveNode?.data.layoutHeight ?? fallbackRecord?.height;
   const media = liveNode?.data.media ?? fallbackRecord?.node.media ?? null;
   const measuredHeight = liveNode?.measured?.height;
   const size = resolveNodeDisplaySize({ kind, width, height, media, measuredHeight });
 
-  return { x, y, width: size.width, height: size.height };
+  return { x: posX, y: posY, width: size.width, height: size.height };
 }
 
-export function computeResizedLayout(
-  start: ResizeStartLayout,
-  handle: ResizeHandle,
-  deltaFlowX: number,
-  deltaFlowY: number,
-  kind: NodeKind,
-  media?: MediaPreview | null,
-): ResizedLayoutResult {
+export interface ComputeResizedLayoutInput {
+  readonly start: ResizeStartLayout;
+  readonly handle: ResizeHandle;
+  readonly deltaFlowX: number;
+  readonly deltaFlowY: number;
+  readonly kind: NodeKind;
+  readonly media?: MediaPreview | null;
+}
+
+export function computeResizedLayout(input: ComputeResizedLayoutInput): ResizedLayoutResult {
+  const { start, handle, deltaFlowX, deltaFlowY, kind, media } = input;
   if (kind === "image" || kind === "video") {
     const ratio = mediaAspectRatio(media);
     const startHeight = start.width / ratio;
@@ -184,9 +190,9 @@ export function computeResizedLayout(
   if (kind === "audio") {
     const signX = handle === "e" ? 1 : -1;
     const width = clamp(start.width + signX * deltaFlowX, MIN_AUDIO_NODE_WIDTH, MAX_NODE_WIDTH);
-    const x = signX === -1 ? start.x + start.width - width : start.x;
+    const posX = signX === -1 ? start.x + start.width - width : start.x;
     return {
-      x,
+      x: posX,
       y: start.y,
       width,
       height: DEFAULT_AUDIO_NODE_HEIGHT,
@@ -198,28 +204,28 @@ export function computeResizedLayout(
   const movesTop = handle.includes("n");
   const movesBottom = handle.includes("s");
 
-  let x = start.x;
+  let posX = start.x;
   let width = start.width;
   if (movesLeft || movesRight) {
     const signX = movesRight ? 1 : -1;
     width = clamp(start.width + signX * deltaFlowX, MIN_TEXT_NODE_WIDTH, MAX_NODE_WIDTH);
-    x = movesLeft ? start.x + start.width - width : start.x;
+    posX = movesLeft ? start.x + start.width - width : start.x;
   }
 
-  let y = start.y;
+  let posY = start.y;
   let height: number;
   if (movesTop || movesBottom) {
     const signY = movesBottom ? 1 : -1;
     const baseHeight = Math.max(start.height, MIN_TEXT_NODE_HEIGHT);
     height = clamp(baseHeight + signY * deltaFlowY, MIN_TEXT_NODE_HEIGHT, MAX_TEXT_NODE_HEIGHT);
-    y = movesTop ? start.y + baseHeight - height : start.y;
+    posY = movesTop ? start.y + baseHeight - height : start.y;
   } else {
     height = start.explicitHeight
       ? clamp(start.height, MIN_TEXT_NODE_HEIGHT, MAX_TEXT_NODE_HEIGHT)
       : DEFAULT_TEXT_NODE_HEIGHT;
   }
 
-  return { x, y, width, height };
+  return { x: posX, y: posY, width, height };
 }
 
 export function computeResetNodeLayout(
