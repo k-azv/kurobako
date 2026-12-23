@@ -310,21 +310,26 @@ def _run_connection_visibility_flow(automation: Automation, env: dict[str, str])
         assert not dom.exists(automation, "[data-testid=edge-context-menu]")
         assert not dom.exists(automation, "[data-testid=node-context-menu]")
 
-        # 真实 Tab 遍历不把隐藏连线纳入焦点或选中
+        # 真实 Tab 遍历可达连线显示触发器且不把隐藏连线纳入焦点或选中
         _ensure_keyboard_focus(automation, rd)
         automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
         visited: list[str] = []
-        for _ in range(14):
+        reached_trigger = False
+        for _ in range(28):
             rd.press_tab()
             time.sleep(0.03)
             focused = automation.eval(
                 "const a=document.activeElement;"
                 "return {edge:!!a?.closest?.('.react-flow__edge'),tag:a?.tagName??'',"
-                "testid:a?.getAttribute?.('data-testid')??''};"
+                "testid:a?.getAttribute?.('data-testid')??'',"
+                "selectedEdges:document.querySelectorAll('.react-flow__edge.selected').length};"
             )
-            assert not focused["edge"], focused
+            assert not focused["edge"] and focused["selectedEdges"] == 0, focused
             visited.append(f"{focused['tag']}:{focused['testid']}")
-        assert any(entry.startswith("BUTTON:") for entry in visited), visited
+            if focused["testid"] == "canvas-connection-visibility-trigger":
+                reached_trigger = True
+                break
+        assert reached_trigger, visited
         assert dom.count(automation, ".react-flow__edge") == 0
         assert dom.count(automation, ".react-flow__edge.selected") == 0
 

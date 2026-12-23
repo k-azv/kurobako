@@ -140,6 +140,81 @@ describe("canvas connection feedback integration", () => {
     expect(edgeClasses("node-a->node-c")).toContain("is-connection-feedback");
   });
 
+  test("port pointerdown before the drag threshold then switching to hand cancels without feedback or writes", async () => {
+    const { view, backend } = await mountFeedbackWorkspace();
+    await chooseVisibility(view, "hidden");
+    await waitFor(() => renderedEdgeIDs().length === 0, "hidden edges");
+    const handle = handleElement("node-a", "source");
+    const from = handlePoint("node-a", "source");
+    const magnetic = magneticPoint("node-d");
+    await dispatchPointer(handle, "pointerdown", {
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      clientX: from.x,
+      clientY: from.y,
+    });
+    await dispatchMouse(handle, "mousedown", from, { buttons: 1 });
+    expect(document.querySelector(".canvas-connection-preview")).toBeNull();
+    await pressKey(window, "h");
+    await waitFor(
+      () => document.querySelector<HTMLElement>(".ticket-canvas")?.dataset.canvasTool === "hand",
+      "hand tool mode",
+    );
+    await dispatchMouse(document, "mousemove", magnetic, { buttons: 1 });
+    await flushMicrotasks(2);
+    expect(document.querySelector(".canvas-connection-preview")).toBeNull();
+    expect(document.querySelector("[data-connection-target]")).toBeNull();
+    expect(renderedEdgeIDs()).toEqual([]);
+    await releaseNodeDrag(magnetic);
+    expect(
+      backend.calls.some(
+        (call) =>
+          call.method === "Nodes.AddNodeReference" || call.method === "Nodes.AddNodeReferences",
+      ),
+    ).toBe(false);
+    expect(canvasStore.getState().edges).toHaveLength(3);
+    await switchTool(view, "select");
+  });
+
+  test("pointercancel during a single-node drag clears preview and feedback edges and blocks later writes", async () => {
+    const { view, backend } = await mountFeedbackWorkspace();
+    await chooseVisibility(view, "hidden");
+    await waitFor(() => renderedEdgeIDs().length === 0, "hidden edges");
+    const magnetic = magneticPoint("node-d");
+    await beginNodeDrag("node-a", "source", magnetic);
+    await waitFor(
+      () => Boolean(document.querySelector('.canvas-connection-preview[data-snap="true"]')),
+      "preview snap before pointercancel",
+    );
+    expect(edgeClasses("node-a->node-b")).toContain("is-connection-feedback");
+    expect(cardElement("node-d").getAttribute("data-connection-target")).toBe("true");
+    await dispatchPointer(handleElement("node-a", "source"), "pointercancel", {
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+    });
+    await waitFor(
+      () =>
+        !document.querySelector(".canvas-connection-preview") &&
+        !document.querySelector("[data-connection-target]") &&
+        !document.querySelector("[data-connection-snap]") &&
+        renderedEdgeIDs().length === 0,
+      "pointercancel clears preview and feedback edges",
+    );
+    await releaseNodeDrag(magnetic);
+    await flushMicrotasks(3);
+    expect(
+      backend.calls.some(
+        (call) =>
+          call.method === "Nodes.AddNodeReference" || call.method === "Nodes.AddNodeReferences",
+      ),
+    ).toBe(false);
+    expect(canvasStore.getState().edges).toHaveLength(3);
+  });
+
   test("Escape, window blur, and switching to hand cancel single-node drags immediately without writes", async () => {
     const { view, backend } = await mountFeedbackWorkspace();
     await chooseVisibility(view, "hidden");

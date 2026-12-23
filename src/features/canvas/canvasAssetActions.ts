@@ -59,6 +59,7 @@ import {
 import type { CanvasMenu, SelectionMenuEdge } from "./CanvasContextMenu";
 import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
 import { canvasStore, type CanvasTextSaver } from "./canvasStore";
+import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { previewSavedPromptConfig } from "./configOverwritePreview";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import {
@@ -894,6 +895,7 @@ export function createCanvasNodeActions(
     connectionDrag.current = null;
     endDrag();
     if (!drag || drag.cancelled) return;
+    if (effectiveCanvasToolMode(canvasStore.getState()) !== "select") return;
     const root = canvas.current?.querySelector<HTMLElement>(".react-flow");
     if (!root) return;
     const point = pointerClientPoint(event, state.pointer, root);

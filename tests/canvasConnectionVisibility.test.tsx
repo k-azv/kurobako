@@ -435,7 +435,9 @@ async function mountVisibilityWorkspace(options: GraphFactoryOptions = {}) {
 describe("canvas connection visibility controls", () => {
   test("bottom bar trigger opens a radio menu and switches between three modes with stable trigger state", async () => {
     const { view } = await mountVisibilityWorkspace();
-    const trigger = view.byTestID("canvas-connection-visibility-trigger");
+    const trigger = view.byTestID<HTMLButtonElement>("canvas-connection-visibility-trigger");
+    expect(trigger.tabIndex).toBeGreaterThanOrEqual(0);
+    expect(trigger.getAttribute("tabindex")).not.toBe("-1");
     expect(triggerLabel(view)).toBe("连线显示：全部显示");
     expect(trigger.className).toContain("bg-transparent");
     expect(trigger.className).not.toContain("bg-interactive-strong");
@@ -652,7 +654,7 @@ describe("canvas connection visibility projection and hidden safety", () => {
     expect(nodes.find((entry) => entry.node.id === "node-e")?.node.node_references).toHaveLength(1);
   });
 
-  test("selected edge hidden by mode is protected from Delete until restored", async () => {
+  test("selected edge hidden by mode is protected from Delete and Backspace until restored", async () => {
     const { view, backend } = await mountVisibilityWorkspace();
     await clickEdge("node-d->node-e");
     expect(selectedEdgeIDs()).toEqual(["node-d->node-e"]);
@@ -665,19 +667,21 @@ describe("canvas connection visibility projection and hidden safety", () => {
     await act(async () => {
       canvas.focus();
     });
-    await pressKey(canvas, "Delete");
-    await flushMicrotasks(3);
-    expect(
-      backend.calls
-        .slice(callsBefore)
-        .some((call) => call.method === "Projects.DeleteCanvasSelection"),
-    ).toBe(false);
-    expect(canvasStore.getState().edges.map((edge) => edge.id).sort()).toEqual([
-      "node-a->node-b",
-      "node-b->node-c",
-      "node-c->node-d",
-      "node-d->node-e",
-    ]);
+    for (const key of ["Delete", "Backspace"]) {
+      await pressKey(canvas, key);
+      await flushMicrotasks(3);
+      expect(
+        backend.calls
+          .slice(callsBefore)
+          .some((call) => call.method === "Projects.DeleteCanvasSelection"),
+      ).toBe(false);
+      expect(canvasStore.getState().edges.map((edge) => edge.id).sort()).toEqual([
+        "node-a->node-b",
+        "node-b->node-c",
+        "node-c->node-d",
+        "node-d->node-e",
+      ]);
+    }
 
     await chooseVisibility(view, "all");
     await waitFor(() => renderedEdgeIDs().length === 4, "all edges visible again");

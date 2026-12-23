@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useRef, type ReactElement, type RefObject } from "react";
 import {
   BaseEdge,
   Position,
@@ -15,6 +15,8 @@ import {
 } from "@xyflow/react";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { netAggregateSourceIDs } from "./aggregateSources";
+import { canvasStore } from "./canvasStore";
+import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
 
 type ConnectionHandleType = "source" | "target";
 
@@ -541,6 +543,88 @@ function CanvasConnectionLine({
       data-snap={snap ? "true" : undefined}
     />
   );
+}
+
+export interface ConnectionDragCancelControllerProps {
+  drag: RefObject<ConnectionDragState | null>;
+  toolMode: CanvasToolMode;
+  endDrag: () => void;
+}
+
+export function ConnectionDragCancelController({
+  drag,
+  toolMode,
+  endDrag,
+}: ConnectionDragCancelControllerProps): null {
+  const store = useStoreApi();
+  const pendingHandleStartRef = useRef(false);
+
+  const cancelConnectionDrag = useCallback(() => {
+    const active = drag.current;
+    const pending = pendingHandleStartRef.current;
+    if ((!active || active.cancelled) && !pending) return;
+    if (active && !active.cancelled) active.cancelled = true;
+    pendingHandleStartRef.current = false;
+    endDrag();
+    const { cancelConnection, domNode } = store.getState();
+    cancelConnection();
+    // React Flow 12 ends edge auto-pan and removes drag listeners on mouseup.
+    // The cancelled flag prevents its onConnect and onConnectEnd from committing.
+    domNode?.getRootNode().dispatchEvent(new MouseEvent("mouseup"));
+  }, [drag, endDrag, store]);
+
+  useEffect(() => {
+    const marksHandleStart = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      const domNode = store.getState().domNode;
+      return Boolean(domNode?.contains(target)) && target.closest(".react-flow__handle") !== null;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (effectiveCanvasToolMode(canvasStore.getState()) !== "select") return;
+      if (marksHandleStart(event.target)) pendingHandleStartRef.current = true;
+    };
+    const clearPendingHandleStart = () => {
+      pendingHandleStartRef.current = false;
+    };
+    const onPointerCancel = () => {
+      cancelConnectionDrag();
+      pendingHandleStartRef.current = false;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const active = drag.current;
+      const pending = pendingHandleStartRef.current;
+      if ((!active || active.cancelled) && !pending) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelConnectionDrag();
+    };
+    const onBlur = () => {
+      cancelConnectionDrag();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("pointerup", clearPendingHandleStart, true);
+    window.addEventListener("mouseup", clearPendingHandleStart, true);
+    window.addEventListener("pointercancel", onPointerCancel, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointerup", clearPendingHandleStart, true);
+      window.removeEventListener("mouseup", clearPendingHandleStart, true);
+      window.removeEventListener("pointercancel", onPointerCancel, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onBlur);
+      // StrictMode 首轮挂载清理没有进行中的拖线；仅真实卸载时终止拖线
+      cancelConnectionDrag();
+    };
+  }, [cancelConnectionDrag, drag, store]);
+
+  useEffect(() => {
+    if (toolMode !== "select") cancelConnectionDrag();
+  }, [cancelConnectionDrag, toolMode]);
+
+  return null;
 }
 
 export function createCanvasConnectionLine(drag: {

@@ -362,35 +362,28 @@ def _run_connection_feedback_flow(automation: Automation, env: dict[str, str]) -
             _assert_feedback_edges(automation, [f"{a}->{b}", f"{b}->{e}", f"{c}->{a}"])
             assert not dom.exists(automation, f'.react-flow__edge[data-id="{e}->{d}"]')
             assert not dom.exists(automation, f'.react-flow__edge[data-id="{a}->{d}"]')
-            wait_for(
-                automation,
-                f"const card=document.querySelector('[data-id=\"{d}\"] .node-main-card'),"
-                f"handle=document.querySelector('[data-id=\"{d}\"] .target');"
-                "if(!card||!handle)return false;"
-                "const hs=getComputedStyle(handle),rim=getComputedStyle(card,'::after');"
-                "return card.dataset.connectionTarget==='true'"
-                "&&handle.dataset.connectionSnap==='true'"
-                "&&hs.backgroundColor==='rgb(244, 246, 250)'"
-                "&&rim.boxShadow.includes('inset')&&rim.pointerEvents==='none';",
-                "aggregate snap highlight settled",
-            )
-            highlight = automation.eval(
-                f"const card=document.querySelector('[data-id=\"{d}\"] .node-main-card'),"
-                f"handle=document.querySelector('[data-id=\"{d}\"] .target');"
-                "if(!card||!handle)return null;"
-                "const hs=getComputedStyle(handle),rim=getComputedStyle(card,'::after');"
-                "return {cardTarget:card.dataset.connectionTarget==='true',"
-                "handleSnap:handle.dataset.connectionSnap==='true',"
-                "handleBg:hs.backgroundColor,rimInset:rim.boxShadow.includes('inset'),"
-                "rimPointer:rim.pointerEvents};"
-            )
-            assert highlight == {
+            expected_highlight = {
                 "cardTarget": True,
                 "handleSnap": True,
                 "handleBg": "rgb(244, 246, 250)",
                 "rimInset": True,
                 "rimPointer": "none",
-            }, highlight
+            }
+            highlight = wait_for(
+                automation,
+                f"const card=document.querySelector('[data-id=\"{d}\"] .node-main-card'),"
+                f"handle=document.querySelector('[data-id=\"{d}\"] .target');"
+                "if(!card||!handle)return null;"
+                "const hs=getComputedStyle(handle),rim=getComputedStyle(card,'::after');"
+                "const state={cardTarget:card.dataset.connectionTarget==='true',"
+                "handleSnap:handle.dataset.connectionSnap==='true',"
+                "handleBg:hs.backgroundColor,rimInset:rim.boxShadow.includes('inset'),"
+                "rimPointer:rim.pointerEvents};"
+                f"return JSON.stringify(state)==={json.dumps(json.dumps(expected_highlight, separators=(',', ':')))}"
+                "?state:null;",
+                "aggregate snap highlight settled",
+            )
+            assert highlight == expected_highlight, highlight
 
         _drag_pointer_with_finally(
             automation,
