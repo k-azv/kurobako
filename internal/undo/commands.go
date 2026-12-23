@@ -40,14 +40,38 @@ type createNodeCommand struct {
 
 func (createNodeCommand) kind() string { return KindCreateNode }
 func (cmd createNodeCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	deleted, err := service.projects.DeleteCreatedCanvasNode(ctx, cmd.projectID, cmd.nodeID)
+	snapshot, deleted, err := service.projects.DeleteCreatedCanvasNode(ctx, cmd.projectID, cmd.nodeID)
 	if err != nil {
 		return applyOutcome{}, err
 	}
 	if !deleted {
 		return applyOutcome{applied: false, noticeCode: NoticeCreateSkippedHasOutputs}, nil
 	}
-	return applyOutcome{applied: true}, nil
+	return applyOutcome{
+		applied: true,
+		inverse: restoreCreatedNodeCommand{projectID: cmd.projectID, snapshot: snapshot},
+	}, nil
+}
+
+type restoreCreatedNodeCommand struct {
+	projectID string
+	snapshot  project.RestoreCanvasSnapshot
+}
+
+func (restoreCreatedNodeCommand) kind() string { return KindCreateNode }
+func (cmd restoreCreatedNodeCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	result, err := service.projects.RestoreCanvasNodesWithOptions(
+		ctx, cmd.projectID, cmd.snapshot, node.RestoreNodesOptions{RequirePrimaryAsset: true},
+	)
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if len(result.RestoredNodeIDs) == 0 {
+		return applyOutcome{applied: false, noticeCode: NoticeTargetsUnavailableSkipped}, nil
+	}
+	outcome := restoreNodesOutcome(result)
+	outcome.inverse = createNodeCommand{projectID: cmd.projectID, nodeID: result.RestoredNodeIDs[0]}
+	return outcome, nil
 }
 
 type deleteSelectionCommand struct {
@@ -61,7 +85,51 @@ func (cmd deleteSelectionCommand) apply(ctx context.Context, service *Service) (
 	if err != nil {
 		return applyOutcome{}, err
 	}
-	return restoreNodesOutcome(result), nil
+	if len(result.RestoredNodeIDs) == 0 && len(result.RestoredReferences) == 0 {
+		noticeCode := NoticeTargetsUnavailableSkipped
+		if result.SkippedNodeCount > 0 || result.SkippedAssetCount > 0 ||
+			result.SkippedVersionCount > 0 || result.SkippedReferenceCount > 0 {
+			noticeCode = NoticeReferenceChangedSkipped
+		}
+		return applyOutcome{applied: false, noticeCode: noticeCode}, nil
+	}
+	outcome := restoreNodesOutcome(result)
+	outcome.inverse = redoDeleteSelectionCommand{
+		projectID: cmd.projectID,
+		request: project.RedoDeleteCanvasSelectionRequest{
+			Baselines:  result.RestoredBaselines,
+			References: result.RestoredReferences,
+		},
+	}
+	return outcome, nil
+}
+
+type redoDeleteSelectionCommand struct {
+	projectID string
+	request   project.RedoDeleteCanvasSelectionRequest
+}
+
+func (redoDeleteSelectionCommand) kind() string { return KindDeleteSelection }
+func (cmd redoDeleteSelectionCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	result, err := service.projects.RedoDeleteCanvasSelection(ctx, cmd.projectID, cmd.request)
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if !result.Applied {
+		noticeCode := NoticeTargetsUnavailableSkipped
+		switch result.SkipReason {
+		case project.RedoDeleteSkipNewOutputs:
+			noticeCode = NoticeDeleteSkippedNewOutputs
+		case project.RedoDeleteSkipReferencesChanged:
+			noticeCode = NoticeReferenceChangedSkipped
+		}
+		return applyOutcome{applied: false, noticeCode: noticeCode}, nil
+	}
+	return applyOutcome{
+		applied:      true,
+		targetNodeID: result.TargetNodeID,
+		inverse:      deleteSelectionCommand{projectID: cmd.projectID, snapshot: result.Snapshot},
+	}, nil
 }
 
 func restoreNodesOutcome(result node.RestoreNodesResult) applyOutcome {

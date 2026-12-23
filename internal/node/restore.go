@@ -12,13 +12,61 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
+type RestoredNodeOutcomeBaseline struct {
+	NodeID            string
+	VersionIDs        []string
+	SucceededTaskIDs  []string
+	CurrentAssetID    string
+	SelectedVersionID string
+	TextBody          string
+}
+
 type RestoreNodesResult struct {
-	RestoredNodeIDs       []string `json:"restored_node_ids"`
-	UpdatedNodeIDs        []string `json:"updated_node_ids"`
-	SkippedAssetCount     int      `json:"skipped_asset_count"`
-	SkippedVersionCount   int      `json:"skipped_version_count"`
-	SkippedReferenceCount int      `json:"skipped_reference_count"`
-	SkippedNodeCount      int      `json:"skipped_node_count"`
+	RestoredNodeIDs       []string                      `json:"restored_node_ids"`
+	UpdatedNodeIDs        []string                      `json:"updated_node_ids"`
+	SkippedAssetCount     int                           `json:"skipped_asset_count"`
+	SkippedVersionCount   int                           `json:"skipped_version_count"`
+	SkippedReferenceCount int                           `json:"skipped_reference_count"`
+	SkippedNodeCount      int                           `json:"skipped_node_count"`
+	RestoredReferences    []DeletedReferenceSnapshot    `json:"-"`
+	RestoredBaselines     []RestoredNodeOutcomeBaseline `json:"-"`
+}
+
+type RestoreNodesOptions struct {
+	RequirePrimaryAsset bool
+}
+
+// EnsureNodesWritable 供 project 在撤销重做删除前先校验生成任务锁，避免在锁定期间误判成果漂移
+func (service *Service) EnsureNodesWritable(ctx context.Context, nodeIDs []string) error {
+	return generation.EnsureNodesWritable(ctx, service.store, nodeIDs)
+}
+
+// NodeOutcomeBaseline 在调用方写作用域内读取节点当前的版本、成功任务、内容与文本正文基线
+func (service *Service) NodeOutcomeBaseline(ctx context.Context, nodeID string) (RestoredNodeOutcomeBaseline, error) {
+	current, err := service.GetNode(ctx, nodeID)
+	if err != nil {
+		return RestoredNodeOutcomeBaseline{}, err
+	}
+	versionRows, err := generation.ListNodeVersionRows(ctx, service.store, nodeID)
+	if err != nil {
+		return RestoredNodeOutcomeBaseline{}, err
+	}
+	versionIDs := make([]string, 0, len(versionRows))
+	for _, version := range versionRows {
+		versionIDs = append(versionIDs, version.ID)
+	}
+	succeededTaskIDs, err := generation.ListNodeSucceededTaskIDs(ctx, service.store, nodeID)
+	if err != nil {
+		return RestoredNodeOutcomeBaseline{}, err
+	}
+	return RestoredNodeOutcomeBaseline{
+		NodeID:            current.ID,
+		VersionIDs:        versionIDs,
+		SucceededTaskIDs:  succeededTaskIDs,
+		CurrentAssetID:    current.CurrentAssetID,
+		SelectedVersionID: current.SelectedVersionID,
+		TextBody:          current.TextBody,
+	}, nil
 }
 
 var ErrRestoreMediaDeleted = platform.NewAppError("restore_media_deleted", nil)
@@ -54,10 +102,12 @@ func versionRowFromNodeVersion(version NodeVersion, projectID, nodeID string) ge
 	}
 }
 
-func (service *Service) RestoreNodesStatements(ctx context.Context, projectID string, snapshots []DeletedNodeSnapshot, references []DeletedReferenceSnapshot) (statements []sqlite.Statement, result RestoreNodesResult, err error) {
+func (service *Service) RestoreNodesStatements(ctx context.Context, projectID string, snapshots []DeletedNodeSnapshot, references []DeletedReferenceSnapshot, options RestoreNodesOptions) (statements []sqlite.Statement, result RestoreNodesResult, err error) {
 	result = RestoreNodesResult{
-		RestoredNodeIDs: []string{},
-		UpdatedNodeIDs:  []string{},
+		RestoredNodeIDs:    []string{},
+		UpdatedNodeIDs:     []string{},
+		RestoredReferences: []DeletedReferenceSnapshot{},
+		RestoredBaselines:  []RestoredNodeOutcomeBaseline{},
 	}
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if len(snapshots) == 0 && len(references) == 0 {
@@ -174,17 +224,24 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			candidate.everHeldMedia = snapshot.Node.CurrentAssetID != "" ||
 				len(snapshot.Versions) > 0 || candidate.independentCount > 0
 
-			switch {
-			case snapshot.Node.Type == "text":
+			if options.RequirePrimaryAsset {
+				if snapshot.Node.CurrentAssetID != "" && candidate.currentAssetID == "" {
+					return ErrRestoreMediaDeleted
+				}
 				candidate.restorable = true
-			case !candidate.everHeldMedia:
-				candidate.restorable = true
-			case candidate.currentAssetID != "" || len(candidate.versions) > 0 || candidate.survivingIndependent > 0:
-				candidate.restorable = true
-			case candidate.hasConfig && service.restorableConfig(ctx, candidate):
-				candidate.restorable = true
-			default:
-				candidate.needsIncomingEdge = true
+			} else {
+				switch {
+				case snapshot.Node.Type == "text":
+					candidate.restorable = true
+				case !candidate.everHeldMedia:
+					candidate.restorable = true
+				case candidate.currentAssetID != "" || len(candidate.versions) > 0 || candidate.survivingIndependent > 0:
+					candidate.restorable = true
+				case candidate.hasConfig && service.restorableConfig(ctx, candidate):
+					candidate.restorable = true
+				default:
+					candidate.needsIncomingEdge = true
+				}
 			}
 			candidates = append(candidates, candidate)
 		}
@@ -294,6 +351,18 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				presentSources[reference.SourceNodeID] = true
 			}
 			candidate.config.References = ensureReferenceSlotIDs(filtered)
+			for index, slot := range candidate.config.References {
+				if slot.Kind != "node_reference" {
+					continue
+				}
+				result.RestoredReferences = append(result.RestoredReferences, DeletedReferenceSnapshot{
+					SourceNodeID: slot.SourceNodeID,
+					TargetNodeID: candidate.snapshot.Node.ID,
+					Role:         slot.Role,
+					SlotIndex:    index,
+					SlotID:       slot.ID,
+				})
+			}
 		}
 
 		nodeStatements := make([]sqlite.Statement, 0, len(candidates)*4)
@@ -316,10 +385,12 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				},
 			})
 			versionRows = append(versionRows, candidate.versions...)
+			selectedVersionID := ""
 			if nodeRecord.SelectedVersionID != "" && candidate.currentAssetID != "" {
 				for _, version := range candidate.versions {
 					if version.ID == nodeRecord.SelectedVersionID &&
 						version.OutputAssetID == candidate.currentAssetID {
+						selectedVersionID = version.ID
 						selectedUpdates = append(selectedUpdates, sqlite.Statement{
 							SQL:  "UPDATE nodes SET selected_version_id=? WHERE id=?",
 							Args: []any{version.ID, nodeRecord.ID},
@@ -328,6 +399,30 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 					}
 				}
 			}
+			succeededTaskIDs, err := generation.ListNodeSucceededTaskIDs(ctx, service.store, nodeRecord.ID)
+			if err != nil {
+				return err
+			}
+			versionIDs := make([]string, 0, len(candidate.versions))
+			for _, version := range candidate.versions {
+				versionIDs = append(versionIDs, version.ID)
+			}
+			textBody := ""
+			if nodeRecord.Type == "text" && candidate.currentAssetID != "" {
+				assetRecord, err := service.assets.GetAsset(ctx, candidate.currentAssetID)
+				if err != nil {
+					return err
+				}
+				textBody = assetRecord.TextBody
+			}
+			result.RestoredBaselines = append(result.RestoredBaselines, RestoredNodeOutcomeBaseline{
+				NodeID:            nodeRecord.ID,
+				VersionIDs:        versionIDs,
+				SucceededTaskIDs:  succeededTaskIDs,
+				CurrentAssetID:    candidate.currentAssetID,
+				SelectedVersionID: selectedVersionID,
+				TextBody:          textBody,
+			})
 		}
 		versionStatements, err := generation.RestoreVersionStatements(ctx, service.store, versionRows)
 		if err != nil {
@@ -429,8 +524,10 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				return pending[left].SlotIndex < pending[right].SlotIndex
 			})
 			added := false
+			acceptedSources := map[string]bool{}
 			for _, reference := range pending {
 				if present[reference.SourceNodeID] {
+					result.SkippedReferenceCount++
 					continue
 				}
 				role := reference.Role
@@ -472,10 +569,23 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				config.References = ensureReferenceSlotIDs(config.References)
 				present[reference.SourceNodeID] = true
 				acceptedReferences = append(acceptedReferences, reference)
+				acceptedSources[reference.SourceNodeID] = true
 				added = true
 			}
 			if !added {
 				continue
+			}
+			for index, slot := range config.References {
+				if slot.Kind != "node_reference" || !acceptedSources[slot.SourceNodeID] {
+					continue
+				}
+				result.RestoredReferences = append(result.RestoredReferences, DeletedReferenceSnapshot{
+					SourceNodeID: slot.SourceNodeID,
+					TargetNodeID: targetID,
+					Role:         slot.Role,
+					SlotIndex:    index,
+					SlotID:       slot.ID,
+				})
 			}
 			configStatements, err := nodeConfigStatements(targetID, config, revision+1)
 			if err != nil {
@@ -556,7 +666,7 @@ func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error 
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		statements, restoreResult, err := service.RestoreNodesStatements(ctx, nodeRecord.ProjectID, []DeletedNodeSnapshot{{
 			Node: nodeRecord,
-		}}, nil)
+		}}, nil, RestoreNodesOptions{})
 		result = restoreResult
 		if err != nil {
 			return err

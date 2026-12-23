@@ -348,6 +348,7 @@ func TestRestoreReferenceAndNodeDeduplicateCollidingSlotIDs(t *testing.T) {
 			SlotIndex:    1,
 			SlotID:       "shared-slot-id",
 		}},
+		node.RestoreNodesOptions{},
 	)
 	if err != nil {
 		t.Fatal(err)

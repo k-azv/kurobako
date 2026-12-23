@@ -111,6 +111,33 @@ func HasNodeGenerationOutcomes(ctx context.Context, store *platform.Store, nodeI
 	return countTasks(ctx, store, `SELECT COUNT(*) FROM generation_tasks WHERE node_id=? AND status='succeeded'`, nodeID)
 }
 
+func ListNodeSucceededTaskIDs(ctx context.Context, store *platform.Store, nodeID string) ([]string, error) {
+	if store == nil {
+		return nil, fmt.Errorf("generation: store is unavailable")
+	}
+	if nodeID == "" {
+		return []string{}, nil
+	}
+	rows, err := store.Query(ctx, `SELECT id FROM generation_tasks
+		WHERE node_id=? AND status='succeeded'
+		ORDER BY id ASC`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 1 {
+			return nil, fmt.Errorf("generation: expected 1 succeeded task column")
+		}
+		id, ok := row[0].(string)
+		if !ok {
+			return nil, fmt.Errorf("generation: stored task id has unexpected type %T", row[0])
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 func DeleteGenerationVersionStatement(nodeID, versionID string) sqlite.Statement {
 	return sqlite.Statement{
 		SQL:  "DELETE FROM generation_versions WHERE id=? AND node_id=?",
