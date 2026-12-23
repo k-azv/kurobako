@@ -6,7 +6,7 @@ import { setLocaleForTest } from "@/lib/i18n";
 import type { CanvasNode, Project, UndoResult } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { pressKey, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeConfig, makeNode, makeProject } from "./helpers/factories";
+import { makeCanvasNode, makeConfig, makeNode, makeProject, makeTaskSummary } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -323,6 +323,63 @@ describe("unified project undo cutover", () => {
     await waitFor(
       () => view.queryTestID("canvas-notice")?.textContent?.includes("没有可重做的操作") ?? false,
       "redo branch invalidated notice",
+    );
+  });
+
+  test("applied text_body redo dismisses the node length truncation hint", async () => {
+    const task = makeTaskSummary({
+      id: "task-length-redo",
+      project_id: project.id,
+      node_id: "node-1",
+      node_kind: "text",
+      status: "succeeded",
+      finish_reason: "length",
+      output_asset_id: "asset-generated",
+    });
+    const textNodes = [
+      makeCanvasNode({
+        node: {
+          id: "node-1",
+          name: "剧本节点",
+          type: "text",
+          current_asset_id: "asset-generated",
+          text_body: "生成正文",
+        },
+        x: 80,
+        y: 120,
+        z_index: 1,
+      }),
+    ];
+    let redoCalls = 0;
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: textNodes,
+      tasks: [task],
+      handle: async (method) => {
+        if (method === "Nodes.ListNodeVersions") return [];
+        if (method === "Generation.ListModels") return [];
+        if (method === "Undo.Redo") {
+          redoCalls += 1;
+          return {
+            applied: true,
+            kind: "text_body",
+            target_node_id: "node-1",
+            opens_config: false,
+            state: { ...state(), can_undo: true, depth: 1 },
+          } satisfies UndoResult;
+        }
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(document.querySelector('[data-id="node-1"]')), "text node");
+    await waitFor(() => Boolean(view.queryTestID("text-length-hint")), "length hint visible");
+
+    await pressKey(window, "Z", { ctrlKey: true, shiftKey: true });
+    await waitFor(() => redoCalls === 1, "text body redo invoked");
+    await waitFor(
+      () => view.queryTestID("text-length-hint") === null,
+      "redo dismissed length hint",
     );
   });
 
