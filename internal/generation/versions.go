@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -39,6 +40,67 @@ func ListNodeVersionRows(ctx context.Context, store *platform.Store, nodeID stri
 		}
 		versions = append(versions, version)
 	}
+	return versions, nil
+}
+
+func ListProjectRecentVersionRows(ctx context.Context, store *platform.Store, projectID string, limit int) (map[string][]VersionRow, error) {
+	if store == nil {
+		return nil, fmt.Errorf("generation: store is unavailable")
+	}
+	byNode := map[string][]VersionRow{}
+	if limit <= 0 {
+		return byNode, nil
+	}
+	rows, err := store.Query(ctx, `SELECT
+		id,project_id,node_id,task_id,version_number,output_asset_id,created_at
+		FROM (
+			SELECT
+				id,project_id,node_id,COALESCE(task_id,'') AS task_id,version_number,output_asset_id,created_at,
+				ROW_NUMBER() OVER (PARTITION BY node_id ORDER BY version_number DESC,created_at DESC) AS rn,
+				COUNT(*) OVER (PARTITION BY node_id) AS cnt
+			FROM generation_versions
+			WHERE project_id=?
+		)
+		WHERE cnt >= 2 AND rn <= ?
+		ORDER BY node_id ASC,version_number ASC,created_at ASC`, projectID, limit)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows.Values {
+		version, err := versionRowFromValues(row)
+		if err != nil {
+			return nil, err
+		}
+		byNode[version.NodeID] = append(byNode[version.NodeID], version)
+	}
+	return byNode, nil
+}
+
+func ListNodeRecentVersionRows(ctx context.Context, store *platform.Store, nodeID string, limit int) ([]VersionRow, error) {
+	if store == nil {
+		return nil, fmt.Errorf("generation: store is unavailable")
+	}
+	if limit <= 0 {
+		return []VersionRow{}, nil
+	}
+	rows, err := store.Query(ctx, `SELECT
+		id,project_id,node_id,COALESCE(task_id,''),version_number,output_asset_id,created_at
+		FROM generation_versions
+		WHERE node_id=?
+		ORDER BY version_number DESC,created_at DESC
+		LIMIT ?`, nodeID, limit)
+	if err != nil {
+		return nil, err
+	}
+	versions := make([]VersionRow, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		version, err := versionRowFromValues(row)
+		if err != nil {
+			return nil, err
+		}
+		versions = append(versions, version)
+	}
+	slices.Reverse(versions)
 	return versions, nil
 }
 

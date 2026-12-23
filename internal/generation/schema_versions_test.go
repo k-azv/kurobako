@@ -145,3 +145,54 @@ func TestRestoreVersionStatementsKeepsOnlyAvailableTaskIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentVersionRowQueries(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := testkit.OpenStore(t, append(asset.Migrations(), generation.Migrations()...)...)
+	mustExec(t, store,
+		sqlite.Statement{SQL: `INSERT INTO project_assets(id,project_id,kind,text_body,created_at) VALUES('a1','p1','text','1',1),('a2','p1','text','2',2),('a3','p1','text','3',3),('a4','p1','text','4',4),('a5','p1','text','5',5),('b1','p2','text','b1',1),('b2','p2','text','b2',2)`},
+		sqlite.Statement{SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES
+			('n1-v1','p1','n1',NULL,1,'a1',10),
+			('n2-v1','p1','n2',NULL,1,'a1',10),
+			('n2-v2','p1','n2',NULL,2,'a2',20),
+			('n5-v1','p1','n5',NULL,1,'a1',10),
+			('n5-v2','p1','n5',NULL,2,'a2',20),
+			('n5-v3','p1','n5',NULL,3,'a3',30),
+			('n5-v4','p1','n5',NULL,4,'a4',40),
+			('n5-v5','p1','n5',NULL,5,'a5',50),
+			('other-v1','p2','other',NULL,1,'b1',10),
+			('other-v2','p2','other',NULL,2,'b2',20)`},
+	)
+
+	byNode, err := generation.ListProjectRecentVersionRows(ctx, store, "p1", 3)
+	noErr(t, err)
+	if len(byNode) != 2 {
+		t.Fatalf("project recent nodes = %#v, want only n2 and n5", byNode)
+	}
+	assertIDs := func(got []generation.VersionRow, want ...string) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("rows = %#v, want IDs %v", got, want)
+		}
+		for i, id := range want {
+			if got[i].ID != id {
+				t.Fatalf("rows[%d].ID = %q, want %q (all=%#v)", i, got[i].ID, id, got)
+			}
+		}
+	}
+	assertIDs(byNode["n2"], "n2-v1", "n2-v2")
+	assertIDs(byNode["n5"], "n5-v3", "n5-v4", "n5-v5")
+
+	singleFive, err := generation.ListNodeRecentVersionRows(ctx, store, "n5", 3)
+	noErr(t, err)
+	assertIDs(singleFive, "n5-v3", "n5-v4", "n5-v5")
+
+	singleOne, err := generation.ListNodeRecentVersionRows(ctx, store, "n1", 3)
+	noErr(t, err)
+	assertIDs(singleOne, "n1-v1")
+
+	singleMissing, err := generation.ListNodeRecentVersionRows(ctx, store, "missing", 3)
+	noErr(t, err)
+	assertIDs(singleMissing)
+}
