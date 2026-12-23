@@ -47,12 +47,15 @@ func (s *Services) Close() error {
 		return nil
 	}
 	s.closeOnce.Do(func() {
-		var catalogErr, mediaErr, storeErr error
+		var exportErr, catalogErr, mediaErr, storeErr error
 		if s.Store != nil {
 			s.Store.StopWrites()
 		}
 		if s.Changes != nil {
 			s.Changes.Close()
+		}
+		if s.Projects != nil {
+			exportErr = s.Projects.CloseBatchExports()
 		}
 		if s.Catalog != nil {
 			catalogErr = s.Catalog.Close()
@@ -63,7 +66,7 @@ func (s *Services) Close() error {
 		if s.Store != nil {
 			storeErr = s.Store.Close()
 		}
-		s.closeErr = errors.Join(catalogErr, mediaErr, storeErr)
+		s.closeErr = errors.Join(exportErr, catalogErr, mediaErr, storeErr)
 	})
 	return s.closeErr
 }
@@ -252,6 +255,7 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 		Nodes:       nodes,
 		Deletion:    projectDeletion{store: store, libraries: libraries, assets: assets},
 		Duplication: projectDuplication{nodes: nodes, assets: assets, libraries: libraries},
+		BatchExport: assets,
 	})
 	nodes.AttachSavedPrompts(savedPromptAdapter{library: libraries})
 	nodes.AttachLibraryItems(libraryItemAdapter{library: libraries})

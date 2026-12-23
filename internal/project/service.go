@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -45,21 +46,30 @@ type Dependencies struct {
 	Nodes       *node.Service
 	Deletion    Deletion
 	Duplication Duplication
+	BatchExport BatchExportBackend
 }
 
 type Service struct {
 	nodes       *node.Service
 	deletion    Deletion
 	duplication Duplication
+	batchExport BatchExportBackend
 	store       *platform.Store
 	changes     *platform.Changes
 	tracer      *platform.Tracer
+
+	exportMu         sync.Mutex
+	activeExport     *activeBatchExport
+	earlyCancels     map[string]struct{}
+	earlyCancelOrder []string
+	exportClosed     bool
 }
 
 func New(store *platform.Store, changes *platform.Changes, deps Dependencies) *Service {
 	return &Service{
 		nodes: deps.Nodes, deletion: deps.Deletion, duplication: deps.Duplication,
-		store: store, changes: changes, tracer: platform.NewTracer("project"),
+		batchExport: deps.BatchExport,
+		store:       store, changes: changes, tracer: platform.NewTracer("project"),
 	}
 }
 
