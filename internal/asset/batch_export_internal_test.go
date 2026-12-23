@@ -70,16 +70,27 @@ func TestExportFallsBackToExclusiveCreateWhenHardLinkUnsupported(t *testing.T) {
 		t.Fatalf("fallback left stray files: %v", entries)
 	}
 
-	// 验证分段可取消拷贝在读完首块后取消会立即中止且不留下目标文件
+	// 验证分段可取消拷贝在真实 .kurobako-export-*.tmp 写入首块后取消会立即中止且不留下残片
 	cancelDir := t.TempDir()
 	cancelCtx, cancel := context.WithCancel(context.Background())
 	reader := &cancellingReader{data: make([]byte, 256*1024), cancel: cancel}
-	_, _, err = svc.writeExportFileToDirectory(cancelCtx, cancelDir, "large", ".bin", int64(len(reader.data)), func(ctx context.Context, dst *os.File) error {
-		return copyCancellable(ctx, dst, reader, int64(len(reader.data)))
+	sawPartialTmp := false
+	svc.SetBatchExportChunkHook(func(tmpPath string, written int64) {
+		info, statErr := os.Stat(tmpPath)
+		if statErr == nil && info.Size() == written && written > 0 && written < int64(len(reader.data)) {
+			sawPartialTmp = true
+		}
+	})
+	t.Cleanup(func() { svc.SetBatchExportChunkHook(nil) })
+	_, _, err = svc.writeExportFileToDirectory(cancelCtx, cancelDir, "large", ".bin", int64(len(reader.data)), func(ctx context.Context, dst *os.File, onChunk func(int64)) error {
+		return copyCancellable(ctx, dst, reader, int64(len(reader.data)), onChunk)
 	})
 	appErr, ok := platform.AsAppError(err)
 	if !ok || appErr.Code != "export_cancelled" {
 		t.Fatalf("mid-copy cancel err = %v, want export_cancelled", err)
+	}
+	if !sawPartialTmp {
+		t.Fatal("expected partial .kurobako-export-*.tmp file to exist before cancellation")
 	}
 	if entries, _ := os.ReadDir(cancelDir); len(entries) != 0 {
 		t.Fatalf("cancelled fallback left files: %v", entries)

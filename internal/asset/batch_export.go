@@ -26,6 +26,16 @@ const (
 
 var linkExportFile = os.Link
 
+// SetBatchExportChunkHook registers an optional per-service callback invoked after each chunk
+// is written during batch export (used by tests to synchronize deterministic mid-write cancellation).
+func (service *Service) SetBatchExportChunkHook(hook func(tmpPath string, written int64)) {
+	if hook == nil {
+		service.batchExportChunkHook.Store(nil)
+		return
+	}
+	service.batchExportChunkHook.Store(&hook)
+}
+
 var exportStemReplacer = strings.NewReplacer(
 	"/", "-", `\`, "-", ":", "-", "*", "-", "?", "-", `"`, "-", "<", "-", ">", "-", "|", "-",
 )
@@ -248,11 +258,11 @@ func (service *Service) ExportMediaToDirectory(ctx context.Context, relativePath
 		return "", "", platform.NewAppError("export_source_missing", nil)
 	}
 	stem, normalizedExt := service.SanitizeExportFileName(baseName, ext, fallbackPrefix)
-	writeFromStart := func(writeCtx context.Context, dst *os.File) error {
+	writeFromStart := func(writeCtx context.Context, dst *os.File, onChunk func(int64)) error {
 		if _, err := source.Seek(0, io.SeekStart); err != nil {
 			return exportFailed(err)
 		}
-		return copyCancellable(writeCtx, dst, source, info.Size())
+		return copyCancellable(writeCtx, dst, source, info.Size(), onChunk)
 	}
 	return service.writeExportFileToDirectory(ctx, resolvedDir, stem, normalizedExt, info.Size(), writeFromStart)
 }
@@ -267,8 +277,8 @@ func (service *Service) ExportTextToDirectory(ctx context.Context, body, targetD
 	}
 	data := []byte(body)
 	stem, normalizedExt := service.SanitizeExportFileName(baseName, ".md", "text")
-	writeFromStart := func(writeCtx context.Context, dst *os.File) error {
-		return copyCancellable(writeCtx, dst, bytes.NewReader(data), int64(len(data)))
+	writeFromStart := func(writeCtx context.Context, dst *os.File, onChunk func(int64)) error {
+		return copyCancellable(writeCtx, dst, bytes.NewReader(data), int64(len(data)), onChunk)
 	}
 	return service.writeExportFileToDirectory(ctx, resolvedDir, stem, normalizedExt, int64(len(data)), writeFromStart)
 }
@@ -277,7 +287,7 @@ func (service *Service) writeExportFileToDirectory(
 	ctx context.Context,
 	resolvedDir, stem, normalizedExt string,
 	expectedSize int64,
-	writeContent func(context.Context, *os.File) error,
+	writeContent func(context.Context, *os.File, func(int64)) error,
 ) (fileName, filePath string, err error) {
 	if err = ctx.Err(); err != nil {
 		return "", "", exportCancelled(err)
@@ -291,7 +301,12 @@ func (service *Service) writeExportFileToDirectory(
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 	}()
-	if err = writeContent(ctx, tmp); err != nil {
+	var onChunk func(int64)
+	if hook := service.batchExportChunkHook.Load(); hook != nil && *hook != nil {
+		fn := *hook
+		onChunk = func(written int64) { fn(tmpPath, written) }
+	}
+	if err = writeContent(ctx, tmp, onChunk); err != nil {
 		return "", "", err
 	}
 	_ = tmp.Chmod(0o644)
@@ -319,6 +334,8 @@ func (service *Service) writeExportFileToDirectory(
 		if errors.Is(linkErr, fs.ErrExist) {
 			continue
 		}
+		// 在 exFAT/FAT/SMB 或禁硬链目录中 os.Link 会返回不支持错误；移除以下 O_CREATE|O_EXCL 回退会导致这些目录一律上报 export_failed 而无法落盘
+		// 守卫测试：internal/asset/batch_export_internal_test.go 的 TestExportFallsBackToExclusiveCreateWhenHardLinkUnsupported
 		if isHardLinkUnsupported(linkErr) {
 			break
 		}
@@ -341,20 +358,29 @@ func (service *Service) writeExportFileToDirectory(
 		if openErr != nil {
 			return "", "", exportFailed(openErr)
 		}
+		var fallbackChunk func(int64)
+		if hook := service.batchExportChunkHook.Load(); hook != nil && *hook != nil {
+			fn := *hook
+			fallbackChunk = func(written int64) { fn(candidatePath, written) }
+		}
 		keepCandidate := false
 		writeErr := func() error {
+			closed := false
 			defer func() {
-				_ = dst.Close()
+				if !closed {
+					_ = dst.Close()
+				}
 				if !keepCandidate {
 					_ = os.Remove(candidatePath)
 				}
 			}()
-			if err := writeContent(ctx, dst); err != nil {
+			if err := writeContent(ctx, dst, fallbackChunk); err != nil {
 				return err
 			}
 			if err := dst.Sync(); err != nil {
 				return exportFailed(err)
 			}
+			closed = true
 			if err := dst.Close(); err != nil {
 				return exportFailed(err)
 			}
@@ -379,7 +405,7 @@ func formatExportCandidateName(stem, normalizedExt string, attempt int) string {
 	return fmt.Sprintf("%s (%d)%s", stem, attempt, normalizedExt)
 }
 
-func copyCancellable(ctx context.Context, dst io.Writer, src io.Reader, expectedSize int64) error {
+func copyCancellable(ctx context.Context, dst io.Writer, src io.Reader, expectedSize int64, onChunk func(written int64)) error {
 	buf := make([]byte, exportCopyChunkBytes)
 	var total int64
 	for {
@@ -399,6 +425,9 @@ func copyCancellable(ctx context.Context, dst io.Writer, src io.Reader, expected
 				return exportFailed(io.ErrShortWrite)
 			}
 			total += int64(written)
+			if onChunk != nil {
+				onChunk(total)
+			}
 		}
 		if errors.Is(readErr, io.EOF) {
 			break

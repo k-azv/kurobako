@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -124,15 +125,16 @@ func (operationErr *InUseError) Unwrap() error {
 }
 
 type Service struct {
-	changes         *platform.Changes
-	store           *platform.Store
-	media           *platform.MediaServer
-	mu              sync.RWMutex
-	checkers        []UsageChecker
-	blobCheckers    []BlobHolderChecker
-	projectCheckers []ProjectChecker
-	activePending   map[string]*pendingUploadState
-	activeArchives  map[string]*pendingUploadState
+	changes              *platform.Changes
+	store                *platform.Store
+	media                *platform.MediaServer
+	mu                   sync.RWMutex
+	checkers             []UsageChecker
+	blobCheckers         []BlobHolderChecker
+	projectCheckers      []ProjectChecker
+	activePending        map[string]*pendingUploadState
+	activeArchives       map[string]*pendingUploadState
+	batchExportChunkHook atomic.Pointer[func(tmpPath string, written int64)]
 }
 
 func New(store *platform.Store, changes *platform.Changes, media *platform.MediaServer) *Service {
