@@ -153,7 +153,7 @@
 | --- | --- | --- |
 | 项目与画布 | 项目生命周期、画布节点组织与布局、选择与连线交互 | 调用节点模块完成节点操作，据节点引用呈现连线 |
 | 节点 | 节点身份与类型、当前内容关联、可编辑配置、节点引用、版本应用、生成请求准备与任务锁 | 调用素材管理设置内容，经生成模块提交任务与接入成果 |
-| 素材管理 | 底层 `Blob`、本项目素材（文本正文与受管媒体）、预览/另存与单跳 `Asset Metadata` | 为项目、生成、编辑与资源库提供 `Blob` 与素材读写 |
+| 素材管理 | 底层 `Blob`、本项目素材（文本正文与受管媒体）、预览/另存/批量导出落盘与单跳 `Asset Metadata` | 为项目、生成、编辑与资源库提供 `Blob` 与素材读写 |
 | 生成与历史 | 供应商配置与模型白名单、能力声明与校验、统一异步任务与冻结输入、调度恢复、归档协调与成功版本 | 向节点/配置提供目录、动态选项与求值校验，经协议与可选上传能力执行生成并协调归档 |
 | 编辑与输出 | 片段顺序、时长、剪裁、预览与作品输出任务 | 复用素材管理媒体并调用媒体处理引擎 |
 | 搜索 | 项目内与跨项目检索汇总与结果定位 | 委托各业务模块公开查询接口 |
@@ -206,7 +206,7 @@ flowchart TD
 
 ### 状态读取与变化通知
 
-状态同步采用“公开操作写入 → 完成后广播资源变化通知 → 界面按需读取”模式：所属模块维护权威状态，变更后发布通知，界面在首载、重连与收到对应资源通知时按需重读，不使用定时轮询。文本流式生成另走独立高频 `textStream` 事件频道（不递增全局 revision、不触发 `resourceChanged` 查询失效），前端仅经 [events.ts](../src/api/events.ts) 与 [textStream.ts](../src/api/textStream.ts) 受控订阅：先按 `seq` 缓冲事件再调用 `AttachTextTaskStream`，`attached: false` 丢缓冲读数据库 `text_body`，否则载入已发布快照并升序回放 `seq > snapshot_seq`，实时阶段仅应用 `seq > lastAppliedSeq` 并在跳号或收到 `phase === "awaiting_decision"` 时幂等重调 attach 自愈（等待态一律以 `frozen_text` 为权威预览）
+状态同步采用“公开操作写入 → 完成后广播资源变化通知 → 界面按需读取”模式：所属模块维护权威状态，变更后发布通知，界面在首载、重连与收到对应资源通知时按需重读，不使用定时轮询。文本流式生成另走独立高频 `textStream` 事件频道（不递增全局 revision、不触发 `resourceChanged` 查询失效），前端仅经 [events.ts](../src/api/events.ts) 与 [textStream.ts](../src/api/textStream.ts) 受控订阅：先按 `seq` 缓冲事件再调用 `AttachTextTaskStream`，`attached: false` 丢缓冲读数据库 `text_body`，否则载入已发布快照并升序回放 `seq > snapshot_seq`，实时阶段仅应用 `seq > lastAppliedSeq` 并在跳号或收到 `phase === "awaiting_decision"` 时幂等重调 attach 自愈（等待态一律以 `frozen_text` 为权威预览）。项目批量导出同样走独立轻量 `batchExportProgress` 事件频道（按 `job_id` 与单调递增 `seq` 推送，不递增全局 revision、不触发查询失效），前端仅经 [events.ts](../src/api/events.ts) 先订阅再发起导出并丢弃非本轮或乱序事件
 
 ## 数据与状态所有权
 
@@ -253,7 +253,7 @@ flowchart TD
 - **配置与提示词写入**：参考准入（`reference_admission`）、专职有序图片模式、模型切换推演与分级校验以后端 [node 生成配置](../internal/node/README.md#生成配置) 为单一真相源。结构化提示词编辑器在 IME 组合期暂停上报并在结束/失焦/提交/退出前结算，防抖草稿自动保存仅持久化草稿且不重置会话基线，失焦、关面板、切节点、配置写入、提交生成与项目撤销/重做前经共享实体写入边界冲刷并按基线与最终值经 `CommitPromptEdit` 提交单条项目撤销步骤；参考图上传走 Go `pending` 两阶段生命周期；动态选项按 `(provider_id, model_id, param_key)` 缓存并以 `nonce` 丢弃乱序响应；提交前排空提示词并做只读预校验，失败保留配置、不自动重提
 - **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误与取消结果轻提示（打开列表不清除），任务列表、画布任务状态与生成面板统一消费后端 10 态 `TaskSummary` 与权威 `allowed_actions`；文本流式任务另经受控 `textStream` 订阅驱动节点卡片实时正文与默认折叠的轻量思考状态条（点击展开，严禁混入正文，终态 `closed` 立即释放思考并以数据库正文为准），`finish_reason == "length"` 在节点卡片、生成面板与任务列表展示长度截断轻提示。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，`cancel` 消费 `CancelTaskResult` 四态并刷新任务状态（`cancelled` 落终态，`accepted`、`already_completed` 与 `unsupported_in_state` 以可关闭的双语轻提示说明且不视为错误），`refresh` 立即回查远端或仅重下直出产物且不重新提交生成，文本 `running` 的 `stop` 调用 `StopTextTask` 并在 `awaiting_decision` 时复用 `ui/dialog` 展示冻结正文预览与「保留并覆盖 / 还原原正文」二选一弹窗、经 `ResolveStoppedTextTask` 落盘（`keep` 登记项目撤销，失败保留弹窗可重试），重新进入项目时由 `AttachTextTaskStream` 的 `awaiting_decision` 快照自动恢复该弹窗；其余允许动作由对应后端绑定复核状态，越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
 - **资源库与双模式拖拽**：三标签弹窗订阅 `resourceChanged` 刷新当前范围；弹窗内拖拽用于目录整理，拖出进入画布投放模式并按叠放序命中。媒体入画布共享 `Blob` 不复制文件；非空节点应用提示词先做覆盖差异确认，空白画布单事务建节点并写入配方
-- **媒体查看器、播放与导出**：查看器共用画布节点、历史版本与资源库条目（资源库按 `blob_id` 读取并跳过项目 metadata 查询），统一管理受管媒体释放、协同/独立播放仲裁与全局音量同步（关闭不自动续播画布）。另存为由跨入口单一在途状态机持有，固定发起时媒体快照并防重入，关闭查看器后未到期回执交由画布承接
+- **媒体查看器、播放与导出**：查看器共用画布节点、历史版本与资源库条目（资源库按 `blob_id` 读取并跳过项目 metadata 查询），统一管理受管媒体释放、协同/独立播放仲裁与全局音量同步（关闭不自动续播画布）。另存为由跨入口单一在途状态机持有，固定发起时媒体快照并防重入，关闭查看器后未到期回执交由画布承接。批量导出由左侧工具栏与画布多选右键共同唤起统一 `BatchExportDialog`，双来源视图（`画布节点` / `本项目素材`）经单条 `UNION ALL` SQL 只读快照读取并按底层实体固定去重，前置仅冲刷待保存文本草稿、导出自身零数据库写入且不进入撤销栈；受管目标目录守卫、原子不覆盖编号与取消退出清理见 [asset](../internal/asset/README.md#文本写时分离与导出) 与 [project](../internal/project/README.md#批量导出)，受白名单保护的 `OpenExportDirectory` 仅放行本进程成功导出过的受信任目录，交互细则见 [canvas-workspace 批量导出弹窗与独立进度事件](../.impeccable/surfaces/canvas-workspace.md#批量导出弹窗与独立进度事件)
 - **分层 `Escape` 与统一项目撤销/重做**：`Escape` 按顶层菜单/遮罩/确认框/弹层 → 生成面板 → 选择模式多选集合逐层消费，每次只关一层。window 级快捷键按 DOM 阻塞事实隔离遮罩与文本输入：文本与提示词编辑器（含只读生成面板提示词）在编辑器边界截停本地撤销/重做并在本地历史耗尽后继续截停不穿透；生成面板非输入控件（含任务只读态面板外框）与画布或 `document.body` 焦点按 `Ctrl+Z` / `Cmd+Z` 执行撤销、按 `Ctrl+Shift+Z` / `Cmd+Shift+Z` / `Ctrl+Y` / `Cmd+Y` 执行重做（排除 `Alt` 修饰与 `Ctrl+Shift+Y`，输入法组合态交还输入法），均先冲刷待保存输入再调用同一项目双向时间线，栈空时统一提示无可撤销或可重做操作，契约见 [undo](../internal/undo/README.md) 与 [canvas-workspace 可点击撤销与重做轻提示](../.impeccable/surfaces/canvas-workspace.md#可点击撤销与重做轻提示)
 
 ### 任务身份与删除保护定位
@@ -289,7 +289,7 @@ flowchart TD
 
 启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [internal/app/assembly.go](../internal/app/assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；任务引擎 `Start` 在启动调度循环前按优先级 1→4 执行启动恢复扫描，只读保护态下对携带持久化定位符的任务零出站静默挂起并在修复配置后重扫，原供应商缺失的在途远端任务转 `uncertain(provider_missing)`；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
 
-关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发，在 4s 宽限期等待已过 `ambiguous` 媒体凭据落盘并同步结算预上传与全部文本流（含 `awaiting_decision`），再排空前端与工作区保存。非系统结束保存失败则经 `ResumeFromQuit` 恢复调度并重显窗口，已失去执行协程且无定位符的孤儿提交收口为 `uncertain` 且绝不重发 POST；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)）
+关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain`、终态或本地批量导出作业）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发，取消进行中的批量导出并等待临时文件清理完毕，在 4s 宽限期等待已过 `ambiguous` 媒体凭据落盘并同步结算预上传与全部文本流（含 `awaiting_decision`），再排空前端与工作区保存。非系统结束保存失败则经 `ResumeFromQuit` 恢复调度并重显窗口，已失去执行协程且无定位符的孤儿提交收口为 `uncertain` 且绝不重发 POST；保存成功后按序停写、关通知/批量导出/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)、[project 批量导出](../internal/project/README.md#批量导出)）
 
 业务逻辑不依赖 React 或窗口状态，供测试、CLI 与原生 UI 复用。后续 CLI 优先连用户数据目录本地套接字（UDS / Named Pipe），无实例时按需启动无窗口后台；后台运行期启动桌面直接复用端点拉起窗口，始终单 Go 进程持 DB 与调度器；纯 CLI 后台在任务与保存完成且调用方全断开后自动退出
 
@@ -311,7 +311,7 @@ flowchart TD
 
 1. 素材管理写入受管文件并准备 `Blob` 与本项目素材语句；画布新建/填充/替换入口将其与节点及布局拼入单事务提交，失败清理未提交文件
 2. 选取已有素材经节点“设置节点内容”写入；编辑文档按素材标识关联；资源库按需独立持有 `Blob`
-3. 预览经受控回环 URL 共享 `Blob`，另存由素材管理写入目标路径
+3. 预览经受控回环 URL 共享 `Blob`，另存与批量导出由素材管理经受管目录守卫写入目标路径（批量导出按原子不覆盖编号平铺落盘）
 
 原始内容、派生预览与作品输出分别记录用途；派生缓存可重建，不承担唯一副本责任
 
@@ -360,7 +360,7 @@ flowchart TD
 | --- | --- | --- |
 | 项目与画布 | 临时 DB 与正式持久化 | 重开恢复节点组织与布局，节点操作经正式接口接通 |
 | 节点 | 正式操作、临时 DB 与真实素材 | 配置、内容、引用、版本应用与成果接入符合约定 |
-| 素材管理 | 真实文本、临时目录与媒体样本 | 导入、重开、读取、另存与共享 `Blob` 引用有效 |
+| 素材管理 | 真实文本、临时目录与媒体样本 | 导入、重开、读取、另存、批量导出（去重、清洗、防覆盖与受管目录守卫）与共享 `Blob` 引用有效 |
 | 生成与历史 | 正式任务逻辑、本地存储与可控替身 | 冻结输入稳定、单跳 metadata 可读、失败回滚、`RefreshTask` 不重提 |
 | 模型适配 | 真实供应商接入环境 | 请求/查询契约成立且返回媒体可用 |
 | 编辑与输出 | 实际编辑解释与媒体引擎 | 小型作品画面、时序、音频与输出文件符合预期 |
