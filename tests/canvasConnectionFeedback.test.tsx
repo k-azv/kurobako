@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { act, createElement, useRef } from "react";
+import { act, createElement, useMemo, useRef } from "react";
+import { createStore } from "zustand/vanilla";
 import { canvasStore } from "@/features/canvas/canvasStore";
+import type { ExpandedVersionStoreState } from "@/features/canvas/contexts";
 import {
   useCanvasConnectionVisibility,
   type CanvasConnectionVisibilityController,
@@ -816,12 +818,16 @@ function VisibilityHookHarness({
     panning: false,
     wheelPanning: false,
   });
+  const expandedStore = useMemo(
+    () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
+    [],
+  );
   const controller = useCanvasConnectionVisibility({
     projectID,
     canvas,
     onClearSelectedEdges: () => {},
     focusContextRef,
-    getExpandedVersionNodeID: () => null,
+    expandedStore,
     getReducedMotion: () => false,
   });
   onController(controller);

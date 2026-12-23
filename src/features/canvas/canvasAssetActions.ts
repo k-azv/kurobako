@@ -57,6 +57,7 @@ import {
   type ConnectionDragState,
 } from "./CanvasConnection";
 import type { CanvasMenu, SelectionMenuEdge } from "./CanvasContextMenu";
+import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
 import { canvasStore, type CanvasTextSaver } from "./canvasStore";
 import { effectiveCanvasToolMode } from "./canvasToolMode";
@@ -509,9 +510,11 @@ export function createCanvasAssetActions(
   };
 }
 
-const alwaysInteractiveEdge = () => true;
-const noopDragAction = () => {};
-const noopRevealCreatedEdges = () => {};
+interface CanvasNodeConnectionVisibility {
+  isEdgeInteractive: (edge: Edge) => boolean;
+  endDrag: () => void;
+  revealCreatedEdges: (sourceIDs: Iterable<string>, targetID: string) => void;
+}
 
 export interface CreateCanvasNodeActionsInput {
   projectID: string;
@@ -545,10 +548,8 @@ export interface CreateCanvasNodeActionsInput {
   closeMatchingNodeUI: (shouldClose: (nodeID: string) => boolean) => void;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   edgesRef: RefObject<Edge[]>;
-  isEdgeInteractive?: (edge: Edge) => boolean;
+  connectionVisibility: CanvasNodeConnectionVisibility;
   connectionDrag: RefObject<ConnectionDragState | null>;
-  endDrag?: () => void;
-  revealCreatedEdges?: (sourceIDs: Iterable<string>, targetID: string) => void;
   exportCoordinator: MediaExportController;
   fileDialogOpen?: RefObject<boolean>;
 }
@@ -600,13 +601,12 @@ export function createCanvasNodeActions(
     closeMatchingNodeUI,
     reloadCanvas,
     edgesRef,
-    isEdgeInteractive = alwaysInteractiveEdge,
+    connectionVisibility,
     connectionDrag,
-    endDrag = noopDragAction,
-    revealCreatedEdges = noopRevealCreatedEdges,
     exportCoordinator,
     fileDialogOpen,
   } = context;
+  const { isEdgeInteractive, endDrag, revealCreatedEdges } = connectionVisibility;
 
   const chooseMedia = (nodeID: string) => {
     if (rejectTaskLockedContentChange(nodeID) || fileDialogOpen?.current) return;
@@ -934,7 +934,7 @@ export function createCanvasNodeActions(
 export interface UseCanvasInteractionsInput {
   nodesRef: RefObject<CanvasFlowNode[]>;
   edges: Edge[];
-  isEdgeInteractive?: (edge: Edge) => boolean;
+  isEdgeInteractive: (edge: Edge) => boolean;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
   undo: () => Promise<void>;
   isTaskLocked: (nodeID: string) => boolean;
@@ -962,7 +962,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
   const {
     nodesRef,
     edges,
-    isEdgeInteractive = alwaysInteractiveEdge,
+    isEdgeInteractive,
     deleteNodes,
     undo,
     isTaskLocked,
@@ -980,7 +980,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
 
   const removeSelection = () => {
     const ids = nodesRef.current.filter((node) => node.selected).map((node) => node.id);
-    const selectedEdges = edges.filter((edge) => edge.selected && isEdgeInteractive(edge));
+    const selectedEdges = filterInteractiveSelectedEdges(edges, isEdgeInteractive);
     deleteNodes(ids, selectedEdges);
   };
   const runUndo = () => {
@@ -1001,7 +1001,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
         insideSearchBar: () => isInsideCanvasSearch(event.target),
         hasSelection: () =>
           nodesRef.current.some((node) => node.selected) ||
-          edges.some((edge) => edge.selected && isEdgeInteractive(edge)),
+          filterInteractiveSelectedEdges(edges, isEdgeInteractive).length > 0,
       });
       switch (decision.kind) {
         case "delegate_to_editor":

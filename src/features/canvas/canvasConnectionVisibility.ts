@@ -75,7 +75,7 @@ export function resolveFocusedNodeIDs(context: FocusedNodeContext): ReadonlySet<
   });
 }
 
-type VisibilityEdge = Pick<Edge, "source" | "target"> & { readonly selected?: boolean };
+export type VisibilityEdge = Pick<Edge, "source" | "target"> & { readonly selected?: boolean };
 
 export function isEdgeNormallyVisible(
   edge: VisibilityEdge,
@@ -266,10 +266,21 @@ export function filterInteractiveEdgeChanges(
 
 export function filterInteractiveSelectedEdges<EdgeType extends VisibilityEdge>(
   edges: readonly EdgeType[],
+  isEdgeInteractive: (edge: EdgeType) => boolean,
+): EdgeType[];
+export function filterInteractiveSelectedEdges<EdgeType extends VisibilityEdge>(
+  edges: readonly EdgeType[],
   mode: ConnectionVisibilityMode,
   focusedNodeIDs: ReadonlySet<string>,
+): EdgeType[];
+export function filterInteractiveSelectedEdges<EdgeType extends VisibilityEdge>(
+  edges: readonly EdgeType[],
+  filter: ConnectionVisibilityMode | ((edge: EdgeType) => boolean),
+  focusedNodeIDs?: ReadonlySet<string>,
 ): EdgeType[] {
-  return edges.filter(
-    (edge) => Boolean(edge.selected) && isEdgeNormallyVisible(edge, mode, focusedNodeIDs),
-  );
+  const isInteractive =
+    typeof filter === "function"
+      ? filter
+      : (edge: EdgeType) => isEdgeNormallyVisible(edge, filter, focusedNodeIDs!);
+  return edges.filter((edge) => Boolean(edge.selected) && isInteractive(edge));
 }

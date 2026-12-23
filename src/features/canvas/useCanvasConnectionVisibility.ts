@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import type { Edge } from "@xyflow/react";
-import { createStore } from "zustand/vanilla";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import {
   createIdleConnectionVisibilityState,
   isEdgeNormallyVisible,
   resolveFocusedNodeIDs,
   type ConnectionVisibilityMode,
   type ConnectionVisibilityStoreState,
+  type VisibilityEdge,
 } from "./canvasConnectionVisibility";
 import { createCanvasConnectionFeedbackController } from "./canvasConnectionFeedback";
 import { canvasStore } from "./canvasStore";
-import type { CanvasConnectionVisibilityContextValue } from "./contexts";
+import type { CanvasConnectionVisibilityContextValue, ExpandedVersionStoreState } from "./contexts";
 
 export interface CanvasConnectionVisibilityFocusContext {
   configurationNodeID: string | null;
@@ -25,18 +26,16 @@ export interface UseCanvasConnectionVisibilityOptions {
   canvas: RefObject<HTMLDivElement | null>;
   onClearSelectedEdges: () => void;
   focusContextRef: RefObject<CanvasConnectionVisibilityFocusContext>;
-  getExpandedVersionNodeID: () => string | null;
+  expandedStore: StoreApi<ExpandedVersionStoreState>;
   getReducedMotion: () => boolean;
 }
 
 export interface CanvasConnectionVisibilityController {
   readonly context: CanvasConnectionVisibilityContextValue;
   readonly getFocusedNodeIDs: () => ReadonlySet<string>;
-  readonly isEdgeInteractive: (
-    edge: Pick<Edge, "source" | "target"> & { readonly selected?: boolean },
-  ) => boolean;
+  readonly isEdgeInteractive: (edge: VisibilityEdge) => boolean;
   readonly revealCreatedEdges: (sourceIDs: Iterable<string>, targetID: string) => void;
-  readonly pruneRecentlyCreatedEdges: (liveEdges: readonly Edge[]) => void;
+  readonly endDrag: () => void;
 }
 
 export function useCanvasConnectionVisibility(
@@ -47,7 +46,7 @@ export function useCanvasConnectionVisibility(
     canvas,
     onClearSelectedEdges,
     focusContextRef,
-    getExpandedVersionNodeID,
+    expandedStore,
     getReducedMotion,
   } = options;
   const store = useMemo(
@@ -71,7 +70,7 @@ export function useCanvasConnectionVisibility(
         .nodes.filter((node) => node.selected)
         .map((node) => node.id),
       configurationNodeID: focusContext?.configurationNodeID,
-      expandedVersionNodeID: getExpandedVersionNodeID(),
+      expandedVersionNodeID: expandedStore.getState().expandedNodeID,
       focusedNodeID: visibility.focusedNodeID,
       hoveredNodeID: visibility.hoveredNodeID,
       dragging: Boolean(focusContext?.dragging),
@@ -79,7 +78,7 @@ export function useCanvasConnectionVisibility(
       wheelPanning: Boolean(focusContext?.wheelPanning),
       activeDrag: visibility.activeDrag,
     });
-  }, [focusContextRef, getExpandedVersionNodeID, store]);
+  }, [expandedStore, focusContextRef, store]);
 
   const isEdgeInteractive = useCallback<CanvasConnectionVisibilityController["isEdgeInteractive"]>(
     (edge) => {
@@ -143,15 +142,18 @@ export function useCanvasConnectionVisibility(
     const prune = () => pruneRecentlyCreatedEdges(canvasStore.getState().edges);
     const unsubscribeCanvas = canvasStore.subscribe(prune);
     const unsubscribeVisibility = store.subscribe(prune);
+    const unsubscribeExpanded = expandedStore.subscribe(prune);
     return () => {
       unsubscribeCanvas();
       unsubscribeVisibility();
+      unsubscribeExpanded();
     };
-  }, [pruneRecentlyCreatedEdges, store]);
+  }, [expandedStore, pruneRecentlyCreatedEdges, store]);
 
+  const configurationNodeID = focusContextRef.current.configurationNodeID;
   useEffect(() => {
     pruneRecentlyCreatedEdges(canvasStore.getState().edges);
-  });
+  }, [configurationNodeID, pruneRecentlyCreatedEdges]);
 
   const setMode = useCallback(
     (mode: ConnectionVisibilityMode) => {
@@ -253,11 +255,10 @@ export function useCanvasConnectionVisibility(
       setMode,
       setHoveredNodeID,
       clearHoveredNodeID,
-      setFocusedNodeID,
       beginDrag,
       endDrag,
     }),
-    [beginDrag, clearHoveredNodeID, endDrag, setFocusedNodeID, setHoveredNodeID, setMode, store],
+    [beginDrag, clearHoveredNodeID, endDrag, setHoveredNodeID, setMode, store],
   );
 
   return {
@@ -265,6 +266,6 @@ export function useCanvasConnectionVisibility(
     getFocusedNodeIDs,
     isEdgeInteractive,
     revealCreatedEdges,
-    pruneRecentlyCreatedEdges,
+    endDrag,
   };
 }

@@ -53,6 +53,11 @@ function createNodeActions(options: {
       log.push("reload");
     },
     edgesRef: { current: (options.edges ?? []) as never },
+    connectionVisibility: {
+      isEdgeInteractive: () => true,
+      endDrag: () => {},
+      revealCreatedEdges: () => {},
+    },
     connectionDrag: { current: null },
     exportCoordinator: {} as never,
   });

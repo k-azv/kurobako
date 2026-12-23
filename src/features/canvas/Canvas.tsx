@@ -71,6 +71,7 @@ import {
   type TextEditingSession,
 } from "./canvasAssetActions";
 import { netAggregateSourceIDs } from "./aggregateSources";
+import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
 import { decideCanvasCaptureShortcut, decideCanvasToolShortcut } from "./canvasShortcuts";
@@ -635,7 +636,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     canvas,
     onClearSelectedEdges: () => canvasStore.getState().clearSelectedEdges(),
     focusContextRef,
-    getExpandedVersionNodeID,
+    expandedStore,
     getReducedMotion: () => reducedMotion,
   });
 
@@ -801,9 +802,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           const state = canvasStore.getState();
           return (
             state.nodes.some((node) => node.selected) ||
-            state.edges.some(
-              (edge) => edge.selected && connectionVisibility.isEdgeInteractive(edge),
-            )
+            filterInteractiveSelectedEdges(state.edges, connectionVisibility.isEdgeInteractive)
+              .length > 0
           );
         },
         toolMode: canvasStore.getState().toolMode,
@@ -947,10 +947,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     closeMatchingNodeUI,
     reloadCanvas,
     edgesRef,
-    isEdgeInteractive: connectionVisibility.isEdgeInteractive,
+    connectionVisibility,
     connectionDrag,
-    endDrag: connectionVisibility.context.endDrag,
-    revealCreatedEdges: connectionVisibility.revealCreatedEdges,
     exportCoordinator: mediaExport.controller,
     fileDialogOpen: fileDialogOpenRef,
   });

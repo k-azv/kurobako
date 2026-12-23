@@ -92,6 +92,7 @@ describe("canvas selection and context menus", () => {
         mkEdge("ind", "node-c", "node-d"),
         mkEdge("off", "node-c", "node-d", false),
       ],
+      () => true,
     );
     expect(targets).toEqual({
       nodeIDs: ["node-a", "node-b"],
@@ -235,6 +236,7 @@ describe("canvas selection and context menus", () => {
       taskViewRef: { current: { activeTaskByNode: new Map(), latestTaskByNode: new Map(), nodeDisplayTaskByNode: new Map(), lockedNodeIDs: new Set(), nonTerminalCount: 0, unhandledFailedCount: 0, pinnedTasks: [], recentCompletedTasks: [], clearableCompletedIDs: [] } },
       nodesRef: { current: [flowNode] },
       setMenu: (value) => { opened = typeof value === "function" ? value(opened) : value; },
+      isEdgeInteractive: () => true,
     });
 
     expect(keyboard.nodeElement(specialID)).toBe(nodeEl);

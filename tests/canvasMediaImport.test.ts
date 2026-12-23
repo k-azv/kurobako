@@ -397,6 +397,11 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
       },
       reloadCanvas: async () => {},
       edgesRef: { current: [] },
+      connectionVisibility: {
+        isEdgeInteractive: () => true,
+        endDrag: () => {},
+        revealCreatedEdges: () => {},
+      },
       connectionDrag: { current: null },
       exportCoordinator: {} as never,
     });
@@ -486,6 +491,11 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
       closeMatchingNodeUI: noop,
       reloadCanvas: async () => {},
       edgesRef: { current: [] },
+      connectionVisibility: {
+        isEdgeInteractive: () => true,
+        endDrag: () => {},
+        revealCreatedEdges: () => {},
+      },
       connectionDrag: { current: null },
       exportCoordinator: {} as never,
       fileDialogOpen,

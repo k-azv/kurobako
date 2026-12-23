@@ -39,11 +39,10 @@ import {
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
+import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { visibleCanvasCenter } from "./projectAssetPlacement";
 
 export type SelectionMenuEdge = Pick<Edge, "id" | "source" | "target">;
-
-const alwaysInteractive = () => true;
 
 export interface SelectionMenuTargets {
   readonly nodeIDs: string[];
@@ -53,20 +52,14 @@ export interface SelectionMenuTargets {
 export function collectSelectionMenuTargets(
   selectedNodes: readonly { readonly id: string }[],
   edges: readonly Edge[],
-  isEdgeInteractive: (edge: Edge) => boolean = alwaysInteractive,
+  isEdgeInteractive: (edge: Edge) => boolean,
 ): SelectionMenuTargets {
   const nodeIDs = selectedNodes.map((node) => node.id);
   const selectedNodeIDs = new Set(nodeIDs);
   return {
     nodeIDs,
-    edges: edges
-      .filter(
-        (edge) =>
-          edge.selected &&
-          isEdgeInteractive(edge) &&
-          !selectedNodeIDs.has(edge.source) &&
-          !selectedNodeIDs.has(edge.target),
-      )
+    edges: filterInteractiveSelectedEdges(edges, isEdgeInteractive)
+      .filter((edge) => !selectedNodeIDs.has(edge.source) && !selectedNodeIDs.has(edge.target))
       .map(({ id, source, target }) => ({ id, source, target })),
   };
 }
@@ -209,7 +202,7 @@ export function createEdgeMenuHandler(
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>,
   edgeElement: (edgeID: string) => SVGGElement | null,
   canvas: RefObject<HTMLDivElement | null>,
-  isEdgeInteractive: (edge: Edge) => boolean = alwaysInteractive,
+  isEdgeInteractive: (edge: Edge) => boolean,
 ): (event: ReactMouseEvent<Element, MouseEvent>, edge: Edge) => void {
   return (event, edge) => {
     if (!isEdgeInteractive(edge)) {
@@ -301,7 +294,7 @@ interface CreateCanvasKeyboardMenuOptions {
   taskViewRef: RefObject<ProjectTaskView>;
   nodesRef: RefObject<CanvasFlowNode[]>;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
-  isEdgeInteractive?: (edge: Edge) => boolean;
+  isEdgeInteractive: (edge: Edge) => boolean;
 }
 
 export function createCanvasKeyboardMenu({
@@ -310,7 +303,7 @@ export function createCanvasKeyboardMenu({
   taskViewRef,
   nodesRef,
   setMenu,
-  isEdgeInteractive = alwaysInteractive,
+  isEdgeInteractive,
 }: CreateCanvasKeyboardMenuOptions): {
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   nodeElement: (nodeID: string) => HTMLElement | null;
@@ -480,7 +473,7 @@ export function createCanvasKeyboardMenu({
       });
       return true;
     }
-    const selectedEdge = edges.find((edge) => edge.selected && isEdgeInteractive(edge));
+    const selectedEdge = filterInteractiveSelectedEdges(edges, isEdgeInteractive)[0];
     if (selectedEdge) {
       setMenu({
         kind: "edge",

@@ -122,7 +122,6 @@ export interface CanvasConnectionVisibilityContextValue {
   setMode: (mode: ConnectionVisibilityMode) => void;
   setHoveredNodeID: (nodeID: string | null) => void;
   clearHoveredNodeID: (nodeID: string) => void;
-  setFocusedNodeID: (nodeID: string | null) => void;
   beginDrag: (nodeIDs: Iterable<string>) => void;
   endDrag: () => void;
 }
@@ -133,7 +132,6 @@ export const CanvasConnectionVisibilityContext =
     setMode: () => {},
     setHoveredNodeID: () => {},
     clearHoveredNodeID: () => {},
-    setFocusedNodeID: () => {},
     beginDrag: () => {},
     endDrag: () => {},
   });
