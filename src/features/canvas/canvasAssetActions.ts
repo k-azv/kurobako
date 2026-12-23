@@ -58,7 +58,7 @@ import {
 } from "./CanvasConnection";
 import type { CanvasMenu, SelectionMenuEdge } from "./CanvasContextMenu";
 import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
-import type { CanvasTextSaver } from "./canvasStore";
+import { canvasStore, type CanvasTextSaver } from "./canvasStore";
 import { previewSavedPromptConfig } from "./configOverwritePreview";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import {
@@ -509,6 +509,8 @@ export function createCanvasAssetActions(
 }
 
 const alwaysInteractiveEdge = () => true;
+const noopDragAction = () => {};
+const noopRevealCreatedEdges = () => {};
 
 export interface CreateCanvasNodeActionsInput {
   projectID: string;
@@ -544,6 +546,8 @@ export interface CreateCanvasNodeActionsInput {
   edgesRef: RefObject<Edge[]>;
   isEdgeInteractive?: (edge: Edge) => boolean;
   connectionDrag: RefObject<ConnectionDragState | null>;
+  endDrag?: () => void;
+  revealCreatedEdges?: (sourceIDs: Iterable<string>, targetID: string) => void;
   exportCoordinator: MediaExportController;
   fileDialogOpen?: RefObject<boolean>;
 }
@@ -597,6 +601,8 @@ export function createCanvasNodeActions(
     edgesRef,
     isEdgeInteractive = alwaysInteractiveEdge,
     connectionDrag,
+    endDrag = noopDragAction,
+    revealCreatedEdges = noopRevealCreatedEdges,
     exportCoordinator,
     fileDialogOpen,
   } = context;
@@ -872,16 +878,21 @@ export function createCanvasNodeActions(
       return Promise.resolve();
     }
     return run(async () => {
+      if (connect && !connectionAllowed({ source, target }, canvasStore.getState().edges)) {
+        return;
+      }
       await flushEntityWriter(target);
       const applyChange = connect ? api.nodes.addNodeReference : api.nodes.removeNodeReference;
       await enqueueEntityWrite(target, () => applyChange(source, target));
       await reloadCanvas();
+      if (connect) revealCreatedEdges([source], target);
     });
   };
 
   const finishConnection = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
     const drag = connectionDrag.current;
     connectionDrag.current = null;
+    endDrag();
     if (!drag || drag.cancelled) return;
     const root = canvas.current?.querySelector<HTMLElement>(".react-flow");
     if (!root) return;

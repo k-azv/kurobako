@@ -68,8 +68,9 @@ const HANDLE_SELECTOR = ".react-flow__handle";
 const CARD_SELECTOR = "[data-canvas-main-card]";
 const NODE_SELECTOR = ".react-flow__node";
 const PANE_SELECTOR = ".react-flow__pane";
+const FEEDBACK_EDGE_SELECTOR = ".react-flow__edge.is-connection-feedback";
 const NON_BLANK_PANE_SELECTOR =
-  ".react-flow__edge,.react-flow__connectionline,.react-flow__nodesselection,.react-flow__selection";
+  ".react-flow__edge:not(.is-connection-feedback),.react-flow__connectionline,.react-flow__nodesselection,.react-flow__selection";
 
 function oppositeHandleType(handleType: ConnectionHandleType): ConnectionHandleType {
   return handleType === "source" ? "target" : "source";
@@ -134,6 +135,7 @@ function topElementAtPoint(root: HTMLElement, clientX: number, clientY: number):
     typeof doc.elementsFromPoint === "function" ? doc.elementsFromPoint(clientX, clientY) : [];
   if (stack.length === 0) return doc.elementFromPoint(clientX, clientY);
   for (const element of stack) {
+    if (element.closest(FEEDBACK_EDGE_SELECTOR)) continue;
     const handle = element.closest<HTMLElement>(HANDLE_SELECTOR);
     if (handle && !isPointInside(handle.getBoundingClientRect(), clientX, clientY)) continue;
     return element;
@@ -474,24 +476,6 @@ function CanvasConnectionLine({
     card: null,
     handle: null,
   });
-
-  useEffect(() => {
-    const cancel = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      const active = drag.current;
-      if (!active || active.cancelled) return;
-      active.cancelled = true;
-      event.preventDefault();
-      event.stopPropagation();
-      const { cancelConnection, domNode } = store.getState();
-      cancelConnection();
-      // React Flow 12 ends edge auto-pan and removes drag listeners on mouseup.
-      // The cancelled flag prevents its onConnect and onConnectEnd from committing.
-      domNode?.getRootNode().dispatchEvent(new MouseEvent("mouseup"));
-    };
-    window.addEventListener("keydown", cancel, true);
-    return () => window.removeEventListener("keydown", cancel, true);
-  }, [drag, store]);
 
   useEffect(
     () => () => {

@@ -134,8 +134,9 @@
   stroke-width: 2.25;
 }
 
-.react-flow__edge.is-connection-feedback {
-  pointer-events: none;
+.react-flow__edge.is-connection-feedback,
+.react-flow__edge.is-connection-feedback * {
+  pointer-events: none !important;
 }
 
 .react-flow__edge.is-recently-created .react-flow__edge-path,
@@ -149,6 +150,13 @@
 
 .react-flow__edge.is-recently-created-fading .react-flow__edge-path {
   opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge.is-recently-created .react-flow__edge-path,
+  .react-flow__edge.is-recently-created-fading .react-flow__edge-path {
+    transition: none;
+  }
 }
 
 .react-flow__connection-path,

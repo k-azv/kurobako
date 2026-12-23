@@ -235,6 +235,32 @@ describe("canvas connection resolution", () => {
     });
     expect(drop(multiRoot, 490, 158)).toEqual({ kind: "none", reason: "no-target" });
   });
+
+  test("read-only connection feedback edges never block blank magnetic snapping", () => {
+    const root = flowRoot();
+    const [nodeA, nodeB] = [flowNode("a", boxA), flowNode("b", boxB)];
+    const feedbackEdge = div("react-flow__edge is-connection-feedback");
+    const feedbackPath = div("react-flow__edge-path");
+    feedbackEdge.append(feedbackPath);
+    root.append(nodeA.root, nodeB.root, feedbackEdge);
+    const targetRect = nodeB.target.getBoundingClientRect();
+    const hoverPoint = {
+      left: targetRect.left - 10,
+      top: targetRect.top + 1,
+      width: 8,
+      height: 8,
+    };
+    place(feedbackPath, hoverPoint, 6);
+    const snapX = hoverPoint.left + 4;
+    const snapY = hoverPoint.top + 4;
+    expect(drop(root, snapX, snapY)).toMatchObject({
+      kind: "target",
+      connection: { source: "a", target: "b" },
+    });
+
+    feedbackEdge.className = "react-flow__edge";
+    expect(drop(root, snapX, snapY)).toEqual({ kind: "none", reason: "blocked" });
+  });
 });
 
 describe("canvas aggregate connection resolution", () => {
