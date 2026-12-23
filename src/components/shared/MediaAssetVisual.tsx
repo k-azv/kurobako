@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AudioLines, Film, ImageIcon } from "@/components/ui/icons";
-import type { MediaPreview, NodeVersion } from "@/api/client";
+import type { MediaPreview, NodeVersionPreview } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
 import { mediaPosterThumbnailURL, mediaThumbnailURL } from "@/lib/mediaAssets";
 import { cn } from "@/lib/utils";
@@ -96,12 +96,39 @@ export function VersionVisual({
   version,
   kind,
 }: {
-  version: NodeVersion;
+  version: NodeVersionPreview;
   kind: VersionKind;
 }): React.JSX.Element {
   const { messages } = useLocale();
   const [failedPoster, setFailedPoster] = useState<string | null>(null);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver === "undefined");
+  const fallbackRef = useRef<HTMLSpanElement>(null);
   const media = version.media;
+  const poster = kind === "video" ? mediaPosterThumbnailURL(media) : undefined;
+  const needsVideoFallback =
+    kind === "video" && Boolean(media?.media_url) && (!poster || poster === failedPoster);
+
+  useEffect(() => {
+    if (!needsVideoFallback || inView) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const element = fallbackRef.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [inView, needsVideoFallback]);
+
   if (!media?.media_url) {
     return <MediaAssetVisual kind={kind} mode="icon" />;
   }
@@ -125,7 +152,6 @@ export function VersionVisual({
   }
   const alt = media.name || messages.sharedVersionAlt(version.version_number);
   if (kind === "video") {
-    const poster = mediaPosterThumbnailURL(media);
     if (poster && poster !== failedPoster) {
       return (
         <img
@@ -134,19 +160,24 @@ export function VersionVisual({
           alt={alt}
           draggable={false}
           decoding="async"
+          loading="lazy"
           onError={() => setFailedPoster(poster)}
         />
       );
     }
     return (
-      <video
-        className="block size-full object-cover"
-        src={media.media_url}
-        aria-label={alt}
-        muted
-        playsInline
-        preload="metadata"
-      />
+      <span ref={fallbackRef} className="block size-full bg-sunken">
+        {inView ? (
+          <video
+            className="block size-full object-cover"
+            src={media.media_url}
+            aria-label={alt}
+            muted
+            playsInline
+            preload="metadata"
+          />
+        ) : null}
+      </span>
     );
   }
   return (
@@ -156,6 +187,7 @@ export function VersionVisual({
       alt={alt}
       draggable={false}
       decoding="async"
+      loading="lazy"
     />
   );
 }

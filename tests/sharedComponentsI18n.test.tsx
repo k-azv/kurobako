@@ -132,19 +132,38 @@ describe("shared component bilingual rendering and live locale updates", () => {
   });
 
   test("MediaAssetVisual and VersionVisual localize fallback labels and alt text", async () => {
-    setLocaleForTest("en");
-    const placeholder = await render(<MediaAssetVisual kind="image" />);
-    const image = await render(<MediaAssetVisual kind="image" media={makeMediaPreview({ media_url: "/a.png", name: "" })} />);
-    const video = await render(<MediaAssetVisual kind="video" media={makeMediaPreview({ media_url: "/v.mp4", name: "" })} />);
-    const version = await render(<VersionVisual kind="video" version={makeVersion({ version_number: 2, media: makeMediaPreview({ media_url: "/v2.mp4", name: "" }) })} />);
-    expectText(placeholder.container, "No media");
-    expectAttr(image.container.querySelector("img"), "alt", "Image asset");
-    expectAttr(video.container.querySelector("video"), "aria-label", "Video asset");
-    expectAttr(version.container.querySelector("video"), "aria-label", "Version V2");
-    await switchLocale("zh-Hans");
-    expectText(placeholder.container, "空媒体");
-    expectAttr(image.container.querySelector("img"), "alt", "图片素材");
-    expectAttr(version.container.querySelector("video"), "aria-label", "版本 V2");
+    const originalObserver = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      constructor(private readonly cb: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.cb(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+    try {
+      setLocaleForTest("en");
+      const placeholder = await render(<MediaAssetVisual kind="image" />);
+      const image = await render(<MediaAssetVisual kind="image" media={makeMediaPreview({ media_url: "/a.png", name: "" })} />);
+      const video = await render(<MediaAssetVisual kind="video" media={makeMediaPreview({ media_url: "/v.mp4", name: "" })} />);
+      const version = await render(<VersionVisual kind="video" version={makeVersion({ version_number: 2, media: makeMediaPreview({ media_url: "/v2.mp4", name: "" }) })} />);
+      expectText(placeholder.container, "No media");
+      expectAttr(image.container.querySelector("img"), "alt", "Image asset");
+      expectAttr(video.container.querySelector("video"), "aria-label", "Video asset");
+      expectAttr(version.container.querySelector("video"), "aria-label", "Version V2");
+      await switchLocale("zh-Hans");
+      expectText(placeholder.container, "空媒体");
+      expectAttr(image.container.querySelector("img"), "alt", "图片素材");
+      expectAttr(version.container.querySelector("video"), "aria-label", "版本 V2");
+    } finally {
+      globalThis.IntersectionObserver = originalObserver;
+    }
   });
 
   test("MediaExportFeedback localizes all states live", async () => {
