@@ -96,6 +96,7 @@ export interface CanvasStoreState {
   ) => void;
   applyFlowEdgeChanges: (changes: EdgeChange[]) => void;
   selectOnlyNode: (nodeID: string) => void;
+  selectOnlyNodes: (nodeIDs: readonly string[]) => void;
   clearSelection: () => void;
   clearSelectedEdges: () => void;
   updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
@@ -549,10 +550,15 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
     },
 
     selectOnlyNode(nodeID): void {
+      get().selectOnlyNodes([nodeID]);
+    },
+
+    selectOnlyNodes(nodeIDs): void {
       const state = get();
+      const selectedSet = new Set(nodeIDs);
       let nodesChanged = false;
       const nextNodes = state.nodes.map((node) => {
-        const selected = node.id === nodeID;
+        const selected = selectedSet.has(node.id);
         if (node.selected === selected) return node;
         nodesChanged = true;
         return { ...node, selected };
