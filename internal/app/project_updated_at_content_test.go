@@ -534,3 +534,91 @@ func TestAssembledProjectUpdatedAtLibraryProjectScopeAndGlobalIsolation(t *testi
 		tc.check(t, "DeleteSavedPrompt "+tc.name, s, projectID, func() { mustOK(t, s.Libraries.DeleteSavedPrompt(ctx, prompt.ID)) })
 	}
 }
+
+func TestAssembledProjectUpdatedAtCanvasGroups(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openAppServices(t)
+	projectID := must(s.Projects.CreateProject(ctx, "更新时间-画布编组"))(t).ID
+	n1 := must(s.Projects.CreateCanvasNode(ctx, projectID, "text", 0, 0))(t)
+	n2 := must(s.Projects.CreateCanvasNode(ctx, projectID, "image", 260, 0))(t)
+	free := must(s.Projects.CreateCanvasNode(ctx, projectID, "image", 560, 0))(t)
+
+	var created project.CreateCanvasGroupResult
+	assertUpdatedAtAdvances(t, "CreateCanvasGroup", s, projectID, func() {
+		created = must(s.Projects.CreateCanvasGroup(ctx, projectID, []string{n1.Node.ID, n2.Node.ID}, "编组"))(t)
+	})
+	groupID := created.Group.ID
+	assertUpdatedAtUnchanged(t, "CreateCanvasGroup idempotent", s, projectID, func() {
+		same := must(s.Projects.CreateCanvasGroup(ctx, projectID, []string{n2.Node.ID, n1.Node.ID}, "编组"))(t)
+		if same.Changed {
+			t.Fatalf("idempotent CreateCanvasGroup changed = true: %+v", same)
+		}
+	})
+
+	assertUpdatedAtAdvances(t, "RenameCanvasGroup", s, projectID, func() {
+		must(s.Projects.RenameCanvasGroup(ctx, projectID, groupID, "开场镜头", "编组"))(t)
+	})
+	assertUpdatedAtUnchanged(t, "RenameCanvasGroup no-op", s, projectID, func() {
+		must(s.Projects.RenameCanvasGroup(ctx, projectID, groupID, "开场镜头", "编组"))(t)
+	})
+	assertUpdatedAtAdvances(t, "RenameCanvasGroup clear", s, projectID, func() {
+		must(s.Projects.RenameCanvasGroup(ctx, projectID, groupID, "   ", "编组"))(t)
+	})
+	assertUpdatedAtUnchanged(t, "RenameCanvasGroup clear same auto prefix", s, projectID, func() {
+		must(s.Projects.RenameCanvasGroup(ctx, projectID, groupID, "", "编组"))(t)
+	})
+
+	assertUpdatedAtAdvances(t, "UpdateCanvasGroupColor", s, projectID, func() {
+		must(s.Projects.UpdateCanvasGroupColor(ctx, projectID, groupID, project.CanvasGroupColorSage))(t)
+	})
+	assertUpdatedAtUnchanged(t, "UpdateCanvasGroupColor no-op", s, projectID, func() {
+		must(s.Projects.UpdateCanvasGroupColor(ctx, projectID, groupID, project.CanvasGroupColorSage))(t)
+	})
+
+	movedPositions := []project.Position{
+		{ID: n1.Node.ID, X: 40, Y: 60, ZIndex: n1.ZIndex + 10},
+		{ID: n2.Node.ID, X: 300, Y: 60, ZIndex: n2.ZIndex + 10},
+	}
+	assertUpdatedAtAdvances(t, "MoveCanvasGroup", s, projectID, func() {
+		mustOK(t, s.Projects.MoveCanvasGroup(ctx, projectID, groupID, created.Group.ZIndex+5, movedPositions))
+	})
+	assertUpdatedAtUnchanged(t, "MoveCanvasGroup no-op", s, projectID, func() {
+		mustOK(t, s.Projects.MoveCanvasGroup(ctx, projectID, groupID, created.Group.ZIndex+5, movedPositions))
+	})
+
+	assertUpdatedAtAdvances(t, "AddNodesToGroup", s, projectID, func() {
+		must(s.Projects.AddNodesToGroup(ctx, projectID, groupID, []project.Position{
+			{ID: free.Node.ID, X: 540, Y: 60, ZIndex: free.ZIndex + 10},
+		}))(t)
+	})
+	assertUpdatedAtAdvances(t, "RemoveNodesFromGroup", s, projectID, func() {
+		must(s.Projects.RemoveNodesFromGroup(ctx, projectID, []string{free.Node.ID}))(t)
+	})
+	assertUpdatedAtUnchanged(t, "RemoveNodesFromGroup no-op", s, projectID, func() {
+		must(s.Projects.RemoveNodesFromGroup(ctx, projectID, []string{free.Node.ID}))(t)
+	})
+
+	assertUpdatedAtAdvances(t, "UngroupCanvasGroup", s, projectID, func() {
+		must(s.Projects.UngroupCanvasGroup(ctx, projectID, groupID))(t)
+	})
+
+	undoGroup := must(s.Undo.CreateCanvasGroup(ctx, projectID, []string{n1.Node.ID}, "编组"))(t)
+	assertUpdatedAtAdvances(t, "applied group undo", s, projectID, func() {
+		if res := must(s.Undo.Undo(ctx, projectID))(t); !res.Applied || res.Kind != undo.KindCreateGroup {
+			t.Fatalf("undo create_group = %+v", res)
+		}
+	})
+	assertUpdatedAtAdvances(t, "applied group redo", s, projectID, func() {
+		if res := must(s.Undo.Redo(ctx, projectID))(t); !res.Applied || res.TargetGroupID != undoGroup.Group.ID {
+			t.Fatalf("redo create_group = %+v", res)
+		}
+	})
+	must(s.Undo.RenameCanvasGroup(ctx, projectID, undoGroup.Group.ID, "待删", "编组"))(t)
+	must(s.Projects.UngroupCanvasGroup(ctx, projectID, undoGroup.Group.ID))(t)
+	assertUpdatedAtUnchanged(t, "skipped rename_group undo", s, projectID, func() {
+		if res := must(s.Undo.Undo(ctx, projectID))(t); res.Applied || res.NoticeCode != undo.NoticeTargetsUnavailableSkipped {
+			t.Fatalf("skipped rename_group undo = %+v", res)
+		}
+	})
+}
