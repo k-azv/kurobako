@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import { createStore } from "zustand/vanilla";
-import type { CanvasNode } from "@/api/client";
 import { activeFocusElement, focusConnectedElement } from "@/lib/focus";
+import { memberIDsForGroup, projectCanvasGroups } from "./canvasGroupGeometry";
 import {
   computeCanvasSearchSnapshot,
   reconcileCanvasSearchSelection,
+  sameSearchTarget,
   stepCanvasSearchMatch,
   type CanvasSearchCandidate,
   type CanvasSearchMatch,
+  type CanvasSearchTarget,
 } from "./canvasSearch";
 import { resolveCanvasNodeBounds } from "./nodeGeometry";
-import { canvasStore } from "./canvasStore";
+import { canvasStore, type CanvasStoreState } from "./canvasStore";
 import {
   createIdleCanvasSearchState,
   type CanvasSearchContextValue,
@@ -22,7 +24,7 @@ import type { CanvasNodeFocusControls } from "./useCanvasNodeFocus";
 
 export interface UseCanvasSearchOptions extends Pick<
   CanvasNodeFocusControls,
-  "centerAndSelectNode" | "handoffFocusToNodeCard"
+  "centerAndSelectNode" | "centerAndSelectGroup" | "handoffFocusToNodeCard" | "handoffFocusToGroup"
 > {
   projectID: string;
   canvas: RefObject<HTMLDivElement | null>;
@@ -38,22 +40,45 @@ export interface CanvasSearchController {
 }
 
 function buildSearchCandidates(
-  nodes: readonly CanvasFlowNode[],
+  storeState: Pick<
+    CanvasStoreState,
+    "nodes" | "records" | "groups" | "activeLayoutOverlays" | "activeGroupZOverrides"
+  >,
   flow: FlowInstance | null,
-  records: readonly CanvasNode[],
 ): CanvasSearchCandidate[] {
+  const { nodes, records, groups, activeLayoutOverlays, activeGroupZOverrides } = storeState;
   const recordsByID = new Map(records.map((record) => [record.node.id, record]));
   const candidates: CanvasSearchCandidate[] = [];
   for (const node of nodes) {
     const bounds = resolveCanvasNodeBounds(node.id, flow, node, recordsByID.get(node.id));
     if (!bounds) continue;
     candidates.push({
+      kind: "node",
       id: node.id,
       name: node.data.name,
       x: bounds.x,
       y: bounds.y,
       width: bounds.width,
       height: bounds.height,
+    });
+  }
+  const groupProjections = projectCanvasGroups({
+    groups,
+    records,
+    nodes,
+    overlays: activeLayoutOverlays,
+    groupZOverrides: activeGroupZOverrides,
+    flow,
+  });
+  for (const projection of groupProjections) {
+    candidates.push({
+      kind: "group",
+      id: projection.group.id,
+      name: projection.group.name,
+      x: projection.bounds.x,
+      y: projection.bounds.y,
+      width: projection.bounds.width,
+      height: projection.bounds.height,
     });
   }
   return candidates;
@@ -68,6 +93,7 @@ function sameCandidates(
     const left = previous[index]!;
     const right = next[index]!;
     if (
+      left.kind !== right.kind ||
       left.id !== right.id ||
       left.name !== right.name ||
       left.x !== right.x ||
@@ -89,7 +115,11 @@ function sameMatches(
   for (let index = 0; index < next.length; index += 1) {
     const left = previous[index]!;
     const right = next[index]!;
-    if (left.nodeID !== right.nodeID || left.ranges.length !== right.ranges.length) {
+    if (
+      left.kind !== right.kind ||
+      left.id !== right.id ||
+      left.ranges.length !== right.ranges.length
+    ) {
       return false;
     }
     for (let rangeIndex = 0; rangeIndex < right.ranges.length; rangeIndex += 1) {
@@ -103,9 +133,18 @@ function sameMatches(
   return true;
 }
 
-// 候选节点的 ID、名称、位置与尺寸签名未变时跳过被动重算，避免选区拖拽或任务状态刷新触发搜索快照重建
+// 候选节点与编组的类型、ID、名称、位置与尺寸签名未变时跳过被动重算，避免选区拖拽或任务状态刷新触发搜索快照重建
 export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchController {
-  const { projectID, canvas, flow, nodes, centerAndSelectNode, handoffFocusToNodeCard } = options;
+  const {
+    projectID,
+    canvas,
+    flow,
+    nodes,
+    centerAndSelectNode,
+    centerAndSelectGroup,
+    handoffFocusToNodeCard,
+    handoffFocusToGroup,
+  } = options;
   const store = useMemo(
     () => createStore<CanvasSearchStoreState>(() => createIdleCanvasSearchState()),
     [],
@@ -113,10 +152,22 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const searchComposingRef = useRef(false);
   const lastCandidatesRef = useRef<readonly CanvasSearchCandidate[] | null>(null);
-  const centerAndSelectRef = useRef(centerAndSelectNode);
-  const handoffFocusRef = useRef(handoffFocusToNodeCard);
-  centerAndSelectRef.current = centerAndSelectNode;
-  handoffFocusRef.current = handoffFocusToNodeCard;
+  const centerAndSelectNodeRef = useRef(centerAndSelectNode);
+  const centerAndSelectGroupRef = useRef(centerAndSelectGroup);
+  const handoffFocusNodeRef = useRef(handoffFocusToNodeCard);
+  const handoffFocusGroupRef = useRef(handoffFocusToGroup);
+  centerAndSelectNodeRef.current = centerAndSelectNode;
+  centerAndSelectGroupRef.current = centerAndSelectGroup;
+  handoffFocusNodeRef.current = handoffFocusToNodeCard;
+  handoffFocusGroupRef.current = handoffFocusToGroup;
+
+  const locateTarget = useCallback((target: CanvasSearchTarget) => {
+    if (target.kind === "group") {
+      centerAndSelectGroupRef.current(target.id, { interpolate: "linear" });
+      return;
+    }
+    centerAndSelectNodeRef.current(target.id, { openConfig: false, interpolate: "linear" });
+  }, []);
 
   const resetSession = useCallback(() => {
     returnFocusRef.current = null;
@@ -169,8 +220,7 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
         if (current.query !== rawQuery) store.setState({ query: rawQuery });
         return;
       }
-      const storeState = canvasStore.getState();
-      const candidates = buildSearchCandidates(storeState.nodes, flow.current, storeState.records);
+      const candidates = buildSearchCandidates(canvasStore.getState(), flow.current);
       lastCandidatesRef.current = candidates;
       const snapshot = computeCanvasSearchSnapshot(candidates, rawQuery);
       if (!snapshot.normalizedQuery || snapshot.matches.length === 0) {
@@ -179,35 +229,38 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
           normalizedQuery: snapshot.normalizedQuery,
           matches: snapshot.matches,
           rangesByNodeID: snapshot.rangesByNodeID,
-          activeNodeID: null,
-          locatedNodeID: null,
+          rangesByGroupID: snapshot.rangesByGroupID,
+          activeTarget: null,
+          locatedTarget: null,
         });
         return;
       }
-      const targetNodeID = snapshot.matches[0]!.nodeID;
+      const firstMatch = snapshot.matches[0]!;
+      const target: CanvasSearchTarget = { kind: firstMatch.kind, id: firstMatch.id };
       store.setState({
         query: rawQuery,
         normalizedQuery: snapshot.normalizedQuery,
         matches: snapshot.matches,
         rangesByNodeID: snapshot.rangesByNodeID,
-        activeNodeID: targetNodeID,
-        locatedNodeID: targetNodeID,
+        rangesByGroupID: snapshot.rangesByGroupID,
+        activeTarget: target,
+        locatedTarget: target,
       });
-      centerAndSelectRef.current(targetNodeID, { openConfig: false, interpolate: "linear" });
+      locateTarget(target);
     },
-    [flow, store],
+    [flow, locateTarget, store],
   );
 
   const stepMatch = useCallback(
     (direction: "next" | "prev") => {
       const current = store.getState();
       if (!current.open) return;
-      const targetNodeID = stepCanvasSearchMatch(current.matches, current.activeNodeID, direction);
-      if (!targetNodeID) return;
-      store.setState({ activeNodeID: targetNodeID, locatedNodeID: targetNodeID });
-      centerAndSelectRef.current(targetNodeID, { openConfig: false, interpolate: "linear" });
+      const target = stepCanvasSearchMatch(current.matches, current.activeTarget, direction);
+      if (!target) return;
+      store.setState({ activeTarget: target, locatedTarget: target });
+      locateTarget(target);
     },
-    [store],
+    [locateTarget, store],
   );
 
   const closeSearch = useCallback(() => {
@@ -219,23 +272,39 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
     lastCandidatesRef.current = null;
     store.setState(createIdleCanvasSearchState());
     if (
-      current.locatedNodeID !== null &&
-      current.locatedNodeID === current.activeNodeID &&
-      canvasStore.getState().nodes.some((node) => node.id === current.locatedNodeID)
+      current.locatedTarget !== null &&
+      sameSearchTarget(current.locatedTarget, current.activeTarget)
     ) {
-      handoffFocusRef.current(current.locatedNodeID);
-      return;
+      const storeState = canvasStore.getState();
+      if (
+        current.locatedTarget.kind === "group" &&
+        storeState.groups.some((group) => group.id === current.locatedTarget!.id) &&
+        memberIDsForGroup(
+          current.locatedTarget.id,
+          storeState.records,
+          storeState.activeLayoutOverlays,
+        ).length > 0
+      ) {
+        handoffFocusGroupRef.current(current.locatedTarget.id);
+        return;
+      }
+      if (
+        current.locatedTarget.kind === "node" &&
+        storeState.nodes.some((node) => node.id === current.locatedTarget!.id)
+      ) {
+        handoffFocusNodeRef.current(current.locatedTarget.id);
+        return;
+      }
     }
     requestAnimationFrame(() => {
       if (!focusConnectedElement(returnFocus)) focusConnectedElement(canvas.current);
     });
   }, [canvas, store]);
 
-  useEffect(() => {
+  const syncPassiveMatches = useCallback(() => {
     const state = store.getState();
     if (!state.open || state.normalizedQuery === "") return;
-    const storeState = canvasStore.getState();
-    const candidates = buildSearchCandidates(nodes, flow.current, storeState.records);
+    const candidates = buildSearchCandidates(canvasStore.getState(), flow.current);
     if (sameCandidates(lastCandidatesRef.current, candidates)) return;
     lastCandidatesRef.current = candidates;
     const snapshot = computeCanvasSearchSnapshot(candidates, state.normalizedQuery);
@@ -243,17 +312,24 @@ export function useCanvasSearch(options: UseCanvasSearchOptions): CanvasSearchCo
     const selection = reconcileCanvasSearchSelection(
       snapshot.matches,
       state.matches,
-      state.activeNodeID,
-      state.locatedNodeID,
+      state.activeTarget,
+      state.locatedTarget,
     );
     store.setState({
       normalizedQuery: snapshot.normalizedQuery,
       matches: snapshot.matches,
       rangesByNodeID: snapshot.rangesByNodeID,
-      activeNodeID: selection.activeNodeID,
-      locatedNodeID: selection.locatedNodeID,
+      rangesByGroupID: snapshot.rangesByGroupID,
+      activeTarget: selection.activeTarget,
+      locatedTarget: selection.locatedTarget,
     });
-  }, [flow, nodes, store]);
+  }, [flow, store]);
+
+  useEffect(() => canvasStore.subscribe(syncPassiveMatches), [syncPassiveMatches]);
+
+  useEffect(() => {
+    syncPassiveMatches();
+  }, [nodes, syncPassiveMatches]);
 
   const context = useMemo<CanvasSearchContextValue>(
     () => ({ store, openSearch, closeSearch, setQuery, stepMatch, setComposing, isComposing }),

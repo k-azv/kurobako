@@ -46,10 +46,10 @@ describe("canvas node search integration", () => {
     expect(openEvent.defaultPrevented).toBe(true);
     const bar = view.byTestID("canvas-search-bar");
     expect(bar.getAttribute("role")).toBe("search");
-    expect(bar.getAttribute("aria-label")).toBe("搜索画布节点");
+    expect(bar.getAttribute("aria-label")).toBe("搜索画布节点和编组");
     const input = view.byTestID<HTMLInputElement>("canvas-search-input");
     expect(input.type).toBe("text");
-    expect(input.getAttribute("placeholder")).toBe("搜索节点名称");
+    expect(input.getAttribute("placeholder")).toBe("搜索节点或编组");
     expect(document.activeElement).toBe(input);
     expect(view.queryTestID("canvas-search-count")).toBeNull();
 
@@ -59,7 +59,7 @@ describe("canvas node search integration", () => {
       "first match count",
     );
     await waitFor(
-      () => view.queryTestID("canvas-search-status")?.textContent === "第 1 个，共 3 个匹配节点",
+      () => view.queryTestID("canvas-search-status")?.textContent === "第 1 个，共 3 个匹配项",
       "match status",
     );
     expectCenteredOn(view, 80, 100);
@@ -102,7 +102,7 @@ describe("canvas node search integration", () => {
     expect(view.container.querySelector(".node-name-search-mark")).toBeNull();
 
     const trigger = view.byTestID<HTMLButtonElement>("canvas-search-trigger");
-    expect(trigger.getAttribute("aria-label")).toBe("搜索节点 (Ctrl+F)");
+    expect(trigger.getAttribute("aria-label")).toBe("搜索节点和编组 (Ctrl+F)");
     trigger.focus();
     await click(trigger);
     await waitFor(() => Boolean(view.queryTestID("canvas-search-bar")), "trigger opens search");
@@ -163,7 +163,7 @@ describe("canvas node search integration", () => {
       () => view.queryTestID("canvas-search-count")?.textContent === "0 / 0",
       "zero match count",
     );
-    expect(view.queryTestID("canvas-search-status")?.textContent).toBe("没有匹配的节点");
+    expect(view.queryTestID("canvas-search-status")?.textContent).toBe("没有匹配的节点或编组");
     expect(view.container.querySelector("[data-search-match]")).toBeNull();
     expect(canvas.getAttribute("data-search-active")).toBe("true");
     expect(selectedNodeIDs()).toEqual(["node-other"]);
