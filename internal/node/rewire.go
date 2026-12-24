@@ -170,7 +170,7 @@ func (service *Service) loadRewireAssetKinds(ctx context.Context, targets []rewi
 		}
 	}
 	kinds := make(map[string]string, len(assetIDs))
-	// service.assets == nil 仅在未注入 asset service 的孤立单测中触发；移除会导致解析独立素材槽位时 nil 指针 panic，守卫测试见 internal/node/rewire_test.go
+	// service.assets == nil 仅在未注入 asset service 的孤立构造中触发；移除会导致解析独立素材槽位时 nil 指针 panic；退出条件：node.New 强制非空 assets 依赖后移除
 	if len(assetIDs) == 0 || service.assets == nil {
 		return kinds, nil
 	}

@@ -181,7 +181,7 @@ function targetAnchorOffset(
       };
     }
   }
-  // 目标节点处于视口外未测量、隐藏态或无头 DOM 返回 0×0 rect 时回退几何估算；移除后扇形预览曲线会消失或误拉向画布左上角 (0, 0)，守卫测试见 tests/canvasRewire.test.tsx
+  // 目标节点处于视口外未测量、隐藏态或无头 DOM 返回 0×0 rect 时回退几何估算；移除后扇形预览曲线会消失或误拉向画布左上角 (0, 0)；退出条件：所有画布目标节点始终保持真实挂载且具有非零 DOM 测量盒后移除
   const node = nodes.find((entry) => entry.id === targetID);
   const bounds = node ? resolveCanvasNodeBounds(targetID, null, node) : null;
   if (!bounds) return null;
