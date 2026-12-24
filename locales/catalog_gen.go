@@ -21199,3 +21199,473 @@ func CanvasVersionBranchFailed() string { return In(i18n.Locale()).CanvasVersion
 func (msgs Messages) CanvasVersionBranchFailed() string {
 	return Catalog.Format(msgs.locale, "canvasVersionBranchFailed", nil)
 }
+
+// NodeCropName says "{name} Crop"
+// in the language the app shows.
+//
+// Default automatic node name for an image node created by cropping a
+// source image node.
+func NodeCropName(name string) string { return In(i18n.Locale()).NodeCropName(name) }
+
+// NodeCropName says "{name} Crop"
+// in the language of msgs.
+//
+// Default automatic node name for an image node created by cropping a
+// source image node.
+func (msgs Messages) NodeCropName(name string) string {
+	return Catalog.Format(msgs.locale, "nodeCropName", map[string]any{"name": name})
+}
+
+// ErrUnsupportedDerivationOperation says "Unsupported image editing operation"
+// in the language the app shows.
+//
+// Error when submitting a derived image node with an unsupported operation
+// identifier.
+func ErrUnsupportedDerivationOperation() string {
+	return In(i18n.Locale()).ErrUnsupportedDerivationOperation()
+}
+
+// ErrUnsupportedDerivationOperation says "Unsupported image editing operation"
+// in the language of msgs.
+//
+// Error when submitting a derived image node with an unsupported operation
+// identifier.
+func (msgs Messages) ErrUnsupportedDerivationOperation() string {
+	return Catalog.Format(msgs.locale, "errUnsupportedDerivationOperation", nil)
+}
+
+// ErrInvalidDerivationParams says "Invalid image editing parameters"
+// in the language the app shows.
+//
+// Error when derived image parameters are missing, invalid, out of bounds,
+// or inconsistent with image dimensions.
+func ErrInvalidDerivationParams() string { return In(i18n.Locale()).ErrInvalidDerivationParams() }
+
+// ErrInvalidDerivationParams says "Invalid image editing parameters"
+// in the language of msgs.
+//
+// Error when derived image parameters are missing, invalid, out of bounds,
+// or inconsistent with image dimensions.
+func (msgs Messages) ErrInvalidDerivationParams() string {
+	return Catalog.Format(msgs.locale, "errInvalidDerivationParams", nil)
+}
+
+// ErrDerivationOutputFormatMismatch says "Cropped image format does not match the source image contract"
+// in the language the app shows.
+//
+// Error when the uploaded derived image MIME type does not match the
+// required output format for the source image.
+func ErrDerivationOutputFormatMismatch() string {
+	return In(i18n.Locale()).ErrDerivationOutputFormatMismatch()
+}
+
+// ErrDerivationOutputFormatMismatch says "Cropped image format does not match the source image contract"
+// in the language of msgs.
+//
+// Error when the uploaded derived image MIME type does not match the
+// required output format for the source image.
+func (msgs Messages) ErrDerivationOutputFormatMismatch() string {
+	return Catalog.Format(msgs.locale, "errDerivationOutputFormatMismatch", nil)
+}
+
+// ViewerSourceInfoLabel says "Source Info"
+// in the language the app shows.
+//
+// Accessible label and tooltip for toggling or labelling the derivation
+// source info panel in the media viewer.
+func ViewerSourceInfoLabel() string { return In(i18n.Locale()).ViewerSourceInfoLabel() }
+
+// ViewerSourceInfoLabel says "Source Info"
+// in the language of msgs.
+//
+// Accessible label and tooltip for toggling or labelling the derivation
+// source info panel in the media viewer.
+func (msgs Messages) ViewerSourceInfoLabel() string {
+	return Catalog.Format(msgs.locale, "viewerSourceInfoLabel", nil)
+}
+
+// ViewerActionShowSourceInfo says "Show Source Info"
+// in the language the app shows.
+//
+// Context menu item label to expand the derivation source info panel in the
+// media viewer.
+func ViewerActionShowSourceInfo() string { return In(i18n.Locale()).ViewerActionShowSourceInfo() }
+
+// ViewerActionShowSourceInfo says "Show Source Info"
+// in the language of msgs.
+//
+// Context menu item label to expand the derivation source info panel in the
+// media viewer.
+func (msgs Messages) ViewerActionShowSourceInfo() string {
+	return Catalog.Format(msgs.locale, "viewerActionShowSourceInfo", nil)
+}
+
+// ViewerActionHideSourceInfo says "Hide Source Info"
+// in the language the app shows.
+//
+// Context menu item label to collapse the derivation source info panel in
+// the media viewer.
+func ViewerActionHideSourceInfo() string { return In(i18n.Locale()).ViewerActionHideSourceInfo() }
+
+// ViewerActionHideSourceInfo says "Hide Source Info"
+// in the language of msgs.
+//
+// Context menu item label to collapse the derivation source info panel in
+// the media viewer.
+func (msgs Messages) ViewerActionHideSourceInfo() string {
+	return Catalog.Format(msgs.locale, "viewerActionHideSourceInfo", nil)
+}
+
+// ViewerDerivationOpImageCrop says "Image Crop"
+// in the language the app shows.
+//
+// Human-readable operation label for cropped image derivations.
+func ViewerDerivationOpImageCrop() string { return In(i18n.Locale()).ViewerDerivationOpImageCrop() }
+
+// ViewerDerivationOpImageCrop says "Image Crop"
+// in the language of msgs.
+//
+// Human-readable operation label for cropped image derivations.
+func (msgs Messages) ViewerDerivationOpImageCrop() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpImageCrop", nil)
+}
+
+// ViewerDerivationSectionParams says "Crop Parameters"
+// in the language the app shows.
+//
+// Section heading for structured crop parameters in the media viewer source
+// info panel.
+func ViewerDerivationSectionParams() string { return In(i18n.Locale()).ViewerDerivationSectionParams() }
+
+// ViewerDerivationSectionParams says "Crop Parameters"
+// in the language of msgs.
+//
+// Section heading for structured crop parameters in the media viewer source
+// info panel.
+func (msgs Messages) ViewerDerivationSectionParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionParams", nil)
+}
+
+// ViewerDerivationParamRegion says "Crop Region"
+// in the language the app shows.
+//
+// Row label for crop origin coordinates (x, y) in the source info panel.
+func ViewerDerivationParamRegion() string { return In(i18n.Locale()).ViewerDerivationParamRegion() }
+
+// ViewerDerivationParamRegion says "Crop Region"
+// in the language of msgs.
+//
+// Row label for crop origin coordinates (x, y) in the source info panel.
+func (msgs Messages) ViewerDerivationParamRegion() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamRegion", nil)
+}
+
+// ViewerDerivationParamOutputSize says "Output Size"
+// in the language the app shows.
+//
+// Row label for cropped output pixel dimensions in the source info panel.
+func ViewerDerivationParamOutputSize() string {
+	return In(i18n.Locale()).ViewerDerivationParamOutputSize()
+}
+
+// ViewerDerivationParamOutputSize says "Output Size"
+// in the language of msgs.
+//
+// Row label for cropped output pixel dimensions in the source info panel.
+func (msgs Messages) ViewerDerivationParamOutputSize() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamOutputSize", nil)
+}
+
+// ViewerDerivationParamSourceSize says "Original Size"
+// in the language the app shows.
+//
+// Row label for source image pixel dimensions in the source info panel.
+func ViewerDerivationParamSourceSize() string {
+	return In(i18n.Locale()).ViewerDerivationParamSourceSize()
+}
+
+// ViewerDerivationParamSourceSize says "Original Size"
+// in the language of msgs.
+//
+// Row label for source image pixel dimensions in the source info panel.
+func (msgs Messages) ViewerDerivationParamSourceSize() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamSourceSize", nil)
+}
+
+// ViewerDerivationParamAspectRatio says "Aspect Ratio"
+// in the language the app shows.
+//
+// Row label for the selected crop aspect ratio preset in the source info
+// panel.
+func ViewerDerivationParamAspectRatio() string {
+	return In(i18n.Locale()).ViewerDerivationParamAspectRatio()
+}
+
+// ViewerDerivationParamAspectRatio says "Aspect Ratio"
+// in the language of msgs.
+//
+// Row label for the selected crop aspect ratio preset in the source info
+// panel.
+func (msgs Messages) ViewerDerivationParamAspectRatio() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamAspectRatio", nil)
+}
+
+// ViewerDerivationAspectFree says "Free"
+// in the language the app shows.
+//
+// Display label for the freeform crop aspect ratio preset.
+func ViewerDerivationAspectFree() string { return In(i18n.Locale()).ViewerDerivationAspectFree() }
+
+// ViewerDerivationAspectFree says "Free"
+// in the language of msgs.
+//
+// Display label for the freeform crop aspect ratio preset.
+func (msgs Messages) ViewerDerivationAspectFree() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationAspectFree", nil)
+}
+
+// ViewerDerivationAspectOriginal says "Original"
+// in the language the app shows.
+//
+// Display label for the original-ratio crop preset.
+func ViewerDerivationAspectOriginal() string {
+	return In(i18n.Locale()).ViewerDerivationAspectOriginal()
+}
+
+// ViewerDerivationAspectOriginal says "Original"
+// in the language of msgs.
+//
+// Display label for the original-ratio crop preset.
+func (msgs Messages) ViewerDerivationAspectOriginal() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationAspectOriginal", nil)
+}
+
+// ViewerDerivationSectionSources says "Source Asset"
+// in the language the app shows.
+//
+// Section heading for single-hop source assets in the media viewer source
+// info panel.
+func ViewerDerivationSectionSources() string {
+	return In(i18n.Locale()).ViewerDerivationSectionSources()
+}
+
+// ViewerDerivationSectionSources says "Source Asset"
+// in the language of msgs.
+//
+// Section heading for single-hop source assets in the media viewer source
+// info panel.
+func (msgs Messages) ViewerDerivationSectionSources() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionSources", nil)
+}
+
+// ViewerDerivationNoSources says "No source assets recorded"
+// in the language the app shows.
+//
+// Empty state text when a derived asset has no recorded source inputs.
+func ViewerDerivationNoSources() string { return In(i18n.Locale()).ViewerDerivationNoSources() }
+
+// ViewerDerivationNoSources says "No source assets recorded"
+// in the language of msgs.
+//
+// Empty state text when a derived asset has no recorded source inputs.
+func (msgs Messages) ViewerDerivationNoSources() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationNoSources", nil)
+}
+
+// ViewerDerivationSourceFallback says "Source image"
+// in the language the app shows.
+//
+// Fallback name for an unnamed or removed source image in the derivation
+// source info panel.
+func ViewerDerivationSourceFallback() string {
+	return In(i18n.Locale()).ViewerDerivationSourceFallback()
+}
+
+// ViewerDerivationSourceFallback says "Source image"
+// in the language of msgs.
+//
+// Fallback name for an unnamed or removed source image in the derivation
+// source info panel.
+func (msgs Messages) ViewerDerivationSourceFallback() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSourceFallback", nil)
+}
+
+// ViewerDerivationRoleSource says "Source"
+// in the language the app shows.
+//
+// Role label for the direct source input of a local media derivation.
+func ViewerDerivationRoleSource() string { return In(i18n.Locale()).ViewerDerivationRoleSource() }
+
+// ViewerDerivationRoleSource says "Source"
+// in the language of msgs.
+//
+// Role label for the direct source input of a local media derivation.
+func (msgs Messages) ViewerDerivationRoleSource() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationRoleSource", nil)
+}
+
+// LibraryUsageDetachDerivationTitle says "Deleting will detach source links"
+// in the language the app shows.
+//
+// Dialog title when deleting an asset referenced only by derived asset
+// source records.
+func LibraryUsageDetachDerivationTitle() string {
+	return In(i18n.Locale()).LibraryUsageDetachDerivationTitle()
+}
+
+// LibraryUsageDetachDerivationTitle says "Deleting will detach source links"
+// in the language of msgs.
+//
+// Dialog title when deleting an asset referenced only by derived asset
+// source records.
+func (msgs Messages) LibraryUsageDetachDerivationTitle() string {
+	return Catalog.Format(msgs.locale, "libraryUsageDetachDerivationTitle", nil)
+}
+
+// LibraryUsageDetachDerivationDescription says "{name} is still referenced as a source by the derived assets below. Confirming deletes the asset and detaches those s…"
+// in the language the app shows.
+//
+// Dialog body explaining Tier 2 deletion impact when only derivation inputs
+// reference the asset.
+func LibraryUsageDetachDerivationDescription(name string) string {
+	return In(i18n.Locale()).LibraryUsageDetachDerivationDescription(name)
+}
+
+// LibraryUsageDetachDerivationDescription says "{name} is still referenced as a source by the derived assets below. Confirming deletes the asset and detaches those s…"
+// in the language of msgs.
+//
+// Dialog body explaining Tier 2 deletion impact when only derivation inputs
+// reference the asset.
+func (msgs Messages) LibraryUsageDetachDerivationDescription(name string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageDetachDerivationDescription", map[string]any{"name": name})
+}
+
+// LibraryUsageDetachMixedTitle says "Deleting will detach history links"
+// in the language the app shows.
+//
+// Dialog title when deleting an asset referenced by both AI generation
+// metadata and derivation source records.
+func LibraryUsageDetachMixedTitle() string { return In(i18n.Locale()).LibraryUsageDetachMixedTitle() }
+
+// LibraryUsageDetachMixedTitle says "Deleting will detach history links"
+// in the language of msgs.
+//
+// Dialog title when deleting an asset referenced by both AI generation
+// metadata and derivation source records.
+func (msgs Messages) LibraryUsageDetachMixedTitle() string {
+	return Catalog.Format(msgs.locale, "libraryUsageDetachMixedTitle", nil)
+}
+
+// LibraryUsageDetachMixedDescription says "{name} is still referenced in generation history and derived asset sources below. Confirming deletes the asset and de…"
+// in the language the app shows.
+//
+// Dialog body explaining Tier 2 deletion impact when both AI metadata
+// inputs and derivation inputs reference the asset.
+func LibraryUsageDetachMixedDescription(name string) string {
+	return In(i18n.Locale()).LibraryUsageDetachMixedDescription(name)
+}
+
+// LibraryUsageDetachMixedDescription says "{name} is still referenced in generation history and derived asset sources below. Confirming deletes the asset and de…"
+// in the language of msgs.
+//
+// Dialog body explaining Tier 2 deletion impact when both AI metadata
+// inputs and derivation inputs reference the asset.
+func (msgs Messages) LibraryUsageDetachMixedDescription(name string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageDetachMixedDescription", map[string]any{"name": name})
+}
+
+// LibraryUsageDerivationSourceFallback says "Historical source reference"
+// in the language the app shows.
+//
+// Fallback label for a derivation input row in the asset usage confirmation
+// dialog.
+func LibraryUsageDerivationSourceFallback() string {
+	return In(i18n.Locale()).LibraryUsageDerivationSourceFallback()
+}
+
+// LibraryUsageDerivationSourceFallback says "Historical source reference"
+// in the language of msgs.
+//
+// Fallback label for a derivation input row in the asset usage confirmation
+// dialog.
+func (msgs Messages) LibraryUsageDerivationSourceFallback() string {
+	return Catalog.Format(msgs.locale, "libraryUsageDerivationSourceFallback", nil)
+}
+
+// LibraryUsageConfirmDetachMixed says "Detach history links and delete"
+// in the language the app shows.
+//
+// Confirm button label when detaching mixed AI history and derivation
+// source links.
+func LibraryUsageConfirmDetachMixed() string {
+	return In(i18n.Locale()).LibraryUsageConfirmDetachMixed()
+}
+
+// LibraryUsageConfirmDetachMixed says "Detach history links and delete"
+// in the language of msgs.
+//
+// Confirm button label when detaching mixed AI history and derivation
+// source links.
+func (msgs Messages) LibraryUsageConfirmDetachMixed() string {
+	return Catalog.Format(msgs.locale, "libraryUsageConfirmDetachMixed", nil)
+}
+
+// CanvasMenuCrop says "Crop"
+// in the language the app shows.
+//
+// Menu item and toolbar action label to open the image crop editor.
+func CanvasMenuCrop() string { return In(i18n.Locale()).CanvasMenuCrop() }
+
+// CanvasMenuCrop says "Crop"
+// in the language of msgs.
+//
+// Menu item and toolbar action label to open the image crop editor.
+func (msgs Messages) CanvasMenuCrop() string {
+	return Catalog.Format(msgs.locale, "canvasMenuCrop", nil)
+}
+
+// CanvasCropCreated says "Created cropped node \"{name}\""
+// in the language the app shows.
+//
+// Feedback notice shown after cropping creates a new derived image node.
+func CanvasCropCreated(name string) string { return In(i18n.Locale()).CanvasCropCreated(name) }
+
+// CanvasCropCreated says "Created cropped node \"{name}\""
+// in the language of msgs.
+//
+// Feedback notice shown after cropping creates a new derived image node.
+func (msgs Messages) CanvasCropCreated(name string) string {
+	return Catalog.Format(msgs.locale, "canvasCropCreated", map[string]any{"name": name})
+}
+
+// CanvasCropReloadFailed says "Created cropped node \"{name}\", but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Feedback notice when creating a cropped node succeeded but reloading the
+// canvas failed.
+func CanvasCropReloadFailed(name string, reason string) string {
+	return In(i18n.Locale()).CanvasCropReloadFailed(name, reason)
+}
+
+// CanvasCropReloadFailed says "Created cropped node \"{name}\", but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Feedback notice when creating a cropped node succeeded but reloading the
+// canvas failed.
+func (msgs Messages) CanvasCropReloadFailed(name string, reason string) string {
+	return Catalog.Format(msgs.locale, "canvasCropReloadFailed", map[string]any{"name": name, "reason": reason})
+}
+
+// CanvasCropFailed says "Failed to save cropped image"
+// in the language the app shows.
+//
+// Fallback error message when saving a cropped image fails.
+func CanvasCropFailed() string { return In(i18n.Locale()).CanvasCropFailed() }
+
+// CanvasCropFailed says "Failed to save cropped image"
+// in the language of msgs.
+//
+// Fallback error message when saving a cropped image fails.
+func (msgs Messages) CanvasCropFailed() string {
+	return Catalog.Format(msgs.locale, "canvasCropFailed", nil)
+}

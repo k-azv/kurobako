@@ -8217,6 +8217,180 @@ export interface Messages {
    * `Failed to branch version to a new node`
    */
   canvasVersionBranchFailed(): string;
+  /**
+   * Default automatic node name for an image node created by cropping a source image node.
+   *
+   * `{name} Crop`
+   */
+  nodeCropName(name: string): string;
+  /**
+   * Error when submitting a derived image node with an unsupported operation identifier.
+   *
+   * `Unsupported image editing operation`
+   */
+  errUnsupportedDerivationOperation(): string;
+  /**
+   * Error when derived image parameters are missing, invalid, out of bounds, or inconsistent with image dimensions.
+   *
+   * `Invalid image editing parameters`
+   */
+  errInvalidDerivationParams(): string;
+  /**
+   * Error when the uploaded derived image MIME type does not match the required output format for the source image.
+   *
+   * `Cropped image format does not match the source image contract`
+   */
+  errDerivationOutputFormatMismatch(): string;
+  /**
+   * Accessible label and tooltip for toggling or labelling the derivation source info panel in the media viewer.
+   *
+   * `Source Info`
+   */
+  viewerSourceInfoLabel(): string;
+  /**
+   * Context menu item label to expand the derivation source info panel in the media viewer.
+   *
+   * `Show Source Info`
+   */
+  viewerActionShowSourceInfo(): string;
+  /**
+   * Context menu item label to collapse the derivation source info panel in the media viewer.
+   *
+   * `Hide Source Info`
+   */
+  viewerActionHideSourceInfo(): string;
+  /**
+   * Human-readable operation label for cropped image derivations.
+   *
+   * `Image Crop`
+   */
+  viewerDerivationOpImageCrop(): string;
+  /**
+   * Section heading for structured crop parameters in the media viewer source info panel.
+   *
+   * `Crop Parameters`
+   */
+  viewerDerivationSectionParams(): string;
+  /**
+   * Row label for crop origin coordinates (x, y) in the source info panel.
+   *
+   * `Crop Region`
+   */
+  viewerDerivationParamRegion(): string;
+  /**
+   * Row label for cropped output pixel dimensions in the source info panel.
+   *
+   * `Output Size`
+   */
+  viewerDerivationParamOutputSize(): string;
+  /**
+   * Row label for source image pixel dimensions in the source info panel.
+   *
+   * `Original Size`
+   */
+  viewerDerivationParamSourceSize(): string;
+  /**
+   * Row label for the selected crop aspect ratio preset in the source info panel.
+   *
+   * `Aspect Ratio`
+   */
+  viewerDerivationParamAspectRatio(): string;
+  /**
+   * Display label for the freeform crop aspect ratio preset.
+   *
+   * `Free`
+   */
+  viewerDerivationAspectFree(): string;
+  /**
+   * Display label for the original-ratio crop preset.
+   *
+   * `Original`
+   */
+  viewerDerivationAspectOriginal(): string;
+  /**
+   * Section heading for single-hop source assets in the media viewer source info panel.
+   *
+   * `Source Asset`
+   */
+  viewerDerivationSectionSources(): string;
+  /**
+   * Empty state text when a derived asset has no recorded source inputs.
+   *
+   * `No source assets recorded`
+   */
+  viewerDerivationNoSources(): string;
+  /**
+   * Fallback name for an unnamed or removed source image in the derivation source info panel.
+   *
+   * `Source image`
+   */
+  viewerDerivationSourceFallback(): string;
+  /**
+   * Role label for the direct source input of a local media derivation.
+   *
+   * `Source`
+   */
+  viewerDerivationRoleSource(): string;
+  /**
+   * Dialog title when deleting an asset referenced only by derived asset source records.
+   *
+   * `Deleting will detach source links`
+   */
+  libraryUsageDetachDerivationTitle(): string;
+  /**
+   * Dialog body explaining Tier 2 deletion impact when only derivation inputs reference the asset.
+   *
+   * `{name} is still referenced as a source by the derived assets below. Confirming deletes the asset and detaches those source links while keeping the derived assets`
+   */
+  libraryUsageDetachDerivationDescription(name: string): string;
+  /**
+   * Dialog title when deleting an asset referenced by both AI generation metadata and derivation source records.
+   *
+   * `Deleting will detach history links`
+   */
+  libraryUsageDetachMixedTitle(): string;
+  /**
+   * Dialog body explaining Tier 2 deletion impact when both AI metadata inputs and derivation inputs reference the asset.
+   *
+   * `{name} is still referenced in generation history and derived asset sources below. Confirming deletes the asset and detaches those links while keeping the outputs, recipes, and derived assets`
+   */
+  libraryUsageDetachMixedDescription(name: string): string;
+  /**
+   * Fallback label for a derivation input row in the asset usage confirmation dialog.
+   *
+   * `Historical source reference`
+   */
+  libraryUsageDerivationSourceFallback(): string;
+  /**
+   * Confirm button label when detaching mixed AI history and derivation source links.
+   *
+   * `Detach history links and delete`
+   */
+  libraryUsageConfirmDetachMixed(): string;
+  /**
+   * Menu item and toolbar action label to open the image crop editor.
+   *
+   * `Crop`
+   */
+  canvasMenuCrop(): string;
+  /**
+   * Feedback notice shown after cropping creates a new derived image node.
+   *
+   * `Created cropped node "{name}"`
+   */
+  canvasCropCreated(name: string): string;
+  /**
+   * Feedback notice when creating a cropped node succeeded but reloading the canvas failed.
+   *
+   * `Created cropped node "{name}", but canvas refresh failed: {reason}`
+   */
+  canvasCropReloadFailed(name: string, reason: string): string;
+  /**
+   * Fallback error message when saving a cropped image fails.
+   *
+   * `Failed to save cropped image`
+   */
+  canvasCropFailed(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -9596,6 +9770,35 @@ const catalog = createCatalog<Messages>({
     "canvasVersionBranchFallbackDefault": [],
     "canvasVersionBranchReloadFailed": ["version", "name", "reason"],
     "canvasVersionBranchFailed": [],
+    "nodeCropName": ["name"],
+    "errUnsupportedDerivationOperation": [],
+    "errInvalidDerivationParams": [],
+    "errDerivationOutputFormatMismatch": [],
+    "viewerSourceInfoLabel": [],
+    "viewerActionShowSourceInfo": [],
+    "viewerActionHideSourceInfo": [],
+    "viewerDerivationOpImageCrop": [],
+    "viewerDerivationSectionParams": [],
+    "viewerDerivationParamRegion": [],
+    "viewerDerivationParamOutputSize": [],
+    "viewerDerivationParamSourceSize": [],
+    "viewerDerivationParamAspectRatio": [],
+    "viewerDerivationAspectFree": [],
+    "viewerDerivationAspectOriginal": [],
+    "viewerDerivationSectionSources": [],
+    "viewerDerivationNoSources": [],
+    "viewerDerivationSourceFallback": [],
+    "viewerDerivationRoleSource": [],
+    "libraryUsageDetachDerivationTitle": [],
+    "libraryUsageDetachDerivationDescription": ["name"],
+    "libraryUsageDetachMixedTitle": [],
+    "libraryUsageDetachMixedDescription": ["name"],
+    "libraryUsageDerivationSourceFallback": [],
+    "libraryUsageConfirmDetachMixed": [],
+    "canvasMenuCrop": [],
+    "canvasCropCreated": ["name"],
+    "canvasCropReloadFailed": ["name", "reason"],
+    "canvasCropFailed": [],
   },
   messages: {
     "en": {
@@ -10968,6 +11171,35 @@ const catalog = createCatalog<Messages>({
       "canvasVersionBranchFallbackDefault": "used default config",
       "canvasVersionBranchReloadFailed": "Branched V{version} to \"{name}\", but canvas refresh failed: {reason}",
       "canvasVersionBranchFailed": "Failed to branch version to a new node",
+      "nodeCropName": "{name} Crop",
+      "errUnsupportedDerivationOperation": "Unsupported image editing operation",
+      "errInvalidDerivationParams": "Invalid image editing parameters",
+      "errDerivationOutputFormatMismatch": "Cropped image format does not match the source image contract",
+      "viewerSourceInfoLabel": "Source Info",
+      "viewerActionShowSourceInfo": "Show Source Info",
+      "viewerActionHideSourceInfo": "Hide Source Info",
+      "viewerDerivationOpImageCrop": "Image Crop",
+      "viewerDerivationSectionParams": "Crop Parameters",
+      "viewerDerivationParamRegion": "Crop Region",
+      "viewerDerivationParamOutputSize": "Output Size",
+      "viewerDerivationParamSourceSize": "Original Size",
+      "viewerDerivationParamAspectRatio": "Aspect Ratio",
+      "viewerDerivationAspectFree": "Free",
+      "viewerDerivationAspectOriginal": "Original",
+      "viewerDerivationSectionSources": "Source Asset",
+      "viewerDerivationNoSources": "No source assets recorded",
+      "viewerDerivationSourceFallback": "Source image",
+      "viewerDerivationRoleSource": "Source",
+      "libraryUsageDetachDerivationTitle": "Deleting will detach source links",
+      "libraryUsageDetachDerivationDescription": "{name} is still referenced as a source by the derived assets below. Confirming deletes the asset and detaches those source links while keeping the derived assets",
+      "libraryUsageDetachMixedTitle": "Deleting will detach history links",
+      "libraryUsageDetachMixedDescription": "{name} is still referenced in generation history and derived asset sources below. Confirming deletes the asset and detaches those links while keeping the outputs, recipes, and derived assets",
+      "libraryUsageDerivationSourceFallback": "Historical source reference",
+      "libraryUsageConfirmDetachMixed": "Detach history links and delete",
+      "canvasMenuCrop": "Crop",
+      "canvasCropCreated": "Created cropped node \"{name}\"",
+      "canvasCropReloadFailed": "Created cropped node \"{name}\", but canvas refresh failed: {reason}",
+      "canvasCropFailed": "Failed to save cropped image",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -12339,6 +12571,35 @@ const catalog = createCatalog<Messages>({
       "canvasVersionBranchFallbackDefault": "已使用默认配置",
       "canvasVersionBranchReloadFailed": "已将 V{version} 拉出为独立节点「{name}」，但画布刷新失败：{reason}",
       "canvasVersionBranchFailed": "拉出为独立节点失败",
+      "nodeCropName": "{name} 裁剪",
+      "errUnsupportedDerivationOperation": "不支持的图片处理操作",
+      "errInvalidDerivationParams": "图片处理参数无效",
+      "errDerivationOutputFormatMismatch": "裁剪输出图片格式与原图要求不匹配",
+      "viewerSourceInfoLabel": "来源信息",
+      "viewerActionShowSourceInfo": "显示来源信息",
+      "viewerActionHideSourceInfo": "隐藏来源信息",
+      "viewerDerivationOpImageCrop": "图片裁剪",
+      "viewerDerivationSectionParams": "裁剪参数",
+      "viewerDerivationParamRegion": "裁剪区域",
+      "viewerDerivationParamOutputSize": "输出尺寸",
+      "viewerDerivationParamSourceSize": "原图尺寸",
+      "viewerDerivationParamAspectRatio": "画幅比例",
+      "viewerDerivationAspectFree": "自由",
+      "viewerDerivationAspectOriginal": "原图",
+      "viewerDerivationSectionSources": "来源素材",
+      "viewerDerivationNoSources": "未记录来源素材",
+      "viewerDerivationSourceFallback": "原图素材",
+      "viewerDerivationRoleSource": "原图",
+      "libraryUsageDetachDerivationTitle": "删除将解除历史来源关联",
+      "libraryUsageDetachDerivationDescription": "{name} 仍被以下衍生素材记录为来源。确认后仅解除历史来源关联并删除素材，衍生素材保留",
+      "libraryUsageDetachMixedTitle": "删除将解除历史关联",
+      "libraryUsageDetachMixedDescription": "{name} 仍被以下生成记录与衍生素材引用为历史来源。确认后仅解除历史关联并删除素材，成果、配方与衍生素材保留",
+      "libraryUsageDerivationSourceFallback": "历史来源引用",
+      "libraryUsageConfirmDetachMixed": "解除历史关联并彻底删除",
+      "canvasMenuCrop": "裁剪",
+      "canvasCropCreated": "已创建裁剪节点「{name}」",
+      "canvasCropReloadFailed": "已创建裁剪节点「{name}」，但画布刷新失败：{reason}",
+      "canvasCropFailed": "裁剪图片保存失败",
     },
   },
 });
