@@ -3,6 +3,7 @@ package node_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -308,6 +309,24 @@ func TestRewireSameKindPreservesSlotsRolesAndBypassesRestrictions(t *testing.T) 
 	insertActiveTaskLock(t, ctx, f.store, "project", srcB.ID, "lock-b")
 	insertActiveTaskLock(t, ctx, f.store, "project", dstFixed.ID, "lock-fixed")
 
+	// 统计单次多目标改接推进 projects.updated_at 的真实次数
+	if _, err := f.store.Transaction(ctx, []sqlite.Statement{
+		{SQL: "CREATE TABLE project_touch_count (n INTEGER NOT NULL)"},
+		{SQL: "INSERT INTO project_touch_count(n) VALUES(0)"},
+		{SQL: `CREATE TRIGGER trg_count_project_touch AFTER UPDATE ON projects WHEN NEW.id = 'project'
+			BEGIN UPDATE project_touch_count SET n = n + 1; END`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := f.store.Transaction(ctx, []sqlite.Statement{
+			{SQL: "DROP TRIGGER IF EXISTS trg_count_project_touch"},
+			{SQL: "DROP TABLE IF EXISTS project_touch_count"},
+		}); err != nil {
+			t.Errorf("drop project touch counter: %v", err)
+		}
+	}()
+
 	// 自改接零写库
 	events := []string{}
 	unsub := f.changes.Subscribe(func(change platform.Change) {
@@ -342,6 +361,18 @@ func TestRewireSameKindPreservesSlotsRolesAndBypassesRestrictions(t *testing.T) 
 	wantRewired := []string{dstFixed.ID, dstTextOnly.ID, dstOverQuota.ID, dstUnavailable.ID, dstEdgeOnly.ID}
 	assertIDsEqual(t, "RewiredTargetIDs", res.RewiredTargetIDs, wantRewired)
 	assertIDsEqual(t, "updated events", events, wantRewired)
+	touchRows, err := f.store.Query(ctx, "SELECT n FROM project_touch_count")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := touchRows.Values[0][0].(int64); !ok || got != 1 {
+		t.Fatalf("projects.updated_at update count = %#v, want 1", touchRows.Values[0][0])
+	}
+	if _, err := f.store.Transaction(ctx, []sqlite.Statement{
+		{SQL: "DROP TRIGGER trg_count_project_touch"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if len(records) != len(wantRewired) {
 		t.Fatalf("records = %#v, want %d", records, len(wantRewired))
 	}
@@ -634,4 +665,71 @@ func TestRestoreRewiredNodeReferencesGuardsIncompatibleSourceAndOrderedImages(t 
 	// 漂移目标原边均未受损
 	requireNodeReferenceOrder(t, ctx, f.nodes, dstSlotDrifted.ID, []string{srcText.ID})
 	requireNodeReferenceOrder(t, ctx, f.nodes, dstReverseDup.ID, []string{srcText.ID, srcImage.ID})
+}
+
+func TestRewireMultiTargetRollsBackAtomicallyOnConfigUpdateFailure(t *testing.T) {
+	t.Parallel()
+	f := newConfigPlanFixture(t)
+	ctx := f.ctx
+	insertProjectRow(t, ctx, f.store, "project", 4000)
+
+	srcA := f.createNode(t, "image")
+	srcB := f.createNode(t, "image")
+	dst1 := f.createNode(t, "image")
+	dst2 := f.createNode(t, "image")
+	for _, dstID := range []string{dst1.ID, dst2.ID} {
+		if err := f.nodes.AddNodeReference(ctx, srcA.ID, dstID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// loadRewireSnapshot 按 t.id 升序排列，对字典序靠后的第二个目标注入配置更新失败
+	ordered := []string{dst1.ID, dst2.ID}
+	slices.Sort(ordered)
+	firstID, secondID := ordered[0], ordered[1]
+
+	revFirstBefore := requireConfigRevision(t, ctx, f.nodes, firstID)
+	revSecondBefore := requireConfigRevision(t, ctx, f.nodes, secondID)
+	updatedBefore := requireProjectUpdatedAt(t, ctx, f.store, "project")
+
+	if _, err := f.store.Transaction(ctx, []sqlite.Statement{{
+		SQL: `CREATE TRIGGER trg_fail_second_rewire_config
+			BEFORE UPDATE ON node_config
+			WHEN NEW.node_id = '` + secondID + `'
+			BEGIN SELECT RAISE(ABORT, 'injected rewire config failure'); END`,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := f.store.Transaction(ctx, []sqlite.Statement{
+			{SQL: "DROP TRIGGER IF EXISTS trg_fail_second_rewire_config"},
+		}); err != nil {
+			t.Errorf("drop rewire failure trigger: %v", err)
+		}
+	}()
+
+	events := []string{}
+	unsub := f.changes.Subscribe(func(change platform.Change) {
+		if change.Resource == platform.NodeResource && change.Kind == "updated" {
+			events = append(events, change.ID)
+		}
+	})
+	defer unsub()
+
+	_, err := f.nodes.RewireNodeReferences(ctx, srcA.ID, srcB.ID)
+	if err == nil || !strings.Contains(err.Error(), "injected rewire config failure") {
+		t.Fatalf("rewire err = %v, want injected trigger failure", err)
+	}
+
+	requireNodeReferenceOrder(t, ctx, f.nodes, firstID, []string{srcA.ID})
+	requireNodeReferenceOrder(t, ctx, f.nodes, secondID, []string{srcA.ID})
+	if requireConfigRevision(t, ctx, f.nodes, firstID) != revFirstBefore ||
+		requireConfigRevision(t, ctx, f.nodes, secondID) != revSecondBefore {
+		t.Fatalf("config revision mutated after rollback")
+	}
+	if got := requireProjectUpdatedAt(t, ctx, f.store, "project"); got != updatedBefore {
+		t.Fatalf("project updated_at changed from %d to %d after rollback", updatedBefore, got)
+	}
+	if len(events) != 0 {
+		t.Fatalf("unexpected updated events after rollback: %v", events)
+	}
 }

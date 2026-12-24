@@ -170,6 +170,7 @@ func (service *Service) loadRewireAssetKinds(ctx context.Context, targets []rewi
 		}
 	}
 	kinds := make(map[string]string, len(assetIDs))
+	// service.assets == nil 仅在未注入 asset service 的孤立单测中触发；移除会导致解析独立素材槽位时 nil 指针 panic，守卫测试见 internal/node/rewire_test.go
 	if len(assetIDs) == 0 || service.assets == nil {
 		return kinds, nil
 	}
@@ -219,6 +220,7 @@ func (service *Service) evaluateRewireCompatibility(
 		return true, originalRole
 	}
 	resolved, ok, err := service.resolveConfigModel(ctx, target.nodeType, config.ProviderID, config.ModelID)
+	// 下游未配置模型、供应商保护态、模型停用/不可用或解析失败时触发；移除后自由连线下游无法跨类型换源，守卫测试见 internal/node/rewire_test.go
 	if err != nil || !ok {
 		return true, "reference"
 	}

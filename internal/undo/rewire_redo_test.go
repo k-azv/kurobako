@@ -3,25 +3,12 @@ package undo_test
 import (
 	"testing"
 
-	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/undo"
 )
-
-func insertUndoTaskLock(t *testing.T, f *undoFixture, projectID, nodeID, taskID string) {
-	t.Helper()
-	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at
-		) VALUES(?,?,?,'video','running','p','m','text-to-video',1,1)`,
-		Args: []any{taskID, projectID, nodeID},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestRewireUndoRedoRoundTripClearsRedoAndNavigatesToSource(t *testing.T) {
 	t.Parallel()
@@ -99,9 +86,9 @@ func TestRewireUndoRedoRoundTripClearsRedoAndNavigatesToSource(t *testing.T) {
 	}
 
 	// 非空改接（image -> text）在活跃任务锁下仍放行、单步入栈并清空 redo 栈
-	insertUndoTaskLock(t, f, proj.ID, srcImage.Node.ID, "lock-u-src")
-	insertUndoTaskLock(t, f, proj.ID, srcText.Node.ID, "lock-u-dst")
-	insertUndoTaskLock(t, f, proj.ID, dstFree.Node.ID, "lock-u-free")
+	insertActiveTaskForUndoTest(t, f, proj.ID, srcImage.Node.ID, "image", "lock-u-src")
+	insertActiveTaskForUndoTest(t, f, proj.ID, srcText.Node.ID, "text", "lock-u-dst")
+	insertActiveTaskForUndoTest(t, f, proj.ID, dstFree.Node.ID, "video", "lock-u-free")
 
 	fwdRes, err := f.undo.RewireNodeReferences(ctx, srcImage.Node.ID, srcText.Node.ID)
 	if err != nil {
