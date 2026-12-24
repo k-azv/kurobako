@@ -213,6 +213,62 @@ func (service *Service) DeleteCreatedCanvasNode(ctx context.Context, projectID, 
 	return snapshot, true, nil
 }
 
+// DeleteCreatedCanvasNodes 在单一写作用域内批量校验存活目标、任务锁与生成成果守卫后原子删除整批副本节点
+func (service *Service) DeleteCreatedCanvasNodes(ctx context.Context, projectID string, nodeIDs []string) (snapshot RestoreCanvasSnapshot, skipReason RedoDeleteSkipReason, err error) {
+	uniqueIDs := uniqueCanvasIDs(nodeIDs)
+	if len(uniqueIDs) == 0 {
+		return emptyRestoreSnapshot(), RedoDeleteSkipTargetsUnavailable, nil
+	}
+	var (
+		liveIDs  []string
+		affected []string
+	)
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		liveIDs = make([]string, 0, len(uniqueIDs))
+		for _, nodeID := range uniqueIDs {
+			rows, queryErr := service.store.Query(ctx, `SELECT 1 FROM nodes n
+				JOIN canvas_nodes c ON c.node_id=n.id
+				WHERE n.id=? AND n.project_id=? AND c.project_id=?`, nodeID, projectID, projectID)
+			if queryErr != nil {
+				return queryErr
+			}
+			if len(rows.Values) == 0 {
+				continue
+			}
+			liveIDs = append(liveIDs, nodeID)
+		}
+		if len(liveIDs) == 0 {
+			skipReason = RedoDeleteSkipTargetsUnavailable
+			return nil
+		}
+		if lockErr := service.nodes.EnsureNodesWritable(ctx, liveIDs); lockErr != nil {
+			return lockErr
+		}
+		for _, nodeID := range liveIDs {
+			hasOutcomes, outcomeErr := service.nodes.HasGenerationOutcomes(ctx, nodeID)
+			if outcomeErr != nil {
+				return outcomeErr
+			}
+			if hasOutcomes {
+				skipReason = RedoDeleteSkipNewOutputs
+				return nil
+			}
+		}
+		capture, affectedIDs, deleteErr := service.deleteCanvasSelectionLocked(ctx, projectID, liveIDs, nil)
+		if deleteErr != nil {
+			return deleteErr
+		}
+		snapshot = capture
+		affected = affectedIDs
+		return nil
+	})
+	if err != nil || skipReason != "" {
+		return emptyRestoreSnapshot(), skipReason, err
+	}
+	service.publishCanvasSelectionDeleted(projectID, liveIDs, affected)
+	return snapshot, "", nil
+}
+
 func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot) (result node.RestoreNodesResult, err error) {
 	return service.RestoreCanvasNodesWithOptions(ctx, projectID, snapshot, node.RestoreNodesOptions{})
 }

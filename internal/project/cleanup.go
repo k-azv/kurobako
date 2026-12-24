@@ -76,6 +76,7 @@ func (service *Service) DeleteProject(ctx context.Context, id string) (err error
 		return nil
 	})
 	if deleted {
+		service.ClearCanvasClipboard(id)
 		service.changes.Publish(platform.Change{
 			Resource: platform.ProjectResource,
 			ID:       id,

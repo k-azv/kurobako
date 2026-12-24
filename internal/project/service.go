@@ -63,6 +63,9 @@ type Service struct {
 	earlyCancels     map[string]struct{}
 	earlyCancelOrder []string
 	exportClosed     bool
+
+	clipboardMu sync.Mutex
+	clipboards  map[string]canvasClipboardSnapshot
 }
 
 func New(store *platform.Store, changes *platform.Changes, deps Dependencies) *Service {

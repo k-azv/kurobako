@@ -7,8 +7,10 @@
 //   - 项目存在非终态生成任务时禁止删除；删除须在单事务内清理画布、节点、素材与历史后再回收孤儿 Blob
 //   - 项目复制在单事务内克隆画布、素材、版本与项目资源库，名称按 UTF-16 120 码元去重截断且落盘冻结；不复制生成任务，脏引用使整笔回滚
 //   - 批量导出同一时刻至多运行一个活跃作业，候选与来源行各由单条 SQL 只读快照读取；导出全程零数据库写入、不推进 updated_at、不触碰撤销栈且不发布 resourceChanged，退出时须取消活跃作业并等待当前文件句柄与临时文件清理完成
+//   - 画布剪贴板按项目在内存保存最新一条冻结快照（单条 UNION ALL SQL 读快照，零持久化、零 GUI 依赖，项目删除提交后含 ErrProjectReclaimFailed 路径自动清空）；粘贴与复刻共享单写作用域原子落盘，中心锚定在筛选存活副本后按存活集包围盒精准居中，全部跳过时零写库返回 node.ErrRestoreMediaDeleted
 //
-// 公开业务入口集中在 Service（项目 CRUD、置顶切换、项目复制、视口更新、画布读取与节点创建/定位/布局更新与恢复/选区删除/快照恢复、
+// 公开业务入口集中在 Service（项目 CRUD、置顶切换、项目复制、视口更新、画布读取与节点创建/定位/布局更新与恢复/选区删除/快照恢复/批量撤销新建节点、
+// 画布剪贴板 CopyCanvasSelection/PasteCanvasClipboard/DuplicateCanvasSelection/ClearCanvasClipboard、
 // 批量导出 GetBatchExportCandidates/ExportProjectBatch/CancelBatchExport/CloseBatchExports/BatchExportCloser），
 // 数据库迁移由 Migrations 与 CanvasMigrations 提供
 package project
