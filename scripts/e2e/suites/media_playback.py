@@ -674,15 +674,19 @@ def _verify_viewer_and_stage_menu(
     wait_for(automation, "return document.querySelector('[data-testid=viewer-version-status]')?.textContent.includes('V1 / 共 2 版');", "viewer V1")
 
     tool_menus = automation.eval(
-        "const res=[];for(const b of document.querySelectorAll('[data-testid=viewer-stage-tools] button')){b.focus();const r=b.getBoundingClientRect();"
+        "const res=[];for(const b of document.querySelectorAll('[data-testid=viewer-stage-tools] button, .viewer-stage-chrome button')){b.focus();const r=b.getBoundingClientRect();"
         "const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:r.x+r.width/2,clientY:r.y+r.height/2});"
         "b.dispatchEvent(ev);await new Promise(requestAnimationFrame);"
         "res.push({label:b.getAttribute('aria-label'),prevented:ev.defaultPrevented,focused:document.activeElement===b,menu:!!document.querySelector('[data-testid=viewer-stage-menu]')});}"
         "return res;"
     )
     assert tool_menus == [
-        {"label": "另存为", "prevented": True, "focused": True, "menu": False},
         {"label": "生成信息", "prevented": True, "focused": True, "menu": False},
+        {"label": "关闭", "prevented": True, "focused": True, "menu": False},
+        {"label": "网格视图", "prevented": True, "focused": True, "menu": False},
+        {"label": "裁剪", "prevented": True, "focused": True, "menu": False},
+        {"label": "批注", "prevented": True, "focused": True, "menu": False},
+        {"label": "另存为", "prevented": True, "focused": True, "menu": False},
     ], tool_menus
 
     _contextmenu_stage(automation)

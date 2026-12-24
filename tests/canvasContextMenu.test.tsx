@@ -57,6 +57,7 @@ const baseProps = {
   onFitView: noop,
   onPreview: noop,
   onCrop: noop,
+  onAnnotate: noop,
   onMetadata: noop,
   onReplace: noop,
   onExport: noop,
@@ -443,6 +444,7 @@ describe("canvas selection and context menus", () => {
 
   test("shows crop below preview for ready image nodes regardless of task lock and swaps metadata to source info for derived images", async () => {
     const croppedIDs: string[] = [];
+    const annotatedIDs: string[] = [];
     const metadataIDs: string[] = [];
     const makeReadyImage = (overrides: {
       type?: "image" | "video" | "audio";
@@ -472,10 +474,12 @@ describe("canvas selection and context menus", () => {
       menu: nodeMenu(true),
       record: makeReadyImage({ hasMetadata: true }),
       onCrop: (id) => croppedIDs.push(id),
+      onAnnotate: (id) => annotatedIDs.push(id),
     });
     expect(menuSeq("node-context-menu")).toEqual([
       "node-context-preview",
       "node-context-crop",
+      "node-context-annotate",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -491,9 +495,20 @@ describe("canvas selection and context menus", () => {
     expect(aiView.byTestID("node-context-metadata").textContent).toContain("生成信息");
     expect(aiView.byTestID("node-context-crop").textContent).toContain("裁剪");
     expect(aiView.byTestID("node-context-crop").hasAttribute("data-disabled")).toBe(false);
+    expect(aiView.byTestID("node-context-annotate").textContent).toContain("批注");
+    expect(aiView.byTestID("node-context-annotate").hasAttribute("data-disabled")).toBe(false);
     await click(aiView.byTestID("node-context-crop"));
     expect(croppedIDs).toEqual(["node-a"]);
     await aiView.unmount();
+
+    const annotateClickView = await renderMenu({
+      menu: nodeMenu(true),
+      record: makeReadyImage({ hasMetadata: true }),
+      onAnnotate: (id) => annotatedIDs.push(id),
+    });
+    await click(annotateClickView.byTestID("node-context-annotate"));
+    expect(annotatedIDs).toEqual(["node-a"]);
+    await annotateClickView.unmount();
 
     const derivedView = await renderMenu({
       menu: nodeMenu(true),
@@ -503,6 +518,7 @@ describe("canvas selection and context menus", () => {
     expect(menuSeq("node-context-menu")).toEqual([
       "node-context-preview",
       "node-context-crop",
+      "node-context-annotate",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -531,6 +547,7 @@ describe("canvas selection and context menus", () => {
         record: ineligible,
       });
       expect(ineligibleView.queryTestID("node-context-crop")).toBeNull();
+      expect(ineligibleView.queryTestID("node-context-annotate")).toBeNull();
       await ineligibleView.unmount();
     }
   });

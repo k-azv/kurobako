@@ -58,7 +58,7 @@ const regions = [
   "[data-testid=version-context-menu]", "[data-testid=viewer-branch-feedback]",
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
-  "[data-testid=viewer-stage-tools]", "[data-testid=viewer-footer]",
+  "[data-testid=viewer-stage-tools]", ".viewer-stage-chrome", "[data-testid=viewer-footer]",
   "[data-testid=viewer-metadata-panel]",
 ];
 const controls = [
@@ -77,7 +77,7 @@ const controls = [
   "[data-testid=canvas-minimap-toggle]",
   "[data-testid=selection-context-export]",
   "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
-  "[data-testid=viewer-stage-tools] button", "[data-testid=viewer-footer] button",
+  "[data-testid=viewer-stage-tools] button", ".viewer-stage-chrome button", "[data-testid=viewer-footer] button",
   "[data-testid^=node-name-label-floating-]",
 ];
 const violations = [];

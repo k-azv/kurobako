@@ -12,6 +12,8 @@ import {
   type ImportNodeMediaResult,
   type Node,
 } from "@/mygo";
+import type { ImageAnnotateParams } from "@/lib/imageAnnotate";
+import type { ImageCropParams } from "@/lib/imageCrop";
 export type * from "@/mygo";
 export { formatApiError } from "@/lib/errorMessages";
 
@@ -31,17 +33,19 @@ export interface CreateDerivedImageNodeResult {
   source_node_id: string;
 }
 
-export interface UploadDerivedImageNodeInput {
+export type DerivedImageUploadOperation =
+  | { operation: "image_crop"; params: ImageCropParams }
+  | { operation: "image_annotate"; params: ImageAnnotateParams };
+
+export type UploadDerivedImageNodeInput = {
   projectID: string;
   sourceNodeID: string;
   sourceAssetID: string;
-  operation: string;
-  params: object;
   file: Blob | File;
   positionX: number;
   positionY: number;
   fileName?: string;
-}
+} & DerivedImageUploadOperation;
 
 async function postMediaUpload<Value>(
   pathname: string | undefined,

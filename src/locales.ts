@@ -8764,11 +8764,311 @@ export interface Messages {
    */
   imageEditorCropCommitFailed(): string;
   /**
+   * Title of the image annotation editor modal.
+   *
+   * `Annotate Image`
+   */
+  imageEditorAnnotateTitle(): string;
+  /**
+   * Primary submit button label in the image annotation editor.
+   *
+   * `Confirm Annotation`
+   */
+  imageEditorAnnotateConfirm(): string;
+  /**
+   * Fallback inline error shown when submitting the annotated image fails.
+   *
+   * `Failed to save annotated image`
+   */
+  imageEditorAnnotateCommitFailed(): string;
+  /**
+   * Inline error shown when trying to submit without any valid annotation.
+   *
+   * `Add at least one annotation before saving`
+   */
+  imageEditorAnnotateErrorEmpty(): string;
+  /**
+   * Inline error shown when image dimensions are invalid during annotation export.
+   *
+   * `Image dimensions must be valid positive integers`
+   */
+  imageEditorAnnotateErrorInvalidDimensions(): string;
+  /**
+   * Inline error shown when annotated image width or height exceeds the export limit.
+   *
+   * `Annotated image exceeds the maximum dimension limit`
+   */
+  imageEditorAnnotateErrorExceedsSide(): string;
+  /**
+   * Inline error shown when annotated image total pixel count exceeds the export limit.
+   *
+   * `Annotated image exceeds the maximum pixel limit`
+   */
+  imageEditorAnnotateErrorExceedsPixels(): string;
+  /**
+   * Inline error shown when the browser canvas cannot encode the annotated image.
+   *
+   * `Failed to encode annotated image`
+   */
+  imageEditorAnnotateErrorEncodeFailed(): string;
+  /**
+   * Readout displaying the current count of valid annotations in the footer.
+   *
+   * `{count, plural, one {# annotation} other {# annotations}}`
+   */
+  imageEditorAnnotateCount(count: number): string;
+  /**
+   * Accessible label for the top toolbar in the image annotation editor.
+   *
+   * `Annotation toolbar`
+   */
+  imageEditorAnnotateToolbarAria(): string;
+  /**
+   * Accessible label for the mutually exclusive annotation tool buttons.
+   *
+   * `Drawing tools`
+   */
+  imageEditorAnnotateToolsGroupAria(): string;
+  /**
+   * Tooltip and accessible label for the select annotation tool.
+   *
+   * `Select (V)`
+   */
+  imageEditorAnnotateToolSelect(): string;
+  /**
+   * Tooltip and accessible label for the brush annotation tool.
+   *
+   * `Brush (B)`
+   */
+  imageEditorAnnotateToolBrush(): string;
+  /**
+   * Tooltip and accessible label for the arrow annotation tool.
+   *
+   * `Arrow (A)`
+   */
+  imageEditorAnnotateToolArrow(): string;
+  /**
+   * Tooltip and accessible label for the rectangle annotation tool.
+   *
+   * `Rectangle (R)`
+   */
+  imageEditorAnnotateToolRect(): string;
+  /**
+   * Tooltip and accessible label for the ellipse annotation tool.
+   *
+   * `Ellipse (O)`
+   */
+  imageEditorAnnotateToolEllipse(): string;
+  /**
+   * Tooltip and accessible label for the text annotation tool.
+   *
+   * `Text (T)`
+   */
+  imageEditorAnnotateToolText(): string;
+  /**
+   * Accessible label for the annotation color radiogroup.
+   *
+   * `Annotation color`
+   */
+  imageEditorAnnotateColorGroupAria(): string;
+  /**
+   * Accessible label for the red annotation ink color.
+   *
+   * `Red`
+   */
+  imageEditorAnnotateColorRed(): string;
+  /**
+   * Accessible label for the amber annotation ink color.
+   *
+   * `Amber`
+   */
+  imageEditorAnnotateColorAmber(): string;
+  /**
+   * Accessible label for the green annotation ink color.
+   *
+   * `Green`
+   */
+  imageEditorAnnotateColorGreen(): string;
+  /**
+   * Accessible label for the blue annotation ink color.
+   *
+   * `Blue`
+   */
+  imageEditorAnnotateColorBlue(): string;
+  /**
+   * Accessible label for the white annotation ink color.
+   *
+   * `White`
+   */
+  imageEditorAnnotateColorWhite(): string;
+  /**
+   * Accessible label for the black annotation ink color.
+   *
+   * `Black`
+   */
+  imageEditorAnnotateColorBlack(): string;
+  /**
+   * Accessible label for the stroke width presets group.
+   *
+   * `Stroke width`
+   */
+  imageEditorAnnotateStrokeGroupAria(): string;
+  /**
+   * Accessible label for the text font size presets group.
+   *
+   * `Font size`
+   */
+  imageEditorAnnotateFontSizeGroupAria(): string;
+  /**
+   * Label for the thin stroke width preset.
+   *
+   * `Thin`
+   */
+  imageEditorAnnotateStrokeSm(): string;
+  /**
+   * Label for the medium stroke width preset.
+   *
+   * `Medium`
+   */
+  imageEditorAnnotateStrokeMd(): string;
+  /**
+   * Label for the thick stroke width preset.
+   *
+   * `Thick`
+   */
+  imageEditorAnnotateStrokeLg(): string;
+  /**
+   * Label for the small font size preset.
+   *
+   * `Small`
+   */
+  imageEditorAnnotateFontSizeSm(): string;
+  /**
+   * Label for the medium font size preset.
+   *
+   * `Medium`
+   */
+  imageEditorAnnotateFontSizeMd(): string;
+  /**
+   * Label for the large font size preset.
+   *
+   * `Large`
+   */
+  imageEditorAnnotateFontSizeLg(): string;
+  /**
+   * Compact visible label for the thin stroke width preset button.
+   *
+   * `Thin`
+   */
+  imageEditorAnnotateStrokeBadgeSm(): string;
+  /**
+   * Compact visible label for the medium stroke width preset button.
+   *
+   * `Med`
+   */
+  imageEditorAnnotateStrokeBadgeMd(): string;
+  /**
+   * Compact visible label for the thick stroke width preset button.
+   *
+   * `Thick`
+   */
+  imageEditorAnnotateStrokeBadgeLg(): string;
+  /**
+   * Compact visible label for the small font size preset button.
+   *
+   * `S`
+   */
+  imageEditorAnnotateFontSizeBadgeSm(): string;
+  /**
+   * Compact visible label for the medium font size preset button.
+   *
+   * `M`
+   */
+  imageEditorAnnotateFontSizeBadgeMd(): string;
+  /**
+   * Compact visible label for the large font size preset button.
+   *
+   * `L`
+   */
+  imageEditorAnnotateFontSizeBadgeLg(): string;
+  /**
+   * Accessible label for local undo, redo, and clear actions.
+   *
+   * `Annotation history`
+   */
+  imageEditorAnnotateHistoryGroupAria(): string;
+  /**
+   * Tooltip and accessible label for local undo in the annotation editor.
+   *
+   * `Undo (Ctrl+Z)`
+   */
+  imageEditorAnnotateUndo(): string;
+  /**
+   * Tooltip and accessible label for local redo in the annotation editor.
+   *
+   * `Redo (Ctrl+Shift+Z)`
+   */
+  imageEditorAnnotateRedo(): string;
+  /**
+   * Tooltip and accessible label for clearing all annotations.
+   *
+   * `Clear all`
+   */
+  imageEditorAnnotateClear(): string;
+  /**
+   * Accessible label for the SVG annotation overlay.
+   *
+   * `Annotation canvas`
+   */
+  imageEditorAnnotateStageAria(): string;
+  /**
+   * Placeholder text for the inline multiline annotation textarea.
+   *
+   * `Type annotation...`
+   */
+  imageEditorAnnotateTextPlaceholder(): string;
+  /**
+   * Accessible label for the inline multiline annotation textarea.
+   *
+   * `Annotation text`
+   */
+  imageEditorAnnotateTextInputAria(): string;
+  /**
+   * Title of the confirmation dialog when closing with unsaved annotations.
+   *
+   * `Discard unsaved annotations?`
+   */
+  imageEditorAnnotateDiscardTitle(): string;
+  /**
+   * Description of the discard unsaved annotations confirmation dialog.
+   *
+   * `You have unsaved annotations on this image. Closing now will discard them.`
+   */
+  imageEditorAnnotateDiscardDescription(): string;
+  /**
+   * Button label to stay in the annotation editor.
+   *
+   * `Keep Editing`
+   */
+  imageEditorAnnotateDiscardKeep(): string;
+  /**
+   * Button label to discard unsaved annotations and close the editor.
+   *
+   * `Discard and Close`
+   */
+  imageEditorAnnotateDiscardConfirm(): string;
+  /**
    * Default automatic node name for an image node created by cropping a source image node.
    *
    * `{name} Crop`
    */
   nodeCropName(name: string): string;
+  /**
+   * Default automatic node name for an image node created by annotating a source image node.
+   *
+   * `{name} Annotate`
+   */
+  nodeAnnotateName(name: string): string;
   /**
    * Error when submitting a derived image node with an unsupported operation identifier.
    *
@@ -8784,7 +9084,7 @@ export interface Messages {
   /**
    * Error when the uploaded derived image MIME type does not match the required output format for the source image.
    *
-   * `Cropped image format does not match the source image contract`
+   * `Output image format does not match the source image contract`
    */
   errDerivationOutputFormatMismatch(): string;
   /**
@@ -8818,6 +9118,12 @@ export interface Messages {
    */
   viewerDerivationOpImageCrop(): string;
   /**
+   * Human-readable operation label for annotated image derivations.
+   *
+   * `Image Annotate`
+   */
+  viewerDerivationOpImageAnnotate(): string;
+  /**
    * Field label for the deterministic local operation shown at the top of the source info panel.
    *
    * `Operation`
@@ -8830,17 +9136,71 @@ export interface Messages {
    */
   viewerDerivationSectionParams(): string;
   /**
+   * Section heading for structured annotation parameters in the media viewer source info panel.
+   *
+   * `Annotation Parameters`
+   */
+  viewerDerivationSectionAnnotateParams(): string;
+  /**
+   * Fallback section heading for derivation parameters when the operation is not crop or annotate.
+   *
+   * `Processing Parameters`
+   */
+  viewerDerivationSectionGenericParams(): string;
+  /**
    * Row label for crop origin coordinates (x, y) in the source info panel.
    *
    * `Crop Region`
    */
   viewerDerivationParamRegion(): string;
   /**
-   * Row label for cropped output pixel dimensions in the source info panel.
+   * Row label for derived output pixel dimensions in the source info panel.
    *
    * `Output Size`
    */
   viewerDerivationParamOutputSize(): string;
+  /**
+   * Row label for the number of annotations drawn on an annotated image derivation.
+   *
+   * `Annotations`
+   */
+  viewerDerivationParamAnnotationCount(): string;
+  /**
+   * Row label for the annotation tools used on an annotated image derivation.
+   *
+   * `Tools Used`
+   */
+  viewerDerivationParamToolsUsed(): string;
+  /**
+   * Localized name of the brush annotation tool in the derivation source info panel.
+   *
+   * `Brush`
+   */
+  viewerDerivationToolBrush(): string;
+  /**
+   * Localized name of the arrow annotation tool in the derivation source info panel.
+   *
+   * `Arrow`
+   */
+  viewerDerivationToolArrow(): string;
+  /**
+   * Localized name of the rectangle annotation tool in the derivation source info panel.
+   *
+   * `Rectangle`
+   */
+  viewerDerivationToolRect(): string;
+  /**
+   * Localized name of the ellipse annotation tool in the derivation source info panel.
+   *
+   * `Ellipse`
+   */
+  viewerDerivationToolEllipse(): string;
+  /**
+   * Localized name of the text annotation tool in the derivation source info panel.
+   *
+   * `Text`
+   */
+  viewerDerivationToolText(): string;
   /**
    * Row label for source image pixel dimensions in the source info panel.
    *
@@ -8938,6 +9298,12 @@ export interface Messages {
    */
   canvasMenuCrop(): string;
   /**
+   * Menu item and toolbar action label to open the image annotation editor.
+   *
+   * `Annotate`
+   */
+  canvasMenuAnnotate(): string;
+  /**
    * Feedback notice shown after cropping creates a new derived image node.
    *
    * `Created cropped node "{name}"`
@@ -8949,6 +9315,18 @@ export interface Messages {
    * `Created cropped node "{name}", but canvas refresh failed: {reason}`
    */
   canvasCropReloadFailed(name: string, reason: string): string;
+  /**
+   * Feedback notice shown after annotating creates a new derived image node.
+   *
+   * `Created annotated node "{name}"`
+   */
+  canvasAnnotateCreated(name: string): string;
+  /**
+   * Feedback notice when creating an annotated node succeeded but reloading the canvas failed.
+   *
+   * `Created annotated node "{name}", but canvas refresh failed: {reason}`
+   */
+  canvasAnnotateReloadFailed(name: string, reason: string): string;
   /**
    * Error when operating on a canvas group that no longer exists.
    *
@@ -10731,7 +11109,57 @@ const catalog = createCatalog<Messages>({
     "imageEditorCropErrorExceedsPixels": [],
     "imageEditorCropErrorEncodeFailed": [],
     "imageEditorCropCommitFailed": [],
+    "imageEditorAnnotateTitle": [],
+    "imageEditorAnnotateConfirm": [],
+    "imageEditorAnnotateCommitFailed": [],
+    "imageEditorAnnotateErrorEmpty": [],
+    "imageEditorAnnotateErrorInvalidDimensions": [],
+    "imageEditorAnnotateErrorExceedsSide": [],
+    "imageEditorAnnotateErrorExceedsPixels": [],
+    "imageEditorAnnotateErrorEncodeFailed": [],
+    "imageEditorAnnotateCount": ["count"],
+    "imageEditorAnnotateToolbarAria": [],
+    "imageEditorAnnotateToolsGroupAria": [],
+    "imageEditorAnnotateToolSelect": [],
+    "imageEditorAnnotateToolBrush": [],
+    "imageEditorAnnotateToolArrow": [],
+    "imageEditorAnnotateToolRect": [],
+    "imageEditorAnnotateToolEllipse": [],
+    "imageEditorAnnotateToolText": [],
+    "imageEditorAnnotateColorGroupAria": [],
+    "imageEditorAnnotateColorRed": [],
+    "imageEditorAnnotateColorAmber": [],
+    "imageEditorAnnotateColorGreen": [],
+    "imageEditorAnnotateColorBlue": [],
+    "imageEditorAnnotateColorWhite": [],
+    "imageEditorAnnotateColorBlack": [],
+    "imageEditorAnnotateStrokeGroupAria": [],
+    "imageEditorAnnotateFontSizeGroupAria": [],
+    "imageEditorAnnotateStrokeSm": [],
+    "imageEditorAnnotateStrokeMd": [],
+    "imageEditorAnnotateStrokeLg": [],
+    "imageEditorAnnotateFontSizeSm": [],
+    "imageEditorAnnotateFontSizeMd": [],
+    "imageEditorAnnotateFontSizeLg": [],
+    "imageEditorAnnotateStrokeBadgeSm": [],
+    "imageEditorAnnotateStrokeBadgeMd": [],
+    "imageEditorAnnotateStrokeBadgeLg": [],
+    "imageEditorAnnotateFontSizeBadgeSm": [],
+    "imageEditorAnnotateFontSizeBadgeMd": [],
+    "imageEditorAnnotateFontSizeBadgeLg": [],
+    "imageEditorAnnotateHistoryGroupAria": [],
+    "imageEditorAnnotateUndo": [],
+    "imageEditorAnnotateRedo": [],
+    "imageEditorAnnotateClear": [],
+    "imageEditorAnnotateStageAria": [],
+    "imageEditorAnnotateTextPlaceholder": [],
+    "imageEditorAnnotateTextInputAria": [],
+    "imageEditorAnnotateDiscardTitle": [],
+    "imageEditorAnnotateDiscardDescription": [],
+    "imageEditorAnnotateDiscardKeep": [],
+    "imageEditorAnnotateDiscardConfirm": [],
     "nodeCropName": ["name"],
+    "nodeAnnotateName": ["name"],
     "errUnsupportedDerivationOperation": [],
     "errInvalidDerivationParams": [],
     "errDerivationOutputFormatMismatch": [],
@@ -10740,10 +11168,20 @@ const catalog = createCatalog<Messages>({
     "viewerActionShowSourceInfo": [],
     "viewerActionHideSourceInfo": [],
     "viewerDerivationOpImageCrop": [],
+    "viewerDerivationOpImageAnnotate": [],
     "viewerDerivationSectionOperation": [],
     "viewerDerivationSectionParams": [],
+    "viewerDerivationSectionAnnotateParams": [],
+    "viewerDerivationSectionGenericParams": [],
     "viewerDerivationParamRegion": [],
     "viewerDerivationParamOutputSize": [],
+    "viewerDerivationParamAnnotationCount": [],
+    "viewerDerivationParamToolsUsed": [],
+    "viewerDerivationToolBrush": [],
+    "viewerDerivationToolArrow": [],
+    "viewerDerivationToolRect": [],
+    "viewerDerivationToolEllipse": [],
+    "viewerDerivationToolText": [],
     "viewerDerivationParamSourceSize": [],
     "viewerDerivationParamAspectRatio": [],
     "viewerDerivationAspectFree": [],
@@ -10760,8 +11198,11 @@ const catalog = createCatalog<Messages>({
     "libraryUsageConfirmDetachMixed": [],
     "libraryUsageConfirmDetachDerivation": [],
     "canvasMenuCrop": [],
+    "canvasMenuAnnotate": [],
     "canvasCropCreated": ["name"],
     "canvasCropReloadFailed": ["name", "reason"],
+    "canvasAnnotateCreated": ["name"],
+    "canvasAnnotateReloadFailed": ["name", "reason"],
     "errCanvasGroupNotFound": [],
     "errInvalidCanvasGroupColor": [],
     "errCanvasNodeAlreadyGrouped": [],
@@ -12277,19 +12718,79 @@ const catalog = createCatalog<Messages>({
       "imageEditorCropErrorExceedsPixels": "Cropped image exceeds the maximum pixel limit",
       "imageEditorCropErrorEncodeFailed": "Failed to encode cropped image",
       "imageEditorCropCommitFailed": "Failed to save cropped image",
+      "imageEditorAnnotateTitle": "Annotate Image",
+      "imageEditorAnnotateConfirm": "Confirm Annotation",
+      "imageEditorAnnotateCommitFailed": "Failed to save annotated image",
+      "imageEditorAnnotateErrorEmpty": "Add at least one annotation before saving",
+      "imageEditorAnnotateErrorInvalidDimensions": "Image dimensions must be valid positive integers",
+      "imageEditorAnnotateErrorExceedsSide": "Annotated image exceeds the maximum dimension limit",
+      "imageEditorAnnotateErrorExceedsPixels": "Annotated image exceeds the maximum pixel limit",
+      "imageEditorAnnotateErrorEncodeFailed": "Failed to encode annotated image",
+      "imageEditorAnnotateCount": "{count, plural, one {# annotation} other {# annotations}}",
+      "imageEditorAnnotateToolbarAria": "Annotation toolbar",
+      "imageEditorAnnotateToolsGroupAria": "Drawing tools",
+      "imageEditorAnnotateToolSelect": "Select (V)",
+      "imageEditorAnnotateToolBrush": "Brush (B)",
+      "imageEditorAnnotateToolArrow": "Arrow (A)",
+      "imageEditorAnnotateToolRect": "Rectangle (R)",
+      "imageEditorAnnotateToolEllipse": "Ellipse (O)",
+      "imageEditorAnnotateToolText": "Text (T)",
+      "imageEditorAnnotateColorGroupAria": "Annotation color",
+      "imageEditorAnnotateColorRed": "Red",
+      "imageEditorAnnotateColorAmber": "Amber",
+      "imageEditorAnnotateColorGreen": "Green",
+      "imageEditorAnnotateColorBlue": "Blue",
+      "imageEditorAnnotateColorWhite": "White",
+      "imageEditorAnnotateColorBlack": "Black",
+      "imageEditorAnnotateStrokeGroupAria": "Stroke width",
+      "imageEditorAnnotateFontSizeGroupAria": "Font size",
+      "imageEditorAnnotateStrokeSm": "Thin",
+      "imageEditorAnnotateStrokeMd": "Medium",
+      "imageEditorAnnotateStrokeLg": "Thick",
+      "imageEditorAnnotateFontSizeSm": "Small",
+      "imageEditorAnnotateFontSizeMd": "Medium",
+      "imageEditorAnnotateFontSizeLg": "Large",
+      "imageEditorAnnotateStrokeBadgeSm": "Thin",
+      "imageEditorAnnotateStrokeBadgeMd": "Med",
+      "imageEditorAnnotateStrokeBadgeLg": "Thick",
+      "imageEditorAnnotateFontSizeBadgeSm": "S",
+      "imageEditorAnnotateFontSizeBadgeMd": "M",
+      "imageEditorAnnotateFontSizeBadgeLg": "L",
+      "imageEditorAnnotateHistoryGroupAria": "Annotation history",
+      "imageEditorAnnotateUndo": "Undo (Ctrl+Z)",
+      "imageEditorAnnotateRedo": "Redo (Ctrl+Shift+Z)",
+      "imageEditorAnnotateClear": "Clear all",
+      "imageEditorAnnotateStageAria": "Annotation canvas",
+      "imageEditorAnnotateTextPlaceholder": "Type annotation...",
+      "imageEditorAnnotateTextInputAria": "Annotation text",
+      "imageEditorAnnotateDiscardTitle": "Discard unsaved annotations?",
+      "imageEditorAnnotateDiscardDescription": "You have unsaved annotations on this image. Closing now will discard them.",
+      "imageEditorAnnotateDiscardKeep": "Keep Editing",
+      "imageEditorAnnotateDiscardConfirm": "Discard and Close",
       "nodeCropName": "{name} Crop",
+      "nodeAnnotateName": "{name} Annotate",
       "errUnsupportedDerivationOperation": "Unsupported image editing operation",
       "errInvalidDerivationParams": "Invalid image editing parameters",
-      "errDerivationOutputFormatMismatch": "Cropped image format does not match the source image contract",
+      "errDerivationOutputFormatMismatch": "Output image format does not match the source image contract",
       "viewerSourceInfoLabel": "Source Info",
       "viewerSourceInfoLoadFailed": "Failed to load source info",
       "viewerActionShowSourceInfo": "Show Source Info",
       "viewerActionHideSourceInfo": "Hide Source Info",
       "viewerDerivationOpImageCrop": "Image Crop",
+      "viewerDerivationOpImageAnnotate": "Image Annotate",
       "viewerDerivationSectionOperation": "Operation",
       "viewerDerivationSectionParams": "Crop Parameters",
+      "viewerDerivationSectionAnnotateParams": "Annotation Parameters",
+      "viewerDerivationSectionGenericParams": "Processing Parameters",
       "viewerDerivationParamRegion": "Crop Region",
       "viewerDerivationParamOutputSize": "Output Size",
+      "viewerDerivationParamAnnotationCount": "Annotations",
+      "viewerDerivationParamToolsUsed": "Tools Used",
+      "viewerDerivationToolBrush": "Brush",
+      "viewerDerivationToolArrow": "Arrow",
+      "viewerDerivationToolRect": "Rectangle",
+      "viewerDerivationToolEllipse": "Ellipse",
+      "viewerDerivationToolText": "Text",
       "viewerDerivationParamSourceSize": "Original Size",
       "viewerDerivationParamAspectRatio": "Aspect Ratio",
       "viewerDerivationAspectFree": "Free",
@@ -12306,8 +12807,11 @@ const catalog = createCatalog<Messages>({
       "libraryUsageConfirmDetachMixed": "Detach history links and delete",
       "libraryUsageConfirmDetachDerivation": "Detach source links and delete",
       "canvasMenuCrop": "Crop",
+      "canvasMenuAnnotate": "Annotate",
       "canvasCropCreated": "Created cropped node \"{name}\"",
       "canvasCropReloadFailed": "Created cropped node \"{name}\", but canvas refresh failed: {reason}",
+      "canvasAnnotateCreated": "Created annotated node \"{name}\"",
+      "canvasAnnotateReloadFailed": "Created annotated node \"{name}\", but canvas refresh failed: {reason}",
       "errCanvasGroupNotFound": "Canvas group not found",
       "errInvalidCanvasGroupColor": "Unsupported canvas group color",
       "errCanvasNodeAlreadyGrouped": "Only ungrouped nodes can be added to a group",
@@ -13822,19 +14326,79 @@ const catalog = createCatalog<Messages>({
       "imageEditorCropErrorExceedsPixels": "裁剪结果超出总像素上限",
       "imageEditorCropErrorEncodeFailed": "裁剪图片编码失败",
       "imageEditorCropCommitFailed": "保存裁剪图片失败",
+      "imageEditorAnnotateTitle": "批注图片",
+      "imageEditorAnnotateConfirm": "确认批注",
+      "imageEditorAnnotateCommitFailed": "保存批注图片失败",
+      "imageEditorAnnotateErrorEmpty": "请至少添加一处批注后再保存",
+      "imageEditorAnnotateErrorInvalidDimensions": "图片尺寸必须是有效的正整数",
+      "imageEditorAnnotateErrorExceedsSide": "批注结果超出单边尺寸上限",
+      "imageEditorAnnotateErrorExceedsPixels": "批注结果超出总像素上限",
+      "imageEditorAnnotateErrorEncodeFailed": "批注图片编码失败",
+      "imageEditorAnnotateCount": "{count, plural, other {# 处批注}}",
+      "imageEditorAnnotateToolbarAria": "批注工具栏",
+      "imageEditorAnnotateToolsGroupAria": "绘图工具",
+      "imageEditorAnnotateToolSelect": "选择 (V)",
+      "imageEditorAnnotateToolBrush": "画笔 (B)",
+      "imageEditorAnnotateToolArrow": "箭头 (A)",
+      "imageEditorAnnotateToolRect": "矩形 (R)",
+      "imageEditorAnnotateToolEllipse": "椭圆 (O)",
+      "imageEditorAnnotateToolText": "文字 (T)",
+      "imageEditorAnnotateColorGroupAria": "批注颜色",
+      "imageEditorAnnotateColorRed": "朱红",
+      "imageEditorAnnotateColorAmber": "琥珀黄",
+      "imageEditorAnnotateColorGreen": "翠绿",
+      "imageEditorAnnotateColorBlue": "天蓝",
+      "imageEditorAnnotateColorWhite": "纯白",
+      "imageEditorAnnotateColorBlack": "炭黑",
+      "imageEditorAnnotateStrokeGroupAria": "线宽",
+      "imageEditorAnnotateFontSizeGroupAria": "字号",
+      "imageEditorAnnotateStrokeSm": "细",
+      "imageEditorAnnotateStrokeMd": "中",
+      "imageEditorAnnotateStrokeLg": "粗",
+      "imageEditorAnnotateFontSizeSm": "小",
+      "imageEditorAnnotateFontSizeMd": "中",
+      "imageEditorAnnotateFontSizeLg": "大",
+      "imageEditorAnnotateStrokeBadgeSm": "细",
+      "imageEditorAnnotateStrokeBadgeMd": "中",
+      "imageEditorAnnotateStrokeBadgeLg": "粗",
+      "imageEditorAnnotateFontSizeBadgeSm": "小",
+      "imageEditorAnnotateFontSizeBadgeMd": "中",
+      "imageEditorAnnotateFontSizeBadgeLg": "大",
+      "imageEditorAnnotateHistoryGroupAria": "批注历史",
+      "imageEditorAnnotateUndo": "撤销 (Ctrl+Z)",
+      "imageEditorAnnotateRedo": "重做 (Ctrl+Shift+Z)",
+      "imageEditorAnnotateClear": "清空",
+      "imageEditorAnnotateStageAria": "批注画布",
+      "imageEditorAnnotateTextPlaceholder": "输入批注文字...",
+      "imageEditorAnnotateTextInputAria": "批注文字",
+      "imageEditorAnnotateDiscardTitle": "放弃未保存批注？",
+      "imageEditorAnnotateDiscardDescription": "当前图片上有尚未保存的批注，关闭后这些批注将被丢弃",
+      "imageEditorAnnotateDiscardKeep": "继续编辑",
+      "imageEditorAnnotateDiscardConfirm": "放弃并关闭",
       "nodeCropName": "{name} 裁剪",
+      "nodeAnnotateName": "{name} 批注",
       "errUnsupportedDerivationOperation": "不支持的图片处理操作",
       "errInvalidDerivationParams": "图片处理参数无效",
-      "errDerivationOutputFormatMismatch": "裁剪输出图片格式与原图要求不匹配",
+      "errDerivationOutputFormatMismatch": "输出图片格式与原图要求不匹配",
       "viewerSourceInfoLabel": "来源信息",
       "viewerSourceInfoLoadFailed": "来源信息读取失败",
       "viewerActionShowSourceInfo": "显示来源信息",
       "viewerActionHideSourceInfo": "隐藏来源信息",
       "viewerDerivationOpImageCrop": "图片裁剪",
+      "viewerDerivationOpImageAnnotate": "图片批注",
       "viewerDerivationSectionOperation": "处理方式",
       "viewerDerivationSectionParams": "裁剪参数",
+      "viewerDerivationSectionAnnotateParams": "批注参数",
+      "viewerDerivationSectionGenericParams": "处理参数",
       "viewerDerivationParamRegion": "裁剪区域",
       "viewerDerivationParamOutputSize": "输出尺寸",
+      "viewerDerivationParamAnnotationCount": "批注数量",
+      "viewerDerivationParamToolsUsed": "使用工具",
+      "viewerDerivationToolBrush": "画笔",
+      "viewerDerivationToolArrow": "箭头",
+      "viewerDerivationToolRect": "矩形",
+      "viewerDerivationToolEllipse": "椭圆",
+      "viewerDerivationToolText": "文字",
       "viewerDerivationParamSourceSize": "原图尺寸",
       "viewerDerivationParamAspectRatio": "画幅比例",
       "viewerDerivationAspectFree": "自由",
@@ -13851,8 +14415,11 @@ const catalog = createCatalog<Messages>({
       "libraryUsageConfirmDetachMixed": "解除历史关联并彻底删除",
       "libraryUsageConfirmDetachDerivation": "解除历史来源引用并彻底删除",
       "canvasMenuCrop": "裁剪",
+      "canvasMenuAnnotate": "批注",
       "canvasCropCreated": "已创建裁剪节点「{name}」",
       "canvasCropReloadFailed": "已创建裁剪节点「{name}」，但画布刷新失败：{reason}",
+      "canvasAnnotateCreated": "已创建批注节点「{name}」",
+      "canvasAnnotateReloadFailed": "已创建批注节点「{name}」，但画布刷新失败：{reason}",
       "errCanvasGroupNotFound": "未找到该画布编组",
       "errInvalidCanvasGroupColor": "不支持的编组色标",
       "errCanvasNodeAlreadyGrouped": "仅无编组自由节点可加入编组",

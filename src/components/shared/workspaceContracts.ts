@@ -10,6 +10,7 @@ import type {
 } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
+import type { ImageAnnotateCommitPayload } from "@/lib/imageAnnotate";
 import type { ImageCropCommitPayload } from "@/lib/imageCrop";
 import type { TaskAction, TaskActionFailure, TaskActionNotice } from "@/lib/taskState";
 import type { MediaExportSnapshot } from "./mediaExport";
@@ -128,10 +129,36 @@ export interface SavePromptSource {
   nodeKind: string;
 }
 
-export interface ImageCropTarget {
+interface DerivedImageEditSource {
   sourceNodeID: string;
   sourceAssetID: string;
   media: MediaPreview;
+}
+
+export type DerivedImageEditMode = "crop" | "annotate";
+
+export type DerivedImageEditTarget = DerivedImageEditSource & {
+  mode: DerivedImageEditMode;
+};
+
+export type DerivedImageCommit = DerivedImageEditSource &
+  (
+    | { mode: "crop"; payload: ImageCropCommitPayload }
+    | { mode: "annotate"; payload: ImageAnnotateCommitPayload }
+  );
+
+export function canEditDerivedImageSource(input: {
+  kind?: string | null;
+  nodeID?: string | null;
+  assetID?: string | null;
+  mediaURL?: string | null;
+}): boolean {
+  return (
+    input.kind === "image" &&
+    Boolean(input.nodeID) &&
+    Boolean(input.assetID) &&
+    Boolean(input.mediaURL)
+  );
 }
 
 export type ConfigApplicationReceiptKind =
@@ -367,9 +394,9 @@ export interface CanvasOverlaySlotProps {
   setSaveDesignSheetSource: Dispatch<SetStateAction<SaveDesignSheetSource | null>>;
   savePromptSource: SavePromptSource | null;
   setSavePromptSource: Dispatch<SetStateAction<SavePromptSource | null>>;
-  imageCropTarget: ImageCropTarget | null;
-  openImageCropFromViewer: (target: ImageCropTarget) => void;
-  closeImageCrop: () => void;
-  commitImageCrop: (target: ImageCropTarget, payload: ImageCropCommitPayload) => Promise<void>;
+  imageEditTarget: DerivedImageEditTarget | null;
+  openImageEditFromViewer: (target: DerivedImageEditTarget) => void;
+  closeImageEdit: () => void;
+  commitImageEdit: (commit: DerivedImageCommit) => Promise<void>;
   showNotice: (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
 }

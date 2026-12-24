@@ -113,6 +113,12 @@ export function DialogContent({
             ) {
               event.preventDefault();
               event.stopPropagation();
+              // 触发条件：启用 disableEscapeDismiss 或自定义 onEscapeDismiss 时用户按下 Escape；
+              // 移除后故障：Base UI useDismiss 同时注册了 Popup 的合并 onKeyDown 与 document 原生冒泡监听，
+              // 缺少 preventBaseUIHandler() 或 nativeEvent.stopPropagation() 会额外触发 onOpenChange(false) 导致禁关失效或一次 Escape 连关多层；
+              // 守卫测试：tests/imageAnnotateModal.test.tsx
+              event.nativeEvent.stopPropagation();
+              event.preventBaseUIHandler();
               if (!disableEscapeDismiss) {
                 onEscapeDismiss?.();
               }

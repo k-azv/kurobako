@@ -2,8 +2,9 @@ import type { AssetDerivation, AssetMetadata, MediaPreview } from "@/api/client"
 import { CircleSlash2, FileText } from "@/components/ui/icons";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { roleLabel } from "@/lib/catalogLabels";
-import { formatDimensions, formatNumber } from "@/lib/formatters";
+import { formatDimensions, formatList, formatNumber } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
+import { IMAGE_ANNOTATE_TOOLS, type ImageAnnotateTool } from "@/lib/imageAnnotate";
 import { cn } from "@/lib/utils";
 
 type ViewerMessages = ReturnType<typeof activeMessages>;
@@ -135,9 +136,43 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
   switch (operation) {
     case "image_crop":
       return messages.viewerDerivationOpImageCrop();
+    case "image_annotate":
+      return messages.viewerDerivationOpImageAnnotate();
     default:
       return operation;
   }
+}
+
+function derivationParamsSectionLabel(operation: string, messages: ViewerMessages): string {
+  switch (operation) {
+    case "image_crop":
+      return messages.viewerDerivationSectionParams();
+    case "image_annotate":
+      return messages.viewerDerivationSectionAnnotateParams();
+    default:
+      return messages.viewerDerivationSectionGenericParams();
+  }
+}
+
+function derivationToolLabel(tool: ImageAnnotateTool, messages: ViewerMessages): string {
+  switch (tool) {
+    case "brush":
+      return messages.viewerDerivationToolBrush();
+    case "arrow":
+      return messages.viewerDerivationToolArrow();
+    case "rect":
+      return messages.viewerDerivationToolRect();
+    case "ellipse":
+      return messages.viewerDerivationToolEllipse();
+    case "text":
+      return messages.viewerDerivationToolText();
+  }
+}
+
+const IMAGE_ANNOTATE_TOOL_SET: ReadonlySet<string> = new Set(IMAGE_ANNOTATE_TOOLS);
+
+function isImageAnnotateTool(value: unknown): value is ImageAnnotateTool {
+  return typeof value === "string" && IMAGE_ANNOTATE_TOOL_SET.has(value);
 }
 
 function derivationAspectLabel(aspectRatio: string, messages: ViewerMessages): string {
@@ -155,10 +190,14 @@ function isFiniteInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && Number.isInteger(value);
 }
 
-function resolveImageCropParameterRows(
+type ParsedDerivationParams =
+  | { readonly ok: true; readonly value: Record<string, unknown> }
+  | { readonly ok: false; readonly message: string };
+
+function parseDerivationParamsObject(
   paramsJSON: string,
   messages: ViewerMessages,
-): ViewerParametersResult {
+): ParsedDerivationParams {
   let parsed: unknown;
   try {
     parsed = JSON.parse(paramsJSON || "{}");
@@ -168,6 +207,15 @@ function resolveImageCropParameterRows(
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return { ok: false, message: messages.viewerMetaParamsParseError() };
   }
+  return { ok: true, value: parsed as Record<string, unknown> };
+}
+
+function resolveImageCropParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
   const {
     x: cropX,
     y: cropY,
@@ -176,7 +224,7 @@ function resolveImageCropParameterRows(
     source_width,
     source_height,
     aspect_ratio,
-  } = parsed as Record<string, unknown>;
+  } = parsed.value;
   if (
     !isFiniteInteger(cropX) ||
     !isFiniteInteger(cropY) ||
@@ -223,6 +271,55 @@ function resolveImageCropParameterRows(
   };
 }
 
+function isPositiveInteger(value: unknown): value is number {
+  return isFiniteInteger(value) && value > 0;
+}
+
+function resolveImageAnnotateParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const { source_width, source_height, annotation_count, tools_used } = parsed.value;
+  if (
+    !isPositiveInteger(source_width) ||
+    !isPositiveInteger(source_height) ||
+    !isPositiveInteger(annotation_count) ||
+    !Array.isArray(tools_used) ||
+    tools_used.length === 0 ||
+    !tools_used.every(isImageAnnotateTool)
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  const outputSize = formatDimensions(source_width, source_height);
+  const countText = formatNumber(annotation_count, { useGrouping: false });
+  const toolsText = formatList(tools_used.map((tool) => derivationToolLabel(tool, messages)));
+  return {
+    ok: true,
+    rows: [
+      {
+        key: "output_size",
+        label: messages.viewerDerivationParamOutputSize(),
+        value: outputSize,
+        rawValue: outputSize,
+      },
+      {
+        key: "annotation_count",
+        label: messages.viewerDerivationParamAnnotationCount(),
+        value: countText,
+        rawValue: countText,
+      },
+      {
+        key: "tools_used",
+        label: messages.viewerDerivationParamToolsUsed(),
+        value: toolsText,
+        rawValue: toolsText,
+      },
+    ],
+  };
+}
+
 export function resolveDerivationParameterRows(
   derivation: AssetDerivation,
   messages: ViewerMessages,
@@ -230,6 +327,8 @@ export function resolveDerivationParameterRows(
   switch (derivation.operation) {
     case "image_crop":
       return resolveImageCropParameterRows(derivation.params_json, messages);
+    case "image_annotate":
+      return resolveImageAnnotateParameterRows(derivation.params_json, messages);
     default:
       return { ok: true, rows: [] };
   }
@@ -249,6 +348,7 @@ export function DerivationSourceContent({
   renderTable,
 }: DerivationSourceContentProps): React.JSX.Element {
   const { messages } = useLocale();
+  const paramsSectionLabel = derivationParamsSectionLabel(derivation.operation, messages);
   return (
     <>
       <div className="grid gap-2.5">
@@ -263,10 +363,10 @@ export function DerivationSourceContent({
       </div>
       <div className="grid gap-1.5 border-t border-border-subtle pt-3">
         <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-          {messages.viewerDerivationSectionParams()}
+          {paramsSectionLabel}
         </span>
         {parameters.ok ? (
-          renderTable(parameters.rows, messages.viewerDerivationSectionParams())
+          renderTable(parameters.rows, paramsSectionLabel)
         ) : (
           <p
             className="m-0 text-[11px] text-status-failed select-text"

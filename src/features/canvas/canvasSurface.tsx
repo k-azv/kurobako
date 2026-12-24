@@ -32,6 +32,7 @@ import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/
 import type {
   CanvasNotice,
   CanvasReadState,
+  DerivedImageEditMode,
   HighlightedReferenceEdge,
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
@@ -306,7 +307,7 @@ export interface CanvasSurfaceProps
   openSaveLibrary: (nodeID: string) => void;
   openSavePrompt: (nodeID: string) => void;
   openSaveDesignSheetSelection: (nodeIDs: string[]) => void;
-  openImageCrop: (nodeID: string) => void;
+  openImageEdit: (mode: DerivedImageEditMode, nodeID: string) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
@@ -773,7 +774,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openSaveLibrary,
     openSavePrompt,
     openSaveDesignSheetSelection,
-    openImageCrop,
+    openImageEdit,
     chooseMedia,
     exportMedia,
     openTextEditor,
@@ -1039,7 +1040,8 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         });
                       }}
                       onPreview={openViewer}
-                      onCrop={openImageCrop}
+                      onCrop={(nodeID) => openImageEdit("crop", nodeID)}
+                      onAnnotate={(nodeID) => openImageEdit("annotate", nodeID)}
                       onMetadata={(nodeID) => openViewer(nodeID, true)}
                       onSaveLibrary={openSaveLibrary}
                       onSavePrompt={openSavePrompt}

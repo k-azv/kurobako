@@ -6,6 +6,7 @@ import {
   formatDimensions,
   formatDuration,
   formatFrameRate,
+  formatList,
   formatNumber,
   formatPercent,
   formatPlaybackTime,
@@ -84,5 +85,17 @@ describe("locale-driven Intl formatters", () => {
       expect(formatFrameRate(23.976)).toBe("23.98 fps");
       expect(formatFrameRate(0)).toBe("");
     }
+  });
+
+  test("formats localized narrow lists with locale-appropriate separators", () => {
+    setLocaleForTest("en");
+    expect(formatList(["Brush", "Arrow", "Rectangle", "Ellipse", "Text"])).toBe(
+      "Brush, Arrow, Rectangle, Ellipse, Text",
+    );
+
+    setLocaleForTest("zh-Hans");
+    expect(formatList(["画笔", "箭头", "矩形", "椭圆", "文字"])).toBe(
+      "画笔、箭头、矩形、椭圆、文字",
+    );
   });
 });

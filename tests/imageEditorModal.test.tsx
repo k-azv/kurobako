@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ImageCropModal } from "@/features/image-editor/ImageCropModal";
+import { ImageEditorShell } from "@/features/image-editor/ImageEditorShell";
 import type { ImageCropCommitPayload } from "@/lib/imageCrop";
 import * as mediaOrigin from "@/lib/mediaOrigin";
 import {
@@ -538,5 +540,138 @@ describe("ImageEditorShell and ImageCropModal", () => {
     await dispatchPointer(stage, "pointerdown", { clientX: 10, clientY: 10, pointerId: 13 });
     await dispatchPointer(stage, "pointerup", { pointerId: 13 });
     expect(document.activeElement).toBe(stage);
+  });
+
+  test("renders optional top toolbar, restores viewport on Escape during Space/middle pan without firing onEscapeDismiss, and yields to nested dialog", async () => {
+    const env = installMockMediaEnv({ naturalWidth: 1600, naturalHeight: 900 });
+    activeRestore = env.restore;
+
+    let escapeDismissCount = 0;
+    let closeCount = 0;
+    let nestedCloseCount = 0;
+
+    const renderShell = () => (
+      <ImageEditorShell
+        open
+        title="Shell test"
+        sourceURL="http://127.0.0.1:43210/media/pan-escape.png"
+        onClose={() => {
+          closeCount += 1;
+        }}
+        onEscapeDismiss={() => {
+          escapeDismissCount += 1;
+        }}
+        renderTopToolbar={(toolbar) => (
+          <div data-testid="custom-top-toolbar">{toolbar.ready ? "ready" : "loading"}</div>
+        )}
+      />
+    );
+
+    const view = await render(renderShell());
+
+    await waitFor(
+      () => view.queryTestID("custom-top-toolbar")?.textContent === "ready",
+      "top toolbar ready",
+    );
+    const stage = view.byTestID("image-editor-stage");
+    const checkerboard = stage.querySelector<HTMLElement>(".image-editor-checkerboard")!;
+    const releaseCalls: number[] = [];
+    stage.releasePointerCapture = (pointerId: number) => {
+      releaseCalls.push(pointerId);
+    };
+
+    const startLeft = Number.parseFloat(checkerboard.style.left);
+    const startTop = Number.parseFloat(checkerboard.style.top);
+
+    // 1. Space 平移中途按 Escape -> 恢复起拖视口、释放 capture、消费事件且不触发 onEscapeDismiss
+    await pressKey(stage, " ", { code: "Space" });
+    await dispatchPointer(stage, "pointerdown", {
+      clientX: 200,
+      clientY: 200,
+      button: 0,
+      pointerId: 21,
+    });
+    await dispatchPointer(stage, "pointermove", { clientX: 290, clientY: 260, pointerId: 21 });
+    expect(Number.parseFloat(checkerboard.style.left)).toBeCloseTo(startLeft + 90, 1);
+    expect(stage.dataset.panMode).toBe("panning");
+
+    let escPrevented = false;
+    await act(async () => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      stage.dispatchEvent(event);
+      escPrevented = event.defaultPrevented;
+    });
+    expect(escPrevented).toBe(true);
+    expect(stage.dataset.panMode).toBe("ready");
+    expect(Number.parseFloat(checkerboard.style.left)).toBeCloseTo(startLeft, 1);
+    expect(Number.parseFloat(checkerboard.style.top)).toBeCloseTo(startTop, 1);
+    expect(releaseCalls).toContain(21);
+    expect(escapeDismissCount).toBe(0);
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true }));
+    });
+
+    // 2. 中键平移中途按 Escape -> 同样恢复并释放
+    await dispatchPointer(stage, "pointerdown", {
+      clientX: 300,
+      clientY: 240,
+      button: 1,
+      pointerId: 22,
+    });
+    await dispatchPointer(stage, "pointermove", { clientX: 240, clientY: 190, pointerId: 22 });
+    expect(Number.parseFloat(checkerboard.style.left)).toBeCloseTo(startLeft - 60, 1);
+    await pressKey(window, "Escape");
+    expect(stage.dataset.panMode).toBe("idle");
+    expect(Number.parseFloat(checkerboard.style.left)).toBeCloseTo(startLeft, 1);
+    expect(Number.parseFloat(checkerboard.style.top)).toBeCloseTo(startTop, 1);
+    expect(releaseCalls).toContain(22);
+    expect(escapeDismissCount).toBe(0);
+
+    // 3. 空闲态按 Escape 触发 onEscapeDismiss 而非直接 onClose
+    await pressKey(stage, "Escape");
+    expect(escapeDismissCount).toBe(1);
+    expect(closeCount).toBe(0);
+
+    // 4. 嵌套弹窗打开期间壳体放行 Space/Escape，不误吞确认框事件
+    await view.rerender(
+      <>
+        {renderShell()}
+        <Dialog
+          open
+          onOpenChange={(next) => {
+            if (!next) nestedCloseCount += 1;
+          }}
+        >
+          <DialogContent size="compact">
+            <DialogTitle>Nested confirm</DialogTitle>
+            <button type="button" onClick={() => (nestedCloseCount += 1)}>
+              Keep
+            </button>
+          </DialogContent>
+        </Dialog>
+      </>,
+    );
+    const nestedBtn = view.byRole("button", "Keep");
+    await pressKey(nestedBtn, "Escape");
+    expect(nestedCloseCount).toBe(1);
+    expect(escapeDismissCount).toBe(1);
+
+    // 嵌套弹窗持焦时按 Space 也不被壳体拦截
+    let spacePrevented = false;
+    await act(async () => {
+      const event = new KeyboardEvent("keydown", {
+        key: " ",
+        code: "Space",
+        bubbles: true,
+        cancelable: true,
+      });
+      nestedBtn.dispatchEvent(event);
+      spacePrevented = event.defaultPrevented;
+    });
+    expect(spacePrevented).toBe(false);
   });
 });

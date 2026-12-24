@@ -6,24 +6,26 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { uploadDerivedImageNode } from "@/api/client";
-import type {
-  CanvasNoticeOptions,
-  CanvasNoticeTarget,
-  ImageCropTarget,
+import { uploadDerivedImageNode, type DerivedImageUploadOperation } from "@/api/client";
+import {
+  canEditDerivedImageSource,
+  type CanvasNoticeOptions,
+  type CanvasNoticeTarget,
+  type DerivedImageCommit,
+  type DerivedImageEditMode,
+  type DerivedImageEditTarget,
 } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
-import type { ImageCropCommitPayload } from "@/lib/imageCrop";
 import { errorMessage } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
 import { resolveNodeDisplaySize } from "./nodeGeometry";
 import type { FlowInstance } from "./projectAssetPlacement";
 import { computeRightSideBranchPosition, resolveCanvasObstacleBox } from "./versionBranchPlacement";
 
-export interface UseCanvasImageCropOptions {
+export interface UseCanvasDerivedImageEditorOptions {
   readonly projectID: string;
-  readonly target: ImageCropTarget | null;
-  readonly setTarget: Dispatch<SetStateAction<ImageCropTarget | null>>;
+  readonly target: DerivedImageEditTarget | null;
+  readonly setTarget: Dispatch<SetStateAction<DerivedImageEditTarget | null>>;
   readonly flow: RefObject<FlowInstance | null>;
   readonly flushPendingCanvasLayouts: () => Promise<void>;
   readonly run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
@@ -41,14 +43,51 @@ export interface UseCanvasImageCropOptions {
   readonly handoffFocusToNodeCard: (nodeID: string) => void;
 }
 
-export interface CanvasImageCropController {
-  readonly openFromNode: (nodeID: string) => void;
-  readonly openFromViewer: (target: ImageCropTarget) => void;
+export interface CanvasDerivedImageEditorController {
+  readonly openFromNode: (mode: DerivedImageEditMode, nodeID: string) => void;
+  readonly openFromViewer: (target: DerivedImageEditTarget) => void;
   readonly close: () => void;
-  readonly commit: (target: ImageCropTarget, payload: ImageCropCommitPayload) => Promise<void>;
+  readonly clearMatching: (shouldClose: (nodeID: string) => boolean) => void;
+  readonly commit: (commitInput: DerivedImageCommit) => Promise<void>;
 }
 
-export function useCanvasImageCrop(options: UseCanvasImageCropOptions): CanvasImageCropController {
+function formatCreatedNotice(mode: DerivedImageEditMode, name: string): string {
+  const messages = activeMessages();
+  return mode === "crop" ? messages.canvasCropCreated(name) : messages.canvasAnnotateCreated(name);
+}
+
+function formatReloadFailedNotice(
+  mode: DerivedImageEditMode,
+  name: string,
+  reason: string,
+): string {
+  const messages = activeMessages();
+  return mode === "crop"
+    ? messages.canvasCropReloadFailed(name, reason)
+    : messages.canvasAnnotateReloadFailed(name, reason);
+}
+
+function resolveCommitOutputDimensions(commitInput: DerivedImageCommit): {
+  width: number;
+  height: number;
+} {
+  return commitInput.mode === "crop"
+    ? { width: commitInput.payload.params.width, height: commitInput.payload.params.height }
+    : {
+        width: commitInput.payload.params.source_width,
+        height: commitInput.payload.params.source_height,
+      };
+}
+
+function resolveUploadOperation(commitInput: DerivedImageCommit): DerivedImageUploadOperation {
+  return commitInput.mode === "crop"
+    ? { operation: "image_crop", params: commitInput.payload.params }
+    : { operation: "image_annotate", params: commitInput.payload.params };
+}
+
+export function useCanvasDerivedImageEditor(
+  options: UseCanvasDerivedImageEditorOptions,
+): CanvasDerivedImageEditorController {
   const {
     projectID,
     target,
@@ -66,66 +105,101 @@ export function useCanvasImageCrop(options: UseCanvasImageCropOptions): CanvasIm
     handoffFocusToNodeCard,
   } = options;
 
-  const targetRef = useRef<ImageCropTarget | null>(null);
+  const targetRef = useRef<DerivedImageEditTarget | null>(null);
   targetRef.current = target;
   const epochRef = useRef(0);
 
   useEffect(() => {
     epochRef.current += 1;
+    targetRef.current = null;
     setTarget(null);
     return () => {
       epochRef.current += 1;
+      targetRef.current = null;
     };
   }, [projectID, setTarget]);
 
   const openFromNode = useCallback(
-    (nodeID: string) => {
+    (mode: DerivedImageEditMode, nodeID: string) => {
       const record = canvasStore
         .getState()
         .records.find((candidate) => candidate.node.id === nodeID)?.node;
       if (
         !record ||
-        record.type !== "image" ||
-        !record.current_asset_id ||
-        !record.media?.media_url
+        !canEditDerivedImageSource({
+          kind: record.type,
+          nodeID: record.id,
+          assetID: record.current_asset_id,
+          mediaURL: record.media?.media_url,
+        }) ||
+        !record.media
       ) {
         return;
       }
-      setConfigurationNode(null);
-      closeEditing();
-      setTarget({
+      epochRef.current += 1;
+      const nextTarget: DerivedImageEditTarget = {
+        mode,
         sourceNodeID: nodeID,
         sourceAssetID: record.current_asset_id,
         media: record.media,
-      });
+      };
+      targetRef.current = nextTarget;
+      setConfigurationNode(null);
+      closeEditing();
+      setTarget(nextTarget);
     },
     [closeEditing, setConfigurationNode, setTarget],
   );
 
   const openFromViewer = useCallback(
-    (nextTarget: ImageCropTarget) => {
+    (nextTarget: DerivedImageEditTarget) => {
       closeViewer();
+      epochRef.current += 1;
+      targetRef.current = nextTarget;
       setTarget(nextTarget);
     },
-    [closeViewer],
+    [closeViewer, setTarget],
   );
 
   const close = useCallback(() => {
     const sourceNodeID = targetRef.current?.sourceNodeID;
+    epochRef.current += 1;
+    targetRef.current = null;
     setTarget(null);
     if (sourceNodeID) handoffFocusToNodeCard(sourceNodeID);
   }, [handoffFocusToNodeCard, setTarget]);
 
+  const clearMatching = useCallback(
+    (shouldClose: (nodeID: string) => boolean) => {
+      if (targetRef.current && shouldClose(targetRef.current.sourceNodeID)) {
+        epochRef.current += 1;
+        targetRef.current = null;
+        setTarget(null);
+      }
+    },
+    [setTarget],
+  );
+
   const commit = useCallback(
-    async (cropTarget: ImageCropTarget, payload: ImageCropCommitPayload): Promise<void> => {
+    async (commitInput: DerivedImageCommit): Promise<void> => {
+      const activeTarget = targetRef.current;
+      if (
+        !activeTarget ||
+        activeTarget.mode !== commitInput.mode ||
+        activeTarget.sourceNodeID !== commitInput.sourceNodeID ||
+        activeTarget.sourceAssetID !== commitInput.sourceAssetID
+      ) {
+        return;
+      }
       const requestEpoch = epochRef.current;
       // flushPendingCanvasLayouts shares the same SerialQueue as run(), so it must run outside run()
       await flushPendingCanvasLayouts();
       if (epochRef.current !== requestEpoch) return;
       await run(async () => {
+        if (epochRef.current !== requestEpoch) return;
         const state = canvasStore.getState();
         const sourceRecord = state.records.find(
-          (record) => record.node.id === cropTarget.sourceNodeID,
+          (record) => record.node.id === commitInput.sourceNodeID,
         );
         if (!sourceRecord) {
           throw new Error(activeMessages().errNodeNotFound());
@@ -134,7 +208,7 @@ export function useCanvasImageCrop(options: UseCanvasImageCropOptions): CanvasIm
         const nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
         const sourceBox = resolveCanvasObstacleBox(
           flowInstance,
-          nodesByID.get(cropTarget.sourceNodeID),
+          nodesByID.get(commitInput.sourceNodeID),
           sourceRecord,
         );
         if (!sourceBox) {
@@ -147,7 +221,7 @@ export function useCanvasImageCrop(options: UseCanvasImageCropOptions): CanvasIm
           .filter((box): box is NonNullable<typeof box> => box !== null);
         const displaySize = resolveNodeDisplaySize({
           kind: "image",
-          media: { width: payload.params.width, height: payload.params.height },
+          media: resolveCommitOutputDimensions(commitInput),
         });
         const position = computeRightSideBranchPosition(
           sourceBox,
@@ -156,28 +230,30 @@ export function useCanvasImageCrop(options: UseCanvasImageCropOptions): CanvasIm
         );
         const created = await uploadDerivedImageNode({
           projectID,
-          sourceNodeID: cropTarget.sourceNodeID,
-          sourceAssetID: cropTarget.sourceAssetID,
-          operation: "image_crop",
-          params: payload.params,
-          file: payload.blob,
-          fileName: payload.fileName,
+          sourceNodeID: commitInput.sourceNodeID,
+          sourceAssetID: commitInput.sourceAssetID,
+          ...resolveUploadOperation(commitInput),
+          file: commitInput.payload.blob,
+          fileName: commitInput.payload.fileName,
           positionX: position.x,
           positionY: position.y,
         });
         if (epochRef.current !== requestEpoch) return;
         const createdNodeID = created.node.node.id;
         const createdNodeName = created.node.node.name;
+        targetRef.current = null;
         setTarget(null);
         try {
           await reloadCanvas(createdNodeID);
         } catch (cause) {
+          if (epochRef.current !== requestEpoch) return;
           const reason = errorMessage(cause);
           showNotice(
-            activeMessages().canvasCropReloadFailed(createdNodeName, reason),
+            formatReloadFailedNotice(commitInput.mode, createdNodeName, reason),
             { nodeID: createdNodeID, opensConfig: false },
             {
-              renderMessage: () => activeMessages().canvasCropReloadFailed(createdNodeName, reason),
+              renderMessage: () =>
+                formatReloadFailedNotice(commitInput.mode, createdNodeName, reason),
             },
           );
           return;
@@ -186,11 +262,11 @@ export function useCanvasImageCrop(options: UseCanvasImageCropOptions): CanvasIm
         setConfigurationNode(null);
         setExpandedVersionNodeID(null);
         canvasStore.getState().selectOnlyNode(createdNodeID);
-        revealCreatedEdges([cropTarget.sourceNodeID], createdNodeID);
+        revealCreatedEdges([commitInput.sourceNodeID], createdNodeID);
         showNotice(
-          activeMessages().canvasCropCreated(createdNodeName),
+          formatCreatedNotice(commitInput.mode, createdNodeName),
           { nodeID: createdNodeID, opensConfig: false },
-          { renderMessage: () => activeMessages().canvasCropCreated(createdNodeName) },
+          { renderMessage: () => formatCreatedNotice(commitInput.mode, createdNodeName) },
         );
         handoffFocusToNodeCard(createdNodeID);
       }, false);
@@ -210,5 +286,5 @@ export function useCanvasImageCrop(options: UseCanvasImageCropOptions): CanvasIm
     ],
   );
 
-  return { openFromNode, openFromViewer, close, commit };
+  return { openFromNode, openFromViewer, close, clearMatching, commit };
 }

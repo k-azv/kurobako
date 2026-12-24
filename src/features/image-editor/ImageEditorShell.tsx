@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { isTextEntryTarget } from "@/lib/uiTargets";
 import {
@@ -66,7 +67,9 @@ export interface ImageEditorShellProps {
   submitting?: boolean;
   errorBanner?: string | null;
   onClose: () => void;
+  onEscapeDismiss?: () => void;
   onImageLoaded?: (size: { naturalWidth: number; naturalHeight: number }) => void;
+  renderTopToolbar?: (context: ImageEditorToolbarContext) => ReactNode;
   renderStageOverlay?: (context: ImageEditorStageContext) => ReactNode;
   renderToolbarControls?: (context: ImageEditorToolbarContext) => ReactNode;
   footerActions?: ReactNode;
@@ -89,6 +92,7 @@ interface ActivePan {
   readonly startClientX: number;
   readonly startClientY: number;
   readonly startViewport: ImageEditorViewportState;
+  readonly startIsFitted: boolean;
 }
 
 const PAN_SPACE_BLOCKED_SELECTOR =
@@ -96,6 +100,20 @@ const PAN_SPACE_BLOCKED_SELECTOR =
 
 function isSpacePanBlockedTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(PAN_SPACE_BLOCKED_SELECTOR));
+}
+
+// 触发条件：编辑器之上打开了嵌套确认弹窗（如放弃批注确认框）；
+// 移除后故障：window 捕获阶段仍会由底层编辑器拦截 Escape/Space，误触发平移取消或抓手模式而干扰嵌套确认框交互；
+// 守卫测试：tests/imageAnnotateModal.test.tsx
+function hasNestedOpenDialog(stageElement: HTMLElement | null): boolean {
+  const ownDialog = stageElement?.closest(".ui-dialog");
+  if (!ownDialog) return false;
+  for (const dialog of document.querySelectorAll(".ui-dialog")) {
+    if (dialog !== ownDialog && !dialog.hasAttribute("hidden")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function ImageEditorShell({
@@ -107,7 +125,9 @@ export function ImageEditorShell({
   submitting = false,
   errorBanner = null,
   onClose,
+  onEscapeDismiss,
   onImageLoaded,
+  renderTopToolbar,
   renderStageOverlay,
   renderToolbarControls,
   footerActions,
@@ -131,6 +151,8 @@ export function ImageEditorShell({
   const [isFitted, setIsFitted] = useState(true);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [activePan, setActivePan] = useState<ActivePan | null>(null);
+  const activePanRef = useRef<ActivePan | null>(null);
+  activePanRef.current = activePan;
   const isPanning = activePan !== null;
 
   const onImageLoadedRef = useRef(onImageLoaded);
@@ -321,6 +343,25 @@ export function ImageEditorShell({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (hasNestedOpenDialog(stageRef.current)) return;
+
+      const pan = activePanRef.current;
+      // 触发条件：中键拖拽或 Space 拖拽画幅平移期间按下 Escape；
+      // 移除后故障：Escape 会穿透至 DialogContent.onEscapeDismiss 误弹放弃确认框或关闭整个编辑器，而非仅中止平移并恢复起拖视口；
+      // 守卫测试：tests/imageAnnotateModal.test.tsx
+      if (event.key === "Escape" && !isImeComposingKeyEvent(event, null) && pan !== null) {
+        setActivePan(null);
+        setIsFitted(pan.startIsFitted);
+        setViewportState(pan.startViewport);
+        if (stageRef.current) {
+          tryReleasePointer(stageRef.current, pan.pointerId);
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        return;
+      }
+
       if (event.code !== "Space" && event.key !== " ") return;
       if (
         isSpacePanBlockedTarget(event.target) ||
@@ -421,7 +462,13 @@ export function ImageEditorShell({
 
   const handleToolbarClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (event.detail === 0 || isTextEntryTarget(event.target)) return;
+      if (
+        event.detail === 0 ||
+        isTextEntryTarget(event.target) ||
+        isTextEntryTarget(document.activeElement)
+      ) {
+        return;
+      }
       focusStage();
     },
     [focusStage],
@@ -445,10 +492,11 @@ export function ImageEditorShell({
           panX: effectiveViewportRef.current.panX,
           panY: effectiveViewportRef.current.panY,
         },
+        startIsFitted: isFitted,
       });
       tryCapturePointer(event.currentTarget, event.pointerId);
     },
-    [isSpacePressed, loadState.status],
+    [isFitted, isSpacePressed, loadState.status],
   );
 
   const handleStagePointerMove = useCallback(
@@ -526,6 +574,7 @@ export function ImageEditorShell({
         size="stage"
         className="image-editor-dialog"
         disableEscapeDismiss={submitting}
+        onEscapeDismiss={onEscapeDismiss}
         initialFocus={stageRef}
       >
         <header className="image-editor-header">
@@ -544,6 +593,12 @@ export function ImageEditorShell({
             <XIcon size={15} aria-hidden="true" />
           </button>
         </header>
+
+        {renderTopToolbar ? (
+          <div className="image-editor-top-toolbar" onClick={handleToolbarClick}>
+            {renderTopToolbar(toolbarContext)}
+          </div>
+        ) : null}
 
         <div
           ref={setStageRef}

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, useContext, type ComponentProps } from "react";
 import type {
   CanvasOverlaySlotProps,
-  ImageCropTarget,
+  DerivedImageEditTarget,
 } from "@/components/shared/workspaceContracts";
 import { Canvas } from "@/features/canvas/Canvas";
 import {
@@ -88,8 +88,8 @@ async function openViewer(
 describe("MediaViewer crop entries and derivation source info", () => {
   test("shows crop orb and stage menu item for canvas image nodes including historical versions even when task-locked, and hides them for standalone or non-image items", async () => {
     setLocaleForTest("zh-Hans");
-    const cropTargets: ImageCropTarget[] = [];
-    const onCropImage = mock((target: ImageCropTarget) => {
+    const cropTargets: DerivedImageEditTarget[] = [];
+    const onEditImage = mock((target: DerivedImageEditTarget) => {
       cropTargets.push(target);
     });
 
@@ -103,7 +103,7 @@ describe("MediaViewer crop entries and derivation source info", () => {
         media: v1.media!,
         taskLocked: true,
       },
-      { onCropImage },
+      { onEditImage },
     );
 
     const cropOrb = view.byTestID<HTMLButtonElement>("viewer-crop-button");
@@ -113,6 +113,7 @@ describe("MediaViewer crop entries and derivation source info", () => {
     await click(cropOrb);
     expect(cropTargets).toEqual([
       {
+        mode: "crop",
         sourceNodeID: "node-src",
         sourceAssetID: "asset-v1",
         media: v1.media!,
@@ -146,7 +147,7 @@ describe("MediaViewer crop entries and derivation source info", () => {
       { kind: "video" as const, media: imagePreview("vid", { mime_type: "video/mp4" }) },
       { kind: "audio" as const, media: imagePreview("aud", { mime_type: "audio/mpeg" }) },
     ]) {
-      const otherView = await openViewer(ineligible, { onCropImage });
+      const otherView = await openViewer(ineligible, { onEditImage });
       expect(otherView.queryTestID("viewer-crop-button")).toBeNull();
       const otherStage = otherView.byTestID("media-viewer-stage");
       await act(async () => {
@@ -267,8 +268,10 @@ describe("MediaViewer crop entries and derivation source info", () => {
       expect(view.queryTestID("viewer-raw-info")).toBeNull();
       expect(view.queryTestID("viewer-apply-config")).toBeNull();
 
-      // 标题区预留足够右侧留白避开右上角圆形按钮
-      expect(panel.querySelector("header")?.className).toContain("pr-[180px]");
+      // 标题区仅避让右侧双常驻控制钮（窄视口折叠由 .viewer-inspector-header 的 @media (max-width: 760px) 统一控制）
+      const header = panel.querySelector("header");
+      expect(header?.classList.contains("viewer-inspector-header")).toBe(true);
+      expect(header?.className ?? "").not.toContain("max-[760px]:");
       await view.unmount();
 
       // Tier 2 删除原图后显示已移除占位
@@ -542,18 +545,22 @@ function mountCropCanvas(options?: { failUpload?: boolean; existingBlocker?: boo
                   close={() => nextSlot.setViewer(null)}
                   exportMedia={nextSlot.exportViewerMedia}
                   exportState={nextSlot.exportState}
-                  onCropImage={nextSlot.openImageCropFromViewer}
+                  onEditImage={nextSlot.openImageEditFromViewer}
                 />
               ) : null}
-              {nextSlot.imageCropTarget ? (
+              {nextSlot.imageEditTarget?.mode === "crop" ? (
                 <ImageCropModal
                   open
-                  sourceURL={nextSlot.imageCropTarget.media.media_url}
-                  sourceMimeType={nextSlot.imageCropTarget.media.mime_type}
-                  sourceName={nextSlot.imageCropTarget.media.name}
-                  onClose={nextSlot.closeImageCrop}
+                  sourceURL={nextSlot.imageEditTarget.media.media_url}
+                  sourceMimeType={nextSlot.imageEditTarget.media.mime_type}
+                  sourceName={nextSlot.imageEditTarget.media.name}
+                  onClose={nextSlot.closeImageEdit}
                   onCommit={(payload) =>
-                    nextSlot.commitImageCrop(nextSlot.imageCropTarget!, payload)
+                    nextSlot.commitImageEdit({
+                      ...nextSlot.imageEditTarget!,
+                      mode: "crop",
+                      payload,
+                    })
                   }
                 />
               ) : null}
@@ -625,31 +632,33 @@ describe("Canvas image crop handoff, placement, visibility echo, and notice", ()
       "switched from viewer to crop editor without nesting",
     );
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-    expect(harness.getSlot().imageCropTarget?.sourceNodeID).toBe("src-1");
+    expect(harness.getSlot().imageEditTarget?.sourceNodeID).toBe("src-1");
     expect(harness.getPlaybackSuspended()).toBe(true);
 
     // 失败上传必须抛给调用方且不写 canvas-error，也不关闭编辑器
     let rejected = false;
     try {
       await act(async () => {
-        await harness
-          .getSlot()
-          .commitImageCrop(harness.getSlot().imageCropTarget!, samplePayload());
+        await harness.getSlot().commitImageEdit({
+          ...harness.getSlot().imageEditTarget!,
+          mode: "crop",
+          payload: samplePayload(),
+        });
       });
     } catch {
       rejected = true;
     }
     expect(rejected).toBe(true);
-    expect(harness.getSlot().imageCropTarget).not.toBeNull();
+    expect(harness.getSlot().imageEditTarget).not.toBeNull();
     expect(harness.getPlaybackSuspended()).toBe(true);
     expect(view.queryTestID("canvas-error")).toBeNull();
 
     // 关闭编辑器回到画布
     await act(async () => {
-      harness.getSlot().closeImageCrop();
+      harness.getSlot().closeImageEdit();
     });
     await waitFor(() => view.queryTestID("image-editor-stage") === null, "crop modal closed");
-    expect(harness.getSlot().imageCropTarget).toBeNull();
+    expect(harness.getSlot().imageEditTarget).toBeNull();
     expect(harness.getPlaybackSuspended()).toBe(false);
   });
 
@@ -663,16 +672,21 @@ describe("Canvas image crop handoff, placement, visibility echo, and notice", ()
     await act(async () => {
       harness.getSlot().setConfigurationNode("src-1");
       harness.getVisibility().setMode("focused");
-      harness.getSlot().openImageCropFromViewer({
+      harness.getSlot().openImageEditFromViewer({
+        mode: "crop",
         sourceNodeID: "src-1",
         sourceAssetID: "asset-src-1",
         media: harness.sourceMedia,
       });
     });
-    await waitFor(() => Boolean(harness.getSlot().imageCropTarget), "crop target set");
+    await waitFor(() => Boolean(harness.getSlot().imageEditTarget), "crop target set");
 
     await act(async () => {
-      await harness.getSlot().commitImageCrop(harness.getSlot().imageCropTarget!, samplePayload());
+      await harness.getSlot().commitImageEdit({
+        ...harness.getSlot().imageEditTarget!,
+        mode: "crop",
+        payload: samplePayload(),
+      });
     });
     await flushMicrotasks(3);
 
@@ -687,7 +701,7 @@ describe("Canvas image crop handoff, placement, visibility echo, and notice", ()
     expect(Number(firstUpload.searchParams.get("y"))).toBe(348);
 
     // 编辑器已关闭、旧生成面板收起、仅单选新建节点、focused 模式下无冗余回显
-    expect(harness.getSlot().imageCropTarget).toBeNull();
+    expect(harness.getSlot().imageEditTarget).toBeNull();
     expect(harness.getSlot().configurationNode).toBeNull();
     expect(
       canvasStore
@@ -711,14 +725,19 @@ describe("Canvas image crop handoff, placement, visibility echo, and notice", ()
     // hidden 模式下提交第二次裁剪：触发 1200ms holding + 150ms fading 只读成线回显
     await act(async () => {
       harness.getVisibility().setMode("hidden");
-      harness.getSlot().openImageCropFromViewer({
+      harness.getSlot().openImageEditFromViewer({
+        mode: "crop",
         sourceNodeID: "src-1",
         sourceAssetID: "asset-src-1",
         media: harness.sourceMedia,
       });
     });
     await act(async () => {
-      await harness.getSlot().commitImageCrop(harness.getSlot().imageCropTarget!, samplePayload());
+      await harness.getSlot().commitImageEdit({
+        ...harness.getSlot().imageEditTarget!,
+        mode: "crop",
+        payload: samplePayload(),
+      });
     });
     await flushMicrotasks(3);
     expect(canvasStore.getState().edges.some((edge) => edge.id === "src-1->crop-2")).toBe(true);
@@ -737,14 +756,19 @@ describe("Canvas image crop handoff, placement, visibility echo, and notice", ()
     // all 模式下提交第三次裁剪：新边直接正常可见且不附加只读回显
     await act(async () => {
       harness.getVisibility().setMode("all");
-      harness.getSlot().openImageCropFromViewer({
+      harness.getSlot().openImageEditFromViewer({
+        mode: "crop",
         sourceNodeID: "src-1",
         sourceAssetID: "asset-src-1",
         media: harness.sourceMedia,
       });
     });
     await act(async () => {
-      await harness.getSlot().commitImageCrop(harness.getSlot().imageCropTarget!, samplePayload());
+      await harness.getSlot().commitImageEdit({
+        ...harness.getSlot().imageEditTarget!,
+        mode: "crop",
+        payload: samplePayload(),
+      });
     });
     await flushMicrotasks(3);
     expect(canvasStore.getState().edges.some((edge) => edge.id === "src-1->crop-3")).toBe(true);

@@ -17,7 +17,12 @@ import (
 	"github.com/k-azv/kurobako/locales"
 )
 
-const DerivationOpImageCrop = "image_crop"
+const (
+	DerivationOpImageCrop     = "image_crop"
+	DerivationOpImageAnnotate = "image_annotate"
+)
+
+var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
 
 var validImageCropAspectRatios = map[string]bool{
 	"free":     true,
@@ -42,6 +47,23 @@ type ImageCropParams struct {
 	AspectRatio  string `json:"aspect_ratio"`
 }
 
+type ImageAnnotateParams struct {
+	SourceWidth     int      `json:"source_width"`
+	SourceHeight    int      `json:"source_height"`
+	AnnotationCount int      `json:"annotation_count"`
+	ToolsUsed       []string `json:"tools_used"`
+}
+
+type parsedDerivedImage struct {
+	sourceWidth          int
+	sourceHeight         int
+	expectedOutputWidth  int
+	expectedOutputHeight int
+	canonicalParams      string
+	archiveSuffix        string
+	formatNodeName       func(string) string
+}
+
 type PreparedDerivedImageNode struct {
 	Node         Node
 	SourceNodeID string
@@ -49,18 +71,38 @@ type PreparedDerivedImageNode struct {
 }
 
 func ValidateDerivedImageOperation(operation, paramsJSON string) error {
-	_, _, err := parseDerivedImageParams(operation, paramsJSON)
+	_, err := parseDerivedImageParams(operation, paramsJSON)
 	return err
 }
 
-func parseDerivedImageParams(operation, paramsJSON string) (ImageCropParams, string, error) {
-	if operation != DerivationOpImageCrop {
-		return ImageCropParams{}, "", platform.NewAppError("unsupported_derivation_operation", nil)
-	}
+func decodeStrictJSONObject(paramsJSON string, dst any) error {
 	var object map[string]json.RawMessage
 	if !json.Valid([]byte(paramsJSON)) || json.Unmarshal([]byte(paramsJSON), &object) != nil || object == nil {
-		return ImageCropParams{}, "", platform.NewAppError("invalid_params_json", nil)
+		return platform.NewAppError("invalid_params_json", nil)
 	}
+	decoder := json.NewDecoder(strings.NewReader(paramsJSON))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		return platform.NewAppError("invalid_derivation_params", nil)
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return platform.NewAppError("invalid_params_json", nil)
+	}
+	return nil
+}
+
+func parseDerivedImageParams(operation, paramsJSON string) (parsedDerivedImage, error) {
+	switch operation {
+	case DerivationOpImageCrop:
+		return parseImageCropParams(paramsJSON)
+	case DerivationOpImageAnnotate:
+		return parseImageAnnotateParams(paramsJSON)
+	default:
+		return parsedDerivedImage{}, platform.NewAppError("unsupported_derivation_operation", nil)
+	}
+}
+
+func parseImageCropParams(paramsJSON string) (parsedDerivedImage, error) {
 	var raw struct {
 		X            *int    `json:"x"`
 		Y            *int    `json:"y"`
@@ -70,17 +112,12 @@ func parseDerivedImageParams(operation, paramsJSON string) (ImageCropParams, str
 		SourceHeight *int    `json:"source_height"`
 		AspectRatio  *string `json:"aspect_ratio"`
 	}
-	decoder := json.NewDecoder(strings.NewReader(paramsJSON))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&raw); err != nil {
-		return ImageCropParams{}, "", platform.NewAppError("invalid_derivation_params", nil)
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return ImageCropParams{}, "", platform.NewAppError("invalid_params_json", nil)
+	if err := decodeStrictJSONObject(paramsJSON, &raw); err != nil {
+		return parsedDerivedImage{}, err
 	}
 	if raw.X == nil || raw.Y == nil || raw.Width == nil || raw.Height == nil ||
 		raw.SourceWidth == nil || raw.SourceHeight == nil || raw.AspectRatio == nil {
-		return ImageCropParams{}, "", platform.NewAppError("invalid_derivation_params", nil)
+		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
 	params := ImageCropParams{
 		X:            *raw.X,
@@ -96,16 +133,76 @@ func parseDerivedImageParams(operation, paramsJSON string) (ImageCropParams, str
 		params.X > params.SourceWidth || params.Width > params.SourceWidth-params.X ||
 		params.Y > params.SourceHeight || params.Height > params.SourceHeight-params.Y ||
 		!validImageCropAspectRatios[params.AspectRatio] {
-		return ImageCropParams{}, "", platform.NewAppError("invalid_derivation_params", nil)
+		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
 	canonical, err := json.Marshal(params)
 	if err != nil {
-		return ImageCropParams{}, "", fmt.Errorf("node: encode crop params: %w", err)
+		return parsedDerivedImage{}, fmt.Errorf("node: encode crop params: %w", err)
 	}
-	return params, string(canonical), nil
+	return parsedDerivedImage{
+		sourceWidth:          params.SourceWidth,
+		sourceHeight:         params.SourceHeight,
+		expectedOutputWidth:  params.Width,
+		expectedOutputHeight: params.Height,
+		canonicalParams:      string(canonical),
+		archiveSuffix:        "-crop",
+		formatNodeName:       locales.NodeCropName,
+	}, nil
 }
 
-func validateImageCropOutputMIME(sourceMIME, outputMIME string) error {
+func parseImageAnnotateParams(paramsJSON string) (parsedDerivedImage, error) {
+	var raw struct {
+		SourceWidth     *int      `json:"source_width"`
+		SourceHeight    *int      `json:"source_height"`
+		AnnotationCount *int      `json:"annotation_count"`
+		ToolsUsed       *[]string `json:"tools_used"`
+	}
+	if err := decodeStrictJSONObject(paramsJSON, &raw); err != nil {
+		return parsedDerivedImage{}, err
+	}
+	if raw.SourceWidth == nil || raw.SourceHeight == nil || raw.AnnotationCount == nil || raw.ToolsUsed == nil {
+		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	params := ImageAnnotateParams{
+		SourceWidth:     *raw.SourceWidth,
+		SourceHeight:    *raw.SourceHeight,
+		AnnotationCount: *raw.AnnotationCount,
+	}
+	rawTools := *raw.ToolsUsed
+	if params.SourceWidth < 1 || params.SourceHeight < 1 || params.AnnotationCount < 1 ||
+		len(rawTools) == 0 || len(rawTools) > params.AnnotationCount {
+		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	seen := make([]bool, len(imageAnnotateToolOrder))
+	for _, tool := range rawTools {
+		idx := slices.Index(imageAnnotateToolOrder, tool)
+		if idx < 0 || seen[idx] {
+			return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
+		}
+		seen[idx] = true
+	}
+	params.ToolsUsed = make([]string, 0, len(rawTools))
+	for idx, tool := range imageAnnotateToolOrder {
+		if seen[idx] {
+			params.ToolsUsed = append(params.ToolsUsed, tool)
+		}
+	}
+	canonical, err := json.Marshal(params)
+	if err != nil {
+		return parsedDerivedImage{}, fmt.Errorf("node: encode annotate params: %w", err)
+	}
+	return parsedDerivedImage{
+		sourceWidth:          params.SourceWidth,
+		sourceHeight:         params.SourceHeight,
+		expectedOutputWidth:  params.SourceWidth,
+		expectedOutputHeight: params.SourceHeight,
+		canonicalParams:      string(canonical),
+		archiveSuffix:        "-annotate",
+		formatNodeName:       locales.NodeAnnotateName,
+	}, nil
+}
+
+func validateDerivedImageOutputMIME(sourceMIME, outputMIME string) error {
 	switch sourceMIME {
 	case "image/jpeg":
 		if outputMIME != "image/jpeg" {
@@ -252,7 +349,7 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 	if media.prepared.Asset.ProjectID != projectID || media.prepared.Asset.Kind != "image" {
 		return PreparedDerivedImageNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
-	cropParams, canonicalParams, err := parseDerivedImageParams(operation, paramsJSON)
+	parsed, err := parseDerivedImageParams(operation, paramsJSON)
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
@@ -288,18 +385,18 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 	if sourceAsset.ProjectID != projectID || sourceAsset.Kind != "image" {
 		return PreparedDerivedImageNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
-	if err := validateImageCropOutputMIME(sourceAsset.MIMEType, media.prepared.Asset.MIMEType); err != nil {
+	if err := validateDerivedImageOutputMIME(sourceAsset.MIMEType, media.prepared.Asset.MIMEType); err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-	sourceDimsOK, err := service.sourceDimensionsMatch(ctx, sourceAsset, cropParams.SourceWidth, cropParams.SourceHeight)
+	sourceDimsOK, err := service.sourceDimensionsMatch(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-	if !sourceDimsOK || cropParams.Width != media.prepared.Asset.Width || cropParams.Height != media.prepared.Asset.Height {
+	if !sourceDimsOK || parsed.expectedOutputWidth != media.prepared.Asset.Width || parsed.expectedOutputHeight != media.prepared.Asset.Height {
 		return PreparedDerivedImageNode{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
 
-	archiveName := archiveAssetStem(sourceName, "image") + "-crop" + filepath.Ext(media.prepared.Blob.RelativePath)
+	archiveName := archiveAssetStem(sourceName, "image") + parsed.archiveSuffix + filepath.Ext(media.prepared.Blob.RelativePath)
 	media.prepared.SetAssetName(archiveName)
 	assetRecord := media.prepared.Asset
 	assetRecord.HasDerivation = true
@@ -309,7 +406,7 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 		AssetID:    assetRecord.ID,
 		ProjectID:  projectID,
 		Operation:  operation,
-		ParamsJSON: canonicalParams,
+		ParamsJSON: parsed.canonicalParams,
 		Inputs: []asset.AssetDerivationInput{{
 			SlotIndex:    0,
 			Role:         "source",
@@ -327,7 +424,7 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 	if baseName == "" {
 		baseName = nodeKindNamePrefix("image")
 	}
-	name, err := service.allocateAutomaticNodeName(ctx, projectID, "image", locales.NodeCropName(baseName), "")
+	name, err := service.allocateAutomaticNodeName(ctx, projectID, "image", parsed.formatNodeName(baseName), "")
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}

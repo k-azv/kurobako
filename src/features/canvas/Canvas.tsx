@@ -33,8 +33,8 @@ import {
   type CanvasNodeProjectionMap,
   CanvasOverlaySlotProps,
   CanvasReadState,
+  DerivedImageEditTarget,
   HighlightedReferenceEdge,
-  ImageCropTarget,
   SaveDesignSheetSource,
   SavePromptSource,
   SaveToLibrarySource,
@@ -100,7 +100,7 @@ import { useCanvasAnchor } from "./useCanvasAnchor";
 import { useCanvasClipboard } from "./useCanvasClipboard";
 import { useCanvasNotice } from "./CanvasBottomFeedback";
 import { useCanvasGroups } from "./useCanvasGroups";
-import { useCanvasImageCrop } from "./useCanvasImageCrop";
+import { useCanvasDerivedImageEditor } from "./useCanvasDerivedImageEditor";
 import { useCanvasMinimap } from "./useCanvasMinimap";
 import { useCanvasNodeResize } from "./useCanvasNodeResize";
 import {
@@ -216,7 +216,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [],
   );
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
-  const [imageCropTarget, setImageCropTarget] = useState<ImageCropTarget | null>(null);
+  const [imageEditTarget, setImageEditTarget] = useState<DerivedImageEditTarget | null>(null);
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedNodeAnchor | null>(null);
   const [configurationAnchorPending, setConfigurationAnchorPending] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -270,6 +270,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const promptEditorFlushRef = useRef<(() => void) | null>(null);
   const syncHandleRef = useRef<CanvasProjectSyncHandle | null>(null);
   const discardNodeFeedbackRef = useRef<(nodeID: string) => void>(() => {});
+  const clearImageEditMatchingRef = useRef<(shouldClose: (nodeID: string) => boolean) => void>(
+    () => {},
+  );
   const fileDialogOpenRef = useRef(false);
   const cancelActiveResizeRef = useRef<() => boolean>(() => false);
   const cancelResizeForNodeRef = useRef<(nodeID: string) => void>(() => {});
@@ -303,7 +306,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const hasOverlay = Boolean(
     viewer ||
-    imageCropTarget ||
+    imageEditTarget ||
     editing ||
     libraryOpen ||
     batchExportRequest !== null ||
@@ -382,7 +385,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       if (!current?.nodeID) return current;
       return shouldClose(current.nodeID) ? null : current;
     });
-    setImageCropTarget((cur) => (cur && shouldClose(cur.sourceNodeID) ? null : cur));
+    clearImageEditMatchingRef.current(shouldClose);
   }, []);
 
   const pruneNodeUI = useCallback(
@@ -788,7 +791,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const playbackSuspension = useMemo(
     () => ({
-      suspended: Boolean(viewer || editing || imageCropTarget),
+      suspended: Boolean(viewer || editing || imageEditTarget),
       selectedNodeStore,
       arbitrator: playback.arbitrator,
       registerFocusListener: playback.registerFocusListener,
@@ -796,7 +799,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     }),
     [
       editing,
-      imageCropTarget,
+      imageEditTarget,
       playback.arbitrator,
       playback.registerFocusListener,
       playback.registerPauseHandler,
@@ -1070,10 +1073,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     configOverwriteUi,
   );
 
-  const imageCrop = useCanvasImageCrop({
+  const imageEdit = useCanvasDerivedImageEditor({
     projectID,
-    target: imageCropTarget,
-    setTarget: setImageCropTarget,
+    target: imageEditTarget,
+    setTarget: setImageEditTarget,
     flow,
     flushPendingCanvasLayouts,
     run,
@@ -1086,6 +1089,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     showNotice,
     handoffFocusToNodeCard,
   });
+  clearImageEditMatchingRef.current = imageEdit.clearMatching;
 
   const overlaySlot: CanvasOverlaySlotProps = {
     projectID,
@@ -1148,10 +1152,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setSaveDesignSheetSource,
     savePromptSource,
     setSavePromptSource,
-    imageCropTarget,
-    openImageCropFromViewer: imageCrop.openFromViewer,
-    closeImageCrop: imageCrop.close,
-    commitImageCrop: imageCrop.commit,
+    imageEditTarget,
+    openImageEditFromViewer: imageEdit.openFromViewer,
+    closeImageEdit: imageEdit.close,
+    commitImageEdit: imageEdit.commit,
     showNotice,
   };
 
@@ -1164,7 +1168,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               {...assetActions}
               {...nodeActions}
               openSaveDesignSheetSelection={openSaveDesignSheetSelection}
-              openImageCrop={imageCrop.openFromNode}
+              openImageEdit={imageEdit.openFromNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}
               copyNodes={clipboard.copySelection}

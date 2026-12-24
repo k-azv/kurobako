@@ -357,7 +357,7 @@ test("uploadDerivedImageNode normalizes Blob to File, encodes query params, and 
       "Invalid image editing parameters",
     );
     expect(formatApiError('kurobako_err:{"code":"derivation_output_format_mismatch"}', "general")).toBe(
-      "Cropped image format does not match the source image contract",
+      "Output image format does not match the source image contract",
     );
     setLocaleForTest("zh-Hans");
     expect(formatApiError('kurobako_err:{"code":"unsupported_derivation_operation"}', "general")).toBe(
@@ -367,7 +367,7 @@ test("uploadDerivedImageNode normalizes Blob to File, encodes query params, and 
       "图片处理参数无效",
     );
     expect(formatApiError('kurobako_err:{"code":"derivation_output_format_mismatch"}', "general")).toBe(
-      "裁剪输出图片格式与原图要求不匹配",
+      "输出图片格式与原图要求不匹配",
     );
   } finally {
     globalThis.fetch = originalFetch;

@@ -19,6 +19,7 @@ import {
   Layers3,
   Library,
   Pencil,
+  PencilLine,
   Scan,
   Trash2,
   Unplug,
@@ -41,6 +42,7 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { collectDesignSheetItemsFromNodes } from "@/components/shared/designSheetDraft";
+import { canEditDerivedImageSource } from "@/components/shared/workspaceContracts";
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
@@ -692,6 +694,7 @@ export interface CanvasContextMenuProps {
   onFitView: () => void;
   onPreview: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
+  onAnnotate: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   onReplace: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
@@ -716,7 +719,7 @@ export interface CanvasContextMenuProps {
 
 export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement | null {
   const { menu, record, hasClipboardSnapshot = false, onClose, onAdd, onImportLocal } = props;
-  const { onFitView, onPreview, onCrop, onMetadata, onReplace, onExport } = props;
+  const { onFitView, onPreview, onCrop, onAnnotate, onMetadata, onReplace, onExport } = props;
   const { exportBusy = false, onSaveLibrary, onSavePrompt, onEditText, onRename } = props;
   const { onCopyNodes, onPasteAtPoint, onDeleteNodes, onDeleteSelection } = props;
   const { onExportSelection, onSaveDesignSheetSelection, onDisconnect } = props;
@@ -862,6 +865,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     MediaIcon,
     onPreview,
     onCrop,
+    onAnnotate,
     onMetadata,
     taskLocked,
     onReplace,
@@ -943,14 +947,6 @@ function CanvasMenuSurface({
   );
 }
 
-function MenuSection({ children }: { children: ReactNode }): ReactElement {
-  return (
-    <span className="ui-menu-section" role="presentation">
-      {children}
-    </span>
-  );
-}
-
 function copyNodeMenuItem(
   selectedIDs: string[],
   runAction: (handoffFocus: boolean, action: () => void) => void,
@@ -983,24 +979,27 @@ function renameMenuItem(
   );
 }
 
-interface RenderNodeMenuItemsOptions {
+type RenderNodeMenuItemsOptions = Pick<
+  CanvasContextMenuProps,
+  | "onEditText"
+  | "onSaveLibrary"
+  | "onPreview"
+  | "onCrop"
+  | "onAnnotate"
+  | "onMetadata"
+  | "onReplace"
+  | "onCopyNodes"
+  | "onRename"
+  | "onSavePrompt"
+  | "onExport"
+> & {
   node: CanvasNode["node"];
   selectedIDs: string[];
   runAction: (handoffFocus: boolean, action: () => void) => void;
-  onEditText: (nodeID: string) => void;
-  onSaveLibrary: (nodeID: string) => void;
   MediaIcon: IconComponent;
-  onPreview: (nodeID: string) => void;
-  onCrop: (nodeID: string) => void;
-  onMetadata: (nodeID: string) => void;
   taskLocked: boolean;
-  onReplace: (nodeID: string) => void;
-  onCopyNodes: (nodeIDs: string[]) => void;
-  onRename: (nodeID: string) => void;
-  onSavePrompt: (nodeID: string) => void;
-  onExport: (nodeID: string) => void;
   exportBusy: boolean;
-}
+};
 
 function renderNodeMenuItems({
   node,
@@ -1011,6 +1010,7 @@ function renderNodeMenuItems({
   MediaIcon,
   onPreview,
   onCrop,
+  onAnnotate,
   onMetadata,
   taskLocked,
   onReplace,
@@ -1045,8 +1045,12 @@ function renderNodeMenuItems({
     );
   }
   if (node.media) {
-    const canCrop =
-      node.type === "image" && Boolean(node.current_asset_id) && Boolean(node.media.media_url);
+    const canEditImage = canEditDerivedImageSource({
+      kind: node.type,
+      nodeID: node.id,
+      assetID: node.current_asset_id,
+      mediaURL: node.media.media_url,
+    });
     const hasMetadata = Boolean(node.media.has_metadata);
     const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
     return (
@@ -1058,14 +1062,23 @@ function renderNodeMenuItems({
         >
           {messages.canvasMenuPreview()}
         </MenuItem>
-        {canCrop ? (
-          <MenuItem
-            testID="node-context-crop"
-            icon={<Crop size={15} />}
-            onClick={() => runAction(true, () => onCrop(node.id))}
-          >
-            {messages.canvasMenuCrop()}
-          </MenuItem>
+        {canEditImage ? (
+          <>
+            <MenuItem
+              testID="node-context-crop"
+              icon={<Crop size={15} />}
+              onClick={() => runAction(true, () => onCrop(node.id))}
+            >
+              {messages.canvasMenuCrop()}
+            </MenuItem>
+            <MenuItem
+              testID="node-context-annotate"
+              icon={<PencilLine size={15} />}
+              onClick={() => runAction(true, () => onAnnotate(node.id))}
+            >
+              {messages.canvasMenuAnnotate()}
+            </MenuItem>
+          </>
         ) : null}
         {hasMetadata || hasSourceInfo ? (
           <MenuItem
@@ -1131,17 +1144,17 @@ function renderNodeMenuItems({
   );
 }
 
-interface RenderPaneMenuProps {
+type CanvasSubmenuBase = {
   closeProps: { open: boolean; onOpenChange: (open: boolean) => void };
-  menu: Extract<CanvasMenu, { kind: "pane" }>;
-  hasClipboardSnapshot: boolean;
   focusReturn: MenuFocusReturn;
   runAction: (handoffFocus: boolean, action: () => void) => void;
-  onAdd: (kind: NodeKind) => void;
-  onPasteAtPoint: (screenPoint: { x: number; y: number }) => void;
-  onImportLocal: () => void;
-  onFitView: () => void;
-}
+};
+
+type RenderPaneMenuProps = CanvasSubmenuBase &
+  Pick<CanvasContextMenuProps, "onAdd" | "onPasteAtPoint" | "onImportLocal" | "onFitView"> & {
+    menu: Extract<CanvasMenu, { kind: "pane" }>;
+    hasClipboardSnapshot: boolean;
+  };
 
 function renderPaneMenu({
   closeProps,
@@ -1162,7 +1175,9 @@ function renderPaneMenu({
       testID="canvas-context-menu"
       finalFocus={focusReturn.finalFocus}
     >
-      <MenuSection>{messages.canvasAddNode()}</MenuSection>
+      <span className="ui-menu-section" role="presentation">
+        {messages.canvasAddNode()}
+      </span>
       {nodeKinds.map(({ kind, label, Icon }) => (
         <MenuItem
           key={kind}
@@ -1200,13 +1215,10 @@ function renderPaneMenu({
   );
 }
 
-interface RenderCanvasEdgeMenuProps {
-  closeProps: { open: boolean; onOpenChange: (open: boolean) => void };
-  menu: Extract<CanvasMenu, { kind: "edge" }>;
-  focusReturn: MenuFocusReturn;
-  runAction: (handoffFocus: boolean, action: () => void) => void;
-  onDisconnect: (source: string, target: string) => void;
-}
+type RenderCanvasEdgeMenuProps = CanvasSubmenuBase &
+  Pick<CanvasContextMenuProps, "onDisconnect"> & {
+    menu: Extract<CanvasMenu, { kind: "edge" }>;
+  };
 
 function renderCanvasEdgeMenu({
   closeProps,

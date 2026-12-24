@@ -7528,9 +7528,221 @@
   "@imageEditorCropCommitFailed": {
     "description": "Fallback inline error shown when submitting the cropped image fails."
   },
+  "imageEditorAnnotateTitle": "Annotate Image",
+  "@imageEditorAnnotateTitle": {
+    "description": "Title of the image annotation editor modal."
+  },
+  "imageEditorAnnotateConfirm": "Confirm Annotation",
+  "@imageEditorAnnotateConfirm": {
+    "description": "Primary submit button label in the image annotation editor."
+  },
+  "imageEditorAnnotateCommitFailed": "Failed to save annotated image",
+  "@imageEditorAnnotateCommitFailed": {
+    "description": "Fallback inline error shown when submitting the annotated image fails."
+  },
+  "imageEditorAnnotateErrorEmpty": "Add at least one annotation before saving",
+  "@imageEditorAnnotateErrorEmpty": {
+    "description": "Inline error shown when trying to submit without any valid annotation."
+  },
+  "imageEditorAnnotateErrorInvalidDimensions": "Image dimensions must be valid positive integers",
+  "@imageEditorAnnotateErrorInvalidDimensions": {
+    "description": "Inline error shown when image dimensions are invalid during annotation export."
+  },
+  "imageEditorAnnotateErrorExceedsSide": "Annotated image exceeds the maximum dimension limit",
+  "@imageEditorAnnotateErrorExceedsSide": {
+    "description": "Inline error shown when annotated image width or height exceeds the export limit."
+  },
+  "imageEditorAnnotateErrorExceedsPixels": "Annotated image exceeds the maximum pixel limit",
+  "@imageEditorAnnotateErrorExceedsPixels": {
+    "description": "Inline error shown when annotated image total pixel count exceeds the export limit."
+  },
+  "imageEditorAnnotateErrorEncodeFailed": "Failed to encode annotated image",
+  "@imageEditorAnnotateErrorEncodeFailed": {
+    "description": "Inline error shown when the browser canvas cannot encode the annotated image."
+  },
+  "imageEditorAnnotateCount": "{count, plural, one {# annotation} other {# annotations}}",
+  "@imageEditorAnnotateCount": {
+    "description": "Readout displaying the current count of valid annotations in the footer.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "imageEditorAnnotateToolbarAria": "Annotation toolbar",
+  "@imageEditorAnnotateToolbarAria": {
+    "description": "Accessible label for the top toolbar in the image annotation editor."
+  },
+  "imageEditorAnnotateToolsGroupAria": "Drawing tools",
+  "@imageEditorAnnotateToolsGroupAria": {
+    "description": "Accessible label for the mutually exclusive annotation tool buttons."
+  },
+  "imageEditorAnnotateToolSelect": "Select (V)",
+  "@imageEditorAnnotateToolSelect": {
+    "description": "Tooltip and accessible label for the select annotation tool."
+  },
+  "imageEditorAnnotateToolBrush": "Brush (B)",
+  "@imageEditorAnnotateToolBrush": {
+    "description": "Tooltip and accessible label for the brush annotation tool."
+  },
+  "imageEditorAnnotateToolArrow": "Arrow (A)",
+  "@imageEditorAnnotateToolArrow": {
+    "description": "Tooltip and accessible label for the arrow annotation tool."
+  },
+  "imageEditorAnnotateToolRect": "Rectangle (R)",
+  "@imageEditorAnnotateToolRect": {
+    "description": "Tooltip and accessible label for the rectangle annotation tool."
+  },
+  "imageEditorAnnotateToolEllipse": "Ellipse (O)",
+  "@imageEditorAnnotateToolEllipse": {
+    "description": "Tooltip and accessible label for the ellipse annotation tool."
+  },
+  "imageEditorAnnotateToolText": "Text (T)",
+  "@imageEditorAnnotateToolText": {
+    "description": "Tooltip and accessible label for the text annotation tool."
+  },
+  "imageEditorAnnotateColorGroupAria": "Annotation color",
+  "@imageEditorAnnotateColorGroupAria": {
+    "description": "Accessible label for the annotation color radiogroup."
+  },
+  "imageEditorAnnotateColorRed": "Red",
+  "@imageEditorAnnotateColorRed": {
+    "description": "Accessible label for the red annotation ink color."
+  },
+  "imageEditorAnnotateColorAmber": "Amber",
+  "@imageEditorAnnotateColorAmber": {
+    "description": "Accessible label for the amber annotation ink color."
+  },
+  "imageEditorAnnotateColorGreen": "Green",
+  "@imageEditorAnnotateColorGreen": {
+    "description": "Accessible label for the green annotation ink color."
+  },
+  "imageEditorAnnotateColorBlue": "Blue",
+  "@imageEditorAnnotateColorBlue": {
+    "description": "Accessible label for the blue annotation ink color."
+  },
+  "imageEditorAnnotateColorWhite": "White",
+  "@imageEditorAnnotateColorWhite": {
+    "description": "Accessible label for the white annotation ink color."
+  },
+  "imageEditorAnnotateColorBlack": "Black",
+  "@imageEditorAnnotateColorBlack": {
+    "description": "Accessible label for the black annotation ink color."
+  },
+  "imageEditorAnnotateStrokeGroupAria": "Stroke width",
+  "@imageEditorAnnotateStrokeGroupAria": {
+    "description": "Accessible label for the stroke width presets group."
+  },
+  "imageEditorAnnotateFontSizeGroupAria": "Font size",
+  "@imageEditorAnnotateFontSizeGroupAria": {
+    "description": "Accessible label for the text font size presets group."
+  },
+  "imageEditorAnnotateStrokeSm": "Thin",
+  "@imageEditorAnnotateStrokeSm": {
+    "description": "Label for the thin stroke width preset."
+  },
+  "imageEditorAnnotateStrokeMd": "Medium",
+  "@imageEditorAnnotateStrokeMd": {
+    "description": "Label for the medium stroke width preset."
+  },
+  "imageEditorAnnotateStrokeLg": "Thick",
+  "@imageEditorAnnotateStrokeLg": {
+    "description": "Label for the thick stroke width preset."
+  },
+  "imageEditorAnnotateFontSizeSm": "Small",
+  "@imageEditorAnnotateFontSizeSm": {
+    "description": "Label for the small font size preset."
+  },
+  "imageEditorAnnotateFontSizeMd": "Medium",
+  "@imageEditorAnnotateFontSizeMd": {
+    "description": "Label for the medium font size preset."
+  },
+  "imageEditorAnnotateFontSizeLg": "Large",
+  "@imageEditorAnnotateFontSizeLg": {
+    "description": "Label for the large font size preset."
+  },
+  "imageEditorAnnotateStrokeBadgeSm": "Thin",
+  "@imageEditorAnnotateStrokeBadgeSm": {
+    "description": "Compact visible label for the thin stroke width preset button."
+  },
+  "imageEditorAnnotateStrokeBadgeMd": "Med",
+  "@imageEditorAnnotateStrokeBadgeMd": {
+    "description": "Compact visible label for the medium stroke width preset button."
+  },
+  "imageEditorAnnotateStrokeBadgeLg": "Thick",
+  "@imageEditorAnnotateStrokeBadgeLg": {
+    "description": "Compact visible label for the thick stroke width preset button."
+  },
+  "imageEditorAnnotateFontSizeBadgeSm": "S",
+  "@imageEditorAnnotateFontSizeBadgeSm": {
+    "description": "Compact visible label for the small font size preset button."
+  },
+  "imageEditorAnnotateFontSizeBadgeMd": "M",
+  "@imageEditorAnnotateFontSizeBadgeMd": {
+    "description": "Compact visible label for the medium font size preset button."
+  },
+  "imageEditorAnnotateFontSizeBadgeLg": "L",
+  "@imageEditorAnnotateFontSizeBadgeLg": {
+    "description": "Compact visible label for the large font size preset button."
+  },
+  "imageEditorAnnotateHistoryGroupAria": "Annotation history",
+  "@imageEditorAnnotateHistoryGroupAria": {
+    "description": "Accessible label for local undo, redo, and clear actions."
+  },
+  "imageEditorAnnotateUndo": "Undo (Ctrl+Z)",
+  "@imageEditorAnnotateUndo": {
+    "description": "Tooltip and accessible label for local undo in the annotation editor."
+  },
+  "imageEditorAnnotateRedo": "Redo (Ctrl+Shift+Z)",
+  "@imageEditorAnnotateRedo": {
+    "description": "Tooltip and accessible label for local redo in the annotation editor."
+  },
+  "imageEditorAnnotateClear": "Clear all",
+  "@imageEditorAnnotateClear": {
+    "description": "Tooltip and accessible label for clearing all annotations."
+  },
+  "imageEditorAnnotateStageAria": "Annotation canvas",
+  "@imageEditorAnnotateStageAria": {
+    "description": "Accessible label for the SVG annotation overlay."
+  },
+  "imageEditorAnnotateTextPlaceholder": "Type annotation...",
+  "@imageEditorAnnotateTextPlaceholder": {
+    "description": "Placeholder text for the inline multiline annotation textarea."
+  },
+  "imageEditorAnnotateTextInputAria": "Annotation text",
+  "@imageEditorAnnotateTextInputAria": {
+    "description": "Accessible label for the inline multiline annotation textarea."
+  },
+  "imageEditorAnnotateDiscardTitle": "Discard unsaved annotations?",
+  "@imageEditorAnnotateDiscardTitle": {
+    "description": "Title of the confirmation dialog when closing with unsaved annotations."
+  },
+  "imageEditorAnnotateDiscardDescription": "You have unsaved annotations on this image. Closing now will discard them.",
+  "@imageEditorAnnotateDiscardDescription": {
+    "description": "Description of the discard unsaved annotations confirmation dialog."
+  },
+  "imageEditorAnnotateDiscardKeep": "Keep Editing",
+  "@imageEditorAnnotateDiscardKeep": {
+    "description": "Button label to stay in the annotation editor."
+  },
+  "imageEditorAnnotateDiscardConfirm": "Discard and Close",
+  "@imageEditorAnnotateDiscardConfirm": {
+    "description": "Button label to discard unsaved annotations and close the editor."
+  },
   "nodeCropName": "{name} Crop",
   "@nodeCropName": {
     "description": "Default automatic node name for an image node created by cropping a source image node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "nodeAnnotateName": "{name} Annotate",
+  "@nodeAnnotateName": {
+    "description": "Default automatic node name for an image node created by annotating a source image node.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -7546,7 +7758,7 @@
   "@errInvalidDerivationParams": {
     "description": "Error when derived image parameters are missing, invalid, out of bounds, or inconsistent with image dimensions."
   },
-  "errDerivationOutputFormatMismatch": "Cropped image format does not match the source image contract",
+  "errDerivationOutputFormatMismatch": "Output image format does not match the source image contract",
   "@errDerivationOutputFormatMismatch": {
     "description": "Error when the uploaded derived image MIME type does not match the required output format for the source image."
   },
@@ -7570,6 +7782,10 @@
   "@viewerDerivationOpImageCrop": {
     "description": "Human-readable operation label for cropped image derivations."
   },
+  "viewerDerivationOpImageAnnotate": "Image Annotate",
+  "@viewerDerivationOpImageAnnotate": {
+    "description": "Human-readable operation label for annotated image derivations."
+  },
   "viewerDerivationSectionOperation": "Operation",
   "@viewerDerivationSectionOperation": {
     "description": "Field label for the deterministic local operation shown at the top of the source info panel."
@@ -7578,13 +7794,49 @@
   "@viewerDerivationSectionParams": {
     "description": "Section heading for structured crop parameters in the media viewer source info panel."
   },
+  "viewerDerivationSectionAnnotateParams": "Annotation Parameters",
+  "@viewerDerivationSectionAnnotateParams": {
+    "description": "Section heading for structured annotation parameters in the media viewer source info panel."
+  },
+  "viewerDerivationSectionGenericParams": "Processing Parameters",
+  "@viewerDerivationSectionGenericParams": {
+    "description": "Fallback section heading for derivation parameters when the operation is not crop or annotate."
+  },
   "viewerDerivationParamRegion": "Crop Region",
   "@viewerDerivationParamRegion": {
     "description": "Row label for crop origin coordinates (x, y) in the source info panel."
   },
   "viewerDerivationParamOutputSize": "Output Size",
   "@viewerDerivationParamOutputSize": {
-    "description": "Row label for cropped output pixel dimensions in the source info panel."
+    "description": "Row label for derived output pixel dimensions in the source info panel."
+  },
+  "viewerDerivationParamAnnotationCount": "Annotations",
+  "@viewerDerivationParamAnnotationCount": {
+    "description": "Row label for the number of annotations drawn on an annotated image derivation."
+  },
+  "viewerDerivationParamToolsUsed": "Tools Used",
+  "@viewerDerivationParamToolsUsed": {
+    "description": "Row label for the annotation tools used on an annotated image derivation."
+  },
+  "viewerDerivationToolBrush": "Brush",
+  "@viewerDerivationToolBrush": {
+    "description": "Localized name of the brush annotation tool in the derivation source info panel."
+  },
+  "viewerDerivationToolArrow": "Arrow",
+  "@viewerDerivationToolArrow": {
+    "description": "Localized name of the arrow annotation tool in the derivation source info panel."
+  },
+  "viewerDerivationToolRect": "Rectangle",
+  "@viewerDerivationToolRect": {
+    "description": "Localized name of the rectangle annotation tool in the derivation source info panel."
+  },
+  "viewerDerivationToolEllipse": "Ellipse",
+  "@viewerDerivationToolEllipse": {
+    "description": "Localized name of the ellipse annotation tool in the derivation source info panel."
+  },
+  "viewerDerivationToolText": "Text",
+  "@viewerDerivationToolText": {
+    "description": "Localized name of the text annotation tool in the derivation source info panel."
   },
   "viewerDerivationParamSourceSize": "Original Size",
   "@viewerDerivationParamSourceSize": {
@@ -7662,6 +7914,10 @@
   "@canvasMenuCrop": {
     "description": "Menu item and toolbar action label to open the image crop editor."
   },
+  "canvasMenuAnnotate": "Annotate",
+  "@canvasMenuAnnotate": {
+    "description": "Menu item and toolbar action label to open the image annotation editor."
+  },
   "canvasCropCreated": "Created cropped node \"{name}\"",
   "@canvasCropCreated": {
     "description": "Feedback notice shown after cropping creates a new derived image node.",
@@ -7679,6 +7935,30 @@
       "name": {
         "type": "String",
         "example": "Shot 1 Crop"
+      },
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasAnnotateCreated": "Created annotated node \"{name}\"",
+  "@canvasAnnotateCreated": {
+    "description": "Feedback notice shown after annotating creates a new derived image node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1 Annotate"
+      }
+    }
+  },
+  "canvasAnnotateReloadFailed": "Created annotated node \"{name}\", but canvas refresh failed: {reason}",
+  "@canvasAnnotateReloadFailed": {
+    "description": "Feedback notice when creating an annotated node succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1 Annotate"
       },
       "reason": {
         "type": "String",

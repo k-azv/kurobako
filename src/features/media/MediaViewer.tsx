@@ -23,6 +23,7 @@ import {
   Info,
   LayoutGrid,
   LoaderCircle,
+  PencilLine,
   SquareArrowUpRight,
   XIcon,
 } from "@/components/ui/icons";
@@ -36,12 +37,14 @@ import { useMediaPlayback } from "@/components/shared/useMediaPlayback";
 import { VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
 import type { VersionBranchOutcome } from "@/components/shared/versionBranchFeedback";
 import { ViewerBranchFeedback, ViewerStatusBanner } from "@/components/shared/ViewerStatusBanner";
-import type {
-  ImageCropTarget,
-  VersionApplyOutcome,
-  ViewerMedia,
-  ViewerVersionApplyFeedback,
-  ViewerVersionSwitchFlow,
+import {
+  canEditDerivedImageSource,
+  type DerivedImageEditMode,
+  type DerivedImageEditTarget,
+  type VersionApplyOutcome,
+  type ViewerMedia,
+  type ViewerVersionApplyFeedback,
+  type ViewerVersionSwitchFlow,
 } from "@/components/shared/workspaceContracts";
 import { translateLibraryError } from "@/lib/errorMessages";
 import { isConnectedFocusable } from "@/lib/focus";
@@ -79,7 +82,7 @@ export interface MediaViewerStageMenuProps {
   exportBusy: boolean;
   onClose: () => void;
   onExport: () => void;
-  onCrop?: () => void;
+  onEditImage?: (mode: DerivedImageEditMode) => void;
   onToggleMetadata: () => void;
 }
 
@@ -90,7 +93,7 @@ export function MediaViewerStageMenu({
   exportBusy,
   onClose,
   onExport,
-  onCrop,
+  onEditImage,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
   const { messages } = useLocale();
@@ -125,14 +128,23 @@ export function MediaViewerStageMenu({
       >
         {exportBusy ? messages.viewerActionSavingMenu() : messages.viewerActionSaveAs()}
       </MenuItem>
-      {onCrop ? (
-        <MenuItem
-          testID="viewer-stage-crop"
-          icon={<Crop size={15} />}
-          onClick={() => runAction(onCrop)}
-        >
-          {messages.canvasMenuCrop()}
-        </MenuItem>
+      {onEditImage ? (
+        <>
+          <MenuItem
+            testID="viewer-stage-crop"
+            icon={<Crop size={15} />}
+            onClick={() => runAction(() => onEditImage("crop"))}
+          >
+            {messages.canvasMenuCrop()}
+          </MenuItem>
+          <MenuItem
+            testID="viewer-stage-annotate"
+            icon={<PencilLine size={15} />}
+            onClick={() => runAction(() => onEditImage("annotate"))}
+          >
+            {messages.canvasMenuAnnotate()}
+          </MenuItem>
+        </>
       ) : null}
       {metadataAvailable ? (
         <MenuItem
@@ -154,7 +166,7 @@ interface MediaViewerProps {
   exportState: MediaExportSnapshot;
   tasksByID?: ReadonlyMap<string, TaskSummary>;
   latestTask?: TaskSummary;
-  onCropImage?: (target: ImageCropTarget) => void;
+  onEditImage?: (target: DerivedImageEditTarget) => void;
   onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>;
   onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>;
   versionSwitchFlow?: ViewerVersionSwitchFlow;
@@ -176,7 +188,7 @@ function MediaViewerContent({
   exportState,
   tasksByID,
   latestTask,
-  onCropImage,
+  onEditImage,
   onApplyVersionConfig,
   onBranchVersion,
   versionSwitchFlow,
@@ -270,14 +282,15 @@ function MediaViewerContent({
     versionState.effectiveValue.versionID &&
     onApplyVersionConfig,
   );
-  const canCrop = Boolean(
+  const canEditImage =
     viewMode === "single" &&
-    value.kind === "image" &&
-    value.nodeID &&
-    versionState.effectiveValue.assetID &&
-    media.media_url &&
-    onCropImage,
-  );
+    Boolean(onEditImage) &&
+    canEditDerivedImageSource({
+      kind: value.kind,
+      nodeID: value.nodeID,
+      assetID: versionState.effectiveValue.assetID,
+      mediaURL: media.media_url,
+    });
   const showBranchVersion = Boolean(
     value.nodeID &&
     (versionState.versions.length >= 2 || isMultiCandidateBatch) &&
@@ -319,9 +332,12 @@ function MediaViewerContent({
     versionState.versions.find((candidate) => candidate.id === versionState.selectedVersionID) ??
     null;
   const exportCurrent = () => exportMedia(versionState.effectiveValue);
-  const cropCurrent = () => {
-    if (!canCrop || !value.nodeID || !versionState.effectiveValue.assetID || !onCropImage) return;
-    onCropImage({
+  const editCurrentImage = (mode: DerivedImageEditMode) => {
+    if (!canEditImage || !value.nodeID || !versionState.effectiveValue.assetID || !onEditImage) {
+      return;
+    }
+    onEditImage({
+      mode,
       sourceNodeID: value.nodeID,
       sourceAssetID: versionState.effectiveValue.assetID,
       media,
@@ -414,11 +430,13 @@ function MediaViewerContent({
       <DialogContent
         size="stage"
         className={cn(
-          "media-viewer relative flex max-h-[calc(100vh-32px)] w-[min(1080px,calc(100vw-48px))] flex-col overflow-hidden rounded-xl border border-rim-resting bg-canvas text-ink-primary shadow-floating-composer max-[760px]:max-h-[calc(100vh-24px)] max-[760px]:w-[calc(100vw-24px)]",
+          "media-viewer relative flex flex-col overflow-hidden rounded-xl border border-rim-resting bg-canvas text-ink-primary shadow-floating-composer",
           value.kind !== "audio" && "min-[761px]:h-[min(82vh,680px)]",
         )}
         data-testid="media-viewer"
         data-chrome-visible={chromeVisible ? "true" : "false"}
+        data-metadata-open={showMetadataPanel ? "true" : "false"}
+        data-persistent-controls={metadataAvailable ? "2" : "1"}
         aria-label={messages.viewerDialogAriaLabel()}
         finalFocus={restoreViewerFocus}
         onPointerEnter={() => setViewerHovered(true)}
@@ -431,89 +449,22 @@ function MediaViewerContent({
           data-viewer-control="true"
           onContextMenu={stopControlContextMenu}
         >
-          <div
-            className="flex items-center gap-2"
-            data-testid="viewer-stage-tools"
-            data-viewer-control="true"
-            onContextMenu={stopControlContextMenu}
-          >
-            {canShowGridToggle ? (
-              <TooltipHint
-                label={messages.viewerGridView()}
-                delay={300}
-                side="bottom"
-                sideOffset={6}
-              >
-                <button
-                  className="viewer-stage-orb"
-                  data-media-focus="outer"
-                  type="button"
-                  aria-label={messages.viewerGridView()}
-                  aria-pressed={viewMode === "grid"}
-                  data-testid="viewer-grid-toggle"
-                  onContextMenu={stopControlContextMenu}
-                  onClick={toggleGridView}
-                >
-                  <LayoutGrid size={14} aria-hidden="true" />
-                </button>
-              </TooltipHint>
-            ) : null}
-            {canCrop ? (
-              <TooltipHint
-                label={messages.canvasMenuCrop()}
-                delay={300}
-                side="bottom"
-                sideOffset={6}
-              >
-                <button
-                  className="viewer-stage-orb"
-                  data-media-focus="outer"
-                  type="button"
-                  aria-label={messages.canvasMenuCrop()}
-                  data-testid="viewer-crop-button"
-                  onContextMenu={stopControlContextMenu}
-                  onClick={cropCurrent}
-                >
-                  <Crop size={14} aria-hidden="true" />
-                </button>
-              </TooltipHint>
-            ) : null}
-            <TooltipHint
-              label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
-              delay={300}
-              side="bottom"
-              sideOffset={6}
-            >
+          {metadataAvailable ? (
+            <TooltipHint label={infoLabel} delay={300} side="bottom" sideOffset={6}>
               <button
                 className="viewer-stage-orb"
                 data-media-focus="outer"
                 type="button"
-                aria-label={messages.viewerActionSaveAs()}
-                aria-busy={exportBusy}
-                disabled={exportBusy}
+                aria-label={infoLabel}
+                aria-pressed={metadataState.metadataOpen}
+                data-testid="viewer-metadata-toggle"
                 onContextMenu={stopControlContextMenu}
-                onClick={exportCurrent}
+                onClick={toggleMetadata}
               >
-                {exportBusy ? <LoaderCircle className="spin" size={14} /> : <Download size={14} />}
+                <Info size={14} />
               </button>
             </TooltipHint>
-            {metadataAvailable ? (
-              <TooltipHint label={infoLabel} delay={300} side="bottom" sideOffset={6}>
-                <button
-                  className="viewer-stage-orb"
-                  data-media-focus="outer"
-                  type="button"
-                  aria-label={infoLabel}
-                  aria-pressed={metadataState.metadataOpen}
-                  data-testid="viewer-metadata-toggle"
-                  onContextMenu={stopControlContextMenu}
-                  onClick={toggleMetadata}
-                >
-                  <Info size={14} />
-                </button>
-              </TooltipHint>
-            ) : null}
-          </div>
+          ) : null}
           <TooltipHint
             label={messages.sharedActionClose()}
             delay={300}
@@ -532,8 +483,99 @@ function MediaViewerContent({
             </button>
           </TooltipHint>
         </div>
-        <div className="flex min-h-0 flex-1 overflow-hidden max-[760px]:flex-col">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="viewer-body flex min-h-0 flex-1 overflow-hidden">
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            <div
+              className="viewer-stage-tools absolute top-2.5 z-[12] flex items-center gap-2"
+              data-testid="viewer-stage-tools"
+              data-viewer-control="true"
+              onContextMenu={stopControlContextMenu}
+            >
+              {canShowGridToggle ? (
+                <TooltipHint
+                  label={messages.viewerGridView()}
+                  delay={300}
+                  side="bottom"
+                  sideOffset={6}
+                >
+                  <button
+                    className="viewer-stage-orb"
+                    data-media-focus="outer"
+                    type="button"
+                    aria-label={messages.viewerGridView()}
+                    aria-pressed={viewMode === "grid"}
+                    data-testid="viewer-grid-toggle"
+                    onContextMenu={stopControlContextMenu}
+                    onClick={toggleGridView}
+                  >
+                    <LayoutGrid size={14} aria-hidden="true" />
+                  </button>
+                </TooltipHint>
+              ) : null}
+              {canEditImage ? (
+                <>
+                  <TooltipHint
+                    label={messages.canvasMenuCrop()}
+                    delay={300}
+                    side="bottom"
+                    sideOffset={6}
+                  >
+                    <button
+                      className="viewer-stage-orb"
+                      data-media-focus="outer"
+                      type="button"
+                      aria-label={messages.canvasMenuCrop()}
+                      data-testid="viewer-crop-button"
+                      onContextMenu={stopControlContextMenu}
+                      onClick={() => editCurrentImage("crop")}
+                    >
+                      <Crop size={14} aria-hidden="true" />
+                    </button>
+                  </TooltipHint>
+                  <TooltipHint
+                    label={messages.canvasMenuAnnotate()}
+                    delay={300}
+                    side="bottom"
+                    sideOffset={6}
+                  >
+                    <button
+                      className="viewer-stage-orb"
+                      data-media-focus="outer"
+                      type="button"
+                      aria-label={messages.canvasMenuAnnotate()}
+                      data-testid="viewer-annotate-button"
+                      onContextMenu={stopControlContextMenu}
+                      onClick={() => editCurrentImage("annotate")}
+                    >
+                      <PencilLine size={14} aria-hidden="true" />
+                    </button>
+                  </TooltipHint>
+                </>
+              ) : null}
+              <TooltipHint
+                label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
+                delay={300}
+                side="bottom"
+                sideOffset={6}
+              >
+                <button
+                  className="viewer-stage-orb"
+                  data-media-focus="outer"
+                  type="button"
+                  aria-label={messages.viewerActionSaveAs()}
+                  aria-busy={exportBusy}
+                  disabled={exportBusy}
+                  onContextMenu={stopControlContextMenu}
+                  onClick={exportCurrent}
+                >
+                  {exportBusy ? (
+                    <LoaderCircle className="spin" size={14} />
+                  ) : (
+                    <Download size={14} />
+                  )}
+                </button>
+              </TooltipHint>
+            </div>
             {viewMode === "grid" ? (
               <MediaViewerGrid
                 kind={value.kind}
@@ -653,7 +695,7 @@ function MediaViewerContent({
             exportBusy={exportBusy}
             onClose={() => setStageMenu(null)}
             onExport={exportCurrent}
-            onCrop={canCrop ? cropCurrent : undefined}
+            onEditImage={canEditImage ? editCurrentImage : undefined}
             onToggleMetadata={toggleMetadata}
           />
         ) : null}

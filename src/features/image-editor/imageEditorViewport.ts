@@ -207,7 +207,7 @@ export function stepZoom(currentZoom: number, fitScale: number, direction: "in" 
 // 触发条件：合成 PointerEvent 或已被取消/释放的 pointerId；
 // 移除后故障：setPointerCapture 抛出未捕获 NotFoundError 中断拖拽/平移启动；
 // 守卫测试：tests/imageEditorModal.test.tsx
-export function tryCapturePointer(element: HTMLElement, pointerId: number): void {
+export function tryCapturePointer(element: Element, pointerId: number): void {
   if (typeof element.setPointerCapture !== "function") return;
   try {
     element.setPointerCapture(pointerId);
@@ -219,7 +219,7 @@ export function tryCapturePointer(element: HTMLElement, pointerId: number): void
 // 触发条件：pointerup/cancel/lostpointercapture 重复触发或合成事件未捕获过该指针；
 // 移除后故障：releasePointerCapture 抛出未捕获 NotFoundError 中断状态复位；
 // 守卫测试：tests/imageEditorModal.test.tsx
-export function tryReleasePointer(element: HTMLElement, pointerId: number): void {
+export function tryReleasePointer(element: Element, pointerId: number): void {
   if (typeof element.releasePointerCapture !== "function") return;
   try {
     element.releasePointerCapture(pointerId);

@@ -22636,6 +22636,750 @@ func (msgs Messages) ImageEditorCropCommitFailed() string {
 	return Catalog.Format(msgs.locale, "imageEditorCropCommitFailed", nil)
 }
 
+// ImageEditorAnnotateTitle says "Annotate Image"
+// in the language the app shows.
+//
+// Title of the image annotation editor modal.
+func ImageEditorAnnotateTitle() string { return In(i18n.Locale()).ImageEditorAnnotateTitle() }
+
+// ImageEditorAnnotateTitle says "Annotate Image"
+// in the language of msgs.
+//
+// Title of the image annotation editor modal.
+func (msgs Messages) ImageEditorAnnotateTitle() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateTitle", nil)
+}
+
+// ImageEditorAnnotateConfirm says "Confirm Annotation"
+// in the language the app shows.
+//
+// Primary submit button label in the image annotation editor.
+func ImageEditorAnnotateConfirm() string { return In(i18n.Locale()).ImageEditorAnnotateConfirm() }
+
+// ImageEditorAnnotateConfirm says "Confirm Annotation"
+// in the language of msgs.
+//
+// Primary submit button label in the image annotation editor.
+func (msgs Messages) ImageEditorAnnotateConfirm() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateConfirm", nil)
+}
+
+// ImageEditorAnnotateCommitFailed says "Failed to save annotated image"
+// in the language the app shows.
+//
+// Fallback inline error shown when submitting the annotated image fails.
+func ImageEditorAnnotateCommitFailed() string {
+	return In(i18n.Locale()).ImageEditorAnnotateCommitFailed()
+}
+
+// ImageEditorAnnotateCommitFailed says "Failed to save annotated image"
+// in the language of msgs.
+//
+// Fallback inline error shown when submitting the annotated image fails.
+func (msgs Messages) ImageEditorAnnotateCommitFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateCommitFailed", nil)
+}
+
+// ImageEditorAnnotateErrorEmpty says "Add at least one annotation before saving"
+// in the language the app shows.
+//
+// Inline error shown when trying to submit without any valid annotation.
+func ImageEditorAnnotateErrorEmpty() string { return In(i18n.Locale()).ImageEditorAnnotateErrorEmpty() }
+
+// ImageEditorAnnotateErrorEmpty says "Add at least one annotation before saving"
+// in the language of msgs.
+//
+// Inline error shown when trying to submit without any valid annotation.
+func (msgs Messages) ImageEditorAnnotateErrorEmpty() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateErrorEmpty", nil)
+}
+
+// ImageEditorAnnotateErrorInvalidDimensions says "Image dimensions must be valid positive integers"
+// in the language the app shows.
+//
+// Inline error shown when image dimensions are invalid during annotation
+// export.
+func ImageEditorAnnotateErrorInvalidDimensions() string {
+	return In(i18n.Locale()).ImageEditorAnnotateErrorInvalidDimensions()
+}
+
+// ImageEditorAnnotateErrorInvalidDimensions says "Image dimensions must be valid positive integers"
+// in the language of msgs.
+//
+// Inline error shown when image dimensions are invalid during annotation
+// export.
+func (msgs Messages) ImageEditorAnnotateErrorInvalidDimensions() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateErrorInvalidDimensions", nil)
+}
+
+// ImageEditorAnnotateErrorExceedsSide says "Annotated image exceeds the maximum dimension limit"
+// in the language the app shows.
+//
+// Inline error shown when annotated image width or height exceeds the
+// export limit.
+func ImageEditorAnnotateErrorExceedsSide() string {
+	return In(i18n.Locale()).ImageEditorAnnotateErrorExceedsSide()
+}
+
+// ImageEditorAnnotateErrorExceedsSide says "Annotated image exceeds the maximum dimension limit"
+// in the language of msgs.
+//
+// Inline error shown when annotated image width or height exceeds the
+// export limit.
+func (msgs Messages) ImageEditorAnnotateErrorExceedsSide() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateErrorExceedsSide", nil)
+}
+
+// ImageEditorAnnotateErrorExceedsPixels says "Annotated image exceeds the maximum pixel limit"
+// in the language the app shows.
+//
+// Inline error shown when annotated image total pixel count exceeds the
+// export limit.
+func ImageEditorAnnotateErrorExceedsPixels() string {
+	return In(i18n.Locale()).ImageEditorAnnotateErrorExceedsPixels()
+}
+
+// ImageEditorAnnotateErrorExceedsPixels says "Annotated image exceeds the maximum pixel limit"
+// in the language of msgs.
+//
+// Inline error shown when annotated image total pixel count exceeds the
+// export limit.
+func (msgs Messages) ImageEditorAnnotateErrorExceedsPixels() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateErrorExceedsPixels", nil)
+}
+
+// ImageEditorAnnotateErrorEncodeFailed says "Failed to encode annotated image"
+// in the language the app shows.
+//
+// Inline error shown when the browser canvas cannot encode the annotated
+// image.
+func ImageEditorAnnotateErrorEncodeFailed() string {
+	return In(i18n.Locale()).ImageEditorAnnotateErrorEncodeFailed()
+}
+
+// ImageEditorAnnotateErrorEncodeFailed says "Failed to encode annotated image"
+// in the language of msgs.
+//
+// Inline error shown when the browser canvas cannot encode the annotated
+// image.
+func (msgs Messages) ImageEditorAnnotateErrorEncodeFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateErrorEncodeFailed", nil)
+}
+
+// ImageEditorAnnotateCount says "{count, plural, one {# annotation} other {# annotations}}"
+// in the language the app shows.
+//
+// Readout displaying the current count of valid annotations in the footer.
+func ImageEditorAnnotateCount(count int) string {
+	return In(i18n.Locale()).ImageEditorAnnotateCount(count)
+}
+
+// ImageEditorAnnotateCount says "{count, plural, one {# annotation} other {# annotations}}"
+// in the language of msgs.
+//
+// Readout displaying the current count of valid annotations in the footer.
+func (msgs Messages) ImageEditorAnnotateCount(count int) string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateCount", map[string]any{"count": count})
+}
+
+// ImageEditorAnnotateToolbarAria says "Annotation toolbar"
+// in the language the app shows.
+//
+// Accessible label for the top toolbar in the image annotation editor.
+func ImageEditorAnnotateToolbarAria() string {
+	return In(i18n.Locale()).ImageEditorAnnotateToolbarAria()
+}
+
+// ImageEditorAnnotateToolbarAria says "Annotation toolbar"
+// in the language of msgs.
+//
+// Accessible label for the top toolbar in the image annotation editor.
+func (msgs Messages) ImageEditorAnnotateToolbarAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateToolbarAria", nil)
+}
+
+// ImageEditorAnnotateToolsGroupAria says "Drawing tools"
+// in the language the app shows.
+//
+// Accessible label for the mutually exclusive annotation tool buttons.
+func ImageEditorAnnotateToolsGroupAria() string {
+	return In(i18n.Locale()).ImageEditorAnnotateToolsGroupAria()
+}
+
+// ImageEditorAnnotateToolsGroupAria says "Drawing tools"
+// in the language of msgs.
+//
+// Accessible label for the mutually exclusive annotation tool buttons.
+func (msgs Messages) ImageEditorAnnotateToolsGroupAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateToolsGroupAria", nil)
+}
+
+// ImageEditorAnnotateToolSelect says "Select (V)"
+// in the language the app shows.
+//
+// Tooltip and accessible label for the select annotation tool.
+func ImageEditorAnnotateToolSelect() string { return In(i18n.Locale()).ImageEditorAnnotateToolSelect() }
+
+// ImageEditorAnnotateToolSelect says "Select (V)"
+// in the language of msgs.
+//
+// Tooltip and accessible label for the select annotation tool.
+func (msgs Messages) ImageEditorAnnotateToolSelect() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateToolSelect", nil)
+}
+
+// ImageEditorAnnotateToolBrush says "Brush (B)"
+// in the language the app shows.
+//
+// Tooltip and accessible label for the brush annotation tool.
+func ImageEditorAnnotateToolBrush() string { return In(i18n.Locale()).ImageEditorAnnotateToolBrush() }
+
+// ImageEditorAnnotateToolBrush says "Brush (B)"
+// in the language of msgs.
+//
+// Tooltip and accessible label for the brush annotation tool.
+func (msgs Messages) ImageEditorAnnotateToolBrush() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateToolBrush", nil)
+}
+
+// ImageEditorAnnotateToolArrow says "Arrow (A)"
+// in the language the app shows.
+//
+// Tooltip and accessible label for the arrow annotation tool.
+func ImageEditorAnnotateToolArrow() string { return In(i18n.Locale()).ImageEditorAnnotateToolArrow() }
+
+// ImageEditorAnnotateToolArrow says "Arrow (A)"
+// in the language of msgs.
+//
+// Tooltip and accessible label for the arrow annotation tool.
+func (msgs Messages) ImageEditorAnnotateToolArrow() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateToolArrow", nil)
+}
+
+// ImageEditorAnnotateToolRect says "Rectangle (R)"
+// in the language the app shows.
+//
+// Tooltip and accessible label for the rectangle annotation tool.
+func ImageEditorAnnotateToolRect() string { return In(i18n.Locale()).ImageEditorAnnotateToolRect() }
+
+// ImageEditorAnnotateToolRect says "Rectangle (R)"
+// in the language of msgs.
+//
+// Tooltip and accessible label for the rectangle annotation tool.
+func (msgs Messages) ImageEditorAnnotateToolRect() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateToolRect", nil)
+}
+
+// ImageEditorAnnotateToolEllipse says "Ellipse (O)"
+// in the language the app shows.
+//
+// Tooltip and accessible label for the ellipse annotation tool.
+func ImageEditorAnnotateToolEllipse() string {
+	return In(i18n.Locale()).ImageEditorAnnotateToolEllipse()
+}
+
+// ImageEditorAnnotateToolEllipse says "Ellipse (O)"
+// in the language of msgs.
+//
+// Tooltip and accessible label for the ellipse annotation tool.
+func (msgs Messages) ImageEditorAnnotateToolEllipse() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateToolEllipse", nil)
+}
+
+// ImageEditorAnnotateToolText says "Text (T)"
+// in the language the app shows.
+//
+// Tooltip and accessible label for the text annotation tool.
+func ImageEditorAnnotateToolText() string { return In(i18n.Locale()).ImageEditorAnnotateToolText() }
+
+// ImageEditorAnnotateToolText says "Text (T)"
+// in the language of msgs.
+//
+// Tooltip and accessible label for the text annotation tool.
+func (msgs Messages) ImageEditorAnnotateToolText() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateToolText", nil)
+}
+
+// ImageEditorAnnotateColorGroupAria says "Annotation color"
+// in the language the app shows.
+//
+// Accessible label for the annotation color radiogroup.
+func ImageEditorAnnotateColorGroupAria() string {
+	return In(i18n.Locale()).ImageEditorAnnotateColorGroupAria()
+}
+
+// ImageEditorAnnotateColorGroupAria says "Annotation color"
+// in the language of msgs.
+//
+// Accessible label for the annotation color radiogroup.
+func (msgs Messages) ImageEditorAnnotateColorGroupAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorGroupAria", nil)
+}
+
+// ImageEditorAnnotateColorRed says "Red"
+// in the language the app shows.
+//
+// Accessible label for the red annotation ink color.
+func ImageEditorAnnotateColorRed() string { return In(i18n.Locale()).ImageEditorAnnotateColorRed() }
+
+// ImageEditorAnnotateColorRed says "Red"
+// in the language of msgs.
+//
+// Accessible label for the red annotation ink color.
+func (msgs Messages) ImageEditorAnnotateColorRed() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorRed", nil)
+}
+
+// ImageEditorAnnotateColorAmber says "Amber"
+// in the language the app shows.
+//
+// Accessible label for the amber annotation ink color.
+func ImageEditorAnnotateColorAmber() string { return In(i18n.Locale()).ImageEditorAnnotateColorAmber() }
+
+// ImageEditorAnnotateColorAmber says "Amber"
+// in the language of msgs.
+//
+// Accessible label for the amber annotation ink color.
+func (msgs Messages) ImageEditorAnnotateColorAmber() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorAmber", nil)
+}
+
+// ImageEditorAnnotateColorGreen says "Green"
+// in the language the app shows.
+//
+// Accessible label for the green annotation ink color.
+func ImageEditorAnnotateColorGreen() string { return In(i18n.Locale()).ImageEditorAnnotateColorGreen() }
+
+// ImageEditorAnnotateColorGreen says "Green"
+// in the language of msgs.
+//
+// Accessible label for the green annotation ink color.
+func (msgs Messages) ImageEditorAnnotateColorGreen() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorGreen", nil)
+}
+
+// ImageEditorAnnotateColorBlue says "Blue"
+// in the language the app shows.
+//
+// Accessible label for the blue annotation ink color.
+func ImageEditorAnnotateColorBlue() string { return In(i18n.Locale()).ImageEditorAnnotateColorBlue() }
+
+// ImageEditorAnnotateColorBlue says "Blue"
+// in the language of msgs.
+//
+// Accessible label for the blue annotation ink color.
+func (msgs Messages) ImageEditorAnnotateColorBlue() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorBlue", nil)
+}
+
+// ImageEditorAnnotateColorWhite says "White"
+// in the language the app shows.
+//
+// Accessible label for the white annotation ink color.
+func ImageEditorAnnotateColorWhite() string { return In(i18n.Locale()).ImageEditorAnnotateColorWhite() }
+
+// ImageEditorAnnotateColorWhite says "White"
+// in the language of msgs.
+//
+// Accessible label for the white annotation ink color.
+func (msgs Messages) ImageEditorAnnotateColorWhite() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorWhite", nil)
+}
+
+// ImageEditorAnnotateColorBlack says "Black"
+// in the language the app shows.
+//
+// Accessible label for the black annotation ink color.
+func ImageEditorAnnotateColorBlack() string { return In(i18n.Locale()).ImageEditorAnnotateColorBlack() }
+
+// ImageEditorAnnotateColorBlack says "Black"
+// in the language of msgs.
+//
+// Accessible label for the black annotation ink color.
+func (msgs Messages) ImageEditorAnnotateColorBlack() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorBlack", nil)
+}
+
+// ImageEditorAnnotateStrokeGroupAria says "Stroke width"
+// in the language the app shows.
+//
+// Accessible label for the stroke width presets group.
+func ImageEditorAnnotateStrokeGroupAria() string {
+	return In(i18n.Locale()).ImageEditorAnnotateStrokeGroupAria()
+}
+
+// ImageEditorAnnotateStrokeGroupAria says "Stroke width"
+// in the language of msgs.
+//
+// Accessible label for the stroke width presets group.
+func (msgs Messages) ImageEditorAnnotateStrokeGroupAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeGroupAria", nil)
+}
+
+// ImageEditorAnnotateFontSizeGroupAria says "Font size"
+// in the language the app shows.
+//
+// Accessible label for the text font size presets group.
+func ImageEditorAnnotateFontSizeGroupAria() string {
+	return In(i18n.Locale()).ImageEditorAnnotateFontSizeGroupAria()
+}
+
+// ImageEditorAnnotateFontSizeGroupAria says "Font size"
+// in the language of msgs.
+//
+// Accessible label for the text font size presets group.
+func (msgs Messages) ImageEditorAnnotateFontSizeGroupAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeGroupAria", nil)
+}
+
+// ImageEditorAnnotateStrokeSm says "Thin"
+// in the language the app shows.
+//
+// Label for the thin stroke width preset.
+func ImageEditorAnnotateStrokeSm() string { return In(i18n.Locale()).ImageEditorAnnotateStrokeSm() }
+
+// ImageEditorAnnotateStrokeSm says "Thin"
+// in the language of msgs.
+//
+// Label for the thin stroke width preset.
+func (msgs Messages) ImageEditorAnnotateStrokeSm() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeSm", nil)
+}
+
+// ImageEditorAnnotateStrokeMd says "Medium"
+// in the language the app shows.
+//
+// Label for the medium stroke width preset.
+func ImageEditorAnnotateStrokeMd() string { return In(i18n.Locale()).ImageEditorAnnotateStrokeMd() }
+
+// ImageEditorAnnotateStrokeMd says "Medium"
+// in the language of msgs.
+//
+// Label for the medium stroke width preset.
+func (msgs Messages) ImageEditorAnnotateStrokeMd() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeMd", nil)
+}
+
+// ImageEditorAnnotateStrokeLg says "Thick"
+// in the language the app shows.
+//
+// Label for the thick stroke width preset.
+func ImageEditorAnnotateStrokeLg() string { return In(i18n.Locale()).ImageEditorAnnotateStrokeLg() }
+
+// ImageEditorAnnotateStrokeLg says "Thick"
+// in the language of msgs.
+//
+// Label for the thick stroke width preset.
+func (msgs Messages) ImageEditorAnnotateStrokeLg() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeLg", nil)
+}
+
+// ImageEditorAnnotateFontSizeSm says "Small"
+// in the language the app shows.
+//
+// Label for the small font size preset.
+func ImageEditorAnnotateFontSizeSm() string { return In(i18n.Locale()).ImageEditorAnnotateFontSizeSm() }
+
+// ImageEditorAnnotateFontSizeSm says "Small"
+// in the language of msgs.
+//
+// Label for the small font size preset.
+func (msgs Messages) ImageEditorAnnotateFontSizeSm() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeSm", nil)
+}
+
+// ImageEditorAnnotateFontSizeMd says "Medium"
+// in the language the app shows.
+//
+// Label for the medium font size preset.
+func ImageEditorAnnotateFontSizeMd() string { return In(i18n.Locale()).ImageEditorAnnotateFontSizeMd() }
+
+// ImageEditorAnnotateFontSizeMd says "Medium"
+// in the language of msgs.
+//
+// Label for the medium font size preset.
+func (msgs Messages) ImageEditorAnnotateFontSizeMd() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeMd", nil)
+}
+
+// ImageEditorAnnotateFontSizeLg says "Large"
+// in the language the app shows.
+//
+// Label for the large font size preset.
+func ImageEditorAnnotateFontSizeLg() string { return In(i18n.Locale()).ImageEditorAnnotateFontSizeLg() }
+
+// ImageEditorAnnotateFontSizeLg says "Large"
+// in the language of msgs.
+//
+// Label for the large font size preset.
+func (msgs Messages) ImageEditorAnnotateFontSizeLg() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeLg", nil)
+}
+
+// ImageEditorAnnotateStrokeBadgeSm says "Thin"
+// in the language the app shows.
+//
+// Compact visible label for the thin stroke width preset button.
+func ImageEditorAnnotateStrokeBadgeSm() string {
+	return In(i18n.Locale()).ImageEditorAnnotateStrokeBadgeSm()
+}
+
+// ImageEditorAnnotateStrokeBadgeSm says "Thin"
+// in the language of msgs.
+//
+// Compact visible label for the thin stroke width preset button.
+func (msgs Messages) ImageEditorAnnotateStrokeBadgeSm() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeBadgeSm", nil)
+}
+
+// ImageEditorAnnotateStrokeBadgeMd says "Med"
+// in the language the app shows.
+//
+// Compact visible label for the medium stroke width preset button.
+func ImageEditorAnnotateStrokeBadgeMd() string {
+	return In(i18n.Locale()).ImageEditorAnnotateStrokeBadgeMd()
+}
+
+// ImageEditorAnnotateStrokeBadgeMd says "Med"
+// in the language of msgs.
+//
+// Compact visible label for the medium stroke width preset button.
+func (msgs Messages) ImageEditorAnnotateStrokeBadgeMd() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeBadgeMd", nil)
+}
+
+// ImageEditorAnnotateStrokeBadgeLg says "Thick"
+// in the language the app shows.
+//
+// Compact visible label for the thick stroke width preset button.
+func ImageEditorAnnotateStrokeBadgeLg() string {
+	return In(i18n.Locale()).ImageEditorAnnotateStrokeBadgeLg()
+}
+
+// ImageEditorAnnotateStrokeBadgeLg says "Thick"
+// in the language of msgs.
+//
+// Compact visible label for the thick stroke width preset button.
+func (msgs Messages) ImageEditorAnnotateStrokeBadgeLg() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeBadgeLg", nil)
+}
+
+// ImageEditorAnnotateFontSizeBadgeSm says "S"
+// in the language the app shows.
+//
+// Compact visible label for the small font size preset button.
+func ImageEditorAnnotateFontSizeBadgeSm() string {
+	return In(i18n.Locale()).ImageEditorAnnotateFontSizeBadgeSm()
+}
+
+// ImageEditorAnnotateFontSizeBadgeSm says "S"
+// in the language of msgs.
+//
+// Compact visible label for the small font size preset button.
+func (msgs Messages) ImageEditorAnnotateFontSizeBadgeSm() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeBadgeSm", nil)
+}
+
+// ImageEditorAnnotateFontSizeBadgeMd says "M"
+// in the language the app shows.
+//
+// Compact visible label for the medium font size preset button.
+func ImageEditorAnnotateFontSizeBadgeMd() string {
+	return In(i18n.Locale()).ImageEditorAnnotateFontSizeBadgeMd()
+}
+
+// ImageEditorAnnotateFontSizeBadgeMd says "M"
+// in the language of msgs.
+//
+// Compact visible label for the medium font size preset button.
+func (msgs Messages) ImageEditorAnnotateFontSizeBadgeMd() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeBadgeMd", nil)
+}
+
+// ImageEditorAnnotateFontSizeBadgeLg says "L"
+// in the language the app shows.
+//
+// Compact visible label for the large font size preset button.
+func ImageEditorAnnotateFontSizeBadgeLg() string {
+	return In(i18n.Locale()).ImageEditorAnnotateFontSizeBadgeLg()
+}
+
+// ImageEditorAnnotateFontSizeBadgeLg says "L"
+// in the language of msgs.
+//
+// Compact visible label for the large font size preset button.
+func (msgs Messages) ImageEditorAnnotateFontSizeBadgeLg() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeBadgeLg", nil)
+}
+
+// ImageEditorAnnotateHistoryGroupAria says "Annotation history"
+// in the language the app shows.
+//
+// Accessible label for local undo, redo, and clear actions.
+func ImageEditorAnnotateHistoryGroupAria() string {
+	return In(i18n.Locale()).ImageEditorAnnotateHistoryGroupAria()
+}
+
+// ImageEditorAnnotateHistoryGroupAria says "Annotation history"
+// in the language of msgs.
+//
+// Accessible label for local undo, redo, and clear actions.
+func (msgs Messages) ImageEditorAnnotateHistoryGroupAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateHistoryGroupAria", nil)
+}
+
+// ImageEditorAnnotateUndo says "Undo (Ctrl+Z)"
+// in the language the app shows.
+//
+// Tooltip and accessible label for local undo in the annotation editor.
+func ImageEditorAnnotateUndo() string { return In(i18n.Locale()).ImageEditorAnnotateUndo() }
+
+// ImageEditorAnnotateUndo says "Undo (Ctrl+Z)"
+// in the language of msgs.
+//
+// Tooltip and accessible label for local undo in the annotation editor.
+func (msgs Messages) ImageEditorAnnotateUndo() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateUndo", nil)
+}
+
+// ImageEditorAnnotateRedo says "Redo (Ctrl+Shift+Z)"
+// in the language the app shows.
+//
+// Tooltip and accessible label for local redo in the annotation editor.
+func ImageEditorAnnotateRedo() string { return In(i18n.Locale()).ImageEditorAnnotateRedo() }
+
+// ImageEditorAnnotateRedo says "Redo (Ctrl+Shift+Z)"
+// in the language of msgs.
+//
+// Tooltip and accessible label for local redo in the annotation editor.
+func (msgs Messages) ImageEditorAnnotateRedo() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateRedo", nil)
+}
+
+// ImageEditorAnnotateClear says "Clear all"
+// in the language the app shows.
+//
+// Tooltip and accessible label for clearing all annotations.
+func ImageEditorAnnotateClear() string { return In(i18n.Locale()).ImageEditorAnnotateClear() }
+
+// ImageEditorAnnotateClear says "Clear all"
+// in the language of msgs.
+//
+// Tooltip and accessible label for clearing all annotations.
+func (msgs Messages) ImageEditorAnnotateClear() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateClear", nil)
+}
+
+// ImageEditorAnnotateStageAria says "Annotation canvas"
+// in the language the app shows.
+//
+// Accessible label for the SVG annotation overlay.
+func ImageEditorAnnotateStageAria() string { return In(i18n.Locale()).ImageEditorAnnotateStageAria() }
+
+// ImageEditorAnnotateStageAria says "Annotation canvas"
+// in the language of msgs.
+//
+// Accessible label for the SVG annotation overlay.
+func (msgs Messages) ImageEditorAnnotateStageAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateStageAria", nil)
+}
+
+// ImageEditorAnnotateTextPlaceholder says "Type annotation..."
+// in the language the app shows.
+//
+// Placeholder text for the inline multiline annotation textarea.
+func ImageEditorAnnotateTextPlaceholder() string {
+	return In(i18n.Locale()).ImageEditorAnnotateTextPlaceholder()
+}
+
+// ImageEditorAnnotateTextPlaceholder says "Type annotation..."
+// in the language of msgs.
+//
+// Placeholder text for the inline multiline annotation textarea.
+func (msgs Messages) ImageEditorAnnotateTextPlaceholder() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateTextPlaceholder", nil)
+}
+
+// ImageEditorAnnotateTextInputAria says "Annotation text"
+// in the language the app shows.
+//
+// Accessible label for the inline multiline annotation textarea.
+func ImageEditorAnnotateTextInputAria() string {
+	return In(i18n.Locale()).ImageEditorAnnotateTextInputAria()
+}
+
+// ImageEditorAnnotateTextInputAria says "Annotation text"
+// in the language of msgs.
+//
+// Accessible label for the inline multiline annotation textarea.
+func (msgs Messages) ImageEditorAnnotateTextInputAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateTextInputAria", nil)
+}
+
+// ImageEditorAnnotateDiscardTitle says "Discard unsaved annotations?"
+// in the language the app shows.
+//
+// Title of the confirmation dialog when closing with unsaved annotations.
+func ImageEditorAnnotateDiscardTitle() string {
+	return In(i18n.Locale()).ImageEditorAnnotateDiscardTitle()
+}
+
+// ImageEditorAnnotateDiscardTitle says "Discard unsaved annotations?"
+// in the language of msgs.
+//
+// Title of the confirmation dialog when closing with unsaved annotations.
+func (msgs Messages) ImageEditorAnnotateDiscardTitle() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardTitle", nil)
+}
+
+// ImageEditorAnnotateDiscardDescription says "You have unsaved annotations on this image. Closing now will discard them."
+// in the language the app shows.
+//
+// Description of the discard unsaved annotations confirmation dialog.
+func ImageEditorAnnotateDiscardDescription() string {
+	return In(i18n.Locale()).ImageEditorAnnotateDiscardDescription()
+}
+
+// ImageEditorAnnotateDiscardDescription says "You have unsaved annotations on this image. Closing now will discard them."
+// in the language of msgs.
+//
+// Description of the discard unsaved annotations confirmation dialog.
+func (msgs Messages) ImageEditorAnnotateDiscardDescription() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardDescription", nil)
+}
+
+// ImageEditorAnnotateDiscardKeep says "Keep Editing"
+// in the language the app shows.
+//
+// Button label to stay in the annotation editor.
+func ImageEditorAnnotateDiscardKeep() string {
+	return In(i18n.Locale()).ImageEditorAnnotateDiscardKeep()
+}
+
+// ImageEditorAnnotateDiscardKeep says "Keep Editing"
+// in the language of msgs.
+//
+// Button label to stay in the annotation editor.
+func (msgs Messages) ImageEditorAnnotateDiscardKeep() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardKeep", nil)
+}
+
+// ImageEditorAnnotateDiscardConfirm says "Discard and Close"
+// in the language the app shows.
+//
+// Button label to discard unsaved annotations and close the editor.
+func ImageEditorAnnotateDiscardConfirm() string {
+	return In(i18n.Locale()).ImageEditorAnnotateDiscardConfirm()
+}
+
+// ImageEditorAnnotateDiscardConfirm says "Discard and Close"
+// in the language of msgs.
+//
+// Button label to discard unsaved annotations and close the editor.
+func (msgs Messages) ImageEditorAnnotateDiscardConfirm() string {
+	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardConfirm", nil)
+}
+
 // NodeCropName says "{name} Crop"
 // in the language the app shows.
 //
@@ -22650,6 +23394,22 @@ func NodeCropName(name string) string { return In(i18n.Locale()).NodeCropName(na
 // source image node.
 func (msgs Messages) NodeCropName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeCropName", map[string]any{"name": name})
+}
+
+// NodeAnnotateName says "{name} Annotate"
+// in the language the app shows.
+//
+// Default automatic node name for an image node created by annotating a
+// source image node.
+func NodeAnnotateName(name string) string { return In(i18n.Locale()).NodeAnnotateName(name) }
+
+// NodeAnnotateName says "{name} Annotate"
+// in the language of msgs.
+//
+// Default automatic node name for an image node created by annotating a
+// source image node.
+func (msgs Messages) NodeAnnotateName(name string) string {
+	return Catalog.Format(msgs.locale, "nodeAnnotateName", map[string]any{"name": name})
 }
 
 // ErrUnsupportedDerivationOperation says "Unsupported image editing operation"
@@ -22686,7 +23446,7 @@ func (msgs Messages) ErrInvalidDerivationParams() string {
 	return Catalog.Format(msgs.locale, "errInvalidDerivationParams", nil)
 }
 
-// ErrDerivationOutputFormatMismatch says "Cropped image format does not match the source image contract"
+// ErrDerivationOutputFormatMismatch says "Output image format does not match the source image contract"
 // in the language the app shows.
 //
 // Error when the uploaded derived image MIME type does not match the
@@ -22695,7 +23455,7 @@ func ErrDerivationOutputFormatMismatch() string {
 	return In(i18n.Locale()).ErrDerivationOutputFormatMismatch()
 }
 
-// ErrDerivationOutputFormatMismatch says "Cropped image format does not match the source image contract"
+// ErrDerivationOutputFormatMismatch says "Output image format does not match the source image contract"
 // in the language of msgs.
 //
 // Error when the uploaded derived image MIME type does not match the
@@ -22782,6 +23542,22 @@ func (msgs Messages) ViewerDerivationOpImageCrop() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationOpImageCrop", nil)
 }
 
+// ViewerDerivationOpImageAnnotate says "Image Annotate"
+// in the language the app shows.
+//
+// Human-readable operation label for annotated image derivations.
+func ViewerDerivationOpImageAnnotate() string {
+	return In(i18n.Locale()).ViewerDerivationOpImageAnnotate()
+}
+
+// ViewerDerivationOpImageAnnotate says "Image Annotate"
+// in the language of msgs.
+//
+// Human-readable operation label for annotated image derivations.
+func (msgs Messages) ViewerDerivationOpImageAnnotate() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpImageAnnotate", nil)
+}
+
 // ViewerDerivationSectionOperation says "Operation"
 // in the language the app shows.
 //
@@ -22816,6 +23592,42 @@ func (msgs Messages) ViewerDerivationSectionParams() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSectionParams", nil)
 }
 
+// ViewerDerivationSectionAnnotateParams says "Annotation Parameters"
+// in the language the app shows.
+//
+// Section heading for structured annotation parameters in the media viewer
+// source info panel.
+func ViewerDerivationSectionAnnotateParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionAnnotateParams()
+}
+
+// ViewerDerivationSectionAnnotateParams says "Annotation Parameters"
+// in the language of msgs.
+//
+// Section heading for structured annotation parameters in the media viewer
+// source info panel.
+func (msgs Messages) ViewerDerivationSectionAnnotateParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionAnnotateParams", nil)
+}
+
+// ViewerDerivationSectionGenericParams says "Processing Parameters"
+// in the language the app shows.
+//
+// Fallback section heading for derivation parameters when the operation is
+// not crop or annotate.
+func ViewerDerivationSectionGenericParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionGenericParams()
+}
+
+// ViewerDerivationSectionGenericParams says "Processing Parameters"
+// in the language of msgs.
+//
+// Fallback section heading for derivation parameters when the operation is
+// not crop or annotate.
+func (msgs Messages) ViewerDerivationSectionGenericParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionGenericParams", nil)
+}
+
 // ViewerDerivationParamRegion says "Crop Region"
 // in the language the app shows.
 //
@@ -22833,7 +23645,7 @@ func (msgs Messages) ViewerDerivationParamRegion() string {
 // ViewerDerivationParamOutputSize says "Output Size"
 // in the language the app shows.
 //
-// Row label for cropped output pixel dimensions in the source info panel.
+// Row label for derived output pixel dimensions in the source info panel.
 func ViewerDerivationParamOutputSize() string {
 	return In(i18n.Locale()).ViewerDerivationParamOutputSize()
 }
@@ -22841,9 +23653,123 @@ func ViewerDerivationParamOutputSize() string {
 // ViewerDerivationParamOutputSize says "Output Size"
 // in the language of msgs.
 //
-// Row label for cropped output pixel dimensions in the source info panel.
+// Row label for derived output pixel dimensions in the source info panel.
 func (msgs Messages) ViewerDerivationParamOutputSize() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationParamOutputSize", nil)
+}
+
+// ViewerDerivationParamAnnotationCount says "Annotations"
+// in the language the app shows.
+//
+// Row label for the number of annotations drawn on an annotated image
+// derivation.
+func ViewerDerivationParamAnnotationCount() string {
+	return In(i18n.Locale()).ViewerDerivationParamAnnotationCount()
+}
+
+// ViewerDerivationParamAnnotationCount says "Annotations"
+// in the language of msgs.
+//
+// Row label for the number of annotations drawn on an annotated image
+// derivation.
+func (msgs Messages) ViewerDerivationParamAnnotationCount() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamAnnotationCount", nil)
+}
+
+// ViewerDerivationParamToolsUsed says "Tools Used"
+// in the language the app shows.
+//
+// Row label for the annotation tools used on an annotated image derivation.
+func ViewerDerivationParamToolsUsed() string {
+	return In(i18n.Locale()).ViewerDerivationParamToolsUsed()
+}
+
+// ViewerDerivationParamToolsUsed says "Tools Used"
+// in the language of msgs.
+//
+// Row label for the annotation tools used on an annotated image derivation.
+func (msgs Messages) ViewerDerivationParamToolsUsed() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamToolsUsed", nil)
+}
+
+// ViewerDerivationToolBrush says "Brush"
+// in the language the app shows.
+//
+// Localized name of the brush annotation tool in the derivation source info
+// panel.
+func ViewerDerivationToolBrush() string { return In(i18n.Locale()).ViewerDerivationToolBrush() }
+
+// ViewerDerivationToolBrush says "Brush"
+// in the language of msgs.
+//
+// Localized name of the brush annotation tool in the derivation source info
+// panel.
+func (msgs Messages) ViewerDerivationToolBrush() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationToolBrush", nil)
+}
+
+// ViewerDerivationToolArrow says "Arrow"
+// in the language the app shows.
+//
+// Localized name of the arrow annotation tool in the derivation source info
+// panel.
+func ViewerDerivationToolArrow() string { return In(i18n.Locale()).ViewerDerivationToolArrow() }
+
+// ViewerDerivationToolArrow says "Arrow"
+// in the language of msgs.
+//
+// Localized name of the arrow annotation tool in the derivation source info
+// panel.
+func (msgs Messages) ViewerDerivationToolArrow() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationToolArrow", nil)
+}
+
+// ViewerDerivationToolRect says "Rectangle"
+// in the language the app shows.
+//
+// Localized name of the rectangle annotation tool in the derivation source
+// info panel.
+func ViewerDerivationToolRect() string { return In(i18n.Locale()).ViewerDerivationToolRect() }
+
+// ViewerDerivationToolRect says "Rectangle"
+// in the language of msgs.
+//
+// Localized name of the rectangle annotation tool in the derivation source
+// info panel.
+func (msgs Messages) ViewerDerivationToolRect() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationToolRect", nil)
+}
+
+// ViewerDerivationToolEllipse says "Ellipse"
+// in the language the app shows.
+//
+// Localized name of the ellipse annotation tool in the derivation source
+// info panel.
+func ViewerDerivationToolEllipse() string { return In(i18n.Locale()).ViewerDerivationToolEllipse() }
+
+// ViewerDerivationToolEllipse says "Ellipse"
+// in the language of msgs.
+//
+// Localized name of the ellipse annotation tool in the derivation source
+// info panel.
+func (msgs Messages) ViewerDerivationToolEllipse() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationToolEllipse", nil)
+}
+
+// ViewerDerivationToolText says "Text"
+// in the language the app shows.
+//
+// Localized name of the text annotation tool in the derivation source info
+// panel.
+func ViewerDerivationToolText() string { return In(i18n.Locale()).ViewerDerivationToolText() }
+
+// ViewerDerivationToolText says "Text"
+// in the language of msgs.
+//
+// Localized name of the text annotation tool in the derivation source info
+// panel.
+func (msgs Messages) ViewerDerivationToolText() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationToolText", nil)
 }
 
 // ViewerDerivationParamSourceSize says "Original Size"
@@ -23110,6 +24036,20 @@ func (msgs Messages) CanvasMenuCrop() string {
 	return Catalog.Format(msgs.locale, "canvasMenuCrop", nil)
 }
 
+// CanvasMenuAnnotate says "Annotate"
+// in the language the app shows.
+//
+// Menu item and toolbar action label to open the image annotation editor.
+func CanvasMenuAnnotate() string { return In(i18n.Locale()).CanvasMenuAnnotate() }
+
+// CanvasMenuAnnotate says "Annotate"
+// in the language of msgs.
+//
+// Menu item and toolbar action label to open the image annotation editor.
+func (msgs Messages) CanvasMenuAnnotate() string {
+	return Catalog.Format(msgs.locale, "canvasMenuAnnotate", nil)
+}
+
 // CanvasCropCreated says "Created cropped node \"{name}\""
 // in the language the app shows.
 //
@@ -23140,6 +24080,38 @@ func CanvasCropReloadFailed(name string, reason string) string {
 // canvas failed.
 func (msgs Messages) CanvasCropReloadFailed(name string, reason string) string {
 	return Catalog.Format(msgs.locale, "canvasCropReloadFailed", map[string]any{"name": name, "reason": reason})
+}
+
+// CanvasAnnotateCreated says "Created annotated node \"{name}\""
+// in the language the app shows.
+//
+// Feedback notice shown after annotating creates a new derived image node.
+func CanvasAnnotateCreated(name string) string { return In(i18n.Locale()).CanvasAnnotateCreated(name) }
+
+// CanvasAnnotateCreated says "Created annotated node \"{name}\""
+// in the language of msgs.
+//
+// Feedback notice shown after annotating creates a new derived image node.
+func (msgs Messages) CanvasAnnotateCreated(name string) string {
+	return Catalog.Format(msgs.locale, "canvasAnnotateCreated", map[string]any{"name": name})
+}
+
+// CanvasAnnotateReloadFailed says "Created annotated node \"{name}\", but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Feedback notice when creating an annotated node succeeded but reloading
+// the canvas failed.
+func CanvasAnnotateReloadFailed(name string, reason string) string {
+	return In(i18n.Locale()).CanvasAnnotateReloadFailed(name, reason)
+}
+
+// CanvasAnnotateReloadFailed says "Created annotated node \"{name}\", but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Feedback notice when creating an annotated node succeeded but reloading
+// the canvas failed.
+func (msgs Messages) CanvasAnnotateReloadFailed(name string, reason string) string {
+	return Catalog.Format(msgs.locale, "canvasAnnotateReloadFailed", map[string]any{"name": name, "reason": reason})
 }
 
 // ErrCanvasGroupNotFound says "Canvas group not found"

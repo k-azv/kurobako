@@ -92,6 +92,50 @@ func TestValidateDerivedImageOperationAndParams(t *testing.T) {
 	}
 }
 
+func TestValidateImageAnnotateOperationAndParams(t *testing.T) {
+	t.Parallel()
+	valid := `{"source_width":1024,"source_height":768,"annotation_count":3,"tools_used":["text","arrow","brush"]}`
+	if err := node.ValidateDerivedImageOperation(node.DerivationOpImageAnnotate, valid); err != nil {
+		t.Fatalf("valid annotate params rejected: %v", err)
+	}
+	allTools := `{"source_width":1,"source_height":1,"annotation_count":5,"tools_used":["text","ellipse","rect","arrow","brush"]}`
+	if err := node.ValidateDerivedImageOperation(node.DerivationOpImageAnnotate, allTools); err != nil {
+		t.Fatalf("all unique tools annotate params rejected: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name, params, wantCode string
+	}{
+		{"invalid json", "{", "invalid_params_json"},
+		{"array json", "[]", "invalid_params_json"},
+		{"null json", "null", "invalid_params_json"},
+		{"trailing garbage", valid + "{}", "invalid_params_json"},
+		{"unknown field", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["brush"],"extra":true}`, "invalid_derivation_params"},
+		{"missing source_width", `{"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"missing source_height", `{"source_width":10,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"missing annotation_count", `{"source_width":10,"source_height":8,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"missing tools_used", `{"source_width":10,"source_height":8,"annotation_count":1}`, "invalid_derivation_params"},
+		{"null tools_used", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":null}`, "invalid_derivation_params"},
+		{"non-array tools_used", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":"brush"}`, "invalid_derivation_params"},
+		{"float source_width", `{"source_width":10.5,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"decimal integer syntax", `{"source_width":10.0,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"zero source_width", `{"source_width":0,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"negative source_height", `{"source_width":10,"source_height":-1,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"zero annotation_count", `{"source_width":10,"source_height":8,"annotation_count":0,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"negative annotation_count", `{"source_width":10,"source_height":8,"annotation_count":-2,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"empty tools_used", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":[]}`, "invalid_derivation_params"},
+		{"null element in tools_used", `{"source_width":10,"source_height":8,"annotation_count":2,"tools_used":["brush",null]}`, "invalid_derivation_params"},
+		{"unknown tool", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["mosaic"]}`, "invalid_derivation_params"},
+		{"duplicate tool", `{"source_width":10,"source_height":8,"annotation_count":3,"tools_used":["brush","arrow","brush"]}`, "invalid_derivation_params"},
+		{"more tools than annotations", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["brush","arrow"]}`, "invalid_derivation_params"},
+	} {
+		err := node.ValidateDerivedImageOperation(node.DerivationOpImageAnnotate, tc.params)
+		if got := appErrorCode(t, err).Code; got != tc.wantCode {
+			t.Fatalf("%s: code = %q, want %q (err=%v)", tc.name, got, tc.wantCode, err)
+		}
+	}
+}
+
 // serial: 修改全局界面语言存储，禁止并行执行
 func TestPrepareDerivedImageNodeNamingSanitizationAndDefaults(t *testing.T) {
 	previousLocale := testLocale.Load()
@@ -356,6 +400,204 @@ func TestPrepareDerivedImageNodeMIMEAndBoundaryChecks(t *testing.T) {
 		err := attempt(tc.src, tc.outName, tc.outMIME, tc.outBytes, tc.params)
 		if got := appErrorCode(t, err).Code; got != tc.wantCode {
 			t.Fatalf("%s: code = %q, want %q (err=%v)", tc.name, got, tc.wantCode, err)
+		}
+	}
+}
+
+// serial: 修改全局界面语言存储，禁止并行执行
+func TestPrepareDerivedImageNodeAnnotateNamingAndCanonicalParams(t *testing.T) {
+	previousLocale := testLocale.Load()
+	t.Cleanup(func() { testLocale.Store(previousLocale) })
+
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-ann")
+	srcAsset := importNodeTestImage(t, f, "proj-ann", "orig.png", "image/png", testkit.PNG(10, 8))
+
+	runAnnotate := func(src node.Node, params string) node.PreparedDerivedImageNode {
+		t.Helper()
+		prepared, err := f.nodes.PrepareImageMediaFromReader(f.ctx, "proj-ann", "raw.png", "image/png", bytes.NewReader(testkit.PNG(10, 8)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer prepared.Release()
+		var out node.PreparedDerivedImageNode
+		err = f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+			var prepErr error
+			out, prepErr = f.nodes.PrepareDerivedImageNodeStatements(ctx, "proj-ann", src.ID, srcAsset.ID, prepared, node.DerivationOpImageAnnotate, params)
+			if prepErr != nil {
+				return prepErr
+			}
+			_, prepErr = f.store.Transaction(ctx, out.Statements)
+			if prepErr == nil {
+				prepared.Commit()
+			}
+			return prepErr
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	makeSourceNode := func(name string) node.Node {
+		t.Helper()
+		src := node.NewNode("proj-ann", "image")
+		src.Name = name
+		src.CurrentAssetID = srcAsset.ID
+		src.TypeLocked = true
+		stmts, err := f.nodes.CreateNodeStatements(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Transaction(f.ctx, stmts); err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+
+	rawParams := `{"tools_used":["text","arrow","brush"],"annotation_count":4,"source_height":8,"source_width":10}`
+	const wantCanonical = `{"source_width":10,"source_height":8,"annotation_count":4,"tools_used":["brush","arrow","text"]}`
+
+	testLocale.Store("zh-Hans")
+	zhSrc := makeSourceNode(`镜头:01/测试`)
+	zhFirst := runAnnotate(zhSrc, rawParams)
+	if zhFirst.Node.Name != "镜头:01/测试 批注" || !zhFirst.Node.NameIsAuto ||
+		!zhFirst.Node.TypeLocked || zhFirst.Node.SelectedVersionID != "" ||
+		zhFirst.Node.NextVersionNumber != 1 || zhFirst.SourceNodeID != zhSrc.ID {
+		t.Fatalf("zh first annotate node = %#v", zhFirst)
+	}
+	if zhFirst.Node.Media == nil || zhFirst.Node.Media.Name != "镜头-01-测试-annotate.png" ||
+		!zhFirst.Node.Media.HasDerivation || zhFirst.Node.Media.HasMetadata {
+		t.Fatalf("zh first media = %#v", zhFirst.Node.Media)
+	}
+	if zhFirst.Node.Config == nil || len(zhFirst.Node.Config.References) != 1 ||
+		zhFirst.Node.Config.References[0].Kind != "node_reference" ||
+		zhFirst.Node.Config.References[0].SourceNodeID != zhSrc.ID {
+		t.Fatalf("zh first config = %#v", zhFirst.Node.Config)
+	}
+	zhSecond := runAnnotate(zhSrc, rawParams)
+	if zhSecond.Node.Name != "镜头:01/测试 批注 2" || !zhSecond.Node.NameIsAuto {
+		t.Fatalf("zh second annotate name = %q (auto=%v), want incremented name", zhSecond.Node.Name, zhSecond.Node.NameIsAuto)
+	}
+	zhEmpty := runAnnotate(makeSourceNode("   "), rawParams)
+	if zhEmpty.Node.Name != "图片 批注" || zhEmpty.Node.Media == nil || zhEmpty.Node.Media.Name != "图片-annotate.png" {
+		t.Fatalf("zh empty-name annotate node = %#v media=%#v", zhEmpty.Node, zhEmpty.Node.Media)
+	}
+
+	deriv, err := f.assets.GetAssetDerivation(f.ctx, zhFirst.Node.CurrentAssetID)
+	if err != nil || deriv == nil {
+		t.Fatalf("derivation = %#v, err=%v", deriv, err)
+	}
+	if deriv.Operation != node.DerivationOpImageAnnotate || deriv.ParamsJSON != wantCanonical ||
+		len(deriv.Inputs) != 1 || deriv.Inputs[0].InputAssetID != srcAsset.ID || deriv.Inputs[0].Role != "source" {
+		t.Fatalf("derivation record = %#v, want canonical %s", deriv, wantCanonical)
+	}
+
+	testLocale.Store("en")
+	enSrc := makeSourceNode("Shot 1")
+	enFirst := runAnnotate(enSrc, rawParams)
+	if enFirst.Node.Name != "Shot 1 Annotate" || !enFirst.Node.NameIsAuto ||
+		enFirst.Node.Media == nil || enFirst.Node.Media.Name != "Shot 1-annotate.png" {
+		t.Fatalf("en first annotate node = %#v media=%#v", enFirst.Node, enFirst.Node.Media)
+	}
+	enSecond := runAnnotate(enSrc, rawParams)
+	if enSecond.Node.Name != "Shot 1 Annotate 2" || !enSecond.Node.NameIsAuto {
+		t.Fatalf("en second annotate name = %q (auto=%v), want incremented name", enSecond.Node.Name, enSecond.Node.NameIsAuto)
+	}
+	enEmpty := runAnnotate(makeSourceNode(""), rawParams)
+	if enEmpty.Node.Name != "Image Annotate" || enEmpty.Node.Media == nil || enEmpty.Node.Media.Name != "Image-annotate.png" {
+		t.Fatalf("en empty-name annotate node = %#v media=%#v", enEmpty.Node, enEmpty.Node.Media)
+	}
+}
+
+func TestPrepareDerivedImageNodeAnnotateEXIFAndMIMEChecks(t *testing.T) {
+	t.Parallel()
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-ann-checks")
+
+	pngSrc := importNodeTestImage(t, f, "proj-ann-checks", "src.png", "image/png", testkit.PNG(10, 8))
+	jpgSrc := importNodeTestImage(t, f, "proj-ann-checks", "src.jpg", "image/jpeg", encodeJPEGBytes(t, 10, 8))
+	gifSrc := importNodeTestImage(t, f, "proj-ann-checks", "src.gif", "image/gif", encodeGIFBytes(t, 10, 8))
+	rot6LE := importNodeTestImage(t, f, "proj-ann-checks", "rot6-le.jpg", "image/jpeg", encodeJPEGWithEXIFOrientation(t, 40, 20, 6, false))
+	rot8BE := importNodeTestImage(t, f, "proj-ann-checks", "rot8-be.jpg", "image/jpeg", encodeJPEGWithEXIFOrientation(t, 40, 20, 8, true))
+	rot1 := importNodeTestImage(t, f, "proj-ann-checks", "rot1.jpg", "image/jpeg", encodeJPEGWithEXIFOrientation(t, 40, 20, 1, false))
+	plain := importNodeTestImage(t, f, "proj-ann-checks", "plain.jpg", "image/jpeg", encodeJPEGBytes(t, 40, 20))
+
+	srcNode := node.NewNode("proj-ann-checks", "image")
+	srcNode.Name = "Source"
+	srcNode.CurrentAssetID = pngSrc.ID
+	srcNode.TypeLocked = true
+	srcStmts, err := f.nodes.CreateNodeStatements(srcNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, srcStmts); err != nil {
+		t.Fatal(err)
+	}
+
+	attempt := func(sourceAsset asset.Asset, outName, outMIME string, outBytes []byte, params string) error {
+		prepared, err := f.nodes.PrepareImageMediaFromReader(f.ctx, "proj-ann-checks", outName, outMIME, bytes.NewReader(outBytes))
+		if err != nil {
+			return err
+		}
+		defer prepared.Release()
+		return f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+			out, prepErr := f.nodes.PrepareDerivedImageNodeStatements(ctx, "proj-ann-checks", srcNode.ID, sourceAsset.ID, prepared, node.DerivationOpImageAnnotate, params)
+			if prepErr != nil {
+				return prepErr
+			}
+			_, prepErr = f.store.Transaction(ctx, out.Statements)
+			if prepErr == nil {
+				prepared.Commit()
+			}
+			return prepErr
+		})
+	}
+
+	swappedParams := `{"source_width":20,"source_height":40,"annotation_count":1,"tools_used":["arrow"]}`
+	if err := attempt(rot6LE, "ann.jpg", "image/jpeg", encodeJPEGBytes(t, 20, 40), swappedParams); err != nil {
+		t.Fatalf("EXIF Orientation=6 (LE) annotate rejected: %v", err)
+	}
+	if err := attempt(rot8BE, "ann.jpg", "image/jpeg", encodeJPEGBytes(t, 20, 40), swappedParams); err != nil {
+		t.Fatalf("EXIF Orientation=8 (BE) annotate rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		src  asset.Asset
+	}{
+		{"orientation 1", rot1},
+		{"no exif", plain},
+	} {
+		if got := appErrorCode(t, attempt(tc.src, "ann.jpg", "image/jpeg", encodeJPEGBytes(t, 20, 40), swappedParams)).Code; got != "invalid_derivation_params" {
+			t.Fatalf("%s: code = %q, want invalid_derivation_params", tc.name, got)
+		}
+	}
+
+	validParams := `{"source_width":10,"source_height":8,"annotation_count":2,"tools_used":["ellipse","rect"]}`
+	if err := attempt(gifSrc, "out.png", "image/png", testkit.PNG(10, 8), validParams); err != nil {
+		t.Fatalf("GIF source -> PNG annotate rejected: %v", err)
+	}
+	if err := attempt(jpgSrc, "out.jpg", "image/jpeg", encodeJPEGBytes(t, 10, 8), validParams); err != nil {
+		t.Fatalf("JPEG source -> JPEG annotate rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name     string
+		src      asset.Asset
+		outName  string
+		outMIME  string
+		outBytes []byte
+		params   string
+		wantCode string
+	}{
+		{"png->gif", pngSrc, "out.gif", "image/gif", encodeGIFBytes(t, 10, 8), validParams, "derivation_output_format_mismatch"},
+		{"png->jpeg", pngSrc, "out.jpg", "image/jpeg", encodeJPEGBytes(t, 10, 8), validParams, "derivation_output_format_mismatch"},
+		{"gif->jpeg", gifSrc, "out.jpg", "image/jpeg", encodeJPEGBytes(t, 10, 8), validParams, "derivation_output_format_mismatch"},
+		{"jpeg->png", jpgSrc, "out.png", "image/png", testkit.PNG(10, 8), validParams, "derivation_output_format_mismatch"},
+		{"source size mismatch", pngSrc, "out.png", "image/png", testkit.PNG(12, 8), `{"source_width":12,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"output size mismatch", pngSrc, "out.png", "image/png", testkit.PNG(8, 8), validParams, "invalid_derivation_params"},
+	} {
+		if got := appErrorCode(t, attempt(tc.src, tc.outName, tc.outMIME, tc.outBytes, tc.params)).Code; got != tc.wantCode {
+			t.Fatalf("%s: code = %q, want %q", tc.name, got, tc.wantCode)
 		}
 	}
 }

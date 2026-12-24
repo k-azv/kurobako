@@ -30,6 +30,7 @@ import type {
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
+import { ImageAnnotateModal } from "@/features/image-editor/ImageAnnotateModal";
 import { ImageCropModal } from "@/features/image-editor/ImageCropModal";
 import { DesignSheetEditorDialog } from "@/features/library/DesignSheetEditor";
 import { LibraryModal } from "@/features/library/LibraryModal";
@@ -50,6 +51,7 @@ type WorkspaceSaveStatus = "pending" | "saved" | "error";
 
 const DEFAULT_SAVE_DEBOUNCE_MS = 420;
 function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Element {
+  const imageEditTarget = slot.imageEditTarget;
   return (
     <>
       {slot.viewer ? (
@@ -58,7 +60,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           close={() => slot.setViewer(null)}
           exportMedia={slot.exportViewerMedia}
           exportState={slot.exportState}
-          onCropImage={slot.openImageCropFromViewer}
+          onEditImage={slot.openImageEditFromViewer}
           tasksByID={slot.viewerTasksByID}
           latestTask={slot.viewerLatestTask}
           versionSwitchFlow={slot.versionSwitchFlow}
@@ -77,14 +79,41 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
         />
       ) : null}
 
-      {slot.imageCropTarget ? (
+      {imageEditTarget?.mode === "crop" ? (
         <ImageCropModal
           open
-          sourceURL={slot.imageCropTarget.media.media_url}
-          sourceMimeType={slot.imageCropTarget.media.mime_type}
-          sourceName={slot.imageCropTarget.media.name}
-          onClose={slot.closeImageCrop}
-          onCommit={(payload) => slot.commitImageCrop(slot.imageCropTarget!, payload)}
+          sourceURL={imageEditTarget.media.media_url}
+          sourceMimeType={imageEditTarget.media.mime_type}
+          sourceName={imageEditTarget.media.name}
+          onClose={slot.closeImageEdit}
+          onCommit={(payload) =>
+            slot.commitImageEdit({
+              mode: "crop",
+              sourceNodeID: imageEditTarget.sourceNodeID,
+              sourceAssetID: imageEditTarget.sourceAssetID,
+              media: imageEditTarget.media,
+              payload,
+            })
+          }
+        />
+      ) : null}
+
+      {imageEditTarget?.mode === "annotate" ? (
+        <ImageAnnotateModal
+          open
+          sourceURL={imageEditTarget.media.media_url}
+          sourceMimeType={imageEditTarget.media.mime_type}
+          sourceName={imageEditTarget.media.name}
+          onClose={slot.closeImageEdit}
+          onCommit={(payload) =>
+            slot.commitImageEdit({
+              mode: "annotate",
+              sourceNodeID: imageEditTarget.sourceNodeID,
+              sourceAssetID: imageEditTarget.sourceAssetID,
+              media: imageEditTarget.media,
+              payload,
+            })
+          }
         />
       ) : null}
 

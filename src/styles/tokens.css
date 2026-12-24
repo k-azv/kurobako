@@ -134,6 +134,16 @@
   --wave-unplayed: #4a4f5a;
   --wave-played: #f4f6fa;
 
+  /* 图片批注高对比语义墨水与文字自适应对比衬底（UI 与 Canvas 导出共用单一真相源） */
+  --annotate-ink-red: #ef4444;
+  --annotate-ink-amber: #f59e0b;
+  --annotate-ink-green: #22c55e;
+  --annotate-ink-blue: #38bdf8;
+  --annotate-ink-white: #f8fafc;
+  --annotate-ink-black: #111318;
+  --annotate-text-bg-dark: rgba(12, 14, 18, 0.82);
+  --annotate-text-bg-light: rgba(248, 250, 252, 0.9);
+
   /* 连续同心圆角阶梯 */
   --corner-micro: 2px;
   --corner-xs: 6px;

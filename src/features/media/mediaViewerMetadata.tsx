@@ -334,7 +334,7 @@ function MetadataPanelContent({
   const derivationParams = useMemo(
     () =>
       isSourceInfo && derivation ? resolveDerivationParameterRows(derivation, messages) : null,
-    [derivation, isSourceInfo, messages],
+    [derivation, isSourceInfo, locale, messages],
   );
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -388,13 +388,13 @@ function MetadataPanelContent({
 
   return (
     <section
-      className="viewer-inspector scroll-fade-bottom flex min-h-0 flex-col overflow-y-auto border-l border-border-subtle max-[760px]:border-t max-[760px]:border-l-0"
+      className="viewer-inspector scroll-fade-bottom flex min-h-0 flex-col overflow-y-auto"
       data-testid={open ? "viewer-metadata-panel" : undefined}
       aria-label={panelLabel}
       aria-hidden={!open || undefined}
       inert={!open}
     >
-      <header className="flex h-[54px] flex-none items-center border-b border-border-subtle pr-[180px] pl-4 max-[760px]:pr-4">
+      <header className="viewer-inspector-header flex h-[54px] flex-none items-center border-b border-border-subtle pl-4">
         <span className="truncate text-[13px] font-semibold tracking-[-0.005em] text-ink-primary">
           {panelLabel}
         </span>

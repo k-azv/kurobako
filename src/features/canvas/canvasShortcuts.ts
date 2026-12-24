@@ -555,7 +555,7 @@ export function useCanvasWindowShortcuts(options: UseCanvasWindowShortcutsOption
       if (decision.kind === "block_penetration") {
         event.preventDefault();
         event.stopPropagation();
-        event.stopImmediatePropagation();
+        // 仅阻断向下传播与画布冒泡监听，保留同级 window 捕获阶段弹窗（如 ImageAnnotateModal）的局部撤销/重做
         return;
       }
       if (decision.kind === "execute_canvas_action") {

@@ -15,7 +15,7 @@ from .harness import Automation, capture_window, wait_until
 
 
 KEY_ESC, KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_LEFTCTRL, KEY_SPACE, KEY_LEFT, KEY_RIGHT = 1, 15, 28, 42, 29, 57, 105, 106
-KEY_A, KEY_C, KEY_F, KEY_F10, KEY_H, KEY_O, KEY_R, KEY_U, KEY_V, KEY_Y, KEY_Z = 30, 46, 33, 68, 35, 24, 19, 22, 47, 21, 44
+KEY_A, KEY_B, KEY_C, KEY_F, KEY_F10, KEY_H, KEY_O, KEY_R, KEY_T, KEY_U, KEY_V, KEY_Y, KEY_Z = 30, 48, 46, 33, 68, 35, 24, 19, 20, 22, 47, 21, 44
 BTN_LEFT, BTN_RIGHT = 0x110, 0x111
 
 _POINTER_STATE_JS = (
@@ -439,7 +439,7 @@ def tab_roundtrip(automation: Automation, session: RemoteDesktopSession, selecto
     return after_return
 
 
-def read_png_rgb(path: Path) -> tuple[int, int, bytes]:
+def _decode_png_pixels(path: Path, *, alpha: bool) -> tuple[int, int, bytes]:
     """零依赖解码非交错 8-bit RGB/RGBA PNG，支持全部 5 种扫描行滤波器"""
     raw = path.read_bytes()
     if raw[:8] != b"\x89PNG\r\n\x1a\n":
@@ -455,40 +455,61 @@ def read_png_rgb(path: Path) -> tuple[int, int, bytes]:
         elif kind == b"IEND":
             break
     if depth != 8 or ctype not in (2, 6) or interlace != 0:
-        raise ValueError(f"unsupported PNG format in {path}: depth={depth}, color={ctype}, interlace={interlace}")
+        raise ValueError(
+            f"unsupported PNG format in {path}: depth={depth}, color={ctype}, interlace={interlace}"
+        )
 
-    bpp = 3 if ctype == 2 else 4
-    stride, decompressed = width * bpp, zlib.decompress(bytes(idat))
-    rgb, prev, off, out = bytearray(width * height * 3), bytearray(stride), 0, 0
+    src_bpp = 3 if ctype == 2 else 4
+    dst_bpp = 4 if alpha else 3
+    stride, decompressed = width * src_bpp, zlib.decompress(bytes(idat))
+    pixels, prev, off, out = bytearray(width * height * dst_bpp), bytearray(stride), 0, 0
     for _ in range(height):
         flt, row = decompressed[off], bytearray(decompressed[off + 1 : off + 1 + stride])
         off += 1 + stride
         if flt == 1:
-            for i in range(bpp, stride):
-                row[i] = (row[i] + row[i - bpp]) & 0xFF
+            for i in range(src_bpp, stride):
+                row[i] = (row[i] + row[i - src_bpp]) & 0xFF
         elif flt == 2:
             for i in range(stride):
                 row[i] = (row[i] + prev[i]) & 0xFF
         elif flt == 3:
             for i in range(stride):
-                row[i] = (row[i] + (((row[i - bpp] if i >= bpp else 0) + prev[i]) >> 1)) & 0xFF
+                left = row[i - src_bpp] if i >= src_bpp else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
         elif flt == 4:
             for i in range(stride):
-                a, b, c = (row[i - bpp] if i >= bpp else 0), prev[i], (prev[i - bpp] if i >= bpp else 0)
+                a = row[i - src_bpp] if i >= src_bpp else 0
+                b = prev[i]
+                c = prev[i - src_bpp] if i >= src_bpp else 0
                 p = a + b - c
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 row[i] = (row[i] + (a if pa <= pb and pa <= pc else (b if pb <= pc else c))) & 0xFF
         elif flt != 0:
             raise ValueError(f"unsupported PNG filter {flt} in {path}")
-        if bpp == 3:
-            rgb[out : out + stride] = row
+        if src_bpp == dst_bpp:
+            pixels[out : out + stride] = row
             out += stride
+        elif alpha:
+            for px in range(0, stride, 3):
+                pixels[out : out + 3] = row[px : px + 3]
+                pixels[out + 3] = 255
+                out += 4
         else:
             for px in range(0, stride, 4):
-                rgb[out : out + 3] = row[px : px + 3]
+                pixels[out : out + 3] = row[px : px + 3]
                 out += 3
         prev = row
-    return width, height, bytes(rgb)
+    return width, height, bytes(pixels)
+
+
+def read_png_rgb(path: Path) -> tuple[int, int, bytes]:
+    """零依赖解码非交错 8-bit RGB/RGBA PNG，返回 RGB 字节序列"""
+    return _decode_png_pixels(path, alpha=False)
+
+
+def read_png_rgba(path: Path) -> tuple[int, int, bytes]:
+    """零依赖解码非交错 8-bit RGB/RGBA PNG，返回 RGBA 字节序列"""
+    return _decode_png_pixels(path, alpha=True)
 
 
 def pixel_rgb(width: int, rgb_bytes: bytes, x: int, y: int) -> tuple[int, int, int]:

@@ -95,6 +95,13 @@ export function formatConjunctionList(items: readonly string[]): string {
   }).format(items);
 }
 
+export function formatList(items: readonly string[]): string {
+  return new Intl.ListFormat(activeLocale(), {
+    type: "conjunction",
+    style: "narrow",
+  }).format(items);
+}
+
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
   if (!Number.isFinite(value)) return "";
   return new Intl.NumberFormat(activeLocale(), options).format(value);
