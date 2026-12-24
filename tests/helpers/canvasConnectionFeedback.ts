@@ -195,7 +195,7 @@ function makeResizeEntry(target: Element): ResizeObserverEntry {
   } as ResizeObserverEntry;
 }
 
-async function flushResizeObservers(): Promise<void> {
+export async function flushResizeObservers(): Promise<void> {
   for (let pass = 0; pass < 2; pass += 1) {
     await act(async () => {
       for (const observer of Array.from(resizeObservers)) {
@@ -342,7 +342,13 @@ export interface FeedbackBackendOptions {
   config?: NodeConfig;
   beforeAddReferences?: (sources: string[], target: string) => Promise<void> | void;
   beforeGetCanvas?: () => Promise<void> | void;
+  handleOverride?: (
+    method: string,
+    args: unknown[],
+    state: { getNodes: () => CanvasNode[]; setNodes: (next: CanvasNode[]) => void },
+  ) => Promise<{ value: unknown } | undefined> | { value: unknown } | undefined;
   undoResult?: () => UndoResult | undefined;
+  redoResult?: () => UndoResult | undefined;
   strict?: boolean;
 }
 
@@ -373,6 +379,15 @@ export async function mountFeedbackWorkspace(options: FeedbackBackendOptions = {
     project,
     nodes: canvasNodes,
     handle: async (method, args) => {
+      if (options.handleOverride) {
+        const overridden = await options.handleOverride(method, args, {
+          getNodes: () => canvasNodes,
+          setNodes: (next) => {
+            canvasNodes = next;
+          },
+        });
+        if (overridden) return overridden.value;
+      }
       switch (method) {
         case "Projects.GetCanvas":
           await options.beforeGetCanvas?.();
@@ -434,6 +449,14 @@ export async function mountFeedbackWorkspace(options: FeedbackBackendOptions = {
         }
         case "Undo.Undo": {
           const result = options.undoResult?.();
+          if (result) return structuredClone(result);
+          return {
+            applied: false,
+            state: { project_id: project.id, can_undo: false, depth: 0, can_redo: false, redo_depth: 0 },
+          };
+        }
+        case "Undo.Redo": {
+          const result = options.redoResult?.();
           if (result) return structuredClone(result);
           return {
             applied: false,

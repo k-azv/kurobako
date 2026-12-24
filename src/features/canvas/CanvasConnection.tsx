@@ -27,6 +27,8 @@ export interface ConnectionDragState {
   nodeID: string;
   handleType: ConnectionHandleType;
   cancelled: boolean;
+  startClient: { x: number; y: number } | null;
+  dragToken: number;
 }
 
 export interface ConnectionDropStart {
@@ -49,6 +51,7 @@ export type ConnectionDrop =
       card: HTMLElement | null;
       handle: HTMLElement;
     }
+  | { kind: "blank" }
   | { kind: "none"; reason: ConnectionRejectReason };
 
 interface ConnectionDropInput {
@@ -67,7 +70,24 @@ interface SnapCandidate {
 }
 
 export const CONNECTION_SNAP_RADIUS_CSS_PX = 12;
+export const WIRE_CREATE_MIN_DRAG_DISTANCE_PX = 5;
 const MIN_MAGNETIC_DISTANCE_GAP_CSS_PX = 1;
+
+export function exceedsWireCreateDragThreshold(
+  start: { readonly x: number; readonly y: number } | null | undefined,
+  end: { readonly x: number; readonly y: number } | null | undefined,
+): boolean {
+  if (!start || !end) return false;
+  if (
+    !Number.isFinite(start.x) ||
+    !Number.isFinite(start.y) ||
+    !Number.isFinite(end.x) ||
+    !Number.isFinite(end.y)
+  ) {
+    return false;
+  }
+  return Math.hypot(end.x - start.x, end.y - start.y) > WIRE_CREATE_MIN_DRAG_DISTANCE_PX;
+}
 
 const HANDLE_SELECTOR = ".react-flow__handle";
 const CARD_SELECTOR = "[data-canvas-main-card]";
@@ -75,7 +95,7 @@ const NODE_SELECTOR = ".react-flow__node";
 const PANE_SELECTOR = ".react-flow__pane";
 const FEEDBACK_EDGE_SELECTOR = ".react-flow__edge.is-connection-feedback";
 const NON_BLANK_PANE_SELECTOR =
-  ".react-flow__edge:not(.is-connection-feedback),.react-flow__connectionline,.react-flow__nodesselection,.react-flow__selection";
+  ".react-flow__edge:not(.is-connection-feedback),.react-flow__connectionline,.react-flow__nodesselection,.react-flow__selection,.canvas-multi-selection-hit";
 
 function oppositeHandleType(handleType: ConnectionHandleType): ConnectionHandleType {
   return handleType === "source" ? "target" : "source";
@@ -237,7 +257,12 @@ interface MagneticHandleSearch {
   accept: (nodeID: string) => boolean;
 }
 
-function closestMagneticHandle(search: MagneticHandleSearch): SnapCandidate | null {
+type MagneticHandleResult =
+  | { kind: "target"; candidate: SnapCandidate }
+  | { kind: "ambiguous" }
+  | { kind: "empty" };
+
+function closestMagneticHandle(search: MagneticHandleSearch): MagneticHandleResult {
   const { root, clientX, clientY, handleType, excludedNodeIDs, accept } = search;
   const rootRect = root.getBoundingClientRect();
   let best: { handle: HTMLElement; nodeID: string; distance: number } | null = null;
@@ -262,20 +287,24 @@ function closestMagneticHandle(search: MagneticHandleSearch): SnapCandidate | nu
     secondClosestDistance = best?.distance ?? Infinity;
     best = { handle, nodeID, distance };
   }
-  if (!best || secondClosestDistance - best.distance <= MIN_MAGNETIC_DISTANCE_GAP_CSS_PX) {
-    return null;
+  if (!best) return { kind: "empty" };
+  if (secondClosestDistance - best.distance <= MIN_MAGNETIC_DISTANCE_GAP_CSS_PX) {
+    return { kind: "ambiguous" };
   }
   return {
-    nodeID: best.nodeID,
-    handleType,
-    card: nodeMainCard(best.handle.closest(NODE_SELECTOR)),
-    handle: best.handle,
+    kind: "target",
+    candidate: {
+      nodeID: best.nodeID,
+      handleType,
+      card: nodeMainCard(best.handle.closest(NODE_SELECTOR)),
+      handle: best.handle,
+    },
   };
 }
 
 function resolveBlankCanvasDrop(input: ConnectionDropInput): ConnectionDrop {
   const handleType = oppositeHandleType(input.start.handleType);
-  const candidate = closestMagneticHandle({
+  const result = closestMagneticHandle({
     root: input.root,
     clientX: input.clientX,
     clientY: input.clientY,
@@ -286,8 +315,13 @@ function resolveBlankCanvasDrop(input: ConnectionDropInput): ConnectionDrop {
       return Boolean(connection) && connectionAllowed(connection!, input.edges);
     },
   });
-  if (!candidate) return { kind: "none", reason: "no-target" };
-  return resolveCandidate(input.start, candidate, input.edges);
+  if (result.kind === "target") {
+    return resolveCandidate(input.start, result.candidate, input.edges);
+  }
+  if (result.kind === "ambiguous") return { kind: "none", reason: "no-target" };
+  return input.start.handleType === "source"
+    ? { kind: "blank" }
+    : { kind: "none", reason: "no-target" };
 }
 
 export function resolveConnectionDrop(input: ConnectionDropInput): ConnectionDrop {
@@ -332,6 +366,7 @@ export type AggregateDrop =
       card: HTMLElement | null;
       handle: HTMLElement;
     }
+  | { kind: "blank" }
   | { kind: "none"; reason: ConnectionRejectReason };
 
 function resolveAggregateCandidate(
@@ -386,7 +421,7 @@ export function resolveAggregateDrop(input: AggregateDropInput): AggregateDrop {
   if (top.closest(NON_BLANK_PANE_SELECTOR)) return { kind: "none", reason: "blocked" };
 
   const memberIDs = new Set(input.memberIDs);
-  const candidate = closestMagneticHandle({
+  const result = closestMagneticHandle({
     root: input.root,
     clientX: input.clientX,
     clientY: input.clientY,
@@ -395,8 +430,16 @@ export function resolveAggregateDrop(input: AggregateDropInput): AggregateDrop {
     // 批量资格先于距离排名与歧义判定，净增为 0 或选区内的目标不参与候选
     accept: (nodeID) => netAggregateSourceIDs(input.memberIDs, input.edges, nodeID).length > 0,
   });
-  if (!candidate) return { kind: "none", reason: "no-target" };
-  return resolveAggregateCandidate(input, candidate.nodeID, candidate.handle, candidate.card);
+  if (result.kind === "target") {
+    return resolveAggregateCandidate(
+      input,
+      result.candidate.nodeID,
+      result.candidate.handle,
+      result.candidate.card,
+    );
+  }
+  if (result.kind === "ambiguous") return { kind: "none", reason: "no-target" };
+  return { kind: "blank" };
 }
 
 export function pointerClientPoint(
@@ -551,7 +594,7 @@ function CanvasConnectionLine({
 interface ConnectionDragCancelControllerProps {
   drag: RefObject<ConnectionDragState | null>;
   toolMode: CanvasToolMode;
-  endDrag: () => void;
+  endDrag: (token?: number) => void;
 }
 
 export function ConnectionDragCancelController({
@@ -567,9 +610,11 @@ export function ConnectionDragCancelController({
     const active = drag.current;
     const pending = pendingHandleStartRef.current;
     if ((!active || active.cancelled) && !pending) return;
-    if (active && !active.cancelled) active.cancelled = true;
+    if (active && !active.cancelled) {
+      active.cancelled = true;
+      endDrag(active.dragToken);
+    }
     pendingHandleStartRef.current = false;
-    endDrag();
     const { cancelConnection, domNode } = store.getState();
     cancelConnection();
     // Click-connect start survives a drag cancelled before mouseup; clear it so the

@@ -50,6 +50,7 @@ import {
   canvasEdgeTypes,
   connectionAllowed,
   ConnectionDragCancelController,
+  pointerClientPoint,
   type ConnectionDragState,
 } from "./CanvasConnection";
 import {
@@ -92,6 +93,8 @@ import { VideoNode } from "./nodes/VideoNode";
 import type { FlowInstance } from "./projectAssetPlacement";
 import { TextEditor, type TextEditorHandle } from "./TextEditor";
 import { VersionDragGhost, type VersionDragGhostState } from "./VersionDragGhost";
+import type { WireCreateSession } from "./useWireCreateNode";
+import { WireCreateFrozenPreview, WireCreateMenu } from "./WireCreateOverlay";
 import type { CanvasPlaybackArbitrator } from "./usePlaybackLifecycle";
 import type { CanvasConnectionVisibilityFocusContext } from "./useCanvasConnectionVisibility";
 
@@ -323,6 +326,9 @@ export interface CanvasSurfaceProps
   toolMode: CanvasToolMode;
   aggregateDragRef: RefObject<boolean>;
   aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
+  wireCreateSession: WireCreateSession | null;
+  onSelectWireCreateKind: (kind: NodeKind) => void;
+  onCancelWireCreate: () => void;
   onOnboardingNodeCreated: (nodeID: string) => void;
   configOverwriteOverlay: ReactNode;
   configApplyNotice: ReactNode;
@@ -439,7 +445,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       },
       isValidConnection: (connection: Connection | Edge) =>
         connectionAllowed(connection, inputRef.current.edgesRef.current),
-      onConnectStart: (_event: MouseEvent | TouchEvent, params: OnConnectStartParams) => {
+      onConnectStart: (event: MouseEvent | TouchEvent, params: OnConnectStartParams) => {
         if (effectiveCanvasToolMode(canvasStore.getState()) !== "select") {
           inputRef.current.connectionDrag.current = null;
           return;
@@ -447,8 +453,17 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         const nodeID = params.nodeId;
         const handleType = params.handleType;
         if (nodeID && (handleType === "source" || handleType === "target")) {
-          inputRef.current.connectionDrag.current = { nodeID, handleType, cancelled: false };
-          beginDragRef.current([nodeID]);
+          const dragToken = beginDragRef.current([nodeID]);
+          const root =
+            inputRef.current.canvas.current?.querySelector<HTMLElement>(".react-flow") ?? null;
+          const point = pointerClientPoint(event, null, root);
+          inputRef.current.connectionDrag.current = {
+            nodeID,
+            handleType,
+            cancelled: false,
+            startClient: point ? { x: point.clientX, y: point.clientY } : null,
+            dragToken,
+          };
           return;
         }
         inputRef.current.connectionDrag.current = null;
@@ -635,6 +650,9 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         aggregateDragRef={input.aggregateDragRef}
         aggregateCommit={input.aggregateCommit}
       />
+      {input.wireCreateSession ? (
+        <WireCreateFrozenPreview session={input.wireCreateSession} />
+      ) : null}
       {input.children}
       <CanvasMinimap />
     </ReactFlow>
@@ -1008,6 +1026,14 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         }
                         void changeReference(source, target, false);
                       }}
+                    />
+                  ) : null}
+
+                  {context.wireCreateSession ? (
+                    <WireCreateMenu
+                      session={context.wireCreateSession}
+                      onSelectKind={context.onSelectWireCreateKind}
+                      onCancel={context.onCancelWireCreate}
                     />
                   ) : null}
 

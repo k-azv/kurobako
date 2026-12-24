@@ -863,6 +863,39 @@ describe("canvas connection feedback integration", () => {
       canvasStore.setState({ edges: originalEdges });
     }
   });
+
+  test("beginDrag tokens prevent stale endDrag calls from clearing a newer drag", async () => {
+    let latest: CanvasConnectionVisibilityController | null = null;
+    const view = await render(
+      createElement(VisibilityHookHarness, {
+        projectID: "project-a",
+        onController: (controller) => {
+          latest = controller;
+        },
+      }),
+    );
+    let firstToken = 0;
+    let secondToken = 0;
+    await act(async () => {
+      firstToken = latest!.context.beginDrag(["node-a"]);
+      secondToken = latest!.context.beginDrag(["node-b"]);
+    });
+    expect(secondToken).toBeGreaterThan(firstToken);
+    await act(async () => {
+      latest!.endDrag(firstToken);
+    });
+    expect(Array.from(latest!.context.store.getState().activeDrag ?? [])).toEqual(["node-b"]);
+    await act(async () => {
+      latest!.endDrag(secondToken);
+    });
+    expect(latest!.context.store.getState().activeDrag).toBeNull();
+    await act(async () => {
+      latest!.context.beginDrag(["node-c"]);
+      latest!.endDrag();
+    });
+    expect(latest!.context.store.getState().activeDrag).toBeNull();
+    await view.unmount();
+  });
 });
 
 function VisibilityHookHarness({

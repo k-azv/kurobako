@@ -104,6 +104,7 @@ import { useProjectHistory } from "./useProjectHistory";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
 import { useViewerBranchHandoff } from "./useViewerBranchHandoff";
 import { useVersionDragBranch } from "./useVersionDragBranch";
+import { useWireCreateNode } from "./useWireCreateNode";
 
 export type { SelectedNodeAnchor };
 
@@ -651,6 +652,41 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       setExpandedVersionNodeID,
     });
 
+  const wireCreate = useWireCreateNode({
+    projectID,
+    canvas,
+    flow,
+    storeRecords: storeRecords as CanvasNode[],
+    toolMode,
+    blocked: Boolean(
+      viewer ||
+      editing ||
+      libraryOpen ||
+      batchExportRequest !== null ||
+      saveLibrarySource ||
+      savePromptSource ||
+      menu !== null,
+    ),
+    run,
+    reloadCanvas,
+    beginDrag: connectionVisibility.beginDrag,
+    endDrag: connectionVisibility.endDrag,
+    revealCreatedEdges: connectionVisibility.revealCreatedEdges,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+    handoffFocusToNodeCard,
+    setError,
+    showNotice,
+  });
+
+  const handleMove = useCallback(
+    (event: MouseEvent | TouchEvent | null, value: Viewport) => {
+      wireCreate.handleViewportMove(value);
+      onMove(event, value);
+    },
+    [onMove, wireCreate.handleViewportMove],
+  );
+
   const {
     context: searchContext,
     openSearch,
@@ -781,6 +817,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     edgesRef,
     connectionVisibility,
     connectionDrag,
+    onOpenWireCreateFromSingle: wireCreate.openFromSingle,
     exportCoordinator: mediaExport.controller,
     fileDialogOpen: fileDialogOpenRef,
     flushPendingLayouts: flushPendingCanvasLayouts,
@@ -1109,7 +1146,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               nodesRef={nodesRef}
               records={records}
               connectionDrag={connectionDrag}
-              onMove={onMove}
+              onMove={handleMove}
               anchorFrame={anchorFrame}
               setConfigurationAnchorPending={setConfigurationAnchorPending}
               dragSessions={dragSessions}
@@ -1155,6 +1192,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               toolMode={toolMode}
               aggregateDragRef={aggregateDragRef}
               aggregateCommit={commitAggregateReferences}
+              wireCreateSession={wireCreate.session}
+              onSelectWireCreateKind={wireCreate.selectKind}
+              onCancelWireCreate={wireCreate.cancel}
               onOnboardingNodeCreated={scheduleOnboardingFocus}
               configOverwriteOverlay={configOverwriteUi.overlay}
               configApplyNotice={configOverwriteUi.configApplyNotice}

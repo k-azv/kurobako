@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { Edge } from "@xyflow/react";
 import {
   CONNECTION_SNAP_RADIUS_CSS_PX,
+  WIRE_CREATE_MIN_DRAG_DISTANCE_PX,
   buildCanvasEdgePath,
   computeObstacleArcY,
   connectionAllowed,
+  exceedsWireCreateDragThreshold,
   resolveAggregateDrop,
   resolveConnectionDrop,
   type ConnectionDropStart,
@@ -184,6 +186,13 @@ describe("canvas connection resolution", () => {
         snapY,
         srcA,
         [],
+        { kind: "blank" },
+      ],
+      [
+        cardLeft - CONNECTION_SNAP_RADIUS_CSS_PX - 1,
+        snapY,
+        dstB,
+        [],
         { kind: "none", reason: "no-target" },
       ],
       [600, 150, srcB, [], { kind: "none", reason: "self" }],
@@ -203,7 +212,7 @@ describe("canvas connection resolution", () => {
     const cover = div("react-flow__node");
     place(cover, { left: 495, top: 155, width: 10, height: 10 }, 4);
     root.append(cover);
-    expect(drop(root, cardLeft - 10, snapY)).toEqual({ kind: "none", reason: "no-target" });
+    expect(drop(root, cardLeft - 10, snapY)).toEqual({ kind: "blank" });
   });
 
   test("handles blocked regions, outside overlays, and eligible nearby port fallback", () => {
@@ -260,6 +269,24 @@ describe("canvas connection resolution", () => {
 
     feedbackEdge.className = "react-flow__edge";
     expect(drop(root, snapX, snapY)).toEqual({ kind: "none", reason: "blocked" });
+  });
+
+  test("multi-selection frame hit area blocks blank wire-create drops while empty pane returns blank", () => {
+    const root = flowRoot();
+    const pane = root.querySelector(".react-flow__pane")!;
+    const hitArea = div("canvas-multi-selection-hit");
+    place(hitArea, { left: 80, top: 80, width: 660, height: 180 }, 0);
+    pane.append(hitArea);
+    root.append(flowNode("a", boxA).root, flowNode("b", boxB).root);
+
+    expect(drop(root, 400, 150)).toEqual({ kind: "none", reason: "blocked" });
+    expect(drop(root, 850, 500)).toEqual({ kind: "blank" });
+    expect(drop(root, 850, 500, dstB)).toEqual({ kind: "none", reason: "no-target" });
+
+    expect(WIRE_CREATE_MIN_DRAG_DISTANCE_PX).toBe(5);
+    expect(exceedsWireCreateDragThreshold({ x: 10, y: 10 }, { x: 13, y: 14 })).toBe(false);
+    expect(exceedsWireCreateDragThreshold({ x: 10, y: 10 }, { x: 15.1, y: 10 })).toBe(true);
+    expect(exceedsWireCreateDragThreshold(null, { x: 100, y: 100 })).toBe(false);
   });
 });
 
@@ -328,7 +355,13 @@ describe("canvas aggregate connection resolution", () => {
     // 两个输入端口中心到空白指针距离相同且都不包含指针，歧义判定维持静默取消
     place(left.target, { left: 691, top: 395, width: 9, height: 9 }, 3);
     place(right.target, { left: 705, top: 395, width: 9, height: 9 }, 3);
-    expect(aggregate(root, 702.5, 400)).toMatchObject({ kind: "none", reason: "no-target" });
+    expect(aggregate(root, 702.5, 400)).toEqual({ kind: "none", reason: "no-target" });
+    expect(aggregate(root, 900, 600)).toEqual({ kind: "blank" });
+
+    const hitArea = div("canvas-multi-selection-hit");
+    place(hitArea, { left: 80, top: 80, width: 660, height: 180 }, 0);
+    root.querySelector(".react-flow__pane")!.append(hitArea);
+    expect(aggregate(root, 400, 150)).toEqual({ kind: "none", reason: "blocked" });
   });
 });
 

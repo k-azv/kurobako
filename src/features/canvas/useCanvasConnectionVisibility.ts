@@ -40,7 +40,8 @@ export interface CanvasConnectionVisibilityController {
   readonly getFocusedNodeIDs: () => ReadonlySet<string>;
   readonly isEdgeInteractive: (edge: VisibilityEdge) => boolean;
   readonly revealCreatedEdges: (sourceIDs: Iterable<string>, targetID: string) => void;
-  readonly endDrag: () => void;
+  readonly beginDrag: (nodeIDs: Iterable<string>) => number;
+  readonly endDrag: (token?: number) => void;
 }
 
 export function useCanvasConnectionVisibility(
@@ -66,6 +67,7 @@ export function useCanvasConnectionVisibility(
   const activeProjectIDRef = useRef(projectID);
   activeProjectIDRef.current = projectID;
   const disposedRef = useRef(false);
+  const dragTokenRef = useRef(0);
 
   const getFocusedNodeIDs = useCallback((): ReadonlySet<string> => {
     const visibility = store.getState();
@@ -246,17 +248,23 @@ export function useCanvasConnectionVisibility(
   }, [canvas, setFocusedNodeID, setHoveredNodeID]);
 
   const beginDrag = useCallback(
-    (nodeIDs: Iterable<string>) => {
+    (nodeIDs: Iterable<string>): number => {
+      const token = ++dragTokenRef.current;
       const next = new Set(nodeIDs);
       store.setState({ activeDrag: next.size > 0 ? next : null });
+      return token;
     },
     [store],
   );
 
-  const endDrag = useCallback(() => {
-    if (store.getState().activeDrag === null) return;
-    store.setState({ activeDrag: null });
-  }, [store]);
+  const endDrag = useCallback(
+    (token?: number) => {
+      if (token !== undefined && token !== dragTokenRef.current) return;
+      if (store.getState().activeDrag === null) return;
+      store.setState({ activeDrag: null });
+    },
+    [store],
+  );
 
   const context = useMemo<CanvasConnectionVisibilityContextValue>(
     () => ({
@@ -275,6 +283,7 @@ export function useCanvasConnectionVisibility(
     getFocusedNodeIDs,
     isEdgeInteractive,
     revealCreatedEdges,
+    beginDrag,
     endDrag,
   };
 }

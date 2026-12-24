@@ -53,6 +53,7 @@ import {
 } from "@/lib/uiTargets";
 import {
   connectionAllowed,
+  exceedsWireCreateDragThreshold,
   pointerClientPoint,
   resolveConnectionDrop,
   type ConnectionDragState,
@@ -540,8 +541,15 @@ export function createCanvasAssetActions(
 
 interface CanvasNodeConnectionVisibility {
   isEdgeInteractive: (edge: Edge) => boolean;
-  endDrag: () => void;
+  endDrag: (token?: number) => void;
   revealCreatedEdges: (sourceIDs: Iterable<string>, targetID: string) => void;
+}
+
+interface WireCreateSingleDropInput {
+  readonly sourceNodeID: string;
+  readonly root: HTMLElement;
+  readonly dropClient: { readonly x: number; readonly y: number };
+  readonly dragToken: number;
 }
 
 export interface CreateCanvasNodeActionsInput {
@@ -578,6 +586,7 @@ export interface CreateCanvasNodeActionsInput {
   edgesRef: RefObject<Edge[]>;
   connectionVisibility: CanvasNodeConnectionVisibility;
   connectionDrag: RefObject<ConnectionDragState | null>;
+  onOpenWireCreateFromSingle?: (input: WireCreateSingleDropInput) => boolean;
   exportCoordinator: MediaExportController;
   fileDialogOpen?: RefObject<boolean>;
   flushPendingLayouts?: () => Promise<void>;
@@ -632,6 +641,7 @@ export function createCanvasNodeActions(
     edgesRef,
     connectionVisibility,
     connectionDrag,
+    onOpenWireCreateFromSingle,
     exportCoordinator,
     fileDialogOpen,
     flushPendingLayouts,
@@ -932,13 +942,17 @@ export function createCanvasNodeActions(
   const finishConnection = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
     const drag = connectionDrag.current;
     connectionDrag.current = null;
-    endDrag();
-    if (!drag || drag.cancelled) return;
-    if (effectiveCanvasToolMode(canvasStore.getState()) !== "select") return;
+    if (!drag) return;
+    if (drag.cancelled || effectiveCanvasToolMode(canvasStore.getState()) !== "select") {
+      endDrag(drag.dragToken);
+      return;
+    }
     const root = canvas.current?.querySelector<HTMLElement>(".react-flow");
-    if (!root) return;
-    const point = pointerClientPoint(event, state.pointer, root);
-    if (!point) return;
+    const point = root ? pointerClientPoint(event, state.pointer, root) : null;
+    if (!root || !point) {
+      endDrag(drag.dragToken);
+      return;
+    }
     const drop = resolveConnectionDrop({
       root,
       clientX: point.clientX,
@@ -947,8 +961,25 @@ export function createCanvasNodeActions(
       edges: edgesRef.current,
     });
     if (drop.kind === "target") {
+      endDrag(drag.dragToken);
       void changeReference(drop.connection.source, drop.connection.target, true);
+      return;
     }
+    const dropClient = { x: point.clientX, y: point.clientY };
+    if (
+      drop.kind === "blank" &&
+      drag.handleType === "source" &&
+      exceedsWireCreateDragThreshold(drag.startClient, dropClient) &&
+      onOpenWireCreateFromSingle?.({
+        sourceNodeID: drag.nodeID,
+        root,
+        dropClient,
+        dragToken: drag.dragToken,
+      })
+    ) {
+      return;
+    }
+    endDrag(drag.dragToken);
   };
 
   return {
