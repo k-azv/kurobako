@@ -1393,19 +1393,58 @@ def assert_image_editor_layout_clean(automation: Automation, label: str) -> None
         if (footer && footer.scrollWidth > footer.clientWidth + 1) {
           violations.push({kind: "footer-horizontal-overflow", sw: footer.scrollWidth, cw: footer.clientWidth});
         }
-        const footerActions = footer?.querySelector(":scope > div:last-child");
-        if (toolbar && footerActions && toolbar !== footerActions) {
+        const footerActions = footer?.querySelector(":scope > .image-editor-actions") ?? footer?.querySelector(":scope > div:last-child");
+        if (toolbar && footerActions && toolbar !== footerActions && getComputedStyle(toolbar).display !== "contents") {
           const tr = toolbar.getBoundingClientRect();
           const fr = footerActions.getBoundingClientRect();
-          if (tr.right > fr.left + 0.5) {
+          const sameRow = tr.top < fr.bottom - 0.5 && tr.bottom > fr.top + 0.5;
+          if (sameRow && tr.right > fr.left + 0.5) {
             violations.push({kind: "toolbar-actions-overlap", toolbarRight: tr.right, actionsLeft: fr.left});
           }
-          for (const btn of footerActions.querySelectorAll("button")) {
+        }
+        if (footer) {
+          const fr = footer.getBoundingClientRect();
+          const buttons = [...footer.querySelectorAll("button")].filter((el) => {
+            if (!el.getClientRects().length) return false;
+            const style = getComputedStyle(el);
+            return style.display !== "none" && style.visibility !== "hidden";
+          });
+          for (let i = 0; i < buttons.length; i += 1) {
+            const btn = buttons[i];
             const br = btn.getBoundingClientRect();
-            if (br.left < dr.left - 0.5 || br.right > dr.right + 0.5 || btn.scrollWidth > btn.clientWidth + 1) {
-              violations.push({kind: "footer-action-clipped", text: btn.innerText.trim(), sw: btn.scrollWidth, cw: btn.clientWidth});
+            if (br.width <= 0 || br.height <= 0) {
+              violations.push({kind: "footer-button-collapsed", text: btn.innerText.trim(), aria: btn.getAttribute("aria-label") || ""});
+              continue;
+            }
+            if (
+              br.left < fr.left - 0.5 || br.right > fr.right + 0.5 ||
+              br.top < fr.top - 0.5 || br.bottom > fr.bottom + 0.5 ||
+              br.left < dr.left - 0.5 || br.right > dr.right + 0.5 ||
+              btn.scrollWidth > btn.clientWidth + 1
+            ) {
+              violations.push({
+                kind: "footer-button-clipped",
+                text: btn.innerText.trim(),
+                aria: btn.getAttribute("aria-label") || "",
+                btn: {l: br.left, r: br.right, t: br.top, b: br.bottom},
+                footer: {l: fr.left, r: fr.right, t: fr.top, b: fr.bottom},
+                sw: btn.scrollWidth,
+                cw: btn.clientWidth,
+              });
+            }
+            for (let j = i + 1; j < buttons.length; j += 1) {
+              const other = buttons[j];
+              const or = other.getBoundingClientRect();
+              const overlaps = br.left < or.right - 0.5 && br.right > or.left + 0.5 && br.top < or.bottom - 0.5 && br.bottom > or.top + 0.5;
+              if (overlaps) {
+                violations.push({kind: "footer-button-overlap", a: btn.innerText.trim(), b: other.innerText.trim()});
+              }
             }
           }
+          const actualBtn = buttons.find((b) => b.innerText.trim().includes("100%"));
+          const resetBtn = footer.querySelector(".image-editor-secondary-controls > button");
+          if (!actualBtn) violations.push({kind: "footer-actual-size-missing"});
+          if (!resetBtn || !buttons.includes(resetBtn)) violations.push({kind: "footer-reset-missing"});
         }
         if (header) {
           const hr = header.getBoundingClientRect();

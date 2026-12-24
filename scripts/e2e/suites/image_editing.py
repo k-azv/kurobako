@@ -315,7 +315,13 @@ def _run_image_editing_flow(
         assert sha256_hex(media_root / source_asset["relative_path"]) == source_sha
         pw, ph, _color_type = _read_png_header(media_root / crop1_asset["relative_path"])
         assert (pw, ph) == (crop_w, crop_h), (pw, ph, crop_w, crop_h)
-        # 在页面 CORS 上下文读取裁剪图像素验证无 Taint 污染且存在真实像素
+        crop1_deriv = dom.mygo_call(automation, "Assets.GetAssetDerivation", crop1_entry["node"]["current_asset_id"])
+        crop1_params = json.loads(crop1_deriv["params_json"])
+        crop1_x, crop1_y = int(crop1_params["x"]), int(crop1_params["y"])
+        assert (int(crop1_params["width"]), int(crop1_params["height"])) == (crop_w, crop_h), crop1_params
+        assert crop1_x < 200 and crop1_y < 150, crop1_params
+        assert crop1_x + crop_w - 3 >= 200 and crop1_y + crop_h - 3 >= 150, crop1_params
+        # 在页面 CORS 上下文读取裁剪图四个象限的真实 RGB 与透明通道像素，确保绝不会让全透明空白 PNG 通过
         pixel_check = automation.eval(
             f"const res=await fetch({json.dumps(crop1_asset['media_url'])},{{mode:'cors'}});"
             "if(!res.ok)throw new Error('fetch cropped '+res.status);"
@@ -325,12 +331,24 @@ def _run_image_editing_flow(
             "const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;"
             "const ctx=c.getContext('2d');ctx.drawImage(img,0,0);"
             "const data=ctx.getImageData(0,0,c.width,c.height).data;"
-            "let hasAlpha=false;for(let i=3;i<data.length;i+=4){if(data[i]===0){hasAlpha=true;break;}}"
-            "return {w:c.width,h:c.height,len:data.length,hasAlpha};"
+            "const at=(x,y)=>{const i=(y*c.width+x)*4;return [data[i],data[i+1],data[i+2],data[i+3]];};"
+            "let hasAlpha=false,opaqueCount=0;"
+            "for(let i=3;i<data.length;i+=4){if(data[i]===0)hasAlpha=true;else if(data[i]===255)opaqueCount+=1;}"
+            "return {w:c.width,h:c.height,len:data.length,hasAlpha,opaqueCount,"
+            "topLeft:at(2,2),topRight:at(c.width-3,2),bottomLeft:at(2,c.height-3),bottomRight:at(c.width-3,c.height-3)};"
             "}finally{URL.revokeObjectURL(url);}"
         )
         assert pixel_check["w"] == crop_w and pixel_check["h"] == crop_h and pixel_check["len"] == crop_w * crop_h * 4
-        assert pixel_check["hasAlpha"] is True, pixel_check
+        assert pixel_check["hasAlpha"] is True and pixel_check["opaqueCount"] > 0, pixel_check
+
+        def _assert_rgba(actual: list[int], expected: tuple[int, int, int, int], corner: str) -> None:
+            for ch, (got, want) in enumerate(zip(actual, expected)):
+                assert abs(got - want) <= 2, f"{corner} channel {ch}: got {actual}, want {expected}"
+
+        _assert_rgba(pixel_check["topLeft"], (220, 60, 60, 255), "topLeft")
+        _assert_rgba(pixel_check["topRight"], (60, 200, 90, 255), "topRight")
+        _assert_rgba(pixel_check["bottomLeft"], (60, 110, 220, 255), "bottomLeft")
+        assert pixel_check["bottomRight"][3] == 0, pixel_check
 
         # 切换至「仅当前节点」，单选的新裁剪节点连线立即以正常可交互边可见
         _select_visibility(automation, rd, VIS_FOCUSED, "连线显示：仅当前节点")
