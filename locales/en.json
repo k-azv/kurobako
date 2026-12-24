@@ -7800,6 +7800,186 @@
   "@imageEditorAnnotateDiscardConfirm": {
     "description": "Button label to discard unsaved annotations and close the editor."
   },
+  "imageAngleTitle": "Change Angle",
+  "@imageAngleTitle": {
+    "description": "Dialog title of the 3D camera angle editor."
+  },
+  "imageAngleClose": "Close angle editor",
+  "@imageAngleClose": {
+    "description": "Accessible label for closing the 3D camera angle editor dialog."
+  },
+  "imageAngleStageAria": "3D camera orbit stage",
+  "@imageAngleStageAria": {
+    "description": "Accessible label for the interactive 3D orbit stage."
+  },
+  "imageAngleBackFacing": "Back view",
+  "@imageAngleBackFacing": {
+    "description": "Badge shown on the preview card when the selected angle faces the back of the subject."
+  },
+  "imageAngleReset": "Reset view",
+  "@imageAngleReset": {
+    "description": "Button label to restore the default front eye-level camera angle."
+  },
+  "imageAnglePresetLabel": "Camera preset",
+  "@imageAnglePresetLabel": {
+    "description": "Accessible label for the quick camera preset selector."
+  },
+  "imageAnglePresetPlaceholder": "Custom camera",
+  "@imageAnglePresetPlaceholder": {
+    "description": "Placeholder shown in the preset selector when the current angles do not match a preset."
+  },
+  "imageAnglePresetFront": "Front eye-level",
+  "@imageAnglePresetFront": {
+    "description": "Quick camera preset label for a straight-on eye-level view."
+  },
+  "imageAnglePresetFrontLeft": "Front-left 3/4",
+  "@imageAnglePresetFrontLeft": {
+    "description": "Quick camera preset label for a front-left three-quarter view."
+  },
+  "imageAnglePresetFrontRight": "Front-right 3/4",
+  "@imageAnglePresetFrontRight": {
+    "description": "Quick camera preset label for a front-right three-quarter view."
+  },
+  "imageAnglePresetSide": "Side profile",
+  "@imageAnglePresetSide": {
+    "description": "Quick camera preset label for a side profile view."
+  },
+  "imageAnglePresetHigh": "High-angle shot",
+  "@imageAnglePresetHigh": {
+    "description": "Quick camera preset label for a high-angle wide shot."
+  },
+  "imageAnglePresetLow": "Low-angle shot",
+  "@imageAnglePresetLow": {
+    "description": "Quick camera preset label for a low-angle close-up."
+  },
+  "imageAngleAzimuthLabel": "Horizontal orbit",
+  "@imageAngleAzimuthLabel": {
+    "description": "Label and accessible name for the horizontal rotation control."
+  },
+  "imageAngleElevationLabel": "Vertical tilt",
+  "@imageAngleElevationLabel": {
+    "description": "Label and accessible name for the vertical elevation control."
+  },
+  "imageAngleDistanceLabel": "Shot distance",
+  "@imageAngleDistanceLabel": {
+    "description": "Label for the discrete shot distance selector."
+  },
+  "imageAngleDistanceCloseUp": "Close-up",
+  "@imageAngleDistanceCloseUp": {
+    "description": "Shot distance option label for a close-up framing."
+  },
+  "imageAngleDistanceMediumClose": "Medium close-up",
+  "@imageAngleDistanceMediumClose": {
+    "description": "Shot distance option label for a medium close-up framing."
+  },
+  "imageAngleDistanceOriginal": "Keep original framing",
+  "@imageAngleDistanceOriginal": {
+    "description": "Shot distance option label for preserving the original shot scale."
+  },
+  "imageAngleDistanceWide": "Wide shot",
+  "@imageAngleDistanceWide": {
+    "description": "Shot distance option label for a wide shot."
+  },
+  "imageAngleDistanceExtremeWide": "Extreme wide shot",
+  "@imageAngleDistanceExtremeWide": {
+    "description": "Shot distance option label for an extreme wide establishing shot."
+  },
+  "imageAngleAzimuthFront": "Front 0°",
+  "@imageAngleAzimuthFront": {
+    "description": "Angle summary text for a straight-on horizontal angle."
+  },
+  "imageAngleAzimuthLeft": "Left {degrees}°",
+  "@imageAngleAzimuthLeft": {
+    "description": "Angle summary text for a leftward horizontal orbit.",
+    "placeholders": {
+      "degrees": {
+        "type": "String",
+        "example": "45"
+      }
+    }
+  },
+  "imageAngleAzimuthRight": "Right {degrees}°",
+  "@imageAngleAzimuthRight": {
+    "description": "Angle summary text for a rightward horizontal orbit.",
+    "placeholders": {
+      "degrees": {
+        "type": "String",
+        "example": "45"
+      }
+    }
+  },
+  "imageAngleElevationLevel": "Eye level 0°",
+  "@imageAngleElevationLevel": {
+    "description": "Angle summary text for a level vertical angle."
+  },
+  "imageAngleElevationUp": "High angle {degrees}°",
+  "@imageAngleElevationUp": {
+    "description": "Angle summary text for a high camera angle looking down.",
+    "placeholders": {
+      "degrees": {
+        "type": "String",
+        "example": "30"
+      }
+    }
+  },
+  "imageAngleElevationDown": "Low angle {degrees}°",
+  "@imageAngleElevationDown": {
+    "description": "Angle summary text for a low camera angle looking up.",
+    "placeholders": {
+      "degrees": {
+        "type": "String",
+        "example": "20"
+      }
+    }
+  },
+  "imageAngleExtraLabel": "Additional notes (optional)",
+  "@imageAngleExtraLabel": {
+    "description": "Label for the optional single-line supplemental notes input."
+  },
+  "imageAngleExtraPlaceholder": "Add details to keep or complete",
+  "@imageAngleExtraPlaceholder": {
+    "description": "Placeholder for the optional supplemental notes input."
+  },
+  "imageAngleExtraTooLong": "Additional notes can be up to 4000 characters",
+  "@imageAngleExtraTooLong": {
+    "description": "Validation error shown when the supplemental notes exceed 4000 Unicode characters."
+  },
+  "imageAngleModelLabel": "Model",
+  "@imageAngleModelLabel": {
+    "description": "Label and accessible name for the model used to generate the new angle."
+  },
+  "imageAngleModelLoading": "Loading available models...",
+  "@imageAngleModelLoading": {
+    "description": "Status text while loading models that support camera angle editing."
+  },
+  "imageAngleModelLoadFailed": "Failed to load available models",
+  "@imageAngleModelLoadFailed": {
+    "description": "Error text when loading angle editing models fails."
+  },
+  "imageAngleModelProtected": "Provider settings are read-only protected, so new angles cannot be generated",
+  "@imageAngleModelProtected": {
+    "description": "Guidance banner text when provider settings are in read-only protected mode."
+  },
+  "imageAngleModelNone": "No angle editing model is available. Enable MiniMax-H3-Image to continue",
+  "@imageAngleModelNone": {
+    "description": "Guidance banner text when no enabled model supports camera angle editing."
+  },
+  "imageAngleManageProviders": "Manage providers",
+  "@imageAngleManageProviders": {
+    "description": "Button label that opens the providers section in settings."
+  },
+  "imageAngleSubmit": "Generate new angle",
+  "@imageAngleSubmit": {
+    "description": "Primary submit button label to generate a new camera angle."
+  },
+  "imageAngleCancelGenerating": "Cancel generation",
+  "@imageAngleCancelGenerating": {
+    "description": "Secondary button label shown during generation to abort the request."
+  },
+  "imageAngleCommitFailed": "Failed to generate a new angle",
+  "@imageAngleCommitFailed": {
+    "description": "Fallback error message when generating a new angle fails without a structured error code."
+  },
   "imageEditorInpaintTitle": "Image Inpaint",
   "@imageEditorInpaintTitle": {
     "description": "Dialog title for the brush-mask image inpainting editor modal."
@@ -7928,6 +8108,16 @@
       }
     }
   },
+  "nodeAngleName": "{name} Angle",
+  "@nodeAngleName": {
+    "description": "Default automatic node name for an image node created by changing the camera angle of a source image node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
   "nodeInpaintName": "{name} Inpaint",
   "@nodeInpaintName": {
     "description": "Default automatic node name for an image node created by inpainting a source image node.",
@@ -7968,6 +8158,22 @@
   "@errInpaintInvalidResolution": {
     "description": "Error when image inpainting is requested with an invalid resolution tier."
   },
+  "errUnsupportedImageEditModel": "Selected model does not support image angle editing",
+  "@errUnsupportedImageEditModel": {
+    "description": "Error when image angle editing is requested with a model whose protocol is not protocol/minimax/image."
+  },
+  "errProviderIdRequired": "Provider ID is required",
+  "@errProviderIdRequired": {
+    "description": "Validation error when an image angle request omits the provider ID."
+  },
+  "errModelIdRequired": "Model ID is required",
+  "@errModelIdRequired": {
+    "description": "Validation error when an image angle request omits the model ID."
+  },
+  "errInvalidRequestBody": "Invalid request body",
+  "@errInvalidRequestBody": {
+    "description": "Error when an image angle request body is missing, malformed, oversized, or contains unknown or wrongly typed fields."
+  },
   "viewerSourceInfoLabel": "Source Info",
   "@viewerSourceInfoLabel": {
     "description": "Accessible label and tooltip for toggling or labelling the derivation source info panel in the media viewer."
@@ -7992,6 +8198,10 @@
   "@viewerDerivationOpImageAnnotate": {
     "description": "Human-readable operation label for annotated image derivations."
   },
+  "viewerDerivationOpImageAngle": "Change Viewing Angle",
+  "@viewerDerivationOpImageAngle": {
+    "description": "Human-readable operation label for AI image angle derivations."
+  },
   "viewerDerivationOpImageInpaint": "Image Inpaint",
   "@viewerDerivationOpImageInpaint": {
     "description": "Human-readable operation label for masked image inpaint derivations."
@@ -8008,9 +8218,13 @@
   "@viewerDerivationSectionAnnotateParams": {
     "description": "Section heading for structured annotation parameters in the media viewer source info panel."
   },
+  "viewerDerivationSectionAngleParams": "Angle Parameters",
+  "@viewerDerivationSectionAngleParams": {
+    "description": "Section heading for structured camera angle parameters in the media viewer source info panel."
+  },
   "viewerDerivationSectionGenericParams": "Processing Parameters",
   "@viewerDerivationSectionGenericParams": {
-    "description": "Fallback section heading for derivation parameters when the operation is not crop or annotate."
+    "description": "Fallback section heading for derivation parameters when the operation is not crop, annotate, angle, or inpaint."
   },
   "viewerDerivationSectionInpaintPrompt": "Edit Prompt",
   "@viewerDerivationSectionInpaintPrompt": {
@@ -8019,10 +8233,6 @@
   "viewerDerivationSectionInpaintParams": "Inpaint Parameters",
   "@viewerDerivationSectionInpaintParams": {
     "description": "Section heading for structured inpaint parameters in the media viewer source info panel."
-  },
-  "viewerDerivationParamModel": "Model",
-  "@viewerDerivationParamModel": {
-    "description": "Row label for the frozen model snapshot used to run image inpainting."
   },
   "viewerDerivationParamInpaintRegion": "Inpaint Region",
   "@viewerDerivationParamInpaintRegion": {
@@ -8039,6 +8249,30 @@
   "viewerDerivationParamOutputSize": "Output Size",
   "@viewerDerivationParamOutputSize": {
     "description": "Row label for derived output pixel dimensions in the source info panel."
+  },
+  "viewerDerivationParamAzimuth": "Horizontal Angle",
+  "@viewerDerivationParamAzimuth": {
+    "description": "Row label for the horizontal orbit angle of an image angle derivation."
+  },
+  "viewerDerivationParamElevation": "Vertical Angle",
+  "@viewerDerivationParamElevation": {
+    "description": "Row label for the vertical elevation angle of an image angle derivation."
+  },
+  "viewerDerivationParamDistance": "Shot Distance",
+  "@viewerDerivationParamDistance": {
+    "description": "Row label for the discrete shot distance of an image angle derivation."
+  },
+  "viewerDerivationParamModel": "Model",
+  "@viewerDerivationParamModel": {
+    "description": "Row label for the frozen model and provider snapshot of an image angle or inpaint derivation."
+  },
+  "viewerDerivationParamResolution": "Resolution",
+  "@viewerDerivationParamResolution": {
+    "description": "Row label for the frozen resolution tier of an image angle derivation."
+  },
+  "viewerDerivationParamExtraPrompt": "Additional Notes",
+  "@viewerDerivationParamExtraPrompt": {
+    "description": "Section label for the optional user notes attached to an image angle derivation."
   },
   "viewerDerivationParamAnnotationCount": "Annotations",
   "@viewerDerivationParamAnnotationCount": {
@@ -8148,6 +8382,10 @@
   "@canvasMenuAnnotate": {
     "description": "Menu item and toolbar action label to open the image annotation editor."
   },
+  "canvasMenuAngle": "Change Angle",
+  "@canvasMenuAngle": {
+    "description": "Menu item label to open the image camera angle editor."
+  },
   "canvasMenuInpaint": "Inpaint",
   "@canvasMenuInpaint": {
     "description": "Menu item and toolbar action label to open the brush-mask image inpaint editor."
@@ -8193,6 +8431,30 @@
       "name": {
         "type": "String",
         "example": "Shot 1 Annotate"
+      },
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasAngleCreated": "Created angle node \"{name}\"",
+  "@canvasAngleCreated": {
+    "description": "Feedback notice shown after generating a new camera angle creates a new derived image node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1 Angle"
+      }
+    }
+  },
+  "canvasAngleReloadFailed": "Created angle node \"{name}\", but canvas refresh failed: {reason}",
+  "@canvasAngleReloadFailed": {
+    "description": "Feedback notice when creating an angle node succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1 Angle"
       },
       "reason": {
         "type": "String",

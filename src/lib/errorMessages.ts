@@ -1,5 +1,6 @@
 import { activeLocale, activeMessages } from "@/lib/i18n";
 import { IMAGE_INPAINT_MAX_PROMPT_RUNES } from "@/lib/imageInpaint";
+import { tryTaskErrorMessage } from "@/lib/taskState";
 import { renderValidationIssue } from "@/lib/validationMessages";
 
 type ActiveMessages = ReturnType<typeof activeMessages>;
@@ -166,6 +167,10 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   derivation_output_format_mismatch: "errDerivationOutputFormatMismatch",
   inpaint_model_unsupported: "errInpaintModelUnsupported",
   inpaint_invalid_resolution: "errInpaintInvalidResolution",
+  unsupported_image_edit_model: "errUnsupportedImageEditModel",
+  provider_id_required: "errProviderIdRequired",
+  model_id_required: "errModelIdRequired",
+  invalid_request_body: "errInvalidRequestBody",
   input_empty: "taskErrInputEmpty",
   input_format_unsupported: "taskErrInputFormatUnsupported",
   image_prompt_missing: "taskErrImagePromptMissing",
@@ -383,8 +388,8 @@ function renderAppErrorPayload(
   const parameterized = PARAMETERIZED_ERROR_RENDERERS[payload.code];
   if (parameterized) return parameterized(messages, payload.params ?? {});
   const key = SIMPLE_ERROR_MESSAGE_KEYS[payload.code];
-  if (!key) return undefined;
-  return messages[key]();
+  if (key) return messages[key]();
+  return tryTaskErrorMessage(payload.code, payload.params, messages);
 }
 
 type ApiErrorDomain = "general" | "library" | "task" | "submit" | "configuration" | "provider";

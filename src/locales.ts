@@ -9118,6 +9118,240 @@ export interface Messages {
    */
   imageEditorAnnotateDiscardConfirm(): string;
   /**
+   * Dialog title of the 3D camera angle editor.
+   *
+   * `Change Angle`
+   */
+  imageAngleTitle(): string;
+  /**
+   * Accessible label for closing the 3D camera angle editor dialog.
+   *
+   * `Close angle editor`
+   */
+  imageAngleClose(): string;
+  /**
+   * Accessible label for the interactive 3D orbit stage.
+   *
+   * `3D camera orbit stage`
+   */
+  imageAngleStageAria(): string;
+  /**
+   * Badge shown on the preview card when the selected angle faces the back of the subject.
+   *
+   * `Back view`
+   */
+  imageAngleBackFacing(): string;
+  /**
+   * Button label to restore the default front eye-level camera angle.
+   *
+   * `Reset view`
+   */
+  imageAngleReset(): string;
+  /**
+   * Accessible label for the quick camera preset selector.
+   *
+   * `Camera preset`
+   */
+  imageAnglePresetLabel(): string;
+  /**
+   * Placeholder shown in the preset selector when the current angles do not match a preset.
+   *
+   * `Custom camera`
+   */
+  imageAnglePresetPlaceholder(): string;
+  /**
+   * Quick camera preset label for a straight-on eye-level view.
+   *
+   * `Front eye-level`
+   */
+  imageAnglePresetFront(): string;
+  /**
+   * Quick camera preset label for a front-left three-quarter view.
+   *
+   * `Front-left 3/4`
+   */
+  imageAnglePresetFrontLeft(): string;
+  /**
+   * Quick camera preset label for a front-right three-quarter view.
+   *
+   * `Front-right 3/4`
+   */
+  imageAnglePresetFrontRight(): string;
+  /**
+   * Quick camera preset label for a side profile view.
+   *
+   * `Side profile`
+   */
+  imageAnglePresetSide(): string;
+  /**
+   * Quick camera preset label for a high-angle wide shot.
+   *
+   * `High-angle shot`
+   */
+  imageAnglePresetHigh(): string;
+  /**
+   * Quick camera preset label for a low-angle close-up.
+   *
+   * `Low-angle shot`
+   */
+  imageAnglePresetLow(): string;
+  /**
+   * Label and accessible name for the horizontal rotation control.
+   *
+   * `Horizontal orbit`
+   */
+  imageAngleAzimuthLabel(): string;
+  /**
+   * Label and accessible name for the vertical elevation control.
+   *
+   * `Vertical tilt`
+   */
+  imageAngleElevationLabel(): string;
+  /**
+   * Label for the discrete shot distance selector.
+   *
+   * `Shot distance`
+   */
+  imageAngleDistanceLabel(): string;
+  /**
+   * Shot distance option label for a close-up framing.
+   *
+   * `Close-up`
+   */
+  imageAngleDistanceCloseUp(): string;
+  /**
+   * Shot distance option label for a medium close-up framing.
+   *
+   * `Medium close-up`
+   */
+  imageAngleDistanceMediumClose(): string;
+  /**
+   * Shot distance option label for preserving the original shot scale.
+   *
+   * `Keep original framing`
+   */
+  imageAngleDistanceOriginal(): string;
+  /**
+   * Shot distance option label for a wide shot.
+   *
+   * `Wide shot`
+   */
+  imageAngleDistanceWide(): string;
+  /**
+   * Shot distance option label for an extreme wide establishing shot.
+   *
+   * `Extreme wide shot`
+   */
+  imageAngleDistanceExtremeWide(): string;
+  /**
+   * Angle summary text for a straight-on horizontal angle.
+   *
+   * `Front 0°`
+   */
+  imageAngleAzimuthFront(): string;
+  /**
+   * Angle summary text for a leftward horizontal orbit.
+   *
+   * `Left {degrees}°`
+   */
+  imageAngleAzimuthLeft(degrees: string): string;
+  /**
+   * Angle summary text for a rightward horizontal orbit.
+   *
+   * `Right {degrees}°`
+   */
+  imageAngleAzimuthRight(degrees: string): string;
+  /**
+   * Angle summary text for a level vertical angle.
+   *
+   * `Eye level 0°`
+   */
+  imageAngleElevationLevel(): string;
+  /**
+   * Angle summary text for a high camera angle looking down.
+   *
+   * `High angle {degrees}°`
+   */
+  imageAngleElevationUp(degrees: string): string;
+  /**
+   * Angle summary text for a low camera angle looking up.
+   *
+   * `Low angle {degrees}°`
+   */
+  imageAngleElevationDown(degrees: string): string;
+  /**
+   * Label for the optional single-line supplemental notes input.
+   *
+   * `Additional notes (optional)`
+   */
+  imageAngleExtraLabel(): string;
+  /**
+   * Placeholder for the optional supplemental notes input.
+   *
+   * `Add details to keep or complete`
+   */
+  imageAngleExtraPlaceholder(): string;
+  /**
+   * Validation error shown when the supplemental notes exceed 4000 Unicode characters.
+   *
+   * `Additional notes can be up to 4000 characters`
+   */
+  imageAngleExtraTooLong(): string;
+  /**
+   * Label and accessible name for the model used to generate the new angle.
+   *
+   * `Model`
+   */
+  imageAngleModelLabel(): string;
+  /**
+   * Status text while loading models that support camera angle editing.
+   *
+   * `Loading available models...`
+   */
+  imageAngleModelLoading(): string;
+  /**
+   * Error text when loading angle editing models fails.
+   *
+   * `Failed to load available models`
+   */
+  imageAngleModelLoadFailed(): string;
+  /**
+   * Guidance banner text when provider settings are in read-only protected mode.
+   *
+   * `Provider settings are read-only protected, so new angles cannot be generated`
+   */
+  imageAngleModelProtected(): string;
+  /**
+   * Guidance banner text when no enabled model supports camera angle editing.
+   *
+   * `No angle editing model is available. Enable MiniMax-H3-Image to continue`
+   */
+  imageAngleModelNone(): string;
+  /**
+   * Button label that opens the providers section in settings.
+   *
+   * `Manage providers`
+   */
+  imageAngleManageProviders(): string;
+  /**
+   * Primary submit button label to generate a new camera angle.
+   *
+   * `Generate new angle`
+   */
+  imageAngleSubmit(): string;
+  /**
+   * Secondary button label shown during generation to abort the request.
+   *
+   * `Cancel generation`
+   */
+  imageAngleCancelGenerating(): string;
+  /**
+   * Fallback error message when generating a new angle fails without a structured error code.
+   *
+   * `Failed to generate a new angle`
+   */
+  imageAngleCommitFailed(): string;
+  /**
    * Dialog title for the brush-mask image inpainting editor modal.
    *
    * `Image Inpaint`
@@ -9292,6 +9526,12 @@ export interface Messages {
    */
   nodeAnnotateName(name: string): string;
   /**
+   * Default automatic node name for an image node created by changing the camera angle of a source image node.
+   *
+   * `{name} Angle`
+   */
+  nodeAngleName(name: string): string;
+  /**
    * Default automatic node name for an image node created by inpainting a source image node.
    *
    * `{name} Inpaint`
@@ -9334,6 +9574,30 @@ export interface Messages {
    */
   errInpaintInvalidResolution(): string;
   /**
+   * Error when image angle editing is requested with a model whose protocol is not protocol/minimax/image.
+   *
+   * `Selected model does not support image angle editing`
+   */
+  errUnsupportedImageEditModel(): string;
+  /**
+   * Validation error when an image angle request omits the provider ID.
+   *
+   * `Provider ID is required`
+   */
+  errProviderIdRequired(): string;
+  /**
+   * Validation error when an image angle request omits the model ID.
+   *
+   * `Model ID is required`
+   */
+  errModelIdRequired(): string;
+  /**
+   * Error when an image angle request body is missing, malformed, oversized, or contains unknown or wrongly typed fields.
+   *
+   * `Invalid request body`
+   */
+  errInvalidRequestBody(): string;
+  /**
    * Accessible label and tooltip for toggling or labelling the derivation source info panel in the media viewer.
    *
    * `Source Info`
@@ -9370,6 +9634,12 @@ export interface Messages {
    */
   viewerDerivationOpImageAnnotate(): string;
   /**
+   * Human-readable operation label for AI image angle derivations.
+   *
+   * `Change Viewing Angle`
+   */
+  viewerDerivationOpImageAngle(): string;
+  /**
    * Human-readable operation label for masked image inpaint derivations.
    *
    * `Image Inpaint`
@@ -9394,7 +9664,13 @@ export interface Messages {
    */
   viewerDerivationSectionAnnotateParams(): string;
   /**
-   * Fallback section heading for derivation parameters when the operation is not crop or annotate.
+   * Section heading for structured camera angle parameters in the media viewer source info panel.
+   *
+   * `Angle Parameters`
+   */
+  viewerDerivationSectionAngleParams(): string;
+  /**
+   * Fallback section heading for derivation parameters when the operation is not crop, annotate, angle, or inpaint.
    *
    * `Processing Parameters`
    */
@@ -9411,12 +9687,6 @@ export interface Messages {
    * `Inpaint Parameters`
    */
   viewerDerivationSectionInpaintParams(): string;
-  /**
-   * Row label for the frozen model snapshot used to run image inpainting.
-   *
-   * `Model`
-   */
-  viewerDerivationParamModel(): string;
   /**
    * Row label for the painted mask bounding box in the inpaint source info panel.
    *
@@ -9441,6 +9711,42 @@ export interface Messages {
    * `Output Size`
    */
   viewerDerivationParamOutputSize(): string;
+  /**
+   * Row label for the horizontal orbit angle of an image angle derivation.
+   *
+   * `Horizontal Angle`
+   */
+  viewerDerivationParamAzimuth(): string;
+  /**
+   * Row label for the vertical elevation angle of an image angle derivation.
+   *
+   * `Vertical Angle`
+   */
+  viewerDerivationParamElevation(): string;
+  /**
+   * Row label for the discrete shot distance of an image angle derivation.
+   *
+   * `Shot Distance`
+   */
+  viewerDerivationParamDistance(): string;
+  /**
+   * Row label for the frozen model and provider snapshot of an image angle or inpaint derivation.
+   *
+   * `Model`
+   */
+  viewerDerivationParamModel(): string;
+  /**
+   * Row label for the frozen resolution tier of an image angle derivation.
+   *
+   * `Resolution`
+   */
+  viewerDerivationParamResolution(): string;
+  /**
+   * Section label for the optional user notes attached to an image angle derivation.
+   *
+   * `Additional Notes`
+   */
+  viewerDerivationParamExtraPrompt(): string;
   /**
    * Row label for the number of annotations drawn on an annotated image derivation.
    *
@@ -9586,6 +9892,12 @@ export interface Messages {
    */
   canvasMenuAnnotate(): string;
   /**
+   * Menu item label to open the image camera angle editor.
+   *
+   * `Change Angle`
+   */
+  canvasMenuAngle(): string;
+  /**
    * Menu item and toolbar action label to open the brush-mask image inpaint editor.
    *
    * `Inpaint`
@@ -9615,6 +9927,18 @@ export interface Messages {
    * `Created annotated node "{name}", but canvas refresh failed: {reason}`
    */
   canvasAnnotateReloadFailed(name: string, reason: string): string;
+  /**
+   * Feedback notice shown after generating a new camera angle creates a new derived image node.
+   *
+   * `Created angle node "{name}"`
+   */
+  canvasAngleCreated(name: string): string;
+  /**
+   * Feedback notice when creating an angle node succeeded but reloading the canvas failed.
+   *
+   * `Created angle node "{name}", but canvas refresh failed: {reason}`
+   */
+  canvasAngleReloadFailed(name: string, reason: string): string;
   /**
    * Feedback notice shown after inpainting creates a new derived image node.
    *
@@ -11468,6 +11792,45 @@ const catalog = createCatalog<Messages>({
     "imageEditorAnnotateDiscardDescription": [],
     "imageEditorAnnotateDiscardKeep": [],
     "imageEditorAnnotateDiscardConfirm": [],
+    "imageAngleTitle": [],
+    "imageAngleClose": [],
+    "imageAngleStageAria": [],
+    "imageAngleBackFacing": [],
+    "imageAngleReset": [],
+    "imageAnglePresetLabel": [],
+    "imageAnglePresetPlaceholder": [],
+    "imageAnglePresetFront": [],
+    "imageAnglePresetFrontLeft": [],
+    "imageAnglePresetFrontRight": [],
+    "imageAnglePresetSide": [],
+    "imageAnglePresetHigh": [],
+    "imageAnglePresetLow": [],
+    "imageAngleAzimuthLabel": [],
+    "imageAngleElevationLabel": [],
+    "imageAngleDistanceLabel": [],
+    "imageAngleDistanceCloseUp": [],
+    "imageAngleDistanceMediumClose": [],
+    "imageAngleDistanceOriginal": [],
+    "imageAngleDistanceWide": [],
+    "imageAngleDistanceExtremeWide": [],
+    "imageAngleAzimuthFront": [],
+    "imageAngleAzimuthLeft": ["degrees"],
+    "imageAngleAzimuthRight": ["degrees"],
+    "imageAngleElevationLevel": [],
+    "imageAngleElevationUp": ["degrees"],
+    "imageAngleElevationDown": ["degrees"],
+    "imageAngleExtraLabel": [],
+    "imageAngleExtraPlaceholder": [],
+    "imageAngleExtraTooLong": [],
+    "imageAngleModelLabel": [],
+    "imageAngleModelLoading": [],
+    "imageAngleModelLoadFailed": [],
+    "imageAngleModelProtected": [],
+    "imageAngleModelNone": [],
+    "imageAngleManageProviders": [],
+    "imageAngleSubmit": [],
+    "imageAngleCancelGenerating": [],
+    "imageAngleCommitFailed": [],
     "imageEditorInpaintTitle": [],
     "imageEditorInpaintToolGroupAria": [],
     "imageEditorInpaintToolBrush": [],
@@ -11497,6 +11860,7 @@ const catalog = createCatalog<Messages>({
     "imageEditorInpaintCommitFailed": [],
     "nodeCropName": ["name"],
     "nodeAnnotateName": ["name"],
+    "nodeAngleName": ["name"],
     "nodeInpaintName": ["name"],
     "errUnsupportedDerivationOperation": [],
     "errInvalidDerivationParams": [],
@@ -11504,24 +11868,35 @@ const catalog = createCatalog<Messages>({
     "errInpaintModelUnsupported": [],
     "errInpaintPromptTooLong": ["max"],
     "errInpaintInvalidResolution": [],
+    "errUnsupportedImageEditModel": [],
+    "errProviderIdRequired": [],
+    "errModelIdRequired": [],
+    "errInvalidRequestBody": [],
     "viewerSourceInfoLabel": [],
     "viewerSourceInfoLoadFailed": [],
     "viewerActionShowSourceInfo": [],
     "viewerActionHideSourceInfo": [],
     "viewerDerivationOpImageCrop": [],
     "viewerDerivationOpImageAnnotate": [],
+    "viewerDerivationOpImageAngle": [],
     "viewerDerivationOpImageInpaint": [],
     "viewerDerivationSectionOperation": [],
     "viewerDerivationSectionParams": [],
     "viewerDerivationSectionAnnotateParams": [],
+    "viewerDerivationSectionAngleParams": [],
     "viewerDerivationSectionGenericParams": [],
     "viewerDerivationSectionInpaintPrompt": [],
     "viewerDerivationSectionInpaintParams": [],
-    "viewerDerivationParamModel": [],
     "viewerDerivationParamInpaintRegion": [],
     "viewerDerivationParamMaskCoverage": [],
     "viewerDerivationParamRegion": [],
     "viewerDerivationParamOutputSize": [],
+    "viewerDerivationParamAzimuth": [],
+    "viewerDerivationParamElevation": [],
+    "viewerDerivationParamDistance": [],
+    "viewerDerivationParamModel": [],
+    "viewerDerivationParamResolution": [],
+    "viewerDerivationParamExtraPrompt": [],
     "viewerDerivationParamAnnotationCount": [],
     "viewerDerivationParamToolsUsed": [],
     "viewerDerivationToolBrush": [],
@@ -11546,11 +11921,14 @@ const catalog = createCatalog<Messages>({
     "libraryUsageConfirmDetachDerivation": [],
     "canvasMenuCrop": [],
     "canvasMenuAnnotate": [],
+    "canvasMenuAngle": [],
     "canvasMenuInpaint": [],
     "canvasCropCreated": ["name"],
     "canvasCropReloadFailed": ["name", "reason"],
     "canvasAnnotateCreated": ["name"],
     "canvasAnnotateReloadFailed": ["name", "reason"],
+    "canvasAngleCreated": ["name"],
+    "canvasAngleReloadFailed": ["name", "reason"],
     "canvasInpaintCreated": ["name"],
     "canvasInpaintReloadFailed": ["name", "reason"],
     "errCanvasGroupNotFound": [],
@@ -13127,6 +13505,45 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateDiscardDescription": "You have unsaved annotations on this image. Closing now will discard them.",
       "imageEditorAnnotateDiscardKeep": "Keep Editing",
       "imageEditorAnnotateDiscardConfirm": "Discard and Close",
+      "imageAngleTitle": "Change Angle",
+      "imageAngleClose": "Close angle editor",
+      "imageAngleStageAria": "3D camera orbit stage",
+      "imageAngleBackFacing": "Back view",
+      "imageAngleReset": "Reset view",
+      "imageAnglePresetLabel": "Camera preset",
+      "imageAnglePresetPlaceholder": "Custom camera",
+      "imageAnglePresetFront": "Front eye-level",
+      "imageAnglePresetFrontLeft": "Front-left 3/4",
+      "imageAnglePresetFrontRight": "Front-right 3/4",
+      "imageAnglePresetSide": "Side profile",
+      "imageAnglePresetHigh": "High-angle shot",
+      "imageAnglePresetLow": "Low-angle shot",
+      "imageAngleAzimuthLabel": "Horizontal orbit",
+      "imageAngleElevationLabel": "Vertical tilt",
+      "imageAngleDistanceLabel": "Shot distance",
+      "imageAngleDistanceCloseUp": "Close-up",
+      "imageAngleDistanceMediumClose": "Medium close-up",
+      "imageAngleDistanceOriginal": "Keep original framing",
+      "imageAngleDistanceWide": "Wide shot",
+      "imageAngleDistanceExtremeWide": "Extreme wide shot",
+      "imageAngleAzimuthFront": "Front 0°",
+      "imageAngleAzimuthLeft": "Left {degrees}°",
+      "imageAngleAzimuthRight": "Right {degrees}°",
+      "imageAngleElevationLevel": "Eye level 0°",
+      "imageAngleElevationUp": "High angle {degrees}°",
+      "imageAngleElevationDown": "Low angle {degrees}°",
+      "imageAngleExtraLabel": "Additional notes (optional)",
+      "imageAngleExtraPlaceholder": "Add details to keep or complete",
+      "imageAngleExtraTooLong": "Additional notes can be up to 4000 characters",
+      "imageAngleModelLabel": "Model",
+      "imageAngleModelLoading": "Loading available models...",
+      "imageAngleModelLoadFailed": "Failed to load available models",
+      "imageAngleModelProtected": "Provider settings are read-only protected, so new angles cannot be generated",
+      "imageAngleModelNone": "No angle editing model is available. Enable MiniMax-H3-Image to continue",
+      "imageAngleManageProviders": "Manage providers",
+      "imageAngleSubmit": "Generate new angle",
+      "imageAngleCancelGenerating": "Cancel generation",
+      "imageAngleCommitFailed": "Failed to generate a new angle",
       "imageEditorInpaintTitle": "Image Inpaint",
       "imageEditorInpaintToolGroupAria": "Inpaint brush tools",
       "imageEditorInpaintToolBrush": "Brush",
@@ -13156,6 +13573,7 @@ const catalog = createCatalog<Messages>({
       "imageEditorInpaintCommitFailed": "Failed to save inpainted image",
       "nodeCropName": "{name} Crop",
       "nodeAnnotateName": "{name} Annotate",
+      "nodeAngleName": "{name} Angle",
       "nodeInpaintName": "{name} Inpaint",
       "errUnsupportedDerivationOperation": "Unsupported image editing operation",
       "errInvalidDerivationParams": "Invalid image editing parameters",
@@ -13163,24 +13581,35 @@ const catalog = createCatalog<Messages>({
       "errInpaintModelUnsupported": "Selected model does not support image inpainting",
       "errInpaintPromptTooLong": "Edit prompt exceeds the {max}-character limit",
       "errInpaintInvalidResolution": "Unsupported image inpainting resolution",
+      "errUnsupportedImageEditModel": "Selected model does not support image angle editing",
+      "errProviderIdRequired": "Provider ID is required",
+      "errModelIdRequired": "Model ID is required",
+      "errInvalidRequestBody": "Invalid request body",
       "viewerSourceInfoLabel": "Source Info",
       "viewerSourceInfoLoadFailed": "Failed to load source info",
       "viewerActionShowSourceInfo": "Show Source Info",
       "viewerActionHideSourceInfo": "Hide Source Info",
       "viewerDerivationOpImageCrop": "Image Crop",
       "viewerDerivationOpImageAnnotate": "Image Annotate",
+      "viewerDerivationOpImageAngle": "Change Viewing Angle",
       "viewerDerivationOpImageInpaint": "Image Inpaint",
       "viewerDerivationSectionOperation": "Operation",
       "viewerDerivationSectionParams": "Crop Parameters",
       "viewerDerivationSectionAnnotateParams": "Annotation Parameters",
+      "viewerDerivationSectionAngleParams": "Angle Parameters",
       "viewerDerivationSectionGenericParams": "Processing Parameters",
       "viewerDerivationSectionInpaintPrompt": "Edit Prompt",
       "viewerDerivationSectionInpaintParams": "Inpaint Parameters",
-      "viewerDerivationParamModel": "Model",
       "viewerDerivationParamInpaintRegion": "Inpaint Region",
       "viewerDerivationParamMaskCoverage": "Mask Coverage",
       "viewerDerivationParamRegion": "Crop Region",
       "viewerDerivationParamOutputSize": "Output Size",
+      "viewerDerivationParamAzimuth": "Horizontal Angle",
+      "viewerDerivationParamElevation": "Vertical Angle",
+      "viewerDerivationParamDistance": "Shot Distance",
+      "viewerDerivationParamModel": "Model",
+      "viewerDerivationParamResolution": "Resolution",
+      "viewerDerivationParamExtraPrompt": "Additional Notes",
       "viewerDerivationParamAnnotationCount": "Annotations",
       "viewerDerivationParamToolsUsed": "Tools Used",
       "viewerDerivationToolBrush": "Brush",
@@ -13205,11 +13634,14 @@ const catalog = createCatalog<Messages>({
       "libraryUsageConfirmDetachDerivation": "Detach source links and delete",
       "canvasMenuCrop": "Crop",
       "canvasMenuAnnotate": "Annotate",
+      "canvasMenuAngle": "Change Angle",
       "canvasMenuInpaint": "Inpaint",
       "canvasCropCreated": "Created cropped node \"{name}\"",
       "canvasCropReloadFailed": "Created cropped node \"{name}\", but canvas refresh failed: {reason}",
       "canvasAnnotateCreated": "Created annotated node \"{name}\"",
       "canvasAnnotateReloadFailed": "Created annotated node \"{name}\", but canvas refresh failed: {reason}",
+      "canvasAngleCreated": "Created angle node \"{name}\"",
+      "canvasAngleReloadFailed": "Created angle node \"{name}\", but canvas refresh failed: {reason}",
       "canvasInpaintCreated": "Created inpainted node \"{name}\"",
       "canvasInpaintReloadFailed": "Created inpainted node \"{name}\", but canvas refresh failed: {reason}",
       "errCanvasGroupNotFound": "Canvas group not found",
@@ -14785,6 +15217,45 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateDiscardDescription": "当前图片上有尚未保存的批注，关闭后这些批注将被丢弃",
       "imageEditorAnnotateDiscardKeep": "继续编辑",
       "imageEditorAnnotateDiscardConfirm": "放弃并关闭",
+      "imageAngleTitle": "改变视角",
+      "imageAngleClose": "关闭视角编辑器",
+      "imageAngleStageAria": "3D 视角轨道球台",
+      "imageAngleBackFacing": "背面视角",
+      "imageAngleReset": "重置视角",
+      "imageAnglePresetLabel": "快捷机位",
+      "imageAnglePresetPlaceholder": "自定义机位",
+      "imageAnglePresetFront": "正面平视",
+      "imageAnglePresetFrontLeft": "左前 3/4",
+      "imageAnglePresetFrontRight": "右前 3/4",
+      "imageAnglePresetSide": "正侧面",
+      "imageAnglePresetHigh": "高机位俯拍",
+      "imageAnglePresetLow": "低机位仰拍",
+      "imageAngleAzimuthLabel": "水平旋转",
+      "imageAngleElevationLabel": "上下俯仰",
+      "imageAngleDistanceLabel": "镜头景别",
+      "imageAngleDistanceCloseUp": "特写",
+      "imageAngleDistanceMediumClose": "近景",
+      "imageAngleDistanceOriginal": "保持原景别",
+      "imageAngleDistanceWide": "远景",
+      "imageAngleDistanceExtremeWide": "大远景",
+      "imageAngleAzimuthFront": "正面 0°",
+      "imageAngleAzimuthLeft": "左转 {degrees}°",
+      "imageAngleAzimuthRight": "右转 {degrees}°",
+      "imageAngleElevationLevel": "平视 0°",
+      "imageAngleElevationUp": "俯拍 {degrees}°",
+      "imageAngleElevationDown": "仰拍 {degrees}°",
+      "imageAngleExtraLabel": "补充说明（可选）",
+      "imageAngleExtraPlaceholder": "补充需要保留或补全的细节",
+      "imageAngleExtraTooLong": "补充说明最多 4000 个字符",
+      "imageAngleModelLabel": "生成模型",
+      "imageAngleModelLoading": "正在加载可用模型...",
+      "imageAngleModelLoadFailed": "加载可用模型失败",
+      "imageAngleModelProtected": "供应商配置处于只读保护模式，暂时无法生成新视角",
+      "imageAngleModelNone": "没有可用的视角编辑模型，请启用 MiniMax-H3-Image",
+      "imageAngleManageProviders": "管理供应商",
+      "imageAngleSubmit": "生成新视角",
+      "imageAngleCancelGenerating": "取消生成",
+      "imageAngleCommitFailed": "生成新视角失败",
       "imageEditorInpaintTitle": "局部重绘",
       "imageEditorInpaintToolGroupAria": "重绘选区工具",
       "imageEditorInpaintToolBrush": "画笔",
@@ -14814,6 +15285,7 @@ const catalog = createCatalog<Messages>({
       "imageEditorInpaintCommitFailed": "保存局部重绘图片失败",
       "nodeCropName": "{name} 裁剪",
       "nodeAnnotateName": "{name} 批注",
+      "nodeAngleName": "{name} 换视角",
       "nodeInpaintName": "{name} 局部重绘",
       "errUnsupportedDerivationOperation": "不支持的图片处理操作",
       "errInvalidDerivationParams": "图片处理参数无效",
@@ -14821,24 +15293,35 @@ const catalog = createCatalog<Messages>({
       "errInpaintModelUnsupported": "所选模型不支持局部重绘",
       "errInpaintPromptTooLong": "修改提示词超过 {max} 个字符上限",
       "errInpaintInvalidResolution": "不支持的局部重绘分辨率档位",
+      "errUnsupportedImageEditModel": "所选模型不支持改变视角",
+      "errProviderIdRequired": "缺少供应商标识",
+      "errModelIdRequired": "缺少模型标识",
+      "errInvalidRequestBody": "请求体格式无效",
       "viewerSourceInfoLabel": "来源信息",
       "viewerSourceInfoLoadFailed": "来源信息读取失败",
       "viewerActionShowSourceInfo": "显示来源信息",
       "viewerActionHideSourceInfo": "隐藏来源信息",
       "viewerDerivationOpImageCrop": "图片裁剪",
       "viewerDerivationOpImageAnnotate": "图片批注",
+      "viewerDerivationOpImageAngle": "改变观察角度",
       "viewerDerivationOpImageInpaint": "局部重绘",
       "viewerDerivationSectionOperation": "处理方式",
       "viewerDerivationSectionParams": "裁剪参数",
       "viewerDerivationSectionAnnotateParams": "批注参数",
+      "viewerDerivationSectionAngleParams": "视角参数",
       "viewerDerivationSectionGenericParams": "处理参数",
       "viewerDerivationSectionInpaintPrompt": "修改提示词",
       "viewerDerivationSectionInpaintParams": "重绘参数",
-      "viewerDerivationParamModel": "使用模型",
       "viewerDerivationParamInpaintRegion": "重绘区域",
       "viewerDerivationParamMaskCoverage": "涂抹占比",
       "viewerDerivationParamRegion": "裁剪区域",
       "viewerDerivationParamOutputSize": "输出尺寸",
+      "viewerDerivationParamAzimuth": "水平角度",
+      "viewerDerivationParamElevation": "俯仰角度",
+      "viewerDerivationParamDistance": "镜头景别",
+      "viewerDerivationParamModel": "使用模型",
+      "viewerDerivationParamResolution": "分辨率档位",
+      "viewerDerivationParamExtraPrompt": "补充说明",
       "viewerDerivationParamAnnotationCount": "批注数量",
       "viewerDerivationParamToolsUsed": "使用工具",
       "viewerDerivationToolBrush": "画笔",
@@ -14863,11 +15346,14 @@ const catalog = createCatalog<Messages>({
       "libraryUsageConfirmDetachDerivation": "解除历史来源引用并彻底删除",
       "canvasMenuCrop": "裁剪",
       "canvasMenuAnnotate": "批注",
+      "canvasMenuAngle": "改变视角",
       "canvasMenuInpaint": "局部重绘",
       "canvasCropCreated": "已创建裁剪节点「{name}」",
       "canvasCropReloadFailed": "已创建裁剪节点「{name}」，但画布刷新失败：{reason}",
       "canvasAnnotateCreated": "已创建批注节点「{name}」",
       "canvasAnnotateReloadFailed": "已创建批注节点「{name}」，但画布刷新失败：{reason}",
+      "canvasAngleCreated": "已创建视角节点「{name}」",
+      "canvasAngleReloadFailed": "已创建视角节点「{name}」，但画布刷新失败：{reason}",
       "canvasInpaintCreated": "已创建局部重绘节点「{name}」",
       "canvasInpaintReloadFailed": "已创建局部重绘节点「{name}」，但画布刷新失败：{reason}",
       "errCanvasGroupNotFound": "未找到该画布编组",

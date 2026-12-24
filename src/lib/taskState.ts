@@ -221,21 +221,32 @@ const PARAMETERIZED_TASK_ERROR_RENDERERS: Readonly<Record<string, TaskErrorRende
     messages.taskErrOmniMaxReferenceMedia(taskErrorInt(params, "max")),
 };
 
-export function taskErrorMessage(task: Pick<TaskSummary, "error_code" | "error_params">): string {
-  const code = task.error_code?.trim() ?? "";
-  if (!code) return "";
-  const messages = activeMessages();
-  const renderer = PARAMETERIZED_TASK_ERROR_RENDERERS[code];
-  if (renderer) return renderer(messages, task.error_params ?? {});
-  const suffix = code.replace(/(^|_)([a-z0-9])/g, (_match, _separator: string, character: string) =>
-    character.toUpperCase(),
+export function tryTaskErrorMessage(
+  code: string,
+  params: TaskErrorParams | undefined,
+  messages: ActiveMessages,
+): string | undefined {
+  const trimmed = code.trim();
+  if (!trimmed) return undefined;
+  const renderer = PARAMETERIZED_TASK_ERROR_RENDERERS[trimmed];
+  if (renderer) return renderer(messages, params ?? {});
+  const suffix = trimmed.replace(
+    /(^|_)([a-z0-9])/g,
+    (_match, _separator: string, character: string) => character.toUpperCase(),
   );
   const key = `taskErr${suffix}`;
   const candidate = (messages as unknown as Record<string, unknown>)[key];
   if (typeof candidate === "function") {
     return (candidate as () => string)();
   }
-  return messages.taskErrUnknown();
+  return undefined;
+}
+
+export function taskErrorMessage(task: Pick<TaskSummary, "error_code" | "error_params">): string {
+  const code = task.error_code?.trim() ?? "";
+  if (!code) return "";
+  const messages = activeMessages();
+  return tryTaskErrorMessage(code, task.error_params, messages) ?? messages.taskErrUnknown();
 }
 
 export function useTaskErrorMessage(

@@ -10,6 +10,7 @@ import {
   Paintbrush,
   Pencil,
   PencilLine,
+  Rotate3d,
   Upload,
   type IconComponent,
 } from "@/components/ui/icons";
@@ -28,6 +29,7 @@ export type RenderNodeMenuItemsOptions = {
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
+  onAngle: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   taskLocked: boolean;
   onReplace: (nodeID: string) => void;
@@ -81,6 +83,7 @@ export function renderNodeMenuItems({
   onCrop,
   onAnnotate,
   onInpaint,
+  onAngle,
   onMetadata,
   taskLocked,
   onReplace,
@@ -154,6 +157,13 @@ export function renderNodeMenuItems({
               onClick={() => runAction(true, () => onInpaint(node.id))}
             >
               {messages.canvasMenuInpaint()}
+            </MenuItem>
+            <MenuItem
+              testID="node-context-angle"
+              icon={<Rotate3d size={15} />}
+              onClick={() => runAction(true, () => onAngle(node.id))}
+            >
+              {messages.canvasMenuAngle()}
             </MenuItem>
           </>
         ) : null}

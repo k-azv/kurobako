@@ -15,6 +15,8 @@
 //   - 文本流式覆写撤销由启动装配调用 AttachTextOverwriteCoordinator 注入 undo 服务；Close 在任务退出后关闭并排空 textStream hub
 //
 // 公开业务入口集中在 Service（供应商 CRUD 与草稿级连通性探测、预设远端目录发现、模型目录与动态选项、
+// 同步图像视角模型查询 ListImageEditModels 与执行 ExecuteImageAngle、
+// 同步图像局部重绘模型查询 ListImageInpaintModels 与执行 ExecuteImageInpaint、
 // 任务提交/查询/撤回/取消/刷新/放弃、逐候选控制 WithdrawCandidate/CancelCandidate/RefreshCandidate/AbandonCandidate、
 // 原地失败重试 RetryFailedCandidates/RetryCandidate 与引擎 Start/Close/PauseForQuit/ResumeFromQuit）；跨模块克隆、删除与迁移入口包括
 // HasNonTerminalProjectTasks、DeleteProjectStatements、DeleteNodeVersionStatements、
@@ -31,4 +33,5 @@
 //   - 文本流式成功仅在正文非空且非 content_filter 时覆写原正文；length 仍成功并持久化 finish_reason，空输出/异常 EOF/错误保留原正文；既有非空正文覆写经 TextOverwriteUndoCoordinator 在 Level 0 锁内登记单条 text_body 撤销
 //   - 文本模型公开入口为 TextModelConfig、TextModelView、TextModelResolution、ResolveTextModel、ListTextModelReferences 与 SyncTextModelBaselines；TextModelConfig 中 same_as 与 baseline 必须成对出现，SyncTextModelBaselines 仅对目录来源为 online 的精确命中条目刷新 baseline，任务提交瞬间冻结 reasoning_model_id（取非空 same_as，否则回退 model_id）
 //   - 出站 HTTP 凭据作用域由 platform.WrapCredentialScopedClient 守卫，第三方 CDN 首跳与跨源重定向均剥离凭据
+//   - 同步图像视角（CompileImageAnglePrompt/ExecuteImageAngle）与局部重绘（ExecuteImageInpaint）仅直调 protocol/minimax/image 并复用凭据隔离下载与 TaskError 映射，不创建 generation_tasks、不获取节点任务锁；ListImageEditModels 与 ListImageInpaintModels 在只读保护态返回 ProtectedMode 与空列表而不抛错
 package generation

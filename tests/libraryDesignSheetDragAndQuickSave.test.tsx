@@ -341,6 +341,7 @@ describe("Multi-selection quick save and DesignSheetEditorDialog", () => {
         onCrop={noop}
         onAnnotate={noop}
         onInpaint={noop}
+        onAngle={noop}
         onMetadata={noop}
         onReplace={noop}
         onExport={noop}

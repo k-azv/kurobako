@@ -11,6 +11,7 @@ import type {
 import type { NodeKind } from "@/components/nodeKinds";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
 import type { ImageAnnotateCommitPayload } from "@/lib/imageAnnotate";
+import type { ImageAngleCommitPayload } from "@/lib/imageAngle";
 import type { ImageCropCommitPayload } from "@/lib/imageCrop";
 import type { ImageInpaintCommitPayload } from "@/lib/imageInpaint";
 import type {
@@ -142,7 +143,7 @@ interface DerivedImageEditSource {
   media: MediaPreview;
 }
 
-export type DerivedImageEditMode = "crop" | "annotate" | "inpaint";
+export type DerivedImageEditMode = "crop" | "annotate" | "inpaint" | "angle";
 
 export type DerivedImageEditTarget = DerivedImageEditSource & {
   mode: DerivedImageEditMode;
@@ -153,6 +154,7 @@ export type DerivedImageCommit = DerivedImageEditSource &
     | { mode: "crop"; payload: ImageCropCommitPayload }
     | { mode: "annotate"; payload: ImageAnnotateCommitPayload }
     | { mode: "inpaint"; payload: ImageInpaintCommitPayload }
+    | { mode: "angle"; payload: ImageAngleCommitPayload; signal: AbortSignal }
   );
 
 export function canEditDerivedImageSource(input: {

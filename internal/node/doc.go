@@ -12,6 +12,6 @@
 //
 // 公开业务入口集中在 Service（节点生命周期与命名、内容填充与媒体导入、节点生成配置读取/补丁提交/提示词编辑会话提交/编辑规划/校验、
 // 设定卡读取器注入 AttachDesignSheets 与原子挂载 AddConfigDesignSheetReference、
-// 节点引用维护、版本选择/配置回填/按归档版本拉出独立节点准备 PrepareNodeFromVersionStatements、衍生图片节点准备 PrepareDerivedImageNodeStatements、带入边新节点准备 PrepareNewNodeWithReferencesStatements、画布选区拷贝准备 PrepareCopiedNodesStatements、任务提交、删除快照与撤销恢复、项目克隆准备 PrepareProjectClone），
+// 节点引用维护、版本选择/配置回填/按归档版本拉出独立节点准备 PrepareNodeFromVersionStatements、只读源节点与源素材复核 VerifyDerivedImageSource、衍生图片节点准备 PrepareDerivedImageNodeStatements（image_crop/image_annotate/image_inpaint/image_angle）、带入边新节点准备 PrepareNewNodeWithReferencesStatements、画布选区拷贝准备 PrepareCopiedNodesStatements、任务提交、删除快照与撤销恢复、项目克隆准备 PrepareProjectClone），
 // 数据库迁移由 Migrations 提供
 package node

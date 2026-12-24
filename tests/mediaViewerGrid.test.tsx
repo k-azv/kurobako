@@ -562,7 +562,6 @@ describe("MediaViewer grid comparison view", () => {
       onRetryVersionConfig: async () => ({ status: "applied" as const, message: "" }),
       onRetryVersionCanvasReload: async () => ({ status: "applied" as const, message: "" }),
     };
-
     try {
       const view = await render(
         <MediaViewer
@@ -587,10 +586,10 @@ describe("MediaViewer grid comparison view", () => {
       );
       await waitFor(() => Boolean(view.queryTestID("viewer-grid-toggle")), "toggle ready");
       await click(view.byTestID("viewer-grid-toggle"));
-      // 网格视图隐藏裁剪与批注入口，双击卡片回到单图视图后恢复入口
+      // 网格视图隐藏裁剪、批注与改变视角入口，双击卡片回到单图视图后恢复入口
       expect(view.queryTestID("viewer-crop-button")).toBeNull();
       expect(view.queryTestID("viewer-annotate-button")).toBeNull();
-
+      expect(view.queryTestID("viewer-angle-button")).toBeNull();
       // 单击 V2 更新底栏元数据与操作
       await click(view.byTestID("viewer-grid-tile-v2"));
       expect(view.byTestID("viewer-version-status").textContent).toContain("V2 / 共 4 版");
@@ -629,10 +628,11 @@ describe("MediaViewer grid comparison view", () => {
       expect(view.byTestID("viewer-version-status").textContent).toContain("V3 / 共 4 版");
       expect(view.queryTestID("viewer-crop-button")).not.toBeNull();
       expect(view.queryTestID("viewer-annotate-button")).not.toBeNull();
+      expect(view.queryTestID("viewer-angle-button")).not.toBeNull();
       await click(view.byTestID("viewer-crop-button"));
       await click(view.byTestID("viewer-annotate-button"));
-      expect(onEditImage).toHaveBeenCalledTimes(2);
-
+      await click(view.byTestID("viewer-angle-button"));
+      expect(onEditImage).toHaveBeenCalledTimes(3);
       // 任务锁定态：禁用网格内「选用此版本」，仍允许「拉出为独立节点」
       await cleanupDom();
       const lockedView = await render(

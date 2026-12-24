@@ -14,8 +14,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
-import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { isTextEntryTarget } from "@/lib/uiTargets";
+import { useCorsStageImage } from "./useCorsStageImage";
 import {
   computeViewportGeometry,
   createActualSizeViewportState,
@@ -77,18 +77,6 @@ export interface ImageEditorShellProps {
   renderToolbarControls?: (context: ImageEditorToolbarContext) => ReactNode;
   footerActions?: ReactNode;
 }
-
-type LoadState =
-  | { readonly status: "idle" }
-  | { readonly status: "loading" }
-  | {
-      readonly status: "ready";
-      readonly objectURL: string;
-      readonly image: HTMLImageElement;
-      readonly naturalWidth: number;
-      readonly naturalHeight: number;
-    }
-  | { readonly status: "error" };
 
 interface ActivePan {
   readonly pointerId: number;
@@ -155,8 +143,11 @@ export function ImageEditorShell({
     setStageNode(node);
   }, []);
   const [stageSize, setStageSize] = useState<ImageEditorSize>({ width: 0, height: 0 });
-  const [loadState, setLoadState] = useState<LoadState>({ status: "idle" });
-  const [retryToken, setRetryToken] = useState(0);
+  const { state: loadState, retry } = useCorsStageImage({
+    open,
+    sourceURL,
+    onLoaded: onImageLoaded,
+  });
   const [viewportState, setViewportState] = useState<ImageEditorViewportState>({
     zoom: 1,
     panX: 0,
@@ -168,9 +159,6 @@ export function ImageEditorShell({
   const activePanRef = useRef<ActivePan | null>(null);
   activePanRef.current = activePan;
   const isPanning = activePan !== null;
-
-  const onImageLoadedRef = useRef(onImageLoaded);
-  onImageLoadedRef.current = onImageLoaded;
 
   const imageSize = useMemo<ImageEditorSize>(
     () =>
@@ -192,88 +180,11 @@ export function ImageEditorShell({
   const imageSizeRef = useRef(imageSize);
   imageSizeRef.current = imageSize;
 
-  // 每次打开、切换源图或点击重试均重新登记媒体 Origin 后再发起 CORS fetch，防止强缓存污染 canvas 读取
   useEffect(() => {
-    if (!open || !sourceURL) {
-      setLoadState({ status: "idle" });
-      return undefined;
+    if (open && sourceURL) {
+      setIsFitted(true);
     }
-
-    let cancelled = false;
-    let objectURL: string | null = null;
-    let decodedImage: HTMLImageElement | null = null;
-    const controller = new AbortController();
-
-    setLoadState({ status: "loading" });
-    setIsFitted(true);
-
-    const load = async () => {
-      try {
-        await ensureMediaOrigin();
-        if (cancelled) return;
-
-        const response = await fetch(sourceURL, {
-          mode: "cors",
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        const blob = await response.blob();
-        if (cancelled) return;
-        if (blob.size === 0) {
-          throw new Error("Empty image blob");
-        }
-
-        objectURL = URL.createObjectURL(blob);
-        const img = new Image();
-        decodedImage = img;
-        await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve();
-          img.onerror = () => reject(new Error("Image decode failed"));
-          img.src = objectURL as string;
-        });
-        if (cancelled) return;
-        if (img.naturalWidth < 1 || img.naturalHeight < 1) {
-          throw new Error("Invalid image dimensions");
-        }
-
-        setLoadState({
-          status: "ready",
-          objectURL,
-          image: img,
-          naturalWidth: img.naturalWidth,
-          naturalHeight: img.naturalHeight,
-        });
-        onImageLoadedRef.current?.({
-          naturalWidth: img.naturalWidth,
-          naturalHeight: img.naturalHeight,
-        });
-      } catch {
-        if (objectURL) {
-          URL.revokeObjectURL(objectURL);
-          objectURL = null;
-        }
-        if (cancelled) return;
-        setLoadState({ status: "error" });
-      }
-    };
-
-    void load();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      if (decodedImage) {
-        decodedImage.onload = null;
-        decodedImage.onerror = null;
-        decodedImage.src = "";
-      }
-      if (objectURL) {
-        URL.revokeObjectURL(objectURL);
-      }
-    };
-  }, [open, sourceURL, retryToken]);
+  }, [open, sourceURL]);
 
   useEffect(() => {
     if (!stageNode) return undefined;
@@ -642,7 +553,10 @@ export function ImageEditorShell({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => setRetryToken((current) => current + 1)}
+                onClick={() => {
+                  setIsFitted(true);
+                  retry();
+                }}
               >
                 <RotateCcw size={13} aria-hidden="true" />
                 <span>{messages.imageEditorRetry()}</span>

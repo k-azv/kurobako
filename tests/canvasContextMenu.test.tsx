@@ -59,6 +59,7 @@ const baseProps = {
   onCrop: noop,
   onAnnotate: noop,
   onInpaint: noop,
+  onAngle: noop,
   onMetadata: noop,
   onReplace: noop,
   onExport: noop,
@@ -158,12 +159,18 @@ describe("canvas selection and context menus", () => {
     const getTextBody = (id: string) => bodies.get(id);
 
     expect(selectionHasExportableNode([], nodes, getTextBody)).toBe(false);
-    expect(selectionHasExportableNode(["img-no-asset", "img-empty"], nodes, getTextBody)).toBe(false);
-    expect(selectionHasExportableNode(["txt-known-blank", "txt-offscreen-empty"], nodes, getTextBody)).toBe(false);
+    expect(selectionHasExportableNode(["img-no-asset", "img-empty"], nodes, getTextBody)).toBe(
+      false,
+    );
+    expect(
+      selectionHasExportableNode(["txt-known-blank", "txt-offscreen-empty"], nodes, getTextBody),
+    ).toBe(false);
     expect(selectionHasExportableNode(["img-ready"], nodes, getTextBody)).toBe(true);
     expect(selectionHasExportableNode(["txt-known-ok"], nodes, getTextBody)).toBe(true);
     expect(selectionHasExportableNode(["txt-offscreen-ok"], nodes, getTextBody)).toBe(true);
-    expect(selectionHasExportableNode(["txt-known-blank", "img-ready"], nodes, getTextBody)).toBe(true);
+    expect(selectionHasExportableNode(["txt-known-blank", "img-ready"], nodes, getTextBody)).toBe(
+      true,
+    );
   });
 
   test("renders selection copy and export above separator and delete, staying enabled under task lock and disabling copy for edge-only selection", async () => {
@@ -280,6 +287,75 @@ describe("canvas selection and context menus", () => {
     expect(pastePoints).toEqual([{ x: 320, y: 240 }]);
   });
 
+  test("places image edit actions including change angle for ready image nodes even when task locked, and hides them for empty or non-image nodes", async () => {
+    const angleTargets: string[] = [];
+    const readyImage = makeCanvasNode({
+      node: makeNode({
+        id: "node-a",
+        type: "image",
+        name: "雨夜街道",
+        current_asset_id: "asset-angle-source",
+        media: makeMediaPreview({
+          name: "镜头.png",
+          media_url: "/media/镜头.png",
+          has_metadata: true,
+        }),
+      }),
+    });
+    const view = await renderMenu({
+      menu: nodeMenu(true),
+      record: readyImage,
+      onAngle: (nodeID) => angleTargets.push(nodeID),
+    });
+    expect(menuSeq("node-context-menu")).toEqual([
+      "node-context-preview",
+      "node-context-crop",
+      "node-context-annotate",
+      "node-context-inpaint",
+      "node-context-angle",
+      "node-context-metadata",
+      "separator",
+      "node-context-copy",
+      "node-context-rename",
+      "node-context-replace",
+      "separator",
+      "node-context-save-prompt",
+      "node-context-save-library",
+      "node-context-export",
+      "separator",
+      "node-context-delete",
+    ]);
+    expect(view.byTestID("node-context-angle").textContent).toContain("改变视角");
+    expect(view.byTestID("node-context-angle").hasAttribute("data-disabled")).toBe(false);
+    await click(view.byTestID("node-context-angle"));
+    expect(angleTargets).toEqual(["node-a"]);
+    await view.unmount();
+
+    for (const record of [
+      makeCanvasNode({ node: makeNode({ id: "node-a", type: "image", name: "空图片" }) }),
+      makeCanvasNode({
+        node: makeNode({ id: "node-a", type: "text", name: "剧本", text_body: "正文" }),
+      }),
+      makeCanvasNode({
+        node: makeNode({
+          id: "node-a",
+          type: "video",
+          name: "视频",
+          current_asset_id: "asset-video",
+          media: makeMediaPreview({
+            name: "clip.mp4",
+            media_url: "/media/clip.mp4",
+            mime_type: "video/mp4",
+          }),
+        }),
+      }),
+    ]) {
+      const other = await renderMenu({ menu: nodeMenu(false), record });
+      expect(other.queryTestID("node-context-angle")).toBeNull();
+      await other.unmount();
+    }
+  });
+
   test.each<[string, string, CanvasNode | undefined, string]>([
     [
       "media node with metadata",
@@ -344,13 +420,43 @@ describe("canvas selection and context menus", () => {
     canvasEl.appendChild(nodeEl);
 
     let opened: CanvasMenu | null = null;
-    const flowNode = { id: specialID, type: "image", position: { x: 0, y: 0 }, selected: true, data: { name: "特殊节点", currentAssetID: "", media: null, layoutWidth: 224, layoutHeight: 126, revision: 0, versionCount: 0, selectedVersionID: "" } } as CanvasFlowNode;
+    const flowNode = {
+      id: specialID,
+      type: "image",
+      position: { x: 0, y: 0 },
+      selected: true,
+      data: {
+        name: "特殊节点",
+        currentAssetID: "",
+        media: null,
+        layoutWidth: 224,
+        layoutHeight: 126,
+        revision: 0,
+        versionCount: 0,
+        selectedVersionID: "",
+      },
+    } as CanvasFlowNode;
     const keyboard = createCanvasKeyboardMenu({
       canvas: { current: canvasEl },
       edges: [],
-      taskViewRef: { current: { tasksByID: new Map(), activeTaskByNode: new Map(), latestTaskByNode: new Map(), nodeDisplayTaskByNode: new Map(), lockedNodeIDs: new Set(), nonTerminalCount: 0, unhandledFailedCount: 0, pinnedTasks: [], recentCompletedTasks: [], clearableCompletedIDs: [] } },
+      taskViewRef: {
+        current: {
+          tasksByID: new Map(),
+          activeTaskByNode: new Map(),
+          latestTaskByNode: new Map(),
+          nodeDisplayTaskByNode: new Map(),
+          lockedNodeIDs: new Set(),
+          nonTerminalCount: 0,
+          unhandledFailedCount: 0,
+          pinnedTasks: [],
+          recentCompletedTasks: [],
+          clearableCompletedIDs: [],
+        },
+      },
       nodesRef: { current: [flowNode] },
-      setMenu: (value) => { opened = typeof value === "function" ? value(opened) : value; },
+      setMenu: (value) => {
+        opened = typeof value === "function" ? value(opened) : value;
+      },
       isEdgeInteractive: () => true,
       getTextBody: () => undefined,
     });
@@ -358,7 +464,18 @@ describe("canvas selection and context menus", () => {
     expect(keyboard.nodeElement(specialID)).toBe(nodeEl);
     let prevented = false;
     let stopped = false;
-    const handled = keyboard.openContextMenuFromKeyboard({ key: "F10", shiftKey: true, target: mainCard, currentTarget: canvasEl, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; } } as unknown as ReactKeyboardEvent<HTMLDivElement>);
+    const handled = keyboard.openContextMenuFromKeyboard({
+      key: "F10",
+      shiftKey: true,
+      target: mainCard,
+      currentTarget: canvasEl,
+      preventDefault: () => {
+        prevented = true;
+      },
+      stopPropagation: () => {
+        stopped = true;
+      },
+    } as unknown as ReactKeyboardEvent<HTMLDivElement>);
     expect(handled && prevented && stopped).toBe(true);
     expect(opened).toMatchObject({ kind: "node", nodeID: specialID, returnFocus: mainCard });
   });
@@ -421,7 +538,9 @@ describe("canvas selection and context menus", () => {
         },
       },
       nodesRef: { current: nodes },
-      setMenu: (value) => { opened = typeof value === "function" ? value(opened) : value; },
+      setMenu: (value) => {
+        opened = typeof value === "function" ? value(opened) : value;
+      },
       isEdgeInteractive: () => true,
       getTextBody: (id) => bodies.get(id),
     });
@@ -484,6 +603,7 @@ describe("canvas selection and context menus", () => {
       "node-context-crop",
       "node-context-annotate",
       "node-context-inpaint",
+      "node-context-angle",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -496,6 +616,8 @@ describe("canvas selection and context menus", () => {
       "separator",
       "node-context-delete",
     ]);
+    expect(aiView.byTestID("node-context-angle").textContent).toContain("改变视角");
+    expect(aiView.byTestID("node-context-angle").hasAttribute("data-disabled")).toBe(false);
     expect(aiView.byTestID("node-context-metadata").textContent).toContain("生成信息");
     expect(aiView.byTestID("node-context-crop").textContent).toContain("裁剪");
     expect(aiView.byTestID("node-context-crop").hasAttribute("data-disabled")).toBe(false);
@@ -535,6 +657,7 @@ describe("canvas selection and context menus", () => {
       "node-context-crop",
       "node-context-annotate",
       "node-context-inpaint",
+      "node-context-angle",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -565,6 +688,7 @@ describe("canvas selection and context menus", () => {
       expect(ineligibleView.queryTestID("node-context-crop")).toBeNull();
       expect(ineligibleView.queryTestID("node-context-annotate")).toBeNull();
       expect(ineligibleView.queryTestID("node-context-inpaint")).toBeNull();
+      expect(ineligibleView.queryTestID("node-context-angle")).toBeNull();
       await ineligibleView.unmount();
     }
   });

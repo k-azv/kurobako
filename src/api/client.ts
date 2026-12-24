@@ -1,4 +1,5 @@
 import type { ImageAnnotateParams } from "@/lib/imageAnnotate";
+import type { ImageAngleParams } from "@/lib/imageAngle";
 import type { ImageCropParams } from "@/lib/imageCrop";
 import type { ImageInpaintParams, ImageInpaintResolution } from "@/lib/imageInpaint";
 import { encodeAppError } from "@/lib/errorMessages";
@@ -124,6 +125,45 @@ export async function uploadDerivedImageNode(
     input.file,
     input.fileName,
   );
+}
+
+export interface CreateImageAngleNodeInput {
+  projectID: string;
+  sourceNodeID: string;
+  sourceAssetID: string;
+  providerID: string;
+  modelID: string;
+  params: ImageAngleParams;
+  positionX: number;
+  positionY: number;
+}
+
+export async function createImageAngleNode(
+  input: CreateImageAngleNodeInput,
+  signal: AbortSignal,
+): Promise<CreateDerivedImageNodeResult> {
+  const url = new URL(await Assets.imageUploadURL(window.location.origin));
+  url.pathname = "/upload/image-angle-node";
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      project_id: input.projectID,
+      source_node_id: input.sourceNodeID,
+      source_asset_id: input.sourceAssetID,
+      provider_id: input.providerID,
+      model_id: input.modelID,
+      azimuth: input.params.azimuth,
+      elevation: input.params.elevation,
+      distance: input.params.distance,
+      extra_prompt: input.params.extra_prompt,
+      x: input.positionX,
+      y: input.positionY,
+    }),
+    signal,
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return (await response.json()) as CreateDerivedImageNodeResult;
 }
 
 export async function generateImageInpaint(input: ImageInpaintGenerateInput): Promise<Blob> {

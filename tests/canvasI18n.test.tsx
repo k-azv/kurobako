@@ -52,31 +52,54 @@ function mediaNode(hasMetadata: boolean): CanvasNode {
       type: "image",
       name: "雨夜街道",
       name_is_auto: false,
-      media: makeMediaPreview({ name: "镜头.png", media_url: "/media/镜头.png", has_metadata: hasMetadata }),
+      media: makeMediaPreview({
+        name: "镜头.png",
+        media_url: "/media/镜头.png",
+        has_metadata: hasMetadata,
+      }),
     }),
   });
 }
 
 const menuProps = {
-  onClose: noop, onAdd: noop, onImportLocal: noop, onFitView: noop, onPreview: noop, onCrop: noop, onAnnotate: noop, onInpaint: noop,
-  onMetadata: noop, onReplace: noop, onExport: noop, onSaveLibrary: noop, onSavePrompt: noop,
-  onEditText: noop, onRename: noop, onCopyNodes: noop, onPasteAtPoint: noop, onDeleteNodes: noop, onDeleteSelection: noop, onExportSelection: noop, onDisconnect: noop,
+  onClose: noop,
+  onAdd: noop,
+  onImportLocal: noop,
+  onFitView: noop,
+  onPreview: noop,
+  onCrop: noop,
+  onAnnotate: noop,
+  onInpaint: noop,
+  onAngle: noop,
+  onMetadata: noop,
+  onReplace: noop,
+  onExport: noop,
+  onSaveLibrary: noop,
+  onSavePrompt: noop,
+  onEditText: noop,
+  onRename: noop,
+  onCopyNodes: noop,
+  onPasteAtPoint: noop,
+  onDeleteNodes: noop,
+  onDeleteSelection: noop,
+  onExportSelection: noop,
+  onDisconnect: noop,
 };
 
 const anchor = menuPointAnchor(12, 18);
-const nodeData = (name: string, media?: MediaPreview) => ({ name, media, versionCount: 1, selectedVersionID: "v1" });
+const nodeData = (name: string, media?: MediaPreview) => ({
+  name,
+  media,
+  versionCount: 1,
+  selectedVersionID: "v1",
+});
 
 describe("canvas chrome bilingual rendering", () => {
   test("toolbar, onboarding guide, and view controls follow runtime locale switches", async () => {
     setLocaleForTest("en");
     const toolbar = await render(
       <TooltipProvider>
-        <CanvasToolbar
-          onAdd={noop}
-          onImport={noop}
-          onOpenLibrary={noop}
-          onOpenBatchExport={noop}
-        />
+        <CanvasToolbar onAdd={noop} onImport={noop} onOpenLibrary={noop} onOpenBatchExport={noop} />
       </TooltipProvider>,
     );
     expectAttr(toolbar.byTestID("toolbar-add"), "aria-label", "Add Node");
@@ -114,7 +137,11 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(controls.byTestID("zoom-out"), "aria-label", "Zoom out");
     expectAttr(controls.byTestID("zoom-level"), "aria-label", "Reset to 100%");
     expectAttr(controls.byTestID("zoom-fit"), "aria-label", "Fit view");
-    expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "Search nodes and groups (Ctrl+F)");
+    expectAttr(
+      controls.byTestID("canvas-search-trigger"),
+      "aria-label",
+      "Search nodes and groups (Ctrl+F)",
+    );
     expectAttr(
       controls.byTestID("canvas-connection-visibility-trigger"),
       "aria-label",
@@ -127,18 +154,9 @@ describe("canvas chrome bilingual rendering", () => {
       () => Boolean(controls.queryTestID("canvas-connection-visibility-menu")),
       "standalone connection visibility menu",
     );
-    expectText(
-      controls.byTestID("canvas-connection-visibility-all"),
-      "Show all",
-    );
-    expectText(
-      controls.byTestID("canvas-connection-visibility-focused"),
-      "Current node only",
-    );
-    expectText(
-      controls.byTestID("canvas-connection-visibility-hidden"),
-      "Hide all",
-    );
+    expectText(controls.byTestID("canvas-connection-visibility-all"), "Show all");
+    expectText(controls.byTestID("canvas-connection-visibility-focused"), "Current node only");
+    expectText(controls.byTestID("canvas-connection-visibility-hidden"), "Hide all");
     expectAttr(controls.byTestID("canvas-connection-visibility-all"), "aria-checked", "true");
     await switchLocale("zh-Hans");
     expectAttr(controls.byTestID("canvas-tool-select"), "aria-label", "选择工具 (V)");
@@ -185,7 +203,11 @@ describe("canvas chrome bilingual rendering", () => {
         <CanvasSearchBar />
       </CanvasSearchContext>,
     );
-    expectAttr(search.byTestID("canvas-search-bar"), "aria-label", "Search canvas nodes and groups");
+    expectAttr(
+      search.byTestID("canvas-search-bar"),
+      "aria-label",
+      "Search canvas nodes and groups",
+    );
     expectAttr(search.byTestID("canvas-search-input"), "aria-label", "Search node and group names");
     expectAttr(search.byTestID("canvas-search-input"), "placeholder", "Search nodes or groups");
     expectAttr(search.byTestID("canvas-search-close"), "aria-label", "Close search");
@@ -226,10 +248,28 @@ describe("canvas chrome bilingual rendering", () => {
 
   test("context menu items and selection delete labels switch languages while open", async () => {
     setLocaleForTest("en");
-    expect(selectionMenuDeleteLabel({ nodeIDs: ["a", "b"], edges: [{ id: "e", source: "c", target: "d" }] })).toBe("Delete 2 nodes and 1 link");
+    expect(
+      selectionMenuDeleteLabel({
+        nodeIDs: ["a", "b"],
+        edges: [{ id: "e", source: "c", target: "d" }],
+      }),
+    ).toBe("Delete 2 nodes and 1 link");
     expect(selectionMenuDeleteLabel({ nodeIDs: ["a"], edges: [] })).toBe("Delete 1 node");
-    expect(selectionMenuDeleteLabel({ nodeIDs: [], edges: [{ id: "e1", source: "c", target: "d" }, { id: "e2", source: "e", target: "f" }] })).toBe("Delete 2 links");
-    const paneView = await render(<CanvasContextMenu {...menuProps} menu={{ kind: "pane", anchor, returnFocus: null, clientX: 12, clientY: 18 }} />);
+    expect(
+      selectionMenuDeleteLabel({
+        nodeIDs: [],
+        edges: [
+          { id: "e1", source: "c", target: "d" },
+          { id: "e2", source: "e", target: "f" },
+        ],
+      }),
+    ).toBe("Delete 2 links");
+    const paneView = await render(
+      <CanvasContextMenu
+        {...menuProps}
+        menu={{ kind: "pane", anchor, returnFocus: null, clientX: 12, clientY: 18 }}
+      />,
+    );
     await flushMicrotasks(2);
     expectAttr(paneView.byTestID("canvas-context-menu"), "aria-label", "Canvas menu");
     expectText(paneView.byTestID("context-add-text"), "Text");
@@ -241,14 +281,49 @@ describe("canvas chrome bilingual rendering", () => {
     expectText(paneView.byTestID("context-paste"), "粘贴");
     expectText(paneView.byTestID("context-fit-view"), "适应画布");
     await paneView.unmount();
-    const nodeView = await render(<CanvasContextMenu {...menuProps} record={mediaNode(true)} menu={{ kind: "node", anchor, returnFocus: null, nodeID: "node-a", selectedIDs: ["node-a"], taskLocked: false }} />);
+    const nodeView = await render(
+      <CanvasContextMenu
+        {...menuProps}
+        record={mediaNode(true)}
+        menu={{
+          kind: "node",
+          anchor,
+          returnFocus: null,
+          nodeID: "node-a",
+          selectedIDs: ["node-a"],
+          taskLocked: false,
+        }}
+      />,
+    );
     await flushMicrotasks(2);
     await switchLocale("en");
-    for (const [id, label] of [["node-context-preview", "Preview"], ["node-context-metadata", "Generation Info"], ["node-context-copy", "Copy"], ["node-context-replace", "Replace Local Media"], ["node-context-save-prompt", "Save Prompt"], ["node-context-save-library", "Save to Library"], ["node-context-export", "Save As"], ["node-context-delete", "Delete Node"]] as const) {
+    for (const [id, label] of [
+      ["node-context-preview", "Preview"],
+      ["node-context-metadata", "Generation Info"],
+      ["node-context-copy", "Copy"],
+      ["node-context-replace", "Replace Local Media"],
+      ["node-context-save-prompt", "Save Prompt"],
+      ["node-context-save-library", "Save to Library"],
+      ["node-context-export", "Save As"],
+      ["node-context-delete", "Delete Node"],
+    ] as const) {
       expectText(nodeView.byTestID(id), label);
     }
     await nodeView.unmount();
-    const selectionView = await render(<CanvasContextMenu {...menuProps} menu={{ kind: "selection", anchor, returnFocus: null, nodeIDs: ["a", "b"], edges: [{ id: "e", source: "c", target: "d" }], taskLocked: false, canExport: true }} />);
+    const selectionView = await render(
+      <CanvasContextMenu
+        {...menuProps}
+        menu={{
+          kind: "selection",
+          anchor,
+          returnFocus: null,
+          nodeIDs: ["a", "b"],
+          edges: [{ id: "e", source: "c", target: "d" }],
+          taskLocked: false,
+          canExport: true,
+        }}
+      />,
+    );
     await flushMicrotasks(2);
     expectText(selectionView.byTestID("selection-context-copy"), "Copy");
     expectText(selectionView.byTestID("selection-context-export"), "Export Selected Outputs...");
@@ -258,7 +333,12 @@ describe("canvas chrome bilingual rendering", () => {
     expectText(selectionView.byTestID("selection-context-export"), "导出选中成果…");
     expectText(selectionView.byTestID("selection-context-delete"), "删除 2 个节点、1 条连线");
     await selectionView.unmount();
-    const edgeView = await render(<CanvasContextMenu {...menuProps} menu={{ kind: "edge", anchor, returnFocus: null, edgeID: "e", source: "a", target: "b" }} />);
+    const edgeView = await render(
+      <CanvasContextMenu
+        {...menuProps}
+        menu={{ kind: "edge", anchor, returnFocus: null, edgeID: "e", source: "a", target: "b" }}
+      />,
+    );
     await flushMicrotasks(2);
     await switchLocale("en");
     expectText(edgeView.byTestID("edge-context-disconnect"), "Disconnect Link");
@@ -272,9 +352,36 @@ describe("canvas chrome bilingual rendering", () => {
       <TooltipProvider>
         <ReactFlowProvider>
           <ImageNode id="image-empty" data={nodeData("Image 1")} />
-          <ImageNode id="image-media" data={nodeData("Image 2", makeMediaPreview({ name: "", width: 160, height: 90 }))} />
-          <VideoNode id="video-1" data={nodeData("Video 1", makeMediaPreview({ name: "clip.mp4", mime_type: "video/mp4", media_url: "/clip.mp4", width: 640, height: 360, duration_ms: 8000 }))} />
-          <AudioNode id="audio-1" data={nodeData("Audio 1", makeMediaPreview({ name: "", mime_type: "audio/mpeg", media_url: "/voice.mp3", duration_ms: 5000 }))} />
+          <ImageNode
+            id="image-media"
+            data={nodeData("Image 2", makeMediaPreview({ name: "", width: 160, height: 90 }))}
+          />
+          <VideoNode
+            id="video-1"
+            data={nodeData(
+              "Video 1",
+              makeMediaPreview({
+                name: "clip.mp4",
+                mime_type: "video/mp4",
+                media_url: "/clip.mp4",
+                width: 640,
+                height: 360,
+                duration_ms: 8000,
+              }),
+            )}
+          />
+          <AudioNode
+            id="audio-1"
+            data={nodeData(
+              "Audio 1",
+              makeMediaPreview({
+                name: "",
+                mime_type: "audio/mpeg",
+                media_url: "/voice.mp3",
+                duration_ms: 5000,
+              }),
+            )}
+          />
         </ReactFlowProvider>
       </TooltipProvider>,
     );
@@ -292,7 +399,13 @@ describe("canvas chrome bilingual rendering", () => {
       Object.defineProperty(video, "paused", { configurable: true, value: false });
       video.dispatchEvent(new Event("play"));
     });
-    await waitFor(() => Array.from(view.container.querySelectorAll<HTMLElement>('input[type="range"]')).some((slider) => slider.getAttribute("aria-label") === "Video progress"), "video scrubber label");
+    await waitFor(
+      () =>
+        Array.from(view.container.querySelectorAll<HTMLElement>('input[type="range"]')).some(
+          (slider) => slider.getAttribute("aria-label") === "Video progress",
+        ),
+      "video scrubber label",
+    );
     await switchLocale("zh-Hans");
     expect(view.container.querySelector('[aria-label="导入图片"]')).not.toBeNull();
     expectText(view.container, "图片预览", "音频内容");
@@ -301,6 +414,9 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(videoPlay, "aria-label", "暂停视频");
     expectAttr(audioPlay, "aria-label", "播放音频");
     expect(view.container.querySelector('[aria-label="视频进度"]')).not.toBeNull();
-    expect(view.container.querySelector('[data-testid="node-name-label-floating-image-empty"]')?.textContent).toBe("Image 1");
+    expect(
+      view.container.querySelector('[data-testid="node-name-label-floating-image-empty"]')
+        ?.textContent,
+    ).toBe("Image 1");
   });
 });

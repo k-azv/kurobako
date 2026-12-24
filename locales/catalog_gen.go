@@ -23540,6 +23540,570 @@ func (msgs Messages) ImageEditorAnnotateDiscardConfirm() string {
 	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardConfirm", nil)
 }
 
+// ImageAngleTitle says "Change Angle"
+// in the language the app shows.
+//
+// Dialog title of the 3D camera angle editor.
+func ImageAngleTitle() string { return In(i18n.Locale()).ImageAngleTitle() }
+
+// ImageAngleTitle says "Change Angle"
+// in the language of msgs.
+//
+// Dialog title of the 3D camera angle editor.
+func (msgs Messages) ImageAngleTitle() string {
+	return Catalog.Format(msgs.locale, "imageAngleTitle", nil)
+}
+
+// ImageAngleClose says "Close angle editor"
+// in the language the app shows.
+//
+// Accessible label for closing the 3D camera angle editor dialog.
+func ImageAngleClose() string { return In(i18n.Locale()).ImageAngleClose() }
+
+// ImageAngleClose says "Close angle editor"
+// in the language of msgs.
+//
+// Accessible label for closing the 3D camera angle editor dialog.
+func (msgs Messages) ImageAngleClose() string {
+	return Catalog.Format(msgs.locale, "imageAngleClose", nil)
+}
+
+// ImageAngleStageAria says "3D camera orbit stage"
+// in the language the app shows.
+//
+// Accessible label for the interactive 3D orbit stage.
+func ImageAngleStageAria() string { return In(i18n.Locale()).ImageAngleStageAria() }
+
+// ImageAngleStageAria says "3D camera orbit stage"
+// in the language of msgs.
+//
+// Accessible label for the interactive 3D orbit stage.
+func (msgs Messages) ImageAngleStageAria() string {
+	return Catalog.Format(msgs.locale, "imageAngleStageAria", nil)
+}
+
+// ImageAngleBackFacing says "Back view"
+// in the language the app shows.
+//
+// Badge shown on the preview card when the selected angle faces the back of
+// the subject.
+func ImageAngleBackFacing() string { return In(i18n.Locale()).ImageAngleBackFacing() }
+
+// ImageAngleBackFacing says "Back view"
+// in the language of msgs.
+//
+// Badge shown on the preview card when the selected angle faces the back of
+// the subject.
+func (msgs Messages) ImageAngleBackFacing() string {
+	return Catalog.Format(msgs.locale, "imageAngleBackFacing", nil)
+}
+
+// ImageAngleReset says "Reset view"
+// in the language the app shows.
+//
+// Button label to restore the default front eye-level camera angle.
+func ImageAngleReset() string { return In(i18n.Locale()).ImageAngleReset() }
+
+// ImageAngleReset says "Reset view"
+// in the language of msgs.
+//
+// Button label to restore the default front eye-level camera angle.
+func (msgs Messages) ImageAngleReset() string {
+	return Catalog.Format(msgs.locale, "imageAngleReset", nil)
+}
+
+// ImageAnglePresetLabel says "Camera preset"
+// in the language the app shows.
+//
+// Accessible label for the quick camera preset selector.
+func ImageAnglePresetLabel() string { return In(i18n.Locale()).ImageAnglePresetLabel() }
+
+// ImageAnglePresetLabel says "Camera preset"
+// in the language of msgs.
+//
+// Accessible label for the quick camera preset selector.
+func (msgs Messages) ImageAnglePresetLabel() string {
+	return Catalog.Format(msgs.locale, "imageAnglePresetLabel", nil)
+}
+
+// ImageAnglePresetPlaceholder says "Custom camera"
+// in the language the app shows.
+//
+// Placeholder shown in the preset selector when the current angles do not
+// match a preset.
+func ImageAnglePresetPlaceholder() string { return In(i18n.Locale()).ImageAnglePresetPlaceholder() }
+
+// ImageAnglePresetPlaceholder says "Custom camera"
+// in the language of msgs.
+//
+// Placeholder shown in the preset selector when the current angles do not
+// match a preset.
+func (msgs Messages) ImageAnglePresetPlaceholder() string {
+	return Catalog.Format(msgs.locale, "imageAnglePresetPlaceholder", nil)
+}
+
+// ImageAnglePresetFront says "Front eye-level"
+// in the language the app shows.
+//
+// Quick camera preset label for a straight-on eye-level view.
+func ImageAnglePresetFront() string { return In(i18n.Locale()).ImageAnglePresetFront() }
+
+// ImageAnglePresetFront says "Front eye-level"
+// in the language of msgs.
+//
+// Quick camera preset label for a straight-on eye-level view.
+func (msgs Messages) ImageAnglePresetFront() string {
+	return Catalog.Format(msgs.locale, "imageAnglePresetFront", nil)
+}
+
+// ImageAnglePresetFrontLeft says "Front-left 3/4"
+// in the language the app shows.
+//
+// Quick camera preset label for a front-left three-quarter view.
+func ImageAnglePresetFrontLeft() string { return In(i18n.Locale()).ImageAnglePresetFrontLeft() }
+
+// ImageAnglePresetFrontLeft says "Front-left 3/4"
+// in the language of msgs.
+//
+// Quick camera preset label for a front-left three-quarter view.
+func (msgs Messages) ImageAnglePresetFrontLeft() string {
+	return Catalog.Format(msgs.locale, "imageAnglePresetFrontLeft", nil)
+}
+
+// ImageAnglePresetFrontRight says "Front-right 3/4"
+// in the language the app shows.
+//
+// Quick camera preset label for a front-right three-quarter view.
+func ImageAnglePresetFrontRight() string { return In(i18n.Locale()).ImageAnglePresetFrontRight() }
+
+// ImageAnglePresetFrontRight says "Front-right 3/4"
+// in the language of msgs.
+//
+// Quick camera preset label for a front-right three-quarter view.
+func (msgs Messages) ImageAnglePresetFrontRight() string {
+	return Catalog.Format(msgs.locale, "imageAnglePresetFrontRight", nil)
+}
+
+// ImageAnglePresetSide says "Side profile"
+// in the language the app shows.
+//
+// Quick camera preset label for a side profile view.
+func ImageAnglePresetSide() string { return In(i18n.Locale()).ImageAnglePresetSide() }
+
+// ImageAnglePresetSide says "Side profile"
+// in the language of msgs.
+//
+// Quick camera preset label for a side profile view.
+func (msgs Messages) ImageAnglePresetSide() string {
+	return Catalog.Format(msgs.locale, "imageAnglePresetSide", nil)
+}
+
+// ImageAnglePresetHigh says "High-angle shot"
+// in the language the app shows.
+//
+// Quick camera preset label for a high-angle wide shot.
+func ImageAnglePresetHigh() string { return In(i18n.Locale()).ImageAnglePresetHigh() }
+
+// ImageAnglePresetHigh says "High-angle shot"
+// in the language of msgs.
+//
+// Quick camera preset label for a high-angle wide shot.
+func (msgs Messages) ImageAnglePresetHigh() string {
+	return Catalog.Format(msgs.locale, "imageAnglePresetHigh", nil)
+}
+
+// ImageAnglePresetLow says "Low-angle shot"
+// in the language the app shows.
+//
+// Quick camera preset label for a low-angle close-up.
+func ImageAnglePresetLow() string { return In(i18n.Locale()).ImageAnglePresetLow() }
+
+// ImageAnglePresetLow says "Low-angle shot"
+// in the language of msgs.
+//
+// Quick camera preset label for a low-angle close-up.
+func (msgs Messages) ImageAnglePresetLow() string {
+	return Catalog.Format(msgs.locale, "imageAnglePresetLow", nil)
+}
+
+// ImageAngleAzimuthLabel says "Horizontal orbit"
+// in the language the app shows.
+//
+// Label and accessible name for the horizontal rotation control.
+func ImageAngleAzimuthLabel() string { return In(i18n.Locale()).ImageAngleAzimuthLabel() }
+
+// ImageAngleAzimuthLabel says "Horizontal orbit"
+// in the language of msgs.
+//
+// Label and accessible name for the horizontal rotation control.
+func (msgs Messages) ImageAngleAzimuthLabel() string {
+	return Catalog.Format(msgs.locale, "imageAngleAzimuthLabel", nil)
+}
+
+// ImageAngleElevationLabel says "Vertical tilt"
+// in the language the app shows.
+//
+// Label and accessible name for the vertical elevation control.
+func ImageAngleElevationLabel() string { return In(i18n.Locale()).ImageAngleElevationLabel() }
+
+// ImageAngleElevationLabel says "Vertical tilt"
+// in the language of msgs.
+//
+// Label and accessible name for the vertical elevation control.
+func (msgs Messages) ImageAngleElevationLabel() string {
+	return Catalog.Format(msgs.locale, "imageAngleElevationLabel", nil)
+}
+
+// ImageAngleDistanceLabel says "Shot distance"
+// in the language the app shows.
+//
+// Label for the discrete shot distance selector.
+func ImageAngleDistanceLabel() string { return In(i18n.Locale()).ImageAngleDistanceLabel() }
+
+// ImageAngleDistanceLabel says "Shot distance"
+// in the language of msgs.
+//
+// Label for the discrete shot distance selector.
+func (msgs Messages) ImageAngleDistanceLabel() string {
+	return Catalog.Format(msgs.locale, "imageAngleDistanceLabel", nil)
+}
+
+// ImageAngleDistanceCloseUp says "Close-up"
+// in the language the app shows.
+//
+// Shot distance option label for a close-up framing.
+func ImageAngleDistanceCloseUp() string { return In(i18n.Locale()).ImageAngleDistanceCloseUp() }
+
+// ImageAngleDistanceCloseUp says "Close-up"
+// in the language of msgs.
+//
+// Shot distance option label for a close-up framing.
+func (msgs Messages) ImageAngleDistanceCloseUp() string {
+	return Catalog.Format(msgs.locale, "imageAngleDistanceCloseUp", nil)
+}
+
+// ImageAngleDistanceMediumClose says "Medium close-up"
+// in the language the app shows.
+//
+// Shot distance option label for a medium close-up framing.
+func ImageAngleDistanceMediumClose() string { return In(i18n.Locale()).ImageAngleDistanceMediumClose() }
+
+// ImageAngleDistanceMediumClose says "Medium close-up"
+// in the language of msgs.
+//
+// Shot distance option label for a medium close-up framing.
+func (msgs Messages) ImageAngleDistanceMediumClose() string {
+	return Catalog.Format(msgs.locale, "imageAngleDistanceMediumClose", nil)
+}
+
+// ImageAngleDistanceOriginal says "Keep original framing"
+// in the language the app shows.
+//
+// Shot distance option label for preserving the original shot scale.
+func ImageAngleDistanceOriginal() string { return In(i18n.Locale()).ImageAngleDistanceOriginal() }
+
+// ImageAngleDistanceOriginal says "Keep original framing"
+// in the language of msgs.
+//
+// Shot distance option label for preserving the original shot scale.
+func (msgs Messages) ImageAngleDistanceOriginal() string {
+	return Catalog.Format(msgs.locale, "imageAngleDistanceOriginal", nil)
+}
+
+// ImageAngleDistanceWide says "Wide shot"
+// in the language the app shows.
+//
+// Shot distance option label for a wide shot.
+func ImageAngleDistanceWide() string { return In(i18n.Locale()).ImageAngleDistanceWide() }
+
+// ImageAngleDistanceWide says "Wide shot"
+// in the language of msgs.
+//
+// Shot distance option label for a wide shot.
+func (msgs Messages) ImageAngleDistanceWide() string {
+	return Catalog.Format(msgs.locale, "imageAngleDistanceWide", nil)
+}
+
+// ImageAngleDistanceExtremeWide says "Extreme wide shot"
+// in the language the app shows.
+//
+// Shot distance option label for an extreme wide establishing shot.
+func ImageAngleDistanceExtremeWide() string { return In(i18n.Locale()).ImageAngleDistanceExtremeWide() }
+
+// ImageAngleDistanceExtremeWide says "Extreme wide shot"
+// in the language of msgs.
+//
+// Shot distance option label for an extreme wide establishing shot.
+func (msgs Messages) ImageAngleDistanceExtremeWide() string {
+	return Catalog.Format(msgs.locale, "imageAngleDistanceExtremeWide", nil)
+}
+
+// ImageAngleAzimuthFront says "Front 0°"
+// in the language the app shows.
+//
+// Angle summary text for a straight-on horizontal angle.
+func ImageAngleAzimuthFront() string { return In(i18n.Locale()).ImageAngleAzimuthFront() }
+
+// ImageAngleAzimuthFront says "Front 0°"
+// in the language of msgs.
+//
+// Angle summary text for a straight-on horizontal angle.
+func (msgs Messages) ImageAngleAzimuthFront() string {
+	return Catalog.Format(msgs.locale, "imageAngleAzimuthFront", nil)
+}
+
+// ImageAngleAzimuthLeft says "Left {degrees}°"
+// in the language the app shows.
+//
+// Angle summary text for a leftward horizontal orbit.
+func ImageAngleAzimuthLeft(degrees string) string {
+	return In(i18n.Locale()).ImageAngleAzimuthLeft(degrees)
+}
+
+// ImageAngleAzimuthLeft says "Left {degrees}°"
+// in the language of msgs.
+//
+// Angle summary text for a leftward horizontal orbit.
+func (msgs Messages) ImageAngleAzimuthLeft(degrees string) string {
+	return Catalog.Format(msgs.locale, "imageAngleAzimuthLeft", map[string]any{"degrees": degrees})
+}
+
+// ImageAngleAzimuthRight says "Right {degrees}°"
+// in the language the app shows.
+//
+// Angle summary text for a rightward horizontal orbit.
+func ImageAngleAzimuthRight(degrees string) string {
+	return In(i18n.Locale()).ImageAngleAzimuthRight(degrees)
+}
+
+// ImageAngleAzimuthRight says "Right {degrees}°"
+// in the language of msgs.
+//
+// Angle summary text for a rightward horizontal orbit.
+func (msgs Messages) ImageAngleAzimuthRight(degrees string) string {
+	return Catalog.Format(msgs.locale, "imageAngleAzimuthRight", map[string]any{"degrees": degrees})
+}
+
+// ImageAngleElevationLevel says "Eye level 0°"
+// in the language the app shows.
+//
+// Angle summary text for a level vertical angle.
+func ImageAngleElevationLevel() string { return In(i18n.Locale()).ImageAngleElevationLevel() }
+
+// ImageAngleElevationLevel says "Eye level 0°"
+// in the language of msgs.
+//
+// Angle summary text for a level vertical angle.
+func (msgs Messages) ImageAngleElevationLevel() string {
+	return Catalog.Format(msgs.locale, "imageAngleElevationLevel", nil)
+}
+
+// ImageAngleElevationUp says "High angle {degrees}°"
+// in the language the app shows.
+//
+// Angle summary text for a high camera angle looking down.
+func ImageAngleElevationUp(degrees string) string {
+	return In(i18n.Locale()).ImageAngleElevationUp(degrees)
+}
+
+// ImageAngleElevationUp says "High angle {degrees}°"
+// in the language of msgs.
+//
+// Angle summary text for a high camera angle looking down.
+func (msgs Messages) ImageAngleElevationUp(degrees string) string {
+	return Catalog.Format(msgs.locale, "imageAngleElevationUp", map[string]any{"degrees": degrees})
+}
+
+// ImageAngleElevationDown says "Low angle {degrees}°"
+// in the language the app shows.
+//
+// Angle summary text for a low camera angle looking up.
+func ImageAngleElevationDown(degrees string) string {
+	return In(i18n.Locale()).ImageAngleElevationDown(degrees)
+}
+
+// ImageAngleElevationDown says "Low angle {degrees}°"
+// in the language of msgs.
+//
+// Angle summary text for a low camera angle looking up.
+func (msgs Messages) ImageAngleElevationDown(degrees string) string {
+	return Catalog.Format(msgs.locale, "imageAngleElevationDown", map[string]any{"degrees": degrees})
+}
+
+// ImageAngleExtraLabel says "Additional notes (optional)"
+// in the language the app shows.
+//
+// Label for the optional single-line supplemental notes input.
+func ImageAngleExtraLabel() string { return In(i18n.Locale()).ImageAngleExtraLabel() }
+
+// ImageAngleExtraLabel says "Additional notes (optional)"
+// in the language of msgs.
+//
+// Label for the optional single-line supplemental notes input.
+func (msgs Messages) ImageAngleExtraLabel() string {
+	return Catalog.Format(msgs.locale, "imageAngleExtraLabel", nil)
+}
+
+// ImageAngleExtraPlaceholder says "Add details to keep or complete"
+// in the language the app shows.
+//
+// Placeholder for the optional supplemental notes input.
+func ImageAngleExtraPlaceholder() string { return In(i18n.Locale()).ImageAngleExtraPlaceholder() }
+
+// ImageAngleExtraPlaceholder says "Add details to keep or complete"
+// in the language of msgs.
+//
+// Placeholder for the optional supplemental notes input.
+func (msgs Messages) ImageAngleExtraPlaceholder() string {
+	return Catalog.Format(msgs.locale, "imageAngleExtraPlaceholder", nil)
+}
+
+// ImageAngleExtraTooLong says "Additional notes can be up to 4000 characters"
+// in the language the app shows.
+//
+// Validation error shown when the supplemental notes exceed 4000 Unicode
+// characters.
+func ImageAngleExtraTooLong() string { return In(i18n.Locale()).ImageAngleExtraTooLong() }
+
+// ImageAngleExtraTooLong says "Additional notes can be up to 4000 characters"
+// in the language of msgs.
+//
+// Validation error shown when the supplemental notes exceed 4000 Unicode
+// characters.
+func (msgs Messages) ImageAngleExtraTooLong() string {
+	return Catalog.Format(msgs.locale, "imageAngleExtraTooLong", nil)
+}
+
+// ImageAngleModelLabel says "Model"
+// in the language the app shows.
+//
+// Label and accessible name for the model used to generate the new angle.
+func ImageAngleModelLabel() string { return In(i18n.Locale()).ImageAngleModelLabel() }
+
+// ImageAngleModelLabel says "Model"
+// in the language of msgs.
+//
+// Label and accessible name for the model used to generate the new angle.
+func (msgs Messages) ImageAngleModelLabel() string {
+	return Catalog.Format(msgs.locale, "imageAngleModelLabel", nil)
+}
+
+// ImageAngleModelLoading says "Loading available models..."
+// in the language the app shows.
+//
+// Status text while loading models that support camera angle editing.
+func ImageAngleModelLoading() string { return In(i18n.Locale()).ImageAngleModelLoading() }
+
+// ImageAngleModelLoading says "Loading available models..."
+// in the language of msgs.
+//
+// Status text while loading models that support camera angle editing.
+func (msgs Messages) ImageAngleModelLoading() string {
+	return Catalog.Format(msgs.locale, "imageAngleModelLoading", nil)
+}
+
+// ImageAngleModelLoadFailed says "Failed to load available models"
+// in the language the app shows.
+//
+// Error text when loading angle editing models fails.
+func ImageAngleModelLoadFailed() string { return In(i18n.Locale()).ImageAngleModelLoadFailed() }
+
+// ImageAngleModelLoadFailed says "Failed to load available models"
+// in the language of msgs.
+//
+// Error text when loading angle editing models fails.
+func (msgs Messages) ImageAngleModelLoadFailed() string {
+	return Catalog.Format(msgs.locale, "imageAngleModelLoadFailed", nil)
+}
+
+// ImageAngleModelProtected says "Provider settings are read-only protected, so new angles cannot be generated"
+// in the language the app shows.
+//
+// Guidance banner text when provider settings are in read-only protected
+// mode.
+func ImageAngleModelProtected() string { return In(i18n.Locale()).ImageAngleModelProtected() }
+
+// ImageAngleModelProtected says "Provider settings are read-only protected, so new angles cannot be generated"
+// in the language of msgs.
+//
+// Guidance banner text when provider settings are in read-only protected
+// mode.
+func (msgs Messages) ImageAngleModelProtected() string {
+	return Catalog.Format(msgs.locale, "imageAngleModelProtected", nil)
+}
+
+// ImageAngleModelNone says "No angle editing model is available. Enable MiniMax-H3-Image to continue"
+// in the language the app shows.
+//
+// Guidance banner text when no enabled model supports camera angle editing.
+func ImageAngleModelNone() string { return In(i18n.Locale()).ImageAngleModelNone() }
+
+// ImageAngleModelNone says "No angle editing model is available. Enable MiniMax-H3-Image to continue"
+// in the language of msgs.
+//
+// Guidance banner text when no enabled model supports camera angle editing.
+func (msgs Messages) ImageAngleModelNone() string {
+	return Catalog.Format(msgs.locale, "imageAngleModelNone", nil)
+}
+
+// ImageAngleManageProviders says "Manage providers"
+// in the language the app shows.
+//
+// Button label that opens the providers section in settings.
+func ImageAngleManageProviders() string { return In(i18n.Locale()).ImageAngleManageProviders() }
+
+// ImageAngleManageProviders says "Manage providers"
+// in the language of msgs.
+//
+// Button label that opens the providers section in settings.
+func (msgs Messages) ImageAngleManageProviders() string {
+	return Catalog.Format(msgs.locale, "imageAngleManageProviders", nil)
+}
+
+// ImageAngleSubmit says "Generate new angle"
+// in the language the app shows.
+//
+// Primary submit button label to generate a new camera angle.
+func ImageAngleSubmit() string { return In(i18n.Locale()).ImageAngleSubmit() }
+
+// ImageAngleSubmit says "Generate new angle"
+// in the language of msgs.
+//
+// Primary submit button label to generate a new camera angle.
+func (msgs Messages) ImageAngleSubmit() string {
+	return Catalog.Format(msgs.locale, "imageAngleSubmit", nil)
+}
+
+// ImageAngleCancelGenerating says "Cancel generation"
+// in the language the app shows.
+//
+// Secondary button label shown during generation to abort the request.
+func ImageAngleCancelGenerating() string { return In(i18n.Locale()).ImageAngleCancelGenerating() }
+
+// ImageAngleCancelGenerating says "Cancel generation"
+// in the language of msgs.
+//
+// Secondary button label shown during generation to abort the request.
+func (msgs Messages) ImageAngleCancelGenerating() string {
+	return Catalog.Format(msgs.locale, "imageAngleCancelGenerating", nil)
+}
+
+// ImageAngleCommitFailed says "Failed to generate a new angle"
+// in the language the app shows.
+//
+// Fallback error message when generating a new angle fails without a
+// structured error code.
+func ImageAngleCommitFailed() string { return In(i18n.Locale()).ImageAngleCommitFailed() }
+
+// ImageAngleCommitFailed says "Failed to generate a new angle"
+// in the language of msgs.
+//
+// Fallback error message when generating a new angle fails without a
+// structured error code.
+func (msgs Messages) ImageAngleCommitFailed() string {
+	return Catalog.Format(msgs.locale, "imageAngleCommitFailed", nil)
+}
+
 // ImageEditorInpaintTitle says "Image Inpaint"
 // in the language the app shows.
 //
@@ -24006,6 +24570,22 @@ func (msgs Messages) NodeAnnotateName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeAnnotateName", map[string]any{"name": name})
 }
 
+// NodeAngleName says "{name} Angle"
+// in the language the app shows.
+//
+// Default automatic node name for an image node created by changing the
+// camera angle of a source image node.
+func NodeAngleName(name string) string { return In(i18n.Locale()).NodeAngleName(name) }
+
+// NodeAngleName says "{name} Angle"
+// in the language of msgs.
+//
+// Default automatic node name for an image node created by changing the
+// camera angle of a source image node.
+func (msgs Messages) NodeAngleName(name string) string {
+	return Catalog.Format(msgs.locale, "nodeAngleName", map[string]any{"name": name})
+}
+
 // NodeInpaintName says "{name} Inpaint"
 // in the language the app shows.
 //
@@ -24122,6 +24702,66 @@ func (msgs Messages) ErrInpaintInvalidResolution() string {
 	return Catalog.Format(msgs.locale, "errInpaintInvalidResolution", nil)
 }
 
+// ErrUnsupportedImageEditModel says "Selected model does not support image angle editing"
+// in the language the app shows.
+//
+// Error when image angle editing is requested with a model whose protocol
+// is not protocol/minimax/image.
+func ErrUnsupportedImageEditModel() string { return In(i18n.Locale()).ErrUnsupportedImageEditModel() }
+
+// ErrUnsupportedImageEditModel says "Selected model does not support image angle editing"
+// in the language of msgs.
+//
+// Error when image angle editing is requested with a model whose protocol
+// is not protocol/minimax/image.
+func (msgs Messages) ErrUnsupportedImageEditModel() string {
+	return Catalog.Format(msgs.locale, "errUnsupportedImageEditModel", nil)
+}
+
+// ErrProviderIdRequired says "Provider ID is required"
+// in the language the app shows.
+//
+// Validation error when an image angle request omits the provider ID.
+func ErrProviderIdRequired() string { return In(i18n.Locale()).ErrProviderIdRequired() }
+
+// ErrProviderIdRequired says "Provider ID is required"
+// in the language of msgs.
+//
+// Validation error when an image angle request omits the provider ID.
+func (msgs Messages) ErrProviderIdRequired() string {
+	return Catalog.Format(msgs.locale, "errProviderIdRequired", nil)
+}
+
+// ErrModelIdRequired says "Model ID is required"
+// in the language the app shows.
+//
+// Validation error when an image angle request omits the model ID.
+func ErrModelIdRequired() string { return In(i18n.Locale()).ErrModelIdRequired() }
+
+// ErrModelIdRequired says "Model ID is required"
+// in the language of msgs.
+//
+// Validation error when an image angle request omits the model ID.
+func (msgs Messages) ErrModelIdRequired() string {
+	return Catalog.Format(msgs.locale, "errModelIdRequired", nil)
+}
+
+// ErrInvalidRequestBody says "Invalid request body"
+// in the language the app shows.
+//
+// Error when an image angle request body is missing, malformed, oversized,
+// or contains unknown or wrongly typed fields.
+func ErrInvalidRequestBody() string { return In(i18n.Locale()).ErrInvalidRequestBody() }
+
+// ErrInvalidRequestBody says "Invalid request body"
+// in the language of msgs.
+//
+// Error when an image angle request body is missing, malformed, oversized,
+// or contains unknown or wrongly typed fields.
+func (msgs Messages) ErrInvalidRequestBody() string {
+	return Catalog.Format(msgs.locale, "errInvalidRequestBody", nil)
+}
+
 // ViewerSourceInfoLabel says "Source Info"
 // in the language the app shows.
 //
@@ -24216,6 +24856,20 @@ func (msgs Messages) ViewerDerivationOpImageAnnotate() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationOpImageAnnotate", nil)
 }
 
+// ViewerDerivationOpImageAngle says "Change Viewing Angle"
+// in the language the app shows.
+//
+// Human-readable operation label for AI image angle derivations.
+func ViewerDerivationOpImageAngle() string { return In(i18n.Locale()).ViewerDerivationOpImageAngle() }
+
+// ViewerDerivationOpImageAngle says "Change Viewing Angle"
+// in the language of msgs.
+//
+// Human-readable operation label for AI image angle derivations.
+func (msgs Messages) ViewerDerivationOpImageAngle() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpImageAngle", nil)
+}
+
 // ViewerDerivationOpImageInpaint says "Image Inpaint"
 // in the language the app shows.
 //
@@ -24284,11 +24938,29 @@ func (msgs Messages) ViewerDerivationSectionAnnotateParams() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSectionAnnotateParams", nil)
 }
 
+// ViewerDerivationSectionAngleParams says "Angle Parameters"
+// in the language the app shows.
+//
+// Section heading for structured camera angle parameters in the media
+// viewer source info panel.
+func ViewerDerivationSectionAngleParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionAngleParams()
+}
+
+// ViewerDerivationSectionAngleParams says "Angle Parameters"
+// in the language of msgs.
+//
+// Section heading for structured camera angle parameters in the media
+// viewer source info panel.
+func (msgs Messages) ViewerDerivationSectionAngleParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionAngleParams", nil)
+}
+
 // ViewerDerivationSectionGenericParams says "Processing Parameters"
 // in the language the app shows.
 //
 // Fallback section heading for derivation parameters when the operation is
-// not crop or annotate.
+// not crop, annotate, angle, or inpaint.
 func ViewerDerivationSectionGenericParams() string {
 	return In(i18n.Locale()).ViewerDerivationSectionGenericParams()
 }
@@ -24297,7 +24969,7 @@ func ViewerDerivationSectionGenericParams() string {
 // in the language of msgs.
 //
 // Fallback section heading for derivation parameters when the operation is
-// not crop or annotate.
+// not crop, annotate, angle, or inpaint.
 func (msgs Messages) ViewerDerivationSectionGenericParams() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSectionGenericParams", nil)
 }
@@ -24336,20 +25008,6 @@ func ViewerDerivationSectionInpaintParams() string {
 // source info panel.
 func (msgs Messages) ViewerDerivationSectionInpaintParams() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSectionInpaintParams", nil)
-}
-
-// ViewerDerivationParamModel says "Model"
-// in the language the app shows.
-//
-// Row label for the frozen model snapshot used to run image inpainting.
-func ViewerDerivationParamModel() string { return In(i18n.Locale()).ViewerDerivationParamModel() }
-
-// ViewerDerivationParamModel says "Model"
-// in the language of msgs.
-//
-// Row label for the frozen model snapshot used to run image inpainting.
-func (msgs Messages) ViewerDerivationParamModel() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamModel", nil)
 }
 
 // ViewerDerivationParamInpaintRegion says "Inpaint Region"
@@ -24416,6 +25074,100 @@ func ViewerDerivationParamOutputSize() string {
 // Row label for derived output pixel dimensions in the source info panel.
 func (msgs Messages) ViewerDerivationParamOutputSize() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationParamOutputSize", nil)
+}
+
+// ViewerDerivationParamAzimuth says "Horizontal Angle"
+// in the language the app shows.
+//
+// Row label for the horizontal orbit angle of an image angle derivation.
+func ViewerDerivationParamAzimuth() string { return In(i18n.Locale()).ViewerDerivationParamAzimuth() }
+
+// ViewerDerivationParamAzimuth says "Horizontal Angle"
+// in the language of msgs.
+//
+// Row label for the horizontal orbit angle of an image angle derivation.
+func (msgs Messages) ViewerDerivationParamAzimuth() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamAzimuth", nil)
+}
+
+// ViewerDerivationParamElevation says "Vertical Angle"
+// in the language the app shows.
+//
+// Row label for the vertical elevation angle of an image angle derivation.
+func ViewerDerivationParamElevation() string {
+	return In(i18n.Locale()).ViewerDerivationParamElevation()
+}
+
+// ViewerDerivationParamElevation says "Vertical Angle"
+// in the language of msgs.
+//
+// Row label for the vertical elevation angle of an image angle derivation.
+func (msgs Messages) ViewerDerivationParamElevation() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamElevation", nil)
+}
+
+// ViewerDerivationParamDistance says "Shot Distance"
+// in the language the app shows.
+//
+// Row label for the discrete shot distance of an image angle derivation.
+func ViewerDerivationParamDistance() string { return In(i18n.Locale()).ViewerDerivationParamDistance() }
+
+// ViewerDerivationParamDistance says "Shot Distance"
+// in the language of msgs.
+//
+// Row label for the discrete shot distance of an image angle derivation.
+func (msgs Messages) ViewerDerivationParamDistance() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamDistance", nil)
+}
+
+// ViewerDerivationParamModel says "Model"
+// in the language the app shows.
+//
+// Row label for the frozen model and provider snapshot of an image angle or
+// inpaint derivation.
+func ViewerDerivationParamModel() string { return In(i18n.Locale()).ViewerDerivationParamModel() }
+
+// ViewerDerivationParamModel says "Model"
+// in the language of msgs.
+//
+// Row label for the frozen model and provider snapshot of an image angle or
+// inpaint derivation.
+func (msgs Messages) ViewerDerivationParamModel() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamModel", nil)
+}
+
+// ViewerDerivationParamResolution says "Resolution"
+// in the language the app shows.
+//
+// Row label for the frozen resolution tier of an image angle derivation.
+func ViewerDerivationParamResolution() string {
+	return In(i18n.Locale()).ViewerDerivationParamResolution()
+}
+
+// ViewerDerivationParamResolution says "Resolution"
+// in the language of msgs.
+//
+// Row label for the frozen resolution tier of an image angle derivation.
+func (msgs Messages) ViewerDerivationParamResolution() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamResolution", nil)
+}
+
+// ViewerDerivationParamExtraPrompt says "Additional Notes"
+// in the language the app shows.
+//
+// Section label for the optional user notes attached to an image angle
+// derivation.
+func ViewerDerivationParamExtraPrompt() string {
+	return In(i18n.Locale()).ViewerDerivationParamExtraPrompt()
+}
+
+// ViewerDerivationParamExtraPrompt says "Additional Notes"
+// in the language of msgs.
+//
+// Section label for the optional user notes attached to an image angle
+// derivation.
+func (msgs Messages) ViewerDerivationParamExtraPrompt() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamExtraPrompt", nil)
 }
 
 // ViewerDerivationParamAnnotationCount says "Annotations"
@@ -24810,6 +25562,20 @@ func (msgs Messages) CanvasMenuAnnotate() string {
 	return Catalog.Format(msgs.locale, "canvasMenuAnnotate", nil)
 }
 
+// CanvasMenuAngle says "Change Angle"
+// in the language the app shows.
+//
+// Menu item label to open the image camera angle editor.
+func CanvasMenuAngle() string { return In(i18n.Locale()).CanvasMenuAngle() }
+
+// CanvasMenuAngle says "Change Angle"
+// in the language of msgs.
+//
+// Menu item label to open the image camera angle editor.
+func (msgs Messages) CanvasMenuAngle() string {
+	return Catalog.Format(msgs.locale, "canvasMenuAngle", nil)
+}
+
 // CanvasMenuInpaint says "Inpaint"
 // in the language the app shows.
 //
@@ -24888,6 +25654,40 @@ func CanvasAnnotateReloadFailed(name string, reason string) string {
 // the canvas failed.
 func (msgs Messages) CanvasAnnotateReloadFailed(name string, reason string) string {
 	return Catalog.Format(msgs.locale, "canvasAnnotateReloadFailed", map[string]any{"name": name, "reason": reason})
+}
+
+// CanvasAngleCreated says "Created angle node \"{name}\""
+// in the language the app shows.
+//
+// Feedback notice shown after generating a new camera angle creates a new
+// derived image node.
+func CanvasAngleCreated(name string) string { return In(i18n.Locale()).CanvasAngleCreated(name) }
+
+// CanvasAngleCreated says "Created angle node \"{name}\""
+// in the language of msgs.
+//
+// Feedback notice shown after generating a new camera angle creates a new
+// derived image node.
+func (msgs Messages) CanvasAngleCreated(name string) string {
+	return Catalog.Format(msgs.locale, "canvasAngleCreated", map[string]any{"name": name})
+}
+
+// CanvasAngleReloadFailed says "Created angle node \"{name}\", but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Feedback notice when creating an angle node succeeded but reloading the
+// canvas failed.
+func CanvasAngleReloadFailed(name string, reason string) string {
+	return In(i18n.Locale()).CanvasAngleReloadFailed(name, reason)
+}
+
+// CanvasAngleReloadFailed says "Created angle node \"{name}\", but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Feedback notice when creating an angle node succeeded but reloading the
+// canvas failed.
+func (msgs Messages) CanvasAngleReloadFailed(name string, reason string) string {
+	return Catalog.Format(msgs.locale, "canvasAngleReloadFailed", map[string]any{"name": name, "reason": reason})
 }
 
 // CanvasInpaintCreated says "Created inpainted node \"{name}\""

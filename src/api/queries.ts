@@ -51,6 +51,7 @@ export const queryKeys = {
     all: ["providers"] as const,
     state: () => ["providers", "state"] as const,
     catalog: () => ["providers", "catalog"] as const,
+    imageEditModels: () => ["providers", "image-edit-models"] as const,
     textModelReferences: () => ["providers", "text-model-references"] as const,
     inpaintModels: () => ["providers", "inpaint-models"] as const,
     models: (nodeKind: string) => ["providers", "models", nodeKind] as const,

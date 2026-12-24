@@ -8,12 +8,11 @@ import os
 from pathlib import Path
 import struct
 import time
-from typing import Any
+from typing import Any, Callable
 import zlib
 
 from e2e import db, dom, providers
 from e2e.fake_provider import FakeProviderServer
-from e2e.image_annotate_flow import run_image_annotate_flow
 from e2e.harness import (
     Automation,
     SuiteContext,
@@ -22,9 +21,10 @@ from e2e.harness import (
     make_app_env,
     wait_for,
 )
+from e2e.image_angle_flow import run_image_angle_flow, run_image_angle_narrow_i18n_flow
+from e2e.image_annotate_flow import run_image_annotate_flow
 from e2e.media_fixtures import decode_png_rgba, make_png, sha256_hex
 from e2e.remote_desktop import BTN_LEFT, KEY_ESC, KEY_SPACE, KEY_Z, RemoteDesktopSession
-
 
 VIS_TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
 VIS_MENU = "[data-testid=canvas-connection-visibility-menu]"
@@ -737,6 +737,13 @@ def _run_image_editing_flow(
 ) -> None:
     project_id = dom.create_project(automation, f"Image Crop E2E {time.strftime('%H%M%S')}")
     dom.wait_selector(automation, "[data-testid=toolbar-add]", "canvas toolbar ready")
+    provider_entry = providers.create_minimax_provider(
+        automation,
+        "MiniMax 视角验收",
+        base_url=fake.base_url,
+        models=("image-01", "MiniMax-H3-Image"),
+    )
+    provider_id = str(provider_entry["id"])
 
     src_file = temp_path / "quadrant-source.png"
     src_file.write_bytes(_make_quadrant_rgba_png(400, 300))
@@ -1048,23 +1055,6 @@ def _run_image_editing_flow(
         assert dom.get_node(automation, crop2_id)["node_references"] == crop2_refs_before
         assert dom.get_config(automation, crop2_id)["references"][0]["id"] == crop2_slot_before
 
-        _run_image_inpaint_flow(
-            automation,
-            ctx,
-            rd,
-            fake,
-            project_id,
-            source_id,
-            source_asset_id,
-            source_sha,
-            source_name,
-            source_before,
-            source_entry,
-            nodes_after_second,
-            media_root,
-            db_path,
-        )
-
         run_image_annotate_flow(
             automation,
             rd,
@@ -1080,10 +1070,46 @@ def _run_image_editing_flow(
             source_name,
             media_root,
         )
+        run_image_angle_flow(
+            automation,
+            rd,
+            ctx,
+            temp_path,
+            db_path,
+            pid,
+            project_id,
+            source_id,
+            source_asset_id,
+            src_file,
+            source_sha,
+            source_name,
+            media_root,
+            fake,
+            provider_id,
+        )
+
+        # 清理视角供应商，使局部重绘的单模型读数与多模型选择器断言从零兼容模型开始
+        dom.mygo_call(automation, "Generation.DeleteProvider", provider_id)
+        nodes_before_inpaint = dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"]
+        _run_image_inpaint_flow(
+            automation,
+            ctx,
+            rd,
+            fake,
+            project_id,
+            source_id,
+            source_asset_id,
+            source_sha,
+            source_name,
+            source_before,
+            source_entry,
+            nodes_before_inpaint,
+            media_root,
+            db_path,
+        )
 
         dom.flush_pending(automation)
         automation.menu("文件", "退出 Kurobako")
-
 
 def _run_inpaint_model_selector_narrow_flow(
     automation: Automation,
@@ -1097,12 +1123,7 @@ def _run_inpaint_model_selector_narrow_flow(
     src_file.write_bytes(make_png(240, 160, (60, 190, 95)))
     source_id = dom.add_node_at(automation, "image", 180, 220)
     dom.import_node_media(automation, source_id, src_file)
-    wait_for(
-        automation,
-        f"const img=document.querySelector('[data-id=\"{source_id}\"] img');"
-        "return Boolean(img&&img.complete&&img.naturalWidth===240&&img.naturalHeight===160);",
-        "narrow inpaint source image cached",
-    )
+    wait_for(automation, f"const img=document.querySelector('[data-id=\"{source_id}\"] img');return Boolean(img&&img.complete&&img.naturalWidth===240&&img.naturalHeight===160);", "narrow inpaint source image cached")
     providers.create_minimax_provider(
         automation, "MiniMax 工作室", base_url=fake.base_url, api_key="inpaint-e2e-key", models=("MiniMax-H3-Image",),
     )
@@ -1111,11 +1132,7 @@ def _run_inpaint_model_selector_narrow_flow(
 
         dom.node_context(automation, source_id, "node-context-inpaint")
         _wait_inpaint_editor_ready(automation, 240, 160)
-        wait_for(
-            automation,
-            "const el=document.querySelector('[data-testid=image-inpaint-model-readout]');return Boolean(el&&el.textContent.includes('MiniMax 工作室'));",
-            "860x560 single-model readout shows MiniMax 工作室",
-        )
+        wait_for(automation, "const el=document.querySelector('[data-testid=image-inpaint-model-readout]');return Boolean(el&&el.textContent.includes('MiniMax 工作室'));", "860x560 single-model readout shows MiniMax 工作室")
         _assert_inpaint_model_control_geometry(
             automation, INPAINT_MODEL_READOUT, "860x560 single-model readout", max_width=180.0, expect_truncated=True,
         )
@@ -1125,19 +1142,11 @@ def _run_inpaint_model_selector_narrow_flow(
         providers.create_minimax_provider(
             automation, "MiniMax 备用线路", base_url=fake.base_url, api_key="inpaint-e2e-key", models=("MiniMax-H3-Image",),
         )
-        wait_for(
-            automation,
-            "return (await window.mygo.call('Generation.ListImageInpaintModels')).models.length===2;",
-            "860x560 two compatible inpaint models registered",
-        )
+        wait_for(automation, "return (await window.mygo.call('Generation.ListImageInpaintModels')).models.length===2;", "860x560 two compatible inpaint models registered")
         dom.node_context(automation, source_id, "node-context-inpaint")
         _wait_inpaint_editor_ready(automation, 240, 160)
         dom.wait_selector(automation, INPAINT_MODEL_SELECT, "860x560 multi-model selector", visible=True)
-        wait_for(
-            automation,
-            "const el=document.querySelector('[data-testid=image-inpaint-model-select]');return Boolean(el&&el.textContent.includes('MiniMax 工作室'));",
-            "860x560 multi-model selector shows MiniMax 工作室",
-        )
+        wait_for(automation, "const el=document.querySelector('[data-testid=image-inpaint-model-select]');return Boolean(el&&el.textContent.includes('MiniMax 工作室'));", "860x560 multi-model selector shows MiniMax 工作室")
         _assert_inpaint_model_control_geometry(
             automation, INPAINT_MODEL_SELECT, "860x560 multi-model trigger",
             min_width=140.0, max_width=180.0, expect_truncated=True,
@@ -1149,46 +1158,43 @@ def _run_inpaint_model_selector_narrow_flow(
         automation.menu("文件", "退出 Kurobako")
 
 
+
+def _run_isolated(
+    ctx: SuiteContext,
+    prefix: str,
+    content_size: str,
+    log_name: str,
+    extra: dict[str, str],
+    flow: Callable[[Automation, dict[str, str], Path, int], None],
+) -> None:
+    with ctx.make_temp_dir(prefix=prefix) as temp:
+        temp_path = Path(temp)
+        socket_path = temp_path / "automation.sock"
+        env = make_app_env(os.environ.copy(), temp_path / "config", temp_path / "data", socket_path, extra=extra)
+        with isolated_desktop(temp_path, env, content_size=content_size):
+            launch_and_run(ctx.app, env, socket_path, temp_path / log_name, lambda automation, _w, pid: flow(automation, env, temp_path, pid))
+
+
 def run(ctx: SuiteContext) -> None:
-    """运行域 10 桌面无头验收（图片裁剪、画笔蒙版局部重绘、图片涂鸦批注与共用编辑视口壳体全链路）"""
+    """运行域 10 桌面无头验收（图片裁剪、画笔蒙版局部重绘、图片涂鸦批注、3D 视角与 860×560 窄视口全链路）"""
     with FakeProviderServer() as fake:
-        with ctx.make_temp_dir(prefix="kb-image-edit-") as temp:
-            temp_path = Path(temp)
-            socket_path = temp_path / "automation.sock"
-            env = make_app_env(
-                os.environ.copy(),
-                temp_path / "config",
-                temp_path / "data",
-                socket_path,
-                extra=ctx.extra_env,
-            )
-            with isolated_desktop(temp_path, env, content_size="1280x860"):
-                launch_and_run(
-                    ctx.app,
-                    env,
-                    socket_path,
-                    temp_path / "image-editing.log",
-                    lambda automation, _w, pid: _run_image_editing_flow(
-                        automation, env, ctx, temp_path, db.database_path_for_pid(pid), pid, fake
-                    ),
-                )
-        with ctx.make_temp_dir(prefix="kb-image-edit-860-") as temp:
-            temp_path = Path(temp)
-            socket_path = temp_path / "automation.sock"
-            env = make_app_env(
-                os.environ.copy(),
-                temp_path / "config",
-                temp_path / "data",
-                socket_path,
-                extra=ctx.extra_env,
-            )
-            with isolated_desktop(temp_path, env, content_size="860x560"):
-                launch_and_run(
-                    ctx.app,
-                    env,
-                    socket_path,
-                    temp_path / "image-editing-narrow.log",
-                    lambda automation, _w, _p: _run_inpaint_model_selector_narrow_flow(
-                        automation, env, temp_path, fake
-                    ),
-                )
+        def _angle_narrow(automation: Automation, env: dict[str, str], temp_path: Path, _pid: int) -> None:
+            dom.wait_selector(automation, "[data-testid=project-list]", "narrow en project list", timeout=15.0)
+            with RemoteDesktopSession(env) as rd:
+                run_image_angle_narrow_i18n_flow(automation, rd, ctx, temp_path, temp_path / "config" / "Kurobako" / "media", fake)
+
+        _run_isolated(
+            ctx, "kb-image-edit-", "1280x860", "image-editing.log", ctx.extra_env,
+            lambda automation, env, temp_path, pid: _run_image_editing_flow(
+                automation, env, ctx, temp_path, db.database_path_for_pid(pid), pid, fake
+            ),
+        )
+        fake.image_edit_output = None
+        _run_isolated(
+            ctx, "kb-image-angle-en-", "860x560", "image-angle-narrow.log", {**ctx.extra_env, "MYGO_LOCALE": "en"},
+            _angle_narrow,
+        )
+        _run_isolated(
+            ctx, "kb-image-edit-860-", "860x560", "image-editing-narrow.log", ctx.extra_env,
+            lambda automation, env, temp_path, _pid: _run_inpaint_model_selector_narrow_flow(automation, env, temp_path, fake),
+        )

@@ -689,6 +689,7 @@ export interface CanvasContextMenuProps {
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
+  onAngle: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   onReplace: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
@@ -713,8 +714,17 @@ export interface CanvasContextMenuProps {
 
 export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement | null {
   const { menu, record, hasClipboardSnapshot = false, onClose, onAdd, onImportLocal } = props;
-  const { onFitView, onPreview, onCrop, onAnnotate, onInpaint, onMetadata, onReplace, onExport } =
-    props;
+  const {
+    onFitView,
+    onPreview,
+    onCrop,
+    onAnnotate,
+    onInpaint,
+    onAngle,
+    onMetadata,
+    onReplace,
+    onExport,
+  } = props;
   const { exportBusy = false, onSaveLibrary, onSavePrompt, onEditText, onRename } = props;
   const { onCopyNodes, onPasteAtPoint, onDeleteNodes, onDeleteSelection } = props;
   const { onExportSelection, onSaveDesignSheetSelection, onDisconnect } = props;
@@ -862,6 +872,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     onCrop,
     onAnnotate,
     onInpaint,
+    onAngle,
     onMetadata,
     taskLocked,
     onReplace,

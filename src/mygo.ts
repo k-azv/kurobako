@@ -674,6 +674,12 @@ export interface Folder {
   updated_at: number;
 }
 
+/** ImageEditModelsResult 是视角编辑可用模型只读视图；只读保护态返回空列表且不抛错 */
+export interface ImageEditModelsResult {
+  protected_mode: boolean;
+  models: ModelSummary[];
+}
+
 export interface ImageInpaintModelsResult {
   protected_mode: boolean;
   models: ModelSummary[];
@@ -1574,6 +1580,9 @@ export const Generation = {
   },
   getTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.GetTask", taskID);
+  },
+  listImageEditModels(): Promise<ImageEditModelsResult> {
+    return call("Generation.ListImageEditModels");
   },
   listImageInpaintModels(): Promise<ImageInpaintModelsResult> {
     return call("Generation.ListImageInpaintModels");

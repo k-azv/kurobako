@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -20,6 +22,7 @@ import (
 const (
 	maxImageInpaintUploadBytes int64 = 132 << 20
 	maxInpaintFormFieldBytes   int64 = 64 << 10
+	maxImageAngleRequestBytes        = 64 << 10
 )
 
 func newMediaUploadHandler(
@@ -77,6 +80,12 @@ func newMediaUploadHandler(
 			}
 			writeUploadJSON(response, value)
 		case "/upload/derived-image-node":
+			operation := query.Get("operation")
+			if operation != node.DerivationOpImageCrop && operation != node.DerivationOpImageAnnotate &&
+				operation != node.DerivationOpImageInpaint {
+				writeUploadError(response, platform.NewAppError("unsupported_derivation_operation", nil))
+				return
+			}
 			projectID := query.Get("project_id")
 			if projectID == "" {
 				writeUploadError(response, platform.NewAppError("project_id_required", nil))
@@ -106,16 +115,25 @@ func newMediaUploadHandler(
 			if undoService != nil {
 				value, err = undoService.CreateDerivedImageNodeFromReader(
 					request.Context(), projectID, sourceNodeID, sourceAssetID,
-					query.Get("operation"), query.Get("params"),
+					operation, query.Get("params"),
 					query.Get("name"), request.Header.Get("Content-Type"), request.Body,
 					positionX, positionY)
 			} else {
 				value, err = projects.CreateDerivedImageNodeFromReader(
 					request.Context(), projectID, sourceNodeID, sourceAssetID,
-					query.Get("operation"), query.Get("params"),
+					operation, query.Get("params"),
 					query.Get("name"), request.Header.Get("Content-Type"), request.Body,
 					positionX, positionY)
 			}
+			if err != nil {
+				writeUploadError(response, err)
+				return
+			}
+			writeUploadJSON(response, value)
+		case "/upload/image-angle-node":
+			value, err := handleImageAngleNodeUpload(
+				response, request, nodes, projects, undoService, catalog,
+			)
 			if err != nil {
 				writeUploadError(response, err)
 				return
@@ -320,6 +338,157 @@ func parseUploadCoordinate(raw string) (float64, error) {
 		return 0, platform.NewAppError("invalid_canvas_position", nil)
 	}
 	return value, nil
+}
+
+type imageAngleNodeRequest struct {
+	ProjectID     string   `json:"project_id"`
+	SourceNodeID  string   `json:"source_node_id"`
+	SourceAssetID string   `json:"source_asset_id"`
+	ProviderID    string   `json:"provider_id"`
+	ModelID       string   `json:"model_id"`
+	Azimuth       *int     `json:"azimuth"`
+	Elevation     *int     `json:"elevation"`
+	Distance      *string  `json:"distance"`
+	ExtraPrompt   *string  `json:"extra_prompt"`
+	X             *float64 `json:"x"`
+	Y             *float64 `json:"y"`
+}
+
+func decodeImageAngleNodeRequest(response http.ResponseWriter, request *http.Request) (imageAngleNodeRequest, error) {
+	decoder := json.NewDecoder(http.MaxBytesReader(response, request.Body, maxImageAngleRequestBytes))
+	decoder.DisallowUnknownFields()
+	var payload *imageAngleNodeRequest
+	if err := decoder.Decode(&payload); err != nil || payload == nil {
+		return imageAngleNodeRequest{}, platform.NewAppError("invalid_request_body", nil)
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return imageAngleNodeRequest{}, platform.NewAppError("invalid_request_body", nil)
+	}
+	return *payload, nil
+}
+
+func normalizeImageAngleRequestError(request *http.Request, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctxErr := request.Context().Err(); ctxErr != nil {
+		if errors.Is(ctxErr, context.DeadlineExceeded) {
+			return platform.NewAppError("request_timeout", nil)
+		}
+		return platform.NewAppError("canceled", nil)
+	}
+	return err
+}
+
+func handleImageAngleNodeUpload(
+	response http.ResponseWriter, request *http.Request,
+	nodes *node.Service, projects *project.Service, undoService *undo.Service, catalog *generation.Service,
+) (project.CreateDerivedImageNodeResult, error) {
+	payload, err := decodeImageAngleNodeRequest(response, request)
+	if err != nil {
+		return project.CreateDerivedImageNodeResult{}, err
+	}
+	projectID := strings.TrimSpace(payload.ProjectID)
+	if projectID == "" {
+		return project.CreateDerivedImageNodeResult{}, platform.NewAppError("project_id_required", nil)
+	}
+	sourceNodeID := strings.TrimSpace(payload.SourceNodeID)
+	if sourceNodeID == "" {
+		return project.CreateDerivedImageNodeResult{}, platform.NewAppError("source_node_id_required", nil)
+	}
+	sourceAssetID := strings.TrimSpace(payload.SourceAssetID)
+	if sourceAssetID == "" {
+		return project.CreateDerivedImageNodeResult{}, platform.NewAppError("asset_id_required", nil)
+	}
+	providerID := strings.TrimSpace(payload.ProviderID)
+	if providerID == "" {
+		return project.CreateDerivedImageNodeResult{}, platform.NewAppError("provider_id_required", nil)
+	}
+	modelID := strings.TrimSpace(payload.ModelID)
+	if modelID == "" {
+		return project.CreateDerivedImageNodeResult{}, platform.NewAppError("model_id_required", nil)
+	}
+	if payload.Azimuth == nil || payload.Elevation == nil || payload.Distance == nil {
+		return project.CreateDerivedImageNodeResult{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	if payload.X == nil || payload.Y == nil ||
+		math.IsNaN(*payload.X) || math.IsInf(*payload.X, 0) ||
+		math.IsNaN(*payload.Y) || math.IsInf(*payload.Y, 0) {
+		return project.CreateDerivedImageNodeResult{}, platform.NewAppError("invalid_canvas_position", nil)
+	}
+	extraPrompt := ""
+	if payload.ExtraPrompt != nil {
+		extraPrompt = *payload.ExtraPrompt
+	}
+	if err := generation.ValidateImageAngleParams(*payload.Azimuth, *payload.Elevation, *payload.Distance, extraPrompt); err != nil {
+		return project.CreateDerivedImageNodeResult{}, err
+	}
+	ctx := request.Context()
+	exists, err := projects.ProjectExists(ctx, projectID)
+	if err != nil {
+		return project.CreateDerivedImageNodeResult{}, normalizeImageAngleRequestError(request, err)
+	}
+	if !exists {
+		return project.CreateDerivedImageNodeResult{}, project.ErrProjectNotFound
+	}
+	verified, err := nodes.VerifyDerivedImageSource(ctx, projectID, sourceNodeID, sourceAssetID)
+	if err != nil {
+		return project.CreateDerivedImageNodeResult{}, normalizeImageAngleRequestError(request, err)
+	}
+	sourceAsset := verified.SourceAsset
+	if catalog == nil {
+		return project.CreateDerivedImageNodeResult{}, platform.NewAppError("generation_service_unavailable", nil)
+	}
+	result, err := catalog.ExecuteImageAngle(ctx, generation.ImageAngleRequest{
+		ProviderID:      providerID,
+		ModelID:         modelID,
+		SourceBlobID:    sourceAsset.BlobID,
+		SourceAssetName: sourceAsset.Name,
+		SourceWidth:     sourceAsset.Width,
+		SourceHeight:    sourceAsset.Height,
+		Azimuth:         *payload.Azimuth,
+		Elevation:       *payload.Elevation,
+		Distance:        *payload.Distance,
+		ExtraPrompt:     extraPrompt,
+	})
+	if err != nil {
+		return project.CreateDerivedImageNodeResult{}, normalizeImageAngleRequestError(request, err)
+	}
+	paramsJSON, err := json.Marshal(node.ImageAngleParams{
+		Azimuth:          *payload.Azimuth,
+		Elevation:        *payload.Elevation,
+		Distance:         *payload.Distance,
+		ExtraPrompt:      generation.NormalizeImageAngleExtraPrompt(extraPrompt),
+		ProviderID:       result.ProviderID,
+		ProviderName:     result.ProviderName,
+		ModelID:          result.ModelID,
+		ModelDisplayName: result.ModelDisplayName,
+		Resolution:       result.Resolution,
+		SourceWidth:      sourceAsset.Width,
+		SourceHeight:     sourceAsset.Height,
+	})
+	if err != nil {
+		return project.CreateDerivedImageNodeResult{}, err
+	}
+	body := bytes.NewReader(result.ImageBytes)
+	var created project.CreateDerivedImageNodeResult
+	if undoService != nil {
+		created, err = undoService.CreateDerivedImageNodeFromReader(
+			ctx, projectID, sourceNodeID, sourceAssetID,
+			node.DerivationOpImageAngle, string(paramsJSON), sourceAsset.Name, "",
+			body, *payload.X, *payload.Y,
+		)
+	} else {
+		created, err = projects.CreateDerivedImageNodeFromReader(
+			ctx, projectID, sourceNodeID, sourceAssetID,
+			node.DerivationOpImageAngle, string(paramsJSON), sourceAsset.Name, "",
+			body, *payload.X, *payload.Y,
+		)
+	}
+	if err != nil {
+		return project.CreateDerivedImageNodeResult{}, normalizeImageAngleRequestError(request, err)
+	}
+	return created, nil
 }
 
 func writeUploadError(response http.ResponseWriter, err error) {

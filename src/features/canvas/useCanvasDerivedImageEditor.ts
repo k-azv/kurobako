@@ -6,7 +6,11 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { uploadDerivedImageNode, type DerivedImageUploadOperation } from "@/api/client";
+import {
+  createImageAngleNode,
+  uploadDerivedImageNode,
+  type DerivedImageUploadOperation,
+} from "@/api/client";
 import {
   canEditDerivedImageSource,
   type CanvasNoticeOptions,
@@ -60,6 +64,8 @@ function formatCreatedNotice(mode: DerivedImageEditMode, name: string): string {
       return messages.canvasAnnotateCreated(name);
     case "inpaint":
       return messages.canvasInpaintCreated(name);
+    case "angle":
+      return messages.canvasAngleCreated(name);
   }
 }
 
@@ -76,6 +82,8 @@ function formatReloadFailedNotice(
       return messages.canvasAnnotateReloadFailed(name, reason);
     case "inpaint":
       return messages.canvasInpaintReloadFailed(name, reason);
+    case "angle":
+      return messages.canvasAngleReloadFailed(name, reason);
   }
 }
 
@@ -83,15 +91,31 @@ function resolveCommitOutputDimensions(commitInput: DerivedImageCommit): {
   width: number;
   height: number;
 } {
-  return commitInput.mode === "crop"
-    ? { width: commitInput.payload.params.width, height: commitInput.payload.params.height }
-    : {
+  switch (commitInput.mode) {
+    case "crop":
+      return { width: commitInput.payload.params.width, height: commitInput.payload.params.height };
+    case "annotate":
+      return {
         width: commitInput.payload.params.source_width,
         height: commitInput.payload.params.source_height,
       };
+    case "inpaint":
+      return {
+        width: commitInput.payload.params.source_width,
+        height: commitInput.payload.params.source_height,
+      };
+    case "angle": {
+      const { naturalWidth, naturalHeight } = commitInput.payload;
+      return naturalWidth && naturalHeight && naturalWidth > 0 && naturalHeight > 0
+        ? { width: naturalWidth, height: naturalHeight }
+        : { width: commitInput.media.width, height: commitInput.media.height };
+    }
+  }
 }
 
-function resolveUploadOperation(commitInput: DerivedImageCommit): DerivedImageUploadOperation {
+function resolveUploadOperation(
+  commitInput: Exclude<DerivedImageCommit, { mode: "angle" }>,
+): DerivedImageUploadOperation {
   switch (commitInput.mode) {
     case "crop":
       return { operation: "image_crop", params: commitInput.payload.params };
@@ -100,6 +124,39 @@ function resolveUploadOperation(commitInput: DerivedImageCommit): DerivedImageUp
     case "inpaint":
       return { operation: "image_inpaint", params: commitInput.payload.params };
   }
+}
+
+function computeDerivedImagePosition(
+  commitInput: DerivedImageCommit,
+  flow: RefObject<FlowInstance | null>,
+): { x: number; y: number } {
+  const state = canvasStore.getState();
+  const sourceRecord = state.records.find((record) => record.node.id === commitInput.sourceNodeID);
+  if (!sourceRecord) {
+    throw new Error(activeMessages().errNodeNotFound());
+  }
+  const flowInstance = flow.current;
+  const nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
+  const sourceBox = resolveCanvasObstacleBox(
+    flowInstance,
+    nodesByID.get(commitInput.sourceNodeID),
+    sourceRecord,
+  );
+  if (!sourceBox) {
+    throw new Error(activeMessages().errNodeNotFound());
+  }
+  const existingBoxes = state.records
+    .map((record) => resolveCanvasObstacleBox(flowInstance, nodesByID.get(record.node.id), record))
+    .filter((box): box is NonNullable<typeof box> => box !== null);
+  const displaySize = resolveNodeDisplaySize({
+    kind: "image",
+    media: resolveCommitOutputDimensions(commitInput),
+  });
+  return computeRightSideBranchPosition(
+    sourceBox,
+    { width: displaySize.width, height: displaySize.height },
+    existingBoxes,
+  );
 }
 
 export function useCanvasDerivedImageEditor(
@@ -197,6 +254,48 @@ export function useCanvasDerivedImageEditor(
     [setTarget],
   );
 
+  const finalizeCreated = useCallback(
+    async (
+      mode: DerivedImageEditMode,
+      sourceNodeID: string,
+      createdNodeID: string,
+      createdNodeName: string,
+      requestEpoch: number,
+    ): Promise<void> => {
+      try {
+        await reloadCanvas(createdNodeID);
+      } catch (cause) {
+        if (epochRef.current !== requestEpoch) return;
+        const reason = errorMessage(cause);
+        showNotice(
+          formatReloadFailedNotice(mode, createdNodeName, reason),
+          { nodeID: createdNodeID, opensConfig: false },
+          { renderMessage: () => formatReloadFailedNotice(mode, createdNodeName, reason) },
+        );
+        return;
+      }
+      if (epochRef.current !== requestEpoch) return;
+      setConfigurationNode(null);
+      setExpandedVersionNodeID(null);
+      canvasStore.getState().selectOnlyNode(createdNodeID);
+      revealCreatedEdges([sourceNodeID], createdNodeID);
+      showNotice(
+        formatCreatedNotice(mode, createdNodeName),
+        { nodeID: createdNodeID, opensConfig: false },
+        { renderMessage: () => formatCreatedNotice(mode, createdNodeName) },
+      );
+      handoffFocusToNodeCard(createdNodeID);
+    },
+    [
+      handoffFocusToNodeCard,
+      reloadCanvas,
+      revealCreatedEdges,
+      setConfigurationNode,
+      setExpandedVersionNodeID,
+      showNotice,
+    ],
+  );
+
   const commit = useCallback(
     async (commitInput: DerivedImageCommit): Promise<void> => {
       const activeTarget = targetRef.current;
@@ -212,39 +311,47 @@ export function useCanvasDerivedImageEditor(
       // flushPendingCanvasLayouts shares the same SerialQueue as run(), so it must run outside run()
       await flushPendingCanvasLayouts();
       if (epochRef.current !== requestEpoch) return;
+
+      if (commitInput.mode === "angle") {
+        const position = computeDerivedImagePosition(commitInput, flow);
+        let created;
+        try {
+          created = await createImageAngleNode(
+            {
+              projectID,
+              sourceNodeID: commitInput.sourceNodeID,
+              sourceAssetID: commitInput.sourceAssetID,
+              providerID: commitInput.payload.providerID,
+              modelID: commitInput.payload.modelID,
+              params: commitInput.payload.params,
+              positionX: position.x,
+              positionY: position.y,
+            },
+            commitInput.signal,
+          );
+        } catch (cause) {
+          if (epochRef.current !== requestEpoch) return;
+          throw cause;
+        }
+        if (epochRef.current !== requestEpoch) return;
+        targetRef.current = null;
+        setTarget(null);
+        await run(async () => {
+          if (epochRef.current !== requestEpoch) return;
+          await finalizeCreated(
+            "angle",
+            commitInput.sourceNodeID,
+            created.node.node.id,
+            created.node.node.name,
+            requestEpoch,
+          );
+        }, false);
+        return;
+      }
+
       await run(async () => {
         if (epochRef.current !== requestEpoch) return;
-        const state = canvasStore.getState();
-        const sourceRecord = state.records.find(
-          (record) => record.node.id === commitInput.sourceNodeID,
-        );
-        if (!sourceRecord) {
-          throw new Error(activeMessages().errNodeNotFound());
-        }
-        const flowInstance = flow.current;
-        const nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
-        const sourceBox = resolveCanvasObstacleBox(
-          flowInstance,
-          nodesByID.get(commitInput.sourceNodeID),
-          sourceRecord,
-        );
-        if (!sourceBox) {
-          throw new Error(activeMessages().errNodeNotFound());
-        }
-        const existingBoxes = state.records
-          .map((record) =>
-            resolveCanvasObstacleBox(flowInstance, nodesByID.get(record.node.id), record),
-          )
-          .filter((box): box is NonNullable<typeof box> => box !== null);
-        const displaySize = resolveNodeDisplaySize({
-          kind: "image",
-          media: resolveCommitOutputDimensions(commitInput),
-        });
-        const position = computeRightSideBranchPosition(
-          sourceBox,
-          { width: displaySize.width, height: displaySize.height },
-          existingBoxes,
-        );
+        const position = computeDerivedImagePosition(commitInput, flow);
         const created = await uploadDerivedImageNode({
           projectID,
           sourceNodeID: commitInput.sourceNodeID,
@@ -256,51 +363,18 @@ export function useCanvasDerivedImageEditor(
           positionY: position.y,
         });
         if (epochRef.current !== requestEpoch) return;
-        const createdNodeID = created.node.node.id;
-        const createdNodeName = created.node.node.name;
         targetRef.current = null;
         setTarget(null);
-        try {
-          await reloadCanvas(createdNodeID);
-        } catch (cause) {
-          if (epochRef.current !== requestEpoch) return;
-          const reason = errorMessage(cause);
-          showNotice(
-            formatReloadFailedNotice(commitInput.mode, createdNodeName, reason),
-            { nodeID: createdNodeID, opensConfig: false },
-            {
-              renderMessage: () =>
-                formatReloadFailedNotice(commitInput.mode, createdNodeName, reason),
-            },
-          );
-          return;
-        }
-        if (epochRef.current !== requestEpoch) return;
-        setConfigurationNode(null);
-        setExpandedVersionNodeID(null);
-        canvasStore.getState().selectOnlyNode(createdNodeID);
-        revealCreatedEdges([commitInput.sourceNodeID], createdNodeID);
-        showNotice(
-          formatCreatedNotice(commitInput.mode, createdNodeName),
-          { nodeID: createdNodeID, opensConfig: false },
-          { renderMessage: () => formatCreatedNotice(commitInput.mode, createdNodeName) },
+        await finalizeCreated(
+          commitInput.mode,
+          commitInput.sourceNodeID,
+          created.node.node.id,
+          created.node.node.name,
+          requestEpoch,
         );
-        handoffFocusToNodeCard(createdNodeID);
       }, false);
     },
-    [
-      flow,
-      flushPendingCanvasLayouts,
-      handoffFocusToNodeCard,
-      projectID,
-      reloadCanvas,
-      revealCreatedEdges,
-      run,
-      setConfigurationNode,
-      setExpandedVersionNodeID,
-      setTarget,
-      showNotice,
-    ],
+    [finalizeCreated, flow, flushPendingCanvasLayouts, projectID, run, setTarget],
   );
 
   return { openFromNode, openFromViewer, close, clearMatching, commit };

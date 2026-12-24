@@ -118,6 +118,67 @@ describe("structured AppError decoding and bilingual rendering", () => {
     );
   });
 
+  test("falls back to task error renderers for image angle TaskError codes", () => {
+    setLocaleForTest("en");
+    expect(formatApiError(appError("empty_image_output"), "general", "fallback")).toBe(
+      "The provider returned no image result",
+    );
+    expect(formatApiError(appError("content_safety_rejected"), "general", "fallback")).toBe(
+      "Input or output content was rejected by safety moderation",
+    );
+    expect(
+      formatApiError(
+        appError("remote_rejected_request_detail", { status: "400", detail: "bad angle" }),
+        "general",
+        "fallback",
+      ),
+    ).toBe("The remote server rejected the request (HTTP 400): bad angle");
+    expect(
+      formatApiError(appError("input_too_large", { maxMiB: "64" }), "general", "fallback"),
+    ).toBe("Reference media exceeds the 64 MiB limit");
+    expect(formatApiError(appError("direct_output_url_expired"), "general", "fallback")).toBe(
+      "The direct output download link has expired",
+    );
+
+    setLocaleForTest("zh-Hans");
+    expect(formatApiError(appError("empty_image_output"), "general", "fallback")).toBe(
+      "供应商未返回图片结果",
+    );
+    expect(formatApiError(appError("content_safety_rejected"), "general", "fallback")).toBe(
+      "输入或输出内容未通过安全审核",
+    );
+    expect(
+      formatApiError(
+        appError("remote_rejected_request_detail", { status: "429", detail: "slow down" }),
+        "general",
+        "fallback",
+      ),
+    ).toBe("远端拒绝请求（HTTP 429）：slow down");
+  });
+
+  test("renders image angle upload and protocol errors in en and zh-Hans", () => {
+    const cases: Array<[string, string, string]> = [
+      [
+        "unsupported_image_edit_model",
+        "Selected model does not support image angle editing",
+        "所选模型不支持改变视角",
+      ],
+      ["provider_id_required", "Provider ID is required", "缺少供应商标识"],
+      ["model_id_required", "Model ID is required", "缺少模型标识"],
+      ["invalid_request_body", "Invalid request body", "请求体格式无效"],
+    ];
+    setLocaleForTest("en");
+    for (const [code, enText] of cases) {
+      expect(formatApiError(appError(code), "general")).toBe(enText);
+      expect(formatErrorCode(code)).toBe(enText);
+    }
+    setLocaleForTest("zh-Hans");
+    for (const [code, , zhText] of cases) {
+      expect(formatApiError(appError(code), "general")).toBe(zhText);
+      expect(formatErrorCode(code)).toBe(zhText);
+    }
+  });
+
   test("renders config_validation_failed issue payloads in en and zh-Hans", () => {
     const validation = appError("config_validation_failed", undefined, [
       {

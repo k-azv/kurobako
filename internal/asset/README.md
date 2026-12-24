@@ -1,6 +1,6 @@
 # asset
 
-管理底层 `Blob`、项目逻辑素材、单跳生成元数据、本地衍生来源与两级删除，公开契约见 [service.go](service.go)、[archive.go](archive.go)、[pending.go](pending.go)、[derivation.go](derivation.go)、[deletion.go](deletion.go)、[blob.go](blob.go)、[duplicate.go](duplicate.go)、[export.go](export.go) 与 [batch_export.go](batch_export.go)
+管理底层 `Blob`、项目逻辑素材、单跳生成元数据、衍生来源与两级删除，公开契约见 [service.go](service.go)、[archive.go](archive.go)、[pending.go](pending.go)、[derivation.go](derivation.go)、[deletion.go](deletion.go)、[blob.go](blob.go)、[duplicate.go](duplicate.go)、[export.go](export.go) 与 [batch_export.go](batch_export.go)
 
 ## 数据模型
 
@@ -12,7 +12,7 @@
 
 就绪态本项目素材写入（`ImportImageFile`、`ImportMediaFile`、`CreateText`、`EditText`、`ReuseBlobInProject` 实际新建素材、`CompletePendingUpload` 成功转 `ready` 与就绪素材删除）在提交事务内显式追加一次所属项目 `updated_at` 更新；`BeginPendingUpload`、`FailPendingUpload`、`CleanupFailedUpload`、失败提交、复用已有素材、`pending`/`failed` 素材删除与项目级联清理保持原时间。`CreateTextStatements`、`EditTextStatements`、`ReuseBlobInProjectStatements` 等语句构造器只返回素材业务语句，由实际提交入口按上述语义追加一次项目时间更新
 
-`CloneProjectStatements` 为目标项目生成就绪素材、单跳生成元数据与本地衍生来源语句并返回源/目标素材 ID 映射：只复制 `ready` 素材，跳过 `pending`/`failed`，克隆后就绪素材保持源 ID 相对顺序；文本携带正文，媒体共享 `blob_id`；元数据与衍生输入均保留 `removed` 与 detached 的空 `input_asset_id`，非空输入须能映射，否则返回错误。该入口只构造语句，不执行写入或发布通知，由项目复制事务与目标项目记录一并提交
+`CloneProjectStatements` 为目标项目生成就绪素材、单跳生成元数据与衍生来源语句并返回源/目标素材 ID 映射：只复制 `ready` 素材，跳过 `pending`/`failed`，克隆后就绪素材保持源 ID 相对顺序；文本携带正文，媒体共享 `blob_id`；元数据与衍生输入均保留 `removed` 与 detached 的空 `input_asset_id`，非空输入须能映射，否则返回错误。该入口只构造语句，不执行写入或发布通知，由项目复制事务与目标项目记录一并提交
 
 ## 媒体归档
 
@@ -32,13 +32,13 @@
 
 ## 衍生来源元数据
 
-`asset_derivations` 与 `asset_derivation_inputs`（见 [derivation.go](derivation.go)、[ADR 0016](../../docs/adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md) 与 [ADR 0020](../../docs/adr/0020-client-masked-image-inpaint-via-derivation-provenance.md)）记录非配方媒体衍生操作（当前为 `image_crop`、`image_annotate` 与 `image_inpaint`）的操作标识、参数 JSON 与单跳直接来源输入，与 AI 生成配方表物理分离。`Asset` 与 `MediaPreview` 的 `HasMetadata` 严格仅表示存在 `asset_metadata`，`HasDerivation` 仅表示存在 `asset_derivations`，确保「保存提示词」、版本配置恢复与批量导出 AI 标识不误作用于衍生图
+`asset_derivations` 与 `asset_derivation_inputs`（见 [derivation.go](derivation.go)、[ADR 0016](../../docs/adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)、[ADR 0020](../../docs/adr/0020-client-masked-image-inpaint-via-derivation-provenance.md) 与 [ADR 0021](../../docs/adr/0021-synchronous-ai-image-angle-derivation.md)）记录非配方媒体衍生操作（当前为 `image_crop`、`image_annotate`、`image_inpaint` 与同步 AI 视角 `image_angle`）的操作标识、参数 JSON 与单跳直接来源输入，与 AI 生成配方表物理分离；`image_inpaint` 由前端涂抹蒙版合成后上传，`image_angle` 经后端同步模型调用产生，二者均仅写衍生来源并保持 `HasMetadata = false`。`Asset` 与 `MediaPreview` 的 `HasMetadata` 严格仅表示存在 `asset_metadata`，`HasDerivation` 仅表示存在 `asset_derivations`，确保「保存提示词」、版本配置恢复与批量导出 AI 标识不误作用于衍生图
 
 `PreparedAssetDerivationStatements` 校验产出与来源同项目、操作标识非空、参数为合法 JSON 对象、槽位序号不重复、输入 `role` 非空、文本输入无 `blob_id` 且媒体输入 `blob_id` 一致；`GetAssetDerivation` 对无衍生记录的素材返回 `(nil, nil)`，来源输入按 `slot_index` 升序返回
 
 ## 两级删除
 
-`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用：节点返回 `node_content` 与 `node_config`，生成返回未终结任务与现存版本占用，`asset` 自身返回 `metadata_input`（AI 生成输入）与 `derivation_input`（本地衍生来源输入，位置形如 `derivation_input:<slot>:<role>`）。`DeleteProjectAsset` 在写锁内重新汇总：存在一级占用返回 `blocked_tier = 1`；仅二级占用时未确认返回 `blocked_tier = 2`，确认后出现预期产出之外的新成果返回 `scope_expanded = true` 与最新清单，确认断链时同事务更新 `asset_metadata_inputs` 与 `asset_derivation_inputs` 置 `removed = 1`、`input_asset_id = NULL`、`input_blob_id = NULL` 并对受影响产出发布 `updated`。`DeleteAsset` 被阻止时返回 `InUseError`；`DeleteProjectStatements` 返回删除语句与候选 Blob ID，提交后交给 `ReclaimUnreferencedBlobs` 复核。`RegisterBlobHolderChecker`、`RegisterUsageChecker` 与 `RegisterProjectChecker` 分别接入外部持有者、一级占用与项目存在性校验
+`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用：节点返回 `node_content` 与 `node_config`，生成返回未终结任务与现存版本占用，`asset` 自身返回 `metadata_input`（AI 生成输入）与 `derivation_input`（衍生来源输入，含 `image_inpaint`、`image_angle` 等所有衍生操作，位置形如 `derivation_input:<slot>:<role>`）。`DeleteProjectAsset` 在写锁内重新汇总：存在一级占用返回 `blocked_tier = 1`；仅二级占用时未确认返回 `blocked_tier = 2`，确认后出现预期产出之外的新成果返回 `scope_expanded = true` 与最新清单，确认断链时同事务更新 `asset_metadata_inputs` 与 `asset_derivation_inputs` 置 `removed = 1`、`input_asset_id = NULL`、`input_blob_id = NULL` 并对受影响产出发布 `updated`。`DeleteAsset` 被阻止时返回 `InUseError`；`DeleteProjectStatements` 返回删除语句与候选 Blob ID，提交后交给 `ReclaimUnreferencedBlobs` 复核。`RegisterBlobHolderChecker`、`RegisterUsageChecker` 与 `RegisterProjectChecker` 分别接入外部持有者、一级占用与项目存在性校验
 
 ## Blob 回收
 

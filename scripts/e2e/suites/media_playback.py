@@ -686,6 +686,8 @@ def _verify_viewer_and_stage_menu(
         {"label": "网格视图", "prevented": True, "focused": True, "menu": False},
         {"label": "裁剪", "prevented": True, "focused": True, "menu": False},
         {"label": "批注", "prevented": True, "focused": True, "menu": False},
+        {"label": "局部重绘", "prevented": True, "focused": True, "menu": False},
+        {"label": "改变视角", "prevented": True, "focused": True, "menu": False},
         {"label": "另存为", "prevented": True, "focused": True, "menu": False},
     ], tool_menus
 

@@ -39,6 +39,8 @@
 
 `resolveProviderModels` 按唯一优先级 `用户显式配置 > 预设内置定义 > 当前有效远端发现快照 > unavailable` 合并去重，按绑定解析 `model/<namespace>/<model_id>`、`protocol/<namespace>/<protocol_id>` 或 `llm/<protocol>`，生成 `ProviderModelView`（含 `configured`、`binding_status`、`binding_display_name`、`stale`、`can_configure`、`can_delete` 与文本 `text` 视图，`text` 暴露 `same_as`、`same_as_status`、`baseline`、`overrides` 与 `effective` 的 `vision`/`reasoning`/`available_efforts`/`enabled_efforts`/`default_effort`/`max_output_tokens`）；`configured` 标记显式持久化条目，文本模型 `can_delete` 仅对显式且非预设内置条目为真。显示名称统一由单一规则 `alias → 实际 model_id 的内置/远端名 → 实际 model_id 精确命中的 models.dev 名 → model_id` 计算，`same_as` 绝不参与改名。媒体条目的 `binding_display_name` 在条目 `model_id` 与其绑定的内置媒体模型 `model_id` 一致时展示底层 `MediaProtocol` 展示名，以 `Same as` 引用其他内置模型时展示被引用内置模型的展示名；预设内置与远端发现同名时内置优先且不标 `stale`，仅完整远端快照缺失已启用 `source: "remote"` 条目时为 `stale: true`，且 `stale` 与 `same_as_status` 相互独立；删除仅移除用户显式条目并重走同一解析链（命中内置或有效远端快照且类型兼容时恢复为未勾选可选项）。`ResolveTextModel(ctx, ResolveTextModelInput)` 提供只读预览，`text == nil` 对模型 ID 执行一次自动匹配，显式 `text` 按同一 baseline 决策表解析并返回 `TextModelResolution{Text, DefaultProtocol, DisplayName}`；传入 `provider_id` 且命中已保存模型时读取既有配置，使缺失引用的离线 `baseline` 得以保留。`ListTextModelReferences(ctx)` 暴露按小写 ID 排序的 models.dev 标准模型 `{id, name}` 候选清单（空目录返回空切片）。`ListModels(nodeKind)` 仅返回已启用且绑定可解析、类型匹配的轻量 `ModelSummary{provider_id, provider_name, model_id, display_name, node_kind, binding_display_name}`，不携带模式、参数或约束规则表；只读保护态下返回空切片与 `nil` 错误
 
+`ListImageEditModels(ctx)` 返回 `ImageEditModelsResult{ProtectedMode, Models}`，仅收集已启用、绑定解析就绪、节点类型为 `image` 且底层协议为 `protocol/minimax/image` 的轻量 `ModelSummary`，并稳定将 `MiniMax-H3-Image` 排在首位；只读保护态返回 `ProtectedMode=true`、空列表与 `nil` 错误
+
 [node_resolve.go](node_resolve.go) 提供节点侧只读模型状态端口：`StoreStatus` 暴露供应商存储状态，`ResolveModelForNode(providerID, modelID, expectedNodeKind)` 返回 `ResolvedNodeModel`（`available` / `disabled` / `unavailable` 三态、`ProtectedMode`、`ProviderExists`、展示名、`NodeKindMismatch`、统一 `Capabilities`、`UploadSupport`、`HasFileUploader` 与 `ExtraValidator`），`DefaultModelForKind(nodeKind)` 按供应商与解析顺序返回首个启用且绑定可解析的默认模型。保护态下两者均返回 `unavailable` 或不存在而不抛错，保证节点配置、版本历史与撤销在只读保护态下可读；文本模型能力投影消费 `text.effective`，为固定 `script` 模式（`vision` 决定是否接受图片参考）与按 `enabled_efforts`（默认 `default_effort`）投影的 `reasoning_effort` 参数；`same_as_status = "missing"` 的引用失效模型仍保持可解析、可求值、可提交
 
 ## 连通性探针与预设远端发现
@@ -93,6 +95,12 @@ H3 视频仅 `MiniMax-H3-Max` 声明 `prompt_expansion_mode` 并映射到出站 
 
 [uploader.go](provider/minimax/uploader.go) 的 `FileUploader` 将 `mm_file://<file_id>` 缓存于 `<dataDir>/minimax_upload_cache.json`（目录 `0700`、文件 `0600` 原子写，6 天 TTL，键为 `(provider_id, conn_fingerprint, blob_id, purpose)` 长度前缀键），损坏静默清空重建，`Invalidate` 按 `expectedRef` 比较后删除；[conformance_test.go](provider/minimax/conformance_test.go) 全量接入 `conformance.RunProviderSuite` 并覆盖非标准参数双语 `Labels`、六套协议与全部模型出站断言
 
+## 同步图像视角编辑
+
+`ImageAngleRequest`、`ImageAngleOutput`、`ImageEditModelsResult` 与 `ListImageEditModels`、`CompileImageAnglePrompt`、`ValidateImageAngleParams`、`ImageAngleResolutionForSize`、`ExecuteImageAngle`（[image_angle.go](image_angle.go)）提供 `image_angle` 单图同步编辑：水平角 `[-180, 180]`、俯仰角 `[-60, 60]`、5 档 `distance`（`close_up`、`medium_close`、`original`、`wide`、`extreme_wide`）与裁剪后不超过 4000 Unicode 字符的可选 `extra_prompt`；除 `azimuth=0 && elevation=0 && distance=original` 且补充说明为空外必须至少改变一项（否则 `invalid_derivation_params`）。`CompileImageAnglePrompt` 确定性编译界面语言无关的固定英文结构化编辑骨架（主体身份、外观、比例与材质保持、方位/俯仰/景别锚点、新暴露面物理重建与可选用户补充说明原样追加）
+
+`ExecuteImageAngle` 解析可用模型（只读保护态返回 `provider_store_protected`，缺失/禁用/类型或协议不符沿用既有错误语义且仅接受 `protocol/minimax/image`），以 `InputMode: "reference"`、`Count: 1`、`aspect_ratio: "auto"`、按源图面积映射的 `resolution`（`<=1.5MP` 为 `1K`、`<=4.5MP` 为 `2K`、其余 `4K`）单次同步调用 `protocol/minimax/image` 的 `Submit`，全链路透传调用方 `ctx`；不创建 `generation_tasks`、不获取节点任务锁。响应统一读取 `Direct` 或 `DirectItems[0]` 并关闭多余正文，支持内联 `b64_json` 解码与 `url` 经凭据隔离下载（单图上限 64 MiB，下载超时沿用 `EngineOptions.DownloadAttemptTimeout`，默认 `5m`）；错误将 `*TaskError` 的 `Code`/`Params` 映射为 `*platform.AppError`，父上下文取消/超时映射 `canceled` / `request_timeout`，空输出或越界字节分别返回 `empty_image_output` / `response_too_large`；模型与供应商展示快照随 `ImageAngleOutput` 返回供调用方冻结
+
 ## 启动与退出生命周期
 
 应用在迁移与孤立归档清理后调用 `Start(ctx, options)`：规范化引擎配置后先同步执行启动恢复扫描，再启动 `dispatchLoop`、`controlLoop` 与 `archiveLoop` 并唤醒待派发任务；`Close` 取消引擎上下文、等待调度循环与活动任务退出、关闭空闲 HTTP 连接并关闭排空文本流事件 hub
@@ -107,7 +115,7 @@ H3 视频仅 `MiniMax-H3-Max` 声明 `prompt_expansion_mode` 并映射到出站 
 
 - `ListImageInpaintModels(ctx)`：复用 `collectEnabledModels` 遍历已启用且绑定就绪的模型，只读保护态下返回 `protected_mode: true` 与空列表而不抛错，否则筛选底层协议为 `protocol/minimax/image` 的 `image` 模型并确定性优先排列 `MiniMax-H3-Image`（经桌面绑定层暴露给前端）
 - `ExecuteImageInpaint(ctx, ImageInpaintRequest)`：校验非保护态、模型归属与协议、去空白后 `1..ImageInpaintMaxPromptRunes`（`4000`）个 Unicode 字符的用户提示词、`resolution` 白名单（`1K`/`2K`/`4K`）以及两张内存输入图非空、受支持格式与单图 `<= ImageInpaintMaxImageBytes`（`64 MiB`）；在后端拼接固定内部重绘引导模板（不回写用户提示词或衍生参数），经 `providerConnection` 与 `NewTrackedParamReader`（`aspect_ratio: "auto"`、`resolution` 映射上游 `area`、`n: 1`）直调 `protocol.Submit`
-- 输出与错误边界：`Direct.Body` 在上限保护下读取字节流，`Direct.URL` 复用 `platform.WrapCredentialScopedClient` 有界下载；所有 `*generation.TaskError` 与上下文取消在返回前经 `toAppError` 统一转换为保留原 `Code` 与 `Params` 的 `*platform.AppError`；全程不创建 `generation_tasks`、不锁定源节点、不写临时文件
+- 输出与错误边界：`Direct.Body` 在上限保护下读取字节流，`Direct.URL` 复用 `platform.WrapCredentialScopedClient` 在 `EngineOptions.DownloadAttemptTimeout`（默认 `5m`）内完成有界下载；所有 `*generation.TaskError` 与上下文取消在返回前统一转换为保留原 `Code` 与 `Params` 的 `*platform.AppError`；全程不创建 `generation_tasks`、不锁定源节点、不写临时文件
 
 ## 成果归档
 

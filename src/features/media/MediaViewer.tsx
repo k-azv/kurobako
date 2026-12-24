@@ -25,6 +25,7 @@ import {
   LoaderCircle,
   Paintbrush,
   PencilLine,
+  Rotate3d,
   SquareArrowUpRight,
   XIcon,
 } from "@/components/ui/icons";
@@ -152,6 +153,13 @@ export function MediaViewerStageMenu({
             onClick={() => runAction(() => onEditImage("inpaint"))}
           >
             {messages.canvasMenuInpaint()}
+          </MenuItem>
+          <MenuItem
+            testID="viewer-stage-angle"
+            icon={<Rotate3d size={15} />}
+            onClick={() => runAction(() => onEditImage("angle"))}
+          >
+            {messages.canvasMenuAngle()}
           </MenuItem>
         </>
       ) : null}
@@ -579,6 +587,24 @@ function MediaViewerContent({
                       onClick={() => editCurrentImage("inpaint")}
                     >
                       <Paintbrush size={14} aria-hidden="true" />
+                    </button>
+                  </TooltipHint>
+                  <TooltipHint
+                    label={messages.canvasMenuAngle()}
+                    delay={300}
+                    side="bottom"
+                    sideOffset={6}
+                  >
+                    <button
+                      className="viewer-stage-orb"
+                      data-media-focus="outer"
+                      type="button"
+                      aria-label={messages.canvasMenuAngle()}
+                      data-testid="viewer-angle-button"
+                      onContextMenu={stopControlContextMenu}
+                      onClick={() => editCurrentImage("angle")}
+                    >
+                      <Rotate3d size={14} aria-hidden="true" />
                     </button>
                   </TooltipHint>
                 </>

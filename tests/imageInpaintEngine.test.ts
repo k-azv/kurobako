@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   IMAGE_INPAINT_MAX_PROMPT_RUNES,
   IMAGE_INPAINT_RESOLUTIONS,
-  countUnicodeCodePoints,
 } from "@/lib/imageInpaint";
+import { countUnicodeCodePoints } from "@/lib/unicode";
 import {
   applyGuideOverlayPixels,
   clampInpaintBrushDiameter,

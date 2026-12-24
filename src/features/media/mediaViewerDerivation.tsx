@@ -5,6 +5,17 @@ import { roleLabel } from "@/lib/catalogLabels";
 import { formatDimensions, formatList, formatNumber, formatPercent } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { IMAGE_ANNOTATE_TOOLS, type ImageAnnotateTool } from "@/lib/imageAnnotate";
+import {
+  IMAGE_ANGLE_AZIMUTH_MAX,
+  IMAGE_ANGLE_AZIMUTH_MIN,
+  IMAGE_ANGLE_DISTANCES,
+  IMAGE_ANGLE_ELEVATION_MAX,
+  IMAGE_ANGLE_ELEVATION_MIN,
+  imageAngleAzimuthLabel,
+  imageAngleDistanceLabel,
+  imageAngleElevationLabel,
+  type ImageAngleDistance,
+} from "@/lib/imageAngle";
 import { formatInpaintModelLabel } from "@/lib/imageInpaint";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +33,7 @@ export type ViewerParametersResult =
   | {
       readonly ok: true;
       readonly rows: ViewerParameterRow[];
+      readonly extraPrompt?: string;
       readonly prompt?: string;
       readonly sectionTitle?: string;
     }
@@ -146,6 +158,8 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
       return messages.viewerDerivationOpImageAnnotate();
     case "image_inpaint":
       return messages.viewerDerivationOpImageInpaint();
+    case "image_angle":
+      return messages.viewerDerivationOpImageAngle();
     default:
       return operation;
   }
@@ -159,6 +173,8 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
       return messages.viewerDerivationSectionAnnotateParams();
     case "image_inpaint":
       return messages.viewerDerivationSectionInpaintParams();
+    case "image_angle":
+      return messages.viewerDerivationSectionAngleParams();
     default:
       return messages.viewerDerivationSectionGenericParams();
   }
@@ -183,6 +199,13 @@ const IMAGE_ANNOTATE_TOOL_SET: ReadonlySet<string> = new Set(IMAGE_ANNOTATE_TOOL
 
 function isImageAnnotateTool(value: unknown): value is ImageAnnotateTool {
   return typeof value === "string" && IMAGE_ANNOTATE_TOOL_SET.has(value);
+}
+
+const IMAGE_ANGLE_DISTANCE_SET: ReadonlySet<string> = new Set(IMAGE_ANGLE_DISTANCES);
+const IMAGE_ANGLE_RESOLUTIONS: ReadonlySet<string> = new Set(["1K", "2K", "4K"]);
+
+function isImageAngleDistance(value: unknown): value is ImageAngleDistance {
+  return typeof value === "string" && IMAGE_ANGLE_DISTANCE_SET.has(value);
 }
 
 function derivationAspectLabel(aspectRatio: string, messages: ViewerMessages): string {
@@ -285,6 +308,15 @@ function isPositiveInteger(value: unknown): value is number {
   return isFiniteInteger(value) && value > 0;
 }
 
+function resolveAngleOutputDimension(
+  preferred: number | undefined,
+  fallback: unknown,
+): number | null {
+  if (isPositiveInteger(preferred)) return preferred;
+  if (isPositiveInteger(fallback)) return fallback;
+  return null;
+}
+
 function resolveImageAnnotateParameterRows(
   paramsJSON: string,
   messages: ViewerMessages,
@@ -328,6 +360,101 @@ function resolveImageAnnotateParameterRows(
       },
     ],
   };
+}
+
+function resolveImageAngleParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+  outputSize?: { readonly width?: number; readonly height?: number },
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const {
+    azimuth,
+    elevation,
+    distance,
+    extra_prompt,
+    provider_name,
+    model_id,
+    model_display_name,
+    resolution,
+    source_width,
+    source_height,
+  } = parsed.value;
+  if (
+    !isFiniteInteger(azimuth) ||
+    azimuth < IMAGE_ANGLE_AZIMUTH_MIN ||
+    azimuth > IMAGE_ANGLE_AZIMUTH_MAX ||
+    !isFiniteInteger(elevation) ||
+    elevation < IMAGE_ANGLE_ELEVATION_MIN ||
+    elevation > IMAGE_ANGLE_ELEVATION_MAX ||
+    !isImageAngleDistance(distance) ||
+    typeof extra_prompt !== "string" ||
+    typeof provider_name !== "string" ||
+    provider_name.trim() === "" ||
+    typeof model_id !== "string" ||
+    model_id.trim() === "" ||
+    (model_display_name !== undefined && typeof model_display_name !== "string") ||
+    typeof resolution !== "string" ||
+    !IMAGE_ANGLE_RESOLUTIONS.has(resolution)
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  const outputWidth = resolveAngleOutputDimension(outputSize?.width, source_width);
+  const outputHeight = resolveAngleOutputDimension(outputSize?.height, source_height);
+  const outputSizeText =
+    outputWidth !== null && outputHeight !== null
+      ? formatDimensions(outputWidth, outputHeight)
+      : messages.sharedConfigUnrecorded();
+  const modelDisplayName =
+    typeof model_display_name === "string" && model_display_name.trim() !== ""
+      ? model_display_name.trim()
+      : model_id;
+  const modelText = `${modelDisplayName} · ${provider_name}`;
+  const azimuthText = imageAngleAzimuthLabel(azimuth, messages);
+  const elevationText = imageAngleElevationLabel(elevation, messages);
+  const distanceText = imageAngleDistanceLabel(distance, messages);
+  const resolutionText = resolution;
+  const rows: ViewerParameterRow[] = [
+    {
+      key: "azimuth",
+      label: messages.viewerDerivationParamAzimuth(),
+      value: azimuthText,
+      rawValue: azimuthText,
+    },
+    {
+      key: "elevation",
+      label: messages.viewerDerivationParamElevation(),
+      value: elevationText,
+      rawValue: elevationText,
+    },
+    {
+      key: "distance",
+      label: messages.viewerDerivationParamDistance(),
+      value: distanceText,
+      rawValue: distanceText,
+    },
+    {
+      key: "model",
+      label: messages.viewerDerivationParamModel(),
+      value: modelText,
+      rawValue: modelText,
+    },
+    {
+      key: "output_size",
+      label: messages.viewerDerivationParamOutputSize(),
+      value: outputSizeText,
+      rawValue: outputSizeText,
+    },
+    {
+      key: "resolution",
+      label: messages.viewerDerivationParamResolution(),
+      value: resolutionText,
+      rawValue: resolutionText,
+    },
+  ];
+  const extraPrompt = extra_prompt.trim() !== "" ? extra_prompt : undefined;
+  return extraPrompt ? { ok: true, rows, extraPrompt } : { ok: true, rows };
 }
 
 function resolveImageInpaintParameterRows(
@@ -424,6 +551,7 @@ function resolveImageInpaintParameterRows(
 export function resolveDerivationParameterRows(
   derivation: AssetDerivation,
   messages: ViewerMessages,
+  outputSize?: { readonly width?: number; readonly height?: number },
 ): ViewerParametersResult {
   switch (derivation.operation) {
     case "image_crop":
@@ -432,6 +560,8 @@ export function resolveDerivationParameterRows(
       return resolveImageAnnotateParameterRows(derivation.params_json, messages);
     case "image_inpaint":
       return resolveImageInpaintParameterRows(derivation.params_json, messages);
+    case "image_angle":
+      return resolveImageAngleParameterRows(derivation.params_json, messages, outputSize);
     default:
       return { ok: true, rows: [] };
   }
@@ -496,6 +626,19 @@ export function DerivationSourceContent({
           </p>
         )}
       </div>
+      {parameters.ok && parameters.extraPrompt ? (
+        <div className="grid gap-1.5 border-t border-border-subtle pt-3">
+          <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+            {messages.viewerDerivationParamExtraPrompt()}
+          </span>
+          <p
+            className="m-0 max-h-40 overflow-y-auto rounded-xs bg-sunken px-2.5 py-2 text-[11px] leading-[1.55] whitespace-pre-wrap text-ink-secondary select-text"
+            data-testid="viewer-derivation-extra-prompt"
+          >
+            {parameters.extraPrompt}
+          </p>
+        </div>
+      ) : null}
       <div className="grid gap-2 border-t border-border-subtle pt-3">
         <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
           {messages.viewerDerivationSectionSources()}

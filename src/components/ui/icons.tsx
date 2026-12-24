@@ -58,6 +58,7 @@ import {
   Plus as KubaiPlus,
   Quote as KubaiQuote,
   Redo2 as KubaiRedo2,
+  Rotate3d as KubaiRotate3d,
   RotateCcw as KubaiRotateCcw,
   Save as KubaiSave,
   Scan as KubaiScan,
@@ -180,6 +181,7 @@ export const Plus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPlus);
 export const Quote: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiQuote);
 export const Redo2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRedo2);
 export const RefreshCw: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSync, "RefreshCw");
+export const Rotate3d: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRotate3d);
 export const RotateCcw: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRotateCcw);
 export const Save: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSave);
 export const Scan: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiScan);

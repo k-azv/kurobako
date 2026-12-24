@@ -551,6 +551,21 @@ func (service *Service) collectEnabledModels(
 	return false, models
 }
 
+func sortPreferredModelFirst(models []ModelSummary, preferredModelID string) {
+	slices.SortStableFunc(models, func(a, b ModelSummary) int {
+		aPreferred := a.ModelID == preferredModelID
+		bPreferred := b.ModelID == preferredModelID
+		switch {
+		case aPreferred && !bPreferred:
+			return -1
+		case !aPreferred && bPreferred:
+			return 1
+		default:
+			return 0
+		}
+	})
+}
+
 func (service *Service) ListModels(_ context.Context, nodeKind string) ([]ModelSummary, error) {
 	_, models := service.collectEnabledModels(func(resolved resolvedProviderModel) bool {
 		return resolved.view.NodeKind == nodeKind

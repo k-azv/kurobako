@@ -24,6 +24,7 @@ const (
 	DerivationOpImageCrop     = "image_crop"
 	DerivationOpImageAnnotate = "image_annotate"
 	DerivationOpImageInpaint  = "image_inpaint"
+	DerivationOpImageAngle    = "image_angle"
 )
 
 var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
@@ -58,6 +59,20 @@ type ImageAnnotateParams struct {
 	ToolsUsed       []string `json:"tools_used"`
 }
 
+type ImageAngleParams struct {
+	Azimuth          int    `json:"azimuth"`
+	Elevation        int    `json:"elevation"`
+	Distance         string `json:"distance"`
+	ExtraPrompt      string `json:"extra_prompt"`
+	ProviderID       string `json:"provider_id"`
+	ProviderName     string `json:"provider_name"`
+	ModelID          string `json:"model_id"`
+	ModelDisplayName string `json:"model_display_name"`
+	Resolution       string `json:"resolution"`
+	SourceWidth      int    `json:"source_width"`
+	SourceHeight     int    `json:"source_height"`
+}
+
 type ImageInpaintMaskBounds struct {
 	X      int `json:"x"`
 	Y      int `json:"y"`
@@ -85,13 +100,14 @@ type VerifiedDerivedImageSource struct {
 }
 
 type parsedDerivedImage struct {
-	sourceWidth          int
-	sourceHeight         int
-	expectedOutputWidth  int
-	expectedOutputHeight int
-	canonicalParams      string
-	archiveSuffix        string
-	formatNodeName       func(string) string
+	sourceWidth                int
+	sourceHeight               int
+	expectedOutputWidth        int
+	expectedOutputHeight       int
+	allowAnyDecodedImageOutput bool
+	canonicalParams            string
+	archiveSuffix              string
+	formatNodeName             func(string) string
 }
 
 type PreparedDerivedImageNode struct {
@@ -127,6 +143,8 @@ func parseDerivedImageParams(operation, paramsJSON string) (parsedDerivedImage, 
 		return parseImageCropParams(paramsJSON)
 	case DerivationOpImageAnnotate:
 		return parseImageAnnotateParams(paramsJSON)
+	case DerivationOpImageAngle:
+		return parseImageAngleParams(paramsJSON)
 	case DerivationOpImageInpaint:
 		return parseImageInpaintParams(paramsJSON)
 	default:
@@ -231,6 +249,64 @@ func parseImageAnnotateParams(paramsJSON string) (parsedDerivedImage, error) {
 		canonicalParams:      string(canonical),
 		archiveSuffix:        "-annotate",
 		formatNodeName:       locales.NodeAnnotateName,
+	}, nil
+}
+
+func parseImageAngleParams(paramsJSON string) (parsedDerivedImage, error) {
+	var raw struct {
+		Azimuth          *int    `json:"azimuth"`
+		Elevation        *int    `json:"elevation"`
+		Distance         *string `json:"distance"`
+		ExtraPrompt      *string `json:"extra_prompt"`
+		ProviderID       *string `json:"provider_id"`
+		ProviderName     *string `json:"provider_name"`
+		ModelID          *string `json:"model_id"`
+		ModelDisplayName *string `json:"model_display_name"`
+		Resolution       *string `json:"resolution"`
+		SourceWidth      *int    `json:"source_width"`
+		SourceHeight     *int    `json:"source_height"`
+	}
+	if err := decodeStrictJSONObject(paramsJSON, &raw); err != nil {
+		return parsedDerivedImage{}, err
+	}
+	if raw.Azimuth == nil || raw.Elevation == nil || raw.Distance == nil || raw.ExtraPrompt == nil ||
+		raw.ProviderID == nil || raw.ProviderName == nil || raw.ModelID == nil ||
+		raw.ModelDisplayName == nil || raw.Resolution == nil || raw.SourceWidth == nil || raw.SourceHeight == nil {
+		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	if strings.TrimSpace(*raw.ProviderID) == "" || strings.TrimSpace(*raw.ProviderName) == "" ||
+		strings.TrimSpace(*raw.ModelID) == "" || strings.TrimSpace(*raw.ModelDisplayName) == "" ||
+		!generation.IsValidImageAngleResolution(*raw.Resolution) ||
+		*raw.SourceWidth < 1 || *raw.SourceHeight < 1 {
+		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	if err := generation.ValidateImageAngleParams(*raw.Azimuth, *raw.Elevation, *raw.Distance, *raw.ExtraPrompt); err != nil {
+		return parsedDerivedImage{}, err
+	}
+	params := ImageAngleParams{
+		Azimuth:          *raw.Azimuth,
+		Elevation:        *raw.Elevation,
+		Distance:         *raw.Distance,
+		ExtraPrompt:      generation.NormalizeImageAngleExtraPrompt(*raw.ExtraPrompt),
+		ProviderID:       *raw.ProviderID,
+		ProviderName:     *raw.ProviderName,
+		ModelID:          *raw.ModelID,
+		ModelDisplayName: *raw.ModelDisplayName,
+		Resolution:       *raw.Resolution,
+		SourceWidth:      *raw.SourceWidth,
+		SourceHeight:     *raw.SourceHeight,
+	}
+	canonical, err := json.Marshal(params)
+	if err != nil {
+		return parsedDerivedImage{}, fmt.Errorf("node: encode image angle params: %w", err)
+	}
+	return parsedDerivedImage{
+		sourceWidth:                params.SourceWidth,
+		sourceHeight:               params.SourceHeight,
+		allowAnyDecodedImageOutput: true,
+		canonicalParams:            string(canonical),
+		archiveSuffix:              "-angle",
+		formatNodeName:             locales.NodeAngleName,
 	}, nil
 }
 
@@ -541,12 +617,14 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 		return PreparedDerivedImageNode{}, err
 	}
 	sourceAsset := verified.SourceAsset
-	if err := validateDerivedImageOutputMIME(operation, sourceAsset.MIMEType, media.prepared.Asset.MIMEType); err != nil {
-		return PreparedDerivedImageNode{}, err
+	if !parsed.allowAnyDecodedImageOutput {
+		if err := validateDerivedImageOutputMIME(operation, sourceAsset.MIMEType, media.prepared.Asset.MIMEType); err != nil {
+			return PreparedDerivedImageNode{}, err
+		}
 	}
 	var sourceDimsOK bool
 	switch operation {
-	case DerivationOpImageCrop, DerivationOpImageAnnotate:
+	case DerivationOpImageCrop, DerivationOpImageAnnotate, DerivationOpImageAngle:
 		sourceDimsOK, err = service.sourceDimensionsMatch(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
 	case DerivationOpImageInpaint:
 		sourceDimsOK, err = service.sourceDimensionsMatchStrictEXIF(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
@@ -556,7 +634,9 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-	if !sourceDimsOK || parsed.expectedOutputWidth != media.prepared.Asset.Width || parsed.expectedOutputHeight != media.prepared.Asset.Height {
+	if !sourceDimsOK ||
+		(!parsed.allowAnyDecodedImageOutput &&
+			(parsed.expectedOutputWidth != media.prepared.Asset.Width || parsed.expectedOutputHeight != media.prepared.Asset.Height)) {
 		return PreparedDerivedImageNode{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
 

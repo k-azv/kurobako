@@ -40,17 +40,18 @@ import {
   SliderThumb,
   SliderTrack,
 } from "@/components/ui/slider";
+import { isAbortError } from "@/lib/abortError";
 import { formatNumber, formatPercent } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
 import {
   IMAGE_INPAINT_MAX_PROMPT_RUNES,
-  countUnicodeCodePoints,
   formatInpaintModelLabel,
   type ImageInpaintCommitPayload,
   type ImageInpaintParams,
 } from "@/lib/imageInpaint";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { isRedoShortcut, isTextEntryTarget, isUndoShortcut } from "@/lib/uiTargets";
+import { countUnicodeCodePoints } from "@/lib/unicode";
 import {
   MAX_BRUSH_DIAMETER,
   MIN_BRUSH_DIAMETER,
@@ -132,13 +133,6 @@ function inpaintExportErrorMessage(
     case "encode_failed":
       return messages.imageEditorInpaintErrorEncodeFailed();
   }
-}
-
-function isAbortError(error: unknown): boolean {
-  return (
-    (error instanceof DOMException && error.name === "AbortError") ||
-    (error instanceof Error && error.name === "AbortError")
-  );
 }
 
 function releasePreviewCanvas(canvas: HTMLCanvasElement | null): void {

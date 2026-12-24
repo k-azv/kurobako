@@ -811,8 +811,18 @@ func (engine *taskEngine) fetchDirectURL(
 	conn Connection,
 	direct *PersistedDirectOutput,
 ) (*ArtifactStream, error) {
+	return fetchDirectOutputURL(ctx, engine.service.requestHTTPClient, conn, direct, engine.nowMs())
+}
+
+func fetchDirectOutputURL(
+	ctx context.Context,
+	baseClient *http.Client,
+	conn Connection,
+	direct *PersistedDirectOutput,
+	nowMs int64,
+) (*ArtifactStream, error) {
 	if conn.Client == nil {
-		conn.Client = engine.service.requestHTTPClient
+		conn.Client = baseClient
 	}
 	return fetchDirectURLStream(
 		ctx,
@@ -823,7 +833,7 @@ func (engine *taskEngine) fetchDirectURL(
 			fallbackMIME:     direct.MIMEType,
 			allowedAuthHosts: direct.AllowedAuthHosts,
 		},
-		engine.nowMs(),
+		nowMs,
 	)
 }
 

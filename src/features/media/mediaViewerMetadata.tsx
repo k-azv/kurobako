@@ -298,7 +298,7 @@ interface MetadataPanelProps {
   open?: boolean;
   metadata: AssetMetadata | null;
   derivation?: AssetDerivation | null;
-  mediaFlags?: Pick<MediaPreview, "has_metadata" | "has_derivation">;
+  mediaFlags?: Pick<MediaPreview, "has_metadata" | "has_derivation" | "width" | "height">;
   previews: Record<string, MediaPreview>;
   error: string;
   kind: ViewerMedia["kind"];
@@ -333,8 +333,13 @@ function MetadataPanelContent({
   const parameters = useMemo(() => resolveParameterRows(metadata, locale), [locale, metadata]);
   const derivationParams = useMemo(
     () =>
-      isSourceInfo && derivation ? resolveDerivationParameterRows(derivation, messages) : null,
-    [derivation, isSourceInfo, locale, messages],
+      isSourceInfo && derivation
+        ? resolveDerivationParameterRows(derivation, messages, {
+            width: mediaFlags?.width,
+            height: mediaFlags?.height,
+          })
+        : null,
+    [derivation, isSourceInfo, locale, mediaFlags?.height, mediaFlags?.width, messages],
   );
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");

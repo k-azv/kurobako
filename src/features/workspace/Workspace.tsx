@@ -31,6 +31,7 @@ import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ImageAnnotateModal } from "@/features/image-editor/ImageAnnotateModal";
+import { ImageAngleModal } from "@/features/image-editor/ImageAngleModal";
 import { ImageCropModal } from "@/features/image-editor/ImageCropModal";
 import { ImageInpaintModal } from "@/features/image-editor/ImageInpaintModal";
 import { DesignSheetEditorDialog } from "@/features/library/DesignSheetEditor";
@@ -143,6 +144,25 @@ function renderWorkspaceOverlays(
               sourceAssetID: imageEditTarget.sourceAssetID,
               media: imageEditTarget.media,
               payload,
+            })
+          }
+        />
+      ) : null}
+
+      {imageEditTarget?.mode === "angle" ? (
+        <ImageAngleModal
+          open
+          sourceURL={imageEditTarget.media.media_url}
+          sourceName={imageEditTarget.media.name}
+          onClose={slot.closeImageEdit}
+          onCommit={(payload, signal) =>
+            slot.commitImageEdit({
+              mode: "angle",
+              sourceNodeID: imageEditTarget.sourceNodeID,
+              sourceAssetID: imageEditTarget.sourceAssetID,
+              media: imageEditTarget.media,
+              payload,
+              signal,
             })
           }
         />

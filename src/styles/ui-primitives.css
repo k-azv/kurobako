@@ -2480,3 +2480,382 @@
     transition: none;
   }
 }
+
+.image-angle-dialog {
+  display: flex;
+  height: calc(100vh - 24px);
+  flex-direction: column;
+  background: var(--surface-canvas);
+}
+
+.image-angle-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.image-angle-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.image-angle-stage-column {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: 14px 16px;
+}
+
+.image-angle-stage {
+  position: relative;
+  min-height: 270px;
+  flex: 1;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--corner-lg);
+  background: radial-gradient(circle at 50% 46%, var(--surface-well), var(--surface-sunken) 72%);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.image-angle-stage[data-dragging="true"] {
+  cursor: grabbing;
+}
+
+.image-angle-stage[data-disabled="true"] {
+  cursor: default;
+}
+
+.image-angle-stage[data-disabled="true"] .image-angle-scene,
+.image-angle-stage[data-disabled="true"] .image-angle-card-poser {
+  opacity: 0.68;
+}
+
+.image-angle-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.image-angle-scene polyline,
+.image-angle-scene polygon {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.image-angle-scene-grid polyline {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+}
+
+.image-angle-scene-orbit polygon {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.image-angle-scene-frustum polygon,
+.image-angle-scene-frustum line {
+  stroke: var(--ink-secondary);
+  stroke-width: 1;
+}
+
+.image-angle-scene-sight {
+  stroke: var(--border-subtle);
+  stroke-dasharray: 4 5;
+}
+
+.image-angle-scene-camera {
+  fill: var(--ink-primary);
+  stroke: var(--surface-canvas);
+  stroke-width: 1.5;
+}
+
+.image-angle-card-poser {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.image-angle-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--corner-sm);
+  background: var(--surface-elevated);
+  box-shadow: var(--elevation-rim-strong), var(--elevation-card-sm);
+  transform-origin: center;
+  will-change: transform;
+}
+
+.image-angle-card-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.image-angle-back-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface-media-overlay);
+}
+
+.image-angle-back-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--focus-media-ring);
+  border-radius: var(--corner-pill);
+  background: var(--surface-glass-panel);
+  color: var(--ink-primary);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.image-angle-loading,
+.image-angle-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  text-align: center;
+}
+
+.image-angle-load-error {
+  pointer-events: auto;
+}
+
+.image-angle-load-error p {
+  margin: 0;
+  color: var(--ink-primary);
+  font-size: var(--type-base);
+}
+
+.image-angle-stage-hud {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.image-angle-summary {
+  display: block;
+  padding: 5px 12px;
+  overflow: hidden;
+  border: 1px solid var(--rim-resting);
+  border-radius: var(--corner-pill);
+  background: var(--surface-glass-hud);
+  color: var(--ink-primary);
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-angle-controls {
+  display: flex;
+  width: 348px;
+  min-height: 0;
+  flex: 0 0 348px;
+  flex-direction: column;
+  gap: 11px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.image-angle-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.image-angle-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.image-angle-field-label {
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.image-angle-value {
+  flex: none;
+  color: var(--ink-primary);
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.image-angle-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.image-angle-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.image-angle-preset-row .image-angle-select {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.image-angle-reset {
+  flex: none;
+}
+
+.image-angle-slider {
+  display: flex;
+  width: 100%;
+  height: 24px;
+  align-items: center;
+}
+
+.image-angle-slider .ui-slider-control {
+  width: 100%;
+  height: 24px;
+}
+
+.image-angle-slider .ui-slider-track {
+  width: 100%;
+  height: 4px;
+}
+
+.image-angle-slider .ui-slider-thumb {
+  width: 12px;
+  height: 12px;
+}
+
+.image-angle-model-status,
+.image-angle-model-display {
+  color: var(--ink-primary);
+  font-size: var(--type-sm);
+  line-height: 1.4;
+}
+
+.image-angle-model-status {
+  color: var(--ink-secondary);
+}
+
+.image-angle-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--status-warning-border);
+  border-radius: var(--corner-md);
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+  font-size: var(--type-sm);
+  line-height: 1.5;
+}
+
+.image-angle-banner > span {
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.image-angle-extra-error {
+  margin: 0;
+  color: var(--status-failed);
+  font-size: var(--type-xs);
+  line-height: 1.4;
+}
+
+.image-angle-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+@media (max-width: 720px) {
+  .image-angle-body {
+    flex-direction: column;
+  }
+
+  .image-angle-stage-column {
+    flex: none;
+  }
+
+  .image-angle-stage {
+    height: 280px;
+    flex: none;
+  }
+
+  .image-angle-controls {
+    width: auto;
+    flex: none;
+    overflow-y: visible;
+    border-top: 1px solid var(--border-subtle);
+    border-left: 0;
+  }
+}
+
+@media (max-height: 600px) {
+  .image-angle-stage-column {
+    padding: 10px 12px;
+  }
+
+  .image-angle-stage {
+    min-height: 220px;
+  }
+
+  .image-angle-controls {
+    gap: 9px;
+    padding: 10px 12px;
+  }
+
+  .image-angle-footer {
+    padding: 8px 12px;
+  }
+}

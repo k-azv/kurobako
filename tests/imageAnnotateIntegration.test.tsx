@@ -125,14 +125,15 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       );
 
       const stageTools = view.byTestID("viewer-stage-tools");
-      const toolIDs = Array.from(stageTools.querySelectorAll("button")).map((button) =>
-        button.getAttribute("data-testid") ?? button.getAttribute("aria-label"),
+      const toolIDs = Array.from(stageTools.querySelectorAll("button")).map(
+        (button) => button.getAttribute("data-testid") ?? button.getAttribute("aria-label"),
       );
       expect(toolIDs).toEqual([
         "viewer-grid-toggle",
         "viewer-crop-button",
         "viewer-annotate-button",
         "viewer-inpaint-button",
+        "viewer-angle-button",
         "另存为",
       ]);
 
@@ -169,6 +170,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         "viewer-stage-crop",
         "viewer-stage-annotate",
         "viewer-stage-inpaint",
+        "viewer-stage-angle",
       ]);
       await click(view.byTestID("viewer-stage-annotate"));
       expect(targets).toHaveLength(2);
@@ -190,7 +192,12 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       await view.unmount();
 
       for (const ineligible of [
-        { nodeID: undefined, source: "library-item" as const, blobID: "blob-1", assetID: undefined },
+        {
+          nodeID: undefined,
+          source: "library-item" as const,
+          blobID: "blob-1",
+          assetID: undefined,
+        },
         { nodeID: undefined, source: "project-asset" as const, assetID: "asset-only" },
         { kind: "video" as const, media: imagePreview("vid", { mime_type: "video/mp4" }) },
         { kind: "audio" as const, media: imagePreview("aud", { mime_type: "audio/mpeg" }) },
@@ -199,6 +206,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         expect(otherView.queryTestID("viewer-annotate-button")).toBeNull();
         expect(otherView.queryTestID("viewer-inpaint-button")).toBeNull();
         expect(otherView.queryTestID("viewer-crop-button")).toBeNull();
+        expect(otherView.queryTestID("viewer-angle-button")).toBeNull();
         await act(async () => {
           otherView.byTestID("media-viewer-stage").dispatchEvent(
             new MouseEvent("contextmenu", {
@@ -212,6 +220,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         await flushMicrotasks(2);
         expect(otherView.queryTestID("viewer-stage-annotate")).toBeNull();
         expect(otherView.queryTestID("viewer-stage-inpaint")).toBeNull();
+        expect(otherView.queryTestID("viewer-stage-angle")).toBeNull();
         await otherView.unmount();
       }
     } finally {
@@ -279,6 +288,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       expect(view.queryTestID("viewer-crop-button")).toBeNull();
       expect(view.queryTestID("viewer-annotate-button")).toBeNull();
       expect(view.queryTestID("viewer-inpaint-button")).toBeNull();
+      expect(view.queryTestID("viewer-angle-button")).toBeNull();
 
       // 展开抽屉同步 data-metadata-open，且标题与 760px 布局统一由 CSS 语义类驱动而非 max-[760px] 错位工具类
       await click(view.byTestID("viewer-metadata-toggle"));
@@ -384,10 +394,12 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         media: imagePreview("Annotated", { has_metadata: false, has_derivation: true }),
       });
       await waitFor(() => Boolean(enView.queryTestID("viewer-metadata-panel")), "en drawer");
-      expect(enView.byTestID("viewer-derivation-operation").textContent).toContain("Image Annotate");
-      expect(enView.byTestID("viewer-metadata-panel").querySelector("table caption")?.textContent).toBe(
-        "Annotation Parameters",
+      expect(enView.byTestID("viewer-derivation-operation").textContent).toContain(
+        "Image Annotate",
       );
+      expect(
+        enView.byTestID("viewer-metadata-panel").querySelector("table caption")?.textContent,
+      ).toBe("Annotation Parameters");
       expect(enView.byTestID("viewer-parameter-tools_used").textContent).toContain(
         "Brush, Arrow, Rectangle, Ellipse, Text",
       );
@@ -398,10 +410,30 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       const messages = activeMessages();
       for (const badParams of [
         "{bad json",
-        JSON.stringify({ source_width: 0, source_height: 720, annotation_count: 1, tools_used: ["brush"] }),
-        JSON.stringify({ source_width: 1280, source_height: 720, annotation_count: 0, tools_used: ["brush"] }),
-        JSON.stringify({ source_width: 1280, source_height: 720, annotation_count: 1, tools_used: [] }),
-        JSON.stringify({ source_width: 1280, source_height: 720, annotation_count: 1, tools_used: ["laser"] }),
+        JSON.stringify({
+          source_width: 0,
+          source_height: 720,
+          annotation_count: 1,
+          tools_used: ["brush"],
+        }),
+        JSON.stringify({
+          source_width: 1280,
+          source_height: 720,
+          annotation_count: 0,
+          tools_used: ["brush"],
+        }),
+        JSON.stringify({
+          source_width: 1280,
+          source_height: 720,
+          annotation_count: 1,
+          tools_used: [],
+        }),
+        JSON.stringify({
+          source_width: 1280,
+          source_height: 720,
+          annotation_count: 1,
+          tools_used: ["laser"],
+        }),
       ]) {
         const res = resolveDerivationParameterRows(
           { ...activeDerivation, params_json: badParams },
@@ -558,7 +590,10 @@ function mountDerivedCanvas(options?: {
       });
       nodes.push(structuredClone(createdNode));
       return new Response(
-        JSON.stringify({ node: createdNode, source_node_id: url.searchParams.get("source_node_id") }),
+        JSON.stringify({
+          node: createdNode,
+          source_node_id: url.searchParams.get("source_node_id"),
+        }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }
@@ -913,9 +948,8 @@ describe("Shared derived image coordinator for annotate mode and stale session g
       },
     });
     // 为真实队列先放入一条待冲刷布局，再在 flush 期间切换项目
-    const { useCanvasDerivedImageEditor } = await import(
-      "@/features/canvas/useCanvasDerivedImageEditor"
-    );
+    const { useCanvasDerivedImageEditor } =
+      await import("@/features/canvas/useCanvasDerivedImageEditor");
     const { useState } = await import("react");
     let apiRef: ReturnType<typeof useCanvasDerivedImageEditor> | null = null;
     const HookHarness = ({ projectID }: { projectID: string }) => {
