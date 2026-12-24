@@ -113,6 +113,42 @@ export function createCanvasClipboardState(
   };
 }
 
+function buildCenterPlacementPlan(
+  state: CanvasClipboardState,
+  centerX: number,
+  centerY: number,
+  anchorKey: string,
+): CanvasPastePlacementPlan {
+  const pasteCount =
+    state.anchorMode === "center" && state.anchorKey === anchorKey ? state.pasteCount + 1 : 1;
+  const offset = CANVAS_PASTE_STEP_PX * (pasteCount - 1);
+  const hasDisplaySizes = Object.keys(state.displaySizes).length > 0;
+  return {
+    placement: {
+      mode: "center",
+      anchor_x: centerX,
+      anchor_y: centerY,
+      offset_x: offset,
+      offset_y: offset,
+      ...(hasDisplaySizes ? { display_sizes: { ...state.displaySizes } } : {}),
+    },
+    nextState: {
+      ...state,
+      pasteCount,
+      anchorMode: "center",
+      anchorKey,
+    },
+  };
+}
+
+export function resolveCanvasPointPastePlacement(
+  state: CanvasClipboardState,
+  flowPoint: { readonly x: number; readonly y: number },
+): CanvasPastePlacementPlan {
+  const anchorKey = `point:${Math.round(flowPoint.x)}:${Math.round(flowPoint.y)}`;
+  return buildCenterPlacementPlan(state, flowPoint.x, flowPoint.y, anchorKey);
+}
+
 export function resolveCanvasPastePlacement(
   state: CanvasClipboardState,
   visibleViewport: CanvasClipboardRect | null,
@@ -140,26 +176,7 @@ export function resolveCanvasPastePlacement(
   const centerX = visibleViewport.x + visibleViewport.width / 2;
   const centerY = visibleViewport.y + visibleViewport.height / 2;
   const anchorKey = `viewport:${Math.round(centerX)}:${Math.round(centerY)}:${Math.round(visibleViewport.width)}:${Math.round(visibleViewport.height)}`;
-  const pasteCount =
-    state.anchorMode === "center" && state.anchorKey === anchorKey ? state.pasteCount + 1 : 1;
-  const offset = CANVAS_PASTE_STEP_PX * (pasteCount - 1);
-  const hasDisplaySizes = Object.keys(state.displaySizes).length > 0;
-  return {
-    placement: {
-      mode: "center",
-      anchor_x: centerX,
-      anchor_y: centerY,
-      offset_x: offset,
-      offset_y: offset,
-      ...(hasDisplaySizes ? { display_sizes: { ...state.displaySizes } } : {}),
-    },
-    nextState: {
-      ...state,
-      pasteCount,
-      anchorMode: "center",
-      anchorKey,
-    },
-  };
+  return buildCenterPlacementPlan(state, centerX, centerY, anchorKey);
 }
 
 // 区分受支持剪贴板返回的令牌字符串（"" 表示已被外部覆写）与无原生剪贴板测试环境（undefined）

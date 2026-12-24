@@ -10,6 +10,8 @@ import type {
 import type { Edge } from "@xyflow/react";
 import type { CanvasNode } from "@/api/client";
 import {
+  ClipboardPaste,
+  Copy,
   Download,
   FileText,
   Info,
@@ -531,6 +533,7 @@ export function createCanvasKeyboardMenu({
 export interface CanvasContextMenuProps {
   menu: CanvasMenu;
   record?: CanvasNode;
+  hasClipboardSnapshot?: boolean;
   onClose: () => void;
   onAdd: (kind: NodeKind) => void;
   onImportLocal: () => void;
@@ -544,6 +547,8 @@ export interface CanvasContextMenuProps {
   onSavePrompt: (nodeID: string) => void;
   onEditText: (nodeID: string) => void;
   onRename: (nodeID: string) => void;
+  onCopyNodes: (nodeIDs: string[]) => void;
+  onPasteAtPoint: (screenPoint: { x: number; y: number }) => void;
   onDeleteNodes: (nodeIDs: string[]) => void;
   onDeleteSelection: (nodeIDs: string[], edges: SelectionMenuEdge[]) => void;
   onExportSelection: (nodeIDs: string[]) => void;
@@ -553,6 +558,7 @@ export interface CanvasContextMenuProps {
 export function CanvasContextMenu({
   menu,
   record,
+  hasClipboardSnapshot = false,
   onClose,
   onAdd,
   onImportLocal,
@@ -566,6 +572,8 @@ export function CanvasContextMenu({
   onSavePrompt,
   onEditText,
   onRename,
+  onCopyNodes,
+  onPasteAtPoint,
   onDeleteNodes,
   onDeleteSelection,
   onExportSelection,
@@ -597,9 +605,11 @@ export function CanvasContextMenu({
     return renderPaneMenu({
       closeProps,
       menu,
+      hasClipboardSnapshot,
       focusReturn,
       runAction,
       onAdd,
+      onPasteAtPoint,
       onImportLocal,
       onFitView,
     });
@@ -617,6 +627,14 @@ export function CanvasContextMenu({
         testID="selection-context-menu"
         finalFocus={focusReturn.finalFocus}
       >
+        <MenuItem
+          testID="selection-context-copy"
+          icon={<Copy size={15} />}
+          disabled={menu.nodeIDs.length === 0}
+          onClick={() => runAction(false, () => onCopyNodes(menu.nodeIDs))}
+        >
+          {messages.canvasMenuCopy()}
+        </MenuItem>
         <MenuItem
           testID="selection-context-export"
           icon={<Download size={15} />}
@@ -646,6 +664,7 @@ export function CanvasContextMenu({
   const MediaIcon = nodeKinds.find(({ kind }) => kind === node.type)?.Icon ?? nodeKinds[1].Icon;
   const nodeItems = renderNodeMenuItems({
     node,
+    selectedIDs: menu.selectedIDs,
     runAction,
     onEditText,
     onSaveLibrary,
@@ -657,6 +676,7 @@ export function CanvasContextMenu({
     onSavePrompt,
     onExport,
     exportBusy,
+    onCopyNodes,
     onRename,
   });
   return (
@@ -727,6 +747,22 @@ function MenuSection({ children }: { children: ReactNode }): ReactElement {
   );
 }
 
+function copyNodeMenuItem(
+  selectedIDs: string[],
+  runAction: (handoffFocus: boolean, action: () => void) => void,
+  onCopyNodes: (nodeIDs: string[]) => void,
+): ReactElement {
+  return (
+    <MenuItem
+      testID="node-context-copy"
+      icon={<Copy size={15} />}
+      onClick={() => runAction(false, () => onCopyNodes(selectedIDs))}
+    >
+      {activeMessages().canvasMenuCopy()}
+    </MenuItem>
+  );
+}
+
 function renameMenuItem(
   nodeID: string,
   runAction: (handoffFocus: boolean, action: () => void) => void,
@@ -745,6 +781,7 @@ function renameMenuItem(
 
 interface RenderNodeMenuItemsOptions {
   node: CanvasNode["node"];
+  selectedIDs: string[];
   runAction: (handoffFocus: boolean, action: () => void) => void;
   onEditText: (nodeID: string) => void;
   onSaveLibrary: (nodeID: string) => void;
@@ -753,6 +790,7 @@ interface RenderNodeMenuItemsOptions {
   onMetadata: (nodeID: string) => void;
   taskLocked: boolean;
   onReplace: (nodeID: string) => void;
+  onCopyNodes: (nodeIDs: string[]) => void;
   onRename: (nodeID: string) => void;
   onSavePrompt: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
@@ -761,6 +799,7 @@ interface RenderNodeMenuItemsOptions {
 
 function renderNodeMenuItems({
   node,
+  selectedIDs,
   runAction,
   onEditText,
   onSaveLibrary,
@@ -769,6 +808,7 @@ function renderNodeMenuItems({
   onMetadata,
   taskLocked,
   onReplace,
+  onCopyNodes,
   onRename,
   onSavePrompt,
   onExport,
@@ -785,6 +825,7 @@ function renderNodeMenuItems({
         >
           {messages.canvasMenuEditText()}
         </MenuItem>
+        {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
         {renameMenuItem(node.id, runAction, onRename)}
         <MenuSeparator />
         <MenuItem
@@ -817,6 +858,7 @@ function renderNodeMenuItems({
           </MenuItem>
         ) : null}
         <MenuSeparator />
+        {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
         {renameMenuItem(node.id, runAction, onRename)}
         <MenuItem
           testID="node-context-replace"
@@ -864,6 +906,7 @@ function renderNodeMenuItems({
       >
         {messages.canvasImportLocalMedia()}
       </MenuItem>
+      {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
       {renameMenuItem(node.id, runAction, onRename)}
     </>
   );
@@ -871,10 +914,12 @@ function renderNodeMenuItems({
 
 interface RenderPaneMenuProps {
   closeProps: { open: boolean; onOpenChange: (open: boolean) => void };
-  menu: CanvasMenu;
+  menu: Extract<CanvasMenu, { kind: "pane" }>;
+  hasClipboardSnapshot: boolean;
   focusReturn: MenuFocusReturn;
   runAction: (handoffFocus: boolean, action: () => void) => void;
   onAdd: (kind: NodeKind) => void;
+  onPasteAtPoint: (screenPoint: { x: number; y: number }) => void;
   onImportLocal: () => void;
   onFitView: () => void;
 }
@@ -882,9 +927,11 @@ interface RenderPaneMenuProps {
 function renderPaneMenu({
   closeProps,
   menu,
+  hasClipboardSnapshot,
   focusReturn,
   runAction,
   onAdd,
+  onPasteAtPoint,
   onImportLocal,
   onFitView,
 }: RenderPaneMenuProps) {
@@ -908,6 +955,14 @@ function renderPaneMenu({
         </MenuItem>
       ))}
       <MenuSeparator />
+      <MenuItem
+        testID="context-paste"
+        icon={<ClipboardPaste size={15} />}
+        disabled={!hasClipboardSnapshot}
+        onClick={() => runAction(false, () => onPasteAtPoint({ x: menu.clientX, y: menu.clientY }))}
+      >
+        {messages.canvasMenuPaste()}
+      </MenuItem>
       <MenuItem
         testID="context-import-media"
         icon={<Upload size={15} />}

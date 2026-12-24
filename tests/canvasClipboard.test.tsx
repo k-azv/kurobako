@@ -9,6 +9,7 @@ import {
   formatPasteSkippedNotice,
   rectsIntersect,
   resolveCanvasPastePlacement,
+  resolveCanvasPointPastePlacement,
   unionBounds,
 } from "@/features/canvas/canvasClipboard";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
@@ -115,11 +116,14 @@ function baseNodes(): CanvasNode[] {
   ];
 }
 
-function pastedNodesFixture(projectID: string): CanvasNode[] {
+function pastedNodesFixture(projectID: string, seq = 1): CanvasNode[] {
+  const suffix = seq === 1 ? "" : `-${seq}`;
+  const imgID = `copy${suffix}-img`;
+  const textID = `copy${suffix}-text`;
   return [
     makeCanvasNode({
       node: makeNode({
-        id: "copy-img",
+        id: imgID,
         project_id: projectID,
         name: "方图 副本",
         type: "image",
@@ -130,23 +134,23 @@ function pastedNodesFixture(projectID: string): CanvasNode[] {
       y: 156,
       width: 224,
       height: 126,
-      z_index: 3,
+      z_index: 3 + seq * 2,
     }),
     makeCanvasNode({
       node: makeNode({
-        id: "copy-text",
+        id: textID,
         project_id: projectID,
         name: "剧本 副本",
         type: "text",
         node_references: [
-          { source_node_id: "copy-img", source_type: "image", current_asset_id: "asset-img" },
+          { source_node_id: imgID, source_type: "image", current_asset_id: "asset-img" },
         ],
       }),
       x: 456,
       y: 156,
       width: 224,
       height: 0,
-      z_index: 4,
+      z_index: 4 + seq * 2,
     }),
   ];
 }
@@ -166,6 +170,7 @@ async function mountClipboardCanvas(options: MountClipboardOptions = {}) {
   let currentNodes = structuredClone(options.nodes ?? baseNodes());
   let nativeToken = options.nativeToken ?? "tok-1";
   let copyCount = 0;
+  let pasteCount = 0;
   const pasteCalls: Array<{ projectID: string; token: string; placement: CanvasPastePlacement }> =
     [];
   const copyCalls: Array<{ projectID: string; nodeIDs: string[] }> = [];
@@ -176,6 +181,8 @@ async function mountClipboardCanvas(options: MountClipboardOptions = {}) {
     offsetY: number;
   }> = [];
   const clearCalls: string[] = [];
+  const createMediaCalls: Array<{ projectID: string; path: string; x: number; y: number }> = [];
+  const replaceMediaCalls: Array<{ nodeID: string; path: string }> = [];
   let dupSeq = 0;
   let readTokenCalls = 0;
   let readMediaCalls = 0;
@@ -214,8 +221,9 @@ async function mountClipboardCanvas(options: MountClipboardOptions = {}) {
           const placement = args[2] as CanvasPastePlacement;
           pasteCalls.push({ projectID, token, placement });
           if (options.pasteError) throw options.pasteError;
+          pasteCount += 1;
           const result = options.pasteResult ?? {
-            nodes: pastedNodesFixture(projectID),
+            nodes: pastedNodesFixture(projectID, pasteCount),
             skipped_node_count: 0,
             skipped_asset_count: 0,
             skipped_reference_count: 0,
@@ -271,7 +279,16 @@ async function mountClipboardCanvas(options: MountClipboardOptions = {}) {
           readMediaCalls += 1;
           return options.clipboardMediaPaths ?? [];
         case "Projects.CreateCanvasNodeFromMediaFile":
+          createMediaCalls.push({
+            projectID: String(args[0]),
+            path: String(args[1]),
+            x: Number(args[2]),
+            y: Number(args[3]),
+          });
           return { node: { id: "external-media-node" } };
+        case "Nodes.SetNodeMediaFromFile":
+          replaceMediaCalls.push({ nodeID: String(args[0]), path: String(args[1]) });
+          return undefined;
         case "Assets.ImageUploadURL":
           return "http://127.0.0.1:4567/upload?token=secret";
         case "Nodes.ListNodeVersions":
@@ -328,6 +345,8 @@ async function mountClipboardCanvas(options: MountClipboardOptions = {}) {
     copyCalls,
     duplicateCalls,
     clearCalls,
+    createMediaCalls,
+    replaceMediaCalls,
     getReadTokenCalls: () => readTokenCalls,
     getReadMediaCalls: () => readMediaCalls,
     setNativeToken: (next: string | "unavailable") => {
@@ -408,6 +427,34 @@ describe("canvasClipboard pure helpers", () => {
     const backToIntersecting = resolveCanvasPastePlacement(afterPan.nextState, intersecting);
     expect(backToIntersecting.placement.mode).toBe("offset");
     expect(backToIntersecting.placement.offset_x).toBe(CANVAS_PASTE_STEP_PX);
+  });
+
+  test("resolveCanvasPointPastePlacement centers at right-click point, steps repeated clicks at same spot, and resets on move", () => {
+    const initial = createCanvasClipboardState(
+      "tok-1",
+      { x: 100, y: 100, width: 224, height: 224 },
+      { "src-img": { width: 224, height: 224 } },
+    );
+
+    const first = resolveCanvasPointPastePlacement(initial, { x: 520, y: 310 });
+    expect(first.placement).toEqual({
+      mode: "center",
+      anchor_x: 520,
+      anchor_y: 310,
+      offset_x: 0,
+      offset_y: 0,
+      display_sizes: { "src-img": { width: 224, height: 224 } },
+    });
+
+    const second = resolveCanvasPointPastePlacement(first.nextState, { x: 520.2, y: 309.8 });
+    expect(second.placement.offset_x).toBe(CANVAS_PASTE_STEP_PX);
+    expect(second.placement.offset_y).toBe(CANVAS_PASTE_STEP_PX);
+
+    const moved = resolveCanvasPointPastePlacement(second.nextState, { x: 700, y: 400 });
+    expect(moved.placement.anchor_x).toBe(700);
+    expect(moved.placement.anchor_y).toBe(400);
+    expect(moved.placement.offset_x).toBe(0);
+    expect(moved.placement.offset_y).toBe(0);
   });
 
   test("formatPasteSkippedNotice formats bilingual ICU plurals and omits zero counts", () => {
@@ -1044,5 +1091,161 @@ describe("canvas copy/paste integration", () => {
     await pressKey(window, "d", { ctrlKey: true });
     await flushMicrotasks(4);
     expect(harness.duplicateCalls).toHaveLength(2);
+  });
+
+  test("context menu copy enables locked node, pane paste anchors at click/keyboard center, falls back to createMedia without replacing selected media, and clears expired snapshot", async () => {
+    setLocaleForTest("zh-Hans");
+    const harness = await mountClipboardCanvas({
+      clipboardMediaPaths: ["/tmp/external-shot.png"],
+    });
+    const canvasRoot = harness.view.container.querySelector<HTMLElement>(".ticket-canvas")!;
+    Object.defineProperty(canvasRoot, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 1000, height: 600, right: 1000, bottom: 600 }),
+    });
+
+    // 复制前：键盘 Shift+F10 打开空白画布菜单，「粘贴」应禁用
+    await act(async () => {
+      canvasStore.getState().clearSelection();
+    });
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu opened");
+    expect(harness.view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(true);
+    await pressKey(document.body, "Escape");
+    await waitFor(() => harness.view.queryTestID("context-paste") === null, "pane menu closed");
+
+    // 选中单节点并打开节点菜单：即使任务锁定也可点击「复制」
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("src-img");
+      canvasStore
+        .getState()
+        .updateNodes((nodes) =>
+          nodes.map((node) =>
+            node.id === "src-img" ? { ...node, data: { ...node.data, taskLocked: true } } : node,
+          ),
+        );
+    });
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("node-context-copy")), "node menu opened");
+    expect(harness.view.byTestID("node-context-copy").hasAttribute("data-disabled")).toBe(false);
+    await click(harness.view.byTestID("node-context-copy"));
+    await waitFor(() => harness.copyCalls.length === 1, "copied via node context menu");
+    expect(harness.copyCalls[0]).toEqual({ projectID: "proj-1", nodeIDs: ["src-img"] });
+
+    // 清空选区并通过 Shift+F10 打开空白菜单（锚定可见画布中心 500,300）执行「粘贴」
+    await act(async () => {
+      canvasStore.getState().clearSelection();
+      await harness.flowRef.current?.setViewport({ x: -100, y: -50, zoom: 1 });
+    });
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu reopened");
+    expect(harness.view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(false);
+    await click(harness.view.byTestID("context-paste"));
+    await waitFor(() => harness.pasteCalls.length === 1, "pasted via pane context menu");
+    expect(harness.pasteCalls[0]!.placement).toMatchObject({
+      mode: "center",
+      anchor_x: 600,
+      anchor_y: 350,
+      offset_x: 0,
+      offset_y: 0,
+    });
+
+    // 同一位置再次右键粘贴递增 (+36, +36)
+    await act(async () => {
+      canvasStore.getState().clearSelection();
+    });
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu second time");
+    await click(harness.view.byTestID("context-paste"));
+    await waitFor(() => harness.pasteCalls.length === 2, "second pane paste");
+    expect(harness.pasteCalls[1]!.placement).toMatchObject({
+      mode: "center",
+      anchor_x: 600,
+      anchor_y: 350,
+      offset_x: 36,
+      offset_y: 36,
+    });
+
+    // 令牌被外部媒体覆盖时：即使当前选中了同类型图片节点，也直接在右键坐标新建节点，不替换选中节点，并清除过期令牌态
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("src-img");
+    });
+    harness.setNativeToken("");
+    const pane = canvasRoot.querySelector<HTMLElement>(".react-flow__pane")!;
+    await act(async () => {
+      pane.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 250, clientY: 180 }),
+      );
+    });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu for external media");
+    await click(harness.view.byTestID("context-paste"));
+    await waitFor(() => harness.createMediaCalls.length === 1, "created external media node at click point");
+    expect(harness.replaceMediaCalls).toHaveLength(0);
+    expect(harness.createMediaCalls[0]).toEqual({
+      projectID: "proj-1",
+      path: "/tmp/external-shot.png",
+      x: 350,
+      y: 230,
+    });
+
+    // 过期令牌已清除：再次打开空白菜单时「粘贴」应禁用
+    await act(async () => {
+      canvasStore.getState().clearSelection();
+    });
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu after expiry");
+    expect(harness.view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(true);
+    await pressKey(document.body, "Escape");
+    await waitFor(() => harness.view.queryTestID("context-paste") === null, "closed menu");
+
+    // 多选含任务锁定节点时「复制」仍启用；切换项目后快照立即清空，新项目空白菜单「粘贴」禁用
+    await act(async () => {
+      canvasStore.getState().selectOnlyNodes(["src-img", "tgt-text"]);
+    });
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(
+      () => Boolean(harness.view.queryTestID("selection-context-copy")),
+      "selection menu opened",
+    );
+    expect(harness.view.byTestID("selection-context-copy").hasAttribute("data-disabled")).toBe(
+      false,
+    );
+    await click(harness.view.byTestID("selection-context-copy"));
+    await waitFor(() => harness.copyCalls.length === 2, "copied via selection context menu");
+    expect(harness.copyCalls[1]).toEqual({ projectID: "proj-1", nodeIDs: ["src-img", "tgt-text"] });
+    await harness.switchProject("proj-2");
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu in new project");
+    expect(harness.view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(true);
+  });
+
+  test("pane context paste clears expired token and shows empty notice when neither canvas token nor external media exists", async () => {
+    setLocaleForTest("zh-Hans");
+    const harness = await mountClipboardCanvas({ clipboardMediaPaths: [] });
+    const canvasRoot = harness.view.container.querySelector<HTMLElement>(".ticket-canvas")!;
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("src-img");
+    });
+    await pressKey(window, "c", { ctrlKey: true });
+    await waitFor(() => harness.copyCalls.length === 1, "copied before external clear");
+
+    harness.setNativeToken("");
+    await act(async () => {
+      canvasStore.getState().clearSelection();
+    });
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu open");
+    await click(harness.view.byTestID("context-paste"));
+    await waitFor(
+      () =>
+        harness.view
+          .queryTestID("canvas-notice")
+          ?.textContent?.includes("没有可粘贴的内容") ?? false,
+      "empty notice shown",
+    );
+    expect(harness.createMediaCalls).toHaveLength(0);
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu reopened");
+    expect(harness.view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(true);
   });
 });

@@ -60,7 +60,7 @@ function mediaNode(hasMetadata: boolean): CanvasNode {
 const menuProps = {
   onClose: noop, onAdd: noop, onImportLocal: noop, onFitView: noop, onPreview: noop,
   onMetadata: noop, onReplace: noop, onExport: noop, onSaveLibrary: noop, onSavePrompt: noop,
-  onEditText: noop, onRename: noop, onDeleteNodes: noop, onDeleteSelection: noop, onExportSelection: noop, onDisconnect: noop,
+  onEditText: noop, onRename: noop, onCopyNodes: noop, onPasteAtPoint: noop, onDeleteNodes: noop, onDeleteSelection: noop, onExportSelection: noop, onDisconnect: noop,
 };
 
 const anchor = menuPointAnchor(12, 18);
@@ -231,24 +231,28 @@ describe("canvas chrome bilingual rendering", () => {
     await flushMicrotasks(2);
     expectAttr(paneView.byTestID("canvas-context-menu"), "aria-label", "Canvas menu");
     expectText(paneView.byTestID("context-add-text"), "Text");
+    expectText(paneView.byTestID("context-paste"), "Paste");
     expectText(paneView.byTestID("context-fit-view"), "Fit view");
     await switchLocale("zh-Hans");
     expectAttr(paneView.byTestID("canvas-context-menu"), "aria-label", "画布菜单");
     expectText(paneView.byTestID("context-add-text"), "文本");
+    expectText(paneView.byTestID("context-paste"), "粘贴");
     expectText(paneView.byTestID("context-fit-view"), "适应画布");
     await paneView.unmount();
     const nodeView = await render(<CanvasContextMenu {...menuProps} record={mediaNode(true)} menu={{ kind: "node", anchor, returnFocus: null, nodeID: "node-a", selectedIDs: ["node-a"], taskLocked: false }} />);
     await flushMicrotasks(2);
     await switchLocale("en");
-    for (const [id, label] of [["node-context-preview", "Preview"], ["node-context-metadata", "Generation Info"], ["node-context-replace", "Replace Local Media"], ["node-context-save-prompt", "Save Prompt"], ["node-context-save-library", "Save to Library"], ["node-context-export", "Save As"], ["node-context-delete", "Delete Node"]] as const) {
+    for (const [id, label] of [["node-context-preview", "Preview"], ["node-context-metadata", "Generation Info"], ["node-context-copy", "Copy"], ["node-context-replace", "Replace Local Media"], ["node-context-save-prompt", "Save Prompt"], ["node-context-save-library", "Save to Library"], ["node-context-export", "Save As"], ["node-context-delete", "Delete Node"]] as const) {
       expectText(nodeView.byTestID(id), label);
     }
     await nodeView.unmount();
     const selectionView = await render(<CanvasContextMenu {...menuProps} menu={{ kind: "selection", anchor, returnFocus: null, nodeIDs: ["a", "b"], edges: [{ id: "e", source: "c", target: "d" }], taskLocked: false, canExport: true }} />);
     await flushMicrotasks(2);
+    expectText(selectionView.byTestID("selection-context-copy"), "Copy");
     expectText(selectionView.byTestID("selection-context-export"), "Export Selected Outputs...");
     expectText(selectionView.byTestID("selection-context-delete"), "Delete 2 nodes and 1 link");
     await switchLocale("zh-Hans");
+    expectText(selectionView.byTestID("selection-context-copy"), "复制");
     expectText(selectionView.byTestID("selection-context-export"), "导出选中成果…");
     expectText(selectionView.byTestID("selection-context-delete"), "删除 2 个节点、1 条连线");
     await selectionView.unmount();

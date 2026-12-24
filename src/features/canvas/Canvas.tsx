@@ -1089,6 +1089,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               {...assetActions}
               {...nodeActions}
               {...interactions}
+              hasClipboardSnapshot={clipboard.hasClipboardSnapshot}
+              copyNodes={clipboard.copySelection}
+              pasteAtScreenPoint={clipboard.pasteAtScreenPoint}
               paste={clipboard.paste}
               {...keyboardMenu}
               nodes={nodes}

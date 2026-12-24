@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
   type ClipboardEvent as ReactClipboardEvent,
   type Dispatch,
   type RefObject,
@@ -32,9 +33,11 @@ import {
   formatPasteSkippedNotice,
   readNativeCanvasClipboardToken,
   resolveCanvasPastePlacement,
+  resolveCanvasPointPastePlacement,
   unionBounds,
   type CanvasClipboardRect,
   type CanvasClipboardState,
+  type CanvasPastePlacementPlan,
 } from "./canvasClipboard";
 import { canvasStore } from "./canvasStore";
 import { resolveCanvasNodeBounds } from "./nodeGeometry";
@@ -64,9 +67,28 @@ export interface UseCanvasClipboardOptions {
 }
 
 export interface CanvasClipboardController {
-  readonly copySelection: () => Promise<boolean>;
+  readonly hasClipboardSnapshot: boolean;
+  readonly copySelection: (explicitNodeIDs?: readonly string[]) => Promise<boolean>;
   readonly duplicateSelection: () => Promise<boolean>;
   readonly paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
+  readonly pasteAtScreenPoint: (screenPoint: { x: number; y: number }) => Promise<void>;
+}
+
+type ClipboardResolution =
+  | { readonly kind: "nodes"; readonly state: CanvasClipboardState }
+  | { readonly kind: "external"; readonly expiredLocal: boolean };
+
+async function resolveClipboardSource(
+  local: CanvasClipboardState | null,
+  hasDomMedia: boolean,
+): Promise<ClipboardResolution> {
+  if (!local) return { kind: "external", expiredLocal: false };
+  const nativeToken = await readNativeCanvasClipboardToken();
+  if (nativeToken !== undefined) {
+    if (nativeToken === local.token) return { kind: "nodes", state: local };
+    return { kind: "external", expiredLocal: true };
+  }
+  return hasDomMedia ? { kind: "external", expiredLocal: false } : { kind: "nodes", state: local };
 }
 
 function freezeSelectionGeometry(
@@ -135,11 +157,18 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
   const clipboardRef = useRef<CanvasClipboardState | null>(null);
   const clipboardTouchedRef = useRef(false);
   const epochRef = useRef(0);
+  const [hasClipboardSnapshot, setHasClipboardSnapshot] = useState(false);
+
+  const setClipboardState = useCallback((next: CanvasClipboardState | null) => {
+    clipboardRef.current = next;
+    setHasClipboardSnapshot(next !== null);
+  }, []);
 
   useEffect(() => {
     epochRef.current += 1;
     clipboardRef.current = null;
     clipboardTouchedRef.current = false;
+    setHasClipboardSnapshot(false);
     const activeProjectID = projectID;
     return () => {
       epochRef.current += 1;
@@ -210,72 +239,107 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     }
   };
 
-  const pasteFromClipboard = async (local: CanvasClipboardState, epoch: number): Promise<void> => {
-    const plan = resolveCanvasPastePlacement(
-      local,
-      readVisibleFlowRect(flow.current, canvas.current),
-    );
+  const pasteExternalMediaAtPoint = async (
+    screenPoint: { x: number; y: number },
+    epoch: number,
+  ): Promise<void> => {
+    const path = firstMediaPath(await api.mediaFiles.readClipboardMedia());
+    if (epochRef.current !== epoch) return;
+    if (!path) {
+      showNotice(activeMessages().canvasPasteEmpty());
+      return;
+    }
+    await createMedia(screenPoint, { kind: "path", path });
+  };
+
+  const pasteFromClipboard = async (
+    local: CanvasClipboardState,
+    plan: CanvasPastePlacementPlan,
+    epoch: number,
+  ): Promise<void> => {
     let result: PasteCanvasResult;
     try {
       result = await api.projects.pasteCanvasClipboard(projectID, local.token, plan.placement);
     } catch (cause) {
       if (epochRef.current !== epoch) return;
       if (parseAppError(cause)?.code === "clipboard_empty_or_expired") {
-        clipboardRef.current = null;
+        setClipboardState(null);
         showNotice(activeMessages().canvasPasteEmpty());
         return;
       }
       throw cause;
     }
     if (epochRef.current !== epoch) return;
-    clipboardRef.current = plan.nextState;
+    setClipboardState(plan.nextState);
     await settlePastedNodes(result, epoch);
   };
 
-  const actionsRef = useRef({ fallbackPasteMedia, pasteFromClipboard, settlePastedNodes });
-  actionsRef.current = { fallbackPasteMedia, pasteFromClipboard, settlePastedNodes };
+  const actionsRef = useRef({
+    fallbackPasteMedia,
+    pasteExternalMediaAtPoint,
+    pasteFromClipboard,
+    settlePastedNodes,
+  });
+  actionsRef.current = {
+    fallbackPasteMedia,
+    pasteExternalMediaAtPoint,
+    pasteFromClipboard,
+    settlePastedNodes,
+  };
 
-  const copySelection = useCallback(async (): Promise<boolean> => {
-    const hasInitialSelection = canvasStore.getState().nodes.some((node) => node.selected);
-    if (!hasInitialSelection) return false;
-    const epoch = epochRef.current;
-    // flushBeforeUndo 内部调用 queue.waitTail()，必须在 SerialQueue 入队前完成以防自等待死锁
-    try {
-      await canvasStore.getState().flushBeforeUndo();
-    } catch (cause) {
-      if (epochRef.current === epoch) {
-        setError(errorMessage(cause));
-      }
-      return false;
-    }
-    if (epochRef.current !== epoch) return false;
-    try {
-      return await run(async () => {
-        if (epochRef.current !== epoch) return false;
-        const nodeIDs = canvasStore
-          .getState()
-          .nodes.filter((node) => node.selected)
-          .map((node) => node.id);
-        if (nodeIDs.length === 0) return false;
-        const frozen = freezeSelectionGeometry(nodeIDs, flow.current);
-        clipboardTouchedRef.current = true;
-        const result = await api.projects.copyCanvasSelection(projectID, nodeIDs);
-        if (epochRef.current !== epoch) {
-          void api.projects.clearCanvasClipboard(projectID).catch(() => {});
-          return false;
+  const copySelection = useCallback(
+    async (explicitNodeIDs?: readonly string[]): Promise<boolean> => {
+      const initialIDs =
+        explicitNodeIDs !== undefined
+          ? explicitNodeIDs
+          : canvasStore
+              .getState()
+              .nodes.filter((node) => node.selected)
+              .map((node) => node.id);
+      if (initialIDs.length === 0) return false;
+      const epoch = epochRef.current;
+      // flushBeforeUndo 内部调用 queue.waitTail()，必须在 SerialQueue 入队前完成以防自等待死锁
+      try {
+        await canvasStore.getState().flushBeforeUndo();
+      } catch (cause) {
+        if (epochRef.current === epoch) {
+          setError(errorMessage(cause));
         }
-        clipboardRef.current = createCanvasClipboardState(
-          result.token,
-          frozen.sourceBounds ?? result.bounds,
-          frozen.displaySizes,
-        );
-        showNotice(activeMessages().canvasCopiedNodes(result.node_count));
-        return true;
-      });
-    } catch {
-      return false;
-    }
-  }, [flow, projectID, run, setError, showNotice]);
+        return false;
+      }
+      if (epochRef.current !== epoch) return false;
+      try {
+        return await run(async () => {
+          if (epochRef.current !== epoch) return false;
+          const nodes = canvasStore.getState().nodes;
+          const nodeIDs =
+            explicitNodeIDs !== undefined
+              ? explicitNodeIDs.filter((id) => nodes.some((node) => node.id === id))
+              : nodes.filter((node) => node.selected).map((node) => node.id);
+          if (nodeIDs.length === 0) return false;
+          const frozen = freezeSelectionGeometry(nodeIDs, flow.current);
+          clipboardTouchedRef.current = true;
+          const result = await api.projects.copyCanvasSelection(projectID, nodeIDs);
+          if (epochRef.current !== epoch) {
+            void api.projects.clearCanvasClipboard(projectID).catch(() => {});
+            return false;
+          }
+          setClipboardState(
+            createCanvasClipboardState(
+              result.token,
+              frozen.sourceBounds ?? result.bounds,
+              frozen.displaySizes,
+            ),
+          );
+          showNotice(activeMessages().canvasCopiedNodes(result.node_count));
+          return true;
+        });
+      } catch {
+        return false;
+      }
+    },
+    [flow, projectID, run, setClipboardState, setError, showNotice],
+  );
 
   const duplicateSelection = useCallback(async (): Promise<boolean> => {
     const hasInitialSelection = canvasStore.getState().nodes.some((node) => node.selected);
@@ -336,31 +400,50 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
       const epoch = epochRef.current;
       void run(async () => {
         if (epochRef.current !== epoch) return;
-        const local = clipboardRef.current;
-        if (!local) {
-          await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
-          return;
-        }
-        const nativeToken = await readNativeCanvasClipboardToken();
+        const resolution = await resolveClipboardSource(
+          clipboardRef.current,
+          Boolean(domMediaFile),
+        );
         if (epochRef.current !== epoch) return;
-        if (nativeToken !== undefined) {
-          if (nativeToken === local.token) {
-            await actionsRef.current.pasteFromClipboard(local, epoch);
-            return;
-          }
-          clipboardRef.current = null;
-          await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
+        if (resolution.kind === "nodes") {
+          const plan = resolveCanvasPastePlacement(
+            resolution.state,
+            readVisibleFlowRect(flow.current, canvas.current),
+          );
+          await actionsRef.current.pasteFromClipboard(resolution.state, plan, epoch);
           return;
         }
-        if (domMediaFile) {
-          await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
-          return;
-        }
-        await actionsRef.current.pasteFromClipboard(local, epoch);
+        if (resolution.expiredLocal) setClipboardState(null);
+        await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
       });
     },
-    [isGestureActive, run],
+    [canvas, flow, isGestureActive, run, setClipboardState],
   );
 
-  return { copySelection, duplicateSelection, paste };
+  const pasteAtScreenPoint = useCallback(
+    async (screenPoint: { x: number; y: number }): Promise<void> => {
+      const epoch = epochRef.current;
+      try {
+        await run(async () => {
+          if (epochRef.current !== epoch) return;
+          const resolution = await resolveClipboardSource(clipboardRef.current, false);
+          if (epochRef.current !== epoch) return;
+          if (resolution.kind === "nodes") {
+            if (!flow.current) return;
+            const flowPoint = flow.current.screenToFlowPosition(screenPoint);
+            const plan = resolveCanvasPointPastePlacement(resolution.state, flowPoint);
+            await actionsRef.current.pasteFromClipboard(resolution.state, plan, epoch);
+            return;
+          }
+          if (resolution.expiredLocal) setClipboardState(null);
+          await actionsRef.current.pasteExternalMediaAtPoint(screenPoint, epoch);
+        });
+      } catch {
+        return;
+      }
+    },
+    [flow, run, setClipboardState],
+  );
+
+  return { hasClipboardSnapshot, copySelection, duplicateSelection, paste, pasteAtScreenPoint };
 }

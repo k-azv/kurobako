@@ -63,6 +63,8 @@ const baseProps = {
   onSavePrompt: noop,
   onEditText: noop,
   onRename: noop,
+  onCopyNodes: noop,
+  onPasteAtPoint: noop,
   onDeleteNodes: noop,
   onDeleteSelection: noop,
   onExportSelection: noop,
@@ -161,36 +163,40 @@ describe("canvas selection and context menus", () => {
     expect(selectionHasExportableNode(["txt-known-blank", "img-ready"], nodes, getTextBody)).toBe(true);
   });
 
-  test("renders selection export above separator and delete, staying enabled under task lock when exportable", async () => {
+  test("renders selection copy and export above separator and delete, staying enabled under task lock and disabling copy for edge-only selection", async () => {
     const deleteCalls: Array<{
       nodeIDs: string[];
       edges: Array<{ id: string; source: string; target: string }>;
     }> = [];
+    const copyCalls: string[][] = [];
     const exportCalls: string[][] = [];
     const edges = [{ id: "independent", source: "node-c", target: "node-d" }];
-    const selEl = (taskLocked: boolean, canExport: boolean) => (
+    const selEl = (nodeIDs: string[], taskLocked: boolean, canExport: boolean) => (
       <CanvasContextMenu
         {...baseProps}
         menu={{
           kind: "selection",
           anchor,
           returnFocus: null,
-          nodeIDs: ["node-a", "node-b"],
+          nodeIDs,
           edges,
           taskLocked,
           canExport,
         }}
-        onExportSelection={(nodeIDs) => exportCalls.push(nodeIDs)}
-        onDeleteSelection={(nodeIDs, nextEdges) => deleteCalls.push({ nodeIDs, edges: nextEdges })}
+        onCopyNodes={(ids) => copyCalls.push(ids)}
+        onExportSelection={(ids) => exportCalls.push(ids)}
+        onDeleteSelection={(ids, nextEdges) => deleteCalls.push({ nodeIDs: ids, edges: nextEdges })}
       />
     );
-    const view = await render(selEl(false, true));
+    const view = await render(selEl(["node-a", "node-b"], false, true));
     await flushMicrotasks(2);
     expect(menuSeq("selection-context-menu")).toEqual([
+      "selection-context-copy",
       "selection-context-export",
       "separator",
       "selection-context-delete",
     ]);
+    expect(view.byTestID("selection-context-copy").textContent).toContain("复制");
     expect(view.byTestID("selection-context-export").textContent).toContain("导出选中成果…");
     expect(view.byTestID("selection-context-delete").textContent).toContain(
       "删除 2 个节点、1 条连线",
@@ -198,31 +204,45 @@ describe("canvas selection and context menus", () => {
     await click(view.byTestID("selection-context-delete"));
     expect(deleteCalls).toEqual([{ nodeIDs: ["node-a", "node-b"], edges }]);
 
-    await view.rerender(selEl(true, true));
+    await view.rerender(selEl(["node-a", "node-b"], true, false));
     await flushMicrotasks(2);
+    expect(view.byTestID("selection-context-copy").hasAttribute("data-disabled")).toBe(false);
     expect(view.byTestID("selection-context-delete").hasAttribute("data-disabled")).toBe(true);
-    expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(false);
+    expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(true);
+    await click(view.byTestID("selection-context-copy"));
+    expect(copyCalls).toEqual([["node-a", "node-b"]]);
     await click(view.byTestID("selection-context-delete"));
     expect(deleteCalls).toHaveLength(1);
     await click(view.byTestID("selection-context-export"));
+    expect(exportCalls).toHaveLength(0);
+
+    await view.rerender(selEl(["node-a", "node-b"], true, true));
+    await flushMicrotasks(2);
+    expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(false);
+    await click(view.byTestID("selection-context-export"));
     expect(exportCalls).toEqual([["node-a", "node-b"]]);
 
-    await view.rerender(selEl(false, false));
+    await view.rerender(selEl([], false, false));
     await flushMicrotasks(2);
-    expect(view.byTestID("selection-context-export").hasAttribute("data-disabled")).toBe(true);
-    await click(view.byTestID("selection-context-export"));
-    expect(exportCalls).toHaveLength(1);
+    expect(view.byTestID("selection-context-copy").hasAttribute("data-disabled")).toBe(true);
+    await click(view.byTestID("selection-context-copy"));
+    expect(copyCalls).toHaveLength(1);
   });
 
-  test("keeps rename available under task lock and disables export while saving", async () => {
-    const [renames, exports]: [string[], string[]] = [[], []];
+  test("keeps copy and rename available under task lock and disables export while saving", async () => {
+    const [copies, renames, exports]: [string[][], string[], string[]] = [[], [], []];
     const view = await renderMenu({
       menu: nodeMenu(true),
       record: mediaRec(false),
       exportBusy: true,
+      onCopyNodes: (ids) => copies.push(ids),
       onRename: (id) => renames.push(id),
       onExport: (id) => exports.push(id),
     });
+    expect(view.byTestID("node-context-copy").textContent).toContain("复制");
+    expect(view.byTestID("node-context-copy").hasAttribute("data-disabled")).toBe(false);
+    await click(view.byTestID("node-context-copy"));
+    expect(copies).toEqual([["node-a"]]);
     expect(view.byTestID("node-context-rename").textContent).toContain("重命名");
     expect(view.byTestID("node-context-rename").hasAttribute("data-disabled")).toBe(false);
     await click(view.byTestID("node-context-rename"));
@@ -233,18 +253,42 @@ describe("canvas selection and context menus", () => {
     expect(exports).toEqual([]);
   });
 
+  test("toggles pane paste availability and forwards right-click coordinates", async () => {
+    const pastePoints: Array<{ x: number; y: number }> = [];
+    const paneEl = (hasClipboardSnapshot: boolean) => (
+      <CanvasContextMenu
+        {...baseProps}
+        hasClipboardSnapshot={hasClipboardSnapshot}
+        menu={{ kind: "pane", anchor, returnFocus: null, clientX: 320, clientY: 240 }}
+        onPasteAtPoint={(point) => pastePoints.push(point)}
+      />
+    );
+    const view = await render(paneEl(false));
+    await flushMicrotasks(2);
+    expect(view.byTestID("context-paste").textContent).toContain("粘贴");
+    expect(view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(true);
+    await click(view.byTestID("context-paste"));
+    expect(pastePoints).toEqual([]);
+
+    await view.rerender(paneEl(true));
+    await flushMicrotasks(2);
+    expect(view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(false);
+    await click(view.byTestID("context-paste"));
+    expect(pastePoints).toEqual([{ x: 320, y: 240 }]);
+  });
+
   test.each<[string, string, CanvasNode | undefined, string]>([
     [
       "media node with metadata",
       "node-context-menu",
       mediaRec(true),
-      "preview,metadata,|,rename,replace,|,save-prompt,save-library,export,|,delete",
+      "preview,metadata,|,copy,rename,replace,|,save-prompt,save-library,export,|,delete",
     ],
     [
       "media node without metadata",
       "node-context-menu",
       mediaRec(false),
-      "preview,|,rename,replace,|,save-library,export,|,delete",
+      "preview,|,copy,rename,replace,|,save-library,export,|,delete",
     ],
     [
       "text node",
@@ -258,19 +302,19 @@ describe("canvas selection and context menus", () => {
           text_body: "正文",
         }),
       }),
-      "edit,rename,|,save-library,|,delete",
+      "edit,copy,rename,|,save-library,|,delete",
     ],
     [
       "empty media node",
       "node-context-menu",
       makeCanvasNode({ node: makeNode({ id: "node-a", type: "image", name: "雨夜街道" }) }),
-      "import,rename,|,delete",
+      "import,copy,rename,|,delete",
     ],
     [
       "blank canvas pane",
       "canvas-context-menu",
       undefined,
-      "add-text,add-image,add-video,add-audio,|,import-media,fit-view",
+      "add-text,add-image,add-video,add-audio,|,paste,import-media,fit-view",
     ],
   ])("groups items cleanly for %s", async (_label, menuTestID, record, spec) => {
     const prefix = record ? "node-context-" : "context-";

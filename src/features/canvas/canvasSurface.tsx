@@ -285,6 +285,9 @@ export interface CanvasSurfaceProps
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   nodeNameContext: NodeNameContextValue;
   renameNodeFromMenu: (nodeID: string) => void;
+  hasClipboardSnapshot: boolean;
+  copyNodes: (nodeIDs: string[]) => Promise<boolean>;
+  pasteAtScreenPoint: (screenPoint: { x: number; y: number }) => Promise<void>;
   paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;
   add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => Promise<string | null>;
@@ -649,6 +652,9 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openContextMenuFromKeyboard,
     nodeNameContext,
     renameNodeFromMenu,
+    hasClipboardSnapshot,
+    copyNodes,
+    pasteAtScreenPoint,
     paste,
     drop,
     add,
@@ -952,6 +958,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     <CanvasContextMenu
                       menu={menu}
                       record={nodeMenuRecord}
+                      hasClipboardSnapshot={hasClipboardSnapshot}
                       onClose={() => setMenu(null)}
                       onAdd={(kind) =>
                         void add(
@@ -979,6 +986,12 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       exportBusy={exportBusy}
                       onEditText={openTextEditor}
                       onRename={renameNodeFromMenu}
+                      onCopyNodes={(ids) => {
+                        void copyNodes(ids);
+                      }}
+                      onPasteAtPoint={(point) => {
+                        void pasteAtScreenPoint(point);
+                      }}
                       onDeleteNodes={(ids) => deleteNodes(ids)}
                       onDeleteSelection={(ids, selectedEdges) => deleteNodes(ids, selectedEdges)}
                       onExportSelection={(nodeIDs) => {
