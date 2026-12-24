@@ -245,6 +245,13 @@ export interface Canvas {
   nodes: CanvasNode[];
 }
 
+export interface CanvasBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface CanvasLayoutChange {
   node_ids: string[];
 }
@@ -256,6 +263,20 @@ export interface CanvasNode {
   width: number;
   height: number;
   z_index: number;
+}
+
+export interface CanvasNodeSize {
+  width: number;
+  height: number;
+}
+
+export interface CanvasPastePlacement {
+  mode: string;
+  anchor_x: number;
+  anchor_y: number;
+  offset_x: number;
+  offset_y: number;
+  display_sizes?: Record<string, CanvasNodeSize>;
 }
 
 export interface Change {
@@ -338,6 +359,13 @@ export interface ConfigReferenceKindAdmission {
   limit: number;
   role_available: boolean;
   default_role?: string;
+}
+
+export interface CopyCanvasSelectionResult {
+  token: string;
+  node_count: number;
+  primary_node_name: string;
+  bounds: CanvasBounds;
 }
 
 export interface CreateCanvasNodeFromVersionResult {
@@ -669,6 +697,13 @@ export interface ParamOption {
 }
 
 export type ParamPlacement = "primary" | "popover";
+
+export interface PasteCanvasResult {
+  nodes: CanvasNode[];
+  skipped_node_count: number;
+  skipped_asset_count: number;
+  skipped_reference_count: number;
+}
 
 export interface PingProbeItem {
   probe_key: string;
@@ -1420,6 +1455,9 @@ export const MediaFiles = {
   openExportDirectory(dirPath: string): Promise<void> {
     return call("MediaFiles.OpenExportDirectory", dirPath);
   },
+  readCanvasClipboardToken(): Promise<string> {
+    return call("MediaFiles.ReadCanvasClipboardToken");
+  },
   readClipboardMedia(): Promise<string[]> {
     return call("MediaFiles.ReadClipboardMedia");
   },
@@ -1428,6 +1466,12 @@ export const MediaFiles = {
 export const Projects = {
   cancelBatchExport(jobID: string): Promise<boolean> {
     return call("Projects.CancelBatchExport", jobID);
+  },
+  clearCanvasClipboard(projectID: string): Promise<void> {
+    return call("Projects.ClearCanvasClipboard", projectID);
+  },
+  copyCanvasSelection(projectID: string, nodeIDs: string[]): Promise<CopyCanvasSelectionResult> {
+    return call("Projects.CopyCanvasSelection", projectID, nodeIDs);
   },
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
@@ -1468,6 +1512,9 @@ export const Projects = {
   deleteProject(id: string): Promise<void> {
     return call("Projects.DeleteProject", id);
   },
+  duplicateCanvasSelection(projectID: string, nodeIDs: string[], offsetX: number, offsetY: number): Promise<PasteCanvasResult> {
+    return call("Projects.DuplicateCanvasSelection", projectID, nodeIDs, offsetX, offsetY);
+  },
   duplicateProject(id: string): Promise<Project> {
     return call("Projects.DuplicateProject", id);
   },
@@ -1491,6 +1538,9 @@ export const Projects = {
   },
   listProjects(): Promise<Project[]> {
     return call("Projects.ListProjects");
+  },
+  pasteCanvasClipboard(projectID: string, token: string, placement: CanvasPastePlacement): Promise<PasteCanvasResult> {
+    return call("Projects.PasteCanvasClipboard", projectID, token, placement);
   },
   renameProject(id: string, name: string): Promise<Project> {
     return call("Projects.RenameProject", id, name);

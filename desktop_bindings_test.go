@@ -919,3 +919,58 @@ func assertMidWriteBatchExportShutdown(
 		t.Fatalf("%s first exported file mismatch: %q", label, got)
 	}
 }
+
+// serial: 修改进程级 MYGO_LOCALE，验证复制粘贴/复刻 IPC 绑定与自定义剪贴板令牌及语言后缀联动
+func TestProjectsAPICanvasClipboardIPCAndActiveLocale(t *testing.T) {
+	ctx := context.Background()
+	s := openDesktopServices(t)
+	fake := &fakeClipboardBackend{}
+	files := &desktopFiles{clipboard: fake}
+	api := projectsAPI{service: s.Projects, undo: s.Undo, files: files}
+
+	for _, tc := range []struct {
+		locale string
+		want   string
+	}{
+		{locale: "en", want: "Shot Copy"},
+		{locale: "zh-Hans", want: "Shot 副本"},
+	} {
+		t.Run(tc.locale, func(t *testing.T) {
+			t.Setenv("MYGO_LOCALE", tc.locale)
+			proj := must(api.CreateProject(ctx, "剪贴板绑定-"+tc.locale))(t)
+			src := must(api.CreateCanvasNode(ctx, proj.ID, "image", 10, 20))(t)
+			must(s.Nodes.RenameNode(ctx, src.Node.ID, "Shot"))(t)
+
+			copied := must(api.CopyCanvasSelection(ctx, proj.ID, []string{src.Node.ID}))(t)
+			if tok, err := files.ReadCanvasClipboardToken(ctx); err != nil || tok != copied.Token {
+				t.Fatalf("clipboard token = (%q, %v), want %q", tok, err, copied.Token)
+			}
+
+			pasted := must(api.PasteCanvasClipboard(ctx, proj.ID, copied.Token, project.CanvasPastePlacement{
+				Mode: project.CanvasPastePlacementOffset, OffsetX: 36, OffsetY: 36,
+			}))(t)
+			if len(pasted.Nodes) != 1 || pasted.Nodes[0].Node.Name != tc.want {
+				t.Fatalf("pasted = %+v, want name %q", pasted.Nodes, tc.want)
+			}
+			if st := must(s.Undo.State(ctx, proj.ID))(t); st.NextKind != undo.KindPasteNodes {
+				t.Fatalf("undo state after paste binding = %+v", st)
+			}
+
+			duped := must(api.DuplicateCanvasSelection(ctx, proj.ID, []string{src.Node.ID}, 72, 72))(t)
+			if len(duped.Nodes) != 1 || duped.Nodes[0].Node.Name != tc.want+" 2" {
+				t.Fatalf("duped = %+v, want name %q", duped.Nodes, tc.want+" 2")
+			}
+			if tok, err := files.ReadCanvasClipboardToken(ctx); err != nil || tok != copied.Token {
+				t.Fatalf("duplicate overwrote clipboard token = (%q, %v), want %q", tok, err, copied.Token)
+			}
+
+			api.ClearCanvasClipboard(ctx, proj.ID)
+			_, err := api.PasteCanvasClipboard(ctx, proj.ID, copied.Token, project.CanvasPastePlacement{
+				Mode: project.CanvasPastePlacementOffset,
+			})
+			if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "clipboard_empty_or_expired" {
+				t.Fatalf("paste after clear err = %v, want clipboard_empty_or_expired", err)
+			}
+		})
+	}
+}

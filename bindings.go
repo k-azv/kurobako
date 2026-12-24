@@ -196,6 +196,41 @@ func (api projectsAPI) RestoreCanvasNodes(ctx context.Context, projectID string,
 	return wireValue(api.service.RestoreCanvasNodes(ctx, projectID, snapshot))
 }
 
+// 画布剪贴板复制、粘贴与复刻
+
+func (api projectsAPI) CopyCanvasSelection(ctx context.Context, projectID string, nodeIDs []string) (project.CopyCanvasSelectionResult, error) {
+	result, err := api.service.CopyCanvasSelection(ctx, projectID, nodeIDs)
+	if err != nil {
+		return project.CopyCanvasSelectionResult{}, wireError(err)
+	}
+	if api.files != nil {
+		if err := api.files.writeCanvasClipboardToken(result.Token); err != nil {
+			return project.CopyCanvasSelectionResult{}, wireError(err)
+		}
+	}
+	return result, nil
+}
+
+func (api projectsAPI) PasteCanvasClipboard(ctx context.Context, projectID, token string, placement project.CanvasPastePlacement) (project.PasteCanvasResult, error) {
+	suffix := appMessages().CanvasNodeCopySuffix()
+	if api.undo != nil {
+		return wireValue(api.undo.PasteCanvasClipboard(ctx, projectID, token, suffix, placement))
+	}
+	return wireValue(api.service.PasteCanvasClipboard(ctx, projectID, token, suffix, placement))
+}
+
+func (api projectsAPI) DuplicateCanvasSelection(ctx context.Context, projectID string, nodeIDs []string, offsetX, offsetY float64) (project.PasteCanvasResult, error) {
+	suffix := appMessages().CanvasNodeCopySuffix()
+	if api.undo != nil {
+		return wireValue(api.undo.DuplicateCanvasSelection(ctx, projectID, nodeIDs, suffix, offsetX, offsetY))
+	}
+	return wireValue(api.service.DuplicateCanvasSelection(ctx, projectID, nodeIDs, suffix, offsetX, offsetY))
+}
+
+func (api projectsAPI) ClearCanvasClipboard(ctx context.Context, projectID string) {
+	api.service.ClearCanvasClipboard(projectID)
+}
+
 // 批量导出
 
 func (api projectsAPI) GetBatchExportCandidates(ctx context.Context, projectID string) (project.BatchExportCandidates, error) {

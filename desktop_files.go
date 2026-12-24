@@ -2,17 +2,37 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
 )
 
-const maxTrustedExportDirs = 32
+const (
+	maxTrustedExportDirs  = 32
+	canvasClipboardFormat = transfer.Format("application/x-kurobako-canvas-clipboard")
+)
+
+type clipboardBackend interface {
+	Write(data transfer.Data, options ...mygo.ClipboardOptions) error
+	ReadFormat(format transfer.Format) ([]byte, error)
+}
+
+type mygoClipboardBackend struct{}
+
+func (mygoClipboardBackend) Write(data transfer.Data, options ...mygo.ClipboardOptions) error {
+	return mygo.Clipboard.Write(data, options...)
+}
+
+func (mygoClipboardBackend) ReadFormat(format transfer.Format) ([]byte, error) {
+	return mygo.Clipboard.ReadFormat(format)
+}
 
 type trustedExportDir struct {
 	cleanAbs string
@@ -20,11 +40,40 @@ type trustedExportDir struct {
 }
 
 type desktopFiles struct {
-	window   *mygo.Window
-	openPath func(string) error
+	window    *mygo.Window
+	openPath  func(string) error
+	clipboard clipboardBackend
 
 	mu                sync.Mutex
 	trustedExportDirs []trustedExportDir
+}
+
+func (files *desktopFiles) clipboardStore() clipboardBackend {
+	if files.clipboard != nil {
+		return files.clipboard
+	}
+	return mygoClipboardBackend{}
+}
+
+// writeCanvasClipboardToken 保持根包私有，避免生成到 MediaFiles IPC 绑定并被前端伪造系统剪贴板令牌
+func (files *desktopFiles) writeCanvasClipboardToken(token string) error {
+	data := transfer.New(transfer.NewItem(transfer.Bytes(canvasClipboardFormat, []byte(token))))
+	// 仅提供专属自定义 MIME 并请求剪贴板管理器排除历史收录；不依赖 OnRelease 判定外部接管
+	return files.clipboardStore().Write(data, mygo.ClipboardOptions{Concealed: true})
+}
+
+func (files *desktopFiles) ReadCanvasClipboardToken(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", platform.WireError(err)
+	}
+	raw, err := files.clipboardStore().ReadFormat(canvasClipboardFormat)
+	if err != nil {
+		if errors.Is(err, transfer.ErrFormat) {
+			return "", nil
+		}
+		return "", platform.WireError(err)
+	}
+	return string(raw), nil
 }
 
 func (files *desktopFiles) ReadClipboardMedia(ctx context.Context) ([]string, error) {

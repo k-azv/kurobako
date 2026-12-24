@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
 )
@@ -152,5 +154,64 @@ func TestExportDirectoryDialogSpecAndOpenWhitelist(t *testing.T) {
 	assertCode(t, bounded.OpenExportDirectory(ctx, dirs[0]), "export_directory_forbidden")
 	if err := bounded.OpenExportDirectory(ctx, dirs[32]); err != nil {
 		t.Fatalf("latest trusted dir rejected: %v", err)
+	}
+}
+
+type fakeClipboardBackend struct {
+	data      transfer.Data
+	concealed bool
+	hasOnRel  bool
+}
+
+func (c *fakeClipboardBackend) Write(data transfer.Data, options ...mygo.ClipboardOptions) error {
+	c.data = data.Snapshot()
+	c.concealed = false
+	c.hasOnRel = false
+	if len(options) == 1 {
+		c.concealed = options[0].Concealed
+		c.hasOnRel = options[0].OnRelease != nil
+	}
+	return nil
+}
+
+func (c *fakeClipboardBackend) ReadFormat(format transfer.Format) ([]byte, error) {
+	return c.data.Read(format)
+}
+
+func TestCanvasClipboardTokenCustomMIMEAndOverwrite(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fake := &fakeClipboardBackend{}
+	files := &desktopFiles{clipboard: fake}
+
+	// 初始为空返回空字符串而非错误
+	if tok, err := files.ReadCanvasClipboardToken(ctx); err != nil || tok != "" {
+		t.Fatalf("empty ReadCanvasClipboardToken = (%q, %v), want (\"\", nil)", tok, err)
+	}
+
+	// 写入仅提供专属自定义 MIME，不提供 text/plain 或 image/*，携带 Concealed=true，不挂载 OnRelease
+	if err := files.writeCanvasClipboardToken("tok-123"); err != nil {
+		t.Fatalf("writeCanvasClipboardToken: %v", err)
+	}
+	formats := fake.data.Formats()
+	if !slices.Equal(formats, []transfer.Format{canvasClipboardFormat}) {
+		t.Fatalf("clipboard formats = %v, want only [%q]", formats, canvasClipboardFormat)
+	}
+	if !fake.concealed {
+		t.Fatal("canvas clipboard write must set Concealed=true")
+	}
+	if fake.hasOnRel {
+		t.Fatal("canvas clipboard write must not rely on OnRelease")
+	}
+	if tok, err := files.ReadCanvasClipboardToken(ctx); err != nil || tok != "tok-123" {
+		t.Fatalf("matched ReadCanvasClipboardToken = (%q, %v), want (\"tok-123\", nil)", tok, err)
+	}
+
+	// 外部复制文本覆盖系统剪贴板后，令牌自动失效并返回空字符串
+	if err := fake.Write(transfer.TextData("external text")); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := files.ReadCanvasClipboardToken(ctx); err != nil || tok != "" {
+		t.Fatalf("overwritten ReadCanvasClipboardToken = (%q, %v), want (\"\", nil)", tok, err)
 	}
 }
