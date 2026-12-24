@@ -14,6 +14,7 @@ from e2e.canvas_connection_visibility import verify_canvas_connection_visibility
 from e2e.canvas_copy_paste import verify_canvas_copy_paste
 from e2e.canvas_minimap import verify_canvas_minimap
 from e2e.canvas_resize_flow import verify_node_resize, verify_node_resize_persisted
+from e2e.canvas_rewire import verify_canvas_rewire
 from e2e.canvas_search import verify_canvas_search
 from e2e.canvas_wire_create import verify_canvas_wire_create
 from e2e.prompt_mention_link import verify_prompt_mention_link
@@ -1147,6 +1148,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_canvas_connection_visibility(ctx)
     verify_canvas_focused_connections(ctx)
     verify_canvas_connection_feedback(ctx)
+    verify_canvas_rewire(ctx)
     verify_prompt_mention_link(ctx)
     verify_canvas_minimap(ctx)
 
