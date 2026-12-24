@@ -169,7 +169,14 @@ async function mountClipboardCanvas(options: MountClipboardOptions = {}) {
   const pasteCalls: Array<{ projectID: string; token: string; placement: CanvasPastePlacement }> =
     [];
   const copyCalls: Array<{ projectID: string; nodeIDs: string[] }> = [];
+  const duplicateCalls: Array<{
+    projectID: string;
+    nodeIDs: string[];
+    offsetX: number;
+    offsetY: number;
+  }> = [];
   const clearCalls: string[] = [];
+  let dupSeq = 0;
   let readTokenCalls = 0;
   let readMediaCalls = 0;
   let failNextReload = false;
@@ -215,6 +222,40 @@ async function mountClipboardCanvas(options: MountClipboardOptions = {}) {
           };
           currentNodes = [...currentNodes, ...result.nodes];
           if (options.reloadErrorAfterPaste) failNextReload = true;
+          return structuredClone(result);
+        }
+        case "Projects.DuplicateCanvasSelection": {
+          const projectID = String(args[0]);
+          const nodeIDs = args[1] as string[];
+          const offsetX = Number(args[2]);
+          const offsetY = Number(args[3]);
+          duplicateCalls.push({ projectID, nodeIDs, offsetX, offsetY });
+          dupSeq += 1;
+          const result: PasteCanvasResult = {
+            nodes: nodeIDs.map((sourceID, index) => {
+              const source = currentNodes.find((entry) => entry.node.id === sourceID);
+              const baseName = source?.node.name ?? sourceID;
+              return makeCanvasNode({
+                node: makeNode({
+                  id: `dup-${dupSeq}-${sourceID}`,
+                  project_id: projectID,
+                  name: `${baseName} 副本`,
+                  type: source?.node.type ?? "image",
+                  current_asset_id: source?.node.current_asset_id ?? "",
+                  media: source?.node.media,
+                }),
+                x: (source?.x ?? 100) + offsetX,
+                y: (source?.y ?? 120) + offsetY,
+                width: source?.width ?? 224,
+                height: source?.height ?? 126,
+                z_index: currentNodes.length + index + 1,
+              });
+            }),
+            skipped_node_count: 0,
+            skipped_asset_count: 0,
+            skipped_reference_count: 0,
+          };
+          currentNodes = [...currentNodes, ...result.nodes];
           return structuredClone(result);
         }
         case "Projects.ClearCanvasClipboard":
@@ -285,6 +326,7 @@ async function mountClipboardCanvas(options: MountClipboardOptions = {}) {
     moves,
     pasteCalls,
     copyCalls,
+    duplicateCalls,
     clearCalls,
     getReadTokenCalls: () => readTokenCalls,
     getReadMediaCalls: () => readMediaCalls,
@@ -946,5 +988,61 @@ describe("canvas copy/paste integration", () => {
     await flushObservers();
     expect(document.querySelector('.react-flow__edge[data-id="copy-img->copy-text"]')).toBeNull();
     expect(document.querySelector('.react-flow__edge[data-id="copy-2-img->copy-2-text"]')).toBeNull();
+  });
+
+  test("Ctrl+D flushes outside queue, cascades rapidly without deadlocking, and preserves existing clipboard snapshot", async () => {
+    setLocaleForTest("zh-Hans");
+    const harness = await mountClipboardCanvas();
+    const events: string[] = [];
+    const unregister = canvasStore.getState().registerPreUndoFlush(async () => {
+      events.push("flush");
+    });
+    registerCleanup(unregister);
+
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("src-img");
+    });
+    await pressKey(window, "c", { ctrlKey: true });
+    await waitFor(() => harness.copyCalls.length === 1, "initial copy");
+    const copiedToken = "tok-1";
+
+    // 连续两次 Ctrl+D（含快速连按）应依次级联复制新副本，不覆写剪贴板也不死锁
+    const moveCountBeforeDuplicate = harness.moves.length;
+    await act(async () => {
+      await pressKey(window, "d", { ctrlKey: true });
+      await pressKey(window, "d", { ctrlKey: true });
+    });
+    await waitFor(() => harness.duplicateCalls.length === 2, "two cascading duplicates");
+    expect(harness.duplicateCalls).toEqual([
+      { projectID: "proj-1", nodeIDs: ["src-img"], offsetX: 36, offsetY: 36 },
+      { projectID: "proj-1", nodeIDs: ["dup-1-src-img"], offsetX: 36, offsetY: 36 },
+    ]);
+    expect(events).toEqual(["flush", "flush", "flush"]);
+    expect(
+      canvasStore
+        .getState()
+        .nodes.filter((node) => node.selected)
+        .map((node) => node.id),
+    ).toEqual(["dup-2-dup-1-src-img"]);
+    expect(harness.moves).toHaveLength(moveCountBeforeDuplicate);
+
+    // 随后粘贴仍命中之前 Ctrl+C 的快照令牌
+    const canvasRoot = harness.view.container.querySelector<HTMLElement>(".ticket-canvas")!;
+    await act(async () => {
+      canvasRoot.dispatchEvent(makeClipboardEvent({}).event);
+    });
+    await waitFor(() => harness.pasteCalls.length === 1, "original clipboard still intact");
+    expect(harness.pasteCalls[0]!.token).toBe(copiedToken);
+
+    // 仅选中连线时 Ctrl+D 无操作
+    await act(async () => {
+      canvasStore.getState().clearSelection();
+      canvasStore
+        .getState()
+        .applyFlowEdgeChanges([{ id: "src-img->tgt-text", type: "select", selected: true }]);
+    });
+    await pressKey(window, "d", { ctrlKey: true });
+    await flushMicrotasks(4);
+    expect(harness.duplicateCalls).toHaveLength(2);
   });
 });

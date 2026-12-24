@@ -7,6 +7,7 @@ import {
   hasOpenEscapeLayer,
   isCanvasSearchShortcut,
   isCopyShortcut,
+  isDuplicateShortcut,
   isInsideCanvasSearch,
   isInsideConfigurationDock,
   isInsideNodeNameEditor,
@@ -74,7 +75,12 @@ export interface CanvasToolShortcutFacts {
 
 type CanvasCaptureAction = "close_canvas_layer" | "open_search" | "close_search";
 
-type CanvasBubbleAction = "undo" | "redo" | "copy_selection" | "delete_selection";
+type CanvasBubbleAction =
+  | "undo"
+  | "redo"
+  | "copy_selection"
+  | "duplicate_selection"
+  | "delete_selection";
 
 type CanvasToolAction = "set_select" | "set_hand" | "activate_space_pan" | "clear_selection";
 
@@ -215,9 +221,12 @@ export function decideCanvasBubbleShortcut(
   const undo = isUndoShortcut(facts.keyEvent);
   const redo = isRedoShortcut(facts.keyEvent);
   const copy = isCopyShortcut(facts.keyEvent);
+  const duplicate = isDuplicateShortcut(facts.keyEvent);
   const deletesSelection = facts.keyEvent.key === "Delete" || facts.keyEvent.key === "Backspace";
-  if (!undo && !redo && !copy && !deletesSelection) return { kind: "delegate_to_editor" };
-  if ((undo || redo || copy) && isImeComposingKeyEvent(facts.keyEvent)) {
+  if (!undo && !redo && !copy && !duplicate && !deletesSelection) {
+    return { kind: "delegate_to_editor" };
+  }
+  if ((undo || redo || copy || duplicate) && isImeComposingKeyEvent(facts.keyEvent)) {
     return { kind: "delegate_to_editor" };
   }
   if (isolation === "not_undo_redo" && readFact(facts.hasBlockingOverlay)) {
@@ -239,6 +248,16 @@ export function decideCanvasBubbleShortcut(
   }
   if (readFact(facts.insideConfigurationDock)) {
     return { kind: "delegate_to_editor" };
+  }
+  if (duplicate) {
+    if (
+      readFact(facts.insideNodeNameEditor) ||
+      readFact(facts.isGestureActive) ||
+      !readFact(facts.hasNodeSelection)
+    ) {
+      return { kind: "delegate_to_editor" };
+    }
+    return { kind: "execute_canvas_action", action: "duplicate_selection" };
   }
   if (undo) {
     return { kind: "execute_canvas_action", action: "undo" };

@@ -976,6 +976,7 @@ export interface UseCanvasInteractionsInput {
   isEdgeInteractive: (edge: Edge) => boolean;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
   copySelection: () => Promise<boolean>;
+  duplicateSelection: () => Promise<boolean>;
   isGestureActive: () => boolean;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
@@ -1005,6 +1006,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     isEdgeInteractive,
     deleteNodes,
     copySelection,
+    duplicateSelection,
     isGestureActive,
     undo,
     redo,
@@ -1028,14 +1030,17 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
   const runCopy = () => {
     void copySelection().catch(() => {});
   };
+  const runDuplicate = () => {
+    void duplicateSelection().catch(() => {});
+  };
   const runUndo = () => {
     void undo().catch(() => {});
   };
   const runRedo = () => {
     void redo().catch(() => {});
   };
-  const keyboardActions = useRef({ removeSelection, runCopy, runUndo, runRedo });
-  keyboardActions.current = { removeSelection, runCopy, runUndo, runRedo };
+  const keyboardActions = useRef({ removeSelection, runCopy, runDuplicate, runUndo, runRedo });
+  keyboardActions.current = { removeSelection, runCopy, runDuplicate, runUndo, runRedo };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1075,6 +1080,10 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
             case "copy_selection":
               event.preventDefault();
               keyboardActions.current.runCopy();
+              return;
+            case "duplicate_selection":
+              event.preventDefault();
+              keyboardActions.current.runDuplicate();
               return;
             case "delete_selection":
               event.preventDefault();

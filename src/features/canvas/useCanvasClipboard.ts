@@ -26,6 +26,7 @@ import {
   type LocalMediaSource,
 } from "./canvasAssetActions";
 import {
+  CANVAS_PASTE_STEP_PX,
   computeVisibleFlowRect,
   createCanvasClipboardState,
   formatPasteSkippedNotice,
@@ -64,6 +65,7 @@ export interface UseCanvasClipboardOptions {
 
 export interface CanvasClipboardController {
   readonly copySelection: () => Promise<boolean>;
+  readonly duplicateSelection: () => Promise<boolean>;
   readonly paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
 }
 
@@ -186,25 +188,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     await pasteMedia(kind, { kind: "path", path });
   };
 
-  const pasteFromClipboard = async (local: CanvasClipboardState, epoch: number): Promise<void> => {
-    const plan = resolveCanvasPastePlacement(
-      local,
-      readVisibleFlowRect(flow.current, canvas.current),
-    );
-    let result: PasteCanvasResult;
-    try {
-      result = await api.projects.pasteCanvasClipboard(projectID, local.token, plan.placement);
-    } catch (cause) {
-      if (epochRef.current !== epoch) return;
-      if (parseAppError(cause)?.code === "clipboard_empty_or_expired") {
-        clipboardRef.current = null;
-        showNotice(activeMessages().canvasPasteEmpty());
-        return;
-      }
-      throw cause;
-    }
-    if (epochRef.current !== epoch) return;
-    clipboardRef.current = plan.nextState;
+  const settlePastedNodes = async (result: PasteCanvasResult, epoch: number): Promise<void> => {
     const createdIDs = result.nodes.map((entry) => entry.node.id);
     try {
       await reloadCanvas();
@@ -226,8 +210,30 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     }
   };
 
-  const actionsRef = useRef({ fallbackPasteMedia, pasteFromClipboard });
-  actionsRef.current = { fallbackPasteMedia, pasteFromClipboard };
+  const pasteFromClipboard = async (local: CanvasClipboardState, epoch: number): Promise<void> => {
+    const plan = resolveCanvasPastePlacement(
+      local,
+      readVisibleFlowRect(flow.current, canvas.current),
+    );
+    let result: PasteCanvasResult;
+    try {
+      result = await api.projects.pasteCanvasClipboard(projectID, local.token, plan.placement);
+    } catch (cause) {
+      if (epochRef.current !== epoch) return;
+      if (parseAppError(cause)?.code === "clipboard_empty_or_expired") {
+        clipboardRef.current = null;
+        showNotice(activeMessages().canvasPasteEmpty());
+        return;
+      }
+      throw cause;
+    }
+    if (epochRef.current !== epoch) return;
+    clipboardRef.current = plan.nextState;
+    await settlePastedNodes(result, epoch);
+  };
+
+  const actionsRef = useRef({ fallbackPasteMedia, pasteFromClipboard, settlePastedNodes });
+  actionsRef.current = { fallbackPasteMedia, pasteFromClipboard, settlePastedNodes };
 
   const copySelection = useCallback(async (): Promise<boolean> => {
     const hasInitialSelection = canvasStore.getState().nodes.some((node) => node.selected);
@@ -270,6 +276,43 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
       return false;
     }
   }, [flow, projectID, run, setError, showNotice]);
+
+  const duplicateSelection = useCallback(async (): Promise<boolean> => {
+    const hasInitialSelection = canvasStore.getState().nodes.some((node) => node.selected);
+    if (!hasInitialSelection) return false;
+    const epoch = epochRef.current;
+    // flushBeforeUndo 内部调用 queue.waitTail()，必须在 SerialQueue 入队前完成以防自等待死锁
+    try {
+      await canvasStore.getState().flushBeforeUndo();
+    } catch (cause) {
+      if (epochRef.current === epoch) {
+        setError(errorMessage(cause));
+      }
+      return false;
+    }
+    if (epochRef.current !== epoch) return false;
+    try {
+      return await run(async () => {
+        if (epochRef.current !== epoch) return false;
+        const nodeIDs = canvasStore
+          .getState()
+          .nodes.filter((node) => node.selected)
+          .map((node) => node.id);
+        if (nodeIDs.length === 0) return false;
+        const result = await api.projects.duplicateCanvasSelection(
+          projectID,
+          nodeIDs,
+          CANVAS_PASTE_STEP_PX,
+          CANVAS_PASTE_STEP_PX,
+        );
+        if (epochRef.current !== epoch) return false;
+        await actionsRef.current.settlePastedNodes(result, epoch);
+        return true;
+      });
+    } catch {
+      return false;
+    }
+  }, [projectID, run, setError]);
 
   const paste = useCallback(
     (event: ReactClipboardEvent<HTMLDivElement>): void => {
@@ -319,5 +362,5 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     [isGestureActive, run],
   );
 
-  return { copySelection, paste };
+  return { copySelection, duplicateSelection, paste };
 }

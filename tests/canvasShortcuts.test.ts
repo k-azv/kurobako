@@ -74,6 +74,7 @@ const closeSearch = { kind: "execute_canvas_action", action: "close_search" } as
 const undoAct = { kind: "execute_canvas_action", action: "undo" } as const;
 const redoAct = { kind: "execute_canvas_action", action: "redo" } as const;
 const copyAct = { kind: "execute_canvas_action", action: "copy_selection" } as const;
+const duplicateAct = { kind: "execute_canvas_action", action: "duplicate_selection" } as const;
 const deleteAct = { kind: "execute_canvas_action", action: "delete_selection" } as const;
 
 describe("isRedoShortcut & isUndoRedoShortcut predicate matrix", () => {
@@ -385,6 +386,60 @@ describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
     ["keyCode 229 Ctrl+C delegates", { key: "c", ctrlKey: true, keyCode: 229 }, { hasNodeSelection: true }, delegate],
     ["Ctrl+V is never intercepted in keydown", { key: "v", ctrlKey: true }, { hasNodeSelection: true, hasSelection: true }, delegate],
     ["Cmd+V is never intercepted in keydown", { key: "V", metaKey: true }, { hasNodeSelection: true, hasSelection: true }, delegate],
+    ["Ctrl+D duplicates selected nodes", { key: "d", ctrlKey: true }, { hasNodeSelection: true, hasSelection: true }, duplicateAct],
+    ["Cmd+D duplicates selected nodes", { key: "D", metaKey: true }, { hasNodeSelection: true, hasSelection: true }, duplicateAct],
+    [
+      "Ctrl+D allowed despite non-collapsed text selection",
+      { key: "d", ctrlKey: true },
+      { hasNodeSelection: true, hasSelection: true, hasNonCollapsedTextSelection: true },
+      duplicateAct,
+    ],
+    [
+      "Ctrl+D delegates inside configuration dock non-text area",
+      { key: "d", ctrlKey: true },
+      { insideConfigurationDock: true, hasNodeSelection: true, hasSelection: true },
+      delegate,
+    ],
+    [
+      "Ctrl+D delegates when only edges are selected",
+      { key: "d", ctrlKey: true },
+      { hasNodeSelection: false, hasSelection: true },
+      delegate,
+    ],
+    [
+      "Ctrl+D delegates inside text entry target",
+      { key: "d", ctrlKey: true },
+      { hasNodeSelection: true, isTextEntryTarget: true },
+      delegate,
+    ],
+    [
+      "Ctrl+D delegates inside search bar",
+      { key: "d", ctrlKey: true },
+      { hasNodeSelection: true, insideSearchBar: true },
+      delegate,
+    ],
+    [
+      "Ctrl+D delegates inside node name editor",
+      { key: "d", ctrlKey: true },
+      { hasNodeSelection: true, insideNodeNameEditor: true },
+      delegate,
+    ],
+    [
+      "Ctrl+D delegates during active canvas gesture",
+      { key: "d", ctrlKey: true },
+      { hasNodeSelection: true, isGestureActive: true },
+      delegate,
+    ],
+    [
+      "Ctrl+D delegates when blocking overlay is open",
+      { key: "d", ctrlKey: true },
+      { hasNodeSelection: true, hasBlockingOverlay: true },
+      delegate,
+    ],
+    ["Ctrl+Shift+D excluded", { key: "d", ctrlKey: true, shiftKey: true }, { hasNodeSelection: true }, delegate],
+    ["Ctrl+Alt+D excluded", { key: "d", ctrlKey: true, altKey: true }, { hasNodeSelection: true }, delegate],
+    ["composing Ctrl+D delegates", { key: "d", ctrlKey: true, isComposing: true }, { hasNodeSelection: true }, delegate],
+    ["keyCode 229 Ctrl+D delegates", { key: "d", ctrlKey: true, keyCode: 229 }, { hasNodeSelection: true }, delegate],
     ["unrelated key with selection", { key: "a", ctrlKey: true }, { hasSelection: true }, delegate],
   ])("Bubble action (%s)", (_label, evt, facts, expected) =>
     expect(decideCanvasBubbleShortcut(bubFacts({ keyEvent: keyEvt(evt), ...facts }))).toEqual(

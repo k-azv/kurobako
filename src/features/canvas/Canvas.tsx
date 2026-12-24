@@ -820,6 +820,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     isEdgeInteractive: connectionVisibility.isEdgeInteractive,
     deleteNodes: nodeActions.deleteNodes,
     copySelection: clipboard.copySelection,
+    duplicateSelection: clipboard.duplicateSelection,
     isGestureActive: isCanvasGestureActive,
     undo: async () => {
       await undo();

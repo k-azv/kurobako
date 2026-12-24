@@ -74,6 +74,17 @@ export function isCopyShortcut(
   );
 }
 
+export function isDuplicateShortcut(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+): boolean {
+  return Boolean(
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === "d",
+  );
+}
+
 export function hasNonCollapsedTextSelection(): boolean {
   if (typeof window === "undefined" || typeof window.getSelection !== "function") return false;
   const selection = window.getSelection();
