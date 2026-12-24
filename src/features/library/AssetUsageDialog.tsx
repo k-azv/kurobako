@@ -81,6 +81,7 @@ export function AssetUsageDialog({
   const { messages } = useLocale();
   const isTier2 = usage?.tier === 2;
   const assetName = usage ? usage.asset.name || usage.asset.id : "";
+  const tier2Copy = isTier2 ? resolveTier2Copy(usage.usages, assetName, messages) : null;
   return (
     <Dialog open={Boolean(usage)} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
@@ -92,12 +93,10 @@ export function AssetUsageDialog({
       >
         <div key={isTier2 ? "tier-2" : "tier-1"} className="library-step-fade">
           <DialogTitle className="m-0 text-[15px] font-semibold">
-            {isTier2 ? messages.libraryUsageDetachTitle() : messages.libraryUsageBlockedTitle()}
+            {tier2Copy ? tier2Copy.title : messages.libraryUsageBlockedTitle()}
           </DialogTitle>
           <DialogDescription className="mt-1.5 mb-0 text-[11.5px] leading-[1.55] text-ink-secondary">
-            {isTier2
-              ? messages.libraryUsageDetachDescription(assetName)
-              : messages.libraryUsageBlockedDescription(assetName)}
+            {tier2Copy ? tier2Copy.description : messages.libraryUsageBlockedDescription(assetName)}
           </DialogDescription>
           {isTier2 && usage.scopeExpanded ? (
             <p
@@ -120,7 +119,7 @@ export function AssetUsageDialog({
                       {group.outputName || group.outputAssetID}
                     </strong>
                     <span className="text-[11px] text-ink-muted">
-                      {group.entries.map((entry) => metadataSlotLabel(entry.location)).join(" · ")}
+                      {group.entries.map((entry) => tier2SlotLabel(entry)).join(" · ")}
                     </span>
                   </div>
                 ))
@@ -156,7 +155,7 @@ export function AssetUsageDialog({
               aria-describedby={error ? "asset-usage-error" : undefined}
               onClick={() => (isTier2 ? onConfirmDetach() : onClose())}
             >
-              {isTier2 ? messages.libraryUsageConfirmDetach() : messages.libraryUsageAcknowledge()}
+              {tier2Copy ? tier2Copy.confirmLabel : messages.libraryUsageAcknowledge()}
             </Button>
           </div>
         </div>
@@ -845,9 +844,49 @@ function usageOutputGroups(usages: AssetUsage[]): UsageOutputGroup[] {
   );
 }
 
-function metadataSlotLabel(location: string): string {
+function resolveTier2Copy(
+  usages: readonly AssetUsage[],
+  assetName: string,
+  messages: ReturnType<typeof useLocale>["messages"],
+): { title: string; description: string; confirmLabel: string } {
+  let hasMetadata = false;
+  let hasDerivation = false;
+  for (const entry of usages) {
+    if (entry.kind === "derivation_input") hasDerivation = true;
+    else hasMetadata = true;
+  }
+  if (hasMetadata && hasDerivation) {
+    return {
+      title: messages.libraryUsageDetachMixedTitle(),
+      description: messages.libraryUsageDetachMixedDescription(assetName),
+      confirmLabel: messages.libraryUsageConfirmDetachMixed(),
+    };
+  }
+  if (hasDerivation) {
+    return {
+      title: messages.libraryUsageDetachDerivationTitle(),
+      description: messages.libraryUsageDetachDerivationDescription(assetName),
+      confirmLabel: messages.libraryUsageConfirmDetachMixed(),
+    };
+  }
+  return {
+    title: messages.libraryUsageDetachTitle(),
+    description: messages.libraryUsageDetachDescription(assetName),
+    confirmLabel: messages.libraryUsageConfirmDetach(),
+  };
+}
+
+function tier2SlotLabel(entry: AssetUsage): string {
   const messages = activeMessages();
-  const match = /^metadata_input:(\d+):(.*)$/.exec(location);
+  if (entry.kind === "derivation_input") {
+    const match = /^derivation_input:(\d+):(.*)$/.exec(entry.location);
+    if (!match) return messages.libraryUsageDerivationSourceFallback();
+    const role = match[2] || "source";
+    const localizedRole =
+      role === "source" ? messages.viewerDerivationRoleSource() : roleLabel(role);
+    return messages.libraryUsageSlotRole(Number(match[1]) + 1, localizedRole);
+  }
+  const match = /^metadata_input:(\d+):(.*)$/.exec(entry.location);
   if (!match) return messages.libraryUsageHistoryRefFallback();
   return messages.libraryUsageSlotRole(Number(match[1]) + 1, roleLabel(match[2] || "reference"));
 }

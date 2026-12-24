@@ -3,6 +3,7 @@ import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient, queryKeys } from "@/api/queries";
 import {
+  AssetUsageDialog,
   LibraryTextPreviewDialog,
   SavedPromptDetailDialog,
 } from "@/features/library/AssetUsageDialog";
@@ -10,9 +11,16 @@ import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import { FolderMoveDialog } from "@/features/library/LibraryTreeSidebar";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
 import { archivedPromptTokensFromText } from "@/lib/promptTokens";
-import type { AssetItem, AssetMetadata, Folder, LibrarySnapshot, SavedPrompt } from "@/mygo";
+import type {
+  AssetItem,
+  AssetMetadata,
+  AssetUsage,
+  Folder,
+  LibrarySnapshot,
+  SavedPrompt,
+} from "@/mygo";
 import { click, flushMicrotasks, render, setInput } from "./helpers/dom";
-import { makeProvider } from "./helpers/factories";
+import { makeAsset, makeProvider } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 import { registerCleanup } from "./setup";
 
@@ -688,5 +696,81 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     const dialog = view.byTestID("library-text-preview-dialog");
     expect(dialog.textContent).not.toContain("已复制");
     expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("复制失败");
+  });
+
+  test("AssetUsageDialog distinguishes pure AI, pure derivation, and mixed Tier 2 usages and localizes derivation_input labels", async () => {
+    const asset = makeAsset({ id: "src-img", name: "原图.png" });
+    const aiUsage: AssetUsage = {
+      tier: 2,
+      kind: "metadata_input",
+      node_id: "",
+      output_asset_id: "out-ai",
+      output_name: "生成结果.png",
+      location: "metadata_input:0:reference",
+    };
+    const derivationUsage: AssetUsage = {
+      tier: 2,
+      kind: "derivation_input",
+      node_id: "",
+      output_asset_id: "out-crop",
+      output_name: "裁剪结果.png",
+      location: "derivation_input:0:source",
+    };
+    const malformedDerivationUsage: AssetUsage = {
+      tier: 2,
+      kind: "derivation_input",
+      node_id: "",
+      output_asset_id: "out-crop-2",
+      output_name: "裁剪结果 2.png",
+      location: "derivation_input:unknown",
+    };
+    const renderTier2 = (usages: AssetUsage[]) => (
+      <AssetUsageDialog
+        usage={{
+          asset,
+          tier: 2,
+          scopeExpanded: false,
+          expectedAffectedOutputIDs: Array.from(
+            new Set(usages.map((usage) => usage.output_asset_id)),
+          ),
+          usages,
+        }}
+        nodeProjection={new Map()}
+        onLocateNode={() => {}}
+        error=""
+        deleting=""
+        onClose={() => {}}
+        onConfirmDetach={() => {}}
+      />
+    );
+
+    const aiView = await render(renderTier2([aiUsage]));
+    await flushMicrotasks();
+    const aiText = aiView.byTestID("asset-usage-dialog").textContent ?? "";
+    expect(aiText).toContain("删除将解除历史生成参考");
+    expect(aiText).toContain("历史生成记录");
+    expect(aiView.byTestID("confirm-detach-delete").textContent).toContain("解除历史参考关联并彻底删除");
+    await aiView.unmount();
+
+    const derivView = await render(renderTier2([derivationUsage, malformedDerivationUsage]));
+    await flushMicrotasks();
+    const derivText = derivView.byTestID("asset-usage-dialog").textContent ?? "";
+    expect(derivText).toContain("删除将解除历史来源关联");
+    expect(derivText).toContain("衍生素材保留");
+    expect(derivText).not.toContain("历史生成记录");
+    expect(derivText).not.toContain("配方");
+    expect(derivView.byTestID("asset-usage-output-out-crop").textContent).toContain("原图");
+    expect(derivView.byTestID("asset-usage-output-out-crop-2").textContent).toContain("历史来源引用");
+    expect(derivView.byTestID("confirm-detach-delete").textContent).toContain("解除历史关联并彻底删除");
+    await derivView.unmount();
+
+    const mixedView = await render(renderTier2([aiUsage, derivationUsage]));
+    await flushMicrotasks();
+    const mixedText = mixedView.byTestID("asset-usage-dialog").textContent ?? "";
+    expect(mixedText).toContain("删除将解除历史关联");
+    expect(mixedText).toContain("生成记录与衍生素材");
+    expect(mixedText).toContain("成果、配方与衍生素材保留");
+    expect(mixedView.byTestID("confirm-detach-delete").textContent).toContain("解除历史关联并彻底删除");
+    await mixedView.unmount();
   });
 });
