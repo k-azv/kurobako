@@ -22495,3 +22495,49 @@ func CanvasGroupColorOptionAriaLabel(color string) string {
 func (msgs Messages) CanvasGroupColorOptionAriaLabel(color string) string {
 	return Catalog.Format(msgs.locale, "canvasGroupColorOptionAriaLabel", map[string]any{"color": color})
 }
+
+// CanvasMenuCopyGroup says "Copy Group"
+// in the language the app shows.
+//
+// Context menu label to copy a canvas group and all of its member nodes.
+func CanvasMenuCopyGroup() string { return In(i18n.Locale()).CanvasMenuCopyGroup() }
+
+// CanvasMenuCopyGroup says "Copy Group"
+// in the language of msgs.
+//
+// Context menu label to copy a canvas group and all of its member nodes.
+func (msgs Messages) CanvasMenuCopyGroup() string {
+	return Catalog.Format(msgs.locale, "canvasMenuCopyGroup", nil)
+}
+
+// CanvasMenuExportGroup says "Export Group Outputs..."
+// in the language the app shows.
+//
+// Context menu label to open batch export pre-selected with a canvas
+// group's exportable members.
+func CanvasMenuExportGroup() string { return In(i18n.Locale()).CanvasMenuExportGroup() }
+
+// CanvasMenuExportGroup says "Export Group Outputs..."
+// in the language of msgs.
+//
+// Context menu label to open batch export pre-selected with a canvas
+// group's exportable members.
+func (msgs Messages) CanvasMenuExportGroup() string {
+	return Catalog.Format(msgs.locale, "canvasMenuExportGroup", nil)
+}
+
+// CanvasMenuDeleteGroup says "Delete Group and Nodes"
+// in the language the app shows.
+//
+// Context menu danger label to delete a canvas group together with all of
+// its member nodes.
+func CanvasMenuDeleteGroup() string { return In(i18n.Locale()).CanvasMenuDeleteGroup() }
+
+// CanvasMenuDeleteGroup says "Delete Group and Nodes"
+// in the language of msgs.
+//
+// Context menu danger label to delete a canvas group together with all of
+// its member nodes.
+func (msgs Messages) CanvasMenuDeleteGroup() string {
+	return Catalog.Format(msgs.locale, "canvasMenuDeleteGroup", nil)
+}

@@ -260,3 +260,163 @@ func TestPasteNodesUndoLockOutputGuardsAndPartialRedo(t *testing.T) {
 		t.Fatalf("dead all-deleted redo entry not consumed: %+v", st)
 	}
 }
+
+func TestPasteAndDuplicateGroupRoundTripAndGuards(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "编组粘贴撤销重做")
+
+	srcA, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assetA := f.importPNG(t, proj.ID, "ga.png", 12)
+	if _, err := f.nodes.SetNodeContent(f.ctx, srcA.Node.ID, assetA.ID); err != nil {
+		t.Fatal(err)
+	}
+	srcB, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 260, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assetB := f.importPNG(t, proj.ID, "gb.png", 12)
+	if _, err := f.nodes.SetNodeContent(f.ctx, srcB.Node.ID, assetB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(f.ctx, srcA.Node.ID, srcB.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	g, err := f.undo.CreateCanvasGroup(f.ctx, proj.ID, []string{srcA.Node.ID, srcB.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.RenameCanvasGroup(f.ctx, proj.ID, g.Group.ID, "场次甲", "编组"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.UpdateCanvasGroupColor(f.ctx, proj.ID, g.Group.ID, "sage"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 再建 G2 但只选其中一个成员，验证混合粘贴中完整组保留副本编组、局部成员产自由节点
+	g2A, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 0, 260)
+	g2B, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 260, 260)
+	if _, err := f.undo.CreateCanvasGroup(f.ctx, proj.ID, []string{g2A.Node.ID, g2B.Node.ID}, "编组"); err != nil {
+		t.Fatal(err)
+	}
+
+	copied, err := f.projects.CopyCanvasSelection(f.ctx, proj.ID, []string{srcA.Node.ID, srcB.Node.ID, g2A.Node.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pasted, err := f.undo.PasteCanvasClipboard(f.ctx, proj.ID, copied.Token, "副本", project.CanvasPastePlacement{
+		Mode: project.CanvasPastePlacementOffset, OffsetX: 36, OffsetY: 36,
+	})
+	if err != nil || len(pasted.Groups) != 1 || len(pasted.Nodes) != 3 {
+		t.Fatalf("PasteCanvasClipboard group = %+v, err=%v", pasted, err)
+	}
+	copyGroup := pasted.Groups[0]
+	if copyGroup.Name != "场次甲 副本" || copyGroup.Color != "sage" {
+		t.Fatalf("copyGroup = %+v", copyGroup)
+	}
+
+	// 撤销 paste_nodes 原子删除副本节点与随附副本编组
+	undone, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !undone.Applied || undone.Kind != undo.KindPasteNodes || undone.TargetGroupID != "" {
+		t.Fatalf("undo group paste = %+v, err=%v", undone, err)
+	}
+	canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID)
+	for _, grp := range canvas.Groups {
+		if grp.ID == copyGroup.ID {
+			t.Fatalf("copy group %s survived undo paste_nodes", copyGroup.ID)
+		}
+	}
+
+	// 重做 paste_nodes 精确复活原副本编组 ID、名称、色标、z_index 与成员归属
+	redone, err := f.undo.Redo(f.ctx, proj.ID)
+	if err != nil || !redone.Applied || redone.Kind != undo.KindPasteNodes || redone.TargetGroupID != "" {
+		t.Fatalf("redo mixed group paste = %+v, err=%v", redone, err)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	foundCopy := false
+	for _, grp := range canvas.Groups {
+		if grp.ID == copyGroup.ID {
+			foundCopy = true
+			if grp.Name != copyGroup.Name || grp.Color != copyGroup.Color || grp.ZIndex != copyGroup.ZIndex {
+				t.Fatalf("restored copy group drifted: got=%+v want=%+v", grp, copyGroup)
+			}
+		}
+	}
+	if !foundCopy {
+		t.Fatalf("copy group %s missing after redo paste_nodes", copyGroup.ID)
+	}
+
+	// 单整组复刻：任务锁与成果守卫保护随附副本编组，重做返回 TargetGroupID
+	dup, err := f.undo.DuplicateCanvasSelection(f.ctx, proj.ID, []string{srcA.Node.ID, srcB.Node.ID}, "副本", 48, 48)
+	if err != nil || len(dup.Groups) != 1 || len(dup.Nodes) != 2 {
+		t.Fatalf("DuplicateCanvasSelection group = %+v, err=%v", dup, err)
+	}
+	dupGroup := dup.Groups[0]
+	dupA, dupB := dup.Nodes[0], dup.Nodes[1]
+
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('dup-group-lock',?,?,'image','running','p','m','reference',1,1)`,
+		Args: []any{proj.ID, dupB.Node.ID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.Undo(f.ctx, proj.ID); !errors.Is(err, generation.ErrNodeLocked) {
+		t.Fatalf("locked undo duplicate group err = %v, want ErrNodeLocked", err)
+	}
+	// 解锁并标记为成功任务 => 整批跳过并保留副本编组
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL: "UPDATE generation_tasks SET status='succeeded' WHERE id='dup-group-lock'",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	skipRes, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || skipRes.Applied || skipRes.NoticeCode != undo.NoticeCreateSkippedHasOutputs {
+		t.Fatalf("output-guarded undo duplicate group = %+v, err=%v", skipRes, err)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	dupStillAlive := false
+	for _, grp := range canvas.Groups {
+		if grp.ID == dupGroup.ID {
+			dupStillAlive = true
+		}
+	}
+	if !dupStillAlive {
+		t.Fatalf("dupGroup %s was deleted despite output guard", dupGroup.ID)
+	}
+
+	// 单整组复刻局部主素材缺失重做：存活副本复活原副本编组并返回 TargetGroupID
+	partialDup, err := f.undo.DuplicateCanvasSelection(f.ctx, proj.ID, []string{srcA.Node.ID, srcB.Node.ID}, "副本", 64, 64)
+	if err != nil || len(partialDup.Groups) != 1 {
+		t.Fatalf("partialDup = %+v, err=%v", partialDup, err)
+	}
+	partialGroup := partialDup.Groups[0]
+	if undonePartial, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !undonePartial.Applied {
+		t.Fatalf("undo partialDup = %+v, err=%v", undonePartial, err)
+	}
+	// 移除所有仍引用 assetB 的节点后删除 assetB
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	var dropB []string
+	for _, entry := range canvas.Nodes {
+		if entry.Node.CurrentAssetID == assetB.ID {
+			dropB = append(dropB, entry.Node.ID)
+		}
+	}
+	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, dropB); err != nil {
+		t.Fatal(err)
+	}
+	deleteUnusedAssetForTest(t, f, assetB.ID)
+
+	redonePartial, err := f.undo.Redo(f.ctx, proj.ID)
+	if err != nil || !redonePartial.Applied || redonePartial.Kind != undo.KindPasteNodes ||
+		redonePartial.NoticeCode != undo.NoticeRestoredWithSkipped ||
+		redonePartial.TargetGroupID != partialGroup.ID || redonePartial.TargetNodeID != "" || redonePartial.OpensConfig ||
+		redonePartial.NoticeParams == nil || redonePartial.NoticeParams.SkippedNodes != 1 {
+		t.Fatalf("partial redo group duplicate = %+v, err=%v", redonePartial, err)
+	}
+	// 确保 dupA/dupB 已被清理引用避免未使用告警
+	_ = dupA
+}

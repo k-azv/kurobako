@@ -770,11 +770,17 @@ export function CanvasContextMenu({
         {renderGroupContextMenuItems({
           groupID: menu.groupID,
           groupColor: menu.groupColor,
+          memberIDs: menu.memberIDs,
+          taskLocked: menu.taskLocked,
+          canExport: menu.canExport,
           runAction,
           onClose,
           onRenameGroup,
           onUpdateGroupColor,
+          onCopyNodes,
+          onExportSelection,
           onUngroup,
+          onDeleteNodes,
         })}
       </CanvasMenuSurface>
     );

@@ -18,10 +18,11 @@ import { createCanvasLayoutSaver } from "@/features/canvas/canvasLayoutSaver";
 import { canvasStore, createCanvasStore } from "@/features/canvas/canvasStore";
 import { SerialQueue } from "@/lib/asyncQueue";
 import { activeMessages } from "@/lib/i18n";
-import type { CanvasGroup, CanvasNode, Project, UndoResult } from "@/mygo";
+import type { CanvasGroup, CanvasNode, PasteCanvasResult, Project, UndoResult } from "@/mygo";
+import { makeBatchExportCanvasCandidate } from "./helpers/batchExport";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, pressKey, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeNode, makeProject } from "./helpers/factories";
+import { makeCanvasNode, makeMediaPreview, makeNode, makeProject, makeTaskSummary } from "./helpers/factories";
 import {
   flushResizeObservers,
   prepareCanvasFeedbackTestEnvironment,
@@ -287,6 +288,51 @@ describe("canvas groups core logic", () => {
         canUngroupSelection: false,
       }),
     ).toEqual({ kind: "delegate_to_editor" });
+
+    // Group-only selection enables Delete/Backspace, Ctrl+C, and Ctrl+D without firing Ctrl+G.
+    const groupOnly = {
+      ...base,
+      hasNodeSelection: false,
+      hasSelection: false,
+      hasGroupSelection: true,
+    };
+    expect(decideCanvasBubbleShortcut({ ...groupOnly, keyEvent: key("c") })).toEqual({
+      kind: "execute_canvas_action",
+      action: "copy_selection",
+    });
+    expect(decideCanvasBubbleShortcut({ ...groupOnly, keyEvent: key("d") })).toEqual({
+      kind: "execute_canvas_action",
+      action: "duplicate_selection",
+    });
+    expect(
+      decideCanvasBubbleShortcut({
+        ...groupOnly,
+        keyEvent: {
+          key: "Delete",
+          ctrlKey: false,
+          metaKey: false,
+          shiftKey: false,
+          altKey: false,
+          defaultPrevented: false,
+        },
+      }),
+    ).toEqual({ kind: "execute_canvas_action", action: "delete_selection" });
+    expect(
+      decideCanvasBubbleShortcut({
+        ...groupOnly,
+        keyEvent: {
+          key: "Backspace",
+          ctrlKey: false,
+          metaKey: false,
+          shiftKey: false,
+          altKey: false,
+          defaultPrevented: false,
+        },
+      }),
+    ).toEqual({ kind: "execute_canvas_action", action: "delete_selection" });
+    expect(decideCanvasBubbleShortcut({ ...groupOnly, keyEvent: key("g") })).toEqual({
+      kind: "delegate_to_editor",
+    });
   });
 });
 
@@ -622,5 +668,360 @@ describe("canvas groups workspace integration", () => {
     );
     expect(canvasStore.getState().selectedGroupID).toBe("g2");
     expect(document.querySelector('[data-testid="canvas-aggregate-port"]')).toBeNull();
+  });
+
+  test("group delete, task-lock guard, copy/duplicate/paste selection, context menu actions, and export preselection", async () => {
+    const project: Project = makeProject({ name: "编组删除复制导出" });
+    let nodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: makeNode({
+          id: "n1",
+          name: "锁定素材",
+          type: "image",
+          current_asset_id: "asset-n1",
+          media: makeMediaPreview({ name: "locked.png", media_url: "http://local/n1.png" }),
+        }),
+        x: 60,
+        y: 120,
+        z_index: 1,
+        group_id: "g1",
+      }),
+      makeCanvasNode({
+        node: makeNode({ id: "n2", name: "空槽", type: "image" }),
+        x: 340,
+        y: 120,
+        z_index: 2,
+        group_id: "g1",
+      }),
+      makeCanvasNode({
+        node: makeNode({ id: "n3", name: "纯空组节点", type: "image" }),
+        x: 60,
+        y: 420,
+        z_index: 3,
+        group_id: "g2",
+      }),
+      makeCanvasNode({
+        node: makeNode({
+          id: "ext",
+          name: "组外素材",
+          type: "image",
+          current_asset_id: "asset-ext",
+          media: makeMediaPreview({ name: "ext.png", media_url: "http://local/ext.png" }),
+        }),
+        x: 680,
+        y: 120,
+        z_index: 4,
+      }),
+    ];
+    let groups: CanvasGroup[] = [
+      makeGroup({ id: "g1", project_id: project.id, name: "场次一", color: "sage", z_index: 1 }),
+      makeGroup({ id: "g2", project_id: project.id, name: "空编组", color: "neutral", z_index: 2 }),
+    ];
+    let lockedTasks = [
+      makeTaskSummary({
+        id: "task-lock-n1",
+        project_id: project.id,
+        node_id: "n1",
+        node_kind: "image",
+        status: "running",
+      }),
+    ];
+    const copyCalls: string[][] = [];
+    const duplicateCalls: string[][] = [];
+    const deleteCalls: string[][] = [];
+    let pasteSeq = 0;
+
+    const createPastedGroup = (
+      sourceIDs: string[],
+      prefix: string,
+      asGroup: boolean,
+    ): PasteCanvasResult => {
+      pasteSeq += 1;
+      const newGroupID = `${prefix}-g-${pasteSeq}`;
+      const newGroup = makeGroup({
+        id: newGroupID,
+        project_id: project.id,
+        name: `场次一 副本 ${pasteSeq}`,
+        color: "sage",
+        z_index: 10 + pasteSeq,
+      });
+      const createdNodes = sourceIDs.map((srcID, idx) => {
+        const src = nodes.find((entry) => entry.node.id === srcID)!;
+        return makeCanvasNode({
+          node: makeNode({
+            id: `${prefix}-n-${pasteSeq}-${idx}`,
+            name: `${src.node.name} 副本`,
+            type: src.node.type,
+            current_asset_id: src.node.current_asset_id,
+            media: src.node.media,
+          }),
+          x: src.x + 36,
+          y: src.y + 36,
+          z_index: 20 + pasteSeq * 10 + idx,
+          group_id: asGroup ? newGroupID : "",
+        });
+      });
+      nodes = [...nodes, ...createdNodes];
+      if (asGroup) groups = [...groups, newGroup];
+      return {
+        nodes: structuredClone(createdNodes),
+        ...(asGroup ? { groups: [structuredClone(newGroup)] } : {}),
+        skipped_node_count: 0,
+        skipped_asset_count: 0,
+        skipped_reference_count: 0,
+      };
+    };
+
+    const backend = createWorkspaceBackend({
+      project,
+      nodes,
+      handle: async (method, args) => {
+        if (method === "Projects.GetCanvas") {
+          return {
+            project: structuredClone(project),
+            nodes: structuredClone(nodes),
+            groups: structuredClone(groups),
+          };
+        }
+        if (method === "Generation.ListProjectTasks") {
+          return structuredClone(lockedTasks);
+        }
+        if (method === "Projects.CopyCanvasSelection") {
+          const [, nodeIDs] = args as [string, string[]];
+          copyCalls.push([...nodeIDs]);
+          return {
+            token: "tok-group",
+            node_count: nodeIDs.length,
+            primary_node_name: "锁定素材",
+            bounds: { x: 60, y: 120, width: 504, height: 126 },
+          };
+        }
+        if (method === "Projects.PasteCanvasClipboard") {
+          return createPastedGroup(["n1", "n2"], "paste", pasteSeq === 0);
+        }
+        if (method === "Projects.DuplicateCanvasSelection") {
+          const [, nodeIDs] = args as [string, string[]];
+          duplicateCalls.push([...nodeIDs]);
+          return createPastedGroup(nodeIDs, "dup", true);
+        }
+        if (method === "Projects.DeleteCanvasSelection") {
+          const [, nodeIDs] = args as [string, string[]];
+          deleteCalls.push([...nodeIDs]);
+          const removeSet = new Set(nodeIDs);
+          nodes = nodes.filter((entry) => !removeSet.has(entry.node.id));
+          const liveGroupIDs = new Set(nodes.map((entry) => entry.group_id).filter(Boolean));
+          groups = groups.filter((group) => liveGroupIDs.has(group.id));
+          return { nodes: [], references: [], groups: [] };
+        }
+        if (method === "Projects.GetBatchExportCandidates") {
+          return {
+            project_id: project.id,
+            canvas_nodes: [
+              makeBatchExportCanvasCandidate({
+                node_id: "n1",
+                name: "锁定素材",
+                asset_id: "asset-n1",
+                x: 60,
+                y: 120,
+              }),
+              makeBatchExportCanvasCandidate({
+                node_id: "ext",
+                name: "组外素材",
+                asset_id: "asset-ext",
+                x: 680,
+                y: 120,
+              }),
+            ],
+            project_assets: [],
+          };
+        }
+        if (method === "Nodes.ListNodeVersions") return [];
+        return undefined;
+      },
+    });
+
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(
+      () =>
+        Boolean(document.querySelector('[data-testid="canvas-group-g1"]')) &&
+        Boolean(document.querySelector('[data-testid="canvas-group-g2"]')),
+      "groups rendered",
+    );
+
+    // 1. Empty group g2 disables export while keeping copy and delete enabled.
+    await act(async () => {
+      document.querySelector('[data-testid="canvas-group-g2"]')!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 440 }),
+      );
+      await flushMicrotasks();
+    });
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="group-context-menu"]')),
+      "g2 context menu",
+    );
+    const g2Export = document.querySelector<HTMLElement>('[data-testid="group-context-export"]')!;
+    const g2Delete = document.querySelector<HTMLElement>('[data-testid="group-context-delete"]')!;
+    expect(g2Export.getAttribute("aria-disabled")).toBe("true");
+    expect(g2Delete.getAttribute("aria-disabled")).not.toBe("true");
+    await pressKey(document.querySelector('[data-testid="group-context-menu"]')!, "Escape");
+    await waitFor(
+      () => !document.querySelector('[data-testid="group-context-menu"]'),
+      "g2 context menu closed",
+    );
+
+    // 2. Task-locked group g1 disables delete, keeps copy & read-only export enabled.
+    await waitFor(
+      () => canvasStore.getState().taskView.lockedNodeIDs.has("n1"),
+      "n1 task lock synced",
+    );
+    await act(async () => {
+      document.querySelector('[data-testid="canvas-group-g1"]')!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 140 }),
+      );
+      await flushMicrotasks();
+    });
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="group-context-menu"]')),
+      "g1 context menu",
+    );
+    expect(
+      document.querySelector('[data-testid="group-context-copy"]')?.getAttribute("aria-disabled"),
+    ).not.toBe("true");
+    expect(
+      document.querySelector('[data-testid="group-context-export"]')?.getAttribute("aria-disabled"),
+    ).not.toBe("true");
+    expect(
+      document.querySelector('[data-testid="group-context-delete"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+
+    // Clicking "复制编组" copies group members even while locked.
+    await click(document.querySelector<HTMLElement>('[data-testid="group-context-copy"]')!);
+    await waitFor(() => copyCalls.length === 1, "copy group from menu");
+    expect(copyCalls[0]).toEqual(["n1", "n2"]);
+
+    // Delete key on locked selected group is blocked with error and zero backend call.
+    await pressKey(document.querySelector<HTMLElement>(".ticket-canvas")!, "Delete");
+    await waitFor(() => Boolean(view.queryTestID("canvas-error")?.textContent), "lock error shown");
+    expect(deleteCalls).toHaveLength(0);
+
+    // Clicking "导出编组内成果…" opens BatchExportDialog pre-selecting ONLY n1.
+    await act(async () => {
+      document.querySelector('[data-testid="canvas-group-g1"]')!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 80, clientY: 140 }),
+      );
+      await flushMicrotasks();
+    });
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="group-context-export"]')),
+      "g1 export menu item",
+    );
+    await click(document.querySelector<HTMLElement>('[data-testid="group-context-export"]')!);
+    await waitFor(() => Boolean(view.queryTestID("batch-export-list")), "batch export opened");
+    expect(view.byTestID("batch-export-check-n1").getAttribute("aria-checked")).toBe("true");
+    expect(view.byTestID("batch-export-check-ext").getAttribute("aria-checked")).toBe("false");
+    await pressKey(view.byTestID("batch-export-list"), "Escape");
+    await waitFor(() => !view.queryTestID("batch-export-list"), "batch export closed");
+
+    // 3. Unlock n1 -> Ctrl+C, Ctrl+V (single copy group selected, no panel), Ctrl+D (cascades copy group), Delete & menu delete.
+    lockedTasks = [];
+    await act(async () => {
+      backend.emit("resourceChanged", {
+        resource: "task",
+        id: "task-lock-n1",
+        kind: "updated",
+        revision: 2,
+      });
+      await flushMicrotasks(4);
+    });
+    await waitFor(
+      () => !canvasStore.getState().taskView.lockedNodeIDs.has("n1"),
+      "n1 task unlocked",
+    );
+
+    await act(async () => {
+      canvasStore.getState().selectOnlyGroup("g1");
+      await flushMicrotasks();
+    });
+    await pressKey(document.querySelector<HTMLElement>(".ticket-canvas")!, "c", { ctrlKey: true });
+    await waitFor(() => copyCalls.length === 2, "Ctrl+C copies selected group");
+    expect(copyCalls[1]).toEqual(["n1", "n2"]);
+
+    const canvasRoot = document.querySelector<HTMLElement>(".ticket-canvas")!;
+    await act(async () => {
+      const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        value: { files: [], items: [], types: [], getData: () => "" },
+      });
+      canvasRoot.dispatchEvent(pasteEvent);
+      await flushMicrotasks(4);
+    });
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="canvas-group-paste-g-1"]')),
+      "pasted copy group rendered",
+    );
+    expect(canvasStore.getState().selectedGroupID).toBe("paste-g-1");
+    expect(document.querySelector(".node-configuration")).toBeNull();
+    expect(document.querySelector('[data-testid="canvas-multi-selection"]')).toBeNull();
+
+    // Ctrl+D on selected copy group duplicates that group and selects the new copy group.
+    await pressKey(canvasRoot, "d", { ctrlKey: true });
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="canvas-group-dup-g-2"]')),
+      "duplicated copy group rendered",
+    );
+    expect(duplicateCalls[0]).toEqual(["paste-n-1-0", "paste-n-1-1"]);
+    expect(canvasStore.getState().selectedGroupID).toBe("dup-g-2");
+    expect(document.querySelector(".node-configuration")).toBeNull();
+
+    // Second Ctrl+V returning ungrouped/partial nodes falls back to selectOnlyNodes.
+    await act(async () => {
+      const pasteEvent = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        value: { files: [], items: [], types: [], getData: () => "" },
+      });
+      canvasRoot.dispatchEvent(pasteEvent);
+      await flushMicrotasks(4);
+    });
+    await waitFor(
+      () => Boolean(document.querySelector('[data-id="paste-n-3-0"]')),
+      "ungrouped partial paste rendered",
+    );
+    expect(canvasStore.getState().selectedGroupID).toBeNull();
+    expect(
+      canvasStore
+        .getState()
+        .nodes.filter((entry) => entry.selected)
+        .map((entry) => entry.id),
+    ).toEqual(["paste-n-3-0", "paste-n-3-1"]);
+
+    // Right-click "删除编组与节点" deletes dup-g-2 atomically.
+    await act(async () => {
+      document.querySelector('[data-testid="canvas-group-dup-g-2"]')!.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 120, clientY: 160 }),
+      );
+      await flushMicrotasks();
+    });
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="group-context-delete"]')),
+      "dup-g-2 delete menu item",
+    );
+    await click(document.querySelector<HTMLElement>('[data-testid="group-context-delete"]')!);
+    await waitFor(
+      () => !document.querySelector('[data-testid="canvas-group-dup-g-2"]'),
+      "dup-g-2 deleted via menu",
+    );
+    expect(deleteCalls[0]).toEqual(["dup-n-2-0", "dup-n-2-1"]);
+
+    // Delete key deletes g2 atomically.
+    await act(async () => {
+      canvasStore.getState().selectOnlyGroup("g2");
+      await flushMicrotasks();
+    });
+    await pressKey(canvasRoot, "Backspace");
+    await waitFor(
+      () => !document.querySelector('[data-testid="canvas-group-g2"]'),
+      "g2 deleted via Backspace",
+    );
+    expect(deleteCalls[1]).toEqual(["n3"]);
   });
 });

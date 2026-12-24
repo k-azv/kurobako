@@ -235,11 +235,7 @@ func (service *Service) nextCanvasGroupZIndex(ctx context.Context, projectID str
 	return canvasZIndex(rows.Values[0][0])
 }
 
-func (service *Service) allocateCanvasGroupNameLocked(ctx context.Context, projectID, defaultPrefix, excludeGroupID string) (string, error) {
-	prefix := strings.TrimSpace(defaultPrefix)
-	if prefix == "" {
-		prefix = defaultCanvasGroupNamePrefix
-	}
+func (service *Service) loadCanvasGroupNamesLocked(ctx context.Context, projectID, excludeGroupID string) (map[string]bool, error) {
 	var (
 		sql  string
 		args []any
@@ -253,15 +249,27 @@ func (service *Service) allocateCanvasGroupNameLocked(ctx context.Context, proje
 	}
 	rows, err := service.store.Query(ctx, sql, args...)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	existing := make(map[string]bool, len(rows.Values))
 	for _, row := range rows.Values {
 		name, parseErr := rowString(row[0])
 		if parseErr != nil {
-			return "", parseErr
+			return nil, parseErr
 		}
 		existing[name] = true
+	}
+	return existing, nil
+}
+
+func (service *Service) allocateCanvasGroupNameLocked(ctx context.Context, projectID, defaultPrefix, excludeGroupID string) (string, error) {
+	prefix := strings.TrimSpace(defaultPrefix)
+	if prefix == "" {
+		prefix = defaultCanvasGroupNamePrefix
+	}
+	existing, err := service.loadCanvasGroupNamesLocked(ctx, projectID, excludeGroupID)
+	if err != nil {
+		return "", err
 	}
 	for index := 1; ; index++ {
 		candidate := prefix + " " + strconv.Itoa(index)

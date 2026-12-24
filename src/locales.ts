@@ -8721,6 +8721,24 @@ export interface Messages {
    * `Set group color to {color}`
    */
   canvasGroupColorOptionAriaLabel(color: string): string;
+  /**
+   * Context menu label to copy a canvas group and all of its member nodes.
+   *
+   * `Copy Group`
+   */
+  canvasMenuCopyGroup(): string;
+  /**
+   * Context menu label to open batch export pre-selected with a canvas group's exportable members.
+   *
+   * `Export Group Outputs...`
+   */
+  canvasMenuExportGroup(): string;
+  /**
+   * Context menu danger label to delete a canvas group together with all of its member nodes.
+   *
+   * `Delete Group and Nodes`
+   */
+  canvasMenuDeleteGroup(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -10184,6 +10202,9 @@ const catalog = createCatalog<Messages>({
     "canvasGroupColorAriaLabel": ["color"],
     "canvasGroupAriaLabel": ["name"],
     "canvasGroupColorOptionAriaLabel": ["color"],
+    "canvasMenuCopyGroup": [],
+    "canvasMenuExportGroup": [],
+    "canvasMenuDeleteGroup": [],
   },
   messages: {
     "en": {
@@ -11640,6 +11661,9 @@ const catalog = createCatalog<Messages>({
       "canvasGroupColorAriaLabel": "Group color: {color}",
       "canvasGroupAriaLabel": "Group {name}",
       "canvasGroupColorOptionAriaLabel": "Set group color to {color}",
+      "canvasMenuCopyGroup": "Copy Group",
+      "canvasMenuExportGroup": "Export Group Outputs...",
+      "canvasMenuDeleteGroup": "Delete Group and Nodes",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -13095,6 +13119,9 @@ const catalog = createCatalog<Messages>({
       "canvasGroupColorAriaLabel": "编组色标：{color}",
       "canvasGroupAriaLabel": "编组 {name}",
       "canvasGroupColorOptionAriaLabel": "将编组色标设为{color}",
+      "canvasMenuCopyGroup": "复制编组",
+      "canvasMenuExportGroup": "导出编组内成果…",
+      "canvasMenuDeleteGroup": "删除编组与节点",
     },
   },
 });

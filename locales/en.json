@@ -7453,5 +7453,17 @@
         "example": "Sage"
       }
     }
+  },
+  "canvasMenuCopyGroup": "Copy Group",
+  "@canvasMenuCopyGroup": {
+    "description": "Context menu label to copy a canvas group and all of its member nodes."
+  },
+  "canvasMenuExportGroup": "Export Group Outputs...",
+  "@canvasMenuExportGroup": {
+    "description": "Context menu label to open batch export pre-selected with a canvas group's exportable members."
+  },
+  "canvasMenuDeleteGroup": "Delete Group and Nodes",
+  "@canvasMenuDeleteGroup": {
+    "description": "Context menu danger label to delete a canvas group together with all of its member nodes."
   }
 }

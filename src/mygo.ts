@@ -771,6 +771,7 @@ export type ParamPlacement = "primary" | "popover";
 
 export interface PasteCanvasResult {
   nodes: CanvasNode[];
+  groups?: CanvasGroup[];
   skipped_node_count: number;
   skipped_asset_count: number;
   skipped_reference_count: number;

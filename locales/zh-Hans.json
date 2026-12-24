@@ -1452,5 +1452,8 @@
   "canvasGroupRenameAriaLabel": "重命名编组 {name}",
   "canvasGroupColorAriaLabel": "编组色标：{color}",
   "canvasGroupAriaLabel": "编组 {name}",
-  "canvasGroupColorOptionAriaLabel": "将编组色标设为{color}"
+  "canvasGroupColorOptionAriaLabel": "将编组色标设为{color}",
+  "canvasMenuCopyGroup": "复制编组",
+  "canvasMenuExportGroup": "导出编组内成果…",
+  "canvasMenuDeleteGroup": "删除编组与节点"
 }

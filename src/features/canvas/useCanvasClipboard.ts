@@ -39,6 +39,7 @@ import {
   type CanvasClipboardState,
   type CanvasPastePlacementPlan,
 } from "./canvasClipboard";
+import { memberIDsForGroup } from "./canvasGroupGeometry";
 import { canvasStore } from "./canvasStore";
 import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
@@ -89,6 +90,14 @@ async function resolveClipboardSource(
     return { kind: "external", expiredLocal: true };
   }
   return hasDomMedia ? { kind: "external", expiredLocal: false } : { kind: "nodes", state: local };
+}
+
+function activeSelectionNodeIDs(): string[] {
+  const state = canvasStore.getState();
+  if (state.selectedGroupID) {
+    return memberIDsForGroup(state.selectedGroupID, state.records, state.activeLayoutOverlays);
+  }
+  return state.nodes.filter((node) => node.selected).map((node) => node.id);
 }
 
 function freezeSelectionGeometry(
@@ -235,7 +244,12 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     }
     if (epochRef.current !== epoch) return;
     if (createdIDs.length > 0) {
-      canvasStore.getState().selectOnlyNodes(createdIDs);
+      const singleGroup = result.groups?.length === 1 ? result.groups[0]! : null;
+      if (singleGroup && result.nodes.every((entry) => entry.group_id === singleGroup.id)) {
+        canvasStore.getState().selectOnlyGroup(singleGroup.id);
+      } else {
+        canvasStore.getState().selectOnlyNodes(createdIDs);
+      }
     }
     setConfigurationNode(null);
     setExpandedVersionNodeID(null);
@@ -325,13 +339,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
 
   const copySelection = useCallback(
     (explicitNodeIDs?: readonly string[]): Promise<boolean> => {
-      const initialIDs =
-        explicitNodeIDs !== undefined
-          ? explicitNodeIDs
-          : canvasStore
-              .getState()
-              .nodes.filter((node) => node.selected)
-              .map((node) => node.id);
+      const initialIDs = explicitNodeIDs !== undefined ? explicitNodeIDs : activeSelectionNodeIDs();
       if (initialIDs.length === 0) return Promise.resolve(false);
       // 在等待 flushBeforeUndo 前冻结目标节点，避免冲刷期间切换选区导致复制错误节点
       const frozenIDs = [...initialIDs];
@@ -387,18 +395,14 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
   );
 
   const duplicateSelection = useCallback(async (): Promise<boolean> => {
-    const hasInitialSelection = canvasStore.getState().nodes.some((node) => node.selected);
-    if (!hasInitialSelection) return false;
+    if (activeSelectionNodeIDs().length === 0) return false;
     const epoch = epochRef.current;
     if (!(await flushBeforeClipboardAction(epoch))) return false;
     try {
       return await run(async () => {
         if (epochRef.current !== epoch) return false;
-        // 连续 Ctrl+D 须读取队列执行时的最新选中副本以实现级联复刻
-        const nodeIDs = canvasStore
-          .getState()
-          .nodes.filter((node) => node.selected)
-          .map((node) => node.id);
+        // 连续 Ctrl+D 须读取队列执行时的最新选中副本（含单整组副本编组）以实现级联复刻
+        const nodeIDs = activeSelectionNodeIDs();
         if (nodeIDs.length === 0) return false;
         let result: PasteCanvasResult;
         try {
