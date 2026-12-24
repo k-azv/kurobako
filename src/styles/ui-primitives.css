@@ -524,6 +524,7 @@
 
   .ui-select-icon {
     display: inline-flex;
+    flex: none;
     color: var(--ink-muted);
     transition: transform var(--motion-fast) var(--motion-ease-optical);
   }
@@ -1726,6 +1727,32 @@
   font-size: var(--type-sm);
 }
 
+.image-editor-notice-banner {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--status-warning-border);
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+  font-size: var(--type-sm);
+}
+
+.image-editor-top-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 44px;
+  padding: 7px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
 .image-editor-footer {
   display: flex;
   flex: none;
@@ -1951,6 +1978,149 @@
 @media (prefers-reduced-motion: reduce) {
   .image-crop-preset-btn {
     transition: none;
+  }
+}
+
+.image-inpaint-overlay {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.image-inpaint-overlay[data-cursor-hidden="true"] {
+  cursor: none;
+}
+
+.image-inpaint-mask-canvas {
+  position: absolute;
+  pointer-events: none;
+}
+
+.image-inpaint-brush-cursor {
+  position: absolute;
+  z-index: 2;
+  border: 1px solid var(--editor-brush-ring);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--focus-media-backdrop);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.image-inpaint-tools-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.image-inpaint-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.image-inpaint-slider-control {
+  width: 88px;
+  height: 24px;
+}
+
+.image-inpaint-slider-track {
+  width: 100%;
+  height: 4px;
+}
+
+.image-inpaint-prompt-controls {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.image-inpaint-prompt-wrap {
+  position: relative;
+  display: flex;
+  min-width: 180px;
+  flex: 1 1 240px;
+  align-items: center;
+}
+
+.image-inpaint-prompt {
+  width: 100%;
+  min-height: 34px;
+  max-height: 68px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--corner-sm);
+  background: var(--surface-input);
+  color: var(--ink-primary);
+  font-size: var(--type-sm);
+  line-height: 1.45;
+  resize: none;
+  transition:
+    border-color var(--motion-fast) var(--motion-ease-optical),
+    background-color var(--motion-fast) var(--motion-ease-optical);
+}
+
+.image-inpaint-prompt::placeholder {
+  color: var(--ink-muted);
+}
+
+.image-inpaint-prompt:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-input-hover);
+}
+
+.image-inpaint-prompt:focus {
+  border-color: var(--border-emphasis);
+  background: var(--surface-input-hover);
+  outline: none;
+}
+
+.image-inpaint-prompt[aria-invalid="true"] {
+  border-color: var(--status-failed-border);
+}
+
+.image-inpaint-prompt:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.image-inpaint-model-readout {
+  display: inline-flex;
+  max-width: 220px;
+  min-height: 34px;
+  flex: none;
+  align-items: center;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--corner-sm);
+  background: var(--surface-input);
+  color: var(--ink-secondary);
+  font-size: var(--type-xs);
+  white-space: nowrap;
+}
+
+.image-inpaint-model-trigger {
+  max-width: 220px;
+  min-width: 140px;
+  flex: none;
+  overflow: hidden;
+  font-size: var(--type-xs);
+}
+
+@media (max-width: 900px) {
+  .image-inpaint-prompt-wrap {
+    flex: 1 1 200px;
+    min-width: 140px;
+  }
+
+  .image-inpaint-model-readout,
+  .image-inpaint-model-trigger {
+    max-width: 180px;
   }
 }
 

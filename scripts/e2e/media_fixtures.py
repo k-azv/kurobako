@@ -51,6 +51,93 @@ def write_png(
     return path
 
 
+def decode_png_rgba(data: bytes) -> tuple[int, int, bytes]:
+    """用纯标准库解码 8-bit 非交错 RGB/RGBA PNG，返回 (width, height, rgba_bytes)"""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise AssertionError("not a PNG payload")
+    pos = 8
+    ihdr: tuple[int, int, int, int, int, int, int] | None = None
+    idat_parts: list[bytes] = []
+    saw_iend = False
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos : pos + 4])[0]
+        kind = data[pos + 4 : pos + 8]
+        chunk_start = pos + 8
+        chunk_end = chunk_start + length
+        if chunk_end + 4 > len(data):
+            raise AssertionError(f"truncated PNG chunk {kind!r}")
+        chunk_data = data[chunk_start:chunk_end]
+        pos = chunk_end + 4
+        if kind == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", chunk_data)
+        elif kind == b"IDAT":
+            idat_parts.append(chunk_data)
+        elif kind == b"IEND":
+            saw_iend = True
+            break
+    if ihdr is None or not idat_parts or not saw_iend:
+        raise AssertionError("incomplete PNG structure")
+    width, height, bit_depth, color_type, compression, filter_method, interlace = ihdr
+    if bit_depth != 8 or color_type not in (2, 6) or compression != 0 or filter_method != 0 or interlace != 0:
+        raise AssertionError(
+            f"unsupported PNG format: depth={bit_depth} color_type={color_type} "
+            f"comp={compression} filter={filter_method} interlace={interlace}"
+        )
+    bpp = 4 if color_type == 6 else 3
+    stride = width * bpp
+    raw = zlib.decompress(b"".join(idat_parts))
+    expected_len = height * (1 + stride)
+    if len(raw) != expected_len:
+        raise AssertionError(f"unexpected PNG IDAT length: got {len(raw)}, want {expected_len}")
+
+    out = bytearray(width * height * 4)
+    prev = bytearray(stride)
+    cur = bytearray(stride)
+    offset = 0
+    for y in range(height):
+        filt = raw[offset]
+        offset += 1
+        row = raw[offset : offset + stride]
+        offset += stride
+        if filt == 0:
+            cur[:] = row
+        elif filt == 1:
+            for i in range(stride):
+                left = cur[i - bpp] if i >= bpp else 0
+                cur[i] = (row[i] + left) & 0xFF
+        elif filt == 2:
+            for i in range(stride):
+                cur[i] = (row[i] + prev[i]) & 0xFF
+        elif filt == 3:
+            for i in range(stride):
+                left = cur[i - bpp] if i >= bpp else 0
+                cur[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif filt == 4:
+            for i in range(stride):
+                a = cur[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                cur[i] = (row[i] + pr) & 0xFF
+        else:
+            raise AssertionError(f"unsupported PNG filter type {filt}")
+        dst_base = y * width * 4
+        if bpp == 4:
+            out[dst_base : dst_base + width * 4] = cur
+        else:
+            for x in range(width):
+                s = x * 3
+                d = dst_base + x * 4
+                out[d] = cur[s]
+                out[d + 1] = cur[s + 1]
+                out[d + 2] = cur[s + 2]
+                out[d + 3] = 255
+        prev, cur = cur, prev
+    return width, height, bytes(out)
+
+
 def make_wav(
     frequency: float = 440.0,
     duration_ms: int = 700,

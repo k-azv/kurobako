@@ -23540,6 +23540,440 @@ func (msgs Messages) ImageEditorAnnotateDiscardConfirm() string {
 	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardConfirm", nil)
 }
 
+// ImageEditorInpaintTitle says "Image Inpaint"
+// in the language the app shows.
+//
+// Dialog title for the brush-mask image inpainting editor modal.
+func ImageEditorInpaintTitle() string { return In(i18n.Locale()).ImageEditorInpaintTitle() }
+
+// ImageEditorInpaintTitle says "Image Inpaint"
+// in the language of msgs.
+//
+// Dialog title for the brush-mask image inpainting editor modal.
+func (msgs Messages) ImageEditorInpaintTitle() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintTitle", nil)
+}
+
+// ImageEditorInpaintToolGroupAria says "Inpaint brush tools"
+// in the language the app shows.
+//
+// Accessible label for the brush and eraser segmented tool group in the
+// inpaint editor.
+func ImageEditorInpaintToolGroupAria() string {
+	return In(i18n.Locale()).ImageEditorInpaintToolGroupAria()
+}
+
+// ImageEditorInpaintToolGroupAria says "Inpaint brush tools"
+// in the language of msgs.
+//
+// Accessible label for the brush and eraser segmented tool group in the
+// inpaint editor.
+func (msgs Messages) ImageEditorInpaintToolGroupAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintToolGroupAria", nil)
+}
+
+// ImageEditorInpaintToolBrush says "Brush"
+// in the language the app shows.
+//
+// Button label for activating the mask painting brush tool.
+func ImageEditorInpaintToolBrush() string { return In(i18n.Locale()).ImageEditorInpaintToolBrush() }
+
+// ImageEditorInpaintToolBrush says "Brush"
+// in the language of msgs.
+//
+// Button label for activating the mask painting brush tool.
+func (msgs Messages) ImageEditorInpaintToolBrush() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintToolBrush", nil)
+}
+
+// ImageEditorInpaintToolEraser says "Eraser"
+// in the language the app shows.
+//
+// Button label for activating the mask erasing tool.
+func ImageEditorInpaintToolEraser() string { return In(i18n.Locale()).ImageEditorInpaintToolEraser() }
+
+// ImageEditorInpaintToolEraser says "Eraser"
+// in the language of msgs.
+//
+// Button label for activating the mask erasing tool.
+func (msgs Messages) ImageEditorInpaintToolEraser() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintToolEraser", nil)
+}
+
+// ImageEditorInpaintBrushSizeAria says "Brush size"
+// in the language the app shows.
+//
+// Accessible label for the brush diameter slider in the inpaint editor.
+func ImageEditorInpaintBrushSizeAria() string {
+	return In(i18n.Locale()).ImageEditorInpaintBrushSizeAria()
+}
+
+// ImageEditorInpaintBrushSizeAria says "Brush size"
+// in the language of msgs.
+//
+// Accessible label for the brush diameter slider in the inpaint editor.
+func (msgs Messages) ImageEditorInpaintBrushSizeAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintBrushSizeAria", nil)
+}
+
+// ImageEditorInpaintUndo says "Undo stroke"
+// in the language the app shows.
+//
+// Accessible label and tooltip for undoing the last local mask stroke.
+func ImageEditorInpaintUndo() string { return In(i18n.Locale()).ImageEditorInpaintUndo() }
+
+// ImageEditorInpaintUndo says "Undo stroke"
+// in the language of msgs.
+//
+// Accessible label and tooltip for undoing the last local mask stroke.
+func (msgs Messages) ImageEditorInpaintUndo() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintUndo", nil)
+}
+
+// ImageEditorInpaintRedo says "Redo stroke"
+// in the language the app shows.
+//
+// Accessible label and tooltip for redoing the last undone local mask
+// stroke.
+func ImageEditorInpaintRedo() string { return In(i18n.Locale()).ImageEditorInpaintRedo() }
+
+// ImageEditorInpaintRedo says "Redo stroke"
+// in the language of msgs.
+//
+// Accessible label and tooltip for redoing the last undone local mask
+// stroke.
+func (msgs Messages) ImageEditorInpaintRedo() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintRedo", nil)
+}
+
+// ImageEditorInpaintClear says "Clear"
+// in the language the app shows.
+//
+// Button label for clearing the painted mask in the inpaint editor.
+func ImageEditorInpaintClear() string { return In(i18n.Locale()).ImageEditorInpaintClear() }
+
+// ImageEditorInpaintClear says "Clear"
+// in the language of msgs.
+//
+// Button label for clearing the painted mask in the inpaint editor.
+func (msgs Messages) ImageEditorInpaintClear() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintClear", nil)
+}
+
+// ImageEditorInpaintOverlayAria says "Inpaint mask canvas"
+// in the language the app shows.
+//
+// Accessible label for the interactive mask drawing overlay in the inpaint
+// editor.
+func ImageEditorInpaintOverlayAria() string { return In(i18n.Locale()).ImageEditorInpaintOverlayAria() }
+
+// ImageEditorInpaintOverlayAria says "Inpaint mask canvas"
+// in the language of msgs.
+//
+// Accessible label for the interactive mask drawing overlay in the inpaint
+// editor.
+func (msgs Messages) ImageEditorInpaintOverlayAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintOverlayAria", nil)
+}
+
+// ImageEditorInpaintPromptPlaceholder says "Describe what to change in the painted area..."
+// in the language the app shows.
+//
+// Placeholder text inside the edit prompt input in the inpaint editor.
+func ImageEditorInpaintPromptPlaceholder() string {
+	return In(i18n.Locale()).ImageEditorInpaintPromptPlaceholder()
+}
+
+// ImageEditorInpaintPromptPlaceholder says "Describe what to change in the painted area..."
+// in the language of msgs.
+//
+// Placeholder text inside the edit prompt input in the inpaint editor.
+func (msgs Messages) ImageEditorInpaintPromptPlaceholder() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintPromptPlaceholder", nil)
+}
+
+// ImageEditorInpaintPromptAria says "Edit prompt"
+// in the language the app shows.
+//
+// Accessible label for the edit prompt input in the inpaint editor.
+func ImageEditorInpaintPromptAria() string { return In(i18n.Locale()).ImageEditorInpaintPromptAria() }
+
+// ImageEditorInpaintPromptAria says "Edit prompt"
+// in the language of msgs.
+//
+// Accessible label for the edit prompt input in the inpaint editor.
+func (msgs Messages) ImageEditorInpaintPromptAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintPromptAria", nil)
+}
+
+// ImageEditorInpaintModelAria says "Inpaint model"
+// in the language the app shows.
+//
+// Accessible label for the model switcher or model readout in the inpaint
+// editor.
+func ImageEditorInpaintModelAria() string { return In(i18n.Locale()).ImageEditorInpaintModelAria() }
+
+// ImageEditorInpaintModelAria says "Inpaint model"
+// in the language of msgs.
+//
+// Accessible label for the model switcher or model readout in the inpaint
+// editor.
+func (msgs Messages) ImageEditorInpaintModelAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintModelAria", nil)
+}
+
+// ImageEditorInpaintConfirm says "Start Inpaint"
+// in the language the app shows.
+//
+// Primary submit button label in the inpaint editor.
+func ImageEditorInpaintConfirm() string { return In(i18n.Locale()).ImageEditorInpaintConfirm() }
+
+// ImageEditorInpaintConfirm says "Start Inpaint"
+// in the language of msgs.
+//
+// Primary submit button label in the inpaint editor.
+func (msgs Messages) ImageEditorInpaintConfirm() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintConfirm", nil)
+}
+
+// ImageEditorInpaintGenerating says "Inpainting..."
+// in the language the app shows.
+//
+// Primary submit button label while waiting for remote image inpainting
+// generation.
+func ImageEditorInpaintGenerating() string { return In(i18n.Locale()).ImageEditorInpaintGenerating() }
+
+// ImageEditorInpaintGenerating says "Inpainting..."
+// in the language of msgs.
+//
+// Primary submit button label while waiting for remote image inpainting
+// generation.
+func (msgs Messages) ImageEditorInpaintGenerating() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintGenerating", nil)
+}
+
+// ImageEditorInpaintCommitting says "Saving..."
+// in the language the app shows.
+//
+// Primary submit button label while compositing and saving the inpainted
+// PNG node.
+func ImageEditorInpaintCommitting() string { return In(i18n.Locale()).ImageEditorInpaintCommitting() }
+
+// ImageEditorInpaintCommitting says "Saving..."
+// in the language of msgs.
+//
+// Primary submit button label while compositing and saving the inpainted
+// PNG node.
+func (msgs Messages) ImageEditorInpaintCommitting() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintCommitting", nil)
+}
+
+// ImageEditorInpaintCancelActive says "Cancel Inpaint"
+// in the language the app shows.
+//
+// Cancel button label while an inpaint generation request is in flight.
+func ImageEditorInpaintCancelActive() string {
+	return In(i18n.Locale()).ImageEditorInpaintCancelActive()
+}
+
+// ImageEditorInpaintCancelActive says "Cancel Inpaint"
+// in the language of msgs.
+//
+// Cancel button label while an inpaint generation request is in flight.
+func (msgs Messages) ImageEditorInpaintCancelActive() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintCancelActive", nil)
+}
+
+// ImageEditorInpaintNoModels says "No enabled MiniMax-H3-Image model found. Configure and enable a compatible provider model to start inpainting"
+// in the language the app shows.
+//
+// Notice banner text shown when no compatible protocol/minimax/image model
+// is configured and enabled.
+func ImageEditorInpaintNoModels() string { return In(i18n.Locale()).ImageEditorInpaintNoModels() }
+
+// ImageEditorInpaintNoModels says "No enabled MiniMax-H3-Image model found. Configure and enable a compatible provider model to start inpainting"
+// in the language of msgs.
+//
+// Notice banner text shown when no compatible protocol/minimax/image model
+// is configured and enabled.
+func (msgs Messages) ImageEditorInpaintNoModels() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintNoModels", nil)
+}
+
+// ImageEditorInpaintProtectedMode says "Provider configuration is in read-only protected mode. Inpainting is temporarily unavailable"
+// in the language the app shows.
+//
+// Notice banner text shown when the provider store is in read-only
+// protected mode.
+func ImageEditorInpaintProtectedMode() string {
+	return In(i18n.Locale()).ImageEditorInpaintProtectedMode()
+}
+
+// ImageEditorInpaintProtectedMode says "Provider configuration is in read-only protected mode. Inpainting is temporarily unavailable"
+// in the language of msgs.
+//
+// Notice banner text shown when the provider store is in read-only
+// protected mode.
+func (msgs Messages) ImageEditorInpaintProtectedMode() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintProtectedMode", nil)
+}
+
+// ImageEditorInpaintModelsLoadFailed says "Failed to load available inpaint models"
+// in the language the app shows.
+//
+// Error banner fallback message when listing available image inpainting
+// models fails.
+func ImageEditorInpaintModelsLoadFailed() string {
+	return In(i18n.Locale()).ImageEditorInpaintModelsLoadFailed()
+}
+
+// ImageEditorInpaintModelsLoadFailed says "Failed to load available inpaint models"
+// in the language of msgs.
+//
+// Error banner fallback message when listing available image inpainting
+// models fails.
+func (msgs Messages) ImageEditorInpaintModelsLoadFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintModelsLoadFailed", nil)
+}
+
+// ImageEditorInpaintManageProviders says "Manage Providers"
+// in the language the app shows.
+//
+// Button label inside the inpaint notice banner that opens the provider
+// settings page.
+func ImageEditorInpaintManageProviders() string {
+	return In(i18n.Locale()).ImageEditorInpaintManageProviders()
+}
+
+// ImageEditorInpaintManageProviders says "Manage Providers"
+// in the language of msgs.
+//
+// Button label inside the inpaint notice banner that opens the provider
+// settings page.
+func (msgs Messages) ImageEditorInpaintManageProviders() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintManageProviders", nil)
+}
+
+// ImageEditorInpaintErrorInvalidDimensions says "Image dimensions must be valid positive integers"
+// in the language the app shows.
+//
+// Error message when the inpaint source image dimensions are invalid.
+func ImageEditorInpaintErrorInvalidDimensions() string {
+	return In(i18n.Locale()).ImageEditorInpaintErrorInvalidDimensions()
+}
+
+// ImageEditorInpaintErrorInvalidDimensions says "Image dimensions must be valid positive integers"
+// in the language of msgs.
+//
+// Error message when the inpaint source image dimensions are invalid.
+func (msgs Messages) ImageEditorInpaintErrorInvalidDimensions() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintErrorInvalidDimensions", nil)
+}
+
+// ImageEditorInpaintErrorExceedsSide says "Image exceeds the maximum dimension limit"
+// in the language the app shows.
+//
+// Error message when an inpaint image exceeds the maximum edge pixel limit.
+func ImageEditorInpaintErrorExceedsSide() string {
+	return In(i18n.Locale()).ImageEditorInpaintErrorExceedsSide()
+}
+
+// ImageEditorInpaintErrorExceedsSide says "Image exceeds the maximum dimension limit"
+// in the language of msgs.
+//
+// Error message when an inpaint image exceeds the maximum edge pixel limit.
+func (msgs Messages) ImageEditorInpaintErrorExceedsSide() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintErrorExceedsSide", nil)
+}
+
+// ImageEditorInpaintErrorExceedsPixels says "Image exceeds the maximum pixel limit"
+// in the language the app shows.
+//
+// Error message when an inpaint image exceeds the maximum total pixel
+// limit.
+func ImageEditorInpaintErrorExceedsPixels() string {
+	return In(i18n.Locale()).ImageEditorInpaintErrorExceedsPixels()
+}
+
+// ImageEditorInpaintErrorExceedsPixels says "Image exceeds the maximum pixel limit"
+// in the language of msgs.
+//
+// Error message when an inpaint image exceeds the maximum total pixel
+// limit.
+func (msgs Messages) ImageEditorInpaintErrorExceedsPixels() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintErrorExceedsPixels", nil)
+}
+
+// ImageEditorInpaintErrorEncodeFailed says "Failed to encode inpaint image"
+// in the language the app shows.
+//
+// Error message when encoding the inpaint guide or composited PNG fails.
+func ImageEditorInpaintErrorEncodeFailed() string {
+	return In(i18n.Locale()).ImageEditorInpaintErrorEncodeFailed()
+}
+
+// ImageEditorInpaintErrorEncodeFailed says "Failed to encode inpaint image"
+// in the language of msgs.
+//
+// Error message when encoding the inpaint guide or composited PNG fails.
+func (msgs Messages) ImageEditorInpaintErrorEncodeFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintErrorEncodeFailed", nil)
+}
+
+// ImageEditorInpaintErrorDecodeFailed says "Failed to decode generated image"
+// in the language the app shows.
+//
+// Error message when the generated inpaint image returned by the backend
+// cannot be decoded.
+func ImageEditorInpaintErrorDecodeFailed() string {
+	return In(i18n.Locale()).ImageEditorInpaintErrorDecodeFailed()
+}
+
+// ImageEditorInpaintErrorDecodeFailed says "Failed to decode generated image"
+// in the language of msgs.
+//
+// Error message when the generated inpaint image returned by the backend
+// cannot be decoded.
+func (msgs Messages) ImageEditorInpaintErrorDecodeFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintErrorDecodeFailed", nil)
+}
+
+// ImageEditorInpaintGenerateFailed says "Image inpainting failed"
+// in the language the app shows.
+//
+// Fallback error message when the image inpainting generation request
+// fails.
+func ImageEditorInpaintGenerateFailed() string {
+	return In(i18n.Locale()).ImageEditorInpaintGenerateFailed()
+}
+
+// ImageEditorInpaintGenerateFailed says "Image inpainting failed"
+// in the language of msgs.
+//
+// Fallback error message when the image inpainting generation request
+// fails.
+func (msgs Messages) ImageEditorInpaintGenerateFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintGenerateFailed", nil)
+}
+
+// ImageEditorInpaintCommitFailed says "Failed to save inpainted image"
+// in the language the app shows.
+//
+// Fallback error message when committing the composited inpainted PNG node
+// fails.
+func ImageEditorInpaintCommitFailed() string {
+	return In(i18n.Locale()).ImageEditorInpaintCommitFailed()
+}
+
+// ImageEditorInpaintCommitFailed says "Failed to save inpainted image"
+// in the language of msgs.
+//
+// Fallback error message when committing the composited inpainted PNG node
+// fails.
+func (msgs Messages) ImageEditorInpaintCommitFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintCommitFailed", nil)
+}
+
 // NodeCropName says "{name} Crop"
 // in the language the app shows.
 //
@@ -23570,6 +24004,22 @@ func NodeAnnotateName(name string) string { return In(i18n.Locale()).NodeAnnotat
 // source image node.
 func (msgs Messages) NodeAnnotateName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeAnnotateName", map[string]any{"name": name})
+}
+
+// NodeInpaintName says "{name} Inpaint"
+// in the language the app shows.
+//
+// Default automatic node name for an image node created by inpainting a
+// source image node.
+func NodeInpaintName(name string) string { return In(i18n.Locale()).NodeInpaintName(name) }
+
+// NodeInpaintName says "{name} Inpaint"
+// in the language of msgs.
+//
+// Default automatic node name for an image node created by inpainting a
+// source image node.
+func (msgs Messages) NodeInpaintName(name string) string {
+	return Catalog.Format(msgs.locale, "nodeInpaintName", map[string]any{"name": name})
 }
 
 // ErrUnsupportedDerivationOperation says "Unsupported image editing operation"
@@ -23622,6 +24072,54 @@ func ErrDerivationOutputFormatMismatch() string {
 // required output format for the source image.
 func (msgs Messages) ErrDerivationOutputFormatMismatch() string {
 	return Catalog.Format(msgs.locale, "errDerivationOutputFormatMismatch", nil)
+}
+
+// ErrInpaintModelUnsupported says "Selected model does not support image inpainting"
+// in the language the app shows.
+//
+// Error when image inpainting is requested with a model whose protocol is
+// not protocol/minimax/image.
+func ErrInpaintModelUnsupported() string { return In(i18n.Locale()).ErrInpaintModelUnsupported() }
+
+// ErrInpaintModelUnsupported says "Selected model does not support image inpainting"
+// in the language of msgs.
+//
+// Error when image inpainting is requested with a model whose protocol is
+// not protocol/minimax/image.
+func (msgs Messages) ErrInpaintModelUnsupported() string {
+	return Catalog.Format(msgs.locale, "errInpaintModelUnsupported", nil)
+}
+
+// ErrInpaintPromptTooLong says "Edit prompt exceeds the {max}-character limit"
+// in the language the app shows.
+//
+// Error when the image inpainting prompt exceeds the maximum Unicode
+// character limit.
+func ErrInpaintPromptTooLong(max string) string {
+	return In(i18n.Locale()).ErrInpaintPromptTooLong(max)
+}
+
+// ErrInpaintPromptTooLong says "Edit prompt exceeds the {max}-character limit"
+// in the language of msgs.
+//
+// Error when the image inpainting prompt exceeds the maximum Unicode
+// character limit.
+func (msgs Messages) ErrInpaintPromptTooLong(max string) string {
+	return Catalog.Format(msgs.locale, "errInpaintPromptTooLong", map[string]any{"max": max})
+}
+
+// ErrInpaintInvalidResolution says "Unsupported image inpainting resolution"
+// in the language the app shows.
+//
+// Error when image inpainting is requested with an invalid resolution tier.
+func ErrInpaintInvalidResolution() string { return In(i18n.Locale()).ErrInpaintInvalidResolution() }
+
+// ErrInpaintInvalidResolution says "Unsupported image inpainting resolution"
+// in the language of msgs.
+//
+// Error when image inpainting is requested with an invalid resolution tier.
+func (msgs Messages) ErrInpaintInvalidResolution() string {
+	return Catalog.Format(msgs.locale, "errInpaintInvalidResolution", nil)
 }
 
 // ViewerSourceInfoLabel says "Source Info"
@@ -23718,6 +24216,22 @@ func (msgs Messages) ViewerDerivationOpImageAnnotate() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationOpImageAnnotate", nil)
 }
 
+// ViewerDerivationOpImageInpaint says "Image Inpaint"
+// in the language the app shows.
+//
+// Human-readable operation label for masked image inpaint derivations.
+func ViewerDerivationOpImageInpaint() string {
+	return In(i18n.Locale()).ViewerDerivationOpImageInpaint()
+}
+
+// ViewerDerivationOpImageInpaint says "Image Inpaint"
+// in the language of msgs.
+//
+// Human-readable operation label for masked image inpaint derivations.
+func (msgs Messages) ViewerDerivationOpImageInpaint() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpImageInpaint", nil)
+}
+
 // ViewerDerivationSectionOperation says "Operation"
 // in the language the app shows.
 //
@@ -23786,6 +24300,92 @@ func ViewerDerivationSectionGenericParams() string {
 // not crop or annotate.
 func (msgs Messages) ViewerDerivationSectionGenericParams() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSectionGenericParams", nil)
+}
+
+// ViewerDerivationSectionInpaintPrompt says "Edit Prompt"
+// in the language the app shows.
+//
+// Section heading for the user's raw edit instruction shown in the inpaint
+// source info panel.
+func ViewerDerivationSectionInpaintPrompt() string {
+	return In(i18n.Locale()).ViewerDerivationSectionInpaintPrompt()
+}
+
+// ViewerDerivationSectionInpaintPrompt says "Edit Prompt"
+// in the language of msgs.
+//
+// Section heading for the user's raw edit instruction shown in the inpaint
+// source info panel.
+func (msgs Messages) ViewerDerivationSectionInpaintPrompt() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionInpaintPrompt", nil)
+}
+
+// ViewerDerivationSectionInpaintParams says "Inpaint Parameters"
+// in the language the app shows.
+//
+// Section heading for structured inpaint parameters in the media viewer
+// source info panel.
+func ViewerDerivationSectionInpaintParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionInpaintParams()
+}
+
+// ViewerDerivationSectionInpaintParams says "Inpaint Parameters"
+// in the language of msgs.
+//
+// Section heading for structured inpaint parameters in the media viewer
+// source info panel.
+func (msgs Messages) ViewerDerivationSectionInpaintParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionInpaintParams", nil)
+}
+
+// ViewerDerivationParamModel says "Model"
+// in the language the app shows.
+//
+// Row label for the frozen model snapshot used to run image inpainting.
+func ViewerDerivationParamModel() string { return In(i18n.Locale()).ViewerDerivationParamModel() }
+
+// ViewerDerivationParamModel says "Model"
+// in the language of msgs.
+//
+// Row label for the frozen model snapshot used to run image inpainting.
+func (msgs Messages) ViewerDerivationParamModel() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamModel", nil)
+}
+
+// ViewerDerivationParamInpaintRegion says "Inpaint Region"
+// in the language the app shows.
+//
+// Row label for the painted mask bounding box in the inpaint source info
+// panel.
+func ViewerDerivationParamInpaintRegion() string {
+	return In(i18n.Locale()).ViewerDerivationParamInpaintRegion()
+}
+
+// ViewerDerivationParamInpaintRegion says "Inpaint Region"
+// in the language of msgs.
+//
+// Row label for the painted mask bounding box in the inpaint source info
+// panel.
+func (msgs Messages) ViewerDerivationParamInpaintRegion() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamInpaintRegion", nil)
+}
+
+// ViewerDerivationParamMaskCoverage says "Mask Coverage"
+// in the language the app shows.
+//
+// Row label for the percentage of pixels covered by the painted mask in the
+// inpaint source info panel.
+func ViewerDerivationParamMaskCoverage() string {
+	return In(i18n.Locale()).ViewerDerivationParamMaskCoverage()
+}
+
+// ViewerDerivationParamMaskCoverage says "Mask Coverage"
+// in the language of msgs.
+//
+// Row label for the percentage of pixels covered by the painted mask in the
+// inpaint source info panel.
+func (msgs Messages) ViewerDerivationParamMaskCoverage() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamMaskCoverage", nil)
 }
 
 // ViewerDerivationParamRegion says "Crop Region"
@@ -24210,6 +24810,22 @@ func (msgs Messages) CanvasMenuAnnotate() string {
 	return Catalog.Format(msgs.locale, "canvasMenuAnnotate", nil)
 }
 
+// CanvasMenuInpaint says "Inpaint"
+// in the language the app shows.
+//
+// Menu item and toolbar action label to open the brush-mask image inpaint
+// editor.
+func CanvasMenuInpaint() string { return In(i18n.Locale()).CanvasMenuInpaint() }
+
+// CanvasMenuInpaint says "Inpaint"
+// in the language of msgs.
+//
+// Menu item and toolbar action label to open the brush-mask image inpaint
+// editor.
+func (msgs Messages) CanvasMenuInpaint() string {
+	return Catalog.Format(msgs.locale, "canvasMenuInpaint", nil)
+}
+
 // CanvasCropCreated says "Created cropped node \"{name}\""
 // in the language the app shows.
 //
@@ -24272,6 +24888,38 @@ func CanvasAnnotateReloadFailed(name string, reason string) string {
 // the canvas failed.
 func (msgs Messages) CanvasAnnotateReloadFailed(name string, reason string) string {
 	return Catalog.Format(msgs.locale, "canvasAnnotateReloadFailed", map[string]any{"name": name, "reason": reason})
+}
+
+// CanvasInpaintCreated says "Created inpainted node \"{name}\""
+// in the language the app shows.
+//
+// Feedback notice shown after inpainting creates a new derived image node.
+func CanvasInpaintCreated(name string) string { return In(i18n.Locale()).CanvasInpaintCreated(name) }
+
+// CanvasInpaintCreated says "Created inpainted node \"{name}\""
+// in the language of msgs.
+//
+// Feedback notice shown after inpainting creates a new derived image node.
+func (msgs Messages) CanvasInpaintCreated(name string) string {
+	return Catalog.Format(msgs.locale, "canvasInpaintCreated", map[string]any{"name": name})
+}
+
+// CanvasInpaintReloadFailed says "Created inpainted node \"{name}\", but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Feedback notice when creating an inpainted node succeeded but reloading
+// the canvas failed.
+func CanvasInpaintReloadFailed(name string, reason string) string {
+	return In(i18n.Locale()).CanvasInpaintReloadFailed(name, reason)
+}
+
+// CanvasInpaintReloadFailed says "Created inpainted node \"{name}\", but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Feedback notice when creating an inpainted node succeeded but reloading
+// the canvas failed.
+func (msgs Messages) CanvasInpaintReloadFailed(name string, reason string) string {
+	return Catalog.Format(msgs.locale, "canvasInpaintReloadFailed", map[string]any{"name": name, "reason": reason})
 }
 
 // ErrCanvasGroupNotFound says "Canvas group not found"

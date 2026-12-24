@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/gif"
 	"image/jpeg"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -599,5 +600,169 @@ func TestPrepareDerivedImageNodeAnnotateEXIFAndMIMEChecks(t *testing.T) {
 		if got := appErrorCode(t, attempt(tc.src, tc.outName, tc.outMIME, tc.outBytes, tc.params)).Code; got != tc.wantCode {
 			t.Fatalf("%s: code = %q, want %q", tc.name, got, tc.wantCode)
 		}
+	}
+}
+
+// serial: 修改全局界面语言存储，禁止并行执行
+func TestValidateAndPrepareImageInpaintDerivation(t *testing.T) {
+	previousLocale := testLocale.Load()
+	testLocale.Store("zh-Hans")
+	t.Cleanup(func() { testLocale.Store(previousLocale) })
+
+	valid := `{"prompt":"  把杯子换成花束  ","provider_id":"prov-1","provider_name":"MiniMax","model_id":"MiniMax-H3-Image","model_display_name":"MiniMax H3 Image","resolution":"2K","source_width":10,"source_height":8,"mask_bounds":{"x":1,"y":2,"width":4,"height":3},"mask_coverage":0.15}`
+	if err := node.ValidateDerivedImageOperation(node.DerivationOpImageInpaint, valid); err != nil {
+		t.Fatalf("valid inpaint params rejected: %v", err)
+	}
+	prompt4000 := strings.Repeat("画", 3999) + "🎨"
+	valid4000 := `{"prompt":"` + prompt4000 + `","provider_id":"prov-1","provider_name":"MiniMax","model_id":"MiniMax-H3-Image","model_display_name":"MiniMax H3 Image","resolution":"1K","source_width":10,"source_height":8,"mask_bounds":{"x":0,"y":0,"width":10,"height":8},"mask_coverage":1}`
+	if err := node.ValidateDerivedImageOperation(node.DerivationOpImageInpaint, valid4000); err != nil {
+		t.Fatalf("4000-rune inpaint prompt rejected: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name, params, wantCode string
+	}{
+		{"invalid json", "{", "invalid_params_json"},
+		{"null json", "null", "invalid_params_json"},
+		{"trailing garbage", valid + "{}", "invalid_params_json"},
+		{"unknown field", `{"prompt":"ok","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"M","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":2,"height":2},"mask_coverage":0.25,"extra":true}`, "invalid_derivation_params"},
+		{"missing model_display_name", `{"prompt":"ok","provider_id":"p","provider_name":"P","model_id":"m","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":2,"height":2},"mask_coverage":0.25}`, "invalid_derivation_params"},
+		{"blank model_display_name", `{"prompt":"ok","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"   ","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":2,"height":2},"mask_coverage":0.25}`, "invalid_derivation_params"},
+		{"blank prompt", `{"prompt":"   ","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"M","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":2,"height":2},"mask_coverage":0.25}`, "invalid_derivation_params"},
+		{"prompt 4001 runes", `{"prompt":"` + strings.Repeat("字", 4001) + `","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"M","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":2,"height":2},"mask_coverage":0.25}`, "invalid_derivation_params"},
+		{"bad resolution", `{"prompt":"ok","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"M","resolution":"8K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":2,"height":2},"mask_coverage":0.25}`, "invalid_derivation_params"},
+		{"mask bounds overflow", `{"prompt":"ok","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"M","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":3,"y":0,"width":2,"height":2},"mask_coverage":0.25}`, "invalid_derivation_params"},
+		{"mask bounds zero width", `{"prompt":"ok","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"M","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":0,"height":2},"mask_coverage":0.25}`, "invalid_derivation_params"},
+		{"mask coverage zero", `{"prompt":"ok","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"M","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":2,"height":2},"mask_coverage":0}`, "invalid_derivation_params"},
+		{"mask coverage above 1", `{"prompt":"ok","provider_id":"p","provider_name":"P","model_id":"m","model_display_name":"M","resolution":"1K","source_width":4,"source_height":4,"mask_bounds":{"x":0,"y":0,"width":2,"height":2},"mask_coverage":1.01}`, "invalid_derivation_params"},
+	} {
+		err := node.ValidateDerivedImageOperation(node.DerivationOpImageInpaint, tc.params)
+		if got := appErrorCode(t, err).Code; got != tc.wantCode {
+			t.Fatalf("%s: code = %q, want %q (err=%v)", tc.name, got, tc.wantCode, err)
+		}
+	}
+
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-inpaint")
+	jpgSrc := importNodeTestImage(t, f, "proj-inpaint", "src.jpg", "image/jpeg", encodeJPEGBytes(t, 10, 8))
+	pngSrc := importNodeTestImage(t, f, "proj-inpaint", "src.png", "image/png", testkit.PNG(10, 8))
+	gifSrc := importNodeTestImage(t, f, "proj-inpaint", "src.gif", "image/gif", encodeGIFBytes(t, 10, 8))
+	rot6Src := importNodeTestImage(t, f, "proj-inpaint", "rot6.jpg", "image/jpeg", encodeJPEGWithEXIFOrientation(t, 40, 20, 6, false))
+	rot1Src := importNodeTestImage(t, f, "proj-inpaint", "rot1.jpg", "image/jpeg", encodeJPEGWithEXIFOrientation(t, 40, 20, 1, false))
+
+	srcNode := node.NewNode("proj-inpaint", "image")
+	srcNode.Name = `镜头:01/测试`
+	srcNode.CurrentAssetID = jpgSrc.ID
+	srcNode.TypeLocked = true
+	srcStmts, err := f.nodes.CreateNodeStatements(srcNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, srcStmts); err != nil {
+		t.Fatal(err)
+	}
+
+	runInpaint := func(target node.Node, src asset.Asset, outName, outMIME string, outBytes []byte, params string) (node.PreparedDerivedImageNode, error) {
+		prepared, err := f.nodes.PrepareImageMediaFromReader(f.ctx, "proj-inpaint", outName, outMIME, bytes.NewReader(outBytes))
+		if err != nil {
+			return node.PreparedDerivedImageNode{}, err
+		}
+		defer prepared.Release()
+		var out node.PreparedDerivedImageNode
+		err = f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+			var prepErr error
+			out, prepErr = f.nodes.PrepareDerivedImageNodeStatements(ctx, "proj-inpaint", target.ID, src.ID, prepared, node.DerivationOpImageInpaint, params)
+			if prepErr != nil {
+				return prepErr
+			}
+			_, prepErr = f.store.Transaction(ctx, out.Statements)
+			if prepErr == nil {
+				prepared.Commit()
+			}
+			return prepErr
+		})
+		return out, err
+	}
+
+	// JPEG / PNG / GIF 源图全部强制要求无损 image/png 输出
+	first, err := runInpaint(srcNode, jpgSrc, "out.png", "image/png", testkit.PNG(10, 8), valid)
+	if err != nil {
+		t.Fatalf("JPEG->PNG inpaint failed: %v", err)
+	}
+	if first.Node.Name != "镜头:01/测试 局部重绘" || !first.Node.NameIsAuto ||
+		first.Node.Media == nil || first.Node.Media.Name != "镜头-01-测试-inpaint.png" ||
+		!first.Node.Media.HasDerivation || first.Node.Media.HasMetadata {
+		t.Fatalf("first inpaint node = %#v media=%#v", first.Node, first.Node.Media)
+	}
+	deriv, err := f.assets.GetAssetDerivation(f.ctx, first.Node.CurrentAssetID)
+	if err != nil || deriv == nil {
+		t.Fatalf("inpaint derivation = %#v, err=%v", deriv, err)
+	}
+	var saved node.ImageInpaintParams
+	if err := json.Unmarshal([]byte(deriv.ParamsJSON), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if deriv.Operation != node.DerivationOpImageInpaint || saved.Prompt != "把杯子换成花束" ||
+		saved.ModelDisplayName != "MiniMax H3 Image" || saved.Resolution != "2K" ||
+		saved.MaskBounds != (node.ImageInpaintMaskBounds{X: 1, Y: 2, Width: 4, Height: 3}) || saved.MaskCoverage != 0.15 {
+		t.Fatalf("saved inpaint derivation = %#v params=%#v", deriv, saved)
+	}
+
+	second, err := runInpaint(srcNode, pngSrc, "out.png", "image/png", testkit.PNG(10, 8), valid)
+	if err != nil || second.Node.Name != "镜头:01/测试 局部重绘 2" {
+		t.Fatalf("second PNG->PNG inpaint = %#v err=%v", second.Node, err)
+	}
+	if _, err := runInpaint(srcNode, gifSrc, "out.png", "image/png", testkit.PNG(10, 8), valid); err != nil {
+		t.Fatalf("GIF->PNG inpaint failed: %v", err)
+	}
+	// 空源节点名回退图片默认前缀
+	emptyNameNode := node.NewNode("proj-inpaint", "image")
+	emptyNameNode.Name = "   "
+	emptyNameNode.CurrentAssetID = pngSrc.ID
+	emptyNameNode.TypeLocked = true
+	emptyStmts, err := f.nodes.CreateNodeStatements(emptyNameNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, emptyStmts); err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := runInpaint(emptyNameNode, pngSrc, "out.png", "image/png", testkit.PNG(10, 8), valid)
+	if err != nil || fallback.Node.Name != "图片 局部重绘" || fallback.Node.Media == nil || fallback.Node.Media.Name != "图片-inpaint.png" {
+		t.Fatalf("empty-name inpaint node = %#v media=%#v err=%v", fallback.Node, fallback.Node.Media, err)
+	}
+	for _, tc := range []struct {
+		name     string
+		src      asset.Asset
+		outName  string
+		outMIME  string
+		outBytes []byte
+		params   string
+		wantCode string
+	}{
+		{"jpeg->jpeg rejected", jpgSrc, "out.jpg", "image/jpeg", encodeJPEGBytes(t, 10, 8), valid, "derivation_output_format_mismatch"},
+		{"png->gif rejected", pngSrc, "out.gif", "image/gif", encodeGIFBytes(t, 10, 8), valid, "derivation_output_format_mismatch"},
+		{"output size mismatch", pngSrc, "out.png", "image/png", testkit.PNG(9, 8), valid, "invalid_derivation_params"},
+	} {
+		_, err := runInpaint(srcNode, tc.src, tc.outName, tc.outMIME, tc.outBytes, tc.params)
+		if got := appErrorCode(t, err).Code; got != tc.wantCode {
+			t.Fatalf("%s: code = %q, want %q (err=%v)", tc.name, got, tc.wantCode, err)
+		}
+	}
+
+	// EXIF Orientation=6 竖拍 JPEG (编码 40x20，显示 20x40)：严格仅接受 (20, 40)，显式拒绝未旋转 (40, 20)
+	rotatedParams := `{"prompt":"fix","provider_id":"p","provider_name":"MiniMax","model_id":"MiniMax-H3-Image","model_display_name":"MiniMax H3 Image","resolution":"1K","source_width":20,"source_height":40,"mask_bounds":{"x":0,"y":0,"width":10,"height":10},"mask_coverage":0.125}`
+	unrotatedParams := `{"prompt":"fix","provider_id":"p","provider_name":"MiniMax","model_id":"MiniMax-H3-Image","model_display_name":"MiniMax H3 Image","resolution":"1K","source_width":40,"source_height":20,"mask_bounds":{"x":0,"y":0,"width":10,"height":10},"mask_coverage":0.125}`
+	if _, err := runInpaint(srcNode, rot6Src, "rot.png", "image/png", testkit.PNG(20, 40), rotatedParams); err != nil {
+		t.Fatalf("EXIF=6 rotated display size rejected: %v", err)
+	}
+	if _, err := runInpaint(srcNode, rot6Src, "unrot.png", "image/png", testkit.PNG(40, 20), unrotatedParams); appErrorCode(t, err).Code != "invalid_derivation_params" {
+		t.Fatalf("EXIF=6 unrotated coded size should be rejected, got err=%v", err)
+	}
+	if _, err := runInpaint(srcNode, rot1Src, "rot1.png", "image/png", testkit.PNG(40, 20), unrotatedParams); err != nil {
+		t.Fatalf("EXIF=1 normal size rejected: %v", err)
+	}
+	if _, err := runInpaint(srcNode, rot1Src, "rot1-swap.png", "image/png", testkit.PNG(20, 40), rotatedParams); appErrorCode(t, err).Code != "invalid_derivation_params" {
+		t.Fatalf("EXIF=1 swapped size should be rejected, got err=%v", err)
 	}
 }

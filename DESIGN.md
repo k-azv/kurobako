@@ -126,6 +126,7 @@ Rules:
 - The Progressive Disclosure Rule. 悬停控件与常规浮层采用 `160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)` 渐进显隐，折叠版照片叠片与音频抽屉边沿常驻露出触发口，展开过程采用 `280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)` 物理过渡
 - The Reduced Motion Rule. 系统开启减弱动态效果时，应用根部 `MotionConfig reducedMotion="user"` 为全应用跳过位移与缩放过渡；文本节点编辑器的遮罩与窗口将过渡时长归零并跳过淡出，关闭后立即从 DOM 卸载
 - The Media Overlay Focus Rule. 全局暗底焦点环 `--focus-ring` 为 `rgba(244, 246, 250, 0.56)`；叠在媒体画面上的控件使用 `--focus-media-ring`（`rgba(244, 246, 250, 0.92)`）与 `--focus-media-backdrop`（`rgba(8, 9, 12, 0.85)`）组成的中性双层焦点环，亮帧靠深色衬边显形、暗帧靠亮环显形；`overflow: hidden` 或贴边控件将两层画在内侧，不引入彩色发光环
+- The Inpaint Mask Overlay Rule. 局部重绘编辑器仅以 `src/styles/tokens.css` 声明的 `--editor-mask-overlay`（半透明高辨识选区红罩）与 `--editor-brush-ring`（中性笔刷轮廓描边，配合 `--focus-media-backdrop` 外衬）呈现涂抹选区与跟随光标，禁止在业务组件或样式中硬编码裸色值
 - The Keyboard Focus Rule. 全局与媒体叠层焦点环仅在键盘输入模态显示，完整模态契约与按键细则见 `.impeccable/design-full.md`
 - The Optical Switch Rule. 「更多参数」开关为 `34×20px` 胶囊轨道与 `14×14px` 圆珠；关闭态轨道 `--border-subtle`、描边 `--border-strong`、圆珠 `--ink-secondary`，开启态轨道与描边 `--ink-primary`、圆珠 `--ink-inverse`，状态切换使用 `--motion-normal`（`200ms`）`--motion-ease-optical`
 - The Self-Explaining Surface Rule. 全应用遵循 `Signifier（意符）` 与 `Visibility of System Status（系统状态可见性）`：能由样式、图标、禁用态、圆点、必填 `*` 或激活态直接传达的内部状态与动作，禁止用中点拼接字符串、控件冗余动词（如开关前加「支持」）或大段解释横幅重复表达，操作名称与快捷键统一收口到 `title` / Tooltip 与 `aria-label`；反过来，屏幕视觉无法推导但用户决策或排障直接依赖的事实数据（如后台在途任务数、损坏与备份文件完整路径），必须完整展示且支持划选或复制，不因去冗余文案而隐藏真实数据

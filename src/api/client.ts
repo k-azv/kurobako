@@ -1,3 +1,7 @@
+import type { ImageAnnotateParams } from "@/lib/imageAnnotate";
+import type { ImageCropParams } from "@/lib/imageCrop";
+import type { ImageInpaintParams, ImageInpaintResolution } from "@/lib/imageInpaint";
+import { encodeAppError } from "@/lib/errorMessages";
 import {
   App,
   Assets,
@@ -12,8 +16,6 @@ import {
   type ImportNodeMediaResult,
   type Node,
 } from "@/mygo";
-import type { ImageAnnotateParams } from "@/lib/imageAnnotate";
-import type { ImageCropParams } from "@/lib/imageCrop";
 export type * from "@/mygo";
 export { formatApiError } from "@/lib/errorMessages";
 
@@ -35,7 +37,8 @@ export interface CreateDerivedImageNodeResult {
 
 export type DerivedImageUploadOperation =
   | { operation: "image_crop"; params: ImageCropParams }
-  | { operation: "image_annotate"; params: ImageAnnotateParams };
+  | { operation: "image_annotate"; params: ImageAnnotateParams }
+  | { operation: "image_inpaint"; params: ImageInpaintParams };
 
 export type UploadDerivedImageNodeInput = {
   projectID: string;
@@ -46,6 +49,19 @@ export type UploadDerivedImageNodeInput = {
   positionY: number;
   fileName?: string;
 } & DerivedImageUploadOperation;
+
+export interface ImageInpaintGenerateInput {
+  projectID: string;
+  sourceNodeID: string;
+  sourceAssetID: string;
+  providerID: string;
+  modelID: string;
+  prompt: string;
+  resolution: ImageInpaintResolution;
+  original: Blob;
+  guide: Blob;
+  signal?: AbortSignal;
+}
 
 async function postMediaUpload<Value>(
   pathname: string | undefined,
@@ -108,6 +124,43 @@ export async function uploadDerivedImageNode(
     input.file,
     input.fileName,
   );
+}
+
+export async function generateImageInpaint(input: ImageInpaintGenerateInput): Promise<Blob> {
+  const url = new URL(await Assets.imageUploadURL(window.location.origin));
+  if (input.signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  url.pathname = "/upload/image-inpaint-generate";
+  const form = new FormData();
+  form.set("project_id", input.projectID);
+  form.set("source_node_id", input.sourceNodeID);
+  form.set("source_asset_id", input.sourceAssetID);
+  form.set("provider_id", input.providerID);
+  form.set("model_id", input.modelID);
+  form.set("prompt", input.prompt);
+  form.set("resolution", input.resolution);
+  form.set(
+    "original",
+    new File([input.original], "original.png", { type: input.original.type || "image/png" }),
+  );
+  form.set(
+    "guide",
+    new File([input.guide], "guide.png", { type: input.guide.type || "image/png" }),
+  );
+  const response = await fetch(url, {
+    method: "POST",
+    body: form,
+    signal: input.signal,
+  });
+  if (!response.ok) {
+    throw new Error(await response.text());
+  }
+  const blob = await response.blob();
+  if (blob.size === 0) {
+    throw new Error(encodeAppError("empty_image_output"));
+  }
+  return blob;
 }
 
 export async function uploadEmptyNodeMedia(

@@ -85,7 +85,7 @@ func cloneParamOptions(options []ParamOption) []ParamOption {
 	return cloneSchemaParamOptions(options)
 }
 
-func optionsConnection(service *Service, provider Provider, remoteModelID string) Connection {
+func providerConnection(service *Service, provider Provider, remoteModelID string) Connection {
 	return Connection{
 		ProviderID: provider.ID,
 		PresetID:   provider.PresetID,
@@ -97,7 +97,7 @@ func optionsConnection(service *Service, provider Provider, remoteModelID string
 	}
 }
 
-func optionsRefreshErrorPayload(err error) *platform.AppError {
+func toAppError(err error) *platform.AppError {
 	if err == nil {
 		return nil
 	}
@@ -172,7 +172,7 @@ func (service *Service) ListOptions(
 		}, nil
 	}
 
-	conn := optionsConnection(service, target.provider, target.remoteModelID)
+	conn := providerConnection(service, target.provider, target.remoteModelID)
 	remoteOptions, remoteErr := target.source.ListOptions(ctx, conn, modelID, paramKey)
 	if remoteErr == nil && len(remoteOptions) == 0 {
 		remoteErr = platform.NewAppError("empty_options", nil)
@@ -187,7 +187,7 @@ func (service *Service) ListOptions(
 		if drifted {
 			return DynamicOptionsResult{}, fmt.Errorf("%w: %s", ErrProviderChanged, providerID)
 		}
-		refreshErr := optionsRefreshErrorPayload(remoteErr)
+		refreshErr := toAppError(remoteErr)
 		if service.cache != nil {
 			if entry, ok := service.cache.GetOptions(providerID, modelID, paramKey, target.optionsFingerprint); ok && len(entry.Options) > 0 {
 				return DynamicOptionsResult{

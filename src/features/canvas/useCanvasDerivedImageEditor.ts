@@ -53,7 +53,14 @@ export interface CanvasDerivedImageEditorController {
 
 function formatCreatedNotice(mode: DerivedImageEditMode, name: string): string {
   const messages = activeMessages();
-  return mode === "crop" ? messages.canvasCropCreated(name) : messages.canvasAnnotateCreated(name);
+  switch (mode) {
+    case "crop":
+      return messages.canvasCropCreated(name);
+    case "annotate":
+      return messages.canvasAnnotateCreated(name);
+    case "inpaint":
+      return messages.canvasInpaintCreated(name);
+  }
 }
 
 function formatReloadFailedNotice(
@@ -62,9 +69,14 @@ function formatReloadFailedNotice(
   reason: string,
 ): string {
   const messages = activeMessages();
-  return mode === "crop"
-    ? messages.canvasCropReloadFailed(name, reason)
-    : messages.canvasAnnotateReloadFailed(name, reason);
+  switch (mode) {
+    case "crop":
+      return messages.canvasCropReloadFailed(name, reason);
+    case "annotate":
+      return messages.canvasAnnotateReloadFailed(name, reason);
+    case "inpaint":
+      return messages.canvasInpaintReloadFailed(name, reason);
+  }
 }
 
 function resolveCommitOutputDimensions(commitInput: DerivedImageCommit): {
@@ -80,9 +92,14 @@ function resolveCommitOutputDimensions(commitInput: DerivedImageCommit): {
 }
 
 function resolveUploadOperation(commitInput: DerivedImageCommit): DerivedImageUploadOperation {
-  return commitInput.mode === "crop"
-    ? { operation: "image_crop", params: commitInput.payload.params }
-    : { operation: "image_annotate", params: commitInput.payload.params };
+  switch (commitInput.mode) {
+    case "crop":
+      return { operation: "image_crop", params: commitInput.payload.params };
+    case "annotate":
+      return { operation: "image_annotate", params: commitInput.payload.params };
+    case "inpaint":
+      return { operation: "image_inpaint", params: commitInput.payload.params };
+  }
 }
 
 export function useCanvasDerivedImageEditor(

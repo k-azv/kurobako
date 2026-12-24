@@ -32,7 +32,7 @@
 
 ## 衍生来源元数据
 
-`asset_derivations` 与 `asset_derivation_inputs`（见 [derivation.go](derivation.go) 与 [ADR 0016](../../docs/adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)）记录确定性本地处理（当前为 `image_crop` 与 `image_annotate`）的操作标识、参数 JSON 与单跳直接来源输入，与 AI 生成配方表物理分离。`Asset` 与 `MediaPreview` 的 `HasMetadata` 严格仅表示存在 `asset_metadata`，新增 `HasDerivation` 仅表示存在 `asset_derivations`，确保「保存提示词」、版本配置恢复与批量导出 AI 标识不误作用于本地衍生图
+`asset_derivations` 与 `asset_derivation_inputs`（见 [derivation.go](derivation.go)、[ADR 0016](../../docs/adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md) 与 [ADR 0020](../../docs/adr/0020-client-masked-image-inpaint-via-derivation-provenance.md)）记录非配方媒体衍生操作（当前为 `image_crop`、`image_annotate` 与 `image_inpaint`）的操作标识、参数 JSON 与单跳直接来源输入，与 AI 生成配方表物理分离。`Asset` 与 `MediaPreview` 的 `HasMetadata` 严格仅表示存在 `asset_metadata`，`HasDerivation` 仅表示存在 `asset_derivations`，确保「保存提示词」、版本配置恢复与批量导出 AI 标识不误作用于衍生图
 
 `PreparedAssetDerivationStatements` 校验产出与来源同项目、操作标识非空、参数为合法 JSON 对象、槽位序号不重复、输入 `role` 非空、文本输入无 `blob_id` 且媒体输入 `blob_id` 一致；`GetAssetDerivation` 对无衍生记录的素材返回 `(nil, nil)`，来源输入按 `slot_index` 升序返回
 

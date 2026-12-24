@@ -1368,9 +1368,12 @@ def verify_batch_export_i18n(
             dom.wait_for_saved(automation)
 
 
-def assert_image_editor_layout_clean(automation: Automation, label: str) -> None:
+def assert_image_editor_layout_clean(
+    automation: Automation, label: str, *, expect_crop_controls: bool = True
+) -> None:
     violations = automation.eval(
-        r"""
+        f"const expectCrop = {'true' if expect_crop_controls else 'false'};"
+        + r"""
         const dialog = document.querySelector(".image-editor-dialog");
         if (!dialog) return [{kind: "dialog-missing"}];
         const violations = [];
@@ -1385,10 +1388,14 @@ def assert_image_editor_layout_clean(automation: Automation, label: str) -> None
           violations.push({kind: "dialog-horizontal-overflow", sw: dialog.scrollWidth, cw: dialog.clientWidth});
         }
         const header = dialog.querySelector(".image-editor-header");
+        const topToolbar = dialog.querySelector(".image-editor-top-toolbar");
         const footer = dialog.querySelector(".image-editor-footer");
         const toolbar = dialog.querySelector(".image-editor-toolbar");
         if (header && header.scrollWidth > header.clientWidth + 1) {
           violations.push({kind: "header-horizontal-overflow", sw: header.scrollWidth, cw: header.clientWidth});
+        }
+        if (topToolbar && topToolbar.scrollWidth > topToolbar.clientWidth + 1) {
+          violations.push({kind: "top-toolbar-horizontal-overflow", sw: topToolbar.scrollWidth, cw: topToolbar.clientWidth});
         }
         if (footer && footer.scrollWidth > footer.clientWidth + 1) {
           violations.push({kind: "footer-horizontal-overflow", sw: footer.scrollWidth, cw: footer.clientWidth});
@@ -1402,9 +1409,10 @@ def assert_image_editor_layout_clean(automation: Automation, label: str) -> None
             violations.push({kind: "toolbar-actions-overlap", toolbarRight: tr.right, actionsLeft: fr.left});
           }
         }
-        if (footer) {
-          const fr = footer.getBoundingClientRect();
-          const buttons = [...footer.querySelectorAll("button")].filter((el) => {
+        const checkButtonContainer = (container, prefix) => {
+          if (!container) return [];
+          const cr = container.getBoundingClientRect();
+          const buttons = [...container.querySelectorAll("button")].filter((el) => {
             if (!el.getClientRects().length) return false;
             const style = getComputedStyle(el);
             return style.display !== "none" && style.visibility !== "hidden";
@@ -1413,21 +1421,21 @@ def assert_image_editor_layout_clean(automation: Automation, label: str) -> None
             const btn = buttons[i];
             const br = btn.getBoundingClientRect();
             if (br.width <= 0 || br.height <= 0) {
-              violations.push({kind: "footer-button-collapsed", text: btn.innerText.trim(), aria: btn.getAttribute("aria-label") || ""});
+              violations.push({kind: `${prefix}-button-collapsed`, text: btn.innerText.trim(), aria: btn.getAttribute("aria-label") || ""});
               continue;
             }
             if (
-              br.left < fr.left - 0.5 || br.right > fr.right + 0.5 ||
-              br.top < fr.top - 0.5 || br.bottom > fr.bottom + 0.5 ||
+              br.left < cr.left - 0.5 || br.right > cr.right + 0.5 ||
+              br.top < cr.top - 0.5 || br.bottom > cr.bottom + 0.5 ||
               br.left < dr.left - 0.5 || br.right > dr.right + 0.5 ||
               btn.scrollWidth > btn.clientWidth + 1
             ) {
               violations.push({
-                kind: "footer-button-clipped",
+                kind: `${prefix}-button-clipped`,
                 text: btn.innerText.trim(),
                 aria: btn.getAttribute("aria-label") || "",
                 btn: {l: br.left, r: br.right, t: br.top, b: br.bottom},
-                footer: {l: fr.left, r: fr.right, t: fr.top, b: fr.bottom},
+                container: {l: cr.left, r: cr.right, t: cr.top, b: cr.bottom},
                 sw: btn.scrollWidth,
                 cw: btn.clientWidth,
               });
@@ -1437,14 +1445,19 @@ def assert_image_editor_layout_clean(automation: Automation, label: str) -> None
               const or = other.getBoundingClientRect();
               const overlaps = br.left < or.right - 0.5 && br.right > or.left + 0.5 && br.top < or.bottom - 0.5 && br.bottom > or.top + 0.5;
               if (overlaps) {
-                violations.push({kind: "footer-button-overlap", a: btn.innerText.trim(), b: other.innerText.trim()});
+                violations.push({kind: `${prefix}-button-overlap`, a: btn.innerText.trim(), b: other.innerText.trim()});
               }
             }
           }
-          const actualBtn = buttons.find((b) => b.innerText.trim().includes("100%"));
+          return buttons;
+        };
+        checkButtonContainer(topToolbar, "top-toolbar");
+        const footerButtons = checkButtonContainer(footer, "footer");
+        if (footer && expectCrop) {
+          const actualBtn = footerButtons.find((b) => b.innerText.trim().includes("100%"));
           const resetBtn = footer.querySelector(".image-editor-secondary-controls > button");
           if (!actualBtn) violations.push({kind: "footer-actual-size-missing"});
-          if (!resetBtn || !buttons.includes(resetBtn)) violations.push({kind: "footer-reset-missing"});
+          if (!resetBtn || !footerButtons.includes(resetBtn)) violations.push({kind: "footer-reset-missing"});
         }
         if (header) {
           const hr = header.getBoundingClientRect();
@@ -1612,4 +1625,182 @@ def verify_image_crop_i18n(
                 automation,
                 f"return {json.dumps(cleanup_ids)}.every(id=>!document.querySelector('[data-id=\"'+id+'\"]'));",
                 f"{scope} crop fixture nodes removed",
+            )
+
+
+def verify_image_inpaint_i18n(
+    automation: Automation,
+    tag: str,
+    expected: dict[str, Any],
+    temp_path: Path,
+    *,
+    label_suffix: str = "",
+) -> None:
+    scope = f"{tag}{label_suffix}"
+    slug = scope.lower().replace(" ", "-")
+    if dom.exists(automation, "[data-testid=node-configuration-dock]"):
+        dom.close_config(automation)
+    if dom.exists(automation, "[data-testid=media-viewer]"):
+        dom.close_viewer(automation)
+
+    src_path = write_png(temp_path / f"i18n-inpaint-{slug}.png", 240, 160, (60, 190, 95))
+    project_id = str(
+        automation.eval("return document.querySelector('[data-testid=workspace]')?.dataset.projectId ?? '';")
+    )
+    src_node = dom.add_node_at(automation, "image", 180, 180)
+    inpaint_node: str | None = None
+    try:
+        dom.import_node_media(automation, src_node, src_path)
+        wait_for(
+            automation,
+            f"const img=document.querySelector('[data-id=\"{src_node}\"] img');"
+            "return Boolean(img&&img.complete&&img.naturalWidth===240);",
+            f"{scope} inpaint source image ready",
+        )
+        dom.click(automation, "[data-testid=zoom-fit]")
+        dom.wait_viewport_stable(automation, f"{scope} inpaint fixture fit")
+
+        dom.context_menu(automation, f'[data-id="{src_node}"] .node-main-card')
+        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} node menu for inpaint", visible=True)
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=node-context-inpaint]"),
+            expected,
+            "canvas_menu_inpaint",
+            f"{scope} context menu inpaint item",
+        )
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} inpaint context menu")
+        dom.click(automation, "[data-testid=node-context-inpaint]")
+        dom.wait_selector(automation, "[data-testid=image-inpaint-overlay]", f"{scope} inpaint editor", visible=True)
+        wait_for(
+            automation,
+            "const img=document.querySelector('[data-testid=image-editor-stage] img');"
+            "return Boolean(img&&img.complete&&img.naturalWidth===240)"
+            "&&Boolean(document.querySelector('[data-testid=image-inpaint-model-readout]'));",
+            f"{scope} inpaint editor image and model ready",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, ".image-editor-header h2, .image-editor-header [id]"),
+            expected,
+            "image_editor_inpaint_title",
+            f"{scope} inpaint editor title",
+        )
+        tool_texts = automation.eval(
+            "return [...document.querySelectorAll('.image-inpaint-tools-group [role=group] button')].map(b=>b.textContent.trim());"
+        )
+        _assert_localized_value(tool_texts[0], expected, "image_editor_inpaint_brush", f"{scope} brush button")
+        _assert_localized_value(tool_texts[1], expected, "image_editor_inpaint_eraser", f"{scope} eraser button")
+        clear_text = automation.eval(
+            "const btns=[...document.querySelectorAll('.image-inpaint-tools-group button')];"
+            "return btns[btns.length-1]?.textContent?.trim()??'';"
+        )
+        _assert_localized_value(clear_text, expected, "image_editor_inpaint_clear", f"{scope} clear button")
+        prompt_placeholder = automation.eval(
+            "return document.querySelector('.image-inpaint-prompt')?.getAttribute('placeholder')??'';"
+        )
+        _assert_localized_value(
+            prompt_placeholder, expected, "image_editor_inpaint_prompt_placeholder", f"{scope} prompt placeholder"
+        )
+        action_texts = automation.eval(
+            "return [...document.querySelectorAll('.image-editor-footer > div:last-child button')].map(b=>b.textContent.trim());"
+        )
+        _assert_localized_value(action_texts[0], expected, "image_editor_cancel", f"{scope} inpaint cancel button")
+        _assert_localized_value(action_texts[1], expected, "image_editor_inpaint_confirm", f"{scope} inpaint confirm button")
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} image inpaint editor")
+        assert_image_editor_layout_clean(
+            automation, f"{scope} image inpaint editor", expect_crop_controls=False
+        )
+
+        # 绘制一笔合成指针并提交，核验创建轻提示与来源信息抽屉全部新增文案
+        automation.eval(
+            "const o=document.querySelector('[data-testid=image-inpaint-overlay]');"
+            "const m=document.querySelector('.image-inpaint-mask-canvas').getBoundingClientRect();"
+            "o.setPointerCapture=()=>{};o.releasePointerCapture=()=>{};"
+            "const cx=m.left+m.width*0.5,cy=m.top+m.height*0.5;"
+            "const b={bubbles:true,cancelable:true,view:window,button:0,pointerId:1,pointerType:'mouse',isPrimary:true};"
+            "o.dispatchEvent(new PointerEvent('pointerdown',{...b,buttons:1,clientX:cx-16,clientY:cy}));"
+            "o.dispatchEvent(new PointerEvent('pointermove',{...b,buttons:1,clientX:cx+16,clientY:cy}));"
+            "o.dispatchEvent(new PointerEvent('pointerup',{...b,buttons:0,clientX:cx+16,clientY:cy}));"
+            "return true;"
+        )
+        dom.set_input(automation, "", "Make center bright", selector=".image-inpaint-prompt")
+        wait_for(
+            automation,
+            "const btns=[...document.querySelectorAll('.image-editor-footer > div:last-child button')];"
+            "return Boolean(btns[1]&&!btns[1].disabled);",
+            f"{scope} inpaint confirm enabled",
+        )
+        automation.eval(
+            "const btns=[...document.querySelectorAll('.image-editor-footer > div:last-child button')];"
+            "btns[1].click();return true;"
+        )
+        dom.wait_selector(automation, "[data-testid=image-editor-stage]", f"{scope} inpaint editor closed", absent=True)
+        wait_for(
+            automation,
+            "return Boolean(document.querySelector('[data-testid=canvas-notice]'));",
+            f"{scope} inpaint created notice",
+        )
+        notice_text = dom.text_of(automation, "[data-testid=canvas-notice]")
+        if expected.get("pseudo"):
+            assert notice_text.startswith("[") and notice_text.endswith("]"), notice_text
+        else:
+            assert expected["inpaint_created_prefix"] in notice_text, (scope, notice_text)
+        inpaint_node = str(
+            wait_for(
+                automation,
+                f"const el=[...document.querySelectorAll('.react-flow__node.selected')][0];"
+                f"return el&&el.dataset.id!=={json.dumps(src_node)}?el.dataset.id:null;",
+                f"{scope} inpainted node selected",
+            )
+        )
+        dom.click(automation, "[data-testid=zoom-fit]")
+        wait_for(
+            automation,
+            "const labels=[...document.querySelectorAll('[data-testid^=node-name-label-floating-]')];"
+            "return labels.every(el=>{const r=el.getBoundingClientRect();"
+            "return r.left>=-0.5&&r.top>=-0.5&&r.right<=innerWidth+0.5&&r.bottom<=innerHeight+0.5;});",
+            f"{scope} inpaint nodes fitted",
+        )
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} inpaint created notice")
+        assert_layout_clean(automation, f"{scope} inpaint created notice")
+
+        dom.context_menu(automation, f'[data-id="{inpaint_node}"] .node-main-card')
+        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} inpainted node menu", visible=True)
+        assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
+        dom.click(automation, "[data-testid=node-context-metadata]")
+        dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", f"{scope} inpaint source info", visible=True)
+        dom.wait_selector(
+            automation, "[data-testid=viewer-derivation-prompt]", f"{scope} inpaint derivation prompt ready", visible=True
+        )
+        op_val = dom.text_of(automation, "[data-testid=viewer-derivation-operation] strong")
+        _assert_localized_value(op_val, expected, "viewer_derivation_op_inpaint", f"{scope} inpaint derivation op")
+        caption = automation.eval(
+            "return document.querySelector('[data-testid=viewer-metadata-panel] table caption')?.textContent?.trim()??'';"
+        )
+        _assert_localized_value(caption, expected, "viewer_derivation_inpaint_params", f"{scope} inpaint params caption")
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} inpaint source info drawer")
+        assert_layout_clean(automation, f"{scope} inpaint source info drawer")
+        if not label_suffix:
+            overlap = automation.eval(
+                "const t=document.querySelector('[data-testid=viewer-metadata-panel] header span').getBoundingClientRect();"
+                "const c=document.querySelector('.viewer-stage-chrome').getBoundingClientRect();"
+                "return Math.min(t.right,c.right)-Math.max(t.left,c.left);"
+            )
+            assert float(overlap) <= 0.5, (scope, overlap)
+        dom.close_viewer(automation)
+        dom.flush_pending(automation)
+    finally:
+        if dom.exists(automation, "[data-testid=media-viewer]"):
+            dom.close_viewer(automation)
+        if project_id:
+            cleanup_ids = [nid for nid in (src_node, inpaint_node) if nid]
+            dom.mygo_call(automation, "Projects.DeleteCanvasNodes", project_id, cleanup_ids)
+            dom.flush_pending(automation)
+            wait_for(
+                automation,
+                f"return {json.dumps(cleanup_ids)}.every(id=>!document.querySelector('[data-id=\"'+id+'\"]'));",
+                f"{scope} inpaint fixture nodes removed",
             )

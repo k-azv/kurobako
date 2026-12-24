@@ -2,9 +2,10 @@ import type { AssetDerivation, AssetMetadata, MediaPreview } from "@/api/client"
 import { CircleSlash2, FileText } from "@/components/ui/icons";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { roleLabel } from "@/lib/catalogLabels";
-import { formatDimensions, formatList, formatNumber } from "@/lib/formatters";
+import { formatDimensions, formatList, formatNumber, formatPercent } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { IMAGE_ANNOTATE_TOOLS, type ImageAnnotateTool } from "@/lib/imageAnnotate";
+import { formatInpaintModelLabel } from "@/lib/imageInpaint";
 import { cn } from "@/lib/utils";
 
 type ViewerMessages = ReturnType<typeof activeMessages>;
@@ -18,7 +19,12 @@ export interface ViewerParameterRow {
 }
 
 export type ViewerParametersResult =
-  | { readonly ok: true; readonly rows: ViewerParameterRow[] }
+  | {
+      readonly ok: true;
+      readonly rows: ViewerParameterRow[];
+      readonly prompt?: string;
+      readonly sectionTitle?: string;
+    }
   | { readonly ok: false; readonly message: string };
 
 export function isDerivationSourceInfoMode(
@@ -138,6 +144,8 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
       return messages.viewerDerivationOpImageCrop();
     case "image_annotate":
       return messages.viewerDerivationOpImageAnnotate();
+    case "image_inpaint":
+      return messages.viewerDerivationOpImageInpaint();
     default:
       return operation;
   }
@@ -149,6 +157,8 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
       return messages.viewerDerivationSectionParams();
     case "image_annotate":
       return messages.viewerDerivationSectionAnnotateParams();
+    case "image_inpaint":
+      return messages.viewerDerivationSectionInpaintParams();
     default:
       return messages.viewerDerivationSectionGenericParams();
   }
@@ -320,6 +330,97 @@ function resolveImageAnnotateParameterRows(
   };
 }
 
+function resolveImageInpaintParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const {
+    prompt,
+    provider_name,
+    model_id,
+    model_display_name,
+    source_width,
+    source_height,
+    mask_bounds,
+    mask_coverage,
+  } = parsed.value;
+  if (
+    typeof prompt !== "string" ||
+    !prompt.trim() ||
+    typeof model_id !== "string" ||
+    !isFiniteInteger(source_width) ||
+    source_width < 1 ||
+    !isFiniteInteger(source_height) ||
+    source_height < 1 ||
+    !mask_bounds ||
+    typeof mask_bounds !== "object" ||
+    Array.isArray(mask_bounds) ||
+    typeof mask_coverage !== "number" ||
+    !Number.isFinite(mask_coverage) ||
+    mask_coverage <= 0 ||
+    mask_coverage > 1
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  const {
+    x: maskX,
+    y: maskY,
+    width: maskWidth,
+    height: maskHeight,
+  } = mask_bounds as Record<string, unknown>;
+  if (
+    !isFiniteInteger(maskX) ||
+    maskX < 0 ||
+    !isFiniteInteger(maskY) ||
+    maskY < 0 ||
+    !isFiniteInteger(maskWidth) ||
+    maskWidth < 1 ||
+    !isFiniteInteger(maskHeight) ||
+    maskHeight < 1
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  const modelText = formatInpaintModelLabel(model_display_name, model_id, provider_name);
+  const outputSize = formatDimensions(source_width, source_height);
+  const maskRegion = `X ${formatNumber(maskX, { useGrouping: false })}, Y ${formatNumber(maskY, { useGrouping: false })} · ${formatDimensions(maskWidth, maskHeight)}`;
+  const coverageText = formatPercent(mask_coverage, {
+    maximumFractionDigits: mask_coverage < 0.01 ? 2 : 1,
+  });
+  return {
+    ok: true,
+    prompt,
+    sectionTitle: messages.viewerDerivationSectionInpaintParams(),
+    rows: [
+      {
+        key: "model",
+        label: messages.viewerDerivationParamModel(),
+        value: modelText,
+        rawValue: modelText,
+      },
+      {
+        key: "output_size",
+        label: messages.viewerDerivationParamOutputSize(),
+        value: outputSize,
+        rawValue: outputSize,
+      },
+      {
+        key: "mask_bounds",
+        label: messages.viewerDerivationParamInpaintRegion(),
+        value: maskRegion,
+        rawValue: maskRegion,
+      },
+      {
+        key: "mask_coverage",
+        label: messages.viewerDerivationParamMaskCoverage(),
+        value: coverageText,
+        rawValue: coverageText,
+      },
+    ],
+  };
+}
+
 export function resolveDerivationParameterRows(
   derivation: AssetDerivation,
   messages: ViewerMessages,
@@ -329,6 +430,8 @@ export function resolveDerivationParameterRows(
       return resolveImageCropParameterRows(derivation.params_json, messages);
     case "image_annotate":
       return resolveImageAnnotateParameterRows(derivation.params_json, messages);
+    case "image_inpaint":
+      return resolveImageInpaintParameterRows(derivation.params_json, messages);
     default:
       return { ok: true, rows: [] };
   }
@@ -348,7 +451,10 @@ export function DerivationSourceContent({
   renderTable,
 }: DerivationSourceContentProps): React.JSX.Element {
   const { messages } = useLocale();
-  const paramsSectionLabel = derivationParamsSectionLabel(derivation.operation, messages);
+  const paramsHeading =
+    parameters.ok && parameters.sectionTitle
+      ? parameters.sectionTitle
+      : derivationParamsSectionLabel(derivation.operation, messages);
   return (
     <>
       <div className="grid gap-2.5">
@@ -361,12 +467,25 @@ export function DerivationSourceContent({
           </strong>
         </div>
       </div>
+      {parameters.ok && parameters.prompt ? (
+        <div className="grid gap-1.5 border-t border-border-subtle pt-3">
+          <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+            {messages.viewerDerivationSectionInpaintPrompt()}
+          </span>
+          <p
+            className="m-0 max-h-28 overflow-y-auto rounded-xs bg-sunken px-2.5 py-2 text-xs leading-[1.65] whitespace-pre-wrap text-ink-secondary select-text"
+            data-testid="viewer-derivation-prompt"
+          >
+            {parameters.prompt}
+          </p>
+        </div>
+      ) : null}
       <div className="grid gap-1.5 border-t border-border-subtle pt-3">
         <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-          {paramsSectionLabel}
+          {paramsHeading}
         </span>
         {parameters.ok ? (
-          renderTable(parameters.rows, paramsSectionLabel)
+          renderTable(parameters.rows, paramsHeading)
         ) : (
           <p
             className="m-0 text-[11px] text-status-failed select-text"

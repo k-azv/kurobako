@@ -674,6 +674,11 @@ export interface Folder {
   updated_at: number;
 }
 
+export interface ImageInpaintModelsResult {
+  protected_mode: boolean;
+  models: ModelSummary[];
+}
+
 export interface ImportLibraryMediaInput {
   scope: string;
   project_id: string;
@@ -1569,6 +1574,9 @@ export const Generation = {
   },
   getTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.GetTask", taskID);
+  },
+  listImageInpaintModels(): Promise<ImageInpaintModelsResult> {
+    return call("Generation.ListImageInpaintModels");
   },
   listModels(nodeKind: string): Promise<ModelSummary[]> {
     return call("Generation.ListModels", nodeKind);

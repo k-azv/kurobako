@@ -7,12 +7,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
 )
@@ -20,6 +23,7 @@ import (
 const (
 	DerivationOpImageCrop     = "image_crop"
 	DerivationOpImageAnnotate = "image_annotate"
+	DerivationOpImageInpaint  = "image_inpaint"
 )
 
 var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
@@ -52,6 +56,32 @@ type ImageAnnotateParams struct {
 	SourceHeight    int      `json:"source_height"`
 	AnnotationCount int      `json:"annotation_count"`
 	ToolsUsed       []string `json:"tools_used"`
+}
+
+type ImageInpaintMaskBounds struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+type ImageInpaintParams struct {
+	Prompt           string                 `json:"prompt"`
+	ProviderID       string                 `json:"provider_id"`
+	ProviderName     string                 `json:"provider_name"`
+	ModelID          string                 `json:"model_id"`
+	ModelDisplayName string                 `json:"model_display_name"`
+	Resolution       string                 `json:"resolution"`
+	SourceWidth      int                    `json:"source_width"`
+	SourceHeight     int                    `json:"source_height"`
+	MaskBounds       ImageInpaintMaskBounds `json:"mask_bounds"`
+	MaskCoverage     float64                `json:"mask_coverage"`
+}
+
+type VerifiedDerivedImageSource struct {
+	SourceName           string
+	SourceCurrentAssetID string
+	SourceAsset          asset.Asset
 }
 
 type parsedDerivedImage struct {
@@ -97,6 +127,8 @@ func parseDerivedImageParams(operation, paramsJSON string) (parsedDerivedImage, 
 		return parseImageCropParams(paramsJSON)
 	case DerivationOpImageAnnotate:
 		return parseImageAnnotateParams(paramsJSON)
+	case DerivationOpImageInpaint:
+		return parseImageInpaintParams(paramsJSON)
 	default:
 		return parsedDerivedImage{}, platform.NewAppError("unsupported_derivation_operation", nil)
 	}
@@ -202,10 +234,88 @@ func parseImageAnnotateParams(paramsJSON string) (parsedDerivedImage, error) {
 	}, nil
 }
 
-func validateDerivedImageOutputMIME(sourceMIME, outputMIME string) error {
+func parseImageInpaintParams(paramsJSON string) (parsedDerivedImage, error) {
+	var raw struct {
+		Prompt           *string `json:"prompt"`
+		ProviderID       *string `json:"provider_id"`
+		ProviderName     *string `json:"provider_name"`
+		ModelID          *string `json:"model_id"`
+		ModelDisplayName *string `json:"model_display_name"`
+		Resolution       *string `json:"resolution"`
+		SourceWidth      *int    `json:"source_width"`
+		SourceHeight     *int    `json:"source_height"`
+		MaskBounds       *struct {
+			X      *int `json:"x"`
+			Y      *int `json:"y"`
+			Width  *int `json:"width"`
+			Height *int `json:"height"`
+		} `json:"mask_bounds"`
+		MaskCoverage *float64 `json:"mask_coverage"`
+	}
+	if err := decodeStrictJSONObject(paramsJSON, &raw); err != nil {
+		return parsedDerivedImage{}, err
+	}
+	if raw.Prompt == nil || raw.ProviderID == nil || raw.ProviderName == nil ||
+		raw.ModelID == nil || raw.ModelDisplayName == nil || raw.Resolution == nil ||
+		raw.SourceWidth == nil || raw.SourceHeight == nil ||
+		raw.MaskBounds == nil || raw.MaskCoverage == nil ||
+		raw.MaskBounds.X == nil || raw.MaskBounds.Y == nil ||
+		raw.MaskBounds.Width == nil || raw.MaskBounds.Height == nil {
+		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	params := ImageInpaintParams{
+		Prompt:           strings.TrimSpace(*raw.Prompt),
+		ProviderID:       strings.TrimSpace(*raw.ProviderID),
+		ProviderName:     strings.TrimSpace(*raw.ProviderName),
+		ModelID:          strings.TrimSpace(*raw.ModelID),
+		ModelDisplayName: strings.TrimSpace(*raw.ModelDisplayName),
+		Resolution:       *raw.Resolution,
+		SourceWidth:      *raw.SourceWidth,
+		SourceHeight:     *raw.SourceHeight,
+		MaskBounds: ImageInpaintMaskBounds{
+			X:      *raw.MaskBounds.X,
+			Y:      *raw.MaskBounds.Y,
+			Width:  *raw.MaskBounds.Width,
+			Height: *raw.MaskBounds.Height,
+		},
+		MaskCoverage: *raw.MaskCoverage,
+	}
+	if params.Prompt == "" || utf8.RuneCountInString(params.Prompt) > generation.ImageInpaintMaxPromptRunes ||
+		params.ProviderID == "" || params.ProviderName == "" ||
+		params.ModelID == "" || params.ModelDisplayName == "" ||
+		!generation.IsValidImageInpaintResolution(params.Resolution) ||
+		params.SourceWidth < 1 || params.SourceHeight < 1 ||
+		params.MaskBounds.X < 0 || params.MaskBounds.Y < 0 ||
+		params.MaskBounds.Width < 1 || params.MaskBounds.Height < 1 ||
+		params.MaskBounds.X > params.SourceWidth || params.MaskBounds.Width > params.SourceWidth-params.MaskBounds.X ||
+		params.MaskBounds.Y > params.SourceHeight || params.MaskBounds.Height > params.SourceHeight-params.MaskBounds.Y ||
+		math.IsNaN(params.MaskCoverage) || math.IsInf(params.MaskCoverage, 0) ||
+		params.MaskCoverage <= 0 || params.MaskCoverage > 1 {
+		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	canonical, err := json.Marshal(params)
+	if err != nil {
+		return parsedDerivedImage{}, fmt.Errorf("node: encode inpaint params: %w", err)
+	}
+	return parsedDerivedImage{
+		sourceWidth:          params.SourceWidth,
+		sourceHeight:         params.SourceHeight,
+		expectedOutputWidth:  params.SourceWidth,
+		expectedOutputHeight: params.SourceHeight,
+		canonicalParams:      string(canonical),
+		archiveSuffix:        "-inpaint",
+		formatNodeName:       locales.NodeInpaintName,
+	}, nil
+}
+
+func validateDerivedImageOutputMIME(operation, sourceMIME, outputMIME string) error {
 	switch sourceMIME {
 	case "image/jpeg":
-		if outputMIME != "image/jpeg" {
+		wantMIME := "image/jpeg"
+		if operation == DerivationOpImageInpaint {
+			wantMIME = "image/png"
+		}
+		if outputMIME != wantMIME {
 			return platform.NewAppError("derivation_output_format_mismatch", nil)
 		}
 	case "image/png", "image/gif":
@@ -335,6 +445,79 @@ func (service *Service) sourceDimensionsMatch(ctx context.Context, sourceAsset a
 	return ok && orientation >= 5 && orientation <= 8, nil
 }
 
+func (service *Service) jpegEXIFSwapsDimensions(ctx context.Context, sourceAsset asset.Asset) (bool, error) {
+	if sourceAsset.MIMEType != "image/jpeg" || sourceAsset.BlobID == "" {
+		return false, nil
+	}
+	reader, err := service.assets.OpenBlob(ctx, sourceAsset.BlobID)
+	if err != nil {
+		return false, err
+	}
+	defer reader.Close()
+	orientation, ok := readJPEGEXIFOrientation(reader)
+	return ok && orientation >= 5 && orientation <= 8, nil
+}
+
+// 局部重绘对 EXIF Orientation 5..8 仅接受旋转后显示尺寸，拒绝未旋转编码尺寸
+func (service *Service) sourceDimensionsMatchStrictEXIF(
+	ctx context.Context,
+	sourceAsset asset.Asset,
+	sourceWidth, sourceHeight int,
+) (bool, error) {
+	swapped, err := service.jpegEXIFSwapsDimensions(ctx, sourceAsset)
+	if err != nil {
+		return false, err
+	}
+	if swapped {
+		return sourceWidth == sourceAsset.Height && sourceHeight == sourceAsset.Width, nil
+	}
+	return sourceWidth == sourceAsset.Width && sourceHeight == sourceAsset.Height, nil
+}
+
+// VerifyDerivedImageSource 只读校验衍生图片操作所需的源节点与源素材归属及类型，豁免任务锁并兼容历史版本与并发覆盖
+func (service *Service) VerifyDerivedImageSource(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID string,
+) (VerifiedDerivedImageSource, error) {
+	rows, err := service.store.Query(ctx,
+		`SELECT project_id,type,name,COALESCE(current_asset_id,'') FROM nodes WHERE id=?`, sourceNodeID)
+	if err != nil {
+		return VerifiedDerivedImageSource{}, err
+	}
+	if len(rows.Values) == 0 {
+		return VerifiedDerivedImageSource{}, platform.NewAppError("source_node_not_found", nil)
+	}
+	row := rows.Values[0]
+	nodeProjectID, projectOK := row[0].(string)
+	nodeType, typeOK := row[1].(string)
+	sourceName, nameOK := row[2].(string)
+	sourceCurrentAssetID, assetOK := row[3].(string)
+	if !projectOK || !typeOK || !nameOK || !assetOK {
+		return VerifiedDerivedImageSource{}, fmt.Errorf("node: stored source node has unexpected column types")
+	}
+	if nodeProjectID != projectID {
+		return VerifiedDerivedImageSource{}, platform.NewAppError("node_wrong_project", nil)
+	}
+	if nodeType != "image" {
+		return VerifiedDerivedImageSource{}, platform.NewAppError("source_node_kind_mismatch", nil)
+	}
+	sourceAsset, err := service.assets.GetAsset(ctx, sourceAssetID)
+	if err != nil {
+		return VerifiedDerivedImageSource{}, err
+	}
+	if !assetReady(sourceAsset) {
+		return VerifiedDerivedImageSource{}, ErrAssetNotReady
+	}
+	if sourceAsset.ProjectID != projectID || sourceAsset.Kind != "image" {
+		return VerifiedDerivedImageSource{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	}
+	return VerifiedDerivedImageSource{
+		SourceName:           sourceName,
+		SourceCurrentAssetID: sourceCurrentAssetID,
+		SourceAsset:          sourceAsset,
+	}, nil
+}
+
 // PrepareDerivedImageNodeStatements 须在调用方 Store.WithWrite 内执行；
 // 只读源节点与源素材（不检任务锁且不要求源素材仍为 current_asset_id），返回满足外键顺序的建节点、衍生来源与引用边语句
 func (service *Service) PrepareDerivedImageNodeStatements(
@@ -353,42 +536,23 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-	rows, err := service.store.Query(ctx,
-		`SELECT project_id,type,name,COALESCE(current_asset_id,'') FROM nodes WHERE id=?`, sourceNodeID)
+	verified, err := service.VerifyDerivedImageSource(ctx, projectID, sourceNodeID, sourceAssetID)
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-	if len(rows.Values) == 0 {
-		return PreparedDerivedImageNode{}, platform.NewAppError("source_node_not_found", nil)
-	}
-	row := rows.Values[0]
-	nodeProjectID, projectOK := row[0].(string)
-	nodeType, typeOK := row[1].(string)
-	sourceName, nameOK := row[2].(string)
-	sourceCurrentAssetID, assetOK := row[3].(string)
-	if !projectOK || !typeOK || !nameOK || !assetOK {
-		return PreparedDerivedImageNode{}, fmt.Errorf("node: stored source node has unexpected column types")
-	}
-	if nodeProjectID != projectID {
-		return PreparedDerivedImageNode{}, platform.NewAppError("node_wrong_project", nil)
-	}
-	if nodeType != "image" {
-		return PreparedDerivedImageNode{}, platform.NewAppError("source_node_kind_mismatch", nil)
-	}
-	sourceAsset, err := service.assets.GetAsset(ctx, sourceAssetID)
-	if err != nil {
+	sourceAsset := verified.SourceAsset
+	if err := validateDerivedImageOutputMIME(operation, sourceAsset.MIMEType, media.prepared.Asset.MIMEType); err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-	if !assetReady(sourceAsset) {
-		return PreparedDerivedImageNode{}, ErrAssetNotReady
+	var sourceDimsOK bool
+	switch operation {
+	case DerivationOpImageCrop, DerivationOpImageAnnotate:
+		sourceDimsOK, err = service.sourceDimensionsMatch(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
+	case DerivationOpImageInpaint:
+		sourceDimsOK, err = service.sourceDimensionsMatchStrictEXIF(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
+	default:
+		return PreparedDerivedImageNode{}, platform.NewAppError("unsupported_derivation_operation", nil)
 	}
-	if sourceAsset.ProjectID != projectID || sourceAsset.Kind != "image" {
-		return PreparedDerivedImageNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
-	}
-	if err := validateDerivedImageOutputMIME(sourceAsset.MIMEType, media.prepared.Asset.MIMEType); err != nil {
-		return PreparedDerivedImageNode{}, err
-	}
-	sourceDimsOK, err := service.sourceDimensionsMatch(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
@@ -396,7 +560,7 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 		return PreparedDerivedImageNode{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
 
-	archiveName := archiveAssetStem(sourceName, "image") + parsed.archiveSuffix + filepath.Ext(media.prepared.Blob.RelativePath)
+	archiveName := archiveAssetStem(verified.SourceName, "image") + parsed.archiveSuffix + filepath.Ext(media.prepared.Blob.RelativePath)
 	media.prepared.SetAssetName(archiveName)
 	assetRecord := media.prepared.Asset
 	assetRecord.HasDerivation = true
@@ -420,7 +584,7 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 		return PreparedDerivedImageNode{}, err
 	}
 
-	baseName := strings.TrimSpace(sourceName)
+	baseName := strings.TrimSpace(verified.SourceName)
 	if baseName == "" {
 		baseName = nodeKindNamePrefix("image")
 	}
@@ -438,7 +602,7 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 	created.NodeReferences = []NodeReference{{
 		SourceNodeID:   sourceNodeID,
 		SourceType:     "image",
-		CurrentAssetID: sourceCurrentAssetID,
+		CurrentAssetID: verified.SourceCurrentAssetID,
 	}}
 	configView := service.buildInitialConfigWithReferences(ctx, "image", []string{sourceNodeID}, []string{"image"})
 	created.Config = &configView

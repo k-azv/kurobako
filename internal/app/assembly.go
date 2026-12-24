@@ -314,7 +314,7 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 	}
 	undoService := undo.New(projects, nodes, assets, catalog, changes)
 	catalog.AttachTextOverwriteCoordinator(undoService)
-	media.SetUploadHandler(newMediaUploadHandler(assets, nodes, projects, undoService))
+	media.SetUploadHandler(newMediaUploadHandler(assets, nodes, projects, undoService, catalog))
 	if err := catalog.Start(ctx, options.Engine); err != nil {
 		cleanup()
 		return nil, err

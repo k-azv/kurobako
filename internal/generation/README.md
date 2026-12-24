@@ -101,6 +101,14 @@ H3 视频仅 `MiniMax-H3-Max` 声明 `prompt_expansion_mode` 并映射到出站 
 
 `PauseForQuit(ctx, graceTimeout)` 在引擎锁内先置暂停闸门阻断新 `pending` 派发并原子快照活动执行与文本流会话：对仍处免费预上传或尚未发包的 `submitting(not_sent)` 立即取消上下文并逐候选结算 `failed(local_queued_interrupted)`；同步取消全部活跃文本流（含 `awaiting_decision`）并以独立非取消 `dbCtx` 结算 `failed(text_stream_interrupted)`，完好保留原正文、清理冻结输入、释放节点锁，写库成功后置会话 `closed` 并发布事件；对已跨过 `ambiguous` 的媒体提交在有界宽限窗口内等待 `RemoteHandle` 或直出 URL 落盘，宽限缺省 4s 并受 `ctx` 与入参约束，超时后取消剩余请求并标记宽限耗尽；纯内存 `Body` 归档被取消时落 `failed(sync_archive_interrupted)`，携带定位符的远端下载或直出 URL 归档取消后保留 `archiving` 与定位符。`ResumeFromQuit` 在解除暂停前先复核并结算全部文本流，再按候选扫描已无活动执行协程的孤儿行（混合态扇出任务逐候选收敛而不误伤已成功兄弟）：无定位符 `submitting(ambiguous)` 转 `uncertain(submit_interrupted_uncertain)` 并保留冻结输入，`submitting(not_sent)` 落 `failed(local_queued_interrupted)`，无定位符 `archiving` 落 `failed(sync_archive_interrupted)`，文本 `running` 落 `failed(text_stream_interrupted)`；随后解除暂停、重新种子带定位符 `archiving` 的归档队列并唤醒调度与新任务派发。整个退出与撤销退出流程绝不再次发起生成 POST，仅对已落盘 `RemoteHandle` 或直出 URL 的任务恢复轮询与下载；`desktop` 正常退出以 4s 宽限调用 `PauseForQuit`，保存失败返回 `ErrQuitSaveFailed` 时调用 `ResumeFromQuit` 恢复调度，退出收尾预算默认 12s。供应商存储的初始化顺序与保护态恢复入口见 [供应商持久化存储与只读保护](#供应商持久化存储与只读保护)，退出协调与写入停止见 [platform](../platform/README.md#退出协调)
 
+## 局部重绘直调
+
+[inpaint.go](inpaint.go) 提供与异步任务引擎解耦的局部重绘只读发现与同步直调入口（见 [ADR 0020](../../docs/adr/0020-client-masked-image-inpaint-via-derivation-provenance.md)）：
+
+- `ListImageInpaintModels(ctx)`：复用 `collectEnabledModels` 遍历已启用且绑定就绪的模型，只读保护态下返回 `protected_mode: true` 与空列表而不抛错，否则筛选底层协议为 `protocol/minimax/image` 的 `image` 模型并确定性优先排列 `MiniMax-H3-Image`（经桌面绑定层暴露给前端）
+- `ExecuteImageInpaint(ctx, ImageInpaintRequest)`：校验非保护态、模型归属与协议、去空白后 `1..ImageInpaintMaxPromptRunes`（`4000`）个 Unicode 字符的用户提示词、`resolution` 白名单（`1K`/`2K`/`4K`）以及两张内存输入图非空、受支持格式与单图 `<= ImageInpaintMaxImageBytes`（`64 MiB`）；在后端拼接固定内部重绘引导模板（不回写用户提示词或衍生参数），经 `providerConnection` 与 `NewTrackedParamReader`（`aspect_ratio: "auto"`、`resolution` 映射上游 `area`、`n: 1`）直调 `protocol.Submit`
+- 输出与错误边界：`Direct.Body` 在上限保护下读取字节流，`Direct.URL` 复用 `platform.WrapCredentialScopedClient` 有界下载；所有 `*generation.TaskError` 与上下文取消在返回前经 `toAppError` 统一转换为保留原 `Code` 与 `Params` 的 `*platform.AppError`；全程不创建 `generation_tasks`、不锁定源节点、不写临时文件
+
 ## 成果归档
 
 `OutcomeStatementBuilder` 由装配注册并在 `Start` 前完成，generation 仅在已持写作用域内调用；[node](../node/README.md#生成任务与锁) 的 `NewOutcomeStatementBuilder` 提供媒体与文本两个构造方法，只构造语句、不开事务、不通知，媒体计划携带预分配 `VersionID`、归档主干名、版本号与资源变化，文本计划返回语句、`OutputAssetID`、资源变化与覆写前撤销快照。媒体与文本成果计划均在 `Statements` 内包含一次所属项目 `updated_at` 更新并随成果终态事务原子提交；任务提交、轮询、取消与失败结算不更新项目时间。媒体异步下载、同步直出 Body 与直出 URL 均复用 [asset](../asset/README.md#媒体归档) 的 `PrepareMedia` 与节点成果语句契约；文本执行成功提交在单事务内消费文本计划并落任务终态

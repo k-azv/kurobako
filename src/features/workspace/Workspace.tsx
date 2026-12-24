@@ -32,6 +32,7 @@ import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ImageAnnotateModal } from "@/features/image-editor/ImageAnnotateModal";
 import { ImageCropModal } from "@/features/image-editor/ImageCropModal";
+import { ImageInpaintModal } from "@/features/image-editor/ImageInpaintModal";
 import { DesignSheetEditorDialog } from "@/features/library/DesignSheetEditor";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
@@ -117,6 +118,27 @@ function renderWorkspaceOverlays(
           onCommit={(payload) =>
             slot.commitImageEdit({
               mode: "annotate",
+              sourceNodeID: imageEditTarget.sourceNodeID,
+              sourceAssetID: imageEditTarget.sourceAssetID,
+              media: imageEditTarget.media,
+              payload,
+            })
+          }
+        />
+      ) : null}
+
+      {imageEditTarget?.mode === "inpaint" ? (
+        <ImageInpaintModal
+          open
+          projectID={slot.projectID}
+          sourceNodeID={imageEditTarget.sourceNodeID}
+          sourceAssetID={imageEditTarget.sourceAssetID}
+          sourceURL={imageEditTarget.media.media_url}
+          sourceName={imageEditTarget.media.name}
+          onClose={slot.closeImageEdit}
+          onCommit={(payload) =>
+            slot.commitImageEdit({
+              mode: "inpaint",
               sourceNodeID: imageEditTarget.sourceNodeID,
               sourceAssetID: imageEditTarget.sourceAssetID,
               media: imageEditTarget.media,

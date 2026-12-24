@@ -21,7 +21,7 @@ import time
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .media_fixtures import color_for_seed, make_mp4, make_png, make_wav
+from .media_fixtures import color_for_seed, decode_png_rgba, make_mp4, make_png, make_wav
 
 
 DEFAULT_MODELS = ("e2e-chat", "e2e-responses", "e2e-anthropic", "remote-e2e-model", "manual-e2e-model")
@@ -101,6 +101,8 @@ class FakeProviderServer(ThreadingHTTPServer):
         self.next_file_id, self.next_v1_id, self.next_v2_id = 1000, 0, 0
         self.requests: list[dict[str, Any]] = []
         self.image_requests: list[dict[str, Any]] = []
+        self.image_edit_requests: list[dict[str, Any]] = []
+        self.image_edit_output: bytes | None = None
         self.audio_requests: list[dict[str, Any]] = []
         self.text_requests: list[dict[str, Any]] = []
         self.v1_requests: list[dict[str, Any]] = []
@@ -288,6 +290,64 @@ class FakeProviderServer(ThreadingHTTPServer):
                     return dict(item)
         raise AssertionError(f"missing request matching {marker!r}")
 
+    def verify_inpaint_edit_request(
+        self,
+        *,
+        expected_model: str,
+        expected_area: str,
+        expected_prompt: str,
+        expected_size: tuple[int, int],
+        expected_clean_rgb: tuple[int, int, int],
+        sample_box: tuple[int, int, int, int],
+        untouched_points: list[tuple[int, int, tuple[int, int, int]]],
+    ) -> dict[str, Any]:
+        """校验最新 /v1/images/edits 局部重绘载荷及双图对齐与红色引导像素"""
+        http_hits = self.get_requests(method="POST", exact_path="/v1/images/edits")
+        assert http_hits, "expected POST /v1/images/edits hit"
+        with self.lock:
+            assert self.image_edit_requests, "expected recorded /v1/images/edits request"
+            record = dict(self.image_edit_requests[-1])
+        payload = record["payload"]
+        assert payload.get("model") == expected_model, payload.get("model")
+        assert payload.get("aspect_ratio") == "auto", payload.get("aspect_ratio")
+        assert payload.get("area") == expected_area, payload.get("area")
+        assert payload.get("n") == 1, payload.get("n")
+        assert expected_prompt in str(payload.get("prompt", "")), payload.get("prompt")
+        images = payload.get("images")
+        assert isinstance(images, list) and len(images) == 2, f"expected 2 input images, got {len(images) if isinstance(images, list) else type(images)}"
+
+        def decode_data_uri(entry: dict[str, Any], label: str) -> tuple[int, int, bytes]:
+            uri = str(entry.get("image_url", ""))
+            assert uri.startswith("data:image/png;base64,"), f"{label} unexpected data URI prefix: {uri[:48]!r}"
+            raw_bytes = base64.b64decode(uri.split(",", 1)[1])
+            return decode_png_rgba(raw_bytes)
+
+        w1, h1, orig_rgba = decode_data_uri(images[0], "original")
+        w2, h2, guide_rgba = decode_data_uri(images[1], "guide")
+        assert (w1, h1) == expected_size and (w2, h2) == expected_size, ((w1, h1), (w2, h2), expected_size)
+
+        x0, y0, x1, y1 = sample_box
+        red_guide_pixels = 0
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                i = (y * w1 + x) * 4
+                r1, g1, b1 = orig_rgba[i], orig_rgba[i + 1], orig_rgba[i + 2]
+                r2, g2, b2 = guide_rgba[i], guide_rgba[i + 1], guide_rgba[i + 2]
+                assert all(abs(a - b) <= 2 for a, b in zip((r1, g1, b1), expected_clean_rgb)), (
+                    f"image 1 not clean original at ({x},{y}): {(r1, g1, b1)} vs {expected_clean_rgb}"
+                )
+                if r2 - r1 >= 60 and g1 - g2 >= 40 and b2 < r2:
+                    red_guide_pixels += 1
+        assert red_guide_pixels >= 100, f"expected obvious red guide pixels in {sample_box}, got {red_guide_pixels}"
+
+        for x, y, want_rgb in untouched_points:
+            i = (y * w1 + x) * 4
+            p1 = (orig_rgba[i], orig_rgba[i + 1], orig_rgba[i + 2])
+            p2 = (guide_rgba[i], guide_rgba[i + 1], guide_rgba[i + 2])
+            assert all(abs(a - b) <= 2 for a, b in zip(p1, want_rgb)), f"image 1 mismatch at ({x},{y}): {p1} vs {want_rgb}"
+            assert p1 == p2, f"guide altered untouched pixel at ({x},{y}): {p1} vs {p2}"
+        return {"red_guide_pixels": red_guide_pixels, "payload": payload}
+
 
 class _FakeProviderHandler(BaseHTTPRequestHandler):
     server: FakeProviderServer
@@ -436,7 +496,16 @@ class _FakeProviderHandler(BaseHTTPRequestHandler):
                 url = f"{self.server.base_url}/media/direct/{rel}"
             return self._send_json({"data": [{"url": url}]})
         if path == "/v1/images/edits":
-            _, data, _rel = self.server.record_image(str(payload.get("prompt", "")), raw)
+            prompt = str(payload.get("prompt", ""))
+            with self.server.lock:
+                seq = len(self.server.image_edit_requests) + 1
+                self.server.image_edit_requests.append({"prompt": prompt, "payload": payload, "raw": raw, "sequence": seq})
+                override = self.server.image_edit_output
+            if override is not None:
+                self.server.record_image(prompt, raw)
+                data = override
+            else:
+                _, data, _rel = self.server.record_image(prompt, raw)
             return self._send_json({"data": [{"b64_json": base64.b64encode(data).decode()}]})
         if path == "/v1/t2a_v2":
             _, data = self.server.record_audio("tts", str(payload.get("text", "")), raw)

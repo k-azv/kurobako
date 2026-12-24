@@ -58,7 +58,7 @@ function mediaNode(hasMetadata: boolean): CanvasNode {
 }
 
 const menuProps = {
-  onClose: noop, onAdd: noop, onImportLocal: noop, onFitView: noop, onPreview: noop, onCrop: noop, onAnnotate: noop,
+  onClose: noop, onAdd: noop, onImportLocal: noop, onFitView: noop, onPreview: noop, onCrop: noop, onAnnotate: noop, onInpaint: noop,
   onMetadata: noop, onReplace: noop, onExport: noop, onSaveLibrary: noop, onSavePrompt: noop,
   onEditText: noop, onRename: noop, onCopyNodes: noop, onPasteAtPoint: noop, onDeleteNodes: noop, onDeleteSelection: noop, onExportSelection: noop, onDisconnect: noop,
 };

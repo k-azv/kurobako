@@ -637,6 +637,10 @@ func (api generationAPI) ListModels(ctx context.Context, nodeKind string) ([]gen
 	return wireValue(api.service.ListModels(ctx, nodeKind))
 }
 
+func (api generationAPI) ListImageInpaintModels(ctx context.Context) (generation.ImageInpaintModelsResult, error) {
+	return wireValue(api.service.ListImageInpaintModels(ctx))
+}
+
 func (api generationAPI) ListOptions(ctx context.Context, providerID, modelID, paramKey string, refresh bool) (generation.DynamicOptionsResult, error) {
 	return wireValue(api.service.ListOptions(ctx, providerID, modelID, paramKey, refresh))
 }

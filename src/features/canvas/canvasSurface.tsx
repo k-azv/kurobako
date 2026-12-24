@@ -1042,6 +1042,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       onPreview={openViewer}
                       onCrop={(nodeID) => openImageEdit("crop", nodeID)}
                       onAnnotate={(nodeID) => openImageEdit("annotate", nodeID)}
+                      onInpaint={(nodeID) => openImageEdit("inpaint", nodeID)}
                       onMetadata={(nodeID) => openViewer(nodeID, true)}
                       onSaveLibrary={openSaveLibrary}
                       onSavePrompt={openSavePrompt}

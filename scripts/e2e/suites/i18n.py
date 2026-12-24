@@ -18,6 +18,7 @@ from e2e.i18n_checks import (
     verify_canvas_redo_i18n as _verify_canvas_redo_i18n,
     verify_canvas_search_i18n as _verify_canvas_search_i18n,
     verify_image_crop_i18n as _verify_image_crop_i18n,
+    verify_image_inpaint_i18n as _verify_image_inpaint_i18n,
     verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
     verify_project_management_i18n as _verify_project_management_i18n,
     verify_version_branch_i18n as _verify_version_branch_i18n,
@@ -176,6 +177,16 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "viewer_metadata_label": "Asset Metadata",
         "shared_close": "Close",
         "crop_created_prefix": 'Created cropped node "',
+        "canvas_menu_inpaint": "Inpaint",
+        "image_editor_inpaint_title": "Image Inpaint",
+        "image_editor_inpaint_brush": "Brush",
+        "image_editor_inpaint_eraser": "Eraser",
+        "image_editor_inpaint_clear": "Clear",
+        "image_editor_inpaint_prompt_placeholder": "Describe what to change in the painted area...",
+        "image_editor_inpaint_confirm": "Start Inpaint",
+        "viewer_derivation_op_inpaint": "Image Inpaint",
+        "viewer_derivation_inpaint_params": "Inpaint Parameters",
+        "inpaint_created_prefix": 'Created inpainted node "',
         "pseudo": False,
     },
     "zh-Hans": {
@@ -291,6 +302,16 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "viewer_metadata_label": "生成信息",
         "shared_close": "关闭",
         "crop_created_prefix": "已创建裁剪节点「",
+        "canvas_menu_inpaint": "局部重绘",
+        "image_editor_inpaint_title": "局部重绘",
+        "image_editor_inpaint_brush": "画笔",
+        "image_editor_inpaint_eraser": "橡皮擦",
+        "image_editor_inpaint_clear": "清空选区",
+        "image_editor_inpaint_prompt_placeholder": "描述希望修改涂抹区域的内容...",
+        "image_editor_inpaint_confirm": "开始重绘",
+        "viewer_derivation_op_inpaint": "局部重绘",
+        "viewer_derivation_inpaint_params": "重绘参数",
+        "inpaint_created_prefix": "已创建局部重绘节点「",
         "pseudo": False,
     },
     "en-XA": {
@@ -324,7 +345,7 @@ def _create_provider(automation: Automation, base_url: str) -> dict[str, Any]:
         "MiniMax Demo",
         base_url=base_url,
         api_key="i18n-e2e-key",
-        models=("image-01", "MiniMax-H3-Max"),
+        models=("image-01", "MiniMax-H3-Image", "MiniMax-H3-Max"),
     )
 
 
@@ -582,6 +603,7 @@ def _run_locale(
                 _verify_canvas_search_i18n(automation, tag, expected)
                 _verify_canvas_redo_i18n(automation, tag, expected, state["project"])
                 _verify_image_crop_i18n(automation, tag, expected, temp_path)
+                _verify_image_inpaint_i18n(automation, tag, expected, temp_path)
                 _verify_image_annotate_i18n_and_viewer(
                     automation, tag, expected, session.pid, state["provider"], temp_path
                 )
@@ -1019,6 +1041,7 @@ def _verify_batch_export_narrow_i18n(
                 provider = _create_provider(automation, fake.base_url)
                 _verify_canvas_minimap_i18n(automation, tag, expected, label_suffix=" 860x560")
                 _verify_image_crop_i18n(automation, tag, expected, temp_path, label_suffix=" 860x560")
+                _verify_image_inpaint_i18n(automation, tag, expected, temp_path, label_suffix=" 860x560")
                 _verify_image_annotate_i18n_and_viewer(
                     automation,
                     tag,

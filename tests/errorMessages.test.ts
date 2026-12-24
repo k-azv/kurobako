@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { formatApiError, uploadDerivedImageNode, uploadPendingMedia } from "@/api/client";
+import {
+  formatApiError,
+  generateImageInpaint,
+  uploadDerivedImageNode,
+  uploadPendingMedia,
+} from "@/api/client";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
   formatErrorCode,
@@ -368,6 +373,96 @@ test("uploadDerivedImageNode normalizes Blob to File, encodes query params, and 
     );
     expect(formatApiError('kurobako_err:{"code":"derivation_output_format_mismatch"}', "general")).toBe(
       "输出图片格式与原图要求不匹配",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMygo === undefined) {
+      Reflect.deleteProperty(globalThis, "mygo");
+    } else {
+      Object.assign(globalThis, { mygo: originalMygo });
+    }
+  }
+});
+
+test("generateImageInpaint posts multipart form with AbortSignal and maps inpaint and provider error codes", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalMygo = Reflect.get(globalThis, "mygo");
+  let capturedURL: URL | undefined;
+  let capturedBody: BodyInit | null | undefined;
+  let capturedSignal: AbortSignal | null | undefined;
+  const controller = new AbortController();
+  try {
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.ImageUploadURL") {
+            return "http://127.0.0.1:4567/upload?token=secret";
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+      },
+    });
+    globalThis.fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
+      capturedURL = input instanceof URL ? input : new URL(String(input));
+      capturedBody = init?.body;
+      capturedSignal = init?.signal ?? null;
+      return new Response(new Uint8Array([137, 80, 78, 71]), {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      });
+    }) as unknown as typeof fetch;
+
+    const blob = await generateImageInpaint({
+      projectID: "proj-1",
+      sourceNodeID: "node-1",
+      sourceAssetID: "asset-1",
+      providerID: "prov-minimax",
+      modelID: "MiniMax-H3-Image",
+      prompt: "换成一束花",
+      resolution: "2K",
+      original: new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+      guide: new Blob([new Uint8Array([4, 5, 6])], { type: "image/png" }),
+      signal: controller.signal,
+    });
+
+    expect(blob.size).toBe(4);
+    expect(capturedURL?.pathname).toBe("/upload/image-inpaint-generate");
+    expect(capturedURL?.searchParams.get("token")).toBe("secret");
+    expect(capturedSignal).toBe(controller.signal);
+    expect(capturedBody).toBeInstanceOf(FormData);
+    const form = capturedBody as FormData;
+    expect(form.get("project_id")).toBe("proj-1");
+    expect(form.get("source_node_id")).toBe("node-1");
+    expect(form.get("source_asset_id")).toBe("asset-1");
+    expect(form.get("provider_id")).toBe("prov-minimax");
+    expect(form.get("model_id")).toBe("MiniMax-H3-Image");
+    expect(form.get("prompt")).toBe("换成一束花");
+    expect(form.get("resolution")).toBe("2K");
+    expect(form.get("original")).toBeInstanceOf(File);
+    expect(form.get("guide")).toBeInstanceOf(File);
+
+    setLocaleForTest("zh-Hans");
+    expect(formatApiError('kurobako_err:{"code":"inpaint_model_unsupported"}', "general")).toBe(
+      "所选模型不支持局部重绘",
+    );
+    expect(
+      formatApiError('kurobako_err:{"code":"inpaint_prompt_too_long","params":{"max":"4000"}}', "general"),
+    ).toBe("修改提示词超过 4000 个字符上限");
+    expect(formatApiError('kurobako_err:{"code":"inpaint_invalid_resolution"}', "general")).toBe(
+      "不支持的局部重绘分辨率档位",
+    );
+    expect(formatApiError('kurobako_err:{"code":"rate_limited"}', "general")).not.toBe(
+      "内部错误",
+    );
+    expect(formatApiError('kurobako_err:{"code":"empty_image_output"}', "general")).toBe(
+      "供应商未返回图片结果",
+    );
+    expect(
+      formatApiError('kurobako_err:{"code":"input_too_large","params":{"maxMiB":"64"}}', "general"),
+    ).toContain("64");
+    setLocaleForTest("en");
+    expect(formatApiError('kurobako_err:{"code":"inpaint_model_unsupported"}', "general")).toBe(
+      "Selected model does not support image inpainting",
     );
   } finally {
     globalThis.fetch = originalFetch;

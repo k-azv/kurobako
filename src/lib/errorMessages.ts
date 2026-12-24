@@ -1,4 +1,5 @@
 import { activeLocale, activeMessages } from "@/lib/i18n";
+import { IMAGE_INPAINT_MAX_PROMPT_RUNES } from "@/lib/imageInpaint";
 import { renderValidationIssue } from "@/lib/validationMessages";
 
 type ActiveMessages = ReturnType<typeof activeMessages>;
@@ -20,6 +21,14 @@ export interface AppErrorPayload {
 }
 
 const APP_ERROR_PREFIX = "kurobako_err:";
+
+export function encodeAppError(code: string, params?: ErrorParams): string {
+  const payload: AppErrorPayload = { code };
+  if (params && Object.keys(params).length > 0) {
+    payload.params = { ...params };
+  }
+  return `${APP_ERROR_PREFIX}${JSON.stringify(payload)}`;
+}
 
 function parseErrorPayloadRecord(record: Record<string, unknown>): AppErrorPayload | null {
   if (typeof record.code !== "string" || record.code.trim() === "") return null;
@@ -155,6 +164,21 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   unsupported_derivation_operation: "errUnsupportedDerivationOperation",
   invalid_derivation_params: "errInvalidDerivationParams",
   derivation_output_format_mismatch: "errDerivationOutputFormatMismatch",
+  inpaint_model_unsupported: "errInpaintModelUnsupported",
+  inpaint_invalid_resolution: "errInpaintInvalidResolution",
+  input_empty: "taskErrInputEmpty",
+  input_format_unsupported: "taskErrInputFormatUnsupported",
+  image_prompt_missing: "taskErrImagePromptMissing",
+  download_empty: "taskErrDownloadEmpty",
+  download_url_empty: "taskErrDownloadUrlEmpty",
+  download_json_error: "taskErrDownloadJsonError",
+  empty_image_output: "taskErrEmptyImageOutput",
+  empty_media_output: "taskErrEmptyMediaOutput",
+  response_too_large: "taskErrResponseTooLarge",
+  invalid_output_media: "taskErrInvalidOutputMedia",
+  direct_output_url_expired: "taskErrDirectOutputUrlExpired",
+  content_safety_rejected: "taskErrContentSafetyRejected",
+  canceled: "taskErrCanceled",
   version_missing_metadata: "errVersionMissingMetadata",
   version_metadata_wrong_project: "errVersionMetadataWrongProject",
   saved_prompt_attachment_incompatible: "errSavedPromptAttachmentIncompatible",
@@ -319,6 +343,29 @@ const PARAMETERIZED_ERROR_RENDERERS: Readonly<Record<string, ParameterizedErrorR
     messages.errImageDimensionsExceedPixels(intParam(params, "maxPixels")),
   remote_request_failed: (messages, params) =>
     messages.errRemoteRequestFailed(params.action ?? "other"),
+  inpaint_prompt_too_long: (messages, params) =>
+    messages.errInpaintPromptTooLong(params.max ?? String(IMAGE_INPAINT_MAX_PROMPT_RUNES)),
+  input_too_large: (messages, params) => messages.taskErrInputTooLarge(intParam(params, "maxMiB")),
+  invalid_request_code: (messages, params) => messages.taskErrInvalidRequestCode(params.code ?? ""),
+  invalid_request_detail: (messages, params) =>
+    messages.taskErrInvalidRequestDetail(params.detail ?? ""),
+  invalid_request_code_detail: (messages, params) =>
+    messages.taskErrInvalidRequestCodeDetail(params.code ?? "", params.detail ?? ""),
+  remote_rejected_request: (messages, params) =>
+    messages.taskErrRemoteRejectedRequest(params.status ?? ""),
+  remote_rejected_request_detail: (messages, params) =>
+    messages.taskErrRemoteRejectedRequestDetail(params.status ?? "", params.detail ?? ""),
+  remote_business_error_code: (messages, params) =>
+    messages.taskErrRemoteBusinessErrorCode(params.code ?? ""),
+  remote_business_error_detail: (messages, params) =>
+    messages.taskErrRemoteBusinessErrorDetail(params.detail ?? ""),
+  remote_business_error_code_detail: (messages, params) =>
+    messages.taskErrRemoteBusinessErrorCodeDetail(params.code ?? "", params.detail ?? ""),
+  transient_error_code: (messages, params) => messages.taskErrTransientErrorCode(params.code ?? ""),
+  transient_error_detail: (messages, params) =>
+    messages.taskErrTransientErrorDetail(params.detail ?? ""),
+  transient_error_code_detail: (messages, params) =>
+    messages.taskErrTransientErrorCodeDetail(params.code ?? "", params.detail ?? ""),
 };
 
 function renderAppErrorPayload(

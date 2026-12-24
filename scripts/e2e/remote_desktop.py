@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import struct
 import subprocess
 import time
 from typing import Any
-import zlib
 
 from .harness import Automation, capture_window, wait_until
+from .media_fixtures import decode_png_rgba
 
 
 KEY_ESC, KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_LEFTCTRL, KEY_SPACE, KEY_LEFT, KEY_RIGHT = 1, 15, 28, 42, 29, 57, 105, 106
@@ -439,77 +438,19 @@ def tab_roundtrip(automation: Automation, session: RemoteDesktopSession, selecto
     return after_return
 
 
-def _decode_png_pixels(path: Path, *, alpha: bool) -> tuple[int, int, bytes]:
-    """零依赖解码非交错 8-bit RGB/RGBA PNG，支持全部 5 种扫描行滤波器"""
-    raw = path.read_bytes()
-    if raw[:8] != b"\x89PNG\r\n\x1a\n":
-        raise ValueError(f"not a PNG file: {path}")
-    pos, width, height, depth, ctype, interlace, idat = 8, 0, 0, 0, 0, 0, bytearray()
-    while pos + 8 <= len(raw):
-        length, kind = struct.unpack(">I4s", raw[pos : pos + 8])
-        data, pos = raw[pos + 8 : pos + 8 + length], pos + 12 + length
-        if kind == b"IHDR":
-            width, height, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", data)
-        elif kind == b"IDAT":
-            idat.extend(data)
-        elif kind == b"IEND":
-            break
-    if depth != 8 or ctype not in (2, 6) or interlace != 0:
-        raise ValueError(
-            f"unsupported PNG format in {path}: depth={depth}, color={ctype}, interlace={interlace}"
-        )
-
-    src_bpp = 3 if ctype == 2 else 4
-    dst_bpp = 4 if alpha else 3
-    stride, decompressed = width * src_bpp, zlib.decompress(bytes(idat))
-    pixels, prev, off, out = bytearray(width * height * dst_bpp), bytearray(stride), 0, 0
-    for _ in range(height):
-        flt, row = decompressed[off], bytearray(decompressed[off + 1 : off + 1 + stride])
-        off += 1 + stride
-        if flt == 1:
-            for i in range(src_bpp, stride):
-                row[i] = (row[i] + row[i - src_bpp]) & 0xFF
-        elif flt == 2:
-            for i in range(stride):
-                row[i] = (row[i] + prev[i]) & 0xFF
-        elif flt == 3:
-            for i in range(stride):
-                left = row[i - src_bpp] if i >= src_bpp else 0
-                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
-        elif flt == 4:
-            for i in range(stride):
-                a = row[i - src_bpp] if i >= src_bpp else 0
-                b = prev[i]
-                c = prev[i - src_bpp] if i >= src_bpp else 0
-                p = a + b - c
-                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                row[i] = (row[i] + (a if pa <= pb and pa <= pc else (b if pb <= pc else c))) & 0xFF
-        elif flt != 0:
-            raise ValueError(f"unsupported PNG filter {flt} in {path}")
-        if src_bpp == dst_bpp:
-            pixels[out : out + stride] = row
-            out += stride
-        elif alpha:
-            for px in range(0, stride, 3):
-                pixels[out : out + 3] = row[px : px + 3]
-                pixels[out + 3] = 255
-                out += 4
-        else:
-            for px in range(0, stride, 4):
-                pixels[out : out + 3] = row[px : px + 3]
-                out += 3
-        prev = row
-    return width, height, bytes(pixels)
-
-
 def read_png_rgb(path: Path) -> tuple[int, int, bytes]:
-    """零依赖解码非交错 8-bit RGB/RGBA PNG，返回 RGB 字节序列"""
-    return _decode_png_pixels(path, alpha=False)
+    """复用 media_fixtures 解码非交错 8-bit RGB/RGBA PNG 并剥离 Alpha 通道"""
+    width, height, rgba = decode_png_rgba(path.read_bytes())
+    rgb = bytearray(width * height * 3)
+    rgb[0::3] = rgba[0::4]
+    rgb[1::3] = rgba[1::4]
+    rgb[2::3] = rgba[2::4]
+    return width, height, bytes(rgb)
 
 
 def read_png_rgba(path: Path) -> tuple[int, int, bytes]:
-    """零依赖解码非交错 8-bit RGB/RGBA PNG，返回 RGBA 字节序列"""
-    return _decode_png_pixels(path, alpha=True)
+    """复用 media_fixtures 解码非交错 8-bit RGB/RGBA PNG 并返回 RGBA 字节序列"""
+    return decode_png_rgba(path.read_bytes())
 
 
 def pixel_rgb(width: int, rgb_bytes: bytes, x: int, y: int) -> tuple[int, int, int]:

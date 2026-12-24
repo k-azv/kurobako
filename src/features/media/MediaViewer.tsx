@@ -23,6 +23,7 @@ import {
   Info,
   LayoutGrid,
   LoaderCircle,
+  Paintbrush,
   PencilLine,
   SquareArrowUpRight,
   XIcon,
@@ -144,6 +145,13 @@ export function MediaViewerStageMenu({
             onClick={() => runAction(() => onEditImage("annotate"))}
           >
             {messages.canvasMenuAnnotate()}
+          </MenuItem>
+          <MenuItem
+            testID="viewer-stage-inpaint"
+            icon={<Paintbrush size={15} />}
+            onClick={() => runAction(() => onEditImage("inpaint"))}
+          >
+            {messages.canvasMenuInpaint()}
           </MenuItem>
         </>
       ) : null}
@@ -553,6 +561,24 @@ function MediaViewerContent({
                       onClick={() => editCurrentImage("annotate")}
                     >
                       <PencilLine size={14} aria-hidden="true" />
+                    </button>
+                  </TooltipHint>
+                  <TooltipHint
+                    label={messages.canvasMenuInpaint()}
+                    delay={300}
+                    side="bottom"
+                    sideOffset={6}
+                  >
+                    <button
+                      className="viewer-stage-orb"
+                      data-media-focus="outer"
+                      type="button"
+                      aria-label={messages.canvasMenuInpaint()}
+                      data-testid="viewer-inpaint-button"
+                      onContextMenu={stopControlContextMenu}
+                      onClick={() => editCurrentImage("inpaint")}
+                    >
+                      <Paintbrush size={14} aria-hidden="true" />
                     </button>
                   </TooltipHint>
                 </>

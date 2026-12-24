@@ -20,6 +20,7 @@ import {
   Crosshair as KubaiCrosshair,
   Cursor as KubaiCursor,
   Download as KubaiDownload,
+  Eraser as KubaiEraser,
   Eye as KubaiEye,
   EyeOff as KubaiEyeOff,
   FileText as KubaiFileText,
@@ -127,6 +128,7 @@ export const Copy: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCopy);
 export const Crop: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCrop);
 export const Crosshair: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCrosshair);
 export const Download: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiDownload);
+export const Eraser: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiEraser);
 // kubai-icons 的 more-horizontal 内置循环的 variable/iterative 逐点点亮动画；
 // 在「更多选项」菜单按钮上开启 auto 悬停触发会被误读为加载中，因此默认禁用触发器（守卫见 tests/uiPrimitives.test.tsx）
 export const Ellipsis: IconComponent = /* @__PURE__ */ withTrigger(

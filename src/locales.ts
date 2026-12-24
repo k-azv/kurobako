@@ -9118,6 +9118,168 @@ export interface Messages {
    */
   imageEditorAnnotateDiscardConfirm(): string;
   /**
+   * Dialog title for the brush-mask image inpainting editor modal.
+   *
+   * `Image Inpaint`
+   */
+  imageEditorInpaintTitle(): string;
+  /**
+   * Accessible label for the brush and eraser segmented tool group in the inpaint editor.
+   *
+   * `Inpaint brush tools`
+   */
+  imageEditorInpaintToolGroupAria(): string;
+  /**
+   * Button label for activating the mask painting brush tool.
+   *
+   * `Brush`
+   */
+  imageEditorInpaintToolBrush(): string;
+  /**
+   * Button label for activating the mask erasing tool.
+   *
+   * `Eraser`
+   */
+  imageEditorInpaintToolEraser(): string;
+  /**
+   * Accessible label for the brush diameter slider in the inpaint editor.
+   *
+   * `Brush size`
+   */
+  imageEditorInpaintBrushSizeAria(): string;
+  /**
+   * Accessible label and tooltip for undoing the last local mask stroke.
+   *
+   * `Undo stroke`
+   */
+  imageEditorInpaintUndo(): string;
+  /**
+   * Accessible label and tooltip for redoing the last undone local mask stroke.
+   *
+   * `Redo stroke`
+   */
+  imageEditorInpaintRedo(): string;
+  /**
+   * Button label for clearing the painted mask in the inpaint editor.
+   *
+   * `Clear`
+   */
+  imageEditorInpaintClear(): string;
+  /**
+   * Accessible label for the interactive mask drawing overlay in the inpaint editor.
+   *
+   * `Inpaint mask canvas`
+   */
+  imageEditorInpaintOverlayAria(): string;
+  /**
+   * Placeholder text inside the edit prompt input in the inpaint editor.
+   *
+   * `Describe what to change in the painted area...`
+   */
+  imageEditorInpaintPromptPlaceholder(): string;
+  /**
+   * Accessible label for the edit prompt input in the inpaint editor.
+   *
+   * `Edit prompt`
+   */
+  imageEditorInpaintPromptAria(): string;
+  /**
+   * Accessible label for the model switcher or model readout in the inpaint editor.
+   *
+   * `Inpaint model`
+   */
+  imageEditorInpaintModelAria(): string;
+  /**
+   * Primary submit button label in the inpaint editor.
+   *
+   * `Start Inpaint`
+   */
+  imageEditorInpaintConfirm(): string;
+  /**
+   * Primary submit button label while waiting for remote image inpainting generation.
+   *
+   * `Inpainting...`
+   */
+  imageEditorInpaintGenerating(): string;
+  /**
+   * Primary submit button label while compositing and saving the inpainted PNG node.
+   *
+   * `Saving...`
+   */
+  imageEditorInpaintCommitting(): string;
+  /**
+   * Cancel button label while an inpaint generation request is in flight.
+   *
+   * `Cancel Inpaint`
+   */
+  imageEditorInpaintCancelActive(): string;
+  /**
+   * Notice banner text shown when no compatible protocol/minimax/image model is configured and enabled.
+   *
+   * `No enabled MiniMax-H3-Image model found. Configure and enable a compatible provider model to start inpainting`
+   */
+  imageEditorInpaintNoModels(): string;
+  /**
+   * Notice banner text shown when the provider store is in read-only protected mode.
+   *
+   * `Provider configuration is in read-only protected mode. Inpainting is temporarily unavailable`
+   */
+  imageEditorInpaintProtectedMode(): string;
+  /**
+   * Error banner fallback message when listing available image inpainting models fails.
+   *
+   * `Failed to load available inpaint models`
+   */
+  imageEditorInpaintModelsLoadFailed(): string;
+  /**
+   * Button label inside the inpaint notice banner that opens the provider settings page.
+   *
+   * `Manage Providers`
+   */
+  imageEditorInpaintManageProviders(): string;
+  /**
+   * Error message when the inpaint source image dimensions are invalid.
+   *
+   * `Image dimensions must be valid positive integers`
+   */
+  imageEditorInpaintErrorInvalidDimensions(): string;
+  /**
+   * Error message when an inpaint image exceeds the maximum edge pixel limit.
+   *
+   * `Image exceeds the maximum dimension limit`
+   */
+  imageEditorInpaintErrorExceedsSide(): string;
+  /**
+   * Error message when an inpaint image exceeds the maximum total pixel limit.
+   *
+   * `Image exceeds the maximum pixel limit`
+   */
+  imageEditorInpaintErrorExceedsPixels(): string;
+  /**
+   * Error message when encoding the inpaint guide or composited PNG fails.
+   *
+   * `Failed to encode inpaint image`
+   */
+  imageEditorInpaintErrorEncodeFailed(): string;
+  /**
+   * Error message when the generated inpaint image returned by the backend cannot be decoded.
+   *
+   * `Failed to decode generated image`
+   */
+  imageEditorInpaintErrorDecodeFailed(): string;
+  /**
+   * Fallback error message when the image inpainting generation request fails.
+   *
+   * `Image inpainting failed`
+   */
+  imageEditorInpaintGenerateFailed(): string;
+  /**
+   * Fallback error message when committing the composited inpainted PNG node fails.
+   *
+   * `Failed to save inpainted image`
+   */
+  imageEditorInpaintCommitFailed(): string;
+  /**
    * Default automatic node name for an image node created by cropping a source image node.
    *
    * `{name} Crop`
@@ -9129,6 +9291,12 @@ export interface Messages {
    * `{name} Annotate`
    */
   nodeAnnotateName(name: string): string;
+  /**
+   * Default automatic node name for an image node created by inpainting a source image node.
+   *
+   * `{name} Inpaint`
+   */
+  nodeInpaintName(name: string): string;
   /**
    * Error when submitting a derived image node with an unsupported operation identifier.
    *
@@ -9147,6 +9315,24 @@ export interface Messages {
    * `Output image format does not match the source image contract`
    */
   errDerivationOutputFormatMismatch(): string;
+  /**
+   * Error when image inpainting is requested with a model whose protocol is not protocol/minimax/image.
+   *
+   * `Selected model does not support image inpainting`
+   */
+  errInpaintModelUnsupported(): string;
+  /**
+   * Error when the image inpainting prompt exceeds the maximum Unicode character limit.
+   *
+   * `Edit prompt exceeds the {max}-character limit`
+   */
+  errInpaintPromptTooLong(max: string): string;
+  /**
+   * Error when image inpainting is requested with an invalid resolution tier.
+   *
+   * `Unsupported image inpainting resolution`
+   */
+  errInpaintInvalidResolution(): string;
   /**
    * Accessible label and tooltip for toggling or labelling the derivation source info panel in the media viewer.
    *
@@ -9184,6 +9370,12 @@ export interface Messages {
    */
   viewerDerivationOpImageAnnotate(): string;
   /**
+   * Human-readable operation label for masked image inpaint derivations.
+   *
+   * `Image Inpaint`
+   */
+  viewerDerivationOpImageInpaint(): string;
+  /**
    * Field label for the deterministic local operation shown at the top of the source info panel.
    *
    * `Operation`
@@ -9207,6 +9399,36 @@ export interface Messages {
    * `Processing Parameters`
    */
   viewerDerivationSectionGenericParams(): string;
+  /**
+   * Section heading for the user's raw edit instruction shown in the inpaint source info panel.
+   *
+   * `Edit Prompt`
+   */
+  viewerDerivationSectionInpaintPrompt(): string;
+  /**
+   * Section heading for structured inpaint parameters in the media viewer source info panel.
+   *
+   * `Inpaint Parameters`
+   */
+  viewerDerivationSectionInpaintParams(): string;
+  /**
+   * Row label for the frozen model snapshot used to run image inpainting.
+   *
+   * `Model`
+   */
+  viewerDerivationParamModel(): string;
+  /**
+   * Row label for the painted mask bounding box in the inpaint source info panel.
+   *
+   * `Inpaint Region`
+   */
+  viewerDerivationParamInpaintRegion(): string;
+  /**
+   * Row label for the percentage of pixels covered by the painted mask in the inpaint source info panel.
+   *
+   * `Mask Coverage`
+   */
+  viewerDerivationParamMaskCoverage(): string;
   /**
    * Row label for crop origin coordinates (x, y) in the source info panel.
    *
@@ -9364,6 +9586,12 @@ export interface Messages {
    */
   canvasMenuAnnotate(): string;
   /**
+   * Menu item and toolbar action label to open the brush-mask image inpaint editor.
+   *
+   * `Inpaint`
+   */
+  canvasMenuInpaint(): string;
+  /**
    * Feedback notice shown after cropping creates a new derived image node.
    *
    * `Created cropped node "{name}"`
@@ -9387,6 +9615,18 @@ export interface Messages {
    * `Created annotated node "{name}", but canvas refresh failed: {reason}`
    */
   canvasAnnotateReloadFailed(name: string, reason: string): string;
+  /**
+   * Feedback notice shown after inpainting creates a new derived image node.
+   *
+   * `Created inpainted node "{name}"`
+   */
+  canvasInpaintCreated(name: string): string;
+  /**
+   * Feedback notice when creating an inpainted node succeeded but reloading the canvas failed.
+   *
+   * `Created inpainted node "{name}", but canvas refresh failed: {reason}`
+   */
+  canvasInpaintReloadFailed(name: string, reason: string): string;
   /**
    * Error when operating on a canvas group that no longer exists.
    *
@@ -11228,21 +11468,58 @@ const catalog = createCatalog<Messages>({
     "imageEditorAnnotateDiscardDescription": [],
     "imageEditorAnnotateDiscardKeep": [],
     "imageEditorAnnotateDiscardConfirm": [],
+    "imageEditorInpaintTitle": [],
+    "imageEditorInpaintToolGroupAria": [],
+    "imageEditorInpaintToolBrush": [],
+    "imageEditorInpaintToolEraser": [],
+    "imageEditorInpaintBrushSizeAria": [],
+    "imageEditorInpaintUndo": [],
+    "imageEditorInpaintRedo": [],
+    "imageEditorInpaintClear": [],
+    "imageEditorInpaintOverlayAria": [],
+    "imageEditorInpaintPromptPlaceholder": [],
+    "imageEditorInpaintPromptAria": [],
+    "imageEditorInpaintModelAria": [],
+    "imageEditorInpaintConfirm": [],
+    "imageEditorInpaintGenerating": [],
+    "imageEditorInpaintCommitting": [],
+    "imageEditorInpaintCancelActive": [],
+    "imageEditorInpaintNoModels": [],
+    "imageEditorInpaintProtectedMode": [],
+    "imageEditorInpaintModelsLoadFailed": [],
+    "imageEditorInpaintManageProviders": [],
+    "imageEditorInpaintErrorInvalidDimensions": [],
+    "imageEditorInpaintErrorExceedsSide": [],
+    "imageEditorInpaintErrorExceedsPixels": [],
+    "imageEditorInpaintErrorEncodeFailed": [],
+    "imageEditorInpaintErrorDecodeFailed": [],
+    "imageEditorInpaintGenerateFailed": [],
+    "imageEditorInpaintCommitFailed": [],
     "nodeCropName": ["name"],
     "nodeAnnotateName": ["name"],
+    "nodeInpaintName": ["name"],
     "errUnsupportedDerivationOperation": [],
     "errInvalidDerivationParams": [],
     "errDerivationOutputFormatMismatch": [],
+    "errInpaintModelUnsupported": [],
+    "errInpaintPromptTooLong": ["max"],
+    "errInpaintInvalidResolution": [],
     "viewerSourceInfoLabel": [],
     "viewerSourceInfoLoadFailed": [],
     "viewerActionShowSourceInfo": [],
     "viewerActionHideSourceInfo": [],
     "viewerDerivationOpImageCrop": [],
     "viewerDerivationOpImageAnnotate": [],
+    "viewerDerivationOpImageInpaint": [],
     "viewerDerivationSectionOperation": [],
     "viewerDerivationSectionParams": [],
     "viewerDerivationSectionAnnotateParams": [],
     "viewerDerivationSectionGenericParams": [],
+    "viewerDerivationSectionInpaintPrompt": [],
+    "viewerDerivationSectionInpaintParams": [],
+    "viewerDerivationParamModel": [],
+    "viewerDerivationParamInpaintRegion": [],
+    "viewerDerivationParamMaskCoverage": [],
     "viewerDerivationParamRegion": [],
     "viewerDerivationParamOutputSize": [],
     "viewerDerivationParamAnnotationCount": [],
@@ -11269,10 +11546,13 @@ const catalog = createCatalog<Messages>({
     "libraryUsageConfirmDetachDerivation": [],
     "canvasMenuCrop": [],
     "canvasMenuAnnotate": [],
+    "canvasMenuInpaint": [],
     "canvasCropCreated": ["name"],
     "canvasCropReloadFailed": ["name", "reason"],
     "canvasAnnotateCreated": ["name"],
     "canvasAnnotateReloadFailed": ["name", "reason"],
+    "canvasInpaintCreated": ["name"],
+    "canvasInpaintReloadFailed": ["name", "reason"],
     "errCanvasGroupNotFound": [],
     "errInvalidCanvasGroupColor": [],
     "errCanvasNodeAlreadyGrouped": [],
@@ -12847,21 +13127,58 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateDiscardDescription": "You have unsaved annotations on this image. Closing now will discard them.",
       "imageEditorAnnotateDiscardKeep": "Keep Editing",
       "imageEditorAnnotateDiscardConfirm": "Discard and Close",
+      "imageEditorInpaintTitle": "Image Inpaint",
+      "imageEditorInpaintToolGroupAria": "Inpaint brush tools",
+      "imageEditorInpaintToolBrush": "Brush",
+      "imageEditorInpaintToolEraser": "Eraser",
+      "imageEditorInpaintBrushSizeAria": "Brush size",
+      "imageEditorInpaintUndo": "Undo stroke",
+      "imageEditorInpaintRedo": "Redo stroke",
+      "imageEditorInpaintClear": "Clear",
+      "imageEditorInpaintOverlayAria": "Inpaint mask canvas",
+      "imageEditorInpaintPromptPlaceholder": "Describe what to change in the painted area...",
+      "imageEditorInpaintPromptAria": "Edit prompt",
+      "imageEditorInpaintModelAria": "Inpaint model",
+      "imageEditorInpaintConfirm": "Start Inpaint",
+      "imageEditorInpaintGenerating": "Inpainting...",
+      "imageEditorInpaintCommitting": "Saving...",
+      "imageEditorInpaintCancelActive": "Cancel Inpaint",
+      "imageEditorInpaintNoModels": "No enabled MiniMax-H3-Image model found. Configure and enable a compatible provider model to start inpainting",
+      "imageEditorInpaintProtectedMode": "Provider configuration is in read-only protected mode. Inpainting is temporarily unavailable",
+      "imageEditorInpaintModelsLoadFailed": "Failed to load available inpaint models",
+      "imageEditorInpaintManageProviders": "Manage Providers",
+      "imageEditorInpaintErrorInvalidDimensions": "Image dimensions must be valid positive integers",
+      "imageEditorInpaintErrorExceedsSide": "Image exceeds the maximum dimension limit",
+      "imageEditorInpaintErrorExceedsPixels": "Image exceeds the maximum pixel limit",
+      "imageEditorInpaintErrorEncodeFailed": "Failed to encode inpaint image",
+      "imageEditorInpaintErrorDecodeFailed": "Failed to decode generated image",
+      "imageEditorInpaintGenerateFailed": "Image inpainting failed",
+      "imageEditorInpaintCommitFailed": "Failed to save inpainted image",
       "nodeCropName": "{name} Crop",
       "nodeAnnotateName": "{name} Annotate",
+      "nodeInpaintName": "{name} Inpaint",
       "errUnsupportedDerivationOperation": "Unsupported image editing operation",
       "errInvalidDerivationParams": "Invalid image editing parameters",
       "errDerivationOutputFormatMismatch": "Output image format does not match the source image contract",
+      "errInpaintModelUnsupported": "Selected model does not support image inpainting",
+      "errInpaintPromptTooLong": "Edit prompt exceeds the {max}-character limit",
+      "errInpaintInvalidResolution": "Unsupported image inpainting resolution",
       "viewerSourceInfoLabel": "Source Info",
       "viewerSourceInfoLoadFailed": "Failed to load source info",
       "viewerActionShowSourceInfo": "Show Source Info",
       "viewerActionHideSourceInfo": "Hide Source Info",
       "viewerDerivationOpImageCrop": "Image Crop",
       "viewerDerivationOpImageAnnotate": "Image Annotate",
+      "viewerDerivationOpImageInpaint": "Image Inpaint",
       "viewerDerivationSectionOperation": "Operation",
       "viewerDerivationSectionParams": "Crop Parameters",
       "viewerDerivationSectionAnnotateParams": "Annotation Parameters",
       "viewerDerivationSectionGenericParams": "Processing Parameters",
+      "viewerDerivationSectionInpaintPrompt": "Edit Prompt",
+      "viewerDerivationSectionInpaintParams": "Inpaint Parameters",
+      "viewerDerivationParamModel": "Model",
+      "viewerDerivationParamInpaintRegion": "Inpaint Region",
+      "viewerDerivationParamMaskCoverage": "Mask Coverage",
       "viewerDerivationParamRegion": "Crop Region",
       "viewerDerivationParamOutputSize": "Output Size",
       "viewerDerivationParamAnnotationCount": "Annotations",
@@ -12888,10 +13205,13 @@ const catalog = createCatalog<Messages>({
       "libraryUsageConfirmDetachDerivation": "Detach source links and delete",
       "canvasMenuCrop": "Crop",
       "canvasMenuAnnotate": "Annotate",
+      "canvasMenuInpaint": "Inpaint",
       "canvasCropCreated": "Created cropped node \"{name}\"",
       "canvasCropReloadFailed": "Created cropped node \"{name}\", but canvas refresh failed: {reason}",
       "canvasAnnotateCreated": "Created annotated node \"{name}\"",
       "canvasAnnotateReloadFailed": "Created annotated node \"{name}\", but canvas refresh failed: {reason}",
+      "canvasInpaintCreated": "Created inpainted node \"{name}\"",
+      "canvasInpaintReloadFailed": "Created inpainted node \"{name}\", but canvas refresh failed: {reason}",
       "errCanvasGroupNotFound": "Canvas group not found",
       "errInvalidCanvasGroupColor": "Unsupported canvas group color",
       "errCanvasNodeAlreadyGrouped": "Only ungrouped nodes can be added to a group",
@@ -14465,21 +14785,58 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateDiscardDescription": "当前图片上有尚未保存的批注，关闭后这些批注将被丢弃",
       "imageEditorAnnotateDiscardKeep": "继续编辑",
       "imageEditorAnnotateDiscardConfirm": "放弃并关闭",
+      "imageEditorInpaintTitle": "局部重绘",
+      "imageEditorInpaintToolGroupAria": "重绘选区工具",
+      "imageEditorInpaintToolBrush": "画笔",
+      "imageEditorInpaintToolEraser": "橡皮擦",
+      "imageEditorInpaintBrushSizeAria": "笔刷大小",
+      "imageEditorInpaintUndo": "撤销笔画",
+      "imageEditorInpaintRedo": "重做笔画",
+      "imageEditorInpaintClear": "清空选区",
+      "imageEditorInpaintOverlayAria": "局部重绘蒙版画布",
+      "imageEditorInpaintPromptPlaceholder": "描述希望修改涂抹区域的内容...",
+      "imageEditorInpaintPromptAria": "修改提示词",
+      "imageEditorInpaintModelAria": "重绘模型",
+      "imageEditorInpaintConfirm": "开始重绘",
+      "imageEditorInpaintGenerating": "重绘中...",
+      "imageEditorInpaintCommitting": "正在保存...",
+      "imageEditorInpaintCancelActive": "取消重绘",
+      "imageEditorInpaintNoModels": "未找到已启用的 MiniMax-H3-Image 模型，请配置并启用兼容供应商模型后再试",
+      "imageEditorInpaintProtectedMode": "供应商配置当前处于只读保护态，暂时无法发起局部重绘",
+      "imageEditorInpaintModelsLoadFailed": "加载可用局部重绘模型失败",
+      "imageEditorInpaintManageProviders": "管理供应商",
+      "imageEditorInpaintErrorInvalidDimensions": "图片尺寸必须是有效的正整数",
+      "imageEditorInpaintErrorExceedsSide": "图片超出单边尺寸上限",
+      "imageEditorInpaintErrorExceedsPixels": "图片超出总像素上限",
+      "imageEditorInpaintErrorEncodeFailed": "局部重绘图片编码失败",
+      "imageEditorInpaintErrorDecodeFailed": "解析重绘结果图片失败",
+      "imageEditorInpaintGenerateFailed": "局部重绘生成失败",
+      "imageEditorInpaintCommitFailed": "保存局部重绘图片失败",
       "nodeCropName": "{name} 裁剪",
       "nodeAnnotateName": "{name} 批注",
+      "nodeInpaintName": "{name} 局部重绘",
       "errUnsupportedDerivationOperation": "不支持的图片处理操作",
       "errInvalidDerivationParams": "图片处理参数无效",
       "errDerivationOutputFormatMismatch": "输出图片格式与原图要求不匹配",
+      "errInpaintModelUnsupported": "所选模型不支持局部重绘",
+      "errInpaintPromptTooLong": "修改提示词超过 {max} 个字符上限",
+      "errInpaintInvalidResolution": "不支持的局部重绘分辨率档位",
       "viewerSourceInfoLabel": "来源信息",
       "viewerSourceInfoLoadFailed": "来源信息读取失败",
       "viewerActionShowSourceInfo": "显示来源信息",
       "viewerActionHideSourceInfo": "隐藏来源信息",
       "viewerDerivationOpImageCrop": "图片裁剪",
       "viewerDerivationOpImageAnnotate": "图片批注",
+      "viewerDerivationOpImageInpaint": "局部重绘",
       "viewerDerivationSectionOperation": "处理方式",
       "viewerDerivationSectionParams": "裁剪参数",
       "viewerDerivationSectionAnnotateParams": "批注参数",
       "viewerDerivationSectionGenericParams": "处理参数",
+      "viewerDerivationSectionInpaintPrompt": "修改提示词",
+      "viewerDerivationSectionInpaintParams": "重绘参数",
+      "viewerDerivationParamModel": "使用模型",
+      "viewerDerivationParamInpaintRegion": "重绘区域",
+      "viewerDerivationParamMaskCoverage": "涂抹占比",
       "viewerDerivationParamRegion": "裁剪区域",
       "viewerDerivationParamOutputSize": "输出尺寸",
       "viewerDerivationParamAnnotationCount": "批注数量",
@@ -14506,10 +14863,13 @@ const catalog = createCatalog<Messages>({
       "libraryUsageConfirmDetachDerivation": "解除历史来源引用并彻底删除",
       "canvasMenuCrop": "裁剪",
       "canvasMenuAnnotate": "批注",
+      "canvasMenuInpaint": "局部重绘",
       "canvasCropCreated": "已创建裁剪节点「{name}」",
       "canvasCropReloadFailed": "已创建裁剪节点「{name}」，但画布刷新失败：{reason}",
       "canvasAnnotateCreated": "已创建批注节点「{name}」",
       "canvasAnnotateReloadFailed": "已创建批注节点「{name}」，但画布刷新失败：{reason}",
+      "canvasInpaintCreated": "已创建局部重绘节点「{name}」",
+      "canvasInpaintReloadFailed": "已创建局部重绘节点「{name}」，但画布刷新失败：{reason}",
       "errCanvasGroupNotFound": "未找到该画布编组",
       "errInvalidCanvasGroupColor": "不支持的编组色标",
       "errCanvasNodeAlreadyGrouped": "仅无编组自由节点可加入编组",

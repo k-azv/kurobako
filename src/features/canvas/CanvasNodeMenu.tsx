@@ -1,0 +1,222 @@
+import type { ReactElement, ReactNode } from "react";
+import type { CanvasNode } from "@/api/client";
+import {
+  Copy,
+  Crop,
+  Download,
+  FileText,
+  Info,
+  Library,
+  Paintbrush,
+  Pencil,
+  PencilLine,
+  Upload,
+  type IconComponent,
+} from "@/components/ui/icons";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu";
+import { canEditDerivedImageSource } from "@/components/shared/workspaceContracts";
+import { activeMessages } from "@/lib/i18n";
+
+export type RenderNodeMenuItemsOptions = {
+  node: CanvasNode["node"];
+  selectedIDs: string[];
+  runAction: (handoffFocus: boolean, action: () => void) => void;
+  MediaIcon: IconComponent;
+  onEditText: (nodeID: string) => void;
+  onSaveLibrary: (nodeID: string) => void;
+  onPreview: (nodeID: string) => void;
+  onCrop: (nodeID: string) => void;
+  onAnnotate: (nodeID: string) => void;
+  onInpaint: (nodeID: string) => void;
+  onMetadata: (nodeID: string) => void;
+  taskLocked: boolean;
+  onReplace: (nodeID: string) => void;
+  onCopyNodes: (nodeIDs: string[]) => void;
+  onRename: (nodeID: string) => void;
+  onSavePrompt: (nodeID: string) => void;
+  onExport: (nodeID: string) => void;
+  exportBusy: boolean;
+};
+
+function copyNodeMenuItem(
+  selectedIDs: string[],
+  runAction: (handoffFocus: boolean, action: () => void) => void,
+  onCopyNodes: (nodeIDs: string[]) => void,
+): ReactElement {
+  return (
+    <MenuItem
+      testID="node-context-copy"
+      icon={<Copy size={15} />}
+      onClick={() => runAction(false, () => onCopyNodes(selectedIDs))}
+    >
+      {activeMessages().canvasMenuCopy()}
+    </MenuItem>
+  );
+}
+
+function renameMenuItem(
+  nodeID: string,
+  runAction: (handoffFocus: boolean, action: () => void) => void,
+  onRename: (nodeID: string) => void,
+): ReactElement {
+  return (
+    <MenuItem
+      testID="node-context-rename"
+      icon={<Pencil size={15} />}
+      onClick={() => runAction(true, () => onRename(nodeID))}
+    >
+      {activeMessages().sharedActionRename()}
+    </MenuItem>
+  );
+}
+
+export function renderNodeMenuItems({
+  node,
+  selectedIDs,
+  runAction,
+  onEditText,
+  onSaveLibrary,
+  MediaIcon,
+  onPreview,
+  onCrop,
+  onAnnotate,
+  onInpaint,
+  onMetadata,
+  taskLocked,
+  onReplace,
+  onCopyNodes,
+  onRename,
+  onSavePrompt,
+  onExport,
+  exportBusy,
+}: RenderNodeMenuItemsOptions): ReactNode {
+  const messages = activeMessages();
+  if (node.type === "text") {
+    return (
+      <>
+        <MenuItem
+          testID="node-context-edit"
+          icon={<Pencil size={15} />}
+          onClick={() => runAction(true, () => onEditText(node.id))}
+        >
+          {messages.canvasMenuEditText()}
+        </MenuItem>
+        {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
+        {renameMenuItem(node.id, runAction, onRename)}
+        <MenuSeparator />
+        <MenuItem
+          testID="node-context-save-library"
+          icon={<Library size={15} />}
+          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
+        >
+          {messages.canvasMenuSaveToLibrary()}
+        </MenuItem>
+      </>
+    );
+  }
+  if (node.media) {
+    const canEditImage = canEditDerivedImageSource({
+      kind: node.type,
+      nodeID: node.id,
+      assetID: node.current_asset_id,
+      mediaURL: node.media.media_url,
+    });
+    const hasMetadata = Boolean(node.media.has_metadata);
+    const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
+    return (
+      <>
+        <MenuItem
+          testID="node-context-preview"
+          icon={<MediaIcon size={15} />}
+          onClick={() => runAction(true, () => onPreview(node.id))}
+        >
+          {messages.canvasMenuPreview()}
+        </MenuItem>
+        {canEditImage ? (
+          <>
+            <MenuItem
+              testID="node-context-crop"
+              icon={<Crop size={15} />}
+              onClick={() => runAction(true, () => onCrop(node.id))}
+            >
+              {messages.canvasMenuCrop()}
+            </MenuItem>
+            <MenuItem
+              testID="node-context-annotate"
+              icon={<PencilLine size={15} />}
+              onClick={() => runAction(true, () => onAnnotate(node.id))}
+            >
+              {messages.canvasMenuAnnotate()}
+            </MenuItem>
+            <MenuItem
+              testID="node-context-inpaint"
+              icon={<Paintbrush size={15} />}
+              onClick={() => runAction(true, () => onInpaint(node.id))}
+            >
+              {messages.canvasMenuInpaint()}
+            </MenuItem>
+          </>
+        ) : null}
+        {hasMetadata || hasSourceInfo ? (
+          <MenuItem
+            testID="node-context-metadata"
+            icon={<Info size={15} />}
+            onClick={() => runAction(true, () => onMetadata(node.id))}
+          >
+            {hasMetadata ? messages.canvasMenuGenerationInfo() : messages.viewerSourceInfoLabel()}
+          </MenuItem>
+        ) : null}
+        <MenuSeparator />
+        {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
+        {renameMenuItem(node.id, runAction, onRename)}
+        <MenuItem
+          testID="node-context-replace"
+          icon={<Upload size={15} />}
+          disabled={taskLocked}
+          onClick={() => runAction(true, () => onReplace(node.id))}
+        >
+          {messages.canvasMenuReplaceLocalMedia()}
+        </MenuItem>
+        <MenuSeparator />
+        {hasMetadata ? (
+          <MenuItem
+            testID="node-context-save-prompt"
+            icon={<FileText size={15} />}
+            onClick={() => runAction(true, () => onSavePrompt(node.id))}
+          >
+            {messages.canvasMenuSavePrompt()}
+          </MenuItem>
+        ) : null}
+        <MenuItem
+          testID="node-context-save-library"
+          icon={<Library size={15} />}
+          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
+        >
+          {messages.canvasMenuSaveToLibrary()}
+        </MenuItem>
+        <MenuItem
+          testID="node-context-export"
+          icon={<Download size={15} />}
+          disabled={exportBusy}
+          onClick={() => runAction(true, () => onExport(node.id))}
+        >
+          {exportBusy ? messages.canvasMenuExporting() : messages.canvasMenuExport()}
+        </MenuItem>
+      </>
+    );
+  }
+  return (
+    <>
+      <MenuItem
+        testID="node-context-import"
+        icon={<Upload size={15} />}
+        disabled={taskLocked}
+        onClick={() => runAction(true, () => onReplace(node.id))}
+      >
+        {messages.canvasImportLocalMedia()}
+      </MenuItem>
+      {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
+      {renameMenuItem(node.id, runAction, onRename)}
+    </>
+  );
+}

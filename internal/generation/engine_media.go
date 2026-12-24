@@ -811,7 +811,36 @@ func (engine *taskEngine) fetchDirectURL(
 	conn Connection,
 	direct *PersistedDirectOutput,
 ) (*ArtifactStream, error) {
-	targetURL := strings.TrimSpace(direct.URL)
+	if conn.Client == nil {
+		conn.Client = engine.service.requestHTTPClient
+	}
+	return fetchDirectURLStream(
+		ctx,
+		conn,
+		directURLTarget{
+			url:              direct.URL,
+			fallbackName:     direct.Name,
+			fallbackMIME:     direct.MIMEType,
+			allowedAuthHosts: direct.AllowedAuthHosts,
+		},
+		engine.nowMs(),
+	)
+}
+
+type directURLTarget struct {
+	url              string
+	fallbackName     string
+	fallbackMIME     string
+	allowedAuthHosts []string
+}
+
+func fetchDirectURLStream(
+	ctx context.Context,
+	conn Connection,
+	target directURLTarget,
+	nowMs int64,
+) (*ArtifactStream, error) {
+	targetURL := strings.TrimSpace(target.url)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return nil, &TaskError{Code: "download_url_invalid", Retryable: false}
@@ -820,13 +849,13 @@ func (engine *taskEngine) fetchDirectURL(
 	if conn.APIKey != "" {
 		request.Header.Set("Authorization", "Bearer "+conn.APIKey)
 	}
-	baseClient := engine.service.requestHTTPClient
+	baseClient := conn.Client
 	if baseClient == nil {
 		baseClient = platform.NewHTTPClient(0)
 	}
 	client := platform.WrapCredentialScopedClient(baseClient, platform.CredentialScope{
 		BaseURL:      conn.BaseURL,
-		AllowedHosts: slices.Clone(direct.AllowedAuthHosts),
+		AllowedHosts: slices.Clone(target.allowedAuthHosts),
 	})
 	response, err := client.Do(request)
 	if err != nil {
@@ -840,7 +869,7 @@ func (engine *taskEngine) fetchDirectURL(
 		return nil, &TaskError{Code: code, Retryable: true}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		retryAfter := parseRetryAfterHeader(response.Header, engine.nowMs())
+		retryAfter := parseRetryAfterHeader(response.Header, nowMs)
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		_ = response.Body.Close()
 		switch response.StatusCode {
@@ -872,9 +901,9 @@ func (engine *taskEngine) fetchDirectURL(
 		mediaType = ""
 	}
 	if mediaType == "" {
-		mediaType = direct.MIMEType
+		mediaType = target.fallbackMIME
 	}
-	name := strings.TrimSpace(direct.Name)
+	name := strings.TrimSpace(target.fallbackName)
 	if name == "" {
 		if parsedURL, parseErr := url.Parse(targetURL); parseErr == nil {
 			baseName := path.Base(strings.TrimSpace(parsedURL.Path))

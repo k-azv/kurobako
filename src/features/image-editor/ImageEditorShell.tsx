@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEventHandler as ReactKeyboardEventHandler,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -65,9 +66,11 @@ export interface ImageEditorShellProps {
   sourceAlt?: string;
   resetViewportToken?: number;
   submitting?: boolean;
+  noticeBanner?: ReactNode;
   errorBanner?: string | null;
   onClose: () => void;
   onEscapeDismiss?: () => void;
+  onKeyDown?: ReactKeyboardEventHandler<HTMLDivElement>;
   onImageLoaded?: (size: { naturalWidth: number; naturalHeight: number }) => void;
   renderTopToolbar?: (context: ImageEditorToolbarContext) => ReactNode;
   renderStageOverlay?: (context: ImageEditorStageContext) => ReactNode;
@@ -95,8 +98,17 @@ interface ActivePan {
   readonly startIsFitted: boolean;
 }
 
+// 触发条件：焦点位于工具栏下拉、滑块或输入控件上按下 Space；
+// 移除后故障：window 捕获监听会拦截 Space 键并误切为画布平移模式，导致无法用空格操作按钮/下拉或输入空格；
+// 守卫测试：tests/imageInpaintIntegration.test.tsx
 const PAN_SPACE_BLOCKED_SELECTOR =
-  "button,input,textarea,select,a[href],[contenteditable='true'],[role='button'],[role='textbox']";
+  "button,input,textarea,select,a[href],[contenteditable='true'],[role='button'],[role='textbox'],[role='combobox'],[role='slider'],[aria-haspopup]";
+
+// 触发条件：点击工具栏中的模型选择器或笔刷滑块；
+// 移除后故障：handleToolbarClick 立即将焦点夺回舞台，导致下拉列表关闭及滑块失去键盘控制；
+// 守卫测试：tests/imageInpaintIntegration.test.tsx
+const TOOLBAR_KEEP_FOCUS_SELECTOR =
+  "[role='combobox'],[aria-haspopup],[role='slider'],input[type='range']";
 
 function isSpacePanBlockedTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(PAN_SPACE_BLOCKED_SELECTOR));
@@ -123,9 +135,11 @@ export function ImageEditorShell({
   sourceAlt,
   resetViewportToken = 0,
   submitting = false,
+  noticeBanner = null,
   errorBanner = null,
   onClose,
   onEscapeDismiss,
+  onKeyDown,
   onImageLoaded,
   renderTopToolbar,
   renderStageOverlay,
@@ -462,11 +476,8 @@ export function ImageEditorShell({
 
   const handleToolbarClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (
-        event.detail === 0 ||
-        isTextEntryTarget(event.target) ||
-        isTextEntryTarget(document.activeElement)
-      ) {
+      if (event.detail === 0 || isTextEntryTarget(event.target)) return;
+      if (event.target instanceof Element && event.target.closest(TOOLBAR_KEEP_FOCUS_SELECTOR)) {
         return;
       }
       focusStage();
@@ -576,6 +587,7 @@ export function ImageEditorShell({
         disableEscapeDismiss={submitting}
         onEscapeDismiss={onEscapeDismiss}
         initialFocus={stageRef}
+        onKeyDown={onKeyDown}
       >
         <header className="image-editor-header">
           <DialogTitle className="truncate text-[14px] font-semibold text-ink-primary">
@@ -670,6 +682,8 @@ export function ImageEditorShell({
             </>
           ) : null}
         </div>
+
+        {noticeBanner}
 
         {errorBanner ? (
           <div role="alert" className="image-editor-error-banner">

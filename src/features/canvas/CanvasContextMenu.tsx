@@ -12,19 +12,12 @@ import type { CanvasNode } from "@/api/client";
 import {
   ClipboardPaste,
   Copy,
-  Crop,
   Download,
-  FileText,
-  Info,
   Layers3,
-  Library,
-  Pencil,
-  PencilLine,
   Scan,
   Trash2,
   Unplug,
   Upload,
-  type IconComponent,
 } from "@/components/ui/icons";
 import {
   ContextMenu,
@@ -42,7 +35,6 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { collectDesignSheetItemsFromNodes } from "@/components/shared/designSheetDraft";
-import { canEditDerivedImageSource } from "@/components/shared/workspaceContracts";
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
@@ -57,6 +49,7 @@ import {
 import { canvasStore } from "./canvasStore";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { visibleCanvasCenter } from "./projectAssetPlacement";
+import { renderNodeMenuItems } from "./CanvasNodeMenu";
 
 export type SelectionMenuEdge = Pick<Edge, "id" | "source" | "target">;
 
@@ -695,6 +688,7 @@ export interface CanvasContextMenuProps {
   onPreview: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
+  onInpaint: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   onReplace: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
@@ -719,7 +713,8 @@ export interface CanvasContextMenuProps {
 
 export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement | null {
   const { menu, record, hasClipboardSnapshot = false, onClose, onAdd, onImportLocal } = props;
-  const { onFitView, onPreview, onCrop, onAnnotate, onMetadata, onReplace, onExport } = props;
+  const { onFitView, onPreview, onCrop, onAnnotate, onInpaint, onMetadata, onReplace, onExport } =
+    props;
   const { exportBusy = false, onSaveLibrary, onSavePrompt, onEditText, onRename } = props;
   const { onCopyNodes, onPasteAtPoint, onDeleteNodes, onDeleteSelection } = props;
   const { onExportSelection, onSaveDesignSheetSelection, onDisconnect } = props;
@@ -866,6 +861,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     onPreview,
     onCrop,
     onAnnotate,
+    onInpaint,
     onMetadata,
     taskLocked,
     onReplace,
@@ -944,203 +940,6 @@ function CanvasMenuSurface({
     >
       {children}
     </ContextMenu>
-  );
-}
-
-function copyNodeMenuItem(
-  selectedIDs: string[],
-  runAction: (handoffFocus: boolean, action: () => void) => void,
-  onCopyNodes: (nodeIDs: string[]) => void,
-): ReactElement {
-  return (
-    <MenuItem
-      testID="node-context-copy"
-      icon={<Copy size={15} />}
-      onClick={() => runAction(false, () => onCopyNodes(selectedIDs))}
-    >
-      {activeMessages().canvasMenuCopy()}
-    </MenuItem>
-  );
-}
-
-function renameMenuItem(
-  nodeID: string,
-  runAction: (handoffFocus: boolean, action: () => void) => void,
-  onRename: (nodeID: string) => void,
-): ReactElement {
-  return (
-    <MenuItem
-      testID="node-context-rename"
-      icon={<Pencil size={15} />}
-      onClick={() => runAction(true, () => onRename(nodeID))}
-    >
-      {activeMessages().sharedActionRename()}
-    </MenuItem>
-  );
-}
-
-type RenderNodeMenuItemsOptions = Pick<
-  CanvasContextMenuProps,
-  | "onEditText"
-  | "onSaveLibrary"
-  | "onPreview"
-  | "onCrop"
-  | "onAnnotate"
-  | "onMetadata"
-  | "onReplace"
-  | "onCopyNodes"
-  | "onRename"
-  | "onSavePrompt"
-  | "onExport"
-> & {
-  node: CanvasNode["node"];
-  selectedIDs: string[];
-  runAction: (handoffFocus: boolean, action: () => void) => void;
-  MediaIcon: IconComponent;
-  taskLocked: boolean;
-  exportBusy: boolean;
-};
-
-function renderNodeMenuItems({
-  node,
-  selectedIDs,
-  runAction,
-  onEditText,
-  onSaveLibrary,
-  MediaIcon,
-  onPreview,
-  onCrop,
-  onAnnotate,
-  onMetadata,
-  taskLocked,
-  onReplace,
-  onCopyNodes,
-  onRename,
-  onSavePrompt,
-  onExport,
-  exportBusy,
-}: RenderNodeMenuItemsOptions): ReactNode {
-  const messages = activeMessages();
-  if (node.type === "text") {
-    return (
-      <>
-        <MenuItem
-          testID="node-context-edit"
-          icon={<Pencil size={15} />}
-          onClick={() => runAction(true, () => onEditText(node.id))}
-        >
-          {messages.canvasMenuEditText()}
-        </MenuItem>
-        {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
-        {renameMenuItem(node.id, runAction, onRename)}
-        <MenuSeparator />
-        <MenuItem
-          testID="node-context-save-library"
-          icon={<Library size={15} />}
-          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
-        >
-          {messages.canvasMenuSaveToLibrary()}
-        </MenuItem>
-      </>
-    );
-  }
-  if (node.media) {
-    const canEditImage = canEditDerivedImageSource({
-      kind: node.type,
-      nodeID: node.id,
-      assetID: node.current_asset_id,
-      mediaURL: node.media.media_url,
-    });
-    const hasMetadata = Boolean(node.media.has_metadata);
-    const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
-    return (
-      <>
-        <MenuItem
-          testID="node-context-preview"
-          icon={<MediaIcon size={15} />}
-          onClick={() => runAction(true, () => onPreview(node.id))}
-        >
-          {messages.canvasMenuPreview()}
-        </MenuItem>
-        {canEditImage ? (
-          <>
-            <MenuItem
-              testID="node-context-crop"
-              icon={<Crop size={15} />}
-              onClick={() => runAction(true, () => onCrop(node.id))}
-            >
-              {messages.canvasMenuCrop()}
-            </MenuItem>
-            <MenuItem
-              testID="node-context-annotate"
-              icon={<PencilLine size={15} />}
-              onClick={() => runAction(true, () => onAnnotate(node.id))}
-            >
-              {messages.canvasMenuAnnotate()}
-            </MenuItem>
-          </>
-        ) : null}
-        {hasMetadata || hasSourceInfo ? (
-          <MenuItem
-            testID="node-context-metadata"
-            icon={<Info size={15} />}
-            onClick={() => runAction(true, () => onMetadata(node.id))}
-          >
-            {hasMetadata ? messages.canvasMenuGenerationInfo() : messages.viewerSourceInfoLabel()}
-          </MenuItem>
-        ) : null}
-        <MenuSeparator />
-        {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
-        {renameMenuItem(node.id, runAction, onRename)}
-        <MenuItem
-          testID="node-context-replace"
-          icon={<Upload size={15} />}
-          disabled={taskLocked}
-          onClick={() => runAction(true, () => onReplace(node.id))}
-        >
-          {messages.canvasMenuReplaceLocalMedia()}
-        </MenuItem>
-        <MenuSeparator />
-        {hasMetadata ? (
-          <MenuItem
-            testID="node-context-save-prompt"
-            icon={<FileText size={15} />}
-            onClick={() => runAction(true, () => onSavePrompt(node.id))}
-          >
-            {messages.canvasMenuSavePrompt()}
-          </MenuItem>
-        ) : null}
-        <MenuItem
-          testID="node-context-save-library"
-          icon={<Library size={15} />}
-          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
-        >
-          {messages.canvasMenuSaveToLibrary()}
-        </MenuItem>
-        <MenuItem
-          testID="node-context-export"
-          icon={<Download size={15} />}
-          disabled={exportBusy}
-          onClick={() => runAction(true, () => onExport(node.id))}
-        >
-          {exportBusy ? messages.canvasMenuExporting() : messages.canvasMenuExport()}
-        </MenuItem>
-      </>
-    );
-  }
-  return (
-    <>
-      <MenuItem
-        testID="node-context-import"
-        icon={<Upload size={15} />}
-        disabled={taskLocked}
-        onClick={() => runAction(true, () => onReplace(node.id))}
-      >
-        {messages.canvasImportLocalMedia()}
-      </MenuItem>
-      {copyNodeMenuItem(selectedIDs, runAction, onCopyNodes)}
-      {renameMenuItem(node.id, runAction, onRename)}
-    </>
   );
 }
 

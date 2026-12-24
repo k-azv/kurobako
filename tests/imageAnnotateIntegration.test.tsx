@@ -132,6 +132,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         "viewer-grid-toggle",
         "viewer-crop-button",
         "viewer-annotate-button",
+        "viewer-inpaint-button",
         "另存为",
       ]);
 
@@ -167,10 +168,25 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         "viewer-stage-export",
         "viewer-stage-crop",
         "viewer-stage-annotate",
+        "viewer-stage-inpaint",
       ]);
       await click(view.byTestID("viewer-stage-annotate"));
       expect(targets).toHaveLength(2);
       expect(targets[1]?.mode).toBe("annotate");
+      await act(async () => {
+        view.byTestID("media-viewer-stage").dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 40,
+            clientY: 40,
+          }),
+        );
+      });
+      await flushMicrotasks(2);
+      await click(view.byTestID("viewer-stage-inpaint"));
+      expect(targets).toHaveLength(3);
+      expect(targets[2]?.mode).toBe("inpaint");
       await view.unmount();
 
       for (const ineligible of [
@@ -181,6 +197,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       ]) {
         const otherView = await openViewer(ineligible, { onEditImage });
         expect(otherView.queryTestID("viewer-annotate-button")).toBeNull();
+        expect(otherView.queryTestID("viewer-inpaint-button")).toBeNull();
         expect(otherView.queryTestID("viewer-crop-button")).toBeNull();
         await act(async () => {
           otherView.byTestID("media-viewer-stage").dispatchEvent(
@@ -194,6 +211,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         });
         await flushMicrotasks(2);
         expect(otherView.queryTestID("viewer-stage-annotate")).toBeNull();
+        expect(otherView.queryTestID("viewer-stage-inpaint")).toBeNull();
         await otherView.unmount();
       }
     } finally {
@@ -260,6 +278,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       expect(view.queryTestID("viewer-grid-toggle")?.getAttribute("aria-pressed")).toBe("true");
       expect(view.queryTestID("viewer-crop-button")).toBeNull();
       expect(view.queryTestID("viewer-annotate-button")).toBeNull();
+      expect(view.queryTestID("viewer-inpaint-button")).toBeNull();
 
       // 展开抽屉同步 data-metadata-open，且标题与 760px 布局统一由 CSS 语义类驱动而非 max-[760px] 错位工具类
       await click(view.byTestID("viewer-metadata-toggle"));

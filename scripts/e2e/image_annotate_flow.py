@@ -1,4 +1,4 @@
-"""图片涂鸦与批注、查看器 6 圆钮双区锚定及多语言/窄视口布局 E2E 共享流程"""
+"""图片涂鸦与批注、查看器 7 圆钮双区锚定及多语言/窄视口布局 E2E 共享流程"""
 
 from __future__ import annotations
 
@@ -167,14 +167,14 @@ def _wait_viewer_settled(automation: Automation, label: str) -> None:
     )
 
 
-def assert_viewer_six_orbs_and_drawer(
+def assert_viewer_orbs_and_drawer(
     automation: Automation,
     label: str,
     *,
     open_drawer: bool = True,
     expected_orb_labels: list[str] | None = None,
 ) -> dict[str, Any]:
-    """断言单图查看器 6 枚右上角圆钮全部可见且互不重叠，展开信息抽屉后两区工具与标题零重叠且无截断"""
+    """断言单图查看器 7 枚右上角圆钮全部可见且互不重叠，展开信息抽屉后两区工具与标题零重叠且无截断"""
     dom.wait_selector(automation, "[data-testid=media-viewer]", f"{label} viewer", visible=True)
     _wait_viewer_settled(automation, f"{label} viewer initial")
 
@@ -229,14 +229,15 @@ def assert_viewer_six_orbs_and_drawer(
         f"{label} viewer orbs visible",
     )
     before = _measure_orbs()
-    assert len(before["toolButtons"]) == 4, (label, before["toolButtons"])
+    assert len(before["toolButtons"]) == 5, (label, before["toolButtons"])
     assert len(before["chromeButtons"]) == 2, (label, before["chromeButtons"])
     all_orbs = before["toolButtons"] + before["chromeButtons"]
     assert all(b["visible"] for b in all_orbs), (label, all_orbs)
-    assert [b["testid"] for b in before["toolButtons"][:3]] == [
+    assert [b["testid"] for b in before["toolButtons"][:4]] == [
         "viewer-grid-toggle",
         "viewer-crop-button",
         "viewer-annotate-button",
+        "viewer-inpaint-button",
     ], (label, before["toolButtons"])
     assert before["chromeButtons"][0]["testid"] == "viewer-metadata-toggle", (label, before["chromeButtons"])
     if expected_orb_labels is not None:
@@ -556,10 +557,10 @@ def run_image_annotate_flow(
     source_name: str,
     media_root: Path,
 ) -> None:
-    """验收查看器 6 圆钮与标题零重叠、双入口批注、多工具组合与中文多行文字、像素烧录、隐藏回显、来源信息及双向撤销重做"""
+    """验收查看器 7 圆钮与标题零重叠、双入口批注、多工具组合与中文多行文字、像素烧录、隐藏回显、来源信息及双向撤销重做"""
     ensure_focus(automation, rd)
 
-    # 1. 构造含 2 个有效生成版本且带生成信息的画布图片节点，验收 6 圆钮与信息抽屉标题零重叠/无截断
+    # 1. 构造含 2 个有效生成版本且带生成信息的画布图片节点，验收 7 圆钮与信息抽屉标题零重叠/无截断
     provider_id = providers.ensure_minimax_provider(automation, name="MiniMax 批注验收", models=("image-01",))
     v1_path = write_png(temp_path / "annotate-ver-1.png", 320, 240, (68, 92, 138))
     v2_path = write_png(temp_path / "annotate-ver-2.png", 320, 240, (132, 86, 98))
@@ -569,11 +570,19 @@ def run_image_annotate_flow(
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before versioned viewer")
     _open_node_viewer(automation, versioned_id)
-    assert_viewer_six_orbs_and_drawer(
+    assert_viewer_orbs_and_drawer(
         automation,
         "versioned image 1280x860",
         open_drawer=True,
-        expected_orb_labels=["网格视图", "裁剪", "批注", "另存为", "生成信息", "关闭"],
+        expected_orb_labels=[
+            "网格视图",
+            "裁剪",
+            "批注",
+            "局部重绘",
+            "另存为",
+            "生成信息",
+            "关闭",
+        ],
     )
     # 验证在展开抽屉态点击批注圆钮先关闭查看器再挂载批注编辑器（无弹窗套弹窗），空画布 Escape 静默退出
     rd.click_selector(automation, "[data-testid=viewer-annotate-button]")
@@ -938,7 +947,7 @@ def verify_image_annotate_i18n_and_viewer(
     *,
     label_suffix: str = "",
 ) -> None:
-    """在当前语言与视口（1280×860 或 860×560）下验收查看器 6 圆钮/标题与批注编辑器单行布局"""
+    """在当前语言与视口（1280×860 或 860×560）下验收查看器 7 圆钮/标题与批注编辑器单行布局"""
     scope = f"{tag}{label_suffix}"
     slug = scope.lower().replace(" ", "-")
     if dom.exists(automation, "[data-testid=node-configuration-dock]"):
@@ -966,14 +975,15 @@ def verify_image_annotate_i18n_and_viewer(
                 expected["viewer_grid_view"],
                 expected["canvas_menu_crop"],
                 expected["canvas_menu_annotate"],
+                expected["canvas_menu_inpaint"],
                 expected["viewer_save_as"],
                 expected["viewer_metadata_label"],
                 expected["shared_close"],
             ]
         )
-        result = assert_viewer_six_orbs_and_drawer(
+        result = assert_viewer_orbs_and_drawer(
             automation,
-            f"{scope} six orbs",
+            f"{scope} seven orbs",
             open_drawer=True,
             expected_orb_labels=expected_labels,
         )
@@ -982,7 +992,7 @@ def verify_image_annotate_i18n_and_viewer(
                 assert btn["label"].startswith("[") and btn["label"].endswith("]"), (scope, btn)
             assert result["drawer"]["aria"].startswith("[") and result["drawer"]["aria"].endswith("]"), (scope, result["drawer"])
         if tag != "zh-Hans":
-            assert_no_cjk(automation, f"{scope} six-orb viewer drawer")
+            assert_no_cjk(automation, f"{scope} seven-orb viewer drawer")
 
         # 从大查看器点击批注圆钮进入批注编辑器，校验多语言文案与顶/底栏单行布局
         dom.click(automation, "[data-testid=viewer-annotate-button]")

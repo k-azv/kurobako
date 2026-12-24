@@ -58,6 +58,7 @@ const baseProps = {
   onPreview: noop,
   onCrop: noop,
   onAnnotate: noop,
+  onInpaint: noop,
   onMetadata: noop,
   onReplace: noop,
   onExport: noop,
@@ -445,6 +446,7 @@ describe("canvas selection and context menus", () => {
   test("shows crop below preview for ready image nodes regardless of task lock and swaps metadata to source info for derived images", async () => {
     const croppedIDs: string[] = [];
     const annotatedIDs: string[] = [];
+    const inpaintedIDs: string[] = [];
     const metadataIDs: string[] = [];
     const makeReadyImage = (overrides: {
       type?: "image" | "video" | "audio";
@@ -475,11 +477,13 @@ describe("canvas selection and context menus", () => {
       record: makeReadyImage({ hasMetadata: true }),
       onCrop: (id) => croppedIDs.push(id),
       onAnnotate: (id) => annotatedIDs.push(id),
+      onInpaint: (id) => inpaintedIDs.push(id),
     });
     expect(menuSeq("node-context-menu")).toEqual([
       "node-context-preview",
       "node-context-crop",
       "node-context-annotate",
+      "node-context-inpaint",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -497,6 +501,8 @@ describe("canvas selection and context menus", () => {
     expect(aiView.byTestID("node-context-crop").hasAttribute("data-disabled")).toBe(false);
     expect(aiView.byTestID("node-context-annotate").textContent).toContain("批注");
     expect(aiView.byTestID("node-context-annotate").hasAttribute("data-disabled")).toBe(false);
+    expect(aiView.byTestID("node-context-inpaint").textContent).toContain("局部重绘");
+    expect(aiView.byTestID("node-context-inpaint").hasAttribute("data-disabled")).toBe(false);
     await click(aiView.byTestID("node-context-crop"));
     expect(croppedIDs).toEqual(["node-a"]);
     await aiView.unmount();
@@ -510,6 +516,15 @@ describe("canvas selection and context menus", () => {
     expect(annotatedIDs).toEqual(["node-a"]);
     await annotateClickView.unmount();
 
+    const inpaintClickView = await renderMenu({
+      menu: nodeMenu(true),
+      record: makeReadyImage({ hasMetadata: true }),
+      onInpaint: (id) => inpaintedIDs.push(id),
+    });
+    await click(inpaintClickView.byTestID("node-context-inpaint"));
+    expect(inpaintedIDs).toEqual(["node-a"]);
+    await inpaintClickView.unmount();
+
     const derivedView = await renderMenu({
       menu: nodeMenu(true),
       record: makeReadyImage({ hasMetadata: false, hasDerivation: true }),
@@ -519,6 +534,7 @@ describe("canvas selection and context menus", () => {
       "node-context-preview",
       "node-context-crop",
       "node-context-annotate",
+      "node-context-inpaint",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -548,6 +564,7 @@ describe("canvas selection and context menus", () => {
       });
       expect(ineligibleView.queryTestID("node-context-crop")).toBeNull();
       expect(ineligibleView.queryTestID("node-context-annotate")).toBeNull();
+      expect(ineligibleView.queryTestID("node-context-inpaint")).toBeNull();
       await ineligibleView.unmount();
     }
   });

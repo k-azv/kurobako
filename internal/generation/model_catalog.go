@@ -512,22 +512,26 @@ type ModelSummary struct {
 	BindingDisplayName string `json:"binding_display_name"`
 }
 
-func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]ModelSummary, error) {
+func (service *Service) collectEnabledModels(
+	filter func(resolvedProviderModel) bool,
+) (protectedMode bool, models []ModelSummary) {
+	if service == nil {
+		return false, []ModelSummary{}
+	}
 	service.mu.RLock()
 	if service.isReadOnlyProtectedLocked() {
 		service.mu.RUnlock()
-		return []ModelSummary{}, nil
+		return true, []ModelSummary{}
 	}
 	providers := make([]Provider, 0, len(service.providers))
 	for _, provider := range service.providers {
 		providers = append(providers, cloneProvider(*provider))
 	}
 	service.mu.RUnlock()
-	models := []ModelSummary{}
+	models = []ModelSummary{}
 	for _, provider := range providers {
 		for _, resolved := range service.resolvedModels(provider) {
-			if resolved.view.NodeKind != nodeKind || !resolved.view.Enabled ||
-				resolved.view.BindingStatus != BindingStatusResolved {
+			if !resolved.view.Enabled || resolved.view.BindingStatus != BindingStatusResolved || !filter(resolved) {
 				continue
 			}
 			displayName := resolved.view.DisplayName
@@ -544,6 +548,13 @@ func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]Mode
 			})
 		}
 	}
+	return false, models
+}
+
+func (service *Service) ListModels(_ context.Context, nodeKind string) ([]ModelSummary, error) {
+	_, models := service.collectEnabledModels(func(resolved resolvedProviderModel) bool {
+		return resolved.view.NodeKind == nodeKind
+	})
 	return models, nil
 }
 
