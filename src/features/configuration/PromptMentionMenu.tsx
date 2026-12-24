@@ -224,7 +224,11 @@ function CanvasMentionRow({
   let secondaryLine: ReactElement | null = null;
   if (blocked) {
     secondaryLine = (
-      <span id={reasonID} className="truncate text-[11px] text-status-failed">
+      <span
+        id={reasonID}
+        title={blockedReason}
+        className="line-clamp-2 text-[11px] leading-[1.35] text-status-failed"
+      >
         {blockedReason}
       </span>
     );
@@ -439,7 +443,7 @@ export function PromptMentionMenu({
     <div
       ref={menuRef}
       id={id}
-      className="prompt-mention-menu fixed z-[110] flex max-h-[256px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-0.5 overflow-y-auto rounded-md border border-rim-focused bg-glass-menu p-1.5 shadow-floating-composer"
+      className="prompt-mention-menu fixed z-[110] flex max-h-[256px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-0.5 overflow-y-auto rounded-md border border-rim-focused bg-panel p-1.5 shadow-floating-composer"
       style={{ left: coords.left, top: coords.top, maxHeight: coords.maxHeight }}
       role="listbox"
       aria-label={messages.panelMentionMenuAriaLabel()}

@@ -207,6 +207,9 @@ describe("NodeConfiguration @ canvas node search, draft pause, and revision guar
     expect(items[3]?.getAttribute("aria-disabled")).toBe("true");
     expect(items[3]?.dataset.blocked).toBe("true");
     expect(items[3]?.textContent).toContain("当前输入模式不接受该媒体类型");
+    expect(
+      items[3]?.querySelector('span[title="当前输入模式不接受该媒体类型"]'),
+    ).not.toBeNull();
 
     // 键盘上下循环跳过阻断项
     await pressKey(dom, "ArrowDown");
