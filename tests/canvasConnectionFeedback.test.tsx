@@ -629,11 +629,11 @@ describe("canvas connection feedback integration", () => {
     expect(renderedEdgeIDs()).toEqual([]);
     await selectMembers("node-b", "node-c");
     const pointerId = await beginAggregateDrag(duplicate.view, { x: 300, y: 180 });
-    await moveAggregateDrag(pointerId, magneticPoint("node-d"));
+    await moveAggregateDrag(pointerId, cardPoint("node-d"));
     expect(
       duplicate.view.queryTestID("canvas-aggregate-pill")?.getAttribute("data-snap"),
     ).toBeNull();
-    await releaseAggregateDrag(pointerId, magneticPoint("node-d"));
+    await releaseAggregateDrag(pointerId, cardPoint("node-d"));
     await flushMicrotasks(3);
     expect(renderedEdgeIDs()).toEqual([]);
     expect(

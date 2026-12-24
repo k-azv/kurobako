@@ -43,7 +43,7 @@ interface OpenSingleWireCreateInput {
   readonly dragToken: number;
 }
 
-interface OpenAggregateWireCreateInput {
+export interface OpenAggregateWireCreateInput {
   readonly sourceNodeIDs: readonly string[];
   readonly originOffset: WireCreatePoint;
   readonly root: HTMLElement;

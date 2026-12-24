@@ -17,6 +17,7 @@ import { canvasStore, type DragSession } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
 import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
+import type { OpenAggregateWireCreateInput } from "./useWireCreateNode";
 
 const DRAG_THRESHOLD_PX = 5;
 const FRAME_PADDING_X = 20;
@@ -55,6 +56,7 @@ interface MultiSelectionFrameProps {
   clearSelection: () => void;
   aggregateDragRef: RefObject<boolean>;
   aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
+  onOpenWireCreate?: (input: OpenAggregateWireCreateInput) => boolean;
 }
 
 function frameRect(selected: readonly CanvasFlowNode[]): FrameRect | null {
@@ -269,6 +271,7 @@ export const MultiSelectionFrame = memo(function MultiSelectionFrame(
         toolMode={props.toolMode}
         activeRef={props.aggregateDragRef}
         commit={props.aggregateCommit}
+        onOpenWireCreate={props.onOpenWireCreate}
       />
     </>
   );

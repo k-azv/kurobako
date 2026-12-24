@@ -93,7 +93,7 @@ import { VideoNode } from "./nodes/VideoNode";
 import type { FlowInstance } from "./projectAssetPlacement";
 import { TextEditor, type TextEditorHandle } from "./TextEditor";
 import { VersionDragGhost, type VersionDragGhostState } from "./VersionDragGhost";
-import type { WireCreateSession } from "./useWireCreateNode";
+import type { OpenAggregateWireCreateInput, WireCreateSession } from "./useWireCreateNode";
 import { WireCreateFrozenPreview, WireCreateMenu } from "./WireCreateOverlay";
 import type { CanvasPlaybackArbitrator } from "./usePlaybackLifecycle";
 import type { CanvasConnectionVisibilityFocusContext } from "./useCanvasConnectionVisibility";
@@ -327,6 +327,7 @@ export interface CanvasSurfaceProps
   aggregateDragRef: RefObject<boolean>;
   aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
   wireCreateSession: WireCreateSession | null;
+  onOpenWireCreateFromAggregate: (input: OpenAggregateWireCreateInput) => boolean;
   onSelectWireCreateKind: (kind: NodeKind) => void;
   onCancelWireCreate: () => void;
   onOnboardingNodeCreated: (nodeID: string) => void;
@@ -649,6 +650,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         clearSelection={input.clearSelection}
         aggregateDragRef={input.aggregateDragRef}
         aggregateCommit={input.aggregateCommit}
+        onOpenWireCreate={input.onOpenWireCreateFromAggregate}
       />
       {input.wireCreateSession ? (
         <WireCreateFrozenPreview session={input.wireCreateSession} />

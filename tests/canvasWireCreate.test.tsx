@@ -5,6 +5,7 @@ import { canvasStore } from "@/features/canvas/canvasStore";
 import { resolveNodeDisplaySize } from "@/features/canvas/nodeGeometry";
 import { setLocaleForTest } from "@/lib/i18n";
 import {
+  beginAggregateDrag,
   beginNodeDrag,
   cardElement,
   chooseVisibility,
@@ -19,9 +20,12 @@ import {
   handlePoint,
   mockReducedMotion,
   mountFeedbackWorkspace,
+  moveAggregateDrag,
   prepareCanvasFeedbackTestEnvironment,
+  releaseAggregateDrag,
   releaseNodeDrag,
   renderedEdgeIDs,
+  selectMembers,
   selectedNodeIDs,
   switchTool,
 } from "./helpers/canvasConnectionFeedback";
@@ -213,6 +217,19 @@ async function waitForCreatedNodeEdge(nodeID: string, edgeID: string): Promise<v
   );
   await flushResizeObservers();
   await waitFor(() => Boolean(edgeElement(edgeID)), `revealed edge ${edgeID}`);
+}
+
+async function openAggregateWireCreateMenu(view: Awaited<ReturnType<typeof mountWireCreateWorkspace>>["view"], at = BLANK_DROP) {
+  const port = view.byTestID("canvas-aggregate-port");
+  const rect = port.getBoundingClientRect();
+  const start = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  const pointerID = await beginAggregateDrag(view, start);
+  await moveAggregateDrag(pointerID, at);
+  await releaseAggregateDrag(pointerID, at);
+  await waitFor(
+    () => Boolean(document.querySelector('[data-testid="wire-create-menu"]')),
+    "aggregate wire create menu open",
+  );
 }
 
 describe("single-node wire create menu and feedback", () => {
@@ -470,6 +487,194 @@ describe("single-node wire create menu and feedback", () => {
     const enMenu = view.byTestID("wire-create-menu");
     expect(enMenu.textContent).toContain("Create & Connect");
     expect(enMenu.textContent).not.toMatch(CJK);
+    await view.unmount();
+  });
+});
+
+describe("aggregate output port wire create menu and feedback", () => {
+  test("ignores <= 5px taps, preserves spatial row-clustering order, aligns left port, keeps camera static, and echoes all edges in hidden mode", async () => {
+    const clock = installFakeClock(150);
+    const { view, createdRequests, backend } = await mountWireCreateWorkspace();
+    await chooseVisibility(view, "hidden");
+    await waitFor(() => renderedEdgeIDs().length === 0, "hidden edges");
+
+    // 刻意按非空间序选择：期望提交仍按行聚类从上到下、从左到右排列为 node-a, node-b, node-c
+    await selectMembers("node-c", "node-b", "node-a");
+    const portRect = view.byTestID("canvas-aggregate-port").getBoundingClientRect();
+    const start = { x: portRect.left + portRect.width / 2, y: portRect.top + portRect.height / 2 };
+    const tapID = await beginAggregateDrag(view, start);
+    await moveAggregateDrag(tapID, { x: start.x + 3, y: start.y + 4 });
+    await releaseAggregateDrag(tapID, { x: start.x + 3, y: start.y + 4 });
+    expect(view.queryTestID("wire-create-menu")).toBeNull();
+    expect(selectedNodeIDs()).toEqual(["node-a", "node-b", "node-c"]);
+    expect(createdRequests.length).toBe(0);
+
+    await openAggregateWireCreateMenu(view, BLANK_DROP);
+    const preview = view.byTestID("wire-create-preview");
+    expect(preview.dataset.mode).toBe("aggregate");
+    expect(view.byTestID("wire-create-preview-pill").textContent?.trim()).toBe("3");
+    expect(edgeClasses("node-a->node-b")).toContain("is-connection-feedback");
+    expect(edgeClasses("node-c->node-d")).toContain("is-connection-feedback");
+
+    await click(view.byTestID("wire-create-audio"));
+    await waitFor(() => createdRequests.length === 1, "aggregate create request sent");
+    expect(createdRequests[0]).toEqual({
+      projectID: feedbackProject.id,
+      kind: "audio",
+      x: BLANK_DROP.x + 100,
+      y: BLANK_DROP.y + 100 - resolveNodeDisplaySize({ kind: "audio" }).height / 2,
+      sourceIDs: ["node-a", "node-b", "node-c"],
+    });
+    expect(view.queryTestID("wire-create-menu")).toBeNull();
+    expect(view.queryTestID("wire-create-preview")).toBeNull();
+
+    await waitForCreatedNodeEdge("wired-1", "node-a->wired-1");
+    await waitForCreatedNodeEdge("wired-1", "node-b->wired-1");
+    await waitForCreatedNodeEdge("wired-1", "node-c->wired-1");
+    expect(selectedNodeIDs()).toEqual(["wired-1"]);
+    expect(view.queryTestID("canvas-aggregate-port")).toBeNull();
+    expect(view.queryTestID("node-configuration-dock")).toBeNull();
+    await waitFor(
+      () => document.activeElement === cardElement("wired-1"),
+      "focus handed to created node card",
+    );
+    for (const edgeID of ["node-a->wired-1", "node-b->wired-1", "node-c->wired-1"]) {
+      expect(edgeClasses(edgeID)).toContain("is-connection-feedback");
+      expect(edgeClasses(edgeID)).toContain("is-recently-created");
+    }
+    expect(edgeElement("node-c->node-d")).toBeNull();
+
+    await clock.advance(1200);
+    for (const edgeID of ["node-a->wired-1", "node-b->wired-1", "node-c->wired-1"]) {
+      expect(edgeClasses(edgeID)).toContain("is-recently-created-fading");
+    }
+    await clock.advance(150);
+    expect(renderedEdgeIDs()).toEqual([]);
+    expect(backend.calls.some((call) => call.method === "Projects.UpdateViewport")).toBe(false);
+    await view.unmount();
+  });
+
+  test("Escape returns focus to canvas container and outside click preserves multi-selection with zero writes", async () => {
+    const { view, createdRequests } = await mountWireCreateWorkspace();
+    await chooseVisibility(view, "hidden");
+    await selectMembers("node-a", "node-c");
+
+    await openAggregateWireCreateMenu(view, BLANK_DROP);
+    await waitFor(
+      () => document.activeElement === view.byTestID("wire-create-text"),
+      "initial focus on first menu item",
+    );
+    await pressKey(view.byTestID("wire-create-text"), "Escape");
+    await waitFor(() => !view.queryTestID("wire-create-menu"), "menu closed on Escape");
+    expect(view.queryTestID("wire-create-preview")).toBeNull();
+    expect(renderedEdgeIDs()).toEqual([]);
+    expect(selectedNodeIDs()).toEqual(["node-a", "node-c"]);
+    await waitFor(
+      () => document.activeElement === document.querySelector(".ticket-canvas"),
+      "focus returned to canvas container",
+    );
+
+    await openAggregateWireCreateMenu(view, BLANK_DROP);
+    const pane = document.querySelector<HTMLElement>(".react-flow__pane")!;
+    await dispatchPointer(pane, "pointerdown", { button: 0, clientX: 50, clientY: 50 });
+    await dispatchMouse(pane, "mousedown", { x: 50, y: 50 });
+    await dispatchMouse(pane, "click", { x: 50, y: 50 });
+    await waitFor(() => !view.queryTestID("wire-create-menu"), "closed on outside press");
+    expect(view.queryTestID("wire-create-preview")).toBeNull();
+    expect(renderedEdgeIDs()).toEqual([]);
+    expect(selectedNodeIDs()).toEqual(["node-a", "node-c"]);
+    expect(createdRequests.length).toBe(0);
+    await view.unmount();
+  });
+
+  test("shrinking a dual-source aggregate to one live source unmounts the frame while keeping menu, preview pill, activeDrag, and submits the survivor", async () => {
+    const { view, createdRequests, deleteNodeExternally } = await mountWireCreateWorkspace();
+    await chooseVisibility(view, "hidden");
+    await selectMembers("node-a", "node-c");
+
+    await openAggregateWireCreateMenu(view, BLANK_DROP);
+    expect(view.byTestID("wire-create-preview-pill").textContent?.trim()).toBe("2");
+    expect(edgeClasses("node-a->node-b")).toContain("is-connection-feedback");
+    expect(edgeClasses("node-c->node-d")).toContain("is-connection-feedback");
+
+    await deleteNodeExternally("node-c");
+    await waitFor(
+      () => view.queryTestID("canvas-aggregate-port") === null,
+      "aggregate port unmounted after shrinking to single selection",
+    );
+    expect(view.queryTestID("canvas-multi-selection")).toBeNull();
+    expect(view.queryTestID("wire-create-menu")).not.toBeNull();
+    expect(view.byTestID("wire-create-preview-pill").textContent?.trim()).toBe("1");
+    expect(edgeClasses("node-a->node-b")).toContain("is-connection-feedback");
+
+    await click(view.byTestID("wire-create-image"));
+    await waitFor(() => createdRequests.length === 1, "survivor create request sent");
+    expect(createdRequests[0]?.sourceIDs).toEqual(["node-a"]);
+    await waitForCreatedNodeEdge("wired-1", "node-a->wired-1");
+    expect(edgeClasses("node-a->wired-1")).toContain("is-recently-created");
+    expect(selectedNodeIDs()).toEqual(["wired-1"]);
+    await view.unmount();
+  });
+
+  test("write failure keeps multi-selection with error bar, and undo/redo steps created node and all incoming edges atomically", async () => {
+    let failCreate = true;
+    const { view, createdRequests } = await mountWireCreateWorkspace({
+      createError: () =>
+        failCreate ? new Error('kurobako_err:{"code":"source_node_not_found"}') : null,
+    });
+    await selectMembers("node-a", "node-b", "node-c");
+
+    await openAggregateWireCreateMenu(view, BLANK_DROP);
+    await click(view.byTestID("wire-create-video"));
+    await waitFor(() => Boolean(view.queryTestID("canvas-error")), "aggregate write failure");
+    expect(view.byTestID("canvas-error").textContent).toContain("来源节点不存在");
+    expect(selectedNodeIDs()).toEqual(["node-a", "node-b", "node-c"]);
+    expect(view.queryTestID("canvas-aggregate-port")).not.toBeNull();
+
+    failCreate = false;
+    await openAggregateWireCreateMenu(view, BLANK_DROP);
+    await click(view.byTestID("wire-create-video"));
+    await waitFor(() => createdRequests.length === 2, "second aggregate request sent");
+    await waitForCreatedNodeEdge("wired-1", "node-a->wired-1");
+    await waitFor(
+      () =>
+        ["node-a->wired-1", "node-b->wired-1", "node-c->wired-1"].every((id) =>
+          canvasStore.getState().edges.some((edge) => edge.id === id),
+        ),
+      "all three aggregate edges stored",
+    );
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    await waitFor(
+      () =>
+        !canvasStore.getState().records.some((record) => record.node.id === "wired-1") &&
+        !canvasStore.getState().edges.some((edge) => edge.target === "wired-1"),
+      "undo removed created node and all incoming edges",
+    );
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "z",
+          ctrlKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await waitFor(
+      () =>
+        canvasStore.getState().records.some((record) => record.node.id === "wired-1") &&
+        ["node-a->wired-1", "node-b->wired-1", "node-c->wired-1"].every((id) =>
+          canvasStore.getState().edges.some((edge) => edge.id === id),
+        ),
+      "redo restored created node and all incoming edges",
+    );
     await view.unmount();
   });
 });

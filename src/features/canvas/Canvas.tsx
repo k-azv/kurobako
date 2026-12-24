@@ -1193,6 +1193,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               aggregateDragRef={aggregateDragRef}
               aggregateCommit={commitAggregateReferences}
               wireCreateSession={wireCreate.session}
+              onOpenWireCreateFromAggregate={wireCreate.openFromAggregate}
               onSelectWireCreateKind={wireCreate.selectKind}
               onCancelWireCreate={wireCreate.cancel}
               onOnboardingNodeCreated={scheduleOnboardingFocus}

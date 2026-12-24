@@ -22,12 +22,14 @@ import { orderAggregateSourceIDs, type AggregateSource } from "./aggregateSource
 import type { CanvasToolMode } from "./canvasToolMode";
 import {
   clearConnectionHighlight,
+  exceedsWireCreateDragThreshold,
   resolveAggregateDrop,
   type AggregateDrop,
 } from "./CanvasConnection";
 import { CanvasConnectionVisibilityContext } from "./contexts";
 import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
+import type { OpenAggregateWireCreateInput } from "./useWireCreateNode";
 
 interface AggregateFrameRect {
   x: number;
@@ -43,6 +45,7 @@ interface AggregateWireProps {
   toolMode: CanvasToolMode;
   activeRef: RefObject<boolean>;
   commit: (sourceIDs: string[], targetID: string) => Promise<void>;
+  onOpenWireCreate?: (input: OpenAggregateWireCreateInput) => boolean;
 }
 
 const PORT_SIZE_PX = 22;
@@ -53,6 +56,7 @@ const AUTO_PAN_MAX_STEP_PX = 14;
 interface WireDragState {
   pointerID: number;
   memberIDs: string[];
+  startClient: { x: number; y: number };
   pointer: { x: number; y: number };
 }
 
@@ -71,6 +75,21 @@ function aggregateSource(node: CanvasFlowNode): AggregateSource {
   return { id: node.id, x: node.position.x, y: node.position.y, width: 0, height: 0 };
 }
 
+function aggregatePortOffset(
+  rect: AggregateFrameRect,
+  viewport: { readonly x: number; readonly y: number; readonly zoom: number },
+): { x: number; y: number } {
+  return {
+    x:
+      rect.x * viewport.zoom +
+      viewport.x +
+      rect.width * viewport.zoom +
+      PORT_GAP_PX +
+      PORT_SIZE_PX / 2,
+    y: rect.y * viewport.zoom + viewport.y + (rect.height * viewport.zoom) / 2,
+  };
+}
+
 function handleCenter(handle: HTMLElement): { clientX: number; clientY: number } {
   const rect = handle.getBoundingClientRect();
   return { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
@@ -84,6 +103,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
   const flow = useReactFlow<CanvasFlowNode>();
   const [activeDrag, setActiveDrag] = useState<ActiveWireDrag | null>(null);
   const drag = useRef<WireDragState | null>(null);
+  const dragTokenRef = useRef<number | null>(null);
   const highlight = useRef<{ card: HTMLElement | null; handle: HTMLElement | null }>({
     card: null,
     handle: null,
@@ -93,11 +113,13 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
   const dragging = activeDrag !== null;
 
   const cleanup = useCallback((): void => {
+    const token = dragTokenRef.current;
+    dragTokenRef.current = null;
     drag.current = null;
     latest.current.activeRef.current = false;
     clearConnectionHighlight(highlight.current);
     setActiveDrag(null);
-    endDrag();
+    if (token !== null) endDrag(token);
   }, [endDrag]);
 
   useEffect(() => {
@@ -119,23 +141,59 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
       event.stopPropagation();
       const state = drag.current!;
       const root = store.getState().domNode;
+      const dropClient = { x: event.clientX, y: event.clientY };
       const drop = root
         ? resolveAggregateDrop({
             root,
-            clientX: event.clientX,
-            clientY: event.clientY,
+            clientX: dropClient.x,
+            clientY: dropClient.y,
             edges: latest.current.edges,
             memberIDs: state.memberIDs,
           })
         : null;
+      if (drop?.kind === "target") {
+        cleanup();
+        const ordered = orderAggregateSourceIDs(
+          latest.current.members.map(aggregateSource),
+          drop.sourceIDs,
+        );
+        if (ordered.length === 0) return;
+        void latest.current.commit(ordered, drop.targetID).catch(() => {});
+        return;
+      }
+      const token = dragTokenRef.current;
+      if (
+        drop?.kind === "blank" &&
+        exceedsWireCreateDragThreshold(state.startClient, dropClient) &&
+        root &&
+        token !== null
+      ) {
+        const ordered = orderAggregateSourceIDs(
+          latest.current.members.map(aggregateSource),
+          state.memberIDs,
+        );
+        const opened =
+          ordered.length > 0 &&
+          Boolean(
+            latest.current.onOpenWireCreate?.({
+              sourceNodeIDs: ordered,
+              originOffset: aggregatePortOffset(latest.current.rect, flow.getViewport()),
+              root,
+              dropClient,
+              dragToken: token,
+            }),
+          );
+        if (opened) {
+          // 令牌所有权已移交给画布级待创建会话，此处不得调用 endDrag
+          dragTokenRef.current = null;
+          drag.current = null;
+          latest.current.activeRef.current = false;
+          clearConnectionHighlight(highlight.current);
+          setActiveDrag(null);
+          return;
+        }
+      }
       cleanup();
-      if (drop?.kind !== "target") return;
-      const ordered = orderAggregateSourceIDs(
-        latest.current.members.map(aggregateSource),
-        drop.sourceIDs,
-      );
-      if (ordered.length === 0) return;
-      void latest.current.commit(ordered, drop.targetID).catch(() => {});
     };
     const cancel = (event: PointerEvent): void => {
       if (!matches(event)) return;
@@ -159,7 +217,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
       window.removeEventListener("lostpointercapture", cancel, true);
       window.removeEventListener("blur", blur);
     };
-  }, [cleanup, dragging, store]);
+  }, [cleanup, dragging, flow, store]);
 
   useEffect(() => {
     if (!dragging) return;
@@ -179,10 +237,12 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
 
   useEffect(
     () => () => {
+      const token = dragTokenRef.current;
+      dragTokenRef.current = null;
       drag.current = null;
       latest.current.activeRef.current = false;
       clearConnectionHighlight(highlight.current);
-      endDrag();
+      if (token !== null) endDrag(token);
     },
     [endDrag],
   );
@@ -262,14 +322,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
 
   if (props.toolMode !== "select") return null;
 
-  const portLeft =
-    props.rect.x * viewport.zoom +
-    viewport.x +
-    props.rect.width * viewport.zoom +
-    PORT_GAP_PX +
-    PORT_SIZE_PX / 2;
-  const portTop =
-    props.rect.y * viewport.zoom + viewport.y + (props.rect.height * viewport.zoom) / 2;
+  const { x: portLeft, y: portTop } = aggregatePortOffset(props.rect, viewport);
 
   let wirePath: string | null = null;
   let pillStyle: { left: number; top: number } | null = null;
@@ -299,10 +352,11 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
     drag.current = {
       pointerID: event.pointerId,
       memberIDs,
+      startClient: pointer,
       pointer,
     };
     props.activeRef.current = true;
-    beginDrag(memberIDs);
+    dragTokenRef.current = beginDrag(memberIDs);
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setActiveDrag({ memberIDs, pointer });
   };
