@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from e2e import undo_flow
 from e2e.canvas_connection_feedback import verify_canvas_connection_feedback
 from e2e.canvas_connection_visibility import verify_canvas_connection_visibility, verify_canvas_focused_connections
+from e2e.canvas_copy_paste import verify_canvas_copy_paste
 from e2e.canvas_minimap import verify_canvas_minimap
 from e2e.canvas_resize_flow import verify_node_resize, verify_node_resize_persisted
 from e2e.canvas_search import verify_canvas_search
@@ -805,7 +806,7 @@ def _verify_menus_and_selection(
     context_menu(automation, ".react-flow__pane", client_point=(ex, ey))
     _wait_menu(automation, "canvas-context-menu", "context-add-text")
     assert _menu_sequence(automation, "canvas-context-menu") == [
-        "context-add-text", "context-add-image", "context-add-video", "context-add-audio", "separator", "context-import-media", "context-fit-view"
+        "context-add-text", "context-add-image", "context-add-video", "context-add-audio", "separator", "context-paste", "context-import-media", "context-fit-view"
     ]
     mb = automation.eval("const r=document.querySelector('[data-testid=canvas-context-menu]').getBoundingClientRect();return {l:r.left,t:r.top,r:r.right,b:r.bottom,vw:innerWidth,vh:innerHeight};")
     assert mb["l"] >= 0 and mb["t"] >= 0 and mb["r"] <= mb["vw"] and mb["b"] <= mb["vh"], mb
@@ -883,7 +884,8 @@ def _verify_menus_and_selection(
             "return {dispatched:r.dispatchEvent(e),prevented:e.defaultPrevented};"
         )
         assert ev == {"dispatched": False, "prevented": True}, ev
-        _wait_menu(automation, "selection-context-menu", "selection-context-export")
+        _wait_menu(automation, "selection-context-menu", "selection-context-copy")
+        assert automation.eval("return !document.querySelector('[data-testid=selection-context-copy]').hasAttribute('data-disabled');")
         assert automation.eval("return !document.querySelector('[data-testid=selection-context-export]').hasAttribute('data-disabled');")
         assert automation.eval("return document.querySelector('[data-testid=selection-context-delete]').textContent.trim();") == "删除 2 个节点"
         assert automation.eval("return document.querySelector('[data-testid=selection-context-delete]').hasAttribute('data-disabled');")
@@ -926,13 +928,13 @@ def _verify_menus_and_selection(
 
     # 多选成员的指针右键由多选菜单接管，且不改变当前选中集合
     context_menu(automation, f'[data-id="{source}"]')
-    _wait_menu(automation, "selection-context-menu", "selection-context-export")
+    _wait_menu(automation, "selection-context-menu", "selection-context-copy")
     assert not exists(automation, "[data-testid=node-context-menu]")
     assert automation.eval("return document.querySelectorAll('.react-flow__node.selected').length===2;")
     _close_menu(automation, "selection-context-menu")
 
     automation.eval("const c=document.querySelector('.ticket-canvas');c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true}));return true;")
-    _wait_menu(automation, "selection-context-menu", "selection-context-export")
+    _wait_menu(automation, "selection-context-menu", "selection-context-copy")
     assert automation.eval("return document.querySelector('[data-testid=selection-context-delete]').textContent.trim();") == "删除 2 个节点、1 条连线"
     before_edges = sorted(canvas_edges(automation))
     before_total = len(all_ids)
@@ -1131,6 +1133,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_aggregate_batch_wiring(automation, env, ctx, project, img_b, img_a, first_text, audio_node)
     verify_canvas_search(automation, env, project, first_text, ctx)
     resize_state = verify_node_resize(automation, env, project, temp_path)
+    verify_canvas_copy_paste(automation, env, project, temp_path)
     verify_canvas_connection_visibility(ctx)
     verify_canvas_focused_connections(ctx)
     verify_canvas_connection_feedback(ctx)
