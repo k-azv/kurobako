@@ -13,12 +13,40 @@ import (
 )
 
 type moveNodesCommand struct {
-	projectID string
-	positions []project.Position
+	projectID   string
+	positions   []project.Position
+	groupID     string
+	groupZIndex int
+	hasGroup    bool
 }
 
 func (moveNodesCommand) kind() string { return KindMoveNodes }
 func (cmd moveNodesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	if cmd.hasGroup {
+		beforeGroupZ, groupZChanged, beforePos, _, err := service.projects.MoveCanvasGroupCaptured(
+			ctx, cmd.projectID, cmd.groupID, cmd.groupZIndex, cmd.positions,
+		)
+		if errors.Is(err, project.ErrCanvasGroupNotFound) {
+			return applyOutcome{applied: false, noticeCode: NoticeTargetsUnavailableSkipped}, nil
+		}
+		if err != nil {
+			return applyOutcome{}, err
+		}
+		if !groupZChanged && len(beforePos) == 0 {
+			return applyOutcome{applied: false, noticeCode: NoticeTargetsUnavailableSkipped}, nil
+		}
+		return applyOutcome{
+			applied:       true,
+			targetGroupID: cmd.groupID,
+			inverse: moveNodesCommand{
+				projectID:   cmd.projectID,
+				positions:   beforePos,
+				groupID:     cmd.groupID,
+				groupZIndex: beforeGroupZ,
+				hasGroup:    true,
+			},
+		}, nil
+	}
 	before, _, err := service.projects.UpdateNodePositionsCaptured(ctx, cmd.projectID, cmd.positions)
 	if err != nil {
 		return applyOutcome{}, err
@@ -148,7 +176,7 @@ type deleteSelectionCommand struct {
 
 func (deleteSelectionCommand) kind() string { return KindDeleteSelection }
 func (cmd deleteSelectionCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
-	result, err := service.projects.RestoreCanvasNodes(ctx, cmd.projectID, cmd.snapshot)
+	result, err := service.projects.RestoreCanvasNodesWithOptions(ctx, cmd.projectID, cmd.snapshot, node.RestoreNodesOptions{})
 	if err != nil {
 		return applyOutcome{}, err
 	}
@@ -217,21 +245,25 @@ func (cmd redoDeleteSelectionCommand) rebindTextAsset(rebind textAssetRebind) co
 	return cmd
 }
 
-func restoreNodesOutcome(result node.RestoreNodesResult) applyOutcome {
-	target := ""
-	if len(result.RestoredNodeIDs) > 0 {
-		target = result.RestoredNodeIDs[0]
-	} else if len(result.UpdatedNodeIDs) > 0 {
-		target = result.UpdatedNodeIDs[0]
+func restoreNodesOutcome(result project.RestoreCanvasNodesResult) applyOutcome {
+	targetNode := ""
+	targetGroup := result.TargetGroupID
+	if targetGroup == "" {
+		if len(result.RestoredNodeIDs) > 0 {
+			targetNode = result.RestoredNodeIDs[0]
+		} else if len(result.UpdatedNodeIDs) > 0 {
+			targetNode = result.UpdatedNodeIDs[0]
+		}
 	}
 	if result.SkippedNodeCount == 0 && result.SkippedAssetCount == 0 &&
 		result.SkippedVersionCount == 0 && result.SkippedReferenceCount == 0 {
-		return applyOutcome{applied: true, targetNodeID: target}
+		return applyOutcome{applied: true, targetNodeID: targetNode, targetGroupID: targetGroup}
 	}
 	return applyOutcome{
-		applied:      true,
-		noticeCode:   NoticeRestoredWithSkipped,
-		targetNodeID: target,
+		applied:       true,
+		noticeCode:    NoticeRestoredWithSkipped,
+		targetNodeID:  targetNode,
+		targetGroupID: targetGroup,
 		noticeParams: &UndoNoticeParams{
 			SkippedNodes:    result.SkippedNodeCount,
 			SkippedAssets:   result.SkippedAssetCount,

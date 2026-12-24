@@ -268,6 +268,7 @@ export interface CancelTaskResult {
 export interface Canvas {
   project: Project;
   nodes: CanvasNode[];
+  groups: CanvasGroup[];
 }
 
 export interface CanvasBounds {
@@ -275,6 +276,17 @@ export interface CanvasBounds {
   y: number;
   width: number;
   height: number;
+}
+
+export interface CanvasGroup {
+  id: string;
+  project_id: string;
+  name: string;
+  name_is_auto: boolean;
+  color: string;
+  z_index: number;
+  created_at: number;
+  updated_at: number;
 }
 
 export interface CanvasLayoutChange {
@@ -288,6 +300,7 @@ export interface CanvasNode {
   width: number;
   height: number;
   z_index: number;
+  group_id?: string;
 }
 
 export interface CanvasNodeSize {
@@ -391,6 +404,14 @@ export interface CopyCanvasSelectionResult {
   node_count: number;
   primary_node_name: string;
   bounds: CanvasBounds;
+}
+
+export interface CreateCanvasGroupResult {
+  group: CanvasGroup;
+  changed: boolean;
+  member_node_ids: string[];
+  previous_groups?: Record<string, string>;
+  affected_groups?: CanvasGroup[];
 }
 
 export interface CreateCanvasNodeFromVersionResult {
@@ -958,12 +979,14 @@ export interface RestoreCanvasNode {
   width: number;
   height: number;
   z_index: number;
+  group_id?: string;
   versions: NodeVersion[];
 }
 
 export interface RestoreCanvasSnapshot {
   nodes: RestoreCanvasNode[];
   references: DeletedReferenceSnapshot[];
+  groups?: CanvasGroup[];
 }
 
 export interface RestoreNodesResult {
@@ -1208,8 +1231,15 @@ export interface UndoResult {
   notice_params?: UndoNoticeParams;
   command_id?: string;
   target_node_id?: string;
+  target_group_id?: string;
   opens_config?: boolean;
   state: StackState;
+}
+
+export interface UngroupCanvasGroupResult {
+  group: CanvasGroup;
+  member_node_ids: string[];
+  changed: boolean;
 }
 
 export type UpdateAPIKeyMode = "keep" | "replace" | "clear";
@@ -1532,6 +1562,9 @@ export const Projects = {
   copyCanvasSelection(projectID: string, nodeIDs: string[]): Promise<CopyCanvasSelectionResult> {
     return call("Projects.CopyCanvasSelection", projectID, nodeIDs);
   },
+  createCanvasGroup(projectID: string, nodeIDs: string[]): Promise<CreateCanvasGroupResult> {
+    return call("Projects.CreateCanvasGroup", projectID, nodeIDs);
+  },
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
@@ -1601,8 +1634,14 @@ export const Projects = {
   listProjects(): Promise<Project[]> {
     return call("Projects.ListProjects");
   },
+  moveCanvasGroup(projectID: string, groupID: string, groupZIndex: number, positions: Position[]): Promise<void> {
+    return call("Projects.MoveCanvasGroup", projectID, groupID, groupZIndex, positions);
+  },
   pasteCanvasClipboard(projectID: string, token: string, placement: CanvasPastePlacement): Promise<PasteCanvasResult> {
     return call("Projects.PasteCanvasClipboard", projectID, token, placement);
+  },
+  renameCanvasGroup(projectID: string, groupID: string, name: string): Promise<CanvasGroup> {
+    return call("Projects.RenameCanvasGroup", projectID, groupID, name);
   },
   renameProject(id: string, name: string): Promise<Project> {
     return call("Projects.RenameProject", id, name);
@@ -1612,6 +1651,12 @@ export const Projects = {
   },
   setProjectPinned(id: string, pinned: boolean): Promise<Project> {
     return call("Projects.SetProjectPinned", id, pinned);
+  },
+  ungroupCanvasGroup(projectID: string, groupID: string): Promise<UngroupCanvasGroupResult> {
+    return call("Projects.UngroupCanvasGroup", projectID, groupID);
+  },
+  updateCanvasGroupColor(projectID: string, groupID: string, color: string): Promise<CanvasGroup> {
+    return call("Projects.UpdateCanvasGroupColor", projectID, groupID, color);
   },
   updateNodeLayout(projectID: string, layout: NodeLayoutUpdate): Promise<void> {
     return call("Projects.UpdateNodeLayout", projectID, layout);

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { MediaPreview, NodeLayoutUpdate } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import { canvasStore, type ActiveLayoutOverlay, type CanvasLayoutSaver } from "./canvasStore";
+import type { CanvasLayoutSaver } from "./canvasLayoutSaver";
+import { canvasStore, type ActiveLayoutOverlay } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
 import type { BeginNodeResizeInput, NodeResizeGestureContextValue } from "./contexts";
 import {

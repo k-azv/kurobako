@@ -19,6 +19,12 @@ type RestoreCanvasNode struct {
 type RestoreCanvasSnapshot struct {
 	Nodes      []RestoreCanvasNode             `json:"nodes"`
 	References []node.DeletedReferenceSnapshot `json:"references"`
+	Groups     []CanvasGroup                   `json:"groups,omitempty"`
+}
+
+type RestoreCanvasNodesResult struct {
+	node.RestoreNodesResult
+	TargetGroupID string `json:"target_group_id,omitempty"`
 }
 
 type RedoDeleteCanvasSelectionRequest struct {
@@ -45,6 +51,7 @@ func emptyRestoreSnapshot() RestoreCanvasSnapshot {
 	return RestoreCanvasSnapshot{
 		Nodes:      []RestoreCanvasNode{},
 		References: []node.DeletedReferenceSnapshot{},
+		Groups:     []CanvasGroup{},
 	}
 }
 
@@ -75,6 +82,7 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 		}
 	}
 	layouts := map[string]CanvasNode{}
+	affectedGroupIDs := []string{}
 	var layoutErr error
 	if len(uniqueIDs) > 0 {
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(uniqueIDs)), ",")
@@ -83,7 +91,7 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 		for _, id := range uniqueIDs {
 			args = append(args, id)
 		}
-		rows, operationErr := service.store.Query(ctx, `SELECT node_id,x,y,width,height,z_index
+		rows, operationErr := service.store.Query(ctx, `SELECT node_id,x,y,width,height,z_index,COALESCE(group_id,'')
 			FROM canvas_nodes WHERE project_id=? AND node_id IN (`+placeholders+`)`, args...)
 		if operationErr != nil {
 			return RestoreCanvasSnapshot{}, nil, operationErr
@@ -93,12 +101,19 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 			if !ok {
 				return RestoreCanvasSnapshot{}, nil, fmt.Errorf("project: stored canvas node id has unexpected type")
 			}
-			layout := CanvasNode{X: row[1].(float64), Y: row[2].(float64), Width: row[3].(float64), Height: row[4].(float64)}
+			groupID, gErr := rowString(row[6])
+			if gErr != nil {
+				return RestoreCanvasSnapshot{}, nil, gErr
+			}
+			layout := CanvasNode{X: row[1].(float64), Y: row[2].(float64), Width: row[3].(float64), Height: row[4].(float64), GroupID: groupID}
 			layout.ZIndex, operationErr = canvasZIndex(row[5])
 			if operationErr != nil {
 				return RestoreCanvasSnapshot{}, nil, operationErr
 			}
 			layouts[nodeID] = layout
+			if groupID != "" {
+				affectedGroupIDs = append(affectedGroupIDs, groupID)
+			}
 		}
 		if len(layouts) != len(uniqueIDs) {
 			layoutErr = platform.NewAppError("node_not_on_canvas", nil)
@@ -124,14 +139,20 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 	if layoutErr != nil {
 		return RestoreCanvasSnapshot{}, nil, layoutErr
 	}
+	affectedGroups, operationErr := service.loadCanvasGroupsByIDLocked(ctx, projectID, affectedGroupIDs)
+	if operationErr != nil {
+		return RestoreCanvasSnapshot{}, nil, operationErr
+	}
 	affected = plan.AffectedNodeIDs
-	statements := make([]sqlite.Statement, 0, len(uniqueIDs)+len(plan.Statements))
+	pruneStatements := deleteEmptyGroupsStatements(projectID, affectedGroupIDs)
+	statements := make([]sqlite.Statement, 0, len(uniqueIDs)+len(pruneStatements)+len(plan.Statements)+1)
 	for _, id := range uniqueIDs {
 		statements = append(statements, sqlite.Statement{
 			SQL:  "DELETE FROM canvas_nodes WHERE project_id=? AND node_id=?",
 			Args: []any{projectID, id},
 		})
 	}
+	statements = append(statements, pruneStatements...)
 	statements = append(statements, plan.Statements...)
 	if len(statements) > 0 {
 		statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
@@ -140,6 +161,7 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 		return RestoreCanvasSnapshot{}, nil, operationErr
 	}
 	snapshot.References = plan.References
+	snapshot.Groups = affectedGroups
 	deletedByID := make(map[string]node.DeletedNodeSnapshot, len(plan.DeletedNodes))
 	for _, deleted := range plan.DeletedNodes {
 		deletedByID[deleted.Node.ID] = deleted
@@ -270,10 +292,11 @@ func (service *Service) DeleteCreatedCanvasNodes(ctx context.Context, projectID 
 }
 
 func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot) (result node.RestoreNodesResult, err error) {
-	return service.RestoreCanvasNodesWithOptions(ctx, projectID, snapshot, node.RestoreNodesOptions{})
+	restored, err := service.RestoreCanvasNodesWithOptions(ctx, projectID, snapshot, node.RestoreNodesOptions{})
+	return restored.RestoreNodesResult, err
 }
 
-func (service *Service) RestoreCanvasNodesWithOptions(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot, options node.RestoreNodesOptions) (result node.RestoreNodesResult, err error) {
+func (service *Service) RestoreCanvasNodesWithOptions(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot, options node.RestoreNodesOptions) (result RestoreCanvasNodesResult, err error) {
 	var layouts map[string]CanvasNode
 	wrote := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -288,19 +311,72 @@ func (service *Service) RestoreCanvasNodesWithOptions(ctx context.Context, proje
 		statements, restoreResult, operationErr := service.nodes.RestoreNodesStatements(
 			ctx, projectID, snapshots, snapshot.References, options,
 		)
-		result = restoreResult
+		result.RestoreNodesResult = restoreResult
 		if operationErr != nil {
 			return operationErr
 		}
 		if len(result.RestoredNodeIDs) == 0 && len(result.RestoredReferences) == 0 {
 			return nil
 		}
+
+		// 优先复用画布已存活编组，缺失时按快照原元数据补建复活（0 成员恢复不建空组，缺元数据清空 group_id 防悬空）
+		snapshotGroups := make(map[string]CanvasGroup, len(snapshot.Groups))
+		for _, group := range snapshot.Groups {
+			if group.ID == "" || !IsValidCanvasGroupColor(group.Color) {
+				continue
+			}
+			group.ProjectID = projectID
+			snapshotGroups[group.ID] = group
+		}
+		neededGroupIDs := make([]string, 0, len(result.RestoredNodeIDs))
 		for _, id := range result.RestoredNodeIDs {
 			layout, ok := layouts[id]
 			if !ok {
 				return fmt.Errorf("project: restored node is missing its canvas layout")
 			}
+			if layout.GroupID != "" {
+				neededGroupIDs = append(neededGroupIDs, layout.GroupID)
+			}
+		}
+		existingGroups, groupErr := service.loadCanvasGroupsByIDLocked(ctx, projectID, neededGroupIDs)
+		if groupErr != nil {
+			return groupErr
+		}
+		liveGroupSet := make(map[string]bool, len(existingGroups))
+		for _, group := range existingGroups {
+			liveGroupSet[group.ID] = true
+		}
+		for _, groupID := range uniqueCanvasIDs(neededGroupIDs) {
+			if liveGroupSet[groupID] {
+				continue
+			}
+			meta, hasMeta := snapshotGroups[groupID]
+			if !hasMeta {
+				continue
+			}
+			statements = append(statements, insertCanvasGroupStatement(meta))
+			liveGroupSet[groupID] = true
+		}
+		finalGroupIDs := make([]string, 0, len(result.RestoredNodeIDs))
+		for _, id := range result.RestoredNodeIDs {
+			layout := layouts[id]
+			if layout.GroupID != "" && !liveGroupSet[layout.GroupID] {
+				layout.GroupID = ""
+			}
+			finalGroupIDs = append(finalGroupIDs, layout.GroupID)
 			statements = append(statements, service.layoutStatement(projectID, layout))
+		}
+		if len(finalGroupIDs) > 0 && finalGroupIDs[0] != "" {
+			shared := true
+			for _, groupID := range finalGroupIDs[1:] {
+				if groupID != finalGroupIDs[0] {
+					shared = false
+					break
+				}
+			}
+			if shared {
+				result.TargetGroupID = finalGroupIDs[0]
+			}
 		}
 		if len(statements) > 0 {
 			statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))

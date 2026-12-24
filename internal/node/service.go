@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -186,7 +187,7 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	if err != nil {
 		return nil, err
 	}
-	summaries := []Node{}
+	summaries := make([]Node, 0, len(rows.Values))
 	for _, row := range rows.Values {
 		summaries = append(summaries, Node{
 			ID:                row[0].(string),
@@ -200,6 +201,28 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 			NextVersionNumber: int(row[8].(int64)),
 		})
 	}
+	if err := service.enrichNodeSummaries(ctx, projectID, summaries); err != nil {
+		return nil, err
+	}
+	return summaries, nil
+}
+
+// EnrichNodeSummaries 为已由单快照读取的节点身份行补齐版本计数、预览、引用与媒体摘要
+func (service *Service) EnrichNodeSummaries(ctx context.Context, projectID string, summaries []Node) ([]Node, error) {
+	if len(summaries) == 0 {
+		return []Node{}, nil
+	}
+	result := slices.Clone(summaries)
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		return service.enrichNodeSummaries(ctx, projectID, result)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (service *Service) enrichNodeSummaries(ctx context.Context, projectID string, summaries []Node) error {
 	indices := make(map[string]int, len(summaries))
 	targetIDs := make([]string, 0, len(summaries))
 	for index, summary := range summaries {
@@ -208,7 +231,7 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	}
 	versionCounts, err := generation.CountProjectNodeVersions(ctx, service.store, projectID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var previewNodeIDs []string
 	for index := range summaries {
@@ -221,7 +244,7 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	if len(previewNodeIDs) > 0 {
 		recentVersions, err = generation.ListProjectRecentVersionRows(ctx, service.store, projectID, previewNodeIDs, maxNodeVersionPreviews)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for index := range summaries {
@@ -229,7 +252,7 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	}
 	links, err := service.queryNodeReferences(ctx, targetIDs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	sourceIDs := make([]string, 0, len(links))
 	for _, link := range links {
@@ -237,7 +260,7 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	}
 	sources, err := service.nodeReferenceSources(ctx, sourceIDs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, link := range links {
 		source, ok := sources[link.sourceNodeID]
@@ -258,10 +281,7 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	for index := range summaries {
 		nodePointers[index] = &summaries[index]
 	}
-	if err := service.attachMediaPreviewsWithVersions(ctx, nodePointers, recentVersions); err != nil {
-		return nil, err
-	}
-	return summaries, nil
+	return service.attachMediaPreviewsWithVersions(ctx, nodePointers, recentVersions)
 }
 
 func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {

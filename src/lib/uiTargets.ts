@@ -60,7 +60,9 @@ export function isInsideCanvasSearch(target: EventTarget | null): boolean {
 }
 
 export function isInsideNodeNameEditor(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest(".node-name-editor"));
+  return (
+    target instanceof Element && Boolean(target.closest(".node-name-editor, .group-name-editor"))
+  );
 }
 
 export function isCopyShortcut(

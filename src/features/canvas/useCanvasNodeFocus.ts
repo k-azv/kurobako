@@ -8,6 +8,7 @@ import {
   type SetStateAction,
 } from "react";
 import { focusConnectedElement } from "@/lib/focus";
+import { projectCanvasGroups } from "./canvasGroupGeometry";
 import { canvasStore } from "./canvasStore";
 import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { FlowInstance } from "./projectAssetPlacement";
@@ -27,12 +28,25 @@ export interface CanvasNodeFocusControls {
     nodeID: string,
     options: { openConfig: boolean; allowRecordFallback?: boolean; interpolate?: "linear" },
   ) => boolean;
+  centerAndSelectGroup: (groupID: string, options?: { interpolate?: "linear" }) => boolean;
   handoffFocusToNodeCard: (nodeID: string) => void;
+  handoffFocusToGroup: (groupID: string) => void;
   focusNode: (
     nodeID: string,
     options?: { openConfig?: boolean; allowRecordFallback?: boolean },
   ) => boolean;
+  focusGroup: (groupID: string) => boolean;
   scheduleOnboardingFocus: (nodeID: string) => void;
+}
+
+function findCanvasGroupElement(
+  canvasRoot: HTMLDivElement | null,
+  groupID: string,
+): HTMLElement | null {
+  return (
+    canvasRoot?.querySelector<HTMLElement>(`[data-testid="canvas-group-${CSS.escape(groupID)}"]`) ??
+    null
+  );
 }
 
 export function findCanvasMainCard(
@@ -190,10 +204,93 @@ export function useCanvasNodeFocus(options: UseCanvasNodeFocusOptions): CanvasNo
     [centerAndSelectNode, handoffFocusToNodeCard],
   );
 
+  const centerAndSelectGroup = useCallback(
+    (groupID: string, centerOptions?: { interpolate?: "linear" }): boolean => {
+      const instance = flow.current;
+      if (!instance) return false;
+      const storeState = canvasStore.getState();
+      const projection = projectCanvasGroups({
+        groups: storeState.groups,
+        records: storeState.records,
+        nodes: storeState.nodes,
+        overlays: storeState.activeLayoutOverlays,
+        groupZOverrides: storeState.activeGroupZOverrides,
+        flow: instance,
+      }).find((entry) => entry.group.id === groupID);
+      if (!projection) return false;
+      focusHandoffRequest.current += 1;
+      if (focusHandoffFrame.current !== null) {
+        cancelAnimationFrame(focusHandoffFrame.current);
+        focusHandoffFrame.current = null;
+      }
+      canvasStore.getState().selectOnlyGroup(groupID);
+      setConfigurationNode(null);
+      setExpandedVersionNodeID(null);
+      void instance.setCenter(
+        projection.bounds.x + projection.bounds.width / 2,
+        projection.bounds.y + projection.bounds.height / 2,
+        {
+          zoom: instance.getZoom(),
+          duration: reducedMotion ? 0 : 260,
+          ...(centerOptions?.interpolate ? { interpolate: centerOptions.interpolate } : {}),
+        },
+      );
+      return true;
+    },
+    [reducedMotion, setConfigurationNode, setExpandedVersionNodeID],
+  );
+
+  const handoffFocusToGroup = useCallback(
+    (groupID: string): void => {
+      const requestSeq = ++focusHandoffRequest.current;
+      if (focusHandoffFrame.current !== null) {
+        cancelAnimationFrame(focusHandoffFrame.current);
+        focusHandoffFrame.current = null;
+      }
+      let attempts = 0;
+      const focusTarget = (): void => {
+        if (requestSeq !== focusHandoffRequest.current) return;
+        if (!canRetryCardFocus(canvas.current, attempts)) {
+          focusHandoffFrame.current = null;
+          return;
+        }
+        const element = findCanvasGroupElement(canvas.current, groupID);
+        if (element && focusConnectedElement(element) && document.activeElement === element) {
+          focusHandoffFrame.current = null;
+          return;
+        }
+        attempts += 1;
+        if (attempts >= 10) {
+          focusHandoffFrame.current = null;
+          const active = document.activeElement;
+          if (active === null || active === document.body) {
+            focusConnectedElement(canvas.current);
+          }
+          return;
+        }
+        focusHandoffFrame.current = requestAnimationFrame(focusTarget);
+      };
+      focusHandoffFrame.current = requestAnimationFrame(focusTarget);
+    },
+    [canvas],
+  );
+
+  const focusGroup = useCallback(
+    (groupID: string): boolean => {
+      if (!centerAndSelectGroup(groupID)) return false;
+      handoffFocusToGroup(groupID);
+      return true;
+    },
+    [centerAndSelectGroup, handoffFocusToGroup],
+  );
+
   return {
     centerAndSelectNode,
+    centerAndSelectGroup,
     handoffFocusToNodeCard,
+    handoffFocusToGroup,
     focusNode,
+    focusGroup,
     scheduleOnboardingFocus: setOnboardingFocusNodeID,
   };
 }

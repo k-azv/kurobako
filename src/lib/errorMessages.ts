@@ -99,6 +99,8 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   invalid_viewport: "errInvalidViewport",
   invalid_canvas_position: "errInvalidCanvasPosition",
   invalid_canvas_layout: "errInvalidCanvasLayout",
+  canvas_group_not_found: "errCanvasGroupNotFound",
+  invalid_canvas_group_color: "errInvalidCanvasGroupColor",
   node_wrong_project: "errNodeWrongProject",
   node_not_on_canvas: "errNodeNotOnCanvas",
   library_text_node_missing_asset: "errLibraryTextNodeMissingAsset",

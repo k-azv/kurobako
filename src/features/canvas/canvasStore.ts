@@ -10,13 +10,12 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import {
   api,
   type Canvas,
+  type CanvasGroup,
   type CanvasNode,
   type MediaPreview,
   type Node,
   type NodeLayout,
-  type NodeLayoutUpdate,
   type NodeVersionPreview,
-  type Position,
   type Project,
   type TaskSummary,
 } from "@/api/client";
@@ -28,7 +27,6 @@ import {
   type CanvasNodeProjectionMap,
   type CanvasReadState,
 } from "@/components/shared/workspaceContracts";
-import type { RefObject } from "react";
 import type { SerialQueue } from "@/lib/asyncQueue";
 import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
@@ -41,6 +39,7 @@ export interface ActiveLayoutOverlay {
   readonly width?: number;
   readonly height?: number;
   readonly zIndex?: number;
+  readonly groupID?: string;
 }
 
 interface CanvasTaskView {
@@ -67,7 +66,7 @@ interface CanvasProjectSyncOptions {
 }
 
 export interface CanvasProjectSyncHandle {
-  reload: (changedNodeID?: string, revision?: number) => Promise<void>;
+  reload: (changedNodeID?: string, revision?: number) => Promise<boolean>;
   applySavedLayouts: (layouts: readonly NodeLayout[], revision?: number) => void;
   enqueueInitialLoad: () => void;
   dispose: () => void;
@@ -76,6 +75,10 @@ export interface CanvasProjectSyncHandle {
 export interface CanvasStoreState {
   readonly project: Project | null;
   readonly records: readonly CanvasNode[];
+  readonly groups: readonly CanvasGroup[];
+  readonly selectedGroupID: string | null;
+  readonly activeGroupZOverrides: Readonly<Record<string, number>>;
+  readonly dropTargetGroupID: string | null;
   readonly nodes: CanvasFlowNode[];
   readonly edges: Edge[];
   readonly nodeProjection: CanvasNodeProjectionMap;
@@ -97,8 +100,13 @@ export interface CanvasStoreState {
   applyFlowEdgeChanges: (changes: EdgeChange[]) => void;
   selectOnlyNode: (nodeID: string) => void;
   selectOnlyNodes: (nodeIDs: readonly string[]) => void;
+  selectOnlyGroup: (groupID: string) => void;
+  clearSelectedGroup: () => void;
   clearSelection: () => void;
   clearSelectedEdges: () => void;
+  setActiveGroupZOverride: (groupID: string, zIndex: number) => void;
+  clearActiveGroupZOverrides: (groupIDs?: readonly string[]) => void;
+  setDropTargetGroupID: (groupID: string | null) => void;
   updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   updateNodeRecord: (node: Node) => void;
   syncNodeVersionSummary: (
@@ -349,6 +357,10 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
   return createStore<CanvasStoreState>((set, get) => ({
     project: null,
     records: [],
+    groups: [],
+    selectedGroupID: null,
+    activeGroupZOverrides: {},
+    dropTargetGroupID: null,
     nodes: [],
     edges: [],
     nodeProjection: emptyNodeProjection,
@@ -380,7 +392,9 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
 
       const baseNodes = switchedProject ? [] : state.nodes;
       const baseEdges = switchedProject ? [] : state.edges;
+      const nextGroups = snapshot.groups ?? [];
       const liveNodeIDs = new Set(snapshot.nodes.map((record) => record.node.id));
+      const liveGroupIDs = new Set(nextGroups.map((group) => group.id));
       if (switchedProject) {
         nodeLayoutRevisions.clear();
       } else {
@@ -391,6 +405,24 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       const nextOverlays = switchedProject
         ? {}
         : pruneActiveLayoutOverlays(state.activeLayoutOverlays, liveNodeIDs);
+      let nextGroupZOverrides = switchedProject ? {} : state.activeGroupZOverrides;
+      if (!switchedProject && Object.keys(state.activeGroupZOverrides).length > 0) {
+        let prunedGroupZ = false;
+        const filtered: Record<string, number> = {};
+        for (const [groupID, zIndex] of Object.entries(state.activeGroupZOverrides)) {
+          if (liveGroupIDs.has(groupID)) filtered[groupID] = zIndex;
+          else prunedGroupZ = true;
+        }
+        if (prunedGroupZ) nextGroupZOverrides = filtered;
+      }
+      const nextSelectedGroupID =
+        !switchedProject && state.selectedGroupID && liveGroupIDs.has(state.selectedGroupID)
+          ? state.selectedGroupID
+          : null;
+      const nextDropTargetGroupID =
+        !switchedProject && state.dropTargetGroupID && liveGroupIDs.has(state.dropTargetGroupID)
+          ? state.dropTargetGroupID
+          : null;
       const nextProject =
         !switchedProject && sameProject(state.project, snapshot.project)
           ? state.project
@@ -413,6 +445,10 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       set({
         project: nextProject,
         records: snapshot.nodes,
+        groups: nextGroups,
+        selectedGroupID: nextSelectedGroupID,
+        activeGroupZOverrides: nextGroupZOverrides,
+        dropTargetGroupID: nextDropTargetGroupID,
         nodes: nextNodes,
         edges: nextEdges,
         nodeProjection: nextProjection,
@@ -512,6 +548,8 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       if (changes.length === 0) return;
       const state = get();
       const nextNodes = applyNodeChanges(changes, state.nodes);
+      const selectsNode = changes.some((change) => change.type === "select" && change.selected);
+      const nextSelectedGroupID = selectsNode ? null : state.selectedGroupID;
       let nextOverlays: Record<string, ActiveLayoutOverlay> | null = null;
       for (const change of changes) {
         if (change.type !== "position" || !change.dragging || !change.position) continue;
@@ -535,9 +573,18 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
           ...(zIndex !== undefined ? { zIndex } : {}),
         };
       }
-      if (nextNodes === state.nodes && !nextOverlays) return;
+      if (
+        nextNodes === state.nodes &&
+        !nextOverlays &&
+        nextSelectedGroupID === state.selectedGroupID
+      ) {
+        return;
+      }
       set({
         nodes: nextNodes,
+        ...(nextSelectedGroupID !== state.selectedGroupID
+          ? { selectedGroupID: nextSelectedGroupID }
+          : {}),
         ...(nextOverlays ? { activeLayoutOverlays: nextOverlays } : {}),
       });
     },
@@ -546,8 +593,15 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       if (changes.length === 0) return;
       const state = get();
       const nextEdges = applyEdgeChanges(changes, state.edges);
-      if (nextEdges === state.edges) return;
-      set({ edges: nextEdges });
+      const selectsEdge = changes.some((change) => change.type === "select" && change.selected);
+      const nextSelectedGroupID = selectsEdge ? null : state.selectedGroupID;
+      if (nextEdges === state.edges && nextSelectedGroupID === state.selectedGroupID) return;
+      set({
+        edges: nextEdges,
+        ...(nextSelectedGroupID !== state.selectedGroupID
+          ? { selectedGroupID: nextSelectedGroupID }
+          : {}),
+      });
     },
 
     selectOnlyNode(nodeID): void {
@@ -570,11 +624,41 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         edgesChanged = true;
         return { ...edge, selected: false };
       });
-      if (!nodesChanged && !edgesChanged) return;
+      const groupChanged = state.selectedGroupID !== null;
+      if (!nodesChanged && !edgesChanged && !groupChanged) return;
       set({
         nodes: nodesChanged ? nextNodes : state.nodes,
         edges: edgesChanged ? nextEdges : state.edges,
+        ...(groupChanged ? { selectedGroupID: null } : {}),
       });
+    },
+
+    selectOnlyGroup(groupID): void {
+      const state = get();
+      let nodesChanged = false;
+      const nextNodes = state.nodes.map((node) => {
+        if (!node.selected) return node;
+        nodesChanged = true;
+        return { ...node, selected: false };
+      });
+      let edgesChanged = false;
+      const nextEdges = state.edges.map((edge) => {
+        if (!edge.selected) return edge;
+        edgesChanged = true;
+        return { ...edge, selected: false };
+      });
+      const groupChanged = state.selectedGroupID !== groupID;
+      if (!nodesChanged && !edgesChanged && !groupChanged) return;
+      set({
+        nodes: nodesChanged ? nextNodes : state.nodes,
+        edges: edgesChanged ? nextEdges : state.edges,
+        selectedGroupID: groupID,
+      });
+    },
+
+    clearSelectedGroup(): void {
+      if (get().selectedGroupID === null) return;
+      set({ selectedGroupID: null });
     },
 
     clearSelection(): void {
@@ -591,6 +675,36 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       });
       if (!edgesChanged) return;
       set({ edges: nextEdges });
+    },
+
+    setActiveGroupZOverride(groupID, zIndex): void {
+      const state = get();
+      if (state.activeGroupZOverrides[groupID] === zIndex) return;
+      set({
+        activeGroupZOverrides: { ...state.activeGroupZOverrides, [groupID]: zIndex },
+      });
+    },
+
+    clearActiveGroupZOverrides(groupIDs): void {
+      const state = get();
+      if (Object.keys(state.activeGroupZOverrides).length === 0) return;
+      if (!groupIDs) {
+        set({ activeGroupZOverrides: {} });
+        return;
+      }
+      const removalSet = new Set(groupIDs);
+      let removed = false;
+      const next: Record<string, number> = {};
+      for (const [groupID, zIndex] of Object.entries(state.activeGroupZOverrides)) {
+        if (removalSet.has(groupID)) removed = true;
+        else next[groupID] = zIndex;
+      }
+      if (removed) set({ activeGroupZOverrides: next });
+    },
+
+    setDropTargetGroupID(groupID): void {
+      if (get().dropTargetGroupID === groupID) return;
+      set({ dropTargetGroupID: groupID });
     },
 
     updateNodes(updater): void {
@@ -674,6 +788,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
               ...(nextOverlay.width !== undefined ? { width: nextOverlay.width } : {}),
               ...(nextOverlay.height !== undefined ? { height: nextOverlay.height } : {}),
               ...(nextOverlay.zIndex !== undefined ? { zIndex: nextOverlay.zIndex } : {}),
+              ...(nextOverlay.groupID !== undefined ? { groupID: nextOverlay.groupID } : {}),
             };
         if (
           current &&
@@ -681,7 +796,8 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
           current.y === merged.y &&
           current.width === merged.width &&
           current.height === merged.height &&
-          current.zIndex === merged.zIndex
+          current.zIndex === merged.zIndex &&
+          current.groupID === merged.groupID
         ) {
           continue;
         }
@@ -764,14 +880,14 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         );
       };
 
-      const reload = async (changedNodeID?: string, revision?: number): Promise<void> => {
+      const reload = async (changedNodeID?: string, revision?: number): Promise<boolean> => {
         const generation = ++loadGeneration;
         const snapshot = await fetchCanvas(options.projectID);
-        if (!isCurrent() || generation !== loadGeneration) return;
+        if (!isCurrent() || generation !== loadGeneration) return false;
         // 先校验同步轮次与快照版本，确认接纳后再基于接纳前记录执行清理副作用
         const previousRecords = get().records;
         const accepted = get().applySnapshot(snapshot, revision, changedNodeID);
-        if (!accepted) return;
+        if (!accepted) return false;
         const liveNodeIDs = new Set(snapshot.nodes.map((record) => record.node.id));
         for (const record of previousRecords) {
           if (liveNodeIDs.has(record.node.id)) continue;
@@ -783,6 +899,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         );
         options.pruneNodeUI(liveNodeIDs);
         get().setReadState("ready");
+        return true;
       };
 
       const unsubscribe = subscribe((change) => {
@@ -870,6 +987,10 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       set({
         project: null,
         records: [],
+        groups: [],
+        selectedGroupID: null,
+        activeGroupZOverrides: {},
+        dropTargetGroupID: null,
         nodes: [],
         edges: [],
         nodeProjection: emptyNodeProjection,
@@ -1063,219 +1184,6 @@ export function createTextSaver(options: {
     clearTimers: () => {
       for (const timer of timers.values()) window.clearTimeout(timer);
       timers.clear();
-    },
-  };
-}
-
-export interface CanvasLayoutSaver {
-  commitMovedPositions: (positions: Position[]) => Promise<void>;
-  commitResizedLayout: (layout: NodeLayoutUpdate) => Promise<void>;
-  retryFailedLayouts: () => Promise<void>;
-  discardNode: (nodeID: string) => void;
-  flushPendingLayouts: () => Promise<void>;
-  syncOverlays: (nodeIDs?: readonly string[]) => void;
-  getEffectiveLayout: (nodeID: string) => NodeLayoutUpdate | null;
-}
-
-type LayoutCommitItem =
-  | { readonly kind: "move"; readonly positions: Position[] }
-  | { readonly kind: "resize"; readonly layout: NodeLayoutUpdate };
-
-function commitItemNodeIDs(item: LayoutCommitItem): string[] {
-  return item.kind === "move" ? item.positions.map((position) => position.id) : [item.layout.id];
-}
-
-export function createCanvasLayoutSaver(options: {
-  projectID: string;
-  queue: SerialQueue;
-  store?: StoreApi<CanvasStoreState>;
-  dragSessions?: RefObject<Map<string, DragSession>>;
-  getActiveGestureOverlay?: (nodeID: string) => ActiveLayoutOverlay | undefined;
-  onApplySavedLayouts: (layouts: readonly NodeLayout[]) => void;
-  onError: (message: string) => void;
-}): CanvasLayoutSaver {
-  const {
-    projectID,
-    queue,
-    store = canvasStore,
-    dragSessions,
-    getActiveGestureOverlay,
-    onApplySavedLayouts,
-    onError,
-  } = options;
-  // 按手势完成顺序严格 FIFO 排队，绝不合并覆盖同一节点的连续操作或让后续手势越过失败队首
-  const items: LayoutCommitItem[] = [];
-  let failedCause: unknown = null;
-
-  const isActivelyDragged = (nodeID: string): boolean => {
-    if (!dragSessions) return false;
-    for (const session of dragSessions.current.values()) {
-      if (session.promoted.has(nodeID)) return true;
-    }
-    return false;
-  };
-
-  const queuedOverlayForNode = (nodeID: string): ActiveLayoutOverlay | undefined => {
-    let overlay: ActiveLayoutOverlay | undefined;
-    for (const item of items) {
-      if (item.kind === "move") {
-        const match = item.positions.find((position) => position.id === nodeID);
-        if (!match) continue;
-        overlay = {
-          ...overlay,
-          x: match.x,
-          y: match.y,
-          zIndex: match.z_index,
-        };
-      } else if (item.layout.id === nodeID) {
-        overlay = {
-          ...overlay,
-          x: item.layout.x,
-          y: item.layout.y,
-          width: item.layout.width,
-          height: item.layout.height,
-        };
-      }
-    }
-    return overlay;
-  };
-
-  const syncOverlays = (nodeIDs?: readonly string[]) => {
-    const state = store.getState();
-    const candidates = new Set<string>(nodeIDs ?? []);
-    if (!nodeIDs) {
-      for (const id of Object.keys(state.activeLayoutOverlays)) candidates.add(id);
-      for (const item of items) {
-        for (const id of commitItemNodeIDs(item)) candidates.add(id);
-      }
-    }
-    const updates: Record<string, ActiveLayoutOverlay> = {};
-    const clearIDs: string[] = [];
-    for (const nodeID of candidates) {
-      const queued = queuedOverlayForNode(nodeID);
-      const gesture = getActiveGestureOverlay?.(nodeID);
-      if (gesture) {
-        updates[nodeID] = { ...queued, ...gesture };
-      } else if (queued) {
-        updates[nodeID] = queued;
-      } else if (!isActivelyDragged(nodeID)) {
-        clearIDs.push(nodeID);
-      }
-    }
-    if (clearIDs.length > 0) state.clearActiveLayoutOverlays(clearIDs);
-    if (Object.keys(updates).length > 0) state.setActiveLayoutOverlays(updates, true);
-  };
-
-  const commitItemToRecords = (item: LayoutCommitItem) => {
-    const currentRecords = store.getState().records;
-    if (item.kind === "move") {
-      const byID = new Map(currentRecords.map((record) => [record.node.id, record]));
-      const saved: NodeLayout[] = [];
-      for (const position of item.positions) {
-        const record = byID.get(position.id);
-        if (!record) continue;
-        saved.push({
-          id: position.id,
-          x: position.x,
-          y: position.y,
-          width: record.width,
-          height: record.height,
-          z_index: position.z_index,
-        });
-      }
-      if (saved.length > 0) onApplySavedLayouts(saved);
-      return;
-    }
-    const record = currentRecords.find((candidate) => candidate.node.id === item.layout.id);
-    if (!record) return;
-    onApplySavedLayouts([{ ...item.layout, z_index: record.z_index }]);
-  };
-
-  const flushQueue = async (includeFailed: boolean): Promise<void> => {
-    if (items.length === 0) return;
-    if (!includeFailed && failedCause !== null) return;
-    await queue.enqueue(async () => {
-      if (includeFailed && failedCause !== null) {
-        failedCause = null;
-      }
-      while (items.length > 0 && failedCause === null) {
-        const head = items[0]!;
-        const affectedIDs = commitItemNodeIDs(head);
-        try {
-          if (head.kind === "move") {
-            await api.projects.updateNodePositions(projectID, head.positions);
-          } else {
-            await api.projects.updateNodeLayout(projectID, head.layout);
-          }
-        } catch (cause) {
-          failedCause = cause;
-          onError(translateLibraryError(cause, activeMessages().canvasMediaOperationFailed()));
-          throw cause;
-        }
-        if (items[0] === head) {
-          items.shift();
-        }
-        commitItemToRecords(head);
-        syncOverlays(affectedIDs);
-        if (failedCause === null) {
-          onError("");
-        }
-      }
-    }, false);
-  };
-
-  return {
-    commitMovedPositions: async (positions) => {
-      if (!positions.length) return;
-      const cloned = positions.map((position) => ({ ...position }));
-      items.push({ kind: "move", positions: cloned });
-      syncOverlays(cloned.map((position) => position.id));
-      await flushQueue(false);
-    },
-    commitResizedLayout: async (layout) => {
-      const cloned = { ...layout };
-      items.push({ kind: "resize", layout: cloned });
-      syncOverlays([cloned.id]);
-      await flushQueue(false);
-    },
-    retryFailedLayouts: async () => {
-      if (items.length === 0 || failedCause === null) return;
-      await flushQueue(true);
-    },
-    discardNode: (nodeID) => {
-      const previousHead = items[0];
-      const nextItems: LayoutCommitItem[] = [];
-      for (const item of items) {
-        if (item.kind === "move") {
-          const remaining = item.positions.filter((position) => position.id !== nodeID);
-          if (remaining.length > 0) {
-            nextItems.push({ kind: "move", positions: remaining });
-          }
-        } else if (item.layout.id !== nodeID) {
-          nextItems.push(item);
-        }
-      }
-      items.length = 0;
-      items.push(...nextItems);
-      if (failedCause !== null && (items.length === 0 || items[0] !== previousHead)) {
-        failedCause = null;
-        onError("");
-      }
-      syncOverlays([nodeID]);
-    },
-    flushPendingLayouts: () => flushQueue(true),
-    syncOverlays,
-    getEffectiveLayout: (nodeID) => {
-      const record = store.getState().records.find((candidate) => candidate.node.id === nodeID);
-      if (!record) return null;
-      const queued = queuedOverlayForNode(nodeID);
-      return {
-        id: nodeID,
-        x: queued?.x ?? record.x,
-        y: queued?.y ?? record.y,
-        width: queued?.width ?? record.width,
-        height: queued?.height ?? record.height,
-      };
     },
   };
 }

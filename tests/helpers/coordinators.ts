@@ -36,7 +36,11 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
       }
       switch (method) {
         case "Projects.GetCanvas":
-          return { project: structuredClone(project), nodes: structuredClone(nodes) };
+          return {
+            project: structuredClone(project),
+            nodes: structuredClone(nodes),
+            groups: [],
+          };
         case "Projects.GetCanvasPositions":
         case "Projects.GetCanvasLayouts":
           return [];

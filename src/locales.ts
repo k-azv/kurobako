@@ -8583,6 +8583,126 @@ export interface Messages {
    * `Created cropped node "{name}", but canvas refresh failed: {reason}`
    */
   canvasCropReloadFailed(name: string, reason: string): string;
+  /**
+   * Error when operating on a canvas group that no longer exists.
+   *
+   * `Canvas group not found`
+   */
+  errCanvasGroupNotFound(): string;
+  /**
+   * Error when specifying an unsupported semantic color key for a canvas group.
+   *
+   * `Unsupported canvas group color`
+   */
+  errInvalidCanvasGroupColor(): string;
+  /**
+   * Undo action label for creating a canvas group.
+   *
+   * `Group nodes`
+   */
+  undoKindCreateGroup(): string;
+  /**
+   * Undo action label for dissolving a canvas group while preserving its member nodes.
+   *
+   * `Ungroup`
+   */
+  undoKindUngroup(): string;
+  /**
+   * Undo action label for renaming a canvas group.
+   *
+   * `Rename group`
+   */
+  undoKindRenameGroup(): string;
+  /**
+   * Undo action label for changing a canvas group semantic color.
+   *
+   * `Change group color`
+   */
+  undoKindRecolorGroup(): string;
+  /**
+   * Localized prefix used by the backend when auto-numbering new canvas groups.
+   *
+   * `Group`
+   */
+  canvasGroupDefaultNamePrefix(): string;
+  /**
+   * Label for the neutral default canvas group color.
+   *
+   * `Neutral`
+   */
+  canvasGroupColorNeutral(): string;
+  /**
+   * Label for the slate muted canvas group color.
+   *
+   * `Slate`
+   */
+  canvasGroupColorSlate(): string;
+  /**
+   * Label for the amber muted canvas group color.
+   *
+   * `Amber`
+   */
+  canvasGroupColorAmber(): string;
+  /**
+   * Label for the sage muted canvas group color.
+   *
+   * `Sage`
+   */
+  canvasGroupColorSage(): string;
+  /**
+   * Label for the rose muted canvas group color.
+   *
+   * `Rose`
+   */
+  canvasGroupColorRose(): string;
+  /**
+   * Label for the violet muted canvas group color.
+   *
+   * `Violet`
+   */
+  canvasGroupColorViolet(): string;
+  /**
+   * Context menu label to group the selected canvas nodes.
+   *
+   * `Group`
+   */
+  canvasMenuGroup(): string;
+  /**
+   * Context menu label to dissolve a canvas group while keeping its nodes.
+   *
+   * `Ungroup`
+   */
+  canvasMenuUngroup(): string;
+  /**
+   * Section label for switching a canvas group semantic color.
+   *
+   * `Color`
+   */
+  canvasMenuGroupColor(): string;
+  /**
+   * Accessible label for renaming a canvas group.
+   *
+   * `Rename group {name}`
+   */
+  canvasGroupRenameAriaLabel(name: string): string;
+  /**
+   * Accessible label for the canvas group color swatch trigger.
+   *
+   * `Group color: {color}`
+   */
+  canvasGroupColorAriaLabel(color: string): string;
+  /**
+   * Accessible label for a selectable canvas group container.
+   *
+   * `Group {name}`
+   */
+  canvasGroupAriaLabel(name: string): string;
+  /**
+   * Accessible label for selecting a semantic color option for a canvas group.
+   *
+   * `Set group color to {color}`
+   */
+  canvasGroupColorOptionAriaLabel(color: string): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -10023,6 +10143,26 @@ const catalog = createCatalog<Messages>({
     "canvasMenuCrop": [],
     "canvasCropCreated": ["name"],
     "canvasCropReloadFailed": ["name", "reason"],
+    "errCanvasGroupNotFound": [],
+    "errInvalidCanvasGroupColor": [],
+    "undoKindCreateGroup": [],
+    "undoKindUngroup": [],
+    "undoKindRenameGroup": [],
+    "undoKindRecolorGroup": [],
+    "canvasGroupDefaultNamePrefix": [],
+    "canvasGroupColorNeutral": [],
+    "canvasGroupColorSlate": [],
+    "canvasGroupColorAmber": [],
+    "canvasGroupColorSage": [],
+    "canvasGroupColorRose": [],
+    "canvasGroupColorViolet": [],
+    "canvasMenuGroup": [],
+    "canvasMenuUngroup": [],
+    "canvasMenuGroupColor": [],
+    "canvasGroupRenameAriaLabel": ["name"],
+    "canvasGroupColorAriaLabel": ["color"],
+    "canvasGroupAriaLabel": ["name"],
+    "canvasGroupColorOptionAriaLabel": ["color"],
   },
   messages: {
     "en": {
@@ -11456,6 +11596,26 @@ const catalog = createCatalog<Messages>({
       "canvasMenuCrop": "Crop",
       "canvasCropCreated": "Created cropped node \"{name}\"",
       "canvasCropReloadFailed": "Created cropped node \"{name}\", but canvas refresh failed: {reason}",
+      "errCanvasGroupNotFound": "Canvas group not found",
+      "errInvalidCanvasGroupColor": "Unsupported canvas group color",
+      "undoKindCreateGroup": "Group nodes",
+      "undoKindUngroup": "Ungroup",
+      "undoKindRenameGroup": "Rename group",
+      "undoKindRecolorGroup": "Change group color",
+      "canvasGroupDefaultNamePrefix": "Group",
+      "canvasGroupColorNeutral": "Neutral",
+      "canvasGroupColorSlate": "Slate",
+      "canvasGroupColorAmber": "Amber",
+      "canvasGroupColorSage": "Sage",
+      "canvasGroupColorRose": "Rose",
+      "canvasGroupColorViolet": "Violet",
+      "canvasMenuGroup": "Group",
+      "canvasMenuUngroup": "Ungroup",
+      "canvasMenuGroupColor": "Color",
+      "canvasGroupRenameAriaLabel": "Rename group {name}",
+      "canvasGroupColorAriaLabel": "Group color: {color}",
+      "canvasGroupAriaLabel": "Group {name}",
+      "canvasGroupColorOptionAriaLabel": "Set group color to {color}",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -12888,6 +13048,26 @@ const catalog = createCatalog<Messages>({
       "canvasMenuCrop": "裁剪",
       "canvasCropCreated": "已创建裁剪节点「{name}」",
       "canvasCropReloadFailed": "已创建裁剪节点「{name}」，但画布刷新失败：{reason}",
+      "errCanvasGroupNotFound": "未找到该画布编组",
+      "errInvalidCanvasGroupColor": "不支持的编组色标",
+      "undoKindCreateGroup": "编组",
+      "undoKindUngroup": "取消编组",
+      "undoKindRenameGroup": "重命名编组",
+      "undoKindRecolorGroup": "切换编组色标",
+      "canvasGroupDefaultNamePrefix": "编组",
+      "canvasGroupColorNeutral": "中性",
+      "canvasGroupColorSlate": "青灰",
+      "canvasGroupColorAmber": "琥珀",
+      "canvasGroupColorSage": "灰绿",
+      "canvasGroupColorRose": "灰粉",
+      "canvasGroupColorViolet": "灰紫",
+      "canvasMenuGroup": "编组",
+      "canvasMenuUngroup": "取消编组",
+      "canvasMenuGroupColor": "色标",
+      "canvasGroupRenameAriaLabel": "重命名编组 {name}",
+      "canvasGroupColorAriaLabel": "编组色标：{color}",
+      "canvasGroupAriaLabel": "编组 {name}",
+      "canvasGroupColorOptionAriaLabel": "将编组色标设为{color}",
     },
   },
 });

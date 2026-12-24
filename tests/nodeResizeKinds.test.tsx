@@ -135,6 +135,7 @@ describe("video, audio, and text node resize", () => {
     // 换素材 / 切换不同比例版本：保留持久化宽度 400，实时按新比例 1:2 重算高度 800，不写库
     const swappedCanvas: Canvas = {
       project,
+      groups: [],
       nodes: [
         makeCanvasNode({
           node: {
@@ -585,6 +586,7 @@ describe("video, audio, and text node resize", () => {
     });
     const currentCanvas = (): Canvas => ({
       project,
+      groups: [],
       nodes: [
         makeCanvasNode({
           node: { id: "n-img", type: imgState.type, name: "跨类型节点" },
@@ -934,6 +936,7 @@ describe("video, audio, and text node resize", () => {
 
     const vidDoneCanvas: Canvas = {
       project,
+      groups: [],
       nodes: [
         makeCanvasNode({
           node: { id: "vid-empty", type: "video", name: "待生成视频", media: videoMedia },
@@ -981,6 +984,7 @@ describe("video, audio, and text node resize", () => {
 
     const audDoneCanvas: Canvas = {
       project,
+      groups: [],
       nodes: [
         vidDoneCanvas.nodes[0]!,
         makeCanvasNode({

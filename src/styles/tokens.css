@@ -57,6 +57,61 @@
   --canvas-selection-border: rgba(244, 246, 250, 0.24);
   --selection-bg: rgba(244, 246, 250, 0.2);
 
+  /* 画布编组莫兰迪暗室语义色标（6 档闭集，未来换色板或主题仅需修改此处） */
+  --group-neutral-bg: rgba(244, 246, 250, 0.035);
+  --group-neutral-bg-selected: rgba(244, 246, 250, 0.065);
+  --group-neutral-border: rgba(244, 246, 250, 0.14);
+  --group-neutral-border-hover: rgba(244, 246, 250, 0.28);
+  --group-neutral-border-selected: rgba(244, 246, 250, 0.56);
+  --group-neutral-dot: #8c94a3;
+  --group-neutral-minimap-fill: rgba(244, 246, 250, 0.08);
+  --group-neutral-minimap-stroke: rgba(244, 246, 250, 0.28);
+
+  --group-slate-bg: rgba(130, 152, 176, 0.06);
+  --group-slate-bg-selected: rgba(130, 152, 176, 0.1);
+  --group-slate-border: rgba(130, 152, 176, 0.24);
+  --group-slate-border-hover: rgba(130, 152, 176, 0.42);
+  --group-slate-border-selected: rgba(154, 176, 200, 0.68);
+  --group-slate-dot: #88a0b8;
+  --group-slate-minimap-fill: rgba(130, 152, 176, 0.14);
+  --group-slate-minimap-stroke: rgba(130, 152, 176, 0.46);
+
+  --group-amber-bg: rgba(190, 156, 114, 0.06);
+  --group-amber-bg-selected: rgba(190, 156, 114, 0.1);
+  --group-amber-border: rgba(190, 156, 114, 0.24);
+  --group-amber-border-hover: rgba(190, 156, 114, 0.42);
+  --group-amber-border-selected: rgba(210, 178, 138, 0.68);
+  --group-amber-dot: #bfa078;
+  --group-amber-minimap-fill: rgba(190, 156, 114, 0.14);
+  --group-amber-minimap-stroke: rgba(190, 156, 114, 0.46);
+
+  --group-sage-bg: rgba(136, 172, 152, 0.06);
+  --group-sage-bg-selected: rgba(136, 172, 152, 0.1);
+  --group-sage-border: rgba(136, 172, 152, 0.24);
+  --group-sage-border-hover: rgba(136, 172, 152, 0.42);
+  --group-sage-border-selected: rgba(160, 194, 174, 0.68);
+  --group-sage-dot: #8cb09c;
+  --group-sage-minimap-fill: rgba(136, 172, 152, 0.14);
+  --group-sage-minimap-stroke: rgba(136, 172, 152, 0.46);
+
+  --group-rose-bg: rgba(186, 134, 140, 0.06);
+  --group-rose-bg-selected: rgba(186, 134, 140, 0.1);
+  --group-rose-border: rgba(186, 134, 140, 0.24);
+  --group-rose-border-hover: rgba(186, 134, 140, 0.42);
+  --group-rose-border-selected: rgba(208, 158, 164, 0.68);
+  --group-rose-dot: #ba8a90;
+  --group-rose-minimap-fill: rgba(186, 134, 140, 0.14);
+  --group-rose-minimap-stroke: rgba(186, 134, 140, 0.46);
+
+  --group-violet-bg: rgba(154, 140, 178, 0.06);
+  --group-violet-bg-selected: rgba(154, 140, 178, 0.1);
+  --group-violet-border: rgba(154, 140, 178, 0.24);
+  --group-violet-border-hover: rgba(154, 140, 178, 0.42);
+  --group-violet-border-selected: rgba(176, 164, 200, 0.68);
+  --group-violet-dot: #9c8eb4;
+  --group-violet-minimap-fill: rgba(154, 140, 178, 0.14);
+  --group-violet-minimap-stroke: rgba(154, 140, 178, 0.46);
+
   /* 状态色（还原 a90738c0 与 DESIGN.md 暗房高对比色值） */
   --status-done: #93c4ae;
   --status-running: #f4f6fa;

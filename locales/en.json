@@ -7337,5 +7337,109 @@
         "example": "Request timed out"
       }
     }
+  },
+  "errCanvasGroupNotFound": "Canvas group not found",
+  "@errCanvasGroupNotFound": {
+    "description": "Error when operating on a canvas group that no longer exists."
+  },
+  "errInvalidCanvasGroupColor": "Unsupported canvas group color",
+  "@errInvalidCanvasGroupColor": {
+    "description": "Error when specifying an unsupported semantic color key for a canvas group."
+  },
+  "undoKindCreateGroup": "Group nodes",
+  "@undoKindCreateGroup": {
+    "description": "Undo action label for creating a canvas group."
+  },
+  "undoKindUngroup": "Ungroup",
+  "@undoKindUngroup": {
+    "description": "Undo action label for dissolving a canvas group while preserving its member nodes."
+  },
+  "undoKindRenameGroup": "Rename group",
+  "@undoKindRenameGroup": {
+    "description": "Undo action label for renaming a canvas group."
+  },
+  "undoKindRecolorGroup": "Change group color",
+  "@undoKindRecolorGroup": {
+    "description": "Undo action label for changing a canvas group semantic color."
+  },
+  "canvasGroupDefaultNamePrefix": "Group",
+  "@canvasGroupDefaultNamePrefix": {
+    "description": "Localized prefix used by the backend when auto-numbering new canvas groups."
+  },
+  "canvasGroupColorNeutral": "Neutral",
+  "@canvasGroupColorNeutral": {
+    "description": "Label for the neutral default canvas group color."
+  },
+  "canvasGroupColorSlate": "Slate",
+  "@canvasGroupColorSlate": {
+    "description": "Label for the slate muted canvas group color."
+  },
+  "canvasGroupColorAmber": "Amber",
+  "@canvasGroupColorAmber": {
+    "description": "Label for the amber muted canvas group color."
+  },
+  "canvasGroupColorSage": "Sage",
+  "@canvasGroupColorSage": {
+    "description": "Label for the sage muted canvas group color."
+  },
+  "canvasGroupColorRose": "Rose",
+  "@canvasGroupColorRose": {
+    "description": "Label for the rose muted canvas group color."
+  },
+  "canvasGroupColorViolet": "Violet",
+  "@canvasGroupColorViolet": {
+    "description": "Label for the violet muted canvas group color."
+  },
+  "canvasMenuGroup": "Group",
+  "@canvasMenuGroup": {
+    "description": "Context menu label to group the selected canvas nodes."
+  },
+  "canvasMenuUngroup": "Ungroup",
+  "@canvasMenuUngroup": {
+    "description": "Context menu label to dissolve a canvas group while keeping its nodes."
+  },
+  "canvasMenuGroupColor": "Color",
+  "@canvasMenuGroupColor": {
+    "description": "Section label for switching a canvas group semantic color."
+  },
+  "canvasGroupRenameAriaLabel": "Rename group {name}",
+  "@canvasGroupRenameAriaLabel": {
+    "description": "Accessible label for renaming a canvas group.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Group 1"
+      }
+    }
+  },
+  "canvasGroupColorAriaLabel": "Group color: {color}",
+  "@canvasGroupColorAriaLabel": {
+    "description": "Accessible label for the canvas group color swatch trigger.",
+    "placeholders": {
+      "color": {
+        "type": "String",
+        "example": "Neutral"
+      }
+    }
+  },
+  "canvasGroupAriaLabel": "Group {name}",
+  "@canvasGroupAriaLabel": {
+    "description": "Accessible label for a selectable canvas group container.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Group 1"
+      }
+    }
+  },
+  "canvasGroupColorOptionAriaLabel": "Set group color to {color}",
+  "@canvasGroupColorOptionAriaLabel": {
+    "description": "Accessible label for selecting a semantic color option for a canvas group.",
+    "placeholders": {
+      "color": {
+        "type": "String",
+        "example": "Sage"
+      }
+    }
   }
 }

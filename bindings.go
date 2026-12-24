@@ -118,6 +118,45 @@ func (api projectsAPI) UpdateNodeLayout(ctx context.Context, projectID string, l
 	return wireError(api.service.UpdateNodeLayout(ctx, projectID, layout))
 }
 
+// 画布编组
+
+func (api projectsAPI) CreateCanvasGroup(ctx context.Context, projectID string, nodeIDs []string) (project.CreateCanvasGroupResult, error) {
+	prefix := appMessages().CanvasGroupDefaultNamePrefix()
+	if api.undo != nil {
+		return wireValue(api.undo.CreateCanvasGroup(ctx, projectID, nodeIDs, prefix))
+	}
+	return wireValue(api.service.CreateCanvasGroup(ctx, projectID, nodeIDs, prefix))
+}
+
+func (api projectsAPI) UngroupCanvasGroup(ctx context.Context, projectID, groupID string) (project.UngroupCanvasGroupResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.UngroupCanvasGroup(ctx, projectID, groupID))
+	}
+	return wireValue(api.service.UngroupCanvasGroup(ctx, projectID, groupID))
+}
+
+func (api projectsAPI) RenameCanvasGroup(ctx context.Context, projectID, groupID, name string) (project.CanvasGroup, error) {
+	prefix := appMessages().CanvasGroupDefaultNamePrefix()
+	if api.undo != nil {
+		return wireValue(api.undo.RenameCanvasGroup(ctx, projectID, groupID, name, prefix))
+	}
+	return wireValue(api.service.RenameCanvasGroup(ctx, projectID, groupID, name, prefix))
+}
+
+func (api projectsAPI) UpdateCanvasGroupColor(ctx context.Context, projectID, groupID, color string) (project.CanvasGroup, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.UpdateCanvasGroupColor(ctx, projectID, groupID, color))
+	}
+	return wireValue(api.service.UpdateCanvasGroupColor(ctx, projectID, groupID, color))
+}
+
+func (api projectsAPI) MoveCanvasGroup(ctx context.Context, projectID, groupID string, groupZIndex int, positions []project.Position) error {
+	if api.undo != nil {
+		return wireError(api.undo.MoveCanvasGroup(ctx, projectID, groupID, groupZIndex, positions))
+	}
+	return wireError(api.service.MoveCanvasGroup(ctx, projectID, groupID, groupZIndex, positions))
+}
+
 // 画布节点创建
 
 func (api projectsAPI) CreateCanvasNode(ctx context.Context, projectID, kind string, positionX, positionY float64) (project.CanvasNode, error) {

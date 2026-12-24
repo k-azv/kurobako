@@ -15,7 +15,7 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import { api, type CanvasNode, type NodeLayout } from "@/api/client";
+import { api, type CanvasNode, type NodeLayout, type Position } from "@/api/client";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
@@ -28,11 +28,7 @@ import {
 import type { NodeKind } from "@/components/nodeKinds";
 import { useMediaExport } from "@/components/shared/mediaExport";
 import {
-  DEFAULT_CANVAS_NOTICE_DURATION_MS,
   type CanvasNodeProjectionMap,
-  CanvasNotice,
-  CanvasNoticeOptions,
-  CanvasNoticeTarget,
   CanvasOverlaySlotProps,
   CanvasReadState,
   HighlightedReferenceEdge,
@@ -69,9 +65,9 @@ import {
   projectViewerVersions,
 } from "./canvasProjectors";
 import { normalizeCanvasShiftWheel, useCanvasWindowShortcuts } from "./canvasShortcuts";
+import { createCanvasLayoutSaver } from "./canvasLayoutSaver";
 import {
   canvasStore,
-  createCanvasLayoutSaver,
   createTextSaver,
   useCanvasStore,
   type ActiveLayoutOverlay,
@@ -95,6 +91,8 @@ import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
 import { useCanvasClipboard } from "./useCanvasClipboard";
+import { useCanvasNotice } from "./CanvasBottomFeedback";
+import { useCanvasGroups } from "./useCanvasGroups";
 import { useCanvasImageCrop } from "./useCanvasImageCrop";
 import { useCanvasMinimap } from "./useCanvasMinimap";
 import { useCanvasNodeResize } from "./useCanvasNodeResize";
@@ -192,7 +190,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [menu, setMenu] = useState<CanvasMenu | null>(null);
   const [error, setError] = useState("");
   const [positionError, setPositionError] = useState("");
-  const [notice, setNotice] = useState<CanvasNotice | null>(null);
+  const clearError = useCallback(() => setError(""), []);
+  const { notice, dismissNotice, showNotice } = useCanvasNotice(clearError);
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
   const [highlightedReferenceEdge, setHighlightedReferenceEdge] =
     useState<HighlightedReferenceEdge | null>(null);
@@ -265,7 +264,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const editingID = useRef<string | null>(null);
   const textEditorRef = useRef<TextEditorHandle | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
-  const noticeTimer = useRef<number | undefined>(undefined);
   const audioDrawerHeights = useRef(new Map<string, number>());
   const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
@@ -276,6 +274,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const cancelActiveResizeRef = useRef<() => boolean>(() => false);
   const cancelResizeForNodeRef = useRef<(nodeID: string) => void>(() => {});
   const getActiveResizeOverlayRef = useRef<(nodeID: string) => ActiveLayoutOverlay | undefined>(
+    () => undefined,
+  );
+  const getActiveGroupZOverrideRef = useRef<(groupID: string) => number | undefined>(
     () => undefined,
   );
 
@@ -317,48 +318,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useEffect(() => {
     onCanvasReadStateChange(canvasReadState);
   }, [canvasReadState, onCanvasReadStateChange]);
-
-  const dismissNotice = useCallback(() => {
-    if (noticeTimer.current !== undefined) {
-      window.clearTimeout(noticeTimer.current);
-      noticeTimer.current = undefined;
-    }
-    setNotice(null);
-  }, []);
-
-  const showNotice = useCallback(
-    (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => {
-      setError("");
-      if (noticeTimer.current !== undefined) {
-        window.clearTimeout(noticeTimer.current);
-        noticeTimer.current = undefined;
-      }
-      const rawDuration = options?.durationMs ?? DEFAULT_CANVAS_NOTICE_DURATION_MS;
-      const durationMs = Number.isFinite(rawDuration)
-        ? Math.max(0, rawDuration)
-        : DEFAULT_CANVAS_NOTICE_DURATION_MS;
-      if (durationMs === 0) {
-        setNotice(null);
-        return;
-      }
-      const next: CanvasNotice = { message: text };
-      if (target) next.target = target;
-      if (options?.renderMessage) next.renderMessage = options.renderMessage;
-      setNotice(next);
-      noticeTimer.current = window.setTimeout(() => {
-        setNotice(null);
-        noticeTimer.current = undefined;
-      }, durationMs);
-    },
-    [],
-  );
-
-  useEffect(
-    () => () => {
-      if (noticeTimer.current !== undefined) window.clearTimeout(noticeTimer.current);
-    },
-    [],
-  );
 
   const replaceNodes = useCallback((update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => {
     canvasStore.getState().updateNodes(update);
@@ -461,9 +420,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         queue,
         dragSessions,
         getActiveGestureOverlay: (nodeID) => getActiveResizeOverlayRef.current(nodeID),
+        getActiveGroupZOverride: (groupID) => getActiveGroupZOverrideRef.current(groupID),
         onApplySavedLayouts: (layouts) => {
           syncHandleRef.current?.applySavedLayouts(layouts);
         },
+        onReloadCanvas: async () => (await syncHandleRef.current?.reload()) ?? false,
         onError: setPositionError,
       }),
     [projectID, queue],
@@ -671,16 +632,21 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const effectiveDragging = dragging || canvasResize.resizing;
   focusContextRef.current.dragging = effectiveDragging;
 
-  const { centerAndSelectNode, handoffFocusToNodeCard, focusNode, scheduleOnboardingFocus } =
-    useCanvasNodeFocus({
-      canvas,
-      flow,
-      hasNodes: nodes.length > 0,
-      reducedMotion,
-      openConfigurationNode,
-      setConfigurationNode,
-      setExpandedVersionNodeID,
-    });
+  const {
+    centerAndSelectNode,
+    handoffFocusToNodeCard,
+    focusNode,
+    focusGroup,
+    scheduleOnboardingFocus,
+  } = useCanvasNodeFocus({
+    canvas,
+    flow,
+    hasNodes: nodes.length > 0,
+    reducedMotion,
+    openConfigurationNode,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+  });
 
   const commitRewireReferences = useCallback(
     (fromSourceID: string, toSourceID: string, dragToken: number): Promise<void> =>
@@ -764,6 +730,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     hasSelection: () => {
       const state = canvasStore.getState();
       return (
+        state.selectedGroupID !== null ||
         state.nodes.some((node) => node.selected) ||
         filterInteractiveSelectedEdges(state.edges, connectionVisibility.isEdgeInteractive).length >
           0
@@ -907,6 +874,26 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setError,
   });
 
+  const storeGroups = useCanvasStore((state) => state.groups);
+  const canvasGroups = useCanvasGroups({
+    projectID,
+    canvas,
+    groups: storeGroups,
+    nextZIndex,
+    layoutSaver,
+    flushPendingLayouts: flushPendingCanvasLayouts,
+    reloadCanvas,
+    run,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+  });
+  getActiveGroupZOverrideRef.current = canvasGroups.getActiveGroupZOverride;
+
+  const commitDraggedNodes = useCallback(
+    (positions: Position[]) => layoutSaver.commitMovedPositions(positions),
+    [layoutSaver],
+  );
+
   const interactions = useCanvasInteractions({
     nodesRef,
     edges,
@@ -914,6 +901,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     deleteNodes: nodeActions.deleteNodes,
     copySelection: clipboard.copySelection,
     duplicateSelection: clipboard.duplicateSelection,
+    groupSelection: canvasGroups.createGroup,
+    ungroupSelection: canvasGroups.ungroupSelection,
     isGestureActive: isCanvasGestureActive,
     undo: async () => {
       await undo();
@@ -1213,6 +1202,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               dragSessions={dragSessions}
               setDragging={setDragging}
               commitMovedPositions={layoutSaver.commitMovedPositions}
+              commitDraggedNodes={commitDraggedNodes}
+              canvasGroups={canvasGroups}
               retryFailedPositions={layoutSaver.retryFailedLayouts}
               detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
               retryDetachedPromptSaves={retryDetachedPromptSaves}
@@ -1246,6 +1237,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               textSaver={textSaver}
               notice={notice}
               focusCanvasNode={focusNode}
+              focusCanvasGroup={focusGroup}
               dismissNotice={dismissNotice}
               error={error}
               positionError={positionError}

@@ -42,6 +42,14 @@ import {
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
+import { resolveCanvasGroupColor, type CanvasGroupColorKey } from "./canvasGroupColors";
+import { renderGroupContextMenuItems, renderGroupMembershipMenuItem } from "./CanvasGroupMenu";
+import {
+  memberIDsForGroup,
+  selectionMatchesFullGroup,
+  type CanvasGroupProjection,
+} from "./canvasGroupGeometry";
+import { canvasStore } from "./canvasStore";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { visibleCanvasCenter } from "./projectAssetPlacement";
 
@@ -121,6 +129,7 @@ export type CanvasMenu =
       nodeID: string;
       selectedIDs: string[];
       taskLocked: boolean;
+      fullGroupID?: string | null;
     })
   | (CanvasMenuBase & {
       kind: "edge";
@@ -132,6 +141,15 @@ export type CanvasMenu =
       kind: "selection";
       nodeIDs: string[];
       edges: SelectionMenuEdge[];
+      taskLocked: boolean;
+      canExport: boolean;
+      fullGroupID?: string | null;
+    })
+  | (CanvasMenuBase & {
+      kind: "group";
+      groupID: string;
+      groupColor: CanvasGroupColorKey;
+      memberIDs: string[];
       taskLocked: boolean;
       canExport: boolean;
     });
@@ -303,6 +321,7 @@ export function createNodeMenuHandler({
         })),
       );
     }
+    const storeState = canvasStore.getState();
     setMenu({
       kind: "node",
       anchor: menuPointAnchor(event.clientX, event.clientY),
@@ -311,7 +330,47 @@ export function createNodeMenuHandler({
       nodeID: node.id,
       selectedIDs: [node.id],
       taskLocked: Boolean(node.data.taskLocked),
+      fullGroupID: selectionMatchesFullGroup(
+        [node.id],
+        storeState.records,
+        storeState.activeLayoutOverlays,
+      ),
     });
+  };
+}
+
+export interface CreateGroupMenuHandlerProps {
+  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
+  groupMenu: (
+    groupID: string,
+    anchor: MenuAnchor,
+    returnFocus: Element | null,
+  ) => CanvasMenu | null;
+  canvas: RefObject<HTMLDivElement | null>;
+}
+
+export function createGroupMenuHandler({
+  setMenu,
+  groupMenu,
+  canvas,
+}: CreateGroupMenuHandlerProps): (
+  event: ReactMouseEvent<Element>,
+  projection: CanvasGroupProjection,
+) => void {
+  return (event, projection) => {
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (shouldPreserveNativeContextMenu(nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const next = groupMenu(
+      projection.group.id,
+      menuPointAnchor(event.clientX, event.clientY),
+      event.currentTarget instanceof Element ? event.currentTarget : canvas.current,
+    );
+    if (next) setMenu(next);
   };
 }
 
@@ -342,6 +401,11 @@ export function createCanvasKeyboardMenu({
     anchor: MenuAnchor,
     returnFocus: Element | null,
   ) => CanvasMenu;
+  groupMenu: (
+    groupID: string,
+    anchor: MenuAnchor,
+    returnFocus: Element | null,
+  ) => CanvasMenu | null;
 } {
   const nodeElement = (nodeID: string): HTMLElement | null =>
     canvas.current?.querySelector<HTMLElement>(
@@ -398,6 +462,7 @@ export function createCanvasKeyboardMenu({
     returnFocus: Element | null,
   ): CanvasMenu => {
     const targets = collectSelectionMenuTargets(selectedNodes, edges, isEdgeInteractive);
+    const storeState = canvasStore.getState();
     return {
       kind: "selection",
       anchor,
@@ -407,6 +472,38 @@ export function createCanvasKeyboardMenu({
       edges: targets.edges,
       taskLocked: hasTaskLockedNode(targets.nodeIDs, taskViewRef.current.lockedNodeIDs),
       canExport: selectionHasExportableNode(targets.nodeIDs, nodesRef.current, getTextBody),
+      fullGroupID: selectionMatchesFullGroup(
+        targets.nodeIDs,
+        storeState.records,
+        storeState.activeLayoutOverlays,
+      ),
+    };
+  };
+
+  const groupMenu = (
+    groupID: string,
+    anchor: MenuAnchor,
+    returnFocus: Element | null,
+  ): CanvasMenu | null => {
+    const storeState = canvasStore.getState();
+    const group = storeState.groups.find((entry) => entry.id === groupID);
+    if (!group) return null;
+    const memberIDs = memberIDsForGroup(
+      groupID,
+      storeState.records,
+      storeState.activeLayoutOverlays,
+    );
+    if (memberIDs.length === 0) return null;
+    return {
+      kind: "group",
+      anchor,
+      returnFocus,
+      fallbackFocus: canvas.current,
+      groupID,
+      groupColor: resolveCanvasGroupColor(group.color),
+      memberIDs,
+      taskLocked: hasTaskLockedNode(memberIDs, taskViewRef.current.lockedNodeIDs),
+      canExport: selectionHasExportableNode(memberIDs, nodesRef.current, getTextBody),
     };
   };
 
@@ -414,12 +511,37 @@ export function createCanvasKeyboardMenu({
     const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
     if (!requested) return false;
     const focusTarget = event.target instanceof Element ? event.target : null;
+    const groupTarget =
+      focusTarget instanceof HTMLElement
+        ? focusTarget.closest<HTMLElement>(".canvas-group[data-group-id]")
+        : null;
+    const onGroupBody =
+      focusTarget !== null &&
+      groupTarget !== null &&
+      (focusTarget === groupTarget || focusTarget.classList.contains("canvas-group-title"));
     const onCanvasBody =
       focusTarget === event.currentTarget ||
       focusTarget?.classList.contains("react-flow__pane") ||
       focusTarget?.classList.contains("canvas-multi-selection-rect") ||
       focusTarget?.classList.contains("canvas-multi-selection-hit");
-    if (!onCanvasBody && shouldPreserveNativeContextMenuForKeyboard(event.target)) return false;
+    if (!onCanvasBody && !onGroupBody && shouldPreserveNativeContextMenuForKeyboard(event.target)) {
+      return false;
+    }
+
+    if (onGroupBody && groupTarget) {
+      const groupID = groupTarget.dataset.groupId;
+      if (!groupID) return false;
+      const next = groupMenu(
+        groupID,
+        menuRectAnchor(groupTarget.getBoundingClientRect()),
+        focusTarget,
+      );
+      if (!next) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu(next);
+      return true;
+    }
 
     const nodeTarget =
       focusTarget instanceof HTMLElement
@@ -449,6 +571,7 @@ export function createCanvasKeyboardMenu({
         );
         return true;
       }
+      const storeState = canvasStore.getState();
       setMenu({
         kind: "node",
         anchor: menuRectAnchor(nodeTarget.getBoundingClientRect()),
@@ -457,6 +580,11 @@ export function createCanvasKeyboardMenu({
         nodeID,
         selectedIDs: [nodeID],
         taskLocked: Boolean(node.data.taskLocked),
+        fullGroupID: selectionMatchesFullGroup(
+          [nodeID],
+          storeState.records,
+          storeState.activeLayoutOverlays,
+        ),
       });
       return true;
     }
@@ -492,16 +620,35 @@ export function createCanvasKeyboardMenu({
     }
     if (selectedNodes.length) {
       const node = selectedNodes[0]!;
+      const storeState = canvasStore.getState();
+      const selectedIDs = selectedNodes.map((value) => value.id);
       setMenu({
         kind: "node",
         anchor: elementAnchor(`.react-flow__node[data-id="${CSS.escape(node.id)}"]`),
         returnFocus,
         fallbackFocus: canvas.current,
         nodeID: node.id,
-        selectedIDs: selectedNodes.map((value) => value.id),
+        selectedIDs,
         taskLocked: Boolean(node.data.taskLocked),
+        fullGroupID: selectionMatchesFullGroup(
+          selectedIDs,
+          storeState.records,
+          storeState.activeLayoutOverlays,
+        ),
       });
       return true;
+    }
+    const activeGroupID = canvasStore.getState().selectedGroupID;
+    if (activeGroupID) {
+      const next = groupMenu(
+        activeGroupID,
+        elementAnchor(`[data-testid="canvas-group-${CSS.escape(activeGroupID)}"]`),
+        returnFocus,
+      );
+      if (next) {
+        setMenu(next);
+        return true;
+      }
     }
     const selectedEdge = filterInteractiveSelectedEdges(edges, isEdgeInteractive)[0];
     if (selectedEdge) {
@@ -528,7 +675,7 @@ export function createCanvasKeyboardMenu({
     return true;
   };
 
-  return { openContextMenuFromKeyboard, nodeElement, edgeElement, selectionMenu };
+  return { openContextMenuFromKeyboard, nodeElement, edgeElement, selectionMenu, groupMenu };
 }
 
 export interface CanvasContextMenuProps {
@@ -555,6 +702,10 @@ export interface CanvasContextMenuProps {
   onDeleteSelection: (nodeIDs: string[], edges: SelectionMenuEdge[]) => void;
   onExportSelection: (nodeIDs: string[]) => void;
   onDisconnect: (source: string, target: string) => void;
+  onGroupNodes?: (nodeIDs: string[]) => void;
+  onUngroup?: (groupID: string) => void;
+  onRenameGroup?: (groupID: string) => void;
+  onUpdateGroupColor?: (groupID: string, color: CanvasGroupColorKey) => void;
 }
 
 export function CanvasContextMenu({
@@ -581,6 +732,10 @@ export function CanvasContextMenu({
   onDeleteSelection,
   onExportSelection,
   onDisconnect,
+  onGroupNodes,
+  onUngroup,
+  onRenameGroup,
+  onUpdateGroupColor,
 }: CanvasContextMenuProps): ReactElement | null {
   const { messages } = useLocale();
   const focusReturn = useMenuFocusReturn({
@@ -602,6 +757,27 @@ export function CanvasContextMenu({
   };
   if (menu.kind === "edge") {
     return renderCanvasEdgeMenu({ closeProps, menu, focusReturn, runAction, onDisconnect });
+  }
+
+  if (menu.kind === "group") {
+    return (
+      <CanvasMenuSurface
+        {...closeProps}
+        menu={menu}
+        testID="group-context-menu"
+        finalFocus={focusReturn.finalFocus}
+      >
+        {renderGroupContextMenuItems({
+          groupID: menu.groupID,
+          groupColor: menu.groupColor,
+          runAction,
+          onClose,
+          onRenameGroup,
+          onUpdateGroupColor,
+          onUngroup,
+        })}
+      </CanvasMenuSurface>
+    );
   }
 
   if (menu.kind === "pane") {
@@ -646,6 +822,15 @@ export function CanvasContextMenu({
         >
           {messages.canvasMenuExportSelection()}
         </MenuItem>
+        {renderGroupMembershipMenuItem({
+          ungroupTestID: "selection-context-ungroup",
+          groupTestID: "selection-context-group",
+          fullGroupID: menu.fullGroupID,
+          nodeIDs: menu.nodeIDs,
+          runAction,
+          onUngroup,
+          onGroupNodes,
+        })}
         <MenuSeparator />
         <MenuItem
           testID="selection-context-delete"
@@ -691,6 +876,15 @@ export function CanvasContextMenu({
       finalFocus={focusReturn.finalFocus}
     >
       {nodeItems}
+      {renderGroupMembershipMenuItem({
+        ungroupTestID: "node-context-ungroup",
+        groupTestID: "node-context-group",
+        fullGroupID: menu.fullGroupID,
+        nodeIDs: menu.selectedIDs,
+        runAction,
+        onUngroup,
+        onGroupNodes,
+      })}
       <MenuSeparator />
       <MenuItem
         testID="node-context-delete"

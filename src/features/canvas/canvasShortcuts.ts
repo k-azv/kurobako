@@ -1,9 +1,11 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { Edge } from "@xyflow/react";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import {
   blocksCanvasSpaceShortcut,
   blocksCanvasToolShortcut,
   hasBlockingOverlay,
+  hasNonCollapsedTextSelection,
   hasOpenEscapeLayer,
   isCanvasSearchShortcut,
   isCopyShortcut,
@@ -16,8 +18,11 @@ import {
   isUndoRedoShortcut,
   isUndoShortcut,
 } from "@/lib/uiTargets";
+import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
+import { selectionMatchesFullGroup } from "./canvasGroupGeometry";
 import { canvasStore } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
+import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
 export interface CanvasShortcutKeyEvent {
   readonly key: string;
@@ -47,6 +52,28 @@ export interface CanvasCaptureShortcutFacts {
   readonly isSearchComposing: FactValue;
 }
 
+function isGroupShortcut(
+  event: Pick<CanvasShortcutKeyEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+): boolean {
+  return Boolean(
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === "g",
+  );
+}
+
+function isUngroupShortcut(
+  event: Pick<CanvasShortcutKeyEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+): boolean {
+  return Boolean(
+    (event.ctrlKey || event.metaKey) &&
+    event.shiftKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === "g",
+  );
+}
+
 export interface CanvasBubbleShortcutFacts {
   readonly keyEvent: CanvasShortcutKeyEvent;
   readonly hasBlockingOverlay: FactValue;
@@ -59,6 +86,7 @@ export interface CanvasBubbleShortcutFacts {
   readonly hasNonCollapsedTextSelection: FactValue;
   readonly hasNodeSelection: FactValue;
   readonly hasSelection: FactValue;
+  readonly canUngroupSelection?: FactValue;
 }
 
 export interface CanvasToolShortcutFacts {
@@ -80,6 +108,8 @@ type CanvasBubbleAction =
   | "redo"
   | "copy_selection"
   | "duplicate_selection"
+  | "group_selection"
+  | "ungroup_selection"
   | "delete_selection";
 
 type CanvasToolAction = "set_select" | "set_hand" | "activate_space_pan" | "clear_selection";
@@ -250,11 +280,16 @@ export function decideCanvasBubbleShortcut(
   const redo = isRedoShortcut(facts.keyEvent);
   const copy = isCopyShortcut(facts.keyEvent);
   const duplicate = isDuplicateShortcut(facts.keyEvent);
+  const group = isGroupShortcut(facts.keyEvent);
+  const ungroup = isUngroupShortcut(facts.keyEvent);
   const deletesSelection = facts.keyEvent.key === "Delete" || facts.keyEvent.key === "Backspace";
-  if (!undo && !redo && !copy && !duplicate && !deletesSelection) {
+  if (!undo && !redo && !copy && !duplicate && !group && !ungroup && !deletesSelection) {
     return { kind: "delegate_to_editor" };
   }
-  if ((undo || redo || copy || duplicate) && isImeComposingKeyEvent(facts.keyEvent)) {
+  if (
+    (undo || redo || copy || duplicate || group || ungroup) &&
+    isImeComposingKeyEvent(facts.keyEvent)
+  ) {
     return { kind: "delegate_to_editor" };
   }
   if (isolation === "not_undo_redo" && readFact(facts.hasBlockingOverlay)) {
@@ -276,6 +311,27 @@ export function decideCanvasBubbleShortcut(
   }
   if (readFact(facts.insideConfigurationDock)) {
     return { kind: "delegate_to_editor" };
+  }
+  if (group) {
+    if (
+      readFact(facts.insideNodeNameEditor) ||
+      readFact(facts.isGestureActive) ||
+      !readFact(facts.hasNodeSelection)
+    ) {
+      return { kind: "delegate_to_editor" };
+    }
+    return { kind: "execute_canvas_action", action: "group_selection" };
+  }
+  if (ungroup) {
+    if (
+      readFact(facts.insideNodeNameEditor) ||
+      readFact(facts.isGestureActive) ||
+      !facts.canUngroupSelection ||
+      !readFact(facts.canUngroupSelection)
+    ) {
+      return { kind: "delegate_to_editor" };
+    }
+    return { kind: "execute_canvas_action", action: "ungroup_selection" };
   }
   if (duplicate) {
     if (
@@ -549,5 +605,88 @@ export function useCanvasWindowShortcuts(options: UseCanvasWindowShortcutsOption
       window.removeEventListener("keyup", handleKeyUp, true);
       window.removeEventListener("blur", releaseSpacePan);
     };
+  }, []);
+}
+
+export interface UseCanvasBubbleShortcutsOptions {
+  readonly nodesRef: RefObject<CanvasFlowNode[]>;
+  readonly edges: Edge[];
+  readonly isEdgeInteractive: (edge: Edge) => boolean;
+  readonly isGestureActive: () => boolean;
+  readonly onRemoveSelection: () => void;
+  readonly onCopy: () => void;
+  readonly onDuplicate: () => void;
+  readonly onGroup: () => void;
+  readonly onUngroup: () => void;
+  readonly onUndo: () => void;
+  readonly onRedo: () => void;
+}
+
+export function useCanvasBubbleShortcuts(options: UseCanvasBubbleShortcutsOptions): void {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const current = optionsRef.current;
+      const decision = decideCanvasBubbleShortcut({
+        keyEvent: event,
+        hasBlockingOverlay: () => hasBlockingOverlay(),
+        insideBlockingOverlayTextEntry: () =>
+          isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
+        isTextEntryTarget: () => isTextEntryTarget(event.target),
+        insideConfigurationDock: () => isInsideConfigurationDock(event.target),
+        insideSearchBar: () => isInsideCanvasSearch(event.target),
+        insideNodeNameEditor: () => isInsideNodeNameEditor(event.target),
+        isGestureActive: current.isGestureActive,
+        hasNonCollapsedTextSelection,
+        hasNodeSelection: () => current.nodesRef.current.some((node) => node.selected),
+        hasSelection: () =>
+          current.nodesRef.current.some((node) => node.selected) ||
+          filterInteractiveSelectedEdges(current.edges, current.isEdgeInteractive).length > 0,
+        canUngroupSelection: () => {
+          const state = canvasStore.getState();
+          if (state.selectedGroupID) return true;
+          const selectedIDs = current.nodesRef.current
+            .filter((node) => node.selected)
+            .map((node) => node.id);
+          return (
+            selectionMatchesFullGroup(selectedIDs, state.records, state.activeLayoutOverlays) !==
+            null
+          );
+        },
+      });
+      if (decision.kind === "delegate_to_editor") return;
+      event.preventDefault();
+      if (decision.kind === "block_penetration") {
+        event.stopPropagation();
+        return;
+      }
+      switch (decision.action) {
+        case "undo":
+          current.onUndo();
+          return;
+        case "redo":
+          current.onRedo();
+          return;
+        case "copy_selection":
+          current.onCopy();
+          return;
+        case "duplicate_selection":
+          current.onDuplicate();
+          return;
+        case "group_selection":
+          current.onGroup();
+          return;
+        case "ungroup_selection":
+          current.onUngroup();
+          return;
+        case "delete_selection":
+          current.onRemoveSelection();
+          return;
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 }

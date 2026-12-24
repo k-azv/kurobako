@@ -41,6 +41,14 @@ export function undoKindLabel(kind: string | undefined): string {
       return messages.undoKindResizeNode();
     case "paste_nodes":
       return messages.undoKindPasteNodes();
+    case "create_group":
+      return messages.undoKindCreateGroup();
+    case "ungroup":
+      return messages.undoKindUngroup();
+    case "rename_group":
+      return messages.undoKindRenameGroup();
+    case "recolor_group":
+      return messages.undoKindRecolorGroup();
     default:
       return "";
   }

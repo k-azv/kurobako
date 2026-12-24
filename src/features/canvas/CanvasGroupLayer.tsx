@@ -1,0 +1,586 @@
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type RefObject,
+  type SetStateAction,
+} from "react";
+import { useViewport, ViewportPortal, type Edge } from "@xyflow/react";
+import { useStore } from "zustand";
+import type { StoreApi } from "zustand/vanilla";
+import type { Position } from "@/api/client";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { enterKeyboardFocusModality } from "@/lib/focusModality";
+import { focusConnectedElement } from "@/lib/focus";
+import { useLocale } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { AggregateWire } from "./AggregateWire";
+import {
+  CANVAS_GROUP_COLOR_KEYS,
+  canvasGroupColorLabel,
+  resolveCanvasGroupColor,
+  type CanvasGroupColorKey,
+} from "./canvasGroupColors";
+import { projectCanvasGroups, type CanvasGroupProjection } from "./canvasGroupGeometry";
+import { canvasStore, useCanvasStore, type DragSession } from "./canvasStore";
+import type { CanvasToolMode } from "./canvasToolMode";
+import type { FlowInstance } from "./projectAssetPlacement";
+import type { GroupNameEditorStoreState } from "./useCanvasGroups";
+import type { OpenAggregateWireCreateInput } from "./useWireCreateNode";
+
+const DRAG_THRESHOLD_PX = 5;
+
+interface GroupDragState {
+  readonly pointerID: number;
+  readonly groupID: string;
+  readonly startX: number;
+  readonly startY: number;
+  readonly zoom: number;
+  readonly origins: ReadonlyMap<string, { x: number; y: number }>;
+  groupZIndex: number | null;
+  promoted: Map<string, number> | null;
+  moved: boolean;
+}
+
+export interface CanvasGroupLayerProps {
+  readonly toolMode: CanvasToolMode;
+  readonly flow: RefObject<FlowInstance | null>;
+  readonly edges: Edge[];
+  readonly editorStore: StoreApi<GroupNameEditorStoreState>;
+  readonly dragSessions: RefObject<Map<string, DragSession>>;
+  readonly setDragging: Dispatch<SetStateAction<boolean>>;
+  readonly setConfigurationNode: Dispatch<SetStateAction<string | null>>;
+  readonly setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
+  readonly setConfigurationAnchorPending: Dispatch<SetStateAction<boolean>>;
+  readonly scheduleAnchor: () => void;
+  readonly promoteGroupForDrag: (
+    groupID: string,
+    memberIDs: readonly string[],
+  ) => { groupZIndex: number; promotedNodes: Map<string, number> };
+  readonly finishGroupDrag: (
+    groupID: string,
+    groupZIndex: number,
+    positions: Position[],
+  ) => Promise<void>;
+  readonly abortGroupDrag: (groupID: string, memberIDs: readonly string[]) => void;
+  readonly beginRenameGroup: (groupID: string, returnFocus: HTMLElement | null) => void;
+  readonly closeRenameGroup: (restoreFocus: boolean) => void;
+  readonly saveRenameGroup: (
+    groupID: string,
+    name: string,
+    restoreFocus: boolean,
+  ) => Promise<boolean>;
+  readonly updateGroupColor: (groupID: string, color: CanvasGroupColorKey) => Promise<boolean>;
+  readonly onGroupContextMenu: (
+    event: ReactMouseEvent<Element>,
+    projection: CanvasGroupProjection,
+  ) => void;
+  readonly aggregateDragRef: RefObject<boolean>;
+  readonly aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
+  readonly onOpenWireCreate: (input: OpenAggregateWireCreateInput) => boolean;
+}
+
+export const CanvasGroupLayer = memo(function CanvasGroupLayer(
+  props: CanvasGroupLayerProps,
+): ReactElement | null {
+  const { messages } = useLocale();
+  const groups = useCanvasStore((state) => state.groups);
+  const records = useCanvasStore((state) => state.records);
+  const nodes = useCanvasStore((state) => state.nodes);
+  const activeLayoutOverlays = useCanvasStore((state) => state.activeLayoutOverlays);
+  const activeGroupZOverrides = useCanvasStore((state) => state.activeGroupZOverrides);
+  const selectedGroupID = useCanvasStore((state) => state.selectedGroupID);
+  const dropTargetGroupID = useCanvasStore((state) => state.dropTargetGroupID);
+  const activeEditor = useStore(props.editorStore, (state) => state.editor);
+  const viewport = useViewport();
+  const [draggingGroupID, setDraggingGroupID] = useState<string | null>(null);
+  const dragRef = useRef<GroupDragState | null>(null);
+  const latestRef = useRef(props);
+  latestRef.current = props;
+
+  const projections = useMemo(
+    () =>
+      projectCanvasGroups({
+        groups,
+        records,
+        nodes,
+        overlays: activeLayoutOverlays,
+        groupZOverrides: activeGroupZOverrides,
+        flow: props.flow.current,
+      }),
+    [activeGroupZOverrides, activeLayoutOverlays, groups, nodes, props.flow, records],
+  );
+
+  const abortActiveDrag = useCallback((): void => {
+    const state = dragRef.current;
+    if (!state) return;
+    dragRef.current = null;
+    setDraggingGroupID(null);
+    if (!state.moved) return;
+    const sessionKey = `group:${state.groupID}`;
+    latestRef.current.dragSessions.current.delete(sessionKey);
+    latestRef.current.abortGroupDrag(state.groupID, Array.from(state.origins.keys()));
+    if (latestRef.current.dragSessions.current.size === 0) {
+      latestRef.current.setDragging(false);
+      latestRef.current.setConfigurationAnchorPending(false);
+      latestRef.current.scheduleAnchor();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (props.toolMode !== "select") {
+      abortActiveDrag();
+    }
+  }, [abortActiveDrag, props.toolMode]);
+
+  useEffect(() => abortActiveDrag, [abortActiveDrag]);
+
+  const applyDragDelta = (state: GroupDragState, clientX: number, clientY: number) => {
+    const dx = (clientX - state.startX) / state.zoom;
+    const dy = (clientY - state.startY) / state.zoom;
+    const updates: Record<string, { x: number; y: number; zIndex?: number }> = {};
+    for (const [nodeID, origin] of state.origins) {
+      const zIndex = state.promoted?.get(nodeID);
+      updates[nodeID] = {
+        x: origin.x + dx,
+        y: origin.y + dy,
+        ...(zIndex !== undefined ? { zIndex } : {}),
+      };
+    }
+    canvasStore.getState().setActiveLayoutOverlays(updates);
+  };
+
+  const commitDrag = (state: GroupDragState, clientX: number, clientY: number) => {
+    const dx = (clientX - state.startX) / state.zoom;
+    const dy = (clientY - state.startY) / state.zoom;
+    const storeState = canvasStore.getState();
+    const recordsByID = new Map(storeState.records.map((record) => [record.node.id, record]));
+    const positions: Position[] = [];
+    for (const [nodeID, origin] of state.origins) {
+      positions.push({
+        id: nodeID,
+        x: origin.x + dx,
+        y: origin.y + dy,
+        z_index: state.promoted?.get(nodeID) ?? recordsByID.get(nodeID)?.z_index ?? 0,
+      });
+    }
+    const groupZIndex = state.groupZIndex ?? 1;
+    const sessionKey = `group:${state.groupID}`;
+    latestRef.current.dragSessions.current.delete(sessionKey);
+    if (latestRef.current.dragSessions.current.size === 0) {
+      latestRef.current.setDragging(false);
+      latestRef.current.scheduleAnchor();
+    }
+    void latestRef.current.finishGroupDrag(state.groupID, groupZIndex, positions).catch(() => {});
+  };
+
+  const selectGroup = (groupID: string, element: HTMLElement | null) => {
+    canvasStore.getState().selectOnlyGroup(groupID);
+    latestRef.current.setConfigurationNode(null);
+    latestRef.current.setExpandedVersionNodeID(null);
+    if (element) focusConnectedElement(element);
+  };
+
+  const startGroupPointer = (
+    event: ReactPointerEvent<HTMLElement>,
+    projection: CanvasGroupProjection,
+    groupElement: HTMLElement | null,
+  ) => {
+    if (latestRef.current.toolMode !== "select" || event.button !== 0 || dragRef.current) return;
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest("button,input,textarea,select,[contenteditable='true']")
+    ) {
+      return;
+    }
+    const origins = new Map<string, { x: number; y: number }>();
+    for (const member of projection.memberNodes) {
+      origins.set(member.id, { x: member.position.x, y: member.position.y });
+    }
+    if (origins.size === 0) return;
+    dragRef.current = {
+      pointerID: event.pointerId,
+      groupID: projection.group.id,
+      startX: event.clientX,
+      startY: event.clientY,
+      zoom: viewport.zoom,
+      origins,
+      groupZIndex: null,
+      promoted: null,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.stopPropagation();
+    event.preventDefault();
+    if (groupElement) {
+      canvasStore.getState().selectOnlyGroup(projection.group.id);
+      latestRef.current.setConfigurationNode(null);
+      latestRef.current.setExpandedVersionNodeID(null);
+    }
+  };
+
+  const moveGroupPointer = (event: ReactPointerEvent<HTMLElement>) => {
+    const state = dragRef.current;
+    if (!state || state.pointerID !== event.pointerId) return;
+    if (!state.moved) {
+      if (
+        Math.hypot(event.clientX - state.startX, event.clientY - state.startY) < DRAG_THRESHOLD_PX
+      ) {
+        return;
+      }
+      state.moved = true;
+      const promoted = latestRef.current.promoteGroupForDrag(
+        state.groupID,
+        Array.from(state.origins.keys()),
+      );
+      state.groupZIndex = promoted.groupZIndex;
+      state.promoted = promoted.promotedNodes;
+      latestRef.current.dragSessions.current.set(`group:${state.groupID}`, {
+        promoted: promoted.promotedNodes,
+      });
+      latestRef.current.setConfigurationAnchorPending(true);
+      latestRef.current.setDragging(true);
+      setDraggingGroupID(state.groupID);
+    }
+    applyDragDelta(state, event.clientX, event.clientY);
+    event.stopPropagation();
+  };
+
+  const endGroupPointer = (
+    event: ReactPointerEvent<HTMLElement>,
+    groupID: string,
+    groupElement: HTMLElement | null,
+  ) => {
+    const state = dragRef.current;
+    if (!state || state.pointerID !== event.pointerId) return;
+    dragRef.current = null;
+    setDraggingGroupID(null);
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    event.stopPropagation();
+    if (!state.moved) {
+      selectGroup(groupID, groupElement);
+      return;
+    }
+    commitDrag(state, event.clientX, event.clientY);
+  };
+
+  const cancelGroupPointer = (event: ReactPointerEvent<HTMLElement>) => {
+    const state = dragRef.current;
+    if (!state || state.pointerID !== event.pointerId) return;
+    abortActiveDrag();
+  };
+
+  const selectedProjection =
+    selectedGroupID !== null
+      ? (projections.find((projection) => projection.group.id === selectedGroupID) ?? null)
+      : null;
+
+  if (projections.length === 0) return null;
+
+  return (
+    <>
+      <ViewportPortal>
+        <div
+          className="canvas-group-layer"
+          data-testid="canvas-group-layer"
+          style={{ pointerEvents: "none" }}
+        >
+          {projections.map((projection, orderIndex) => {
+            const { group, bounds } = projection;
+            const color = resolveCanvasGroupColor(group.color);
+            const isSelected = selectedGroupID === group.id;
+            const isDropTarget = dropTargetGroupID === group.id;
+            const isDragging = draggingGroupID === group.id;
+            const isEditing = activeEditor?.groupID === group.id;
+            const colorLabel = canvasGroupColorLabel(color, messages);
+
+            return (
+              <div
+                key={group.id}
+                className={cn(
+                  "canvas-group",
+                  isSelected && "is-selected",
+                  isDropTarget && "is-drop-target",
+                  isDragging && "is-dragging",
+                )}
+                style={{
+                  left: bounds.x,
+                  top: bounds.y,
+                  width: bounds.width,
+                  height: bounds.height,
+                  zIndex: orderIndex,
+                  pointerEvents: props.toolMode === "select" ? "all" : "none",
+                }}
+                tabIndex={-1}
+                role="group"
+                aria-label={messages.canvasGroupAriaLabel(group.name)}
+                data-testid={`canvas-group-${group.id}`}
+                data-group-id={group.id}
+                data-group-color={color}
+                onPointerDown={(event) => startGroupPointer(event, projection, event.currentTarget)}
+                onPointerMove={moveGroupPointer}
+                onPointerUp={(event) => endGroupPointer(event, group.id, event.currentTarget)}
+                onPointerCancel={cancelGroupPointer}
+                onLostPointerCapture={cancelGroupPointer}
+                onClick={(event) => event.stopPropagation()}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  selectGroup(group.id, event.currentTarget);
+                  props.onGroupContextMenu(event, projection);
+                }}
+              >
+                <div
+                  className="canvas-group-header nodrag"
+                  onPointerDown={(event) => {
+                    const groupContainer = event.currentTarget.parentElement;
+                    startGroupPointer(event, projection, groupContainer);
+                  }}
+                  onPointerMove={moveGroupPointer}
+                  onPointerUp={(event) => {
+                    const groupContainer = event.currentTarget.parentElement;
+                    endGroupPointer(event, group.id, groupContainer);
+                  }}
+                  onPointerCancel={cancelGroupPointer}
+                  onLostPointerCapture={cancelGroupPointer}
+                >
+                  <GroupColorPopover
+                    groupID={group.id}
+                    color={color}
+                    colorLabel={colorLabel}
+                    onChangeColor={props.updateGroupColor}
+                  />
+                  <button
+                    type="button"
+                    className={cn(
+                      "canvas-group-title nodrag border-0 bg-transparent p-0 text-left",
+                      isEditing && "hidden",
+                    )}
+                    hidden={isEditing}
+                    data-testid={`canvas-group-title-${group.id}`}
+                    aria-label={messages.canvasGroupRenameAriaLabel(group.name)}
+                    title={group.name}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      selectGroup(group.id, event.currentTarget.closest(".canvas-group"));
+                    }}
+                    onDoubleClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      props.beginRenameGroup(group.id, event.currentTarget);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== "F2") return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      props.beginRenameGroup(group.id, event.currentTarget);
+                    }}
+                  >
+                    {group.name}
+                  </button>
+                  {isEditing ? (
+                    <GroupTitleEditor
+                      groupID={group.id}
+                      initialValue={group.name}
+                      onClose={props.closeRenameGroup}
+                      onSave={props.saveRenameGroup}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </ViewportPortal>
+      {selectedProjection &&
+      selectedProjection.memberNodes.length >= 2 &&
+      props.toolMode === "select" ? (
+        <AggregateWire
+          rect={selectedProjection.bounds}
+          members={[...selectedProjection.memberNodes]}
+          edges={props.edges}
+          toolMode={props.toolMode}
+          activeRef={props.aggregateDragRef}
+          commit={props.aggregateCommit}
+          onOpenWireCreate={props.onOpenWireCreate}
+        />
+      ) : null}
+    </>
+  );
+});
+
+interface GroupColorPopoverProps {
+  readonly groupID: string;
+  readonly color: CanvasGroupColorKey;
+  readonly colorLabel: string;
+  readonly onChangeColor: (groupID: string, color: CanvasGroupColorKey) => Promise<boolean>;
+}
+
+function GroupColorPopover({
+  groupID,
+  color,
+  colorLabel,
+  onChangeColor,
+}: GroupColorPopoverProps): ReactElement {
+  const { messages } = useLocale();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        type="button"
+        className="canvas-group-color-trigger nodrag nowheel"
+        data-testid={`canvas-group-color-trigger-${groupID}`}
+        aria-label={messages.canvasGroupColorAriaLabel(colorLabel)}
+        title={colorLabel}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <span className="canvas-group-color-dot" data-swatch-color={color} aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={8}
+        className="flex items-center gap-1.5 rounded-pill border border-border-strong bg-glass-popover px-2 py-1.5 shadow-hud-pill"
+        data-testid={`canvas-group-color-popover-${groupID}`}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {CANVAS_GROUP_COLOR_KEYS.map((optionKey) => {
+          const label = canvasGroupColorLabel(optionKey, messages);
+          const selected = optionKey === color;
+          return (
+            <button
+              key={optionKey}
+              type="button"
+              className={cn("canvas-group-color-swatch", selected && "is-selected")}
+              data-testid={`canvas-group-color-option-${groupID}-${optionKey}`}
+              aria-label={messages.canvasGroupColorOptionAriaLabel(label)}
+              aria-pressed={selected}
+              title={label}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen(false);
+                if (!selected) {
+                  void onChangeColor(groupID, optionKey);
+                }
+              }}
+            >
+              <span
+                className="canvas-group-color-dot"
+                data-swatch-color={optionKey}
+                aria-hidden="true"
+              />
+            </button>
+          );
+        })}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+interface GroupTitleEditorProps {
+  readonly groupID: string;
+  readonly initialValue: string;
+  readonly onClose: (restoreFocus: boolean) => void;
+  readonly onSave: (groupID: string, name: string, restoreFocus: boolean) => Promise<boolean>;
+}
+
+function GroupTitleEditor({
+  groupID,
+  initialValue,
+  onClose,
+  onSave,
+}: GroupTitleEditorProps): ReactElement {
+  const { messages } = useLocale();
+  const [value, setValue] = useState(initialValue);
+  const [submitting, setSubmitting] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const composingRef = useRef(false);
+  const closedRef = useRef(false);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+      inputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const finish = async (explicitSubmit: boolean) => {
+    if (closedRef.current || submittingRef.current) return;
+    if (!explicitSubmit && value.trim() === initialValue.trim()) {
+      closedRef.current = true;
+      onClose(false);
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    const saved = await onSave(groupID, value, explicitSubmit);
+    if (saved) {
+      closedRef.current = true;
+    } else {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      className="group-name-editor nodrag nowheel"
+      data-testid={`canvas-group-title-input-${groupID}`}
+      aria-label={messages.canvasGroupRenameAriaLabel(initialValue)}
+      value={value}
+      disabled={submitting}
+      onCompositionStart={() => {
+        composingRef.current = true;
+      }}
+      onCompositionEnd={() => {
+        composingRef.current = false;
+      }}
+      onChange={(event) => setValue(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.nativeEvent.isComposing || composingRef.current) return;
+          closedRef.current = true;
+          onClose(true);
+          return;
+        }
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (
+          event.nativeEvent.isComposing ||
+          event.nativeEvent.keyCode === 229 ||
+          composingRef.current
+        ) {
+          return;
+        }
+        enterKeyboardFocusModality();
+        void finish(true);
+      }}
+      onBlur={() => {
+        if (closedRef.current || submittingRef.current) return;
+        void finish(false);
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+    />
+  );
+}

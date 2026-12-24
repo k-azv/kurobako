@@ -128,10 +128,17 @@ export interface ConfigApplicationReceiptSkipped {
 
 export const DEFAULT_CANVAS_NOTICE_DURATION_MS = 3200;
 
-export interface CanvasNoticeTarget {
-  nodeID: string;
-  opensConfig: boolean;
-}
+export type CanvasNoticeTarget =
+  | {
+      nodeID: string;
+      opensConfig: boolean;
+      groupID?: undefined;
+    }
+  | {
+      groupID: string;
+      nodeID?: undefined;
+      opensConfig?: false;
+    };
 
 export interface CanvasNoticeOptions {
   durationMs?: number;

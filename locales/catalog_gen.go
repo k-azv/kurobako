@@ -22153,3 +22153,297 @@ func CanvasCropReloadFailed(name string, reason string) string {
 func (msgs Messages) CanvasCropReloadFailed(name string, reason string) string {
 	return Catalog.Format(msgs.locale, "canvasCropReloadFailed", map[string]any{"name": name, "reason": reason})
 }
+
+// ErrCanvasGroupNotFound says "Canvas group not found"
+// in the language the app shows.
+//
+// Error when operating on a canvas group that no longer exists.
+func ErrCanvasGroupNotFound() string { return In(i18n.Locale()).ErrCanvasGroupNotFound() }
+
+// ErrCanvasGroupNotFound says "Canvas group not found"
+// in the language of msgs.
+//
+// Error when operating on a canvas group that no longer exists.
+func (msgs Messages) ErrCanvasGroupNotFound() string {
+	return Catalog.Format(msgs.locale, "errCanvasGroupNotFound", nil)
+}
+
+// ErrInvalidCanvasGroupColor says "Unsupported canvas group color"
+// in the language the app shows.
+//
+// Error when specifying an unsupported semantic color key for a canvas
+// group.
+func ErrInvalidCanvasGroupColor() string { return In(i18n.Locale()).ErrInvalidCanvasGroupColor() }
+
+// ErrInvalidCanvasGroupColor says "Unsupported canvas group color"
+// in the language of msgs.
+//
+// Error when specifying an unsupported semantic color key for a canvas
+// group.
+func (msgs Messages) ErrInvalidCanvasGroupColor() string {
+	return Catalog.Format(msgs.locale, "errInvalidCanvasGroupColor", nil)
+}
+
+// UndoKindCreateGroup says "Group nodes"
+// in the language the app shows.
+//
+// Undo action label for creating a canvas group.
+func UndoKindCreateGroup() string { return In(i18n.Locale()).UndoKindCreateGroup() }
+
+// UndoKindCreateGroup says "Group nodes"
+// in the language of msgs.
+//
+// Undo action label for creating a canvas group.
+func (msgs Messages) UndoKindCreateGroup() string {
+	return Catalog.Format(msgs.locale, "undoKindCreateGroup", nil)
+}
+
+// UndoKindUngroup says "Ungroup"
+// in the language the app shows.
+//
+// Undo action label for dissolving a canvas group while preserving its
+// member nodes.
+func UndoKindUngroup() string { return In(i18n.Locale()).UndoKindUngroup() }
+
+// UndoKindUngroup says "Ungroup"
+// in the language of msgs.
+//
+// Undo action label for dissolving a canvas group while preserving its
+// member nodes.
+func (msgs Messages) UndoKindUngroup() string {
+	return Catalog.Format(msgs.locale, "undoKindUngroup", nil)
+}
+
+// UndoKindRenameGroup says "Rename group"
+// in the language the app shows.
+//
+// Undo action label for renaming a canvas group.
+func UndoKindRenameGroup() string { return In(i18n.Locale()).UndoKindRenameGroup() }
+
+// UndoKindRenameGroup says "Rename group"
+// in the language of msgs.
+//
+// Undo action label for renaming a canvas group.
+func (msgs Messages) UndoKindRenameGroup() string {
+	return Catalog.Format(msgs.locale, "undoKindRenameGroup", nil)
+}
+
+// UndoKindRecolorGroup says "Change group color"
+// in the language the app shows.
+//
+// Undo action label for changing a canvas group semantic color.
+func UndoKindRecolorGroup() string { return In(i18n.Locale()).UndoKindRecolorGroup() }
+
+// UndoKindRecolorGroup says "Change group color"
+// in the language of msgs.
+//
+// Undo action label for changing a canvas group semantic color.
+func (msgs Messages) UndoKindRecolorGroup() string {
+	return Catalog.Format(msgs.locale, "undoKindRecolorGroup", nil)
+}
+
+// CanvasGroupDefaultNamePrefix says "Group"
+// in the language the app shows.
+//
+// Localized prefix used by the backend when auto-numbering new canvas
+// groups.
+func CanvasGroupDefaultNamePrefix() string { return In(i18n.Locale()).CanvasGroupDefaultNamePrefix() }
+
+// CanvasGroupDefaultNamePrefix says "Group"
+// in the language of msgs.
+//
+// Localized prefix used by the backend when auto-numbering new canvas
+// groups.
+func (msgs Messages) CanvasGroupDefaultNamePrefix() string {
+	return Catalog.Format(msgs.locale, "canvasGroupDefaultNamePrefix", nil)
+}
+
+// CanvasGroupColorNeutral says "Neutral"
+// in the language the app shows.
+//
+// Label for the neutral default canvas group color.
+func CanvasGroupColorNeutral() string { return In(i18n.Locale()).CanvasGroupColorNeutral() }
+
+// CanvasGroupColorNeutral says "Neutral"
+// in the language of msgs.
+//
+// Label for the neutral default canvas group color.
+func (msgs Messages) CanvasGroupColorNeutral() string {
+	return Catalog.Format(msgs.locale, "canvasGroupColorNeutral", nil)
+}
+
+// CanvasGroupColorSlate says "Slate"
+// in the language the app shows.
+//
+// Label for the slate muted canvas group color.
+func CanvasGroupColorSlate() string { return In(i18n.Locale()).CanvasGroupColorSlate() }
+
+// CanvasGroupColorSlate says "Slate"
+// in the language of msgs.
+//
+// Label for the slate muted canvas group color.
+func (msgs Messages) CanvasGroupColorSlate() string {
+	return Catalog.Format(msgs.locale, "canvasGroupColorSlate", nil)
+}
+
+// CanvasGroupColorAmber says "Amber"
+// in the language the app shows.
+//
+// Label for the amber muted canvas group color.
+func CanvasGroupColorAmber() string { return In(i18n.Locale()).CanvasGroupColorAmber() }
+
+// CanvasGroupColorAmber says "Amber"
+// in the language of msgs.
+//
+// Label for the amber muted canvas group color.
+func (msgs Messages) CanvasGroupColorAmber() string {
+	return Catalog.Format(msgs.locale, "canvasGroupColorAmber", nil)
+}
+
+// CanvasGroupColorSage says "Sage"
+// in the language the app shows.
+//
+// Label for the sage muted canvas group color.
+func CanvasGroupColorSage() string { return In(i18n.Locale()).CanvasGroupColorSage() }
+
+// CanvasGroupColorSage says "Sage"
+// in the language of msgs.
+//
+// Label for the sage muted canvas group color.
+func (msgs Messages) CanvasGroupColorSage() string {
+	return Catalog.Format(msgs.locale, "canvasGroupColorSage", nil)
+}
+
+// CanvasGroupColorRose says "Rose"
+// in the language the app shows.
+//
+// Label for the rose muted canvas group color.
+func CanvasGroupColorRose() string { return In(i18n.Locale()).CanvasGroupColorRose() }
+
+// CanvasGroupColorRose says "Rose"
+// in the language of msgs.
+//
+// Label for the rose muted canvas group color.
+func (msgs Messages) CanvasGroupColorRose() string {
+	return Catalog.Format(msgs.locale, "canvasGroupColorRose", nil)
+}
+
+// CanvasGroupColorViolet says "Violet"
+// in the language the app shows.
+//
+// Label for the violet muted canvas group color.
+func CanvasGroupColorViolet() string { return In(i18n.Locale()).CanvasGroupColorViolet() }
+
+// CanvasGroupColorViolet says "Violet"
+// in the language of msgs.
+//
+// Label for the violet muted canvas group color.
+func (msgs Messages) CanvasGroupColorViolet() string {
+	return Catalog.Format(msgs.locale, "canvasGroupColorViolet", nil)
+}
+
+// CanvasMenuGroup says "Group"
+// in the language the app shows.
+//
+// Context menu label to group the selected canvas nodes.
+func CanvasMenuGroup() string { return In(i18n.Locale()).CanvasMenuGroup() }
+
+// CanvasMenuGroup says "Group"
+// in the language of msgs.
+//
+// Context menu label to group the selected canvas nodes.
+func (msgs Messages) CanvasMenuGroup() string {
+	return Catalog.Format(msgs.locale, "canvasMenuGroup", nil)
+}
+
+// CanvasMenuUngroup says "Ungroup"
+// in the language the app shows.
+//
+// Context menu label to dissolve a canvas group while keeping its nodes.
+func CanvasMenuUngroup() string { return In(i18n.Locale()).CanvasMenuUngroup() }
+
+// CanvasMenuUngroup says "Ungroup"
+// in the language of msgs.
+//
+// Context menu label to dissolve a canvas group while keeping its nodes.
+func (msgs Messages) CanvasMenuUngroup() string {
+	return Catalog.Format(msgs.locale, "canvasMenuUngroup", nil)
+}
+
+// CanvasMenuGroupColor says "Color"
+// in the language the app shows.
+//
+// Section label for switching a canvas group semantic color.
+func CanvasMenuGroupColor() string { return In(i18n.Locale()).CanvasMenuGroupColor() }
+
+// CanvasMenuGroupColor says "Color"
+// in the language of msgs.
+//
+// Section label for switching a canvas group semantic color.
+func (msgs Messages) CanvasMenuGroupColor() string {
+	return Catalog.Format(msgs.locale, "canvasMenuGroupColor", nil)
+}
+
+// CanvasGroupRenameAriaLabel says "Rename group {name}"
+// in the language the app shows.
+//
+// Accessible label for renaming a canvas group.
+func CanvasGroupRenameAriaLabel(name string) string {
+	return In(i18n.Locale()).CanvasGroupRenameAriaLabel(name)
+}
+
+// CanvasGroupRenameAriaLabel says "Rename group {name}"
+// in the language of msgs.
+//
+// Accessible label for renaming a canvas group.
+func (msgs Messages) CanvasGroupRenameAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "canvasGroupRenameAriaLabel", map[string]any{"name": name})
+}
+
+// CanvasGroupColorAriaLabel says "Group color: {color}"
+// in the language the app shows.
+//
+// Accessible label for the canvas group color swatch trigger.
+func CanvasGroupColorAriaLabel(color string) string {
+	return In(i18n.Locale()).CanvasGroupColorAriaLabel(color)
+}
+
+// CanvasGroupColorAriaLabel says "Group color: {color}"
+// in the language of msgs.
+//
+// Accessible label for the canvas group color swatch trigger.
+func (msgs Messages) CanvasGroupColorAriaLabel(color string) string {
+	return Catalog.Format(msgs.locale, "canvasGroupColorAriaLabel", map[string]any{"color": color})
+}
+
+// CanvasGroupAriaLabel says "Group {name}"
+// in the language the app shows.
+//
+// Accessible label for a selectable canvas group container.
+func CanvasGroupAriaLabel(name string) string { return In(i18n.Locale()).CanvasGroupAriaLabel(name) }
+
+// CanvasGroupAriaLabel says "Group {name}"
+// in the language of msgs.
+//
+// Accessible label for a selectable canvas group container.
+func (msgs Messages) CanvasGroupAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "canvasGroupAriaLabel", map[string]any{"name": name})
+}
+
+// CanvasGroupColorOptionAriaLabel says "Set group color to {color}"
+// in the language the app shows.
+//
+// Accessible label for selecting a semantic color option for a canvas
+// group.
+func CanvasGroupColorOptionAriaLabel(color string) string {
+	return In(i18n.Locale()).CanvasGroupColorOptionAriaLabel(color)
+}
+
+// CanvasGroupColorOptionAriaLabel says "Set group color to {color}"
+// in the language of msgs.
+//
+// Accessible label for selecting a semantic color option for a canvas
+// group.
+func (msgs Messages) CanvasGroupColorOptionAriaLabel(color string) string {
+	return Catalog.Format(msgs.locale, "canvasGroupColorOptionAriaLabel", map[string]any{"color": color})
+}

@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useRef,
   type Dispatch,
   type DragEvent as ReactDragEvent,
   type RefObject,
@@ -43,14 +42,7 @@ import {
 } from "@/lib/mediaAssets";
 import { activeMessages } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
-import {
-  hasBlockingOverlay,
-  hasNonCollapsedTextSelection,
-  isInsideCanvasSearch,
-  isInsideConfigurationDock,
-  isInsideNodeNameEditor,
-  isTextEntryTarget,
-} from "@/lib/uiTargets";
+import { hasBlockingOverlay } from "@/lib/uiTargets";
 import {
   connectionAllowed,
   exceedsWireCreateDragThreshold,
@@ -60,7 +52,7 @@ import {
 } from "./CanvasConnection";
 import type { CanvasMenu, SelectionMenuEdge } from "./CanvasContextMenu";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
-import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
+import { useCanvasBubbleShortcuts } from "./canvasShortcuts";
 import { canvasStore, type CanvasTextSaver } from "./canvasStore";
 import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { previewSavedPromptConfig } from "./configOverwritePreview";
@@ -1008,6 +1000,8 @@ export interface UseCanvasInteractionsInput {
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
   copySelection: () => Promise<boolean>;
   duplicateSelection: () => Promise<boolean>;
+  groupSelection: () => Promise<string | null>;
+  ungroupSelection: () => Promise<boolean>;
   isGestureActive: () => boolean;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
@@ -1038,6 +1032,8 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     deleteNodes,
     copySelection,
     duplicateSelection,
+    groupSelection,
+    ungroupSelection,
     isGestureActive,
     undo,
     redo,
@@ -1064,68 +1060,31 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
   const runDuplicate = () => {
     void duplicateSelection().catch(() => {});
   };
+  const runGroup = () => {
+    void groupSelection().catch(() => {});
+  };
+  const runUngroup = () => {
+    void ungroupSelection().catch(() => {});
+  };
   const runUndo = () => {
     void undo().catch(() => {});
   };
   const runRedo = () => {
     void redo().catch(() => {});
   };
-  const keyboardActions = useRef({ removeSelection, runCopy, runDuplicate, runUndo, runRedo });
-  keyboardActions.current = { removeSelection, runCopy, runDuplicate, runUndo, runRedo };
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const decision = decideCanvasBubbleShortcut({
-        keyEvent: event,
-        hasBlockingOverlay: () => hasBlockingOverlay(),
-        insideBlockingOverlayTextEntry: () =>
-          isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
-        isTextEntryTarget: () => isTextEntryTarget(event.target),
-        insideConfigurationDock: () => isInsideConfigurationDock(event.target),
-        insideSearchBar: () => isInsideCanvasSearch(event.target),
-        insideNodeNameEditor: () => isInsideNodeNameEditor(event.target),
-        isGestureActive,
-        hasNonCollapsedTextSelection,
-        hasNodeSelection: () => nodesRef.current.some((node) => node.selected),
-        hasSelection: () =>
-          nodesRef.current.some((node) => node.selected) ||
-          filterInteractiveSelectedEdges(edges, isEdgeInteractive).length > 0,
-      });
-      switch (decision.kind) {
-        case "delegate_to_editor":
-          return;
-        case "block_penetration":
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        case "execute_canvas_action":
-          switch (decision.action) {
-            case "undo":
-              event.preventDefault();
-              keyboardActions.current.runUndo();
-              return;
-            case "redo":
-              event.preventDefault();
-              keyboardActions.current.runRedo();
-              return;
-            case "copy_selection":
-              event.preventDefault();
-              keyboardActions.current.runCopy();
-              return;
-            case "duplicate_selection":
-              event.preventDefault();
-              keyboardActions.current.runDuplicate();
-              return;
-            case "delete_selection":
-              event.preventDefault();
-              keyboardActions.current.removeSelection();
-              return;
-          }
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [edges, isEdgeInteractive, isGestureActive, nodesRef]);
+  useCanvasBubbleShortcuts({
+    nodesRef,
+    edges,
+    isEdgeInteractive,
+    isGestureActive,
+    onRemoveSelection: removeSelection,
+    onCopy: runCopy,
+    onDuplicate: runDuplicate,
+    onGroup: runGroup,
+    onUngroup: runUngroup,
+    onUndo: runUndo,
+    onRedo: runRedo,
+  });
 
   const resolveMediaDropTarget = (target: Element, kind: NodeKind) => {
     const nodeElement = target.closest<HTMLElement>(".react-flow__node");

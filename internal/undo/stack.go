@@ -32,6 +32,10 @@ const (
 	KindChangeNodeType          = "change_node_type"
 	KindResizeNode              = "resize_node"
 	KindPasteNodes              = "paste_nodes"
+	KindCreateGroup             = "create_group"
+	KindUngroup                 = "ungroup"
+	KindRenameGroup             = "rename_group"
+	KindRecolorGroup            = "recolor_group"
 )
 
 const (
@@ -71,14 +75,15 @@ type UndoNoticeParams struct {
 }
 
 type UndoResult struct {
-	Applied      bool              `json:"applied"`
-	Kind         string            `json:"kind,omitempty"`
-	NoticeCode   string            `json:"notice_code,omitempty"`
-	NoticeParams *UndoNoticeParams `json:"notice_params,omitempty"`
-	CommandID    string            `json:"command_id,omitempty"`
-	TargetNodeID string            `json:"target_node_id,omitempty"`
-	OpensConfig  bool              `json:"opens_config,omitempty"`
-	State        StackState        `json:"state"`
+	Applied       bool              `json:"applied"`
+	Kind          string            `json:"kind,omitempty"`
+	NoticeCode    string            `json:"notice_code,omitempty"`
+	NoticeParams  *UndoNoticeParams `json:"notice_params,omitempty"`
+	CommandID     string            `json:"command_id,omitempty"`
+	TargetNodeID  string            `json:"target_node_id,omitempty"`
+	TargetGroupID string            `json:"target_group_id,omitempty"`
+	OpensConfig   bool              `json:"opens_config,omitempty"`
+	State         StackState        `json:"state"`
 }
 
 type textAssetRebind struct {
@@ -92,6 +97,7 @@ type applyOutcome struct {
 	noticeCode      string
 	noticeParams    *UndoNoticeParams
 	targetNodeID    string
+	targetGroupID   string
 	opensConfig     bool
 	inverse         command
 	textAssetRebind *textAssetRebind
@@ -495,14 +501,15 @@ func (service *Service) executeAndSettleTop(
 		return UndoResult{Applied: false, State: state}, changed, err
 	}
 	return UndoResult{
-		Applied:      outcome.applied,
-		Kind:         entry.cmd.kind(),
-		NoticeCode:   outcome.noticeCode,
-		NoticeParams: outcome.noticeParams,
-		CommandID:    entry.id,
-		TargetNodeID: outcome.targetNodeID,
-		OpensConfig:  outcome.opensConfig,
-		State:        state,
+		Applied:       outcome.applied,
+		Kind:          entry.cmd.kind(),
+		NoticeCode:    outcome.noticeCode,
+		NoticeParams:  outcome.noticeParams,
+		CommandID:     entry.id,
+		TargetNodeID:  outcome.targetNodeID,
+		TargetGroupID: outcome.targetGroupID,
+		OpensConfig:   outcome.opensConfig,
+		State:         state,
 	}, changed, nil
 }
 

@@ -203,6 +203,7 @@ describe("version stack preview visual and sync", () => {
     const snap = (nodes: Canvas["nodes"]): Canvas => ({
       project: makeProject({ id: "proj-preview" }),
       nodes,
+      groups: [],
     });
     const nodeAPreviews = [makePreview("a-1", 1), makePreview("a-2", 2)];
     const nodeBPreviews = [makePreview("b-1", 1), makePreview("b-2", 2)];
@@ -448,6 +449,7 @@ describe("version stack preview visual and sync", () => {
     canvasStore.getState().applySnapshot(
       {
         project: makeProject({ id: "proj-1" }),
+        groups: [],
         nodes: [
           makeCanvasNode({
             node: {

@@ -25,12 +25,13 @@ type Duplication interface {
 }
 
 type canvasCloneRow struct {
-	nodeID string
-	x      float64
-	y      float64
-	width  float64
-	height float64
-	zIndex int
+	nodeID  string
+	x       float64
+	y       float64
+	width   float64
+	height  float64
+	zIndex  int
+	groupID string
 }
 
 func (service *Service) DuplicateProject(ctx context.Context, id, copySuffix string) (duplicated Project, err error) {
@@ -52,6 +53,10 @@ func (service *Service) DuplicateProject(ctx context.Context, id, copySuffix str
 		if operationErr != nil {
 			return operationErr
 		}
+		sourceGroups, operationErr := service.loadProjectCanvasGroupsLocked(ctx, id)
+		if operationErr != nil {
+			return operationErr
+		}
 		if service.duplication == nil {
 			return errors.New("project: duplication dependencies are required")
 		}
@@ -64,20 +69,42 @@ func (service *Service) DuplicateProject(ctx context.Context, id, copySuffix str
 		if operationErr != nil {
 			return operationErr
 		}
-		statements := make([]sqlite.Statement, 0, 1+len(plan.Statements)+len(layouts))
+		groupIDMap := make(map[string]string, len(sourceGroups))
+		statements := make([]sqlite.Statement, 0, 1+len(plan.Statements)+len(sourceGroups)+len(layouts))
 		statements = append(statements, sqlite.Statement{
 			SQL:  "INSERT INTO projects(id, name, viewport_x, viewport_y, viewport_zoom, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
 			Args: []any{dstProjectID, name, source.Viewport.X, source.Viewport.Y, source.Viewport.Zoom, now, now},
 		})
 		statements = append(statements, plan.Statements...)
+		for _, group := range sourceGroups {
+			newGroupID, idErr := newID()
+			if idErr != nil {
+				return idErr
+			}
+			groupIDMap[group.ID] = newGroupID
+			cloned := group
+			cloned.ID = newGroupID
+			cloned.ProjectID = dstProjectID
+			cloned.CreatedAt = now
+			cloned.UpdatedAt = now
+			statements = append(statements, insertCanvasGroupStatement(cloned))
+		}
 		for _, layout := range layouts {
 			mappedNodeID, ok := plan.NodeIDMap[layout.nodeID]
 			if !ok || mappedNodeID == "" {
 				return fmt.Errorf("project: duplicate missing node mapping for canvas node %s", layout.nodeID)
 			}
+			mappedGroupID := ""
+			if layout.groupID != "" {
+				var groupOK bool
+				mappedGroupID, groupOK = groupIDMap[layout.groupID]
+				if !groupOK || mappedGroupID == "" {
+					return fmt.Errorf("project: duplicate missing group mapping for canvas group %s", layout.groupID)
+				}
+			}
 			statements = append(statements, sqlite.Statement{
-				SQL:  "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height,z_index) VALUES(?,?,?,?,?,?,?)",
-				Args: []any{mappedNodeID, dstProjectID, layout.x, layout.y, layout.width, layout.height, layout.zIndex},
+				SQL:  "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height,z_index,group_id) VALUES(?,?,?,?,?,?,?,NULLIF(?,''))",
+				Args: []any{mappedNodeID, dstProjectID, layout.x, layout.y, layout.width, layout.height, layout.zIndex, mappedGroupID},
 			})
 		}
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
@@ -127,8 +154,27 @@ func (service *Service) projectNames(ctx context.Context) (map[string]bool, erro
 	return names, nil
 }
 
+func (service *Service) loadProjectCanvasGroupsLocked(ctx context.Context, projectID string) ([]CanvasGroup, error) {
+	rows, err := service.store.Query(ctx,
+		`SELECT `+canvasGroupSelectColumns+` FROM canvas_groups WHERE project_id=? ORDER BY z_index ASC, rowid ASC`,
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	groups := make([]CanvasGroup, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		group, parseErr := canvasGroupFromRow(row)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		groups = append(groups, group)
+	}
+	return groups, nil
+}
+
 func (service *Service) cloneCanvasLayout(ctx context.Context, projectID string) ([]canvasCloneRow, []string, error) {
-	rows, err := service.store.Query(ctx, `SELECT node_id,x,y,width,height,z_index
+	rows, err := service.store.Query(ctx, `SELECT node_id,x,y,width,height,z_index,COALESCE(group_id,'')
 		FROM canvas_nodes WHERE project_id=? ORDER BY z_index ASC, rowid ASC`, projectID)
 	if err != nil {
 		return nil, nil, err
@@ -136,15 +182,16 @@ func (service *Service) cloneCanvasLayout(ctx context.Context, projectID string)
 	layouts := make([]canvasCloneRow, 0, len(rows.Values))
 	nodeOrder := make([]string, 0, len(rows.Values))
 	for _, row := range rows.Values {
-		if len(row) != 6 {
-			return nil, nil, fmt.Errorf("project: expected 6 canvas clone columns, got %d", len(row))
+		if len(row) != 7 {
+			return nil, nil, fmt.Errorf("project: expected 7 canvas clone columns, got %d", len(row))
 		}
 		nodeID, nodeOK := row[0].(string)
 		x, xOK := row[1].(float64)
 		y, yOK := row[2].(float64)
 		width, widthOK := row[3].(float64)
 		height, heightOK := row[4].(float64)
-		if !nodeOK || !xOK || !yOK || !widthOK || !heightOK {
+		groupID, groupOK := row[6].(string)
+		if !nodeOK || !xOK || !yOK || !widthOK || !heightOK || !groupOK {
 			return nil, nil, errors.New("project: stored canvas clone layout has unexpected column types")
 		}
 		zIndex, zErr := canvasZIndex(row[5])
@@ -152,7 +199,7 @@ func (service *Service) cloneCanvasLayout(ctx context.Context, projectID string)
 			return nil, nil, zErr
 		}
 		layouts = append(layouts, canvasCloneRow{
-			nodeID: nodeID, x: x, y: y, width: width, height: height, zIndex: zIndex,
+			nodeID: nodeID, x: x, y: y, width: width, height: height, zIndex: zIndex, groupID: groupID,
 		})
 		nodeOrder = append(nodeOrder, nodeID)
 	}

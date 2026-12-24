@@ -1,0 +1,295 @@
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { XIcon } from "@/components/ui/icons";
+import { Surface } from "@/components/ui/surface";
+import { VersionApplyReloadActions } from "@/components/shared/ConfigOverwriteDialog";
+import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
+import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
+import {
+  DEFAULT_CANVAS_NOTICE_DURATION_MS,
+  type CanvasNotice,
+  type CanvasNoticeOptions,
+  type CanvasNoticeTarget,
+  type VersionApplyError,
+} from "@/components/shared/workspaceContracts";
+import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
+import { useLocale } from "@/lib/i18n";
+import { canvasStore, useCanvasStore } from "./canvasStore";
+
+export interface CanvasNoticeController {
+  readonly notice: CanvasNotice | null;
+  readonly dismissNotice: () => void;
+  readonly showNotice: (
+    text: string,
+    target?: CanvasNoticeTarget,
+    options?: CanvasNoticeOptions,
+  ) => void;
+}
+
+export function useCanvasNotice(clearError: () => void): CanvasNoticeController {
+  const [notice, setNotice] = useState<CanvasNotice | null>(null);
+  const noticeTimer = useRef<number | undefined>(undefined);
+  const clearErrorRef = useRef(clearError);
+  clearErrorRef.current = clearError;
+
+  const dismissNotice = useCallback(() => {
+    if (noticeTimer.current !== undefined) {
+      window.clearTimeout(noticeTimer.current);
+      noticeTimer.current = undefined;
+    }
+    setNotice(null);
+  }, []);
+
+  const showNotice = useCallback(
+    (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => {
+      clearErrorRef.current();
+      if (noticeTimer.current !== undefined) {
+        window.clearTimeout(noticeTimer.current);
+        noticeTimer.current = undefined;
+      }
+      const rawDuration = options?.durationMs ?? DEFAULT_CANVAS_NOTICE_DURATION_MS;
+      const durationMs = Number.isFinite(rawDuration)
+        ? Math.max(0, rawDuration)
+        : DEFAULT_CANVAS_NOTICE_DURATION_MS;
+      if (durationMs === 0) {
+        setNotice(null);
+        return;
+      }
+      const next: CanvasNotice = { message: text };
+      if (target) next.target = target;
+      if (options?.renderMessage) next.renderMessage = options.renderMessage;
+      setNotice(next);
+      noticeTimer.current = window.setTimeout(() => {
+        setNotice(null);
+        noticeTimer.current = undefined;
+      }, durationMs);
+    },
+    [],
+  );
+
+  useEffect(
+    () => () => {
+      if (noticeTimer.current !== undefined) window.clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
+
+  return { notice, dismissNotice, showNotice };
+}
+
+export interface CanvasBottomFeedbackProps {
+  notice: CanvasNotice | null;
+  focusCanvasNode: (
+    nodeID: string,
+    options?: { openConfig?: boolean; allowRecordFallback?: boolean },
+  ) => boolean;
+  focusCanvasGroup: (groupID: string) => boolean;
+  dismissNotice: () => void;
+  error: string;
+  positionError: string;
+  detachedPromptError: string;
+  retryFailedPositions: () => Promise<void>;
+  retryDetachedPromptSaves: () => Promise<void>;
+  discardDetachedPromptSaves: () => void;
+  hasOpenViewer: boolean;
+  versionApplyError: VersionApplyError | null;
+  reloadingVersionApplyError: boolean;
+  undoingVersionApplyError: boolean;
+  onRetryVersionApplyReload: (
+    target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+  ) => void;
+  onUndoVersionApplyError: (target: Extract<VersionApplyError, { kind: "reload-failed" }>) => void;
+  onDismissVersionApplyError: (errorID?: string) => void;
+  configApplyNotice: ReactNode;
+  exportState: MediaExportSnapshot;
+}
+
+export function CanvasBottomFeedback({
+  notice,
+  focusCanvasNode,
+  focusCanvasGroup,
+  dismissNotice,
+  error,
+  positionError,
+  detachedPromptError,
+  retryFailedPositions,
+  retryDetachedPromptSaves,
+  discardDetachedPromptSaves,
+  hasOpenViewer,
+  versionApplyError,
+  reloadingVersionApplyError,
+  undoingVersionApplyError,
+  onRetryVersionApplyReload,
+  onUndoVersionApplyError,
+  onDismissVersionApplyError,
+  configApplyNotice,
+  exportState,
+}: CanvasBottomFeedbackProps): ReactElement {
+  const { messages } = useLocale();
+  const nodes = useCanvasStore((state) => state.nodes);
+  const groups = useCanvasStore((state) => state.groups);
+
+  const noticeTarget = notice?.target;
+  const liveNoticeTarget =
+    noticeTarget &&
+    (noticeTarget.groupID
+      ? groups.some((group) => group.id === noticeTarget.groupID)
+      : nodes.some((node) => node.id === noticeTarget.nodeID))
+      ? noticeTarget
+      : null;
+
+  const activateNotice = () => {
+    if (!liveNoticeTarget) return;
+    if (liveNoticeTarget.groupID !== undefined) {
+      if (focusCanvasGroup(liveNoticeTarget.groupID)) {
+        dismissNotice();
+      }
+      return;
+    }
+    const targetNodeID = liveNoticeTarget.nodeID;
+    const live = canvasStore.getState().records.some((record) => record.node.id === targetNodeID);
+    if (!live) return;
+    if (
+      focusCanvasNode(targetNodeID, {
+        openConfig: liveNoticeTarget.opensConfig,
+        allowRecordFallback: true,
+      })
+    ) {
+      dismissNotice();
+    }
+  };
+
+  let noticeElement: ReactNode = null;
+  if (notice && !error && !positionError && !detachedPromptError) {
+    const noticeText = notice.renderMessage ? notice.renderMessage() : notice.message;
+    if (liveNoticeTarget) {
+      noticeElement = (
+        <button
+          type="button"
+          className="ui-feedback-toast ui-surface-hud pointer-events-auto max-w-[min(560px,100%)] cursor-pointer rounded-md border border-status-done/30 bg-glass-hud px-3.5 py-2 text-xs font-medium text-ink-primary transition-[background-color,border-color,color,transform] duration-150 ease-optical hover:border-rim-focused hover:bg-well active:scale-[0.99] motion-reduce:transition-none"
+          data-testid="canvas-notice"
+          onClick={activateNotice}
+        >
+          {noticeText}
+        </button>
+      );
+    } else {
+      noticeElement = (
+        <Surface
+          variant="hud"
+          radius="md"
+          className="ui-feedback-toast pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-glass-hud px-3.5 py-2 text-xs font-medium text-ink-primary"
+          role="status"
+          data-testid="canvas-notice"
+        >
+          {noticeText}
+        </Surface>
+      );
+    }
+  }
+
+  return (
+    <div
+      className="canvas-bottom-feedback pointer-events-none absolute inset-x-0 flex flex-col items-center gap-2 px-6"
+      style={{ bottom: canvasFeedbackBottom }}
+      data-testid="canvas-bottom-feedback"
+    >
+      {noticeElement}
+
+      {error || positionError || detachedPromptError ? (
+        <Surface
+          variant="elevated"
+          radius="md"
+          rim="none"
+          className="canvas-error ui-feedback-toast pointer-events-auto flex min-h-[42px] max-w-[min(640px,100%)] flex-col justify-center gap-1.5 border border-status-failed-border bg-elevated px-3 py-1.5 text-[11px] text-status-failed shadow-hud-pill"
+          role="alert"
+          data-testid="canvas-error"
+        >
+          {error ? <span>{error}</span> : null}
+          {positionError ? (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{messages.canvasPositionSaveFailed(positionError)}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                  data-testid="retry-position-save"
+                  onClick={() => void retryFailedPositions().catch(() => {})}
+                >
+                  {messages.canvasRetrySavePosition()}
+                </Button>
+              </span>
+            </div>
+          ) : null}
+          {detachedPromptError ? (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{messages.canvasDetachedPromptSaveFailed(detachedPromptError)}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                  data-testid="retry-detached-prompt-save"
+                  onClick={() => void retryDetachedPromptSaves().catch(() => {})}
+                >
+                  {messages.canvasRetrySavePrompt()}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                  data-testid="discard-detached-prompt-save"
+                  onClick={discardDetachedPromptSaves}
+                >
+                  {messages.canvasDiscardUnsavedPrompt()}
+                </Button>
+              </span>
+            </div>
+          ) : null}
+        </Surface>
+      ) : null}
+
+      {!hasOpenViewer && versionApplyError ? (
+        <Surface
+          variant="elevated"
+          radius="md"
+          rim="none"
+          className="ui-feedback-toast pointer-events-auto flex min-h-[42px] max-w-[min(640px,100%)] flex-wrap items-center gap-2 border border-status-failed-border bg-elevated px-3 py-1.5 text-[11px] leading-[1.45] text-status-failed shadow-hud-pill"
+          role="alert"
+          data-testid="version-apply-error"
+          data-error-kind={versionApplyError.kind}
+        >
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            {versionApplyError.message}
+          </span>
+          {versionApplyError.kind === "reload-failed" ? (
+            <VersionApplyReloadActions
+              canUndo={Boolean(versionApplyError.pendingReceipt.undoCommandID)}
+              reloading={reloadingVersionApplyError}
+              undoing={undoingVersionApplyError}
+              retryTestID="retry-version-apply-reload"
+              undoTestID="undo-version-apply-reload"
+              buttonClassName="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+              onRetry={() => onRetryVersionApplyReload(versionApplyError)}
+              onUndo={() => onUndoVersionApplyError(versionApplyError)}
+            />
+          ) : null}
+          <Button
+            variant="icon"
+            className="size-[22px] flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
+            data-testid="dismiss-version-apply-error"
+            aria-label={messages.canvasDismissApplyErrorAriaLabel()}
+            onClick={() => onDismissVersionApplyError(versionApplyError.id)}
+          >
+            <XIcon size={10} />
+          </Button>
+        </Surface>
+      ) : null}
+
+      {!hasOpenViewer ? configApplyNotice : null}
+
+      {!hasOpenViewer ? <MediaExportFeedback state={exportState} placement="canvas" /> : null}
+    </div>
+  );
+}

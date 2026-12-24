@@ -2,8 +2,10 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,12 +40,13 @@ func defaultCanvasNodeDimensions(kind string) (width, height float64) {
 }
 
 type CanvasNode struct {
-	Node   node.Node `json:"node"`
-	X      float64   `json:"x"`
-	Y      float64   `json:"y"`
-	Width  float64   `json:"width"`
-	Height float64   `json:"height"`
-	ZIndex int       `json:"z_index"`
+	Node    node.Node `json:"node"`
+	X       float64   `json:"x"`
+	Y       float64   `json:"y"`
+	Width   float64   `json:"width"`
+	Height  float64   `json:"height"`
+	ZIndex  int       `json:"z_index"`
+	GroupID string    `json:"group_id,omitempty"`
 }
 
 type Position struct {
@@ -72,14 +75,26 @@ type NodeLayoutUpdate struct {
 }
 
 type Canvas struct {
-	Project Project      `json:"project"`
-	Nodes   []CanvasNode `json:"nodes"`
+	Project Project       `json:"project"`
+	Nodes   []CanvasNode  `json:"nodes"`
+	Groups  []CanvasGroup `json:"groups"`
 }
 
 func CanvasMigrations() []platform.Migration {
 	return []platform.Migration{{
 		Version: 6,
 		Statements: []sqlite.Statement{
+			{SQL: `CREATE TABLE canvas_groups(
+				id TEXT PRIMARY KEY,
+				project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+				name TEXT NOT NULL,
+				name_is_auto INTEGER NOT NULL DEFAULT 1 CHECK(name_is_auto IN (0, 1)),
+				color TEXT NOT NULL DEFAULT 'neutral',
+				z_index INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`},
+			{SQL: `CREATE INDEX canvas_groups_project_z ON canvas_groups(project_id,z_index ASC)`},
 			{SQL: `CREATE TABLE canvas_nodes(
 				node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
 				project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -87,9 +102,11 @@ func CanvasMigrations() []platform.Migration {
 				y REAL NOT NULL,
 				width REAL NOT NULL,
 				height REAL NOT NULL,
-				z_index INTEGER NOT NULL DEFAULT 0
+				z_index INTEGER NOT NULL DEFAULT 0,
+				group_id TEXT REFERENCES canvas_groups(id) ON DELETE SET NULL
 			)`},
 			{SQL: `CREATE INDEX canvas_nodes_project_z ON canvas_nodes(project_id,z_index ASC)`},
+			{SQL: `CREATE INDEX canvas_nodes_project_group ON canvas_nodes(project_id,group_id)`},
 		},
 	}}
 }
@@ -125,39 +142,264 @@ func (service *Service) projectNodeOrder(ctx context.Context, projectIDs []strin
 	return order, nil
 }
 
+// Store.WithRead 不持有跨查询快照，必须用单条 UNION ALL 在同一已提交 WAL 快照内同时读取项目、节点与编组，杜绝并发解散产生空 ID 节点或悬空 group_id
+const getCanvasSnapshotSQL = `
+SELECT
+	'project', p.id, '', p.name, '', 0, 0, '', '', 0, '',
+	p.viewport_x, p.viewport_y, p.viewport_zoom, 0.0, 0,
+	p.created_at, p.updated_at, p.pinned_at, 0
+FROM projects p
+WHERE p.id = ?
+UNION ALL
+SELECT
+	'node', n.id, n.project_id, n.name, n.type, n.name_is_auto, n.type_locked,
+	COALESCE(n.current_asset_id, ''), COALESCE(n.selected_version_id, ''), n.next_version_number,
+	COALESCE(cn.group_id, ''),
+	cn.x, cn.y, cn.width, cn.height, cn.z_index,
+	0, 0, NULL, cn.rowid
+FROM canvas_nodes cn
+JOIN nodes n ON n.id = cn.node_id AND n.project_id = cn.project_id
+WHERE cn.project_id = ?
+UNION ALL
+SELECT
+	'group', g.id, g.project_id, g.name, g.color, g.name_is_auto, 0,
+	'', '', 0, '',
+	0.0, 0.0, 0.0, 0.0, g.z_index,
+	g.created_at, g.updated_at, NULL, g.rowid
+FROM canvas_groups g
+WHERE g.project_id = ?
+`
+
+type canvasNodeSnapshotRow struct {
+	canvasNode CanvasNode
+	rowID      int64
+}
+
+type canvasGroupSnapshotRow struct {
+	group CanvasGroup
+	rowID int64
+}
+
 func (service *Service) GetCanvas(ctx context.Context, id string) (Canvas, error) {
-	projectRecord, operationErr := service.getProjectRow(ctx, id)
-	if operationErr != nil {
-		return Canvas{}, operationErr
+	rows, err := service.store.Query(ctx, getCanvasSnapshotSQL, id, id, id)
+	if err != nil {
+		return Canvas{}, err
 	}
-	rows, operationErr := service.store.Query(ctx, "SELECT node_id,x,y,width,height,z_index FROM canvas_nodes WHERE project_id=? ORDER BY z_index ASC, rowid ASC", id)
-	if operationErr != nil {
-		return Canvas{}, operationErr
-	}
-	summaries, operationErr := service.nodes.ListProjectNodeSummaries(ctx, id)
-	if operationErr != nil {
-		return Canvas{}, operationErr
-	}
-	byID := map[string]node.Node{}
-	for _, summary := range summaries {
-		byID[summary.ID] = summary
-	}
-	canvas := Canvas{Project: projectRecord, Nodes: []CanvasNode{}}
-	for _, layout := range rows.Values {
-		value := CanvasNode{
-			Node:   byID[layout[0].(string)],
-			X:      layout[1].(float64),
-			Y:      layout[2].(float64),
-			Width:  layout[3].(float64),
-			Height: layout[4].(float64),
+	var (
+		projectRecord Project
+		projectFound  bool
+		nodeRows      []canvasNodeSnapshotRow
+		groupRows     []canvasGroupSnapshotRow
+	)
+	for _, row := range rows.Values {
+		if len(row) != 20 {
+			return Canvas{}, fmt.Errorf("project: expected 20 canvas snapshot columns, got %d", len(row))
 		}
-		value.ZIndex, operationErr = canvasZIndex(layout[5])
-		if operationErr != nil {
-			return Canvas{}, operationErr
+		rowKind, ok := row[0].(string)
+		if !ok {
+			return Canvas{}, errors.New("project: canvas snapshot row kind has unexpected type")
 		}
-		canvas.Nodes = append(canvas.Nodes, value)
+		switch rowKind {
+		case "project":
+			projectRecord, err = projectFromRow([]any{row[1], row[3], row[11], row[12], row[13], row[16], row[17], row[18]})
+			if err != nil {
+				return Canvas{}, err
+			}
+			projectFound = true
+		case "node":
+			entry, parseErr := canvasNodeSnapshotFromRow(row)
+			if parseErr != nil {
+				return Canvas{}, parseErr
+			}
+			nodeRows = append(nodeRows, entry)
+		case "group":
+			entry, parseErr := canvasGroupSnapshotFromRow(row)
+			if parseErr != nil {
+				return Canvas{}, parseErr
+			}
+			groupRows = append(groupRows, entry)
+		default:
+			return Canvas{}, fmt.Errorf("project: unexpected canvas snapshot row kind %q", rowKind)
+		}
+	}
+	if !projectFound {
+		return Canvas{}, fmt.Errorf("%w: %s", ErrProjectNotFound, id)
+	}
+	slices.SortFunc(nodeRows, func(left, right canvasNodeSnapshotRow) int {
+		if left.canvasNode.ZIndex != right.canvasNode.ZIndex {
+			return compareInt(left.canvasNode.ZIndex, right.canvasNode.ZIndex)
+		}
+		return compareInt64(left.rowID, right.rowID)
+	})
+	slices.SortFunc(groupRows, func(left, right canvasGroupSnapshotRow) int {
+		if left.group.ZIndex != right.group.ZIndex {
+			return compareInt(left.group.ZIndex, right.group.ZIndex)
+		}
+		return compareInt64(left.rowID, right.rowID)
+	})
+	baseNodes := make([]node.Node, len(nodeRows))
+	for index, entry := range nodeRows {
+		baseNodes[index] = entry.canvasNode.Node
+	}
+	enriched, err := service.nodes.EnrichNodeSummaries(ctx, id, baseNodes)
+	if err != nil {
+		return Canvas{}, err
+	}
+	canvas := Canvas{
+		Project: projectRecord,
+		Nodes:   make([]CanvasNode, len(nodeRows)),
+		Groups:  make([]CanvasGroup, len(groupRows)),
+	}
+	for index, entry := range nodeRows {
+		value := entry.canvasNode
+		value.Node = enriched[index]
+		canvas.Nodes[index] = value
+	}
+	for index, entry := range groupRows {
+		canvas.Groups[index] = entry.group
 	}
 	return canvas, nil
+}
+
+func canvasNodeSnapshotFromRow(row []any) (canvasNodeSnapshotRow, error) {
+	id, err := rowString(row[1])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	projectID, err := rowString(row[2])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	name, err := rowString(row[3])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	kind, err := rowString(row[4])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	nameIsAuto, err := rowBool(row[5])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	typeLocked, err := rowBool(row[6])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	currentAssetID, err := rowString(row[7])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	selectedVersionID, err := rowString(row[8])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	nextVersionNumber, err := rowInt(row[9])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	groupID, err := rowString(row[10])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	x, err := rowFloat64(row[11])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	y, err := rowFloat64(row[12])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	width, err := rowFloat64(row[13])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	height, err := rowFloat64(row[14])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	zIndex, err := canvasZIndex(row[15])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	rowID, err := rowInt64(row[19])
+	if err != nil {
+		return canvasNodeSnapshotRow{}, err
+	}
+	return canvasNodeSnapshotRow{
+		canvasNode: CanvasNode{
+			Node: node.Node{
+				ID:                id,
+				ProjectID:         projectID,
+				Type:              kind,
+				Name:              name,
+				NameIsAuto:        nameIsAuto,
+				TypeLocked:        typeLocked,
+				CurrentAssetID:    currentAssetID,
+				SelectedVersionID: selectedVersionID,
+				NextVersionNumber: nextVersionNumber,
+			},
+			X:       x,
+			Y:       y,
+			Width:   width,
+			Height:  height,
+			ZIndex:  zIndex,
+			GroupID: groupID,
+		},
+		rowID: rowID,
+	}, nil
+}
+
+func canvasGroupSnapshotFromRow(row []any) (canvasGroupSnapshotRow, error) {
+	id, err := rowString(row[1])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	projectID, err := rowString(row[2])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	name, err := rowString(row[3])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	color, err := rowString(row[4])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	nameIsAuto, err := rowBool(row[5])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	zIndex, err := canvasZIndex(row[15])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	createdAt, err := rowInt64(row[16])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	updatedAt, err := rowInt64(row[17])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	rowID, err := rowInt64(row[19])
+	if err != nil {
+		return canvasGroupSnapshotRow{}, err
+	}
+	return canvasGroupSnapshotRow{
+		group: CanvasGroup{
+			ID:         id,
+			ProjectID:  projectID,
+			Name:       name,
+			NameIsAuto: nameIsAuto,
+			Color:      color,
+			ZIndex:     zIndex,
+			CreatedAt:  createdAt,
+			UpdatedAt:  updatedAt,
+		},
+		rowID: rowID,
+	}, nil
 }
 
 func (service *Service) GetCanvasPositions(ctx context.Context, projectID string, nodeIDs []string) ([]Position, error) {
@@ -418,7 +660,10 @@ func (service *Service) nextCanvasZIndex(ctx context.Context, projectID string) 
 }
 
 func (service *Service) layoutStatement(projectID string, layout CanvasNode) sqlite.Statement {
-	return sqlite.Statement{SQL: "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height,z_index) VALUES(?,?,?,?,?,?,?)", Args: []any{layout.Node.ID, projectID, layout.X, layout.Y, layout.Width, layout.Height, layout.ZIndex}}
+	return sqlite.Statement{
+		SQL:  "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height,z_index,group_id) VALUES(?,?,?,?,?,?,?,NULLIF(?,''))",
+		Args: []any{layout.Node.ID, projectID, layout.X, layout.Y, layout.Width, layout.Height, layout.ZIndex, layout.GroupID},
+	}
 }
 
 func (service *Service) publishCanvas(projectID string) {

@@ -60,6 +60,7 @@ func (service *Service) DeleteProject(ctx context.Context, id string) (err error
 		}
 		statements := []sqlite.Statement{
 			{SQL: "DELETE FROM canvas_nodes WHERE project_id=?", Args: []any{id}},
+			{SQL: "DELETE FROM canvas_groups WHERE project_id=?", Args: []any{id}},
 		}
 		statements = append(statements, service.nodes.DeleteProjectStatements(id)...)
 		statements = append(statements, cleanup.Statements...)

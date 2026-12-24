@@ -73,6 +73,7 @@ export function useProjectHistory(options: UseProjectHistoryOptions): ProjectHis
           return false;
         }
         const targetNodeID = result.target_node_id || "";
+        const targetGroupID = result.target_group_id || "";
         if (result.kind === "text_body" && targetNodeID) {
           dismissNodeLengthHint(targetNodeID);
         }
@@ -85,18 +86,23 @@ export function useProjectHistory(options: UseProjectHistoryOptions): ProjectHis
         } else {
           await reloadCanvas(targetNodeID || undefined);
         }
-        const liveTarget = targetNodeID
-          ? canvasStore.getState().records.find((record) => record.node.id === targetNodeID)
+        const stateAfterReload = canvasStore.getState();
+        const liveGroup = targetGroupID
+          ? stateAfterReload.groups.find((group) => group.id === targetGroupID)
           : undefined;
-        const message =
-          noticeMessage ||
-          undoSummaryMessage(result.kind, liveTarget?.node.name || undefined, direction);
-        showNotice(
-          message,
-          liveTarget
-            ? { nodeID: targetNodeID, opensConfig: Boolean(result.opens_config) }
-            : undefined,
-        );
+        const liveTarget =
+          !liveGroup && targetNodeID
+            ? stateAfterReload.records.find((record) => record.node.id === targetNodeID)
+            : undefined;
+        const targetName = liveGroup?.name || liveTarget?.node.name || undefined;
+        const message = noticeMessage || undoSummaryMessage(result.kind, targetName, direction);
+        let noticeTarget: CanvasNoticeTarget | undefined;
+        if (liveGroup) {
+          noticeTarget = { groupID: targetGroupID };
+        } else if (liveTarget) {
+          noticeTarget = { nodeID: targetNodeID, opensConfig: Boolean(result.opens_config) };
+        }
+        showNotice(message, noticeTarget);
         return true;
       });
     },

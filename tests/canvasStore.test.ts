@@ -6,11 +6,8 @@ import {
   createAppQueryClient,
   queryKeys,
 } from "@/api/queries";
-import {
-  createCanvasLayoutSaver,
-  createCanvasStore,
-  createTextSaver,
-} from "@/features/canvas/canvasStore";
+import { createCanvasLayoutSaver } from "@/features/canvas/canvasLayoutSaver";
+import { createCanvasStore, createTextSaver } from "@/features/canvas/canvasStore";
 import { effectiveCanvasToolMode } from "@/features/canvas/canvasToolMode";
 import { SerialQueue } from "@/lib/asyncQueue";
 import { makeCanvasNode, makeProject, makeTaskSummary } from "./helpers/factories";
@@ -22,10 +19,12 @@ function makeCanvasSnapshot(
   projectID: string,
   nodes: Canvas["nodes"],
   projectName = "测试项目",
+  groups: Canvas["groups"] = [],
 ): Canvas {
   return {
     project: makeProject({ id: projectID, name: projectName }),
     nodes,
+    groups,
   };
 }
 

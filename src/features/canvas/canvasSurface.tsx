@@ -26,14 +26,9 @@ import {
   type Viewport,
 } from "@xyflow/react";
 import { AnimatePresence } from "motion/react";
-import { Button } from "@/components/ui/button";
-import { XIcon } from "@/components/ui/icons";
-import { Surface } from "@/components/ui/surface";
 import type { CanvasNode, Position } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import { VersionApplyReloadActions } from "@/components/shared/ConfigOverwriteDialog";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
-import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
 import type {
   CanvasNotice,
@@ -41,8 +36,6 @@ import type {
   HighlightedReferenceEdge,
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
-import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
-import { useLocale } from "@/lib/i18n";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import type { TextEditingSession } from "./canvasAssetActions";
@@ -56,17 +49,24 @@ import {
 import {
   CanvasContextMenu,
   createEdgeMenuHandler,
+  createGroupMenuHandler,
   createNodeMenuHandler,
   createPaneMenuHandler,
   createSelectionMenuHandler,
   type CanvasMenu,
+  type CreateGroupMenuHandlerProps,
   type CreateNodeMenuHandlerProps,
   type CreateSelectionMenuHandlerProps,
   type SelectionMenuEdge,
 } from "./CanvasContextMenu";
-import { canvasStore, type CanvasTextSaver, type DragSession } from "./canvasStore";
+import { canvasStore, useCanvasStore, type CanvasTextSaver, type DragSession } from "./canvasStore";
+import type { CanvasGroupColorKey } from "./canvasGroupColors";
+import type { CanvasGroupProjection } from "./canvasGroupGeometry";
+import { CanvasGroupLayer } from "./CanvasGroupLayer";
+import type { CanvasGroupsController } from "./useCanvasGroups";
 import { filterInteractiveEdgeChanges, projectCanvasEdges } from "./canvasConnectionVisibility";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
+import { CanvasBottomFeedback } from "./CanvasBottomFeedback";
 import { BatchExportDialog } from "./BatchExportDialog";
 import { CanvasMinimap } from "./CanvasMinimap";
 import { CanvasSearchBar } from "./CanvasSearchBar";
@@ -140,7 +140,7 @@ function isNodeNameTrigger(target: EventTarget | null): boolean {
 function isBlankCanvasTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element) || !target.closest(".react-flow__pane")) return false;
   return !target.closest(
-    ".react-flow__node,.react-flow__edge,.react-flow__handle,.react-flow__panel,.react-flow__nodesselection,.react-flow__selection,.react-flow__connectionline,.canvas-minimap",
+    ".react-flow__node,.react-flow__edge,.react-flow__handle,.react-flow__panel,.react-flow__nodesselection,.react-flow__selection,.react-flow__connectionline,.canvas-minimap,.canvas-group",
   );
 }
 
@@ -240,7 +240,11 @@ export type BatchExportLaunchRequest =
   | { mode: "selection"; nodeIDs: string[] };
 
 export interface CanvasSurfaceProps
-  extends NodeClickProps, CreateNodeMenuHandlerProps, CreateSelectionMenuHandlerProps {
+  extends
+    NodeClickProps,
+    CreateNodeMenuHandlerProps,
+    CreateSelectionMenuHandlerProps,
+    CreateGroupMenuHandlerProps {
   nodes: CanvasFlowNode[];
   edges: Edge[];
   projectID: string;
@@ -269,6 +273,8 @@ export interface CanvasSurfaceProps
   setDragging: Dispatch<SetStateAction<boolean>>;
   records: RefObject<CanvasNode[]>;
   commitMovedPositions: (positions: Position[]) => Promise<void>;
+  commitDraggedNodes: (positions: Position[]) => Promise<void>;
+  canvasGroups: CanvasGroupsController;
   children: ReactNode;
   versionSelectorContext: VersionSelectorContextValue;
   textDocuments: {
@@ -321,6 +327,7 @@ export interface CanvasSurfaceProps
     nodeID: string,
     options?: { openConfig?: boolean; allowRecordFallback?: boolean },
   ) => boolean;
+  focusCanvasGroup: (groupID: string) => boolean;
   dismissNotice: () => void;
   error: string;
   positionError: string;
@@ -380,6 +387,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const recentlyCreatedEdges = useStore(visibilityStore, (state) => state.recentlyCreatedEdges);
   const focusedNodeID = useStore(visibilityStore, (state) => state.focusedNodeID);
   const hoveredNodeID = useStore(visibilityStore, (state) => state.hoveredNodeID);
+  const selectedGroupID = useCanvasStore((state) => state.selectedGroupID);
   const minimapPanning = useStore(minimapContext.store, (state) => state.dragging);
   const expandedVersionNodeID = useStore(
     input.versionSelectorContext.expandedStore,
@@ -399,6 +407,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       input.panning,
       input.wheelPanning,
       minimapPanning,
+      selectedGroupID,
     ],
   );
   const previousProjectedEdgesRef = useRef<readonly Edge[] | null>(null);
@@ -427,6 +436,12 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const handleSelectionContextMenu = useCallback(
     (event: ReactMouseEvent<Element>, selected: CanvasFlowNode[]) => {
       createSelectionMenuHandler(inputRef.current)(event, selected);
+    },
+    [],
+  );
+  const handleGroupContextMenu = useCallback(
+    (event: ReactMouseEvent<Element>, projection: CanvasGroupProjection) => {
+      createGroupMenuHandler(inputRef.current)(event, projection);
     },
     [],
   );
@@ -573,7 +588,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
             0,
         }));
         if (!positions.length) return;
-        void current.commitMovedPositions(positions).catch(() => {});
+        void current.commitDraggedNodes(positions).catch(() => {});
       },
     }),
     [
@@ -645,13 +660,36 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         endDrag={visibilityContext.endDrag}
       />
       <Background gap={24} color="var(--canvas-dot)" bgColor="var(--surface-canvas)" />
+      <CanvasGroupLayer
+        toolMode={input.toolMode}
+        flow={input.flow}
+        edges={input.edges}
+        editorStore={input.canvasGroups.editorStore}
+        dragSessions={input.dragSessions}
+        setDragging={input.setDragging}
+        setConfigurationNode={input.setConfigurationNode}
+        setExpandedVersionNodeID={input.setExpandedVersionNodeID}
+        setConfigurationAnchorPending={input.setConfigurationAnchorPending}
+        scheduleAnchor={input.scheduleAnchor}
+        promoteGroupForDrag={input.canvasGroups.promoteGroupForDrag}
+        finishGroupDrag={input.canvasGroups.finishGroupDrag}
+        abortGroupDrag={input.canvasGroups.abortGroupDrag}
+        beginRenameGroup={input.canvasGroups.beginRenameGroup}
+        closeRenameGroup={input.canvasGroups.closeRenameGroup}
+        saveRenameGroup={input.canvasGroups.saveRenameGroup}
+        updateGroupColor={input.canvasGroups.updateGroupColor}
+        onGroupContextMenu={handleGroupContextMenu}
+        aggregateDragRef={input.aggregateDragRef}
+        aggregateCommit={input.aggregateCommit}
+        onOpenWireCreate={input.onOpenWireCreateFromAggregate}
+      />
       <MultiSelectionFrame
         nodes={input.nodes}
         edges={input.edges}
         toolMode={input.toolMode}
         dragSessions={input.dragSessions}
         promoteDraggedNodes={input.promoteDraggedNodes}
-        commitMovedPositions={input.commitMovedPositions}
+        commitMovedPositions={input.commitDraggedNodes}
         setDragging={input.setDragging}
         setConfigurationAnchorPending={input.setConfigurationAnchorPending}
         scheduleAnchor={input.scheduleAnchor}
@@ -726,6 +764,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     closeTextEditor,
     notice,
     focusCanvasNode,
+    focusCanvasGroup,
     dismissNotice,
     error,
     positionError,
@@ -750,7 +789,6 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     dragging,
     focusContextRef,
   } = context;
-  const { messages } = useLocale();
   const reducedMotion = usePrefersReducedMotion();
   const searchContext = useContext(CanvasSearchContext);
   const connectionVisibility = useContext(CanvasConnectionVisibilityContext);
@@ -846,54 +884,6 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
   }, []);
 
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
-  const noticeTarget = notice?.target;
-  const liveNoticeTarget =
-    noticeTarget && nodes.some((node) => node.id === noticeTarget.nodeID) ? noticeTarget : null;
-
-  const activateNotice = () => {
-    if (!liveNoticeTarget) return;
-    const live = canvasStore
-      .getState()
-      .records.some((record) => record.node.id === liveNoticeTarget.nodeID);
-    if (!live) return;
-    if (
-      focusCanvasNode(liveNoticeTarget.nodeID, {
-        openConfig: liveNoticeTarget.opensConfig,
-        allowRecordFallback: true,
-      })
-    ) {
-      dismissNotice();
-    }
-  };
-
-  let noticeElement: ReactNode = null;
-  if (notice && !error && !positionError && !detachedPromptError) {
-    const noticeText = notice.renderMessage ? notice.renderMessage() : notice.message;
-    if (liveNoticeTarget) {
-      noticeElement = (
-        <button
-          type="button"
-          className="ui-feedback-toast ui-surface-hud pointer-events-auto max-w-[min(560px,100%)] cursor-pointer rounded-md border border-status-done/30 bg-glass-hud px-3.5 py-2 text-xs font-medium text-ink-primary transition-[background-color,border-color,color,transform] duration-150 ease-optical hover:border-rim-focused hover:bg-well active:scale-[0.99] motion-reduce:transition-none"
-          data-testid="canvas-notice"
-          onClick={activateNotice}
-        >
-          {noticeText}
-        </button>
-      );
-    } else {
-      noticeElement = (
-        <Surface
-          variant="hud"
-          radius="md"
-          className="ui-feedback-toast pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-glass-hud px-3.5 py-2 text-xs font-medium text-ink-primary"
-          role="status"
-          data-testid="canvas-notice"
-        >
-          {noticeText}
-        </Surface>
-      );
-    }
-  }
 
   return (
     <NodeNameContext value={nodeNameContext}>
@@ -1050,6 +1040,16 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         }
                         void changeReference(source, target, false);
                       }}
+                      onGroupNodes={(nodeIDs) => {
+                        void context.canvasGroups.createGroup(nodeIDs);
+                      }}
+                      onUngroup={(groupID) => {
+                        void context.canvasGroups.ungroup(groupID);
+                      }}
+                      onRenameGroup={context.canvasGroups.renameGroupFromMenu}
+                      onUpdateGroupColor={(groupID, color: CanvasGroupColorKey) => {
+                        void context.canvasGroups.updateGroupColor(groupID, color);
+                      }}
                     />
                   ) : null}
 
@@ -1085,112 +1085,27 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
 
                   {configOverwriteOverlay}
 
-                  <div
-                    className="canvas-bottom-feedback pointer-events-none absolute inset-x-0 flex flex-col items-center gap-2 px-6"
-                    style={{ bottom: canvasFeedbackBottom }}
-                    data-testid="canvas-bottom-feedback"
-                  >
-                    {noticeElement}
-
-                    {error || positionError || detachedPromptError ? (
-                      <Surface
-                        variant="elevated"
-                        radius="md"
-                        rim="none"
-                        className="canvas-error ui-feedback-toast pointer-events-auto flex min-h-[42px] max-w-[min(640px,100%)] flex-col justify-center gap-1.5 border border-status-failed-border bg-elevated px-3 py-1.5 text-[11px] text-status-failed shadow-hud-pill"
-                        role="alert"
-                        data-testid="canvas-error"
-                      >
-                        {error ? <span>{error}</span> : null}
-                        {positionError ? (
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span>{messages.canvasPositionSaveFailed(positionError)}</span>
-                            <span className="inline-flex items-center gap-1.5">
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                                data-testid="retry-position-save"
-                                onClick={() => void retryFailedPositions().catch(() => {})}
-                              >
-                                {messages.canvasRetrySavePosition()}
-                              </Button>
-                            </span>
-                          </div>
-                        ) : null}
-                        {detachedPromptError ? (
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span>
-                              {messages.canvasDetachedPromptSaveFailed(detachedPromptError)}
-                            </span>
-                            <span className="inline-flex items-center gap-1.5">
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                                data-testid="retry-detached-prompt-save"
-                                onClick={() => void retryDetachedPromptSaves().catch(() => {})}
-                              >
-                                {messages.canvasRetrySavePrompt()}
-                              </Button>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                                data-testid="discard-detached-prompt-save"
-                                onClick={discardDetachedPromptSaves}
-                              >
-                                {messages.canvasDiscardUnsavedPrompt()}
-                              </Button>
-                            </span>
-                          </div>
-                        ) : null}
-                      </Surface>
-                    ) : null}
-
-                    {!hasOpenViewer && versionApplyError ? (
-                      <Surface
-                        variant="elevated"
-                        radius="md"
-                        rim="none"
-                        className="ui-feedback-toast pointer-events-auto flex min-h-[42px] max-w-[min(640px,100%)] flex-wrap items-center gap-2 border border-status-failed-border bg-elevated px-3 py-1.5 text-[11px] leading-[1.45] text-status-failed shadow-hud-pill"
-                        role="alert"
-                        data-testid="version-apply-error"
-                        data-error-kind={versionApplyError.kind}
-                      >
-                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                          {versionApplyError.message}
-                        </span>
-                        {versionApplyError.kind === "reload-failed" ? (
-                          <VersionApplyReloadActions
-                            canUndo={Boolean(versionApplyError.pendingReceipt.undoCommandID)}
-                            reloading={reloadingVersionApplyError}
-                            undoing={undoingVersionApplyError}
-                            retryTestID="retry-version-apply-reload"
-                            undoTestID="undo-version-apply-reload"
-                            buttonClassName="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                            onRetry={() => onRetryVersionApplyReload(versionApplyError)}
-                            onUndo={() => onUndoVersionApplyError(versionApplyError)}
-                          />
-                        ) : null}
-                        <Button
-                          variant="icon"
-                          className="size-[22px] flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
-                          data-testid="dismiss-version-apply-error"
-                          aria-label={messages.canvasDismissApplyErrorAriaLabel()}
-                          onClick={() => onDismissVersionApplyError(versionApplyError.id)}
-                        >
-                          <XIcon size={10} />
-                        </Button>
-                      </Surface>
-                    ) : null}
-
-                    {!hasOpenViewer ? configApplyNotice : null}
-
-                    {!hasOpenViewer ? (
-                      <MediaExportFeedback state={exportState} placement="canvas" />
-                    ) : null}
-                  </div>
+                  <CanvasBottomFeedback
+                    notice={notice}
+                    focusCanvasNode={focusCanvasNode}
+                    focusCanvasGroup={focusCanvasGroup}
+                    dismissNotice={dismissNotice}
+                    error={error}
+                    positionError={positionError}
+                    detachedPromptError={detachedPromptError}
+                    retryFailedPositions={retryFailedPositions}
+                    retryDetachedPromptSaves={retryDetachedPromptSaves}
+                    discardDetachedPromptSaves={discardDetachedPromptSaves}
+                    hasOpenViewer={hasOpenViewer}
+                    versionApplyError={versionApplyError}
+                    reloadingVersionApplyError={reloadingVersionApplyError}
+                    undoingVersionApplyError={undoingVersionApplyError}
+                    onRetryVersionApplyReload={onRetryVersionApplyReload}
+                    onUndoVersionApplyError={onUndoVersionApplyError}
+                    onDismissVersionApplyError={onDismissVersionApplyError}
+                    configApplyNotice={configApplyNotice}
+                    exportState={exportState}
+                  />
                 </div>
               </NodeResizeContext>
             </PlaybackSuspensionContext>

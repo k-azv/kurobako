@@ -14,6 +14,7 @@ import {
   createCanvasConnectionFeedbackController,
   type ConnectionEdgeRef,
 } from "./canvasConnectionFeedback";
+import { memberIDsForGroup } from "./canvasGroupGeometry";
 import { canvasStore } from "./canvasStore";
 import type {
   CanvasConnectionVisibilityContextValue,
@@ -76,11 +77,15 @@ export function useCanvasConnectionVisibility(
   const getFocusedNodeIDs = useCallback((): ReadonlySet<string> => {
     const visibility = store.getState();
     const focusContext = focusContextRef.current;
+    const state = canvasStore.getState();
+    const selectedNodeIDs = state.nodes.filter((node) => node.selected).map((node) => node.id);
+    if (state.selectedGroupID) {
+      selectedNodeIDs.push(
+        ...memberIDsForGroup(state.selectedGroupID, state.records, state.activeLayoutOverlays),
+      );
+    }
     return resolveFocusedNodeIDs({
-      selectedNodeIDs: canvasStore
-        .getState()
-        .nodes.filter((node) => node.selected)
-        .map((node) => node.id),
+      selectedNodeIDs,
       configurationNodeID: focusContext?.configurationNodeID,
       expandedVersionNodeID: expandedStore.getState().expandedNodeID,
       focusedNodeID: visibility.focusedNodeID,

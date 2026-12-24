@@ -45,7 +45,7 @@ func TestFreshSliceTwoSchemaHasNineteenBusinessTables(t *testing.T) {
 	}
 	want := map[string]bool{
 		"asset_derivation_inputs": true, "asset_derivations": true,
-		"asset_metadata": true, "asset_metadata_inputs": true, "blobs": true, "canvas_nodes": true,
+		"asset_metadata": true, "asset_metadata_inputs": true, "blobs": true, "canvas_groups": true, "canvas_nodes": true,
 		"generation_tasks": true, "generation_task_inputs": true, "generation_versions": true,
 		"library_asset_items": true, "library_folders": true, "node_config": true, "node_config_assets": true,
 		"node_references": true, "nodes": true, "project_assets": true, "projects": true,
