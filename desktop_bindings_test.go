@@ -974,3 +974,22 @@ func TestProjectsAPICanvasClipboardIPCAndActiveLocale(t *testing.T) {
 		})
 	}
 }
+
+func TestCopyCanvasSelectionClearsBackendClipboardWhenNativeWriteFails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openDesktopServices(t)
+	fake := &fakeClipboardBackend{}
+	api := projectsAPI{service: s.Projects, undo: s.Undo, files: &desktopFiles{clipboard: fake}}
+	proj := must(api.CreateProject(ctx, "剪贴板写失败清理"))(t)
+	src := must(api.CreateCanvasNode(ctx, proj.ID, "image", 10, 20))(t)
+	prev := must(api.CopyCanvasSelection(ctx, proj.ID, []string{src.Node.ID}))(t)
+	fake.writeErr = errors.New("clipboard busy")
+	if _, err := api.CopyCanvasSelection(ctx, proj.ID, []string{src.Node.ID}); err == nil {
+		t.Fatal("expected native clipboard write error")
+	}
+	_, err := api.PasteCanvasClipboard(ctx, proj.ID, prev.Token, project.CanvasPastePlacement{Mode: project.CanvasPastePlacementOffset})
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "clipboard_empty_or_expired" {
+		t.Fatalf("paste after failed copy err = %v, want clipboard_empty_or_expired", err)
+	}
+}

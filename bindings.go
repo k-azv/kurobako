@@ -205,6 +205,7 @@ func (api projectsAPI) CopyCanvasSelection(ctx context.Context, projectID string
 	}
 	if api.files != nil {
 		if err := api.files.writeCanvasClipboardToken(result.Token); err != nil {
+			api.service.ClearCanvasClipboard(projectID)
 			return project.CopyCanvasSelectionResult{}, wireError(err)
 		}
 	}

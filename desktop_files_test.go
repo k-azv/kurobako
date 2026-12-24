@@ -161,9 +161,13 @@ type fakeClipboardBackend struct {
 	data      transfer.Data
 	concealed bool
 	hasOnRel  bool
+	writeErr  error
 }
 
 func (c *fakeClipboardBackend) Write(data transfer.Data, options ...mygo.ClipboardOptions) error {
+	if c.writeErr != nil {
+		return c.writeErr
+	}
 	c.data = data.Snapshot()
 	c.concealed = false
 	c.hasOnRel = false
