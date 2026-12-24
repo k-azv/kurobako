@@ -107,6 +107,8 @@ export function mediaKindLabel(kind: string): string {
       return messages.catalogKindAudio();
     case "text":
       return messages.catalogKindText();
+    case "design_sheet":
+      return messages.catalogKindDesignSheet();
     default:
       return messages.catalogKindMedia();
   }

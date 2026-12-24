@@ -27,7 +27,6 @@ import {
   type PromptToken,
   type TaskSummary,
 } from "@/api/client";
-import { subscribeResourceChanges } from "@/api/events";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { textStreamReasoning, useTextTaskStream } from "@/api/textStream";
 import {
@@ -38,7 +37,10 @@ import {
 } from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import { TextReasoningBar } from "@/components/shared/TextReasoningBar";
-import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
+import type {
+  HighlightedReferenceEdge,
+  SaveDesignSheetSource,
+} from "@/components/shared/workspaceContracts";
 import { isMissingNode, parseAppError } from "@/lib/errorMessages";
 import { useLocale } from "@/lib/i18n";
 import {
@@ -49,6 +51,7 @@ import {
 import type { TaskAction, TaskActionFailure, TaskActionNotice } from "@/lib/taskState";
 import { renderValidationIssue } from "@/lib/validationMessages";
 import { formatConfigurationError } from "./ConfigurationControls";
+import { useNodeConfigActions } from "./useNodeConfigActions";
 import { ConfigurationFooter } from "./configurationFooter";
 import {
   ConfigurationDockShell,
@@ -65,9 +68,11 @@ import {
   useDrawerTransition,
 } from "./configurationPanelView";
 import { usePromptMentionCanvas } from "./usePromptMentionCanvas";
+import { useDesignSheetQuickSave } from "./DesignSheetSlotPreview";
 import { ConfigurationReferences, useNodeReferenceActions } from "./configurationReferences";
 import { projectReferenceSlots } from "./referenceSlotOrdering";
 import {
+  collectAttachedDesignSheetIDs,
   collectReferencedAssetKey,
   collectReferencedNodeIDs,
   collectSourceTypes,
@@ -80,7 +85,7 @@ import {
   ignoreTaskActionErrorDismiss,
   referenceQuotaEntries,
   resolveReferenceSlotKind,
-  shouldRefreshForChange,
+  subscribeConfigResourceChanges,
   type SelectedNodeAnchor,
 } from "./configFormHelpers";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
@@ -115,6 +120,7 @@ export interface NodeConfigurationProps {
   registerPromptEditorFlush?: (flush: (() => void) | null) => void;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
   onPromptMentionNodeLinked?: (sourceNodeID: string, targetNodeID: string) => Promise<void> | void;
+  onSaveDesignSheet?: (source: SaveDesignSheetSource) => void;
 }
 
 export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
@@ -127,18 +133,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
 function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   const { activeTask, failureTask, onUndo, onRedo, flushPendingCanvasLayouts } = props;
-  const {
-    nodeID,
-    projectID,
-    anchor,
-    suspended,
-    close,
-    closeCanvasLayer,
-    registerPromptEditorFlush,
-    onHighlightReferenceEdge,
-    onPromptMentionNodeLinked,
-    onTaskActionErrorDismiss = ignoreTaskActionErrorDismiss,
-  } = props;
+  const { nodeID, projectID, anchor, suspended, close, closeCanvasLayer } = props;
+  const { registerPromptEditorFlush, onHighlightReferenceEdge, onPromptMentionNodeLinked } = props;
+  const { onSaveDesignSheet, onTaskActionErrorDismiss = ignoreTaskActionErrorDismiss } = props;
   const nodeNames = useContext(NodeNameContext);
   const { messages, locale } = useLocale();
   const readinessStatusID = useId();
@@ -180,7 +177,6 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   const [submitting, setSubmitting] = useState(false);
   const [pendingMutations, setPendingMutations] = useState(0);
   const [pendingModelSwitchCount, setPendingModelSwitchCount] = useState(0);
-  const [enablingModel, setEnablingModel] = useState(false);
 
   const mutationRetryRef = useRef<(() => void) | null>(null);
   const [hasRetryableMutation, setHasRetryableMutation] = useState(false);
@@ -208,7 +204,6 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     setSubmitting(false);
     setPendingMutations(0);
     setPendingModelSwitchCount(0);
-    setEnablingModel(false);
     mutationRetryRef.current = null;
     resetUploadTrackingRef.current(false);
     resetPendingReordersRef.current();
@@ -511,48 +506,48 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     () => collectReferencedAssetKey(node, config, sources),
     [node, config, sources],
   );
+  const attachedDesignSheetIDs = useMemo(
+    () => collectAttachedDesignSheetIDs(config?.references),
+    [config?.references],
+  );
+  const hasDesignSheetSlots = attachedDesignSheetIDs.length > 0;
 
   useEffect(() => {
     const session = sessionID.current;
-    const sourceIDs = new Set(referenceKey ? referenceKey.split("|") : []);
-    const assetIDs = new Set(referencedAssetKey ? referencedAssetKey.split("|") : []);
-    return subscribeResourceChanges((change) => {
-      if (!isCurrentSession(session)) return;
-      if (change.resource === "node" && change.kind === "deleted" && change.id === nodeID) {
-        closeDeletedNode();
-        return;
-      }
-      if (change.resource === "node" && change.kind === "restored" && change.id) {
-        deletedSources.current.delete(change.id);
-      }
-      if (!shouldRefreshForChange(change, nodeID, sourceIDs, assetIDs)) return;
-      if (
-        change.resource === "node" &&
-        change.kind === "deleted" &&
-        change.id &&
-        sourceIDs.has(change.id)
-      ) {
-        const deletedSourceID = change.id;
-        deletedSources.current.add(deletedSourceID);
+    return subscribeConfigResourceChanges({
+      nodeID,
+      referenceKey,
+      referencedAssetKey,
+      hasDesignSheetSlots,
+      shouldIgnore: () => !isCurrentSession(session),
+      onNodeDeleted: closeDeletedNode,
+      onSourceRestored: (sourceID) => {
+        deletedSources.current.delete(sourceID);
+      },
+      onSourceDeleted: (sourceID) => {
+        deletedSources.current.add(sourceID);
         setSources((current) => {
           const next = { ...current };
-          delete next[deletedSourceID];
+          delete next[sourceID];
           return next;
         });
-      }
-      void enqueueEntityWrite(nodeID, async () => {
-        if (!isCurrentSession(session)) return;
-        try {
-          await loadNodeAndConfig(session, true);
-        } catch (cause) {
-          if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
-          setError(formatConfigurationError(cause));
-        }
-      }).catch(() => {});
+      },
+      onRefresh: () => {
+        void enqueueEntityWrite(nodeID, async () => {
+          if (!isCurrentSession(session)) return;
+          try {
+            await loadNodeAndConfig(session, true);
+          } catch (cause) {
+            if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
+            setError(formatConfigurationError(cause));
+          }
+        }).catch(() => {});
+      },
     });
   }, [
     closeDeletedNode,
     closeIfMissingNode,
+    hasDesignSheetSlots,
     isCurrentSession,
     loadNodeAndConfig,
     nodeID,
@@ -679,128 +674,28 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     promptEditingRef.current?.onBlur();
   }, []);
 
-  const changeModel = useCallback(
-    (providerID: string, modelID: string) => {
-      const session = sessionID.current;
-      const nextModel = models.find(
-        (candidate) => candidate.provider_id === providerID && candidate.model_id === modelID,
-      );
-      if (!configRef.current || !nextModel || readOnlyRef.current) return;
-      setPendingModelSwitchCount((count) => count + 1);
-      void runConfigMutation(
-        (targetNodeID) =>
-          api.nodes.updateNodeConfig(targetNodeID, {
-            provider_id: providerID,
-            model_id: modelID,
-          }),
-        session,
-        () => changeModel(providerID, modelID),
-      )
-        .catch(() => {})
-        .finally(() => {
-          if (isCurrentSession(session)) {
-            setPendingModelSwitchCount((count) => Math.max(0, count - 1));
-          }
-        });
-    },
-    [isCurrentSession, models, runConfigMutation],
-  );
-
-  const changeInputMode = useCallback(
-    (nextModeID: string) => {
-      const session = sessionID.current;
-      const currentConfig = configRef.current;
-      if (!currentConfig || readOnlyRef.current) return;
-      const expectedProviderID = currentConfig.provider_id;
-      const expectedModelID = currentConfig.model_id;
-      void runConfigMutation(
-        (targetNodeID) =>
-          api.nodes.updateNodeConfig(targetNodeID, {
-            input_mode: nextModeID,
-            expected_provider_id: expectedProviderID,
-            expected_model_id: expectedModelID,
-          }),
-        session,
-        () => changeInputMode(nextModeID),
-      ).catch(() => {});
-    },
-    [runConfigMutation],
-  );
-
-  const changeParameter = useCallback(
-    (key: string, value: string) => {
-      const session = sessionID.current;
-      const currentConfig = configRef.current;
-      if (!currentConfig || readOnlyRef.current) return;
-      const expectedProviderID = currentConfig.provider_id;
-      const expectedModelID = currentConfig.model_id;
-      void runConfigMutation(
-        (targetNodeID) =>
-          api.nodes.updateNodeConfig(targetNodeID, {
-            params: { [key]: value },
-            expected_provider_id: expectedProviderID,
-            expected_model_id: expectedModelID,
-          }),
-        session,
-        () => changeParameter(key, value),
-      ).catch(() => {});
-    },
-    [runConfigMutation],
-  );
-
-  const changeCandidateCount = useCallback(
-    (count: number) => {
-      const session = sessionID.current;
-      if (!configRef.current || readOnlyRef.current) return;
-      void runConfigMutation(
-        (targetNodeID) =>
-          api.nodes.updateNodeConfig(targetNodeID, {
-            candidate_count: count,
-          }),
-        session,
-        () => changeCandidateCount(count),
-      ).catch(() => {});
-    },
-    [runConfigMutation],
-  );
-
-  const enableDisabledModel = useCallback(() => {
-    const session = sessionID.current;
-    const currentConfig = configRef.current;
-    if (!currentConfig || enablingModel) return;
-    const providerID = currentConfig.provider_id;
-    const modelID = currentConfig.model_id;
-    if (!providerID || !modelID) return;
-    setError("");
-    clearMutationErrorState();
-    setEnablingModel(true);
-    void (async () => {
-      try {
-        await flushEntityWriter(nodeID);
-        if (!isCurrentSession(session)) return;
-        await api.generation.enableProviderModel(providerID, modelID);
-        if (!isCurrentSession(session)) return;
-        await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
-        await enqueueEntityWrite(nodeID, async () => {
-          if (!isCurrentSession(session)) return;
-          await loadNodeAndConfig(session, true);
-        });
-      } catch (cause) {
-        if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
-        setError(formatConfigurationError(cause));
-      } finally {
-        if (isCurrentSession(session)) setEnablingModel(false);
-      }
-    })();
-  }, [
-    clearMutationErrorState,
-    closeIfMissingNode,
+  const {
     enablingModel,
-    isCurrentSession,
-    loadNodeAndConfig,
+    changeModel,
+    changeInputMode,
+    changeParameter,
+    changeCandidateCount,
+    enableDisabledModel,
+  } = useNodeConfigActions({
     nodeID,
+    models,
+    sessionID,
+    configRef,
+    readOnlyRef,
     queryClient,
-  ]);
+    isCurrentSession,
+    closeIfMissingNode,
+    runConfigMutation,
+    loadNodeAndConfig,
+    clearMutationErrorState,
+    setError,
+    setPendingModelSwitchCount,
+  });
 
   const { typeChangeRecovery, changeNodeType, retryTypeChangeRecovery } = useNodeTypeSwitch({
     nodeID,
@@ -864,19 +759,18 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     () => keyedConfigReferences.map(({ slot }) => slot),
     [keyedConfigReferences],
   );
-  const { promptReferences, invalidPromptRefReason, highlightedSlotID, setHighlightedSlotID } =
-    usePromptReferences({
-      nodeID,
-      suspended,
-      slots: projectedSlots,
-      prompt: effectiveConfig?.prompt,
-      sources,
-      nameFor: nodeNames.nameFor,
-      slotKind,
-      mode,
-      promptSlotIssues: effectiveConfig?.prompt_slot_issues,
-      onHighlightReferenceEdge,
-    });
+  const promptRefs = usePromptReferences({
+    nodeID,
+    suspended,
+    slots: projectedSlots,
+    prompt: effectiveConfig?.prompt,
+    sources,
+    nameFor: nodeNames.nameFor,
+    slotKind,
+    mode,
+    promptSlotIssues: effectiveConfig?.prompt_slot_issues,
+    onHighlightReferenceEdge,
+  });
 
   const quotaEntries = useMemo(
     () => referenceQuotaEntries(referenceAdmission, reservedUploadKinds),
@@ -927,13 +821,14 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
           setError(renderValidationIssue({ code: "model_or_mode_unavailable" }));
           return;
         }
-        if (invalidPromptRefReason) {
-          setError(invalidPromptRefReason);
+        if (promptRefs.invalidPromptRefReason) {
+          setError(promptRefs.invalidPromptRefReason);
           return;
         }
         const promptValue = promptEditingRef.current?.value ?? EMPTY_PROMPT_TOKENS;
-        const promptEmpty = !promptTokensHaveContent(promptValue);
         const currentEvaluated = currentConfig.evaluated;
+        const promptEmpty =
+          !promptTokensHaveContent(promptValue) && !currentEvaluated?.has_implicit_prompt_content;
         if (!currentEvaluated?.can_submit) {
           const firstIssue = currentEvaluated?.submit_errors?.[0];
           if (firstIssue) setError(renderValidationIssue(firstIssue));
@@ -972,7 +867,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     }
   }, [
     closeIfMissingNode,
-    invalidPromptRefReason,
+    promptRefs.invalidPromptRefReason,
     isCurrentSession,
     loadNodeAndConfig,
     nodeID,
@@ -999,14 +894,16 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     [readOnly, referenceActions],
   );
 
-  const activeSlotValue = useMemo(
-    () =>
-      activeSlot === null
-        ? undefined
-        : keyedConfigReferences.find(({ id }) => id === activeSlot)?.slot,
-    [activeSlot, keyedConfigReferences],
+  const { activeSlotValue, taskActions } = useMemo(
+    () => ({
+      activeSlotValue:
+        activeSlot === null
+          ? undefined
+          : keyedConfigReferences.find(({ id }) => id === activeSlot)?.slot,
+      taskActions: activeTask?.allowed_actions ?? EMPTY_TASK_ACTIONS,
+    }),
+    [activeSlot, activeTask?.allowed_actions, keyedConfigReferences],
   );
-  const taskActions = activeTask?.allowed_actions ?? EMPTY_TASK_ACTIONS;
 
   const mutationError = useMemo(
     () => (mutationErrorCause !== null ? formatConfigurationError(mutationErrorCause) : ""),
@@ -1025,13 +922,13 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
         hasConfigFailure,
         promptEmpty,
         textSlotCount: textSlots.length,
-        invalidPromptRefReason,
+        invalidPromptRefReason: promptRefs.invalidPromptRefReason,
       }),
     [
       effectiveConfig,
       hasConfigFailure,
       hasPendingWrites,
-      invalidPromptRefReason,
+      promptRefs.invalidPromptRefReason,
       locale,
       promptEmpty,
       readOnly,
@@ -1045,6 +942,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     nodeID,
     nameFor: nodeNames.nameFor,
     referencedNodeIDs,
+    attachedDesignSheetIDs,
     referenceAdmission,
     reservedUploadKinds,
     modelBlockReason: readiness.modelReason,
@@ -1058,6 +956,14 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     setError,
     onPromptMentionNodeLinked,
   });
+
+  const quickSaveDesignSheet = useDesignSheetQuickSave(
+    nodeID,
+    config?.references,
+    sources,
+    slotKind,
+    onSaveDesignSheet,
+  );
 
   const audio = (node?.type ?? anchor.type) === "audio";
   const fallbackRetry =
@@ -1168,11 +1074,18 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
               roleMeta={mode?.role_meta}
               sources={sources}
               nameFor={nodeNames.nameFor}
-              highlightedSlotID={highlightedSlotID}
+              promptSlotIssues={effectiveConfig?.prompt_slot_issues}
+              referenceAdmission={referenceAdmission}
+              submitErrors={evaluated?.submit_errors}
+              missingDesignSheetFallbackLabels={promptRefs.missingDesignSheetFallbackLabels}
+              highlightedSlotID={promptRefs.highlightedSlotID}
+              onHighlightSlot={promptRefs.setHighlightedSlotID}
               orderedImageMode={orderedImageMode}
               changeReferenceRole={referenceActions.changeReferenceRole}
               removeReferenceSlot={referenceActions.removeReferenceSlot}
               activeSlotValue={activeSlotValue}
+              canSaveDesignSheet={quickSaveDesignSheet.canSave}
+              onSaveDesignSheet={quickSaveDesignSheet.onSave}
               trailing={inlineConfigurationQuota(evaluated?.modes, quotaEntries)}
             />
 
@@ -1181,7 +1094,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
                 slots={textSlots}
                 sources={sources}
                 nameFor={nodeNames.nameFor}
-                highlightedSlotID={highlightedSlotID}
+                highlightedSlotID={promptRefs.highlightedSlotID}
                 readOnly={readOnly}
                 onRemove={referenceActions.removeTextReference}
               />
@@ -1190,15 +1103,18 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
                 nodeID={nodeID}
                 resetKey={`${nodeID}:${promptResetEpoch}`}
                 value={promptEditing.value}
-                references={promptReferences}
+                references={promptRefs.promptReferences}
                 canvasNodes={mentionCanvas.canvasNodes}
+                designSheets={mentionCanvas.designSheets}
                 readOnly={readOnly}
                 disabled={!config}
                 onChange={editPrompt}
                 onBlur={flushPrompt}
-                onHighlightSlot={setHighlightedSlotID}
+                highlightedSlotID={promptRefs.highlightedSlotID}
+                onHighlightSlot={promptRefs.setHighlightedSlotID}
                 onMentionOpenChange={mentionCanvas.onMentionOpenChange}
                 onLinkCanvasNode={mentionCanvas.onLinkCanvasNode}
+                onAttachDesignSheet={mentionCanvas.onAttachDesignSheet}
               />
             </ConfigurationPromptWell>
 
@@ -1206,7 +1122,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             <ConfigurationWarningStrip warnings={readiness.warnings} />
 
             <ConfigurationFeedback
-              error={error || mutationError || invalidPromptRefReason}
+              error={error || mutationError || promptRefs.invalidPromptRefReason}
               saveError={promptEditing.error}
               onRetrySave={() => void promptEditing.retry().catch(() => {})}
               onRetryMutation={onRetryMutation}
@@ -1248,13 +1164,16 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             projectID={projectID}
             currentNodeID={nodeID}
             referencedNodeIDs={referencedNodeIDs}
+            attachedDesignSheetIDs={attachedDesignSheetIDs}
             referenceAdmission={referenceAdmission}
             reservedKinds={reservedUploadKinds}
+            modelBlockReason={readiness.modelReason}
             resolveCloseFocus={resolvePickerCloseFocus}
             onOpenChange={setPickerOpen}
             onChoose={referenceActions.addAsset}
             onChooseCanvasNode={referenceActions.addCanvasNodeReference}
             onChooseLibraryItem={referenceActions.addLibraryItem}
+            onChooseDesignSheet={referenceActions.addDesignSheet}
             onChoosePath={referenceActions.addLocalPath}
           />
         </>

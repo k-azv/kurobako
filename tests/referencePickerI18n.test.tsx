@@ -74,6 +74,7 @@ describe("reference picker bilingual rendering", () => {
     expect(view.byTestID("reference-tab-canvas").textContent).toBe("Canvas Nodes");
     expect(view.byTestID("reference-tab-project").textContent).toBe("Project Assets");
     expect(view.byTestID("reference-tab-library").textContent).toBe("Library");
+    expect(view.byTestID("reference-tab-design_sheet").textContent).toBe("Design Sheets");
     expect(view.byTestID("reference-tab-local").textContent).toBe("Local Upload");
     const search = view.byTestID<HTMLInputElement>("reference-search-input");
     expect(search.placeholder).toBe("Search by name");
@@ -104,6 +105,7 @@ describe("reference picker bilingual rendering", () => {
     expect(view.byTestID("reference-tab-canvas").textContent).toBe("画布节点");
     expect(view.byTestID("reference-tab-project").textContent).toBe("本项目素材");
     expect(view.byTestID("reference-tab-library").textContent).toBe("资源库");
+    expect(view.byTestID("reference-tab-design_sheet").textContent).toBe("设定卡");
     expect(view.byTestID("reference-tab-local").textContent).toBe("本地上传");
     expect(view.byTestID("reference-local-upload").textContent).toContain("选择本地媒体文件");
     expect(view.byTestID("reference-local-upload").textContent).toContain(

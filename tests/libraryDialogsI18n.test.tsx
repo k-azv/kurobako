@@ -99,7 +99,13 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
   test("SaveToLibraryDialog localizes fields, folder creation, and structured errors live", async () => {
     setLocaleForTest("en");
     installMygo((method) => {
-      if (method === "Library.ListLibrary") return { folders: [makeFolder("folder-1", "Characters")], asset_items: [], prompts: [] };
+      if (method === "Library.ListLibrary")
+        return {
+          folders: [makeFolder("folder-1", "Characters")],
+          asset_items: [],
+          prompts: [],
+          design_sheets: [],
+        };
       if (method === "Library.SaveProjectAssetToLibrary") throw new Error('kurobako_err:{"code":"folder_not_empty"}');
       throw new Error(`unexpected call ${method}`);
     });
@@ -135,7 +141,8 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     setLocaleForTest("en");
     const metadata = makeMetadata({ inputs: [makeInput(0, "image", "Hero.png"), makeInput(1, "image", "", true), makeInput(2, "video", "Clip.mp4"), makeInput(3, "image", "")] });
     installMygo((method) => {
-      if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
+      if (method === "Library.ListLibrary")
+        return { folders: [], asset_items: [], prompts: [], design_sheets: [] };
       if (method === "Assets.GetAssetMetadata") return metadata;
       if (method === "Assets.GetMediaPreviews") return {};
       if (method === "Generation.GetProvidersState") return { status: "ready", providers: [makeProvider({ id: "provider-1", models: [{ model_id: "model-1", display_name: "Studio Model", node_kind: "image", source: "builtin", enabled: true, configured: true, binding: "", binding_status: "resolved", binding_display_name: "", stale: false, can_configure: true, can_delete: false }] })] };
@@ -167,7 +174,8 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     const metadata = makeMetadata({ prompt: [], params_json: "{}" });
     let metadataMode: "empty" | "missing" = "empty";
     installMygo((method) => {
-      if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
+      if (method === "Library.ListLibrary")
+        return { folders: [], asset_items: [], prompts: [], design_sheets: [] };
       if (method === "Assets.GetAssetMetadata") return metadataMode === "empty" ? metadata : null;
       if (method === "Assets.GetMediaPreviews") return {};
       if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
@@ -305,7 +313,13 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     expect(formatSaveDestination("global", [folder], "folder-1")).toBe("全局资源库 · Characters");
     await switchLocale("en");
     installMygo((method) => {
-      if (method === "Library.ListLibrary") return { folders: [folder], asset_items: [{ ...meta, id: "item-1", folder_id: "", kind: "image", name: "Hero" }], prompts: [] } satisfies LibrarySnapshot;
+      if (method === "Library.ListLibrary")
+        return {
+          folders: [folder],
+          asset_items: [{ ...meta, id: "item-1", folder_id: "", kind: "image", name: "Hero" }],
+          prompts: [],
+          design_sheets: [],
+        } satisfies LibrarySnapshot;
       throw new Error(`unexpected call ${method}`);
     });
     const view = await render(<LibraryModal {...modalProps} />);

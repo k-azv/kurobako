@@ -93,6 +93,7 @@
 | 画布节点 | 除当前节点外的全部非空媒体与非空文本节点（不含历史版本），选入建立真实节点引用 |
 | 本项目素材 | 项目内生成或上传的具体媒体素材（含同一节点保留的各成果版本） |
 | 资源库 | 当前项目资源库与全局资源库的独立媒体条目，按目标类型过滤并标注范围 |
+| 设定卡 | 当前项目与全局资源库的[设定卡](../GLOSSARY.md#创作内容)，选入经原子入口建立动态 `design_sheet` 参考槽位（见 [ADR 0019](adr/0019-dynamic-design-sheet-references-and-submission-expansion.md)） |
 | 本地上传 | 本地具体媒体文件 |
 
 连线只表达“源节点当前内容进入目标生成输入”，不承载首帧/尾帧等用途；顺序、用途与输入模式由目标节点管理，切模式无需重连。节点引用严格单跳：A → B → C 时 C 只引用 B，不自动引入 A；建连线不自动触发生成
@@ -111,13 +112,13 @@
 
 ### 本项目素材与资源库
 
-本项目素材随项目持久化；资源库为用户主动保存或上传的独立集合，分项目范围与全局范围，不自动收录全部画布成果。资源库中素材条目（`LibraryAssetItem`）与已保存提示词（`SavedPrompt`）正交维护：前者共享产出成果本身并独立持有 `Blob`，不绑定原上游输入；后者共享生成配方（提示词、模型参数及用户显式勾选的参考图附件），附件独立持有 `Blob`，不包含产出成果
+本项目素材随项目持久化；资源库为用户主动保存或上传的独立集合，分项目范围与全局范围，不自动收录全部画布成果。资源库中素材条目（`LibraryAssetItem`）、已保存提示词（`SavedPrompt`）与设定卡（`DesignSheet`）三类一等条目正交维护：素材条目共享产出成果本身并独立持有 `Blob`，不绑定原上游输入；已保存提示词共享生成配方（提示词、模型参数及用户显式勾选的参考图附件），附件独立持有 `Blob`，不包含产出成果；设定卡打包有序多模态参考媒体（上限 16 项，独立持有 `Blob`）与可选纯文本特征描述，不新增第 5 类画布节点，通过 `design_sheet` 动态参考槽位在生成面板中调用并在提交时按当前模式展开冻结（[ADR 0019](adr/0019-dynamic-design-sheet-references-and-submission-expansion.md)）
 
 库条目独立于来源节点存在，全局条目不依赖来源项目。保存提示词仅读取节点当前内容对应成果的 metadata（非当前编辑草稿；无生成 metadata 时不提供保存），已删除历史参考图不可勾选；条目由资源库模块管理并由用户手动取用，不自动应用
 
 ### 素材保留与删除
 
-底层受管文件 `Blob` 与 4 类用户可见显式逻辑实体（本项目素材、项目资源库素材条目、全局资源库素材条目、已保存提示词的勾选附件）分离管理（[ADR 0005](adr/0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md)）。`Blob` 仅承载不可变字节流与技术规格，不归属单项目、不携带 `Asset Metadata`；全部显式持有者解除引用且数据库提交后，由素材管理模块回收受管文件（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)、[library](../internal/library/README.md#blob-持有者与项目删除)）
+底层受管文件 `Blob` 与 5 类用户可见显式逻辑实体（本项目素材、项目资源库素材条目、全局资源库素材条目、已保存提示词的勾选附件、设定卡媒体项）分离管理（[ADR 0005](adr/0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md)、[ADR 0019](adr/0019-dynamic-design-sheet-references-and-submission-expansion.md)）。`Blob` 仅承载不可变字节流与技术规格，不归属单项目、不携带 `Asset Metadata`；全部显式持有者解除引用且数据库提交后，由素材管理模块回收受管文件（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)、[library](../internal/library/README.md#blob-持有者与项目删除)）
 
 项目内媒体统一登记到本项目素材；文本正文在底层以 `asset_id` 标识但不出现在本项目素材列表与参考拾取器中，仅主动保存时进入资源库。不提供单独清空节点内容操作；画布删节点或移输入仅解除使用关系，不拦截也不删素材。媒体 `Blob` 不可原地修改；文本节点独自持有 `asset_id` 时原地更新正文，一旦被任务冻结输入、成果 metadata 或资源库引用则执行写时分离分配新 `asset_id`，下游连线自动跟随新正文而历史只读引用不受影响
 
@@ -157,7 +158,7 @@
 | 生成与历史 | 供应商配置与模型白名单、能力声明与校验、统一异步任务与冻结输入、调度恢复、归档协调与成功版本 | 向节点/配置提供目录、动态选项与求值校验，经协议与可选上传能力执行生成并协调归档 |
 | 编辑与输出 | 片段顺序、时长、剪裁、预览与作品输出任务 | 复用素材管理媒体并调用媒体处理引擎 |
 | 搜索 | 项目内与跨项目检索汇总与结果定位 | 委托各业务模块公开查询接口 |
-| 资源库管理 | 项目与全局资源库素材条目与已保存提示词（含附件） | 独立持有 `Blob`，从素材管理取内容与 metadata，不参与生成调度 |
+| 资源库管理 | 项目与全局资源库素材条目、已保存提示词（含附件）与设定卡（含多模态媒体项） | 独立持有 `Blob`，从素材管理取内容与 metadata，不参与生成调度 |
 
 生成模块采用统一供应商注册表与协议绑定能力架构（[ADR 0012](adr/0012-unified-provider-registry-and-capability-architecture.md)）及统一异步任务引擎与防重扣费恢复模型（[ADR 0013](adr/0013-unified-lro-engine-and-ambiguous-outcome-recovery.md)），不操控画布或直接写他模块数据。所有模态共用同一套供应商配置与显式模型绑定（媒体按 `model/<namespace>/<id>` 或 `protocol/<namespace>/<protocol_id>` 绑定、文本按 `llm/<protocol>` 绑定），按 `internal/generation/provider/*` 厂商包聚合预设、内置纯数据模型定义、调用粒度媒体 `Protocol`（含官方 `endpoint_path` 与私有参数多语言 `Labels`）、共享客户端与可选 `FileUploader` 并拆出独立 `LLM` 流接口，由后端输出单一能力求值视图；对外统一按内部 `task_id` 异步流运作，内部通过 SQLite 唯一真源、分离式定时回查、显式提交证据与后端 `AllowedActions` 实现异常恢复、防重复扣费与文本流式体验
 
@@ -216,11 +217,11 @@ flowchart TD
 | --- | --- | --- |
 | 项目与画布布局（`projects`、`canvas_nodes`、`canvas_groups`） | 项目与画布 | 节点操作经节点模块，连线据节点引用呈现 |
 | 节点、当前内容、配置、引用与任务关联（`nodes`、`node_config`、`node_config_assets`、`node_references`） | 节点 | 遵循 [版本、提交与 metadata](#版本提交与-metadata) |
-| `Blob`、本项目素材、单跳 metadata 与本地衍生来源（`blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`asset_derivations`、`asset_derivation_inputs`） | 素材管理 | 4 类显式实体共享 `Blob`，归零即回收（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)）；本地衍生来源与 AI 配方隔离（见 [ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)） |
+| `Blob`、本项目素材、单跳 metadata 与本地衍生来源（`blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`asset_derivations`、`asset_derivation_inputs`） | 素材管理 | 5 类显式实体共享 `Blob`，归零即回收（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)）；本地衍生来源与 AI 配方隔离（见 [ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)） |
 | 供应商配置与凭据 | 生成与历史 | 存 `providers.json`；配置、任务与 metadata 仅存 `provider_id` |
 | 任务、候选、冻结输入与成功版本（`generation_tasks`、`generation_task_candidates`、`generation_versions`、`generation_task_inputs`） | 生成与历史 | 未完成任务冻结输入；每条候选独立追踪执行、证据与远端定位符；版本配方以成果 `Asset Metadata` 为唯一权威 |
 | 编辑文档、片段、轨道与输出配置 | 编辑与输出 | 引用具体媒体，不修改原文件 |
-| 资源库目录、素材条目与已保存提示词（`library_folders`、`library_asset_items`、`saved_prompts`、`saved_prompt_attachments`） | [资源库管理](../internal/library/README.md) | 独立持 `Blob`，不随源节点变化，不阻塞项目/素材删除 |
+| 资源库目录、素材条目、已保存提示词与设定卡（`library_folders`、`library_asset_items`、`saved_prompts`、`saved_prompt_attachments`、`library_design_sheets`、`library_design_sheet_items`） | [资源库管理](../internal/library/README.md) | 独立持 `Blob`，不随源节点变化，不阻塞项目/素材或画布删除 |
 | 搜索请求与汇总结果 | 搜索 | 原始数据归所属模块，见 [搜索范围](#搜索范围) |
 | 选择、悬停、展开与未提交交互 | 工作区界面 | 留交互侧，不以数据库往返驱动高频交互 |
 
@@ -250,7 +251,7 @@ flowchart TD
 
 - **点击与浮层隔离**：单击节点主卡展开固定定位生成面板（不改变画布尺寸与镜头），单击外置名称仅更新选中态、不展开面板并同步关闭异节点已开面板与版本选择器，双击媒体打开共用查看器、双击文本打开 Markdown 编辑器；任务列表定位只居中选中，不自动展开生成面板
 - **读状态与任务锁投影**：画布以 `loading`/`ready`/`error` 区分初始状态；工作区同步每个节点的 `taskLocked` 与 `displayTask`，非终结任务期间拦截破坏性写入（删除、替换、拖入/粘贴媒体、资源库/提示词应用、文本暂存），保留拖动、选中、查看、播放与连线调整
-- **配置与提示词写入**：参考准入（`reference_admission`）、专职有序图片模式、模型切换推演与分级校验以后端 [node 生成配置](../internal/node/README.md#生成配置) 为单一真相源。结构化提示词编辑器在 IME 组合期暂停上报并在结束/失焦/提交/退出前结算，防抖草稿自动保存仅持久化草稿且不重置会话基线，失焦、关面板、切节点、配置写入、提交生成与项目撤销/重做前经共享实体写入边界冲刷并按基线与最终值经 `CommitPromptEdit` 提交单条项目撤销步骤；参考图上传走 Go `pending` 两阶段生命周期；动态选项按 `(provider_id, model_id, param_key)` 缓存并以 `nonce` 丢弃乱序响应；提交前排空提示词并做只读预校验，失败保留配置、不自动重提
+- **配置与提示词写入**：参考准入（`reference_admission`）、专职有序图片模式、模型切换推演与分级校验以后端 [node 生成配置](../internal/node/README.md#生成配置) 为单一真相源。结构化提示词编辑器在 IME 组合期暂停上报并在结束/失焦/提交/退出前结算，防抖草稿自动保存仅持久化草稿且不重置会话基线，失焦、关面板、切节点、配置写入、提交生成与项目撤销/重做前经共享实体写入边界冲刷并按基线与最终值经 `CommitPromptEdit` 提交单条项目撤销步骤；提示词 `@` 菜单按「已挂载参考 → 画布节点 → 设定卡」三分组一步完成原子建连或挂载设定卡并插入绑定持久化槽位身份的胶囊（在途暂停草稿保存并在冲突时按 `lastConfirmedPrompt` 守卫决定是否平滑复用）；参考图上传走 Go `pending` 两阶段生命周期；动态选项按 `(provider_id, model_id, param_key)` 缓存并以 `nonce` 丢弃乱序响应；提交前排空提示词并做只读预校验，失败保留配置、不自动重提
 - **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误与取消结果轻提示（打开列表不清除），任务列表、画布任务状态与生成面板统一消费后端 11 态 `TaskSummary`（含终态 `partial_succeeded`、逐候选汇总与有序 `candidates`；节点卡片叠层以非阻断 warning 角标展示部分成功摘要并悬停呈现失败统计）与权威 `allowed_actions`；文本流式任务另经受控 `textStream` 订阅驱动节点卡片实时正文与默认折叠的轻量思考状态条（点击展开，严禁混入正文，终态 `closed` 立即释放思考并以数据库正文为准），`finish_reason == "length"` 在节点卡片、生成面板与任务列表展示长度截断轻提示。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，`cancel` 消费 `CancelTaskResult` 四态并刷新任务状态（`cancelled` 落终态，`accepted`、`already_completed` 与 `unsupported_in_state` 以可关闭的双语轻提示说明且不视为错误），`refresh` 立即回查远端或仅重下直出产物且不重新提交生成，文本 `running` 的 `stop` 调用 `StopTextTask` 并在 `awaiting_decision` 时复用 `ui/dialog` 展示冻结正文预览与「保留并覆盖 / 还原原正文」二选一弹窗、经 `ResolveStoppedTextTask` 落盘（`keep` 登记项目撤销，失败保留弹窗可重试），重新进入项目时由 `AttachTextTaskStream` 的 `awaiting_decision` 快照自动恢复该弹窗；其余允许动作由对应后端绑定复核状态，越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
 - **资源库与双模式拖拽**：三标签弹窗订阅 `resourceChanged` 刷新当前范围；弹窗内拖拽用于目录整理，拖出进入画布投放模式并按叠放序命中。媒体入画布共享 `Blob` 不复制文件；非空节点应用提示词先做覆盖差异确认，空白画布单事务建节点并写入配方
 - **媒体查看器、图片编辑与导出**：查看器共用画布节点、历史版本与资源库条目（资源库按 `blob_id` 读取并跳过项目 metadata 与衍生来源查询），统一管理受管媒体释放、协同/独立播放仲裁与全局音量同步（关闭不自动续播画布）；针对节点具有 `>= 2` 版本或多候选批次（含运行中与部分失败占位槽位）的场景，右上悬浮工具栏提供纯图标网格视图切换开关，在原模态壳体内切入等高 2×2 网格对比视图（支持 `本次 / 全部` 范围筛选、直选/双击回单图、同批免确认直切、直接拉出独立节点与跨卡片严格单流音频互斥播放）；存在 `has_derivation` 且无 AI `Asset Metadata` 时仅展示「来源信息」抽屉而不显示模型、提示词与应用配置控件。共用图片编辑视口（`src/features/image-editor/`）挂载在工作区顶层 `stage` 模态中，经 `ensureMediaOrigin` 与 CORS `fetch` 读取原图并在前端 Canvas 即时裁剪成图，通过 `/upload/derived-image-node` 同步落盘并复用 `create_node` 双向撤销/重做，不进入右上角异步任务列表。另存为由跨入口单一在途状态机持有，固定发起时媒体快照并防重入，关闭查看器后未到期回执交由画布承接。批量导出由左侧工具栏与画布多选右键共同唤起统一 `BatchExportDialog`，双来源视图（`画布节点` / `本项目素材`）经单条 `UNION ALL` SQL 只读快照读取并按底层实体固定去重，前置仅冲刷待保存文本草稿、导出自身零数据库写入且不进入撤销栈；受管目标目录守卫、原子不覆盖编号与取消退出清理见 [asset](../internal/asset/README.md#文本写时分离与导出) 与 [project](../internal/project/README.md#批量导出)，受白名单保护的 `OpenExportDirectory` 仅放行本进程成功导出过的受信任目录，交互细则见 [canvas-workspace 批量导出弹窗与独立进度事件](../.impeccable/surfaces/canvas-workspace.md#批量导出弹窗与独立进度事件)
@@ -393,6 +394,8 @@ flowchart TD
 - 本地衍生来源与 AI `Asset Metadata` 分离决策：[ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)
 - 统一供应商注册表与能力声明架构决策：[ADR 0012](adr/0012-unified-provider-registry-and-capability-architecture.md)
 - 统一异步任务引擎与异常恢复决策：[ADR 0013](adr/0013-unified-lro-engine-and-ambiguous-outcome-recovery.md)
+- 多候选生成任务、部分成功与候选数量解耦决策：[ADR 0018](adr/0018-multi-candidate-generation-tasks-and-partial-success.md)
+- 动态设定卡参考槽位与提交展开冻结决策：[ADR 0019](adr/0019-dynamic-design-sheet-references-and-submission-expansion.md)
 
 ## 参考依据
 

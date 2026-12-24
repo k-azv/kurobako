@@ -26,7 +26,7 @@ type sourceConfigClone struct {
 }
 
 // PrepareProjectClone 按画布顺序（余下节点按 rowid）克隆节点、配置与连线，并在节点前输出版本语句以满足选中版本外键
-func (service *Service) PrepareProjectClone(ctx context.Context, srcProjectID, dstProjectID string, nodeOrder []string, assetIDMap map[string]string) ([]sqlite.Statement, map[string]string, error) {
+func (service *Service) PrepareProjectClone(ctx context.Context, srcProjectID, dstProjectID string, nodeOrder []string, assetIDMap, designSheetIDMap map[string]string) ([]sqlite.Statement, map[string]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -170,7 +170,16 @@ func (service *Service) PrepareProjectClone(ctx context.Context, srcProjectID, d
 				}
 				slot.AssetID = mapped
 			}
+			if slot.Kind == "design_sheet" {
+				if mapped, ok := designSheetIDMap[slot.DesignSheetID]; ok && mapped != "" {
+					slot.DesignSheetID = mapped
+				}
+				slot.SourceNodeID = ""
+				slot.AssetID = ""
+				slot.Role = "reference"
+			}
 			slot.Media = nil
+			slot.DesignSheet = nil
 		}
 		configStatements, err := nodeConfigStatements(nodeIDMap[row.id], config, configRow.revision)
 		if err != nil {

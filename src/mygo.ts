@@ -4,6 +4,11 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AddConfigDesignSheetReferenceResult {
+  config: NodeConfig;
+  slot_id: string;
+}
+
 export interface AddPickerNodeReferenceResult {
   config: NodeConfig;
   slot_id: string;
@@ -359,6 +364,14 @@ export interface Change {
   revision?: number;
 }
 
+export interface ChosenLocalMedia {
+  path: string;
+  name: string;
+  kind: string;
+  mime_type: string;
+  thumbnail_url?: string;
+}
+
 export interface ConfigOverwriteBasis {
   revision: number;
   wire_signature: string;
@@ -415,6 +428,8 @@ export interface ConfigReferenceAdmission {
   media_used?: number;
   has_media_limit?: boolean;
   media_limit?: number;
+  design_sheet_accepted?: boolean;
+  reference_accepted_kinds?: string[];
 }
 
 export interface ConfigReferenceAdmissionResult {
@@ -463,6 +478,15 @@ export interface CreateCanvasNodeWithReferencesResult {
   connected_source_ids: string[];
 }
 
+export interface CreateDesignSheetInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  name: string;
+  description: string;
+  items: DesignSheetItemInput[];
+}
+
 export interface CreateFolderInput {
   scope: string;
   project_id: string;
@@ -492,6 +516,46 @@ export interface DeletedReferenceSnapshot {
   role: string;
   slot_index: number;
   slot_id?: string;
+}
+
+export interface DesignSheet {
+  id: string;
+  scope: string;
+  project_id?: string;
+  folder_id?: string;
+  name: string;
+  description: string;
+  items: DesignSheetItem[];
+  created_at: number;
+  updated_at: number;
+}
+
+export interface DesignSheetItem {
+  id: string;
+  item_index: number;
+  kind: string;
+  name: string;
+  blob_id: string;
+  media?: MediaPreview;
+}
+
+export interface DesignSheetItemInput {
+  project_asset_id?: string;
+  library_item_id?: string;
+  blob_id?: string;
+  source_path?: string;
+  kind?: string;
+  name?: string;
+}
+
+export interface DesignSheetMediaItem {
+  id: string;
+  item_index: number;
+  kind: string;
+  name: string;
+  blob_id: string;
+  media?: MediaPreview;
+  compatible: boolean;
 }
 
 export interface DiscoverModelsResult {
@@ -555,6 +619,7 @@ export interface EvaluatedNodeConfig {
   submit_errors: ValidationIssue[];
   warnings: ValidationIssue[];
   can_submit: boolean;
+  has_implicit_prompt_content?: boolean;
 }
 
 export interface EvaluatedParam {
@@ -629,6 +694,7 @@ export interface LibrarySnapshot {
   folders: Folder[];
   asset_items: AssetItem[];
   prompts: SavedPrompt[];
+  design_sheets: DesignSheet[];
 }
 
 export interface LocaleOption {
@@ -985,13 +1051,24 @@ export interface ProvidersState {
 
 export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
+export interface ReferenceDesignSheetPreview {
+  id: string;
+  scope: string;
+  name: string;
+  description: string;
+  missing: boolean;
+  items: DesignSheetMediaItem[];
+}
+
 export interface ReferenceSlot {
   id: string;
   kind: string;
   source_node_id: string;
   asset_id: string;
+  design_sheet_id?: string;
   role: string;
   media?: MediaPreview;
+  design_sheet?: ReferenceDesignSheetPreview;
 }
 
 export interface RegistryCatalog {
@@ -1292,6 +1369,13 @@ export interface UngroupCanvasGroupResult {
 
 export type UpdateAPIKeyMode = "keep" | "replace" | "clear";
 
+export interface UpdateDesignSheetInput {
+  id: string;
+  name: string;
+  description: string;
+  items: DesignSheetItemInput[];
+}
+
 export interface UpdateProviderInput {
   id: string;
   name: string;
@@ -1328,6 +1412,9 @@ export const App = {
 } as const;
 
 export const Nodes = {
+  addConfigDesignSheetReference(nodeID: string, designSheetID: string, expectedRevision: number): Promise<AddConfigDesignSheetReferenceResult> {
+    return call("Nodes.AddConfigDesignSheetReference", nodeID, designSheetID, expectedRevision);
+  },
   addConfigLibraryReference(nodeID: string, expectedRevision: number, itemID: string, role: string): Promise<NodeConfig> {
     return call("Nodes.AddConfigLibraryReference", nodeID, expectedRevision, itemID, role);
   },
@@ -1577,6 +1664,9 @@ export const Assets = {
 } as const;
 
 export const MediaFiles = {
+  chooseDesignSheetMedia(): Promise<ChosenLocalMedia> {
+    return call("MediaFiles.ChooseDesignSheetMedia");
+  },
   chooseExportDirectory(): Promise<string> {
     return call("MediaFiles.ChooseExportDirectory");
   },
@@ -1724,11 +1814,17 @@ export const Projects = {
 } as const;
 
 export const Library = {
+  createDesignSheet(input: CreateDesignSheetInput): Promise<DesignSheet> {
+    return call("Library.CreateDesignSheet", input);
+  },
   createFolder(input: CreateFolderInput): Promise<Folder> {
     return call("Library.CreateFolder", input);
   },
   deleteAssetItem(id: string): Promise<void> {
     return call("Library.DeleteAssetItem", id);
+  },
+  deleteDesignSheet(id: string): Promise<void> {
+    return call("Library.DeleteDesignSheet", id);
   },
   deleteFolder(id: string): Promise<void> {
     return call("Library.DeleteFolder", id);
@@ -1736,11 +1832,17 @@ export const Library = {
   deleteSavedPrompt(id: string): Promise<void> {
     return call("Library.DeleteSavedPrompt", id);
   },
+  getDesignSheet(id: string): Promise<DesignSheet> {
+    return call("Library.GetDesignSheet", id);
+  },
   getSavedPrompt(id: string): Promise<SavedPrompt> {
     return call("Library.GetSavedPrompt", id);
   },
   importMediaFile(input: ImportLibraryMediaInput): Promise<AssetItem> {
     return call("Library.ImportMediaFile", input);
+  },
+  listDesignSheets(projectID: string): Promise<DesignSheet[]> {
+    return call("Library.ListDesignSheets", projectID);
   },
   listLibrary(scope: string, projectID: string): Promise<LibrarySnapshot> {
     return call("Library.ListLibrary", scope, projectID);
@@ -1751,6 +1853,9 @@ export const Library = {
   moveAssetItem(id: string, folderID: string): Promise<AssetItem> {
     return call("Library.MoveAssetItem", id, folderID);
   },
+  moveDesignSheet(id: string, folderID: string): Promise<DesignSheet> {
+    return call("Library.MoveDesignSheet", id, folderID);
+  },
   moveFolder(id: string, parentID: string): Promise<Folder> {
     return call("Library.MoveFolder", id, parentID);
   },
@@ -1759,6 +1864,9 @@ export const Library = {
   },
   renameAssetItem(id: string, name: string): Promise<AssetItem> {
     return call("Library.RenameAssetItem", id, name);
+  },
+  renameDesignSheet(id: string, name: string): Promise<DesignSheet> {
+    return call("Library.RenameDesignSheet", id, name);
   },
   renameFolder(id: string, name: string): Promise<Folder> {
     return call("Library.RenameFolder", id, name);
@@ -1774,6 +1882,9 @@ export const Library = {
   },
   saveTextToLibrary(input: SaveTextToLibraryInput): Promise<AssetItem> {
     return call("Library.SaveTextToLibrary", input);
+  },
+  updateDesignSheet(input: UpdateDesignSheetInput): Promise<DesignSheet> {
+    return call("Library.UpdateDesignSheet", input);
   },
 } as const;
 

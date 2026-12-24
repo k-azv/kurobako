@@ -21,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Check, Copy, Crosshair, LoaderCircle } from "@/components/ui/icons";
+import { Check, Copy, Crosshair, LoaderCircle, XIcon } from "@/components/ui/icons";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { Surface } from "@/components/ui/surface";
 import {
@@ -34,9 +34,10 @@ import {
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import type {
-  CanvasNodeProjection,
-  CanvasNodeProjectionMap,
+import {
+  DEFAULT_CANVAS_NOTICE_DURATION_MS,
+  type CanvasNodeProjection,
+  type CanvasNodeProjectionMap,
 } from "@/components/shared/workspaceContracts";
 import { libraryInputModeLabel, mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
@@ -47,6 +48,7 @@ import {
 import { nodeKindTaskTitle } from "@/lib/taskState";
 import { cn } from "@/lib/utils";
 import {
+  libraryErrorText,
   parseParamEntries,
   type LibraryErrorState,
   type PendingDelete,
@@ -921,4 +923,48 @@ function usageDetail(entry: AssetUsage, node?: CanvasNodeProjection): string {
   if (node) return messages.libraryUsageDetailNode(label, nodeKindTaskTitle(node.kind));
   if (entry.node_id) return messages.libraryUsageDetailMissingNode(label);
   return label;
+}
+
+export function LibraryErrorBanner({
+  error,
+  loadError,
+  onClearError,
+}: {
+  error: LibraryErrorState;
+  loadError: string;
+  onClearError: (matcher?: (current: LibraryErrorState) => boolean) => void;
+}): ReactElement | null {
+  const { messages } = useLocale();
+  useEffect(() => {
+    if (error?.kind !== "local" || error.message !== "drop-design-sheet-blank") return;
+    const timer = window.setTimeout(() => {
+      onClearError(
+        (current) => current?.kind === "local" && current.message === "drop-design-sheet-blank",
+      );
+    }, DEFAULT_CANVAS_NOTICE_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [error, onClearError]);
+
+  const text = libraryErrorText(error) || loadError;
+  if (!text) return null;
+  return (
+    <div
+      className="flex items-center justify-between gap-2 rounded-sm border border-status-failed-border bg-status-failed-soft px-3 py-2 text-xs leading-normal text-status-failed"
+      role="alert"
+      data-testid="library-error"
+    >
+      <span className="min-w-0 flex-1">{text}</span>
+      {error && !loadError ? (
+        <button
+          type="button"
+          className="grid size-5 flex-none cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-status-failed opacity-80 transition-opacity duration-150 ease-optical hover:opacity-100"
+          data-testid="library-error-dismiss"
+          aria-label={messages.sharedActionClose()}
+          onClick={() => onClearError()}
+        >
+          <XIcon size={12} />
+        </button>
+      ) : null}
+    </div>
+  );
 }

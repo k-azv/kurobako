@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -732,4 +733,56 @@ func TestRewireMultiTargetRollsBackAtomicallyOnConfigUpdateFailure(t *testing.T)
 	if len(events) != 0 {
 		t.Fatalf("unexpected updated events after rollback: %v", events)
 	}
+}
+
+func TestRewireCrossKindCountsDesignSheetQuota(t *testing.T) {
+	t.Parallel()
+	f, sheets := newDesignSheetFixture(t)
+	ctx := f.ctx
+	insertProjectRow(t, ctx, f.store, "project", 5000)
+
+	items := make([]node.DesignSheetMediaItem, 16)
+	for index := range items {
+		id := fmt.Sprintf("img-%d", index)
+		items[index] = makeDesignSheetMediaItem(id, index, "image", id+".png", "blob-"+id, "image/png")
+	}
+	sheets.put(node.DesignSheetData{
+		ID: "ds-16-images", Scope: "project", ProjectID: "project", Name: "满额图卡", Items: items,
+	})
+
+	srcText := f.createNode(t, "text")
+	srcImage := f.createNode(t, "image")
+	dstOmni := f.createNode(t, "video")
+
+	cfg, err := f.nodes.GetNodeConfig(ctx, dstOmni.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.InputMode = "omni-reference"
+	cfg.References = []node.ReferenceSlot{{Kind: "design_sheet", DesignSheetID: "ds-16-images", Role: "reference"}}
+	if _, err := f.nodes.SaveNodeConfig(ctx, dstOmni.ID, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(ctx, srcText.ID, dstOmni.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := f.nodes.PreviewRewireNodeReferences(ctx, srcText.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertIDsEqual(t, "compatible[text]", preview.CompatibleTargetIDsByKind["text"], []string{dstOmni.ID})
+	assertIDsEqual(t, "compatible[image]", preview.CompatibleTargetIDsByKind["image"], []string{})
+
+	rewireRes, err := f.nodes.RewireNodeReferences(ctx, srcText.ID, srcImage.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rewireRes.RewiredTargetIDs) != 0 ||
+		len(rewireRes.SkippedTargets) != 1 ||
+		rewireRes.SkippedTargets[0].TargetNodeID != dstOmni.ID ||
+		rewireRes.SkippedTargets[0].Reason != node.RewireSkipIncompatibleSlot {
+		t.Fatalf("expected incompatible_slot skip when design sheet fills image quota, got %#v", rewireRes)
+	}
+	requireNodeReferenceOrder(t, ctx, f.nodes, dstOmni.ID, []string{srcText.ID})
 }

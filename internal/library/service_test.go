@@ -110,7 +110,7 @@ func TestLibraryBlobHoldersAndProjectDeletion(t *testing.T) {
 		t.Fatalf("holders = %#v, want %#v", holders, want)
 	}
 	stmts, blobIDs, err := svc.DeleteProjectStatements(f.ctx, "project")
-	if err != nil || len(blobIDs) != 1 || blobIDs[0] != "shared" || len(stmts) != 4 {
+	if err != nil || len(blobIDs) != 1 || blobIDs[0] != "shared" || len(stmts) != 5 {
 		t.Fatalf("DeleteProjectStatements = %d stmts, blobs=%v, err=%v", len(stmts), blobIDs, err)
 	}
 	if _, err := f.store.Transaction(f.ctx, stmts); err != nil {

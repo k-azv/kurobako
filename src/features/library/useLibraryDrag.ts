@@ -6,12 +6,13 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import type { Asset, AssetItem, Folder, SavedPrompt } from "@/api/client";
+import type { Asset, AssetItem, DesignSheet, Folder, SavedPrompt } from "@/api/client";
 import {
   descendantFolderIDs,
   type ApplyPromptOutcome,
   type DragPayload,
   type DragState,
+  type LibraryEntryKind,
 } from "./libraryTypes";
 
 export type LibraryDragCanvasNode = {
@@ -41,11 +42,17 @@ export type UseLibraryDragOptions = {
     nodeID: string | undefined,
     point: { x: number; y: number },
   ) => Promise<ApplyPromptOutcome>;
+  onDropDesignSheet?: (
+    sheet: DesignSheet,
+    nodeID: string | undefined,
+    options?: { showNotice?: boolean },
+  ) => Promise<"attached" | "rejected_blank">;
   onOrganizeFolder: (folder: Folder, targetFolderID: string) => Promise<void>;
-  onOrganizeItem: (kind: "asset" | "prompt", id: string, targetFolderID: string) => Promise<void>;
+  onOrganizeItem: (kind: LibraryEntryKind, id: string, targetFolderID: string) => Promise<void>;
   onCanvasSuccess: (payload: DragPayload, sessionVersion: number) => void;
   onError: (cause: unknown, sessionVersion: number) => void;
   onOutsideDropWithoutPane: (sessionVersion: number) => void;
+  onDesignSheetBlankDrop?: (sessionVersion: number) => void;
 };
 
 export interface UseLibraryDragResult {
@@ -112,6 +119,9 @@ function resolveDropFolderID(
   if (payload.kind === "prompt") {
     return targetFolderID === (payload.prompt.folder_id ?? "") ? null : targetFolderID;
   }
+  if (payload.kind === "design-sheet") {
+    return targetFolderID === (payload.sheet.folder_id ?? "") ? null : targetFolderID;
+  }
   return null;
 }
 
@@ -120,6 +130,7 @@ function isCanvasDropValid(payload: DragPayload, node: LibraryDragCanvasNode | u
   if (payload.kind === "project-asset") return node.type === payload.asset.kind && !node.hasContent;
   if (payload.kind === "library-item") return node.type === payload.item.kind && !node.hasContent;
   if (payload.kind === "prompt") return node.type === payload.prompt.node_kind;
+  if (payload.kind === "design-sheet") return true;
   return false;
 }
 
@@ -234,6 +245,8 @@ function createLibraryDropHandler(
         operation = latest.onOrganizeItem("asset", current.payload.item.id, targetFolderID);
       else if (current.payload.kind === "prompt")
         operation = latest.onOrganizeItem("prompt", current.payload.prompt.id, targetFolderID);
+      else if (current.payload.kind === "design-sheet")
+        operation = latest.onOrganizeItem("design-sheet", current.payload.sheet.id, targetFolderID);
       else return;
       void operation.catch((cause) => latest.onError(cause, sessionVersion));
       return;
@@ -271,10 +284,16 @@ function createLibraryDropHandler(
       operation = latest.onDropLibraryItem(current.payload.item, nodeID, point);
     else if (current.payload.kind === "prompt")
       operation = latest.onDropPrompt(current.payload.prompt, nodeID, point);
+    else if (current.payload.kind === "design-sheet" && latest.onDropDesignSheet)
+      operation = latest.onDropDesignSheet(current.payload.sheet, nodeID, { showNotice: false });
     else return;
     void operation
       .then((result) => {
         if (current.payload.kind === "prompt" && result === "cancelled") return;
+        if (current.payload.kind === "design-sheet" && result === "rejected_blank") {
+          latest.onDesignSheetBlankDrop?.(sessionVersion);
+          return;
+        }
         latest.onCanvasSuccess(current.payload, sessionVersion);
       })
       .catch((cause) => latest.onError(cause, sessionVersion));

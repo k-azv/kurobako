@@ -135,7 +135,9 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		}
 		taskID := rand.Text()
 		now := engine.nowMs()
-		statements := []sqlite.Statement{{
+		statements := make([]sqlite.Statement, 0, len(submission.PreStatements)+1+len(descriptors))
+		statements = append(statements, submission.PreStatements...)
+		statements = append(statements, sqlite.Statement{
 			SQL: `INSERT INTO generation_tasks(
 				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
 				prompt,params_json,execution_snapshot_json,submit_evidence,cancel_capability,
@@ -152,7 +154,7 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 				requestedCount, string(executionMode), 0, 0, 0, 0, "", "",
 				now, now,
 			},
-		}}
+		})
 		for _, descriptor := range descriptors {
 			statements = append(statements, sqlite.Statement{
 				SQL: `INSERT INTO generation_task_inputs(
@@ -272,10 +274,21 @@ func (service *Service) buildExecutionSnapshot(
 		if assets == nil {
 			return ExecutionSnapshot{}, nil, platform.NewAppError("asset_service_unavailable", nil)
 		}
-		var err error
-		assetRecords, err = assets.GetAssetRecords(ctx, assetIDs)
-		if err != nil {
-			return ExecutionSnapshot{}, nil, err
+		assetRecords = make(map[string]asset.AssetRecord, len(assetIDs))
+		lookupIDs := make([]string, 0, len(assetIDs))
+		for _, assetID := range assetIDs {
+			if pending, ok := submission.PendingAssets[assetID]; ok {
+				assetRecords[assetID] = pending
+				continue
+			}
+			lookupIDs = append(lookupIDs, assetID)
+		}
+		if len(lookupIDs) > 0 {
+			loaded, err := assets.GetAssetRecords(ctx, lookupIDs)
+			if err != nil {
+				return ExecutionSnapshot{}, nil, err
+			}
+			maps.Copy(assetRecords, loaded)
 		}
 		blobIDs := make([]string, 0, len(assetIDs))
 		for _, input := range submission.Inputs {

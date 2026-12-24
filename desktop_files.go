@@ -15,9 +15,18 @@ import (
 )
 
 const (
-	maxTrustedExportDirs  = 32
-	canvasClipboardFormat = transfer.Format("application/x-kurobako-canvas-clipboard")
+	maxTrustedExportDirs      = 32
+	designSheetPreviewMaxEdge = 320
+	canvasClipboardFormat     = transfer.Format("application/x-kurobako-canvas-clipboard")
 )
+
+type ChosenLocalMedia struct {
+	Path         string `json:"path"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`
+	MIMEType     string `json:"mime_type"`
+	ThumbnailURL string `json:"thumbnail_url,omitempty"`
+}
 
 type clipboardBackend interface {
 	Write(data transfer.Data, options ...mygo.ClipboardOptions) error
@@ -135,6 +144,68 @@ func (files *desktopFiles) ChooseImage(ctx context.Context) (string, error) {
 
 func (files *desktopFiles) ChooseMedia(ctx context.Context) (string, error) {
 	return files.chooseMedia(ctx, "")
+}
+
+func (files *desktopFiles) ChooseDesignSheetMedia(ctx context.Context) (ChosenLocalMedia, error) {
+	path, err := files.chooseMedia(ctx, "")
+	if err != nil || path == "" {
+		return ChosenLocalMedia{}, err
+	}
+	return buildChosenLocalMedia(ctx, path), nil
+}
+
+// buildChosenLocalMedia 保持根包私有，确保缩略图预览仅作用于原生文件对话框当次返回路径，不暴露任意路径读取 IPC
+func buildChosenLocalMedia(ctx context.Context, path string) ChosenLocalMedia {
+	kind, mimeType := classifyLocalMediaFile(path)
+	chosen := ChosenLocalMedia{
+		Path:     path,
+		Name:     filepath.Base(path),
+		Kind:     kind,
+		MIMEType: mimeType,
+	}
+	if thumbURL, err := platform.BuildLocalMediaThumbnailDataURL(ctx, path, kind, designSheetPreviewMaxEdge); err == nil {
+		chosen.ThumbnailURL = thumbURL
+	}
+	return chosen
+}
+
+func classifyLocalMediaFile(path string) (kind, mimeType string) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png":
+		return "image", "image/png"
+	case ".jpg", ".jpeg":
+		return "image", "image/jpeg"
+	case ".gif":
+		return "image", "image/gif"
+	case ".webp":
+		return "image", "image/webp"
+	case ".avif":
+		return "image", "image/avif"
+	case ".bmp":
+		return "image", "image/bmp"
+	case ".mp4":
+		return "video", "video/mp4"
+	case ".webm":
+		return "video", "video/webm"
+	case ".mov":
+		return "video", "video/quicktime"
+	case ".mkv":
+		return "video", "video/x-matroska"
+	case ".wav":
+		return "audio", "audio/wav"
+	case ".mp3":
+		return "audio", "audio/mpeg"
+	case ".ogg":
+		return "audio", "audio/ogg"
+	case ".flac":
+		return "audio", "audio/flac"
+	case ".m4a":
+		return "audio", "audio/mp4"
+	case ".opus":
+		return "audio", "audio/opus"
+	default:
+		return "image", ""
+	}
 }
 
 func (files *desktopFiles) chooseMedia(ctx context.Context, kind string) (string, error) {

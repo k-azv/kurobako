@@ -110,7 +110,7 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
     ).toBe(true);
 
     await act(async () => {
-      projectList.resolve({ folders: [], asset_items: [], prompts: [] });
+      projectList.resolve({ folders: [], asset_items: [], prompts: [], design_sheets: [] });
     });
     await flushMicrotasks(2);
     expect(view.byTestID<HTMLButtonElement>("save-library-submit").disabled).toBe(false);
@@ -128,6 +128,7 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
       folders: [createdFolder],
       asset_items: [],
       prompts: [],
+      design_sheets: [],
     });
 
     await act(async () => {
@@ -235,7 +236,7 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
     expect(view.byTestID<HTMLButtonElement>("save-prompt-submit").disabled).toBe(true);
 
     await act(async () => {
-      projectList.resolve({ folders: [], asset_items: [], prompts: [] });
+      projectList.resolve({ folders: [], asset_items: [], prompts: [], design_sheets: [] });
     });
     await flushMicrotasks(2);
     expect(view.byTestID<HTMLButtonElement>("save-prompt-submit").disabled).toBe(false);
@@ -280,7 +281,7 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
             return null;
           }
           if (method === "Library.ListLibrary") {
-            return { folders: [], asset_items: [], prompts: [] };
+            return { folders: [], asset_items: [], prompts: [], design_sheets: [] };
           }
           if (method === "Library.SavePromptFromAsset") {
             saveCalls += 1;
@@ -466,7 +467,12 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
       mygo: {
         call: async (method: string) => {
           if (method === "Library.ListLibrary") {
-            return { folders: [], asset_items: [], prompts: [] } satisfies LibrarySnapshot;
+            return {
+              folders: [],
+              asset_items: [],
+              prompts: [],
+              design_sheets: [],
+            } satisfies LibrarySnapshot;
           }
           if (method === "Assets.GetAssetMetadata") {
             return {
@@ -626,7 +632,8 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
         call: async (method: string) => {
           if (method === "Assets.GetAssetMetadata") return metadata;
           if (method === "Assets.GetMediaPreviews") return {};
-          if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
+          if (method === "Library.ListLibrary")
+            return { folders: [], asset_items: [], prompts: [], design_sheets: [] };
           if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
           if (method === "Library.SavePromptFromAsset") return saveDeferred.promise;
           throw new Error(`unexpected call ${method}`);

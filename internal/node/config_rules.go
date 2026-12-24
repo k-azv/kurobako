@@ -33,11 +33,7 @@ func normalizeCandidateCount(nodeType string, count int) int {
 }
 
 func storedConfigFromNodeConfig(config NodeConfig) storedNodeConfig {
-	references := make([]ReferenceSlot, 0, len(config.References))
-	for _, slot := range config.References {
-		slot.Media = nil
-		references = append(references, slot)
-	}
+	references := SanitizeReferenceSlots(config.References)
 	return storedNodeConfig{
 		ProviderID:     config.ProviderID,
 		ModelID:        config.ModelID,
@@ -88,7 +84,17 @@ func cloneReferenceSlot(slot ReferenceSlot) ReferenceSlot {
 		media := *slot.Media
 		slot.Media = &media
 	}
+	slot.DesignSheet = cloneReferenceDesignSheetPreview(slot.DesignSheet)
 	return slot
+}
+
+func ReferenceSlotEqual(left, right ReferenceSlot) bool {
+	return left.ID == right.ID &&
+		left.Kind == right.Kind &&
+		left.SourceNodeID == right.SourceNodeID &&
+		left.AssetID == right.AssetID &&
+		left.DesignSheetID == right.DesignSheetID &&
+		left.Role == right.Role
 }
 
 func cloneReferenceSlots(references []ReferenceSlot) []ReferenceSlot {
@@ -128,6 +134,7 @@ func cloneNodeConfig(config NodeConfig) NodeConfig {
 				admission.Kinds[kind] = kindAdmission
 			}
 		}
+		admission.ReferenceAcceptedKinds = slices.Clone(config.ReferenceAdmission.ReferenceAcceptedKinds)
 		clone.ReferenceAdmission = &admission
 	}
 	clone.Prompt = generation.ClonePromptTokens(config.Prompt)
@@ -251,12 +258,22 @@ func ensureReferenceSlotIDs(references []ReferenceSlot) []ReferenceSlot {
 	return out
 }
 
-func sanitizeReferenceSlots(references []ReferenceSlot) []ReferenceSlot {
+func SanitizeReferenceSlots(references []ReferenceSlot) []ReferenceSlot {
 	out := make([]ReferenceSlot, len(references))
 	for index, slot := range references {
 		slot.Media = nil
-		if slot.Kind == "node_reference" {
+		slot.DesignSheet = nil
+		switch slot.Kind {
+		case "node_reference":
 			slot.AssetID = ""
+			slot.DesignSheetID = ""
+		case "independent_asset":
+			slot.SourceNodeID = ""
+			slot.DesignSheetID = ""
+		case "design_sheet":
+			slot.SourceNodeID = ""
+			slot.AssetID = ""
+			slot.Role = "reference"
 		}
 		out[index] = slot
 	}

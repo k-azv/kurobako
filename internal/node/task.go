@@ -7,7 +7,9 @@ import (
 	"maps"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -49,7 +51,10 @@ func (service *Service) independentGenerationAsset(ctx context.Context, projectI
 }
 
 func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary generation.TaskSummary, err error) {
-	var afterCommit func()
+	var (
+		afterCommit     func()
+		createdAssetIDs []string
+	)
 	err = service.withWritableNode(ctx, id, func(ctx context.Context, record Node) error {
 		if service.catalog == nil {
 			return platform.NewAppError("generation_service_unavailable", nil)
@@ -61,18 +66,18 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		if !exists {
 			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, record.Type))
 		}
-		inputs, plan, err := service.generationInputs(ctx, record, config)
+		inputs, plan, extras, err := service.generationInputs(ctx, record, config)
 		if err != nil {
 			return err
 		}
-		evaluated, err := service.evaluateConfig(ctx, record.Type, config, inputs)
+		evaluated, err := service.evaluateConfig(ctx, record.Type, config, inputs, extras)
 		if err != nil {
 			return err
 		}
 		if !evaluated.Evaluated.CanSubmit {
 			return submitPreflightError(evaluated)
 		}
-		prompt, err := archivePromptTokens(config.Prompt, plan.slotIndices, plan.labels)
+		prompt, err := archivePromptTokens(config.Prompt, plan)
 		if err != nil {
 			return err
 		}
@@ -88,10 +93,13 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			Params:         generation.EffectiveParamValues(evaluated.Resolved.Capabilities, config.InputMode, config.Params),
 			Inputs:         plan.frozen,
 			CandidateCount: normalizeCandidateCount(record.Type, config.CandidateCount),
+			PreStatements:  plan.preStatements,
+			PendingAssets:  plan.pendingAssets,
 		})
 		if err != nil {
 			return err
 		}
+		createdAssetIDs = plan.createdAssetIDs
 		afterCommit = commit
 		return nil
 	})
@@ -100,6 +108,9 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 	}
 	if afterCommit == nil {
 		return generation.TaskSummary{}, fmt.Errorf("node: generation submission returned no commit callback")
+	}
+	for _, assetID := range createdAssetIDs {
+		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "created"})
 	}
 	afterCommit()
 	return summary, nil
@@ -138,13 +149,24 @@ func submitPreflightError(result evaluatedConfigResult) error {
 	return platform.NewValidationAppError(issues)
 }
 
-type frozenInputPlan struct {
-	frozen      []generation.FrozenInput
-	slotIndices map[string]int
-	labels      map[string]string
+type designSheetSubmissionInfo struct {
+	indices     []int
+	labels      []string
+	description string
 }
 
-func (service *Service) generationInputs(ctx context.Context, record Node, config storedNodeConfig) ([]generation.Input, frozenInputPlan, error) {
+type frozenInputPlan struct {
+	frozen          []generation.FrozenInput
+	slotIndices     map[string]int
+	labels          map[string]string
+	designSheets    map[string]designSheetSubmissionInfo
+	sheetOrder      []string
+	preStatements   []sqlite.Statement
+	pendingAssets   map[string]asset.AssetRecord
+	createdAssetIDs []string
+}
+
+func (service *Service) generationInputs(ctx context.Context, record Node, config storedNodeConfig) ([]generation.Input, frozenInputPlan, evaluationDesignSheetExtras, error) {
 	type resolvedSlot struct {
 		slotID       string
 		role         string
@@ -155,9 +177,22 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		frozen       bool
 		sourceNodeID string
 	}
+	var (
+		activeMode generation.ModeSpec
+		modeFound  bool
+	)
+	if resolved, ok, resolveErr := service.resolveConfigModel(ctx, record.Type, config.ProviderID, config.ModelID); resolveErr != nil {
+		return nil, frozenInputPlan{}, evaluationDesignSheetExtras{}, resolveErr
+	} else if ok {
+		activeMode, modeFound = schemaModeSpec(resolved.Capabilities, config.InputMode)
+	}
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, record.ProjectID, config.References)
+	if err != nil {
+		return nil, frozenInputPlan{}, evaluationDesignSheetExtras{}, err
+	}
 	sourceNames, err := service.sourceNodeNames(ctx, record)
 	if err != nil {
-		return nil, frozenInputPlan{}, err
+		return nil, frozenInputPlan{}, evaluationDesignSheetExtras{}, err
 	}
 	resolveNodeReference := func(reference NodeReference, role, slotID string) (resolvedSlot, error) {
 		resolved := resolvedSlot{
@@ -177,64 +212,32 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		resolved.frozen = !empty
 		return resolved, nil
 	}
+	mediaLabel := func(name, kind string, counts map[string]int) string {
+		label := nodeNameWithoutExtension(filepath.Base(name))
+		if isMechanicalMediaStem(label) {
+			counts[kind]++
+			label = locales.NodeDefaultNumberedName(nodeKindNamePrefix(kind), counts[kind])
+		}
+		return label
+	}
 	linked := make(map[string]NodeReference, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {
 		linked[reference.SourceNodeID] = reference
 	}
-	slots := make([]resolvedSlot, 0, len(config.References)+len(record.NodeReferences))
+	inputs := make([]generation.Input, 0, len(config.References)+len(record.NodeReferences))
+	frozen := make([]generation.FrozenInput, 0, len(config.References)+len(record.NodeReferences))
+	frozenSlotIndices := make(map[string]int, len(config.References))
+	labels := make(map[string]string, len(config.References))
+	sheetInfos := map[string]designSheetSubmissionInfo{}
+	sheetOrder := []string{}
+	extras := evaluationDesignSheetExtras{}
+	reusedByBlob := map[string]asset.Asset{}
+	preStatements := []sqlite.Statement{}
+	pendingAssets := map[string]asset.AssetRecord{}
+	createdAssetIDs := []string{}
 	kindFallbackCount := make(map[string]int)
-	for _, slot := range config.References {
-		role := slot.Role
-		if role == "" {
-			role = "reference"
-		}
-		switch slot.Kind {
-		case "node_reference":
-			reference, ok := linked[slot.SourceNodeID]
-			if !ok {
-				continue
-			}
-			delete(linked, slot.SourceNodeID)
-			resolved, err := resolveNodeReference(reference, role, slot.ID)
-			if err != nil {
-				return nil, frozenInputPlan{}, err
-			}
-			slots = append(slots, resolved)
-		case "independent_asset":
-			assetRecord, err := service.independentGenerationAsset(ctx, record.ProjectID, slot.AssetID)
-			if err != nil {
-				return nil, frozenInputPlan{}, err
-			}
-			label := nodeNameWithoutExtension(filepath.Base(assetRecord.Name))
-			if isMechanicalMediaStem(label) {
-				kindFallbackCount[assetRecord.Kind]++
-				label = locales.NodeDefaultNumberedName(
-					nodeKindNamePrefix(assetRecord.Kind), kindFallbackCount[assetRecord.Kind])
-			}
-			slots = append(slots, resolvedSlot{
-				slotID: slot.ID, role: role, kind: assetRecord.Kind,
-				label: label,
-				asset: assetRecord, frozen: true,
-			})
-		default:
-			return nil, frozenInputPlan{}, platform.NewAppError("unknown_reference_slot_kind", nil)
-		}
-	}
-	for _, reference := range record.NodeReferences {
-		if _, ok := linked[reference.SourceNodeID]; !ok {
-			continue
-		}
-		resolved, err := resolveNodeReference(reference, "reference", "")
-		if err != nil {
-			return nil, frozenInputPlan{}, err
-		}
-		slots = append(slots, resolved)
-	}
-	inputs := make([]generation.Input, 0, len(slots))
-	frozen := make([]generation.FrozenInput, 0, len(slots))
-	frozenSlotIndices := make(map[string]int, len(slots))
-	labels := make(map[string]string, len(slots))
-	for _, slot := range slots {
+
+	appendResolved := func(slot resolvedSlot) {
 		inputs = append(inputs, generation.Input{
 			Kind: slot.kind, Role: slot.role, SlotID: slot.slotID, Empty: slot.empty,
 		})
@@ -242,7 +245,7 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 			labels[slot.slotID] = slot.label
 		}
 		if !slot.frozen {
-			continue
+			return
 		}
 		if slot.slotID != "" {
 			frozenSlotIndices[slot.slotID] = len(frozen)
@@ -257,9 +260,112 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 			SourceNodeID: slot.sourceNodeID,
 		})
 	}
+
+	for _, slot := range config.References {
+		role := slot.Role
+		if role == "" {
+			role = "reference"
+		}
+		switch slot.Kind {
+		case "node_reference":
+			reference, ok := linked[slot.SourceNodeID]
+			if !ok {
+				continue
+			}
+			delete(linked, slot.SourceNodeID)
+			resolved, err := resolveNodeReference(reference, role, slot.ID)
+			if err != nil {
+				return nil, frozenInputPlan{}, evaluationDesignSheetExtras{}, err
+			}
+			appendResolved(resolved)
+		case "independent_asset":
+			assetRecord, err := service.independentGenerationAsset(ctx, record.ProjectID, slot.AssetID)
+			if err != nil {
+				return nil, frozenInputPlan{}, evaluationDesignSheetExtras{}, err
+			}
+			appendResolved(resolvedSlot{
+				slotID: slot.ID, role: role, kind: assetRecord.Kind,
+				label: mediaLabel(assetRecord.Name, assetRecord.Kind, kindFallbackCount),
+				asset: assetRecord, frozen: true,
+			})
+		case "design_sheet":
+			proj := projectDesignSheetSlot(slot, designSheetPtr(designSheets, slot.DesignSheetID), activeMode, modeFound)
+			appendDesignSheetEvalContribution(slot.ID, proj, &inputs, &extras)
+			if !proj.valid || !modeFound {
+				continue
+			}
+			info := designSheetSubmissionInfo{description: proj.description}
+			if !proj.promptOnly {
+				for _, item := range proj.compatibleItems {
+					assetRecord, cached := reusedByBlob[item.BlobID]
+					if !cached {
+						var (
+							reuseStatements []sqlite.Statement
+							created         bool
+						)
+						assetRecord, reuseStatements, created, err = service.assets.ReuseBlobInProjectStatements(
+							ctx, record.ProjectID, item.BlobID, item.Name,
+						)
+						if err != nil {
+							return nil, frozenInputPlan{}, evaluationDesignSheetExtras{}, err
+						}
+						reusedByBlob[item.BlobID] = assetRecord
+						if created {
+							preStatements = append(preStatements, reuseStatements...)
+							createdAssetIDs = append(createdAssetIDs, assetRecord.ID)
+							pendingAssets[assetRecord.ID] = asset.AssetRecord{
+								ID: assetRecord.ID, ProjectID: assetRecord.ProjectID, Kind: assetRecord.Kind,
+								Status: assetRecord.Status, BlobID: assetRecord.BlobID, TextBody: assetRecord.TextBody,
+							}
+						}
+					}
+					labelName := item.Name
+					if strings.TrimSpace(labelName) == "" {
+						labelName = assetRecord.Name
+					}
+					label := mediaLabel(labelName, item.Kind, kindFallbackCount)
+					frozenName := strings.TrimSpace(assetRecord.Name)
+					if frozenName == "" {
+						frozenName = strings.TrimSpace(label)
+					}
+					index := len(frozen)
+					frozen = append(frozen, generation.FrozenInput{
+						SlotIndex: index, Role: "reference", Kind: item.Kind,
+						Name: frozenName, AssetID: assetRecord.ID, BlobID: assetRecord.BlobID,
+					})
+					info.indices = append(info.indices, index)
+					info.labels = append(info.labels, label)
+				}
+			}
+			sheetInfos[slot.ID] = info
+			sheetOrder = append(sheetOrder, slot.ID)
+		default:
+			return nil, frozenInputPlan{}, evaluationDesignSheetExtras{}, platform.NewAppError("unknown_reference_slot_kind", nil)
+		}
+	}
+	for _, reference := range record.NodeReferences {
+		if _, ok := linked[reference.SourceNodeID]; !ok {
+			continue
+		}
+		resolved, err := resolveNodeReference(reference, "reference", "")
+		if err != nil {
+			return nil, frozenInputPlan{}, evaluationDesignSheetExtras{}, err
+		}
+		appendResolved(resolved)
+	}
+	if len(createdAssetIDs) > 0 {
+		preStatements = append(preStatements, platform.TouchProjectStatement(record.ProjectID, time.Now().UnixMilli()))
+	}
 	return inputs, frozenInputPlan{
-		frozen: frozen, slotIndices: frozenSlotIndices, labels: labels,
-	}, nil
+		frozen:          frozen,
+		slotIndices:     frozenSlotIndices,
+		labels:          labels,
+		designSheets:    sheetInfos,
+		sheetOrder:      sheetOrder,
+		preStatements:   preStatements,
+		pendingAssets:   pendingAssets,
+		createdAssetIDs: createdAssetIDs,
+	}, extras, nil
 }
 
 // sourceNodeNames 与输入冻结处于同一次读边界，冻结源节点当前名称供 fallback_label 使用
@@ -300,28 +406,75 @@ func (service *Service) sourceNodeNames(ctx context.Context, record Node) (map[s
 	return names, nil
 }
 
-// archivePromptTokens 把配置提示词改写为冻结索引空间；引用无法解析为冻结输入时拒绝提交
+// archivePromptTokens 把配置提示词改写为冻结索引空间；设定卡引用原位展开为兼容媒体序词加冻结描述，未引用设定卡描述按槽位顺序附于末尾
 func archivePromptTokens(
 	prompt []generation.PromptToken,
-	frozenSlotIndices map[string]int,
-	labels map[string]string,
+	plan frozenInputPlan,
 ) ([]asset.ArchivedPromptToken, error) {
-	archived := make([]asset.ArchivedPromptToken, 0, len(prompt))
+	archived := make([]asset.ArchivedPromptToken, 0, len(prompt)+len(plan.sheetOrder))
+	referencedSheets := map[string]bool{}
 	for _, token := range prompt {
 		switch token.Type {
 		case generation.PromptTokenTypeText:
 			archived = append(archived, asset.NewArchivedTextToken(token.Text))
 		case generation.PromptTokenTypeRef:
-			index, ok := frozenSlotIndices[token.SlotID]
+			if info, isSheet := plan.designSheets[token.SlotID]; isSheet {
+				referencedSheets[token.SlotID] = true
+				if len(info.indices) > 0 {
+					for i, index := range info.indices {
+						if i > 0 {
+							archived = append(archived, asset.NewArchivedTextToken("、"))
+						}
+						label := info.labels[i]
+						if label == "" {
+							label = token.FallbackLabel
+						}
+						archived = append(archived, asset.NewArchivedRefToken(index, label))
+					}
+					if info.description != "" {
+						archived = append(archived, asset.NewArchivedTextToken("（"+info.description+"）"))
+					}
+					continue
+				}
+				if info.description != "" {
+					archived = append(archived, asset.NewArchivedTextToken(info.description))
+					continue
+				}
+				return nil, platform.NewAppError("prompt_ref_not_frozen", nil)
+			}
+			index, ok := plan.slotIndices[token.SlotID]
 			if !ok {
 				return nil, platform.NewAppError("prompt_ref_not_frozen", nil)
 			}
-			label := labels[token.SlotID]
+			label := plan.labels[token.SlotID]
 			if label == "" {
 				label = token.FallbackLabel
 			}
 			archived = append(archived, asset.NewArchivedRefToken(index, label))
 		}
 	}
+	for _, slotID := range plan.sheetOrder {
+		if referencedSheets[slotID] {
+			continue
+		}
+		info := plan.designSheets[slotID]
+		if info.description == "" {
+			continue
+		}
+		if hasArchivedPromptContent(archived) {
+			archived = append(archived, asset.NewArchivedTextToken("\n"+info.description))
+		} else {
+			archived = append(archived, asset.NewArchivedTextToken(info.description))
+		}
+	}
 	return archived, nil
+}
+
+func hasArchivedPromptContent(tokens []asset.ArchivedPromptToken) bool {
+	for _, token := range tokens {
+		if token.Type == asset.ArchivedPromptTokenTypeRef || strings.TrimSpace(token.Text) != "" {
+			return true
+		}
+	}
+	return false
 }

@@ -22,6 +22,7 @@ import {
   Folder as FolderIcon,
   FolderInput,
   FolderOpen,
+  Layers3,
   LoaderCircle,
   Pencil,
   Plus,
@@ -53,6 +54,7 @@ import { archivedPromptTokensDisplayText } from "@/lib/promptTokens";
 import { cn } from "@/lib/utils";
 import { InlineNameInput } from "./InlineNameInput";
 import {
+  designSheetCoverItems,
   excerpt,
   formatAssetItemMetric,
   type DragPayload,
@@ -100,7 +102,7 @@ interface CardMenu {
   finalFocus(): boolean | HTMLElement;
 }
 
-function useCardMenu(
+export function useCardMenu(
   renaming: boolean,
   onSelect: () => void,
   cardRef: RefObject<HTMLElement | null>,
@@ -188,25 +190,40 @@ type CardInteractionOptions = {
   onContextMenuFromKeyboard: (event: KeyboardEvent<HTMLElement>) => boolean;
 };
 
-function cardInteractions(className: string, options: CardInteractionOptions) {
+interface CardInteractionProps {
+  "data-library-card": "true";
+  className: string;
+  role: "group";
+  tabIndex: 0;
+  onClick: (event: MouseEvent<HTMLElement>) => void;
+  onDoubleClick: (event: MouseEvent<HTMLElement>) => void;
+  onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+  onContextMenu: (event: MouseEvent<HTMLElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+}
+
+export function cardInteractions(
+  className: string,
+  options: CardInteractionOptions,
+): CardInteractionProps {
   return {
     "data-library-card": "true",
     className: cn(className, options.cut && "opacity-48"),
-    role: "group" as const,
+    role: "group",
     tabIndex: 0,
-    onClick: (event: MouseEvent<HTMLElement>) => {
+    onClick: (event: MouseEvent<HTMLElement>): void => {
       if (!isInteractiveTarget(event.target)) options.onSelect();
     },
-    onDoubleClick: (event: MouseEvent<HTMLElement>) => {
+    onDoubleClick: (event: MouseEvent<HTMLElement>): void => {
       if (!isInteractiveTarget(event.target)) options.onActivate();
     },
-    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+    onPointerDown: (event: PointerEvent<HTMLElement>): void => {
       if (!options.renaming && !isInteractiveTarget(event.target)) {
         options.onBeginDrag(event);
       }
     },
     onContextMenu: options.onContextMenu,
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+    onKeyDown: (event: KeyboardEvent<HTMLElement>): void => {
       if (options.onContextMenuFromKeyboard(event)) return;
       if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
@@ -216,7 +233,7 @@ function cardInteractions(className: string, options: CardInteractionOptions) {
   };
 }
 
-type CommonCardProps = {
+export type CommonCardProps = {
   selected?: boolean;
   cut?: boolean;
   renaming?: boolean;
@@ -230,7 +247,7 @@ type CommonCardProps = {
   onDelete: () => void;
 };
 
-function CardActionMenu({
+export function CardActionMenu({
   menu,
   triggerTestID,
   triggerLabel,
@@ -264,7 +281,7 @@ function CardActionMenu({
   onCut?: () => void;
   onMove?: () => void;
   onDelete: () => void;
-}) {
+}): ReactElement {
   const { messages } = useLocale();
   const hasEditItems = Boolean(onStartRename || onCut || onMove);
   return (
@@ -1016,6 +1033,25 @@ export function DragGhost({ payload }: DragGhostProps): ReactElement {
       <div className={textGhostClass}>
         <FolderIcon size={20} />
         <span className="line-clamp-2">{payload.folder.name}</span>
+      </div>
+    );
+  }
+  if (payload.kind === "design-sheet") {
+    const cover = designSheetCoverItems(payload.sheet.items)[0];
+    if (cover) {
+      return (
+        <MediaAssetVisual
+          kind={cover.kind}
+          media={cover.media}
+          name={payload.sheet.name}
+          mode={cover.kind === "audio" ? "icon" : "thumbnail"}
+        />
+      );
+    }
+    return (
+      <div className={textGhostClass}>
+        <Layers3 size={20} />
+        <span className="line-clamp-2">{payload.sheet.name}</span>
       </div>
     );
   }

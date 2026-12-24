@@ -1,16 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { DesignSheetMediaCounts } from "@/components/shared/DesignSheetMediaCounts";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { Link, LoaderCircle } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { DesignSheetStackedThumb } from "./DesignSheetSlotPreview";
 import type {
   PromptMentionAttachedEntry,
   PromptMentionCanvasEntry,
+  PromptMentionDesignSheetEntry,
   PromptMentionGroups,
   PromptMentionOption,
 } from "./promptReferences";
 
-const MENU_MAX_HEIGHT = 256;
+const MENU_MAX_HEIGHT = 300;
 const MENU_WIDTH = 280;
 const MENU_MARGIN = 12;
 
@@ -53,11 +56,17 @@ export function resolveMentionAnchorCoords(
 
 function estimateMentionMenuHeight(groups: PromptMentionGroups): number {
   const rowCount =
-    groups.attached.length + groups.canvasNodes.length + (groups.canvasLoading ? 1 : 0);
+    groups.attached.length +
+    groups.canvasNodes.length +
+    groups.designSheets.length +
+    (groups.canvasLoading ? 1 : 0) +
+    (groups.designSheetLoading ? 1 : 0);
   if (rowCount <= 0) return 48;
+  const hasMultipleGroups = groups.hasCanvasContent || groups.hasDesignSheetContent;
   const groupHeaderOverhead =
-    (groups.hasCanvasContent && groups.attached.length > 0 ? 22 : 0) +
-    (groups.hasCanvasContent ? 22 : 0);
+    (hasMultipleGroups && groups.attached.length > 0 ? 22 : 0) +
+    (groups.hasCanvasContent ? 22 : 0) +
+    (groups.hasDesignSheetContent ? 22 : 0);
   return Math.min(MENU_MAX_HEIGHT, 12 + groupHeaderOverhead + rowCount * 42);
 }
 
@@ -161,36 +170,97 @@ function AttachedMentionRow({
   onHoverIndex,
   onSelectOption,
 }: AttachedMentionRowProps): ReactElement {
-  const { item, selectableIndex, key } = entry;
-  return (
-    <button
-      ref={(node) => registerRef(selectableIndex, node)}
-      id={`${menuID}-option-${selectableIndex}`}
-      type="button"
-      tabIndex={-1}
-      role="option"
-      aria-selected={active}
-      data-testid="prompt-mention-item"
-      data-source="attached"
-      data-slot-id={item.slotID}
-      data-active={active ? "true" : undefined}
-      className={cn(
-        "flex w-full cursor-pointer items-center gap-2 rounded-sm border-0 px-2 py-1.5 text-left transition-colors duration-150 ease-optical",
-        active
-          ? "bg-interactive-active text-ink-primary"
-          : "bg-transparent text-ink-primary hover:bg-interactive-hover",
-      )}
-      onMouseEnter={() => onHoverIndex(selectableIndex)}
-      onClick={() => onSelectOption({ source: "attached", key, item })}
-    >
-      <MentionThumbnail kind={item.kind} media={item.slot.media} name={item.slot.media?.name} />
-      <span className="flex min-w-0 flex-1 flex-col gap-px">
-        <span className="truncate text-xs font-medium text-ink-primary">{item.displayName}</span>
-        <span className="truncate text-[11px] text-ink-muted">{item.disambiguationDetail}</span>
-      </span>
+  const { item, displayName, selectableIndex, key } = entry;
+  const blocked = selectableIndex === null || (item.kind === "design_sheet" && !item.valid);
+  const blockedReason = blocked ? item.invalidReason : "";
+  const reasonID =
+    blocked && blockedReason ? `${menuID}-attached-reason-${item.slotID}` : undefined;
+  let trailingMeta: ReactElement | null = null;
+  if (item.kind === "design_sheet") {
+    if (item.slot.design_sheet && item.slot.design_sheet.items.length > 0) {
+      trailingMeta = (
+        <DesignSheetMediaCounts
+          items={item.slot.design_sheet.items}
+          dimIncompatible
+          iconSize={11}
+          className="gap-1.5"
+        />
+      );
+    }
+  } else {
+    trailingMeta = (
       <span className="flex-none rounded-pill bg-interactive-rest px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
         {item.fixedRole ? item.roleLabel : item.kindLabel}
       </span>
+    );
+  }
+  let rowToneClass = "cursor-pointer bg-transparent text-ink-primary hover:bg-interactive-hover";
+  if (blocked) {
+    rowToneClass = "cursor-not-allowed bg-transparent text-ink-muted opacity-75";
+  } else if (active) {
+    rowToneClass = "cursor-pointer bg-interactive-active text-ink-primary";
+  }
+  return (
+    <button
+      ref={selectableIndex !== null ? (node) => registerRef(selectableIndex, node) : undefined}
+      id={selectableIndex !== null ? `${menuID}-option-${selectableIndex}` : undefined}
+      type="button"
+      tabIndex={-1}
+      role="option"
+      aria-selected={blocked ? false : active}
+      aria-disabled={blocked ? "true" : undefined}
+      aria-describedby={reasonID}
+      data-testid="prompt-mention-item"
+      data-source="attached"
+      data-slot-id={item.slotID}
+      data-blocked={blocked ? "true" : undefined}
+      data-active={!blocked && active ? "true" : undefined}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-sm border-0 px-2 py-1.5 text-left transition-colors duration-150 ease-optical",
+        rowToneClass,
+      )}
+      onMouseEnter={() => {
+        if (!blocked && selectableIndex !== null) onHoverIndex(selectableIndex);
+      }}
+      onClick={() => {
+        if (blocked) return;
+        onSelectOption({ source: "attached", key, item });
+      }}
+    >
+      {item.kind === "design_sheet" ? (
+        <span className={cn("flex-none", blocked && "opacity-75")}>
+          <DesignSheetStackedThumb
+            preview={item.slot.design_sheet}
+            missing={item.slot.design_sheet?.missing}
+            invalid={!item.valid}
+            sizeClassName="size-[26px]"
+          />
+        </span>
+      ) : (
+        <MentionThumbnail kind={item.kind} media={item.slot.media} name={item.slot.media?.name} />
+      )}
+      <span className="flex min-w-0 flex-1 flex-col gap-px">
+        <span
+          className={cn(
+            "truncate text-xs font-medium",
+            blocked ? "text-ink-secondary" : "text-ink-primary",
+          )}
+        >
+          {displayName}
+        </span>
+        {blockedReason ? (
+          <span
+            id={reasonID}
+            title={blockedReason}
+            className="line-clamp-2 text-[11px] leading-[1.35] text-status-failed"
+          >
+            {blockedReason}
+          </span>
+        ) : (
+          <span className="truncate text-[11px] text-ink-muted">{item.disambiguationDetail}</span>
+        )}
+      </span>
+      {trailingMeta}
     </button>
   );
 }
@@ -287,6 +357,110 @@ function CanvasMentionRow({
   );
 }
 
+interface DesignSheetMentionRowProps {
+  menuID: string;
+  entry: PromptMentionDesignSheetEntry;
+  active: boolean;
+  registerRef: (index: number, node: HTMLButtonElement | null) => void;
+  onHoverIndex: (index: number) => void;
+  onSelectOption: (option: PromptMentionOption) => void;
+}
+
+function DesignSheetMentionRow({
+  menuID,
+  entry,
+  active,
+  registerRef,
+  onHoverIndex,
+  onSelectOption,
+}: DesignSheetMentionRowProps): ReactElement {
+  const { key, sheet, detail, blockedReason, countItems, selectableIndex } = entry;
+  const blocked = Boolean(blockedReason);
+  const reasonID = blocked ? `${menuID}-design-sheet-reason-${sheet.id}` : undefined;
+  let rowToneClass = "cursor-pointer bg-transparent text-ink-primary hover:bg-interactive-hover";
+  if (blocked) {
+    rowToneClass = "cursor-not-allowed bg-transparent text-ink-muted opacity-75";
+  } else if (active) {
+    rowToneClass = "cursor-pointer bg-interactive-active text-ink-primary";
+  }
+  let secondaryLine: ReactElement | null = null;
+  if (blocked) {
+    secondaryLine = (
+      <span
+        id={reasonID}
+        title={blockedReason}
+        className="line-clamp-2 text-[11px] leading-[1.35] text-status-failed"
+      >
+        {blockedReason}
+      </span>
+    );
+  } else if (detail) {
+    secondaryLine = <span className="truncate text-[11px] text-ink-muted">{detail}</span>;
+  }
+  const preview = {
+    id: sheet.id,
+    scope: sheet.scope,
+    name: sheet.name,
+    description: sheet.description,
+    missing: false,
+    items: sheet.items.map((item, idx) => ({
+      ...item,
+      compatible: countItems[idx]?.compatible !== false,
+    })),
+  };
+  return (
+    <button
+      ref={selectableIndex !== null ? (node) => registerRef(selectableIndex, node) : undefined}
+      id={selectableIndex !== null ? `${menuID}-option-${selectableIndex}` : undefined}
+      type="button"
+      tabIndex={-1}
+      role="option"
+      aria-selected={blocked ? false : active}
+      aria-disabled={blocked ? "true" : undefined}
+      aria-describedby={reasonID}
+      data-testid="prompt-mention-item"
+      data-source="design_sheet"
+      data-design-sheet-id={sheet.id}
+      data-blocked={blocked ? "true" : undefined}
+      data-active={!blocked && active ? "true" : undefined}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-sm border-0 px-2 py-1.5 text-left transition-colors duration-150 ease-optical",
+        rowToneClass,
+      )}
+      onMouseEnter={() => {
+        if (!blocked && selectableIndex !== null) onHoverIndex(selectableIndex);
+      }}
+      onClick={() => {
+        if (blocked) return;
+        onSelectOption({ source: "design_sheet", key, sheet, detail });
+      }}
+    >
+      <span className={cn("flex-none", blocked && "opacity-65")}>
+        <DesignSheetStackedThumb preview={preview} sizeClassName="size-[26px]" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-px">
+        <span
+          className={cn(
+            "truncate text-xs font-medium",
+            blocked ? "text-ink-secondary" : "text-ink-primary",
+          )}
+        >
+          {sheet.name}
+        </span>
+        {secondaryLine}
+      </span>
+      {countItems.length > 0 ? (
+        <DesignSheetMediaCounts
+          items={countItems}
+          dimIncompatible
+          iconSize={11}
+          className="gap-1.5"
+        />
+      ) : null}
+    </button>
+  );
+}
+
 interface PromptMentionMenuProps {
   id: string;
   groups: PromptMentionGroups;
@@ -316,8 +490,11 @@ export function PromptMentionMenu({
   const visualRowCount =
     groups.attached.length +
     groups.canvasNodes.length +
+    groups.designSheets.length +
     (groups.canvasLoading ? 1 : 0) +
-    (groups.hasCanvasContent ? 1 : 0);
+    (groups.designSheetLoading ? 1 : 0) +
+    (groups.hasCanvasContent ? 1 : 0) +
+    (groups.hasDesignSheetContent ? 1 : 0);
   const [coords, setCoords] = useState<{ left: number; top: number; maxHeight: number }>(() =>
     clampMentionPosition(anchorLeft, anchorTop, anchorBottom, estimateMentionMenuHeight(groups)),
   );
@@ -349,7 +526,9 @@ export function PromptMentionMenu({
 
   const attachedGroupLabelID = `${id}-group-attached`;
   const canvasGroupLabelID = `${id}-group-canvas`;
-  const isEmpty = groups.attached.length === 0 && !groups.hasCanvasContent;
+  const designSheetsGroupLabelID = `${id}-group-design-sheets`;
+  const hasMultipleGroups = groups.hasCanvasContent || groups.hasDesignSheetContent;
+  const isEmpty = groups.attached.length === 0 && !hasMultipleGroups;
 
   let menuBody: ReactElement | ReactElement[];
   if (isEmpty) {
@@ -358,7 +537,7 @@ export function PromptMentionMenu({
         {hasAnyOptions ? messages.panelMentionNoMatches() : messages.panelMentionEmpty()}
       </div>
     );
-  } else if (!groups.hasCanvasContent) {
+  } else if (!hasMultipleGroups) {
     menuBody = groups.attached.map((entry) => (
       <AttachedMentionRow
         key={entry.key}
@@ -399,42 +578,83 @@ export function PromptMentionMenu({
             ))}
           </div>
         ) : null}
-        <div
-          role="group"
-          aria-labelledby={canvasGroupLabelID}
-          className={cn(
-            "flex flex-col gap-0.5",
-            groups.attached.length > 0 && "mt-1 border-t border-border-subtle pt-1",
-          )}
-        >
+        {groups.hasCanvasContent ? (
           <div
-            id={canvasGroupLabelID}
-            data-testid="prompt-mention-group-canvas"
-            className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-ink-muted"
+            role="group"
+            aria-labelledby={canvasGroupLabelID}
+            className={cn(
+              "flex flex-col gap-0.5",
+              groups.attached.length > 0 && "mt-1 border-t border-border-subtle pt-1",
+            )}
           >
-            {messages.panelMentionGroupCanvasNodes()}
-          </div>
-          {groups.canvasLoading ? (
             <div
-              className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-ink-muted"
-              data-testid="prompt-mention-canvas-loading"
+              id={canvasGroupLabelID}
+              data-testid="prompt-mention-group-canvas"
+              className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-ink-muted"
             >
-              <LoaderCircle size={12} className="spin flex-none" aria-hidden="true" />
-              <span>{messages.panelMentionCanvasLoading()}</span>
+              {messages.panelMentionGroupCanvasNodes()}
             </div>
-          ) : null}
-          {groups.canvasNodes.map((entry) => (
-            <CanvasMentionRow
-              key={entry.key}
-              menuID={id}
-              entry={entry}
-              active={entry.selectableIndex === activeIndex}
-              registerRef={registerOptionRef}
-              onHoverIndex={onHoverIndex}
-              onSelectOption={onSelect}
-            />
-          ))}
-        </div>
+            {groups.canvasLoading ? (
+              <div
+                className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-ink-muted"
+                data-testid="prompt-mention-canvas-loading"
+              >
+                <LoaderCircle size={12} className="spin flex-none" aria-hidden="true" />
+                <span>{messages.panelMentionCanvasLoading()}</span>
+              </div>
+            ) : null}
+            {groups.canvasNodes.map((entry) => (
+              <CanvasMentionRow
+                key={entry.key}
+                menuID={id}
+                entry={entry}
+                active={entry.selectableIndex === activeIndex}
+                registerRef={registerOptionRef}
+                onHoverIndex={onHoverIndex}
+                onSelectOption={onSelect}
+              />
+            ))}
+          </div>
+        ) : null}
+        {groups.hasDesignSheetContent ? (
+          <div
+            role="group"
+            aria-labelledby={designSheetsGroupLabelID}
+            className={cn(
+              "flex flex-col gap-0.5",
+              (groups.attached.length > 0 || groups.hasCanvasContent) &&
+                "mt-1 border-t border-border-subtle pt-1",
+            )}
+          >
+            <div
+              id={designSheetsGroupLabelID}
+              data-testid="prompt-mention-group-design-sheets"
+              className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-ink-muted"
+            >
+              {messages.panelMentionGroupDesignSheets()}
+            </div>
+            {groups.designSheetLoading ? (
+              <div
+                className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-ink-muted"
+                data-testid="prompt-mention-design-sheets-loading"
+              >
+                <LoaderCircle size={12} className="spin flex-none" aria-hidden="true" />
+                <span>{messages.panelMentionDesignSheetsLoading()}</span>
+              </div>
+            ) : null}
+            {groups.designSheets.map((entry) => (
+              <DesignSheetMentionRow
+                key={entry.key}
+                menuID={id}
+                entry={entry}
+                active={entry.selectableIndex === activeIndex}
+                registerRef={registerOptionRef}
+                onHoverIndex={onHoverIndex}
+                onSelectOption={onSelect}
+              />
+            ))}
+          </div>
+        ) : null}
       </>
     );
   }
@@ -443,7 +663,7 @@ export function PromptMentionMenu({
     <div
       ref={menuRef}
       id={id}
-      className="prompt-mention-menu fixed z-[110] flex max-h-[256px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-0.5 overflow-y-auto rounded-md border border-rim-focused bg-panel p-1.5 shadow-floating-composer"
+      className="prompt-mention-menu fixed z-[110] flex max-h-[300px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-0.5 overflow-y-auto rounded-md border border-rim-focused bg-panel p-1.5 shadow-floating-composer"
       style={{ left: coords.left, top: coords.top, maxHeight: coords.maxHeight }}
       role="listbox"
       aria-label={messages.panelMentionMenuAriaLabel()}

@@ -75,7 +75,8 @@ export async function mountSearchWorkspace(options: MountOptions = {}) {
         return structuredClone(updated);
       }
       if (method === "Nodes.ListNodeVersions") return structuredClone(versions);
-      if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
+      if (method === "Library.ListLibrary")
+        return { folders: [], asset_items: [], prompts: [], design_sheets: [] };
       if (method === "Assets.ListProjectAssets") return [];
       if (method === "App.GetLocaleSettings") {
         return {

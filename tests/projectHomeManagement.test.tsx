@@ -126,12 +126,13 @@ async function mountProjectHome(initialProjects: Project[], options: MountOption
       folders: [],
       asset_items: [],
       prompts: [],
+      design_sheets: [],
     });
     client.setQueryData(queryKeys.library.projectAssets(id), []);
     client.setQueryData(queryKeys.library.mediaItems(id), []);
   };
   const seedGlobalLibraryCache = () => {
-    const snapshot = { folders: [], asset_items: [], prompts: [] };
+    const snapshot = { folders: [], asset_items: [], prompts: [], design_sheets: [] };
     client.setQueryData(queryKeys.library.list("global", ""), snapshot);
     return snapshot;
   };

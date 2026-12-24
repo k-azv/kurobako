@@ -335,6 +335,83 @@ export interface VersionSelectorContextValue {
   onAudioDrawerResize: (nodeID: string, height: number | null) => void;
 }
 
+export interface VersionSelectorActionHandlers {
+  setExpandedVersion: (nodeID: string | null) => void;
+  onStartVersionDrag: (candidate: VersionDragCandidate) => void;
+  onDirectSwitchError: (message: string) => void;
+  onVersionListChange: (nodeID: string, versions: NodeVersion[]) => void;
+  onAudioDrawerResize: (nodeID: string, height: number | null) => void;
+  onOpenVersionViewer: (
+    nodeID: string,
+    versionID: string,
+    versions: NodeVersion[],
+    selectedVersionID: string,
+    returnFocus: HTMLElement | null,
+  ) => void;
+  versionOps: {
+    switchVersion: (nodeID: string, version: NodeVersion) => Promise<VersionSwitchResult>;
+    switchVersionAndApplyConfig: (
+      nodeID: string,
+      version: NodeVersion,
+      previewPlan?: ConfigPreviewPlan,
+    ) => Promise<VersionSwitchResult>;
+    previewVersionConfig: (nodeID: string, versionID: string) => Promise<ConfigPreviewPlan>;
+    applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+    branchVersionToNode: (
+      nodeID: string,
+      version: NodeVersion,
+      options: BranchVersionOptions,
+    ) => Promise<VersionBranchOutcome>;
+    deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
+    retryVersionConfig: (
+      nodeID: string,
+      version: NodeVersion,
+      previewPlan?: ConfigPreviewPlan,
+    ) => Promise<VersionApplyOutcome>;
+    retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+  };
+}
+
+export function createVersionSelectorContext(
+  expandedStore: StoreApi<ExpandedVersionStoreState>,
+  handlersRef: { readonly current: VersionSelectorActionHandlers },
+): VersionSelectorContextValue {
+  return {
+    expandedStore,
+    setExpandedNodeID: (nodeID) => handlersRef.current.setExpandedVersion(nodeID),
+    onRequestSwitchVersion: (nodeID, version, applyConfig, previewPlan) =>
+      applyConfig
+        ? handlersRef.current.versionOps.switchVersionAndApplyConfig(nodeID, version, previewPlan)
+        : handlersRef.current.versionOps.switchVersion(nodeID, version),
+    onPreviewVersionConfig: (nodeID, versionID) =>
+      handlersRef.current.versionOps.previewVersionConfig(nodeID, versionID),
+    onApplyVersionConfig: (nodeID, versionID) =>
+      handlersRef.current.versionOps.applyVersionConfig(nodeID, versionID),
+    onBranchVersion: (nodeID, version, options) =>
+      handlersRef.current.versionOps.branchVersionToNode(nodeID, version, options),
+    onStartVersionDrag: (candidate) => handlersRef.current.onStartVersionDrag(candidate),
+    onDeleteVersion: (nodeID, versionID) =>
+      handlersRef.current.versionOps.deleteGenerationVersion(nodeID, versionID),
+    onRetryVersionConfig: (nodeID, version, previewPlan) =>
+      handlersRef.current.versionOps.retryVersionConfig(nodeID, version, previewPlan),
+    onRetryVersionCanvasReload: (nodeID) =>
+      handlersRef.current.versionOps.retryVersionCanvasReload(nodeID),
+    onOpenVersionViewer: (nodeID, versionID, versions, selectedVersionID, returnFocus) =>
+      handlersRef.current.onOpenVersionViewer(
+        nodeID,
+        versionID,
+        versions,
+        selectedVersionID,
+        returnFocus,
+      ),
+    onDirectSwitchError: (message) => handlersRef.current.onDirectSwitchError(message),
+    onVersionListChange: (nodeID, versions) =>
+      handlersRef.current.onVersionListChange(nodeID, versions),
+    onAudioDrawerResize: (nodeID, bottom) =>
+      handlersRef.current.onAudioDrawerResize(nodeID, bottom),
+  };
+}
+
 export const VersionSelectorContext = createContext<VersionSelectorContextValue>({
   expandedStore: defaultExpandedStore,
   setExpandedNodeID: () => {},

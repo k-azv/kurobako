@@ -33,18 +33,23 @@ type NodeConfigPatch struct {
 	ExpectedPromptSlotSources map[string]PromptSlotSource `json:"-"`
 }
 
-// PromptSlotSource 按槽位类型比较来源身份：node_reference 比对 Kind+SourceNodeID，independent_asset 比对 Kind+AssetID
+// PromptSlotSource 按槽位类型比较来源身份：node_reference 比对 Kind+SourceNodeID，independent_asset 比对 Kind+AssetID，design_sheet 比对 Kind+DesignSheetID
 type PromptSlotSource struct {
-	Kind         string
-	SourceNodeID string
-	AssetID      string
+	Kind          string
+	SourceNodeID  string
+	AssetID       string
+	DesignSheetID string
 }
 
 func PromptSlotSourceFor(slot ReferenceSlot) PromptSlotSource {
-	if slot.Kind == "node_reference" {
+	switch slot.Kind {
+	case "node_reference":
 		return PromptSlotSource{Kind: slot.Kind, SourceNodeID: slot.SourceNodeID}
+	case "design_sheet":
+		return PromptSlotSource{Kind: slot.Kind, DesignSheetID: slot.DesignSheetID}
+	default:
+		return PromptSlotSource{Kind: slot.Kind, AssetID: slot.AssetID}
 	}
-	return PromptSlotSource{Kind: slot.Kind, AssetID: slot.AssetID}
 }
 
 func ExtractPromptSlotSources(prompt []generation.PromptToken, references []ReferenceSlot) map[string]PromptSlotSource {
@@ -335,13 +340,13 @@ func (service *Service) planNodeConfigCommit(
 	)
 	switch {
 	case patch.ReferenceRestore != nil:
-		currentMerged := sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, target.linkedReferences))
+		currentMerged := SanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, target.linkedReferences))
 		restoredSlots := mergeReferenceRestore(
-			sanitizeReferenceSlots(patch.ReferenceRestore.Before),
-			sanitizeReferenceSlots(patch.ReferenceRestore.After),
+			SanitizeReferenceSlots(patch.ReferenceRestore.Before),
+			SanitizeReferenceSlots(patch.ReferenceRestore.After),
 			currentMerged,
 		)
-		nextConfig.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(restoredSlots))
+		nextConfig.References = SanitizeReferenceSlots(ensureReferenceSlotIDs(restoredSlots))
 		refStatements, nextRefs, loadedAssets, err := service.prepareReferenceRestoreStatements(
 			ctx, nodeID, target.projectID, target.linkedReferences, nextConfig.References,
 		)
@@ -351,7 +356,7 @@ func (service *Service) planNodeConfigCommit(
 		statements = append(statements, refStatements...)
 		preparedRecord.NodeReferences = nextRefs
 		assetsByID = loadedAssets
-		refsDiff = len(refStatements) > 0 || !slices.Equal(sanitizeReferenceSlots(config.References), nextConfig.References)
+		refsDiff = len(refStatements) > 0 || !slices.EqualFunc(SanitizeReferenceSlots(config.References), nextConfig.References, ReferenceSlotEqual)
 	case patch.References != nil || !referenceSlotsEqual(config.References, nextConfig.References):
 		refStatements, nextRefs, loadedAssets, err := service.prepareConfigReferences(ctx, nodeID, target.projectID, nextConfig.References)
 		if err != nil {
@@ -360,7 +365,7 @@ func (service *Service) planNodeConfigCommit(
 		statements = append(statements, refStatements...)
 		preparedRecord.NodeReferences = nextRefs
 		assetsByID = loadedAssets
-		nextConfig.References = sanitizeReferenceSlots(nextConfig.References)
+		nextConfig.References = SanitizeReferenceSlots(nextConfig.References)
 		if applyModelRules {
 			service.normalizeDedicatedImageRoleOrder(ctx, preparedRecord, &nextConfig, assetsByID)
 		}
@@ -434,7 +439,11 @@ func (service *Service) applyNodeConfigPatch(
 			if err != nil {
 				return storedNodeConfig{}, err
 			}
-			switched, err := applyCleanModelSwitch(candidate, resolved, kinds, requestedMode)
+			designSheets, err := service.loadDesignSheetsForSlots(ctx, target.projectID, candidate.References)
+			if err != nil {
+				return storedNodeConfig{}, err
+			}
+			switched, err := applyCleanModelSwitch(candidate, resolved, kinds, requestedMode, designSheets)
 			if err != nil {
 				return storedNodeConfig{}, err
 			}
@@ -582,15 +591,23 @@ func mergeLinkedReferencesIntoConfig(references []ReferenceSlot, linked []NodeRe
 	return merged
 }
 
-func independentReferenceSlots(slots []ReferenceSlot) []ReferenceSlot {
+func nonWireReferenceSlots(slots []ReferenceSlot) []ReferenceSlot {
 	out := make([]ReferenceSlot, 0, len(slots))
 	for _, slot := range slots {
-		if slot.Kind == "independent_asset" {
+		switch slot.Kind {
+		case "independent_asset":
 			out = append(out, ReferenceSlot{
 				ID:      slot.ID,
 				Kind:    slot.Kind,
 				AssetID: slot.AssetID,
 				Role:    slot.Role,
+			})
+		case "design_sheet":
+			out = append(out, ReferenceSlot{
+				ID:            slot.ID,
+				Kind:          slot.Kind,
+				DesignSheetID: slot.DesignSheetID,
+				Role:          "reference",
 			})
 		}
 	}
@@ -618,15 +635,15 @@ func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSl
 		}
 	}
 
-	beforeIndep := independentReferenceSlots(before)
-	afterIndep := independentReferenceSlots(after)
-	currentIndep := independentReferenceSlots(current)
-	indepChanged := !slices.Equal(beforeIndep, afterIndep)
-	preserveCurrentIndep := !indepChanged && !slices.Equal(currentIndep, afterIndep)
+	beforeNonWire := nonWireReferenceSlots(before)
+	afterNonWire := nonWireReferenceSlots(after)
+	currentNonWire := nonWireReferenceSlots(current)
+	nonWireChanged := !slices.EqualFunc(beforeNonWire, afterNonWire, ReferenceSlotEqual)
+	preserveCurrentNonWire := !nonWireChanged && !slices.EqualFunc(currentNonWire, afterNonWire, ReferenceSlotEqual)
 
-	afterIndepIDs := make(map[string]bool, len(afterIndep))
-	for _, slot := range afterIndep {
-		afterIndepIDs[slot.ID] = true
+	afterNonWireIDs := make(map[string]bool, len(afterNonWire))
+	for _, slot := range afterNonWire {
+		afterNonWireIDs[slot.ID] = true
 	}
 	var extraCurrent []ReferenceSlot
 	for _, slot := range current {
@@ -637,11 +654,11 @@ func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSl
 					extraCurrent = append(extraCurrent, slot)
 				}
 			}
-		case "independent_asset":
-			if preserveCurrentIndep {
+		case "independent_asset", "design_sheet":
+			if preserveCurrentNonWire {
 				continue
 			}
-			if afterIndepIDs[slot.ID] {
+			if afterNonWireIDs[slot.ID] {
 				continue
 			}
 			extraCurrent = append(extraCurrent, slot)
@@ -681,15 +698,15 @@ func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSl
 				SourceNodeID: slot.SourceNodeID,
 				Role:         role,
 			})
-		case "independent_asset":
-			if preserveCurrentIndep {
+		case "independent_asset", "design_sheet":
+			if preserveCurrentNonWire {
 				continue
 			}
 			result = append(result, slot)
 		}
 	}
-	if preserveCurrentIndep {
-		result = append(result, currentIndep...)
+	if preserveCurrentNonWire {
+		result = append(result, currentNonWire...)
 	}
 	result = append(result, extraCurrent...)
 	return result
@@ -783,9 +800,16 @@ func (service *Service) prepareReferenceRestoreStatements(
 					Args: []any{slot.SourceNodeID, nodeID},
 				})
 			}
+		case "design_sheet":
+			if err := validateDesignSheetSlot(slot); err != nil {
+				return nil, nil, nil, err
+			}
 		default:
 			return nil, nil, nil, platform.NewAppError("unknown_reference_slot_kind", nil)
 		}
+	}
+	if err := validateNoDuplicateDesignSheetIDs(references); err != nil {
+		return nil, nil, nil, err
 	}
 	for _, ref := range currentLinked {
 		if !nextSet[ref.SourceNodeID] {
@@ -814,6 +838,9 @@ func (service *Service) prepareConfigReferences(
 	references []ReferenceSlot,
 ) ([]sqlite.Statement, []NodeReference, map[string]asset.Asset, error) {
 	if err := validateUniqueReferenceSlotIDs(references); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := validateNoDuplicateDesignSheetIDs(references); err != nil {
 		return nil, nil, nil, err
 	}
 	independentAssetIDs := make([]string, 0, len(references))
@@ -891,6 +918,10 @@ func (service *Service) prepareConfigReferences(
 				SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
 				Args: []any{slot.SourceNodeID, nodeID},
 			})
+		case "design_sheet":
+			if err := validateDesignSheetSlot(slot); err != nil {
+				return nil, nil, nil, err
+			}
 		default:
 			return nil, nil, nil, platform.NewAppError("unknown_reference_slot_kind", nil)
 		}

@@ -1,5 +1,7 @@
 import {
+  useEffect,
   useMemo,
+  useState,
   type Dispatch,
   type MouseEvent,
   type PointerEvent,
@@ -14,18 +16,31 @@ import {
   ClipboardPaste,
   Folder as FolderIcon,
   FolderPlus,
+  Layers3,
   Library,
   LoaderCircle,
+  Search,
   Upload,
+  XIcon,
 } from "@/components/ui/icons";
+import { InputWell } from "@/components/ui/input-well";
 import { Menu, MenuContent, MenuItem, type MenuAnchor } from "@/components/ui/menu";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { AssetItem, Folder, LibrarySnapshot, SavedPrompt } from "@/api/client";
+import type {
+  Asset,
+  AssetItem,
+  DesignSheet,
+  Folder,
+  LibrarySnapshot,
+  SavedPrompt,
+} from "@/api/client";
 import { InlineNameInput } from "./InlineNameInput";
+import { DesignSheetCard } from "./DesignSheetCard";
 import {
   LibraryAssetItemCard,
   LibraryFolderCard,
+  ProjectAssetCard,
   SavedPromptCard,
   canApplyPromptToSelected,
 } from "./LibraryCards";
@@ -33,17 +48,20 @@ import { LibraryTreeSidebar } from "./LibraryTreeSidebar";
 import {
   buildDirectFolderCountMap,
   type ApplyPromptOutcome,
+  type AssetFilter,
   type ClipboardItem,
   type DragPayload,
   type InlineEditState,
   type ItemFilter,
+  type LibraryEntryKind,
   type LibraryScope,
   type MoveTarget,
+  type ProjectAssetOperationGate,
   type SelectedNodeInfo,
   type SelectionState,
 } from "./libraryTypes";
 
-export function libraryFilterTabClass(active: boolean): string {
+function libraryFilterTabClass(active: boolean): string {
   return cn(
     "relative inline-flex h-[28px] cursor-pointer items-center border-0 bg-transparent px-0.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical",
     active
@@ -61,6 +79,7 @@ export interface LibraryBrowserPanelProps {
   childFolders: Folder[];
   visibleAssetItems: AssetItem[];
   visiblePrompts: SavedPrompt[];
+  visibleDesignSheets: DesignSheet[];
   itemFilter: ItemFilter;
   itemCount: number;
   libraryLoading: boolean;
@@ -74,6 +93,7 @@ export interface LibraryBrowserPanelProps {
   deleting: string;
   addingItemID: string;
   applyingPrompt: string;
+  attachingDesignSheetID?: string;
   choosingMedia: boolean;
   pasting: boolean;
   selectedNode: SelectedNodeInfo | undefined;
@@ -101,7 +121,10 @@ export interface LibraryBrowserPanelProps {
     nextName: string,
   ) => Promise<void>;
   deleteFolder: (folderID: string) => Promise<void>;
-  deleteItem: (kind: "asset" | "prompt", id: string) => Promise<void>;
+  deleteItem: (kind: LibraryEntryKind, id: string) => Promise<void>;
+  onCreateDesignSheet: () => void;
+  onEditDesignSheet: (sheet: DesignSheet) => void;
+  onAttachDesignSheet?: (sheet: DesignSheet, nodeID: string) => Promise<void>;
   importMedia: () => Promise<void>;
   pasteClipboard: () => Promise<void>;
   addAssetItemToCanvas: (item: AssetItem) => Promise<void>;
@@ -119,6 +142,7 @@ export function LibraryBrowserPanel({
   childFolders,
   visibleAssetItems,
   visiblePrompts,
+  visibleDesignSheets,
   itemFilter,
   itemCount,
   libraryLoading,
@@ -132,6 +156,7 @@ export function LibraryBrowserPanel({
   deleting,
   addingItemID,
   applyingPrompt,
+  attachingDesignSheetID = "",
   choosingMedia,
   pasting,
   selectedNode,
@@ -155,6 +180,9 @@ export function LibraryBrowserPanel({
   commitRename,
   deleteFolder,
   deleteItem,
+  onCreateDesignSheet,
+  onEditDesignSheet,
+  onAttachDesignSheet,
   importMedia,
   pasteClipboard,
   addAssetItemToCanvas,
@@ -163,14 +191,36 @@ export function LibraryBrowserPanel({
   handleBlankContextMenu,
 }: LibraryBrowserPanelProps): ReactElement {
   const { messages } = useLocale();
+  const [designSheetSearch, setDesignSheetSearch] = useState("");
+  useEffect(() => {
+    setDesignSheetSearch("");
+  }, [itemFilter, scope]);
+  const normalizedDesignSheetSearch =
+    itemFilter === "design-sheets" ? designSheetSearch.trim().toLowerCase() : "";
+  const displayedDesignSheets = useMemo(() => {
+    if (!normalizedDesignSheetSearch) return visibleDesignSheets;
+    return visibleDesignSheets.filter(
+      (entry) =>
+        entry.name.toLowerCase().includes(normalizedDesignSheetSearch) ||
+        entry.description.toLowerCase().includes(normalizedDesignSheetSearch),
+    );
+  }, [normalizedDesignSheetSearch, visibleDesignSheets]);
+  const effectiveItemCount =
+    itemFilter === "design-sheets" ? displayedDesignSheets.length : itemCount;
+  const effectiveEmptyLabel =
+    itemFilter === "design-sheets" && normalizedDesignSheetSearch
+      ? messages.libraryEmptyDesignSheetsSearch()
+      : emptyLabel;
+  const visibleFoldersGrid = showFoldersGrid && !normalizedDesignSheetSearch;
   const directCountMap = useMemo(
-    () => buildDirectFolderCountMap(snapshot.asset_items, snapshot.prompts),
-    [snapshot.asset_items, snapshot.prompts],
+    () => buildDirectFolderCountMap(snapshot.asset_items, snapshot.prompts, snapshot.design_sheets),
+    [snapshot.asset_items, snapshot.design_sheets, snapshot.prompts],
   );
   const itemFilters: readonly [ItemFilter, string, string][] = [
     ["all", messages.libraryFilterAll(), "library-item-filter-all"],
     ["assets", messages.libraryFilterAssets(), "library-item-filter-assets"],
     ["prompts", messages.libraryFilterPrompts(), "library-item-filter-prompts"],
+    ["design-sheets", messages.libraryFilterDesignSheets(), "library-item-filter-design-sheets"],
   ];
 
   const breadcrumbClass = (active: boolean) =>
@@ -186,6 +236,7 @@ export function LibraryBrowserPanel({
         folders={snapshot.folders}
         items={snapshot.asset_items}
         prompts={snapshot.prompts}
+        designSheets={snapshot.design_sheets}
         directCountMap={directCountMap}
         folderFilter={folderFilter}
         dropTargetFolderID={dropTargetFolderID}
@@ -288,6 +339,16 @@ export function LibraryBrowserPanel({
               variant="secondary"
               size="sm"
               className="gap-1.5 px-2.5 text-[11.5px]"
+              data-testid="library-create-design-sheet"
+              onClick={onCreateDesignSheet}
+            >
+              <Layers3 size={13} />
+              {messages.libraryActionNewDesignSheet()}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-1.5 px-2.5 text-[11.5px]"
               data-testid="library-create-folder"
               onClick={() => startCreateFolder(selectedFolderID)}
             >
@@ -349,8 +410,43 @@ export function LibraryBrowserPanel({
               </button>
             ))}
           </div>
-          <div className="flex-none px-0.5 pb-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
-            {messages.libraryItemCount(itemCount)}
+          <div className="flex flex-none items-center gap-2.5">
+            {itemFilter === "design-sheets" ? (
+              <InputWell
+                radius="sm"
+                size="sm"
+                className="h-7 w-[220px] max-w-full"
+                leading={<Search size={13} className="flex-none text-ink-muted" />}
+                trailing={
+                  designSheetSearch ? (
+                    <button
+                      type="button"
+                      data-testid="library-design-sheet-search-clear"
+                      aria-label={messages.libraryDesignSheetSearchClearAriaLabel()}
+                      className="grid size-4 flex-none cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-ink-muted transition-colors hover:text-ink-primary"
+                      onClick={() => setDesignSheetSearch("")}
+                    >
+                      <XIcon size={12} aria-hidden="true" />
+                    </button>
+                  ) : null
+                }
+                data-testid="library-design-sheet-search"
+                aria-label={messages.libraryDesignSheetSearchAriaLabel()}
+                placeholder={messages.libraryDesignSheetSearchPlaceholder()}
+                value={designSheetSearch}
+                onChange={(event) => setDesignSheetSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && designSheetSearch) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setDesignSheetSearch("");
+                  }
+                }}
+              />
+            ) : null}
+            <div className="flex-none px-0.5 pb-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
+              {messages.libraryItemCount(effectiveItemCount)}
+            </div>
           </div>
         </div>
 
@@ -375,7 +471,7 @@ export function LibraryBrowserPanel({
               </strong>
             </div>
           ) : null}
-          {!libraryLoading && showFoldersGrid ? (
+          {!libraryLoading && visibleFoldersGrid ? (
             <div className="grid grid-cols-2 content-start gap-2.5 md:grid-cols-3">
               {childFolders.map((folder) => (
                 <LibraryFolderCard
@@ -447,9 +543,9 @@ export function LibraryBrowserPanel({
               ) : null}
             </div>
           ) : null}
-          {!libraryLoading && itemCount > 0 ? (
+          {!libraryLoading && effectiveItemCount > 0 ? (
             <div className="grid grid-cols-2 content-start gap-2.5 md:grid-cols-3">
-              {itemFilter !== "prompts"
+              {itemFilter === "all" || itemFilter === "assets"
                 ? visibleAssetItems.map((item) => (
                     <LibraryAssetItemCard
                       key={item.id}
@@ -502,7 +598,7 @@ export function LibraryBrowserPanel({
                     />
                   ))
                 : null}
-              {itemFilter !== "assets"
+              {itemFilter === "all" || itemFilter === "prompts"
                 ? visiblePrompts.map((prompt) => {
                     const canApply = canApplyPromptToSelected(prompt, selectedNode);
                     return (
@@ -559,12 +655,76 @@ export function LibraryBrowserPanel({
                     );
                   })
                 : null}
+              {itemFilter === "all" || itemFilter === "design-sheets"
+                ? displayedDesignSheets.map((sheet) => {
+                    const canAttach = Boolean(selectedNode && !selectedNode.taskLocked);
+                    return (
+                      <DesignSheetCard
+                        key={sheet.id}
+                        sheet={sheet}
+                        selected={selection?.kind === "design-sheet" && selection.id === sheet.id}
+                        cut={clipboard?.kind === "design-sheet" && clipboard.id === sheet.id}
+                        renaming={
+                          inlineEdit?.kind === "design-sheet" &&
+                          inlineEdit.surface === "grid" &&
+                          inlineEdit.id === sheet.id
+                        }
+                        deleting={deleting === sheet.id}
+                        canAttachToSelected={canAttach}
+                        attaching={attachingDesignSheetID === sheet.id}
+                        onAttachToSelected={
+                          onAttachDesignSheet
+                            ? () => {
+                                if (!canAttach || !selectedNode) return;
+                                void onAttachDesignSheet(sheet, selectedNode.nodeID);
+                              }
+                            : undefined
+                        }
+                        onSelect={() => setSelection({ kind: "design-sheet", id: sheet.id })}
+                        onBeginDrag={(event) => beginDrag({ kind: "design-sheet", sheet }, event)}
+                        onEdit={() => onEditDesignSheet(sheet)}
+                        onStartRename={() =>
+                          setInlineEdit({
+                            kind: "design-sheet",
+                            id: sheet.id,
+                            name: sheet.name,
+                            surface: "grid",
+                          })
+                        }
+                        onCommitRename={(nextName) =>
+                          void commitRename("design-sheet", sheet.id, sheet.name, nextName)
+                        }
+                        onCancelRename={() => setInlineEdit(null)}
+                        onCut={() =>
+                          setClipboard({
+                            kind: "design-sheet",
+                            id: sheet.id,
+                            name: sheet.name,
+                            scope,
+                            folderID: sheet.folder_id ?? "",
+                          })
+                        }
+                        onMove={() =>
+                          openMoveDialog({
+                            kind: "design-sheet",
+                            id: sheet.id,
+                            name: sheet.name,
+                            currentFolderID: sheet.folder_id ?? "",
+                          })
+                        }
+                        onDelete={() => void deleteItem("design-sheet", sheet.id)}
+                      />
+                    );
+                  })
+                : null}
             </div>
           ) : null}
-          {!libraryLoading && !showFoldersGrid && itemCount === 0 ? (
+          {!libraryLoading && !visibleFoldersGrid && effectiveItemCount === 0 ? (
             <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
               <Library size={26} />
-              <strong className="text-[13px] font-semibold text-ink-secondary">{emptyLabel}</strong>
+              <strong className="text-[13px] font-semibold text-ink-secondary">
+                {effectiveEmptyLabel}
+              </strong>
               <span className="text-xs text-ink-muted">{messages.libraryEmptyHint()}</span>
             </div>
           ) : null}
@@ -588,6 +748,15 @@ export function LibraryBrowserPanel({
             }
             data-testid="library-blank-context-menu"
           >
+            <MenuItem
+              onClick={() => {
+                creatingFocusRef.current = true;
+                onCreateDesignSheet();
+              }}
+            >
+              <Layers3 size={14} />
+              {messages.libraryActionNewDesignSheet()}
+            </MenuItem>
             <MenuItem
               onClick={() => {
                 creatingFocusRef.current = true;
@@ -623,5 +792,117 @@ export function LibraryBrowserPanel({
         </Menu>
       </section>
     </div>
+  );
+}
+
+export interface ProjectAssetsPanelProps {
+  assetsLoading: boolean;
+  filteredAssets: Asset[];
+  assetFilter: AssetFilter;
+  assetOperationSnapshot: ReturnType<ProjectAssetOperationGate["getSnapshot"]>;
+  onSelectFilter: (filter: AssetFilter) => void;
+  onBeginDrag: (asset: Asset, event: PointerEvent<HTMLElement>) => void;
+  onPreview: (asset: Asset) => void;
+  onAddToCanvas: (asset: Asset) => void;
+  onSaveToLibrary: (asset: Asset) => void;
+  onDelete: (asset: Asset) => void;
+}
+
+export function ProjectAssetsPanel({
+  assetsLoading,
+  filteredAssets,
+  assetFilter,
+  assetOperationSnapshot,
+  onSelectFilter,
+  onBeginDrag,
+  onPreview,
+  onAddToCanvas,
+  onSaveToLibrary,
+  onDelete,
+}: ProjectAssetsPanelProps): ReactElement {
+  const { messages } = useLocale();
+  const assetKindFilters: readonly [AssetFilter, string][] = [
+    ["all", messages.libraryFilterAll()],
+    ["video", messages.sharedMediaKindVideo()],
+    ["image", messages.sharedMediaKindImage()],
+    ["audio", messages.sharedMediaKindAudio()],
+  ];
+
+  let body: ReactElement;
+  if (assetsLoading) {
+    body = (
+      <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
+        <LoaderCircle className="spin" size={24} />
+        <strong className="text-[13px] font-semibold text-ink-secondary">
+          {messages.libraryLoadingProjectAssets()}
+        </strong>
+      </div>
+    );
+  } else if (filteredAssets.length) {
+    body = (
+      <div className="library-scroll grid min-h-0 grid-cols-2 content-start gap-2.5 overflow-y-auto pr-0.5 md:grid-cols-3">
+        {filteredAssets.map((asset) => {
+          const operation = assetOperationSnapshot[asset.id] ?? null;
+          return (
+            <ProjectAssetCard
+              key={asset.id}
+              asset={asset}
+              busy={operation !== null}
+              adding={operation === "add"}
+              deleting={operation === "delete"}
+              onSelect={() => {}}
+              onBeginDrag={(event) => {
+                if (operation !== null || (asset.status && asset.status !== "ready")) return;
+                onBeginDrag(asset, event);
+              }}
+              onPreview={() => onPreview(asset)}
+              onAddToCanvas={() => onAddToCanvas(asset)}
+              onSaveToLibrary={() => onSaveToLibrary(asset)}
+              onDelete={() => onDelete(asset)}
+            />
+          );
+        })}
+      </div>
+    );
+  } else {
+    body = (
+      <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
+        <Library size={24} />
+        <strong className="text-[13px] font-semibold text-ink-secondary">
+          {messages.libraryProjectAssetsEmptyTitle()}
+        </strong>
+        <span className="text-xs text-ink-muted">{messages.libraryProjectAssetsEmptyHint()}</span>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="mb-2.5 flex items-center justify-between gap-3 border-b border-border-subtle">
+        <div
+          className="flex flex-wrap items-center gap-3.5 px-0.5"
+          role="group"
+          aria-label={messages.libraryAssetKindFilterAriaLabel()}
+          data-testid="library-kind-filters"
+        >
+          {assetKindFilters.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={libraryFilterTabClass(assetFilter === value)}
+              aria-pressed={assetFilter === value}
+              data-testid={`library-filter-${value}`}
+              onClick={() => onSelectFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="flex-none px-0.5 pb-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
+          {messages.libraryItemCount(filteredAssets.length)}
+        </span>
+      </div>
+      {body}
+    </>
   );
 }

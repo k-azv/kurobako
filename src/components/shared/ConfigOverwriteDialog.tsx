@@ -439,10 +439,26 @@ function ReferenceChanges({
             <strong className="min-w-0 truncate text-[11px] font-medium text-ink-primary">
               {item.name}
             </strong>
-            <span className="text-[11px] whitespace-nowrap text-ink-muted">
-              {[mediaKindLabel(item.kind), roleLabel(item.role), showReason ? skipText(item) : ""]
-                .filter(Boolean)
-                .join(" · ")}
+            <span
+              className={cn(
+                "text-[11px] whitespace-nowrap",
+                item.reason === "missing_design_sheet" ? "text-status-failed" : "text-ink-muted",
+              )}
+            >
+              {item.kind === "design_sheet"
+                ? [
+                    mediaKindLabel(item.kind),
+                    item.reason === "missing_design_sheet" ? skipText(item) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
+                : [
+                    mediaKindLabel(item.kind),
+                    roleLabel(item.role),
+                    showReason ? skipText(item) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
             </span>
           </li>
         ))}
@@ -459,6 +475,9 @@ function promptExcerpt(value: string): string {
 
 function skipText(item: ConfigPreviewReference): string {
   const messages = activeMessages();
+  if (item.reason === "missing_design_sheet") {
+    return messages.sharedConfigSkipMissingDesignSheet();
+  }
   return item.reason === "unwired_text"
     ? messages.sharedConfigSkipUnwiredText()
     : messages.sharedConfigSkipRemoved();

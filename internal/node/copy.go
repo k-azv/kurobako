@@ -58,6 +58,7 @@ func (service *Service) PrepareCopiedNodesStatements(
 	selectedSet := make(map[string]bool, len(inputs))
 	decodedConfigs := make(map[string]storedNodeConfig, len(inputs))
 	assetIDs := make([]string, 0, len(inputs))
+	designSheetSlots := []ReferenceSlot{}
 	for _, input := range inputs {
 		if input.SourceNodeID == "" || selectedSet[input.SourceNodeID] {
 			continue
@@ -80,6 +81,8 @@ func (service *Service) PrepareCopiedNodesStatements(
 			for _, slot := range cfg.References {
 				if slot.Kind == "independent_asset" && slot.AssetID != "" {
 					assetIDs = append(assetIDs, slot.AssetID)
+				} else if slot.Kind == "design_sheet" && slot.DesignSheetID != "" {
+					designSheetSlots = append(designSheetSlots, slot)
 				}
 			}
 		}
@@ -95,6 +98,10 @@ func (service *Service) PrepareCopiedNodesStatements(
 		if err != nil {
 			return result, err
 		}
+	}
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, projectID, designSheetSlots)
+	if err != nil {
+		return result, err
 	}
 
 	surviving := make([]CopyNodeInput, 0, len(deduped))
@@ -278,6 +285,18 @@ func (service *Service) PrepareCopiedNodesStatements(
 					freshSlotID := mintSlotID(slot.ID)
 					newSlots = append(newSlots, ReferenceSlot{
 						ID: freshSlotID, Kind: "independent_asset", AssetID: slot.AssetID, Role: role,
+					})
+					if slot.ID != "" {
+						oldSlotToNew[slot.ID] = freshSlotID
+					}
+				case "design_sheet":
+					if _, alive := designSheets[slot.DesignSheetID]; !alive || slot.DesignSheetID == "" {
+						result.SkippedAssetCount++
+						continue
+					}
+					freshSlotID := mintSlotID(slot.ID)
+					newSlots = append(newSlots, ReferenceSlot{
+						ID: freshSlotID, Kind: "design_sheet", DesignSheetID: slot.DesignSheetID, Role: "reference",
 					})
 					if slot.ID != "" {
 						oldSlotToNew[slot.ID] = freshSlotID

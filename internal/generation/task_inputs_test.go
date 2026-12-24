@@ -18,6 +18,15 @@ import (
 
 func newTaskInputTestService(t *testing.T, attachAssets bool) (*generation.Service, *platform.Store, *asset.Service, generation.ProviderSummary) {
 	t.Helper()
+	return newTaskInputTestServiceWithHooks(t, attachAssets, nil)
+}
+
+func newTaskInputTestServiceWithHooks(
+	t *testing.T,
+	attachAssets bool,
+	hooks *generation.EngineTestHooks,
+) (*generation.Service, *platform.Store, *asset.Service, generation.ProviderSummary) {
+	t.Helper()
 	ctx := context.Background()
 	store := newTaskStore(t)
 	changes := testkit.NewChanges(t)
@@ -36,7 +45,7 @@ func newTaskInputTestService(t *testing.T, attachAssets bool) (*generation.Servi
 	})
 	noErr(t, err)
 	noErr(t, service.Start(ctx, generation.EngineOptions{
-		GlobalSlotLimit: 1, PerProviderSlotLimit: 1,
+		GlobalSlotLimit: 1, PerProviderSlotLimit: 1, Hooks: hooks,
 	}))
 	t.Cleanup(func() { _ = service.Close() })
 	return service, store, assetService, provider
@@ -271,5 +280,117 @@ func TestExecutionSnapshotFreezesInputsParamsAndCapabilities(t *testing.T) {
 	}
 	if strings.Contains(raw, "frozen-input-secret-key") || strings.Contains(raw, "api_key") {
 		t.Fatalf("snapshot leaked credentials: %s", raw)
+	}
+}
+
+func TestSubmitTaskPreStatementsAndPendingAssetsAtomic(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	// Hold any startup-woken dispatch until ErrNodeLocked has been verified so the scheduler cannot complete task 1 early.
+	gate := newClaimGate()
+	t.Cleanup(gate.releaseAll)
+	service, store, assets, provider := newTaskInputTestServiceWithHooks(t, true, &generation.EngineTestHooks{
+		OnTaskClaimed: gate.hook,
+	})
+	_, err := store.Transaction(ctx, []sqlite.Statement{{
+		SQL: `INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at)
+			VALUES('blob-reuse','image','image/png','blobs/reuse.png',16,4,3,0,0,1)`,
+	}})
+	noErr(t, err)
+
+	pendingAssetID := "asset-pending-reuse"
+	preStmt := sqlite.Statement{
+		SQL: `INSERT INTO project_assets(id,project_id,kind,status,blob_id,text_body,name,created_at)
+			VALUES(?, 'project', 'image', 'ready', 'blob-reuse', '', 'reused.png', 1)`,
+		Args: []any{pendingAssetID},
+	}
+	pendingMap := map[string]asset.AssetRecord{
+		pendingAssetID: {
+			ID: pendingAssetID, ProjectID: "project", Kind: generation.NodeKindImage,
+			Status: asset.StatusReady, BlobID: "blob-reuse",
+		},
+	}
+
+	summary, commit1, err := service.SubmitTask(ctx, generation.TaskSubmission{
+		ProjectID: "project", NodeID: "node-atomic-ok", NodeKind: generation.NodeKindImage,
+		ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image",
+		Prompt:        asset.ArchivedPromptTokensFromText("原子复用"),
+		PreStatements: []sqlite.Statement{preStmt},
+		PendingAssets: pendingMap,
+		Inputs: []generation.FrozenInput{{
+			SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage,
+			Name: "reused.png", AssetID: pendingAssetID, BlobID: "blob-reuse",
+		}},
+	})
+	noErr(t, err)
+	record, err := assets.GetAsset(ctx, pendingAssetID)
+	noErr(t, err)
+	if record.BlobID != "blob-reuse" {
+		t.Fatalf("pending asset = %+v", record)
+	}
+	snapshot, _ := decodeSnapshot(t, store, summary.ID)
+	if len(snapshot.Inputs) != 1 || snapshot.Inputs[0].AssetID != pendingAssetID || snapshot.Inputs[0].MIMEType != "image/png" {
+		t.Fatalf("snapshot inputs = %#v", snapshot.Inputs)
+	}
+
+	// Same node is locked by the pending task above, so pre-statement must not run or persist.
+	orphanAssetID := "asset-pending-orphan"
+	_, _, err = service.SubmitTask(ctx, generation.TaskSubmission{
+		ProjectID: "project", NodeID: "node-atomic-ok", NodeKind: generation.NodeKindImage,
+		ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image",
+		Prompt: asset.ArchivedPromptTokensFromText("应回滚"),
+		PreStatements: []sqlite.Statement{{
+			SQL: `INSERT INTO project_assets(id,project_id,kind,status,blob_id,text_body,name,created_at)
+				VALUES(?, 'project', 'image', 'ready', 'blob-reuse', '', 'orphan.png', 1)`,
+			Args: []any{orphanAssetID},
+		}},
+		PendingAssets: map[string]asset.AssetRecord{
+			orphanAssetID: {
+				ID: orphanAssetID, ProjectID: "project", Kind: generation.NodeKindImage,
+				Status: asset.StatusReady, BlobID: "blob-reuse",
+			},
+		},
+		Inputs: []generation.FrozenInput{{
+			SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage,
+			Name: "orphan.png", AssetID: orphanAssetID, BlobID: "blob-reuse",
+		}},
+	})
+	if !errors.Is(err, generation.ErrNodeLocked) {
+		t.Fatalf("expected ErrNodeLocked, got %v", err)
+	}
+	commit1()
+	if _, err := assets.GetAsset(ctx, orphanAssetID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("orphan asset should not persist, err=%v", err)
+	}
+	// Transaction rollback when pre-statement succeeds before a failing task insert (e.g. duplicate PK or FK failure).
+	rollbackAssetID := "asset-pending-rollback"
+	_, _, err = service.SubmitTask(ctx, generation.TaskSubmission{
+		ProjectID: "project", NodeID: "node-atomic-rollback", NodeKind: generation.NodeKindImage,
+		ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image",
+		Prompt: asset.ArchivedPromptTokensFromText("事务回滚"),
+		PreStatements: []sqlite.Statement{
+			{
+				SQL: `INSERT INTO project_assets(id,project_id,kind,status,blob_id,text_body,name,created_at)
+					VALUES(?, 'project', 'image', 'ready', 'blob-reuse', '', 'rollback.png', 1)`,
+				Args: []any{rollbackAssetID},
+			},
+			{SQL: `INSERT INTO project_assets(id) VALUES('bad-row')`},
+		},
+		PendingAssets: map[string]asset.AssetRecord{
+			rollbackAssetID: {
+				ID: rollbackAssetID, ProjectID: "project", Kind: generation.NodeKindImage,
+				Status: asset.StatusReady, BlobID: "blob-reuse",
+			},
+		},
+		Inputs: []generation.FrozenInput{{
+			SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage,
+			Name: "rollback.png", AssetID: rollbackAssetID, BlobID: "blob-reuse",
+		}},
+	})
+	if err == nil {
+		t.Fatal("expected transaction failure")
+	}
+	if _, err := assets.GetAsset(ctx, rollbackAssetID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("rolled-back asset should not persist, err=%v", err)
 	}
 }

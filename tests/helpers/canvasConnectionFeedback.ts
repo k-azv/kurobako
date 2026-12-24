@@ -453,7 +453,7 @@ export async function mountFeedbackWorkspace(options: FeedbackBackendOptions = {
         case "Nodes.CommitPromptEdit":
           return makeConfig();
         case "Library.ListLibrary":
-          return { folders: [], asset_items: [], prompts: [] };
+          return { folders: [], asset_items: [], prompts: [], design_sheets: [] };
         case "Assets.ListProjectAssets":
           return [];
         case "App.GetLocaleSettings":

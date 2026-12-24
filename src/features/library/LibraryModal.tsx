@@ -13,7 +13,6 @@ import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
 import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Library, LoaderCircle } from "@/components/ui/icons";
 import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
 import { Surface } from "@/components/ui/surface";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
@@ -22,6 +21,7 @@ import {
   formatApiError,
   type Asset,
   type AssetItem,
+  type DesignSheet,
   type Folder,
   type LibrarySnapshot,
   type SavedPrompt,
@@ -39,18 +39,15 @@ import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import {
   AssetUsageDialog,
   LibraryDeleteDialog,
+  LibraryErrorBanner,
   LibraryTextPreviewDialog,
   SavedPromptDetailDialog,
   createLibraryAssetUsageActions,
   useAssetUsageReport,
 } from "./AssetUsageDialog";
-import { LibraryBrowserPanel, libraryFilterTabClass } from "./LibraryBrowser";
-import {
-  DragGhost,
-  ProjectAssetCard,
-  canApplyPromptToSelected,
-  promptApplyLabel,
-} from "./LibraryCards";
+import { DesignSheetEditor } from "./DesignSheetEditor";
+import { LibraryBrowserPanel, ProjectAssetsPanel } from "./LibraryBrowser";
+import { DragGhost, canApplyPromptToSelected, promptApplyLabel } from "./LibraryCards";
 import { FolderMoveDialog } from "./LibraryTreeSidebar";
 import {
   createProjectAssetOperationGate,
@@ -65,6 +62,7 @@ import {
   type FolderFilter,
   type InlineEditState,
   type ItemFilter,
+  type LibraryEntryKind,
   type LibraryErrorState,
   type LibraryScope,
   type MoveTarget,
@@ -75,7 +73,12 @@ import {
 } from "./libraryTypes";
 import { useLibraryDrag, type LibraryDragCanvasNode } from "./useLibraryDrag";
 
-const EMPTY_SNAPSHOT: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
+const EMPTY_SNAPSHOT: LibrarySnapshot = {
+  folders: [],
+  asset_items: [],
+  prompts: [],
+  design_sheets: [],
+};
 const EMPTY_ASSETS: Asset[] = [];
 
 type ProjectAssetDropHandler = (
@@ -104,6 +107,12 @@ export interface LibraryModalProps {
     nodeID: string | undefined,
     point: { x: number; y: number },
   ) => Promise<ApplyPromptOutcome>;
+  onDropDesignSheet?: (
+    sheet: DesignSheet,
+    nodeID: string | undefined,
+    options?: { showNotice?: boolean },
+  ) => Promise<"attached" | "rejected_blank">;
+  onAttachDesignSheet?: (sheet: DesignSheet, nodeID: string) => Promise<void>;
   onAddLibraryItem?: (item: AssetItem) => Promise<void>;
   onAddProjectAsset?: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
   onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<ApplyPromptOutcome>;
@@ -163,6 +172,8 @@ function LibraryModalBody({
   onDropAsset,
   onDropLibraryItem,
   onDropPrompt,
+  onDropDesignSheet,
+  onAttachDesignSheet,
   onAddLibraryItem,
   onAddProjectAsset,
   onApplyPrompt,
@@ -181,6 +192,7 @@ function LibraryModalBody({
   const [deleting, setDeleting] = useState("");
   const [addingItemID, setAddingItemID] = useState("");
   const [applyingPrompt, setApplyingPrompt] = useState("");
+  const [attachingDesignSheetID, setAttachingDesignSheetID] = useState("");
   const { usage, usageRef, usageError, setUsage, setUsageError, closeUsage } =
     useAssetUsageReport();
   const [selection, setSelection] = useState<SelectionState | null>(null);
@@ -196,6 +208,9 @@ function LibraryModalBody({
   const [pendingDeleteError, setPendingDeleteError] = useState<LibraryErrorState>(null);
   const [textPreview, setTextPreview] = useState<AssetItem | null>(null);
   const [promptDetail, setPromptDetail] = useState<SavedPrompt | null>(null);
+  const [designSheetEditor, setDesignSheetEditor] = useState<
+    { mode: "create" } | { mode: "edit"; sheet: DesignSheet } | null
+  >(null);
 
   const responseVersion = useRef(0);
   const openRef = useRef(open);
@@ -272,9 +287,17 @@ function LibraryModalBody({
         : snapshot.prompts.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
     [folderFilter, selectedFolderID, snapshot.prompts],
   );
+  const visibleDesignSheets = useMemo(
+    () =>
+      folderFilter === "all"
+        ? snapshot.design_sheets
+        : snapshot.design_sheets.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
+    [folderFilter, selectedFolderID, snapshot.design_sheets],
+  );
   const itemCount =
-    (itemFilter === "prompts" ? 0 : visibleAssetItems.length) +
-    (itemFilter === "assets" ? 0 : visiblePrompts.length);
+    (itemFilter === "all" || itemFilter === "assets" ? visibleAssetItems.length : 0) +
+    (itemFilter === "all" || itemFilter === "prompts" ? visiblePrompts.length : 0) +
+    (itemFilter === "all" || itemFilter === "design-sheets" ? visibleDesignSheets.length : 0);
 
   const moveExcludedIDs = useMemo(() => {
     if (moveTarget?.kind !== "folder") return undefined;
@@ -301,10 +324,11 @@ function LibraryModalBody({
   );
 
   const moveItem = useCallback(
-    async (kind: "asset" | "prompt", id: string, folderID: string) => {
+    async (kind: LibraryEntryKind, id: string, folderID: string) => {
       const [requestScope, requestProjectID] = [libraryScopeKey, libraryProjectID];
       if (kind === "asset") await api.library.moveAssetItem(id, folderID);
-      else await api.library.moveSavedPrompt(id, folderID);
+      else if (kind === "prompt") await api.library.moveSavedPrompt(id, folderID);
+      else await api.library.moveDesignSheet(id, folderID);
       await invalidateLibraryScope(requestScope, requestProjectID);
     },
     [invalidateLibraryScope, libraryProjectID, libraryScopeKey],
@@ -378,6 +402,7 @@ function LibraryModalBody({
     onDropProjectAsset: dropProjectAsset,
     onDropLibraryItem,
     onDropPrompt,
+    onDropDesignSheet,
     onOrganizeFolder: async (folder, targetFolderID) => {
       const sessionVersion = responseVersion.current;
       await moveFolder(folder, targetFolderID);
@@ -402,6 +427,10 @@ function LibraryModalBody({
       if (sessionVersion !== responseVersion.current || !openRef.current) return;
       setError({ kind: "local", message: "drop-outside" });
     },
+    onDesignSheetBlankDrop: (sessionVersion) => {
+      if (sessionVersion !== responseVersion.current || !openRef.current) return;
+      setError({ kind: "local", message: "drop-design-sheet-blank" });
+    },
   });
   cancelDragRef.current = cancelDrag;
 
@@ -424,9 +453,11 @@ function LibraryModalBody({
     closeUsage();
     setTextPreview(null);
     setPromptDetail(null);
+    setDesignSheetEditor(null);
     setError(null);
     setAddingItemID("");
     setApplyingPrompt("");
+    setAttachingDesignSheetID("");
   }, [cancelDrag, closeMoveDialog, closeUsage, open, scope]);
 
   useEffect(() => {
@@ -516,7 +547,8 @@ function LibraryModalBody({
     await runScopedMutation(async () => {
       if (kind === "folder") await api.library.renameFolder(id, nextName);
       else if (kind === "asset") await api.library.renameAssetItem(id, nextName);
-      else await api.library.renameSavedPrompt(id, nextName);
+      else if (kind === "prompt") await api.library.renameSavedPrompt(id, nextName);
+      else await api.library.renameDesignSheet(id, nextName);
     });
   };
 
@@ -548,13 +580,16 @@ function LibraryModalBody({
   };
 
   const deleteItem = (
-    kind: "asset" | "prompt",
+    kind: LibraryEntryKind,
     id: string,
     options?: { suppressGlobalError?: boolean },
   ) =>
     runScopedMutation(
-      () =>
-        kind === "asset" ? api.library.deleteAssetItem(id) : api.library.deleteSavedPrompt(id),
+      () => {
+        if (kind === "asset") return api.library.deleteAssetItem(id);
+        if (kind === "prompt") return api.library.deleteSavedPrompt(id);
+        return api.library.deleteDesignSheet(id);
+      },
       {
         deleteID: id,
         suppressGlobalError: options?.suppressGlobalError,
@@ -676,6 +711,25 @@ function LibraryModalBody({
     }
   };
 
+  const attachDesignSheet = async (sheet: DesignSheet, nodeID: string) => {
+    if (!onAttachDesignSheet) return;
+    const sessionVersion = responseVersion.current;
+    setAttachingDesignSheetID(sheet.id);
+    try {
+      await onAttachDesignSheet(sheet, nodeID);
+      if (sessionVersion !== responseVersion.current || !openRef.current) return;
+      setError(null);
+      requestOpenChange(false);
+    } catch (cause) {
+      if (sessionVersion !== responseVersion.current || !openRef.current) return;
+      setError({ kind: "cause", cause });
+    } finally {
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setAttachingDesignSheetID("");
+      }
+    }
+  };
+
   const applyPrompt = async (prompt: SavedPrompt, nodeID?: string): Promise<ApplyPromptOutcome> => {
     const sessionVersion = responseVersion.current;
     setApplyingPrompt(prompt.id);
@@ -750,7 +804,8 @@ function LibraryModalBody({
   const resolveSelectedRecord = (target: SelectionState) => {
     if (target.kind === "folder") return folderByID.get(target.id);
     if (target.kind === "asset") return snapshot.asset_items.find((item) => item.id === target.id);
-    return snapshot.prompts.find((prompt) => prompt.id === target.id);
+    if (target.kind === "prompt") return snapshot.prompts.find((prompt) => prompt.id === target.id);
+    return snapshot.design_sheets.find((sheet) => sheet.id === target.id);
   };
 
   const handleBlankContextMenu = (event: MouseEvent<HTMLDivElement>) => {
@@ -778,7 +833,8 @@ function LibraryModalBody({
       }
       event.preventDefault();
       event.stopPropagation();
-      if (inlineEdit) setInlineEdit(null);
+      if (designSheetEditor) setDesignSheetEditor(null);
+      else if (inlineEdit) setInlineEdit(null);
       else if (creatingFolderParent !== null) setCreatingFolderParent(null);
       else if (blankMenuAnchor) {
         setBlankMenuAnchor(null);
@@ -817,6 +873,7 @@ function LibraryModalBody({
     }
     if (
       scope === "project-assets" ||
+      designSheetEditor ||
       inlineEdit ||
       creatingFolderParent !== null ||
       moveTarget ||
@@ -851,9 +908,12 @@ function LibraryModalBody({
           if (item.kind === "text") setTextPreview(item);
           else onPreviewLibraryItem(item);
         }
-      } else {
+      } else if (selection.kind === "prompt") {
         const prompt = snapshot.prompts.find((entry) => entry.id === selection.id);
         if (prompt) setPromptDetail(prompt);
+      } else {
+        const sheet = snapshot.design_sheets.find((entry) => entry.id === selection.id);
+        if (sheet) setDesignSheetEditor({ mode: "edit", sheet });
       }
       return;
     }
@@ -900,6 +960,10 @@ function LibraryModalBody({
     }
   };
 
+  const clearError = useCallback((matcher?: (current: LibraryErrorState) => boolean) => {
+    setError((current) => (!matcher || matcher(current) ? null : current));
+  }, []);
+
   const showCreateCard =
     creatingFolderParent !== null &&
     creatingFolderParent === selectedFolderID &&
@@ -908,121 +972,91 @@ function LibraryModalBody({
   let emptyLabel = messages.libraryEmptyFolder();
   if (itemFilter === "prompts") emptyLabel = messages.libraryEmptyPrompts();
   else if (itemFilter === "assets") emptyLabel = messages.libraryEmptyAssets();
-  const assetKindFilters: readonly [AssetFilter, string][] = [
-    ["all", messages.libraryFilterAll()],
-    ["video", messages.sharedMediaKindVideo()],
-    ["image", messages.sharedMediaKindImage()],
-    ["audio", messages.sharedMediaKindAudio()],
-  ];
-  const errorText = libraryErrorText(error);
+  else if (itemFilter === "design-sheets") emptyLabel = messages.libraryEmptyDesignSheets();
 
-  let projectAssetContent: ReactElement;
-  if (assetsLoading) {
-    projectAssetContent = (
-      <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
-        <LoaderCircle className="spin" size={24} />
-        <strong className="text-[13px] font-semibold text-ink-secondary">
-          {messages.libraryLoadingProjectAssets()}
-        </strong>
-      </div>
-    );
-  } else if (filteredAssets.length) {
-    projectAssetContent = (
-      <div className="library-scroll grid min-h-0 grid-cols-2 content-start gap-2.5 overflow-y-auto pr-0.5 md:grid-cols-3">
-        {filteredAssets.map((asset) => {
-          const operation = assetOperationSnapshot[asset.id] ?? null;
-          return (
-            <ProjectAssetCard
-              key={asset.id}
-              asset={asset}
-              busy={operation !== null}
-              adding={operation === "add"}
-              deleting={operation === "delete"}
-              onSelect={() => {}}
-              onBeginDrag={(event) => {
-                if (operation !== null || (asset.status && asset.status !== "ready")) return;
-                beginDrag({ kind: "project-asset", asset }, event);
-              }}
-              onPreview={() => onPreview(asset)}
-              onAddToCanvas={() => void addProjectAssetToCanvas(asset)}
-              onSaveToLibrary={() => onSaveAsset(asset)}
-              onDelete={() => void requestDeleteAsset(asset)}
-            />
-          );
-        })}
-      </div>
-    );
-  } else {
-    projectAssetContent = (
-      <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
-        <Library size={24} />
-        <strong className="text-[13px] font-semibold text-ink-secondary">
-          {messages.libraryProjectAssetsEmptyTitle()}
-        </strong>
-        <span className="text-xs text-ink-muted">{messages.libraryProjectAssetsEmptyHint()}</span>
-      </div>
-    );
+  let libraryPanel: ReactElement | null = null;
+  if (scope !== "project-assets") {
+    if (designSheetEditor) {
+      libraryPanel = (
+        <DesignSheetEditor
+          mode={designSheetEditor.mode}
+          projectID={projectID}
+          initialSheet={designSheetEditor.mode === "edit" ? designSheetEditor.sheet : undefined}
+          initialScope={scope === "global-library" ? "global" : "project"}
+          initialFolderID={selectedFolderID}
+          onCancel={() => setDesignSheetEditor(null)}
+          onSaved={() => {
+            setDesignSheetEditor(null);
+            setError(null);
+          }}
+        />
+      );
+    } else {
+      libraryPanel = (
+        <LibraryBrowserPanel
+          scope={scope}
+          snapshot={snapshot}
+          folderFilter={folderFilter}
+          selectedFolderID={selectedFolderID}
+          breadcrumbs={breadcrumbs}
+          childFolders={childFolders}
+          visibleAssetItems={visibleAssetItems}
+          visiblePrompts={visiblePrompts}
+          visibleDesignSheets={visibleDesignSheets}
+          itemFilter={itemFilter}
+          itemCount={itemCount}
+          libraryLoading={libraryLoading}
+          showFoldersGrid={showFoldersGrid}
+          showCreateCard={showCreateCard}
+          emptyLabel={emptyLabel}
+          dropTargetFolderID={dropTargetFolderID}
+          selection={selection}
+          clipboard={clipboard}
+          inlineEdit={inlineEdit}
+          deleting={deleting}
+          addingItemID={addingItemID}
+          applyingPrompt={applyingPrompt}
+          attachingDesignSheetID={attachingDesignSheetID}
+          choosingMedia={choosingMedia}
+          pasting={pasting}
+          selectedNode={selectedNode}
+          blankMenuAnchor={blankMenuAnchor}
+          blankMenuReturnFocusRef={blankMenuReturnFocusRef}
+          creatingFocusRef={creatingFocusRef}
+          setFolderFilter={setFolderFilter}
+          setItemFilter={setItemFilter}
+          setSelection={setSelection}
+          setInlineEdit={setInlineEdit}
+          setCreatingFolderParent={setCreatingFolderParent}
+          setClipboard={setClipboard}
+          setBlankMenuAnchor={setBlankMenuAnchor}
+          openMoveDialog={openMoveDialog}
+          setTextPreview={setTextPreview}
+          setPromptDetail={setPromptDetail}
+          beginDrag={beginDrag}
+          navigateUp={navigateUp}
+          startCreateFolder={startCreateFolder}
+          commitCreateFolder={commitCreateFolder}
+          commitRename={commitRename}
+          deleteFolder={async (folderID) => {
+            await deleteFolder(folderID);
+          }}
+          deleteItem={async (kind, id) => {
+            await deleteItem(kind, id);
+          }}
+          onCreateDesignSheet={() => setDesignSheetEditor({ mode: "create" })}
+          onEditDesignSheet={(sheet) => setDesignSheetEditor({ mode: "edit", sheet })}
+          onAttachDesignSheet={onAttachDesignSheet ? attachDesignSheet : undefined}
+          importMedia={importMedia}
+          pasteClipboard={pasteClipboard}
+          addAssetItemToCanvas={addAssetItemToCanvas}
+          applyPrompt={applyPrompt}
+          onPreviewLibraryItem={onPreviewLibraryItem}
+          handleBlankContextMenu={handleBlankContextMenu}
+        />
+      );
+    }
   }
-
-  const libraryPanel =
-    scope === "project-assets" ? null : (
-      <LibraryBrowserPanel
-        scope={scope}
-        snapshot={snapshot}
-        folderFilter={folderFilter}
-        selectedFolderID={selectedFolderID}
-        breadcrumbs={breadcrumbs}
-        childFolders={childFolders}
-        visibleAssetItems={visibleAssetItems}
-        visiblePrompts={visiblePrompts}
-        itemFilter={itemFilter}
-        itemCount={itemCount}
-        libraryLoading={libraryLoading}
-        showFoldersGrid={showFoldersGrid}
-        showCreateCard={showCreateCard}
-        emptyLabel={emptyLabel}
-        dropTargetFolderID={dropTargetFolderID}
-        selection={selection}
-        clipboard={clipboard}
-        inlineEdit={inlineEdit}
-        deleting={deleting}
-        addingItemID={addingItemID}
-        applyingPrompt={applyingPrompt}
-        choosingMedia={choosingMedia}
-        pasting={pasting}
-        selectedNode={selectedNode}
-        blankMenuAnchor={blankMenuAnchor}
-        blankMenuReturnFocusRef={blankMenuReturnFocusRef}
-        creatingFocusRef={creatingFocusRef}
-        setFolderFilter={setFolderFilter}
-        setItemFilter={setItemFilter}
-        setSelection={setSelection}
-        setInlineEdit={setInlineEdit}
-        setCreatingFolderParent={setCreatingFolderParent}
-        setClipboard={setClipboard}
-        setBlankMenuAnchor={setBlankMenuAnchor}
-        openMoveDialog={openMoveDialog}
-        setTextPreview={setTextPreview}
-        setPromptDetail={setPromptDetail}
-        beginDrag={beginDrag}
-        navigateUp={navigateUp}
-        startCreateFolder={startCreateFolder}
-        commitCreateFolder={commitCreateFolder}
-        commitRename={commitRename}
-        deleteFolder={async (folderID) => {
-          await deleteFolder(folderID);
-        }}
-        deleteItem={async (kind, id) => {
-          await deleteItem(kind, id);
-        }}
-        importMedia={importMedia}
-        pasteClipboard={pasteClipboard}
-        addAssetItemToCanvas={addAssetItemToCanvas}
-        applyPrompt={applyPrompt}
-        onPreviewLibraryItem={onPreviewLibraryItem}
-        handleBlankContextMenu={handleBlankContextMenu}
-      />
-    );
 
   return (
     <Dialog
@@ -1105,42 +1139,21 @@ function LibraryModalBody({
             value="project-assets"
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
-            <div className="mb-2.5 flex items-center justify-between gap-3 border-b border-border-subtle">
-              <div
-                className="flex flex-wrap items-center gap-3.5 px-0.5"
-                role="group"
-                aria-label={messages.libraryAssetKindFilterAriaLabel()}
-                data-testid="library-kind-filters"
-              >
-                {assetKindFilters.map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={libraryFilterTabClass(assetFilter === value)}
-                    aria-pressed={assetFilter === value}
-                    data-testid={`library-filter-${value}`}
-                    onClick={() => setAssetFilter(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <span className="flex-none px-0.5 pb-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
-                {messages.libraryItemCount(filteredAssets.length)}
-              </span>
-            </div>
-            {projectAssetContent}
+            <ProjectAssetsPanel
+              assetsLoading={assetsLoading}
+              filteredAssets={filteredAssets}
+              assetFilter={assetFilter}
+              assetOperationSnapshot={assetOperationSnapshot}
+              onSelectFilter={setAssetFilter}
+              onBeginDrag={(asset, event) => beginDrag({ kind: "project-asset", asset }, event)}
+              onPreview={onPreview}
+              onAddToCanvas={(asset) => void addProjectAssetToCanvas(asset)}
+              onSaveToLibrary={onSaveAsset}
+              onDelete={(asset) => void requestDeleteAsset(asset)}
+            />
           </TabsPanel>
         </Tabs>
-        {errorText || loadError ? (
-          <p
-            className="m-0 rounded-sm bg-status-failed-soft px-3 py-2 text-xs leading-normal text-status-failed"
-            role="alert"
-            data-testid="library-error"
-          >
-            {errorText || loadError}
-          </p>
-        ) : null}
+        <LibraryErrorBanner error={error} loadError={loadError} onClearError={clearError} />
       </DialogContent>
 
       <AssetUsageDialog

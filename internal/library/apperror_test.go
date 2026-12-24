@@ -45,4 +45,22 @@ func TestLibraryErrorContracts(t *testing.T) {
 	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "saved_prompt_not_found" {
 		t.Fatalf("missing prompt code err = %v", err)
 	}
+
+	_, err = f.service.GetDesignSheet(f.ctx, "missing-sheet")
+	if !errors.Is(err, library.ErrDesignSheetNotFound) {
+		t.Fatalf("missing design sheet err = %v, want ErrDesignSheetNotFound", err)
+	}
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "design_sheet_not_found" {
+		t.Fatalf("missing design sheet code err = %v", err)
+	}
+
+	_, err = f.service.CreateDesignSheet(f.ctx, library.CreateDesignSheetInput{
+		Scope: library.ScopeGlobal, Name: "空", Description: "  ",
+	})
+	if !errors.Is(err, library.ErrDesignSheetEmpty) {
+		t.Fatalf("empty design sheet err = %v, want ErrDesignSheetEmpty", err)
+	}
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "design_sheet_empty" {
+		t.Fatalf("empty design sheet code err = %v", err)
+	}
 }

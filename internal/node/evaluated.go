@@ -18,18 +18,19 @@ const (
 )
 
 type EvaluatedNodeConfig struct {
-	ModelStatus      string                       `json:"model_status"`
-	ProtectedMode    bool                         `json:"protected_mode"`
-	ProviderName     string                       `json:"provider_name"`
-	ModelDisplayName string                       `json:"model_display_name"`
-	ActiveMode       string                       `json:"active_mode"`
-	Modes            []EvaluatedMode              `json:"modes"`
-	Parameters       []EvaluatedParam             `json:"parameters"`
-	SummaryItems     []EvaluatedSummaryItem       `json:"summary_items"`
-	InputPathIssues  []generation.ValidationIssue `json:"input_path_issues"`
-	SubmitErrors     []generation.ValidationIssue `json:"submit_errors"`
-	Warnings         []generation.ValidationIssue `json:"warnings"`
-	CanSubmit        bool                         `json:"can_submit"`
+	ModelStatus              string                       `json:"model_status"`
+	ProtectedMode            bool                         `json:"protected_mode"`
+	ProviderName             string                       `json:"provider_name"`
+	ModelDisplayName         string                       `json:"model_display_name"`
+	ActiveMode               string                       `json:"active_mode"`
+	Modes                    []EvaluatedMode              `json:"modes"`
+	Parameters               []EvaluatedParam             `json:"parameters"`
+	SummaryItems             []EvaluatedSummaryItem       `json:"summary_items"`
+	InputPathIssues          []generation.ValidationIssue `json:"input_path_issues"`
+	SubmitErrors             []generation.ValidationIssue `json:"submit_errors"`
+	Warnings                 []generation.ValidationIssue `json:"warnings"`
+	CanSubmit                bool                         `json:"can_submit"`
+	HasImplicitPromptContent bool                         `json:"has_implicit_prompt_content,omitempty"`
 }
 
 type EvaluatedMode struct {
@@ -106,7 +107,7 @@ func emptyConfigReferenceAdmission() ConfigReferenceAdmission {
 	return ConfigReferenceAdmission{Ready: false, Kinds: map[string]ConfigReferenceKindAdmission{}}
 }
 
-func (service *Service) evaluateConfig(ctx context.Context, nodeType string, config storedNodeConfig, inputs []generation.Input) (evaluatedConfigResult, error) {
+func (service *Service) evaluateConfig(ctx context.Context, nodeType string, config storedNodeConfig, inputs []generation.Input, extras evaluationDesignSheetExtras) (evaluatedConfigResult, error) {
 	result := evaluatedConfigResult{
 		Evaluated: emptyEvaluatedNodeConfig(),
 		Admission: emptyConfigReferenceAdmission(),
@@ -206,21 +207,65 @@ func (service *Service) evaluateConfig(ctx context.Context, nodeType string, con
 		result.Admission = buildConfigReferenceAdmission(mode, inputs)
 		result.PromptSlotIssues = generation.PromptRefSlotIssues(inputs, mode)
 	}
+	if len(extras.slotProblems) > 0 {
+		if result.PromptSlotIssues == nil {
+			result.PromptSlotIssues = make(map[string]generation.ValidationIssue, len(extras.slotProblems))
+		}
+		for slotID, problem := range extras.slotProblems {
+			if !modeFound && problem.errorCode != designSheetCodeMissing {
+				continue
+			}
+			result.PromptSlotIssues[slotID] = generation.ValidationIssue{
+				Severity: "error",
+				Code:     "prompt_ref_invalid",
+				Field:    "prompt",
+				Params:   map[string]string{"reason": problem.promptReason},
+			}
+		}
+	}
+	result.Evaluated.HasImplicitPromptContent = modeFound && len(extras.implicitDescriptions) > 0
 	result.Evaluated.SummaryItems = projectSummaryItems(nodeType, result.Evaluated.Parameters)
 
 	if result.Evaluated.ModelStatus == ModelStatusAvailable {
+		for _, problem := range extras.slotProblems {
+			if !modeFound && problem.errorCode != designSheetCodeMissing {
+				continue
+			}
+			addSubmitError(generation.ValidationIssue{
+				Severity: "error", Code: problem.errorCode, Field: "references",
+			})
+		}
 		for _, issue := range service.inputPathIssues(resolved, inputs) {
 			result.Evaluated.InputPathIssues = append(result.Evaluated.InputPathIssues, issue)
 			addSubmitError(issue)
 		}
+		evalPrompt := config.Prompt
+		if len(extras.slotProblems) > 0 || len(extras.implicitDescriptions) > 0 {
+			evalPrompt = make([]generation.PromptToken, 0, len(config.Prompt)+len(extras.implicitDescriptions))
+			for _, token := range config.Prompt {
+				if token.Type == generation.PromptTokenTypeRef {
+					if problem, invalid := extras.slotProblems[token.SlotID]; invalid && (modeFound || problem.errorCode == designSheetCodeMissing) {
+						continue
+					}
+				}
+				evalPrompt = append(evalPrompt, token)
+			}
+			if modeFound {
+				for _, description := range extras.implicitDescriptions {
+					evalPrompt = append(evalPrompt, generation.PromptToken{
+						Type: generation.PromptTokenTypeText, Text: description,
+					})
+				}
+			}
+		}
 		effectiveParams := generation.EffectiveParamValues(caps, mode.ID, config.Params)
-		issues := generation.ValidateSchemaInputs(caps, mode.ID, config.Prompt, inputs, effectiveParams, true)
+		issues := generation.ValidateSchemaInputs(caps, mode.ID, evalPrompt, inputs, effectiveParams, true)
 		if modeFound && resolved.ExtraValidator != nil {
 			reader := generation.NewParamReader(caps, mode.ID, effectiveParams)
 			issues = append(issues, resolved.ExtraValidator.ValidateExtra(ctx, generation.ExtraValidationRequest{
 				ModelID:         config.ModelID,
 				InputMode:       mode.ID,
-				Prompt:          config.Prompt,
+				Prompt:          evalPrompt,
 				Params:          reader,
 				Inputs:          inputs,
 				ForSubmit:       true,

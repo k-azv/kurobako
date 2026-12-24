@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import type {
   ConfigReferenceAdmission,
+  DesignSheet,
   EvaluatedMode,
   Node,
   PromptToken,
@@ -13,7 +14,11 @@ import { activeMessages, useLocale } from "@/lib/i18n";
 import { isMediaKind } from "@/lib/mediaAssets";
 import { renderValidationIssue } from "@/lib/validationMessages";
 import type { ReferenceAssetChoice } from "./canvasReferenceChoices";
-import { referenceKindRejection } from "./configFormHelpers";
+import {
+  collectMissingDesignSheetFallbackLabels,
+  referenceKindRejection,
+} from "./configFormHelpers";
+import { evaluateDesignSheetAdmission } from "./designSheetAdmission";
 import {
   isFixedSemanticRole,
   resolveReferenceDisplayNames,
@@ -57,6 +62,9 @@ export interface BuildPromptReferencesOptions extends ReferenceDisplayNameOption
 }
 
 function isSlotEmpty(slot: ReferenceSlot, kind: string, sources?: Record<string, Node>): boolean {
+  if (slot.kind === "design_sheet") {
+    return false;
+  }
   if (slot.kind === "node_reference") {
     const source = sources?.[slot.source_node_id];
     if (source) {
@@ -71,6 +79,16 @@ function isSlotEmpty(slot: ReferenceSlot, kind: string, sources?: Record<string,
   return !slot.asset_id && !slot.media;
 }
 
+function designSheetScopeLabel(
+  slot: ReferenceSlot,
+  messages: ReturnType<typeof activeMessages>,
+): string {
+  const scope = slot.design_sheet?.scope;
+  if (scope === "global") return messages.libraryScopeGlobal();
+  if (scope === "project") return messages.libraryScopeProject();
+  return "";
+}
+
 export function buildPromptReferences(
   slots: readonly ReferenceSlot[],
   options: BuildPromptReferencesOptions,
@@ -83,27 +101,49 @@ export function buildPromptReferences(
   const emptyFlags = slots.map((slot, index) => isSlotEmpty(slot, kinds[index]!, sources));
   let mediaOrdinal = 0;
   let textOrdinal = 0;
+  let designSheetOrdinal = 0;
 
   const baseItems: PromptReferenceItem[] = slots.map((slot, index) => {
     const kind = kinds[index]!;
     const kindLabel = mediaKindLabel(kind);
-    const displayName = displayNames[index] || kindLabel;
+    const isDesignSheet = slot.kind === "design_sheet";
+    const missingDesignSheet = isDesignSheet && slot.design_sheet?.missing === true;
+    const displayName = missingDesignSheet
+      ? displayNames[index] || ""
+      : displayNames[index] || kindLabel;
     const fixedRole = isFixedSemanticRole(slot.role, mode?.role_meta);
     const roleLabel = catalogRoleLabel(slot.role);
-    const sourceTypeLabel =
-      slot.kind === "node_reference"
-        ? messages.panelRefSourceCanvasNode()
-        : messages.panelRefSourceIndependent();
+    let sourceTypeLabel: string;
+    if (slot.kind === "node_reference") {
+      sourceTypeLabel = messages.panelRefSourceCanvasNode();
+    } else if (isDesignSheet) {
+      sourceTypeLabel = messages.panelRefSourceDesignSheet();
+    } else {
+      sourceTypeLabel = messages.panelRefSourceIndependent();
+    }
     const fileName = slot.media?.name?.trim() ?? "";
     const textBodySummary =
       kind === "text" ? summarizeTextBody(sources?.[slot.source_node_id]?.text_body, 120) : "";
-    const positionLabel = isMediaKind(kind)
-      ? messages.panelRefPositionSlot(++mediaOrdinal)
-      : messages.panelRefPositionText(++textOrdinal);
+    let positionLabel: string;
+    if (isDesignSheet) {
+      positionLabel = String(++designSheetOrdinal);
+    } else if (isMediaKind(kind)) {
+      positionLabel = messages.panelRefPositionSlot(++mediaOrdinal);
+    } else {
+      positionLabel = messages.panelRefPositionText(++textOrdinal);
+    }
 
     let valid = true;
     let invalidReason = "";
-    if (emptyFlags[index]) {
+    if (missingDesignSheet) {
+      valid = false;
+      invalidReason = renderValidationIssue(
+        (slot.id && promptSlotIssues?.[slot.id]) || {
+          code: "prompt_ref_invalid",
+          params: { reason: "missing_design_sheet" },
+        },
+      );
+    } else if (emptyFlags[index]) {
       valid = false;
       invalidReason = renderValidationIssue({
         code: "prompt_ref_invalid",
@@ -137,9 +177,18 @@ export function buildPromptReferences(
   const nameCounts = new Map<string, number>();
   const detailCounts = new Map<string, number>();
   const roleDetailCounts = new Map<string, number>();
+  const designSheetScopeCounts = new Map<string, number>();
 
   for (const item of baseItems) {
     nameCounts.set(item.displayName, (nameCounts.get(item.displayName) ?? 0) + 1);
+    if (item.kind === "design_sheet") {
+      const scopeLabel = designSheetScopeLabel(item.slot, messages);
+      if (scopeLabel) {
+        const scopeKey = `${item.displayName}\u0000${scopeLabel}`;
+        designSheetScopeCounts.set(scopeKey, (designSheetScopeCounts.get(scopeKey) ?? 0) + 1);
+      }
+      continue;
+    }
     const baseKey = `${item.displayName}\u0000${item.sourceTypeLabel}\u0000${item.fileName}`;
     detailCounts.set(baseKey, (detailCounts.get(baseKey) ?? 0) + 1);
     const roleKey = `${baseKey}\u0000${item.fixedRole ? item.roleLabel : ""}`;
@@ -148,6 +197,19 @@ export function buildPromptReferences(
 
   const items = baseItems.map((item) => {
     const duplicateName = (nameCounts.get(item.displayName) ?? 0) > 1;
+    if (item.kind === "design_sheet") {
+      const descSummary = summarizeTextBody(item.slot.design_sheet?.description, 60);
+      const scopeLabel = designSheetScopeLabel(item.slot, messages);
+      if (!duplicateName) {
+        return { ...item, disambiguationDetail: descSummary || item.sourceTypeLabel };
+      }
+      const scopeKey = `${item.displayName}\u0000${scopeLabel}`;
+      if (scopeLabel && (designSheetScopeCounts.get(scopeKey) ?? 0) === 1) {
+        return { ...item, disambiguationDetail: scopeLabel };
+      }
+      const fallbackScope = scopeLabel || item.sourceTypeLabel;
+      return { ...item, disambiguationDetail: `${fallbackScope} ${item.positionLabel}` };
+    }
     if (!duplicateName) {
       let defaultSub = item.sourceTypeLabel;
       if (item.fixedRole) {
@@ -181,19 +243,36 @@ export function buildPromptReferences(
   return { items, bySlotID };
 }
 
+function resolveAttachedMentionDisplayName(
+  item: PromptReferenceItem,
+  missingDesignSheetFallbackLabels?: Record<string, string>,
+): string {
+  if (item.displayName) return item.displayName;
+  if (item.kind === "design_sheet" && item.slot.design_sheet?.missing) {
+    return (
+      missingDesignSheetFallbackLabels?.[item.slotID]?.trim() ||
+      activeMessages().panelDesignSheetFallbackName()
+    );
+  }
+  return "";
+}
+
 export function filterPromptReferences(
   items: readonly PromptReferenceItem[],
   query: string,
+  missingDesignSheetFallbackLabels?: Record<string, string>,
 ): PromptReferenceItem[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [...items];
   return items.filter((item) => {
+    const displayName = resolveAttachedMentionDisplayName(item, missingDesignSheetFallbackLabels);
     const haystacks = [
-      item.displayName,
+      displayName,
       item.roleLabel,
       item.kindLabel,
       item.fileName,
       item.textBodySummary,
+      item.slot.design_sheet?.description ?? "",
     ];
     return haystacks.some((value) => value.toLowerCase().includes(normalized));
   });
@@ -212,12 +291,19 @@ export type PromptMentionOption =
       choice: ReferenceAssetChoice;
       kindLabel: string;
       detail: string;
+    }
+  | {
+      source: "design_sheet";
+      key: string;
+      sheet: DesignSheet;
+      detail: string;
     };
 
 export interface PromptMentionAttachedEntry {
   key: string;
   item: PromptReferenceItem;
-  selectableIndex: number;
+  displayName: string;
+  selectableIndex: number | null;
 }
 
 export interface PromptMentionCanvasEntry {
@@ -227,6 +313,15 @@ export interface PromptMentionCanvasEntry {
   kindLabel: string;
   detail: string;
   blockedReason: string;
+  selectableIndex: number | null;
+}
+
+export interface PromptMentionDesignSheetEntry {
+  key: string;
+  sheet: DesignSheet;
+  detail: string;
+  blockedReason: string;
+  countItems: Array<{ kind: string; compatible: boolean }>;
   selectableIndex: number | null;
 }
 
@@ -240,24 +335,40 @@ export interface MentionCanvasNodeConfig {
   readonly loading?: boolean;
 }
 
+export interface MentionDesignSheetConfig {
+  readonly sheets: readonly DesignSheet[];
+  readonly attachedDesignSheetIDs?: readonly string[];
+  readonly referenceAdmission?: ConfigReferenceAdmission;
+  readonly reservedUploadKinds?: Record<string, number>;
+  readonly modelBlockReason?: string;
+  readonly loading?: boolean;
+}
+
 export interface PromptMentionGroups {
   attached: PromptMentionAttachedEntry[];
   canvasNodes: PromptMentionCanvasEntry[];
+  designSheets: PromptMentionDesignSheetEntry[];
   selectableOptions: PromptMentionOption[];
   hasCanvasContent: boolean;
+  hasDesignSheetContent: boolean;
   canvasLoading: boolean;
+  designSheetLoading: boolean;
 }
 
 export interface BuildPromptMentionGroupsOptions {
   attachedItems: readonly PromptReferenceItem[];
   canvasChoices?: readonly ReferenceAssetChoice[];
+  designSheets?: readonly DesignSheet[];
   query: string;
   currentNodeID?: string;
   referencedNodeIDs?: readonly string[];
+  attachedDesignSheetIDs?: readonly string[];
+  missingDesignSheetFallbackLabels?: Record<string, string>;
   referenceAdmission?: ConfigReferenceAdmission;
   reservedUploadKinds?: Record<string, number>;
   modelBlockReason?: string;
   canvasLoading?: boolean;
+  designSheetLoading?: boolean;
 }
 
 function canvasChoiceDetail(choice: ReferenceAssetChoice): string {
@@ -273,22 +384,38 @@ function canvasChoiceDetail(choice: ReferenceAssetChoice): string {
 export function buildPromptMentionGroups({
   attachedItems,
   canvasChoices = [],
+  designSheets: rawDesignSheets = [],
   query,
   currentNodeID,
   referencedNodeIDs,
+  attachedDesignSheetIDs,
+  missingDesignSheetFallbackLabels,
   referenceAdmission,
   reservedUploadKinds,
   modelBlockReason,
   canvasLoading = false,
+  designSheetLoading = false,
 }: BuildPromptMentionGroupsOptions): PromptMentionGroups {
-  const filteredAttached = filterPromptReferences(attachedItems, query);
+  const filteredAttached = filterPromptReferences(
+    attachedItems,
+    query,
+    missingDesignSheetFallbackLabels,
+  );
   const selectableOptions: PromptMentionOption[] = [];
-  const attached: PromptMentionAttachedEntry[] = filteredAttached.map((item) => {
+  const enabledAttached: PromptMentionAttachedEntry[] = [];
+  const blockedAttached: PromptMentionAttachedEntry[] = [];
+  for (const item of filteredAttached) {
     const key = `attached:${item.slotID}`;
+    const displayName = resolveAttachedMentionDisplayName(item, missingDesignSheetFallbackLabels);
+    if (item.kind === "design_sheet" && !item.valid) {
+      blockedAttached.push({ key, item, displayName, selectableIndex: null });
+      continue;
+    }
     const selectableIndex = selectableOptions.length;
     selectableOptions.push({ source: "attached", key, item });
-    return { key, item, selectableIndex };
-  });
+    enabledAttached.push({ key, item, displayName, selectableIndex });
+  }
+  const attached = [...enabledAttached, ...blockedAttached];
 
   const normalized = query.trim().toLowerCase();
   const referencedSet = new Set(referencedNodeIDs ?? []);
@@ -375,13 +502,91 @@ export function buildPromptMentionGroups({
     };
   });
 
+  const attachedSheetSet = new Set(attachedDesignSheetIDs ?? []);
+  const rankedSheets: Array<{
+    sheet: DesignSheet;
+    detail: string;
+    blockedReason: string;
+    countItems: Array<{ kind: string; compatible: boolean }>;
+    nameMatches: boolean;
+    index: number;
+  }> = [];
+
+  for (let index = 0; index < rawDesignSheets.length; index += 1) {
+    const sheet = rawDesignSheets[index]!;
+    if (!sheet.id || attachedSheetSet.has(sheet.id)) continue;
+    const nameMatches = !normalized || sheet.name.toLowerCase().includes(normalized);
+    const descriptionMatches =
+      normalized !== "" && sheet.description.toLowerCase().includes(normalized);
+    if (!nameMatches && !descriptionMatches) continue;
+    const admission = evaluateDesignSheetAdmission({
+      sheet,
+      admission: referenceAdmission,
+      attachedDesignSheetIDs: attachedSheetSet,
+      reservedKinds: reservedUploadKinds,
+      modelBlockReason,
+    });
+    const countItems = sheet.items.map((item, itemIdx) => ({
+      kind: item.kind,
+      compatible: admission.itemCompatibility[itemIdx] !== false,
+    }));
+    rankedSheets.push({
+      sheet,
+      detail: summarizeTextBody(sheet.description, 60),
+      blockedReason: admission.allowed ? "" : admission.reason,
+      countItems,
+      nameMatches,
+      index,
+    });
+  }
+
+  rankedSheets.sort(
+    (left, right) =>
+      Number(Boolean(left.blockedReason)) - Number(Boolean(right.blockedReason)) ||
+      Number(right.nameMatches) - Number(left.nameMatches) ||
+      left.index - right.index,
+  );
+
+  const designSheets: PromptMentionDesignSheetEntry[] = rankedSheets.map((entry) => {
+    const key = `design_sheet:${entry.sheet.id}`;
+    if (entry.blockedReason) {
+      return {
+        key,
+        sheet: entry.sheet,
+        detail: entry.detail,
+        blockedReason: entry.blockedReason,
+        countItems: entry.countItems,
+        selectableIndex: null,
+      };
+    }
+    const selectableIndex = selectableOptions.length;
+    selectableOptions.push({
+      source: "design_sheet",
+      key,
+      sheet: entry.sheet,
+      detail: entry.detail,
+    });
+    return {
+      key,
+      sheet: entry.sheet,
+      detail: entry.detail,
+      blockedReason: "",
+      countItems: entry.countItems,
+      selectableIndex,
+    };
+  });
+
   const hasCanvasContent = canvasNodes.length > 0 || canvasLoading;
+  const hasDesignSheetContent = designSheets.length > 0 || designSheetLoading;
   return {
     attached,
     canvasNodes,
+    designSheets,
     selectableOptions,
     hasCanvasContent,
+    hasDesignSheetContent,
     canvasLoading,
+    designSheetLoading,
   };
 }
 
@@ -389,17 +594,23 @@ export function buildPromptMentionGroupsForCanvas(
   attachedItems: readonly PromptReferenceItem[],
   query: string,
   canvas?: MentionCanvasNodeConfig,
+  designSheets?: MentionDesignSheetConfig,
+  missingDesignSheetFallbackLabels?: Record<string, string>,
 ): PromptMentionGroups {
   return buildPromptMentionGroups({
     attachedItems,
     canvasChoices: canvas?.choices,
+    designSheets: designSheets?.sheets,
     query,
     currentNodeID: canvas?.currentNodeID,
     referencedNodeIDs: canvas?.referencedNodeIDs,
-    referenceAdmission: canvas?.referenceAdmission,
-    reservedUploadKinds: canvas?.reservedUploadKinds,
-    modelBlockReason: canvas?.modelBlockReason,
+    attachedDesignSheetIDs: designSheets?.attachedDesignSheetIDs,
+    missingDesignSheetFallbackLabels,
+    referenceAdmission: designSheets?.referenceAdmission ?? canvas?.referenceAdmission,
+    reservedUploadKinds: designSheets?.reservedUploadKinds ?? canvas?.reservedUploadKinds,
+    modelBlockReason: designSheets?.modelBlockReason ?? canvas?.modelBlockReason,
     canvasLoading: canvas?.loading,
+    designSheetLoading: designSheets?.loading,
   });
 }
 
@@ -497,6 +708,7 @@ export interface UsePromptReferencesOptions {
 export interface UsePromptReferencesResult {
   promptReferences: PromptReferenceCatalog;
   invalidPromptRefReason: string;
+  missingDesignSheetFallbackLabels: Record<string, string> | undefined;
   highlightedSlotID: string | null;
   setHighlightedSlotID: Dispatch<SetStateAction<string | null>>;
 }
@@ -529,6 +741,10 @@ export function usePromptReferences({
     () => (prompt ? firstInvalidPromptRefReason(prompt, promptReferences.bySlotID) : ""),
     [locale, prompt, promptReferences.bySlotID],
   );
+  const missingDesignSheetFallbackLabels = useMemo(
+    () => collectMissingDesignSheetFallbackLabels(slots, prompt),
+    [prompt, slots],
+  );
 
   useEffect(() => {
     onHighlightReferenceEdge?.(
@@ -545,6 +761,7 @@ export function usePromptReferences({
   return {
     promptReferences,
     invalidPromptRefReason,
+    missingDesignSheetFallbackLabels,
     highlightedSlotID,
     setHighlightedSlotID,
   };

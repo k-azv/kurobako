@@ -114,7 +114,7 @@ func (service *Service) validateConfigLibraryReference(ctx context.Context, reco
 	if !kindCompatible {
 		return platform.NewAppError("reference_kind_role_incompatible", map[string]string{"kind": item.Kind, "role": role})
 	}
-	roleCounts, kindCounts := service.countConfigReferences(ctx, record, config)
+	roleCounts, kindCounts := service.countConfigReferences(ctx, record, config, mode, true)
 	if exceedsConfigRoleMax(role, roleCounts, mode.RoleRules) {
 		return platform.NewAppError("reference_role_limit_exceeded", map[string]string{
 			"max": strconv.Itoa(mode.RoleRules[role].Max), "role": role,
@@ -139,16 +139,25 @@ func (service *Service) validateConfigLibraryReference(ctx context.Context, reco
 	return nil
 }
 
-func (service *Service) countConfigReferences(ctx context.Context, record Node, config storedNodeConfig) (map[string]int, map[string]int) {
-	return countInputsByRoleAndKind(service.configReferenceInputs(ctx, record, config), "reference")
+func (service *Service) countConfigReferences(ctx context.Context, record Node, config storedNodeConfig, mode generation.ModeSpec, modeFound bool) (map[string]int, map[string]int) {
+	inputs, err := service.configReferenceInputs(ctx, record, config, mode, modeFound)
+	if err != nil {
+		return map[string]int{}, map[string]int{}
+	}
+	return countInputsByRoleAndKind(inputs, "reference")
 }
 
-func (service *Service) configReferenceInputs(ctx context.Context, record Node, config storedNodeConfig) []generation.Input {
+func (service *Service) configReferenceInputs(ctx context.Context, record Node, config storedNodeConfig, mode generation.ModeSpec, modeFound bool) ([]generation.Input, error) {
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, record.ProjectID, config.References)
+	if err != nil {
+		return nil, err
+	}
 	inputs := make([]generation.Input, 0, len(config.References)+len(record.NodeReferences))
 	linked := make(map[string]NodeReference, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {
 		linked[reference.SourceNodeID] = reference
 	}
+	extras := evaluationDesignSheetExtras{}
 	for _, slot := range config.References {
 		switch slot.Kind {
 		case "node_reference":
@@ -164,6 +173,9 @@ func (service *Service) configReferenceInputs(ctx context.Context, record Node, 
 				continue
 			}
 			inputs = append(inputs, generation.Input{Kind: assetRecord.Kind, Role: slot.Role})
+		case "design_sheet":
+			proj := projectDesignSheetSlot(slot, designSheetPtr(designSheets, slot.DesignSheetID), mode, modeFound)
+			appendDesignSheetEvalContribution(slot.ID, proj, &inputs, &extras)
 		}
 	}
 	for _, reference := range record.NodeReferences {
@@ -172,5 +184,5 @@ func (service *Service) configReferenceInputs(ctx context.Context, record Node, 
 		}
 		inputs = append(inputs, generation.Input{Kind: reference.SourceType, Role: "reference"})
 	}
-	return inputs
+	return inputs, nil
 }

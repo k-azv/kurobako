@@ -573,4 +573,181 @@ describe("promptReferences model", () => {
     });
     expect(loading.hasCanvasContent).toBe(true);
   });
+
+  test("disambiguates duplicate design sheets without middle dots or text ordinals and skips invalid attached sheets", () => {
+    const mode = makeOmniMode();
+    const sources: Record<string, Node> = {
+      "node-txt": makeNode({
+        id: "node-txt",
+        type: "text",
+        name: "林夏",
+        current_asset_id: "asset-txt",
+        text_body: "角色台词",
+      }),
+    };
+    const makeSheetSlot = (id: string, sheetID: string, scope: string, name: string, missing = false): ReferenceSlot => ({
+      id,
+      kind: "design_sheet",
+      source_node_id: "",
+      asset_id: "",
+      design_sheet_id: sheetID,
+      role: "reference",
+      design_sheet: {
+        id: sheetID,
+        scope,
+        name,
+        description: "",
+        missing,
+        items: [],
+      },
+    });
+    const slots: ReferenceSlot[] = [
+      makeSheetSlot("slot-ds-proj-1", "ds-p1", "project", "林夏"),
+      makeSheetSlot("slot-ds-glob", "ds-g1", "global", "林夏"),
+      makeSheetSlot("slot-ds-proj-2", "ds-p2", "project", "林夏"),
+      makeSheetSlot("slot-ds-invalid", "ds-bad", "project", "失效卡", true),
+      { ...nodeReferenceSlot("node-txt", "asset-txt", "reference"), id: "slot-txt" },
+    ];
+    const refs = buildPromptReferences(slots, {
+      sources,
+      slotKind: (slot) => (slot.kind === "design_sheet" ? "design_sheet" : slotKindFrom(sources)(slot)),
+      mode,
+      promptSlotIssues: {
+        "slot-ds-invalid": {
+          severity: "error",
+          code: "prompt_ref_invalid",
+          field: "prompt",
+          params: { reason: "missing_design_sheet" },
+        },
+      },
+    });
+
+    const proj1 = refs.bySlotID.get("slot-ds-proj-1")!;
+    const glob = refs.bySlotID.get("slot-ds-glob")!;
+    const proj2 = refs.bySlotID.get("slot-ds-proj-2")!;
+    const txt = refs.bySlotID.get("slot-txt")!;
+
+    expect(glob.disambiguationDetail).toBe("全局资源库");
+    expect(proj1.disambiguationDetail).toBe("项目资源库 1");
+    expect(proj2.disambiguationDetail).toBe("项目资源库 3");
+    expect(txt.positionLabel).toBe("文本 1");
+    for (const item of [proj1, glob, proj2]) {
+      expect(item.disambiguationDetail).not.toContain("·");
+      expect(item.disambiguationDetail).not.toContain("文本");
+    }
+
+    const groups = buildPromptMentionGroups({ attachedItems: refs.items, query: "" });
+    expect(groups.attached.map((entry) => entry.item.slotID)).toEqual([
+      "slot-ds-proj-1",
+      "slot-ds-glob",
+      "slot-ds-proj-2",
+      "slot-txt",
+      "slot-ds-invalid",
+    ]);
+    const invalidEntry = groups.attached.at(-1);
+    expect(invalidEntry?.item.slotID).toBe("slot-ds-invalid");
+    expect(invalidEntry?.displayName).toBe("失效卡");
+    expect(invalidEntry?.selectableIndex).toBeNull();
+    expect(
+      groups.selectableOptions.some(
+        (option) => option.source === "attached" && option.item.slotID === "slot-ds-invalid",
+      ),
+    ).toBe(false);
+    expect(groups.selectableOptions).toHaveLength(4);
+  });
+
+  test("falls back missing blank-name design sheets to prompt fallback_label or localized default in mention groups without affecting inline pill resolution", () => {
+    const mode = makeOmniMode();
+    const makeMissingSheetSlot = (id: string, sheetID: string): ReferenceSlot => ({
+      id,
+      kind: "design_sheet",
+      source_node_id: "",
+      asset_id: "",
+      design_sheet_id: sheetID,
+      role: "reference",
+      design_sheet: {
+        id: sheetID,
+        scope: "project",
+        name: "",
+        description: "",
+        missing: true,
+        items: [],
+      },
+    });
+    const slots: ReferenceSlot[] = [
+      makeMissingSheetSlot("slot-ds-missing-named", "ds-gone-1"),
+      makeMissingSheetSlot("slot-ds-missing-unnamed", "ds-gone-2"),
+      {
+        ...independentReferenceSlot(
+          "asset-ok",
+          "reference",
+          makeMediaPreview({ media_url: "/ok.png", mime_type: "image/png", name: "主角图.png" }),
+        ),
+        id: "slot-ok",
+      },
+    ];
+    const refs = buildPromptReferences(slots, {
+      sources: {},
+      slotKind: (slot) => (slot.kind === "design_sheet" ? "design_sheet" : "image"),
+      mode,
+    });
+    const missingDesignSheetFallbackLabels = {
+      "slot-ds-missing-named": "林夏旧设定",
+    };
+
+    // 行内胶囊解析仍保持既有回退优先级，不受 @ 菜单本地化兜底影响
+    expect(refs.bySlotID.get("slot-ds-missing-named")?.displayName).toBe("");
+    expect(refs.bySlotID.get("slot-ds-missing-unnamed")?.displayName).toBe("");
+    expect(
+      resolvePromptRefState(
+        { slot_id: "slot-ds-missing-named", fallback_label: "林夏旧设定" },
+        refs.bySlotID,
+      ).label,
+    ).toBe("林夏旧设定");
+    expect(
+      resolvePromptRefState(
+        { slot_id: "slot-ds-missing-unnamed", fallback_label: "" },
+        refs.bySlotID,
+      ).label,
+    ).toBe("参考");
+
+    const groups = buildPromptMentionGroups({
+      attachedItems: refs.items,
+      query: "",
+      missingDesignSheetFallbackLabels,
+    });
+    expect(groups.attached.map((entry) => entry.item.slotID)).toEqual([
+      "slot-ok",
+      "slot-ds-missing-named",
+      "slot-ds-missing-unnamed",
+    ]);
+    expect(groups.attached.map((entry) => entry.displayName)).toEqual([
+      "主角图",
+      "林夏旧设定",
+      "设定卡",
+    ]);
+    expect(groups.attached[0]?.selectableIndex).toBe(0);
+    expect(groups.attached[1]?.selectableIndex).toBeNull();
+    expect(groups.attached[2]?.selectableIndex).toBeNull();
+
+    const matchedByFallback = buildPromptMentionGroups({
+      attachedItems: refs.items,
+      query: "林夏旧设定",
+      missingDesignSheetFallbackLabels,
+    });
+    expect(matchedByFallback.attached.map((entry) => entry.item.slotID)).toEqual([
+      "slot-ds-missing-named",
+    ]);
+    expect(matchedByFallback.attached[0]?.displayName).toBe("林夏旧设定");
+
+    const matchedByDefault = buildPromptMentionGroups({
+      attachedItems: refs.items,
+      query: "设定卡",
+      missingDesignSheetFallbackLabels,
+    });
+    expect(matchedByDefault.attached.map((entry) => entry.item.slotID)).toEqual([
+      "slot-ds-missing-named",
+      "slot-ds-missing-unnamed",
+    ]);
+  });
 });

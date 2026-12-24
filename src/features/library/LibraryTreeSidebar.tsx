@@ -57,7 +57,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { AssetItem, Folder, SavedPrompt } from "@/api/client";
+import type { AssetItem, DesignSheet, Folder, SavedPrompt } from "@/api/client";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
@@ -88,6 +88,7 @@ export type LibraryTreeSidebarProps = {
   folders: Folder[];
   items: AssetItem[];
   prompts: SavedPrompt[];
+  designSheets?: DesignSheet[];
   directCountMap?: ReadonlyMap<string, number>;
   folderFilter: FolderFilter;
   dropTargetFolderID: string | null;
@@ -414,15 +415,23 @@ function LibraryTreeRow({
 
 export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement {
   const { messages, locale } = useLocale();
-  const { scope, folders, items, prompts, folderFilter, dropTargetFolderID, onSelectFolder } =
-    props;
+  const {
+    scope,
+    folders,
+    items,
+    prompts,
+    designSheets = [],
+    folderFilter,
+    dropTargetFolderID,
+    onSelectFolder,
+  } = props;
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const seenFolderIDsRef = useRef<Set<string>>(new Set());
   const prevFilterRef = useRef<FolderFilter | null>(null);
   const childrenMap = useMemo(() => buildFolderChildrenMap(folders), [folders, locale]);
   const fallbackDirectCountMap = useMemo(
-    () => (props.directCountMap ? null : buildDirectFolderCountMap(items, prompts)),
-    [items, prompts, props.directCountMap],
+    () => (props.directCountMap ? null : buildDirectFolderCountMap(items, prompts, designSheets)),
+    [designSheets, items, prompts, props.directCountMap],
   );
   const directCountMap = props.directCountMap ?? fallbackDirectCountMap!;
 
@@ -513,7 +522,7 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
           onClick={() => onSelectFolder("all")}
           icon={<Library size={14} className="flex-none" />}
           label={messages.libraryAllItems()}
-          count={items.length + prompts.length}
+          count={items.length + prompts.length + designSheets.length}
           countClassName={cn(
             "flex-none font-mono text-[11px] tabular-nums",
             allActive ? "text-ink-secondary" : "text-ink-muted",

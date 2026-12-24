@@ -47,7 +47,7 @@ func TestFreshSchemaBusinessTables(t *testing.T) {
 		"asset_derivation_inputs": true, "asset_derivations": true,
 		"asset_metadata": true, "asset_metadata_inputs": true, "blobs": true, "canvas_groups": true, "canvas_nodes": true,
 		"generation_tasks": true, "generation_task_candidates": true, "generation_task_inputs": true, "generation_versions": true,
-		"library_asset_items": true, "library_folders": true, "node_config": true, "node_config_assets": true,
+		"library_asset_items": true, "library_design_sheet_items": true, "library_design_sheets": true, "library_folders": true, "node_config": true, "node_config_assets": true,
 		"node_references": true, "nodes": true, "project_assets": true, "projects": true,
 		"saved_prompt_attachments": true, "saved_prompts": true,
 	}

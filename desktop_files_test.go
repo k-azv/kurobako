@@ -1,10 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -217,5 +226,146 @@ func TestCanvasClipboardTokenCustomMIMEAndOverwrite(t *testing.T) {
 	}
 	if tok, err := files.ReadCanvasClipboardToken(ctx); err != nil || tok != "" {
 		t.Fatalf("overwritten ReadCanvasClipboardToken = (%q, %v), want (\"\", nil)", tok, err)
+	}
+}
+
+func decodeDataURLImage(t *testing.T, dataURL, wantPrefix string) image.Config {
+	t.Helper()
+	if !strings.HasPrefix(dataURL, wantPrefix) {
+		t.Fatalf("thumbnail URL prefix = %q, want %q", dataURL[:min(len(dataURL), 40)], wantPrefix)
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(dataURL, wantPrefix))
+	if err != nil {
+		t.Fatalf("decode base64 thumbnail: %v", err)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("decode thumbnail image config: %v", err)
+	}
+	return cfg
+}
+
+func TestBuildChosenLocalMediaThumbnails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	// 大尺寸不透明 PNG 等比缩放到最长边 320px 并编码为轻量 JPEG Data URL
+	opaquePath := filepath.Join(dir, "opaque.png")
+	opaqueImg := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	for y := range 400 {
+		for x := range 640 {
+			opaqueImg.SetRGBA(x, y, color.RGBA{R: 48, G: 120, B: 200, A: 255})
+		}
+	}
+	var opaqueBuf bytes.Buffer
+	if err := png.Encode(&opaqueBuf, opaqueImg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(opaquePath, opaqueBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opaque := buildChosenLocalMedia(ctx, opaquePath)
+	if opaque.Kind != "image" || opaque.MIMEType != "image/png" || opaque.Name != "opaque.png" {
+		t.Fatalf("opaque metadata = %+v", opaque)
+	}
+	opaqueCfg := decodeDataURLImage(t, opaque.ThumbnailURL, "data:image/jpeg;base64,")
+	if opaqueCfg.Width != 320 || opaqueCfg.Height != 200 {
+		t.Fatalf("opaque thumbnail size = %dx%d, want 320x200", opaqueCfg.Width, opaqueCfg.Height)
+	}
+
+	// 带透明通道 PNG 保留 PNG Data URL 并等比缩放到 320px
+	alphaPath := filepath.Join(dir, "alpha.png")
+	alphaImg := image.NewNRGBA(image.Rect(0, 0, 400, 640))
+	alphaImg.SetNRGBA(10, 10, color.NRGBA{R: 255, G: 0, B: 0, A: 128})
+	var alphaBuf bytes.Buffer
+	if err := png.Encode(&alphaBuf, alphaImg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(alphaPath, alphaBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alpha := buildChosenLocalMedia(ctx, alphaPath)
+	alphaCfg := decodeDataURLImage(t, alpha.ThumbnailURL, "data:image/png;base64,")
+	if alphaCfg.Width != 200 || alphaCfg.Height != 320 {
+		t.Fatalf("alpha thumbnail size = %dx%d, want 200x320", alphaCfg.Width, alphaCfg.Height)
+	}
+
+	// 小尺寸 GIF 不放大，仍生成可用 Data URL
+	gifPath := filepath.Join(dir, "small.gif")
+	pal := image.NewPaletted(image.Rect(0, 0, 80, 40), color.Palette{color.RGBA{R: 90, G: 180, B: 120, A: 255}})
+	var gifBuf bytes.Buffer
+	if err := gif.Encode(&gifBuf, pal, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(gifPath, gifBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	smallGif := buildChosenLocalMedia(ctx, gifPath)
+	if smallGif.Kind != "image" || smallGif.MIMEType != "image/gif" {
+		t.Fatalf("gif metadata = %+v", smallGif)
+	}
+	gifCfg := decodeDataURLImage(t, smallGif.ThumbnailURL, "data:image/jpeg;base64,")
+	if gifCfg.Width != 80 || gifCfg.Height != 40 {
+		t.Fatalf("small gif thumbnail size = %dx%d, want 80x40", gifCfg.Width, gifCfg.Height)
+	}
+
+	// 大尺寸 JPEG 同样缩放至 320px
+	jpgPath := filepath.Join(dir, "photo.jpg")
+	var jpgBuf bytes.Buffer
+	if err := jpeg.Encode(&jpgBuf, opaqueImg, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jpgPath, jpgBuf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	jpg := buildChosenLocalMedia(ctx, jpgPath)
+	jpgCfg := decodeDataURLImage(t, jpg.ThumbnailURL, "data:image/jpeg;base64,")
+	if jpgCfg.Width != 320 || jpgCfg.Height != 200 {
+		t.Fatalf("jpeg thumbnail size = %dx%d, want 320x200", jpgCfg.Width, jpgCfg.Height)
+	}
+
+	// 音频不生成缩略图
+	wavPath := filepath.Join(dir, "voice.wav")
+	if err := os.WriteFile(wavPath, []byte("RIFF"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	audio := buildChosenLocalMedia(ctx, wavPath)
+	if audio.Kind != "audio" || audio.MIMEType != "audio/wav" || audio.ThumbnailURL != "" {
+		t.Fatalf("audio result = %+v, want kind=audio mime=audio/wav empty thumbnail", audio)
+	}
+
+	// 损坏图片静默降级为无缩略图而不丢弃路径元数据
+	corruptPath := filepath.Join(dir, "broken.png")
+	if err := os.WriteFile(corruptPath, []byte("not an image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := buildChosenLocalMedia(ctx, corruptPath)
+	if corrupt.Path != corruptPath || corrupt.Kind != "image" || corrupt.ThumbnailURL != "" {
+		t.Fatalf("corrupt image result = %+v", corrupt)
+	}
+
+	// 视频通过 FFmpeg 内存管道提取首帧缩略图且源目录无临时文件残留
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		videoDir := t.TempDir()
+		videoPath := filepath.Join(videoDir, "clip.mp4")
+		if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=640x360:rate=10", "-t", "0.2", "-c:v", "mpeg4", videoPath).CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg sample mp4: %v: %s", err, out)
+		}
+		video := buildChosenLocalMedia(ctx, videoPath)
+		if video.Kind != "video" || video.MIMEType != "video/mp4" {
+			t.Fatalf("video metadata = %+v", video)
+		}
+		videoCfg := decodeDataURLImage(t, video.ThumbnailURL, "data:image/jpeg;base64,")
+		if max(videoCfg.Width, videoCfg.Height) > designSheetPreviewMaxEdge || videoCfg.Width != 320 || videoCfg.Height != 180 {
+			t.Fatalf("video thumbnail size = %dx%d, want 320x180", videoCfg.Width, videoCfg.Height)
+		}
+		entries, err := os.ReadDir(videoDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "clip.mp4" {
+			t.Fatalf("unexpected leftover files in video dir: %v", entries)
+		}
 	}
 }

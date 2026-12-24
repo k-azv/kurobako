@@ -910,6 +910,60 @@ export interface Messages {
    */
   errLibraryAssetMissingBlob(): string;
   /**
+   * Error when a design sheet does not exist or has been deleted.
+   *
+   * `Design sheet not found or deleted`
+   */
+  errDesignSheetNotFound(): string;
+  /**
+   * Error when saving a design sheet with neither media references nor a description.
+   *
+   * `Add at least one media item or enter a description`
+   */
+  errDesignSheetEmpty(): string;
+  /**
+   * Error when a design sheet exceeds the maximum of 16 media items.
+   *
+   * `A design sheet supports up to 16 media items`
+   */
+  errDesignSheetLimitExceeded(): string;
+  /**
+   * Error when a design sheet item has missing or ambiguous source fields.
+   *
+   * `Invalid design sheet media item`
+   */
+  errInvalidDesignSheetItem(): string;
+  /**
+   * Error when attempting to attach the same design sheet more than once to a node.
+   *
+   * `This design sheet is already attached`
+   */
+  errDesignSheetAlreadyReferenced(): string;
+  /**
+   * Error when a design sheet reference slot contains malformed fields.
+   *
+   * `Invalid design sheet reference`
+   */
+  errDesignSheetInvalid(): string;
+  /**
+   * Validation error when a node references a deleted or unauthorized design sheet.
+   *
+   * `Referenced design sheet no longer exists; remove or replace it`
+   */
+  errDesignSheetMissing(): string;
+  /**
+   * Validation or attachment error when the current input mode rejects design sheets.
+   *
+   * `Design sheets cannot be used in this input mode`
+   */
+  errDesignSheetUnavailableInMode(): string;
+  /**
+   * Validation or attachment error when a design sheet yields no usable media or prompt description in the current input mode.
+   *
+   * `This design sheet has no compatible media or usable description for the current input mode`
+   */
+  errDesignSheetNoCompatibleInputs(): string;
+  /**
    * Error when the asset service is unavailable.
    *
    * `Asset service is temporarily unavailable. Please try again later`
@@ -2673,6 +2727,12 @@ export interface Messages {
    * `Referenced input is unavailable in this input mode; remove or reselect it`
    */
   validationPromptRefUnavailableInMode(): string;
+  /**
+   * Prompt reference validation and slot diagnostic error when the bound design sheet no longer exists or is unauthorized.
+   *
+   * `Referenced design sheet was deleted or is unavailable; remove or replace it`
+   */
+  validationPromptRefMissingDesignSheet(): string;
   /**
    * Fallback prompt reference validation error when no specific reason code is provided.
    *
@@ -5874,7 +5934,7 @@ export interface Messages {
   /**
    * Accessible listbox label for the @ mention candidate menu in the prompt editor.
    *
-   * `Insert reference or link canvas node`
+   * `Insert reference, link canvas node, or attach design sheet`
    */
   panelMentionMenuAriaLabel(): string;
   /**
@@ -5890,21 +5950,33 @@ export interface Messages {
    */
   panelMentionGroupCanvasNodes(): string;
   /**
+   * Group heading inside the @ mention menu for unattached design sheets that can be mounted and inserted.
+   *
+   * `Design sheets`
+   */
+  panelMentionGroupDesignSheets(): string;
+  /**
    * Compact loading status inside the @ mention menu while fetching unlinked canvas nodes.
    *
    * `Loading canvas nodes...`
    */
   panelMentionCanvasLoading(): string;
   /**
-   * Empty state inside the @ mention menu when the filter query matches no attached references or canvas nodes.
+   * Compact loading status inside the @ mention menu while fetching design sheets.
    *
-   * `No matching references or canvas nodes`
+   * `Loading design sheets...`
+   */
+  panelMentionDesignSheetsLoading(): string;
+  /**
+   * Empty state inside the @ mention menu when the filter query matches no attached references, canvas nodes, or design sheets.
+   *
+   * `No matching references, canvas nodes, or design sheets`
    */
   panelMentionNoMatches(): string;
   /**
-   * Empty state inside the @ mention menu when no attached references or linkable canvas nodes are available.
+   * Empty state inside the @ mention menu when no attached references, linkable canvas nodes, or design sheets are available.
    *
-   * `No references or canvas nodes available yet`
+   * `No references, canvas nodes, or design sheets available yet`
    */
   panelMentionEmpty(): string;
   /**
@@ -6232,6 +6304,12 @@ export interface Messages {
    */
   libraryFilterPrompts(): string;
   /**
+   * Filter tab label showing only design sheets in the Library browser.
+   *
+   * `Design Sheets`
+   */
+  libraryFilterDesignSheets(): string;
+  /**
    * Compact item count label shown in Library headers, folder cards, and the empty folder creation placeholder.
    *
    * `{count, plural, one {# item} other {# items}}`
@@ -6279,6 +6357,234 @@ export interface Messages {
    * `No asset items in this folder`
    */
   libraryEmptyAssets(): string;
+  /**
+   * Empty state heading when the Design Sheets filter is active and no design sheets exist in the current folder.
+   *
+   * `No design sheets in this folder`
+   */
+  libraryEmptyDesignSheets(): string;
+  /**
+   * Empty state heading when a design sheet keyword search matches no entries in the current folder.
+   *
+   * `No matching design sheets`
+   */
+  libraryEmptyDesignSheetsSearch(): string;
+  /**
+   * Placeholder text for the keyword search input in the Library Design Sheets view.
+   *
+   * `Search design sheets`
+   */
+  libraryDesignSheetSearchPlaceholder(): string;
+  /**
+   * Accessible label for the keyword search input in the Library Design Sheets view.
+   *
+   * `Search design sheets`
+   */
+  libraryDesignSheetSearchAriaLabel(): string;
+  /**
+   * Accessible label for the clear button inside the Library Design Sheets search input.
+   *
+   * `Clear search`
+   */
+  libraryDesignSheetSearchClearAriaLabel(): string;
+  /**
+   * Button and context menu label to create a new design sheet in the Library.
+   *
+   * `New Design Sheet`
+   */
+  libraryActionNewDesignSheet(): string;
+  /**
+   * Context menu label to edit a design sheet.
+   *
+   * `Edit`
+   */
+  libraryActionEdit(): string;
+  /**
+   * Accessible label for a design sheet card.
+   *
+   * `Design sheet {name}`
+   */
+  libraryDesignSheetCardAriaLabel(name: string): string;
+  /**
+   * Accessible label for the action menu button on a design sheet card.
+   *
+   * `Design sheet actions for {name}`
+   */
+  libraryDesignSheetActionsAriaLabel(name: string): string;
+  /**
+   * Accessible label for the inline rename input on a design sheet card.
+   *
+   * `Rename design sheet {name}`
+   */
+  libraryRenameDesignSheetAriaLabel(name: string): string;
+  /**
+   * Screen-reader label for image count in a design sheet.
+   *
+   * `{count, plural, one {# image} other {# images}}`
+   */
+  libraryDesignSheetMediaCountImages(count: number): string;
+  /**
+   * Screen-reader label for video count in a design sheet.
+   *
+   * `{count, plural, one {# video} other {# videos}}`
+   */
+  libraryDesignSheetMediaCountVideos(count: number): string;
+  /**
+   * Screen-reader label for audio count in a design sheet.
+   *
+   * `{count, plural, one {# audio} other {# audio}}`
+   */
+  libraryDesignSheetMediaCountAudios(count: number): string;
+  /**
+   * Heading for creating a design sheet.
+   *
+   * `New Design Sheet`
+   */
+  libraryDesignSheetCreateTitle(): string;
+  /**
+   * Heading for editing an existing design sheet.
+   *
+   * `Edit Design Sheet`
+   */
+  libraryDesignSheetEditTitle(): string;
+  /**
+   * Accessible label for returning from the inline design sheet editor to the library browser.
+   *
+   * `Back to library`
+   */
+  libraryDesignSheetBackAriaLabel(): string;
+  /**
+   * Accessible label for closing the standalone design sheet editor dialog.
+   *
+   * `Close design sheet editor`
+   */
+  libraryDesignSheetCloseAriaLabel(): string;
+  /**
+   * Description in the standalone dialog for saving a design sheet.
+   *
+   * `Bundle reusable references and a description for canvas nodes`
+   */
+  libraryDesignSheetSaveDialogDescription(): string;
+  /**
+   * Placeholder text for the design sheet name input.
+   *
+   * `Character, scene, or prop name`
+   */
+  libraryDesignSheetNamePlaceholder(): string;
+  /**
+   * Field label for the design sheet description textarea.
+   *
+   * `Description`
+   */
+  libraryDesignSheetFieldDescription(): string;
+  /**
+   * Placeholder text for the design sheet description textarea.
+   *
+   * `Appearance, outfit, lighting, or material details`
+   */
+  libraryDesignSheetDescriptionPlaceholder(): string;
+  /**
+   * Field label for the design sheet reference media list.
+   *
+   * `References`
+   */
+  libraryDesignSheetFieldMedia(): string;
+  /**
+   * Empty state hint when no media items have been added to a design sheet yet.
+   *
+   * `Add images, videos, or audio from this project, the library, or local files`
+   */
+  libraryDesignSheetEmptyMediaHint(): string;
+  /**
+   * Button label to add media from project assets into a design sheet.
+   *
+   * `Project Assets`
+   */
+  libraryDesignSheetAddFromProject(): string;
+  /**
+   * Button label to add media from library media items into a design sheet.
+   *
+   * `Library`
+   */
+  libraryDesignSheetAddFromLibrary(): string;
+  /**
+   * Button label to import a local media file into a design sheet.
+   *
+   * `Local File`
+   */
+  libraryDesignSheetAddFromFile(): string;
+  /**
+   * Loading text inside the inline media source picker of the design sheet editor.
+   *
+   * `Loading media...`
+   */
+  libraryDesignSheetPickerLoading(): string;
+  /**
+   * Empty state text inside the inline media source picker of the design sheet editor.
+   *
+   * `No available media items`
+   */
+  libraryDesignSheetPickerEmpty(): string;
+  /**
+   * Accessible label for closing the inline media source picker.
+   *
+   * `Close media picker`
+   */
+  libraryDesignSheetPickerCloseAriaLabel(): string;
+  /**
+   * Placeholder text for the search input inside the inline media source picker.
+   *
+   * `Search media...`
+   */
+  libraryDesignSheetPickerSearchPlaceholder(): string;
+  /**
+   * Accessible label for removing a media item from the design sheet editor.
+   *
+   * `Remove {name}`
+   */
+  libraryDesignSheetRemoveItemAriaLabel(name: string): string;
+  /**
+   * Accessible label for the drag handle reordering a media item in the design sheet editor.
+   *
+   * `Reorder {name}`
+   */
+  libraryDesignSheetMoveItemAriaLabel(name: string): string;
+  /**
+   * Fallback label when a design sheet media item has an empty name.
+   *
+   * `Media item`
+   */
+  libraryDesignSheetItemFallbackName(): string;
+  /**
+   * Validation hint when saving a design sheet without a name.
+   *
+   * `Enter a name`
+   */
+  libraryDesignSheetValidationNameRequired(): string;
+  /**
+   * Validation hint when saving a design sheet with neither media items nor a description.
+   *
+   * `Add at least one media item or enter a description`
+   */
+  libraryDesignSheetValidationEmpty(): string;
+  /**
+   * Validation hint when adding more than 16 media items to a design sheet.
+   *
+   * `Up to 16 media items allowed`
+   */
+  libraryDesignSheetValidationLimit(): string;
+  /**
+   * Primary submit button label when creating a new design sheet.
+   *
+   * `Create`
+   */
+  libraryDesignSheetSaveCreate(): string;
+  /**
+   * Primary submit button label when saving edits to an existing design sheet.
+   *
+   * `Save`
+   */
+  libraryDesignSheetSaveEdit(): string;
   /**
    * Helper hint below the Library browser empty state heading.
    *
@@ -8800,6 +9106,126 @@ export interface Messages {
    */
   canvasMenuDeleteGroup(): string;
   /**
+   * Kind label for a design sheet reference entry.
+   *
+   * `Design Sheet`
+   */
+  catalogKindDesignSheet(): string;
+  /**
+   * Fallback display name when a referenced design sheet has no resolved name.
+   *
+   * `Design Sheet`
+   */
+  panelDesignSheetFallbackName(): string;
+  /**
+   * Source type label for a design sheet reference slot.
+   *
+   * `Design Sheet`
+   */
+  panelRefSourceDesignSheet(): string;
+  /**
+   * Accessible label for an aggregate design sheet slot in the generation panel.
+   *
+   * `Design sheet {name}`
+   */
+  panelDesignSheetSlotAriaLabel(name: string): string;
+  /**
+   * Error shown in the aggregate Design Sheet slot preview popover when the current input mode does not accept Design Sheet references.
+   *
+   * `Design Sheet references are not supported in the current input mode. Switch modes or remove it.`
+   */
+  panelDesignSheetSlotUnavailableInMode(): string;
+  /**
+   * Error shown in the aggregate Design Sheet slot preview popover when none of its media items or description can be used in the current input mode.
+   *
+   * `This Design Sheet has no compatible inputs for the current input mode. Edit or remove it.`
+   */
+  panelDesignSheetSlotNoCompatibleInputs(): string;
+  /**
+   * Error shown in the aggregate Design Sheet slot preview popover when its compatible items exceed the remaining reference quota.
+   *
+   * `Compatible items in this Design Sheet exceed the reference quota for the current input mode. Switch modes or remove some references.`
+   */
+  panelDesignSheetSlotQuotaExceeded(): string;
+  /**
+   * Accessible label for removing an aggregate design sheet slot from the generation panel.
+   *
+   * `Remove {name}`
+   */
+  panelRemoveDesignSheetAriaLabel(name: string): string;
+  /**
+   * Accessible label and tooltip for saving current reference media items as a design sheet.
+   *
+   * `Save as Design Sheet`
+   */
+  panelSaveAsDesignSheetAriaLabel(): string;
+  /**
+   * Source tab label in the reference picker for attaching library design sheets.
+   *
+   * `Design Sheets`
+   */
+  pickerSourceDesignSheet(): string;
+  /**
+   * Empty state heading when no design sheets exist in the reference picker.
+   *
+   * `No design sheets yet`
+   */
+  pickerEmptyDesignSheets(): string;
+  /**
+   * Loading state heading while fetching design sheets in the reference picker.
+   *
+   * `Loading design sheets`
+   */
+  pickerLoadingDesignSheets(): string;
+  /**
+   * Accessible label for the scope filter buttons in the design sheet tab of the reference picker.
+   *
+   * `Design sheet scope`
+   */
+  pickerDesignSheetScopeAriaLabel(): string;
+  /**
+   * Context menu label to attach a design sheet reference to the currently selected canvas node.
+   *
+   * `Attach to Selected Node`
+   */
+  libraryActionAttachToSelected(): string;
+  /**
+   * Notice shown when a design sheet card is dropped onto blank canvas space.
+   *
+   * `Drop a design sheet onto an existing node to attach it`
+   */
+  canvasDesignSheetDropRequiresNode(): string;
+  /**
+   * Multi-selection context menu label to collect selected media nodes into a new design sheet.
+   *
+   * `Save as Design Sheet`
+   */
+  canvasMenuSaveAsDesignSheet(): string;
+  /**
+   * Canvas notice shown after creating a design sheet without a specific destination label.
+   *
+   * `Saved design sheet {name}`
+   */
+  workspaceSavedDesignSheetToLibrary(name: string): string;
+  /**
+   * Canvas notice shown after creating a design sheet in a library destination.
+   *
+   * `Saved design sheet {name} to {destination}`
+   */
+  workspaceSavedDesignSheetToDestination(name: string, destination: string): string;
+  /**
+   * Short reason badge shown in the config overwrite dialog for a replaced design sheet that no longer exists.
+   *
+   * `Deleted`
+   */
+  sharedConfigSkipMissingDesignSheet(): string;
+  /**
+   * Fallback name shown in the config overwrite dialog when a replaced design sheet has no name.
+   *
+   * `Deleted design sheet`
+   */
+  sharedConfigUnnamedDesignSheet(): string;
+  /**
    * Tooltip and accessible label for toggling the comparison grid view inside the media viewer.
    *
    * `Grid View`
@@ -8996,6 +9422,15 @@ const catalog = createCatalog<Messages>({
     "errLibraryNonMediaItem": [],
     "errLibraryNonTextItem": [],
     "errLibraryAssetMissingBlob": [],
+    "errDesignSheetNotFound": [],
+    "errDesignSheetEmpty": [],
+    "errDesignSheetLimitExceeded": [],
+    "errInvalidDesignSheetItem": [],
+    "errDesignSheetAlreadyReferenced": [],
+    "errDesignSheetInvalid": [],
+    "errDesignSheetMissing": [],
+    "errDesignSheetUnavailableInMode": [],
+    "errDesignSheetNoCompatibleInputs": [],
     "errAssetServiceUnavailable": [],
     "errProviderNameConflict": [],
     "errProviderNotFound": [],
@@ -9290,6 +9725,7 @@ const catalog = createCatalog<Messages>({
     "validationPromptRefMissingSlot": [],
     "validationPromptRefDisconnected": [],
     "validationPromptRefUnavailableInMode": [],
+    "validationPromptRefMissingDesignSheet": [],
     "validationPromptRefInvalidFallback": [],
     "validationNodeConfigNotLoaded": [],
     "validationAdmissionTextNotAccepted": [],
@@ -9826,7 +10262,9 @@ const catalog = createCatalog<Messages>({
     "panelMentionMenuAriaLabel": [],
     "panelMentionGroupAttached": [],
     "panelMentionGroupCanvasNodes": [],
+    "panelMentionGroupDesignSheets": [],
     "panelMentionCanvasLoading": [],
+    "panelMentionDesignSheetsLoading": [],
     "panelMentionNoMatches": [],
     "panelMentionEmpty": [],
     "panelPromptPlaceholder": [],
@@ -9883,6 +10321,7 @@ const catalog = createCatalog<Messages>({
     "libraryFilterAll": [],
     "libraryFilterAssets": [],
     "libraryFilterPrompts": [],
+    "libraryFilterDesignSheets": [],
     "libraryItemCount": ["count"],
     "libraryLoading": [],
     "libraryLoadingProjectAssets": [],
@@ -9891,6 +10330,44 @@ const catalog = createCatalog<Messages>({
     "libraryEmptyFolder": [],
     "libraryEmptyPrompts": [],
     "libraryEmptyAssets": [],
+    "libraryEmptyDesignSheets": [],
+    "libraryEmptyDesignSheetsSearch": [],
+    "libraryDesignSheetSearchPlaceholder": [],
+    "libraryDesignSheetSearchAriaLabel": [],
+    "libraryDesignSheetSearchClearAriaLabel": [],
+    "libraryActionNewDesignSheet": [],
+    "libraryActionEdit": [],
+    "libraryDesignSheetCardAriaLabel": ["name"],
+    "libraryDesignSheetActionsAriaLabel": ["name"],
+    "libraryRenameDesignSheetAriaLabel": ["name"],
+    "libraryDesignSheetMediaCountImages": ["count"],
+    "libraryDesignSheetMediaCountVideos": ["count"],
+    "libraryDesignSheetMediaCountAudios": ["count"],
+    "libraryDesignSheetCreateTitle": [],
+    "libraryDesignSheetEditTitle": [],
+    "libraryDesignSheetBackAriaLabel": [],
+    "libraryDesignSheetCloseAriaLabel": [],
+    "libraryDesignSheetSaveDialogDescription": [],
+    "libraryDesignSheetNamePlaceholder": [],
+    "libraryDesignSheetFieldDescription": [],
+    "libraryDesignSheetDescriptionPlaceholder": [],
+    "libraryDesignSheetFieldMedia": [],
+    "libraryDesignSheetEmptyMediaHint": [],
+    "libraryDesignSheetAddFromProject": [],
+    "libraryDesignSheetAddFromLibrary": [],
+    "libraryDesignSheetAddFromFile": [],
+    "libraryDesignSheetPickerLoading": [],
+    "libraryDesignSheetPickerEmpty": [],
+    "libraryDesignSheetPickerCloseAriaLabel": [],
+    "libraryDesignSheetPickerSearchPlaceholder": [],
+    "libraryDesignSheetRemoveItemAriaLabel": ["name"],
+    "libraryDesignSheetMoveItemAriaLabel": ["name"],
+    "libraryDesignSheetItemFallbackName": [],
+    "libraryDesignSheetValidationNameRequired": [],
+    "libraryDesignSheetValidationEmpty": [],
+    "libraryDesignSheetValidationLimit": [],
+    "libraryDesignSheetSaveCreate": [],
+    "libraryDesignSheetSaveEdit": [],
     "libraryEmptyHint": [],
     "libraryNavUp": [],
     "libraryBreadcrumbsAriaLabel": [],
@@ -10311,6 +10788,26 @@ const catalog = createCatalog<Messages>({
     "canvasMenuCopyGroup": [],
     "canvasMenuExportGroup": [],
     "canvasMenuDeleteGroup": [],
+    "catalogKindDesignSheet": [],
+    "panelDesignSheetFallbackName": [],
+    "panelRefSourceDesignSheet": [],
+    "panelDesignSheetSlotAriaLabel": ["name"],
+    "panelDesignSheetSlotUnavailableInMode": [],
+    "panelDesignSheetSlotNoCompatibleInputs": [],
+    "panelDesignSheetSlotQuotaExceeded": [],
+    "panelRemoveDesignSheetAriaLabel": ["name"],
+    "panelSaveAsDesignSheetAriaLabel": [],
+    "pickerSourceDesignSheet": [],
+    "pickerEmptyDesignSheets": [],
+    "pickerLoadingDesignSheets": [],
+    "pickerDesignSheetScopeAriaLabel": [],
+    "libraryActionAttachToSelected": [],
+    "canvasDesignSheetDropRequiresNode": [],
+    "canvasMenuSaveAsDesignSheet": [],
+    "workspaceSavedDesignSheetToLibrary": ["name"],
+    "workspaceSavedDesignSheetToDestination": ["name", "destination"],
+    "sharedConfigSkipMissingDesignSheet": [],
+    "sharedConfigUnnamedDesignSheet": [],
     "viewerGridView": [],
     "viewerGridScopeAriaLabel": [],
     "viewerGridScopeBatch": ["count"],
@@ -10471,6 +10968,15 @@ const catalog = createCatalog<Messages>({
       "errLibraryNonMediaItem": "Non-media items cannot be reused here",
       "errLibraryNonTextItem": "Non-text items cannot be reused here",
       "errLibraryAssetMissingBlob": "Asset has no available media file",
+      "errDesignSheetNotFound": "Design sheet not found or deleted",
+      "errDesignSheetEmpty": "Add at least one media item or enter a description",
+      "errDesignSheetLimitExceeded": "A design sheet supports up to 16 media items",
+      "errInvalidDesignSheetItem": "Invalid design sheet media item",
+      "errDesignSheetAlreadyReferenced": "This design sheet is already attached",
+      "errDesignSheetInvalid": "Invalid design sheet reference",
+      "errDesignSheetMissing": "Referenced design sheet no longer exists; remove or replace it",
+      "errDesignSheetUnavailableInMode": "Design sheets cannot be used in this input mode",
+      "errDesignSheetNoCompatibleInputs": "This design sheet has no compatible media or usable description for the current input mode",
       "errAssetServiceUnavailable": "Asset service is temporarily unavailable. Please try again later",
       "errProviderNameConflict": "Provider name already exists",
       "errProviderNotFound": "Provider not found or unavailable",
@@ -10765,6 +11271,7 @@ const catalog = createCatalog<Messages>({
       "validationPromptRefMissingSlot": "Referenced input was removed; remove this reference and select again",
       "validationPromptRefDisconnected": "Referenced input was removed or disconnected; delete or reattach it",
       "validationPromptRefUnavailableInMode": "Referenced input is unavailable in this input mode; remove or reselect it",
+      "validationPromptRefMissingDesignSheet": "Referenced design sheet was deleted or is unavailable; remove or replace it",
       "validationPromptRefInvalidFallback": "Prompt reference is invalid; remove or reselect it",
       "validationNodeConfigNotLoaded": "Node configuration is not loaded yet",
       "validationAdmissionTextNotAccepted": "This input mode does not accept text references",
@@ -11298,12 +11805,14 @@ const catalog = createCatalog<Messages>({
       "panelRemoveReferenceTitle": "Remove reference",
       "panelAddReference": "Add reference",
       "panelRemovePromptRefAriaLabel": "Remove reference {label}",
-      "panelMentionMenuAriaLabel": "Insert reference or link canvas node",
+      "panelMentionMenuAriaLabel": "Insert reference, link canvas node, or attach design sheet",
       "panelMentionGroupAttached": "Attached references",
       "panelMentionGroupCanvasNodes": "Canvas nodes",
+      "panelMentionGroupDesignSheets": "Design sheets",
       "panelMentionCanvasLoading": "Loading canvas nodes...",
-      "panelMentionNoMatches": "No matching references or canvas nodes",
-      "panelMentionEmpty": "No references or canvas nodes available yet",
+      "panelMentionDesignSheetsLoading": "Loading design sheets...",
+      "panelMentionNoMatches": "No matching references, canvas nodes, or design sheets",
+      "panelMentionEmpty": "No references, canvas nodes, or design sheets available yet",
       "panelPromptPlaceholder": "Describe what to generate, type @ to reference or link",
       "panelPromptInputAriaLabel": "Prompt",
       "panelRefSourceCanvasNode": "Canvas node",
@@ -11358,6 +11867,7 @@ const catalog = createCatalog<Messages>({
       "libraryFilterAll": "All",
       "libraryFilterAssets": "Assets",
       "libraryFilterPrompts": "Prompts",
+      "libraryFilterDesignSheets": "Design Sheets",
       "libraryItemCount": "{count, plural, one {# item} other {# items}}",
       "libraryLoading": "Loading library...",
       "libraryLoadingProjectAssets": "Loading project assets...",
@@ -11366,6 +11876,44 @@ const catalog = createCatalog<Messages>({
       "libraryEmptyFolder": "This folder is empty",
       "libraryEmptyPrompts": "No saved prompts in this folder",
       "libraryEmptyAssets": "No asset items in this folder",
+      "libraryEmptyDesignSheets": "No design sheets in this folder",
+      "libraryEmptyDesignSheetsSearch": "No matching design sheets",
+      "libraryDesignSheetSearchPlaceholder": "Search design sheets",
+      "libraryDesignSheetSearchAriaLabel": "Search design sheets",
+      "libraryDesignSheetSearchClearAriaLabel": "Clear search",
+      "libraryActionNewDesignSheet": "New Design Sheet",
+      "libraryActionEdit": "Edit",
+      "libraryDesignSheetCardAriaLabel": "Design sheet {name}",
+      "libraryDesignSheetActionsAriaLabel": "Design sheet actions for {name}",
+      "libraryRenameDesignSheetAriaLabel": "Rename design sheet {name}",
+      "libraryDesignSheetMediaCountImages": "{count, plural, one {# image} other {# images}}",
+      "libraryDesignSheetMediaCountVideos": "{count, plural, one {# video} other {# videos}}",
+      "libraryDesignSheetMediaCountAudios": "{count, plural, one {# audio} other {# audio}}",
+      "libraryDesignSheetCreateTitle": "New Design Sheet",
+      "libraryDesignSheetEditTitle": "Edit Design Sheet",
+      "libraryDesignSheetBackAriaLabel": "Back to library",
+      "libraryDesignSheetCloseAriaLabel": "Close design sheet editor",
+      "libraryDesignSheetSaveDialogDescription": "Bundle reusable references and a description for canvas nodes",
+      "libraryDesignSheetNamePlaceholder": "Character, scene, or prop name",
+      "libraryDesignSheetFieldDescription": "Description",
+      "libraryDesignSheetDescriptionPlaceholder": "Appearance, outfit, lighting, or material details",
+      "libraryDesignSheetFieldMedia": "References",
+      "libraryDesignSheetEmptyMediaHint": "Add images, videos, or audio from this project, the library, or local files",
+      "libraryDesignSheetAddFromProject": "Project Assets",
+      "libraryDesignSheetAddFromLibrary": "Library",
+      "libraryDesignSheetAddFromFile": "Local File",
+      "libraryDesignSheetPickerLoading": "Loading media...",
+      "libraryDesignSheetPickerEmpty": "No available media items",
+      "libraryDesignSheetPickerCloseAriaLabel": "Close media picker",
+      "libraryDesignSheetPickerSearchPlaceholder": "Search media...",
+      "libraryDesignSheetRemoveItemAriaLabel": "Remove {name}",
+      "libraryDesignSheetMoveItemAriaLabel": "Reorder {name}",
+      "libraryDesignSheetItemFallbackName": "Media item",
+      "libraryDesignSheetValidationNameRequired": "Enter a name",
+      "libraryDesignSheetValidationEmpty": "Add at least one media item or enter a description",
+      "libraryDesignSheetValidationLimit": "Up to 16 media items allowed",
+      "libraryDesignSheetSaveCreate": "Create",
+      "libraryDesignSheetSaveEdit": "Save",
       "libraryEmptyHint": "Create a folder, import media, or save from the canvas",
       "libraryNavUp": "Parent folder",
       "libraryBreadcrumbsAriaLabel": "Current path",
@@ -11786,6 +12334,26 @@ const catalog = createCatalog<Messages>({
       "canvasMenuCopyGroup": "Copy Group",
       "canvasMenuExportGroup": "Export Group Outputs...",
       "canvasMenuDeleteGroup": "Delete Group and Nodes",
+      "catalogKindDesignSheet": "Design Sheet",
+      "panelDesignSheetFallbackName": "Design Sheet",
+      "panelRefSourceDesignSheet": "Design Sheet",
+      "panelDesignSheetSlotAriaLabel": "Design sheet {name}",
+      "panelDesignSheetSlotUnavailableInMode": "Design Sheet references are not supported in the current input mode. Switch modes or remove it.",
+      "panelDesignSheetSlotNoCompatibleInputs": "This Design Sheet has no compatible inputs for the current input mode. Edit or remove it.",
+      "panelDesignSheetSlotQuotaExceeded": "Compatible items in this Design Sheet exceed the reference quota for the current input mode. Switch modes or remove some references.",
+      "panelRemoveDesignSheetAriaLabel": "Remove {name}",
+      "panelSaveAsDesignSheetAriaLabel": "Save as Design Sheet",
+      "pickerSourceDesignSheet": "Design Sheets",
+      "pickerEmptyDesignSheets": "No design sheets yet",
+      "pickerLoadingDesignSheets": "Loading design sheets",
+      "pickerDesignSheetScopeAriaLabel": "Design sheet scope",
+      "libraryActionAttachToSelected": "Attach to Selected Node",
+      "canvasDesignSheetDropRequiresNode": "Drop a design sheet onto an existing node to attach it",
+      "canvasMenuSaveAsDesignSheet": "Save as Design Sheet",
+      "workspaceSavedDesignSheetToLibrary": "Saved design sheet {name}",
+      "workspaceSavedDesignSheetToDestination": "Saved design sheet {name} to {destination}",
+      "sharedConfigSkipMissingDesignSheet": "Deleted",
+      "sharedConfigUnnamedDesignSheet": "Deleted design sheet",
       "viewerGridView": "Grid View",
       "viewerGridScopeAriaLabel": "Grid view scope",
       "viewerGridScopeBatch": "This batch ({count})",
@@ -11945,6 +12513,15 @@ const catalog = createCatalog<Messages>({
       "errLibraryNonMediaItem": "非媒体条目不能复用",
       "errLibraryNonTextItem": "非文本条目不能复用",
       "errLibraryAssetMissingBlob": "素材缺少可用的媒体文件",
+      "errDesignSheetNotFound": "该设定卡不存在或已被删除",
+      "errDesignSheetEmpty": "请至少添加一项参考媒体或填写特征描述",
+      "errDesignSheetLimitExceeded": "单张设定卡最多支持 16 项参考媒体",
+      "errInvalidDesignSheetItem": "设定卡媒体项无效",
+      "errDesignSheetAlreadyReferenced": "该设定卡已挂载",
+      "errDesignSheetInvalid": "设定卡引用无效",
+      "errDesignSheetMissing": "引用的设定卡已不存在，请移除或替换",
+      "errDesignSheetUnavailableInMode": "当前输入模式不支持使用设定卡",
+      "errDesignSheetNoCompatibleInputs": "该设定卡在当前输入模式下无兼容媒体或可用特征描述",
       "errAssetServiceUnavailable": "素材服务暂不可用，请稍后重试",
       "errProviderNameConflict": "供应商名称已存在",
       "errProviderNotFound": "供应商不存在或不可用",
@@ -12239,6 +12816,7 @@ const catalog = createCatalog<Messages>({
       "validationPromptRefMissingSlot": "提示词引用的参考已被移除，请移除该引用后重新选择",
       "validationPromptRefDisconnected": "该参考已被移除或断开，请删除此引用或重新挂载",
       "validationPromptRefUnavailableInMode": "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
+      "validationPromptRefMissingDesignSheet": "引用的设定卡已删除或不可用，请移除或替换",
       "validationPromptRefInvalidFallback": "提示词引用的参考已失效，请移除或重新选择",
       "validationNodeConfigNotLoaded": "节点配置尚未加载",
       "validationAdmissionTextNotAccepted": "当前输入模式不接受文本参考",
@@ -12772,12 +13350,14 @@ const catalog = createCatalog<Messages>({
       "panelRemoveReferenceTitle": "移除参考素材",
       "panelAddReference": "添加参考素材",
       "panelRemovePromptRefAriaLabel": "移除引用 {label}",
-      "panelMentionMenuAriaLabel": "插入引用或连线画布节点",
+      "panelMentionMenuAriaLabel": "插入引用、连线画布节点或挂载设定卡",
       "panelMentionGroupAttached": "已挂载参考",
       "panelMentionGroupCanvasNodes": "画布节点",
+      "panelMentionGroupDesignSheets": "设定卡",
       "panelMentionCanvasLoading": "正在加载画布节点…",
-      "panelMentionNoMatches": "没有匹配的参考或画布节点",
-      "panelMentionEmpty": "暂无可引用的参考或画布节点",
+      "panelMentionDesignSheetsLoading": "正在加载设定卡…",
+      "panelMentionNoMatches": "没有匹配的参考、画布节点或设定卡",
+      "panelMentionEmpty": "暂无可引用的参考、画布节点或设定卡",
       "panelPromptPlaceholder": "描述希望生成的内容，输入 @ 引用或连线节点",
       "panelPromptInputAriaLabel": "提示词",
       "panelRefSourceCanvasNode": "画布节点",
@@ -12832,6 +13412,7 @@ const catalog = createCatalog<Messages>({
       "libraryFilterAll": "全部",
       "libraryFilterAssets": "素材",
       "libraryFilterPrompts": "提示词",
+      "libraryFilterDesignSheets": "设定卡",
       "libraryItemCount": "{count, plural, other {# 项}}",
       "libraryLoading": "正在读取资源库",
       "libraryLoadingProjectAssets": "正在读取本项目素材",
@@ -12840,6 +13421,44 @@ const catalog = createCatalog<Messages>({
       "libraryEmptyFolder": "当前目录暂无内容",
       "libraryEmptyPrompts": "当前目录暂无已保存提示词",
       "libraryEmptyAssets": "当前目录暂无素材条目",
+      "libraryEmptyDesignSheets": "当前目录暂无设定卡",
+      "libraryEmptyDesignSheetsSearch": "没有匹配的设定卡",
+      "libraryDesignSheetSearchPlaceholder": "搜索设定卡名称或描述",
+      "libraryDesignSheetSearchAriaLabel": "搜索设定卡",
+      "libraryDesignSheetSearchClearAriaLabel": "清空搜索",
+      "libraryActionNewDesignSheet": "新建设定卡",
+      "libraryActionEdit": "编辑",
+      "libraryDesignSheetCardAriaLabel": "设定卡 {name}",
+      "libraryDesignSheetActionsAriaLabel": "设定卡操作 {name}",
+      "libraryRenameDesignSheetAriaLabel": "重命名设定卡 {name}",
+      "libraryDesignSheetMediaCountImages": "{count, plural, other {# 张图片}}",
+      "libraryDesignSheetMediaCountVideos": "{count, plural, other {# 段视频}}",
+      "libraryDesignSheetMediaCountAudios": "{count, plural, other {# 条音频}}",
+      "libraryDesignSheetCreateTitle": "新建设定卡",
+      "libraryDesignSheetEditTitle": "编辑设定卡",
+      "libraryDesignSheetBackAriaLabel": "返回资源库",
+      "libraryDesignSheetCloseAriaLabel": "关闭设定卡编辑器",
+      "libraryDesignSheetSaveDialogDescription": "将参考媒体与特征描述打包保存，供画布节点复用",
+      "libraryDesignSheetNamePlaceholder": "角色、场景或道具名称",
+      "libraryDesignSheetFieldDescription": "特征描述",
+      "libraryDesignSheetDescriptionPlaceholder": "外貌、服装、材质或光影特征",
+      "libraryDesignSheetFieldMedia": "参考媒体",
+      "libraryDesignSheetEmptyMediaHint": "从本项目素材、资源库或本地文件添加图片、视频或音频",
+      "libraryDesignSheetAddFromProject": "本项目素材",
+      "libraryDesignSheetAddFromLibrary": "资源库",
+      "libraryDesignSheetAddFromFile": "本地文件",
+      "libraryDesignSheetPickerLoading": "正在读取媒体",
+      "libraryDesignSheetPickerEmpty": "暂无可用媒体",
+      "libraryDesignSheetPickerCloseAriaLabel": "关闭媒体选择",
+      "libraryDesignSheetPickerSearchPlaceholder": "搜索媒体",
+      "libraryDesignSheetRemoveItemAriaLabel": "移除 {name}",
+      "libraryDesignSheetMoveItemAriaLabel": "拖动调整 {name} 顺序",
+      "libraryDesignSheetItemFallbackName": "媒体项",
+      "libraryDesignSheetValidationNameRequired": "请输入名称",
+      "libraryDesignSheetValidationEmpty": "请至少添加一项参考媒体或填写特征描述",
+      "libraryDesignSheetValidationLimit": "最多支持 16 项参考媒体",
+      "libraryDesignSheetSaveCreate": "创建",
+      "libraryDesignSheetSaveEdit": "保存",
       "libraryEmptyHint": "可新建目录、导入媒体或从画布保存内容",
       "libraryNavUp": "返回上级目录",
       "libraryBreadcrumbsAriaLabel": "当前路径",
@@ -13260,6 +13879,26 @@ const catalog = createCatalog<Messages>({
       "canvasMenuCopyGroup": "复制编组",
       "canvasMenuExportGroup": "导出编组内成果…",
       "canvasMenuDeleteGroup": "删除编组与节点",
+      "catalogKindDesignSheet": "设定卡",
+      "panelDesignSheetFallbackName": "设定卡",
+      "panelRefSourceDesignSheet": "设定卡",
+      "panelDesignSheetSlotAriaLabel": "设定卡 {name}",
+      "panelDesignSheetSlotUnavailableInMode": "当前输入模式不支持设定卡参考，请切换模式或移除",
+      "panelDesignSheetSlotNoCompatibleInputs": "该设定卡在当前输入模式下无兼容参考，请编辑或移除",
+      "panelDesignSheetSlotQuotaExceeded": "该设定卡的兼容参考超出当前输入模式配额上限，请切换模式或移除部分参考",
+      "panelRemoveDesignSheetAriaLabel": "移除 {name}",
+      "panelSaveAsDesignSheetAriaLabel": "保存为设定卡",
+      "pickerSourceDesignSheet": "设定卡",
+      "pickerEmptyDesignSheets": "暂无设定卡",
+      "pickerLoadingDesignSheets": "正在读取设定卡",
+      "pickerDesignSheetScopeAriaLabel": "设定卡范围",
+      "libraryActionAttachToSelected": "引用到当前节点",
+      "canvasDesignSheetDropRequiresNode": "请将设定卡拖放到画布已有节点上以挂载参考",
+      "canvasMenuSaveAsDesignSheet": "保存为设定卡",
+      "workspaceSavedDesignSheetToLibrary": "已保存设定卡「{name}」",
+      "workspaceSavedDesignSheetToDestination": "已保存设定卡「{name}」至 {destination}",
+      "sharedConfigSkipMissingDesignSheet": "已删除",
+      "sharedConfigUnnamedDesignSheet": "已删除设定卡",
       "viewerGridView": "网格视图",
       "viewerGridScopeAriaLabel": "网格视图筛选",
       "viewerGridScopeBatch": "本次 ({count})",

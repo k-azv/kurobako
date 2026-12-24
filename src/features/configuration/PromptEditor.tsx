@@ -25,6 +25,7 @@ import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
 import { stopLocalUndoRedoEvent } from "@/lib/uiTargets";
+import { collectMissingDesignSheetFallbackLabels } from "./configFormHelpers";
 import {
   createPendingMentionReplacement,
   freezePendingMentionReplacement,
@@ -40,6 +41,7 @@ import {
 import {
   buildPromptMentionGroupsForCanvas,
   type MentionCanvasNodeConfig,
+  type MentionDesignSheetConfig,
   type PromptMentionGroups,
   type PromptMentionOption,
   type PromptReferenceCatalog,
@@ -217,13 +219,19 @@ export interface PromptEditorProps {
   value: PromptToken[];
   references?: PromptReferenceCatalog;
   canvasNodes?: MentionCanvasNodeConfig;
+  designSheets?: MentionDesignSheetConfig;
   readOnly: boolean;
   disabled: boolean;
   onChange: (value: PromptToken[]) => void;
   onBlur?: () => void;
+  highlightedSlotID?: string | null;
   onHighlightSlot?: (slotID: string | null) => void;
   onMentionOpenChange?: (open: boolean) => void;
   onLinkCanvasNode?: (
+    pending: PendingMentionReplacement,
+    target: MentionEditorTarget,
+  ) => Promise<void>;
+  onAttachDesignSheet?: (
     pending: PendingMentionReplacement,
     target: MentionEditorTarget,
   ) => Promise<void>;
@@ -274,13 +282,16 @@ export const PromptEditor = memo(
       value,
       references = EMPTY_REFERENCE_CATALOG,
       canvasNodes,
+      designSheets,
       readOnly,
       disabled,
       onChange,
       onBlur,
+      highlightedSlotID,
       onHighlightSlot,
       onMentionOpenChange,
       onLinkCanvasNode,
+      onAttachDesignSheet,
     }: PromptEditorProps,
     ref: Ref<PromptEditorHandle>,
   ) {
@@ -307,8 +318,12 @@ export const PromptEditor = memo(
     referencesRef.current = references;
     const canvasNodesRef = useRef(canvasNodes);
     canvasNodesRef.current = canvasNodes;
+    const designSheetsRef = useRef(designSheets);
+    designSheetsRef.current = designSheets;
     const onLinkCanvasNodeRef = useRef(onLinkCanvasNode);
     onLinkCanvasNodeRef.current = onLinkCanvasNode;
+    const onAttachDesignSheetRef = useRef(onAttachDesignSheet);
+    onAttachDesignSheetRef.current = onAttachDesignSheet;
     const pendingMentionLinksRef = useRef<Set<PendingMentionReplacement>>(new Set());
     const mentionEditorTargetRef = useRef<MentionEditorTarget>({
       getView: () => {
@@ -351,12 +366,25 @@ export const PromptEditor = memo(
       setMentionState((current) => (current ? null : current));
     }, []);
 
+    const missingDesignSheetFallbackLabels = useMemo(
+      () =>
+        collectMissingDesignSheetFallbackLabels(
+          references.items.map((item) => item.slot),
+          value,
+        ),
+      [references.items, value],
+    );
+    const missingDesignSheetFallbackLabelsRef = useRef(missingDesignSheetFallbackLabels);
+    missingDesignSheetFallbackLabelsRef.current = missingDesignSheetFallbackLabels;
+
     const buildMentionGroupsForQuery = useCallback(
       (query: string): PromptMentionGroups =>
         buildPromptMentionGroupsForCanvas(
           referencesRef.current.items,
           query,
           canvasNodesRef.current,
+          designSheetsRef.current,
+          missingDesignSheetFallbackLabelsRef.current,
         ),
       [],
     );
@@ -448,12 +476,13 @@ export const PromptEditor = memo(
         instance.view.focus();
         return;
       }
-      const linkCanvasNode = onLinkCanvasNodeRef.current;
-      if (!linkCanvasNode) return;
+      const isDesignSheet = option.source === "design_sheet";
+      const handler = isDesignSheet ? onAttachDesignSheetRef.current : onLinkCanvasNodeRef.current;
+      if (!handler) return;
       const pending = createPendingMentionReplacement(
         originNodeID,
-        option.nodeID,
-        option.choice.name,
+        isDesignSheet ? option.sheet.id : option.nodeID,
+        isDesignSheet ? option.sheet.name : option.choice.name,
         from,
         to,
       );
@@ -461,7 +490,7 @@ export const PromptEditor = memo(
       mentionStateRef.current = null;
       setMentionState(null);
       pendingMentionLinksRef.current.add(pending);
-      void linkCanvasNode(pending, mentionEditorTargetRef.current).finally(() => {
+      void handler(pending, mentionEditorTargetRef.current).finally(() => {
         pendingMentionLinksRef.current.delete(pending);
       });
     }, []);
@@ -588,9 +617,10 @@ export const PromptEditor = memo(
         bySlotID: references.bySlotID,
         lastValidLabels: lastValidLabelsRef.current,
         readOnly: readOnly || disabled,
+        highlightedSlotID,
         onHighlightSlot,
       }),
-      [disabled, onHighlightSlot, readOnly, references],
+      [disabled, highlightedSlotID, onHighlightSlot, readOnly, references],
     );
 
     const { locale } = useLocale();
@@ -601,23 +631,39 @@ export const PromptEditor = memo(
               references.items,
               mentionState.match.query,
               canvasNodes,
+              designSheets,
+              missingDesignSheetFallbackLabels,
             )
           : {
               attached: [],
               canvasNodes: [],
+              designSheets: [],
               selectableOptions: [],
               hasCanvasContent: false,
+              hasDesignSheetContent: false,
               canvasLoading: false,
+              designSheetLoading: false,
             },
-      [canvasNodes, locale, mentionState, references.items],
+      [
+        canvasNodes,
+        designSheets,
+        locale,
+        mentionState,
+        missingDesignSheetFallbackLabels,
+        references.items,
+      ],
     );
     const hasAnyMentionOptions = useMemo(() => {
       if (!mentionState) return false;
       if (references.items.length > 0) return true;
-      return (
-        buildPromptMentionGroupsForCanvas(references.items, "", canvasNodes).canvasNodes.length > 0
+      const unfiltered = buildPromptMentionGroupsForCanvas(
+        references.items,
+        "",
+        canvasNodes,
+        designSheets,
       );
-    }, [canvasNodes, mentionState, references.items]);
+      return unfiltered.canvasNodes.length > 0 || unfiltered.designSheets.length > 0;
+    }, [canvasNodes, designSheets, mentionState, references.items]);
     const isMentionOpen = Boolean(mentionState && !readOnly && !disabled);
     const selectableCount = mentionGroups.selectableOptions.length;
     const clampedMentionIndex = Math.min(

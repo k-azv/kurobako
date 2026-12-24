@@ -8,9 +8,15 @@ import { InputWell } from "@/components/ui/input-well";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { Library, LoaderCircle, Search, Upload, XIcon } from "@/components/ui/icons";
+import { Layers3, Library, LoaderCircle, Search, Upload, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
-import { api, formatApiError, type AssetItem, type ConfigReferenceAdmission } from "@/api/client";
+import {
+  api,
+  formatApiError,
+  type AssetItem,
+  type ConfigReferenceAdmission,
+  type DesignSheet,
+} from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { mediaKindLabel } from "@/lib/catalogLabels";
@@ -31,8 +37,10 @@ import {
   type ReferenceKindAdmission,
 } from "./configFormHelpers";
 
-type ReferenceSource = "canvas" | "project" | "library" | "local";
-type LibraryScopeFilter = "all" | "project" | "global";
+import { DesignSheetChoices, type DesignSheetScopeFilter } from "./ReferencePickerDesignSheets";
+
+type ReferenceSource = "canvas" | "project" | "library" | "design_sheet" | "local";
+type LibraryScopeFilter = DesignSheetScopeFilter;
 
 function matchesReferenceQuery(value: string | undefined, query: string): boolean {
   const normalized = query.trim().toLowerCase();
@@ -55,12 +63,20 @@ function referenceSourceLabel(
       return messages.pickerSourceProject();
     case "library":
       return messages.pickerSourceLibrary();
+    case "design_sheet":
+      return messages.pickerSourceDesignSheet();
     case "local":
       return messages.pickerSourceLocal();
   }
 }
 
-const REFERENCE_SOURCES: readonly ReferenceSource[] = ["canvas", "project", "library", "local"];
+const REFERENCE_SOURCES: readonly ReferenceSource[] = [
+  "canvas",
+  "project",
+  "library",
+  "design_sheet",
+  "local",
+];
 
 export interface ReferencePickerProps {
   open: boolean;
@@ -68,13 +84,16 @@ export interface ReferencePickerProps {
   projectID: string;
   currentNodeID?: string;
   referencedNodeIDs?: readonly string[];
+  attachedDesignSheetIDs?: readonly string[];
   referenceAdmission: ConfigReferenceAdmission | undefined;
   reservedKinds?: Record<string, number>;
+  modelBlockReason?: string;
   resolveCloseFocus?: () => HTMLElement | true;
   onOpenChange: (open: boolean) => void;
   onChoose: (asset: { id: string; kind: string }) => Promise<void>;
   onChooseCanvasNode?: (nodeID: string) => Promise<void>;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
+  onChooseDesignSheet?: (sheet: DesignSheet) => Promise<void>;
   onChoosePath: (path: string) => Promise<void>;
 }
 
@@ -150,12 +169,15 @@ function ReferencePickerPanelContent({
   projectID,
   currentNodeID,
   referencedNodeIDs,
+  attachedDesignSheetIDs,
   referenceAdmission,
   reservedKinds = EMPTY_RESERVED,
+  modelBlockReason = "",
   onOpenChange,
   onChoose,
   onChooseCanvasNode,
   onChooseLibraryItem,
+  onChooseDesignSheet,
   onChoosePath,
   title,
   description,
@@ -163,6 +185,7 @@ function ReferencePickerPanelContent({
   const { messages } = useLocale();
   const [source, setSource] = useState<ReferenceSource>("canvas");
   const [libraryScope, setLibraryScope] = useState<LibraryScopeFilter>("all");
+  const [designSheetScope, setDesignSheetScope] = useState<LibraryScopeFilter>("all");
   const [query, setQuery] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [actionErrorCause, setActionErrorCause] = useState<unknown | null>(null);
@@ -175,6 +198,7 @@ function ReferencePickerPanelContent({
     if (!open) return;
     setSource("canvas");
     setLibraryScope("all");
+    setDesignSheetScope("all");
     setQuery("");
     setActionErrorCause(null);
   }, [currentNodeID, open, projectID]);
@@ -203,6 +227,11 @@ function ReferencePickerPanelContent({
       (await api.library.listMediaItems(projectID)).filter((item) => isMediaKind(item.kind)),
     enabled: open,
   });
+  const designSheetsQuery = useQuery({
+    queryKey: queryKeys.library.designSheets(projectID),
+    queryFn: () => api.library.listDesignSheets(projectID),
+    enabled: open,
+  });
 
   const projectChoices = useMemo<ReferenceAssetChoice[]>(
     () =>
@@ -226,6 +255,8 @@ function ReferencePickerPanelContent({
     error = referencePickerErrorMessage(projectAssetsQuery.error);
   } else if (source === "library" && libraryItemsQuery.isError) {
     error = referencePickerErrorMessage(libraryItemsQuery.error);
+  } else if (source === "design_sheet" && designSheetsQuery.isError) {
+    error = referencePickerErrorMessage(designSheetsQuery.error);
   }
 
   const canvasChoices = useMemo(
@@ -236,6 +267,10 @@ function ReferencePickerPanelContent({
     [canvasQuery.data, currentNodeID],
   );
   const referencedNodeSet = useMemo(() => new Set(referencedNodeIDs ?? []), [referencedNodeIDs]);
+  const attachedDesignSheetSet = useMemo(
+    () => new Set(attachedDesignSheetIDs ?? []),
+    [attachedDesignSheetIDs],
+  );
 
   const { kinds, kindByValue } = useMemo(() => {
     const reservedTotalMedia = totalReservedMedia(reservedKinds);
@@ -260,18 +295,20 @@ function ReferencePickerPanelContent({
   const imageOnlyUpload = addableKinds.length === 1 && addableKinds[0]?.kind === "image";
   const addBlockReason = referenceAddBlockReason(referenceAdmission, reservedKinds);
 
-  const { upload, choose, chooseCanvasNode, chooseLibraryItem } = createReferencePickerActions({
-    getSession: () => sessionRef.current,
-    isCurrentSession,
-    setChoosing,
-    imageOnlyUpload,
-    onChoose,
-    onChooseCanvasNode,
-    setError: setActionErrorCause,
-    onOpenChange,
-    onChooseLibraryItem,
-    onChoosePath,
-  });
+  const { upload, choose, chooseCanvasNode, chooseLibraryItem, chooseDesignSheet } =
+    createReferencePickerActions({
+      getSession: () => sessionRef.current,
+      isCurrentSession,
+      setChoosing,
+      imageOnlyUpload,
+      onChoose,
+      onChooseCanvasNode,
+      setError: setActionErrorCause,
+      onOpenChange,
+      onChooseLibraryItem,
+      onChooseDesignSheet,
+      onChoosePath,
+    });
 
   const rejectionForKind = (kind: string) =>
     kindByValue.get(kind)?.rejection ??
@@ -280,6 +317,7 @@ function ReferencePickerPanelContent({
   const clearFilters = () => {
     setQuery("");
     setLibraryScope("all");
+    setDesignSheetScope("all");
   };
 
   return (
@@ -315,10 +353,18 @@ function ReferencePickerPanelContent({
         libraryItems={libraryItemsQuery.data ?? []}
         libraryScope={libraryScope}
         onLibraryScopeChange={setLibraryScope}
+        designSheets={designSheetsQuery.data ?? []}
+        designSheetScope={designSheetScope}
+        onDesignSheetScopeChange={setDesignSheetScope}
+        attachedDesignSheetSet={attachedDesignSheetSet}
+        referenceAdmission={referenceAdmission}
+        reservedKinds={reservedKinds}
+        modelBlockReason={modelBlockReason}
         loading={
           (source === "canvas" && canvasQuery.isPending) ||
           (source === "project" && projectAssetsQuery.isPending) ||
-          (source === "library" && libraryItemsQuery.isPending)
+          (source === "library" && libraryItemsQuery.isPending) ||
+          (source === "design_sheet" && designSheetsQuery.isPending)
         }
         query={query}
         rejectionForKind={rejectionForKind}
@@ -328,6 +374,7 @@ function ReferencePickerPanelContent({
         onChoose={choose}
         onChooseCanvasNode={chooseCanvasNode}
         onChooseLibraryItem={chooseLibraryItem}
+        onChooseDesignSheet={chooseDesignSheet}
         localReady={referenceAdmission?.ready === true}
         addBlockReason={addBlockReason}
         kinds={kinds}
@@ -354,6 +401,13 @@ interface ReferencePickerTabsProps {
   libraryItems: AssetItem[];
   libraryScope: LibraryScopeFilter;
   onLibraryScopeChange: Dispatch<SetStateAction<LibraryScopeFilter>>;
+  designSheets: DesignSheet[];
+  designSheetScope: LibraryScopeFilter;
+  onDesignSheetScopeChange: Dispatch<SetStateAction<LibraryScopeFilter>>;
+  attachedDesignSheetSet: ReadonlySet<string>;
+  referenceAdmission: ConfigReferenceAdmission | undefined;
+  reservedKinds: Record<string, number>;
+  modelBlockReason: string;
   loading: boolean;
   query: string;
   rejectionForKind: (kind: string) => string;
@@ -363,6 +417,7 @@ interface ReferencePickerTabsProps {
   onChoose: (asset: { id: string; kind: string }) => Promise<boolean>;
   onChooseCanvasNode: (nodeID: string) => Promise<boolean>;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
+  onChooseDesignSheet: (sheet: DesignSheet) => Promise<void>;
   localReady: boolean;
   addBlockReason: string;
   kinds: readonly ReferenceKindAdmission[];
@@ -378,6 +433,13 @@ function ReferencePickerTabs({
   libraryItems,
   libraryScope,
   onLibraryScopeChange,
+  designSheets,
+  designSheetScope,
+  onDesignSheetScopeChange,
+  attachedDesignSheetSet,
+  referenceAdmission,
+  reservedKinds,
+  modelBlockReason,
   loading,
   query,
   rejectionForKind,
@@ -387,6 +449,7 @@ function ReferencePickerTabs({
   onChoose,
   onChooseCanvasNode,
   onChooseLibraryItem,
+  onChooseDesignSheet,
   localReady,
   addBlockReason,
   kinds,
@@ -464,6 +527,42 @@ function ReferencePickerTabs({
             onClearFilter={onClearFilters}
             onSwitchLocal={() => onSourceChange("local")}
             onChoose={onChooseLibraryItem}
+          />
+        ) : null}
+      </TabsPanel>
+      <TabsPanel value="design_sheet" className={panelClassName(source === "design_sheet")}>
+        {source === "design_sheet" ? (
+          <DesignSheetChoices
+            sheets={designSheets}
+            scopeFilter={designSheetScope}
+            onScopeFilterChange={onDesignSheetScopeChange}
+            attachedDesignSheetSet={attachedDesignSheetSet}
+            referenceAdmission={referenceAdmission}
+            reservedKinds={reservedKinds}
+            modelBlockReason={modelBlockReason}
+            loading={loading}
+            query={query}
+            choosing={choosing}
+            loadingFallback={
+              <strong className="text-[13px] font-semibold text-ink-secondary">
+                {messages.pickerLoadingDesignSheets()}
+              </strong>
+            }
+            emptyFallback={
+              <PickerEmpty
+                icon={<Layers3 size={24} />}
+                title={messages.pickerEmptyDesignSheets()}
+                detail=""
+              />
+            }
+            filterEmptyFallback={
+              <PickerFilterEmpty
+                canSwitchLocal={canSwitchLocal}
+                onClear={onClearFilters}
+                onSwitchLocal={() => onSourceChange("local")}
+              />
+            }
+            onChoose={onChooseDesignSheet}
           />
         ) : null}
       </TabsPanel>
@@ -552,6 +651,7 @@ interface CreateReferencePickerActionsOptions {
   setError: (cause: unknown | null) => void;
   onOpenChange: (open: boolean) => void;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
+  onChooseDesignSheet?: (sheet: DesignSheet) => Promise<void>;
   onChoosePath: (path: string) => Promise<void>;
 }
 
@@ -565,6 +665,7 @@ function createReferencePickerActions({
   setError,
   onOpenChange,
   onChooseLibraryItem,
+  onChooseDesignSheet,
   onChoosePath,
 }: CreateReferencePickerActionsOptions) {
   const choose = async (asset: { id: string; kind: string }) => {
@@ -617,6 +718,22 @@ function createReferencePickerActions({
     }
   };
 
+  const chooseDesignSheet = async (sheet: DesignSheet) => {
+    if (!onChooseDesignSheet) return;
+    const session = getSession();
+    setChoosing(true);
+    try {
+      await onChooseDesignSheet(sheet);
+      if (!isCurrentSession(session)) return;
+      setError(null);
+      onOpenChange(false);
+    } catch (cause) {
+      if (isCurrentSession(session)) setError(cause);
+    } finally {
+      if (isCurrentSession(session)) setChoosing(false);
+    }
+  };
+
   const upload = async () => {
     const session = getSession();
     setChoosing(true);
@@ -635,7 +752,7 @@ function createReferencePickerActions({
       if (isCurrentSession(session)) setChoosing(false);
     }
   };
-  return { upload, choose, chooseCanvasNode, chooseLibraryItem };
+  return { upload, choose, chooseCanvasNode, chooseLibraryItem, chooseDesignSheet };
 }
 
 function ReferenceSearch({

@@ -76,7 +76,12 @@ async function renderLibrary(): Promise<RenderedView> {
 }
 
 async function renderModal(
-  snapshot: LibrarySnapshot = { folders, asset_items: assetItems, prompts: savedPrompts },
+  snapshot: LibrarySnapshot = {
+    folders,
+    asset_items: assetItems,
+    prompts: savedPrompts,
+    design_sheets: [],
+  },
   assets: Asset[] = projectAssets,
 ): Promise<RenderedView> {
   installBackend((method) => {
@@ -187,7 +192,7 @@ describe("library modal, browser, cards, and tree bilingual rendering", () => {
     expectText(view.byTestID("library-modal"), "Loading project assets...");
     await act(async () => {
       assetsPending.resolve([]);
-      libraryPending.resolve({ folders: [], asset_items: [], prompts: [] });
+      libraryPending.resolve({ folders: [], asset_items: [], prompts: [], design_sheets: [] });
     });
     await flushMicrotasks(3);
     expectText(view.byTestID("library-modal"), "No project assets of this type", "Local media imported or dropped onto the canvas appears here");
@@ -209,7 +214,13 @@ describe("library modal, browser, cards, and tree bilingual rendering", () => {
   test("decodes structured folder errors live across locale switches", async () => {
     setLocaleForTest("zh-Hans");
     installBackend((method) => {
-      if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] } satisfies LibrarySnapshot;
+      if (method === "Library.ListLibrary")
+        return {
+          folders: [],
+          asset_items: [],
+          prompts: [],
+          design_sheets: [],
+        } satisfies LibrarySnapshot;
       if (method === "Library.CreateFolder") throw new Error('kurobako_err:{"code":"folder_not_empty"}');
       throw new Error(`unexpected call ${method}`);
     });

@@ -7,7 +7,14 @@ import {
 } from "react";
 import type { Edge, FinalConnectionState } from "@xyflow/react";
 import { onFileDrop, type FileDrop } from "mygo-runtime";
-import { api, type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/api/client";
+import {
+  api,
+  type Asset,
+  type AssetItem,
+  type CanvasNode,
+  type DesignSheet,
+  type SavedPrompt,
+} from "@/api/client";
 import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { MediaExportController } from "@/components/shared/mediaExport";
@@ -191,6 +198,12 @@ export interface CanvasAssetActionsResult {
     nodeID: string | undefined,
     point: { x: number; y: number },
   ) => Promise<ApplyPromptOutcome>;
+  dropDesignSheet: (
+    sheet: DesignSheet,
+    nodeID: string | undefined,
+    options?: { showNotice?: boolean },
+  ) => Promise<"attached" | "rejected_blank">;
+  attachDesignSheet: (sheet: DesignSheet, nodeID: string) => Promise<void>;
   addLibraryItemToCanvas: (item: AssetItem) => Promise<void>;
   addProjectAssetToCanvas: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
   applyLibraryPrompt: (
@@ -202,23 +215,9 @@ export interface CanvasAssetActionsResult {
 export function createCanvasAssetActions(
   context: CreateCanvasAssetActionsInput,
 ): CanvasAssetActionsResult {
-  const {
-    setMenu,
-    run,
-    flow,
-    canvas,
-    records,
-    projectID,
-    reloadCanvas,
-    showNotice,
-    isTaskLocked,
-    setError,
-    confirmConfigOverwrite,
-    onConfigApplied,
-    onVersionApplyError,
-    onClearVersionApplyError,
-    allocateCommitSeq,
-  } = context;
+  const { setMenu, run, flow, canvas, records, projectID, reloadCanvas, showNotice } = context;
+  const { isTaskLocked, setError, confirmConfigOverwrite, onConfigApplied } = context;
+  const { onVersionApplyError, onClearVersionApplyError, allocateCommitSeq } = context;
   let localCommitSeq = 0;
 
   const existingPlacementBoxes = (liveFlow: FlowInstance | null) => {
@@ -510,6 +509,41 @@ export function createCanvasAssetActions(
     });
   };
 
+  const attachDesignSheet = async (sheet: DesignSheet, nodeID: string): Promise<void> => {
+    if (isTaskLocked(nodeID)) {
+      const message = taskLockedContentMessage();
+      setError(message);
+      throw new Error(message);
+    }
+    try {
+      await run(async () => {
+        await flushEntityWriter(nodeID);
+        await enqueueEntityWrite(nodeID, async () => {
+          const latest = await api.nodes.getNodeConfig(nodeID);
+          await api.nodes.addConfigDesignSheetReference(nodeID, sheet.id, latest.revision);
+        });
+      }, false);
+    } catch (cause) {
+      setError(errorMessage(cause));
+      throw cause;
+    }
+  };
+
+  const dropDesignSheet = async (
+    sheet: DesignSheet,
+    nodeID: string | undefined,
+    options?: { showNotice?: boolean },
+  ): Promise<"attached" | "rejected_blank"> => {
+    if (!nodeID) {
+      if (options?.showNotice !== false) {
+        showNotice(activeMessages().canvasDesignSheetDropRequiresNode());
+      }
+      return "rejected_blank";
+    }
+    await attachDesignSheet(sheet, nodeID);
+    return "attached";
+  };
+
   const applyLibraryPrompt = async (
     prompt: SavedPrompt,
     nodeID: string | undefined,
@@ -526,6 +560,8 @@ export function createCanvasAssetActions(
     dropLibraryAsset,
     dropLibraryItem,
     dropSavedPrompt,
+    dropDesignSheet,
+    attachDesignSheet,
     addLibraryItemToCanvas,
     addProjectAssetToCanvas,
     applyLibraryPrompt,
@@ -606,39 +642,14 @@ export interface CanvasNodeActionsResult {
 export function createCanvasNodeActions(
   context: CreateCanvasNodeActionsInput,
 ): CanvasNodeActionsResult {
-  const {
-    projectID,
-    rejectTaskLockedContentChange,
-    canvas,
-    run,
-    records,
-    replaceMedia,
-    setMenu,
-    createMedia,
-    setConfigurationNode,
-    setEditing,
-    setViewer,
-    isTaskLocked,
-    textSaver,
-    setSaveLibrarySource,
-    setError,
-    setSavePromptSource,
-    editorRequest,
-    bumpTextRevision,
-    editorSession,
-    editing,
-    taskViewRef,
-    audioDrawerHeights,
-    closeMatchingNodeUI,
-    reloadCanvas,
-    edgesRef,
-    connectionVisibility,
-    connectionDrag,
-    onOpenWireCreateFromSingle,
-    exportCoordinator,
-    fileDialogOpen,
-    flushPendingLayouts,
-  } = context;
+  const { projectID, rejectTaskLockedContentChange, canvas, run, records, replaceMedia } = context;
+  const { setMenu, createMedia, setConfigurationNode, setEditing, setViewer, isTaskLocked } =
+    context;
+  const { textSaver, setSaveLibrarySource, setError, setSavePromptSource, editorRequest } = context;
+  const { bumpTextRevision, editorSession, editing, taskViewRef, audioDrawerHeights } = context;
+  const { closeMatchingNodeUI, reloadCanvas, edgesRef, connectionVisibility } = context;
+  const { connectionDrag, onOpenWireCreateFromSingle, exportCoordinator } = context;
+  const { fileDialogOpen, flushPendingLayouts } = context;
   const { isEdgeInteractive, endDrag, revealCreatedEdges } = connectionVisibility;
 
   const chooseMedia = (nodeID: string) => {

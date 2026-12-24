@@ -423,7 +423,7 @@ async function mountFocusedWorkspace(options: { project?: Project } = {}) {
             }),
           ];
         case "Library.ListLibrary":
-          return { folders: [], asset_items: [], prompts: [] };
+          return { folders: [], asset_items: [], prompts: [], design_sheets: [] };
         case "Assets.ListProjectAssets":
           return [];
         case "App.GetLocaleSettings":

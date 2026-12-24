@@ -454,7 +454,7 @@ func (service *Service) PrepareNodeFromVersionStatements(
 		storedCfg.InputMode = metadata.InputMode
 		storedCfg.Prompt = restoreArchivedPromptTokens(metadata.Prompt, derived.slotIDByArchivedIndex)
 		storedCfg.Params = cloneStringMap(params)
-		storedCfg.References = sanitizeReferenceSlots(derived.independent)
+		storedCfg.References = SanitizeReferenceSlots(derived.independent)
 		preparedConfig, configErr := service.completeConfigViewWithAssets(ctx, created, storedCfg, 1, true, nil)
 		if configErr != nil {
 			return PreparedNodeFromVersion{}, configErr

@@ -184,6 +184,24 @@ func (service *Service) loadRewireAssetKinds(ctx context.Context, targets []rewi
 	return kinds, nil
 }
 
+func (service *Service) loadRewireDesignSheets(ctx context.Context, targets []rewireTargetSnapshot) (map[string]DesignSheetData, error) {
+	if len(targets) == 0 || service.designSheets == nil {
+		return map[string]DesignSheetData{}, nil
+	}
+	slots := []ReferenceSlot{}
+	for _, target := range targets {
+		for _, slot := range target.config.References {
+			if slot.Kind == "design_sheet" && slot.DesignSheetID != "" {
+				slots = append(slots, slot)
+			}
+		}
+	}
+	if len(slots) == 0 {
+		return map[string]DesignSheetData{}, nil
+	}
+	return service.loadDesignSheetsForSlots(ctx, targets[0].projectID, slots)
+}
+
 func (service *Service) effectiveTargetConfig(ctx context.Context, target rewireTargetSnapshot) storedNodeConfig {
 	if target.configExists {
 		return target.config
@@ -208,6 +226,7 @@ func (service *Service) evaluateRewireCompatibility(
 	fromSourceType string,
 	toSourceType string,
 	assetKinds map[string]string,
+	designSheets map[string]DesignSheetData,
 ) (compatible bool, nextRole string) {
 	originalRole := ""
 	if idx := findNodeReferenceSlotIndex(config.References, fromSourceID); idx >= 0 {
@@ -228,7 +247,7 @@ func (service *Service) evaluateRewireCompatibility(
 	if !ok {
 		return true, "reference"
 	}
-	remaining := remainingRewireInputs(target.references, config.References, fromSourceID, assetKinds)
+	remaining := remainingRewireInputs(target.references, config.References, fromSourceID, assetKinds, designSheets, mode)
 	admission := buildConfigReferenceAdmission(mode, remaining)
 	result, _ := evaluateReferenceAdmissionResult(admission, toSourceType, nil)
 	if !result.Allowed {
@@ -246,6 +265,8 @@ func remainingRewireInputs(
 	slots []ReferenceSlot,
 	excludedSourceID string,
 	assetKinds map[string]string,
+	designSheets map[string]DesignSheetData,
+	mode generation.ModeSpec,
 ) []generation.Input {
 	linked := make(map[string]NodeReference, len(references))
 	for _, ref := range references {
@@ -255,6 +276,7 @@ func remainingRewireInputs(
 		linked[ref.SourceNodeID] = ref
 	}
 	inputs := make([]generation.Input, 0, len(slots)+len(linked))
+	extras := evaluationDesignSheetExtras{}
 	for _, slot := range slots {
 		switch slot.Kind {
 		case "node_reference":
@@ -273,6 +295,9 @@ func remainingRewireInputs(
 				continue
 			}
 			inputs = append(inputs, generation.Input{Kind: kind, Role: slot.Role})
+		case "design_sheet":
+			proj := projectDesignSheetSlot(slot, designSheetPtr(designSheets, slot.DesignSheetID), mode, true)
+			appendDesignSheetEvalContribution(slot.ID, proj, &inputs, &extras)
 		}
 	}
 	for _, ref := range references {
@@ -306,12 +331,16 @@ func (service *Service) PreviewRewireNodeReferences(ctx context.Context, fromSou
 		if err != nil {
 			return err
 		}
+		designSheets, err := service.loadRewireDesignSheets(ctx, snapshot.targets)
+		if err != nil {
+			return err
+		}
 		for _, target := range snapshot.targets {
 			preview.OutgoingTargetIDs = append(preview.OutgoingTargetIDs, target.nodeID)
 			effective := service.effectiveTargetConfig(ctx, target)
 			for _, kind := range rewireSourceKinds {
 				compatible, _ := service.evaluateRewireCompatibility(
-					ctx, target, effective, snapshot.fromSourceID, snapshot.fromSourceType, kind, assetKinds,
+					ctx, target, effective, snapshot.fromSourceID, snapshot.fromSourceType, kind, assetKinds, designSheets,
 				)
 				if compatible {
 					preview.CompatibleTargetIDsByKind[kind] = append(preview.CompatibleTargetIDsByKind[kind], target.nodeID)
@@ -401,6 +430,10 @@ func (service *Service) RewireNodeReferencesCaptured(
 		if err != nil {
 			return err
 		}
+		designSheets, err := service.loadRewireDesignSheets(ctx, snapshot.targets)
+		if err != nil {
+			return err
+		}
 		crossKind := toSource.sourceType != fromSource.sourceType
 		statements := []sqlite.Statement{}
 		for _, target := range snapshot.targets {
@@ -418,7 +451,7 @@ func (service *Service) RewireNodeReferencesCaptured(
 			}
 			effective := service.effectiveTargetConfig(ctx, target)
 			compatible, nextRole := service.evaluateRewireCompatibility(
-				ctx, target, effective, fromSourceID, fromSource.sourceType, toSource.sourceType, assetKinds,
+				ctx, target, effective, fromSourceID, fromSource.sourceType, toSource.sourceType, assetKinds, designSheets,
 			)
 			if !compatible {
 				result.SkippedTargets = append(result.SkippedTargets, RewireSkippedTarget{

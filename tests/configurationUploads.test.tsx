@@ -4,7 +4,7 @@ import {
   importReferenceLocalPath,
   isReferenceAdmissionRejectionError,
   uploadReferenceBrowserFile,
-} from "@/features/configuration/configurationReferences";
+} from "@/features/configuration/referenceUploads";
 import { flushMicrotasks } from "./helpers/dom";
 import { makeAsset, makeConfig } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";

@@ -1,6 +1,6 @@
 # node
 
-管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[saved_prompt.go](saved_prompt.go)、[config_overwrite.go](config_overwrite.go)、[evaluated.go](evaluated.go)、[config_snap.go](config_snap.go) 与 [config_switch.go](config_switch.go)，版本见 [versions.go](versions.go)，复制见 [clone.go](clone.go)，引用见 [references.go](references.go)，批量改接见 [rewire.go](rewire.go)，带连线新建准备见 [wire_create.go](wire_create.go)，衍生图片节点准备见 [derived.go](derived.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)，选区复制准备见 [copy.go](copy.go)
+管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、设定卡动态绑定、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[design_sheet.go](design_sheet.go)、[saved_prompt.go](saved_prompt.go)、[config_overwrite.go](config_overwrite.go)、[evaluated.go](evaluated.go)、[config_snap.go](config_snap.go) 与 [config_switch.go](config_switch.go)，版本见 [versions.go](versions.go)，复制见 [clone.go](clone.go)，引用见 [references.go](references.go)，批量改接见 [rewire.go](rewire.go)，带连线新建准备见 [wire_create.go](wire_create.go)，衍生图片节点准备见 [derived.go](derived.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)，选区复制准备见 [copy.go](copy.go)
 
 ## 表与类型
 
@@ -64,7 +64,7 @@
 
 ## 项目复制
 
-`PrepareProjectClone` 返回节点、配置与连线克隆语句及节点 ID 映射：按 `nodeOrder`（来自画布 `z_index ASC,rowid ASC`）优先、其余按 `rowid` 复制节点并保留名称、自动命名标记、类型锁定与 `next_version_number`。版本语句排在节点前以满足选中版本外键；配置保留槽位 `id` 与结构化提示词 token，重映射 `source_node_id` 与 `independent_asset` 的 `asset_id` 并重建 `node_config_assets` 索引；连线端点重映射并保留指向空节点的边。当前素材、选中版本、配置引用或连线端点缺少已克隆映射时返回错误，由调用方整笔回滚；该入口只构造语句，不提交事务或发布通知
+`PrepareProjectClone` 接收项目素材与项目设定卡（`designSheetIDMap`）两份映射并返回节点、配置与连线克隆语句及节点 ID 映射：按 `nodeOrder`（来自画布 `z_index ASC,rowid ASC`）优先、其余按 `rowid` 复制节点并保留名称、自动命名标记、类型锁定与 `next_version_number`。版本语句排在节点前以满足选中版本外键；配置保留槽位 `id` 与结构化提示词 token，重映射 `source_node_id`、`independent_asset` 的 `asset_id` 及命中 `designSheetIDMap` 的项目范围 `design_sheet_id`（全局设定卡与缺失绑定保持原值），并重建 `node_config_assets` 索引；连线端点重映射并保留指向空节点的边。当前素材、选中版本、配置引用或连线端点缺少已克隆映射时返回错误，由调用方整笔回滚；该入口只构造语句，不提交事务或发布通知
 
 ## 画布选区复制准备
 
@@ -76,7 +76,17 @@
 
 ## 跨项目 Blob 复用与资源库授权
 
-`AttachLibraryItems`/`AttachLibraryTextItems` 注入 `LibraryItemReader`/`LibraryTextItemReader`；桌面入口委托 [library](../library/README.md#素材条目) 的 `GetAuthorizedMediaItem`/`GetAuthorizedTextItem` 按 `targetProjectID` 校验，跨项目返回 `library.ErrScopeMismatch`，未注入时相应入口拒绝执行
+`AttachLibraryItems`/`AttachLibraryTextItems` 注入 `LibraryItemReader`/`LibraryTextItemReader`；`AttachDesignSheets` 注入只读 `DesignSheetReader`（[design_sheet.go](design_sheet.go)），node 模块不导入 library 包。桌面入口委托 [library](../library/README.md#素材条目) 与 [设定卡](../library/README.md#设定卡) 的授权读取按 `targetProjectID` 校验，跨项目返回 `library.ErrScopeMismatch`，未注入时相应入口拒绝执行
+
+## 设定卡动态绑定与提交展开
+
+`ReferenceSlot` 支持 `kind = "design_sheet"`：持久化 JSON 仅存 `id`、`kind`、`design_sheet_id` 与固定 `role = "reference"`，不缓存设定卡名称、描述或媒体列表，每次读取配置批量实时水合非持久化预览视图 `design_sheet`（含 `missing` 与逐项 `compatible` 标志）。`node_config_assets` 不索引设定卡，资源库删除设定卡不受画布节点反向阻断，引用槽位与提示词胶囊降级为失效红态（`design_sheet_missing` / `missing_design_sheet`）
+
+读取求值、准入统计、跨模型换框裁剪与任务提交共用同一设定卡展开投影规则：专职有序图片模式或无通用 `reference` 角色的模式判定整卡不可用（`design_sheet_unavailable_in_mode`）；其余模式仅过滤出通用 `reference` 接受的兼容媒体项参与配额统计与路径诊断，零兼容媒体时仅在接受 `text` 且特征描述非空时按 `PromptContextOnly` 上下文保留（不占媒体配额、不满足 `music` 歌词输入），否则报 `design_sheet_no_compatible_inputs`；同一设定卡兼容媒体按 `SlotID` 全有或全无参与配额与引用有效性判定，非空特征描述通过 `evaluated.has_implicit_prompt_content` 参与有效提示词判定；同节点禁止重复挂载同一 `design_sheet_id`（`design_sheet_already_referenced`），跨模型换框按目标模式整卡裁剪，同模型切模式保留槽位
+
+`AddConfigDesignSheetReference` / `AddConfigDesignSheetReferenceWithTransition` 在单写锁与单事务内依次校验任务锁、`expected_revision`、授权存在、同节点防重、目标模式与剩余配额后分配新 `SlotID` 追加槽位，供参考选择器、提示词 `@` 菜单、资源库引用与画布拖放共用。`PreviewConfigOverwrite` 将现有 `design_sheet` 槽位与 `independent_asset` 一并视作待替换的非连线槽位；画布复制（[copy.go](copy.go)）与删除恢复（[restore.go](restore.go)）批量核验存活状态，存活保留绑定（复制分配新 `SlotID`、恢复保留原 `SlotID`），已删除则跳过并计入 `SkippedAssetCount`
+
+`SubmitNodeTask` 在单事务内按槽位顺序展开兼容媒体项并经 `ReuseBlobInProjectStatements` 复用登记为 `ProjectAsset`（按 `blob_id` 去重，经 `generation.TaskSubmission.PreStatements` 与 `PendingAssets` 原子提交，失败零残留）；绑定设定卡的 `@` 引用原位展开为兼容媒体序词序列及冻结特征描述，未引用且描述非空的已挂载设定卡按槽位顺序追加描述文本至归档提示词末尾，随后再处理未引用上游文本节点。历史 `Asset Metadata` 仅记录单跳展开后的输入与冻结提示词，零耦合可变 `design_sheet_id`
 
 `FillEmptyNodeFromLibraryItem` 在 `Store.WithWrite` 内以 `ErrNodeNotEmpty` 拒绝非空节点，经授权条目与 [asset](../asset/README.md) 的 `ReuseBlobInProjectStatements` 登记或复用同一 `blob_id` 的 `ProjectAsset`，名称按条目名分配，素材、内容与名称同事务提交；新建素材时发布 `AssetResource` 的 `created` 与 `NodeResource` 的 `updated`。`FillEmptyTextNode` 只接受空文本节点，在写锁与任务锁内校验类型并写正文与机械默认名，同样发布两类通知
 
@@ -118,7 +128,7 @@
 
 `UpdateNodeConfig` 在同一 SQLite 写事务内对跨参数互斥约束执行确定性自动吸附（[config_snap.go](config_snap.go) `autoSnapParamsForMode`）：先清理 Hidden 参数并强制 Locked 默认值，`modeChanged` 时把不在新合法选项集且非自定义值的参数回退到模式默认值；随后固定点迭代匹配当前模式 `WhenParam -> TargetParam` 约束，仅当主参数在本次 patch 被显式修改、被吸附或切换模式，且目标参数未被本次 patch 显式指定时触发吸附。候选交集按约束 `AllowedValues` 声明顺序与模式选项求交，当前值非法时数值型取距离最近合法值（平局优先接近默认值或序前项），非数值型优先默认值再取首项；吸附与主参数变更同事务落盘并返回最新 `NodeConfig`（含最新 `evaluated`），`NodeConfigTransition` 完整捕获前后快照以支持单次撤销恢复两个参数。切换模型或供应商时在同一事务内执行换框重置，并将裁剪或重排后的参考槽位原子同步重建 `node_references` 表；`applyModelRules == false` 的项目撤销时间线字面恢复放行目标模型 `disabled`、`unavailable` 与双损坏只读保护态，仅拒绝非保护态的节点类型不匹配，同时保留修订号、提示词防覆盖、节点锁与版本联合撤销守卫
 
-项目撤销恢复经 `RestoreNodeConfigFieldsWithTransition` 返回事务内实际提交的 `NodeConfigTransition`；`NodeConfigPatch.ExpectedPromptSlotSources` 记录待恢复提示词引用槽位的期望来源（`node_reference` 比对 `Kind + SourceNodeID`，`independent_asset` 比对 `Kind + AssetID`），配置提交与 `RestoreNodeTypeChecked` 在最终 `References` 三路合并后统一校验来源，槽位来源已被外部占用改绑时不覆盖当前提示词，仅提示词补丁返回未应用。`RestoreNodeVersionAndConfig` 在节点写锁与单事务内校验现状并原子恢复版本指针与匹配配置，返回 `BeforeContent`、`ConfigTransition`、`ConfigSkipped` 与 `Applied`，内容与配置均未写入时不提交事务、不推进项目时间；`RestoreNodeTypeChecked` 在写锁内依次校验任务锁（`ErrNodeLocked` 可重试）、预期当前类型（不匹配返回 `ErrUndoTargetChanged`）与 `TypeLocked`（返回 `node_type_locked`），并返回实际前后快照与配置过渡供反向命令构造
+项目撤销恢复经 `RestoreNodeConfigFieldsWithTransition` 返回事务内实际提交的 `NodeConfigTransition`；`NodeConfigPatch.ExpectedPromptSlotSources` 记录待恢复提示词引用槽位的期望来源（`node_reference` 比对 `Kind + SourceNodeID`，`independent_asset` 比对 `Kind + AssetID`，`design_sheet` 比对 `Kind + DesignSheetID`），配置提交与 `RestoreNodeTypeChecked` 在最终 `References` 三路合并后统一校验来源，槽位来源已被外部占用改绑时不覆盖当前提示词，仅提示词补丁返回未应用。`RestoreNodeVersionAndConfig` 在节点写锁与单事务内校验现状并原子恢复版本指针与匹配配置，返回 `BeforeContent`、`ConfigTransition`、`ConfigSkipped` 与 `Applied`，内容与配置均未写入时不提交事务、不推进项目时间；`RestoreNodeTypeChecked` 在写锁内依次校验任务锁（`ErrNodeLocked` 可重试）、预期当前类型（不匹配返回 `ErrUndoTargetChanged`）与 `TypeLocked`（返回 `node_type_locked`），并返回实际前后快照与配置过渡供反向命令构造
 
 求值与 `SubmitNodeTask` 共用判空：空标识或 `TrimSpace` 后为空的文本置 `Empty`，其他读取错误返回；`node_reference` 按源节点当前 `current_asset_id` 读取，无内容或素材不存在时置 `Empty`；`independent_asset` 不豁免。仅当无有效文本输入且提示词无非空白文本或有效引用时触发 `prompt_required`，引用绑定已移除槽位、空来源或模式拒绝输入时返回 `prompt_ref_invalid`
 

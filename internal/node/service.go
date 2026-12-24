@@ -22,6 +22,7 @@ type Service struct {
 	savedPrompts SavedPromptReader
 	libraryItems LibraryItemReader
 	libraryText  LibraryTextItemReader
+	designSheets DesignSheetReader
 }
 
 func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes, catalog *generation.Service) *Service {
@@ -51,6 +52,10 @@ func (service *Service) AttachLibraryItems(reader LibraryItemReader) {
 
 func (service *Service) AttachLibraryTextItems(reader LibraryTextItemReader) {
 	service.libraryText = reader
+}
+
+func (service *Service) AttachDesignSheets(reader DesignSheetReader) {
+	service.designSheets = reader
 }
 
 func Migrations() []platform.Migration {

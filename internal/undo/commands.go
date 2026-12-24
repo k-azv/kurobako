@@ -1651,6 +1651,28 @@ func (service *Service) AddConfigLibraryReference(ctx context.Context, nodeID st
 	return afterConfig, nil
 }
 
+func (service *Service) AddConfigDesignSheetReference(ctx context.Context, nodeID, designSheetID string, expectedRevision int) (node.AddConfigDesignSheetReferenceResult, error) {
+	var (
+		result node.AddConfigDesignSheetReferenceResult
+		runErr error
+	)
+	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
+		var transition node.NodeConfigTransition
+		result, transition, runErr = service.nodes.AddConfigDesignSheetReferenceWithTransition(ctx, nodeID, designSheetID, expectedRevision)
+		if runErr != nil {
+			return false
+		}
+		_, pushed := service.recordNodeConfigTransition(projectID, nodeID, stack, epoch, transition)
+		return pushed
+	}); err != nil {
+		return node.AddConfigDesignSheetReferenceResult{}, err
+	}
+	if runErr != nil {
+		return node.AddConfigDesignSheetReferenceResult{}, runErr
+	}
+	return result, nil
+}
+
 func (service *Service) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int64, expectedWireSignature string, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
 	var (
 		result node.ApplyVersionConfigResult
@@ -1853,9 +1875,9 @@ func buildConfigInversePatch(nodeType string, before, after node.NodeConfig) (no
 		changed = true
 	}
 
-	beforeRefs := canonicalReferenceSlots(before.References)
-	afterRefs := canonicalReferenceSlots(after.References)
-	if !slices.Equal(beforeRefs, afterRefs) {
+	beforeRefs := node.SanitizeReferenceSlots(before.References)
+	afterRefs := node.SanitizeReferenceSlots(after.References)
+	if !slices.EqualFunc(beforeRefs, afterRefs, node.ReferenceSlotEqual) {
 		patch.ReferenceRestore = &node.ReferenceRestorePatch{
 			Before: beforeRefs,
 			After:  afterRefs,
@@ -1864,16 +1886,4 @@ func buildConfigInversePatch(nodeType string, before, after node.NodeConfig) (no
 	}
 
 	return patch, changed
-}
-
-func canonicalReferenceSlots(slots []node.ReferenceSlot) []node.ReferenceSlot {
-	out := make([]node.ReferenceSlot, len(slots))
-	for index, slot := range slots {
-		slot.Media = nil
-		if slot.Kind == "node_reference" {
-			slot.AssetID = ""
-		}
-		out[index] = slot
-	}
-	return out
 }

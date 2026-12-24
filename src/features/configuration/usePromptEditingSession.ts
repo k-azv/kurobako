@@ -24,7 +24,8 @@ interface PromptInFlightSettle {
 }
 
 interface MentionLinkSessionHandle {
-  readonly acceptServerRevision: (config: NodeConfig) => void;
+  readonly getLastConfirmedRevision: () => number;
+  readonly acceptServerRevision: (config: NodeConfig) => boolean;
   readonly applyDetachedTokens: (nextTokens: PromptToken[]) => void;
   readonly finish: (succeeded: boolean) => void;
 }
@@ -79,7 +80,7 @@ export interface PromptEditingSessionResult {
   retry: () => Promise<void>;
   flushPendingOnDispose: () => void;
   syncFromServer: (config: NodeConfig, refresh: boolean) => boolean;
-  acceptServerRevision: (config: NodeConfig) => void;
+  acceptServerRevision: (config: NodeConfig) => boolean;
   beginMentionLink: () => MentionLinkSessionHandle | null;
   waitForPendingMentionLinks: () => Promise<boolean>;
 }
@@ -123,11 +124,12 @@ function adoptFailedSession(session: PromptSession, failed: FailedEntityWrite): 
   session.revisionConflict = failed.revisionConflict ?? false;
 }
 
-function acceptSessionServerRevision(session: PromptSession, config: NodeConfig): void {
+function acceptSessionServerRevision(session: PromptSession, config: NodeConfig): boolean {
   if (session.revisionConflict || !promptTokensEqual(config.prompt, session.lastConfirmedPrompt)) {
-    return;
+    return false;
   }
   session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, config.revision);
+  return true;
 }
 
 function applyDetachedMentionTokens(
@@ -633,10 +635,10 @@ export function usePromptEditingSession({
     return refresh && changed;
   }, []);
 
-  const acceptServerRevision = useCallback((config: NodeConfig): void => {
+  const acceptServerRevision = useCallback((config: NodeConfig): boolean => {
     const session = sessionRef.current;
-    if (!session || session.nodeID !== activeNodeIDRef.current) return;
-    acceptSessionServerRevision(session, config);
+    if (!session || session.nodeID !== activeNodeIDRef.current) return false;
+    return acceptSessionServerRevision(session, config);
   }, []);
 
   const beginMentionLink = useCallback((): MentionLinkSessionHandle | null => {
@@ -647,6 +649,7 @@ export function usePromptEditingSession({
     originSession.pendingMentionLinks.add(deferred.promise);
     let finished = false;
     return {
+      getLastConfirmedRevision: () => originSession.lastConfirmedRevision,
       acceptServerRevision: (config) => acceptSessionServerRevision(originSession, config),
       applyDetachedTokens: (nextTokens) =>
         applyDetachedMentionTokens(originSession, hooksRef, nextTokens),

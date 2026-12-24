@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -32,8 +35,15 @@ const (
 	thumbnailTempMarker      = ".thumb.tmp-"
 	thumbnailVideoTimeout    = 10 * time.Second
 	thumbnailVideoMaxBytes   = 8 << 20
-	thumbnailVideoFilter     = "scale='max(1,min(iw,if(gte(iw,ih),512,trunc(iw*512/ih))))':'max(1,min(ih,if(gte(ih,iw),512,trunc(ih*512/iw))))'"
+	localThumbnailMaxBytes   = 2 << 20
 )
+
+func videoThumbnailFilter(maxEdge int) string {
+	return fmt.Sprintf(
+		"scale='max(1,min(iw,if(gte(iw,ih),%d,trunc(iw*%d/ih))))':'max(1,min(ih,if(gte(ih,iw),%d,trunc(ih*%d/iw))))'",
+		maxEdge, maxEdge, maxEdge, maxEdge,
+	)
+}
 
 // ffmpeg 通过继承的文件描述符读取受管视频，不按路径重新打开以保持 os.Root 边界；
 // 该方式依赖 /proc/self/fd 或 /dev/fd，其余平台不提供视频封面
@@ -187,10 +197,6 @@ func (media *MediaServer) generateThumbnail(source string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	bounds := decoded.Bounds()
-	scale := float64(thumbnailMaxEdge) / float64(max(bounds.Dx(), bounds.Dy()))
-	target := image.Rect(0, 0, max(1, int(float64(bounds.Dx())*scale)), max(1, int(float64(bounds.Dy())*scale)))
-
 	opaque := true
 	if pixels, ok := decoded.(interface{ Opaque() bool }); ok {
 		opaque = pixels.Opaque()
@@ -200,15 +206,34 @@ func (media *MediaServer) generateThumbnail(source string) (string, error) {
 		suffix = thumbnailPNGSuffix
 	}
 	return media.storeThumbnail(source, suffix, func(output io.Writer) error {
-		if opaque {
-			scaled := image.NewRGBA(target)
-			draw.CatmullRom.Scale(scaled, target, decoded, bounds, draw.Src, nil)
-			return jpeg.Encode(output, scaled, &jpeg.Options{Quality: thumbnailJPEGQuality})
-		}
-		scaled := image.NewNRGBA(target)
-		draw.CatmullRom.Scale(scaled, target, decoded, bounds, draw.Src, nil)
-		return png.Encode(output, scaled)
+		return encodeScaledImage(output, decoded, thumbnailMaxEdge, opaque)
 	})
+}
+
+func encodeScaledImage(output io.Writer, decoded image.Image, maxEdge int, opaque bool) error {
+	bounds := decoded.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	target := image.Rect(0, 0, width, height)
+	if max(width, height) > maxEdge {
+		scale := float64(maxEdge) / float64(max(width, height))
+		target = image.Rect(0, 0, max(1, int(float64(width)*scale)), max(1, int(float64(height)*scale)))
+	}
+	if opaque {
+		scaled := image.NewRGBA(target)
+		if target.Dx() == width && target.Dy() == height {
+			draw.Copy(scaled, image.Point{}, decoded, bounds, draw.Src, nil)
+		} else {
+			draw.CatmullRom.Scale(scaled, target, decoded, bounds, draw.Src, nil)
+		}
+		return jpeg.Encode(output, scaled, &jpeg.Options{Quality: thumbnailJPEGQuality})
+	}
+	scaled := image.NewNRGBA(target)
+	if target.Dx() == width && target.Dy() == height {
+		draw.Copy(scaled, image.Point{}, decoded, bounds, draw.Src, nil)
+	} else {
+		draw.CatmullRom.Scale(scaled, target, decoded, bounds, draw.Src, nil)
+	}
+	return png.Encode(output, scaled)
 }
 
 func videoThumbnailConcurrency() int {
@@ -238,43 +263,129 @@ func (media *MediaServer) generateVideoThumbnail(queueCtx context.Context, sourc
 		return "", err
 	}
 	defer file.Close()
-	input, inherited, err := videoThumbnailInput(file)
+	frame, err := extractVideoThumbnailFrame(ctx, file, thumbnailMaxEdge)
 	if err != nil {
 		return "", err
 	}
+	return media.storeThumbnail(source, thumbnailJPEGSuffix, func(output io.Writer) error {
+		_, err := output.Write(frame)
+		return err
+	})
+}
+
+func extractVideoThumbnailFrame(ctx context.Context, file *os.File, maxEdge int) ([]byte, error) {
+	input, inherited, err := videoThumbnailInput(file)
+	if err != nil {
+		return nil, err
+	}
 	command := exec.CommandContext(ctx, "ffmpeg",
 		"-v", "error", "-nostdin", "-i", input,
-		"-frames:v", "1", "-vf", thumbnailVideoFilter, "-q:v", "4",
+		"-frames:v", "1", "-vf", videoThumbnailFilter(maxEdge), "-q:v", "4",
 		"-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
 	command.ExtraFiles = inherited
 	stdout, err := command.StdoutPipe()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	if err := command.Start(); err != nil {
-		return "", err
+		return nil, err
 	}
 	frame, readErr := io.ReadAll(io.LimitReader(stdout, thumbnailVideoMaxBytes+1))
 	if readErr != nil || len(frame) > thumbnailVideoMaxBytes {
 		_ = command.Process.Kill()
 		_ = command.Wait()
 		if readErr != nil {
-			return "", readErr
+			return nil, readErr
 		}
-		return "", errors.New("platform: video thumbnail exceeds size limit")
+		return nil, errors.New("platform: video thumbnail exceeds size limit")
 	}
 	if err := command.Wait(); err != nil {
-		return "", fmt.Errorf("platform: ffmpeg thumbnail: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("platform: ffmpeg thumbnail: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	if _, err := jpeg.DecodeConfig(bytes.NewReader(frame)); err != nil {
-		return "", fmt.Errorf("platform: invalid video thumbnail: %w", err)
+		return nil, fmt.Errorf("platform: invalid video thumbnail: %w", err)
 	}
-	return media.storeThumbnail(source, thumbnailJPEGSuffix, func(output io.Writer) error {
-		_, err := output.Write(frame)
-		return err
-	})
+	return frame, nil
+}
+
+// BuildLocalMediaThumbnailDataURL 仅在内存中为刚由原生文件对话框选中的本地文件生成轻量预览 Data URL，不写入临时文件
+func BuildLocalMediaThumbnailDataURL(ctx context.Context, path, kind string, maxEdge int) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if maxEdge <= 0 || (kind != "image" && kind != "video") {
+		return "", nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("platform: local media path is not a regular file")
+	}
+	if kind == "video" {
+		videoCtx, cancel := context.WithTimeout(ctx, thumbnailVideoTimeout)
+		defer cancel()
+		frame, err := extractVideoThumbnailFrame(videoCtx, file, maxEdge)
+		if err != nil {
+			return "", err
+		}
+		return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(frame), nil
+	}
+	config, format, err := image.DecodeConfig(file)
+	if err != nil {
+		return "", err
+	}
+	if config.Width <= 0 || config.Height <= 0 ||
+		int64(config.Width)*int64(config.Height) > thumbnailMaxSourcePixels {
+		return "", errThumbnailUnneeded
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	if format == "jpeg" && !jpegOrientationIsNormal(file) {
+		if info.Size() > localThumbnailMaxBytes {
+			return "", errThumbnailUnneeded
+		}
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return "", err
+		}
+		raw, err := io.ReadAll(io.LimitReader(file, localThumbnailMaxBytes+1))
+		if err != nil || len(raw) > localThumbnailMaxBytes {
+			return "", errThumbnailUnneeded
+		}
+		return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(raw), nil
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	decoded, _, err := image.Decode(file)
+	if err != nil {
+		return "", err
+	}
+	opaque := true
+	if pixels, ok := decoded.(interface{ Opaque() bool }); ok {
+		opaque = pixels.Opaque()
+	}
+	var encoded bytes.Buffer
+	if err := encodeScaledImage(&encoded, decoded, maxEdge, opaque); err != nil {
+		return "", err
+	}
+	if encoded.Len() > localThumbnailMaxBytes {
+		return "", errors.New("platform: local image thumbnail exceeds size limit")
+	}
+	mimeType := "image/jpeg"
+	if !opaque {
+		mimeType = "image/png"
+	}
+	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(encoded.Bytes()), nil
 }
 
 // ffmpeg 需要可 seek 的输入才能读取位于文件尾部的 moov；继承已打开的文件描述符既满足该前提，

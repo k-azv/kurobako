@@ -269,7 +269,10 @@ func (service *Service) resolvePickerReferenceRole(ctx context.Context, target N
 	if !ok {
 		return "", platform.NewAppError("input_mode_unsupported", nil)
 	}
-	inputs := service.configReferenceInputs(ctx, target, config)
+	inputs, err := service.configReferenceInputs(ctx, target, config, mode, true)
+	if err != nil {
+		return "", err
+	}
 	admission := buildConfigReferenceAdmission(mode, inputs)
 	result, rejection := evaluateReferenceAdmissionResult(admission, sourceType, nil)
 	if !result.Allowed {

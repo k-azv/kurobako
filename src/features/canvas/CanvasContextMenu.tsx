@@ -16,6 +16,7 @@ import {
   Download,
   FileText,
   Info,
+  Layers3,
   Library,
   Pencil,
   Scan,
@@ -39,6 +40,7 @@ import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
+import { collectDesignSheetItemsFromNodes } from "@/components/shared/designSheetDraft";
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
@@ -145,6 +147,7 @@ export type CanvasMenu =
       edges: SelectionMenuEdge[];
       taskLocked: boolean;
       canExport: boolean;
+      canSaveDesignSheet?: boolean;
       fullGroupID?: string | null;
       hasGroupedMember?: boolean;
     })
@@ -477,6 +480,8 @@ export function createCanvasKeyboardMenu({
     returnFocus: Element | null,
   ): CanvasMenu => {
     const targets = collectSelectionMenuTargets(selectedNodes, edges, isEdgeInteractive);
+    const selectedIDSet = new Set(targets.nodeIDs);
+    const selectedFlowNodes = nodesRef.current.filter((node) => selectedIDSet.has(node.id));
     return {
       kind: "selection",
       anchor,
@@ -486,6 +491,7 @@ export function createCanvasKeyboardMenu({
       edges: targets.edges,
       taskLocked: hasTaskLockedNode(targets.nodeIDs, taskViewRef.current.lockedNodeIDs),
       canExport: selectionHasExportableNode(targets.nodeIDs, nodesRef.current, getTextBody),
+      canSaveDesignSheet: collectDesignSheetItemsFromNodes(selectedFlowNodes).length > 0,
       ...groupMembershipState(targets.nodeIDs),
     };
   };
@@ -699,6 +705,7 @@ export interface CanvasContextMenuProps {
   onDeleteNodes: (nodeIDs: string[]) => void;
   onDeleteSelection: (nodeIDs: string[], edges: SelectionMenuEdge[]) => void;
   onExportSelection: (nodeIDs: string[]) => void;
+  onSaveDesignSheetSelection?: (nodeIDs: string[]) => void;
   onDisconnect: (source: string, target: string) => void;
   onGroupNodes?: (nodeIDs: string[]) => void;
   onRemoveFromGroup?: (nodeIDs: string[]) => void;
@@ -707,36 +714,13 @@ export interface CanvasContextMenuProps {
   onUpdateGroupColor?: (groupID: string, color: CanvasGroupColorKey) => void;
 }
 
-export function CanvasContextMenu({
-  menu,
-  record,
-  hasClipboardSnapshot = false,
-  onClose,
-  onAdd,
-  onImportLocal,
-  onFitView,
-  onPreview,
-  onCrop,
-  onMetadata,
-  onReplace,
-  onExport,
-  exportBusy = false,
-  onSaveLibrary,
-  onSavePrompt,
-  onEditText,
-  onRename,
-  onCopyNodes,
-  onPasteAtPoint,
-  onDeleteNodes,
-  onDeleteSelection,
-  onExportSelection,
-  onDisconnect,
-  onGroupNodes,
-  onRemoveFromGroup,
-  onUngroup,
-  onRenameGroup,
-  onUpdateGroupColor,
-}: CanvasContextMenuProps): ReactElement | null {
+export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement | null {
+  const { menu, record, hasClipboardSnapshot = false, onClose, onAdd, onImportLocal } = props;
+  const { onFitView, onPreview, onCrop, onMetadata, onReplace, onExport } = props;
+  const { exportBusy = false, onSaveLibrary, onSavePrompt, onEditText, onRename } = props;
+  const { onCopyNodes, onPasteAtPoint, onDeleteNodes, onDeleteSelection } = props;
+  const { onExportSelection, onSaveDesignSheetSelection, onDisconnect } = props;
+  const { onGroupNodes, onRemoveFromGroup, onUngroup, onRenameGroup, onUpdateGroupColor } = props;
   const { messages } = useLocale();
   const focusReturn = useMenuFocusReturn({
     menuKey: menu,
@@ -828,6 +812,16 @@ export function CanvasContextMenu({
         >
           {messages.canvasMenuExportSelection()}
         </MenuItem>
+        {onSaveDesignSheetSelection ? (
+          <MenuItem
+            testID="selection-context-save-design-sheet"
+            icon={<Layers3 size={15} />}
+            disabled={!menu.canSaveDesignSheet}
+            onClick={() => runAction(true, () => onSaveDesignSheetSelection(menu.nodeIDs))}
+          >
+            {messages.canvasMenuSaveAsDesignSheet()}
+          </MenuItem>
+        ) : null}
         {renderGroupMembershipMenuItem({
           ungroupTestID: "selection-context-ungroup",
           groupTestID: "selection-context-group",

@@ -202,7 +202,7 @@ func (service *Service) ApplySavedPromptWithTransition(
 			createdAssetIDs = created
 			pendingAssets = assetsMap
 			statements = append(statements, materializedStatements...)
-			next.References = sanitizeReferenceSlots(planned.AttachmentPlan.references)
+			next.References = SanitizeReferenceSlots(planned.AttachmentPlan.references)
 		}
 		configStatements, err := nodeConfigStatements(nodeID, next, overwriteCtx.revision+1)
 		if err != nil {

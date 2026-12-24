@@ -1,8 +1,10 @@
+import { subscribeResourceChanges, type ResourceChange } from "@/api/events";
 import type {
   ConfigReferenceAdmission,
   ModelSummary,
   Node,
   NodeConfig,
+  PromptToken,
   ReferenceSlot,
   ValidationIssue,
 } from "@/api/client";
@@ -158,10 +160,12 @@ function applyPromptOverride(
   issues: readonly ValidationIssue[],
   promptEmpty: boolean,
   textSlotCount: number,
+  hasImplicitPromptContent = false,
 ): ValidationIssue[] {
   const hadPromptRequired = issues.some((issue) => issue.code === "prompt_required");
   const kept = issues.filter((issue) => issue.code !== "prompt_required");
-  const promptRequired = promptEmpty && (textSlotCount === 0 || hadPromptRequired);
+  const effectivePromptEmpty = promptEmpty && !hasImplicitPromptContent;
+  const promptRequired = effectivePromptEmpty && (textSlotCount === 0 || hadPromptRequired);
   if (!promptRequired) return kept;
   return [...kept, { severity: "error", code: "prompt_required", field: "prompt" }];
 }
@@ -243,6 +247,7 @@ export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigRead
       evaluated.submit_errors ?? [],
       promptEmpty,
       textSlotCount,
+      Boolean(evaluated.has_implicit_prompt_content),
     );
     if (statusIssue) invalidReasons.push(renderValidationIssue(statusIssue));
     for (const issue of submitErrors) {
@@ -482,6 +487,36 @@ export function collectReferencedAssetKey(
   return [...ids].sort().join("|");
 }
 
+export function collectAttachedDesignSheetIDs(
+  references: readonly ReferenceSlot[] | undefined,
+): string[] {
+  return (references ?? [])
+    .filter((slot) => slot.kind === "design_sheet" && slot.design_sheet_id)
+    .map((slot) => slot.design_sheet_id!);
+}
+
+export function collectMissingDesignSheetFallbackLabels(
+  references: readonly ReferenceSlot[] | undefined,
+  prompt: readonly PromptToken[] | undefined,
+): Record<string, string> | undefined {
+  const missingIDs = new Set<string>();
+  for (const slot of references ?? []) {
+    if (slot.kind === "design_sheet" && slot.design_sheet?.missing && slot.id) {
+      missingIDs.add(slot.id);
+    }
+  }
+  if (missingIDs.size === 0) return undefined;
+  const labels: Record<string, string> = {};
+  for (const token of prompt ?? []) {
+    if (token.type !== "ref" || !token.slot_id || !missingIDs.has(token.slot_id)) continue;
+    const label = token.fallback_label?.trim();
+    if (label && !labels[token.slot_id]) {
+      labels[token.slot_id] = label;
+    }
+  }
+  return labels;
+}
+
 export function collectReferencedNodeIDs(
   node: Node | undefined,
   config: NodeConfig | undefined,
@@ -503,7 +538,11 @@ export function shouldRefreshForChange(
   nodeID: string,
   sourceIDs: Set<string>,
   assetIDs: Set<string>,
+  hasDesignSheetSlots = false,
 ): boolean {
+  if (change.resource === "library") {
+    return hasDesignSheetSlots;
+  }
   if (change.resource !== "node" && change.resource !== "asset" && change.resource !== "provider") {
     return false;
   }
@@ -519,6 +558,51 @@ export function shouldRefreshForChange(
     return false;
   }
   return true;
+}
+
+export function subscribeConfigResourceChanges(options: {
+  nodeID: string;
+  referenceKey: string;
+  referencedAssetKey: string;
+  hasDesignSheetSlots: boolean;
+  onNodeDeleted: () => void;
+  onSourceRestored: (sourceID: string) => void;
+  onSourceDeleted: (sourceID: string) => void;
+  onRefresh: () => void;
+  shouldIgnore: () => boolean;
+}): () => void {
+  const sourceIDs = new Set(options.referenceKey ? options.referenceKey.split("|") : []);
+  const assetIDs = new Set(options.referencedAssetKey ? options.referencedAssetKey.split("|") : []);
+  return subscribeResourceChanges((change: ResourceChange) => {
+    if (options.shouldIgnore()) return;
+    if (change.resource === "node" && change.kind === "deleted" && change.id === options.nodeID) {
+      options.onNodeDeleted();
+      return;
+    }
+    if (change.resource === "node" && change.kind === "restored" && change.id) {
+      options.onSourceRestored(change.id);
+    }
+    if (
+      !shouldRefreshForChange(
+        change,
+        options.nodeID,
+        sourceIDs,
+        assetIDs,
+        options.hasDesignSheetSlots,
+      )
+    ) {
+      return;
+    }
+    if (
+      change.resource === "node" &&
+      change.kind === "deleted" &&
+      change.id &&
+      sourceIDs.has(change.id)
+    ) {
+      options.onSourceDeleted(change.id);
+    }
+    options.onRefresh();
+  });
 }
 
 export function collectSourceTypes(
@@ -539,6 +623,7 @@ export function resolveReferenceSlotKind(
   slot: ReferenceSlot,
   sourceTypes: Record<string, string>,
 ): string {
+  if (slot.kind === "design_sheet") return "design_sheet";
   const mime = slot.media?.mime_type ?? "";
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";

@@ -305,6 +305,7 @@ export interface CanvasSurfaceProps
   nodeMenuRecord: CanvasNode | undefined;
   openSaveLibrary: (nodeID: string) => void;
   openSavePrompt: (nodeID: string) => void;
+  openSaveDesignSheetSelection: (nodeIDs: string[]) => void;
   openImageCrop: (nodeID: string) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
@@ -771,6 +772,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openViewer,
     openSaveLibrary,
     openSavePrompt,
+    openSaveDesignSheetSelection,
     openImageCrop,
     chooseMedia,
     exportMedia,
@@ -1057,6 +1059,10 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       onExportSelection={(nodeIDs) => {
                         setMenu(null);
                         setBatchExportRequest({ mode: "selection", nodeIDs });
+                      }}
+                      onSaveDesignSheetSelection={(nodeIDs) => {
+                        setMenu(null);
+                        openSaveDesignSheetSelection(nodeIDs);
                       }}
                       onDisconnect={(source, target) => {
                         const liveEdge = canvasStore

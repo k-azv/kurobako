@@ -26,11 +26,16 @@ import {
 import type { NodeKind } from "@/components/nodeKinds";
 import { useMediaExport } from "@/components/shared/mediaExport";
 import {
+  buildSaveDesignSheetSource,
+  collectDesignSheetItemsFromNodes,
+} from "@/components/shared/designSheetDraft";
+import {
   type CanvasNodeProjectionMap,
   CanvasOverlaySlotProps,
   CanvasReadState,
   HighlightedReferenceEdge,
   ImageCropTarget,
+  SaveDesignSheetSource,
   SavePromptSource,
   SaveToLibrarySource,
   SelectedNodeAnchor,
@@ -58,6 +63,8 @@ import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
 import {
+  projectLibraryCanvasNodes,
+  projectSelectedLibraryNode,
   projectViewerApplyFeedback,
   projectViewerMedia,
   projectViewerVersions,
@@ -78,9 +85,11 @@ import {
   CanvasConnectionVisibilityContext,
   CanvasMinimapContext,
   CanvasSearchContext,
+  createVersionSelectorContext,
   NodeResizeGestureContext,
   useExpandedVersionState,
   type SelectedNodeStore,
+  type VersionSelectorActionHandlers,
   type VersionSelectorContextValue,
 } from "./contexts";
 import { createCanvasVersionOperations } from "./configOverwritePreview";
@@ -135,8 +144,6 @@ export interface CanvasProps {
   renderOverlays?: (slot: CanvasOverlaySlotProps) => ReactNode;
   children: ReactNode;
 }
-
-const EMPTY_LIBRARY_NODES: CanvasOverlaySlotProps["libraryCanvasNodes"] = [];
 
 export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const {
@@ -217,6 +224,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     null,
   );
   const [saveLibrarySource, setSaveLibrarySource] = useState<SaveToLibrarySource | null>(null);
+  const [saveDesignSheetSource, setSaveDesignSheetSource] = useState<SaveDesignSheetSource | null>(
+    null,
+  );
+  const saveDesignSheetNonceRef = useRef(0);
   const [savePromptSource, setSavePromptSource] = useState<SavePromptSource | null>(null);
   const [dragging, setDragging] = useState(false);
   const focusContextRef = useRef<CanvasConnectionVisibilityFocusContext>({
@@ -297,6 +308,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     libraryOpen ||
     batchExportRequest !== null ||
     saveLibrarySource ||
+    saveDesignSheetSource ||
     savePromptSource,
   );
 
@@ -845,6 +857,18 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     flushPendingLayouts: flushPendingCanvasLayouts,
   });
 
+  const openSaveDesignSheetSelection = useCallback((nodeIDs: string[]) => {
+    const idSet = new Set(nodeIDs);
+    const items = collectDesignSheetItemsFromNodes(
+      nodesRef.current.filter((node) => idSet.has(node.id)),
+    );
+    const source = buildSaveDesignSheetSource(
+      `selection:${++saveDesignSheetNonceRef.current}`,
+      items,
+    );
+    if (source) setSaveDesignSheetSource(source);
+  }, []);
+
   const isNonDragGestureActive = useCallback(
     () =>
       connectionDrag.current !== null ||
@@ -941,84 +965,38 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     run,
   });
 
-  const versionActionRef = useRef({
+  const versionActionHandlers: VersionSelectorActionHandlers = {
     setExpandedVersion: anchor.setExpandedVersion,
     versionOps,
-    openViewer: nodeActions.openViewer,
-    resizeAudioDrawer: anchor.resizeAudioDrawer,
-  });
-  versionActionRef.current = {
-    setExpandedVersion: anchor.setExpandedVersion,
-    versionOps,
-    openViewer: nodeActions.openViewer,
-    resizeAudioDrawer: anchor.resizeAudioDrawer,
+    onStartVersionDrag: versionDrag.startDrag,
+    onDirectSwitchError: (message) => setError(message),
+    onVersionListChange: (nodeID, versions) => {
+      setViewer((current) => projectViewerVersions(current, nodeID, versions));
+    },
+    onAudioDrawerResize: anchor.resizeAudioDrawer,
+    onOpenVersionViewer: (nodeID, versionID, versions, selectedVersionID, returnFocus) =>
+      nodeActions.openViewer(nodeID, false, {
+        versionID,
+        versions,
+        selectedVersionID,
+        returnFocus,
+      }),
   };
+  const versionActionRef = useRef<VersionSelectorActionHandlers>(versionActionHandlers);
+  versionActionRef.current = versionActionHandlers;
 
   // Context 值在画布生命周期内保持恒定引用，展开态由节点级 Zustand store 细粒度订阅
   const versionSelectorContext = useMemo<VersionSelectorContextValue>(
-    () => ({
-      expandedStore,
-      setExpandedNodeID: (nodeID) => versionActionRef.current.setExpandedVersion(nodeID),
-      onRequestSwitchVersion: (nodeID, version, applyConfig, previewPlan) =>
-        applyConfig
-          ? versionActionRef.current.versionOps.switchVersionAndApplyConfig(
-              nodeID,
-              version,
-              previewPlan,
-            )
-          : versionActionRef.current.versionOps.switchVersion(nodeID, version),
-      onPreviewVersionConfig: (nodeID, versionID) =>
-        versionActionRef.current.versionOps.previewVersionConfig(nodeID, versionID),
-      onApplyVersionConfig: (nodeID, versionID) =>
-        versionActionRef.current.versionOps.applyVersionConfig(nodeID, versionID),
-      onBranchVersion: (nodeID, version, options) =>
-        versionActionRef.current.versionOps.branchVersionToNode(nodeID, version, options),
-      onStartVersionDrag: versionDrag.startDrag,
-      onDeleteVersion: (nodeID, versionID) =>
-        versionActionRef.current.versionOps.deleteGenerationVersion(nodeID, versionID),
-      onRetryVersionConfig: (nodeID, version, previewPlan) =>
-        versionActionRef.current.versionOps.retryVersionConfig(nodeID, version, previewPlan),
-      onRetryVersionCanvasReload: (nodeID) =>
-        versionActionRef.current.versionOps.retryVersionCanvasReload(nodeID),
-      onOpenVersionViewer: (nodeID, versionID, versions, selectedVersionID, returnFocus) =>
-        versionActionRef.current.openViewer(nodeID, false, {
-          versionID,
-          versions,
-          selectedVersionID,
-          returnFocus,
-        }),
-      onDirectSwitchError: (message) => setError(message),
-      onVersionListChange: (nodeID, versions) => {
-        setViewer((current) => projectViewerVersions(current, nodeID, versions));
-      },
-      onAudioDrawerResize: (nodeID, bottom) =>
-        versionActionRef.current.resizeAudioDrawer(nodeID, bottom),
-    }),
+    () => createVersionSelectorContext(expandedStore, versionActionRef),
     [expandedStore],
   );
 
-  const selectedLibraryNode = useMemo(() => {
-    if (!libraryOpen) return undefined;
-    const selected = nodes.filter((node) => node.selected);
-    if (selected.length !== 1) return undefined;
-    const match = selected[0]!;
-    return {
-      nodeID: match.id,
-      type: match.type ?? "image",
-      taskLocked: Boolean(match.data.taskLocked),
-    };
-  }, [libraryOpen, nodes]);
-
+  const selectedLibraryNode = useMemo(
+    () => projectSelectedLibraryNode(libraryOpen, nodes),
+    [libraryOpen, nodes],
+  );
   const libraryCanvasNodes = useMemo(
-    () =>
-      libraryOpen
-        ? nodes.map((candidate) => ({
-            id: candidate.id,
-            type: candidate.type ?? "image",
-            hasContent: Boolean(candidate.data.currentAssetID || candidate.data.media),
-            taskLocked: Boolean(candidate.data.taskLocked),
-          }))
-        : EMPTY_LIBRARY_NODES,
+    () => projectLibraryCanvasNodes(libraryOpen, nodes),
     [libraryOpen, nodes],
   );
 
@@ -1156,6 +1134,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     dropLibraryAsset: assetActions.dropLibraryAsset,
     dropLibraryItem: assetActions.dropLibraryItem,
     dropSavedPrompt: assetActions.dropSavedPrompt,
+    dropDesignSheet: assetActions.dropDesignSheet,
+    attachDesignSheet: assetActions.attachDesignSheet,
     addLibraryItemToCanvas: assetActions.addLibraryItemToCanvas,
     addProjectAssetToCanvas: assetActions.addProjectAssetToCanvas,
     applyLibraryPrompt: assetActions.applyLibraryPrompt,
@@ -1164,6 +1144,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     openSaveAsset: nodeActions.openSaveAsset,
     saveLibrarySource,
     setSaveLibrarySource,
+    saveDesignSheetSource,
+    setSaveDesignSheetSource,
     savePromptSource,
     setSavePromptSource,
     imageCropTarget,
@@ -1181,6 +1163,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
             <CanvasSurface
               {...assetActions}
               {...nodeActions}
+              openSaveDesignSheetSelection={openSaveDesignSheetSelection}
               openImageCrop={imageCrop.openFromNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}

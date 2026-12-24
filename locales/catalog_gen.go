@@ -2268,6 +2268,148 @@ func (msgs Messages) ErrLibraryAssetMissingBlob() string {
 	return Catalog.Format(msgs.locale, "errLibraryAssetMissingBlob", nil)
 }
 
+// ErrDesignSheetNotFound says "Design sheet not found or deleted"
+// in the language the app shows.
+//
+// Error when a design sheet does not exist or has been deleted.
+func ErrDesignSheetNotFound() string { return In(i18n.Locale()).ErrDesignSheetNotFound() }
+
+// ErrDesignSheetNotFound says "Design sheet not found or deleted"
+// in the language of msgs.
+//
+// Error when a design sheet does not exist or has been deleted.
+func (msgs Messages) ErrDesignSheetNotFound() string {
+	return Catalog.Format(msgs.locale, "errDesignSheetNotFound", nil)
+}
+
+// ErrDesignSheetEmpty says "Add at least one media item or enter a description"
+// in the language the app shows.
+//
+// Error when saving a design sheet with neither media references nor a
+// description.
+func ErrDesignSheetEmpty() string { return In(i18n.Locale()).ErrDesignSheetEmpty() }
+
+// ErrDesignSheetEmpty says "Add at least one media item or enter a description"
+// in the language of msgs.
+//
+// Error when saving a design sheet with neither media references nor a
+// description.
+func (msgs Messages) ErrDesignSheetEmpty() string {
+	return Catalog.Format(msgs.locale, "errDesignSheetEmpty", nil)
+}
+
+// ErrDesignSheetLimitExceeded says "A design sheet supports up to 16 media items"
+// in the language the app shows.
+//
+// Error when a design sheet exceeds the maximum of 16 media items.
+func ErrDesignSheetLimitExceeded() string { return In(i18n.Locale()).ErrDesignSheetLimitExceeded() }
+
+// ErrDesignSheetLimitExceeded says "A design sheet supports up to 16 media items"
+// in the language of msgs.
+//
+// Error when a design sheet exceeds the maximum of 16 media items.
+func (msgs Messages) ErrDesignSheetLimitExceeded() string {
+	return Catalog.Format(msgs.locale, "errDesignSheetLimitExceeded", nil)
+}
+
+// ErrInvalidDesignSheetItem says "Invalid design sheet media item"
+// in the language the app shows.
+//
+// Error when a design sheet item has missing or ambiguous source fields.
+func ErrInvalidDesignSheetItem() string { return In(i18n.Locale()).ErrInvalidDesignSheetItem() }
+
+// ErrInvalidDesignSheetItem says "Invalid design sheet media item"
+// in the language of msgs.
+//
+// Error when a design sheet item has missing or ambiguous source fields.
+func (msgs Messages) ErrInvalidDesignSheetItem() string {
+	return Catalog.Format(msgs.locale, "errInvalidDesignSheetItem", nil)
+}
+
+// ErrDesignSheetAlreadyReferenced says "This design sheet is already attached"
+// in the language the app shows.
+//
+// Error when attempting to attach the same design sheet more than once to a
+// node.
+func ErrDesignSheetAlreadyReferenced() string {
+	return In(i18n.Locale()).ErrDesignSheetAlreadyReferenced()
+}
+
+// ErrDesignSheetAlreadyReferenced says "This design sheet is already attached"
+// in the language of msgs.
+//
+// Error when attempting to attach the same design sheet more than once to a
+// node.
+func (msgs Messages) ErrDesignSheetAlreadyReferenced() string {
+	return Catalog.Format(msgs.locale, "errDesignSheetAlreadyReferenced", nil)
+}
+
+// ErrDesignSheetInvalid says "Invalid design sheet reference"
+// in the language the app shows.
+//
+// Error when a design sheet reference slot contains malformed fields.
+func ErrDesignSheetInvalid() string { return In(i18n.Locale()).ErrDesignSheetInvalid() }
+
+// ErrDesignSheetInvalid says "Invalid design sheet reference"
+// in the language of msgs.
+//
+// Error when a design sheet reference slot contains malformed fields.
+func (msgs Messages) ErrDesignSheetInvalid() string {
+	return Catalog.Format(msgs.locale, "errDesignSheetInvalid", nil)
+}
+
+// ErrDesignSheetMissing says "Referenced design sheet no longer exists; remove or replace it"
+// in the language the app shows.
+//
+// Validation error when a node references a deleted or unauthorized design
+// sheet.
+func ErrDesignSheetMissing() string { return In(i18n.Locale()).ErrDesignSheetMissing() }
+
+// ErrDesignSheetMissing says "Referenced design sheet no longer exists; remove or replace it"
+// in the language of msgs.
+//
+// Validation error when a node references a deleted or unauthorized design
+// sheet.
+func (msgs Messages) ErrDesignSheetMissing() string {
+	return Catalog.Format(msgs.locale, "errDesignSheetMissing", nil)
+}
+
+// ErrDesignSheetUnavailableInMode says "Design sheets cannot be used in this input mode"
+// in the language the app shows.
+//
+// Validation or attachment error when the current input mode rejects design
+// sheets.
+func ErrDesignSheetUnavailableInMode() string {
+	return In(i18n.Locale()).ErrDesignSheetUnavailableInMode()
+}
+
+// ErrDesignSheetUnavailableInMode says "Design sheets cannot be used in this input mode"
+// in the language of msgs.
+//
+// Validation or attachment error when the current input mode rejects design
+// sheets.
+func (msgs Messages) ErrDesignSheetUnavailableInMode() string {
+	return Catalog.Format(msgs.locale, "errDesignSheetUnavailableInMode", nil)
+}
+
+// ErrDesignSheetNoCompatibleInputs says "This design sheet has no compatible media or usable description for the current input mode"
+// in the language the app shows.
+//
+// Validation or attachment error when a design sheet yields no usable media
+// or prompt description in the current input mode.
+func ErrDesignSheetNoCompatibleInputs() string {
+	return In(i18n.Locale()).ErrDesignSheetNoCompatibleInputs()
+}
+
+// ErrDesignSheetNoCompatibleInputs says "This design sheet has no compatible media or usable description for the current input mode"
+// in the language of msgs.
+//
+// Validation or attachment error when a design sheet yields no usable media
+// or prompt description in the current input mode.
+func (msgs Messages) ErrDesignSheetNoCompatibleInputs() string {
+	return Catalog.Format(msgs.locale, "errDesignSheetNoCompatibleInputs", nil)
+}
+
 // ErrAssetServiceUnavailable says "Asset service is temporarily unavailable. Please try again later"
 // in the language the app shows.
 //
@@ -6968,6 +7110,24 @@ func ValidationPromptRefUnavailableInMode() string {
 // rejected by the current input mode.
 func (msgs Messages) ValidationPromptRefUnavailableInMode() string {
 	return Catalog.Format(msgs.locale, "validationPromptRefUnavailableInMode", nil)
+}
+
+// ValidationPromptRefMissingDesignSheet says "Referenced design sheet was deleted or is unavailable; remove or replace it"
+// in the language the app shows.
+//
+// Prompt reference validation and slot diagnostic error when the bound
+// design sheet no longer exists or is unauthorized.
+func ValidationPromptRefMissingDesignSheet() string {
+	return In(i18n.Locale()).ValidationPromptRefMissingDesignSheet()
+}
+
+// ValidationPromptRefMissingDesignSheet says "Referenced design sheet was deleted or is unavailable; remove or replace it"
+// in the language of msgs.
+//
+// Prompt reference validation and slot diagnostic error when the bound
+// design sheet no longer exists or is unauthorized.
+func (msgs Messages) ValidationPromptRefMissingDesignSheet() string {
+	return Catalog.Format(msgs.locale, "validationPromptRefMissingDesignSheet", nil)
 }
 
 // ValidationPromptRefInvalidFallback says "Prompt reference is invalid; remove or reselect it"
@@ -15232,14 +15392,14 @@ func (msgs Messages) PanelRemovePromptRefAriaLabel(label string) string {
 	return Catalog.Format(msgs.locale, "panelRemovePromptRefAriaLabel", map[string]any{"label": label})
 }
 
-// PanelMentionMenuAriaLabel says "Insert reference or link canvas node"
+// PanelMentionMenuAriaLabel says "Insert reference, link canvas node, or attach design sheet"
 // in the language the app shows.
 //
 // Accessible listbox label for the @ mention candidate menu in the prompt
 // editor.
 func PanelMentionMenuAriaLabel() string { return In(i18n.Locale()).PanelMentionMenuAriaLabel() }
 
-// PanelMentionMenuAriaLabel says "Insert reference or link canvas node"
+// PanelMentionMenuAriaLabel says "Insert reference, link canvas node, or attach design sheet"
 // in the language of msgs.
 //
 // Accessible listbox label for the @ mention candidate menu in the prompt
@@ -15280,6 +15440,22 @@ func (msgs Messages) PanelMentionGroupCanvasNodes() string {
 	return Catalog.Format(msgs.locale, "panelMentionGroupCanvasNodes", nil)
 }
 
+// PanelMentionGroupDesignSheets says "Design sheets"
+// in the language the app shows.
+//
+// Group heading inside the @ mention menu for unattached design sheets that
+// can be mounted and inserted.
+func PanelMentionGroupDesignSheets() string { return In(i18n.Locale()).PanelMentionGroupDesignSheets() }
+
+// PanelMentionGroupDesignSheets says "Design sheets"
+// in the language of msgs.
+//
+// Group heading inside the @ mention menu for unattached design sheets that
+// can be mounted and inserted.
+func (msgs Messages) PanelMentionGroupDesignSheets() string {
+	return Catalog.Format(msgs.locale, "panelMentionGroupDesignSheets", nil)
+}
+
 // PanelMentionCanvasLoading says "Loading canvas nodes..."
 // in the language the app shows.
 //
@@ -15296,34 +15472,52 @@ func (msgs Messages) PanelMentionCanvasLoading() string {
 	return Catalog.Format(msgs.locale, "panelMentionCanvasLoading", nil)
 }
 
-// PanelMentionNoMatches says "No matching references or canvas nodes"
+// PanelMentionDesignSheetsLoading says "Loading design sheets..."
+// in the language the app shows.
+//
+// Compact loading status inside the @ mention menu while fetching design
+// sheets.
+func PanelMentionDesignSheetsLoading() string {
+	return In(i18n.Locale()).PanelMentionDesignSheetsLoading()
+}
+
+// PanelMentionDesignSheetsLoading says "Loading design sheets..."
+// in the language of msgs.
+//
+// Compact loading status inside the @ mention menu while fetching design
+// sheets.
+func (msgs Messages) PanelMentionDesignSheetsLoading() string {
+	return Catalog.Format(msgs.locale, "panelMentionDesignSheetsLoading", nil)
+}
+
+// PanelMentionNoMatches says "No matching references, canvas nodes, or design sheets"
 // in the language the app shows.
 //
 // Empty state inside the @ mention menu when the filter query matches no
-// attached references or canvas nodes.
+// attached references, canvas nodes, or design sheets.
 func PanelMentionNoMatches() string { return In(i18n.Locale()).PanelMentionNoMatches() }
 
-// PanelMentionNoMatches says "No matching references or canvas nodes"
+// PanelMentionNoMatches says "No matching references, canvas nodes, or design sheets"
 // in the language of msgs.
 //
 // Empty state inside the @ mention menu when the filter query matches no
-// attached references or canvas nodes.
+// attached references, canvas nodes, or design sheets.
 func (msgs Messages) PanelMentionNoMatches() string {
 	return Catalog.Format(msgs.locale, "panelMentionNoMatches", nil)
 }
 
-// PanelMentionEmpty says "No references or canvas nodes available yet"
+// PanelMentionEmpty says "No references, canvas nodes, or design sheets available yet"
 // in the language the app shows.
 //
-// Empty state inside the @ mention menu when no attached references or
-// linkable canvas nodes are available.
+// Empty state inside the @ mention menu when no attached references,
+// linkable canvas nodes, or design sheets are available.
 func PanelMentionEmpty() string { return In(i18n.Locale()).PanelMentionEmpty() }
 
-// PanelMentionEmpty says "No references or canvas nodes available yet"
+// PanelMentionEmpty says "No references, canvas nodes, or design sheets available yet"
 // in the language of msgs.
 //
-// Empty state inside the @ mention menu when no attached references or
-// linkable canvas nodes are available.
+// Empty state inside the @ mention menu when no attached references,
+// linkable canvas nodes, or design sheets are available.
 func (msgs Messages) PanelMentionEmpty() string {
 	return Catalog.Format(msgs.locale, "panelMentionEmpty", nil)
 }
@@ -16132,6 +16326,20 @@ func (msgs Messages) LibraryFilterPrompts() string {
 	return Catalog.Format(msgs.locale, "libraryFilterPrompts", nil)
 }
 
+// LibraryFilterDesignSheets says "Design Sheets"
+// in the language the app shows.
+//
+// Filter tab label showing only design sheets in the Library browser.
+func LibraryFilterDesignSheets() string { return In(i18n.Locale()).LibraryFilterDesignSheets() }
+
+// LibraryFilterDesignSheets says "Design Sheets"
+// in the language of msgs.
+//
+// Filter tab label showing only design sheets in the Library browser.
+func (msgs Messages) LibraryFilterDesignSheets() string {
+	return Catalog.Format(msgs.locale, "libraryFilterDesignSheets", nil)
+}
+
 // LibraryItemCount says "{count, plural, one {# item} other {# items}}"
 // in the language the app shows.
 //
@@ -16252,6 +16460,622 @@ func LibraryEmptyAssets() string { return In(i18n.Locale()).LibraryEmptyAssets()
 // exist in the current folder.
 func (msgs Messages) LibraryEmptyAssets() string {
 	return Catalog.Format(msgs.locale, "libraryEmptyAssets", nil)
+}
+
+// LibraryEmptyDesignSheets says "No design sheets in this folder"
+// in the language the app shows.
+//
+// Empty state heading when the Design Sheets filter is active and no design
+// sheets exist in the current folder.
+func LibraryEmptyDesignSheets() string { return In(i18n.Locale()).LibraryEmptyDesignSheets() }
+
+// LibraryEmptyDesignSheets says "No design sheets in this folder"
+// in the language of msgs.
+//
+// Empty state heading when the Design Sheets filter is active and no design
+// sheets exist in the current folder.
+func (msgs Messages) LibraryEmptyDesignSheets() string {
+	return Catalog.Format(msgs.locale, "libraryEmptyDesignSheets", nil)
+}
+
+// LibraryEmptyDesignSheetsSearch says "No matching design sheets"
+// in the language the app shows.
+//
+// Empty state heading when a design sheet keyword search matches no entries
+// in the current folder.
+func LibraryEmptyDesignSheetsSearch() string {
+	return In(i18n.Locale()).LibraryEmptyDesignSheetsSearch()
+}
+
+// LibraryEmptyDesignSheetsSearch says "No matching design sheets"
+// in the language of msgs.
+//
+// Empty state heading when a design sheet keyword search matches no entries
+// in the current folder.
+func (msgs Messages) LibraryEmptyDesignSheetsSearch() string {
+	return Catalog.Format(msgs.locale, "libraryEmptyDesignSheetsSearch", nil)
+}
+
+// LibraryDesignSheetSearchPlaceholder says "Search design sheets"
+// in the language the app shows.
+//
+// Placeholder text for the keyword search input in the Library Design
+// Sheets view.
+func LibraryDesignSheetSearchPlaceholder() string {
+	return In(i18n.Locale()).LibraryDesignSheetSearchPlaceholder()
+}
+
+// LibraryDesignSheetSearchPlaceholder says "Search design sheets"
+// in the language of msgs.
+//
+// Placeholder text for the keyword search input in the Library Design
+// Sheets view.
+func (msgs Messages) LibraryDesignSheetSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetSearchPlaceholder", nil)
+}
+
+// LibraryDesignSheetSearchAriaLabel says "Search design sheets"
+// in the language the app shows.
+//
+// Accessible label for the keyword search input in the Library Design
+// Sheets view.
+func LibraryDesignSheetSearchAriaLabel() string {
+	return In(i18n.Locale()).LibraryDesignSheetSearchAriaLabel()
+}
+
+// LibraryDesignSheetSearchAriaLabel says "Search design sheets"
+// in the language of msgs.
+//
+// Accessible label for the keyword search input in the Library Design
+// Sheets view.
+func (msgs Messages) LibraryDesignSheetSearchAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetSearchAriaLabel", nil)
+}
+
+// LibraryDesignSheetSearchClearAriaLabel says "Clear search"
+// in the language the app shows.
+//
+// Accessible label for the clear button inside the Library Design Sheets
+// search input.
+func LibraryDesignSheetSearchClearAriaLabel() string {
+	return In(i18n.Locale()).LibraryDesignSheetSearchClearAriaLabel()
+}
+
+// LibraryDesignSheetSearchClearAriaLabel says "Clear search"
+// in the language of msgs.
+//
+// Accessible label for the clear button inside the Library Design Sheets
+// search input.
+func (msgs Messages) LibraryDesignSheetSearchClearAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetSearchClearAriaLabel", nil)
+}
+
+// LibraryActionNewDesignSheet says "New Design Sheet"
+// in the language the app shows.
+//
+// Button and context menu label to create a new design sheet in the
+// Library.
+func LibraryActionNewDesignSheet() string { return In(i18n.Locale()).LibraryActionNewDesignSheet() }
+
+// LibraryActionNewDesignSheet says "New Design Sheet"
+// in the language of msgs.
+//
+// Button and context menu label to create a new design sheet in the
+// Library.
+func (msgs Messages) LibraryActionNewDesignSheet() string {
+	return Catalog.Format(msgs.locale, "libraryActionNewDesignSheet", nil)
+}
+
+// LibraryActionEdit says "Edit"
+// in the language the app shows.
+//
+// Context menu label to edit a design sheet.
+func LibraryActionEdit() string { return In(i18n.Locale()).LibraryActionEdit() }
+
+// LibraryActionEdit says "Edit"
+// in the language of msgs.
+//
+// Context menu label to edit a design sheet.
+func (msgs Messages) LibraryActionEdit() string {
+	return Catalog.Format(msgs.locale, "libraryActionEdit", nil)
+}
+
+// LibraryDesignSheetCardAriaLabel says "Design sheet {name}"
+// in the language the app shows.
+//
+// Accessible label for a design sheet card.
+func LibraryDesignSheetCardAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryDesignSheetCardAriaLabel(name)
+}
+
+// LibraryDesignSheetCardAriaLabel says "Design sheet {name}"
+// in the language of msgs.
+//
+// Accessible label for a design sheet card.
+func (msgs Messages) LibraryDesignSheetCardAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetCardAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryDesignSheetActionsAriaLabel says "Design sheet actions for {name}"
+// in the language the app shows.
+//
+// Accessible label for the action menu button on a design sheet card.
+func LibraryDesignSheetActionsAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryDesignSheetActionsAriaLabel(name)
+}
+
+// LibraryDesignSheetActionsAriaLabel says "Design sheet actions for {name}"
+// in the language of msgs.
+//
+// Accessible label for the action menu button on a design sheet card.
+func (msgs Messages) LibraryDesignSheetActionsAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetActionsAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryRenameDesignSheetAriaLabel says "Rename design sheet {name}"
+// in the language the app shows.
+//
+// Accessible label for the inline rename input on a design sheet card.
+func LibraryRenameDesignSheetAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryRenameDesignSheetAriaLabel(name)
+}
+
+// LibraryRenameDesignSheetAriaLabel says "Rename design sheet {name}"
+// in the language of msgs.
+//
+// Accessible label for the inline rename input on a design sheet card.
+func (msgs Messages) LibraryRenameDesignSheetAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryRenameDesignSheetAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryDesignSheetMediaCountImages says "{count, plural, one {# image} other {# images}}"
+// in the language the app shows.
+//
+// Screen-reader label for image count in a design sheet.
+func LibraryDesignSheetMediaCountImages(count int) string {
+	return In(i18n.Locale()).LibraryDesignSheetMediaCountImages(count)
+}
+
+// LibraryDesignSheetMediaCountImages says "{count, plural, one {# image} other {# images}}"
+// in the language of msgs.
+//
+// Screen-reader label for image count in a design sheet.
+func (msgs Messages) LibraryDesignSheetMediaCountImages(count int) string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetMediaCountImages", map[string]any{"count": count})
+}
+
+// LibraryDesignSheetMediaCountVideos says "{count, plural, one {# video} other {# videos}}"
+// in the language the app shows.
+//
+// Screen-reader label for video count in a design sheet.
+func LibraryDesignSheetMediaCountVideos(count int) string {
+	return In(i18n.Locale()).LibraryDesignSheetMediaCountVideos(count)
+}
+
+// LibraryDesignSheetMediaCountVideos says "{count, plural, one {# video} other {# videos}}"
+// in the language of msgs.
+//
+// Screen-reader label for video count in a design sheet.
+func (msgs Messages) LibraryDesignSheetMediaCountVideos(count int) string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetMediaCountVideos", map[string]any{"count": count})
+}
+
+// LibraryDesignSheetMediaCountAudios says "{count, plural, one {# audio} other {# audio}}"
+// in the language the app shows.
+//
+// Screen-reader label for audio count in a design sheet.
+func LibraryDesignSheetMediaCountAudios(count int) string {
+	return In(i18n.Locale()).LibraryDesignSheetMediaCountAudios(count)
+}
+
+// LibraryDesignSheetMediaCountAudios says "{count, plural, one {# audio} other {# audio}}"
+// in the language of msgs.
+//
+// Screen-reader label for audio count in a design sheet.
+func (msgs Messages) LibraryDesignSheetMediaCountAudios(count int) string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetMediaCountAudios", map[string]any{"count": count})
+}
+
+// LibraryDesignSheetCreateTitle says "New Design Sheet"
+// in the language the app shows.
+//
+// Heading for creating a design sheet.
+func LibraryDesignSheetCreateTitle() string { return In(i18n.Locale()).LibraryDesignSheetCreateTitle() }
+
+// LibraryDesignSheetCreateTitle says "New Design Sheet"
+// in the language of msgs.
+//
+// Heading for creating a design sheet.
+func (msgs Messages) LibraryDesignSheetCreateTitle() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetCreateTitle", nil)
+}
+
+// LibraryDesignSheetEditTitle says "Edit Design Sheet"
+// in the language the app shows.
+//
+// Heading for editing an existing design sheet.
+func LibraryDesignSheetEditTitle() string { return In(i18n.Locale()).LibraryDesignSheetEditTitle() }
+
+// LibraryDesignSheetEditTitle says "Edit Design Sheet"
+// in the language of msgs.
+//
+// Heading for editing an existing design sheet.
+func (msgs Messages) LibraryDesignSheetEditTitle() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetEditTitle", nil)
+}
+
+// LibraryDesignSheetBackAriaLabel says "Back to library"
+// in the language the app shows.
+//
+// Accessible label for returning from the inline design sheet editor to the
+// library browser.
+func LibraryDesignSheetBackAriaLabel() string {
+	return In(i18n.Locale()).LibraryDesignSheetBackAriaLabel()
+}
+
+// LibraryDesignSheetBackAriaLabel says "Back to library"
+// in the language of msgs.
+//
+// Accessible label for returning from the inline design sheet editor to the
+// library browser.
+func (msgs Messages) LibraryDesignSheetBackAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetBackAriaLabel", nil)
+}
+
+// LibraryDesignSheetCloseAriaLabel says "Close design sheet editor"
+// in the language the app shows.
+//
+// Accessible label for closing the standalone design sheet editor dialog.
+func LibraryDesignSheetCloseAriaLabel() string {
+	return In(i18n.Locale()).LibraryDesignSheetCloseAriaLabel()
+}
+
+// LibraryDesignSheetCloseAriaLabel says "Close design sheet editor"
+// in the language of msgs.
+//
+// Accessible label for closing the standalone design sheet editor dialog.
+func (msgs Messages) LibraryDesignSheetCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetCloseAriaLabel", nil)
+}
+
+// LibraryDesignSheetSaveDialogDescription says "Bundle reusable references and a description for canvas nodes"
+// in the language the app shows.
+//
+// Description in the standalone dialog for saving a design sheet.
+func LibraryDesignSheetSaveDialogDescription() string {
+	return In(i18n.Locale()).LibraryDesignSheetSaveDialogDescription()
+}
+
+// LibraryDesignSheetSaveDialogDescription says "Bundle reusable references and a description for canvas nodes"
+// in the language of msgs.
+//
+// Description in the standalone dialog for saving a design sheet.
+func (msgs Messages) LibraryDesignSheetSaveDialogDescription() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetSaveDialogDescription", nil)
+}
+
+// LibraryDesignSheetNamePlaceholder says "Character, scene, or prop name"
+// in the language the app shows.
+//
+// Placeholder text for the design sheet name input.
+func LibraryDesignSheetNamePlaceholder() string {
+	return In(i18n.Locale()).LibraryDesignSheetNamePlaceholder()
+}
+
+// LibraryDesignSheetNamePlaceholder says "Character, scene, or prop name"
+// in the language of msgs.
+//
+// Placeholder text for the design sheet name input.
+func (msgs Messages) LibraryDesignSheetNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetNamePlaceholder", nil)
+}
+
+// LibraryDesignSheetFieldDescription says "Description"
+// in the language the app shows.
+//
+// Field label for the design sheet description textarea.
+func LibraryDesignSheetFieldDescription() string {
+	return In(i18n.Locale()).LibraryDesignSheetFieldDescription()
+}
+
+// LibraryDesignSheetFieldDescription says "Description"
+// in the language of msgs.
+//
+// Field label for the design sheet description textarea.
+func (msgs Messages) LibraryDesignSheetFieldDescription() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetFieldDescription", nil)
+}
+
+// LibraryDesignSheetDescriptionPlaceholder says "Appearance, outfit, lighting, or material details"
+// in the language the app shows.
+//
+// Placeholder text for the design sheet description textarea.
+func LibraryDesignSheetDescriptionPlaceholder() string {
+	return In(i18n.Locale()).LibraryDesignSheetDescriptionPlaceholder()
+}
+
+// LibraryDesignSheetDescriptionPlaceholder says "Appearance, outfit, lighting, or material details"
+// in the language of msgs.
+//
+// Placeholder text for the design sheet description textarea.
+func (msgs Messages) LibraryDesignSheetDescriptionPlaceholder() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetDescriptionPlaceholder", nil)
+}
+
+// LibraryDesignSheetFieldMedia says "References"
+// in the language the app shows.
+//
+// Field label for the design sheet reference media list.
+func LibraryDesignSheetFieldMedia() string { return In(i18n.Locale()).LibraryDesignSheetFieldMedia() }
+
+// LibraryDesignSheetFieldMedia says "References"
+// in the language of msgs.
+//
+// Field label for the design sheet reference media list.
+func (msgs Messages) LibraryDesignSheetFieldMedia() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetFieldMedia", nil)
+}
+
+// LibraryDesignSheetEmptyMediaHint says "Add images, videos, or audio from this project, the library, or local files"
+// in the language the app shows.
+//
+// Empty state hint when no media items have been added to a design sheet
+// yet.
+func LibraryDesignSheetEmptyMediaHint() string {
+	return In(i18n.Locale()).LibraryDesignSheetEmptyMediaHint()
+}
+
+// LibraryDesignSheetEmptyMediaHint says "Add images, videos, or audio from this project, the library, or local files"
+// in the language of msgs.
+//
+// Empty state hint when no media items have been added to a design sheet
+// yet.
+func (msgs Messages) LibraryDesignSheetEmptyMediaHint() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetEmptyMediaHint", nil)
+}
+
+// LibraryDesignSheetAddFromProject says "Project Assets"
+// in the language the app shows.
+//
+// Button label to add media from project assets into a design sheet.
+func LibraryDesignSheetAddFromProject() string {
+	return In(i18n.Locale()).LibraryDesignSheetAddFromProject()
+}
+
+// LibraryDesignSheetAddFromProject says "Project Assets"
+// in the language of msgs.
+//
+// Button label to add media from project assets into a design sheet.
+func (msgs Messages) LibraryDesignSheetAddFromProject() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetAddFromProject", nil)
+}
+
+// LibraryDesignSheetAddFromLibrary says "Library"
+// in the language the app shows.
+//
+// Button label to add media from library media items into a design sheet.
+func LibraryDesignSheetAddFromLibrary() string {
+	return In(i18n.Locale()).LibraryDesignSheetAddFromLibrary()
+}
+
+// LibraryDesignSheetAddFromLibrary says "Library"
+// in the language of msgs.
+//
+// Button label to add media from library media items into a design sheet.
+func (msgs Messages) LibraryDesignSheetAddFromLibrary() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetAddFromLibrary", nil)
+}
+
+// LibraryDesignSheetAddFromFile says "Local File"
+// in the language the app shows.
+//
+// Button label to import a local media file into a design sheet.
+func LibraryDesignSheetAddFromFile() string { return In(i18n.Locale()).LibraryDesignSheetAddFromFile() }
+
+// LibraryDesignSheetAddFromFile says "Local File"
+// in the language of msgs.
+//
+// Button label to import a local media file into a design sheet.
+func (msgs Messages) LibraryDesignSheetAddFromFile() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetAddFromFile", nil)
+}
+
+// LibraryDesignSheetPickerLoading says "Loading media..."
+// in the language the app shows.
+//
+// Loading text inside the inline media source picker of the design sheet
+// editor.
+func LibraryDesignSheetPickerLoading() string {
+	return In(i18n.Locale()).LibraryDesignSheetPickerLoading()
+}
+
+// LibraryDesignSheetPickerLoading says "Loading media..."
+// in the language of msgs.
+//
+// Loading text inside the inline media source picker of the design sheet
+// editor.
+func (msgs Messages) LibraryDesignSheetPickerLoading() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetPickerLoading", nil)
+}
+
+// LibraryDesignSheetPickerEmpty says "No available media items"
+// in the language the app shows.
+//
+// Empty state text inside the inline media source picker of the design
+// sheet editor.
+func LibraryDesignSheetPickerEmpty() string { return In(i18n.Locale()).LibraryDesignSheetPickerEmpty() }
+
+// LibraryDesignSheetPickerEmpty says "No available media items"
+// in the language of msgs.
+//
+// Empty state text inside the inline media source picker of the design
+// sheet editor.
+func (msgs Messages) LibraryDesignSheetPickerEmpty() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetPickerEmpty", nil)
+}
+
+// LibraryDesignSheetPickerCloseAriaLabel says "Close media picker"
+// in the language the app shows.
+//
+// Accessible label for closing the inline media source picker.
+func LibraryDesignSheetPickerCloseAriaLabel() string {
+	return In(i18n.Locale()).LibraryDesignSheetPickerCloseAriaLabel()
+}
+
+// LibraryDesignSheetPickerCloseAriaLabel says "Close media picker"
+// in the language of msgs.
+//
+// Accessible label for closing the inline media source picker.
+func (msgs Messages) LibraryDesignSheetPickerCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetPickerCloseAriaLabel", nil)
+}
+
+// LibraryDesignSheetPickerSearchPlaceholder says "Search media..."
+// in the language the app shows.
+//
+// Placeholder text for the search input inside the inline media source
+// picker.
+func LibraryDesignSheetPickerSearchPlaceholder() string {
+	return In(i18n.Locale()).LibraryDesignSheetPickerSearchPlaceholder()
+}
+
+// LibraryDesignSheetPickerSearchPlaceholder says "Search media..."
+// in the language of msgs.
+//
+// Placeholder text for the search input inside the inline media source
+// picker.
+func (msgs Messages) LibraryDesignSheetPickerSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetPickerSearchPlaceholder", nil)
+}
+
+// LibraryDesignSheetRemoveItemAriaLabel says "Remove {name}"
+// in the language the app shows.
+//
+// Accessible label for removing a media item from the design sheet editor.
+func LibraryDesignSheetRemoveItemAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryDesignSheetRemoveItemAriaLabel(name)
+}
+
+// LibraryDesignSheetRemoveItemAriaLabel says "Remove {name}"
+// in the language of msgs.
+//
+// Accessible label for removing a media item from the design sheet editor.
+func (msgs Messages) LibraryDesignSheetRemoveItemAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetRemoveItemAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryDesignSheetMoveItemAriaLabel says "Reorder {name}"
+// in the language the app shows.
+//
+// Accessible label for the drag handle reordering a media item in the
+// design sheet editor.
+func LibraryDesignSheetMoveItemAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryDesignSheetMoveItemAriaLabel(name)
+}
+
+// LibraryDesignSheetMoveItemAriaLabel says "Reorder {name}"
+// in the language of msgs.
+//
+// Accessible label for the drag handle reordering a media item in the
+// design sheet editor.
+func (msgs Messages) LibraryDesignSheetMoveItemAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetMoveItemAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryDesignSheetItemFallbackName says "Media item"
+// in the language the app shows.
+//
+// Fallback label when a design sheet media item has an empty name.
+func LibraryDesignSheetItemFallbackName() string {
+	return In(i18n.Locale()).LibraryDesignSheetItemFallbackName()
+}
+
+// LibraryDesignSheetItemFallbackName says "Media item"
+// in the language of msgs.
+//
+// Fallback label when a design sheet media item has an empty name.
+func (msgs Messages) LibraryDesignSheetItemFallbackName() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetItemFallbackName", nil)
+}
+
+// LibraryDesignSheetValidationNameRequired says "Enter a name"
+// in the language the app shows.
+//
+// Validation hint when saving a design sheet without a name.
+func LibraryDesignSheetValidationNameRequired() string {
+	return In(i18n.Locale()).LibraryDesignSheetValidationNameRequired()
+}
+
+// LibraryDesignSheetValidationNameRequired says "Enter a name"
+// in the language of msgs.
+//
+// Validation hint when saving a design sheet without a name.
+func (msgs Messages) LibraryDesignSheetValidationNameRequired() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetValidationNameRequired", nil)
+}
+
+// LibraryDesignSheetValidationEmpty says "Add at least one media item or enter a description"
+// in the language the app shows.
+//
+// Validation hint when saving a design sheet with neither media items nor a
+// description.
+func LibraryDesignSheetValidationEmpty() string {
+	return In(i18n.Locale()).LibraryDesignSheetValidationEmpty()
+}
+
+// LibraryDesignSheetValidationEmpty says "Add at least one media item or enter a description"
+// in the language of msgs.
+//
+// Validation hint when saving a design sheet with neither media items nor a
+// description.
+func (msgs Messages) LibraryDesignSheetValidationEmpty() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetValidationEmpty", nil)
+}
+
+// LibraryDesignSheetValidationLimit says "Up to 16 media items allowed"
+// in the language the app shows.
+//
+// Validation hint when adding more than 16 media items to a design sheet.
+func LibraryDesignSheetValidationLimit() string {
+	return In(i18n.Locale()).LibraryDesignSheetValidationLimit()
+}
+
+// LibraryDesignSheetValidationLimit says "Up to 16 media items allowed"
+// in the language of msgs.
+//
+// Validation hint when adding more than 16 media items to a design sheet.
+func (msgs Messages) LibraryDesignSheetValidationLimit() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetValidationLimit", nil)
+}
+
+// LibraryDesignSheetSaveCreate says "Create"
+// in the language the app shows.
+//
+// Primary submit button label when creating a new design sheet.
+func LibraryDesignSheetSaveCreate() string { return In(i18n.Locale()).LibraryDesignSheetSaveCreate() }
+
+// LibraryDesignSheetSaveCreate says "Create"
+// in the language of msgs.
+//
+// Primary submit button label when creating a new design sheet.
+func (msgs Messages) LibraryDesignSheetSaveCreate() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetSaveCreate", nil)
+}
+
+// LibraryDesignSheetSaveEdit says "Save"
+// in the language the app shows.
+//
+// Primary submit button label when saving edits to an existing design
+// sheet.
+func LibraryDesignSheetSaveEdit() string { return In(i18n.Locale()).LibraryDesignSheetSaveEdit() }
+
+// LibraryDesignSheetSaveEdit says "Save"
+// in the language of msgs.
+//
+// Primary submit button label when saving edits to an existing design
+// sheet.
+func (msgs Messages) LibraryDesignSheetSaveEdit() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetSaveEdit", nil)
 }
 
 // LibraryEmptyHint says "Create a folder, import media, or save from the canvas"
@@ -22704,6 +23528,342 @@ func CanvasMenuDeleteGroup() string { return In(i18n.Locale()).CanvasMenuDeleteG
 // its member nodes.
 func (msgs Messages) CanvasMenuDeleteGroup() string {
 	return Catalog.Format(msgs.locale, "canvasMenuDeleteGroup", nil)
+}
+
+// CatalogKindDesignSheet says "Design Sheet"
+// in the language the app shows.
+//
+// Kind label for a design sheet reference entry.
+func CatalogKindDesignSheet() string { return In(i18n.Locale()).CatalogKindDesignSheet() }
+
+// CatalogKindDesignSheet says "Design Sheet"
+// in the language of msgs.
+//
+// Kind label for a design sheet reference entry.
+func (msgs Messages) CatalogKindDesignSheet() string {
+	return Catalog.Format(msgs.locale, "catalogKindDesignSheet", nil)
+}
+
+// PanelDesignSheetFallbackName says "Design Sheet"
+// in the language the app shows.
+//
+// Fallback display name when a referenced design sheet has no resolved
+// name.
+func PanelDesignSheetFallbackName() string { return In(i18n.Locale()).PanelDesignSheetFallbackName() }
+
+// PanelDesignSheetFallbackName says "Design Sheet"
+// in the language of msgs.
+//
+// Fallback display name when a referenced design sheet has no resolved
+// name.
+func (msgs Messages) PanelDesignSheetFallbackName() string {
+	return Catalog.Format(msgs.locale, "panelDesignSheetFallbackName", nil)
+}
+
+// PanelRefSourceDesignSheet says "Design Sheet"
+// in the language the app shows.
+//
+// Source type label for a design sheet reference slot.
+func PanelRefSourceDesignSheet() string { return In(i18n.Locale()).PanelRefSourceDesignSheet() }
+
+// PanelRefSourceDesignSheet says "Design Sheet"
+// in the language of msgs.
+//
+// Source type label for a design sheet reference slot.
+func (msgs Messages) PanelRefSourceDesignSheet() string {
+	return Catalog.Format(msgs.locale, "panelRefSourceDesignSheet", nil)
+}
+
+// PanelDesignSheetSlotAriaLabel says "Design sheet {name}"
+// in the language the app shows.
+//
+// Accessible label for an aggregate design sheet slot in the generation
+// panel.
+func PanelDesignSheetSlotAriaLabel(name string) string {
+	return In(i18n.Locale()).PanelDesignSheetSlotAriaLabel(name)
+}
+
+// PanelDesignSheetSlotAriaLabel says "Design sheet {name}"
+// in the language of msgs.
+//
+// Accessible label for an aggregate design sheet slot in the generation
+// panel.
+func (msgs Messages) PanelDesignSheetSlotAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "panelDesignSheetSlotAriaLabel", map[string]any{"name": name})
+}
+
+// PanelDesignSheetSlotUnavailableInMode says "Design Sheet references are not supported in the current input mode. Switch modes or remove it."
+// in the language the app shows.
+//
+// Error shown in the aggregate Design Sheet slot preview popover when the
+// current input mode does not accept Design Sheet references.
+func PanelDesignSheetSlotUnavailableInMode() string {
+	return In(i18n.Locale()).PanelDesignSheetSlotUnavailableInMode()
+}
+
+// PanelDesignSheetSlotUnavailableInMode says "Design Sheet references are not supported in the current input mode. Switch modes or remove it."
+// in the language of msgs.
+//
+// Error shown in the aggregate Design Sheet slot preview popover when the
+// current input mode does not accept Design Sheet references.
+func (msgs Messages) PanelDesignSheetSlotUnavailableInMode() string {
+	return Catalog.Format(msgs.locale, "panelDesignSheetSlotUnavailableInMode", nil)
+}
+
+// PanelDesignSheetSlotNoCompatibleInputs says "This Design Sheet has no compatible inputs for the current input mode. Edit or remove it."
+// in the language the app shows.
+//
+// Error shown in the aggregate Design Sheet slot preview popover when none
+// of its media items or description can be used in the current input mode.
+func PanelDesignSheetSlotNoCompatibleInputs() string {
+	return In(i18n.Locale()).PanelDesignSheetSlotNoCompatibleInputs()
+}
+
+// PanelDesignSheetSlotNoCompatibleInputs says "This Design Sheet has no compatible inputs for the current input mode. Edit or remove it."
+// in the language of msgs.
+//
+// Error shown in the aggregate Design Sheet slot preview popover when none
+// of its media items or description can be used in the current input mode.
+func (msgs Messages) PanelDesignSheetSlotNoCompatibleInputs() string {
+	return Catalog.Format(msgs.locale, "panelDesignSheetSlotNoCompatibleInputs", nil)
+}
+
+// PanelDesignSheetSlotQuotaExceeded says "Compatible items in this Design Sheet exceed the reference quota for the current input mode. Switch modes or remove s…"
+// in the language the app shows.
+//
+// Error shown in the aggregate Design Sheet slot preview popover when its
+// compatible items exceed the remaining reference quota.
+func PanelDesignSheetSlotQuotaExceeded() string {
+	return In(i18n.Locale()).PanelDesignSheetSlotQuotaExceeded()
+}
+
+// PanelDesignSheetSlotQuotaExceeded says "Compatible items in this Design Sheet exceed the reference quota for the current input mode. Switch modes or remove s…"
+// in the language of msgs.
+//
+// Error shown in the aggregate Design Sheet slot preview popover when its
+// compatible items exceed the remaining reference quota.
+func (msgs Messages) PanelDesignSheetSlotQuotaExceeded() string {
+	return Catalog.Format(msgs.locale, "panelDesignSheetSlotQuotaExceeded", nil)
+}
+
+// PanelRemoveDesignSheetAriaLabel says "Remove {name}"
+// in the language the app shows.
+//
+// Accessible label for removing an aggregate design sheet slot from the
+// generation panel.
+func PanelRemoveDesignSheetAriaLabel(name string) string {
+	return In(i18n.Locale()).PanelRemoveDesignSheetAriaLabel(name)
+}
+
+// PanelRemoveDesignSheetAriaLabel says "Remove {name}"
+// in the language of msgs.
+//
+// Accessible label for removing an aggregate design sheet slot from the
+// generation panel.
+func (msgs Messages) PanelRemoveDesignSheetAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "panelRemoveDesignSheetAriaLabel", map[string]any{"name": name})
+}
+
+// PanelSaveAsDesignSheetAriaLabel says "Save as Design Sheet"
+// in the language the app shows.
+//
+// Accessible label and tooltip for saving current reference media items as
+// a design sheet.
+func PanelSaveAsDesignSheetAriaLabel() string {
+	return In(i18n.Locale()).PanelSaveAsDesignSheetAriaLabel()
+}
+
+// PanelSaveAsDesignSheetAriaLabel says "Save as Design Sheet"
+// in the language of msgs.
+//
+// Accessible label and tooltip for saving current reference media items as
+// a design sheet.
+func (msgs Messages) PanelSaveAsDesignSheetAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelSaveAsDesignSheetAriaLabel", nil)
+}
+
+// PickerSourceDesignSheet says "Design Sheets"
+// in the language the app shows.
+//
+// Source tab label in the reference picker for attaching library design
+// sheets.
+func PickerSourceDesignSheet() string { return In(i18n.Locale()).PickerSourceDesignSheet() }
+
+// PickerSourceDesignSheet says "Design Sheets"
+// in the language of msgs.
+//
+// Source tab label in the reference picker for attaching library design
+// sheets.
+func (msgs Messages) PickerSourceDesignSheet() string {
+	return Catalog.Format(msgs.locale, "pickerSourceDesignSheet", nil)
+}
+
+// PickerEmptyDesignSheets says "No design sheets yet"
+// in the language the app shows.
+//
+// Empty state heading when no design sheets exist in the reference picker.
+func PickerEmptyDesignSheets() string { return In(i18n.Locale()).PickerEmptyDesignSheets() }
+
+// PickerEmptyDesignSheets says "No design sheets yet"
+// in the language of msgs.
+//
+// Empty state heading when no design sheets exist in the reference picker.
+func (msgs Messages) PickerEmptyDesignSheets() string {
+	return Catalog.Format(msgs.locale, "pickerEmptyDesignSheets", nil)
+}
+
+// PickerLoadingDesignSheets says "Loading design sheets"
+// in the language the app shows.
+//
+// Loading state heading while fetching design sheets in the reference
+// picker.
+func PickerLoadingDesignSheets() string { return In(i18n.Locale()).PickerLoadingDesignSheets() }
+
+// PickerLoadingDesignSheets says "Loading design sheets"
+// in the language of msgs.
+//
+// Loading state heading while fetching design sheets in the reference
+// picker.
+func (msgs Messages) PickerLoadingDesignSheets() string {
+	return Catalog.Format(msgs.locale, "pickerLoadingDesignSheets", nil)
+}
+
+// PickerDesignSheetScopeAriaLabel says "Design sheet scope"
+// in the language the app shows.
+//
+// Accessible label for the scope filter buttons in the design sheet tab of
+// the reference picker.
+func PickerDesignSheetScopeAriaLabel() string {
+	return In(i18n.Locale()).PickerDesignSheetScopeAriaLabel()
+}
+
+// PickerDesignSheetScopeAriaLabel says "Design sheet scope"
+// in the language of msgs.
+//
+// Accessible label for the scope filter buttons in the design sheet tab of
+// the reference picker.
+func (msgs Messages) PickerDesignSheetScopeAriaLabel() string {
+	return Catalog.Format(msgs.locale, "pickerDesignSheetScopeAriaLabel", nil)
+}
+
+// LibraryActionAttachToSelected says "Attach to Selected Node"
+// in the language the app shows.
+//
+// Context menu label to attach a design sheet reference to the currently
+// selected canvas node.
+func LibraryActionAttachToSelected() string { return In(i18n.Locale()).LibraryActionAttachToSelected() }
+
+// LibraryActionAttachToSelected says "Attach to Selected Node"
+// in the language of msgs.
+//
+// Context menu label to attach a design sheet reference to the currently
+// selected canvas node.
+func (msgs Messages) LibraryActionAttachToSelected() string {
+	return Catalog.Format(msgs.locale, "libraryActionAttachToSelected", nil)
+}
+
+// CanvasDesignSheetDropRequiresNode says "Drop a design sheet onto an existing node to attach it"
+// in the language the app shows.
+//
+// Notice shown when a design sheet card is dropped onto blank canvas space.
+func CanvasDesignSheetDropRequiresNode() string {
+	return In(i18n.Locale()).CanvasDesignSheetDropRequiresNode()
+}
+
+// CanvasDesignSheetDropRequiresNode says "Drop a design sheet onto an existing node to attach it"
+// in the language of msgs.
+//
+// Notice shown when a design sheet card is dropped onto blank canvas space.
+func (msgs Messages) CanvasDesignSheetDropRequiresNode() string {
+	return Catalog.Format(msgs.locale, "canvasDesignSheetDropRequiresNode", nil)
+}
+
+// CanvasMenuSaveAsDesignSheet says "Save as Design Sheet"
+// in the language the app shows.
+//
+// Multi-selection context menu label to collect selected media nodes into a
+// new design sheet.
+func CanvasMenuSaveAsDesignSheet() string { return In(i18n.Locale()).CanvasMenuSaveAsDesignSheet() }
+
+// CanvasMenuSaveAsDesignSheet says "Save as Design Sheet"
+// in the language of msgs.
+//
+// Multi-selection context menu label to collect selected media nodes into a
+// new design sheet.
+func (msgs Messages) CanvasMenuSaveAsDesignSheet() string {
+	return Catalog.Format(msgs.locale, "canvasMenuSaveAsDesignSheet", nil)
+}
+
+// WorkspaceSavedDesignSheetToLibrary says "Saved design sheet {name}"
+// in the language the app shows.
+//
+// Canvas notice shown after creating a design sheet without a specific
+// destination label.
+func WorkspaceSavedDesignSheetToLibrary(name string) string {
+	return In(i18n.Locale()).WorkspaceSavedDesignSheetToLibrary(name)
+}
+
+// WorkspaceSavedDesignSheetToLibrary says "Saved design sheet {name}"
+// in the language of msgs.
+//
+// Canvas notice shown after creating a design sheet without a specific
+// destination label.
+func (msgs Messages) WorkspaceSavedDesignSheetToLibrary(name string) string {
+	return Catalog.Format(msgs.locale, "workspaceSavedDesignSheetToLibrary", map[string]any{"name": name})
+}
+
+// WorkspaceSavedDesignSheetToDestination says "Saved design sheet {name} to {destination}"
+// in the language the app shows.
+//
+// Canvas notice shown after creating a design sheet in a library
+// destination.
+func WorkspaceSavedDesignSheetToDestination(name string, destination string) string {
+	return In(i18n.Locale()).WorkspaceSavedDesignSheetToDestination(name, destination)
+}
+
+// WorkspaceSavedDesignSheetToDestination says "Saved design sheet {name} to {destination}"
+// in the language of msgs.
+//
+// Canvas notice shown after creating a design sheet in a library
+// destination.
+func (msgs Messages) WorkspaceSavedDesignSheetToDestination(name string, destination string) string {
+	return Catalog.Format(msgs.locale, "workspaceSavedDesignSheetToDestination", map[string]any{"name": name, "destination": destination})
+}
+
+// SharedConfigSkipMissingDesignSheet says "Deleted"
+// in the language the app shows.
+//
+// Short reason badge shown in the config overwrite dialog for a replaced
+// design sheet that no longer exists.
+func SharedConfigSkipMissingDesignSheet() string {
+	return In(i18n.Locale()).SharedConfigSkipMissingDesignSheet()
+}
+
+// SharedConfigSkipMissingDesignSheet says "Deleted"
+// in the language of msgs.
+//
+// Short reason badge shown in the config overwrite dialog for a replaced
+// design sheet that no longer exists.
+func (msgs Messages) SharedConfigSkipMissingDesignSheet() string {
+	return Catalog.Format(msgs.locale, "sharedConfigSkipMissingDesignSheet", nil)
+}
+
+// SharedConfigUnnamedDesignSheet says "Deleted design sheet"
+// in the language the app shows.
+//
+// Fallback name shown in the config overwrite dialog when a replaced design
+// sheet has no name.
+func SharedConfigUnnamedDesignSheet() string {
+	return In(i18n.Locale()).SharedConfigUnnamedDesignSheet()
+}
+
+// SharedConfigUnnamedDesignSheet says "Deleted design sheet"
+// in the language of msgs.
+//
+// Fallback name shown in the config overwrite dialog when a replaced design
+// sheet has no name.
+func (msgs Messages) SharedConfigUnnamedDesignSheet() string {
+	return Catalog.Format(msgs.locale, "sharedConfigUnnamedDesignSheet", nil)
 }
 
 // ViewerGridView says "Grid View"

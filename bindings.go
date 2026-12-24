@@ -462,6 +462,13 @@ func (api nodesAPI) AddConfigLibraryReference(ctx context.Context, nodeID string
 	return wireValue(api.service.AddConfigLibraryReference(ctx, nodeID, expectedRevision, itemID, role))
 }
 
+func (api nodesAPI) AddConfigDesignSheetReference(ctx context.Context, nodeID, designSheetID string, expectedRevision int) (node.AddConfigDesignSheetReferenceResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.AddConfigDesignSheetReference(ctx, nodeID, designSheetID, expectedRevision))
+	}
+	return wireValue(api.service.AddConfigDesignSheetReference(ctx, nodeID, designSheetID, expectedRevision))
+}
+
 func (api nodesAPI) PreviewConfigOverwrite(ctx context.Context, nodeID string, target node.ConfigOverwriteTarget) (node.ConfigOverwritePreviewResult, error) {
 	return wireValue(api.service.PreviewConfigOverwrite(ctx, nodeID, target))
 }
@@ -840,6 +847,36 @@ func (api libraryAPI) MoveSavedPrompt(ctx context.Context, id, folderID string) 
 
 func (api libraryAPI) DeleteSavedPrompt(ctx context.Context, id string) error {
 	return wireError(api.service.DeleteSavedPrompt(ctx, id))
+}
+
+// 设定卡管理
+
+func (api libraryAPI) ListDesignSheets(ctx context.Context, projectID string) ([]library.DesignSheet, error) {
+	return wireValue(api.service.ListDesignSheets(ctx, projectID))
+}
+
+func (api libraryAPI) GetDesignSheet(ctx context.Context, id string) (library.DesignSheet, error) {
+	return wireValue(api.service.GetDesignSheet(ctx, id))
+}
+
+func (api libraryAPI) CreateDesignSheet(ctx context.Context, input library.CreateDesignSheetInput) (library.DesignSheet, error) {
+	return wireValue(api.service.CreateDesignSheet(ctx, input))
+}
+
+func (api libraryAPI) UpdateDesignSheet(ctx context.Context, input library.UpdateDesignSheetInput) (library.DesignSheet, error) {
+	return wireValue(api.service.UpdateDesignSheet(ctx, input))
+}
+
+func (api libraryAPI) RenameDesignSheet(ctx context.Context, id, name string) (library.DesignSheet, error) {
+	return wireValue(api.service.RenameDesignSheet(ctx, id, name))
+}
+
+func (api libraryAPI) MoveDesignSheet(ctx context.Context, id, folderID string) (library.DesignSheet, error) {
+	return wireValue(api.service.MoveDesignSheet(ctx, id, folderID))
+}
+
+func (api libraryAPI) DeleteDesignSheet(ctx context.Context, id string) error {
+	return wireError(api.service.DeleteDesignSheet(ctx, id))
 }
 
 // ============================================================================

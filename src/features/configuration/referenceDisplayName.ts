@@ -66,6 +66,13 @@ export function resolveReferenceDisplayNames(
       return mediaKindLabel(kind);
     }
 
+    if (slot.kind === "design_sheet") {
+      const liveName = slot.design_sheet?.name?.trim() ?? "";
+      if (liveName) return liveName;
+      // Preserve empty string when missing so prompt pills fall back to fallback_label first.
+      return slot.design_sheet?.missing ? "" : activeMessages().panelDesignSheetFallbackName();
+    }
+
     const stem = stripFileExtension(slot.media?.name ?? "");
     if (!isUnnamedDefaultAssetStem(stem)) return stem;
     const nextOrdinal = (defaultCounts[kind] ?? 0) + 1;

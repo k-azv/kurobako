@@ -167,4 +167,59 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 	t.Run("config mode also flags invalid refs", func(t *testing.T) {
 		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("gone")}, []generation.Input{image("slot-1", false)}, false), "missing_slot")
 	})
+	t.Run("all-or-nothing slot rejection when any compatible item overflows", func(t *testing.T) {
+		inputs := make([]generation.Input, 0, 11)
+		for index := 0; index < 8; index++ {
+			inputs = append(inputs, image("other-"+string(rune('0'+index)), false))
+		}
+		// Sheet slot expands to 2 images (pushes image count to 10 > 9) + 1 video (within video limit 3).
+		inputs = append(inputs,
+			generation.Input{Kind: "image", Role: "reference", SlotID: "sheet-1"},
+			generation.Input{Kind: "image", Role: "reference", SlotID: "sheet-1"},
+			generation.Input{Kind: "video", Role: "reference", SlotID: "sheet-1"},
+		)
+		mode, _ := generation.ModeSpec{}, false
+		for _, candidate := range h3.Capabilities.Modes {
+			if candidate.ID == "omni-reference" {
+				mode = candidate
+			}
+		}
+		issues := generation.PromptRefSlotIssues(inputs, mode)
+		sheetIssue, ok := issues["sheet-1"]
+		if !ok || sheetIssue.Code != "prompt_ref_invalid" || sheetIssue.Params["reason"] != "unavailable_in_mode" {
+			t.Fatalf("sheet-1 issue = %#v (ok=%v), want unavailable_in_mode", sheetIssue, ok)
+		}
+		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("sheet-1")}, inputs, true), "unavailable_in_mode")
+	})
+	t.Run("prompt context only skips kind quota and hasText while keeping slot identity", func(t *testing.T) {
+		inputs := []generation.Input{
+			{Role: "reference", SlotID: "ctx-sheet", PromptContextOnly: true},
+		}
+		res := validate("omni-reference", []generation.PromptToken{ref("ctx-sheet")}, inputs, true)
+		for _, issue := range res.Errors {
+			if issue.Code == "input_kind_incompatible" || issue.Code == "input_role_invalid" || issue.Code == "prompt_ref_invalid" {
+				t.Fatalf("prompt context only should not fail role/kind/ref checks: %#v", res.Errors)
+			}
+		}
+		mode := generation.ModeSpec{}
+		for _, candidate := range h3.Capabilities.Modes {
+			if candidate.ID == "omni-reference" {
+				mode = candidate
+			}
+		}
+		if issues := generation.PromptRefSlotIssues(inputs, mode); len(issues) != 0 {
+			t.Fatalf("prompt context only slot issues = %#v, want none", issues)
+		}
+	})
+	t.Run("prompt context only rejected when reference role does not accept text", func(t *testing.T) {
+		imageOnlyMode := generation.ModeSpec{
+			ID:    "img-only",
+			Roles: map[string][]string{"reference": {"image"}},
+		}
+		inputs := []generation.Input{{Role: "reference", SlotID: "ctx-sheet", PromptContextOnly: true}}
+		issues := generation.PromptRefSlotIssues(inputs, imageOnlyMode)
+		if issue, ok := issues["ctx-sheet"]; !ok || issue.Params["reason"] != "unavailable_in_mode" {
+			t.Fatalf("ctx-sheet issue = %#v, want unavailable_in_mode", issues)
+		}
+	})
 }

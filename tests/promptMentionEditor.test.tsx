@@ -695,7 +695,9 @@ describe("PromptEditor English mention menu and fallback labels", () => {
       "mention menu opened",
     );
     const menu = document.querySelector<HTMLElement>('[data-testid="prompt-mention-menu"]')!;
-    expect(menu.getAttribute("aria-label")).toBe("Insert reference or link canvas node");
+    expect(menu.getAttribute("aria-label")).toBe(
+      "Insert reference, link canvas node, or attach design sheet",
+    );
     const items = Array.from(
       document.querySelectorAll<HTMLElement>('[data-testid="prompt-mention-item"]'),
     );
@@ -713,7 +715,8 @@ describe("PromptEditor English mention menu and fallback labels", () => {
       () =>
         document
           .querySelector('[data-testid="prompt-mention-menu"]')
-          ?.textContent?.includes("No matching references or canvas nodes") ?? false,
+          ?.textContent?.includes("No matching references, canvas nodes, or design sheets") ??
+        false,
       "mention menu no matches",
     );
     await view.unmount();
@@ -754,7 +757,8 @@ describe("PromptEditor English mention menu and fallback labels", () => {
       () =>
         document
           .querySelector('[data-testid="prompt-mention-menu"]')
-          ?.textContent?.includes("No references or canvas nodes available yet") ?? false,
+          ?.textContent?.includes("No references, canvas nodes, or design sheets available yet") ??
+        false,
       "mention menu empty state",
     );
     await act(async () => {
@@ -762,10 +766,10 @@ describe("PromptEditor English mention menu and fallback labels", () => {
     });
     expect(
       document.querySelector('[data-testid="prompt-mention-menu"]')?.getAttribute("aria-label"),
-    ).toBe("插入引用或连线画布节点");
+    ).toBe("插入引用、连线画布节点或挂载设定卡");
     expect(
       document.querySelector('[data-testid="prompt-mention-menu"]')?.textContent,
-    ).toContain("暂无可引用的参考或画布节点");
+    ).toContain("暂无可引用的参考、画布节点或设定卡");
   });
 
   test("PromptMentionMenu stays below cursor and clamps maxHeight when anchor is near viewport top", async () => {
@@ -815,5 +819,214 @@ describe("PromptEditor English mention menu and fallback labels", () => {
     const menu = view.byTestID("prompt-mention-menu");
     expect(Number.parseFloat(menu.style.top)).toBe(68);
     expect(Number.parseFloat(menu.style.maxHeight)).toBe(160);
+  });
+
+  test("skips invalid attached design sheet on keyboard navigation and shows block reason without middle dots", async () => {
+    const views = captureViews();
+    const changes: PromptToken[][] = [];
+    const slots: ReferenceSlot[] = [
+      {
+        id: "slot-ds-invalid",
+        kind: "design_sheet",
+        source_node_id: "",
+        asset_id: "",
+        design_sheet_id: "ds-gone",
+        role: "reference",
+        design_sheet: {
+          id: "ds-gone",
+          scope: "project",
+          name: "旧角色卡",
+          description: "",
+          missing: true,
+          items: [],
+        },
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-ok",
+          "reference",
+          makeMediaPreview({ media_url: "/ok.png", mime_type: "image/png", name: "主角图.png" }),
+        ),
+        id: "slot-ok",
+      },
+    ];
+    const refs = buildPromptReferences(slots, {
+      sources: {},
+      slotKind: (slot) => (slot.kind === "design_sheet" ? "design_sheet" : "image"),
+      mode: omniMode(),
+      promptSlotIssues: {
+        "slot-ds-invalid": {
+          severity: "error",
+          code: "prompt_ref_invalid",
+          field: "prompt",
+          params: { reason: "missing_design_sheet" },
+        },
+      },
+    });
+    await render(
+      <TooltipProvider>
+        <PromptEditor
+          nodeID="node-ds-skip"
+          resetKey="ds-skip:0"
+          value={[]}
+          references={refs}
+          readOnly={false}
+          disabled={false}
+          onChange={(next) => changes.push(next)}
+        />
+      </TooltipProvider>,
+    );
+    registerCleanup(settle);
+    await waitFor(() => views.size === 1, "editor mounted");
+    const editorView = [...views][0]!;
+    await act(async () => {
+      editorView.dispatch(editorView.state.tr.insertText("@", 1));
+    });
+    await waitFor(
+      () => document.querySelectorAll('[data-testid="prompt-mention-item"]').length === 2,
+      "mention items visible",
+    );
+    const items = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="prompt-mention-item"]'),
+    );
+    expect(items[0]?.getAttribute("data-slot-id")).toBe("slot-ok");
+    expect(items[0]?.getAttribute("data-active")).toBe("true");
+    expect(items[0]?.getAttribute("data-blocked")).toBeNull();
+    expect(items[1]?.getAttribute("data-slot-id")).toBe("slot-ds-invalid");
+    expect(items[1]?.getAttribute("data-blocked")).toBe("true");
+    expect(items[1]?.getAttribute("aria-disabled")).toBe("true");
+    expect(items[1]?.textContent).not.toContain("·");
+    expect(items[1]?.textContent).toContain("旧角色卡");
+    expect(items[1]?.textContent).toContain("设定卡");
+
+    await act(async () => {
+      editorView.dom.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    await waitFor(
+      () => document.querySelector('[data-testid="prompt-mention-menu"]') === null,
+      "menu closed after enter",
+    );
+    expect(changes.at(-1)).toEqual([
+      { type: "ref", slot_id: "slot-ok", fallback_label: "主角图" },
+    ]);
+  });
+
+  test("shows and searches missing blank-name design sheet via prompt fallback_label or localized default", async () => {
+    const views = captureViews();
+    const slots: ReferenceSlot[] = [
+      {
+        id: "slot-ds-named",
+        kind: "design_sheet",
+        source_node_id: "",
+        asset_id: "",
+        design_sheet_id: "ds-gone-named",
+        role: "reference",
+        design_sheet: {
+          id: "ds-gone-named",
+          scope: "project",
+          name: "",
+          description: "",
+          missing: true,
+          items: [],
+        },
+      },
+      {
+        id: "slot-ds-unnamed",
+        kind: "design_sheet",
+        source_node_id: "",
+        asset_id: "",
+        design_sheet_id: "ds-gone-unnamed",
+        role: "reference",
+        design_sheet: {
+          id: "ds-gone-unnamed",
+          scope: "project",
+          name: "",
+          description: "",
+          missing: true,
+          items: [],
+        },
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-ok",
+          "reference",
+          makeMediaPreview({ media_url: "/ok.png", mime_type: "image/png", name: "主角图.png" }),
+        ),
+        id: "slot-ok",
+      },
+    ];
+    const refs = buildPromptReferences(slots, {
+      sources: {},
+      slotKind: (slot) => (slot.kind === "design_sheet" ? "design_sheet" : "image"),
+      mode: omniMode(),
+    });
+    const value: PromptToken[] = [
+      { type: "ref", slot_id: "slot-ds-named", fallback_label: "林夏旧设定" },
+      { type: "text", text: " " },
+    ];
+    await render(
+      <TooltipProvider>
+        <PromptEditor
+          nodeID="node-ds-fallback"
+          resetKey="ds-fallback:0"
+          value={value}
+          references={refs}
+          readOnly={false}
+          disabled={false}
+          onChange={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    registerCleanup(settle);
+    await waitFor(() => views.size === 1, "editor mounted");
+    const editorView = [...views][0]!;
+    const inlinePill = document.querySelector<HTMLElement>(
+      '[data-testid="prompt-ref-pill"][data-slot-id="slot-ds-named"]',
+    );
+    expect(inlinePill?.getAttribute("data-valid")).toBe("false");
+    expect(inlinePill?.textContent).toContain("林夏旧设定");
+
+    await act(async () => {
+      const endPos = editorView.state.doc.content.size - 1;
+      const tr = editorView.state.tr.insertText("@", endPos);
+      tr.setSelection(TextSelection.create(tr.doc, endPos + 1));
+      editorView.dispatch(tr);
+    });
+    await waitFor(
+      () => document.querySelectorAll('[data-testid="prompt-mention-item"]').length === 3,
+      "mention items visible",
+    );
+    let items = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="prompt-mention-item"]'),
+    );
+    expect(items.map((el) => el.getAttribute("data-slot-id"))).toEqual([
+      "slot-ok",
+      "slot-ds-named",
+      "slot-ds-unnamed",
+    ]);
+    expect(items[0]?.getAttribute("data-active")).toBe("true");
+    expect(items[1]?.textContent).toContain("林夏旧设定");
+    expect(items[1]?.getAttribute("data-blocked")).toBe("true");
+    expect(items[2]?.textContent).toContain("设定卡");
+    expect(items[2]?.getAttribute("data-blocked")).toBe("true");
+
+    await act(async () => {
+      const endPos = editorView.state.doc.content.size - 1;
+      const tr = editorView.state.tr.insertText("林夏旧", endPos);
+      tr.setSelection(TextSelection.create(tr.doc, endPos + "林夏旧".length));
+      editorView.dispatch(tr);
+    });
+    await waitFor(
+      () => document.querySelectorAll('[data-testid="prompt-mention-item"]').length === 1,
+      "mention filtered to missing design sheet fallback label",
+    );
+    items = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="prompt-mention-item"]'),
+    );
+    expect(items[0]?.getAttribute("data-slot-id")).toBe("slot-ds-named");
+    expect(items[0]?.textContent).toContain("林夏旧设定");
+    expect(items[0]?.getAttribute("data-blocked")).toBe("true");
   });
 });

@@ -93,6 +93,12 @@ export function renderValidationIssue(issue: ValidationIssueLike): string {
       return messages.validationRoleRequiredFallback();
     case "prompt_required":
       return messages.validationPromptRequired();
+    case "design_sheet_missing":
+      return messages.errDesignSheetMissing();
+    case "design_sheet_unavailable_in_mode":
+      return messages.errDesignSheetUnavailableInMode();
+    case "design_sheet_no_compatible_inputs":
+      return messages.errDesignSheetNoCompatibleInputs();
     case "parameter_value_invalid":
       if (params.kind === "toggle") {
         return messages.validationParameterToggleInvalid(parameterLabel(params.param ?? ""));
@@ -128,6 +134,8 @@ export function renderValidationIssue(issue: ValidationIssueLike): string {
           return messages.validationPromptRefDisconnected();
         case "unavailable_in_mode":
           return messages.validationPromptRefUnavailableInMode();
+        case "missing_design_sheet":
+          return messages.validationPromptRefMissingDesignSheet();
         default:
           return messages.validationPromptRefInvalidFallback();
       }

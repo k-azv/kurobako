@@ -29,7 +29,7 @@ export function isConfigPreviewConflict(error: unknown): boolean {
   );
 }
 
-type ConfigPreviewSkipReason = "removed" | "unwired_text";
+type ConfigPreviewSkipReason = "removed" | "unwired_text" | "missing_design_sheet";
 
 export interface ConfigPreviewReference {
   key: string;
@@ -90,12 +90,17 @@ function previewModel(summary: ConfigOverwritePreviewResult["before_model"]): Co
 
 function referenceFallbackName(key: string): string {
   const messages = activeMessages();
+  if (key.startsWith("design_sheet:")) return messages.sharedConfigUnnamedDesignSheet();
   if (key.startsWith("metadata:")) return messages.sharedConfigUnnamedInput();
   if (key.startsWith("attachment:")) return messages.sharedConfigUnnamedAttachment();
   return messages.sharedConfigUnnamedAsset();
 }
 
 function previewReference(item: ConfigOverwriteReferenceItem): ConfigPreviewReference {
+  const hasKnownReason =
+    item.reason === "removed" ||
+    item.reason === "unwired_text" ||
+    item.reason === "missing_design_sheet";
   return {
     key: item.key,
     assetID: item.asset_id,
@@ -103,7 +108,7 @@ function previewReference(item: ConfigOverwriteReferenceItem): ConfigPreviewRefe
     name: item.name || referenceFallbackName(item.key),
     kind: item.kind,
     role: item.role,
-    ...(item.reason === "removed" || item.reason === "unwired_text" ? { reason: item.reason } : {}),
+    ...(hasKnownReason ? { reason: item.reason as ConfigPreviewSkipReason } : {}),
   };
 }
 

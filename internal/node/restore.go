@@ -83,6 +83,8 @@ type restoreCandidate struct {
 	everHeldMedia        bool
 	independentCount     int
 	survivingIndependent int
+	designSheetCount     int
+	survivingDesignSheet int
 }
 
 type restoreAsset struct {
@@ -116,6 +118,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 		}
 		seen := make(map[string]bool, len(snapshots))
 		assetIDs := []string{}
+		designSheetSlots := []ReferenceSlot{}
 		for _, snapshot := range snapshots {
 			if snapshot.Node.ID == "" {
 				return platform.NewAppError("node_id_required", nil)
@@ -151,12 +154,18 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				for _, slot := range snapshot.Node.Config.References {
 					if slot.Kind == "independent_asset" {
 						assetIDs = append(assetIDs, slot.AssetID)
+					} else if slot.Kind == "design_sheet" && slot.DesignSheetID != "" {
+						designSheetSlots = append(designSheetSlots, slot)
 					}
 				}
 			}
 		}
 
 		assets, err := service.restoreAssets(ctx, assetIDs)
+		if err != nil {
+			return err
+		}
+		designSheets, err := service.loadDesignSheetsForSlots(ctx, projectID, designSheetSlots)
 		if err != nil {
 			return err
 		}
@@ -211,23 +220,32 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				}
 				filtered := make([]ReferenceSlot, 0, len(candidate.config.References))
 				for _, slot := range candidate.config.References {
-					if slot.Kind != "independent_asset" {
+					switch slot.Kind {
+					case "independent_asset":
+						candidate.independentCount++
+						state, ok := assets[slot.AssetID]
+						if !ok || state.projectID != projectID || state.kind == "text" {
+							result.SkippedAssetCount++
+							continue
+						}
+						candidate.survivingIndependent++
 						filtered = append(filtered, slot)
-						continue
+					case "design_sheet":
+						candidate.designSheetCount++
+						if _, alive := designSheets[slot.DesignSheetID]; !alive || slot.DesignSheetID == "" {
+							result.SkippedAssetCount++
+							continue
+						}
+						candidate.survivingDesignSheet++
+						filtered = append(filtered, slot)
+					default:
+						filtered = append(filtered, slot)
 					}
-					candidate.independentCount++
-					state, ok := assets[slot.AssetID]
-					if !ok || state.projectID != projectID || state.kind == "text" {
-						result.SkippedAssetCount++
-						continue
-					}
-					candidate.survivingIndependent++
-					filtered = append(filtered, slot)
 				}
 				candidate.config.References = filtered
 			}
 			candidate.everHeldMedia = snapshot.Node.CurrentAssetID != "" ||
-				len(snapshot.Versions) > 0 || candidate.independentCount > 0
+				len(snapshot.Versions) > 0 || candidate.independentCount > 0 || candidate.designSheetCount > 0
 
 			if options.RequirePrimaryAsset {
 				candidate.restorable = snapshot.Node.CurrentAssetID == "" || candidate.currentAssetID != ""
@@ -237,7 +255,8 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 					candidate.restorable = true
 				case !candidate.everHeldMedia:
 					candidate.restorable = true
-				case candidate.currentAssetID != "" || len(candidate.versions) > 0 || candidate.survivingIndependent > 0:
+				case candidate.currentAssetID != "" || len(candidate.versions) > 0 ||
+					candidate.survivingIndependent > 0 || candidate.survivingDesignSheet > 0:
 					candidate.restorable = true
 				case candidate.hasConfig && service.restorableConfig(ctx, candidate):
 					candidate.restorable = true
@@ -514,7 +533,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 						ProjectID:      projectID,
 						Type:           targetKind,
 						NodeReferences: currentRefs,
-					}, config)
+					}, config, mode, true)
 				}
 			}
 
@@ -637,7 +656,8 @@ func (service *Service) restoreAssets(ctx context.Context, assetIDs []string) (m
 func (service *Service) restorableConfig(ctx context.Context, candidate *restoreCandidate) bool {
 	config := candidate.config
 	if len(config.Prompt) > 0 ||
-		candidate.survivingIndependent > 0 {
+		candidate.survivingIndependent > 0 ||
+		candidate.survivingDesignSheet > 0 {
 		return true
 	}
 	if service.catalog == nil {

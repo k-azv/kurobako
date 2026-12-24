@@ -24,7 +24,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Divider } from "@/components/ui/divider";
-import { AudioLines, Film, ImageIcon, Link, Plus, XIcon } from "@/components/ui/icons";
+import { AudioLines, Film, ImageIcon, Layers3, Link, Plus, XIcon } from "@/components/ui/icons";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -32,13 +32,14 @@ import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import {
   api,
-  uploadPendingMedia,
-  type Asset,
   type AssetItem,
+  type ConfigReferenceAdmission,
+  type DesignSheet,
   type Node,
   type NodeConfig,
   type ReferenceSlot,
   type RoleMetadata,
+  type ValidationIssue,
 } from "@/api/client";
 import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
@@ -55,6 +56,11 @@ import { activeMessages, useLocale } from "@/lib/i18n";
 import { renderReferenceAdmissionReason } from "@/lib/validationMessages";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
 import { adjustReservedKinds, referenceKindRejection } from "./configFormHelpers";
+import {
+  DesignSheetStackedThumb,
+  resolveDesignSheetSlotInvalidReason,
+  SortableDesignSheetSlot,
+} from "./DesignSheetSlotPreview";
 import {
   isFixedSemanticRole,
   createTextWidthMeasurer,
@@ -94,174 +100,12 @@ export const quotaLabels: Record<QuotaKind, string> = {
   },
 };
 
-const REFERENCE_ADMISSION_ERROR_NAME = "ReferenceAdmissionRejectionError";
-
-function createReferenceAdmissionRejectionError(message: string): Error {
-  const error = new Error(message);
-  error.name = REFERENCE_ADMISSION_ERROR_NAME;
-  return error;
-}
-
-export function isReferenceAdmissionRejectionError(error: unknown): boolean {
-  return error instanceof Error && error.name === REFERENCE_ADMISSION_ERROR_NAME;
-}
-
-// ---- Go pending 上传与本地路径导入参考素材 ----
-
-export interface ReferenceUploadContext {
-  projectID: string;
-  nodeID: string;
-  config: NodeConfig;
-  sourceTypes: Record<string, string>;
-  reservedKinds?: Record<string, number>;
-  getReservedKinds?: () => Record<string, number>;
-  isStillWritable: () => boolean;
-}
-
-async function assertReferenceAdmission(
-  context: ReferenceUploadContext,
-  kind: string,
-): Promise<void> {
-  const reservedKinds = context.getReservedKinds?.() ?? context.reservedKinds ?? {};
-  const localRejection = referenceKindRejection(
-    context.config.reference_admission,
-    kind,
-    reservedKinds,
-  );
-  if (localRejection) {
-    throw createReferenceAdmissionRejectionError(localRejection);
-  }
-  const assessment = await api.nodes.assessConfigReferenceAdmission(context.nodeID, {
-    config: context.config,
-    source_types: context.sourceTypes,
-    kind,
-    ...(Object.keys(reservedKinds).length > 0 ? { reserved_pending_kinds: reservedKinds } : {}),
-  });
-  if (!assessment.allowed) {
-    throw createReferenceAdmissionRejectionError(renderReferenceAdmissionReason(assessment));
-  }
-}
-
-async function attachUploadedReference(
-  context: ReferenceUploadContext,
-  uploaded: Asset,
-): Promise<NodeConfig | undefined> {
-  let deleted = false;
-  const cleanup = async () => {
-    if (deleted) return;
-    deleted = true;
-    await api.assets.deleteAsset(uploaded.id).catch(() => {});
-  };
-  try {
-    await flushEntityWriter(context.nodeID);
-    return await enqueueEntityWrite(context.nodeID, async () => {
-      if (!context.isStillWritable()) {
-        await cleanup();
-        return undefined;
-      }
-      const latest = await api.nodes.getNodeConfig(context.nodeID);
-      if (!context.isStillWritable()) {
-        await cleanup();
-        return undefined;
-      }
-      const planned = await api.nodes.planNodeConfigEdit(context.nodeID, {
-        operation: "add_independent_asset",
-        config: latest,
-        source_types: context.sourceTypes,
-        asset_id: uploaded.id,
-        kind: uploaded.kind,
-      });
-      if (!context.isStillWritable()) {
-        await cleanup();
-        return undefined;
-      }
-      return api.nodes.updateNodeConfig(context.nodeID, {
-        expected_revision: latest.revision,
-        references: planned.references,
-      });
-    });
-  } catch (cause) {
-    await cleanup();
-    throw cause;
-  }
-}
-
-export async function uploadReferenceBrowserFile(
-  context: ReferenceUploadContext,
-  file: File,
-): Promise<NodeConfig | undefined> {
-  if (!context.isStillWritable()) return undefined;
-  const kind = mediaKindFromFile(file);
-  if (!kind) {
-    throw new Error(activeMessages().panelUnrecognizedMediaType());
-  }
-  await assertReferenceAdmission(context, kind);
-  if (!context.isStillWritable()) return undefined;
-
-  const pending = await api.assets.beginPendingUpload(context.projectID, kind, file.name);
-  if (!context.isStillWritable()) {
-    await api.assets.failPendingUpload(pending.id).catch(() => {});
-    return undefined;
-  }
-  let ready: Asset;
-  try {
-    ready = await uploadPendingMedia(pending.id, file);
-  } catch (cause) {
-    // 若连接在后端提交 ready 后、客户端读完 JSON 前断开，优先查询终态继续绑定，避免误判失败并残留孤立素材
-    const recovered = await api.assets.getAsset(pending.id).catch(() => null);
-    const isRecoveredReady =
-      recovered !== null &&
-      (recovered.status === "ready" ||
-        (recovered.status === undefined && Boolean(recovered.blob_id)));
-    if (isRecoveredReady) {
-      ready = recovered;
-    } else {
-      await api.assets.failPendingUpload(pending.id).catch(() => {});
-      throw cause;
-    }
-  }
-
-  if (!context.isStillWritable()) {
-    await api.assets.deleteAsset(ready.id).catch(() => {});
-    return undefined;
-  }
-
-  return attachUploadedReference(context, ready);
-}
-
-export async function importReferenceLocalPath(
-  context: ReferenceUploadContext,
-  path: string,
-): Promise<NodeConfig | undefined> {
-  if (!context.isStillWritable()) return undefined;
-  const guessedKind = mediaKindFromPath(path);
-  if (guessedKind) {
-    await assertReferenceAdmission(context, guessedKind);
-    if (!context.isStillWritable()) return undefined;
-  } else if (context.config.reference_admission?.ready !== true) {
-    throw createReferenceAdmissionRejectionError(
-      renderReferenceAdmissionReason({ reason_code: "not_loaded" }),
-    );
-  }
-  const imported = await api.assets.importMediaFile(context.projectID, path);
-  if (!context.isStillWritable()) {
-    await api.assets.deleteAsset(imported.id).catch(() => {});
-    return undefined;
-  }
-  if (!guessedKind || imported.kind !== guessedKind) {
-    try {
-      await assertReferenceAdmission(context, imported.kind);
-    } catch (cause) {
-      await api.assets.deleteAsset(imported.id).catch(() => {});
-      throw cause;
-    }
-    if (!context.isStillWritable()) {
-      await api.assets.deleteAsset(imported.id).catch(() => {});
-      return undefined;
-    }
-  }
-  return attachUploadedReference(context, imported);
-}
+import {
+  importReferenceLocalPath,
+  isReferenceAdmissionRejectionError,
+  uploadReferenceBrowserFile,
+  type ReferenceUploadContext,
+} from "./referenceUploads";
 
 export interface UseNodeReferenceActionsOptions {
   nodeID: string;
@@ -298,6 +142,7 @@ export interface NodeReferenceActionsResult {
   addAsset: (asset: { id: string; kind: string }) => Promise<void>;
   addCanvasNodeReference: (sourceNodeID: string) => Promise<void>;
   addLibraryItem: (item: AssetItem) => Promise<void>;
+  addDesignSheet: (sheet: DesignSheet) => Promise<void>;
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
   addLocalPathRef: RefObject<(path: string) => Promise<void>>;
@@ -590,6 +435,26 @@ export function useNodeReferenceActions({
     [readOnlyRef, runConfigMutation, configRef, sessionID, sourceTypes],
   );
 
+  const addDesignSheet = useCallback(
+    async (sheet: DesignSheet) => {
+      if (readOnlyRef.current) return;
+      const session = sessionID.current;
+      const saved = await runConfigMutation(async (targetNodeID) => {
+        const latest = await api.nodes.getNodeConfig(targetNodeID);
+        const { config: nextConfig } = await api.nodes.addConfigDesignSheetReference(
+          targetNodeID,
+          sheet.id,
+          latest.revision,
+        );
+        return nextConfig;
+      }, session);
+      if (!saved && isCurrentSession(session)) {
+        throw new Error(activeMessages().panelConfigUpdatedRetry());
+      }
+    },
+    [isCurrentSession, readOnlyRef, runConfigMutation, sessionID],
+  );
+
   const runTrackedUpload = useCallback(
     (
       session: number,
@@ -729,6 +594,7 @@ export function useNodeReferenceActions({
     addAsset,
     addCanvasNodeReference,
     addLibraryItem,
+    addDesignSheet,
     addBrowserFile,
     addLocalPath,
     addLocalPathRef,
@@ -1009,11 +875,18 @@ export interface ConfigurationReferencesProps {
   roleMeta?: Record<string, RoleMetadata>;
   sources?: Record<string, Node>;
   nameFor?: (sourceNodeID: string) => string | undefined;
+  promptSlotIssues?: Record<string, ValidationIssue>;
+  referenceAdmission?: ConfigReferenceAdmission;
+  submitErrors?: ValidationIssue[];
+  missingDesignSheetFallbackLabels?: Record<string, string>;
   highlightedSlotID?: string | null;
+  onHighlightSlot?: (slotID: string | null) => void;
   orderedImageMode: boolean;
   changeReferenceRole: (id: string, role: string) => void;
   removeReferenceSlot: (id: string) => void;
   activeSlotValue: ReferenceSlot | undefined;
+  canSaveDesignSheet?: boolean;
+  onSaveDesignSheet?: () => void;
   trailing?: ReactNode;
 }
 
@@ -1039,16 +912,24 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   roleMeta,
   sources,
   nameFor,
+  promptSlotIssues,
+  referenceAdmission,
+  submitErrors,
+  missingDesignSheetFallbackLabels,
   highlightedSlotID,
+  onHighlightSlot,
   orderedImageMode,
   changeReferenceRole,
   removeReferenceSlot,
   activeSlotValue,
+  canSaveDesignSheet = false,
+  onSaveDesignSheet,
   trailing,
 }: ConfigurationReferencesProps): React.JSX.Element {
   const { locale, messages } = useLocale();
   const reducedMotion = usePrefersReducedMotion();
-  const hasTrailing = Boolean(trailing);
+  const showSaveDesignSheet = Boolean(canSaveDesignSheet && onSaveDesignSheet);
+  const hasTrailing = Boolean(trailing) || showSaveDesignSheet;
   const displayNames = useMemo(
     () =>
       resolveReferenceDisplayNames(
@@ -1150,27 +1031,60 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
             items={mediaSlots.map(({ id }) => id)}
             strategy={horizontalListSortingStrategy}
           >
-            {mediaSlots.map(({ slot, id }, position) => (
-              <SortableReferenceSlot
-                key={id}
-                id={id}
-                number={position + 1}
-                slot={slot}
-                kind={slotKind(slot)}
-                displayName={displayNames[position] ?? ""}
-                suspended={suspended}
-                readOnly={readOnly}
-                roles={roles}
-                roleKinds={roleKinds}
-                roleMeta={roleMeta}
-                orderedImageMode={orderedImageMode}
-                highlighted={highlightedSlotID === id}
-                reducedMotion={reducedMotion}
-                registerSlotNode={registerSlotNode}
-                onRoleChange={(role) => changeReferenceRole(id, role)}
-                onRemove={() => removeReferenceSlot(id)}
-              />
-            ))}
+            {mediaSlots.map(({ slot, id }, position) => {
+              if (slot.kind === "design_sheet") {
+                const slotIssue = id ? promptSlotIssues?.[id] : undefined;
+                const invalidReason = resolveDesignSheetSlotInvalidReason(
+                  slot,
+                  slotIssue,
+                  referenceAdmission,
+                  submitErrors,
+                  messages,
+                );
+                const resolvedDisplayName =
+                  slot.design_sheet?.missing && !displayNames[position]
+                    ? (missingDesignSheetFallbackLabels?.[id] ?? "")
+                    : (displayNames[position] ?? "");
+                return (
+                  <SortableDesignSheetSlot
+                    key={id}
+                    id={id}
+                    number={position + 1}
+                    slot={slot}
+                    displayName={resolvedDisplayName}
+                    invalidReason={invalidReason}
+                    readOnly={readOnly}
+                    suspended={suspended}
+                    highlighted={highlightedSlotID === id}
+                    reducedMotion={reducedMotion}
+                    registerSlotNode={registerSlotNode}
+                    onHighlightSlot={onHighlightSlot}
+                    onRemove={() => removeReferenceSlot(id)}
+                  />
+                );
+              }
+              return (
+                <SortableReferenceSlot
+                  key={id}
+                  id={id}
+                  number={position + 1}
+                  slot={slot}
+                  kind={slotKind(slot)}
+                  displayName={displayNames[position] ?? ""}
+                  suspended={suspended}
+                  readOnly={readOnly}
+                  roles={roles}
+                  roleKinds={roleKinds}
+                  roleMeta={roleMeta}
+                  orderedImageMode={orderedImageMode}
+                  highlighted={highlightedSlotID === id}
+                  reducedMotion={reducedMotion}
+                  registerSlotNode={registerSlotNode}
+                  onRoleChange={(role) => changeReferenceRole(id, role)}
+                  onRemove={() => removeReferenceSlot(id)}
+                />
+              );
+            })}
           </SortableContext>
           {createPortal(
             <DragOverlay
@@ -1178,23 +1092,9 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
               transition={reducedMotion ? "none" : overlayTransition}
               dropAnimation={reducedMotion ? null : dropAnimation}
             >
-              {activeSlotValue ? (
-                <MediaFrame
-                  radius="md"
-                  rim={false}
-                  aria-hidden="true"
-                  className="reference-slot-drag-overlay z-95 size-[54px] flex-none cursor-grabbing border border-focus-ring bg-interactive-subtle shadow-aperture-focused [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
-                  data-testid="reference-slot-drag-overlay"
-                >
-                  <MediaAssetVisual
-                    kind={slotKind(activeSlotValue)}
-                    media={activeSlotValue.media}
-                    name={activeSlotValue.media?.name}
-                    mode={slotKind(activeSlotValue) === "image" ? "thumbnail" : "icon"}
-                  />
-                  <LinkedReferenceBadge kind={activeSlotValue.kind} overlay />
-                </MediaFrame>
-              ) : null}
+              {activeSlotValue
+                ? renderReferenceDragOverlay(activeSlotValue, slotKind, messages)
+                : null}
             </DragOverlay>,
             document.body,
           )}
@@ -1213,7 +1113,62 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       data-testid="configuration-references-row"
     >
       {slots}
-      {trailing}
+      {showSaveDesignSheet || trailing ? (
+        <div className="flex flex-none items-center gap-2">
+          {showSaveDesignSheet ? (
+            <TooltipHint label={messages.panelSaveAsDesignSheetAriaLabel()} delay={0}>
+              <button
+                type="button"
+                data-testid="reference-save-design-sheet"
+                aria-label={messages.panelSaveAsDesignSheetAriaLabel()}
+                className="grid size-7 flex-none cursor-pointer place-items-center rounded-pill border border-border-subtle bg-interactive-subtle p-0 text-ink-secondary transition-[background-color,border-color,color] duration-150 ease-optical hover:border-border-strong hover:bg-interactive-hover hover:text-ink-primary"
+                onClick={onSaveDesignSheet}
+              >
+                <Layers3 size={13} aria-hidden="true" />
+              </button>
+            </TooltipHint>
+          ) : null}
+          {trailing}
+        </div>
+      ) : null}
     </div>
   );
 });
+
+function renderReferenceDragOverlay(
+  slot: ReferenceSlot,
+  slotKind: (value: ReferenceSlot) => string,
+  messages: ReturnType<typeof activeMessages>,
+): ReactElement {
+  if (slot.kind === "design_sheet") {
+    return (
+      <div
+        aria-hidden="true"
+        className="reference-slot-drag-overlay z-95 flex h-[54px] max-w-[184px] cursor-grabbing items-center gap-2 rounded-md border border-focus-ring bg-interactive-subtle px-2 py-1.5 shadow-aperture-focused"
+        data-testid="reference-slot-drag-overlay"
+      >
+        <DesignSheetStackedThumb preview={slot.design_sheet} missing={slot.design_sheet?.missing} />
+        <span className="truncate text-xs font-medium text-ink-primary">
+          {slot.design_sheet?.name || messages.panelDesignSheetFallbackName()}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <MediaFrame
+      radius="md"
+      rim={false}
+      aria-hidden="true"
+      className="reference-slot-drag-overlay z-95 size-[54px] flex-none cursor-grabbing border border-focus-ring bg-interactive-subtle shadow-aperture-focused [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+      data-testid="reference-slot-drag-overlay"
+    >
+      <MediaAssetVisual
+        kind={slotKind(slot)}
+        media={slot.media}
+        name={slot.media?.name}
+        mode={slotKind(slot) === "image" ? "thumbnail" : "icon"}
+      />
+      <LinkedReferenceBadge kind={slot.kind} overlay />
+    </MediaFrame>
+  );
+}

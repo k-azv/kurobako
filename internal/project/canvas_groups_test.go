@@ -27,7 +27,7 @@ type testDuplicationStub struct {
 }
 
 func (stub testDuplicationStub) PrepareClone(ctx context.Context, srcProjectID, dstProjectID string, nodeOrder []string, _ int64) (project.ClonePlan, error) {
-	stmts, nodeIDMap, err := stub.nodes.PrepareProjectClone(ctx, srcProjectID, dstProjectID, nodeOrder, map[string]string{})
+	stmts, nodeIDMap, err := stub.nodes.PrepareProjectClone(ctx, srcProjectID, dstProjectID, nodeOrder, map[string]string{}, map[string]string{})
 	if err != nil {
 		return project.ClonePlan{}, err
 	}

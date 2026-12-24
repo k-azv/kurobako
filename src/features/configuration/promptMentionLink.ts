@@ -15,7 +15,7 @@ export interface DetachedMentionSnapshot {
 
 export interface PendingMentionReplacement {
   readonly originNodeID: string;
-  readonly sourceNodeID: string;
+  readonly sourceID: string;
   readonly fallbackLabel: string;
   from: number;
   to: number;
@@ -25,14 +25,14 @@ export interface PendingMentionReplacement {
 
 export function createPendingMentionReplacement(
   originNodeID: string,
-  sourceNodeID: string,
+  sourceID: string,
   fallbackLabel: string,
   from: number,
   to: number,
 ): PendingMentionReplacement {
   return {
     originNodeID,
-    sourceNodeID,
+    sourceID,
     fallbackLabel,
     from,
     to,
@@ -151,7 +151,7 @@ export interface LinkCanvasNodeFromMentionOptions {
   readonly expectedSession: number;
   readonly isReadOnly: () => boolean;
   readonly isCurrentSession: (session: number) => boolean;
-  readonly acceptOriginRevision: (config: NodeConfig) => void;
+  readonly acceptOriginRevision: (config: NodeConfig) => boolean;
   readonly applyConfig: (config: NodeConfig) => boolean;
   readonly clearMutationErrorState: () => void;
   readonly reportMutationError: (cause: unknown, expectedSession: number) => void;
@@ -212,5 +212,77 @@ export async function linkCanvasNodeFromMention(
   } catch (cause) {
     reportMutationError(cause, expectedSession);
     return { ok: false, newlyLinked: false };
+  }
+}
+
+export interface AttachDesignSheetFromMentionOptions {
+  readonly designSheetID: string;
+  readonly targetNodeID: string;
+  readonly expectedSession: number;
+  readonly isReadOnly: () => boolean;
+  readonly isCurrentSession: (session: number) => boolean;
+  readonly getExpectedRevision: () => number;
+  readonly acceptOriginRevision: (config: NodeConfig) => boolean;
+  readonly applyConfig: (config: NodeConfig) => boolean;
+  readonly clearMutationErrorState: () => void;
+  readonly reportMutationError: (cause: unknown, expectedSession: number) => void;
+  readonly setError: (message: string) => void;
+}
+
+export async function attachDesignSheetFromMention(
+  options: AttachDesignSheetFromMentionOptions,
+): Promise<{ ok: boolean; slotID?: string; newlyAttached: boolean }> {
+  const {
+    designSheetID,
+    targetNodeID,
+    expectedSession,
+    isReadOnly,
+    isCurrentSession,
+    getExpectedRevision,
+    acceptOriginRevision,
+    applyConfig,
+    clearMutationErrorState,
+    reportMutationError,
+    setError,
+  } = options;
+  if (isReadOnly()) return { ok: false, newlyAttached: false };
+  if (isCurrentSession(expectedSession)) {
+    setError("");
+    clearMutationErrorState();
+  }
+  try {
+    return await enqueueEntityWrite(targetNodeID, async () => {
+      try {
+        const { config: saved, slot_id: slotID } = await api.nodes.addConfigDesignSheetReference(
+          targetNodeID,
+          designSheetID,
+          getExpectedRevision(),
+        );
+        acceptOriginRevision(saved);
+        if (isCurrentSession(expectedSession)) {
+          applyConfig(saved);
+          clearMutationErrorState();
+        }
+        return { ok: true, slotID, newlyAttached: true };
+      } catch (cause) {
+        const code = parseAppError(cause)?.code;
+        if (code !== "design_sheet_already_referenced" && code !== "config_revision_conflict") {
+          throw cause;
+        }
+        const latest = await api.nodes.getNodeConfig(targetNodeID);
+        const existing = latest.references.find(
+          (slot) => slot.kind === "design_sheet" && slot.design_sheet_id === designSheetID,
+        );
+        if (!existing?.id || !acceptOriginRevision(latest)) throw cause;
+        if (isCurrentSession(expectedSession)) {
+          applyConfig(latest);
+          clearMutationErrorState();
+        }
+        return { ok: true, slotID: existing.id, newlyAttached: false };
+      }
+    });
+  } catch (cause) {
+    reportMutationError(cause, expectedSession);
+    return { ok: false, newlyAttached: false };
   }
 }

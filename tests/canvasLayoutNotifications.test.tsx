@@ -8,7 +8,7 @@ import { makeProject } from "./helpers/factories";
 test("open workspace and library only read positions for layout notifications", async () => {
   const project = makeProject({ name: "画布" });
   const calls: string[] = [];
-  const library: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
+  const library: LibrarySnapshot = { folders: [], asset_items: [], prompts: [], design_sheets: [] };
   const listeners = new Set<(change: Change) => void>();
   const handlers: Record<string, unknown> = {
     "Projects.ListProjects": [project],

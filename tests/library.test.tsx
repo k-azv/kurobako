@@ -388,7 +388,7 @@ test("saved prompt overwrite cancellation closes panel only after applied", asyn
     });
     const call = async (method: string) => {
       if (method === "Library.ListLibrary") {
-        return { folders: [], asset_items: [], prompts: [samplePrompt] };
+        return { folders: [], asset_items: [], prompts: [samplePrompt], design_sheets: [] };
       }
       throw new Error(`unexpected call ${method}`);
     };
@@ -454,7 +454,7 @@ describe("LibraryModal race guards and upload readiness", () => {
       if (method === "Library.ListLibrary") {
         return options.listLibrary
           ? options.listLibrary(String(args[0] ?? ""), String(args[1] ?? ""))
-          : { folders: [], asset_items: [], prompts: [] };
+          : { folders: [], asset_items: [], prompts: [], design_sheets: [] };
       }
       if (method === "Assets.ListProjectAssets") {
         return options.listProjectAssets ? options.listProjectAssets(String(args[0] ?? "")) : [];
@@ -497,8 +497,8 @@ describe("LibraryModal race guards and upload readiness", () => {
     const view = await setupModal({
       listLibrary: (scope) =>
         scope === "project"
-          ? { folders: [], asset_items: [item], prompts: [prompt] }
-          : { folders: [], asset_items: [], prompts: [] },
+          ? { folders: [], asset_items: [item], prompts: [prompt], design_sheets: [] }
+          : { folders: [], asset_items: [], prompts: [], design_sheets: [] },
       onAddLibraryItem: () => addDeferred.promise,
       onApplyPrompt: () => applyDeferred.promise,
       onDropLibraryItem: () => dropDeferred.promise,
@@ -579,8 +579,8 @@ describe("LibraryModal race guards and upload readiness", () => {
     const view = await setupModal({
       listLibrary: (scope) =>
         scope === "project"
-          ? { folders, asset_items: [itemA, itemB, textItem], prompts: [] }
-          : { folders: [], asset_items: [], prompts: [] },
+          ? { folders, asset_items: [itemA, itemB, textItem], prompts: [], design_sheets: [] }
+          : { folders: [], asset_items: [], prompts: [], design_sheets: [] },
       extraCalls: {
         "Library.MoveAssetItem": (...args) => {
           moveCalls += 1;
@@ -671,7 +671,7 @@ describe("LibraryModal race guards and upload readiness", () => {
     const deleteDeferred = Promise.withResolvers<void>();
     const folders = dirs("f1:目录一,f2:目录二");
     const view = await setupModal({
-      listLibrary: () => ({ folders, asset_items: [], prompts: [] }),
+      listLibrary: () => ({ folders, asset_items: [], prompts: [], design_sheets: [] }),
       extraCalls: {
         "Library.DeleteFolder": () => deleteDeferred.promise,
       },
@@ -709,7 +709,7 @@ describe("LibraryModal race guards and upload readiness", () => {
       mygo: {
         call: async (method: string) => {
           if (method === "Library.ListLibrary") {
-            return { folders: [], asset_items: [], prompts: [] };
+            return { folders: [], asset_items: [], prompts: [], design_sheets: [] };
           }
           if (method === "Assets.ListProjectAssets") {
             return [pendingAsset, failedAsset, readyAsset];
@@ -802,8 +802,8 @@ describe("LibraryModal race guards and upload readiness", () => {
     const view = await setupModal({
       listLibrary: (scope) =>
         scope === "project"
-          ? { folders: [], asset_items: [], prompts: [promptWithMedia] }
-          : { folders: [], asset_items: [], prompts: [] },
+          ? { folders: [], asset_items: [], prompts: [promptWithMedia], design_sheets: [] }
+          : { folders: [], asset_items: [], prompts: [], design_sheets: [] },
     });
 
     const card = view.byTestID("library-prompt-prompt-with-thumbs");
@@ -820,7 +820,12 @@ describe("LibraryModal race guards and upload readiness", () => {
     const deleteDeferred = Promise.withResolvers<void>();
     const folder: Folder = { id: "folder-del", name: "待删除目录", scope: "project", project_id: "project", created_at: 0, updated_at: 0 };
     const view = await setupModal({
-      listLibrary: (scope) => ({ folders: scope === "project" ? [folder] : [], asset_items: [], prompts: [] }),
+      listLibrary: (scope) => ({
+        folders: scope === "project" ? [folder] : [],
+        asset_items: [],
+        prompts: [],
+        design_sheets: [],
+      }),
       extraCalls: { "Library.DeleteFolder": () => deleteDeferred.promise },
     });
     await click(view.byTestID("library-folder-card-folder-del"));
@@ -877,6 +882,7 @@ describe("LibraryModal race guards and upload readiness", () => {
         folders: scope === "project" ? [folder] : [],
         asset_items: [],
         prompts: [],
+        design_sheets: [],
       }),
       onOpenChange: (next) => openChanges.push(next),
     });

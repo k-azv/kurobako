@@ -2,16 +2,18 @@ import { mergeAttributes, Node as TiptapNode } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { createContext, useContext, type ReactElement } from "react";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import { CircleAlert, XIcon } from "@/components/ui/icons";
+import { CircleAlert, Layers3, XIcon } from "@/components/ui/icons";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { DesignSheetPreviewPopover, pickDesignSheetCoverItem } from "./DesignSheetSlotPreview";
 import { resolvePromptRefState, type PromptReferenceItem } from "./promptReferences";
 
 export interface PromptRefContextValue {
   bySlotID: ReadonlyMap<string, PromptReferenceItem>;
   lastValidLabels: ReadonlyMap<string, string>;
   readOnly: boolean;
+  highlightedSlotID?: string | null;
   onHighlightSlot?: (slotID: string | null) => void;
 }
 
@@ -33,22 +35,32 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
   );
   const item = resolved.item;
 
+  const isDesignSheet = item?.kind === "design_sheet";
+  const designSheetPreview = item?.slot.design_sheet;
+  const canPreviewDesignSheet = Boolean(
+    isDesignSheet && designSheetPreview && !designSheetPreview.missing,
+  );
+  const highlighted = Boolean(slotID && ctx.highlightedSlotID === slotID);
+
   let tooltipText = "";
-  if (!resolved.valid) {
-    tooltipText = resolved.reason;
-  } else if (item?.kind === "text") {
-    tooltipText = item.textBodySummary;
-  } else if (item?.fixedRole) {
-    tooltipText = item.roleLabel;
+  if (!canPreviewDesignSheet) {
+    if (!resolved.valid) {
+      tooltipText = resolved.reason;
+    } else if (item?.kind === "text") {
+      tooltipText = item.textBodySummary;
+    } else if (item?.fixedRole) {
+      tooltipText = item.roleLabel;
+    }
   }
 
+  const canHighlight = Boolean(slotID && (resolved.valid || isDesignSheet));
   const handleHighlightEnter = () => {
-    if (resolved.valid && slotID) {
+    if (canHighlight) {
       ctx.onHighlightSlot?.(slotID);
     }
   };
   const handleHighlightLeave = () => {
-    if (resolved.valid && slotID) {
+    if (canHighlight) {
       ctx.onHighlightSlot?.(null);
     }
   };
@@ -66,6 +78,23 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
       >
         T
       </b>
+    );
+  } else if (isDesignSheet) {
+    const cover = pickDesignSheetCoverItem(designSheetPreview?.items ?? []);
+    leadingVisual = cover ? (
+      <span
+        className="grid size-3.5 flex-none place-items-center overflow-hidden rounded-micro bg-interactive-hover [&_img]:size-full [&_img]:object-cover"
+        aria-hidden="true"
+      >
+        <MediaAssetVisual
+          kind={cover.kind}
+          media={cover.media}
+          name={cover.name}
+          mode={cover.kind === "image" ? "thumbnail" : "icon"}
+        />
+      </span>
+    ) : (
+      <Layers3 size={12} className="flex-none text-ink-secondary" aria-hidden="true" />
     );
   } else {
     leadingVisual = (
@@ -88,17 +117,27 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
     invalidAriaLabel = resolved.reason ? `${resolved.label} — ${resolved.reason}` : resolved.label;
   }
 
+  let pillToneClass =
+    "border border-border-strong bg-interactive-active text-ink-primary hover:bg-interactive-strong";
+  if (resolved.valid && highlighted) {
+    pillToneClass = "border border-focus-ring bg-interactive-strong text-ink-primary";
+  } else if (!resolved.valid && highlighted) {
+    pillToneClass = "is-invalid border border-focus-ring bg-status-failed-soft text-status-failed";
+  } else if (!resolved.valid) {
+    pillToneClass =
+      "is-invalid border border-status-failed-border bg-status-failed-soft text-status-failed";
+  }
+
   const pill = (
     <span
       className={cn(
         "prompt-ref-pill mx-0.5 inline-flex max-w-[200px] items-center gap-1 rounded-xs py-px pr-1.5 pl-1 align-middle text-xs leading-[1.35] font-medium select-none outline-none transition-colors duration-150 ease-optical",
-        resolved.valid
-          ? "border border-border-strong bg-interactive-active text-ink-primary hover:bg-interactive-strong"
-          : "is-invalid border border-status-failed-border bg-status-failed-soft text-status-failed",
+        pillToneClass,
       )}
       data-testid="prompt-ref-pill"
       data-slot-id={slotID}
       data-valid={resolved.valid ? "true" : "false"}
+      data-ref-highlighted={highlighted ? "true" : undefined}
       aria-invalid={!resolved.valid ? "true" : undefined}
       aria-label={invalidAriaLabel}
       tabIndex={0}
@@ -141,19 +180,33 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
     </span>
   );
 
+  let wrappedPill: ReactElement = pill;
+  if (canPreviewDesignSheet && designSheetPreview) {
+    wrappedPill = (
+      <DesignSheetPreviewPopover
+        preview={designSheetPreview}
+        displayName={resolved.label}
+        invalidReason={resolved.valid ? "" : resolved.reason}
+        onHighlightChange={(active) => ctx.onHighlightSlot?.(active ? slotID : null)}
+      >
+        {pill}
+      </DesignSheetPreviewPopover>
+    );
+  } else if (tooltipText) {
+    wrappedPill = (
+      <TooltipHint label={tooltipText} delay={0}>
+        {pill}
+      </TooltipHint>
+    );
+  }
+
   return (
     <NodeViewWrapper
       as="span"
       className="prompt-ref-node inline-flex align-middle"
       contentEditable={false}
     >
-      {tooltipText ? (
-        <TooltipHint label={tooltipText} delay={0}>
-          {pill}
-        </TooltipHint>
-      ) : (
-        pill
-      )}
+      {wrappedPill}
     </NodeViewWrapper>
   );
 }

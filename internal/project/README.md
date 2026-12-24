@@ -36,7 +36,7 @@
 
 `DuplicateProject` 在 `Store.WithWrite` 内确认源项目存在（缺失返回 `ErrProjectNotFound`），读取全部项目名称后在全部记录（含置顶项目）中精确去重生成 `<原名> <后缀>`、`<原名> <后缀> 2`… 名称总长按 UTF-16 码元上限 120 截断原名前缀且不劈裂字符或代理对，计数递增时按当前后缀重新计算前缀预算，最终名称落盘冻结。`copySuffix` 由调用方传入，桌面 IPC 绑定读取当前界面语言目录的 `projectsDuplicateSuffix`
 
-复制语句由应用装配层的 `Duplication.PrepareClone` 与项目模块在写锁内组装为单次事务，顺序为项目记录、就绪素材与单跳元数据、生成版本、节点与配置及连线、项目资源库、画布编组（生成新组 ID 并保留名称、`name_is_auto`、`color` 与 `z_index`）、画布布局（映射克隆 `group_id`）。新项目保留源视口，`pinned_at` 清空，`created_at` 与 `updated_at` 取提交时刻；不复制 `generation_tasks` 与 `generation_task_inputs`，不阻断源项目未终结任务，不修改源项目与全局资源库，共享不可变 `Blob`。节点或配置引用未就绪素材、缺失版本/节点/文件夹等脏数据时整笔回滚且不发布通知；提交后重新读取项目并发布一次 `ProjectResource` 的 `created`
+复制语句由应用装配层的 `Duplication.PrepareClone` 与项目模块在写锁内组装为单次事务，装配顺序为 `assets` → `libraries`（返回 `designSheetIDMap`）→ `nodes`（传入素材与项目设定卡两份映射，全局设定卡保持原绑定），SQL 提交顺序为项目记录、就绪素材与单跳元数据、生成版本、节点与配置及连线、项目资源库（含项目设定卡）、画布编组（生成新组 ID 并保留名称、`name_is_auto`、`color` 与 `z_index`）、画布布局（映射克隆 `group_id`）。新项目保留源视口，`pinned_at` 清空，`created_at` 与 `updated_at` 取提交时刻；不复制 `generation_tasks` 与 `generation_task_inputs`，不阻断源项目未终结任务，不修改源项目与全局资源库，共享不可变 `Blob`。节点或配置引用未就绪素材、缺失版本/节点/文件夹等脏数据时整笔回滚且不发布通知；提交后重新读取项目并发布一次 `ProjectResource` 的 `created`
 
 ## 项目删除
 

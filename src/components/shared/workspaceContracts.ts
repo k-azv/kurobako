@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type {
   Asset,
   AssetItem,
+  DesignSheet,
   MediaPreview,
   NodeVersion,
   SavedPrompt,
@@ -101,6 +102,25 @@ export type SaveToLibrarySource =
       name: string;
       body: string;
     };
+
+type DesignSheetDraftItemSource =
+  | { type: "project_asset"; projectAssetID: string }
+  | { type: "library_item"; libraryItemID: string }
+  | { type: "blob"; blobID: string }
+  | { type: "file"; sourcePath: string };
+
+export interface DesignSheetDraftItem {
+  key: string;
+  kind: "image" | "video" | "audio";
+  name: string;
+  media?: MediaPreview | null;
+  source: DesignSheetDraftItemSource;
+}
+
+export interface SaveDesignSheetSource {
+  sourceKey: string;
+  items: DesignSheetDraftItem[];
+}
 
 export interface SavePromptSource {
   nodeID: string;
@@ -326,6 +346,12 @@ export interface CanvasOverlaySlotProps {
     nodeID: string | undefined,
     point: { x: number; y: number },
   ) => Promise<ApplyPromptOutcome>;
+  dropDesignSheet: (
+    sheet: DesignSheet,
+    nodeID: string | undefined,
+    options?: { showNotice?: boolean },
+  ) => Promise<"attached" | "rejected_blank">;
+  attachDesignSheet: (sheet: DesignSheet, nodeID: string) => Promise<void>;
   addLibraryItemToCanvas: (item: AssetItem) => Promise<void>;
   addProjectAssetToCanvas: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
   applyLibraryPrompt: (
@@ -337,6 +363,8 @@ export interface CanvasOverlaySlotProps {
   openSaveAsset: (asset: Asset) => void;
   saveLibrarySource: SaveToLibrarySource | null;
   setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
+  saveDesignSheetSource: SaveDesignSheetSource | null;
+  setSaveDesignSheetSource: Dispatch<SetStateAction<SaveDesignSheetSource | null>>;
   savePromptSource: SavePromptSource | null;
   setSavePromptSource: Dispatch<SetStateAction<SavePromptSource | null>>;
   imageCropTarget: ImageCropTarget | null;

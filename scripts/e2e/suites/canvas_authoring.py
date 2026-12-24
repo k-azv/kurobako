@@ -18,6 +18,7 @@ from e2e.canvas_resize_flow import verify_node_resize, verify_node_resize_persis
 from e2e.canvas_rewire import verify_canvas_rewire
 from e2e.canvas_search import verify_canvas_search
 from e2e.canvas_wire_create import verify_canvas_wire_create
+from e2e.design_sheet_mention import verify_design_sheet_mention
 from e2e.prompt_mention_link import verify_prompt_mention_link
 from e2e.db import database_path_for_pid, temporary_task_lock
 from e2e.canvas_pointer import (marquee_around, verify_aggregate_batch_wiring, verify_canvas_tool_modes, verify_multi_selection_boundaries)
@@ -1146,6 +1147,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_canvas_connection_feedback(ctx)
     verify_canvas_rewire(ctx)
     verify_prompt_mention_link(ctx)
+    verify_design_sheet_mention(ctx)
     verify_canvas_minimap(ctx)
     group_state = verify_canvas_groups(automation, env, project)
 

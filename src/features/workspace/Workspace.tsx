@@ -31,6 +31,7 @@ import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ImageCropModal } from "@/features/image-editor/ImageCropModal";
+import { DesignSheetEditorDialog } from "@/features/library/DesignSheetEditor";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
@@ -115,6 +116,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           registerPromptEditorFlush={slot.registerPromptEditorFlush}
           onHighlightReferenceEdge={slot.onHighlightReferenceEdge}
           onPromptMentionNodeLinked={slot.onPromptMentionNodeLinked}
+          onSaveDesignSheet={slot.setSaveDesignSheetSource}
         />
       ) : null}
 
@@ -129,12 +131,30 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
         onDropAsset={slot.dropLibraryAsset}
         onDropLibraryItem={slot.dropLibraryItem}
         onDropPrompt={slot.dropSavedPrompt}
+        onDropDesignSheet={slot.dropDesignSheet}
+        onAttachDesignSheet={slot.attachDesignSheet}
         onAddLibraryItem={slot.addLibraryItemToCanvas}
         onAddProjectAsset={slot.addProjectAssetToCanvas}
         onApplyPrompt={slot.applyLibraryPrompt}
         onPreview={slot.openLibraryViewer}
         onPreviewLibraryItem={slot.openLibraryItemViewer}
         onSaveAsset={slot.openSaveAsset}
+      />
+
+      <DesignSheetEditorDialog
+        open={Boolean(slot.saveDesignSheetSource)}
+        projectID={slot.projectID}
+        source={slot.saveDesignSheetSource}
+        onOpenChange={(next) => {
+          if (!next) slot.setSaveDesignSheetSource(null);
+        }}
+        onSaved={(sheet, destination) =>
+          slot.showNotice(
+            destination
+              ? activeMessages().workspaceSavedDesignSheetToDestination(sheet.name, destination)
+              : activeMessages().workspaceSavedDesignSheetToLibrary(sheet.name),
+          )
+        }
       />
 
       <SaveToLibraryDialog

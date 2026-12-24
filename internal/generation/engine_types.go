@@ -446,6 +446,8 @@ type TaskSubmission struct {
 	Params         map[string]string
 	Inputs         []FrozenInput
 	CandidateCount int
+	PreStatements  []sqlite.Statement
+	PendingAssets  map[string]asset.AssetRecord
 }
 
 type MediaOutcome struct {

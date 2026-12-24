@@ -201,6 +201,10 @@ func ValidateSchemaInputs(caps Capabilities, modeID string, prompt []PromptToken
 		if forSubmit && input.Empty {
 			continue
 		}
+		// 纯描述设定卡仅保留槽位身份参与 @ 引用校验，不占角色/类型/配额，也不计作真实未引用文本输入
+		if input.PromptContextOnly {
+			continue
+		}
 		slotParam := strconv.Itoa(index + 1)
 		allowed, roleKnown := mode.Roles[input.Role]
 		if !roleKnown {

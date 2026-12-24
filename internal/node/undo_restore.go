@@ -240,9 +240,10 @@ func configMatchesAppliedVersion(current storedNodeConfig, expectedAfter NodeCon
 		current.InputMode == expectedAfter.InputMode &&
 		generation.PromptTokensEqual(current.Prompt, expectedAfter.Prompt) &&
 		maps.Equal(current.Params, expectedAfter.Params) &&
-		slices.Equal(
-			independentReferenceSlots(sanitizeReferenceSlots(current.References)),
-			independentReferenceSlots(sanitizeReferenceSlots(expectedAfter.References)),
+		slices.EqualFunc(
+			nonWireReferenceSlots(SanitizeReferenceSlots(current.References)),
+			nonWireReferenceSlots(SanitizeReferenceSlots(expectedAfter.References)),
+			ReferenceSlotEqual,
 		)
 }
 
@@ -684,10 +685,10 @@ func (service *Service) RestoreNodeTypeChecked(ctx context.Context, nodeID strin
 			}
 			nextRefs := current.NodeReferences
 			if req.Config.ReferenceRestore != nil {
-				currentMerged := sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, current.NodeReferences))
-				restoredConfig.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(mergeReferenceRestore(
-					sanitizeReferenceSlots(req.Config.ReferenceRestore.Before),
-					sanitizeReferenceSlots(req.Config.ReferenceRestore.After),
+				currentMerged := SanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, current.NodeReferences))
+				restoredConfig.References = SanitizeReferenceSlots(ensureReferenceSlotIDs(mergeReferenceRestore(
+					SanitizeReferenceSlots(req.Config.ReferenceRestore.Before),
+					SanitizeReferenceSlots(req.Config.ReferenceRestore.After),
 					currentMerged,
 				)))
 				refStatements, refs, _, err := service.prepareReferenceRestoreStatements(

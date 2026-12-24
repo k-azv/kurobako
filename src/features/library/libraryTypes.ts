@@ -4,6 +4,8 @@ import {
   type Asset,
   type AssetItem,
   type AssetUsage,
+  type DesignSheet,
+  type DesignSheetItem,
   type Folder,
   type SavedPrompt,
 } from "@/api/client";
@@ -17,12 +19,13 @@ export type { ApplyPromptOutcome };
 export type LibraryScope = "project-library" | "global-library" | "project-assets";
 export type SaveLibraryScope = "project" | "global";
 export type AssetFilter = "all" | "image" | "video" | "audio";
-export type ItemFilter = "all" | "assets" | "prompts";
+export type ItemFilter = "all" | "assets" | "prompts" | "design-sheets";
 export type FolderFilter = "all" | string;
 export type SelectedNodeInfo = { nodeID: string; type: string; taskLocked?: boolean };
-export type SelectionState = { kind: "folder" | "asset" | "prompt"; id: string };
+export type LibraryEntryKind = "asset" | "prompt" | "design-sheet";
+export type SelectionState = { kind: "folder" | LibraryEntryKind; id: string };
 export type MoveTarget = {
-  kind: "folder" | "asset" | "prompt";
+  kind: "folder" | LibraryEntryKind;
   id: string;
   name: string;
   currentFolderID: string;
@@ -38,6 +41,7 @@ export type DragPayload =
   | { kind: "project-asset"; asset: Asset }
   | { kind: "library-item"; item: AssetItem }
   | { kind: "prompt"; prompt: SavedPrompt }
+  | { kind: "design-sheet"; sheet: DesignSheet }
   | { kind: "folder"; folder: Folder };
 export type DragState = {
   payload: DragPayload;
@@ -49,19 +53,31 @@ export type DragState = {
   mode?: "organize" | "canvas-drop";
 };
 export type ClipboardItem = {
-  kind: "asset" | "prompt";
+  kind: LibraryEntryKind;
   id: string;
   name: string;
   scope: string;
   folderID: string;
 };
-export type PendingDelete = { kind: "folder" | "asset" | "prompt"; id: string; name: string };
+export type PendingDelete = { kind: "folder" | LibraryEntryKind; id: string; name: string };
 export type InlineEditState = {
-  kind: "folder" | "asset" | "prompt";
+  kind: "folder" | LibraryEntryKind;
   id: string;
   name: string;
   surface: "tree" | "grid";
 };
+
+export function designSheetCoverItems(items: readonly DesignSheetItem[]): DesignSheetItem[] {
+  if (items.length <= 1) return [...items];
+  const firstImageIndex = items.findIndex((item) => item.kind === "image");
+  if (firstImageIndex <= 0) return items.slice(0, 4);
+  const reordered = [
+    items[firstImageIndex]!,
+    ...items.slice(0, firstImageIndex),
+    ...items.slice(firstImageIndex + 1),
+  ];
+  return reordered.slice(0, 4);
+}
 
 export function filterMediaAssets(assets: readonly Asset[]): Asset[] {
   return assets.filter((asset) => isMediaKind(asset.kind));
@@ -69,7 +85,10 @@ export function filterMediaAssets(assets: readonly Asset[]): Asset[] {
 
 export type LibraryErrorState =
   | { readonly kind: "cause"; readonly cause: unknown }
-  | { readonly kind: "local"; readonly message: "asset-busy" | "drop-outside" | "no-metadata" }
+  | {
+      readonly kind: "local";
+      readonly message: "asset-busy" | "drop-outside" | "drop-design-sheet-blank" | "no-metadata";
+    }
   | null;
 
 export function libraryErrorText(error: LibraryErrorState): string {
@@ -80,6 +99,8 @@ export function libraryErrorText(error: LibraryErrorState): string {
       return activeMessages().libraryErrorAssetBusy();
     case "drop-outside":
       return activeMessages().libraryErrorDropOutsideCanvas();
+    case "drop-design-sheet-blank":
+      return activeMessages().canvasDesignSheetDropRequiresNode();
     case "no-metadata":
       return activeMessages().libraryErrorNoMetadataToSave();
   }
@@ -213,6 +234,7 @@ export function descendantFolderIDs(folders: readonly Folder[], folderID: string
 export function buildDirectFolderCountMap(
   assetItems: readonly AssetItem[],
   prompts: readonly SavedPrompt[],
+  designSheets: readonly DesignSheet[] = [],
 ): Map<string, number> {
   const counts = new Map<string, number>();
   for (const item of assetItems) {
@@ -223,6 +245,10 @@ export function buildDirectFolderCountMap(
     const folderID = prompt.folder_id ?? ROOT_FOLDER_ID;
     counts.set(folderID, (counts.get(folderID) ?? 0) + 1);
   }
+  for (const sheet of designSheets) {
+    const folderID = sheet.folder_id ?? ROOT_FOLDER_ID;
+    counts.set(folderID, (counts.get(folderID) ?? 0) + 1);
+  }
   return counts;
 }
 
@@ -230,6 +256,7 @@ export function directFolderCount(
   folderID: string,
   assetItems: readonly AssetItem[],
   prompts: readonly SavedPrompt[],
+  designSheets: readonly DesignSheet[] = [],
 ): number {
   let count = 0;
   for (const item of assetItems) {
@@ -237,6 +264,9 @@ export function directFolderCount(
   }
   for (const prompt of prompts) {
     if ((prompt.folder_id ?? ROOT_FOLDER_ID) === folderID) count += 1;
+  }
+  for (const sheet of designSheets) {
+    if ((sheet.folder_id ?? ROOT_FOLDER_ID) === folderID) count += 1;
   }
   return count;
 }

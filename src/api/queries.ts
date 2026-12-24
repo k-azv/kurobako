@@ -38,6 +38,7 @@ export const queryKeys = {
     list: (scope: string, projectID: string) => ["library", "list", scope, projectID] as const,
     projectAssets: (projectID: string) => ["library", "project-assets", projectID] as const,
     mediaItems: (projectID: string) => ["library", "media", projectID] as const,
+    designSheets: (projectID: string) => ["library", "design-sheets", projectID] as const,
     prompt: (savedPromptID: string) => ["library", "prompt", savedPromptID] as const,
   },
   assets: {

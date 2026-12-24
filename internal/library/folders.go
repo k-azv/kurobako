@@ -152,6 +152,7 @@ func (service *Service) DeleteFolder(ctx context.Context, id string) error {
 			{"SELECT COUNT(*) FROM library_folders WHERE parent_id=?", []any{id}},
 			{"SELECT COUNT(*) FROM library_asset_items WHERE folder_id=?", []any{id}},
 			{"SELECT COUNT(*) FROM saved_prompts WHERE folder_id=?", []any{id}},
+			{"SELECT COUNT(*) FROM library_design_sheets WHERE folder_id=?", []any{id}},
 		}
 		for _, check := range checks {
 			rows, err := service.store.Query(ctx, check.sql, check.args...)

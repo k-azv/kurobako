@@ -139,9 +139,10 @@ func (service *Service) ListLibrary(ctx context.Context, scope, projectID string
 
 func (service *Service) readLibrarySnapshot(ctx context.Context, scope, projectID string) (LibrarySnapshot, error) {
 	snapshot := LibrarySnapshot{
-		Folders:    []Folder{},
-		AssetItems: []AssetItem{},
-		Prompts:    []SavedPrompt{},
+		Folders:      []Folder{},
+		AssetItems:   []AssetItem{},
+		Prompts:      []SavedPrompt{},
+		DesignSheets: []DesignSheet{},
 	}
 	rows, err := service.store.Query(ctx, `SELECT `+folderColumns+` FROM library_folders
 		WHERE scope=? AND COALESCE(project_id,'')=? ORDER BY created_at,id`, scope, projectID)
@@ -221,6 +222,24 @@ func (service *Service) readLibrarySnapshot(ctx context.Context, scope, projectI
 		return LibrarySnapshot{}, err
 	}
 
+	rows, err = service.store.Query(ctx, `SELECT `+designSheetColumns+` FROM library_design_sheets
+		WHERE scope=? AND COALESCE(project_id,'')=? ORDER BY created_at,id`, scope, projectID)
+	if err != nil {
+		return LibrarySnapshot{}, err
+	}
+	for _, row := range rows.Values {
+		sheet, err := designSheetFromRow(row)
+		if err != nil {
+			return LibrarySnapshot{}, err
+		}
+		snapshot.DesignSheets = append(snapshot.DesignSheets, sheet)
+	}
+	designSheetBlobs, err := service.loadDesignSheetItems(ctx, snapshot.DesignSheets)
+	if err != nil {
+		return LibrarySnapshot{}, err
+	}
+	blobIDs = append(blobIDs, designSheetBlobs...)
+
 	blobs, err := service.assets.GetBlobs(ctx, blobIDs)
 	if err != nil {
 		return LibrarySnapshot{}, err
@@ -232,6 +251,9 @@ func (service *Service) readLibrarySnapshot(ctx context.Context, scope, projectI
 	}
 	for index := range snapshot.Prompts {
 		hydrateAttachments(snapshot.Prompts[index].Attachments, blobs)
+	}
+	for index := range snapshot.DesignSheets {
+		hydrateDesignSheetItems(snapshot.DesignSheets[index].Items, blobs)
 	}
 	return snapshot, nil
 }

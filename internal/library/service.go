@@ -13,21 +13,25 @@ import (
 )
 
 const (
-	ScopeProject = "project"
-	ScopeGlobal  = "global"
+	ScopeProject        = "project"
+	ScopeGlobal         = "global"
+	MaxDesignSheetItems = 16
 )
 
 var (
-	ErrFolderNotEmpty         = platform.NewAppError("folder_not_empty", nil)
-	ErrFolderNotFound         = platform.NewAppError("folder_not_found", nil)
-	ErrFolderCycle            = platform.NewAppError("folder_cycle", nil)
-	ErrItemNotFound           = platform.NewAppError("library_item_not_found", nil)
-	ErrPromptNotFound         = platform.NewAppError("saved_prompt_not_found", nil)
-	ErrNoAssetMetadata        = platform.NewAppError("asset_no_metadata", nil)
-	ErrAttachmentRemoved      = platform.NewAppError("attachment_removed", nil)
-	ErrScopeMismatch          = platform.NewAppError("library_scope_mismatch", nil)
-	errAssetsUnavailable      = platform.NewAppError("asset_service_unavailable", nil)
-	errNodeContentUnavailable = errors.New("library: node content verifier is unavailable")
+	ErrFolderNotEmpty           = platform.NewAppError("folder_not_empty", nil)
+	ErrFolderNotFound           = platform.NewAppError("folder_not_found", nil)
+	ErrFolderCycle              = platform.NewAppError("folder_cycle", nil)
+	ErrItemNotFound             = platform.NewAppError("library_item_not_found", nil)
+	ErrPromptNotFound           = platform.NewAppError("saved_prompt_not_found", nil)
+	ErrDesignSheetNotFound      = platform.NewAppError("design_sheet_not_found", nil)
+	ErrDesignSheetEmpty         = platform.NewAppError("design_sheet_empty", nil)
+	ErrDesignSheetLimitExceeded = platform.NewAppError("design_sheet_limit_exceeded", nil)
+	ErrNoAssetMetadata          = platform.NewAppError("asset_no_metadata", nil)
+	ErrAttachmentRemoved        = platform.NewAppError("attachment_removed", nil)
+	ErrScopeMismatch            = platform.NewAppError("library_scope_mismatch", nil)
+	errAssetsUnavailable        = platform.NewAppError("asset_service_unavailable", nil)
+	errNodeContentUnavailable   = errors.New("library: node content verifier is unavailable")
 )
 
 type Folder struct {
@@ -81,10 +85,57 @@ type SavedPrompt struct {
 	UpdatedAt   int64                       `json:"updated_at"`
 }
 
+type DesignSheetItem struct {
+	ID        string              `json:"id"`
+	ItemIndex int                 `json:"item_index"`
+	Kind      string              `json:"kind"`
+	Name      string              `json:"name"`
+	BlobID    string              `json:"blob_id"`
+	Media     *asset.MediaPreview `json:"media,omitempty"`
+}
+
+type DesignSheet struct {
+	ID          string            `json:"id"`
+	Scope       string            `json:"scope"`
+	ProjectID   string            `json:"project_id,omitempty"`
+	FolderID    string            `json:"folder_id,omitempty"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Items       []DesignSheetItem `json:"items"`
+	CreatedAt   int64             `json:"created_at"`
+	UpdatedAt   int64             `json:"updated_at"`
+}
+
+type DesignSheetItemInput struct {
+	ProjectAssetID string `json:"project_asset_id,omitempty"`
+	LibraryItemID  string `json:"library_item_id,omitempty"`
+	BlobID         string `json:"blob_id,omitempty"`
+	SourcePath     string `json:"source_path,omitempty"`
+	Kind           string `json:"kind,omitempty"`
+	Name           string `json:"name,omitempty"`
+}
+
+type CreateDesignSheetInput struct {
+	Scope       string                 `json:"scope"`
+	ProjectID   string                 `json:"project_id"`
+	FolderID    string                 `json:"folder_id"`
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	Items       []DesignSheetItemInput `json:"items"`
+}
+
+type UpdateDesignSheetInput struct {
+	ID          string                 `json:"id"`
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	Items       []DesignSheetItemInput `json:"items"`
+}
+
 type LibrarySnapshot struct {
-	Folders    []Folder      `json:"folders"`
-	AssetItems []AssetItem   `json:"asset_items"`
-	Prompts    []SavedPrompt `json:"prompts"`
+	Folders      []Folder      `json:"folders"`
+	AssetItems   []AssetItem   `json:"asset_items"`
+	Prompts      []SavedPrompt `json:"prompts"`
+	DesignSheets []DesignSheet `json:"design_sheets"`
 }
 
 type CreateFolderInput struct {
@@ -207,6 +258,28 @@ func Migrations() []platform.Migration {
 				UNIQUE(saved_prompt_id,slot_index)
 			)`},
 			{SQL: `CREATE INDEX saved_prompt_attachments_blob ON saved_prompt_attachments(blob_id)`},
+			{SQL: `CREATE TABLE library_design_sheets(
+				id TEXT PRIMARY KEY,
+				scope TEXT NOT NULL CHECK(scope IN ('project','global')),
+				project_id TEXT,
+				folder_id TEXT REFERENCES library_folders(id),
+				name TEXT NOT NULL,
+				description TEXT NOT NULL DEFAULT '',
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL,
+				CHECK((scope='global' AND project_id IS NULL) OR (scope='project' AND project_id IS NOT NULL AND project_id<>''))
+			)`},
+			{SQL: `CREATE INDEX library_design_sheets_scope_folder ON library_design_sheets(scope,project_id,folder_id)`},
+			{SQL: `CREATE TABLE library_design_sheet_items(
+				id TEXT PRIMARY KEY,
+				design_sheet_id TEXT NOT NULL REFERENCES library_design_sheets(id) ON DELETE CASCADE,
+				item_index INTEGER NOT NULL CHECK(item_index >= 0),
+				kind TEXT NOT NULL CHECK(kind IN ('image','video','audio')),
+				name TEXT NOT NULL DEFAULT '',
+				blob_id TEXT NOT NULL REFERENCES blobs(id),
+				UNIQUE(design_sheet_id,item_index)
+			)`},
+			{SQL: `CREATE INDEX library_design_sheet_items_blob ON library_design_sheet_items(blob_id)`},
 		},
 	}}
 }
@@ -300,6 +373,11 @@ func (service *Service) BlobHolders(ctx context.Context, blobID string) ([]asset
 				Scope: "saved_prompt_attachment", HolderID: attachment.id, ProjectID: projectID,
 			})
 		}
+		designSheetHolders, err := service.designSheetBlobHolders(ctx, blobID)
+		if err != nil {
+			return err
+		}
+		holders = append(holders, designSheetHolders...)
 		sort.Slice(holders, func(left, right int) bool {
 			if holders[left].Scope != holders[right].Scope {
 				return holders[left].Scope < holders[right].Scope
@@ -375,6 +453,23 @@ func (service *Service) DeleteProjectStatements(ctx context.Context, projectID s
 		if err != nil {
 			return err
 		}
+		rows, err = service.store.Query(ctx, `SELECT i.blob_id
+			FROM library_design_sheet_items i
+			JOIN library_design_sheets s ON s.id=i.design_sheet_id
+			WHERE s.scope='project' AND s.project_id=?`, projectID)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			if len(row) != 1 {
+				return fmt.Errorf("library: expected one design sheet item blob id column")
+			}
+			blobID, ok := row[0].(string)
+			if !ok {
+				return fmt.Errorf("library: stored design sheet item blob id has type %T", row[0])
+			}
+			blobSet[blobID] = struct{}{}
+		}
 		return nil
 	})
 	if err != nil {
@@ -386,6 +481,7 @@ func (service *Service) DeleteProjectStatements(ctx context.Context, projectID s
 	}
 	sort.Strings(blobIDs)
 	statements := []sqlite.Statement{
+		{SQL: "DELETE FROM library_design_sheets WHERE scope='project' AND project_id=?", Args: []any{projectID}},
 		{SQL: "DELETE FROM saved_prompts WHERE scope='project' AND project_id=?", Args: []any{projectID}},
 		{SQL: "DELETE FROM library_asset_items WHERE scope='project' AND project_id=?", Args: []any{projectID}},
 		{SQL: "UPDATE library_folders SET parent_id=NULL WHERE scope='project' AND project_id=?", Args: []any{projectID}},

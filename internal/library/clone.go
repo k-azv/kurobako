@@ -8,31 +8,41 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 )
 
-// CloneProjectStatements 只克隆项目范围资源库并共享不可变 Blob；文件夹按父先于子拓扑输出以满足自引用外键并拒绝孤儿或环
-func (service *Service) CloneProjectStatements(ctx context.Context, srcProjectID, dstProjectID string, now int64) ([]sqlite.Statement, error) {
+// CloneProjectStatements 只克隆项目范围资源库并共享不可变 Blob，返回克隆语句与源/目标设定卡 ID 映射；文件夹按父先于子拓扑输出以满足自引用外键并拒绝孤儿或环
+func (service *Service) CloneProjectStatements(ctx context.Context, srcProjectID, dstProjectID string, now int64) ([]sqlite.Statement, map[string]string, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	statements, folderIDMap, err := service.cloneProjectFolders(ctx, srcProjectID, dstProjectID, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	itemStatements, err := service.cloneProjectAssetItems(ctx, srcProjectID, dstProjectID, folderIDMap, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	promptStatements, promptIDMap, err := service.cloneProjectPrompts(ctx, srcProjectID, dstProjectID, folderIDMap, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	attachmentStatements, err := service.cloneProjectPromptAttachments(ctx, srcProjectID, dstProjectID, promptIDMap)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	designSheetStatements, designSheetIDMap, err := service.cloneProjectDesignSheets(ctx, srcProjectID, dstProjectID, folderIDMap, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	designSheetItemStatements, err := service.cloneProjectDesignSheetItems(ctx, srcProjectID, designSheetIDMap)
+	if err != nil {
+		return nil, nil, err
 	}
 	statements = append(statements, itemStatements...)
 	statements = append(statements, promptStatements...)
 	statements = append(statements, attachmentStatements...)
-	return statements, nil
+	statements = append(statements, designSheetStatements...)
+	statements = append(statements, designSheetItemStatements...)
+	return statements, designSheetIDMap, nil
 }
 
 func (service *Service) cloneProjectFolders(ctx context.Context, srcProjectID, dstProjectID string, now int64) ([]sqlite.Statement, map[string]string, error) {
@@ -235,6 +245,81 @@ func (service *Service) cloneProjectPromptAttachments(ctx context.Context, srcPr
 				id,saved_prompt_id,slot_index,role,kind,name,blob_id
 			) VALUES(?,?,?,?,?,?,?)`,
 			Args: []any{rand.Text(), newPromptID, int(slotIndex), role, kind, name, blobID},
+		})
+	}
+	return statements, nil
+}
+
+func (service *Service) cloneProjectDesignSheets(ctx context.Context, srcProjectID, dstProjectID string, folderIDMap map[string]string, now int64) ([]sqlite.Statement, map[string]string, error) {
+	rows, err := service.store.Query(ctx, `SELECT id,COALESCE(folder_id,''),name,description
+		FROM library_design_sheets WHERE scope='project' AND project_id=?
+		ORDER BY created_at ASC,rowid ASC`, srcProjectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	designSheetIDMap := make(map[string]string, len(rows.Values))
+	statements := make([]sqlite.Statement, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 4 {
+			return nil, nil, fmt.Errorf("library: expected 4 clone design sheet columns, got %d", len(row))
+		}
+		id, idOK := row[0].(string)
+		sourceFolderID, folderOK := row[1].(string)
+		name, nameOK := row[2].(string)
+		description, descOK := row[3].(string)
+		if !idOK || !folderOK || !nameOK || !descOK {
+			return nil, nil, fmt.Errorf("library: stored clone design sheet has unexpected column types")
+		}
+		var folderID any
+		if sourceFolderID != "" {
+			mapped, ok := folderIDMap[sourceFolderID]
+			if !ok || mapped == "" {
+				return nil, nil, fmt.Errorf("library: cloned design sheet references uncloned folder %s", sourceFolderID)
+			}
+			folderID = mapped
+		}
+		newID := rand.Text()
+		designSheetIDMap[id] = newID
+		statements = append(statements, sqlite.Statement{
+			SQL: `INSERT INTO library_design_sheets(
+				id,scope,project_id,folder_id,name,description,created_at,updated_at
+			) VALUES(?,?,?,?,?,?,?,?)`,
+			Args: []any{newID, ScopeProject, dstProjectID, folderID, name, description, now, now},
+		})
+	}
+	return statements, designSheetIDMap, nil
+}
+
+func (service *Service) cloneProjectDesignSheetItems(ctx context.Context, srcProjectID string, designSheetIDMap map[string]string) ([]sqlite.Statement, error) {
+	rows, err := service.store.Query(ctx, `SELECT i.design_sheet_id,i.item_index,i.kind,i.name,i.blob_id
+		FROM library_design_sheet_items i JOIN library_design_sheets s ON s.id=i.design_sheet_id
+		WHERE s.scope='project' AND s.project_id=?
+		ORDER BY i.design_sheet_id,i.item_index ASC`, srcProjectID)
+	if err != nil {
+		return nil, err
+	}
+	statements := make([]sqlite.Statement, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 5 {
+			return nil, fmt.Errorf("library: expected 5 clone design sheet item columns, got %d", len(row))
+		}
+		sourceSheetID, sheetOK := row[0].(string)
+		itemIndex, indexOK := row[1].(int64)
+		kind, kindOK := row[2].(string)
+		name, nameOK := row[3].(string)
+		blobID, blobOK := row[4].(string)
+		if !sheetOK || !indexOK || !kindOK || !nameOK || !blobOK || blobID == "" {
+			return nil, fmt.Errorf("library: stored clone design sheet item has unexpected fields")
+		}
+		newSheetID, mapped := designSheetIDMap[sourceSheetID]
+		if !mapped || newSheetID == "" {
+			return nil, fmt.Errorf("library: cloned design sheet item references uncloned sheet %s", sourceSheetID)
+		}
+		statements = append(statements, sqlite.Statement{
+			SQL: `INSERT INTO library_design_sheet_items(
+				id,design_sheet_id,item_index,kind,name,blob_id
+			) VALUES(?,?,?,?,?,?)`,
+			Args: []any{rand.Text(), newSheetID, int(itemIndex), kind, name, blobID},
 		})
 	}
 	return statements, nil

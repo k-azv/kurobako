@@ -45,7 +45,9 @@ func PromptRefSlotIssues(inputs []Input, mode ModeSpec) map[string]ValidationIss
 			continue
 		}
 		if !accepted[input.SlotID] {
-			issues[input.SlotID] = promptRefSlotIssue(promptRefReasonUnavailableInMode)
+			if _, exists := issues[input.SlotID]; !exists {
+				issues[input.SlotID] = promptRefSlotIssue(promptRefReasonUnavailableInMode)
+			}
 		}
 	}
 	if len(issues) == 0 {
@@ -63,7 +65,7 @@ func promptRefSlotIssue(reason string) ValidationIssue {
 	}
 }
 
-// acceptedPromptRefSlots 返回会被提交冻结实际发送的槽位；空来源与当前模式拒绝的输入不在其中
+// acceptedPromptRefSlots 返回会被提交冻结实际发送的槽位；同一 SlotID 展开出多项时按全有或全无汇总
 func acceptedPromptRefSlots(inputs []Input, mode ModeSpec) map[string]bool {
 	eligible := make([]bool, len(inputs))
 	roleCounts := map[string]int{}
@@ -74,6 +76,12 @@ func acceptedPromptRefSlots(inputs []Input, mode ModeSpec) map[string]bool {
 			continue
 		}
 		allowed, roleKnown := mode.Roles[input.Role]
+		if input.PromptContextOnly {
+			if roleKnown && slices.Contains(allowed, NodeKindText) {
+				eligible[index] = true
+			}
+			continue
+		}
 		if !roleKnown || !slices.Contains(allowed, input.Kind) {
 			continue
 		}
@@ -84,24 +92,42 @@ func acceptedPromptRefSlots(inputs []Input, mode ModeSpec) map[string]bool {
 			mediaCount++
 		}
 	}
-	accepted := map[string]bool{}
+	slotSeen := map[string]bool{}
+	slotRejected := map[string]bool{}
 	for index, input := range inputs {
-		if !eligible[index] || input.SlotID == "" {
+		if input.SlotID == "" {
+			continue
+		}
+		slotSeen[input.SlotID] = true
+		if !eligible[index] {
+			slotRejected[input.SlotID] = true
+			continue
+		}
+		if input.PromptContextOnly {
 			continue
 		}
 		if rule := mode.RoleRules[input.Role]; rule.Max > 0 && roleCounts[input.Role] > rule.Max {
+			slotRejected[input.SlotID] = true
 			continue
 		}
 		if limit, hasLimit := mode.Limits[input.Kind]; hasLimit && kindCounts[input.Kind] > limit {
+			slotRejected[input.SlotID] = true
 			continue
 		}
 		if mode.MaxTotalMedia > 0 && mediaCount > mode.MaxTotalMedia && isMediaInputKind(input.Kind) {
+			slotRejected[input.SlotID] = true
 			continue
 		}
 		if promptRoleExclusive(input.Role, roleCounts, mode.RoleRules) {
+			slotRejected[input.SlotID] = true
 			continue
 		}
-		accepted[input.SlotID] = true
+	}
+	accepted := map[string]bool{}
+	for slotID := range slotSeen {
+		if !slotRejected[slotID] {
+			accepted[slotID] = true
+		}
 	}
 	return accepted
 }

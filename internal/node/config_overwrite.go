@@ -293,7 +293,7 @@ func overwriteNeedsConfirm(ctx overwriteContext) bool {
 		return true
 	}
 	for _, slot := range ctx.alignedRefs {
-		if slot.Kind == "independent_asset" {
+		if slot.Kind == "independent_asset" || slot.Kind == "design_sheet" {
 			return true
 		}
 	}
@@ -363,7 +363,7 @@ func (service *Service) planConfigOverwrite(ctx context.Context, oc overwriteCon
 		NeedsConfirm:         overwriteNeedsConfirm(oc),
 	}
 	preview.BeforeModel = service.overwriteModelSummary(ctx, oc.record.Type, oc.config.ProviderID, oc.config.ModelID, oc.config.InputMode)
-	replaced, err := service.overwriteReplacedReferences(ctx, oc.alignedRefs)
+	replaced, err := service.overwriteReplacedReferences(ctx, oc.record.ProjectID, oc.alignedRefs)
 	if err != nil {
 		return plannedOverwrite{}, err
 	}
@@ -399,35 +399,53 @@ func (service *Service) overwriteModelSummary(ctx context.Context, nodeType, pro
 	return summary
 }
 
-func (service *Service) overwriteReplacedReferences(ctx context.Context, references []ReferenceSlot) ([]ConfigOverwriteReferenceItem, error) {
+func (service *Service) overwriteReplacedReferences(ctx context.Context, projectID string, references []ReferenceSlot) ([]ConfigOverwriteReferenceItem, error) {
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, projectID, references)
+	if err != nil {
+		return nil, err
+	}
 	items := []ConfigOverwriteReferenceItem{}
 	index := 0
+	dsIndex := 0
 	for _, slot := range references {
-		if slot.Kind != "independent_asset" {
-			continue
-		}
-		item := ConfigOverwriteReferenceItem{
-			Key:     fmt.Sprintf("independent:%d:%s", index, slot.AssetID),
-			AssetID: slot.AssetID, Role: slot.Role,
-		}
-		index++
-		if slot.AssetID != "" {
-			assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
-			if err == nil {
-				item.BlobID = assetRecord.BlobID
-				item.Name = assetRecord.Name
-				item.Kind = assetRecord.Kind
-			} else if !errors.Is(err, asset.ErrAssetNotFound) {
-				return nil, err
+		switch slot.Kind {
+		case "independent_asset":
+			item := ConfigOverwriteReferenceItem{
+				Key:     fmt.Sprintf("independent:%d:%s", index, slot.AssetID),
+				AssetID: slot.AssetID, Role: slot.Role,
 			}
+			index++
+			if slot.AssetID != "" {
+				assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
+				if err == nil {
+					item.BlobID = assetRecord.BlobID
+					item.Name = assetRecord.Name
+					item.Kind = assetRecord.Kind
+				} else if !errors.Is(err, asset.ErrAssetNotFound) {
+					return nil, err
+				}
+			}
+			if item.Name == "" && slot.Media != nil {
+				item.Name = slot.Media.Name
+			}
+			if item.Kind == "" && slot.Media != nil {
+				item.Kind = mediaPreviewKind(slot.Media)
+			}
+			items = append(items, item)
+		case "design_sheet":
+			item := ConfigOverwriteReferenceItem{
+				Key:  fmt.Sprintf("design_sheet:%d:%s", dsIndex, slot.DesignSheetID),
+				Kind: "design_sheet",
+				Role: normalizeSlotRole(slot.Role),
+			}
+			dsIndex++
+			if sheet, ok := designSheets[slot.DesignSheetID]; ok {
+				item.Name = sheet.Name
+			} else {
+				item.Reason = designSheetReasonMissing
+			}
+			items = append(items, item)
 		}
-		if item.Name == "" && slot.Media != nil {
-			item.Name = slot.Media.Name
-		}
-		if item.Kind == "" && slot.Media != nil {
-			item.Kind = mediaPreviewKind(slot.Media)
-		}
-		items = append(items, item)
 	}
 	return items, nil
 }
@@ -438,6 +456,10 @@ func (service *Service) resolvePromptBefore(ctx context.Context, oc overwriteCon
 		if slot.ID != "" {
 			slots[slot.ID] = slot
 		}
+	}
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, oc.record.ProjectID, oc.alignedRefs)
+	if err != nil {
+		return nil, err
 	}
 	independentNames := map[string]string{}
 	tokens := make([]generation.PromptToken, 0, len(oc.config.Prompt))
@@ -452,6 +474,12 @@ func (service *Service) resolvePromptBefore(ctx context.Context, oc overwriteCon
 			case "node_reference":
 				if name := strings.TrimSpace(oc.sourceNodeNames[slot.SourceNodeID]); name != "" {
 					label = name
+				}
+			case "design_sheet":
+				if sheet, exists := designSheets[slot.DesignSheetID]; exists {
+					if name := strings.TrimSpace(sheet.Name); name != "" {
+						label = name
+					}
 				}
 			case "independent_asset":
 				if cached, known := independentNames[slot.AssetID]; known {
@@ -845,7 +873,7 @@ func (service *Service) planVersionOverwrite(ctx context.Context, oc overwriteCo
 	next.InputMode = metadata.InputMode
 	next.Prompt = restoreArchivedPromptTokens(metadata.Prompt, derived.slotIDByArchivedIndex)
 	next.Params = cloneStringMap(params)
-	next.References = sanitizeReferenceSlots(append(cloneReferenceSlots(oc.wireRefs), derived.independent...))
+	next.References = SanitizeReferenceSlots(append(cloneReferenceSlots(oc.wireRefs), derived.independent...))
 
 	preview.SourceKind = ConfigOverwriteTargetVersion
 	preview.VersionNumber = version.VersionNumber
@@ -938,7 +966,7 @@ func (service *Service) planSavedPromptOverwrite(ctx context.Context, oc overwri
 	next.InputMode = recipe.InputMode
 	next.Prompt = restoreArchivedPromptTokens(recipe.Prompt, attachmentPlan.slotIDBySavedIndex)
 	next.Params = cloneStringMap(params)
-	next.References = sanitizeReferenceSlots(attachmentPlan.references)
+	next.References = SanitizeReferenceSlots(attachmentPlan.references)
 
 	preview.SourceKind = ConfigOverwriteTargetSavedPrompt
 	preview.SourceName = recipe.Name

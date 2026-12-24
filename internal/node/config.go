@@ -261,8 +261,22 @@ func (service *Service) completeConfigViewWithAssets(ctx context.Context, record
 	for _, reference := range record.NodeReferences {
 		linked[reference.SourceNodeID] = reference
 	}
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, record.ProjectID, view.References)
+	if err != nil {
+		return NodeConfig{}, err
+	}
+	var (
+		activeMode generation.ModeSpec
+		modeFound  bool
+	)
+	if resolved, ok, resolveErr := service.resolveConfigModel(ctx, record.Type, view.ProviderID, view.ModelID); resolveErr != nil {
+		return NodeConfig{}, resolveErr
+	} else if ok {
+		activeMode, modeFound = schemaModeSpec(resolved.Capabilities, view.InputMode)
+	}
 	slots := []ReferenceSlot{}
 	assetsByID := map[string]asset.Asset{}
+	sheetProjections := map[string]designSheetProjection{}
 	for _, slot := range view.References {
 		switch slot.Kind {
 		case "node_reference":
@@ -287,6 +301,16 @@ func (service *Service) completeConfigViewWithAssets(ctx context.Context, record
 			}
 			assetsByID[slot.AssetID] = assetRecord
 			slot.Media = service.assets.Preview(assetRecord)
+			slots = append(slots, slot)
+		case "design_sheet":
+			proj := projectDesignSheetSlot(slot, designSheetPtr(designSheets, slot.DesignSheetID), activeMode, modeFound)
+			preview := proj.preview
+			slot.SourceNodeID = ""
+			slot.AssetID = ""
+			slot.Role = "reference"
+			slot.Media = nil
+			slot.DesignSheet = &preview
+			sheetProjections[slot.ID] = proj
 			slots = append(slots, slot)
 		}
 	}
@@ -325,7 +349,12 @@ func (service *Service) completeConfigViewWithAssets(ctx context.Context, record
 		}
 	}
 	inputs := []generation.Input{}
+	extras := evaluationDesignSheetExtras{}
 	for _, slot := range slots {
+		if slot.Kind == "design_sheet" {
+			appendDesignSheetEvalContribution(slot.ID, sheetProjections[slot.ID], &inputs, &extras)
+			continue
+		}
 		kind := ""
 		empty := slot.AssetID == ""
 		if slot.Kind == "independent_asset" {
@@ -358,7 +387,7 @@ func (service *Service) completeConfigViewWithAssets(ctx context.Context, record
 		view.PromptSlotIssues = nil
 		return view, nil
 	}
-	result, err := service.evaluateConfig(ctx, record.Type, storedConfigFromNodeConfig(view), inputs)
+	result, err := service.evaluateConfig(ctx, record.Type, storedConfigFromNodeConfig(view), inputs, extras)
 	if err != nil {
 		return view, err
 	}
@@ -394,7 +423,7 @@ func configSnapshotForUndo(config storedNodeConfig, linked []NodeReference, revi
 	view := nodeConfigFromStored(config)
 	view.Revision = revision
 	view.ExpectedRevision = revision
-	view.References = sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, linked))
+	view.References = SanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, linked))
 	normalizeNodeConfig(&view)
 	return view
 }
@@ -444,7 +473,7 @@ func (service *Service) SaveNodeConfigWithTransition(ctx context.Context, id str
 		}
 		stored := storedConfigFromNodeConfig(config)
 		stored.CandidateCount = normalizeCandidateCount(nodeType, stored.CandidateCount)
-		stored.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(stored.References))
+		stored.References = SanitizeReferenceSlots(ensureReferenceSlotIDs(stored.References))
 		preparedRecord := Node{
 			ID:             id,
 			ProjectID:      projectID,

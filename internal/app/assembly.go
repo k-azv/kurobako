@@ -138,6 +138,44 @@ func (adapter libraryItemAdapter) GetLibraryTextItem(ctx context.Context, id, ta
 	}, nil
 }
 
+type designSheetAdapter struct {
+	library *library.Service
+}
+
+func (adapter designSheetAdapter) GetAuthorizedDesignSheet(ctx context.Context, id, targetProjectID string) (node.DesignSheetData, error) {
+	sheet, err := adapter.library.GetAuthorizedDesignSheet(ctx, id, targetProjectID)
+	if err != nil {
+		return node.DesignSheetData{}, err
+	}
+	return toNodeDesignSheet(sheet), nil
+}
+
+func (adapter designSheetAdapter) GetAuthorizedDesignSheets(ctx context.Context, ids []string, targetProjectID string) (map[string]node.DesignSheetData, error) {
+	sheets, err := adapter.library.GetAuthorizedDesignSheets(ctx, ids, targetProjectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]node.DesignSheetData, len(sheets))
+	for id, sheet := range sheets {
+		out[id] = toNodeDesignSheet(sheet)
+	}
+	return out, nil
+}
+
+func toNodeDesignSheet(sheet library.DesignSheet) node.DesignSheetData {
+	items := make([]node.DesignSheetMediaItem, len(sheet.Items))
+	for index, item := range sheet.Items {
+		items[index] = node.DesignSheetMediaItem{
+			ID: item.ID, ItemIndex: item.ItemIndex, Kind: item.Kind,
+			Name: item.Name, BlobID: item.BlobID, Media: item.Media,
+		}
+	}
+	return node.DesignSheetData{
+		ID: sheet.ID, Scope: sheet.Scope, ProjectID: sheet.ProjectID,
+		Name: sheet.Name, Description: sheet.Description, Items: items,
+	}
+}
+
 type projectDeletion struct {
 	store     *platform.Store
 	libraries *library.Service
@@ -186,18 +224,18 @@ func (duplication projectDuplication) PrepareClone(ctx context.Context, srcProje
 	if err != nil {
 		return project.ClonePlan{}, err
 	}
-	nodeStatements, nodeIDMap, err := duplication.nodes.PrepareProjectClone(ctx, srcProjectID, dstProjectID, nodeOrder, assetIDMap)
+	libraryStatements, designSheetIDMap, err := duplication.libraries.CloneProjectStatements(ctx, srcProjectID, dstProjectID, now)
 	if err != nil {
 		return project.ClonePlan{}, err
 	}
-	libraryStatements, err := duplication.libraries.CloneProjectStatements(ctx, srcProjectID, dstProjectID, now)
+	nodeStatements, nodeIDMap, err := duplication.nodes.PrepareProjectClone(ctx, srcProjectID, dstProjectID, nodeOrder, assetIDMap, designSheetIDMap)
 	if err != nil {
 		return project.ClonePlan{}, err
 	}
-	statements := make([]sqlite.Statement, 0, len(assetStatements)+len(nodeStatements)+len(libraryStatements))
+	statements := make([]sqlite.Statement, 0, len(assetStatements)+len(libraryStatements)+len(nodeStatements))
 	statements = append(statements, assetStatements...)
-	statements = append(statements, nodeStatements...)
 	statements = append(statements, libraryStatements...)
+	statements = append(statements, nodeStatements...)
 	return project.ClonePlan{Statements: statements, NodeIDMap: nodeIDMap}, nil
 }
 
@@ -260,6 +298,7 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 	nodes.AttachSavedPrompts(savedPromptAdapter{library: libraries})
 	nodes.AttachLibraryItems(libraryItemAdapter{library: libraries})
 	nodes.AttachLibraryTextItems(libraryItemAdapter{library: libraries})
+	nodes.AttachDesignSheets(designSheetAdapter{library: libraries})
 	libraries.AttachNodeContent(nodes)
 	catalog.AttachAssets(assets)
 	catalog.AttachOutcomeStatementBuilder(node.NewOutcomeStatementBuilder(nodes))

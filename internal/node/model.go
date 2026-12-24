@@ -57,13 +57,34 @@ type Node struct {
 	Media             *asset.MediaPreview  `json:"media,omitempty"`
 }
 
+type DesignSheetMediaItem struct {
+	ID         string              `json:"id"`
+	ItemIndex  int                 `json:"item_index"`
+	Kind       string              `json:"kind"`
+	Name       string              `json:"name"`
+	BlobID     string              `json:"blob_id"`
+	Media      *asset.MediaPreview `json:"media,omitempty"`
+	Compatible bool                `json:"compatible"`
+}
+
+type ReferenceDesignSheetPreview struct {
+	ID          string                 `json:"id"`
+	Scope       string                 `json:"scope"`
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	Missing     bool                   `json:"missing"`
+	Items       []DesignSheetMediaItem `json:"items"`
+}
+
 type ReferenceSlot struct {
-	ID           string              `json:"id"`
-	Kind         string              `json:"kind"`
-	SourceNodeID string              `json:"source_node_id"`
-	AssetID      string              `json:"asset_id"`
-	Role         string              `json:"role"`
-	Media        *asset.MediaPreview `json:"media,omitempty"`
+	ID            string                       `json:"id"`
+	Kind          string                       `json:"kind"`
+	SourceNodeID  string                       `json:"source_node_id"`
+	AssetID       string                       `json:"asset_id"`
+	DesignSheetID string                       `json:"design_sheet_id,omitempty"`
+	Role          string                       `json:"role"`
+	Media         *asset.MediaPreview          `json:"media,omitempty"`
+	DesignSheet   *ReferenceDesignSheetPreview `json:"design_sheet,omitempty"`
 }
 
 type ConfigReferenceKindAdmission struct {
@@ -76,11 +97,13 @@ type ConfigReferenceKindAdmission struct {
 }
 
 type ConfigReferenceAdmission struct {
-	Ready         bool                                    `json:"ready"`
-	Kinds         map[string]ConfigReferenceKindAdmission `json:"kinds"`
-	MediaUsed     int                                     `json:"media_used,omitempty"`
-	HasMediaLimit bool                                    `json:"has_media_limit,omitempty"`
-	MediaLimit    int                                     `json:"media_limit,omitempty"`
+	Ready                  bool                                    `json:"ready"`
+	Kinds                  map[string]ConfigReferenceKindAdmission `json:"kinds"`
+	MediaUsed              int                                     `json:"media_used,omitempty"`
+	HasMediaLimit          bool                                    `json:"has_media_limit,omitempty"`
+	MediaLimit             int                                     `json:"media_limit,omitempty"`
+	DesignSheetAccepted    bool                                    `json:"design_sheet_accepted,omitempty"`
+	ReferenceAcceptedKinds []string                                `json:"reference_accepted_kinds,omitempty"`
 }
 
 type NodeConfig struct {
@@ -102,6 +125,11 @@ type NodeConfig struct {
 }
 
 type AddPickerNodeReferenceResult struct {
+	Config NodeConfig `json:"config"`
+	SlotID string     `json:"slot_id"`
+}
+
+type AddConfigDesignSheetReferenceResult struct {
 	Config NodeConfig `json:"config"`
 	SlotID string     `json:"slot_id"`
 }
@@ -195,4 +223,18 @@ type LibraryTextItem struct {
 
 type LibraryTextItemReader interface {
 	GetLibraryTextItem(ctx context.Context, id, targetProjectID string) (LibraryTextItem, error)
+}
+
+type DesignSheetData struct {
+	ID          string
+	Scope       string
+	ProjectID   string
+	Name        string
+	Description string
+	Items       []DesignSheetMediaItem
+}
+
+type DesignSheetReader interface {
+	GetAuthorizedDesignSheet(ctx context.Context, id, targetProjectID string) (DesignSheetData, error)
+	GetAuthorizedDesignSheets(ctx context.Context, ids []string, targetProjectID string) (map[string]DesignSheetData, error)
 }

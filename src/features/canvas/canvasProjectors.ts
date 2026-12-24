@@ -82,3 +82,33 @@ export function projectViewerVersions(
   }
   return { ...viewer, versions: [...versions] };
 }
+
+const EMPTY_LIBRARY_NODES: CanvasOverlaySlotProps["libraryCanvasNodes"] = [];
+
+export function projectSelectedLibraryNode(
+  libraryOpen: boolean,
+  nodes: readonly CanvasFlowNode[],
+): CanvasOverlaySlotProps["selectedLibraryNode"] {
+  if (!libraryOpen) return undefined;
+  const selected = nodes.filter((node) => node.selected);
+  if (selected.length !== 1) return undefined;
+  const match = selected[0]!;
+  return {
+    nodeID: match.id,
+    type: match.type ?? "image",
+    taskLocked: Boolean(match.data.taskLocked),
+  };
+}
+
+export function projectLibraryCanvasNodes(
+  libraryOpen: boolean,
+  nodes: readonly CanvasFlowNode[],
+): CanvasOverlaySlotProps["libraryCanvasNodes"] {
+  if (!libraryOpen) return EMPTY_LIBRARY_NODES;
+  return nodes.map((candidate) => ({
+    id: candidate.id,
+    type: candidate.type ?? "image",
+    hasContent: Boolean(candidate.data.currentAssetID || candidate.data.media),
+    taskLocked: Boolean(candidate.data.taskLocked),
+  }));
+}

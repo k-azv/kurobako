@@ -49,6 +49,9 @@ func applyDedicatedImageRoleOrder(references []ReferenceSlot, kinds []string, mo
 	}
 	imageIndex := 0
 	for index := range remapped {
+		if remapped[index].Kind == "design_sheet" {
+			continue
+		}
 		kind := ""
 		if index < len(kinds) {
 			kind = kinds[index]
@@ -78,7 +81,7 @@ func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode gen
 	}
 	slices.Sort(roles)
 	for index, slot := range references {
-		if index >= len(kinds) {
+		if slot.Kind == "design_sheet" || index >= len(kinds) {
 			continue
 		}
 		kind := kinds[index]
@@ -92,7 +95,7 @@ func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode gen
 	for pass := 0; pass < 2; pass++ {
 		requiredPass := pass == 0
 		for index := range references {
-			if index >= len(kinds) || kinds[index] == "" || assigned[index] {
+			if references[index].Kind == "design_sheet" || index >= len(kinds) || kinds[index] == "" || assigned[index] {
 				continue
 			}
 			for _, candidate := range roles {
@@ -207,9 +210,13 @@ func buildConfigReferenceAdmission(mode generation.ModeSpec, inputs []generation
 		kinds[kind] = kindAdmission
 	}
 	admission := ConfigReferenceAdmission{
-		Ready:     true,
-		Kinds:     kinds,
-		MediaUsed: kindCounts["image"] + kindCounts["video"] + kindCounts["audio"],
+		Ready:               true,
+		Kinds:               kinds,
+		MediaUsed:           kindCounts["image"] + kindCounts["video"] + kindCounts["audio"],
+		DesignSheetAccepted: isDesignSheetModeAllowed(mode),
+	}
+	if admission.DesignSheetAccepted {
+		admission.ReferenceAcceptedKinds = slices.Clone(mode.Roles["reference"])
 	}
 	if mode.MaxTotalMedia > 0 {
 		admission.HasMediaLimit = true

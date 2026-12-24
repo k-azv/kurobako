@@ -88,6 +88,9 @@ func (service *Service) PlanNodeConfigEdit(ctx context.Context, nodeID string, r
 	}
 	planCtx := plannedEditContext{configTarget: target, req: req}
 	config := preparePlannedConfig(req)
+	if err := validateNoDuplicateDesignSheetIDs(config.References); err != nil {
+		return NodeConfig{}, err
+	}
 	var kinds []string
 	if edit != nil {
 		config, kinds, err = edit(ctx, config, planCtx)
@@ -95,7 +98,7 @@ func (service *Service) PlanNodeConfigEdit(ctx context.Context, nodeID string, r
 			return NodeConfig{}, err
 		}
 	}
-	return service.finishPlannedConfig(ctx, target.nodeType, config, kinds, target.linkedReferences, req.SourceTypes)
+	return service.finishPlannedConfig(ctx, target.projectID, target.nodeType, config, kinds, target.linkedReferences, req.SourceTypes)
 }
 
 func (service *Service) AssessConfigReferenceAdmission(ctx context.Context, nodeID string, req AssessConfigReferenceAdmissionRequest) (ConfigReferenceAdmissionResult, error) {
@@ -105,6 +108,7 @@ func (service *Service) AssessConfigReferenceAdmission(ctx context.Context, node
 	}
 	result, _, _, err := service.assessConfigAdmissionForTarget(
 		ctx,
+		target.projectID,
 		target.nodeType,
 		req.Config,
 		req.SourceTypes,
@@ -117,6 +121,7 @@ func (service *Service) AssessConfigReferenceAdmission(ctx context.Context, node
 
 func (service *Service) assessConfigAdmissionForTarget(
 	ctx context.Context,
+	projectID string,
 	nodeType string,
 	config NodeConfig,
 	sourceTypes map[string]string,
@@ -125,13 +130,14 @@ func (service *Service) assessConfigAdmissionForTarget(
 	reservedKinds map[string]int,
 ) (ConfigReferenceAdmissionResult, []string, generation.ModeSpec, error) {
 	result, _, kinds, mode, err := service.assessConfigAdmissionDecision(
-		ctx, nodeType, config, sourceTypes, linked, kind, reservedKinds,
+		ctx, projectID, nodeType, config, sourceTypes, linked, kind, reservedKinds,
 	)
 	return result, kinds, mode, err
 }
 
 func (service *Service) assessConfigAdmissionDecision(
 	ctx context.Context,
+	projectID string,
 	nodeType string,
 	config NodeConfig,
 	sourceTypes map[string]string,
@@ -155,9 +161,19 @@ func (service *Service) assessConfigAdmissionDecision(
 	if err != nil {
 		return ConfigReferenceAdmissionResult{}, nil, nil, generation.ModeSpec{}, err
 	}
-	inputs := make([]generation.Input, len(config.References))
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, projectID, config.References)
+	if err != nil {
+		return ConfigReferenceAdmissionResult{}, nil, nil, generation.ModeSpec{}, err
+	}
+	inputs := make([]generation.Input, 0, len(config.References))
+	extras := evaluationDesignSheetExtras{}
 	for index, slot := range config.References {
-		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role}
+		if slot.Kind == "design_sheet" {
+			proj := projectDesignSheetSlot(slot, designSheetPtr(designSheets, slot.DesignSheetID), mode, true)
+			appendDesignSheetEvalContribution(slot.ID, proj, &inputs, &extras)
+			continue
+		}
+		inputs = append(inputs, generation.Input{Kind: kinds[index], Role: slot.Role})
 	}
 	admission := buildConfigReferenceAdmission(mode, inputs)
 	result, rejection := evaluateReferenceAdmissionResult(admission, kind, reservedKinds)
@@ -214,7 +230,11 @@ func (service *Service) applySwitchModelPlan(
 		Params:         cloneStringMap(config.Params),
 		References:     config.References,
 	}
-	switched, err := applyCleanModelSwitch(current, resolved, kinds, planCtx.req.TargetModeID)
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, planCtx.projectID, config.References)
+	if err != nil {
+		return NodeConfig{}, nil, err
+	}
+	switched, err := applyCleanModelSwitch(current, resolved, kinds, planCtx.req.TargetModeID, designSheets)
 	if err != nil {
 		return NodeConfig{}, nil, err
 	}
@@ -346,6 +366,7 @@ func (service *Service) applyAddIndependentAssetPlan(
 	}
 	result, rejection, kinds, mode, err := service.assessConfigAdmissionDecision(
 		ctx,
+		planCtx.projectID,
 		planCtx.nodeType,
 		config,
 		planCtx.req.SourceTypes,
@@ -407,6 +428,10 @@ func (service *Service) resolveConfigReferenceKinds(ctx context.Context, referen
 	nodeTypes := map[string]string{}
 	kinds := make([]string, len(references))
 	for index, slot := range references {
+		if slot.Kind == "design_sheet" {
+			kinds[index] = "design_sheet"
+			continue
+		}
 		kind := mediaPreviewKind(slot.Media)
 		if kind == "" && (slot.Kind == "node_reference" || slot.SourceNodeID != "") {
 			kind = sourceTypes[slot.SourceNodeID]
@@ -444,7 +469,7 @@ func (service *Service) resolveConfigReferenceKinds(ctx context.Context, referen
 	return kinds, nil
 }
 
-func (service *Service) finishPlannedConfig(ctx context.Context, nodeType string, config NodeConfig, kinds []string, linked []NodeReference, sourceTypes map[string]string) (NodeConfig, error) {
+func (service *Service) finishPlannedConfig(ctx context.Context, projectID, nodeType string, config NodeConfig, kinds []string, linked []NodeReference, sourceTypes map[string]string) (NodeConfig, error) {
 	if service.catalog == nil {
 		return config, nil
 	}
@@ -455,10 +480,10 @@ func (service *Service) finishPlannedConfig(ctx context.Context, nodeType string
 			return NodeConfig{}, err
 		}
 	}
-	return service.finishConfigEditPlan(ctx, nodeType, config, kinds, linked)
+	return service.finishConfigEditPlan(ctx, projectID, nodeType, config, kinds, linked)
 }
 
-func (service *Service) finishConfigEditPlan(ctx context.Context, nodeType string, config NodeConfig, kinds []string, linked []NodeReference) (NodeConfig, error) {
+func (service *Service) finishConfigEditPlan(ctx context.Context, projectID, nodeType string, config NodeConfig, kinds []string, linked []NodeReference) (NodeConfig, error) {
 	linkedBySource := make(map[string]NodeReference, len(linked))
 	for _, reference := range linked {
 		linkedBySource[reference.SourceNodeID] = reference
@@ -486,8 +511,33 @@ func (service *Service) finishConfigEditPlan(ctx context.Context, nodeType strin
 			return NodeConfig{}, err
 		}
 	}
-	inputs := make([]generation.Input, len(config.References))
+	designSheets, err := service.loadDesignSheetsForSlots(ctx, projectID, config.References)
+	if err != nil {
+		return NodeConfig{}, err
+	}
+	var (
+		activeMode generation.ModeSpec
+		modeFound  bool
+	)
+	if resolved, ok, resolveErr := service.resolveConfigModel(ctx, nodeType, config.ProviderID, config.ModelID); resolveErr != nil {
+		return NodeConfig{}, resolveErr
+	} else if ok {
+		activeMode, modeFound = schemaModeSpec(resolved.Capabilities, config.InputMode)
+	}
+	inputs := make([]generation.Input, 0, len(config.References))
+	extras := evaluationDesignSheetExtras{}
 	for index, slot := range config.References {
+		if slot.Kind == "design_sheet" {
+			proj := projectDesignSheetSlot(slot, designSheetPtr(designSheets, slot.DesignSheetID), activeMode, modeFound)
+			preview := proj.preview
+			config.References[index].SourceNodeID = ""
+			config.References[index].AssetID = ""
+			config.References[index].Role = "reference"
+			config.References[index].Media = nil
+			config.References[index].DesignSheet = &preview
+			appendDesignSheetEvalContribution(slot.ID, proj, &inputs, &extras)
+			continue
+		}
 		empty := false
 		if slot.Kind == "node_reference" {
 			assetID := assetIDs[index]
@@ -499,9 +549,9 @@ func (service *Service) finishConfigEditPlan(ctx context.Context, nodeType strin
 				empty = assetID == ""
 			}
 		}
-		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role, SlotID: slot.ID, Empty: empty}
+		inputs = append(inputs, generation.Input{Kind: kinds[index], Role: slot.Role, SlotID: slot.ID, Empty: empty})
 	}
-	result, err := service.evaluateConfig(ctx, nodeType, storedConfigFromNodeConfig(config), inputs)
+	result, err := service.evaluateConfig(ctx, nodeType, storedConfigFromNodeConfig(config), inputs, extras)
 	if err != nil {
 		return NodeConfig{}, err
 	}

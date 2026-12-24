@@ -13,6 +13,7 @@ func applyCleanModelSwitch(
 	target generation.ResolvedNodeModel,
 	kinds []string,
 	requestedMode string,
+	designSheets map[string]DesignSheetData,
 ) (storedNodeConfig, error) {
 	if err := modelSwitchTargetError(target); err != nil {
 		return storedNodeConfig{}, err
@@ -31,7 +32,7 @@ func applyCleanModelSwitch(
 		CandidateCount: normalizeCandidateCountValue(current.CandidateCount),
 		Prompt:         generation.ClonePromptTokens(current.Prompt),
 		Params:         params,
-		References:     pruneReferencesForMode(current.References, kinds, mode),
+		References:     pruneReferencesForMode(current.References, kinds, mode, designSheets),
 	}, nil
 }
 
@@ -72,13 +73,29 @@ func selectSwitchModelInputMode(caps generation.Capabilities, currentMode, reque
 	return ""
 }
 
-func pruneReferencesForMode(references []ReferenceSlot, kinds []string, mode generation.ModeSpec) []ReferenceSlot {
+func pruneReferencesForMode(references []ReferenceSlot, kinds []string, mode generation.ModeSpec, designSheets map[string]DesignSheetData) []ReferenceSlot {
 	kept := make([]ReferenceSlot, 0, len(references))
 	keptKinds := make([]string, 0, len(references))
 	roleCounts := map[string]int{}
 	kindCounts := map[string]int{}
 	totalMedia := 0
 	for index, slot := range references {
+		if slot.Kind == "design_sheet" {
+			proj := projectDesignSheetSlot(slot, designSheetPtr(designSheets, slot.DesignSheetID), mode, true)
+			admission, _, nextRoles, nextKinds, nextMedia := checkDesignSheetQuota(roleCounts, kindCounts, totalMedia, proj, mode)
+			if !admission.Allowed {
+				continue
+			}
+			roleCounts, kindCounts, totalMedia = nextRoles, nextKinds, nextMedia
+			slot.SourceNodeID = ""
+			slot.AssetID = ""
+			slot.Role = "reference"
+			slot.Media = nil
+			slot.DesignSheet = nil
+			kept = append(kept, slot)
+			keptKinds = append(keptKinds, "design_sheet")
+			continue
+		}
 		kind := ""
 		if index < len(kinds) {
 			kind = kinds[index]
@@ -120,5 +137,5 @@ func pruneReferencesForMode(references []ReferenceSlot, kinds []string, mode gen
 }
 
 func referenceSlotsEqual(left, right []ReferenceSlot) bool {
-	return slices.Equal(sanitizeReferenceSlots(left), sanitizeReferenceSlots(right))
+	return slices.EqualFunc(SanitizeReferenceSlots(left), SanitizeReferenceSlots(right), ReferenceSlotEqual)
 }
