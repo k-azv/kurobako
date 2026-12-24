@@ -19,7 +19,7 @@ import {
   isUndoShortcut,
 } from "@/lib/uiTargets";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
-import { selectionMatchesFullGroup } from "./canvasGroupGeometry";
+import { memberIDsForGroup, selectionMatchesFullGroup } from "./canvasGroupGeometry";
 import { canvasStore } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
@@ -86,6 +86,7 @@ export interface CanvasBubbleShortcutFacts {
   readonly hasNonCollapsedTextSelection: FactValue;
   readonly hasNodeSelection: FactValue;
   readonly hasSelection: FactValue;
+  readonly hasGroupSelection?: FactValue;
   readonly canUngroupSelection?: FactValue;
 }
 
@@ -299,11 +300,14 @@ export function decideCanvasBubbleShortcut(
     return { kind: "delegate_to_editor" };
   }
   if (copy) {
+    const hasCopyTarget =
+      readFact(facts.hasNodeSelection) ||
+      (facts.hasGroupSelection !== undefined && readFact(facts.hasGroupSelection));
     if (
       readFact(facts.insideNodeNameEditor) ||
       readFact(facts.isGestureActive) ||
       readFact(facts.hasNonCollapsedTextSelection) ||
-      !readFact(facts.hasNodeSelection)
+      !hasCopyTarget
     ) {
       return { kind: "delegate_to_editor" };
     }
@@ -334,10 +338,13 @@ export function decideCanvasBubbleShortcut(
     return { kind: "execute_canvas_action", action: "ungroup_selection" };
   }
   if (duplicate) {
+    const hasDuplicateTarget =
+      readFact(facts.hasNodeSelection) ||
+      (facts.hasGroupSelection !== undefined && readFact(facts.hasGroupSelection));
     if (
       readFact(facts.insideNodeNameEditor) ||
       readFact(facts.isGestureActive) ||
-      !readFact(facts.hasNodeSelection)
+      !hasDuplicateTarget
     ) {
       return { kind: "delegate_to_editor" };
     }
@@ -349,7 +356,10 @@ export function decideCanvasBubbleShortcut(
   if (redo) {
     return { kind: "execute_canvas_action", action: "redo" };
   }
-  if (readFact(facts.hasSelection)) {
+  if (
+    readFact(facts.hasSelection) ||
+    (facts.hasGroupSelection !== undefined && readFact(facts.hasGroupSelection))
+  ) {
     return { kind: "execute_canvas_action", action: "delete_selection" };
   }
   return { kind: "delegate_to_editor" };
@@ -641,6 +651,14 @@ export function useCanvasBubbleShortcuts(options: UseCanvasBubbleShortcutsOption
         isGestureActive: current.isGestureActive,
         hasNonCollapsedTextSelection,
         hasNodeSelection: () => current.nodesRef.current.some((node) => node.selected),
+        hasGroupSelection: () => {
+          const state = canvasStore.getState();
+          return (
+            state.selectedGroupID !== null &&
+            memberIDsForGroup(state.selectedGroupID, state.records, state.activeLayoutOverlays)
+              .length > 0
+          );
+        },
         hasSelection: () =>
           current.nodesRef.current.some((node) => node.selected) ||
           filterInteractiveSelectedEdges(current.edges, current.isEdgeInteractive).length > 0,

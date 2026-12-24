@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Folder, Pencil } from "@/components/ui/icons";
+import { Copy, Download, Folder, Pencil, Trash2 } from "@/components/ui/icons";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { activeMessages } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -12,21 +12,33 @@ import {
 interface GroupContextMenuItemsOptions {
   groupID: string;
   groupColor: CanvasGroupColorKey;
+  memberIDs: string[];
+  taskLocked: boolean;
+  canExport: boolean;
   runAction: (handoffFocus: boolean, action: () => void) => void;
   onClose: () => void;
   onRenameGroup?: (groupID: string) => void;
   onUpdateGroupColor?: (groupID: string, color: CanvasGroupColorKey) => void;
+  onCopyNodes: (nodeIDs: string[]) => void;
+  onExportSelection: (nodeIDs: string[]) => void;
   onUngroup?: (groupID: string) => void;
+  onDeleteNodes: (nodeIDs: string[]) => void;
 }
 
 export function renderGroupContextMenuItems({
   groupID,
   groupColor,
+  memberIDs,
+  taskLocked,
+  canExport,
   runAction,
   onClose,
   onRenameGroup,
   onUpdateGroupColor,
+  onCopyNodes,
+  onExportSelection,
   onUngroup,
+  onDeleteNodes,
 }: GroupContextMenuItemsOptions): ReactElement {
   const messages = activeMessages();
   return (
@@ -80,6 +92,22 @@ export function renderGroupContextMenuItems({
           </div>
         </>
       ) : null}
+      <MenuItem
+        testID="group-context-copy"
+        icon={<Copy size={15} />}
+        onClick={() => runAction(false, () => onCopyNodes(memberIDs))}
+      >
+        {messages.canvasMenuCopyGroup()}
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem
+        testID="group-context-export"
+        icon={<Download size={15} />}
+        disabled={!canExport}
+        onClick={() => runAction(true, () => onExportSelection(memberIDs))}
+      >
+        {messages.canvasMenuExportGroup()}
+      </MenuItem>
       {onUngroup ? (
         <>
           <MenuSeparator />
@@ -92,6 +120,16 @@ export function renderGroupContextMenuItems({
           </MenuItem>
         </>
       ) : null}
+      <MenuSeparator />
+      <MenuItem
+        testID="group-context-delete"
+        icon={<Trash2 size={15} />}
+        danger
+        disabled={taskLocked}
+        onClick={() => runAction(false, () => onDeleteNodes(memberIDs))}
+      >
+        {messages.canvasMenuDeleteGroup()}
+      </MenuItem>
     </>
   );
 }

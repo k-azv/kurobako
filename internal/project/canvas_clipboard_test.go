@@ -571,3 +571,303 @@ func TestDeleteCreatedCanvasNodesGuardsAndAtomicDeletion(t *testing.T) {
 		t.Fatal("a survived batch delete")
 	}
 }
+
+func TestCanvasClipboardGroupCopyPasteDuplicateAndDeleteCreated(t *testing.T) {
+	t.Parallel()
+	rf := newRestoreFixture(t)
+
+	// G1 (完整覆盖): g1A (image,有素材) -> g1B (image,有素材)
+	g1A := rf.createNode(t, "image", 0, 0)
+	assetA := rf.importPNG(t, rf.projectID, "g1a.png", 16, 16)
+	if _, err := rf.nodes.SetNodeContent(rf.ctx, g1A.Node.ID, assetA.ID); err != nil {
+		t.Fatal(err)
+	}
+	g1B := rf.createNode(t, "image", 260, 0)
+	assetB := rf.importPNG(t, rf.projectID, "g1b.png", 16, 16)
+	if _, err := rf.nodes.SetNodeContent(rf.ctx, g1B.Node.ID, assetB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := rf.nodes.AddNodeReference(rf.ctx, g1A.Node.ID, g1B.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 选区外公共上游 -> g1A，验证整组复制保留跨界入边
+	extSrc := rf.createNode(t, "text", -260, 0)
+	if _, err := rf.nodes.UpdateTextNodeBody(rf.ctx, extSrc.Node.ID, "公共剧本"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rf.nodes.AddNodeReference(rf.ctx, extSrc.Node.ID, g1A.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// G2 (仅选部分成员): g2Selected + g2Unselected
+	g2Selected := rf.createNode(t, "text", 0, 260)
+	if _, err := rf.nodes.UpdateTextNodeBody(rf.ctx, g2Selected.Node.ID, "部分成员"); err != nil {
+		t.Fatal(err)
+	}
+	g2Unselected := rf.createNode(t, "text", 260, 260)
+
+	g1, err := rf.projects.CreateCanvasGroup(rf.ctx, rf.projectID, []string{g1A.Node.ID, g1B.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := rf.projects.RenameCanvasGroupCaptured(rf.ctx, rf.projectID, g1.Group.ID, "开场镜头", "编组"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := rf.projects.UpdateCanvasGroupColorCaptured(rf.ctx, rf.projectID, g1.Group.ID, "sage"); err != nil {
+		t.Fatal(err)
+	}
+	g2, err := rf.projects.CreateCanvasGroup(rf.ctx, rf.projectID, []string{g2Selected.Node.ID, g2Unselected.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := rf.projects.RenameCanvasGroupCaptured(rf.ctx, rf.projectID, g2.Group.ID, "未完整组", "编组"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 同时复制完整 G1 与 G2 的部分成员
+	copied, err := rf.projects.CopyCanvasSelection(rf.ctx, rf.projectID, []string{
+		g1A.Node.ID, g1B.Node.ID, g2Selected.Node.ID,
+	})
+	if err != nil {
+		t.Fatalf("CopyCanvasSelection: %v", err)
+	}
+
+	// 复制后修改源编组名、色标与成员归属，验证冻结快照不受影响
+	if _, _, _, err := rf.projects.RenameCanvasGroupCaptured(rf.ctx, rf.projectID, g1.Group.ID, "改名后开场", "编组"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := rf.projects.UpdateCanvasGroupColorCaptured(rf.ctx, rf.projectID, g1.Group.ID, "rose"); err != nil {
+		t.Fatal(err)
+	}
+	// Adding g2Unselected into g1 after copy must not affect frozen snapshot
+	if _, err := rf.projects.ApplyCanvasGroupMembership(rf.ctx, rf.projectID, project.ApplyCanvasGroupMembershipRequest{
+		Changes: []project.CanvasGroupMemberChange{{NodeID: g2Unselected.Node.ID, GroupID: g1.Group.ID}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	pasted, err := rf.projects.PasteCanvasClipboard(rf.ctx, rf.projectID, copied.Token, "副本", project.CanvasPastePlacement{
+		Mode: project.CanvasPastePlacementOffset, OffsetX: 36, OffsetY: 36,
+	})
+	if err != nil {
+		t.Fatalf("PasteCanvasClipboard: %v", err)
+	}
+	if len(pasted.Groups) != 1 {
+		t.Fatalf("pasted.Groups = %+v, want 1 copy group for complete G1 only", pasted.Groups)
+	}
+	copyG1 := pasted.Groups[0]
+	if copyG1.ID == g1.Group.ID || copyG1.Name != "开场镜头 副本" || !copyG1.NameIsAuto ||
+		copyG1.Color != "sage" || copyG1.ZIndex <= g2.Group.ZIndex {
+		t.Fatalf("copyG1 = %+v, want new ID, name '开场镜头 副本', auto=true, color='sage', z>%d", copyG1, g2.Group.ZIndex)
+	}
+	if len(pasted.Nodes) != 3 {
+		t.Fatalf("pasted.Nodes len = %d, want 3", len(pasted.Nodes))
+	}
+	groupCountInCopyG1 := 0
+	freeCount := 0
+	for _, entry := range pasted.Nodes {
+		switch entry.GroupID {
+		case copyG1.ID:
+			groupCountInCopyG1++
+		case "":
+			freeCount++
+		default:
+			t.Fatalf("unexpected group_id on pasted node: %+v", entry)
+		}
+	}
+	if groupCountInCopyG1 != 2 || freeCount != 1 {
+		t.Fatalf("pasted node group split = (inCopyG1=%d, free=%d), want (2, 1)", groupCountInCopyG1, freeCount)
+	}
+
+	// 第二次粘贴同快照应基于冻结原名递增为 "开场镜头 副本 2"
+	pasted2, err := rf.projects.PasteCanvasClipboard(rf.ctx, rf.projectID, copied.Token, "副本", project.CanvasPastePlacement{
+		Mode: project.CanvasPastePlacementOffset, OffsetX: 72, OffsetY: 72,
+	})
+	if err != nil {
+		t.Fatalf("second paste: %v", err)
+	}
+	if len(pasted2.Groups) != 1 || pasted2.Groups[0].Name != "开场镜头 副本 2" {
+		t.Fatalf("second pasted group = %+v, want '开场镜头 副本 2'", pasted2.Groups)
+	}
+
+	// DuplicateCanvasSelection 为完整组创建副本编组且不覆写剪贴板
+	dupRes, err := rf.projects.DuplicateCanvasSelection(rf.ctx, rf.projectID, []string{g1A.Node.ID, g1B.Node.ID, g2Unselected.Node.ID}, "副本", 40, 40)
+	if err != nil {
+		t.Fatalf("DuplicateCanvasSelection: %v", err)
+	}
+	if len(dupRes.Groups) != 1 || dupRes.Groups[0].Color != "rose" || dupRes.Groups[0].Name != "改名后开场 副本" {
+		t.Fatalf("dupRes.Groups = %+v, want live rose group named '改名后开场 副本'", dupRes.Groups)
+	}
+	if len(dupRes.Nodes) != 3 {
+		t.Fatalf("dupRes.Nodes len = %d, want 3", len(dupRes.Nodes))
+	}
+
+	// DeleteCreatedCanvasNodes 删除副本节点时同步清理副本编组并冻结其元数据
+	pasted2IDs := make([]string, len(pasted2.Nodes))
+	for i, entry := range pasted2.Nodes {
+		pasted2IDs[i] = entry.Node.ID
+	}
+	delSnap, skipReason, err := rf.projects.DeleteCreatedCanvasNodes(rf.ctx, rf.projectID, pasted2IDs)
+	if err != nil || skipReason != "" {
+		t.Fatalf("DeleteCreatedCanvasNodes = (%q, %v)", skipReason, err)
+	}
+	if len(delSnap.Groups) != 1 || delSnap.Groups[0].ID != pasted2.Groups[0].ID {
+		t.Fatalf("delSnap.Groups = %+v, want [%s]", delSnap.Groups, pasted2.Groups[0].ID)
+	}
+	canvasAfterDel, err := rf.projects.GetCanvas(rf.ctx, rf.projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, grp := range canvasAfterDel.Groups {
+		if grp.ID == pasted2.Groups[0].ID {
+			t.Fatalf("copy group %s survived DeleteCreatedCanvasNodes", grp.ID)
+		}
+	}
+
+	// 仅选中部分成员复制粘贴不创建编组
+	partialCopy, err := rf.projects.CopyCanvasSelection(rf.ctx, rf.projectID, []string{g1A.Node.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	partialPaste, err := rf.projects.PasteCanvasClipboard(rf.ctx, rf.projectID, partialCopy.Token, "副本", project.CanvasPastePlacement{
+		Mode: project.CanvasPastePlacementOffset, OffsetX: 20, OffsetY: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(partialPaste.Groups) != 0 || partialPaste.Nodes[0].GroupID != "" {
+		t.Fatalf("partial paste created group: groups=%+v node=%+v", partialPaste.Groups, partialPaste.Nodes[0])
+	}
+
+	// 完整组粘贴时若部分成员因主素材缺失跳过，只要有 >=1 存活副本仍创建副本编组
+	soloG, err := rf.projects.CreateCanvasGroup(rf.ctx, rf.projectID, []string{g1A.Node.ID, g1B.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := rf.projects.UpdateCanvasGroupColorCaptured(rf.ctx, rf.projectID, soloG.Group.ID, "amber"); err != nil {
+		t.Fatal(err)
+	}
+	soloCopy, err := rf.projects.CopyCanvasSelection(rf.ctx, rf.projectID, []string{g1A.Node.ID, g1B.Node.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 删除所有引用 assetB 的节点后再永久删除 assetB
+	canvasBeforeB, _ := rf.projects.GetCanvas(rf.ctx, rf.projectID)
+	var toDelete []string
+	for _, entry := range canvasBeforeB.Nodes {
+		if entry.Node.CurrentAssetID == assetB.ID {
+			toDelete = append(toDelete, entry.Node.ID)
+		}
+	}
+	if err := rf.projects.DeleteCanvasNodes(rf.ctx, rf.projectID, toDelete); err != nil {
+		t.Fatal(err)
+	}
+	rf.deleteAsset(t, assetB.ID)
+
+	partialSurviving, err := rf.projects.PasteCanvasClipboard(rf.ctx, rf.projectID, soloCopy.Token, "副本", project.CanvasPastePlacement{
+		Mode: project.CanvasPastePlacementOffset, OffsetX: 16, OffsetY: 16,
+	})
+	if err != nil {
+		t.Fatalf("partial surviving group paste: %v", err)
+	}
+	if len(partialSurviving.Nodes) != 1 || partialSurviving.SkippedNodeCount != 1 ||
+		len(partialSurviving.Groups) != 1 || partialSurviving.Groups[0].Color != "amber" ||
+		partialSurviving.Nodes[0].GroupID != partialSurviving.Groups[0].ID {
+		t.Fatalf("partial surviving group paste = %+v", partialSurviving)
+	}
+
+	// 全跳过返回 ErrRestoreMediaDeleted 且不新增空编组
+	groupsBefore, _ := rf.projects.GetCanvas(rf.ctx, rf.projectID)
+	var deleteA []string
+	for _, entry := range groupsBefore.Nodes {
+		if entry.Node.CurrentAssetID == assetA.ID {
+			deleteA = append(deleteA, entry.Node.ID)
+		}
+	}
+	if err := rf.projects.DeleteCanvasNodes(rf.ctx, rf.projectID, deleteA); err != nil {
+		t.Fatal(err)
+	}
+	rf.deleteAsset(t, assetA.ID)
+	groupsAfterDelete, _ := rf.projects.GetCanvas(rf.ctx, rf.projectID)
+	if _, err := rf.projects.PasteCanvasClipboard(rf.ctx, rf.projectID, soloCopy.Token, "副本", project.CanvasPastePlacement{
+		Mode: project.CanvasPastePlacementOffset, OffsetX: 16, OffsetY: 16,
+	}); !errors.Is(err, node.ErrRestoreMediaDeleted) {
+		t.Fatalf("all-skipped group paste err = %v, want ErrRestoreMediaDeleted", err)
+	}
+	groupsAfterFail, _ := rf.projects.GetCanvas(rf.ctx, rf.projectID)
+	if len(groupsAfterFail.Groups) != len(groupsAfterDelete.Groups) {
+		t.Fatalf("all-skipped paste leaked empty group: %d -> %d", len(groupsAfterDelete.Groups), len(groupsAfterFail.Groups))
+	}
+
+	testkit.AssertForeignKeys(t, rf.store)
+}
+
+func TestCopyCanvasSelectionGroupSingleSQLSnapshotConsistency(t *testing.T) {
+	t.Parallel()
+	rf := newRestoreFixture(t)
+	n1 := rf.createNode(t, "text", 0, 0)
+	n2 := rf.createNode(t, "text", 240, 0)
+	g, err := rf.projects.CreateCanvasGroup(rf.ctx, rf.projectID, []string{n1.Node.ID, n2.Node.ID}, "Group")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stop := make(chan struct{})
+	writerErrCh := make(chan error, 1)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 60; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			// 在 [n1,n2] 同组与仅 [n1] 在组间交替，检查单快照下完整组判定与成员 group_id 永不撕裂
+			targetGroup := ""
+			if i%2 == 0 {
+				targetGroup = g.Group.ID
+			}
+			if err := rf.store.WithWrite(rf.ctx, func(ctx context.Context) error {
+				_, txErr := rf.store.Transaction(ctx, []sqlite.Statement{
+					{SQL: "UPDATE canvas_nodes SET group_id=NULLIF(?,'') WHERE project_id=? AND node_id=?", Args: []any{targetGroup, rf.projectID, n2.Node.ID}},
+				})
+				return txErr
+			}); err != nil {
+				writerErrCh <- err
+				return
+			}
+		}
+	}()
+
+	for i := 0; i < 40; i++ {
+		copied, err := rf.projects.CopyCanvasSelection(rf.ctx, rf.projectID, []string{n1.Node.ID})
+		if err != nil {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("concurrent group copy %d: %v", i, err)
+		}
+		pasted, err := rf.projects.PasteCanvasClipboard(rf.ctx, rf.projectID, copied.Token, "Copy", project.CanvasPastePlacement{
+			Mode: project.CanvasPastePlacementOffset, OffsetX: float64(i * 2), OffsetY: 0,
+		})
+		if err != nil {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("concurrent group paste %d: %v", i, err)
+		}
+		if len(pasted.Groups) > 1 || (len(pasted.Groups) == 1 && pasted.Nodes[0].GroupID != pasted.Groups[0].ID) {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("torn group copy snapshot: %+v", pasted)
+		}
+	}
+	close(stop)
+	wg.Wait()
+	select {
+	case err := <-writerErrCh:
+		t.Fatalf("concurrent group writer failed: %v", err)
+	default:
+	}
+	testkit.AssertForeignKeys(t, rf.store)
+}

@@ -1,9 +1,12 @@
 package undo_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/undo"
 )
@@ -228,5 +231,122 @@ func TestDeleteGroupedSelectionUndoReturnsTargetGroupID(t *testing.T) {
 	res, err := f.undo.Undo(f.ctx, proj.ID)
 	if err != nil || !res.Applied || res.Kind != undo.KindDeleteSelection || res.TargetGroupID != g1.Group.ID || res.TargetNodeID != "" || res.OpensConfig {
 		t.Fatalf("undo delete group = %+v, err=%v", res, err)
+	}
+}
+
+func TestDeleteGroupedSelectionTaskLockPartialRestoreAndStaggeredRedo(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "编组删除与分次恢复守卫")
+
+	nA, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, nA.Node.ID, "镜头文本"); err != nil {
+		t.Fatal(err)
+	}
+	nB, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 260, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assetB := f.importPNG(t, proj.ID, "b.png", 12)
+	if _, err := f.nodes.SetNodeContent(f.ctx, nB.Node.ID, assetB.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	g, err := f.undo.CreateCanvasGroup(f.ctx, proj.ID, []string{nA.Node.ID, nB.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.RenameCanvasGroup(f.ctx, proj.ID, g.Group.ID, "场次乙", "编组"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.UpdateCanvasGroupColor(f.ctx, proj.ID, g.Group.ID, "violet"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 任务锁阻断整组删除且保留编组
+	lockNodeWithPendingTask(t, f, proj.ID, nB.Node.ID)
+	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{nA.Node.ID, nB.Node.ID}, nil); !errors.Is(err, generation.ErrNodeLocked) {
+		t.Fatalf("locked group delete err = %v, want ErrNodeLocked", err)
+	}
+	if canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID); len(canvas.Groups) != 1 || len(canvas.Nodes) != 2 {
+		t.Fatalf("locked group delete mutated canvas: %+v", canvas)
+	}
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL: "UPDATE generation_tasks SET status='cancelled' WHERE id='group-lock-task'",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 分次删除：先删 A，再删最后成员 B（编组解散），永久删除 B 素材致撤销 B 失败消耗，再撤销 A 仍补建原编组
+	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{nA.Node.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{nB.Node.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	deleteUnusedAssetForTest(t, f, assetB.ID)
+
+	if _, err := f.undo.Undo(f.ctx, proj.ID); !errors.Is(err, node.ErrRestoreMediaDeleted) {
+		t.Fatalf("undo deleted B err = %v, want ErrRestoreMediaDeleted", err)
+	}
+	undoneA, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !undoneA.Applied || undoneA.TargetGroupID != g.Group.ID || undoneA.TargetNodeID != "" {
+		t.Fatalf("undo A after B failed = %+v, err=%v", undoneA, err)
+	}
+	canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID)
+	if len(canvas.Groups) != 1 || canvas.Groups[0].ID != g.Group.ID ||
+		canvas.Groups[0].Name != "场次乙" || canvas.Groups[0].Color != "violet" {
+		t.Fatalf("restored group after staggered delete = %+v", canvas.Groups)
+	}
+
+	// 恢复后产生新内容变化 => 重做删除受 new_outputs 守卫保护并保留编组
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, nA.Node.ID, "更新后正文"); err != nil {
+		t.Fatal(err)
+	}
+	redoRes, err := f.undo.Redo(f.ctx, proj.ID)
+	if err != nil || redoRes.Applied || redoRes.NoticeCode != undo.NoticeDeleteSkippedNewOutputs {
+		t.Fatalf("redo delete A with output drift = %+v, err=%v", redoRes, err)
+	}
+	if canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID); len(canvas.Groups) != 1 || len(canvas.Nodes) != 1 {
+		t.Fatalf("guarded redo mutated canvas: %+v", canvas)
+	}
+
+	// 整组删除后部分主素材永久删除再撤销：仍复活原编组并仅恢复存活成员（Return TargetGroupID）
+	pText, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 520, 0)
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, pText.Node.ID, "存活剧本"); err != nil {
+		t.Fatal(err)
+	}
+	pImg, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 780, 0)
+	pImgAsset := f.importPNG(t, proj.ID, "pimg.png", 10)
+	if _, err := f.nodes.SetNodeContent(f.ctx, pImg.Node.ID, pImgAsset.ID); err != nil {
+		t.Fatal(err)
+	}
+	pg, err := f.undo.CreateCanvasGroup(f.ctx, proj.ID, []string{pText.Node.ID, pImg.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{pText.Node.ID, pImg.Node.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	deleteUnusedAssetForTest(t, f, pImgAsset.ID)
+
+	partialUndo, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !partialUndo.Applied || partialUndo.TargetGroupID != pg.Group.ID ||
+		partialUndo.NoticeCode != undo.NoticeRestoredWithSkipped ||
+		partialUndo.NoticeParams == nil || partialUndo.NoticeParams.SkippedAssets != 1 {
+		t.Fatalf("partial undo deleted group = %+v, err=%v", partialUndo, err)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	foundPG := false
+	for _, grp := range canvas.Groups {
+		if grp.ID == pg.Group.ID {
+			foundPG = true
+		}
+	}
+	if !foundPG {
+		t.Fatalf("group %s missing after partial undo delete", pg.Group.ID)
 	}
 }

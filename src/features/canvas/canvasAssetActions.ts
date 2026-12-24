@@ -52,6 +52,7 @@ import {
 } from "./CanvasConnection";
 import type { CanvasMenu, SelectionMenuEdge } from "./CanvasContextMenu";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
+import { memberIDsForGroup } from "./canvasGroupGeometry";
 import { useCanvasBubbleShortcuts } from "./canvasShortcuts";
 import { canvasStore, type CanvasTextSaver } from "./canvasStore";
 import { effectiveCanvasToolMode } from "./canvasToolMode";
@@ -1050,6 +1051,18 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
   } = options;
 
   const removeSelection = () => {
+    const state = canvasStore.getState();
+    if (state.selectedGroupID) {
+      const memberIDs = memberIDsForGroup(
+        state.selectedGroupID,
+        state.records,
+        state.activeLayoutOverlays,
+      );
+      if (memberIDs.length > 0) {
+        deleteNodes(memberIDs);
+        return;
+      }
+    }
     const ids = nodesRef.current.filter((node) => node.selected).map((node) => node.id);
     const selectedEdges = filterInteractiveSelectedEdges(edges, isEdgeInteractive);
     deleteNodes(ids, selectedEdges);
