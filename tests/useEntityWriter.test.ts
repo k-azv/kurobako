@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   discardFailedEntityWrite,
   enqueueEntityWrite,
+  enqueueEntityWrites,
   flushAllEntityWriters,
   flushEntityWriter,
   retryFailedEntityWrites,
@@ -820,5 +821,39 @@ describe("useEntityWriter", () => {
     expect(latest.value).toEqual([{ type: "text", text: "镜头推进" }]);
     expect(latest.isDirty).toBe(false);
     expect(writes).toEqual([]);
+  });
+
+  test("enqueueEntityWrites deduplicates, locks in ascending order, and serializes with single-entity writes", async () => {
+    const order: string[] = [];
+    const batchOneGate = createDeferred<void>();
+    const batchOne = enqueueEntityWrites(["z-node", "a-node", "z-node", "m-node"], async () => {
+      order.push("batch-1-start");
+      await batchOneGate.promise;
+      order.push("batch-1-end");
+      return "done";
+    });
+    const batchTwo = enqueueEntityWrites(["m-node", "a-node"], async () => {
+      order.push("batch-2");
+    });
+    const single = enqueueEntityWrite("z-node", async () => {
+      order.push("single-z");
+    });
+    const singleM = enqueueEntityWrite("m-node", async () => {
+      order.push("single-m");
+    });
+
+    try {
+      await flushMicrotasks(4);
+      expect(order).toEqual(["batch-1-start"]);
+    } finally {
+      batchOneGate.resolve(undefined);
+    }
+    await expect(batchOne).resolves.toBe("done");
+    await Promise.all([batchTwo, single, singleM]);
+    expect(order.slice(0, 2)).toEqual(["batch-1-start", "batch-1-end"]);
+    expect(new Set(order.slice(2))).toEqual(new Set(["batch-2", "single-z", "single-m"]));
+    expect(order.indexOf("batch-2")).toBeLessThan(order.indexOf("single-m"));
+
+    await expect(enqueueEntityWrites([], async () => "empty")).resolves.toBe("empty");
   });
 });

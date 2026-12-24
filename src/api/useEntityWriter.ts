@@ -200,6 +200,30 @@ export function enqueueEntityWrite<Result>(
   });
 }
 
+export async function enqueueEntityWrites<Result>(
+  entityIDs: Iterable<string>,
+  task: () => Promise<Result>,
+): Promise<Result> {
+  // 同一同步回合按去重升序占齐全部实体队列槽位，确保与单实体写入严格 FIFO 且无反向锁序死锁
+  const ordered = Array.from(new Set(entityIDs)).sort();
+  if (ordered.length === 0) return task();
+  const gates = ordered.map(() => createDeferred<void>());
+  const readyList = ordered.map((entityID, index) => {
+    const acquired = createDeferred<void>();
+    void enqueueEntityWrite(entityID, async () => {
+      acquired.resolve(undefined);
+      await gates[index]!.promise;
+    }).catch(() => {});
+    return acquired.promise;
+  });
+  try {
+    await Promise.all(readyList);
+    return await task();
+  } finally {
+    for (const gate of gates) gate.resolve(undefined);
+  }
+}
+
 async function flushEntityWritersByTarget(targetEntityID?: string): Promise<void> {
   const matchesEntity = (entityID: string): boolean =>
     targetEntityID === undefined || entityID === targetEntityID;
