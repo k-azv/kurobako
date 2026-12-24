@@ -217,7 +217,7 @@ export interface DerivationSourceContentProps {
   derivation: AssetDerivation;
   previews: Record<string, MediaPreview>;
   parameters: DerivationParametersResult;
-  renderTable: (rows: DerivationParameterRow[]) => React.JSX.Element;
+  renderTable: (rows: DerivationParameterRow[], caption?: string) => React.JSX.Element;
 }
 
 export function DerivationSourceContent({
@@ -244,7 +244,7 @@ export function DerivationSourceContent({
           {messages.viewerDerivationSectionParams()}
         </span>
         {parameters.ok ? (
-          renderTable(parameters.rows)
+          renderTable(parameters.rows, messages.viewerDerivationSectionParams())
         ) : (
           <p
             className="m-0 text-[11px] text-status-failed select-text"

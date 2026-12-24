@@ -247,6 +247,8 @@ describe("MediaViewer crop entries and derivation source info", () => {
       expect(view.byTestID("viewer-parameter-region").textContent).toContain("120");
       expect(view.byTestID("viewer-parameter-region").textContent).toContain("80");
       expect(view.byTestID("viewer-parameter-output_size").textContent).toContain("640×360");
+      expect(panel.querySelector("table caption")?.textContent).toBe("裁剪参数");
+      expect(panel.textContent).not.toContain("生成参数");
       expect(view.byTestID("viewer-parameter-source_size").textContent).toContain("1280×720");
       expect(view.byTestID("viewer-parameter-aspect_ratio").textContent).toContain("16:9");
       expect(view.byTestID("metadata-input-0").textContent).toContain("原图素材.png");

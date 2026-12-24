@@ -604,12 +604,12 @@ function MetadataFact({ label, value, testID }: { label: string; value: string; 
   );
 }
 
-function renderParameterTable(rows: ParameterSpecificationRow[]) {
+function renderParameterTable(rows: ParameterSpecificationRow[], caption?: string) {
   const messages = activeMessages();
   return rows.length ? (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-        <caption className="sr-only">{messages.viewerMetaParametersCaption()}</caption>
+        <caption className="sr-only">{caption ?? messages.viewerMetaParametersCaption()}</caption>
         <thead className="sr-only">
           <tr>
             <th scope="col">{messages.viewerMetaParamColName()}</th>
