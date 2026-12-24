@@ -99,12 +99,14 @@ export interface ProjectCanvasEdgesOptions {
     readonly targetNodeID: string;
   } | null;
   readonly activeDrag?: ReadonlySet<string> | null;
+  readonly dimmedEdgeIDs?: ReadonlySet<string> | null;
   readonly recentlyCreatedEdges?: ReadonlyMap<string, RecentlyCreatedEdgeEntry> | null;
   readonly previousProjectedEdges?: readonly Edge[] | null;
 }
 
 const HIGHLIGHT_CLASS = "is-ref-highlighted";
 const FEEDBACK_CLASS = "is-connection-feedback";
+const REWIRE_DIMMED_CLASS = "is-rewire-source-dimmed";
 const RECENT_HOLDING_CLASS = "is-recently-created";
 const RECENT_FADING_CLASS = "is-recently-created-fading";
 
@@ -161,12 +163,20 @@ export function projectCanvasEdges(
     focusedNodeIDs,
     highlightedReferenceEdge = null,
     activeDrag = null,
+    dimmedEdgeIDs = null,
     recentlyCreatedEdges = null,
     previousProjectedEdges = null,
   } = options;
   const hasActiveDrag = hasEntries(activeDrag);
+  const hasDimmed = hasEntries(dimmedEdgeIDs);
   const hasRecentlyCreated = hasEntries(recentlyCreatedEdges);
-  if (mode === "all" && !highlightedReferenceEdge && !hasActiveDrag && !hasRecentlyCreated) {
+  if (
+    mode === "all" &&
+    !highlightedReferenceEdge &&
+    !hasActiveDrag &&
+    !hasDimmed &&
+    !hasRecentlyCreated
+  ) {
     return edges as Edge[];
   }
 
@@ -176,6 +186,7 @@ export function projectCanvasEdges(
   const next: Edge[] = [];
   for (const edge of edges) {
     const normal = isEdgeNormallyVisible(edge, mode, focusedNodeIDs);
+    const dimmed = hasDimmed && Boolean(dimmedEdgeIDs?.has(edge.id));
     let hidden = edge.hidden;
     let selectable = edge.selectable;
     let focusable = edge.focusable;
@@ -188,6 +199,7 @@ export function projectCanvasEdges(
       ) {
         className = appendClassName(className, HIGHLIGHT_CLASS);
       }
+      if (dimmed) className = appendClassName(className, REWIRE_DIMMED_CLASS);
     } else if (
       hasActiveDrag &&
       activeDrag &&
@@ -196,7 +208,9 @@ export function projectCanvasEdges(
       hidden = false;
       selectable = false;
       focusable = false;
-      className = appendClassName(className, FEEDBACK_CLASS);
+      className = dimmed
+        ? appendClassName(className, FEEDBACK_CLASS, REWIRE_DIMMED_CLASS)
+        : appendClassName(className, FEEDBACK_CLASS);
     } else if (hasRecentlyCreated && recentlyCreatedEdges) {
       const recent = recentlyCreatedEdges.get(edge.id);
       if (recent) {

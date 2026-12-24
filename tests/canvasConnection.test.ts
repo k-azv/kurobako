@@ -6,11 +6,15 @@ import {
   buildCanvasEdgePath,
   computeObstacleArcY,
   connectionAllowed,
+  evaluateRewireCandidate,
   exceedsWireCreateDragThreshold,
+  isShiftRewireHandleStart,
   resolveAggregateDrop,
   resolveConnectionDrop,
+  resolveRewireDrop,
   type ConnectionDropStart,
 } from "@/features/canvas/CanvasConnection";
+import type { RewirePreview } from "@/api/client";
 import { registerCleanup } from "./setup";
 
 type Rect = { left: number; top: number; width: number; height: number };
@@ -432,5 +436,264 @@ describe("canvas obstacle detour bezier geometry", () => {
       expect(insideObstacle).toBe(false);
     }
     expect(cubic(y0!, y1!, y2!, y3!, 0.5)).toBeCloseTo(arcY!, 5);
+  });
+});
+
+describe("canvas shift rewire start and three-state drop resolution", () => {
+  const mkPreview = (compatibleByKind: Record<string, string[]>): RewirePreview => ({
+    from_source_id: "a",
+    from_source_type: "image",
+    outgoing_target_ids: ["t1", "t2", "t3"],
+    compatible_target_ids_by_kind: {
+      text: [],
+      image: ["t1", "t2", "t3"],
+      video: [],
+      audio: [],
+      ...compatibleByKind,
+    },
+  });
+
+  test("isShiftRewireHandleStart claims only Shift+LMB on a single-selected source handle with outgoing edges in select mode", () => {
+    const root = flowRoot();
+    const nodeA = flowNode("a", boxA);
+    const article = document.createElement("article");
+    article.className = "canvas-node";
+    article.append(nodeA.card);
+    nodeA.root.append(article);
+    root.append(nodeA.root);
+
+    const baseEdges = [mkEdge("a", "t1")];
+    const event = (overrides: Partial<PointerEvent> = {}) => ({
+      button: 0,
+      shiftKey: true,
+      target: nodeA.source as EventTarget,
+      ...overrides,
+    });
+
+    expect(
+      isShiftRewireHandleStart({ event: event(), root, toolMode: "select", edges: baseEdges }),
+    ).toBe(true);
+    expect(
+      isShiftRewireHandleStart({
+        event: event({ shiftKey: false }),
+        root,
+        toolMode: "select",
+        edges: baseEdges,
+      }),
+    ).toBe(false);
+    expect(
+      isShiftRewireHandleStart({
+        event: event({ button: 2 }),
+        root,
+        toolMode: "select",
+        edges: baseEdges,
+      }),
+    ).toBe(false);
+    expect(
+      isShiftRewireHandleStart({ event: event(), root, toolMode: "hand", edges: baseEdges }),
+    ).toBe(false);
+    expect(
+      isShiftRewireHandleStart({
+        event: event({ target: nodeA.target }),
+        root,
+        toolMode: "select",
+        edges: baseEdges,
+      }),
+    ).toBe(false);
+    expect(
+      isShiftRewireHandleStart({ event: event(), root, toolMode: "select", edges: [] }),
+    ).toBe(false);
+
+    const aggregatePort = div("canvas-aggregate-port");
+    root.append(aggregatePort);
+    expect(
+      isShiftRewireHandleStart({
+        event: event({ target: aggregatePort }),
+        root,
+        toolMode: "select",
+        edges: baseEdges,
+      }),
+    ).toBe(false);
+
+    article.dataset.multiSelected = "true";
+    expect(
+      isShiftRewireHandleStart({ event: event(), root, toolMode: "select", edges: baseEdges }),
+    ).toBe(false);
+  });
+
+  test("evaluateRewireCandidate distinguishes ready, pending, and rejected across same-type and cross-type candidates", () => {
+    const edges = [
+      mkEdge("a", "t1"),
+      mkEdge("a", "t2"),
+      mkEdge("a", "b-dup"),
+      mkEdge("b-dup", "t1"),
+      mkEdge("v-none", "t1"),
+    ];
+
+    expect(
+      evaluateRewireCandidate({
+        fromSourceID: "a",
+        fromSourceType: "image",
+        candidateID: "a",
+        candidateType: "image",
+        edges,
+        preview: null,
+      }),
+    ).toEqual({ kind: "rejected", reason: "self" });
+
+    // 同类候选零延迟就绪，并排除自身与已有 b-dup -> t1 重复边
+    expect(
+      evaluateRewireCandidate({
+        fromSourceID: "a",
+        fromSourceType: "image",
+        candidateID: "b-dup",
+        candidateType: "image",
+        edges,
+        preview: null,
+      }),
+    ).toEqual({ kind: "ready", netTargetIDs: ["t2"], totalCount: 3 });
+
+    // 跨类型候选在预览未返回或失败时保持 pending
+    expect(
+      evaluateRewireCandidate({
+        fromSourceID: "a",
+        fromSourceType: "image",
+        candidateID: "v-pending",
+        candidateType: "video",
+        edges,
+        preview: null,
+      }),
+    ).toEqual({ kind: "pending", totalCount: 3 });
+
+    // 预览返回后交集非空为 ready，交集为空为 rejected
+    expect(
+      evaluateRewireCandidate({
+        fromSourceID: "a",
+        fromSourceType: "image",
+        candidateID: "v-partial",
+        candidateType: "video",
+        edges,
+        preview: mkPreview({ video: ["t2", "b-dup"] }),
+      }),
+    ).toEqual({ kind: "ready", netTargetIDs: ["t2", "b-dup"], totalCount: 3 });
+
+    expect(
+      evaluateRewireCandidate({
+        fromSourceID: "a",
+        fromSourceType: "image",
+        candidateID: "v-none",
+        candidateType: "video",
+        edges,
+        preview: mkPreview({ video: ["t1"] }),
+      }),
+    ).toEqual({ kind: "rejected", reason: "no-target" });
+  });
+
+  test("resolveRewireDrop handles card/source hits, pending-target, left-handle rejection, blank cancellation, and ready-only magnetic snap", () => {
+    const root = flowRoot();
+    const nodeA = flowNode("a", boxA);
+    const nodeReady = flowNode("ready", { left: 500, top: 100, width: 224, height: 126 });
+    const nodePending = flowNode("pending", { left: 500, top: 300, width: 224, height: 126 });
+    const nodeRejected = flowNode("rejected", { left: 500, top: 500, width: 224, height: 126 });
+    root.append(nodeA.root, nodeReady.root, nodePending.root, nodeRejected.root);
+
+    const evaluateCandidate = (nodeID: string) => {
+      if (nodeID === "ready" || nodeID === "ready-1" || nodeID === "ready-2") {
+        return { kind: "ready" as const, netTargetIDs: ["t1", "t2"], totalCount: 3 };
+      }
+      if (nodeID === "pending") {
+        return { kind: "pending" as const, totalCount: 3 };
+      }
+      return { kind: "rejected" as const, reason: "no-target" as const };
+    };
+    const dropRewire = (clientX: number, clientY: number) =>
+      resolveRewireDrop({ root, clientX, clientY, fromSourceID: "a", evaluateCandidate });
+
+    const readySource = nodeReady.source.getBoundingClientRect();
+    const readyTarget = nodeReady.target.getBoundingClientRect();
+    const pendingSource = nodePending.source.getBoundingClientRect();
+
+    // 命中主卡或右输出口返回 target
+    expect(dropRewire(560, 150)).toMatchObject({
+      kind: "target",
+      toSourceID: "ready",
+      netTargetIDs: ["t1", "t2"],
+      totalCount: 3,
+      card: nodeReady.card,
+      handle: nodeReady.source,
+    });
+    expect(dropRewire(readySource.left + 4.5, readySource.top + 4.5)).toMatchObject({
+      kind: "target",
+      toSourceID: "ready",
+      handle: nodeReady.source,
+    });
+
+    // pending 命中主卡/右输出口返回 pending-target；空白磁吸不吸附 pending
+    expect(dropRewire(560, 350)).toMatchObject({
+      kind: "pending-target",
+      toSourceID: "pending",
+      totalCount: 3,
+      card: nodePending.card,
+      handle: nodePending.source,
+    });
+    expect(dropRewire(pendingSource.right + 6, pendingSource.top + 4.5)).toEqual({
+      kind: "none",
+      reason: "no-target",
+    });
+
+    // rejected 主卡与自身均拒绝；左输入口始终返回 wrong-direction
+    expect(dropRewire(560, 550)).toEqual({ kind: "none", reason: "no-target" });
+    expect(dropRewire(200, 150)).toEqual({ kind: "none", reason: "no-target" });
+    expect(dropRewire(readyTarget.left + 4.5, readyTarget.top + 4.5)).toEqual({
+      kind: "none",
+      reason: "wrong-direction",
+    });
+
+    // 合法空白 12px 磁吸仅吸附 ready 右输出口；远处空白永不返回 blank
+    expect(dropRewire(readySource.right + 6, readySource.top + 4.5)).toMatchObject({
+      kind: "target",
+      toSourceID: "ready",
+      handle: nodeReady.source,
+    });
+    expect(dropRewire(readySource.right + CONNECTION_SNAP_RADIUS_CSS_PX + 20, 150)).toEqual({
+      kind: "none",
+      reason: "no-target",
+    });
+
+    // 非反馈边与小地图外浮层阻断穿透，反馈边允许磁吸穿透
+    const feedbackEdge = div("react-flow__edge is-connection-feedback");
+    const feedbackPath = div("react-flow__edge-path");
+    feedbackEdge.append(feedbackPath);
+    root.append(feedbackEdge);
+    place(feedbackPath, { left: readySource.right + 2, top: readySource.top, width: 8, height: 8 }, 6);
+    expect(dropRewire(readySource.right + 6, readySource.top + 4)).toMatchObject({
+      kind: "target",
+      toSourceID: "ready",
+    });
+    feedbackEdge.className = "react-flow__edge";
+    expect(dropRewire(readySource.right + 6, readySource.top + 4)).toEqual({
+      kind: "none",
+      reason: "blocked",
+    });
+
+    // 磁吸歧义（两 ready 右输出口距离差 <= 1px）静默取消；pending/rejected 不干扰唯一 ready
+    hits = [];
+    const ambigRoot = flowRoot();
+    const ambigA = flowNode("ready-1", { left: 200, top: 100, width: 100, height: 60 });
+    const ambigB = flowNode("ready-2", { left: 200, top: 200, width: 100, height: 60 });
+    const ambigP = flowNode("pending", { left: 200, top: 300, width: 100, height: 60 });
+    ambigRoot.append(ambigA.root, ambigB.root, ambigP.root);
+    place(ambigA.source, { left: 400, top: 395, width: 9, height: 9 }, 3);
+    place(ambigB.source, { left: 416, top: 395, width: 9, height: 9 }, 3);
+    place(ambigP.source, { left: 408, top: 382, width: 9, height: 9 }, 3);
+    expect(
+      resolveRewireDrop({
+        root: ambigRoot,
+        clientX: 412.5,
+        clientY: 400,
+        fromSourceID: "a",
+        evaluateCandidate,
+      }),
+    ).toEqual({ kind: "none", reason: "no-target" });
   });
 });

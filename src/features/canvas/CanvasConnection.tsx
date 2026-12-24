@@ -13,7 +13,7 @@ import {
   type EdgeTypes,
   type Node,
 } from "@xyflow/react";
-import type { MediaPreview } from "@/api/client";
+import type { MediaPreview, RewirePreview } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { netAggregateSourceIDs } from "./aggregateSources";
@@ -72,6 +72,62 @@ interface SnapCandidate {
 export const CONNECTION_SNAP_RADIUS_CSS_PX = 12;
 export const WIRE_CREATE_MIN_DRAG_DISTANCE_PX = 5;
 const MIN_MAGNETIC_DISTANCE_GAP_CSS_PX = 1;
+const AUTO_PAN_EDGE_PX = 56;
+const AUTO_PAN_MAX_STEP_PX = 14;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function edgeOverflow(pos: number, start: number, end: number): number {
+  if (pos < start + AUTO_PAN_EDGE_PX) return pos - (start + AUTO_PAN_EDGE_PX);
+  if (pos > end - AUTO_PAN_EDGE_PX) return pos - (end - AUTO_PAN_EDGE_PX);
+  return 0;
+}
+
+export function handleClientCenter(handle: HTMLElement): { clientX: number; clientY: number } {
+  const rect = handle.getBoundingClientRect();
+  return { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
+}
+
+export function useEdgeAutoPan(
+  active: boolean,
+  getPointer: () => { readonly x: number; readonly y: number } | null,
+): void {
+  const store = useStoreApi();
+  const flow = useReactFlow<CanvasFlowNode>();
+  const getPointerRef = useRef(getPointer);
+  getPointerRef.current = getPointer;
+
+  useEffect(() => {
+    if (!active) return;
+    const root = store.getState().domNode;
+    if (!root) return;
+    let frame = 0;
+    const tick = (): void => {
+      const pointer = getPointerRef.current();
+      if (!pointer) return;
+      const rect = root.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      const deltaX = edgeOverflow(pointer.x, rect.left, rect.right);
+      const deltaY = edgeOverflow(pointer.y, rect.top, rect.bottom);
+      if (deltaX !== 0 || deltaY !== 0) {
+        const current = flow.getViewport();
+        flow.setViewport({
+          x: current.x - clamp(deltaX / AUTO_PAN_EDGE_PX, -1, 1) * AUTO_PAN_MAX_STEP_PX,
+          y: current.y - clamp(deltaY / AUTO_PAN_EDGE_PX, -1, 1) * AUTO_PAN_MAX_STEP_PX,
+          zoom: current.zoom,
+        });
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [active, flow, store]);
+}
 
 export function exceedsWireCreateDragThreshold(
   start: { readonly x: number; readonly y: number } | null | undefined,
@@ -442,6 +498,209 @@ export function resolveAggregateDrop(input: AggregateDropInput): AggregateDrop {
   return { kind: "blank" };
 }
 
+export interface ShiftRewireHandleStartInput {
+  readonly event: Pick<PointerEvent, "button" | "shiftKey" | "target">;
+  readonly root: HTMLElement | null;
+  readonly toolMode: CanvasToolMode;
+  readonly edges: readonly Pick<Edge, "source">[];
+}
+
+export function isShiftRewireHandleStart(input: ShiftRewireHandleStartInput): boolean {
+  const { event, root, toolMode, edges } = input;
+  if (event.button !== 0 || !event.shiftKey || toolMode !== "select") return false;
+  if (!root || !(event.target instanceof Element) || !root.contains(event.target)) return false;
+  const handle = event.target.closest<HTMLElement>(HANDLE_SELECTOR);
+  if (!handle || handleTypeOf(handle) !== "source") return false;
+  if (handle.closest('[data-multi-selected="true"]')) return false;
+  const nodeID = handle.dataset.nodeid ?? handle.closest<HTMLElement>(NODE_SELECTOR)?.dataset.id;
+  if (!nodeID) return false;
+  return edges.some((edge) => edge.source === nodeID);
+}
+
+export function outgoingTargetIDs(
+  fromSourceID: string,
+  edges: readonly Pick<Edge, "source" | "target">[],
+): string[] {
+  const seen = new Set<string>();
+  const targets: string[] = [];
+  for (const edge of edges) {
+    if (edge.source !== fromSourceID || seen.has(edge.target)) continue;
+    seen.add(edge.target);
+    targets.push(edge.target);
+  }
+  return targets;
+}
+
+export type RewireCandidateStatus =
+  | {
+      readonly kind: "ready";
+      readonly netTargetIDs: readonly string[];
+      readonly totalCount: number;
+    }
+  | {
+      readonly kind: "pending";
+      readonly totalCount: number;
+    }
+  | {
+      readonly kind: "rejected";
+      readonly reason: ConnectionRejectReason;
+    };
+
+export interface EvaluateRewireCandidateInput {
+  readonly fromSourceID: string;
+  readonly fromSourceType: NodeKind;
+  readonly candidateID: string;
+  readonly candidateType: NodeKind;
+  readonly edges: readonly Pick<Edge, "source" | "target">[];
+  readonly preview: RewirePreview | null;
+}
+
+export function evaluateRewireCandidate(
+  input: EvaluateRewireCandidateInput,
+): RewireCandidateStatus {
+  const { fromSourceID, fromSourceType, candidateID, candidateType, edges, preview } = input;
+  if (candidateID === fromSourceID) return { kind: "rejected", reason: "self" };
+  const allOutgoing = outgoingTargetIDs(fromSourceID, edges);
+  const existingFromCandidate = new Set(outgoingTargetIDs(candidateID, edges));
+  const topologicalTargets = allOutgoing.filter(
+    (targetID) => targetID !== candidateID && !existingFromCandidate.has(targetID),
+  );
+  if (topologicalTargets.length === 0) {
+    const onlySelf = allOutgoing.length === 1 && allOutgoing[0] === candidateID;
+    return { kind: "rejected", reason: onlySelf ? "self" : "duplicate" };
+  }
+  if (candidateType === fromSourceType) {
+    return {
+      kind: "ready",
+      netTargetIDs: topologicalTargets,
+      totalCount: allOutgoing.length,
+    };
+  }
+  if (!preview) {
+    return { kind: "pending", totalCount: allOutgoing.length };
+  }
+  const compatible = new Set(preview.compatible_target_ids_by_kind[candidateType] ?? []);
+  const netTargetIDs = topologicalTargets.filter((targetID) => compatible.has(targetID));
+  if (netTargetIDs.length === 0) {
+    return { kind: "rejected", reason: "no-target" };
+  }
+  return {
+    kind: "ready",
+    netTargetIDs,
+    totalCount: allOutgoing.length,
+  };
+}
+
+export interface RewireDropInput {
+  readonly root: HTMLElement;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly fromSourceID: string;
+  readonly evaluateCandidate: (nodeID: string) => RewireCandidateStatus;
+}
+
+export type RewireDrop =
+  | {
+      readonly kind: "target";
+      readonly toSourceID: string;
+      readonly netTargetIDs: readonly string[];
+      readonly totalCount: number;
+      readonly card: HTMLElement | null;
+      readonly handle: HTMLElement;
+    }
+  | {
+      readonly kind: "pending-target";
+      readonly toSourceID: string;
+      readonly totalCount: number;
+      readonly card: HTMLElement | null;
+      readonly handle: HTMLElement;
+    }
+  | { readonly kind: "none"; readonly reason: ConnectionRejectReason };
+
+function toRewireDrop(
+  nodeID: string,
+  status: RewireCandidateStatus,
+  card: HTMLElement | null,
+  handle: HTMLElement,
+): RewireDrop {
+  if (status.kind === "ready") {
+    return {
+      kind: "target",
+      toSourceID: nodeID,
+      netTargetIDs: status.netTargetIDs,
+      totalCount: status.totalCount,
+      card,
+      handle,
+    };
+  }
+  if (status.kind === "pending") {
+    return {
+      kind: "pending-target",
+      toSourceID: nodeID,
+      totalCount: status.totalCount,
+      card,
+      handle,
+    };
+  }
+  return { kind: "none", reason: status.reason };
+}
+
+export function resolveRewireDrop(input: RewireDropInput): RewireDrop {
+  const { root, clientX, clientY, fromSourceID, evaluateCandidate } = input;
+  const rootRect = root.getBoundingClientRect();
+  if (!isPointInside(rootRect, clientX, clientY)) {
+    return { kind: "none", reason: "outside" };
+  }
+  const top = topElementAtPoint(root, clientX, clientY);
+  if (!top || !root.contains(top)) return { kind: "none", reason: "outside" };
+
+  const handle = top.closest<HTMLElement>(HANDLE_SELECTOR);
+  if (handle) {
+    if (handleTypeOf(handle) !== "source") return { kind: "none", reason: "wrong-direction" };
+    const nodeID = handle.dataset.nodeid;
+    if (!nodeID) return { kind: "none", reason: "blocked" };
+    return toRewireDrop(
+      nodeID,
+      evaluateCandidate(nodeID),
+      nodeMainCard(handle.closest(NODE_SELECTOR)),
+      handle,
+    );
+  }
+
+  const card = mainCardOf(top);
+  if (card) {
+    if (!isPointInside(card.getBoundingClientRect(), clientX, clientY)) {
+      return { kind: "none", reason: "blocked" };
+    }
+    const nodeElement = card.closest<HTMLElement>(NODE_SELECTOR);
+    const nodeID = nodeElement?.dataset.id;
+    const sourceHandle = endpointHandle(nodeElement ?? null, "source");
+    if (!nodeID || !sourceHandle) return { kind: "none", reason: "blocked" };
+    return toRewireDrop(nodeID, evaluateCandidate(nodeID), card, sourceHandle);
+  }
+
+  if (top.closest(NODE_SELECTOR) || !top.closest(PANE_SELECTOR)) {
+    return { kind: "none", reason: "blocked" };
+  }
+  if (top.closest(NON_BLANK_PANE_SELECTOR)) return { kind: "none", reason: "blocked" };
+
+  const result = closestMagneticHandle({
+    root,
+    clientX,
+    clientY,
+    handleType: "source",
+    excludedNodeIDs: new Set([fromSourceID]),
+    accept: (nodeID) => evaluateCandidate(nodeID).kind === "ready",
+  });
+  if (result.kind !== "target") return { kind: "none", reason: "no-target" };
+  return toRewireDrop(
+    result.candidate.nodeID,
+    evaluateCandidate(result.candidate.nodeID),
+    result.candidate.card,
+    result.candidate.handle,
+  );
+}
+
 export function pointerClientPoint(
   event: MouseEvent | TouchEvent,
   pointer: { x: number; y: number } | null,
@@ -634,7 +893,19 @@ export function ConnectionDragCancelController({
     };
     const onPointerDown = (event: PointerEvent) => {
       suppressNextHandleClickRef.current = false;
-      if (effectiveCanvasToolMode(canvasStore.getState()) !== "select") return;
+      const state = canvasStore.getState();
+      const toolModeNow = effectiveCanvasToolMode(state);
+      if (toolModeNow !== "select") return;
+      if (
+        isShiftRewireHandleStart({
+          event,
+          root: store.getState().domNode,
+          toolMode: toolModeNow,
+          edges: state.edges,
+        })
+      ) {
+        return;
+      }
       if (marksHandleStart(event.target)) pendingHandleStartRef.current = true;
     };
     const onClick = (event: MouseEvent) => {

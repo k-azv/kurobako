@@ -371,6 +371,54 @@ describe("canvas connection visibility pure projection", () => {
     expect(projected[1]).toBe(normal);
   });
 
+  test("dimmedEdgeIDs decorates normal and active-drag feedback edges without unhiding hidden edges or breaking fast-path stability", () => {
+    const outgoing = makeEdge({ id: "a->b", source: "a", target: "b" });
+    const kept = makeEdge({ id: "a->c", source: "a", target: "c" });
+    const hidden = makeEdge({ id: "x->y", source: "x", target: "y" });
+    const edges = [outgoing, kept, hidden];
+
+    expect(
+      projectCanvasEdges(edges, {
+        mode: "all",
+        focusedNodeIDs: new Set(),
+        dimmedEdgeIDs: new Set(),
+      }),
+    ).toBe(edges);
+
+    const dimmedAll = projectCanvasEdges(edges, {
+      mode: "all",
+      focusedNodeIDs: new Set(),
+      dimmedEdgeIDs: new Set(["a->b"]),
+    });
+    expect(classesOf(dimmedAll[0]!)).toEqual(["is-rewire-source-dimmed"]);
+    expect(dimmedAll[1]).toBe(kept);
+    expect(dimmedAll[2]).toBe(hidden);
+
+    const repeated = projectCanvasEdges(edges, {
+      mode: "all",
+      focusedNodeIDs: new Set(),
+      dimmedEdgeIDs: new Set(["a->b"]),
+      previousProjectedEdges: dimmedAll,
+    });
+    expect(repeated).toBe(dimmedAll);
+
+    const dimmedHidden = projectCanvasEdges(edges, {
+      mode: "hidden",
+      focusedNodeIDs: new Set(),
+      activeDrag: new Set(["a"]),
+      dimmedEdgeIDs: new Set(["a->b", "x->y"]),
+    });
+    expect(dimmedHidden[0]).toMatchObject({ hidden: false, selectable: false, focusable: false });
+    expect(classesOf(dimmedHidden[0]!)).toEqual([
+      "is-connection-feedback",
+      "is-rewire-source-dimmed",
+    ]);
+    expect(dimmedHidden[1]).toMatchObject({ hidden: false, selectable: false, focusable: false });
+    expect(classesOf(dimmedHidden[1]!)).toEqual(["is-connection-feedback"]);
+    expect(dimmedHidden[2]).toMatchObject({ hidden: true, selectable: false, focusable: false });
+    expect(classesOf(dimmedHidden[2]!)).toEqual([]);
+  });
+
   test("filterInteractiveEdgeChanges blocks selection on non-normal edges and allows deselection or other changes", () => {
     const visible = makeEdge({ id: "a->b", source: "a", target: "b" });
     const hidden = makeEdge({ id: "c->d", source: "c", target: "d" });

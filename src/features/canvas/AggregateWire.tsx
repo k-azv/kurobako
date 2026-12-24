@@ -8,14 +8,7 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import {
-  Position,
-  getBezierPath,
-  useReactFlow,
-  useStoreApi,
-  useViewport,
-  type Edge,
-} from "@xyflow/react";
+import { Position, getBezierPath, useStoreApi, useViewport, type Edge } from "@xyflow/react";
 import { Link } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { orderAggregateSourceIDs, type AggregateSource } from "./aggregateSources";
@@ -23,7 +16,9 @@ import type { CanvasToolMode } from "./canvasToolMode";
 import {
   clearConnectionHighlight,
   exceedsWireCreateDragThreshold,
+  handleClientCenter,
   resolveAggregateDrop,
+  useEdgeAutoPan,
   type AggregateDrop,
 } from "./CanvasConnection";
 import { CanvasConnectionVisibilityContext } from "./contexts";
@@ -50,8 +45,6 @@ interface AggregateWireProps {
 
 const PORT_SIZE_PX = 22;
 const PORT_GAP_PX = 12;
-const AUTO_PAN_EDGE_PX = 56;
-const AUTO_PAN_MAX_STEP_PX = 14;
 
 interface WireDragState {
   pointerID: number;
@@ -63,10 +56,6 @@ interface WireDragState {
 interface ActiveWireDrag {
   readonly memberIDs: readonly string[];
   readonly pointer: { readonly x: number; readonly y: number };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 function aggregateSource(node: CanvasFlowNode): AggregateSource {
@@ -90,17 +79,11 @@ function aggregatePortOffset(
   };
 }
 
-function handleCenter(handle: HTMLElement): { clientX: number; clientY: number } {
-  const rect = handle.getBoundingClientRect();
-  return { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
-}
-
 export function AggregateWire(props: AggregateWireProps): ReactElement | null {
   const { messages } = useLocale();
   const { beginDrag, endDrag } = useContext(CanvasConnectionVisibilityContext);
   const viewport = useViewport();
   const store = useStoreApi();
-  const flow = useReactFlow<CanvasFlowNode>();
   const [activeDrag, setActiveDrag] = useState<ActiveWireDrag | null>(null);
   const drag = useRef<WireDragState | null>(null);
   const dragTokenRef = useRef<number | null>(null);
@@ -172,11 +155,12 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
           latest.current.members.map(aggregateSource),
           state.memberIDs,
         );
+        const [vpX, vpY, zoom] = store.getState().transform;
         const opened =
           ordered.length > 0 &&
           latest.current.onOpenWireCreate({
             sourceNodeIDs: ordered,
-            originOffset: aggregatePortOffset(latest.current.rect, flow.getViewport()),
+            originOffset: aggregatePortOffset(latest.current.rect, { x: vpX, y: vpY, zoom }),
             root,
             dropClient,
             dragToken: token,
@@ -215,7 +199,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
       window.removeEventListener("lostpointercapture", cancel, true);
       window.removeEventListener("blur", blur);
     };
-  }, [cleanup, dragging, flow, store]);
+  }, [cleanup, dragging, store]);
 
   useEffect(() => {
     if (!dragging) return;
@@ -245,46 +229,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
     [endDrag],
   );
 
-  useEffect(() => {
-    if (!dragging) return;
-    const root = store.getState().domNode;
-    if (!root) return;
-    let frame = 0;
-    const tick = (): void => {
-      const state = drag.current;
-      if (!state) return;
-      const rect = root.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) {
-        frame = requestAnimationFrame(tick);
-        return;
-      }
-      const pointerX = state.pointer.x;
-      const pointerY = state.pointer.y;
-      let deltaX = 0;
-      let deltaY = 0;
-      if (pointerX < rect.left + AUTO_PAN_EDGE_PX) {
-        deltaX = pointerX - (rect.left + AUTO_PAN_EDGE_PX);
-      } else if (pointerX > rect.right - AUTO_PAN_EDGE_PX) {
-        deltaX = pointerX - (rect.right - AUTO_PAN_EDGE_PX);
-      }
-      if (pointerY < rect.top + AUTO_PAN_EDGE_PX) {
-        deltaY = pointerY - (rect.top + AUTO_PAN_EDGE_PX);
-      } else if (pointerY > rect.bottom - AUTO_PAN_EDGE_PX) {
-        deltaY = pointerY - (rect.bottom - AUTO_PAN_EDGE_PX);
-      }
-      if (deltaX !== 0 || deltaY !== 0) {
-        const current = flow.getViewport();
-        flow.setViewport({
-          x: current.x - clamp(deltaX / AUTO_PAN_EDGE_PX, -1, 1) * AUTO_PAN_MAX_STEP_PX,
-          y: current.y - clamp(deltaY / AUTO_PAN_EDGE_PX, -1, 1) * AUTO_PAN_MAX_STEP_PX,
-          zoom: current.zoom,
-        });
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [dragging, flow, store]);
+  useEdgeAutoPan(dragging, () => drag.current?.pointer ?? null);
 
   const root = store.getState().domNode;
   const rootRect = root?.getBoundingClientRect() ?? null;
@@ -325,7 +270,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
   let wirePath: string | null = null;
   let pillStyle: { left: number; top: number } | null = null;
   if (dragPoint && rootRect) {
-    const target = snap ? handleCenter(snap.handle) : dragPoint;
+    const target = snap ? handleClientCenter(snap.handle) : dragPoint;
     const [path] = getBezierPath({
       sourceX: portLeft,
       sourceY: portTop,
