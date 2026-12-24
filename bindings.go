@@ -176,6 +176,13 @@ func (api projectsAPI) CreateCanvasNodeWithText(ctx context.Context, projectID, 
 	return wireValue(api.service.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY))
 }
 
+func (api projectsAPI) CreateCanvasNodeWithReferences(ctx context.Context, projectID, kind string, positionX, positionY float64, sourceNodeIDs []string) (project.CreateCanvasNodeWithReferencesResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.CreateCanvasNodeWithReferences(ctx, projectID, kind, positionX, positionY, sourceNodeIDs))
+	}
+	return wireValue(api.service.CreateCanvasNodeWithReferences(ctx, projectID, kind, positionX, positionY, sourceNodeIDs))
+}
+
 // 画布选区删除与恢复
 
 func (api projectsAPI) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) error {

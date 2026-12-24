@@ -378,6 +378,11 @@ export interface CreateCanvasNodeFromVersionResult {
   skipped_unwired_text_names: string[];
 }
 
+export interface CreateCanvasNodeWithReferencesResult {
+  node: CanvasNode;
+  connected_source_ids: string[];
+}
+
 export interface CreateFolderInput {
   scope: string;
   project_id: string;
@@ -1493,6 +1498,9 @@ export const Projects = {
   },
   createCanvasNodeFromVersion(projectID: string, sourceNodeID: string, versionID: string, positionX: number, positionY: number): Promise<CreateCanvasNodeFromVersionResult> {
     return call("Projects.CreateCanvasNodeFromVersion", projectID, sourceNodeID, versionID, positionX, positionY);
+  },
+  createCanvasNodeWithReferences(projectID: string, kind: string, positionX: number, positionY: number, sourceNodeIDs: string[]): Promise<CreateCanvasNodeWithReferencesResult> {
+    return call("Projects.CreateCanvasNodeWithReferences", projectID, kind, positionX, positionY, sourceNodeIDs);
   },
   createCanvasNodeWithText(projectID: string, textBody: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeWithText", projectID, textBody, positionX, positionY);
