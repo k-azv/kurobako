@@ -454,8 +454,26 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       },
       onNodesChange: (changes: NodeChange<CanvasFlowNode>[]) => {
         // 拖拽帧仅写 canvasStore 局部瞬态位置，保持零 IPC 与 ReactFlow dragging 图层隔离
-        const promoted = activePromotedZIndices(inputRef.current.dragSessions.current);
+        const current = inputRef.current;
+        const promoted = activePromotedZIndices(current.dragSessions.current);
         canvasStore.getState().applyFlowNodeChanges(changes, promoted);
+        const hasDraggingPosition = changes.some(
+          (change) => change.type === "position" && change.dragging && change.position,
+        );
+        if (hasDraggingPosition) {
+          const activeNodeIDs = new Set<string>();
+          for (const [sessionKey, session] of current.dragSessions.current) {
+            if (sessionKey.startsWith("group:")) continue;
+            for (const id of session.promoted.keys()) activeNodeIDs.add(id);
+          }
+          const draggedIDs =
+            activeNodeIDs.size > 0
+              ? Array.from(activeNodeIDs)
+              : changes.flatMap((change) =>
+                  change.type === "position" && change.dragging ? [change.id] : [],
+                );
+          current.canvasGroups.updateDropTargetPreview(draggedIDs);
+        }
       },
       onEdgesChange: (changes: EdgeChange[]) => {
         const current = inputRef.current;
@@ -587,7 +605,10 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
             value.zIndex ??
             0,
         }));
-        if (!positions.length) return;
+        if (!positions.length) {
+          canvasStore.getState().setDropTargetGroupID(null);
+          return;
+        }
         void current.commitDraggedNodes(positions).catch(() => {});
       },
     }),
@@ -690,6 +711,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         dragSessions={input.dragSessions}
         promoteDraggedNodes={input.promoteDraggedNodes}
         commitMovedPositions={input.commitDraggedNodes}
+        onUpdateDropPreview={input.canvasGroups.updateDropTargetPreview}
         setDragging={input.setDragging}
         setConfigurationAnchorPending={input.setConfigurationAnchorPending}
         scheduleAnchor={input.scheduleAnchor}
@@ -1042,6 +1064,9 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       }}
                       onGroupNodes={(nodeIDs) => {
                         void context.canvasGroups.createGroup(nodeIDs);
+                      }}
+                      onRemoveFromGroup={(nodeIDs) => {
+                        void context.canvasGroups.removeNodesFromGroup(nodeIDs);
                       }}
                       onUngroup={(groupID) => {
                         void context.canvasGroups.ungroup(groupID);

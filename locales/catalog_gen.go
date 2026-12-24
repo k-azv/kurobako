@@ -22184,6 +22184,22 @@ func (msgs Messages) ErrInvalidCanvasGroupColor() string {
 	return Catalog.Format(msgs.locale, "errInvalidCanvasGroupColor", nil)
 }
 
+// ErrCanvasNodeAlreadyGrouped says "Only ungrouped nodes can be added to a group"
+// in the language the app shows.
+//
+// Error when attempting to drag-adopt a node that already belongs to a
+// canvas group.
+func ErrCanvasNodeAlreadyGrouped() string { return In(i18n.Locale()).ErrCanvasNodeAlreadyGrouped() }
+
+// ErrCanvasNodeAlreadyGrouped says "Only ungrouped nodes can be added to a group"
+// in the language of msgs.
+//
+// Error when attempting to drag-adopt a node that already belongs to a
+// canvas group.
+func (msgs Messages) ErrCanvasNodeAlreadyGrouped() string {
+	return Catalog.Format(msgs.locale, "errCanvasNodeAlreadyGrouped", nil)
+}
+
 // UndoKindCreateGroup says "Group nodes"
 // in the language the app shows.
 //
@@ -22212,6 +22228,22 @@ func UndoKindUngroup() string { return In(i18n.Locale()).UndoKindUngroup() }
 // member nodes.
 func (msgs Messages) UndoKindUngroup() string {
 	return Catalog.Format(msgs.locale, "undoKindUngroup", nil)
+}
+
+// UndoKindUpdateGroupMembers says "Update group members"
+// in the language the app shows.
+//
+// Undo action label for adding free nodes to a group or removing nodes from
+// a group.
+func UndoKindUpdateGroupMembers() string { return In(i18n.Locale()).UndoKindUpdateGroupMembers() }
+
+// UndoKindUpdateGroupMembers says "Update group members"
+// in the language of msgs.
+//
+// Undo action label for adding free nodes to a group or removing nodes from
+// a group.
+func (msgs Messages) UndoKindUpdateGroupMembers() string {
+	return Catalog.Format(msgs.locale, "undoKindUpdateGroupMembers", nil)
 }
 
 // UndoKindRenameGroup says "Rename group"
@@ -22368,6 +22400,22 @@ func CanvasMenuUngroup() string { return In(i18n.Locale()).CanvasMenuUngroup() }
 // Context menu label to dissolve a canvas group while keeping its nodes.
 func (msgs Messages) CanvasMenuUngroup() string {
 	return Catalog.Format(msgs.locale, "canvasMenuUngroup", nil)
+}
+
+// CanvasMenuRemoveFromGroup says "Remove from group"
+// in the language the app shows.
+//
+// Context menu label to detach selected member nodes from their canvas
+// group without moving them.
+func CanvasMenuRemoveFromGroup() string { return In(i18n.Locale()).CanvasMenuRemoveFromGroup() }
+
+// CanvasMenuRemoveFromGroup says "Remove from group"
+// in the language of msgs.
+//
+// Context menu label to detach selected member nodes from their canvas
+// group without moving them.
+func (msgs Messages) CanvasMenuRemoveFromGroup() string {
+	return Catalog.Format(msgs.locale, "canvasMenuRemoveFromGroup", nil)
 }
 
 // CanvasMenuGroupColor says "Color"

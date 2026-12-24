@@ -300,3 +300,74 @@ func (service *Service) MoveCanvasGroup(
 	})
 	return runErr
 }
+
+func (service *Service) AddNodesToGroup(
+	ctx context.Context,
+	projectID, groupID string,
+	positions []project.Position,
+) (project.ApplyCanvasGroupMembershipResult, error) {
+	var (
+		result project.ApplyCanvasGroupMembershipResult
+		runErr error
+	)
+	service.runProjectUndoable(projectID, func(stack *projectStack, epoch uint64) bool {
+		result, runErr = service.projects.AddNodesToGroup(ctx, projectID, groupID, positions)
+		if runErr != nil || !result.Changed {
+			return false
+		}
+		onlyIfCurrent := make(map[string]string, len(result.AppliedChanges))
+		for _, change := range result.AppliedChanges {
+			onlyIfCurrent[change.NodeID] = change.GroupID
+		}
+		_, pushed := service.pushOnStack(projectID, stack, epoch, groupMembershipCommand{
+			opKind:    KindUpdateGroupMembers,
+			projectID: projectID,
+			request: project.ApplyCanvasGroupMembershipRequest{
+				Changes:            result.PreviousChanges,
+				OnlyIfCurrentGroup: onlyIfCurrent,
+			},
+			pickFirstAppliedGroup: true,
+		})
+		return pushed
+	})
+	if runErr != nil {
+		return project.ApplyCanvasGroupMembershipResult{}, runErr
+	}
+	return result, nil
+}
+
+func (service *Service) RemoveNodesFromGroup(
+	ctx context.Context,
+	projectID string,
+	nodeIDs []string,
+) (project.ApplyCanvasGroupMembershipResult, error) {
+	var (
+		result project.ApplyCanvasGroupMembershipResult
+		runErr error
+	)
+	service.runProjectUndoable(projectID, func(stack *projectStack, epoch uint64) bool {
+		result, runErr = service.projects.RemoveNodesFromGroup(ctx, projectID, nodeIDs)
+		if runErr != nil || !result.Changed {
+			return false
+		}
+		onlyIfCurrent := make(map[string]string, len(result.AppliedChanges))
+		for _, change := range result.AppliedChanges {
+			onlyIfCurrent[change.NodeID] = change.GroupID
+		}
+		_, pushed := service.pushOnStack(projectID, stack, epoch, groupMembershipCommand{
+			opKind:    KindUpdateGroupMembers,
+			projectID: projectID,
+			request: project.ApplyCanvasGroupMembershipRequest{
+				EnsureGroups:       result.AffectedGroups,
+				Changes:            result.PreviousChanges,
+				OnlyIfCurrentGroup: onlyIfCurrent,
+			},
+			pickFirstAppliedGroup: true,
+		})
+		return pushed
+	})
+	if runErr != nil {
+		return project.ApplyCanvasGroupMembershipResult{}, runErr
+	}
+	return result, nil
+}

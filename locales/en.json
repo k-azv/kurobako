@@ -7346,6 +7346,10 @@
   "@errInvalidCanvasGroupColor": {
     "description": "Error when specifying an unsupported semantic color key for a canvas group."
   },
+  "errCanvasNodeAlreadyGrouped": "Only ungrouped nodes can be added to a group",
+  "@errCanvasNodeAlreadyGrouped": {
+    "description": "Error when attempting to drag-adopt a node that already belongs to a canvas group."
+  },
   "undoKindCreateGroup": "Group nodes",
   "@undoKindCreateGroup": {
     "description": "Undo action label for creating a canvas group."
@@ -7353,6 +7357,10 @@
   "undoKindUngroup": "Ungroup",
   "@undoKindUngroup": {
     "description": "Undo action label for dissolving a canvas group while preserving its member nodes."
+  },
+  "undoKindUpdateGroupMembers": "Update group members",
+  "@undoKindUpdateGroupMembers": {
+    "description": "Undo action label for adding free nodes to a group or removing nodes from a group."
   },
   "undoKindRenameGroup": "Rename group",
   "@undoKindRenameGroup": {
@@ -7397,6 +7405,10 @@
   "canvasMenuUngroup": "Ungroup",
   "@canvasMenuUngroup": {
     "description": "Context menu label to dissolve a canvas group while keeping its nodes."
+  },
+  "canvasMenuRemoveFromGroup": "Remove from group",
+  "@canvasMenuRemoveFromGroup": {
+    "description": "Context menu label to detach selected member nodes from their canvas group without moving them."
   },
   "canvasMenuGroupColor": "Color",
   "@canvasMenuGroupColor": {

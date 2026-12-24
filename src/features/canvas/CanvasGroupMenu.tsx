@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Folder, Pencil } from "@/components/ui/icons";
+import { Folder, FolderOpen, Pencil } from "@/components/ui/icons";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { activeMessages } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -99,25 +99,42 @@ export function renderGroupContextMenuItems({
 interface GroupMembershipMenuItemOptions {
   ungroupTestID: string;
   groupTestID: string;
+  removeTestID: string;
   fullGroupID?: string | null;
+  hasGroupedMember?: boolean;
   nodeIDs: string[];
   runAction: (handoffFocus: boolean, action: () => void) => void;
   onUngroup?: (groupID: string) => void;
   onGroupNodes?: (nodeIDs: string[]) => void;
+  onRemoveFromGroup?: (nodeIDs: string[]) => void;
 }
 
 export function renderGroupMembershipMenuItem({
   ungroupTestID,
   groupTestID,
+  removeTestID,
   fullGroupID,
+  hasGroupedMember = false,
   nodeIDs,
   runAction,
   onUngroup,
   onGroupNodes,
+  onRemoveFromGroup,
 }: GroupMembershipMenuItemOptions): ReactElement | null {
   const messages = activeMessages();
+  const removeItem =
+    hasGroupedMember && onRemoveFromGroup ? (
+      <MenuItem
+        testID={removeTestID}
+        icon={<FolderOpen size={15} />}
+        onClick={() => runAction(false, () => onRemoveFromGroup(nodeIDs))}
+      >
+        {messages.canvasMenuRemoveFromGroup()}
+      </MenuItem>
+    ) : null;
+  let primaryItem: ReactElement | null = null;
   if (fullGroupID && onUngroup) {
-    return (
+    primaryItem = (
       <MenuItem
         testID={ungroupTestID}
         icon={<Folder size={15} />}
@@ -126,9 +143,8 @@ export function renderGroupMembershipMenuItem({
         {messages.canvasMenuUngroup()}
       </MenuItem>
     );
-  }
-  if (nodeIDs.length > 0 && onGroupNodes) {
-    return (
+  } else if (nodeIDs.length > 0 && onGroupNodes) {
+    primaryItem = (
       <MenuItem
         testID={groupTestID}
         icon={<Folder size={15} />}
@@ -138,5 +154,11 @@ export function renderGroupMembershipMenuItem({
       </MenuItem>
     );
   }
-  return null;
+  if (!removeItem && !primaryItem) return null;
+  return (
+    <>
+      {removeItem}
+      {primaryItem}
+    </>
+  );
 }

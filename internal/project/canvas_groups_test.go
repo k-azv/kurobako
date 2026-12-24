@@ -3,6 +3,7 @@ package project_test
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"sync"
 	"testing"
@@ -474,5 +475,141 @@ func TestApplyCanvasGroupMembershipRespectsOnlyIfCurrentGroup(t *testing.T) {
 	}
 	if byNode[n1.Node.ID] != g1.Group.ID || byNode[n2.Node.ID] != g2.Group.ID {
 		t.Fatalf("node groups = %+v, want n1=%s n2=%s", byNode, g1.Group.ID, g2.Group.ID)
+	}
+}
+
+func TestAddAndRemoveNodesFromGroup(t *testing.T) {
+	t.Parallel()
+	f := newProjectFixture(t)
+	proj, err := f.projects.CreateProject(f.ctx, "拖入吸纳与移出")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.projects.CreateProject(f.ctx, "其他项目")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 100, 100)
+	freeA, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 600, 100)
+	freeB, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "audio", 600, 300)
+	otherNode, _ := f.projects.CreateCanvasNode(f.ctx, other.ID, "text", 0, 0)
+
+	g1, err := f.projects.CreateCanvasGroup(f.ctx, proj.ID, []string{member.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chg := testkit.NewChangeRecorder(t, f.changes)
+
+	// Rejects missing group, non-free node, cross-project node, and non-finite coordinates.
+	if _, err := f.projects.AddNodesToGroup(f.ctx, proj.ID, "missing-group", []project.Position{
+		{ID: freeA.Node.ID, X: 352, Y: 100, ZIndex: 5},
+	}); !errors.Is(err, project.ErrCanvasGroupNotFound) {
+		t.Fatalf("missing group err = %v, want ErrCanvasGroupNotFound", err)
+	}
+	if _, err := f.projects.AddNodesToGroup(f.ctx, proj.ID, g1.Group.ID, []project.Position{
+		{ID: member.Node.ID, X: 352, Y: 100, ZIndex: 5},
+	}); err == nil {
+		t.Fatal("expected rejection for already-grouped node")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "canvas_node_already_grouped" {
+		t.Fatalf("already-grouped err = %v, want canvas_node_already_grouped", err)
+	}
+	if _, err := f.projects.AddNodesToGroup(f.ctx, proj.ID, g1.Group.ID, []project.Position{
+		{ID: otherNode.Node.ID, X: 352, Y: 100, ZIndex: 5},
+	}); err == nil {
+		t.Fatal("expected rejection for node from another project")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "node_not_on_canvas" {
+		t.Fatalf("cross-project node err = %v, want node_not_on_canvas", err)
+	}
+	if _, err := f.projects.AddNodesToGroup(f.ctx, proj.ID, g1.Group.ID, []project.Position{
+		{ID: freeA.Node.ID, X: math.NaN(), Y: 100, ZIndex: 5},
+	}); err == nil {
+		t.Fatal("expected rejection for NaN position")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "invalid_canvas_position" {
+		t.Fatalf("NaN position err = %v, want invalid_canvas_position", err)
+	}
+	if len(chg.Snapshot()) != 0 {
+		t.Fatalf("failed AddNodesToGroup emitted events: %+v", chg.Snapshot())
+	}
+
+	// Atomically adopts multiple free nodes with updated positions and captures pre-write state.
+	adopted, err := f.projects.AddNodesToGroup(f.ctx, proj.ID, g1.Group.ID, []project.Position{
+		{ID: freeA.Node.ID, X: 352, Y: 100, ZIndex: 10},
+		{ID: freeB.Node.ID, X: 352, Y: 254, ZIndex: 11},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !adopted.Changed || adopted.TargetGroupID != g1.Group.ID || len(adopted.AppliedChanges) != 2 || len(adopted.PreviousChanges) != 2 {
+		t.Fatalf("adopted = %+v", adopted)
+	}
+	if prev := adopted.PreviousChanges[0]; prev.NodeID != freeA.Node.ID || prev.GroupID != "" || !prev.HasPos || prev.X != 600 || prev.Y != 100 || prev.ZIndex != freeA.ZIndex {
+		t.Fatalf("previous[0] = %+v", prev)
+	}
+	if !slices.ContainsFunc(chg.Snapshot(), func(event platform.Change) bool {
+		return event.Resource == platform.ProjectResource && event.ID == proj.ID && event.Kind == "canvas-updated"
+	}) {
+		t.Fatalf("expected canvas-updated event on AddNodesToGroup, got %+v", chg.Snapshot())
+	}
+
+	canvas, err := f.projects.GetCanvas(f.ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range canvas.Nodes {
+		switch entry.Node.ID {
+		case member.Node.ID:
+			if entry.GroupID != g1.Group.ID || entry.X != 100 || entry.Y != 100 {
+				t.Fatalf("existing member was disturbed: %+v", entry)
+			}
+		case freeA.Node.ID:
+			if entry.GroupID != g1.Group.ID || entry.X != 352 || entry.Y != 100 || entry.ZIndex != 10 {
+				t.Fatalf("freeA after adopt = %+v", entry)
+			}
+		case freeB.Node.ID:
+			if entry.GroupID != g1.Group.ID || entry.X != 352 || entry.Y != 254 || entry.ZIndex != 11 {
+				t.Fatalf("freeB after adopt = %+v", entry)
+			}
+		}
+	}
+
+	// Remove subset from group keeps g1 alive AND freezes full g1 metadata in AffectedGroups.
+	chg.Reset()
+	removedSubset, err := f.projects.RemoveNodesFromGroup(f.ctx, proj.ID, []string{freeA.Node.ID, otherNode.Node.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !removedSubset.Changed || len(removedSubset.AppliedChanges) != 1 || len(removedSubset.DeletedGroupIDs) != 0 {
+		t.Fatalf("removedSubset = %+v", removedSubset)
+	}
+	if len(removedSubset.AffectedGroups) != 1 || removedSubset.AffectedGroups[0].ID != g1.Group.ID {
+		t.Fatalf("removedSubset.AffectedGroups = %+v, want [%s]", removedSubset.AffectedGroups, g1.Group.ID)
+	}
+	if removedSubset.PreviousChanges[0].HasPos {
+		t.Fatalf("RemoveNodesFromGroup should not lock coordinates: %+v", removedSubset.PreviousChanges[0])
+	}
+
+	// Removing already-free node is a zero-write, zero-event no-op.
+	chg.Reset()
+	noop, err := f.projects.RemoveNodesFromGroup(f.ctx, proj.ID, []string{freeA.Node.ID})
+	if err != nil || noop.Changed || len(chg.Snapshot()) != 0 {
+		t.Fatalf("noop remove = %+v, events=%+v, err=%v", noop, chg.Snapshot(), err)
+	}
+
+	// Removing remaining members auto-dissolves g1 and returns dissolved snapshot.
+	removedRest, err := f.projects.RemoveNodesFromGroup(f.ctx, proj.ID, []string{member.Node.ID, freeB.Node.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !removedRest.Changed || !slices.Contains(removedRest.DeletedGroupIDs, g1.Group.ID) || len(removedRest.AffectedGroups) != 1 {
+		t.Fatalf("removedRest = %+v", removedRest)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	if len(canvas.Groups) != 0 {
+		t.Fatalf("expected g1 auto-dissolved, got %+v", canvas.Groups)
+	}
+	for _, entry := range canvas.Nodes {
+		if entry.GroupID != "" {
+			t.Fatalf("expected free node after eject, got %+v", entry)
+		}
 	}
 }

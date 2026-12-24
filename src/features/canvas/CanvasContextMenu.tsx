@@ -45,6 +45,7 @@ import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { resolveCanvasGroupColor, type CanvasGroupColorKey } from "./canvasGroupColors";
 import { renderGroupContextMenuItems, renderGroupMembershipMenuItem } from "./CanvasGroupMenu";
 import {
+  hasGroupedNode,
   memberIDsForGroup,
   selectionMatchesFullGroup,
   type CanvasGroupProjection,
@@ -130,6 +131,7 @@ export type CanvasMenu =
       selectedIDs: string[];
       taskLocked: boolean;
       fullGroupID?: string | null;
+      hasGroupedMember?: boolean;
     })
   | (CanvasMenuBase & {
       kind: "edge";
@@ -144,6 +146,7 @@ export type CanvasMenu =
       taskLocked: boolean;
       canExport: boolean;
       fullGroupID?: string | null;
+      hasGroupedMember?: boolean;
     })
   | (CanvasMenuBase & {
       kind: "group";
@@ -283,6 +286,21 @@ export interface CreateNodeMenuHandlerProps {
   selectionMenu: CreateSelectionMenuHandlerProps["selectionMenu"];
 }
 
+function groupMembershipState(nodeIDs: readonly string[]): {
+  fullGroupID: string | null;
+  hasGroupedMember: boolean;
+} {
+  const storeState = canvasStore.getState();
+  return {
+    fullGroupID: selectionMatchesFullGroup(
+      nodeIDs,
+      storeState.records,
+      storeState.activeLayoutOverlays,
+    ),
+    hasGroupedMember: hasGroupedNode(nodeIDs, storeState.records, storeState.activeLayoutOverlays),
+  };
+}
+
 export function createNodeMenuHandler({
   nodesRef,
   replaceNodes,
@@ -321,7 +339,6 @@ export function createNodeMenuHandler({
         })),
       );
     }
-    const storeState = canvasStore.getState();
     setMenu({
       kind: "node",
       anchor: menuPointAnchor(event.clientX, event.clientY),
@@ -330,11 +347,7 @@ export function createNodeMenuHandler({
       nodeID: node.id,
       selectedIDs: [node.id],
       taskLocked: Boolean(node.data.taskLocked),
-      fullGroupID: selectionMatchesFullGroup(
-        [node.id],
-        storeState.records,
-        storeState.activeLayoutOverlays,
-      ),
+      ...groupMembershipState([node.id]),
     });
   };
 }
@@ -462,7 +475,6 @@ export function createCanvasKeyboardMenu({
     returnFocus: Element | null,
   ): CanvasMenu => {
     const targets = collectSelectionMenuTargets(selectedNodes, edges, isEdgeInteractive);
-    const storeState = canvasStore.getState();
     return {
       kind: "selection",
       anchor,
@@ -472,11 +484,7 @@ export function createCanvasKeyboardMenu({
       edges: targets.edges,
       taskLocked: hasTaskLockedNode(targets.nodeIDs, taskViewRef.current.lockedNodeIDs),
       canExport: selectionHasExportableNode(targets.nodeIDs, nodesRef.current, getTextBody),
-      fullGroupID: selectionMatchesFullGroup(
-        targets.nodeIDs,
-        storeState.records,
-        storeState.activeLayoutOverlays,
-      ),
+      ...groupMembershipState(targets.nodeIDs),
     };
   };
 
@@ -571,7 +579,6 @@ export function createCanvasKeyboardMenu({
         );
         return true;
       }
-      const storeState = canvasStore.getState();
       setMenu({
         kind: "node",
         anchor: menuRectAnchor(nodeTarget.getBoundingClientRect()),
@@ -580,11 +587,7 @@ export function createCanvasKeyboardMenu({
         nodeID,
         selectedIDs: [nodeID],
         taskLocked: Boolean(node.data.taskLocked),
-        fullGroupID: selectionMatchesFullGroup(
-          [nodeID],
-          storeState.records,
-          storeState.activeLayoutOverlays,
-        ),
+        ...groupMembershipState([nodeID]),
       });
       return true;
     }
@@ -620,7 +623,6 @@ export function createCanvasKeyboardMenu({
     }
     if (selectedNodes.length) {
       const node = selectedNodes[0]!;
-      const storeState = canvasStore.getState();
       const selectedIDs = selectedNodes.map((value) => value.id);
       setMenu({
         kind: "node",
@@ -630,11 +632,7 @@ export function createCanvasKeyboardMenu({
         nodeID: node.id,
         selectedIDs,
         taskLocked: Boolean(node.data.taskLocked),
-        fullGroupID: selectionMatchesFullGroup(
-          selectedIDs,
-          storeState.records,
-          storeState.activeLayoutOverlays,
-        ),
+        ...groupMembershipState(selectedIDs),
       });
       return true;
     }
@@ -703,6 +701,7 @@ export interface CanvasContextMenuProps {
   onExportSelection: (nodeIDs: string[]) => void;
   onDisconnect: (source: string, target: string) => void;
   onGroupNodes?: (nodeIDs: string[]) => void;
+  onRemoveFromGroup?: (nodeIDs: string[]) => void;
   onUngroup?: (groupID: string) => void;
   onRenameGroup?: (groupID: string) => void;
   onUpdateGroupColor?: (groupID: string, color: CanvasGroupColorKey) => void;
@@ -733,6 +732,7 @@ export function CanvasContextMenu({
   onExportSelection,
   onDisconnect,
   onGroupNodes,
+  onRemoveFromGroup,
   onUngroup,
   onRenameGroup,
   onUpdateGroupColor,
@@ -825,11 +825,14 @@ export function CanvasContextMenu({
         {renderGroupMembershipMenuItem({
           ungroupTestID: "selection-context-ungroup",
           groupTestID: "selection-context-group",
+          removeTestID: "selection-context-remove-from-group",
           fullGroupID: menu.fullGroupID,
+          hasGroupedMember: menu.hasGroupedMember,
           nodeIDs: menu.nodeIDs,
           runAction,
           onUngroup,
           onGroupNodes,
+          onRemoveFromGroup,
         })}
         <MenuSeparator />
         <MenuItem
@@ -879,11 +882,14 @@ export function CanvasContextMenu({
       {renderGroupMembershipMenuItem({
         ungroupTestID: "node-context-ungroup",
         groupTestID: "node-context-group",
+        removeTestID: "node-context-remove-from-group",
         fullGroupID: menu.fullGroupID,
+        hasGroupedMember: menu.hasGroupedMember,
         nodeIDs: menu.selectedIDs,
         runAction,
         onUngroup,
         onGroupNodes,
+        onRemoveFromGroup,
       })}
       <MenuSeparator />
       <MenuItem

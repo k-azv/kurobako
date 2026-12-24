@@ -34,6 +34,7 @@ const (
 	KindPasteNodes              = "paste_nodes"
 	KindCreateGroup             = "create_group"
 	KindUngroup                 = "ungroup"
+	KindUpdateGroupMembers      = "update_group_members"
 	KindRenameGroup             = "rename_group"
 	KindRecolorGroup            = "recolor_group"
 )

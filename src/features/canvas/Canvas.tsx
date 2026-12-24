@@ -15,7 +15,7 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import { api, type CanvasNode, type NodeLayout, type Position } from "@/api/client";
+import { api, type CanvasNode, type NodeLayout } from "@/api/client";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
@@ -425,6 +425,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           syncHandleRef.current?.applySavedLayouts(layouts);
         },
         onReloadCanvas: async () => (await syncHandleRef.current?.reload()) ?? false,
+        onAdoptNodesToGroup: async (groupID, positions) => {
+          await api.projects.addNodesToGroup(projectID, groupID, positions);
+        },
         onError: setPositionError,
       }),
     [projectID, queue],
@@ -878,9 +881,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const canvasGroups = useCanvasGroups({
     projectID,
     canvas,
+    flow,
     groups: storeGroups,
     nextZIndex,
     layoutSaver,
+    isGestureActive: isCanvasGestureActive,
     flushPendingLayouts: flushPendingCanvasLayouts,
     reloadCanvas,
     run,
@@ -888,11 +893,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setExpandedVersionNodeID,
   });
   getActiveGroupZOverrideRef.current = canvasGroups.getActiveGroupZOverride;
-
-  const commitDraggedNodes = useCallback(
-    (positions: Position[]) => layoutSaver.commitMovedPositions(positions),
-    [layoutSaver],
-  );
 
   const interactions = useCanvasInteractions({
     nodesRef,
@@ -1202,7 +1202,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               dragSessions={dragSessions}
               setDragging={setDragging}
               commitMovedPositions={layoutSaver.commitMovedPositions}
-              commitDraggedNodes={commitDraggedNodes}
+              commitDraggedNodes={canvasGroups.commitDraggedNodes}
               canvasGroups={canvasGroups}
               retryFailedPositions={layoutSaver.retryFailedLayouts}
               detachedPromptError={detachedPromptFailures[0]?.error ?? ""}

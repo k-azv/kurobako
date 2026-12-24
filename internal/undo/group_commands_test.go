@@ -1,6 +1,7 @@
 package undo_test
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -228,5 +229,169 @@ func TestDeleteGroupedSelectionUndoReturnsTargetGroupID(t *testing.T) {
 	res, err := f.undo.Undo(f.ctx, proj.ID)
 	if err != nil || !res.Applied || res.Kind != undo.KindDeleteSelection || res.TargetGroupID != g1.Group.ID || res.TargetNodeID != "" || res.OpensConfig {
 		t.Fatalf("undo delete group = %+v, err=%v", res, err)
+	}
+}
+
+func TestUpdateGroupMembersUndoRedoTaskLockExemptionAndConcurrency(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "成员变更双向撤销")
+	member, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 100, 100)
+	freeA, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 640, 120)
+	freeB, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "audio", 640, 320)
+	lockNodeWithPendingTask(t, f, proj.ID, freeA.Node.ID)
+
+	g1, err := f.undo.CreateCanvasGroup(f.ctx, proj.ID, []string{member.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Adopt freeA (task-locked) and freeB into g1 at neat non-overlapping slots.
+	adopted, err := f.undo.AddNodesToGroup(f.ctx, proj.ID, g1.Group.ID, []project.Position{
+		{ID: freeA.Node.ID, X: 352, Y: 100, ZIndex: 10},
+		{ID: freeB.Node.ID, X: 352, Y: 254, ZIndex: 11},
+	})
+	if err != nil || !adopted.Changed {
+		t.Fatalf("AddNodesToGroup = %+v, err=%v", adopted, err)
+	}
+
+	// Undo adopt atomically restores original coordinates AND clears group_id in one step.
+	res, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.OpensConfig || res.TargetGroupID != "" || res.TargetNodeID != "" {
+		t.Fatalf("undo adopt = %+v, err=%v", res, err)
+	}
+	canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID)
+	for _, entry := range canvas.Nodes {
+		switch entry.Node.ID {
+		case member.Node.ID:
+			if entry.GroupID != g1.Group.ID || entry.X != 100 || entry.Y != 100 {
+				t.Fatalf("member disturbed on undo adopt: %+v", entry)
+			}
+		case freeA.Node.ID:
+			if entry.GroupID != "" || entry.X != 640 || entry.Y != 120 || entry.ZIndex != freeA.ZIndex {
+				t.Fatalf("freeA after undo adopt = %+v", entry)
+			}
+		case freeB.Node.ID:
+			if entry.GroupID != "" || entry.X != 640 || entry.Y != 320 || entry.ZIndex != freeB.ZIndex {
+				t.Fatalf("freeB after undo adopt = %+v", entry)
+			}
+		}
+	}
+
+	// Redo adopt atomically puts them back at neat slots inside g1 and returns target_group_id.
+	res, err = f.undo.Redo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.TargetGroupID != g1.Group.ID || res.OpensConfig {
+		t.Fatalf("redo adopt = %+v, err=%v", res, err)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	for _, entry := range canvas.Nodes {
+		if entry.Node.ID == freeA.Node.ID && (entry.GroupID != g1.Group.ID || entry.X != 352 || entry.Y != 100 || entry.ZIndex != 10) {
+			t.Fatalf("freeA after redo adopt = %+v", entry)
+		}
+		if entry.Node.ID == freeB.Node.ID && (entry.GroupID != g1.Group.ID || entry.X != 352 || entry.Y != 254 || entry.ZIndex != 11) {
+			t.Fatalf("freeB after redo adopt = %+v", entry)
+		}
+	}
+
+	// 2. Eject subset (freeA, task-locked); moving freeA externally afterwards must NOT be reverted on undo eject.
+	if _, err := f.undo.RemoveNodesFromGroup(f.ctx, proj.ID, []string{freeA.Node.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.projects.UpdateNodePositionsCaptured(f.ctx, proj.ID, []project.Position{
+		{ID: freeA.Node.ID, X: 900, Y: 400, ZIndex: 15},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.TargetGroupID != g1.Group.ID {
+		t.Fatalf("undo eject subset = %+v, err=%v", res, err)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	for _, entry := range canvas.Nodes {
+		if entry.Node.ID == freeA.Node.ID && (entry.GroupID != g1.Group.ID || entry.X != 900 || entry.Y != 400) {
+			t.Fatalf("undo eject should restore group_id without reverting later move: %+v", entry)
+		}
+	}
+
+	// 3. Eject ALL remaining members dissolves g1; undo resurrects g1 with original metadata; redo dissolves again.
+	if _, err := f.undo.RenameCanvasGroup(f.ctx, proj.ID, g1.Group.ID, "主镜头", "编组"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.UpdateCanvasGroupColor(f.ctx, proj.ID, g1.Group.ID, "rose"); err != nil {
+		t.Fatal(err)
+	}
+	ejectedAll, err := f.undo.RemoveNodesFromGroup(f.ctx, proj.ID, []string{member.Node.ID, freeA.Node.ID, freeB.Node.ID})
+	if err != nil || !ejectedAll.Changed || len(ejectedAll.DeletedGroupIDs) != 1 {
+		t.Fatalf("eject all = %+v, err=%v", ejectedAll, err)
+	}
+	res, err = f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.TargetGroupID != g1.Group.ID {
+		t.Fatalf("undo eject all = %+v, err=%v", res, err)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	if len(canvas.Groups) != 1 || canvas.Groups[0].ID != g1.Group.ID || canvas.Groups[0].Name != "主镜头" || canvas.Groups[0].Color != "rose" {
+		t.Fatalf("resurrected group = %+v", canvas.Groups)
+	}
+	res, err = f.undo.Redo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.TargetGroupID != "" {
+		t.Fatalf("redo eject all = %+v, err=%v", res, err)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	if len(canvas.Groups) != 0 {
+		t.Fatalf("expected group dissolved after redo eject all, got %+v", canvas.Groups)
+	}
+
+	// 4. Drifted target (node moved into a newer group externally) returns targets_unavailable_skipped and consumes entry.
+	g2, err := f.projects.CreateCanvasGroup(f.ctx, proj.ID, []string{freeA.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.RemoveNodesFromGroup(f.ctx, proj.ID, []string{freeA.Node.ID}); err != nil {
+		t.Fatal(err)
+	}
+	g3, err := f.projects.CreateCanvasGroup(f.ctx, proj.ID, []string{freeA.Node.ID}, "编组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || res.Applied || res.NoticeCode != undo.NoticeTargetsUnavailableSkipped {
+		t.Fatalf("drifted eject undo = %+v, err=%v", res, err)
+	}
+	canvas, _ = f.projects.GetCanvas(f.ctx, proj.ID)
+	for _, entry := range canvas.Nodes {
+		if entry.Node.ID == freeA.Node.ID && entry.GroupID != g3.Group.ID {
+			t.Fatalf("freeA drifted into wrong group %s (g2=%s g3=%s)", entry.GroupID, g2.Group.ID, g3.Group.ID)
+		}
+	}
+
+	// 5. Concurrent membership updates and undo/redo must stay race-free and never leave dangling group_id.
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 8 {
+				_, _ = f.undo.RemoveNodesFromGroup(f.ctx, proj.ID, []string{freeA.Node.ID})
+				_, _ = f.undo.AddNodesToGroup(f.ctx, proj.ID, g3.Group.ID, []project.Position{
+					{ID: freeA.Node.ID, X: 500, Y: 100, ZIndex: 20},
+				})
+				_, _ = f.undo.Undo(f.ctx, proj.ID)
+				_, _ = f.undo.Redo(f.ctx, proj.ID)
+			}
+		}()
+	}
+	wg.Wait()
+	canvas, err = f.projects.GetCanvas(f.ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveGroups := map[string]bool{}
+	for _, group := range canvas.Groups {
+		liveGroups[group.ID] = true
+	}
+	for _, entry := range canvas.Nodes {
+		if entry.GroupID != "" && !liveGroups[entry.GroupID] {
+			t.Fatalf("dangling group_id %q after concurrent ops", entry.GroupID)
+		}
 	}
 }

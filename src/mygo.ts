@@ -22,6 +22,16 @@ export interface AppErrorPayload {
   issues?: ErrorIssue[];
 }
 
+export interface ApplyCanvasGroupMembershipResult {
+  changed: boolean;
+  applied_changes: CanvasGroupMemberChange[];
+  previous_changes: CanvasGroupMemberChange[];
+  affected_groups: CanvasGroup[];
+  created_group_ids: string[];
+  deleted_group_ids: string[];
+  target_group_id?: string;
+}
+
 export interface ApplyVersionConfigResult {
   config: NodeConfig;
   skipped_removed_count: number;
@@ -287,6 +297,15 @@ export interface CanvasGroup {
   z_index: number;
   created_at: number;
   updated_at: number;
+}
+
+export interface CanvasGroupMemberChange {
+  node_id: string;
+  group_id: string;
+  has_pos?: boolean;
+  x?: number;
+  y?: number;
+  z_index?: number;
 }
 
 export interface CanvasLayoutChange {
@@ -1553,6 +1572,9 @@ export const MediaFiles = {
 } as const;
 
 export const Projects = {
+  addNodesToGroup(projectID: string, groupID: string, positions: Position[]): Promise<ApplyCanvasGroupMembershipResult> {
+    return call("Projects.AddNodesToGroup", projectID, groupID, positions);
+  },
   cancelBatchExport(jobID: string): Promise<boolean> {
     return call("Projects.CancelBatchExport", jobID);
   },
@@ -1639,6 +1661,9 @@ export const Projects = {
   },
   pasteCanvasClipboard(projectID: string, token: string, placement: CanvasPastePlacement): Promise<PasteCanvasResult> {
     return call("Projects.PasteCanvasClipboard", projectID, token, placement);
+  },
+  removeNodesFromGroup(projectID: string, nodeIDs: string[]): Promise<ApplyCanvasGroupMembershipResult> {
+    return call("Projects.RemoveNodesFromGroup", projectID, nodeIDs);
   },
   renameCanvasGroup(projectID: string, groupID: string, name: string): Promise<CanvasGroup> {
     return call("Projects.RenameCanvasGroup", projectID, groupID, name);

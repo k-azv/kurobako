@@ -24,8 +24,9 @@ const (
 )
 
 var (
-	ErrCanvasGroupNotFound     = platform.NewAppError("canvas_group_not_found", nil)
-	ErrInvalidCanvasGroupColor = platform.NewAppError("invalid_canvas_group_color", nil)
+	ErrCanvasGroupNotFound      = platform.NewAppError("canvas_group_not_found", nil)
+	ErrInvalidCanvasGroupColor  = platform.NewAppError("invalid_canvas_group_color", nil)
+	ErrCanvasNodeAlreadyGrouped = platform.NewAppError("canvas_node_already_grouped", nil)
 )
 
 var validCanvasGroupColors = map[string]bool{
@@ -723,19 +724,197 @@ func (service *Service) MoveCanvasGroupCaptured(
 	return beforeGroupZ, groupZChanged, beforePositions, afterPositions, nil
 }
 
-// ApplyCanvasGroupMembership 为归属变更类命令（create_group、ungroup、update_group_members）提供单事务回放，并冻结全部受影响旧组元数据
-func (service *Service) ApplyCanvasGroupMembership(
-	ctx context.Context,
-	projectID string,
-	req ApplyCanvasGroupMembershipRequest,
-) (result ApplyCanvasGroupMembershipResult, err error) {
-	result = ApplyCanvasGroupMembershipResult{
+type canvasNodeStateRow struct {
+	groupID string
+	x       float64
+	y       float64
+	zIndex  int
+}
+
+func (service *Service) loadCanvasNodeStatesLocked(ctx context.Context, projectID string, nodeIDs []string) (map[string]canvasNodeStateRow, error) {
+	states := make(map[string]canvasNodeStateRow, len(nodeIDs))
+	if len(nodeIDs) == 0 {
+		return states, nil
+	}
+	err := platform.EachIDBatch(uniqueCanvasIDs(nodeIDs), func(batch []string) error {
+		args := make([]any, 0, len(batch)+1)
+		args = append(args, projectID)
+		for _, id := range batch {
+			args = append(args, id)
+		}
+		rows, queryErr := service.store.Query(ctx,
+			`SELECT node_id, COALESCE(group_id, ''), x, y, z_index FROM canvas_nodes
+				WHERE project_id=? AND node_id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+			args...,
+		)
+		if queryErr != nil {
+			return queryErr
+		}
+		for _, row := range rows.Values {
+			id, nErr := rowString(row[0])
+			if nErr != nil {
+				return nErr
+			}
+			groupID, gErr := rowString(row[1])
+			if gErr != nil {
+				return gErr
+			}
+			x, xErr := rowFloat64(row[2])
+			if xErr != nil {
+				return xErr
+			}
+			y, yErr := rowFloat64(row[3])
+			if yErr != nil {
+				return yErr
+			}
+			zIndex, zErr := canvasZIndex(row[4])
+			if zErr != nil {
+				return zErr
+			}
+			states[id] = canvasNodeStateRow{groupID: groupID, x: x, y: y, zIndex: zIndex}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return states, nil
+}
+
+func emptyMembershipResult() ApplyCanvasGroupMembershipResult {
+	return ApplyCanvasGroupMembershipResult{
 		AppliedChanges:  []CanvasGroupMemberChange{},
 		PreviousChanges: []CanvasGroupMemberChange{},
 		AffectedGroups:  []CanvasGroup{},
 		CreatedGroupIDs: []string{},
 		DeletedGroupIDs: []string{},
 	}
+}
+
+func (service *Service) AddNodesToGroup(
+	ctx context.Context,
+	projectID, groupID string,
+	positions []Position,
+) (result ApplyCanvasGroupMembershipResult, err error) {
+	result = emptyMembershipResult()
+	if groupID == "" {
+		return result, ErrCanvasGroupNotFound
+	}
+	targets := make([]Position, 0, len(positions))
+	targetIndex := make(map[string]int, len(positions))
+	for _, position := range positions {
+		if position.ID == "" {
+			continue
+		}
+		if posErr := validateCanvasPosition(position.X, position.Y); posErr != nil {
+			return result, posErr
+		}
+		if index, exists := targetIndex[position.ID]; exists {
+			targets[index] = position
+			continue
+		}
+		targetIndex[position.ID] = len(targets)
+		targets = append(targets, position)
+	}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, opErr := service.loadCanvasGroupLocked(ctx, projectID, groupID); opErr != nil {
+			return opErr
+		}
+		if len(targets) == 0 {
+			return nil
+		}
+		nodeIDs := make([]string, len(targets))
+		for index, position := range targets {
+			nodeIDs[index] = position.ID
+		}
+		currentByNode, opErr := service.loadCanvasNodeStatesLocked(ctx, projectID, nodeIDs)
+		if opErr != nil {
+			return opErr
+		}
+		if len(currentByNode) != len(targets) {
+			return platform.NewAppError("node_not_on_canvas", nil)
+		}
+		applied := make([]CanvasGroupMemberChange, 0, len(targets))
+		previous := make([]CanvasGroupMemberChange, 0, len(targets))
+		for _, position := range targets {
+			current := currentByNode[position.ID]
+			if current.groupID != "" {
+				return ErrCanvasNodeAlreadyGrouped
+			}
+			applied = append(applied, CanvasGroupMemberChange{
+				NodeID:  position.ID,
+				GroupID: groupID,
+				HasPos:  true,
+				X:       position.X,
+				Y:       position.Y,
+				ZIndex:  position.ZIndex,
+			})
+			previous = append(previous, CanvasGroupMemberChange{
+				NodeID:  position.ID,
+				GroupID: "",
+				HasPos:  true,
+				X:       current.x,
+				Y:       current.y,
+				ZIndex:  current.zIndex,
+			})
+		}
+		now := time.Now().UnixMilli()
+		statements := make([]sqlite.Statement, 0, len(applied)+1)
+		for _, change := range applied {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "UPDATE canvas_nodes SET group_id=?, x=?, y=?, z_index=? WHERE project_id=? AND node_id=?",
+				Args: []any{groupID, change.X, change.Y, change.ZIndex, projectID, change.NodeID},
+			})
+		}
+		statements = append(statements, platform.TouchProjectStatement(projectID, now))
+		if _, opErr = service.store.Transaction(ctx, statements); opErr != nil {
+			return opErr
+		}
+		result = ApplyCanvasGroupMembershipResult{
+			Changed:         true,
+			AppliedChanges:  applied,
+			PreviousChanges: previous,
+			AffectedGroups:  []CanvasGroup{},
+			CreatedGroupIDs: []string{},
+			DeletedGroupIDs: []string{},
+			TargetGroupID:   groupID,
+		}
+		return nil
+	})
+	if err != nil {
+		return emptyMembershipResult(), err
+	}
+	if result.Changed {
+		service.publishCanvas(projectID)
+	}
+	return result, nil
+}
+
+func (service *Service) RemoveNodesFromGroup(
+	ctx context.Context,
+	projectID string,
+	nodeIDs []string,
+) (ApplyCanvasGroupMembershipResult, error) {
+	uniqueIDs := uniqueCanvasIDs(nodeIDs)
+	if len(uniqueIDs) == 0 {
+		return emptyMembershipResult(), nil
+	}
+	changes := make([]CanvasGroupMemberChange, len(uniqueIDs))
+	for index, nodeID := range uniqueIDs {
+		changes[index] = CanvasGroupMemberChange{NodeID: nodeID, GroupID: ""}
+	}
+	return service.ApplyCanvasGroupMembership(ctx, projectID, ApplyCanvasGroupMembershipRequest{
+		Changes: changes,
+	})
+}
+
+// ApplyCanvasGroupMembership 为归属变更类命令（create_group、ungroup、update_group_members）提供单事务回放，并冻结全部受影响旧组元数据
+func (service *Service) ApplyCanvasGroupMembership(
+	ctx context.Context,
+	projectID string,
+	req ApplyCanvasGroupMembershipRequest,
+) (result ApplyCanvasGroupMembershipResult, err error) {
+	result = emptyMembershipResult()
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		deduped := make([]CanvasGroupMemberChange, 0, len(req.Changes))
 		dedupedIndex := make(map[string]int, len(req.Changes))
@@ -775,55 +954,9 @@ func (service *Service) ApplyCanvasGroupMembership(
 		for index, change := range deduped {
 			nodeIDs[index] = change.NodeID
 		}
-		type currentNodeRow struct {
-			groupID string
-			x       float64
-			y       float64
-			zIndex  int
-		}
-		currentByNode := make(map[string]currentNodeRow, len(nodeIDs))
-		if len(nodeIDs) > 0 {
-			if qErr := platform.EachIDBatch(nodeIDs, func(batch []string) error {
-				args := make([]any, 0, len(batch)+1)
-				args = append(args, projectID)
-				for _, id := range batch {
-					args = append(args, id)
-				}
-				rows, queryErr := service.store.Query(ctx,
-					`SELECT node_id, COALESCE(group_id, ''), x, y, z_index FROM canvas_nodes
-						WHERE project_id=? AND node_id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
-					args...,
-				)
-				if queryErr != nil {
-					return queryErr
-				}
-				for _, row := range rows.Values {
-					id, nErr := rowString(row[0])
-					if nErr != nil {
-						return nErr
-					}
-					groupID, gErr := rowString(row[1])
-					if gErr != nil {
-						return gErr
-					}
-					x, xErr := rowFloat64(row[2])
-					if xErr != nil {
-						return xErr
-					}
-					y, yErr := rowFloat64(row[3])
-					if yErr != nil {
-						return yErr
-					}
-					zIndex, zErr := canvasZIndex(row[4])
-					if zErr != nil {
-						return zErr
-					}
-					currentByNode[id] = currentNodeRow{groupID: groupID, x: x, y: y, zIndex: zIndex}
-				}
-				return nil
-			}); qErr != nil {
-				return qErr
-			}
+		currentByNode, qErr := service.loadCanvasNodeStatesLocked(ctx, projectID, nodeIDs)
+		if qErr != nil {
+			return qErr
 		}
 
 		targetGroupIDs := make([]string, 0, len(deduped))

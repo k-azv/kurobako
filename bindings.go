@@ -157,6 +157,20 @@ func (api projectsAPI) MoveCanvasGroup(ctx context.Context, projectID, groupID s
 	return wireError(api.service.MoveCanvasGroup(ctx, projectID, groupID, groupZIndex, positions))
 }
 
+func (api projectsAPI) AddNodesToGroup(ctx context.Context, projectID, groupID string, positions []project.Position) (project.ApplyCanvasGroupMembershipResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.AddNodesToGroup(ctx, projectID, groupID, positions))
+	}
+	return wireValue(api.service.AddNodesToGroup(ctx, projectID, groupID, positions))
+}
+
+func (api projectsAPI) RemoveNodesFromGroup(ctx context.Context, projectID string, nodeIDs []string) (project.ApplyCanvasGroupMembershipResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.RemoveNodesFromGroup(ctx, projectID, nodeIDs))
+	}
+	return wireValue(api.service.RemoveNodesFromGroup(ctx, projectID, nodeIDs))
+}
+
 // 画布节点创建
 
 func (api projectsAPI) CreateCanvasNode(ctx context.Context, projectID, kind string, positionX, positionY float64) (project.CanvasNode, error) {

@@ -45,6 +45,8 @@ export function undoKindLabel(kind: string | undefined): string {
       return messages.undoKindCreateGroup();
     case "ungroup":
       return messages.undoKindUngroup();
+    case "update_group_members":
+      return messages.undoKindUpdateGroupMembers();
     case "rename_group":
       return messages.undoKindRenameGroup();
     case "recolor_group":

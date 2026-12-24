@@ -49,6 +49,7 @@ interface MultiSelectionFrameProps {
   dragSessions: RefObject<Map<string, DragSession>>;
   promoteDraggedNodes: (nodeID: string) => Map<string, number>;
   commitMovedPositions: (positions: Position[]) => Promise<void>;
+  onUpdateDropPreview?: (draggedIDs: readonly string[]) => void;
   setDragging: Dispatch<SetStateAction<boolean>>;
   setConfigurationAnchorPending: Dispatch<SetStateAction<boolean>>;
   scheduleAnchor: () => void;
@@ -99,6 +100,7 @@ export const MultiSelectionFrame = memo(function MultiSelectionFrame(
     if (!state.moved) return;
     latest.current.dragSessions.current.delete(state.anchorID);
     canvasStore.getState().clearActiveLayoutOverlays(Array.from(state.origins.keys()));
+    canvasStore.getState().setDropTargetGroupID(null);
     if (latest.current.dragSessions.current.size === 0) {
       latest.current.setDragging(false);
       latest.current.setConfigurationAnchorPending(false);
@@ -129,6 +131,7 @@ export const MultiSelectionFrame = memo(function MultiSelectionFrame(
       };
     }
     canvasStore.getState().setActiveLayoutOverlays(updates);
+    props.onUpdateDropPreview?.(Array.from(state.origins.keys()));
   };
 
   const commitDrag = (state: FrameDragState, clientX: number, clientY: number) => {

@@ -101,6 +101,7 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   invalid_canvas_layout: "errInvalidCanvasLayout",
   canvas_group_not_found: "errCanvasGroupNotFound",
   invalid_canvas_group_color: "errInvalidCanvasGroupColor",
+  canvas_node_already_grouped: "errCanvasNodeAlreadyGrouped",
   node_wrong_project: "errNodeWrongProject",
   node_not_on_canvas: "errNodeNotOnCanvas",
   library_text_node_missing_asset: "errLibraryTextNodeMissingAsset",

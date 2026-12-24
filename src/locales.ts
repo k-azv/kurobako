@@ -8596,6 +8596,12 @@ export interface Messages {
    */
   errInvalidCanvasGroupColor(): string;
   /**
+   * Error when attempting to drag-adopt a node that already belongs to a canvas group.
+   *
+   * `Only ungrouped nodes can be added to a group`
+   */
+  errCanvasNodeAlreadyGrouped(): string;
+  /**
    * Undo action label for creating a canvas group.
    *
    * `Group nodes`
@@ -8607,6 +8613,12 @@ export interface Messages {
    * `Ungroup`
    */
   undoKindUngroup(): string;
+  /**
+   * Undo action label for adding free nodes to a group or removing nodes from a group.
+   *
+   * `Update group members`
+   */
+  undoKindUpdateGroupMembers(): string;
   /**
    * Undo action label for renaming a canvas group.
    *
@@ -8673,6 +8685,12 @@ export interface Messages {
    * `Ungroup`
    */
   canvasMenuUngroup(): string;
+  /**
+   * Context menu label to detach selected member nodes from their canvas group without moving them.
+   *
+   * `Remove from group`
+   */
+  canvasMenuRemoveFromGroup(): string;
   /**
    * Section label for switching a canvas group semantic color.
    *
@@ -10145,8 +10163,10 @@ const catalog = createCatalog<Messages>({
     "canvasCropReloadFailed": ["name", "reason"],
     "errCanvasGroupNotFound": [],
     "errInvalidCanvasGroupColor": [],
+    "errCanvasNodeAlreadyGrouped": [],
     "undoKindCreateGroup": [],
     "undoKindUngroup": [],
+    "undoKindUpdateGroupMembers": [],
     "undoKindRenameGroup": [],
     "undoKindRecolorGroup": [],
     "canvasGroupDefaultNamePrefix": [],
@@ -10158,6 +10178,7 @@ const catalog = createCatalog<Messages>({
     "canvasGroupColorViolet": [],
     "canvasMenuGroup": [],
     "canvasMenuUngroup": [],
+    "canvasMenuRemoveFromGroup": [],
     "canvasMenuGroupColor": [],
     "canvasGroupRenameAriaLabel": ["name"],
     "canvasGroupColorAriaLabel": ["color"],
@@ -11598,8 +11619,10 @@ const catalog = createCatalog<Messages>({
       "canvasCropReloadFailed": "Created cropped node \"{name}\", but canvas refresh failed: {reason}",
       "errCanvasGroupNotFound": "Canvas group not found",
       "errInvalidCanvasGroupColor": "Unsupported canvas group color",
+      "errCanvasNodeAlreadyGrouped": "Only ungrouped nodes can be added to a group",
       "undoKindCreateGroup": "Group nodes",
       "undoKindUngroup": "Ungroup",
+      "undoKindUpdateGroupMembers": "Update group members",
       "undoKindRenameGroup": "Rename group",
       "undoKindRecolorGroup": "Change group color",
       "canvasGroupDefaultNamePrefix": "Group",
@@ -11611,6 +11634,7 @@ const catalog = createCatalog<Messages>({
       "canvasGroupColorViolet": "Violet",
       "canvasMenuGroup": "Group",
       "canvasMenuUngroup": "Ungroup",
+      "canvasMenuRemoveFromGroup": "Remove from group",
       "canvasMenuGroupColor": "Color",
       "canvasGroupRenameAriaLabel": "Rename group {name}",
       "canvasGroupColorAriaLabel": "Group color: {color}",
@@ -13050,8 +13074,10 @@ const catalog = createCatalog<Messages>({
       "canvasCropReloadFailed": "已创建裁剪节点「{name}」，但画布刷新失败：{reason}",
       "errCanvasGroupNotFound": "未找到该画布编组",
       "errInvalidCanvasGroupColor": "不支持的编组色标",
+      "errCanvasNodeAlreadyGrouped": "仅无编组自由节点可加入编组",
       "undoKindCreateGroup": "编组",
       "undoKindUngroup": "取消编组",
+      "undoKindUpdateGroupMembers": "更新编组成员",
       "undoKindRenameGroup": "重命名编组",
       "undoKindRecolorGroup": "切换编组色标",
       "canvasGroupDefaultNamePrefix": "编组",
@@ -13063,6 +13089,7 @@ const catalog = createCatalog<Messages>({
       "canvasGroupColorViolet": "灰紫",
       "canvasMenuGroup": "编组",
       "canvasMenuUngroup": "取消编组",
+      "canvasMenuRemoveFromGroup": "移出编组",
       "canvasMenuGroupColor": "色标",
       "canvasGroupRenameAriaLabel": "重命名编组 {name}",
       "canvasGroupColorAriaLabel": "编组色标：{color}",
