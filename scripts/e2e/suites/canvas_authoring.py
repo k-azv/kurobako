@@ -15,6 +15,7 @@ from e2e.canvas_copy_paste import verify_canvas_copy_paste
 from e2e.canvas_minimap import verify_canvas_minimap
 from e2e.canvas_resize_flow import verify_node_resize, verify_node_resize_persisted
 from e2e.canvas_search import verify_canvas_search
+from e2e.canvas_wire_create import verify_canvas_wire_create
 from e2e.db import database_path_for_pid, temporary_task_lock
 from e2e.canvas_pointer import (
     marquee_around,
@@ -629,22 +630,29 @@ def _verify_connections(automation: Automation, source: str, middle: str, target
         "&&!hs.some(h=>Math.hypot(h.x-cx,h.y-cy)<60))return {clientX:cx,clientY:cy};}throw new Error('no blank point');"
     )
     blank_js = f"(()=>({{clientX:{blank['clientX']},clientY:{blank['clientY']}}}))()"
-    for start_sel, dest_js, label in (
-        (src_out, pt_of(f'[data-id="{target}"] .source'), "same-type"),
-        (src_out, pt_of(f'[data-id="{source}"] .node-main-card'), "self"),
-        (src_out, pt_of(f'[data-id="{middle}"] .node-main-card'), "duplicate"),
-        (src_out, blank_js, "blank"),
-        (tgt_out, pt_of(f'[data-id="{source}"] .target', -13), "beyond 12px radius"),
+    for start_sel, dest_js, label, opens_menu in (
+        (src_out, pt_of(f'[data-id="{target}"] .source'), "same-type", False),
+        (src_out, pt_of(f'[data-id="{source}"] .node-main-card'), "self", False),
+        (src_out, pt_of(f'[data-id="{middle}"] .node-main-card'), "duplicate", False),
+        (src_out, blank_js, "blank", True),
+        (tgt_out, pt_of(f'[data-id="{source}"] .target', -13), "beyond 12px radius", True),
     ):
         pt = begin_drag(start_sel, dest_js)
         wait_for(automation, loose_js, f"loose preview {label}")
         release_drag(pt)
-        time.sleep(0.25)
+        if opens_menu:
+            wait_selector(automation, "[data-testid=wire-create-menu]", f"{label} wire create menu")
+            _close_menu(automation, "wire-create-menu")
+        else:
+            time.sleep(0.25)
+            assert not exists(automation, "[data-testid=wire-create-menu]"), label
         wait_edges_and_refs(automation, 2, {middle: 1, target: 1})
 
     begin_drag(src_out, pt_of(f'[data-id="{target}"] .target'))
     wait_for(automation, snapped_js(target, "target"), "hovered before blank release")
     release_drag(blank)
+    wait_selector(automation, "[data-testid=wire-create-menu]", "hovered blank wire create menu")
+    _close_menu(automation, "wire-create-menu")
     wait_edges_and_refs(automation, 2, {middle: 1, target: 1})
 
     pt = begin_drag(src_out, pt_of(f'[data-id="{target}"] .node-main-card'))
@@ -1134,6 +1142,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_canvas_search(automation, env, project, first_text, ctx)
     resize_state = verify_node_resize(automation, env, project, temp_path)
     verify_canvas_copy_paste(automation, env, project, temp_path)
+    verify_canvas_wire_create(automation, env, project)
     verify_canvas_connection_visibility(ctx)
     verify_canvas_focused_connections(ctx)
     verify_canvas_connection_feedback(ctx)
