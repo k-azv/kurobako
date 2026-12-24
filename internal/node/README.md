@@ -67,7 +67,7 @@
 `PrepareCopiedNodesStatements(ctx, projectID, inputs, copySuffix)`（[copy.go](copy.go)）供 [project](../project/README.md#画布剪贴板复制粘贴与复刻) 在调用方 `Store.WithWrite` 内单批次准备节点副本语句（不提交事务也不发布事件）：
 
 - 媒体节点主内容在写锁内通过 `GetAssetSummaries` 核验同项目就绪且类型匹配；存活则直接共享原 `current_asset_id` 并设 `type_locked = true`（零 Blob 与项目素材复制），缺失或未就绪则按节点跳过并计入 `SkippedNodeCount`/`SkippedAssetCount`（其关联内部边一并跳过）；非空文本节点经 `CreateTextStatements` 在同事务内创建独立专属文本 `ProjectAsset` 并写入冻结正文；空节点保持 `current_asset_id = ""` 与 `type_locked = false`；全部副本归零版本历史（`selected_version_id = ""`、`next_version_number = 1`、零版本行）
-- 命名复用 [naming.go](naming.go) 的 `loadUsedNodeNames` 与 `allocateAutomaticNodeNameFromUsed`：基于源名称（空白回退当前语言节点类型前缀）拼接 `copySuffix`（空则回退 `locales.CanvasNodeCopySuffix()`），一次性在项目内与本批次内查重递增编号并全部设 `name_is_auto = true`（重复粘贴同一快照不叠套后缀）
+- 命名复用自动命名查重规则（见 [naming.go](naming.go)）：基于源名称（空白回退当前语言节点类型前缀）剥离尾部已有的 `copySuffix` 或 `copySuffix <正整数>`（剥离后主干须非空，避免纯后缀名被剥空），再拼接 `copySuffix`（空则回退 `locales.CanvasNodeCopySuffix()`），一次性在项目内与本批次内查重递增编号并全部设 `name_is_auto = true`（重复粘贴同一快照或连续复刻副本均不叠套后缀）
 - 仅依据冻结 `IncomingSourceIDs` 存在的真实入边重映射选区内部边与存活的同项目外部源跨界入边（绝不复活幽灵配置槽位），为全部保留参考槽位保持原顺序与语义角色并分配全新持久化 `SlotID`，配置写入 `revision = 1` 并重建 `node_config_assets`；无配置源节点只重建有效 `node_references` 行而不伪造 `node_config`；已删外部源节点与失效 `independent_asset` 槽位跳过并计入跳过计数，提示词中指向被跳过或已失效槽位的引用分配不在新槽位表中的孤立 `SlotID` 并保留原 `FallbackLabel`（遵循 ADR 0009）
 
 ## 跨项目 Blob 复用与资源库授权

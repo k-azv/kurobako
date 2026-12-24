@@ -68,6 +68,9 @@ func (files *desktopFiles) ReadCanvasClipboardToken(ctx context.Context) (string
 	}
 	raw, err := files.clipboardStore().ReadFormat(canvasClipboardFormat)
 	if err != nil {
+		// 系统剪贴板为空或已被外部应用写入其他格式时，底层会返回 transfer.ErrFormat；
+		// 若将其作为错误向上抛出，粘贴会中断报错而不会判定画布令牌失效并回退到外部媒体粘贴
+		// （守卫测试：desktop_files_test.go TestCanvasClipboardTokenCustomMIMEAndOverwrite）
 		if errors.Is(err, transfer.ErrFormat) {
 			return "", nil
 		}
