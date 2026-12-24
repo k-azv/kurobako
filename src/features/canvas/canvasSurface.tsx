@@ -85,6 +85,7 @@ import {
   type VersionSelectorContextValue,
 } from "./contexts";
 import { MultiSelectionFrame } from "./MultiSelectionFrame";
+import { RewireWire } from "./RewireWire";
 import { AudioNode } from "./nodes/AudioNode";
 import { ImageNode } from "./nodes/ImageNode";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
@@ -326,6 +327,10 @@ export interface CanvasSurfaceProps
   toolMode: CanvasToolMode;
   aggregateDragRef: RefObject<boolean>;
   aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
+  rewireDragRef: RefObject<boolean>;
+  cancelActiveRewireRef: RefObject<() => boolean>;
+  rewireBlocked: boolean;
+  rewireCommit: (fromSourceID: string, toSourceID: string, dragToken: number) => Promise<void>;
   wireCreateSession: WireCreateSession | null;
   onOpenWireCreateFromAggregate: (input: OpenAggregateWireCreateInput) => boolean;
   onSelectWireCreateKind: (kind: NodeKind) => void;
@@ -363,6 +368,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   inputRef.current = input;
   const visibilityContext = useContext(CanvasConnectionVisibilityContext);
   const minimapContext = useContext(CanvasMinimapContext);
+  const [dimmedRewireEdgeIDs, setDimmedRewireEdgeIDs] = useState<ReadonlySet<string> | null>(null);
   const visibilityStore = visibilityContext.store;
   const visibilityStoreRef = useRef(visibilityStore);
   visibilityStoreRef.current = visibilityStore;
@@ -402,11 +408,13 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         focusedNodeIDs,
         highlightedReferenceEdge: input.highlightedReferenceEdge,
         activeDrag,
+        dimmedEdgeIDs: dimmedRewireEdgeIDs,
         recentlyCreatedEdges,
         previousProjectedEdges: previousProjectedEdgesRef.current,
       }),
     [
       activeDrag,
+      dimmedRewireEdgeIDs,
       focusedNodeIDs,
       input.edges,
       input.highlightedReferenceEdge,
@@ -651,6 +659,17 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         aggregateDragRef={input.aggregateDragRef}
         aggregateCommit={input.aggregateCommit}
         onOpenWireCreate={input.onOpenWireCreateFromAggregate}
+      />
+      <RewireWire
+        projectID={input.projectID}
+        nodes={input.nodes}
+        edges={input.edges}
+        toolMode={input.toolMode}
+        blocked={input.rewireBlocked}
+        activeRef={input.rewireDragRef}
+        cancelRef={input.cancelActiveRewireRef}
+        onDimmedEdgeIDsChange={setDimmedRewireEdgeIDs}
+        commit={input.rewireCommit}
       />
       {input.wireCreateSession ? (
         <WireCreateFrozenPreview session={input.wireCreateSession} />

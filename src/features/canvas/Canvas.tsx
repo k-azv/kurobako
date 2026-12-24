@@ -105,6 +105,7 @@ import { useCanvasPlayback } from "./usePlaybackLifecycle";
 import { useViewerBranchHandoff } from "./useViewerBranchHandoff";
 import { useVersionDragBranch } from "./useVersionDragBranch";
 import { useWireCreateNode } from "./useWireCreateNode";
+import { executeRewireCommit } from "./RewireWire";
 
 export type { SelectedNodeAnchor };
 
@@ -236,6 +237,17 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const connectionDrag = useRef<ConnectionDragState | null>(null);
   const aggregateDragRef = useRef(false);
+  const rewireDragRef = useRef(false);
+  const cancelActiveRewireRef = useRef<() => boolean>(() => false);
+  const activeProjectIDRef = useRef(projectID);
+  const mountedRef = useRef(true);
+  activeProjectIDRef.current = projectID;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const dragSessions = useRef(new Map<string, DragSession>());
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
@@ -662,21 +674,43 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       setExpandedVersionNodeID,
     });
 
+  const commitRewireReferences = useCallback(
+    (fromSourceID: string, toSourceID: string, dragToken: number): Promise<void> =>
+      executeRewireCommit({
+        fromSourceID,
+        toSourceID,
+        dragToken,
+        run,
+        flushComposition: () => {
+          promptEditorFlushRef.current?.();
+          textEditorRef.current?.flushPendingComposition();
+        },
+        reloadCanvas: () => reloadCanvas(),
+        endDrag: connectionVisibility.endDrag,
+        showNotice,
+        setError,
+        isStale: () => !mountedRef.current || activeProjectIDRef.current !== projectID,
+      }),
+    [connectionVisibility.endDrag, projectID, reloadCanvas, run, showNotice],
+  );
+
+  const wireBlocked = Boolean(
+    viewer ||
+    editing ||
+    libraryOpen ||
+    batchExportRequest !== null ||
+    saveLibrarySource ||
+    savePromptSource ||
+    menu !== null,
+  );
+
   const wireCreate = useWireCreateNode({
     projectID,
     canvas,
     flow,
     storeRecords: storeRecords as CanvasNode[],
     toolMode,
-    blocked: Boolean(
-      viewer ||
-      editing ||
-      libraryOpen ||
-      batchExportRequest !== null ||
-      saveLibrarySource ||
-      savePromptSource ||
-      menu !== null,
-    ),
+    blocked: wireBlocked,
     run,
     reloadCanvas,
     beginDrag: connectionVisibility.beginDrag,
@@ -713,9 +747,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useCanvasWindowShortcuts({
     cancelActiveResize: () => cancelActiveResizeRef.current(),
+    cancelActiveRewire: () => cancelActiveRewireRef.current(),
     cancelMinimapDrag: minimap.cancelActiveDrag,
     handleVersionDragKeyDown: versionDrag.handleCaptureKeyDown,
-    isConnectionDragging: () => Boolean(connectionDrag.current || aggregateDragRef.current),
+    isConnectionDragging: () =>
+      Boolean(connectionDrag.current || aggregateDragRef.current || rewireDragRef.current),
     hasCanvasLayer: () => Boolean(configurationNode || expandedStore.getState().expandedNodeID),
     hasSelection: () => {
       const state = canvasStore.getState();
@@ -837,6 +873,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     () =>
       connectionDrag.current !== null ||
       aggregateDragRef.current ||
+      rewireDragRef.current ||
       canvasResize.isResizing() ||
       minimap.store.getState().dragging ||
       versionDrag.isDragging(),
@@ -1203,6 +1240,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               toolMode={toolMode}
               aggregateDragRef={aggregateDragRef}
               aggregateCommit={commitAggregateReferences}
+              rewireDragRef={rewireDragRef}
+              cancelActiveRewireRef={cancelActiveRewireRef}
+              rewireBlocked={wireBlocked}
+              rewireCommit={commitRewireReferences}
               wireCreateSession={wireCreate.session}
               onOpenWireCreateFromAggregate={wireCreate.openFromAggregate}
               onSelectWireCreateKind={wireCreate.selectKind}

@@ -368,6 +368,7 @@ export function normalizeCanvasShiftWheel(event: WheelEvent): void {
 
 export interface UseCanvasWindowShortcutsOptions {
   readonly cancelActiveResize: () => boolean;
+  readonly cancelActiveRewire: () => boolean;
   readonly cancelMinimapDrag: () => boolean;
   readonly handleVersionDragKeyDown: (event: KeyboardEvent) => boolean;
   readonly isConnectionDragging: () => boolean;
@@ -405,6 +406,35 @@ function handleResizeShortcut(
   return true;
 }
 
+function handleRewireShortcut(
+  event: KeyboardEvent,
+  options: UseCanvasWindowShortcutsOptions,
+): boolean {
+  if (event.key === "Escape") {
+    if (!options.cancelActiveRewire()) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    return true;
+  }
+  if (
+    (event.key === " " || event.key === "Spacebar") &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !hasBlockingOverlay() &&
+    !hasOpenEscapeLayer(event.target) &&
+    !isTextEntryTarget(event.target) &&
+    options.cancelActiveRewire()
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    canvasStore.getState().setSpacePanActive(true);
+    return true;
+  }
+  return false;
+}
+
 export function useCanvasWindowShortcuts(options: UseCanvasWindowShortcutsOptions): void {
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -413,6 +443,7 @@ export function useCanvasWindowShortcuts(options: UseCanvasWindowShortcutsOption
     const handleKeyDown = (event: KeyboardEvent) => {
       const current = optionsRef.current;
       if (handleResizeShortcut(event, current)) return;
+      if (handleRewireShortcut(event, current)) return;
       if (event.key === "Escape" && current.cancelMinimapDrag()) {
         event.preventDefault();
         event.stopPropagation();
