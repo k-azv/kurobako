@@ -725,6 +725,7 @@
   "canvasPasteSkippedReferences": "{count, plural, other {# 条引用}}",
   "canvasPasteNodesReloadFailed": "节点已粘贴，但画布刷新失败：{reason}",
   "canvasPasteEmpty": "没有可粘贴的内容",
+  "canvasPasteAssetDeleted": "素材已删除，无法粘贴",
   "canvasFallbackScriptTextName": "剧本文本",
   "canvasFallbackMediaAssetName": "{kind}素材",
   "canvasNoGenerationInfoToSave": "该节点没有可保存的生成信息",

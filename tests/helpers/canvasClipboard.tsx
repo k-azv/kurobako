@@ -1,4 +1,4 @@
-import { createRef } from "react";
+import { act, createRef } from "react";
 import { useReactFlow, type ReactFlowInstance } from "@xyflow/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
@@ -134,6 +134,113 @@ export function pastedNodesFixture(projectID: string, seq = 1): CanvasNode[] {
   ];
 }
 
+export function installDockLayoutMetrics(): () => Promise<void> {
+  const originalResizeObserver = globalThis.ResizeObserver;
+  const observers = new Set<{
+    callback: ResizeObserverCallback;
+    targets: Set<Element>;
+  }>();
+  globalThis.ResizeObserver = class {
+    callback: ResizeObserverCallback;
+    targets = new Set<Element>();
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+      observers.add(this);
+    }
+    observe(target: Element): void {
+      this.targets.add(target);
+    }
+    unobserve(target: Element): void {
+      this.targets.delete(target);
+    }
+    disconnect(): void {
+      this.targets.clear();
+      observers.delete(this);
+    }
+  } as typeof ResizeObserver;
+  const originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+  const originalOffsetHeight = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "offsetHeight",
+  );
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+    configurable: true,
+    get(this: Element) {
+      if (this.classList.contains("react-flow") || this.classList.contains("ticket-canvas")) {
+        return 1280;
+      }
+      if (this.classList.contains("react-flow__node")) return 224;
+      if (this.classList.contains("react-flow__handle")) return 10;
+      return typeof originalOffsetWidth?.get === "function"
+        ? originalOffsetWidth.get.call(this)
+        : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: Element) {
+      if (this.classList.contains("react-flow") || this.classList.contains("ticket-canvas")) {
+        return 800;
+      }
+      if (this.classList.contains("react-flow__node")) return 126;
+      if (this.classList.contains("react-flow__handle")) return 10;
+      return typeof originalOffsetHeight?.get === "function"
+        ? originalOffsetHeight.get.call(this)
+        : 0;
+    },
+  });
+  registerCleanup(() => {
+    globalThis.ResizeObserver = originalResizeObserver;
+    if (originalOffsetWidth) {
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalOffsetWidth);
+    } else {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth;
+    }
+    if (originalOffsetHeight) {
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalOffsetHeight);
+    } else {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight;
+    }
+  });
+
+  return async () => {
+    for (let pass = 0; pass < 3; pass += 1) {
+      await act(async () => {
+        for (const observer of Array.from(observers)) {
+          const targets = Array.from(observer.targets);
+          if (targets.length === 0) continue;
+          observer.callback(
+            targets.map((target) => {
+              const width = target.classList.contains("react-flow__handle") ? 10 : 224;
+              const height = target.classList.contains("react-flow__handle") ? 10 : 126;
+              const rect = {
+                x: 0,
+                y: 0,
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+                width,
+                height,
+                toJSON: () => ({}),
+              };
+              return {
+                target,
+                contentRect: rect,
+                borderBoxSize: [{ inlineSize: width, blockSize: height }],
+                contentBoxSize: [{ inlineSize: width, blockSize: height }],
+                devicePixelContentBoxSize: [{ inlineSize: width, blockSize: height }],
+              } as ResizeObserverEntry;
+            }),
+            observer as unknown as ResizeObserver,
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  };
+}
+
 export interface MountClipboardOptions {
   project?: Project;
   nodes?: CanvasNode[];
@@ -141,6 +248,7 @@ export interface MountClipboardOptions {
   clipboardMediaPaths?: string[];
   pasteResult?: PasteCanvasResult;
   pasteError?: Error;
+  duplicateError?: Error;
   reloadErrorAfterPaste?: Error;
 }
 
@@ -219,6 +327,7 @@ export async function mountClipboardCanvas(options: MountClipboardOptions = {}) 
           const offsetX = Number(args[2]);
           const offsetY = Number(args[3]);
           duplicateCalls.push({ projectID, nodeIDs, offsetX, offsetY });
+          if (options.duplicateError) throw options.duplicateError;
           dupSeq += 1;
           const result: PasteCanvasResult = {
             nodes: nodeIDs.map((sourceID, index) => {

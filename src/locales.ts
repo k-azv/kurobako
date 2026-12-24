@@ -4354,6 +4354,12 @@ export interface Messages {
    */
   canvasPasteEmpty(): string;
   /**
+   * Error shown when pasting or duplicating canvas nodes fails because the backing asset was deleted.
+   *
+   * `Asset was deleted and cannot be pasted`
+   */
+  canvasPasteAssetDeleted(): string;
+  /**
    * Fallback name when saving an unnamed empty text node to the library.
    *
    * `Script text`
@@ -8904,6 +8910,7 @@ const catalog = createCatalog<Messages>({
     "canvasPasteSkippedReferences": ["count"],
     "canvasPasteNodesReloadFailed": ["reason"],
     "canvasPasteEmpty": [],
+    "canvasPasteAssetDeleted": [],
     "canvasFallbackScriptTextName": [],
     "canvasFallbackMediaAssetName": ["kind"],
     "canvasNoGenerationInfoToSave": [],
@@ -10268,6 +10275,7 @@ const catalog = createCatalog<Messages>({
       "canvasPasteSkippedReferences": "{count, plural, one {# reference} other {# references}}",
       "canvasPasteNodesReloadFailed": "Nodes pasted, but canvas refresh failed: {reason}",
       "canvasPasteEmpty": "Nothing to paste",
+      "canvasPasteAssetDeleted": "Asset was deleted and cannot be pasted",
       "canvasFallbackScriptTextName": "Script text",
       "canvasFallbackMediaAssetName": "{kind} asset",
       "canvasNoGenerationInfoToSave": "This node has no generation info to save",
@@ -11631,6 +11639,7 @@ const catalog = createCatalog<Messages>({
       "canvasPasteSkippedReferences": "{count, plural, other {# 条引用}}",
       "canvasPasteNodesReloadFailed": "节点已粘贴，但画布刷新失败：{reason}",
       "canvasPasteEmpty": "没有可粘贴的内容",
+      "canvasPasteAssetDeleted": "素材已删除，无法粘贴",
       "canvasFallbackScriptTextName": "剧本文本",
       "canvasFallbackMediaAssetName": "{kind}素材",
       "canvasNoGenerationInfoToSave": "该节点没有可保存的生成信息",

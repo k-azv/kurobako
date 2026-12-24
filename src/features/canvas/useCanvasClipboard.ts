@@ -10,7 +10,7 @@ import {
 } from "react";
 import { api, type CanvasNode, type CanvasNodeSize, type PasteCanvasResult } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import { parseAppError } from "@/lib/errorMessages";
+import { isMissingUndoAssetError, parseAppError } from "@/lib/errorMessages";
 import { claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
 import { activeMessages } from "@/lib/i18n";
 import { mediaFileFrom, mediaKindFromFile, mediaKindFromPath } from "@/lib/mediaAssets";
@@ -273,6 +273,10 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
         showNotice(activeMessages().canvasPasteEmpty());
         return;
       }
+      if (isMissingUndoAssetError(cause)) {
+        setError(activeMessages().canvasPasteAssetDeleted());
+        return;
+      }
       throw cause;
     }
     if (epochRef.current !== epoch) return;
@@ -396,12 +400,21 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
           .nodes.filter((node) => node.selected)
           .map((node) => node.id);
         if (nodeIDs.length === 0) return false;
-        const result = await api.projects.duplicateCanvasSelection(
-          projectID,
-          nodeIDs,
-          CANVAS_PASTE_STEP_PX,
-          CANVAS_PASTE_STEP_PX,
-        );
+        let result: PasteCanvasResult;
+        try {
+          result = await api.projects.duplicateCanvasSelection(
+            projectID,
+            nodeIDs,
+            CANVAS_PASTE_STEP_PX,
+            CANVAS_PASTE_STEP_PX,
+          );
+        } catch (cause) {
+          if (epochRef.current === epoch && isMissingUndoAssetError(cause)) {
+            setError(activeMessages().canvasPasteAssetDeleted());
+            return false;
+          }
+          throw cause;
+        }
         if (epochRef.current !== epoch) return false;
         await actionsRef.current.settlePastedNodes(result, epoch);
         return true;
@@ -409,7 +422,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     } catch {
       return false;
     }
-  }, [flushBeforeClipboardAction, projectID, run]);
+  }, [flushBeforeClipboardAction, projectID, run, setError]);
 
   const paste = useCallback(
     (event: ReactClipboardEvent<HTMLDivElement>): void => {

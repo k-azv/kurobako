@@ -11304,6 +11304,22 @@ func (msgs Messages) CanvasPasteEmpty() string {
 	return Catalog.Format(msgs.locale, "canvasPasteEmpty", nil)
 }
 
+// CanvasPasteAssetDeleted says "Asset was deleted and cannot be pasted"
+// in the language the app shows.
+//
+// Error shown when pasting or duplicating canvas nodes fails because the
+// backing asset was deleted.
+func CanvasPasteAssetDeleted() string { return In(i18n.Locale()).CanvasPasteAssetDeleted() }
+
+// CanvasPasteAssetDeleted says "Asset was deleted and cannot be pasted"
+// in the language of msgs.
+//
+// Error shown when pasting or duplicating canvas nodes fails because the
+// backing asset was deleted.
+func (msgs Messages) CanvasPasteAssetDeleted() string {
+	return Catalog.Format(msgs.locale, "canvasPasteAssetDeleted", nil)
+}
+
 // CanvasFallbackScriptTextName says "Script text"
 // in the language the app shows.
 //

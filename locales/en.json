@@ -3718,6 +3718,10 @@
   "@canvasPasteEmpty": {
     "description": "Notice shown when pasting canvas nodes finds no valid clipboard snapshot."
   },
+  "canvasPasteAssetDeleted": "Asset was deleted and cannot be pasted",
+  "@canvasPasteAssetDeleted": {
+    "description": "Error shown when pasting or duplicating canvas nodes fails because the backing asset was deleted."
+  },
   "canvasFallbackScriptTextName": "Script text",
   "@canvasFallbackScriptTextName": {
     "description": "Fallback name when saving an unnamed empty text node to the library."
