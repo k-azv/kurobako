@@ -37,6 +37,7 @@ import {
   type RewireCandidateStatus,
   type RewireDrop,
 } from "./CanvasConnection";
+import type { ConnectionEdgeRef } from "./canvasConnectionFeedback";
 import { canvasStore } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
 import { CanvasConnectionVisibilityContext } from "./contexts";
@@ -51,6 +52,7 @@ export interface ExecuteRewireCommitInput {
   readonly flushComposition: () => void;
   readonly reloadCanvas: () => Promise<void>;
   readonly endDrag: (token?: number) => void;
+  readonly revealEdges: (edges: Iterable<ConnectionEdgeRef>) => void;
   readonly showNotice: (
     text: string,
     target?: CanvasNoticeTarget,
@@ -75,6 +77,7 @@ export async function executeRewireCommit(input: ExecuteRewireCommitInput): Prom
     flushComposition,
     reloadCanvas,
     endDrag,
+    revealEdges,
     showNotice,
     setError,
     isStale,
@@ -100,7 +103,11 @@ export async function executeRewireCommit(input: ExecuteRewireCommitInput): Prom
       if (result.rewired_target_ids.length > 0) {
         await reloadCanvas();
         releaseDrag();
-        if (!isStale() && result.skipped_targets.length > 0) {
+        if (isStale()) return;
+        revealEdges(
+          result.rewired_target_ids.map((targetID) => ({ sourceID: toSourceID, targetID })),
+        );
+        if (result.skipped_targets.length > 0) {
           const rewiredCount = result.rewired_target_ids.length;
           const skippedCount = result.skipped_targets.length;
           const renderMessage = () =>

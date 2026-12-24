@@ -687,11 +687,19 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         },
         reloadCanvas: () => reloadCanvas(),
         endDrag: connectionVisibility.endDrag,
+        revealEdges: connectionVisibility.revealEdges,
         showNotice,
         setError,
         isStale: () => !mountedRef.current || activeProjectIDRef.current !== projectID,
       }),
-    [connectionVisibility.endDrag, projectID, reloadCanvas, run, showNotice],
+    [
+      connectionVisibility.endDrag,
+      connectionVisibility.revealEdges,
+      projectID,
+      reloadCanvas,
+      run,
+      showNotice,
+    ],
   );
 
   const wireBlocked = Boolean(

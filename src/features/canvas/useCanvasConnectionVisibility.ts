@@ -10,7 +10,10 @@ import {
   type ConnectionVisibilityStoreState,
   type VisibilityEdge,
 } from "./canvasConnectionVisibility";
-import { createCanvasConnectionFeedbackController } from "./canvasConnectionFeedback";
+import {
+  createCanvasConnectionFeedbackController,
+  type ConnectionEdgeRef,
+} from "./canvasConnectionFeedback";
 import { canvasStore } from "./canvasStore";
 import type {
   CanvasConnectionVisibilityContextValue,
@@ -39,6 +42,7 @@ export interface CanvasConnectionVisibilityController {
   readonly context: CanvasConnectionVisibilityContextValue;
   readonly getFocusedNodeIDs: () => ReadonlySet<string>;
   readonly isEdgeInteractive: (edge: VisibilityEdge) => boolean;
+  readonly revealEdges: (edges: Iterable<ConnectionEdgeRef>) => void;
   readonly revealCreatedEdges: (sourceIDs: Iterable<string>, targetID: string) => void;
   readonly beginDrag: (nodeIDs: Iterable<string>) => number;
   readonly endDrag: (token?: number) => void;
@@ -139,12 +143,19 @@ export function useCanvasConnectionVisibility(
     [feedbackController],
   );
 
-  const revealCreatedEdges = useCallback(
-    (sourceIDs: Iterable<string>, targetID: string) => {
+  const revealEdges = useCallback(
+    (edges: Iterable<ConnectionEdgeRef>) => {
       if (disposedRef.current || activeProjectIDRef.current !== projectID) return;
-      feedbackController.revealCreatedEdges(sourceIDs, targetID);
+      feedbackController.revealEdges(edges);
     },
     [feedbackController, projectID],
+  );
+
+  const revealCreatedEdges = useCallback(
+    (sourceIDs: Iterable<string>, targetID: string) => {
+      revealEdges(Array.from(sourceIDs, (sourceID) => ({ sourceID, targetID })));
+    },
+    [revealEdges],
   );
 
   useEffect(() => {
@@ -282,6 +293,7 @@ export function useCanvasConnectionVisibility(
     context,
     getFocusedNodeIDs,
     isEdgeInteractive,
+    revealEdges,
     revealCreatedEdges,
     beginDrag,
     endDrag,

@@ -662,4 +662,43 @@ describe("canvas connection feedback reveal lifecycle", () => {
     await clock.advance(2000);
     expect(recentStages(store)).toEqual({});
   });
+
+  test("revealEdges reveals arbitrary single-source multi-target edge sets with independent timers and reduced motion", async () => {
+    const clock = installFakeClock(150);
+    const edges = [
+      makeEdge({ id: "b->t1", source: "b", target: "t1" }),
+      makeEdge({ id: "b->t2", source: "b", target: "t2" }),
+      makeEdge({ id: "c->t3", source: "c", target: "t3" }),
+    ];
+    const { store, controller, interactiveIDs, setReducedMotion } = createFeedbackHarness(edges);
+    interactiveIDs.add("c->t3");
+    controller.revealEdges([
+      { sourceID: "b", targetID: "t1" },
+      { sourceID: "b", targetID: "t2" },
+      { sourceID: "b", targetID: "t1" },
+      { sourceID: "b", targetID: "missing" },
+      { sourceID: "c", targetID: "t3" },
+    ]);
+    expect(recentStages(store)).toEqual({ "b->t1": "holding", "b->t2": "holding" });
+
+    await clock.advance(600);
+    controller.revealEdges([{ sourceID: "b", targetID: "t2" }]);
+    await clock.advance(600);
+    expect(recentStages(store)).toEqual({ "b->t1": "fading", "b->t2": "holding" });
+    await clock.advance(150);
+    expect(recentStages(store)).toEqual({ "b->t2": "holding" });
+
+    setReducedMotion(true);
+    await clock.advance(449);
+    expect(recentStages(store)).toEqual({ "b->t2": "holding" });
+    await clock.advance(1);
+    expect(recentStages(store)).toEqual({});
+
+    interactiveIDs.clear();
+    controller.revealEdges([{ sourceID: "c", targetID: "t3" }]);
+    expect(recentStages(store)).toEqual({ "c->t3": "holding" });
+    interactiveIDs.add("c->t3");
+    controller.pruneRecentlyCreatedEdges(edges);
+    expect(recentStages(store)).toEqual({});
+  });
 });

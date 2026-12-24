@@ -15,7 +15,13 @@ export interface ConnectionFeedbackControllerOptions {
   readonly getReducedMotion: () => boolean;
 }
 
+export interface ConnectionEdgeRef {
+  readonly sourceID: string;
+  readonly targetID: string;
+}
+
 export interface ConnectionFeedbackController {
+  revealEdges: (edges: Iterable<ConnectionEdgeRef>) => void;
   revealCreatedEdges: (sourceIDs: Iterable<string>, targetID: string) => void;
   pruneRecentlyCreatedEdges: (liveEdges: readonly Edge[]) => void;
   clearRecentlyCreatedEdges: () => void;
@@ -76,10 +82,10 @@ export function createCanvasConnectionFeedbackController(
     timers.set(edgeID, holdTimer);
   };
 
-  const revealCreatedEdges = (sourceIDs: Iterable<string>, targetID: string): void => {
+  const revealEdges = (edges: Iterable<ConnectionEdgeRef>): void => {
     const edgesByID = new Map(getEdges().map((edge) => [edge.id, edge]));
     const candidates = new Set<string>();
-    for (const sourceID of sourceIDs) {
+    for (const { sourceID, targetID } of edges) {
       const edge = edgesByID.get(`${sourceID}->${targetID}`);
       if (!edge || isEdgeInteractive(edge)) continue;
       candidates.add(edge.id);
@@ -96,6 +102,10 @@ export function createCanvasConnectionFeedbackController(
       scheduleHolding(edgeID);
     }
     if (next) store.setState({ recentlyCreatedEdges: next });
+  };
+
+  const revealCreatedEdges = (sourceIDs: Iterable<string>, targetID: string): void => {
+    revealEdges(Array.from(sourceIDs, (sourceID) => ({ sourceID, targetID })));
   };
 
   const pruneRecentlyCreatedEdges = (liveEdges: readonly Edge[]): void => {
@@ -120,5 +130,10 @@ export function createCanvasConnectionFeedbackController(
     store.setState({ recentlyCreatedEdges: new Map() });
   };
 
-  return { revealCreatedEdges, pruneRecentlyCreatedEdges, clearRecentlyCreatedEdges };
+  return {
+    revealEdges,
+    revealCreatedEdges,
+    pruneRecentlyCreatedEdges,
+    clearRecentlyCreatedEdges,
+  };
 }

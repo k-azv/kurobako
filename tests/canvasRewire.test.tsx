@@ -10,11 +10,14 @@ import {
   edgeClasses,
   edgeElement,
   flushResizeObservers,
+  mockReducedMotion,
   prepareCanvasFeedbackTestEnvironment,
+  renderedEdgeIDs,
 } from "./helpers/canvasConnectionFeedback";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { dispatchPointer, flushMicrotasks, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeConfig, makeProject } from "./helpers/factories";
+import { installFakeClock } from "./helpers/fakeTimers";
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
@@ -702,7 +705,8 @@ describe("canvas Shift batch rewire integration", () => {
     expect(view.queryTestID("canvas-error")).toBeNull();
   });
 
-  test("hidden visibility mode allows Shift rewire start with feedback reveal and holds dragToken until canvas reload settles", async () => {
+  test("hidden visibility mode allows Shift rewire start with feedback reveal, holds dragToken until reload, and echoes new edges for 1200ms + 150ms", async () => {
+    const clock = installFakeClock(150);
     const reloadGate = createDeferred<CanvasNode[]>();
     let gateNextReload = false;
     const { backend, view, state } = await mountRewireWorkspace(async (method) => {
@@ -714,7 +718,7 @@ describe("canvas Shift batch rewire integration", () => {
     });
 
     await chooseVisibility(view, "hidden");
-    await waitFor(() => document.querySelectorAll(".react-flow__edge").length === 0, "edges hidden");
+    await waitFor(() => renderedEdgeIDs().length === 0, "edges hidden");
 
     const drag = await beginShiftRewire("node-a");
     await waitFor(() => Boolean(edgeElement("node-a->node-t1")), "source edges revealed during hidden drag");
@@ -732,6 +736,192 @@ describe("canvas Shift batch rewire integration", () => {
     // 重读完成前 dragToken 仍被持有，源节点关联边保持临时显露不闪烁消失
     expect(edgeElement("node-a->node-t1")).not.toBeNull();
     reloadGate.resolve(structuredClone(state.getNodes()));
-    await waitFor(() => document.querySelectorAll(".react-flow__edge").length === 0, "dragToken released after reload");
+    await waitFor(() => Boolean(edgeElement("node-b->node-t1")), "new edge echoed after reload");
+    expect(edgeElement("node-a->node-t1")).toBeNull();
+    expect(edgeClasses("node-b->node-t1")).toContain("is-connection-feedback");
+    expect(edgeClasses("node-b->node-t1")).toContain("is-recently-created");
+    await clock.advance(1200);
+    expect(edgeClasses("node-b->node-t1")).toContain("is-recently-created-fading");
+    await clock.advance(150);
+    expect(renderedEdgeIDs()).toEqual([]);
+  });
+
+  test("focused mode suppresses hover during rewire, hands off focused targets normally, and echoes unfocused targets", async () => {
+    const clock = installFakeClock(150);
+    const { backend, view } = await mountRewireWorkspace();
+    await chooseVisibility(view, "focused");
+    await clickCard("node-t1");
+    await waitFor(
+      () => view.queryTestID("node-configuration-dock")?.dataset.nodeId === "node-t1",
+      "node-t1 dock open in focused mode",
+    );
+    await waitFor(() => renderedEdgeIDs().join(",") === "node-a->node-t1", "only focused node-t1 edge visible");
+
+    const drag = await beginShiftRewire("node-a");
+    await waitFor(
+      () => renderedEdgeIDs().join(",") === "node-a->node-b,node-a->node-t1,node-a->node-t2",
+      "source edges revealed during focused rewire drag",
+    );
+    expect(edgeClasses("node-a->node-t1")).not.toContain("is-connection-feedback");
+    expect(edgeClasses("node-a->node-b")).toContain("is-connection-feedback");
+    expect(edgeClasses("node-a->node-t2")).toContain("is-connection-feedback");
+
+    // 悬停 node-b 在拖拽期被抑制，不额外显露 node-b->node-t2
+    const bCard = cardElement("node-b");
+    const bNode = bCard.closest<HTMLElement>(".react-flow__node")!;
+    const bCenter = cardCenter("node-b");
+    for (const target of [bCard, bNode]) {
+      await dispatchMouse(target, "mouseover", { x: bCenter.clientX, y: bCenter.clientY });
+      await dispatchMouse(target, "mouseenter", { x: bCenter.clientX, y: bCenter.clientY });
+    }
+    await flushMicrotasks(2);
+    expect(edgeElement("node-b->node-t2")).toBeNull();
+    for (const target of [bCard, bNode]) {
+      await dispatchMouse(target, "mouseout", { x: bCenter.clientX, y: bCenter.clientY }, { relatedTarget: document.body });
+      await dispatchMouse(target, "mouseleave", { x: bCenter.clientX, y: bCenter.clientY });
+    }
+
+    // 磁吸空白释放到 node-idle（非悬停卡片），避免悬停节点直接接管导致无法观测未关注新边回显
+    const idleSource = handleCenter("node-idle", "source");
+    const idleMagnetic = { clientX: idleSource.clientX + 8, clientY: idleSource.clientY };
+    await dispatchPointer(window, "pointermove", { buttons: 1, pointerId: drag.pointerId, ...idleMagnetic });
+    await waitFor(
+      () => cardElement("node-idle").getAttribute("data-connection-target") === "true",
+      "idle magnetic snap",
+    );
+    await dispatchPointer(window, "pointerup", { button: 0, pointerId: drag.pointerId, ...idleMagnetic });
+    await waitFor(
+      () => backend.calls.some((call) => call.method === "Nodes.RewireNodeReferences"),
+      "focused rewire committed",
+    );
+    await waitFor(
+      () =>
+        Boolean(edgeElement("node-idle->node-t1")) &&
+        Boolean(edgeElement("node-idle->node-b")) &&
+        Boolean(edgeElement("node-idle->node-t2")),
+      "all rewired edges visible after focused commit",
+    );
+    expect(edgeClasses("node-idle->node-t1")).not.toContain("is-recently-created");
+    expect(edgeClasses("node-idle->node-t1")).not.toContain("is-connection-feedback");
+    expect(edgeClasses("node-idle->node-b")).toContain("is-recently-created");
+    expect(edgeClasses("node-idle->node-t2")).toContain("is-recently-created");
+
+    await clock.advance(1200);
+    expect(edgeClasses("node-idle->node-b")).toContain("is-recently-created-fading");
+    expect(edgeClasses("node-idle->node-t2")).toContain("is-recently-created-fading");
+    await clock.advance(150);
+    expect(edgeElement("node-idle->node-b")).toBeNull();
+    expect(edgeElement("node-idle->node-t2")).toBeNull();
+    expect(edgeElement("node-idle->node-t1")).not.toBeNull();
+  });
+
+  test("hidden mode reduced-motion multi-target echo holds full 1200ms without fading, and all/cancel/zero/failure never leak echo", async () => {
+    mockReducedMotion(true);
+    const clock = installFakeClock(150);
+    let mode: "normal" | "zero" | "fail-write" | "fail-reload" = "normal";
+    let failReloadOnce = false;
+    let reloadFailedAfterWrite = false;
+    const { backend, view } = await mountRewireWorkspace(async (method, args) => {
+      if (method === "Nodes.RewireNodeReferences") {
+        if (mode === "fail-write") throw new Error("rewire write failed");
+        if (mode === "zero") {
+          const [fromID, toID] = args as [string, string];
+          return {
+            value: {
+              from_source_id: fromID,
+              to_source_id: toID,
+              rewired_target_ids: [],
+              skipped_targets: [{ target_node_id: "node-t1", reason: "incompatible_slot" }],
+            } satisfies RewireNodeReferencesResult,
+          };
+        }
+        if (mode === "fail-reload") failReloadOnce = true;
+      }
+      if (method === "Projects.GetCanvas" && failReloadOnce) {
+        failReloadOnce = false;
+        reloadFailedAfterWrite = true;
+        throw new Error("reload failed");
+      }
+      return undefined;
+    });
+
+    // all 模式下改接直接进入正常可交互态，不附加 feedback/recently-created
+    const allDrag = await beginShiftRewire("node-a");
+    const idleCenter = cardCenter("node-idle");
+    await dispatchPointer(window, "pointermove", { buttons: 1, pointerId: allDrag.pointerId, ...idleCenter });
+    await dispatchPointer(window, "pointerup", { button: 0, pointerId: allDrag.pointerId, ...idleCenter });
+    await waitFor(() => Boolean(edgeElement("node-idle->node-t2")), "all mode rewired edges");
+    expect(edgeClasses("node-idle->node-t2")).not.toContain("is-connection-feedback");
+    expect(edgeClasses("node-idle->node-t2")).not.toContain("is-recently-created");
+
+    // 切到 hidden：撤销回 node-a 后测试取消、零改接、写失败与重读失败均零泄漏
+    await chooseVisibility(view, "hidden");
+    await waitFor(() => renderedEdgeIDs().length === 0, "hidden before failure checks");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await waitFor(
+      () => canvasStore.getState().edges.some((edge) => edge.id === "node-a->node-t2"),
+      "undone back to node-a",
+    );
+    expect(renderedEdgeIDs()).toEqual([]);
+
+    const escaped = await beginShiftRewire("node-a");
+    await waitFor(() => Boolean(edgeElement("node-a->node-t1")), "hidden drag started");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => renderedEdgeIDs().length === 0, "escape releases dragToken without echo");
+    await dispatchPointer(window, "pointerup", { button: 0, pointerId: escaped.pointerId, ...idleCenter });
+
+    mode = "zero";
+    const zeroDrag = await beginShiftRewire("node-a");
+    await dispatchPointer(window, "pointermove", { buttons: 1, pointerId: zeroDrag.pointerId, ...idleCenter });
+    await dispatchPointer(window, "pointerup", { button: 0, pointerId: zeroDrag.pointerId, ...idleCenter });
+    await waitFor(() => Boolean(view.queryTestID("canvas-notice")), "zero rewire notice");
+    expect(renderedEdgeIDs()).toEqual([]);
+
+    mode = "fail-write";
+    const failWriteDrag = await beginShiftRewire("node-a");
+    await dispatchPointer(window, "pointermove", { buttons: 1, pointerId: failWriteDrag.pointerId, ...idleCenter });
+    await dispatchPointer(window, "pointerup", { button: 0, pointerId: failWriteDrag.pointerId, ...idleCenter });
+    await waitFor(() => Boolean(view.queryTestID("canvas-error")), "write failure surfaced");
+    expect(renderedEdgeIDs()).toEqual([]);
+
+    // 正常多目标改接：减弱动态下完整停留 1200ms 且无 fading 类
+    mode = "normal";
+    const okDrag = await beginShiftRewire("node-a");
+    await dispatchPointer(window, "pointermove", { buttons: 1, pointerId: okDrag.pointerId, ...idleCenter });
+    await dispatchPointer(window, "pointerup", { button: 0, pointerId: okDrag.pointerId, ...idleCenter });
+    await waitFor(
+      () =>
+        Boolean(edgeElement("node-idle->node-b")) &&
+        Boolean(edgeElement("node-idle->node-t1")) &&
+        Boolean(edgeElement("node-idle->node-t2")),
+      "multi-target reduced motion echo visible",
+    );
+    await clock.advance(1199);
+    expect(renderedEdgeIDs().sort()).toEqual([
+      "node-idle->node-b",
+      "node-idle->node-t1",
+      "node-idle->node-t2",
+    ]);
+    expect(edgeClasses("node-idle->node-t1")).not.toContain("is-recently-created-fading");
+    await clock.advance(1);
+    expect(renderedEdgeIDs()).toEqual([]);
+
+    // 重读失败路径：dragToken 仍可靠释放且绝不触发回显
+    mode = "fail-reload";
+    const failReloadDrag = await beginShiftRewire("node-idle");
+    const aCenter = cardCenter("node-a");
+    await dispatchPointer(window, "pointermove", { buttons: 1, pointerId: failReloadDrag.pointerId, ...aCenter });
+    await dispatchPointer(window, "pointerup", { button: 0, pointerId: failReloadDrag.pointerId, ...aCenter });
+    await waitFor(
+      () => reloadFailedAfterWrite && Boolean(view.queryTestID("canvas-error")),
+      "reload failure surfaced",
+    );
+    await flushMicrotasks(4);
+    expect(renderedEdgeIDs()).toEqual([]);
+    expect(backend.calls.filter((call) => call.method === "Nodes.RewireNodeReferences").length).toBeGreaterThanOrEqual(4);
   });
 });

@@ -835,7 +835,7 @@ describe("canvas connection feedback integration", () => {
       const first = latest!;
       await act(async () => {
         first.context.setMode("hidden");
-        first.revealCreatedEdges(["source"], "target");
+        first.revealEdges([{ sourceID: "source", targetID: "target" }]);
       });
       expect(first.context.store.getState().recentlyCreatedEdges.has("source->target")).toBe(true);
       expect(clock.pendingCount()).toBe(1);
@@ -847,7 +847,7 @@ describe("canvas connection feedback integration", () => {
       expect(latest!.context.store.getState().recentlyCreatedEdges.size).toBe(0);
       expect(latest!.context.store.getState().mode).toBe("all");
       await act(async () => {
-        first.revealCreatedEdges(["source"], "target");
+        first.revealEdges([{ sourceID: "source", targetID: "target" }]);
       });
       expect(clock.pendingCount()).toBe(0);
       expect(latest!.context.store.getState().recentlyCreatedEdges.size).toBe(0);
