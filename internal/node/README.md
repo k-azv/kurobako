@@ -32,7 +32,7 @@
 
 ## 生成版本历史与配置恢复
 
-`GetNode` 与 `ListProjectNodeSummaries` 的 `version_count` 来自 generation 的 `CountNodeVersions`/`CountProjectNodeVersions`；当节点类型为 `image`/`video` 且 `version_count >= 2` 时，额外填充按 `version_number` 升序（同号按创建时间升序）排列的最近至多 3 条 `version_previews`（`NodeVersionPreview` 仅含 `id`、`version_number` 与可选 `media`，为空时在 JSON 中省略），0/1 版本及 `audio`/`text` 节点不查询也不下发该字段。项目级读取仅在存在符合条件节点时按筛出的候选节点 ID 分批调用 `generation.ListProjectRecentVersionRows`，单节点读取调用 `generation.ListNodeRecentVersionRows`（仅扫目标节点索引），并将产出素材合并进既有批量 `GetMediaPreviews` 一次性水合。`NodeProjectID` 在 `Store.WithRead` 内按节点 ID 解析所属项目供撤销服务串行化定位，节点缺失返回 `node_not_found`；`ListNodeVersions` 在 `Store.WithRead` 内按 `version_number` 升序读取并水合媒体预览，不检查任务锁
+`GetNode`、`ListProjectNodeSummaries` 与 `EnrichNodeSummaries`（供 `project.GetCanvas` 为单快照读取的节点身份行补齐摘要）的 `version_count` 来自 generation 的 `CountNodeVersions`/`CountProjectNodeVersions`；当节点类型为 `image`/`video` 且 `version_count >= 2` 时，额外填充按 `version_number` 升序（同号按创建时间升序）排列的最近至多 3 条 `version_previews`（`NodeVersionPreview` 仅含 `id`、`version_number` 与可选 `media`，为空时在 JSON 中省略），0/1 版本及 `audio`/`text` 节点不查询也不下发该字段。项目级读取仅在存在符合条件节点时按筛出的候选节点 ID 分批调用 `generation.ListProjectRecentVersionRows`，单节点读取调用 `generation.ListNodeRecentVersionRows`（仅扫目标节点索引），并将产出素材合并进既有批量 `GetMediaPreviews` 一次性水合。`NodeProjectID` 在 `Store.WithRead` 内按节点 ID 解析所属项目供撤销服务串行化定位，节点缺失返回 `node_not_found`；`ListNodeVersions` 在 `Store.WithRead` 内按 `version_number` 升序读取并水合媒体预览，不检查任务锁
 
 `SelectNodeVersion` 在节点写锁内校验版本归属与成果素材，只更新当前素材、`selected_version_id` 与 `type_locked`，并在写锁内直接沿用已读取节点的 `version_previews` 构造提交后的节点快照返回，不额外查库；`DeleteGenerationVersion` 拒绝删除当前选用版本并返回 `ErrCannotDeleteSelectedVersion`，允许时只删版本单行
 

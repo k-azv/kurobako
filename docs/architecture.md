@@ -214,7 +214,7 @@ flowchart TD
 
 | 数据 | 所有者 | 关键关系 |
 | --- | --- | --- |
-| 项目与画布布局（`projects`、`canvas_nodes`） | 项目与画布 | 节点操作经节点模块，连线据节点引用呈现 |
+| 项目与画布布局（`projects`、`canvas_nodes`、`canvas_groups`） | 项目与画布 | 节点操作经节点模块，连线据节点引用呈现 |
 | 节点、当前内容、配置、引用与任务关联（`nodes`、`node_config`、`node_config_assets`、`node_references`） | 节点 | 遵循 [版本、提交与 metadata](#版本提交与-metadata) |
 | `Blob`、本项目素材、单跳 metadata 与本地衍生来源（`blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`asset_derivations`、`asset_derivation_inputs`） | 素材管理 | 4 类显式实体共享 `Blob`，归零即回收（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)）；本地衍生来源与 AI 配方隔离（见 [ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)） |
 | 供应商配置与凭据 | 生成与历史 | 存 `providers.json`；配置、任务与 metadata 仅存 `provider_id` |
