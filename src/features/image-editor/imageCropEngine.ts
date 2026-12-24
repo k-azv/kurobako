@@ -135,18 +135,30 @@ function resolveLockedSizeFromMajor(
   minSize: { width: number; height: number },
   ratio: number,
 ): { width: number; height: number } {
-  const maxSize = computeMaxInscribedRectSize(availableWidth, availableHeight, ratio);
+  const safeW = normalizeSourceDimension(availableWidth);
+  const safeH = normalizeSourceDimension(availableHeight);
+  // 按前向取整映射反推精确最大整数主边，避免外拖时因舍入差异低于起拖选区
   if (ratio >= 1) {
-    const minW = Math.min(minSize.width, maxSize.width);
-    const minH = Math.min(minSize.height, maxSize.height);
-    const width = clampInt(Math.round(desiredMajor), minW, maxSize.width);
-    const height = clampInt(Math.round(width / ratio), minH, maxSize.height);
+    let maxW = Math.min(safeW, Math.floor((safeH + 0.5) * ratio));
+    while (maxW > 1 && Math.round(maxW / ratio) > safeH) {
+      maxW -= 1;
+    }
+    const maxH = clampInt(Math.round(maxW / ratio), 1, safeH);
+    const minW = Math.min(minSize.width, maxW);
+    const minH = Math.min(minSize.height, maxH);
+    const width = clampInt(Math.round(desiredMajor), minW, maxW);
+    const height = clampInt(Math.round(width / ratio), minH, maxH);
     return { width, height };
   }
-  const minH = Math.min(minSize.height, maxSize.height);
-  const minW = Math.min(minSize.width, maxSize.width);
-  const height = clampInt(Math.round(desiredMajor), minH, maxSize.height);
-  const width = clampInt(Math.round(height * ratio), minW, maxSize.width);
+  let maxH = Math.min(safeH, Math.floor((safeW + 0.5) / ratio));
+  while (maxH > 1 && Math.round(maxH * ratio) > safeW) {
+    maxH -= 1;
+  }
+  const maxW = clampInt(Math.round(maxH * ratio), 1, safeW);
+  const minH = Math.min(minSize.height, maxH);
+  const minW = Math.min(minSize.width, maxW);
+  const height = clampInt(Math.round(desiredMajor), minH, maxH);
+  const width = clampInt(Math.round(height * ratio), minW, maxW);
   return { width, height };
 }
 
@@ -169,9 +181,18 @@ export function applyAspectPreset(
   const height = normalizeSourceDimension(sourceHeight);
   const ratio = resolveAspectRatio(nextPreset, width, height);
   if (ratio === null) {
+    const minW = Math.min(MIN_CROP_EDGE, width);
+    const minH = Math.min(MIN_CROP_EDGE, height);
+    const [left, right] = clampAxisSpan(state.rect.x, state.rect.x + state.rect.width, minW, width);
+    const [top, bottom] = clampAxisSpan(
+      state.rect.y,
+      state.rect.y + state.rect.height,
+      minH,
+      height,
+    );
     return {
       aspectPreset: "free",
-      rect: { ...state.rect },
+      rect: { x: left, y: top, width: right - left, height: bottom - top },
     };
   }
   const maxFit = computeMaxInscribedRectSize(width, height, ratio);

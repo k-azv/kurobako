@@ -169,7 +169,7 @@ describe("imageCropEngine", () => {
     });
     expect(moved).toEqual({ x: 700, y: 0, width: 300, height: 200 });
 
-    // 自由模式从定比例极小贴边矩形切回后，拖动底边与右边均不得越界且须满足最小边长
+    // 自由模式从定比例极小贴边矩形切回后，立即补足最小边长且继续平移或拖动均合法不越界
     const minWide = applyCropDrag({
       startRect: { x: 0, y: 0, width: 400, height: 225 },
       handle: "se",
@@ -196,6 +196,20 @@ describe("imageCropEngine", () => {
       400,
       300,
     );
+    expect(freeState).toEqual({
+      aspectPreset: "free",
+      rect: { x: 384, y: 284, width: 16, height: 16 },
+    });
+    const movedFree = applyCropDrag({
+      startRect: freeState.rect,
+      handle: "move",
+      deltaX: -100,
+      deltaY: 50,
+      aspectPreset: freeState.aspectPreset,
+      sourceWidth: 400,
+      sourceHeight: 300,
+    });
+    expect(movedFree).toEqual({ x: 284, y: 284, width: 16, height: 16 });
     const draggedBottom = applyCropDrag({
       startRect: freeState.rect,
       handle: "s",
@@ -352,6 +366,41 @@ describe("imageCropEngine", () => {
     expect(squareExpandedDown).toEqual({ x: 0, y: 50, width: 100, height: 100 });
     expect(squareExpandedDown.x + squareExpandedDown.width / 2).toBe(50);
     expect(squareExpandedDown.y).toBe(50);
+
+    // 前向取整可达的最大整数主边在向外拖边手柄时不得回缩或越界
+    expect(
+      applyCropDrag({
+        startRect: { x: 0, y: 0, width: 16, height: 7 },
+        handle: "e",
+        deltaX: 50,
+        deltaY: 0,
+        aspectPreset: "original",
+        sourceWidth: 220,
+        sourceHeight: 100,
+      }),
+    ).toEqual({ x: 0, y: 0, width: 16, height: 7 });
+    expect(
+      applyCropDrag({
+        startRect: { x: 0, y: 0, width: 44, height: 1 },
+        handle: "e",
+        deltaX: 50,
+        deltaY: 0,
+        aspectPreset: "original",
+        sourceWidth: 3000,
+        sourceHeight: 100,
+      }),
+    ).toEqual({ x: 0, y: 0, width: 44, height: 1 });
+    expect(
+      applyCropDrag({
+        startRect: { x: 0, y: 0, width: 7, height: 16 },
+        handle: "s",
+        deltaX: 0,
+        deltaY: 50,
+        aspectPreset: "original",
+        sourceWidth: 100,
+        sourceHeight: 220,
+      }),
+    ).toEqual({ x: 0, y: 0, width: 7, height: 16 });
   });
 
   test("resolves extreme integer rounding and minimum-size boundaries without deadlock", () => {
