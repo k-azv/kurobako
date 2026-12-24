@@ -46,6 +46,14 @@ func (service *Service) PrepareMediaFromReader(ctx context.Context, projectID, f
 	return admitPreparedNodeMedia(prepared)
 }
 
+func (service *Service) PrepareImageMediaFromReader(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader) (*PreparedNodeMedia, error) {
+	prepared, err := service.assets.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, "image")
+	if err != nil {
+		return nil, err
+	}
+	return admitPreparedNodeMedia(prepared)
+}
+
 func admitPreparedNodeMedia(prepared *asset.PreparedMedia) (*PreparedNodeMedia, error) {
 	rule, known := rules[prepared.Asset.Kind]
 	if prepared.Asset.Kind == "text" || !known || rule.ContentKind != prepared.Asset.Kind {
