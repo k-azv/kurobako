@@ -13262,6 +13262,36 @@ func (msgs Messages) CanvasMenuDeleteNode() string {
 	return Catalog.Format(msgs.locale, "canvasMenuDeleteNode", nil)
 }
 
+// CanvasMenuCopy says "Copy"
+// in the language the app shows.
+//
+// Context menu item label to copy selected canvas nodes.
+func CanvasMenuCopy() string { return In(i18n.Locale()).CanvasMenuCopy() }
+
+// CanvasMenuCopy says "Copy"
+// in the language of msgs.
+//
+// Context menu item label to copy selected canvas nodes.
+func (msgs Messages) CanvasMenuCopy() string {
+	return Catalog.Format(msgs.locale, "canvasMenuCopy", nil)
+}
+
+// CanvasMenuPaste says "Paste"
+// in the language the app shows.
+//
+// Context menu item label to paste copied nodes or clipboard media onto the
+// canvas.
+func CanvasMenuPaste() string { return In(i18n.Locale()).CanvasMenuPaste() }
+
+// CanvasMenuPaste says "Paste"
+// in the language of msgs.
+//
+// Context menu item label to paste copied nodes or clipboard media onto the
+// canvas.
+func (msgs Messages) CanvasMenuPaste() string {
+	return Catalog.Format(msgs.locale, "canvasMenuPaste", nil)
+}
+
 // CanvasMenuAriaLabel says "Canvas menu"
 // in the language the app shows.
 //

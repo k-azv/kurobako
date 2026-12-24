@@ -4410,6 +4410,14 @@
   "@canvasMenuDeleteNode": {
     "description": "Context menu item label to delete a single node."
   },
+  "canvasMenuCopy": "Copy",
+  "@canvasMenuCopy": {
+    "description": "Context menu item label to copy selected canvas nodes."
+  },
+  "canvasMenuPaste": "Paste",
+  "@canvasMenuPaste": {
+    "description": "Context menu item label to paste copied nodes or clipboard media onto the canvas."
+  },
   "canvasMenuAriaLabel": "Canvas menu",
   "@canvasMenuAriaLabel": {
     "description": "Accessible label for the canvas context menu."

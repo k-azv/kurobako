@@ -5104,6 +5104,18 @@ export interface Messages {
    */
   canvasMenuDeleteNode(): string;
   /**
+   * Context menu item label to copy selected canvas nodes.
+   *
+   * `Copy`
+   */
+  canvasMenuCopy(): string;
+  /**
+   * Context menu item label to paste copied nodes or clipboard media onto the canvas.
+   *
+   * `Paste`
+   */
+  canvasMenuPaste(): string;
+  /**
    * Accessible label for the canvas context menu.
    *
    * `Canvas menu`
@@ -9017,6 +9029,8 @@ const catalog = createCatalog<Messages>({
     "canvasMenuDeleteSelection": ["items"],
     "canvasMenuDeleteNodes": ["count"],
     "canvasMenuDeleteNode": [],
+    "canvasMenuCopy": [],
+    "canvasMenuPaste": [],
     "canvasMenuAriaLabel": [],
     "canvasMenuEditText": [],
     "canvasMenuSaveToLibrary": [],
@@ -10379,6 +10393,8 @@ const catalog = createCatalog<Messages>({
       "canvasMenuDeleteSelection": "Delete {items}",
       "canvasMenuDeleteNodes": "{count, plural, one {Delete # node} other {Delete # nodes}}",
       "canvasMenuDeleteNode": "Delete Node",
+      "canvasMenuCopy": "Copy",
+      "canvasMenuPaste": "Paste",
       "canvasMenuAriaLabel": "Canvas menu",
       "canvasMenuEditText": "Edit Text",
       "canvasMenuSaveToLibrary": "Save to Library",
@@ -11740,6 +11756,8 @@ const catalog = createCatalog<Messages>({
       "canvasMenuDeleteSelection": "删除 {items}",
       "canvasMenuDeleteNodes": "{count, plural, other {删除 # 个节点}}",
       "canvasMenuDeleteNode": "删除节点",
+      "canvasMenuCopy": "复制",
+      "canvasMenuPaste": "粘贴",
       "canvasMenuAriaLabel": "画布菜单",
       "canvasMenuEditText": "编辑正文",
       "canvasMenuSaveToLibrary": "保存到资源库",

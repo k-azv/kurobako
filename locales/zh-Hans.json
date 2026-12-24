@@ -850,6 +850,8 @@
   "canvasMenuDeleteSelection": "删除 {items}",
   "canvasMenuDeleteNodes": "{count, plural, other {删除 # 个节点}}",
   "canvasMenuDeleteNode": "删除节点",
+  "canvasMenuCopy": "复制",
+  "canvasMenuPaste": "粘贴",
   "canvasMenuAriaLabel": "画布菜单",
   "canvasMenuEditText": "编辑正文",
   "canvasMenuSaveToLibrary": "保存到资源库",
