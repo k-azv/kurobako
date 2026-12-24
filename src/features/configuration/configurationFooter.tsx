@@ -376,51 +376,68 @@ export interface ConfigurationFooterProps {
 }
 
 const CANDIDATE_COUNT_OPTIONS = [1, 2, 3, 4] as const;
+const CANDIDATE_COUNT_ITEMS = CANDIDATE_COUNT_OPTIONS.map((count) => ({
+  value: String(count),
+  label: `×${count}`,
+}));
 
 interface CandidateCountControlProps {
   value: number;
   disabled: boolean;
+  suspended: boolean;
   onChange: (count: number) => void;
 }
 
 function CandidateCountControl({
   value,
   disabled,
+  suspended,
   onChange,
 }: CandidateCountControlProps): React.JSX.Element {
   const { messages } = useLocale();
   const normalized = value >= 1 && value <= 4 ? value : 1;
   return (
-    <div
-      role="group"
-      aria-label={messages.panelCandidateCountAriaLabel()}
-      className="inline-flex h-[30px] flex-none items-center gap-0.5 rounded-md bg-interactive-rest p-[3px]"
-      data-testid="configuration-candidate-count"
+    <ConfigurationSelect
+      suspended={suspended}
+      items={CANDIDATE_COUNT_ITEMS}
+      value={String(normalized)}
+      disabled={disabled}
+      onValueChange={(nextValue) => {
+        if (typeof nextValue !== "string") return;
+        const parsed = Number(nextValue);
+        if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 4 && parsed !== normalized) {
+          onChange(parsed);
+        }
+      }}
     >
-      {CANDIDATE_COUNT_OPTIONS.map((count) => {
-        const active = normalized === count;
-        return (
-          <button
-            key={count}
-            type="button"
-            disabled={disabled}
-            aria-pressed={active}
-            data-testid={`configuration-candidate-count-${count}`}
-            className={cn(
-              "inline-flex h-full cursor-pointer items-center justify-center rounded-sm border-0 px-1.5 font-mono text-[11px] leading-none font-semibold tabular-nums transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-42",
-              active
-                ? "bg-interactive-strong text-ink-primary"
-                : "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
-            )}
-            onClick={() => {
-              if (!active) onChange(count);
-            }}
+      <SelectTrigger
+        shape="pill"
+        className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-[52px]! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! pr-[9px]! pl-[10px]! font-mono text-[11px]! font-semibold whitespace-nowrap tabular-nums hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:min-w-[46px]! max-[760px]:px-[8px]! [&_.ui-select-icon_svg]:size-3"
+        data-testid="configuration-candidate-count"
+        aria-label={messages.panelCandidateCountAriaLabel()}
+        title={messages.panelCandidateCountAriaLabel()}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent
+        className="min-w-[78px]"
+        align="start"
+        side="bottom"
+        sideOffset={8}
+        finalFocus={!suspended}
+      >
+        {CANDIDATE_COUNT_ITEMS.map((item) => (
+          <SelectItem
+            key={item.value}
+            value={item.value}
+            data-testid={`configuration-candidate-count-${item.value}`}
+            className="font-mono text-[11px] font-semibold tabular-nums"
           >
-            ×{count}
-          </button>
-        );
-      })}
-    </div>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </ConfigurationSelect>
   );
 }
 
@@ -802,6 +819,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         <CandidateCountControl
           value={candidateCount}
           disabled={readOnly || suspended}
+          suspended={suspended}
           onChange={changeCandidateCount}
         />
       ) : null}

@@ -71,7 +71,7 @@ export function SelectContent({
   align = "start",
   side = "bottom",
   sideOffset = 6,
-  alignItemWithTrigger,
+  alignItemWithTrigger = false,
   children,
   ...props
 }: Omit<ComponentProps<typeof SelectPrimitive.Popup>, "className"> &

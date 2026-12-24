@@ -585,7 +585,6 @@ export function ProviderModelModal({
                     align="start"
                     side="bottom"
                     sideOffset={6}
-                    alignItemWithTrigger={false}
                     data-testid="provider-model-modal-binding-popup"
                   >
                     {llmOptions.map((option) => (
@@ -840,7 +839,6 @@ export function ProviderModelModal({
                     align="start"
                     side="bottom"
                     sideOffset={6}
-                    alignItemWithTrigger={false}
                     data-testid="provider-model-modal-binding-popup"
                   >
                     {bindingMode === "protocol"

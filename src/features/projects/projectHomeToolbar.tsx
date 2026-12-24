@@ -261,7 +261,6 @@ export function renderProjectHeader({
             align="end"
             side="bottom"
             sideOffset={6}
-            alignItemWithTrigger={false}
             className="w-[170px]"
             data-testid="project-sort-popup"
           >

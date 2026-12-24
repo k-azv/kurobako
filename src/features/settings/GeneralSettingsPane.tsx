@@ -117,7 +117,6 @@ export function GeneralSettingsPane(): React.JSX.Element {
               align="end"
               side="bottom"
               sideOffset={6}
-              alignItemWithTrigger={false}
               className="max-h-[240px] w-[212px]"
               data-testid="settings-language-popup"
             >

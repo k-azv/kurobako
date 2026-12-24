@@ -120,18 +120,21 @@ describe("configuration candidate count selector", () => {
         () => Boolean(view.queryTestID("configuration-candidate-count")),
         `${kind} candidate count control rendered`,
       );
-      expect(view.byTestID("configuration-candidate-count-1").getAttribute("aria-pressed")).toBe(
-        "true",
+      expect(view.byTestID("configuration-candidate-count").textContent?.trim()).toBe("×1");
+      await act(async () => {
+        view.byTestID("configuration-candidate-count").click();
+        await Promise.resolve();
+      });
+      await waitFor(
+        () => Boolean(view.queryTestID(`configuration-candidate-count-${targetCount}`)),
+        `${kind} candidate count menu opened`,
       );
       await act(async () => {
         view.byTestID(`configuration-candidate-count-${targetCount}`).click();
         await Promise.resolve();
       });
       await waitFor(
-        () =>
-          view
-            .byTestID(`configuration-candidate-count-${targetCount}`)
-            .getAttribute("aria-pressed") === "true",
+        () => view.byTestID("configuration-candidate-count").textContent?.trim() === `×${targetCount}`,
         `${kind} candidate count updated to ${targetCount}`,
       );
       await view.unmount();
