@@ -96,6 +96,51 @@ func (cmd restoreCreatedNodeCommand) apply(ctx context.Context, service *Service
 	return outcome, nil
 }
 
+type pasteNodesCommand struct {
+	projectID string
+	nodeIDs   []string
+}
+
+func (pasteNodesCommand) kind() string { return KindPasteNodes }
+func (cmd pasteNodesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	snapshot, skipReason, err := service.projects.DeleteCreatedCanvasNodes(ctx, cmd.projectID, cmd.nodeIDs)
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if skipReason != "" {
+		noticeCode := NoticeTargetsUnavailableSkipped
+		if skipReason == project.RedoDeleteSkipNewOutputs {
+			noticeCode = NoticeCreateSkippedHasOutputs
+		}
+		return applyOutcome{applied: false, noticeCode: noticeCode}, nil
+	}
+	return applyOutcome{
+		applied: true,
+		inverse: restorePastedNodesCommand{projectID: cmd.projectID, snapshot: snapshot},
+	}, nil
+}
+
+type restorePastedNodesCommand struct {
+	projectID string
+	snapshot  project.RestoreCanvasSnapshot
+}
+
+func (restorePastedNodesCommand) kind() string { return KindPasteNodes }
+func (cmd restorePastedNodesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	result, err := service.projects.RestoreCanvasNodesWithOptions(
+		ctx, cmd.projectID, cmd.snapshot, node.RestoreNodesOptions{RequirePrimaryAsset: true},
+	)
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if len(result.RestoredNodeIDs) == 0 {
+		return applyOutcome{applied: false, noticeCode: NoticeTargetsUnavailableSkipped}, nil
+	}
+	outcome := restoreNodesOutcome(result)
+	outcome.inverse = pasteNodesCommand{projectID: cmd.projectID, nodeIDs: result.RestoredNodeIDs}
+	return outcome, nil
+}
+
 type deleteSelectionCommand struct {
 	projectID string
 	snapshot  project.RestoreCanvasSnapshot
@@ -759,6 +804,53 @@ func (service *Service) CreateCanvasNodeFromMediaReader(
 		return service.projects.CreateCanvasNodeFromMediaReader(
 			ctx, projectID, fileName, declaredMIME, source, positionX, positionY,
 		)
+	})
+}
+
+func (service *Service) pasteCanvasNodes(projectID string, paste func() (project.PasteCanvasResult, error)) (project.PasteCanvasResult, error) {
+	var (
+		result project.PasteCanvasResult
+		runErr error
+	)
+	service.runProjectUndoable(projectID, func(stack *projectStack, epoch uint64) bool {
+		result, runErr = paste()
+		if runErr != nil || len(result.Nodes) == 0 {
+			return false
+		}
+		nodeIDs := make([]string, len(result.Nodes))
+		for index, item := range result.Nodes {
+			nodeIDs[index] = item.Node.ID
+		}
+		_, pushed := service.pushOnStack(projectID, stack, epoch, pasteNodesCommand{
+			projectID: projectID, nodeIDs: nodeIDs,
+		})
+		return pushed
+	})
+	if runErr != nil {
+		return project.PasteCanvasResult{}, runErr
+	}
+	return result, nil
+}
+
+func (service *Service) PasteCanvasClipboard(
+	ctx context.Context,
+	projectID, token, copySuffix string,
+	placement project.CanvasPastePlacement,
+) (project.PasteCanvasResult, error) {
+	return service.pasteCanvasNodes(projectID, func() (project.PasteCanvasResult, error) {
+		return service.projects.PasteCanvasClipboard(ctx, projectID, token, copySuffix, placement)
+	})
+}
+
+func (service *Service) DuplicateCanvasSelection(
+	ctx context.Context,
+	projectID string,
+	nodeIDs []string,
+	copySuffix string,
+	offsetX, offsetY float64,
+) (project.PasteCanvasResult, error) {
+	return service.pasteCanvasNodes(projectID, func() (project.PasteCanvasResult, error) {
+		return service.projects.DuplicateCanvasSelection(ctx, projectID, nodeIDs, copySuffix, offsetX, offsetY)
 	})
 }
 

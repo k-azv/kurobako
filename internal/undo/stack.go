@@ -30,6 +30,7 @@ const (
 	KindRenameNode              = "rename_node"
 	KindChangeNodeType          = "change_node_type"
 	KindResizeNode              = "resize_node"
+	KindPasteNodes              = "paste_nodes"
 )
 
 const (
