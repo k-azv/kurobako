@@ -50,6 +50,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [canvas_resize_flow.py](e2e/canvas_resize_flow.py) | 单节点视觉缩放桌面 E2E 闭环（真实 `RemoteDesktop` 角点拖拽等比放大、外置名称与左右连线端点实时跟随、搜索居中定位对准放大中心、`Ctrl+Z` / `Ctrl+Shift+Z` 双向撤销重做与可点击轻提示、跨重启持久化还原与底层素材/导出原始像素不变） |
 | [canvas_minimap.py](e2e/canvas_minimap.py) | 画布小地图桌面 E2E 闭环（真实 `RemoteDesktop` 验证单节点缩放比例同步、框外点击远端直线居中且全程缩放恒定、框内拖拽连续平移并落盘、底栏开关收起与展开，以及 `860×560` 桌面最小窗口下与底栏、设置按钮及左侧工具栏非交叠可命中） |
 | [canvas_copy_paste.py](e2e/canvas_copy_paste.py) | 画布多节点带连线复制粘贴桌面 E2E 闭环（真实 `RemoteDesktop` `Ctrl+C`/`Ctrl+V` 自定义 MIME 令牌读写、媒体共享与文本独立、小地图/搜索/「仅当前节点」连线显示同步、`paste_nodes` 整批原子撤销与按原标识重做，以及 `wl-copy` 外部 PNG 覆盖系统剪贴板后的仲裁与像素校验） |
+| [canvas_groups.py](e2e/canvas_groups.py) | 画布编组全链路桌面 E2E 闭环（`Ctrl+G` 框选编组、双击标题重命名与莫兰迪色标切换、拖拽编组整体移动、拖入外部自由节点虚线吸纳与无重叠规整落位、`Ctrl+F` 搜索编组名称高亮居中与小地图绘制、选中编组 `Ctrl+C`/`Ctrl+V` 副本编组、`Ctrl+Z`/`Ctrl+Shift+Z` 双向撤销重做、重启持久化还原、`Delete` 删除编组与节点并恢复，以及 `Ctrl+Shift+G` 取消编组保留节点） |
 | [canvas_wire_create.py](e2e/canvas_wire_create.py) | 单节点与多选聚合输出口拖线至空白创建并连接桌面 E2E 闭环（真实 `RemoteDesktop` 拖线弹出「创建并连接」菜单、冻结预览与聚合计数微胶囊、左端口对齐、空间行聚类排序、隐藏态成线回显与一步 `Ctrl+Z`/`Ctrl+Shift+Z` 撤销重做） |
 | [canvas_rewire.py](e2e/canvas_rewire.py) | 画布按住 `Shift` 批量改接整束输出连线桌面 E2E 闭环（真实 `RemoteDesktop` 在「全部隐藏」模式起拖并中途松开 `Shift`、原出边只读降暗显露、磁吸计数微胶囊、多目标 `1200ms + 150ms` 成线回显、下游提示词 `@` 引用原槽位名称同步与一步 `Ctrl+Z`/`Ctrl+Shift+Z` 撤销重做） |
 | [prompt_mention_link.py](e2e/prompt_mention_link.py) | 生成面板提示词 `@` 搜索并连线画布新节点桌面 E2E 闭环（隐藏态 `1200ms + 150ms` 成线回显与焦点/镜头静止核验、切回「全部显示」核验真实边、输入框局部 `Ctrl+Z`/`Ctrl+Shift+Z` 保留连线与失焦后项目级两步双向撤销/重做） |

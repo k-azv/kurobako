@@ -12,6 +12,7 @@ from e2e import undo_flow
 from e2e.canvas_connection_feedback import verify_canvas_connection_feedback
 from e2e.canvas_connection_visibility import verify_canvas_connection_visibility, verify_canvas_focused_connections
 from e2e.canvas_copy_paste import verify_canvas_copy_paste
+from e2e.canvas_groups import verify_canvas_groups, verify_canvas_groups_persisted
 from e2e.canvas_minimap import verify_canvas_minimap
 from e2e.canvas_resize_flow import verify_node_resize, verify_node_resize_persisted
 from e2e.canvas_rewire import verify_canvas_rewire
@@ -19,12 +20,7 @@ from e2e.canvas_search import verify_canvas_search
 from e2e.canvas_wire_create import verify_canvas_wire_create
 from e2e.prompt_mention_link import verify_prompt_mention_link
 from e2e.db import database_path_for_pid, temporary_task_lock
-from e2e.canvas_pointer import (
-    marquee_around,
-    verify_aggregate_batch_wiring,
-    verify_canvas_tool_modes,
-    verify_multi_selection_boundaries,
-)
+from e2e.canvas_pointer import (marquee_around, verify_aggregate_batch_wiring, verify_canvas_tool_modes, verify_multi_selection_boundaries)
 from e2e.dom import (
     add_node,
     add_node_at,
@@ -1085,7 +1081,7 @@ def _verify_trusted_pointer_menus(automation: Automation, env: dict[str, str], s
         automation.eval("window.getSelection().removeAllRanges();return true;")
 
 
-def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, env: dict[str, str], ctx: SuiteContext) -> tuple[str, dict[str, Any], dict[str, Any]]:
+def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, env: dict[str, str], ctx: SuiteContext) -> tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]:
     project = create_project(automation, f"Canvas Authoring {time.strftime('%H%M%S')}")
     first_text = _verify_empty_canvas_guide(automation, temp_path)
 
@@ -1151,6 +1147,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_canvas_rewire(ctx)
     verify_prompt_mention_link(ctx)
     verify_canvas_minimap(ctx)
+    group_state = verify_canvas_groups(automation, env, project)
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")
@@ -1160,7 +1157,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     ctx.capture_screenshot(automation)
     snapshot = mygo_call(automation, "Projects.GetCanvas", project)
     automation.menu("文件", "退出 Kurobako")
-    return project, snapshot, resize_state
+    return project, snapshot, resize_state, group_state
 
 
 def _normalize_canvas(canvas: dict[str, Any]) -> dict[str, Any]:
@@ -1174,8 +1171,8 @@ def _normalize_canvas(canvas: dict[str, Any]) -> dict[str, Any]:
     return scrub(canvas)
 
 
-def _run_restart(automation: Automation, _window: int, _pid: int, state: tuple[str, dict[str, Any], dict[str, Any]], temp_path: Path, _env: dict[str, str]) -> None:
-    project, snapshot, resize_state = state
+def _run_restart(automation: Automation, _window: int, _pid: int, state: tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]], temp_path: Path, env: dict[str, str]) -> None:
+    project, snapshot, resize_state, group_state = state
     open_project(automation, project)
     expected_count = len(snapshot["nodes"])
     wait_for(automation, f"return document.querySelectorAll('.react-flow__node').length==={expected_count};", "restored nodes")
@@ -1191,6 +1188,7 @@ def _run_restart(automation: Automation, _window: int, _pid: int, state: tuple[s
     )
 
     verify_node_resize_persisted(automation, project, resize_state, temp_path)
+    verify_canvas_groups_persisted(automation, env, project, group_state)
     automation.menu("文件", "退出 Kurobako")
 
 
