@@ -1,6 +1,6 @@
 # node
 
-管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[saved_prompt.go](saved_prompt.go)、[config_overwrite.go](config_overwrite.go)、[evaluated.go](evaluated.go)、[config_snap.go](config_snap.go) 与 [config_switch.go](config_switch.go)，版本见 [versions.go](versions.go)，复制见 [clone.go](clone.go)，引用见 [references.go](references.go)，批量改接见 [rewire.go](rewire.go)，带连线新建准备见 [wire_create.go](wire_create.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)，选区复制准备见 [copy.go](copy.go)
+管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[saved_prompt.go](saved_prompt.go)、[config_overwrite.go](config_overwrite.go)、[evaluated.go](evaluated.go)、[config_snap.go](config_snap.go) 与 [config_switch.go](config_switch.go)，版本见 [versions.go](versions.go)，复制见 [clone.go](clone.go)，引用见 [references.go](references.go)，批量改接见 [rewire.go](rewire.go)，带连线新建准备见 [wire_create.go](wire_create.go)，衍生图片节点准备见 [derived.go](derived.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)，选区复制准备见 [copy.go](copy.go)
 
 ## 表与类型
 
@@ -27,6 +27,8 @@
 `PrepareNodeFromPreparedMediaStatements` 在调用方 `Store.WithWrite` 内校验素材归属与类型规则并分配名称，返回满足 `blobs` → `project_assets` → `nodes` 顺序的语句；[project](../project/README.md#画布节点) 的两个 `CreateCanvasNodeFromMedia*` 将其与布局合并提交
 
 `FillEmptyNodeFromMedia*`/`SetNodeMediaFrom*` 入口共用流程：校验节点、非文本、空节点填充要求与任务锁，准备媒体后在节点写锁内单事务写入。空节点首填写内容与自动名称；替换保持名称、清空 `selected_version_id` 并返回 `ImportNodeMediaResult`。成功后发布素材 `created` 与节点 `updated`，失败不产生素材、节点变更或通知并被 `Release` 清理
+
+`PrepareImageMediaFromReader`、`ValidateDerivedImageOperation` 与 `PrepareDerivedImageNodeStatements`（[derived.go](derived.go)）供 [project](../project/README.md#画布节点) 在调用方写锁内准备本地衍生图片节点（当前支持 `DerivationOpImageCrop` / `"image_crop"` 与 `ImageCropParams`）：只读校验源节点存在、同项目且类型为 `image`（不检查源节点任务锁且不修改源节点），校验 `sourceAssetID` 为同项目就绪图片素材（不强制等于源节点 `current_asset_id`，同时支持历史版本预览裁剪与后台任务并发更新后的提交）；强校验输出 MIME 与源图契约一致（`image/jpeg` 须输出 `image/jpeg`，`image/png` 或 `image/gif` 须输出 `image/png`），以及裁剪矩形坐标、宽高与 `aspect_ratio` 10 项枚举同时匹配源图与导出图实际像素。归档名按 `<archiveAssetStem>-crop<ext>` 写入，节点自动命名为 `<源节点名> 裁剪` / `<SourceName> Crop`（空白回退当前语言图片前缀、重名递增并置 `name_is_auto = true`）；新节点置 `type_locked = true`、`selected_version_id = ""`、`next_version_number = 1`、`HasDerivation = true` 与 `HasMetadata = false`，与 `PrepareNewNodeWithReferencesStatements` 共用默认图片模型及参考槽位规则构建初始配置（`revision = 1`）并按外键顺序返回 `blobs` → `project_assets` → `asset_derivations` → `asset_derivation_inputs` → `nodes` → `node_config` → `node_config_assets` → `node_references` 语句
 
 ## 生成版本历史与配置恢复
 

@@ -42,9 +42,9 @@
 
 `ThumbnailURL` 为最长边超过 512 像素的 JPEG/PNG 与 MP4/WebM 返回 `/thumb/<relativePath>`：图片按需缩放并缓存，同 key 并发去重，不支持格式或非标准方向时回退原图；视频封面仅在 Linux 与 macOS 启用，经 FFmpeg 截取首帧并复用 `os.Root` 句柄，受并发上限与 10 秒超时约束，失败时 `/thumb/` 返回 `404` 而不回退原视频。`ThumbnailSource` 与 `ThumbnailPaths` 供回收清理缓存
 
-`RegisterOrigin` 登记可信前端 origin，已登记 origin 的媒体与预检响应包含 CORS 头与 `Vary: Origin`；`Assets.RegisterMediaOrigin` 登记 Workspace origin 供 Wavesurfer 跨源解码。`Close` 关闭 listener、连接与目录句柄
+`RegisterOrigin` 登记可信前端 origin，已登记 origin 的媒体与预检响应包含 CORS 头；`/media/*` 与 `/thumb/*` 的 `GET`/`HEAD` 响应无论是否携带 `Origin` 均固定返回 `Vary: Origin`，防止画布普通 `<img>` 的强缓存响应污染图片编辑视口后续的 CORS 读取；`Assets.RegisterMediaOrigin` 登记 Workspace origin 供 Wavesurfer 跨源解码与图片编辑器读取。`Close` 关闭 listener、连接与目录句柄
 
-`/upload` 及子路径 `/upload/canvas-node`、`/upload/node-fill-empty`、`/upload/node-replace` 共用 token 与已授权 origin 校验，统一执行 `POST`/`OPTIONS` 守卫（`401`/`403`/`405`）；`/upload` 由 Assets 完成媒体入库，子路径交给 project 与 node 在单事务内完成素材与节点写入
+`/upload` 及子路径 `/upload/canvas-node`、`/upload/derived-image-node`、`/upload/node-fill-empty`、`/upload/node-replace` 共用 token 与已授权 origin 校验，统一执行 `POST`/`OPTIONS` 守卫（`401`/`403`/`405`）；`/upload` 由 Assets 完成媒体入库，子路径交给 project 与 node 在单事务内完成素材、衍生来源与节点写入
 
 ## 可观测性与文件选择器
 

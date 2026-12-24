@@ -2,10 +2,10 @@
 
 ## 总览与统一入口
 
-桌面端无头端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：启动时执行一次 `CGO_ENABLED=0 mygo build -debug -skip-installer` 构建调试二进制并在各套件间复用，随后使用 `ProcessPoolExecutor` 并发执行 [scripts/e2e/suites/](e2e/suites/) 下的 9 个业务能力域套件
+桌面端无头端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：启动时执行一次 `CGO_ENABLED=0 mygo build -debug -skip-installer` 构建调试二进制并在各套件间复用，随后使用 `ProcessPoolExecutor` 并发执行 [scripts/e2e/suites/](e2e/suites/) 下的 10 个业务能力域套件
 
 ```sh
-python3 scripts/run_e2e.py                               # 全量并行运行 9 个领域套件
+python3 scripts/run_e2e.py                               # 全量并行运行 10 个领域套件
 python3 scripts/run_e2e.py --list                        # 列出全部领域套件与独立子入口
 python3 scripts/run_e2e.py generation media              # 按套件名或子串过滤运行
 python3 scripts/run_e2e.py --app /path/to/kurobako       # 复用已构建的调试二进制
@@ -25,8 +25,9 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 真实生产启动装配（先注册后加载 `providers.json`）全链路：MiniMax 全模态媒体生成、4 协议 `textStream` 流式渲染与默认折叠思考终态丢弃、非空节点主动停止「保留并还原」二选一、任务锁定、顶栏列表、取消/放弃、退出二次确认，以及真实双进程强制终止重启恢复闭环（`RemoteHandle` 轻退避续查归档、同步直出有效 URL 跨重启续下归档、过期/失效 URL 反馈与双损坏保护态挂起在途远端任务不误杀） |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用、统一项目撤销时间线与版本配置应用回执、生成信息结构化提示词与归档引用标签，以及经 [version_branch_flow.py](e2e/version_branch_flow.py) 执行的真实 `RemoteDesktop` 图片缩略图/音频抽屉行拖出（`>600ms` 无误弹与原选择器保持开启）、版本右键菜单连续拉出右侧无重叠排布、生成面板历史配方与独立参考恢复及独立接线、大查看器拉出反馈与关闭交接、真实 `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` 撤销重做闭环 |
+| `image_editing` | [image_editing.py](e2e/suites/image_editing.py) | 画布右键与大查看器双入口（含舞台菜单与右上工具键不叠弹窗）打开共用图片编辑视口、画布无 CORS `<img>` 缓存后的真实 CORS 安全加载（`Vary: Origin`）与透明棋盘底、`RemoteDesktop` 虚拟指针拖动裁剪框手柄与 `1:1`/`16:9` 预设、Canvas 即时成图同步上传（不进任务列表且保留 Alpha 通道）、右侧无重叠独立图片节点创建与原图零变动、「全部隐藏」只读成线回显淡出与「仅当前节点」正常可见、裁剪图右键无「保存提示词」且大查看器「来源信息」抽屉与右上工具键零重叠、单步 `Ctrl+Z`/`Ctrl+Shift+Z` 双向撤销重做闭环 |
 | `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `data-focus-modality` 输入模态区分、`Shift+F10` 菜单焦点归还、未保存确认框与版本缩略图的指针/键盘焦点环对比、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
-| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷与在途任务多语言复数弹窗及原生弹窗取消路径、核心界面与项目管理新文案（排序、置顶/取消置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警、相对时间）在双语下无硬编码漏翻与顶栏/卡片/弹层横向溢出、副本名称按创建瞬间语言冻结，画布节点搜索入口与悬浮搜索栏（含上下跳转按钮、计数与状态）、连线显示触发器与三选项单选菜单、画布小地图底栏开关与区域无障碍标签、画布撤销/重做轻提示、版本拉出入口（版本右键菜单、大查看器底栏、查看器内反馈与底部交接轻提示）及批量导出弹窗（选单态、双来源视图、筛选页签、重复标注、结果态与目录错误重试）和多选右键「导出选中成果…」在 `1280×860` 与 `860×560` 窄视口下的双语完整性与零溢出/零遮挡核验，以及清除 `MYGO_LOCALE` 的设置模态语言切换跨重启持久化闭环 |
+| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷与在途任务多语言复数弹窗及原生弹窗取消路径、核心界面与项目管理新文案（排序、置顶/取消置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警、相对时间）在双语下无硬编码漏翻与顶栏/卡片/弹层横向溢出、副本名称按创建瞬间语言冻结，画布节点搜索入口与悬浮搜索栏（含上下跳转按钮、计数与状态）、连线显示触发器与三选项单选菜单、画布小地图底栏开关与区域无障碍标签、画布撤销/重做轻提示、版本拉出入口（版本右键菜单、大查看器底栏、查看器内反馈与底部交接轻提示）、图片裁剪工作流（右键菜单、共用编辑视口、创建轻提示、查看器「来源信息」抽屉）及批量导出弹窗（选单态、双来源视图、筛选页签、重复标注、结果态与目录错误重试）和多选右键「导出选中成果…」在 `1280×860` 与 `860×560` 窄视口下的双语完整性与零溢出/零遮挡核验，以及清除 `MYGO_LOCALE` 的设置模态语言切换跨重启持久化闭环 |
 
 独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
@@ -52,7 +53,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [canvas_wire_create.py](e2e/canvas_wire_create.py) | 单节点与多选聚合输出口拖线至空白创建并连接桌面 E2E 闭环（真实 `RemoteDesktop` 拖线弹出「创建并连接」菜单、冻结预览与聚合计数微胶囊、左端口对齐、空间行聚类排序、隐藏态成线回显与一步 `Ctrl+Z`/`Ctrl+Shift+Z` 撤销重做） |
 | [canvas_rewire.py](e2e/canvas_rewire.py) | 画布按住 `Shift` 批量改接整束输出连线桌面 E2E 闭环（真实 `RemoteDesktop` 在「全部隐藏」模式起拖并中途松开 `Shift`、原出边只读降暗显露、磁吸计数微胶囊、多目标 `1200ms + 150ms` 成线回显、下游提示词 `@` 引用原槽位名称同步与一步 `Ctrl+Z`/`Ctrl+Shift+Z` 撤销重做） |
 | [prompt_mention_link.py](e2e/prompt_mention_link.py) | 生成面板提示词 `@` 搜索并连线画布新节点桌面 E2E 闭环（隐藏态 `1200ms + 150ms` 成线回显与焦点/镜头静止核验、切回「全部显示」核验真实边、输入框局部 `Ctrl+Z`/`Ctrl+Shift+Z` 保留连线与失焦后项目级两步双向撤销/重做） |
-| [i18n_checks.py](e2e/i18n_checks.py) | 多语言界面硬编码 CJK 漏翻与关键区域/控件横向溢出扫描原语，项目管理排序、置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警与相对时间双语文案和布局验收流程，以及画布节点搜索入口与悬浮搜索栏、画布连线显示触发器与三选项单选菜单、画布撤销/重做轻提示与批量导出弹窗（含 `860×560` 窄视口裁切与控件非交叠校验）多语言文案和布局验收 |
+| [i18n_checks.py](e2e/i18n_checks.py) | 多语言界面硬编码 CJK 漏翻与关键区域/控件横向溢出扫描原语，项目管理排序、置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警与相对时间双语文案和布局验收流程，以及画布节点搜索入口与悬浮搜索栏、画布连线显示触发器与三选项单选菜单、画布撤销/重做轻提示、图片裁剪视口与来源信息抽屉（含 `860×560` 窄视口工具栏动作区非重叠与零溢出）和批量导出弹窗（含 `860×560` 窄视口裁切与控件非交叠校验）多语言文案和布局验收 |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
 界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、设置大模态与供应商页、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。全部套件走 `main.go` 生产启动装配（先注册后加载 `providers.json`），供应商、模型绑定与保护态通过 `Generation.CreateProvider` / `GetProvidersState` / `GetRegistryCatalog` 等公开操作配合回环 `FakeProviderServer` 构造，其中 `i18n` 以 `MYGO_LOCALE` 分别覆盖 `en`、`zh-Hans` 与 `en-XA`
@@ -124,6 +125,8 @@ KUROBAKO_SCENE_DIR=/tmp/kurobako-scenes python3 scripts/run_e2e.py
 | `versions_and_viewer` | `05-audio-drawer-resting.png` | 音频满滚动列表、长时长与 `V10+` 在静息态下的信息列贴右对齐 |
 | `versions_and_viewer` | `06-image-strip-apply-receipt.png` | 图片版本条展开态与画布底部合并回执胶囊 |
 | `versions_and_viewer` | `07-short-viewport-bottom-feedback.png` | `860×560` 短视口下合并回执、错误条、生成面板与控制栏避让态 |
+| `image_editing` | `image-editing-01-crop-editor.png` | 共用暗室图片编辑视口、透明棋盘底、`1:1` 预设手柄拖拽与底栏控件 |
+| `image_editing` | `image-editing-02-source-info.png` | 大查看器「来源信息」抽屉（图片裁剪参数、来源素材缩略图与零 AI 控件） |
 | `a11y_and_motion` | `a11y-focus-rings.png` | `RemoteDesktop` 可信 Tab 聚焦后的媒体双层焦点环 |
 | `i18n` | `i18n-en-projects.png` | 英文项目首页与项目卡片元信息 |
 | `i18n` | `i18n-en-workspace-panel.png` | 英文画布工作区、生成面板与底栏 |
