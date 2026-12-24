@@ -498,16 +498,11 @@ func (service *Service) RenameCanvasGroupCaptured(ctx context.Context, projectID
 		nextName := trimmed
 		nextAuto := false
 		if nextName == "" {
-			if previous.NameIsAuto {
-				nextName = previous.Name
-				nextAuto = true
-			} else {
-				nextName, opErr = service.allocateCanvasGroupNameLocked(ctx, projectID, defaultNamePrefix, groupID)
-				if opErr != nil {
-					return opErr
-				}
-				nextAuto = true
+			nextName, opErr = service.allocateCanvasGroupNameLocked(ctx, projectID, defaultNamePrefix, groupID)
+			if opErr != nil {
+				return opErr
 			}
+			nextAuto = true
 		}
 		if previous.Name == nextName && previous.NameIsAuto == nextAuto {
 			before = previous
@@ -670,13 +665,44 @@ func (service *Service) MoveCanvasGroupCaptured(
 			for index, position := range targets {
 				ids[index] = position.ID
 			}
-			current, posErr := service.GetCanvasPositions(ctx, projectID, ids)
+			currentByID := make(map[string]Position, len(ids))
+			posErr := platform.EachIDBatch(ids, func(batch []string) error {
+				args := make([]any, 0, len(batch)+2)
+				args = append(args, projectID, groupID)
+				for _, id := range batch {
+					args = append(args, id)
+				}
+				rows, queryErr := service.store.Query(ctx,
+					`SELECT node_id,x,y,z_index FROM canvas_nodes
+						WHERE project_id=? AND group_id=? AND node_id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+					args...,
+				)
+				if queryErr != nil {
+					return queryErr
+				}
+				for _, row := range rows.Values {
+					id, nErr := rowString(row[0])
+					if nErr != nil {
+						return nErr
+					}
+					x, xErr := rowFloat64(row[1])
+					if xErr != nil {
+						return xErr
+					}
+					y, yErr := rowFloat64(row[2])
+					if yErr != nil {
+						return yErr
+					}
+					zIndex, zErr := canvasZIndex(row[3])
+					if zErr != nil {
+						return zErr
+					}
+					currentByID[id] = Position{ID: id, X: x, Y: y, ZIndex: zIndex}
+				}
+				return nil
+			})
 			if posErr != nil {
 				return posErr
-			}
-			currentByID := make(map[string]Position, len(current))
-			for _, position := range current {
-				currentByID[position.ID] = position
 			}
 			for _, position := range targets {
 				previous, exists := currentByID[position.ID]
@@ -702,8 +728,8 @@ func (service *Service) MoveCanvasGroupCaptured(
 		}
 		for _, value := range changed {
 			statements = append(statements, sqlite.Statement{
-				SQL:  "UPDATE canvas_nodes SET x=?,y=?,z_index=? WHERE project_id=? AND node_id=?",
-				Args: []any{value.X, value.Y, value.ZIndex, projectID, value.ID},
+				SQL:  "UPDATE canvas_nodes SET x=?,y=?,z_index=? WHERE project_id=? AND group_id=? AND node_id=?",
+				Args: []any{value.X, value.Y, value.ZIndex, projectID, groupID, value.ID},
 			})
 		}
 		statements = append(statements, platform.TouchProjectStatement(projectID, now))
@@ -1091,21 +1117,24 @@ func (service *Service) ApplyCanvasGroupMembership(
 		for _, id := range deletedIDs {
 			deletedSet[id] = true
 		}
-		targetGroupID := ""
-		if len(applied) > 0 {
-			candidate := applied[0].GroupID
-			if candidate != "" && !deletedSet[candidate] {
-				shared := true
-				for _, change := range applied[1:] {
-					if change.GroupID != candidate {
-						shared = false
-						break
-					}
-				}
-				if shared {
-					targetGroupID = candidate
+		sharedLiveGroupID := func(changes []CanvasGroupMemberChange) string {
+			if len(changes) == 0 {
+				return ""
+			}
+			candidate := changes[0].GroupID
+			if candidate == "" || deletedSet[candidate] {
+				return ""
+			}
+			for _, change := range changes[1:] {
+				if change.GroupID != candidate {
+					return ""
 				}
 			}
+			return candidate
+		}
+		targetGroupID := sharedLiveGroupID(applied)
+		if targetGroupID == "" {
+			targetGroupID = sharedLiveGroupID(previous)
 		}
 		result = ApplyCanvasGroupMembershipResult{
 			Changed:         true,

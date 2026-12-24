@@ -258,9 +258,9 @@ func TestUpdateGroupMembersUndoRedoTaskLockExemptionAndConcurrency(t *testing.T)
 		t.Fatalf("AddNodesToGroup = %+v, err=%v", adopted, err)
 	}
 
-	// Undo adopt atomically restores original coordinates AND clears group_id in one step.
+	// Undo adopt atomically restores original coordinates AND clears group_id in one step; returns surviving source group.
 	res, err := f.undo.Undo(f.ctx, proj.ID)
-	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.OpensConfig || res.TargetGroupID != "" || res.TargetNodeID != "" {
+	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.OpensConfig || res.TargetGroupID != g1.Group.ID || res.TargetNodeID != "" {
 		t.Fatalf("undo adopt = %+v, err=%v", res, err)
 	}
 	canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID)
@@ -314,6 +314,15 @@ func TestUpdateGroupMembersUndoRedoTaskLockExemptionAndConcurrency(t *testing.T)
 		if entry.Node.ID == freeA.Node.ID && (entry.GroupID != g1.Group.ID || entry.X != 900 || entry.Y != 400) {
 			t.Fatalf("undo eject should restore group_id without reverting later move: %+v", entry)
 		}
+	}
+	// Redo partial eject keeps returning the still-surviving source group ID.
+	res, err = f.undo.Redo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.TargetGroupID != g1.Group.ID {
+		t.Fatalf("redo eject subset = %+v, err=%v", res, err)
+	}
+	res, err = f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindUpdateGroupMembers || res.TargetGroupID != g1.Group.ID {
+		t.Fatalf("re-undo eject subset = %+v, err=%v", res, err)
 	}
 
 	// 3. Eject ALL remaining members dissolves g1; undo resurrects g1 with original metadata; redo dissolves again.

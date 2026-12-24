@@ -214,7 +214,8 @@ func TestCanvasGroupCRUDRegroupIdempotencyColorsAndMove(t *testing.T) {
 		}
 	}
 
-	// Rename empty falls back to auto name; clearing an already-auto group keeps its name with changed=false.
+	// Rename empty falls back to auto name; clearing an already-auto group reallocates with active prefix
+	// (same prefix yields changed=false, different prefix or copy auto name reallocates and persists).
 	renamed, before, changed, err := f.projects.RenameCanvasGroupCaptured(f.ctx, proj.ID, g3.Group.ID, "  第一场  ", "Group")
 	if err != nil || !changed || renamed.Name != "第一场" || renamed.NameIsAuto || before.Name != "Group 3" {
 		t.Fatalf("rename = %+v before=%+v changed=%v err=%v", renamed, before, changed, err)
@@ -226,7 +227,26 @@ func TestCanvasGroupCRUDRegroupIdempotencyColorsAndMove(t *testing.T) {
 	chg.Reset()
 	sameAuto, _, changed, err := f.projects.RenameCanvasGroupCaptured(f.ctx, proj.ID, g3.Group.ID, "", "Group")
 	if err != nil || changed || sameAuto.Name != "Group 1" || len(chg.Snapshot()) != 0 {
-		t.Fatalf("rename empty on auto = %+v changed=%v events=%+v err=%v", sameAuto, changed, chg.Snapshot(), err)
+		t.Fatalf("rename empty on auto same prefix = %+v changed=%v events=%+v err=%v", sameAuto, changed, chg.Snapshot(), err)
+	}
+	crossLocaleAuto, _, changed, err := f.projects.RenameCanvasGroupCaptured(f.ctx, proj.ID, g3.Group.ID, "", "编组")
+	if err != nil || !changed || crossLocaleAuto.Name != "编组 1" || !crossLocaleAuto.NameIsAuto {
+		t.Fatalf("rename empty cross locale = %+v changed=%v err=%v", crossLocaleAuto, changed, err)
+	}
+	duped, err := f.projects.DuplicateCanvasSelection(f.ctx, proj.ID, []string{n1.Node.ID, n3.Node.ID}, "副本", 40, 40)
+	if err != nil || len(duped.Groups) != 1 || duped.Groups[0].Name != "编组 1 副本" || !duped.Groups[0].NameIsAuto {
+		t.Fatalf("duplicate group = %+v, err=%v", duped.Groups, err)
+	}
+	copyCleared, _, changed, err := f.projects.RenameCanvasGroupCaptured(f.ctx, proj.ID, duped.Groups[0].ID, "  ", "Group")
+	if err != nil || !changed || copyCleared.Name != "Group 1" || !copyCleared.NameIsAuto {
+		t.Fatalf("rename empty on copy auto name = %+v changed=%v err=%v", copyCleared, changed, err)
+	}
+	var dupMemberIDs []string
+	for _, entry := range duped.Nodes {
+		dupMemberIDs = append(dupMemberIDs, entry.Node.ID)
+	}
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, dupMemberIDs, nil); err != nil {
+		t.Fatal(err)
 	}
 
 	// Closed color set validation.
@@ -241,14 +261,24 @@ func TestCanvasGroupCRUDRegroupIdempotencyColorsAndMove(t *testing.T) {
 		t.Fatalf("color error = %v, want invalid_canvas_group_color", err)
 	}
 
-	// MoveCanvasGroupCaptured updates group z_index and member positions atomically and publishes canvas-updated.
+	// MoveCanvasGroupCaptured updates group z_index and member positions atomically, ignores non-members, and publishes canvas-updated.
 	chg.Reset()
 	beforeZ, zChanged, beforePos, afterPos, err := f.projects.MoveCanvasGroupCaptured(f.ctx, proj.ID, g3.Group.ID, 15, []project.Position{
 		{ID: n1.Node.ID, X: 120, Y: 40, ZIndex: 20},
 		{ID: n3.Node.ID, X: 620, Y: 40, ZIndex: 21},
+		{ID: n2.Node.ID, X: 999, Y: 999, ZIndex: 99},
 	})
 	if err != nil || !zChanged || beforeZ != g3.Group.ZIndex || len(beforePos) != 2 || len(afterPos) != 2 {
 		t.Fatalf("move group = (%d, %v, %+v, %+v, %v)", beforeZ, zChanged, beforePos, afterPos, err)
+	}
+	for _, pos := range append(slices.Clone(beforePos), afterPos...) {
+		if pos.ID == n2.Node.ID {
+			t.Fatalf("non-member node %s leaked into move result: before=%+v after=%+v", n2.Node.ID, beforePos, afterPos)
+		}
+	}
+	n2Positions, err := f.projects.GetCanvasPositions(f.ctx, proj.ID, []string{n2.Node.ID})
+	if err != nil || len(n2Positions) != 1 || n2Positions[0].X != 260 || n2Positions[0].Y != 0 {
+		t.Fatalf("non-member node moved unexpectedly: %+v, err=%v", n2Positions, err)
 	}
 	if !slices.ContainsFunc(chg.Snapshot(), func(event platform.Change) bool {
 		return event.Resource == platform.ProjectResource && event.ID == proj.ID && event.Kind == "canvas-updated"
