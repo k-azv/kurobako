@@ -119,6 +119,7 @@ North Star: "The Darkroom Optical Aperture"
 Token Authority: `src/styles/tokens.css` 为设计 Token 唯一真相源（Layer 1 `:root` 语义变量 + Layer 2 Tailwind v4 `@theme inline` 闭集映射）；所有基础视觉令牌、闭集 Tailwind 类与 Base UI 隔离边界（`src/components/ui/`）由 `bun run check:styles` 与 `bun run check:arch` 强制守卫
 Rules:
 - The Neutral Darkroom Rule. 画布与浮层底色严格保持中性冷灰黑阶，保护创作者对画面冷暖色温的感知
+- The Canvas Group Morandi Tint Exception. 画布编组（Canvas Group）容器、标题色标圆点与小地图编组框允许使用 6 档低饱和莫兰迪暗室微弱染色（闭集语义色标键 `neutral`、`slate`、`amber`、`sage`、`rose`、`violet`，默认 `neutral` 为中性冷灰）：所有填充底色、悬停/选中边框、圆点与小地图填充描边仅在 `src/styles/tokens.css` 的 `:root` 声明为 `--group-*` 令牌，组件与样式经 `[data-group-color]` / `[data-swatch-color]` 映射消费，禁止在持久化数据、业务代码或组件样式中写入裸 HEX/RGB 色值，确保未来换色板或接入多主题无需修改业务数据与结构；编组之外的画布、浮层、节点卡片与常规小地图节点仍严格保持中性冷灰黑阶
 - The Specular Rim Rule. 深色容器与满幅画面采用 `1px` 的微弱高光内描边（`--rim-resting: rgba(255, 255, 255, 0.08)`）界定边界
 - The Tabular Timecode Rule. 所有涉及时长、帧率、分辨率、进度与版本号的文本统一启用 `font-variant-numeric: tabular-nums`
 - The Progressive Disclosure Rule. 悬停控件与常规浮层采用 `160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)` 渐进显隐，折叠版照片叠片与音频抽屉边沿常驻露出触发口，展开过程采用 `280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)` 物理过渡
