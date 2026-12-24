@@ -30,7 +30,12 @@ import {
 import { subscribeResourceChanges } from "@/api/events";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { textStreamReasoning, useTextTaskStream } from "@/api/textStream";
-import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
+import {
+  enqueueEntityWrite,
+  flushEntityWriter,
+  hasPendingEntitySettle,
+  waitForEntitySettle,
+} from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import { TextReasoningBar } from "@/components/shared/TextReasoningBar";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
@@ -59,7 +64,7 @@ import {
   inlineConfigurationQuota,
   useDrawerTransition,
 } from "./configurationPanelView";
-import { usePromptMentionCanvas } from "./canvasReferenceChoices";
+import { usePromptMentionCanvas } from "./usePromptMentionCanvas";
 import { ConfigurationReferences, useNodeReferenceActions } from "./configurationReferences";
 import { projectReferenceSlots } from "./referenceSlotOrdering";
 import {
@@ -83,9 +88,7 @@ import { useNodeTypeSwitch } from "./useNodeTypeSwitch";
 import { usePromptReferences } from "./promptReferences";
 import { ReferencePicker } from "./ReferencePickerPanel";
 import {
-  hasPendingPromptSessionSettle,
   usePromptEditingSession,
-  waitForPendingPromptSessionSettle,
   type PromptEditingSessionResult,
 } from "./usePromptEditingSession";
 
@@ -169,7 +172,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [error, setError] = useState("");
-  const [mutationError, setMutationError] = useState("");
+  const [mutationErrorCause, setMutationErrorCause] = useState<unknown | null>(null);
   const [notice, setNotice] = useState("");
   const drawerTransition = useDrawerTransition(nodeID, anchor.bottom, anchor.drawerBottom);
   const [dropHover, setDropHover] = useState(false);
@@ -181,8 +184,9 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
 
   const mutationRetryRef = useRef<(() => void) | null>(null);
   const [hasRetryableMutation, setHasRetryableMutation] = useState(false);
-  const mutationErrorRef = useRef(mutationError);
-  mutationErrorRef.current = mutationError;
+  const hasMutationError = mutationErrorCause !== null;
+  const mutationErrorRef = useRef(hasMutationError);
+  mutationErrorRef.current = hasMutationError;
   const resetUploadTrackingRef = useRef<(clearQueue?: boolean) => void>(() => {});
   const resetPendingReordersRef = useRef<() => void>(() => {});
   const createReorderChainAborterRef = useRef<() => () => void>(() => () => {});
@@ -196,7 +200,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     setPickerOpen(false);
     setModelPopoverOpen(false);
     setError("");
-    setMutationError("");
+    setMutationErrorCause(null);
     setHasRetryableMutation(false);
     setNotice("");
     setDropHover(false);
@@ -398,8 +402,8 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
         if (!isCurrentSession(session)) return;
         await loadNodeAndConfig(session, isLocaleRefresh);
       });
-    const loadPromise = hasPendingPromptSessionSettle(nodeID)
-      ? waitForPendingPromptSessionSettle(nodeID).then(() => {
+    const loadPromise = hasPendingEntitySettle(nodeID)
+      ? waitForEntitySettle(nodeID).then(() => {
           if (!isCurrentSession(session)) return;
           return enqueueLoad();
         })
@@ -608,7 +612,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   }, []);
 
   const clearMutationErrorState = useCallback(() => {
-    setMutationError("");
+    setMutationErrorCause(null);
     setHasRetryableMutation(false);
     mutationRetryRef.current = null;
   }, []);
@@ -616,9 +620,8 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   const reportMutationError = useCallback(
     (cause: unknown, expectedSession: number, retryFn?: () => void) => {
       if (!isCurrentSession(expectedSession) || closeIfMissingNode(cause)) return;
-      const message = formatConfigurationError(cause);
-      setError(message);
-      setMutationError(message);
+      setError("");
+      setMutationErrorCause(cause);
       mutationRetryRef.current = retryFn ?? null;
       setHasRetryableMutation(Boolean(retryFn));
     },
@@ -800,7 +803,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     setPromptResetEpoch,
     setPendingMutations,
     setError,
-    setMutationError,
+    setMutationErrorCause,
     setHasRetryableMutation,
     mutationRetryRef,
     clearMutationErrorState,
@@ -989,8 +992,12 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   );
   const taskActions = activeTask?.allowed_actions ?? EMPTY_TASK_ACTIONS;
 
+  const mutationError = useMemo(
+    () => (mutationErrorCause !== null ? formatConfigurationError(mutationErrorCause) : ""),
+    [locale, mutationErrorCause],
+  );
   const hasPendingWrites = pendingMutations > 0 || pendingUploads > 0;
-  const hasConfigFailure = Boolean(promptEditing.error) || Boolean(mutationError);
+  const hasConfigFailure = Boolean(promptEditing.error) || hasMutationError;
   const promptEmpty = !promptTokensHaveContent(promptEditing.value);
   const readiness = useMemo(
     () =>
@@ -1038,7 +1045,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
 
   const audio = (node?.type ?? anchor.type) === "audio";
   const fallbackRetry =
-    mutationError && hasRetryableMutation ? () => mutationRetryRef.current?.() : undefined;
+    hasMutationError && hasRetryableMutation ? () => mutationRetryRef.current?.() : undefined;
   const onRetryMutation = typeChangeRecovery ? retryTypeChangeRecovery : fallbackRetry;
 
   return (
@@ -1190,7 +1197,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
               retryMutationLabel={
                 typeChangeRecovery ? messages.panelRetryLoad() : messages.sharedActionRetry()
               }
-              onDismissError={mutationError ? clearMutationError : undefined}
+              onDismissError={hasMutationError ? clearMutationError : undefined}
             />
           </ConfigurationScrollBody>
 

@@ -230,12 +230,21 @@ export interface PromptMentionCanvasEntry {
   selectableIndex: number | null;
 }
 
+export interface MentionCanvasNodeConfig {
+  readonly choices: readonly ReferenceAssetChoice[];
+  readonly currentNodeID?: string;
+  readonly referencedNodeIDs?: readonly string[];
+  readonly referenceAdmission?: ConfigReferenceAdmission;
+  readonly reservedUploadKinds?: Record<string, number>;
+  readonly modelBlockReason?: string;
+  readonly loading?: boolean;
+}
+
 export interface PromptMentionGroups {
   attached: PromptMentionAttachedEntry[];
   canvasNodes: PromptMentionCanvasEntry[];
   selectableOptions: PromptMentionOption[];
   hasCanvasContent: boolean;
-  showGroupHeaders: boolean;
   canvasLoading: boolean;
 }
 
@@ -372,9 +381,26 @@ export function buildPromptMentionGroups({
     canvasNodes,
     selectableOptions,
     hasCanvasContent,
-    showGroupHeaders: hasCanvasContent,
     canvasLoading,
   };
+}
+
+export function buildPromptMentionGroupsForCanvas(
+  attachedItems: readonly PromptReferenceItem[],
+  query: string,
+  canvas?: MentionCanvasNodeConfig,
+): PromptMentionGroups {
+  return buildPromptMentionGroups({
+    attachedItems,
+    canvasChoices: canvas?.choices,
+    query,
+    currentNodeID: canvas?.currentNodeID,
+    referencedNodeIDs: canvas?.referencedNodeIDs,
+    referenceAdmission: canvas?.referenceAdmission,
+    reservedUploadKinds: canvas?.reservedUploadKinds,
+    modelBlockReason: canvas?.modelBlockReason,
+    canvasLoading: canvas?.loading,
+  });
 }
 
 export function resolvePromptRefState(

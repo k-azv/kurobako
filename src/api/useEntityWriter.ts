@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { SerialQueue } from "@/lib/asyncQueue";
+import { KeyedBarrier, SerialQueue, createDeferred, type Deferred } from "@/lib/asyncQueue";
 import { formatApiError } from "@/api/client";
 
 export interface UseEntityWriterOptions<Value> {
@@ -57,6 +57,24 @@ const entityQueues = new Map<
 >();
 const activeExitFlushers = new Map<symbol, ActiveExitFlusherEntry>();
 const entityWriteSequences = new Map<string, number>();
+const entitySettleBarrier = new KeyedBarrier();
+
+export function createEntityBarrier<Value>(): Deferred<Value> {
+  return createDeferred<Value>();
+}
+
+export function hasPendingEntitySettle(entityID: string): boolean {
+  return entitySettleBarrier.has(entityID);
+}
+
+export function trackEntitySettle(entityID: string, promise: Promise<unknown>): void {
+  entitySettleBarrier.track(entityID, promise);
+}
+
+// 同实体快速切回时先等待旧会话在途变更完成入队，再交由 entityQueues FIFO 保证先后顺序
+export function waitForEntitySettle(entityID: string): Promise<void> {
+  return entitySettleBarrier.wait(entityID);
+}
 
 const failedWritesStore = createStore<FailedEntityWritesState>(() => ({
   byEntity: {},

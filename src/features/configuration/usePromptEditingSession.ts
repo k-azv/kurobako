@@ -2,33 +2,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type NodeConfig, type PromptToken } from "@/api/client";
 import {
   clearEntityWriteFailure,
+  createEntityBarrier,
   enqueueEntityWrite,
   getFailedEntityWrite,
   nextEntityWriteSequence,
   recordEntityWriteFailure,
   registerEntityFlusher,
+  trackEntitySettle,
   type FailedEntityWrite,
 } from "@/api/useEntityWriter";
 import { parseAppError } from "@/lib/errorMessages";
 import { promptTokensEqual } from "@/lib/promptTokens";
 
 const PROMPT_DRAFT_DEBOUNCE_MS = 300;
-const pendingDetachedSettles = new Map<string, Set<Promise<void>>>();
-
-export function hasPendingPromptSessionSettle(nodeID: string): boolean {
-  const entries = pendingDetachedSettles.get(nodeID);
-  return entries !== undefined && entries.size > 0;
-}
-
-// 同节点快速 A -> B -> A 切回时先等待旧会话在途 @ 建连完成并把 CommitPromptEdit 排入实体队列，
-// 之后交由 entityQueues FIFO 顺序保证旧会话提交先于新会话首载，避免在队列外多等导致重试插队
-export async function waitForPendingPromptSessionSettle(nodeID: string): Promise<void> {
-  while (true) {
-    const entries = pendingDetachedSettles.get(nodeID);
-    if (!entries || entries.size === 0) return;
-    await Promise.allSettled(Array.from(entries));
-  }
-}
 
 interface PromptInFlightSettle {
   targetVersion: number;
@@ -36,9 +22,10 @@ interface PromptInFlightSettle {
   enqueueBarrier?: Promise<void>;
 }
 
-interface MentionLinkSessionBinding {
+interface MentionLinkSessionHandle {
   readonly acceptServerRevision: (config: NodeConfig) => void;
   readonly applyDetachedTokens: (nextTokens: PromptToken[]) => void;
+  readonly finish: (succeeded: boolean) => void;
 }
 
 interface PromptSession {
@@ -92,9 +79,7 @@ export interface PromptEditingSessionResult {
   flushPendingOnDispose: () => void;
   syncFromServer: (config: NodeConfig, refresh: boolean) => boolean;
   acceptServerRevision: (config: NodeConfig) => void;
-  beginMentionLink: (
-    run: (binding: MentionLinkSessionBinding) => Promise<boolean>,
-  ) => Promise<boolean>;
+  beginMentionLink: () => MentionLinkSessionHandle | null;
   waitForPendingMentionLinks: () => Promise<boolean>;
 }
 
@@ -355,10 +340,7 @@ function startOrJoinSettle(
     }
     // 占位等待在途 @ 建连与胶囊替换，确保 blur/dispose/flush 不会提前捕获原始 @query；
     // enqueueBarrier 在内层 startOrJoinSettle 同步完成 CommitPromptEdit 入队后立即放行新会话首载
-    let notifyEnqueued: (() => void) | undefined;
-    const enqueueBarrier = new Promise<void>((resolve) => {
-      notifyEnqueued = resolve;
-    });
+    const enqueueBarrier = createEntityBarrier<void>();
     let waitPromise: Promise<void> | null = null;
     waitPromise = (async () => {
       try {
@@ -370,14 +352,14 @@ function startOrJoinSettle(
       try {
         settlePromise = startOrJoinSettle(session, hooksRef, refreshLatestConfig);
       } finally {
-        notifyEnqueued?.();
+        enqueueBarrier.resolve();
       }
       return settlePromise;
     })();
     session.inFlightSettle = {
       targetVersion: session.editVersion,
       promise: waitPromise,
-      enqueueBarrier,
+      enqueueBarrier: enqueueBarrier.promise,
     };
     return waitPromise;
   }
@@ -485,18 +467,7 @@ function disposePromptSession(session: PromptSession, hooksRef: PromptHooksRef):
   const detachedPromise = startOrJoinSettle(session, hooksRef);
   const enqueueBarrier = session.inFlightSettle?.enqueueBarrier;
   if (enqueueBarrier) {
-    let nodeSettles = pendingDetachedSettles.get(session.nodeID);
-    if (!nodeSettles) {
-      nodeSettles = new Set();
-      pendingDetachedSettles.set(session.nodeID, nodeSettles);
-    }
-    nodeSettles.add(enqueueBarrier);
-    void enqueueBarrier.finally(() => {
-      nodeSettles.delete(enqueueBarrier);
-      if (nodeSettles.size === 0 && pendingDetachedSettles.get(session.nodeID) === nodeSettles) {
-        pendingDetachedSettles.delete(session.nodeID);
-      }
-    });
+    trackEntitySettle(session.nodeID, enqueueBarrier);
   }
   // 离场会话仍有在途建连或结算时保留临时实体冲刷器，确保项目级 Undo/Redo 与退出先排空旧会话
   const unregister = registerEntityFlusher(
@@ -661,25 +632,22 @@ export function usePromptEditingSession({
     acceptSessionServerRevision(session, config);
   }, []);
 
-  const beginMentionLink = useCallback(
-    (run: (binding: MentionLinkSessionBinding) => Promise<boolean>): Promise<boolean> => {
-      const originSession = sessionRef.current;
-      if (!originSession || originSession.disposed) return Promise.resolve(false);
-      clearDraftTimer(originSession);
-      const binding: MentionLinkSessionBinding = {
-        acceptServerRevision: (config) => acceptSessionServerRevision(originSession, config),
-        applyDetachedTokens: (nextTokens) =>
-          applyDetachedMentionTokens(originSession, hooksRef, nextTokens),
-      };
-      let tracked: Promise<boolean>;
-      try {
-        tracked = Promise.resolve(run(binding)).catch(() => false);
-      } catch {
-        tracked = Promise.resolve(false);
-      }
-      originSession.pendingMentionLinks.add(tracked);
-      return tracked.finally(() => {
-        originSession.pendingMentionLinks.delete(tracked);
+  const beginMentionLink = useCallback((): MentionLinkSessionHandle | null => {
+    const originSession = sessionRef.current;
+    if (!originSession || originSession.disposed) return null;
+    clearDraftTimer(originSession);
+    const deferred = createEntityBarrier<boolean>();
+    originSession.pendingMentionLinks.add(deferred.promise);
+    let finished = false;
+    return {
+      acceptServerRevision: (config) => acceptSessionServerRevision(originSession, config),
+      applyDetachedTokens: (nextTokens) =>
+        applyDetachedMentionTokens(originSession, hooksRef, nextTokens),
+      finish: (succeeded) => {
+        if (finished) return;
+        finished = true;
+        originSession.pendingMentionLinks.delete(deferred.promise);
+        deferred.resolve(succeeded);
         if (
           originSession.pendingMentionLinks.size === 0 &&
           !originSession.disposed &&
@@ -690,10 +658,9 @@ export function usePromptEditingSession({
         ) {
           scheduleDraftAutoSave(originSession, hooksRef);
         }
-      });
-    },
-    [],
-  );
+      },
+    };
+  }, []);
 
   const waitForPendingMentionLinks = useCallback((): Promise<boolean> => {
     const session = sessionRef.current;

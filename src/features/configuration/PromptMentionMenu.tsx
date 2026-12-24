@@ -56,8 +56,8 @@ function estimateMentionMenuHeight(groups: PromptMentionGroups): number {
     groups.attached.length + groups.canvasNodes.length + (groups.canvasLoading ? 1 : 0);
   if (rowCount <= 0) return 48;
   const groupHeaderOverhead =
-    (groups.showGroupHeaders && groups.attached.length > 0 ? 22 : 0) +
-    (groups.showGroupHeaders ? 22 : 0);
+    (groups.hasCanvasContent && groups.attached.length > 0 ? 22 : 0) +
+    (groups.hasCanvasContent ? 22 : 0);
   return Math.min(MENU_MAX_HEIGHT, 12 + groupHeaderOverhead + rowCount * 42);
 }
 
@@ -108,17 +108,19 @@ function clampMentionPosition(
   return { left, top, maxHeight };
 }
 
+interface MentionThumbnailProps {
+  kind: string;
+  media?: PromptMentionCanvasEntry["choice"]["media"];
+  name?: string;
+  dimmed?: boolean;
+}
+
 function MentionThumbnail({
   kind,
   media,
   name,
   dimmed = false,
-}: {
-  kind: string;
-  media?: PromptMentionCanvasEntry["choice"]["media"];
-  name?: string;
-  dimmed?: boolean;
-}): ReactElement {
+}: MentionThumbnailProps): ReactElement {
   return (
     <span
       className={cn(
@@ -311,7 +313,7 @@ export function PromptMentionMenu({
     groups.attached.length +
     groups.canvasNodes.length +
     (groups.canvasLoading ? 1 : 0) +
-    (groups.showGroupHeaders ? 1 : 0);
+    (groups.hasCanvasContent ? 1 : 0);
   const [coords, setCoords] = useState<{ left: number; top: number; maxHeight: number }>(() =>
     clampMentionPosition(anchorLeft, anchorTop, anchorBottom, estimateMentionMenuHeight(groups)),
   );
@@ -352,7 +354,7 @@ export function PromptMentionMenu({
         {hasAnyOptions ? messages.panelMentionNoMatches() : messages.panelMentionEmpty()}
       </div>
     );
-  } else if (!groups.showGroupHeaders) {
+  } else if (!groups.hasCanvasContent) {
     menuBody = groups.attached.map((entry) => (
       <AttachedMentionRow
         key={entry.key}

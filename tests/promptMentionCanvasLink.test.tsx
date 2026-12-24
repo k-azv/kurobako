@@ -519,6 +519,228 @@ describe("NodeConfiguration @ canvas node search, draft pause, and revision guar
     expect(promptTokensPlainText(draftCalls[0]!)).toBe("@坏剧本");
   });
 
+  test("keeps target panel open with @query, undo history, draft recovery, and live locale error switch on source_node_not_found", async () => {
+    const clock = installFakeClock();
+    const views = captureViews();
+    const targetID = "target-missing-source";
+    const srcMissing = makeNode({
+      id: "src-deleted",
+      type: "image",
+      name: "失联角色",
+      current_asset_id: "asset-deleted",
+    });
+    let config = makeConfig({
+      revision: 1,
+      prompt: "前文 ",
+      input_mode: "omni-reference",
+      evaluated: makeEvaluatedConfig({ active_mode: "omni-reference", modes: [imageAndTextMode()] }),
+      reference_admission: makeReadyAdmission(),
+    });
+    const draftCalls: PromptToken[][] = [];
+    const linkGate = Promise.withResolvers<void>();
+    let closeCount = 0;
+
+    installMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode")
+        return String(args[0]) === srcMissing.id
+          ? srcMissing
+          : makeNode({ id: String(args[0]), type: "video" });
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+      if (method === "Generation.ListModels") return [];
+      if (method === "Projects.GetCanvas") return { nodes: [makeCanvasNode({ node: srcMissing })] };
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as { prompt: PromptToken[] };
+        draftCalls.push(patch.prompt);
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+          prompt: patch.prompt,
+        };
+        return structuredClone(config);
+      }
+      if (method === "Nodes.AddPickerNodeReference") {
+        await linkGate.promise;
+        throw new Error('kurobako_err:{"code":"source_node_not_found"}');
+      }
+      return [];
+    });
+
+    const rendered = await render(
+      mountMentionPanel(targetID, {
+        close: () => {
+          closeCount += 1;
+        },
+      }),
+    );
+    await waitFor(() => views.size === 1, "missing-source editor ready");
+    const view = [...views][0]!;
+    const dom = rendered.byTestID("configuration-prompt-input");
+    await waitFor(() => view.state.doc.textContent === "前文 ", "baseline loaded");
+
+    await insertAtEnd(view, "@失联角色");
+    await act(async () => {
+      await flushMicrotasks(6);
+    });
+    expect(mentionItems()).toHaveLength(1);
+    await click(mentionItems()[0]!);
+    await act(async () => {
+      linkGate.resolve();
+      await flushMicrotasks(8);
+    });
+
+    expect(closeCount).toBe(0);
+    expect(rendered.queryTestID("prompt-ref-pill")).toBeNull();
+    expect(view.state.doc.textContent).toBe("前文 @失联角色");
+    expect(rendered.container.querySelector('[role="alert"]')?.textContent).toContain(
+      "来源节点不存在",
+    );
+
+    // 在线切换界面语言：已展示的建连报错立即切换为英文
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(rendered.container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Source node not found",
+    );
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+
+    // 局部撤销历史完好保留
+    await pressKey(dom, "z", { ctrlKey: true });
+    expect(view.state.doc.textContent).toBe("前文 ");
+    await pressKey(dom, "z", { ctrlKey: true, shiftKey: true });
+    expect(view.state.doc.textContent).toBe("前文 @失联角色");
+
+    // 恢复 300ms 防抖草稿自动保存
+    await clock.advance(300);
+    await flushMicrotasks(4);
+    expect(draftCalls).toHaveLength(1);
+    expect(promptTokensPlainText(draftCalls[0]!)).toBe("前文 @失联角色");
+  });
+
+  test("suppresses @ menu reopening and lets Enter insert newline while canvas link is in flight", async () => {
+    const views = captureViews();
+    const targetID = "target-typing-inflight";
+    const srcPrimary = makeNode({
+      id: "src-role",
+      type: "image",
+      name: "角色",
+      current_asset_id: "asset-role",
+    });
+    const srcSecondary = makeNode({
+      id: "src-role-2",
+      type: "image",
+      name: "角色二",
+      current_asset_id: "asset-role-2",
+    });
+    let config = makeConfig({
+      revision: 1,
+      input_mode: "omni-reference",
+      evaluated: makeEvaluatedConfig({ active_mode: "omni-reference", modes: [imageAndTextMode()] }),
+      reference_admission: makeReadyAdmission(),
+    });
+    const linkGate = Promise.withResolvers<{ config: NodeConfig; slot_id: string }>();
+    const linkCalls: string[] = [];
+
+    installMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") {
+        const id = String(args[0]);
+        if (id === srcPrimary.id) return srcPrimary;
+        if (id === srcSecondary.id) return srcSecondary;
+        return makeNode({ id, type: "video" });
+      }
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+      if (method === "Generation.ListModels") return [];
+      if (method === "Projects.GetCanvas") {
+        return { nodes: [makeCanvasNode({ node: srcPrimary }), makeCanvasNode({ node: srcSecondary })] };
+      }
+      if (method === "Nodes.AddPickerNodeReference") {
+        linkCalls.push(String(args[0]));
+        return linkGate.promise;
+      }
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as { prompt: PromptToken[] };
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+          prompt: patch.prompt,
+        };
+        return structuredClone(config);
+      }
+      return [];
+    });
+
+    const rendered = await render(mountMentionPanel(targetID));
+    await waitFor(() => views.size === 1, "typing-inflight editor ready");
+    const view = [...views][0]!;
+    const dom = rendered.byTestID("configuration-prompt-input");
+    await waitFor(() => dom.getAttribute("aria-disabled") === "false", "config ready");
+
+    await insertAtEnd(view, "@角色");
+    await waitFor(() => mentionItems().length === 2, "two matching candidates");
+    await click(mentionItems()[0]!);
+    await waitFor(() => linkCalls.length === 1, "link in flight");
+    expect(document.querySelector('[data-testid="prompt-mention-menu"]')).toBeNull();
+
+    // 在途期间继续键入匹配字符「二」使 @角色二 仍命中候选，菜单须保持关闭且 Enter 正常换行
+    await insertAtEnd(view, "二");
+    await act(async () => {
+      await flushMicrotasks(4);
+    });
+    expect(document.querySelector('[data-testid="prompt-mention-menu"]')).toBeNull();
+
+    const paragraphsBefore = view.state.doc.childCount;
+    const enterEvent = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    const tabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      dom.dispatchEvent(enterEvent);
+      dom.dispatchEvent(tabEvent);
+    });
+    // ProseMirror 自身 splitBlock 会 preventDefault；这里核验 @ 菜单未吞掉 Enter/Tab 且已插入新段落
+    expect(tabEvent.defaultPrevented).toBe(false);
+    expect(view.state.doc.childCount).toBe(paragraphsBefore + 1);
+    await insertAtEnd(view, "换行后");
+    expect(document.querySelector('[data-testid="prompt-mention-menu"]')).toBeNull();
+
+    config = {
+      ...config,
+      revision: 2,
+      expected_revision: 2,
+      references: [
+        {
+          id: "slot-role",
+          kind: "node_reference",
+          source_node_id: srcPrimary.id,
+          asset_id: srcPrimary.current_asset_id,
+          role: "reference",
+        },
+      ],
+    };
+    await act(async () => {
+      linkGate.resolve({ config: structuredClone(config), slot_id: "slot-role" });
+      await flushMicrotasks(10);
+    });
+
+    expect(linkCalls).toEqual([srcPrimary.id]);
+    expect(rendered.byTestID("prompt-ref-pill").dataset.slotId).toBe("slot-role");
+    expect(view.state.doc.childCount).toBe(2);
+    expect(view.state.doc.child(0).textContent).toBe("二");
+    expect(view.state.doc.child(0).firstChild?.type.name).toBe("promptRef");
+    expect(view.state.doc.child(0).firstChild?.attrs.slotId).toBe("slot-role");
+    expect(view.state.doc.child(1).textContent).toBe("换行后");
+  });
+
   test("reuses existing slot on node_already_referenced without callback and preserves revision conflict guard on external rewrite", async () => {
     for (const scenario of [
       {

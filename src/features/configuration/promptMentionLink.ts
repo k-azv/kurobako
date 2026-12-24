@@ -123,6 +123,28 @@ export function dispatchMentionReplacementWithHistoryBoundary(
   return true;
 }
 
+export interface MentionEditorTarget {
+  readonly getView: () => EditorView | null;
+  readonly canDispatch: (originNodeID: string) => boolean;
+}
+
+export function applyPendingMentionReplacement(
+  pending: PendingMentionReplacement,
+  slotID: string,
+  target: MentionEditorTarget,
+  applyDetachedTokens: (tokens: PromptToken[]) => void,
+): boolean {
+  if (pending.detachedSnapshot !== null) {
+    const detachedTokens = replaceMentionInSnapshot(pending.detachedSnapshot, slotID);
+    if (!detachedTokens) return false;
+    applyDetachedTokens(detachedTokens);
+    return true;
+  }
+  const view = target.getView();
+  if (!view || !target.canDispatch(pending.originNodeID)) return false;
+  return dispatchMentionReplacementWithHistoryBoundary(view, pending, slotID);
+}
+
 export interface LinkCanvasNodeFromMentionOptions {
   readonly sourceNodeID: string;
   readonly targetNodeID: string;

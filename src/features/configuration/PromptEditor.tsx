@@ -20,18 +20,16 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import type { ConfigReferenceAdmission, PromptToken } from "@/api/client";
+import type { PromptToken } from "@/api/client";
 import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
 import { stopLocalUndoRedoEvent } from "@/lib/uiTargets";
-import type { ReferenceAssetChoice } from "./canvasReferenceChoices";
 import {
   createPendingMentionReplacement,
-  dispatchMentionReplacementWithHistoryBoundary,
   freezePendingMentionReplacement,
   mapPendingMentionReplacement,
-  replaceMentionInSnapshot,
+  type MentionEditorTarget,
   type PendingMentionReplacement,
 } from "./promptMentionLink";
 import {
@@ -40,7 +38,8 @@ import {
   type MentionAnchorCoords,
 } from "./PromptMentionMenu";
 import {
-  buildPromptMentionGroups,
+  buildPromptMentionGroupsForCanvas,
+  type MentionCanvasNodeConfig,
   type PromptMentionGroups,
   type PromptMentionOption,
   type PromptReferenceCatalog,
@@ -193,20 +192,17 @@ function findLastTokensIndex(
   return -1;
 }
 
-export interface MentionCanvasNodeConfig {
-  readonly choices: readonly ReferenceAssetChoice[];
-  readonly currentNodeID?: string;
-  readonly referencedNodeIDs?: readonly string[];
-  readonly referenceAdmission?: ConfigReferenceAdmission;
-  readonly reservedUploadKinds?: Record<string, number>;
-  readonly modelBlockReason?: string;
-  readonly loading?: boolean;
+function hasActivePendingMentionLink(
+  links: ReadonlySet<PendingMentionReplacement>,
+  originNodeID: string,
+): boolean {
+  for (const existing of links) {
+    if (existing.originNodeID === originNodeID && existing.detachedSnapshot === null) {
+      return true;
+    }
+  }
+  return false;
 }
-
-export type ApplyMentionSlotFn = (
-  slotID: string,
-  applyDetachedTokens: (tokens: PromptToken[]) => void,
-) => boolean;
 
 export interface PromptEditorHandle {
   flushPendingComposition: () => void;
@@ -228,10 +224,9 @@ export interface PromptEditorProps {
   onHighlightSlot?: (slotID: string | null) => void;
   onMentionOpenChange?: (open: boolean) => void;
   onLinkCanvasNode?: (
-    sourceNodeID: string,
-    fallbackLabel: string,
-    applySlot: ApplyMentionSlotFn,
-  ) => Promise<boolean>;
+    pending: PendingMentionReplacement,
+    target: MentionEditorTarget,
+  ) => Promise<void>;
 }
 
 type EditorInstance = NonNullable<ReturnType<typeof useEditor>>;
@@ -315,6 +310,14 @@ export const PromptEditor = memo(
     const onLinkCanvasNodeRef = useRef(onLinkCanvasNode);
     onLinkCanvasNodeRef.current = onLinkCanvasNode;
     const pendingMentionLinksRef = useRef<Set<PendingMentionReplacement>>(new Set());
+    const mentionEditorTargetRef = useRef<MentionEditorTarget>({
+      getView: () => {
+        const currentEditor = editorRef.current;
+        return currentEditor && !currentEditor.isDestroyed ? currentEditor.view : null;
+      },
+      canDispatch: (originNodeID) =>
+        appliedNodeID.current === originNodeID && !handlers.current.readOnly,
+    });
 
     const [mentionState, setMentionState] = useState<MentionPopoverState | null>(null);
     const mentionStateRef = useRef<MentionPopoverState | null>(null);
@@ -348,20 +351,15 @@ export const PromptEditor = memo(
       setMentionState((current) => (current ? null : current));
     }, []);
 
-    const buildMentionGroupsForQuery = useCallback((query: string): PromptMentionGroups => {
-      const canvas = canvasNodesRef.current;
-      return buildPromptMentionGroups({
-        attachedItems: referencesRef.current.items,
-        canvasChoices: canvas?.choices,
-        query,
-        currentNodeID: canvas?.currentNodeID,
-        referencedNodeIDs: canvas?.referencedNodeIDs,
-        referenceAdmission: canvas?.referenceAdmission,
-        reservedUploadKinds: canvas?.reservedUploadKinds,
-        modelBlockReason: canvas?.modelBlockReason,
-        canvasLoading: canvas?.loading,
-      });
-    }, []);
+    const buildMentionGroupsForQuery = useCallback(
+      (query: string): PromptMentionGroups =>
+        buildPromptMentionGroupsForCanvas(
+          referencesRef.current.items,
+          query,
+          canvasNodesRef.current,
+        ),
+      [],
+    );
 
     const freezePendingMentionLinks = useCallback(() => {
       const instance = editorRef.current;
@@ -376,7 +374,8 @@ export const PromptEditor = memo(
         if (
           handlers.current.readOnly ||
           compositionRef.current?.isActive ||
-          (instance.view.composing && instance.view.hasFocus())
+          (instance.view.composing && instance.view.hasFocus()) ||
+          hasActivePendingMentionLink(pendingMentionLinksRef.current, handlers.current.nodeID)
         ) {
           closeMention();
           return;
@@ -431,6 +430,10 @@ export const PromptEditor = memo(
       if (!instance || instance.isDestroyed || !activeMention || handlers.current.readOnly) {
         return;
       }
+      const originNodeID = handlers.current.nodeID;
+      if (hasActivePendingMentionLink(pendingMentionLinksRef.current, originNodeID)) {
+        return;
+      }
       const { from, to } = activeMention.match;
       if (option.source === "attached") {
         const refNode = instance.schema.nodes.promptRef?.create({
@@ -447,17 +450,10 @@ export const PromptEditor = memo(
       }
       const linkCanvasNode = onLinkCanvasNodeRef.current;
       if (!linkCanvasNode) return;
-      const originNodeID = handlers.current.nodeID;
-      for (const existing of pendingMentionLinksRef.current) {
-        if (existing.originNodeID === originNodeID && existing.detachedSnapshot === null) {
-          return;
-        }
-      }
-      const fallbackLabel = option.choice.name;
       const pending = createPendingMentionReplacement(
         originNodeID,
         option.nodeID,
-        fallbackLabel,
+        option.choice.name,
         from,
         to,
       );
@@ -465,25 +461,7 @@ export const PromptEditor = memo(
       mentionStateRef.current = null;
       setMentionState(null);
       pendingMentionLinksRef.current.add(pending);
-      const applySlot: ApplyMentionSlotFn = (slotID, applyDetachedTokens) => {
-        if (pending.detachedSnapshot !== null) {
-          const detachedTokens = replaceMentionInSnapshot(pending.detachedSnapshot, slotID);
-          if (!detachedTokens) return false;
-          applyDetachedTokens(detachedTokens);
-          return true;
-        }
-        const currentEditor = editorRef.current;
-        if (
-          !currentEditor ||
-          currentEditor.isDestroyed ||
-          appliedNodeID.current !== pending.originNodeID ||
-          handlers.current.readOnly
-        ) {
-          return false;
-        }
-        return dispatchMentionReplacementWithHistoryBoundary(currentEditor.view, pending, slotID);
-      };
-      void linkCanvasNode(option.nodeID, fallbackLabel, applySlot).finally(() => {
+      void linkCanvasNode(pending, mentionEditorTargetRef.current).finally(() => {
         pendingMentionLinksRef.current.delete(pending);
       });
     }, []);
@@ -619,23 +597,16 @@ export const PromptEditor = memo(
     const mentionGroups = useMemo<PromptMentionGroups>(
       () =>
         mentionState
-          ? buildPromptMentionGroups({
-              attachedItems: references.items,
-              canvasChoices: canvasNodes?.choices,
-              query: mentionState.match.query,
-              currentNodeID: canvasNodes?.currentNodeID,
-              referencedNodeIDs: canvasNodes?.referencedNodeIDs,
-              referenceAdmission: canvasNodes?.referenceAdmission,
-              reservedUploadKinds: canvasNodes?.reservedUploadKinds,
-              modelBlockReason: canvasNodes?.modelBlockReason,
-              canvasLoading: canvasNodes?.loading,
-            })
+          ? buildPromptMentionGroupsForCanvas(
+              references.items,
+              mentionState.match.query,
+              canvasNodes,
+            )
           : {
               attached: [],
               canvasNodes: [],
               selectableOptions: [],
               hasCanvasContent: false,
-              showGroupHeaders: false,
               canvasLoading: false,
             },
       [canvasNodes, locale, mentionState, references.items],
@@ -643,18 +614,9 @@ export const PromptEditor = memo(
     const hasAnyMentionOptions = useMemo(() => {
       if (!mentionState) return false;
       if (references.items.length > 0) return true;
-      const base = buildPromptMentionGroups({
-        attachedItems: references.items,
-        canvasChoices: canvasNodes?.choices,
-        query: "",
-        currentNodeID: canvasNodes?.currentNodeID,
-        referencedNodeIDs: canvasNodes?.referencedNodeIDs,
-        referenceAdmission: canvasNodes?.referenceAdmission,
-        reservedUploadKinds: canvasNodes?.reservedUploadKinds,
-        modelBlockReason: canvasNodes?.modelBlockReason,
-        canvasLoading: canvasNodes?.loading,
-      });
-      return base.canvasNodes.length > 0;
+      return (
+        buildPromptMentionGroupsForCanvas(references.items, "", canvasNodes).canvasNodes.length > 0
+      );
     }, [canvasNodes, mentionState, references.items]);
     const isMentionOpen = Boolean(mentionState && !readOnly && !disabled);
     const selectableCount = mentionGroups.selectableOptions.length;

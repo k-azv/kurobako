@@ -1,7 +1,6 @@
 import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { api, type Node, type NodeConfig } from "@/api/client";
 import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
-import { formatConfigurationError } from "./ConfigurationControls";
 import type { TypeChangeRecovery } from "./configFormHelpers";
 import type { PromptEditingSessionResult } from "./usePromptEditingSession";
 
@@ -22,7 +21,7 @@ export interface UseNodeTypeSwitchOptions {
   setPromptResetEpoch: Dispatch<SetStateAction<number>>;
   setPendingMutations: Dispatch<SetStateAction<number>>;
   setError: Dispatch<SetStateAction<string>>;
-  setMutationError: Dispatch<SetStateAction<string>>;
+  setMutationErrorCause: Dispatch<SetStateAction<unknown | null>>;
   setHasRetryableMutation: Dispatch<SetStateAction<boolean>>;
   mutationRetryRef: RefObject<(() => void) | null>;
   clearMutationErrorState: () => void;
@@ -52,7 +51,7 @@ export function useNodeTypeSwitch({
   setPromptResetEpoch,
   setPendingMutations,
   setError,
-  setMutationError,
+  setMutationErrorCause,
   setHasRetryableMutation,
   mutationRetryRef,
   clearMutationErrorState,
@@ -87,10 +86,9 @@ export function useNodeTypeSwitch({
         clearTypeSwitchFeedback();
       } catch (failureCause) {
         if (!isCurrentSession(session) || closeIfMissingNode(failureCause)) return;
-        const message = formatConfigurationError(failureCause);
         setTypeChangeRecovery({ nodeType: targetType, reloadConfig: true });
-        setError(message);
-        setMutationError(message);
+        setError("");
+        setMutationErrorCause(failureCause);
         setHasRetryableMutation(false);
         mutationRetryRef.current = null;
       }
@@ -104,7 +102,7 @@ export function useNodeTypeSwitch({
       promptEditingRef,
       setError,
       setHasRetryableMutation,
-      setMutationError,
+      setMutationErrorCause,
       setPromptResetEpoch,
     ],
   );

@@ -183,6 +183,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     const bus = installMygoMock(async (method, ...args) => {
       if (method === "Generation.ListModels") return [videoSummary];
+      if (method === "Projects.GetCanvas") return { nodes: [] };
       if (method === "Nodes.GetNode") {
         const id = String(args[0]);
         if (id === "source-hero") {
@@ -442,6 +443,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     const bus = installMygoMock(async (method, ...args) => {
       if (method === "Generation.ListModels") return [videoSummary];
+      if (method === "Projects.GetCanvas") return { nodes: [] };
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
       if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Nodes.UpdateNodeConfig") {
@@ -630,6 +632,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     installMygoMock(async (method, ...args) => {
       if (method === "Generation.ListModels") return [videoSummary];
+      if (method === "Projects.GetCanvas") return { nodes: [] };
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
       if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Nodes.UpdateNodeConfig") {

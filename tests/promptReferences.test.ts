@@ -492,7 +492,7 @@ describe("promptReferences model", () => {
       referencedNodeIDs: ["linked-img"],
       referenceAdmission: admission,
     });
-    expect(ranked.showGroupHeaders).toBe(true);
+    expect(ranked.hasCanvasContent).toBe(true);
     expect(ranked.attached).toEqual([]);
     expect(ranked.canvasNodes.map((entry) => entry.nodeID)).toEqual([
       "canvas-img-same-name",
@@ -559,7 +559,6 @@ describe("promptReferences model", () => {
       referenceAdmission: admission,
       canvasLoading: false,
     });
-    expect(noCanvas.showGroupHeaders).toBe(false);
     expect(noCanvas.hasCanvasContent).toBe(false);
 
     // 首次拉取中即使暂无画布候选也显示分组标题与加载态
@@ -572,7 +571,6 @@ describe("promptReferences model", () => {
       referenceAdmission: admission,
       canvasLoading: true,
     });
-    expect(loading.showGroupHeaders).toBe(true);
     expect(loading.hasCanvasContent).toBe(true);
   });
 });
