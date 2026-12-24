@@ -20,6 +20,7 @@ interface PromptInFlightSettle {
   targetVersion: number;
   promise: Promise<void>;
   enqueueBarrier?: Promise<void>;
+  refreshLatestConfig?: boolean;
 }
 
 interface MentionLinkSessionHandle {
@@ -333,45 +334,51 @@ function startOrJoinSettle(
   refreshLatestConfig = false,
 ): Promise<void> {
   clearDraftTimer(session);
-  if (session.pendingMentionLinks.size > 0) {
-    const existing = session.inFlightSettle;
-    if (existing) {
-      return existing.promise.then(() => startOrJoinSettle(session, hooksRef, refreshLatestConfig));
+  const existing = session.inFlightSettle;
+  if (existing?.enqueueBarrier) {
+    if (refreshLatestConfig) existing.refreshLatestConfig = true;
+    return existing.promise;
+  }
+  const hasPendingMentionLinks = session.pendingMentionLinks.size > 0;
+  const targetVersion = session.editVersion;
+  if (!hasPendingMentionLinks) {
+    const failed = getFailedEntityWrite(session.nodeID);
+    if (targetVersion === session.settledVersion && !session.error && !failed) {
+      return Promise.resolve();
     }
-    // 占位等待在途 @ 建连与胶囊替换，确保 blur/dispose/flush 不会提前捕获原始 @query；
-    // enqueueBarrier 在内层 startOrJoinSettle 同步完成 CommitPromptEdit 入队后立即放行新会话首载
+    if (existing && existing.targetVersion >= targetVersion) {
+      return existing.promise;
+    }
+  }
+  if (hasPendingMentionLinks || existing) {
+    // 占位等待前序结算与在途 @ 建连完成，防止 blur/dispose/flush 提前捕获旧快照或原始 @query；
+    // enqueueBarrier 在内层 startOrJoinSettle 同步完成 CommitPromptEdit 入队后才放行新会话首载，
+    // 否则快速 A -> B -> A 时新 A 首载会抢在旧 A 后续提交前进入 entityQueues
     const enqueueBarrier = createEntityBarrier<void>();
-    let waitPromise: Promise<void> | null = null;
-    waitPromise = (async () => {
-      try {
-        await waitForSessionMentionLinks(session);
-      } finally {
-        if (session.inFlightSettle?.promise === waitPromise) session.inFlightSettle = null;
-      }
+    const entry: PromptInFlightSettle = {
+      targetVersion,
+      promise: Promise.resolve(),
+      enqueueBarrier: enqueueBarrier.promise,
+      refreshLatestConfig,
+    };
+    const waitPromise = (async () => {
       let settlePromise: Promise<void>;
       try {
-        settlePromise = startOrJoinSettle(session, hooksRef, refreshLatestConfig);
+        try {
+          if (existing) await existing.promise;
+          await waitForSessionMentionLinks(session);
+        } finally {
+          if (session.inFlightSettle === entry) session.inFlightSettle = null;
+        }
+        settlePromise = startOrJoinSettle(session, hooksRef, Boolean(entry.refreshLatestConfig));
       } finally {
         enqueueBarrier.resolve();
       }
       return settlePromise;
     })();
-    session.inFlightSettle = {
-      targetVersion: session.editVersion,
-      promise: waitPromise,
-      enqueueBarrier: enqueueBarrier.promise,
-    };
+    entry.promise = waitPromise;
+    session.inFlightSettle = entry;
     return waitPromise;
-  }
-  const targetVersion = session.editVersion;
-  const failed = getFailedEntityWrite(session.nodeID);
-  if (targetVersion === session.settledVersion && !session.error && !failed) {
-    return Promise.resolve();
-  }
-  const existing = session.inFlightSettle;
-  if (existing) {
-    if (existing.targetVersion >= targetVersion) return existing.promise;
-    return existing.promise.then(() => startOrJoinSettle(session, hooksRef, refreshLatestConfig));
   }
   const baseline = cloneTokens(session.baselinePrompt);
   const finalValue = cloneTokens(session.value);

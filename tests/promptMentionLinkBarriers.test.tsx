@@ -541,4 +541,149 @@ describe("NodeConfiguration @ mention barriers and local undo boundary", () => {
     expect(promptTokensPlainText(commitCalls[0]![2] as PromptToken[])).toBe("基线");
     expect(promptTokensPlainText(commitCalls[0]![3] as PromptToken[])).toBe("基线");
   });
+
+  test("rapid A -> B -> A with an in-flight blur commit and subsequent @ link keeps order commit-1 -> link -> commit-2 -> reload", async () => {
+    const views = captureViews();
+    const srcImg = makeNode({
+      id: "src-seq",
+      type: "image",
+      name: "主角",
+      current_asset_id: "a-seq",
+    });
+    const configs: Record<string, NodeConfig> = {
+      "node-a": makeConfig({
+        revision: 1,
+        prompt: "甲",
+        input_mode: "omni-reference",
+        evaluated: makeEvaluatedConfig({ active_mode: "omni-reference", modes: [imageAndTextMode()] }),
+        reference_admission: makeReadyAdmission(),
+      }),
+      "node-b": makeConfig({
+        revision: 1,
+        prompt: "乙",
+        input_mode: "omni-reference",
+        evaluated: makeEvaluatedConfig({ active_mode: "omni-reference", modes: [imageAndTextMode()] }),
+        reference_admission: makeReadyAdmission(),
+      }),
+    };
+    const events: string[] = [];
+    const firstCommitGate = Promise.withResolvers<void>();
+    const linkGate = Promise.withResolvers<void>();
+    let firstCommitStarted = false;
+    let linkStarted = false;
+    let commitCount = 0;
+    let switchedBackToA = false;
+
+    installMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode")
+        return String(args[0]) === srcImg.id ? srcImg : makeNode({ id: String(args[0]), type: "video" });
+      if (method === "Nodes.GetNodeConfig") {
+        const targetID = String(args[0]);
+        if (targetID === "node-a" && switchedBackToA) {
+          events.push("load-a-reloaded");
+        }
+        return structuredClone(configs[targetID]!);
+      }
+      if (method === "Generation.ListModels") return [];
+      if (method === "Projects.GetCanvas") return { nodes: [makeCanvasNode({ node: srcImg })] };
+      if (method === "Nodes.AddPickerNodeReference") {
+        linkStarted = true;
+        await linkGate.promise;
+        const targetID = String(args[1]);
+        configs[targetID] = {
+          ...configs[targetID]!,
+          revision: configs[targetID]!.revision + 1,
+          expected_revision: configs[targetID]!.revision + 1,
+          references: [
+            { id: "slot-seq", kind: "node_reference", source_node_id: srcImg.id, asset_id: "a-seq", role: "reference" },
+          ],
+        };
+        events.push("link");
+        return { config: structuredClone(configs[targetID]!), slot_id: "slot-seq" };
+      }
+      if (method === "Nodes.CommitPromptEdit") {
+        const targetID = String(args[0]);
+        commitCount += 1;
+        const label = `commit-${commitCount}`;
+        if (commitCount === 1) {
+          firstCommitStarted = true;
+          await firstCommitGate.promise;
+        }
+        if (Number(args[1]) !== configs[targetID]!.revision) {
+          throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
+        }
+        configs[targetID] = {
+          ...configs[targetID]!,
+          revision: configs[targetID]!.revision + 1,
+          expected_revision: configs[targetID]!.revision + 1,
+          prompt: args[3] as PromptToken[],
+        };
+        events.push(label);
+        return structuredClone(configs[targetID]!);
+      }
+      return [];
+    });
+
+    const rendered = await render(mountMentionPanel("node-a"));
+    await waitFor(() => views.size === 1, "seq editor ready");
+    const view = [...views][0]!;
+    const dom = rendered.byTestID("configuration-prompt-input");
+    await waitFor(() => view.state.doc.textContent === "甲", "node-a loaded");
+
+    await insertAtEnd(view, " 丙");
+    await act(async () => {
+      dom.dispatchEvent(new FocusEvent("blur"));
+      await flushMicrotasks(2);
+    });
+    await waitFor(() => firstCommitStarted, "first blur commit started");
+
+    await insertAtEnd(view, " @主角");
+    await waitFor(() => mentionItems().length === 1, "seq candidate");
+    await click(mentionItems()[0]!);
+    await act(async () => {
+      await flushMicrotasks(2);
+    });
+    // AddPickerNodeReference 与首次失焦提交共用 entityQueues，此时尚未真正进入 IPC，但会话已持有 pendingMentionLinks
+    expect(linkStarted).toBe(false);
+
+    await rendered.rerender(mountMentionPanel("node-b"));
+    await waitFor(() => view.state.doc.textContent === "乙", "node-b loaded");
+
+    switchedBackToA = true;
+    await rendered.rerender(mountMentionPanel("node-a"));
+    await act(async () => {
+      await flushMicrotasks(4);
+    });
+    expect(events).toEqual([]);
+
+    await act(async () => {
+      firstCommitGate.resolve();
+      await flushMicrotasks(6);
+    });
+    await waitFor(() => linkStarted, "seq link started after commit-1");
+    expect(events).toEqual(["commit-1"]);
+
+    await act(async () => {
+      linkGate.resolve();
+      await flushAllEntityWriters();
+      await flushMicrotasks(8);
+    });
+    await waitFor(() => events.includes("load-a-reloaded"), "node-a reloaded");
+    expect(events).toEqual(["commit-1", "link", "commit-2", "load-a-reloaded"]);
+    await waitFor(
+      () => rendered.queryTestID("prompt-ref-pill")?.dataset.valid === "true",
+      "node-a reloaded with valid pill",
+    );
+    expect(configs["node-a"]!.prompt).toEqual([
+      { type: "text", text: "甲 丙 " },
+      { type: "ref", slot_id: "slot-seq", fallback_label: "主角" },
+    ]);
+    expect(configs["node-b"]!.prompt).toEqual([{ type: "text", text: "乙" }]);
+    expect(docToTokens(view.state.doc)).toEqual([
+      { type: "text", text: "甲 丙 " },
+      { type: "ref", slot_id: "slot-seq", fallback_label: "主角" },
+    ]);
+    expect(rendered.container.querySelector('[role="alert"]')).toBeNull();
+    await rendered.unmount();
+  });
 });
