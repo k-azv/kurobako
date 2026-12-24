@@ -21199,3 +21199,451 @@ func CanvasVersionBranchFailed() string { return In(i18n.Locale()).CanvasVersion
 func (msgs Messages) CanvasVersionBranchFailed() string {
 	return Catalog.Format(msgs.locale, "canvasVersionBranchFailed", nil)
 }
+
+// ImageEditorCropTitle says "Crop Image"
+// in the language the app shows.
+//
+// Dialog title for the shared image editor opened in crop mode.
+func ImageEditorCropTitle() string { return In(i18n.Locale()).ImageEditorCropTitle() }
+
+// ImageEditorCropTitle says "Crop Image"
+// in the language of msgs.
+//
+// Dialog title for the shared image editor opened in crop mode.
+func (msgs Messages) ImageEditorCropTitle() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropTitle", nil)
+}
+
+// ImageEditorClose says "Close editor"
+// in the language the app shows.
+//
+// Accessible label for closing the image editor dialog.
+func ImageEditorClose() string { return In(i18n.Locale()).ImageEditorClose() }
+
+// ImageEditorClose says "Close editor"
+// in the language of msgs.
+//
+// Accessible label for closing the image editor dialog.
+func (msgs Messages) ImageEditorClose() string {
+	return Catalog.Format(msgs.locale, "imageEditorClose", nil)
+}
+
+// ImageEditorLoading says "Loading image..."
+// in the language the app shows.
+//
+// Status text shown while the image editor loads the source image pixels
+// over CORS.
+func ImageEditorLoading() string { return In(i18n.Locale()).ImageEditorLoading() }
+
+// ImageEditorLoading says "Loading image..."
+// in the language of msgs.
+//
+// Status text shown while the image editor loads the source image pixels
+// over CORS.
+func (msgs Messages) ImageEditorLoading() string {
+	return Catalog.Format(msgs.locale, "imageEditorLoading", nil)
+}
+
+// ImageEditorLoadFailed says "Failed to load image for editing"
+// in the language the app shows.
+//
+// Error message shown inside the image editor when loading the source image
+// fails.
+func ImageEditorLoadFailed() string { return In(i18n.Locale()).ImageEditorLoadFailed() }
+
+// ImageEditorLoadFailed says "Failed to load image for editing"
+// in the language of msgs.
+//
+// Error message shown inside the image editor when loading the source image
+// fails.
+func (msgs Messages) ImageEditorLoadFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorLoadFailed", nil)
+}
+
+// ImageEditorRetry says "Retry"
+// in the language the app shows.
+//
+// Button label to retry loading the source image inside the image editor.
+func ImageEditorRetry() string { return In(i18n.Locale()).ImageEditorRetry() }
+
+// ImageEditorRetry says "Retry"
+// in the language of msgs.
+//
+// Button label to retry loading the source image inside the image editor.
+func (msgs Messages) ImageEditorRetry() string {
+	return Catalog.Format(msgs.locale, "imageEditorRetry", nil)
+}
+
+// ImageEditorCancel says "Cancel"
+// in the language the app shows.
+//
+// Button label to cancel and close the image editor without saving changes.
+func ImageEditorCancel() string { return In(i18n.Locale()).ImageEditorCancel() }
+
+// ImageEditorCancel says "Cancel"
+// in the language of msgs.
+//
+// Button label to cancel and close the image editor without saving changes.
+func (msgs Messages) ImageEditorCancel() string {
+	return Catalog.Format(msgs.locale, "imageEditorCancel", nil)
+}
+
+// ImageEditorCropConfirm says "Confirm Crop"
+// in the language the app shows.
+//
+// Primary confirmation button label that exports and submits the cropped
+// image.
+func ImageEditorCropConfirm() string { return In(i18n.Locale()).ImageEditorCropConfirm() }
+
+// ImageEditorCropConfirm says "Confirm Crop"
+// in the language of msgs.
+//
+// Primary confirmation button label that exports and submits the cropped
+// image.
+func (msgs Messages) ImageEditorCropConfirm() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropConfirm", nil)
+}
+
+// ImageEditorReset says "Reset"
+// in the language the app shows.
+//
+// Button label that resets the crop selection to the full image in free
+// mode and refits the viewport.
+func ImageEditorReset() string { return In(i18n.Locale()).ImageEditorReset() }
+
+// ImageEditorReset says "Reset"
+// in the language of msgs.
+//
+// Button label that resets the crop selection to the full image in free
+// mode and refits the viewport.
+func (msgs Messages) ImageEditorReset() string {
+	return Catalog.Format(msgs.locale, "imageEditorReset", nil)
+}
+
+// ImageEditorFitToView says "Fit to view"
+// in the language the app shows.
+//
+// Accessible label for the button that fits the image inside the editor
+// viewport with safe margin.
+func ImageEditorFitToView() string { return In(i18n.Locale()).ImageEditorFitToView() }
+
+// ImageEditorFitToView says "Fit to view"
+// in the language of msgs.
+//
+// Accessible label for the button that fits the image inside the editor
+// viewport with safe margin.
+func (msgs Messages) ImageEditorFitToView() string {
+	return Catalog.Format(msgs.locale, "imageEditorFitToView", nil)
+}
+
+// ImageEditorActualSize says "100%"
+// in the language the app shows.
+//
+// Button label that zooms the image editor viewport to 100% actual pixels.
+func ImageEditorActualSize() string { return In(i18n.Locale()).ImageEditorActualSize() }
+
+// ImageEditorActualSize says "100%"
+// in the language of msgs.
+//
+// Button label that zooms the image editor viewport to 100% actual pixels.
+func (msgs Messages) ImageEditorActualSize() string {
+	return Catalog.Format(msgs.locale, "imageEditorActualSize", nil)
+}
+
+// ImageEditorZoomIn says "Zoom in"
+// in the language the app shows.
+//
+// Accessible label for zooming in inside the image editor viewport.
+func ImageEditorZoomIn() string { return In(i18n.Locale()).ImageEditorZoomIn() }
+
+// ImageEditorZoomIn says "Zoom in"
+// in the language of msgs.
+//
+// Accessible label for zooming in inside the image editor viewport.
+func (msgs Messages) ImageEditorZoomIn() string {
+	return Catalog.Format(msgs.locale, "imageEditorZoomIn", nil)
+}
+
+// ImageEditorZoomOut says "Zoom out"
+// in the language the app shows.
+//
+// Accessible label for zooming out inside the image editor viewport.
+func ImageEditorZoomOut() string { return In(i18n.Locale()).ImageEditorZoomOut() }
+
+// ImageEditorZoomOut says "Zoom out"
+// in the language of msgs.
+//
+// Accessible label for zooming out inside the image editor viewport.
+func (msgs Messages) ImageEditorZoomOut() string {
+	return Catalog.Format(msgs.locale, "imageEditorZoomOut", nil)
+}
+
+// ImageEditorAspectRatioGroupAria says "Aspect ratio presets"
+// in the language the app shows.
+//
+// Accessible group label for the crop aspect ratio preset buttons.
+func ImageEditorAspectRatioGroupAria() string {
+	return In(i18n.Locale()).ImageEditorAspectRatioGroupAria()
+}
+
+// ImageEditorAspectRatioGroupAria says "Aspect ratio presets"
+// in the language of msgs.
+//
+// Accessible group label for the crop aspect ratio preset buttons.
+func (msgs Messages) ImageEditorAspectRatioGroupAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorAspectRatioGroupAria", nil)
+}
+
+// ImageEditorAspectFree says "Free"
+// in the language the app shows.
+//
+// Crop aspect ratio preset allowing freeform width and height adjustment.
+func ImageEditorAspectFree() string { return In(i18n.Locale()).ImageEditorAspectFree() }
+
+// ImageEditorAspectFree says "Free"
+// in the language of msgs.
+//
+// Crop aspect ratio preset allowing freeform width and height adjustment.
+func (msgs Messages) ImageEditorAspectFree() string {
+	return Catalog.Format(msgs.locale, "imageEditorAspectFree", nil)
+}
+
+// ImageEditorAspectOriginal says "Original"
+// in the language the app shows.
+//
+// Crop aspect ratio preset locked to the source image aspect ratio.
+func ImageEditorAspectOriginal() string { return In(i18n.Locale()).ImageEditorAspectOriginal() }
+
+// ImageEditorAspectOriginal says "Original"
+// in the language of msgs.
+//
+// Crop aspect ratio preset locked to the source image aspect ratio.
+func (msgs Messages) ImageEditorAspectOriginal() string {
+	return Catalog.Format(msgs.locale, "imageEditorAspectOriginal", nil)
+}
+
+// ImageEditorCropDimensionsAria says "Crop output dimensions"
+// in the language the app shows.
+//
+// Accessible label for the live cropped output pixel dimensions readout.
+func ImageEditorCropDimensionsAria() string { return In(i18n.Locale()).ImageEditorCropDimensionsAria() }
+
+// ImageEditorCropDimensionsAria says "Crop output dimensions"
+// in the language of msgs.
+//
+// Accessible label for the live cropped output pixel dimensions readout.
+func (msgs Messages) ImageEditorCropDimensionsAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropDimensionsAria", nil)
+}
+
+// ImageEditorCropHandleNW says "Top-left crop handle"
+// in the language the app shows.
+//
+// Accessible label for the top-left corner crop drag handle.
+func ImageEditorCropHandleNW() string { return In(i18n.Locale()).ImageEditorCropHandleNW() }
+
+// ImageEditorCropHandleNW says "Top-left crop handle"
+// in the language of msgs.
+//
+// Accessible label for the top-left corner crop drag handle.
+func (msgs Messages) ImageEditorCropHandleNW() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropHandleNW", nil)
+}
+
+// ImageEditorCropHandleN says "Top crop handle"
+// in the language the app shows.
+//
+// Accessible label for the top edge crop drag handle.
+func ImageEditorCropHandleN() string { return In(i18n.Locale()).ImageEditorCropHandleN() }
+
+// ImageEditorCropHandleN says "Top crop handle"
+// in the language of msgs.
+//
+// Accessible label for the top edge crop drag handle.
+func (msgs Messages) ImageEditorCropHandleN() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropHandleN", nil)
+}
+
+// ImageEditorCropHandleNE says "Top-right crop handle"
+// in the language the app shows.
+//
+// Accessible label for the top-right corner crop drag handle.
+func ImageEditorCropHandleNE() string { return In(i18n.Locale()).ImageEditorCropHandleNE() }
+
+// ImageEditorCropHandleNE says "Top-right crop handle"
+// in the language of msgs.
+//
+// Accessible label for the top-right corner crop drag handle.
+func (msgs Messages) ImageEditorCropHandleNE() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropHandleNE", nil)
+}
+
+// ImageEditorCropHandleE says "Right crop handle"
+// in the language the app shows.
+//
+// Accessible label for the right edge crop drag handle.
+func ImageEditorCropHandleE() string { return In(i18n.Locale()).ImageEditorCropHandleE() }
+
+// ImageEditorCropHandleE says "Right crop handle"
+// in the language of msgs.
+//
+// Accessible label for the right edge crop drag handle.
+func (msgs Messages) ImageEditorCropHandleE() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropHandleE", nil)
+}
+
+// ImageEditorCropHandleSE says "Bottom-right crop handle"
+// in the language the app shows.
+//
+// Accessible label for the bottom-right corner crop drag handle.
+func ImageEditorCropHandleSE() string { return In(i18n.Locale()).ImageEditorCropHandleSE() }
+
+// ImageEditorCropHandleSE says "Bottom-right crop handle"
+// in the language of msgs.
+//
+// Accessible label for the bottom-right corner crop drag handle.
+func (msgs Messages) ImageEditorCropHandleSE() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropHandleSE", nil)
+}
+
+// ImageEditorCropHandleS says "Bottom crop handle"
+// in the language the app shows.
+//
+// Accessible label for the bottom edge crop drag handle.
+func ImageEditorCropHandleS() string { return In(i18n.Locale()).ImageEditorCropHandleS() }
+
+// ImageEditorCropHandleS says "Bottom crop handle"
+// in the language of msgs.
+//
+// Accessible label for the bottom edge crop drag handle.
+func (msgs Messages) ImageEditorCropHandleS() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropHandleS", nil)
+}
+
+// ImageEditorCropHandleSW says "Bottom-left crop handle"
+// in the language the app shows.
+//
+// Accessible label for the bottom-left corner crop drag handle.
+func ImageEditorCropHandleSW() string { return In(i18n.Locale()).ImageEditorCropHandleSW() }
+
+// ImageEditorCropHandleSW says "Bottom-left crop handle"
+// in the language of msgs.
+//
+// Accessible label for the bottom-left corner crop drag handle.
+func (msgs Messages) ImageEditorCropHandleSW() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropHandleSW", nil)
+}
+
+// ImageEditorCropHandleW says "Left crop handle"
+// in the language the app shows.
+//
+// Accessible label for the left edge crop drag handle.
+func ImageEditorCropHandleW() string { return In(i18n.Locale()).ImageEditorCropHandleW() }
+
+// ImageEditorCropHandleW says "Left crop handle"
+// in the language of msgs.
+//
+// Accessible label for the left edge crop drag handle.
+func (msgs Messages) ImageEditorCropHandleW() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropHandleW", nil)
+}
+
+// ImageEditorCropSelectionAria says "Crop selection area"
+// in the language the app shows.
+//
+// Accessible label for dragging the interior of the crop selection
+// rectangle.
+func ImageEditorCropSelectionAria() string { return In(i18n.Locale()).ImageEditorCropSelectionAria() }
+
+// ImageEditorCropSelectionAria says "Crop selection area"
+// in the language of msgs.
+//
+// Accessible label for dragging the interior of the crop selection
+// rectangle.
+func (msgs Messages) ImageEditorCropSelectionAria() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropSelectionAria", nil)
+}
+
+// ImageEditorCropErrorInvalidDimensions says "Crop dimensions must be valid positive integers"
+// in the language the app shows.
+//
+// Inline error shown when crop output dimensions are invalid.
+func ImageEditorCropErrorInvalidDimensions() string {
+	return In(i18n.Locale()).ImageEditorCropErrorInvalidDimensions()
+}
+
+// ImageEditorCropErrorInvalidDimensions says "Crop dimensions must be valid positive integers"
+// in the language of msgs.
+//
+// Inline error shown when crop output dimensions are invalid.
+func (msgs Messages) ImageEditorCropErrorInvalidDimensions() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropErrorInvalidDimensions", nil)
+}
+
+// ImageEditorCropErrorExceedsSide says "Cropped image exceeds the maximum dimension limit"
+// in the language the app shows.
+//
+// Inline error shown when either cropped side exceeds the supported
+// maximum.
+func ImageEditorCropErrorExceedsSide() string {
+	return In(i18n.Locale()).ImageEditorCropErrorExceedsSide()
+}
+
+// ImageEditorCropErrorExceedsSide says "Cropped image exceeds the maximum dimension limit"
+// in the language of msgs.
+//
+// Inline error shown when either cropped side exceeds the supported
+// maximum.
+func (msgs Messages) ImageEditorCropErrorExceedsSide() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropErrorExceedsSide", nil)
+}
+
+// ImageEditorCropErrorExceedsPixels says "Cropped image exceeds the maximum pixel limit"
+// in the language the app shows.
+//
+// Inline error shown when cropped pixel count exceeds the supported
+// maximum.
+func ImageEditorCropErrorExceedsPixels() string {
+	return In(i18n.Locale()).ImageEditorCropErrorExceedsPixels()
+}
+
+// ImageEditorCropErrorExceedsPixels says "Cropped image exceeds the maximum pixel limit"
+// in the language of msgs.
+//
+// Inline error shown when cropped pixel count exceeds the supported
+// maximum.
+func (msgs Messages) ImageEditorCropErrorExceedsPixels() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropErrorExceedsPixels", nil)
+}
+
+// ImageEditorCropErrorEncodeFailed says "Failed to encode cropped image"
+// in the language the app shows.
+//
+// Inline error shown when the browser canvas cannot encode the cropped
+// image.
+func ImageEditorCropErrorEncodeFailed() string {
+	return In(i18n.Locale()).ImageEditorCropErrorEncodeFailed()
+}
+
+// ImageEditorCropErrorEncodeFailed says "Failed to encode cropped image"
+// in the language of msgs.
+//
+// Inline error shown when the browser canvas cannot encode the cropped
+// image.
+func (msgs Messages) ImageEditorCropErrorEncodeFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropErrorEncodeFailed", nil)
+}
+
+// ImageEditorCropCommitFailed says "Failed to save cropped image"
+// in the language the app shows.
+//
+// Fallback inline error shown when submitting the cropped image fails.
+func ImageEditorCropCommitFailed() string { return In(i18n.Locale()).ImageEditorCropCommitFailed() }
+
+// ImageEditorCropCommitFailed says "Failed to save cropped image"
+// in the language of msgs.
+//
+// Fallback inline error shown when submitting the cropped image fails.
+func (msgs Messages) ImageEditorCropCommitFailed() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropCommitFailed", nil)
+}

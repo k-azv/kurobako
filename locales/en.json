@@ -7059,5 +7059,125 @@
   "canvasVersionBranchFailed": "Failed to branch version to a new node",
   "@canvasVersionBranchFailed": {
     "description": "Fallback error message when branching a generation version into a new canvas node fails."
+  },
+  "imageEditorCropTitle": "Crop Image",
+  "@imageEditorCropTitle": {
+    "description": "Dialog title for the shared image editor opened in crop mode."
+  },
+  "imageEditorClose": "Close editor",
+  "@imageEditorClose": {
+    "description": "Accessible label for closing the image editor dialog."
+  },
+  "imageEditorLoading": "Loading image...",
+  "@imageEditorLoading": {
+    "description": "Status text shown while the image editor loads the source image pixels over CORS."
+  },
+  "imageEditorLoadFailed": "Failed to load image for editing",
+  "@imageEditorLoadFailed": {
+    "description": "Error message shown inside the image editor when loading the source image fails."
+  },
+  "imageEditorRetry": "Retry",
+  "@imageEditorRetry": {
+    "description": "Button label to retry loading the source image inside the image editor."
+  },
+  "imageEditorCancel": "Cancel",
+  "@imageEditorCancel": {
+    "description": "Button label to cancel and close the image editor without saving changes."
+  },
+  "imageEditorCropConfirm": "Confirm Crop",
+  "@imageEditorCropConfirm": {
+    "description": "Primary confirmation button label that exports and submits the cropped image."
+  },
+  "imageEditorReset": "Reset",
+  "@imageEditorReset": {
+    "description": "Button label that resets the crop selection to the full image in free mode and refits the viewport."
+  },
+  "imageEditorFitToView": "Fit to view",
+  "@imageEditorFitToView": {
+    "description": "Accessible label for the button that fits the image inside the editor viewport with safe margin."
+  },
+  "imageEditorActualSize": "100%",
+  "@imageEditorActualSize": {
+    "description": "Button label that zooms the image editor viewport to 100% actual pixels."
+  },
+  "imageEditorZoomIn": "Zoom in",
+  "@imageEditorZoomIn": {
+    "description": "Accessible label for zooming in inside the image editor viewport."
+  },
+  "imageEditorZoomOut": "Zoom out",
+  "@imageEditorZoomOut": {
+    "description": "Accessible label for zooming out inside the image editor viewport."
+  },
+  "imageEditorAspectRatioGroupAria": "Aspect ratio presets",
+  "@imageEditorAspectRatioGroupAria": {
+    "description": "Accessible group label for the crop aspect ratio preset buttons."
+  },
+  "imageEditorAspectFree": "Free",
+  "@imageEditorAspectFree": {
+    "description": "Crop aspect ratio preset allowing freeform width and height adjustment."
+  },
+  "imageEditorAspectOriginal": "Original",
+  "@imageEditorAspectOriginal": {
+    "description": "Crop aspect ratio preset locked to the source image aspect ratio."
+  },
+  "imageEditorCropDimensionsAria": "Crop output dimensions",
+  "@imageEditorCropDimensionsAria": {
+    "description": "Accessible label for the live cropped output pixel dimensions readout."
+  },
+  "imageEditorCropHandleNW": "Top-left crop handle",
+  "@imageEditorCropHandleNW": {
+    "description": "Accessible label for the top-left corner crop drag handle."
+  },
+  "imageEditorCropHandleN": "Top crop handle",
+  "@imageEditorCropHandleN": {
+    "description": "Accessible label for the top edge crop drag handle."
+  },
+  "imageEditorCropHandleNE": "Top-right crop handle",
+  "@imageEditorCropHandleNE": {
+    "description": "Accessible label for the top-right corner crop drag handle."
+  },
+  "imageEditorCropHandleE": "Right crop handle",
+  "@imageEditorCropHandleE": {
+    "description": "Accessible label for the right edge crop drag handle."
+  },
+  "imageEditorCropHandleSE": "Bottom-right crop handle",
+  "@imageEditorCropHandleSE": {
+    "description": "Accessible label for the bottom-right corner crop drag handle."
+  },
+  "imageEditorCropHandleS": "Bottom crop handle",
+  "@imageEditorCropHandleS": {
+    "description": "Accessible label for the bottom edge crop drag handle."
+  },
+  "imageEditorCropHandleSW": "Bottom-left crop handle",
+  "@imageEditorCropHandleSW": {
+    "description": "Accessible label for the bottom-left corner crop drag handle."
+  },
+  "imageEditorCropHandleW": "Left crop handle",
+  "@imageEditorCropHandleW": {
+    "description": "Accessible label for the left edge crop drag handle."
+  },
+  "imageEditorCropSelectionAria": "Crop selection area",
+  "@imageEditorCropSelectionAria": {
+    "description": "Accessible label for dragging the interior of the crop selection rectangle."
+  },
+  "imageEditorCropErrorInvalidDimensions": "Crop dimensions must be valid positive integers",
+  "@imageEditorCropErrorInvalidDimensions": {
+    "description": "Inline error shown when crop output dimensions are invalid."
+  },
+  "imageEditorCropErrorExceedsSide": "Cropped image exceeds the maximum dimension limit",
+  "@imageEditorCropErrorExceedsSide": {
+    "description": "Inline error shown when either cropped side exceeds the supported maximum."
+  },
+  "imageEditorCropErrorExceedsPixels": "Cropped image exceeds the maximum pixel limit",
+  "@imageEditorCropErrorExceedsPixels": {
+    "description": "Inline error shown when cropped pixel count exceeds the supported maximum."
+  },
+  "imageEditorCropErrorEncodeFailed": "Failed to encode cropped image",
+  "@imageEditorCropErrorEncodeFailed": {
+    "description": "Inline error shown when the browser canvas cannot encode the cropped image."
+  },
+  "imageEditorCropCommitFailed": "Failed to save cropped image",
+  "@imageEditorCropCommitFailed": {
+    "description": "Fallback inline error shown when submitting the cropped image fails."
   }
 }

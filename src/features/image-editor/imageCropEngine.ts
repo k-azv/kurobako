@@ -1,0 +1,440 @@
+import type { ImageCropAspectRatio } from "@/lib/imageCrop";
+
+export interface ImageCropRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export type CropHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "move";
+
+export interface ImageCropState {
+  readonly rect: ImageCropRect;
+  readonly aspectPreset: ImageCropAspectRatio;
+}
+
+export interface CropOutputFormat {
+  readonly mimeType: "image/png" | "image/jpeg";
+  readonly fileName: string;
+  readonly quality: number | undefined;
+}
+
+export type ExportCroppedImageErrorCode =
+  | "invalid_dimensions"
+  | "exceeds_side_limit"
+  | "exceeds_pixel_limit"
+  | "canvas_unavailable"
+  | "encode_failed";
+
+export type ExportCroppedImageResult =
+  | {
+      readonly ok: true;
+      readonly blob: Blob;
+      readonly fileName: string;
+      readonly mimeType: "image/png" | "image/jpeg";
+    }
+  | {
+      readonly ok: false;
+      readonly code: ExportCroppedImageErrorCode;
+    };
+
+export interface ExportCroppedImageInput {
+  readonly source: CanvasImageSource;
+  readonly rect: ImageCropRect;
+  readonly sourceMimeType: string;
+  readonly sourceName?: string;
+}
+
+const MIN_CROP_EDGE = 16;
+// 与 internal/asset/archive.go 中的单边及总像素硬上限保持一致
+const MAX_EXPORT_IMAGE_SIDE = 16384;
+const MAX_EXPORT_IMAGE_PIXELS = 100_000_000;
+const JPEG_EXPORT_QUALITY = 0.95;
+
+const FIXED_ASPECT_RATIOS: Readonly<
+  Partial<Record<ImageCropAspectRatio, readonly [number, number]>>
+> = {
+  "1:1": [1, 1],
+  "16:9": [16, 9],
+  "9:16": [9, 16],
+  "4:3": [4, 3],
+  "3:4": [3, 4],
+  "3:2": [3, 2],
+  "2:3": [2, 3],
+  "21:9": [21, 9],
+};
+
+function clampInt(value: number, min: number, max: number): number {
+  const safeMax = Math.max(min, max);
+  if (value < min) return min;
+  if (value > safeMax) return safeMax;
+  return value;
+}
+
+function normalizeSourceDimension(value: number): number {
+  if (!Number.isFinite(value) || value < 1) return 1;
+  return Math.max(1, Math.round(value));
+}
+
+export function resolveAspectRatio(
+  preset: ImageCropAspectRatio,
+  sourceWidth: number,
+  sourceHeight: number,
+): number | null {
+  if (preset === "free") return null;
+  if (preset === "original") {
+    return normalizeSourceDimension(sourceWidth) / normalizeSourceDimension(sourceHeight);
+  }
+  const pair = FIXED_ASPECT_RATIOS[preset];
+  return pair ? pair[0] / pair[1] : null;
+}
+
+function computeMaxInscribedRectSize(
+  maxWidth: number,
+  maxHeight: number,
+  ratio: number,
+): { width: number; height: number } {
+  const safeW = normalizeSourceDimension(maxWidth);
+  const safeH = normalizeSourceDimension(maxHeight);
+  if (safeW / safeH >= ratio) {
+    return {
+      width: clampInt(Math.round(safeH * ratio), 1, safeW),
+      height: safeH,
+    };
+  }
+  return {
+    width: safeW,
+    height: clampInt(Math.round(safeW / ratio), 1, safeH),
+  };
+}
+
+function computeMinLockedSize(
+  sourceWidth: number,
+  sourceHeight: number,
+  maxFitWidth: number,
+  maxFitHeight: number,
+  ratio: number,
+): { width: number; height: number } {
+  const minEdge = Math.min(MIN_CROP_EDGE, sourceWidth, sourceHeight);
+  const effectiveMinMajor = Math.min(minEdge, Math.max(maxFitWidth, maxFitHeight));
+  if (ratio >= 1) {
+    const width = clampInt(effectiveMinMajor, 1, maxFitWidth);
+    const height = clampInt(Math.round(width / ratio), 1, maxFitHeight);
+    return { width, height };
+  }
+  const height = clampInt(effectiveMinMajor, 1, maxFitHeight);
+  const width = clampInt(Math.round(height * ratio), 1, maxFitWidth);
+  return { width, height };
+}
+
+function resolveLockedSizeFromMajor(
+  desiredMajor: number,
+  availableWidth: number,
+  availableHeight: number,
+  minSize: { width: number; height: number },
+  ratio: number,
+): { width: number; height: number } {
+  const maxSize = computeMaxInscribedRectSize(availableWidth, availableHeight, ratio);
+  if (ratio >= 1) {
+    const minW = Math.min(minSize.width, maxSize.width);
+    const minH = Math.min(minSize.height, maxSize.height);
+    const width = clampInt(Math.round(desiredMajor), minW, maxSize.width);
+    const height = clampInt(Math.round(width / ratio), minH, maxSize.height);
+    return { width, height };
+  }
+  const minH = Math.min(minSize.height, maxSize.height);
+  const minW = Math.min(minSize.width, maxSize.width);
+  const height = clampInt(Math.round(desiredMajor), minH, maxSize.height);
+  const width = clampInt(Math.round(height * ratio), minW, maxSize.width);
+  return { width, height };
+}
+
+export function createInitialCropState(sourceWidth: number, sourceHeight: number): ImageCropState {
+  const width = normalizeSourceDimension(sourceWidth);
+  const height = normalizeSourceDimension(sourceHeight);
+  return {
+    aspectPreset: "free",
+    rect: { x: 0, y: 0, width, height },
+  };
+}
+
+export function resetCropState(sourceWidth: number, sourceHeight: number): ImageCropState {
+  return createInitialCropState(sourceWidth, sourceHeight);
+}
+
+export function applyAspectPreset(
+  state: ImageCropState,
+  nextPreset: ImageCropAspectRatio,
+  sourceWidth: number,
+  sourceHeight: number,
+): ImageCropState {
+  const width = normalizeSourceDimension(sourceWidth);
+  const height = normalizeSourceDimension(sourceHeight);
+  const ratio = resolveAspectRatio(nextPreset, width, height);
+  if (ratio === null) {
+    return {
+      aspectPreset: "free",
+      rect: { ...state.rect },
+    };
+  }
+  const maxFit = computeMaxInscribedRectSize(width, height, ratio);
+  const centerX = state.rect.x + state.rect.width / 2;
+  const centerY = state.rect.y + state.rect.height / 2;
+  const nextX = clampInt(Math.round(centerX - maxFit.width / 2), 0, width - maxFit.width);
+  const nextY = clampInt(Math.round(centerY - maxFit.height / 2), 0, height - maxFit.height);
+  return {
+    aspectPreset: nextPreset,
+    rect: { x: nextX, y: nextY, width: maxFit.width, height: maxFit.height },
+  };
+}
+
+interface CropSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ApplyCropDragInput {
+  readonly startRect: ImageCropRect;
+  readonly handle: CropHandle;
+  readonly deltaX: number;
+  readonly deltaY: number;
+  readonly aspectPreset: ImageCropAspectRatio;
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+}
+
+interface NormalizedDrag {
+  readonly start: ImageCropRect;
+  readonly deltaX: number;
+  readonly deltaY: number;
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+}
+
+function applyFreeDrag(drag: NormalizedDrag, handle: Exclude<CropHandle, "move">): ImageCropRect {
+  const { start, deltaX, deltaY, sourceWidth, sourceHeight } = drag;
+  const minW = Math.min(MIN_CROP_EDGE, sourceWidth);
+  const minH = Math.min(MIN_CROP_EDGE, sourceHeight);
+  let left = start.x;
+  let right = start.x + start.width;
+  let top = start.y;
+  let bottom = start.y + start.height;
+
+  if (handle.includes("w")) {
+    left = clampInt(Math.round(start.x + deltaX), 0, right - minW);
+  }
+  if (handle.includes("e")) {
+    right = clampInt(Math.round(start.x + start.width + deltaX), left + minW, sourceWidth);
+  }
+  if (handle.includes("n")) {
+    top = clampInt(Math.round(start.y + deltaY), 0, bottom - minH);
+  }
+  if (handle.includes("s")) {
+    bottom = clampInt(Math.round(start.y + start.height + deltaY), top + minH, sourceHeight);
+  }
+
+  return {
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  };
+}
+
+function applyLockedCornerDrag(
+  drag: NormalizedDrag,
+  handle: "nw" | "ne" | "sw" | "se",
+  ratio: number,
+  minSize: CropSize,
+): ImageCropRect {
+  const { start, deltaX, deltaY, sourceWidth, sourceHeight } = drag;
+  const dirX = handle.includes("e") ? 1 : -1;
+  const dirY = handle.includes("s") ? 1 : -1;
+  const anchorX = dirX > 0 ? start.x : start.x + start.width;
+  const anchorY = dirY > 0 ? start.y : start.y + start.height;
+  const availableWidth = dirX > 0 ? sourceWidth - anchorX : anchorX;
+  const availableHeight = dirY > 0 ? sourceHeight - anchorY : anchorY;
+
+  const rawW = start.width + dirX * deltaX;
+  const rawH = start.height + dirY * deltaY;
+  // 正交投影到目标比例方向 (ratio, 1)，兼顾横拉/竖拉/斜拉手感
+  const projectedH = (rawW * ratio + rawH) / (ratio * ratio + 1);
+  const desiredMajor = ratio >= 1 ? projectedH * ratio : projectedH;
+
+  const size = resolveLockedSizeFromMajor(
+    desiredMajor,
+    availableWidth,
+    availableHeight,
+    minSize,
+    ratio,
+  );
+  return {
+    x: dirX > 0 ? anchorX : anchorX - size.width,
+    y: dirY > 0 ? anchorY : anchorY - size.height,
+    width: size.width,
+    height: size.height,
+  };
+}
+
+function applyLockedEdgeDrag(
+  drag: NormalizedDrag,
+  handle: "n" | "s" | "w" | "e",
+  ratio: number,
+  minSize: CropSize,
+): ImageCropRect {
+  const { start, deltaX, deltaY, sourceWidth, sourceHeight } = drag;
+  if (handle === "e" || handle === "w") {
+    const anchorX = handle === "e" ? start.x : start.x + start.width;
+    const centerY = start.y + start.height / 2;
+    const availableWidth = handle === "e" ? sourceWidth - anchorX : anchorX;
+    const desiredWidth = handle === "e" ? start.width + deltaX : start.width - deltaX;
+    const desiredMajor = ratio >= 1 ? desiredWidth : desiredWidth / ratio;
+    const size = resolveLockedSizeFromMajor(
+      desiredMajor,
+      availableWidth,
+      sourceHeight,
+      minSize,
+      ratio,
+    );
+    return {
+      x: handle === "e" ? anchorX : anchorX - size.width,
+      y: clampInt(Math.round(centerY - size.height / 2), 0, sourceHeight - size.height),
+      width: size.width,
+      height: size.height,
+    };
+  }
+
+  const anchorY = handle === "s" ? start.y : start.y + start.height;
+  const centerX = start.x + start.width / 2;
+  const availableHeight = handle === "s" ? sourceHeight - anchorY : anchorY;
+  const desiredHeight = handle === "s" ? start.height + deltaY : start.height - deltaY;
+  const desiredMajor = ratio >= 1 ? desiredHeight * ratio : desiredHeight;
+  const size = resolveLockedSizeFromMajor(
+    desiredMajor,
+    sourceWidth,
+    availableHeight,
+    minSize,
+    ratio,
+  );
+  return {
+    x: clampInt(Math.round(centerX - size.width / 2), 0, sourceWidth - size.width),
+    y: handle === "s" ? anchorY : anchorY - size.height,
+    width: size.width,
+    height: size.height,
+  };
+}
+
+export function applyCropDrag({
+  startRect,
+  handle,
+  deltaX,
+  deltaY,
+  aspectPreset,
+  sourceWidth,
+  sourceHeight,
+}: ApplyCropDragInput): ImageCropRect {
+  const width = normalizeSourceDimension(sourceWidth);
+  const height = normalizeSourceDimension(sourceHeight);
+  const dx = Number.isFinite(deltaX) ? deltaX : 0;
+  const dy = Number.isFinite(deltaY) ? deltaY : 0;
+
+  if (handle === "move") {
+    const safeW = clampInt(Math.round(startRect.width), 1, width);
+    const safeH = clampInt(Math.round(startRect.height), 1, height);
+    return {
+      x: clampInt(Math.round(startRect.x + dx), 0, width - safeW),
+      y: clampInt(Math.round(startRect.y + dy), 0, height - safeH),
+      width: safeW,
+      height: safeH,
+    };
+  }
+
+  const drag: NormalizedDrag = {
+    start: startRect,
+    deltaX: dx,
+    deltaY: dy,
+    sourceWidth: width,
+    sourceHeight: height,
+  };
+
+  const ratio = resolveAspectRatio(aspectPreset, width, height);
+  if (ratio === null) {
+    return applyFreeDrag(drag, handle);
+  }
+
+  const maxFit = computeMaxInscribedRectSize(width, height, ratio);
+  const minSize = computeMinLockedSize(width, height, maxFit.width, maxFit.height, ratio);
+  if (handle === "nw" || handle === "ne" || handle === "sw" || handle === "se") {
+    return applyLockedCornerDrag(drag, handle, ratio, minSize);
+  }
+  return applyLockedEdgeDrag(drag, handle, ratio, minSize);
+}
+
+export function resolveCropOutputFormat(sourceMimeType: string, sourceName = ""): CropOutputFormat {
+  const normalized = sourceMimeType.trim().toLowerCase();
+  const isJpeg = normalized === "image/jpeg" || normalized === "image/jpg";
+  const mimeType = isJpeg ? "image/jpeg" : "image/png";
+  const extension = isJpeg ? ".jpg" : ".png";
+  const trimmed = sourceName.trim();
+  const stem = trimmed.replace(/\.[^./\\]+$/, "").trim() || "image";
+  return {
+    mimeType,
+    fileName: `${stem}-crop${extension}`,
+    quality: isJpeg ? JPEG_EXPORT_QUALITY : undefined,
+  };
+}
+
+export async function exportCroppedImage({
+  source,
+  rect,
+  sourceMimeType,
+  sourceName,
+}: ExportCroppedImageInput): Promise<ExportCroppedImageResult> {
+  const { x: rectX, y: rectY, width, height } = rect;
+  if (
+    !Number.isInteger(rectX) ||
+    !Number.isInteger(rectY) ||
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    rectX < 0 ||
+    rectY < 0 ||
+    width < 1 ||
+    height < 1
+  ) {
+    return { ok: false, code: "invalid_dimensions" };
+  }
+  if (width > MAX_EXPORT_IMAGE_SIDE || height > MAX_EXPORT_IMAGE_SIDE) {
+    return { ok: false, code: "exceeds_side_limit" };
+  }
+  if (width * height > MAX_EXPORT_IMAGE_PIXELS) {
+    return { ok: false, code: "exceeds_pixel_limit" };
+  }
+
+  const format = resolveCropOutputFormat(sourceMimeType, sourceName);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  try {
+    const context = canvas.getContext("2d");
+    if (!context) {
+      return { ok: false, code: "canvas_unavailable" };
+    }
+    context.drawImage(source, rectX, rectY, width, height, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((next) => resolve(next), format.mimeType, format.quality);
+    });
+    if (!blob || blob.size === 0) {
+      return { ok: false, code: "encode_failed" };
+    }
+    return {
+      ok: true,
+      blob,
+      fileName: format.fileName,
+      mimeType: format.mimeType,
+    };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}

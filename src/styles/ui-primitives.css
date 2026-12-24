@@ -1604,3 +1604,269 @@
   margin-right: 0;
   opacity: 1;
 }
+
+.image-editor-dialog {
+  display: flex;
+  height: calc(100vh - 24px);
+  flex-direction: column;
+  background: var(--surface-canvas);
+}
+
+.image-editor-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.image-editor-stage {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  background: var(--surface-canvas);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.image-editor-stage[data-pan-mode="ready"] {
+  cursor: grab;
+}
+
+.image-editor-stage[data-pan-mode="panning"] {
+  cursor: grabbing;
+}
+
+/* 低对比中性暗室透明棋盘底，复用语义表面色以保护创作者对冷暖色温的判断 */
+.image-editor-checkerboard {
+  background-image:
+    linear-gradient(45deg, var(--surface-well) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--surface-well) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--surface-well) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--surface-well) 75%);
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  background-size: 16px 16px;
+  background-color: var(--surface-elevated);
+}
+
+.image-editor-error-banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--status-failed-border);
+  background: var(--status-failed-soft);
+  color: var(--status-failed);
+  font-size: var(--type-sm);
+}
+
+.image-editor-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 54px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.image-editor-toolbar {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.image-editor-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.image-editor-readout {
+  flex: none;
+  color: var(--ink-primary);
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.image-crop-scrim {
+  position: absolute;
+  background: var(--surface-scrim);
+  pointer-events: none;
+}
+
+.image-crop-selection {
+  position: absolute;
+  border: 1px solid var(--focus-media-ring);
+  box-shadow: 0 0 0 1px var(--focus-media-backdrop);
+  cursor: move;
+  touch-action: none;
+}
+
+.image-crop-grid-line {
+  position: absolute;
+  background: var(--border-emphasis);
+  pointer-events: none;
+}
+
+.image-crop-grid-line--v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.image-crop-grid-line--h {
+  right: 0;
+  left: 0;
+  height: 1px;
+}
+
+.image-crop-handle {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+
+.image-crop-handle::after {
+  content: "";
+  background: var(--accent-primary);
+  box-shadow: 0 0 0 1px var(--focus-media-backdrop);
+}
+
+.image-crop-handle--corner::after {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--corner-micro);
+}
+
+.image-crop-handle--edge-h::after {
+  width: 18px;
+  height: 3px;
+  border-radius: var(--corner-pill);
+}
+
+.image-crop-handle--edge-v::after {
+  width: 3px;
+  height: 18px;
+  border-radius: var(--corner-pill);
+}
+
+.image-crop-handle--nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.image-crop-handle--n {
+  top: 0;
+  left: 50%;
+  cursor: ns-resize;
+}
+
+.image-crop-handle--ne {
+  top: 0;
+  left: 100%;
+  cursor: nesw-resize;
+}
+
+.image-crop-handle--e {
+  top: 50%;
+  left: 100%;
+  cursor: ew-resize;
+}
+
+.image-crop-handle--se {
+  top: 100%;
+  left: 100%;
+  cursor: nwse-resize;
+}
+
+.image-crop-handle--s {
+  top: 100%;
+  left: 50%;
+  cursor: ns-resize;
+}
+
+.image-crop-handle--sw {
+  top: 100%;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.image-crop-handle--w {
+  top: 50%;
+  left: 0;
+  cursor: ew-resize;
+}
+
+.image-crop-preset-btn {
+  display: inline-flex;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--corner-pill);
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  font-size: var(--type-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-optical),
+    border-color var(--motion-fast) var(--motion-ease-optical),
+    color var(--motion-fast) var(--motion-ease-optical);
+}
+
+.image-crop-preset-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--interactive-hover);
+  color: var(--ink-primary);
+}
+
+.image-crop-preset-btn[aria-pressed="true"] {
+  border-color: var(--border-emphasis);
+  background: var(--interactive-active);
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.image-crop-preset-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-crop-preset-btn {
+    transition: none;
+  }
+}

@@ -8217,6 +8217,186 @@ export interface Messages {
    * `Failed to branch version to a new node`
    */
   canvasVersionBranchFailed(): string;
+  /**
+   * Dialog title for the shared image editor opened in crop mode.
+   *
+   * `Crop Image`
+   */
+  imageEditorCropTitle(): string;
+  /**
+   * Accessible label for closing the image editor dialog.
+   *
+   * `Close editor`
+   */
+  imageEditorClose(): string;
+  /**
+   * Status text shown while the image editor loads the source image pixels over CORS.
+   *
+   * `Loading image...`
+   */
+  imageEditorLoading(): string;
+  /**
+   * Error message shown inside the image editor when loading the source image fails.
+   *
+   * `Failed to load image for editing`
+   */
+  imageEditorLoadFailed(): string;
+  /**
+   * Button label to retry loading the source image inside the image editor.
+   *
+   * `Retry`
+   */
+  imageEditorRetry(): string;
+  /**
+   * Button label to cancel and close the image editor without saving changes.
+   *
+   * `Cancel`
+   */
+  imageEditorCancel(): string;
+  /**
+   * Primary confirmation button label that exports and submits the cropped image.
+   *
+   * `Confirm Crop`
+   */
+  imageEditorCropConfirm(): string;
+  /**
+   * Button label that resets the crop selection to the full image in free mode and refits the viewport.
+   *
+   * `Reset`
+   */
+  imageEditorReset(): string;
+  /**
+   * Accessible label for the button that fits the image inside the editor viewport with safe margin.
+   *
+   * `Fit to view`
+   */
+  imageEditorFitToView(): string;
+  /**
+   * Button label that zooms the image editor viewport to 100% actual pixels.
+   *
+   * `100%`
+   */
+  imageEditorActualSize(): string;
+  /**
+   * Accessible label for zooming in inside the image editor viewport.
+   *
+   * `Zoom in`
+   */
+  imageEditorZoomIn(): string;
+  /**
+   * Accessible label for zooming out inside the image editor viewport.
+   *
+   * `Zoom out`
+   */
+  imageEditorZoomOut(): string;
+  /**
+   * Accessible group label for the crop aspect ratio preset buttons.
+   *
+   * `Aspect ratio presets`
+   */
+  imageEditorAspectRatioGroupAria(): string;
+  /**
+   * Crop aspect ratio preset allowing freeform width and height adjustment.
+   *
+   * `Free`
+   */
+  imageEditorAspectFree(): string;
+  /**
+   * Crop aspect ratio preset locked to the source image aspect ratio.
+   *
+   * `Original`
+   */
+  imageEditorAspectOriginal(): string;
+  /**
+   * Accessible label for the live cropped output pixel dimensions readout.
+   *
+   * `Crop output dimensions`
+   */
+  imageEditorCropDimensionsAria(): string;
+  /**
+   * Accessible label for the top-left corner crop drag handle.
+   *
+   * `Top-left crop handle`
+   */
+  imageEditorCropHandleNW(): string;
+  /**
+   * Accessible label for the top edge crop drag handle.
+   *
+   * `Top crop handle`
+   */
+  imageEditorCropHandleN(): string;
+  /**
+   * Accessible label for the top-right corner crop drag handle.
+   *
+   * `Top-right crop handle`
+   */
+  imageEditorCropHandleNE(): string;
+  /**
+   * Accessible label for the right edge crop drag handle.
+   *
+   * `Right crop handle`
+   */
+  imageEditorCropHandleE(): string;
+  /**
+   * Accessible label for the bottom-right corner crop drag handle.
+   *
+   * `Bottom-right crop handle`
+   */
+  imageEditorCropHandleSE(): string;
+  /**
+   * Accessible label for the bottom edge crop drag handle.
+   *
+   * `Bottom crop handle`
+   */
+  imageEditorCropHandleS(): string;
+  /**
+   * Accessible label for the bottom-left corner crop drag handle.
+   *
+   * `Bottom-left crop handle`
+   */
+  imageEditorCropHandleSW(): string;
+  /**
+   * Accessible label for the left edge crop drag handle.
+   *
+   * `Left crop handle`
+   */
+  imageEditorCropHandleW(): string;
+  /**
+   * Accessible label for dragging the interior of the crop selection rectangle.
+   *
+   * `Crop selection area`
+   */
+  imageEditorCropSelectionAria(): string;
+  /**
+   * Inline error shown when crop output dimensions are invalid.
+   *
+   * `Crop dimensions must be valid positive integers`
+   */
+  imageEditorCropErrorInvalidDimensions(): string;
+  /**
+   * Inline error shown when either cropped side exceeds the supported maximum.
+   *
+   * `Cropped image exceeds the maximum dimension limit`
+   */
+  imageEditorCropErrorExceedsSide(): string;
+  /**
+   * Inline error shown when cropped pixel count exceeds the supported maximum.
+   *
+   * `Cropped image exceeds the maximum pixel limit`
+   */
+  imageEditorCropErrorExceedsPixels(): string;
+  /**
+   * Inline error shown when the browser canvas cannot encode the cropped image.
+   *
+   * `Failed to encode cropped image`
+   */
+  imageEditorCropErrorEncodeFailed(): string;
+  /**
+   * Fallback inline error shown when submitting the cropped image fails.
+   *
+   * `Failed to save cropped image`
+   */
+  imageEditorCropCommitFailed(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -9596,6 +9776,36 @@ const catalog = createCatalog<Messages>({
     "canvasVersionBranchFallbackDefault": [],
     "canvasVersionBranchReloadFailed": ["version", "name", "reason"],
     "canvasVersionBranchFailed": [],
+    "imageEditorCropTitle": [],
+    "imageEditorClose": [],
+    "imageEditorLoading": [],
+    "imageEditorLoadFailed": [],
+    "imageEditorRetry": [],
+    "imageEditorCancel": [],
+    "imageEditorCropConfirm": [],
+    "imageEditorReset": [],
+    "imageEditorFitToView": [],
+    "imageEditorActualSize": [],
+    "imageEditorZoomIn": [],
+    "imageEditorZoomOut": [],
+    "imageEditorAspectRatioGroupAria": [],
+    "imageEditorAspectFree": [],
+    "imageEditorAspectOriginal": [],
+    "imageEditorCropDimensionsAria": [],
+    "imageEditorCropHandleNW": [],
+    "imageEditorCropHandleN": [],
+    "imageEditorCropHandleNE": [],
+    "imageEditorCropHandleE": [],
+    "imageEditorCropHandleSE": [],
+    "imageEditorCropHandleS": [],
+    "imageEditorCropHandleSW": [],
+    "imageEditorCropHandleW": [],
+    "imageEditorCropSelectionAria": [],
+    "imageEditorCropErrorInvalidDimensions": [],
+    "imageEditorCropErrorExceedsSide": [],
+    "imageEditorCropErrorExceedsPixels": [],
+    "imageEditorCropErrorEncodeFailed": [],
+    "imageEditorCropCommitFailed": [],
   },
   messages: {
     "en": {
@@ -10968,6 +11178,36 @@ const catalog = createCatalog<Messages>({
       "canvasVersionBranchFallbackDefault": "used default config",
       "canvasVersionBranchReloadFailed": "Branched V{version} to \"{name}\", but canvas refresh failed: {reason}",
       "canvasVersionBranchFailed": "Failed to branch version to a new node",
+      "imageEditorCropTitle": "Crop Image",
+      "imageEditorClose": "Close editor",
+      "imageEditorLoading": "Loading image...",
+      "imageEditorLoadFailed": "Failed to load image for editing",
+      "imageEditorRetry": "Retry",
+      "imageEditorCancel": "Cancel",
+      "imageEditorCropConfirm": "Confirm Crop",
+      "imageEditorReset": "Reset",
+      "imageEditorFitToView": "Fit to view",
+      "imageEditorActualSize": "100%",
+      "imageEditorZoomIn": "Zoom in",
+      "imageEditorZoomOut": "Zoom out",
+      "imageEditorAspectRatioGroupAria": "Aspect ratio presets",
+      "imageEditorAspectFree": "Free",
+      "imageEditorAspectOriginal": "Original",
+      "imageEditorCropDimensionsAria": "Crop output dimensions",
+      "imageEditorCropHandleNW": "Top-left crop handle",
+      "imageEditorCropHandleN": "Top crop handle",
+      "imageEditorCropHandleNE": "Top-right crop handle",
+      "imageEditorCropHandleE": "Right crop handle",
+      "imageEditorCropHandleSE": "Bottom-right crop handle",
+      "imageEditorCropHandleS": "Bottom crop handle",
+      "imageEditorCropHandleSW": "Bottom-left crop handle",
+      "imageEditorCropHandleW": "Left crop handle",
+      "imageEditorCropSelectionAria": "Crop selection area",
+      "imageEditorCropErrorInvalidDimensions": "Crop dimensions must be valid positive integers",
+      "imageEditorCropErrorExceedsSide": "Cropped image exceeds the maximum dimension limit",
+      "imageEditorCropErrorExceedsPixels": "Cropped image exceeds the maximum pixel limit",
+      "imageEditorCropErrorEncodeFailed": "Failed to encode cropped image",
+      "imageEditorCropCommitFailed": "Failed to save cropped image",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -12339,6 +12579,36 @@ const catalog = createCatalog<Messages>({
       "canvasVersionBranchFallbackDefault": "已使用默认配置",
       "canvasVersionBranchReloadFailed": "已将 V{version} 拉出为独立节点「{name}」，但画布刷新失败：{reason}",
       "canvasVersionBranchFailed": "拉出为独立节点失败",
+      "imageEditorCropTitle": "裁剪图片",
+      "imageEditorClose": "关闭编辑器",
+      "imageEditorLoading": "正在加载图片...",
+      "imageEditorLoadFailed": "加载待编辑图片失败",
+      "imageEditorRetry": "重试",
+      "imageEditorCancel": "取消",
+      "imageEditorCropConfirm": "确认裁剪",
+      "imageEditorReset": "重置",
+      "imageEditorFitToView": "适应画幅",
+      "imageEditorActualSize": "100%",
+      "imageEditorZoomIn": "放大",
+      "imageEditorZoomOut": "缩小",
+      "imageEditorAspectRatioGroupAria": "画幅比例预设",
+      "imageEditorAspectFree": "自由",
+      "imageEditorAspectOriginal": "原图",
+      "imageEditorCropDimensionsAria": "裁剪输出尺寸",
+      "imageEditorCropHandleNW": "左上角裁剪手柄",
+      "imageEditorCropHandleN": "上边裁剪手柄",
+      "imageEditorCropHandleNE": "右上角裁剪手柄",
+      "imageEditorCropHandleE": "右边裁剪手柄",
+      "imageEditorCropHandleSE": "右下角裁剪手柄",
+      "imageEditorCropHandleS": "下边裁剪手柄",
+      "imageEditorCropHandleSW": "左下角裁剪手柄",
+      "imageEditorCropHandleW": "左边裁剪手柄",
+      "imageEditorCropSelectionAria": "裁剪选区",
+      "imageEditorCropErrorInvalidDimensions": "裁剪尺寸必须是有效的正整数",
+      "imageEditorCropErrorExceedsSide": "裁剪结果超出单边尺寸上限",
+      "imageEditorCropErrorExceedsPixels": "裁剪结果超出总像素上限",
+      "imageEditorCropErrorEncodeFailed": "裁剪图片编码失败",
+      "imageEditorCropCommitFailed": "保存裁剪图片失败",
     },
   },
 });
