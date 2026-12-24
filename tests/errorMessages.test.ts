@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { formatApiError, uploadPendingMedia } from "@/api/client";
+import { formatApiError, uploadDerivedImageNode, uploadPendingMedia } from "@/api/client";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
   formatErrorCode,
@@ -275,6 +275,100 @@ test("decodes structured errors from local HTTP media upload responses", async (
     expect(formatApiError(caught, "library")).toBe("Media file is empty");
     setLocaleForTest("zh-Hans");
     expect(formatApiError(caught, "library")).toBe("媒体文件为空");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMygo === undefined) {
+      Reflect.deleteProperty(globalThis, "mygo");
+    } else {
+      Object.assign(globalThis, { mygo: originalMygo });
+    }
+  }
+});
+
+test("uploadDerivedImageNode normalizes Blob to File, encodes query params, and maps derivation errors", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalMygo = Reflect.get(globalThis, "mygo");
+  let capturedURL: URL | undefined;
+  let capturedBody: BodyInit | null | undefined;
+  try {
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.ImageUploadURL") {
+            return "http://127.0.0.1:4567/upload?token=secret";
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+      },
+    });
+    globalThis.fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
+      capturedURL = input instanceof URL ? input : new URL(String(input));
+      capturedBody = init?.body;
+      return {
+        ok: true,
+        json: async () => ({
+          source_node_id: "src-node-1",
+          node: { x: 260, y: 12, width: 224, height: 126, z_index: 2, node: { id: "new-node-1" } },
+        }),
+      };
+    }) as unknown as typeof fetch;
+
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    const result = await uploadDerivedImageNode({
+      projectID: "proj-1",
+      sourceNodeID: "src-node-1",
+      sourceAssetID: "src-asset-1",
+      operation: "image_crop",
+      params: { x: 1, y: 2, width: 4, height: 3, source_width: 10, source_height: 8, aspect_ratio: "4:3" },
+      file: blob,
+      positionX: 260,
+      positionY: 12,
+      fileName: "shot-crop.png",
+    });
+
+    expect(result.source_node_id).toBe("src-node-1");
+    expect(capturedURL?.pathname).toBe("/upload/derived-image-node");
+    expect(capturedURL?.searchParams.get("token")).toBe("secret");
+    expect(capturedURL?.searchParams.get("project_id")).toBe("proj-1");
+    expect(capturedURL?.searchParams.get("source_node_id")).toBe("src-node-1");
+    expect(capturedURL?.searchParams.get("source_asset_id")).toBe("src-asset-1");
+    expect(capturedURL?.searchParams.get("operation")).toBe("image_crop");
+    expect(capturedURL?.searchParams.get("x")).toBe("260");
+    expect(capturedURL?.searchParams.get("y")).toBe("12");
+    expect(capturedURL?.searchParams.get("name")).toBe("shot-crop.png");
+    expect(JSON.parse(capturedURL?.searchParams.get("params") ?? "{}")).toEqual({
+      x: 1,
+      y: 2,
+      width: 4,
+      height: 3,
+      source_width: 10,
+      source_height: 8,
+      aspect_ratio: "4:3",
+    });
+    expect(capturedBody).toBeInstanceOf(File);
+    expect((capturedBody as File).name).toBe("shot-crop.png");
+    expect((capturedBody as File).type).toBe("image/png");
+
+    setLocaleForTest("en");
+    expect(formatApiError('kurobako_err:{"code":"unsupported_derivation_operation"}', "general")).toBe(
+      "Unsupported image editing operation",
+    );
+    expect(formatApiError('kurobako_err:{"code":"invalid_derivation_params"}', "general")).toBe(
+      "Invalid image editing parameters",
+    );
+    expect(formatApiError('kurobako_err:{"code":"derivation_output_format_mismatch"}', "general")).toBe(
+      "Cropped image format does not match the source image contract",
+    );
+    setLocaleForTest("zh-Hans");
+    expect(formatApiError('kurobako_err:{"code":"unsupported_derivation_operation"}', "general")).toBe(
+      "不支持的图片处理操作",
+    );
+    expect(formatApiError('kurobako_err:{"code":"invalid_derivation_params"}', "general")).toBe(
+      "图片处理参数无效",
+    );
+    expect(formatApiError('kurobako_err:{"code":"derivation_output_format_mismatch"}', "general")).toBe(
+      "裁剪输出图片格式与原图要求不匹配",
+    );
   } finally {
     globalThis.fetch = originalFetch;
     if (originalMygo === undefined) {

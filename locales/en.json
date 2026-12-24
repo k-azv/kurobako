@@ -7179,5 +7179,155 @@
   "imageEditorCropCommitFailed": "Failed to save cropped image",
   "@imageEditorCropCommitFailed": {
     "description": "Fallback inline error shown when submitting the cropped image fails."
+  },
+  "nodeCropName": "{name} Crop",
+  "@nodeCropName": {
+    "description": "Default automatic node name for an image node created by cropping a source image node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "errUnsupportedDerivationOperation": "Unsupported image editing operation",
+  "@errUnsupportedDerivationOperation": {
+    "description": "Error when submitting a derived image node with an unsupported operation identifier."
+  },
+  "errInvalidDerivationParams": "Invalid image editing parameters",
+  "@errInvalidDerivationParams": {
+    "description": "Error when derived image parameters are missing, invalid, out of bounds, or inconsistent with image dimensions."
+  },
+  "errDerivationOutputFormatMismatch": "Cropped image format does not match the source image contract",
+  "@errDerivationOutputFormatMismatch": {
+    "description": "Error when the uploaded derived image MIME type does not match the required output format for the source image."
+  },
+  "viewerSourceInfoLabel": "Source Info",
+  "@viewerSourceInfoLabel": {
+    "description": "Accessible label and tooltip for toggling or labelling the derivation source info panel in the media viewer."
+  },
+  "viewerActionShowSourceInfo": "Show Source Info",
+  "@viewerActionShowSourceInfo": {
+    "description": "Context menu item label to expand the derivation source info panel in the media viewer."
+  },
+  "viewerActionHideSourceInfo": "Hide Source Info",
+  "@viewerActionHideSourceInfo": {
+    "description": "Context menu item label to collapse the derivation source info panel in the media viewer."
+  },
+  "viewerDerivationOpImageCrop": "Image Crop",
+  "@viewerDerivationOpImageCrop": {
+    "description": "Human-readable operation label for cropped image derivations."
+  },
+  "viewerDerivationSectionParams": "Crop Parameters",
+  "@viewerDerivationSectionParams": {
+    "description": "Section heading for structured crop parameters in the media viewer source info panel."
+  },
+  "viewerDerivationParamRegion": "Crop Region",
+  "@viewerDerivationParamRegion": {
+    "description": "Row label for crop origin coordinates (x, y) in the source info panel."
+  },
+  "viewerDerivationParamOutputSize": "Output Size",
+  "@viewerDerivationParamOutputSize": {
+    "description": "Row label for cropped output pixel dimensions in the source info panel."
+  },
+  "viewerDerivationParamSourceSize": "Original Size",
+  "@viewerDerivationParamSourceSize": {
+    "description": "Row label for source image pixel dimensions in the source info panel."
+  },
+  "viewerDerivationParamAspectRatio": "Aspect Ratio",
+  "@viewerDerivationParamAspectRatio": {
+    "description": "Row label for the selected crop aspect ratio preset in the source info panel."
+  },
+  "viewerDerivationAspectFree": "Free",
+  "@viewerDerivationAspectFree": {
+    "description": "Display label for the freeform crop aspect ratio preset."
+  },
+  "viewerDerivationAspectOriginal": "Original",
+  "@viewerDerivationAspectOriginal": {
+    "description": "Display label for the original-ratio crop preset."
+  },
+  "viewerDerivationSectionSources": "Source Asset",
+  "@viewerDerivationSectionSources": {
+    "description": "Section heading for single-hop source assets in the media viewer source info panel."
+  },
+  "viewerDerivationNoSources": "No source assets recorded",
+  "@viewerDerivationNoSources": {
+    "description": "Empty state text when a derived asset has no recorded source inputs."
+  },
+  "viewerDerivationSourceFallback": "Source image",
+  "@viewerDerivationSourceFallback": {
+    "description": "Fallback name for an unnamed or removed source image in the derivation source info panel."
+  },
+  "viewerDerivationRoleSource": "Source",
+  "@viewerDerivationRoleSource": {
+    "description": "Role label for the direct source input of a local media derivation."
+  },
+  "libraryUsageDetachDerivationTitle": "Deleting will detach source links",
+  "@libraryUsageDetachDerivationTitle": {
+    "description": "Dialog title when deleting an asset referenced only by derived asset source records."
+  },
+  "libraryUsageDetachDerivationDescription": "{name} is still referenced as a source by the derived assets below. Confirming deletes the asset and detaches those source links while keeping the derived assets",
+  "@libraryUsageDetachDerivationDescription": {
+    "description": "Dialog body explaining Tier 2 deletion impact when only derivation inputs reference the asset.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Opening shot.png"
+      }
+    }
+  },
+  "libraryUsageDetachMixedTitle": "Deleting will detach history links",
+  "@libraryUsageDetachMixedTitle": {
+    "description": "Dialog title when deleting an asset referenced by both AI generation metadata and derivation source records."
+  },
+  "libraryUsageDetachMixedDescription": "{name} is still referenced in generation history and derived asset sources below. Confirming deletes the asset and detaches those links while keeping the outputs, recipes, and derived assets",
+  "@libraryUsageDetachMixedDescription": {
+    "description": "Dialog body explaining Tier 2 deletion impact when both AI metadata inputs and derivation inputs reference the asset.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Opening shot.png"
+      }
+    }
+  },
+  "libraryUsageDerivationSourceFallback": "Historical source reference",
+  "@libraryUsageDerivationSourceFallback": {
+    "description": "Fallback label for a derivation input row in the asset usage confirmation dialog."
+  },
+  "libraryUsageConfirmDetachMixed": "Detach history links and delete",
+  "@libraryUsageConfirmDetachMixed": {
+    "description": "Confirm button label when detaching mixed AI history and derivation source links."
+  },
+  "canvasMenuCrop": "Crop",
+  "@canvasMenuCrop": {
+    "description": "Menu item and toolbar action label to open the image crop editor."
+  },
+  "canvasCropCreated": "Created cropped node \"{name}\"",
+  "@canvasCropCreated": {
+    "description": "Feedback notice shown after cropping creates a new derived image node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1 Crop"
+      }
+    }
+  },
+  "canvasCropReloadFailed": "Created cropped node \"{name}\", but canvas refresh failed: {reason}",
+  "@canvasCropReloadFailed": {
+    "description": "Feedback notice when creating a cropped node succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1 Crop"
+      },
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasCropFailed": "Failed to save cropped image",
+  "@canvasCropFailed": {
+    "description": "Fallback error message when saving a cropped image fails."
   }
 }

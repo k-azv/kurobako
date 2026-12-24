@@ -74,42 +74,7 @@ func (service *Service) PrepareNewNodeWithReferencesStatements(
 	created.NameIsAuto = true
 	created.NodeReferences = nodeRefs
 
-	config := storedNodeConfig{
-		Params:     map[string]string{},
-		References: make([]ReferenceSlot, 0, len(connectedSourceIDs)),
-	}
-	var (
-		providerName    string
-		selectedMode    generation.ModeSpec
-		hasSelectedMode bool
-	)
-	if service.catalog != nil {
-		if resolved, ok := service.catalog.DefaultModelForKind(ctx, kind); ok {
-			config.ProviderID = resolved.ProviderID
-			config.ModelID = resolved.ModelID
-			providerName = resolved.ProviderName
-			config.InputMode = selectCompatibleInputMode(resolved.Capabilities, survivingTypes)
-			config.Params = generation.DefaultParamValues(resolved.Capabilities, config.InputMode)
-			selectedMode, hasSelectedMode = schemaModeSpec(resolved.Capabilities, config.InputMode)
-		}
-	}
-	for index, sourceID := range connectedSourceIDs {
-		role := service.referenceRole(ctx, kind, config, survivingTypes[index])
-		config.References = append(config.References, ReferenceSlot{
-			ID:           newReferenceSlotID(),
-			Kind:         "node_reference",
-			SourceNodeID: sourceID,
-			Role:         role,
-		})
-	}
-	if hasSelectedMode && len(dedicatedImageRoleOrder(selectedMode)) > 0 {
-		config.References = applyDedicatedImageRoleOrder(config.References, survivingTypes, selectedMode)
-	}
-
-	configView := nodeConfigFromStored(config)
-	configView.Revision = 1
-	configView.ExpectedRevision = 1
-	configView.ProviderName = providerName
+	configView := service.buildInitialConfigWithReferences(ctx, kind, connectedSourceIDs, survivingTypes)
 	created.Config = &configView
 
 	nodeStatements, err := service.CreateNodeStatements(created)
@@ -129,4 +94,48 @@ func (service *Service) PrepareNewNodeWithReferencesStatements(
 		ConnectedSourceIDs: connectedSourceIDs,
 		Statements:         statements,
 	}, nil
+}
+
+func (service *Service) buildInitialConfigWithReferences(
+	ctx context.Context,
+	kind string,
+	sourceIDs []string,
+	sourceTypes []string,
+) NodeConfig {
+	config := storedNodeConfig{
+		Params:     map[string]string{},
+		References: make([]ReferenceSlot, 0, len(sourceIDs)),
+	}
+	var (
+		providerName    string
+		selectedMode    generation.ModeSpec
+		hasSelectedMode bool
+	)
+	if service.catalog != nil {
+		if resolved, ok := service.catalog.DefaultModelForKind(ctx, kind); ok {
+			config.ProviderID = resolved.ProviderID
+			config.ModelID = resolved.ModelID
+			providerName = resolved.ProviderName
+			config.InputMode = selectCompatibleInputMode(resolved.Capabilities, sourceTypes)
+			config.Params = generation.DefaultParamValues(resolved.Capabilities, config.InputMode)
+			selectedMode, hasSelectedMode = schemaModeSpec(resolved.Capabilities, config.InputMode)
+		}
+	}
+	for index, sourceID := range sourceIDs {
+		role := service.referenceRole(ctx, kind, config, sourceTypes[index])
+		config.References = append(config.References, ReferenceSlot{
+			ID:           newReferenceSlotID(),
+			Kind:         "node_reference",
+			SourceNodeID: sourceID,
+			Role:         role,
+		})
+	}
+	if hasSelectedMode && len(dedicatedImageRoleOrder(selectedMode)) > 0 {
+		config.References = applyDedicatedImageRoleOrder(config.References, sourceTypes, selectedMode)
+	}
+	configView := nodeConfigFromStored(config)
+	configView.Revision = 1
+	configView.ExpectedRevision = 1
+	configView.ProviderName = providerName
+	return configView
 }

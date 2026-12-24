@@ -26,15 +26,36 @@ export const api = {
   undo: Undo,
 } as const;
 
+export interface CreateDerivedImageNodeResult {
+  node: CanvasNode;
+  source_node_id: string;
+}
+
+export interface UploadDerivedImageNodeInput {
+  projectID: string;
+  sourceNodeID: string;
+  sourceAssetID: string;
+  operation: string;
+  params: object;
+  file: Blob | File;
+  positionX: number;
+  positionY: number;
+  fileName?: string;
+}
+
 async function postMediaUpload<Value>(
   pathname: string | undefined,
   params: Record<string, string>,
-  file: File,
+  media: Blob | File,
   fileName?: string,
 ): Promise<Value> {
+  const resolvedName =
+    fileName ?? (media instanceof File && media.name ? media.name : `media-${Date.now()}`);
+  const file =
+    media instanceof File ? media : new File([media], resolvedName, { type: media.type });
   const url = new URL(await Assets.imageUploadURL(window.location.origin));
   if (pathname) url.pathname = pathname;
-  url.searchParams.set("name", fileName ?? (file.name || `media-${Date.now()}`));
+  url.searchParams.set("name", resolvedName);
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
@@ -63,6 +84,25 @@ export async function uploadCanvasNodeMedia(
     { project_id: projectID, x: String(positionX), y: String(positionY) },
     file,
     fileName,
+  );
+}
+
+export async function uploadDerivedImageNode(
+  input: UploadDerivedImageNodeInput,
+): Promise<CreateDerivedImageNodeResult> {
+  return postMediaUpload<CreateDerivedImageNodeResult>(
+    "/upload/derived-image-node",
+    {
+      project_id: input.projectID,
+      source_node_id: input.sourceNodeID,
+      source_asset_id: input.sourceAssetID,
+      operation: input.operation,
+      params: JSON.stringify(input.params),
+      x: String(input.positionX),
+      y: String(input.positionY),
+    },
+    input.file,
+    input.fileName,
   );
 }
 

@@ -348,3 +348,75 @@ func (service *Service) CreateCanvasNodeWithReferences(
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: result.Node.Node.ID, Kind: "created"})
 	return result, nil
 }
+
+type CreateDerivedImageNodeResult struct {
+	Node         CanvasNode `json:"node"`
+	SourceNodeID string     `json:"source_node_id"`
+}
+
+func (service *Service) CreateDerivedImageNodeFromReader(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID, operation, paramsJSON, fileName, declaredMIME string,
+	source io.Reader,
+	positionX, positionY float64,
+) (result CreateDerivedImageNodeResult, err error) {
+	if projectID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("project_id_required", nil)
+	}
+	if sourceNodeID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("source_node_id_required", nil)
+	}
+	if sourceAssetID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("asset_id_required", nil)
+	}
+	if err := validateCanvasPosition(positionX, positionY); err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	if err := node.ValidateDerivedImageOperation(operation, paramsJSON); err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	prepared, err := service.nodes.PrepareImageMediaFromReader(ctx, projectID, fileName, declaredMIME, source)
+	if err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	defer prepared.Release()
+
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		preparedNode, operationErr := service.nodes.PrepareDerivedImageNodeStatements(
+			ctx, projectID, sourceNodeID, sourceAssetID, prepared, operation, paramsJSON,
+		)
+		if operationErr != nil {
+			return operationErr
+		}
+		width, height := defaultCanvasNodeDimensions(preparedNode.Node.Type)
+		value := CanvasNode{
+			Node: preparedNode.Node, X: positionX, Y: positionY,
+			Width: width, Height: height, ZIndex: zIndex,
+		}
+		statements := append(preparedNode.Statements, service.layoutStatement(projectID, value),
+			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		prepared.Commit()
+		result = CreateDerivedImageNodeResult{
+			Node:         value,
+			SourceNodeID: preparedNode.SourceNodeID,
+		}
+		return nil
+	})
+	if err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: result.Node.Node.CurrentAssetID, Kind: "created"})
+	service.publishCanvas(projectID)
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: result.Node.Node.ID, Kind: "created"})
+	return result, nil
+}

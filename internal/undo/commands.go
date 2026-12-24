@@ -850,6 +850,35 @@ func (service *Service) CreateCanvasNodeWithReferences(
 	return result, nil
 }
 
+func (service *Service) CreateDerivedImageNodeFromReader(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID, operation, paramsJSON, fileName, declaredMIME string,
+	source io.Reader,
+	positionX, positionY float64,
+) (project.CreateDerivedImageNodeResult, error) {
+	var (
+		result project.CreateDerivedImageNodeResult
+		runErr error
+	)
+	service.runProjectUndoable(projectID, func(stack *projectStack, epoch uint64) bool {
+		result, runErr = service.projects.CreateDerivedImageNodeFromReader(
+			ctx, projectID, sourceNodeID, sourceAssetID, operation, paramsJSON, fileName, declaredMIME,
+			source, positionX, positionY,
+		)
+		if runErr != nil {
+			return false
+		}
+		_, pushed := service.pushOnStack(projectID, stack, epoch, createNodeCommand{
+			projectID: projectID, nodeID: result.Node.Node.ID,
+		})
+		return pushed
+	})
+	if runErr != nil {
+		return project.CreateDerivedImageNodeResult{}, runErr
+	}
+	return result, nil
+}
+
 func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (project.CanvasNode, error) {
 	return service.createCanvasNode(projectID, func() (project.CanvasNode, error) {
 		return service.projects.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY)
