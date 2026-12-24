@@ -54,43 +54,58 @@ func nodeKindNamePrefix(kind string) string {
 	}
 }
 
-func (service *Service) allocateAutomaticNodeName(
+func (service *Service) loadUsedNodeNames(
 	ctx context.Context,
-	projectID, kind, preferredName, excludeNodeID string,
-) (string, error) {
+	projectID, excludeNodeID string,
+) (map[string]bool, error) {
 	rows, err := service.store.Query(ctx,
 		`SELECT name FROM nodes WHERE project_id=? AND id<>? AND name<>''`,
 		projectID, excludeNodeID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	used := make(map[string]bool, len(rows.Values))
 	for _, row := range rows.Values {
 		name, ok := row[0].(string)
 		if !ok {
-			return "", fmt.Errorf("node: stored node name has unexpected type")
+			return nil, fmt.Errorf("node: stored node name has unexpected type")
 		}
 		used[name] = true
 	}
+	return used, nil
+}
+
+func allocateAutomaticNodeNameFromUsed(used map[string]bool, kind, preferredName string) string {
 	preferredName = strings.TrimSpace(preferredName)
 	if preferredName == "" {
 		prefix := nodeKindNamePrefix(kind)
 		for sequence := 1; ; sequence++ {
 			candidate := locales.NodeDefaultNumberedName(prefix, sequence)
 			if !used[candidate] {
-				return candidate, nil
+				return candidate
 			}
 		}
 	}
 	if !used[preferredName] {
-		return preferredName, nil
+		return preferredName
 	}
 	for sequence := 2; ; sequence++ {
 		candidate := locales.NodeDefaultNumberedName(preferredName, sequence)
 		if !used[candidate] {
-			return candidate, nil
+			return candidate
 		}
 	}
+}
+
+func (service *Service) allocateAutomaticNodeName(
+	ctx context.Context,
+	projectID, kind, preferredName, excludeNodeID string,
+) (string, error) {
+	used, err := service.loadUsedNodeNames(ctx, projectID, excludeNodeID)
+	if err != nil {
+		return "", err
+	}
+	return allocateAutomaticNodeNameFromUsed(used, kind, preferredName), nil
 }
 
 func isMechanicalMediaStem(stem string) bool {

@@ -225,10 +225,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				len(snapshot.Versions) > 0 || candidate.independentCount > 0
 
 			if options.RequirePrimaryAsset {
-				if snapshot.Node.CurrentAssetID != "" && candidate.currentAssetID == "" {
-					return ErrRestoreMediaDeleted
-				}
-				candidate.restorable = true
+				candidate.restorable = snapshot.Node.CurrentAssetID == "" || candidate.currentAssetID != ""
 			} else {
 				switch {
 				case snapshot.Node.Type == "text":

@@ -1,6 +1,6 @@
 # node
 
-管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[saved_prompt.go](saved_prompt.go)、[config_overwrite.go](config_overwrite.go)、[evaluated.go](evaluated.go)、[config_snap.go](config_snap.go) 与 [config_switch.go](config_switch.go)，版本见 [versions.go](versions.go)，复制见 [clone.go](clone.go)，引用见 [references.go](references.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
+管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[saved_prompt.go](saved_prompt.go)、[config_overwrite.go](config_overwrite.go)、[evaluated.go](evaluated.go)、[config_snap.go](config_snap.go) 与 [config_switch.go](config_switch.go)，版本见 [versions.go](versions.go)，复制见 [clone.go](clone.go)，引用见 [references.go](references.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)，选区复制准备见 [copy.go](copy.go)
 
 ## 表与类型
 
@@ -42,7 +42,7 @@
 
 删除节点解除配置与画布布局引用，素材保留。`DeleteSelectionStatements` 先经 generation 未终结任务谓词校验整批节点，在同一写作用域捕获节点身份、配置、素材槽位、当前素材、选用版本、下一版本号、全部版本行与被删边（含目标配置 `role`、槽位序号与 `id`）；批次删边、从存活下游移槽并递增 `revision`，再删除版本与节点。`DeleteNode` 提交后先发布被删节点 `deleted`，再发布下游 `updated`
 
-`RestoreNodesStatements` 拒绝重复、跨项目与已存在 ID，核查素材与版本产出，过滤已删独立槽位并累计 `SkippedAssetCount`/`SkippedVersionCount`。文本节点、从未持有媒体的空节点、仍有存活媒体或独立素材的节点可恢复；媒体全删的节点仅在配置保留非空提示词、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`；整批无一可恢复时返回 `ErrRestoreMediaDeleted`。`RestoreNodesOptions{RequirePrimaryAsset}` 为 `create_node` 重做启用：快照原有非空主内容素材缺失时直接返回 `ErrRestoreMediaDeleted` 且不插入空节点，主内容原本为空或仍存活时强制恢复该节点，仅附属独立素材或连线缺失计入跳过计数；`RestoreNodesResult` 额外返回不序列化的 `RestoredReferences`（完成全部槽位分配与缺失槽位身份补齐后最终落盘的连线快照，含 `SlotID`、`Role` 与 `SlotIndex`）和 `RestoredBaselines`（逐恢复节点的 `VersionIDs`、`SucceededTaskIDs`、`CurrentAssetID`、`SelectedVersionID` 与 `TextBody`），已存在连线计入 `SkippedReferenceCount`。`EnsureNodesWritable` 在调用方写作用域内批量校验节点任务锁，`NodeOutcomeBaseline` 读取节点当前版本集合、成功任务集合与内容基线供删除重做守卫比对
+`RestoreNodesStatements` 拒绝重复、跨项目与已存在 ID，核查素材与版本产出，过滤已删独立槽位并累计 `SkippedAssetCount`/`SkippedVersionCount`。文本节点、从未持有媒体的空节点、仍有存活媒体或独立素材的节点可恢复；媒体全删的节点仅在配置保留非空提示词、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`；整批无一可恢复时返回 `ErrRestoreMediaDeleted`。`RestoreNodesOptions{RequirePrimaryAsset}` 为 `create_node` 与 `paste_nodes` 重做启用：按节点判定可恢复性，快照原有非空主内容素材缺失时仅将该候选节点置为不可恢复并计入 `SkippedNodeCount`/`SkippedAssetCount`（过滤其关联边并计入 `SkippedReferenceCount`），整批（含单节点 `create_node`）无一可恢复时仍返回 `ErrRestoreMediaDeleted` 且不插入空节点；`RestoreNodesResult` 额外返回不序列化的 `RestoredReferences`（完成全部槽位分配与缺失槽位身份补齐后最终落盘的连线快照，含 `SlotID`、`Role` 与 `SlotIndex`）和 `RestoredBaselines`（逐恢复节点的 `VersionIDs`、`SucceededTaskIDs`、`CurrentAssetID`、`SelectedVersionID` 与 `TextBody`），已存在连线计入 `SkippedReferenceCount`。`EnsureNodesWritable` 在调用方写作用域内批量校验节点任务锁，`NodeOutcomeBaseline` 读取节点当前版本集合、成功任务集合与内容基线供删除重做守卫比对
 
 恢复按外键顺序插入节点（`selected_version_id` 暂空、`next_version_number` 保留、当前素材仅存活时写入），恢复存活版本并在原选用版本恢复且仍为当前素材时回填 `selected_version_id`，恢复两端存活连线，写入过滤后的配置与 `node_config_assets`，最后为接收入边的下游补槽并递增 `revision`。补入槽位按快照 `SlotIndex` 升序插回，写回 `SlotID` 或分配新身份，下游新编辑与角色不变
 
@@ -61,6 +61,14 @@
 ## 项目复制
 
 `PrepareProjectClone` 返回节点、配置与连线克隆语句及节点 ID 映射：按 `nodeOrder`（来自画布 `z_index ASC,rowid ASC`）优先、其余按 `rowid` 复制节点并保留名称、自动命名标记、类型锁定与 `next_version_number`。版本语句排在节点前以满足选中版本外键；配置保留槽位 `id` 与结构化提示词 token，重映射 `source_node_id` 与 `independent_asset` 的 `asset_id` 并重建 `node_config_assets` 索引；连线端点重映射并保留指向空节点的边。当前素材、选中版本、配置引用或连线端点缺少已克隆映射时返回错误，由调用方整笔回滚；该入口只构造语句，不提交事务或发布通知
+
+## 画布选区复制准备
+
+`PrepareCopiedNodesStatements(ctx, projectID, inputs, copySuffix)`（[copy.go](copy.go)）供 [project](../project/README.md#画布剪贴板复制粘贴与复刻) 在调用方 `Store.WithWrite` 内单批次准备节点副本语句（不提交事务也不发布事件）：
+
+- 媒体节点主内容在写锁内通过 `GetAssetSummaries` 核验同项目就绪且类型匹配；存活则直接共享原 `current_asset_id` 并设 `type_locked = true`（零 Blob 与项目素材复制），缺失或未就绪则按节点跳过并计入 `SkippedNodeCount`/`SkippedAssetCount`（其关联内部边一并跳过）；非空文本节点经 `CreateTextStatements` 在同事务内创建独立专属文本 `ProjectAsset` 并写入冻结正文；空节点保持 `current_asset_id = ""` 与 `type_locked = false`；全部副本归零版本历史（`selected_version_id = ""`、`next_version_number = 1`、零版本行）
+- 命名复用 [naming.go](naming.go) 的 `loadUsedNodeNames` 与 `allocateAutomaticNodeNameFromUsed`：基于源名称（空白回退当前语言节点类型前缀）拼接 `copySuffix`（空则回退 `locales.CanvasNodeCopySuffix()`），一次性在项目内与本批次内查重递增编号并全部设 `name_is_auto = true`（重复粘贴同一快照不叠套后缀）
+- 仅依据冻结 `IncomingSourceIDs` 存在的真实入边重映射选区内部边与存活的同项目外部源跨界入边（绝不复活幽灵配置槽位），为全部保留参考槽位保持原顺序与语义角色并分配全新持久化 `SlotID`，配置写入 `revision = 1` 并重建 `node_config_assets`；无配置源节点只重建有效 `node_references` 行而不伪造 `node_config`；已删外部源节点与失效 `independent_asset` 槽位跳过并计入跳过计数，提示词中指向被跳过或已失效槽位的引用分配不在新槽位表中的孤立 `SlotID` 并保留原 `FallbackLabel`（遵循 ADR 0009）
 
 ## 跨项目 Blob 复用与资源库授权
 
