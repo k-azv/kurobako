@@ -761,7 +761,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     expect(derivText).not.toContain("配方");
     expect(derivView.byTestID("asset-usage-output-out-crop").textContent).toContain("原图");
     expect(derivView.byTestID("asset-usage-output-out-crop-2").textContent).toContain("历史来源引用");
-    expect(derivView.byTestID("confirm-detach-delete").textContent).toContain("解除历史关联并彻底删除");
+    expect(derivView.byTestID("confirm-detach-delete").textContent).toContain("解除历史来源引用并彻底删除");
     await derivView.unmount();
 
     const mixedView = await render(renderTier2([aiUsage, derivationUsage]));

@@ -8428,6 +8428,12 @@ export interface Messages {
    */
   viewerSourceInfoLabel(): string;
   /**
+   * Fallback error message when loading derivation source info fails in the media viewer.
+   *
+   * `Failed to load source info`
+   */
+  viewerSourceInfoLoadFailed(): string;
+  /**
    * Context menu item label to expand the derivation source info panel in the media viewer.
    *
    * `Show Source Info`
@@ -8445,6 +8451,12 @@ export interface Messages {
    * `Image Crop`
    */
   viewerDerivationOpImageCrop(): string;
+  /**
+   * Field label for the deterministic local operation shown at the top of the source info panel.
+   *
+   * `Operation`
+   */
+  viewerDerivationSectionOperation(): string;
   /**
    * Section heading for structured crop parameters in the media viewer source info panel.
    *
@@ -8548,6 +8560,12 @@ export interface Messages {
    */
   libraryUsageConfirmDetachMixed(): string;
   /**
+   * Confirm button label when detaching derivation-only source links.
+   *
+   * `Detach source links and delete`
+   */
+  libraryUsageConfirmDetachDerivation(): string;
+  /**
    * Menu item and toolbar action label to open the image crop editor.
    *
    * `Crop`
@@ -8565,12 +8583,6 @@ export interface Messages {
    * `Created cropped node "{name}", but canvas refresh failed: {reason}`
    */
   canvasCropReloadFailed(name: string, reason: string): string;
-  /**
-   * Fallback error message when saving a cropped image fails.
-   *
-   * `Failed to save cropped image`
-   */
-  canvasCropFailed(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -9985,9 +9997,11 @@ const catalog = createCatalog<Messages>({
     "errInvalidDerivationParams": [],
     "errDerivationOutputFormatMismatch": [],
     "viewerSourceInfoLabel": [],
+    "viewerSourceInfoLoadFailed": [],
     "viewerActionShowSourceInfo": [],
     "viewerActionHideSourceInfo": [],
     "viewerDerivationOpImageCrop": [],
+    "viewerDerivationSectionOperation": [],
     "viewerDerivationSectionParams": [],
     "viewerDerivationParamRegion": [],
     "viewerDerivationParamOutputSize": [],
@@ -10005,10 +10019,10 @@ const catalog = createCatalog<Messages>({
     "libraryUsageDetachMixedDescription": ["name"],
     "libraryUsageDerivationSourceFallback": [],
     "libraryUsageConfirmDetachMixed": [],
+    "libraryUsageConfirmDetachDerivation": [],
     "canvasMenuCrop": [],
     "canvasCropCreated": ["name"],
     "canvasCropReloadFailed": ["name", "reason"],
-    "canvasCropFailed": [],
   },
   messages: {
     "en": {
@@ -11416,9 +11430,11 @@ const catalog = createCatalog<Messages>({
       "errInvalidDerivationParams": "Invalid image editing parameters",
       "errDerivationOutputFormatMismatch": "Cropped image format does not match the source image contract",
       "viewerSourceInfoLabel": "Source Info",
+      "viewerSourceInfoLoadFailed": "Failed to load source info",
       "viewerActionShowSourceInfo": "Show Source Info",
       "viewerActionHideSourceInfo": "Hide Source Info",
       "viewerDerivationOpImageCrop": "Image Crop",
+      "viewerDerivationSectionOperation": "Operation",
       "viewerDerivationSectionParams": "Crop Parameters",
       "viewerDerivationParamRegion": "Crop Region",
       "viewerDerivationParamOutputSize": "Output Size",
@@ -11436,10 +11452,10 @@ const catalog = createCatalog<Messages>({
       "libraryUsageDetachMixedDescription": "{name} is still referenced in generation history and derived asset sources below. Confirming deletes the asset and detaches those links while keeping the outputs, recipes, and derived assets",
       "libraryUsageDerivationSourceFallback": "Historical source reference",
       "libraryUsageConfirmDetachMixed": "Detach history links and delete",
+      "libraryUsageConfirmDetachDerivation": "Detach source links and delete",
       "canvasMenuCrop": "Crop",
       "canvasCropCreated": "Created cropped node \"{name}\"",
       "canvasCropReloadFailed": "Created cropped node \"{name}\", but canvas refresh failed: {reason}",
-      "canvasCropFailed": "Failed to save cropped image",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -12846,9 +12862,11 @@ const catalog = createCatalog<Messages>({
       "errInvalidDerivationParams": "图片处理参数无效",
       "errDerivationOutputFormatMismatch": "裁剪输出图片格式与原图要求不匹配",
       "viewerSourceInfoLabel": "来源信息",
+      "viewerSourceInfoLoadFailed": "来源信息读取失败",
       "viewerActionShowSourceInfo": "显示来源信息",
       "viewerActionHideSourceInfo": "隐藏来源信息",
       "viewerDerivationOpImageCrop": "图片裁剪",
+      "viewerDerivationSectionOperation": "处理方式",
       "viewerDerivationSectionParams": "裁剪参数",
       "viewerDerivationParamRegion": "裁剪区域",
       "viewerDerivationParamOutputSize": "输出尺寸",
@@ -12866,10 +12884,10 @@ const catalog = createCatalog<Messages>({
       "libraryUsageDetachMixedDescription": "{name} 仍被以下生成记录与衍生素材引用为历史来源。确认后仅解除历史关联并删除素材，成果、配方与衍生素材保留",
       "libraryUsageDerivationSourceFallback": "历史来源引用",
       "libraryUsageConfirmDetachMixed": "解除历史关联并彻底删除",
+      "libraryUsageConfirmDetachDerivation": "解除历史来源引用并彻底删除",
       "canvasMenuCrop": "裁剪",
       "canvasCropCreated": "已创建裁剪节点「{name}」",
       "canvasCropReloadFailed": "已创建裁剪节点「{name}」，但画布刷新失败：{reason}",
-      "canvasCropFailed": "裁剪图片保存失败",
     },
   },
 });

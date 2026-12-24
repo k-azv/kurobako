@@ -866,7 +866,7 @@ function resolveTier2Copy(
     return {
       title: messages.libraryUsageDetachDerivationTitle(),
       description: messages.libraryUsageDetachDerivationDescription(assetName),
-      confirmLabel: messages.libraryUsageConfirmDetachMixed(),
+      confirmLabel: messages.libraryUsageConfirmDetachDerivation(),
     };
   }
   return {

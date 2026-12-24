@@ -7206,6 +7206,10 @@
   "@viewerSourceInfoLabel": {
     "description": "Accessible label and tooltip for toggling or labelling the derivation source info panel in the media viewer."
   },
+  "viewerSourceInfoLoadFailed": "Failed to load source info",
+  "@viewerSourceInfoLoadFailed": {
+    "description": "Fallback error message when loading derivation source info fails in the media viewer."
+  },
   "viewerActionShowSourceInfo": "Show Source Info",
   "@viewerActionShowSourceInfo": {
     "description": "Context menu item label to expand the derivation source info panel in the media viewer."
@@ -7217,6 +7221,10 @@
   "viewerDerivationOpImageCrop": "Image Crop",
   "@viewerDerivationOpImageCrop": {
     "description": "Human-readable operation label for cropped image derivations."
+  },
+  "viewerDerivationSectionOperation": "Operation",
+  "@viewerDerivationSectionOperation": {
+    "description": "Field label for the deterministic local operation shown at the top of the source info panel."
   },
   "viewerDerivationSectionParams": "Crop Parameters",
   "@viewerDerivationSectionParams": {
@@ -7298,6 +7306,10 @@
   "@libraryUsageConfirmDetachMixed": {
     "description": "Confirm button label when detaching mixed AI history and derivation source links."
   },
+  "libraryUsageConfirmDetachDerivation": "Detach source links and delete",
+  "@libraryUsageConfirmDetachDerivation": {
+    "description": "Confirm button label when detaching derivation-only source links."
+  },
   "canvasMenuCrop": "Crop",
   "@canvasMenuCrop": {
     "description": "Menu item and toolbar action label to open the image crop editor."
@@ -7325,9 +7337,5 @@
         "example": "Request timed out"
       }
     }
-  },
-  "canvasCropFailed": "Failed to save cropped image",
-  "@canvasCropFailed": {
-    "description": "Fallback error message when saving a cropped image fails."
   }
 }

@@ -4,6 +4,7 @@ import {
   MediaViewerStageMenu,
   type ViewerStageMenuState,
 } from "@/features/media/MediaViewer";
+import { useLocale } from "@/lib/i18n";
 import { cleanupDom, click, flushMicrotasks, pressKey, render } from "./helpers/dom";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -16,11 +17,15 @@ function Harness({
   metadataAvailable?: boolean;
   exportBusy?: boolean;
 }) {
+  const { messages } = useLocale();
   const trigger = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<ViewerStageMenuState | null>(null);
   const [open, setOpen] = useState(false);
   const [exported, setExported] = useState(0);
   const anchor = { kind: "point" as const, x: 20, y: 24 };
+  const infoMenuLabel = open
+    ? messages.viewerActionHideMetadata()
+    : messages.viewerActionShowMetadata();
   return (
     <>
       <button
@@ -37,7 +42,7 @@ function Harness({
         <MediaViewerStageMenu
           menu={menu}
           metadataAvailable={metadataAvailable}
-          metadataOpen={open}
+          infoMenuLabel={infoMenuLabel}
           exportBusy={exportBusy}
           onClose={() => setMenu(null)}
           onExport={() => setExported((cur) => cur + 1)}

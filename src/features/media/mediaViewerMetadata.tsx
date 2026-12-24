@@ -35,10 +35,11 @@ import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/configOverwrite";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import {
   DerivationSourceContent,
+  isDerivationSourceInfoMode,
   renderSourceInputRows,
   resolveDerivationParameterRows,
-  type DerivationParameterRow,
-  type DerivationParametersResult,
+  type ViewerParameterRow,
+  type ViewerParametersResult,
 } from "./mediaViewerDerivation";
 import {
   isStandardParameterKey,
@@ -68,9 +69,6 @@ interface GenerationInfo {
   readonly inputMode: string;
   readonly notice: string;
 }
-
-type ParametersResult = DerivationParametersResult;
-type ParameterSpecificationRow = DerivationParameterRow;
 
 type ParsedParams =
   | { readonly ok: true; readonly values: Record<string, unknown> }
@@ -201,12 +199,15 @@ function resolveLocalizedParameterLabel(key: string, locale: string): string {
     .join(" ");
 }
 
-function resolveParameterRows(metadata: AssetMetadata | null, locale: string): ParametersResult {
+function resolveParameterRows(
+  metadata: AssetMetadata | null,
+  locale: string,
+): ViewerParametersResult {
   if (!metadata) return { ok: true, rows: [] };
   const parsed = parseParams(metadata.params_json);
   if (!parsed.ok) return parsed;
   const messages = activeMessages();
-  const rows: ParameterSpecificationRow[] = [];
+  const rows: ViewerParameterRow[] = [];
   for (const [key, value] of Object.entries(parsed.values)) {
     const rawValue = parameterValueText(value);
     if (key === "format") {
@@ -297,6 +298,7 @@ interface MetadataPanelProps {
   open?: boolean;
   metadata: AssetMetadata | null;
   derivation?: AssetDerivation | null;
+  mediaFlags?: Pick<MediaPreview, "has_metadata" | "has_derivation">;
   previews: Record<string, MediaPreview>;
   error: string;
   kind: ViewerMedia["kind"];
@@ -315,13 +317,14 @@ function MetadataPanelContent({
   open = true,
   metadata,
   derivation = null,
+  mediaFlags,
   previews,
   error,
   kind,
   applyControl,
 }: MetadataPanelProps): React.JSX.Element {
   const { messages, locale } = useLocale();
-  const isSourceInfo = Boolean(!metadata && derivation);
+  const isSourceInfo = isDerivationSourceInfoMode(mediaFlags, metadata, derivation);
   const catalog = useGenerationCatalog(metadata, kind);
   const generation = useMemo(
     () => resolveGenerationInfo(metadata, catalog),
@@ -604,7 +607,7 @@ function MetadataFact({ label, value, testID }: { label: string; value: string; 
   );
 }
 
-function renderParameterTable(rows: ParameterSpecificationRow[], caption?: string) {
+function renderParameterTable(rows: ViewerParameterRow[], caption?: string) {
   const messages = activeMessages();
   return rows.length ? (
     <div className="overflow-x-auto">
@@ -730,8 +733,13 @@ function RawFact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function metadataMessage(error: unknown) {
-  return formatApiError(error, "library", activeMessages().viewerMetaLoadFailed());
+function metadataMessage(error: unknown, sourceInfo = false) {
+  const messages = activeMessages();
+  return formatApiError(
+    error,
+    "library",
+    sourceInfo ? messages.viewerSourceInfoLoadFailed() : messages.viewerMetaLoadFailed(),
+  );
 }
 
 function MetadataPromptView({
@@ -1056,13 +1064,14 @@ export function useMediaViewerMetadata(
     await runFeedbackAction(() => versionApplyFeedback.onUndoError(reloadError));
   };
 
+  const isSourceInfo = isDerivationSourceInfoMode(value.media, metadata, derivation);
   let metadataError = "";
   if (canQueryMetadata && !derivation && metadataQuery.isError) {
-    metadataError = metadataMessage(metadataQuery.error);
+    metadataError = metadataMessage(metadataQuery.error, isSourceInfo);
   } else if (canQueryDerivation && derivationQuery.isError) {
-    metadataError = metadataMessage(derivationQuery.error);
+    metadataError = metadataMessage(derivationQuery.error, true);
   } else if (previewAssetIDs.length > 0 && previewsQuery.isError) {
-    metadataError = metadataMessage(previewsQuery.error);
+    metadataError = metadataMessage(previewsQuery.error, isSourceInfo);
   }
 
   return {

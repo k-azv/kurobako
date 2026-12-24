@@ -244,6 +244,9 @@ describe("MediaViewer crop entries and derivation source info", () => {
       expect(panel.getAttribute("aria-label")).toBe("来源信息");
       expect(panel.textContent).toContain("来源信息");
       expect(view.byTestID("viewer-derivation-operation").textContent).toContain("图片裁剪");
+      expect(view.byTestID("viewer-derivation-operation").querySelector("span")?.textContent).toBe(
+        "处理方式",
+      );
       expect(view.byTestID("viewer-parameter-region").textContent).toContain("120");
       expect(view.byTestID("viewer-parameter-region").textContent).toContain("80");
       expect(view.byTestID("viewer-parameter-output_size").textContent).toContain("640×360");
@@ -311,6 +314,49 @@ describe("MediaViewer crop entries and derivation source info", () => {
       );
       expect(removedView.byTestID("metadata-input-removed-0").textContent).toContain("已移除");
       expect(removedView.byTestID("viewer-parameter-aspect_ratio").textContent).toContain("自由");
+      await removedView.unmount();
+
+      // getAssetDerivation 查询失败时按钮、舞台右键与错误抽屉标题仍保持「来源信息」，绝不误标「生成信息」
+      derivSpy.mockRejectedValueOnce(new Error("derivation unavailable"));
+      const errorView = await openViewer({
+        assetID: "asset-crop-err",
+        metadataOpen: false,
+        media: imagePreview("裁剪失败样本", {
+          width: 640,
+          height: 360,
+          has_metadata: false,
+          has_derivation: true,
+        }),
+      });
+      await waitFor(
+        () => Boolean(errorView.queryTestID("viewer-metadata-toggle")),
+        "source info error toggle ready",
+      );
+      expect(errorView.byTestID("viewer-metadata-toggle").getAttribute("aria-label")).toBe(
+        "来源信息",
+      );
+      await act(async () => {
+        errorView.byTestID("media-viewer-stage").dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 40,
+            clientY: 40,
+          }),
+        );
+      });
+      await flushMicrotasks(2);
+      expect(errorView.byTestID("viewer-stage-metadata").textContent).toContain("显示来源信息");
+      await click(errorView.byTestID("viewer-stage-metadata"));
+      await waitFor(
+        () => Boolean(errorView.queryTestID("viewer-metadata-panel")),
+        "source info error drawer opened",
+      );
+      const errPanel = errorView.byTestID("viewer-metadata-panel");
+      expect(errPanel.getAttribute("aria-label")).toBe("来源信息");
+      expect(errPanel.querySelector("header span")?.textContent).toBe("来源信息");
+      expect(errPanel.textContent).not.toContain("生成信息");
+      expect(errPanel.querySelector('[role="alert"]')).not.toBeNull();
     } finally {
       metaSpy.mockRestore();
       derivSpy.mockRestore();

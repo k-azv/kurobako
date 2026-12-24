@@ -21732,6 +21732,22 @@ func (msgs Messages) ViewerSourceInfoLabel() string {
 	return Catalog.Format(msgs.locale, "viewerSourceInfoLabel", nil)
 }
 
+// ViewerSourceInfoLoadFailed says "Failed to load source info"
+// in the language the app shows.
+//
+// Fallback error message when loading derivation source info fails in the
+// media viewer.
+func ViewerSourceInfoLoadFailed() string { return In(i18n.Locale()).ViewerSourceInfoLoadFailed() }
+
+// ViewerSourceInfoLoadFailed says "Failed to load source info"
+// in the language of msgs.
+//
+// Fallback error message when loading derivation source info fails in the
+// media viewer.
+func (msgs Messages) ViewerSourceInfoLoadFailed() string {
+	return Catalog.Format(msgs.locale, "viewerSourceInfoLoadFailed", nil)
+}
+
 // ViewerActionShowSourceInfo says "Show Source Info"
 // in the language the app shows.
 //
@@ -21776,6 +21792,24 @@ func ViewerDerivationOpImageCrop() string { return In(i18n.Locale()).ViewerDeriv
 // Human-readable operation label for cropped image derivations.
 func (msgs Messages) ViewerDerivationOpImageCrop() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationOpImageCrop", nil)
+}
+
+// ViewerDerivationSectionOperation says "Operation"
+// in the language the app shows.
+//
+// Field label for the deterministic local operation shown at the top of the
+// source info panel.
+func ViewerDerivationSectionOperation() string {
+	return In(i18n.Locale()).ViewerDerivationSectionOperation()
+}
+
+// ViewerDerivationSectionOperation says "Operation"
+// in the language of msgs.
+//
+// Field label for the deterministic local operation shown at the top of the
+// source info panel.
+func (msgs Messages) ViewerDerivationSectionOperation() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionOperation", nil)
 }
 
 // ViewerDerivationSectionParams says "Crop Parameters"
@@ -22058,6 +22092,22 @@ func (msgs Messages) LibraryUsageConfirmDetachMixed() string {
 	return Catalog.Format(msgs.locale, "libraryUsageConfirmDetachMixed", nil)
 }
 
+// LibraryUsageConfirmDetachDerivation says "Detach source links and delete"
+// in the language the app shows.
+//
+// Confirm button label when detaching derivation-only source links.
+func LibraryUsageConfirmDetachDerivation() string {
+	return In(i18n.Locale()).LibraryUsageConfirmDetachDerivation()
+}
+
+// LibraryUsageConfirmDetachDerivation says "Detach source links and delete"
+// in the language of msgs.
+//
+// Confirm button label when detaching derivation-only source links.
+func (msgs Messages) LibraryUsageConfirmDetachDerivation() string {
+	return Catalog.Format(msgs.locale, "libraryUsageConfirmDetachDerivation", nil)
+}
+
 // CanvasMenuCrop says "Crop"
 // in the language the app shows.
 //
@@ -22102,18 +22152,4 @@ func CanvasCropReloadFailed(name string, reason string) string {
 // canvas failed.
 func (msgs Messages) CanvasCropReloadFailed(name string, reason string) string {
 	return Catalog.Format(msgs.locale, "canvasCropReloadFailed", map[string]any{"name": name, "reason": reason})
-}
-
-// CanvasCropFailed says "Failed to save cropped image"
-// in the language the app shows.
-//
-// Fallback error message when saving a cropped image fails.
-func CanvasCropFailed() string { return In(i18n.Locale()).CanvasCropFailed() }
-
-// CanvasCropFailed says "Failed to save cropped image"
-// in the language of msgs.
-//
-// Fallback error message when saving a cropped image fails.
-func (msgs Messages) CanvasCropFailed() string {
-	return Catalog.Format(msgs.locale, "canvasCropFailed", nil)
 }

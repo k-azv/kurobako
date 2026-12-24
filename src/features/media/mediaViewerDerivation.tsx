@@ -1,4 +1,4 @@
-import type { AssetDerivation, MediaPreview } from "@/api/client";
+import type { AssetDerivation, AssetMetadata, MediaPreview } from "@/api/client";
 import { CircleSlash2, FileText } from "@/components/ui/icons";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { roleLabel } from "@/lib/catalogLabels";
@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 type ViewerMessages = ReturnType<typeof activeMessages>;
 
-export interface DerivationParameterRow {
+export interface ViewerParameterRow {
   readonly key: string;
   readonly label: string;
   readonly rawKey?: string;
@@ -16,9 +16,19 @@ export interface DerivationParameterRow {
   readonly rawValue: string;
 }
 
-export type DerivationParametersResult =
-  | { readonly ok: true; readonly rows: DerivationParameterRow[] }
+export type ViewerParametersResult =
+  | { readonly ok: true; readonly rows: ViewerParameterRow[] }
   | { readonly ok: false; readonly message: string };
+
+export function isDerivationSourceInfoMode(
+  media: Pick<MediaPreview, "has_metadata" | "has_derivation"> | undefined,
+  metadata: AssetMetadata | null,
+  derivation: AssetDerivation | null,
+): boolean {
+  return (
+    !metadata && (Boolean(derivation) || (!media?.has_metadata && Boolean(media?.has_derivation)))
+  );
+}
 
 export interface MediaSourceInputRow {
   readonly slot_index: number;
@@ -145,13 +155,13 @@ function isFiniteInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && Number.isInteger(value);
 }
 
-export function resolveDerivationParameterRows(
-  derivation: AssetDerivation,
+function resolveImageCropParameterRows(
+  paramsJSON: string,
   messages: ViewerMessages,
-): DerivationParametersResult {
+): ViewerParametersResult {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(derivation.params_json || "{}");
+    parsed = JSON.parse(paramsJSON || "{}");
   } catch {
     return { ok: false, message: messages.viewerMetaParamsParseError() };
   }
@@ -213,11 +223,23 @@ export function resolveDerivationParameterRows(
   };
 }
 
+export function resolveDerivationParameterRows(
+  derivation: AssetDerivation,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  switch (derivation.operation) {
+    case "image_crop":
+      return resolveImageCropParameterRows(derivation.params_json, messages);
+    default:
+      return { ok: true, rows: [] };
+  }
+}
+
 export interface DerivationSourceContentProps {
   derivation: AssetDerivation;
   previews: Record<string, MediaPreview>;
-  parameters: DerivationParametersResult;
-  renderTable: (rows: DerivationParameterRow[], caption?: string) => React.JSX.Element;
+  parameters: ViewerParametersResult;
+  renderTable: (rows: ViewerParameterRow[], caption?: string) => React.JSX.Element;
 }
 
 export function DerivationSourceContent({
@@ -232,7 +254,7 @@ export function DerivationSourceContent({
       <div className="grid gap-2.5">
         <div className="grid min-w-0 gap-0.5" data-testid="viewer-derivation-operation">
           <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-            {messages.viewerSourceInfoLabel()}
+            {messages.viewerDerivationSectionOperation()}
           </span>
           <strong className="text-xs leading-[1.4] font-semibold text-ink-primary [overflow-wrap:anywhere]">
             {derivationOperationLabel(derivation.operation, messages)}

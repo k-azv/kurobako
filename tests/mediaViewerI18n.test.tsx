@@ -4,7 +4,7 @@ import type { VersionApplyOutcome, ViewerVersionApplyFeedback } from "@/componen
 import { MediaViewer, MediaViewerStageMenu, type ViewerStageMenuState } from "@/features/media/MediaViewer";
 import { MetadataPanel } from "@/features/media/mediaViewerMetadata";
 import * as mediaOrigin from "@/lib/mediaOrigin";
-import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
+import { resetLocaleForTest, setLocaleForTest, useLocale } from "@/lib/i18n";
 import { Assets, Generation, type AssetMetadata, type NodeVersion } from "@/mygo";
 import { cleanupDom, click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
 import { makeMediaPreview, makeProvider, makeVersion } from "./helpers/factories";
@@ -126,15 +126,19 @@ describe("media viewer and metadata bilingual rendering", () => {
 
   test("MediaViewerStageMenu localizes actions and updates while open", async () => {
     function Harness({ exportBusy = false }: { exportBusy?: boolean }) {
+      const { messages } = useLocale();
       const trigger = useRef<HTMLButtonElement>(null);
       const [menu, setMenu] = useState<ViewerStageMenuState | null>(null);
       const [metadataOpen, setMetadataOpen] = useState(false);
       const anchor = { kind: "point" as const, x: 20, y: 24 };
+      const infoMenuLabel = metadataOpen
+        ? messages.viewerActionHideMetadata()
+        : messages.viewerActionShowMetadata();
       return (
         <>
           <button ref={trigger} type="button" data-testid="stage-trigger" onClick={() => setMenu({ anchor, returnFocus: trigger.current })}>Stage</button>
           {menu ? (
-            <MediaViewerStageMenu menu={menu} metadataAvailable metadataOpen={metadataOpen} exportBusy={exportBusy}
+            <MediaViewerStageMenu menu={menu} metadataAvailable infoMenuLabel={infoMenuLabel} exportBusy={exportBusy}
               onClose={() => setMenu(null)} onExport={noop} onToggleMetadata={() => setMetadataOpen((current) => !current)} />
           ) : null}
         </>

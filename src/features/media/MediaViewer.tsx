@@ -72,6 +72,7 @@ import { useLocale } from "@/lib/i18n";
 import type { MediaKind } from "@/lib/mediaAssets";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { cn } from "@/lib/utils";
+import { isDerivationSourceInfoMode } from "./mediaViewerDerivation";
 import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
 import { useViewerVersionBranch } from "./useViewerVersionBranch";
 
@@ -85,8 +86,7 @@ export interface ViewerStageMenuState {
 export interface MediaViewerStageMenuProps {
   menu: ViewerStageMenuState;
   metadataAvailable: boolean;
-  metadataOpen: boolean;
-  sourceInfoMode?: boolean;
+  infoMenuLabel: string;
   exportBusy: boolean;
   onClose: () => void;
   onExport: () => void;
@@ -97,8 +97,7 @@ export interface MediaViewerStageMenuProps {
 export function MediaViewerStageMenu({
   menu,
   metadataAvailable,
-  metadataOpen,
-  sourceInfoMode = false,
+  infoMenuLabel,
   exportBusy,
   onClose,
   onExport,
@@ -114,16 +113,6 @@ export function MediaViewerStageMenu({
     onClose();
     action();
   };
-  let metadataLabel: string;
-  if (sourceInfoMode) {
-    metadataLabel = metadataOpen
-      ? messages.viewerActionHideSourceInfo()
-      : messages.viewerActionShowSourceInfo();
-  } else {
-    metadataLabel = metadataOpen
-      ? messages.viewerActionHideMetadata()
-      : messages.viewerActionShowMetadata();
-  }
 
   return (
     <ContextMenu
@@ -162,7 +151,7 @@ export function MediaViewerStageMenu({
           icon={<Info size={15} />}
           onClick={() => runAction(onToggleMetadata)}
         >
-          {metadataLabel}
+          {infoMenuLabel}
         </MenuItem>
       ) : null}
     </ContextMenu>
@@ -230,7 +219,11 @@ function MediaViewerContent({
     onApplyVersionConfig,
     versionApplyFeedback,
   );
-  const isSourceInfo = Boolean(!metadataState.metadata && metadataState.derivation);
+  const isSourceInfo = isDerivationSourceInfoMode(
+    media,
+    metadataState.metadata,
+    metadataState.derivation,
+  );
   const canApplyConfig = Boolean(
     !isSourceInfo &&
     versionState.effectiveValue.nodeID &&
@@ -263,6 +256,16 @@ function MediaViewerContent({
   const infoLabel = isSourceInfo
     ? messages.viewerSourceInfoLabel()
     : messages.viewerMetadataLabel();
+  let infoMenuLabel: string;
+  if (isSourceInfo) {
+    infoMenuLabel = showMetadataPanel
+      ? messages.viewerActionHideSourceInfo()
+      : messages.viewerActionShowSourceInfo();
+  } else {
+    infoMenuLabel = showMetadataPanel
+      ? messages.viewerActionHideMetadata()
+      : messages.viewerActionShowMetadata();
+  }
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
   const chromeVisible =
     value.kind === "audio" ||
@@ -438,6 +441,7 @@ function MediaViewerContent({
                 open={showMetadataPanel}
                 metadata={metadataState.metadata}
                 derivation={metadataState.derivation}
+                mediaFlags={media}
                 previews={metadataState.metadataPreviews}
                 error={metadataState.metadataError}
                 kind={value.kind}
@@ -491,8 +495,7 @@ function MediaViewerContent({
           <MediaViewerStageMenu
             menu={stageMenu}
             metadataAvailable={metadataAvailable}
-            metadataOpen={showMetadataPanel}
-            sourceInfoMode={isSourceInfo}
+            infoMenuLabel={infoMenuLabel}
             exportBusy={exportBusy}
             onClose={() => setStageMenu(null)}
             onExport={exportCurrent}
