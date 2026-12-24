@@ -19,7 +19,7 @@ import {
   type ConnectionVisibilityMode,
   type ConnectionVisibilityStoreState,
 } from "./canvasConnectionVisibility";
-import type { CanvasSearchMatch } from "./canvasSearch";
+import type { CanvasSearchMatch, CanvasSearchTarget } from "./canvasSearch";
 import type { ResizeHandle } from "./nodeGeometry";
 import type { CanvasPlaybackArbitrator, PlaybackFocusRegistry } from "./usePlaybackLifecycle";
 
@@ -107,8 +107,9 @@ export interface CanvasSearchStoreState {
   readonly normalizedQuery: string;
   readonly matches: readonly CanvasSearchMatch[];
   readonly rangesByNodeID: ReadonlyMap<string, readonly NodeNameHighlightRange[]>;
-  readonly activeNodeID: string | null;
-  readonly locatedNodeID: string | null;
+  readonly rangesByGroupID: ReadonlyMap<string, readonly NodeNameHighlightRange[]>;
+  readonly activeTarget: CanvasSearchTarget | null;
+  readonly locatedTarget: CanvasSearchTarget | null;
   readonly focusRequestSeq: number;
 }
 
@@ -119,8 +120,9 @@ export function createIdleCanvasSearchState(): CanvasSearchStoreState {
     normalizedQuery: "",
     matches: [],
     rangesByNodeID: new Map(),
-    activeNodeID: null,
-    locatedNodeID: null,
+    rangesByGroupID: new Map(),
+    activeTarget: null,
+    locatedTarget: null,
     focusRequestSeq: 0,
   };
 }

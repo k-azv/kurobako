@@ -1,5 +1,7 @@
 import type { Viewport } from "@xyflow/react";
-import type { CanvasNode } from "@/api/client";
+import type { CanvasGroup, CanvasNode } from "@/api/client";
+import { resolveCanvasGroupColor, type CanvasGroupColorKey } from "./canvasGroupColors";
+import { projectCanvasGroups, type GroupLayoutOverlay } from "./canvasGroupGeometry";
 import { resolveCanvasNodeBounds, type BoundsFlow } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
@@ -10,6 +12,8 @@ export const MINIMAP_CLICK_DRAG_THRESHOLD_PX = 3;
 const MINIMAP_PADDING_RATIO = 0.1;
 const MINIMAP_MIN_NODE_WIDTH = 3;
 const MINIMAP_MIN_NODE_HEIGHT = 2;
+const MINIMAP_MIN_GROUP_WIDTH = 5;
+const MINIMAP_MIN_GROUP_HEIGHT = 4;
 const MINIMAP_MIN_VIEWPORT_WIDTH = 12;
 const MINIMAP_MIN_VIEWPORT_HEIGHT = 8;
 // 对齐 @xyflow/system 的 SELECTED_NODE_Z（elevateNodesOnSelect 默认值），确保首帧未入 internal 表时选中置顶一致
@@ -29,6 +33,12 @@ interface MinimapProjectedNode extends MinimapRect {
   readonly selected: boolean;
 }
 
+interface MinimapProjectedGroup extends MinimapRect {
+  readonly id: string;
+  readonly color: CanvasGroupColorKey;
+  readonly selected: boolean;
+}
+
 export interface MinimapPoint {
   readonly x: number;
   readonly y: number;
@@ -41,6 +51,7 @@ export interface MinimapFrame {
 }
 
 export interface MinimapProjection extends MinimapFrame {
+  readonly groups: readonly MinimapProjectedGroup[];
   readonly nodes: readonly MinimapProjectedNode[];
   readonly viewportRect: MinimapRect;
 }
@@ -48,6 +59,10 @@ export interface MinimapProjection extends MinimapFrame {
 export interface MinimapProjectionInput {
   readonly nodes: readonly CanvasFlowNode[];
   readonly records: readonly CanvasNode[];
+  readonly groups?: readonly CanvasGroup[];
+  readonly overlays?: Readonly<Record<string, GroupLayoutOverlay>>;
+  readonly groupZOverrides?: Readonly<Record<string, number>>;
+  readonly selectedGroupID?: string | null;
   readonly flow: BoundsFlow | null;
   readonly transform: readonly [number, number, number];
   readonly containerWidth: number;
@@ -78,6 +93,12 @@ function isValidMinimapFrame(frame: MinimapFrame | null | undefined): frame is M
 
 interface MinimapLayout {
   readonly viewportWorld: MinimapRect;
+  readonly groups: Array<{
+    id: string;
+    color: CanvasGroupColorKey;
+    selected: boolean;
+    bounds: MinimapRect;
+  }>;
   readonly items: Array<{ id: string; selected: boolean; stackZ: number; bounds: MinimapRect }>;
   readonly minX: number;
   readonly minY: number;
@@ -91,6 +112,10 @@ function resolveMinimapLayout(
   const {
     nodes,
     records,
+    groups = [],
+    overlays = {},
+    groupZOverrides = {},
+    selectedGroupID = null,
     flow,
     transform,
     containerWidth,
@@ -145,7 +170,28 @@ function resolveMinimapLayout(
   }
   items.sort((left, right) => left.stackZ - right.stackZ);
 
-  return { viewportWorld, items, minX, minY, maxX, maxY };
+  const projectedGroups = projectCanvasGroups({
+    groups,
+    records,
+    nodes,
+    overlays,
+    groupZOverrides,
+    flow,
+  }).map((projection) => {
+    const { bounds, group } = projection;
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + bounds.width);
+    maxY = Math.max(maxY, bounds.y + bounds.height);
+    return {
+      id: group.id,
+      color: resolveCanvasGroupColor(group.color),
+      selected: selectedGroupID === group.id,
+      bounds,
+    };
+  });
+
+  return { viewportWorld, groups: projectedGroups, items, minX, minY, maxX, maxY };
 }
 
 function computeDynamicFrameFromLayout(
@@ -213,7 +259,7 @@ export function interpolateMinimapFrame(
 export function projectCanvasMinimap(input: MinimapProjectionInput): MinimapProjection | null {
   const layout = resolveMinimapLayout(input);
   if (!layout) return null;
-  const { viewportWorld, items } = layout;
+  const { viewportWorld, groups, items } = layout;
   const { scale, worldOriginX, worldOriginY } = isValidMinimapFrame(input.frozenFrame)
     ? input.frozenFrame
     : computeDynamicFrameFromLayout(layout, input.minimapWidth, input.minimapHeight);
@@ -236,6 +282,12 @@ export function projectCanvasMinimap(input: MinimapProjectionInput): MinimapProj
   };
 
   return {
+    groups: groups.map((group) => ({
+      id: group.id,
+      color: group.color,
+      selected: group.selected,
+      ...projectRectWithMinSize(group.bounds, MINIMAP_MIN_GROUP_WIDTH, MINIMAP_MIN_GROUP_HEIGHT),
+    })),
     nodes: items.map((item) => ({
       id: item.id,
       selected: item.selected,

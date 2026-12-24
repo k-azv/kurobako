@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { CanvasNode } from "@/api/client";
+import type { CanvasGroup, CanvasNode } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import {
   buildMinimapMaskPath,
@@ -10,8 +10,26 @@ import {
   projectCanvasMinimap,
   viewportCenteredOnWorld,
 } from "@/features/canvas/canvasMinimapProjection";
+import {
+  GROUP_PADDING_BOTTOM,
+  GROUP_PADDING_TOP,
+  GROUP_PADDING_X,
+} from "@/features/canvas/canvasGroupGeometry";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { makeCanvasNode, makeMediaPreview, makeNode } from "./helpers/factories";
+
+function makeGroup(overrides: Partial<CanvasGroup> = {}): CanvasGroup {
+  return {
+    id: overrides.id ?? "group-1",
+    project_id: overrides.project_id ?? "project",
+    name: overrides.name ?? "编组 1",
+    name_is_auto: overrides.name_is_auto ?? true,
+    color: overrides.color ?? "neutral",
+    z_index: overrides.z_index ?? 1,
+    created_at: overrides.created_at ?? 1,
+    updated_at: overrides.updated_at ?? 1,
+  };
+}
 
 function toFlowNode(
   record: CanvasNode,
@@ -433,5 +451,74 @@ describe("canvasMinimap projection", () => {
     expect(frozenFar.viewportRect.y).toBeCloseTo(startProjection.viewportRect.y + 80, 4);
     // 非冻结动态投影在拖远后会重缩放（验证冻结确实阻止了比例尺漂移）
     expect(dynamicFar.scale).toBeLessThan(frozenFrame.scale);
+  });
+
+  test("unions group wrapping bounds with 10% padding, orders groups by effective z_index, resolves color fallback, and reflects selection and overlays", () => {
+    const recA = makeCanvasNode({
+      node: makeNode({ id: "a", type: "image" }),
+      x: 0,
+      y: 0,
+      width: 224,
+      height: 126,
+      group_id: "g-low",
+    });
+    const recB = makeCanvasNode({
+      node: makeNode({ id: "b", type: "image" }),
+      x: 800,
+      y: 400,
+      width: 224,
+      height: 126,
+      group_id: "g-high",
+    });
+    const recFree = makeCanvasNode({
+      node: makeNode({ id: "free", type: "image" }),
+      x: 300,
+      y: 120,
+      width: 224,
+      height: 126,
+    });
+    const gLow = makeGroup({ id: "g-low", color: "sage", z_index: 1 });
+    const gHigh = makeGroup({ id: "g-high", color: "#ff00ff", z_index: 2 });
+    const nodes = [toFlowNode(recA), toFlowNode(recB), toFlowNode(recFree)];
+
+    const projection = projectCanvasMinimap({
+      nodes,
+      records: [recA, recB, recFree],
+      groups: [gLow, gHigh],
+      overlays: { free: { groupID: "g-high" } },
+      groupZOverrides: { "g-low": 10 },
+      selectedGroupID: "g-low",
+      flow: null,
+      transform: [0, 0, 1],
+      containerWidth: 1000,
+      containerHeight: 600,
+      minimapWidth: 200,
+      minimapHeight: 128,
+    })!;
+
+    // 世界包围盒必须纳入编组外扩留白：left=-20, top=-32, right=1044, bottom=600
+    const rawWidth = 800 + 224 + GROUP_PADDING_X - -GROUP_PADDING_X;
+    const rawHeight = 600 - -GROUP_PADDING_TOP;
+    const expectedScale = Math.min(200 / (rawWidth * 1.2), 128 / (rawHeight * 1.2));
+    expect(projection.scale).toBeCloseTo(expectedScale, 5);
+
+    // 有效 z_index 升序：g-high(2) 在前，g-low(override 10) 在后
+    expect(projection.groups.map((item) => item.id)).toEqual(["g-high", "g-low"]);
+    const high = projection.groups[0]!;
+    const low = projection.groups[1]!;
+    expect(high.color).toBe("neutral");
+    expect(high.selected).toBe(false);
+    expect(low.color).toBe("sage");
+    expect(low.selected).toBe(true);
+
+    // g-high 包含 queued overlay 折叠进来的 free (x=300, y=120) 与 b (x=800, y=400)
+    const highWorldLeft = high.x / projection.scale + projection.worldOriginX;
+    const highWorldTop = high.y / projection.scale + projection.worldOriginY;
+    const highWorldRight = (high.x + high.width) / projection.scale + projection.worldOriginX;
+    const highWorldBottom = (high.y + high.height) / projection.scale + projection.worldOriginY;
+    expect(highWorldLeft).toBeCloseTo(300 - GROUP_PADDING_X, 4);
+    expect(highWorldTop).toBeCloseTo(120 - GROUP_PADDING_TOP, 4);
+    expect(highWorldRight).toBeCloseTo(800 + 224 + GROUP_PADDING_X, 4);
+    expect(highWorldBottom).toBeCloseTo(400 + 126 + GROUP_PADDING_BOTTOM, 4);
   });
 });

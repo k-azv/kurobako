@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -16,6 +17,7 @@ import { useViewport, ViewportPortal, type Edge } from "@xyflow/react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import type { Position } from "@/api/client";
+import { renderHighlightedName } from "@/components/shared/NodeNameControl";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
 import { focusConnectedElement } from "@/lib/focus";
@@ -31,6 +33,7 @@ import {
 import { projectCanvasGroups, type CanvasGroupProjection } from "./canvasGroupGeometry";
 import { canvasStore, useCanvasStore, type DragSession } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
+import { CanvasSearchContext } from "./contexts";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { GroupNameEditorStoreState } from "./useCanvasGroups";
 import type { OpenAggregateWireCreateInput } from "./useWireCreateNode";
@@ -98,6 +101,13 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
   const activeGroupZOverrides = useCanvasStore((state) => state.activeGroupZOverrides);
   const selectedGroupID = useCanvasStore((state) => state.selectedGroupID);
   const dropTargetGroupID = useCanvasStore((state) => state.dropTargetGroupID);
+  const searchStore = useContext(CanvasSearchContext).store;
+  const searchActive = useStore(
+    searchStore,
+    (state) => state.open && state.normalizedQuery.length > 0,
+  );
+  const rangesByGroupID = useStore(searchStore, (state) => state.rangesByGroupID);
+  const activeSearchTarget = useStore(searchStore, (state) => state.activeTarget);
   const activeEditor = useStore(props.editorStore, (state) => state.editor);
   const viewport = useViewport();
   const [draggingGroupID, setDraggingGroupID] = useState<string | null>(null);
@@ -301,6 +311,14 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
             const isDragging = draggingGroupID === group.id;
             const isEditing = activeEditor?.groupID === group.id;
             const colorLabel = canvasGroupColorLabel(color, messages);
+            const searchRanges = searchActive ? rangesByGroupID.get(group.id) : undefined;
+            let searchMatch: "current" | "match" | undefined;
+            if (searchRanges && searchRanges.length > 0) {
+              searchMatch =
+                activeSearchTarget?.kind === "group" && activeSearchTarget.id === group.id
+                  ? "current"
+                  : "match";
+            }
 
             return (
               <div
@@ -325,6 +343,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
                 data-testid={`canvas-group-${group.id}`}
                 data-group-id={group.id}
                 data-group-color={color}
+                data-group-search-match={searchMatch}
                 onPointerDown={(event) => startGroupPointer(event, projection, event.currentTarget)}
                 onPointerMove={moveGroupPointer}
                 onPointerUp={(event) => endGroupPointer(event, group.id, event.currentTarget)}
@@ -385,7 +404,9 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
                       props.beginRenameGroup(group.id, event.currentTarget);
                     }}
                   >
-                    {group.name}
+                    {searchRanges && searchRanges.length > 0
+                      ? renderHighlightedName(group.name, searchRanges, searchMatch === "current")
+                      : group.name}
                   </button>
                   {isEditing ? (
                     <GroupTitleEditor

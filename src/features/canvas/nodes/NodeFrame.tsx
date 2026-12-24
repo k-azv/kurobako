@@ -45,7 +45,9 @@ function selectSearchNodeState(
   if (!state.open || state.normalizedQuery === "" || !state.rangesByNodeID.has(nodeID)) {
     return "none";
   }
-  return state.activeNodeID === nodeID ? "current" : "match";
+  return state.activeTarget?.kind === "node" && state.activeTarget.id === nodeID
+    ? "current"
+    : "match";
 }
 
 export function EmptyMediaNode({

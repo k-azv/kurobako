@@ -11,6 +11,7 @@ import { ChevronDown, ChevronUp, Search, XIcon } from "@/components/ui/icons";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useLocale } from "@/lib/i18n";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
+import { sameSearchTarget } from "./canvasSearch";
 import { CanvasSearchContext } from "./contexts";
 
 const SEARCH_BAR_FALLBACK_TOP = 66;
@@ -27,7 +28,7 @@ export function CanvasSearchBar(): ReactElement | null {
   const query = useStore(context.store, (state) => state.query);
   const normalizedQuery = useStore(context.store, (state) => state.normalizedQuery);
   const matches = useStore(context.store, (state) => state.matches);
-  const activeNodeID = useStore(context.store, (state) => state.activeNodeID);
+  const activeTarget = useStore(context.store, (state) => state.activeTarget);
   const focusRequestSeq = useStore(context.store, (state) => state.focusRequestSeq);
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -73,7 +74,9 @@ export function CanvasSearchBar(): ReactElement | null {
   if (!open) return null;
 
   const activeIndex =
-    activeNodeID === null ? -1 : matches.findIndex((match) => match.nodeID === activeNodeID);
+    activeTarget === null
+      ? -1
+      : matches.findIndex((match) => sameSearchTarget(match, activeTarget));
   const currentNumber = activeIndex >= 0 ? activeIndex + 1 : 1;
   const hasQuery = normalizedQuery.length > 0;
   const navigationDisabled = !hasQuery || matches.length === 0;

@@ -4972,9 +4972,9 @@ export interface Messages {
    */
   canvasFitView(): string;
   /**
-   * Accessible label for the canvas bottom bar button that opens node search with its shortcut.
+   * Accessible label for the canvas bottom bar button that opens node and group search with its shortcut.
    *
-   * `Search nodes (Ctrl+F)`
+   * `Search nodes and groups (Ctrl+F)`
    */
   canvasSearchTriggerAriaLabel(): string;
   /**
@@ -5026,21 +5026,21 @@ export interface Messages {
    */
   canvasMinimapAriaLabel(): string;
   /**
-   * Accessible label for the floating canvas node search bar landmark.
+   * Accessible label for the floating canvas node and group search bar landmark.
    *
-   * `Search canvas nodes`
+   * `Search canvas nodes and groups`
    */
   canvasSearchBarAriaLabel(): string;
   /**
-   * Accessible label for the canvas node search text input.
+   * Accessible label for the canvas node and group search text input.
    *
-   * `Search node names`
+   * `Search node and group names`
    */
   canvasSearchInputAriaLabel(): string;
   /**
-   * Placeholder shown in the empty canvas node search input.
+   * Placeholder shown in the empty canvas node and group search input.
    *
-   * `Search node names`
+   * `Search nodes or groups`
    */
   canvasSearchInputPlaceholder(): string;
   /**
@@ -5074,15 +5074,15 @@ export interface Messages {
    */
   canvasSearchNextTitle(): string;
   /**
-   * Screen reader status announced when the canvas node search query has no matches.
+   * Screen reader status announced when the canvas search query has no matching nodes or groups.
    *
-   * `No matching nodes`
+   * `No matching nodes or groups`
    */
   canvasSearchStatusNoMatches(): string;
   /**
-   * Screen reader status announced for the active canvas node search match and total count.
+   * Screen reader status announced for the active canvas search match and total count across nodes and groups.
    *
-   * `{current} of {total} matching nodes`
+   * `{current} of {total} matches`
    */
   canvasSearchStatusMatches(current: number, total: number): string;
   /**
@@ -10994,7 +10994,7 @@ const catalog = createCatalog<Messages>({
       "canvasZoomReset": "Reset to 100%",
       "canvasZoomIn": "Zoom in",
       "canvasFitView": "Fit view",
-      "canvasSearchTriggerAriaLabel": "Search nodes (Ctrl+F)",
+      "canvasSearchTriggerAriaLabel": "Search nodes and groups (Ctrl+F)",
       "canvasSearchTriggerTitle": "Search (Ctrl+F)",
       "canvasConnectionVisibilityAll": "Show all",
       "canvasConnectionVisibilityFocused": "Current node only",
@@ -11003,16 +11003,16 @@ const catalog = createCatalog<Messages>({
       "canvasMinimapToggleAriaLabel": "Toggle minimap",
       "canvasMinimapToggleTitle": "Minimap",
       "canvasMinimapAriaLabel": "Canvas minimap",
-      "canvasSearchBarAriaLabel": "Search canvas nodes",
-      "canvasSearchInputAriaLabel": "Search node names",
-      "canvasSearchInputPlaceholder": "Search node names",
+      "canvasSearchBarAriaLabel": "Search canvas nodes and groups",
+      "canvasSearchInputAriaLabel": "Search node and group names",
+      "canvasSearchInputPlaceholder": "Search nodes or groups",
       "canvasSearchCloseAriaLabel": "Close search",
       "canvasSearchPreviousAriaLabel": "Previous match (Shift+Enter)",
       "canvasSearchPreviousTitle": "Previous (Shift+Enter)",
       "canvasSearchNextAriaLabel": "Next match (Enter)",
       "canvasSearchNextTitle": "Next (Enter)",
-      "canvasSearchStatusNoMatches": "No matching nodes",
-      "canvasSearchStatusMatches": "{current} of {total} matching nodes",
+      "canvasSearchStatusNoMatches": "No matching nodes or groups",
+      "canvasSearchStatusMatches": "{current} of {total} matches",
       "canvasSelectionNodeCount": "{count, plural, one {# node} other {# nodes}}",
       "canvasSelectionEdgeCount": "{count, plural, one {# link} other {# links}}",
       "canvasMenuDeleteSelection": "Delete {items}",
@@ -12446,7 +12446,7 @@ const catalog = createCatalog<Messages>({
       "canvasZoomReset": "重置为 100%",
       "canvasZoomIn": "放大",
       "canvasFitView": "适应画布",
-      "canvasSearchTriggerAriaLabel": "搜索节点 (Ctrl+F)",
+      "canvasSearchTriggerAriaLabel": "搜索节点和编组 (Ctrl+F)",
       "canvasSearchTriggerTitle": "搜索 (Ctrl+F)",
       "canvasConnectionVisibilityAll": "全部显示",
       "canvasConnectionVisibilityFocused": "仅当前节点",
@@ -12455,16 +12455,16 @@ const catalog = createCatalog<Messages>({
       "canvasMinimapToggleAriaLabel": "显示或隐藏小地图",
       "canvasMinimapToggleTitle": "小地图",
       "canvasMinimapAriaLabel": "画布小地图",
-      "canvasSearchBarAriaLabel": "搜索画布节点",
-      "canvasSearchInputAriaLabel": "搜索节点名称",
-      "canvasSearchInputPlaceholder": "搜索节点名称",
+      "canvasSearchBarAriaLabel": "搜索画布节点和编组",
+      "canvasSearchInputAriaLabel": "搜索节点和编组名称",
+      "canvasSearchInputPlaceholder": "搜索节点或编组",
       "canvasSearchCloseAriaLabel": "关闭搜索",
       "canvasSearchPreviousAriaLabel": "上一个匹配 (Shift+Enter)",
       "canvasSearchPreviousTitle": "上一个 (Shift+Enter)",
       "canvasSearchNextAriaLabel": "下一个匹配 (Enter)",
       "canvasSearchNextTitle": "下一个 (Enter)",
-      "canvasSearchStatusNoMatches": "没有匹配的节点",
-      "canvasSearchStatusMatches": "第 {current} 个，共 {total} 个匹配节点",
+      "canvasSearchStatusNoMatches": "没有匹配的节点或编组",
+      "canvasSearchStatusMatches": "第 {current} 个，共 {total} 个匹配项",
       "canvasSelectionNodeCount": "{count, plural, other {# 个节点}}",
       "canvasSelectionEdgeCount": "{count, plural, other {# 条连线}}",
       "canvasMenuDeleteSelection": "删除 {items}",
