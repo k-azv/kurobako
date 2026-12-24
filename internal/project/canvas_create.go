@@ -298,3 +298,53 @@ func (service *Service) CreateCanvasNodeFromVersion(
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: result.Node.Node.ID, Kind: "created"})
 	return result, nil
 }
+
+type CreateCanvasNodeWithReferencesResult struct {
+	Node               CanvasNode `json:"node"`
+	ConnectedSourceIDs []string   `json:"connected_source_ids"`
+}
+
+func (service *Service) CreateCanvasNodeWithReferences(
+	ctx context.Context,
+	projectID, kind string,
+	positionX, positionY float64,
+	sourceNodeIDs []string,
+) (result CreateCanvasNodeWithReferencesResult, err error) {
+	if err := validateCanvasPosition(positionX, positionY); err != nil {
+		return CreateCanvasNodeWithReferencesResult{}, err
+	}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		prepared, operationErr := service.nodes.PrepareNewNodeWithReferencesStatements(ctx, projectID, kind, sourceNodeIDs)
+		if operationErr != nil {
+			return operationErr
+		}
+		width, height := defaultCanvasNodeDimensions(prepared.Node.Type)
+		value := CanvasNode{
+			Node: prepared.Node, X: positionX, Y: positionY,
+			Width: width, Height: height, ZIndex: zIndex,
+		}
+		statements := append(prepared.Statements, service.layoutStatement(projectID, value),
+			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		result = CreateCanvasNodeWithReferencesResult{
+			Node:               value,
+			ConnectedSourceIDs: prepared.ConnectedSourceIDs,
+		}
+		return nil
+	})
+	if err != nil {
+		return CreateCanvasNodeWithReferencesResult{}, err
+	}
+	service.publishCanvas(projectID)
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: result.Node.Node.ID, Kind: "created"})
+	return result, nil
+}
