@@ -785,6 +785,31 @@ func (service *Service) CreateCanvasNodeFromVersion(
 	return result, nil
 }
 
+func (service *Service) CreateCanvasNodeWithReferences(
+	ctx context.Context, projectID, kind string, positionX, positionY float64, sourceNodeIDs []string,
+) (project.CreateCanvasNodeWithReferencesResult, error) {
+	var (
+		result project.CreateCanvasNodeWithReferencesResult
+		runErr error
+	)
+	service.runProjectUndoable(projectID, func(stack *projectStack, epoch uint64) bool {
+		result, runErr = service.projects.CreateCanvasNodeWithReferences(
+			ctx, projectID, kind, positionX, positionY, sourceNodeIDs,
+		)
+		if runErr != nil {
+			return false
+		}
+		_, pushed := service.pushOnStack(projectID, stack, epoch, createNodeCommand{
+			projectID: projectID, nodeID: result.Node.Node.ID,
+		})
+		return pushed
+	})
+	if runErr != nil {
+		return project.CreateCanvasNodeWithReferencesResult{}, runErr
+	}
+	return result, nil
+}
+
 func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (project.CanvasNode, error) {
 	return service.createCanvasNode(projectID, func() (project.CanvasNode, error) {
 		return service.projects.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY)
