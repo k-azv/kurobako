@@ -157,6 +157,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
   const clipboardRef = useRef<CanvasClipboardState | null>(null);
   const clipboardTouchedRef = useRef(false);
   const pendingCopyRef = useRef<Promise<boolean> | null>(null);
+  const copySeqRef = useRef(0);
   const epochRef = useRef(0);
   const [hasClipboardSnapshot, setHasClipboardSnapshot] = useState(false);
 
@@ -167,6 +168,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
 
   useEffect(() => {
     epochRef.current += 1;
+    copySeqRef.current += 1;
     clipboardRef.current = null;
     clipboardTouchedRef.current = false;
     pendingCopyRef.current = null;
@@ -174,6 +176,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     const activeProjectID = projectID;
     return () => {
       epochRef.current += 1;
+      copySeqRef.current += 1;
       const shouldClear = clipboardTouchedRef.current || clipboardRef.current !== null;
       clipboardRef.current = null;
       clipboardTouchedRef.current = false;
@@ -308,8 +311,10 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
 
   const waitForPendingCopy = useCallback(async (epoch: number): Promise<boolean> => {
     while (pendingCopyRef.current) {
-      await pendingCopyRef.current;
+      const pending = pendingCopyRef.current;
+      const lastResult = await pending;
       if (epochRef.current !== epoch) return false;
+      if (pendingCopyRef.current === null) return lastResult;
     }
     return epochRef.current === epoch;
   }, []);
@@ -327,12 +332,13 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
       // 在等待 flushBeforeUndo 前冻结目标节点，避免冲刷期间切换选区导致复制错误节点
       const frozenIDs = [...initialIDs];
       const epoch = epochRef.current;
-      let copyPromise: Promise<boolean> | null = null;
-      copyPromise = (async (): Promise<boolean> => {
+      const copySeq = ++copySeqRef.current;
+      const copyPromise = (async (): Promise<boolean> => {
         try {
           if (!(await flushBeforeClipboardAction(epoch))) return false;
+          if (copySeqRef.current !== copySeq) return false;
           return await run(async () => {
-            if (epochRef.current !== epoch) return false;
+            if (epochRef.current !== epoch || copySeqRef.current !== copySeq) return false;
             const liveIDs = new Set(canvasStore.getState().nodes.map((node) => node.id));
             const nodeIDs = frozenIDs.filter((id) => liveIDs.has(id));
             if (nodeIDs.length === 0) return false;
@@ -342,7 +348,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
             try {
               result = await api.projects.copyCanvasSelection(projectID, nodeIDs);
             } catch (cause) {
-              if (epochRef.current === epoch) {
+              if (epochRef.current === epoch && copySeqRef.current === copySeq) {
                 setClipboardState(null);
               }
               throw cause;
@@ -351,6 +357,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
               void api.projects.clearCanvasClipboard(projectID).catch(() => {});
               return false;
             }
+            if (copySeqRef.current !== copySeq) return false;
             setClipboardState(
               createCanvasClipboardState(
                 result.token,
@@ -364,7 +371,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
         } catch {
           return false;
         } finally {
-          if (pendingCopyRef.current === copyPromise) {
+          if (copySeqRef.current === copySeq) {
             pendingCopyRef.current = null;
           }
         }

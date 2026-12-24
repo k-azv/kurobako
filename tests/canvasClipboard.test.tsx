@@ -1021,4 +1021,73 @@ describe("canvas copy/paste integration", () => {
     await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu opened");
     expect(harness.view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(true);
   });
+
+  test.each(["flush", "copy"] as const)(
+    "aborts rapid Ctrl+V without external media fallback when pending %s fails",
+    async (failureKind) => {
+      setLocaleForTest("zh-Hans");
+      const harness = await mountClipboardCanvas({ nativeToken: "", clipboardMediaPaths: ["/tmp/external.png"] });
+      const canvasRoot = harness.view.container.querySelector<HTMLElement>(".ticket-canvas")!;
+      let settleFlush!: () => void;
+      let flushStarted = false;
+      const flushPromise = new Promise<void>((resolve, reject) => {
+        settleFlush = () => (failureKind === "flush" ? reject(new Error('kurobako_err:{"code":"read_text_failed"}')) : resolve());
+      });
+      registerCleanup(canvasStore.getState().registerPreUndoFlush(async () => { flushStarted = true; await flushPromise; }));
+      await act(async () => { canvasStore.getState().selectOnlyNode("src-img"); });
+      if (failureKind === "copy") harness.setCopyError(new Error('kurobako_err:{"code":"internal_error"}'));
+      await pressKey(window, "c", { ctrlKey: true });
+      await waitFor(() => flushStarted, "copy flush started");
+      const pasteEvent = makeClipboardEvent({});
+      await act(async () => {
+        canvasRoot.dispatchEvent(pasteEvent.event);
+        expect(pasteEvent.wasPrevented()).toBe(true);
+      });
+      await act(async () => { settleFlush(); });
+      await waitFor(() => Boolean(harness.view.queryTestID("canvas-error")?.textContent), "error");
+      await flushMicrotasks(6);
+      expect(harness.copyCalls).toHaveLength(failureKind === "copy" ? 1 : 0);
+      expect(harness.pasteCalls).toHaveLength(0);
+      expect(harness.getReadMediaCalls()).toBe(0);
+      expect(harness.replaceMediaCalls).toHaveLength(0);
+      expect(harness.createMediaCalls).toHaveLength(0);
+    },
+  );
+
+  test("ignores earlier copy whose flush finishes after a later copy completes", async () => {
+    setLocaleForTest("zh-Hans");
+    const harness = await mountClipboardCanvas();
+    const canvasRoot = harness.view.container.querySelector<HTMLElement>(".ticket-canvas")!;
+    let releaseFirstFlush!: () => void;
+    let firstFlushStarted = false;
+    let flushCount = 0;
+    const firstFlush = new Promise<void>((resolve) => { releaseFirstFlush = resolve; });
+    registerCleanup(
+      canvasStore.getState().registerPreUndoFlush(async () => {
+        if ((flushCount += 1) === 1) {
+          firstFlushStarted = true;
+          await firstFlush;
+        }
+      }),
+    );
+    await act(async () => {
+      canvasStore.getState().updateNodes((nodes) =>
+        nodes.map((node) => (node.id === "tgt-text" ? { ...node, measured: { width: 224, height: 174 } } : node)),
+      );
+      canvasStore.getState().selectOnlyNode("src-img");
+    });
+    await pressKey(window, "c", { ctrlKey: true });
+    await waitFor(() => firstFlushStarted, "first flush started");
+    await act(async () => { canvasStore.getState().selectOnlyNode("tgt-text"); });
+    await pressKey(window, "c", { ctrlKey: true });
+    await waitFor(() => harness.copyCalls.length === 1, "second copy completed");
+    await act(async () => { releaseFirstFlush(); });
+    await flushMicrotasks(6);
+    expect(harness.copyCalls).toEqual([{ projectID: "proj-1", nodeIDs: ["tgt-text"] }]);
+    await act(async () => { await harness.flowRef.current?.setViewport({ x: -3000, y: -2000, zoom: 1 }); });
+    await act(async () => { canvasRoot.dispatchEvent(makeClipboardEvent({}).event); });
+    await waitFor(() => harness.pasteCalls.length === 1, "pasted latest snapshot");
+    expect(harness.pasteCalls[0]!.token).toBe("tok-1");
+    expect(harness.pasteCalls[0]!.placement.display_sizes).toEqual({ "tgt-text": { width: 224, height: 174 } });
+  });
 });
