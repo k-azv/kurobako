@@ -472,6 +472,7 @@ export interface UseCanvasWindowShortcutsOptions {
   readonly searchComposingRef: RefObject<boolean>;
   readonly openSearch: () => void;
   readonly closeSearch: () => void;
+  readonly closeCanvasLayer: () => void;
   readonly setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   readonly setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   readonly undo: () => Promise<boolean>;
@@ -561,8 +562,7 @@ export function useCanvasWindowShortcuts(options: UseCanvasWindowShortcutsOption
         event.preventDefault();
         event.stopPropagation();
         if (decision.action === "close_canvas_layer") {
-          current.setExpandedVersionNodeID(null);
-          current.setConfigurationNode(null);
+          current.closeCanvasLayer();
         } else if (decision.action === "open_search") {
           current.openSearch();
         } else {

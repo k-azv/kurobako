@@ -172,6 +172,29 @@ export function selectionMatchesFullGroup(
   return totalMembers === selectedSet.size ? candidate : null;
 }
 
+export function selectionContainsCompleteGroup(
+  selectedNodeIDs: readonly string[],
+  records: readonly CanvasNode[],
+  overlays: Readonly<Record<string, GroupLayoutOverlay>>,
+): boolean {
+  if (selectedNodeIDs.length === 0) return false;
+  const selectedSet = new Set(selectedNodeIDs);
+  const totalByGroup = new Map<string, number>();
+  const selectedByGroup = new Map<string, number>();
+  for (const record of records) {
+    const groupID = effectiveNodeGroupID(record, overlays);
+    if (!groupID) continue;
+    totalByGroup.set(groupID, (totalByGroup.get(groupID) ?? 0) + 1);
+    if (selectedSet.has(record.node.id)) {
+      selectedByGroup.set(groupID, (selectedByGroup.get(groupID) ?? 0) + 1);
+    }
+  }
+  for (const [groupID, count] of selectedByGroup) {
+    if (count === totalByGroup.get(groupID)) return true;
+  }
+  return false;
+}
+
 export function areAllFreeNodes(
   nodeIDs: readonly string[],
   records: readonly CanvasNode[],

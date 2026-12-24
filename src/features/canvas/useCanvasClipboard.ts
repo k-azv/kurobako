@@ -3,7 +3,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type ClipboardEvent as ReactClipboardEvent,
   type Dispatch,
   type RefObject,
   type SetStateAction,
@@ -27,6 +26,7 @@ import {
   type LocalMediaSource,
 } from "./canvasAssetActions";
 import {
+  CANVAS_GROUP_PASTE_STEP_Y,
   CANVAS_PASTE_STEP_PX,
   computeVisibleFlowRect,
   createCanvasClipboardState,
@@ -39,7 +39,7 @@ import {
   type CanvasClipboardState,
   type CanvasPastePlacementPlan,
 } from "./canvasClipboard";
-import { memberIDsForGroup } from "./canvasGroupGeometry";
+import { memberIDsForGroup, selectionContainsCompleteGroup } from "./canvasGroupGeometry";
 import { canvasStore } from "./canvasStore";
 import { resolveCanvasNodeBounds } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
@@ -71,7 +71,6 @@ export interface CanvasClipboardController {
   readonly hasClipboardSnapshot: boolean;
   readonly copySelection: (explicitNodeIDs?: readonly string[]) => Promise<boolean>;
   readonly duplicateSelection: () => Promise<boolean>;
-  readonly paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
   readonly pasteAtScreenPoint: (screenPoint: { x: number; y: number }) => Promise<void>;
 }
 
@@ -351,9 +350,15 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
           if (copySeqRef.current !== copySeq) return false;
           return await run(async () => {
             if (epochRef.current !== epoch || copySeqRef.current !== copySeq) return false;
-            const liveIDs = new Set(canvasStore.getState().nodes.map((node) => node.id));
+            const state = canvasStore.getState();
+            const liveIDs = new Set(state.nodes.map((node) => node.id));
             const nodeIDs = frozenIDs.filter((id) => liveIDs.has(id));
             if (nodeIDs.length === 0) return false;
+            const hasCompleteGroup = selectionContainsCompleteGroup(
+              nodeIDs,
+              state.records,
+              state.activeLayoutOverlays,
+            );
             const frozen = freezeSelectionGeometry(nodeIDs, flow.current);
             clipboardTouchedRef.current = true;
             let result;
@@ -375,6 +380,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
                 result.token,
                 frozen.sourceBounds ?? result.bounds,
                 frozen.displaySizes,
+                hasCompleteGroup,
               ),
             );
             showNotice(activeMessages().canvasCopiedNodes(result.node_count));
@@ -404,13 +410,20 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
         // 连续 Ctrl+D 须读取队列执行时的最新选中副本（含单整组副本编组）以实现级联复刻
         const nodeIDs = activeSelectionNodeIDs();
         if (nodeIDs.length === 0) return false;
+        const state = canvasStore.getState();
+        const hasCompleteGroup = selectionContainsCompleteGroup(
+          nodeIDs,
+          state.records,
+          state.activeLayoutOverlays,
+        );
+        const offsetY = hasCompleteGroup ? CANVAS_GROUP_PASTE_STEP_Y : CANVAS_PASTE_STEP_PX;
         let result: PasteCanvasResult;
         try {
           result = await api.projects.duplicateCanvasSelection(
             projectID,
             nodeIDs,
             CANVAS_PASTE_STEP_PX,
-            CANVAS_PASTE_STEP_PX,
+            offsetY,
           );
         } catch (cause) {
           if (epochRef.current === epoch && isMissingUndoAssetError(cause)) {
@@ -429,7 +442,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
   }, [flushBeforeClipboardAction, projectID, run, setError]);
 
   const paste = useCallback(
-    (event: ReactClipboardEvent<HTMLDivElement>): void => {
+    (event: ClipboardEvent): void => {
       if (
         event.defaultPrevented ||
         hasBlockingOverlay() ||
@@ -478,6 +491,12 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     [canvas, flow, isGestureActive, run, setClipboardState, waitForPendingCopy],
   );
 
+  // 与 Ctrl+C/D/G 保持一致挂在 window 冒泡阶段，焦点落回 body 时仍可可靠粘贴
+  useEffect(() => {
+    window.addEventListener("paste", paste);
+    return () => window.removeEventListener("paste", paste);
+  }, [paste]);
+
   const pasteAtScreenPoint = useCallback(
     async (screenPoint: { x: number; y: number }): Promise<void> => {
       const epoch = epochRef.current;
@@ -504,5 +523,5 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     [flow, run, setClipboardState, waitForPendingCopy],
   );
 
-  return { hasClipboardSnapshot, copySelection, duplicateSelection, paste, pasteAtScreenPoint };
+  return { hasClipboardSnapshot, copySelection, duplicateSelection, pasteAtScreenPoint };
 }

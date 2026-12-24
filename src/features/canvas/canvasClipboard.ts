@@ -10,6 +10,7 @@ import { formatConjunctionList } from "@/lib/formatters";
 import { activeMessages } from "@/lib/i18n";
 
 export const CANVAS_PASTE_STEP_PX = 36;
+export const CANVAS_GROUP_PASTE_STEP_Y = 72;
 
 export interface CanvasClipboardRect {
   readonly x: number;
@@ -27,6 +28,7 @@ export interface CanvasClipboardState {
   readonly pasteCount: number;
   readonly anchorMode: CanvasClipboardAnchorMode | null;
   readonly anchorKey: string | null;
+  readonly hasCompleteGroup?: boolean;
 }
 
 export interface CanvasPastePlacementPlan {
@@ -102,6 +104,7 @@ export function createCanvasClipboardState(
   token: string,
   sourceBounds: CanvasClipboardRect,
   displaySizes: Readonly<Record<string, CanvasNodeSize>>,
+  hasCompleteGroup = false,
 ): CanvasClipboardState {
   return {
     token,
@@ -110,7 +113,12 @@ export function createCanvasClipboardState(
     pasteCount: 0,
     anchorMode: null,
     anchorKey: null,
+    ...(hasCompleteGroup ? { hasCompleteGroup: true } : {}),
   };
+}
+
+function pasteStepY(state: CanvasClipboardState): number {
+  return state.hasCompleteGroup ? CANVAS_GROUP_PASTE_STEP_Y : CANVAS_PASTE_STEP_PX;
 }
 
 function buildCenterPlacementPlan(
@@ -121,15 +129,15 @@ function buildCenterPlacementPlan(
 ): CanvasPastePlacementPlan {
   const pasteCount =
     state.anchorMode === "center" && state.anchorKey === anchorKey ? state.pasteCount + 1 : 1;
-  const offset = CANVAS_PASTE_STEP_PX * (pasteCount - 1);
+  const stepIndex = pasteCount - 1;
   const hasDisplaySizes = Object.keys(state.displaySizes).length > 0;
   return {
     placement: {
       mode: "center",
       anchor_x: centerX,
       anchor_y: centerY,
-      offset_x: offset,
-      offset_y: offset,
+      offset_x: CANVAS_PASTE_STEP_PX * stepIndex,
+      offset_y: pasteStepY(state) * stepIndex,
       ...(hasDisplaySizes ? { display_sizes: { ...state.displaySizes } } : {}),
     },
     nextState: {
@@ -155,14 +163,13 @@ export function resolveCanvasPastePlacement(
 ): CanvasPastePlacementPlan {
   if (!visibleViewport || rectsIntersect(state.sourceBounds, visibleViewport)) {
     const pasteCount = state.anchorMode === "offset" ? state.pasteCount + 1 : 1;
-    const offset = CANVAS_PASTE_STEP_PX * pasteCount;
     return {
       placement: {
         mode: "offset",
         anchor_x: 0,
         anchor_y: 0,
-        offset_x: offset,
-        offset_y: offset,
+        offset_x: CANVAS_PASTE_STEP_PX * pasteCount,
+        offset_y: pasteStepY(state) * pasteCount,
       },
       nextState: {
         ...state,

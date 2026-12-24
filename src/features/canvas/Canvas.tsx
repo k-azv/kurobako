@@ -747,6 +747,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     searchComposingRef,
     openSearch,
     closeSearch,
+    closeCanvasLayer: anchor.closeCanvasLayer,
     setConfigurationNode,
     setExpandedVersionNodeID,
     undo,
@@ -1188,7 +1189,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}
               copyNodes={clipboard.copySelection}
               pasteAtScreenPoint={clipboard.pasteAtScreenPoint}
-              paste={clipboard.paste}
               {...keyboardMenu}
               nodes={nodes}
               edges={edges}

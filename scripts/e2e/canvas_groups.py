@@ -30,6 +30,7 @@ from .remote_desktop import (
     RemoteDesktopSession,
 )
 
+_KEY_D = 32
 _KEY_G = 34
 _KEY_DELETE = 111
 
@@ -445,6 +446,109 @@ def verify_canvas_groups(
             "const n=document.querySelector('[data-testid=canvas-notice]');"
             "return Boolean(n&&n.tagName==='BUTTON'&&n.textContent?.includes('已重做：')&&n.textContent?.includes('镜头一 副本'));",
             "redo paste group clickable notice",
+        )
+
+        # 8. Ctrl+D 复刻整组偏移 (+36, +72)，副本标题置顶不透明且色标圆点真实命中不被拦截
+        copy_before_dup = mygo_call(automation, "Projects.GetCanvas", project)
+        copy_coords_before_dup = _node_coords(copy_before_dup, copy_member_ids)
+        groups_before_dup = set(_groups_by_id(copy_before_dup))
+        nodes_before_dup = set(node_ids(automation))
+        rd.click_selector(automation, f'[data-testid="canvas-group-title-{copy_group_id}"]')
+        wait_selector(
+            automation,
+            f'[data-testid="canvas-group-{copy_group_id}"].is-selected',
+            "copy group selected before Ctrl+D",
+        )
+        rd.press_keycode(_KEY_D, ctrl=True)
+        wait_for(
+            automation,
+            f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)});"
+            f"return (c.groups||[]).length==={len(groups_before_dup) + 1};",
+            "group duplicated via Ctrl+D",
+        )
+        after_dup = mygo_call(automation, "Projects.GetCanvas", project)
+        dup_group_id = next(iter(set(_groups_by_id(after_dup)) - groups_before_dup))
+        dup_member_ids = sorted(set(node_ids(automation)) - nodes_before_dup)
+        assert len(dup_member_ids) == 3
+        dup_coords = _node_coords(after_dup, dup_member_ids)
+        src_ys = sorted(xy[1] for xy in copy_coords_before_dup.values())
+        dst_ys = sorted(xy[1] for xy in dup_coords.values())
+        src_xs = sorted(xy[0] for xy in copy_coords_before_dup.values())
+        dst_xs = sorted(xy[0] for xy in dup_coords.values())
+        for sx, dx in zip(src_xs, dst_xs):
+            assert abs((dx - sx) - 36.0) < 0.5, (sx, dx)
+        for sy, dy in zip(src_ys, dst_ys):
+            assert abs((dy - sy) - 72.0) < 0.5, (sy, dy)
+        wait_for(
+            automation,
+            f"const trigger=document.querySelector('[data-testid=\"canvas-group-color-trigger-{dup_group_id}\"]');"
+            "if(!trigger)return false;"
+            "const host=trigger.closest('.canvas-group-header-elevated');"
+            "if(!host)return false;"
+            "const bg=getComputedStyle(trigger.closest('.canvas-group-header')).backgroundColor;"
+            "const r=trigger.getBoundingClientRect();"
+            "const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);"
+            "return bg==='rgb(20, 23, 31)'&&Boolean(hit&&trigger.contains(hit));",
+            "duplicated group header elevated, opaque, and color trigger hit-testable",
+        )
+        rd.click_selector(automation, f'[data-testid="canvas-group-color-trigger-{dup_group_id}"]')
+        wait_selector(
+            automation,
+            f'[data-testid="canvas-group-color-popover-{dup_group_id}"]',
+            "duplicated group color popover opened",
+            visible=True,
+        )
+        rd.press_keycode(KEY_ESC)
+        wait_selector(
+            automation,
+            f'[data-testid="canvas-group-color-popover-{dup_group_id}"]',
+            "duplicated group color popover closed",
+            absent=True,
+        )
+        rd.press_keycode(_KEY_DELETE)
+        wait_for(
+            automation,
+            f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)});"
+            f"return !(c.groups||[]).some(g=>g.id==={json.dumps(dup_group_id)});",
+            "cleanup Ctrl+D duplicated group",
+        )
+
+        # 8b. 选中节点展开生成面板后按 Esc 收起，焦点回到 .ticket-canvas 且立即 Ctrl+C/Ctrl+V 产出自由节点
+        rd.click_selector(automation, f'[data-canvas-main-card="{member_a}"]')
+        wait_selector(automation, "[data-testid=node-configuration-dock]", "member config dock opened", visible=True)
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.canvas-group-header-elevated').length===0;",
+            "selecting node demotes group header",
+        )
+        rd.press_keycode(KEY_ESC)
+        wait_selector(automation, "[data-testid=node-configuration-dock]", "member config dock closed", absent=True)
+        wait_for(
+            automation,
+            "return document.activeElement?.classList.contains('ticket-canvas')===true;",
+            "Esc closing dock restores focus to canvas",
+        )
+        nodes_before_partial = set(node_ids(automation))
+        rd.press_keycode(KEY_C, ctrl=True)
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=canvas-notice]')?.textContent?.includes('已复制 1 个节点')===true;",
+            "copied 1 member after Esc from dock",
+        )
+        rd.press_keycode(KEY_V, ctrl=True)
+        wait_for(
+            automation,
+            f"return (await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})).nodes.length==={len(nodes_before_partial) + 1};",
+            "pasted free node after Esc from dock",
+        )
+        after_partial = mygo_call(automation, "Projects.GetCanvas", project)
+        pasted_free_id = next(iter(set(node_ids(automation)) - nodes_before_partial))
+        assert (_canvas_entries_by_id(after_partial)[pasted_free_id].get("group_id") or "") == ""
+        rd.press_keycode(_KEY_DELETE)
+        wait_for(
+            automation,
+            f"return (await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})).nodes.length==={len(nodes_before_partial)};",
+            "cleanup pasted free node",
         )
 
     flush_pending(automation)

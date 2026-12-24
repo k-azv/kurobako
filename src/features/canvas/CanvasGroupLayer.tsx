@@ -102,6 +102,7 @@ export interface CanvasGroupLayerProps {
   readonly onGroupContextMenu: (
     event: ReactMouseEvent<Element>,
     projection: CanvasGroupProjection,
+    returnFocus?: Element | null,
   ) => void;
   readonly aggregateDragRef: RefObject<boolean>;
   readonly aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
@@ -130,6 +131,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
   const viewport = useViewport();
   const [draggingGroupID, setDraggingGroupID] = useState<string | null>(null);
   const dragRef = useRef<GroupDragState | null>(null);
+  const groupElementsRef = useRef(new Map<string, HTMLDivElement>());
   const latestRef = useRef(props);
   latestRef.current = props;
 
@@ -376,6 +378,53 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
 
   if (projections.length === 0) return null;
 
+  // React Flow 默认启用 elevateNodesOnSelect (+1000)，选中/编辑态标题须覆盖全部节点；
+  // 未选中标题按编组叠放序置于未选中节点上方，仅在严格低于全部选中节点时生效以免遮挡选中节点，仍受 .react-flow__viewport 堆叠上下文约束
+  let maxNodeZ = 0;
+  let maxUnselectedNodeZ = 0;
+  let minSelectedNodeZ = Number.POSITIVE_INFINITY;
+  for (const node of nodes) {
+    const baseZ = node.zIndex ?? 0;
+    const effectiveZ = baseZ + (node.selected ? 1000 : 0);
+    if (effectiveZ > maxNodeZ) maxNodeZ = effectiveZ;
+    if (node.selected) {
+      if (effectiveZ < minSelectedNodeZ) minSelectedNodeZ = effectiveZ;
+    } else if (baseZ > maxUnselectedNodeZ) {
+      maxUnselectedNodeZ = baseZ;
+    }
+  }
+  const elevatedHeaderZIndex = maxNodeZ + 10;
+
+  const items = projections.map((projection, orderIndex) => {
+    const { group } = projection;
+    const color = resolveCanvasGroupColor(group.color);
+    const isSelected = selectedGroupID === group.id;
+    const isDropTarget = dropTargetGroupID === group.id;
+    const isDragging = draggingGroupID === group.id;
+    const isEditing = activeEditor?.groupID === group.id;
+    const searchRanges = searchActive ? rangesByGroupID.get(group.id) : undefined;
+    let searchMatch: "current" | "match" | undefined;
+    if (searchRanges && searchRanges.length > 0) {
+      searchMatch =
+        activeSearchTarget?.kind === "group" && activeSearchTarget.id === group.id
+          ? "current"
+          : "match";
+    }
+    return {
+      projection,
+      orderIndex,
+      color,
+      colorLabel: canvasGroupColorLabel(color, messages),
+      isSelected,
+      isDropTarget,
+      isDragging,
+      isEditing,
+      isHeaderElevated: isSelected || isEditing,
+      searchRanges,
+      searchMatch,
+    };
+  });
+
   return (
     <>
       <ViewportPortal>
@@ -384,74 +433,136 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
           data-testid="canvas-group-layer"
           style={{ pointerEvents: "none" }}
         >
-          {projections.map((projection, orderIndex) => {
+          {items.map(
+            ({
+              projection,
+              orderIndex,
+              color,
+              isSelected,
+              isDropTarget,
+              isDragging,
+              searchMatch,
+            }) => {
+              const { group, bounds } = projection;
+              return (
+                <div
+                  key={group.id}
+                  ref={(element) => {
+                    if (element) groupElementsRef.current.set(group.id, element);
+                    else groupElementsRef.current.delete(group.id);
+                  }}
+                  className={cn(
+                    "canvas-group",
+                    isSelected && "is-selected",
+                    isDropTarget && "is-drop-target",
+                    isDragging && "is-dragging",
+                  )}
+                  style={{
+                    left: bounds.x,
+                    top: bounds.y,
+                    width: bounds.width,
+                    height: bounds.height,
+                    zIndex: orderIndex,
+                    pointerEvents: props.toolMode === "select" ? "all" : "none",
+                  }}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label={messages.canvasGroupAriaLabel(group.name)}
+                  data-testid={`canvas-group-${group.id}`}
+                  data-group-id={group.id}
+                  data-group-color={color}
+                  data-group-search-match={searchMatch}
+                  onPointerDown={(event) =>
+                    startGroupPointer(event, projection, event.currentTarget)
+                  }
+                  onPointerMove={moveGroupPointer}
+                  onPointerUp={endGroupPointer}
+                  onPointerCancel={cancelGroupPointer}
+                  onLostPointerCapture={cancelGroupPointer}
+                  onClick={(event) => event.stopPropagation()}
+                  onContextMenu={(event) => {
+                    if (shouldPreserveNativeContextMenu(event.nativeEvent)) {
+                      event.stopPropagation();
+                      return;
+                    }
+                    event.preventDefault();
+                    event.stopPropagation();
+                    selectGroup(group.id, event.currentTarget);
+                    props.onGroupContextMenu(event, projection, event.currentTarget);
+                  }}
+                />
+              );
+            },
+          )}
+        </div>
+        {/* 标题胶囊保持独立同级键控，仅切换 zIndex 不重挂载，避免 pointerdown→dblclick 与色标弹层被打断 */}
+        {items.map(
+          ({
+            projection,
+            orderIndex,
+            color,
+            colorLabel,
+            isSelected,
+            isDragging,
+            isEditing,
+            isHeaderElevated,
+            searchRanges,
+            searchMatch,
+          }) => {
             const { group, bounds } = projection;
-            const color = resolveCanvasGroupColor(group.color);
-            const isSelected = selectedGroupID === group.id;
-            const isDropTarget = dropTargetGroupID === group.id;
-            const isDragging = draggingGroupID === group.id;
-            const isEditing = activeEditor?.groupID === group.id;
-            const colorLabel = canvasGroupColorLabel(color, messages);
-            const searchRanges = searchActive ? rangesByGroupID.get(group.id) : undefined;
-            let searchMatch: "current" | "match" | undefined;
-            if (searchRanges && searchRanges.length > 0) {
-              searchMatch =
-                activeSearchTarget?.kind === "group" && activeSearchTarget.id === group.id
-                  ? "current"
-                  : "match";
+            const candidateHeaderZIndex = maxUnselectedNodeZ + 1 + orderIndex;
+            let headerZIndex = -1;
+            if (isHeaderElevated) {
+              headerZIndex = elevatedHeaderZIndex;
+            } else if (candidateHeaderZIndex < minSelectedNodeZ) {
+              headerZIndex = candidateHeaderZIndex;
             }
-
             return (
               <div
                 key={group.id}
                 className={cn(
-                  "canvas-group",
+                  "canvas-group-header-host",
+                  isHeaderElevated && "canvas-group-header-elevated",
                   isSelected && "is-selected",
-                  isDropTarget && "is-drop-target",
                   isDragging && "is-dragging",
                 )}
                 style={{
                   left: bounds.x,
                   top: bounds.y,
                   width: bounds.width,
-                  height: bounds.height,
-                  zIndex: orderIndex,
-                  pointerEvents: props.toolMode === "select" ? "all" : "none",
+                  zIndex: headerZIndex,
+                  pointerEvents: "none",
                 }}
-                tabIndex={-1}
-                role="group"
-                aria-label={messages.canvasGroupAriaLabel(group.name)}
-                data-testid={`canvas-group-${group.id}`}
                 data-group-id={group.id}
                 data-group-color={color}
                 data-group-search-match={searchMatch}
-                onPointerDown={(event) => startGroupPointer(event, projection, event.currentTarget)}
-                onPointerMove={moveGroupPointer}
-                onPointerUp={endGroupPointer}
-                onPointerCancel={cancelGroupPointer}
-                onLostPointerCapture={cancelGroupPointer}
-                onClick={(event) => event.stopPropagation()}
-                onContextMenu={(event) => {
-                  if (shouldPreserveNativeContextMenu(event.nativeEvent)) {
-                    event.stopPropagation();
-                    return;
-                  }
-                  event.preventDefault();
-                  event.stopPropagation();
-                  selectGroup(group.id, event.currentTarget);
-                  props.onGroupContextMenu(event, projection);
-                }}
               >
                 <div
                   className="canvas-group-header nodrag"
+                  style={{ pointerEvents: props.toolMode === "select" ? "all" : "none" }}
                   onPointerDown={(event) => {
-                    const groupContainer = event.currentTarget.parentElement;
-                    startGroupPointer(event, projection, groupContainer);
+                    startGroupPointer(
+                      event,
+                      projection,
+                      groupElementsRef.current.get(group.id) ?? null,
+                    );
                   }}
                   onPointerMove={moveGroupPointer}
                   onPointerUp={endGroupPointer}
                   onPointerCancel={cancelGroupPointer}
                   onLostPointerCapture={cancelGroupPointer}
+                  onClick={(event) => event.stopPropagation()}
+                  onContextMenu={(event) => {
+                    if (shouldPreserveNativeContextMenu(event.nativeEvent)) {
+                      event.stopPropagation();
+                      return;
+                    }
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const groupElement = groupElementsRef.current.get(group.id) ?? null;
+                    selectGroup(group.id, groupElement);
+                    props.onGroupContextMenu(event, projection, groupElement);
+                  }}
                 >
                   <GroupColorPopover
                     groupID={group.id}
@@ -474,7 +585,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
                     onBlur={(event) => event.currentTarget.removeAttribute("title")}
                     onClick={(event) => {
                       event.stopPropagation();
-                      selectGroup(group.id, event.currentTarget.closest(".canvas-group"));
+                      selectGroup(group.id, groupElementsRef.current.get(group.id) ?? null);
                     }}
                     onDoubleClick={(event) => {
                       event.preventDefault();
@@ -503,8 +614,8 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
                 </div>
               </div>
             );
-          })}
-        </div>
+          },
+        )}
       </ViewportPortal>
       {selectedProjection &&
       selectedProjection.memberNodes.length >= 2 &&

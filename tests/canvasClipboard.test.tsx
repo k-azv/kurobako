@@ -132,6 +132,34 @@ describe("canvasClipboard pure helpers", () => {
     expect(moved.placement.offset_y).toBe(0);
   });
 
+  test("complete-group clipboard state uses (+36, +72) offset and center repeat steps", () => {
+    const groupClip = createCanvasClipboardState(
+      "tok-group",
+      { x: 100, y: 100, width: 500, height: 180 },
+      { "n1": { width: 224, height: 126 } },
+      true,
+    );
+    const intersecting = { x: 0, y: 0, width: 800, height: 600 };
+    const firstOffset = resolveCanvasPastePlacement(groupClip, intersecting);
+    expect(firstOffset.placement).toEqual({
+      mode: "offset",
+      anchor_x: 0,
+      anchor_y: 0,
+      offset_x: CANVAS_PASTE_STEP_PX,
+      offset_y: 72,
+    });
+    const secondOffset = resolveCanvasPastePlacement(firstOffset.nextState, intersecting);
+    expect(secondOffset.placement.offset_x).toBe(CANVAS_PASTE_STEP_PX * 2);
+    expect(secondOffset.placement.offset_y).toBe(144);
+
+    const firstPoint = resolveCanvasPointPastePlacement(groupClip, { x: 520, y: 310 });
+    expect(firstPoint.placement.offset_x).toBe(0);
+    expect(firstPoint.placement.offset_y).toBe(0);
+    const secondPoint = resolveCanvasPointPastePlacement(firstPoint.nextState, { x: 520, y: 310 });
+    expect(secondPoint.placement.offset_x).toBe(CANVAS_PASTE_STEP_PX);
+    expect(secondPoint.placement.offset_y).toBe(72);
+  });
+
   test("formatPasteSkippedNotice formats bilingual ICU plurals and omits zero counts", () => {
     setLocaleForTest("en");
     expect(

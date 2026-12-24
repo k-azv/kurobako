@@ -1,5 +1,4 @@
 import type {
-  ClipboardEvent as ReactClipboardEvent,
   Dispatch,
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -140,7 +139,7 @@ function isNodeNameTrigger(target: EventTarget | null): boolean {
 function isBlankCanvasTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element) || !target.closest(".react-flow__pane")) return false;
   return !target.closest(
-    ".react-flow__node,.react-flow__edge,.react-flow__handle,.react-flow__panel,.react-flow__nodesselection,.react-flow__selection,.react-flow__connectionline,.canvas-minimap,.canvas-group",
+    ".react-flow__node,.react-flow__edge,.react-flow__handle,.react-flow__panel,.react-flow__nodesselection,.react-flow__selection,.react-flow__connectionline,.canvas-minimap,.canvas-group,.canvas-group-header-host",
   );
 }
 
@@ -298,7 +297,6 @@ export interface CanvasSurfaceProps
   hasClipboardSnapshot: boolean;
   copyNodes: (nodeIDs: string[]) => Promise<boolean>;
   pasteAtScreenPoint: (screenPoint: { x: number; y: number }) => Promise<void>;
-  paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;
   add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => Promise<string | null>;
   importLocal: (screenPoint?: { x: number; y: number }) => Promise<string | null>;
@@ -440,8 +438,12 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
     [],
   );
   const handleGroupContextMenu = useCallback(
-    (event: ReactMouseEvent<Element>, projection: CanvasGroupProjection) => {
-      createGroupMenuHandler(inputRef.current)(event, projection);
+    (
+      event: ReactMouseEvent<Element>,
+      projection: CanvasGroupProjection,
+      returnFocus?: Element | null,
+    ) => {
+      createGroupMenuHandler(inputRef.current)(event, projection, returnFocus);
     },
     [],
   );
@@ -758,7 +760,6 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     hasClipboardSnapshot,
     copyNodes,
     pasteAtScreenPoint,
-    paste,
     drop,
     add,
     importLocal,
@@ -943,7 +944,6 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     closeBlankCanvasLayers();
                   }}
                   onKeyDown={openContextMenuFromKeyboard}
-                  onPaste={paste}
                   onDragOver={(event) => {
                     if (hasDraggedFiles(event.dataTransfer)) {
                       event.preventDefault();

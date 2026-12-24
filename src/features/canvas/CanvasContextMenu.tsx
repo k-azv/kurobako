@@ -369,8 +369,9 @@ export function createGroupMenuHandler({
 }: CreateGroupMenuHandlerProps): (
   event: ReactMouseEvent<Element>,
   projection: CanvasGroupProjection,
+  returnFocus?: Element | null,
 ) => void {
-  return (event, projection) => {
+  return (event, projection, returnFocus) => {
     const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
     if (shouldPreserveNativeContextMenu(nativeEvent)) {
       event.stopPropagation();
@@ -381,7 +382,8 @@ export function createGroupMenuHandler({
     const next = groupMenu(
       projection.group.id,
       menuPointAnchor(event.clientX, event.clientY),
-      event.currentTarget instanceof Element ? event.currentTarget : canvas.current,
+      returnFocus ??
+        (event.currentTarget instanceof Element ? event.currentTarget : canvas.current),
     );
     if (next) setMenu(next);
   };
@@ -521,7 +523,9 @@ export function createCanvasKeyboardMenu({
     const focusTarget = event.target instanceof Element ? event.target : null;
     const groupTarget =
       focusTarget instanceof HTMLElement
-        ? focusTarget.closest<HTMLElement>(".canvas-group[data-group-id]")
+        ? focusTarget.closest<HTMLElement>(
+            ".canvas-group[data-group-id],.canvas-group-header-host[data-group-id]",
+          )
         : null;
     const onGroupBody =
       focusTarget !== null &&
@@ -536,14 +540,10 @@ export function createCanvasKeyboardMenu({
       return false;
     }
 
-    if (onGroupBody && groupTarget) {
+    if (onGroupBody && groupTarget?.dataset.groupId) {
       const groupID = groupTarget.dataset.groupId;
-      if (!groupID) return false;
-      const next = groupMenu(
-        groupID,
-        menuRectAnchor(groupTarget.getBoundingClientRect()),
-        focusTarget,
-      );
+      const anchor = elementAnchor(`[data-testid="canvas-group-${CSS.escape(groupID)}"]`);
+      const next = groupMenu(groupID, anchor, focusTarget);
       if (!next) return false;
       event.preventDefault();
       event.stopPropagation();

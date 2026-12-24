@@ -10,6 +10,7 @@ import type { Viewport } from "@xyflow/react";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
 import { computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
+import { focusConnectedElement } from "@/lib/focus";
 import type { DragSession } from "./canvasStore";
 import type { SelectedNodeStore } from "./contexts";
 import { resolveNodeDisplaySize } from "./nodeGeometry";
@@ -273,7 +274,11 @@ export function useCanvasAnchor(options: {
   const closeCanvasLayer = useCallback(() => {
     setExpandedVersionNodeID(null);
     setConfigurationNode(null);
-  }, [setConfigurationNode, setExpandedVersionNodeID]);
+    const active = document.activeElement;
+    if (active === null || active === document.body || active.closest(".node-configuration")) {
+      focusConnectedElement(canvas.current);
+    }
+  }, [canvas, setConfigurationNode, setExpandedVersionNodeID]);
 
   useEffect(() => {
     const selected = nodes.filter((node) => node.selected);
