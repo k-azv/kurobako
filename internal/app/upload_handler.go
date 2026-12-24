@@ -67,6 +67,51 @@ func newMediaUploadHandler(
 				return
 			}
 			writeUploadJSON(response, value)
+		case "/upload/derived-image-node":
+			projectID := query.Get("project_id")
+			if projectID == "" {
+				writeUploadError(response, platform.NewAppError("project_id_required", nil))
+				return
+			}
+			sourceNodeID := query.Get("source_node_id")
+			if sourceNodeID == "" {
+				writeUploadError(response, platform.NewAppError("source_node_id_required", nil))
+				return
+			}
+			sourceAssetID := query.Get("source_asset_id")
+			if sourceAssetID == "" {
+				writeUploadError(response, platform.NewAppError("asset_id_required", nil))
+				return
+			}
+			positionX, err := parseUploadCoordinate(query.Get("x"))
+			if err != nil {
+				writeUploadError(response, err)
+				return
+			}
+			positionY, err := parseUploadCoordinate(query.Get("y"))
+			if err != nil {
+				writeUploadError(response, err)
+				return
+			}
+			var value project.CreateDerivedImageNodeResult
+			if undoService != nil {
+				value, err = undoService.CreateDerivedImageNodeFromReader(
+					request.Context(), projectID, sourceNodeID, sourceAssetID,
+					query.Get("operation"), query.Get("params"),
+					query.Get("name"), request.Header.Get("Content-Type"), request.Body,
+					positionX, positionY)
+			} else {
+				value, err = projects.CreateDerivedImageNodeFromReader(
+					request.Context(), projectID, sourceNodeID, sourceAssetID,
+					query.Get("operation"), query.Get("params"),
+					query.Get("name"), request.Header.Get("Content-Type"), request.Body,
+					positionX, positionY)
+			}
+			if err != nil {
+				writeUploadError(response, err)
+				return
+			}
+			writeUploadJSON(response, value)
 		case "/upload/node-fill-empty":
 			nodeID := query.Get("node_id")
 			if nodeID == "" {
