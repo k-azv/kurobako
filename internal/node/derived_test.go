@@ -3,6 +3,7 @@ package node_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"image"
 	"image/gif"
@@ -190,6 +191,100 @@ func TestPrepareDerivedImageNodeNamingSanitizationAndDefaults(t *testing.T) {
 		savedParams != (node.ImageCropParams{X: 1, Y: 2, Width: 4, Height: 3, SourceWidth: 10, SourceHeight: 8, AspectRatio: "4:3"}) ||
 		len(deriv.Inputs) != 1 || deriv.Inputs[0].InputAssetID != srcAsset.ID || deriv.Inputs[0].Role != "source" {
 		t.Fatalf("derivation record = %#v", deriv)
+	}
+}
+
+func encodeJPEGWithEXIFOrientation(t *testing.T, w, h int, orientation uint16, bigEndian bool) []byte {
+	t.Helper()
+	raw := encodeJPEGBytes(t, w, h)
+	if len(raw) < 2 || raw[0] != 0xFF || raw[1] != 0xD8 {
+		t.Fatalf("unexpected JPEG header")
+	}
+	var order binary.ByteOrder = binary.LittleEndian
+	byteOrderTag := []byte("II")
+	if bigEndian {
+		order = binary.BigEndian
+		byteOrderTag = []byte("MM")
+	}
+	// APP1 payload: "Exif\0\0" + 8-byte TIFF header + 2-byte IFD count + 12-byte Orientation entry + 4-byte next IFD
+	payload := make([]byte, 6+8+2+12+4)
+	copy(payload[0:6], "Exif\x00\x00")
+	copy(payload[6:8], byteOrderTag)
+	order.PutUint16(payload[8:10], 0x002A)
+	order.PutUint32(payload[10:14], 8)
+	order.PutUint16(payload[14:16], 1)
+	order.PutUint16(payload[16:18], 0x0112)
+	order.PutUint16(payload[18:20], 3)
+	order.PutUint32(payload[20:24], 1)
+	order.PutUint16(payload[24:26], orientation)
+	var out bytes.Buffer
+	out.Write(raw[:2])
+	out.Write([]byte{0xFF, 0xE1})
+	var lenBuf [2]byte
+	binary.BigEndian.PutUint16(lenBuf[:], uint16(len(payload)+2))
+	out.Write(lenBuf[:])
+	out.Write(payload)
+	out.Write(raw[2:])
+	return out.Bytes()
+}
+
+func TestPrepareDerivedImageNodeJPEGEXIFOrientation(t *testing.T) {
+	t.Parallel()
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-exif")
+
+	srcNode := node.NewNode("proj-exif", "image")
+	srcNode.Name = "Portrait"
+	srcNode.TypeLocked = true
+	rot6LE := importNodeTestImage(t, f, "proj-exif", "rot6-le.jpg", "image/jpeg", encodeJPEGWithEXIFOrientation(t, 40, 20, 6, false))
+	rot8BE := importNodeTestImage(t, f, "proj-exif", "rot8-be.jpg", "image/jpeg", encodeJPEGWithEXIFOrientation(t, 40, 20, 8, true))
+	rot1 := importNodeTestImage(t, f, "proj-exif", "rot1.jpg", "image/jpeg", encodeJPEGWithEXIFOrientation(t, 40, 20, 1, false))
+	plain := importNodeTestImage(t, f, "proj-exif", "plain.jpg", "image/jpeg", encodeJPEGBytes(t, 40, 20))
+	srcNode.CurrentAssetID = rot6LE.ID
+	srcStmts, err := f.nodes.CreateNodeStatements(srcNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, srcStmts); err != nil {
+		t.Fatal(err)
+	}
+
+	swappedParams := `{"x":0,"y":0,"width":10,"height":20,"source_width":20,"source_height":40,"aspect_ratio":"free"}`
+	attempt := func(src asset.Asset, params string) error {
+		prepared, err := f.nodes.PrepareImageMediaFromReader(f.ctx, "proj-exif", "crop.jpg", "image/jpeg", bytes.NewReader(encodeJPEGBytes(t, 10, 20)))
+		if err != nil {
+			return err
+		}
+		defer prepared.Release()
+		return f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+			out, prepErr := f.nodes.PrepareDerivedImageNodeStatements(ctx, "proj-exif", srcNode.ID, src.ID, prepared, node.DerivationOpImageCrop, params)
+			if prepErr != nil {
+				return prepErr
+			}
+			_, prepErr = f.store.Transaction(ctx, out.Statements)
+			if prepErr == nil {
+				prepared.Commit()
+			}
+			return prepErr
+		})
+	}
+
+	if err := attempt(rot6LE, swappedParams); err != nil {
+		t.Fatalf("EXIF Orientation=6 (LE) swapped source dims rejected: %v", err)
+	}
+	if err := attempt(rot8BE, swappedParams); err != nil {
+		t.Fatalf("EXIF Orientation=8 (BE) swapped source dims rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		src  asset.Asset
+	}{
+		{"orientation 1", rot1},
+		{"no exif", plain},
+	} {
+		if got := appErrorCode(t, attempt(tc.src, swappedParams)).Code; got != "invalid_derivation_params" {
+			t.Fatalf("%s: code = %q, want invalid_derivation_params", tc.name, got)
+		}
 	}
 }
 
