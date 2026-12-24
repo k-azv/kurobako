@@ -364,6 +364,10 @@
   transform: translate(calc(-100% - 10px), -50%);
 }
 
+.canvas-aggregate-pill[data-frozen="true"] {
+  transform: translate(-50%, -50%);
+}
+
 @keyframes config-apply-ttl-drain {
   from {
     transform: scaleX(1);

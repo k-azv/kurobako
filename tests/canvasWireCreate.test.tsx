@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act } from "react";
+import { Position, getBezierPath } from "@xyflow/react";
 import type { CanvasNode } from "@/mygo";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { resolveNodeDisplaySize } from "@/features/canvas/nodeGeometry";
@@ -512,7 +513,23 @@ describe("aggregate output port wire create menu and feedback", () => {
     await openAggregateWireCreateMenu(view, BLANK_DROP);
     const preview = view.byTestID("wire-create-preview");
     expect(preview.dataset.mode).toBe("aggregate");
-    expect(view.byTestID("wire-create-preview-pill").textContent?.trim()).toBe("3");
+    const pill = view.byTestID("wire-create-preview-pill");
+    expect(pill.textContent?.trim()).toBe("3");
+    expect(pill.dataset.frozen).toBe("true");
+    const port = view.byTestID("canvas-aggregate-port");
+    const rootRect = document.querySelector<HTMLElement>(".react-flow")!.getBoundingClientRect();
+    const expectedDrop = { x: BLANK_DROP.x - rootRect.left, y: BLANK_DROP.y - rootRect.top };
+    const [, expectedLabelX, expectedLabelY] = getBezierPath({
+      sourceX: Number.parseFloat(port.style.left),
+      sourceY: Number.parseFloat(port.style.top),
+      sourcePosition: Position.Right,
+      targetX: expectedDrop.x,
+      targetY: expectedDrop.y,
+      targetPosition: Position.Left,
+    });
+    expect(Number.parseFloat(pill.style.left)).toBeCloseTo(expectedLabelX, 3);
+    expect(Number.parseFloat(pill.style.top)).toBeCloseTo(expectedLabelY, 3);
+    expect(Number.parseFloat(pill.style.left)).not.toBeCloseTo(expectedDrop.x, 0);
     expect(edgeClasses("node-a->node-b")).toContain("is-connection-feedback");
     expect(edgeClasses("node-c->node-d")).toContain("is-connection-feedback");
 

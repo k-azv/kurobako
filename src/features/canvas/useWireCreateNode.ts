@@ -10,12 +10,17 @@ import {
 import type { Viewport } from "@xyflow/react";
 import { api, type CanvasNode, type CreateCanvasNodeWithReferencesResult } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
+import type {
+  CanvasNoticeOptions,
+  CanvasNoticeTarget,
+} from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
 import { errorMessage } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
 import { resolveCanvasNodeBounds, resolveNodeDisplaySize } from "./nodeGeometry";
 import type { FlowInstance } from "./projectAssetPlacement";
+import { findCanvasMainCard } from "./useCanvasNodeFocus";
 
 type WireCreateMode = "single" | "aggregate";
 
@@ -67,7 +72,11 @@ export interface UseWireCreateNodeOptions {
   readonly setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   readonly handoffFocusToNodeCard: (nodeID: string) => void;
   readonly setError: Dispatch<SetStateAction<string>>;
-  readonly showNotice: (text: string) => void;
+  readonly showNotice: (
+    text: string,
+    target?: CanvasNoticeTarget,
+    options?: CanvasNoticeOptions,
+  ) => void;
 }
 
 export interface WireCreateNodeController {
@@ -87,12 +96,6 @@ function viewportMoved(origin: Viewport, next: Viewport): boolean {
     Math.abs(next.y - origin.y) > VIEWPORT_EPSILON ||
     Math.abs(next.zoom - origin.zoom) > VIEWPORT_EPSILON
   );
-}
-
-function findMainCard(canvasRoot: HTMLDivElement | null, nodeID: string): HTMLElement | null {
-  const cards = canvasRoot?.querySelectorAll<HTMLElement>("[data-canvas-main-card]");
-  if (!cards) return null;
-  return [...cards].find((element) => element.dataset.canvasMainCard === nodeID) ?? null;
 }
 
 interface SingleOriginInput {
@@ -205,7 +208,7 @@ export function useWireCreateNode(options: UseWireCreateNodeOptions): WireCreate
 
   const openFromSingle = useCallback(
     (input: OpenSingleWireCreateInput): boolean => {
-      const sourceCard = findMainCard(optionsRef.current.canvas.current, input.sourceNodeID);
+      const sourceCard = findCanvasMainCard(optionsRef.current.canvas.current, input.sourceNodeID);
       return openSession({
         mode: "single",
         sourceNodeIDs: [input.sourceNodeID],
@@ -282,7 +285,14 @@ export function useWireCreateNode(options: UseWireCreateNodeOptions): WireCreate
       } catch (cause) {
         if (commitToken !== null) endDrag(commitToken);
         if (!disposedRef.current && activeProjectIDRef.current === projectID) {
-          showNotice(activeMessages().canvasCreateNodeReloadFailed(errorMessage(cause)));
+          showNotice(
+            activeMessages().canvasCreateNodeReloadFailed(errorMessage(cause)),
+            undefined,
+            {
+              renderMessage: () =>
+                activeMessages().canvasCreateNodeReloadFailed(errorMessage(cause)),
+            },
+          );
         }
         return;
       }

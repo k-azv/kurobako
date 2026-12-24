@@ -11,7 +11,7 @@ export function WireCreateFrozenPreview({
 }: {
   readonly session: WireCreateSession;
 }): ReactElement {
-  const [path] = getBezierPath({
+  const [path, labelX, labelY] = getBezierPath({
     sourceX: session.originOffset.x,
     sourceY: session.originOffset.y,
     sourcePosition: Position.Right,
@@ -33,7 +33,8 @@ export function WireCreateFrozenPreview({
         <div
           className="canvas-aggregate-pill"
           data-testid="wire-create-preview-pill"
-          style={{ left: session.dropOffset.x, top: session.dropOffset.y }}
+          data-frozen="true"
+          style={{ left: labelX, top: labelY }}
         >
           <Link size={11} aria-hidden="true" />
           <span>{session.sourceNodeIDs.length}</span>

@@ -56,7 +56,7 @@ interface MultiSelectionFrameProps {
   clearSelection: () => void;
   aggregateDragRef: RefObject<boolean>;
   aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
-  onOpenWireCreate?: (input: OpenAggregateWireCreateInput) => boolean;
+  onOpenWireCreate: (input: OpenAggregateWireCreateInput) => boolean;
 }
 
 function frameRect(selected: readonly CanvasFlowNode[]): FrameRect | null {

@@ -35,7 +35,10 @@ export interface CanvasNodeFocusControls {
   scheduleOnboardingFocus: (nodeID: string) => void;
 }
 
-function findCanvasMainCard(canvasRoot: HTMLDivElement | null, nodeID: string): HTMLElement | null {
+export function findCanvasMainCard(
+  canvasRoot: HTMLDivElement | null,
+  nodeID: string,
+): HTMLElement | null {
   const cards = canvasRoot?.querySelectorAll<HTMLElement>("[data-canvas-main-card]");
   if (!cards) return null;
   return [...cards].find((element) => element.dataset.canvasMainCard === nodeID) ?? null;

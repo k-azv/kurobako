@@ -45,7 +45,7 @@ interface AggregateWireProps {
   toolMode: CanvasToolMode;
   activeRef: RefObject<boolean>;
   commit: (sourceIDs: string[], targetID: string) => Promise<void>;
-  onOpenWireCreate?: (input: OpenAggregateWireCreateInput) => boolean;
+  onOpenWireCreate: (input: OpenAggregateWireCreateInput) => boolean;
 }
 
 const PORT_SIZE_PX = 22;
@@ -174,15 +174,13 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
         );
         const opened =
           ordered.length > 0 &&
-          Boolean(
-            latest.current.onOpenWireCreate?.({
-              sourceNodeIDs: ordered,
-              originOffset: aggregatePortOffset(latest.current.rect, flow.getViewport()),
-              root,
-              dropClient,
-              dragToken: token,
-            }),
-          );
+          latest.current.onOpenWireCreate({
+            sourceNodeIDs: ordered,
+            originOffset: aggregatePortOffset(latest.current.rect, flow.getViewport()),
+            root,
+            dropClient,
+            dragToken: token,
+          });
         if (opened) {
           // 令牌所有权已移交给画布级待创建会话，此处不得调用 endDrag
           dragTokenRef.current = null;
