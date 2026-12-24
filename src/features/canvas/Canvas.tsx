@@ -852,7 +852,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     flushPendingLayouts: flushPendingCanvasLayouts,
   });
 
-  const isCanvasGestureActive = useCallback(
+  const isNonDragGestureActive = useCallback(
     () =>
       connectionDrag.current !== null ||
       aggregateDragRef.current ||
@@ -861,6 +861,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       minimap.store.getState().dragging ||
       versionDrag.isDragging(),
     [canvasResize.isResizing, minimap.store, versionDrag.isDragging],
+  );
+
+  const isCanvasGestureActive = useCallback(
+    () => isNonDragGestureActive() || dragSessions.current.size > 0,
+    [isNonDragGestureActive],
   );
 
   const clipboard = useCanvasClipboard({
@@ -889,7 +894,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     groups: storeGroups,
     nextZIndex,
     layoutSaver,
-    isGestureActive: isCanvasGestureActive,
+    isGestureActive: isNonDragGestureActive,
     flushPendingLayouts: flushPendingCanvasLayouts,
     reloadCanvas,
     run,

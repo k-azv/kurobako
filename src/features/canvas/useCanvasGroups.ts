@@ -202,6 +202,9 @@ export function useCanvasGroups(options: UseCanvasGroupsOptions): CanvasGroupsCo
         await latestRef.current.flushPendingLayouts();
         return await latestRef.current.run(async () => {
           const result = await api.projects.createCanvasGroup(latestRef.current.projectID, targets);
+          if (!result.changed) {
+            return result.group.id;
+          }
           await latestRef.current.reloadCanvas();
           canvasStore.getState().selectOnlyGroup(result.group.id);
           latestRef.current.setConfigurationNode(null);

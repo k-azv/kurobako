@@ -548,6 +548,9 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       },
       onPaneClick: () => {
         const current = inputRef.current;
+        if (current.toolMode === "select") {
+          canvasStore.getState().clearSelectedGroup();
+        }
         current.setMenu(null);
         current.setConfigurationNode(null);
         current.setExpandedVersionNodeID(null);
@@ -923,6 +926,9 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   data-canvas-panning={panning && toolMode === "hand" ? "true" : undefined}
                   onPointerDownCapture={(event) => {
                     if (event.button !== 0 || !isBlankCanvasTarget(event.target)) return;
+                    if (toolMode === "select") {
+                      canvasStore.getState().clearSelectedGroup();
+                    }
                     closeBlankCanvasLayers();
                   }}
                   onClickCapture={(event) => {

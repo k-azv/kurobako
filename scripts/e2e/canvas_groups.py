@@ -265,6 +265,38 @@ def verify_canvas_groups(
         assert abs(after_coords[free_node][1] - before_coords[free_node][1]) < 0.5
         assert int(_groups_by_id(after_move)[group_id]["z_index"]) >= before_group_z
 
+        # 3b. 从编组标题文字起拖整体移动，核验成员同步平移且自由节点静止
+        before_title_coords = after_coords
+        title_origin = automation.eval(
+            f"const r=document.querySelector('[data-testid=\"canvas-group-title-{group_id}\"]').getBoundingClientRect();"
+            "return {x:r.left+r.width/2,y:r.top+r.height/2};"
+        )
+        rd.drag_pointer(
+            automation,
+            (float(title_origin["x"]), float(title_origin["y"])),
+            (float(title_origin["x"]) - 40.0, float(title_origin["y"]) - 20.0),
+            steps=8,
+        )
+        flush_pending(automation)
+        wait_for(
+            automation,
+            f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)});"
+            f"const m=Object.fromEntries(c.nodes.map(e=>[e.node.id,e]));"
+            f"return Math.abs(m[{json.dumps(member_a)}].x-({before_title_coords[member_a][0]}))>25"
+            f"&&Math.abs(m[{json.dumps(member_b)}].x-({before_title_coords[member_b][0]}))>25;",
+            "group members moved by dragging title",
+        )
+        after_title_move = mygo_call(automation, "Projects.GetCanvas", project)
+        after_title_coords = _node_coords(after_title_move, [member_a, member_b, free_node])
+        tdx_a = after_title_coords[member_a][0] - before_title_coords[member_a][0]
+        tdy_a = after_title_coords[member_a][1] - before_title_coords[member_a][1]
+        tdx_b = after_title_coords[member_b][0] - before_title_coords[member_b][0]
+        tdy_b = after_title_coords[member_b][1] - before_title_coords[member_b][1]
+        assert abs(tdx_a - tdx_b) < 2.0 and abs(tdy_a - tdy_b) < 2.0, (tdx_a, tdy_a, tdx_b, tdy_b)
+        assert abs(after_title_coords[free_node][0] - before_title_coords[free_node][0]) < 0.5
+        assert abs(after_title_coords[free_node][1] - before_title_coords[free_node][1]) < 0.5
+        after_move = after_title_move
+
         # 4. 将外部自由节点拖到已有成员上方，验证虚线吸纳高亮、自动加入与无重叠规整落位
         members_before_adopt = _node_coords(after_move, [member_a, member_b])
         adopt_points = automation.eval(

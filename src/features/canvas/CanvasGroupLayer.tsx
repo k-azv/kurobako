@@ -20,6 +20,7 @@ import type { Position } from "@/api/client";
 import { renderHighlightedName } from "@/components/shared/NodeNameControl";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
+import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import { focusConnectedElement } from "@/lib/focus";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -47,9 +48,19 @@ interface GroupDragState {
   readonly startY: number;
   readonly zoom: number;
   readonly origins: ReadonlyMap<string, { x: number; y: number }>;
+  readonly groupElement: HTMLElement | null;
   groupZIndex: number | null;
   promoted: Map<string, number> | null;
   moved: boolean;
+  cleanupListeners: (() => void) | null;
+}
+
+function syncGroupTitleTooltip(element: HTMLButtonElement, name: string): void {
+  if (element.scrollWidth > element.clientWidth) {
+    element.title = name;
+  } else {
+    element.removeAttribute("title");
+  }
 }
 
 export interface CanvasGroupLayerProps {
@@ -128,12 +139,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
     [activeGroupZOverrides, activeLayoutOverlays, groups, nodes, props.flow, records],
   );
 
-  const abortActiveDrag = useCallback((): void => {
-    const state = dragRef.current;
-    if (!state) return;
-    dragRef.current = null;
-    setDraggingGroupID(null);
-    if (!state.moved) return;
+  const releaseGroupDragSession = useCallback((state: GroupDragState): void => {
     const sessionKey = `group:${state.groupID}`;
     latestRef.current.dragSessions.current.delete(sessionKey);
     latestRef.current.abortGroupDrag(state.groupID, Array.from(state.origins.keys()));
@@ -144,11 +150,29 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
     }
   }, []);
 
+  const abortActiveDrag = useCallback((): void => {
+    const state = dragRef.current;
+    if (!state) return;
+    dragRef.current = null;
+    state.cleanupListeners?.();
+    setDraggingGroupID(null);
+    if (!state.moved) return;
+    releaseGroupDragSession(state);
+  }, [releaseGroupDragSession]);
+
   useEffect(() => {
     if (props.toolMode !== "select") {
       abortActiveDrag();
     }
   }, [abortActiveDrag, props.toolMode]);
+
+  useEffect(() => {
+    const state = dragRef.current;
+    if (!state) return;
+    if (!projections.some((projection) => projection.group.id === state.groupID)) {
+      abortActiveDrag();
+    }
+  }, [abortActiveDrag, projections]);
 
   useEffect(() => abortActiveDrag, [abortActiveDrag]);
 
@@ -168,6 +192,10 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
   };
 
   const commitDrag = (state: GroupDragState, clientX: number, clientY: number) => {
+    if (state.groupZIndex === null) {
+      releaseGroupDragSession(state);
+      return;
+    }
     const dx = (clientX - state.startX) / state.zoom;
     const dy = (clientY - state.startY) / state.zoom;
     const storeState = canvasStore.getState();
@@ -181,7 +209,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
         z_index: state.promoted?.get(nodeID) ?? recordsByID.get(nodeID)?.z_index ?? 0,
       });
     }
-    const groupZIndex = state.groupZIndex ?? 1;
+    const groupZIndex = state.groupZIndex;
     const sessionKey = `group:${state.groupID}`;
     latestRef.current.dragSessions.current.delete(sessionKey);
     if (latestRef.current.dragSessions.current.size === 0) {
@@ -198,53 +226,12 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
     if (element) focusConnectedElement(element);
   };
 
-  const startGroupPointer = (
-    event: ReactPointerEvent<HTMLElement>,
-    projection: CanvasGroupProjection,
-    groupElement: HTMLElement | null,
-  ) => {
-    if (latestRef.current.toolMode !== "select" || event.button !== 0 || dragRef.current) return;
-    const target = event.target;
-    if (
-      target instanceof Element &&
-      target.closest("button,input,textarea,select,[contenteditable='true']")
-    ) {
-      return;
-    }
-    const origins = new Map<string, { x: number; y: number }>();
-    for (const member of projection.memberNodes) {
-      origins.set(member.id, { x: member.position.x, y: member.position.y });
-    }
-    if (origins.size === 0) return;
-    dragRef.current = {
-      pointerID: event.pointerId,
-      groupID: projection.group.id,
-      startX: event.clientX,
-      startY: event.clientY,
-      zoom: viewport.zoom,
-      origins,
-      groupZIndex: null,
-      promoted: null,
-      moved: false,
-    };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    event.stopPropagation();
-    event.preventDefault();
-    if (groupElement) {
-      canvasStore.getState().selectOnlyGroup(projection.group.id);
-      latestRef.current.setConfigurationNode(null);
-      latestRef.current.setExpandedVersionNodeID(null);
-    }
-  };
-
-  const moveGroupPointer = (event: ReactPointerEvent<HTMLElement>) => {
+  const handleGroupMove = (pointerID: number, clientX: number, clientY: number): boolean => {
     const state = dragRef.current;
-    if (!state || state.pointerID !== event.pointerId) return;
+    if (!state || state.pointerID !== pointerID) return false;
     if (!state.moved) {
-      if (
-        Math.hypot(event.clientX - state.startX, event.clientY - state.startY) < DRAG_THRESHOLD_PX
-      ) {
-        return;
+      if (Math.hypot(clientX - state.startX, clientY - state.startY) < DRAG_THRESHOLD_PX) {
+        return true;
       }
       state.moved = true;
       const promoted = latestRef.current.promoteGroupForDrag(
@@ -260,26 +247,106 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
       latestRef.current.setDragging(true);
       setDraggingGroupID(state.groupID);
     }
-    applyDragDelta(state, event.clientX, event.clientY);
-    event.stopPropagation();
+    applyDragDelta(state, clientX, clientY);
+    return true;
   };
 
-  const endGroupPointer = (
+  const finishGroupPointer = (
+    pointerID: number,
+    clientX: number,
+    clientY: number,
+    captureTarget?: HTMLElement | null,
+  ): boolean => {
+    const state = dragRef.current;
+    if (!state || state.pointerID !== pointerID) return false;
+    dragRef.current = null;
+    state.cleanupListeners?.();
+    setDraggingGroupID(null);
+    captureTarget?.releasePointerCapture?.(pointerID);
+    if (!state.moved) {
+      selectGroup(state.groupID, state.groupElement);
+      return true;
+    }
+    commitDrag(state, clientX, clientY);
+    return true;
+  };
+
+  const startGroupPointer = (
     event: ReactPointerEvent<HTMLElement>,
-    groupID: string,
+    projection: CanvasGroupProjection,
     groupElement: HTMLElement | null,
   ) => {
-    const state = dragRef.current;
-    if (!state || state.pointerID !== event.pointerId) return;
-    dragRef.current = null;
-    setDraggingGroupID(null);
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-    event.stopPropagation();
-    if (!state.moved) {
-      selectGroup(groupID, groupElement);
+    if (latestRef.current.toolMode !== "select" || event.button !== 0 || dragRef.current) return;
+    const target = event.target;
+    const isTitleTarget =
+      target instanceof Element && target.closest(".canvas-group-title") !== null;
+    if (
+      target instanceof Element &&
+      !isTitleTarget &&
+      target.closest("button,input,textarea,select,[contenteditable='true']")
+    ) {
       return;
     }
-    commitDrag(state, event.clientX, event.clientY);
+    const origins = new Map<string, { x: number; y: number }>();
+    for (const member of projection.memberNodes) {
+      origins.set(member.id, { x: member.position.x, y: member.position.y });
+    }
+    if (origins.size === 0) return;
+    const onWindowMove = (nativeEvent: PointerEvent) => {
+      handleGroupMove(nativeEvent.pointerId, nativeEvent.clientX, nativeEvent.clientY);
+    };
+    const onWindowUp = (nativeEvent: PointerEvent) => {
+      finishGroupPointer(nativeEvent.pointerId, nativeEvent.clientX, nativeEvent.clientY);
+    };
+    const onWindowCancel = (nativeEvent: PointerEvent) => {
+      if (dragRef.current?.pointerID === nativeEvent.pointerId) {
+        abortActiveDrag();
+      }
+    };
+    const cleanupListeners = () => {
+      window.removeEventListener("pointermove", onWindowMove);
+      window.removeEventListener("pointerup", onWindowUp);
+      window.removeEventListener("pointercancel", onWindowCancel);
+    };
+    window.addEventListener("pointermove", onWindowMove);
+    window.addEventListener("pointerup", onWindowUp);
+    window.addEventListener("pointercancel", onWindowCancel);
+    dragRef.current = {
+      pointerID: event.pointerId,
+      groupID: projection.group.id,
+      startX: event.clientX,
+      startY: event.clientY,
+      zoom: viewport.zoom,
+      origins,
+      groupElement,
+      groupZIndex: null,
+      promoted: null,
+      moved: false,
+      cleanupListeners,
+    };
+    // 标题按钮延后捕获并跳过 preventDefault，保留浏览器原生 click/dblclick 与重命名焦点链路
+    if (!isTitleTarget) {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    }
+    event.stopPropagation();
+    if (groupElement) {
+      canvasStore.getState().selectOnlyGroup(projection.group.id);
+      latestRef.current.setConfigurationNode(null);
+      latestRef.current.setExpandedVersionNodeID(null);
+    }
+  };
+
+  const moveGroupPointer = (event: ReactPointerEvent<HTMLElement>) => {
+    if (handleGroupMove(event.pointerId, event.clientX, event.clientY)) {
+      event.stopPropagation();
+    }
+  };
+
+  const endGroupPointer = (event: ReactPointerEvent<HTMLElement>) => {
+    if (finishGroupPointer(event.pointerId, event.clientX, event.clientY, event.currentTarget)) {
+      event.stopPropagation();
+    }
   };
 
   const cancelGroupPointer = (event: ReactPointerEvent<HTMLElement>) => {
@@ -346,11 +413,15 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
                 data-group-search-match={searchMatch}
                 onPointerDown={(event) => startGroupPointer(event, projection, event.currentTarget)}
                 onPointerMove={moveGroupPointer}
-                onPointerUp={(event) => endGroupPointer(event, group.id, event.currentTarget)}
+                onPointerUp={endGroupPointer}
                 onPointerCancel={cancelGroupPointer}
                 onLostPointerCapture={cancelGroupPointer}
                 onClick={(event) => event.stopPropagation()}
                 onContextMenu={(event) => {
+                  if (shouldPreserveNativeContextMenu(event.nativeEvent)) {
+                    event.stopPropagation();
+                    return;
+                  }
                   event.preventDefault();
                   event.stopPropagation();
                   selectGroup(group.id, event.currentTarget);
@@ -364,10 +435,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
                     startGroupPointer(event, projection, groupContainer);
                   }}
                   onPointerMove={moveGroupPointer}
-                  onPointerUp={(event) => {
-                    const groupContainer = event.currentTarget.parentElement;
-                    endGroupPointer(event, group.id, groupContainer);
-                  }}
+                  onPointerUp={endGroupPointer}
                   onPointerCancel={cancelGroupPointer}
                   onLostPointerCapture={cancelGroupPointer}
                 >
@@ -386,8 +454,10 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
                     hidden={isEditing}
                     data-testid={`canvas-group-title-${group.id}`}
                     aria-label={messages.canvasGroupRenameAriaLabel(group.name)}
-                    title={group.name}
-                    onPointerDown={(event) => event.stopPropagation()}
+                    onMouseEnter={(event) => syncGroupTitleTooltip(event.currentTarget, group.name)}
+                    onFocus={(event) => syncGroupTitleTooltip(event.currentTarget, group.name)}
+                    onMouseLeave={(event) => event.currentTarget.removeAttribute("title")}
+                    onBlur={(event) => event.currentTarget.removeAttribute("title")}
                     onClick={(event) => {
                       event.stopPropagation();
                       selectGroup(group.id, event.currentTarget.closest(".canvas-group"));
