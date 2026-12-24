@@ -184,6 +184,10 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				if state, ok := assets[snapshot.Node.CurrentAssetID]; ok &&
 					state.projectID == projectID && state.kind == rule.ContentKind {
 					candidate.currentAssetID = snapshot.Node.CurrentAssetID
+				} else if options.RequirePrimaryAsset {
+					// 主素材缺失的候选节点已确定跳过并计入 SkippedNodeCount，不再将其主素材或未恢复配置中的独立素材、版本重复计入跳过计数
+					candidates = append(candidates, candidate)
+					continue
 				} else {
 					result.SkippedAssetCount++
 				}

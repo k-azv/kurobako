@@ -144,19 +144,54 @@ describe("canvasClipboard pure helpers", () => {
     expect(
       formatPasteSkippedNotice({
         skipped_node_count: 1,
+        skipped_asset_count: 1,
+        skipped_reference_count: 0,
+      }),
+    ).toBe("Pasted; skipped 1 node");
+    expect(
+      formatPasteSkippedNotice({
+        skipped_node_count: 1,
         skipped_asset_count: 2,
         skipped_reference_count: 1,
       }),
-    ).toBe("Pasted; skipped 1 node, 2 assets, and 1 reference");
+    ).toBe("Pasted; skipped 1 node, 1 asset, and 1 reference");
+    expect(
+      formatPasteSkippedNotice({
+        skipped_node_count: 0,
+        skipped_asset_count: 1,
+        skipped_reference_count: 0,
+      }),
+    ).toBe("Pasted; skipped 1 asset");
 
     setLocaleForTest("zh-Hans");
+    expect(
+      formatPasteSkippedNotice({
+        skipped_node_count: 1,
+        skipped_asset_count: 1,
+        skipped_reference_count: 0,
+      }),
+    ).toBe("已粘贴，跳过 1 个节点");
+    expect(
+      formatPasteSkippedNotice({
+        skipped_node_count: 1,
+        skipped_asset_count: 2,
+        skipped_reference_count: 0,
+      }),
+    ).toBe("已粘贴，跳过 1 个节点、1 个素材");
+    expect(
+      formatPasteSkippedNotice({
+        skipped_node_count: 0,
+        skipped_asset_count: 1,
+        skipped_reference_count: 0,
+      }),
+    ).toBe("已粘贴，跳过 1 个素材");
     expect(
       formatPasteSkippedNotice({
         skipped_node_count: 2,
         skipped_asset_count: 1,
         skipped_reference_count: 3,
       }),
-    ).toBe("已粘贴，跳过 2 个节点、1 个素材、3 条引用");
+    ).toBe("已粘贴，跳过 2 个节点、3 条引用");
   });
 });
 
@@ -397,7 +432,7 @@ describe("canvas copy/paste integration", () => {
       () =>
         harness.view
           .queryTestID("canvas-notice")
-          ?.textContent?.includes("已粘贴，跳过 1 个节点、1 个素材、2 条引用") ?? false,
+          ?.textContent?.includes("已粘贴，跳过 1 个节点、2 条引用") ?? false,
       "skipped summary notice",
     );
     expect(harness.moves).toHaveLength(moveCountBeforePaste);

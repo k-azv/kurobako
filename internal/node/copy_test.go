@@ -322,7 +322,10 @@ func TestRestoreNodesRequirePrimaryAssetSkipsMissingPerNode(t *testing.T) {
 
 	snapshots := []node.DeletedNodeSnapshot{
 		{Node: node.Node{ID: "n-live", ProjectID: projectID, Type: "image", Name: "活", NameIsAuto: true, TypeLocked: true, CurrentAssetID: liveAsset.ID, NextVersionNumber: 1}},
-		{Node: node.Node{ID: "n-dead", ProjectID: projectID, Type: "image", Name: "死", NameIsAuto: true, TypeLocked: true, CurrentAssetID: deadAsset.ID, NextVersionNumber: 1}},
+		{Node: node.Node{
+			ID: "n-dead", ProjectID: projectID, Type: "image", Name: "死", NameIsAuto: true, TypeLocked: true, CurrentAssetID: deadAsset.ID, NextVersionNumber: 1,
+			Config: &node.NodeConfig{References: []node.ReferenceSlot{{ID: "s-dead-indep", Kind: "independent_asset", AssetID: deadAsset.ID, Role: "reference"}}},
+		}},
 	}
 	refs := []node.DeletedReferenceSnapshot{
 		{SourceNodeID: "n-dead", TargetNodeID: "n-live", Role: "reference", SlotIndex: 0, SlotID: "slot-dead"},
@@ -342,11 +345,34 @@ func TestRestoreNodesRequirePrimaryAssetSkipsMissingPerNode(t *testing.T) {
 		t.Fatalf("partial RequirePrimaryAsset restore failed: %v", err)
 	}
 	if len(result.RestoredNodeIDs) != 1 || result.RestoredNodeIDs[0] != "n-live" ||
-		result.SkippedNodeCount != 1 || result.SkippedAssetCount != 1 || result.SkippedReferenceCount != 1 {
+		result.SkippedNodeCount != 1 || result.SkippedAssetCount != 0 || result.SkippedReferenceCount != 1 {
 		t.Fatalf("partial restore result = %+v", result)
 	}
 	if testkit.RowCount(t, store, "SELECT COUNT(*) FROM nodes WHERE id='n-dead'") != 0 {
 		t.Fatal("dead node should not be restored")
+	}
+
+	// 存活节点自身丢失的独立参考素材仍计入 SkippedAssetCount，已跳过节点的主素材与独立参考不计入
+	err = store.WithWrite(ctx, func(ctx context.Context) error {
+		_, r, opErr := nodes.RestoreNodesStatements(ctx, projectID, []node.DeletedNodeSnapshot{
+			{Node: node.Node{
+				ID: "n-live-2", ProjectID: projectID, Type: "image", Name: "活2", NameIsAuto: true, TypeLocked: true, CurrentAssetID: liveAsset.ID, NextVersionNumber: 1,
+				Config: &node.NodeConfig{References: []node.ReferenceSlot{{ID: "s-live-indep", Kind: "independent_asset", AssetID: deadAsset.ID, Role: "reference"}}},
+			}},
+			{Node: node.Node{
+				ID: "n-dead-2", ProjectID: projectID, Type: "image", Name: "死3", NameIsAuto: true, TypeLocked: true, CurrentAssetID: deadAsset.ID, NextVersionNumber: 1,
+				Config: &node.NodeConfig{References: []node.ReferenceSlot{{ID: "s-dead-indep-2", Kind: "independent_asset", AssetID: deadAsset.ID, Role: "reference"}}},
+			}},
+		}, nil, node.RestoreNodesOptions{RequirePrimaryAsset: true})
+		result = r
+		return opErr
+	})
+	if err != nil {
+		t.Fatalf("surviving missing secondary restore failed: %v", err)
+	}
+	if len(result.RestoredNodeIDs) != 1 || result.RestoredNodeIDs[0] != "n-live-2" ||
+		result.SkippedNodeCount != 1 || result.SkippedAssetCount != 1 {
+		t.Fatalf("surviving missing secondary result = %+v", result)
 	}
 
 	err = store.WithWrite(ctx, func(ctx context.Context) error {

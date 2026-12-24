@@ -206,7 +206,9 @@ export function formatPasteSkippedNotice(
   const fragments: string[] = [];
   const skippedNodes = positiveCount(result.skipped_node_count);
   if (skippedNodes > 0) fragments.push(messages.undoNoticeSkippedNodes(skippedNodes));
-  const skippedAssets = positiveCount(result.skipped_asset_count);
+  // 后端对每个因主素材缺失而跳过的媒体节点会同时累加 skipped_node_count 与 skipped_asset_count，
+  // 仅超出节点数的差值代表存活副本丢失的独立参考素材槽位数，避免同一缺失节点被重复计报
+  const skippedAssets = Math.max(0, positiveCount(result.skipped_asset_count) - skippedNodes);
   if (skippedAssets > 0) fragments.push(messages.undoNoticeSkippedAssets(skippedAssets));
   const skippedReferences = positiveCount(result.skipped_reference_count);
   if (skippedReferences > 0) {
