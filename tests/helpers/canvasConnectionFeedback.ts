@@ -228,10 +228,12 @@ export function handleElement(nodeID: string, handleType: "source" | "target"): 
 
 function installGeometry(): void {
   const root = document.querySelector<HTMLElement>(".react-flow")!;
+  const renderer = document.querySelector<HTMLElement>(".react-flow__renderer");
   const pane = document.querySelector<HTMLElement>(".react-flow__pane")!;
   // 画布视口向四周留出超过自动平移边距的空间，避免靠近左侧的 magneticPoint 在静态几何桩下持续触发自动平移
   const flowRect: Rect = { left: -100, top: -100, width: 1400, height: 1000 };
   stubRect(root, flowRect);
+  if (renderer) stubRect(renderer, flowRect);
   stubRect(pane, flowRect);
   for (const nodeID of Object.keys(LAYOUT)) {
     const node = document.querySelector<HTMLElement>(
