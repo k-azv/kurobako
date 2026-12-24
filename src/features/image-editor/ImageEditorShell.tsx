@@ -20,6 +20,8 @@ import {
   panViewportBy,
   stageToImage,
   stepZoom,
+  tryCapturePointer,
+  tryReleasePointer,
   zoomViewportAtPoint,
   type ImageEditorPoint,
   type ImageEditorSize,
@@ -90,24 +92,6 @@ interface ActivePan {
 const PAN_SPACE_BLOCKED_SELECTOR =
   "button,input,textarea,select,a[href],[contenteditable='true'],[role='button'],[role='textbox']";
 
-function tryCapturePointer(element: HTMLElement, pointerId: number): void {
-  if (typeof element.setPointerCapture !== "function") return;
-  try {
-    element.setPointerCapture(pointerId);
-  } catch {
-    // 合成事件或已释放的 pointerId 会抛出 NotFoundError，不影响后续同节点拖拽回退
-  }
-}
-
-function tryReleasePointer(element: HTMLElement, pointerId: number): void {
-  if (typeof element.releasePointerCapture !== "function") return;
-  try {
-    element.releasePointerCapture(pointerId);
-  } catch {
-    // 同上，仅在指针仍被捕获时释放
-  }
-}
-
 export function ImageEditorShell({
   open,
   title,
@@ -134,9 +118,9 @@ export function ImageEditorShell({
   });
   const [isFitted, setIsFitted] = useState(true);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
-  const [isPanning, setIsPanning] = useState(false);
+  const [activePan, setActivePan] = useState<ActivePan | null>(null);
+  const isPanning = activePan !== null;
 
-  const activePanRef = useRef<ActivePan | null>(null);
   const onImageLoadedRef = useRef(onImageLoaded);
   onImageLoadedRef.current = onImageLoaded;
 
@@ -256,6 +240,9 @@ export function ImageEditorShell({
     };
 
     measure();
+    // 触发条件：无 ResizeObserver 的精简 DOM 测试环境；
+    // 移除后故障：挂载阶段直接抛出 ReferenceError 导致编辑器无法渲染及完成初始 measure()；
+    // 守卫测试：tests/imageEditorModal.test.tsx
     const observer =
       typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : undefined;
     observer?.observe(stageNode);
@@ -316,8 +303,7 @@ export function ImageEditorShell({
   useEffect(() => {
     if (!open) {
       setIsSpacePressed(false);
-      setIsPanning(false);
-      activePanRef.current = null;
+      setActivePan(null);
       return undefined;
     }
 
@@ -402,7 +388,8 @@ export function ImageEditorShell({
       if (!isMiddleButton && !isSpaceDrag) return;
       event.preventDefault();
       event.stopPropagation();
-      activePanRef.current = {
+      setIsFitted(false);
+      setActivePan({
         pointerId: event.pointerId,
         startClientX: event.clientX,
         startClientY: event.clientY,
@@ -411,34 +398,35 @@ export function ImageEditorShell({
           panX: effectiveViewportRef.current.panX,
           panY: effectiveViewportRef.current.panY,
         },
-      };
-      setIsFitted(false);
-      setIsPanning(true);
+      });
       tryCapturePointer(event.currentTarget, event.pointerId);
     },
     [isSpacePressed, loadState.status],
   );
 
-  const handleStagePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const active = activePanRef.current;
-    if (!active || active.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    setViewportState(
-      panViewportBy(
-        active.startViewport,
-        event.clientX - active.startClientX,
-        event.clientY - active.startClientY,
-      ),
-    );
-  }, []);
+  const handleStagePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!activePan || activePan.pointerId !== event.pointerId) return;
+      event.preventDefault();
+      setViewportState(
+        panViewportBy(
+          activePan.startViewport,
+          event.clientX - activePan.startClientX,
+          event.clientY - activePan.startClientY,
+        ),
+      );
+    },
+    [activePan],
+  );
 
-  const finishPan = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const active = activePanRef.current;
-    if (!active || active.pointerId !== event.pointerId) return;
-    activePanRef.current = null;
-    setIsPanning(false);
-    tryReleasePointer(event.currentTarget, event.pointerId);
-  }, []);
+  const finishPan = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!activePan || activePan.pointerId !== event.pointerId) return;
+      setActivePan(null);
+      tryReleasePointer(event.currentTarget, event.pointerId);
+    },
+    [activePan],
+  );
 
   const stagePointFromClient = useCallback(
     (clientX: number, clientY: number): ImageEditorPoint => {
@@ -583,9 +571,7 @@ export function ImageEditorShell({
 
         <footer className="image-editor-footer">
           <div className="image-editor-toolbar">{renderToolbarControls?.(toolbarContext)}</div>
-          {footerActions ? (
-            <div className="flex flex-none items-center gap-2">{footerActions}</div>
-          ) : null}
+          {footerActions ? <div className="image-editor-actions">{footerActions}</div> : null}
         </footer>
       </DialogContent>
     </Dialog>

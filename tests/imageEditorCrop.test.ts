@@ -5,7 +5,6 @@ import {
   applyCropDrag,
   createInitialCropState,
   exportCroppedImage,
-  resetCropState,
   resolveAspectRatio,
   resolveCropOutputFormat,
   type CropHandle,
@@ -170,7 +169,53 @@ describe("imageCropEngine", () => {
     });
     expect(moved).toEqual({ x: 700, y: 0, width: 300, height: 200 });
 
-    expect(resetCropState(1000, 600)).toEqual(initial);
+    // 自由模式从定比例极小贴边矩形切回后，拖动底边与右边均不得越界且须满足最小边长
+    const minWide = applyCropDrag({
+      startRect: { x: 0, y: 0, width: 400, height: 225 },
+      handle: "se",
+      deltaX: -1000,
+      deltaY: -1000,
+      aspectPreset: "16:9",
+      sourceWidth: 400,
+      sourceHeight: 300,
+    });
+    expect(minWide).toEqual({ x: 0, y: 0, width: 16, height: 9 });
+    const pinnedBottomRight = applyCropDrag({
+      startRect: minWide,
+      handle: "move",
+      deltaX: 999,
+      deltaY: 999,
+      aspectPreset: "16:9",
+      sourceWidth: 400,
+      sourceHeight: 300,
+    });
+    expect(pinnedBottomRight).toEqual({ x: 384, y: 291, width: 16, height: 9 });
+    const freeState = applyAspectPreset(
+      { aspectPreset: "16:9", rect: pinnedBottomRight },
+      "free",
+      400,
+      300,
+    );
+    const draggedBottom = applyCropDrag({
+      startRect: freeState.rect,
+      handle: "s",
+      deltaX: 0,
+      deltaY: 50,
+      aspectPreset: freeState.aspectPreset,
+      sourceWidth: 400,
+      sourceHeight: 300,
+    });
+    expect(draggedBottom).toEqual({ x: 384, y: 284, width: 16, height: 16 });
+    const draggedRight = applyCropDrag({
+      startRect: freeState.rect,
+      handle: "e",
+      deltaX: 50,
+      deltaY: 0,
+      aspectPreset: freeState.aspectPreset,
+      sourceWidth: 400,
+      sourceHeight: 300,
+    });
+    expect(draggedRight).toEqual({ x: 384, y: 284, width: 16, height: 16 });
   });
 
   test("supports all 10 aspect presets and anchors preset switches at the current selection center", () => {
@@ -266,7 +311,7 @@ describe("imageCropEngine", () => {
       expect(overShrunk.y + overShrunk.height).toBeLessThanOrEqual(900);
     }
 
-    // 贴顶选区拖拽右侧边手柄时仍双向钳制不越界
+    // 贴顶选区拖拽边手柄时按对边中点对称限制可用空间，不越界也不偏移锚点
     const topEdge = { x: 0, y: 0, width: 320, height: 180 };
     const expanded = applyCropDrag({
       startRect: topEdge,
@@ -277,10 +322,36 @@ describe("imageCropEngine", () => {
       sourceWidth: 1200,
       sourceHeight: 900,
     });
-    expect(expanded.x).toBe(0);
-    expect(expanded.y).toBe(0);
-    expect(expanded.width).toBe(640);
-    expect(expanded.height).toBe(360);
+    expect(expanded).toEqual({ x: 0, y: 0, width: 320, height: 180 });
+    expect(expanded.y + expanded.height / 2).toBe(90);
+
+    const squareTop = { x: 50, y: 0, width: 100, height: 100 };
+    const squareExpanded = applyCropDrag({
+      startRect: squareTop,
+      handle: "e",
+      deltaX: 100,
+      deltaY: 0,
+      aspectPreset: "1:1",
+      sourceWidth: 400,
+      sourceHeight: 300,
+    });
+    expect(squareExpanded).toEqual({ x: 50, y: 0, width: 100, height: 100 });
+    expect(squareExpanded.x).toBe(50);
+    expect(squareExpanded.y + squareExpanded.height / 2).toBe(50);
+
+    const squareLeft = { x: 0, y: 50, width: 100, height: 100 };
+    const squareExpandedDown = applyCropDrag({
+      startRect: squareLeft,
+      handle: "s",
+      deltaX: 0,
+      deltaY: 100,
+      aspectPreset: "1:1",
+      sourceWidth: 400,
+      sourceHeight: 300,
+    });
+    expect(squareExpandedDown).toEqual({ x: 0, y: 50, width: 100, height: 100 });
+    expect(squareExpandedDown.x + squareExpandedDown.width / 2).toBe(50);
+    expect(squareExpandedDown.y).toBe(50);
   });
 
   test("resolves extreme integer rounding and minimum-size boundaries without deadlock", () => {

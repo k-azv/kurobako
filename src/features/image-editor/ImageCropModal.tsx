@@ -21,7 +21,6 @@ import {
   applyCropDrag,
   createInitialCropState,
   exportCroppedImage,
-  resetCropState,
   type CropHandle,
   type ExportCroppedImageErrorCode,
   type ImageCropRect,
@@ -32,7 +31,7 @@ import {
   type ImageEditorStageContext,
   type ImageEditorToolbarContext,
 } from "./ImageEditorShell";
-import type { ImageEditorPoint } from "./imageEditorViewport";
+import { tryCapturePointer, tryReleasePointer, type ImageEditorPoint } from "./imageEditorViewport";
 
 export interface ImageCropModalProps {
   open: boolean;
@@ -122,24 +121,6 @@ function cropExportErrorMessage(
   }
 }
 
-function tryCapturePointer(element: HTMLElement, pointerId: number): void {
-  if (typeof element.setPointerCapture !== "function") return;
-  try {
-    element.setPointerCapture(pointerId);
-  } catch {
-    // 合成事件或已释放指针可能抛出 NotFoundError，不影响同节点事件流
-  }
-}
-
-function tryReleasePointer(element: HTMLElement, pointerId: number): void {
-  if (typeof element.releasePointerCapture !== "function") return;
-  try {
-    element.releasePointerCapture(pointerId);
-  } catch {
-    // 仅在指针仍被捕获时释放
-  }
-}
-
 export function ImageCropModal({
   open,
   sourceURL,
@@ -158,7 +139,6 @@ export function ImageCropModal({
 
   const dragRef = useRef<ActiveCropDrag | null>(null);
   const stageContextRef = useRef<ImageEditorStageContext | null>(null);
-  const submittingRef = useRef(false);
   const sessionRef = useRef(0);
   const mountedRef = useRef(true);
 
@@ -174,7 +154,6 @@ export function ImageCropModal({
     sessionRef.current += 1;
     dragRef.current = null;
     stageContextRef.current = null;
-    submittingRef.current = false;
     setCropState(null);
     setImageSize(null);
     setSubmitting(false);
@@ -192,28 +171,28 @@ export function ImageCropModal({
 
   const handlePresetSelect = useCallback(
     (preset: ImageCropAspectRatio) => {
-      if (!imageSize || submittingRef.current) return;
+      if (!imageSize || submitting) return;
       setCropState((current) => {
         const base = current ?? createInitialCropState(imageSize.width, imageSize.height);
         return applyAspectPreset(base, preset, imageSize.width, imageSize.height);
       });
       setSubmitError(null);
     },
-    [imageSize],
+    [imageSize, submitting],
   );
 
   const handleReset = useCallback(() => {
-    if (!imageSize || submittingRef.current) return;
+    if (!imageSize || submitting) return;
     dragRef.current = null;
-    setCropState(resetCropState(imageSize.width, imageSize.height));
+    setCropState(createInitialCropState(imageSize.width, imageSize.height));
     setSubmitError(null);
     setResetViewportToken((current) => current + 1);
-  }, [imageSize]);
+  }, [imageSize, submitting]);
 
   const startDrag = useCallback(
     (event: ReactPointerEvent<HTMLElement>, handle: CropHandle) => {
       const ctx = stageContextRef.current;
-      if (!ctx || !cropState || submittingRef.current || ctx.isSpacePanning) return;
+      if (!ctx || !cropState || submitting || ctx.isSpacePanning) return;
       if (event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
@@ -226,7 +205,7 @@ export function ImageCropModal({
       };
       tryCapturePointer(event.currentTarget, event.pointerId);
     },
-    [cropState],
+    [cropState, submitting],
   );
 
   const moveDrag = useCallback(
@@ -262,10 +241,9 @@ export function ImageCropModal({
 
   const handleConfirm = useCallback(async () => {
     const ctx = stageContextRef.current;
-    if (!ctx || !cropState || submittingRef.current) return;
+    if (!ctx || !cropState || submitting) return;
 
     const sessionId = sessionRef.current;
-    submittingRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
 
@@ -302,11 +280,10 @@ export function ImageCropModal({
       setSubmitError(formatApiError(error, "general", messages.imageEditorCropCommitFailed()));
     } finally {
       if (mountedRef.current && sessionRef.current === sessionId) {
-        submittingRef.current = false;
         setSubmitting(false);
       }
     }
-  }, [cropState, messages, onCommit, sourceMimeType, sourceName]);
+  }, [cropState, messages, onCommit, sourceMimeType, sourceName, submitting]);
 
   const renderStageOverlay = (context: ImageEditorStageContext) => {
     stageContextRef.current = context;
@@ -427,7 +404,7 @@ export function ImageCropModal({
       <div
         role="group"
         aria-label={messages.imageEditorAspectRatioGroupAria()}
-        className="flex flex-none items-center gap-1"
+        className="image-crop-presets"
       >
         {IMAGE_CROP_ASPECT_RATIOS.map((preset) => (
           <button
@@ -443,64 +420,71 @@ export function ImageCropModal({
         ))}
       </div>
 
-      {cropState ? (
-        <span
-          data-testid="image-crop-dimensions"
-          aria-label={messages.imageEditorCropDimensionsAria()}
-          className="image-editor-readout"
-        >
-          {`${formatNumber(cropState.rect.width, { useGrouping: false })} × ${formatNumber(cropState.rect.height, { useGrouping: false })}`}
-        </span>
-      ) : null}
+      <div className="image-editor-secondary-controls">
+        {cropState ? (
+          <span
+            data-testid="image-crop-dimensions"
+            aria-label={messages.imageEditorCropDimensionsAria()}
+            className="image-editor-readout"
+          >
+            {`${formatNumber(cropState.rect.width, { useGrouping: false })} × ${formatNumber(cropState.rect.height, { useGrouping: false })}`}
+          </span>
+        ) : null}
 
-      <div className="flex flex-none items-center gap-1">
-        <Button
-          variant="icon"
-          size="xs"
-          aria-label={messages.imageEditorZoomOut()}
-          disabled={!toolbar.canZoomOut}
-          onClick={toolbar.zoomOut}
-        >
-          <ZoomOut size={14} aria-hidden="true" />
-        </Button>
-        <span
-          data-testid="image-editor-zoom"
-          className="image-editor-readout min-w-[40px] text-center"
-        >
-          {formatPercent(toolbar.zoom, { maximumFractionDigits: 0 })}
-        </span>
-        <Button
-          variant="icon"
-          size="xs"
-          aria-label={messages.imageEditorZoomIn()}
-          disabled={!toolbar.canZoomIn}
-          onClick={toolbar.zoomIn}
-        >
-          <ZoomIn size={14} aria-hidden="true" />
-        </Button>
+        <div className="flex flex-none items-center gap-1">
+          <Button
+            variant="icon"
+            size="xs"
+            aria-label={messages.imageEditorZoomOut()}
+            disabled={!toolbar.canZoomOut}
+            onClick={toolbar.zoomOut}
+          >
+            <ZoomOut size={14} aria-hidden="true" />
+          </Button>
+          <span
+            data-testid="image-editor-zoom"
+            className="image-editor-readout min-w-[40px] text-center"
+          >
+            {formatPercent(toolbar.zoom, { maximumFractionDigits: 0 })}
+          </span>
+          <Button
+            variant="icon"
+            size="xs"
+            aria-label={messages.imageEditorZoomIn()}
+            disabled={!toolbar.canZoomIn}
+            onClick={toolbar.zoomIn}
+          >
+            <ZoomIn size={14} aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-label={messages.imageEditorFitToView()}
+            disabled={!toolbar.ready}
+            onClick={toolbar.fitToView}
+          >
+            <Maximize size={13} aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={!toolbar.ready}
+            onClick={toolbar.setActualSize}
+          >
+            {messages.imageEditorActualSize()}
+          </Button>
+        </div>
+
         <Button
           variant="ghost"
           size="xs"
-          aria-label={messages.imageEditorFitToView()}
-          disabled={!toolbar.ready}
-          onClick={toolbar.fitToView}
+          disabled={!toolbar.ready || submitting}
+          onClick={handleReset}
         >
-          <Maximize size={13} aria-hidden="true" />
-        </Button>
-        <Button variant="ghost" size="xs" disabled={!toolbar.ready} onClick={toolbar.setActualSize}>
-          {messages.imageEditorActualSize()}
+          <RotateCcw size={13} aria-hidden="true" />
+          <span>{messages.imageEditorReset()}</span>
         </Button>
       </div>
-
-      <Button
-        variant="ghost"
-        size="xs"
-        disabled={!toolbar.ready || submitting}
-        onClick={handleReset}
-      >
-        <RotateCcw size={13} aria-hidden="true" />
-        <span>{messages.imageEditorReset()}</span>
-      </Button>
     </>
   );
 

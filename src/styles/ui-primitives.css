@@ -1674,11 +1674,12 @@
 .image-editor-footer {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   min-height: 54px;
-  padding: 8px 16px;
+  padding: 10px 16px;
   border-top: 1px solid var(--border-subtle);
   background: var(--surface-panel);
 }
@@ -1686,15 +1687,42 @@
 .image-editor-toolbar {
   display: flex;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 8px 10px;
 }
 
-.image-editor-toolbar::-webkit-scrollbar {
-  display: none;
+.image-crop-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.image-editor-secondary-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.image-editor-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 1080px) {
+  .image-editor-toolbar {
+    display: contents;
+  }
+
+  .image-crop-presets {
+    flex: 1 0 100%;
+  }
 }
 
 .image-editor-readout {

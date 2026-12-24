@@ -159,10 +159,6 @@ export function createInitialCropState(sourceWidth: number, sourceHeight: number
   };
 }
 
-export function resetCropState(sourceWidth: number, sourceHeight: number): ImageCropState {
-  return createInitialCropState(sourceWidth, sourceHeight);
-}
-
 export function applyAspectPreset(
   state: ImageCropState,
   nextPreset: ImageCropAspectRatio,
@@ -212,6 +208,39 @@ interface NormalizedDrag {
   readonly sourceHeight: number;
 }
 
+function dragMinEdge(
+  desired: number,
+  opposite: number,
+  minSpan: number,
+  limit: number,
+): readonly [number, number] {
+  const nextEnd = clampInt(opposite, minSpan, limit);
+  const nextStart = clampInt(Math.round(desired), 0, nextEnd - minSpan);
+  return [nextStart, nextEnd];
+}
+
+function dragMaxEdge(
+  desired: number,
+  opposite: number,
+  minSpan: number,
+  limit: number,
+): readonly [number, number] {
+  const nextStart = clampInt(opposite, 0, limit - minSpan);
+  const nextEnd = clampInt(Math.round(desired), nextStart + minSpan, limit);
+  return [nextStart, nextEnd];
+}
+
+function clampAxisSpan(
+  start: number,
+  end: number,
+  minSpan: number,
+  limit: number,
+): readonly [number, number] {
+  const nextStart = clampInt(start, 0, limit - minSpan);
+  const nextEnd = clampInt(end, nextStart + minSpan, limit);
+  return [nextStart, nextEnd];
+}
+
 function applyFreeDrag(drag: NormalizedDrag, handle: Exclude<CropHandle, "move">): ImageCropRect {
   const { start, deltaX, deltaY, sourceWidth, sourceHeight } = drag;
   const minW = Math.min(MIN_CROP_EDGE, sourceWidth);
@@ -221,17 +250,21 @@ function applyFreeDrag(drag: NormalizedDrag, handle: Exclude<CropHandle, "move">
   let top = start.y;
   let bottom = start.y + start.height;
 
+  // 定比例切回自由模式时某边可能短于 minW/minH 且贴边，先保拖动边在图片内再向内推移对边
   if (handle.includes("w")) {
-    left = clampInt(Math.round(start.x + deltaX), 0, right - minW);
+    [left, right] = dragMinEdge(start.x + deltaX, right, minW, sourceWidth);
+  } else if (handle.includes("e")) {
+    [left, right] = dragMaxEdge(start.x + start.width + deltaX, left, minW, sourceWidth);
+  } else {
+    [left, right] = clampAxisSpan(left, right, minW, sourceWidth);
   }
-  if (handle.includes("e")) {
-    right = clampInt(Math.round(start.x + start.width + deltaX), left + minW, sourceWidth);
-  }
+
   if (handle.includes("n")) {
-    top = clampInt(Math.round(start.y + deltaY), 0, bottom - minH);
-  }
-  if (handle.includes("s")) {
-    bottom = clampInt(Math.round(start.y + start.height + deltaY), top + minH, sourceHeight);
+    [top, bottom] = dragMinEdge(start.y + deltaY, bottom, minH, sourceHeight);
+  } else if (handle.includes("s")) {
+    [top, bottom] = dragMaxEdge(start.y + start.height + deltaY, top, minH, sourceHeight);
+  } else {
+    [top, bottom] = clampAxisSpan(top, bottom, minH, sourceHeight);
   }
 
   return {
@@ -288,15 +321,10 @@ function applyLockedEdgeDrag(
     const anchorX = handle === "e" ? start.x : start.x + start.width;
     const centerY = start.y + start.height / 2;
     const availableWidth = handle === "e" ? sourceWidth - anchorX : anchorX;
+    const maxSymH = Math.max(1, Math.floor(Math.min(centerY, sourceHeight - centerY) * 2));
     const desiredWidth = handle === "e" ? start.width + deltaX : start.width - deltaX;
     const desiredMajor = ratio >= 1 ? desiredWidth : desiredWidth / ratio;
-    const size = resolveLockedSizeFromMajor(
-      desiredMajor,
-      availableWidth,
-      sourceHeight,
-      minSize,
-      ratio,
-    );
+    const size = resolveLockedSizeFromMajor(desiredMajor, availableWidth, maxSymH, minSize, ratio);
     return {
       x: handle === "e" ? anchorX : anchorX - size.width,
       y: clampInt(Math.round(centerY - size.height / 2), 0, sourceHeight - size.height),
@@ -308,15 +336,10 @@ function applyLockedEdgeDrag(
   const anchorY = handle === "s" ? start.y : start.y + start.height;
   const centerX = start.x + start.width / 2;
   const availableHeight = handle === "s" ? sourceHeight - anchorY : anchorY;
+  const maxSymW = Math.max(1, Math.floor(Math.min(centerX, sourceWidth - centerX) * 2));
   const desiredHeight = handle === "s" ? start.height + deltaY : start.height - deltaY;
   const desiredMajor = ratio >= 1 ? desiredHeight * ratio : desiredHeight;
-  const size = resolveLockedSizeFromMajor(
-    desiredMajor,
-    sourceWidth,
-    availableHeight,
-    minSize,
-    ratio,
-  );
+  const size = resolveLockedSizeFromMajor(desiredMajor, maxSymW, availableHeight, minSize, ratio);
   return {
     x: clampInt(Math.round(centerX - size.width / 2), 0, sourceWidth - size.width),
     y: handle === "s" ? anchorY : anchorY - size.height,
