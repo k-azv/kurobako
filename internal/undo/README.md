@@ -47,6 +47,6 @@
 ## 公开入口与验证
 
 - `New(projects, nodes, assets, catalog, changes)`：构造服务并接入只读修订号查询 `CurrentRevision`
-- `Undo`、`Redo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务；`PasteCanvasClipboard` 与 `DuplicateCanvasSelection` 经同一文件的 `Projects` 服务暴露；`CreateDerivedImageNodeFromReader` 经 [internal/app/upload_handler.go](../app/upload_handler.go) 的 `/upload/derived-image-node` 路由调用；`AddPickerNodeReference`、`CommitPromptEdit` 与 `RewireNodeReferences` 经同一文件的 `Nodes` 服务暴露（`PreviewRewireNodeReferences` 直通 `node.Service`）；`WithProjectExecLock` 供启动装配接入 `generation.AttachTextOverwriteCoordinator`
+- `Undo`、`Redo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务；`PasteCanvasClipboard` 与 `DuplicateCanvasSelection` 经同一文件的 `Projects` 服务暴露；`AddPickerNodeReference`、`CommitPromptEdit` 与 `RewireNodeReferences` 经同一文件的 `Nodes` 服务暴露（`PreviewRewireNodeReferences` 直通 `node.Service`）；`CreateDerivedImageNodeFromReader` 经 [internal/app/upload_handler.go](../app/upload_handler.go) 的 `/upload/derived-image-node` 路由调用；`WithProjectExecLock` 供启动装配接入 `generation.AttachTextOverwriteCoordinator`
 - `node.Service` 为配置、版本与类型重放提供 `RestoreNodeConfigFieldsWithTransition`、`RestoreNodeVersionAndConfig`（返回 `BeforeContent`、`ConfigTransition`、`Applied`）与 `RestoreNodeTypeChecked`，三者均返回实际提交快照或写入状态供撤销栈构造下一方向命令
 - 验证：`CGO_ENABLED=0 go test ./internal/undo` 与 `bun run test:go:race`
