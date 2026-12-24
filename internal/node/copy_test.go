@@ -363,3 +363,45 @@ func TestRestoreNodesRequirePrimaryAssetSkipsMissingPerNode(t *testing.T) {
 	}
 	var _ asset.Asset = liveAsset
 }
+
+func TestPrepareCopiedNodesDeduplicatesTrailingCopySuffix(t *testing.T) {
+	t.Parallel()
+	store, _, _, nodes, _ := newTestNodeStore(t)
+	projectID := "copy-suffix-dedup"
+
+	insert := func(name, suffix string) string {
+		t.Helper()
+		prepared := insertCopiedNodes(t, store, nodes, projectID, []node.CopyNodeInput{
+			{SourceNodeID: "src-" + name, Type: "image", Name: name},
+		}, suffix)
+		return prepared.Nodes[0].Node.Name
+	}
+
+	// 中文已带后缀的节点连续复刻应递增编号而非叠套「副本 副本」
+	zhBase := insert("镜头 01", "副本")
+	zhSecond := insert(zhBase, "副本")
+	zhThird := insert(zhSecond, "副本")
+	if zhBase != "镜头 01 副本" || zhSecond != "镜头 01 副本 2" || zhThird != "镜头 01 副本 3" {
+		t.Fatalf("zh cascading names = (%q, %q, %q)", zhBase, zhSecond, zhThird)
+	}
+
+	// 英文已带后缀的节点连续复刻应递增编号而非叠套 "Copy Copy"
+	enBase := insert("Shot 1", "Copy")
+	enSecond := insert(enBase, "Copy")
+	enThird := insert(enSecond, "Copy")
+	if enBase != "Shot 1 Copy" || enSecond != "Shot 1 Copy 2" || enThird != "Shot 1 Copy 3" {
+		t.Fatalf("en cascading names = (%q, %q, %q)", enBase, enSecond, enThird)
+	}
+
+	// 节点本身就是纯后缀名时不剥空主干
+	if got := insert("副本", "副本"); got != "副本 副本" {
+		t.Fatalf("bare zh suffix name = %q, want %q", got, "副本 副本")
+	}
+	if got := insert("Copy", "Copy"); got != "Copy Copy" {
+		t.Fatalf("bare en suffix name = %q, want %q", got, "Copy Copy")
+	}
+	// 非正整数尾号（如 0）不按副本编号剥离
+	if got := insert("镜头 01 副本 0", "副本"); got != "镜头 01 副本 0 副本" {
+		t.Fatalf("zero suffix name = %q, want %q", got, "镜头 01 副本 0 副本")
+	}
+}

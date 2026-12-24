@@ -150,7 +150,7 @@ func (service *Service) PrepareCopiedNodesStatements(
 		}
 		preferred := baseName
 		if suffix != "" {
-			preferred = baseName + " " + suffix
+			preferred = stripCopySuffix(baseName, suffix) + " " + suffix
 		}
 		allocatedName := allocateAutomaticNodeNameFromUsed(usedNames, input.Type, preferred)
 		usedNames[allocatedName] = true
@@ -367,4 +367,39 @@ func (service *Service) PrepareCopiedNodesStatements(
 		}
 	}
 	return result, nil
+}
+
+func stripCopySuffix(baseName, suffix string) string {
+	if suffix == "" {
+		return baseName
+	}
+	tail := " " + suffix
+	if stem, ok := strings.CutSuffix(baseName, tail); ok {
+		if trimmed := strings.TrimSpace(stem); trimmed != "" {
+			return trimmed
+		}
+		return baseName
+	}
+	idx := strings.LastIndexByte(baseName, ' ')
+	if idx <= 0 || !isPositiveASCIIInteger(baseName[idx+1:]) {
+		return baseName
+	}
+	if stem, ok := strings.CutSuffix(baseName[:idx], tail); ok {
+		if trimmed := strings.TrimSpace(stem); trimmed != "" {
+			return trimmed
+		}
+	}
+	return baseName
+}
+
+func isPositiveASCIIInteger(s string) bool {
+	if s == "" || s[0] < '1' || s[0] > '9' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
