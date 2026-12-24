@@ -738,14 +738,72 @@ function oppositePosition(position: Position): Position {
   }
 }
 
-export function clearConnectionHighlight(highlight: {
+export interface ConnectionHighlight {
   card: HTMLElement | null;
   handle: HTMLElement | null;
-}): void {
+}
+
+export function syncConnectionHighlight(
+  highlight: ConnectionHighlight,
+  nextCard: HTMLElement | null,
+  nextHandle: HTMLElement | null,
+): void {
+  if (highlight.card !== nextCard) {
+    highlight.card?.removeAttribute("data-connection-target");
+    nextCard?.setAttribute("data-connection-target", "true");
+    highlight.card = nextCard;
+  }
+  if (highlight.handle !== nextHandle) {
+    highlight.handle?.removeAttribute("data-connection-snap");
+    nextHandle?.setAttribute("data-connection-snap", "true");
+    highlight.handle = nextHandle;
+  }
+}
+
+export function clearConnectionHighlight(highlight: ConnectionHighlight): void {
   highlight.card?.removeAttribute("data-connection-target");
   highlight.handle?.removeAttribute("data-connection-snap");
   highlight.card = null;
   highlight.handle = null;
+}
+
+function isHandleInsideCanvas(
+  domNode: HTMLElement | null | undefined,
+  target: EventTarget | null,
+): boolean {
+  return (
+    target instanceof Element &&
+    Boolean(domNode?.contains(target)) &&
+    target.closest(HANDLE_SELECTOR) !== null
+  );
+}
+
+export function useSuppressNextHandleClick(store: ReturnType<typeof useStoreApi>): () => void {
+  const suppressRef = useRef(false);
+
+  useEffect(() => {
+    const onPointerDown = (): void => {
+      suppressRef.current = false;
+    };
+    const onClick = (event: MouseEvent): void => {
+      if (!suppressRef.current || !isHandleInsideCanvas(store.getState().domNode, event.target)) {
+        return;
+      }
+      suppressRef.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("click", onClick, true);
+    };
+  }, [store]);
+
+  return useCallback(() => {
+    suppressRef.current = true;
+  }, []);
 }
 
 function previewTargetPoint(
@@ -817,18 +875,7 @@ function CanvasConnectionLine({
   const targetPosition = snap ? handlePosition(snap.handle) : oppositePosition(fromPosition);
 
   useEffect(() => {
-    const nextCard = snap?.card ?? null;
-    const nextHandle = snap?.handle ?? null;
-    if (highlight.current.card !== nextCard) {
-      highlight.current.card?.removeAttribute("data-connection-target");
-      nextCard?.setAttribute("data-connection-target", "true");
-      highlight.current.card = nextCard;
-    }
-    if (highlight.current.handle !== nextHandle) {
-      highlight.current.handle?.removeAttribute("data-connection-snap");
-      nextHandle?.setAttribute("data-connection-snap", "true");
-      highlight.current.handle = nextHandle;
-    }
+    syncConnectionHighlight(highlight.current, snap?.card ?? null, snap?.handle ?? null);
   });
 
   if (!targetClient) return null;
@@ -863,7 +910,7 @@ export function ConnectionDragCancelController({
 }: ConnectionDragCancelControllerProps): null {
   const store = useStoreApi();
   const pendingHandleStartRef = useRef(false);
-  const suppressNextHandleClickRef = useRef(false);
+  const suppressNextHandleClick = useSuppressNextHandleClick(store);
 
   const cancelConnectionDrag = useCallback(() => {
     const active = drag.current;
@@ -879,20 +926,14 @@ export function ConnectionDragCancelController({
     // Click-connect start survives a drag cancelled before mouseup; clear it so the
     // release click matches a fresh click and suppress that click for handle targets.
     store.setState({ connectionClickStartHandle: null });
-    suppressNextHandleClickRef.current = true;
+    suppressNextHandleClick();
     // React Flow 12 ends edge auto-pan and removes drag listeners on mouseup.
     // The cancelled flag prevents its onConnect and onConnectEnd from committing.
     domNode?.getRootNode().dispatchEvent(new MouseEvent("mouseup"));
-  }, [drag, endDrag, store]);
+  }, [drag, endDrag, store, suppressNextHandleClick]);
 
   useEffect(() => {
-    const marksHandleStart = (target: EventTarget | null): boolean => {
-      if (!(target instanceof Element)) return false;
-      const domNode = store.getState().domNode;
-      return Boolean(domNode?.contains(target)) && target.closest(".react-flow__handle") !== null;
-    };
     const onPointerDown = (event: PointerEvent) => {
-      suppressNextHandleClickRef.current = false;
       const state = canvasStore.getState();
       const toolModeNow = effectiveCanvasToolMode(state);
       if (toolModeNow !== "select") return;
@@ -906,13 +947,9 @@ export function ConnectionDragCancelController({
       ) {
         return;
       }
-      if (marksHandleStart(event.target)) pendingHandleStartRef.current = true;
-    };
-    const onClick = (event: MouseEvent) => {
-      if (!suppressNextHandleClickRef.current || !marksHandleStart(event.target)) return;
-      suppressNextHandleClickRef.current = false;
-      event.preventDefault();
-      event.stopPropagation();
+      if (isHandleInsideCanvas(store.getState().domNode, event.target)) {
+        pendingHandleStartRef.current = true;
+      }
     };
     const clearPendingHandleStart = () => {
       pendingHandleStartRef.current = false;
@@ -939,7 +976,6 @@ export function ConnectionDragCancelController({
     window.addEventListener("pointercancel", onPointerCancel, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("blur", onBlur);
-    window.addEventListener("click", onClick, true);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointerup", clearPendingHandleStart, true);
@@ -947,7 +983,6 @@ export function ConnectionDragCancelController({
       window.removeEventListener("pointercancel", onPointerCancel, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", onBlur);
-      window.removeEventListener("click", onClick, true);
       // StrictMode 首轮挂载清理没有进行中的拖线；仅真实卸载时终止拖线
       cancelConnectionDrag();
     };

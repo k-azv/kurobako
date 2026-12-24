@@ -18,6 +18,7 @@ import {
   exceedsWireCreateDragThreshold,
   handleClientCenter,
   resolveAggregateDrop,
+  syncConnectionHighlight,
   useEdgeAutoPan,
   type AggregateDrop,
 } from "./CanvasConnection";
@@ -249,18 +250,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
   const snap = drop?.kind === "target" ? drop : null;
 
   useEffect(() => {
-    const nextCard = snap?.card ?? null;
-    const nextHandle = snap?.handle ?? null;
-    if (highlight.current.card !== nextCard) {
-      highlight.current.card?.removeAttribute("data-connection-target");
-      nextCard?.setAttribute("data-connection-target", "true");
-      highlight.current.card = nextCard;
-    }
-    if (highlight.current.handle !== nextHandle) {
-      highlight.current.handle?.removeAttribute("data-connection-snap");
-      nextHandle?.setAttribute("data-connection-snap", "true");
-      highlight.current.handle = nextHandle;
-    }
+    syncConnectionHighlight(highlight.current, snap?.card ?? null, snap?.handle ?? null);
   });
 
   if (props.toolMode !== "select") return null;

@@ -118,6 +118,15 @@ function decideOverlayUndoIsolation(
   return "block_penetration";
 }
 
+function isSpacePanKey(keyEvent: CanvasShortcutKeyEvent): boolean {
+  return (
+    (keyEvent.key === " " || keyEvent.key === "Spacebar") &&
+    !keyEvent.ctrlKey &&
+    !keyEvent.metaKey &&
+    !keyEvent.altKey
+  );
+}
+
 type ActiveResizeShortcutAction = "cancel" | "undo" | "redo" | "activate_space_pan";
 
 interface ActiveResizeShortcutFacts {
@@ -141,13 +150,32 @@ function decideActiveResizeShortcut(
     return isUndoShortcut(keyEvent) ? "undo" : "redo";
   }
   if (
-    (keyEvent.key === " " || keyEvent.key === "Spacebar") &&
-    !keyEvent.ctrlKey &&
-    !keyEvent.metaKey &&
-    !keyEvent.altKey &&
+    isSpacePanKey(keyEvent) &&
     !readFact(facts.hasBlockingOverlay) &&
     !readFact(facts.hasOpenEscapeLayer) &&
     !readFact(facts.isTextEntryTarget)
+  ) {
+    return "activate_space_pan";
+  }
+  return null;
+}
+
+type ActiveRewireShortcutAction = "cancel" | "activate_space_pan";
+
+interface ActiveRewireShortcutFacts {
+  readonly keyEvent: CanvasShortcutKeyEvent;
+  readonly hasBlockingOverlay: FactValue;
+  readonly hasOpenEscapeLayer: FactValue;
+}
+
+function decideActiveRewireShortcut(
+  facts: ActiveRewireShortcutFacts,
+): ActiveRewireShortcutAction | null {
+  if (facts.keyEvent.key === "Escape") return "cancel";
+  if (
+    isSpacePanKey(facts.keyEvent) &&
+    !readFact(facts.hasBlockingOverlay) &&
+    !readFact(facts.hasOpenEscapeLayer)
   ) {
     return "activate_space_pan";
   }
@@ -410,29 +438,19 @@ function handleRewireShortcut(
   event: KeyboardEvent,
   options: UseCanvasWindowShortcutsOptions,
 ): boolean {
-  if (event.key === "Escape") {
-    if (!options.cancelActiveRewire()) return false;
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-    return true;
-  }
-  if (
-    (event.key === " " || event.key === "Spacebar") &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    !hasBlockingOverlay() &&
-    !hasOpenEscapeLayer(event.target) &&
-    !isTextEntryTarget(event.target) &&
-    options.cancelActiveRewire()
-  ) {
-    event.preventDefault();
-    event.stopPropagation();
+  const rewireAction = decideActiveRewireShortcut({
+    keyEvent: event,
+    hasBlockingOverlay: () => hasBlockingOverlay(),
+    hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
+  });
+  if (!rewireAction || !options.cancelActiveRewire()) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  event.stopImmediatePropagation();
+  if (rewireAction === "activate_space_pan") {
     canvasStore.getState().setSpacePanActive(true);
-    return true;
   }
-  return false;
+  return true;
 }
 
 export function useCanvasWindowShortcuts(options: UseCanvasWindowShortcutsOptions): void {

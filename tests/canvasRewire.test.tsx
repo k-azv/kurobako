@@ -1,21 +1,25 @@
 import { act } from "react";
 import { describe, expect, test } from "bun:test";
 import type { CanvasNode, RewireNodeReferencesResult, RewirePreview } from "@/mygo";
+import { registerEntityFlusher } from "@/api/useEntityWriter";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { createDeferred } from "@/lib/asyncQueue";
 import { setLocaleForTest } from "@/lib/i18n";
 import {
+  cardElement,
   chooseVisibility,
+  clickCard,
   dispatchMouse,
   edgeClasses,
   edgeElement,
   flushResizeObservers,
+  handleElement,
   mockReducedMotion,
   prepareCanvasFeedbackTestEnvironment,
   renderedEdgeIDs,
 } from "./helpers/canvasConnectionFeedback";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
-import { dispatchPointer, flushMicrotasks, waitFor } from "./helpers/dom";
+import { dispatchPointer, flushMicrotasks, setInput, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeConfig, makeProject } from "./helpers/factories";
 import { installFakeClock } from "./helpers/fakeTimers";
 import { useZhLocale } from "./helpers/zhLocale";
@@ -80,20 +84,6 @@ function handleCenter(
 ): { clientX: number; clientY: number } {
   const rect = handleRect(nodeID, handleType);
   return { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
-}
-
-function cardElement(nodeID: string): HTMLElement {
-  const element = document.querySelector<HTMLElement>(`[data-canvas-main-card="${nodeID}"]`);
-  if (!element) throw new Error(`missing card ${nodeID}`);
-  return element;
-}
-
-function handleElement(nodeID: string, handleType: "source" | "target"): HTMLElement {
-  const element = document.querySelector<HTMLElement>(
-    `[data-id="${nodeID}"] .react-flow__handle.${handleType}`,
-  );
-  if (!element) throw new Error(`missing ${handleType} handle for ${nodeID}`);
-  return element;
 }
 
 function installCanvasGeometry(): void {
@@ -308,6 +298,17 @@ async function mountRewireWorkspace(
   return { backend, view, state };
 }
 
+async function clickConnect(sourceID: string, targetID: string): Promise<void> {
+  const source = handleElement(sourceID, "source");
+  const target = handleElement(targetID, "target");
+  const start = handleCenter(sourceID, "source");
+  const end = handleCenter(targetID, "target");
+  await dispatchPointer(source, "pointerdown", { button: 0, buttons: 1, pointerId: pointerSeq++, ...start });
+  await dispatchPointer(window, "pointerup", { button: 0, ...start });
+  await dispatchMouse(source, "click", { x: start.clientX, y: start.clientY }, { button: 0 });
+  await dispatchMouse(target, "click", { x: end.clientX, y: end.clientY }, { button: 0 });
+}
+
 async function beginShiftRewire(nodeID: string) {
   const handle = handleElement(nodeID, "source");
   const start = handleCenter(nodeID, "source");
@@ -320,14 +321,6 @@ async function beginShiftRewire(nodeID: string) {
     ...start,
   });
   return { handle, start, pointerId };
-}
-
-async function clickCard(nodeID: string): Promise<void> {
-  await act(async () => {
-    cardElement(nodeID).dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
-    );
-  });
 }
 
 describe("canvas Shift batch rewire integration", () => {
@@ -582,14 +575,7 @@ describe("canvas Shift batch rewire integration", () => {
     await dispatchMouse(escaped.handle, "click", { x: escaped.start.clientX, y: escaped.start.clientY }, { button: 0 });
 
     // 3. 紧接着不按 Shift 的普通点击连线立即可用
-    const idleSource = handleElement("node-idle", "source");
-    const idleTarget = handleElement("node-v", "target");
-    const idleStart = handleCenter("node-idle", "source");
-    const targetStart = handleCenter("node-v", "target");
-    await dispatchPointer(idleSource, "pointerdown", { button: 0, buttons: 1, pointerId: pointerSeq++, ...idleStart });
-    await dispatchPointer(window, "pointerup", { button: 0, ...idleStart });
-    await dispatchMouse(idleSource, "click", { x: idleStart.clientX, y: idleStart.clientY }, { button: 0 });
-    await dispatchMouse(idleTarget, "click", { x: targetStart.clientX, y: targetStart.clientY }, { button: 0 });
+    await clickConnect("node-idle", "node-v");
     await waitFor(
       () => backend.calls.some((call) => call.method === "Nodes.AddNodeReference"),
       "ordinary click-connect works immediately",
@@ -923,5 +909,173 @@ describe("canvas Shift batch rewire integration", () => {
     await flushMicrotasks(4);
     expect(renderedEdgeIDs()).toEqual([]);
     expect(backend.calls.filter((call) => call.method === "Nodes.RewireNodeReferences").length).toBeGreaterThanOrEqual(4);
+  });
+
+  test("Space cancels active rewire and activates temporary hand even while search input retains focus", async () => {
+    const { backend, view } = await mountRewireWorkspace();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => Boolean(view.queryTestID("canvas-search-input")), "search bar open");
+    const searchInput = view.byTestID<HTMLInputElement>("canvas-search-input");
+    await act(async () => {
+      searchInput.focus();
+    });
+    await setInput(searchInput, "镜头");
+    expect(document.activeElement).toBe(searchInput);
+    expect(searchInput.value).toBe("镜头");
+
+    const drag = await beginShiftRewire("node-a");
+    const bCenter = cardCenter("node-b");
+    await dispatchPointer(window, "pointermove", { buttons: 1, shiftKey: true, pointerId: drag.pointerId, ...bCenter });
+    await waitFor(() => Boolean(view.queryTestID("canvas-rewire-wire")), "rewire active");
+    expect(document.activeElement).toBe(searchInput);
+
+    const spaceEvent = new KeyboardEvent("keydown", { key: " ", shiftKey: true, bubbles: true, cancelable: true });
+    await act(async () => {
+      searchInput.dispatchEvent(spaceEvent);
+    });
+    expect(spaceEvent.defaultPrevented).toBe(true);
+    await waitFor(() => !view.queryTestID("canvas-rewire-wire"), "rewire cancelled by Space");
+    expect(searchInput.value).toBe("镜头");
+    expect(canvasStore.getState().spacePanActive).toBe(true);
+
+    await dispatchPointer(window, "pointerup", { button: 0, shiftKey: true, pointerId: drag.pointerId, ...bCenter });
+    await flushMicrotasks(4);
+    expect(backend.calls.some((call) => call.method === "Nodes.RewireNodeReferences")).toBe(false);
+
+    await act(async () => {
+      searchInput.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true }));
+    });
+    expect(canvasStore.getState().spacePanActive).toBe(false);
+  });
+
+  test("blocking overlay cancels active rewire immediately, clears dimmed edges, releases dragToken, and blocks new rewire starts", async () => {
+    const { backend, view } = await mountRewireWorkspace();
+    await chooseVisibility(view, "hidden");
+    await waitFor(() => renderedEdgeIDs().length === 0, "edges hidden");
+
+    const drag = await beginShiftRewire("node-a");
+    const bCenter = cardCenter("node-b");
+    await dispatchPointer(window, "pointermove", { buttons: 1, pointerId: drag.pointerId, ...bCenter });
+    await waitFor(() => Boolean(view.queryTestID("canvas-rewire-wire")), "rewire preview visible");
+    await waitFor(() => Boolean(edgeElement("node-a->node-t1")), "hidden edge revealed");
+    expect(edgeClasses("node-a->node-t1")).toContain("is-rewire-source-dimmed");
+
+    const dialog = document.createElement("div");
+    dialog.className = "ui-dialog";
+    dialog.getClientRects = () =>
+      [asDOMRect({ left: 100, top: 100, width: 420, height: 320 })] as unknown as DOMRectList;
+    try {
+      await act(async () => {
+        document.body.appendChild(dialog);
+      });
+      await waitFor(() => !view.queryTestID("canvas-rewire-wire"), "overlay cancels rewire");
+      await waitFor(() => renderedEdgeIDs().length === 0, "dragToken released in hidden mode");
+      expect(document.querySelectorAll(".is-rewire-source-dimmed")).toHaveLength(0);
+
+      await dispatchPointer(window, "pointerup", { button: 0, pointerId: drag.pointerId, ...bCenter });
+      await flushMicrotasks(4);
+      expect(backend.calls.some((call) => call.method === "Nodes.RewireNodeReferences")).toBe(false);
+
+      await beginShiftRewire("node-a");
+      await flushMicrotasks(2);
+      expect(view.queryTestID("canvas-rewire-wire")).toBeNull();
+    } finally {
+      dialog.remove();
+    }
+  });
+
+  test("flushes uncommitted config of an outgoing edge added while rewire submission waits in queue", async () => {
+    const addEdgeGate = createDeferred<void>();
+    const order: string[] = [];
+    let initialized = false;
+    const { backend, view } = await mountRewireWorkspace(async (method, args, state) => {
+      if (method === "Projects.GetCanvas" && !initialized) {
+        initialized = true;
+        const initialNodes = state.getNodes().map((entry) =>
+          entry.node.id === "node-t2"
+            ? {
+                ...entry,
+                node: {
+                  ...entry.node,
+                  node_references: (entry.node.node_references ?? []).filter(
+                    (ref) => ref.source_node_id !== "node-a",
+                  ),
+                },
+              }
+            : entry,
+        );
+        state.setNodes(initialNodes);
+        return { value: { project, nodes: structuredClone(initialNodes) } };
+      }
+      if (method === "Nodes.AddNodeReference") {
+        const [sourceID, targetID] = args as [string, string];
+        await addEdgeGate.promise;
+        state.setNodes(
+          state.getNodes().map((entry) =>
+            entry.node.id === targetID
+              ? {
+                  ...entry,
+                  node: {
+                    ...entry.node,
+                    node_references: [
+                      ...(entry.node.node_references ?? []),
+                      { source_node_id: sourceID, source_type: "image", current_asset_id: "" },
+                    ],
+                  },
+                }
+              : entry,
+          ),
+        );
+        return { value: null };
+      }
+      if (method === "Nodes.RewireNodeReferences") {
+        order.push("RewireNodeReferences");
+        return undefined;
+      }
+      return undefined;
+    });
+
+    await waitFor(
+      () => !canvasStore.getState().edges.some((edge) => edge.id === "node-a->node-t2"),
+      "node-a->node-t2 initially absent",
+    );
+
+    // 经普通点击连线占用画布串行队列，制造排队期间新增出边 A -> node-t2
+    await clickConnect("node-a", "node-t2");
+    await waitFor(
+      () => backend.calls.some((call) => call.method === "Nodes.AddNodeReference"),
+      "AddNodeReference occupying canvas queue",
+    );
+
+    const unregister = registerEntityFlusher(
+      () => "node-t2",
+      async () => {
+        order.push("flush:node-t2");
+      },
+    );
+    try {
+      const drag = await beginShiftRewire("node-a");
+      const idleCenter = cardCenter("node-idle");
+      await dispatchPointer(window, "pointermove", { buttons: 1, pointerId: drag.pointerId, ...idleCenter });
+      await dispatchPointer(window, "pointerup", { button: 0, pointerId: drag.pointerId, ...idleCenter });
+      await flushMicrotasks(4);
+      expect(backend.calls.some((call) => call.method === "Nodes.RewireNodeReferences")).toBe(false);
+      expect(order).toEqual([]);
+      expect(canvasStore.getState().edges.some((edge) => edge.id === "node-a->node-t2")).toBe(false);
+
+      await act(async () => {
+        addEdgeGate.resolve(undefined);
+      });
+      await waitFor(
+        () => backend.calls.some((call) => call.method === "Nodes.RewireNodeReferences"),
+        "queued rewire executed after edge added",
+      );
+      expect(order).toEqual(["flush:node-t2", "RewireNodeReferences"]);
+      expect(view.queryTestID("canvas-error")).toBeNull();
+    } finally {
+      unregister();
+    }
   });
 });

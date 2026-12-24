@@ -24,6 +24,7 @@ import type {
 } from "@/components/shared/workspaceContracts";
 import { Link } from "@/components/ui/icons";
 import { activeMessages } from "@/lib/i18n";
+import { hasBlockingOverlay } from "@/lib/uiTargets";
 import { errorMessage } from "./canvasAssetActions";
 import {
   clearConnectionHighlight,
@@ -33,7 +34,9 @@ import {
   isShiftRewireHandleStart,
   outgoingTargetIDs,
   resolveRewireDrop,
+  syncConnectionHighlight,
   useEdgeAutoPan,
+  useSuppressNextHandleClick,
   type RewireCandidateStatus,
   type RewireDrop,
 } from "./CanvasConnection";
@@ -178,6 +181,7 @@ function targetAnchorOffset(
       };
     }
   }
+  // 目标节点处于视口外未测量、隐藏态或无头 DOM 返回 0×0 rect 时回退几何估算；移除后扇形预览曲线会消失或误拉向画布左上角 (0, 0)，守卫测试见 tests/canvasRewire.test.tsx
   const node = nodes.find((entry) => entry.id === targetID);
   const bounds = node ? resolveCanvasNodeBounds(targetID, null, node) : null;
   if (!bounds) return null;
@@ -221,7 +225,7 @@ export function RewireWire(props: RewireWireProps): ReactElement | null {
   const dragRef = useRef<RewireDragRefState | null>(null);
   const dragTokenRef = useRef<number | null>(null);
   const previewSeqRef = useRef(0);
-  const suppressNextHandleClickRef = useRef(false);
+  const suppressNextHandleClick = useSuppressNextHandleClick(store);
   const lastDimmedKeyRef = useRef("");
   const detachListenersRef = useRef<(() => void) | null>(null);
   const highlightRef = useRef<{ card: HTMLElement | null; handle: HTMLElement | null }>({
@@ -268,31 +272,22 @@ export function RewireWire(props: RewireWireProps): ReactElement | null {
   useEdgeAutoPan(dragging, () => dragRef.current?.pointer ?? null);
 
   useEffect(() => {
-    const onWindowPointerDown = (): void => {
-      suppressNextHandleClickRef.current = false;
-    };
-    const onWindowClick = (event: MouseEvent): void => {
-      if (!suppressNextHandleClickRef.current) return;
-      const target = event.target;
-      const root = store.getState().domNode;
-      if (
-        !(target instanceof Element) ||
-        !root?.contains(target) ||
-        !target.closest(".react-flow__handle")
-      ) {
-        return;
-      }
-      suppressNextHandleClickRef.current = false;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    window.addEventListener("pointerdown", onWindowPointerDown, true);
-    window.addEventListener("click", onWindowClick, true);
-    return () => {
-      window.removeEventListener("pointerdown", onWindowPointerDown, true);
-      window.removeEventListener("click", onWindowClick, true);
-    };
-  }, [store]);
+    if (!dragging) return;
+    if (hasBlockingOverlay()) {
+      cleanupLocal(true);
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (hasBlockingOverlay()) cleanupLocal(true);
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "style", "class", "data-open"],
+    });
+    return () => observer.disconnect();
+  }, [cleanupLocal, dragging]);
 
   useEffect(() => {
     if (!domNode) return;
@@ -301,6 +296,10 @@ export function RewireWire(props: RewireWireProps): ReactElement | null {
         dragRef.current !== null && event.pointerId === dragRef.current.pointerID;
       const onMove = (event: PointerEvent): void => {
         if (!matches(event)) return;
+        if (hasBlockingOverlay()) {
+          cleanupLocal(true);
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         const active = dragRef.current!;
@@ -315,6 +314,10 @@ export function RewireWire(props: RewireWireProps): ReactElement | null {
       };
       const onUp = (event: PointerEvent): void => {
         if (!matches(event)) return;
+        if (hasBlockingOverlay()) {
+          cleanupLocal(true);
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         const active = dragRef.current!;
@@ -370,7 +373,7 @@ export function RewireWire(props: RewireWireProps): ReactElement | null {
     };
 
     const onPointerDown = (event: PointerEvent): void => {
-      if (dragRef.current || latest.current.blocked) return;
+      if (dragRef.current || latest.current.blocked || hasBlockingOverlay()) return;
       const state = canvasStore.getState();
       const toolModeNow = effectiveCanvasToolMode(state);
       if (
@@ -393,8 +396,8 @@ export function RewireWire(props: RewireWireProps): ReactElement | null {
 
       event.preventDefault();
       event.stopPropagation();
-      // 本次指针专属合成 click 抑制：直至下一次 pointerdown 或消费掉紧随的 handle click
-      suppressNextHandleClickRef.current = true;
+      // 浏览器在 pointerup 后仍会派发合成 click；移除后轻点或 Escape 取消再于原输出口松手会触发 React Flow connectOnClick 误入点击连线，守卫测试见 tests/canvasRewire.test.tsx
+      suppressNextHandleClick();
       store.setState({ connectionClickStartHandle: null });
       domNode.setPointerCapture?.(event.pointerId);
 
@@ -440,7 +443,7 @@ export function RewireWire(props: RewireWireProps): ReactElement | null {
 
     domNode.addEventListener("pointerdown", onPointerDown, true);
     return () => domNode.removeEventListener("pointerdown", onPointerDown, true);
-  }, [beginDrag, cleanupLocal, domNode, store]);
+  }, [beginDrag, cleanupLocal, domNode, store, suppressNextHandleClick]);
 
   useEffect(() => {
     if (!dragging) return;
@@ -493,18 +496,7 @@ export function RewireWire(props: RewireWireProps): ReactElement | null {
     : null;
 
   useEffect(() => {
-    const nextCard = snap?.card ?? null;
-    const nextHandle = snap?.handle ?? null;
-    if (highlightRef.current.card !== nextCard) {
-      highlightRef.current.card?.removeAttribute("data-connection-target");
-      nextCard?.setAttribute("data-connection-target", "true");
-      highlightRef.current.card = nextCard;
-    }
-    if (highlightRef.current.handle !== nextHandle) {
-      highlightRef.current.handle?.removeAttribute("data-connection-snap");
-      nextHandle?.setAttribute("data-connection-snap", "true");
-      highlightRef.current.handle = nextHandle;
-    }
+    syncConnectionHighlight(highlightRef.current, snap?.card ?? null, snap?.handle ?? null);
     setDimmed(dimmedEdgeIDs);
   });
 
