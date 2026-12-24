@@ -43,6 +43,7 @@ export const queryKeys = {
   assets: {
     all: ["assets"] as const,
     metadata: (assetID: string) => ["assets", "metadata", assetID] as const,
+    derivation: (assetID: string) => ["assets", "derivation", assetID] as const,
     previews: (assetIDs: readonly string[]) => ["assets", "previews", ...assetIDs] as const,
   },
   providers: {
@@ -156,6 +157,7 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
       if (change.id) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.assets.metadata(change.id) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.assets.derivation(change.id) });
         void queryClient.invalidateQueries({
           queryKey: ["assets", "previews"],
           predicate: (query) =>

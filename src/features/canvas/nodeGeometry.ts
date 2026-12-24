@@ -23,7 +23,7 @@ export interface NodeDisplaySizeInput {
   kind: NodeKind;
   width?: number | null;
   height?: number | null;
-  media?: MediaPreview | null;
+  media?: Pick<MediaPreview, "width" | "height"> | null;
   measuredHeight?: number | null;
 }
 
@@ -64,7 +64,7 @@ function minNodeWidthForKind(kind: NodeKind): number {
   return kind === "audio" ? MIN_AUDIO_NODE_WIDTH : MIN_MEDIA_NODE_WIDTH;
 }
 
-function mediaAspectRatio(media?: MediaPreview | null): number {
+function mediaAspectRatio(media?: Pick<MediaPreview, "width" | "height"> | null): number {
   if (
     media &&
     Number.isFinite(media.width) &&

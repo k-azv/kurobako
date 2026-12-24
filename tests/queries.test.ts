@@ -170,4 +170,33 @@ describe("createAppQueryClient & fetchWithTopicFreshness", () => {
       client.clear();
     }
   });
+
+  test("invalidates both asset metadata and derivation queries on asset resource changes", () => {
+    const client = createAppQueryClient();
+    let dispatchChange!: (change: ResourceChange) => void;
+    const hub = createResourceEventHub((listener) => {
+      dispatchChange = (change) => listener(change);
+      return () => {};
+    });
+    const unsub = bridgeResourceChangesToQueries(client, hub.subscribe);
+    const invalidated: string[] = [];
+    const orig = client.invalidateQueries.bind(client);
+    client.invalidateQueries = ((filters: { queryKey?: readonly unknown[] }) => {
+      if (filters.queryKey) invalidated.push(JSON.stringify(filters.queryKey));
+      return orig(filters);
+    }) as typeof client.invalidateQueries;
+
+    try {
+      dispatchChange({ resource: "asset", id: "asset-crop-1", kind: "updated", revision: 1 });
+      expect(invalidated).toContain(JSON.stringify(queryKeys.assets.metadata("asset-crop-1")));
+      expect(invalidated).toContain(JSON.stringify(queryKeys.assets.derivation("asset-crop-1")));
+
+      invalidated.length = 0;
+      dispatchChange({ resource: "asset", id: "", kind: "updated", revision: 2 });
+      expect(invalidated).toContain(JSON.stringify(queryKeys.assets.all));
+    } finally {
+      unsub();
+      client.clear();
+    }
+  });
 });
