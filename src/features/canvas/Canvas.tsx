@@ -637,7 +637,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const {
     centerAndSelectNode,
+    centerAndSelectGroup,
     handoffFocusToNodeCard,
+    handoffFocusToGroup,
     focusNode,
     focusGroup,
     scheduleOnboardingFocus,
@@ -719,7 +721,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     flow,
     nodes,
     centerAndSelectNode,
+    centerAndSelectGroup,
     handoffFocusToNodeCard,
+    handoffFocusToGroup,
   });
 
   useCanvasWindowShortcuts({

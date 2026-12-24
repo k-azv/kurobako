@@ -4282,9 +4282,9 @@
   "@canvasFitView": {
     "description": "Accessible label, tooltip, and menu item to fit all nodes into the canvas viewport."
   },
-  "canvasSearchTriggerAriaLabel": "Search nodes (Ctrl+F)",
+  "canvasSearchTriggerAriaLabel": "Search nodes and groups (Ctrl+F)",
   "@canvasSearchTriggerAriaLabel": {
-    "description": "Accessible label for the canvas bottom bar button that opens node search with its shortcut."
+    "description": "Accessible label for the canvas bottom bar button that opens node and group search with its shortcut."
   },
   "canvasSearchTriggerTitle": "Search (Ctrl+F)",
   "@canvasSearchTriggerTitle": {
@@ -4324,17 +4324,17 @@
   "@canvasMinimapAriaLabel": {
     "description": "Accessible label for the floating canvas minimap navigation region."
   },
-  "canvasSearchBarAriaLabel": "Search canvas nodes",
+  "canvasSearchBarAriaLabel": "Search canvas nodes and groups",
   "@canvasSearchBarAriaLabel": {
-    "description": "Accessible label for the floating canvas node search bar landmark."
+    "description": "Accessible label for the floating canvas node and group search bar landmark."
   },
-  "canvasSearchInputAriaLabel": "Search node names",
+  "canvasSearchInputAriaLabel": "Search node and group names",
   "@canvasSearchInputAriaLabel": {
-    "description": "Accessible label for the canvas node search text input."
+    "description": "Accessible label for the canvas node and group search text input."
   },
-  "canvasSearchInputPlaceholder": "Search node names",
+  "canvasSearchInputPlaceholder": "Search nodes or groups",
   "@canvasSearchInputPlaceholder": {
-    "description": "Placeholder shown in the empty canvas node search input."
+    "description": "Placeholder shown in the empty canvas node and group search input."
   },
   "canvasSearchCloseAriaLabel": "Close search",
   "@canvasSearchCloseAriaLabel": {
@@ -4356,13 +4356,13 @@
   "@canvasSearchNextTitle": {
     "description": "Tooltip title for the canvas node search next match button with its shortcut."
   },
-  "canvasSearchStatusNoMatches": "No matching nodes",
+  "canvasSearchStatusNoMatches": "No matching nodes or groups",
   "@canvasSearchStatusNoMatches": {
-    "description": "Screen reader status announced when the canvas node search query has no matches."
+    "description": "Screen reader status announced when the canvas search query has no matching nodes or groups."
   },
-  "canvasSearchStatusMatches": "{current} of {total} matching nodes",
+  "canvasSearchStatusMatches": "{current} of {total} matches",
   "@canvasSearchStatusMatches": {
-    "description": "Screen reader status announced for the active canvas node search match and total count.",
+    "description": "Screen reader status announced for the active canvas search match and total count across nodes and groups.",
     "placeholders": {
       "current": {
         "type": "int",

@@ -53,7 +53,7 @@ export interface NodeNameControlProps {
   highlightActive?: boolean;
 }
 
-function renderHighlightedName(
+export function renderHighlightedName(
   name: string,
   ranges: readonly NodeNameHighlightRange[],
   active: boolean,

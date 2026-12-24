@@ -179,6 +179,10 @@ function CanvasMinimapContent(): ReactElement {
 
   const nodes = useCanvasStore((state) => state.nodes);
   const records = useCanvasStore((state) => state.records);
+  const groups = useCanvasStore((state) => state.groups);
+  const activeLayoutOverlays = useCanvasStore((state) => state.activeLayoutOverlays);
+  const activeGroupZOverrides = useCanvasStore((state) => state.activeGroupZOverrides);
+  const selectedGroupID = useCanvasStore((state) => state.selectedGroupID);
 
   const searchContext = useContext(CanvasSearchContext);
   const searchActive = useZustandStore(
@@ -186,7 +190,8 @@ function CanvasMinimapContent(): ReactElement {
     (state) => state.open && state.normalizedQuery.length > 0,
   );
   const rangesByNodeID = useZustandStore(searchContext.store, (state) => state.rangesByNodeID);
-  const activeNodeID = useZustandStore(searchContext.store, (state) => state.activeNodeID);
+  const rangesByGroupID = useZustandStore(searchContext.store, (state) => state.rangesByGroupID);
+  const activeTarget = useZustandStore(searchContext.store, (state) => state.activeTarget);
 
   const cancelSettle = useCallback(() => {
     if (settleFrameRef.current === null) return;
@@ -200,6 +205,10 @@ function CanvasMinimapContent(): ReactElement {
     return computeMinimapDynamicFrame({
       nodes: canvasState.nodes,
       records: canvasState.records as readonly CanvasNode[],
+      groups: canvasState.groups,
+      overlays: canvasState.activeLayoutOverlays,
+      groupZOverrides: canvasState.activeGroupZOverrides,
+      selectedGroupID: canvasState.selectedGroupID,
       flow: { getNode, getInternalNode },
       transform: rfState.transform,
       containerWidth: rfState.width,
@@ -333,6 +342,10 @@ function CanvasMinimapContent(): ReactElement {
     return projectCanvasMinimap({
       nodes,
       records: records as readonly CanvasNode[],
+      groups,
+      overlays: activeLayoutOverlays,
+      groupZOverrides: activeGroupZOverrides,
+      selectedGroupID,
       flow: { getNode, getInternalNode },
       transform,
       containerWidth,
@@ -342,14 +355,18 @@ function CanvasMinimapContent(): ReactElement {
       frozenFrame: overrideFrame,
     });
   }, [
+    activeGroupZOverrides,
+    activeLayoutOverlays,
     containerHeight,
     containerWidth,
     getInternalNode,
     getNode,
+    groups,
     internalNodes,
     nodes,
     overrideFrame,
     records,
+    selectedGroupID,
     size.height,
     size.width,
     transform,
@@ -487,10 +504,35 @@ function CanvasMinimapContent(): ReactElement {
         data-testid="canvas-minimap-svg"
         aria-hidden="true"
       >
+        {projection?.groups.map((item) => {
+          let searchMatch: "current" | "match" | undefined;
+          if (searchActive && rangesByGroupID.has(item.id)) {
+            searchMatch =
+              activeTarget?.kind === "group" && activeTarget.id === item.id ? "current" : "match";
+          }
+          return (
+            <rect
+              key={`group-${item.id}`}
+              className={
+                item.selected ? "canvas-minimap-group is-selected" : "canvas-minimap-group"
+              }
+              x={item.x}
+              y={item.y}
+              width={item.width}
+              height={item.height}
+              rx={2}
+              data-minimap-group-id={item.id}
+              data-group-color={item.color}
+              data-selected={item.selected ? "true" : undefined}
+              data-search-match={searchMatch}
+            />
+          );
+        })}
         {projection?.nodes.map((item) => {
           let searchMatch: "current" | "match" | undefined;
           if (searchActive && rangesByNodeID.has(item.id)) {
-            searchMatch = activeNodeID === item.id ? "current" : "match";
+            searchMatch =
+              activeTarget?.kind === "node" && activeTarget.id === item.id ? "current" : "match";
           }
           return (
             <rect

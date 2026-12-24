@@ -12918,18 +12918,18 @@ func (msgs Messages) CanvasFitView() string {
 	return Catalog.Format(msgs.locale, "canvasFitView", nil)
 }
 
-// CanvasSearchTriggerAriaLabel says "Search nodes (Ctrl+F)"
+// CanvasSearchTriggerAriaLabel says "Search nodes and groups (Ctrl+F)"
 // in the language the app shows.
 //
-// Accessible label for the canvas bottom bar button that opens node search
-// with its shortcut.
+// Accessible label for the canvas bottom bar button that opens node and
+// group search with its shortcut.
 func CanvasSearchTriggerAriaLabel() string { return In(i18n.Locale()).CanvasSearchTriggerAriaLabel() }
 
-// CanvasSearchTriggerAriaLabel says "Search nodes (Ctrl+F)"
+// CanvasSearchTriggerAriaLabel says "Search nodes and groups (Ctrl+F)"
 // in the language of msgs.
 //
-// Accessible label for the canvas bottom bar button that opens node search
-// with its shortcut.
+// Accessible label for the canvas bottom bar button that opens node and
+// group search with its shortcut.
 func (msgs Messages) CanvasSearchTriggerAriaLabel() string {
 	return Catalog.Format(msgs.locale, "canvasSearchTriggerAriaLabel", nil)
 }
@@ -13064,44 +13064,46 @@ func (msgs Messages) CanvasMinimapAriaLabel() string {
 	return Catalog.Format(msgs.locale, "canvasMinimapAriaLabel", nil)
 }
 
-// CanvasSearchBarAriaLabel says "Search canvas nodes"
+// CanvasSearchBarAriaLabel says "Search canvas nodes and groups"
 // in the language the app shows.
 //
-// Accessible label for the floating canvas node search bar landmark.
+// Accessible label for the floating canvas node and group search bar
+// landmark.
 func CanvasSearchBarAriaLabel() string { return In(i18n.Locale()).CanvasSearchBarAriaLabel() }
 
-// CanvasSearchBarAriaLabel says "Search canvas nodes"
+// CanvasSearchBarAriaLabel says "Search canvas nodes and groups"
 // in the language of msgs.
 //
-// Accessible label for the floating canvas node search bar landmark.
+// Accessible label for the floating canvas node and group search bar
+// landmark.
 func (msgs Messages) CanvasSearchBarAriaLabel() string {
 	return Catalog.Format(msgs.locale, "canvasSearchBarAriaLabel", nil)
 }
 
-// CanvasSearchInputAriaLabel says "Search node names"
+// CanvasSearchInputAriaLabel says "Search node and group names"
 // in the language the app shows.
 //
-// Accessible label for the canvas node search text input.
+// Accessible label for the canvas node and group search text input.
 func CanvasSearchInputAriaLabel() string { return In(i18n.Locale()).CanvasSearchInputAriaLabel() }
 
-// CanvasSearchInputAriaLabel says "Search node names"
+// CanvasSearchInputAriaLabel says "Search node and group names"
 // in the language of msgs.
 //
-// Accessible label for the canvas node search text input.
+// Accessible label for the canvas node and group search text input.
 func (msgs Messages) CanvasSearchInputAriaLabel() string {
 	return Catalog.Format(msgs.locale, "canvasSearchInputAriaLabel", nil)
 }
 
-// CanvasSearchInputPlaceholder says "Search node names"
+// CanvasSearchInputPlaceholder says "Search nodes or groups"
 // in the language the app shows.
 //
-// Placeholder shown in the empty canvas node search input.
+// Placeholder shown in the empty canvas node and group search input.
 func CanvasSearchInputPlaceholder() string { return In(i18n.Locale()).CanvasSearchInputPlaceholder() }
 
-// CanvasSearchInputPlaceholder says "Search node names"
+// CanvasSearchInputPlaceholder says "Search nodes or groups"
 // in the language of msgs.
 //
-// Placeholder shown in the empty canvas node search input.
+// Placeholder shown in the empty canvas node and group search input.
 func (msgs Messages) CanvasSearchInputPlaceholder() string {
 	return Catalog.Format(msgs.locale, "canvasSearchInputPlaceholder", nil)
 }
@@ -13184,36 +13186,36 @@ func (msgs Messages) CanvasSearchNextTitle() string {
 	return Catalog.Format(msgs.locale, "canvasSearchNextTitle", nil)
 }
 
-// CanvasSearchStatusNoMatches says "No matching nodes"
+// CanvasSearchStatusNoMatches says "No matching nodes or groups"
 // in the language the app shows.
 //
-// Screen reader status announced when the canvas node search query has no
-// matches.
+// Screen reader status announced when the canvas search query has no
+// matching nodes or groups.
 func CanvasSearchStatusNoMatches() string { return In(i18n.Locale()).CanvasSearchStatusNoMatches() }
 
-// CanvasSearchStatusNoMatches says "No matching nodes"
+// CanvasSearchStatusNoMatches says "No matching nodes or groups"
 // in the language of msgs.
 //
-// Screen reader status announced when the canvas node search query has no
-// matches.
+// Screen reader status announced when the canvas search query has no
+// matching nodes or groups.
 func (msgs Messages) CanvasSearchStatusNoMatches() string {
 	return Catalog.Format(msgs.locale, "canvasSearchStatusNoMatches", nil)
 }
 
-// CanvasSearchStatusMatches says "{current} of {total} matching nodes"
+// CanvasSearchStatusMatches says "{current} of {total} matches"
 // in the language the app shows.
 //
-// Screen reader status announced for the active canvas node search match
-// and total count.
+// Screen reader status announced for the active canvas search match and
+// total count across nodes and groups.
 func CanvasSearchStatusMatches(current int, total int) string {
 	return In(i18n.Locale()).CanvasSearchStatusMatches(current, total)
 }
 
-// CanvasSearchStatusMatches says "{current} of {total} matching nodes"
+// CanvasSearchStatusMatches says "{current} of {total} matches"
 // in the language of msgs.
 //
-// Screen reader status announced for the active canvas node search match
-// and total count.
+// Screen reader status announced for the active canvas search match and
+// total count across nodes and groups.
 func (msgs Messages) CanvasSearchStatusMatches(current int, total int) string {
 	return Catalog.Format(msgs.locale, "canvasSearchStatusMatches", map[string]any{"current": current, "total": total})
 }

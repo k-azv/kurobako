@@ -1,5 +1,5 @@
 import { act } from "react";
-import type { CanvasNode, Node, NodeVersion, Position, UndoResult } from "@/mygo";
+import type { CanvasGroup, CanvasNode, Node, NodeVersion, Position, UndoResult } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./coordinators";
 import { pressKey, setInput, waitFor, type RenderedView } from "./dom";
 import { makeCanvasNode, makeNode, makeProject } from "./factories";
@@ -37,19 +37,25 @@ export function baseNodes(): CanvasNode[] {
 
 interface MountOptions {
   nodes?: CanvasNode[];
+  groups?: CanvasGroup[];
   versions?: NodeVersion[];
   undoResult?: () => UndoResult | undefined;
 }
 
 export async function mountSearchWorkspace(options: MountOptions = {}) {
   let canvasNodes = options.nodes ?? baseNodes();
+  let canvasGroups = options.groups ?? [];
   const versions = options.versions ?? [];
   const backend = createWorkspaceBackend({
     project,
     nodes: canvasNodes,
     handle: async (method, args) => {
       if (method === "Projects.GetCanvas") {
-        return { project: structuredClone(project), nodes: structuredClone(canvasNodes) };
+        return {
+          project: structuredClone(project),
+          nodes: structuredClone(canvasNodes),
+          groups: structuredClone(canvasGroups),
+        };
       }
       if (method === "Nodes.GetNode") {
         const found = canvasNodes.find((entry) => entry.node.id === String(args[0]))?.node;
@@ -107,6 +113,10 @@ export async function mountSearchWorkspace(options: MountOptions = {}) {
       canvasNodes = next;
     },
     currentNodes: () => canvasNodes,
+    replaceGroups: (next: CanvasGroup[]) => {
+      canvasGroups = next;
+    },
+    currentGroups: () => canvasGroups,
   };
 }
 

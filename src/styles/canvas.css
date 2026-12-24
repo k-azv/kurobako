@@ -451,8 +451,25 @@
   border-color: var(--rim-snap);
 }
 
+.canvas-group[data-group-search-match="match"] .canvas-group-header {
+  border-color: var(--rim-snap);
+}
+
 .canvas-group[data-group-search-match="current"] {
   border-color: var(--ink-primary);
+}
+
+.canvas-group[data-group-search-match="current"]:not(:focus) {
+  outline: 1px solid var(--ink-primary);
+  outline-offset: 1px;
+}
+
+.canvas-group[data-group-search-match="current"] .canvas-group-header {
+  border-color: var(--ink-primary);
+}
+
+.ticket-canvas[data-search-active="true"] .canvas-group:not([data-group-search-match]) {
+  opacity: 0.45;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -726,6 +743,65 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.canvas-minimap-group {
+  --group-minimap-fill: var(--group-neutral-minimap-fill);
+  --group-minimap-stroke: var(--group-neutral-minimap-stroke);
+  --group-minimap-stroke-selected: var(--group-neutral-border-selected);
+  fill: var(--group-minimap-fill);
+  stroke: var(--group-minimap-stroke);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.canvas-minimap-group[data-group-color="slate"] {
+  --group-minimap-fill: var(--group-slate-minimap-fill);
+  --group-minimap-stroke: var(--group-slate-minimap-stroke);
+  --group-minimap-stroke-selected: var(--group-slate-border-selected);
+}
+
+.canvas-minimap-group[data-group-color="amber"] {
+  --group-minimap-fill: var(--group-amber-minimap-fill);
+  --group-minimap-stroke: var(--group-amber-minimap-stroke);
+  --group-minimap-stroke-selected: var(--group-amber-border-selected);
+}
+
+.canvas-minimap-group[data-group-color="sage"] {
+  --group-minimap-fill: var(--group-sage-minimap-fill);
+  --group-minimap-stroke: var(--group-sage-minimap-stroke);
+  --group-minimap-stroke-selected: var(--group-sage-border-selected);
+}
+
+.canvas-minimap-group[data-group-color="rose"] {
+  --group-minimap-fill: var(--group-rose-minimap-fill);
+  --group-minimap-stroke: var(--group-rose-minimap-stroke);
+  --group-minimap-stroke-selected: var(--group-rose-border-selected);
+}
+
+.canvas-minimap-group[data-group-color="violet"] {
+  --group-minimap-fill: var(--group-violet-minimap-fill);
+  --group-minimap-stroke: var(--group-violet-minimap-stroke);
+  --group-minimap-stroke-selected: var(--group-violet-border-selected);
+}
+
+.canvas-minimap-group.is-selected {
+  stroke: var(--group-minimap-stroke-selected);
+  stroke-width: 1.5;
+}
+
+.canvas-minimap[data-search-active="true"] .canvas-minimap-group:not([data-search-match]) {
+  opacity: 0.35;
+}
+
+.canvas-minimap-group[data-search-match="match"] {
+  stroke: var(--rim-snap);
+  stroke-width: 1.25;
+}
+
+.canvas-minimap-group[data-search-match="current"] {
+  stroke: var(--ink-primary);
+  stroke-width: 1.5;
 }
 
 .canvas-minimap-node {

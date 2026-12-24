@@ -114,7 +114,7 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(controls.byTestID("zoom-out"), "aria-label", "Zoom out");
     expectAttr(controls.byTestID("zoom-level"), "aria-label", "Reset to 100%");
     expectAttr(controls.byTestID("zoom-fit"), "aria-label", "Fit view");
-    expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "Search nodes (Ctrl+F)");
+    expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "Search nodes and groups (Ctrl+F)");
     expectAttr(
       controls.byTestID("canvas-connection-visibility-trigger"),
       "aria-label",
@@ -145,7 +145,7 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(controls.byTestID("canvas-tool-hand"), "aria-label", "抓手工具 (H)");
     expectAttr(controls.byTestID("zoom-out"), "aria-label", "缩小");
     expectAttr(controls.byTestID("zoom-fit"), "aria-label", "适应画布");
-    expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "搜索节点 (Ctrl+F)");
+    expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "搜索节点和编组 (Ctrl+F)");
     expectAttr(
       controls.byTestID("canvas-connection-visibility-trigger"),
       "aria-label",
@@ -164,9 +164,10 @@ describe("canvas chrome bilingual rendering", () => {
       open: true,
       query: "rain",
       normalizedQuery: "rain",
-      matches: [{ nodeID: "node-a", ranges: [{ start: 0, end: 4 }] }],
+      matches: [{ kind: "node", id: "node-a", ranges: [{ start: 0, end: 4 }] }],
       rangesByNodeID: new Map([["node-a", [{ start: 0, end: 4 }]]]),
-      activeNodeID: "node-a",
+      rangesByGroupID: new Map(),
+      activeTarget: { kind: "node", id: "node-a" },
     }));
     const noop = () => {};
     const search = await render(
@@ -184,25 +185,25 @@ describe("canvas chrome bilingual rendering", () => {
         <CanvasSearchBar />
       </CanvasSearchContext>,
     );
-    expectAttr(search.byTestID("canvas-search-bar"), "aria-label", "Search canvas nodes");
-    expectAttr(search.byTestID("canvas-search-input"), "aria-label", "Search node names");
-    expectAttr(search.byTestID("canvas-search-input"), "placeholder", "Search node names");
+    expectAttr(search.byTestID("canvas-search-bar"), "aria-label", "Search canvas nodes and groups");
+    expectAttr(search.byTestID("canvas-search-input"), "aria-label", "Search node and group names");
+    expectAttr(search.byTestID("canvas-search-input"), "placeholder", "Search nodes or groups");
     expectAttr(search.byTestID("canvas-search-close"), "aria-label", "Close search");
     expectAttr(search.byTestID("canvas-search-prev"), "aria-label", "Previous match (Shift+Enter)");
     expectAttr(search.byTestID("canvas-search-next"), "aria-label", "Next match (Enter)");
     expect(search.byTestID<HTMLButtonElement>("canvas-search-prev").disabled).toBe(false);
     expect(search.byTestID<HTMLButtonElement>("canvas-search-next").disabled).toBe(false);
     expectText(search.byTestID("canvas-search-count"), "1 / 1");
-    expectText(search.byTestID("canvas-search-status"), "1 of 1 matching nodes");
+    expectText(search.byTestID("canvas-search-status"), "1 of 1 matches");
 
     await switchLocale("zh-Hans");
-    expectAttr(search.byTestID("canvas-search-bar"), "aria-label", "搜索画布节点");
-    expectAttr(search.byTestID("canvas-search-input"), "aria-label", "搜索节点名称");
-    expectAttr(search.byTestID("canvas-search-input"), "placeholder", "搜索节点名称");
+    expectAttr(search.byTestID("canvas-search-bar"), "aria-label", "搜索画布节点和编组");
+    expectAttr(search.byTestID("canvas-search-input"), "aria-label", "搜索节点和编组名称");
+    expectAttr(search.byTestID("canvas-search-input"), "placeholder", "搜索节点或编组");
     expectAttr(search.byTestID("canvas-search-close"), "aria-label", "关闭搜索");
     expectAttr(search.byTestID("canvas-search-prev"), "aria-label", "上一个匹配 (Shift+Enter)");
     expectAttr(search.byTestID("canvas-search-next"), "aria-label", "下一个匹配 (Enter)");
-    expectText(search.byTestID("canvas-search-status"), "第 1 个，共 1 个匹配节点");
+    expectText(search.byTestID("canvas-search-status"), "第 1 个，共 1 个匹配项");
 
     await act(async () => {
       store.setState({
@@ -210,16 +211,17 @@ describe("canvas chrome bilingual rendering", () => {
         normalizedQuery: "missing",
         matches: [],
         rangesByNodeID: new Map(),
-        activeNodeID: null,
+        rangesByGroupID: new Map(),
+        activeTarget: null,
       });
     });
     expectText(search.byTestID("canvas-search-count"), "0 / 0");
-    expectText(search.byTestID("canvas-search-status"), "没有匹配的节点");
+    expectText(search.byTestID("canvas-search-status"), "没有匹配的节点或编组");
     expect(search.byTestID<HTMLButtonElement>("canvas-search-prev").disabled).toBe(true);
     expect(search.byTestID<HTMLButtonElement>("canvas-search-next").disabled).toBe(true);
     await switchLocale("en");
     expectText(search.byTestID("canvas-search-count"), "0 / 0");
-    expectText(search.byTestID("canvas-search-status"), "No matching nodes");
+    expectText(search.byTestID("canvas-search-status"), "No matching nodes or groups");
   });
 
   test("context menu items and selection delete labels switch languages while open", async () => {
