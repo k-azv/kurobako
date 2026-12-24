@@ -559,6 +559,16 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [connectionVisibility.revealCreatedEdges, reloadCanvas, run],
   );
 
+  const handlePromptMentionNodeLinked = useCallback(
+    async (sourceNodeID: string, targetNodeID: string): Promise<void> => {
+      await run(async () => {
+        await reloadCanvas(targetNodeID);
+        connectionVisibility.revealCreatedEdges([sourceNodeID], targetNodeID);
+      }, false);
+    },
+    [connectionVisibility.revealCreatedEdges, reloadCanvas, run],
+  );
+
   const configOverwriteUi = useConfigOverwriteUi({
     projectID,
     queue,
@@ -1095,6 +1105,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     closeCanvasLayer: anchor.closeCanvasLayer,
     registerPromptEditorFlush,
     onHighlightReferenceEdge: setHighlightedReferenceEdge,
+    onPromptMentionNodeLinked: handlePromptMentionNodeLinked,
     libraryOpen,
     setLibraryOpen,
     selectedLibraryNode,

@@ -282,6 +282,7 @@ export interface CanvasOverlaySlotProps {
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
+  onPromptMentionNodeLinked?: (sourceNodeID: string, targetNodeID: string) => Promise<void> | void;
   libraryOpen: boolean;
   setLibraryOpen: Dispatch<SetStateAction<boolean>>;
   selectedLibraryNode: { nodeID: string; type: NodeKind; taskLocked: boolean } | undefined;

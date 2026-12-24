@@ -99,6 +99,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           closeCanvasLayer={slot.closeCanvasLayer}
           registerPromptEditorFlush={slot.registerPromptEditorFlush}
           onHighlightReferenceEdge={slot.onHighlightReferenceEdge}
+          onPromptMentionNodeLinked={slot.onPromptMentionNodeLinked}
         />
       ) : null}
 
