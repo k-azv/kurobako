@@ -22,6 +22,7 @@ const (
 	KindAddReference            = "add_reference"
 	KindAddReferences           = "add_references"
 	KindRemoveReference         = "remove_reference"
+	KindRewireReferences        = "rewire_references"
 	KindNodeContent             = "node_content"
 	KindTextBody                = "text_body"
 	KindEditConfig              = "edit_config"

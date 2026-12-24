@@ -386,6 +386,46 @@ func (cmd removeReferencesCommand) apply(ctx context.Context, service *Service) 
 	}, nil
 }
 
+type rewireReferencesCommand struct {
+	currentSourceID string
+	restoreSourceID string
+	records         []node.RewiredReferenceRecord
+}
+
+func (rewireReferencesCommand) kind() string { return KindRewireReferences }
+func (cmd rewireReferencesCommand) apply(ctx context.Context, service *Service) (applyOutcome, error) {
+	res, err := service.nodes.RestoreRewiredNodeReferences(ctx, node.RestoreRewiredNodeReferencesRequest{
+		CurrentSourceID: cmd.currentSourceID,
+		RestoreSourceID: cmd.restoreSourceID,
+		Records:         cmd.records,
+	})
+	if err != nil {
+		return applyOutcome{}, err
+	}
+	if len(res.AppliedRecords) == 0 {
+		noticeCode := NoticeReferenceChangedSkipped
+		if res.SourceUnavailable || res.AllTargetsGone {
+			noticeCode = NoticeTargetsUnavailableSkipped
+		}
+		return applyOutcome{applied: false, noticeCode: noticeCode}, nil
+	}
+	outcome := applyOutcome{
+		applied:      true,
+		targetNodeID: cmd.restoreSourceID,
+		opensConfig:  false,
+		inverse: rewireReferencesCommand{
+			currentSourceID: cmd.restoreSourceID,
+			restoreSourceID: cmd.currentSourceID,
+			records:         res.AppliedRecords,
+		},
+	}
+	if res.SkippedCount > 0 {
+		outcome.noticeCode = NoticeRestoredWithSkipped
+		outcome.noticeParams = &UndoNoticeParams{SkippedEdges: res.SkippedCount}
+	}
+	return outcome, nil
+}
+
 type nodeContentCommand struct {
 	nodeID  string
 	restore node.NodeContentRestore
@@ -981,6 +1021,32 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 		return err
 	}
 	return runErr
+}
+
+func (service *Service) RewireNodeReferences(ctx context.Context, fromSourceID, toSourceID string) (node.RewireNodeReferencesResult, error) {
+	var (
+		result  node.RewireNodeReferencesResult
+		records []node.RewiredReferenceRecord
+		runErr  error
+	)
+	if err := service.runNodeUndoable(ctx, fromSourceID, func(projectID string, stack *projectStack, epoch uint64) bool {
+		_, result, records, runErr = service.nodes.RewireNodeReferencesCaptured(ctx, fromSourceID, toSourceID)
+		if runErr != nil || len(result.RewiredTargetIDs) == 0 {
+			return false
+		}
+		_, pushed := service.pushOnStack(projectID, stack, epoch, rewireReferencesCommand{
+			currentSourceID: toSourceID,
+			restoreSourceID: fromSourceID,
+			records:         records,
+		})
+		return pushed
+	}); err != nil {
+		return node.RewireNodeReferencesResult{}, err
+	}
+	if runErr != nil {
+		return node.RewireNodeReferencesResult{}, runErr
+	}
+	return result, nil
 }
 
 func (service *Service) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID string) (node.Node, error) {
