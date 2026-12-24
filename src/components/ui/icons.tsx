@@ -14,6 +14,7 @@ import {
   CircleAlert as KubaiCircleAlert,
   ClipboardPaste as KubaiClipboardPaste,
   Copy as KubaiCopy,
+  Crop as KubaiCrop,
   Crosshair as KubaiCrosshair,
   Cursor as KubaiCursor,
   Download as KubaiDownload,
@@ -40,6 +41,7 @@ import {
   LoaderCircle as KubaiLoaderCircle,
   Lock as KubaiLock,
   Map as KubaiMap,
+  Maximize as KubaiMaximize,
   Minus as KubaiMinus,
   MoreHorizontal as KubaiMoreHorizontal,
   Pause as KubaiPause,
@@ -68,6 +70,8 @@ import {
   VolumeX as KubaiVolumeX,
   Wifi as KubaiWifi,
   X as KubaiX,
+  ZoomIn as KubaiZoomIn,
+  ZoomOut as KubaiZoomOut,
   type KubaiIconComponent,
   type KubaiIconProps,
 } from "kubai-icons-react/line";
@@ -109,6 +113,7 @@ export const CircleSlash2: IconComponent = /* @__PURE__ */ withAutoTrigger(
 );
 export const ClipboardPaste: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiClipboardPaste);
 export const Copy: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCopy);
+export const Crop: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCrop);
 export const Crosshair: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCrosshair);
 export const Download: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiDownload);
 // kubai-icons 的 more-horizontal 内置循环的 variable/iterative 逐点点亮动画；
@@ -141,6 +146,7 @@ export const ListTodo: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiList
 export const LoaderCircle: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLoaderCircle);
 export const Lock: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLock);
 export const MapIcon: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMap, "MapIcon");
+export const Maximize: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMaximize);
 export const Minus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMinus);
 export const MousePointer2: IconComponent = /* @__PURE__ */ withAutoTrigger(
   KubaiCursor,
@@ -178,3 +184,5 @@ export const Volume2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiVolum
 export const VolumeX: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiVolumeX);
 export const Wifi: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiWifi);
 export const XIcon: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiX, "XIcon");
+export const ZoomIn: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiZoomIn);
+export const ZoomOut: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiZoomOut);
