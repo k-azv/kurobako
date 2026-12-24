@@ -864,6 +864,7 @@
   "canvasMenuExport": "另存为",
   "canvasMenuDisconnectLink": "断开连线",
   "canvasAggregatePortAriaLabel": "{count, plural, other {聚合输出口，已选 # 个节点}}",
+  "canvasWireCreateMenuTitle": "创建并连接",
   "nodeCardImportEmptyAriaLabel": "导入{kind}",
   "nodeCardInputHandleAriaLabel": "输入连接",
   "nodeCardOutputHandleAriaLabel": "输出连接",

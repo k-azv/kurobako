@@ -5188,6 +5188,12 @@ export interface Messages {
    */
   canvasAggregatePortAriaLabel(count: number): string;
   /**
+   * Section title for the node type menu opened when dropping a wire on blank canvas.
+   *
+   * `Create & Connect`
+   */
+  canvasWireCreateMenuTitle(): string;
+  /**
    * Accessible label for an empty media node placeholder waiting for media import.
    *
    * `Import {kind}`
@@ -9049,6 +9055,7 @@ const catalog = createCatalog<Messages>({
     "canvasMenuExport": [],
     "canvasMenuDisconnectLink": [],
     "canvasAggregatePortAriaLabel": ["count"],
+    "canvasWireCreateMenuTitle": [],
     "nodeCardImportEmptyAriaLabel": ["kind"],
     "nodeCardInputHandleAriaLabel": [],
     "nodeCardOutputHandleAriaLabel": [],
@@ -10414,6 +10421,7 @@ const catalog = createCatalog<Messages>({
       "canvasMenuExport": "Save As",
       "canvasMenuDisconnectLink": "Disconnect Link",
       "canvasAggregatePortAriaLabel": "{count, plural, one {Aggregate output port, # node selected} other {Aggregate output port, # nodes selected}}",
+      "canvasWireCreateMenuTitle": "Create & Connect",
       "nodeCardImportEmptyAriaLabel": "Import {kind}",
       "nodeCardInputHandleAriaLabel": "Input connection",
       "nodeCardOutputHandleAriaLabel": "Output connection",
@@ -11778,6 +11786,7 @@ const catalog = createCatalog<Messages>({
       "canvasMenuExport": "另存为",
       "canvasMenuDisconnectLink": "断开连线",
       "canvasAggregatePortAriaLabel": "{count, plural, other {聚合输出口，已选 # 个节点}}",
+      "canvasWireCreateMenuTitle": "创建并连接",
       "nodeCardImportEmptyAriaLabel": "导入{kind}",
       "nodeCardInputHandleAriaLabel": "输入连接",
       "nodeCardOutputHandleAriaLabel": "输出连接",

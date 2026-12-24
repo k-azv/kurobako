@@ -13474,6 +13474,22 @@ func (msgs Messages) CanvasAggregatePortAriaLabel(count int) string {
 	return Catalog.Format(msgs.locale, "canvasAggregatePortAriaLabel", map[string]any{"count": count})
 }
 
+// CanvasWireCreateMenuTitle says "Create & Connect"
+// in the language the app shows.
+//
+// Section title for the node type menu opened when dropping a wire on blank
+// canvas.
+func CanvasWireCreateMenuTitle() string { return In(i18n.Locale()).CanvasWireCreateMenuTitle() }
+
+// CanvasWireCreateMenuTitle says "Create & Connect"
+// in the language of msgs.
+//
+// Section title for the node type menu opened when dropping a wire on blank
+// canvas.
+func (msgs Messages) CanvasWireCreateMenuTitle() string {
+	return Catalog.Format(msgs.locale, "canvasWireCreateMenuTitle", nil)
+}
+
 // NodeCardImportEmptyAriaLabel says "Import {kind}"
 // in the language the app shows.
 //
