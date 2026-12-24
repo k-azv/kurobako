@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kurobako 桌面无头 E2E 统一运行器（零第三方依赖）
 
-单次构建调试二进制，并发调度 scripts/e2e/suites/ 下的 9 个领域套件及 single-instance 子入口
+单次构建调试二进制，并发调度 scripts/e2e/suites/ 下的 10 个领域套件及 single-instance 子入口
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
     ("resource_library", "项目与全局资源库目录树、跨项目复用与 SavedPrompt、两级删除与 Blob 清理"),
     ("generation_tasks", "生产装配全链路（MiniMax 全模态媒体 + 4 协议 textStream）、双进程重启恢复与保护态挂起"),
     ("versions_and_viewer", "多版本胶片条与音频抽屉、快览与跨版导航、Asset Metadata 应用与统一项目时间线撤销"),
+    ("image_editing", "共用图片编辑视口 CORS 加载、裁剪手柄与预设、同步落盘建连、来源信息抽屉与撤销重做"),
     ("a11y_and_motion", "GSettings 减弱动态即时卸载 + Mutter RemoteDesktop 可信 Tab 媒体焦点环对比"),
     ("i18n", "多语言 en/zh-Hans/en-XA 启动同步、退出确认、设置模态持久化与核心界面无漏翻/布局验收"),
 )

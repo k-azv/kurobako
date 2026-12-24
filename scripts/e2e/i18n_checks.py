@@ -59,6 +59,7 @@ const regions = [
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
   "[data-testid=viewer-stage-tools]", "[data-testid=viewer-footer]",
+  "[data-testid=viewer-metadata-panel]",
 ];
 const controls = [
   "[data-testid=new-project-button]",
@@ -1365,3 +1366,211 @@ def verify_batch_export_i18n(
             dom.back_to_projects(automation)
             dom.open_project(automation, return_to_project_id)
             dom.wait_for_saved(automation)
+
+
+def assert_image_editor_layout_clean(automation: Automation, label: str) -> None:
+    violations = automation.eval(
+        r"""
+        const dialog = document.querySelector(".image-editor-dialog");
+        if (!dialog) return [{kind: "dialog-missing"}];
+        const violations = [];
+        if (document.documentElement.scrollWidth > innerWidth + 1 || document.body.scrollWidth > innerWidth + 1) {
+          violations.push({kind: "document-horizontal-overflow", doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, vw: innerWidth});
+        }
+        const dr = dialog.getBoundingClientRect();
+        if (dr.left < -0.5 || dr.right > innerWidth + 0.5 || dr.top < -0.5 || dr.bottom > innerHeight + 0.5) {
+          violations.push({kind: "dialog-out-of-viewport", rect: {l: dr.left, r: dr.right, t: dr.top, b: dr.bottom}, vw: innerWidth, vh: innerHeight});
+        }
+        if (dialog.scrollWidth > dialog.clientWidth + 1) {
+          violations.push({kind: "dialog-horizontal-overflow", sw: dialog.scrollWidth, cw: dialog.clientWidth});
+        }
+        const header = dialog.querySelector(".image-editor-header");
+        const footer = dialog.querySelector(".image-editor-footer");
+        const toolbar = dialog.querySelector(".image-editor-toolbar");
+        if (header && header.scrollWidth > header.clientWidth + 1) {
+          violations.push({kind: "header-horizontal-overflow", sw: header.scrollWidth, cw: header.clientWidth});
+        }
+        if (footer && footer.scrollWidth > footer.clientWidth + 1) {
+          violations.push({kind: "footer-horizontal-overflow", sw: footer.scrollWidth, cw: footer.clientWidth});
+        }
+        const footerActions = footer?.querySelector(":scope > div:last-child");
+        if (toolbar && footerActions && toolbar !== footerActions) {
+          const tr = toolbar.getBoundingClientRect();
+          const fr = footerActions.getBoundingClientRect();
+          if (tr.right > fr.left + 0.5) {
+            violations.push({kind: "toolbar-actions-overlap", toolbarRight: tr.right, actionsLeft: fr.left});
+          }
+          for (const btn of footerActions.querySelectorAll("button")) {
+            const br = btn.getBoundingClientRect();
+            if (br.left < dr.left - 0.5 || br.right > dr.right + 0.5 || btn.scrollWidth > btn.clientWidth + 1) {
+              violations.push({kind: "footer-action-clipped", text: btn.innerText.trim(), sw: btn.scrollWidth, cw: btn.clientWidth});
+            }
+          }
+        }
+        if (header) {
+          const hr = header.getBoundingClientRect();
+          for (const btn of header.querySelectorAll("button")) {
+            const br = btn.getBoundingClientRect();
+            if (br.left < hr.left - 0.5 || br.right > hr.right + 0.5) {
+              violations.push({kind: "header-button-clipped", aria: btn.getAttribute("aria-label") || ""});
+            }
+          }
+        }
+        return violations.slice(0, 30);
+        """
+    )
+    if violations:
+        raise AssertionError(f"image editor layout overflow on {label}: {violations}")
+
+
+def verify_image_crop_i18n(
+    automation: Automation,
+    tag: str,
+    expected: dict[str, Any],
+    temp_path: Path,
+    *,
+    label_suffix: str = "",
+) -> None:
+    scope = f"{tag}{label_suffix}"
+    slug = scope.lower().replace(" ", "-")
+    if dom.exists(automation, "[data-testid=node-configuration-dock]"):
+        dom.close_config(automation)
+    if dom.exists(automation, "[data-testid=media-viewer]"):
+        dom.close_viewer(automation)
+
+    src_path = write_png(temp_path / f"i18n-crop-{slug}.png", 240, 160, (70, 120, 180))
+    project_id = str(
+        automation.eval("return document.querySelector('[data-testid=workspace]')?.dataset.projectId ?? '';")
+    )
+    src_node = dom.add_node_at(automation, "image", 180, 180)
+    crop_node: str | None = None
+    try:
+        dom.import_node_media(automation, src_node, src_path)
+        wait_for(
+            automation,
+            f"const img=document.querySelector('[data-id=\"{src_node}\"] img');"
+            "return Boolean(img&&img.complete&&img.naturalWidth===240);",
+            f"{scope} crop source image ready",
+        )
+        dom.click(automation, "[data-testid=zoom-fit]")
+        dom.wait_viewport_stable(automation, f"{scope} crop fixture fit")
+
+        dom.context_menu(automation, f'[data-id="{src_node}"] .node-main-card')
+        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} node menu for crop", visible=True)
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=node-context-crop]"),
+            expected,
+            "canvas_menu_crop",
+            f"{scope} context menu crop item",
+        )
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} crop context menu")
+        dom.click(automation, "[data-testid=node-context-crop]")
+        dom.wait_selector(automation, "[data-testid=image-editor-stage]", f"{scope} crop editor", visible=True)
+        wait_for(
+            automation,
+            "const img=document.querySelector('[data-testid=image-editor-stage] img');"
+            "return Boolean(img&&img.complete&&img.naturalWidth===240);",
+            f"{scope} crop editor image loaded",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, ".image-editor-header h2, .image-editor-header [id]"),
+            expected,
+            "image_editor_crop_title",
+            f"{scope} editor title",
+        )
+        preset_texts = automation.eval(
+            "return [...document.querySelectorAll('.image-crop-preset-btn')].map(b=>b.textContent.trim());"
+        )
+        _assert_localized_value(preset_texts[0], expected, "image_editor_aspect_free", f"{scope} free preset")
+        _assert_localized_value(preset_texts[1], expected, "image_editor_aspect_original", f"{scope} original preset")
+        action_texts = automation.eval(
+            "return [...document.querySelectorAll('.image-editor-footer > div:last-child button')].map(b=>b.textContent.trim());"
+        )
+        _assert_localized_value(action_texts[0], expected, "image_editor_cancel", f"{scope} cancel button")
+        _assert_localized_value(action_texts[1], expected, "image_editor_crop_confirm", f"{scope} confirm button")
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} image crop editor")
+        assert_image_editor_layout_clean(automation, f"{scope} image crop editor")
+
+        automation.eval(
+            "const btns=[...document.querySelectorAll('.image-editor-footer > div:last-child button')];"
+            "btns[1].click();return true;"
+        )
+        dom.wait_selector(automation, "[data-testid=image-editor-stage]", f"{scope} crop editor closed", absent=True)
+        wait_for(
+            automation,
+            "return Boolean(document.querySelector('[data-testid=canvas-notice]'));",
+            f"{scope} crop created notice",
+        )
+        notice_text = dom.text_of(automation, "[data-testid=canvas-notice]")
+        if expected.get("pseudo"):
+            assert notice_text.startswith("[") and notice_text.endswith("]"), notice_text
+        else:
+            assert expected["crop_created_prefix"] in notice_text, (scope, notice_text)
+        crop_node = str(
+            wait_for(
+                automation,
+                f"const el=[...document.querySelectorAll('.react-flow__node.selected')][0];"
+                f"return el&&el.dataset.id!=={json.dumps(src_node)}?el.dataset.id:null;",
+                f"{scope} cropped node selected",
+            )
+        )
+        # 裁剪保持镜头静止，窄视口下先 zoom-fit 再扫描浮置节点名称，避免把正常视口外新节点误报为溢出
+        dom.click(automation, "[data-testid=zoom-fit]")
+        wait_for(
+            automation,
+            "const labels=[...document.querySelectorAll('[data-testid^=node-name-label-floating-]')];"
+            "return labels.every(el=>{const r=el.getBoundingClientRect();"
+            "return r.left>=-0.5&&r.top>=-0.5&&r.right<=innerWidth+0.5&&r.bottom<=innerHeight+0.5;});",
+            f"{scope} crop nodes fitted",
+        )
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} crop created notice")
+        assert_layout_clean(automation, f"{scope} crop created notice")
+        dom.context_menu(automation, f'[data-id="{crop_node}"] .node-main-card')
+        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} cropped node menu", visible=True)
+        assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=node-context-metadata]"),
+            expected,
+            "viewer_source_info_label",
+            f"{scope} crop node source info item",
+        )
+        dom.click(automation, "[data-testid=node-context-metadata]")
+        dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", f"{scope} source info drawer", visible=True)
+        dom.wait_selector(
+            automation, "[data-testid=viewer-derivation-operation]", f"{scope} derivation op ready", visible=True
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-metadata-panel] header span"),
+            expected,
+            "viewer_source_info_label",
+            f"{scope} source info drawer heading",
+        )
+        op_val = dom.text_of(automation, "[data-testid=viewer-derivation-operation] strong")
+        _assert_localized_value(op_val, expected, "viewer_derivation_op_crop", f"{scope} derivation op")
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} viewer source info drawer")
+        assert_layout_clean(automation, f"{scope} viewer source info drawer")
+        if not label_suffix:
+            overlap = automation.eval(
+                "const t=document.querySelector('[data-testid=viewer-metadata-panel] header span').getBoundingClientRect();"
+                "const c=document.querySelector('.viewer-stage-chrome').getBoundingClientRect();"
+                "return Math.min(t.right,c.right)-Math.max(t.left,c.left);"
+            )
+            assert float(overlap) <= 0.5, (scope, overlap)
+        dom.close_viewer(automation)
+        dom.flush_pending(automation)
+    finally:
+        if dom.exists(automation, "[data-testid=media-viewer]"):
+            dom.close_viewer(automation)
+        if project_id:
+            cleanup_ids = [nid for nid in (src_node, crop_node) if nid]
+            dom.mygo_call(automation, "Projects.DeleteCanvasNodes", project_id, cleanup_ids)
+            dom.flush_pending(automation)
+            wait_for(
+                automation,
+                f"return {json.dumps(cleanup_ids)}.every(id=>!document.querySelector('[data-id=\"'+id+'\"]'));",
+                f"{scope} crop fixture nodes removed",
+            )

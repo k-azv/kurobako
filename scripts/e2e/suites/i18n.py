@@ -17,6 +17,7 @@ from e2e.i18n_checks import (
     verify_canvas_minimap_i18n as _verify_canvas_minimap_i18n,
     verify_canvas_redo_i18n as _verify_canvas_redo_i18n,
     verify_canvas_search_i18n as _verify_canvas_search_i18n,
+    verify_image_crop_i18n as _verify_image_crop_i18n,
     verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
     verify_project_management_i18n as _verify_project_management_i18n,
     verify_version_branch_i18n as _verify_version_branch_i18n,
@@ -156,6 +157,15 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "batch_export_back": "Back to list",
         "batch_export_retry_new_dir": "Choose another folder & retry",
         "batch_export_err_target_invalid": "Cannot overwrite the managed media file",
+        "canvas_menu_crop": "Crop",
+        "image_editor_crop_title": "Crop Image",
+        "image_editor_aspect_free": "Free",
+        "image_editor_aspect_original": "Original",
+        "image_editor_crop_confirm": "Confirm Crop",
+        "image_editor_cancel": "Cancel",
+        "viewer_source_info_label": "Source Info",
+        "viewer_derivation_op_crop": "Image Crop",
+        "crop_created_prefix": 'Created cropped node "',
         "pseudo": False,
     },
     "zh-Hans": {
@@ -255,6 +265,15 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "batch_export_back": "返回清单",
         "batch_export_retry_new_dir": "更换目录并重试",
         "batch_export_err_target_invalid": "导出目标无效，不能覆盖受管媒体文件",
+        "canvas_menu_crop": "裁剪",
+        "image_editor_crop_title": "裁剪图片",
+        "image_editor_aspect_free": "自由",
+        "image_editor_aspect_original": "原图",
+        "image_editor_crop_confirm": "确认裁剪",
+        "image_editor_cancel": "取消",
+        "viewer_source_info_label": "来源信息",
+        "viewer_derivation_op_crop": "图片裁剪",
+        "crop_created_prefix": "已创建裁剪节点「",
         "pseudo": False,
     },
     "en-XA": {
@@ -545,6 +564,7 @@ def _run_locale(
                 _verify_canvas_minimap_i18n(automation, tag, expected)
                 _verify_canvas_search_i18n(automation, tag, expected)
                 _verify_canvas_redo_i18n(automation, tag, expected, state["project"])
+                _verify_image_crop_i18n(automation, tag, expected, temp_path)
                 _verify_version_branch_i18n(automation, tag, expected, session.pid, temp_path)
                 _verify_batch_export_i18n(
                     automation,
@@ -978,6 +998,7 @@ def _verify_batch_export_narrow_i18n(
                 dom.wait_for_saved(automation)
                 provider = _create_provider(automation, fake.base_url)
                 _verify_canvas_minimap_i18n(automation, tag, expected, label_suffix=" 860x560")
+                _verify_image_crop_i18n(automation, tag, expected, temp_path, label_suffix=" 860x560")
                 _verify_batch_export_i18n(
                     automation,
                     tag,
