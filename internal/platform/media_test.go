@@ -82,10 +82,16 @@ func TestMediaServerFilesRangesCachingAndCORS(t *testing.T) {
 		resp.Header.Get("Cache-Control") != "private, max-age=31536000, immutable" || etag == "" {
 		t.Fatalf("GET = %d ct=%q cache=%q etag=%q", resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Cache-Control"), etag)
 	}
+	if vary := resp.Header.Values("Vary"); len(vary) != 1 || vary[0] != "Origin" {
+		t.Fatalf("GET without Origin Vary = %#v, want [\"Origin\"]", vary)
+	}
 	if head, err := http.Head(srv.URL("sample.png")); err != nil || head.StatusCode != 200 || head.ContentLength != int64(len(pngContent)) {
 		t.Fatalf("HEAD = %#v, err=%v", head, err)
 	} else {
 		head.Body.Close()
+		if vary := head.Header.Values("Vary"); len(vary) != 1 || vary[0] != "Origin" {
+			t.Fatalf("HEAD without Origin Vary = %#v, want [\"Origin\"]", vary)
+		}
 	}
 	condReq, _ := http.NewRequest(http.MethodGet, srv.URL("sample.png"), nil)
 	condReq.Header.Set("If-None-Match", etag)
@@ -140,8 +146,11 @@ func TestMediaServerFilesRangesCachingAndCORS(t *testing.T) {
 	} else {
 		r.Body.Close()
 		if r.StatusCode != 206 || r.Header.Get("Access-Control-Allow-Origin") != origin ||
-			!strings.Contains(r.Header.Get("Access-Control-Expose-Headers"), "Content-Range") || !strings.Contains(r.Header.Get("Vary"), "Origin") {
+			!strings.Contains(r.Header.Get("Access-Control-Expose-Headers"), "Content-Range") {
 			t.Fatalf("CORS GET = %d %v", r.StatusCode, r.Header)
+		}
+		if vary := r.Header.Values("Vary"); len(vary) != 1 || vary[0] != "Origin" {
+			t.Fatalf("CORS GET Vary = %#v, want [\"Origin\"]", vary)
 		}
 	}
 	pre, _ := http.NewRequest(http.MethodOptions, srv.URL("stream.wav"), nil)
@@ -155,6 +164,9 @@ func TestMediaServerFilesRangesCachingAndCORS(t *testing.T) {
 		if pr.StatusCode != http.StatusNoContent || !strings.Contains(pr.Header.Get("Access-Control-Allow-Headers"), "Range") {
 			t.Fatalf("OPTIONS = %d %v", pr.StatusCode, pr.Header)
 		}
+		if vary := pr.Header.Values("Vary"); len(vary) != 1 || vary[0] != "Origin" {
+			t.Fatalf("OPTIONS Vary = %#v, want [\"Origin\"]", vary)
+		}
 	}
 	unreg, _ := http.NewRequest(http.MethodGet, srv.URL("stream.wav"), nil)
 	unreg.Header.Set("Origin", "https://example.invalid")
@@ -164,6 +176,9 @@ func TestMediaServerFilesRangesCachingAndCORS(t *testing.T) {
 		ur.Body.Close()
 		if ur.Header.Get("Access-Control-Allow-Origin") != "" {
 			t.Fatalf("unregistered origin allowed: %q", ur.Header.Get("Access-Control-Allow-Origin"))
+		}
+		if vary := ur.Header.Values("Vary"); len(vary) != 1 || vary[0] != "Origin" {
+			t.Fatalf("unregistered Origin GET Vary = %#v, want [\"Origin\"]", vary)
 		}
 	}
 }
@@ -680,6 +695,19 @@ func TestMediaServerCloseAndThumbnails(t *testing.T) {
 		dec, format, err := image.Decode(bytes.NewReader(body))
 		if err != nil || format != "png" || dec.Bounds().Dx() != 512 || dec.Bounds().Dy() != 512 {
 			t.Fatalf("png thumb = %q %v", format, err)
+		}
+		thumbURL := srv.ThumbnailURL("large.jpg", "image/jpeg", 1600, 800)
+		thumbResp, _ := fetchMedia(t, thumbURL)
+		if vary := thumbResp.Header.Values("Vary"); len(vary) != 1 || vary[0] != "Origin" {
+			t.Fatalf("GET /thumb without Origin Vary = %#v, want [\"Origin\"]", vary)
+		}
+		thumbHead, err := http.Head(thumbURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		thumbHead.Body.Close()
+		if vary := thumbHead.Header.Values("Vary"); len(vary) != 1 || vary[0] != "Origin" {
+			t.Fatalf("HEAD /thumb without Origin Vary = %#v, want [\"Origin\"]", vary)
 		}
 		for _, skip := range []struct {
 			name, mime string

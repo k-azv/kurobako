@@ -188,6 +188,8 @@ func (media *MediaServer) serve(response http.ResponseWriter, request *http.Requ
 		http.NotFound(response, request)
 		return
 	}
+	// 无 CORS 的 <img> 预览响应会被浏览器强缓存，缺 Vary: Origin 会污染后续编辑器带 Origin 的 CORS 读取
+	response.Header().Set("Vary", "Origin")
 	file, err := media.rootFS.Open(relativePath)
 	if err != nil {
 		http.NotFound(response, request)
@@ -247,7 +249,7 @@ func (media *MediaServer) setCORSHeaders(response http.ResponseWriter, origin st
 	}
 	response.Header().Set("Access-Control-Allow-Origin", origin)
 	response.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range")
-	response.Header().Add("Vary", "Origin")
+	response.Header().Set("Vary", "Origin")
 	return true
 }
 
