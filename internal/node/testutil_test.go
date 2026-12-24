@@ -429,7 +429,9 @@ func newTaskEngineFixtureAt(t *testing.T, dbPath, mediaRoot, dataDir string, opt
 		}
 	}
 	catalog.AttachAssets(assets)
-	catalog.AttachOutcomeStatementBuilder(node.NewOutcomeStatementBuilder(nodes))
+	outcomeBuilder := node.NewOutcomeStatementBuilder(nodes)
+	catalog.AttachOutcomeStatementBuilder(outcomeBuilder)
+	catalog.AttachRetryNodeVerifier(outcomeBuilder)
 	assets.RegisterUsageChecker(nodes)
 	assets.RegisterUsageChecker(catalog)
 	if err := catalog.Start(ctx, options); err != nil {

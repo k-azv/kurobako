@@ -12,7 +12,13 @@ import type { NodeKind } from "@/components/nodeKinds";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
 import type { ImageAnnotateCommitPayload } from "@/lib/imageAnnotate";
 import type { ImageCropCommitPayload } from "@/lib/imageCrop";
-import type { TaskAction, TaskActionFailure, TaskActionNotice } from "@/lib/taskState";
+import type {
+  TaskAction,
+  TaskActionController,
+  TaskActionFailure,
+  TaskActionNotice,
+  TaskLevelAction,
+} from "@/lib/taskState";
 import type { MediaExportSnapshot } from "./mediaExport";
 import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
 
@@ -336,7 +342,8 @@ export interface CanvasOverlaySlotProps {
   configurationTaskActionError: TaskActionFailure | undefined;
   configurationTaskActionErrorTask: TaskSummary | undefined;
   configurationTaskActionNotice: TaskActionNotice | undefined;
-  onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
+  taskControl?: TaskActionController;
+  onTaskAction: (action: TaskLevelAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   enqueueConfigWork: (work: () => Promise<void>) => Promise<void>;
   flushPendingCanvasLayouts?: () => Promise<void>;

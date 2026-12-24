@@ -276,6 +276,24 @@ describe("taskState", () => {
     expect(canRetryTaskAction(ts("pending", "node", "pending"), retryErr)).toBe(false);
     expect(canRetryTaskAction(ts("done", "node", "succeeded"), retryErr)).toBe(false);
     expect(canRetryTaskAction(undefined, retryErr)).toBe(false);
+
+    // 同节点存在较新已完成任务 B 时，重开历史任务 A 的反馈必须优先指向活动任务 A
+    const reopenedHist = ts("hist-a", "node-shared", "pending", 1);
+    const newerDone = ts("newer-b", "node-shared", "succeeded", 10);
+    const histFailure: TaskActionFailure = { action: "withdraw", message: "撤回失败" };
+    const sharedView = deriveProjectTaskView([reopenedHist, newerDone], new Set());
+    expect(
+      configurationTaskActionFeedback(
+        "node-shared",
+        sharedView,
+        { "hist-a": "withdraw" },
+        { "hist-a": histFailure },
+      ),
+    ).toEqual({
+      task: reopenedHist,
+      pendingAction: "withdraw",
+      error: histFailure,
+    });
   });
 
   test("renders labels, actions, statuses, and guidance in en and zh-Hans", () => {
@@ -286,6 +304,8 @@ describe("taskState", () => {
       stop: "Stop",
       refresh: "Recheck",
       abandon: "Abandon",
+      retry_failed: "Retry failed",
+      retry: "Retry",
       open_settings: "Open Providers",
     });
     expect(taskStatusLabel(ts("a", "node", "pending"))).toBe("Queued locally");
@@ -313,6 +333,8 @@ describe("taskState", () => {
       stop: "停止",
       refresh: "重新查询",
       abandon: "放弃跟踪",
+      retry_failed: "重试失败",
+      retry: "重试",
       open_settings: "打开供应商",
     });
     expect(taskStatusLabel(ts("archiving-task", "node", "archiving"))).toBe("归档中");

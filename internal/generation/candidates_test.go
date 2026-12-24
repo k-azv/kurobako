@@ -225,6 +225,18 @@ func TestNativeBatchImagePersistsAllURLsBeforeDownloadAndArchivesIndependently(t
 	if len(adoptions) != 3 || !adoptions[0] || adoptions[1] || adoptions[2] {
 		t.Fatalf("adopt flags = %v, want [true false false]", adoptions)
 	}
+	versionByCand := map[int]int{}
+	for _, v := range versions {
+		versionByCand[v.CandidateIndex] = v.VersionNumber
+	}
+	for _, cand := range final.Candidates {
+		if cand.VersionNumber != versionByCand[cand.CandidateIndex] || cand.VersionNumber <= 0 {
+			t.Fatalf("candidate %d version_number = %d, want %d", cand.CandidateIndex, cand.VersionNumber, versionByCand[cand.CandidateIndex])
+		}
+		if cand.AllowedActions == nil || len(cand.AllowedActions) != 0 {
+			t.Fatalf("terminal candidate %d allowed_actions = %#v, want []", cand.CandidateIndex, cand.AllowedActions)
+		}
+	}
 }
 
 func TestNativeBatchMixedFailuresRefreshAndAbandon(t *testing.T) {

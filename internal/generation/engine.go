@@ -118,6 +118,21 @@ func (service *Service) outcomeBuilderSnapshot() OutcomeStatementBuilder {
 	return service.outcomeBuilder
 }
 
+func (service *Service) AttachRetryNodeVerifier(verifier RetryNodeVerifier) {
+	if service == nil {
+		return
+	}
+	service.outcomeMu.Lock()
+	service.retryNodeVerifier = verifier
+	service.outcomeMu.Unlock()
+}
+
+func (service *Service) retryNodeVerifierSnapshot() RetryNodeVerifier {
+	service.outcomeMu.RLock()
+	defer service.outcomeMu.RUnlock()
+	return service.retryNodeVerifier
+}
+
 func normalizeEngineOptions(options EngineOptions) EngineOptions {
 	if options.GlobalSlotLimit <= 0 {
 		options.GlobalSlotLimit = 4
@@ -640,12 +655,18 @@ func (engine *taskEngine) runClaimedTask(
 		candidates := cloneCandidateRecords(record.Candidates)
 		changed := make([]int, 0, len(candidates))
 		for i := range candidates {
+			if isTerminalStatus(candidates[i].Status) {
+				continue
+			}
 			if candidates[i].Status != TaskStatusPending {
 				return nil
 			}
 			candidates[i].Status = TaskStatusSubmitting
 			candidates[i].UpdatedAt = now
 			changed = append(changed, i)
+		}
+		if len(changed) == 0 {
+			return nil
 		}
 		stmts, _, err := buildCandidateCommitStatements(record, candidates, changed, now)
 		if err != nil {
@@ -694,7 +715,7 @@ func (engine *taskEngine) settleClaimedBeforeStart(taskID, nodeKind string, cand
 	}
 	if candidateIndex >= 0 {
 		engine.settleCandidateTerminal(
-			record.ID, candidateIndex, []TaskStatus{TaskStatusSubmitting},
+			record.ID, candidateIndex, []TaskStatus{TaskStatusSubmitting}, "",
 			TaskStatusFailed, SubmitEvidenceNotSent, CodeLocalQueuedInterrupted, nil,
 		)
 		return
@@ -735,14 +756,17 @@ func (engine *taskEngine) settleUnwiredFailure(taskID string, candidateIndex int
 				return err
 			}
 			applyAggregateToRecord(&record, agg, candidates)
-			updated = service.presentTaskSummary(record)
+			updated = service.presentTaskSummaryCtx(writeCtx, record)
 			changed = true
 			return nil
 		}
-		if record.Status != TaskStatusSubmitting || record.SubmitEvidence != SubmitEvidenceNotSent {
+		if record.Status != TaskStatusSubmitting {
 			return nil
 		}
 		if record.NodeKind == NodeKindText {
+			if record.SubmitEvidence != SubmitEvidenceNotSent {
+				return nil
+			}
 			const match = `status='submitting' AND submit_evidence='not_sent'`
 			results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
 				{
@@ -809,7 +833,7 @@ func (engine *taskEngine) settleUnwiredFailure(taskID string, candidateIndex int
 			return err
 		}
 		applyAggregateToRecord(&record, agg, candidates)
-		updated = service.presentTaskSummary(record)
+		updated = service.presentTaskSummaryCtx(writeCtx, record)
 		changed = true
 		return nil
 	})

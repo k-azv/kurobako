@@ -37,6 +37,7 @@ import {
 } from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import { TextReasoningBar } from "@/components/shared/TextReasoningBar";
+import { TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import type {
   HighlightedReferenceEdge,
   SaveDesignSheetSource,
@@ -48,13 +49,19 @@ import {
   promptTokensEqual,
   promptTokensHaveContent,
 } from "@/lib/promptTokens";
-import type { TaskAction, TaskActionFailure, TaskActionNotice } from "@/lib/taskState";
+import type {
+  TaskAction,
+  TaskActionController,
+  TaskActionFailure,
+  TaskActionNotice,
+  TaskLevelAction,
+} from "@/lib/taskState";
 import { renderValidationIssue } from "@/lib/validationMessages";
 import { formatConfigurationError } from "./ConfigurationControls";
 import { useNodeConfigActions } from "./useNodeConfigActions";
 import { ConfigurationFooter } from "./configurationFooter";
+import { ConfigurationDockShell, useDrawerTransition } from "./configurationDockShell";
 import {
-  ConfigurationDockShell,
   ConfigurationFeedback,
   ConfigurationModeRow,
   ConfigurationModelStatusBanner,
@@ -65,7 +72,7 @@ import {
   ConfigurationTextReferences,
   ConfigurationWarningStrip,
   inlineConfigurationQuota,
-  useDrawerTransition,
+  inlineFailureGuidanceTask,
 } from "./configurationPanelView";
 import { usePromptMentionCanvas } from "./usePromptMentionCanvas";
 import { useDesignSheetQuickSave } from "./DesignSheetSlotPreview";
@@ -110,7 +117,8 @@ export interface NodeConfigurationProps {
   taskActionNotice?: TaskActionNotice;
   onTaskActionErrorDismiss?: (taskID: string) => void;
   pendingTaskAction?: TaskAction;
-  onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
+  taskControl?: TaskActionController;
+  onTaskAction?: (action: TaskLevelAction, taskID: string) => Promise<void> | void;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   flushPendingCanvasLayouts?: () => Promise<void>;
   onUndo?: () => Promise<void>;
@@ -966,6 +974,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   );
 
   const audio = (node?.type ?? anchor.type) === "audio";
+  const inlineFailureTask = inlineFailureGuidanceTask(activeTask, props.latestTask, failureTask);
   const fallbackRetry =
     hasMutationError && hasRetryableMutation ? () => mutationRetryRef.current?.() : undefined;
   const onRetryMutation = typeChangeRecovery ? retryTypeChangeRecovery : fallbackRetry;
@@ -1013,6 +1022,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             failureTask={failureTask}
             taskActions={taskActions}
             pendingTaskAction={props.pendingTaskAction}
+            taskControl={props.taskControl}
             onTaskAction={props.onTaskAction}
             taskActionError={props.taskActionError}
             taskActionErrorTask={props.taskActionErrorTask}
@@ -1131,6 +1141,14 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
               }
               onDismissError={hasMutationError ? clearMutationError : undefined}
             />
+
+            {inlineFailureTask ? (
+              <TaskFailureGuidance
+                compact
+                task={inlineFailureTask}
+                onOpenProviders={onOpenProviders}
+              />
+            ) : null}
           </ConfigurationScrollBody>
 
           <ConfigurationFooter

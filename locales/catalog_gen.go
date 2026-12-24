@@ -834,6 +834,38 @@ func (msgs Messages) ErrNodeLocked() string {
 	return Catalog.Format(msgs.locale, "errNodeLocked", nil)
 }
 
+// ErrRetryNodeKindMismatch says "The node type changed and can no longer retry this task"
+// in the language the app shows.
+//
+// Error when retrying a failed multi-candidate task whose target node
+// changed project or node kind.
+func ErrRetryNodeKindMismatch() string { return In(i18n.Locale()).ErrRetryNodeKindMismatch() }
+
+// ErrRetryNodeKindMismatch says "The node type changed and can no longer retry this task"
+// in the language of msgs.
+//
+// Error when retrying a failed multi-candidate task whose target node
+// changed project or node kind.
+func (msgs Messages) ErrRetryNodeKindMismatch() string {
+	return Catalog.Format(msgs.locale, "errRetryNodeKindMismatch", nil)
+}
+
+// ErrRetryModelBindingChanged says "This model's protocol has changed; submit a new generation instead"
+// in the language the app shows.
+//
+// Error when retrying a failed multi-candidate task whose model is now
+// bound to a different protocol.
+func ErrRetryModelBindingChanged() string { return In(i18n.Locale()).ErrRetryModelBindingChanged() }
+
+// ErrRetryModelBindingChanged says "This model's protocol has changed; submit a new generation instead"
+// in the language of msgs.
+//
+// Error when retrying a failed multi-candidate task whose model is now
+// bound to a different protocol.
+func (msgs Messages) ErrRetryModelBindingChanged() string {
+	return Catalog.Format(msgs.locale, "errRetryModelBindingChanged", nil)
+}
+
 // ErrInvalidCandidateCount says "Candidate count must be between 1 and 4"
 // in the language the app shows.
 //
@@ -9786,6 +9818,38 @@ func (msgs Messages) TasksActionOpenSettings() string {
 	return Catalog.Format(msgs.locale, "tasksActionOpenSettings", nil)
 }
 
+// TasksActionRetryFailed says "Retry failed"
+// in the language the app shows.
+//
+// Task action button label to retry all failed candidates of a terminal
+// multi-candidate generation task in place.
+func TasksActionRetryFailed() string { return In(i18n.Locale()).TasksActionRetryFailed() }
+
+// TasksActionRetryFailed says "Retry failed"
+// in the language of msgs.
+//
+// Task action button label to retry all failed candidates of a terminal
+// multi-candidate generation task in place.
+func (msgs Messages) TasksActionRetryFailed() string {
+	return Catalog.Format(msgs.locale, "tasksActionRetryFailed", nil)
+}
+
+// TasksActionRetryCandidate says "Retry"
+// in the language the app shows.
+//
+// Candidate action button label to retry one specific failed candidate in
+// place.
+func TasksActionRetryCandidate() string { return In(i18n.Locale()).TasksActionRetryCandidate() }
+
+// TasksActionRetryCandidate says "Retry"
+// in the language of msgs.
+//
+// Candidate action button label to retry one specific failed candidate in
+// place.
+func (msgs Messages) TasksActionRetryCandidate() string {
+	return Catalog.Format(msgs.locale, "tasksActionRetryCandidate", nil)
+}
+
 // TasksStatusPending says "Queued locally"
 // in the language the app shows.
 //
@@ -10536,6 +10600,102 @@ func TasksAbandonDialogDescription() string { return In(i18n.Locale()).TasksAban
 // and execution impact.
 func (msgs Messages) TasksAbandonDialogDescription() string {
 	return Catalog.Format(msgs.locale, "tasksAbandonDialogDescription", nil)
+}
+
+// TasksAbandonCandidateDialogTitle says "Abandon tracking candidate #{index}?"
+// in the language the app shows.
+//
+// Title of the dialog confirming abandonment of local tracking for one
+// candidate in a multi-candidate task.
+func TasksAbandonCandidateDialogTitle(index int) string {
+	return In(i18n.Locale()).TasksAbandonCandidateDialogTitle(index)
+}
+
+// TasksAbandonCandidateDialogTitle says "Abandon tracking candidate #{index}?"
+// in the language of msgs.
+//
+// Title of the dialog confirming abandonment of local tracking for one
+// candidate in a multi-candidate task.
+func (msgs Messages) TasksAbandonCandidateDialogTitle(index int) string {
+	return Catalog.Format(msgs.locale, "tasksAbandonCandidateDialogTitle", map[string]any{"index": index})
+}
+
+// TasksAbandonCandidateDialogDescription says "This only stops local tracking for candidate #{index}. Other candidates keep running, and this remote job may continu…"
+// in the language the app shows.
+//
+// Warning description in the abandon dialog when targeting a single
+// candidate.
+func TasksAbandonCandidateDialogDescription(index int) string {
+	return In(i18n.Locale()).TasksAbandonCandidateDialogDescription(index)
+}
+
+// TasksAbandonCandidateDialogDescription says "This only stops local tracking for candidate #{index}. Other candidates keep running, and this remote job may continu…"
+// in the language of msgs.
+//
+// Warning description in the abandon dialog when targeting a single
+// candidate.
+func (msgs Messages) TasksAbandonCandidateDialogDescription(index int) string {
+	return Catalog.Format(msgs.locale, "tasksAbandonCandidateDialogDescription", map[string]any{"index": index})
+}
+
+// TasksCandidateLabel says "Candidate #{index}"
+// in the language the app shows.
+//
+// 1-based display label for a generation candidate slot.
+func TasksCandidateLabel(index int) string { return In(i18n.Locale()).TasksCandidateLabel(index) }
+
+// TasksCandidateLabel says "Candidate #{index}"
+// in the language of msgs.
+//
+// 1-based display label for a generation candidate slot.
+func (msgs Messages) TasksCandidateLabel(index int) string {
+	return Catalog.Format(msgs.locale, "tasksCandidateLabel", map[string]any{"index": index})
+}
+
+// TasksCandidatesToggle says "Candidates"
+// in the language the app shows.
+//
+// Disclosure trigger label that expands per-candidate status and controls.
+func TasksCandidatesToggle() string { return In(i18n.Locale()).TasksCandidatesToggle() }
+
+// TasksCandidatesToggle says "Candidates"
+// in the language of msgs.
+//
+// Disclosure trigger label that expands per-candidate status and controls.
+func (msgs Messages) TasksCandidatesToggle() string {
+	return Catalog.Format(msgs.locale, "tasksCandidatesToggle", nil)
+}
+
+// TasksCandidateStripAriaLabel says "Candidate statuses: {summary}"
+// in the language the app shows.
+//
+// Accessible label summarizing the compact candidate status strip.
+func TasksCandidateStripAriaLabel(summary string) string {
+	return In(i18n.Locale()).TasksCandidateStripAriaLabel(summary)
+}
+
+// TasksCandidateStripAriaLabel says "Candidate statuses: {summary}"
+// in the language of msgs.
+//
+// Accessible label summarizing the compact candidate status strip.
+func (msgs Messages) TasksCandidateStripAriaLabel(summary string) string {
+	return Catalog.Format(msgs.locale, "tasksCandidateStripAriaLabel", map[string]any{"summary": summary})
+}
+
+// TasksCandidateVersionBadge says "V{version}"
+// in the language the app shows.
+//
+// Version badge shown on a succeeded generation candidate row.
+func TasksCandidateVersionBadge(version int) string {
+	return In(i18n.Locale()).TasksCandidateVersionBadge(version)
+}
+
+// TasksCandidateVersionBadge says "V{version}"
+// in the language of msgs.
+//
+// Version badge shown on a succeeded generation candidate row.
+func (msgs Messages) TasksCandidateVersionBadge(version int) string {
+	return Catalog.Format(msgs.locale, "tasksCandidateVersionBadge", map[string]any{"version": version})
 }
 
 // TasksStopDecisionDialogTitle says "Keep the generated text?"

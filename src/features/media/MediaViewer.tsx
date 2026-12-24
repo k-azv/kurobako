@@ -56,6 +56,7 @@ import {
 } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import type { MediaKind } from "@/lib/mediaAssets";
+import type { TaskActionController } from "@/lib/taskState";
 import { isSameBatchDirectSwitch } from "@/lib/versionBatch";
 import { cn } from "@/lib/utils";
 import {
@@ -166,6 +167,8 @@ interface MediaViewerProps {
   exportState: MediaExportSnapshot;
   tasksByID?: ReadonlyMap<string, TaskSummary>;
   latestTask?: TaskSummary;
+  taskControl?: TaskActionController;
+  nodeAvailable?: boolean;
   onEditImage?: (target: DerivedImageEditTarget) => void;
   onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>;
   onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>;
@@ -188,6 +191,8 @@ function MediaViewerContent({
   exportState,
   tasksByID,
   latestTask,
+  taskControl,
+  nodeAvailable = true,
   onEditImage,
   onApplyVersionConfig,
   onBranchVersion,
@@ -581,11 +586,14 @@ function MediaViewerContent({
                 kind={value.kind}
                 scope={gridScope}
                 hasBatchScope={hasBatchScope}
+                batchTask={resolvedBatchTask}
                 batchItems={batchItems}
                 allVersions={versionState.versions}
                 previewVersionID={versionState.previewVersion?.id ?? ""}
                 selectedVersionID={versionState.selectedVersionID}
                 taskLocked={Boolean(value.taskLocked)}
+                nodeAvailable={nodeAvailable}
+                taskControl={taskControl}
                 canSelectVersion={Boolean(versionSwitchFlow)}
                 canBranchVersion={Boolean(value.nodeID && onBranchVersion)}
                 switchingVersionID={switchingVersionID}

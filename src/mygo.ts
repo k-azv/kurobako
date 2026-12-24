@@ -285,11 +285,13 @@ export interface CandidateSummary {
   candidate_index: number;
   status: TaskStatus;
   submit_evidence: SubmitEvidence;
+  allowed_actions: TaskAllowedAction[];
   progress: number;
   error_code: string;
   error_params: Record<string, string>;
   output_asset_id: string;
   version_id: string;
+  version_number: number;
   created_at: number;
   updated_at: number;
   finished_at: number;
@@ -1231,7 +1233,7 @@ export type StoppedTextDecision = "keep" | "restore";
 
 export type SubmitEvidence = "not_sent" | "rejected" | "accepted" | "ambiguous";
 
-export type TaskAllowedAction = "withdraw" | "cancel" | "stop" | "refresh" | "abandon" | "open_settings";
+export type TaskAllowedAction = "withdraw" | "cancel" | "stop" | "refresh" | "abandon" | "retry_failed" | "retry" | "open_settings";
 
 export type TaskStatus = "pending" | "submitting" | "queued" | "running" | "archiving" | "uncertain" | "succeeded" | "partial_succeeded" | "failed" | "cancelled" | "abandoned";
 
@@ -1532,11 +1534,17 @@ export const Nodes = {
 } as const;
 
 export const Generation = {
+  abandonCandidate(taskID: string, candidateIndex: number): Promise<TaskSummary> {
+    return call("Generation.AbandonCandidate", taskID, candidateIndex);
+  },
   abandonTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.AbandonTask", taskID);
   },
   attachTextTaskStream(taskID: string): Promise<TextStreamSnapshot> {
     return call("Generation.AttachTextTaskStream", taskID);
+  },
+  cancelCandidate(taskID: string, candidateIndex: number): Promise<CancelTaskResult> {
+    return call("Generation.CancelCandidate", taskID, candidateIndex);
   },
   cancelTask(taskID: string): Promise<CancelTaskResult> {
     return call("Generation.CancelTask", taskID);
@@ -1580,6 +1588,9 @@ export const Generation = {
   pingProvider(input: PingProviderInput): Promise<PingResult> {
     return call("Generation.PingProvider", input);
   },
+  refreshCandidate(taskID: string, candidateIndex: number): Promise<TaskSummary> {
+    return call("Generation.RefreshCandidate", taskID, candidateIndex);
+  },
   refreshTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.RefreshTask", taskID);
   },
@@ -1595,11 +1606,20 @@ export const Generation = {
   resolveTextModel(input: ResolveTextModelInput): Promise<TextModelResolution> {
     return call("Generation.ResolveTextModel", input);
   },
+  retryCandidate(taskID: string, candidateIndex: number): Promise<TaskSummary> {
+    return call("Generation.RetryCandidate", taskID, candidateIndex);
+  },
+  retryFailedCandidates(taskID: string): Promise<TaskSummary> {
+    return call("Generation.RetryFailedCandidates", taskID);
+  },
   stopTextTask(taskID: string): Promise<StopTextTaskResult> {
     return call("Generation.StopTextTask", taskID);
   },
   updateProvider(input: UpdateProviderInput): Promise<ProviderSummary> {
     return call("Generation.UpdateProvider", input);
+  },
+  withdrawCandidate(taskID: string, candidateIndex: number): Promise<TaskSummary> {
+    return call("Generation.WithdrawCandidate", taskID, candidateIndex);
   },
   withdrawTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.WithdrawTask", taskID);

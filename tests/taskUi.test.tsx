@@ -55,9 +55,6 @@ afterEach(async () => {
 const listBase = {
   open: true,
   onOpenChange: () => {},
-  pendingTaskActions: {},
-  taskActionErrors: {},
-  taskActionNotices: {},
   taskListError: "",
   nodeProjection: new Map(),
   canvasReadState: "loading" as const,
@@ -65,26 +62,52 @@ const listBase = {
 
 async function renderList(
   tasks: TaskSummary[],
-  overrides: Partial<ComponentProps<typeof TaskListPopover>> = {},
+  overrides: Partial<ComponentProps<typeof TaskListPopover>> & {
+    pendingTaskActions?: ComponentProps<typeof TaskListPopover>["taskControl"]["pendingTaskActions"];
+    taskActionErrors?: ComponentProps<typeof TaskListPopover>["taskControl"]["taskActionErrors"];
+    taskActionNotices?: ComponentProps<typeof TaskListPopover>["taskControl"]["taskActionNotices"];
+  } = {},
 ) {
   await cleanupDom();
+  const { pendingTaskActions, taskActionErrors, taskActionNotices, taskControl: customControl, ...rest } = overrides;
   const mocks = {
     onRetryTaskList: mock(() => {}),
     onAction: mock(() => {}),
-    onDismissActionError: mock(() => {}),
-    onDismissTaskActionNotice: mock(() => {}),
+    onDismissActionError: mock((_taskID: string) => {}),
+    onDismissTaskActionNotice: mock((_taskID: string) => {}),
     onFocusNode: mock(() => {}),
     onEditConfig: mock(() => {}),
     onOpenProviders: mock(() => {}),
     onDismiss: mock(() => {}),
     onClearFinished: mock(() => {}),
   };
+  const taskControl = customControl ?? {
+    pendingTaskActions: pendingTaskActions ?? {},
+    taskActionErrors: taskActionErrors ?? {},
+    taskActionNotices: taskActionNotices ?? {},
+    onTaskAction: mocks.onAction,
+    onDismissTaskFeedback: (id: string) => {
+      mocks.onDismissActionError(id);
+      mocks.onDismissTaskActionNotice(id);
+    },
+    pendingCandidateActions: {},
+    candidateActionErrors: {},
+    candidateActionNotices: {},
+    onCandidateAction: mock(() => {}),
+    onDismissCandidateFeedback: mock(() => {}),
+  };
   const view = await render(
     <TaskListPopover
       {...listBase}
       view={deriveProjectTaskView(tasks, new Set())}
-      {...mocks}
-      {...overrides}
+      taskControl={taskControl}
+      onRetryTaskList={mocks.onRetryTaskList}
+      onDismiss={mocks.onDismiss}
+      onClearFinished={mocks.onClearFinished}
+      onFocusNode={mocks.onFocusNode}
+      onEditConfig={mocks.onEditConfig}
+      onOpenProviders={mocks.onOpenProviders}
+      {...rest}
     />,
   );
   await flushMicrotasks(2);
@@ -111,6 +134,7 @@ describe("TaskAbandonDialog", () => {
           </button>
           <TaskAbandonDialog
             open
+            target={{ kind: "task", taskID: cur.id }}
             task={cur}
             onClose={onClose}
             onRefresh={async () => {
@@ -149,6 +173,7 @@ describe("TaskAbandonDialog", () => {
     const failView = await render(
       <TaskAbandonDialog
         open
+        target={{ kind: "task", taskID: "1" }}
         task={vTask("uncertain")}
         onClose={onFailClose}
         onRefresh={async () => ({})}

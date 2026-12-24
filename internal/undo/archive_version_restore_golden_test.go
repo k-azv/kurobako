@@ -58,7 +58,9 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)
 	f.catalog.AttachAssets(f.assets)
-	f.catalog.AttachOutcomeStatementBuilder(node.NewOutcomeStatementBuilder(f.nodes))
+	outcomeBuilder := node.NewOutcomeStatementBuilder(f.nodes)
+	f.catalog.AttachOutcomeStatementBuilder(outcomeBuilder)
+	f.catalog.AttachRetryNodeVerifier(outcomeBuilder)
 	if err := f.catalog.Start(f.ctx, generation.EngineOptions{
 		GlobalSlotLimit:      2,
 		PerProviderSlotLimit: 2,

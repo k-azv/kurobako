@@ -222,6 +222,14 @@
   "@errNodeLocked": {
     "description": "Error when modifying or deleting a node locked by non-terminal generation tasks."
   },
+  "errRetryNodeKindMismatch": "The node type changed and can no longer retry this task",
+  "@errRetryNodeKindMismatch": {
+    "description": "Error when retrying a failed multi-candidate task whose target node changed project or node kind."
+  },
+  "errRetryModelBindingChanged": "This model's protocol has changed; submit a new generation instead",
+  "@errRetryModelBindingChanged": {
+    "description": "Error when retrying a failed multi-candidate task whose model is now bound to a different protocol."
+  },
   "errInvalidCandidateCount": "Candidate count must be between 1 and 4",
   "@errInvalidCandidateCount": {
     "description": "Error when submitting a media generation task with a candidate count outside 1..4."
@@ -3156,6 +3164,14 @@
   "@tasksActionOpenSettings": {
     "description": "Task action button label in read-only protection mode to open provider settings."
   },
+  "tasksActionRetryFailed": "Retry failed",
+  "@tasksActionRetryFailed": {
+    "description": "Task action button label to retry all failed candidates of a terminal multi-candidate generation task in place."
+  },
+  "tasksActionRetryCandidate": "Retry",
+  "@tasksActionRetryCandidate": {
+    "description": "Candidate action button label to retry one specific failed candidate in place."
+  },
   "tasksStatusPending": "Queued locally",
   "@tasksStatusPending": {
     "description": "Task status label in the task list when waiting for local dispatch."
@@ -3445,6 +3461,60 @@
   "tasksAbandonDialogDescription": "This only unlocks the node and stops local tracking. The remote task may continue running and incur charges",
   "@tasksAbandonDialogDescription": {
     "description": "Warning description in the abandon task dialog explaining remote billing and execution impact."
+  },
+  "tasksAbandonCandidateDialogTitle": "Abandon tracking candidate #{index}?",
+  "@tasksAbandonCandidateDialogTitle": {
+    "description": "Title of the dialog confirming abandonment of local tracking for one candidate in a multi-candidate task.",
+    "placeholders": {
+      "index": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "tasksAbandonCandidateDialogDescription": "This only stops local tracking for candidate #{index}. Other candidates keep running, and this remote job may continue running and incur charges",
+  "@tasksAbandonCandidateDialogDescription": {
+    "description": "Warning description in the abandon dialog when targeting a single candidate.",
+    "placeholders": {
+      "index": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "tasksCandidateLabel": "Candidate #{index}",
+  "@tasksCandidateLabel": {
+    "description": "1-based display label for a generation candidate slot.",
+    "placeholders": {
+      "index": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "tasksCandidatesToggle": "Candidates",
+  "@tasksCandidatesToggle": {
+    "description": "Disclosure trigger label that expands per-candidate status and controls."
+  },
+  "tasksCandidateStripAriaLabel": "Candidate statuses: {summary}",
+  "@tasksCandidateStripAriaLabel": {
+    "description": "Accessible label summarizing the compact candidate status strip.",
+    "placeholders": {
+      "summary": {
+        "type": "String",
+        "example": "Candidate #1: Completed, Candidate #2: Generating"
+      }
+    }
+  },
+  "tasksCandidateVersionBadge": "V{version}",
+  "@tasksCandidateVersionBadge": {
+    "description": "Version badge shown on a succeeded generation candidate row.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "3"
+      }
+    }
   },
   "tasksStopDecisionDialogTitle": "Keep the generated text?",
   "@tasksStopDecisionDialogTitle": {

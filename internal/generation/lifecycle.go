@@ -142,20 +142,41 @@ func (engine *taskEngine) settlePreUploadForQuit(exec *activeExecution) {
 			return
 		}
 		engine.settleCandidateTerminal(
-			record.ID, exec.candidateIndex, []TaskStatus{TaskStatusSubmitting},
+			record.ID, exec.candidateIndex, []TaskStatus{TaskStatusSubmitting}, "",
 			TaskStatusFailed, SubmitEvidenceNotSent, CodeLocalQueuedInterrupted, nil,
 		)
 		return
 	}
-	if record.Status != TaskStatusSubmitting ||
-		record.SubmitEvidence != SubmitEvidenceNotSent {
-		return
-	}
 	if record.NodeKind == NodeKindText {
+		if record.Status != TaskStatusSubmitting || record.SubmitEvidence != SubmitEvidenceNotSent {
+			return
+		}
 		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
 		return
 	}
-	engine.settleSubmitFailure(record, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
+	if len(record.Candidates) == 0 {
+		return
+	}
+	// native_batch 原地重试时父聚合 submit_evidence 可能仍为 accepted，仅结算处于 submitting(not_sent) 的候选
+	_, _, _ = engine.mutateCandidatesTx(record.ID, true, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
+		changed := make([]int, 0, len(candidates))
+		for i := range candidates {
+			c := &candidates[i]
+			if c.Status != TaskStatusSubmitting || c.SubmitEvidence != SubmitEvidenceNotSent {
+				continue
+			}
+			c.Status = TaskStatusFailed
+			c.SubmitEvidence = SubmitEvidenceNotSent
+			c.ErrorCode = CodeLocalQueuedInterrupted
+			c.ErrorParams = map[string]string{}
+			c.NextPollAt = 0
+			c.PollFailCount = 0
+			c.FinishedAt = now
+			c.UpdatedAt = now
+			changed = append(changed, i)
+		}
+		return changed, nil, nil
+	})
 }
 
 // settleTextStreamForQuit 先断流并由独立 dbCtx 同步落盘 failed，写库成功后才关闭会话

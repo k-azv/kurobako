@@ -328,6 +328,18 @@ export interface Messages {
    */
   errNodeLocked(): string;
   /**
+   * Error when retrying a failed multi-candidate task whose target node changed project or node kind.
+   *
+   * `The node type changed and can no longer retry this task`
+   */
+  errRetryNodeKindMismatch(): string;
+  /**
+   * Error when retrying a failed multi-candidate task whose model is now bound to a different protocol.
+   *
+   * `This model's protocol has changed; submit a new generation instead`
+   */
+  errRetryModelBindingChanged(): string;
+  /**
    * Error when submitting a media generation task with a candidate count outside 1..4.
    *
    * `Candidate count must be between 1 and 4`
@@ -3772,6 +3784,18 @@ export interface Messages {
    */
   tasksActionOpenSettings(): string;
   /**
+   * Task action button label to retry all failed candidates of a terminal multi-candidate generation task in place.
+   *
+   * `Retry failed`
+   */
+  tasksActionRetryFailed(): string;
+  /**
+   * Candidate action button label to retry one specific failed candidate in place.
+   *
+   * `Retry`
+   */
+  tasksActionRetryCandidate(): string;
+  /**
    * Task status label in the task list when waiting for local dispatch.
    *
    * `Queued locally`
@@ -4059,6 +4083,42 @@ export interface Messages {
    * `This only unlocks the node and stops local tracking. The remote task may continue running and incur charges`
    */
   tasksAbandonDialogDescription(): string;
+  /**
+   * Title of the dialog confirming abandonment of local tracking for one candidate in a multi-candidate task.
+   *
+   * `Abandon tracking candidate #{index}?`
+   */
+  tasksAbandonCandidateDialogTitle(index: number): string;
+  /**
+   * Warning description in the abandon dialog when targeting a single candidate.
+   *
+   * `This only stops local tracking for candidate #{index}. Other candidates keep running, and this remote job may continue running and incur charges`
+   */
+  tasksAbandonCandidateDialogDescription(index: number): string;
+  /**
+   * 1-based display label for a generation candidate slot.
+   *
+   * `Candidate #{index}`
+   */
+  tasksCandidateLabel(index: number): string;
+  /**
+   * Disclosure trigger label that expands per-candidate status and controls.
+   *
+   * `Candidates`
+   */
+  tasksCandidatesToggle(): string;
+  /**
+   * Accessible label summarizing the compact candidate status strip.
+   *
+   * `Candidate statuses: {summary}`
+   */
+  tasksCandidateStripAriaLabel(summary: string): string;
+  /**
+   * Version badge shown on a succeeded generation candidate row.
+   *
+   * `V{version}`
+   */
+  tasksCandidateVersionBadge(version: number): string;
   /**
    * Title of the dialog asking whether to keep generated text over the current text node body.
    *
@@ -9703,6 +9763,8 @@ const catalog = createCatalog<Messages>({
     "errVersionOutputIncompatible": [],
     "errRestoreMediaDeleted": [],
     "errNodeLocked": [],
+    "errRetryNodeKindMismatch": [],
+    "errRetryModelBindingChanged": [],
     "errInvalidCandidateCount": [],
     "errModelNodeKindMismatch": [],
     "errInputModeUnsupported": [],
@@ -10277,6 +10339,8 @@ const catalog = createCatalog<Messages>({
     "tasksActionAbandon": [],
     "tasksActionStop": [],
     "tasksActionOpenSettings": [],
+    "tasksActionRetryFailed": [],
+    "tasksActionRetryCandidate": [],
     "tasksStatusPending": [],
     "tasksStatusSubmitting": [],
     "tasksStatusRemoteQueued": [],
@@ -10325,6 +10389,12 @@ const catalog = createCatalog<Messages>({
     "tasksAbandonFailedRetry": [],
     "tasksAbandonDialogTitle": [],
     "tasksAbandonDialogDescription": [],
+    "tasksAbandonCandidateDialogTitle": ["index"],
+    "tasksAbandonCandidateDialogDescription": ["index"],
+    "tasksCandidateLabel": ["index"],
+    "tasksCandidatesToggle": [],
+    "tasksCandidateStripAriaLabel": ["summary"],
+    "tasksCandidateVersionBadge": ["version"],
     "tasksStopDecisionDialogTitle": [],
     "tasksStopDecisionDialogDescription": [],
     "tasksStopDecisionPreviewLabel": [],
@@ -11312,6 +11382,8 @@ const catalog = createCatalog<Messages>({
       "errVersionOutputIncompatible": "Generation version output is incompatible with this node type",
       "errRestoreMediaDeleted": "Asset was deleted and cannot be undone",
       "errNodeLocked": "Node has unfinished generation tasks",
+      "errRetryNodeKindMismatch": "The node type changed and can no longer retry this task",
+      "errRetryModelBindingChanged": "This model's protocol has changed; submit a new generation instead",
       "errInvalidCandidateCount": "Candidate count must be between 1 and 4",
       "errModelNodeKindMismatch": "Selected model does not match this node type",
       "errInputModeUnsupported": "Selected model does not support the current input mode",
@@ -11886,6 +11958,8 @@ const catalog = createCatalog<Messages>({
       "tasksActionAbandon": "Abandon",
       "tasksActionStop": "Stop",
       "tasksActionOpenSettings": "Open Providers",
+      "tasksActionRetryFailed": "Retry failed",
+      "tasksActionRetryCandidate": "Retry",
       "tasksStatusPending": "Queued locally",
       "tasksStatusSubmitting": "Submitting",
       "tasksStatusRemoteQueued": "Queued remotely",
@@ -11934,6 +12008,12 @@ const catalog = createCatalog<Messages>({
       "tasksAbandonFailedRetry": "Failed to abandon tracking. Please try again",
       "tasksAbandonDialogTitle": "Abandon tracking this task?",
       "tasksAbandonDialogDescription": "This only unlocks the node and stops local tracking. The remote task may continue running and incur charges",
+      "tasksAbandonCandidateDialogTitle": "Abandon tracking candidate #{index}?",
+      "tasksAbandonCandidateDialogDescription": "This only stops local tracking for candidate #{index}. Other candidates keep running, and this remote job may continue running and incur charges",
+      "tasksCandidateLabel": "Candidate #{index}",
+      "tasksCandidatesToggle": "Candidates",
+      "tasksCandidateStripAriaLabel": "Candidate statuses: {summary}",
+      "tasksCandidateVersionBadge": "V{version}",
       "tasksStopDecisionDialogTitle": "Keep the generated text?",
       "tasksStopDecisionDialogDescription": "The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps the original text",
       "tasksStopDecisionPreviewLabel": "Generated text preview",
@@ -12920,6 +13000,8 @@ const catalog = createCatalog<Messages>({
       "errVersionOutputIncompatible": "生成版本输出与节点类型不兼容",
       "errRestoreMediaDeleted": "素材已删除，无法撤销",
       "errNodeLocked": "节点存在未结束的生成任务",
+      "errRetryNodeKindMismatch": "节点类型已变更，无法原地重试该任务",
+      "errRetryModelBindingChanged": "该模型的协议绑定已变更，请重新发起生成",
       "errInvalidCandidateCount": "生成数量必须在 1 到 4 之间",
       "errModelNodeKindMismatch": "所选模型与节点类型不匹配",
       "errInputModeUnsupported": "所选模型不支持当前输入模式",
@@ -13494,6 +13576,8 @@ const catalog = createCatalog<Messages>({
       "tasksActionAbandon": "放弃跟踪",
       "tasksActionStop": "停止",
       "tasksActionOpenSettings": "打开供应商",
+      "tasksActionRetryFailed": "重试失败",
+      "tasksActionRetryCandidate": "重试",
       "tasksStatusPending": "本地排队中",
       "tasksStatusSubmitting": "提交中",
       "tasksStatusRemoteQueued": "远端排队中",
@@ -13542,6 +13626,12 @@ const catalog = createCatalog<Messages>({
       "tasksAbandonFailedRetry": "放弃跟踪失败，请重试",
       "tasksAbandonDialogTitle": "放弃跟踪生成任务？",
       "tasksAbandonDialogDescription": "仅解除当前节点锁定并停止本地跟踪，远端任务可能仍在继续运行与计费",
+      "tasksAbandonCandidateDialogTitle": "放弃跟踪候选 #{index}？",
+      "tasksAbandonCandidateDialogDescription": "仅停止本地跟踪候选 #{index}，其他候选不受影响；该远端任务可能仍在继续运行与计费",
+      "tasksCandidateLabel": "候选 #{index}",
+      "tasksCandidatesToggle": "候选明细",
+      "tasksCandidateStripAriaLabel": "候选状态：{summary}",
+      "tasksCandidateVersionBadge": "V{version}",
       "tasksStopDecisionDialogTitle": "保留生成的正文？",
       "tasksStopDecisionDialogDescription": "节点已有正文。保留并覆盖会写入生成的正文（可用 Ctrl+Z 撤回），还原则保持原正文不变",
       "tasksStopDecisionPreviewLabel": "生成正文预览",

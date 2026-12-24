@@ -384,10 +384,106 @@ func candidateCancelable(candidate CandidateRecord, capability CancelCapability)
 	}
 }
 
-// projectCandidateAllowedActions 从候选切片聚合父任务允许操作，严格守卫 ADR 0013 安全边界
-func projectCandidateAllowedActions(task TaskRecord, protectedMode bool) []TaskAllowedAction {
-	allPending := true
+func taskAllowsRetry(task TaskRecord, pctx ActionProjectionContext) bool {
+	if task.NodeKind == NodeKindText || task.RequestedCount <= 1 {
+		return false
+	}
+	if task.Status != TaskStatusPartialSucceeded && task.Status != TaskStatusFailed {
+		return false
+	}
+	if pctx.ProtectedMode || !pctx.ProviderExists || pctx.NodeLocked {
+		return false
+	}
+	for _, c := range task.Candidates {
+		if !isTerminalStatus(c.Status) {
+			return false
+		}
+	}
+	return true
+}
+
+// ProjectCandidateAllowedActions 是全仓唯一的候选级 AllowedActions 权威投影入口
+func ProjectCandidateAllowedActions(
+	task TaskRecord,
+	candidate CandidateRecord,
+	pctx ActionProjectionContext,
+) []TaskAllowedAction {
+	if task.NodeKind == NodeKindText {
+		return []TaskAllowedAction{}
+	}
+	if isTerminalStatus(candidate.Status) {
+		if candidate.Status == TaskStatusFailed && taskAllowsRetry(task, pctx) {
+			return []TaskAllowedAction{TaskActionRetry}
+		}
+		return []TaskAllowedAction{}
+	}
+	if candidate.Status == TaskStatusPending {
+		pendingCount := 0
+		for _, other := range task.Candidates {
+			if other.Status == TaskStatusPending {
+				pendingCount++
+			}
+		}
+		actions := make([]TaskAllowedAction, 0, 2)
+		if pctx.ProtectedMode {
+			actions = append(actions, TaskActionOpenSettings)
+		}
+		// 多候选 native_batch 仍有 >=2 个 pending 候选时不可在提交前局部拆分，仅允许任务级撤回
+		if !(task.ExecutionMode == ExecutionModeNativeBatch && pendingCount >= 2) {
+			actions = append(actions, TaskActionWithdraw)
+		}
+		return actions
+	}
+	suspended := pctx.ProtectedMode || candidate.ErrorCode == CodeProviderMissing
+	actions := make([]TaskAllowedAction, 0, 3)
+	switch candidate.Status {
+	case TaskStatusSubmitting:
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings}
+		}
+		return []TaskAllowedAction{}
+	case TaskStatusQueued, TaskStatusRunning:
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		if candidateCancelable(candidate, task.CancelCapability) {
+			actions = append(actions, TaskActionCancel)
+		}
+		if candidate.HasRemoteLocator() {
+			actions = append(actions, TaskActionRefresh)
+		}
+		actions = append(actions, TaskActionAbandon)
+		return actions
+	case TaskStatusArchiving:
+		if !candidate.HasRemoteLocator() {
+			if suspended {
+				return []TaskAllowedAction{TaskActionOpenSettings}
+			}
+			return []TaskAllowedAction{}
+		}
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		return []TaskAllowedAction{TaskActionAbandon}
+	case TaskStatusUncertain:
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		if candidate.HasRemoteLocator() {
+			actions = append(actions, TaskActionRefresh)
+		}
+		actions = append(actions, TaskActionAbandon)
+		return actions
+	default:
+		return []TaskAllowedAction{}
+	}
+}
+
+// projectMediaTaskAllowedActions 从候选切片聚合父任务允许操作，严格守卫 ADR 0013 安全边界
+func projectMediaTaskAllowedActions(task TaskRecord, pctx ActionProjectionContext) []TaskAllowedAction {
+	allNonTerminalPending := true
 	hasNonTerminal := false
+	hasFailed := false
 	hasProviderMissing := false
 	hasCancelable := false
 	hasRefreshable := false
@@ -395,13 +491,16 @@ func projectCandidateAllowedActions(task TaskRecord, protectedMode bool) []TaskA
 	hasAbandonTarget := false
 
 	for _, c := range task.Candidates {
-		if c.Status != TaskStatusPending {
-			allPending = false
-		}
 		if isTerminalStatus(c.Status) {
+			if c.Status == TaskStatusFailed {
+				hasFailed = true
+			}
 			continue
 		}
 		hasNonTerminal = true
+		if c.Status != TaskStatusPending {
+			allNonTerminalPending = false
+		}
 		if c.ErrorCode == CodeProviderMissing {
 			hasProviderMissing = true
 		}
@@ -437,19 +536,19 @@ func projectCandidateAllowedActions(task TaskRecord, protectedMode bool) []TaskA
 			}
 		}
 	}
-	if allPending {
-		if len(task.Candidates) == 0 {
-			return []TaskAllowedAction{}
-		}
-		if protectedMode {
+	if hasNonTerminal && allNonTerminalPending {
+		if pctx.ProtectedMode {
 			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionWithdraw}
 		}
 		return []TaskAllowedAction{TaskActionWithdraw}
 	}
 	if !hasNonTerminal {
+		if hasFailed && taskAllowsRetry(task, pctx) {
+			return []TaskAllowedAction{TaskActionRetryFailed}
+		}
 		return []TaskAllowedAction{}
 	}
-	suspended := protectedMode || hasProviderMissing
+	suspended := pctx.ProtectedMode || hasProviderMissing
 	actions := make([]TaskAllowedAction, 0, 3)
 	if suspended {
 		actions = append(actions, TaskActionOpenSettings)
@@ -476,7 +575,8 @@ const taskSnapshotColumns = `t.id,t.project_id,t.node_id,t.node_kind,t.status,t.
 	t.error_params,COALESCE(t.output_asset_id,''),t.created_at,t.updated_at,t.finished_at,
 	c.id,c.candidate_index,c.status,c.submit_evidence,c.remote_task_id,c.remote_meta_json,
 	c.next_poll_at,c.poll_fail_count,c.progress,c.error_code,c.error_params,
-	COALESCE(c.output_asset_id,''),c.created_at,c.updated_at,c.finished_at,COALESCE(v.id,'')`
+	COALESCE(c.output_asset_id,''),c.created_at,c.updated_at,c.finished_at,
+	COALESCE(v.id,''),COALESCE(v.version_number,0)`
 
 const taskSnapshotFrom = ` FROM generation_tasks t
 	LEFT JOIN generation_task_candidates c ON c.task_id=t.id
@@ -497,7 +597,7 @@ func (service *Service) queryTaskRecords(ctx context.Context, whereSQL, orderSQL
 	records := make([]TaskRecord, 0)
 	indexByID := map[string]int{}
 	for _, row := range rows.Values {
-		if len(row) != 48 {
+		if len(row) != 49 {
 			return nil, fmt.Errorf("generation: task snapshot row has %d columns", len(row))
 		}
 		taskID, ok := row[0].(string)
@@ -516,7 +616,7 @@ func (service *Service) queryTaskRecords(ctx context.Context, whereSQL, orderSQL
 			records = append(records, record)
 		}
 		if row[32] != nil {
-			cand, err := candidateRecordFromRow(taskID, row[32:48])
+			cand, err := candidateRecordFromRow(taskID, row[32:49])
 			if err != nil {
 				return nil, err
 			}
@@ -527,7 +627,7 @@ func (service *Service) queryTaskRecords(ctx context.Context, whereSQL, orderSQL
 }
 
 func candidateRecordFromRow(taskID string, row []any) (CandidateRecord, error) {
-	if len(row) != 16 {
+	if len(row) != 17 {
 		return CandidateRecord{}, fmt.Errorf("generation: candidate row has %d columns", len(row))
 	}
 	text := func(index int) (string, error) {
@@ -630,17 +730,23 @@ func candidateRecordFromRow(taskID string, row []any) (CandidateRecord, error) {
 	if err != nil {
 		return CandidateRecord{}, err
 	}
+	versionNumber, err := integer(16)
+	if err != nil {
+		return CandidateRecord{}, err
+	}
 	return CandidateRecord{
 		CandidateSummary: CandidateSummary{
 			ID:             id,
 			CandidateIndex: int(candidateIndex),
 			Status:         TaskStatus(status),
 			SubmitEvidence: evidence,
+			AllowedActions: []TaskAllowedAction{},
 			Progress:       progress,
 			ErrorCode:      errorCode,
 			ErrorParams:    errorParams,
 			OutputAssetID:  outputAssetID,
 			VersionID:      versionID,
+			VersionNumber:  int(versionNumber),
 			CreatedAt:      createdAt,
 			UpdatedAt:      updatedAt,
 			FinishedAt:     finishedAt,
@@ -714,7 +820,7 @@ func (engine *taskEngine) mutateCandidatesTx(
 			return err
 		}
 		applyAggregateToRecord(&current, agg, candidates)
-		summary = engine.service.presentTaskSummary(current)
+		summary = engine.service.presentTaskSummaryCtx(writeCtx, current)
 		applied = true
 		return nil
 	})

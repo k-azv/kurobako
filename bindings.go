@@ -667,6 +667,30 @@ func (api generationAPI) AbandonTask(ctx context.Context, taskID string) (genera
 	return wireValue(api.service.AbandonTask(ctx, taskID))
 }
 
+func (api generationAPI) WithdrawCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.TaskSummary, error) {
+	return wireValue(api.service.WithdrawCandidate(ctx, taskID, candidateIndex))
+}
+
+func (api generationAPI) CancelCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.CancelTaskResult, error) {
+	return wireValue(api.service.CancelCandidate(ctx, taskID, candidateIndex))
+}
+
+func (api generationAPI) RefreshCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.TaskSummary, error) {
+	return wireValue(api.service.RefreshCandidate(ctx, taskID, candidateIndex))
+}
+
+func (api generationAPI) AbandonCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.TaskSummary, error) {
+	return wireValue(api.service.AbandonCandidate(ctx, taskID, candidateIndex))
+}
+
+func (api generationAPI) RetryFailedCandidates(ctx context.Context, taskID string) (generation.TaskSummary, error) {
+	return wireValue(api.service.RetryFailedCandidates(ctx, taskID))
+}
+
+func (api generationAPI) RetryCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.TaskSummary, error) {
+	return wireValue(api.service.RetryCandidate(ctx, taskID, candidateIndex))
+}
+
 func (api generationAPI) AttachTextTaskStream(ctx context.Context, taskID string) generation.TextStreamSnapshot {
 	return api.service.AttachTextTaskStream(taskID)
 }

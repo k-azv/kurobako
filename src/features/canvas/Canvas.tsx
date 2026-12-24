@@ -47,8 +47,10 @@ import {
   configurationTaskActionFeedback,
   type ProjectTaskView,
   type TaskAction,
+  type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
+  type TaskLevelAction,
 } from "@/lib/taskState";
 import {
   createCanvasAssetActions,
@@ -134,7 +136,8 @@ export interface CanvasProps {
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
-  onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
+  taskControl?: TaskActionController;
+  onTaskAction: (action: TaskLevelAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
   onNodeProjectionChange: (projection: CanvasNodeProjectionMap) => void;
@@ -155,6 +158,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     pendingTaskActions,
     taskActionErrors,
     taskActionNotices,
+    taskControl,
     onTaskAction,
     onDismissTaskActionError,
     onMove,
@@ -1119,6 +1123,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       ? configurationTaskFeedback.task
       : undefined,
     configurationTaskActionNotice,
+    taskControl,
     onTaskAction,
     onDismissTaskActionError,
     enqueueConfigWork: (work) => run(work, false),

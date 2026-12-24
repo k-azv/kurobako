@@ -1,6 +1,7 @@
 import type {
   ApplyVersionConfigResult,
   Asset,
+  CandidateSummary,
   CanvasNode,
   EvaluatedMode,
   EvaluatedNodeConfig,
@@ -261,6 +262,30 @@ export function makeProvider(overrides: Partial<ProviderSummary> = {}): Provider
     models: [],
     created_at: 1,
     updated_at: 1,
+    ...overrides,
+  };
+}
+
+export function makeCandidateSummary(
+  candidateIndex: number,
+  status: TaskSummary["status"],
+  overrides: Partial<CandidateSummary> = {},
+): CandidateSummary {
+  return {
+    id: `cand-${candidateIndex}`,
+    candidate_index: candidateIndex,
+    status,
+    submit_evidence: status === "pending" ? "not_sent" : "accepted",
+    allowed_actions: [],
+    progress: status === "succeeded" || status === "failed" || status === "cancelled" || status === "abandoned" ? 1 : 0,
+    error_code: "",
+    error_params: {},
+    output_asset_id: "",
+    version_id: "",
+    version_number: 0,
+    created_at: candidateIndex + 1,
+    updated_at: candidateIndex + 1,
+    finished_at: status === "succeeded" || status === "failed" || status === "cancelled" || status === "abandoned" ? candidateIndex + 2 : 0,
     ...overrides,
   };
 }

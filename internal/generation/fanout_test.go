@@ -122,6 +122,7 @@ func prepareFanoutTestFixture(t *testing.T, nodeKind string, configure func(*med
 	fixture.provider = provider
 	service.AttachAssets(assets)
 	service.AttachOutcomeStatementBuilder(fixture.builder)
+	service.AttachRetryNodeVerifier(fixture.builder)
 	t.Cleanup(func() { _ = service.Close() })
 	return &fanoutTestFixture{mediaTestFixture: fixture, nodeKind: nodeKind}
 }

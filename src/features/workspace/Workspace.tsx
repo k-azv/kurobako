@@ -50,7 +50,10 @@ declare global {
 type WorkspaceSaveStatus = "pending" | "saved" | "error";
 
 const DEFAULT_SAVE_DEBOUNCE_MS = 420;
-function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Element {
+function renderWorkspaceOverlays(
+  slot: CanvasOverlaySlotProps,
+  canvasReadState: CanvasReadState,
+): React.JSX.Element {
   const imageEditTarget = slot.imageEditTarget;
   return (
     <>
@@ -63,6 +66,12 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           onEditImage={slot.openImageEditFromViewer}
           tasksByID={slot.viewerTasksByID}
           latestTask={slot.viewerLatestTask}
+          taskControl={slot.taskControl}
+          nodeAvailable={
+            !slot.viewer.nodeID ||
+            canvasReadState !== "ready" ||
+            slot.nodeProjection.has(slot.viewer.nodeID)
+          }
           versionSwitchFlow={slot.versionSwitchFlow}
           onApplyVersionConfig={
             slot.viewer.nodeID
@@ -131,6 +140,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           taskActionNotice={slot.configurationTaskActionNotice}
           onTaskActionErrorDismiss={slot.onDismissTaskActionError}
           pendingTaskAction={slot.configurationPendingTaskAction}
+          taskControl={slot.taskControl}
           onTaskAction={slot.onTaskAction}
           enqueue={slot.enqueueConfigWork}
           flushPendingCanvasLayouts={slot.flushPendingCanvasLayouts}
@@ -303,6 +313,11 @@ function WorkspaceContent({
     [tasks.refreshOnOpen],
   );
 
+  const renderOverlays = useCallback(
+    (slot: CanvasOverlaySlotProps) => renderWorkspaceOverlays(slot, canvasReadState),
+    [canvasReadState],
+  );
+
   const displayedViewport = liveViewportRef.current;
   return (
     <main
@@ -358,22 +373,24 @@ function WorkspaceContent({
           pendingTaskActions={tasks.pendingTaskActions}
           taskActionErrors={tasks.taskActionErrors}
           taskActionNotices={tasks.taskActionNotices}
+          taskControl={tasks.taskControl}
           onTaskAction={tasks.requestTaskAction}
           onDismissTaskActionError={tasks.dismissTaskActionError}
           onMove={handleViewportMove}
-          renderOverlays={renderWorkspaceOverlays}
+          renderOverlays={renderOverlays}
         >
           <CanvasViewControls onRegisterViewportSync={save.registerViewportSync} />
         </Canvas>
       </section>
 
       <TaskAbandonDialog
-        open={tasks.abandonTask !== null}
+        open={tasks.abandonTarget !== null}
+        target={tasks.abandonTarget}
         task={tasks.abandonTask}
-        pendingAction={tasks.abandonTaskAction}
+        pendingAction={tasks.abandonPendingAction}
         onClose={tasks.closeAbandonDialog}
-        onRefresh={tasks.refreshAbandonTask}
-        onConfirm={tasks.confirmAbandonTask}
+        onRefresh={tasks.refreshAbandonTarget}
+        onConfirm={tasks.confirmAbandonTarget}
       />
 
       <TextStopDecisionDialog
@@ -409,15 +426,10 @@ function WorkspaceHudRight({
           open={taskListOpen}
           onOpenChange={onTaskListOpenChange}
           view={tasks.taskView}
-          pendingTaskActions={tasks.pendingTaskActions}
-          taskActionErrors={tasks.taskActionErrors}
-          taskActionNotices={tasks.taskActionNotices}
+          taskControl={tasks.taskControl}
           taskListError={tasks.taskListError}
           isRetryingTaskList={tasks.isRetryingTaskList}
           onRetryTaskList={tasks.retryTaskList}
-          onAction={tasks.requestTaskAction}
-          onDismissActionError={tasks.dismissTaskActionError}
-          onDismissTaskActionNotice={tasks.dismissTaskActionError}
           onDismiss={tasks.dismissTask}
           onClearFinished={tasks.clearFinishedTasks}
           onFocusNode={tasks.focusTaskNode}

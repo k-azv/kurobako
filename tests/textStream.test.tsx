@@ -485,13 +485,19 @@ describe("TextNode textStream UI", () => {
         open
         onOpenChange={() => {}}
         view={deriveProjectTaskView([succeeded], new Set())}
-        pendingTaskActions={{}}
-        taskActionErrors={{}}
-        taskActionNotices={{}}
+        taskControl={{
+          pendingTaskActions: {},
+          taskActionErrors: {},
+          taskActionNotices: {},
+          onTaskAction: () => {},
+          onDismissTaskFeedback: () => {},
+          pendingCandidateActions: {},
+          candidateActionErrors: {},
+          candidateActionNotices: {},
+          onCandidateAction: () => {},
+          onDismissCandidateFeedback: () => {},
+        }}
         taskListError=""
-        onAction={() => {}}
-        onDismissActionError={() => {}}
-        onDismissTaskActionNotice={() => {}}
         onDismiss={() => {}}
         onClearFinished={() => {}}
         onFocusNode={() => {}}

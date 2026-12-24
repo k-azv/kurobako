@@ -4,17 +4,19 @@
 //   - 每个节点同时至多存在一个非终态生成任务，受生成任务保护的节点写入前须通过 EnsureNodeWritable 校验互斥锁；节点连线变更以及 RenameNode、撤销 RestoreNodeName 允许在任务期间执行，不检查任务锁
 //   - 父任务显式 11 态（6 非终态 + 5 终态，含 partial_succeeded），单候选使用 10 态（不含 partial_succeeded）并持久化于 generation_task_candidates；父任务状态、计数与进度由纯函数 aggregateTaskFromCandidates 从候选行派生
 //   - 任务提交在同一 SQLite 写事务内冻结执行快照（含 requested_count 与 execution_mode）、冻结输入并创建全部候选行，快照不含 api_key；冻结输入持续保留至父任务进入 5 终态；仅在任务创建与进入 5 终态时与任务事件同批发布 provider/tasks_changed
-//   - 媒体执行按 execution_mode 分流：single/native_batch 按父任务键提交（native_batch 发包前原子置全部候选 ambiguous，收到直出响应先单事务落盘全部 URL/单条错/不足数再按候选并发归档；MiniMax 空响应标 FailureRejected 直接失败整条任务），fanout 在任务级单飞共享预上传去重后按 candidateExecKey 独立并发执行与恢复
+//   - 媒体执行按 execution_mode 分流：single/native_batch 按父任务键提交（native_batch 发包前仅对本轮有序 pending/submitting 候选原子置 ambiguous，不依赖父聚合 submit_evidence；收到直出响应先单事务按位置映射到本轮波次落盘全部 URL/单条错/不足数再按候选并发归档；MiniMax 空响应标 FailureRejected 直接失败整条任务），fanout 在任务级单飞共享预上传去重后按 candidateExecKey 独立并发执行与恢复
 //   - 归档按候选校验 status == 'archiving' 与父任务非终态，首个成功候选经 adopted_version_id 门闩置 AdoptAsCurrent=true，其余静默追加为常规生成版本
-//   - 撤回（WithdrawTask）仅处理全 pending，放弃（AbandonTask）仅处理 AllowedActions 允许 abandon 的非终态并保留已归档候选，越权一律返回 task_state_conflict；控制动作执行前统一经 ProjectAllowedActions 复核（媒体任务走 projectCandidateAllowedActions 与共享 candidateCancelable，保护态下全 pending 仍投影 open_settings 与 withdraw）
+//   - 控制动作执行前统一经 ActionProjectionContext 复核：ProjectAllowedActions 投影任务级动作（含 retry_failed），ProjectCandidateAllowedActions 投影逐候选动作（含 retry）；WithdrawTask 撤回所有非终态候选均为 pending 的任务并保留已终态兄弟由 aggregateTaskFromCandidates 重算父状态，native_batch 存在 >= 2 个 pending 候选时抑制单候选 withdraw；AbandonTask 与 AbandonCandidate 严守 submitting 及无远端定位符 archiving 禁止放弃；WithdrawCandidate/CancelCandidate/RefreshCandidate/AbandonCandidate 均不推进所属项目 updated_at
+//   - 原地失败重试（RetryFailedCandidates/RetryCandidate）仅重开终态多候选媒体任务（partial_succeeded/failed）中的 failed 候选，复用原冻结提示词、参数、输入与模型绑定并刷新连接与能力字段，保留已成功兄弟、adopted_version_id 与 created_at；轮询、刷新、取消与取消核验的跨尝试写回按捕获的 expectedRemoteTaskID 防过期回包串写
 //   - 供应商存在非终态任务时锁定站点/Base URL 与删除，单模型禁用、删除与同类型改绑不阻塞
 //
 // 装配约定：
-//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配；媒体执行链路通过 PrepareMedia 与成果语句构造器原子归档，含冻结输入素材的任务提交需要素材服务
+//   - 调用 Start 前须完成 AttachAssets、AttachOutcomeStatementBuilder 与 AttachRetryNodeVerifier 装配；媒体执行链路通过 PrepareMedia 与成果语句构造器原子归档，含冻结输入素材的任务提交需要素材服务，原地重试在既有写事务内经 RetryNodeVerifier 校验目标节点存在性、项目归属与类型一致性
 //   - 文本流式覆写撤销由启动装配调用 AttachTextOverwriteCoordinator 注入 undo 服务；Close 在任务退出后关闭并排空 textStream hub
 //
 // 公开业务入口集中在 Service（供应商 CRUD 与草稿级连通性探测、预设远端目录发现、模型目录与动态选项、
-// 任务提交/查询/撤回/放弃与引擎 Start/Close/PauseForQuit/ResumeFromQuit）；跨模块克隆、删除与迁移入口包括
+// 任务提交/查询/撤回/取消/刷新/放弃、逐候选控制 WithdrawCandidate/CancelCandidate/RefreshCandidate/AbandonCandidate、
+// 原地失败重试 RetryFailedCandidates/RetryCandidate 与引擎 Start/Close/PauseForQuit/ResumeFromQuit）；跨模块克隆、删除与迁移入口包括
 // HasNonTerminalProjectTasks、DeleteProjectStatements、DeleteNodeVersionStatements、
 // CloneProjectVersionStatements 与 Migrations
 //

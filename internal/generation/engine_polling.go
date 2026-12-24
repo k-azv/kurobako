@@ -217,11 +217,12 @@ func (engine *taskEngine) runPollWorker(execKey, taskID string, candidateIndex i
 	}
 	service := engine.service
 	var (
-		record    TaskRecord
-		candidate CandidateRecord
-		poller    AsyncPoller
-		conn      Connection
-		ready     bool
+		record               TaskRecord
+		candidate            CandidateRecord
+		expectedRemoteTaskID string
+		poller               AsyncPoller
+		conn                 Connection
+		ready                bool
 	)
 	func() {
 		unlock := engine.lockTask(taskID)
@@ -241,7 +242,8 @@ func (engine *taskEngine) runPollWorker(execKey, taskID string, candidateIndex i
 		if cand.Status != TaskStatusQueued && cand.Status != TaskStatusRunning {
 			return
 		}
-		if strings.TrimSpace(cand.RemoteTaskID) == "" {
+		expectedRemoteTaskID = strings.TrimSpace(cand.RemoteTaskID)
+		if expectedRemoteTaskID == "" {
 			return
 		}
 		now := engine.nowMs()
@@ -251,7 +253,7 @@ func (engine *taskEngine) runPollWorker(execKey, taskID string, candidateIndex i
 		resolved, resolvedPoller, err := service.asyncPollerForSnapshot(loaded.Snapshot)
 		if err != nil {
 			engine.settleCandidateUncertain(
-				taskID, candidateIndex, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
+				taskID, candidateIndex, []TaskStatus{TaskStatusQueued, TaskStatusRunning}, expectedRemoteTaskID,
 				"", CodeExecutionDriverUnavailable, nil, nil,
 			)
 			return
@@ -259,7 +261,7 @@ func (engine *taskEngine) runPollWorker(execKey, taskID string, candidateIndex i
 		provider, ok := service.providerCopy(loaded.ProviderID)
 		if !ok {
 			engine.settleCandidateUncertain(
-				taskID, candidateIndex, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
+				taskID, candidateIndex, []TaskStatus{TaskStatusQueued, TaskStatusRunning}, expectedRemoteTaskID,
 				"", CodeProviderMissing, nil, nil,
 			)
 			return
@@ -279,7 +281,7 @@ func (engine *taskEngine) runPollWorker(execKey, taskID string, candidateIndex i
 	// 严禁在持有 lockTask 期间执行远端网络 I/O
 	pollCtx, cancel := context.WithTimeout(engine.ctx, mediaPollTimeout)
 	result, pollErr := poller.Poll(pollCtx, conn, RemoteHandle{
-		ID:   candidate.RemoteTaskID,
+		ID:   expectedRemoteTaskID,
 		Meta: cloneStringMap(candidate.RemoteMeta.HandleMeta),
 	})
 	cancel()
@@ -289,19 +291,19 @@ func (engine *taskEngine) runPollWorker(execKey, taskID string, candidateIndex i
 	unlock := engine.lockTask(taskID)
 	defer unlock()
 	if pollErr != nil {
-		engine.handleCandidatePollError(record.ID, candidateIndex, pollErr)
+		engine.handleCandidatePollError(record.ID, candidateIndex, expectedRemoteTaskID, pollErr)
 		return
 	}
-	engine.applyCandidatePollResult(record.ID, record.ProviderID, candidateIndex, result)
+	engine.applyCandidatePollResult(record.ID, record.ProviderID, candidateIndex, expectedRemoteTaskID, result)
 }
 
-func (engine *taskEngine) handleCandidatePollError(taskID string, candidateIndex int, pollErr error) {
+func (engine *taskEngine) handleCandidatePollError(taskID string, candidateIndex int, expectedRemoteTaskID string, pollErr error) {
 	_, taskErr := classifyDownloadError(pollErr)
 	code := taskErr.Code
 	params := cloneParamsOrEmpty(taskErr.Params)
 	expected := []TaskStatus{TaskStatusQueued, TaskStatusRunning}
 	if !taskErr.Retryable {
-		engine.settleCandidateUncertain(taskID, candidateIndex, expected, "", code, params, nil)
+		engine.settleCandidateUncertain(taskID, candidateIndex, expected, expectedRemoteTaskID, "", code, params, nil)
 		return
 	}
 	maxFails := engine.options.PollMaxFailCount
@@ -314,7 +316,7 @@ func (engine *taskEngine) handleCandidatePollError(taskID string, candidateIndex
 			return nil, nil, nil
 		}
 		c := &candidates[pos]
-		if c.Status != TaskStatusQueued && c.Status != TaskStatusRunning {
+		if (c.Status != TaskStatusQueued && c.Status != TaskStatusRunning) || !remoteTaskIDMatches(*c, expectedRemoteTaskID) {
 			return nil, nil, nil
 		}
 		failCount := c.PollFailCount + 1
@@ -355,22 +357,22 @@ func (engine *taskEngine) handleCandidatePollError(taskID string, candidateIndex
 	})
 }
 
-func (engine *taskEngine) applyCandidatePollResult(taskID, providerID string, candidateIndex int, result PollResult) {
+func (engine *taskEngine) applyCandidatePollResult(taskID, providerID string, candidateIndex int, expectedRemoteTaskID string, result PollResult) {
 	expected := []TaskStatus{TaskStatusQueued, TaskStatusRunning}
 	switch result.Status {
 	case RemoteStatusCompleted:
-		engine.completeArchivingCandidate(taskID, providerID, candidateIndex, expected, result.Progress, result.UpdatedMeta)
+		engine.completeArchivingCandidate(taskID, providerID, candidateIndex, expected, expectedRemoteTaskID, result.Progress, result.UpdatedMeta)
 	case RemoteStatusFailed:
 		code, params := pollResultErrorCode(result.Error, codeRemoteTaskFailed)
-		engine.settleCandidateTerminal(taskID, candidateIndex, expected, TaskStatusFailed, "", code, params)
+		engine.settleCandidateTerminal(taskID, candidateIndex, expected, expectedRemoteTaskID, TaskStatusFailed, "", code, params)
 	case RemoteStatusCancelled:
 		code, params := pollResultErrorCode(result.Error, "")
-		engine.settleCandidateTerminal(taskID, candidateIndex, expected, TaskStatusCancelled, "", code, params)
+		engine.settleCandidateTerminal(taskID, candidateIndex, expected, expectedRemoteTaskID, TaskStatusCancelled, "", code, params)
 	case RemoteStatusNotFound:
 		code, params := pollResultErrorCode(result.Error, codeRemoteTaskNotFound)
-		engine.settleCandidateTerminal(taskID, candidateIndex, expected, TaskStatusFailed, "", code, params)
+		engine.settleCandidateTerminal(taskID, candidateIndex, expected, expectedRemoteTaskID, TaskStatusFailed, "", code, params)
 	default:
-		engine.applyCandidatePollProgress(taskID, candidateIndex, result)
+		engine.applyCandidatePollProgress(taskID, candidateIndex, expectedRemoteTaskID, result)
 	}
 }
 
@@ -393,6 +395,7 @@ func (engine *taskEngine) completeArchivingCandidate(
 	taskID, providerID string,
 	candidateIndex int,
 	expectedStatuses []TaskStatus,
+	expectedRemoteTaskID string,
 	progress float64,
 	updatedMeta map[string]string,
 ) (TaskSummary, bool) {
@@ -402,7 +405,7 @@ func (engine *taskEngine) completeArchivingCandidate(
 			return nil, nil, nil
 		}
 		c := &candidates[pos]
-		if !slices.Contains(expectedStatuses, c.Status) {
+		if !slices.Contains(expectedStatuses, c.Status) || !remoteTaskIDMatches(*c, expectedRemoteTaskID) {
 			return nil, nil, nil
 		}
 		meta := mergeRemoteMeta(c.RemoteMeta, updatedMeta)
@@ -429,7 +432,7 @@ func (engine *taskEngine) completeArchivingCandidate(
 	return summary, true
 }
 
-func (engine *taskEngine) applyCandidatePollProgress(taskID string, candidateIndex int, result PollResult) {
+func (engine *taskEngine) applyCandidatePollProgress(taskID string, candidateIndex int, expectedRemoteTaskID string, result PollResult) {
 	observable := false
 	summary, applied, _ := engine.mutateCandidatesTx(taskID, false, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
 		pos := candidateIndexIn(candidates, candidateIndex)
@@ -437,7 +440,7 @@ func (engine *taskEngine) applyCandidatePollProgress(taskID string, candidateInd
 			return nil, nil, nil
 		}
 		c := &candidates[pos]
-		if c.Status != TaskStatusQueued && c.Status != TaskStatusRunning {
+		if (c.Status != TaskStatusQueued && c.Status != TaskStatusRunning) || !remoteTaskIDMatches(*c, expectedRemoteTaskID) {
 			return nil, nil, nil
 		}
 		nextStatus := c.Status
@@ -618,7 +621,7 @@ func (engine *taskEngine) runArchiveCandidate(execCtx context.Context, exec *act
 		resolved, _, resolveErr := service.mediaProtocolForSnapshot(record.Snapshot)
 		if resolveErr != nil {
 			engine.settleCandidateTerminal(
-				taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
+				taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, "", TaskStatusFailed,
 				"", CodeExecutionDriverUnavailable, nil,
 			)
 			return
@@ -628,10 +631,11 @@ func (engine *taskEngine) runArchiveCandidate(execCtx context.Context, exec *act
 		engine.downloadCandidateDirectURLAndArchive(execCtx, record, candidateIndex, resolved, &direct)
 		return
 	}
+	expectedRemoteTaskID := strings.TrimSpace(cand.RemoteTaskID)
 	resolved, poller, err := service.asyncPollerForSnapshot(record.Snapshot)
 	if err != nil {
 		engine.settleCandidateTerminal(
-			taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
+			taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, TaskStatusFailed,
 			"", CodeExecutionDriverUnavailable, nil,
 		)
 		return
@@ -639,25 +643,26 @@ func (engine *taskEngine) runArchiveCandidate(execCtx context.Context, exec *act
 	provider, ok := service.providerCopy(record.ProviderID)
 	if !ok {
 		engine.settleCandidateUncertain(
-			taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, "",
+			taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, "",
 			CodeProviderMissing, nil, nil,
 		)
 		return
 	}
 	conn := service.mediaConnectionForRecord(record, provider, resolved)
-	handle := RemoteHandle{ID: cand.RemoteTaskID, Meta: cloneStringMap(cand.RemoteMeta.HandleMeta)}
-	engine.downloadCandidateRemoteArtifactAndArchive(execCtx, record.ID, candidateIndex, poller, conn, handle)
+	handle := RemoteHandle{ID: expectedRemoteTaskID, Meta: cloneStringMap(cand.RemoteMeta.HandleMeta)}
+	engine.downloadCandidateRemoteArtifactAndArchive(execCtx, record.ID, candidateIndex, expectedRemoteTaskID, poller, conn, handle)
 }
 
 func (engine *taskEngine) downloadCandidateRemoteArtifactAndArchive(
 	execCtx context.Context,
 	taskID string,
 	candidateIndex int,
+	expectedRemoteTaskID string,
 	poller AsyncPoller,
 	conn Connection,
 	handle RemoteHandle,
 ) {
-	engine.archiveCandidateDownloadWithRetry(execCtx, taskID, candidateIndex, func(attemptCtx context.Context) (*ArtifactStream, error) {
+	engine.archiveCandidateDownloadWithRetry(execCtx, taskID, candidateIndex, expectedRemoteTaskID, func(attemptCtx context.Context) (*ArtifactStream, error) {
 		return poller.Download(attemptCtx, conn, handle)
 	})
 }

@@ -123,6 +123,8 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   version_output_incompatible: "errVersionOutputIncompatible",
   restore_media_deleted: "errRestoreMediaDeleted",
   node_locked: "errNodeLocked",
+  retry_node_kind_mismatch: "errRetryNodeKindMismatch",
+  retry_model_binding_changed: "errRetryModelBindingChanged",
   model_node_kind_mismatch: "errModelNodeKindMismatch",
   input_mode_unsupported: "errInputModeUnsupported",
   provider_unavailable_reselect: "errProviderUnavailableReselect",

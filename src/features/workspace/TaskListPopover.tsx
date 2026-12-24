@@ -8,9 +8,14 @@ import {
   XIcon,
 } from "@/components/ui/icons";
 import {
+  CandidateStatusStrip,
+  TaskCandidateBreakdown,
+} from "@/components/tasks/TaskCandidateBreakdown";
+import {
   TaskActionErrorNotice,
   TaskActionOutcomeNotice,
   TaskFailureGuidance,
+  taskActionButtonClassName,
 } from "@/components/tasks/TaskFeedback";
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { Button } from "@/components/ui/button";
@@ -23,17 +28,21 @@ import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   TASK_ACTION_LABELS,
+  hasPendingCandidateAction,
   isActiveTaskStatus,
   isTerminalTaskStatus,
   nodeKindTaskTitle,
   taskBatchFailureSummary,
   taskProgressPercent,
   taskStatusLabel,
+  taskWithoutRetryAction,
   useTaskErrorMessage,
   type ProjectTaskView,
   type TaskAction,
+  type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
+  type TaskLevelAction,
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/api/client";
 import type {
@@ -45,15 +54,10 @@ export interface TaskListPopoverProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   view: ProjectTaskView;
-  pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
-  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
+  taskControl: TaskActionController;
   taskListError: string;
   isRetryingTaskList?: boolean;
   onRetryTaskList?: () => void;
-  onAction: (action: TaskAction, taskID: string) => void;
-  onDismissActionError: (taskID: string) => void;
-  onDismissTaskActionNotice: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onClearFinished: () => void;
   onFocusNode: (nodeID: string) => void;
@@ -67,15 +71,10 @@ export function TaskListPopover({
   open,
   onOpenChange,
   view,
-  pendingTaskActions,
-  taskActionErrors,
-  taskActionNotices,
+  taskControl,
   taskListError,
   isRetryingTaskList = false,
   onRetryTaskList,
-  onAction,
-  onDismissActionError,
-  onDismissTaskActionNotice,
   onDismiss,
   onClearFinished,
   onFocusNode,
@@ -228,12 +227,7 @@ export function TaskListPopover({
           renderTaskListBody({
             empty,
             view,
-            pendingTaskActions,
-            taskActionErrors,
-            taskActionNotices,
-            onAction,
-            onDismissActionError,
-            onDismissTaskActionNotice,
+            taskControl,
             onDismiss,
             onFocusNode,
             nodeProjection,
@@ -249,12 +243,7 @@ export function TaskListPopover({
 
 interface TaskItemProps {
   task: TaskSummary;
-  pendingAction: TaskAction | undefined;
-  taskActionError: TaskActionFailure | undefined;
-  taskActionNotice: TaskActionNotice | undefined;
-  onAction: (action: TaskAction, taskID: string) => void;
-  onDismissActionError: (taskID: string) => void;
-  onDismissTaskActionNotice: (taskID: string) => void;
+  taskControl: TaskActionController;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
@@ -281,12 +270,7 @@ function taskStatusChipVariant(
 
 function TaskItem({
   task,
-  pendingAction,
-  taskActionError,
-  taskActionNotice,
-  onAction,
-  onDismissActionError,
-  onDismissTaskActionNotice,
+  taskControl,
   onDismiss,
   onFocusNode,
   nodeProjection,
@@ -295,10 +279,14 @@ function TaskItem({
   onOpenProviders,
 }: TaskItemProps) {
   const { messages } = useLocale();
-  const actions = task.allowed_actions;
+  const pendingAction = taskControl.pendingTaskActions[task.id];
+  const candidateBusy = hasPendingCandidateAction(task.id, taskControl.pendingCandidateActions);
+  const taskActionError = taskControl.taskActionErrors[task.id];
+  const taskActionNotice = taskControl.taskActionNotices[task.id];
   const percent = taskProgressPercent(task);
   const showProgress = isActiveTaskStatus(task.status);
   const taskError = useTaskErrorMessage(task);
+  const showCandidateStrip = task.requested_count > 1 && task.candidates.length > 0;
   const batchFailureSummary = task.requested_count > 1 ? taskBatchFailureSummary(task) : "";
   const showBatchSummary =
     Boolean(batchFailureSummary) &&
@@ -308,6 +296,7 @@ function TaskItem({
   const terminal = isTerminalTaskStatus(task.status);
   const node = nodeProjection.get(task.node_id);
   const nodeRemoved = canvasReadState === "ready" && !node;
+  const actions = taskWithoutRetryAction(task, nodeRemoved).allowed_actions as TaskLevelAction[];
   const nodeName = node?.name.trim() || nodeKindTaskTitle(task.node_kind);
   const nodeKind = node?.kind ?? task.node_kind;
   const submittedAt = formatTaskSubmittedAt(task.created_at);
@@ -388,6 +377,13 @@ function TaskItem({
         </span>
       ) : null}
 
+      {showCandidateStrip ? (
+        <CandidateStatusStrip
+          candidates={task.candidates}
+          testID={`task-candidate-strip-${task.id}`}
+        />
+      ) : null}
+
       {showUncertainError ? (
         <span
           className="block text-[11px] leading-[1.45] text-status-warning [overflow-wrap:anywhere]"
@@ -464,9 +460,10 @@ function TaskItem({
         pendingAction={pendingAction}
         taskActionError={taskActionError}
         taskActionNotice={taskActionNotice}
-        onAction={onAction}
-        onDismissActionError={onDismissActionError}
-        onDismissTaskActionNotice={onDismissTaskActionNotice}
+        hideRetry={nodeRemoved}
+        onAction={taskControl.onTaskAction}
+        onDismissActionError={taskControl.onDismissTaskFeedback}
+        onDismissTaskActionNotice={taskControl.onDismissTaskFeedback}
         onEditConfig={nodeRemoved ? undefined : onEditConfig}
         onOpenProviders={onOpenProviders}
       />
@@ -475,47 +472,34 @@ function TaskItem({
         taskID={task.id}
         actions={actions}
         pendingAction={pendingAction}
+        controlsDisabled={pendingAction !== undefined || candidateBusy}
         terminal={terminal}
-        onAction={onAction}
+        onAction={taskControl.onTaskAction}
         onDismiss={onDismiss}
       />
+
+      {showCandidateStrip ? (
+        <TaskCandidateBreakdown task={task} taskControl={taskControl} hideRetry={nodeRemoved} />
+      ) : null}
     </article>
   );
 }
 
 interface TaskItemControlsProps {
   taskID: string;
-  actions: TaskAction[];
+  actions: TaskLevelAction[];
   pendingAction: TaskAction | undefined;
+  controlsDisabled: boolean;
   terminal: boolean;
-  onAction: (action: TaskAction, taskID: string) => void;
+  onAction: (action: TaskLevelAction, taskID: string) => void;
   onDismiss: (taskID: string) => void;
-}
-
-const TASK_ACTION_BASE_CLASS =
-  "h-[24px]! gap-1! rounded-pill! border! px-2.5! text-[11px]! leading-none font-semibold shadow-none! transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-wait disabled:opacity-50!";
-
-const TASK_ACTION_CANCEL_CLASS =
-  "border-border-strong! bg-interactive-hover! text-ink-primary! enabled:hover:border-border-emphasis! enabled:hover:bg-interactive-active!";
-
-const TASK_ACTION_DEFAULT_CLASS =
-  "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-border-strong! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary!";
-
-const TASK_ACTION_TONE_CLASS: Partial<Record<TaskAction, string>> = {
-  abandon:
-    "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-status-failed-border! enabled:hover:bg-status-failed-soft! enabled:hover:text-status-failed!",
-  cancel: TASK_ACTION_CANCEL_CLASS,
-  withdraw: TASK_ACTION_CANCEL_CLASS,
-};
-
-function taskActionButtonClassName(action: TaskAction): string {
-  return cn(TASK_ACTION_BASE_CLASS, TASK_ACTION_TONE_CLASS[action] ?? TASK_ACTION_DEFAULT_CLASS);
 }
 
 function TaskItemControls({
   taskID,
   actions,
   pendingAction,
+  controlsDisabled,
   terminal,
   onAction,
   onDismiss,
@@ -533,7 +517,7 @@ function TaskItemControls({
               type="button"
               variant="secondary"
               size="sm"
-              disabled={pendingAction !== undefined}
+              disabled={controlsDisabled}
               onClick={(event) => {
                 event.stopPropagation();
                 onAction(action, taskID);
@@ -571,7 +555,8 @@ interface TaskItemFeedbackProps {
   pendingAction: TaskAction | undefined;
   taskActionError: TaskActionFailure | undefined;
   taskActionNotice: TaskActionNotice | undefined;
-  onAction: (action: TaskAction, taskID: string) => void;
+  hideRetry?: boolean;
+  onAction: (action: TaskLevelAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
   onDismissTaskActionNotice: (taskID: string) => void;
   onEditConfig: ((nodeID: string) => void) | undefined;
@@ -583,6 +568,7 @@ function TaskItemFeedback({
   pendingAction,
   taskActionError,
   taskActionNotice,
+  hideRetry = false,
   onAction,
   onDismissActionError,
   onDismissTaskActionNotice,
@@ -590,6 +576,7 @@ function TaskItemFeedback({
   onOpenProviders,
 }: TaskItemFeedbackProps): React.JSX.Element | null {
   if (!taskActionError && !taskActionNotice && task.status !== "failed") return null;
+  const errorTask = taskWithoutRetryAction(task, hideRetry);
   return (
     <>
       {taskActionNotice ? (
@@ -606,7 +593,7 @@ function TaskItemFeedback({
         <div className="px-2.5 pb-2">
           <TaskActionErrorNotice
             compact
-            task={task}
+            task={errorTask}
             failure={taskActionError}
             pendingAction={pendingAction}
             onRetry={onAction}
@@ -655,12 +642,7 @@ function taskSubmittedDateTime(createdAt: number): string | undefined {
 interface RenderTaskListBodyProps {
   empty: boolean;
   view: ProjectTaskView;
-  pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
-  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
-  onAction: (action: TaskAction, taskID: string) => void;
-  onDismissActionError: (taskID: string) => void;
-  onDismissTaskActionNotice: (taskID: string) => void;
+  taskControl: TaskActionController;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
@@ -672,12 +654,7 @@ interface RenderTaskListBodyProps {
 function renderTaskListBody({
   empty,
   view,
-  pendingTaskActions,
-  taskActionErrors,
-  taskActionNotices,
-  onAction,
-  onDismissActionError,
-  onDismissTaskActionNotice,
+  taskControl,
   onDismiss,
   onFocusNode,
   nodeProjection,
@@ -714,12 +691,7 @@ function renderTaskListBody({
                 <TaskItem
                   key={task.id}
                   task={task}
-                  pendingAction={pendingTaskActions[task.id]}
-                  taskActionError={taskActionErrors[task.id]}
-                  taskActionNotice={taskActionNotices[task.id]}
-                  onAction={onAction}
-                  onDismissActionError={onDismissActionError}
-                  onDismissTaskActionNotice={onDismissTaskActionNotice}
+                  taskControl={taskControl}
                   onDismiss={onDismiss}
                   onFocusNode={onFocusNode}
                   nodeProjection={nodeProjection}
@@ -760,12 +732,7 @@ function renderTaskListBody({
                     <TaskItem
                       key={task.id}
                       task={task}
-                      pendingAction={pendingTaskActions[task.id]}
-                      taskActionError={taskActionErrors[task.id]}
-                      taskActionNotice={taskActionNotices[task.id]}
-                      onAction={onAction}
-                      onDismissActionError={onDismissActionError}
-                      onDismissTaskActionNotice={onDismissTaskActionNotice}
+                      taskControl={taskControl}
                       onDismiss={onDismiss}
                       onFocusNode={onFocusNode}
                       nodeProjection={nodeProjection}

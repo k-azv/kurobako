@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -30,6 +31,17 @@ type outcomeTarget struct {
 	currentTextBody   string
 }
 
+var errOutcomeTargetMismatch = errors.New("node: outcome target changed")
+
+// VerifyRetryTargetNode 在调用方已持有的写事务内复核目标节点仍存在、归属同一项目且类型匹配
+func (builder *OutcomeBuilder) VerifyRetryTargetNode(ctx context.Context, projectID, nodeID, expectedKind string) error {
+	_, err := builder.loadOutcomeTarget(ctx, projectID, nodeID, expectedKind)
+	if errors.Is(err, errOutcomeTargetMismatch) {
+		return platform.NewAppError("retry_node_kind_mismatch", nil)
+	}
+	return err
+}
+
 func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID, nodeID, expectedKind string) (outcomeTarget, error) {
 	rows, err := builder.service.store.Query(ctx, `SELECT
 		n.project_id,n.type,n.name,COALESCE(n.current_asset_id,''),n.next_version_number,
@@ -54,7 +66,7 @@ func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID,
 		return outcomeTarget{}, fmt.Errorf("node: stored outcome target has unexpected types")
 	}
 	if storedProjectID != projectID || kind != expectedKind {
-		return outcomeTarget{}, fmt.Errorf("node: outcome target changed")
+		return outcomeTarget{}, errOutcomeTargetMismatch
 	}
 	return outcomeTarget{
 		projectID: storedProjectID, kind: kind, name: name, currentAssetID: currentAssetID,

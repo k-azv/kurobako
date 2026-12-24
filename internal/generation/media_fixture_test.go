@@ -462,6 +462,10 @@ type mediaTestOutcomeBuilder struct {
 	adopts   []bool
 }
 
+func (builder *mediaTestOutcomeBuilder) VerifyRetryTargetNode(_ context.Context, _, _, _ string) error {
+	return nil
+}
+
 func (builder *mediaTestOutcomeBuilder) BuildMediaOutcomeStatements(_ context.Context, outcome generation.MediaOutcome) (generation.MediaOutcomePlan, error) {
 	builder.mu.Lock()
 	defer builder.mu.Unlock()
@@ -601,6 +605,7 @@ func prepareMediaTestFixture(t *testing.T, configure func(*mediaTestFixture)) *m
 	fixture.provider = provider
 	service.AttachAssets(assets)
 	service.AttachOutcomeStatementBuilder(fixture.builder)
+	service.AttachRetryNodeVerifier(fixture.builder)
 	t.Cleanup(func() { _ = service.Close() })
 	return fixture
 }

@@ -17,10 +17,25 @@ import (
 // 文本 running 任务投影 stop 动作，由 StopTextTask 与 ResolveStoppedTextTask 承接裁决
 const textStopActionEnabled = true
 
-func (service *Service) presentTaskSummary(record TaskRecord) TaskSummary {
+func (service *Service) providerExists(id string) bool {
+	service.mu.RLock()
+	defer service.mu.RUnlock()
+	return service.findLocked(id) != nil
+}
+
+func (service *Service) actionProjectionContext(record TaskRecord, nodeLocked bool) ActionProjectionContext {
+	return ActionProjectionContext{
+		ProtectedMode:   service.isReadOnlyProtected(),
+		TextStopEnabled: textStopActionEnabled,
+		ProviderExists:  service.providerExists(record.ProviderID),
+		NodeLocked:      nodeLocked,
+	}
+}
+
+func (service *Service) presentTaskSummaryWithContext(record TaskRecord, pctx ActionProjectionContext) TaskSummary {
 	summary := record.TaskSummary
-	summary.ProtectedMode = service.isReadOnlyProtected()
-	summary.AllowedActions = ProjectAllowedActions(record, summary.ProtectedMode, textStopActionEnabled)
+	summary.ProtectedMode = pctx.ProtectedMode
+	summary.AllowedActions = ProjectAllowedActions(record, pctx)
 	if summary.ErrorParams == nil {
 		summary.ErrorParams = map[string]string{}
 	}
@@ -33,6 +48,7 @@ func (service *Service) presentTaskSummary(record TaskRecord) TaskSummary {
 	candidates := make([]CandidateSummary, len(record.Candidates))
 	for i, c := range record.Candidates {
 		cs := c.CandidateSummary
+		cs.AllowedActions = ProjectCandidateAllowedActions(record, c, pctx)
 		cs.ErrorParams = cloneParamsOrEmpty(cs.ErrorParams)
 		if cs.ErrorParams == nil {
 			cs.ErrorParams = map[string]string{}
@@ -41,6 +57,21 @@ func (service *Service) presentTaskSummary(record TaskRecord) TaskSummary {
 	}
 	summary.Candidates = candidates
 	return summary
+}
+
+func (service *Service) presentTaskSummary(record TaskRecord) TaskSummary {
+	return service.presentTaskSummaryWithContext(record, service.actionProjectionContext(record, false))
+}
+
+func (service *Service) presentTaskSummaryCtx(ctx context.Context, record TaskRecord) TaskSummary {
+	nodeLocked := false
+	if service != nil && service.store != nil &&
+		record.NodeKind != NodeKindText && record.RequestedCount > 1 &&
+		isTerminalStatus(record.Status) && record.FailedCount > 0 {
+		locked, err := hasNonTerminalNodeTask(ctx, service.store, record.NodeID)
+		nodeLocked = err != nil || locked
+	}
+	return service.presentTaskSummaryWithContext(record, service.actionProjectionContext(record, nodeLocked))
 }
 
 // 返回的回调必须在写作用域外、提交成功后调用一次，用于发布通知并唤醒调度
@@ -435,7 +466,7 @@ func (service *Service) GetTask(ctx context.Context, taskID string) (TaskSummary
 	if err != nil {
 		return TaskSummary{}, err
 	}
-	return service.presentTaskSummary(record), nil
+	return service.presentTaskSummaryCtx(ctx, record), nil
 }
 
 func (service *Service) ListProjectTasks(ctx context.Context, projectID string) ([]TaskSummary, error) {
@@ -446,9 +477,22 @@ func (service *Service) ListProjectTasks(ctx context.Context, projectID string) 
 	if err != nil {
 		return nil, err
 	}
+	lockedNodes := map[string]bool{}
+	for _, record := range records {
+		if isNonTerminalTaskStatus(string(record.Status)) {
+			lockedNodes[record.NodeID] = true
+		}
+	}
+	protectedMode := service.isReadOnlyProtected()
 	tasks := make([]TaskSummary, 0, len(records))
 	for _, record := range records {
-		tasks = append(tasks, service.presentTaskSummary(record))
+		pctx := ActionProjectionContext{
+			ProtectedMode:   protectedMode,
+			TextStopEnabled: textStopActionEnabled,
+			ProviderExists:  service.providerExists(record.ProviderID),
+			NodeLocked:      lockedNodes[record.NodeID],
+		}
+		tasks = append(tasks, service.presentTaskSummaryWithContext(record, pctx))
 	}
 	return tasks, nil
 }

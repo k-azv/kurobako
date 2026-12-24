@@ -91,6 +91,32 @@ func TestAssembledProjectUpdatedAtGenerationArchiveAndTaskLifecycle(t *testing.T
 		})
 	})
 
+	t.Run("candidate_control_does_not_advance", func(t *testing.T) {
+		t.Parallel()
+		fake := testkit.NewMiniMaxFakeServer(t)
+		fake.SetInitialV2Status("queued")
+		s := openAppServices(t, withFastEngine)
+		proj := must(s.Projects.CreateProject(ctx, "更新时间-候选控制"))(t)
+		nodeView := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+		provider := createMediaProviderAtURL(t, s, "候选账号", fake.URL())
+		saveConfig(t, s, nodeView.Node.ID, provider.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "候选提示词", nil)
+		resetProjectUpdatedAt(t, s, proj.ID)
+		task := must(s.Nodes.SubmitNodeTask(ctx, nodeView.Node.ID))(t)
+		waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
+			return summary.Status == generation.TaskStatusQueued && len(summary.Candidates) == 1
+		})
+		assertUpdatedAtUnchanged(t, "RefreshCandidate", s, proj.ID, func() {
+			if refreshed := must(s.Catalog.RefreshCandidate(ctx, task.ID, 0))(t); refreshed.ID != task.ID {
+				t.Fatalf("refreshed candidate task = %#v", refreshed)
+			}
+		})
+		assertUpdatedAtUnchanged(t, "CancelCandidate", s, proj.ID, func() {
+			if cancelled := must(s.Catalog.CancelCandidate(ctx, task.ID, 0))(t); cancelled.Task.Candidates[0].Status != generation.TaskStatusCancelled {
+				t.Fatalf("cancel candidate result = %#v", cancelled)
+			}
+		})
+	})
+
 	t.Run("failed_task_does_not_advance", func(t *testing.T) {
 		t.Parallel()
 		fake := testkit.NewMiniMaxFakeServer(t)

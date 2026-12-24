@@ -1,23 +1,12 @@
-import {
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ClipboardEvent as ReactClipboardEvent,
-  type Dispatch,
-  type DragEvent as ReactDragEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactElement,
-  type ReactNode,
-  type RefObject,
-  type SetStateAction,
-} from "react";
-import { onFileDrop } from "mygo-runtime";
+import { memo, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { TooltipHint } from "@/components/ui/tooltip";
+import {
+  CandidateStatusStrip,
+  TaskCandidateBreakdown,
+} from "@/components/tasks/TaskCandidateBreakdown";
 import {
   TaskActionErrorNotice,
   TaskActionOutcomeNotice,
@@ -25,71 +14,92 @@ import {
 } from "@/components/tasks/TaskFeedback";
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
-import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
-import {
-  api,
-  type EvaluatedMode,
-  type EvaluatedNodeConfig,
-  type Node,
-  type TaskSummary,
-} from "@/api/client";
-import {
-  useSettingsModal,
-  type SettingsModalHandle,
-} from "@/components/shared/settingsModalContext";
-import {
-  claimDesktopFileDrop,
-  claimDomFileDrop,
-  firstMediaPath,
-  isReferenceDropPoint,
-} from "@/lib/fileDrop";
+import type { EvaluatedMode, EvaluatedNodeConfig, Node, TaskSummary } from "@/api/client";
 import { catalogModeLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
-import { isImeComposingKeyEvent } from "@/lib/imeComposition";
-import { hasDraggedFiles, mediaFileFrom } from "@/lib/mediaAssets";
 import {
   TASK_ACTION_LABELS,
+  hasPendingCandidateAction,
   isTerminalTaskStatus,
   taskBatchFailureSummary,
   taskStatusLabel,
   useTaskErrorMessage,
   type TaskAction,
+  type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
+  type TaskLevelAction,
 } from "@/lib/taskState";
-import {
-  hasBlockingOverlay,
-  isRedoShortcut,
-  isTextEntryTarget,
-  isUndoShortcut,
-  shouldIsolateOverlayUndo,
-} from "@/lib/uiTargets";
-import { formatConfigurationError } from "./ConfigurationControls";
 import { LinkedReferenceBadge, quotaIcons, quotaLabels } from "./configurationReferences";
 import { measureTextWidth, summarizeTextBody } from "./referenceDisplayName";
 import type { KeyedReferenceSlot } from "./referenceSlotOrdering";
-import type {
-  ConfigurationDockLayout,
-  ConfigReadiness,
-  ReferenceQuotaEntry,
-} from "./configFormHelpers";
+import type { ConfigReadiness, ReferenceQuotaEntry } from "./configFormHelpers";
+
+type ConfigurationTaskBarTone = "active" | "partial" | "failed";
 
 export interface ConfigurationTaskBarProps {
   task: TaskSummary;
   taskActions: TaskAction[];
   pendingTaskAction: TaskAction | undefined;
-  onTaskAction: ((action: TaskAction, taskID: string) => Promise<void> | void) | undefined;
+  tone?: ConfigurationTaskBarTone;
+  taskControl?: TaskActionController;
+  onTaskAction: ((action: TaskLevelAction, taskID: string) => Promise<void> | void) | undefined;
   taskActionError?: TaskActionFailure;
   taskActionNotice?: TaskActionNotice;
   onTaskActionErrorDismiss: (taskID: string) => void;
   onTaskActionNoticeDismiss: (taskID: string) => void;
 }
 
+const TASK_BAR_TONE_CONFIG: Record<
+  ConfigurationTaskBarTone,
+  { testID: string; surfaceClass: string; titleClass: string }
+> = {
+  active: {
+    testID: "configuration-task-bar",
+    surfaceClass:
+      "border-transparent bg-interactive-rest data-[task-status=uncertain]:border-status-warning-border data-[task-status=uncertain]:bg-status-warning-soft",
+    titleClass: "text-ink-primary",
+  },
+  partial: {
+    testID: "configuration-task-partial-summary",
+    surfaceClass: "border-status-warning-border bg-status-warning-soft",
+    titleClass: "text-status-warning",
+  },
+  failed: {
+    testID: "configuration-task-failed-summary",
+    surfaceClass: "border-status-failed-border/70 bg-status-failed-soft/50",
+    titleClass: "text-status-failed",
+  },
+};
+
+function renderTaskBarIcon(task: TaskSummary, tone: ConfigurationTaskBarTone): ReactElement {
+  if (tone === "partial") {
+    return <CircleAlert size={13} className="flex-none text-status-warning" aria-hidden="true" />;
+  }
+  if (tone === "failed") {
+    return <CircleAlert size={13} className="flex-none text-status-failed" aria-hidden="true" />;
+  }
+  if (task.status === "uncertain" || isTerminalTaskStatus(task.status)) {
+    return (
+      <CircleAlert
+        size={13}
+        className={cn(
+          "flex-none",
+          task.status === "uncertain" ? "text-status-warning" : "text-status-running",
+        )}
+      />
+    );
+  }
+  return <LoaderCircle className="spin flex-none text-status-running" size={13} />;
+}
+
 export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
   task,
   taskActions,
   pendingTaskAction,
+  tone = "active",
+  taskControl,
   onTaskAction,
   taskActionError,
   taskActionNotice,
@@ -99,31 +109,44 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
   useLocale();
   const taskError = useTaskErrorMessage(task);
   const batchFailureSummary = task.requested_count > 1 ? taskBatchFailureSummary(task) : "";
-  return (
-    <Surface
-      variant="elevated"
-      radius="sm"
-      rim="resting"
-      className="configuration-task-bar flex min-h-[34px] min-w-0 flex-col items-stretch gap-1.5 border border-transparent bg-interactive-rest px-2.5 py-1.5 pr-2 data-[task-status=uncertain]:border-status-warning-border data-[task-status=uncertain]:bg-status-warning-soft"
-      data-testid="configuration-task-bar"
-      data-task-status={task.status}
-      aria-live="polite"
-    >
+  const summaryDetail =
+    tone === "partial"
+      ? [batchFailureSummary, taskError].filter(Boolean).join(" · ")
+      : batchFailureSummary;
+  const toneConfig = TASK_BAR_TONE_CONFIG[tone];
+  const showCandidateStrip = task.requested_count > 1 && task.candidates.length > 0;
+  const showCandidateBreakdown = showCandidateStrip && Boolean(taskControl);
+  const effectivePendingAction = taskControl?.pendingTaskActions[task.id] ?? pendingTaskAction;
+  const candidateBusy = taskControl
+    ? hasPendingCandidateAction(task.id, taskControl.pendingCandidateActions)
+    : false;
+  const effectiveError = taskControl?.taskActionErrors[task.id] ?? taskActionError;
+  const effectiveNotice = taskControl?.taskActionNotices[task.id] ?? taskActionNotice;
+  const canDispatch = Boolean(taskControl || onTaskAction);
+  const dispatchTaskAction = (action: TaskLevelAction, taskID: string) => {
+    if (taskControl) {
+      taskControl.onTaskAction(action, taskID);
+      return;
+    }
+    void onTaskAction?.(action, taskID);
+  };
+  const dismissError = taskControl?.onDismissTaskFeedback ?? onTaskActionErrorDismiss;
+  const dismissNotice = taskControl?.onDismissTaskFeedback ?? onTaskActionNoticeDismiss;
+  const taskLevelActions = taskActions.filter(
+    (action): action is TaskLevelAction => action !== "retry",
+  );
+  const headerAndFeedback = (
+    <>
       <div className="flex min-h-[22px] min-w-0 items-center gap-[9px]">
-        <span className="inline-flex min-w-0 items-center gap-1.5 text-xs leading-[1.3] font-semibold whitespace-nowrap tabular-nums text-ink-primary">
-          {task.status === "uncertain" || isTerminalTaskStatus(task.status) ? (
-            <CircleAlert
-              size={13}
-              className={cn(
-                "flex-none",
-                task.status === "uncertain" ? "text-status-warning" : "text-status-running",
-              )}
-            />
-          ) : (
-            <LoaderCircle className="spin flex-none text-status-running" size={13} />
+        <span
+          className={cn(
+            "inline-flex min-w-0 items-center gap-1.5 text-xs leading-[1.3] font-semibold whitespace-nowrap tabular-nums",
+            toneConfig.titleClass,
           )}
+        >
+          {renderTaskBarIcon(task, tone)}
           <span>{taskStatusLabel(task)}</span>
-          {batchFailureSummary ? (
+          {tone === "active" && batchFailureSummary ? (
             <span
               className="max-w-[160px] truncate text-[11px] font-normal text-status-warning"
               data-testid="configuration-task-batch-summary"
@@ -132,7 +155,16 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
               {batchFailureSummary}
             </span>
           ) : null}
-          {task.status === "uncertain" && taskError ? (
+          {tone !== "active" && summaryDetail ? (
+            <span
+              className="min-w-0 truncate text-[11px] font-normal text-ink-secondary"
+              data-testid="configuration-task-batch-summary"
+              title={summaryDetail}
+            >
+              {summaryDetail}
+            </span>
+          ) : null}
+          {tone === "active" && task.status === "uncertain" && taskError ? (
             <span
               className="max-w-[160px] truncate text-[11px] font-normal text-ink-muted"
               title={taskError}
@@ -141,10 +173,10 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
             </span>
           ) : null}
         </span>
-        {taskActions.length ? (
+        {taskLevelActions.length ? (
           <span className="ml-auto flex flex-none items-center gap-[5px]">
-            {taskActions.map((action) => {
-              const pending = pendingTaskAction === action;
+            {taskLevelActions.map((action) => {
+              const pending = effectivePendingAction === action;
               return (
                 <Button
                   key={action}
@@ -152,10 +184,8 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
                   size="sm"
                   className="h-6! gap-1! bg-interactive-hover! px-2! text-[11px]! text-ink-secondary! shadow-none! hover:bg-interactive-strong! hover:text-ink-primary!"
                   data-testid={`dock-task-action-${action}`}
-                  disabled={pendingTaskAction !== undefined || !onTaskAction}
-                  onClick={() => {
-                    void onTaskAction?.(action, task.id);
-                  }}
+                  disabled={effectivePendingAction !== undefined || candidateBusy || !canDispatch}
+                  onClick={() => dispatchTaskAction(action, task.id)}
                 >
                   {pending ? <LoaderCircle className="spin" size={11} /> : null}
                   <span>{TASK_ACTION_LABELS[action]}</span>
@@ -165,26 +195,54 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
           </span>
         ) : null}
       </div>
-      {taskActionError ? (
+      {showCandidateStrip ? (
+        <CandidateStatusStrip
+          candidates={task.candidates}
+          testID={`configuration-task-candidate-strip-${task.id}`}
+        />
+      ) : null}
+      {effectiveError ? (
         <TaskActionErrorNotice
           compact
           task={task}
-          failure={taskActionError}
-          pendingAction={pendingTaskAction}
-          onRetry={(action, taskID) => {
-            void onTaskAction?.(action, taskID);
-          }}
-          onDismiss={onTaskActionErrorDismiss}
+          failure={effectiveError}
+          pendingAction={effectivePendingAction}
+          onRetry={dispatchTaskAction}
+          onDismiss={dismissError}
         />
       ) : null}
-      {!taskActionError && taskActionNotice ? (
+      {!effectiveError && effectiveNotice ? (
         <TaskActionOutcomeNotice
           compact
           taskID={task.id}
-          notice={taskActionNotice}
-          onDismiss={onTaskActionNoticeDismiss}
+          notice={effectiveNotice}
+          onDismiss={dismissNotice}
         />
       ) : null}
+    </>
+  );
+  return (
+    <Surface
+      variant="elevated"
+      radius="sm"
+      rim="resting"
+      className={cn(
+        "configuration-task-bar flex min-h-[34px] min-w-0 shrink-0 flex-col items-stretch overflow-hidden border",
+        toneConfig.surfaceClass,
+        showCandidateBreakdown ? "gap-1 px-0.5 pt-1.5 pb-0" : "gap-1.5 px-2.5 py-1.5 pr-2",
+      )}
+      data-testid={toneConfig.testID}
+      data-task-status={task.status}
+      aria-live="polite"
+    >
+      {showCandidateBreakdown && taskControl ? (
+        <>
+          <div className="flex min-w-0 flex-col gap-1.5 px-2">{headerAndFeedback}</div>
+          <TaskCandidateBreakdown task={task} taskControl={taskControl} compact />
+        </>
+      ) : (
+        headerAndFeedback
+      )}
     </Surface>
   );
 });
@@ -683,7 +741,8 @@ export interface ConfigurationTaskFeedbackProps {
   failureTask: TaskSummary | null;
   taskActions: TaskAction[];
   pendingTaskAction: TaskAction | undefined;
-  onTaskAction: ((action: TaskAction, taskID: string) => Promise<void> | void) | undefined;
+  taskControl?: TaskActionController;
+  onTaskAction: ((action: TaskLevelAction, taskID: string) => Promise<void> | void) | undefined;
   taskActionError: TaskActionFailure | undefined;
   taskActionErrorTask: TaskSummary | undefined;
   taskActionNotice: TaskActionNotice | undefined;
@@ -694,6 +753,21 @@ export interface ConfigurationTaskFeedbackProps {
 
 const EMPTY_ACTIONS: TaskAction[] = [];
 
+function retryFailedActionsFor(task: TaskSummary): TaskAction[] {
+  return task.allowed_actions.includes("retry_failed") ? ["retry_failed"] : EMPTY_ACTIONS;
+}
+
+// 多候选全失败时固定顶区仅保留紧凑汇总条，失败指引随表单滚动，避免矮视口把提示词编辑区挤出首屏
+export function inlineFailureGuidanceTask(
+  activeTask: TaskSummary | undefined,
+  latestTask: TaskSummary | null | undefined,
+  failureTask: TaskSummary | null,
+): TaskSummary | null {
+  if (activeTask || latestTask?.status === "partial_succeeded") return null;
+  if (!failureTask || failureTask.requested_count <= 1) return null;
+  return failureTask;
+}
+
 export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback({
   activeTask,
   latestTask,
@@ -701,6 +775,7 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
   failureTask,
   taskActions,
   pendingTaskAction,
+  taskControl,
   onTaskAction,
   taskActionError,
   taskActionErrorTask,
@@ -710,8 +785,18 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
   onOpenProviders,
 }: ConfigurationTaskFeedbackProps): ReactElement | null {
   useLocale();
-  const task = taskActionErrorTask ?? activeTask;
-  const noticeTaskID = latestTask?.id;
+  const isPartialLatest = !activeTask && latestTask?.status === "partial_succeeded";
+  const inlineFailureTask = inlineFailureGuidanceTask(activeTask, latestTask, failureTask);
+  const hasUnmatchedErrorTask =
+    taskActionErrorTask !== undefined &&
+    taskActionErrorTask.id !== activeTask?.id &&
+    !(isPartialLatest && taskActionErrorTask.id === latestTask.id) &&
+    !(inlineFailureTask && taskActionErrorTask.id === inlineFailureTask.id);
+  const noticeTaskID = (activeTask ?? latestTask)?.id;
+  const noticeForTask = noticeTaskID
+    ? (taskControl?.taskActionNotices[noticeTaskID] ?? taskActionNotice)
+    : undefined;
+  const dismissNotice = taskControl?.onDismissTaskFeedback ?? onTaskActionNoticeDismiss;
   const latestTaskMatchesCurrent =
     !latestTask?.output_asset_id ||
     currentAssetID === undefined ||
@@ -722,58 +807,50 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
     latestTaskMatchesCurrent ? (
       <TextLengthHint finishReason={latestTask.finish_reason} />
     ) : null;
-  const partialSummaryError = useTaskErrorMessage(
-    latestTask?.status === "partial_succeeded" ? latestTask : null,
-  );
-  const partialSummary =
-    !task && latestTask?.status === "partial_succeeded" ? (
-      <Surface
-        variant="elevated"
-        radius="sm"
-        rim="resting"
-        className="configuration-task-bar flex min-h-[34px] min-w-0 items-center gap-2 border border-status-warning-border bg-status-warning-soft px-2.5 py-1.5 text-xs leading-[1.35] tabular-nums"
-        data-testid="configuration-task-partial-summary"
-        data-task-status={latestTask.status}
-        aria-live="polite"
-      >
-        <CircleAlert size={13} className="flex-none text-status-warning" aria-hidden="true" />
-        <span className="flex-none font-semibold text-status-warning">
-          {taskStatusLabel(latestTask)}
-        </span>
-        {(() => {
-          const detail = [
-            latestTask.requested_count > 1 ? taskBatchFailureSummary(latestTask) : "",
-            partialSummaryError,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return detail ? (
-            <span className="min-w-0 truncate text-[11px] text-ink-secondary" title={detail}>
-              {detail}
-            </span>
-          ) : null;
-        })()}
-      </Surface>
-    ) : null;
-  if (task) {
-    const matchingNotice = noticeTaskID === task.id ? taskActionNotice : undefined;
+
+  let primaryTask: TaskSummary | undefined;
+  let tone: ConfigurationTaskBarTone = "active";
+  let barActions: TaskAction[] = EMPTY_ACTIONS;
+  if (hasUnmatchedErrorTask) {
+    primaryTask = taskActionErrorTask;
+  } else if (activeTask) {
+    primaryTask = activeTask;
+    barActions = taskActions;
+  } else if (isPartialLatest) {
+    primaryTask = latestTask;
+    tone = "partial";
+    barActions = retryFailedActionsFor(latestTask);
+  } else if (inlineFailureTask) {
+    primaryTask = inlineFailureTask;
+    tone = "failed";
+    barActions = retryFailedActionsFor(inlineFailureTask);
+  }
+
+  if (primaryTask) {
+    const matchingNotice = noticeTaskID === primaryTask.id ? taskActionNotice : undefined;
+    const matchingError = taskActionErrorTask?.id === primaryTask.id ? taskActionError : undefined;
+    const showStandaloneNotice =
+      noticeForTask !== undefined && noticeTaskID !== undefined && noticeTaskID !== primaryTask.id;
     return (
       <>
         <ConfigurationTaskBar
-          task={task}
-          taskActions={task === activeTask ? taskActions : EMPTY_ACTIONS}
+          key={primaryTask.id}
+          task={primaryTask}
+          taskActions={barActions}
           pendingTaskAction={pendingTaskAction}
+          tone={tone}
+          taskControl={taskControl}
           onTaskAction={onTaskAction}
-          taskActionError={taskActionError}
+          taskActionError={matchingError}
           taskActionNotice={matchingNotice}
           onTaskActionErrorDismiss={onTaskActionErrorDismiss}
           onTaskActionNoticeDismiss={onTaskActionNoticeDismiss}
         />
-        {taskActionNotice && noticeTaskID && noticeTaskID !== task.id ? (
+        {showStandaloneNotice ? (
           <TaskActionOutcomeNotice
             taskID={noticeTaskID}
-            notice={taskActionNotice}
-            onDismiss={onTaskActionNoticeDismiss}
+            notice={noticeForTask}
+            onDismiss={dismissNotice}
           />
         ) : null}
         {lengthHint}
@@ -781,19 +858,18 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
     );
   }
   const standaloneNotice =
-    taskActionNotice && noticeTaskID ? (
+    noticeForTask && noticeTaskID ? (
       <TaskActionOutcomeNotice
         taskID={noticeTaskID}
-        notice={taskActionNotice}
-        onDismiss={onTaskActionNoticeDismiss}
+        notice={noticeForTask}
+        onDismiss={dismissNotice}
       />
     ) : null;
-  if (!failureTask && !standaloneNotice && !partialSummary) return lengthHint;
+  if (!failureTask && !standaloneNotice) return lengthHint;
   return (
     <>
       {standaloneNotice}
-      {partialSummary}
-      {failureTask ? (
+      {failureTask && !inlineFailureTask ? (
         <TaskFailureGuidance compact task={failureTask} onOpenProviders={onOpenProviders} />
       ) : null}
       {lengthHint}
@@ -830,410 +906,4 @@ export function ConfigurationNotice({
       </button>
     </div>
   );
-}
-
-export interface ConfigurationDockShellProps {
-  dock: RefObject<HTMLElement | null>;
-  nodeID: string;
-  audio: boolean;
-  suspended: boolean;
-  readOnly: boolean;
-  isDirty: boolean;
-  isSaving: boolean;
-  hasFailure: boolean;
-  drawerTransition: boolean;
-  layout: ConfigurationDockLayout;
-  anchorCenterX: number;
-  readOnlyRef: RefObject<boolean>;
-  suspendedRef: RefObject<boolean>;
-  sessionID: RefObject<number>;
-  isCurrentSession: (session: number) => boolean;
-  pickerOpen: boolean;
-  setPickerOpen: Dispatch<SetStateAction<boolean>>;
-  modelPopoverOpen: boolean;
-  setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
-  closeCanvasLayerRef: RefObject<() => void>;
-  restoreDockFocus: () => void;
-  onUndo?: () => Promise<void>;
-  onRedo?: () => Promise<void>;
-  addBrowserFile: (file: File) => Promise<void>;
-  addLocalPath: (path: string) => Promise<void>;
-  addLocalPathRef: RefObject<(path: string) => Promise<void>>;
-  setError: Dispatch<SetStateAction<string>>;
-  children: (helpers: { onOpenProviders: () => void }) => ReactNode;
-}
-
-export function useDrawerTransition(
-  nodeID: string,
-  bottom: number,
-  drawerBottom: number | undefined,
-): boolean {
-  const [drawerTransition, setDrawerTransition] = useState(false);
-  const previousAnchorBounds = useRef({ bottom, drawerBottom });
-  const drawerTransitionTimer = useRef<number | undefined>(undefined);
-
-  useLayoutEffect(() => {
-    window.clearTimeout(drawerTransitionTimer.current);
-    previousAnchorBounds.current = { bottom, drawerBottom };
-    setDrawerTransition(false);
-  }, [nodeID]);
-
-  useLayoutEffect(() => {
-    const previous = previousAnchorBounds.current;
-    previousAnchorBounds.current = { bottom, drawerBottom };
-    const sameBottom = Math.abs(previous.bottom - bottom) < 0.5;
-    const presenceChanged = (previous.drawerBottom !== undefined) !== (drawerBottom !== undefined);
-    const heightChanged =
-      sameBottom && Math.abs((previous.drawerBottom ?? 0) - (drawerBottom ?? 0)) >= 0.5;
-    if (presenceChanged || heightChanged) {
-      window.clearTimeout(drawerTransitionTimer.current);
-      setDrawerTransition(true);
-      drawerTransitionTimer.current = window.setTimeout(() => setDrawerTransition(false), 340);
-    } else if (!sameBottom) {
-      window.clearTimeout(drawerTransitionTimer.current);
-      setDrawerTransition(false);
-    }
-  }, [bottom, drawerBottom]);
-
-  useEffect(() => () => window.clearTimeout(drawerTransitionTimer.current), []);
-  return drawerTransition;
-}
-
-export function ConfigurationDockShell({
-  dock,
-  nodeID,
-  audio,
-  suspended,
-  readOnly,
-  isDirty,
-  isSaving,
-  hasFailure,
-  drawerTransition,
-  layout,
-  anchorCenterX,
-  readOnlyRef,
-  suspendedRef,
-  sessionID,
-  isCurrentSession,
-  pickerOpen,
-  setPickerOpen,
-  modelPopoverOpen,
-  setModelPopoverOpen,
-  closeCanvasLayerRef,
-  restoreDockFocus,
-  onUndo,
-  onRedo,
-  addBrowserFile,
-  addLocalPath,
-  addLocalPathRef,
-  setError,
-  children,
-}: ConfigurationDockShellProps): ReactElement {
-  const { messages } = useLocale();
-  const settingsModal = useSettingsModal();
-  const reducedMotion = usePrefersReducedMotion();
-  const previousTopRef = useRef<number | null>(null);
-  const previousNodeIDRef = useRef(nodeID);
-  const activeAnimationRef = useRef<Animation | null>(null);
-
-  useEffect(() => {
-    return () => {
-      activeAnimationRef.current?.cancel();
-      activeAnimationRef.current = null;
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    const element = dock.current;
-    if (!element) return;
-    if (previousNodeIDRef.current !== nodeID) {
-      activeAnimationRef.current?.cancel();
-      activeAnimationRef.current = null;
-      previousNodeIDRef.current = nodeID;
-      previousTopRef.current = null;
-      return;
-    }
-    if (!drawerTransition) {
-      activeAnimationRef.current?.cancel();
-      activeAnimationRef.current = null;
-      return;
-    }
-    const running = activeAnimationRef.current;
-    const currentVisualTop = running ? element.getBoundingClientRect().top : null;
-    if (running) {
-      running.cancel();
-      activeAnimationRef.current = null;
-    }
-    const nextTop = element.getBoundingClientRect().top;
-    const startTop = currentVisualTop ?? previousTopRef.current;
-    previousTopRef.current = nextTop;
-    if (reducedMotion || startTop === null || typeof element.animate !== "function") {
-      return;
-    }
-    const deltaY = startTop - nextTop;
-    if (Math.abs(deltaY) < 1) return;
-    const animation = element.animate(
-      [
-        { transform: `translate3d(-50%, ${deltaY}px, 0)` },
-        { transform: "translate3d(-50%, 0, 0)" },
-      ],
-      { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
-    );
-    activeAnimationRef.current = animation;
-    const clearAnimation = () => {
-      if (activeAnimationRef.current === animation) {
-        activeAnimationRef.current = null;
-      }
-    };
-    animation.onfinish = clearAnimation;
-    animation.oncancel = clearAnimation;
-  }, [dock, drawerTransition, layout.bottom, layout.top, nodeID, reducedMotion]);
-
-  useEffect(() => {
-    if (drawerTransition) return;
-    const frame = requestAnimationFrame(() => {
-      const element = dock.current;
-      if (element) {
-        previousTopRef.current = element.getBoundingClientRect().top;
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [dock, drawerTransition, layout.bottom, layout.top, nodeID]);
-
-  useEffect(() => {
-    return onFileDrop((drop) => {
-      if (hasBlockingOverlay()) return;
-      if (
-        readOnlyRef.current ||
-        suspendedRef.current ||
-        !isReferenceDropPoint(drop.x, drop.y, dock.current)
-      ) {
-        return;
-      }
-      const path = firstMediaPath(drop.paths);
-      if (!path || !claimDesktopFileDrop(drop)) return;
-      const session = sessionID.current;
-      void addLocalPathRef.current(path).catch((cause) => {
-        if (isCurrentSession(session)) {
-          setError(formatConfigurationError(cause));
-        }
-      });
-    });
-  }, [addLocalPathRef, dock, isCurrentSession, readOnlyRef, sessionID, setError, suspendedRef]);
-
-  const onOpenProviders = () => {
-    settingsModal.openSettings({ section: "providers", onClose: restoreDockFocus });
-  };
-
-  return (
-    <Surface
-      as="aside"
-      ref={dock}
-      variant="popover"
-      rim="none"
-      radius="2xl"
-      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain scroll-py-3.5 border border-rim-resting bg-glass-panel! px-4 py-3.5 outline-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
-      role="dialog"
-      aria-label={messages.panelRegionAriaLabel()}
-      aria-hidden={suspended}
-      inert={suspended}
-      data-testid="node-configuration-dock"
-      data-node-id={nodeID}
-      data-config-dirty={isDirty}
-      data-config-saving={isSaving}
-      data-config-failed={hasFailure}
-      data-read-only={readOnly ? "true" : "false"}
-      data-placement={layout.placement}
-      data-audio={audio || undefined}
-      data-suspended={suspended}
-      data-drawer-transition={drawerTransition ? "true" : "false"}
-      tabIndex={-1}
-      style={dockStyle(layout, anchorCenterX, audio)}
-      onPointerDown={(event) => event.stopPropagation()}
-      onWheel={(event) => event.stopPropagation()}
-      onDragOver={(event) => handleDockDragOver(event, readOnly)}
-      onDrop={(event) => handleDockDrop(event, readOnly)}
-      onPaste={(event) =>
-        handleDockPaste(event, {
-          readOnly,
-          addBrowserFile,
-          addLocalPath,
-          sessionID,
-          isCurrentSession,
-          setError,
-        })
-      }
-      onKeyDown={(event) =>
-        handleDockKeyDown(event, {
-          dock,
-          suspended,
-          onUndo,
-          onRedo,
-          pickerOpen,
-          setPickerOpen,
-          modelPopoverOpen,
-          setModelPopoverOpen,
-          settingsModal,
-          closeCanvasLayerRef,
-          sessionID,
-          isCurrentSession,
-          setError,
-        })
-      }
-    >
-      {children({ onOpenProviders })}
-    </Surface>
-  );
-}
-
-function dockStyle(
-  layout: ConfigurationDockLayout,
-  anchorCenterX: number,
-  audio: boolean,
-): Record<string, string | number | undefined> {
-  const horizontal = audio
-    ? {
-        "--configuration-audio-width": `${layout.width}px`,
-        "--configuration-anchor-x": `${anchorCenterX}px`,
-        "--configuration-left-inset": `${layout.leftInset}px`,
-      }
-    : { left: layout.left, width: layout.width };
-  return { ...horizontal, top: layout.top, bottom: layout.bottom, maxHeight: layout.maxHeight };
-}
-
-function handleDockKeyDown(
-  event: ReactKeyboardEvent<HTMLElement>,
-  context: {
-    dock: RefObject<HTMLElement | null>;
-    suspended: boolean;
-    onUndo?: () => Promise<void>;
-    onRedo?: () => Promise<void>;
-    pickerOpen: boolean;
-    setPickerOpen: Dispatch<SetStateAction<boolean>>;
-    modelPopoverOpen: boolean;
-    setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
-    settingsModal: SettingsModalHandle;
-    closeCanvasLayerRef: RefObject<() => void>;
-    sessionID: RefObject<number>;
-    isCurrentSession: (session: number) => boolean;
-    setError: Dispatch<SetStateAction<string>>;
-  },
-): void {
-  if (shouldIsolateOverlayUndo(event.nativeEvent)) {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
-  if (
-    hasBlockingOverlay(event.target) ||
-    !(event.target instanceof Element && context.dock.current?.contains(event.target))
-  ) {
-    return;
-  }
-  if (context.suspended) {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
-  const textEntry = isTextEntryTarget(event.target);
-  const keyEvent = event.nativeEvent;
-  const undo = isUndoShortcut(keyEvent);
-  const redo = isRedoShortcut(keyEvent);
-  if (undo || redo) {
-    if (event.defaultPrevented || isImeComposingKeyEvent(keyEvent)) return;
-    if (textEntry) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const action = undo ? context.onUndo : context.onRedo;
-    if (action) {
-      const session = context.sessionID.current;
-      void action().catch((cause) => {
-        if (context.isCurrentSession(session)) {
-          context.setError(formatConfigurationError(cause));
-        }
-      });
-    }
-    return;
-  }
-  if (event.key === "Escape") {
-    if (
-      event.defaultPrevented ||
-      event.nativeEvent.isComposing ||
-      event.nativeEvent.keyCode === 229
-    )
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (context.pickerOpen) context.setPickerOpen(false);
-    else if (context.modelPopoverOpen) context.setModelPopoverOpen(false);
-    else if (context.settingsModal.isOpen) context.settingsModal.closeSettings();
-    else context.closeCanvasLayerRef.current();
-    return;
-  }
-  if (!textEntry && (event.key === "Delete" || event.key === "Backspace")) {
-    event.stopPropagation();
-  }
-}
-
-function handleDockPaste(
-  event: ReactClipboardEvent<HTMLElement>,
-  context: {
-    readOnly: boolean;
-    addBrowserFile: (file: File) => Promise<void>;
-    addLocalPath: (path: string) => Promise<void>;
-    sessionID: RefObject<number>;
-    isCurrentSession: (session: number) => boolean;
-    setError: Dispatch<SetStateAction<string>>;
-  },
-): void {
-  if (context.readOnly) {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
-  if (isTextEntryTarget(event.target) || hasBlockingOverlay(event.target)) {
-    return;
-  }
-  event.preventDefault();
-  event.stopPropagation();
-  const file = mediaFileFrom(event.clipboardData);
-  if (file) {
-    if (!claimDomFileDrop(undefined, [file.name])) {
-      return;
-    }
-    void context.addBrowserFile(file);
-    return;
-  }
-  const session = context.sessionID.current;
-  void (async () => {
-    const path = firstMediaPath(await api.mediaFiles.readClipboardMedia());
-    if (path && context.isCurrentSession(session)) await context.addLocalPath(path);
-  })().catch((cause) => {
-    if (context.isCurrentSession(session)) {
-      context.setError(formatConfigurationError(cause));
-    }
-  });
-}
-
-function handleDockDragOver(event: ReactDragEvent<HTMLElement>, readOnly: boolean): void {
-  if (hasDraggedFiles(event.dataTransfer)) {
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = readOnly ? "none" : "copy";
-    return;
-  }
-  if (!readOnly) return;
-  event.preventDefault();
-  event.stopPropagation();
-}
-
-function handleDockDrop(event: ReactDragEvent<HTMLElement>, readOnly: boolean): void {
-  if (hasDraggedFiles(event.dataTransfer)) {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
-  if (!readOnly) return;
-  event.preventDefault();
-  event.stopPropagation();
 }

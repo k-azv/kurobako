@@ -321,6 +321,7 @@ type Service struct {
 	tasks                 *taskEngine
 	outcomeMu             sync.RWMutex
 	outcomeBuilder        OutcomeStatementBuilder
+	retryNodeVerifier     RetryNodeVerifier
 	overwriteMu           sync.RWMutex
 	overwriteCoordinator  TextOverwriteUndoCoordinator
 }

@@ -206,7 +206,7 @@ describe("shared component bilingual rendering and live locale updates", () => {
   test("Task feedback components switch locale live", async () => {
     setLocaleForTest("en");
     const abandon = await render(
-      <TaskAbandonDialog open task={task({ node_kind: "video", model_id: "video-model", allowed_actions: ["refresh", "abandon"] })} onClose={noop}
+      <TaskAbandonDialog open target={{ kind: "task", taskID: "task-1" }} task={task({ node_kind: "video", model_id: "video-model", allowed_actions: ["refresh", "abandon"] })} onClose={noop}
         onRefresh={async () => ({})} onConfirm={async () => ({})} />,
     );
     await flushMicrotasks();

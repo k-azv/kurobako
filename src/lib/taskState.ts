@@ -1,4 +1,10 @@
-import type { CancelOutcome, TaskAllowedAction, TaskStatus, TaskSummary } from "@/api/client";
+import type {
+  CancelOutcome,
+  CandidateSummary,
+  TaskAllowedAction,
+  TaskStatus,
+  TaskSummary,
+} from "@/api/client";
 import { formatPercent } from "@/lib/formatters";
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 
@@ -32,6 +38,60 @@ export type ActiveTaskStatus = (typeof ACTIVE_TASK_STATUSES)[number];
 export type TerminalTaskStatus = (typeof TERMINAL_TASK_STATUSES)[number];
 
 export type TaskAction = TaskAllowedAction;
+export type TaskLevelAction = Exclude<TaskAllowedAction, "retry">;
+export type CandidateLevelAction = Exclude<TaskAllowedAction, "stop" | "retry_failed">;
+
+export function candidateActionKey(taskID: string, candidateIndex: number): string {
+  return `${taskID}:${candidateIndex}`;
+}
+
+export function hasPendingCandidateAction(
+  taskID: string,
+  pendingCandidateActions:
+    | Readonly<Record<string, CandidateLevelAction>>
+    | ReadonlyMap<string, CandidateLevelAction>,
+): boolean {
+  const prefix = `${taskID}:`;
+  if (pendingCandidateActions instanceof Map) {
+    for (const key of pendingCandidateActions.keys()) {
+      if (key.startsWith(prefix)) return true;
+    }
+    return false;
+  }
+  return Object.keys(pendingCandidateActions).some((key) => key.startsWith(prefix));
+}
+
+export function taskWithoutRetryAction(task: TaskSummary, nodeRemoved: boolean): TaskSummary {
+  if (!nodeRemoved || !task.allowed_actions.includes("retry_failed")) return task;
+  return {
+    ...task,
+    allowed_actions: task.allowed_actions.filter((action) => action !== "retry_failed"),
+  };
+}
+
+export function taskActionRetryLabel(action: TaskAction): string {
+  const actionLabel = TASK_ACTION_LABELS[action];
+  if (action === "refresh") {
+    return activeMessages().tasksActionRefresh();
+  }
+  if (action === "retry_failed" || action === "retry") {
+    return actionLabel;
+  }
+  return activeMessages().tasksActionRetry(actionLabel);
+}
+
+export interface TaskActionController {
+  pendingTaskActions: Readonly<Record<string, TaskLevelAction>>;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
+  onTaskAction: (action: TaskLevelAction, taskID: string) => void;
+  onDismissTaskFeedback: (taskID: string) => void;
+  pendingCandidateActions: Readonly<Record<string, CandidateLevelAction>>;
+  candidateActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  candidateActionNotices: Readonly<Record<string, TaskActionNotice>>;
+  onCandidateAction: (action: CandidateLevelAction, taskID: string, candidateIndex: number) => void;
+  onDismissCandidateFeedback: (taskID: string, candidateIndex: number) => void;
+}
 
 export const TASK_ACTION_LABELS: Record<TaskAction, string> = {
   get withdraw() {
@@ -48,6 +108,12 @@ export const TASK_ACTION_LABELS: Record<TaskAction, string> = {
   },
   get abandon() {
     return activeMessages().tasksActionAbandon();
+  },
+  get retry_failed() {
+    return activeMessages().tasksActionRetryFailed();
+  },
+  get retry() {
+    return activeMessages().tasksActionRetryCandidate();
   },
   get open_settings() {
     return activeMessages().tasksActionOpenSettings();
@@ -523,11 +589,77 @@ export function nodeKindTaskTitle(nodeKind: string): string {
   }
 }
 
+export function candidateStatusLabel(
+  candidate: Pick<CandidateSummary, "status" | "progress">,
+): string {
+  return taskStatusLabel({
+    status: candidate.status,
+    progress: candidate.progress,
+    requested_count: 1,
+    succeeded_count: candidate.status === "succeeded" ? 1 : 0,
+    failed_count: candidate.status === "failed" ? 1 : 0,
+    cancelled_count: candidate.status === "cancelled" ? 1 : 0,
+  });
+}
+
+export function reconcileTaskActionResult(
+  cached: TaskSummary | undefined,
+  updated: TaskSummary,
+  beforeTask: TaskSummary | undefined,
+  options?: { allowReopen?: boolean },
+): TaskSummary {
+  if (!cached) return updated;
+  if (options?.allowReopen) {
+    // 仅当缓存仍停留在请求发起前旧终态时写入重开结果，防止事件流先推进后被迟到 pending 响应倒退
+    if (!beforeTask) return cached;
+    return cached.status === beforeTask.status && cached.updated_at === beforeTask.updated_at
+      ? updated
+      : cached;
+  }
+  if (isTerminalTaskStatus(cached.status) && !isTerminalTaskStatus(updated.status)) {
+    return cached;
+  }
+  if (cached.updated_at > updated.updated_at) {
+    return cached;
+  }
+  // 并发兄弟候选动作：按候选 updated_at 合并，避免迟到的兄弟快照倒退已完成的兄弟状态
+  if (cached.candidates.length > 0 && updated.candidates.length === cached.candidates.length) {
+    const mergedCandidates = updated.candidates.map((cand) => {
+      const existing = cached.candidates.find(
+        (item) => item.candidate_index === cand.candidate_index,
+      );
+      if (!existing) return cand;
+      if (isTerminalTaskStatus(existing.status) && !isTerminalTaskStatus(cand.status)) {
+        return existing;
+      }
+      if (existing.updated_at > cand.updated_at) {
+        return existing;
+      }
+      return cand;
+    });
+    if (mergedCandidates.some((cand, index) => cand !== updated.candidates[index])) {
+      return {
+        ...updated,
+        candidates: mergedCandidates,
+        updated_at: Math.max(cached.updated_at, updated.updated_at),
+      };
+    }
+  }
+  return updated;
+}
+
 export function canRetryTaskAction(
   task: TaskSummary | undefined,
   failure: TaskActionFailure | undefined,
 ): boolean {
   return Boolean(task && failure && task.allowed_actions.includes(failure.action));
+}
+
+export function canRetryCandidateAction(
+  candidate: CandidateSummary | undefined,
+  failure: TaskActionFailure | undefined,
+): boolean {
+  return Boolean(candidate && failure && candidate.allowed_actions.includes(failure.action));
 }
 
 export function configurationTaskActionFeedback(
@@ -537,7 +669,7 @@ export function configurationTaskActionFeedback(
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>,
 ): ConfigurationTaskActionFeedback {
   if (!nodeID) return {};
-  const task = view.latestTaskByNode.get(nodeID);
+  const task = view.activeTaskByNode.get(nodeID) ?? view.latestTaskByNode.get(nodeID);
   if (!task) return {};
   return {
     task,

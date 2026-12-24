@@ -4,24 +4,59 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
+  canRetryCandidateAction,
   canRetryTaskAction,
   TASK_ACTION_LABELS,
   taskActionNoticeMessage,
+  taskActionRetryLabel,
   taskFailureGuidance,
   useTaskErrorMessage,
+  type CandidateLevelAction,
   type TaskAction,
   type TaskActionFailure,
   type TaskActionNotice,
   type TaskFailureRecoveryAction,
+  type TaskLevelAction,
 } from "@/lib/taskState";
-import type { TaskSummary } from "@/api/client";
+import type { CandidateSummary, TaskSummary } from "@/api/client";
+
+const TASK_ACTION_BASE_CLASS =
+  "gap-1! rounded-pill! border! text-[11px]! leading-none font-semibold shadow-none! transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-wait disabled:opacity-50!";
+
+const TASK_ACTION_SIZE_CLASS: Record<"sm" | "md", string> = {
+  sm: "h-[22px]! px-2!",
+  md: "h-[24px]! px-2.5!",
+};
+
+const TASK_ACTION_STRONG_CLASS =
+  "border-border-strong! bg-interactive-hover! text-ink-primary! enabled:hover:border-border-emphasis! enabled:hover:bg-interactive-active!";
+
+const TASK_ACTION_DEFAULT_CLASS =
+  "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-border-strong! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary!";
+
+const TASK_ACTION_TONE_CLASS: Partial<Record<TaskAction, string>> = {
+  abandon:
+    "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-status-failed-border! enabled:hover:bg-status-failed-soft! enabled:hover:text-status-failed!",
+  cancel: TASK_ACTION_STRONG_CLASS,
+  withdraw: TASK_ACTION_STRONG_CLASS,
+  retry_failed: TASK_ACTION_STRONG_CLASS,
+  retry: TASK_ACTION_STRONG_CLASS,
+};
+
+export function taskActionButtonClassName(action: TaskAction, size: "sm" | "md" = "md"): string {
+  return cn(
+    TASK_ACTION_BASE_CLASS,
+    TASK_ACTION_SIZE_CLASS[size],
+    TASK_ACTION_TONE_CLASS[action] ?? TASK_ACTION_DEFAULT_CLASS,
+  );
+}
 
 export interface TaskActionErrorNoticeProps {
   task: TaskSummary;
   failure: TaskActionFailure;
   pendingAction?: TaskAction;
   compact?: boolean;
-  onRetry: (action: TaskAction, taskID: string) => void;
+  onRetry: (action: TaskLevelAction, taskID: string) => void;
   onDismiss: (taskID: string) => void;
 }
 
@@ -37,10 +72,7 @@ export function TaskActionErrorNotice({
   const actionLabel = TASK_ACTION_LABELS[failure.action];
   const retryable = canRetryTaskAction(task, failure);
   const retrying = pendingAction === failure.action;
-  const retryLabel =
-    failure.action === "refresh"
-      ? messages.tasksActionRefresh()
-      : messages.tasksActionRetry(actionLabel);
+  const retryLabel = taskActionRetryLabel(failure.action);
   return (
     <div
       className={cn(
@@ -66,7 +98,7 @@ export function TaskActionErrorNotice({
             data-testid={`task-action-error-retry-${task.id}`}
             disabled={pendingAction !== undefined}
             aria-busy={retrying}
-            onClick={() => onRetry(failure.action, task.id)}
+            onClick={() => onRetry(failure.action as TaskLevelAction, task.id)}
           >
             {retrying ? <LoaderCircle className="spin" size={11} aria-hidden="true" /> : null}
             {retryLabel}
@@ -131,6 +163,147 @@ export function TaskActionOutcomeNotice({
       >
         <XIcon size={11} aria-hidden="true" />
       </Button>
+    </div>
+  );
+}
+
+export interface CandidateActionNoticeInlineProps {
+  taskID: string;
+  candidateIndex: number;
+  notice: TaskActionNotice;
+  testID: string;
+  dismissTestID?: string;
+  className?: string;
+  focusOuter?: boolean;
+  onDismiss: (taskID: string, candidateIndex: number) => void;
+}
+
+export function CandidateActionNoticeInline({
+  taskID,
+  candidateIndex,
+  notice,
+  testID,
+  dismissTestID,
+  className,
+  focusOuter = false,
+  onDismiss,
+}: CandidateActionNoticeInlineProps): React.JSX.Element {
+  const { messages } = useLocale();
+  const focusAttr = focusOuter ? "outer" : undefined;
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 items-start gap-1.5 rounded-sm bg-interactive-subtle px-1.5 py-1 text-[11px] leading-[1.4] text-ink-secondary",
+        className,
+      )}
+      data-testid={testID}
+      data-cancel-outcome={notice.outcome}
+      role="status"
+    >
+      <Info className="mt-px flex-none text-status-running" size={11} aria-hidden="true" />
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        {taskActionNoticeMessage(notice)}
+      </span>
+      <Button
+        type="button"
+        variant="icon"
+        size="xs"
+        className="text-ink-muted hover:text-ink-primary"
+        data-testid={dismissTestID}
+        data-media-focus={focusAttr}
+        aria-label={messages.tasksCancelNoticeDismissAriaLabel()}
+        title={messages.tasksCancelNoticeDismissAriaLabel()}
+        onClick={() => onDismiss(taskID, candidateIndex)}
+      >
+        <XIcon size={11} aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+export interface CandidateActionErrorInlineProps {
+  taskID: string;
+  candidate: CandidateSummary;
+  failure: TaskActionFailure;
+  disabled: boolean;
+  pendingAction: CandidateLevelAction | undefined;
+  hideRetry?: boolean;
+  testID: string;
+  dismissTestID?: string;
+  className?: string;
+  focusOuter?: boolean;
+  onRetry: (action: CandidateLevelAction, taskID: string, candidateIndex: number) => void;
+  onDismiss: (taskID: string, candidateIndex: number) => void;
+}
+
+export function CandidateActionErrorInline({
+  taskID,
+  candidate,
+  failure,
+  disabled,
+  pendingAction,
+  hideRetry = false,
+  testID,
+  dismissTestID,
+  className,
+  focusOuter = false,
+  onRetry,
+  onDismiss,
+}: CandidateActionErrorInlineProps): React.JSX.Element {
+  const { messages } = useLocale();
+  const actionLabel = TASK_ACTION_LABELS[failure.action];
+  const retryable =
+    canRetryCandidateAction(candidate, failure) && !(hideRetry && failure.action === "retry");
+  const retrying = pendingAction === failure.action;
+  const retryLabel = taskActionRetryLabel(failure.action);
+  const focusAttr = focusOuter ? "outer" : undefined;
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 items-start gap-1.5 rounded-sm bg-status-failed-soft px-1.5 py-1 text-[11px] leading-[1.4] text-status-failed",
+        className,
+      )}
+      data-testid={testID}
+      data-task-action={failure.action}
+      role="alert"
+    >
+      <CircleAlert className="mt-px flex-none" size={11} aria-hidden="true" />
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        {messages.tasksActionFailureNotice(actionLabel, failure.message)}
+      </span>
+      <span className="inline-flex flex-none items-center gap-0.5">
+        {retryable ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="min-w-6 font-semibold disabled:cursor-wait"
+            data-media-focus={focusAttr}
+            disabled={disabled}
+            aria-busy={retrying || undefined}
+            onClick={() =>
+              onRetry(failure.action as CandidateLevelAction, taskID, candidate.candidate_index)
+            }
+          >
+            {retrying ? <LoaderCircle className="spin" size={11} aria-hidden="true" /> : null}
+            {retryLabel}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="icon"
+          size="xs"
+          className="text-ink-muted hover:text-ink-primary"
+          data-testid={dismissTestID}
+          data-media-focus={focusAttr}
+          aria-label={messages.tasksActionErrorDismissAriaLabel(actionLabel)}
+          title={messages.tasksActionErrorDismissTitle()}
+          onClick={() => onDismiss(taskID, candidate.candidate_index)}
+        >
+          <XIcon size={11} aria-hidden="true" />
+        </Button>
+      </span>
     </div>
   );
 }

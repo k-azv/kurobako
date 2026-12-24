@@ -197,7 +197,9 @@ func newScriptedTextFixture(
 		published <- event
 	}
 	catalog.AttachAssets(assets)
-	catalog.AttachOutcomeStatementBuilder(node.NewOutcomeStatementBuilder(nodes))
+	outcomeBuilder := node.NewOutcomeStatementBuilder(nodes)
+	catalog.AttachOutcomeStatementBuilder(outcomeBuilder)
+	catalog.AttachRetryNodeVerifier(outcomeBuilder)
 	assets.RegisterUsageChecker(nodes)
 	assets.RegisterUsageChecker(catalog)
 	undoService := undo.New(projects, nodes, assets, catalog, changes)

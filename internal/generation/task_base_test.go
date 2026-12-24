@@ -431,11 +431,22 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 				for _, locator := range []bool{false, true} {
 					for _, mode := range modes {
 						record := taskRecordForProjection(status, kind, capability, locator, mode.errorCode)
-						got := generation.ProjectAllowedActions(record, mode.protected, false)
+						pctx := generation.ActionProjectionContext{
+							ProtectedMode:  mode.protected,
+							ProviderExists: mode.errorCode != generation.CodeProviderMissing,
+						}
+						got := generation.ProjectAllowedActions(record, pctx)
 						want := expected(status, kind, capability, locator, mode, false)
 						if got == nil || !slices.Equal(got, want) {
 							t.Fatalf("ProjectAllowedActions(%s/%s/%s/locator=%v/%s) = %#v, want %#v",
 								status, kind, capability, locator, mode.name, got, want)
+						}
+						if kind != generation.NodeKindText && len(record.Candidates) == 1 {
+							gotCand := generation.ProjectCandidateAllowedActions(record, record.Candidates[0], pctx)
+							if gotCand == nil || !slices.Equal(gotCand, want) {
+								t.Fatalf("ProjectCandidateAllowedActions(%s/%s/locator=%v/%s) = %#v, want %#v",
+									status, capability, locator, mode.name, gotCand, want)
+							}
 						}
 					}
 				}
@@ -443,7 +454,7 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		}
 	}
 	textRunning := taskRecordForProjection(generation.TaskStatusRunning, generation.NodeKindText, generation.CancelCapabilityActive, true, "")
-	if got := generation.ProjectAllowedActions(textRunning, true, true); !slices.Equal(got, stopOnly) {
+	if got := generation.ProjectAllowedActions(textRunning, generation.ActionProjectionContext{ProtectedMode: true, TextStopEnabled: true, ProviderExists: true}); !slices.Equal(got, stopOnly) {
 		t.Fatalf("text stop enabled = %#v", got)
 	}
 	if record := taskRecordForProjection(generation.TaskStatusUncertain, generation.NodeKindImage, generation.CancelCapabilityNone, false, ""); record.HasRemoteLocator() {
@@ -456,21 +467,60 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 			RemoteMeta:       generation.PersistedRemoteMeta{DirectOutput: &generation.PersistedDirectOutput{URL: "https://cdn.example/video.mp4"}},
 		}},
 	}
-	if !directURL.HasRemoteLocator() || !slices.Equal(generation.ProjectAllowedActions(directURL, false, false), refreshAbandon) {
-		t.Fatalf("direct url locator projection = %#v", generation.ProjectAllowedActions(directURL, false, false))
+	normalCtx := generation.ActionProjectionContext{ProviderExists: true}
+	protectedCtx := generation.ActionProjectionContext{ProtectedMode: true, ProviderExists: true}
+	if !directURL.HasRemoteLocator() || !slices.Equal(generation.ProjectAllowedActions(directURL, normalCtx), refreshAbandon) {
+		t.Fatalf("direct url locator projection = %#v", generation.ProjectAllowedActions(directURL, normalCtx))
 	}
-	pendingBatch := generation.TaskRecord{
-		TaskSummary: generation.TaskSummary{Status: generation.TaskStatusPending, NodeKind: generation.NodeKindImage, RequestedCount: 2},
+	// 多候选 native_batch 仍有 >=2 个 pending 候选时，禁止单候选撤回，仅允许任务级撤回（保护态保留 open_settings）
+	pendingNativeBatch := generation.TaskRecord{
+		TaskSummary: generation.TaskSummary{
+			Status: generation.TaskStatusPending, NodeKind: generation.NodeKindImage,
+			RequestedCount: 2, ExecutionMode: generation.ExecutionModeNativeBatch,
+		},
 		Candidates: []generation.CandidateRecord{
 			{CandidateSummary: generation.CandidateSummary{ID: "p0", CandidateIndex: 0, Status: generation.TaskStatusPending}},
 			{CandidateSummary: generation.CandidateSummary{ID: "p1", CandidateIndex: 1, Status: generation.TaskStatusPending}},
 		},
 	}
-	if got := generation.ProjectAllowedActions(pendingBatch, true, false); !slices.Equal(got, openWithdraw) {
+	if got := generation.ProjectAllowedActions(pendingNativeBatch, protectedCtx); !slices.Equal(got, openWithdraw) {
 		t.Fatalf("protected pending batch = %#v, want %#v", got, openWithdraw)
 	}
-	if got := generation.ProjectAllowedActions(pendingBatch, false, false); !slices.Equal(got, withdraw) {
+	if got := generation.ProjectAllowedActions(pendingNativeBatch, normalCtx); !slices.Equal(got, withdraw) {
 		t.Fatalf("normal pending batch = %#v, want %#v", got, withdraw)
+	}
+	if got := generation.ProjectCandidateAllowedActions(pendingNativeBatch, pendingNativeBatch.Candidates[0], normalCtx); !slices.Equal(got, none) {
+		t.Fatalf("native_batch pending candidate = %#v, want %#v", got, none)
+	}
+	if got := generation.ProjectCandidateAllowedActions(pendingNativeBatch, pendingNativeBatch.Candidates[0], protectedCtx); !slices.Equal(got, openOnly) {
+		t.Fatalf("protected native_batch pending candidate = %#v, want %#v", got, openOnly)
+	}
+	// fanout 批次允许单候选撤回，保护态允许 open_settings + withdraw
+	pendingFanout := pendingNativeBatch
+	pendingFanout.ExecutionMode = generation.ExecutionModeFanout
+	if got := generation.ProjectCandidateAllowedActions(pendingFanout, pendingFanout.Candidates[0], normalCtx); !slices.Equal(got, withdraw) {
+		t.Fatalf("fanout pending candidate = %#v, want %#v", got, withdraw)
+	}
+	if got := generation.ProjectCandidateAllowedActions(pendingFanout, pendingFanout.Candidates[0], protectedCtx); !slices.Equal(got, openWithdraw) {
+		t.Fatalf("protected fanout pending candidate = %#v, want %#v", got, openWithdraw)
+	}
+	// 混态批次：仅候选 #1 标 provider_missing 时，候选 #0 仍按自身状态投影，#1 收窄为 open_settings + abandon
+	mixedBatch := generation.TaskRecord{
+		TaskSummary: generation.TaskSummary{
+			Status: generation.TaskStatusRunning, NodeKind: generation.NodeKindVideo,
+			RequestedCount: 2, ExecutionMode: generation.ExecutionModeFanout,
+			CancelCapability: generation.CancelCapabilityActive,
+		},
+		Candidates: []generation.CandidateRecord{
+			{CandidateSummary: generation.CandidateSummary{ID: "m0", CandidateIndex: 0, Status: generation.TaskStatusRunning}, RemoteTaskID: "r0"},
+			{CandidateSummary: generation.CandidateSummary{ID: "m1", CandidateIndex: 1, Status: generation.TaskStatusUncertain, ErrorCode: generation.CodeProviderMissing}},
+		},
+	}
+	if got := generation.ProjectCandidateAllowedActions(mixedBatch, mixedBatch.Candidates[0], normalCtx); !slices.Equal(got, cancelRefreshAbandon) {
+		t.Fatalf("healthy sibling candidate = %#v, want %#v", got, cancelRefreshAbandon)
+	}
+	if got := generation.ProjectCandidateAllowedActions(mixedBatch, mixedBatch.Candidates[1], normalCtx); !slices.Equal(got, openAbandon) {
+		t.Fatalf("provider_missing sibling candidate = %#v, want %#v", got, openAbandon)
 	}
 
 	// 控制动作后端权威门禁：越权一律返回 task_state_conflict

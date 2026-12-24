@@ -144,6 +144,8 @@ const (
 	TaskActionStop         TaskAllowedAction = "stop"
 	TaskActionRefresh      TaskAllowedAction = "refresh"
 	TaskActionAbandon      TaskAllowedAction = "abandon"
+	TaskActionRetryFailed  TaskAllowedAction = "retry_failed"
+	TaskActionRetry        TaskAllowedAction = "retry"
 	TaskActionOpenSettings TaskAllowedAction = "open_settings"
 )
 
@@ -170,18 +172,20 @@ const (
 )
 
 type CandidateSummary struct {
-	ID             string            `json:"id"`
-	CandidateIndex int               `json:"candidate_index"`
-	Status         TaskStatus        `json:"status"`
-	SubmitEvidence SubmitEvidence    `json:"submit_evidence"`
-	Progress       float64           `json:"progress"`
-	ErrorCode      string            `json:"error_code"`
-	ErrorParams    map[string]string `json:"error_params"`
-	OutputAssetID  string            `json:"output_asset_id"`
-	VersionID      string            `json:"version_id"`
-	CreatedAt      int64             `json:"created_at"`
-	UpdatedAt      int64             `json:"updated_at"`
-	FinishedAt     int64             `json:"finished_at"`
+	ID             string              `json:"id"`
+	CandidateIndex int                 `json:"candidate_index"`
+	Status         TaskStatus          `json:"status"`
+	SubmitEvidence SubmitEvidence      `json:"submit_evidence"`
+	AllowedActions []TaskAllowedAction `json:"allowed_actions"`
+	Progress       float64             `json:"progress"`
+	ErrorCode      string              `json:"error_code"`
+	ErrorParams    map[string]string   `json:"error_params"`
+	OutputAssetID  string              `json:"output_asset_id"`
+	VersionID      string              `json:"version_id"`
+	VersionNumber  int                 `json:"version_number"`
+	CreatedAt      int64               `json:"created_at"`
+	UpdatedAt      int64               `json:"updated_at"`
+	FinishedAt     int64               `json:"finished_at"`
 }
 
 type CandidateRecord struct {
@@ -310,14 +314,22 @@ func (record TaskRecord) HasRemoteLocator() bool {
 	return false
 }
 
-// ProjectAllowedActions 是全仓唯一的 AllowedActions 权威投影入口
-func ProjectAllowedActions(task TaskRecord, protectedMode bool, textStopEnabled bool) []TaskAllowedAction {
+// ActionProjectionContext 统一承载任务级与候选级 AllowedActions 投影所需的运行态上下文
+type ActionProjectionContext struct {
+	ProtectedMode   bool
+	TextStopEnabled bool
+	ProviderExists  bool
+	NodeLocked      bool
+}
+
+// ProjectAllowedActions 是全仓唯一的任务级 AllowedActions 权威投影入口
+func ProjectAllowedActions(task TaskRecord, pctx ActionProjectionContext) []TaskAllowedAction {
 	if task.NodeKind == NodeKindText {
 		switch task.Status {
 		case TaskStatusPending:
 			return []TaskAllowedAction{TaskActionWithdraw}
 		case TaskStatusRunning:
-			if textStopEnabled {
+			if pctx.TextStopEnabled {
 				return []TaskAllowedAction{TaskActionStop}
 			}
 			return []TaskAllowedAction{}
@@ -325,7 +337,7 @@ func ProjectAllowedActions(task TaskRecord, protectedMode bool, textStopEnabled 
 			return []TaskAllowedAction{}
 		}
 	}
-	return projectCandidateAllowedActions(task, protectedMode)
+	return projectMediaTaskAllowedActions(task, pctx)
 }
 
 type EngineTestHooks struct {
@@ -506,13 +518,19 @@ type OutcomeStatementBuilder interface {
 	BuildTextOutcomeStatements(context.Context, TextOutcome) (TextOutcomePlan, error)
 }
 
+// RetryNodeVerifier 在调用方已持有 Store.WithWrite 时跨模块校验重试目标节点的存在性、项目归属与类型一致性
+type RetryNodeVerifier interface {
+	VerifyRetryTargetNode(ctx context.Context, projectID, nodeID, expectedKind string) error
+}
+
 var (
-	ErrNodeLocked                 = platform.NewAppError("node_locked", nil)
-	ErrExecutionDriverUnavailable = platform.NewAppError(CodeExecutionDriverUnavailable, nil)
-	ErrTaskNotFound               = platform.NewAppError("task_not_found", nil)
-	ErrTaskStateConflict          = platform.NewAppError("task_state_conflict", nil)
-	ErrTaskEngineNotStarted       = platform.NewAppError("task_engine_not_started", nil)
-	ErrTaskEnginePaused           = platform.NewAppError("task_engine_paused", nil)
-	ErrModelDisabled              = platform.NewAppError("model_disabled", nil)
-	ErrOutcomeBuilderUnavailable  = errors.New("generation: outcome builder unavailable")
+	ErrNodeLocked                   = platform.NewAppError("node_locked", nil)
+	ErrExecutionDriverUnavailable   = platform.NewAppError(CodeExecutionDriverUnavailable, nil)
+	ErrTaskNotFound                 = platform.NewAppError("task_not_found", nil)
+	ErrTaskStateConflict            = platform.NewAppError("task_state_conflict", nil)
+	ErrTaskEngineNotStarted         = platform.NewAppError("task_engine_not_started", nil)
+	ErrTaskEnginePaused             = platform.NewAppError("task_engine_paused", nil)
+	ErrModelDisabled                = platform.NewAppError("model_disabled", nil)
+	ErrOutcomeBuilderUnavailable    = errors.New("generation: outcome builder unavailable")
+	ErrRetryNodeVerifierUnavailable = errors.New("generation: retry node verifier unavailable")
 )
