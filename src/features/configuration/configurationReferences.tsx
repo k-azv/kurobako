@@ -539,8 +539,11 @@ export function useNodeReferenceActions({
       if (readOnlyRef.current) return;
       const session = sessionID.current;
       const saved = await runConfigMutation(async (targetNodeID) => {
-        await api.nodes.addPickerNodeReference(sourceNodeID, targetNodeID);
-        return api.nodes.getNodeConfig(targetNodeID);
+        const { config: nextConfig } = await api.nodes.addPickerNodeReference(
+          sourceNodeID,
+          targetNodeID,
+        );
+        return nextConfig;
       }, session);
       if (!saved && isCurrentSession(session)) {
         throw new Error(activeMessages().panelConfigUpdatedRetry());

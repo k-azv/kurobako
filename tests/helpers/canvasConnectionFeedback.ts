@@ -417,8 +417,30 @@ export async function mountFeedbackWorkspace(options: FeedbackBackendOptions = {
           const source = String(args[0]);
           const target = String(args[1]);
           addReferences([source], target);
+          const base = structuredClone(options.config ?? makeConfig());
+          const existing = base.references.find(
+            (slot) => slot.kind === "node_reference" && slot.source_node_id === source,
+          );
+          const slotID = existing?.id ?? `slot-${source}`;
+          const updatedConfig = {
+            ...base,
+            revision: base.revision + 1,
+            expected_revision: base.revision + 1,
+            references: existing
+              ? base.references
+              : [
+                  ...base.references,
+                  {
+                    id: slotID,
+                    kind: "node_reference" as const,
+                    source_node_id: source,
+                    asset_id: "",
+                    role: "reference",
+                  },
+                ],
+          };
           queueMicrotask(() => notifyResourceChange(target));
-          return null;
+          return { config: updatedConfig, slot_id: slotID };
         }
         case "Nodes.RemoveNodeReference":
           removeReference(String(args[0]), String(args[1]));

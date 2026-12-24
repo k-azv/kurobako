@@ -665,8 +665,9 @@ describe("reference picker", () => {
     await act(async () => resolveDialog(""));
   });
 
-  test("keeps + enabled at 2/2 full media quota and links canvas text node via AddPickerNodeReference", async () => {
+  test("keeps + enabled at 2/2 full media quota and links canvas text node via AddPickerNodeReference without extra GetNodeConfig", async () => {
     const pickerCalls: Array<[string, string]> = [];
+    let getNodeConfigCallsAfterPicker = 0;
     const pickerModes = [
       makeInputMode({
         id: "first-last-frame",
@@ -713,6 +714,21 @@ describe("reference picker", () => {
       current_asset_id: "text-asset-1",
       text_body: "雨夜航拍镜头",
     });
+    const updatedConfig = {
+      ...config,
+      revision: 4,
+      expected_revision: 4,
+      references: [
+        ...config.references,
+        {
+          id: "slot-text-1",
+          kind: "node_reference" as const,
+          source_node_id: "src-text-1",
+          asset_id: "text-asset-1",
+          role: "reference",
+        },
+      ],
+    };
     const modelSummary = makeModelSummary({
       provider_id: "provider-1",
       provider_name: "MiniMax",
@@ -729,7 +745,10 @@ describe("reference picker", () => {
             ? textSource
             : makeNode({ id: "node-full", type: "video", name: "视频节点" });
         }
-        if (method === "Nodes.GetNodeConfig") return config;
+        if (method === "Nodes.GetNodeConfig") {
+          if (pickerCalls.length > 0) getNodeConfigCallsAfterPicker += 1;
+          return pickerCalls.length > 0 ? updatedConfig : config;
+        }
         if (method === "Generation.ListModels") return [modelSummary];
         if (method === "Projects.GetCanvas") {
           return {
@@ -743,7 +762,7 @@ describe("reference picker", () => {
         if (method === "Library.ListMediaItems") return [];
         if (method === "Nodes.AddPickerNodeReference") {
           pickerCalls.push([String(args[0]), String(args[1])]);
-          return undefined;
+          return { config: updatedConfig, slot_id: "slot-text-1" };
         }
         throw new Error(`unexpected call ${method}`);
       },
@@ -792,5 +811,10 @@ describe("reference picker", () => {
     await click(document.querySelector<HTMLElement>('[data-node-id="src-text-1"]')!);
     await waitFor(() => pickerCalls.length === 1, "AddPickerNodeReference invoked");
     expect(pickerCalls).toEqual([["src-text-1", "node-full"]]);
+    await waitFor(
+      () => Boolean(document.querySelector('[data-slot-id="slot-text-1"]')),
+      "returned config rendered text reference chip directly",
+    );
+    expect(getNodeConfigCallsAfterPicker).toBe(0);
   });
 });
