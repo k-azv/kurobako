@@ -20,7 +20,7 @@ from e2e.harness import (
     wait_for,
 )
 from e2e.media_fixtures import sha256_hex
-from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
+from e2e.remote_desktop import BTN_LEFT, KEY_ESC, KEY_SPACE, KEY_Z, RemoteDesktopSession
 
 
 VIS_TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
@@ -161,6 +161,63 @@ def _boxes_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
     )
 
 
+def _read_checkerboard_pos(automation: Automation) -> tuple[float, float]:
+    rect = automation.eval(
+        "const r=document.querySelector('.image-editor-checkerboard').getBoundingClientRect();"
+        "return {left:r.left,top:r.top};"
+    )
+    return float(rect["left"]), float(rect["top"])
+
+
+def _verify_space_pan(
+    automation: Automation, rd: RemoteDesktopSession, label: str
+) -> tuple[float, float]:
+    stage_rect = dom.rect_of(automation, "[data-testid=image-editor-stage]")
+    start = (
+        stage_rect["left"] + stage_rect["width"] * 0.5,
+        stage_rect["top"] + stage_rect["height"] * 0.5,
+    )
+    end = (start[0] + 80.0, start[1] + 50.0)
+    rd.move_pointer(automation, start[0], start[1])
+    before_x, before_y = _read_checkerboard_pos(automation)
+    rd.key_down(KEY_SPACE)
+    try:
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=image-editor-stage]')?.dataset.panMode==='ready';",
+            f"{label}: space pan ready",
+        )
+        outline_style = automation.eval(
+            "return getComputedStyle(document.querySelector('[data-testid=image-editor-stage]')).outlineStyle;"
+        )
+        assert outline_style == "none", (label, outline_style)
+        rd.pointer_down(BTN_LEFT)
+        try:
+            wait_for(
+                automation,
+                "return document.querySelector('[data-testid=image-editor-stage]')?.dataset.panMode==='panning';",
+                f"{label}: space pan active",
+            )
+            for step in range(1, 5):
+                frac = step / 4
+                rd.move_pointer(
+                    automation,
+                    start[0] + (end[0] - start[0]) * frac,
+                    start[1] + (end[1] - start[1]) * frac,
+                )
+        finally:
+            rd.pointer_up(BTN_LEFT)
+    finally:
+        rd.key_up(KEY_SPACE)
+    wait_for(
+        automation,
+        "return document.querySelector('[data-testid=image-editor-stage]')?.dataset.panMode==='idle';",
+        f"{label}: space pan idle",
+    )
+    after_x, after_y = _read_checkerboard_pos(automation)
+    return after_x - before_x, after_y - before_y
+
+
 def _run_image_editing_flow(
     automation: Automation,
     env: dict[str, str],
@@ -199,11 +256,39 @@ def _run_image_editing_flow(
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
 
-        # 入口 1：画布右键菜单打开图片编辑视口并按 Escape 静默退出
+        # 入口 1：画布右键菜单打开图片编辑视口，验证初始焦点与 Space 拖拽平移，再按 Escape 静默退出
         dom.node_context(automation, source_id, "node-context-crop")
         _wait_editor_ready(automation, 400, 300)
         assert _read_crop_dimensions(automation) == (400, 300)
         assert "裁剪图片" in dom.text_of(automation, ".image-editor-header")
+        wait_for(
+            automation,
+            "return document.activeElement===document.querySelector('[data-testid=image-editor-stage]');",
+            "initial focus lands on editor stage",
+        )
+        rd.press_keycode(KEY_SPACE)
+        time.sleep(0.1)
+        assert dom.exists(automation, "[data-testid=image-editor-stage]"), "Space closed editor"
+        dx1, dy1 = _verify_space_pan(automation, rd, "initial open")
+        assert dx1 > 40.0 and dy1 > 25.0, (dx1, dy1)
+
+        zoom_before = dom.text_of(automation, "[data-testid=image-editor-zoom]")
+        rd.click_selector(automation, '.image-editor-footer button[aria-label="放大"]')
+        wait_for(
+            automation,
+            f"return document.querySelector('[data-testid=image-editor-zoom]')?.textContent?.trim()!=={json.dumps(zoom_before)};",
+            "zoom increased after toolbar click",
+        )
+        zoom_after_click = dom.text_of(automation, "[data-testid=image-editor-zoom]")
+        wait_for(
+            automation,
+            "return document.activeElement===document.querySelector('[data-testid=image-editor-stage]');",
+            "focus returned to stage after toolbar click",
+        )
+        dx2, dy2 = _verify_space_pan(automation, rd, "after zoom-in click")
+        assert dx2 > 40.0 and dy2 > 25.0, (dx2, dy2)
+        assert dom.text_of(automation, "[data-testid=image-editor-zoom]") == zoom_after_click
+
         rd.press_keycode(KEY_ESC)
         dom.wait_selector(automation, "[data-testid=image-editor-stage]", "editor dismissed by Escape", absent=True)
         assert dom.count(automation, ".react-flow__node") == 1

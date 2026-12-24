@@ -408,4 +408,135 @@ describe("ImageEditorShell and ImageCropModal", () => {
       window.removeEventListener("keydown", onWindowKey);
     }
   });
+
+  test("focuses stage on open, returns focus after pointer toolbar clicks and stage pointerdown, and keeps Space working for keyboard-focused buttons", async () => {
+    const env = installMockMediaEnv({ naturalWidth: 1600, naturalHeight: 900 });
+    activeRestore = env.restore;
+
+    let closeCount = 0;
+    const view = await render(
+      <ImageCropModal
+        open
+        sourceURL="http://127.0.0.1:43210/media/focus-pan.png"
+        sourceMimeType="image/png"
+        sourceName="focus-pan.png"
+        onClose={() => {
+          closeCount += 1;
+        }}
+        onCommit={async () => {}}
+      />,
+    );
+
+    await waitFor(() => Boolean(view.queryTestID("image-crop-dimensions")), "modal ready");
+    const stage = view.byTestID("image-editor-stage");
+    const closeBtn = view.byRole("button", "关闭编辑器");
+    const checkerboard = stage.querySelector<HTMLElement>(".image-editor-checkerboard");
+    expect(checkerboard).not.toBeNull();
+
+    // 1. 初始焦点落在舞台容器而非关闭按钮，直接按住 Space 并左键拖动可真实平移且不关闭弹窗
+    expect(document.activeElement).toBe(stage);
+    expect(document.activeElement).not.toBe(closeBtn);
+    const initialLeft = Number.parseFloat(checkerboard!.style.left);
+    const initialTop = Number.parseFloat(checkerboard!.style.top);
+    await pressKey(stage, " ", { code: "Space" });
+    expect(stage.dataset.panMode).toBe("ready");
+    await dispatchPointer(stage, "pointerdown", {
+      clientX: 220,
+      clientY: 220,
+      button: 0,
+      pointerId: 11,
+    });
+    expect(stage.dataset.panMode).toBe("panning");
+    await dispatchPointer(stage, "pointermove", { clientX: 290, clientY: 255, pointerId: 11 });
+    await dispatchPointer(stage, "pointerup", { pointerId: 11 });
+    expect(Number.parseFloat(checkerboard!.style.left)).toBeCloseTo(initialLeft + 70, 1);
+    expect(Number.parseFloat(checkerboard!.style.top)).toBeCloseTo(initialTop + 35, 1);
+    let spaceKeyUpPrevented = false;
+    await act(async () => {
+      const event = new KeyboardEvent("keyup", {
+        key: " ",
+        code: "Space",
+        bubbles: true,
+        cancelable: true,
+      });
+      stage.dispatchEvent(event);
+      spaceKeyUpPrevented = event.defaultPrevented;
+    });
+    expect(spaceKeyUpPrevented).toBe(true);
+    expect(stage.dataset.panMode).toBe("idle");
+    expect(closeCount).toBe(0);
+
+    // 2. 指针点击（detail: 1）放大与比例预设按钮后焦点归还舞台，按/松 Space 不二次触发按钮
+    const pointerClick = async (target: Element) => {
+      await act(async () => {
+        target.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+        );
+      });
+    };
+    const zoomInBtn = view.byRole("button", "放大");
+    const squarePresetBtn = view.byRole("button", "1:1");
+    await act(async () => {
+      zoomInBtn.focus();
+    });
+    await pointerClick(zoomInBtn);
+    expect(view.byTestID("image-editor-zoom").textContent).toBe("63%");
+    expect(document.activeElement).toBe(stage);
+    await pressKey(stage, " ", { code: "Space" });
+    expect(stage.dataset.panMode).toBe("ready");
+    await act(async () => {
+      stage.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true }));
+    });
+    expect(stage.dataset.panMode).toBe("idle");
+    expect(view.byTestID("image-editor-zoom").textContent).toBe("63%");
+
+    await act(async () => {
+      squarePresetBtn.focus();
+    });
+    await pointerClick(squarePresetBtn);
+    expect(view.byTestID("image-crop-dimensions").textContent).toBe("900 × 900");
+    expect(document.activeElement).toBe(stage);
+    await pressKey(stage, " ", { code: "Space" });
+    expect(stage.dataset.panMode).toBe("ready");
+    await act(async () => {
+      stage.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true }));
+    });
+    expect(stage.dataset.panMode).toBe("idle");
+    expect(view.byTestID("image-crop-dimensions").textContent).toBe("900 × 900");
+
+    // 3. 纯键盘聚焦工具栏按钮按 Space（detail: 0）仍放行给按钮，不误入平移态
+    await act(async () => {
+      zoomInBtn.focus();
+    });
+    let keydownPrevented = false;
+    await act(async () => {
+      const event = new KeyboardEvent("keydown", {
+        key: " ",
+        code: "Space",
+        bubbles: true,
+        cancelable: true,
+      });
+      zoomInBtn.dispatchEvent(event);
+      keydownPrevented = event.defaultPrevented;
+    });
+    expect(keydownPrevented).toBe(false);
+    expect(stage.dataset.panMode).toBe("idle");
+    await click(zoomInBtn);
+    expect(view.byTestID("image-editor-zoom").textContent).toBe("78%");
+    expect(document.activeElement).toBe(zoomInBtn);
+
+    // 4. 按钮持焦时在裁剪框或舞台空白处 pointerdown 会归还焦点至舞台
+    const selection = view.byTestID("image-crop-selection");
+    await dispatchPointer(selection, "pointerdown", { clientX: 432, clientY: 282, pointerId: 12 });
+    await dispatchPointer(selection, "pointerup", { pointerId: 12 });
+    expect(document.activeElement).toBe(stage);
+
+    await act(async () => {
+      zoomInBtn.focus();
+    });
+    expect(document.activeElement).toBe(zoomInBtn);
+    await dispatchPointer(stage, "pointerdown", { clientX: 10, clientY: 10, pointerId: 13 });
+    await dispatchPointer(stage, "pointerup", { pointerId: 13 });
+    expect(document.activeElement).toBe(stage);
+  });
 });

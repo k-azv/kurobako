@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -12,6 +13,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
+import { isTextEntryTarget } from "@/lib/uiTargets";
 import {
   computeViewportGeometry,
   createActualSizeViewportState,
@@ -92,6 +94,10 @@ interface ActivePan {
 const PAN_SPACE_BLOCKED_SELECTOR =
   "button,input,textarea,select,a[href],[contenteditable='true'],[role='button'],[role='textbox']";
 
+function isSpacePanBlockedTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(PAN_SPACE_BLOCKED_SELECTOR));
+}
+
 export function ImageEditorShell({
   open,
   title,
@@ -107,7 +113,13 @@ export function ImageEditorShell({
   footerActions,
 }: ImageEditorShellProps): React.JSX.Element {
   const { messages } = useLocale();
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const spacePanActiveRef = useRef(false);
   const [stageNode, setStageNode] = useState<HTMLDivElement | null>(null);
+  const setStageRef = useCallback((node: HTMLDivElement | null) => {
+    stageRef.current = node;
+    setStageNode(node);
+  }, []);
   const [stageSize, setStageSize] = useState<ImageEditorSize>({ width: 0, height: 0 });
   const [loadState, setLoadState] = useState<LoadState>({ status: "idle" });
   const [retryToken, setRetryToken] = useState(0);
@@ -302,6 +314,7 @@ export function ImageEditorShell({
 
   useEffect(() => {
     if (!open) {
+      spacePanActiveRef.current = false;
       setIsSpacePressed(false);
       setActivePan(null);
       return undefined;
@@ -309,31 +322,42 @@ export function ImageEditorShell({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.code !== "Space" && event.key !== " ") return;
-      if (event.target instanceof Element && event.target.closest(PAN_SPACE_BLOCKED_SELECTOR)) {
+      if (
+        isSpacePanBlockedTarget(event.target) ||
+        isSpacePanBlockedTarget(document.activeElement)
+      ) {
         return;
       }
       event.preventDefault();
+      spacePanActiveRef.current = true;
       if (!event.repeat) {
         setIsSpacePressed(true);
       }
     };
 
     const resetSpace = () => {
+      spacePanActiveRef.current = false;
       setIsSpacePressed(false);
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.code === "Space" || event.key === " ") {
-        resetSpace();
+      if (event.code !== "Space" && event.key !== " ") return;
+      if (spacePanActiveRef.current) {
+        event.preventDefault();
       }
+      resetSpace();
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
+    // 触发条件：焦点位于 DialogContent 内部舞台上按下 Space；
+    // 移除后故障：DialogContent onKeyDown 的 stopPropagation() 会阻断冒泡至 window，导致 Space 平移失效；
+    // 守卫测试：tests/imageEditorModal.test.tsx
+    window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("keyup", handleKeyUp, true);
     window.addEventListener("blur", resetSpace);
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
+      spacePanActiveRef.current = false;
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("keyup", handleKeyUp, true);
       window.removeEventListener("blur", resetSpace);
     };
   }, [open]);
@@ -379,6 +403,29 @@ export function ImageEditorShell({
     setIsFitted(false);
     setViewportState(createActualSizeViewportState());
   }, []);
+
+  const focusStage = useCallback(() => {
+    const node = stageRef.current;
+    if (node && document.activeElement !== node) {
+      node.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const handleStagePointerDownCapture = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (isTextEntryTarget(event.target)) return;
+      focusStage();
+    },
+    [focusStage],
+  );
+
+  const handleToolbarClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (event.detail === 0 || isTextEntryTarget(event.target)) return;
+      focusStage();
+    },
+    [focusStage],
+  );
 
   const handleStagePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -475,7 +522,12 @@ export function ImageEditorShell({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent size="stage" className="image-editor-dialog" disableEscapeDismiss={submitting}>
+      <DialogContent
+        size="stage"
+        className="image-editor-dialog"
+        disableEscapeDismiss={submitting}
+        initialFocus={stageRef}
+      >
         <header className="image-editor-header">
           <DialogTitle className="truncate text-[14px] font-semibold text-ink-primary">
             {title}
@@ -494,10 +546,12 @@ export function ImageEditorShell({
         </header>
 
         <div
-          ref={setStageNode}
+          ref={setStageRef}
+          tabIndex={-1}
           data-testid="image-editor-stage"
           data-pan-mode={panMode}
           className="image-editor-stage"
+          onPointerDownCapture={handleStagePointerDownCapture}
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={finishPan}
@@ -570,7 +624,9 @@ export function ImageEditorShell({
         ) : null}
 
         <footer className="image-editor-footer">
-          <div className="image-editor-toolbar">{renderToolbarControls?.(toolbarContext)}</div>
+          <div className="image-editor-toolbar" onClick={handleToolbarClick}>
+            {renderToolbarControls?.(toolbarContext)}
+          </div>
           {footerActions ? <div className="image-editor-actions">{footerActions}</div> : null}
         </footer>
       </DialogContent>

@@ -1629,6 +1629,7 @@
   min-height: 0;
   flex: 1;
   overflow: hidden;
+  outline: none;
   background: var(--surface-canvas);
   touch-action: none;
   user-select: none;
