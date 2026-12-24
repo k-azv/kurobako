@@ -1,15 +1,91 @@
-package node
+package node_test
 
-// 本文件仅覆盖 selectCompatibleInputMode 对合成 Schema 规则（多必填角色联合分配、
-// ExclusiveWith 互斥、显式 0 上限与第 2/3 级回退）的判定；真实内置模型矩阵在 internal/project 集成测试验证
+// 本文件经公开入口 PrepareNewNodeWithReferencesStatements 验证合成 Schema 规则
+// （多必填角色联合分配、ExclusiveWith 互斥、显式 0 上限、MaxTotalMedia 与第 2/3 级回退）；
+// 真实内置模型矩阵在 internal/project 集成测试验证
 
 import (
+	"context"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
 )
 
-func TestSelectCompatibleInputModeSyntheticRules(t *testing.T) {
+type wireCreateTestProtocol struct {
+	caps generation.Capabilities
+}
+
+func (p wireCreateTestProtocol) Spec() generation.MediaProtocolSpec {
+	return generation.MediaProtocolSpec{
+		Namespace:          "wirecreate",
+		NamespaceName:      "Wire Create Test",
+		ProtocolID:         "synthetic-video",
+		DisplayName:        "Synthetic Video",
+		NodeKind:           generation.NodeKindVideo,
+		CommonCapabilities: p.caps,
+	}
+}
+
+func (wireCreateTestProtocol) Submit(context.Context, generation.Connection, generation.SubmitRequest) (generation.SubmitOutcome, error) {
+	return generation.SubmitOutcome{}, nil
+}
+
+func newWireCreateCatalog(t *testing.T, caps generation.Capabilities) (*generation.Service, generation.ProviderSummary) {
+	t.Helper()
+	catalog := generation.New(nil, nil, t.TempDir())
+	reg := catalog.Registry()
+	if err := reg.RegisterMediaProtocol(wireCreateTestProtocol{caps: caps}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{
+		Namespace:       "wirecreate",
+		NamespaceName:   "Wire Create Test",
+		ModelID:         "synthetic-model",
+		DisplayName:     "Synthetic Model",
+		NodeKind:        generation.NodeKindVideo,
+		ProtocolBinding: "protocol/wirecreate/synthetic-video",
+		Capabilities:    caps,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.RegisterPreset(generation.Preset{
+		ID:                 "wirecreate-preset",
+		Name:               "Wire Create Preset",
+		DefaultBaseURL:     "http://127.0.0.1:9/v1",
+		SupportedNodeKinds: []string{generation.NodeKindVideo},
+		BuiltinModels: []generation.PresetBuiltinModel{{
+			ModelID:  "synthetic-model",
+			NodeKind: generation.NodeKindVideo,
+			Binding:  "model/wirecreate/synthetic-model",
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Freeze(); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.LoadProviders(); err != nil {
+		t.Fatal(err)
+	}
+	provider, err := catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name:     "Wire Create Account",
+		PresetID: "wirecreate-preset",
+		APIKey:   "wire-create-key",
+		Models: []generation.ProviderModelInput{{
+			ModelID:  "synthetic-model",
+			NodeKind: generation.NodeKindVideo,
+			Source:   generation.ModelSourceBuiltin,
+			Enabled:  true,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return catalog, provider
+}
+
+func TestPrepareNewNodeWithReferencesSelectsCompatibleInputMode(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name        string
@@ -213,8 +289,36 @@ func TestSelectCompatibleInputModeSyntheticRules(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := selectCompatibleInputMode(tc.caps, tc.sourceTypes); got != tc.want {
-				t.Fatalf("selectCompatibleInputMode(%v) = %q, want %q", tc.sourceTypes, got, tc.want)
+			ctx := context.Background()
+			catalog, provider := newWireCreateCatalog(t, tc.caps)
+			store, _, _, nodes, _ := newTestNodeStoreWithCatalog(t, catalog)
+
+			sourceIDs := make([]string, 0, len(tc.sourceTypes))
+			for _, sourceType := range tc.sourceTypes {
+				created, err := nodes.CreateNode(ctx, "project", sourceType)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sourceIDs = append(sourceIDs, created.ID)
+			}
+
+			var prepared node.PreparedWiredNode
+			if err := store.WithWrite(ctx, func(ctx context.Context) error {
+				var err error
+				prepared, err = nodes.PrepareNewNodeWithReferencesStatements(ctx, "project", generation.NodeKindVideo, sourceIDs)
+				return err
+			}); err != nil {
+				t.Fatalf("PrepareNewNodeWithReferencesStatements(%v) error = %v", tc.sourceTypes, err)
+			}
+			if prepared.Node.Config == nil {
+				t.Fatalf("prepared node config is nil")
+			}
+			if prepared.Node.Config.ProviderID != provider.ID || prepared.Node.Config.ModelID != "synthetic-model" {
+				t.Fatalf("resolved model = (%q, %q), want (%q, %q)",
+					prepared.Node.Config.ProviderID, prepared.Node.Config.ModelID, provider.ID, "synthetic-model")
+			}
+			if got := prepared.Node.Config.InputMode; got != tc.want {
+				t.Fatalf("InputMode(%v) = %q, want %q", tc.sourceTypes, got, tc.want)
 			}
 		})
 	}
