@@ -697,6 +697,10 @@ func (api assetsAPI) GetAssetMetadata(ctx context.Context, assetID string) (*ass
 	return wireValue(api.service.GetAssetMetadata(ctx, assetID))
 }
 
+func (api assetsAPI) GetAssetDerivation(ctx context.Context, assetID string) (*asset.AssetDerivation, error) {
+	return wireValue(api.service.GetAssetDerivation(ctx, assetID))
+}
+
 func (api assetsAPI) RecordAssetMetadata(ctx context.Context, metadata asset.AssetMetadata) error {
 	return wireError(api.service.RecordAssetMetadata(ctx, metadata))
 }

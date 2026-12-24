@@ -136,7 +136,8 @@ function sameMediaPreview(left: MediaPreview | null, right: MediaPreview | null)
     left.duration_ms === right.duration_ms &&
     left.fps === right.fps &&
     left.size_bytes === right.size_bytes &&
-    left.has_metadata === right.has_metadata
+    left.has_metadata === right.has_metadata &&
+    left.has_derivation === right.has_derivation
   );
 }
 

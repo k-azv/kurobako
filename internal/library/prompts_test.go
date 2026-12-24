@@ -1,6 +1,7 @@
 package library_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -17,13 +18,33 @@ func TestSavePromptFromAssetValidation(t *testing.T) {
 	t.Parallel()
 	f := openLibraryFixture(t)
 	plain := f.projectImage(t, "project", "plain.png")
+	derived := f.projectImage(t, "project", "derived-crop.png")
 	output := f.projectImage(t, "project", "output.png")
 	live := f.projectImage(t, "project", "live.png")
 	removed := f.projectImage(t, "project", "removed.png")
 	delOut := f.projectImage(t, "project", "del-out.png")
 	delIn := f.projectImage(t, "project", "del-in.png")
 
-	f.attachNodeContents(map[string]string{"n-plain": plain.ID, "n-out": output.ID, "n-del": delOut.ID})
+	f.attachNodeContents(map[string]string{"n-plain": plain.ID, "n-derived": derived.ID, "n-out": output.ID, "n-del": delOut.ID})
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		stmts, err := f.assets.PreparedAssetDerivationStatements(ctx, derived, asset.AssetDerivation{
+			AssetID:    derived.ID,
+			ProjectID:  "project",
+			Operation:  "image_crop",
+			ParamsJSON: `{"x":0,"y":0,"width":1,"height":1,"source_width":1,"source_height":1,"aspect_ratio":"free"}`,
+			Inputs: []asset.AssetDerivationInput{{
+				SlotIndex: 0, Role: "source", Kind: "image", Name: plain.Name,
+				InputAssetID: plain.ID, InputBlobID: plain.BlobID,
+			}},
+		})
+		if err != nil {
+			return err
+		}
+		_, err = f.store.Transaction(ctx, stmts)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	f.recordMetadata(t, output, []asset.AssetMetadataInput{
 		{SlotIndex: 0, Role: "reference", Kind: "image", Name: "live.png", InputAssetID: live.ID, InputBlobID: live.BlobID},
 		{SlotIndex: 1, Role: "reference", Kind: "image", Name: "removed.png", InputAssetID: removed.ID, InputBlobID: removed.BlobID, Removed: true},
@@ -52,6 +73,7 @@ func TestSavePromptFromAssetValidation(t *testing.T) {
 		wantErr error
 	}{
 		{"missing_metadata", library.SavePromptFromAssetInput{Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "n-plain", SourceAssetID: plain.ID, Name: "无"}, library.ErrNoAssetMetadata},
+		{"derived_asset_no_metadata", library.SavePromptFromAssetInput{Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "n-derived", SourceAssetID: derived.ID, Name: "裁剪"}, library.ErrNoAssetMetadata},
 		{"removed_slot", library.SavePromptFromAssetInput{Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "n-out", SourceAssetID: output.ID, Name: "移", SelectedSlotIndices: []int{1}}, library.ErrAttachmentRemoved},
 		{"missing_slot", library.SavePromptFromAssetInput{Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "n-out", SourceAssetID: output.ID, Name: "缺", SelectedSlotIndices: []int{99}}, library.ErrAttachmentRemoved},
 		{"deleted_input", library.SavePromptFromAssetInput{Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "n-del", SourceAssetID: delOut.ID, Name: "删", SelectedSlotIndices: []int{0}}, library.ErrAttachmentRemoved},

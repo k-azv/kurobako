@@ -64,6 +64,26 @@ export interface Asset {
   media_url: string;
   thumbnail_url?: string;
   has_metadata: boolean;
+  has_derivation: boolean;
+}
+
+export interface AssetDerivation {
+  asset_id: string;
+  project_id: string;
+  operation: string;
+  params_json: string;
+  created_at: number;
+  inputs: AssetDerivationInput[];
+}
+
+export interface AssetDerivationInput {
+  slot_index: number;
+  role: string;
+  kind: string;
+  name: string;
+  input_asset_id: string;
+  input_blob_id: string;
+  removed: boolean;
 }
 
 export interface AssetItem {
@@ -577,6 +597,7 @@ export interface MediaPreview {
   width: number;
   height: number;
   has_metadata: boolean;
+  has_derivation: boolean;
 }
 
 export interface MediaProtocolInfo {
@@ -1447,6 +1468,9 @@ export const Assets = {
   },
   getAsset(id: string): Promise<Asset> {
     return call("Assets.GetAsset", id);
+  },
+  getAssetDerivation(assetID: string): Promise<AssetDerivation | null> {
+    return call("Assets.GetAssetDerivation", assetID);
   },
   getAssetMetadata(assetID: string): Promise<AssetMetadata | null> {
     return call("Assets.GetAssetMetadata", assetID);

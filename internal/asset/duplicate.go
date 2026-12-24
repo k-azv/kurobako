@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 )
 
-// CloneProjectStatements 生成源项目就绪素材与单跳元数据的克隆语句；新旧素材 ID 按同序配对以保持相对 ID 排序（封面兜底选取与存储遍历顺序一致）
+// CloneProjectStatements 生成源项目就绪素材、单跳 AI 生成元数据与本地衍生来源的克隆语句；新旧素材 ID 按同序配对以保持相对 ID 排序（封面兜底选取与存储遍历顺序一致）
 func (service *Service) CloneProjectStatements(ctx context.Context, srcProjectID, dstProjectID string) ([]sqlite.Statement, map[string]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -60,6 +60,11 @@ func (service *Service) CloneProjectStatements(ctx context.Context, srcProjectID
 		return nil, nil, err
 	}
 	statements = append(statements, metadataStatements...)
+	derivationStatements, err := service.cloneProjectDerivationStatements(ctx, srcProjectID, dstProjectID, assetIDMap)
+	if err != nil {
+		return nil, nil, err
+	}
+	statements = append(statements, derivationStatements...)
 	return statements, assetIDMap, nil
 }
 
@@ -100,14 +105,72 @@ func (service *Service) cloneProjectMetadataStatements(ctx context.Context, srcP
 	if len(clonedOutputAssetIDMap) == 0 {
 		return statements, nil
 	}
-	inputRows, err := service.store.Query(ctx, `SELECT output_asset_id,slot_index,role,kind,name,COALESCE(input_asset_id,''),COALESCE(input_blob_id,''),removed
-		FROM asset_metadata_inputs WHERE project_id=? ORDER BY output_asset_id,slot_index ASC`, srcProjectID)
+	inputStatements, err := service.cloneProvenanceInputsStatements(
+		ctx, srcProjectID, dstProjectID, "asset_metadata_inputs", "metadata", assetIDMap, clonedOutputAssetIDMap,
+	)
 	if err != nil {
 		return nil, err
 	}
+	return append(statements, inputStatements...), nil
+}
+
+func (service *Service) cloneProjectDerivationStatements(ctx context.Context, srcProjectID, dstProjectID string, assetIDMap map[string]string) ([]sqlite.Statement, error) {
+	rows, err := service.store.Query(ctx, `SELECT asset_id,operation,params_json,created_at
+		FROM asset_derivations WHERE project_id=? ORDER BY asset_id ASC`, srcProjectID)
+	if err != nil {
+		return nil, err
+	}
+	clonedOutputAssetIDMap := make(map[string]string, len(rows.Values))
+	statements := make([]sqlite.Statement, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 4 {
+			return nil, fmt.Errorf("asset: expected 4 derivation clone columns, got %d", len(row))
+		}
+		assetID, assetOK := row[0].(string)
+		operation, opOK := row[1].(string)
+		paramsJSON, paramsOK := row[2].(string)
+		createdAt, createdOK := row[3].(int64)
+		if !assetOK || !opOK || !paramsOK || !createdOK {
+			return nil, fmt.Errorf("asset: stored derivation clone row has unexpected column types")
+		}
+		newAssetID, cloned := assetIDMap[assetID]
+		if !cloned {
+			continue
+		}
+		clonedOutputAssetIDMap[assetID] = newAssetID
+		statements = append(statements, sqlite.Statement{
+			SQL: `INSERT INTO asset_derivations(
+				asset_id,project_id,operation,params_json,created_at
+			) VALUES(?,?,?,?,?)`,
+			Args: []any{newAssetID, dstProjectID, operation, paramsJSON, createdAt},
+		})
+	}
+	if len(clonedOutputAssetIDMap) == 0 {
+		return statements, nil
+	}
+	inputStatements, err := service.cloneProvenanceInputsStatements(
+		ctx, srcProjectID, dstProjectID, "asset_derivation_inputs", "derivation", assetIDMap, clonedOutputAssetIDMap,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return append(statements, inputStatements...), nil
+}
+
+func (service *Service) cloneProvenanceInputsStatements(
+	ctx context.Context,
+	srcProjectID, dstProjectID, inputTable, label string,
+	assetIDMap, clonedOutputAssetIDMap map[string]string,
+) ([]sqlite.Statement, error) {
+	inputRows, err := service.store.Query(ctx, `SELECT output_asset_id,slot_index,role,kind,name,COALESCE(input_asset_id,''),COALESCE(input_blob_id,''),removed
+		FROM `+inputTable+` WHERE project_id=? ORDER BY output_asset_id,slot_index ASC`, srcProjectID)
+	if err != nil {
+		return nil, err
+	}
+	statements := make([]sqlite.Statement, 0, len(inputRows.Values))
 	for _, row := range inputRows.Values {
 		if len(row) != 8 {
-			return nil, fmt.Errorf("asset: expected 8 metadata input clone columns, got %d", len(row))
+			return nil, fmt.Errorf("asset: expected 8 %s input clone columns, got %d", label, len(row))
 		}
 		outputAssetID, outputOK := row[0].(string)
 		slotIndex, slotOK := row[1].(int64)
@@ -118,7 +181,7 @@ func (service *Service) cloneProjectMetadataStatements(ctx context.Context, srcP
 		inputBlobID, inputBlobOK := row[6].(string)
 		removed, removedOK := row[7].(int64)
 		if !outputOK || !slotOK || !roleOK || !kindOK || !nameOK || !inputAssetOK || !inputBlobOK || !removedOK {
-			return nil, fmt.Errorf("asset: stored metadata input clone row has unexpected column types")
+			return nil, fmt.Errorf("asset: stored %s input clone row has unexpected column types", label)
 		}
 		newOutputAssetID, cloned := clonedOutputAssetIDMap[outputAssetID]
 		if !cloned {
@@ -132,12 +195,12 @@ func (service *Service) cloneProjectMetadataStatements(ctx context.Context, srcP
 		} else if inputAssetID != "" {
 			mappedInputID, ok := assetIDMap[inputAssetID]
 			if !ok || mappedInputID == "" {
-				return nil, fmt.Errorf("asset: metadata input references uncloned asset %s", inputAssetID)
+				return nil, fmt.Errorf("asset: %s input references uncloned asset %s", label, inputAssetID)
 			}
 			newInputAssetID = mappedInputID
 		}
 		statements = append(statements, sqlite.Statement{
-			SQL: `INSERT INTO asset_metadata_inputs(
+			SQL: `INSERT INTO ` + inputTable + `(
 				id,output_asset_id,project_id,slot_index,role,kind,name,input_asset_id,input_blob_id,removed
 			) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 			Args: []any{

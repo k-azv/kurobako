@@ -138,6 +138,7 @@ export function assetPreview(asset: Asset): MediaPreview {
     width: asset.width,
     height: asset.height,
     has_metadata: asset.has_metadata,
+    has_derivation: asset.has_derivation,
   };
 }
 

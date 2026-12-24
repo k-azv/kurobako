@@ -35,121 +35,28 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]AssetUsag
 		}
 		out = append(out, usages...)
 	}
-	var metadataUsages []AssetUsage
+	var provenanceUsages []AssetUsage
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
-		type inputUsage struct {
-			outputAssetID string
-			projectID     string
-			slotIndex     int64
-			role          string
-		}
-		rows, err := service.store.Query(ctx, `SELECT
-				output_asset_id,project_id,slot_index,role
-			FROM asset_metadata_inputs
-			WHERE input_asset_id=? AND removed=0
-			ORDER BY output_asset_id,slot_index`, id)
-		if err != nil {
-			return err
-		}
-		inputs := make([]inputUsage, 0, len(rows.Values))
-		outputIDs := make([]string, 0, len(rows.Values))
-		for _, row := range rows.Values {
-			if len(row) != 4 {
-				return fmt.Errorf("asset: expected 4 metadata usage columns")
-			}
-			outputAssetID, outputOK := row[0].(string)
-			projectID, projectOK := row[1].(string)
-			slotIndex, slotOK := row[2].(int64)
-			role, roleOK := row[3].(string)
-			if !outputOK || !projectOK || !slotOK || !roleOK {
-				return fmt.Errorf("asset: stored metadata usage has unexpected types")
-			}
-			inputs = append(inputs, inputUsage{
-				outputAssetID: outputAssetID,
-				projectID:     projectID,
-				slotIndex:     slotIndex,
-				role:          role,
-			})
-			outputIDs = append(outputIDs, outputAssetID)
-		}
-		outputIDs = uniqueAssetIDs(outputIDs)
-		metadata := make(map[string]bool, len(outputIDs))
-		err = platform.EachIDBatch(outputIDs, func(batch []string) error {
-			args := make([]any, len(batch))
-			for index, outputID := range batch {
-				args[index] = outputID
-			}
-			rows, err := service.store.Query(ctx,
-				`SELECT asset_id,project_id FROM asset_metadata WHERE asset_id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
-				args...,
-			)
+		for _, source := range []struct {
+			inputTable  string
+			parentTable string
+			kind        string
+		}{
+			{inputTable: "asset_metadata_inputs", parentTable: "asset_metadata", kind: "metadata_input"},
+			{inputTable: "asset_derivation_inputs", parentTable: "asset_derivations", kind: "derivation_input"},
+		} {
+			usages, err := service.loadInputUsages(ctx, id, source.inputTable, source.parentTable, source.kind)
 			if err != nil {
 				return err
 			}
-			for _, row := range rows.Values {
-				if len(row) != 2 {
-					return fmt.Errorf("asset: expected 2 asset metadata columns")
-				}
-				assetID, assetOK := row[0].(string)
-				projectID, projectOK := row[1].(string)
-				if !assetOK || !projectOK {
-					return fmt.Errorf("asset: stored asset metadata has unexpected types")
-				}
-				metadata[assetID+"\x00"+projectID] = true
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		names := make(map[string]string, len(outputIDs))
-		err = platform.EachIDBatch(outputIDs, func(batch []string) error {
-			args := make([]any, len(batch))
-			for index, outputID := range batch {
-				args[index] = outputID
-			}
-			rows, err := service.store.Query(ctx,
-				`SELECT id,name FROM project_assets WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
-				args...,
-			)
-			if err != nil {
-				return err
-			}
-			for _, row := range rows.Values {
-				if len(row) != 2 {
-					return fmt.Errorf("asset: expected 2 metadata output columns")
-				}
-				outputAssetID, outputOK := row[0].(string)
-				name, nameOK := row[1].(string)
-				if !outputOK || !nameOK {
-					return fmt.Errorf("asset: stored metadata output has unexpected types")
-				}
-				names[outputAssetID] = name
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		metadataUsages = make([]AssetUsage, 0, len(inputs))
-		for _, input := range inputs {
-			if !metadata[input.outputAssetID+"\x00"+input.projectID] {
-				continue
-			}
-			metadataUsages = append(metadataUsages, AssetUsage{
-				Tier:          UsageTierDetachable,
-				Kind:          "metadata_input",
-				OutputAssetID: input.outputAssetID,
-				OutputName:    names[input.outputAssetID],
-				Location:      fmt.Sprintf("metadata_input:%d:%s", input.slotIndex, input.role),
-			})
+			provenanceUsages = append(provenanceUsages, usages...)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	out = append(out, metadataUsages...)
+	out = append(out, provenanceUsages...)
 	sort.Slice(out, func(left, right int) bool {
 		a, b := out[left], out[right]
 		if a.Tier != b.Tier {
@@ -167,6 +74,120 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]AssetUsag
 		return a.Location < b.Location
 	})
 	return out, nil
+}
+
+func (service *Service) loadInputUsages(ctx context.Context, assetID, inputTable, parentTable, kind string) ([]AssetUsage, error) {
+	type inputUsage struct {
+		outputAssetID string
+		projectID     string
+		slotIndex     int64
+		role          string
+	}
+	rows, err := service.store.Query(ctx, `SELECT
+			output_asset_id,project_id,slot_index,role
+		FROM `+inputTable+`
+		WHERE input_asset_id=? AND removed=0
+		ORDER BY output_asset_id,slot_index`, assetID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows.Values) == 0 {
+		return nil, nil
+	}
+	inputs := make([]inputUsage, 0, len(rows.Values))
+	outputIDs := make([]string, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 4 {
+			return nil, fmt.Errorf("asset: expected 4 %s usage columns", kind)
+		}
+		outputAssetID, outputOK := row[0].(string)
+		projectID, projectOK := row[1].(string)
+		slotIndex, slotOK := row[2].(int64)
+		role, roleOK := row[3].(string)
+		if !outputOK || !projectOK || !slotOK || !roleOK {
+			return nil, fmt.Errorf("asset: stored %s usage has unexpected types", kind)
+		}
+		inputs = append(inputs, inputUsage{
+			outputAssetID: outputAssetID,
+			projectID:     projectID,
+			slotIndex:     slotIndex,
+			role:          role,
+		})
+		outputIDs = append(outputIDs, outputAssetID)
+	}
+	outputIDs = uniqueAssetIDs(outputIDs)
+	parents := make(map[string]bool, len(outputIDs))
+	err = platform.EachIDBatch(outputIDs, func(batch []string) error {
+		args := make([]any, len(batch))
+		for index, outputID := range batch {
+			args[index] = outputID
+		}
+		rows, err := service.store.Query(ctx,
+			`SELECT asset_id,project_id FROM `+parentTable+` WHERE asset_id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+			args...,
+		)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			if len(row) != 2 {
+				return fmt.Errorf("asset: expected 2 %s parent columns", kind)
+			}
+			parentAssetID, assetOK := row[0].(string)
+			projectID, projectOK := row[1].(string)
+			if !assetOK || !projectOK {
+				return fmt.Errorf("asset: stored %s parent has unexpected types", kind)
+			}
+			parents[parentAssetID+"\x00"+projectID] = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(outputIDs))
+	err = platform.EachIDBatch(outputIDs, func(batch []string) error {
+		args := make([]any, len(batch))
+		for index, outputID := range batch {
+			args[index] = outputID
+		}
+		rows, err := service.store.Query(ctx,
+			`SELECT id,name FROM project_assets WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+			args...,
+		)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			if len(row) != 2 {
+				return fmt.Errorf("asset: expected 2 %s output columns", kind)
+			}
+			outputAssetID, outputOK := row[0].(string)
+			name, nameOK := row[1].(string)
+			if !outputOK || !nameOK {
+				return fmt.Errorf("asset: stored %s output has unexpected types", kind)
+			}
+			names[outputAssetID] = name
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	usages := make([]AssetUsage, 0, len(inputs))
+	for _, input := range inputs {
+		if !parents[input.outputAssetID+"\x00"+input.projectID] {
+			continue
+		}
+		usages = append(usages, AssetUsage{
+			Tier:          UsageTierDetachable,
+			Kind:          kind,
+			OutputAssetID: input.outputAssetID,
+			OutputName:    names[input.outputAssetID],
+			Location:      fmt.Sprintf("%s:%d:%s", kind, input.slotIndex, input.role),
+		})
+	}
+	return usages, nil
 }
 
 func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expectedAffectedOutputIDs []string, confirmDetach bool) (result DeleteAssetResult, err error) {
@@ -229,6 +250,12 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 		statements := []sqlite.Statement{
 			{
 				SQL: `UPDATE asset_metadata_inputs
+					SET removed=1,input_asset_id=NULL,input_blob_id=NULL
+					WHERE input_asset_id=? AND removed=0`,
+				Args: []any{id},
+			},
+			{
+				SQL: `UPDATE asset_derivation_inputs
 					SET removed=1,input_asset_id=NULL,input_blob_id=NULL
 					WHERE input_asset_id=? AND removed=0`,
 				Args: []any{id},

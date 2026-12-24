@@ -208,6 +208,7 @@ function buildVersionPreviewSignature(previews: readonly NodeVersionPreview[] | 
             item.media.fps,
             item.media.size_bytes,
             item.media.has_metadata,
+            item.media.has_derivation,
           ]
         : null,
     ]),

@@ -29,6 +29,7 @@ export function makeMediaPreview(overrides: Partial<MediaPreview> = {}): MediaPr
     duration_ms: 0,
     fps: 0,
     has_metadata: true,
+    has_derivation: false,
     ...overrides,
   };
 }
@@ -51,6 +52,7 @@ export function makeAsset(overrides: Partial<Asset> = {}): Asset {
     height: 1,
     media_url: "",
     has_metadata: true,
+    has_derivation: false,
     ...overrides,
   };
 }

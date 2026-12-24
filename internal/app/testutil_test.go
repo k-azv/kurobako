@@ -315,6 +315,7 @@ func startBlockingTextStream(t *testing.T, chunk string, finishOnRelease bool) (
 }
 
 var assemblySnapshotTables = []string{
+	"asset_derivation_inputs", "asset_derivations",
 	"asset_metadata", "asset_metadata_inputs", "blobs", "canvas_nodes", "generation_tasks",
 	"generation_task_inputs", "generation_versions", "library_asset_items", "library_folders",
 	"node_config", "node_config_assets", "node_references", "nodes", "project_assets", "projects",
