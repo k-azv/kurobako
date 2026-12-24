@@ -72,7 +72,7 @@ func (service *Service) PauseForQuit(ctx context.Context, graceTimeout time.Dura
 		engine.cancelExec(item)
 	}
 	for _, item := range preUploads {
-		engine.settlePreUploadForQuit(item.taskID)
+		engine.settlePreUploadForQuit(item)
 	}
 	drainCtx, drainCancel := context.WithTimeout(ctx, quitDrainTimeout)
 	waitExecsWithCtx(drainCtx, preUploads)
@@ -124,12 +124,30 @@ func waitExecsWithCtx(ctx context.Context, list []*activeExecution) {
 	}
 }
 
-// settlePreUploadForQuit 不等待执行协程回包即当场结算尚未发包的预上传任务，避免阻塞应用退出
-func (engine *taskEngine) settlePreUploadForQuit(taskID string) {
+// settlePreUploadForQuit 不等待执行协程回包即当场结算尚未发包的预上传任务或 fan-out 候选，避免阻塞应用退出
+func (engine *taskEngine) settlePreUploadForQuit(exec *activeExecution) {
+	if exec == nil {
+		return
+	}
 	readCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
-	record, err := engine.service.loadTaskRecord(readCtx, taskID)
+	record, err := engine.service.loadTaskRecord(readCtx, exec.taskID)
 	cancel()
-	if err != nil || record.Status != TaskStatusSubmitting ||
+	if err != nil {
+		return
+	}
+	if exec.candidateIndex >= 0 && len(record.Candidates) > 0 {
+		pos := candidateIndexIn(record.Candidates, exec.candidateIndex)
+		if pos < 0 || record.Candidates[pos].Status != TaskStatusSubmitting ||
+			record.Candidates[pos].SubmitEvidence != SubmitEvidenceNotSent {
+			return
+		}
+		engine.settleCandidateTerminal(
+			record.ID, exec.candidateIndex, []TaskStatus{TaskStatusSubmitting},
+			TaskStatusFailed, SubmitEvidenceNotSent, CodeLocalQueuedInterrupted, nil,
+		)
+		return
+	}
+	if record.Status != TaskStatusSubmitting ||
 		record.SubmitEvidence != SubmitEvidenceNotSent {
 		return
 	}
@@ -275,113 +293,125 @@ func (engine *taskEngine) reconcileQuitOrphans() {
 	dbCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
 	defer cancel()
 	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
-		rows, err := service.store.Query(writeCtx, `SELECT `+taskColumns+` FROM generation_tasks
-			WHERE status IN ('submitting','running','archiving')
-			ORDER BY created_at ASC,id ASC`)
+		records, err := service.queryTaskRecords(
+			writeCtx,
+			`t.status IN ('submitting','running','archiving')`,
+			`t.created_at ASC,t.id ASC,c.candidate_index ASC`,
+		)
 		if err != nil {
 			return err
 		}
 		now := engine.nowMs()
 		var statements []sqlite.Statement
-		for _, row := range rows.Values {
-			record, err := taskRecordFromRow(row)
+		for _, record := range records {
+			if record.NodeKind == NodeKindText {
+				if record.Status == TaskStatusRunning {
+					next := record
+					next.Status = TaskStatusFailed
+					next.FinishReason = ""
+					next.ErrorCode = CodeTextStreamInterrupted
+					next.ErrorParams = map[string]string{}
+					next.NextPollAt = 0
+					next.PollFailCount = 0
+					next.FinishedAt = now
+					next.UpdatedAt = now
+					statements = append(statements,
+						sqlite.Statement{SQL: `DELETE FROM generation_task_inputs WHERE task_id=?`, Args: []any{record.ID}},
+						sqlite.Statement{
+							SQL: `UPDATE generation_tasks
+								SET status=?, finish_reason='', error_code=?, error_params='{}',
+									next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
+								WHERE id=? AND node_kind='text' AND status='running'`,
+							Args: []any{
+								string(TaskStatusFailed), CodeTextStreamInterrupted, now, now, record.ID,
+							},
+						},
+					)
+					changes = append(changes, next)
+					textFailureIDs = append(textFailureIDs, record.ID)
+					continue
+				}
+				if !engine.isExecActiveForTask(record.ID) &&
+					record.Status == TaskStatusSubmitting &&
+					record.SubmitEvidence == SubmitEvidenceNotSent {
+					next := record
+					next.Status = TaskStatusFailed
+					next.FinishReason = ""
+					next.ErrorCode = CodeLocalQueuedInterrupted
+					next.ErrorParams = map[string]string{}
+					next.NextPollAt = 0
+					next.PollFailCount = 0
+					next.FinishedAt = now
+					next.UpdatedAt = now
+					statements = append(statements,
+						sqlite.Statement{SQL: `DELETE FROM generation_task_inputs WHERE task_id=?`, Args: []any{record.ID}},
+						sqlite.Statement{
+							SQL: `UPDATE generation_tasks
+								SET status=?, finish_reason='', error_code=?, error_params='{}',
+									next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
+								WHERE id=? AND node_kind='text' AND status='submitting' AND submit_evidence='not_sent'`,
+							Args: []any{
+								string(TaskStatusFailed), CodeLocalQueuedInterrupted, now, now, record.ID,
+							},
+						},
+					)
+					changes = append(changes, next)
+				}
+				continue
+			}
+			isFanout := record.ExecutionMode == ExecutionModeFanout && len(record.Candidates) > 0
+			if !isFanout && engine.isExecActiveForTask(record.ID) {
+				continue
+			}
+			if len(record.Candidates) == 0 {
+				continue
+			}
+			candidates := cloneCandidateRecords(record.Candidates)
+			changed := make([]int, 0, len(candidates))
+			for i := range candidates {
+				c := &candidates[i]
+				if isFanout && engine.isExecActive(candidateExecKey(record.ID, c.CandidateIndex)) {
+					continue
+				}
+				switch {
+				case c.Status == TaskStatusSubmitting && c.SubmitEvidence == SubmitEvidenceAmbiguous && !c.HasRemoteLocator():
+					c.Status = TaskStatusUncertain
+					c.ErrorCode = CodeSubmitInterruptedUncertain
+					c.ErrorParams = map[string]string{}
+					c.NextPollAt = 0
+					c.UpdatedAt = now
+					changed = append(changed, i)
+				case c.Status == TaskStatusSubmitting && c.SubmitEvidence == SubmitEvidenceNotSent:
+					c.Status = TaskStatusFailed
+					c.ErrorCode = CodeLocalQueuedInterrupted
+					c.ErrorParams = map[string]string{}
+					c.NextPollAt = 0
+					c.PollFailCount = 0
+					c.FinishedAt = now
+					c.UpdatedAt = now
+					changed = append(changed, i)
+				case c.Status == TaskStatusArchiving && !c.HasRemoteLocator():
+					c.Status = TaskStatusFailed
+					c.ErrorCode = CodeSyncArchiveInterrupted
+					c.ErrorParams = map[string]string{}
+					c.NextPollAt = 0
+					c.PollFailCount = 0
+					c.FinishedAt = now
+					c.UpdatedAt = now
+					changed = append(changed, i)
+				}
+			}
+			if len(changed) == 0 {
+				continue
+			}
+			stmts, agg, err := buildCandidateCommitStatements(record, candidates, changed, now)
 			if err != nil {
 				return err
 			}
-			if record.NodeKind == NodeKindText && record.Status == TaskStatusRunning {
-				next := record
-				next.Status = TaskStatusFailed
-				next.FinishReason = ""
-				next.ErrorCode = CodeTextStreamInterrupted
-				next.ErrorParams = map[string]string{}
-				next.NextPollAt = 0
-				next.PollFailCount = 0
-				next.FinishedAt = now
-				next.UpdatedAt = now
-				statements = append(statements,
-					sqlite.Statement{SQL: `DELETE FROM generation_task_inputs WHERE task_id=?`, Args: []any{record.ID}},
-					sqlite.Statement{
-						SQL: `UPDATE generation_tasks
-							SET status=?, finish_reason='', error_code=?, error_params='{}',
-								next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
-							WHERE id=? AND node_kind='text' AND status='running'`,
-						Args: []any{
-							string(TaskStatusFailed), CodeTextStreamInterrupted, now, now, record.ID,
-						},
-					},
-				)
-				changes = append(changes, next)
-				textFailureIDs = append(textFailureIDs, record.ID)
-				continue
-			}
-			if engine.isExecActive(record.ID) {
-				continue
-			}
-			switch {
-			case record.Status == TaskStatusSubmitting &&
-				record.SubmitEvidence == SubmitEvidenceAmbiguous && !record.HasRemoteLocator():
-				next := record
-				next.Status = TaskStatusUncertain
-				next.ErrorCode = CodeSubmitInterruptedUncertain
-				next.ErrorParams = map[string]string{}
-				next.NextPollAt = 0
-				next.UpdatedAt = now
-				statements = append(statements, sqlite.Statement{
-					SQL: `UPDATE generation_tasks
-						SET status=?, error_code=?, error_params='{}', next_poll_at=0, updated_at=?
-						WHERE id=? AND status='submitting' AND submit_evidence='ambiguous'`,
-					Args: []any{
-						string(TaskStatusUncertain), CodeSubmitInterruptedUncertain, now, record.ID,
-					},
-				})
-				changes = append(changes, next)
-			case record.Status == TaskStatusSubmitting && record.SubmitEvidence == SubmitEvidenceNotSent:
-				next := record
-				next.Status = TaskStatusFailed
-				next.FinishReason = ""
-				next.ErrorCode = CodeLocalQueuedInterrupted
-				next.ErrorParams = map[string]string{}
-				next.NextPollAt = 0
-				next.PollFailCount = 0
-				next.FinishedAt = now
-				next.UpdatedAt = now
-				statements = append(statements,
-					sqlite.Statement{SQL: `DELETE FROM generation_task_inputs WHERE task_id=?`, Args: []any{record.ID}},
-					sqlite.Statement{
-						SQL: `UPDATE generation_tasks
-							SET status=?, finish_reason='', error_code=?, error_params='{}',
-								next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
-							WHERE id=? AND status='submitting' AND submit_evidence='not_sent'`,
-						Args: []any{
-							string(TaskStatusFailed), CodeLocalQueuedInterrupted, now, now, record.ID,
-						},
-					},
-				)
-				changes = append(changes, next)
-			case record.Status == TaskStatusArchiving && !record.HasRemoteLocator():
-				next := record
-				next.Status = TaskStatusFailed
-				next.FinishReason = ""
-				next.ErrorCode = CodeSyncArchiveInterrupted
-				next.ErrorParams = map[string]string{}
-				next.NextPollAt = 0
-				next.PollFailCount = 0
-				next.FinishedAt = now
-				next.UpdatedAt = now
-				statements = append(statements,
-					sqlite.Statement{SQL: `DELETE FROM generation_task_inputs WHERE task_id=?`, Args: []any{record.ID}},
-					sqlite.Statement{
-						SQL: `UPDATE generation_tasks
-							SET status=?, error_code=?, error_params='{}',
-								next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
-							WHERE id=? AND status='archiving'`,
-						Args: []any{
-							string(TaskStatusFailed), CodeSyncArchiveInterrupted, now, now, record.ID,
-						},
-					},
-				)
-				changes = append(changes, next)
-			}
+			statements = append(statements, stmts...)
+			next := record
+			applyAggregateToRecord(&next, agg, candidates)
+			changes = append(changes, next)
 		}
 		if len(statements) == 0 {
 			return nil

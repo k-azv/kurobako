@@ -60,6 +60,10 @@ export const queryKeys = {
     project: (projectID: string) => ["tasks", "project", projectID] as const,
     detail: (taskID: string) => ["tasks", "detail", taskID] as const,
   },
+  nodes: {
+    all: ["nodes"] as const,
+    versions: (nodeID: string) => ["nodes", "versions", nodeID] as const,
+  },
 } as const;
 
 export function createAppQueryClient(): QueryClient {
@@ -146,11 +150,17 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.nodes.all });
       return;
     case "node":
       bumpTopicEpoch("tasks");
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      if (change.id) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.nodes.versions(change.id) });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.nodes.all });
+      }
       return;
     case "asset":
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });

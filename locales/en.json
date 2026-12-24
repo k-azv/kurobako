@@ -222,6 +222,10 @@
   "@errNodeLocked": {
     "description": "Error when modifying or deleting a node locked by non-terminal generation tasks."
   },
+  "errInvalidCandidateCount": "Candidate count must be between 1 and 4",
+  "@errInvalidCandidateCount": {
+    "description": "Error when submitting a media generation task with a candidate count outside 1..4."
+  },
   "errModelNodeKindMismatch": "Selected model does not match this node type",
   "@errModelNodeKindMismatch": {
     "description": "Error when the chosen model does not support the node's media type."
@@ -1233,6 +1237,10 @@
   "taskErrEmptyImageOutput": "The provider returned no image result",
   "@taskErrEmptyImageOutput": {
     "description": "Persisted task error when an image generation task returns no image data or URL"
+  },
+  "taskErrBatchOutputShortfall": "The provider returned fewer outputs than requested",
+  "@taskErrBatchOutputShortfall": {
+    "description": "Persisted task error when a native batch response returns fewer candidates than requested"
   },
   "taskErrDownloadEmpty": "The provider returned no downloadable media content",
   "@taskErrDownloadEmpty": {
@@ -3145,6 +3153,90 @@
   "tasksStatusSucceeded": "Completed",
   "@tasksStatusSucceeded": {
     "description": "Task status label when generation succeeded."
+  },
+  "tasksStatusPartialSucceeded": "Partially completed",
+  "@tasksStatusPartialSucceeded": {
+    "description": "Task status label when a multi-candidate batch succeeded partially."
+  },
+  "tasksStatusPartialSucceededCount": "{succeeded}/{requested} succeeded",
+  "@tasksStatusPartialSucceededCount": {
+    "description": "Task status label showing succeeded and requested counts when a multi-candidate batch partially succeeded.",
+    "placeholders": {
+      "succeeded": {
+        "type": "int",
+        "example": "3"
+      },
+      "requested": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "tasksStatusWithCount": "{status} · {completed}/{requested}",
+  "@tasksStatusWithCount": {
+    "description": "Task status label appending completed over requested candidate counts for active or unconfirmed multi-candidate batches.",
+    "placeholders": {
+      "status": {
+        "type": "String",
+        "example": "Generating"
+      },
+      "completed": {
+        "type": "int",
+        "example": "2"
+      },
+      "requested": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "tasksNodeBadgeWithCount": "{status} {completed}/{requested}",
+  "@tasksNodeBadgeWithCount": {
+    "description": "Compact node overlay badge label appending candidate counts to a batch task status.",
+    "placeholders": {
+      "status": {
+        "type": "String",
+        "example": "Queued"
+      },
+      "completed": {
+        "type": "int",
+        "example": "0"
+      },
+      "requested": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "tasksBatchFailedCount": "{count, plural, one {# failed} other {# failed}}",
+  "@tasksBatchFailedCount": {
+    "description": "Count of failed candidates in a multi-candidate task summary.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "tasksBatchCancelledCount": "{count, plural, one {# canceled} other {# canceled}}",
+  "@tasksBatchCancelledCount": {
+    "description": "Count of canceled candidates in a multi-candidate task summary.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "tasksBatchUncertainCount": "{count, plural, one {# unconfirmed} other {# unconfirmed}}",
+  "@tasksBatchUncertainCount": {
+    "description": "Count of unconfirmed candidates in a multi-candidate task summary.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
   },
   "tasksStatusFailed": "Failed",
   "@tasksStatusFailed": {
@@ -6882,6 +6974,10 @@
   "@panelParametersButtonLabel": {
     "description": "Label for the generation parameters popover trigger."
   },
+  "panelCandidateCountAriaLabel": "Candidate count",
+  "@panelCandidateCountAriaLabel": {
+    "description": "Accessible label for the candidate count selector in the generation panel footer."
+  },
   "panelParamLockedTooltip": "Locked: {source}",
   "@panelParamLockedTooltip": {
     "description": "Tooltip explaining a locked parameter source.",
@@ -7465,5 +7561,41 @@
   "canvasMenuDeleteGroup": "Delete Group and Nodes",
   "@canvasMenuDeleteGroup": {
     "description": "Context menu danger label to delete a canvas group together with all of its member nodes."
+  },
+  "viewerGridView": "Grid View",
+  "@viewerGridView": {
+    "description": "Tooltip and accessible label for toggling the comparison grid view inside the media viewer."
+  },
+  "viewerGridScopeAriaLabel": "Grid view scope",
+  "@viewerGridScopeAriaLabel": {
+    "description": "Accessible label for the scope switch between the current batch and all archived versions in media viewer grid view."
+  },
+  "viewerGridScopeBatch": "This batch ({count})",
+  "@viewerGridScopeBatch": {
+    "description": "Scope tab showing the current multi-candidate batch's archived versions and failed/cancelled slots.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "viewerGridScopeAll": "All ({count})",
+  "@viewerGridScopeAll": {
+    "description": "Scope tab showing all archived versions of the node in media viewer grid view.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "6"
+      }
+    }
+  },
+  "viewerGridAriaLabel": "Comparison grid",
+  "@viewerGridAriaLabel": {
+    "description": "Accessible label for the media viewer 2x2 comparison grid."
+  },
+  "viewerGridTaskLockedSwitch": "A generation task is still running; switching versions is temporarily unavailable",
+  "@viewerGridTaskLockedSwitch": {
+    "description": "Tooltip explaining why switching versions in the media viewer grid is disabled while the node has an unfinished task."
   }
 }

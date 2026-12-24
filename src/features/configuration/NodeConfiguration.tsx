@@ -748,6 +748,22 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     [runConfigMutation],
   );
 
+  const changeCandidateCount = useCallback(
+    (count: number) => {
+      const session = sessionID.current;
+      if (!configRef.current || readOnlyRef.current) return;
+      void runConfigMutation(
+        (targetNodeID) =>
+          api.nodes.updateNodeConfig(targetNodeID, {
+            candidate_count: count,
+          }),
+        session,
+        () => changeCandidateCount(count),
+      ).catch(() => {});
+    },
+    [runConfigMutation],
+  );
+
   const enableDisabledModel = useCallback(() => {
     const session = sessionID.current;
     const currentConfig = configRef.current;
@@ -1220,6 +1236,8 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             readiness={readiness}
             readinessStatusID={readinessStatusID}
             changeParameter={changeParameter}
+            candidateCount={config?.candidate_count ?? 1}
+            changeCandidateCount={changeCandidateCount}
             generate={generate}
             submitting={submitting}
           />

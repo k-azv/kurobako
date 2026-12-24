@@ -20,27 +20,29 @@ var ErrCannotDeleteSelectedVersion = platform.NewAppError("cannot_delete_selecte
 var ErrSelectedVersionChanged = platform.NewAppError("selected_version_changed", nil)
 
 type NodeVersion struct {
-	ID            string              `json:"id"`
-	ProjectID     string              `json:"project_id"`
-	NodeID        string              `json:"node_id"`
-	TaskID        string              `json:"task_id"`
-	VersionNumber int                 `json:"version_number"`
-	OutputAssetID string              `json:"output_asset_id"`
-	CreatedAt     int64               `json:"created_at"`
-	Selected      bool                `json:"selected"`
-	Media         *asset.MediaPreview `json:"media,omitempty"`
+	ID             string              `json:"id"`
+	ProjectID      string              `json:"project_id"`
+	NodeID         string              `json:"node_id"`
+	TaskID         string              `json:"task_id"`
+	CandidateIndex int                 `json:"candidate_index"`
+	VersionNumber  int                 `json:"version_number"`
+	OutputAssetID  string              `json:"output_asset_id"`
+	CreatedAt      int64               `json:"created_at"`
+	Selected       bool                `json:"selected"`
+	Media          *asset.MediaPreview `json:"media,omitempty"`
 }
 
 func nodeVersionFromRow(version generation.VersionRow, selectedID string) NodeVersion {
 	return NodeVersion{
-		ID:            version.ID,
-		ProjectID:     version.ProjectID,
-		NodeID:        version.NodeID,
-		TaskID:        version.TaskID,
-		VersionNumber: version.VersionNumber,
-		OutputAssetID: version.OutputAssetID,
-		CreatedAt:     version.CreatedAt,
-		Selected:      version.ID == selectedID,
+		ID:             version.ID,
+		ProjectID:      version.ProjectID,
+		NodeID:         version.NodeID,
+		TaskID:         version.TaskID,
+		CandidateIndex: version.CandidateIndex,
+		VersionNumber:  version.VersionNumber,
+		OutputAssetID:  version.OutputAssetID,
+		CreatedAt:      version.CreatedAt,
+		Selected:       version.ID == selectedID,
 	}
 }
 

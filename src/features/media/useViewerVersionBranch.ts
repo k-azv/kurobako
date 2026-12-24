@@ -12,10 +12,12 @@ export function useViewerVersionBranch(
   onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>,
 ): {
   branching: boolean;
+  branchingVersionID: string | null;
   feedback: ViewerBranchInlineFeedback | null;
   branchCurrentVersion: () => Promise<void>;
+  branchVersion: (target: NodeVersion) => Promise<void>;
 } {
-  const [branching, setBranching] = useState(false);
+  const [branchingVersionID, setBranchingVersionID] = useState<string | null>(null);
   const [inlineFeedback, setInlineFeedback] = useState<ViewerBranchInlineFeedback | null>(null);
   const branchingRef = useRef(false);
   const branchSeqRef = useRef(0);
@@ -38,54 +40,62 @@ export function useViewerVersionBranch(
     setInlineFeedback(null);
   }, [currentNodeID, currentVersionID]);
 
-  const branchCurrentVersion = useCallback(async (): Promise<void> => {
-    if (!previewVersion || !onBranchVersion || branchingRef.current) return;
-    const seq = ++branchSeqRef.current;
-    const sourceNodeID = nodeIDRef.current;
-    const sourceVersionID = previewVersion.id;
-    branchingRef.current = true;
-    setBranching(true);
-    setInlineFeedback(null);
-    let nextFeedback: ViewerBranchInlineFeedback;
-    try {
-      const outcome = await onBranchVersion(previewVersion);
-      if (outcome.status === "branched") {
-        nextFeedback = {
-          kind: "success",
-          nodeID: sourceNodeID,
-          versionID: sourceVersionID,
-          data: outcome.feedback,
-        };
-      } else {
+  const branchVersion = useCallback(
+    async (target: NodeVersion): Promise<void> => {
+      if (!onBranchVersion || branchingRef.current) return;
+      const seq = ++branchSeqRef.current;
+      const sourceNodeID = nodeIDRef.current;
+      const sourceVersionID = target.id;
+      branchingRef.current = true;
+      setBranchingVersionID(sourceVersionID);
+      setInlineFeedback(null);
+      let nextFeedback: ViewerBranchInlineFeedback;
+      try {
+        const outcome = await onBranchVersion(target);
+        if (outcome.status === "branched") {
+          nextFeedback = {
+            kind: "success",
+            nodeID: sourceNodeID,
+            versionID: sourceVersionID,
+            data: outcome.feedback,
+          };
+        } else {
+          nextFeedback = {
+            kind: "error",
+            nodeID: sourceNodeID,
+            versionID: sourceVersionID,
+            message: outcome.message,
+          };
+        }
+      } catch (cause) {
         nextFeedback = {
           kind: "error",
           nodeID: sourceNodeID,
           versionID: sourceVersionID,
-          message: outcome.message,
+          message: formatVersionBranchError(cause),
         };
+      } finally {
+        if (seq === branchSeqRef.current) {
+          branchingRef.current = false;
+          if (mountedRef.current) setBranchingVersionID(null);
+        }
       }
-    } catch (cause) {
-      nextFeedback = {
-        kind: "error",
-        nodeID: sourceNodeID,
-        versionID: sourceVersionID,
-        message: formatVersionBranchError(cause),
-      };
-    } finally {
-      if (seq === branchSeqRef.current) {
-        branchingRef.current = false;
-        if (mountedRef.current) setBranching(false);
+      if (
+        mountedRef.current &&
+        seq === branchSeqRef.current &&
+        nodeIDRef.current === sourceNodeID &&
+        versionIDRef.current === sourceVersionID
+      ) {
+        setInlineFeedback(nextFeedback);
       }
-    }
-    if (
-      mountedRef.current &&
-      seq === branchSeqRef.current &&
-      nodeIDRef.current === sourceNodeID &&
-      versionIDRef.current === sourceVersionID
-    ) {
-      setInlineFeedback(nextFeedback);
-    }
-  }, [onBranchVersion, previewVersion]);
+    },
+    [onBranchVersion],
+  );
+
+  const branchCurrentVersion = useCallback(async (): Promise<void> => {
+    if (!previewVersion) return;
+    await branchVersion(previewVersion);
+  }, [branchVersion, previewVersion]);
 
   const feedback =
     inlineFeedback &&
@@ -94,5 +104,11 @@ export function useViewerVersionBranch(
       ? inlineFeedback
       : null;
 
-  return { branching, feedback, branchCurrentVersion };
+  return {
+    branching: branchingVersionID !== null,
+    branchingVersionID,
+    feedback,
+    branchCurrentVersion,
+    branchVersion,
+  };
 }

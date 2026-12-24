@@ -206,12 +206,13 @@ func (service *Service) applySwitchModelPlan(
 		return NodeConfig{}, nil, err
 	}
 	current := storedNodeConfig{
-		ProviderID: config.ProviderID,
-		ModelID:    config.ModelID,
-		InputMode:  config.InputMode,
-		Prompt:     config.Prompt,
-		Params:     cloneStringMap(config.Params),
-		References: config.References,
+		ProviderID:     config.ProviderID,
+		ModelID:        config.ModelID,
+		InputMode:      config.InputMode,
+		CandidateCount: normalizeCandidateCount(planCtx.nodeType, config.CandidateCount),
+		Prompt:         config.Prompt,
+		Params:         cloneStringMap(config.Params),
+		References:     config.References,
 	}
 	switched, err := applyCleanModelSwitch(current, resolved, kinds, planCtx.req.TargetModeID)
 	if err != nil {
@@ -220,6 +221,7 @@ func (service *Service) applySwitchModelPlan(
 	config.ProviderID = switched.ProviderID
 	config.ModelID = switched.ModelID
 	config.InputMode = switched.InputMode
+	config.CandidateCount = normalizeCandidateCount(planCtx.nodeType, switched.CandidateCount)
 	config.Prompt = switched.Prompt
 	config.Params = switched.Params
 	config.References = switched.References

@@ -73,13 +73,22 @@ func (builder *OutcomeBuilder) BuildMediaOutcomeStatements(ctx context.Context, 
 		return generation.MediaOutcomePlan{}, fmt.Errorf("node: media outcome does not match target")
 	}
 	versionNumber := target.nextVersionNumber
-	statements := []sqlite.Statement{{
-		SQL: `UPDATE nodes SET current_asset_id=?,selected_version_id=?,type_locked=1,
-			next_version_number=? WHERE id=?`,
-		Args: []any{
-			outcome.OutputAssetID, outcome.VersionID, versionNumber + 1, outcome.NodeID,
-		},
-	}, platform.TouchProjectStatement(target.projectID, time.Now().UnixMilli())}
+	var statement sqlite.Statement
+	if outcome.AdoptAsCurrent {
+		statement = sqlite.Statement{
+			SQL: `UPDATE nodes SET current_asset_id=?,selected_version_id=?,type_locked=1,
+				next_version_number=? WHERE id=?`,
+			Args: []any{
+				outcome.OutputAssetID, outcome.VersionID, versionNumber + 1, outcome.NodeID,
+			},
+		}
+	} else {
+		statement = sqlite.Statement{
+			SQL:  `UPDATE nodes SET type_locked=1,next_version_number=? WHERE id=?`,
+			Args: []any{versionNumber + 1, outcome.NodeID},
+		}
+	}
+	statements := []sqlite.Statement{statement, platform.TouchProjectStatement(target.projectID, time.Now().UnixMilli())}
 	return generation.MediaOutcomePlan{
 		Statements:      statements,
 		ArchiveBaseName: archiveAssetStem(target.name, target.kind),

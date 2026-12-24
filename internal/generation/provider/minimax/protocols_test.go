@@ -531,3 +531,126 @@ func TestMusicValidateExtra(t *testing.T) {
 		}
 	}
 }
+
+func TestImageProtocolsNativeBatchParsingAndShortfall(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	reg := newMiniMaxRegistry(t, t.TempDir(), nil)
+
+	h3 := resolveMedia(t, reg, "protocol/minimax/image")
+	v1 := resolveMedia(t, reg, "protocol/minimax/image-v1")
+	if h3.Protocol.Spec().MaxNativeBatch != 9 || v1.Protocol.Spec().MaxNativeBatch != 9 {
+		t.Fatalf("MaxNativeBatch h3=%d v1=%d, want 9/9",
+			h3.Protocol.Spec().MaxNativeBatch, v1.Protocol.Spec().MaxNativeBatch)
+	}
+
+	t.Run("H3 mixed urls item error and shortfall", func(t *testing.T) {
+		t.Parallel()
+		server, log := newRecordingServer(t, func(writer http.ResponseWriter, request *http.Request, _ []byte) {
+			writeJSON(writer, `{"data":[
+				{"url":"http://`+request.Host+`/0.png"},
+				{"url":"http://`+request.Host+`/1.png"},
+				{"error":{"code":1027,"message":"content safety blocked"}}
+			]}`)
+		})
+		req := generation.SubmitRequest{
+			ModelID: "MiniMax-H3-Image", InputMode: "text-to-image", Count: 4,
+			Prompt: []asset.ArchivedPromptToken{asset.NewArchivedTextToken("batch draw")},
+			Params: generation.NewParamReader(h3.Capabilities, "text-to-image", nil),
+		}
+		outcome, err := h3.Protocol.Submit(ctx, testConnection(server.URL, "key"), req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		requests := log.snapshot()
+		if len(requests) != 1 {
+			t.Fatalf("requests = %d, want 1", len(requests))
+		}
+		root := decodeJSONMap(t, requests[0].Body)
+		if !jsonNumberEquals(root["n"], "4") {
+			t.Fatalf("payload n = %#v, want 4", root["n"])
+		}
+		if outcome.Direct != nil || len(outcome.DirectItems) != 4 {
+			t.Fatalf("outcome = %+v, want 4 DirectItems", outcome)
+		}
+		if outcome.DirectItems[0].Index != 0 || outcome.DirectItems[0].Direct == nil || !strings.HasSuffix(outcome.DirectItems[0].Direct.URL, "/0.png") {
+			t.Fatalf("item[0] = %+v", outcome.DirectItems[0])
+		}
+		if outcome.DirectItems[1].Index != 1 || outcome.DirectItems[1].Direct == nil || !strings.HasSuffix(outcome.DirectItems[1].Direct.URL, "/1.png") {
+			t.Fatalf("item[1] = %+v", outcome.DirectItems[1])
+		}
+		if outcome.DirectItems[2].Index != 2 || outcome.DirectItems[2].Error == nil || outcome.DirectItems[2].Error.Code == "" {
+			t.Fatalf("item[2] = %+v, want item error", outcome.DirectItems[2])
+		}
+		if outcome.DirectItems[3].Index != 3 || outcome.DirectItems[3].Error == nil || outcome.DirectItems[3].Error.Code != generation.CodeBatchOutputShortfall {
+			t.Fatalf("item[3] = %+v, want shortfall", outcome.DirectItems[3])
+		}
+	})
+
+	t.Run("H3 bad base64 does not abort sibling items", func(t *testing.T) {
+		t.Parallel()
+		server, _ := newRecordingServer(t, func(writer http.ResponseWriter, _ *http.Request, _ []byte) {
+			writeJSON(writer, `{"data":[{"b64_json":"aGVsbG8="},{"b64_json":"!!!invalid!!!"}]}`)
+		})
+		req := generation.SubmitRequest{
+			ModelID: "MiniMax-H3-Image", InputMode: "text-to-image", Count: 2,
+			Prompt: []asset.ArchivedPromptToken{asset.NewArchivedTextToken("batch draw")},
+			Params: generation.NewParamReader(h3.Capabilities, "text-to-image", nil),
+		}
+		outcome, err := h3.Protocol.Submit(ctx, testConnection(server.URL, "key"), req)
+		if err != nil || len(outcome.DirectItems) != 2 {
+			t.Fatalf("outcome=%+v err=%v", outcome, err)
+		}
+		if outcome.DirectItems[0].Direct == nil || outcome.DirectItems[0].Direct.Body == nil {
+			t.Fatalf("item[0] = %+v", outcome.DirectItems[0])
+		}
+		_ = outcome.DirectItems[0].Direct.Body.Close()
+		if outcome.DirectItems[1].Error == nil {
+			t.Fatalf("item[1] = %+v, want decode error", outcome.DirectItems[1])
+		}
+	})
+
+	t.Run("H3 empty batch response fails task", func(t *testing.T) {
+		t.Parallel()
+		server, _ := newRecordingServer(t, func(writer http.ResponseWriter, _ *http.Request, _ []byte) {
+			writeJSON(writer, `{"data":[]}`)
+		})
+		req := generation.SubmitRequest{
+			ModelID: "MiniMax-H3-Image", InputMode: "text-to-image", Count: 2,
+			Prompt: []asset.ArchivedPromptToken{asset.NewArchivedTextToken("batch draw")},
+			Params: generation.NewParamReader(h3.Capabilities, "text-to-image", nil),
+		}
+		_, err := h3.Protocol.Submit(ctx, testConnection(server.URL, "key"), req)
+		var taskErr *generation.TaskError
+		if !errors.As(err, &taskErr) || taskErr.Code != "empty_image_output" || taskErr.Disposition != generation.FailureRejected {
+			t.Fatalf("err = %+v, want empty_image_output with FailureRejected", taskErr)
+		}
+	})
+
+	t.Run("image-v1 urls shortfall and base64", func(t *testing.T) {
+		t.Parallel()
+		server, log := newRecordingServer(t, func(writer http.ResponseWriter, request *http.Request, _ []byte) {
+			writeJSON(writer, `{"data":{"image_urls":["http://`+request.Host+`/v1-0.png","http://`+request.Host+`/v1-1.png"]}}`)
+		})
+		req := generation.SubmitRequest{
+			ModelID: "image-01", InputMode: "text-to-image", Count: 3,
+			Prompt: []asset.ArchivedPromptToken{asset.NewArchivedTextToken("batch v1")},
+			Params: generation.NewParamReader(v1.Capabilities, "text-to-image", nil),
+		}
+		outcome, err := v1.Protocol.Submit(ctx, testConnection(server.URL, "key"), req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		root := decodeJSONMap(t, log.snapshot()[0].Body)
+		if !jsonNumberEquals(root["n"], "3") {
+			t.Fatalf("payload n = %#v, want 3", root["n"])
+		}
+		if outcome.Direct != nil || len(outcome.DirectItems) != 3 {
+			t.Fatalf("outcome = %+v, want 3 DirectItems", outcome)
+		}
+		if outcome.DirectItems[0].Direct == nil || outcome.DirectItems[1].Direct == nil ||
+			outcome.DirectItems[2].Error == nil || outcome.DirectItems[2].Error.Code != generation.CodeBatchOutputShortfall {
+			t.Fatalf("items = %+v", outcome.DirectItems)
+		}
+	})
+}

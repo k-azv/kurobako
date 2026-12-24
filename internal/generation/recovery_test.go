@@ -116,6 +116,20 @@ func seedRecoveryTask(t *testing.T, fixture *mediaTestFixture, seed recoverySeed
 			seed.createdAt, seed.createdAt,
 		},
 	})
+	if seed.nodeKind != generation.NodeKindText {
+		mustExec(t, fixture.store, sqlite.Statement{
+			SQL: `INSERT INTO generation_task_candidates(
+				id,task_id,candidate_index,status,submit_evidence,remote_task_id,
+				remote_meta_json,next_poll_at,poll_fail_count,progress,error_code,
+				error_params,output_asset_id,created_at,updated_at,finished_at
+			) VALUES(?,?,0,?,?,?,?,?,0,0,?,'{}',NULL,?,?,0)`,
+			Args: []any{
+				seed.id + "-c0", seed.id, seed.status, seed.submitEvidence,
+				seed.remoteTaskID, seed.remoteMeta, seed.nextPollAt, seed.errorCode,
+				seed.createdAt, seed.createdAt,
+			},
+		})
+	}
 	if seed.frozenAssetID != "" {
 		mustExec(t, fixture.store, sqlite.Statement{
 			SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id)

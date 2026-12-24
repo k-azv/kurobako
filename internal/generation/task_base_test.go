@@ -301,9 +301,22 @@ func taskRecordForProjection(status generation.TaskStatus, kind string, capabili
 	record := generation.TaskRecord{TaskSummary: generation.TaskSummary{
 		Status: status, NodeKind: kind, CancelCapability: capability, ErrorCode: errorCode,
 	}}
+	if kind == generation.NodeKindText {
+		if locator {
+			record.RemoteTaskID = "remote-1"
+		}
+		return record
+	}
+	candidate := generation.CandidateRecord{
+		CandidateSummary: generation.CandidateSummary{
+			ID: "c0", CandidateIndex: 0, Status: status, ErrorCode: errorCode,
+		},
+	}
 	if locator {
+		candidate.RemoteTaskID = "remote-1"
 		record.RemoteTaskID = "remote-1"
 	}
+	record.Candidates = []generation.CandidateRecord{candidate}
 	return record
 }
 
@@ -311,6 +324,8 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 	t.Parallel()
 	actions := func(values ...generation.TaskAllowedAction) []generation.TaskAllowedAction { return values }
 	withdraw := actions(generation.TaskActionWithdraw)
+	openWithdraw := actions(generation.TaskActionOpenSettings, generation.TaskActionWithdraw)
+	openOnly := actions(generation.TaskActionOpenSettings)
 	none := actions()
 	openAbandon := actions(generation.TaskActionOpenSettings, generation.TaskActionAbandon)
 	cancelRefreshAbandon := actions(generation.TaskActionCancel, generation.TaskActionRefresh, generation.TaskActionAbandon)
@@ -333,29 +348,48 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		generation.CancelCapabilityNone, generation.CancelCapabilityQueuedOnly, generation.CancelCapabilityActive,
 	}
 	expected := func(status generation.TaskStatus, kind string, capability generation.CancelCapability, locator bool, mode projectionMode, textStop bool) []generation.TaskAllowedAction {
+		if kind == generation.NodeKindText {
+			switch status {
+			case generation.TaskStatusPending:
+				return withdraw
+			case generation.TaskStatusRunning:
+				if textStop {
+					return stopOnly
+				}
+				return none
+			default:
+				return none
+			}
+		}
 		suspended := mode.protected || mode.errorCode == generation.CodeProviderMissing
 		switch status {
 		case generation.TaskStatusPending:
+			if mode.protected {
+				return openWithdraw
+			}
 			return withdraw
 		case generation.TaskStatusSubmitting:
+			if suspended {
+				return openOnly
+			}
 			return none
 		case generation.TaskStatusQueued:
 			if suspended {
 				return openAbandon
+			}
+			if !locator {
+				return abandonOnly
 			}
 			if capability == generation.CancelCapabilityQueuedOnly || capability == generation.CancelCapabilityActive {
 				return cancelRefreshAbandon
 			}
 			return refreshAbandon
 		case generation.TaskStatusRunning:
-			if kind == generation.NodeKindText {
-				if textStop {
-					return stopOnly
-				}
-				return none
-			}
 			if suspended {
 				return openAbandon
+			}
+			if !locator {
+				return abandonOnly
 			}
 			if capability == generation.CancelCapabilityActive {
 				return cancelRefreshAbandon
@@ -363,6 +397,9 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 			return refreshAbandon
 		case generation.TaskStatusArchiving:
 			if !locator {
+				if suspended {
+					return openOnly
+				}
 				return none
 			}
 			if suspended {
@@ -414,10 +451,26 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 	}
 	directURL := generation.TaskRecord{
 		TaskSummary: generation.TaskSummary{Status: generation.TaskStatusUncertain, NodeKind: generation.NodeKindVideo},
-		RemoteMeta:  generation.PersistedRemoteMeta{DirectOutput: &generation.PersistedDirectOutput{URL: "https://cdn.example/video.mp4"}},
+		Candidates: []generation.CandidateRecord{{
+			CandidateSummary: generation.CandidateSummary{ID: "c0", CandidateIndex: 0, Status: generation.TaskStatusUncertain},
+			RemoteMeta:       generation.PersistedRemoteMeta{DirectOutput: &generation.PersistedDirectOutput{URL: "https://cdn.example/video.mp4"}},
+		}},
 	}
 	if !directURL.HasRemoteLocator() || !slices.Equal(generation.ProjectAllowedActions(directURL, false, false), refreshAbandon) {
 		t.Fatalf("direct url locator projection = %#v", generation.ProjectAllowedActions(directURL, false, false))
+	}
+	pendingBatch := generation.TaskRecord{
+		TaskSummary: generation.TaskSummary{Status: generation.TaskStatusPending, NodeKind: generation.NodeKindImage, RequestedCount: 2},
+		Candidates: []generation.CandidateRecord{
+			{CandidateSummary: generation.CandidateSummary{ID: "p0", CandidateIndex: 0, Status: generation.TaskStatusPending}},
+			{CandidateSummary: generation.CandidateSummary{ID: "p1", CandidateIndex: 1, Status: generation.TaskStatusPending}},
+		},
+	}
+	if got := generation.ProjectAllowedActions(pendingBatch, true, false); !slices.Equal(got, openWithdraw) {
+		t.Fatalf("protected pending batch = %#v, want %#v", got, openWithdraw)
+	}
+	if got := generation.ProjectAllowedActions(pendingBatch, false, false); !slices.Equal(got, withdraw) {
+		t.Fatalf("normal pending batch = %#v, want %#v", got, withdraw)
 	}
 
 	// 控制动作后端权威门禁：越权一律返回 task_state_conflict
@@ -433,6 +486,13 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,1)`,
 			id, "project", nodeID, kind, status, "provider", "model-1", "reference", capability, remoteID, remoteMeta, errorCode,
 		))
+		if kind != generation.NodeKindText {
+			mustExec(t, store, sqliteStatement(
+				`INSERT INTO generation_task_candidates(id,task_id,candidate_index,status,submit_evidence,remote_task_id,remote_meta_json,error_code,created_at,updated_at)
+				VALUES(?,?,0,?,'not_sent',?,?,?,1,1)`,
+				id+"-c0", id, status, remoteID, remoteMeta, errorCode,
+			))
+		}
 	}
 	seed("pending", "n-pending", "image", "pending", "none", "", "{}", "")
 	seed("submitting", "n-submitting", "image", "submitting", "none", "", "{}", "")

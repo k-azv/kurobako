@@ -20,6 +20,7 @@ type NodeConfigPatch struct {
 	ProviderID         *string                   `json:"provider_id,omitempty"`
 	ModelID            *string                   `json:"model_id,omitempty"`
 	InputMode          *string                   `json:"input_mode,omitempty"`
+	CandidateCount     *int                      `json:"candidate_count,omitempty"`
 	Prompt             *[]generation.PromptToken `json:"prompt,omitempty"`
 	Params             map[string]string         `json:"params,omitempty"`
 	DeleteParamKeys    []string                  `json:"delete_param_keys,omitempty"`
@@ -395,12 +396,13 @@ func (service *Service) applyNodeConfigPatch(
 	applyModelRules bool,
 ) (storedNodeConfig, error) {
 	next := storedNodeConfig{
-		ProviderID: current.ProviderID,
-		ModelID:    current.ModelID,
-		InputMode:  current.InputMode,
-		Prompt:     generation.ClonePromptTokens(current.Prompt),
-		Params:     cloneStringMap(current.Params),
-		References: cloneReferenceSlots(current.References),
+		ProviderID:     current.ProviderID,
+		ModelID:        current.ModelID,
+		InputMode:      current.InputMode,
+		CandidateCount: normalizeCandidateCount(target.nodeType, current.CandidateCount),
+		Prompt:         generation.ClonePromptTokens(current.Prompt),
+		Params:         cloneStringMap(current.Params),
+		References:     cloneReferenceSlots(current.References),
 	}
 	previousInputMode := current.InputMode
 	modelSwitched := false
@@ -504,12 +506,16 @@ func (service *Service) applyNodeConfigPatch(
 			}
 		}
 	}
+	if patch.CandidateCount != nil {
+		next.CandidateCount = normalizeCandidateCount(target.nodeType, *patch.CandidateCount)
+	}
 	if patch.References != nil {
 		if err := validateUniqueReferenceSlotIDs(*patch.References); err != nil {
 			return storedNodeConfig{}, err
 		}
 		next.References = ensureReferenceSlotIDs(cloneReferenceSlots(*patch.References))
 	}
+	next.CandidateCount = normalizeCandidateCount(target.nodeType, next.CandidateCount)
 	return next, nil
 }
 
@@ -796,6 +802,7 @@ func nodeConfigEqual(left, right storedNodeConfig) bool {
 	return left.ProviderID == right.ProviderID &&
 		left.ModelID == right.ModelID &&
 		left.InputMode == right.InputMode &&
+		normalizeCandidateCountValue(left.CandidateCount) == normalizeCandidateCountValue(right.CandidateCount) &&
 		generation.PromptTokensEqual(left.Prompt, right.Prompt) &&
 		maps.Equal(left.Params, right.Params) &&
 		referenceSlotsEqual(left.References, right.References)

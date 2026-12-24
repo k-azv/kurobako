@@ -18,10 +18,7 @@ func Migrations() []platform.Migration {
 				project_id TEXT NOT NULL,
 				node_id TEXT NOT NULL,
 				node_kind TEXT NOT NULL CHECK (node_kind IN ('text', 'image', 'video', 'audio')),
-				status TEXT NOT NULL CHECK (status IN (
-					'pending', 'submitting', 'queued', 'running', 'archiving', 'uncertain',
-					'succeeded', 'failed', 'cancelled', 'abandoned'
-				)),
+				status TEXT NOT NULL CHECK (status IN (` + taskStatusSQL() + `)),
 				provider_id TEXT NOT NULL,
 				model_id TEXT NOT NULL,
 				input_mode TEXT NOT NULL,
@@ -34,6 +31,15 @@ func Migrations() []platform.Migration {
 				cancel_capability TEXT NOT NULL DEFAULT 'none' CHECK (cancel_capability IN (
 					'none', 'queued_only', 'active'
 				)),
+				requested_count INTEGER NOT NULL DEFAULT 1 CHECK (requested_count >= 1),
+				execution_mode TEXT NOT NULL DEFAULT 'single' CHECK (execution_mode IN (
+					'single', 'native_batch', 'fanout'
+				)),
+				succeeded_count INTEGER NOT NULL DEFAULT 0,
+				failed_count INTEGER NOT NULL DEFAULT 0,
+				cancelled_count INTEGER NOT NULL DEFAULT 0,
+				uncertain_count INTEGER NOT NULL DEFAULT 0,
+				adopted_version_id TEXT NOT NULL DEFAULT '',
 				remote_task_id TEXT NOT NULL DEFAULT '',
 				remote_meta_json TEXT NOT NULL DEFAULT '{}',
 				next_poll_at INTEGER NOT NULL DEFAULT 0,
@@ -57,11 +63,38 @@ func Migrations() []platform.Migration {
 			{SQL: `CREATE INDEX generation_tasks_control_poll_due
 				ON generation_tasks (next_poll_at ASC, id ASC)
 				WHERE status IN ('queued', 'running') AND remote_task_id != '' AND next_poll_at > 0`},
+			{SQL: `CREATE TABLE generation_task_candidates (
+				id TEXT PRIMARY KEY,
+				task_id TEXT NOT NULL REFERENCES generation_tasks(id) ON DELETE CASCADE,
+				candidate_index INTEGER NOT NULL CHECK (candidate_index >= 0),
+				status TEXT NOT NULL CHECK (status IN (` + candidateStatusList() + `)),
+				submit_evidence TEXT NOT NULL DEFAULT 'not_sent' CHECK (submit_evidence IN (
+					'not_sent', 'rejected', 'accepted', 'ambiguous'
+				)),
+				remote_task_id TEXT NOT NULL DEFAULT '',
+				remote_meta_json TEXT NOT NULL DEFAULT '{}',
+				next_poll_at INTEGER NOT NULL DEFAULT 0,
+				poll_fail_count INTEGER NOT NULL DEFAULT 0,
+				progress REAL NOT NULL DEFAULT 0,
+				error_code TEXT NOT NULL DEFAULT '',
+				error_params TEXT NOT NULL DEFAULT '{}',
+				output_asset_id TEXT REFERENCES project_assets(id) ON DELETE SET NULL,
+				created_at INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL,
+				finished_at INTEGER NOT NULL DEFAULT 0,
+				UNIQUE(task_id, candidate_index)
+			)`},
+			{SQL: `CREATE INDEX generation_task_candidates_poll_due
+				ON generation_task_candidates (next_poll_at ASC, task_id ASC, candidate_index ASC)
+				WHERE status IN ('queued', 'running') AND remote_task_id != '' AND next_poll_at > 0`},
+			{SQL: `CREATE INDEX generation_task_candidates_output_asset
+				ON generation_task_candidates (output_asset_id)`},
 			{SQL: `CREATE TABLE generation_versions (
 				id TEXT PRIMARY KEY,
 				project_id TEXT NOT NULL,
 				node_id TEXT NOT NULL,
 				task_id TEXT REFERENCES generation_tasks(id) ON DELETE SET NULL,
+				candidate_index INTEGER NOT NULL DEFAULT 0 CHECK (candidate_index >= 0),
 				version_number INTEGER NOT NULL CHECK (version_number >= 1),
 				output_asset_id TEXT NOT NULL REFERENCES project_assets(id),
 				created_at INTEGER NOT NULL,
@@ -71,8 +104,8 @@ func Migrations() []platform.Migration {
 			{SQL: `CREATE INDEX generation_versions_node_number ON generation_versions (node_id, version_number ASC)`},
 			{SQL: `CREATE INDEX generation_versions_output_asset ON generation_versions (output_asset_id)`},
 			{SQL: `CREATE INDEX generation_versions_project ON generation_versions (project_id)`},
-			{SQL: `CREATE UNIQUE INDEX generation_versions_task
-				ON generation_versions (task_id) WHERE task_id IS NOT NULL`},
+			{SQL: `CREATE UNIQUE INDEX generation_versions_task_candidate
+				ON generation_versions (task_id, candidate_index) WHERE task_id IS NOT NULL`},
 			{SQL: `CREATE TABLE generation_task_inputs (
 				task_id TEXT NOT NULL REFERENCES generation_tasks(id) ON DELETE CASCADE,
 				slot_index INTEGER NOT NULL CHECK (slot_index >= 0),

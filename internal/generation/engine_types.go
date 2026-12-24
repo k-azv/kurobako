@@ -19,16 +19,25 @@ import (
 type TaskStatus string
 
 const (
-	TaskStatusPending    TaskStatus = "pending"
-	TaskStatusSubmitting TaskStatus = "submitting"
-	TaskStatusQueued     TaskStatus = "queued"
-	TaskStatusRunning    TaskStatus = "running"
-	TaskStatusArchiving  TaskStatus = "archiving"
-	TaskStatusUncertain  TaskStatus = "uncertain"
-	TaskStatusSucceeded  TaskStatus = "succeeded"
-	TaskStatusFailed     TaskStatus = "failed"
-	TaskStatusCancelled  TaskStatus = "cancelled"
-	TaskStatusAbandoned  TaskStatus = "abandoned"
+	TaskStatusPending          TaskStatus = "pending"
+	TaskStatusSubmitting       TaskStatus = "submitting"
+	TaskStatusQueued           TaskStatus = "queued"
+	TaskStatusRunning          TaskStatus = "running"
+	TaskStatusArchiving        TaskStatus = "archiving"
+	TaskStatusUncertain        TaskStatus = "uncertain"
+	TaskStatusSucceeded        TaskStatus = "succeeded"
+	TaskStatusPartialSucceeded TaskStatus = "partial_succeeded"
+	TaskStatusFailed           TaskStatus = "failed"
+	TaskStatusCancelled        TaskStatus = "cancelled"
+	TaskStatusAbandoned        TaskStatus = "abandoned"
+)
+
+type ExecutionMode string
+
+const (
+	ExecutionModeSingle      ExecutionMode = "single"
+	ExecutionModeNativeBatch ExecutionMode = "native_batch"
+	ExecutionModeFanout      ExecutionMode = "fanout"
 )
 
 type taskStatusClass uint8
@@ -51,6 +60,7 @@ var taskStatuses = [...]struct {
 	{TaskStatusArchiving, statusActive},
 	{TaskStatusUncertain, statusUncertain},
 	{TaskStatusSucceeded, statusTerminal},
+	{TaskStatusPartialSucceeded, statusTerminal},
 	{TaskStatusFailed, statusTerminal},
 	{TaskStatusCancelled, statusTerminal},
 	{TaskStatusAbandoned, statusTerminal},
@@ -76,6 +86,17 @@ func classifyTaskStatus(status TaskStatus) taskStatusClass {
 
 func nonTerminalStatusList() string {
 	return taskStatusSQL(statusActive, statusUncertain)
+}
+
+func candidateStatusList() string {
+	quoted := make([]string, 0, len(taskStatuses)-1)
+	for _, entry := range taskStatuses {
+		if entry.status == TaskStatusPartialSucceeded {
+			continue
+		}
+		quoted = append(quoted, "'"+string(entry.status)+"'")
+	}
+	return strings.Join(quoted, ",")
 }
 
 func taskStatusSQL(classes ...taskStatusClass) string {
@@ -136,6 +157,7 @@ const (
 	CodeDirectOutputURLExpired     = "direct_output_url_expired"
 	CodeInvalidOutputMedia         = "invalid_output_media"
 	CodeSyncArchiveInterrupted     = "sync_archive_interrupted"
+	CodeBatchOutputShortfall       = "batch_output_shortfall"
 )
 
 const (
@@ -146,6 +168,37 @@ const (
 	codeRemoteTaskNotFound   = "remote_task_not_found"
 	codeCancelTimeout        = "cancel_timeout"
 )
+
+type CandidateSummary struct {
+	ID             string            `json:"id"`
+	CandidateIndex int               `json:"candidate_index"`
+	Status         TaskStatus        `json:"status"`
+	SubmitEvidence SubmitEvidence    `json:"submit_evidence"`
+	Progress       float64           `json:"progress"`
+	ErrorCode      string            `json:"error_code"`
+	ErrorParams    map[string]string `json:"error_params"`
+	OutputAssetID  string            `json:"output_asset_id"`
+	VersionID      string            `json:"version_id"`
+	CreatedAt      int64             `json:"created_at"`
+	UpdatedAt      int64             `json:"updated_at"`
+	FinishedAt     int64             `json:"finished_at"`
+}
+
+type CandidateRecord struct {
+	CandidateSummary
+	TaskID        string
+	RemoteTaskID  string
+	RemoteMeta    PersistedRemoteMeta
+	NextPollAt    int64
+	PollFailCount int
+}
+
+func (record CandidateRecord) HasRemoteLocator() bool {
+	if strings.TrimSpace(record.RemoteTaskID) != "" {
+		return true
+	}
+	return record.RemoteMeta.DirectOutput != nil && strings.TrimSpace(record.RemoteMeta.DirectOutput.URL) != ""
+}
 
 type TaskSummary struct {
 	ID               string              `json:"id"`
@@ -159,6 +212,14 @@ type TaskSummary struct {
 	CancelCapability CancelCapability    `json:"cancel_capability"`
 	AllowedActions   []TaskAllowedAction `json:"allowed_actions"`
 	ProtectedMode    bool                `json:"protected_mode"`
+	RequestedCount   int                 `json:"requested_count"`
+	ExecutionMode    ExecutionMode       `json:"execution_mode"`
+	SucceededCount   int                 `json:"succeeded_count"`
+	FailedCount      int                 `json:"failed_count"`
+	CancelledCount   int                 `json:"cancelled_count"`
+	UncertainCount   int                 `json:"uncertain_count"`
+	AdoptedVersionID string              `json:"adopted_version_id"`
+	Candidates       []CandidateSummary  `json:"candidates"`
 	RemoteTaskID     string              `json:"remote_task_id"`
 	Progress         float64             `json:"progress"`
 	FinishReason     string              `json:"finish_reason"`
@@ -190,6 +251,8 @@ type ExecutionSnapshot struct {
 	Prompt           []asset.ArchivedPromptToken `json:"prompt,omitempty"`
 	Inputs           []FrozenInputDescriptor     `json:"inputs,omitempty"`
 	CancelCapability CancelCapability            `json:"cancel_capability"`
+	RequestedCount   int                         `json:"requested_count,omitempty"`
+	ExecutionMode    ExecutionMode               `json:"execution_mode,omitempty"`
 	UploadPurposes   []string                    `json:"upload_purposes,omitempty"`
 	AllowedAuthHosts []string                    `json:"allowed_auth_hosts,omitempty"`
 	LLMCapabilities  *FrozenLLMCapabilities      `json:"llm_capabilities,omitempty"`
@@ -235,64 +298,34 @@ type TaskRecord struct {
 	RemoteMeta    PersistedRemoteMeta
 	NextPollAt    int64
 	PollFailCount int
+	Candidates    []CandidateRecord
 }
 
 func (record TaskRecord) HasRemoteLocator() bool {
-	if strings.TrimSpace(record.RemoteTaskID) != "" {
-		return true
+	for _, candidate := range record.Candidates {
+		if candidate.HasRemoteLocator() {
+			return true
+		}
 	}
-	return record.RemoteMeta.DirectOutput != nil && strings.TrimSpace(record.RemoteMeta.DirectOutput.URL) != ""
+	return false
 }
 
 // ProjectAllowedActions 是全仓唯一的 AllowedActions 权威投影入口
 func ProjectAllowedActions(task TaskRecord, protectedMode bool, textStopEnabled bool) []TaskAllowedAction {
-	suspended := protectedMode || task.ErrorCode == CodeProviderMissing
-	switch task.Status {
-	case TaskStatusPending:
-		return []TaskAllowedAction{TaskActionWithdraw}
-	case TaskStatusSubmitting:
-		return []TaskAllowedAction{}
-	case TaskStatusQueued:
-		if suspended {
-			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
-		}
-		if task.CancelCapability == CancelCapabilityQueuedOnly || task.CancelCapability == CancelCapabilityActive {
-			return []TaskAllowedAction{TaskActionCancel, TaskActionRefresh, TaskActionAbandon}
-		}
-		return []TaskAllowedAction{TaskActionRefresh, TaskActionAbandon}
-	case TaskStatusRunning:
-		if task.NodeKind == NodeKindText {
+	if task.NodeKind == NodeKindText {
+		switch task.Status {
+		case TaskStatusPending:
+			return []TaskAllowedAction{TaskActionWithdraw}
+		case TaskStatusRunning:
 			if textStopEnabled {
 				return []TaskAllowedAction{TaskActionStop}
 			}
 			return []TaskAllowedAction{}
-		}
-		if suspended {
-			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
-		}
-		if task.CancelCapability == CancelCapabilityActive {
-			return []TaskAllowedAction{TaskActionCancel, TaskActionRefresh, TaskActionAbandon}
-		}
-		return []TaskAllowedAction{TaskActionRefresh, TaskActionAbandon}
-	case TaskStatusArchiving:
-		if !task.HasRemoteLocator() {
+		default:
 			return []TaskAllowedAction{}
 		}
-		if suspended {
-			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
-		}
-		return []TaskAllowedAction{TaskActionAbandon}
-	case TaskStatusUncertain:
-		if suspended {
-			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
-		}
-		if task.HasRemoteLocator() {
-			return []TaskAllowedAction{TaskActionRefresh, TaskActionAbandon}
-		}
-		return []TaskAllowedAction{TaskActionAbandon}
-	default:
-		return []TaskAllowedAction{}
 	}
+	return projectCandidateAllowedActions(task, protectedMode)
 }
 
 type EngineTestHooks struct {
@@ -403,15 +436,16 @@ type FrozenInput struct {
 }
 
 type TaskSubmission struct {
-	ProjectID  string
-	NodeID     string
-	NodeKind   string
-	ProviderID string
-	ModelID    string
-	InputMode  string
-	Prompt     []asset.ArchivedPromptToken
-	Params     map[string]string
-	Inputs     []FrozenInput
+	ProjectID      string
+	NodeID         string
+	NodeKind       string
+	ProviderID     string
+	ModelID        string
+	InputMode      string
+	Prompt         []asset.ArchivedPromptToken
+	Params         map[string]string
+	Inputs         []FrozenInput
+	CandidateCount int
 }
 
 type MediaOutcome struct {
@@ -422,6 +456,7 @@ type MediaOutcome struct {
 	OutputAssetID   string
 	OutputProjectID string
 	OutputKind      string
+	AdoptAsCurrent  bool
 }
 
 type MediaOutcomePlan struct {

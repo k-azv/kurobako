@@ -4,11 +4,39 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/k-azv/kurobako/internal/generation"
 )
+
+const maxNativeImageBatch = 9
+
+func requestedBatchCount(count int) int {
+	if count < 1 {
+		return 1
+	}
+	return count
+}
+
+func asTaskError(err error) *generation.TaskError {
+	var taskErr *generation.TaskError
+	if errors.As(err, &taskErr) && taskErr != nil {
+		return taskErr
+	}
+	return &generation.TaskError{Code: "request_failed", Retryable: false}
+}
+
+func appendShortfallItems(items []generation.DirectOutputItem, target int) []generation.DirectOutputItem {
+	for i := len(items); i < target; i++ {
+		items = append(items, generation.DirectOutputItem{
+			Index: i,
+			Error: &generation.TaskError{Code: generation.CodeBatchOutputShortfall, Retryable: false},
+		})
+	}
+	return items
+}
 
 type imageProtocol struct{}
 
@@ -16,6 +44,7 @@ func (*imageProtocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
 		Namespace: namespaceID, NamespaceName: namespaceName, ProtocolID: protocolImage,
 		DisplayName: "MiniMax Image", EndpointPath: "/v1/images/generations", NodeKind: generation.NodeKindImage,
+		MaxNativeBatch:     maxNativeImageBatch,
 		CommonCapabilities: imageCommonCapabilities(),
 	}
 }
@@ -76,9 +105,10 @@ func (*imageProtocol) Submit(ctx context.Context, conn generation.Connection, re
 	if err != nil {
 		return generation.SubmitOutcome{}, err
 	}
+	count := requestedBatchCount(req.Count)
 	payload := imageH3Request{
 		Model: req.ModelID, Prompt: prompt, Area: strings.TrimSpace(resolution),
-		AspectRatio: strings.TrimSpace(aspectRatio), N: 1, ResponseFormat: "url",
+		AspectRatio: strings.TrimSpace(aspectRatio), N: count, ResponseFormat: "url",
 	}
 	endpoint := base + "/images/generations"
 	if req.InputMode == "reference" {
@@ -117,33 +147,52 @@ func (*imageProtocol) Submit(ctx context.Context, conn generation.Connection, re
 		return generation.SubmitOutcome{}, err
 	}
 	if len(parsed.Data) == 0 {
-		return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false}
+		return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false, Disposition: generation.FailureRejected}
 	}
-	item := parsed.Data[0]
-	rawItemErr := bytes.TrimSpace(item.Error)
-	if len(rawItemErr) > 0 && !bytes.Equal(rawItemErr, []byte("null")) {
-		wrapped, _ := json.Marshal(struct {
-			Error json.RawMessage `json:"error"`
-		}{Error: rawItemErr})
-		if err := checkErrorPayload(stageSubmit, http.StatusBadRequest, nil, wrapped, conn.APIKey, requestOptions{}); err != nil {
-			return generation.SubmitOutcome{}, err
+	parseItem := func(item struct {
+		URL     string          `json:"url"`
+		B64JSON string          `json:"b64_json"`
+		Error   json.RawMessage `json:"error"`
+	}) (*generation.DirectOutput, error) {
+		rawItemErr := bytes.TrimSpace(item.Error)
+		if len(rawItemErr) > 0 && !bytes.Equal(rawItemErr, []byte("null")) {
+			wrapped, _ := json.Marshal(struct {
+				Error json.RawMessage `json:"error"`
+			}{Error: rawItemErr})
+			if err := checkErrorPayload(stageSubmit, http.StatusBadRequest, nil, wrapped, conn.APIKey, requestOptions{}); err != nil {
+				return nil, err
+			}
 		}
-	}
-	if strings.TrimSpace(item.B64JSON) != "" {
-		decoded, err := decodeBase64Media(item.B64JSON)
-		if err != nil {
-			return generation.SubmitOutcome{}, err
+		if strings.TrimSpace(item.B64JSON) != "" {
+			decoded, err := decodeBase64Media(item.B64JSON)
+			if err != nil {
+				return nil, err
+			}
+			return newDirectOutputBody(decoded, "image.png", "image/png"), nil
 		}
-		return generation.SubmitOutcome{Direct: newDirectOutputBody(decoded, "image.png", "image/png")}, nil
+		if strings.TrimSpace(item.URL) != "" {
+			return newDirectOutputURL(item.URL, "image.png", "image/png")
+		}
+		return nil, &generation.TaskError{Code: "empty_image_output", Retryable: false, Disposition: generation.FailureRejected}
 	}
-	if strings.TrimSpace(item.URL) != "" {
-		direct, err := newDirectOutputURL(item.URL, "image.png", "image/png")
+	if count == 1 && len(parsed.Data) == 1 {
+		direct, err := parseItem(parsed.Data[0])
 		if err != nil {
 			return generation.SubmitOutcome{}, err
 		}
 		return generation.SubmitOutcome{Direct: direct}, nil
 	}
-	return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false}
+	limit := min(len(parsed.Data), count)
+	items := make([]generation.DirectOutputItem, 0, count)
+	for i := range limit {
+		direct, err := parseItem(parsed.Data[i])
+		if err != nil {
+			items = append(items, generation.DirectOutputItem{Index: i, Error: asTaskError(err)})
+			continue
+		}
+		items = append(items, generation.DirectOutputItem{Index: i, Direct: direct})
+	}
+	return generation.SubmitOutcome{DirectItems: appendShortfallItems(items, count)}, nil
 }
 
 type imageV1Protocol struct{}
@@ -152,6 +201,7 @@ func (*imageV1Protocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
 		Namespace: namespaceID, NamespaceName: namespaceName, ProtocolID: protocolImageV1,
 		DisplayName: "MiniMax Image V1", EndpointPath: "/v1/image_generation", NodeKind: generation.NodeKindImage,
+		MaxNativeBatch:     maxNativeImageBatch,
 		CommonCapabilities: imageV1CommonCapabilities(),
 	}
 }
@@ -191,9 +241,10 @@ func (*imageV1Protocol) Submit(ctx context.Context, conn generation.Connection, 
 	if err != nil {
 		return generation.SubmitOutcome{}, err
 	}
+	count := requestedBatchCount(req.Count)
 	payload := imageV1Request{
 		Model: req.ModelID, Prompt: prompt, AspectRatio: strings.TrimSpace(aspectRatio),
-		PromptOptimizer: promptOptimizer, N: 1, ResponseFormat: "url",
+		PromptOptimizer: promptOptimizer, N: count, ResponseFormat: "url",
 	}
 	referenceCount := 0
 	for _, input := range req.Inputs {
@@ -221,21 +272,63 @@ func (*imageV1Protocol) Submit(ctx context.Context, conn generation.Connection, 
 		return generation.SubmitOutcome{}, err
 	}
 	if parsed.Data == nil {
-		return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false}
+		return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false, Disposition: generation.FailureRejected}
 	}
-	if len(parsed.Data.ImageBase64) > 0 && strings.TrimSpace(parsed.Data.ImageBase64[0]) != "" {
-		decoded, err := decodeBase64Media(parsed.Data.ImageBase64[0])
-		if err != nil {
-			return generation.SubmitOutcome{}, err
+	if len(parsed.Data.ImageBase64) > 0 {
+		list := parsed.Data.ImageBase64
+		if count == 1 && len(list) == 1 {
+			if strings.TrimSpace(list[0]) == "" {
+				return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false, Disposition: generation.FailureRejected}
+			}
+			decoded, err := decodeBase64Media(list[0])
+			if err != nil {
+				return generation.SubmitOutcome{}, err
+			}
+			return generation.SubmitOutcome{Direct: newDirectOutputBody(decoded, "image.png", "image/png")}, nil
 		}
-		return generation.SubmitOutcome{Direct: newDirectOutputBody(decoded, "image.png", "image/png")}, nil
-	}
-	if len(parsed.Data.ImageURLs) > 0 && strings.TrimSpace(parsed.Data.ImageURLs[0]) != "" {
-		direct, err := newDirectOutputURL(parsed.Data.ImageURLs[0], "image.png", "image/png")
-		if err != nil {
-			return generation.SubmitOutcome{}, err
+		limit := min(len(list), count)
+		items := make([]generation.DirectOutputItem, 0, count)
+		for i := range limit {
+			if strings.TrimSpace(list[i]) == "" {
+				items = append(items, generation.DirectOutputItem{Index: i, Error: &generation.TaskError{Code: "empty_image_output", Retryable: false, Disposition: generation.FailureRejected}})
+				continue
+			}
+			decoded, err := decodeBase64Media(list[i])
+			if err != nil {
+				items = append(items, generation.DirectOutputItem{Index: i, Error: asTaskError(err)})
+				continue
+			}
+			items = append(items, generation.DirectOutputItem{Index: i, Direct: newDirectOutputBody(decoded, "image.png", "image/png")})
 		}
-		return generation.SubmitOutcome{Direct: direct}, nil
+		return generation.SubmitOutcome{DirectItems: appendShortfallItems(items, count)}, nil
 	}
-	return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false}
+	if len(parsed.Data.ImageURLs) > 0 {
+		list := parsed.Data.ImageURLs
+		if count == 1 && len(list) == 1 {
+			if strings.TrimSpace(list[0]) == "" {
+				return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false, Disposition: generation.FailureRejected}
+			}
+			direct, err := newDirectOutputURL(list[0], "image.png", "image/png")
+			if err != nil {
+				return generation.SubmitOutcome{}, err
+			}
+			return generation.SubmitOutcome{Direct: direct}, nil
+		}
+		limit := min(len(list), count)
+		items := make([]generation.DirectOutputItem, 0, count)
+		for i := range limit {
+			if strings.TrimSpace(list[i]) == "" {
+				items = append(items, generation.DirectOutputItem{Index: i, Error: &generation.TaskError{Code: "empty_image_output", Retryable: false, Disposition: generation.FailureRejected}})
+				continue
+			}
+			direct, err := newDirectOutputURL(list[i], "image.png", "image/png")
+			if err != nil {
+				items = append(items, generation.DirectOutputItem{Index: i, Error: asTaskError(err)})
+				continue
+			}
+			items = append(items, generation.DirectOutputItem{Index: i, Direct: direct})
+		}
+		return generation.SubmitOutcome{DirectItems: appendShortfallItems(items, count)}, nil
+	}
+	return generation.SubmitOutcome{}, &generation.TaskError{Code: "empty_image_output", Retryable: false, Disposition: generation.FailureRejected}
 }

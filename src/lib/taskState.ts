@@ -1,6 +1,6 @@
 import type { CancelOutcome, TaskAllowedAction, TaskStatus, TaskSummary } from "@/api/client";
 import { formatPercent } from "@/lib/formatters";
-import { activeMessages, useLocale } from "@/lib/i18n";
+import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 
 const NON_TERMINAL_TASK_STATUSES = [
   "pending",
@@ -21,6 +21,7 @@ const ACTIVE_TASK_STATUSES = [
 
 const TERMINAL_TASK_STATUSES = [
   "succeeded",
+  "partial_succeeded",
   "failed",
   "cancelled",
   "abandoned",
@@ -179,6 +180,7 @@ export function useTaskErrorMessage(
 }
 
 export interface ProjectTaskView {
+  tasksByID: ReadonlyMap<string, TaskSummary>;
   latestTaskByNode: Map<string, TaskSummary>;
   activeTaskByNode: Map<string, TaskSummary>;
   lockedNodeIDs: Set<string>;
@@ -198,7 +200,7 @@ export interface ConfigurationTaskActionFeedback {
 }
 
 export interface NodeTaskOverlayState {
-  tone: "active" | "uncertain" | "failed";
+  tone: "active" | "uncertain" | "partial" | "failed";
   badgeLabel: string;
   showProgress: boolean;
   progress: number | undefined;
@@ -216,6 +218,32 @@ export function isTerminalTaskStatus(status: TaskStatus): status is TerminalTask
   return (TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status);
 }
 
+function isBatchTask(task: Pick<TaskSummary, "requested_count">): boolean {
+  return task.requested_count > 1;
+}
+
+function batchCompletedCount(
+  task: Pick<
+    TaskSummary,
+    "requested_count" | "succeeded_count" | "failed_count" | "cancelled_count"
+  >,
+): number {
+  const finished = task.succeeded_count + task.failed_count + task.cancelled_count;
+  return Math.min(task.requested_count, Math.max(0, finished));
+}
+
+export function taskBatchFailureSummary(
+  task: Pick<TaskSummary, "failed_count" | "cancelled_count" | "uncertain_count">,
+): string {
+  const messages = activeMessages();
+  const parts: string[] = [];
+  if (task.failed_count > 0) parts.push(messages.tasksBatchFailedCount(task.failed_count));
+  if (task.cancelled_count > 0) parts.push(messages.tasksBatchCancelledCount(task.cancelled_count));
+  if (task.uncertain_count > 0) parts.push(messages.tasksBatchUncertainCount(task.uncertain_count));
+  if (parts.length === 0) return "";
+  return parts.join(activeLocale().startsWith("zh") ? "，" : ", ");
+}
+
 export function taskProgressPercent(task: Pick<TaskSummary, "progress">): number | undefined {
   if (!Number.isFinite(task.progress) || task.progress <= 0) {
     return undefined;
@@ -224,27 +252,47 @@ export function taskProgressPercent(task: Pick<TaskSummary, "progress">): number
   return Math.min(100, percent);
 }
 
-export function taskStatusLabel(task: Pick<TaskSummary, "status" | "progress">): string {
+type TaskLabelInput = Pick<
+  TaskSummary,
+  "status" | "progress" | "requested_count" | "succeeded_count" | "failed_count" | "cancelled_count"
+>;
+
+export function taskStatusLabel(task: TaskLabelInput): string {
   const messages = activeMessages();
+  const batch = isBatchTask(task);
+  const completed = batchCompletedCount(task);
+  const withCount = (label: string) =>
+    batch ? messages.tasksStatusWithCount(label, completed, task.requested_count) : label;
   switch (task.status) {
     case "pending":
-      return messages.tasksStatusPending();
+      return withCount(messages.tasksStatusPending());
     case "submitting":
-      return messages.tasksStatusSubmitting();
+      return withCount(messages.tasksStatusSubmitting());
     case "queued":
-      return messages.tasksStatusRemoteQueued();
+      return withCount(messages.tasksStatusRemoteQueued());
     case "running": {
+      if (batch) {
+        return messages.tasksStatusWithCount(
+          messages.tasksStatusRunning(),
+          completed,
+          task.requested_count,
+        );
+      }
       const percent = taskProgressPercent(task);
       return percent !== undefined && percent >= 1 && percent < 100
         ? messages.tasksStatusRunningProgress(percent)
         : messages.tasksStatusRunning();
     }
     case "archiving":
-      return messages.tasksStatusArchiving();
+      return withCount(messages.tasksStatusArchiving());
     case "uncertain":
-      return messages.tasksStatusUncertain();
+      return withCount(messages.tasksStatusUncertain());
     case "succeeded":
       return messages.tasksStatusSucceeded();
+    case "partial_succeeded":
+      return batch
+        ? messages.tasksStatusPartialSucceededCount(task.succeeded_count, task.requested_count)
+        : messages.tasksStatusPartialSucceeded();
     case "failed":
       return messages.tasksStatusFailed();
     case "cancelled":
@@ -254,27 +302,35 @@ export function taskStatusLabel(task: Pick<TaskSummary, "status" | "progress">):
   }
 }
 
-function taskNodeBadgeLabel(task: Pick<TaskSummary, "status" | "progress">): string {
+function taskNodeBadgeLabel(task: TaskLabelInput): string {
   const messages = activeMessages();
+  const batch = isBatchTask(task);
+  const completed = batchCompletedCount(task);
+  const withCount = (label: string, count = completed) =>
+    batch ? messages.tasksNodeBadgeWithCount(label, count, task.requested_count) : label;
   switch (task.status) {
     case "pending":
     case "queued":
-      return messages.tasksNodeBadgeQueued();
+      return withCount(messages.tasksNodeBadgeQueued());
     case "submitting":
-      return messages.tasksStatusSubmitting();
+      return withCount(messages.tasksStatusSubmitting());
     case "running": {
+      if (batch) {
+        return `${completed}/${task.requested_count}`;
+      }
       const percent = taskProgressPercent(task);
       return percent !== undefined && percent > 0
         ? formatPercent(percent / 100)
         : messages.tasksStatusRunning();
     }
     case "archiving":
-      return messages.tasksStatusArchiving();
+      return withCount(messages.tasksStatusArchiving());
     case "uncertain":
-      return messages.tasksStatusUncertain();
+      return withCount(messages.tasksStatusUncertain());
     case "failed":
-      return messages.tasksStatusFailed();
+      return withCount(messages.tasksStatusFailed(), task.succeeded_count);
     case "succeeded":
+    case "partial_succeeded":
     case "cancelled":
     case "abandoned":
       return taskStatusLabel(task);
@@ -310,6 +366,13 @@ export function taskNodeOverlayState(
       return {
         tone: "failed",
         badgeLabel: taskNodeBadgeLabel(task),
+        showProgress: false,
+        progress: undefined,
+      };
+    case "partial_succeeded":
+      return {
+        tone: "partial",
+        badgeLabel: taskStatusLabel(task),
         showProgress: false,
         progress: undefined,
       };
@@ -500,10 +563,12 @@ export function deriveProjectTaskView(
   dismissedTaskIDs: ReadonlySet<string>,
 ): ProjectTaskView {
   const orderedTasks = [...tasks].sort(compareTasks);
+  const tasksByID = new Map<string, TaskSummary>();
   const latestTaskByNode = new Map<string, TaskSummary>();
   const activeTaskByNode = new Map<string, TaskSummary>();
 
   for (const task of orderedTasks) {
+    tasksByID.set(task.id, task);
     if (!latestTaskByNode.has(task.node_id)) {
       latestTaskByNode.set(task.node_id, task);
     }
@@ -535,7 +600,10 @@ export function deriveProjectTaskView(
   );
   const completedTasks = orderedTasks.filter(
     (task) =>
-      (task.status === "succeeded" || task.status === "cancelled" || task.status === "abandoned") &&
+      (task.status === "succeeded" ||
+        task.status === "partial_succeeded" ||
+        task.status === "cancelled" ||
+        task.status === "abandoned") &&
       !dismissedTaskIDs.has(task.id),
   );
   const recentCompletedTasks = completedTasks.slice(0, 10);
@@ -549,12 +617,13 @@ export function deriveProjectTaskView(
       nodeDisplayTaskByNode.set(nodeID, activeTask);
       continue;
     }
-    if (task.status === "failed") {
+    if (task.status === "failed" || task.status === "partial_succeeded") {
       nodeDisplayTaskByNode.set(nodeID, task);
     }
   }
 
   return {
+    tasksByID,
     latestTaskByNode,
     activeTaskByNode,
     lockedNodeIDs,

@@ -49,6 +49,15 @@ func TestStartupSchemaCheckUsesAssemblyMigrations(t *testing.T) {
 				"accepted", "queued_only", "remote-1", `{"handle_meta":{"region":"cn"}}`,
 				1234, 2, 0.4, "length", "", "{}", 100, 100, 0,
 			},
+		}, sqlite.Statement{
+			SQL: `INSERT INTO generation_task_candidates(
+				id,task_id,candidate_index,status,submit_evidence,remote_task_id,remote_meta_json,
+				next_poll_at,poll_fail_count,progress,error_code,error_params,created_at,updated_at,finished_at
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			Args: []any{
+				"restored-task-c0", "restored-task", 0, "queued", "accepted", "remote-1",
+				`{"handle_meta":{"region":"cn"}}`, 1234, 2, 0.4, "", "{}", 100, 100, 0,
+			},
 		})
 		mustOK(t, s.Close())
 		providers := []byte(`{"schema_version":1,"providers":[{"id":"provider-1","name":"恢复账号","preset_id":"minimax","site_id":"cn","api_key":"seed-key-value","models":[{"model_id":"MiniMax-H3","node_kind":"video","source":"builtin","enabled":true}],"created_at":1,"updated_at":1}]}`)

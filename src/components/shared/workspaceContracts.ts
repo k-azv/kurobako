@@ -268,6 +268,8 @@ export interface CanvasOverlaySlotProps {
   exportViewerMedia: (value: ViewerMedia) => void;
   exportState: MediaExportSnapshot;
   versionSwitchFlow: ViewerVersionSwitchFlow;
+  viewerTasksByID?: ReadonlyMap<string, TaskSummary>;
+  viewerLatestTask?: TaskSummary;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   branchVersionToNode: (
     sourceNodeID: string,

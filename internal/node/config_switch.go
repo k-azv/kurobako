@@ -25,12 +25,13 @@ func applyCleanModelSwitch(
 	params := generation.DefaultParamValues(target.Capabilities, mode.ID)
 	params = autoSnapParamsForMode(target.Capabilities, mode, params, nil, true)
 	return storedNodeConfig{
-		ProviderID: target.ProviderID,
-		ModelID:    target.ModelID,
-		InputMode:  mode.ID,
-		Prompt:     generation.ClonePromptTokens(current.Prompt),
-		Params:     params,
-		References: pruneReferencesForMode(current.References, kinds, mode),
+		ProviderID:     target.ProviderID,
+		ModelID:        target.ModelID,
+		InputMode:      mode.ID,
+		CandidateCount: normalizeCandidateCountValue(current.CandidateCount),
+		Prompt:         generation.ClonePromptTokens(current.Prompt),
+		Params:         params,
+		References:     pruneReferencesForMode(current.References, kinds, mode),
 	}, nil
 }
 

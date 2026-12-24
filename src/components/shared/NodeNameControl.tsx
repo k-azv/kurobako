@@ -51,6 +51,7 @@ export interface NodeNameControlProps {
   name: string;
   highlightRanges?: readonly NodeNameHighlightRange[];
   highlightActive?: boolean;
+  inline?: boolean;
 }
 
 export function renderHighlightedName(
@@ -86,6 +87,7 @@ export function NodeNameControl({
   name,
   highlightRanges,
   highlightActive = false,
+  inline = false,
 }: NodeNameControlProps): ReactElement {
   const { messages } = useLocale();
   const context = useContext(NodeNameContext);
@@ -99,7 +101,10 @@ export function NodeNameControl({
   return (
     <span
       className={cn(
-        "node-name-control absolute bottom-[calc(100%+6px)] left-[2px] z-[7] min-w-0 max-w-[calc(100%-4px)]",
+        "node-name-control min-w-0",
+        inline
+          ? "pointer-events-auto relative flex-1"
+          : "absolute bottom-[calc(100%+6px)] left-[2px] z-[7] max-w-[calc(100%-4px)]",
         isEditing && "is-editing",
       )}
       data-surface="floating"

@@ -17,12 +17,6 @@ import (
 // 文本 running 任务投影 stop 动作，由 StopTextTask 与 ResolveStoppedTextTask 承接裁决
 const textStopActionEnabled = true
 
-const taskColumns = `id,project_id,node_id,node_kind,status,provider_id,
-	model_id,input_mode,prompt,params_json,execution_snapshot_json,
-	submit_evidence,cancel_capability,remote_task_id,remote_meta_json,
-	next_poll_at,poll_fail_count,progress,finish_reason,error_code,
-	error_params,COALESCE(output_asset_id,''),created_at,updated_at,finished_at`
-
 func (service *Service) presentTaskSummary(record TaskRecord) TaskSummary {
 	summary := record.TaskSummary
 	summary.ProtectedMode = service.isReadOnlyProtected()
@@ -30,6 +24,22 @@ func (service *Service) presentTaskSummary(record TaskRecord) TaskSummary {
 	if summary.ErrorParams == nil {
 		summary.ErrorParams = map[string]string{}
 	}
+	if summary.RequestedCount <= 0 {
+		summary.RequestedCount = 1
+	}
+	if summary.ExecutionMode == "" {
+		summary.ExecutionMode = ExecutionModeSingle
+	}
+	candidates := make([]CandidateSummary, len(record.Candidates))
+	for i, c := range record.Candidates {
+		cs := c.CandidateSummary
+		cs.ErrorParams = cloneParamsOrEmpty(cs.ErrorParams)
+		if cs.ErrorParams == nil {
+			cs.ErrorParams = map[string]string{}
+		}
+		candidates[i] = cs
+	}
+	summary.Candidates = candidates
 	return summary
 }
 
@@ -48,6 +58,10 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		submission.ProviderID == "" || submission.ModelID == "" || submission.InputMode == "" {
 		return TaskSummary{}, nil, fmt.Errorf("%w: incomplete task submission", ErrTaskStateConflict)
 	}
+	requestedCount, err := normalizeSubmissionCandidateCount(submission.NodeKind, submission.CandidateCount)
+	if err != nil {
+		return TaskSummary{}, nil, err
+	}
 	engine := service.tasks
 	engine.mu.Lock()
 	if !engine.started || engine.closed {
@@ -62,7 +76,7 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 
 	var summary TaskSummary
 	var commit func()
-	err := service.store.WithWrite(ctx, func(writeCtx context.Context) error {
+	err = service.store.WithWrite(ctx, func(writeCtx context.Context) error {
 		if service.isReadOnlyProtected() {
 			return ErrProviderStoreProtected
 		}
@@ -102,7 +116,8 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		if locked {
 			return fmt.Errorf("%w: %s", ErrNodeLocked, submission.NodeID)
 		}
-		snapshot, descriptors, err := service.buildExecutionSnapshot(writeCtx, submission, provider, resolved, assets)
+		executionMode := selectExecutionMode(submission.NodeKind, requestedCount, resolved)
+		snapshot, descriptors, err := service.buildExecutionSnapshot(writeCtx, submission, provider, resolved, assets, requestedCount, executionMode)
 		if err != nil {
 			return err
 		}
@@ -124,14 +139,17 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 			SQL: `INSERT INTO generation_tasks(
 				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
 				prompt,params_json,execution_snapshot_json,submit_evidence,cancel_capability,
-				remote_task_id,remote_meta_json,next_poll_at,poll_fail_count,progress,finish_reason,
+				requested_count,execution_mode,succeeded_count,failed_count,cancelled_count,
+				uncertain_count,adopted_version_id,remote_task_id,remote_meta_json,
+				next_poll_at,poll_fail_count,progress,finish_reason,
 				error_code,error_params,output_asset_id,created_at,updated_at,finished_at
-			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'','{}',0,0,0,'','','{}',NULL,?,?,0)`,
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, '{}',0,0,0,'','','{}',NULL,?,?,0)`,
 			Args: []any{
 				taskID, submission.ProjectID, submission.NodeID, submission.NodeKind,
 				string(TaskStatusPending), submission.ProviderID, submission.ModelID, submission.InputMode,
 				promptJSON, string(paramsJSON), string(snapshotJSON),
 				string(SubmitEvidenceNotSent), string(snapshot.CancelCapability),
+				requestedCount, string(executionMode), 0, 0, 0, 0, "", "",
 				now, now,
 			},
 		}}
@@ -146,30 +164,62 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 				},
 			})
 		}
+		candidateRecords := []CandidateRecord{}
+		if submission.NodeKind != NodeKindText {
+			candidateRecords = make([]CandidateRecord, requestedCount)
+			for idx := range requestedCount {
+				candID := rand.Text()
+				statements = append(statements, sqlite.Statement{
+					SQL: `INSERT INTO generation_task_candidates(
+						id,task_id,candidate_index,status,submit_evidence,remote_task_id,
+						remote_meta_json,next_poll_at,poll_fail_count,progress,error_code,
+						error_params,output_asset_id,created_at,updated_at,finished_at
+					) VALUES(?,?,?,'pending','not_sent','','{}',0,0,0,'','{}',NULL,?,?,0)`,
+					Args: []any{candID, taskID, idx, now, now},
+				})
+				candidateRecords[idx] = CandidateRecord{
+					CandidateSummary: CandidateSummary{
+						ID:             candID,
+						CandidateIndex: idx,
+						Status:         TaskStatusPending,
+						SubmitEvidence: SubmitEvidenceNotSent,
+						ErrorParams:    map[string]string{},
+						CreatedAt:      now,
+						UpdatedAt:      now,
+					},
+					TaskID: taskID,
+				}
+			}
+		}
 		if _, err := service.store.Transaction(writeCtx, statements); err != nil {
 			return err
 		}
-		record := TaskRecord{TaskSummary: TaskSummary{
-			ID:               taskID,
-			ProjectID:        submission.ProjectID,
-			NodeID:           submission.NodeID,
-			NodeKind:         submission.NodeKind,
-			ProviderID:       submission.ProviderID,
-			ModelID:          submission.ModelID,
-			Status:           TaskStatusPending,
-			SubmitEvidence:   SubmitEvidenceNotSent,
-			CancelCapability: snapshot.CancelCapability,
-			AllowedActions:   []TaskAllowedAction{TaskActionWithdraw},
-			RemoteTaskID:     "",
-			Progress:         0,
-			FinishReason:     "",
-			ErrorCode:        "",
-			ErrorParams:      map[string]string{},
-			OutputAssetID:    "",
-			CreatedAt:        now,
-			UpdatedAt:        now,
-			FinishedAt:       0,
-		}}
+		record := TaskRecord{
+			TaskSummary: TaskSummary{
+				ID:               taskID,
+				ProjectID:        submission.ProjectID,
+				NodeID:           submission.NodeID,
+				NodeKind:         submission.NodeKind,
+				ProviderID:       submission.ProviderID,
+				ModelID:          submission.ModelID,
+				Status:           TaskStatusPending,
+				SubmitEvidence:   SubmitEvidenceNotSent,
+				CancelCapability: snapshot.CancelCapability,
+				AllowedActions:   []TaskAllowedAction{TaskActionWithdraw},
+				RequestedCount:   requestedCount,
+				ExecutionMode:    executionMode,
+				RemoteTaskID:     "",
+				Progress:         0,
+				FinishReason:     "",
+				ErrorCode:        "",
+				ErrorParams:      map[string]string{},
+				OutputAssetID:    "",
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				FinishedAt:       0,
+			},
+			Candidates: candidateRecords,
+		}
 		summary = service.presentTaskSummary(record)
 		commit = func() {
 			service.publishTask(summary, "created", false)
@@ -198,6 +248,8 @@ func (service *Service) buildExecutionSnapshot(
 	provider Provider,
 	resolved resolvedProviderModel,
 	assets *asset.Service,
+	requestedCount int,
+	executionMode ExecutionMode,
 ) (ExecutionSnapshot, []FrozenInputDescriptor, error) {
 	slots := map[int]bool{}
 	assetIDs := make([]string, 0, len(submission.Inputs))
@@ -353,6 +405,8 @@ func (service *Service) buildExecutionSnapshot(
 		Prompt:           asset.CloneArchivedPromptTokens(submission.Prompt),
 		Inputs:           descriptors,
 		CancelCapability: cancelCapability,
+		RequestedCount:   requestedCount,
+		ExecutionMode:    executionMode,
 		UploadPurposes:   uploadPurposes,
 		AllowedAuthHosts: allowedAuthHosts,
 		LLMCapabilities:  llmCapabilities,
@@ -375,32 +429,26 @@ func (service *Service) ListProjectTasks(ctx context.Context, projectID string) 
 	if service == nil || service.store == nil {
 		return []TaskSummary{}, nil
 	}
-	rows, err := service.store.Query(ctx, "SELECT "+taskColumns+`
-		FROM generation_tasks WHERE project_id=?
-		ORDER BY created_at DESC,id DESC`, projectID)
+	records, err := service.queryTaskRecords(ctx, "t.project_id=?", "t.created_at DESC,t.id DESC,c.candidate_index ASC", projectID)
 	if err != nil {
 		return nil, err
 	}
-	tasks := make([]TaskSummary, 0, len(rows.Values))
-	for _, row := range rows.Values {
-		record, err := taskRecordFromRow(row)
-		if err != nil {
-			return nil, err
-		}
+	tasks := make([]TaskSummary, 0, len(records))
+	for _, record := range records {
 		tasks = append(tasks, service.presentTaskSummary(record))
 	}
 	return tasks, nil
 }
 
 func (service *Service) loadTaskRecord(ctx context.Context, taskID string) (TaskRecord, error) {
-	rows, err := service.store.Query(ctx, "SELECT "+taskColumns+" FROM generation_tasks WHERE id=?", taskID)
+	records, err := service.queryTaskRecords(ctx, "t.id=?", "c.candidate_index ASC", taskID)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	if len(rows.Values) == 0 {
+	if len(records) == 0 {
 		return TaskRecord{}, fmt.Errorf("%w: %s", ErrTaskNotFound, taskID)
 	}
-	return taskRecordFromRow(rows.Values[0])
+	return records[0], nil
 }
 
 func decodeTaskSnapshot(raw string) (ExecutionSnapshot, error) {
@@ -428,7 +476,7 @@ func decodeRemoteMeta(raw string) (PersistedRemoteMeta, error) {
 }
 
 func taskRecordFromRow(row []any) (TaskRecord, error) {
-	if len(row) != 25 {
+	if len(row) != 32 {
 		return TaskRecord{}, fmt.Errorf("generation: task row has %d columns", len(row))
 	}
 	text := func(index int) (string, error) {
@@ -520,11 +568,39 @@ func taskRecordFromRow(row []any) (TaskRecord, error) {
 		return TaskRecord{}, err
 	}
 	cancelCapability := CancelCapability(rawCancelCapability)
-	remoteTaskID, err := text(13)
+	requestedCount, err := integer(13)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	rawRemoteMeta, err := text(14)
+	executionMode, err := text(14)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	succeededCount, err := integer(15)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	failedCount, err := integer(16)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	cancelledCount, err := integer(17)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	uncertainCount, err := integer(18)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	adoptedVersionID, err := text(19)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	remoteTaskID, err := text(20)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	rawRemoteMeta, err := text(21)
 	if err != nil {
 		return TaskRecord{}, err
 	}
@@ -532,27 +608,27 @@ func taskRecordFromRow(row []any) (TaskRecord, error) {
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	nextPollAt, err := integer(15)
+	nextPollAt, err := integer(22)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	pollFailCount, err := integer(16)
+	pollFailCount, err := integer(23)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	progress, err := real(17)
+	progress, err := real(24)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	finishReason, err := text(18)
+	finishReason, err := text(25)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	errorCode, err := text(19)
+	errorCode, err := text(26)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	rawErrorParams, err := text(20)
+	rawErrorParams, err := text(27)
 	if err != nil {
 		return TaskRecord{}, err
 	}
@@ -560,19 +636,19 @@ func taskRecordFromRow(row []any) (TaskRecord, error) {
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	outputAssetID, err := text(21)
+	outputAssetID, err := text(28)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	createdAt, err := integer(22)
+	createdAt, err := integer(29)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	updatedAt, err := integer(23)
+	updatedAt, err := integer(30)
 	if err != nil {
 		return TaskRecord{}, err
 	}
-	finishedAt, err := integer(24)
+	finishedAt, err := integer(31)
 	if err != nil {
 		return TaskRecord{}, err
 	}
@@ -591,6 +667,14 @@ func taskRecordFromRow(row []any) (TaskRecord, error) {
 			SubmitEvidence:   evidence,
 			CancelCapability: cancelCapability,
 			AllowedActions:   []TaskAllowedAction{},
+			RequestedCount:   int(requestedCount),
+			ExecutionMode:    ExecutionMode(executionMode),
+			SucceededCount:   int(succeededCount),
+			FailedCount:      int(failedCount),
+			CancelledCount:   int(cancelledCount),
+			UncertainCount:   int(uncertainCount),
+			AdoptedVersionID: adoptedVersionID,
+			Candidates:       []CandidateSummary{},
 			RemoteTaskID:     remoteTaskID,
 			Progress:         progress,
 			FinishReason:     finishReason,
@@ -649,7 +733,13 @@ func normalizeTaskErrorParams(params map[string]string) map[string]string {
 }
 
 func (service *Service) publishTask(task TaskSummary, kind string, nodeChanged bool) {
-	if service == nil || service.changes == nil {
+	if service == nil {
+		return
+	}
+	if isTerminalStatus(task.Status) && service.tasks != nil {
+		service.tasks.deletePreUploadState(task.ID)
+	}
+	if service.changes == nil {
 		return
 	}
 	batch := []platform.Change{{Resource: platform.TaskResource, ID: task.ID, Kind: kind}}

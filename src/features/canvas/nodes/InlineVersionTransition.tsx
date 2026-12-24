@@ -340,19 +340,29 @@ interface UseInlineVersionTransitionParams {
   orderedVersions: NodeVersion[];
   stackVersions?: readonly NodeVersionPreview[];
   selectedVersionID: string;
+  freshBatchTaskID?: string | null;
   toggle: () => void;
 }
 
 export function useInlineVersionTransition(
   params: UseInlineVersionTransitionParams,
 ): InlineVersionTransitionHandle {
-  const { stripRef, nodeID, expanded, orderedVersions, stackVersions, selectedVersionID } = params;
+  const {
+    stripRef,
+    nodeID,
+    expanded,
+    orderedVersions,
+    stackVersions,
+    selectedVersionID,
+    freshBatchTaskID = null,
+  } = params;
   const reducedMotion = useReducedMotion() === true;
   const ctrlRef = useRef({
     seq: 0,
     nodeID,
     ready: expanded && orderedVersions.length > 0,
     count: orderedVersions.length,
+    freshBatchTaskID: expanded && orderedVersions.length > 0 ? freshBatchTaskID : null,
     hovered: false,
     lastGeometry: null as MeasuredStripGeometry | null,
   });
@@ -364,10 +374,12 @@ export function useInlineVersionTransition(
     const sameNode = ctrl.nodeID === nodeID;
     const prevReady = sameNode && ctrl.ready;
     const prevCount = sameNode ? ctrl.count : 0;
+    const prevFreshBatchTaskID = sameNode ? ctrl.freshBatchTaskID : null;
     const ready = expanded && orderedVersions.length > 0;
     ctrl.nodeID = nodeID;
     ctrl.ready = ready;
     ctrl.count = orderedVersions.length;
+    ctrl.freshBatchTaskID = ready ? freshBatchTaskID : null;
 
     if (!sameNode) {
       ctrl.lastGeometry = null;
@@ -376,12 +388,14 @@ export function useInlineVersionTransition(
     }
 
     const scrollEl = expanded ? stripRef.current : null;
+    const freshBatchActivated =
+      freshBatchTaskID !== null && freshBatchTaskID !== prevFreshBatchTaskID;
     if (
       scrollEl &&
       orderedVersions.length >= 4 &&
-      (!prevReady || orderedVersions.length > prevCount)
+      (!prevReady || orderedVersions.length > prevCount || freshBatchActivated)
     ) {
-      scrollEl.scrollLeft = scrollEl.scrollWidth;
+      scrollEl.scrollLeft = Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth);
     }
     if (ready) {
       const measured = measureStrip(scrollEl);
@@ -426,6 +440,7 @@ export function useInlineVersionTransition(
     }));
   }, [
     expanded,
+    freshBatchTaskID,
     nodeID,
     orderedVersions,
     reducedMotion,

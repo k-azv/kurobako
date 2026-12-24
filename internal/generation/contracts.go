@@ -27,6 +27,7 @@ type SubmitRequest struct {
 	Prompt    []asset.ArchivedPromptToken // 冻结结构化提示词 token
 	Params    *ParamReader                // 受控只读追踪参数读取器
 	Inputs    []MediaInput                // 已冻结（且按需预上传）的参考输入
+	Count     int                         // native_batch 时为 requested_count，其余为 1
 }
 
 type DirectOutput struct {
@@ -37,6 +38,12 @@ type DirectOutput struct {
 	AllowedAuthHosts []string // 仅同源或白名单厂商域名允许带凭据，第三方 CDN 留空
 }
 
+type DirectOutputItem struct {
+	Index  int
+	Direct *DirectOutput
+	Error  *TaskError
+}
+
 // RemoteHandle 纯持久化远端任务身份，不携带瞬态调度字段
 type RemoteHandle struct {
 	ID   string            `json:"id"`
@@ -44,10 +51,11 @@ type RemoteHandle struct {
 }
 
 type SubmitOutcome struct {
-	Direct        *DirectOutput // 同步直出
-	Remote        *RemoteHandle // 异步句柄
-	InitialStatus RemoteStatus  // 异步初始态（空值默认 RemoteStatusQueued）
-	NextPollAfter time.Duration // 瞬态首次轮询间隔（<=0 走引擎默认 2s→3s→5s 阶梯）
+	Direct        *DirectOutput      // 同步直出（单输出快捷返回）
+	DirectItems   []DirectOutputItem // 同步直出多条候选（含单条错误或不足数槽位）
+	Remote        *RemoteHandle      // 异步句柄
+	InitialStatus RemoteStatus       // 异步初始态（空值默认 RemoteStatusQueued）
+	NextPollAfter time.Duration      // 瞬态首次轮询间隔（<=0 走引擎默认 2s→3s→5s 阶梯）
 }
 
 type MediaProtocolSpec struct {
@@ -57,6 +65,7 @@ type MediaProtocolSpec struct {
 	DisplayName        string
 	EndpointPath       string
 	NodeKind           string // video | image | audio
+	MaxNativeBatch     int    // <=1 表示仅支持单输出
 	CommonCapabilities Capabilities
 	UploadSupport      []UploadRequirement
 	AllowedAuthHosts   []string

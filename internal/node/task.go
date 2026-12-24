@@ -78,15 +78,16 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		}
 		var commit func()
 		summary, commit, err = service.catalog.SubmitTask(ctx, generation.TaskSubmission{
-			ProjectID:  record.ProjectID,
-			NodeID:     record.ID,
-			NodeKind:   record.Type,
-			ProviderID: config.ProviderID,
-			ModelID:    config.ModelID,
-			InputMode:  config.InputMode,
-			Prompt:     prompt,
-			Params:     generation.EffectiveParamValues(evaluated.Resolved.Capabilities, config.InputMode, config.Params),
-			Inputs:     plan.frozen,
+			ProjectID:      record.ProjectID,
+			NodeID:         record.ID,
+			NodeKind:       record.Type,
+			ProviderID:     config.ProviderID,
+			ModelID:        config.ModelID,
+			InputMode:      config.InputMode,
+			Prompt:         prompt,
+			Params:         generation.EffectiveParamValues(evaluated.Resolved.Capabilities, config.InputMode, config.Params),
+			Inputs:         plan.frozen,
+			CandidateCount: normalizeCandidateCount(record.Type, config.CandidateCount),
 		})
 		if err != nil {
 			return err

@@ -64,10 +64,30 @@ function renderApplyButtonIcon(state: VersionApplyButtonState, size: number): Re
   return <SlidersHorizontal size={size} />;
 }
 
+function splitFreshBatchVersions(
+  versions: readonly NodeVersion[],
+  freshBatchTaskID: string | null,
+): { hasFreshGrouping: boolean; fresh: NodeVersion[]; older: NodeVersion[] } {
+  if (!freshBatchTaskID) {
+    return { hasFreshGrouping: false, fresh: [], older: [] };
+  }
+  const fresh: NodeVersion[] = [];
+  const older: NodeVersion[] = [];
+  for (const version of versions) {
+    if (version.task_id === freshBatchTaskID) fresh.push(version);
+    else older.push(version);
+  }
+  if (fresh.length === 0) {
+    return { hasFreshGrouping: false, fresh: [], older: [] };
+  }
+  return { hasFreshGrouping: true, fresh, older };
+}
+
 interface AudioVersionTrackProps {
   nodeID: string;
   version: NodeVersion;
   selected: boolean;
+  dimmed?: boolean;
   taskLocked: boolean;
   applyState: VersionApplyButtonState;
   applyDisabled: boolean;
@@ -289,6 +309,7 @@ interface AudioVersionTrackFrameProps extends Omit<AudioVersionTrackProps, "node
 function AudioVersionTrackFrame({
   version,
   selected,
+  dimmed = false,
   taskLocked,
   applyState,
   applyDisabled,
@@ -314,10 +335,11 @@ function AudioVersionTrackFrame({
     <div
       ref={surfaceRef}
       className={cn(
-        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] outline-none transition-[background-color,box-shadow,translate] duration-[150ms] ease-optical",
+        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] outline-none transition-[background-color,box-shadow,translate,opacity] duration-[150ms] ease-optical",
         selected
           ? "is-selected bg-well ring-1 ring-inset ring-border-emphasis"
           : "bg-glass-menu ring-1 ring-inset ring-rim-resting",
+        dimmed && "opacity-55 hover:opacity-100 focus:opacity-100 focus-within:opacity-100",
         interactive
           ? "cursor-pointer hover:-translate-y-px hover:bg-well hover:ring-border-strong [:root[data-focus-modality='keyboard']_&]:focus:-translate-y-px [:root[data-focus-modality='keyboard']_&]:focus:bg-well"
           : "cursor-default",
@@ -519,6 +541,7 @@ interface VersionThumbnailProps {
   kind: VersionKind;
   version: NodeVersion;
   selected: boolean;
+  dimmed?: boolean;
   taskLocked: boolean;
   applyState: VersionApplyButtonState;
   applyDisabled: boolean;
@@ -536,6 +559,7 @@ function VersionThumbnail({
   kind,
   version,
   selected,
+  dimmed = false,
   taskLocked,
   applyState,
   applyDisabled,
@@ -556,6 +580,8 @@ function VersionThumbnail({
       className={cn(
         "version-thumbnail group/thumb relative isolate block h-[29px] w-[44px] flex-none overflow-hidden rounded-xs bg-sunken",
         selected && "is-selected",
+        dimmed &&
+          "opacity-55 transition-opacity duration-[150ms] ease-optical hover:opacity-100 focus-within:opacity-100",
       )}
       data-version-id={version.id}
       onContextMenu={onOpenMenu}
@@ -655,6 +681,7 @@ interface VersionStackSharedProps {
   expanded: boolean;
   nodeID: string;
   selectedVersionID: string;
+  freshBatchTaskID?: string | null;
   taskLocked: boolean;
   loadError: string;
   applyingVersionID: string | null;
@@ -763,6 +790,7 @@ export function FloatingVersionStack({
   versionPreviews,
   kind,
   selectedVersionID,
+  freshBatchTaskID = null,
   taskLocked,
   loadError,
   applyingVersionID,
@@ -786,6 +814,10 @@ export function FloatingVersionStack({
   const { messages } = useLocale();
   const stackVersions: readonly NodeVersionPreview[] =
     versionPreviews !== undefined ? versionPreviews : orderedVersions;
+  const freshSplit = useMemo(
+    () => splitFreshBatchVersions(orderedVersions, freshBatchTaskID),
+    [freshBatchTaskID, orderedVersions],
+  );
   const transition = useInlineVersionTransition({
     stripRef: strip,
     nodeID,
@@ -794,9 +826,32 @@ export function FloatingVersionStack({
     orderedVersions,
     stackVersions,
     selectedVersionID,
+    freshBatchTaskID,
     toggle,
   });
   const hideRealStrip = transition.transitioning && expanded;
+  const renderThumbnail = (version: NodeVersion, dimmed = false) => (
+    <VersionThumbnail
+      key={version.id}
+      kind={kind}
+      version={version}
+      selected={version.id === selectedVersionID}
+      dimmed={dimmed}
+      taskLocked={taskLocked}
+      applyState={resolveApplyButtonState(version.id, applyingVersionID, appliedVersionID)}
+      applyDisabled={Boolean(applyingVersionID)}
+      onSwitch={() => requestSwitch(version)}
+      onPointerSwitch={() => requestPointerSwitch(version)}
+      onPreview={(trigger) => previewVersion(version, trigger)}
+      onApply={(trigger) => applyVersion(version, trigger)}
+      onStartDrag={
+        transition.transitioning ? undefined : (event) => startVersionDrag(version, event)
+      }
+      onDelete={() => deleteVersion(version)}
+      onOpenMenu={(event) => openVersionMenu(version, event)}
+      onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
+    />
+  );
   return (
     <div
       ref={root}
@@ -816,6 +871,7 @@ export function FloatingVersionStack({
             )}
             data-testid={`version-strip-${nodeID}`}
             data-transitioning={hideRealStrip ? "true" : undefined}
+            data-fresh-batch={freshSplit.hasFreshGrouping ? "true" : undefined}
             aria-label={messages.nodeCardVersionHistoryAriaLabel()}
           >
             <div
@@ -823,33 +879,27 @@ export function FloatingVersionStack({
               className="version-strip-scroll relative flex min-w-0 flex-1 items-center gap-[5px] overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
               onScroll={(event) => transition.onStripScroll(event.currentTarget)}
             >
-              {orderedVersions.map((version) => (
-                <VersionThumbnail
-                  key={version.id}
-                  kind={kind}
-                  version={version}
-                  selected={version.id === selectedVersionID}
-                  taskLocked={taskLocked}
-                  applyState={resolveApplyButtonState(
-                    version.id,
-                    applyingVersionID,
-                    appliedVersionID,
-                  )}
-                  applyDisabled={Boolean(applyingVersionID)}
-                  onSwitch={() => requestSwitch(version)}
-                  onPointerSwitch={() => requestPointerSwitch(version)}
-                  onPreview={(trigger) => previewVersion(version, trigger)}
-                  onApply={(trigger) => applyVersion(version, trigger)}
-                  onStartDrag={
-                    transition.transitioning
-                      ? undefined
-                      : (event) => startVersionDrag(version, event)
-                  }
-                  onDelete={() => deleteVersion(version)}
-                  onOpenMenu={(event) => openVersionMenu(version, event)}
-                  onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
-                />
-              ))}
+              {freshSplit.hasFreshGrouping ? (
+                <>
+                  {freshSplit.older.map((version) => renderThumbnail(version, true))}
+                  {freshSplit.older.length > 0 ? (
+                    <span
+                      className="version-fresh-divider h-[22px] w-px flex-none bg-border-emphasis"
+                      data-testid={`version-fresh-divider-${nodeID}`}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <div
+                    className="version-fresh-group flex flex-none items-center gap-[5px] rounded-sm bg-interactive-subtle p-[2px] ring-1 ring-inset ring-border-strong"
+                    data-testid={`version-fresh-group-${nodeID}`}
+                    data-fresh-batch-task-id={freshBatchTaskID ?? undefined}
+                  >
+                    {freshSplit.fresh.map((version) => renderThumbnail(version, false))}
+                  </div>
+                </>
+              ) : (
+                orderedVersions.map((version) => renderThumbnail(version, false))
+              )}
               {!orderedVersions.length ? (
                 <VersionListPlaceholder
                   nodeID={nodeID}
@@ -908,6 +958,7 @@ function AudioVersionDrawer({
   nodeID,
   latestFirst,
   selectedVersionID,
+  freshBatchTaskID = null,
   taskLocked,
   loadError,
   applyingVersionID,
@@ -931,6 +982,10 @@ function AudioVersionDrawer({
   const [showBottomFade, setShowBottomFade] = useState(false);
   const [auditionedIDs, setAuditionedIDs] = useState<Set<string>>(() => new Set());
   const [autoPlayVersionID, setAutoPlayVersionID] = useState<string | null>(null);
+  const freshSplit = useMemo(
+    () => splitFreshBatchVersions(latestFirst, freshBatchTaskID),
+    [freshBatchTaskID, latestFirst],
+  );
   const updateBottomFade = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
@@ -955,6 +1010,30 @@ function AudioVersionDrawer({
   }, []);
 
   const actionsExpanded = Boolean(applyingVersionID || appliedVersionID);
+  const renderTrack = (version: NodeVersion, dimmed = false) => (
+    <AudioVersionTrack
+      key={version.id}
+      nodeID={nodeID}
+      version={version}
+      selected={version.id === selectedVersionID}
+      dimmed={dimmed}
+      taskLocked={taskLocked}
+      applyState={resolveApplyButtonState(version.id, applyingVersionID, appliedVersionID)}
+      applyDisabled={Boolean(applyingVersionID)}
+      auditionActive={auditionedIDs.has(version.id)}
+      autoPlay={autoPlayVersionID === version.id}
+      onStartAudition={() => startAudition(version.id)}
+      onAutoPlayDone={() => clearAutoPlay(version.id)}
+      onSwitch={() => requestSwitch(version)}
+      onPointerSwitch={() => requestPointerSwitch(version)}
+      onPreview={(trigger) => previewVersion(version, trigger)}
+      onApply={(trigger) => applyVersion(version, trigger)}
+      onStartDrag={(event) => startVersionDrag(version, event)}
+      onDelete={() => deleteVersion(version)}
+      onOpenMenu={(event) => openVersionMenu(version, event)}
+      onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
+    />
+  );
 
   return (
     <div
@@ -963,6 +1042,7 @@ function AudioVersionDrawer({
       data-testid={`audio-version-drawer-${nodeID}`}
       data-node-id={nodeID}
       data-actions-expanded={actionsExpanded ? "true" : "false"}
+      data-fresh-batch={freshSplit.hasFreshGrouping ? "true" : undefined}
       aria-label={messages.nodeCardVersionHistoryAriaLabel()}
     >
       <div
@@ -973,29 +1053,27 @@ function AudioVersionDrawer({
           showBottomFade && "has-bottom-fade",
         )}
       >
-        {latestFirst.map((version) => (
-          <AudioVersionTrack
-            key={version.id}
-            nodeID={nodeID}
-            version={version}
-            selected={version.id === selectedVersionID}
-            taskLocked={taskLocked}
-            applyState={resolveApplyButtonState(version.id, applyingVersionID, appliedVersionID)}
-            applyDisabled={Boolean(applyingVersionID)}
-            auditionActive={auditionedIDs.has(version.id)}
-            autoPlay={autoPlayVersionID === version.id}
-            onStartAudition={() => startAudition(version.id)}
-            onAutoPlayDone={() => clearAutoPlay(version.id)}
-            onSwitch={() => requestSwitch(version)}
-            onPointerSwitch={() => requestPointerSwitch(version)}
-            onPreview={(trigger) => previewVersion(version, trigger)}
-            onApply={(trigger) => applyVersion(version, trigger)}
-            onStartDrag={(event) => startVersionDrag(version, event)}
-            onDelete={() => deleteVersion(version)}
-            onOpenMenu={(event) => openVersionMenu(version, event)}
-            onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
-          />
-        ))}
+        {freshSplit.hasFreshGrouping ? (
+          <>
+            <div
+              className="version-fresh-group flex flex-col gap-1.5 rounded-lg bg-interactive-subtle p-1 ring-1 ring-inset ring-border-strong"
+              data-testid={`version-fresh-group-${nodeID}`}
+              data-fresh-batch-task-id={freshBatchTaskID ?? undefined}
+            >
+              {freshSplit.fresh.map((version) => renderTrack(version, false))}
+            </div>
+            {freshSplit.older.length > 0 ? (
+              <div
+                className="version-fresh-divider my-0.5 h-px w-full flex-none bg-border-strong"
+                data-testid={`version-fresh-divider-${nodeID}`}
+                aria-hidden="true"
+              />
+            ) : null}
+            {freshSplit.older.map((version) => renderTrack(version, true))}
+          </>
+        ) : (
+          latestFirst.map((version) => renderTrack(version, false))
+        )}
         {!latestFirst.length ? (
           <VersionListPlaceholder
             nodeID={nodeID}

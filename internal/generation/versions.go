@@ -12,13 +12,14 @@ import (
 var ErrVersionNotFound = platform.NewAppError("version_not_found", nil)
 
 type VersionRow struct {
-	ID            string
-	ProjectID     string
-	NodeID        string
-	TaskID        string
-	VersionNumber int
-	OutputAssetID string
-	CreatedAt     int64
+	ID             string
+	ProjectID      string
+	NodeID         string
+	TaskID         string
+	CandidateIndex int
+	VersionNumber  int
+	OutputAssetID  string
+	CreatedAt      int64
 }
 
 func ListNodeVersionRows(ctx context.Context, store *platform.Store, nodeID string) ([]VersionRow, error) {
@@ -26,7 +27,7 @@ func ListNodeVersionRows(ctx context.Context, store *platform.Store, nodeID stri
 		return nil, fmt.Errorf("generation: store is unavailable")
 	}
 	rows, err := store.Query(ctx, `SELECT
-		id,project_id,node_id,COALESCE(task_id,''),version_number,output_asset_id,created_at
+		id,project_id,node_id,COALESCE(task_id,''),candidate_index,version_number,output_asset_id,created_at
 		FROM generation_versions WHERE node_id=?
 		ORDER BY version_number ASC,created_at ASC`, nodeID)
 	if err != nil {
@@ -60,10 +61,10 @@ func ListProjectRecentVersionRows(ctx context.Context, store *platform.Store, pr
 		}
 		args = append(args, limit)
 		rows, err := store.Query(ctx, `SELECT
-			id,project_id,node_id,task_id,version_number,output_asset_id,created_at
+			id,project_id,node_id,task_id,candidate_index,version_number,output_asset_id,created_at
 			FROM (
 				SELECT
-					id,project_id,node_id,COALESCE(task_id,'') AS task_id,version_number,output_asset_id,created_at,
+					id,project_id,node_id,COALESCE(task_id,'') AS task_id,candidate_index,version_number,output_asset_id,created_at,
 					ROW_NUMBER() OVER (PARTITION BY node_id ORDER BY version_number DESC,created_at DESC) AS rn
 				FROM generation_versions
 				WHERE project_id=? AND node_id IN (`+platform.SQLPlaceholders(len(batch))+`)
@@ -96,7 +97,7 @@ func ListNodeRecentVersionRows(ctx context.Context, store *platform.Store, nodeI
 		return []VersionRow{}, nil
 	}
 	rows, err := store.Query(ctx, `SELECT
-		id,project_id,node_id,COALESCE(task_id,''),version_number,output_asset_id,created_at
+		id,project_id,node_id,COALESCE(task_id,''),candidate_index,version_number,output_asset_id,created_at
 		FROM generation_versions
 		WHERE node_id=?
 		ORDER BY version_number DESC,created_at DESC
@@ -121,7 +122,7 @@ func GetNodeVersionRow(ctx context.Context, store *platform.Store, nodeID, versi
 		return VersionRow{}, fmt.Errorf("generation: store is unavailable")
 	}
 	rows, err := store.Query(ctx, `SELECT
-		id,project_id,node_id,COALESCE(task_id,''),version_number,output_asset_id,created_at
+		id,project_id,node_id,COALESCE(task_id,''),candidate_index,version_number,output_asset_id,created_at
 		FROM generation_versions WHERE id=? AND node_id=?`, versionID, nodeID)
 	if err != nil {
 		return VersionRow{}, err
@@ -182,7 +183,7 @@ func HasNodeGenerationOutcomes(ctx context.Context, store *platform.Store, nodeI
 	if count > 0 {
 		return true, nil
 	}
-	return countTasks(ctx, store, `SELECT COUNT(*) FROM generation_tasks WHERE node_id=? AND status='succeeded'`, nodeID)
+	return countTasks(ctx, store, `SELECT COUNT(*) FROM generation_tasks WHERE node_id=? AND status IN ('succeeded','partial_succeeded')`, nodeID)
 }
 
 func ListNodeSucceededTaskIDs(ctx context.Context, store *platform.Store, nodeID string) ([]string, error) {
@@ -193,7 +194,7 @@ func ListNodeSucceededTaskIDs(ctx context.Context, store *platform.Store, nodeID
 		return []string{}, nil
 	}
 	rows, err := store.Query(ctx, `SELECT id FROM generation_tasks
-		WHERE node_id=? AND status='succeeded'
+		WHERE node_id=? AND status IN ('succeeded','partial_succeeded')
 		ORDER BY id ASC`, nodeID)
 	if err != nil {
 		return nil, err
@@ -219,13 +220,13 @@ func DeleteGenerationVersionStatement(nodeID, versionID string) sqlite.Statement
 	}
 }
 
-func insertGenerationVersionStatement(versionID string, taskID any, projectID, nodeID, outputAssetID string, versionNumber int, createdAt int64) sqlite.Statement {
+func insertGenerationVersionStatement(versionID string, taskID any, candidateIndex int, projectID, nodeID, outputAssetID string, versionNumber int, createdAt int64) sqlite.Statement {
 	return sqlite.Statement{
 		SQL: `INSERT INTO generation_versions(
-			id,project_id,node_id,task_id,version_number,output_asset_id,created_at
-		) VALUES(?,?,?,?,?,?,?)`,
+			id,project_id,node_id,task_id,candidate_index,version_number,output_asset_id,created_at
+		) VALUES(?,?,?,?,?,?,?,?)`,
 		Args: []any{
-			versionID, projectID, nodeID, taskID, versionNumber,
+			versionID, projectID, nodeID, taskID, candidateIndex, versionNumber,
 			outputAssetID, createdAt,
 		},
 	}
@@ -235,27 +236,33 @@ func RestoreVersionStatements(ctx context.Context, store *platform.Store, versio
 	if store == nil {
 		return nil, fmt.Errorf("generation: store is unavailable")
 	}
+	type taskCandidateKey struct {
+		taskID         string
+		candidateIndex int
+	}
 	statements := make([]sqlite.Statement, 0, len(versions))
 	err := store.WithWrite(ctx, func(ctx context.Context) error {
-		usedTasks := map[string]bool{}
+		usedSlots := map[taskCandidateKey]bool{}
 		for _, version := range versions {
 			var taskID any
-			if version.TaskID != "" && !usedTasks[version.TaskID] {
+			key := taskCandidateKey{taskID: version.TaskID, candidateIndex: version.CandidateIndex}
+			if version.TaskID != "" && !usedSlots[key] {
 				rows, err := store.Query(ctx, `SELECT 1 FROM generation_tasks task
 					WHERE task.id=? AND task.project_id=? AND task.node_id=?
 					AND NOT EXISTS(
-						SELECT 1 FROM generation_versions occupied WHERE occupied.task_id=task.id
-					)`, version.TaskID, version.ProjectID, version.NodeID)
+						SELECT 1 FROM generation_versions occupied
+						WHERE occupied.task_id=task.id AND occupied.candidate_index=?
+					)`, version.TaskID, version.ProjectID, version.NodeID, version.CandidateIndex)
 				if err != nil {
 					return err
 				}
 				if len(rows.Values) > 0 {
 					taskID = version.TaskID
-					usedTasks[version.TaskID] = true
+					usedSlots[key] = true
 				}
 			}
 			statements = append(statements, insertGenerationVersionStatement(
-				version.ID, taskID, version.ProjectID, version.NodeID,
+				version.ID, taskID, version.CandidateIndex, version.ProjectID, version.NodeID,
 				version.OutputAssetID, version.VersionNumber, version.CreatedAt,
 			))
 		}
@@ -265,26 +272,28 @@ func RestoreVersionStatements(ctx context.Context, store *platform.Store, versio
 }
 
 func versionRowFromValues(row []any) (VersionRow, error) {
-	if len(row) != 7 {
-		return VersionRow{}, fmt.Errorf("generation: expected 7 version columns, got %d", len(row))
+	if len(row) != 8 {
+		return VersionRow{}, fmt.Errorf("generation: expected 8 version columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	projectID, projectOK := row[1].(string)
 	nodeID, nodeOK := row[2].(string)
 	taskID, taskOK := row[3].(string)
-	versionNumber, numberOK := row[4].(int64)
-	outputAssetID, outputOK := row[5].(string)
-	createdAt, createdOK := row[6].(int64)
-	if !idOK || !projectOK || !nodeOK || !taskOK || !numberOK || !outputOK || !createdOK {
+	candidateIndex, indexOK := row[4].(int64)
+	versionNumber, numberOK := row[5].(int64)
+	outputAssetID, outputOK := row[6].(string)
+	createdAt, createdOK := row[7].(int64)
+	if !idOK || !projectOK || !nodeOK || !taskOK || !indexOK || !numberOK || !outputOK || !createdOK {
 		return VersionRow{}, fmt.Errorf("generation: stored version has unexpected column types")
 	}
 	return VersionRow{
-		ID:            id,
-		ProjectID:     projectID,
-		NodeID:        nodeID,
-		TaskID:        taskID,
-		VersionNumber: int(versionNumber),
-		OutputAssetID: outputAssetID,
-		CreatedAt:     createdAt,
+		ID:             id,
+		ProjectID:      projectID,
+		NodeID:         nodeID,
+		TaskID:         taskID,
+		CandidateIndex: int(candidateIndex),
+		VersionNumber:  int(versionNumber),
+		OutputAssetID:  outputAssetID,
+		CreatedAt:      createdAt,
 	}, nil
 }

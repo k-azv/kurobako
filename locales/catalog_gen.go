@@ -834,6 +834,22 @@ func (msgs Messages) ErrNodeLocked() string {
 	return Catalog.Format(msgs.locale, "errNodeLocked", nil)
 }
 
+// ErrInvalidCandidateCount says "Candidate count must be between 1 and 4"
+// in the language the app shows.
+//
+// Error when submitting a media generation task with a candidate count
+// outside 1..4.
+func ErrInvalidCandidateCount() string { return In(i18n.Locale()).ErrInvalidCandidateCount() }
+
+// ErrInvalidCandidateCount says "Candidate count must be between 1 and 4"
+// in the language of msgs.
+//
+// Error when submitting a media generation task with a candidate count
+// outside 1..4.
+func (msgs Messages) ErrInvalidCandidateCount() string {
+	return Catalog.Format(msgs.locale, "errInvalidCandidateCount", nil)
+}
+
 // ErrModelNodeKindMismatch says "Selected model does not match this node type"
 // in the language the app shows.
 //
@@ -4294,6 +4310,22 @@ func TaskErrEmptyImageOutput() string { return In(i18n.Locale()).TaskErrEmptyIma
 // or URL
 func (msgs Messages) TaskErrEmptyImageOutput() string {
 	return Catalog.Format(msgs.locale, "taskErrEmptyImageOutput", nil)
+}
+
+// TaskErrBatchOutputShortfall says "The provider returned fewer outputs than requested"
+// in the language the app shows.
+//
+// Persisted task error when a native batch response returns fewer
+// candidates than requested
+func TaskErrBatchOutputShortfall() string { return In(i18n.Locale()).TaskErrBatchOutputShortfall() }
+
+// TaskErrBatchOutputShortfall says "The provider returned fewer outputs than requested"
+// in the language of msgs.
+//
+// Persisted task error when a native batch response returns fewer
+// candidates than requested
+func (msgs Messages) TaskErrBatchOutputShortfall() string {
+	return Catalog.Format(msgs.locale, "taskErrBatchOutputShortfall", nil)
 }
 
 // TaskErrDownloadEmpty says "The provider returned no downloadable media content"
@@ -9716,6 +9748,120 @@ func TasksStatusSucceeded() string { return In(i18n.Locale()).TasksStatusSucceed
 // Task status label when generation succeeded.
 func (msgs Messages) TasksStatusSucceeded() string {
 	return Catalog.Format(msgs.locale, "tasksStatusSucceeded", nil)
+}
+
+// TasksStatusPartialSucceeded says "Partially completed"
+// in the language the app shows.
+//
+// Task status label when a multi-candidate batch succeeded partially.
+func TasksStatusPartialSucceeded() string { return In(i18n.Locale()).TasksStatusPartialSucceeded() }
+
+// TasksStatusPartialSucceeded says "Partially completed"
+// in the language of msgs.
+//
+// Task status label when a multi-candidate batch succeeded partially.
+func (msgs Messages) TasksStatusPartialSucceeded() string {
+	return Catalog.Format(msgs.locale, "tasksStatusPartialSucceeded", nil)
+}
+
+// TasksStatusPartialSucceededCount says "{succeeded}/{requested} succeeded"
+// in the language the app shows.
+//
+// Task status label showing succeeded and requested counts when a
+// multi-candidate batch partially succeeded.
+func TasksStatusPartialSucceededCount(succeeded int, requested int) string {
+	return In(i18n.Locale()).TasksStatusPartialSucceededCount(succeeded, requested)
+}
+
+// TasksStatusPartialSucceededCount says "{succeeded}/{requested} succeeded"
+// in the language of msgs.
+//
+// Task status label showing succeeded and requested counts when a
+// multi-candidate batch partially succeeded.
+func (msgs Messages) TasksStatusPartialSucceededCount(succeeded int, requested int) string {
+	return Catalog.Format(msgs.locale, "tasksStatusPartialSucceededCount", map[string]any{"succeeded": succeeded, "requested": requested})
+}
+
+// TasksStatusWithCount says "{status} · {completed}/{requested}"
+// in the language the app shows.
+//
+// Task status label appending completed over requested candidate counts for
+// active or unconfirmed multi-candidate batches.
+func TasksStatusWithCount(status string, completed int, requested int) string {
+	return In(i18n.Locale()).TasksStatusWithCount(status, completed, requested)
+}
+
+// TasksStatusWithCount says "{status} · {completed}/{requested}"
+// in the language of msgs.
+//
+// Task status label appending completed over requested candidate counts for
+// active or unconfirmed multi-candidate batches.
+func (msgs Messages) TasksStatusWithCount(status string, completed int, requested int) string {
+	return Catalog.Format(msgs.locale, "tasksStatusWithCount", map[string]any{"status": status, "completed": completed, "requested": requested})
+}
+
+// TasksNodeBadgeWithCount says "{status} {completed}/{requested}"
+// in the language the app shows.
+//
+// Compact node overlay badge label appending candidate counts to a batch
+// task status.
+func TasksNodeBadgeWithCount(status string, completed int, requested int) string {
+	return In(i18n.Locale()).TasksNodeBadgeWithCount(status, completed, requested)
+}
+
+// TasksNodeBadgeWithCount says "{status} {completed}/{requested}"
+// in the language of msgs.
+//
+// Compact node overlay badge label appending candidate counts to a batch
+// task status.
+func (msgs Messages) TasksNodeBadgeWithCount(status string, completed int, requested int) string {
+	return Catalog.Format(msgs.locale, "tasksNodeBadgeWithCount", map[string]any{"status": status, "completed": completed, "requested": requested})
+}
+
+// TasksBatchFailedCount says "{count, plural, one {# failed} other {# failed}}"
+// in the language the app shows.
+//
+// Count of failed candidates in a multi-candidate task summary.
+func TasksBatchFailedCount(count int) string { return In(i18n.Locale()).TasksBatchFailedCount(count) }
+
+// TasksBatchFailedCount says "{count, plural, one {# failed} other {# failed}}"
+// in the language of msgs.
+//
+// Count of failed candidates in a multi-candidate task summary.
+func (msgs Messages) TasksBatchFailedCount(count int) string {
+	return Catalog.Format(msgs.locale, "tasksBatchFailedCount", map[string]any{"count": count})
+}
+
+// TasksBatchCancelledCount says "{count, plural, one {# canceled} other {# canceled}}"
+// in the language the app shows.
+//
+// Count of canceled candidates in a multi-candidate task summary.
+func TasksBatchCancelledCount(count int) string {
+	return In(i18n.Locale()).TasksBatchCancelledCount(count)
+}
+
+// TasksBatchCancelledCount says "{count, plural, one {# canceled} other {# canceled}}"
+// in the language of msgs.
+//
+// Count of canceled candidates in a multi-candidate task summary.
+func (msgs Messages) TasksBatchCancelledCount(count int) string {
+	return Catalog.Format(msgs.locale, "tasksBatchCancelledCount", map[string]any{"count": count})
+}
+
+// TasksBatchUncertainCount says "{count, plural, one {# unconfirmed} other {# unconfirmed}}"
+// in the language the app shows.
+//
+// Count of unconfirmed candidates in a multi-candidate task summary.
+func TasksBatchUncertainCount(count int) string {
+	return In(i18n.Locale()).TasksBatchUncertainCount(count)
+}
+
+// TasksBatchUncertainCount says "{count, plural, one {# unconfirmed} other {# unconfirmed}}"
+// in the language of msgs.
+//
+// Count of unconfirmed candidates in a multi-candidate task summary.
+func (msgs Messages) TasksBatchUncertainCount(count int) string {
+	return Catalog.Format(msgs.locale, "tasksBatchUncertainCount", map[string]any{"count": count})
 }
 
 // TasksStatusFailed says "Failed"
@@ -20708,6 +20854,22 @@ func (msgs Messages) PanelParametersButtonLabel() string {
 	return Catalog.Format(msgs.locale, "panelParametersButtonLabel", nil)
 }
 
+// PanelCandidateCountAriaLabel says "Candidate count"
+// in the language the app shows.
+//
+// Accessible label for the candidate count selector in the generation panel
+// footer.
+func PanelCandidateCountAriaLabel() string { return In(i18n.Locale()).PanelCandidateCountAriaLabel() }
+
+// PanelCandidateCountAriaLabel says "Candidate count"
+// in the language of msgs.
+//
+// Accessible label for the candidate count selector in the generation panel
+// footer.
+func (msgs Messages) PanelCandidateCountAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelCandidateCountAriaLabel", nil)
+}
+
 // PanelParamLockedTooltip says "Locked: {source}"
 // in the language the app shows.
 //
@@ -22542,4 +22704,98 @@ func CanvasMenuDeleteGroup() string { return In(i18n.Locale()).CanvasMenuDeleteG
 // its member nodes.
 func (msgs Messages) CanvasMenuDeleteGroup() string {
 	return Catalog.Format(msgs.locale, "canvasMenuDeleteGroup", nil)
+}
+
+// ViewerGridView says "Grid View"
+// in the language the app shows.
+//
+// Tooltip and accessible label for toggling the comparison grid view inside
+// the media viewer.
+func ViewerGridView() string { return In(i18n.Locale()).ViewerGridView() }
+
+// ViewerGridView says "Grid View"
+// in the language of msgs.
+//
+// Tooltip and accessible label for toggling the comparison grid view inside
+// the media viewer.
+func (msgs Messages) ViewerGridView() string {
+	return Catalog.Format(msgs.locale, "viewerGridView", nil)
+}
+
+// ViewerGridScopeAriaLabel says "Grid view scope"
+// in the language the app shows.
+//
+// Accessible label for the scope switch between the current batch and all
+// archived versions in media viewer grid view.
+func ViewerGridScopeAriaLabel() string { return In(i18n.Locale()).ViewerGridScopeAriaLabel() }
+
+// ViewerGridScopeAriaLabel says "Grid view scope"
+// in the language of msgs.
+//
+// Accessible label for the scope switch between the current batch and all
+// archived versions in media viewer grid view.
+func (msgs Messages) ViewerGridScopeAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerGridScopeAriaLabel", nil)
+}
+
+// ViewerGridScopeBatch says "This batch ({count})"
+// in the language the app shows.
+//
+// Scope tab showing the current multi-candidate batch's archived versions
+// and failed/cancelled slots.
+func ViewerGridScopeBatch(count int) string { return In(i18n.Locale()).ViewerGridScopeBatch(count) }
+
+// ViewerGridScopeBatch says "This batch ({count})"
+// in the language of msgs.
+//
+// Scope tab showing the current multi-candidate batch's archived versions
+// and failed/cancelled slots.
+func (msgs Messages) ViewerGridScopeBatch(count int) string {
+	return Catalog.Format(msgs.locale, "viewerGridScopeBatch", map[string]any{"count": count})
+}
+
+// ViewerGridScopeAll says "All ({count})"
+// in the language the app shows.
+//
+// Scope tab showing all archived versions of the node in media viewer grid
+// view.
+func ViewerGridScopeAll(count int) string { return In(i18n.Locale()).ViewerGridScopeAll(count) }
+
+// ViewerGridScopeAll says "All ({count})"
+// in the language of msgs.
+//
+// Scope tab showing all archived versions of the node in media viewer grid
+// view.
+func (msgs Messages) ViewerGridScopeAll(count int) string {
+	return Catalog.Format(msgs.locale, "viewerGridScopeAll", map[string]any{"count": count})
+}
+
+// ViewerGridAriaLabel says "Comparison grid"
+// in the language the app shows.
+//
+// Accessible label for the media viewer 2x2 comparison grid.
+func ViewerGridAriaLabel() string { return In(i18n.Locale()).ViewerGridAriaLabel() }
+
+// ViewerGridAriaLabel says "Comparison grid"
+// in the language of msgs.
+//
+// Accessible label for the media viewer 2x2 comparison grid.
+func (msgs Messages) ViewerGridAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerGridAriaLabel", nil)
+}
+
+// ViewerGridTaskLockedSwitch says "A generation task is still running; switching versions is temporarily unavailable"
+// in the language the app shows.
+//
+// Tooltip explaining why switching versions in the media viewer grid is
+// disabled while the node has an unfinished task.
+func ViewerGridTaskLockedSwitch() string { return In(i18n.Locale()).ViewerGridTaskLockedSwitch() }
+
+// ViewerGridTaskLockedSwitch says "A generation task is still running; switching versions is temporarily unavailable"
+// in the language of msgs.
+//
+// Tooltip explaining why switching versions in the media viewer grid is
+// disabled while the node has an unfinished task.
+func (msgs Messages) ViewerGridTaskLockedSwitch() string {
+	return Catalog.Format(msgs.locale, "viewerGridTaskLockedSwitch", nil)
 }

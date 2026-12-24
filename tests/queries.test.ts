@@ -194,6 +194,14 @@ describe("createAppQueryClient & fetchWithTopicFreshness", () => {
       invalidated.length = 0;
       dispatchChange({ resource: "asset", id: "", kind: "updated", revision: 2 });
       expect(invalidated).toContain(JSON.stringify(queryKeys.assets.all));
+
+      invalidated.length = 0;
+      dispatchChange({ resource: "node", id: "node-7", kind: "updated", revision: 3 });
+      expect(invalidated).toContain(JSON.stringify(queryKeys.nodes.versions("node-7")));
+
+      invalidated.length = 0;
+      dispatchChange({ resource: "node", id: "", kind: "updated", revision: 4 });
+      expect(invalidated).toContain(JSON.stringify(queryKeys.nodes.all));
     } finally {
       unsub();
       client.clear();

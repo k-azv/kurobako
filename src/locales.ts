@@ -328,6 +328,12 @@ export interface Messages {
    */
   errNodeLocked(): string;
   /**
+   * Error when submitting a media generation task with a candidate count outside 1..4.
+   *
+   * `Candidate count must be between 1 and 4`
+   */
+  errInvalidCandidateCount(): string;
+  /**
    * Error when the chosen model does not support the node's media type.
    *
    * `Selected model does not match this node type`
@@ -1677,6 +1683,12 @@ export interface Messages {
    * `The provider returned no image result`
    */
   taskErrEmptyImageOutput(): string;
+  /**
+   * Persisted task error when a native batch response returns fewer candidates than requested
+   *
+   * `The provider returned fewer outputs than requested`
+   */
+  taskErrBatchOutputShortfall(): string;
   /**
    * Persisted task error when the download step yields no media stream
    *
@@ -3747,6 +3759,48 @@ export interface Messages {
    * `Completed`
    */
   tasksStatusSucceeded(): string;
+  /**
+   * Task status label when a multi-candidate batch succeeded partially.
+   *
+   * `Partially completed`
+   */
+  tasksStatusPartialSucceeded(): string;
+  /**
+   * Task status label showing succeeded and requested counts when a multi-candidate batch partially succeeded.
+   *
+   * `{succeeded}/{requested} succeeded`
+   */
+  tasksStatusPartialSucceededCount(succeeded: number, requested: number): string;
+  /**
+   * Task status label appending completed over requested candidate counts for active or unconfirmed multi-candidate batches.
+   *
+   * `{status} · {completed}/{requested}`
+   */
+  tasksStatusWithCount(status: string, completed: number, requested: number): string;
+  /**
+   * Compact node overlay badge label appending candidate counts to a batch task status.
+   *
+   * `{status} {completed}/{requested}`
+   */
+  tasksNodeBadgeWithCount(status: string, completed: number, requested: number): string;
+  /**
+   * Count of failed candidates in a multi-candidate task summary.
+   *
+   * `{count, plural, one {# failed} other {# failed}}`
+   */
+  tasksBatchFailedCount(count: number): string;
+  /**
+   * Count of canceled candidates in a multi-candidate task summary.
+   *
+   * `{count, plural, one {# canceled} other {# canceled}}`
+   */
+  tasksBatchCancelledCount(count: number): string;
+  /**
+   * Count of unconfirmed candidates in a multi-candidate task summary.
+   *
+   * `{count, plural, one {# unconfirmed} other {# unconfirmed}}`
+   */
+  tasksBatchUncertainCount(count: number): string;
   /**
    * Task status label in the task list and node badge when generation failed.
    *
@@ -8038,6 +8092,12 @@ export interface Messages {
    */
   panelParametersButtonLabel(): string;
   /**
+   * Accessible label for the candidate count selector in the generation panel footer.
+   *
+   * `Candidate count`
+   */
+  panelCandidateCountAriaLabel(): string;
+  /**
    * Tooltip explaining a locked parameter source.
    *
    * `Locked: {source}`
@@ -8739,6 +8799,42 @@ export interface Messages {
    * `Delete Group and Nodes`
    */
   canvasMenuDeleteGroup(): string;
+  /**
+   * Tooltip and accessible label for toggling the comparison grid view inside the media viewer.
+   *
+   * `Grid View`
+   */
+  viewerGridView(): string;
+  /**
+   * Accessible label for the scope switch between the current batch and all archived versions in media viewer grid view.
+   *
+   * `Grid view scope`
+   */
+  viewerGridScopeAriaLabel(): string;
+  /**
+   * Scope tab showing the current multi-candidate batch's archived versions and failed/cancelled slots.
+   *
+   * `This batch ({count})`
+   */
+  viewerGridScopeBatch(count: number): string;
+  /**
+   * Scope tab showing all archived versions of the node in media viewer grid view.
+   *
+   * `All ({count})`
+   */
+  viewerGridScopeAll(count: number): string;
+  /**
+   * Accessible label for the media viewer 2x2 comparison grid.
+   *
+   * `Comparison grid`
+   */
+  viewerGridAriaLabel(): string;
+  /**
+   * Tooltip explaining why switching versions in the media viewer grid is disabled while the node has an unfinished task.
+   *
+   * `A generation task is still running; switching versions is temporarily unavailable`
+   */
+  viewerGridTaskLockedSwitch(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8803,6 +8899,7 @@ const catalog = createCatalog<Messages>({
     "errVersionOutputIncompatible": [],
     "errRestoreMediaDeleted": [],
     "errNodeLocked": [],
+    "errInvalidCandidateCount": [],
     "errModelNodeKindMismatch": [],
     "errInputModeUnsupported": [],
     "errProviderUnavailableReselect": [],
@@ -9028,6 +9125,7 @@ const catalog = createCatalog<Messages>({
     "taskErrEmptyMediaOutput": [],
     "taskErrEmptyAudioOutput": [],
     "taskErrEmptyImageOutput": [],
+    "taskErrBatchOutputShortfall": [],
     "taskErrDownloadEmpty": [],
     "taskErrDownloadUrlEmpty": [],
     "taskErrRemoteOutputFileIdMissing": [],
@@ -9373,6 +9471,13 @@ const catalog = createCatalog<Messages>({
     "tasksStatusArchiving": [],
     "tasksStatusUncertain": [],
     "tasksStatusSucceeded": [],
+    "tasksStatusPartialSucceeded": [],
+    "tasksStatusPartialSucceededCount": ["succeeded", "requested"],
+    "tasksStatusWithCount": ["status", "completed", "requested"],
+    "tasksNodeBadgeWithCount": ["status", "completed", "requested"],
+    "tasksBatchFailedCount": ["count"],
+    "tasksBatchCancelledCount": ["count"],
+    "tasksBatchUncertainCount": ["count"],
     "tasksStatusFailed": [],
     "tasksStatusCancelled": [],
     "tasksStatusAbandoned": [],
@@ -10088,6 +10193,7 @@ const catalog = createCatalog<Messages>({
     "panelOpenProviderSettingsAction": [],
     "panelParametersSummaryAriaLabel": ["summary"],
     "panelParametersButtonLabel": [],
+    "panelCandidateCountAriaLabel": [],
     "panelParamLockedTooltip": ["source"],
     "panelOptionsRefreshFallback": [],
     "panelUseCustomValue": ["value"],
@@ -10205,6 +10311,12 @@ const catalog = createCatalog<Messages>({
     "canvasMenuCopyGroup": [],
     "canvasMenuExportGroup": [],
     "canvasMenuDeleteGroup": [],
+    "viewerGridView": [],
+    "viewerGridScopeAriaLabel": [],
+    "viewerGridScopeBatch": ["count"],
+    "viewerGridScopeAll": ["count"],
+    "viewerGridAriaLabel": [],
+    "viewerGridTaskLockedSwitch": [],
   },
   messages: {
     "en": {
@@ -10262,6 +10374,7 @@ const catalog = createCatalog<Messages>({
       "errVersionOutputIncompatible": "Generation version output is incompatible with this node type",
       "errRestoreMediaDeleted": "Asset was deleted and cannot be undone",
       "errNodeLocked": "Node has unfinished generation tasks",
+      "errInvalidCandidateCount": "Candidate count must be between 1 and 4",
       "errModelNodeKindMismatch": "Selected model does not match this node type",
       "errInputModeUnsupported": "Selected model does not support the current input mode",
       "errProviderUnavailableReselect": "Original provider was removed or is unavailable. Please select another",
@@ -10487,6 +10600,7 @@ const catalog = createCatalog<Messages>({
       "taskErrEmptyMediaOutput": "The provider returned no readable media content",
       "taskErrEmptyAudioOutput": "The provider returned no audio content",
       "taskErrEmptyImageOutput": "The provider returned no image result",
+      "taskErrBatchOutputShortfall": "The provider returned fewer outputs than requested",
       "taskErrDownloadEmpty": "The provider returned no downloadable media content",
       "taskErrDownloadUrlEmpty": "The download URL is empty",
       "taskErrRemoteOutputFileIdMissing": "The remote task completed without a file ID",
@@ -10832,6 +10946,13 @@ const catalog = createCatalog<Messages>({
       "tasksStatusArchiving": "Archiving",
       "tasksStatusUncertain": "Unconfirmed",
       "tasksStatusSucceeded": "Completed",
+      "tasksStatusPartialSucceeded": "Partially completed",
+      "tasksStatusPartialSucceededCount": "{succeeded}/{requested} succeeded",
+      "tasksStatusWithCount": "{status} · {completed}/{requested}",
+      "tasksNodeBadgeWithCount": "{status} {completed}/{requested}",
+      "tasksBatchFailedCount": "{count, plural, one {# failed} other {# failed}}",
+      "tasksBatchCancelledCount": "{count, plural, one {# canceled} other {# canceled}}",
+      "tasksBatchUncertainCount": "{count, plural, one {# unconfirmed} other {# unconfirmed}}",
       "tasksStatusFailed": "Failed",
       "tasksStatusCancelled": "Canceled",
       "tasksStatusAbandoned": "Abandoned",
@@ -11547,6 +11668,7 @@ const catalog = createCatalog<Messages>({
       "panelOpenProviderSettingsAction": "Settings → Providers",
       "panelParametersSummaryAriaLabel": "Generation parameters: {summary}",
       "panelParametersButtonLabel": "Parameters",
+      "panelCandidateCountAriaLabel": "Candidate count",
       "panelParamLockedTooltip": "Locked: {source}",
       "panelOptionsRefreshFallback": "Refresh failed; using cached or built-in options",
       "panelUseCustomValue": "Use \"{value}\"",
@@ -11664,6 +11786,12 @@ const catalog = createCatalog<Messages>({
       "canvasMenuCopyGroup": "Copy Group",
       "canvasMenuExportGroup": "Export Group Outputs...",
       "canvasMenuDeleteGroup": "Delete Group and Nodes",
+      "viewerGridView": "Grid View",
+      "viewerGridScopeAriaLabel": "Grid view scope",
+      "viewerGridScopeBatch": "This batch ({count})",
+      "viewerGridScopeAll": "All ({count})",
+      "viewerGridAriaLabel": "Comparison grid",
+      "viewerGridTaskLockedSwitch": "A generation task is still running; switching versions is temporarily unavailable",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -11720,6 +11848,7 @@ const catalog = createCatalog<Messages>({
       "errVersionOutputIncompatible": "生成版本输出与节点类型不兼容",
       "errRestoreMediaDeleted": "素材已删除，无法撤销",
       "errNodeLocked": "节点存在未结束的生成任务",
+      "errInvalidCandidateCount": "生成数量必须在 1 到 4 之间",
       "errModelNodeKindMismatch": "所选模型与节点类型不匹配",
       "errInputModeUnsupported": "所选模型不支持当前输入模式",
       "errProviderUnavailableReselect": "原供应商已被删除或不可用，请重新选型",
@@ -11945,6 +12074,7 @@ const catalog = createCatalog<Messages>({
       "taskErrEmptyMediaOutput": "供应商未返回可读取的媒体内容",
       "taskErrEmptyAudioOutput": "供应商未返回音频内容",
       "taskErrEmptyImageOutput": "供应商未返回图片结果",
+      "taskErrBatchOutputShortfall": "供应商返回结果数量少于请求数量",
       "taskErrDownloadEmpty": "供应商未返回可下载的媒体内容",
       "taskErrDownloadUrlEmpty": "下载地址为空",
       "taskErrRemoteOutputFileIdMissing": "远端任务已完成但缺少文件标识",
@@ -12290,6 +12420,13 @@ const catalog = createCatalog<Messages>({
       "tasksStatusArchiving": "归档中",
       "tasksStatusUncertain": "待确认",
       "tasksStatusSucceeded": "已完成",
+      "tasksStatusPartialSucceeded": "部分成功",
+      "tasksStatusPartialSucceededCount": "{succeeded}/{requested} 成功",
+      "tasksStatusWithCount": "{status} · {completed}/{requested}",
+      "tasksNodeBadgeWithCount": "{status} {completed}/{requested}",
+      "tasksBatchFailedCount": "{count, plural, other {# 个失败}}",
+      "tasksBatchCancelledCount": "{count, plural, other {# 个已取消}}",
+      "tasksBatchUncertainCount": "{count, plural, other {# 个待确认}}",
       "tasksStatusFailed": "失败",
       "tasksStatusCancelled": "已取消",
       "tasksStatusAbandoned": "已放弃",
@@ -13005,6 +13142,7 @@ const catalog = createCatalog<Messages>({
       "panelOpenProviderSettingsAction": "前往设置 → 供应商",
       "panelParametersSummaryAriaLabel": "生成参数：{summary}",
       "panelParametersButtonLabel": "参数",
+      "panelCandidateCountAriaLabel": "生成数量",
       "panelParamLockedTooltip": "已锁定：{source}",
       "panelOptionsRefreshFallback": "刷新失败，已回退使用缓存或内置选项",
       "panelUseCustomValue": "使用“{value}”",
@@ -13122,6 +13260,12 @@ const catalog = createCatalog<Messages>({
       "canvasMenuCopyGroup": "复制编组",
       "canvasMenuExportGroup": "导出编组内成果…",
       "canvasMenuDeleteGroup": "删除编组与节点",
+      "viewerGridView": "网格视图",
+      "viewerGridScopeAriaLabel": "网格视图筛选",
+      "viewerGridScopeBatch": "本次 ({count})",
+      "viewerGridScopeAll": "全部 ({count})",
+      "viewerGridAriaLabel": "对比网格",
+      "viewerGridTaskLockedSwitch": "节点存在未结束的生成任务，暂时无法切换版本",
     },
   },
 });

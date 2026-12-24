@@ -58,9 +58,11 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           exportMedia={slot.exportViewerMedia}
           exportState={slot.exportState}
           onCropImage={slot.openImageCropFromViewer}
+          tasksByID={slot.viewerTasksByID}
+          latestTask={slot.viewerLatestTask}
           versionSwitchFlow={slot.versionSwitchFlow}
           onApplyVersionConfig={
-            slot.viewer.nodeID && slot.viewer.versionID
+            slot.viewer.nodeID
               ? (versionID) => slot.applyVersionConfig(slot.viewer!.nodeID!, versionID)
               : undefined
           }
@@ -300,6 +302,7 @@ function WorkspaceContent({
           projectID={project.id}
           viewport={project.viewport}
           taskView={tasks.taskView}
+          tasksReady={tasks.tasksReady}
           onNodeProjectionChange={setNodeProjection}
           onCanvasReadStateChange={setCanvasReadState}
           onFocusNode={focusLibraryNode}

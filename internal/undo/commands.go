@@ -1507,6 +1507,7 @@ func isPromptOnlyConfigPatch(patch node.NodeConfigPatch) bool {
 		patch.ProviderID == nil &&
 		patch.ModelID == nil &&
 		patch.InputMode == nil &&
+		patch.CandidateCount == nil &&
 		len(patch.Params) == 0 &&
 		len(patch.DeleteParamKeys) == 0 &&
 		patch.References == nil
@@ -1814,6 +1815,11 @@ func buildConfigInversePatch(nodeType string, before, after node.NodeConfig) (no
 	if before.InputMode != after.InputMode {
 		value := before.InputMode
 		patch.InputMode = &value
+		changed = true
+	}
+	if before.CandidateCount != after.CandidateCount {
+		value := before.CandidateCount
+		patch.CandidateCount = &value
 		changed = true
 	}
 	if !generation.PromptTokensEqual(before.Prompt, after.Prompt) {

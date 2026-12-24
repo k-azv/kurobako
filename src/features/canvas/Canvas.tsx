@@ -6,16 +6,14 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type ReactElement,
   type ReactNode,
   type Ref,
-  type SetStateAction,
 } from "react";
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import { api, type CanvasNode, type NodeLayout } from "@/api/client";
+import { api, type CanvasNode, type NodeLayout, type NodeVersion } from "@/api/client";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
@@ -81,7 +79,7 @@ import {
   CanvasMinimapContext,
   CanvasSearchContext,
   NodeResizeGestureContext,
-  type ExpandedVersionStoreState,
+  useExpandedVersionState,
   type SelectedNodeStore,
   type VersionSelectorContextValue,
 } from "./contexts";
@@ -123,6 +121,7 @@ export interface CanvasProps {
   projectID: string;
   viewport: Viewport;
   taskView: ProjectTaskView;
+  tasksReady?: boolean;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
@@ -145,6 +144,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     projectID,
     viewport,
     taskView,
+    tasksReady = true,
     pendingTaskActions,
     taskActionErrors,
     taskActionNotices,
@@ -198,26 +198,15 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useEffect(() => {
     setHighlightedReferenceEdge(null);
   }, [configurationNode]);
-  const expandedStore = useMemo(
-    () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
-    [],
-  );
+  const {
+    expandedStore,
+    getExpandedVersionNodeID,
+    setExpandedVersionNodeID,
+    clearFreshBatchIfOutside,
+  } = useExpandedVersionState(projectID, taskView, nodes, tasksReady);
   const selectedNodeStore = useMemo<SelectedNodeStore>(
     () => createStore(() => ({ selectedNodeID: null })),
     [],
-  );
-  const getExpandedVersionNodeID = useCallback(
-    () => expandedStore.getState().expandedNodeID,
-    [expandedStore],
-  );
-  const setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>> = useCallback(
-    (update) => {
-      const current = expandedStore.getState().expandedNodeID;
-      const next = typeof update === "function" ? update(current) : update;
-      if (current === next) return;
-      expandedStore.setState({ expandedNodeID: next });
-    },
-    [expandedStore],
   );
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [imageCropTarget, setImageCropTarget] = useState<ImageCropTarget | null>(null);
@@ -581,9 +570,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         onConfigApplied: configOverwriteUi.onConfigApplied,
         onVersionApplyError: configOverwriteUi.onVersionApplyError,
         onClearVersionApplyError: configOverwriteUi.clearNodeVersionApplyError,
+        onVersionSwitched: (nodeID: string, version: NodeVersion) =>
+          clearFreshBatchIfOutside(nodeID, version.task_id),
         allocateCommitSeq: configOverwriteUi.allocateCommitSeq,
       }),
     [
+      clearFreshBatchIfOutside,
       configOverwriteUi.allocateCommitSeq,
       configOverwriteUi.clearNodeVersionApplyError,
       configOverwriteUi.confirmConfigOverwrite,
@@ -995,6 +987,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           selectedVersionID,
           returnFocus,
         }),
+      onDirectSwitchError: (message) => setError(message),
       onVersionListChange: (nodeID, versions) => {
         setViewer((current) => projectViewerVersions(current, nodeID, versions));
       },
@@ -1123,6 +1116,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     exportViewerMedia: nodeActions.exportViewerMedia,
     exportState: mediaExport.state,
     versionSwitchFlow: versionSelectorContext,
+    viewerTasksByID: taskView.tasksByID,
+    viewerLatestTask: effectiveViewer?.nodeID
+      ? taskView.latestTaskByNode.get(effectiveViewer.nodeID)
+      : undefined,
     applyVersionConfig: versionOps.applyVersionConfig,
     branchVersionToNode,
     versionApplyFeedback: viewerApplyFeedback,

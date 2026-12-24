@@ -459,12 +459,14 @@ type mediaTestOutcomeBuilder struct {
 	mu       sync.Mutex
 	versions map[string]int
 	calls    int
+	adopts   []bool
 }
 
 func (builder *mediaTestOutcomeBuilder) BuildMediaOutcomeStatements(_ context.Context, outcome generation.MediaOutcome) (generation.MediaOutcomePlan, error) {
 	builder.mu.Lock()
 	defer builder.mu.Unlock()
 	builder.calls++
+	builder.adopts = append(builder.adopts, outcome.AdoptAsCurrent)
 	if builder.versions == nil {
 		builder.versions = map[string]int{}
 	}
@@ -475,6 +477,18 @@ func (builder *mediaTestOutcomeBuilder) BuildMediaOutcomeStatements(_ context.Co
 		VersionNumber:   version,
 		Changes:         []platform.Change{{Resource: platform.NodeResource, ID: outcome.NodeID, Kind: "updated"}},
 	}, nil
+}
+
+func (builder *mediaTestOutcomeBuilder) adoptFlags() []bool {
+	builder.mu.Lock()
+	defer builder.mu.Unlock()
+	return append([]bool(nil), builder.adopts...)
+}
+
+func (builder *mediaTestOutcomeBuilder) count() int {
+	builder.mu.Lock()
+	defer builder.mu.Unlock()
+	return builder.calls
 }
 
 func (builder *mediaTestOutcomeBuilder) BuildTextOutcomeStatements(context.Context, generation.TextOutcome) (generation.TextOutcomePlan, error) {

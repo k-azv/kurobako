@@ -7,6 +7,7 @@ import {
   deriveProjectTaskView,
   hasTaskLockedNode,
   nodeKindTaskTitle,
+  taskBatchFailureSummary,
   taskFailureGuidance,
   taskNodeOverlayState,
   taskStatusLabel,
@@ -79,14 +80,17 @@ describe("taskState", () => {
         ts("succeeded-superseded", "node-superseded", "succeeded", 50),
         ts("failed-superseded", "node-superseded", "failed", 40),
         ts("succeeded", "node-done", "succeeded", 30),
+        ts("partial", "node-partial", "partial_succeeded", 25),
         ts("cancelled", "node-cancelled", "cancelled", 20),
         ts("abandoned", "node-abandoned", "abandoned", 10),
         ts("dismissed", "node-dismissed", "succeeded", 5),
       ],
       new Set(["dismissed"]),
     );
-    const doneIDs = ["succeeded-superseded", "succeeded", "cancelled", "abandoned"];
+    const doneIDs = ["succeeded-superseded", "succeeded", "partial", "cancelled", "abandoned"];
     expect(clearing.unhandledFailedCount).toBe(1);
+    expect(clearing.lockedNodeIDs.has("node-partial")).toBe(false);
+    expect(clearing.nodeDisplayTaskByNode.get("node-partial")?.id).toBe("partial");
     expect(clearing.clearableCompletedIDs).toEqual(doneIDs);
     expect(ids(clearing.recentCompletedTasks)).toEqual(doneIDs);
     expect(ids(clearing.pinnedTasks)).toEqual(["running", "failed-latest"]);
@@ -101,6 +105,112 @@ describe("taskState", () => {
     expect(overflow.recentCompletedTasks).toHaveLength(10);
     expect(overflow.clearableCompletedIDs).toHaveLength(12);
     expect(overflow.clearableCompletedIDs[11]).toBe("completed-11");
+    expect(overflow.tasksByID.size).toBe(13);
+    expect(overflow.tasksByID.get("completed-11")?.id).toBe("completed-11");
+    expect(overflow.tasksByID.get("failed")?.id).toBe("failed");
+  });
+
+  test("projects multi-candidate progress counts, partial_succeeded summaries, and failure breakdowns", () => {
+    const batch = (status: TaskSummary["status"], over: Partial<TaskSummary> = {}) =>
+      ts("batch-1", "node-1", status, 1, undefined, { requested_count: 4, ...over });
+
+    expect(taskStatusLabel(batch("pending"))).toBe("本地排队中 · 0/4");
+    expect(taskStatusLabel(batch("submitting"))).toBe("提交中 · 0/4");
+    expect(taskStatusLabel(batch("queued"))).toBe("远端排队中 · 0/4");
+    expect(taskStatusLabel(batch("running", { succeeded_count: 2, progress: 0.5 }))).toBe(
+      "生成中 · 2/4",
+    );
+    expect(taskStatusLabel(batch("archiving", { succeeded_count: 1, failed_count: 1 }))).toBe(
+      "归档中 · 2/4",
+    );
+    expect(
+      taskStatusLabel(batch("uncertain", { succeeded_count: 2, failed_count: 1, uncertain_count: 1 })),
+    ).toBe("待确认 · 3/4");
+    expect(taskStatusLabel(batch("partial_succeeded", { succeeded_count: 3, failed_count: 1 }))).toBe(
+      "3/4 成功",
+    );
+    expect(taskBatchFailureSummary(batch("partial_succeeded", { succeeded_count: 3, failed_count: 1 }))).toBe(
+      "1 个失败",
+    );
+    expect(
+      taskBatchFailureSummary(
+        batch("partial_succeeded", {
+          succeeded_count: 0,
+          failed_count: 1,
+          cancelled_count: 2,
+          uncertain_count: 1,
+        }),
+      ),
+    ).toBe("1 个失败，2 个已取消，1 个待确认");
+    expect(taskBatchFailureSummary(batch("succeeded", { succeeded_count: 4 }))).toBe("");
+
+    expect(taskNodeOverlayState(batch("queued"))).toEqual({
+      tone: "active",
+      badgeLabel: "排队中 0/4",
+      showProgress: true,
+      progress: undefined,
+    });
+    expect(taskNodeOverlayState(batch("submitting"))).toEqual({
+      tone: "active",
+      badgeLabel: "提交中 0/4",
+      showProgress: true,
+      progress: undefined,
+    });
+    expect(taskNodeOverlayState(batch("running", { succeeded_count: 2, progress: 0.5 }))).toEqual({
+      tone: "active",
+      badgeLabel: "2/4",
+      showProgress: true,
+      progress: 50,
+    });
+    expect(taskNodeOverlayState(batch("archiving", { succeeded_count: 2, progress: 0.75 }))).toEqual({
+      tone: "active",
+      badgeLabel: "归档中 2/4",
+      showProgress: true,
+      progress: 75,
+    });
+    expect(
+      taskNodeOverlayState(
+        batch("uncertain", { succeeded_count: 2, failed_count: 1, uncertain_count: 1 }),
+      ),
+    ).toEqual({
+      tone: "uncertain",
+      badgeLabel: "待确认 3/4",
+      showProgress: false,
+      progress: undefined,
+    });
+    expect(taskNodeOverlayState(batch("failed", { failed_count: 4 }))).toEqual({
+      tone: "failed",
+      badgeLabel: "失败 0/4",
+      showProgress: false,
+      progress: undefined,
+    });
+    expect(
+      taskNodeOverlayState(batch("partial_succeeded", { succeeded_count: 3, failed_count: 1 })),
+    ).toEqual({
+      tone: "partial",
+      badgeLabel: "3/4 成功",
+      showProgress: false,
+      progress: undefined,
+    });
+
+    setLocaleForTest("en");
+    expect(taskStatusLabel(batch("running", { succeeded_count: 2, progress: 0.5 }))).toBe(
+      "Generating · 2/4",
+    );
+    expect(taskStatusLabel(batch("partial_succeeded", { succeeded_count: 3, failed_count: 1 }))).toBe(
+      "3/4 succeeded",
+    );
+    expect(
+      taskBatchFailureSummary(
+        batch("partial_succeeded", { failed_count: 1, cancelled_count: 2, uncertain_count: 1 }),
+      ),
+    ).toBe("1 failed, 2 canceled, 1 unconfirmed");
+    expect(taskNodeOverlayState(batch("running", { succeeded_count: 2, progress: 0.5 }))).toMatchObject({
+      badgeLabel: "2/4",
+    });
+    expect(taskNodeOverlayState(batch("failed", { failed_count: 4 }))).toMatchObject({
+      badgeLabel: "Failed 0/4",
+    });
   });
 
   test("maps overlays, allowed actions, failure guidance, and retry eligibility", () => {
@@ -116,6 +226,7 @@ describe("taskState", () => {
       ["uncertain", 0, ov("uncertain", "待确认", false)],
       ["failed", 0, ov("failed", "失败", false)],
       ["succeeded", 0, null],
+      ["partial_succeeded", 1, ov("partial", "部分成功", false)],
       ["cancelled", 0, null],
       [null, 0, null],
     ] as const) {
@@ -124,6 +235,7 @@ describe("taskState", () => {
         expected as ReturnType<typeof taskNodeOverlayState>,
       );
     }
+    expect(taskStatusLabel(ts("partial", "node", "partial_succeeded", 1))).toBe("部分成功");
 
     const terminal = ts("terminal", "node-1", "cancelled");
     const view = deriveProjectTaskView([terminal, ts("other", "node-2", "running")], new Set());

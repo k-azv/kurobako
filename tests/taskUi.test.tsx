@@ -8,6 +8,7 @@ import {
   TaskFailureGuidance,
 } from "@/components/tasks/TaskFeedback";
 import { TaskListPopover, formatTaskSubmittedAt } from "@/features/workspace/TaskListPopover";
+import { ConfigurationTaskFeedback } from "@/features/configuration/configurationPanelView";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { deriveProjectTaskView, taskStatusLabel } from "@/lib/taskState";
 import type { TaskSummary } from "@/mygo";
@@ -520,5 +521,87 @@ describe("TaskListPopover and NodeThumbnail", () => {
     const busyRetry = bannerView.byTestID<HTMLButtonElement>("task-list-banner-retry-button");
     expect(busyRetry.disabled).toBe(true);
     expect(busyRetry.getAttribute("aria-busy")).toBe("true");
+  });
+
+  test("renders multi-candidate counts and partial_succeeded failure summaries in task list and generation panel", async () => {
+    const runningBatch = task("batch-run", "running", {
+      requested_count: 4,
+      execution_mode: "fanout",
+      succeeded_count: 1,
+      failed_count: 1,
+      progress: 0.5,
+      created_at: 300,
+    });
+    const partialBatch = task("batch-partial", "partial_succeeded", {
+      requested_count: 4,
+      execution_mode: "native_batch",
+      succeeded_count: 3,
+      failed_count: 1,
+      error_code: "request_timeout",
+      created_at: 200,
+    });
+    const view = await renderList([runningBatch, partialBatch]);
+    has(view, "task-item-batch-run", "生成中 · 2/4");
+    has(view, "task-batch-summary-batch-run", "1 个失败");
+    expect(view.byTestID("task-list-pinned").querySelector('[data-testid="task-item-batch-run"]')).not.toBeNull();
+    expect(view.byTestID("task-list-recent").querySelector('[data-testid="task-item-batch-partial"]')).not.toBeNull();
+    absent(view, "task-summary-failed");
+    expect(view.queryTestID("task-clear-all-finished")).not.toBeNull();
+    has(view, "task-item-batch-partial", "3/4 成功");
+    has(view, "task-batch-summary-batch-partial", "1 个失败");
+    has(view, "task-batch-summary-batch-partial", "远端请求超时");
+
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    has(view, "task-item-batch-partial", "3/4 succeeded");
+    has(view, "task-batch-summary-batch-partial", "1 failed");
+
+    await cleanupDom();
+    setLocaleForTest("zh-Hans");
+    const panelActive = await render(
+      <ConfigurationTaskFeedback
+        activeTask={runningBatch}
+        latestTask={runningBatch}
+        failureTask={null}
+        taskActions={["refresh", "abandon"]}
+        pendingTaskAction={undefined}
+        onTaskAction={undefined}
+        taskActionError={undefined}
+        taskActionErrorTask={undefined}
+        taskActionNotice={undefined}
+        onTaskActionErrorDismiss={() => {}}
+        onTaskActionNoticeDismiss={() => {}}
+        onOpenProviders={() => {}}
+      />,
+    );
+    has(panelActive, "configuration-task-bar", "生成中 · 2/4");
+    has(panelActive, "configuration-task-batch-summary", "1 个失败");
+
+    await panelActive.rerender(
+      <ConfigurationTaskFeedback
+        activeTask={undefined}
+        latestTask={partialBatch}
+        failureTask={null}
+        taskActions={[]}
+        pendingTaskAction={undefined}
+        onTaskAction={undefined}
+        taskActionError={undefined}
+        taskActionErrorTask={undefined}
+        taskActionNotice={undefined}
+        onTaskActionErrorDismiss={() => {}}
+        onTaskActionNoticeDismiss={() => {}}
+        onOpenProviders={() => {}}
+      />,
+    );
+    has(panelActive, "configuration-task-partial-summary", "3/4 成功");
+    has(panelActive, "configuration-task-partial-summary", "1 个失败");
+    has(panelActive, "configuration-task-partial-summary", "远端请求超时");
+
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    has(panelActive, "configuration-task-partial-summary", "3/4 succeeded");
+    has(panelActive, "configuration-task-partial-summary", "1 failed");
   });
 });

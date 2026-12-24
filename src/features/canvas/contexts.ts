@@ -1,4 +1,12 @@
-import { createContext } from "react";
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { NodeVersion } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
@@ -14,6 +22,16 @@ import type {
   VersionSwitchResult,
 } from "@/components/shared/workspaceContracts";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
+import type { ProjectTaskView } from "@/lib/taskState";
+import {
+  EMPTY_FRESH_BATCH_MAP,
+  clearFreshBatchEntry,
+  createFreshBatchTrackerState,
+  reconcileFreshBatchState,
+  type ExpandedVersionStoreState,
+} from "./freshBatchState";
+
+export type { ExpandedVersionStoreState };
 import {
   createIdleConnectionVisibilityState,
   type ConnectionVisibilityMode,
@@ -201,8 +219,69 @@ export const CanvasMinimapContext = createContext<CanvasMinimapContextValue>({
   registerCancelDrag: () => () => {},
 });
 
-export interface ExpandedVersionStoreState {
-  readonly expandedNodeID: string | null;
+export function useExpandedVersionState(
+  projectID: string,
+  taskView: ProjectTaskView,
+  nodes: readonly { id: string; selected?: boolean; data: { versionCount: number } }[],
+  tasksReady = true,
+): {
+  expandedStore: StoreApi<ExpandedVersionStoreState>;
+  getExpandedVersionNodeID: () => string | null;
+  setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
+  clearFreshBatchIfOutside: (nodeID: string, selectedTaskID: string) => void;
+} {
+  const trackerRef = useRef(createFreshBatchTrackerState(projectID));
+  const expandedStore = useMemo(
+    () =>
+      createStore<ExpandedVersionStoreState>(() => ({
+        expandedNodeID: null,
+        freshBatchByNode: EMPTY_FRESH_BATCH_MAP,
+      })),
+    [],
+  );
+  const getExpandedVersionNodeID = useCallback(
+    () => expandedStore.getState().expandedNodeID,
+    [expandedStore],
+  );
+  const setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>> = useCallback(
+    (update) => {
+      const current = expandedStore.getState().expandedNodeID;
+      const next = typeof update === "function" ? update(current) : update;
+      if (current && current !== next) {
+        clearFreshBatchEntry(expandedStore, trackerRef.current, current);
+      }
+      if (current === next) return;
+      expandedStore.setState({ expandedNodeID: next });
+    },
+    [expandedStore],
+  );
+  const clearFreshBatchIfOutside = useCallback(
+    (nodeID: string, selectedTaskID: string) => {
+      clearFreshBatchEntry(expandedStore, trackerRef.current, nodeID, selectedTaskID);
+    },
+    [expandedStore],
+  );
+
+  useEffect(() => {
+    const selectedNodes = nodes.filter((node) => node.selected);
+    reconcileFreshBatchState({
+      tracker: trackerRef.current,
+      store: expandedStore,
+      projectID,
+      taskView,
+      tasksReady,
+      selectedNodeID: selectedNodes.length === 1 ? selectedNodes[0]!.id : null,
+      versionCountFor: (nodeID) =>
+        nodes.find((candidate) => candidate.id === nodeID)?.data.versionCount ?? 0,
+    });
+  }, [expandedStore, nodes, projectID, taskView, tasksReady]);
+
+  return {
+    expandedStore,
+    getExpandedVersionNodeID,
+    setExpandedVersionNodeID,
+    clearFreshBatchIfOutside,
+  };
 }
 
 const defaultExpandedStore = createStore<ExpandedVersionStoreState>(() => ({
@@ -251,6 +330,7 @@ export interface VersionSelectorContextValue {
     selectedVersionID: string,
     returnFocus: HTMLElement | null,
   ) => void;
+  onDirectSwitchError?: (message: string) => void;
   onVersionListChange: (nodeID: string, versions: NodeVersion[]) => void;
   onAudioDrawerResize: (nodeID: string, height: number | null) => void;
 }

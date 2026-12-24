@@ -26,6 +26,7 @@ import {
   isActiveTaskStatus,
   isTerminalTaskStatus,
   nodeKindTaskTitle,
+  taskBatchFailureSummary,
   taskProgressPercent,
   taskStatusLabel,
   useTaskErrorMessage,
@@ -269,6 +270,7 @@ function taskStatusChipVariant(
     case "failed":
       return "danger";
     case "uncertain":
+    case "partial_succeeded":
       return "warning";
     case "succeeded":
       return "done";
@@ -297,7 +299,12 @@ function TaskItem({
   const percent = taskProgressPercent(task);
   const showProgress = isActiveTaskStatus(task.status);
   const taskError = useTaskErrorMessage(task);
+  const batchFailureSummary = task.requested_count > 1 ? taskBatchFailureSummary(task) : "";
+  const showBatchSummary =
+    Boolean(batchFailureSummary) &&
+    (task.status === "partial_succeeded" || !isTerminalTaskStatus(task.status));
   const showUncertainError = task.status === "uncertain" && Boolean(taskError);
+  const showPartialError = task.status === "partial_succeeded" && Boolean(taskError);
   const terminal = isTerminalTaskStatus(task.status);
   const node = nodeProjection.get(task.node_id);
   const nodeRemoved = canvasReadState === "ready" && !node;
@@ -387,6 +394,21 @@ function TaskItem({
           title={taskError}
         >
           {taskError}
+        </span>
+      ) : null}
+
+      {showBatchSummary || showPartialError ? (
+        <span
+          className={cn(
+            "block text-[11px] leading-[1.45] tabular-nums [overflow-wrap:anywhere]",
+            task.status === "partial_succeeded" || task.status === "uncertain"
+              ? "text-status-warning"
+              : "text-ink-muted",
+          )}
+          data-testid={`task-batch-summary-${task.id}`}
+          title={showPartialError ? taskError : undefined}
+        >
+          {[batchFailureSummary, showPartialError ? taskError : ""].filter(Boolean).join(" · ")}
         </span>
       ) : null}
 

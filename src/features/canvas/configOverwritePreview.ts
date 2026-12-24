@@ -99,6 +99,7 @@ export interface CanvasVersionOperationsDeps {
   onConfigApplied: (receipt: ConfigApplicationReceipt) => void;
   onVersionApplyError?: (error: VersionApplyError) => void;
   onClearVersionApplyError?: (nodeID: string) => void;
+  onVersionSwitched?: (nodeID: string, version: NodeVersion) => void;
   allocateCommitSeq?: () => number;
   formatError?: (cause: unknown) => string;
   flushConfig?: (nodeID: string) => Promise<void>;
@@ -455,6 +456,7 @@ export function createCanvasVersionOperations(
       } catch (cause) {
         throw new Error(formatError(cause));
       }
+      deps.onVersionSwitched?.(nodeID, version);
       try {
         await deps.reloadCanvas(nodeID);
       } catch (cause) {
@@ -489,6 +491,7 @@ export function createCanvasVersionOperations(
         }
         throw new Error(formatError(cause));
       }
+      deps.onVersionSwitched?.(nodeID, version);
       let outcome: VersionApplyOutcome = {
         status: "applied",
         message: formatAppliedMessage(switched.apply_result),

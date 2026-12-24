@@ -14,7 +14,7 @@ type recoveryItem struct {
 	record         TaskRecord
 	statements     []sqlite.Statement
 	publish        bool
-	enqueueArchive bool
+	archiveIndices []int
 }
 
 // reconcileOnStartup 严格按优先级 1 → 4 收敛启动遗留的非终态任务
@@ -49,18 +49,24 @@ func (engine *taskEngine) reconcileTasks(ctx context.Context, protectedMode bool
 	dbCtx, cancel := context.WithTimeout(ctx, mediaDBTimeout)
 	defer cancel()
 	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
-		rows, err := service.store.Query(writeCtx, `SELECT `+taskColumns+` FROM generation_tasks
-			WHERE status IN (`+nonTerminalStatusList()+`)
-			ORDER BY created_at ASC,id ASC`)
+		records, err := service.queryTaskRecords(
+			writeCtx,
+			`t.status IN (`+nonTerminalStatusList()+`)`,
+			`t.created_at ASC,t.id ASC,c.candidate_index ASC`,
+		)
 		if err != nil {
 			return err
 		}
-		for _, row := range rows.Values {
-			record, err := taskRecordFromRow(row)
-			if err != nil {
-				return err
+		for _, record := range records {
+			var (
+				item     recoveryItem
+				priority int
+			)
+			if record.NodeKind == NodeKindText {
+				item, priority = engine.planTextRecovery(record, includeLocal, now)
+			} else {
+				item, priority = engine.planCandidateRecovery(record, protectedMode, includeLocal, now)
 			}
-			item, priority := engine.planRecovery(record, protectedMode, includeLocal, now)
 			if priority == 0 {
 				continue
 			}
@@ -86,60 +92,165 @@ func (engine *taskEngine) reconcileTasks(ctx context.Context, protectedMode bool
 			if item.publish {
 				service.publishTask(service.presentTaskSummary(item.record), "updated", false)
 			}
-			if item.enqueueArchive {
-				engine.enqueueArchive(item.record.ID, item.record.ProviderID)
+			for _, candIdx := range item.archiveIndices {
+				engine.enqueueCandidateArchive(item.record.ID, candIdx, item.record.ProviderID)
 			}
 		}
 	}
 	return nil
 }
 
-func (engine *taskEngine) planRecovery(record TaskRecord, protectedMode bool, includeLocal bool, now int64) (recoveryItem, int) {
-	if includeLocal {
-		switch {
-		case record.Status == TaskStatusPending:
-			return recoveryFailedItem(record, CodeLocalQueuedInterrupted, now), 1
-		case record.Status == TaskStatusSubmitting && record.SubmitEvidence == SubmitEvidenceNotSent:
-			return recoveryFailedItem(record, CodeLocalQueuedInterrupted, now), 1
-		case record.NodeKind == NodeKindText && record.Status == TaskStatusRunning:
-			return recoveryFailedItem(record, CodeTextInterruptedOnRestart, now), 1
-		case record.Status == TaskStatusArchiving && !record.HasRemoteLocator():
-			return recoveryFailedItem(record, CodeSyncArchiveInterrupted, now), 1
-		}
-		if record.Status == TaskStatusSubmitting && record.SubmitEvidence == SubmitEvidenceAmbiguous && !record.HasRemoteLocator() {
-			return recoverySubmitUncertainItem(record, CodeSubmitInterruptedUncertain, now), 2
+func (engine *taskEngine) planCandidateRecovery(record TaskRecord, protectedMode bool, includeLocal bool, now int64) (recoveryItem, int) {
+	candidates := cloneCandidateRecords(record.Candidates)
+	changed := make([]int, 0, len(candidates))
+	var archiveIndices []int
+	bestPriority := 0
+	bump := func(p int) {
+		if bestPriority == 0 || p < bestPriority {
+			bestPriority = p
 		}
 	}
-	if !record.HasRemoteLocator() {
-		return recoveryItem{}, 0
-	}
-	if protectedMode {
-		if item, changed := recoverySuspendItem(record, now); changed {
-			return item, 3
+	_, providerOK := engine.service.providerCopy(record.ProviderID)
+	for i := range candidates {
+		c := &candidates[i]
+		if isTerminalStatus(c.Status) {
+			continue
 		}
-		return recoveryItem{}, 0
-	}
-	if _, ok := engine.service.providerCopy(record.ProviderID); !ok {
-		if item, changed := recoveryProviderMissingItem(record, now); changed {
-			return item, 4
-		}
-		return recoveryItem{}, 0
-	}
-	switch record.Status {
-	case TaskStatusQueued, TaskStatusRunning:
-		return recoveryResumePollItem(record, now), 3
-	case TaskStatusArchiving:
-		return recoveryArchiveResumeItem(record, now), 3
-	case TaskStatusUncertain:
-		if record.ErrorCode == CodeProviderMissing {
-			if item, changed := recoveryClearProviderMissingItem(record, now); changed {
-				return item, 3
+		if includeLocal {
+			switch {
+			case c.Status == TaskStatusPending:
+				c.Status = TaskStatusFailed
+				c.ErrorCode = CodeLocalQueuedInterrupted
+				c.ErrorParams = map[string]string{}
+				c.NextPollAt = 0
+				c.PollFailCount = 0
+				c.FinishedAt = now
+				c.UpdatedAt = now
+				changed = append(changed, i)
+				bump(1)
+				continue
+			case c.Status == TaskStatusSubmitting && c.SubmitEvidence == SubmitEvidenceNotSent:
+				c.Status = TaskStatusFailed
+				c.ErrorCode = CodeLocalQueuedInterrupted
+				c.ErrorParams = map[string]string{}
+				c.NextPollAt = 0
+				c.PollFailCount = 0
+				c.FinishedAt = now
+				c.UpdatedAt = now
+				changed = append(changed, i)
+				bump(1)
+				continue
+			case c.Status == TaskStatusArchiving && !c.HasRemoteLocator():
+				c.Status = TaskStatusFailed
+				c.ErrorCode = CodeSyncArchiveInterrupted
+				c.ErrorParams = map[string]string{}
+				c.NextPollAt = 0
+				c.PollFailCount = 0
+				c.FinishedAt = now
+				c.UpdatedAt = now
+				changed = append(changed, i)
+				bump(1)
+				continue
+			case c.Status == TaskStatusSubmitting && c.SubmitEvidence == SubmitEvidenceAmbiguous && !c.HasRemoteLocator():
+				c.Status = TaskStatusUncertain
+				c.ErrorCode = CodeSubmitInterruptedUncertain
+				c.ErrorParams = map[string]string{}
+				c.NextPollAt = 0
+				c.UpdatedAt = now
+				changed = append(changed, i)
+				bump(2)
+				continue
 			}
+		}
+		if !c.HasRemoteLocator() {
+			continue
+		}
+		if protectedMode {
+			if c.NextPollAt != 0 {
+				c.NextPollAt = 0
+				c.UpdatedAt = now
+				changed = append(changed, i)
+				bump(3)
+			}
+			continue
+		}
+		if !providerOK {
+			if !(c.Status == TaskStatusUncertain && c.ErrorCode == CodeProviderMissing &&
+				c.NextPollAt == 0 && len(c.ErrorParams) == 0) {
+				c.Status = TaskStatusUncertain
+				c.ErrorCode = CodeProviderMissing
+				c.ErrorParams = map[string]string{}
+				c.NextPollAt = 0
+				c.UpdatedAt = now
+				changed = append(changed, i)
+				bump(4)
+			}
+			continue
+		}
+		switch c.Status {
+		case TaskStatusQueued, TaskStatusRunning:
+			nextPollAt := now + startupRecoveryPollDelay.Milliseconds()
+			if nextPollAt <= now {
+				nextPollAt = now + 1
+			}
+			c.NextPollAt = nextPollAt
+			c.UpdatedAt = now
+			changed = append(changed, i)
+			bump(3)
+		case TaskStatusArchiving:
+			archiveIndices = append(archiveIndices, c.CandidateIndex)
+			if c.NextPollAt != 0 {
+				c.NextPollAt = 0
+				c.UpdatedAt = now
+				changed = append(changed, i)
+			}
+			bump(3)
+		case TaskStatusUncertain:
+			if c.ErrorCode == CodeProviderMissing {
+				c.ErrorCode = ""
+				c.ErrorParams = map[string]string{}
+				c.NextPollAt = 0
+				c.UpdatedAt = now
+				changed = append(changed, i)
+				bump(3)
+			} else if c.NextPollAt != 0 {
+				c.NextPollAt = 0
+				c.UpdatedAt = now
+				changed = append(changed, i)
+				bump(3)
+			}
+		}
+	}
+	if bestPriority == 0 {
+		return recoveryItem{}, 0
+	}
+	item := recoveryItem{
+		record:         record,
+		archiveIndices: archiveIndices,
+	}
+	if len(changed) > 0 {
+		stmts, agg, err := buildCandidateCommitStatements(record, candidates, changed, now)
+		if err != nil {
 			return recoveryItem{}, 0
 		}
-		if item, changed := recoveryQuietUncertainItem(record, now); changed {
-			return item, 3
-		}
+		applyAggregateToRecord(&item.record, agg, candidates)
+		item.statements = stmts
+		item.publish = true
+	}
+	return item, bestPriority
+}
+
+func (engine *taskEngine) planTextRecovery(record TaskRecord, includeLocal bool, now int64) (recoveryItem, int) {
+	if !includeLocal {
+		return recoveryItem{}, 0
+	}
+	switch {
+	case record.Status == TaskStatusPending:
+		return recoveryFailedItem(record, CodeLocalQueuedInterrupted, now), 1
+	case record.Status == TaskStatusSubmitting && record.SubmitEvidence == SubmitEvidenceNotSent:
+		return recoveryFailedItem(record, CodeLocalQueuedInterrupted, now), 1
+	case record.Status == TaskStatusRunning:
+		return recoveryFailedItem(record, CodeTextInterruptedOnRestart, now), 1
 	}
 	return recoveryItem{}, 0
 }
@@ -173,137 +284,4 @@ func recoveryFailedItem(record TaskRecord, code string, now int64) recoveryItem 
 			},
 		},
 	}
-}
-
-func recoverySubmitUncertainItem(record TaskRecord, code string, now int64) recoveryItem {
-	next := record
-	next.Status = TaskStatusUncertain
-	next.ErrorCode = code
-	next.ErrorParams = map[string]string{}
-	next.NextPollAt = 0
-	next.UpdatedAt = now
-	return recoveryItem{
-		record:  next,
-		publish: true,
-		statements: []sqlite.Statement{{
-			SQL: `UPDATE generation_tasks
-				SET status=?, error_code=?, error_params='{}', next_poll_at=0, updated_at=?
-				WHERE id=? AND status=? AND submit_evidence=?`,
-			Args: []any{
-				string(TaskStatusUncertain), code, now, record.ID,
-				string(record.Status), string(record.SubmitEvidence),
-			},
-		}},
-	}
-}
-
-func recoverySuspendItem(record TaskRecord, now int64) (recoveryItem, bool) {
-	if record.NextPollAt == 0 {
-		return recoveryItem{}, false
-	}
-	next := record
-	next.NextPollAt = 0
-	next.UpdatedAt = now
-	return recoveryItem{
-		record:  next,
-		publish: true,
-		statements: []sqlite.Statement{{
-			SQL:  `UPDATE generation_tasks SET next_poll_at=0, updated_at=? WHERE id=? AND status=?`,
-			Args: []any{now, record.ID, string(record.Status)},
-		}},
-	}, true
-}
-
-func recoveryResumePollItem(record TaskRecord, now int64) recoveryItem {
-	nextPollAt := now + startupRecoveryPollDelay.Milliseconds()
-	if nextPollAt <= now {
-		nextPollAt = now + 1
-	}
-	next := record
-	next.NextPollAt = nextPollAt
-	next.UpdatedAt = now
-	return recoveryItem{
-		record:  next,
-		publish: true,
-		statements: []sqlite.Statement{{
-			SQL:  `UPDATE generation_tasks SET next_poll_at=?, updated_at=? WHERE id=? AND status=?`,
-			Args: []any{nextPollAt, now, record.ID, string(record.Status)},
-		}},
-	}
-}
-
-func recoveryArchiveResumeItem(record TaskRecord, now int64) recoveryItem {
-	item := recoveryItem{record: record, enqueueArchive: true}
-	if record.NextPollAt != 0 {
-		next := record
-		next.NextPollAt = 0
-		next.UpdatedAt = now
-		item.record = next
-		item.publish = true
-		item.statements = []sqlite.Statement{{
-			SQL:  `UPDATE generation_tasks SET next_poll_at=0, updated_at=? WHERE id=? AND status=?`,
-			Args: []any{now, record.ID, string(record.Status)},
-		}}
-	}
-	return item
-}
-
-func recoveryQuietUncertainItem(record TaskRecord, now int64) (recoveryItem, bool) {
-	if record.NextPollAt == 0 {
-		return recoveryItem{}, false
-	}
-	next := record
-	next.NextPollAt = 0
-	next.UpdatedAt = now
-	return recoveryItem{
-		record:  next,
-		publish: true,
-		statements: []sqlite.Statement{{
-			SQL:  `UPDATE generation_tasks SET next_poll_at=0, updated_at=? WHERE id=? AND status=?`,
-			Args: []any{now, record.ID, string(record.Status)},
-		}},
-	}, true
-}
-
-func recoveryClearProviderMissingItem(record TaskRecord, now int64) (recoveryItem, bool) {
-	next := record
-	next.ErrorCode = ""
-	next.ErrorParams = map[string]string{}
-	next.NextPollAt = 0
-	next.UpdatedAt = now
-	return recoveryItem{
-		record:  next,
-		publish: true,
-		statements: []sqlite.Statement{{
-			SQL: `UPDATE generation_tasks
-				SET error_code='', error_params='{}', next_poll_at=0, updated_at=?
-				WHERE id=? AND status='uncertain' AND error_code=?`,
-			Args: []any{now, record.ID, CodeProviderMissing},
-		}},
-	}, true
-}
-
-func recoveryProviderMissingItem(record TaskRecord, now int64) (recoveryItem, bool) {
-	if record.Status == TaskStatusUncertain && record.ErrorCode == CodeProviderMissing &&
-		record.NextPollAt == 0 && len(record.ErrorParams) == 0 {
-		return recoveryItem{}, false
-	}
-	next := record
-	next.Status = TaskStatusUncertain
-	next.ErrorCode = CodeProviderMissing
-	next.ErrorParams = map[string]string{}
-	next.NextPollAt = 0
-	next.UpdatedAt = now
-	return recoveryItem{
-		record:  next,
-		publish: true,
-		statements: []sqlite.Statement{{
-			SQL: `UPDATE generation_tasks
-				SET status=?, error_code=?, error_params='{}', next_poll_at=0, updated_at=?
-				WHERE id=? AND status IN (` + nonTerminalStatusList() + `)`,
-			Args: []any{
-				string(TaskStatusUncertain), CodeProviderMissing, now, record.ID,
-			},
-		}},
-	}, true
 }

@@ -92,6 +92,7 @@ type NodeConfig struct {
 	OrderedImageMode   bool                                  `json:"ordered_image_mode,omitempty"`
 	ReferenceAdmission *ConfigReferenceAdmission             `json:"reference_admission,omitempty"`
 	InputMode          string                                `json:"input_mode"`
+	CandidateCount     int                                   `json:"candidate_count"`
 	Prompt             []generation.PromptToken              `json:"prompt"`
 	Params             map[string]string                     `json:"params"`
 	References         []ReferenceSlot                       `json:"references"`
@@ -134,12 +135,13 @@ type NodeContentSnapshot struct {
 
 // storedNodeConfig 是持久化在 node_config 表中的节点生成配置，不含派生的预览与校验诊断字段
 type storedNodeConfig struct {
-	ProviderID string                   `json:"provider_id"`
-	ModelID    string                   `json:"model_id"`
-	InputMode  string                   `json:"input_mode"`
-	Prompt     []generation.PromptToken `json:"prompt"`
-	Params     map[string]string        `json:"params"`
-	References []ReferenceSlot          `json:"references"`
+	ProviderID     string                   `json:"provider_id"`
+	ModelID        string                   `json:"model_id"`
+	InputMode      string                   `json:"input_mode"`
+	CandidateCount int                      `json:"candidate_count,omitempty"`
+	Prompt         []generation.PromptToken `json:"prompt"`
+	Params         map[string]string        `json:"params"`
+	References     []ReferenceSlot          `json:"references"`
 }
 
 type SavedPromptAttachmentRecipe struct {

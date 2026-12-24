@@ -104,7 +104,7 @@ func TestOutcomeStatementsRejectAndAdvanceVersion(t *testing.T) {
 		return generation.MediaOutcome{
 			ProjectID: "project", NodeID: target.ID, NodeKind: "image",
 			VersionID: "preallocated-version", OutputAssetID: output.ID,
-			OutputProjectID: "project", OutputKind: "image",
+			OutputProjectID: "project", OutputKind: "image", AdoptAsCurrent: true,
 		}
 	}
 	var plan generation.MediaOutcomePlan

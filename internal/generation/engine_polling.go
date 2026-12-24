@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,8 +19,9 @@ const (
 )
 
 type archiveEntry struct {
-	taskID     string
-	providerID string
+	taskID         string
+	candidateIndex int
+	providerID     string
 }
 
 func defaultPollDelay(elapsed time.Duration) time.Duration {
@@ -55,10 +57,10 @@ func (engine *taskEngine) controlLoop() {
 			}
 			continue
 		}
-		rows, err := engine.service.store.Query(engine.ctx, `SELECT id,next_poll_at
-			FROM generation_tasks
+		rows, err := engine.service.store.Query(engine.ctx, `SELECT task_id,candidate_index,next_poll_at
+			FROM generation_task_candidates
 			WHERE status IN ('queued','running') AND remote_task_id != '' AND next_poll_at > 0
-			ORDER BY next_poll_at ASC,id ASC LIMIT 64`)
+			ORDER BY next_poll_at ASC,task_id ASC,candidate_index ASC LIMIT 64`)
 		if err != nil {
 			if engine.ctx.Err() != nil {
 				return
@@ -73,19 +75,21 @@ func (engine *taskEngine) controlLoop() {
 		budgetFull := false
 		scheduled := 0
 		for _, row := range rows.Values {
-			if len(row) < 2 {
+			if len(row) < 3 {
 				continue
 			}
-			id, idOK := row[0].(string)
-			nextPollAt, nextOK := row[1].(int64)
-			if !idOK || !nextOK || id == "" {
+			taskID, idOK := row[0].(string)
+			candidateIndex, indexOK := row[1].(int64)
+			nextPollAt, nextOK := row[2].(int64)
+			if !idOK || !indexOK || !nextOK || taskID == "" {
 				continue
 			}
-			if engine.pollInflightContains(id) {
+			key := candidateExecKey(taskID, int(candidateIndex))
+			if engine.pollInflightContains(key) {
 				continue
 			}
 			if nextPollAt <= now {
-				claimed, full := engine.claimPollWorker(id)
+				claimed, full := engine.claimPollWorker(key)
 				if full {
 					budgetFull = true
 					break
@@ -95,10 +99,10 @@ func (engine *taskEngine) controlLoop() {
 				}
 				scheduled++
 				engine.wg.Add(1)
-				go func(taskID string) {
+				go func(key, taskID string, candidateIndex int) {
 					defer engine.wg.Done()
-					engine.runPollWorker(taskID)
-				}(id)
+					engine.runPollWorker(key, taskID, candidateIndex)
+				}(key, taskID, int(candidateIndex))
 				continue
 			}
 			if earliestFuture == 0 || nextPollAt < earliestFuture {
@@ -201,145 +205,172 @@ func (engine *taskEngine) signalPollDone() {
 	}
 }
 
-func (engine *taskEngine) runPollWorker(taskID string) {
+func (engine *taskEngine) runPollWorker(execKey, taskID string, candidateIndex int) {
 	defer func() {
 		engine.mu.Lock()
-		delete(engine.pollInflight, taskID)
+		delete(engine.pollInflight, execKey)
 		engine.mu.Unlock()
 		engine.signalPollDone()
 	}()
 	if engine.ctx.Err() != nil || engine.isPaused() || engine.service.isReadOnlyProtected() {
 		return
 	}
-	unlock := engine.lockTask(taskID)
-	defer unlock()
-	if engine.ctx.Err() != nil || engine.isPaused() || engine.service.isReadOnlyProtected() {
-		return
-	}
 	service := engine.service
-	record, err := service.loadTaskRecord(engine.ctx, taskID)
-	if err != nil {
+	var (
+		record    TaskRecord
+		candidate CandidateRecord
+		poller    AsyncPoller
+		conn      Connection
+		ready     bool
+	)
+	func() {
+		unlock := engine.lockTask(taskID)
+		defer unlock()
+		if engine.ctx.Err() != nil || engine.isPaused() || engine.service.isReadOnlyProtected() {
+			return
+		}
+		loaded, err := service.loadTaskRecord(engine.ctx, taskID)
+		if err != nil {
+			return
+		}
+		pos := candidateIndexIn(loaded.Candidates, candidateIndex)
+		if pos < 0 {
+			return
+		}
+		cand := loaded.Candidates[pos]
+		if cand.Status != TaskStatusQueued && cand.Status != TaskStatusRunning {
+			return
+		}
+		if strings.TrimSpace(cand.RemoteTaskID) == "" {
+			return
+		}
+		now := engine.nowMs()
+		if cand.NextPollAt == 0 || cand.NextPollAt > now {
+			return
+		}
+		resolved, resolvedPoller, err := service.asyncPollerForSnapshot(loaded.Snapshot)
+		if err != nil {
+			engine.settleCandidateUncertain(
+				taskID, candidateIndex, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
+				"", CodeExecutionDriverUnavailable, nil, nil,
+			)
+			return
+		}
+		provider, ok := service.providerCopy(loaded.ProviderID)
+		if !ok {
+			engine.settleCandidateUncertain(
+				taskID, candidateIndex, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
+				"", CodeProviderMissing, nil, nil,
+			)
+			return
+		}
+		if engine.service.isReadOnlyProtected() {
+			return
+		}
+		record = loaded
+		candidate = cand
+		poller = resolvedPoller
+		conn = service.mediaConnectionForRecord(loaded, provider, resolved)
+		ready = true
+	}()
+	if !ready {
 		return
 	}
-	if record.Status != TaskStatusQueued && record.Status != TaskStatusRunning {
-		return
-	}
-	if strings.TrimSpace(record.RemoteTaskID) == "" {
-		return
-	}
-	now := engine.nowMs()
-	if record.NextPollAt == 0 || record.NextPollAt > now {
-		return
-	}
-	resolved, poller, err := service.asyncPollerForSnapshot(record.Snapshot)
-	if err != nil {
-		engine.settleUncertainTask(
-			record, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
-			record.SubmitEvidence, CodeExecutionDriverUnavailable, nil, nil,
-		)
-		return
-	}
-	provider, ok := service.providerCopy(record.ProviderID)
-	if !ok {
-		engine.settleUncertainTask(
-			record, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
-			record.SubmitEvidence, CodeProviderMissing, nil, nil,
-		)
-		return
-	}
-	conn := service.mediaConnectionForRecord(record, provider, resolved)
-	if engine.service.isReadOnlyProtected() {
-		return
-	}
+	// 严禁在持有 lockTask 期间执行远端网络 I/O
 	pollCtx, cancel := context.WithTimeout(engine.ctx, mediaPollTimeout)
 	result, pollErr := poller.Poll(pollCtx, conn, RemoteHandle{
-		ID:   record.RemoteTaskID,
-		Meta: cloneStringMap(record.RemoteMeta.HandleMeta),
+		ID:   candidate.RemoteTaskID,
+		Meta: cloneStringMap(candidate.RemoteMeta.HandleMeta),
 	})
 	cancel()
 	if engine.ctx.Err() != nil {
 		return
 	}
+	unlock := engine.lockTask(taskID)
+	defer unlock()
 	if pollErr != nil {
-		engine.handlePollError(record, pollErr)
+		engine.handleCandidatePollError(record.ID, candidateIndex, pollErr)
 		return
 	}
-	engine.applyPollResult(record, result)
+	engine.applyCandidatePollResult(record.ID, record.ProviderID, candidateIndex, result)
 }
 
-func (engine *taskEngine) handlePollError(record TaskRecord, pollErr error) {
+func (engine *taskEngine) handleCandidatePollError(taskID string, candidateIndex int, pollErr error) {
 	_, taskErr := classifyDownloadError(pollErr)
 	code := taskErr.Code
 	params := cloneParamsOrEmpty(taskErr.Params)
 	expected := []TaskStatus{TaskStatusQueued, TaskStatusRunning}
 	if !taskErr.Retryable {
-		engine.settleUncertainTask(record, expected, record.SubmitEvidence, code, params, nil)
+		engine.settleCandidateUncertain(taskID, candidateIndex, expected, "", code, params, nil)
 		return
 	}
-	failCount := record.PollFailCount + 1
 	maxFails := engine.options.PollMaxFailCount
 	if maxFails <= 0 {
 		maxFails = 5
 	}
-	if failCount >= maxFails {
-		engine.settleUncertainTask(record, expected, record.SubmitEvidence, code, params, &failCount)
-		return
-	}
-	delay := pollErrorBackoffBase
-	for index := 1; index < failCount; index++ {
-		if delay >= maxPollErrorBackoff/2 {
-			delay = maxPollErrorBackoff
-			break
+	_, _, _ = engine.mutateCandidatesTx(taskID, true, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
+		pos := candidateIndexIn(candidates, candidateIndex)
+		if pos < 0 {
+			return nil, nil, nil
 		}
-		delay *= 2
-	}
-	if delay > maxPollErrorBackoff {
-		delay = maxPollErrorBackoff
-	}
-	if taskErr.RetryAfter > delay {
-		delay = taskErr.RetryAfter
-	}
-	now := engine.nowMs()
-	nextPollAt := now + delay.Milliseconds()
-	if nextPollAt <= now {
-		nextPollAt = now + 1
-	}
-	stmt := sqlite.Statement{
-		SQL: `UPDATE generation_tasks SET poll_fail_count=?, next_poll_at=?, updated_at=?
-			WHERE id=? AND status IN ('queued','running')`,
-		Args: []any{failCount, nextPollAt, now, record.ID},
-	}
-	engine.runTaskMutation(record, []sqlite.Statement{stmt}, 0, true, func(rec *TaskRecord) {
-		rec.PollFailCount = failCount
-		rec.NextPollAt = nextPollAt
-		rec.UpdatedAt = now
+		c := &candidates[pos]
+		if c.Status != TaskStatusQueued && c.Status != TaskStatusRunning {
+			return nil, nil, nil
+		}
+		failCount := c.PollFailCount + 1
+		if failCount >= maxFails {
+			c.Status = TaskStatusUncertain
+			c.ErrorCode = code
+			c.ErrorParams = cloneParamsOrEmpty(params)
+			if c.ErrorParams == nil {
+				c.ErrorParams = map[string]string{}
+			}
+			c.NextPollAt = 0
+			c.PollFailCount = failCount
+			c.UpdatedAt = now
+			return []int{pos}, nil, nil
+		}
+		delay := pollErrorBackoffBase
+		for index := 1; index < failCount; index++ {
+			if delay >= maxPollErrorBackoff/2 {
+				delay = maxPollErrorBackoff
+				break
+			}
+			delay *= 2
+		}
+		if delay > maxPollErrorBackoff {
+			delay = maxPollErrorBackoff
+		}
+		if taskErr.RetryAfter > delay {
+			delay = taskErr.RetryAfter
+		}
+		nextPollAt := now + delay.Milliseconds()
+		if nextPollAt <= now {
+			nextPollAt = now + 1
+		}
+		c.PollFailCount = failCount
+		c.NextPollAt = nextPollAt
+		c.UpdatedAt = now
+		return []int{pos}, nil, nil
 	})
 }
 
-func (engine *taskEngine) applyPollResult(record TaskRecord, result PollResult) {
+func (engine *taskEngine) applyCandidatePollResult(taskID, providerID string, candidateIndex int, result PollResult) {
+	expected := []TaskStatus{TaskStatusQueued, TaskStatusRunning}
 	switch result.Status {
 	case RemoteStatusCompleted:
-		engine.applyPollCompleted(record, result)
+		engine.completeArchivingCandidate(taskID, providerID, candidateIndex, expected, result.Progress, result.UpdatedMeta)
 	case RemoteStatusFailed:
 		code, params := pollResultErrorCode(result.Error, codeRemoteTaskFailed)
-		engine.settleTerminalTask(
-			record, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
-			TaskStatusFailed, record.SubmitEvidence, code, params,
-		)
+		engine.settleCandidateTerminal(taskID, candidateIndex, expected, TaskStatusFailed, "", code, params)
 	case RemoteStatusCancelled:
 		code, params := pollResultErrorCode(result.Error, "")
-		engine.settleTerminalTask(
-			record, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
-			TaskStatusCancelled, record.SubmitEvidence, code, params,
-		)
+		engine.settleCandidateTerminal(taskID, candidateIndex, expected, TaskStatusCancelled, "", code, params)
 	case RemoteStatusNotFound:
 		code, params := pollResultErrorCode(result.Error, codeRemoteTaskNotFound)
-		engine.settleTerminalTask(
-			record, []TaskStatus{TaskStatusQueued, TaskStatusRunning},
-			TaskStatusFailed, record.SubmitEvidence, code, params,
-		)
+		engine.settleCandidateTerminal(taskID, candidateIndex, expected, TaskStatusFailed, "", code, params)
 	default:
-		engine.applyPollProgress(record, result)
+		engine.applyCandidatePollProgress(taskID, candidateIndex, result)
 	}
 }
 
@@ -358,108 +389,95 @@ func pollResultErrorCode(err error, fallback string) (string, map[string]string)
 	return code, params
 }
 
-func (engine *taskEngine) applyPollCompleted(record TaskRecord, result PollResult) {
-	engine.completeArchivingTask(
-		record,
-		[]TaskStatus{TaskStatusQueued, TaskStatusRunning},
-		result.Progress,
-		result.UpdatedMeta,
-	)
-}
-
-func (engine *taskEngine) completeArchivingTask(
-	record TaskRecord,
+func (engine *taskEngine) completeArchivingCandidate(
+	taskID, providerID string,
+	candidateIndex int,
 	expectedStatuses []TaskStatus,
 	progress float64,
 	updatedMeta map[string]string,
 ) (TaskSummary, bool) {
-	meta := mergeRemoteMeta(record.RemoteMeta, updatedMeta)
-	encodedMeta, err := json.Marshal(meta)
-	if err != nil {
-		return TaskSummary{}, false
-	}
-	nextProgress := record.Progress
-	if progress > 0 {
-		nextProgress = clampProgress(progress)
-	}
-	now := engine.nowMs()
-	where, whereArgs := statusInClause(expectedStatuses)
-	args := []any{
-		string(TaskStatusArchiving), string(SubmitEvidenceAccepted), string(encodedMeta),
-		nextProgress, now, record.ID,
-	}
-	args = append(args, whereArgs...)
-	stmt := sqlite.Statement{
-		SQL: `UPDATE generation_tasks
-			SET status=?, submit_evidence=?, remote_meta_json=?, progress=?, next_poll_at=0,
-				poll_fail_count=0, error_code='', error_params='{}', updated_at=?
-			WHERE id=? AND status IN (` + where + `)`,
-		Args: args,
-	}
-	summary, ok := engine.runTaskMutation(record, []sqlite.Statement{stmt}, 0, true, func(rec *TaskRecord) {
-		rec.Status = TaskStatusArchiving
-		rec.SubmitEvidence = SubmitEvidenceAccepted
-		rec.RemoteMeta = meta
-		rec.Progress = nextProgress
-		rec.NextPollAt = 0
-		rec.PollFailCount = 0
-		rec.ErrorCode = ""
-		rec.ErrorParams = map[string]string{}
-		rec.UpdatedAt = now
+	summary, ok, _ := engine.mutateCandidatesTx(taskID, true, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
+		pos := candidateIndexIn(candidates, candidateIndex)
+		if pos < 0 {
+			return nil, nil, nil
+		}
+		c := &candidates[pos]
+		if !slices.Contains(expectedStatuses, c.Status) {
+			return nil, nil, nil
+		}
+		meta := mergeRemoteMeta(c.RemoteMeta, updatedMeta)
+		if _, err := json.Marshal(meta); err != nil {
+			return nil, nil, err
+		}
+		if progress > 0 {
+			c.Progress = clampProgress(progress)
+		}
+		c.Status = TaskStatusArchiving
+		c.SubmitEvidence = SubmitEvidenceAccepted
+		c.RemoteMeta = meta
+		c.NextPollAt = 0
+		c.PollFailCount = 0
+		c.ErrorCode = ""
+		c.ErrorParams = map[string]string{}
+		c.UpdatedAt = now
+		return []int{pos}, nil, nil
 	})
 	if !ok {
 		return TaskSummary{}, false
 	}
-	engine.enqueueArchive(record.ID, record.ProviderID)
+	engine.enqueueCandidateArchive(taskID, candidateIndex, providerID)
 	return summary, true
 }
 
-func (engine *taskEngine) applyPollProgress(record TaskRecord, result PollResult) {
-	nextStatus := record.Status
-	switch result.Status {
-	case RemoteStatusQueued:
-		nextStatus = TaskStatusQueued
-	case RemoteStatusRunning:
-		nextStatus = TaskStatusRunning
-	}
-	progress := record.Progress
-	if result.Progress > 0 {
-		progress = clampProgress(result.Progress)
-	}
-	meta := mergeRemoteMeta(record.RemoteMeta, result.UpdatedMeta)
-	metaChanged := !maps.Equal(meta.HandleMeta, record.RemoteMeta.HandleMeta) ||
-		(meta.DirectOutput == nil) != (record.RemoteMeta.DirectOutput == nil)
-	encodedMeta, err := json.Marshal(meta)
-	if err != nil {
-		return
-	}
-	now := engine.nowMs()
-	delay := pollDelayFor(now, record.CreatedAt, result.NextPollAfter)
-	nextPollAt := now + delay.Milliseconds()
-	if nextPollAt <= now {
-		nextPollAt = now + 1
-	}
-	observable := nextStatus != record.Status || progress != record.Progress || metaChanged
-	updatedAt := record.UpdatedAt
-	if observable {
-		updatedAt = now
-	}
-	stmt := sqlite.Statement{
-		SQL: `UPDATE generation_tasks
-			SET status=?, progress=?, remote_meta_json=?, next_poll_at=?, poll_fail_count=0, updated_at=?
-			WHERE id=? AND status IN ('queued','running')`,
-		Args: []any{
-			string(nextStatus), progress, string(encodedMeta), nextPollAt, updatedAt, record.ID,
-		},
-	}
-	engine.runTaskMutation(record, []sqlite.Statement{stmt}, 0, observable, func(rec *TaskRecord) {
-		rec.Status = nextStatus
-		rec.Progress = progress
-		rec.RemoteMeta = meta
-		rec.NextPollAt = nextPollAt
-		rec.PollFailCount = 0
-		rec.UpdatedAt = updatedAt
+func (engine *taskEngine) applyCandidatePollProgress(taskID string, candidateIndex int, result PollResult) {
+	observable := false
+	summary, applied, _ := engine.mutateCandidatesTx(taskID, false, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
+		pos := candidateIndexIn(candidates, candidateIndex)
+		if pos < 0 {
+			return nil, nil, nil
+		}
+		c := &candidates[pos]
+		if c.Status != TaskStatusQueued && c.Status != TaskStatusRunning {
+			return nil, nil, nil
+		}
+		nextStatus := c.Status
+		switch result.Status {
+		case RemoteStatusQueued:
+			nextStatus = TaskStatusQueued
+		case RemoteStatusRunning:
+			nextStatus = TaskStatusRunning
+		}
+		progress := c.Progress
+		if result.Progress > 0 {
+			progress = clampProgress(result.Progress)
+		}
+		meta := mergeRemoteMeta(c.RemoteMeta, result.UpdatedMeta)
+		metaChanged := !maps.Equal(meta.HandleMeta, c.RemoteMeta.HandleMeta) ||
+			(meta.DirectOutput == nil) != (c.RemoteMeta.DirectOutput == nil)
+		if _, err := json.Marshal(meta); err != nil {
+			return nil, nil, err
+		}
+		delay := pollDelayFor(now, c.CreatedAt, result.NextPollAfter)
+		nextPollAt := now + delay.Milliseconds()
+		if nextPollAt <= now {
+			nextPollAt = now + 1
+		}
+		observable = nextStatus != c.Status || progress != c.Progress || metaChanged
+		updatedAt := c.UpdatedAt
+		if observable {
+			updatedAt = now
+		}
+		c.Status = nextStatus
+		c.Progress = progress
+		c.RemoteMeta = meta
+		c.NextPollAt = nextPollAt
+		c.PollFailCount = 0
+		c.UpdatedAt = updatedAt
+		return []int{pos}, nil, nil
 	})
+	if applied && observable {
+		engine.service.publishTask(summary, "updated", false)
+	}
 }
 
 func clampProgress(progress float64) float64 {
@@ -472,20 +490,23 @@ func clampProgress(progress float64) float64 {
 	return progress
 }
 
-func (engine *taskEngine) enqueueArchive(taskID, providerID string) {
-	if taskID == "" || providerID == "" {
+func (engine *taskEngine) enqueueCandidateArchive(taskID string, candidateIndex int, providerID string) {
+	if taskID == "" || providerID == "" || candidateIndex < 0 {
 		return
 	}
 	if engine.service.isReadOnlyProtected() {
 		return
 	}
+	key := candidateExecKey(taskID, candidateIndex)
 	engine.mu.Lock()
-	if engine.closed || engine.paused || engine.archiveQueued[taskID] || engine.activeExec[taskID] != nil {
+	if engine.closed || engine.paused || engine.archiveQueued[key] || engine.activeExec[key] != nil {
 		engine.mu.Unlock()
 		return
 	}
-	engine.archiveQueued[taskID] = true
-	engine.archiveQueue = append(engine.archiveQueue, archiveEntry{taskID: taskID, providerID: providerID})
+	engine.archiveQueued[key] = true
+	engine.archiveQueue = append(engine.archiveQueue, archiveEntry{
+		taskID: taskID, candidateIndex: candidateIndex, providerID: providerID,
+	})
 	engine.mu.Unlock()
 	engine.signalArchive()
 }
@@ -523,8 +544,8 @@ func (engine *taskEngine) archiveLoop() {
 		go func(entry archiveEntry, execCtx context.Context, exec *activeExecution, releaseSlot func()) {
 			defer engine.wg.Done()
 			defer releaseSlot()
-			defer engine.unregisterExec(entry.taskID, exec)
-			engine.runArchiveTask(execCtx, exec, entry.taskID)
+			defer engine.unregisterExec(exec.execKey, exec)
+			engine.runArchiveCandidate(execCtx, exec, entry.taskID, entry.candidateIndex)
 		}(entry, execCtx, exec, releaseSlot)
 	}
 }
@@ -534,22 +555,25 @@ func (engine *taskEngine) seedArchiveQueue() {
 		engine.service.isReadOnlyProtected() {
 		return
 	}
-	rows, err := engine.service.store.Query(engine.ctx, `SELECT id,provider_id FROM generation_tasks
-		WHERE status='archiving' AND (remote_task_id != '' OR remote_meta_json LIKE '%"direct_output"%')
-		ORDER BY created_at ASC,id ASC LIMIT 64`)
+	rows, err := engine.service.store.Query(engine.ctx, `SELECT c.task_id,c.candidate_index,t.provider_id
+		FROM generation_task_candidates c
+		JOIN generation_tasks t ON t.id=c.task_id
+		WHERE c.status='archiving' AND (c.remote_task_id != '' OR c.remote_meta_json LIKE '%"direct_output"%')
+		ORDER BY c.created_at ASC,c.task_id ASC,c.candidate_index ASC LIMIT 64`)
 	if err != nil {
 		return
 	}
 	for _, row := range rows.Values {
-		if len(row) < 2 {
+		if len(row) < 3 {
 			continue
 		}
-		id, idOK := row[0].(string)
-		providerID, providerOK := row[1].(string)
-		if !idOK || !providerOK || id == "" || providerID == "" {
+		taskID, idOK := row[0].(string)
+		candidateIndex, indexOK := row[1].(int64)
+		providerID, providerOK := row[2].(string)
+		if !idOK || !indexOK || !providerOK || taskID == "" || providerID == "" {
 			continue
 		}
-		engine.enqueueArchive(id, providerID)
+		engine.enqueueCandidateArchive(taskID, int(candidateIndex), providerID)
 	}
 }
 
@@ -562,17 +586,27 @@ func (engine *taskEngine) waitArchiveSignal() bool {
 	}
 }
 
-func (engine *taskEngine) runArchiveTask(execCtx context.Context, exec *activeExecution, taskID string) {
+func (engine *taskEngine) runArchiveCandidate(execCtx context.Context, exec *activeExecution, taskID string, candidateIndex int) {
 	service := engine.service
 	if service.isReadOnlyProtected() {
 		return
 	}
 	// 先登记取消句柄再载入状态，防止并发 Abandon 在载入与登记窗口间胜出后无法中断下载
-	unregister := engine.bindActiveDownload(taskID)
+	unregister := engine.bindActiveDownload(exec.execKey, taskID)
 	defer unregister()
 	unlock := engine.lockTask(taskID)
 	record, err := service.loadTaskRecord(execCtx, taskID)
-	if err != nil || record.Status != TaskStatusArchiving || !record.HasRemoteLocator() {
+	if err != nil {
+		unlock()
+		return
+	}
+	pos := candidateIndexIn(record.Candidates, candidateIndex)
+	if pos < 0 {
+		unlock()
+		return
+	}
+	cand := record.Candidates[pos]
+	if cand.Status != TaskStatusArchiving || !cand.HasRemoteLocator() {
 		unlock()
 		return
 	}
@@ -580,49 +614,50 @@ func (engine *taskEngine) runArchiveTask(execCtx context.Context, exec *activeEx
 	if execCtx.Err() != nil {
 		return
 	}
-	if strings.TrimSpace(record.RemoteTaskID) == "" && record.RemoteMeta.DirectOutput != nil {
+	if strings.TrimSpace(cand.RemoteTaskID) == "" && cand.RemoteMeta.DirectOutput != nil {
 		resolved, _, resolveErr := service.mediaProtocolForSnapshot(record.Snapshot)
 		if resolveErr != nil {
-			engine.settleTerminalTask(
-				record, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
-				record.SubmitEvidence, CodeExecutionDriverUnavailable, nil,
+			engine.settleCandidateTerminal(
+				taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
+				"", CodeExecutionDriverUnavailable, nil,
 			)
 			return
 		}
-		direct := *record.RemoteMeta.DirectOutput
-		direct.AllowedAuthHosts = append([]string(nil), record.RemoteMeta.DirectOutput.AllowedAuthHosts...)
-		engine.downloadDirectURLAndArchive(execCtx, record, resolved, &direct)
+		direct := *cand.RemoteMeta.DirectOutput
+		direct.AllowedAuthHosts = append([]string(nil), cand.RemoteMeta.DirectOutput.AllowedAuthHosts...)
+		engine.downloadCandidateDirectURLAndArchive(execCtx, record, candidateIndex, resolved, &direct)
 		return
 	}
 	resolved, poller, err := service.asyncPollerForSnapshot(record.Snapshot)
 	if err != nil {
-		engine.settleTerminalTask(
-			record, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
-			record.SubmitEvidence, CodeExecutionDriverUnavailable, nil,
+		engine.settleCandidateTerminal(
+			taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
+			"", CodeExecutionDriverUnavailable, nil,
 		)
 		return
 	}
 	provider, ok := service.providerCopy(record.ProviderID)
 	if !ok {
-		engine.settleUncertainTask(
-			record, []TaskStatus{TaskStatusArchiving}, record.SubmitEvidence,
+		engine.settleCandidateUncertain(
+			taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, "",
 			CodeProviderMissing, nil, nil,
 		)
 		return
 	}
 	conn := service.mediaConnectionForRecord(record, provider, resolved)
-	handle := RemoteHandle{ID: record.RemoteTaskID, Meta: cloneStringMap(record.RemoteMeta.HandleMeta)}
-	engine.downloadRemoteArtifactAndArchive(execCtx, record, poller, conn, handle)
+	handle := RemoteHandle{ID: cand.RemoteTaskID, Meta: cloneStringMap(cand.RemoteMeta.HandleMeta)}
+	engine.downloadCandidateRemoteArtifactAndArchive(execCtx, record.ID, candidateIndex, poller, conn, handle)
 }
 
-func (engine *taskEngine) downloadRemoteArtifactAndArchive(
+func (engine *taskEngine) downloadCandidateRemoteArtifactAndArchive(
 	execCtx context.Context,
-	record TaskRecord,
+	taskID string,
+	candidateIndex int,
 	poller AsyncPoller,
 	conn Connection,
 	handle RemoteHandle,
 ) {
-	engine.archiveDownloadWithRetry(execCtx, record, func(attemptCtx context.Context) (*ArtifactStream, error) {
+	engine.archiveCandidateDownloadWithRetry(execCtx, taskID, candidateIndex, func(attemptCtx context.Context) (*ArtifactStream, error) {
 		return poller.Download(attemptCtx, conn, handle)
 	})
 }

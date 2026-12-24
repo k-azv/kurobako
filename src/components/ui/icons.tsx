@@ -32,6 +32,7 @@ import {
   Image as KubaiImage,
   Info as KubaiInfo,
   Italic as KubaiItalic,
+  LayoutGrid as KubaiLayoutGrid,
   Layers as KubaiLayers,
   Library as KubaiLibrary,
   Link as KubaiLink,
@@ -137,6 +138,10 @@ export const Heading1: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiHead
 export const ImageIcon: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiImage, "ImageIcon");
 export const Info: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiInfo);
 export const Italic: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiItalic);
+export const LayoutGrid: IconComponent = /* @__PURE__ */ withAutoTrigger(
+  KubaiLayoutGrid,
+  "LayoutGrid",
+);
 export const Layers3: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLayers, "Layers3");
 export const Library: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLibrary);
 export const Link: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLink);

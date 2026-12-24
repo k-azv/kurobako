@@ -46,6 +46,7 @@ import {
 import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { focusConnectedElement } from "@/lib/focus";
+import { isSameBatchDirectSwitch } from "@/lib/versionBatch";
 import { FloatingVersionStack, renderAudioVersionStack } from "./versionSelectorViews";
 
 const VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS = 600;
@@ -238,6 +239,10 @@ export function VersionSelector({
   const ctx = useContext(VersionSelectorContext);
   const multiSelected = useContext(MultiSelectionContext)?.has(nodeID) ?? false;
   const expanded = useStore(ctx.expandedStore, (state) => state.expandedNodeID === nodeID);
+  const freshBatchTaskID = useStore(
+    ctx.expandedStore,
+    (state) => state.freshBatchByNode?.get(nodeID) ?? null,
+  );
   const [prefetchedKey, setPrefetchedKey] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
@@ -255,6 +260,7 @@ export function VersionSelector({
   const listRequestSeqRef = useRef(0);
   const inFlightSeqRef = useRef(0);
   const inFlightApplyRef = useRef<{ nodeID: string; seq: number } | null>(null);
+  const inFlightSwitchRef = useRef(false);
   const appliedTimerRef = useRef<number | null>(null);
   const pendingApplyFocusRef = useRef<{ element: HTMLElement; versionID: string } | null>(null);
   const prevExpandedRef = useRef(expanded);
@@ -304,6 +310,14 @@ export function VersionSelector({
     () => (isFresh || keepStaleForTransition ? loadedVersions.items : []),
     [isFresh, keepStaleForTransition, loadedVersions],
   );
+  const selectedVersion = useMemo(
+    () => versions.find((item) => item.id === selectedVersionID) ?? null,
+    [selectedVersionID, versions],
+  );
+  const selectedVersionRef = useRef<NodeVersion | null>(selectedVersion);
+  useLayoutEffect(() => {
+    selectedVersionRef.current = selectedVersion;
+  }, [selectedVersion]);
 
   const clearAppliedTimer = useCallback(() => {
     if (appliedTimerRef.current === null) return;
@@ -553,9 +567,34 @@ export function VersionSelector({
     }
     ctx.setExpandedNodeID(expanded ? null : nodeID);
   };
+  const performDirectSwitch = (version: NodeVersion) => {
+    if (inFlightSwitchRef.current) return;
+    const switchNodeID = nodeID;
+    inFlightSwitchRef.current = true;
+    void ctx
+      .onRequestSwitchVersion(switchNodeID, version, false)
+      .then((result) => {
+        if (result.apply?.status === "reload-failed" && currentNodeIDRef.current === switchNodeID) {
+          ctx.onDirectSwitchError?.(result.apply.message);
+        }
+      })
+      .catch((cause) => {
+        if (currentNodeIDRef.current !== switchNodeID) return;
+        ctx.onDirectSwitchError?.(
+          translateLibraryError(cause, activeMessages().canvasMediaOperationFailed()),
+        );
+      })
+      .finally(() => {
+        inFlightSwitchRef.current = false;
+      });
+  };
   const requestSwitch = (version: NodeVersion) => {
     if (pendingDelete || taskLocked || version.id === selectedVersionID) return;
     cancelPendingPointerSwitch();
+    if (isSameBatchDirectSwitch(selectedVersionRef.current, version)) {
+      performDirectSwitch(version);
+      return;
+    }
     setPendingVersion(version);
   };
   const requestPointerSwitch = (version: NodeVersion) => {
@@ -563,6 +602,10 @@ export function VersionSelector({
     cancelPendingPointerSwitch();
     switchTimer.current = window.setTimeout(() => {
       switchTimer.current = null;
+      if (isSameBatchDirectSwitch(selectedVersionRef.current, version)) {
+        performDirectSwitch(version);
+        return;
+      }
       setPendingVersion(version);
     }, VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS);
   };
@@ -575,6 +618,10 @@ export function VersionSelector({
   const openSwitchDialog = (version: NodeVersion) => {
     cancelPendingPointerSwitch();
     setVersionMenu(null);
+    if (isSameBatchDirectSwitch(selectedVersionRef.current, version)) {
+      performDirectSwitch(version);
+      return;
+    }
     setPendingVersion(version);
   };
   const closeSwitchDialog = () => {
@@ -747,6 +794,7 @@ export function VersionSelector({
     expanded,
     nodeID,
     selectedVersionID,
+    freshBatchTaskID,
     taskLocked,
     loadError,
     applyingVersionID,

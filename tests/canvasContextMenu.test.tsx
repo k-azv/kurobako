@@ -346,7 +346,7 @@ describe("canvas selection and context menus", () => {
     const keyboard = createCanvasKeyboardMenu({
       canvas: { current: canvasEl },
       edges: [],
-      taskViewRef: { current: { activeTaskByNode: new Map(), latestTaskByNode: new Map(), nodeDisplayTaskByNode: new Map(), lockedNodeIDs: new Set(), nonTerminalCount: 0, unhandledFailedCount: 0, pinnedTasks: [], recentCompletedTasks: [], clearableCompletedIDs: [] } },
+      taskViewRef: { current: { tasksByID: new Map(), activeTaskByNode: new Map(), latestTaskByNode: new Map(), nodeDisplayTaskByNode: new Map(), lockedNodeIDs: new Set(), nonTerminalCount: 0, unhandledFailedCount: 0, pinnedTasks: [], recentCompletedTasks: [], clearableCompletedIDs: [] } },
       nodesRef: { current: [flowNode] },
       setMenu: (value) => { opened = typeof value === "function" ? value(opened) : value; },
       isEdgeInteractive: () => true,
@@ -406,6 +406,7 @@ describe("canvas selection and context menus", () => {
       edges: [],
       taskViewRef: {
         current: {
+          tasksByID: new Map(),
           activeTaskByNode: new Map(),
           latestTaskByNode: new Map(),
           nodeDisplayTaskByNode: new Map(),

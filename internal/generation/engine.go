@@ -23,12 +23,14 @@ const (
 )
 
 type activeExecution struct {
-	taskID     string
-	providerID string
-	stage      execStage
-	cancel     context.CancelFunc
-	done       chan struct{}
-	graceExp   atomic.Bool
+	execKey        string
+	taskID         string
+	candidateIndex int
+	providerID     string
+	stage          execStage
+	cancel         context.CancelFunc
+	done           chan struct{}
+	graceExp       atomic.Bool
 }
 
 type taskMutexEntry struct {
@@ -37,9 +39,10 @@ type taskMutexEntry struct {
 }
 
 type pendingCandidate struct {
-	id         string
-	providerID string
-	nodeKind   string
+	id             string
+	candidateIndex int
+	providerID     string
+	nodeKind       string
 }
 
 type taskEngine struct {
@@ -57,6 +60,7 @@ type taskEngine struct {
 	providerActive  map[string]int
 	activeExec      map[string]*activeExecution
 	taskLocks       map[string]*taskMutexEntry
+	preUploads      map[string]*taskPreUploadState
 	textStreams     map[string]*textStreamSession
 	textHub         *textStreamHub
 	dispatchNotify  chan struct{}
@@ -77,6 +81,7 @@ func newTaskEngine(service *Service) *taskEngine {
 		providerActive:  map[string]int{},
 		activeExec:      map[string]*activeExecution{},
 		taskLocks:       map[string]*taskMutexEntry{},
+		preUploads:      map[string]*taskPreUploadState{},
 		textStreams:     map[string]*textStreamSession{},
 		textHub:         newTextStreamHub(),
 		dispatchNotify:  make(chan struct{}, 1),
@@ -311,29 +316,44 @@ func (engine *taskEngine) dispatchOnce(ctx context.Context) bool {
 	}
 	engine.mu.Unlock()
 
-	rows, err := engine.service.store.Query(ctx, `SELECT id,provider_id,node_kind
-		FROM generation_tasks WHERE status=?
-		ORDER BY created_at ASC,id ASC LIMIT 64`, string(TaskStatusPending))
+	rows, err := engine.service.store.Query(ctx, `SELECT id,-1 AS candidate_index,provider_id,node_kind,created_at
+		FROM generation_tasks WHERE status=? AND execution_mode != ?
+		UNION ALL
+		SELECT c.task_id AS id,c.candidate_index,t.provider_id,t.node_kind,c.created_at
+		FROM generation_task_candidates c
+		JOIN generation_tasks t ON t.id=c.task_id
+		WHERE t.execution_mode=? AND c.status=?
+		ORDER BY created_at ASC,id ASC,candidate_index ASC LIMIT 64`,
+		string(TaskStatusPending), string(ExecutionModeFanout),
+		string(ExecutionModeFanout), string(TaskStatusPending),
+	)
 	if err != nil || len(rows.Values) == 0 {
 		return false
 	}
 	candidates := make([]pendingCandidate, 0, len(rows.Values))
 	for _, row := range rows.Values {
-		if len(row) != 3 {
+		if len(row) != 5 {
 			continue
 		}
 		id, idOK := row[0].(string)
-		providerID, providerOK := row[1].(string)
-		nodeKind, kindOK := row[2].(string)
-		if !idOK || !providerOK || !kindOK || id == "" {
+		candidateIndex, indexOK := row[1].(int64)
+		providerID, providerOK := row[2].(string)
+		nodeKind, kindOK := row[3].(string)
+		if !idOK || !indexOK || !providerOK || !kindOK || id == "" {
 			continue
 		}
-		candidates = append(candidates, pendingCandidate{id: id, providerID: providerID, nodeKind: nodeKind})
+		candidates = append(candidates, pendingCandidate{
+			id: id, candidateIndex: int(candidateIndex), providerID: providerID, nodeKind: nodeKind,
+		})
 	}
 	dispatched := false
 	for _, candidate := range candidates {
+		execKey := taskExecKey(candidate.id)
+		if candidate.candidateIndex >= 0 {
+			execKey = candidateExecKey(candidate.id, candidate.candidateIndex)
+		}
 		execCtx, exec, releaseSlot, ok := engine.tryClaimSlotAndRegister(
-			candidate.id, candidate.providerID, execStageClaiming,
+			execKey, candidate.id, candidate.candidateIndex, candidate.providerID, execStageClaiming,
 		)
 		if !ok {
 			if engine.isGlobalFullOrPaused() {
@@ -358,34 +378,39 @@ func (engine *taskEngine) isGlobalFullOrPaused() bool {
 }
 
 func (engine *taskEngine) tryClaimSlotAndRegister(
-	taskID, providerID string,
+	execKey, taskID string,
+	candidateIndex int,
+	providerID string,
 	initialStage execStage,
 ) (context.Context, *activeExecution, func(), bool) {
 	protected := engine.service.isReadOnlyProtected()
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	if engine.closed || engine.paused || protected || engine.activeExec[taskID] != nil ||
+	if engine.closed || engine.paused || protected || engine.activeExec[execKey] != nil ||
 		engine.globalActive >= engine.options.GlobalSlotLimit ||
 		engine.providerActive[providerID] >= engine.options.PerProviderSlotLimit {
 		return nil, nil, nil, false
 	}
-	ctx, exec, releaseSlot := engine.registerExecLocked(taskID, providerID, initialStage)
+	ctx, exec, releaseSlot := engine.registerExecLocked(execKey, taskID, candidateIndex, providerID, initialStage)
 	return ctx, exec, releaseSlot, true
 }
 
 // registerExecLocked 要求调用方持有 engine.mu 且已校验暂停/关闭/槽位与 activeExec
 func (engine *taskEngine) registerExecLocked(
-	taskID, providerID string,
+	execKey, taskID string,
+	candidateIndex int,
+	providerID string,
 	initialStage execStage,
 ) (context.Context, *activeExecution, func()) {
 	engine.globalActive++
 	engine.providerActive[providerID]++
 	ctx, cancel := context.WithCancel(engine.ctx)
 	exec := &activeExecution{
-		taskID: taskID, providerID: providerID, stage: initialStage,
+		execKey: execKey, taskID: taskID, candidateIndex: candidateIndex,
+		providerID: providerID, stage: initialStage,
 		cancel: cancel, done: make(chan struct{}),
 	}
-	engine.activeExec[taskID] = exec
+	engine.activeExec[execKey] = exec
 	var once sync.Once
 	releaseSlot := func() {
 		once.Do(func() {
@@ -402,7 +427,7 @@ func (engine *taskEngine) registerExecLocked(
 	return ctx, exec, releaseSlot
 }
 
-// claimArchiveEntry 原子扫描归档队列：跳过在途任务与满槽供应商，避免单个满槽供应商造成队头阻塞
+// claimArchiveEntry 原子扫描归档队列：跳过在途候选与满槽供应商，避免单个满槽供应商造成队头阻塞
 func (engine *taskEngine) claimArchiveEntry() (archiveEntry, context.Context, *activeExecution, func(), bool) {
 	protected := engine.service.isReadOnlyProtected()
 	engine.mu.Lock()
@@ -419,20 +444,18 @@ func (engine *taskEngine) claimArchiveEntry() (archiveEntry, context.Context, *a
 	var claimedExec *activeExecution
 	var claimedRelease func()
 	for _, entry := range engine.archiveQueue {
-		if engine.activeExec[entry.taskID] != nil {
-			delete(engine.archiveQueued, entry.taskID)
+		key := candidateExecKey(entry.taskID, entry.candidateIndex)
+		if engine.activeExec[key] != nil {
+			delete(engine.archiveQueued, key)
 			continue
 		}
 		if claimedRelease == nil &&
 			engine.providerActive[entry.providerID] < engine.options.PerProviderSlotLimit {
-			claim := func() {
-				engine.forgetArchiveQueuedLocked(entry.taskID)
-				claimedEntry = entry
-				claimedCtx, claimedExec, claimedRelease = engine.registerExecLocked(
-					entry.taskID, entry.providerID, execStageArchivingRemote,
-				)
-			}
-			claim()
+			engine.forgetArchiveQueuedLocked(key)
+			claimedEntry = entry
+			claimedCtx, claimedExec, claimedRelease = engine.registerExecLocked(
+				key, entry.taskID, entry.candidateIndex, entry.providerID, execStageArchivingRemote,
+			)
 			continue
 		}
 		kept = append(kept, entry)
@@ -444,12 +467,12 @@ func (engine *taskEngine) claimArchiveEntry() (archiveEntry, context.Context, *a
 	return claimedEntry, claimedCtx, claimedExec, claimedRelease, true
 }
 
-func (engine *taskEngine) forgetArchiveQueuedLocked(taskID string) {
-	delete(engine.archiveQueued, taskID)
+func (engine *taskEngine) forgetArchiveQueuedLocked(execKey string) {
+	delete(engine.archiveQueued, execKey)
 }
 
 func (engine *taskEngine) transitionExecStage(
-	taskID string,
+	execKey string,
 	nextStage execStage,
 	allowWhilePaused bool,
 ) (context.Context, error) {
@@ -458,7 +481,7 @@ func (engine *taskEngine) transitionExecStage(
 	if engine.closed || (!allowWhilePaused && engine.paused) {
 		return nil, ErrTaskEnginePaused
 	}
-	exec := engine.activeExec[taskID]
+	exec := engine.activeExec[execKey]
 	if exec == nil {
 		return nil, ErrTaskEnginePaused
 	}
@@ -502,10 +525,10 @@ func (engine *taskEngine) beginTextStreaming(
 	return streamCtx, streamCancel, nil
 }
 
-func (engine *taskEngine) unregisterExec(taskID string, exec *activeExecution) {
+func (engine *taskEngine) unregisterExec(execKey string, exec *activeExecution) {
 	engine.mu.Lock()
-	if engine.activeExec[taskID] == exec {
-		delete(engine.activeExec, taskID)
+	if engine.activeExec[execKey] == exec {
+		delete(engine.activeExec, execKey)
 	}
 	if exec.cancel != nil {
 		exec.cancel()
@@ -526,10 +549,40 @@ func (engine *taskEngine) cancelExec(exec *activeExecution) {
 	}
 }
 
-func (engine *taskEngine) isExecActive(taskID string) bool {
+// cancelPreUploadExecs 仅取消仍处于 claiming/pre_upload 阶段的候选，绝不误取消已跨入 ambiguous 计费边界的候选
+func (engine *taskEngine) cancelPreUploadExecs(taskID string, indices []int) {
+	if len(indices) == 0 {
+		return
+	}
+	engine.mu.Lock()
+	var cancels []context.CancelFunc
+	for _, idx := range indices {
+		exec := engine.activeExec[candidateExecKey(taskID, idx)]
+		if exec != nil && (exec.stage == execStageClaiming || exec.stage == execStagePreUpload) && exec.cancel != nil {
+			cancels = append(cancels, exec.cancel)
+		}
+	}
+	engine.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (engine *taskEngine) isExecActive(execKey string) bool {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	return engine.activeExec[taskID] != nil
+	return engine.activeExec[execKey] != nil
+}
+
+func (engine *taskEngine) isExecActiveForTask(taskID string) bool {
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	for key := range engine.activeExec {
+		if isExecKeyForTask(key, taskID) {
+			return true
+		}
+	}
+	return false
 }
 
 func (engine *taskEngine) runClaimedTask(
@@ -540,36 +593,95 @@ func (engine *taskEngine) runClaimedTask(
 ) {
 	defer func() {
 		releaseSlot()
-		engine.unregisterExec(exec.taskID, exec)
+		engine.unregisterExec(exec.execKey, exec)
 	}()
-	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	now := engine.nowMs()
-	results, err := engine.service.store.Transaction(dbCtx, []sqlite.Statement{{
-		SQL:  `UPDATE generation_tasks SET status=?, updated_at=? WHERE id=? AND status=?`,
-		Args: []any{string(TaskStatusSubmitting), now, candidate.id, string(TaskStatusPending)},
-	}})
-	if err != nil || len(results) == 0 || results[0].Changes != 1 {
+	claimed := false
+	err := engine.withDBWrite(func(writeCtx context.Context) error {
+		record, err := engine.service.loadTaskRecord(writeCtx, candidate.id)
+		if err != nil {
+			return err
+		}
+		now := engine.nowMs()
+		if candidate.candidateIndex >= 0 {
+			if record.ExecutionMode != ExecutionModeFanout {
+				return nil
+			}
+			pos := candidateIndexIn(record.Candidates, candidate.candidateIndex)
+			if pos < 0 || record.Candidates[pos].Status != TaskStatusPending {
+				return nil
+			}
+			candidates := cloneCandidateRecords(record.Candidates)
+			candidates[pos].Status = TaskStatusSubmitting
+			candidates[pos].UpdatedAt = now
+			stmts, _, err := buildCandidateCommitStatements(record, candidates, []int{pos}, now)
+			if err != nil {
+				return err
+			}
+			if _, err := engine.service.store.Transaction(writeCtx, stmts); err != nil {
+				return err
+			}
+			claimed = true
+			return nil
+		}
+		if record.Status != TaskStatusPending {
+			return nil
+		}
+		if len(record.Candidates) == 0 {
+			results, err := engine.service.store.Transaction(writeCtx, []sqlite.Statement{{
+				SQL:  `UPDATE generation_tasks SET status=?, updated_at=? WHERE id=? AND status=?`,
+				Args: []any{string(TaskStatusSubmitting), now, candidate.id, string(TaskStatusPending)},
+			}})
+			if err != nil {
+				return err
+			}
+			claimed = len(results) > 0 && results[0].Changes == 1
+			return nil
+		}
+		candidates := cloneCandidateRecords(record.Candidates)
+		changed := make([]int, 0, len(candidates))
+		for i := range candidates {
+			if candidates[i].Status != TaskStatusPending {
+				return nil
+			}
+			candidates[i].Status = TaskStatusSubmitting
+			candidates[i].UpdatedAt = now
+			changed = append(changed, i)
+		}
+		stmts, _, err := buildCandidateCommitStatements(record, candidates, changed, now)
+		if err != nil {
+			return err
+		}
+		if _, err := engine.service.store.Transaction(writeCtx, stmts); err != nil {
+			return err
+		}
+		claimed = true
+		return nil
+	})
+	if err != nil || !claimed {
 		return
 	}
 	if hooks := engine.options.Hooks; hooks != nil && hooks.OnTaskClaimed != nil {
 		hooks.OnTaskClaimed(ctx, candidate.id, candidate.providerID)
 	}
 	if ctx.Err() != nil || engine.isPaused() || engine.isClosed() {
-		engine.settleClaimedBeforeStart(candidate.id, candidate.nodeKind)
+		engine.settleClaimedBeforeStart(candidate.id, candidate.nodeKind, candidate.candidateIndex)
 		return
 	}
 	if candidate.nodeKind == NodeKindText {
 		engine.runTextTask(ctx, candidate)
 		return
 	}
-	if engine.dispatchMediaTask(ctx, exec, releaseSlot, candidate.id) {
+	targetIndex := 0
+	if candidate.candidateIndex >= 0 {
+		targetIndex = candidate.candidateIndex
+	}
+	if engine.dispatchMediaCandidate(ctx, exec, releaseSlot, candidate.id, targetIndex) {
 		return
 	}
-	engine.settleUnwiredFailure(candidate.id)
+	engine.settleUnwiredFailure(candidate.id, candidate.candidateIndex)
 }
 
-func (engine *taskEngine) settleClaimedBeforeStart(taskID, nodeKind string) {
+func (engine *taskEngine) settleClaimedBeforeStart(taskID, nodeKind string, candidateIndex int) {
 	readCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
 	defer cancel()
 	record, err := engine.service.loadTaskRecord(readCtx, taskID)
@@ -580,56 +692,123 @@ func (engine *taskEngine) settleClaimedBeforeStart(taskID, nodeKind string) {
 		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
 		return
 	}
+	if candidateIndex >= 0 {
+		engine.settleCandidateTerminal(
+			record.ID, candidateIndex, []TaskStatus{TaskStatusSubmitting},
+			TaskStatusFailed, SubmitEvidenceNotSent, CodeLocalQueuedInterrupted, nil,
+		)
+		return
+	}
 	engine.settleSubmitFailure(record, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
 }
 
-func (engine *taskEngine) settleUnwiredFailure(taskID string) {
+func (engine *taskEngine) settleUnwiredFailure(taskID string, candidateIndex int) {
 	service := engine.service
-	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	var updated TaskSummary
 	changed := false
-	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
+	err := engine.withDBWrite(func(writeCtx context.Context) error {
 		record, err := service.loadTaskRecord(writeCtx, taskID)
 		if err != nil {
 			return err
 		}
+		now := engine.nowMs()
+		if candidateIndex >= 0 && len(record.Candidates) > 0 {
+			pos := candidateIndexIn(record.Candidates, candidateIndex)
+			if pos < 0 || record.Candidates[pos].Status != TaskStatusSubmitting ||
+				record.Candidates[pos].SubmitEvidence != SubmitEvidenceNotSent {
+				return nil
+			}
+			candidates := cloneCandidateRecords(record.Candidates)
+			candidates[pos].Status = TaskStatusFailed
+			candidates[pos].SubmitEvidence = SubmitEvidenceNotSent
+			candidates[pos].ErrorCode = CodeExecutionDriverUnavailable
+			candidates[pos].ErrorParams = map[string]string{}
+			candidates[pos].NextPollAt = 0
+			candidates[pos].PollFailCount = 0
+			candidates[pos].FinishedAt = now
+			candidates[pos].UpdatedAt = now
+			stmts, agg, err := buildCandidateCommitStatements(record, candidates, []int{pos}, now)
+			if err != nil {
+				return err
+			}
+			if _, err := service.store.Transaction(writeCtx, stmts); err != nil {
+				return err
+			}
+			applyAggregateToRecord(&record, agg, candidates)
+			updated = service.presentTaskSummary(record)
+			changed = true
+			return nil
+		}
 		if record.Status != TaskStatusSubmitting || record.SubmitEvidence != SubmitEvidenceNotSent {
 			return nil
 		}
-		now := engine.nowMs()
-		const match = `status='submitting' AND submit_evidence='not_sent'`
-		results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
-			{
-				SQL: `DELETE FROM generation_task_inputs
-					WHERE task_id=? AND EXISTS (SELECT 1 FROM generation_tasks WHERE id=? AND ` + match + `)`,
-				Args: []any{taskID, taskID},
-			},
-			{
-				SQL: `UPDATE generation_tasks
-					SET status=?, submit_evidence=?, error_code=?, error_params='{}',
-						next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
-					WHERE id=? AND ` + match,
-				Args: []any{
-					string(TaskStatusFailed), string(SubmitEvidenceNotSent),
-					CodeExecutionDriverUnavailable, now, now, taskID,
+		if record.NodeKind == NodeKindText {
+			const match = `status='submitting' AND submit_evidence='not_sent'`
+			results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
+				{
+					SQL: `DELETE FROM generation_task_inputs
+						WHERE task_id=? AND EXISTS (SELECT 1 FROM generation_tasks WHERE id=? AND ` + match + `)`,
+					Args: []any{taskID, taskID},
 				},
-			},
-		})
+				{
+					SQL: `UPDATE generation_tasks
+						SET status=?, submit_evidence=?, error_code=?, error_params='{}',
+							next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
+						WHERE id=? AND ` + match,
+					Args: []any{
+						string(TaskStatusFailed), string(SubmitEvidenceNotSent),
+						CodeExecutionDriverUnavailable, now, now, taskID,
+					},
+				},
+			})
+			if err != nil {
+				return err
+			}
+			if len(results) < 2 || results[1].Changes != 1 {
+				return nil
+			}
+			record.Status = TaskStatusFailed
+			record.SubmitEvidence = SubmitEvidenceNotSent
+			record.ErrorCode = CodeExecutionDriverUnavailable
+			record.ErrorParams = map[string]string{}
+			record.NextPollAt = 0
+			record.PollFailCount = 0
+			record.FinishedAt = now
+			record.UpdatedAt = now
+			updated = service.presentTaskSummary(record)
+			changed = true
+			return nil
+		}
+		if len(record.Candidates) == 0 {
+			return nil
+		}
+		candidates := cloneCandidateRecords(record.Candidates)
+		changedIdx := make([]int, 0, len(candidates))
+		for i := range candidates {
+			if candidates[i].Status != TaskStatusSubmitting || candidates[i].SubmitEvidence != SubmitEvidenceNotSent {
+				continue
+			}
+			candidates[i].Status = TaskStatusFailed
+			candidates[i].SubmitEvidence = SubmitEvidenceNotSent
+			candidates[i].ErrorCode = CodeExecutionDriverUnavailable
+			candidates[i].ErrorParams = map[string]string{}
+			candidates[i].NextPollAt = 0
+			candidates[i].PollFailCount = 0
+			candidates[i].FinishedAt = now
+			candidates[i].UpdatedAt = now
+			changedIdx = append(changedIdx, i)
+		}
+		if len(changedIdx) == 0 {
+			return nil
+		}
+		stmts, agg, err := buildCandidateCommitStatements(record, candidates, changedIdx, now)
 		if err != nil {
 			return err
 		}
-		if len(results) < 2 || results[1].Changes != 1 {
-			return nil
+		if _, err := service.store.Transaction(writeCtx, stmts); err != nil {
+			return err
 		}
-		record.Status = TaskStatusFailed
-		record.SubmitEvidence = SubmitEvidenceNotSent
-		record.ErrorCode = CodeExecutionDriverUnavailable
-		record.ErrorParams = map[string]string{}
-		record.NextPollAt = 0
-		record.PollFailCount = 0
-		record.FinishedAt = now
-		record.UpdatedAt = now
+		applyAggregateToRecord(&record, agg, candidates)
 		updated = service.presentTaskSummary(record)
 		changed = true
 		return nil
@@ -683,6 +862,9 @@ func (service *Service) Close() error {
 		<-done
 	}
 	engine.wg.Wait()
+	engine.mu.Lock()
+	clear(engine.preUploads)
+	engine.mu.Unlock()
 	engine.textHub.close()
 	if service.requestHTTPClient != nil {
 		service.requestHTTPClient.CloseIdleConnections()

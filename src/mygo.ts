@@ -275,6 +275,21 @@ export interface CancelTaskResult {
   task: TaskSummary;
 }
 
+export interface CandidateSummary {
+  id: string;
+  candidate_index: number;
+  status: TaskStatus;
+  submit_evidence: SubmitEvidence;
+  progress: number;
+  error_code: string;
+  error_params: Record<string, string>;
+  output_asset_id: string;
+  version_id: string;
+  created_at: number;
+  updated_at: number;
+  finished_at: number;
+}
+
 export interface Canvas {
   project: Project;
   nodes: CanvasNode[];
@@ -580,6 +595,8 @@ export interface EvaluatedSummaryItem {
   locked: boolean;
 }
 
+export type ExecutionMode = "single" | "native_batch" | "fanout";
+
 export interface Folder {
   id: string;
   scope: string;
@@ -690,6 +707,7 @@ export interface NodeConfig {
   ordered_image_mode?: boolean;
   reference_admission?: ConfigReferenceAdmission;
   input_mode: string;
+  candidate_count: number;
   prompt: PromptToken[];
   params: Record<string, string>;
   references: ReferenceSlot[];
@@ -705,6 +723,7 @@ export interface NodeConfigPatch {
   provider_id?: string;
   model_id?: string;
   input_mode?: string;
+  candidate_count?: number;
   prompt?: PromptToken[];
   params?: Record<string, string>;
   delete_param_keys?: string[];
@@ -742,6 +761,7 @@ export interface NodeVersion {
   project_id: string;
   node_id: string;
   task_id: string;
+  candidate_index: number;
   version_number: number;
   output_asset_id: string;
   created_at: number;
@@ -1136,7 +1156,7 @@ export type SubmitEvidence = "not_sent" | "rejected" | "accepted" | "ambiguous";
 
 export type TaskAllowedAction = "withdraw" | "cancel" | "stop" | "refresh" | "abandon" | "open_settings";
 
-export type TaskStatus = "pending" | "submitting" | "queued" | "running" | "archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
+export type TaskStatus = "pending" | "submitting" | "queued" | "running" | "archiving" | "uncertain" | "succeeded" | "partial_succeeded" | "failed" | "cancelled" | "abandoned";
 
 export interface TaskSummary {
   id: string;
@@ -1150,6 +1170,14 @@ export interface TaskSummary {
   cancel_capability: CancelCapability;
   allowed_actions: TaskAllowedAction[];
   protected_mode: boolean;
+  requested_count: number;
+  execution_mode: ExecutionMode;
+  succeeded_count: number;
+  failed_count: number;
+  cancelled_count: number;
+  uncertain_count: number;
+  adopted_version_id: string;
+  candidates: CandidateSummary[];
   remote_task_id: string;
   progress: number;
   finish_reason: string;

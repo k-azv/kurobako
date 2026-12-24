@@ -3,7 +3,11 @@ import { useContext, useEffect, useRef, type ReactNode, type RefObject } from "r
 import { useStore } from "zustand";
 import type { MediaPreview, NodeVersionPreview, TaskSummary } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import { taskNodeOverlayState, useTaskErrorMessage } from "@/lib/taskState";
+import {
+  taskBatchFailureSummary,
+  taskNodeOverlayState,
+  useTaskErrorMessage,
+} from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/chip";
 import { useCanvasStore } from "@/features/canvas/canvasStore";
@@ -111,11 +115,14 @@ function useNodeInternals(nodeID: string, target: RefObject<HTMLElement | null>)
   }, [nodeID, onResize, target, updateNodeInternals]);
 }
 
-function taskChipVariant(tone: "active" | "uncertain" | "failed"): "status" | "warning" | "danger" {
+function taskChipVariant(
+  tone: "active" | "uncertain" | "partial" | "failed",
+): "status" | "warning" | "danger" {
   switch (tone) {
     case "failed":
       return "danger";
     case "uncertain":
+    case "partial":
       return "warning";
     case "active":
       return "status";
@@ -161,6 +168,12 @@ export function NodeFrame({
   const toolMode = useCanvasStore(effectiveCanvasToolMode);
   const taskOverlay = taskNodeOverlayState(displayTask);
   const taskError = useTaskErrorMessage(displayTask);
+  let taskBadgeTitle: string | undefined;
+  if (displayTask?.status === "failed" && taskError) {
+    taskBadgeTitle = taskError;
+  } else if (displayTask?.status === "partial_succeeded") {
+    taskBadgeTitle = taskBatchFailureSummary(displayTask) || undefined;
+  }
   const multiSelected = useContext(MultiSelectionContext)?.has(nodeID) ?? false;
   const searchStore = useContext(CanvasSearchContext).store;
   const searchMatchState = useStore(searchStore, (state) => selectSearchNodeState(state, nodeID));
@@ -173,6 +186,30 @@ export function NodeFrame({
   });
   const showResizeHandles =
     resizable && selected && !multiSelected && !hidden && toolMode === "select";
+  const externalTaskBadge = variant === "audio" && Boolean(taskOverlay && displayTask);
+  const taskBadge =
+    taskOverlay && displayTask ? (
+      <Chip
+        variant={taskChipVariant(taskOverlay.tone)}
+        size="xs"
+        tabular
+        className={cn(
+          externalTaskBadge ? "flex-none" : "absolute top-1.5 right-1.5",
+          "min-h-[18px] bg-media-overlay py-0.5 pr-[7px] pl-1.5 text-[11px] font-semibold leading-[1.35] [&_svg]:flex-none",
+          taskOverlay.tone === "active" && "text-status-running",
+        )}
+        data-testid={`node-task-badge-${nodeID}`}
+        data-task-status={displayTask.status}
+        title={taskBadgeTitle}
+      >
+        {taskOverlay.tone === "active" ? (
+          <LoaderCircle className="spin" size={11} />
+        ) : (
+          <CircleAlert size={11} />
+        )}
+        <span>{taskOverlay.badgeLabel}</span>
+      </Chip>
+    ) : null;
 
   return (
     <article
@@ -189,12 +226,25 @@ export function NodeFrame({
       aria-busy={taskLocked ? "true" : undefined}
     >
       <div className="relative w-full">
-        <NodeNameControl
-          nodeID={nodeID}
-          name={name}
-          highlightRanges={searchRanges}
-          highlightActive={searchMatchState === "current"}
-        />
+        {externalTaskBadge ? (
+          <div className="pointer-events-none absolute right-[2px] bottom-[calc(100%+6px)] left-[2px] z-[7] flex items-center justify-between gap-2">
+            <NodeNameControl
+              inline
+              nodeID={nodeID}
+              name={name}
+              highlightRanges={searchRanges}
+              highlightActive={searchMatchState === "current"}
+            />
+            {taskBadge}
+          </div>
+        ) : (
+          <NodeNameControl
+            nodeID={nodeID}
+            name={name}
+            highlightRanges={searchRanges}
+            highlightActive={searchMatchState === "current"}
+          />
+        )}
         <Handle
           type="target"
           position={Position.Left}
@@ -252,25 +302,7 @@ export function NodeFrame({
                   />
                 </div>
               ) : null}
-              <Chip
-                variant={taskChipVariant(taskOverlay.tone)}
-                size="xs"
-                tabular
-                className={cn(
-                  "absolute top-1.5 right-1.5 min-h-[18px] bg-media-overlay py-0.5 pr-[7px] pl-1.5 text-[11px] font-semibold leading-[1.35] [&_svg]:flex-none",
-                  taskOverlay.tone === "active" && "text-status-running",
-                )}
-                data-testid={`node-task-badge-${nodeID}`}
-                data-task-status={displayTask.status}
-                title={displayTask.status === "failed" && taskError ? taskError : undefined}
-              >
-                {taskOverlay.tone === "active" ? (
-                  <LoaderCircle className="spin" size={11} />
-                ) : (
-                  <CircleAlert size={11} />
-                )}
-                <span>{taskOverlay.badgeLabel}</span>
-              </Chip>
+              {externalTaskBadge ? null : taskBadge}
             </div>
           ) : null}
         </div>

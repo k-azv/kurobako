@@ -27,7 +27,7 @@ func TestGenerationTaskLifecycleQueries(t *testing.T) {
 		{generation.TaskStatusPending, true, 1}, {generation.TaskStatusSubmitting, true, 1},
 		{generation.TaskStatusQueued, true, 1}, {generation.TaskStatusRunning, true, 1},
 		{generation.TaskStatusArchiving, true, 1}, {generation.TaskStatusUncertain, true, 0},
-		{generation.TaskStatusSucceeded, false, 0}, {generation.TaskStatusFailed, false, 0},
+		{generation.TaskStatusSucceeded, false, 0}, {generation.TaskStatusPartialSucceeded, false, 0}, {generation.TaskStatusFailed, false, 0},
 		{generation.TaskStatusCancelled, false, 0}, {generation.TaskStatusAbandoned, false, 0},
 	} {
 		t.Run(string(st.status), func(t *testing.T) {
@@ -55,8 +55,10 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
-		"execution_snapshot_json", "submit_evidence", "cancel_capability", "remote_meta_json",
-		"next_poll_at", "poll_fail_count", "finish_reason", "error_code", "error_params",
+		"execution_snapshot_json", "submit_evidence", "cancel_capability",
+		"requested_count", "execution_mode", "succeeded_count", "failed_count",
+		"cancelled_count", "uncertain_count", "adopted_version_id",
+		"remote_meta_json", "next_poll_at", "poll_fail_count", "finish_reason", "error_code", "error_params",
 	} {
 		if !columns[name] {
 			t.Fatalf("generation_tasks missing %s column: %#v", name, columns)
@@ -64,12 +66,13 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 	}
 	wantIndexes := []string{
 		"generation_task_inputs", "generation_task_inputs_input_asset",
+		"generation_task_candidates", "generation_task_candidates_poll_due", "generation_task_candidates_output_asset",
 		"generation_tasks_node_nonterminal", "generation_tasks_control_poll_due",
 		"generation_tasks_project_status", "generation_tasks_project_created",
 		"generation_tasks_node_status", "generation_tasks_provider_status",
-		"generation_versions_task",
+		"generation_versions_task_candidate",
 	}
-	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_task_inputs_input_asset','generation_tasks_node_nonterminal','generation_tasks_control_poll_due','generation_tasks_project_status','generation_tasks_project_created','generation_tasks_node_status','generation_tasks_provider_status','generation_versions_task')`); len(objs.Values) != len(wantIndexes) {
+	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_task_inputs_input_asset','generation_task_candidates','generation_task_candidates_poll_due','generation_task_candidates_output_asset','generation_tasks_node_nonterminal','generation_tasks_control_poll_due','generation_tasks_project_status','generation_tasks_project_created','generation_tasks_node_status','generation_tasks_provider_status','generation_versions_task_candidate')`); len(objs.Values) != len(wantIndexes) {
 		t.Fatalf("schema objects = %#v", objs.Values)
 	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{
@@ -100,7 +103,7 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 		sqlite.Statement{SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('version-1','p','node-1','task-2',1,'output-asset',2)`},
 	)
 	for _, tc := range []struct{ name, sql string }{
-		{"second version for task", `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('version-2','p','node-1','task-2',2,'output-asset',2)`},
+		{"second version for task candidate", `INSERT INTO generation_versions(id,project_id,node_id,task_id,candidate_index,version_number,output_asset_id,created_at) VALUES('version-2','p','node-1','task-2',0,2,'output-asset',2)`},
 		{"delete frozen input asset", "DELETE FROM project_assets WHERE id='text-asset'"},
 		{"blank frozen input role", `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('task-2',1,'   ','text','正文','text-asset',NULL)`},
 	} {

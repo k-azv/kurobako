@@ -51,6 +51,7 @@ import { hasDraggedFiles, mediaFileFrom } from "@/lib/mediaAssets";
 import {
   TASK_ACTION_LABELS,
   isTerminalTaskStatus,
+  taskBatchFailureSummary,
   taskStatusLabel,
   useTaskErrorMessage,
   type TaskAction,
@@ -95,7 +96,9 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
   onTaskActionErrorDismiss,
   onTaskActionNoticeDismiss,
 }: ConfigurationTaskBarProps): ReactElement {
+  useLocale();
   const taskError = useTaskErrorMessage(task);
+  const batchFailureSummary = task.requested_count > 1 ? taskBatchFailureSummary(task) : "";
   return (
     <Surface
       variant="elevated"
@@ -120,6 +123,15 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
             <LoaderCircle className="spin flex-none text-status-running" size={13} />
           )}
           <span>{taskStatusLabel(task)}</span>
+          {batchFailureSummary ? (
+            <span
+              className="max-w-[160px] truncate text-[11px] font-normal text-status-warning"
+              data-testid="configuration-task-batch-summary"
+              title={batchFailureSummary}
+            >
+              {batchFailureSummary}
+            </span>
+          ) : null}
           {task.status === "uncertain" && taskError ? (
             <span
               className="max-w-[160px] truncate text-[11px] font-normal text-ink-muted"
@@ -697,6 +709,7 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
   onTaskActionNoticeDismiss,
   onOpenProviders,
 }: ConfigurationTaskFeedbackProps): ReactElement | null {
+  useLocale();
   const task = taskActionErrorTask ?? activeTask;
   const noticeTaskID = latestTask?.id;
   const latestTaskMatchesCurrent =
@@ -708,6 +721,39 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
     latestTask.finish_reason === "length" &&
     latestTaskMatchesCurrent ? (
       <TextLengthHint finishReason={latestTask.finish_reason} />
+    ) : null;
+  const partialSummaryError = useTaskErrorMessage(
+    latestTask?.status === "partial_succeeded" ? latestTask : null,
+  );
+  const partialSummary =
+    !task && latestTask?.status === "partial_succeeded" ? (
+      <Surface
+        variant="elevated"
+        radius="sm"
+        rim="resting"
+        className="configuration-task-bar flex min-h-[34px] min-w-0 items-center gap-2 border border-status-warning-border bg-status-warning-soft px-2.5 py-1.5 text-xs leading-[1.35] tabular-nums"
+        data-testid="configuration-task-partial-summary"
+        data-task-status={latestTask.status}
+        aria-live="polite"
+      >
+        <CircleAlert size={13} className="flex-none text-status-warning" aria-hidden="true" />
+        <span className="flex-none font-semibold text-status-warning">
+          {taskStatusLabel(latestTask)}
+        </span>
+        {(() => {
+          const detail = [
+            latestTask.requested_count > 1 ? taskBatchFailureSummary(latestTask) : "",
+            partialSummaryError,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return detail ? (
+            <span className="min-w-0 truncate text-[11px] text-ink-secondary" title={detail}>
+              {detail}
+            </span>
+          ) : null;
+        })()}
+      </Surface>
     ) : null;
   if (task) {
     const matchingNotice = noticeTaskID === task.id ? taskActionNotice : undefined;
@@ -742,10 +788,11 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
         onDismiss={onTaskActionNoticeDismiss}
       />
     ) : null;
-  if (!failureTask && !standaloneNotice) return lengthHint;
+  if (!failureTask && !standaloneNotice && !partialSummary) return lengthHint;
   return (
     <>
       {standaloneNotice}
+      {partialSummary}
       {failureTask ? (
         <TaskFailureGuidance compact task={failureTask} onOpenProviders={onOpenProviders} />
       ) : null}

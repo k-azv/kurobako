@@ -367,10 +367,61 @@ export interface ConfigurationFooterProps {
   providerID: string;
   modelID: string;
   changeParameter: (key: string, value: string) => void;
+  candidateCount?: number;
+  changeCandidateCount?: (count: number) => void;
   readiness: ConfigReadiness;
   readinessStatusID: string;
   generate: () => Promise<void>;
   submitting: boolean;
+}
+
+const CANDIDATE_COUNT_OPTIONS = [1, 2, 3, 4] as const;
+
+interface CandidateCountControlProps {
+  value: number;
+  disabled: boolean;
+  onChange: (count: number) => void;
+}
+
+function CandidateCountControl({
+  value,
+  disabled,
+  onChange,
+}: CandidateCountControlProps): React.JSX.Element {
+  const { messages } = useLocale();
+  const normalized = value >= 1 && value <= 4 ? value : 1;
+  return (
+    <div
+      role="group"
+      aria-label={messages.panelCandidateCountAriaLabel()}
+      className="inline-flex h-[30px] flex-none items-center gap-0.5 rounded-md bg-interactive-rest p-[3px]"
+      data-testid="configuration-candidate-count"
+    >
+      {CANDIDATE_COUNT_OPTIONS.map((count) => {
+        const active = normalized === count;
+        return (
+          <button
+            key={count}
+            type="button"
+            disabled={disabled}
+            aria-pressed={active}
+            data-testid={`configuration-candidate-count-${count}`}
+            className={cn(
+              "inline-flex h-full cursor-pointer items-center justify-center rounded-sm border-0 px-1.5 font-mono text-[11px] leading-none font-semibold tabular-nums transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-42",
+              active
+                ? "bg-interactive-strong text-ink-primary"
+                : "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
+            )}
+            onClick={() => {
+              if (!active) onChange(count);
+            }}
+          >
+            ×{count}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 interface GenerateControlProps {
@@ -570,6 +621,8 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   providerID,
   modelID,
   changeParameter,
+  candidateCount = 1,
+  changeCandidateCount,
   readiness,
   readinessStatusID,
   generate,
@@ -607,6 +660,9 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
     showSummary && (summaryItems.length > 0 || popoverParameters.length > 0);
   const showAudioSettings = nodeType === "audio" && popoverParameters.length > 0;
   const showPrimaryParameters = nodeType === "audio" || nodeType === "text";
+  const showCandidateCount =
+    (nodeType === "image" || nodeType === "video" || nodeType === "audio") &&
+    Boolean(changeCandidateCount);
   const modelStatus = evaluated?.protected_mode ? "unavailable" : evaluated?.model_status;
   let summaryCapsule: ReactElement | null = null;
   if (showSummaryCapsule) {
@@ -739,6 +795,14 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
               disabled={parametersReadOnly || suspended}
             />
           }
+        />
+      ) : null}
+
+      {showCandidateCount && changeCandidateCount ? (
+        <CandidateCountControl
+          value={candidateCount}
+          disabled={readOnly || suspended}
+          onChange={changeCandidateCount}
         />
       ) : null}
 

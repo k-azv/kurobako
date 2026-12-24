@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,7 +9,6 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import { useWavesurfer } from "@wavesurfer/react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -19,37 +17,25 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CircleAlert,
   Crop,
   Download,
   Info,
+  LayoutGrid,
   LoaderCircle,
-  Pause,
-  Play,
   SquareArrowUpRight,
   XIcon,
 } from "@/components/ui/icons";
-import {
-  ContextMenu,
-  MenuItem,
-  menuPointAnchor,
-  menuRectAnchor,
-  useMenuFocusReturn,
-  type MenuAnchor,
-} from "@/components/ui/menu";
-import type { MediaPreview, NodeVersion } from "@/api/client";
+import { ContextMenu, MenuItem, useMenuFocusReturn } from "@/components/ui/menu";
+import type { MediaPreview, NodeVersion, TaskSummary } from "@/api/client";
 import { EnsureQueryClientProvider } from "@/api/queries";
 import { registerMediaConsumer, useManagedMediaElement } from "@/components/shared/managedMedia";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
-import { MediaScrubber, seekFromElementPointer } from "@/components/shared/MediaScrubber";
-import {
-  useMediaPlayback,
-  type UseMediaPlaybackResult,
-} from "@/components/shared/useMediaPlayback";
+import { useMediaPlayback } from "@/components/shared/useMediaPlayback";
 import { VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
 import type { VersionBranchOutcome } from "@/components/shared/versionBranchFeedback";
-import { ViewerBranchFeedback } from "@/components/shared/ViewerStatusBanner";
-import { VolumeControl } from "@/components/shared/VolumeControl";
+import { ViewerBranchFeedback, ViewerStatusBanner } from "@/components/shared/ViewerStatusBanner";
 import type {
   ImageCropTarget,
   VersionApplyOutcome,
@@ -57,10 +43,7 @@ import type {
   ViewerVersionApplyFeedback,
   ViewerVersionSwitchFlow,
 } from "@/components/shared/workspaceContracts";
-import {
-  shouldPreserveNativeContextMenu,
-  shouldPreserveNativeContextMenuForKeyboard,
-} from "@/lib/desktopContextMenu";
+import { translateLibraryError } from "@/lib/errorMessages";
 import { isConnectedFocusable } from "@/lib/focus";
 import {
   formatByteSize,
@@ -68,20 +51,26 @@ import {
   formatDuration,
   formatFrameRate,
 } from "@/lib/formatters";
-import { useLocale } from "@/lib/i18n";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import type { MediaKind } from "@/lib/mediaAssets";
-import { ensureMediaOrigin } from "@/lib/mediaOrigin";
+import { isSameBatchDirectSwitch } from "@/lib/versionBatch";
 import { cn } from "@/lib/utils";
+import {
+  MediaViewerGrid,
+  buildViewerBatchGridItems,
+  type ViewerGridScope,
+} from "./MediaViewerGrid";
+import {
+  resolveViewerBatchTask,
+  useViewerNodeVersions,
+  useViewerPlaybackArbitrator,
+} from "./useViewerBatchState";
+import { MediaViewerStage, type ViewerStageMenuState } from "./MediaViewerStage";
 import { isDerivationSourceInfoMode } from "./mediaViewerDerivation";
 import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
 import { useViewerVersionBranch } from "./useViewerVersionBranch";
 
-export type { ViewerMedia };
-
-export interface ViewerStageMenuState {
-  anchor: MenuAnchor;
-  returnFocus: HTMLElement | null;
-}
+export type { ViewerMedia, ViewerStageMenuState };
 
 export interface MediaViewerStageMenuProps {
   menu: ViewerStageMenuState;
@@ -163,6 +152,8 @@ interface MediaViewerProps {
   close: () => void;
   exportMedia: (value: ViewerMedia) => void;
   exportState: MediaExportSnapshot;
+  tasksByID?: ReadonlyMap<string, TaskSummary>;
+  latestTask?: TaskSummary;
   onCropImage?: (target: ImageCropTarget) => void;
   onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>;
   onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>;
@@ -183,6 +174,8 @@ function MediaViewerContent({
   close,
   exportMedia,
   exportState,
+  tasksByID,
+  latestTask,
   onCropImage,
   onApplyVersionConfig,
   onBranchVersion,
@@ -190,13 +183,20 @@ function MediaViewerContent({
   versionApplyFeedback,
 }: MediaViewerProps): React.JSX.Element {
   const { messages } = useLocale();
-  const versionState = useViewerVersionState(value);
+  const rawVersions = useViewerNodeVersions(value, latestTask, tasksByID);
+  const versionState = useViewerVersionState(value, rawVersions);
   const branchState = useViewerVersionBranch(
     value.nodeID,
     versionState.previewVersion,
     onBranchVersion,
   );
+  const arbitrator = useViewerPlaybackArbitrator();
+  const [viewMode, setViewMode] = useState<"single" | "grid">("single");
+  const [gridScope, setGridScope] = useState<ViewerGridScope>("batch");
   const [pendingSelection, setPendingSelection] = useState<NodeVersion | null>(null);
+  const [switchingVersionID, setSwitchingVersionID] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState("");
+  const switchInFlightRef = useRef(false);
   const selectionAnchor = useRef<HTMLDivElement>(null);
   const restoreViewerFocus = useViewerFocusReturn(value);
   const { media } = versionState.effectiveValue;
@@ -206,9 +206,49 @@ function MediaViewerContent({
   const [viewerHovered, setViewerHovered] = useState(false);
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
+  useEffect(
+    () => arbitrator.registerPause("single", () => element?.pause()),
+    [arbitrator, element],
+  );
+  useEffect(() => {
+    setSwitchError("");
+  }, [versionState.previewVersion?.id]);
+
+  const resolvedBatchTask = useMemo(
+    () =>
+      resolveViewerBatchTask(
+        value.nodeID,
+        versionState.previewVersion,
+        versionState.effectiveValue.assetID,
+        latestTask,
+        tasksByID,
+      ),
+    [
+      latestTask,
+      tasksByID,
+      value.nodeID,
+      versionState.effectiveValue.assetID,
+      versionState.previewVersion,
+    ],
+  );
+  const batchItems = useMemo(
+    () => buildViewerBatchGridItems(versionState.versions, resolvedBatchTask),
+    [resolvedBatchTask, versionState.versions],
+  );
+  const hasBatchScope = Boolean(resolvedBatchTask && batchItems.length > 0);
+  const isMultiCandidateBatch = Boolean(resolvedBatchTask && resolvedBatchTask.requested_count > 1);
+  const canShowGridToggle = Boolean(
+    value.nodeID && (versionState.versions.length >= 2 || hasBatchScope),
+  );
+  useEffect(() => {
+    if (!canShowGridToggle && viewMode === "grid") {
+      arbitrator.pauseAll();
+      setViewMode("single");
+    }
+  }, [arbitrator, canShowGridToggle, viewMode]);
 
   const playback = useMediaPlayback({
-    mode: { kind: "standalone" },
+    mode: { kind: "coordinated", id: "single", arbitrator },
     target: element,
     mediaURL: media.media_url,
     durationMs: media.duration_ms,
@@ -231,6 +271,7 @@ function MediaViewerContent({
     onApplyVersionConfig,
   );
   const canCrop = Boolean(
+    viewMode === "single" &&
     value.kind === "image" &&
     value.nodeID &&
     versionState.effectiveValue.assetID &&
@@ -239,7 +280,7 @@ function MediaViewerContent({
   );
   const showBranchVersion = Boolean(
     value.nodeID &&
-    versionState.versions.length >= 2 &&
+    (versionState.versions.length >= 2 || isMultiCandidateBatch) &&
     versionState.previewVersion?.media?.media_url &&
     onBranchVersion,
   );
@@ -268,11 +309,15 @@ function MediaViewerContent({
   }
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
   const chromeVisible =
+    viewMode === "grid" ||
     value.kind === "audio" ||
     viewerHovered ||
     showMetadataPanel ||
     exportBusy ||
     Boolean(stageMenu);
+  const selectedVersion =
+    versionState.versions.find((candidate) => candidate.id === versionState.selectedVersionID) ??
+    null;
   const exportCurrent = () => exportMedia(versionState.effectiveValue);
   const cropCurrent = () => {
     if (!canCrop || !value.nodeID || !versionState.effectiveValue.assetID || !onCropImage) return;
@@ -283,12 +328,59 @@ function MediaViewerContent({
     });
   };
   const toggleMetadata = () => metadataState.setMetadataOpen((current) => !current);
+  const toggleGridView = () => {
+    if (!canShowGridToggle) return;
+    arbitrator.pauseAll();
+    setStageMenu(null);
+    setViewMode((current) => {
+      if (current === "single") {
+        setGridScope(hasBatchScope ? "batch" : "all");
+        return "grid";
+      }
+      return "single";
+    });
+  };
+  const openSingleFromGrid = (version: NodeVersion) => {
+    arbitrator.pauseAll();
+    versionState.setPreviewVersionID(version.id);
+    setViewMode("single");
+  };
+  const requestSelectVersion = (target: NodeVersion) => {
+    if (!versionSwitchFlow || !value.nodeID || value.taskLocked) return;
+    if (target.id === versionState.selectedVersionID || switchInFlightRef.current) return;
+    setSwitchError("");
+    if (isSameBatchDirectSwitch(selectedVersion, target)) {
+      switchInFlightRef.current = true;
+      setSwitchingVersionID(target.id);
+      void versionSwitchFlow
+        .onRequestSwitchVersion(value.nodeID, target, false)
+        .then((result) => {
+          if (!result.apply || result.apply.status === "applied") {
+            versionState.setSelectedVersionID(target.id);
+          } else {
+            setSwitchError(result.apply.message || activeMessages().sharedVersionSwitchFailed());
+          }
+        })
+        .catch((cause) => {
+          setSwitchError(
+            translateLibraryError(cause, activeMessages().sharedVersionSwitchFailed()),
+          );
+        })
+        .finally(() => {
+          switchInFlightRef.current = false;
+          setSwitchingVersionID(null);
+        });
+      return;
+    }
+    setPendingSelection(target);
+  };
   const closePendingSelection = () => {
     setPendingSelection(null);
     requestAnimationFrame(() => {
       const target =
         selectionAnchor.current?.querySelector<HTMLElement>("[data-testid=viewer-use-version]") ??
-        document.querySelector<HTMLElement>("[data-testid=media-viewer-stage]");
+        document.querySelector<HTMLElement>("[data-testid=media-viewer-stage]") ??
+        document.querySelector<HTMLElement>("[data-testid=media-viewer-grid]");
       target?.focus({ preventScroll: true });
     });
   };
@@ -345,6 +437,27 @@ function MediaViewerContent({
             data-viewer-control="true"
             onContextMenu={stopControlContextMenu}
           >
+            {canShowGridToggle ? (
+              <TooltipHint
+                label={messages.viewerGridView()}
+                delay={300}
+                side="bottom"
+                sideOffset={6}
+              >
+                <button
+                  className="viewer-stage-orb"
+                  data-media-focus="outer"
+                  type="button"
+                  aria-label={messages.viewerGridView()}
+                  aria-pressed={viewMode === "grid"}
+                  data-testid="viewer-grid-toggle"
+                  onContextMenu={stopControlContextMenu}
+                  onClick={toggleGridView}
+                >
+                  <LayoutGrid size={14} aria-hidden="true" />
+                </button>
+              </TooltipHint>
+            ) : null}
             {canCrop ? (
               <TooltipHint
                 label={messages.canvasMenuCrop()}
@@ -421,15 +534,56 @@ function MediaViewerContent({
         </div>
         <div className="flex min-h-0 flex-1 overflow-hidden max-[760px]:flex-col">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <MediaViewerStage
-              kind={value.kind}
-              onMenuChange={setStageMenu}
-              media={media}
-              playback={playback}
-              setMediaElement={setElement}
-              element={element}
-            />
+            {viewMode === "grid" ? (
+              <MediaViewerGrid
+                kind={value.kind}
+                scope={gridScope}
+                hasBatchScope={hasBatchScope}
+                batchItems={batchItems}
+                allVersions={versionState.versions}
+                previewVersionID={versionState.previewVersion?.id ?? ""}
+                selectedVersionID={versionState.selectedVersionID}
+                taskLocked={Boolean(value.taskLocked)}
+                canSelectVersion={Boolean(versionSwitchFlow)}
+                canBranchVersion={Boolean(value.nodeID && onBranchVersion)}
+                switchingVersionID={switchingVersionID}
+                branchingVersionID={branchState.branchingVersionID}
+                arbitrator={arbitrator}
+                onScopeChange={setGridScope}
+                onSelectVersion={(version) => versionState.setPreviewVersionID(version.id)}
+                onOpenSingle={openSingleFromGrid}
+                onUseVersion={(version) => {
+                  versionState.setPreviewVersionID(version.id);
+                  requestSelectVersion(version);
+                }}
+                onBranchVersion={(version) => {
+                  versionState.setPreviewVersionID(version.id);
+                  void branchState.branchVersion(version);
+                }}
+              />
+            ) : (
+              <MediaViewerStage
+                kind={value.kind}
+                onMenuChange={setStageMenu}
+                media={media}
+                playback={playback}
+                setMediaElement={setElement}
+                element={element}
+              />
+            )}
             <MediaExportFeedback state={exportState} placement="viewer" />
+            {switchError ? (
+              <ViewerStatusBanner
+                placement="viewer"
+                tone="error"
+                icon={<CircleAlert size={14} />}
+                state="failed"
+                testID="viewer-switch-error"
+                className="mb-2"
+              >
+                <span className="min-w-0 [overflow-wrap:anywhere]">{switchError}</span>
+              </ViewerStatusBanner>
+            ) : null}
             {branchState.feedback ? <ViewerBranchFeedback feedback={branchState.feedback} /> : null}
           </div>
           <div
@@ -488,7 +642,7 @@ function MediaViewerContent({
           selectionAnchor={selectionAnchor}
           onNavigate={navigateVersion}
           onSelectVersion={() => {
-            if (versionState.previewVersion) setPendingSelection(versionState.previewVersion);
+            if (versionState.previewVersion) requestSelectVersion(versionState.previewVersion);
           }}
         />
         {stageMenu ? (
@@ -531,26 +685,46 @@ function MediaViewerContent({
   );
 }
 
-function useViewerVersionState(value: ViewerMedia) {
+function useViewerVersionState(value: ViewerMedia, rawVersions: readonly NodeVersion[]) {
   const versions = useMemo(
     () =>
-      [...(value.versions ?? [])]
+      [...rawVersions]
         .filter((version) => Boolean(version.media?.media_url))
         .sort((left, right) => left.version_number - right.version_number),
-    [value.versions],
+    [rawVersions],
   );
   const initialVersionID =
-    versions.find((version) => version.id === value.versionID)?.id ?? versions[0]?.id ?? "";
+    (value.versionID
+      ? versions.find((version) => version.id === value.versionID)?.id
+      : undefined) ??
+    (value.selectedVersionID
+      ? versions.find((version) => version.id === value.selectedVersionID)?.id
+      : undefined) ??
+    "";
   const [previewVersionID, setPreviewVersionID] = useState(initialVersionID);
   const [selectedVersionID, setSelectedVersionID] = useState(
     value.selectedVersionID ?? value.versionID ?? "",
   );
 
   useEffect(() => {
-    setPreviewVersionID((current) =>
-      versions.some((version) => version.id === current) ? current : (versions[0]?.id ?? ""),
-    );
-  }, [versions]);
+    setPreviewVersionID((current) => {
+      if (current && versions.some((version) => version.id === current)) return current;
+      if (value.versionID && versions.some((version) => version.id === value.versionID)) {
+        return value.versionID;
+      }
+      if (
+        value.selectedVersionID &&
+        versions.some((version) => version.id === value.selectedVersionID)
+      ) {
+        return value.selectedVersionID;
+      }
+      // 节点刚被外部素材替换（selectedVersionID 为空且未指定 versionID）时必须继续展示 value.media，禁止回退到 versions[0]
+      if (!value.versionID && !value.selectedVersionID) {
+        return "";
+      }
+      return versions[0]?.id ?? "";
+    });
+  }, [value.selectedVersionID, value.versionID, versions]);
   useEffect(() => {
     setSelectedVersionID(value.selectedVersionID ?? value.versionID ?? "");
   }, [value.selectedVersionID, value.versionID]);
@@ -778,313 +952,6 @@ function ViewerFooter({
   );
 }
 
-interface MediaViewerStageProps {
-  kind: MediaKind;
-  onMenuChange: (menu: ViewerStageMenuState | null) => void;
-  media: MediaPreview;
-  playback: UseMediaPlaybackResult;
-  setMediaElement: (next: HTMLMediaElement | null) => void;
-  element: HTMLMediaElement | null;
-}
-
-function MediaViewerStage({
-  kind,
-  onMenuChange,
-  media,
-  playback,
-  setMediaElement,
-  element,
-}: MediaViewerStageProps): React.JSX.Element {
-  const { messages } = useLocale();
-  const stage = useRef<HTMLDivElement>(null);
-  const origin = useAudioWaveformOrigin(kind);
-
-  const openStageMenuAtPoint = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (isMediaViewerStageControlTarget(event.target)) {
-      event.preventDefault();
-      event.stopPropagation();
-      onMenuChange(null);
-      return;
-    }
-    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    stage.current?.focus({ preventScroll: true });
-    onMenuChange({
-      anchor: menuPointAnchor(event.clientX, event.clientY),
-      returnFocus: stage.current,
-    });
-  };
-
-  const openStageMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-    if (isMediaViewerStageControlTarget(event.target)) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const bounds = stage.current?.getBoundingClientRect();
-    onMenuChange({
-      anchor: bounds ? menuRectAnchor(bounds) : menuPointAnchor(0, 0),
-      returnFocus: stage.current,
-    });
-  };
-
-  return (
-    <div
-      ref={stage}
-      className="relative flex h-[min(68vh,600px)] min-h-[260px] flex-1 items-center justify-center overflow-hidden bg-canvas p-0"
-      data-media-focus="inset-overlay"
-      role="group"
-      aria-label={messages.viewerStageAriaLabel()}
-      aria-keyshortcuts="Shift+F10"
-      data-testid="media-viewer-stage"
-      tabIndex={0}
-      onContextMenu={openStageMenuAtPoint}
-      onKeyDown={openStageMenuFromKeyboard}
-    >
-      {kind === "image" ? (
-        <img
-          className="h-full w-full max-w-none object-contain"
-          src={media.media_url}
-          alt={media.name || messages.sharedMediaImageAltFallback()}
-          decoding="async"
-          onError={() => playback.setError(messages.viewerImageLoadFailed())}
-        />
-      ) : null}
-      {kind === "video" ? (
-        <video
-          ref={setMediaElement}
-          className="h-full w-full max-w-none bg-canvas object-contain"
-          aria-label={media.name || messages.sharedMediaVideoAltFallback()}
-          playsInline
-          preload="metadata"
-          {...playback.handlers}
-        />
-      ) : null}
-      {kind === "audio" ? (
-        <ViewerAudio
-          media={media}
-          playback={playback}
-          setMediaElement={setMediaElement}
-          origin={origin}
-          element={element}
-        />
-      ) : null}
-      {kind === "video" ? (
-        <div
-          className="viewer-video-bar absolute inset-x-4 bottom-3.5 z-[4] flex items-center gap-2.5 px-2.5 py-1.5"
-          data-testid="media-viewer-video-controls"
-          data-playing={!playback.paused ? "true" : "false"}
-          data-viewer-control="true"
-        >
-          <button
-            className="grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.94]"
-            data-media-focus="outer"
-            type="button"
-            aria-label={
-              playback.paused
-                ? messages.viewerVideoPlayAriaLabel()
-                : messages.viewerVideoPauseAriaLabel()
-            }
-            data-testid="viewer-video-play"
-            onClick={playback.toggle}
-          >
-            {playback.paused ? (
-              <Play size={16} variant="fill" />
-            ) : (
-              <Pause size={16} variant="fill" />
-            )}
-          </button>
-          <MediaScrubber
-            testID="viewer-video-scrubber"
-            label={messages.viewerVideoScrubberLabel()}
-            value={playback.position}
-            max={playback.duration}
-            showTime
-            onSeek={playback.seek}
-          />
-          <VolumeControl variant="vertical" testID="viewer-volume" />
-        </div>
-      ) : null}
-      {playback.error ? (
-        <p
-          className="absolute top-3 left-1/2 z-[4] m-0 max-w-[calc(100%-48px)] -translate-x-1/2 rounded-xs border border-status-failed-border bg-base px-2.5 py-1.5 text-[11px] text-status-failed shadow-card-sm"
-          role="alert"
-        >
-          {playback.error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-interface ViewerAudioProps {
-  setMediaElement: (next: HTMLMediaElement | null) => void;
-  playback: UseMediaPlaybackResult;
-  origin: AudioWaveformOriginState;
-  element: HTMLMediaElement | null;
-  media: MediaPreview;
-}
-
-function ViewerAudio({ setMediaElement, playback, origin, element, media }: ViewerAudioProps) {
-  const { messages } = useLocale();
-  let waveformContent: ReactElement;
-  if (origin.ready && element) {
-    waveformContent = <ViewerWaveform element={element} media={media} />;
-  } else if (origin.error !== null) {
-    waveformContent = (
-      <div
-        className="flex items-center gap-2 text-xs text-status-failed"
-        role="alert"
-        data-testid="viewer-waveform-error"
-      >
-        <span>
-          {origin.error
-            ? messages.viewerWaveformInitFailedWithReason(origin.error)
-            : messages.viewerWaveformInitFailed()}
-        </span>
-        <Button
-          variant="secondary"
-          size="sm"
-          type="button"
-          data-testid="viewer-waveform-retry"
-          onPointerDown={(event) => event.stopPropagation()}
-          onPointerUp={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            origin.retry();
-          }}
-        >
-          {messages.viewerWaveformRetry()}
-        </Button>
-      </div>
-    );
-  } else {
-    waveformContent = (
-      <div
-        className="waveform-placeholder flex h-[76px] items-center gap-[3px] opacity-50"
-        aria-hidden="true"
-      >
-        {Array.from({ length: 48 }, (_unused, index) => (
-          <span
-            key={index}
-            className="w-[2.5px] flex-none rounded-micro bg-ink-primary"
-            style={{ height: `${8 + ((index * 9) % 28)}px` }}
-          />
-        ))}
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid w-[min(760px,calc(100%-56px))] grid-cols-[42px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5">
-      <audio
-        className="pointer-events-none absolute size-0 opacity-0"
-        aria-hidden="true"
-        ref={setMediaElement}
-        preload="metadata"
-        {...playback.handlers}
-      />
-      <button
-        className="grid size-[42px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.94]"
-        data-media-focus="outer"
-        data-viewer-control="true"
-        type="button"
-        aria-label={
-          playback.paused
-            ? messages.viewerAudioPlayAriaLabel()
-            : messages.viewerAudioPauseAriaLabel()
-        }
-        data-testid="viewer-audio-play"
-        onClick={playback.toggle}
-      >
-        {playback.paused ? <Play size={19} variant="fill" /> : <Pause size={19} variant="fill" />}
-      </button>
-      <div
-        className="media-viewer-waveform nodrag min-h-[76px] w-full cursor-pointer touch-none overflow-hidden"
-        data-testid="media-viewer-waveform"
-        data-viewer-control="true"
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.preventDefault();
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          } catch {
-            // 合成事件没有可捕获的指针句柄
-          }
-          seekFromElementPointer(event, event.currentTarget, playback.duration, playback.seek);
-        }}
-        onPointerMove={(event) => {
-          if (event.buttons !== 1) return;
-          seekFromElementPointer(event, event.currentTarget, playback.duration, playback.seek);
-        }}
-        onPointerUp={(event) => {
-          if (event.button !== 0) return;
-          seekFromElementPointer(event, event.currentTarget, playback.duration, playback.seek);
-        }}
-      >
-        {waveformContent}
-      </div>
-      <div
-        className="media-viewer-audio-controls relative z-[2] col-start-2 flex min-w-0 items-center gap-2.5 rounded-pill bg-media-overlay py-[5px] pr-2 pl-3 shadow-rim-subtle"
-        data-testid="media-viewer-audio-controls"
-        data-viewer-control="true"
-      >
-        <MediaScrubber
-          testID="viewer-audio-scrubber"
-          label={messages.viewerAudioScrubberLabel()}
-          value={playback.position}
-          max={playback.duration}
-          showTime
-          onSeek={playback.seek}
-        />
-        <VolumeControl variant="vertical" testID="viewer-volume" />
-      </div>
-    </div>
-  );
-}
-
-function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: MediaPreview }) {
-  const container = useRef<HTMLDivElement>(null);
-  const { wavesurfer, isReady } = useWavesurfer({
-    container,
-    media: element,
-    url: media.media_url,
-    height: 76,
-    barWidth: 2,
-    barGap: 2,
-    barRadius: 2,
-    normalize: true,
-    interact: false,
-    dragToSeek: false,
-  });
-
-  useLayoutEffect(() => {
-    if (!wavesurfer) return;
-    const waveColor = cssColorToken("--wave-unplayed");
-    const progressColor = cssColorToken("--wave-played");
-    if (waveColor || progressColor) {
-      wavesurfer.setOptions({
-        ...(waveColor ? { waveColor } : {}),
-        ...(progressColor ? { progressColor } : {}),
-      });
-    }
-  }, [wavesurfer]);
-
-  return (
-    <div
-      ref={container}
-      className="w-full"
-      data-testid="viewer-audio-waveform"
-      data-ready={isReady}
-    />
-  );
-}
-
 function viewerSpecs(kind: MediaKind, media: MediaPreview): string {
   return [
     formatDimensions(media.width, media.height),
@@ -1094,59 +961,6 @@ function viewerSpecs(kind: MediaKind, media: MediaPreview): string {
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-function cssColorToken(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
-
-function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest('[data-viewer-control="true"]'));
-}
-
-interface AudioWaveformOriginState {
-  readonly ready: boolean;
-  readonly error: string | null;
-  readonly retry: () => void;
-}
-
-function useAudioWaveformOrigin(kind: MediaKind): AudioWaveformOriginState {
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [retryToken, setRetryToken] = useState(0);
-
-  useEffect(() => {
-    if (kind !== "audio") {
-      setReady(false);
-      setError(null);
-      return;
-    }
-    let active = true;
-    setReady(false);
-    setError(null);
-    void ensureMediaOrigin()
-      .then(() => {
-        if (active) {
-          setReady(true);
-          setError(null);
-        }
-      })
-      .catch((cause) => {
-        if (active) {
-          setReady(false);
-          setError(cause instanceof Error && cause.message ? cause.message : "");
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [kind, retryToken]);
-
-  const retry = useCallback(() => {
-    setRetryToken((current) => current + 1);
-  }, []);
-
-  return { ready, error, retry };
 }
 
 function handleViewerKeyDown(

@@ -15,6 +15,23 @@ func assetReady(record asset.Asset) bool {
 	return record.Status == "" || record.Status == asset.StatusReady
 }
 
+func normalizeCandidateCountValue(count int) int {
+	if count < 1 {
+		return 1
+	}
+	if count > generation.MaxCandidateCount {
+		return generation.MaxCandidateCount
+	}
+	return count
+}
+
+func normalizeCandidateCount(nodeType string, count int) int {
+	if nodeType == generation.NodeKindText {
+		return 1
+	}
+	return normalizeCandidateCountValue(count)
+}
+
 func storedConfigFromNodeConfig(config NodeConfig) storedNodeConfig {
 	references := make([]ReferenceSlot, 0, len(config.References))
 	for _, slot := range config.References {
@@ -22,23 +39,25 @@ func storedConfigFromNodeConfig(config NodeConfig) storedNodeConfig {
 		references = append(references, slot)
 	}
 	return storedNodeConfig{
-		ProviderID: config.ProviderID,
-		ModelID:    config.ModelID,
-		InputMode:  config.InputMode,
-		Prompt:     generation.NormalizePromptTokens(config.Prompt),
-		Params:     cloneStringMap(config.Params),
-		References: references,
+		ProviderID:     config.ProviderID,
+		ModelID:        config.ModelID,
+		InputMode:      config.InputMode,
+		CandidateCount: normalizeCandidateCountValue(config.CandidateCount),
+		Prompt:         generation.NormalizePromptTokens(config.Prompt),
+		Params:         cloneStringMap(config.Params),
+		References:     references,
 	}
 }
 
 func nodeConfigFromStored(config storedNodeConfig) NodeConfig {
 	view := NodeConfig{
-		ProviderID: config.ProviderID,
-		ModelID:    config.ModelID,
-		InputMode:  config.InputMode,
-		Prompt:     generation.ClonePromptTokens(config.Prompt),
-		Params:     cloneStringMap(config.Params),
-		References: cloneReferenceSlots(config.References),
+		ProviderID:     config.ProviderID,
+		ModelID:        config.ModelID,
+		InputMode:      config.InputMode,
+		CandidateCount: normalizeCandidateCountValue(config.CandidateCount),
+		Prompt:         generation.ClonePromptTokens(config.Prompt),
+		Params:         cloneStringMap(config.Params),
+		References:     cloneReferenceSlots(config.References),
 	}
 	normalizeNodeConfig(&view)
 	return view
@@ -49,6 +68,7 @@ func decodeNodeConfig(raw string) (storedNodeConfig, error) {
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
 		return storedNodeConfig{}, err
 	}
+	config.CandidateCount = normalizeCandidateCountValue(config.CandidateCount)
 	config.Prompt = generation.NormalizePromptTokens(config.Prompt)
 	config.Params = cloneStringMap(config.Params)
 	config.References = append([]ReferenceSlot{}, config.References...)
@@ -127,6 +147,7 @@ func cloneNodeConfig(config NodeConfig) NodeConfig {
 }
 
 func normalizeNodeConfig(config *NodeConfig) {
+	config.CandidateCount = normalizeCandidateCountValue(config.CandidateCount)
 	if config.Prompt == nil {
 		config.Prompt = []generation.PromptToken{}
 	}

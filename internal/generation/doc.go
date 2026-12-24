@@ -1,9 +1,12 @@
-// Package generation 管理模型供应商配置、模型能力目录与参数校验、统一 10 态任务基座及调度骨架
+// Package generation 管理模型供应商配置、模型能力目录与参数校验、统一 11 态多候选任务基座及调度骨架
 //
 // 核心不变量：
 //   - 每个节点同时至多存在一个非终态生成任务，受生成任务保护的节点写入前须通过 EnsureNodeWritable 校验互斥锁；节点连线变更以及 RenameNode、撤销 RestoreNodeName 允许在任务期间执行，不检查任务锁
-//   - 任务提交在同一 SQLite 写事务内冻结执行快照与冻结输入，快照不含 api_key；仅在任务创建与进入 4 终态时与任务事件同批发布 provider/tasks_changed
-//   - 撤回（WithdrawTask）仅处理 pending，放弃（AbandonTask）仅处理 AllowedActions 允许 abandon 的非终态，越权一律返回 task_state_conflict；控制动作执行前统一经 ProjectAllowedActions 复核
+//   - 父任务显式 11 态（6 非终态 + 5 终态，含 partial_succeeded），单候选使用 10 态（不含 partial_succeeded）并持久化于 generation_task_candidates；父任务状态、计数与进度由纯函数 aggregateTaskFromCandidates 从候选行派生
+//   - 任务提交在同一 SQLite 写事务内冻结执行快照（含 requested_count 与 execution_mode）、冻结输入并创建全部候选行，快照不含 api_key；冻结输入持续保留至父任务进入 5 终态；仅在任务创建与进入 5 终态时与任务事件同批发布 provider/tasks_changed
+//   - 媒体执行按 execution_mode 分流：single/native_batch 按父任务键提交（native_batch 发包前原子置全部候选 ambiguous，收到直出响应先单事务落盘全部 URL/单条错/不足数再按候选并发归档；MiniMax 空响应标 FailureRejected 直接失败整条任务），fanout 在任务级单飞共享预上传去重后按 candidateExecKey 独立并发执行与恢复
+//   - 归档按候选校验 status == 'archiving' 与父任务非终态，首个成功候选经 adopted_version_id 门闩置 AdoptAsCurrent=true，其余静默追加为常规生成版本
+//   - 撤回（WithdrawTask）仅处理全 pending，放弃（AbandonTask）仅处理 AllowedActions 允许 abandon 的非终态并保留已归档候选，越权一律返回 task_state_conflict；控制动作执行前统一经 ProjectAllowedActions 复核（媒体任务走 projectCandidateAllowedActions 与共享 candidateCancelable，保护态下全 pending 仍投影 open_settings 与 withdraw）
 //   - 供应商存在非终态任务时锁定站点/Base URL 与删除，单模型禁用、删除与同类型改绑不阻塞
 //
 // 装配约定：

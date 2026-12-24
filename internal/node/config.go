@@ -206,9 +206,10 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 
 func (service *Service) defaultNodeConfig(ctx context.Context, kind string) NodeConfig {
 	view := NodeConfig{
-		Params:     map[string]string{},
-		References: []ReferenceSlot{},
-		Evaluated:  emptyEvaluatedNodeConfig(),
+		CandidateCount: 1,
+		Params:         map[string]string{},
+		References:     []ReferenceSlot{},
+		Evaluated:      emptyEvaluatedNodeConfig(),
 	}
 	if service.catalog == nil {
 		return view
@@ -236,6 +237,7 @@ func (service *Service) completeConfigViewWithAssets(ctx context.Context, record
 	}
 	view.Revision = revision
 	view.ExpectedRevision = revision
+	view.CandidateCount = normalizeCandidateCount(record.Type, view.CandidateCount)
 	normalizeNodeConfig(&view)
 
 	missingAssetIDs := []string{}
@@ -441,6 +443,7 @@ func (service *Service) SaveNodeConfigWithTransition(ctx context.Context, id str
 			return err
 		}
 		stored := storedConfigFromNodeConfig(config)
+		stored.CandidateCount = normalizeCandidateCount(nodeType, stored.CandidateCount)
 		stored.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(stored.References))
 		preparedRecord := Node{
 			ID:             id,

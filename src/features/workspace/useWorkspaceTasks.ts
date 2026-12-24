@@ -63,6 +63,7 @@ interface TextStopDecisionState {
 
 export interface WorkspaceTasksResult {
   taskView: ProjectTaskView;
+  tasksReady: boolean;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
@@ -390,6 +391,7 @@ export function useWorkspaceTasks({
 
   return {
     taskView,
+    tasksReady: tasksQuery.isSuccess,
     pendingTaskActions,
     taskActionErrors,
     taskActionNotices,

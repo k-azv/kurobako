@@ -70,6 +70,8 @@ export function projectViewerVersions(
       const other = versions[index];
       return (
         version.id === other?.id &&
+        version.task_id === other.task_id &&
+        version.candidate_index === other.candidate_index &&
         version.version_number === other.version_number &&
         version.output_asset_id === other.output_asset_id &&
         version.media?.media_url === other.media?.media_url

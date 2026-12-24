@@ -319,6 +319,7 @@ func (service *Service) PrepareCopiedNodesStatements(
 				tok.SlotID = orphan
 			}
 
+			cfg.CandidateCount = normalizeCandidateCount(input.Type, cfg.CandidateCount)
 			cfg.References = newSlots
 			cfg.Params = cloneStringMap(cfg.Params)
 			cfg.Prompt = generation.NormalizePromptTokens(cfg.Prompt)
