@@ -457,6 +457,17 @@ func (api nodesAPI) RemoveNodeReference(ctx context.Context, sourceID, targetID 
 	return wireError(api.service.RemoveNodeReference(ctx, sourceID, targetID))
 }
 
+func (api nodesAPI) PreviewRewireNodeReferences(ctx context.Context, fromSourceID string) (node.RewirePreview, error) {
+	return wireValue(api.service.PreviewRewireNodeReferences(ctx, fromSourceID))
+}
+
+func (api nodesAPI) RewireNodeReferences(ctx context.Context, fromSourceID, toSourceID string) (node.RewireNodeReferencesResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.RewireNodeReferences(ctx, fromSourceID, toSourceID))
+	}
+	return wireValue(api.service.RewireNodeReferences(ctx, fromSourceID, toSourceID))
+}
+
 // 生成版本与任务提交
 
 func (api nodesAPI) ListNodeVersions(ctx context.Context, nodeID string) ([]node.NodeVersion, error) {

@@ -884,6 +884,10 @@
   "@undoKindRemoveReference": {
     "description": "Undo action label for removing a node reference link."
   },
+  "undoKindRewireReferences": "Rewire links",
+  "@undoKindRewireReferences": {
+    "description": "Undo action label for rewiring a node's outgoing reference links to another source node."
+  },
   "undoKindNodeContent": "Replace node content",
   "@undoKindNodeContent": {
     "description": "Undo action label for replacing a node's content."
@@ -4475,6 +4479,30 @@
   "canvasWireCreateMenuTitle": "Create & Connect",
   "@canvasWireCreateMenuTitle": {
     "description": "Section title for the node type menu opened when dropping a wire on blank canvas."
+  },
+  "canvasRewirePartialSkipped": "{rewired, plural, one {Rewired # link} other {Rewired # links}}; kept {skipped, plural, one {# original link} other {# original links}}",
+  "@canvasRewirePartialSkipped": {
+    "description": "Non-blocking notice shown after rewiring a source node's outgoing links when some downstream targets were kept on the original source.",
+    "placeholders": {
+      "rewired": {
+        "type": "int",
+        "example": "4"
+      },
+      "skipped": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "canvasRewireNoneReason": "{reason, select, self_target {No links rewired: cannot connect the target node to itself} already_connected {No links rewired: target node already links to all downstream nodes} incompatible_slot {No links rewired: no downstream node accepts this source type} other {No compatible links to rewire; original links kept}}",
+  "@canvasRewireNoneReason": {
+    "description": "Non-blocking notice shown when dropping a rewire gesture results in zero rewired links.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "incompatible_slot"
+      }
+    }
   },
   "nodeCardImportEmptyAriaLabel": "Import {kind}",
   "@nodeCardImportEmptyAriaLabel": {

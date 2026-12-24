@@ -13,6 +13,7 @@ const KIND_CASES: ReadonlyArray<{ kind: string; en: string; zh: string }> = [
   { kind: "add_reference", en: "Add link", zh: "添加连线" },
   { kind: "add_references", en: "Add links", zh: "添加连线" },
   { kind: "remove_reference", en: "Remove link", zh: "移除连线" },
+  { kind: "rewire_references", en: "Rewire links", zh: "批量改接连线" },
   { kind: "node_content", en: "Replace node content", zh: "替换节点内容" },
   { kind: "text_body", en: "Edit text content", zh: "编辑文本内容" },
   { kind: "edit_config", en: "Edit node config", zh: "编辑节点配置" },

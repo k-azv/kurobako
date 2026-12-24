@@ -3032,6 +3032,22 @@ func (msgs Messages) UndoKindRemoveReference() string {
 	return Catalog.Format(msgs.locale, "undoKindRemoveReference", nil)
 }
 
+// UndoKindRewireReferences says "Rewire links"
+// in the language the app shows.
+//
+// Undo action label for rewiring a node's outgoing reference links to
+// another source node.
+func UndoKindRewireReferences() string { return In(i18n.Locale()).UndoKindRewireReferences() }
+
+// UndoKindRewireReferences says "Rewire links"
+// in the language of msgs.
+//
+// Undo action label for rewiring a node's outgoing reference links to
+// another source node.
+func (msgs Messages) UndoKindRewireReferences() string {
+	return Catalog.Format(msgs.locale, "undoKindRewireReferences", nil)
+}
+
 // UndoKindNodeContent says "Replace node content"
 // in the language the app shows.
 //
@@ -13488,6 +13504,42 @@ func CanvasWireCreateMenuTitle() string { return In(i18n.Locale()).CanvasWireCre
 // canvas.
 func (msgs Messages) CanvasWireCreateMenuTitle() string {
 	return Catalog.Format(msgs.locale, "canvasWireCreateMenuTitle", nil)
+}
+
+// CanvasRewirePartialSkipped says "{rewired, plural, one {Rewired # link} other {Rewired # links}}; kept {skipped, plural, one {# original link} other {…"
+// in the language the app shows.
+//
+// Non-blocking notice shown after rewiring a source node's outgoing links
+// when some downstream targets were kept on the original source.
+func CanvasRewirePartialSkipped(rewired int, skipped int) string {
+	return In(i18n.Locale()).CanvasRewirePartialSkipped(rewired, skipped)
+}
+
+// CanvasRewirePartialSkipped says "{rewired, plural, one {Rewired # link} other {Rewired # links}}; kept {skipped, plural, one {# original link} other {…"
+// in the language of msgs.
+//
+// Non-blocking notice shown after rewiring a source node's outgoing links
+// when some downstream targets were kept on the original source.
+func (msgs Messages) CanvasRewirePartialSkipped(rewired int, skipped int) string {
+	return Catalog.Format(msgs.locale, "canvasRewirePartialSkipped", map[string]any{"rewired": rewired, "skipped": skipped})
+}
+
+// CanvasRewireNoneReason says "{reason, select, self_target {No links rewired: cannot connect the target node to itself} already_connected {No links…"
+// in the language the app shows.
+//
+// Non-blocking notice shown when dropping a rewire gesture results in zero
+// rewired links.
+func CanvasRewireNoneReason(reason string) string {
+	return In(i18n.Locale()).CanvasRewireNoneReason(reason)
+}
+
+// CanvasRewireNoneReason says "{reason, select, self_target {No links rewired: cannot connect the target node to itself} already_connected {No links…"
+// in the language of msgs.
+//
+// Non-blocking notice shown when dropping a rewire gesture results in zero
+// rewired links.
+func (msgs Messages) CanvasRewireNoneReason(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasRewireNoneReason", map[string]any{"reason": reason})
 }
 
 // NodeCardImportEmptyAriaLabel says "Import {kind}"

@@ -954,6 +954,25 @@ export interface RestoreNodesResult {
   skipped_node_count: number;
 }
 
+export interface RewireNodeReferencesResult {
+  from_source_id: string;
+  to_source_id: string;
+  rewired_target_ids: string[];
+  skipped_targets: RewireSkippedTarget[];
+}
+
+export interface RewirePreview {
+  from_source_id: string;
+  from_source_type: string;
+  outgoing_target_ids: string[];
+  compatible_target_ids_by_kind: Record<string, string[]>;
+}
+
+export interface RewireSkippedTarget {
+  target_node_id: string;
+  reason: string;
+}
+
 export interface RoleMetadata {
   fixed: boolean;
 }
@@ -1279,6 +1298,9 @@ export const Nodes = {
   previewConfigOverwrite(nodeID: string, target: ConfigOverwriteTarget): Promise<ConfigOverwritePreviewResult> {
     return call("Nodes.PreviewConfigOverwrite", nodeID, target);
   },
+  previewRewireNodeReferences(fromSourceID: string): Promise<RewirePreview> {
+    return call("Nodes.PreviewRewireNodeReferences", fromSourceID);
+  },
   projectSummaries(projectIDs: string[]): Promise<Record<string, ProjectSummary>> {
     return call("Nodes.ProjectSummaries", projectIDs);
   },
@@ -1296,6 +1318,9 @@ export const Nodes = {
   },
   restoreNode(nodeRecord: Node): Promise<void> {
     return call("Nodes.RestoreNode", nodeRecord);
+  },
+  rewireNodeReferences(fromSourceID: string, toSourceID: string): Promise<RewireNodeReferencesResult> {
+    return call("Nodes.RewireNodeReferences", fromSourceID, toSourceID);
   },
   selectNodeVersion(nodeID: string, versionID: string): Promise<Node> {
     return call("Nodes.SelectNodeVersion", nodeID, versionID);

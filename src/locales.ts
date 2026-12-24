@@ -1222,6 +1222,12 @@ export interface Messages {
    */
   undoKindRemoveReference(): string;
   /**
+   * Undo action label for rewiring a node's outgoing reference links to another source node.
+   *
+   * `Rewire links`
+   */
+  undoKindRewireReferences(): string;
+  /**
    * Undo action label for replacing a node's content.
    *
    * `Replace node content`
@@ -5194,6 +5200,18 @@ export interface Messages {
    */
   canvasWireCreateMenuTitle(): string;
   /**
+   * Non-blocking notice shown after rewiring a source node's outgoing links when some downstream targets were kept on the original source.
+   *
+   * `{rewired, plural, one {Rewired # link} other {Rewired # links}}; kept {skipped, plural, one {# original link} other {# original links}}`
+   */
+  canvasRewirePartialSkipped(rewired: number, skipped: number): string;
+  /**
+   * Non-blocking notice shown when dropping a rewire gesture results in zero rewired links.
+   *
+   * `{reason, select, self_target {No links rewired: cannot connect the target node to itself} already_connected {No links rewired: target node already links to all downstream nodes} incompatible_slot {No links rewired: no downstream node accepts this source type} other {No compatible links to rewire; original links kept}}`
+   */
+  canvasRewireNoneReason(reason: string): string;
+  /**
    * Accessible label for an empty media node placeholder waiting for media import.
    *
    * `Import {kind}`
@@ -8412,6 +8430,7 @@ const catalog = createCatalog<Messages>({
     "undoKindAddReference": [],
     "undoKindAddReferences": [],
     "undoKindRemoveReference": [],
+    "undoKindRewireReferences": [],
     "undoKindNodeContent": [],
     "undoKindTextBody": [],
     "undoKindEditConfig": [],
@@ -9074,6 +9093,8 @@ const catalog = createCatalog<Messages>({
     "canvasMenuDisconnectLink": [],
     "canvasAggregatePortAriaLabel": ["count"],
     "canvasWireCreateMenuTitle": [],
+    "canvasRewirePartialSkipped": ["rewired", "skipped"],
+    "canvasRewireNoneReason": ["reason"],
     "nodeCardImportEmptyAriaLabel": ["kind"],
     "nodeCardInputHandleAriaLabel": [],
     "nodeCardOutputHandleAriaLabel": [],
@@ -9781,6 +9802,7 @@ const catalog = createCatalog<Messages>({
       "undoKindAddReference": "Add link",
       "undoKindAddReferences": "Add links",
       "undoKindRemoveReference": "Remove link",
+      "undoKindRewireReferences": "Rewire links",
       "undoKindNodeContent": "Replace node content",
       "undoKindTextBody": "Edit text content",
       "undoKindEditConfig": "Edit node config",
@@ -10443,6 +10465,8 @@ const catalog = createCatalog<Messages>({
       "canvasMenuDisconnectLink": "Disconnect Link",
       "canvasAggregatePortAriaLabel": "{count, plural, one {Aggregate output port, # node selected} other {Aggregate output port, # nodes selected}}",
       "canvasWireCreateMenuTitle": "Create & Connect",
+      "canvasRewirePartialSkipped": "{rewired, plural, one {Rewired # link} other {Rewired # links}}; kept {skipped, plural, one {# original link} other {# original links}}",
+      "canvasRewireNoneReason": "{reason, select, self_target {No links rewired: cannot connect the target node to itself} already_connected {No links rewired: target node already links to all downstream nodes} incompatible_slot {No links rewired: no downstream node accepts this source type} other {No compatible links to rewire; original links kept}}",
       "nodeCardImportEmptyAriaLabel": "Import {kind}",
       "nodeCardInputHandleAriaLabel": "Input connection",
       "nodeCardOutputHandleAriaLabel": "Output connection",
@@ -11149,6 +11173,7 @@ const catalog = createCatalog<Messages>({
       "undoKindAddReference": "添加连线",
       "undoKindAddReferences": "添加连线",
       "undoKindRemoveReference": "移除连线",
+      "undoKindRewireReferences": "批量改接连线",
       "undoKindNodeContent": "替换节点内容",
       "undoKindTextBody": "编辑文本内容",
       "undoKindEditConfig": "编辑节点配置",
@@ -11811,6 +11836,8 @@ const catalog = createCatalog<Messages>({
       "canvasMenuDisconnectLink": "断开连线",
       "canvasAggregatePortAriaLabel": "{count, plural, other {聚合输出口，已选 # 个节点}}",
       "canvasWireCreateMenuTitle": "创建并连接",
+      "canvasRewirePartialSkipped": "{rewired, plural, other {已改接 # 条连线}}，保留 {skipped, plural, other {# 条原连线}}",
+      "canvasRewireNoneReason": "{reason, select, self_target {未改接连线：不能将目标节点连向自身} already_connected {未改接连线：目标节点已连接全部下游节点} incompatible_slot {未改接连线：下游节点均不兼容该源类型} other {没有可改接的连线，已保留原连线}}",
       "nodeCardImportEmptyAriaLabel": "导入{kind}",
       "nodeCardInputHandleAriaLabel": "输入连接",
       "nodeCardOutputHandleAriaLabel": "输出连接",

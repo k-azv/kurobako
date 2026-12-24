@@ -21,6 +21,8 @@ export function undoKindLabel(kind: string | undefined): string {
       return messages.undoKindAddReferences();
     case "remove_reference":
       return messages.undoKindRemoveReference();
+    case "rewire_references":
+      return messages.undoKindRewireReferences();
     case "node_content":
       return messages.undoKindNodeContent();
     case "text_body":
