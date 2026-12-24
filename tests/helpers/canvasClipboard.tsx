@@ -148,6 +148,7 @@ export async function mountClipboardCanvas(options: MountClipboardOptions = {}) 
   const project = options.project ?? makeProject({ id: "proj-1", name: "复制粘贴测试" });
   let currentNodes = structuredClone(options.nodes ?? baseNodes());
   let nativeToken = options.nativeToken ?? "tok-1";
+  let copyError: Error | null = null;
   let copyCount = 0;
   let pasteCount = 0;
   const pasteCalls: Array<{ projectID: string; token: string; placement: CanvasPastePlacement }> =
@@ -182,6 +183,7 @@ export async function mountClipboardCanvas(options: MountClipboardOptions = {}) 
           const projectID = String(args[0]);
           const nodeIDs = args[1] as string[];
           copyCalls.push({ projectID, nodeIDs });
+          if (copyError) throw copyError;
           copyCount += 1;
           const token = `tok-${copyCount}`;
           if (nativeToken !== "unavailable") nativeToken = token;
@@ -330,6 +332,9 @@ export async function mountClipboardCanvas(options: MountClipboardOptions = {}) 
     getReadMediaCalls: () => readMediaCalls,
     setNativeToken: (next: string | "unavailable") => {
       nativeToken = next;
+    },
+    setCopyError: (next: Error | null) => {
+      copyError = next;
     },
     switchProject: async (nextProjectID: string) => {
       await view.rerender(renderCanvas(nextProjectID));

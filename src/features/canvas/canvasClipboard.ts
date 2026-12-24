@@ -179,12 +179,13 @@ export function resolveCanvasPastePlacement(
   return buildCenterPlacementPlan(state, centerX, centerY, anchorKey);
 }
 
-// 区分受支持剪贴板返回的令牌字符串（"" 表示已被外部覆写）与无原生剪贴板测试环境（undefined）
-export async function readNativeCanvasClipboardToken(
-  readToken: () => Promise<string> = api.mediaFiles.readCanvasClipboardToken,
-): Promise<string | undefined> {
+// 返回 "" 表示受支持剪贴板已被外部覆写，返回 undefined 表示无原生剪贴板测试环境；
+// 仅透传 parseAppError 可识别的结构化 IPC 错误并吞掉非结构化运行时异常，
+// 若连非结构化异常也向上抛出，无原生剪贴板的测试宿主会在每次粘贴时直接报错中断
+// （守卫测试：tests/canvasClipboard.test.tsx）
+export async function readNativeCanvasClipboardToken(): Promise<string | undefined> {
   try {
-    return await readToken();
+    return await api.mediaFiles.readCanvasClipboardToken();
   } catch (cause) {
     if (parseAppError(cause)) throw cause;
     return undefined;

@@ -577,24 +577,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
     },
 
     clearSelection(): void {
-      const state = get();
-      let nodesChanged = false;
-      const nextNodes = state.nodes.map((node) => {
-        if (!node.selected) return node;
-        nodesChanged = true;
-        return { ...node, selected: false };
-      });
-      let edgesChanged = false;
-      const nextEdges = state.edges.map((edge) => {
-        if (!edge.selected) return edge;
-        edgesChanged = true;
-        return { ...edge, selected: false };
-      });
-      if (!nodesChanged && !edgesChanged) return;
-      set({
-        nodes: nodesChanged ? nextNodes : state.nodes,
-        edges: edgesChanged ? nextEdges : state.edges,
-      });
+      get().selectOnlyNodes([]);
     },
 
     clearSelectedEdges(): void {

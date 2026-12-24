@@ -922,4 +922,103 @@ describe("canvas copy/paste integration", () => {
     await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu reopened");
     expect(harness.view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(true);
   });
+
+  test("waits for pending copy flush outside SerialQueue on rapid Ctrl+C then Ctrl+V without deadlocking or replacing media", async () => {
+    setLocaleForTest("zh-Hans");
+    const harness = await mountClipboardCanvas({
+      nativeToken: "",
+      clipboardMediaPaths: ["/tmp/external.png"],
+    });
+    const canvasRoot = harness.view.container.querySelector<HTMLElement>(".ticket-canvas")!;
+
+    let releaseFlush!: () => void;
+    let flushStarted = false;
+    const flushPromise = new Promise<void>((resolve) => {
+      releaseFlush = resolve;
+    });
+    const unregister = canvasStore.getState().registerPreUndoFlush(async () => {
+      flushStarted = true;
+      await flushPromise;
+    });
+    registerCleanup(unregister);
+
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("src-img");
+    });
+    await pressKey(window, "c", { ctrlKey: true });
+    await waitFor(() => flushStarted, "copy flush started");
+
+    const pasteEvent = makeClipboardEvent({});
+    await act(async () => {
+      canvasRoot.dispatchEvent(pasteEvent.event);
+      expect(pasteEvent.wasPrevented()).toBe(true);
+    });
+    await flushMicrotasks(4);
+    expect(harness.copyCalls).toHaveLength(0);
+    expect(harness.pasteCalls).toHaveLength(0);
+    expect(harness.replaceMediaCalls).toHaveLength(0);
+
+    await act(async () => {
+      releaseFlush();
+    });
+    await waitFor(() => harness.pasteCalls.length === 1, "paste completed after copy");
+    expect(harness.copyCalls).toHaveLength(1);
+    expect(harness.pasteCalls[0]!.token).toBe("tok-1");
+    expect(harness.replaceMediaCalls).toHaveLength(0);
+    expect(harness.createMediaCalls).toHaveLength(0);
+  });
+
+  test("freezes selection at Ctrl+C press time even if selection changes before flush finishes", async () => {
+    const harness = await mountClipboardCanvas();
+    let releaseFlush!: () => void;
+    let flushStarted = false;
+    const flushPromise = new Promise<void>((resolve) => {
+      releaseFlush = resolve;
+    });
+    const unregister = canvasStore.getState().registerPreUndoFlush(async () => {
+      flushStarted = true;
+      await flushPromise;
+    });
+    registerCleanup(unregister);
+
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("src-img");
+    });
+    await pressKey(window, "c", { ctrlKey: true });
+    await waitFor(() => flushStarted, "copy flush started");
+
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("tgt-text");
+      releaseFlush();
+    });
+    await waitFor(() => harness.copyCalls.length === 1, "copy called");
+    expect(harness.copyCalls[0]!.nodeIDs).toEqual(["src-img"]);
+  });
+
+  test("clears clipboard snapshot and disables context paste when copyCanvasSelection fails", async () => {
+    setLocaleForTest("zh-Hans");
+    const harness = await mountClipboardCanvas();
+    const canvasRoot = harness.view.container.querySelector<HTMLElement>(".ticket-canvas")!;
+
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("src-img");
+    });
+    await pressKey(window, "c", { ctrlKey: true });
+    await waitFor(() => harness.copyCalls.length === 1, "initial copy succeeded");
+
+    harness.setCopyError(new Error('kurobako_err:{"code":"internal_error"}'));
+    await pressKey(window, "c", { ctrlKey: true });
+    await waitFor(() => harness.copyCalls.length === 2, "failing copy attempted");
+    await waitFor(
+      () => Boolean(harness.view.queryTestID("canvas-error")?.textContent),
+      "copy failure error shown",
+    );
+
+    await act(async () => {
+      canvasStore.getState().clearSelection();
+    });
+    await pressKey(canvasRoot, "F10", { shiftKey: true });
+    await waitFor(() => Boolean(harness.view.queryTestID("context-paste")), "pane menu opened");
+    expect(harness.view.byTestID("context-paste").hasAttribute("data-disabled")).toBe(true);
+  });
 });

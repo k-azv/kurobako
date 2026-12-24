@@ -156,6 +156,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
 
   const clipboardRef = useRef<CanvasClipboardState | null>(null);
   const clipboardTouchedRef = useRef(false);
+  const pendingCopyRef = useRef<Promise<boolean> | null>(null);
   const epochRef = useRef(0);
   const [hasClipboardSnapshot, setHasClipboardSnapshot] = useState(false);
 
@@ -168,6 +169,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     epochRef.current += 1;
     clipboardRef.current = null;
     clipboardTouchedRef.current = false;
+    pendingCopyRef.current = null;
     setHasClipboardSnapshot(false);
     const activeProjectID = projectID;
     return () => {
@@ -175,6 +177,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
       const shouldClear = clipboardTouchedRef.current || clipboardRef.current !== null;
       clipboardRef.current = null;
       clipboardTouchedRef.current = false;
+      pendingCopyRef.current = null;
       if (shouldClear) {
         void api.projects.clearCanvasClipboard(activeProjectID).catch(() => {});
       }
@@ -287,17 +290,8 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     settlePastedNodes,
   };
 
-  const copySelection = useCallback(
-    async (explicitNodeIDs?: readonly string[]): Promise<boolean> => {
-      const initialIDs =
-        explicitNodeIDs !== undefined
-          ? explicitNodeIDs
-          : canvasStore
-              .getState()
-              .nodes.filter((node) => node.selected)
-              .map((node) => node.id);
-      if (initialIDs.length === 0) return false;
-      const epoch = epochRef.current;
+  const flushBeforeClipboardAction = useCallback(
+    async (epoch: number): Promise<boolean> => {
       // flushBeforeUndo 内部调用 queue.waitTail()，必须在 SerialQueue 入队前完成以防自等待死锁
       try {
         await canvasStore.getState().flushBeforeUndo();
@@ -307,57 +301,89 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
         }
         return false;
       }
-      if (epochRef.current !== epoch) return false;
-      try {
-        return await run(async () => {
-          if (epochRef.current !== epoch) return false;
-          const nodes = canvasStore.getState().nodes;
-          const nodeIDs =
-            explicitNodeIDs !== undefined
-              ? explicitNodeIDs.filter((id) => nodes.some((node) => node.id === id))
-              : nodes.filter((node) => node.selected).map((node) => node.id);
-          if (nodeIDs.length === 0) return false;
-          const frozen = freezeSelectionGeometry(nodeIDs, flow.current);
-          clipboardTouchedRef.current = true;
-          const result = await api.projects.copyCanvasSelection(projectID, nodeIDs);
-          if (epochRef.current !== epoch) {
-            void api.projects.clearCanvasClipboard(projectID).catch(() => {});
-            return false;
-          }
-          setClipboardState(
-            createCanvasClipboardState(
-              result.token,
-              frozen.sourceBounds ?? result.bounds,
-              frozen.displaySizes,
-            ),
-          );
-          showNotice(activeMessages().canvasCopiedNodes(result.node_count));
-          return true;
-        });
-      } catch {
-        return false;
-      }
+      return epochRef.current === epoch;
     },
-    [flow, projectID, run, setClipboardState, setError, showNotice],
+    [setError],
+  );
+
+  const waitForPendingCopy = useCallback(async (epoch: number): Promise<boolean> => {
+    while (pendingCopyRef.current) {
+      await pendingCopyRef.current;
+      if (epochRef.current !== epoch) return false;
+    }
+    return epochRef.current === epoch;
+  }, []);
+
+  const copySelection = useCallback(
+    (explicitNodeIDs?: readonly string[]): Promise<boolean> => {
+      const initialIDs =
+        explicitNodeIDs !== undefined
+          ? explicitNodeIDs
+          : canvasStore
+              .getState()
+              .nodes.filter((node) => node.selected)
+              .map((node) => node.id);
+      if (initialIDs.length === 0) return Promise.resolve(false);
+      // 在等待 flushBeforeUndo 前冻结目标节点，避免冲刷期间切换选区导致复制错误节点
+      const frozenIDs = [...initialIDs];
+      const epoch = epochRef.current;
+      let copyPromise: Promise<boolean> | null = null;
+      copyPromise = (async (): Promise<boolean> => {
+        try {
+          if (!(await flushBeforeClipboardAction(epoch))) return false;
+          return await run(async () => {
+            if (epochRef.current !== epoch) return false;
+            const liveIDs = new Set(canvasStore.getState().nodes.map((node) => node.id));
+            const nodeIDs = frozenIDs.filter((id) => liveIDs.has(id));
+            if (nodeIDs.length === 0) return false;
+            const frozen = freezeSelectionGeometry(nodeIDs, flow.current);
+            clipboardTouchedRef.current = true;
+            let result;
+            try {
+              result = await api.projects.copyCanvasSelection(projectID, nodeIDs);
+            } catch (cause) {
+              if (epochRef.current === epoch) {
+                setClipboardState(null);
+              }
+              throw cause;
+            }
+            if (epochRef.current !== epoch) {
+              void api.projects.clearCanvasClipboard(projectID).catch(() => {});
+              return false;
+            }
+            setClipboardState(
+              createCanvasClipboardState(
+                result.token,
+                frozen.sourceBounds ?? result.bounds,
+                frozen.displaySizes,
+              ),
+            );
+            showNotice(activeMessages().canvasCopiedNodes(result.node_count));
+            return true;
+          });
+        } catch {
+          return false;
+        } finally {
+          if (pendingCopyRef.current === copyPromise) {
+            pendingCopyRef.current = null;
+          }
+        }
+      })();
+      pendingCopyRef.current = copyPromise;
+      return copyPromise;
+    },
+    [flow, flushBeforeClipboardAction, projectID, run, setClipboardState, showNotice],
   );
 
   const duplicateSelection = useCallback(async (): Promise<boolean> => {
     const hasInitialSelection = canvasStore.getState().nodes.some((node) => node.selected);
     if (!hasInitialSelection) return false;
     const epoch = epochRef.current;
-    // flushBeforeUndo 内部调用 queue.waitTail()，必须在 SerialQueue 入队前完成以防自等待死锁
-    try {
-      await canvasStore.getState().flushBeforeUndo();
-    } catch (cause) {
-      if (epochRef.current === epoch) {
-        setError(errorMessage(cause));
-      }
-      return false;
-    }
-    if (epochRef.current !== epoch) return false;
+    if (!(await flushBeforeClipboardAction(epoch))) return false;
     try {
       return await run(async () => {
         if (epochRef.current !== epoch) return false;
+        // 连续 Ctrl+D 须读取队列执行时的最新选中副本以实现级联复刻
         const nodeIDs = canvasStore
           .getState()
           .nodes.filter((node) => node.selected)
@@ -376,7 +402,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
     } catch {
       return false;
     }
-  }, [projectID, run, setError]);
+  }, [flushBeforeClipboardAction, projectID, run]);
 
   const paste = useCallback(
     (event: ReactClipboardEvent<HTMLDivElement>): void => {
@@ -393,37 +419,46 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
       }
       // 必须在异步让出前同步提取 clipboardData，否则浏览器/WebKit 可能清空 DataTransfer
       const domMediaFile = mediaFileFrom(event.clipboardData);
-      const hasActiveToken = Boolean(clipboardRef.current?.token);
+      const hasActiveToken = Boolean(clipboardRef.current?.token || pendingCopyRef.current);
       if (domMediaFile || hasActiveToken) {
         event.preventDefault();
       }
       const epoch = epochRef.current;
-      void run(async () => {
-        if (epochRef.current !== epoch) return;
-        const resolution = await resolveClipboardSource(
-          clipboardRef.current,
-          Boolean(domMediaFile),
-        );
-        if (epochRef.current !== epoch) return;
-        if (resolution.kind === "nodes") {
-          const plan = resolveCanvasPastePlacement(
-            resolution.state,
-            readVisibleFlowRect(flow.current, canvas.current),
-          );
-          await actionsRef.current.pasteFromClipboard(resolution.state, plan, epoch);
+      // 必须在 SerialQueue 入队前等待在途复制完成，否则会与 flushBeforeUndo 的 waitTail 互等死锁
+      void (async () => {
+        if (!(await waitForPendingCopy(epoch))) return;
+        try {
+          await run(async () => {
+            if (epochRef.current !== epoch) return;
+            const resolution = await resolveClipboardSource(
+              clipboardRef.current,
+              Boolean(domMediaFile),
+            );
+            if (epochRef.current !== epoch) return;
+            if (resolution.kind === "nodes") {
+              const plan = resolveCanvasPastePlacement(
+                resolution.state,
+                readVisibleFlowRect(flow.current, canvas.current),
+              );
+              await actionsRef.current.pasteFromClipboard(resolution.state, plan, epoch);
+              return;
+            }
+            if (resolution.expiredLocal) setClipboardState(null);
+            await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
+          });
+        } catch {
           return;
         }
-        if (resolution.expiredLocal) setClipboardState(null);
-        await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
-      });
+      })();
     },
-    [canvas, flow, isGestureActive, run, setClipboardState],
+    [canvas, flow, isGestureActive, run, setClipboardState, waitForPendingCopy],
   );
 
   const pasteAtScreenPoint = useCallback(
     async (screenPoint: { x: number; y: number }): Promise<void> => {
       const epoch = epochRef.current;
       try {
+        if (!(await waitForPendingCopy(epoch))) return;
         await run(async () => {
           if (epochRef.current !== epoch) return;
           const resolution = await resolveClipboardSource(clipboardRef.current, false);
@@ -442,7 +477,7 @@ export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasCl
         return;
       }
     },
-    [flow, run, setClipboardState],
+    [flow, run, setClipboardState, waitForPendingCopy],
   );
 
   return { hasClipboardSnapshot, copySelection, duplicateSelection, paste, pasteAtScreenPoint };
