@@ -15032,14 +15032,14 @@ func (msgs Messages) PanelRemovePromptRefAriaLabel(label string) string {
 	return Catalog.Format(msgs.locale, "panelRemovePromptRefAriaLabel", map[string]any{"label": label})
 }
 
-// PanelMentionMenuAriaLabel says "Insert attached reference"
+// PanelMentionMenuAriaLabel says "Insert reference or link canvas node"
 // in the language the app shows.
 //
 // Accessible listbox label for the @ mention candidate menu in the prompt
 // editor.
 func PanelMentionMenuAriaLabel() string { return In(i18n.Locale()).PanelMentionMenuAriaLabel() }
 
-// PanelMentionMenuAriaLabel says "Insert attached reference"
+// PanelMentionMenuAriaLabel says "Insert reference or link canvas node"
 // in the language of msgs.
 //
 // Accessible listbox label for the @ mention candidate menu in the prompt
@@ -15048,45 +15048,93 @@ func (msgs Messages) PanelMentionMenuAriaLabel() string {
 	return Catalog.Format(msgs.locale, "panelMentionMenuAriaLabel", nil)
 }
 
-// PanelMentionNoMatches says "No matching references"
+// PanelMentionGroupAttached says "Attached references"
+// in the language the app shows.
+//
+// Group heading inside the @ mention menu for references already attached
+// to the node.
+func PanelMentionGroupAttached() string { return In(i18n.Locale()).PanelMentionGroupAttached() }
+
+// PanelMentionGroupAttached says "Attached references"
+// in the language of msgs.
+//
+// Group heading inside the @ mention menu for references already attached
+// to the node.
+func (msgs Messages) PanelMentionGroupAttached() string {
+	return Catalog.Format(msgs.locale, "panelMentionGroupAttached", nil)
+}
+
+// PanelMentionGroupCanvasNodes says "Canvas nodes"
+// in the language the app shows.
+//
+// Group heading inside the @ mention menu for unlinked canvas nodes that
+// can be linked and inserted.
+func PanelMentionGroupCanvasNodes() string { return In(i18n.Locale()).PanelMentionGroupCanvasNodes() }
+
+// PanelMentionGroupCanvasNodes says "Canvas nodes"
+// in the language of msgs.
+//
+// Group heading inside the @ mention menu for unlinked canvas nodes that
+// can be linked and inserted.
+func (msgs Messages) PanelMentionGroupCanvasNodes() string {
+	return Catalog.Format(msgs.locale, "panelMentionGroupCanvasNodes", nil)
+}
+
+// PanelMentionCanvasLoading says "Loading canvas nodes..."
+// in the language the app shows.
+//
+// Compact loading status inside the @ mention menu while fetching unlinked
+// canvas nodes.
+func PanelMentionCanvasLoading() string { return In(i18n.Locale()).PanelMentionCanvasLoading() }
+
+// PanelMentionCanvasLoading says "Loading canvas nodes..."
+// in the language of msgs.
+//
+// Compact loading status inside the @ mention menu while fetching unlinked
+// canvas nodes.
+func (msgs Messages) PanelMentionCanvasLoading() string {
+	return Catalog.Format(msgs.locale, "panelMentionCanvasLoading", nil)
+}
+
+// PanelMentionNoMatches says "No matching references or canvas nodes"
 // in the language the app shows.
 //
 // Empty state inside the @ mention menu when the filter query matches no
-// attached references.
+// attached references or canvas nodes.
 func PanelMentionNoMatches() string { return In(i18n.Locale()).PanelMentionNoMatches() }
 
-// PanelMentionNoMatches says "No matching references"
+// PanelMentionNoMatches says "No matching references or canvas nodes"
 // in the language of msgs.
 //
 // Empty state inside the @ mention menu when the filter query matches no
-// attached references.
+// attached references or canvas nodes.
 func (msgs Messages) PanelMentionNoMatches() string {
 	return Catalog.Format(msgs.locale, "panelMentionNoMatches", nil)
 }
 
-// PanelMentionEmpty says "No references attached yet; link a node or click +"
+// PanelMentionEmpty says "No references or canvas nodes available yet"
 // in the language the app shows.
 //
-// Empty state inside the @ mention menu when no references are attached to
-// the node.
+// Empty state inside the @ mention menu when no attached references or
+// linkable canvas nodes are available.
 func PanelMentionEmpty() string { return In(i18n.Locale()).PanelMentionEmpty() }
 
-// PanelMentionEmpty says "No references attached yet; link a node or click +"
+// PanelMentionEmpty says "No references or canvas nodes available yet"
 // in the language of msgs.
 //
-// Empty state inside the @ mention menu when no references are attached to
-// the node.
+// Empty state inside the @ mention menu when no attached references or
+// linkable canvas nodes are available.
 func (msgs Messages) PanelMentionEmpty() string {
 	return Catalog.Format(msgs.locale, "panelMentionEmpty", nil)
 }
 
-// PanelPromptPlaceholder says "Describe what to generate, type @ to reference"
+// PanelPromptPlaceholder says "Describe what to generate, type @ to reference or link"
 // in the language the app shows.
 //
 // Placeholder text inside the generation panel prompt editor.
 func PanelPromptPlaceholder() string { return In(i18n.Locale()).PanelPromptPlaceholder() }
 
-// PanelPromptPlaceholder says "Describe what to generate, type @ to reference"
+// PanelPromptPlaceholder says "Describe what to generate, type @ to reference or link"
 // in the language of msgs.
 //
 // Placeholder text inside the generation panel prompt editor.

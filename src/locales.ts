@@ -5802,25 +5802,43 @@ export interface Messages {
   /**
    * Accessible listbox label for the @ mention candidate menu in the prompt editor.
    *
-   * `Insert attached reference`
+   * `Insert reference or link canvas node`
    */
   panelMentionMenuAriaLabel(): string;
   /**
-   * Empty state inside the @ mention menu when the filter query matches no attached references.
+   * Group heading inside the @ mention menu for references already attached to the node.
    *
-   * `No matching references`
+   * `Attached references`
+   */
+  panelMentionGroupAttached(): string;
+  /**
+   * Group heading inside the @ mention menu for unlinked canvas nodes that can be linked and inserted.
+   *
+   * `Canvas nodes`
+   */
+  panelMentionGroupCanvasNodes(): string;
+  /**
+   * Compact loading status inside the @ mention menu while fetching unlinked canvas nodes.
+   *
+   * `Loading canvas nodes...`
+   */
+  panelMentionCanvasLoading(): string;
+  /**
+   * Empty state inside the @ mention menu when the filter query matches no attached references or canvas nodes.
+   *
+   * `No matching references or canvas nodes`
    */
   panelMentionNoMatches(): string;
   /**
-   * Empty state inside the @ mention menu when no references are attached to the node.
+   * Empty state inside the @ mention menu when no attached references or linkable canvas nodes are available.
    *
-   * `No references attached yet; link a node or click +`
+   * `No references or canvas nodes available yet`
    */
   panelMentionEmpty(): string;
   /**
    * Placeholder text inside the generation panel prompt editor.
    *
-   * `Describe what to generate, type @ to reference`
+   * `Describe what to generate, type @ to reference or link`
    */
   panelPromptPlaceholder(): string;
   /**
@@ -9158,6 +9176,9 @@ const catalog = createCatalog<Messages>({
     "panelAddReference": [],
     "panelRemovePromptRefAriaLabel": ["label"],
     "panelMentionMenuAriaLabel": [],
+    "panelMentionGroupAttached": [],
+    "panelMentionGroupCanvasNodes": [],
+    "panelMentionCanvasLoading": [],
     "panelMentionNoMatches": [],
     "panelMentionEmpty": [],
     "panelPromptPlaceholder": [],
@@ -10523,10 +10544,13 @@ const catalog = createCatalog<Messages>({
       "panelRemoveReferenceTitle": "Remove reference",
       "panelAddReference": "Add reference",
       "panelRemovePromptRefAriaLabel": "Remove reference {label}",
-      "panelMentionMenuAriaLabel": "Insert attached reference",
-      "panelMentionNoMatches": "No matching references",
-      "panelMentionEmpty": "No references attached yet; link a node or click +",
-      "panelPromptPlaceholder": "Describe what to generate, type @ to reference",
+      "panelMentionMenuAriaLabel": "Insert reference or link canvas node",
+      "panelMentionGroupAttached": "Attached references",
+      "panelMentionGroupCanvasNodes": "Canvas nodes",
+      "panelMentionCanvasLoading": "Loading canvas nodes...",
+      "panelMentionNoMatches": "No matching references or canvas nodes",
+      "panelMentionEmpty": "No references or canvas nodes available yet",
+      "panelPromptPlaceholder": "Describe what to generate, type @ to reference or link",
       "panelPromptInputAriaLabel": "Prompt",
       "panelRefSourceCanvasNode": "Canvas node",
       "panelRefSourceIndependent": "Independent asset",
@@ -11888,10 +11912,13 @@ const catalog = createCatalog<Messages>({
       "panelRemoveReferenceTitle": "移除参考素材",
       "panelAddReference": "添加参考素材",
       "panelRemovePromptRefAriaLabel": "移除引用 {label}",
-      "panelMentionMenuAriaLabel": "引用已挂载参考",
-      "panelMentionNoMatches": "没有匹配的参考",
-      "panelMentionEmpty": "暂无已挂载参考，可拖线或点击 + 添加",
-      "panelPromptPlaceholder": "描述希望生成的内容，输入 @ 引用已挂载参考",
+      "panelMentionMenuAriaLabel": "插入引用或连线画布节点",
+      "panelMentionGroupAttached": "已挂载参考",
+      "panelMentionGroupCanvasNodes": "画布节点",
+      "panelMentionCanvasLoading": "正在加载画布节点…",
+      "panelMentionNoMatches": "没有匹配的参考或画布节点",
+      "panelMentionEmpty": "暂无可引用的参考或画布节点",
+      "panelPromptPlaceholder": "描述希望生成的内容，输入 @ 引用或连线节点",
       "panelPromptInputAriaLabel": "提示词",
       "panelRefSourceCanvasNode": "画布节点",
       "panelRefSourceIndependent": "独立素材",

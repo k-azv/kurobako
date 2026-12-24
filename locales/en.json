@@ -5044,19 +5044,31 @@
       }
     }
   },
-  "panelMentionMenuAriaLabel": "Insert attached reference",
+  "panelMentionMenuAriaLabel": "Insert reference or link canvas node",
   "@panelMentionMenuAriaLabel": {
     "description": "Accessible listbox label for the @ mention candidate menu in the prompt editor."
   },
-  "panelMentionNoMatches": "No matching references",
+  "panelMentionGroupAttached": "Attached references",
+  "@panelMentionGroupAttached": {
+    "description": "Group heading inside the @ mention menu for references already attached to the node."
+  },
+  "panelMentionGroupCanvasNodes": "Canvas nodes",
+  "@panelMentionGroupCanvasNodes": {
+    "description": "Group heading inside the @ mention menu for unlinked canvas nodes that can be linked and inserted."
+  },
+  "panelMentionCanvasLoading": "Loading canvas nodes...",
+  "@panelMentionCanvasLoading": {
+    "description": "Compact loading status inside the @ mention menu while fetching unlinked canvas nodes."
+  },
+  "panelMentionNoMatches": "No matching references or canvas nodes",
   "@panelMentionNoMatches": {
-    "description": "Empty state inside the @ mention menu when the filter query matches no attached references."
+    "description": "Empty state inside the @ mention menu when the filter query matches no attached references or canvas nodes."
   },
-  "panelMentionEmpty": "No references attached yet; link a node or click +",
+  "panelMentionEmpty": "No references or canvas nodes available yet",
   "@panelMentionEmpty": {
-    "description": "Empty state inside the @ mention menu when no references are attached to the node."
+    "description": "Empty state inside the @ mention menu when no attached references or linkable canvas nodes are available."
   },
-  "panelPromptPlaceholder": "Describe what to generate, type @ to reference",
+  "panelPromptPlaceholder": "Describe what to generate, type @ to reference or link",
   "@panelPromptPlaceholder": {
     "description": "Placeholder text inside the generation panel prompt editor."
   },
