@@ -19,6 +19,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Crop,
   Download,
   Info,
   LoaderCircle,
@@ -50,6 +51,7 @@ import type { VersionBranchOutcome } from "@/components/shared/versionBranchFeed
 import { ViewerBranchFeedback } from "@/components/shared/ViewerStatusBanner";
 import { VolumeControl } from "@/components/shared/VolumeControl";
 import type {
+  ImageCropTarget,
   VersionApplyOutcome,
   ViewerMedia,
   ViewerVersionApplyFeedback,
@@ -84,9 +86,11 @@ export interface MediaViewerStageMenuProps {
   menu: ViewerStageMenuState;
   metadataAvailable: boolean;
   metadataOpen: boolean;
+  sourceInfoMode?: boolean;
   exportBusy: boolean;
   onClose: () => void;
   onExport: () => void;
+  onCrop?: () => void;
   onToggleMetadata: () => void;
 }
 
@@ -94,9 +98,11 @@ export function MediaViewerStageMenu({
   menu,
   metadataAvailable,
   metadataOpen,
+  sourceInfoMode = false,
   exportBusy,
   onClose,
   onExport,
+  onCrop,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
   const { messages } = useLocale();
@@ -108,6 +114,16 @@ export function MediaViewerStageMenu({
     onClose();
     action();
   };
+  let metadataLabel: string;
+  if (sourceInfoMode) {
+    metadataLabel = metadataOpen
+      ? messages.viewerActionHideSourceInfo()
+      : messages.viewerActionShowSourceInfo();
+  } else {
+    metadataLabel = metadataOpen
+      ? messages.viewerActionHideMetadata()
+      : messages.viewerActionShowMetadata();
+  }
 
   return (
     <ContextMenu
@@ -131,13 +147,22 @@ export function MediaViewerStageMenu({
       >
         {exportBusy ? messages.viewerActionSavingMenu() : messages.viewerActionSaveAs()}
       </MenuItem>
+      {onCrop ? (
+        <MenuItem
+          testID="viewer-stage-crop"
+          icon={<Crop size={15} />}
+          onClick={() => runAction(onCrop)}
+        >
+          {messages.canvasMenuCrop()}
+        </MenuItem>
+      ) : null}
       {metadataAvailable ? (
         <MenuItem
           testID="viewer-stage-metadata"
           icon={<Info size={15} />}
           onClick={() => runAction(onToggleMetadata)}
         >
-          {metadataOpen ? messages.viewerActionHideMetadata() : messages.viewerActionShowMetadata()}
+          {metadataLabel}
         </MenuItem>
       ) : null}
     </ContextMenu>
@@ -149,6 +174,7 @@ interface MediaViewerProps {
   close: () => void;
   exportMedia: (value: ViewerMedia) => void;
   exportState: MediaExportSnapshot;
+  onCropImage?: (target: ImageCropTarget) => void;
   onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>;
   onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>;
   versionSwitchFlow?: ViewerVersionSwitchFlow;
@@ -168,6 +194,7 @@ function MediaViewerContent({
   close,
   exportMedia,
   exportState,
+  onCropImage,
   onApplyVersionConfig,
   onBranchVersion,
   versionSwitchFlow,
@@ -203,10 +230,19 @@ function MediaViewerContent({
     onApplyVersionConfig,
     versionApplyFeedback,
   );
+  const isSourceInfo = Boolean(!metadataState.metadata && metadataState.derivation);
   const canApplyConfig = Boolean(
+    !isSourceInfo &&
     versionState.effectiveValue.nodeID &&
     versionState.effectiveValue.versionID &&
     onApplyVersionConfig,
+  );
+  const canCrop = Boolean(
+    value.kind === "image" &&
+    value.nodeID &&
+    versionState.effectiveValue.assetID &&
+    media.media_url &&
+    onCropImage,
   );
   const showBranchVersion = Boolean(
     value.nodeID &&
@@ -215,10 +251,18 @@ function MediaViewerContent({
     onBranchVersion,
   );
   const hasMetadataPanel = Boolean(
-    metadataState.metadata || metadataState.metadataError || canApplyConfig,
+    metadataState.metadata ||
+    metadataState.derivation ||
+    metadataState.metadataError ||
+    canApplyConfig,
   );
   const showMetadataPanel = Boolean(metadataState.metadataOpen && hasMetadataPanel);
-  const metadataAvailable = Boolean(metadataState.metadata || metadataState.metadataError);
+  const metadataAvailable = Boolean(
+    metadataState.metadata || metadataState.derivation || metadataState.metadataError,
+  );
+  const infoLabel = isSourceInfo
+    ? messages.viewerSourceInfoLabel()
+    : messages.viewerMetadataLabel();
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
   const chromeVisible =
     value.kind === "audio" ||
@@ -227,6 +271,14 @@ function MediaViewerContent({
     exportBusy ||
     Boolean(stageMenu);
   const exportCurrent = () => exportMedia(versionState.effectiveValue);
+  const cropCurrent = () => {
+    if (!canCrop || !value.nodeID || !versionState.effectiveValue.assetID || !onCropImage) return;
+    onCropImage({
+      sourceNodeID: value.nodeID,
+      sourceAssetID: versionState.effectiveValue.assetID,
+      media,
+    });
+  };
   const toggleMetadata = () => metadataState.setMetadataOpen((current) => !current);
   const closePendingSelection = () => {
     setPendingSelection(null);
@@ -290,6 +342,26 @@ function MediaViewerContent({
             data-viewer-control="true"
             onContextMenu={stopControlContextMenu}
           >
+            {canCrop ? (
+              <TooltipHint
+                label={messages.canvasMenuCrop()}
+                delay={300}
+                side="bottom"
+                sideOffset={6}
+              >
+                <button
+                  className="viewer-stage-orb"
+                  data-media-focus="outer"
+                  type="button"
+                  aria-label={messages.canvasMenuCrop()}
+                  data-testid="viewer-crop-button"
+                  onContextMenu={stopControlContextMenu}
+                  onClick={cropCurrent}
+                >
+                  <Crop size={14} aria-hidden="true" />
+                </button>
+              </TooltipHint>
+            ) : null}
             <TooltipHint
               label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
               delay={300}
@@ -310,17 +382,12 @@ function MediaViewerContent({
               </button>
             </TooltipHint>
             {metadataAvailable ? (
-              <TooltipHint
-                label={messages.viewerMetadataLabel()}
-                delay={300}
-                side="bottom"
-                sideOffset={6}
-              >
+              <TooltipHint label={infoLabel} delay={300} side="bottom" sideOffset={6}>
                 <button
                   className="viewer-stage-orb"
                   data-media-focus="outer"
                   type="button"
-                  aria-label={messages.viewerMetadataLabel()}
+                  aria-label={infoLabel}
                   aria-pressed={metadataState.metadataOpen}
                   data-testid="viewer-metadata-toggle"
                   onContextMenu={stopControlContextMenu}
@@ -370,6 +437,7 @@ function MediaViewerContent({
               <MetadataPanel
                 open={showMetadataPanel}
                 metadata={metadataState.metadata}
+                derivation={metadataState.derivation}
                 previews={metadataState.metadataPreviews}
                 error={metadataState.metadataError}
                 kind={value.kind}
@@ -424,9 +492,11 @@ function MediaViewerContent({
             menu={stageMenu}
             metadataAvailable={metadataAvailable}
             metadataOpen={showMetadataPanel}
+            sourceInfoMode={isSourceInfo}
             exportBusy={exportBusy}
             onClose={() => setStageMenu(null)}
             onExport={exportCurrent}
+            onCrop={canCrop ? cropCurrent : undefined}
             onToggleMetadata={toggleMetadata}
           />
         ) : null}

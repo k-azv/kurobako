@@ -36,6 +36,7 @@ import {
   CanvasOverlaySlotProps,
   CanvasReadState,
   HighlightedReferenceEdge,
+  ImageCropTarget,
   SavePromptSource,
   SaveToLibrarySource,
   SelectedNodeAnchor,
@@ -62,7 +63,11 @@ import { netAggregateSourceIDs } from "./aggregateSources";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
-import { projectViewerMedia, projectViewerVersions } from "./canvasProjectors";
+import {
+  projectViewerApplyFeedback,
+  projectViewerMedia,
+  projectViewerVersions,
+} from "./canvasProjectors";
 import { normalizeCanvasShiftWheel, useCanvasWindowShortcuts } from "./canvasShortcuts";
 import {
   canvasStore,
@@ -90,6 +95,7 @@ import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
 import { useCanvasClipboard } from "./useCanvasClipboard";
+import { useCanvasImageCrop } from "./useCanvasImageCrop";
 import { useCanvasMinimap } from "./useCanvasMinimap";
 import { useCanvasNodeResize } from "./useCanvasNodeResize";
 import {
@@ -215,6 +221,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [expandedStore],
   );
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
+  const [imageCropTarget, setImageCropTarget] = useState<ImageCropTarget | null>(null);
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedNodeAnchor | null>(null);
   const [configurationAnchorPending, setConfigurationAnchorPending] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -293,19 +300,19 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     return () => element?.removeEventListener("wheel", normalizeCanvasShiftWheel, true);
   }, []);
 
+  const hasOverlay = Boolean(
+    viewer ||
+    imageCropTarget ||
+    editing ||
+    libraryOpen ||
+    batchExportRequest !== null ||
+    saveLibrarySource ||
+    savePromptSource,
+  );
+
   useEffect(() => {
-    if (
-      menu &&
-      (viewer ||
-        editing ||
-        libraryOpen ||
-        batchExportRequest !== null ||
-        saveLibrarySource ||
-        savePromptSource)
-    ) {
-      setMenu(null);
-    }
-  }, [batchExportRequest, editing, libraryOpen, menu, saveLibrarySource, savePromptSource, viewer]);
+    if (menu && hasOverlay) setMenu(null);
+  }, [hasOverlay, menu]);
 
   useEffect(() => {
     onCanvasReadStateChange(canvasReadState);
@@ -415,6 +422,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       if (!current?.nodeID) return current;
       return shouldClose(current.nodeID) ? null : current;
     });
+    setImageCropTarget((cur) => (cur && shouldClose(cur.sourceNodeID) ? null : cur));
   }, []);
 
   const pruneNodeUI = useCallback(
@@ -702,15 +710,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     ],
   );
 
-  const wireBlocked = Boolean(
-    viewer ||
-    editing ||
-    libraryOpen ||
-    batchExportRequest !== null ||
-    saveLibrarySource ||
-    savePromptSource ||
-    menu !== null,
-  );
+  const wireBlocked = hasOverlay || menu !== null;
 
   const wireCreate = useWireCreateNode({
     projectID,
@@ -809,7 +809,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const playbackSuspension = useMemo(
     () => ({
-      suspended: Boolean(viewer || editing),
+      suspended: Boolean(viewer || editing || imageCropTarget),
       selectedNodeStore,
       arbitrator: playback.arbitrator,
       registerFocusListener: playback.registerFocusListener,
@@ -817,6 +817,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     }),
     [
       editing,
+      imageCropTarget,
       playback.arbitrator,
       playback.registerFocusListener,
       playback.registerPauseHandler,
@@ -1063,23 +1064,21 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     );
   }, [configurationNode, failedEntityWrites, storeRecords]);
 
-  const hasBottomViewer = Boolean(viewer);
   const branchVersionToNode = useViewerBranchHandoff(
     projectID,
-    hasBottomViewer,
+    Boolean(viewer),
     versionOps.branchVersionToNode,
     showNotice,
     setError,
   );
-  const hasDetachedPromptError = detachedPromptFailures.length > 0;
   useEffect(() => {
     scheduleAnchor();
   }, [
     configOverwriteUi.hasActiveReceipt,
     configOverwriteUi.versionApplyError,
     error,
-    hasBottomViewer,
-    hasDetachedPromptError,
+    Boolean(viewer),
+    detachedPromptFailures.length > 0,
     mediaExport.state,
     notice,
     positionError,
@@ -1087,35 +1086,36 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   ]);
 
   const retryDetachedPromptSaves = useCallback(async () => {
-    const ids = detachedPromptFailures.map((entry) => entry.entityID);
-    if (ids.length === 0) return;
-    await retryFailedEntityWrites(ids);
+    if (detachedPromptFailures.length === 0) return;
+    await retryFailedEntityWrites(detachedPromptFailures.map((entry) => entry.entityID));
   }, [detachedPromptFailures]);
 
   const discardDetachedPromptSaves = useCallback(() => {
-    for (const entry of detachedPromptFailures) {
-      discardFailedEntityWrite(entry.entityID);
-    }
+    detachedPromptFailures.forEach((entry) => discardFailedEntityWrite(entry.entityID));
   }, [detachedPromptFailures]);
 
   const effectiveViewer = projectViewerMedia(viewer, nodes);
-  const viewerNodeID = effectiveViewer?.nodeID;
-  const viewerApplyFeedback: CanvasOverlaySlotProps["versionApplyFeedback"] = {
-    activeReceipt:
-      viewerNodeID && configOverwriteUi.activeReceipt?.nodeID === viewerNodeID
-        ? configOverwriteUi.activeReceipt
-        : null,
-    undoingReceipt: configOverwriteUi.undoingReceipt,
-    onUndoReceipt: configOverwriteUi.undoActiveReceipt,
-    versionApplyError:
-      viewerNodeID && configOverwriteUi.versionApplyError?.nodeID === viewerNodeID
-        ? configOverwriteUi.versionApplyError
-        : null,
-    reloadingError: configOverwriteUi.reloadingVersionApplyError,
-    undoingError: configOverwriteUi.undoingVersionApplyError,
-    onRetryReload: configOverwriteUi.retryVersionApplyReload,
-    onUndoError: configOverwriteUi.undoVersionApplyError,
-  };
+  const viewerApplyFeedback = projectViewerApplyFeedback(
+    effectiveViewer?.nodeID,
+    configOverwriteUi,
+  );
+
+  const imageCrop = useCanvasImageCrop({
+    projectID,
+    target: imageCropTarget,
+    setTarget: setImageCropTarget,
+    flow,
+    flushPendingCanvasLayouts,
+    run,
+    reloadCanvas,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+    closeEditing: () => setEditing(null),
+    closeViewer: () => setViewer(null),
+    revealCreatedEdges: connectionVisibility.revealCreatedEdges,
+    showNotice,
+    handoffFocusToNodeCard,
+  });
 
   const overlaySlot: CanvasOverlaySlotProps = {
     projectID,
@@ -1170,6 +1170,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setSaveLibrarySource,
     savePromptSource,
     setSavePromptSource,
+    imageCropTarget,
+    openImageCropFromViewer: imageCrop.openFromViewer,
+    closeImageCrop: imageCrop.close,
+    commitImageCrop: imageCrop.commit,
     showNotice,
   };
 
@@ -1181,6 +1185,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
             <CanvasSurface
               {...assetActions}
               {...nodeActions}
+              openImageCrop={imageCrop.openFromNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}
               copyNodes={clipboard.copySelection}

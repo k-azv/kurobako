@@ -301,6 +301,7 @@ export interface CanvasSurfaceProps
   nodeMenuRecord: CanvasNode | undefined;
   openSaveLibrary: (nodeID: string) => void;
   openSavePrompt: (nodeID: string) => void;
+  openImageCrop: (nodeID: string) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
@@ -706,6 +707,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openViewer,
     openSaveLibrary,
     openSavePrompt,
+    openImageCrop,
     chooseMedia,
     exportMedia,
     openTextEditor,
@@ -1017,6 +1019,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         });
                       }}
                       onPreview={openViewer}
+                      onCrop={openImageCrop}
                       onMetadata={(nodeID) => openViewer(nodeID, true)}
                       onSaveLibrary={openSaveLibrary}
                       onSavePrompt={openSavePrompt}

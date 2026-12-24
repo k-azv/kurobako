@@ -8,20 +8,14 @@ import {
   type SetStateAction,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Check,
-  CircleSlash2,
-  Copy,
-  FileText,
-  LoaderCircle,
-  RotateCcw,
-} from "@/components/ui/icons";
+import { Check, Copy, LoaderCircle, RotateCcw } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   api,
   formatApiError,
+  type AssetDerivation,
   type AssetMetadata,
   type MediaPreview,
   type ProviderSummary,
@@ -29,7 +23,6 @@ import {
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { VersionApplyReloadActions } from "@/components/shared/ConfigOverwriteDialog";
 import { formatReceiptUndoActionLabel } from "@/components/shared/configReceipt";
-import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type {
   ConfigApplicationReceipt,
   VersionApplyError,
@@ -40,6 +33,13 @@ import type {
 } from "@/components/shared/workspaceContracts";
 import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/configOverwrite";
 import { activeMessages, useLocale } from "@/lib/i18n";
+import {
+  DerivationSourceContent,
+  renderSourceInputRows,
+  resolveDerivationParameterRows,
+  type DerivationParameterRow,
+  type DerivationParametersResult,
+} from "./mediaViewerDerivation";
 import {
   isStandardParameterKey,
   libraryInputModeLabel,
@@ -69,17 +69,8 @@ interface GenerationInfo {
   readonly notice: string;
 }
 
-type ParametersResult =
-  | { readonly ok: true; readonly rows: ParameterSpecificationRow[] }
-  | { readonly ok: false; readonly message: string };
-
-interface ParameterSpecificationRow {
-  readonly key: string;
-  readonly label: string;
-  readonly rawKey?: string;
-  readonly value: string;
-  readonly rawValue: string;
-}
+type ParametersResult = DerivationParametersResult;
+type ParameterSpecificationRow = DerivationParameterRow;
 
 type ParsedParams =
   | { readonly ok: true; readonly values: Record<string, unknown> }
@@ -305,6 +296,7 @@ interface MetadataPanelApplyControl {
 interface MetadataPanelProps {
   open?: boolean;
   metadata: AssetMetadata | null;
+  derivation?: AssetDerivation | null;
   previews: Record<string, MediaPreview>;
   error: string;
   kind: ViewerMedia["kind"];
@@ -322,18 +314,25 @@ export function MetadataPanel(props: MetadataPanelProps): React.JSX.Element {
 function MetadataPanelContent({
   open = true,
   metadata,
+  derivation = null,
   previews,
   error,
   kind,
   applyControl,
 }: MetadataPanelProps): React.JSX.Element {
   const { messages, locale } = useLocale();
+  const isSourceInfo = Boolean(!metadata && derivation);
   const catalog = useGenerationCatalog(metadata, kind);
   const generation = useMemo(
     () => resolveGenerationInfo(metadata, catalog),
     [catalog, locale, metadata],
   );
   const parameters = useMemo(() => resolveParameterRows(metadata, locale), [locale, metadata]);
+  const derivationParams = useMemo(
+    () =>
+      isSourceInfo && derivation ? resolveDerivationParameterRows(derivation, messages) : null,
+    [derivation, isSourceInfo, messages],
+  );
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [highlightedSlotIndex, setHighlightedSlotIndex] = useState<number | null>(null);
@@ -342,7 +341,7 @@ function MetadataPanelContent({
     setCopyState("idle");
     setPromptCopyState("idle");
     setHighlightedSlotIndex(null);
-  }, [metadata?.asset_id]);
+  }, [derivation?.asset_id, metadata?.asset_id]);
 
   const copyToClipboard = async (
     text: string,
@@ -379,21 +378,26 @@ function MetadataPanelContent({
   const visibleFeedback = applyFeedback || reloadError?.message || "";
   const visibleFailed = applyFeedback ? applyFailed : Boolean(reloadError);
 
+  const panelLabel = isSourceInfo
+    ? messages.viewerSourceInfoLabel()
+    : messages.viewerMetadataLabel();
+  const effectiveApplyControl = isSourceInfo ? undefined : applyControl;
+
   return (
     <section
       className="viewer-inspector scroll-fade-bottom flex min-h-0 flex-col overflow-y-auto border-l border-border-subtle max-[760px]:border-t max-[760px]:border-l-0"
       data-testid={open ? "viewer-metadata-panel" : undefined}
-      aria-label={messages.viewerMetadataLabel()}
+      aria-label={panelLabel}
       aria-hidden={!open || undefined}
       inert={!open}
     >
-      <header className="flex h-[54px] flex-none items-center border-b border-border-subtle pr-[132px] pl-4">
+      <header className="flex h-[54px] flex-none items-center border-b border-border-subtle pr-[180px] pl-4 max-[760px]:pr-4">
         <span className="truncate text-[13px] font-semibold tracking-[-0.005em] text-ink-primary">
-          {messages.viewerMetadataLabel()}
+          {panelLabel}
         </span>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3.5 pb-6">
-        {applyControl ? (
+        {effectiveApplyControl ? (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -402,13 +406,16 @@ function MetadataPanelContent({
                 size="sm"
                 className="h-7 flex-none gap-1.5 px-3 text-[11px] font-semibold"
                 data-testid="viewer-apply-config"
-                disabled={applyControl.disabled || applyControl.applying}
-                onClick={applyControl.onApply}
+                disabled={effectiveApplyControl.disabled || effectiveApplyControl.applying}
+                onClick={effectiveApplyControl.onApply}
               >
-                {applyControl.applying ? <LoaderCircle className="spin" size={12} /> : null}
+                {effectiveApplyControl.applying ? (
+                  <LoaderCircle className="spin" size={12} />
+                ) : null}
                 <span>{messages.viewerMetaApplyConfig()}</span>
               </Button>
-              {applyControl.activeReceipt?.undoCommandID && applyControl.onUndoReceipt ? (
+              {effectiveApplyControl.activeReceipt?.undoCommandID &&
+              effectiveApplyControl.onUndoReceipt ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -418,14 +425,14 @@ function MetadataPanelContent({
                   aria-label={receiptUndoActionLabel}
                   title={receiptUndoActionLabel}
                   disabled={
-                    applyControl.disabled ||
-                    applyControl.applying ||
-                    Boolean(applyControl.undoingReceipt)
+                    effectiveApplyControl.disabled ||
+                    effectiveApplyControl.applying ||
+                    Boolean(effectiveApplyControl.undoingReceipt)
                   }
-                  aria-busy={applyControl.undoingReceipt || undefined}
-                  onClick={applyControl.onUndoReceipt}
+                  aria-busy={effectiveApplyControl.undoingReceipt || undefined}
+                  onClick={effectiveApplyControl.onUndoReceipt}
                 >
-                  {applyControl.undoingReceipt ? (
+                  {effectiveApplyControl.undoingReceipt ? (
                     <LoaderCircle className="spin" size={12} aria-hidden="true" />
                   ) : (
                     <RotateCcw size={12} aria-hidden="true" />
@@ -433,17 +440,17 @@ function MetadataPanelContent({
                   <span>{messages.sharedActionUndo()}</span>
                 </Button>
               ) : null}
-              {reloadError && applyControl.onRetryReload ? (
+              {reloadError && effectiveApplyControl.onRetryReload ? (
                 <VersionApplyReloadActions
                   canUndo={Boolean(reloadError.pendingReceipt.undoCommandID)}
-                  reloading={Boolean(applyControl.reloadingError)}
-                  undoing={Boolean(applyControl.undoingReloadError)}
+                  reloading={Boolean(effectiveApplyControl.reloadingError)}
+                  undoing={Boolean(effectiveApplyControl.undoingReloadError)}
                   retryTestID="viewer-retry-reload"
                   undoTestID="viewer-reload-undo"
                   buttonClassName="h-7 flex-none gap-1 border border-border-strong bg-interactive-rest px-2.5 text-[11px] font-normal text-ink-primary shadow-none hover:not-disabled:bg-interactive-active"
                   iconSize={12}
-                  onRetry={applyControl.onRetryReload}
-                  onUndo={applyControl.onUndoReloadError}
+                  onRetry={effectiveApplyControl.onRetryReload}
+                  onUndo={effectiveApplyControl.onUndoReloadError}
                 />
               ) : null}
             </div>
@@ -467,7 +474,9 @@ function MetadataPanelContent({
           <>
             <div
               className={
-                applyControl ? "grid gap-2.5 border-t border-border-subtle pt-3" : "grid gap-2.5"
+                effectiveApplyControl
+                  ? "grid gap-2.5 border-t border-border-subtle pt-3"
+                  : "grid gap-2.5"
               }
             >
               <GenerationFacts generation={generation} />
@@ -529,6 +538,14 @@ function MetadataPanelContent({
               {renderMetadataInputs(metadata, previews, highlightedSlotIndex)}
             </div>
           </>
+        ) : null}
+        {isSourceInfo && derivation && derivationParams ? (
+          <DerivationSourceContent
+            derivation={derivation}
+            previews={previews}
+            parameters={derivationParams}
+            renderTable={renderParameterTable}
+          />
         ) : null}
         {error ? (
           <p className="m-0 text-[11px] text-status-failed select-text" role="alert">
@@ -793,99 +810,25 @@ function renderMetadataInputs(
   highlightedSlotIndex: number | null,
 ) {
   const messages = activeMessages();
-  const rowBase =
-    "flex min-w-0 items-center gap-2.5 rounded-xs px-1.5 py-1.5 transition-[background-color,box-shadow] duration-150 ease-optical";
-  const visualBase =
-    "grid size-8 flex-none place-items-center overflow-hidden rounded-xs bg-sunken text-ink-secondary";
-
-  return metadata.inputs.length ? (
-    <div className="grid gap-1">
-      {metadata.inputs.map((input, index) => {
-        const highlighted = highlightedSlotIndex === input.slot_index;
-        const displayName = input.name || messages.sharedConfigUnnamedInput();
-        const slotMeta = messages.viewerMetaInputSlotMeta(
-          mediaKindLabel(input.kind),
-          roleLabel(input.role),
-          input.slot_index + 1,
-        );
-        let visual = <CircleSlash2 size={15} />;
-        if (!input.removed) {
-          visual =
-            input.kind === "text" ? (
-              <FileText size={15} />
-            ) : (
-              <MediaAssetVisual
-                kind={input.kind}
-                media={previews[input.input_asset_id]}
-                name={input.name}
-              />
-            );
-        }
-        return (
-          <div
-            key={input.slot_index}
-            className={cn(
-              rowBase,
-              index > 0 && "border-t border-border-subtle/60",
-              input.removed && "bg-status-failed-soft/55 text-status-failed",
-              highlighted &&
-                (input.removed
-                  ? "bg-status-failed-soft ring-1 ring-inset ring-status-failed/45"
-                  : "bg-interactive-hover ring-1 ring-inset ring-border-emphasis"),
-            )}
-            data-testid={`metadata-input-${input.removed ? "removed-" : ""}${input.slot_index}`}
-            data-highlighted={highlighted ? "true" : undefined}
-          >
-            <span
-              className={cn(
-                visualBase,
-                input.removed && "bg-status-failed-soft text-status-failed",
-              )}
-            >
-              {visual}
-            </span>
-            <span className="grid min-w-0 flex-1 gap-0.5">
-              <span className="flex min-w-0 items-center justify-between gap-2">
-                <strong
-                  className={cn(
-                    "min-w-0 flex-1 truncate text-[11px] font-semibold",
-                    input.removed
-                      ? "text-status-failed line-through decoration-status-failed/50"
-                      : "text-ink-primary",
-                  )}
-                  title={displayName}
-                >
-                  {displayName}
-                </strong>
-                {input.removed ? (
-                  <em className="shrink-0 rounded-xs bg-status-failed-soft px-1.5 py-0.5 text-[11px] leading-[1.2] font-medium whitespace-nowrap text-status-failed not-italic">
-                    {messages.viewerMetaInputRemovedBadge()}
-                  </em>
-                ) : null}
-              </span>
-              <small
-                className={cn(
-                  "truncate font-mono text-[11px]",
-                  input.removed ? "text-status-failed-muted" : "text-ink-muted",
-                )}
-                title={slotMeta}
-              >
-                {slotMeta}
-              </small>
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  ) : (
-    <p className="m-0 text-[11px] text-ink-muted select-text">
-      {messages.viewerMetaNoDirectInputs()}
-    </p>
+  return renderSourceInputRows(
+    metadata.inputs,
+    previews,
+    highlightedSlotIndex,
+    messages.viewerMetaNoDirectInputs(),
+    (input) => ({
+      displayName: input.name || messages.sharedConfigUnnamedInput(),
+      slotMeta: messages.viewerMetaInputSlotMeta(
+        mediaKindLabel(input.kind),
+        roleLabel(input.role),
+        input.slot_index + 1,
+      ),
+    }),
   );
 }
 
 interface ViewerMetadataState {
   metadata: AssetMetadata | null;
+  derivation: AssetDerivation | null;
   metadataOpen: boolean;
   setMetadataOpen: Dispatch<SetStateAction<boolean>>;
   metadataPreviews: Record<string, MediaPreview>;
@@ -954,16 +897,20 @@ export function useMediaViewerMetadata(
   });
 
   const metadata = canQueryMetadata ? (metadataQuery.data ?? null) : null;
+  const canQueryDerivation = Boolean(canQueryMetadata && value.media.has_derivation && !metadata);
+  const derivationQuery = useQuery({
+    queryKey: queryKeys.assets.derivation(value.assetID ?? ""),
+    queryFn: () => api.assets.getAssetDerivation(value.assetID!),
+    enabled: canQueryDerivation,
+  });
+  const derivation = canQueryDerivation ? (derivationQuery.data ?? null) : null;
+  const activeInputs = metadata ? metadata.inputs : (derivation?.inputs ?? []);
   const previewAssetIDs = useMemo(
     () =>
-      metadata
-        ? metadata.inputs
-            .filter(
-              (input) => !input.removed && input.kind !== "text" && Boolean(input.input_asset_id),
-            )
-            .map((input) => input.input_asset_id)
-        : [],
-    [metadata],
+      activeInputs
+        .filter((input) => !input.removed && input.kind !== "text" && Boolean(input.input_asset_id))
+        .map((input) => input.input_asset_id),
+    [activeInputs],
   );
 
   const previewsQuery = useQuery({
@@ -1110,14 +1057,17 @@ export function useMediaViewerMetadata(
   };
 
   let metadataError = "";
-  if (canQueryMetadata && metadataQuery.isError) {
+  if (canQueryMetadata && !derivation && metadataQuery.isError) {
     metadataError = metadataMessage(metadataQuery.error);
+  } else if (canQueryDerivation && derivationQuery.isError) {
+    metadataError = metadataMessage(derivationQuery.error);
   } else if (previewAssetIDs.length > 0 && previewsQuery.isError) {
     metadataError = metadataMessage(previewsQuery.error);
   }
 
   return {
     metadata,
+    derivation,
     metadataOpen,
     setMetadataOpen,
     metadataPreviews:

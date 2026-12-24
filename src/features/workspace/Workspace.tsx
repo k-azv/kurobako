@@ -30,6 +30,7 @@ import type {
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
+import { ImageCropModal } from "@/features/image-editor/ImageCropModal";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
@@ -56,6 +57,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           close={() => slot.setViewer(null)}
           exportMedia={slot.exportViewerMedia}
           exportState={slot.exportState}
+          onCropImage={slot.openImageCropFromViewer}
           versionSwitchFlow={slot.versionSwitchFlow}
           onApplyVersionConfig={
             slot.viewer.nodeID && slot.viewer.versionID
@@ -69,6 +71,17 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
               : undefined
           }
           versionApplyFeedback={slot.versionApplyFeedback}
+        />
+      ) : null}
+
+      {slot.imageCropTarget ? (
+        <ImageCropModal
+          open
+          sourceURL={slot.imageCropTarget.media.media_url}
+          sourceMimeType={slot.imageCropTarget.media.mime_type}
+          sourceName={slot.imageCropTarget.media.name}
+          onClose={slot.closeImageCrop}
+          onCommit={(payload) => slot.commitImageCrop(slot.imageCropTarget!, payload)}
         />
       ) : null}
 

@@ -1,6 +1,47 @@
 import type { NodeVersion } from "@/api/client";
-import type { ViewerMedia } from "@/components/shared/workspaceContracts";
+import type {
+  CanvasOverlaySlotProps,
+  ConfigApplicationReceipt,
+  VersionApplyError,
+  ViewerMedia,
+  ViewerReceiptActionResult,
+} from "@/components/shared/workspaceContracts";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
+
+export interface ViewerApplyFeedbackSource {
+  readonly activeReceipt: ConfigApplicationReceipt | null;
+  readonly undoingReceipt: boolean;
+  readonly undoActiveReceipt: () => Promise<ViewerReceiptActionResult>;
+  readonly versionApplyError: VersionApplyError | null;
+  readonly reloadingVersionApplyError: boolean;
+  readonly undoingVersionApplyError: boolean;
+  readonly retryVersionApplyReload: (
+    target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+  ) => Promise<ViewerReceiptActionResult>;
+  readonly undoVersionApplyError: (
+    target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+  ) => Promise<ViewerReceiptActionResult>;
+}
+
+export function projectViewerApplyFeedback(
+  viewerNodeID: string | undefined,
+  source: ViewerApplyFeedbackSource,
+): CanvasOverlaySlotProps["versionApplyFeedback"] {
+  return {
+    activeReceipt:
+      viewerNodeID && source.activeReceipt?.nodeID === viewerNodeID ? source.activeReceipt : null,
+    undoingReceipt: source.undoingReceipt,
+    onUndoReceipt: source.undoActiveReceipt,
+    versionApplyError:
+      viewerNodeID && source.versionApplyError?.nodeID === viewerNodeID
+        ? source.versionApplyError
+        : null,
+    reloadingError: source.reloadingVersionApplyError,
+    undoingError: source.undoingVersionApplyError,
+    onRetryReload: source.retryVersionApplyReload,
+    onUndoError: source.undoVersionApplyError,
+  };
+}
 
 export function projectViewerMedia(
   viewer: ViewerMedia | null,

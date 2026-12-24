@@ -12,6 +12,7 @@ import type { CanvasNode } from "@/api/client";
 import {
   ClipboardPaste,
   Copy,
+  Crop,
   Download,
   FileText,
   Info,
@@ -539,6 +540,7 @@ export interface CanvasContextMenuProps {
   onImportLocal: () => void;
   onFitView: () => void;
   onPreview: (nodeID: string) => void;
+  onCrop: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   onReplace: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
@@ -564,6 +566,7 @@ export function CanvasContextMenu({
   onImportLocal,
   onFitView,
   onPreview,
+  onCrop,
   onMetadata,
   onReplace,
   onExport,
@@ -670,6 +673,7 @@ export function CanvasContextMenu({
     onSaveLibrary,
     MediaIcon,
     onPreview,
+    onCrop,
     onMetadata,
     taskLocked,
     onReplace,
@@ -787,6 +791,7 @@ interface RenderNodeMenuItemsOptions {
   onSaveLibrary: (nodeID: string) => void;
   MediaIcon: IconComponent;
   onPreview: (nodeID: string) => void;
+  onCrop: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   taskLocked: boolean;
   onReplace: (nodeID: string) => void;
@@ -805,6 +810,7 @@ function renderNodeMenuItems({
   onSaveLibrary,
   MediaIcon,
   onPreview,
+  onCrop,
   onMetadata,
   taskLocked,
   onReplace,
@@ -839,6 +845,10 @@ function renderNodeMenuItems({
     );
   }
   if (node.media) {
+    const canCrop =
+      node.type === "image" && Boolean(node.current_asset_id) && Boolean(node.media.media_url);
+    const hasMetadata = Boolean(node.media.has_metadata);
+    const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
     return (
       <>
         <MenuItem
@@ -848,13 +858,22 @@ function renderNodeMenuItems({
         >
           {messages.canvasMenuPreview()}
         </MenuItem>
-        {node.media?.has_metadata ? (
+        {canCrop ? (
+          <MenuItem
+            testID="node-context-crop"
+            icon={<Crop size={15} />}
+            onClick={() => runAction(true, () => onCrop(node.id))}
+          >
+            {messages.canvasMenuCrop()}
+          </MenuItem>
+        ) : null}
+        {hasMetadata || hasSourceInfo ? (
           <MenuItem
             testID="node-context-metadata"
             icon={<Info size={15} />}
             onClick={() => runAction(true, () => onMetadata(node.id))}
           >
-            {messages.canvasMenuGenerationInfo()}
+            {hasMetadata ? messages.canvasMenuGenerationInfo() : messages.viewerSourceInfoLabel()}
           </MenuItem>
         ) : null}
         <MenuSeparator />
@@ -869,7 +888,7 @@ function renderNodeMenuItems({
           {messages.canvasMenuReplaceLocalMedia()}
         </MenuItem>
         <MenuSeparator />
-        {node.media?.has_metadata ? (
+        {hasMetadata ? (
           <MenuItem
             testID="node-context-save-prompt"
             icon={<FileText size={15} />}

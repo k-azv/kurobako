@@ -9,6 +9,7 @@ import type {
 } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
+import type { ImageCropCommitPayload } from "@/lib/imageCrop";
 import type { TaskAction, TaskActionFailure, TaskActionNotice } from "@/lib/taskState";
 import type { MediaExportSnapshot } from "./mediaExport";
 import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
@@ -105,6 +106,12 @@ export interface SavePromptSource {
   nodeID: string;
   assetID: string;
   nodeKind: string;
+}
+
+export interface ImageCropTarget {
+  sourceNodeID: string;
+  sourceAssetID: string;
+  media: MediaPreview;
 }
 
 export type ConfigApplicationReceiptKind =
@@ -323,5 +330,9 @@ export interface CanvasOverlaySlotProps {
   setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
   savePromptSource: SavePromptSource | null;
   setSavePromptSource: Dispatch<SetStateAction<SavePromptSource | null>>;
+  imageCropTarget: ImageCropTarget | null;
+  openImageCropFromViewer: (target: ImageCropTarget) => void;
+  closeImageCrop: () => void;
+  commitImageCrop: (target: ImageCropTarget, payload: ImageCropCommitPayload) => Promise<void>;
   showNotice: (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
 }

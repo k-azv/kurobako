@@ -56,6 +56,7 @@ const baseProps = {
   onImportLocal: noop,
   onFitView: noop,
   onPreview: noop,
+  onCrop: noop,
   onMetadata: noop,
   onReplace: noop,
   onExport: noop,
@@ -437,5 +438,99 @@ describe("canvas selection and context menus", () => {
       taskLocked: true,
       canExport: true,
     });
+  });
+
+  test("shows crop below preview for ready image nodes regardless of task lock and swaps metadata to source info for derived images", async () => {
+    const croppedIDs: string[] = [];
+    const metadataIDs: string[] = [];
+    const makeReadyImage = (overrides: {
+      type?: "image" | "video" | "audio";
+      currentAssetID?: string;
+      mediaURL?: string;
+      hasMetadata?: boolean;
+      hasDerivation?: boolean;
+    }): CanvasNode =>
+      makeCanvasNode({
+        node: makeNode({
+          id: "node-a",
+          type: overrides.type ?? "image",
+          name: "镜头 A",
+          name_is_auto: false,
+          type_locked: true,
+          current_asset_id: overrides.currentAssetID ?? "asset-1",
+          media: makeMediaPreview({
+            name: "镜头.png",
+            media_url: overrides.mediaURL ?? "/media/shot.png",
+            has_metadata: overrides.hasMetadata ?? false,
+            has_derivation: overrides.hasDerivation ?? false,
+          }),
+        }),
+      });
+
+    const aiView = await renderMenu({
+      menu: nodeMenu(true),
+      record: makeReadyImage({ hasMetadata: true }),
+      onCrop: (id) => croppedIDs.push(id),
+    });
+    expect(menuSeq("node-context-menu")).toEqual([
+      "node-context-preview",
+      "node-context-crop",
+      "node-context-metadata",
+      "separator",
+      "node-context-copy",
+      "node-context-rename",
+      "node-context-replace",
+      "separator",
+      "node-context-save-prompt",
+      "node-context-save-library",
+      "node-context-export",
+      "separator",
+      "node-context-delete",
+    ]);
+    expect(aiView.byTestID("node-context-metadata").textContent).toContain("生成信息");
+    expect(aiView.byTestID("node-context-crop").textContent).toContain("裁剪");
+    expect(aiView.byTestID("node-context-crop").hasAttribute("data-disabled")).toBe(false);
+    await click(aiView.byTestID("node-context-crop"));
+    expect(croppedIDs).toEqual(["node-a"]);
+    await aiView.unmount();
+
+    const derivedView = await renderMenu({
+      menu: nodeMenu(true),
+      record: makeReadyImage({ hasMetadata: false, hasDerivation: true }),
+      onMetadata: (id) => metadataIDs.push(id),
+    });
+    expect(menuSeq("node-context-menu")).toEqual([
+      "node-context-preview",
+      "node-context-crop",
+      "node-context-metadata",
+      "separator",
+      "node-context-copy",
+      "node-context-rename",
+      "node-context-replace",
+      "separator",
+      "node-context-save-library",
+      "node-context-export",
+      "separator",
+      "node-context-delete",
+    ]);
+    expect(derivedView.byTestID("node-context-metadata").textContent).toContain("来源信息");
+    expect(derivedView.queryTestID("node-context-save-prompt")).toBeNull();
+    await click(derivedView.byTestID("node-context-metadata"));
+    expect(metadataIDs).toEqual(["node-a"]);
+    await derivedView.unmount();
+
+    for (const ineligible of [
+      makeReadyImage({ type: "video" }),
+      makeReadyImage({ type: "audio" }),
+      makeReadyImage({ currentAssetID: "" }),
+      makeReadyImage({ mediaURL: "" }),
+    ]) {
+      const ineligibleView = await renderMenu({
+        menu: nodeMenu(false),
+        record: ineligible,
+      });
+      expect(ineligibleView.queryTestID("node-context-crop")).toBeNull();
+      await ineligibleView.unmount();
+    }
   });
 });
