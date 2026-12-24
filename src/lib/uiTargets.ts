@@ -59,6 +59,27 @@ export function isInsideCanvasSearch(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(".canvas-search-bar"));
 }
 
+export function isInsideNodeNameEditor(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(".node-name-editor"));
+}
+
+export function isCopyShortcut(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+): boolean {
+  return Boolean(
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === "c",
+  );
+}
+
+export function hasNonCollapsedTextSelection(): boolean {
+  if (typeof window === "undefined" || typeof window.getSelection !== "function") return false;
+  const selection = window.getSelection();
+  return Boolean(selection && !selection.isCollapsed);
+}
+
 export function isCanvasSearchShortcut(
   event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
 ): boolean {

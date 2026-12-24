@@ -3674,6 +3674,50 @@
   "@canvasNodeCopySuffix": {
     "description": "Localized suffix appended to copied canvas node names before automatic duplicate numbering."
   },
+  "canvasCopiedNodes": "{count, plural, one {Copied # node} other {Copied # nodes}}",
+  "@canvasCopiedNodes": {
+    "description": "Toast notice shown after copying one or more selected canvas nodes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "canvasPasteSkipped": "Pasted; skipped {details}",
+  "@canvasPasteSkipped": {
+    "description": "Notice shown after pasting canvas nodes when some nodes, assets, or references had to be skipped.",
+    "placeholders": {
+      "details": {
+        "type": "String",
+        "example": "1 node and 2 references"
+      }
+    }
+  },
+  "canvasPasteSkippedReferences": "{count, plural, one {# reference} other {# references}}",
+  "@canvasPasteSkippedReferences": {
+    "description": "Count fragment for skipped references in a partial canvas paste notice.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "canvasPasteNodesReloadFailed": "Nodes pasted, but canvas refresh failed: {reason}",
+  "@canvasPasteNodesReloadFailed": {
+    "description": "Notice shown when pasting canvas nodes succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasPasteEmpty": "Nothing to paste",
+  "@canvasPasteEmpty": {
+    "description": "Notice shown when pasting canvas nodes finds no valid clipboard snapshot."
+  },
   "canvasFallbackScriptTextName": "Script text",
   "@canvasFallbackScriptTextName": {
     "description": "Fallback name when saving an unnamed empty text node to the library."

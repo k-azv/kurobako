@@ -1,0 +1,199 @@
+import type { Viewport } from "@xyflow/react";
+import {
+  api,
+  type CanvasNodeSize,
+  type CanvasPastePlacement,
+  type PasteCanvasResult,
+} from "@/api/client";
+import { parseAppError } from "@/lib/errorMessages";
+import { formatConjunctionList } from "@/lib/formatters";
+import { activeMessages } from "@/lib/i18n";
+
+export const CANVAS_PASTE_STEP_PX = 36;
+
+export interface CanvasClipboardRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+type CanvasClipboardAnchorMode = "offset" | "center";
+
+export interface CanvasClipboardState {
+  readonly token: string;
+  readonly sourceBounds: CanvasClipboardRect;
+  readonly displaySizes: Readonly<Record<string, CanvasNodeSize>>;
+  readonly pasteCount: number;
+  readonly anchorMode: CanvasClipboardAnchorMode | null;
+  readonly anchorKey: string | null;
+}
+
+export interface CanvasPastePlacementPlan {
+  readonly placement: CanvasPastePlacement;
+  readonly nextState: CanvasClipboardState;
+}
+
+export function unionBounds(boxes: readonly CanvasClipboardRect[]): CanvasClipboardRect | null {
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const box of boxes) {
+    if (
+      !Number.isFinite(box.x) ||
+      !Number.isFinite(box.y) ||
+      !Number.isFinite(box.width) ||
+      !Number.isFinite(box.height) ||
+      box.width <= 0 ||
+      box.height <= 0
+    ) {
+      continue;
+    }
+    minX = Math.min(minX, box.x);
+    minY = Math.min(minY, box.y);
+    maxX = Math.max(maxX, box.x + box.width);
+    maxY = Math.max(maxY, box.y + box.height);
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX,
+    height: maxY - minY,
+  };
+}
+
+export function rectsIntersect(left: CanvasClipboardRect, right: CanvasClipboardRect): boolean {
+  return (
+    left.x < right.x + right.width &&
+    left.x + left.width > right.x &&
+    left.y < right.y + right.height &&
+    left.y + left.height > right.y
+  );
+}
+
+export function computeVisibleFlowRect(
+  viewport: Viewport,
+  containerWidth: number,
+  containerHeight: number,
+): CanvasClipboardRect | null {
+  if (
+    !Number.isFinite(viewport.zoom) ||
+    viewport.zoom <= 0 ||
+    !Number.isFinite(viewport.x) ||
+    !Number.isFinite(viewport.y) ||
+    !Number.isFinite(containerWidth) ||
+    containerWidth <= 0 ||
+    !Number.isFinite(containerHeight) ||
+    containerHeight <= 0
+  ) {
+    return null;
+  }
+  return {
+    x: -viewport.x / viewport.zoom,
+    y: -viewport.y / viewport.zoom,
+    width: containerWidth / viewport.zoom,
+    height: containerHeight / viewport.zoom,
+  };
+}
+
+export function createCanvasClipboardState(
+  token: string,
+  sourceBounds: CanvasClipboardRect,
+  displaySizes: Readonly<Record<string, CanvasNodeSize>>,
+): CanvasClipboardState {
+  return {
+    token,
+    sourceBounds,
+    displaySizes: { ...displaySizes },
+    pasteCount: 0,
+    anchorMode: null,
+    anchorKey: null,
+  };
+}
+
+export function resolveCanvasPastePlacement(
+  state: CanvasClipboardState,
+  visibleViewport: CanvasClipboardRect | null,
+): CanvasPastePlacementPlan {
+  if (!visibleViewport || rectsIntersect(state.sourceBounds, visibleViewport)) {
+    const pasteCount = state.anchorMode === "offset" ? state.pasteCount + 1 : 1;
+    const offset = CANVAS_PASTE_STEP_PX * pasteCount;
+    return {
+      placement: {
+        mode: "offset",
+        anchor_x: 0,
+        anchor_y: 0,
+        offset_x: offset,
+        offset_y: offset,
+      },
+      nextState: {
+        ...state,
+        pasteCount,
+        anchorMode: "offset",
+        anchorKey: null,
+      },
+    };
+  }
+
+  const centerX = visibleViewport.x + visibleViewport.width / 2;
+  const centerY = visibleViewport.y + visibleViewport.height / 2;
+  const anchorKey = `viewport:${Math.round(centerX)}:${Math.round(centerY)}:${Math.round(visibleViewport.width)}:${Math.round(visibleViewport.height)}`;
+  const pasteCount =
+    state.anchorMode === "center" && state.anchorKey === anchorKey ? state.pasteCount + 1 : 1;
+  const offset = CANVAS_PASTE_STEP_PX * (pasteCount - 1);
+  const hasDisplaySizes = Object.keys(state.displaySizes).length > 0;
+  return {
+    placement: {
+      mode: "center",
+      anchor_x: centerX,
+      anchor_y: centerY,
+      offset_x: offset,
+      offset_y: offset,
+      ...(hasDisplaySizes ? { display_sizes: { ...state.displaySizes } } : {}),
+    },
+    nextState: {
+      ...state,
+      pasteCount,
+      anchorMode: "center",
+      anchorKey,
+    },
+  };
+}
+
+// 区分受支持剪贴板返回的令牌字符串（"" 表示已被外部覆写）与无原生剪贴板测试环境（undefined）
+export async function readNativeCanvasClipboardToken(
+  readToken: () => Promise<string> = api.mediaFiles.readCanvasClipboardToken,
+): Promise<string | undefined> {
+  try {
+    return await readToken();
+  } catch (cause) {
+    if (parseAppError(cause)) throw cause;
+    return undefined;
+  }
+}
+
+function positiveCount(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+export function formatPasteSkippedNotice(
+  result: Pick<
+    PasteCanvasResult,
+    "skipped_node_count" | "skipped_asset_count" | "skipped_reference_count"
+  >,
+): string {
+  const messages = activeMessages();
+  const fragments: string[] = [];
+  const skippedNodes = positiveCount(result.skipped_node_count);
+  if (skippedNodes > 0) fragments.push(messages.undoNoticeSkippedNodes(skippedNodes));
+  const skippedAssets = positiveCount(result.skipped_asset_count);
+  if (skippedAssets > 0) fragments.push(messages.undoNoticeSkippedAssets(skippedAssets));
+  const skippedReferences = positiveCount(result.skipped_reference_count);
+  if (skippedReferences > 0) {
+    fragments.push(messages.canvasPasteSkippedReferences(skippedReferences));
+  }
+  if (fragments.length === 0) return "";
+  return messages.canvasPasteSkipped(formatConjunctionList(fragments));
+}

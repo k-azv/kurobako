@@ -11226,6 +11226,84 @@ func (msgs Messages) CanvasNodeCopySuffix() string {
 	return Catalog.Format(msgs.locale, "canvasNodeCopySuffix", nil)
 }
 
+// CanvasCopiedNodes says "{count, plural, one {Copied # node} other {Copied # nodes}}"
+// in the language the app shows.
+//
+// Toast notice shown after copying one or more selected canvas nodes.
+func CanvasCopiedNodes(count int) string { return In(i18n.Locale()).CanvasCopiedNodes(count) }
+
+// CanvasCopiedNodes says "{count, plural, one {Copied # node} other {Copied # nodes}}"
+// in the language of msgs.
+//
+// Toast notice shown after copying one or more selected canvas nodes.
+func (msgs Messages) CanvasCopiedNodes(count int) string {
+	return Catalog.Format(msgs.locale, "canvasCopiedNodes", map[string]any{"count": count})
+}
+
+// CanvasPasteSkipped says "Pasted; skipped {details}"
+// in the language the app shows.
+//
+// Notice shown after pasting canvas nodes when some nodes, assets, or
+// references had to be skipped.
+func CanvasPasteSkipped(details string) string { return In(i18n.Locale()).CanvasPasteSkipped(details) }
+
+// CanvasPasteSkipped says "Pasted; skipped {details}"
+// in the language of msgs.
+//
+// Notice shown after pasting canvas nodes when some nodes, assets, or
+// references had to be skipped.
+func (msgs Messages) CanvasPasteSkipped(details string) string {
+	return Catalog.Format(msgs.locale, "canvasPasteSkipped", map[string]any{"details": details})
+}
+
+// CanvasPasteSkippedReferences says "{count, plural, one {# reference} other {# references}}"
+// in the language the app shows.
+//
+// Count fragment for skipped references in a partial canvas paste notice.
+func CanvasPasteSkippedReferences(count int) string {
+	return In(i18n.Locale()).CanvasPasteSkippedReferences(count)
+}
+
+// CanvasPasteSkippedReferences says "{count, plural, one {# reference} other {# references}}"
+// in the language of msgs.
+//
+// Count fragment for skipped references in a partial canvas paste notice.
+func (msgs Messages) CanvasPasteSkippedReferences(count int) string {
+	return Catalog.Format(msgs.locale, "canvasPasteSkippedReferences", map[string]any{"count": count})
+}
+
+// CanvasPasteNodesReloadFailed says "Nodes pasted, but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Notice shown when pasting canvas nodes succeeded but reloading the canvas
+// failed.
+func CanvasPasteNodesReloadFailed(reason string) string {
+	return In(i18n.Locale()).CanvasPasteNodesReloadFailed(reason)
+}
+
+// CanvasPasteNodesReloadFailed says "Nodes pasted, but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Notice shown when pasting canvas nodes succeeded but reloading the canvas
+// failed.
+func (msgs Messages) CanvasPasteNodesReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasPasteNodesReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasPasteEmpty says "Nothing to paste"
+// in the language the app shows.
+//
+// Notice shown when pasting canvas nodes finds no valid clipboard snapshot.
+func CanvasPasteEmpty() string { return In(i18n.Locale()).CanvasPasteEmpty() }
+
+// CanvasPasteEmpty says "Nothing to paste"
+// in the language of msgs.
+//
+// Notice shown when pasting canvas nodes finds no valid clipboard snapshot.
+func (msgs Messages) CanvasPasteEmpty() string {
+	return Catalog.Format(msgs.locale, "canvasPasteEmpty", nil)
+}
+
 // CanvasFallbackScriptTextName says "Script text"
 // in the language the app shows.
 //

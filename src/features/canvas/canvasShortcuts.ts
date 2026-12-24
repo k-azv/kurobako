@@ -1,10 +1,21 @@
+import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import {
+  blocksCanvasSpaceShortcut,
+  blocksCanvasToolShortcut,
+  hasBlockingOverlay,
+  hasOpenEscapeLayer,
   isCanvasSearchShortcut,
+  isCopyShortcut,
+  isInsideCanvasSearch,
+  isInsideConfigurationDock,
+  isInsideNodeNameEditor,
   isRedoShortcut,
+  isTextEntryTarget,
   isUndoRedoShortcut,
   isUndoShortcut,
 } from "@/lib/uiTargets";
+import { canvasStore } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
 
 export interface CanvasShortcutKeyEvent {
@@ -42,6 +53,10 @@ export interface CanvasBubbleShortcutFacts {
   readonly isTextEntryTarget: FactValue;
   readonly insideConfigurationDock: FactValue;
   readonly insideSearchBar: FactValue;
+  readonly insideNodeNameEditor: FactValue;
+  readonly isGestureActive: FactValue;
+  readonly hasNonCollapsedTextSelection: FactValue;
+  readonly hasNodeSelection: FactValue;
   readonly hasSelection: FactValue;
 }
 
@@ -59,7 +74,7 @@ export interface CanvasToolShortcutFacts {
 
 type CanvasCaptureAction = "close_canvas_layer" | "open_search" | "close_search";
 
-type CanvasBubbleAction = "undo" | "redo" | "delete_selection";
+type CanvasBubbleAction = "undo" | "redo" | "copy_selection" | "delete_selection";
 
 type CanvasToolAction = "set_select" | "set_hand" | "activate_space_pan" | "clear_selection";
 
@@ -99,7 +114,7 @@ function decideOverlayUndoIsolation(
 
 type ActiveResizeShortcutAction = "cancel" | "undo" | "redo" | "activate_space_pan";
 
-export interface ActiveResizeShortcutFacts {
+interface ActiveResizeShortcutFacts {
   readonly keyEvent: CanvasShortcutKeyEvent;
   readonly hasBlockingOverlay: FactValue;
   readonly hasOpenEscapeLayer: FactValue;
@@ -107,7 +122,7 @@ export interface ActiveResizeShortcutFacts {
   readonly isSearchComposing: FactValue;
 }
 
-export function decideActiveResizeShortcut(
+function decideActiveResizeShortcut(
   facts: ActiveResizeShortcutFacts,
 ): ActiveResizeShortcutAction | null {
   const { keyEvent } = facts;
@@ -199,19 +214,30 @@ export function decideCanvasBubbleShortcut(
   if (facts.keyEvent.defaultPrevented) return { kind: "delegate_to_editor" };
   const undo = isUndoShortcut(facts.keyEvent);
   const redo = isRedoShortcut(facts.keyEvent);
+  const copy = isCopyShortcut(facts.keyEvent);
   const deletesSelection = facts.keyEvent.key === "Delete" || facts.keyEvent.key === "Backspace";
-  if (!undo && !redo && !deletesSelection) return { kind: "delegate_to_editor" };
-  if ((undo || redo) && isImeComposingKeyEvent(facts.keyEvent)) {
+  if (!undo && !redo && !copy && !deletesSelection) return { kind: "delegate_to_editor" };
+  if ((undo || redo || copy) && isImeComposingKeyEvent(facts.keyEvent)) {
     return { kind: "delegate_to_editor" };
   }
   if (isolation === "not_undo_redo" && readFact(facts.hasBlockingOverlay)) {
     return { kind: "delegate_to_editor" };
   }
-  if (
-    readFact(facts.isTextEntryTarget) ||
-    readFact(facts.insideConfigurationDock) ||
-    readFact(facts.insideSearchBar)
-  ) {
+  if (readFact(facts.isTextEntryTarget) || readFact(facts.insideSearchBar)) {
+    return { kind: "delegate_to_editor" };
+  }
+  if (copy) {
+    if (
+      readFact(facts.insideNodeNameEditor) ||
+      readFact(facts.isGestureActive) ||
+      readFact(facts.hasNonCollapsedTextSelection) ||
+      !readFact(facts.hasNodeSelection)
+    ) {
+      return { kind: "delegate_to_editor" };
+    }
+    return { kind: "execute_canvas_action", action: "copy_selection" };
+  }
+  if (readFact(facts.insideConfigurationDock)) {
     return { kind: "delegate_to_editor" };
   }
   if (undo) {
@@ -319,4 +345,141 @@ export function normalizeCanvasShiftWheel(event: WheelEvent): void {
       deltaX,
     }),
   );
+}
+
+export interface UseCanvasWindowShortcutsOptions {
+  readonly cancelActiveResize: () => boolean;
+  readonly cancelMinimapDrag: () => boolean;
+  readonly handleVersionDragKeyDown: (event: KeyboardEvent) => boolean;
+  readonly isConnectionDragging: () => boolean;
+  readonly hasCanvasLayer: () => boolean;
+  readonly hasSelection: () => boolean;
+  readonly isSearchOpen: () => boolean;
+  readonly searchComposingRef: RefObject<boolean>;
+  readonly openSearch: () => void;
+  readonly closeSearch: () => void;
+  readonly setConfigurationNode: Dispatch<SetStateAction<string | null>>;
+  readonly setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
+  readonly undo: () => Promise<boolean>;
+  readonly redo: () => Promise<boolean>;
+}
+
+function handleResizeShortcut(
+  event: KeyboardEvent,
+  options: UseCanvasWindowShortcutsOptions,
+): boolean {
+  const resizeAction = decideActiveResizeShortcut({
+    keyEvent: event,
+    hasBlockingOverlay: () => hasBlockingOverlay(),
+    hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
+    isTextEntryTarget: () => isTextEntryTarget(event.target),
+    isSearchComposing: () => options.searchComposingRef.current,
+  });
+  if (!resizeAction || !options.cancelActiveResize()) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  if (resizeAction === "undo") void options.undo().catch(() => {});
+  else if (resizeAction === "redo") void options.redo().catch(() => {});
+  else if (resizeAction === "activate_space_pan") {
+    canvasStore.getState().setSpacePanActive(true);
+  }
+  return true;
+}
+
+export function useCanvasWindowShortcuts(options: UseCanvasWindowShortcutsOptions): void {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const current = optionsRef.current;
+      if (handleResizeShortcut(event, current)) return;
+      if (event.key === "Escape" && current.cancelMinimapDrag()) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (current.handleVersionDragKeyDown(event)) return;
+      if (event.key === "Escape" && current.isConnectionDragging()) return;
+      const decision = decideCanvasCaptureShortcut({
+        keyEvent: event,
+        hasBlockingOverlay: () => hasBlockingOverlay(),
+        insideBlockingOverlayTextEntry: () =>
+          isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
+        hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
+        insideConfigurationDock: () => isInsideConfigurationDock(event.target),
+        insideNodeNameEditor: () => isInsideNodeNameEditor(event.target),
+        hasCanvasLayer: current.hasCanvasLayer,
+        isConnectionDragging: current.isConnectionDragging,
+        isTextEntryTarget: () => isTextEntryTarget(event.target),
+        insideSearchBar: () => isInsideCanvasSearch(event.target),
+        isSearchOpen: current.isSearchOpen,
+        isSearchComposing: () => current.searchComposingRef.current,
+      });
+      if (decision.kind === "block_penetration") {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (decision.kind === "execute_canvas_action") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (decision.action === "close_canvas_layer") {
+          current.setExpandedVersionNodeID(null);
+          current.setConfigurationNode(null);
+        } else if (decision.action === "open_search") {
+          current.openSearch();
+        } else {
+          current.closeSearch();
+        }
+        return;
+      }
+      if (
+        event.key === "Escape" &&
+        isImeComposingKeyEvent(event, current.searchComposingRef.current)
+      ) {
+        return;
+      }
+      const toolDecision = decideCanvasToolShortcut({
+        keyEvent: event,
+        hasBlockingOverlay: () => hasBlockingOverlay(),
+        blocksToolKey: () => blocksCanvasToolShortcut(event.target),
+        blocksSpaceKey: () => blocksCanvasSpaceShortcut(event.target),
+        hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
+        hasCanvasLayer: current.hasCanvasLayer,
+        hasSelection: current.hasSelection,
+        toolMode: canvasStore.getState().toolMode,
+        spacePanActive: canvasStore.getState().spacePanActive,
+      });
+      if (toolDecision.kind === "delegate_to_editor") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (toolDecision.action === "set_select") canvasStore.getState().setToolMode("select");
+      else if (toolDecision.action === "set_hand") canvasStore.getState().setToolMode("hand");
+      else if (toolDecision.action === "activate_space_pan") {
+        canvasStore.getState().setSpacePanActive(true);
+      } else {
+        canvasStore.getState().clearSelection();
+        current.setExpandedVersionNodeID(null);
+        current.setConfigurationNode(null);
+      }
+    };
+    const releaseSpacePan = () => {
+      const state = canvasStore.getState();
+      if (state.spacePanActive) state.setSpacePanActive(false);
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === " " || event.key === "Spacebar") releaseSpacePan();
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("keyup", handleKeyUp, true);
+    window.addEventListener("blur", releaseSpacePan);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("keyup", handleKeyUp, true);
+      window.removeEventListener("blur", releaseSpacePan);
+    };
+  }, []);
 }

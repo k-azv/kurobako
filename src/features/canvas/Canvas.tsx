@@ -42,7 +42,6 @@ import {
   ViewerMedia,
 } from "@/components/shared/workspaceContracts";
 import { SerialQueue } from "@/lib/asyncQueue";
-import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import {
   configurationTaskActionFeedback,
@@ -51,15 +50,6 @@ import {
   type TaskActionFailure,
   type TaskActionNotice,
 } from "@/lib/taskState";
-import {
-  blocksCanvasSpaceShortcut,
-  blocksCanvasToolShortcut,
-  hasBlockingOverlay,
-  hasOpenEscapeLayer,
-  isInsideCanvasSearch,
-  isInsideConfigurationDock,
-  isTextEntryTarget,
-} from "@/lib/uiTargets";
 import {
   createCanvasAssetActions,
   createCanvasNodeActions,
@@ -73,12 +63,7 @@ import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
 import { projectViewerMedia, projectViewerVersions } from "./canvasProjectors";
-import {
-  decideActiveResizeShortcut,
-  decideCanvasCaptureShortcut,
-  decideCanvasToolShortcut,
-  normalizeCanvasShiftWheel,
-} from "./canvasShortcuts";
+import { normalizeCanvasShiftWheel, useCanvasWindowShortcuts } from "./canvasShortcuts";
 import {
   canvasStore,
   createCanvasLayoutSaver,
@@ -104,6 +89,7 @@ import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
+import { useCanvasClipboard } from "./useCanvasClipboard";
 import { useCanvasMinimap } from "./useCanvasMinimap";
 import { useCanvasNodeResize } from "./useCanvasNodeResize";
 import {
@@ -679,150 +665,29 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     handoffFocusToNodeCard,
   });
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const resizeAction = decideActiveResizeShortcut({
-        keyEvent: event,
-        hasBlockingOverlay: () => hasBlockingOverlay(),
-        hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
-        isTextEntryTarget: () => isTextEntryTarget(event.target),
-        isSearchComposing: () => searchComposingRef.current,
-      });
-      if (resizeAction && cancelActiveResizeRef.current()) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (resizeAction === "undo") void undo().catch(() => {});
-        else if (resizeAction === "redo") void redo().catch(() => {});
-        else if (resizeAction === "activate_space_pan") {
-          canvasStore.getState().setSpacePanActive(true);
-        }
-        return;
-      }
-      if (event.key === "Escape" && minimap.cancelActiveDrag()) {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        return;
-      }
-      if (versionDrag.handleCaptureKeyDown(event)) return;
-      if (event.key === "Escape" && (connectionDrag.current || aggregateDragRef.current)) return;
-      const decision = decideCanvasCaptureShortcut({
-        keyEvent: event,
-        hasBlockingOverlay: () => hasBlockingOverlay(),
-        insideBlockingOverlayTextEntry: () =>
-          isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
-        hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
-        insideConfigurationDock: () => isInsideConfigurationDock(event.target),
-        insideNodeNameEditor: () =>
-          event.target instanceof Element && Boolean(event.target.closest(".node-name-editor")),
-        hasCanvasLayer: () => Boolean(configurationNode || expandedStore.getState().expandedNodeID),
-        isConnectionDragging: () => Boolean(connectionDrag.current || aggregateDragRef.current),
-        isTextEntryTarget: () => isTextEntryTarget(event.target),
-        insideSearchBar: () => isInsideCanvasSearch(event.target),
-        isSearchOpen: () => searchContext.store.getState().open,
-        isSearchComposing: () => searchComposingRef.current,
-      });
-      if (decision.kind === "block_penetration") {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        return;
-      }
-      if (decision.kind === "execute_canvas_action") {
-        switch (decision.action) {
-          case "close_canvas_layer":
-            event.preventDefault();
-            event.stopPropagation();
-            setExpandedVersionNodeID(null);
-            setConfigurationNode(null);
-            return;
-          case "open_search":
-            event.preventDefault();
-            event.stopPropagation();
-            openSearch();
-            return;
-          case "close_search":
-            event.preventDefault();
-            event.stopPropagation();
-            closeSearch();
-            return;
-        }
-      }
-      if (event.key === "Escape" && isImeComposingKeyEvent(event, searchComposingRef.current)) {
-        return;
-      }
-
-      const toolDecision = decideCanvasToolShortcut({
-        keyEvent: event,
-        hasBlockingOverlay: () => hasBlockingOverlay(),
-        blocksToolKey: () => blocksCanvasToolShortcut(event.target),
-        blocksSpaceKey: () => blocksCanvasSpaceShortcut(event.target),
-        hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
-        hasCanvasLayer: () => Boolean(configurationNode || expandedStore.getState().expandedNodeID),
-        hasSelection: () => {
-          const state = canvasStore.getState();
-          return (
-            state.nodes.some((node) => node.selected) ||
-            filterInteractiveSelectedEdges(state.edges, connectionVisibility.isEdgeInteractive)
-              .length > 0
-          );
-        },
-        toolMode: canvasStore.getState().toolMode,
-        spacePanActive: canvasStore.getState().spacePanActive,
-      });
-      if (toolDecision.kind === "delegate_to_editor") return;
-      event.preventDefault();
-      event.stopPropagation();
-      switch (toolDecision.action) {
-        case "set_select":
-          canvasStore.getState().setToolMode("select");
-          return;
-        case "set_hand":
-          canvasStore.getState().setToolMode("hand");
-          return;
-        case "activate_space_pan":
-          canvasStore.getState().setSpacePanActive(true);
-          return;
-        case "clear_selection":
-          canvasStore.getState().clearSelection();
-          setExpandedVersionNodeID(null);
-          setConfigurationNode(null);
-          return;
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [
-    closeSearch,
-    configurationNode,
-    connectionVisibility.isEdgeInteractive,
-    expandedStore,
-    minimap.cancelActiveDrag,
-    openSearch,
-    redo,
+  useCanvasWindowShortcuts({
+    cancelActiveResize: () => cancelActiveResizeRef.current(),
+    cancelMinimapDrag: minimap.cancelActiveDrag,
+    handleVersionDragKeyDown: versionDrag.handleCaptureKeyDown,
+    isConnectionDragging: () => Boolean(connectionDrag.current || aggregateDragRef.current),
+    hasCanvasLayer: () => Boolean(configurationNode || expandedStore.getState().expandedNodeID),
+    hasSelection: () => {
+      const state = canvasStore.getState();
+      return (
+        state.nodes.some((node) => node.selected) ||
+        filterInteractiveSelectedEdges(state.edges, connectionVisibility.isEdgeInteractive).length >
+          0
+      );
+    },
+    isSearchOpen: () => searchContext.store.getState().open,
     searchComposingRef,
-    searchContext.store,
+    openSearch,
+    closeSearch,
     setConfigurationNode,
     setExpandedVersionNodeID,
     undo,
-    versionDrag.handleCaptureKeyDown,
-  ]);
-
-  useEffect(() => {
-    const releaseSpacePan = () => {
-      const state = canvasStore.getState();
-      if (state.spacePanActive) state.setSpacePanActive(false);
-    };
-    const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.key === " " || event.key === "Spacebar") releaseSpacePan();
-    };
-    window.addEventListener("keyup", handleKeyUp, true);
-    window.addEventListener("blur", releaseSpacePan);
-    return () => {
-      window.removeEventListener("keyup", handleKeyUp, true);
-      window.removeEventListener("blur", releaseSpacePan);
-    };
-  }, []);
+    redo,
+  });
 
   useImperativeHandle(
     ref,
@@ -921,11 +786,41 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     flushPendingLayouts: flushPendingCanvasLayouts,
   });
 
+  const isCanvasGestureActive = useCallback(
+    () =>
+      connectionDrag.current !== null ||
+      aggregateDragRef.current ||
+      canvasResize.isResizing() ||
+      minimap.store.getState().dragging ||
+      versionDrag.isDragging(),
+    [canvasResize.isResizing, minimap.store, versionDrag.isDragging],
+  );
+
+  const clipboard = useCanvasClipboard({
+    projectID,
+    canvas,
+    flow,
+    records,
+    nodesRef,
+    run,
+    reloadCanvas,
+    isTaskLocked,
+    isGestureActive: isCanvasGestureActive,
+    replaceMedia: assetActions.replaceMedia,
+    createMedia: assetActions.createMedia,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+    showNotice,
+    setError,
+  });
+
   const interactions = useCanvasInteractions({
     nodesRef,
     edges,
     isEdgeInteractive: connectionVisibility.isEdgeInteractive,
     deleteNodes: nodeActions.deleteNodes,
+    copySelection: clipboard.copySelection,
+    isGestureActive: isCanvasGestureActive,
     undo: async () => {
       await undo();
     },
@@ -938,7 +833,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     run,
     fillEmptyMedia: assetActions.fillEmptyMedia,
     createMedia: assetActions.createMedia,
-    replaceMedia: assetActions.replaceMedia,
     canvas,
     desktopDropRef,
     nextZIndex,
@@ -1194,6 +1088,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               {...assetActions}
               {...nodeActions}
               {...interactions}
+              paste={clipboard.paste}
               {...keyboardMenu}
               nodes={nodes}
               edges={edges}

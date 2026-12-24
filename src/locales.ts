@@ -4324,6 +4324,36 @@ export interface Messages {
    */
   canvasNodeCopySuffix(): string;
   /**
+   * Toast notice shown after copying one or more selected canvas nodes.
+   *
+   * `{count, plural, one {Copied # node} other {Copied # nodes}}`
+   */
+  canvasCopiedNodes(count: number): string;
+  /**
+   * Notice shown after pasting canvas nodes when some nodes, assets, or references had to be skipped.
+   *
+   * `Pasted; skipped {details}`
+   */
+  canvasPasteSkipped(details: string): string;
+  /**
+   * Count fragment for skipped references in a partial canvas paste notice.
+   *
+   * `{count, plural, one {# reference} other {# references}}`
+   */
+  canvasPasteSkippedReferences(count: number): string;
+  /**
+   * Notice shown when pasting canvas nodes succeeded but reloading the canvas failed.
+   *
+   * `Nodes pasted, but canvas refresh failed: {reason}`
+   */
+  canvasPasteNodesReloadFailed(reason: string): string;
+  /**
+   * Notice shown when pasting canvas nodes finds no valid clipboard snapshot.
+   *
+   * `Nothing to paste`
+   */
+  canvasPasteEmpty(): string;
+  /**
    * Fallback name when saving an unnamed empty text node to the library.
    *
    * `Script text`
@@ -8857,6 +8887,11 @@ const catalog = createCatalog<Messages>({
     "canvasAddPromptNodeReloadFailed": ["reason"],
     "canvasNodeDeleted": [],
     "canvasNodeCopySuffix": [],
+    "canvasCopiedNodes": ["count"],
+    "canvasPasteSkipped": ["details"],
+    "canvasPasteSkippedReferences": ["count"],
+    "canvasPasteNodesReloadFailed": ["reason"],
+    "canvasPasteEmpty": [],
     "canvasFallbackScriptTextName": [],
     "canvasFallbackMediaAssetName": ["kind"],
     "canvasNoGenerationInfoToSave": [],
@@ -10214,6 +10249,11 @@ const catalog = createCatalog<Messages>({
       "canvasAddPromptNodeReloadFailed": "Prompt node added to canvas, but canvas refresh failed: {reason}",
       "canvasNodeDeleted": "Node has been deleted",
       "canvasNodeCopySuffix": "Copy",
+      "canvasCopiedNodes": "{count, plural, one {Copied # node} other {Copied # nodes}}",
+      "canvasPasteSkipped": "Pasted; skipped {details}",
+      "canvasPasteSkippedReferences": "{count, plural, one {# reference} other {# references}}",
+      "canvasPasteNodesReloadFailed": "Nodes pasted, but canvas refresh failed: {reason}",
+      "canvasPasteEmpty": "Nothing to paste",
       "canvasFallbackScriptTextName": "Script text",
       "canvasFallbackMediaAssetName": "{kind} asset",
       "canvasNoGenerationInfoToSave": "This node has no generation info to save",
@@ -11570,6 +11610,11 @@ const catalog = createCatalog<Messages>({
       "canvasAddPromptNodeReloadFailed": "提示词节点已添加到画布，但画布刷新失败：{reason}",
       "canvasNodeDeleted": "节点已删除",
       "canvasNodeCopySuffix": "副本",
+      "canvasCopiedNodes": "{count, plural, other {已复制 # 个节点}}",
+      "canvasPasteSkipped": "已粘贴，跳过 {details}",
+      "canvasPasteSkippedReferences": "{count, plural, other {# 条引用}}",
+      "canvasPasteNodesReloadFailed": "节点已粘贴，但画布刷新失败：{reason}",
+      "canvasPasteEmpty": "没有可粘贴的内容",
       "canvasFallbackScriptTextName": "剧本文本",
       "canvasFallbackMediaAssetName": "{kind}素材",
       "canvasNoGenerationInfoToSave": "该节点没有可保存的生成信息",

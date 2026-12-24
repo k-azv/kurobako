@@ -1,11 +1,11 @@
-import type {
-  ClipboardEvent as ReactClipboardEvent,
-  Dispatch,
-  DragEvent as ReactDragEvent,
-  RefObject,
-  SetStateAction,
+import {
+  useEffect,
+  useRef,
+  type Dispatch,
+  type DragEvent as ReactDragEvent,
+  type RefObject,
+  type SetStateAction,
 } from "react";
-import { useEffect, useRef } from "react";
 import type { Edge, FinalConnectionState } from "@xyflow/react";
 import { onFileDrop, type FileDrop } from "mygo-runtime";
 import { api, type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/api/client";
@@ -35,7 +35,6 @@ import {
   droppedMediaFromDataTransfer,
   hasDraggedFiles,
   isMediaKind,
-  mediaFileFrom,
   mediaKindFromFile,
   mediaKindFromPath,
   uploadCanvasNodeMedia,
@@ -46,8 +45,10 @@ import { activeMessages } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import {
   hasBlockingOverlay,
+  hasNonCollapsedTextSelection,
   isInsideCanvasSearch,
   isInsideConfigurationDock,
+  isInsideNodeNameEditor,
   isTextEntryTarget,
 } from "@/lib/uiTargets";
 import {
@@ -974,6 +975,8 @@ export interface UseCanvasInteractionsInput {
   edges: Edge[];
   isEdgeInteractive: (edge: Edge) => boolean;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
+  copySelection: () => Promise<boolean>;
+  isGestureActive: () => boolean;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   isTaskLocked: (nodeID: string) => boolean;
@@ -986,7 +989,6 @@ export interface UseCanvasInteractionsInput {
     source: LocalMediaSource,
     offset?: { x: number; y: number },
   ) => Promise<string>;
-  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   canvas: RefObject<HTMLDivElement | null>;
   desktopDropRef: RefObject<(drop: FileDrop) => void>;
   nextZIndex: RefObject<number>;
@@ -994,7 +996,6 @@ export interface UseCanvasInteractionsInput {
 }
 
 export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
-  paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;
   promoteDraggedNodes: (nodeID: string) => Map<string, number>;
 } {
@@ -1003,6 +1004,8 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     edges,
     isEdgeInteractive,
     deleteNodes,
+    copySelection,
+    isGestureActive,
     undo,
     redo,
     isTaskLocked,
@@ -1011,7 +1014,6 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     run,
     fillEmptyMedia,
     createMedia,
-    replaceMedia,
     canvas,
     desktopDropRef,
     nextZIndex,
@@ -1023,14 +1025,17 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     const selectedEdges = filterInteractiveSelectedEdges(edges, isEdgeInteractive);
     deleteNodes(ids, selectedEdges);
   };
+  const runCopy = () => {
+    void copySelection().catch(() => {});
+  };
   const runUndo = () => {
     void undo().catch(() => {});
   };
   const runRedo = () => {
     void redo().catch(() => {});
   };
-  const keyboardActions = useRef({ removeSelection, runUndo, runRedo });
-  keyboardActions.current = { removeSelection, runUndo, runRedo };
+  const keyboardActions = useRef({ removeSelection, runCopy, runUndo, runRedo });
+  keyboardActions.current = { removeSelection, runCopy, runUndo, runRedo };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1042,6 +1047,10 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
         isTextEntryTarget: () => isTextEntryTarget(event.target),
         insideConfigurationDock: () => isInsideConfigurationDock(event.target),
         insideSearchBar: () => isInsideCanvasSearch(event.target),
+        insideNodeNameEditor: () => isInsideNodeNameEditor(event.target),
+        isGestureActive,
+        hasNonCollapsedTextSelection,
+        hasNodeSelection: () => nodesRef.current.some((node) => node.selected),
         hasSelection: () =>
           nodesRef.current.some((node) => node.selected) ||
           filterInteractiveSelectedEdges(edges, isEdgeInteractive).length > 0,
@@ -1063,6 +1072,10 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
               event.preventDefault();
               keyboardActions.current.runRedo();
               return;
+            case "copy_selection":
+              event.preventDefault();
+              keyboardActions.current.runCopy();
+              return;
             case "delete_selection":
               event.preventDefault();
               keyboardActions.current.removeSelection();
@@ -1072,7 +1085,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [edges, isEdgeInteractive, nodesRef]);
+  }, [edges, isEdgeInteractive, isGestureActive, nodesRef]);
 
   const resolveMediaDropTarget = (target: Element, kind: NodeKind) => {
     const nodeElement = target.closest<HTMLElement>(".react-flow__node");
@@ -1144,46 +1157,6 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     );
   };
 
-  const pasteMedia = async (kind: NodeKind, source: LocalMediaSource) => {
-    const selectedMedia = records.current.find(
-      (record) =>
-        record.node.type === kind &&
-        nodesRef.current.some((node) => node.id === record.node.id && node.selected),
-    );
-    if (selectedMedia) {
-      if (isTaskLocked(selectedMedia.node.id)) {
-        throw new Error(taskLockedContentMessage());
-      }
-      await replaceMedia(selectedMedia.node.id, source);
-      return;
-    }
-    await createMedia(visibleCanvasCenter(canvas.current), source);
-  };
-
-  const paste = (event: ReactClipboardEvent<HTMLDivElement>) => {
-    if (isTextEntryTarget(event.target)) return;
-    const file = mediaFileFrom(event.clipboardData);
-    if (!file) {
-      if (hasBlockingOverlay()) return;
-      void run(async () => {
-        const path = firstMediaPath(await api.mediaFiles.readClipboardMedia());
-        if (!path) return;
-        const kind = mediaKindFromPath(path);
-        if (!kind) throw new Error(activeMessages().canvasUnrecognizedMediaType());
-        await pasteMedia(kind, { kind: "path", path });
-      });
-      return;
-    }
-    const kind = mediaKindFromFile(file);
-    if (!kind) {
-      setError(activeMessages().canvasUnrecognizedMediaType());
-      return;
-    }
-    event.preventDefault();
-    if (hasBlockingOverlay() || !claimDomFileDrop(undefined, [file.name])) return;
-    void run(() => pasteMedia(kind, { kind: "file", file, clipboard: true }));
-  };
-
   desktopDropRef.current = (event) => {
     if (hasBlockingOverlay()) return;
     const target = document.elementFromPoint(event.x, event.y);
@@ -1232,5 +1205,5 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     return assignments;
   };
 
-  return { paste, drop, promoteDraggedNodes };
+  return { drop, promoteDraggedNodes };
 }

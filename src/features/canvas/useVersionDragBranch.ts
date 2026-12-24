@@ -52,6 +52,7 @@ interface GestureSuppression {
 export interface VersionDragBranchHandle {
   readonly startDrag: (candidate: VersionDragCandidate) => void;
   readonly handleCaptureKeyDown: (event: KeyboardEvent) => boolean;
+  readonly isDragging: () => boolean;
   readonly ghost: VersionDragGhostState | null;
 }
 
@@ -403,5 +404,7 @@ export function useVersionDragBranch(
     [clearSuppression, detachListeners],
   );
 
-  return { startDrag, handleCaptureKeyDown, ghost: ghostState };
+  const isDragging = useCallback((): boolean => activeRef.current !== null, []);
+
+  return { startDrag, handleCaptureKeyDown, isDragging, ghost: ghostState };
 }

@@ -1,0 +1,323 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type ClipboardEvent as ReactClipboardEvent,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
+import { api, type CanvasNode, type CanvasNodeSize, type PasteCanvasResult } from "@/api/client";
+import type { NodeKind } from "@/components/nodeKinds";
+import { parseAppError } from "@/lib/errorMessages";
+import { claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
+import { activeMessages } from "@/lib/i18n";
+import { mediaFileFrom, mediaKindFromFile, mediaKindFromPath } from "@/lib/mediaAssets";
+import {
+  hasBlockingOverlay,
+  isInsideCanvasSearch,
+  isInsideConfigurationDock,
+  isInsideNodeNameEditor,
+  isTextEntryTarget,
+} from "@/lib/uiTargets";
+import {
+  errorMessage,
+  taskLockedContentMessage,
+  type LocalMediaSource,
+} from "./canvasAssetActions";
+import {
+  computeVisibleFlowRect,
+  createCanvasClipboardState,
+  formatPasteSkippedNotice,
+  readNativeCanvasClipboardToken,
+  resolveCanvasPastePlacement,
+  unionBounds,
+  type CanvasClipboardRect,
+  type CanvasClipboardState,
+} from "./canvasClipboard";
+import { canvasStore } from "./canvasStore";
+import { resolveCanvasNodeBounds } from "./nodeGeometry";
+import type { CanvasFlowNode } from "./nodes/NodeFrame";
+import { visibleCanvasCenter, type FlowInstance } from "./projectAssetPlacement";
+
+export interface UseCanvasClipboardOptions {
+  readonly projectID: string;
+  readonly canvas: RefObject<HTMLDivElement | null>;
+  readonly flow: RefObject<FlowInstance | null>;
+  readonly records: RefObject<CanvasNode[]>;
+  readonly nodesRef: RefObject<CanvasFlowNode[]>;
+  readonly run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
+  readonly reloadCanvas: (changedNodeID?: string) => Promise<void>;
+  readonly isTaskLocked: (nodeID: string) => boolean;
+  readonly isGestureActive: () => boolean;
+  readonly replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
+  readonly createMedia: (
+    screenPoint: { x: number; y: number } | undefined,
+    source: LocalMediaSource,
+    offset?: { x: number; y: number },
+  ) => Promise<string>;
+  readonly setConfigurationNode: Dispatch<SetStateAction<string | null>>;
+  readonly setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
+  readonly showNotice: (text: string) => void;
+  readonly setError: Dispatch<SetStateAction<string>>;
+}
+
+export interface CanvasClipboardController {
+  readonly copySelection: () => Promise<boolean>;
+  readonly paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
+}
+
+function freezeSelectionGeometry(
+  nodeIDs: readonly string[],
+  flow: FlowInstance | null,
+): { sourceBounds: CanvasClipboardRect | null; displaySizes: Record<string, CanvasNodeSize> } {
+  const state = canvasStore.getState();
+  const flowNodesByID = new Map(state.nodes.map((node) => [node.id, node]));
+  const recordsByID = new Map(state.records.map((record) => [record.node.id, record]));
+  const boxes: CanvasClipboardRect[] = [];
+  const displaySizes: Record<string, CanvasNodeSize> = {};
+  for (const nodeID of nodeIDs) {
+    const bounds = resolveCanvasNodeBounds(
+      nodeID,
+      flow,
+      flowNodesByID.get(nodeID),
+      recordsByID.get(nodeID),
+    );
+    if (!bounds) continue;
+    boxes.push(bounds);
+    if (
+      Number.isFinite(bounds.width) &&
+      Number.isFinite(bounds.height) &&
+      bounds.width > 0 &&
+      bounds.height > 0
+    ) {
+      displaySizes[nodeID] = { width: bounds.width, height: bounds.height };
+    }
+  }
+  return {
+    sourceBounds: unionBounds(boxes),
+    displaySizes,
+  };
+}
+
+function readVisibleFlowRect(
+  flow: FlowInstance | null,
+  canvas: HTMLElement | null,
+): CanvasClipboardRect | null {
+  if (!flow) return null;
+  const bounds = canvas?.getBoundingClientRect();
+  const width = bounds && bounds.width > 0 ? bounds.width : window.innerWidth;
+  const height = bounds && bounds.height > 0 ? bounds.height : window.innerHeight;
+  return computeVisibleFlowRect(flow.getViewport(), width, height);
+}
+
+export function useCanvasClipboard(options: UseCanvasClipboardOptions): CanvasClipboardController {
+  const {
+    projectID,
+    canvas,
+    flow,
+    records,
+    nodesRef,
+    run,
+    reloadCanvas,
+    isTaskLocked,
+    isGestureActive,
+    replaceMedia,
+    createMedia,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+    showNotice,
+    setError,
+  } = options;
+
+  const clipboardRef = useRef<CanvasClipboardState | null>(null);
+  const clipboardTouchedRef = useRef(false);
+  const epochRef = useRef(0);
+
+  useEffect(() => {
+    epochRef.current += 1;
+    clipboardRef.current = null;
+    clipboardTouchedRef.current = false;
+    const activeProjectID = projectID;
+    return () => {
+      epochRef.current += 1;
+      const shouldClear = clipboardTouchedRef.current || clipboardRef.current !== null;
+      clipboardRef.current = null;
+      clipboardTouchedRef.current = false;
+      if (shouldClear) {
+        void api.projects.clearCanvasClipboard(activeProjectID).catch(() => {});
+      }
+    };
+  }, [projectID]);
+
+  const pasteMedia = async (kind: NodeKind, source: LocalMediaSource): Promise<void> => {
+    const selectedMedia = records.current.find(
+      (record) =>
+        record.node.type === kind &&
+        nodesRef.current.some((node) => node.id === record.node.id && node.selected),
+    );
+    if (selectedMedia) {
+      if (isTaskLocked(selectedMedia.node.id)) {
+        throw new Error(taskLockedContentMessage());
+      }
+      await replaceMedia(selectedMedia.node.id, source);
+      return;
+    }
+    await createMedia(visibleCanvasCenter(canvas.current), source);
+  };
+
+  const fallbackPasteMedia = async (
+    domMediaFile: File | undefined,
+    epoch: number,
+  ): Promise<void> => {
+    if (domMediaFile) {
+      const kind = mediaKindFromFile(domMediaFile);
+      if (!kind) {
+        throw new Error(activeMessages().canvasUnrecognizedMediaType());
+      }
+      if (!claimDomFileDrop(undefined, [domMediaFile.name])) return;
+      await pasteMedia(kind, { kind: "file", file: domMediaFile, clipboard: true });
+      return;
+    }
+    const path = firstMediaPath(await api.mediaFiles.readClipboardMedia());
+    if (epochRef.current !== epoch || !path) return;
+    const kind = mediaKindFromPath(path);
+    if (!kind) throw new Error(activeMessages().canvasUnrecognizedMediaType());
+    await pasteMedia(kind, { kind: "path", path });
+  };
+
+  const pasteFromClipboard = async (local: CanvasClipboardState, epoch: number): Promise<void> => {
+    const plan = resolveCanvasPastePlacement(
+      local,
+      readVisibleFlowRect(flow.current, canvas.current),
+    );
+    let result: PasteCanvasResult;
+    try {
+      result = await api.projects.pasteCanvasClipboard(projectID, local.token, plan.placement);
+    } catch (cause) {
+      if (epochRef.current !== epoch) return;
+      if (parseAppError(cause)?.code === "clipboard_empty_or_expired") {
+        clipboardRef.current = null;
+        showNotice(activeMessages().canvasPasteEmpty());
+        return;
+      }
+      throw cause;
+    }
+    if (epochRef.current !== epoch) return;
+    clipboardRef.current = plan.nextState;
+    const createdIDs = result.nodes.map((entry) => entry.node.id);
+    try {
+      await reloadCanvas();
+    } catch (cause) {
+      if (epochRef.current === epoch) {
+        showNotice(activeMessages().canvasPasteNodesReloadFailed(errorMessage(cause)));
+      }
+      return;
+    }
+    if (epochRef.current !== epoch) return;
+    if (createdIDs.length > 0) {
+      canvasStore.getState().selectOnlyNodes(createdIDs);
+    }
+    setConfigurationNode(null);
+    setExpandedVersionNodeID(null);
+    const skippedNotice = formatPasteSkippedNotice(result);
+    if (skippedNotice) {
+      showNotice(skippedNotice);
+    }
+  };
+
+  const actionsRef = useRef({ fallbackPasteMedia, pasteFromClipboard });
+  actionsRef.current = { fallbackPasteMedia, pasteFromClipboard };
+
+  const copySelection = useCallback(async (): Promise<boolean> => {
+    const hasInitialSelection = canvasStore.getState().nodes.some((node) => node.selected);
+    if (!hasInitialSelection) return false;
+    const epoch = epochRef.current;
+    // flushBeforeUndo 内部调用 queue.waitTail()，必须在 SerialQueue 入队前完成以防自等待死锁
+    try {
+      await canvasStore.getState().flushBeforeUndo();
+    } catch (cause) {
+      if (epochRef.current === epoch) {
+        setError(errorMessage(cause));
+      }
+      return false;
+    }
+    if (epochRef.current !== epoch) return false;
+    try {
+      return await run(async () => {
+        if (epochRef.current !== epoch) return false;
+        const nodeIDs = canvasStore
+          .getState()
+          .nodes.filter((node) => node.selected)
+          .map((node) => node.id);
+        if (nodeIDs.length === 0) return false;
+        const frozen = freezeSelectionGeometry(nodeIDs, flow.current);
+        clipboardTouchedRef.current = true;
+        const result = await api.projects.copyCanvasSelection(projectID, nodeIDs);
+        if (epochRef.current !== epoch) {
+          void api.projects.clearCanvasClipboard(projectID).catch(() => {});
+          return false;
+        }
+        clipboardRef.current = createCanvasClipboardState(
+          result.token,
+          frozen.sourceBounds ?? result.bounds,
+          frozen.displaySizes,
+        );
+        showNotice(activeMessages().canvasCopiedNodes(result.node_count));
+        return true;
+      });
+    } catch {
+      return false;
+    }
+  }, [flow, projectID, run, setError, showNotice]);
+
+  const paste = useCallback(
+    (event: ReactClipboardEvent<HTMLDivElement>): void => {
+      if (
+        event.defaultPrevented ||
+        hasBlockingOverlay() ||
+        isTextEntryTarget(event.target) ||
+        isInsideCanvasSearch(event.target) ||
+        isInsideNodeNameEditor(event.target) ||
+        isInsideConfigurationDock(event.target) ||
+        isGestureActive()
+      ) {
+        return;
+      }
+      // 必须在异步让出前同步提取 clipboardData，否则浏览器/WebKit 可能清空 DataTransfer
+      const domMediaFile = mediaFileFrom(event.clipboardData);
+      const hasActiveToken = Boolean(clipboardRef.current?.token);
+      if (domMediaFile || hasActiveToken) {
+        event.preventDefault();
+      }
+      const epoch = epochRef.current;
+      void run(async () => {
+        if (epochRef.current !== epoch) return;
+        const local = clipboardRef.current;
+        if (!local) {
+          await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
+          return;
+        }
+        const nativeToken = await readNativeCanvasClipboardToken();
+        if (epochRef.current !== epoch) return;
+        if (nativeToken !== undefined) {
+          if (nativeToken === local.token) {
+            await actionsRef.current.pasteFromClipboard(local, epoch);
+            return;
+          }
+          clipboardRef.current = null;
+          await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
+          return;
+        }
+        if (domMediaFile) {
+          await actionsRef.current.fallbackPasteMedia(domMediaFile, epoch);
+          return;
+        }
+        await actionsRef.current.pasteFromClipboard(local, epoch);
+      });
+    },
+    [isGestureActive, run],
+  );
+
+  return { copySelection, paste };
+}

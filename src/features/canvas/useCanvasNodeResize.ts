@@ -49,6 +49,7 @@ export interface UseCanvasNodeResizeOptions {
 export interface CanvasNodeResizeController {
   context: NodeResizeGestureContextValue;
   resizing: boolean;
+  isResizing: () => boolean;
   cancelActiveResize: () => boolean;
   cancelResizeForNode: (nodeID: string) => void;
   getActiveResizeOverlay: (nodeID: string) => ActiveLayoutOverlay | undefined;
@@ -76,6 +77,8 @@ export function useCanvasNodeResize(
     layoutSaverRef.current.syncOverlays([active.nodeID]);
     scheduleAnchorRef.current();
   }, []);
+
+  const isResizing = useCallback((): boolean => activeRef.current !== null, []);
 
   const cancelActiveResize = useCallback((): boolean => {
     if (!activeRef.current) return false;
@@ -239,6 +242,7 @@ export function useCanvasNodeResize(
   return {
     context,
     resizing,
+    isResizing,
     cancelActiveResize,
     cancelResizeForNode,
     getActiveResizeOverlay,
