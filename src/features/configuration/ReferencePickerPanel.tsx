@@ -10,16 +10,8 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Library, LoaderCircle, Search, Upload, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
-import {
-  api,
-  formatApiError,
-  type AssetItem,
-  type CanvasNode,
-  type ConfigReferenceAdmission,
-  type MediaPreview,
-  type Node,
-} from "@/api/client";
-import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
+import { api, formatApiError, type AssetItem, type ConfigReferenceAdmission } from "@/api/client";
+import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { mediaKindLabel } from "@/lib/catalogLabels";
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
@@ -27,85 +19,20 @@ import { renderReferenceAdmissionReason } from "@/lib/validationMessages";
 import { assetPreview, isMediaKind } from "@/lib/mediaAssets";
 import { shouldIsolateOverlayUndo } from "@/lib/uiTargets";
 import {
+  filterReferenceChoices,
+  useCanvasReferenceChoices,
+  type ReferenceAssetChoice,
+} from "./canvasReferenceChoices";
+import {
   referenceAddBlockReason,
   referenceKindAdmission,
   referenceMediaKinds,
   totalReservedMedia,
   type ReferenceKindAdmission,
 } from "./configFormHelpers";
-import { summarizeTextBody } from "./referenceDisplayName";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";
 type LibraryScopeFilter = "all" | "project" | "global";
-
-export type ReferenceAssetChoice = {
-  nodeID?: string;
-  assetID: string;
-  kind: string;
-  name: string;
-  assetName?: string;
-  textBody?: string;
-  media?: MediaPreview | null;
-};
-
-export function canvasNodeReferenceChoices(
-  nodes: readonly CanvasNode[],
-  currentNodeID?: string,
-  textBodies?: readonly Node[],
-): ReferenceAssetChoice[] {
-  const textBodyByID = new Map((textBodies ?? []).map((node) => [node.id, node.text_body]));
-  const choices: ReferenceAssetChoice[] = [];
-  for (const { node } of nodes) {
-    if (currentNodeID && node.id === currentNodeID) continue;
-    if (node.type === "text") {
-      const trimmedBody = (textBodyByID.get(node.id) ?? node.text_body ?? "").trim();
-      if (!trimmedBody) continue;
-      const nodeName = node.name?.trim() ?? "";
-      choices.push({
-        nodeID: node.id,
-        assetID: node.current_asset_id,
-        kind: "text",
-        name:
-          nodeName || summarizeTextBody(trimmedBody, 24) || activeMessages().panelUnnamedTextNode(),
-        textBody: trimmedBody,
-      });
-      continue;
-    }
-    if (!node.current_asset_id) continue;
-    const nodeName = node.name?.trim() ?? "";
-    const assetName = node.media?.name?.trim() ?? "";
-    choices.push({
-      nodeID: node.id,
-      assetID: node.current_asset_id,
-      kind: node.type,
-      name: nodeName || assetName || node.current_asset_id,
-      ...(assetName ? { assetName } : {}),
-      media: node.media,
-    });
-  }
-  return choices;
-}
-
-export function filterReferenceChoices(
-  choices: readonly ReferenceAssetChoice[],
-  query: string,
-): ReferenceAssetChoice[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return [...choices];
-  return choices
-    .map((choice, index) => {
-      const nameMatches = choice.name.toLowerCase().includes(normalized);
-      const assetMatches = choice.assetName?.toLowerCase().includes(normalized) === true;
-      const textMatches = choice.textBody?.toLowerCase().includes(normalized) === true;
-      return { choice, index, matches: nameMatches || assetMatches || textMatches, nameMatches };
-    })
-    .filter((entry) => entry.matches)
-    .sort(
-      (left, right) =>
-        Number(right.nameMatches) - Number(left.nameMatches) || left.index - right.index,
-    )
-    .map((entry) => entry.choice);
-}
 
 function matchesReferenceQuery(value: string | undefined, query: string): boolean {
   const normalized = query.trim().toLowerCase();
@@ -263,23 +190,7 @@ function ReferencePickerPanelContent({
     if (suspended && open) onOpenChange(false);
   }, [onOpenChange, open, suspended]);
 
-  const canvasQuery = useQuery({
-    queryKey: [...queryKeys.projects.all, "canvas", projectID] as const,
-    queryFn: () =>
-      fetchWithTopicFreshness("tasks", async () => {
-        const canvasNodes = (await api.projects.getCanvas(projectID)).nodes;
-        // 画布轻量模型不含正文，仅对已持有内容的文本节点按需读取详情以排除空文本候选
-        const textIDs = canvasNodes
-          .filter(({ node }) => node.type === "text" && node.current_asset_id)
-          .map(({ node }) => node.id);
-        const textResults = await Promise.allSettled(textIDs.map((id) => api.nodes.getNode(id)));
-        const textBodies = textResults.flatMap((result) =>
-          result.status === "fulfilled" ? [result.value] : [],
-        );
-        return canvasNodeReferenceChoices(canvasNodes, undefined, textBodies);
-      }),
-    enabled: open,
-  });
+  const canvasQuery = useCanvasReferenceChoices(projectID, open);
   const projectAssetsQuery = useQuery({
     queryKey: queryKeys.library.projectAssets(projectID),
     queryFn: async () =>

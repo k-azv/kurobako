@@ -59,6 +59,7 @@ import {
   inlineConfigurationQuota,
   useDrawerTransition,
 } from "./configurationPanelView";
+import { usePromptMentionCanvas } from "./canvasReferenceChoices";
 import { ConfigurationReferences, useNodeReferenceActions } from "./configurationReferences";
 import { projectReferenceSlots } from "./referenceSlotOrdering";
 import {
@@ -76,13 +77,15 @@ import {
   resolveReferenceSlotKind,
   shouldRefreshForChange,
   type SelectedNodeAnchor,
-  type TypeChangeRecovery,
 } from "./configFormHelpers";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
+import { useNodeTypeSwitch } from "./useNodeTypeSwitch";
 import { usePromptReferences } from "./promptReferences";
 import { ReferencePicker } from "./ReferencePickerPanel";
 import {
+  hasPendingPromptSessionSettle,
   usePromptEditingSession,
+  waitForPendingPromptSessionSettle,
   type PromptEditingSessionResult,
 } from "./usePromptEditingSession";
 
@@ -108,6 +111,7 @@ export interface NodeConfigurationProps {
   closeCanvasLayer: () => void;
   registerPromptEditorFlush?: (flush: (() => void) | null) => void;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
+  onPromptMentionNodeLinked?: (sourceNodeID: string, targetNodeID: string) => Promise<void> | void;
 }
 
 export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
@@ -129,6 +133,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     closeCanvasLayer,
     registerPromptEditorFlush,
     onHighlightReferenceEdge,
+    onPromptMentionNodeLinked,
     onTaskActionErrorDismiss = ignoreTaskActionErrorDismiss,
   } = props;
   const nodeNames = useContext(NodeNameContext);
@@ -165,7 +170,6 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [error, setError] = useState("");
   const [mutationError, setMutationError] = useState("");
-  const [typeChangeRecovery, setTypeChangeRecovery] = useState<TypeChangeRecovery | null>(null);
   const [notice, setNotice] = useState("");
   const drawerTransition = useDrawerTransition(nodeID, anchor.bottom, anchor.drawerBottom);
   const [dropHover, setDropHover] = useState(false);
@@ -194,7 +198,6 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     setError("");
     setMutationError("");
     setHasRetryableMutation(false);
-    setTypeChangeRecovery(null);
     setNotice("");
     setDropHover(false);
     setActiveSlot(null);
@@ -375,6 +378,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
       const editor = promptEditorRef.current;
       if (editor) {
         editor.flushPendingComposition();
+        editor.freezePendingMentionLinks();
         editor.cancelPendingComposition();
       }
       promptEditingRef.current?.flushPendingOnDispose();
@@ -389,10 +393,18 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     loadedNodeRef.current = nodeID;
     loadedLocaleRef.current = locale;
     const session = sessionID.current;
-    void enqueueEntityWrite(nodeID, async () => {
-      if (!isCurrentSession(session)) return;
-      await loadNodeAndConfig(session, isLocaleRefresh);
-    }).catch((cause) => {
+    const enqueueLoad = () =>
+      enqueueEntityWrite(nodeID, async () => {
+        if (!isCurrentSession(session)) return;
+        await loadNodeAndConfig(session, isLocaleRefresh);
+      });
+    const loadPromise = hasPendingPromptSessionSettle(nodeID)
+      ? waitForPendingPromptSessionSettle(nodeID).then(() => {
+          if (!isCurrentSession(session)) return;
+          return enqueueLoad();
+        })
+      : enqueueLoad();
+    void loadPromise.catch((cause) => {
       if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
       setError(formatConfigurationError(cause));
     });
@@ -771,101 +783,29 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     queryClient,
   ]);
 
-  const clearTypeSwitchFeedback = useCallback(() => {
-    setTypeChangeRecovery(null);
-    setError("");
-    clearMutationErrorState();
-  }, [clearMutationErrorState]);
-
-  const runTypeSwitchRecovery = useCallback(
-    async (targetNodeID: string, targetType: string, reloadConfig: boolean, session: number) => {
-      if (!reloadConfig) {
-        clearTypeSwitchFeedback();
-        return;
-      }
-      try {
-        const latest = await api.nodes.getNodeConfig(targetNodeID);
-        if (!isCurrentSession(session)) return;
-        applyConfig(latest);
-        if (promptEditingRef.current?.syncFromServer(latest, true)) {
-          setPromptResetEpoch((epoch) => epoch + 1);
-        }
-        clearTypeSwitchFeedback();
-      } catch (failureCause) {
-        if (!isCurrentSession(session) || closeIfMissingNode(failureCause)) return;
-        const message = formatConfigurationError(failureCause);
-        setTypeChangeRecovery({ nodeType: targetType, reloadConfig: true });
-        setError(message);
-        setMutationError(message);
-        setHasRetryableMutation(false);
-        mutationRetryRef.current = null;
-      }
-    },
-    [applyConfig, clearTypeSwitchFeedback, closeIfMissingNode, isCurrentSession],
-  );
-
-  const changeNodeType = useCallback(
-    (kind: string) => {
-      if (readOnlyRef.current || !node || node.type_locked || node.type === kind) return;
-      const session = sessionID.current;
-      clearTypeSwitchFeedback();
-      setPendingMutations((count) => count + 1);
-      void (async () => {
-        try {
-          await flushPendingCanvasLayouts?.();
-          if (!isCurrentSession(session)) return;
-          await flushEntityWriter(nodeID);
-          if (!isCurrentSession(session)) return;
-          await enqueueEntityWrite(nodeID, async () => {
-            if (!isCurrentSession(session) || readOnlyRef.current) return;
-            // 在类型切换 IPC 发起前捕获当前重排链，确保切走或关面板后类型切换成功仍中止旧类型排队重排
-            const abortNodeReorders = createReorderChainAborterRef.current();
-            const changed = await api.nodes.changeNodeType(nodeID, kind);
-            abortNodeReorders();
-            if (!isCurrentSession(session)) return;
-            setNode(changed);
-            configRef.current = undefined;
-            setConfig(undefined);
-            await runTypeSwitchRecovery(nodeID, changed.type, true, session);
-          });
-        } catch (cause) {
-          if (isCurrentSession(session) && !promptEditingRef.current?.error) {
-            reportMutationError(cause, session, () => changeNodeType(kind));
-          }
-        } finally {
-          if (isCurrentSession(session)) {
-            setPendingMutations((count) => Math.max(0, count - 1));
-          }
-        }
-      })();
-    },
-    [
-      clearTypeSwitchFeedback,
-      flushPendingCanvasLayouts,
-      isCurrentSession,
-      node,
-      nodeID,
-      reportMutationError,
-      runTypeSwitchRecovery,
-    ],
-  );
-
-  const retryTypeChangeRecovery = useCallback(() => {
-    if (!typeChangeRecovery || readOnlyRef.current) return;
-    const session = sessionID.current;
-    const { nodeType, reloadConfig } = typeChangeRecovery;
-    setError("");
-    setPendingMutations((count) => count + 1);
-    void enqueueEntityWrite(nodeID, () =>
-      runTypeSwitchRecovery(nodeID, nodeType, reloadConfig, session),
-    )
-      .catch((cause) => reportMutationError(cause, session))
-      .finally(() => {
-        if (isCurrentSession(session)) {
-          setPendingMutations((count) => Math.max(0, count - 1));
-        }
-      });
-  }, [isCurrentSession, nodeID, reportMutationError, runTypeSwitchRecovery, typeChangeRecovery]);
+  const { typeChangeRecovery, changeNodeType, retryTypeChangeRecovery } = useNodeTypeSwitch({
+    nodeID,
+    node,
+    sessionID,
+    readOnlyRef,
+    configRef,
+    promptEditingRef,
+    createReorderChainAborterRef,
+    flushPendingCanvasLayouts,
+    isCurrentSession,
+    closeIfMissingNode,
+    applyConfig,
+    setNode,
+    setConfig,
+    setPromptResetEpoch,
+    setPendingMutations,
+    setError,
+    setMutationError,
+    setHasRetryableMutation,
+    mutationRetryRef,
+    clearMutationErrorState,
+    reportMutationError,
+  });
 
   const referenceActions = useNodeReferenceActions({
     nodeID,
@@ -939,6 +879,12 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     try {
       await promptEditorRef.current?.waitForComposition();
       if (!isCurrentSession(session)) return;
+      const mentionLinksSucceeded =
+        (await promptEditingRef.current?.waitForPendingMentionLinks()) ?? true;
+      if (!isCurrentSession(session)) return;
+      if (!mentionLinksSucceeded || promptEditingRef.current?.error || mutationErrorRef.current) {
+        return;
+      }
       readOnlyRef.current = true;
       submittingValidationRef.current = false;
       setSubmitting(true);
@@ -1070,6 +1016,25 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
       textSlots.length,
     ],
   );
+
+  const mentionCanvas = usePromptMentionCanvas({
+    projectID,
+    nodeID,
+    nameFor: nodeNames.nameFor,
+    referencedNodeIDs,
+    referenceAdmission,
+    reservedUploadKinds,
+    modelBlockReason: readiness.modelReason,
+    sessionID,
+    readOnlyRef,
+    isCurrentSession,
+    promptEditingRef,
+    applyConfig,
+    clearMutationErrorState,
+    reportMutationError,
+    setError,
+    onPromptMentionNodeLinked,
+  });
 
   const audio = (node?.type ?? anchor.type) === "audio";
   const fallbackRetry =
@@ -1203,11 +1168,14 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
                 resetKey={`${nodeID}:${promptResetEpoch}`}
                 value={promptEditing.value}
                 references={promptReferences}
+                canvasNodes={mentionCanvas.canvasNodes}
                 readOnly={readOnly}
                 disabled={!config}
                 onChange={editPrompt}
                 onBlur={flushPrompt}
                 onHighlightSlot={setHighlightedSlotID}
+                onMentionOpenChange={mentionCanvas.onMentionOpenChange}
+                onLinkCanvasNode={mentionCanvas.onLinkCanvasNode}
               />
             </ConfigurationPromptWell>
 

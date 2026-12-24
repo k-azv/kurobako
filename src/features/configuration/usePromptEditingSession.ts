@@ -13,10 +13,32 @@ import { parseAppError } from "@/lib/errorMessages";
 import { promptTokensEqual } from "@/lib/promptTokens";
 
 const PROMPT_DRAFT_DEBOUNCE_MS = 300;
+const pendingDetachedSettles = new Map<string, Set<Promise<void>>>();
+
+export function hasPendingPromptSessionSettle(nodeID: string): boolean {
+  const entries = pendingDetachedSettles.get(nodeID);
+  return entries !== undefined && entries.size > 0;
+}
+
+// 同节点快速 A -> B -> A 切回时先等待旧会话在途 @ 建连完成并把 CommitPromptEdit 排入实体队列，
+// 之后交由 entityQueues FIFO 顺序保证旧会话提交先于新会话首载，避免在队列外多等导致重试插队
+export async function waitForPendingPromptSessionSettle(nodeID: string): Promise<void> {
+  while (true) {
+    const entries = pendingDetachedSettles.get(nodeID);
+    if (!entries || entries.size === 0) return;
+    await Promise.allSettled(Array.from(entries));
+  }
+}
 
 interface PromptInFlightSettle {
   targetVersion: number;
   promise: Promise<void>;
+  enqueueBarrier?: Promise<void>;
+}
+
+interface MentionLinkSessionBinding {
+  readonly acceptServerRevision: (config: NodeConfig) => void;
+  readonly applyDetachedTokens: (nextTokens: PromptToken[]) => void;
 }
 
 interface PromptSession {
@@ -32,6 +54,7 @@ interface PromptSession {
   timer: ReturnType<typeof setTimeout> | null;
   inFlightDraft: number;
   inFlightSettle: PromptInFlightSettle | null;
+  pendingMentionLinks: Set<Promise<boolean>>;
   adoptedFailureSeq: number | null;
   revisionConflict: boolean;
   disposed: boolean;
@@ -69,6 +92,10 @@ export interface PromptEditingSessionResult {
   flushPendingOnDispose: () => void;
   syncFromServer: (config: NodeConfig, refresh: boolean) => boolean;
   acceptServerRevision: (config: NodeConfig) => void;
+  beginMentionLink: (
+    run: (binding: MentionLinkSessionBinding) => Promise<boolean>,
+  ) => Promise<boolean>;
+  waitForPendingMentionLinks: () => Promise<boolean>;
 }
 
 function cloneTokens(tokens: readonly PromptToken[]): PromptToken[] {
@@ -117,6 +144,51 @@ function acceptSessionServerRevision(session: PromptSession, config: NodeConfig)
   session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, config.revision);
 }
 
+function applyDetachedMentionTokens(
+  session: PromptSession,
+  hooksRef: PromptHooksRef,
+  nextTokens: PromptToken[],
+): void {
+  if (promptTokensEqual(session.value, nextTokens)) return;
+  session.value = cloneTokens(nextTokens);
+  session.editVersion += 1;
+  session.error = null;
+  clearDraftTimer(session);
+  notifyIfActive(session, hooksRef);
+}
+
+function scheduleDraftAutoSave(session: PromptSession, hooksRef: PromptHooksRef): void {
+  clearDraftTimer(session);
+  if (session.disposed || session.pendingMentionLinks.size > 0 || session.inFlightSettle !== null) {
+    return;
+  }
+  const targetVersion = session.editVersion;
+  session.timer = setTimeout(() => {
+    session.timer = null;
+    if (
+      session.disposed ||
+      session.pendingMentionLinks.size > 0 ||
+      session.inFlightSettle !== null ||
+      session.editVersion !== targetVersion
+    ) {
+      return;
+    }
+    void runDraftAutoSave(session, hooksRef);
+  }, PROMPT_DRAFT_DEBOUNCE_MS);
+}
+
+async function waitForSessionMentionLinks(session: PromptSession): Promise<boolean> {
+  let allSucceeded = true;
+  while (session.pendingMentionLinks.size > 0) {
+    const batch = Array.from(session.pendingMentionLinks);
+    const outcomes = await Promise.all(batch);
+    if (outcomes.some((ok) => !ok)) {
+      allSucceeded = false;
+    }
+  }
+  return allSucceeded;
+}
+
 function createPromptSession(nodeID: string, serverPrompt: PromptToken[]): PromptSession {
   const session: PromptSession = {
     nodeID,
@@ -131,6 +203,7 @@ function createPromptSession(nodeID: string, serverPrompt: PromptToken[]): Promp
     timer: null,
     inFlightDraft: 0,
     inFlightSettle: null,
+    pendingMentionLinks: new Set(),
     adoptedFailureSeq: null,
     revisionConflict: false,
     disposed: false,
@@ -275,6 +348,39 @@ function startOrJoinSettle(
   refreshLatestConfig = false,
 ): Promise<void> {
   clearDraftTimer(session);
+  if (session.pendingMentionLinks.size > 0) {
+    const existing = session.inFlightSettle;
+    if (existing) {
+      return existing.promise.then(() => startOrJoinSettle(session, hooksRef, refreshLatestConfig));
+    }
+    // 占位等待在途 @ 建连与胶囊替换，确保 blur/dispose/flush 不会提前捕获原始 @query；
+    // enqueueBarrier 在内层 startOrJoinSettle 同步完成 CommitPromptEdit 入队后立即放行新会话首载
+    let notifyEnqueued: (() => void) | undefined;
+    const enqueueBarrier = new Promise<void>((resolve) => {
+      notifyEnqueued = resolve;
+    });
+    let waitPromise: Promise<void> | null = null;
+    waitPromise = (async () => {
+      try {
+        await waitForSessionMentionLinks(session);
+      } finally {
+        if (session.inFlightSettle?.promise === waitPromise) session.inFlightSettle = null;
+      }
+      let settlePromise: Promise<void>;
+      try {
+        settlePromise = startOrJoinSettle(session, hooksRef, refreshLatestConfig);
+      } finally {
+        notifyEnqueued?.();
+      }
+      return settlePromise;
+    })();
+    session.inFlightSettle = {
+      targetVersion: session.editVersion,
+      promise: waitPromise,
+      enqueueBarrier,
+    };
+    return waitPromise;
+  }
   const targetVersion = session.editVersion;
   const failed = getFailedEntityWrite(session.nodeID);
   if (targetVersion === session.settledVersion && !session.error && !failed) {
@@ -356,6 +462,7 @@ function settleSession(
 async function flushSession(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
   await settleSession(session, hooksRef);
   while (
+    session.pendingMentionLinks.size > 0 ||
     session.editVersion > session.settledVersion ||
     session.error !== null ||
     getFailedEntityWrite(session.nodeID) !== undefined
@@ -368,13 +475,39 @@ function disposePromptSession(session: PromptSession, hooksRef: PromptHooksRef):
   if (session.disposed) return;
   session.disposed = true;
   clearDraftTimer(session);
-  if (
+  const needsDetachedSettle =
+    session.pendingMentionLinks.size > 0 ||
+    session.inFlightSettle !== null ||
     session.editVersion > session.settledVersion ||
     session.error !== null ||
-    getFailedEntityWrite(session.nodeID) !== undefined
-  ) {
-    void startOrJoinSettle(session, hooksRef).catch(() => {});
+    getFailedEntityWrite(session.nodeID) !== undefined;
+  if (!needsDetachedSettle) return;
+  const detachedPromise = startOrJoinSettle(session, hooksRef);
+  const enqueueBarrier = session.inFlightSettle?.enqueueBarrier;
+  if (enqueueBarrier) {
+    let nodeSettles = pendingDetachedSettles.get(session.nodeID);
+    if (!nodeSettles) {
+      nodeSettles = new Set();
+      pendingDetachedSettles.set(session.nodeID, nodeSettles);
+    }
+    nodeSettles.add(enqueueBarrier);
+    void enqueueBarrier.finally(() => {
+      nodeSettles.delete(enqueueBarrier);
+      if (nodeSettles.size === 0 && pendingDetachedSettles.get(session.nodeID) === nodeSettles) {
+        pendingDetachedSettles.delete(session.nodeID);
+      }
+    });
   }
+  // 离场会话仍有在途建连或结算时保留临时实体冲刷器，确保项目级 Undo/Redo 与退出先排空旧会话
+  const unregister = registerEntityFlusher(
+    () => session.nodeID,
+    () => detachedPromise,
+  );
+  void detachedPromise
+    .catch(() => {})
+    .finally(() => {
+      unregister();
+    });
 }
 
 export function usePromptEditingSession({
@@ -460,13 +593,7 @@ export function usePromptEditingSession({
       session.value = cloneTokens(nextValue);
       session.editVersion += 1;
       session.error = null;
-      clearDraftTimer(session);
-      const targetVersion = session.editVersion;
-      session.timer = setTimeout(() => {
-        session.timer = null;
-        if (session.disposed || session.editVersion !== targetVersion) return;
-        void runDraftAutoSave(session, hooksRef);
-      }, PROMPT_DRAFT_DEBOUNCE_MS);
+      scheduleDraftAutoSave(session, hooksRef);
       notify();
     },
     [notify],
@@ -534,6 +661,45 @@ export function usePromptEditingSession({
     acceptSessionServerRevision(session, config);
   }, []);
 
+  const beginMentionLink = useCallback(
+    (run: (binding: MentionLinkSessionBinding) => Promise<boolean>): Promise<boolean> => {
+      const originSession = sessionRef.current;
+      if (!originSession || originSession.disposed) return Promise.resolve(false);
+      clearDraftTimer(originSession);
+      const binding: MentionLinkSessionBinding = {
+        acceptServerRevision: (config) => acceptSessionServerRevision(originSession, config),
+        applyDetachedTokens: (nextTokens) =>
+          applyDetachedMentionTokens(originSession, hooksRef, nextTokens),
+      };
+      let tracked: Promise<boolean>;
+      try {
+        tracked = Promise.resolve(run(binding)).catch(() => false);
+      } catch {
+        tracked = Promise.resolve(false);
+      }
+      originSession.pendingMentionLinks.add(tracked);
+      return tracked.finally(() => {
+        originSession.pendingMentionLinks.delete(tracked);
+        if (
+          originSession.pendingMentionLinks.size === 0 &&
+          !originSession.disposed &&
+          originSession.inFlightSettle === null &&
+          originSession.editVersion >
+            Math.max(originSession.draftSavedVersion, originSession.settledVersion) &&
+          !originSession.revisionConflict
+        ) {
+          scheduleDraftAutoSave(originSession, hooksRef);
+        }
+      });
+    },
+    [],
+  );
+
+  const waitForPendingMentionLinks = useCallback((): Promise<boolean> => {
+    const session = sessionRef.current;
+    return session ? waitForSessionMentionLinks(session) : Promise.resolve(true);
+  }, []);
+
   const current = sessionRef.current;
   const switching = current.nodeID !== nodeID;
   const preservedFailure = switching ? getFailedEntityWrite(nodeID) : undefined;
@@ -552,5 +718,7 @@ export function usePromptEditingSession({
     flushPendingOnDispose,
     syncFromServer,
     acceptServerRevision,
+    beginMentionLink,
+    waitForPendingMentionLinks,
   };
 }

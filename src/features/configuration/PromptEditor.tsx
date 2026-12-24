@@ -1,22 +1,14 @@
-import { mergeAttributes, Node as TiptapNode, type Editor, type JSONContent } from "@tiptap/core";
+import { type Editor, type JSONContent } from "@tiptap/core";
 import Placeholder from "@tiptap/extension-placeholder";
-import {
-  EditorContent,
-  NodeViewWrapper,
-  ReactNodeViewRenderer,
-  useEditor,
-  type NodeViewProps,
-} from "@tiptap/react";
+import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import {
-  createContext,
   forwardRef,
   memo,
   useCallback,
-  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -24,241 +16,41 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactElement,
   type Ref,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import type { PromptToken } from "@/api/client";
-import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import { CircleAlert, XIcon } from "@/components/ui/icons";
-import { TooltipHint } from "@/components/ui/tooltip";
+import type { ConfigReferenceAdmission, PromptToken } from "@/api/client";
 import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
 import { stopLocalUndoRedoEvent } from "@/lib/uiTargets";
-import { cn } from "@/lib/utils";
+import type { ReferenceAssetChoice } from "./canvasReferenceChoices";
+import {
+  createPendingMentionReplacement,
+  dispatchMentionReplacementWithHistoryBoundary,
+  freezePendingMentionReplacement,
+  mapPendingMentionReplacement,
+  replaceMentionInSnapshot,
+  type PendingMentionReplacement,
+} from "./promptMentionLink";
 import {
   PromptMentionMenu,
   resolveMentionAnchorCoords,
   type MentionAnchorCoords,
 } from "./PromptMentionMenu";
 import {
-  filterPromptReferences,
-  resolvePromptRefState,
+  buildPromptMentionGroups,
+  type PromptMentionGroups,
+  type PromptMentionOption,
   type PromptReferenceCatalog,
-  type PromptReferenceItem,
 } from "./promptReferences";
+import { PromptRefContext, PromptRefNode, type PromptRefContextValue } from "./PromptRefNode";
 
 const EMPTY_REFERENCE_CATALOG: PromptReferenceCatalog = {
   items: [],
   bySlotID: new Map(),
 };
-
-interface PromptRefContextValue {
-  bySlotID: ReadonlyMap<string, PromptReferenceItem>;
-  lastValidLabels: ReadonlyMap<string, string>;
-  readOnly: boolean;
-  onHighlightSlot?: (slotID: string | null) => void;
-}
-
-const PromptRefContext = createContext<PromptRefContextValue>({
-  bySlotID: new Map(),
-  lastValidLabels: new Map(),
-  readOnly: false,
-});
-
-function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
-  const { messages } = useLocale();
-  const ctx = useContext(PromptRefContext);
-  const slotID = String(node.attrs.slotId ?? "");
-  const fallbackLabel = String(node.attrs.fallbackLabel ?? "");
-  const resolved = resolvePromptRefState(
-    { slot_id: slotID, fallback_label: fallbackLabel },
-    ctx.bySlotID,
-    ctx.lastValidLabels,
-  );
-  const item = resolved.item;
-
-  let tooltipText = "";
-  if (!resolved.valid) {
-    tooltipText = resolved.reason;
-  } else if (item?.kind === "text") {
-    tooltipText = item.textBodySummary;
-  } else if (item?.fixedRole) {
-    tooltipText = item.roleLabel;
-  }
-
-  const handleHighlightEnter = () => {
-    if (resolved.valid && slotID) {
-      ctx.onHighlightSlot?.(slotID);
-    }
-  };
-  const handleHighlightLeave = () => {
-    if (resolved.valid && slotID) {
-      ctx.onHighlightSlot?.(null);
-    }
-  };
-
-  let leadingVisual: ReactElement;
-  if (!resolved.valid || !item) {
-    leadingVisual = (
-      <CircleAlert size={12} className="flex-none text-status-failed" aria-hidden="true" />
-    );
-  } else if (item.kind === "text") {
-    leadingVisual = (
-      <b
-        className="grid size-3.5 flex-none place-items-center rounded-full bg-interactive-strong font-mono text-[11px] leading-none text-ink-secondary"
-        aria-hidden="true"
-      >
-        T
-      </b>
-    );
-  } else {
-    leadingVisual = (
-      <span
-        className="grid size-3.5 flex-none place-items-center overflow-hidden rounded-micro bg-interactive-hover [&_img]:size-full [&_img]:object-cover"
-        aria-hidden="true"
-      >
-        <MediaAssetVisual
-          kind={item.kind}
-          media={item.slot.media}
-          name={item.slot.media?.name}
-          mode={item.kind === "image" ? "thumbnail" : "icon"}
-        />
-      </span>
-    );
-  }
-
-  let invalidAriaLabel: string | undefined;
-  if (!resolved.valid) {
-    invalidAriaLabel = resolved.reason ? `${resolved.label} — ${resolved.reason}` : resolved.label;
-  }
-
-  const pill = (
-    <span
-      className={cn(
-        "prompt-ref-pill mx-0.5 inline-flex max-w-[200px] items-center gap-1 rounded-xs py-px pr-1.5 pl-1 align-middle text-xs leading-[1.35] font-medium select-none outline-none transition-colors duration-150 ease-optical",
-        resolved.valid
-          ? "border border-border-strong bg-interactive-active text-ink-primary hover:bg-interactive-strong"
-          : "is-invalid border border-status-failed-border bg-status-failed-soft text-status-failed",
-      )}
-      data-testid="prompt-ref-pill"
-      data-slot-id={slotID}
-      data-valid={resolved.valid ? "true" : "false"}
-      aria-invalid={!resolved.valid ? "true" : undefined}
-      aria-label={invalidAriaLabel}
-      tabIndex={0}
-      onMouseEnter={handleHighlightEnter}
-      onMouseLeave={handleHighlightLeave}
-      onFocus={handleHighlightEnter}
-      onBlur={handleHighlightLeave}
-      onKeyDown={(event) => {
-        if (!ctx.readOnly && (event.key === "Backspace" || event.key === "Delete")) {
-          event.preventDefault();
-          event.stopPropagation();
-          ctx.onHighlightSlot?.(null);
-          deleteNode();
-        }
-      }}
-    >
-      {leadingVisual}
-      <span className="truncate">{resolved.label}</span>
-      {!ctx.readOnly ? (
-        <button
-          type="button"
-          className="ml-0.5 grid size-3.5 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-current opacity-70 transition-opacity hover:bg-interactive-strong hover:opacity-100"
-          data-testid="prompt-ref-remove"
-          aria-label={messages.panelRemovePromptRefAriaLabel(resolved.label)}
-          tabIndex={-1}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            ctx.onHighlightSlot?.(null);
-            deleteNode();
-          }}
-        >
-          <XIcon size={10} aria-hidden="true" />
-        </button>
-      ) : null}
-    </span>
-  );
-
-  return (
-    <NodeViewWrapper
-      as="span"
-      className="prompt-ref-node inline-flex align-middle"
-      contentEditable={false}
-    >
-      {tooltipText ? (
-        <TooltipHint label={tooltipText} delay={0}>
-          {pill}
-        </TooltipHint>
-      ) : (
-        pill
-      )}
-    </NodeViewWrapper>
-  );
-}
-
-const PromptRefNode = TiptapNode.create({
-  name: "promptRef",
-  group: "inline",
-  inline: true,
-  atom: true,
-  selectable: true,
-  addAttributes() {
-    return {
-      slotId: {
-        default: "",
-        parseHTML: (element) =>
-          element.getAttribute("data-slot-id") ?? element.getAttribute("slotid") ?? "",
-        renderHTML: (attributes) =>
-          attributes.slotId ? { "data-slot-id": String(attributes.slotId) } : {},
-      },
-      fallbackLabel: {
-        default: "",
-        parseHTML: (element) =>
-          element.getAttribute("data-fallback-label") ??
-          element.getAttribute("fallbacklabel") ??
-          "",
-        renderHTML: (attributes) =>
-          attributes.fallbackLabel
-            ? { "data-fallback-label": String(attributes.fallbackLabel) }
-            : {},
-      },
-    };
-  },
-  parseHTML() {
-    return [{ tag: "span[data-prompt-ref]" }];
-  },
-  renderHTML({ HTMLAttributes }) {
-    return ["span", mergeAttributes(HTMLAttributes, { "data-prompt-ref": "" })];
-  },
-  addKeyboardShortcuts() {
-    return {
-      Backspace: () => {
-        const { state, view } = this.editor;
-        const { selection } = state;
-        if (!selection.empty) return false;
-        const { $from } = selection;
-        const before = $from.nodeBefore;
-        if (before && before.type.name === this.name) {
-          view.dispatch(state.tr.delete($from.pos - before.nodeSize, $from.pos).scrollIntoView());
-          return true;
-        }
-        return false;
-      },
-    };
-  },
-  addNodeView() {
-    return ReactNodeViewRenderer(PromptRefNodeView, { as: "span" });
-  },
-});
 
 export function promptTextToDocument(text: string): JSONContent {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -401,10 +193,26 @@ function findLastTokensIndex(
   return -1;
 }
 
+export interface MentionCanvasNodeConfig {
+  readonly choices: readonly ReferenceAssetChoice[];
+  readonly currentNodeID?: string;
+  readonly referencedNodeIDs?: readonly string[];
+  readonly referenceAdmission?: ConfigReferenceAdmission;
+  readonly reservedUploadKinds?: Record<string, number>;
+  readonly modelBlockReason?: string;
+  readonly loading?: boolean;
+}
+
+export type ApplyMentionSlotFn = (
+  slotID: string,
+  applyDetachedTokens: (tokens: PromptToken[]) => void,
+) => boolean;
+
 export interface PromptEditorHandle {
   flushPendingComposition: () => void;
   waitForComposition: () => Promise<void>;
   cancelPendingComposition: () => void;
+  freezePendingMentionLinks: () => void;
 }
 
 export interface PromptEditorProps {
@@ -412,11 +220,18 @@ export interface PromptEditorProps {
   resetKey: string;
   value: PromptToken[];
   references?: PromptReferenceCatalog;
+  canvasNodes?: MentionCanvasNodeConfig;
   readOnly: boolean;
   disabled: boolean;
   onChange: (value: PromptToken[]) => void;
   onBlur?: () => void;
   onHighlightSlot?: (slotID: string | null) => void;
+  onMentionOpenChange?: (open: boolean) => void;
+  onLinkCanvasNode?: (
+    sourceNodeID: string,
+    fallbackLabel: string,
+    applySlot: ApplyMentionSlotFn,
+  ) => Promise<boolean>;
 }
 
 type EditorInstance = NonNullable<ReturnType<typeof useEditor>>;
@@ -463,11 +278,14 @@ export const PromptEditor = memo(
       resetKey,
       value,
       references = EMPTY_REFERENCE_CATALOG,
+      canvasNodes,
       readOnly,
       disabled,
       onChange,
       onBlur,
       onHighlightSlot,
+      onMentionOpenChange,
+      onLinkCanvasNode,
     }: PromptEditorProps,
     ref: Ref<PromptEditorHandle>,
   ) {
@@ -492,10 +310,16 @@ export const PromptEditor = memo(
     const lastValidLabelsRef = useRef<Map<string, string>>(new Map());
     const referencesRef = useRef(references);
     referencesRef.current = references;
+    const canvasNodesRef = useRef(canvasNodes);
+    canvasNodesRef.current = canvasNodes;
+    const onLinkCanvasNodeRef = useRef(onLinkCanvasNode);
+    onLinkCanvasNodeRef.current = onLinkCanvasNode;
+    const pendingMentionLinksRef = useRef<Set<PendingMentionReplacement>>(new Set());
 
     const [mentionState, setMentionState] = useState<MentionPopoverState | null>(null);
     const mentionStateRef = useRef<MentionPopoverState | null>(null);
     const dismissedAtPosRef = useRef<number | null>(null);
+    const wasMentionOpenRef = useRef(false);
     const mentionMenuID = useId();
 
     if (appliedNodeID.current !== nodeID) {
@@ -522,6 +346,29 @@ export const PromptEditor = memo(
     const closeMention = useCallback(() => {
       mentionStateRef.current = null;
       setMentionState((current) => (current ? null : current));
+    }, []);
+
+    const buildMentionGroupsForQuery = useCallback((query: string): PromptMentionGroups => {
+      const canvas = canvasNodesRef.current;
+      return buildPromptMentionGroups({
+        attachedItems: referencesRef.current.items,
+        canvasChoices: canvas?.choices,
+        query,
+        currentNodeID: canvas?.currentNodeID,
+        referencedNodeIDs: canvas?.referencedNodeIDs,
+        referenceAdmission: canvas?.referenceAdmission,
+        reservedUploadKinds: canvas?.reservedUploadKinds,
+        modelBlockReason: canvas?.modelBlockReason,
+        canvasLoading: canvas?.loading,
+      });
+    }, []);
+
+    const freezePendingMentionLinks = useCallback(() => {
+      const instance = editorRef.current;
+      if (!instance || instance.isDestroyed) return;
+      for (const pending of pendingMentionLinksRef.current) {
+        freezePendingMentionReplacement(pending, instance.state.doc, proseMirrorDocToTokens);
+      }
     }, []);
 
     const syncMentionFromEditor = useCallback(
@@ -560,12 +407,12 @@ export const PromptEditor = memo(
         }
         dismissedAtPosRef.current = null;
         const coords = resolveMentionAnchorCoords(instance, match.to);
-        const filtered = filterPromptReferences(referencesRef.current.items, match.query);
+        const groups = buildMentionGroupsForQuery(match.query);
         const previous = mentionStateRef.current;
         const sameTrigger =
           previous && previous.match.from === match.from && previous.match.query === match.query;
         const nextIndex = sameTrigger
-          ? Math.min(previous.activeIndex, Math.max(0, filtered.length - 1))
+          ? Math.min(previous.activeIndex, Math.max(0, groups.selectableOptions.length - 1))
           : 0;
         const next: MentionPopoverState = {
           match,
@@ -575,26 +422,70 @@ export const PromptEditor = memo(
         mentionStateRef.current = next;
         setMentionState(next);
       },
-      [closeMention],
+      [buildMentionGroupsForQuery, closeMention],
     );
 
-    const insertMentionItem = useCallback((item: PromptReferenceItem) => {
+    const selectMentionOption = useCallback((option: PromptMentionOption) => {
       const instance = editorRef.current;
       const activeMention = mentionStateRef.current;
       if (!instance || instance.isDestroyed || !activeMention || handlers.current.readOnly) {
         return;
       }
       const { from, to } = activeMention.match;
-      const refNode = instance.schema.nodes.promptRef?.create({
-        slotId: item.slotID,
-        fallbackLabel: item.displayName,
-      });
-      if (!refNode) return;
+      if (option.source === "attached") {
+        const refNode = instance.schema.nodes.promptRef?.create({
+          slotId: option.item.slotID,
+          fallbackLabel: option.item.displayName,
+        });
+        if (!refNode) return;
+        dismissedAtPosRef.current = null;
+        mentionStateRef.current = null;
+        setMentionState(null);
+        instance.view.dispatch(instance.state.tr.replaceWith(from, to, refNode).scrollIntoView());
+        instance.view.focus();
+        return;
+      }
+      const linkCanvasNode = onLinkCanvasNodeRef.current;
+      if (!linkCanvasNode) return;
+      const originNodeID = handlers.current.nodeID;
+      for (const existing of pendingMentionLinksRef.current) {
+        if (existing.originNodeID === originNodeID && existing.detachedSnapshot === null) {
+          return;
+        }
+      }
+      const fallbackLabel = option.choice.name;
+      const pending = createPendingMentionReplacement(
+        originNodeID,
+        option.nodeID,
+        fallbackLabel,
+        from,
+        to,
+      );
       dismissedAtPosRef.current = null;
       mentionStateRef.current = null;
       setMentionState(null);
-      instance.view.dispatch(instance.state.tr.replaceWith(from, to, refNode).scrollIntoView());
-      instance.view.focus();
+      pendingMentionLinksRef.current.add(pending);
+      const applySlot: ApplyMentionSlotFn = (slotID, applyDetachedTokens) => {
+        if (pending.detachedSnapshot !== null) {
+          const detachedTokens = replaceMentionInSnapshot(pending.detachedSnapshot, slotID);
+          if (!detachedTokens) return false;
+          applyDetachedTokens(detachedTokens);
+          return true;
+        }
+        const currentEditor = editorRef.current;
+        if (
+          !currentEditor ||
+          currentEditor.isDestroyed ||
+          appliedNodeID.current !== pending.originNodeID ||
+          handlers.current.readOnly
+        ) {
+          return false;
+        }
+        return dispatchMentionReplacementWithHistoryBoundary(currentEditor.view, pending, slotID);
+      };
+      void linkCanvasNode(option.nodeID, fallbackLabel, applySlot).finally(() => {
+        pendingMentionLinksRef.current.delete(pending);
+      });
     }, []);
 
     const pushEmitted = (tokens: PromptToken[]) => {
@@ -650,9 +541,10 @@ export const PromptEditor = memo(
       closeMention,
       mentionStateRef,
       dismissedAtPosRef,
-      referencesRef,
-      insertMentionItem,
+      buildMentionGroupsForQuery,
+      selectMentionOption,
       setMentionState,
+      pendingMentionLinksRef,
     });
     editorRef.current = editor;
 
@@ -670,8 +562,9 @@ export const PromptEditor = memo(
         cancelPendingComposition() {
           compositionRef.current?.cancel();
         },
+        freezePendingMentionLinks,
       }),
-      [closeMention],
+      [closeMention, freezePendingMentionLinks],
     );
 
     usePromptNodeSwitch({
@@ -692,6 +585,7 @@ export const PromptEditor = memo(
       value,
       applyExternalState,
       closeMention,
+      freezePendingMentionLinks,
     });
 
     usePromptEditableSync(editor, readOnly, disabled, closeMention, compositionRef);
@@ -721,20 +615,75 @@ export const PromptEditor = memo(
       [disabled, onHighlightSlot, readOnly, references],
     );
 
-    const mentionItems = useMemo(
+    const { locale } = useLocale();
+    const mentionGroups = useMemo<PromptMentionGroups>(
       () =>
-        mentionState ? filterPromptReferences(references.items, mentionState.match.query) : [],
-      [mentionState, references.items],
+        mentionState
+          ? buildPromptMentionGroups({
+              attachedItems: references.items,
+              canvasChoices: canvasNodes?.choices,
+              query: mentionState.match.query,
+              currentNodeID: canvasNodes?.currentNodeID,
+              referencedNodeIDs: canvasNodes?.referencedNodeIDs,
+              referenceAdmission: canvasNodes?.referenceAdmission,
+              reservedUploadKinds: canvasNodes?.reservedUploadKinds,
+              modelBlockReason: canvasNodes?.modelBlockReason,
+              canvasLoading: canvasNodes?.loading,
+            })
+          : {
+              attached: [],
+              canvasNodes: [],
+              selectableOptions: [],
+              hasCanvasContent: false,
+              showGroupHeaders: false,
+              canvasLoading: false,
+            },
+      [canvasNodes, locale, mentionState, references.items],
     );
+    const hasAnyMentionOptions = useMemo(() => {
+      if (!mentionState) return false;
+      if (references.items.length > 0) return true;
+      const base = buildPromptMentionGroups({
+        attachedItems: references.items,
+        canvasChoices: canvasNodes?.choices,
+        query: "",
+        currentNodeID: canvasNodes?.currentNodeID,
+        referencedNodeIDs: canvasNodes?.referencedNodeIDs,
+        referenceAdmission: canvasNodes?.referenceAdmission,
+        reservedUploadKinds: canvasNodes?.reservedUploadKinds,
+        modelBlockReason: canvasNodes?.modelBlockReason,
+        canvasLoading: canvasNodes?.loading,
+      });
+      return base.canvasNodes.length > 0;
+    }, [canvasNodes, mentionState, references.items]);
     const isMentionOpen = Boolean(mentionState && !readOnly && !disabled);
+    const selectableCount = mentionGroups.selectableOptions.length;
     const clampedMentionIndex = Math.min(
       mentionState?.activeIndex ?? 0,
-      Math.max(0, mentionItems.length - 1),
+      Math.max(0, selectableCount - 1),
     );
     const activeMentionOptionID =
-      isMentionOpen && mentionItems.length > 0
+      isMentionOpen && selectableCount > 0
         ? `${mentionMenuID}-option-${clampedMentionIndex}`
         : undefined;
+
+    useEffect(() => {
+      if (wasMentionOpenRef.current !== isMentionOpen) {
+        wasMentionOpenRef.current = isMentionOpen;
+        onMentionOpenChange?.(isMentionOpen);
+      }
+    }, [isMentionOpen, onMentionOpenChange]);
+
+    useEffect(
+      () => () => {
+        freezePendingMentionLinks();
+        if (wasMentionOpenRef.current) {
+          wasMentionOpenRef.current = false;
+          onMentionOpenChange?.(false);
+        }
+      },
+      [freezePendingMentionLinks, onMentionOpenChange],
+    );
 
     useEffect(() => {
       if (!editor || editor.isDestroyed) return;
@@ -808,8 +757,8 @@ export const PromptEditor = memo(
           ? createPortal(
               <PromptMentionMenu
                 id={mentionMenuID}
-                items={mentionItems}
-                hasAnyReferences={references.items.length > 0}
+                groups={mentionGroups}
+                hasAnyOptions={hasAnyMentionOptions}
                 activeIndex={clampedMentionIndex}
                 anchorLeft={mentionState.anchorLeft}
                 anchorTop={mentionState.anchorTop}
@@ -821,7 +770,7 @@ export const PromptEditor = memo(
                   mentionStateRef.current = next;
                   setMentionState(next);
                 }}
-                onSelect={insertMentionItem}
+                onSelect={selectMentionOption}
               />,
               document.body,
             )
@@ -885,6 +834,7 @@ interface UsePromptNodeSwitchOptions {
   value: PromptToken[];
   applyExternalState: (instance: EditorInstance, tokens: PromptToken[], key: string) => void;
   closeMention: () => void;
+  freezePendingMentionLinks: () => void;
 }
 
 function usePromptNodeSwitch(options: UsePromptNodeSwitchOptions) {
@@ -906,6 +856,7 @@ function usePromptNodeSwitch(options: UsePromptNodeSwitchOptions) {
     value,
     applyExternalState,
     closeMention,
+    freezePendingMentionLinks,
   } = options;
   useLayoutEffect(() => {
     if (appliedNodeID.current === nodeID) return;
@@ -915,6 +866,7 @@ function usePromptNodeSwitch(options: UsePromptNodeSwitchOptions) {
     } else {
       compositionRef.current?.flushPending();
     }
+    freezePendingMentionLinks();
     handlers.current.onBlur?.();
     handlers.current = {
       nodeID,
@@ -1043,9 +995,10 @@ interface UsePromptEditorInstanceOptions {
   closeMention: () => void;
   mentionStateRef: RefObject<MentionPopoverState | null>;
   dismissedAtPosRef: RefObject<number | null>;
-  referencesRef: RefObject<PromptReferenceCatalog>;
-  insertMentionItem: (item: PromptReferenceItem) => void;
+  buildMentionGroupsForQuery: (query: string) => PromptMentionGroups;
+  selectMentionOption: (option: PromptMentionOption) => void;
   setMentionState: (next: MentionPopoverState | null) => void;
+  pendingMentionLinksRef: RefObject<Set<PendingMentionReplacement>>;
 }
 
 // @tiptap/react v3 在 deps 为空数组时每次重渲染都会触发 editor.setOptions -> view.updateState，
@@ -1086,9 +1039,10 @@ function usePromptEditorInstance({
   closeMention,
   mentionStateRef,
   dismissedAtPosRef,
-  referencesRef,
-  insertMentionItem,
+  buildMentionGroupsForQuery,
+  selectMentionOption,
   setMentionState,
+  pendingMentionLinksRef,
 }: UsePromptEditorInstanceOptions) {
   const [initialContent] = useState(() => promptTokensToDocument(value));
   const editor = useEditor(
@@ -1117,10 +1071,7 @@ function usePromptEditorInstance({
             isImeComposingKeyEvent(event, compositionRef.current)
           )
             return false;
-          const items = filterPromptReferences(
-            referencesRef.current.items,
-            activeMention.match.query,
-          );
+          const { selectableOptions } = buildMentionGroupsForQuery(activeMention.match.query);
           if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
@@ -1129,21 +1080,27 @@ function usePromptEditorInstance({
             setMentionState(null);
             return true;
           }
-          if ((event.key === "ArrowDown" || event.key === "ArrowUp") && items.length > 0) {
+          if (
+            (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+            selectableOptions.length > 0
+          ) {
             event.preventDefault();
             const step = event.key === "ArrowDown" ? 1 : -1;
+            const currentIndex = Math.min(activeMention.activeIndex, selectableOptions.length - 1);
             const next = {
               ...activeMention,
-              activeIndex: (activeMention.activeIndex + step + items.length) % items.length,
+              activeIndex:
+                (currentIndex + step + selectableOptions.length) % selectableOptions.length,
             };
             mentionStateRef.current = next;
             setMentionState(next);
             return true;
           }
-          if ((event.key === "Enter" || event.key === "Tab") && items.length > 0) {
+          if ((event.key === "Enter" || event.key === "Tab") && selectableOptions.length > 0) {
             event.preventDefault();
-            const chosen = items[Math.min(activeMention.activeIndex, items.length - 1)];
-            if (chosen) insertMentionItem(chosen);
+            const chosen =
+              selectableOptions[Math.min(activeMention.activeIndex, selectableOptions.length - 1)];
+            if (chosen) selectMentionOption(chosen);
             return true;
           }
           return false;
@@ -1179,6 +1136,11 @@ function usePromptEditorInstance({
         },
       },
       onUpdate: ({ editor: instance, transaction }) => {
+        if (transaction.docChanged && pendingMentionLinksRef.current.size > 0) {
+          for (const pending of pendingMentionLinksRef.current) {
+            mapPendingMentionReplacement(pending, transaction);
+          }
+        }
         if (handlers.current.readOnly) return;
         if (
           compositionRef.current?.isActive ||

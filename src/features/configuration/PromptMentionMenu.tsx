@@ -1,8 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
+import { Link, LoaderCircle } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { PromptReferenceItem } from "./promptReferences";
+import type {
+  PromptMentionAttachedEntry,
+  PromptMentionCanvasEntry,
+  PromptMentionGroups,
+  PromptMentionOption,
+} from "./promptReferences";
 
 const MENU_MAX_HEIGHT = 256;
 const MENU_WIDTH = 280;
@@ -45,9 +51,14 @@ export function resolveMentionAnchorCoords(
   };
 }
 
-function estimateMentionMenuHeight(itemCount: number): number {
-  if (itemCount <= 0) return 48;
-  return Math.min(MENU_MAX_HEIGHT, 12 + itemCount * 42);
+function estimateMentionMenuHeight(groups: PromptMentionGroups): number {
+  const rowCount =
+    groups.attached.length + groups.canvasNodes.length + (groups.canvasLoading ? 1 : 0);
+  if (rowCount <= 0) return 48;
+  const groupHeaderOverhead =
+    (groups.showGroupHeaders && groups.attached.length > 0 ? 22 : 0) +
+    (groups.showGroupHeaders ? 22 : 0);
+  return Math.min(MENU_MAX_HEIGHT, 12 + groupHeaderOverhead + rowCount * 42);
 }
 
 function readElementRect(testID: string): DOMRect | null {
@@ -97,22 +108,195 @@ function clampMentionPosition(
   return { left, top, maxHeight };
 }
 
+function MentionThumbnail({
+  kind,
+  media,
+  name,
+  dimmed = false,
+}: {
+  kind: string;
+  media?: PromptMentionCanvasEntry["choice"]["media"];
+  name?: string;
+  dimmed?: boolean;
+}): ReactElement {
+  return (
+    <span
+      className={cn(
+        "grid size-[26px] flex-none place-items-center overflow-hidden rounded-xs border border-border-subtle bg-interactive-subtle [&_img]:size-full [&_img]:object-cover",
+        dimmed && "opacity-65",
+      )}
+    >
+      {kind === "text" ? (
+        <b className="font-mono text-xs text-ink-secondary" aria-hidden="true">
+          T
+        </b>
+      ) : (
+        <MediaAssetVisual
+          kind={kind}
+          media={media}
+          name={name}
+          mode={kind === "image" ? "thumbnail" : "icon"}
+        />
+      )}
+    </span>
+  );
+}
+
+interface AttachedMentionRowProps {
+  menuID: string;
+  entry: PromptMentionAttachedEntry;
+  active: boolean;
+  registerRef: (index: number, node: HTMLButtonElement | null) => void;
+  onHoverIndex: (index: number) => void;
+  onSelectOption: (option: PromptMentionOption) => void;
+}
+
+function AttachedMentionRow({
+  menuID,
+  entry,
+  active,
+  registerRef,
+  onHoverIndex,
+  onSelectOption,
+}: AttachedMentionRowProps): ReactElement {
+  const { item, selectableIndex, key } = entry;
+  return (
+    <button
+      ref={(node) => registerRef(selectableIndex, node)}
+      id={`${menuID}-option-${selectableIndex}`}
+      type="button"
+      tabIndex={-1}
+      role="option"
+      aria-selected={active}
+      data-testid="prompt-mention-item"
+      data-source="attached"
+      data-slot-id={item.slotID}
+      data-active={active ? "true" : undefined}
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-2 rounded-sm border-0 px-2 py-1.5 text-left transition-colors duration-150 ease-optical",
+        active
+          ? "bg-interactive-active text-ink-primary"
+          : "bg-transparent text-ink-primary hover:bg-interactive-hover",
+      )}
+      onMouseEnter={() => onHoverIndex(selectableIndex)}
+      onClick={() => onSelectOption({ source: "attached", key, item })}
+    >
+      <MentionThumbnail kind={item.kind} media={item.slot.media} name={item.slot.media?.name} />
+      <span className="flex min-w-0 flex-1 flex-col gap-px">
+        <span className="truncate text-xs font-medium text-ink-primary">{item.displayName}</span>
+        <span className="truncate text-[11px] text-ink-muted">{item.disambiguationDetail}</span>
+      </span>
+      <span className="flex-none rounded-pill bg-interactive-rest px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+        {item.fixedRole ? item.roleLabel : item.kindLabel}
+      </span>
+    </button>
+  );
+}
+
+interface CanvasMentionRowProps {
+  menuID: string;
+  entry: PromptMentionCanvasEntry;
+  active: boolean;
+  registerRef: (index: number, node: HTMLButtonElement | null) => void;
+  onHoverIndex: (index: number) => void;
+  onSelectOption: (option: PromptMentionOption) => void;
+}
+
+function CanvasMentionRow({
+  menuID,
+  entry,
+  active,
+  registerRef,
+  onHoverIndex,
+  onSelectOption,
+}: CanvasMentionRowProps): ReactElement {
+  const { key, nodeID, choice, kindLabel, detail, blockedReason, selectableIndex } = entry;
+  const blocked = Boolean(blockedReason);
+  const reasonID = blocked ? `${menuID}-reason-${nodeID}` : undefined;
+  let rowToneClass = "cursor-pointer bg-transparent text-ink-primary hover:bg-interactive-hover";
+  if (blocked) {
+    rowToneClass = "cursor-not-allowed bg-transparent text-ink-muted opacity-75";
+  } else if (active) {
+    rowToneClass = "cursor-pointer bg-interactive-active text-ink-primary";
+  }
+  let secondaryLine: ReactElement | null = null;
+  if (blocked) {
+    secondaryLine = (
+      <span id={reasonID} className="truncate text-[11px] text-status-failed">
+        {blockedReason}
+      </span>
+    );
+  } else if (detail) {
+    secondaryLine = <span className="truncate text-[11px] text-ink-muted">{detail}</span>;
+  }
+  return (
+    <button
+      ref={selectableIndex !== null ? (node) => registerRef(selectableIndex, node) : undefined}
+      id={selectableIndex !== null ? `${menuID}-option-${selectableIndex}` : undefined}
+      type="button"
+      tabIndex={-1}
+      role="option"
+      aria-selected={blocked ? false : active}
+      aria-disabled={blocked ? "true" : undefined}
+      aria-describedby={reasonID}
+      data-testid="prompt-mention-item"
+      data-source="canvas_node"
+      data-node-id={nodeID}
+      data-blocked={blocked ? "true" : undefined}
+      data-active={!blocked && active ? "true" : undefined}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-sm border-0 px-2 py-1.5 text-left transition-colors duration-150 ease-optical",
+        rowToneClass,
+      )}
+      onMouseEnter={() => {
+        if (!blocked && selectableIndex !== null) onHoverIndex(selectableIndex);
+      }}
+      onClick={() => {
+        if (blocked) return;
+        onSelectOption({ source: "canvas_node", key, nodeID, choice, kindLabel, detail });
+      }}
+    >
+      <MentionThumbnail
+        kind={choice.kind}
+        media={choice.media}
+        name={choice.name}
+        dimmed={blocked}
+      />
+      <span className="flex min-w-0 flex-1 flex-col gap-px">
+        <span
+          className={cn(
+            "truncate text-xs font-medium",
+            blocked ? "text-ink-secondary" : "text-ink-primary",
+          )}
+        >
+          {choice.name}
+        </span>
+        {secondaryLine}
+      </span>
+      <span className="inline-flex flex-none items-center gap-1 rounded-pill bg-interactive-rest px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+        {!blocked ? <Link size={10} aria-hidden="true" /> : null}
+        {kindLabel}
+      </span>
+    </button>
+  );
+}
+
 interface PromptMentionMenuProps {
   id: string;
-  items: PromptReferenceItem[];
-  hasAnyReferences: boolean;
+  groups: PromptMentionGroups;
+  hasAnyOptions: boolean;
   activeIndex: number;
   anchorLeft: number;
   anchorTop: number;
   anchorBottom: number;
   onHoverIndex: (index: number) => void;
-  onSelect: (item: PromptReferenceItem) => void;
+  onSelect: (option: PromptMentionOption) => void;
 }
 
 export function PromptMentionMenu({
   id,
-  items,
-  hasAnyReferences,
+  groups,
+  hasAnyOptions,
   activeIndex,
   anchorLeft,
   anchorTop,
@@ -123,17 +307,17 @@ export function PromptMentionMenu({
   const { messages } = useLocale();
   const menuRef = useRef<HTMLDivElement>(null);
   const optionRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
+  const visualRowCount =
+    groups.attached.length +
+    groups.canvasNodes.length +
+    (groups.canvasLoading ? 1 : 0) +
+    (groups.showGroupHeaders ? 1 : 0);
   const [coords, setCoords] = useState<{ left: number; top: number; maxHeight: number }>(() =>
-    clampMentionPosition(
-      anchorLeft,
-      anchorTop,
-      anchorBottom,
-      estimateMentionMenuHeight(items.length),
-    ),
+    clampMentionPosition(anchorLeft, anchorTop, anchorBottom, estimateMentionMenuHeight(groups)),
   );
 
   useLayoutEffect(() => {
-    const measuredHeight = menuRef.current?.offsetHeight || estimateMentionMenuHeight(items.length);
+    const measuredHeight = menuRef.current?.offsetHeight || estimateMentionMenuHeight(groups);
     const next = clampMentionPosition(anchorLeft, anchorTop, anchorBottom, measuredHeight, {
       footerRect: readElementRect("configuration-footer"),
       quotaRect: readElementRect("configuration-quota"),
@@ -145,12 +329,109 @@ export function PromptMentionMenu({
         ? current
         : next,
     );
-  }, [anchorBottom, anchorLeft, anchorTop, items.length]);
+  }, [anchorBottom, anchorLeft, anchorTop, visualRowCount]);
 
   useEffect(() => {
-    if (items.length === 0) return;
+    if (groups.selectableOptions.length === 0) return;
     optionRefs.current.get(activeIndex)?.scrollIntoView?.({ block: "nearest" });
-  }, [activeIndex, items.length]);
+  }, [activeIndex, groups.selectableOptions.length]);
+
+  const registerOptionRef = (index: number, node: HTMLButtonElement | null) => {
+    if (node) optionRefs.current.set(index, node);
+    else optionRefs.current.delete(index);
+  };
+
+  const attachedGroupLabelID = `${id}-group-attached`;
+  const canvasGroupLabelID = `${id}-group-canvas`;
+  const isEmpty = groups.attached.length === 0 && !groups.hasCanvasContent;
+
+  let menuBody: ReactElement | ReactElement[];
+  if (isEmpty) {
+    menuBody = (
+      <div className="px-2 py-2.5 text-center text-xs text-ink-muted">
+        {hasAnyOptions ? messages.panelMentionNoMatches() : messages.panelMentionEmpty()}
+      </div>
+    );
+  } else if (!groups.showGroupHeaders) {
+    menuBody = groups.attached.map((entry) => (
+      <AttachedMentionRow
+        key={entry.key}
+        menuID={id}
+        entry={entry}
+        active={entry.selectableIndex === activeIndex}
+        registerRef={registerOptionRef}
+        onHoverIndex={onHoverIndex}
+        onSelectOption={onSelect}
+      />
+    ));
+  } else {
+    menuBody = (
+      <>
+        {groups.attached.length > 0 ? (
+          <div
+            role="group"
+            aria-labelledby={attachedGroupLabelID}
+            className="flex flex-col gap-0.5"
+          >
+            <div
+              id={attachedGroupLabelID}
+              data-testid="prompt-mention-group-attached"
+              className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-ink-muted"
+            >
+              {messages.panelMentionGroupAttached()}
+            </div>
+            {groups.attached.map((entry) => (
+              <AttachedMentionRow
+                key={entry.key}
+                menuID={id}
+                entry={entry}
+                active={entry.selectableIndex === activeIndex}
+                registerRef={registerOptionRef}
+                onHoverIndex={onHoverIndex}
+                onSelectOption={onSelect}
+              />
+            ))}
+          </div>
+        ) : null}
+        <div
+          role="group"
+          aria-labelledby={canvasGroupLabelID}
+          className={cn(
+            "flex flex-col gap-0.5",
+            groups.attached.length > 0 && "mt-1 border-t border-border-subtle pt-1",
+          )}
+        >
+          <div
+            id={canvasGroupLabelID}
+            data-testid="prompt-mention-group-canvas"
+            className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-ink-muted"
+          >
+            {messages.panelMentionGroupCanvasNodes()}
+          </div>
+          {groups.canvasLoading ? (
+            <div
+              className="flex items-center gap-2 px-2 py-1.5 text-[11px] text-ink-muted"
+              data-testid="prompt-mention-canvas-loading"
+            >
+              <LoaderCircle size={12} className="spin flex-none" aria-hidden="true" />
+              <span>{messages.panelMentionCanvasLoading()}</span>
+            </div>
+          ) : null}
+          {groups.canvasNodes.map((entry) => (
+            <CanvasMentionRow
+              key={entry.key}
+              menuID={id}
+              entry={entry}
+              active={entry.selectableIndex === activeIndex}
+              registerRef={registerOptionRef}
+              onHoverIndex={onHoverIndex}
+              onSelectOption={onSelect}
+            />
+          ))}
+        </div>
+      </>
+    );
+  }
 
   return (
     <div
@@ -166,66 +447,7 @@ export function PromptMentionMenu({
         event.stopPropagation();
       }}
     >
-      {items.length === 0 ? (
-        <div className="px-2 py-2.5 text-center text-xs text-ink-muted">
-          {hasAnyReferences ? messages.panelMentionNoMatches() : messages.panelMentionEmpty()}
-        </div>
-      ) : (
-        items.map((item, index) => {
-          const active = index === activeIndex;
-          return (
-            <button
-              key={item.slotID}
-              ref={(node) => {
-                if (node) optionRefs.current.set(index, node);
-                else optionRefs.current.delete(index);
-              }}
-              id={`${id}-option-${index}`}
-              type="button"
-              tabIndex={-1}
-              role="option"
-              aria-selected={active}
-              data-testid="prompt-mention-item"
-              data-slot-id={item.slotID}
-              data-active={active ? "true" : undefined}
-              className={cn(
-                "flex w-full cursor-pointer items-center gap-2 rounded-sm border-0 px-2 py-1.5 text-left transition-colors duration-150 ease-optical",
-                active
-                  ? "bg-interactive-active text-ink-primary"
-                  : "bg-transparent text-ink-primary hover:bg-interactive-hover",
-              )}
-              onMouseEnter={() => onHoverIndex(index)}
-              onClick={() => onSelect(item)}
-            >
-              <span className="grid size-[26px] flex-none place-items-center overflow-hidden rounded-xs border border-border-subtle bg-interactive-subtle [&_img]:size-full [&_img]:object-cover">
-                {item.kind === "text" ? (
-                  <b className="font-mono text-xs text-ink-secondary" aria-hidden="true">
-                    T
-                  </b>
-                ) : (
-                  <MediaAssetVisual
-                    kind={item.kind}
-                    media={item.slot.media}
-                    name={item.slot.media?.name}
-                    mode={item.kind === "image" ? "thumbnail" : "icon"}
-                  />
-                )}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-px">
-                <span className="truncate text-xs font-medium text-ink-primary">
-                  {item.displayName}
-                </span>
-                <span className="truncate text-[11px] text-ink-muted">
-                  {item.disambiguationDetail}
-                </span>
-              </span>
-              <span className="flex-none rounded-pill bg-interactive-rest px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
-                {item.fixedRole ? item.roleLabel : item.kindLabel}
-              </span>
-            </button>
-          );
-        })
-      )}
+      {menuBody}
     </div>
   );
 }

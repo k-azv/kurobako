@@ -8,7 +8,7 @@ import {
   canvasNodeReferenceChoices,
   filterReferenceChoices,
   type ReferenceAssetChoice,
-} from "@/features/configuration/ReferencePickerPanel";
+} from "@/features/configuration/canvasReferenceChoices";
 import type { ConfigReferenceAdmission, MediaPreview } from "@/mygo";
 import { makeCanvasNode, makeMediaPreview } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";

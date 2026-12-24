@@ -6,7 +6,10 @@ import type { EvaluatedMode, Node, PromptToken, ReferenceSlot } from "@/api/clie
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PromptEditor } from "@/features/configuration/PromptEditor";
 import { PromptMentionMenu } from "@/features/configuration/PromptMentionMenu";
-import { buildPromptReferences } from "@/features/configuration/promptReferences";
+import {
+  buildPromptMentionGroups,
+  buildPromptReferences,
+} from "@/features/configuration/promptReferences";
 import { setLocaleForTest } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML } from "@/lib/promptTokens";
 import { render, waitFor } from "./helpers/dom";
@@ -692,7 +695,7 @@ describe("PromptEditor English mention menu and fallback labels", () => {
       "mention menu opened",
     );
     const menu = document.querySelector<HTMLElement>('[data-testid="prompt-mention-menu"]')!;
-    expect(menu.getAttribute("aria-label")).toBe("Insert attached reference");
+    expect(menu.getAttribute("aria-label")).toBe("Insert reference or link canvas node");
     const items = Array.from(
       document.querySelectorAll<HTMLElement>('[data-testid="prompt-mention-item"]'),
     );
@@ -710,7 +713,7 @@ describe("PromptEditor English mention menu and fallback labels", () => {
       () =>
         document
           .querySelector('[data-testid="prompt-mention-menu"]')
-          ?.textContent?.includes("No matching references") ?? false,
+          ?.textContent?.includes("No matching references or canvas nodes") ?? false,
       "mention menu no matches",
     );
     await view.unmount();
@@ -732,14 +735,14 @@ describe("PromptEditor English mention menu and fallback labels", () => {
     expect(secondInput.getAttribute("aria-label")).toBe("Prompt");
     expect(
       secondInput.querySelector("[data-placeholder]")?.getAttribute("data-placeholder"),
-    ).toBe("Describe what to generate, type @ to reference");
+    ).toBe("Describe what to generate, type @ to reference or link");
     await act(async () => {
       setLocaleForTest("zh-Hans");
     });
     expect(secondInput.getAttribute("aria-label")).toBe("提示词");
     expect(
       secondInput.querySelector("[data-placeholder]")?.getAttribute("data-placeholder"),
-    ).toBe("描述希望生成的内容，输入 @ 引用已挂载参考");
+    ).toBe("描述希望生成的内容，输入 @ 引用或连线节点");
     await act(async () => {
       setLocaleForTest("en");
     });
@@ -751,7 +754,7 @@ describe("PromptEditor English mention menu and fallback labels", () => {
       () =>
         document
           .querySelector('[data-testid="prompt-mention-menu"]')
-          ?.textContent?.includes("No references attached yet; link a node or click +") ?? false,
+          ?.textContent?.includes("No references or canvas nodes available yet") ?? false,
       "mention menu empty state",
     );
     await act(async () => {
@@ -759,10 +762,10 @@ describe("PromptEditor English mention menu and fallback labels", () => {
     });
     expect(
       document.querySelector('[data-testid="prompt-mention-menu"]')?.getAttribute("aria-label"),
-    ).toBe("引用已挂载参考");
+    ).toBe("插入引用或连线画布节点");
     expect(
       document.querySelector('[data-testid="prompt-mention-menu"]')?.textContent,
-    ).toContain("暂无已挂载参考，可拖线或点击 + 添加");
+    ).toContain("暂无可引用的参考或画布节点");
   });
 
   test("PromptMentionMenu stays below cursor and clamps maxHeight when anchor is near viewport top", async () => {
@@ -792,11 +795,15 @@ describe("PromptEditor English mention menu and fallback labels", () => {
       slotKind: () => "image",
       mode: omniMode(),
     }).items;
+    const groups = buildPromptMentionGroups({
+      attachedItems: items,
+      query: "",
+    });
     const view = await render(
       <PromptMentionMenu
         id="mention-top-test"
-        items={items}
-        hasAnyReferences
+        groups={groups}
+        hasAnyOptions
         activeIndex={0}
         anchorLeft={40}
         anchorTop={40}

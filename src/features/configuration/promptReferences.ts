@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import type {
+  ConfigReferenceAdmission,
   EvaluatedMode,
   Node,
   PromptToken,
@@ -11,6 +12,8 @@ import { mediaKindLabel, roleLabel as catalogRoleLabel } from "@/lib/catalogLabe
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { isMediaKind } from "@/lib/mediaAssets";
 import { renderValidationIssue } from "@/lib/validationMessages";
+import type { ReferenceAssetChoice } from "./canvasReferenceChoices";
+import { referenceKindRejection } from "./configFormHelpers";
 import {
   isFixedSemanticRole,
   resolveReferenceDisplayNames,
@@ -194,6 +197,184 @@ export function filterPromptReferences(
     ];
     return haystacks.some((value) => value.toLowerCase().includes(normalized));
   });
+}
+
+export type PromptMentionOption =
+  | {
+      source: "attached";
+      key: string;
+      item: PromptReferenceItem;
+    }
+  | {
+      source: "canvas_node";
+      key: string;
+      nodeID: string;
+      choice: ReferenceAssetChoice;
+      kindLabel: string;
+      detail: string;
+    };
+
+export interface PromptMentionAttachedEntry {
+  key: string;
+  item: PromptReferenceItem;
+  selectableIndex: number;
+}
+
+export interface PromptMentionCanvasEntry {
+  key: string;
+  nodeID: string;
+  choice: ReferenceAssetChoice;
+  kindLabel: string;
+  detail: string;
+  blockedReason: string;
+  selectableIndex: number | null;
+}
+
+export interface PromptMentionGroups {
+  attached: PromptMentionAttachedEntry[];
+  canvasNodes: PromptMentionCanvasEntry[];
+  selectableOptions: PromptMentionOption[];
+  hasCanvasContent: boolean;
+  showGroupHeaders: boolean;
+  canvasLoading: boolean;
+}
+
+export interface BuildPromptMentionGroupsOptions {
+  attachedItems: readonly PromptReferenceItem[];
+  canvasChoices?: readonly ReferenceAssetChoice[];
+  query: string;
+  currentNodeID?: string;
+  referencedNodeIDs?: readonly string[];
+  referenceAdmission?: ConfigReferenceAdmission;
+  reservedUploadKinds?: Record<string, number>;
+  modelBlockReason?: string;
+  canvasLoading?: boolean;
+}
+
+function canvasChoiceDetail(choice: ReferenceAssetChoice): string {
+  if (choice.kind === "text") {
+    return summarizeTextBody(choice.textBody, 60);
+  }
+  if (choice.assetName && choice.assetName !== choice.name) {
+    return choice.assetName;
+  }
+  return "";
+}
+
+export function buildPromptMentionGroups({
+  attachedItems,
+  canvasChoices = [],
+  query,
+  currentNodeID,
+  referencedNodeIDs,
+  referenceAdmission,
+  reservedUploadKinds,
+  modelBlockReason,
+  canvasLoading = false,
+}: BuildPromptMentionGroupsOptions): PromptMentionGroups {
+  const filteredAttached = filterPromptReferences(attachedItems, query);
+  const selectableOptions: PromptMentionOption[] = [];
+  const attached: PromptMentionAttachedEntry[] = filteredAttached.map((item) => {
+    const key = `attached:${item.slotID}`;
+    const selectableIndex = selectableOptions.length;
+    selectableOptions.push({ source: "attached", key, item });
+    return { key, item, selectableIndex };
+  });
+
+  const normalized = query.trim().toLowerCase();
+  const referencedSet = new Set(referencedNodeIDs ?? []);
+  const rankedCanvas: Array<{
+    nodeID: string;
+    choice: ReferenceAssetChoice;
+    kindLabel: string;
+    detail: string;
+    blockedReason: string;
+    nameMatches: boolean;
+    index: number;
+  }> = [];
+
+  for (let index = 0; index < canvasChoices.length; index += 1) {
+    const choice = canvasChoices[index]!;
+    const nodeID = choice.nodeID;
+    if (!nodeID || (currentNodeID && nodeID === currentNodeID) || referencedSet.has(nodeID)) {
+      continue;
+    }
+    if (choice.kind === "text" ? !(choice.textBody ?? "").trim() : !choice.assetID) {
+      continue;
+    }
+    const kindLabel = mediaKindLabel(choice.kind);
+    const detail = canvasChoiceDetail(choice);
+    const nameMatches = !normalized || choice.name.toLowerCase().includes(normalized);
+    const secondaryMatches =
+      normalized !== "" &&
+      (kindLabel.toLowerCase().includes(normalized) ||
+        choice.assetName?.toLowerCase().includes(normalized) === true ||
+        detail.toLowerCase().includes(normalized) ||
+        choice.textBody?.toLowerCase().includes(normalized) === true);
+    if (!nameMatches && !secondaryMatches) continue;
+    const blockedReason =
+      modelBlockReason ||
+      referenceKindRejection(referenceAdmission, choice.kind, reservedUploadKinds);
+    rankedCanvas.push({
+      nodeID,
+      choice,
+      kindLabel,
+      detail,
+      blockedReason,
+      nameMatches,
+      index,
+    });
+  }
+
+  rankedCanvas.sort(
+    (left, right) =>
+      Number(Boolean(left.blockedReason)) - Number(Boolean(right.blockedReason)) ||
+      Number(right.nameMatches) - Number(left.nameMatches) ||
+      left.index - right.index,
+  );
+
+  const canvasNodes: PromptMentionCanvasEntry[] = rankedCanvas.map((entry) => {
+    const key = `canvas:${entry.nodeID}`;
+    if (entry.blockedReason) {
+      return {
+        key,
+        nodeID: entry.nodeID,
+        choice: entry.choice,
+        kindLabel: entry.kindLabel,
+        detail: entry.detail,
+        blockedReason: entry.blockedReason,
+        selectableIndex: null,
+      };
+    }
+    const selectableIndex = selectableOptions.length;
+    selectableOptions.push({
+      source: "canvas_node",
+      key,
+      nodeID: entry.nodeID,
+      choice: entry.choice,
+      kindLabel: entry.kindLabel,
+      detail: entry.detail,
+    });
+    return {
+      key,
+      nodeID: entry.nodeID,
+      choice: entry.choice,
+      kindLabel: entry.kindLabel,
+      detail: entry.detail,
+      blockedReason: "",
+      selectableIndex,
+    };
+  });
+
+  const hasCanvasContent = canvasNodes.length > 0 || canvasLoading;
+  return {
+    attached,
+    canvasNodes,
+    selectableOptions,
+    hasCanvasContent,
+    showGroupHeaders: hasCanvasContent,
+    canvasLoading,
+  };
 }
 
 export function resolvePromptRefState(

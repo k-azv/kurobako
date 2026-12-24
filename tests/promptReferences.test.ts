@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import type { EvaluatedMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
+import type {
+  ConfigReferenceAdmission,
+  EvaluatedMode,
+  Node,
+  PromptToken,
+  ReferenceSlot,
+} from "@/api/client";
+import type { ReferenceAssetChoice } from "@/features/configuration/canvasReferenceChoices";
 import { evaluateConfigReadiness } from "@/features/configuration/configFormHelpers";
 import {
+  buildPromptMentionGroups,
   buildPromptReferences,
   filterPromptReferences,
   firstInvalidPromptRefReason,
@@ -380,5 +388,191 @@ describe("promptReferences model", () => {
     );
     expect(resolveArchivedPromptRef({ type: "ref", slot_index: 0, fallback_label: "" }, emptyMap))
       .toEqual({ label: "已失效参考", valid: false, slotIndex: 0 });
+  });
+
+  test("buildPromptMentionGroups separates attached and canvas nodes, enforces exclusion/admission/ranking, and indexes only selectable options", () => {
+    const mode = makeOmniMode();
+    const sources: Record<string, Node> = {
+      "linked-img": makeNode({
+        id: "linked-img",
+        type: "image",
+        name: "已连线角色",
+        current_asset_id: "asset-linked",
+      }),
+    };
+    const attachedRefs = buildPromptReferences(
+      [
+        {
+          ...nodeReferenceSlot(
+            "linked-img",
+            "asset-linked",
+            "reference",
+            makeMediaPreview({ name: "linked.png", mime_type: "image/png" }),
+          ),
+          id: "slot-linked",
+        },
+      ],
+      { sources, slotKind: () => "image", mode },
+    );
+
+    const canvasChoices: ReferenceAssetChoice[] = [
+      { nodeID: "self-node", assetID: "a-self", kind: "image", name: "自己" },
+      { nodeID: "linked-img", assetID: "asset-linked", kind: "image", name: "已连线角色" },
+      { nodeID: "empty-img", assetID: "", kind: "image", name: "空图" },
+      { nodeID: "blank-txt", assetID: "a-blank", kind: "text", name: "空剧本", textBody: "   \n " },
+      {
+        nodeID: "canvas-vid-blocked",
+        assetID: "a-vid",
+        kind: "video",
+        name: "雨夜视频",
+        assetName: "rain.mp4",
+      },
+      {
+        nodeID: "canvas-img-file-match",
+        assetID: "a-file",
+        kind: "image",
+        name: "分镜甲",
+        assetName: "雨夜巷口.png",
+      },
+      {
+        nodeID: "canvas-img-same-name",
+        assetID: "a-same",
+        kind: "image",
+        name: "雨夜",
+        assetName: "雨夜",
+      },
+      {
+        nodeID: "canvas-txt",
+        assetID: "a-txt",
+        kind: "text",
+        name: "剧本台词",
+        textBody: "雨夜中主角转身走入暗巷",
+      },
+    ];
+
+    const admission: ConfigReferenceAdmission = {
+      ready: true,
+      has_media_limit: true,
+      media_limit: 2,
+      media_used: 1,
+      kinds: {
+        image: {
+          accepted: true,
+          has_limit: true,
+          limit: 2,
+          used: 1,
+          role_available: true,
+          default_role: "reference",
+        },
+        video: {
+          accepted: false,
+          has_limit: false,
+          limit: 0,
+          used: 0,
+          role_available: false,
+          default_role: "",
+        },
+        text: {
+          accepted: true,
+          has_limit: false,
+          limit: 0,
+          used: 0,
+          role_available: true,
+          default_role: "reference",
+        },
+      },
+    };
+
+    // 搜索「雨夜」：可连线项置顶，名称命中（雨夜）排在文件名（雨夜巷口.png）与正文命中（剧本台词）之前；阻断项（雨夜视频）排最末
+    const ranked = buildPromptMentionGroups({
+      attachedItems: attachedRefs.items,
+      canvasChoices,
+      query: "雨夜",
+      currentNodeID: "self-node",
+      referencedNodeIDs: ["linked-img"],
+      referenceAdmission: admission,
+    });
+    expect(ranked.showGroupHeaders).toBe(true);
+    expect(ranked.attached).toEqual([]);
+    expect(ranked.canvasNodes.map((entry) => entry.nodeID)).toEqual([
+      "canvas-img-same-name",
+      "canvas-img-file-match",
+      "canvas-txt",
+      "canvas-vid-blocked",
+    ]);
+    expect(ranked.canvasNodes[0]?.detail).toBe("");
+    expect(ranked.canvasNodes[1]?.detail).toBe("雨夜巷口.png");
+    expect(ranked.canvasNodes[2]?.detail).toBe("雨夜中主角转身走入暗巷");
+    expect(ranked.canvasNodes[3]?.blockedReason).toBeTruthy();
+    expect(ranked.canvasNodes[3]?.selectableIndex).toBeNull();
+    expect(ranked.selectableOptions).toHaveLength(3);
+    expect(ranked.selectableOptions.map((option) => option.key)).toEqual([
+      "canvas:canvas-img-same-name",
+      "canvas:canvas-img-file-match",
+      "canvas:canvas-txt",
+    ]);
+
+    // 预留 1 张在途图片上传占满媒体上限时，图片转为阻断态，但非空文本节点仍可连线
+    const reserved = buildPromptMentionGroups({
+      attachedItems: attachedRefs.items,
+      canvasChoices,
+      query: "",
+      currentNodeID: "self-node",
+      referencedNodeIDs: ["linked-img"],
+      referenceAdmission: admission,
+      reservedUploadKinds: { image: 1 },
+    });
+    expect(reserved.attached).toHaveLength(1);
+    expect(reserved.attached[0]?.selectableIndex).toBe(0);
+    const byNode = new Map(reserved.canvasNodes.map((entry) => [entry.nodeID, entry]));
+    expect(byNode.get("canvas-img-same-name")?.blockedReason).toBeTruthy();
+    expect(byNode.get("canvas-img-same-name")?.selectableIndex).toBeNull();
+    expect(byNode.get("canvas-txt")?.blockedReason).toBe("");
+    expect(byNode.get("canvas-txt")?.selectableIndex).toBe(1);
+    expect(reserved.selectableOptions.map((option) => option.key)).toEqual([
+      "attached:slot-linked",
+      "canvas:canvas-txt",
+    ]);
+
+    // 模型停用/不可用原因阻断全部未连线画布节点，但已挂载参考仍可插入
+    const modelBlocked = buildPromptMentionGroups({
+      attachedItems: attachedRefs.items,
+      canvasChoices,
+      query: "",
+      currentNodeID: "self-node",
+      referencedNodeIDs: ["linked-img"],
+      referenceAdmission: admission,
+      modelBlockReason: "当前模型已停用",
+    });
+    expect(modelBlocked.selectableOptions).toHaveLength(1);
+    expect(modelBlocked.canvasNodes.every((entry) => entry.blockedReason === "当前模型已停用")).toBe(
+      true,
+    );
+
+    // 无其他非空未连线画布节点且非加载中时不显示分组标题
+    const noCanvas = buildPromptMentionGroups({
+      attachedItems: attachedRefs.items,
+      canvasChoices: [],
+      query: "",
+      currentNodeID: "self-node",
+      referencedNodeIDs: ["linked-img"],
+      referenceAdmission: admission,
+      canvasLoading: false,
+    });
+    expect(noCanvas.showGroupHeaders).toBe(false);
+    expect(noCanvas.hasCanvasContent).toBe(false);
+
+    // 首次拉取中即使暂无画布候选也显示分组标题与加载态
+    const loading = buildPromptMentionGroups({
+      attachedItems: attachedRefs.items,
+      canvasChoices: [],
+      query: "",
+      currentNodeID: "self-node",
+      referencedNodeIDs: ["linked-img"],
+      referenceAdmission: admission,
+      canvasLoading: true,
+    });
+    expect(loading.showGroupHeaders).toBe(true);
+    expect(loading.hasCanvasContent).toBe(true);
   });
 });
