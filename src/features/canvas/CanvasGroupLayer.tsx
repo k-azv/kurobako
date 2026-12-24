@@ -49,10 +49,17 @@ interface GroupDragState {
   readonly zoom: number;
   readonly origins: ReadonlyMap<string, { x: number; y: number }>;
   readonly groupElement: HTMLElement | null;
+  readonly captureElement: HTMLElement | null;
   groupZIndex: number | null;
   promoted: Map<string, number> | null;
   moved: boolean;
   cleanupListeners: (() => void) | null;
+}
+
+function releasePointerCaptureIfHeld(element: HTMLElement | null, pointerID: number): void {
+  if (!element?.releasePointerCapture) return;
+  if (element.hasPointerCapture && !element.hasPointerCapture(pointerID)) return;
+  element.releasePointerCapture(pointerID);
 }
 
 function syncGroupTitleTooltip(element: HTMLButtonElement, name: string): void {
@@ -156,6 +163,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
     dragRef.current = null;
     state.cleanupListeners?.();
     setDraggingGroupID(null);
+    releasePointerCaptureIfHeld(state.captureElement, state.pointerID);
     if (!state.moved) return;
     releaseGroupDragSession(state);
   }, [releaseGroupDragSession]);
@@ -262,7 +270,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
     dragRef.current = null;
     state.cleanupListeners?.();
     setDraggingGroupID(null);
-    captureTarget?.releasePointerCapture?.(pointerID);
+    releasePointerCaptureIfHeld(captureTarget ?? state.captureElement, pointerID);
     if (!state.moved) {
       selectGroup(state.groupID, state.groupElement);
       return true;
@@ -303,14 +311,19 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
         abortActiveDrag();
       }
     };
-    const cleanupListeners = () => {
-      window.removeEventListener("pointermove", onWindowMove);
-      window.removeEventListener("pointerup", onWindowUp);
-      window.removeEventListener("pointercancel", onWindowCancel);
+    const onWindowBlur = () => {
+      abortActiveDrag();
     };
-    window.addEventListener("pointermove", onWindowMove);
-    window.addEventListener("pointerup", onWindowUp);
-    window.addEventListener("pointercancel", onWindowCancel);
+    const cleanupListeners = () => {
+      window.removeEventListener("pointermove", onWindowMove, true);
+      window.removeEventListener("pointerup", onWindowUp, true);
+      window.removeEventListener("pointercancel", onWindowCancel, true);
+      window.removeEventListener("blur", onWindowBlur);
+    };
+    window.addEventListener("pointermove", onWindowMove, true);
+    window.addEventListener("pointerup", onWindowUp, true);
+    window.addEventListener("pointercancel", onWindowCancel, true);
+    window.addEventListener("blur", onWindowBlur);
     dragRef.current = {
       pointerID: event.pointerId,
       groupID: projection.group.id,
@@ -319,6 +332,7 @@ export const CanvasGroupLayer = memo(function CanvasGroupLayer(
       zoom: viewport.zoom,
       origins,
       groupElement,
+      captureElement: isTitleTarget ? null : event.currentTarget,
       groupZIndex: null,
       promoted: null,
       moved: false,

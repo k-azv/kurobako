@@ -451,4 +451,194 @@ describe("canvas group interactions", () => {
         .map((entry) => entry.id),
     ).toEqual(["solo"]);
   });
+
+  test("title drag ends and restores shortcuts when pointerup happens over minimap", async () => {
+    const project: Project = makeProject({ name: "标题拖拽小地图松手回归" });
+    let nodes: CanvasNode[] = [
+      makeCanvasNode({
+        node: makeNode({ id: "n1", name: "甲", type: "image" }),
+        x: 60,
+        y: 120,
+        z_index: 1,
+        group_id: "g1",
+      }),
+      makeCanvasNode({
+        node: makeNode({ id: "n2", name: "乙", type: "image" }),
+        x: 340,
+        y: 120,
+        z_index: 2,
+        group_id: "g1",
+      }),
+    ];
+    let groups: CanvasGroup[] = [
+      makeGroup({ id: "g1", project_id: project.id, name: "开场编组", z_index: 1 }),
+    ];
+    const moveGroupCalls: Array<{ groupID: string; groupZIndex: number; positions: unknown[] }> =
+      [];
+    const ungroupCalls: string[] = [];
+
+    const backend = createWorkspaceBackend({
+      project,
+      nodes,
+      handle: async (method, args) => {
+        if (method === "Projects.GetCanvas") {
+          return {
+            project: structuredClone(project),
+            nodes: structuredClone(nodes),
+            groups: structuredClone(groups),
+          };
+        }
+        if (method === "Projects.MoveCanvasGroup") {
+          const [, groupID, groupZIndex, positions] = args as [
+            string,
+            string,
+            number,
+            Array<{ id: string; x: number; y: number; z_index: number }>,
+          ];
+          moveGroupCalls.push({ groupID, groupZIndex, positions });
+          groups = groups.map((group) =>
+            group.id === groupID ? { ...group, z_index: groupZIndex } : group,
+          );
+          nodes = nodes.map((entry) => {
+            const moved = positions.find((item) => item.id === entry.node.id);
+            return moved ? { ...entry, x: moved.x, y: moved.y, z_index: moved.z_index } : entry;
+          });
+          return null;
+        }
+        if (method === "Projects.UngroupCanvasGroup") {
+          const [, groupID] = args as [string, string];
+          ungroupCalls.push(groupID);
+          groups = groups.filter((group) => group.id !== groupID);
+          nodes = nodes.map((entry) =>
+            entry.group_id === groupID ? { ...entry, group_id: undefined } : entry,
+          );
+          return { dissolved: true, member_node_ids: ["n1", "n2"] };
+        }
+        if (method === "Nodes.ListNodeVersions") return [];
+        return undefined;
+      },
+    });
+
+    await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(
+      () =>
+        Boolean(document.querySelector('[data-testid="canvas-group-title-g1"]')) &&
+        Boolean(document.querySelector('[data-testid="canvas-minimap"]')),
+      "group title and minimap rendered",
+    );
+
+    const canvasRoot = document.querySelector<HTMLElement>(".ticket-canvas")!;
+    const groupEl = document.querySelector<HTMLElement>('[data-testid="canvas-group-g1"]')!;
+    const titleBtn = document.querySelector<HTMLButtonElement>(
+      '[data-testid="canvas-group-title-g1"]',
+    )!;
+    const minimap = document.querySelector<HTMLElement>('[data-testid="canvas-minimap"]')!;
+
+    let windowBubbleSawPointerUp = false;
+    const onWindowBubbleUp = () => {
+      windowBubbleSawPointerUp = true;
+    };
+    window.addEventListener("pointerup", onWindowBubbleUp);
+    try {
+      await act(async () => {
+        titleBtn.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerId: 21,
+            clientX: 100,
+            clientY: 100,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerId: 21,
+            clientX: 160,
+            clientY: 140,
+          }),
+        );
+        await flushMicrotasks();
+      });
+      expect(groupEl.classList.contains("is-dragging")).toBe(true);
+      expect(canvasStore.getState().activeGroupZOverrides.g1).toBeDefined();
+
+      // 拖拽进行中快捷键被手势守卫拦截
+      await pressKey(canvasRoot, "g", { ctrlKey: true, shiftKey: true });
+      await flushMicrotasks(2);
+      expect(ungroupCalls).toHaveLength(0);
+
+      // 经真实 DOM 传播派发到小地图，触发其 stopPropagation()
+      await act(async () => {
+        minimap.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerId: 21,
+            clientX: 160,
+            clientY: 140,
+          }),
+        );
+        await flushMicrotasks(4);
+      });
+    } finally {
+      window.removeEventListener("pointerup", onWindowBubbleUp);
+    }
+
+    expect(windowBubbleSawPointerUp).toBe(false);
+    await waitFor(() => moveGroupCalls.length === 1, "group move committed on minimap pointerup");
+    await waitFor(
+      () => canvasStore.getState().activeGroupZOverrides.g1 === undefined,
+      "drag z-override settled",
+    );
+    expect(groupEl.classList.contains("is-dragging")).toBe(false);
+    expect(moveGroupCalls[0]!.groupID).toBe("g1");
+    expect(moveGroupCalls[0]!.positions).toEqual([
+      expect.objectContaining({ id: "n1", x: 120, y: 160 }),
+      expect.objectContaining({ id: "n2", x: 400, y: 160 }),
+    ]);
+
+    // 后续继续派发 pointermove 不再驱动编组位移或重新启动拖拽
+    await act(async () => {
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerId: 21,
+          clientX: 260,
+          clientY: 240,
+        }),
+      );
+      minimap.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerId: 21,
+          clientX: 260,
+          clientY: 240,
+        }),
+      );
+      await flushMicrotasks(2);
+    });
+    expect(Object.keys(canvasStore.getState().activeLayoutOverlays)).toHaveLength(0);
+    expect(canvasStore.getState().activeGroupZOverrides.g1).toBeUndefined();
+    expect(moveGroupCalls).toHaveLength(1);
+    expect(
+      canvasStore.getState().records.map((entry) => ({ id: entry.node.id, x: entry.x, y: entry.y })),
+    ).toEqual([
+      { id: "n1", x: 120, y: 160 },
+      { id: "n2", x: 400, y: 160 },
+    ]);
+
+    // 拖拽会话已清理，快捷键恢复正常
+    await pressKey(canvasRoot, "g", { ctrlKey: true, shiftKey: true });
+    await waitFor(() => ungroupCalls.length === 1, "Ctrl+Shift+G works after minimap pointerup");
+    expect(ungroupCalls).toEqual(["g1"]);
+  });
 });
