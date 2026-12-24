@@ -13,6 +13,33 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 	t.Parallel()
 	f := newConfigPlanFixture(t)
 	ctx := f.ctx
+	countNodeUpdates := func(nodeID string) func() int {
+		events := 0
+		unsub := f.changes.Subscribe(func(change platform.Change) {
+			if change.Resource == platform.NodeResource && change.ID == nodeID && change.Kind == "updated" {
+				events++
+			}
+		})
+		t.Cleanup(unsub)
+		return func() int { return events }
+	}
+	assertAppCode := func(t *testing.T, err error, want string) {
+		t.Helper()
+		appErr, ok := platform.AsAppError(err)
+		if !ok || appErr.Code != want {
+			t.Fatalf("err = %v, want app error code %q", err, want)
+		}
+	}
+	findSlot := func(t *testing.T, cfg node.NodeConfig, slotID string) node.ReferenceSlot {
+		t.Helper()
+		for _, slot := range cfg.References {
+			if slot.ID == slotID {
+				return slot
+			}
+		}
+		t.Fatalf("slot %q not found in returned config references %#v", slotID, cfg.References)
+		return node.ReferenceSlot{}
+	}
 
 	createFilledImage := func(name string) node.Node {
 		t.Helper()
@@ -41,37 +68,89 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 		config.InputMode = "first-last-frame"
-		if _, err := f.nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
+		savedMode, err := f.nodes.SaveNodeConfig(ctx, target.ID, config)
+		if err != nil {
 			t.Fatal(err)
 		}
+		updates := countNodeUpdates(target.ID)
 
 		src1 := createFilledImage("picker-1.png")
 		src2 := createFilledImage("picker-2.png")
 		src3 := createFilledImage("picker-3.png")
 		txt := createFilledText("镜头描述正文")
 
-		if err := f.nodes.AddPickerNodeReference(ctx, src1.ID, target.ID); err != nil {
+		if _, err := f.store.Transaction(ctx, []sqlite.Statement{{
+			SQL: `INSERT INTO projects(id,name,viewport_x,viewport_y,viewport_zoom,created_at,updated_at) VALUES('other-project','Other',0,0,1,1,1)`,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		crossProjectSrc, err := f.nodes.CreateNode(ctx, "other-project", "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		res1, err := f.nodes.AddPickerNodeReference(ctx, src1.ID, target.ID)
+		if err != nil {
 			t.Fatalf("first image picker ref failed: %v", err)
 		}
-		// Duplicate link rejected
-		if err := f.nodes.AddPickerNodeReference(ctx, src1.ID, target.ID); err == nil {
-			t.Fatal("expected duplicate picker reference to fail")
+		if res1.SlotID == "" || res1.Config.Revision != savedMode.Revision+1 || res1.Config.ExpectedRevision != res1.Config.Revision {
+			t.Fatalf("res1 = %#v, want non-empty slot and revision %d", res1, savedMode.Revision+1)
 		}
+		if res1.Config.InputMode != "first-last-frame" || res1.Config.Evaluated.ActiveMode != "first-last-frame" || res1.Config.ReferenceAdmission == nil {
+			t.Fatalf("res1 view incomplete: %#v", res1.Config)
+		}
+		slot1 := findSlot(t, res1.Config, res1.SlotID)
+		if slot1.Kind != "node_reference" || slot1.SourceNodeID != src1.ID || slot1.AssetID != src1.CurrentAssetID || slot1.Media == nil {
+			t.Fatalf("slot1 = %#v, want populated media preview for %s", slot1, src1.ID)
+		}
+		if got := updates(); got != 1 {
+			t.Fatalf("updates after first link = %d, want 1", got)
+		}
+		// Duplicate link rejected without publishing update event
+		_, err = f.nodes.AddPickerNodeReference(ctx, src1.ID, target.ID)
+		assertAppCode(t, err, "node_already_referenced")
 		// Self-reference rejected
-		if err := f.nodes.AddPickerNodeReference(ctx, target.ID, target.ID); err == nil {
-			t.Fatal("expected self picker reference to fail")
+		_, err = f.nodes.AddPickerNodeReference(ctx, target.ID, target.ID)
+		assertAppCode(t, err, "cannot_reference_self")
+		// Cross-project reference rejected
+		_, err = f.nodes.AddPickerNodeReference(ctx, crossProjectSrc.ID, target.ID)
+		assertAppCode(t, err, "cannot_reference_cross_project")
+		if got := updates(); got != 1 {
+			t.Fatalf("updates after rejected links = %d, want 1", got)
 		}
 		// Second image fills 2/2 quota and gets normalized to first_frame / last_frame
-		if err := f.nodes.AddPickerNodeReference(ctx, src2.ID, target.ID); err != nil {
-			t.Fatalf("second image picker ref failed: %v", err)
+		projectID, res2, added, err := f.nodes.AddPickerNodeReferenceCaptured(ctx, src2.ID, target.ID)
+		if err != nil || !added || projectID != target.ProjectID {
+			t.Fatalf("second image picker ref = (%q, %#v, %v, %v)", projectID, res2, added, err)
+		}
+		if res2.SlotID == "" || res2.SlotID == res1.SlotID || res2.Config.Revision != res1.Config.Revision+1 {
+			t.Fatalf("res2 = %#v", res2)
+		}
+		slot2 := findSlot(t, res2.Config, res2.SlotID)
+		if slot2.SourceNodeID != src2.ID || slot2.Media == nil || res2.Config.ReferenceAdmission == nil || res2.Config.ReferenceAdmission.MediaUsed != 2 {
+			t.Fatalf("res2 slot/admission = %#v / %#v", slot2, res2.Config.ReferenceAdmission)
+		}
+		if got := updates(); got != 2 {
+			t.Fatalf("updates after second link = %d, want 2", got)
 		}
 		// Third image rejected when quota became full
-		if err := f.nodes.AddPickerNodeReference(ctx, src3.ID, target.ID); err == nil {
+		if _, err := f.nodes.AddPickerNodeReference(ctx, src3.ID, target.ID); err == nil {
 			t.Fatal("expected 3rd image in first-last-frame to be rejected")
 		}
 		// Unreferenced non-empty text node still allowed even when media quota is 2/2 full
-		if err := f.nodes.AddPickerNodeReference(ctx, txt.ID, target.ID); err != nil {
+		resTxt, err := f.nodes.AddPickerNodeReference(ctx, txt.ID, target.ID)
+		if err != nil {
 			t.Fatalf("text picker ref while media full failed: %v", err)
+		}
+		if resTxt.SlotID == "" || resTxt.Config.Revision != res2.Config.Revision+1 || resTxt.Config.InputMode != "first-last-frame" {
+			t.Fatalf("resTxt = %#v", resTxt)
+		}
+		slotTxt := findSlot(t, resTxt.Config, resTxt.SlotID)
+		if slotTxt.SourceNodeID != txt.ID || slotTxt.Role != "reference" {
+			t.Fatalf("slotTxt = %#v", slotTxt)
+		}
+		if got := updates(); got != 3 {
+			t.Fatalf("updates after text link = %d, want 3", got)
 		}
 
 		updatedTarget, err := f.nodes.GetNode(ctx, target.ID)
@@ -85,17 +164,17 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(updatedConfig.References) != 3 {
-			t.Fatalf("config references = %#v, want 3", updatedConfig.References)
+		if len(resTxt.Config.References) != 3 || len(updatedConfig.References) != 3 {
+			t.Fatalf("config references = %#v / %#v, want 3", resTxt.Config.References, updatedConfig.References)
 		}
-		for _, slot := range updatedConfig.References {
-			if slot.ID == "" || slot.Kind != "node_reference" {
-				t.Fatalf("invalid slot: %#v", slot)
+		for i, slot := range resTxt.Config.References {
+			if slot.ID == "" || slot.Kind != "node_reference" || slot.ID != updatedConfig.References[i].ID {
+				t.Fatalf("invalid or mismatched slot[%d]: returned=%#v stored=%#v", i, slot, updatedConfig.References[i])
 			}
 		}
-		if updatedConfig.References[0].Role != "first_frame" || updatedConfig.References[1].Role != "last_frame" || updatedConfig.References[2].Role != "reference" {
+		if resTxt.Config.References[0].Role != "first_frame" || resTxt.Config.References[1].Role != "last_frame" || resTxt.Config.References[2].Role != "reference" {
 			t.Fatalf("roles = [%s, %s, %s], want [first_frame, last_frame, reference]",
-				updatedConfig.References[0].Role, updatedConfig.References[1].Role, updatedConfig.References[2].Role)
+				resTxt.Config.References[0].Role, resTxt.Config.References[1].Role, resTxt.Config.References[2].Role)
 		}
 	})
 
@@ -111,26 +190,25 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 		}
 
 		emptyImg := f.createNode(t, "image")
-		if err := f.nodes.AddPickerNodeReference(ctx, emptyImg.ID, target.ID); err == nil {
-			t.Fatal("expected empty image source to be rejected")
-		}
+		_, err = f.nodes.AddPickerNodeReference(ctx, emptyImg.ID, target.ID)
+		assertAppCode(t, err, "source_node_empty")
 		// Empty text node (cleared to whitespace) rejected
 		txt := createFilledText("初始内容")
 		if _, err := f.nodes.UpdateTextNodeBody(ctx, txt.ID, "   \n  "); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.nodes.AddPickerNodeReference(ctx, txt.ID, target.ID); err == nil {
-			t.Fatal("expected whitespace-only text source to be rejected")
-		}
+		_, err = f.nodes.AddPickerNodeReference(ctx, txt.ID, target.ID)
+		assertAppCode(t, err, "source_text_empty")
 		// Filled image rejected in text-to-video mode
 		filledImg := createFilledImage("t2v-reject.png")
-		if err := f.nodes.AddPickerNodeReference(ctx, filledImg.ID, target.ID); err == nil {
+		if _, err := f.nodes.AddPickerNodeReference(ctx, filledImg.ID, target.ID); err == nil {
 			t.Fatal("expected image in text-to-video to be rejected")
 		}
 		// Non-empty text accepted in text-to-video mode
 		validTxt := createFilledText("有效脚本文本")
-		if err := f.nodes.AddPickerNodeReference(ctx, validTxt.ID, target.ID); err != nil {
-			t.Fatalf("text in text-to-video failed: %v", err)
+		resTxt, err := f.nodes.AddPickerNodeReference(ctx, validTxt.ID, target.ID)
+		if err != nil || resTxt.SlotID == "" || resTxt.Config.InputMode != "text-to-video" {
+			t.Fatalf("text in text-to-video = %#v, err=%v", resTxt, err)
 		}
 		// Ordinary canvas drag-wire still allows wiring empty/incompatible nodes without breaking contract
 		if err := f.nodes.AddNodeReference(ctx, emptyImg.ID, target.ID); err != nil {
@@ -147,13 +225,8 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		err := f.nodes.AddPickerNodeReference(ctx, src.ID, target.ID)
-		if err == nil {
-			t.Fatal("locked picker ref unexpectedly succeeded")
-		}
-		if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "node_locked" {
-			t.Fatalf("locked picker ref err = %v, want node_locked", err)
-		}
+		_, err := f.nodes.AddPickerNodeReference(ctx, src.ID, target.ID)
+		assertAppCode(t, err, "node_locked")
 	})
 
 	t.Run("omni_total_media_12_limit_enforced_while_text_allowed", func(t *testing.T) {
@@ -188,7 +261,7 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 		if _, err := f.nodes.SetNodeContent(ctx, audNode.ID, aud.ID); err != nil {
 			t.Fatal(err)
 		}
-		err = f.nodes.AddPickerNodeReference(ctx, audNode.ID, target.ID)
+		_, err = f.nodes.AddPickerNodeReference(ctx, audNode.ID, target.ID)
 		if err == nil {
 			t.Fatal("13th media picker ref unexpectedly succeeded")
 		}
@@ -197,8 +270,8 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 			t.Fatalf("13th media picker ref err = %v, want reference_media_limit_exceeded", err)
 		}
 		txt := createFilledText(fmt.Sprintf("媒体满 12 后仍可引用文本"))
-		if err := f.nodes.AddPickerNodeReference(ctx, txt.ID, target.ID); err != nil {
-			t.Fatalf("text picker ref when omni 12/12 full failed: %v", err)
+		if resTxt, err := f.nodes.AddPickerNodeReference(ctx, txt.ID, target.ID); err != nil || resTxt.SlotID == "" {
+			t.Fatalf("text picker ref when omni 12/12 full = %#v, err=%v", resTxt, err)
 		}
 	})
 }

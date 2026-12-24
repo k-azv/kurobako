@@ -100,6 +100,11 @@ type NodeConfig struct {
 	UndoCommandID      string                                `json:"undo_command_id,omitempty"`
 }
 
+type AddPickerNodeReferenceResult struct {
+	Config NodeConfig `json:"config"`
+	SlotID string     `json:"slot_id"`
+}
+
 // NodeConfigTransition 记录单次写作用域内配置提交前后的实际快照，供撤销栈构建精确逆操作
 type NodeConfigTransition struct {
 	ProjectID string

@@ -141,12 +141,12 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 	return err
 }
 
-func (service *Service) AddPickerNodeReference(ctx context.Context, sourceID, targetID string) error {
-	_, _, err := service.AddPickerNodeReferenceCaptured(ctx, sourceID, targetID)
-	return err
+func (service *Service) AddPickerNodeReference(ctx context.Context, sourceID, targetID string) (AddPickerNodeReferenceResult, error) {
+	_, result, _, err := service.AddPickerNodeReferenceCaptured(ctx, sourceID, targetID)
+	return result, err
 }
 
-func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, added bool, err error) {
+func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, result AddPickerNodeReferenceResult, added bool, err error) {
 	err = service.withWritableNode(ctx, targetID, func(ctx context.Context, target Node) error {
 		if sourceID == targetID {
 			return platform.NewAppError("cannot_reference_self", nil)
@@ -183,8 +183,9 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 		if err != nil {
 			return err
 		}
+		slotID := newReferenceSlotID()
 		config.References = append(config.References, ReferenceSlot{
-			ID:           newReferenceSlotID(),
+			ID:           slotID,
 			Kind:         "node_reference",
 			SourceNodeID: sourceID,
 			Role:         role,
@@ -199,6 +200,13 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 		if err != nil {
 			return err
 		}
+		if err := service.attachMediaPreviews(ctx, []*Node{&target}); err != nil {
+			return err
+		}
+		prepared, err := service.completeConfigViewWithAssets(ctx, target, config, revision+1, true, nil)
+		if err != nil {
+			return err
+		}
 		statements := []sqlite.Statement{
 			{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{sourceID, targetID}},
 		}
@@ -208,13 +216,17 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 			return err
 		}
 		projectID = target.ProjectID
+		result = AddPickerNodeReferenceResult{
+			Config: prepared,
+			SlotID: slotID,
+		}
 		added = true
 		return nil
 	})
-	if err == nil && added {
+	if err == nil && added && service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
 	}
-	return projectID, added, err
+	return projectID, result, added, err
 }
 
 func (service *Service) validatePickerSourceContent(ctx context.Context, source Node) error {

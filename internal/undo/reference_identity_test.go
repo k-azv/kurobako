@@ -91,8 +91,12 @@ func TestUndoAddPickerNodeReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.undo.AddPickerNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
+	added, err := f.undo.AddPickerNodeReference(ctx, src.Node.ID, dst.Node.ID)
+	if err != nil {
 		t.Fatalf("AddPickerNodeReference failed: %v", err)
+	}
+	if added.SlotID == "" || len(added.Config.References) != 1 || added.Config.References[0].ID != added.SlotID {
+		t.Fatalf("AddPickerNodeReference result = %#v", added)
 	}
 	afterAdd, err := f.nodes.GetNode(ctx, dst.Node.ID)
 	if err != nil {

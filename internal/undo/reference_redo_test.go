@@ -8,6 +8,7 @@ import (
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/undo"
 )
 
@@ -122,12 +123,14 @@ func TestRedoAddPickerNodeReferenceRoundTripKeepsSlotIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.undo.AddPickerNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
+	added, err := f.undo.AddPickerNodeReference(ctx, src.Node.ID, dst.Node.ID)
+	if err != nil {
 		t.Fatalf("AddPickerNodeReference failed: %v", err)
 	}
 	original := wireSlotsOf(t, f, dst.Node.ID)
-	if len(original) != 1 || original[0].ID == "" {
-		t.Fatalf("original picker wire slots = %#v", original)
+	if len(original) != 1 || original[0].ID == "" || added.SlotID != original[0].ID ||
+		len(added.Config.References) != 1 || added.Config.References[0].ID != added.SlotID {
+		t.Fatalf("original picker wire slots = %#v, result = %#v", original, added)
 	}
 
 	undone, err := f.undo.Undo(ctx, proj.ID)
@@ -165,6 +168,218 @@ func TestRedoAddPickerNodeReferenceRoundTripKeepsSlotIdentity(t *testing.T) {
 	restoredAgain := wireSlotsOf(t, f, dst.Node.ID)
 	if len(restoredAgain) != 1 || restoredAgain[0].ID != original[0].ID {
 		t.Fatalf("second restored picker wire slots = %#v, want %#v", restoredAgain, original)
+	}
+}
+
+func TestAddPickerNodeReferenceAndCommitPromptEditTwoLayerUndoRedo(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	ctx := f.ctx
+	provider := createTimelineProvider(t, f, "双层撤销账号")
+	proj := f.createProject(t, "双层撤销重做")
+	undoEvents := 0
+	unsub := f.changes.Subscribe(func(change platform.Change) {
+		if change.Resource == platform.UndoResource && change.ID == proj.ID {
+			undoEvents++
+		}
+	})
+	t.Cleanup(unsub)
+
+	src, err := f.projects.CreateCanvasNodeWithText(ctx, proj.ID, "雨夜航拍脚本", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := f.projects.CreateCanvasNode(ctx, proj.ID, "video", 200, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := generation.PromptTokensFromText("基线 ")
+	initial, err := f.nodes.UpdateNodeConfig(ctx, dst.Node.ID, node.NodeConfigPatch{
+		ProviderID: strPtr(provider.ID),
+		ModelID:    strPtr("MiniMax-H3"),
+		InputMode:  strPtr("omni-reference"),
+		Prompt:     &baseline,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 制造非空重做栈，验证 AddPickerNodeReference 即时入栈并清空重做栈
+	if err := f.undo.UpdateNodePositions(ctx, proj.ID, []project.Position{
+		{ID: dst.Node.ID, X: 260, Y: 40, ZIndex: dst.ZIndex},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if undoneMove, err := f.undo.Undo(ctx, proj.ID); err != nil || !undoneMove.State.CanRedo {
+		t.Fatalf("expected non-empty redo stack before picker add: %#v, err=%v", undoneMove, err)
+	}
+
+	undoEventsBeforeAdd := undoEvents
+	added, err := f.undo.AddPickerNodeReference(ctx, src.Node.ID, dst.Node.ID)
+	if err != nil {
+		t.Fatalf("AddPickerNodeReference failed: %v", err)
+	}
+	if added.SlotID == "" || added.Config.Revision != initial.Revision+1 ||
+		len(added.Config.References) != 1 || added.Config.References[0].ID != added.SlotID ||
+		added.Config.References[0].SourceNodeID != src.Node.ID {
+		t.Fatalf("added result = %#v", added)
+	}
+	originalRole := added.Config.References[0].Role
+	if st, err := f.undo.State(ctx, proj.ID); err != nil || st.CanRedo || st.Depth != 1 || st.NextKind != undo.KindAddReference {
+		t.Fatalf("state after picker add = %#v, err=%v", st, err)
+	}
+	if undoEvents-undoEventsBeforeAdd != 1 {
+		t.Fatalf("undo events after picker add = %d, want 1", undoEvents-undoEventsBeforeAdd)
+	}
+
+	// 模拟防抖草稿自动保存（纯提示词补丁），再由 CommitPromptEdit 结算净变更入 edit_config
+	finalWithRef := []generation.PromptToken{
+		{Type: generation.PromptTokenTypeText, Text: "基线 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: added.SlotID, FallbackLabel: "脚本"},
+	}
+	revAfterAdd := added.Config.Revision
+	afterDraft, err := f.undo.UpdateNodeConfig(ctx, dst.Node.ID, node.NodeConfigPatch{
+		ExpectedRevision: &revAfterAdd,
+		Prompt:           &finalWithRef,
+	})
+	if err != nil {
+		t.Fatalf("draft auto-save failed: %v", err)
+	}
+	if st, err := f.undo.State(ctx, proj.ID); err != nil || st.Depth != 1 || st.NextKind != undo.KindAddReference {
+		t.Fatalf("draft auto-save must not push undo entry: %#v, err=%v", st, err)
+	}
+	undoEventsBeforeCommit := undoEvents
+	if _, err := f.undo.CommitPromptEdit(ctx, dst.Node.ID, afterDraft.Revision, baseline, finalWithRef); err != nil {
+		t.Fatalf("CommitPromptEdit failed: %v", err)
+	}
+	if st, err := f.undo.State(ctx, proj.ID); err != nil || st.Depth != 2 || st.NextKind != undo.KindEditConfig {
+		t.Fatalf("state after CommitPromptEdit = %#v, err=%v", st, err)
+	}
+	if undoEvents-undoEventsBeforeCommit != 1 {
+		t.Fatalf("undo events after CommitPromptEdit = %d, want 1", undoEvents-undoEventsBeforeCommit)
+	}
+
+	// 两步 Undo：先撤提示词保连线，再断连线
+	undoPrompt, err := f.undo.Undo(ctx, proj.ID)
+	if err != nil || !undoPrompt.Applied || undoPrompt.Kind != undo.KindEditConfig {
+		t.Fatalf("undo prompt = %#v, err=%v", undoPrompt, err)
+	}
+	afterUndoPrompt, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
+	if err != nil || !generation.PromptTokensEqual(afterUndoPrompt.Prompt, baseline) ||
+		len(afterUndoPrompt.References) != 1 || afterUndoPrompt.References[0].ID != added.SlotID {
+		t.Fatalf("config after undo prompt = %#v, err=%v", afterUndoPrompt, err)
+	}
+	undoWire, err := f.undo.Undo(ctx, proj.ID)
+	if err != nil || !undoWire.Applied || undoWire.Kind != undo.KindAddReference {
+		t.Fatalf("undo wire = %#v, err=%v", undoWire, err)
+	}
+	if slots := wireSlotsOf(t, f, dst.Node.ID); len(slots) != 0 {
+		t.Fatalf("slots after undo wire = %#v, want empty", slots)
+	}
+
+	// 两步 Redo：先按原 SlotID 恢复连线，再通过 ExpectedPromptSlotSources 恢复含有效胶囊的提示词
+	redoWire, err := f.undo.Redo(ctx, proj.ID)
+	if err != nil || !redoWire.Applied || redoWire.Kind != undo.KindAddReference {
+		t.Fatalf("redo wire = %#v, err=%v", redoWire, err)
+	}
+	restoredSlots := wireSlotsOf(t, f, dst.Node.ID)
+	if len(restoredSlots) != 1 || restoredSlots[0].ID != added.SlotID || restoredSlots[0].Role != originalRole {
+		t.Fatalf("restored slots after redo wire = %#v, want slot %q role %q", restoredSlots, added.SlotID, originalRole)
+	}
+	redoPrompt, err := f.undo.Redo(ctx, proj.ID)
+	if err != nil || !redoPrompt.Applied || redoPrompt.Kind != undo.KindEditConfig {
+		t.Fatalf("redo prompt = %#v, err=%v", redoPrompt, err)
+	}
+	afterRedoPrompt, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
+	if err != nil || !generation.PromptTokensEqual(afterRedoPrompt.Prompt, finalWithRef) ||
+		len(afterRedoPrompt.PromptSlotIssues) != 0 {
+		t.Fatalf("config after redo prompt = %#v, err=%v", afterRedoPrompt, err)
+	}
+
+	// ExpectedPromptSlotSources 守卫：若原 SlotID 被外部占用改绑，Redo edit_config 须跳过提示词恢复
+	if res, err := f.undo.Undo(ctx, proj.ID); err != nil || res.Kind != undo.KindEditConfig {
+		t.Fatalf("undo prompt before slot hijack = %#v, err=%v", res, err)
+	}
+	if res, err := f.undo.Undo(ctx, proj.ID); err != nil || res.Kind != undo.KindAddReference {
+		t.Fatalf("undo wire before slot hijack = %#v, err=%v", res, err)
+	}
+	hijackAsset := f.importPNG(t, proj.ID, "hijack.png", 2)
+	cfgBeforeHijack, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgBeforeHijack.References = []node.ReferenceSlot{{
+		ID: added.SlotID, Kind: "independent_asset", AssetID: hijackAsset.ID, Role: "reference",
+	}}
+	if _, err := f.nodes.SaveNodeConfig(ctx, dst.Node.ID, cfgBeforeHijack); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.undo.Redo(ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindAddReference {
+		t.Fatalf("redo wire with hijacked slot = %#v, err=%v", res, err)
+	}
+	skippedPrompt, err := f.undo.Redo(ctx, proj.ID)
+	if err != nil || skippedPrompt.Applied || skippedPrompt.Kind != undo.KindEditConfig ||
+		skippedPrompt.NoticeCode != undo.NoticePromptEditedSkipped {
+		t.Fatalf("redo prompt with hijacked slot = %#v, err=%v", skippedPrompt, err)
+	}
+	afterSkipped, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
+	if err != nil || !generation.PromptTokensEqual(afterSkipped.Prompt, baseline) {
+		t.Fatalf("prompt after skipped redo = %#v, want baseline", afterSkipped.Prompt)
+	}
+
+	// 局部全撤回至基线：草稿曾落盘中间值，但 CommitPromptEdit 落盘基线且零入栈，一步 Undo 直断连线
+	dstRevert, err := f.projects.CreateCanvasNode(ctx, proj.ID, "video", 420, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revertInit, err := f.nodes.UpdateNodeConfig(ctx, dstRevert.Node.ID, node.NodeConfigPatch{
+		ProviderID: strPtr(provider.ID),
+		ModelID:    strPtr("MiniMax-H3"),
+		InputMode:  strPtr("omni-reference"),
+		Prompt:     &baseline,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revertAdded, err := f.undo.AddPickerNodeReference(ctx, src.Node.ID, dstRevert.Node.ID)
+	if err != nil || revertAdded.Config.Revision != revertInit.Revision+1 {
+		t.Fatalf("revertAdded = %#v, err=%v", revertAdded, err)
+	}
+	revertDraft := []generation.PromptToken{
+		{Type: generation.PromptTokenTypeText, Text: "基线 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: revertAdded.SlotID, FallbackLabel: "脚本"},
+	}
+	revertRev := revertAdded.Config.Revision
+	afterRevertDraft, err := f.undo.UpdateNodeConfig(ctx, dstRevert.Node.ID, node.NodeConfigPatch{
+		ExpectedRevision: &revertRev,
+		Prompt:           &revertDraft,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stBeforeZeroCommit, err := f.undo.State(ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	undoEventsBeforeZeroCommit := undoEvents
+	afterZeroCommit, err := f.undo.CommitPromptEdit(ctx, dstRevert.Node.ID, afterRevertDraft.Revision, baseline, baseline)
+	if err != nil || !generation.PromptTokensEqual(afterZeroCommit.Prompt, baseline) {
+		t.Fatalf("zero-net CommitPromptEdit = %#v, err=%v", afterZeroCommit, err)
+	}
+	stAfterZeroCommit, err := f.undo.State(ctx, proj.ID)
+	if err != nil || stAfterZeroCommit.Depth != stBeforeZeroCommit.Depth ||
+		stAfterZeroCommit.NextKind != undo.KindAddReference ||
+		undoEvents != undoEventsBeforeZeroCommit {
+		t.Fatalf("zero-net CommitPromptEdit mutated undo stack: before=%#v after=%#v events=%d->%d",
+			stBeforeZeroCommit, stAfterZeroCommit, undoEventsBeforeZeroCommit, undoEvents)
+	}
+	oneStepUndo, err := f.undo.Undo(ctx, proj.ID)
+	if err != nil || !oneStepUndo.Applied || oneStepUndo.Kind != undo.KindAddReference ||
+		oneStepUndo.TargetNodeID != dstRevert.Node.ID {
+		t.Fatalf("one-step undo after zero-net commit = %#v, err=%v", oneStepUndo, err)
+	}
+	if slots := wireSlotsOf(t, f, dstRevert.Node.ID); len(slots) != 0 {
+		t.Fatalf("slots after one-step undo = %#v, want empty", slots)
 	}
 }
 

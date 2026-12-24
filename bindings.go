@@ -436,11 +436,11 @@ func (api nodesAPI) AddNodeReference(ctx context.Context, sourceID, targetID str
 	return wireError(api.service.AddNodeReference(ctx, sourceID, targetID))
 }
 
-func (api nodesAPI) AddPickerNodeReference(ctx context.Context, sourceID, targetID string) error {
+func (api nodesAPI) AddPickerNodeReference(ctx context.Context, sourceID, targetID string) (node.AddPickerNodeReferenceResult, error) {
 	if api.undo != nil {
-		return wireError(api.undo.AddPickerNodeReference(ctx, sourceID, targetID))
+		return wireValue(api.undo.AddPickerNodeReference(ctx, sourceID, targetID))
 	}
-	return wireError(api.service.AddPickerNodeReference(ctx, sourceID, targetID))
+	return wireValue(api.service.AddPickerNodeReference(ctx, sourceID, targetID))
 }
 
 func (api nodesAPI) AddNodeReferences(ctx context.Context, sourceIDs []string, targetID string) error {

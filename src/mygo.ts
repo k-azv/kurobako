@@ -4,6 +4,11 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AddPickerNodeReferenceResult {
+  config: NodeConfig;
+  slot_id: string;
+}
+
 export interface AppError {
   code: string;
   params?: Record<string, string>;
@@ -1214,7 +1219,7 @@ export const Nodes = {
   addNodeReferences(sourceIDs: string[], targetID: string): Promise<void> {
     return call("Nodes.AddNodeReferences", sourceIDs, targetID);
   },
-  addPickerNodeReference(sourceID: string, targetID: string): Promise<void> {
+  addPickerNodeReference(sourceID: string, targetID: string): Promise<AddPickerNodeReferenceResult> {
     return call("Nodes.AddPickerNodeReference", sourceID, targetID);
   },
   applySavedPrompt(nodeID: string, expectedRevision: number, expectedWireSignature: string, savedPromptID: string): Promise<NodeConfig> {

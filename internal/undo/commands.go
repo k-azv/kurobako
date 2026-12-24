@@ -924,22 +924,26 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 	return runErr
 }
 
-func (service *Service) AddPickerNodeReference(ctx context.Context, sourceID, targetID string) error {
+func (service *Service) AddPickerNodeReference(ctx context.Context, sourceID, targetID string) (node.AddPickerNodeReferenceResult, error) {
 	var (
+		result node.AddPickerNodeReferenceResult
 		added  bool
 		runErr error
 	)
 	if err := service.runNodeUndoable(ctx, targetID, func(projectID string, stack *projectStack, epoch uint64) bool {
-		_, added, runErr = service.nodes.AddPickerNodeReferenceCaptured(ctx, sourceID, targetID)
+		_, result, added, runErr = service.nodes.AddPickerNodeReferenceCaptured(ctx, sourceID, targetID)
 		if runErr != nil || !added {
 			return false
 		}
 		_, pushed := service.pushOnStack(projectID, stack, epoch, addReferenceCommand{sourceID: sourceID, targetID: targetID})
 		return pushed
 	}); err != nil {
-		return err
+		return node.AddPickerNodeReferenceResult{}, err
 	}
-	return runErr
+	if runErr != nil {
+		return node.AddPickerNodeReferenceResult{}, runErr
+	}
+	return result, nil
 }
 
 func (service *Service) AddNodeReferences(ctx context.Context, sourceIDs []string, targetID string) error {

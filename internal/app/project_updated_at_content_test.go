@@ -294,7 +294,7 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 	saveConfig(t, s, pickerTarget.Node.ID, provider.ID, "MiniMax-H3", "video", "first-last-frame", "picker", nil)
 	must(s.Nodes.SetNodeContent(ctx, pickerSource.Node.ID, imageAssetA.ID))(t)
 	assertUpdatedAtAdvances(t, "AddPickerNodeReference", s, projectID, func() {
-		mustOK(t, s.Nodes.AddPickerNodeReference(ctx, pickerSource.Node.ID, pickerTarget.Node.ID))
+		must(s.Nodes.AddPickerNodeReference(ctx, pickerSource.Node.ID, pickerTarget.Node.ID))(t)
 	})
 
 	versionNode := createNode("image")
