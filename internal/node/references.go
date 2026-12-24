@@ -153,6 +153,9 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 		}
 		source, err := service.GetNode(ctx, sourceID)
 		if err != nil {
+			if appErr, ok := platform.AsAppError(err); ok && appErr.Code == "node_not_found" {
+				return platform.NewAppError("source_node_not_found", nil)
+			}
 			return err
 		}
 		if source.ProjectID != target.ProjectID {

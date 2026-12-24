@@ -216,6 +216,23 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 		}
 	})
 
+	t.Run("missing_source_returns_source_node_not_found", func(t *testing.T) {
+		target := f.createNode(t, "video")
+		updates := countNodeUpdates(target.ID)
+		_, err := f.nodes.AddPickerNodeReference(ctx, "missing-source-node", target.ID)
+		assertAppCode(t, err, "source_node_not_found")
+		if got := updates(); got != 0 {
+			t.Fatalf("updates after missing source link = %d, want 0", got)
+		}
+		updatedTarget, err := f.nodes.GetNode(ctx, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(updatedTarget.NodeReferences) != 0 {
+			t.Fatalf("node_references after missing source link = %#v, want empty", updatedTarget.NodeReferences)
+		}
+	})
+
 	t.Run("readonly_task_lock_rejected", func(t *testing.T) {
 		target := f.createNode(t, "video")
 		src := createFilledImage("locked-src.png")
