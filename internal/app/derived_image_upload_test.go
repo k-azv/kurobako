@@ -10,6 +10,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -632,6 +633,17 @@ func TestDerivedImageNodeConcurrentUploads(t *testing.T) {
 	srcNode := must(services.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, srcAsset.ID, 0, 0))(t)
 
 	const workers = 4
+	endpoint := uploadEndpoint(t, services, "/upload/derived-image-node", origin, map[string]string{
+		"project_id":      proj.ID,
+		"source_node_id":  srcNode.Node.ID,
+		"source_asset_id": srcAsset.ID,
+		"operation":       node.DerivationOpImageCrop,
+		"x":               "260",
+		"y":               "0",
+		"name":            "concurrent.png",
+		"params":          `{"x":0,"y":0,"width":5,"height":5,"source_width":10,"source_height":10,"aspect_ratio":"1:1"}`,
+	})
+	pngBody := testkit.PNG(5, 5)
 	var (
 		wg      sync.WaitGroup
 		mu      sync.Mutex
@@ -642,18 +654,26 @@ func TestDerivedImageNodeConcurrentUploads(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			status, body := uploadDerived(t, services, origin, "image/png", map[string]string{
-				"project_id":      proj.ID,
-				"source_node_id":  srcNode.Node.ID,
-				"source_asset_id": srcAsset.ID,
-				"operation":       node.DerivationOpImageCrop,
-				"x":               "260",
-				"y":               "0",
-				"name":            "concurrent.png",
-				"params":          `{"x":0,"y":0,"width":5,"height":5,"source_width":10,"source_height":10,"aspect_ratio":"1:1"}`,
-			}, testkit.PNG(5, 5))
-			if status != http.StatusOK {
-				t.Errorf("worker %d status = %d, body = %s", idx, status, body)
+			request, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(pngBody))
+			if err != nil {
+				t.Errorf("worker %d new request: %v", idx, err)
+				return
+			}
+			request.Header.Set("Origin", origin)
+			request.Header.Set("Content-Type", "image/png")
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Errorf("worker %d do request: %v", idx, err)
+				return
+			}
+			body, readErr := io.ReadAll(response.Body)
+			response.Body.Close()
+			if readErr != nil {
+				t.Errorf("worker %d read body: %v", idx, readErr)
+				return
+			}
+			if response.StatusCode != http.StatusOK {
+				t.Errorf("worker %d status = %d, body = %s", idx, response.StatusCode, body)
 				return
 			}
 			var res project.CreateDerivedImageNodeResult
