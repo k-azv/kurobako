@@ -273,6 +273,7 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   remote_server_error: "errRemoteServiceUnavailable",
   remote_cancelled: "errRemoteCanceled",
   undo_command_id_required: "errUndoCommandIdRequired",
+  clipboard_empty_or_expired: "errClipboardEmptyOrExpired",
 };
 
 function intParam(params: ErrorParams, key: string): number {

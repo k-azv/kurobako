@@ -2916,6 +2916,22 @@ func (msgs Messages) ErrUndoCommandIdRequired() string {
 	return Catalog.Format(msgs.locale, "errUndoCommandIdRequired", nil)
 }
 
+// ErrClipboardEmptyOrExpired says "Copied canvas selection is empty or has expired"
+// in the language the app shows.
+//
+// Error when pasting canvas nodes without a matching in-memory clipboard
+// snapshot for the current project.
+func ErrClipboardEmptyOrExpired() string { return In(i18n.Locale()).ErrClipboardEmptyOrExpired() }
+
+// ErrClipboardEmptyOrExpired says "Copied canvas selection is empty or has expired"
+// in the language of msgs.
+//
+// Error when pasting canvas nodes without a matching in-memory clipboard
+// snapshot for the current project.
+func (msgs Messages) ErrClipboardEmptyOrExpired() string {
+	return Catalog.Format(msgs.locale, "errClipboardEmptyOrExpired", nil)
+}
+
 // UndoKindMoveNodes says "Move nodes"
 // in the language the app shows.
 //
@@ -3116,6 +3132,20 @@ func UndoKindChangeNodeType() string { return In(i18n.Locale()).UndoKindChangeNo
 // Undo action label for changing a node's type.
 func (msgs Messages) UndoKindChangeNodeType() string {
 	return Catalog.Format(msgs.locale, "undoKindChangeNodeType", nil)
+}
+
+// UndoKindPasteNodes says "Paste nodes"
+// in the language the app shows.
+//
+// Undo action label for pasting or duplicating canvas nodes.
+func UndoKindPasteNodes() string { return In(i18n.Locale()).UndoKindPasteNodes() }
+
+// UndoKindPasteNodes says "Paste nodes"
+// in the language of msgs.
+//
+// Undo action label for pasting or duplicating canvas nodes.
+func (msgs Messages) UndoKindPasteNodes() string {
+	return Catalog.Format(msgs.locale, "undoKindPasteNodes", nil)
 }
 
 // UndoNoticeAlreadyUndoneOrExpired says "This action has already been undone or has expired"
@@ -11178,6 +11208,22 @@ func CanvasNodeDeleted() string { return In(i18n.Locale()).CanvasNodeDeleted() }
 // Error message when attempting to save a missing node to the library.
 func (msgs Messages) CanvasNodeDeleted() string {
 	return Catalog.Format(msgs.locale, "canvasNodeDeleted", nil)
+}
+
+// CanvasNodeCopySuffix says "Copy"
+// in the language the app shows.
+//
+// Localized suffix appended to copied canvas node names before automatic
+// duplicate numbering.
+func CanvasNodeCopySuffix() string { return In(i18n.Locale()).CanvasNodeCopySuffix() }
+
+// CanvasNodeCopySuffix says "Copy"
+// in the language of msgs.
+//
+// Localized suffix appended to copied canvas node names before automatic
+// duplicate numbering.
+func (msgs Messages) CanvasNodeCopySuffix() string {
+	return Catalog.Format(msgs.locale, "canvasNodeCopySuffix", nil)
 }
 
 // CanvasFallbackScriptTextName says "Script text"

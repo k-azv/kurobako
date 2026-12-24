@@ -1174,6 +1174,12 @@ export interface Messages {
    */
   errUndoCommandIdRequired(): string;
   /**
+   * Error when pasting canvas nodes without a matching in-memory clipboard snapshot for the current project.
+   *
+   * `Copied canvas selection is empty or has expired`
+   */
+  errClipboardEmptyOrExpired(): string;
+  /**
    * Undo action label for moving nodes on the canvas.
    *
    * `Move nodes`
@@ -1257,6 +1263,12 @@ export interface Messages {
    * `Change node type`
    */
   undoKindChangeNodeType(): string;
+  /**
+   * Undo action label for pasting or duplicating canvas nodes.
+   *
+   * `Paste nodes`
+   */
+  undoKindPasteNodes(): string;
   /**
    * Notice shown when a targeted undo command is no longer in the undo stack.
    *
@@ -4305,6 +4317,12 @@ export interface Messages {
    * `Node has been deleted`
    */
   canvasNodeDeleted(): string;
+  /**
+   * Localized suffix appended to copied canvas node names before automatic duplicate numbering.
+   *
+   * `Copy`
+   */
+  canvasNodeCopySuffix(): string;
   /**
    * Fallback name when saving an unnamed empty text node to the library.
    *
@@ -8314,6 +8332,7 @@ const catalog = createCatalog<Messages>({
     "errRemoteRequestFailed": ["action"],
     "errRemoteBusinessError": [],
     "errUndoCommandIdRequired": [],
+    "errClipboardEmptyOrExpired": [],
     "undoKindMoveNodes": [],
     "undoKindResizeNode": [],
     "undoKindCreateNode": [],
@@ -8328,6 +8347,7 @@ const catalog = createCatalog<Messages>({
     "undoKindSelectVersionWithConfig": [],
     "undoKindRenameNode": [],
     "undoKindChangeNodeType": [],
+    "undoKindPasteNodes": [],
     "undoNoticeAlreadyUndoneOrExpired": [],
     "undoNoticeSupersededByNewerEdit": [],
     "undoNoticeCreateSkippedHasOutputs": [],
@@ -8836,6 +8856,7 @@ const catalog = createCatalog<Messages>({
     "canvasPromptAlreadyUpToDate": ["name"],
     "canvasAddPromptNodeReloadFailed": ["reason"],
     "canvasNodeDeleted": [],
+    "canvasNodeCopySuffix": [],
     "canvasFallbackScriptTextName": [],
     "canvasFallbackMediaAssetName": ["kind"],
     "canvasNoGenerationInfoToSave": [],
@@ -9668,6 +9689,7 @@ const catalog = createCatalog<Messages>({
       "errRemoteRequestFailed": "{action, select, ping {Connectivity test failed. Check the server address and config} discover_models {Model discovery failed. Check the server address and config} fetch_voices {Failed to fetch voice list. Check the server address and config} other {Remote request failed. Check the server address and config}}",
       "errRemoteBusinessError": "Remote service returned an unexpected error. Please try again later",
       "errUndoCommandIdRequired": "Undo command ID is required",
+      "errClipboardEmptyOrExpired": "Copied canvas selection is empty or has expired",
       "undoKindMoveNodes": "Move nodes",
       "undoKindResizeNode": "Resize node",
       "undoKindCreateNode": "Create node",
@@ -9682,6 +9704,7 @@ const catalog = createCatalog<Messages>({
       "undoKindSelectVersionWithConfig": "Switch version and apply config",
       "undoKindRenameNode": "Rename node",
       "undoKindChangeNodeType": "Change node type",
+      "undoKindPasteNodes": "Paste nodes",
       "undoNoticeAlreadyUndoneOrExpired": "This action has already been undone or has expired",
       "undoNoticeSupersededByNewerEdit": "Newer edits exist; cannot undo this change",
       "undoNoticeCreateSkippedHasOutputs": "Node already has generated outputs; skipped undoing creation",
@@ -10190,6 +10213,7 @@ const catalog = createCatalog<Messages>({
       "canvasPromptAlreadyUpToDate": "Prompt \"{name}\" config is already up to date",
       "canvasAddPromptNodeReloadFailed": "Prompt node added to canvas, but canvas refresh failed: {reason}",
       "canvasNodeDeleted": "Node has been deleted",
+      "canvasNodeCopySuffix": "Copy",
       "canvasFallbackScriptTextName": "Script text",
       "canvasFallbackMediaAssetName": "{kind} asset",
       "canvasNoGenerationInfoToSave": "This node has no generation info to save",
@@ -11021,6 +11045,7 @@ const catalog = createCatalog<Messages>({
       "errRemoteRequestFailed": "{action, select, ping {连通性测试失败，请检查服务地址与配置} discover_models {模型发现失败，请检查服务地址与配置} fetch_voices {音色列表请求失败，请检查服务地址与配置} other {远端请求失败，请检查服务地址与配置}}",
       "errRemoteBusinessError": "远端服务返回异常，请稍后重试",
       "errUndoCommandIdRequired": "缺少撤销命令标识",
+      "errClipboardEmptyOrExpired": "已复制的画布选区为空或已失效",
       "undoKindMoveNodes": "移动节点",
       "undoKindResizeNode": "调整大小",
       "undoKindCreateNode": "创建节点",
@@ -11035,6 +11060,7 @@ const catalog = createCatalog<Messages>({
       "undoKindSelectVersionWithConfig": "切换版本并应用配置",
       "undoKindRenameNode": "重命名节点",
       "undoKindChangeNodeType": "切换节点类型",
+      "undoKindPasteNodes": "粘贴节点",
       "undoNoticeAlreadyUndoneOrExpired": "该操作已撤销或已失效",
       "undoNoticeSupersededByNewerEdit": "已有更新操作，无法撤销本次应用",
       "undoNoticeCreateSkippedHasOutputs": "节点已有生成成果，已跳过撤销创建",
@@ -11543,6 +11569,7 @@ const catalog = createCatalog<Messages>({
       "canvasPromptAlreadyUpToDate": "提示词「{name}」配置已是最新",
       "canvasAddPromptNodeReloadFailed": "提示词节点已添加到画布，但画布刷新失败：{reason}",
       "canvasNodeDeleted": "节点已删除",
+      "canvasNodeCopySuffix": "副本",
       "canvasFallbackScriptTextName": "剧本文本",
       "canvasFallbackMediaAssetName": "{kind}素材",
       "canvasNoGenerationInfoToSave": "该节点没有可保存的生成信息",

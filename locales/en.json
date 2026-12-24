@@ -852,6 +852,10 @@
   "@errUndoCommandIdRequired": {
     "description": "Validation error when calling UndoCommand without a command ID."
   },
+  "errClipboardEmptyOrExpired": "Copied canvas selection is empty or has expired",
+  "@errClipboardEmptyOrExpired": {
+    "description": "Error when pasting canvas nodes without a matching in-memory clipboard snapshot for the current project."
+  },
   "undoKindMoveNodes": "Move nodes",
   "@undoKindMoveNodes": {
     "description": "Undo action label for moving nodes on the canvas."
@@ -907,6 +911,10 @@
   "undoKindChangeNodeType": "Change node type",
   "@undoKindChangeNodeType": {
     "description": "Undo action label for changing a node's type."
+  },
+  "undoKindPasteNodes": "Paste nodes",
+  "@undoKindPasteNodes": {
+    "description": "Undo action label for pasting or duplicating canvas nodes."
   },
   "undoNoticeAlreadyUndoneOrExpired": "This action has already been undone or has expired",
   "@undoNoticeAlreadyUndoneOrExpired": {
@@ -3661,6 +3669,10 @@
   "canvasNodeDeleted": "Node has been deleted",
   "@canvasNodeDeleted": {
     "description": "Error message when attempting to save a missing node to the library."
+  },
+  "canvasNodeCopySuffix": "Copy",
+  "@canvasNodeCopySuffix": {
+    "description": "Localized suffix appended to copied canvas node names before automatic duplicate numbering."
   },
   "canvasFallbackScriptTextName": "Script text",
   "@canvasFallbackScriptTextName": {
