@@ -650,7 +650,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     media_root: Path,
     temp_path: Path,
     move_target_id: str,
-) -> None:
+) -> str:
     """验收真实 FFmpeg 实时进度、源节点不锁定、退出确认保护、取消零残留，以及撤销后异步落地不清空重做栈"""
     stress_path = temp_path / "stress-audio-720p.mp4"
     _make_transcode_stress_mp4(stress_path, duration_s=45)
@@ -858,6 +858,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
         expected_audio_label="已保留",
         expected_size_text="1280×720",
     )
+    return stress_video_id
 
 
 def _run_narrow_locale_trim_flow(

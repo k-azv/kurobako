@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import {
+  AudioLines,
   Crop,
   Download,
   Info,
@@ -26,6 +27,7 @@ export interface MediaViewerStageMenuProps {
   onEditImage?: (mode: DerivedImageEditMode) => void;
   onTrimVideo?: () => void;
   onFadeAudio?: () => void;
+  onMuxAudio?: () => void;
   extractFrame?: {
     readonly currentTimeMs: number;
     readonly disabled: boolean;
@@ -44,6 +46,7 @@ export function MediaViewerStageMenu({
   onEditImage,
   onTrimVideo,
   onFadeAudio,
+  onMuxAudio,
   extractFrame,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
@@ -102,6 +105,15 @@ export function MediaViewerStageMenu({
           onClick={() => runAction(onFadeAudio)}
         >
           {messages.canvasMenuAudioFade()}
+        </MenuItem>
+      ) : null}
+      {onMuxAudio ? (
+        <MenuItem
+          testID="viewer-stage-mux-audio"
+          icon={<AudioLines size={15} />}
+          onClick={() => runAction(onMuxAudio)}
+        >
+          {messages.canvasMenuMuxAudio()}
         </MenuItem>
       ) : null}
       {onEditImage ? (

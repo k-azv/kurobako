@@ -411,3 +411,89 @@ func TestQuitSessionEndClosesMediaJobsAndCleansTemp(t *testing.T) {
 		t.Fatalf("temp entries leaked after session end: %v", entries)
 	}
 }
+
+func writeDesktopAudioWAV(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "desktop-audio.wav")
+	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
+		"-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg audio: %v %s", err, out)
+	}
+	return path
+}
+
+func TestVideoMuxAudioBindingsAndQuitProtection(t *testing.T) {
+	t.Parallel()
+	if runDesktopChild(t, "TestVideoMuxAudioBindingsAndQuitProtection") {
+		return
+	}
+	ctx := context.Background()
+	gate := t.TempDir()
+	startedFile := filepath.Join(gate, "started")
+	releaseFile := filepath.Join(gate, "release")
+	s := openDesktopServices(t, withFastDesktopEngine, func(opts *app.Options) {
+		opts.MediaJobs.FFmpegPath = writeDesktopFakeFFmpeg(t, startedFile, releaseFile, 0)
+		opts.MediaJobs.TermGrace = 100 * time.Millisecond
+	})
+	shell := &desktop{}
+	shell.configure(s, nil)
+	t.Cleanup(func() { _ = shell.shutdown(context.Background()) })
+
+	assetAPI := assetsAPI{service: s.Assets}
+	mediaAPI := mediaJobsAPI{services: s}
+	proj := must(s.Projects.CreateProject(ctx, "合音绑定与退出"))(t)
+	nodeID, vid := importDesktopVideoNode(t, s, proj.ID)
+	audio := must(assetAPI.ImportAudioFile(ctx, proj.ID, writeDesktopAudioWAV(t)))(t)
+
+	// 无声源视频 ProbeVideoAudio 返回 has_audio=false，且 mix 提交返回结构化 video_mux_source_no_audio 或参数校验错误
+	probe := must(mediaAPI.ProbeVideoAudio(ctx, proj.ID, vid.ID))(t)
+	if probe.HasAudio {
+		t.Fatalf("ProbeVideoAudio = %+v, want HasAudio=false", probe)
+	}
+	_, err := mediaAPI.SubmitVideoMuxAudio(ctx, app.SubmitVideoMuxAudioRequest{
+		ProjectID: proj.ID, SourceNodeID: nodeID, SourceAssetID: vid.ID,
+		AudioAssetID: audio.ID, Mode: mediajob.VideoMuxModeReplace,
+		AudioVolumePct: 0, DurationPolicy: mediajob.VideoMuxDurationMatchVideo,
+	})
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != mediajob.CodeVideoMuxSilentOutput ||
+		!strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("silent SubmitVideoMuxAudio err = %v, want %s", err, mediajob.CodeVideoMuxSilentOutput)
+	}
+
+	muxJob := must(mediaAPI.SubmitVideoMuxAudio(ctx, app.SubmitVideoMuxAudioRequest{
+		ProjectID: proj.ID, SourceNodeID: nodeID, SourceAssetID: vid.ID,
+		AudioAssetID: audio.ID, Mode: mediajob.VideoMuxModeReplace,
+		AudioVolumePct: 100, DurationPolicy: mediajob.VideoMuxDurationMatchVideo,
+	}))(t)
+	if muxJob.Operation != mediajob.OperationVideoMuxAudio {
+		t.Fatalf("mux job = %#v", muxJob)
+	}
+	testkit.Eventually(t, 5*time.Second, "mux fake ffmpeg started", func() bool {
+		_, err := os.Stat(startedFile)
+		return err == nil
+	})
+
+	// 活跃 video_mux_audio 任务须纳入桌面退出保护计数，确认退出后中断恢复为 local_transcode_interrupted
+	confirmedCount := -1
+	shell.confirmQuit = func(active int) (bool, error) {
+		confirmedCount = active
+		return false, nil
+	}
+	if quitting, err := shell.attemptQuit(ctx, false); quitting || err != nil || confirmedCount != 1 {
+		t.Fatalf("canceled quit = (%v, %v), count=%d", quitting, err, confirmedCount)
+	}
+	shell.confirmQuit = func(active int) (bool, error) {
+		confirmedCount = active
+		return true, nil
+	}
+	if quitting, err := shell.attemptQuit(ctx, false); !quitting || err != nil || confirmedCount != 1 {
+		t.Fatalf("confirmed quit = (%v, %v), count=%d", quitting, err, confirmedCount)
+	}
+	jobs := mediaAPI.ListProjectJobs(ctx, proj.ID)
+	if len(jobs) != 1 || jobs[0].ID != muxJob.ID ||
+		jobs[0].Status != mediajob.StatusFailed || jobs[0].ErrorCode != mediajob.CodeLocalTranscodeInterrupted {
+		t.Fatalf("mux job after quit = %#v", jobs)
+	}
+}

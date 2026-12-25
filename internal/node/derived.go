@@ -28,6 +28,7 @@ const (
 	DerivationOpVideoExtractFrame = "video_extract_frame"
 	DerivationOpVideoTrim         = "video_trim"
 	DerivationOpAudioFade         = "audio_fade"
+	DerivationOpVideoMuxAudio     = "video_mux_audio"
 )
 
 var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
@@ -926,6 +927,8 @@ func resolveDerivedMediaNodeName(operation, baseName string) string {
 		return locales.NodeVideoTrimName(baseName)
 	case DerivationOpAudioFade:
 		return locales.NodeAudioFadeName(baseName)
+	case DerivationOpVideoMuxAudio:
+		return locales.NodeVideoMuxAudioName(baseName)
 	default:
 		return ""
 	}

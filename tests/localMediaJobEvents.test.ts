@@ -5,6 +5,8 @@ import {
   type LocalMediaJobEventHub,
   type LocalMediaJobEventSource,
 } from "@/api/events";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
+import { formatLocalMediaCompletedNotice, localMediaOperationLabel } from "@/lib/localMediaJobs";
 import type { JobSummary } from "@/mygo";
 
 function makeSummary(id: string, overrides: Partial<JobSummary> = {}): JobSummary {
@@ -99,6 +101,19 @@ describe("localMediaJobEvent event bridge", () => {
     } finally {
       if (previous === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previous;
+    }
+  });
+
+  test("resolves localized video_mux_audio operation label and completion notice", () => {
+    try {
+      setLocaleForTest("en");
+      expect(localMediaOperationLabel("video_mux_audio")).toBe("Mux Audio");
+      expect(formatLocalMediaCompletedNotice("video_mux_audio", "Shot 1")).toContain("Mux Audio");
+      setLocaleForTest("zh-Hans");
+      expect(localMediaOperationLabel("video_mux_audio")).toBe("合入音轨");
+      expect(formatLocalMediaCompletedNotice("video_mux_audio", "Shot 1")).toContain("合入音轨");
+    } finally {
+      resetLocaleForTest();
     }
   });
 });

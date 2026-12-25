@@ -15,6 +15,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import {
   ArrowLeft,
   ArrowRight,
+  AudioLines,
   Check,
   CircleAlert,
   Crop,
@@ -47,6 +48,7 @@ import {
   type ViewerVideoFrameExtractOutcome,
   type ViewerVideoFrameExtractRequest,
 } from "@/components/shared/videoFrameExtract";
+import { canMuxVideoSource, type VideoMuxTarget } from "@/components/shared/videoMux";
 import { canTrimVideoSource, type VideoTrimTarget } from "@/components/shared/videoTrim";
 import { ViewerBranchFeedback, ViewerStatusBanner } from "@/components/shared/ViewerStatusBanner";
 import {
@@ -107,6 +109,7 @@ interface MediaViewerProps {
   onEditImage?: (target: DerivedImageEditTarget) => void;
   onTrimVideo?: (target: VideoTrimTarget) => void;
   onFadeAudio?: (target: AudioFadeTarget) => void;
+  onMuxAudio?: (target: VideoMuxTarget) => void;
   pendingVideoFrameReload?: PendingVideoFrameReload | null;
   onExtractVideoFrame?: (
     request: ViewerVideoFrameExtractRequest,
@@ -138,6 +141,7 @@ function MediaViewerContent({
   onEditImage,
   onTrimVideo,
   onFadeAudio,
+  onMuxAudio,
   pendingVideoFrameReload = null,
   onExtractVideoFrame,
   onRetryVideoFrameReload,
@@ -255,6 +259,15 @@ function MediaViewerContent({
       assetID: versionState.effectiveValue.assetID,
       mediaURL: media.media_url,
     });
+  const canMuxAudio =
+    viewMode === "single" &&
+    Boolean(onMuxAudio) &&
+    canMuxVideoSource({
+      kind: value.kind,
+      nodeID: value.nodeID,
+      assetID: versionState.effectiveValue.assetID,
+      mediaURL: media.media_url,
+    });
   useEffect(() => {
     if ((!canExtractFrame || extractState.disabled) && extractMenuOpen) {
       setExtractMenuOpen(false);
@@ -365,6 +378,16 @@ function MediaViewerContent({
       return;
     }
     onFadeAudio({
+      sourceNodeID: value.nodeID,
+      sourceAssetID: versionState.effectiveValue.assetID,
+      media,
+    });
+  };
+  const muxCurrentVideo = () => {
+    if (!canMuxAudio || !value.nodeID || !versionState.effectiveValue.assetID || !onMuxAudio) {
+      return;
+    }
+    onMuxAudio({
       sourceNodeID: value.nodeID,
       sourceAssetID: versionState.effectiveValue.assetID,
       media,
@@ -667,6 +690,26 @@ function MediaViewerContent({
                   </button>
                 </TooltipHint>
               ) : null}
+              {canMuxAudio ? (
+                <TooltipHint
+                  label={messages.canvasMenuMuxAudio()}
+                  delay={300}
+                  side="bottom"
+                  sideOffset={6}
+                >
+                  <button
+                    className="viewer-stage-orb"
+                    data-media-focus="outer"
+                    type="button"
+                    aria-label={messages.canvasMenuMuxAudio()}
+                    data-testid="viewer-mux-audio-button"
+                    onContextMenu={stopControlContextMenu}
+                    onClick={muxCurrentVideo}
+                  >
+                    <AudioLines size={14} aria-hidden="true" />
+                  </button>
+                </TooltipHint>
+              ) : null}
               <TooltipHint
                 label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
                 delay={300}
@@ -823,6 +866,7 @@ function MediaViewerContent({
             onEditImage={canEditImage ? editCurrentImage : undefined}
             onTrimVideo={canTrimVideo ? trimCurrentVideo : undefined}
             onFadeAudio={canFadeAudio ? fadeCurrentAudio : undefined}
+            onMuxAudio={canMuxAudio ? muxCurrentVideo : undefined}
             extractFrame={
               canExtractFrame
                 ? {

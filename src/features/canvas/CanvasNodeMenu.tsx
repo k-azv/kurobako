@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import type { CanvasNode } from "@/api/client";
 import {
+  AudioLines,
   Camera,
   Copy,
   Crop,
@@ -30,6 +31,7 @@ import {
   canExtractVideoFrameSource,
   type VideoExtractFrameMode,
 } from "@/components/shared/videoFrameExtract";
+import { canMuxVideoSource } from "@/components/shared/videoMux";
 import { canTrimVideoSource } from "@/components/shared/videoTrim";
 import { canEditDerivedImageSource } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
@@ -50,6 +52,7 @@ export type RenderNodeMenuItemsOptions = {
   extractFrame: CanvasNodeExtractFrameActions;
   onTrimVideo?: (nodeID: string) => void;
   onFadeAudio?: (nodeID: string) => void;
+  onMuxAudio?: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -136,6 +139,7 @@ export function renderNodeMenuItems({
   extractFrame,
   onTrimVideo,
   onFadeAudio,
+  onMuxAudio,
   onCrop,
   onAnnotate,
   onInpaint,
@@ -202,6 +206,14 @@ export function renderNodeMenuItems({
         assetID: node.current_asset_id,
         mediaURL: node.media.media_url,
       });
+    const canMuxAudio =
+      Boolean(onMuxAudio) &&
+      canMuxVideoSource({
+        kind: node.type,
+        nodeID: node.id,
+        assetID: node.current_asset_id,
+        mediaURL: node.media.media_url,
+      });
     const hasMetadata = Boolean(node.media.has_metadata);
     const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
     return (
@@ -232,6 +244,15 @@ export function renderNodeMenuItems({
             onClick={() => runAction(true, () => onTrimVideo(node.id))}
           >
             {messages.canvasMenuTrimVideo()}
+          </MenuItem>
+        ) : null}
+        {canMuxAudio && onMuxAudio ? (
+          <MenuItem
+            testID="node-context-mux-audio"
+            icon={<AudioLines size={15} />}
+            onClick={() => runAction(true, () => onMuxAudio(node.id))}
+          >
+            {messages.canvasMenuMuxAudio()}
           </MenuItem>
         ) : null}
         {canEditImage ? (

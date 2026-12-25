@@ -142,6 +142,10 @@ func (files *desktopFiles) ChooseImage(ctx context.Context) (string, error) {
 	return files.chooseMedia(ctx, "image")
 }
 
+func (files *desktopFiles) ChooseAudio(ctx context.Context) (string, error) {
+	return files.chooseMedia(ctx, "audio")
+}
+
 func (files *desktopFiles) ChooseMedia(ctx context.Context) (string, error) {
 	return files.chooseMedia(ctx, "")
 }
@@ -343,10 +347,32 @@ func (files *desktopFiles) OpenExportDirectory(ctx context.Context, dirPath stri
 }
 
 func mediaDialogSpec(msgs locales.Messages, kind string) (string, []mygo.FileFilter) {
-	if kind == "image" {
+	switch kind {
+	case "image":
 		return msgs.ShellFileDialogChooseImage(), imageDialogFilters(msgs)
+	case "audio":
+		return msgs.ShellFileDialogChooseAudio(), audioDialogFilters(msgs)
+	default:
+		return msgs.ShellFileDialogChooseMedia(), mediaDialogFilters(msgs)
 	}
-	return msgs.ShellFileDialogChooseMedia(), mediaDialogFilters(msgs)
+}
+
+func audioFileFilter(msgs locales.Messages) mygo.FileFilter {
+	return mygo.FileFilter{
+		Name:       msgs.ShellFileFilterAudio(),
+		Extensions: []string{"wav", "mp3", "ogg", "flac"},
+		MIMETypes:  []string{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac"},
+	}
+}
+
+func audioDialogFilters(msgs locales.Messages) []mygo.FileFilter {
+	return []mygo.FileFilter{
+		audioFileFilter(msgs),
+		{
+			Name:       msgs.ShellFileFilterAllFiles(),
+			Extensions: []string{"*"},
+		},
+	}
 }
 
 func imageDialogFilters(msgs locales.Messages) []mygo.FileFilter {
@@ -384,11 +410,7 @@ func mediaDialogFilters(msgs locales.Messages) []mygo.FileFilter {
 			Extensions: []string{"mp4", "webm"},
 			MIMETypes:  []string{"video/mp4", "video/webm"},
 		},
-		{
-			Name:       msgs.ShellFileFilterAudio(),
-			Extensions: []string{"wav", "mp3", "ogg", "flac"},
-			MIMETypes:  []string{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac"},
-		},
+		audioFileFilter(msgs),
 		{
 			Name:       msgs.ShellFileFilterAllFiles(),
 			Extensions: []string{"*"},

@@ -249,7 +249,7 @@ func probeAudioFadeSource(ctx context.Context, ffprobePath, path string) (probed
 	result := probedAudioSource{
 		audioIndex:          -1,
 		formatName:          strings.TrimSpace(parsed.Format.FormatName),
-		containerDurationMS: parseProbeDurationMS(parsed.Format.Duration),
+		containerDurationMS: parseAudioProbeDurationMS(parsed.Format.Duration),
 	}
 	for _, stream := range parsed.Streams {
 		if stream.Disposition.AttachedPic == 1 {
@@ -258,14 +258,14 @@ func probeAudioFadeSource(ctx context.Context, ffprobePath, path string) (probed
 		if stream.CodecType == "audio" {
 			result.audioIndex = stream.Index
 			result.codecName = strings.TrimSpace(stream.CodecName)
-			result.streamDurationMS = parseProbeDurationMS(stream.Duration)
+			result.streamDurationMS = parseAudioProbeDurationMS(stream.Duration)
 			break
 		}
 	}
 	return result, nil
 }
 
-func parseProbeDurationMS(raw string) int64 {
+func parseAudioProbeDurationMS(raw string) int64 {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "N/A" {
 		return 0

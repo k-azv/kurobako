@@ -58,6 +58,12 @@ export interface Messages {
    */
   shellFileDialogChooseImage(): string;
   /**
+   * Title of the native open-file dialog when selecting a local audio file.
+   *
+   * `Choose Audio`
+   */
+  shellFileDialogChooseAudio(): string;
+  /**
    * Title of the native open-file dialog when selecting an image, video, or audio file.
    *
    * `Choose Media`
@@ -4228,11 +4234,11 @@ export interface Messages {
    */
   tasksLocalOpVideoTrim(): string;
   /**
-   * Localized operation label shown on local media job cards and completion notices for audio fade processing.
+   * Localized operation label shown on local media job cards and completion notices for muxing an audio track into a video.
    *
-   * `Audio Fade`
+   * `Mux Audio`
    */
-  tasksLocalOpAudioFade(): string;
+  tasksLocalOpVideoMuxAudio(): string;
   /**
    * Fallback localized operation label for an unregistered local media processing operation.
    *
@@ -9634,11 +9640,11 @@ export interface Messages {
    */
   nodeVideoTrimName(sourceName: string): string;
   /**
-   * Default automatic node name for an audio node created by applying fade-in or fade-out to a source audio node.
+   * Default automatic node name for a video node created by muxing an audio track onto a source video node.
    *
-   * `{sourceName} · Fade`
+   * `{sourceName} · Audio Mix`
    */
-  nodeAudioFadeName(sourceName: string): string;
+  nodeVideoMuxAudioName(sourceName: string): string;
   /**
    * Error when a video frame extraction request uses a mode other than first, current, or last.
    *
@@ -9694,35 +9700,35 @@ export interface Messages {
    */
   errVideoTrimFullRangeUnchanged(): string;
   /**
-   * Error when audio fade parameters are invalid or negative.
+   * Error when audio mux request parameters or input track selections are invalid.
    *
-   * `Invalid fade parameters. Check the fade-in and fade-out durations`
+   * `Invalid audio mux settings. Check the selected tracks and options`
    */
-  errAudioFadeInvalidParams(): string;
+  errVideoMuxInvalidParams(): string;
   /**
-   * Error when source audio duration is below 100ms.
+   * Error when the requested audio start offset exceeds the valid bounds of the source video.
    *
-   * `This audio is too short to fade (must be at least 0.1s)`
+   * `Audio start offset is out of range for this video`
    */
-  errAudioFadeSourceTooShort(): string;
+  errVideoMuxInvalidOffset(): string;
   /**
-   * Error when an enabled fade-in or fade-out duration is shorter than 100ms.
+   * Error when trimming to the shorter track would produce a video shorter than 0.1 seconds.
    *
-   * `Non-zero fade duration must be at least 0.1 seconds`
+   * `Output duration must be at least 0.1 seconds`
    */
-  errAudioFadeTooShort(): string;
+  errVideoMuxOutputTooShort(): string;
   /**
-   * Error when fade-in and fade-out durations overlap or exceed total duration.
+   * Error when mix mode is requested for a source video that contains no audio stream.
    *
-   * `Fade-in and fade-out durations cannot exceed the audio duration`
+   * `Source video has no audio track to mix with`
    */
-  errAudioFadeOverlap(): string;
+  errVideoMuxSourceNoAudio(): string;
   /**
-   * Error when both fade-in and fade-out durations are zero.
+   * Error when all active audio tracks are muted to 0% volume.
    *
-   * `Set a fade-in or fade-out duration before processing`
+   * `Keep at least one audio track above 0% volume`
    */
-  errAudioFadeUnchanged(): string;
+  errVideoMuxSilentOutput(): string;
   /**
    * Error when a local FFmpeg media processing job fails.
    *
@@ -10101,12 +10107,6 @@ export interface Messages {
    * `Source video`
    */
   viewerDerivationSourceVideoFallback(): string;
-  /**
-   * Fallback name for an unnamed or removed source audio in the derivation source info panel.
-   *
-   * `Source audio`
-   */
-  viewerDerivationSourceAudioFallback(): string;
   /**
    * Role label for the direct source input of a local media derivation.
    *
@@ -10792,6 +10792,408 @@ export interface Messages {
    */
   viewerDerivationAudioNone(): string;
   /**
+   * Human-readable operation label for videos created by muxing a new audio track.
+   *
+   * `Mux Audio`
+   */
+  viewerDerivationOpVideoMuxAudio(): string;
+  /**
+   * Section heading and table caption for video audio mux parameters in the media viewer source info panel.
+   *
+   * `Audio Mix Parameters`
+   */
+  viewerDerivationSectionVideoMuxAudioParams(): string;
+  /**
+   * Row label for whether the new audio track replaces or mixes with original video audio.
+   *
+   * `Mix Mode`
+   */
+  viewerDerivationParamMuxMode(): string;
+  /**
+   * Value shown when the original video audio was replaced by the new audio track.
+   *
+   * `Replace original audio`
+   */
+  viewerDerivationMuxModeReplace(): string;
+  /**
+   * Value shown when the new audio track was mixed with the original video audio.
+   *
+   * `Mix with original audio`
+   */
+  viewerDerivationMuxModeMix(): string;
+  /**
+   * Row label for the original video audio volume percentage in mix mode.
+   *
+   * `Original Volume`
+   */
+  viewerDerivationParamOriginalVolume(): string;
+  /**
+   * Row label for the muxed new audio track volume percentage.
+   *
+   * `New Audio Volume`
+   */
+  viewerDerivationParamNewAudioVolume(): string;
+  /**
+   * Row label for the timeline offset where the muxed audio track starts.
+   *
+   * `Start Offset`
+   */
+  viewerDerivationParamAudioOffset(): string;
+  /**
+   * Row label for how duration mismatches between video and audio are handled.
+   *
+   * `Duration Policy`
+   */
+  viewerDerivationParamDurationPolicy(): string;
+  /**
+   * Value shown when muxed audio is truncated or padded with silence to match the video duration.
+   *
+   * `Match video duration`
+   */
+  viewerDerivationDurationMatchVideo(): string;
+  /**
+   * Value shown when a shorter audio track loops until the end of the video.
+   *
+   * `Loop audio to fill video`
+   */
+  viewerDerivationDurationLoopAudio(): string;
+  /**
+   * Value shown when the output video is trimmed to end with the shorter track.
+   *
+   * `Trim to shorter`
+   */
+  viewerDerivationDurationShortest(): string;
+  /**
+   * Row label for the resulting duration of the muxed output video.
+   *
+   * `Output Duration`
+   */
+  viewerDerivationParamOutputDuration(): string;
+  /**
+   * Role label for the muxed audio input slot in derivation source info and tier-2 delete warnings.
+   *
+   * `Audio Track`
+   */
+  viewerDerivationRoleMuxAudio(): string;
+  /**
+   * Fallback name for an unnamed or removed source audio in the derivation source info panel.
+   *
+   * `Source audio`
+   */
+  viewerDerivationSourceAudioFallback(): string;
+  /**
+   * Context menu item label for muxing a new audio track into a video node.
+   *
+   * `Mux Audio`
+   */
+  canvasMenuMuxAudio(): string;
+  /**
+   * Notice shown after a video audio mux job is queued in the background.
+   *
+   * `Queued audio mux for "{name}"`
+   */
+  canvasVideoMuxQueued(name: string): string;
+  /**
+   * Fallback error message when submitting a video audio mux job fails.
+   *
+   * `Failed to queue audio mux`
+   */
+  videoMuxSubmitFailed(): string;
+  /**
+   * Title of the video audio mux modal.
+   *
+   * `Mux Audio`
+   */
+  videoMuxTitle(): string;
+  /**
+   * Primary confirm button label to queue a video audio mux job.
+   *
+   * `Start Mux`
+   */
+  videoMuxConfirm(): string;
+  /**
+   * Accessible label for the preview video element in the audio mux modal.
+   *
+   * `Video mux preview`
+   */
+  videoMuxVideoAriaLabel(): string;
+  /**
+   * Error shown when the source video preview fails to load in the mux modal.
+   *
+   * `Failed to load video preview`
+   */
+  videoMuxVideoLoadFailed(): string;
+  /**
+   * Error shown when the selected audio track preview fails to load in the mux modal.
+   *
+   * `Failed to load audio preview`
+   */
+  videoMuxAudioLoadFailed(): string;
+  /**
+   * Button label to play the synchronized dual-track preview.
+   *
+   * `Play preview`
+   */
+  videoMuxPlay(): string;
+  /**
+   * Button label to pause the synchronized dual-track preview.
+   *
+   * `Pause preview`
+   */
+  videoMuxPause(): string;
+  /**
+   * Accessible label for the dual-track alignment timeline in the audio mux modal.
+   *
+   * `Dual-track alignment timeline`
+   */
+  videoMuxTimelineAriaLabel(): string;
+  /**
+   * Label for the source video track row in the mux alignment timeline.
+   *
+   * `Video`
+   */
+  videoMuxTrackVideoLabel(): string;
+  /**
+   * Label for the selected new audio track row in the mux alignment timeline.
+   *
+   * `New Audio`
+   */
+  videoMuxTrackAudioLabel(): string;
+  /**
+   * Compact badge showing how many times the selected audio repeats across the video duration.
+   *
+   * `Loop ×{count}`
+   */
+  videoMuxTrackLoopBadge(count: number): string;
+  /**
+   * Compact label indicating the video end is trimmed under the shortest duration policy.
+   *
+   * `Trimmed`
+   */
+  videoMuxTrackTrimmedLabel(): string;
+  /**
+   * Section label for the selected audio track control in the mux modal.
+   *
+   * `Audio Track`
+   */
+  videoMuxAudioSectionLabel(): string;
+  /**
+   * Placeholder text shown before the user picks an audio track to mux.
+   *
+   * `No audio track selected`
+   */
+  videoMuxAudioUnselected(): string;
+  /**
+   * Button label to open the in-place audio picker when no track is selected.
+   *
+   * `Choose Audio`
+   */
+  videoMuxChooseAudio(): string;
+  /**
+   * Button label to open the in-place audio picker to replace the selected track.
+   *
+   * `Change Audio`
+   */
+  videoMuxChangeAudio(): string;
+  /**
+   * Lightweight status text shown while probing whether the source video has an audio track.
+   *
+   * `Checking original audio...`
+   */
+  videoMuxProbePending(): string;
+  /**
+   * Factual hint shown when the source video has no audio stream so mix mode is locked out.
+   *
+   * `Source video has no audio track; locked to replace mode`
+   */
+  videoMuxSourceNoAudioHint(): string;
+  /**
+   * Non-blocking warning shown when probing source video audio fails.
+   *
+   * `Could not detect original audio track`
+   */
+  videoMuxProbeFailedHint(): string;
+  /**
+   * Section label for original and new audio volume sliders.
+   *
+   * `Volume Balance`
+   */
+  videoMuxVolumeLabel(): string;
+  /**
+   * Quick-align button that sets audio start offset to 00:00.000.
+   *
+   * `Align Start`
+   */
+  videoMuxAlignStart(): string;
+  /**
+   * Quick-align button that centers a shorter audio track within the video duration.
+   *
+   * `Align Center`
+   */
+  videoMuxAlignCenter(): string;
+  /**
+   * Quick-align button that aligns the end of a shorter audio track with the end of the video.
+   *
+   * `Align End`
+   */
+  videoMuxAlignEnd(): string;
+  /**
+   * Accessible label for the quick audio alignment button group.
+   *
+   * `Quick audio alignment`
+   */
+  videoMuxAlignAriaLabel(): string;
+  /**
+   * Notice shown when the source video is shorter than the minimum 0.1s mux duration.
+   *
+   * `This video is too short to mux audio (must be at least 0.1s)`
+   */
+  videoMuxSourceTooShort(): string;
+  /**
+   * Inline validation hint when no audio track is selected.
+   *
+   * `Select an audio track to continue`
+   */
+  videoMuxSelectAudioRequired(): string;
+  /**
+   * Inline validation error when the selected audio duration is missing or non-positive.
+   *
+   * `Selected audio has invalid duration`
+   */
+  videoMuxAudioInvalidDuration(): string;
+  /**
+   * Header title for the in-place audio picker view inside the mux modal.
+   *
+   * `Choose Audio Track`
+   */
+  videoMuxPickerTitle(): string;
+  /**
+   * Accessible label for the four audio source tabs in the mux picker view.
+   *
+   * `Audio source categories`
+   */
+  videoMuxPickerSourcesAriaLabel(): string;
+  /**
+   * Tab label for importing a local audio file in the mux picker view.
+   *
+   * `Local File`
+   */
+  videoMuxPickerLocalTab(): string;
+  /**
+   * Accessible label for the search input in the mux audio picker view.
+   *
+   * `Search audio tracks`
+   */
+  videoMuxPickerSearchAriaLabel(): string;
+  /**
+   * Empty state text for the canvas audio nodes tab in the mux picker view.
+   *
+   * `No ready audio nodes on this canvas`
+   */
+  videoMuxPickerEmptyCanvas(): string;
+  /**
+   * Empty state text for the project audio assets tab in the mux picker view.
+   *
+   * `No ready audio assets in this project`
+   */
+  videoMuxPickerEmptyProject(): string;
+  /**
+   * Empty state text for the library audio items tab in the mux picker view.
+   *
+   * `No audio items in this library scope`
+   */
+  videoMuxPickerEmptyLibrary(): string;
+  /**
+   * Accessible label for playing a single audio candidate inside the picker list.
+   *
+   * `Preview {name}`
+   */
+  videoMuxPickerAuditionPlay(name: string): string;
+  /**
+   * Accessible label for stopping an auditioning audio candidate inside the picker list.
+   *
+   * `Stop previewing {name}`
+   */
+  videoMuxPickerAuditionPause(name: string): string;
+  /**
+   * Informational text describing supported audio formats and project asset archival in the local file tab.
+   *
+   * `Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets`
+   */
+  videoMuxPickerLocalHint(): string;
+  /**
+   * Button label to open the native audio file chooser dialog.
+   *
+   * `Choose Audio File`
+   */
+  videoMuxPickerChooseLocal(): string;
+  /**
+   * Button label shown while importing a chosen local audio file.
+   *
+   * `Importing audio...`
+   */
+  videoMuxPickerImporting(): string;
+  /**
+   * Fallback error message when importing a local audio file fails.
+   *
+   * `Failed to import audio file`
+   */
+  videoMuxPickerImportFailed(): string;
+  /**
+   * Fallback error message when loading audio candidates fails.
+   *
+   * `Failed to load audio list`
+   */
+  videoMuxPickerLoadFailed(): string;
+  /**
+   * Fallback label when an audio candidate has no recorded duration.
+   *
+   * `Unknown duration`
+   */
+  videoMuxPickerAudioDurationUnknown(): string;
+  /**
+   * Localized operation label shown on local media job cards and completion notices for audio fade processing.
+   *
+   * `Audio Fade`
+   */
+  tasksLocalOpAudioFade(): string;
+  /**
+   * Default automatic node name for an audio node created by applying fade-in or fade-out to a source audio node.
+   *
+   * `{sourceName} · Fade`
+   */
+  nodeAudioFadeName(sourceName: string): string;
+  /**
+   * Error when audio fade parameters are invalid or negative.
+   *
+   * `Invalid fade parameters. Check the fade-in and fade-out durations`
+   */
+  errAudioFadeInvalidParams(): string;
+  /**
+   * Error when source audio duration is below 100ms.
+   *
+   * `This audio is too short to fade (must be at least 0.1s)`
+   */
+  errAudioFadeSourceTooShort(): string;
+  /**
+   * Error when an enabled fade-in or fade-out duration is shorter than 100ms.
+   *
+   * `Non-zero fade duration must be at least 0.1 seconds`
+   */
+  errAudioFadeTooShort(): string;
+  /**
+   * Error when fade-in and fade-out durations overlap or exceed total duration.
+   *
+   * `Fade-in and fade-out durations cannot exceed the audio duration`
+   */
+  errAudioFadeOverlap(): string;
+  /**
+   * Error when both fade-in and fade-out durations are zero.
+   *
+   * `Set a fade-in or fade-out duration before processing`
+   */
+  errAudioFadeUnchanged(): string;
+  /**
    * Menu item and viewer action label for opening the audio fade workbench modal.
    *
    * `Audio Fade`
@@ -10959,6 +11361,12 @@ export interface Messages {
    * `None`
    */
   viewerDerivationFadeNone(): string;
+  /**
+   * Fallback display name when a muxed audio input asset has no recorded name.
+   *
+   * `Audio asset`
+   */
+  viewerDerivationAudioAssetFallback(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -10978,6 +11386,7 @@ const catalog = createCatalog<Messages>({
     "shellQuitConfirmCancel": [],
     "shellQuitConfirmQuit": [],
     "shellFileDialogChooseImage": [],
+    "shellFileDialogChooseAudio": [],
     "shellFileDialogChooseMedia": [],
     "shellFileDialogSaveMedia": [],
     "shellFileDialogChooseExportDirectory": [],
@@ -11673,7 +12082,7 @@ const catalog = createCatalog<Messages>({
     "tasksFailureGuidanceAriaLabel": [],
     "tasksFailureTechnicalDetails": [],
     "tasksLocalOpVideoTrim": [],
-    "tasksLocalOpAudioFade": [],
+    "tasksLocalOpVideoMuxAudio": [],
     "tasksLocalOpFallback": [],
     "tasksLocalStatusProcessing": [],
     "tasksLocalStatusProcessingProgress": ["percent"],
@@ -12574,7 +12983,7 @@ const catalog = createCatalog<Messages>({
     "nodeLastFrameName": ["name"],
     "nodeFrameName": ["name"],
     "nodeVideoTrimName": ["sourceName"],
-    "nodeAudioFadeName": ["sourceName"],
+    "nodeVideoMuxAudioName": ["sourceName"],
     "errInvalidVideoFrameMode": [],
     "errInvalidVideoFrameTimestamp": [],
     "errVideoFrameExtractTimeout": [],
@@ -12584,11 +12993,11 @@ const catalog = createCatalog<Messages>({
     "errVideoTrimInvalidRange": [],
     "errVideoTrimTooShort": [],
     "errVideoTrimFullRangeUnchanged": [],
-    "errAudioFadeInvalidParams": [],
-    "errAudioFadeSourceTooShort": [],
-    "errAudioFadeTooShort": [],
-    "errAudioFadeOverlap": [],
-    "errAudioFadeUnchanged": [],
+    "errVideoMuxInvalidParams": [],
+    "errVideoMuxInvalidOffset": [],
+    "errVideoMuxOutputTooShort": [],
+    "errVideoMuxSourceNoAudio": [],
+    "errVideoMuxSilentOutput": [],
     "errLocalTranscodeFailed": [],
     "errLocalTranscodeInterrupted": [],
     "errLocalJobNotFound": [],
@@ -12652,7 +13061,6 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationNoSources": [],
     "viewerDerivationSourceFallback": [],
     "viewerDerivationSourceVideoFallback": [],
-    "viewerDerivationSourceAudioFallback": [],
     "viewerDerivationRoleSource": [],
     "viewerDerivationRoleSourceVideo": [],
     "viewerDerivationRoleSourceAudio": [],
@@ -12767,6 +13175,73 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationParamAudioTrack": [],
     "viewerDerivationAudioKept": [],
     "viewerDerivationAudioNone": [],
+    "viewerDerivationOpVideoMuxAudio": [],
+    "viewerDerivationSectionVideoMuxAudioParams": [],
+    "viewerDerivationParamMuxMode": [],
+    "viewerDerivationMuxModeReplace": [],
+    "viewerDerivationMuxModeMix": [],
+    "viewerDerivationParamOriginalVolume": [],
+    "viewerDerivationParamNewAudioVolume": [],
+    "viewerDerivationParamAudioOffset": [],
+    "viewerDerivationParamDurationPolicy": [],
+    "viewerDerivationDurationMatchVideo": [],
+    "viewerDerivationDurationLoopAudio": [],
+    "viewerDerivationDurationShortest": [],
+    "viewerDerivationParamOutputDuration": [],
+    "viewerDerivationRoleMuxAudio": [],
+    "viewerDerivationSourceAudioFallback": [],
+    "canvasMenuMuxAudio": [],
+    "canvasVideoMuxQueued": ["name"],
+    "videoMuxSubmitFailed": [],
+    "videoMuxTitle": [],
+    "videoMuxConfirm": [],
+    "videoMuxVideoAriaLabel": [],
+    "videoMuxVideoLoadFailed": [],
+    "videoMuxAudioLoadFailed": [],
+    "videoMuxPlay": [],
+    "videoMuxPause": [],
+    "videoMuxTimelineAriaLabel": [],
+    "videoMuxTrackVideoLabel": [],
+    "videoMuxTrackAudioLabel": [],
+    "videoMuxTrackLoopBadge": ["count"],
+    "videoMuxTrackTrimmedLabel": [],
+    "videoMuxAudioSectionLabel": [],
+    "videoMuxAudioUnselected": [],
+    "videoMuxChooseAudio": [],
+    "videoMuxChangeAudio": [],
+    "videoMuxProbePending": [],
+    "videoMuxSourceNoAudioHint": [],
+    "videoMuxProbeFailedHint": [],
+    "videoMuxVolumeLabel": [],
+    "videoMuxAlignStart": [],
+    "videoMuxAlignCenter": [],
+    "videoMuxAlignEnd": [],
+    "videoMuxAlignAriaLabel": [],
+    "videoMuxSourceTooShort": [],
+    "videoMuxSelectAudioRequired": [],
+    "videoMuxAudioInvalidDuration": [],
+    "videoMuxPickerTitle": [],
+    "videoMuxPickerSourcesAriaLabel": [],
+    "videoMuxPickerLocalTab": [],
+    "videoMuxPickerSearchAriaLabel": [],
+    "videoMuxPickerEmptyCanvas": [],
+    "videoMuxPickerEmptyProject": [],
+    "videoMuxPickerEmptyLibrary": [],
+    "videoMuxPickerAuditionPlay": ["name"],
+    "videoMuxPickerAuditionPause": ["name"],
+    "videoMuxPickerLocalHint": [],
+    "videoMuxPickerChooseLocal": [],
+    "videoMuxPickerImporting": [],
+    "videoMuxPickerImportFailed": [],
+    "videoMuxPickerLoadFailed": [],
+    "videoMuxPickerAudioDurationUnknown": [],
+    "tasksLocalOpAudioFade": [],
+    "nodeAudioFadeName": ["sourceName"],
+    "errAudioFadeInvalidParams": [],
+    "errAudioFadeSourceTooShort": [],
+    "errAudioFadeTooShort": [],
+    "errAudioFadeOverlap": [],
+    "errAudioFadeUnchanged": [],
     "canvasMenuAudioFade": [],
     "canvasAudioFadeQueued": ["name"],
     "audioFadeSubmitFailed": [],
@@ -12795,6 +13270,7 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationParamAudioDuration": [],
     "viewerDerivationParamOutputFormat": [],
     "viewerDerivationFadeNone": [],
+    "viewerDerivationAudioAssetFallback": [],
   },
   messages: {
     "en": {
@@ -12807,6 +13283,7 @@ const catalog = createCatalog<Messages>({
       "shellQuitConfirmCancel": "Cancel",
       "shellQuitConfirmQuit": "Quit",
       "shellFileDialogChooseImage": "Choose Image",
+      "shellFileDialogChooseAudio": "Choose Audio",
       "shellFileDialogChooseMedia": "Choose Media",
       "shellFileDialogSaveMedia": "Save Media",
       "shellFileDialogChooseExportDirectory": "Choose Export Folder",
@@ -13502,7 +13979,7 @@ const catalog = createCatalog<Messages>({
       "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
       "tasksFailureTechnicalDetails": "Technical details",
       "tasksLocalOpVideoTrim": "Trim Video",
-      "tasksLocalOpAudioFade": "Audio Fade",
+      "tasksLocalOpVideoMuxAudio": "Mux Audio",
       "tasksLocalOpFallback": "Media processing",
       "tasksLocalStatusProcessing": "Processing",
       "tasksLocalStatusProcessingProgress": "Processing · {percent}%",
@@ -14403,7 +14880,7 @@ const catalog = createCatalog<Messages>({
       "nodeLastFrameName": "{name} Last Frame",
       "nodeFrameName": "{name} Frame",
       "nodeVideoTrimName": "{sourceName} · Clip",
-      "nodeAudioFadeName": "{sourceName} · Fade",
+      "nodeVideoMuxAudioName": "{sourceName} · Audio Mix",
       "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
       "errInvalidVideoFrameTimestamp": "Invalid video frame timestamp",
       "errVideoFrameExtractTimeout": "Video frame extraction timed out",
@@ -14413,11 +14890,11 @@ const catalog = createCatalog<Messages>({
       "errVideoTrimInvalidRange": "Invalid trim range. Check the start and end times",
       "errVideoTrimTooShort": "Clip duration must be at least 0.1 seconds",
       "errVideoTrimFullRangeUnchanged": "Trim range matches the full video. Adjust the start or end time",
-      "errAudioFadeInvalidParams": "Invalid fade parameters. Check the fade-in and fade-out durations",
-      "errAudioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
-      "errAudioFadeTooShort": "Non-zero fade duration must be at least 0.1 seconds",
-      "errAudioFadeOverlap": "Fade-in and fade-out durations cannot exceed the audio duration",
-      "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before processing",
+      "errVideoMuxInvalidParams": "Invalid audio mux settings. Check the selected tracks and options",
+      "errVideoMuxInvalidOffset": "Audio start offset is out of range for this video",
+      "errVideoMuxOutputTooShort": "Output duration must be at least 0.1 seconds",
+      "errVideoMuxSourceNoAudio": "Source video has no audio track to mix with",
+      "errVideoMuxSilentOutput": "Keep at least one audio track above 0% volume",
       "errLocalTranscodeFailed": "Local media processing failed",
       "errLocalTranscodeInterrupted": "Local media processing was interrupted",
       "errLocalJobNotFound": "Local media job not found",
@@ -14481,7 +14958,6 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationNoSources": "No source assets recorded",
       "viewerDerivationSourceFallback": "Source image",
       "viewerDerivationSourceVideoFallback": "Source video",
-      "viewerDerivationSourceAudioFallback": "Source audio",
       "viewerDerivationRoleSource": "Source",
       "viewerDerivationRoleSourceVideo": "Source video",
       "viewerDerivationRoleSourceAudio": "Source audio",
@@ -14596,6 +15072,73 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamAudioTrack": "Audio Track",
       "viewerDerivationAudioKept": "Kept",
       "viewerDerivationAudioNone": "No audio",
+      "viewerDerivationOpVideoMuxAudio": "Mux Audio",
+      "viewerDerivationSectionVideoMuxAudioParams": "Audio Mix Parameters",
+      "viewerDerivationParamMuxMode": "Mix Mode",
+      "viewerDerivationMuxModeReplace": "Replace original audio",
+      "viewerDerivationMuxModeMix": "Mix with original audio",
+      "viewerDerivationParamOriginalVolume": "Original Volume",
+      "viewerDerivationParamNewAudioVolume": "New Audio Volume",
+      "viewerDerivationParamAudioOffset": "Start Offset",
+      "viewerDerivationParamDurationPolicy": "Duration Policy",
+      "viewerDerivationDurationMatchVideo": "Match video duration",
+      "viewerDerivationDurationLoopAudio": "Loop audio to fill video",
+      "viewerDerivationDurationShortest": "Trim to shorter",
+      "viewerDerivationParamOutputDuration": "Output Duration",
+      "viewerDerivationRoleMuxAudio": "Audio Track",
+      "viewerDerivationSourceAudioFallback": "Source audio",
+      "canvasMenuMuxAudio": "Mux Audio",
+      "canvasVideoMuxQueued": "Queued audio mux for \"{name}\"",
+      "videoMuxSubmitFailed": "Failed to queue audio mux",
+      "videoMuxTitle": "Mux Audio",
+      "videoMuxConfirm": "Start Mux",
+      "videoMuxVideoAriaLabel": "Video mux preview",
+      "videoMuxVideoLoadFailed": "Failed to load video preview",
+      "videoMuxAudioLoadFailed": "Failed to load audio preview",
+      "videoMuxPlay": "Play preview",
+      "videoMuxPause": "Pause preview",
+      "videoMuxTimelineAriaLabel": "Dual-track alignment timeline",
+      "videoMuxTrackVideoLabel": "Video",
+      "videoMuxTrackAudioLabel": "New Audio",
+      "videoMuxTrackLoopBadge": "Loop ×{count}",
+      "videoMuxTrackTrimmedLabel": "Trimmed",
+      "videoMuxAudioSectionLabel": "Audio Track",
+      "videoMuxAudioUnselected": "No audio track selected",
+      "videoMuxChooseAudio": "Choose Audio",
+      "videoMuxChangeAudio": "Change Audio",
+      "videoMuxProbePending": "Checking original audio...",
+      "videoMuxSourceNoAudioHint": "Source video has no audio track; locked to replace mode",
+      "videoMuxProbeFailedHint": "Could not detect original audio track",
+      "videoMuxVolumeLabel": "Volume Balance",
+      "videoMuxAlignStart": "Align Start",
+      "videoMuxAlignCenter": "Align Center",
+      "videoMuxAlignEnd": "Align End",
+      "videoMuxAlignAriaLabel": "Quick audio alignment",
+      "videoMuxSourceTooShort": "This video is too short to mux audio (must be at least 0.1s)",
+      "videoMuxSelectAudioRequired": "Select an audio track to continue",
+      "videoMuxAudioInvalidDuration": "Selected audio has invalid duration",
+      "videoMuxPickerTitle": "Choose Audio Track",
+      "videoMuxPickerSourcesAriaLabel": "Audio source categories",
+      "videoMuxPickerLocalTab": "Local File",
+      "videoMuxPickerSearchAriaLabel": "Search audio tracks",
+      "videoMuxPickerEmptyCanvas": "No ready audio nodes on this canvas",
+      "videoMuxPickerEmptyProject": "No ready audio assets in this project",
+      "videoMuxPickerEmptyLibrary": "No audio items in this library scope",
+      "videoMuxPickerAuditionPlay": "Preview {name}",
+      "videoMuxPickerAuditionPause": "Stop previewing {name}",
+      "videoMuxPickerLocalHint": "Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets",
+      "videoMuxPickerChooseLocal": "Choose Audio File",
+      "videoMuxPickerImporting": "Importing audio...",
+      "videoMuxPickerImportFailed": "Failed to import audio file",
+      "videoMuxPickerLoadFailed": "Failed to load audio list",
+      "videoMuxPickerAudioDurationUnknown": "Unknown duration",
+      "tasksLocalOpAudioFade": "Audio Fade",
+      "nodeAudioFadeName": "{sourceName} · Fade",
+      "errAudioFadeInvalidParams": "Invalid fade parameters. Check the fade-in and fade-out durations",
+      "errAudioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
+      "errAudioFadeTooShort": "Non-zero fade duration must be at least 0.1 seconds",
+      "errAudioFadeOverlap": "Fade-in and fade-out durations cannot exceed the audio duration",
+      "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before processing",
       "canvasMenuAudioFade": "Audio Fade",
       "canvasAudioFadeQueued": "Queued audio fade for \"{name}\"",
       "audioFadeSubmitFailed": "Failed to queue audio fade",
@@ -14624,6 +15167,7 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamAudioDuration": "Audio Duration",
       "viewerDerivationParamOutputFormat": "Output Format",
       "viewerDerivationFadeNone": "None",
+      "viewerDerivationAudioAssetFallback": "Audio asset",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -14635,6 +15179,7 @@ const catalog = createCatalog<Messages>({
       "shellQuitConfirmCancel": "取消",
       "shellQuitConfirmQuit": "确认退出",
       "shellFileDialogChooseImage": "选择图片",
+      "shellFileDialogChooseAudio": "选择音频",
       "shellFileDialogChooseMedia": "选择媒体",
       "shellFileDialogSaveMedia": "另存媒体",
       "shellFileDialogChooseExportDirectory": "选择导出文件夹",
@@ -15330,7 +15875,7 @@ const catalog = createCatalog<Messages>({
       "tasksFailureGuidanceAriaLabel": "生成失败恢复建议",
       "tasksFailureTechnicalDetails": "查看技术详情",
       "tasksLocalOpVideoTrim": "截取视频片段",
-      "tasksLocalOpAudioFade": "音频淡入淡出",
+      "tasksLocalOpVideoMuxAudio": "合入音轨",
       "tasksLocalOpFallback": "媒体处理",
       "tasksLocalStatusProcessing": "处理中",
       "tasksLocalStatusProcessingProgress": "处理中 · {percent}%",
@@ -16231,7 +16776,7 @@ const catalog = createCatalog<Messages>({
       "nodeLastFrameName": "{name} 尾帧",
       "nodeFrameName": "{name} 抽帧",
       "nodeVideoTrimName": "{sourceName} · 片段",
-      "nodeAudioFadeName": "{sourceName} · 淡入淡出",
+      "nodeVideoMuxAudioName": "{sourceName} · 合音",
       "errInvalidVideoFrameMode": "不支持的视频抽帧方式",
       "errInvalidVideoFrameTimestamp": "视频抽帧时间点无效",
       "errVideoFrameExtractTimeout": "视频抽帧超时",
@@ -16241,11 +16786,11 @@ const catalog = createCatalog<Messages>({
       "errVideoTrimInvalidRange": "截取区间无效，请检查起止时间",
       "errVideoTrimTooShort": "截取片段时长至少需要 0.1 秒",
       "errVideoTrimFullRangeUnchanged": "截取区间与原视频完整时长相同，请调整起止时间",
-      "errAudioFadeInvalidParams": "淡入淡出参数无效，请检查淡入与淡出时长",
-      "errAudioFadeSourceTooShort": "该音频过短（时长不足 0.1 秒），无法应用淡入淡出",
-      "errAudioFadeTooShort": "启用的淡入或淡出时长不能小于 0.1 秒",
-      "errAudioFadeOverlap": "淡入与淡出时长之和不能超过音频总时长",
-      "errAudioFadeUnchanged": "请至少设置淡入或淡出时长后再开始处理",
+      "errVideoMuxInvalidParams": "合音参数无效，请检查音轨与选项配置",
+      "errVideoMuxInvalidOffset": "音轨起始偏移超出当前视频可用范围",
+      "errVideoMuxOutputTooShort": "合音后的输出时长至少需要 0.1 秒",
+      "errVideoMuxSourceNoAudio": "原视频没有音轨，无法与原声混合",
+      "errVideoMuxSilentOutput": "请至少保留一条音轨的音量高于 0%",
       "errLocalTranscodeFailed": "本地媒体处理失败",
       "errLocalTranscodeInterrupted": "本地媒体处理已中断",
       "errLocalJobNotFound": "本地媒体处理任务不存在",
@@ -16309,7 +16854,6 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationNoSources": "未记录来源素材",
       "viewerDerivationSourceFallback": "原图素材",
       "viewerDerivationSourceVideoFallback": "原视频素材",
-      "viewerDerivationSourceAudioFallback": "原音频素材",
       "viewerDerivationRoleSource": "原图",
       "viewerDerivationRoleSourceVideo": "原视频",
       "viewerDerivationRoleSourceAudio": "原音频",
@@ -16424,6 +16968,73 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamAudioTrack": "音轨状态",
       "viewerDerivationAudioKept": "已保留",
       "viewerDerivationAudioNone": "无音轨",
+      "viewerDerivationOpVideoMuxAudio": "合入音轨",
+      "viewerDerivationSectionVideoMuxAudioParams": "合音参数",
+      "viewerDerivationParamMuxMode": "混音模式",
+      "viewerDerivationMuxModeReplace": "替换原声",
+      "viewerDerivationMuxModeMix": "与原声混合",
+      "viewerDerivationParamOriginalVolume": "原声音量",
+      "viewerDerivationParamNewAudioVolume": "新音轨音量",
+      "viewerDerivationParamAudioOffset": "起始偏移",
+      "viewerDerivationParamDurationPolicy": "时长策略",
+      "viewerDerivationDurationMatchVideo": "匹配视频时长",
+      "viewerDerivationDurationLoopAudio": "循环铺满视频",
+      "viewerDerivationDurationShortest": "按较短一方裁剪",
+      "viewerDerivationParamOutputDuration": "输出时长",
+      "viewerDerivationRoleMuxAudio": "合入音轨",
+      "viewerDerivationSourceAudioFallback": "原音频素材",
+      "canvasMenuMuxAudio": "合入音轨",
+      "canvasVideoMuxQueued": "已将「{name}」加入合音队列",
+      "videoMuxSubmitFailed": "提交合入音轨失败",
+      "videoMuxTitle": "合入音轨",
+      "videoMuxConfirm": "开始合入",
+      "videoMuxVideoAriaLabel": "合音视频预览",
+      "videoMuxVideoLoadFailed": "视频预览加载失败",
+      "videoMuxAudioLoadFailed": "音频预览加载失败",
+      "videoMuxPlay": "播放预览",
+      "videoMuxPause": "暂停预览",
+      "videoMuxTimelineAriaLabel": "双轨对齐时间轴",
+      "videoMuxTrackVideoLabel": "原视频",
+      "videoMuxTrackAudioLabel": "新音轨",
+      "videoMuxTrackLoopBadge": "循环 ×{count}",
+      "videoMuxTrackTrimmedLabel": "截短",
+      "videoMuxAudioSectionLabel": "音轨",
+      "videoMuxAudioUnselected": "尚未选择音轨",
+      "videoMuxChooseAudio": "选择音轨",
+      "videoMuxChangeAudio": "更换音轨",
+      "videoMuxProbePending": "正在探测原视频音轨...",
+      "videoMuxSourceNoAudioHint": "原视频无音轨，已锁定为替换原声",
+      "videoMuxProbeFailedHint": "无法探测原视频音轨",
+      "videoMuxVolumeLabel": "音量平衡",
+      "videoMuxAlignStart": "从头对齐",
+      "videoMuxAlignCenter": "居中对齐",
+      "videoMuxAlignEnd": "尾部对齐",
+      "videoMuxAlignAriaLabel": "快捷对齐",
+      "videoMuxSourceTooShort": "该视频过短（时长至少需 0.1 秒），无法合入音轨",
+      "videoMuxSelectAudioRequired": "请先选择要合入的音轨",
+      "videoMuxAudioInvalidDuration": "所选音轨时长无效",
+      "videoMuxPickerTitle": "选择音轨",
+      "videoMuxPickerSourcesAriaLabel": "音轨来源",
+      "videoMuxPickerLocalTab": "本地文件",
+      "videoMuxPickerSearchAriaLabel": "搜索音轨",
+      "videoMuxPickerEmptyCanvas": "当前画布暂无就绪的音频节点",
+      "videoMuxPickerEmptyProject": "当前项目暂无就绪的音频素材",
+      "videoMuxPickerEmptyLibrary": "当前范围的资源库暂无音频素材",
+      "videoMuxPickerAuditionPlay": "试听 {name}",
+      "videoMuxPickerAuditionPause": "停止试听 {name}",
+      "videoMuxPickerLocalHint": "支持 WAV、MP3、OGG、FLAC 格式，导入后将归档为本项目素材",
+      "videoMuxPickerChooseLocal": "选择本地音频文件",
+      "videoMuxPickerImporting": "正在导入音频...",
+      "videoMuxPickerImportFailed": "导入音频文件失败",
+      "videoMuxPickerLoadFailed": "加载音轨列表失败",
+      "videoMuxPickerAudioDurationUnknown": "时长未知",
+      "tasksLocalOpAudioFade": "音频淡入淡出",
+      "nodeAudioFadeName": "{sourceName} · 淡入淡出",
+      "errAudioFadeInvalidParams": "淡入淡出参数无效，请检查淡入与淡出时长",
+      "errAudioFadeSourceTooShort": "该音频过短（时长不足 0.1 秒），无法应用淡入淡出",
+      "errAudioFadeTooShort": "启用的淡入或淡出时长不能小于 0.1 秒",
+      "errAudioFadeOverlap": "淡入与淡出时长之和不能超过音频总时长",
+      "errAudioFadeUnchanged": "请至少设置淡入或淡出时长后再开始处理",
       "canvasMenuAudioFade": "音频淡入淡出",
       "canvasAudioFadeQueued": "已将「{name}」加入淡入淡出队列",
       "audioFadeSubmitFailed": "提交音频淡入淡出失败",
@@ -16452,6 +17063,7 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamAudioDuration": "音频时长",
       "viewerDerivationParamOutputFormat": "输出格式",
       "viewerDerivationFadeNone": "无",
+      "viewerDerivationAudioAssetFallback": "音频素材",
     },
   },
 });

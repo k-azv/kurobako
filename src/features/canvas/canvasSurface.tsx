@@ -312,6 +312,7 @@ export interface CanvasSurfaceProps
   openImageEdit: (mode: DerivedImageEditMode, nodeID: string) => void;
   openVideoTrim: (nodeID: string) => void;
   openAudioFade: (nodeID: string) => void;
+  openVideoMux: (nodeID: string) => void;
   extractVideoFrame: (nodeID: string, mode: VideoExtractFrameMode) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
@@ -783,6 +784,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openImageEdit,
     openVideoTrim,
     openAudioFade,
+    openVideoMux,
     extractVideoFrame,
     chooseMedia,
     exportMedia,
@@ -1056,6 +1058,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       }}
                       onTrimVideo={openVideoTrim}
                       onFadeAudio={openAudioFade}
+                      onMuxAudio={openVideoMux}
                       onCrop={(nodeID) => openImageEdit("crop", nodeID)}
                       onAnnotate={(nodeID) => openImageEdit("annotate", nodeID)}
                       onInpaint={(nodeID) => openImageEdit("inpaint", nodeID)}

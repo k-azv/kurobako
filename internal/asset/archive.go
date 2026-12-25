@@ -32,6 +32,15 @@ func (service *Service) ImportImageFile(ctx context.Context, projectID, sourcePa
 	return service.importMedia(ctx, projectID, filepath.Base(sourcePath), "", source, "image")
 }
 
+func (service *Service) ImportAudioFile(ctx context.Context, projectID, sourcePath string) (Asset, error) {
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return Asset{}, fmt.Errorf("asset: open audio: %w", err)
+	}
+	defer source.Close()
+	return service.importMedia(ctx, projectID, filepath.Base(sourcePath), "", source, "audio")
+}
+
 func (service *Service) ImportMediaFile(ctx context.Context, projectID, sourcePath string) (Asset, error) {
 	source, err := os.Open(sourcePath)
 	if err != nil {

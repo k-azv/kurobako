@@ -43,6 +43,7 @@ import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
 import { MediaViewer } from "@/features/media/MediaViewer";
+import { VideoMuxAudioModal } from "@/features/video-editor/VideoMuxAudioModal";
 import { VideoTrimModal } from "@/features/video-editor/VideoTrimModal";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { TaskListPopover } from "./TaskListPopover";
@@ -73,6 +74,7 @@ function renderWorkspaceOverlays(
           onEditImage={slot.openImageEditFromViewer}
           onTrimVideo={slot.openVideoTrimFromViewer}
           onFadeAudio={slot.openAudioFadeFromViewer}
+          onMuxAudio={slot.openVideoMuxFromViewer}
           tasksByID={slot.viewerTasksByID}
           latestTask={slot.viewerLatestTask}
           taskControl={slot.taskControl}
@@ -211,6 +213,25 @@ function renderWorkspaceOverlays(
               sourceAssetID: slot.audioFadeTarget!.sourceAssetID,
               fadeInMs,
               fadeOutMs,
+            })
+          }
+        />
+      ) : null}
+
+      {slot.videoMuxTarget ? (
+        <VideoMuxAudioModal
+          open
+          projectID={slot.projectID}
+          sourceAssetID={slot.videoMuxTarget.sourceAssetID}
+          sourceURL={slot.videoMuxTarget.media.media_url}
+          sourceName={slot.videoMuxTarget.media.name}
+          videoDurationMs={slot.videoMuxTarget.media.duration_ms}
+          onClose={slot.closeVideoMux}
+          onSubmit={(input) =>
+            slot.commitVideoMux({
+              sourceNodeID: slot.videoMuxTarget!.sourceNodeID,
+              sourceAssetID: slot.videoMuxTarget!.sourceAssetID,
+              ...input,
             })
           }
         />

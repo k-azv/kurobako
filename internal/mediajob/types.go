@@ -47,6 +47,11 @@ const (
 	CodeAudioFadeTooShort           = "audio_fade_too_short"
 	CodeAudioFadeOverlap            = "audio_fade_overlap"
 	CodeAudioFadeUnchanged          = "audio_fade_unchanged"
+	CodeVideoMuxInvalidParams       = "video_mux_invalid_params"
+	CodeVideoMuxInvalidOffset       = "video_mux_invalid_offset"
+	CodeVideoMuxOutputTooShort      = "video_mux_output_too_short"
+	CodeVideoMuxSourceNoAudio       = "video_mux_source_no_audio"
+	CodeVideoMuxSilentOutput        = "video_mux_silent_output"
 	CodeLocalTranscodeFailed        = "local_transcode_failed"
 	CodeLocalTranscodeInterrupted   = "local_transcode_interrupted"
 	CodeLocalJobNotFound            = "local_job_not_found"
@@ -84,6 +89,11 @@ type SourceBounds struct {
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
 	Valid  bool    `json:"valid"`
+}
+
+type VideoAudioProbe struct {
+	HasVideo bool `json:"has_video"`
+	HasAudio bool `json:"has_audio"`
 }
 
 type JobSummary struct {

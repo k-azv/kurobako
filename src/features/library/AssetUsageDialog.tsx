@@ -39,7 +39,12 @@ import {
   type CanvasNodeProjection,
   type CanvasNodeProjectionMap,
 } from "@/components/shared/workspaceContracts";
-import { libraryInputModeLabel, mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
+import {
+  derivationInputRoleLabel,
+  libraryInputModeLabel,
+  mediaKindLabel,
+  roleLabel,
+} from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import {
   archivedPromptTokensDisplayText,
@@ -880,29 +885,16 @@ function resolveTier2Copy(
   };
 }
 
-function derivationSourceRoleLabel(sourceAssetKind: string): string {
-  const messages = activeMessages();
-  switch (sourceAssetKind) {
-    case "image":
-      return messages.viewerDerivationRoleSource();
-    case "video":
-      return messages.viewerDerivationRoleSourceVideo();
-    case "audio":
-      return messages.viewerDerivationRoleSourceAudio();
-    default:
-      return messages.viewerDerivationRoleSourceMedia();
-  }
-}
-
 function tier2SlotLabel(entry: AssetUsage, sourceAssetKind: string): string {
   const messages = activeMessages();
   if (entry.kind === "derivation_input") {
     const match = /^derivation_input:(\d+):(.*)$/.exec(entry.location);
     if (!match) return messages.libraryUsageDerivationSourceFallback();
     const role = match[2] || "source";
-    const localizedRole =
-      role === "source" ? derivationSourceRoleLabel(sourceAssetKind) : roleLabel(role);
-    return messages.libraryUsageSlotRole(Number(match[1]) + 1, localizedRole);
+    return messages.libraryUsageSlotRole(
+      Number(match[1]) + 1,
+      derivationInputRoleLabel(role, sourceAssetKind),
+    );
   }
   const match = /^metadata_input:(\d+):(.*)$/.exec(entry.location);
   if (!match) return messages.libraryUsageHistoryRefFallback();

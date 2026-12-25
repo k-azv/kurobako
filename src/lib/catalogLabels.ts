@@ -96,6 +96,26 @@ export function roleLabel(role: string): string {
   }
 }
 
+export function derivationInputRoleLabel(role: string, kind: string): string {
+  const messages = activeMessages();
+  if (role === "source") {
+    switch (kind) {
+      case "image":
+        return messages.viewerDerivationRoleSource();
+      case "video":
+        return messages.viewerDerivationRoleSourceVideo();
+      case "audio":
+        return messages.viewerDerivationRoleSourceAudio();
+      default:
+        return messages.viewerDerivationRoleSourceMedia();
+    }
+  }
+  if (role === "audio") {
+    return messages.viewerDerivationRoleMuxAudio();
+  }
+  return roleLabel(role);
+}
+
 export function mediaKindLabel(kind: string): string {
   const messages = activeMessages();
   switch (kind) {

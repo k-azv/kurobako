@@ -186,6 +186,76 @@ func TestPrepareDerivedMediaNodeVideoTrimNamingAndLockedHistory(t *testing.T) {
 	}
 }
 
+// serial: 依赖全局界面语言存储
+func TestPrepareDerivedMediaNodeVideoMuxAudioNamingAndDualInputs(t *testing.T) {
+	previousLocale := testLocale.Load()
+	testLocale.Store("zh-Hans")
+	t.Cleanup(func() { testLocale.Store(previousLocale) })
+
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-mux")
+	videoAsset := importTestVideoMP4(t, f.assets, "proj-mux", "shot.mp4")
+	audioAsset := importTestAudioWAV(t, f.assets, "proj-mux", "bgm.wav")
+
+	srcNode := node.NewNode("proj-mux", "video")
+	srcNode.Name = "镜头 01"
+	srcNode.CurrentAssetID = videoAsset.ID
+	srcNode.TypeLocked = true
+	srcStmts, err := f.nodes.CreateNodeStatements(srcNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, srcStmts); err != nil {
+		t.Fatal(err)
+	}
+
+	paramsJSON := `{"mode":"mix","original_volume_pct":100,"audio_volume_pct":80,"audio_offset_ms":0,"duration_policy":"match_video","source_video_has_audio":true,"source_video_duration_ms":2000,"source_audio_duration_ms":1000,"output_duration_ms":2000,"source_width":64,"source_height":48,"output_width":64,"output_height":48}`
+	makeReq := func(sourceNodeID, sourceNodeName string) node.DerivedMediaNodeRequest {
+		return node.DerivedMediaNodeRequest{
+			ProjectID:      "proj-mux",
+			SourceNodeID:   sourceNodeID,
+			SourceNodeName: sourceNodeName,
+			OutputKind:     "video",
+			Operation:      node.DerivationOpVideoMuxAudio,
+			ParamsJSON:     paramsJSON,
+			Inputs: []asset.AssetDerivationInput{
+				{SlotIndex: 0, Role: "source", Kind: "video", Name: videoAsset.Name, InputAssetID: videoAsset.ID, InputBlobID: videoAsset.BlobID},
+				{SlotIndex: 1, Role: "audio", Kind: "audio", Name: audioAsset.Name, InputAssetID: audioAsset.ID, InputBlobID: audioAsset.BlobID},
+			},
+			ArchiveSuffix: "-mux",
+			Prepared:      prepareTestVideoMedia(t, f, "proj-mux"),
+		}
+	}
+
+	first := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name))
+	if first.Node.Name != "镜头 01 · 合音" || !first.Node.NameIsAuto || !first.SourceConnected ||
+		first.Node.Media == nil || first.Node.Media.Name != "镜头 01-mux.mp4" ||
+		!first.Node.Media.HasDerivation || first.Node.Media.HasMetadata {
+		t.Fatalf("first mux node = %#v media=%#v", first.Node, first.Node.Media)
+	}
+	deriv, err := f.assets.GetAssetDerivation(f.ctx, first.Node.CurrentAssetID)
+	if err != nil || deriv == nil || deriv.Operation != node.DerivationOpVideoMuxAudio || len(deriv.Inputs) != 2 ||
+		deriv.Inputs[0].Role != "source" || deriv.Inputs[0].Kind != "video" ||
+		deriv.Inputs[1].Role != "audio" || deriv.Inputs[1].Kind != "audio" {
+		t.Fatalf("derivation = %#v err=%v", deriv, err)
+	}
+
+	second := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name))
+	if second.Node.Name != "镜头 01 · 合音 2" {
+		t.Fatalf("second mux node name = %q, want %q", second.Node.Name, "镜头 01 · 合音 2")
+	}
+
+	testLocale.Store("en")
+	enNode := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name))
+	if enNode.Node.Name != "镜头 01 · Audio Mix" {
+		t.Fatalf("en mux node name = %q, want %q", enNode.Node.Name, "镜头 01 · Audio Mix")
+	}
+	reloaded, err := f.nodes.GetNode(f.ctx, first.Node.ID)
+	if err != nil || reloaded.Name != "镜头 01 · 合音" {
+		t.Fatalf("frozen zh-Hans name mutated: %#v err=%v", reloaded, err)
+	}
+}
+
 func TestPrepareDerivedMediaNodeGenericMultiInputDeletedSourceAndGuards(t *testing.T) {
 	t.Parallel()
 	f := newConfigPlanFixture(t)

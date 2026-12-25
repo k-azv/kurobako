@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  applyPlaybackGain,
   applyPlaybackVolume,
   applyPlaybackVolumeWithGain,
   createPlaybackVolumeStore,
@@ -156,24 +157,55 @@ describe("playbackVolume", () => {
     expect(writes).toBe(2);
     expect(flaky.volume).toBeCloseTo(0.0009, 10);
 
-    let gainVolume = 1;
+    let gainActualVolume = 0;
     let gainWrites = 0;
-    const flakyGain = { muted: false } as unknown as HTMLMediaElement;
+    let gainActualMuted = true;
+    let muteWrites = 0;
+    const flakyGain = {} as unknown as HTMLMediaElement;
     Object.defineProperty(flakyGain, "volume", {
-      get: () => gainVolume,
+      get: () => gainActualVolume,
       set: (next: number) => {
-        if (++gainWrites > 1) gainVolume = next;
+        if (++gainWrites > 1) gainActualVolume = next;
       },
     });
-    applyPlaybackVolumeWithGain(flakyGain, pv(50, false), 0.5);
+    Object.defineProperty(flakyGain, "muted", {
+      get: () => gainActualMuted,
+      set: (next: boolean) => {
+        if (++muteWrites > 1) gainActualMuted = next;
+      },
+    });
+    applyPlaybackGain(flakyGain, 0.25 * 0.6, false);
     expect(gainWrites).toBe(2);
-    expect(flakyGain.volume).toBeCloseTo(0.125, 10);
-    applyPlaybackVolumeWithGain(flakyGain, pv(100, true), 0);
-    expect(flakyGain.volume).toBe(0);
+    expect(flakyGain.volume).toBeCloseTo(0.15, 10);
+    expect(muteWrites).toBe(2);
+    expect(flakyGain.muted).toBe(false);
+
+    applyPlaybackGain(flakyGain, 1.5, true);
+    expect(flakyGain.volume).toBe(1);
     expect(flakyGain.muted).toBe(true);
-    applyPlaybackVolumeWithGain(flakyGain, pv(50, false), 2.5);
-    expect(flakyGain.volume).toBeCloseTo(0.25, 10);
-    applyPlaybackVolumeWithGain(flakyGain, pv(50, false), -0.4);
+
+    applyPlaybackGain(flakyGain, Number.NaN, false);
     expect(flakyGain.volume).toBe(0);
+    expect(flakyGain.muted).toBe(false);
+
+    let gainVolume = 1;
+    let volGainWrites = 0;
+    const flakyVolumeGain = { muted: false } as unknown as HTMLMediaElement;
+    Object.defineProperty(flakyVolumeGain, "volume", {
+      get: () => gainVolume,
+      set: (next: number) => {
+        if (++volGainWrites > 1) gainVolume = next;
+      },
+    });
+    applyPlaybackVolumeWithGain(flakyVolumeGain, pv(50, false), 0.5);
+    expect(volGainWrites).toBe(2);
+    expect(flakyVolumeGain.volume).toBeCloseTo(0.125, 10);
+    applyPlaybackVolumeWithGain(flakyVolumeGain, pv(100, true), 0);
+    expect(flakyVolumeGain.volume).toBe(0);
+    expect(flakyVolumeGain.muted).toBe(true);
+    applyPlaybackVolumeWithGain(flakyVolumeGain, pv(50, false), 2.5);
+    expect(flakyVolumeGain.volume).toBeCloseTo(0.25, 10);
+    applyPlaybackVolumeWithGain(flakyVolumeGain, pv(50, false), -0.4);
+    expect(flakyVolumeGain.volume).toBe(0);
   });
 });

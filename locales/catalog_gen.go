@@ -172,6 +172,20 @@ func (msgs Messages) ShellFileDialogChooseImage() string {
 	return Catalog.Format(msgs.locale, "shellFileDialogChooseImage", nil)
 }
 
+// ShellFileDialogChooseAudio says "Choose Audio"
+// in the language the app shows.
+//
+// Title of the native open-file dialog when selecting a local audio file.
+func ShellFileDialogChooseAudio() string { return In(i18n.Locale()).ShellFileDialogChooseAudio() }
+
+// ShellFileDialogChooseAudio says "Choose Audio"
+// in the language of msgs.
+//
+// Title of the native open-file dialog when selecting a local audio file.
+func (msgs Messages) ShellFileDialogChooseAudio() string {
+	return Catalog.Format(msgs.locale, "shellFileDialogChooseAudio", nil)
+}
+
 // ShellFileDialogChooseMedia says "Choose Media"
 // in the language the app shows.
 //
@@ -10984,20 +10998,20 @@ func (msgs Messages) TasksLocalOpVideoTrim() string {
 	return Catalog.Format(msgs.locale, "tasksLocalOpVideoTrim", nil)
 }
 
-// TasksLocalOpAudioFade says "Audio Fade"
+// TasksLocalOpVideoMuxAudio says "Mux Audio"
 // in the language the app shows.
 //
 // Localized operation label shown on local media job cards and completion
-// notices for audio fade processing.
-func TasksLocalOpAudioFade() string { return In(i18n.Locale()).TasksLocalOpAudioFade() }
+// notices for muxing an audio track into a video.
+func TasksLocalOpVideoMuxAudio() string { return In(i18n.Locale()).TasksLocalOpVideoMuxAudio() }
 
-// TasksLocalOpAudioFade says "Audio Fade"
+// TasksLocalOpVideoMuxAudio says "Mux Audio"
 // in the language of msgs.
 //
 // Localized operation label shown on local media job cards and completion
-// notices for audio fade processing.
-func (msgs Messages) TasksLocalOpAudioFade() string {
-	return Catalog.Format(msgs.locale, "tasksLocalOpAudioFade", nil)
+// notices for muxing an audio track into a video.
+func (msgs Messages) TasksLocalOpVideoMuxAudio() string {
+	return Catalog.Format(msgs.locale, "tasksLocalOpVideoMuxAudio", nil)
 }
 
 // TasksLocalOpFallback says "Media processing"
@@ -24872,22 +24886,22 @@ func (msgs Messages) NodeVideoTrimName(sourceName string) string {
 	return Catalog.Format(msgs.locale, "nodeVideoTrimName", map[string]any{"sourceName": sourceName})
 }
 
-// NodeAudioFadeName says "{sourceName} · Fade"
+// NodeVideoMuxAudioName says "{sourceName} · Audio Mix"
 // in the language the app shows.
 //
-// Default automatic node name for an audio node created by applying fade-in
-// or fade-out to a source audio node.
-func NodeAudioFadeName(sourceName string) string {
-	return In(i18n.Locale()).NodeAudioFadeName(sourceName)
+// Default automatic node name for a video node created by muxing an audio
+// track onto a source video node.
+func NodeVideoMuxAudioName(sourceName string) string {
+	return In(i18n.Locale()).NodeVideoMuxAudioName(sourceName)
 }
 
-// NodeAudioFadeName says "{sourceName} · Fade"
+// NodeVideoMuxAudioName says "{sourceName} · Audio Mix"
 // in the language of msgs.
 //
-// Default automatic node name for an audio node created by applying fade-in
-// or fade-out to a source audio node.
-func (msgs Messages) NodeAudioFadeName(sourceName string) string {
-	return Catalog.Format(msgs.locale, "nodeAudioFadeName", map[string]any{"sourceName": sourceName})
+// Default automatic node name for a video node created by muxing an audio
+// track onto a source video node.
+func (msgs Messages) NodeVideoMuxAudioName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeVideoMuxAudioName", map[string]any{"sourceName": sourceName})
 }
 
 // ErrInvalidVideoFrameMode says "Unsupported video frame extraction mode"
@@ -25034,76 +25048,82 @@ func (msgs Messages) ErrVideoTrimFullRangeUnchanged() string {
 	return Catalog.Format(msgs.locale, "errVideoTrimFullRangeUnchanged", nil)
 }
 
-// ErrAudioFadeInvalidParams says "Invalid fade parameters. Check the fade-in and fade-out durations"
+// ErrVideoMuxInvalidParams says "Invalid audio mux settings. Check the selected tracks and options"
 // in the language the app shows.
 //
-// Error when audio fade parameters are invalid or negative.
-func ErrAudioFadeInvalidParams() string { return In(i18n.Locale()).ErrAudioFadeInvalidParams() }
+// Error when audio mux request parameters or input track selections are
+// invalid.
+func ErrVideoMuxInvalidParams() string { return In(i18n.Locale()).ErrVideoMuxInvalidParams() }
 
-// ErrAudioFadeInvalidParams says "Invalid fade parameters. Check the fade-in and fade-out durations"
+// ErrVideoMuxInvalidParams says "Invalid audio mux settings. Check the selected tracks and options"
 // in the language of msgs.
 //
-// Error when audio fade parameters are invalid or negative.
-func (msgs Messages) ErrAudioFadeInvalidParams() string {
-	return Catalog.Format(msgs.locale, "errAudioFadeInvalidParams", nil)
+// Error when audio mux request parameters or input track selections are
+// invalid.
+func (msgs Messages) ErrVideoMuxInvalidParams() string {
+	return Catalog.Format(msgs.locale, "errVideoMuxInvalidParams", nil)
 }
 
-// ErrAudioFadeSourceTooShort says "This audio is too short to fade (must be at least 0.1s)"
+// ErrVideoMuxInvalidOffset says "Audio start offset is out of range for this video"
 // in the language the app shows.
 //
-// Error when source audio duration is below 100ms.
-func ErrAudioFadeSourceTooShort() string { return In(i18n.Locale()).ErrAudioFadeSourceTooShort() }
+// Error when the requested audio start offset exceeds the valid bounds of
+// the source video.
+func ErrVideoMuxInvalidOffset() string { return In(i18n.Locale()).ErrVideoMuxInvalidOffset() }
 
-// ErrAudioFadeSourceTooShort says "This audio is too short to fade (must be at least 0.1s)"
+// ErrVideoMuxInvalidOffset says "Audio start offset is out of range for this video"
 // in the language of msgs.
 //
-// Error when source audio duration is below 100ms.
-func (msgs Messages) ErrAudioFadeSourceTooShort() string {
-	return Catalog.Format(msgs.locale, "errAudioFadeSourceTooShort", nil)
+// Error when the requested audio start offset exceeds the valid bounds of
+// the source video.
+func (msgs Messages) ErrVideoMuxInvalidOffset() string {
+	return Catalog.Format(msgs.locale, "errVideoMuxInvalidOffset", nil)
 }
 
-// ErrAudioFadeTooShort says "Non-zero fade duration must be at least 0.1 seconds"
+// ErrVideoMuxOutputTooShort says "Output duration must be at least 0.1 seconds"
 // in the language the app shows.
 //
-// Error when an enabled fade-in or fade-out duration is shorter than 100ms.
-func ErrAudioFadeTooShort() string { return In(i18n.Locale()).ErrAudioFadeTooShort() }
+// Error when trimming to the shorter track would produce a video shorter
+// than 0.1 seconds.
+func ErrVideoMuxOutputTooShort() string { return In(i18n.Locale()).ErrVideoMuxOutputTooShort() }
 
-// ErrAudioFadeTooShort says "Non-zero fade duration must be at least 0.1 seconds"
+// ErrVideoMuxOutputTooShort says "Output duration must be at least 0.1 seconds"
 // in the language of msgs.
 //
-// Error when an enabled fade-in or fade-out duration is shorter than 100ms.
-func (msgs Messages) ErrAudioFadeTooShort() string {
-	return Catalog.Format(msgs.locale, "errAudioFadeTooShort", nil)
+// Error when trimming to the shorter track would produce a video shorter
+// than 0.1 seconds.
+func (msgs Messages) ErrVideoMuxOutputTooShort() string {
+	return Catalog.Format(msgs.locale, "errVideoMuxOutputTooShort", nil)
 }
 
-// ErrAudioFadeOverlap says "Fade-in and fade-out durations cannot exceed the audio duration"
+// ErrVideoMuxSourceNoAudio says "Source video has no audio track to mix with"
 // in the language the app shows.
 //
-// Error when fade-in and fade-out durations overlap or exceed total
-// duration.
-func ErrAudioFadeOverlap() string { return In(i18n.Locale()).ErrAudioFadeOverlap() }
+// Error when mix mode is requested for a source video that contains no
+// audio stream.
+func ErrVideoMuxSourceNoAudio() string { return In(i18n.Locale()).ErrVideoMuxSourceNoAudio() }
 
-// ErrAudioFadeOverlap says "Fade-in and fade-out durations cannot exceed the audio duration"
+// ErrVideoMuxSourceNoAudio says "Source video has no audio track to mix with"
 // in the language of msgs.
 //
-// Error when fade-in and fade-out durations overlap or exceed total
-// duration.
-func (msgs Messages) ErrAudioFadeOverlap() string {
-	return Catalog.Format(msgs.locale, "errAudioFadeOverlap", nil)
+// Error when mix mode is requested for a source video that contains no
+// audio stream.
+func (msgs Messages) ErrVideoMuxSourceNoAudio() string {
+	return Catalog.Format(msgs.locale, "errVideoMuxSourceNoAudio", nil)
 }
 
-// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before processing"
+// ErrVideoMuxSilentOutput says "Keep at least one audio track above 0% volume"
 // in the language the app shows.
 //
-// Error when both fade-in and fade-out durations are zero.
-func ErrAudioFadeUnchanged() string { return In(i18n.Locale()).ErrAudioFadeUnchanged() }
+// Error when all active audio tracks are muted to 0% volume.
+func ErrVideoMuxSilentOutput() string { return In(i18n.Locale()).ErrVideoMuxSilentOutput() }
 
-// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before processing"
+// ErrVideoMuxSilentOutput says "Keep at least one audio track above 0% volume"
 // in the language of msgs.
 //
-// Error when both fade-in and fade-out durations are zero.
-func (msgs Messages) ErrAudioFadeUnchanged() string {
-	return Catalog.Format(msgs.locale, "errAudioFadeUnchanged", nil)
+// Error when all active audio tracks are muted to 0% volume.
+func (msgs Messages) ErrVideoMuxSilentOutput() string {
+	return Catalog.Format(msgs.locale, "errVideoMuxSilentOutput", nil)
 }
 
 // ErrLocalTranscodeFailed says "Local media processing failed"
@@ -26134,24 +26154,6 @@ func ViewerDerivationSourceVideoFallback() string {
 // source info panel.
 func (msgs Messages) ViewerDerivationSourceVideoFallback() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSourceVideoFallback", nil)
-}
-
-// ViewerDerivationSourceAudioFallback says "Source audio"
-// in the language the app shows.
-//
-// Fallback name for an unnamed or removed source audio in the derivation
-// source info panel.
-func ViewerDerivationSourceAudioFallback() string {
-	return In(i18n.Locale()).ViewerDerivationSourceAudioFallback()
-}
-
-// ViewerDerivationSourceAudioFallback says "Source audio"
-// in the language of msgs.
-//
-// Fallback name for an unnamed or removed source audio in the derivation
-// source info panel.
-func (msgs Messages) ViewerDerivationSourceAudioFallback() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationSourceAudioFallback", nil)
 }
 
 // ViewerDerivationRoleSource says "Source"
@@ -27930,6 +27932,1032 @@ func (msgs Messages) ViewerDerivationAudioNone() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationAudioNone", nil)
 }
 
+// ViewerDerivationOpVideoMuxAudio says "Mux Audio"
+// in the language the app shows.
+//
+// Human-readable operation label for videos created by muxing a new audio
+// track.
+func ViewerDerivationOpVideoMuxAudio() string {
+	return In(i18n.Locale()).ViewerDerivationOpVideoMuxAudio()
+}
+
+// ViewerDerivationOpVideoMuxAudio says "Mux Audio"
+// in the language of msgs.
+//
+// Human-readable operation label for videos created by muxing a new audio
+// track.
+func (msgs Messages) ViewerDerivationOpVideoMuxAudio() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpVideoMuxAudio", nil)
+}
+
+// ViewerDerivationSectionVideoMuxAudioParams says "Audio Mix Parameters"
+// in the language the app shows.
+//
+// Section heading and table caption for video audio mux parameters in the
+// media viewer source info panel.
+func ViewerDerivationSectionVideoMuxAudioParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionVideoMuxAudioParams()
+}
+
+// ViewerDerivationSectionVideoMuxAudioParams says "Audio Mix Parameters"
+// in the language of msgs.
+//
+// Section heading and table caption for video audio mux parameters in the
+// media viewer source info panel.
+func (msgs Messages) ViewerDerivationSectionVideoMuxAudioParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionVideoMuxAudioParams", nil)
+}
+
+// ViewerDerivationParamMuxMode says "Mix Mode"
+// in the language the app shows.
+//
+// Row label for whether the new audio track replaces or mixes with original
+// video audio.
+func ViewerDerivationParamMuxMode() string { return In(i18n.Locale()).ViewerDerivationParamMuxMode() }
+
+// ViewerDerivationParamMuxMode says "Mix Mode"
+// in the language of msgs.
+//
+// Row label for whether the new audio track replaces or mixes with original
+// video audio.
+func (msgs Messages) ViewerDerivationParamMuxMode() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamMuxMode", nil)
+}
+
+// ViewerDerivationMuxModeReplace says "Replace original audio"
+// in the language the app shows.
+//
+// Value shown when the original video audio was replaced by the new audio
+// track.
+func ViewerDerivationMuxModeReplace() string {
+	return In(i18n.Locale()).ViewerDerivationMuxModeReplace()
+}
+
+// ViewerDerivationMuxModeReplace says "Replace original audio"
+// in the language of msgs.
+//
+// Value shown when the original video audio was replaced by the new audio
+// track.
+func (msgs Messages) ViewerDerivationMuxModeReplace() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationMuxModeReplace", nil)
+}
+
+// ViewerDerivationMuxModeMix says "Mix with original audio"
+// in the language the app shows.
+//
+// Value shown when the new audio track was mixed with the original video
+// audio.
+func ViewerDerivationMuxModeMix() string { return In(i18n.Locale()).ViewerDerivationMuxModeMix() }
+
+// ViewerDerivationMuxModeMix says "Mix with original audio"
+// in the language of msgs.
+//
+// Value shown when the new audio track was mixed with the original video
+// audio.
+func (msgs Messages) ViewerDerivationMuxModeMix() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationMuxModeMix", nil)
+}
+
+// ViewerDerivationParamOriginalVolume says "Original Volume"
+// in the language the app shows.
+//
+// Row label for the original video audio volume percentage in mix mode.
+func ViewerDerivationParamOriginalVolume() string {
+	return In(i18n.Locale()).ViewerDerivationParamOriginalVolume()
+}
+
+// ViewerDerivationParamOriginalVolume says "Original Volume"
+// in the language of msgs.
+//
+// Row label for the original video audio volume percentage in mix mode.
+func (msgs Messages) ViewerDerivationParamOriginalVolume() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamOriginalVolume", nil)
+}
+
+// ViewerDerivationParamNewAudioVolume says "New Audio Volume"
+// in the language the app shows.
+//
+// Row label for the muxed new audio track volume percentage.
+func ViewerDerivationParamNewAudioVolume() string {
+	return In(i18n.Locale()).ViewerDerivationParamNewAudioVolume()
+}
+
+// ViewerDerivationParamNewAudioVolume says "New Audio Volume"
+// in the language of msgs.
+//
+// Row label for the muxed new audio track volume percentage.
+func (msgs Messages) ViewerDerivationParamNewAudioVolume() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamNewAudioVolume", nil)
+}
+
+// ViewerDerivationParamAudioOffset says "Start Offset"
+// in the language the app shows.
+//
+// Row label for the timeline offset where the muxed audio track starts.
+func ViewerDerivationParamAudioOffset() string {
+	return In(i18n.Locale()).ViewerDerivationParamAudioOffset()
+}
+
+// ViewerDerivationParamAudioOffset says "Start Offset"
+// in the language of msgs.
+//
+// Row label for the timeline offset where the muxed audio track starts.
+func (msgs Messages) ViewerDerivationParamAudioOffset() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamAudioOffset", nil)
+}
+
+// ViewerDerivationParamDurationPolicy says "Duration Policy"
+// in the language the app shows.
+//
+// Row label for how duration mismatches between video and audio are
+// handled.
+func ViewerDerivationParamDurationPolicy() string {
+	return In(i18n.Locale()).ViewerDerivationParamDurationPolicy()
+}
+
+// ViewerDerivationParamDurationPolicy says "Duration Policy"
+// in the language of msgs.
+//
+// Row label for how duration mismatches between video and audio are
+// handled.
+func (msgs Messages) ViewerDerivationParamDurationPolicy() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamDurationPolicy", nil)
+}
+
+// ViewerDerivationDurationMatchVideo says "Match video duration"
+// in the language the app shows.
+//
+// Value shown when muxed audio is truncated or padded with silence to match
+// the video duration.
+func ViewerDerivationDurationMatchVideo() string {
+	return In(i18n.Locale()).ViewerDerivationDurationMatchVideo()
+}
+
+// ViewerDerivationDurationMatchVideo says "Match video duration"
+// in the language of msgs.
+//
+// Value shown when muxed audio is truncated or padded with silence to match
+// the video duration.
+func (msgs Messages) ViewerDerivationDurationMatchVideo() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationDurationMatchVideo", nil)
+}
+
+// ViewerDerivationDurationLoopAudio says "Loop audio to fill video"
+// in the language the app shows.
+//
+// Value shown when a shorter audio track loops until the end of the video.
+func ViewerDerivationDurationLoopAudio() string {
+	return In(i18n.Locale()).ViewerDerivationDurationLoopAudio()
+}
+
+// ViewerDerivationDurationLoopAudio says "Loop audio to fill video"
+// in the language of msgs.
+//
+// Value shown when a shorter audio track loops until the end of the video.
+func (msgs Messages) ViewerDerivationDurationLoopAudio() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationDurationLoopAudio", nil)
+}
+
+// ViewerDerivationDurationShortest says "Trim to shorter"
+// in the language the app shows.
+//
+// Value shown when the output video is trimmed to end with the shorter
+// track.
+func ViewerDerivationDurationShortest() string {
+	return In(i18n.Locale()).ViewerDerivationDurationShortest()
+}
+
+// ViewerDerivationDurationShortest says "Trim to shorter"
+// in the language of msgs.
+//
+// Value shown when the output video is trimmed to end with the shorter
+// track.
+func (msgs Messages) ViewerDerivationDurationShortest() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationDurationShortest", nil)
+}
+
+// ViewerDerivationParamOutputDuration says "Output Duration"
+// in the language the app shows.
+//
+// Row label for the resulting duration of the muxed output video.
+func ViewerDerivationParamOutputDuration() string {
+	return In(i18n.Locale()).ViewerDerivationParamOutputDuration()
+}
+
+// ViewerDerivationParamOutputDuration says "Output Duration"
+// in the language of msgs.
+//
+// Row label for the resulting duration of the muxed output video.
+func (msgs Messages) ViewerDerivationParamOutputDuration() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamOutputDuration", nil)
+}
+
+// ViewerDerivationRoleMuxAudio says "Audio Track"
+// in the language the app shows.
+//
+// Role label for the muxed audio input slot in derivation source info and
+// tier-2 delete warnings.
+func ViewerDerivationRoleMuxAudio() string { return In(i18n.Locale()).ViewerDerivationRoleMuxAudio() }
+
+// ViewerDerivationRoleMuxAudio says "Audio Track"
+// in the language of msgs.
+//
+// Role label for the muxed audio input slot in derivation source info and
+// tier-2 delete warnings.
+func (msgs Messages) ViewerDerivationRoleMuxAudio() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationRoleMuxAudio", nil)
+}
+
+// ViewerDerivationSourceAudioFallback says "Source audio"
+// in the language the app shows.
+//
+// Fallback name for an unnamed or removed source audio in the derivation
+// source info panel.
+func ViewerDerivationSourceAudioFallback() string {
+	return In(i18n.Locale()).ViewerDerivationSourceAudioFallback()
+}
+
+// ViewerDerivationSourceAudioFallback says "Source audio"
+// in the language of msgs.
+//
+// Fallback name for an unnamed or removed source audio in the derivation
+// source info panel.
+func (msgs Messages) ViewerDerivationSourceAudioFallback() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSourceAudioFallback", nil)
+}
+
+// CanvasMenuMuxAudio says "Mux Audio"
+// in the language the app shows.
+//
+// Context menu item label for muxing a new audio track into a video node.
+func CanvasMenuMuxAudio() string { return In(i18n.Locale()).CanvasMenuMuxAudio() }
+
+// CanvasMenuMuxAudio says "Mux Audio"
+// in the language of msgs.
+//
+// Context menu item label for muxing a new audio track into a video node.
+func (msgs Messages) CanvasMenuMuxAudio() string {
+	return Catalog.Format(msgs.locale, "canvasMenuMuxAudio", nil)
+}
+
+// CanvasVideoMuxQueued says "Queued audio mux for \"{name}\""
+// in the language the app shows.
+//
+// Notice shown after a video audio mux job is queued in the background.
+func CanvasVideoMuxQueued(name string) string { return In(i18n.Locale()).CanvasVideoMuxQueued(name) }
+
+// CanvasVideoMuxQueued says "Queued audio mux for \"{name}\""
+// in the language of msgs.
+//
+// Notice shown after a video audio mux job is queued in the background.
+func (msgs Messages) CanvasVideoMuxQueued(name string) string {
+	return Catalog.Format(msgs.locale, "canvasVideoMuxQueued", map[string]any{"name": name})
+}
+
+// VideoMuxSubmitFailed says "Failed to queue audio mux"
+// in the language the app shows.
+//
+// Fallback error message when submitting a video audio mux job fails.
+func VideoMuxSubmitFailed() string { return In(i18n.Locale()).VideoMuxSubmitFailed() }
+
+// VideoMuxSubmitFailed says "Failed to queue audio mux"
+// in the language of msgs.
+//
+// Fallback error message when submitting a video audio mux job fails.
+func (msgs Messages) VideoMuxSubmitFailed() string {
+	return Catalog.Format(msgs.locale, "videoMuxSubmitFailed", nil)
+}
+
+// VideoMuxTitle says "Mux Audio"
+// in the language the app shows.
+//
+// Title of the video audio mux modal.
+func VideoMuxTitle() string { return In(i18n.Locale()).VideoMuxTitle() }
+
+// VideoMuxTitle says "Mux Audio"
+// in the language of msgs.
+//
+// Title of the video audio mux modal.
+func (msgs Messages) VideoMuxTitle() string {
+	return Catalog.Format(msgs.locale, "videoMuxTitle", nil)
+}
+
+// VideoMuxConfirm says "Start Mux"
+// in the language the app shows.
+//
+// Primary confirm button label to queue a video audio mux job.
+func VideoMuxConfirm() string { return In(i18n.Locale()).VideoMuxConfirm() }
+
+// VideoMuxConfirm says "Start Mux"
+// in the language of msgs.
+//
+// Primary confirm button label to queue a video audio mux job.
+func (msgs Messages) VideoMuxConfirm() string {
+	return Catalog.Format(msgs.locale, "videoMuxConfirm", nil)
+}
+
+// VideoMuxVideoAriaLabel says "Video mux preview"
+// in the language the app shows.
+//
+// Accessible label for the preview video element in the audio mux modal.
+func VideoMuxVideoAriaLabel() string { return In(i18n.Locale()).VideoMuxVideoAriaLabel() }
+
+// VideoMuxVideoAriaLabel says "Video mux preview"
+// in the language of msgs.
+//
+// Accessible label for the preview video element in the audio mux modal.
+func (msgs Messages) VideoMuxVideoAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxVideoAriaLabel", nil)
+}
+
+// VideoMuxVideoLoadFailed says "Failed to load video preview"
+// in the language the app shows.
+//
+// Error shown when the source video preview fails to load in the mux modal.
+func VideoMuxVideoLoadFailed() string { return In(i18n.Locale()).VideoMuxVideoLoadFailed() }
+
+// VideoMuxVideoLoadFailed says "Failed to load video preview"
+// in the language of msgs.
+//
+// Error shown when the source video preview fails to load in the mux modal.
+func (msgs Messages) VideoMuxVideoLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoMuxVideoLoadFailed", nil)
+}
+
+// VideoMuxAudioLoadFailed says "Failed to load audio preview"
+// in the language the app shows.
+//
+// Error shown when the selected audio track preview fails to load in the
+// mux modal.
+func VideoMuxAudioLoadFailed() string { return In(i18n.Locale()).VideoMuxAudioLoadFailed() }
+
+// VideoMuxAudioLoadFailed says "Failed to load audio preview"
+// in the language of msgs.
+//
+// Error shown when the selected audio track preview fails to load in the
+// mux modal.
+func (msgs Messages) VideoMuxAudioLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoMuxAudioLoadFailed", nil)
+}
+
+// VideoMuxPlay says "Play preview"
+// in the language the app shows.
+//
+// Button label to play the synchronized dual-track preview.
+func VideoMuxPlay() string { return In(i18n.Locale()).VideoMuxPlay() }
+
+// VideoMuxPlay says "Play preview"
+// in the language of msgs.
+//
+// Button label to play the synchronized dual-track preview.
+func (msgs Messages) VideoMuxPlay() string {
+	return Catalog.Format(msgs.locale, "videoMuxPlay", nil)
+}
+
+// VideoMuxPause says "Pause preview"
+// in the language the app shows.
+//
+// Button label to pause the synchronized dual-track preview.
+func VideoMuxPause() string { return In(i18n.Locale()).VideoMuxPause() }
+
+// VideoMuxPause says "Pause preview"
+// in the language of msgs.
+//
+// Button label to pause the synchronized dual-track preview.
+func (msgs Messages) VideoMuxPause() string {
+	return Catalog.Format(msgs.locale, "videoMuxPause", nil)
+}
+
+// VideoMuxTimelineAriaLabel says "Dual-track alignment timeline"
+// in the language the app shows.
+//
+// Accessible label for the dual-track alignment timeline in the audio mux
+// modal.
+func VideoMuxTimelineAriaLabel() string { return In(i18n.Locale()).VideoMuxTimelineAriaLabel() }
+
+// VideoMuxTimelineAriaLabel says "Dual-track alignment timeline"
+// in the language of msgs.
+//
+// Accessible label for the dual-track alignment timeline in the audio mux
+// modal.
+func (msgs Messages) VideoMuxTimelineAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxTimelineAriaLabel", nil)
+}
+
+// VideoMuxTrackVideoLabel says "Video"
+// in the language the app shows.
+//
+// Label for the source video track row in the mux alignment timeline.
+func VideoMuxTrackVideoLabel() string { return In(i18n.Locale()).VideoMuxTrackVideoLabel() }
+
+// VideoMuxTrackVideoLabel says "Video"
+// in the language of msgs.
+//
+// Label for the source video track row in the mux alignment timeline.
+func (msgs Messages) VideoMuxTrackVideoLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxTrackVideoLabel", nil)
+}
+
+// VideoMuxTrackAudioLabel says "New Audio"
+// in the language the app shows.
+//
+// Label for the selected new audio track row in the mux alignment timeline.
+func VideoMuxTrackAudioLabel() string { return In(i18n.Locale()).VideoMuxTrackAudioLabel() }
+
+// VideoMuxTrackAudioLabel says "New Audio"
+// in the language of msgs.
+//
+// Label for the selected new audio track row in the mux alignment timeline.
+func (msgs Messages) VideoMuxTrackAudioLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxTrackAudioLabel", nil)
+}
+
+// VideoMuxTrackLoopBadge says "Loop ×{count}"
+// in the language the app shows.
+//
+// Compact badge showing how many times the selected audio repeats across
+// the video duration.
+func VideoMuxTrackLoopBadge(count int) string { return In(i18n.Locale()).VideoMuxTrackLoopBadge(count) }
+
+// VideoMuxTrackLoopBadge says "Loop ×{count}"
+// in the language of msgs.
+//
+// Compact badge showing how many times the selected audio repeats across
+// the video duration.
+func (msgs Messages) VideoMuxTrackLoopBadge(count int) string {
+	return Catalog.Format(msgs.locale, "videoMuxTrackLoopBadge", map[string]any{"count": count})
+}
+
+// VideoMuxTrackTrimmedLabel says "Trimmed"
+// in the language the app shows.
+//
+// Compact label indicating the video end is trimmed under the shortest
+// duration policy.
+func VideoMuxTrackTrimmedLabel() string { return In(i18n.Locale()).VideoMuxTrackTrimmedLabel() }
+
+// VideoMuxTrackTrimmedLabel says "Trimmed"
+// in the language of msgs.
+//
+// Compact label indicating the video end is trimmed under the shortest
+// duration policy.
+func (msgs Messages) VideoMuxTrackTrimmedLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxTrackTrimmedLabel", nil)
+}
+
+// VideoMuxAudioSectionLabel says "Audio Track"
+// in the language the app shows.
+//
+// Section label for the selected audio track control in the mux modal.
+func VideoMuxAudioSectionLabel() string { return In(i18n.Locale()).VideoMuxAudioSectionLabel() }
+
+// VideoMuxAudioSectionLabel says "Audio Track"
+// in the language of msgs.
+//
+// Section label for the selected audio track control in the mux modal.
+func (msgs Messages) VideoMuxAudioSectionLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxAudioSectionLabel", nil)
+}
+
+// VideoMuxAudioUnselected says "No audio track selected"
+// in the language the app shows.
+//
+// Placeholder text shown before the user picks an audio track to mux.
+func VideoMuxAudioUnselected() string { return In(i18n.Locale()).VideoMuxAudioUnselected() }
+
+// VideoMuxAudioUnselected says "No audio track selected"
+// in the language of msgs.
+//
+// Placeholder text shown before the user picks an audio track to mux.
+func (msgs Messages) VideoMuxAudioUnselected() string {
+	return Catalog.Format(msgs.locale, "videoMuxAudioUnselected", nil)
+}
+
+// VideoMuxChooseAudio says "Choose Audio"
+// in the language the app shows.
+//
+// Button label to open the in-place audio picker when no track is selected.
+func VideoMuxChooseAudio() string { return In(i18n.Locale()).VideoMuxChooseAudio() }
+
+// VideoMuxChooseAudio says "Choose Audio"
+// in the language of msgs.
+//
+// Button label to open the in-place audio picker when no track is selected.
+func (msgs Messages) VideoMuxChooseAudio() string {
+	return Catalog.Format(msgs.locale, "videoMuxChooseAudio", nil)
+}
+
+// VideoMuxChangeAudio says "Change Audio"
+// in the language the app shows.
+//
+// Button label to open the in-place audio picker to replace the selected
+// track.
+func VideoMuxChangeAudio() string { return In(i18n.Locale()).VideoMuxChangeAudio() }
+
+// VideoMuxChangeAudio says "Change Audio"
+// in the language of msgs.
+//
+// Button label to open the in-place audio picker to replace the selected
+// track.
+func (msgs Messages) VideoMuxChangeAudio() string {
+	return Catalog.Format(msgs.locale, "videoMuxChangeAudio", nil)
+}
+
+// VideoMuxProbePending says "Checking original audio..."
+// in the language the app shows.
+//
+// Lightweight status text shown while probing whether the source video has
+// an audio track.
+func VideoMuxProbePending() string { return In(i18n.Locale()).VideoMuxProbePending() }
+
+// VideoMuxProbePending says "Checking original audio..."
+// in the language of msgs.
+//
+// Lightweight status text shown while probing whether the source video has
+// an audio track.
+func (msgs Messages) VideoMuxProbePending() string {
+	return Catalog.Format(msgs.locale, "videoMuxProbePending", nil)
+}
+
+// VideoMuxSourceNoAudioHint says "Source video has no audio track; locked to replace mode"
+// in the language the app shows.
+//
+// Factual hint shown when the source video has no audio stream so mix mode
+// is locked out.
+func VideoMuxSourceNoAudioHint() string { return In(i18n.Locale()).VideoMuxSourceNoAudioHint() }
+
+// VideoMuxSourceNoAudioHint says "Source video has no audio track; locked to replace mode"
+// in the language of msgs.
+//
+// Factual hint shown when the source video has no audio stream so mix mode
+// is locked out.
+func (msgs Messages) VideoMuxSourceNoAudioHint() string {
+	return Catalog.Format(msgs.locale, "videoMuxSourceNoAudioHint", nil)
+}
+
+// VideoMuxProbeFailedHint says "Could not detect original audio track"
+// in the language the app shows.
+//
+// Non-blocking warning shown when probing source video audio fails.
+func VideoMuxProbeFailedHint() string { return In(i18n.Locale()).VideoMuxProbeFailedHint() }
+
+// VideoMuxProbeFailedHint says "Could not detect original audio track"
+// in the language of msgs.
+//
+// Non-blocking warning shown when probing source video audio fails.
+func (msgs Messages) VideoMuxProbeFailedHint() string {
+	return Catalog.Format(msgs.locale, "videoMuxProbeFailedHint", nil)
+}
+
+// VideoMuxVolumeLabel says "Volume Balance"
+// in the language the app shows.
+//
+// Section label for original and new audio volume sliders.
+func VideoMuxVolumeLabel() string { return In(i18n.Locale()).VideoMuxVolumeLabel() }
+
+// VideoMuxVolumeLabel says "Volume Balance"
+// in the language of msgs.
+//
+// Section label for original and new audio volume sliders.
+func (msgs Messages) VideoMuxVolumeLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxVolumeLabel", nil)
+}
+
+// VideoMuxAlignStart says "Align Start"
+// in the language the app shows.
+//
+// Quick-align button that sets audio start offset to 00:00.000.
+func VideoMuxAlignStart() string { return In(i18n.Locale()).VideoMuxAlignStart() }
+
+// VideoMuxAlignStart says "Align Start"
+// in the language of msgs.
+//
+// Quick-align button that sets audio start offset to 00:00.000.
+func (msgs Messages) VideoMuxAlignStart() string {
+	return Catalog.Format(msgs.locale, "videoMuxAlignStart", nil)
+}
+
+// VideoMuxAlignCenter says "Align Center"
+// in the language the app shows.
+//
+// Quick-align button that centers a shorter audio track within the video
+// duration.
+func VideoMuxAlignCenter() string { return In(i18n.Locale()).VideoMuxAlignCenter() }
+
+// VideoMuxAlignCenter says "Align Center"
+// in the language of msgs.
+//
+// Quick-align button that centers a shorter audio track within the video
+// duration.
+func (msgs Messages) VideoMuxAlignCenter() string {
+	return Catalog.Format(msgs.locale, "videoMuxAlignCenter", nil)
+}
+
+// VideoMuxAlignEnd says "Align End"
+// in the language the app shows.
+//
+// Quick-align button that aligns the end of a shorter audio track with the
+// end of the video.
+func VideoMuxAlignEnd() string { return In(i18n.Locale()).VideoMuxAlignEnd() }
+
+// VideoMuxAlignEnd says "Align End"
+// in the language of msgs.
+//
+// Quick-align button that aligns the end of a shorter audio track with the
+// end of the video.
+func (msgs Messages) VideoMuxAlignEnd() string {
+	return Catalog.Format(msgs.locale, "videoMuxAlignEnd", nil)
+}
+
+// VideoMuxAlignAriaLabel says "Quick audio alignment"
+// in the language the app shows.
+//
+// Accessible label for the quick audio alignment button group.
+func VideoMuxAlignAriaLabel() string { return In(i18n.Locale()).VideoMuxAlignAriaLabel() }
+
+// VideoMuxAlignAriaLabel says "Quick audio alignment"
+// in the language of msgs.
+//
+// Accessible label for the quick audio alignment button group.
+func (msgs Messages) VideoMuxAlignAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxAlignAriaLabel", nil)
+}
+
+// VideoMuxSourceTooShort says "This video is too short to mux audio (must be at least 0.1s)"
+// in the language the app shows.
+//
+// Notice shown when the source video is shorter than the minimum 0.1s mux
+// duration.
+func VideoMuxSourceTooShort() string { return In(i18n.Locale()).VideoMuxSourceTooShort() }
+
+// VideoMuxSourceTooShort says "This video is too short to mux audio (must be at least 0.1s)"
+// in the language of msgs.
+//
+// Notice shown when the source video is shorter than the minimum 0.1s mux
+// duration.
+func (msgs Messages) VideoMuxSourceTooShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxSourceTooShort", nil)
+}
+
+// VideoMuxSelectAudioRequired says "Select an audio track to continue"
+// in the language the app shows.
+//
+// Inline validation hint when no audio track is selected.
+func VideoMuxSelectAudioRequired() string { return In(i18n.Locale()).VideoMuxSelectAudioRequired() }
+
+// VideoMuxSelectAudioRequired says "Select an audio track to continue"
+// in the language of msgs.
+//
+// Inline validation hint when no audio track is selected.
+func (msgs Messages) VideoMuxSelectAudioRequired() string {
+	return Catalog.Format(msgs.locale, "videoMuxSelectAudioRequired", nil)
+}
+
+// VideoMuxAudioInvalidDuration says "Selected audio has invalid duration"
+// in the language the app shows.
+//
+// Inline validation error when the selected audio duration is missing or
+// non-positive.
+func VideoMuxAudioInvalidDuration() string { return In(i18n.Locale()).VideoMuxAudioInvalidDuration() }
+
+// VideoMuxAudioInvalidDuration says "Selected audio has invalid duration"
+// in the language of msgs.
+//
+// Inline validation error when the selected audio duration is missing or
+// non-positive.
+func (msgs Messages) VideoMuxAudioInvalidDuration() string {
+	return Catalog.Format(msgs.locale, "videoMuxAudioInvalidDuration", nil)
+}
+
+// VideoMuxPickerTitle says "Choose Audio Track"
+// in the language the app shows.
+//
+// Header title for the in-place audio picker view inside the mux modal.
+func VideoMuxPickerTitle() string { return In(i18n.Locale()).VideoMuxPickerTitle() }
+
+// VideoMuxPickerTitle says "Choose Audio Track"
+// in the language of msgs.
+//
+// Header title for the in-place audio picker view inside the mux modal.
+func (msgs Messages) VideoMuxPickerTitle() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerTitle", nil)
+}
+
+// VideoMuxPickerSourcesAriaLabel says "Audio source categories"
+// in the language the app shows.
+//
+// Accessible label for the four audio source tabs in the mux picker view.
+func VideoMuxPickerSourcesAriaLabel() string {
+	return In(i18n.Locale()).VideoMuxPickerSourcesAriaLabel()
+}
+
+// VideoMuxPickerSourcesAriaLabel says "Audio source categories"
+// in the language of msgs.
+//
+// Accessible label for the four audio source tabs in the mux picker view.
+func (msgs Messages) VideoMuxPickerSourcesAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerSourcesAriaLabel", nil)
+}
+
+// VideoMuxPickerLocalTab says "Local File"
+// in the language the app shows.
+//
+// Tab label for importing a local audio file in the mux picker view.
+func VideoMuxPickerLocalTab() string { return In(i18n.Locale()).VideoMuxPickerLocalTab() }
+
+// VideoMuxPickerLocalTab says "Local File"
+// in the language of msgs.
+//
+// Tab label for importing a local audio file in the mux picker view.
+func (msgs Messages) VideoMuxPickerLocalTab() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerLocalTab", nil)
+}
+
+// VideoMuxPickerSearchAriaLabel says "Search audio tracks"
+// in the language the app shows.
+//
+// Accessible label for the search input in the mux audio picker view.
+func VideoMuxPickerSearchAriaLabel() string { return In(i18n.Locale()).VideoMuxPickerSearchAriaLabel() }
+
+// VideoMuxPickerSearchAriaLabel says "Search audio tracks"
+// in the language of msgs.
+//
+// Accessible label for the search input in the mux audio picker view.
+func (msgs Messages) VideoMuxPickerSearchAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerSearchAriaLabel", nil)
+}
+
+// VideoMuxPickerEmptyCanvas says "No ready audio nodes on this canvas"
+// in the language the app shows.
+//
+// Empty state text for the canvas audio nodes tab in the mux picker view.
+func VideoMuxPickerEmptyCanvas() string { return In(i18n.Locale()).VideoMuxPickerEmptyCanvas() }
+
+// VideoMuxPickerEmptyCanvas says "No ready audio nodes on this canvas"
+// in the language of msgs.
+//
+// Empty state text for the canvas audio nodes tab in the mux picker view.
+func (msgs Messages) VideoMuxPickerEmptyCanvas() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerEmptyCanvas", nil)
+}
+
+// VideoMuxPickerEmptyProject says "No ready audio assets in this project"
+// in the language the app shows.
+//
+// Empty state text for the project audio assets tab in the mux picker view.
+func VideoMuxPickerEmptyProject() string { return In(i18n.Locale()).VideoMuxPickerEmptyProject() }
+
+// VideoMuxPickerEmptyProject says "No ready audio assets in this project"
+// in the language of msgs.
+//
+// Empty state text for the project audio assets tab in the mux picker view.
+func (msgs Messages) VideoMuxPickerEmptyProject() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerEmptyProject", nil)
+}
+
+// VideoMuxPickerEmptyLibrary says "No audio items in this library scope"
+// in the language the app shows.
+//
+// Empty state text for the library audio items tab in the mux picker view.
+func VideoMuxPickerEmptyLibrary() string { return In(i18n.Locale()).VideoMuxPickerEmptyLibrary() }
+
+// VideoMuxPickerEmptyLibrary says "No audio items in this library scope"
+// in the language of msgs.
+//
+// Empty state text for the library audio items tab in the mux picker view.
+func (msgs Messages) VideoMuxPickerEmptyLibrary() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerEmptyLibrary", nil)
+}
+
+// VideoMuxPickerAuditionPlay says "Preview {name}"
+// in the language the app shows.
+//
+// Accessible label for playing a single audio candidate inside the picker
+// list.
+func VideoMuxPickerAuditionPlay(name string) string {
+	return In(i18n.Locale()).VideoMuxPickerAuditionPlay(name)
+}
+
+// VideoMuxPickerAuditionPlay says "Preview {name}"
+// in the language of msgs.
+//
+// Accessible label for playing a single audio candidate inside the picker
+// list.
+func (msgs Messages) VideoMuxPickerAuditionPlay(name string) string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerAuditionPlay", map[string]any{"name": name})
+}
+
+// VideoMuxPickerAuditionPause says "Stop previewing {name}"
+// in the language the app shows.
+//
+// Accessible label for stopping an auditioning audio candidate inside the
+// picker list.
+func VideoMuxPickerAuditionPause(name string) string {
+	return In(i18n.Locale()).VideoMuxPickerAuditionPause(name)
+}
+
+// VideoMuxPickerAuditionPause says "Stop previewing {name}"
+// in the language of msgs.
+//
+// Accessible label for stopping an auditioning audio candidate inside the
+// picker list.
+func (msgs Messages) VideoMuxPickerAuditionPause(name string) string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerAuditionPause", map[string]any{"name": name})
+}
+
+// VideoMuxPickerLocalHint says "Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets"
+// in the language the app shows.
+//
+// Informational text describing supported audio formats and project asset
+// archival in the local file tab.
+func VideoMuxPickerLocalHint() string { return In(i18n.Locale()).VideoMuxPickerLocalHint() }
+
+// VideoMuxPickerLocalHint says "Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets"
+// in the language of msgs.
+//
+// Informational text describing supported audio formats and project asset
+// archival in the local file tab.
+func (msgs Messages) VideoMuxPickerLocalHint() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerLocalHint", nil)
+}
+
+// VideoMuxPickerChooseLocal says "Choose Audio File"
+// in the language the app shows.
+//
+// Button label to open the native audio file chooser dialog.
+func VideoMuxPickerChooseLocal() string { return In(i18n.Locale()).VideoMuxPickerChooseLocal() }
+
+// VideoMuxPickerChooseLocal says "Choose Audio File"
+// in the language of msgs.
+//
+// Button label to open the native audio file chooser dialog.
+func (msgs Messages) VideoMuxPickerChooseLocal() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerChooseLocal", nil)
+}
+
+// VideoMuxPickerImporting says "Importing audio..."
+// in the language the app shows.
+//
+// Button label shown while importing a chosen local audio file.
+func VideoMuxPickerImporting() string { return In(i18n.Locale()).VideoMuxPickerImporting() }
+
+// VideoMuxPickerImporting says "Importing audio..."
+// in the language of msgs.
+//
+// Button label shown while importing a chosen local audio file.
+func (msgs Messages) VideoMuxPickerImporting() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerImporting", nil)
+}
+
+// VideoMuxPickerImportFailed says "Failed to import audio file"
+// in the language the app shows.
+//
+// Fallback error message when importing a local audio file fails.
+func VideoMuxPickerImportFailed() string { return In(i18n.Locale()).VideoMuxPickerImportFailed() }
+
+// VideoMuxPickerImportFailed says "Failed to import audio file"
+// in the language of msgs.
+//
+// Fallback error message when importing a local audio file fails.
+func (msgs Messages) VideoMuxPickerImportFailed() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerImportFailed", nil)
+}
+
+// VideoMuxPickerLoadFailed says "Failed to load audio list"
+// in the language the app shows.
+//
+// Fallback error message when loading audio candidates fails.
+func VideoMuxPickerLoadFailed() string { return In(i18n.Locale()).VideoMuxPickerLoadFailed() }
+
+// VideoMuxPickerLoadFailed says "Failed to load audio list"
+// in the language of msgs.
+//
+// Fallback error message when loading audio candidates fails.
+func (msgs Messages) VideoMuxPickerLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerLoadFailed", nil)
+}
+
+// VideoMuxPickerAudioDurationUnknown says "Unknown duration"
+// in the language the app shows.
+//
+// Fallback label when an audio candidate has no recorded duration.
+func VideoMuxPickerAudioDurationUnknown() string {
+	return In(i18n.Locale()).VideoMuxPickerAudioDurationUnknown()
+}
+
+// VideoMuxPickerAudioDurationUnknown says "Unknown duration"
+// in the language of msgs.
+//
+// Fallback label when an audio candidate has no recorded duration.
+func (msgs Messages) VideoMuxPickerAudioDurationUnknown() string {
+	return Catalog.Format(msgs.locale, "videoMuxPickerAudioDurationUnknown", nil)
+}
+
+// TasksLocalOpAudioFade says "Audio Fade"
+// in the language the app shows.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for audio fade processing.
+func TasksLocalOpAudioFade() string { return In(i18n.Locale()).TasksLocalOpAudioFade() }
+
+// TasksLocalOpAudioFade says "Audio Fade"
+// in the language of msgs.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for audio fade processing.
+func (msgs Messages) TasksLocalOpAudioFade() string {
+	return Catalog.Format(msgs.locale, "tasksLocalOpAudioFade", nil)
+}
+
+// NodeAudioFadeName says "{sourceName} · Fade"
+// in the language the app shows.
+//
+// Default automatic node name for an audio node created by applying fade-in
+// or fade-out to a source audio node.
+func NodeAudioFadeName(sourceName string) string {
+	return In(i18n.Locale()).NodeAudioFadeName(sourceName)
+}
+
+// NodeAudioFadeName says "{sourceName} · Fade"
+// in the language of msgs.
+//
+// Default automatic node name for an audio node created by applying fade-in
+// or fade-out to a source audio node.
+func (msgs Messages) NodeAudioFadeName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeAudioFadeName", map[string]any{"sourceName": sourceName})
+}
+
+// ErrAudioFadeInvalidParams says "Invalid fade parameters. Check the fade-in and fade-out durations"
+// in the language the app shows.
+//
+// Error when audio fade parameters are invalid or negative.
+func ErrAudioFadeInvalidParams() string { return In(i18n.Locale()).ErrAudioFadeInvalidParams() }
+
+// ErrAudioFadeInvalidParams says "Invalid fade parameters. Check the fade-in and fade-out durations"
+// in the language of msgs.
+//
+// Error when audio fade parameters are invalid or negative.
+func (msgs Messages) ErrAudioFadeInvalidParams() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeInvalidParams", nil)
+}
+
+// ErrAudioFadeSourceTooShort says "This audio is too short to fade (must be at least 0.1s)"
+// in the language the app shows.
+//
+// Error when source audio duration is below 100ms.
+func ErrAudioFadeSourceTooShort() string { return In(i18n.Locale()).ErrAudioFadeSourceTooShort() }
+
+// ErrAudioFadeSourceTooShort says "This audio is too short to fade (must be at least 0.1s)"
+// in the language of msgs.
+//
+// Error when source audio duration is below 100ms.
+func (msgs Messages) ErrAudioFadeSourceTooShort() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeSourceTooShort", nil)
+}
+
+// ErrAudioFadeTooShort says "Non-zero fade duration must be at least 0.1 seconds"
+// in the language the app shows.
+//
+// Error when an enabled fade-in or fade-out duration is shorter than 100ms.
+func ErrAudioFadeTooShort() string { return In(i18n.Locale()).ErrAudioFadeTooShort() }
+
+// ErrAudioFadeTooShort says "Non-zero fade duration must be at least 0.1 seconds"
+// in the language of msgs.
+//
+// Error when an enabled fade-in or fade-out duration is shorter than 100ms.
+func (msgs Messages) ErrAudioFadeTooShort() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeTooShort", nil)
+}
+
+// ErrAudioFadeOverlap says "Fade-in and fade-out durations cannot exceed the audio duration"
+// in the language the app shows.
+//
+// Error when fade-in and fade-out durations overlap or exceed total
+// duration.
+func ErrAudioFadeOverlap() string { return In(i18n.Locale()).ErrAudioFadeOverlap() }
+
+// ErrAudioFadeOverlap says "Fade-in and fade-out durations cannot exceed the audio duration"
+// in the language of msgs.
+//
+// Error when fade-in and fade-out durations overlap or exceed total
+// duration.
+func (msgs Messages) ErrAudioFadeOverlap() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeOverlap", nil)
+}
+
+// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before processing"
+// in the language the app shows.
+//
+// Error when both fade-in and fade-out durations are zero.
+func ErrAudioFadeUnchanged() string { return In(i18n.Locale()).ErrAudioFadeUnchanged() }
+
+// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before processing"
+// in the language of msgs.
+//
+// Error when both fade-in and fade-out durations are zero.
+func (msgs Messages) ErrAudioFadeUnchanged() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeUnchanged", nil)
+}
+
 // CanvasMenuAudioFade says "Audio Fade"
 // in the language the app shows.
 //
@@ -28344,4 +29372,22 @@ func ViewerDerivationFadeNone() string { return In(i18n.Locale()).ViewerDerivati
 // source info.
 func (msgs Messages) ViewerDerivationFadeNone() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationFadeNone", nil)
+}
+
+// ViewerDerivationAudioAssetFallback says "Audio asset"
+// in the language the app shows.
+//
+// Fallback display name when a muxed audio input asset has no recorded
+// name.
+func ViewerDerivationAudioAssetFallback() string {
+	return In(i18n.Locale()).ViewerDerivationAudioAssetFallback()
+}
+
+// ViewerDerivationAudioAssetFallback says "Audio asset"
+// in the language of msgs.
+//
+// Fallback display name when a muxed audio input asset has no recorded
+// name.
+func (msgs Messages) ViewerDerivationAudioAssetFallback() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationAudioAssetFallback", nil)
 }

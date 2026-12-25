@@ -1,11 +1,11 @@
 # mediajob
 
-管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go) 与 [process.go](process.go)
+管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go)、[video_mux_audio.go](video_mux_audio.go) 与 [process.go](process.go)
 
 ## 职责与依赖边界
 
 - 与云端 AI 生成引擎（[generation](../generation/README.md)）完全平行独立，仅依赖 [asset](../asset/README.md) 与 [platform](../platform/README.md)，不写入 SQLite 任务表，不锁定画布源节点，也不导入 `generation`、`node`、`project`、`undo`、`locales` 或桌面 GUI 包
-- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置 `OperationVideoTrim`（`"video_trim"`）与 `OperationAudioFade`（`"audio_fade"`）
+- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置操作为 `OperationVideoTrim`（`"video_trim"`）、`OperationAudioFade`（`"audio_fade"`）与 `OperationVideoMuxAudio`（`"video_mux_audio"`）
 - 业务参数校验、预期输出时长计算、FFmpeg 命令构造与衍生参数组装唯一归属各自 `OperationSpec`（不在 `internal/node` 重复编写工具参数校验），产物落盘通过装配层注入的 `OutputCommitter` 完成
 
 ## 核心状态与生命周期
@@ -13,7 +13,7 @@
 任务状态闭集为 `queued`、`running`、`archiving`（活跃/非终态）与 `succeeded`、`failed`、`cancelled`（终态），单项目内存中最多保留 `DefaultMaxTerminalPerProject`（50）条终态记录，按完成时间与序列号淘汰最旧终态
 
 - **并发与进度**：默认最大并发槽位由 `DefaultMaxConcurrency(runtime.NumCPU())` 计算（`min(2, max(1, NumCPU/2))`），支持 `Config.MaxConcurrency` 覆盖；超出上限的任务按 FIFO 排队并在槽位释放时自动补位。FFmpeg 子进程附加 `-nostdin -progress pipe:1 -nostats` 解析 `out_time_us`（缺失回退 `out_time_ms`），进度封顶 `0.99` 直至提交成功后跃迁 `1.0`，经 `Config.OnEvent` 按节流间隔推送（桌面端映射为独立 `localMediaJobEvent` 频道，不推进全局 revision）
-- **单向锁序**：全链路遵守 `Store.WithWrite -> mediajob.mu` 单向锁序；`OperationSpec.Validate` 须在纯内存中完成，且队列持有内部互斥锁期间不得调用任何 SQLite、`asset` 查询或 `OutputCommitter` 回调
+- **单向锁序与准入协作**：全链路遵守 `Store.WithWrite -> mediajob.mu` 单向锁序；`OperationSpec.Validate` 须在纯内存中完成，且队列持有内部互斥锁期间不得调用任何 SQLite、`asset` 查询或 `OutputCommitter` 回调。`EnqueueWithCommit(req, commitFn)`（`Enqueue` 复用同一核心）仅执行一次输入与参数校验，持锁通过暂停/关闭检查并递增 `admitting` 后释放锁，在无队列锁状态下执行 `commitFn`，结束后重新持锁递减 `admitting` 并广播唤醒：若 `commitFn` 失败则原样报错且零任务注册；若 `Close()` 超时强行收口置 `closed`/`paused`，则登记后不挂入队列，直接结算为终态 `failed`（`CodeLocalTranscodeInterrupted`）并返回 `(summary, nil)`（无僵尸 `queued` 任务且保持调用方已提交素材的创建事件一致）。`PauseForQuit` 先置 `pausing` 拒绝新准入并等待 `admitting == 0` 再置 `paused` 中断队列（期间不拉起新 worker），`Close()` 进入前先置 `closing` 阻断并发 `ResumeFromQuit`，`ResumeFromQuit` 仅在未关闭/未关闭中时对称复位 `pausing` 与 `paused`
 - **临时工作目录**：受管临时根目录由装配层设置为 `<DataDir>/tmp/media-jobs`，启动时调用 `CleanupTempRoot()` 清扫崩溃遗留子目录；单任务在 `<TempRoot>/<jobID>/` 独立执行，未提交 `*asset.PreparedMedia` 与工作目录由 worker 独占并在结束前先释放媒体再删除目录
 - **跨平台进程树回收**：Unix/Linux/macOS 以独立进程组隔离 FFmpeg 并在取消或退出时发 `SIGTERM`、宽限后 `SIGKILL`（见 [proc_unix.go](proc_unix.go)）；Windows 使用 Job Object / 进程树终止机制（见 [proc_windows.go](proc_windows.go)）
 - **取消与不可取消提交边界**：`queued` 立即出队置 `cancelled`；`running` 终止进程树并清理临时目录；`archiving` 准备期仍响应取消并释放未提交受管媒体；`OutputCommitter` 紧邻数据库写事务调用 `CommitDerivedOutputRequest.BeforeTransaction`，返回前取消中止提交并释放资源，返回 `nil` 后进入不可取消临界区，并发取消等待事务真实结算为 `succeeded` 或 `failed`
@@ -31,9 +31,18 @@
 - `ffprobe` 跳过 `attached_pic` 封面流选取首个可播放音频流并显式 `-map 0:<audioIndex> -vn`；有效音轨时长优先取选中流时长，缺失回退容器时长与入队 `source_duration_ms`，以此复核最小时长与不重叠约束、计算 `ExpectedDurationUS` 与淡出起点；滤镜固定使用线性 `tri` 曲线（`afade=t=in/out:...:curve=tri`）并保持源容器格式输出：`wav` → `pcm_s16le`、`mp3` → `libmp3lame -q:a 2`、`flac` → `flac`、`ogg` 按源流编码选 `libvorbis -q:a 5` 或 `libopus -b:a 128k`
 - 输出校验要求就绪音频且 `DurationMS > 0`，与有效音轨时长双向容差不超过 `min(250, max(50, effective_duration_ms / 2))` 毫秒；产出 `AudioFadeOutputParams` 写入 `asset_derivations.params_json`（含 `fade_in_ms`、`fade_out_ms`、`curve`、`source_duration_ms`、`output_duration_ms`、`output_format`），归档后缀格式为 `-fade-in<mm>m<ss>s<mmm>ms-out<mm>m<ss>s<mmm>ms`
 
+## `video_mux_audio` 操作契约与只读音轨探测
+
+- `ProbeVideoAudio(ctx, path)` 复用共享流探测辅助函数解析首个非封面视频流（跳过 `attached_pic`）与音频流存在性，缺失 `ffprobe` 时返回 `CodeFFmpegNotFound`
+- 输入固定为双槽位：`slot 0` 为 `role = "source"`、`kind = "video"`（源视频），`slot 1` 为 `role = "audio"`、`kind = "audio"`（待合入音频）
+- `VideoMuxAudioParams` 校验模式闭集（`replace` / `mix`）、时长策略闭集（`match_video` / `loop_audio` / `shortest`）、`video_duration_ms >= 100`、`audio_duration_ms > 0`、偏移区间 `0 <= audio_offset_ms <= video_duration_ms - min(100, audio_duration_ms)`（兼容 `<100ms` 短音效尾部对齐）、`shortest` 预期输出时长 `>= 100ms`、两轨音量 `0..100`；`replace` 将 `original_volume_pct` 规范化为 `0` 且要求 `audio_volume_pct >= 1`，`mix` 要求两轨音量之和 `>= 1`
+- 源视频为 MP4 且未因 `shortest` 截短画面时直接 `-c:v copy` 无损保留视频流与旋转元数据；WebM 或 `shortest` 截短画面时复用 H.264 `yuv420p` + 偶数补边帧精确重编码
+- 参与处理的音频统一重采样至 `48000 Hz` 立体声并编码 AAC `192k` + `+faststart` 输出标准 MP4；新增音轨重采样后经 `asetpts=N/SR/TB` 重建连续样本时间轴以防止 `-stream_loop -1` 循环压缩音频提前截断；`mix` 模式若源视频无音轨返回 `CodeVideoMuxSourceNoAudio`，否则原声经 `aresample=async=1:first_pts=0` 保留既有起始偏移，经 `amix=normalize=0` 与 `alimiter=latency=1:level=0` 合成
+- 结果复核双向校验容器与音频流时长，以及视频流下界（`shortest` 截短视频时同步校验上界）；产出 `VideoMuxAudioOutputParams` JSON，归档后缀固定为 `-mux`
+
 ## 错误码与验证
 
-稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
+稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`video_mux_invalid_params`、`video_mux_invalid_offset`、`video_mux_output_too_short`、`video_mux_source_no_audio`、`video_mux_silent_output`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
 
 - 单域契约与真实 FFmpeg 验证：`CGO_ENABLED=0 go test ./internal/mediajob`
 - 并发安全验证：`CGO_ENABLED=1 go test -race ./internal/mediajob`

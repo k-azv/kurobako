@@ -1300,6 +1300,20 @@ export interface SubmitAudioFadeRequest {
 
 export type SubmitEvidence = "not_sent" | "rejected" | "accepted" | "ambiguous";
 
+export interface SubmitVideoMuxAudioRequest {
+  project_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  audio_asset_id?: string;
+  audio_library_item_id?: string;
+  mode: VideoMuxAudioMode;
+  original_volume_pct: number;
+  audio_volume_pct: number;
+  audio_offset_ms: number;
+  duration_policy: VideoMuxDurationPolicy;
+  source_bounds: SourceBounds;
+}
+
 export interface SubmitVideoTrimRequest {
   project_id: string;
   source_node_id: string;
@@ -1471,6 +1485,14 @@ export interface ValidationIssue {
   field: string;
   params?: Record<string, string>;
 }
+
+export interface VideoAudioProbeResult {
+  has_audio: boolean;
+}
+
+export type VideoMuxAudioMode = "replace" | "mix";
+
+export type VideoMuxDurationPolicy = "match_video" | "loop_audio" | "shortest";
 
 export interface Viewport {
   x: number;
@@ -1748,6 +1770,9 @@ export const Assets = {
   imageUploadURL(origin: string): Promise<string> {
     return call("Assets.ImageUploadURL", origin);
   },
+  importAudioFile(projectID: string, sourcePath: string): Promise<Asset> {
+    return call("Assets.ImportAudioFile", projectID, sourcePath);
+  },
   importImageFile(projectID: string, sourcePath: string): Promise<Asset> {
     return call("Assets.ImportImageFile", projectID, sourcePath);
   },
@@ -1766,6 +1791,9 @@ export const Assets = {
 } as const;
 
 export const MediaFiles = {
+  chooseAudio(): Promise<string> {
+    return call("MediaFiles.ChooseAudio");
+  },
   chooseDesignSheetMedia(): Promise<ChosenLocalMedia> {
     return call("MediaFiles.ChooseDesignSheetMedia");
   },
@@ -1799,8 +1827,14 @@ export const MediaJobs = {
   listProjectJobs(projectID: string): Promise<JobSummary[]> {
     return call("MediaJobs.ListProjectJobs", projectID);
   },
+  probeVideoAudio(projectID: string, assetID: string): Promise<VideoAudioProbeResult> {
+    return call("MediaJobs.ProbeVideoAudio", projectID, assetID);
+  },
   submitAudioFade(req: SubmitAudioFadeRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitAudioFade", req);
+  },
+  submitVideoMuxAudio(req: SubmitVideoMuxAudioRequest): Promise<JobSummary> {
+    return call("MediaJobs.SubmitVideoMuxAudio", req);
   },
   submitVideoTrim(req: SubmitVideoTrimRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitVideoTrim", req);

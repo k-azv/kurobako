@@ -1093,9 +1093,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       : undefined,
     applyVersionConfig: versionOps.applyVersionConfig,
     branchVersionToNode,
-    pendingViewerVideoFrameReload: derivedMedia.videoFrameExtract.pendingViewerReload,
-    extractVideoFrameFromViewer: derivedMedia.videoFrameExtract.extractFromViewer,
-    retryViewerVideoFrameReload: derivedMedia.videoFrameExtract.retryViewerReload,
+    ...derivedMedia.overlayProps,
     versionApplyFeedback: viewerApplyFeedback,
     configurationNode,
     setConfigurationNode,
@@ -1145,7 +1143,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setSaveDesignSheetSource,
     savePromptSource,
     setSavePromptSource,
-    ...derivedMedia.overlayProps,
     showNotice: notices.showNotice,
   };
 
@@ -1161,6 +1158,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               openImageEdit={derivedMedia.imageEdit.openFromNode}
               openVideoTrim={derivedMedia.videoTrim.openFromNode}
               openAudioFade={derivedMedia.audioFade.openFromNode}
+              openVideoMux={derivedMedia.videoMux.openFromNode}
               extractVideoFrame={derivedMedia.videoFrameExtract.extractFromCanvasNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}

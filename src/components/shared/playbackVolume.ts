@@ -41,6 +41,24 @@ function needsVolumeWrite(currentVolume: number, nextVolume: number): boolean {
   return Math.abs(currentVolume - nextVolume) > VOLUME_WRITE_TOLERANCE;
 }
 
+export function applyPlaybackGain(element: HTMLMediaElement, gain: number, muted: boolean): void {
+  const nextVolume = Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 0;
+  if (needsVolumeWrite(element.volume, nextVolume)) {
+    element.volume = nextVolume;
+    // WebKitGTK/GStreamer audio elements can discard the first write while pipeline state settles; retry once if read-back still differs
+    if (needsVolumeWrite(element.volume, nextVolume)) {
+      element.volume = nextVolume;
+    }
+  }
+  if (element.muted !== muted) {
+    element.muted = muted;
+    // Retry once when WebKitGTK/GStreamer discards the initial muted assignment before pipeline ready
+    if (element.muted !== muted) {
+      element.muted = muted;
+    }
+  }
+}
+
 export function applyPlaybackVolumeWithGain(
   element: HTMLMediaElement,
   state: PlaybackVolumeState,
@@ -49,28 +67,15 @@ export function applyPlaybackVolumeWithGain(
   const clampedMultiplier = Number.isFinite(gainMultiplier)
     ? Math.min(1, Math.max(0, gainMultiplier))
     : 1;
-  const nextVolume = Math.min(
-    1,
-    Math.max(0, playbackVolumeToGain(state.sliderPct) * clampedMultiplier),
+  applyPlaybackGain(
+    element,
+    playbackVolumeToGain(state.sliderPct) * clampedMultiplier,
+    state.muted,
   );
-  if (needsVolumeWrite(element.volume, nextVolume)) {
-    element.volume = nextVolume;
-    // WebKitGTK/GStreamer audio elements can discard the first write while pipeline state settles; retry once if read-back still differs
-    if (needsVolumeWrite(element.volume, nextVolume)) {
-      element.volume = nextVolume;
-    }
-  }
-  if (element.muted !== state.muted) {
-    element.muted = state.muted;
-    // Retry once when WebKitGTK/GStreamer discards the initial muted assignment before pipeline ready
-    if (element.muted !== state.muted) {
-      element.muted = state.muted;
-    }
-  }
 }
 
 export function applyPlaybackVolume(element: HTMLMediaElement, state: PlaybackVolumeState): void {
-  applyPlaybackVolumeWithGain(element, state, 1);
+  applyPlaybackGain(element, playbackVolumeToGain(state.sliderPct), state.muted);
 }
 
 export function parsePlaybackVolume(raw: string | null): PlaybackVolumeState {

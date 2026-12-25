@@ -73,6 +73,7 @@
 | 基于已有媒体成果的编辑（确定性裁剪、确定性批注、画笔蒙版局部重绘，以及后续扩图、擦除等） | 创建新节点，以原成果为输入；本地确定性处理与不可复放的蒙版重绘记录独立衍生来源而不写入 AI `Asset Metadata` |
 | 视频片段后台截取（`video_trim`） | 从就绪画布视频节点（含历史版本预览或任务锁定中的源节点）经独立 [mediajob](../internal/mediajob/README.md) 队列以 FFmpeg 帧精确重编码为标准 MP4，并在原视频右侧异步原子创建独立视频节点与可选 `node_references` 连线；不锁定源节点、不写入 AI `Asset Metadata`、`generation_tasks` 或 `undo.Service`（不清空重做栈），记录衍生来源与截取参数 |
 | 音频淡入淡出后台处理（`audio_fade`） | 从就绪画布音频节点（含历史版本预览或任务锁定中的源节点）经同一 [mediajob](../internal/mediajob/README.md) 队列按源容器格式应用线性 `afade`（`curve=tri`）重编码（`wav`/`mp3`/`flac`/`ogg`），并在原音频右侧异步原子创建独立音频节点（`224×64`）与可选 `node_references` 连线；不锁定源节点、不写入 AI `Asset Metadata`、`generation_tasks` 或 `undo.Service`（不清空重做栈），记录衍生来源与淡入淡出参数 |
+| 视频合入新音轨（`video_mux_audio`） | 从就绪画布视频节点（含历史版本预览或任务锁定中的源节点）选定画布音频、本项目音频、资源库音频（提交时经 `EnqueueWithCommit` 原子复用且仅新增时推进 `updated_at` 并发布创建事件）或受限本地音频导入，经 [mediajob](../internal/mediajob/README.md) 双输入队列按无损 MP4 流拷贝优先（WebM 或 `shortest` 截短时帧精确重编码）合流并统一归一化音频；在原视频右侧异步原子创建独立视频节点与单条源视频引用连线（不连源音频节点），不锁定源节点、不写入 AI `Asset Metadata` 或清空重做栈，记录双输入衍生来源（`slot 0` 原视频、`slot 1` 合入音轨）与合音参数 |
 | 视频单帧本地提取（`video_extract_frame`） | 从就绪画布视频节点（含历史版本素材或任务锁定中的源节点）经 FFmpeg 同步抽取首个非封面视频流的无损 PNG 并创建独立图片节点与 `node_references` 连线；仅记录衍生来源与抽帧参数，不写入 AI `Asset Metadata` 或 `generation_tasks`，不修改源节点，复用 `create_node` 双向撤销重做 |
 | 基于已有媒体成果的同步 AI 视角编辑（`image_angle`） | 经 `/upload/image-angle-node` 调用 `protocol/minimax/image` 单次编辑并创建源节点右侧独立图片节点与 `node_references` 连线；仅记录衍生来源与冻结模型/供应商快照，不写入 AI `Asset Metadata` 或 `generation_tasks`，不获取源节点任务锁，复用 `create_node` 双向撤销重做 |
 | 手动编辑剧本或 LLM 扩写/改写剧本 | 在原文本节点修订正文，不建新节点，不保存生成来源 metadata |
@@ -160,7 +161,7 @@
 | 节点 | 节点身份与类型、当前内容关联、可编辑配置、节点引用、版本应用、生成请求准备与任务锁 | 调用素材管理设置内容，经生成模块提交任务与接入成果 |
 | 素材管理 | 底层 `Blob`、本项目素材（文本正文与受管媒体）、预览/另存/批量导出落盘与单跳 `Asset Metadata` | 为项目、生成、编辑与资源库提供 `Blob` 与素材读写 |
 | 生成与历史 | 供应商配置与模型白名单、能力声明与校验、统一异步任务与冻结输入、调度恢复、归档协调与成功版本 | 向节点/配置提供目录、动态选项与求值校验，经协议与可选上传能力执行生成并协调归档 |
-| 本地媒体处理队列（`mediajob`） | 纯内存会话队列、注册制 `OperationSpec`（内置操作 `video_trim` 与 `audio_fade`）、CPU 并发槽位、跨平台进程树管理、临时目录与 Tier 1 输入占用保护 | 与 `generation` 平行独立，仅依赖 `asset` 与 `platform`；不锁定源节点、不写 SQLite 任务表，经 `app` 注入 `OutputCommitter` 异步落盘 |
+| 本地媒体处理队列（`mediajob`） | 纯内存会话队列、注册制 `OperationSpec`（内置 `video_trim`、`audio_fade`、`video_mux_audio`）、`EnqueueWithCommit` 准入与提交协作契约（`Store.WithWrite -> mediajob.mu` 单向锁序）、CPU 并发槽位、跨平台进程树管理、临时目录与 Tier 1 输入占用保护 | 与 `generation` 平行独立，仅依赖 `asset` 与 `platform`；不锁定源节点、不写 SQLite 任务表，经 `app` 注入 `OutputCommitter` 异步落盘 |
 | 编辑与输出 | 片段顺序、时长、剪裁、预览与作品输出任务 | 复用素材管理媒体并调用媒体处理引擎 |
 | 搜索 | 项目内与跨项目检索汇总与结果定位 | 委托各业务模块公开查询接口 |
 | 资源库管理 | 项目与全局资源库素材条目、已保存提示词（含附件）与设定卡（含多模态媒体项） | 独立持有 `Blob`，从素材管理取内容与 metadata，不参与生成调度 |
@@ -225,7 +226,7 @@ flowchart TD
 | --- | --- | --- |
 | 项目与画布布局（`projects`、`canvas_nodes`、`canvas_groups`） | 项目与画布 | 节点操作经节点模块，连线据节点引用呈现 |
 | 节点、当前内容、配置、引用与任务关联（`nodes`、`node_config`、`node_config_assets`、`node_references`） | 节点 | 遵循 [版本、提交与 metadata](#版本提交与-metadata) |
-| `Blob`、本项目素材、单跳 metadata 与衍生来源（`blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`asset_derivations`、`asset_derivation_inputs`） | 素材管理 | 5 类显式实体共享 `Blob`，归零即回收（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)）；衍生来源含本地确定性编辑、视频单帧提取 `video_extract_frame`、本地片段截取 `video_trim`、音频淡入淡出 `audio_fade` 与同步 AI 视角 `image_angle`，与 AI 配方隔离（见 [ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)、[ADR 0021](adr/0021-synchronous-ai-image-angle-derivation.md) 与 [ADR 0022](adr/0022-local-ffmpeg-media-job-queue-and-unified-task-list.md)） |
+| `Blob`、本项目素材、单跳 metadata 与衍生来源（`blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`asset_derivations`、`asset_derivation_inputs`） | 素材管理 | 5 类显式实体共享 `Blob`，归零即回收（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)）；衍生来源含本地确定性编辑、视频单帧提取 `video_extract_frame`、本地片段截取 `video_trim`、音频淡入淡出 `audio_fade`、视频合入新音轨 `video_mux_audio` 与同步 AI 视角 `image_angle`，与 AI 配方隔离（见 [ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)、[ADR 0021](adr/0021-synchronous-ai-image-angle-derivation.md) 与 [ADR 0022](adr/0022-local-ffmpeg-media-job-queue-and-unified-task-list.md)） |
 | 供应商配置与凭据 | 生成与历史 | 存 `providers.json`；配置、任务与 metadata 仅存 `provider_id` |
 | 任务、候选、冻结输入与成功版本（`generation_tasks`、`generation_task_candidates`、`generation_versions`、`generation_task_inputs`） | 生成与历史 | 未完成任务冻结输入；每条候选独立追踪执行、证据与远端定位符；版本配方以成果 `Asset Metadata` 为唯一权威 |
 | 编辑文档、片段、轨道与输出配置 | 编辑与输出 | 引用具体媒体，不修改原文件 |

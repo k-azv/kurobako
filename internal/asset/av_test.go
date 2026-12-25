@@ -16,6 +16,8 @@ import (
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 func runFFmpeg(t *testing.T, args ...string) {
@@ -324,5 +326,51 @@ func TestMediaToolExitAndProgressClassification(t *testing.T) {
 				t.Fatalf("err = %v, wantExit=%v wantSig=%v", err, tc.wantExit, tc.wantSig)
 			}
 		})
+	}
+}
+
+func TestImportAudioFileRejectsNonAudioAndDisguisedExtensions(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+	dir := t.TempDir()
+
+	validWAV := filepath.Join(dir, "voice.wav")
+	runFFmpeg(t, "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.5", "-c:a", "pcm_s16le", validWAV)
+
+	imgPath := filepath.Join(dir, "photo.png")
+	if err := os.WriteFile(imgPath, testkit.PNGShade(16, 16, 40), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	disguisedImg := filepath.Join(dir, "disguised-image.wav")
+	if err := os.WriteFile(disguisedImg, testkit.PNGShade(16, 16, 40), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	videoPath := filepath.Join(dir, "clip.mp4")
+	runFFmpeg(t, "-f", "lavfi", "-i", "color=size=64x48:rate=10", "-t", "0.3", "-c:v", "libx264", "-pix_fmt", "yuv420p", videoPath)
+	videoBytes, err := os.ReadFile(videoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disguisedVideo := filepath.Join(dir, "disguised-video.mp3")
+	if err := os.WriteFile(disguisedVideo, videoBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, bad := range []string{imgPath, disguisedImg, videoPath, disguisedVideo} {
+		var appErr *platform.AppError
+		if _, err := f.service.ImportAudioFile(f.ctx, "project", bad); !errors.As(err, &appErr) || appErr.Code != "media_type_mismatch" || !errors.Is(err, asset.ErrInvalidMedia) {
+			t.Fatalf("ImportAudioFile(%s) err = %v, want media_type_mismatch wrapping ErrInvalidMedia", filepath.Base(bad), err)
+		}
+		if list, err := f.service.ListProjectAssets(f.ctx, "project"); err != nil || len(list) != 0 {
+			t.Fatalf("assets leaked after rejected %s: len=%d err=%v", filepath.Base(bad), len(list), err)
+		}
+	}
+
+	imported, err := f.service.ImportAudioFile(f.ctx, "project", validWAV)
+	if err != nil || imported.Kind != "audio" || imported.MIMEType != "audio/wav" || imported.DurationMS < 400 {
+		t.Fatalf("ImportAudioFile(validWAV) = %#v, err=%v", imported, err)
+	}
+	if list, err := f.service.ListProjectAssets(f.ctx, "project"); err != nil || len(list) != 1 {
+		t.Fatalf("assets after valid import: len=%d err=%v", len(list), err)
 	}
 }

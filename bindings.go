@@ -764,6 +764,10 @@ func (api assetsAPI) ImportImageFile(ctx context.Context, projectID, sourcePath 
 	return wireValue(api.service.ImportImageFile(ctx, projectID, sourcePath))
 }
 
+func (api assetsAPI) ImportAudioFile(ctx context.Context, projectID, sourcePath string) (asset.Asset, error) {
+	return wireValue(api.service.ImportAudioFile(ctx, projectID, sourcePath))
+}
+
 func (api assetsAPI) ImportMediaFile(ctx context.Context, projectID, sourcePath string) (asset.Asset, error) {
 	return wireValue(api.service.ImportMediaFile(ctx, projectID, sourcePath))
 }
@@ -986,4 +990,18 @@ func (api mediaJobsAPI) SubmitAudioFade(ctx context.Context, req app.SubmitAudio
 		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.SubmitAudioFade(ctx, req))
+}
+
+func (api mediaJobsAPI) ProbeVideoAudio(ctx context.Context, projectID, assetID string) (app.VideoAudioProbeResult, error) {
+	if api.services == nil {
+		return wireValue(app.VideoAudioProbeResult{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+	}
+	return wireValue(api.services.ProbeVideoAudio(ctx, projectID, assetID))
+}
+
+func (api mediaJobsAPI) SubmitVideoMuxAudio(ctx context.Context, req app.SubmitVideoMuxAudioRequest) (mediajob.JobSummary, error) {
+	if api.services == nil {
+		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+	}
+	return wireValue(api.services.SubmitVideoMuxAudio(ctx, req))
 }

@@ -689,6 +689,7 @@ export interface CanvasContextMenuProps {
   extractFrame: CanvasNodeExtractFrameActions;
   onTrimVideo?: (nodeID: string) => void;
   onFadeAudio?: (nodeID: string) => void;
+  onMuxAudio?: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -723,6 +724,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     extractFrame,
     onTrimVideo,
     onFadeAudio,
+    onMuxAudio,
     onCrop,
     onAnnotate,
     onInpaint,
@@ -878,6 +880,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     extractFrame,
     onTrimVideo,
     onFadeAudio,
+    onMuxAudio,
     onCrop,
     onAnnotate,
     onInpaint,

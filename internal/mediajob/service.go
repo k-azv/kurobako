@@ -68,8 +68,12 @@ type Service struct {
 	projectJobs    map[string][]string
 	queue          []string
 	runningCount   int
+	pausing        bool
 	paused         bool
+	closing        bool
 	closed         bool
+	admitting      int
+	admitCond      *sync.Cond
 	nextCreateSeq  uint64
 	nextFinishSeq  uint64
 	eventQueue     []JobSummary
@@ -153,6 +157,7 @@ func New(cfg Config) (*Service, error) {
 		eventDone:             make(chan struct{}),
 	}
 	service.eventCond = sync.NewCond(&service.mu)
+	service.admitCond = sync.NewCond(&service.mu)
 	go service.eventLoop()
 	return service, nil
 }
@@ -225,7 +230,24 @@ func (service *Service) CleanupTempRoot() error {
 	return errors.Join(errs...)
 }
 
+func (service *Service) ProbeVideoAudio(ctx context.Context, path string) (VideoAudioProbe, error) {
+	streams, err := probeMediaStreams(ctx, service.ffprobePath, path)
+	if err != nil {
+		return VideoAudioProbe{}, err
+	}
+	return VideoAudioProbe{
+		HasVideo: streams.videoIndex >= 0,
+		HasAudio: streams.audioIndex >= 0,
+	}, nil
+}
+
 func (service *Service) Enqueue(req EnqueueRequest) (JobSummary, error) {
+	return service.EnqueueWithCommit(req, nil)
+}
+
+// EnqueueWithCommit 仅执行一次纯内存校验并在无队列锁状态下执行 commitFn，
+// 配合 PauseForQuit/Close 的 admitting 屏障保证 Store.WithWrite -> Service.mu 单向锁序与准入原子性
+func (service *Service) EnqueueWithCommit(req EnqueueRequest, commitFn func() error) (JobSummary, error) {
 	if strings.TrimSpace(req.ProjectID) == "" {
 		return JobSummary{}, platform.NewAppError("project_id_required", nil)
 	}
@@ -240,23 +262,73 @@ func (service *Service) Enqueue(req EnqueueRequest) (JobSummary, error) {
 	if err != nil {
 		return JobSummary{}, err
 	}
-	outputKind := plan.OutputKind
-	if outputKind == "" {
-		outputKind = spec.OutputKind
-	}
 	if strings.TrimSpace(plan.OutputFileName) == "" {
 		return JobSummary{}, fmt.Errorf("mediajob: operation %q returned empty output filename", spec.ID)
 	}
 	inputs := slices.Clone(req.Inputs)
 	sourceAssetID := inputs[0].AssetID
-	now := time.Now().UnixMilli()
 	jobID := rand.Text()
 
 	service.mu.Lock()
-	if service.paused || service.closed {
+	if service.pausing || service.paused || service.closing || service.closed {
 		service.mu.Unlock()
 		return JobSummary{}, platform.NewAppError(CodeLocalTranscodeInterrupted, nil)
 	}
+	if commitFn == nil {
+		snapshot := service.registerJobLocked(req, spec, plan, inputs, sourceAssetID, jobID, time.Now().UnixMilli())
+		service.mu.Unlock()
+		return snapshot, nil
+	}
+	service.admitting++
+	service.mu.Unlock()
+
+	released := false
+	defer func() {
+		if released {
+			return
+		}
+		service.mu.Lock()
+		service.admitting--
+		if service.admitting == 0 {
+			service.admitCond.Broadcast()
+		}
+		service.mu.Unlock()
+	}()
+
+	commitErr := commitFn()
+
+	service.mu.Lock()
+	released = true
+	service.admitting--
+	if service.admitting == 0 {
+		service.admitCond.Broadcast()
+	}
+	if commitErr != nil {
+		service.mu.Unlock()
+		return JobSummary{}, commitErr
+	}
+	// paused/closing/closed 时不挂入 queue 防僵尸任务，但 commitFn 已提交，需直接结算为终态并返 nil 以保持调用方事件与状态一致
+	if service.paused || service.closing || service.closed {
+		entry := service.insertJobLocked(req, spec, plan, inputs, sourceAssetID, jobID, time.Now().UnixMilli())
+		service.finishLocked(entry, StatusFailed, CodeLocalTranscodeInterrupted, nil, CommittedDerivedOutput{})
+		snapshot := entry.summary.clone()
+		service.mu.Unlock()
+		return snapshot, nil
+	}
+	snapshot := service.registerJobLocked(req, spec, plan, inputs, sourceAssetID, jobID, time.Now().UnixMilli())
+	service.mu.Unlock()
+	return snapshot, nil
+}
+
+func (service *Service) insertJobLocked(
+	req EnqueueRequest,
+	spec OperationSpec,
+	plan OperationPlan,
+	inputs []InputRef,
+	sourceAssetID string,
+	jobID string,
+	now int64,
+) *jobEntry {
 	service.nextCreateSeq++
 	entry := &jobEntry{
 		summary: JobSummary{
@@ -284,12 +356,24 @@ func (service *Service) Enqueue(req EnqueueRequest) (JobSummary, error) {
 	}
 	service.jobs[jobID] = entry
 	service.projectJobs[req.ProjectID] = append(service.projectJobs[req.ProjectID], jobID)
+	return entry
+}
+
+func (service *Service) registerJobLocked(
+	req EnqueueRequest,
+	spec OperationSpec,
+	plan OperationPlan,
+	inputs []InputRef,
+	sourceAssetID string,
+	jobID string,
+	now int64,
+) JobSummary {
+	entry := service.insertJobLocked(req, spec, plan, inputs, sourceAssetID, jobID, now)
 	service.queue = append(service.queue, jobID)
 	snapshot := entry.summary.clone()
 	service.enqueueEventLocked(snapshot)
 	service.dispatchLocked()
-	service.mu.Unlock()
-	return snapshot, nil
+	return snapshot
 }
 
 func validateInputs(inputs []InputRef) error {
@@ -467,9 +551,7 @@ func (service *Service) CancelJob(jobID string) (JobSummary, error) {
 	return snapshot, nil
 }
 
-func (service *Service) PauseForQuit(ctx context.Context) error {
-	service.mu.Lock()
-	service.paused = true
+func (service *Service) failQueuedAndCollectCancelsLocked() ([]context.CancelFunc, []chan struct{}) {
 	queued := append([]string(nil), service.queue...)
 	service.queue = nil
 	for _, id := range queued {
@@ -491,7 +573,30 @@ func (service *Service) PauseForQuit(ctx context.Context) error {
 		}
 		waits = append(waits, entry.done)
 	}
+	return cancels, waits
+}
+
+func (service *Service) PauseForQuit(ctx context.Context) error {
+	service.mu.Lock()
+	service.pausing = true
+	// 回调内获取同一互斥锁后再广播，消除 ctx.Err() 检查与 Wait() 之间的唤醒丢失窗口
+	stop := context.AfterFunc(ctx, func() {
+		service.mu.Lock()
+		service.admitCond.Broadcast()
+		service.mu.Unlock()
+	})
+	for service.admitting > 0 && ctx.Err() == nil {
+		service.admitCond.Wait()
+	}
+	if err := ctx.Err(); err != nil {
+		service.mu.Unlock()
+		stop()
+		return err
+	}
+	service.paused = true
+	cancels, waits := service.failQueuedAndCollectCancelsLocked()
 	service.mu.Unlock()
+	stop()
 
 	for _, cancelFn := range cancels {
 		cancelFn()
@@ -509,16 +614,22 @@ func (service *Service) PauseForQuit(ctx context.Context) error {
 
 func (service *Service) ResumeFromQuit() {
 	service.mu.Lock()
-	if service.closed {
+	if service.closed || service.closing {
 		service.mu.Unlock()
 		return
 	}
+	service.pausing = false
 	service.paused = false
 	service.dispatchLocked()
 	service.mu.Unlock()
 }
 
 func (service *Service) Close() error {
+	// 先置 closing 防止关闭期间并发 ResumeFromQuit 重新开放准入
+	service.mu.Lock()
+	service.closing = true
+	service.mu.Unlock()
+
 	closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	pauseErr := service.PauseForQuit(closeCtx)
@@ -532,7 +643,12 @@ func (service *Service) Close() error {
 	}
 	service.closed = true
 	service.paused = true
+	cancels, _ := service.failQueuedAndCollectCancelsLocked()
 	service.mu.Unlock()
+
+	for _, cancelFn := range cancels {
+		cancelFn()
+	}
 
 	service.wg.Wait()
 
@@ -545,7 +661,7 @@ func (service *Service) Close() error {
 }
 
 func (service *Service) dispatchLocked() {
-	if service.paused || service.closed {
+	if service.pausing || service.paused || service.closing || service.closed {
 		return
 	}
 	for service.runningCount < service.maxConcurrency && len(service.queue) > 0 {
@@ -896,5 +1012,9 @@ func nextTimestampLocked(prev int64) int64 {
 }
 
 func defaultOperations() []OperationSpec {
-	return []OperationSpec{videoTrimOperationSpec(), audioFadeOperationSpec()}
+	return []OperationSpec{
+		videoTrimOperationSpec(),
+		audioFadeOperationSpec(),
+		videoMuxAudioOperationSpec(),
+	}
 }

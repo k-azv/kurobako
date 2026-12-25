@@ -112,7 +112,7 @@ func prepareVideoTrim(ctx context.Context, env ExecutionEnv, job JobSnapshot, wo
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	streams, err := probeTrimStreams(ctx, env.FFprobePath, sourcePath)
+	streams, err := probeMediaStreams(ctx, env.FFprobePath, sourcePath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
@@ -175,7 +175,7 @@ func finalizeVideoTrim(
 	if !ok {
 		return OutputSpec{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	outStreams, err := probeTrimStreams(ctx, env.FFprobePath, plan.OutputPath)
+	outStreams, err := probeMediaStreams(ctx, env.FFprobePath, plan.OutputPath)
 	if err != nil {
 		return OutputSpec{}, err
 	}
@@ -213,14 +213,16 @@ func finalizeVideoTrim(
 }
 
 type probedStreams struct {
-	videoIndex    int
-	audioIndex    int
-	displayWidth  int
-	displayHeight int
-	fps           float64
+	videoIndex      int
+	audioIndex      int
+	displayWidth    int
+	displayHeight   int
+	fps             float64
+	videoDurationMS int64
+	audioDurationMS int64
 }
 
-func probeTrimStreams(ctx context.Context, ffprobePath, path string) (probedStreams, error) {
+func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStreams, error) {
 	if strings.TrimSpace(ffprobePath) == "" {
 		ffprobePath = "ffprobe"
 	}
@@ -243,6 +245,7 @@ func probeTrimStreams(ctx context.Context, ffprobePath, path string) (probedStre
 			CodecType    string `json:"codec_type"`
 			Width        int    `json:"width"`
 			Height       int    `json:"height"`
+			Duration     string `json:"duration"`
 			AvgFrameRate string `json:"avg_frame_rate"`
 			RFrameRate   string `json:"r_frame_rate"`
 			Disposition  struct {
@@ -268,6 +271,7 @@ func probeTrimStreams(ctx context.Context, ffprobePath, path string) (probedStre
 			result.videoIndex = stream.Index
 			result.displayWidth = stream.Width
 			result.displayHeight = stream.Height
+			result.videoDurationMS = parseProbeDurationMS(stream.Duration)
 			rotation, _ := strconv.ParseFloat(stream.Tags.Rotate, 64)
 			for _, sideData := range stream.SideData {
 				if sideData.Rotation != nil {
@@ -284,9 +288,22 @@ func probeTrimStreams(ctx context.Context, ffprobePath, path string) (probedStre
 		}
 		if stream.CodecType == "audio" && result.audioIndex < 0 {
 			result.audioIndex = stream.Index
+			result.audioDurationMS = parseProbeDurationMS(stream.Duration)
 		}
 	}
 	return result, nil
+}
+
+func parseProbeDurationMS(raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "N/A" {
+		return 0
+	}
+	seconds, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
+		return 0
+	}
+	return int64(math.Round(seconds * 1000))
 }
 
 func parseProbeFrameRate(raw string) float64 {

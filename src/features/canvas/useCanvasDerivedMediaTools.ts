@@ -1,5 +1,6 @@
 import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { AudioFadeTarget } from "@/components/shared/audioFade";
+import type { VideoMuxTarget } from "@/components/shared/videoMux";
 import type { VideoTrimTarget } from "@/components/shared/videoTrim";
 import type {
   CanvasOverlaySlotProps,
@@ -17,6 +18,7 @@ import {
   useCanvasVideoFrameExtract,
   type CanvasVideoFrameExtractController,
 } from "./useCanvasVideoFrameExtract";
+import { useCanvasVideoMux, type CanvasVideoMuxController } from "./useCanvasVideoMux";
 import { useCanvasVideoTrim, type CanvasVideoTrimController } from "./useCanvasVideoTrim";
 
 export interface UseCanvasDerivedMediaToolsOptions {
@@ -49,6 +51,9 @@ export interface UseCanvasDerivedMediaToolsOptions {
 
 type DerivedMediaOverlaySlotProps = Pick<
   CanvasOverlaySlotProps,
+  | "pendingViewerVideoFrameReload"
+  | "extractVideoFrameFromViewer"
+  | "retryViewerVideoFrameReload"
   | "imageEditTarget"
   | "openImageEditFromViewer"
   | "closeImageEdit"
@@ -61,6 +66,10 @@ type DerivedMediaOverlaySlotProps = Pick<
   | "openAudioFadeFromViewer"
   | "closeAudioFade"
   | "commitAudioFade"
+  | "videoMuxTarget"
+  | "openVideoMuxFromViewer"
+  | "closeVideoMux"
+  | "commitVideoMux"
 >;
 
 export interface CanvasDerivedMediaToolsController {
@@ -68,6 +77,7 @@ export interface CanvasDerivedMediaToolsController {
   readonly videoFrameExtract: CanvasVideoFrameExtractController;
   readonly videoTrim: CanvasVideoTrimController;
   readonly audioFade: CanvasAudioFadeController;
+  readonly videoMux: CanvasVideoMuxController;
   readonly hasActiveEditor: boolean;
   readonly overlayProps: DerivedMediaOverlaySlotProps;
   readonly clearMatching: (shouldClose: (nodeID: string) => boolean) => void;
@@ -79,6 +89,7 @@ export function useCanvasDerivedMediaTools(
   const [imageEditTarget, setImageEditTarget] = useState<DerivedImageEditTarget | null>(null);
   const [videoTrimTarget, setVideoTrimTarget] = useState<VideoTrimTarget | null>(null);
   const [audioFadeTarget, setAudioFadeTarget] = useState<AudioFadeTarget | null>(null);
+  const [videoMuxTarget, setVideoMuxTarget] = useState<VideoMuxTarget | null>(null);
 
   const imageEdit = useCanvasDerivedImageEditor({
     projectID: options.projectID,
@@ -138,14 +149,32 @@ export function useCanvasDerivedMediaTools(
     handoffFocusToNodeCard: options.handoffFocusToNodeCard,
   });
 
+  const videoMux = useCanvasVideoMux({
+    projectID: options.projectID,
+    target: videoMuxTarget,
+    setTarget: setVideoMuxTarget,
+    flow: options.flow,
+    setConfigurationNode: options.setConfigurationNode,
+    closeEditing: options.closeEditing,
+    closeViewer: options.closeViewer,
+    showNotice: options.notices.showNotice,
+    handoffFocusToNodeCard: options.handoffFocusToNodeCard,
+  });
+
   const clearMatching = (shouldClose: (nodeID: string) => boolean) => {
     imageEdit.clearMatching(shouldClose);
     videoTrim.clearMatching(shouldClose);
     audioFade.clearMatching(shouldClose);
+    videoMux.clearMatching(shouldClose);
   };
 
-  const hasActiveEditor = Boolean(imageEditTarget || videoTrimTarget || audioFadeTarget);
+  const hasActiveEditor = Boolean(
+    imageEditTarget || videoTrimTarget || audioFadeTarget || videoMuxTarget,
+  );
   const overlayProps: DerivedMediaOverlaySlotProps = {
+    pendingViewerVideoFrameReload: videoFrameExtract.pendingViewerReload,
+    extractVideoFrameFromViewer: videoFrameExtract.extractFromViewer,
+    retryViewerVideoFrameReload: videoFrameExtract.retryViewerReload,
     imageEditTarget,
     openImageEditFromViewer: imageEdit.openFromViewer,
     closeImageEdit: imageEdit.close,
@@ -158,6 +187,10 @@ export function useCanvasDerivedMediaTools(
     openAudioFadeFromViewer: audioFade.openFromViewer,
     closeAudioFade: audioFade.close,
     commitAudioFade: audioFade.commit,
+    videoMuxTarget,
+    openVideoMuxFromViewer: videoMux.openFromViewer,
+    closeVideoMux: videoMux.close,
+    commitVideoMux: videoMux.commit,
   };
 
   return {
@@ -165,6 +198,7 @@ export function useCanvasDerivedMediaTools(
     videoFrameExtract,
     videoTrim,
     audioFade,
+    videoMux,
     hasActiveEditor,
     overlayProps,
     clearMatching,

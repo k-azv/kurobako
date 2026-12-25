@@ -42,6 +42,10 @@
   "@shellFileDialogChooseImage": {
     "description": "Title of the native open-file dialog when selecting an image."
   },
+  "shellFileDialogChooseAudio": "Choose Audio",
+  "@shellFileDialogChooseAudio": {
+    "description": "Title of the native open-file dialog when selecting a local audio file."
+  },
   "shellFileDialogChooseMedia": "Choose Media",
   "@shellFileDialogChooseMedia": {
     "description": "Title of the native open-file dialog when selecting an image, video, or audio file."
@@ -3610,9 +3614,9 @@
   "@tasksLocalOpVideoTrim": {
     "description": "Localized operation label shown on local media job cards and completion notices for video trimming."
   },
-  "tasksLocalOpAudioFade": "Audio Fade",
-  "@tasksLocalOpAudioFade": {
-    "description": "Localized operation label shown on local media job cards and completion notices for audio fade processing."
+  "tasksLocalOpVideoMuxAudio": "Mux Audio",
+  "@tasksLocalOpVideoMuxAudio": {
+    "description": "Localized operation label shown on local media job cards and completion notices for muxing an audio track into a video."
   },
   "tasksLocalOpFallback": "Media processing",
   "@tasksLocalOpFallback": {
@@ -8250,13 +8254,13 @@
       }
     }
   },
-  "nodeAudioFadeName": "{sourceName} · Fade",
-  "@nodeAudioFadeName": {
-    "description": "Default automatic node name for an audio node created by applying fade-in or fade-out to a source audio node.",
+  "nodeVideoMuxAudioName": "{sourceName} · Audio Mix",
+  "@nodeVideoMuxAudioName": {
+    "description": "Default automatic node name for a video node created by muxing an audio track onto a source video node.",
     "placeholders": {
       "sourceName": {
         "type": "String",
-        "example": "Voiceover 1"
+        "example": "Shot 1"
       }
     }
   },
@@ -8296,25 +8300,25 @@
   "@errVideoTrimFullRangeUnchanged": {
     "description": "Error when a submitted video trim covers the entire unchanged source video."
   },
-  "errAudioFadeInvalidParams": "Invalid fade parameters. Check the fade-in and fade-out durations",
-  "@errAudioFadeInvalidParams": {
-    "description": "Error when audio fade parameters are invalid or negative."
+  "errVideoMuxInvalidParams": "Invalid audio mux settings. Check the selected tracks and options",
+  "@errVideoMuxInvalidParams": {
+    "description": "Error when audio mux request parameters or input track selections are invalid."
   },
-  "errAudioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
-  "@errAudioFadeSourceTooShort": {
-    "description": "Error when source audio duration is below 100ms."
+  "errVideoMuxInvalidOffset": "Audio start offset is out of range for this video",
+  "@errVideoMuxInvalidOffset": {
+    "description": "Error when the requested audio start offset exceeds the valid bounds of the source video."
   },
-  "errAudioFadeTooShort": "Non-zero fade duration must be at least 0.1 seconds",
-  "@errAudioFadeTooShort": {
-    "description": "Error when an enabled fade-in or fade-out duration is shorter than 100ms."
+  "errVideoMuxOutputTooShort": "Output duration must be at least 0.1 seconds",
+  "@errVideoMuxOutputTooShort": {
+    "description": "Error when trimming to the shorter track would produce a video shorter than 0.1 seconds."
   },
-  "errAudioFadeOverlap": "Fade-in and fade-out durations cannot exceed the audio duration",
-  "@errAudioFadeOverlap": {
-    "description": "Error when fade-in and fade-out durations overlap or exceed total duration."
+  "errVideoMuxSourceNoAudio": "Source video has no audio track to mix with",
+  "@errVideoMuxSourceNoAudio": {
+    "description": "Error when mix mode is requested for a source video that contains no audio stream."
   },
-  "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before processing",
-  "@errAudioFadeUnchanged": {
-    "description": "Error when both fade-in and fade-out durations are zero."
+  "errVideoMuxSilentOutput": "Keep at least one audio track above 0% volume",
+  "@errVideoMuxSilentOutput": {
+    "description": "Error when all active audio tracks are muted to 0% volume."
   },
   "errLocalTranscodeFailed": "Local media processing failed",
   "@errLocalTranscodeFailed": {
@@ -8573,10 +8577,6 @@
   "viewerDerivationSourceVideoFallback": "Source video",
   "@viewerDerivationSourceVideoFallback": {
     "description": "Fallback name for an unnamed or removed source video in the derivation source info panel."
-  },
-  "viewerDerivationSourceAudioFallback": "Source audio",
-  "@viewerDerivationSourceAudioFallback": {
-    "description": "Fallback name for an unnamed or removed source audio in the derivation source info panel."
   },
   "viewerDerivationRoleSource": "Source",
   "@viewerDerivationRoleSource": {
@@ -9196,6 +9196,300 @@
   "@viewerDerivationAudioNone": {
     "description": "Value shown when a trimmed video clip has no audio track."
   },
+  "viewerDerivationOpVideoMuxAudio": "Mux Audio",
+  "@viewerDerivationOpVideoMuxAudio": {
+    "description": "Human-readable operation label for videos created by muxing a new audio track."
+  },
+  "viewerDerivationSectionVideoMuxAudioParams": "Audio Mix Parameters",
+  "@viewerDerivationSectionVideoMuxAudioParams": {
+    "description": "Section heading and table caption for video audio mux parameters in the media viewer source info panel."
+  },
+  "viewerDerivationParamMuxMode": "Mix Mode",
+  "@viewerDerivationParamMuxMode": {
+    "description": "Row label for whether the new audio track replaces or mixes with original video audio."
+  },
+  "viewerDerivationMuxModeReplace": "Replace original audio",
+  "@viewerDerivationMuxModeReplace": {
+    "description": "Value shown when the original video audio was replaced by the new audio track."
+  },
+  "viewerDerivationMuxModeMix": "Mix with original audio",
+  "@viewerDerivationMuxModeMix": {
+    "description": "Value shown when the new audio track was mixed with the original video audio."
+  },
+  "viewerDerivationParamOriginalVolume": "Original Volume",
+  "@viewerDerivationParamOriginalVolume": {
+    "description": "Row label for the original video audio volume percentage in mix mode."
+  },
+  "viewerDerivationParamNewAudioVolume": "New Audio Volume",
+  "@viewerDerivationParamNewAudioVolume": {
+    "description": "Row label for the muxed new audio track volume percentage."
+  },
+  "viewerDerivationParamAudioOffset": "Start Offset",
+  "@viewerDerivationParamAudioOffset": {
+    "description": "Row label for the timeline offset where the muxed audio track starts."
+  },
+  "viewerDerivationParamDurationPolicy": "Duration Policy",
+  "@viewerDerivationParamDurationPolicy": {
+    "description": "Row label for how duration mismatches between video and audio are handled."
+  },
+  "viewerDerivationDurationMatchVideo": "Match video duration",
+  "@viewerDerivationDurationMatchVideo": {
+    "description": "Value shown when muxed audio is truncated or padded with silence to match the video duration."
+  },
+  "viewerDerivationDurationLoopAudio": "Loop audio to fill video",
+  "@viewerDerivationDurationLoopAudio": {
+    "description": "Value shown when a shorter audio track loops until the end of the video."
+  },
+  "viewerDerivationDurationShortest": "Trim to shorter",
+  "@viewerDerivationDurationShortest": {
+    "description": "Value shown when the output video is trimmed to end with the shorter track."
+  },
+  "viewerDerivationParamOutputDuration": "Output Duration",
+  "@viewerDerivationParamOutputDuration": {
+    "description": "Row label for the resulting duration of the muxed output video."
+  },
+  "viewerDerivationRoleMuxAudio": "Audio Track",
+  "@viewerDerivationRoleMuxAudio": {
+    "description": "Role label for the muxed audio input slot in derivation source info and tier-2 delete warnings."
+  },
+  "viewerDerivationSourceAudioFallback": "Source audio",
+  "@viewerDerivationSourceAudioFallback": {
+    "description": "Fallback name for an unnamed or removed source audio in the derivation source info panel."
+  },
+  "canvasMenuMuxAudio": "Mux Audio",
+  "@canvasMenuMuxAudio": {
+    "description": "Context menu item label for muxing a new audio track into a video node."
+  },
+  "canvasVideoMuxQueued": "Queued audio mux for \"{name}\"",
+  "@canvasVideoMuxQueued": {
+    "description": "Notice shown after a video audio mux job is queued in the background.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "videoMuxSubmitFailed": "Failed to queue audio mux",
+  "@videoMuxSubmitFailed": {
+    "description": "Fallback error message when submitting a video audio mux job fails."
+  },
+  "videoMuxTitle": "Mux Audio",
+  "@videoMuxTitle": {
+    "description": "Title of the video audio mux modal."
+  },
+  "videoMuxConfirm": "Start Mux",
+  "@videoMuxConfirm": {
+    "description": "Primary confirm button label to queue a video audio mux job."
+  },
+  "videoMuxVideoAriaLabel": "Video mux preview",
+  "@videoMuxVideoAriaLabel": {
+    "description": "Accessible label for the preview video element in the audio mux modal."
+  },
+  "videoMuxVideoLoadFailed": "Failed to load video preview",
+  "@videoMuxVideoLoadFailed": {
+    "description": "Error shown when the source video preview fails to load in the mux modal."
+  },
+  "videoMuxAudioLoadFailed": "Failed to load audio preview",
+  "@videoMuxAudioLoadFailed": {
+    "description": "Error shown when the selected audio track preview fails to load in the mux modal."
+  },
+  "videoMuxPlay": "Play preview",
+  "@videoMuxPlay": {
+    "description": "Button label to play the synchronized dual-track preview."
+  },
+  "videoMuxPause": "Pause preview",
+  "@videoMuxPause": {
+    "description": "Button label to pause the synchronized dual-track preview."
+  },
+  "videoMuxTimelineAriaLabel": "Dual-track alignment timeline",
+  "@videoMuxTimelineAriaLabel": {
+    "description": "Accessible label for the dual-track alignment timeline in the audio mux modal."
+  },
+  "videoMuxTrackVideoLabel": "Video",
+  "@videoMuxTrackVideoLabel": {
+    "description": "Label for the source video track row in the mux alignment timeline."
+  },
+  "videoMuxTrackAudioLabel": "New Audio",
+  "@videoMuxTrackAudioLabel": {
+    "description": "Label for the selected new audio track row in the mux alignment timeline."
+  },
+  "videoMuxTrackLoopBadge": "Loop ×{count}",
+  "@videoMuxTrackLoopBadge": {
+    "description": "Compact badge showing how many times the selected audio repeats across the video duration.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "videoMuxTrackTrimmedLabel": "Trimmed",
+  "@videoMuxTrackTrimmedLabel": {
+    "description": "Compact label indicating the video end is trimmed under the shortest duration policy."
+  },
+  "videoMuxAudioSectionLabel": "Audio Track",
+  "@videoMuxAudioSectionLabel": {
+    "description": "Section label for the selected audio track control in the mux modal."
+  },
+  "videoMuxAudioUnselected": "No audio track selected",
+  "@videoMuxAudioUnselected": {
+    "description": "Placeholder text shown before the user picks an audio track to mux."
+  },
+  "videoMuxChooseAudio": "Choose Audio",
+  "@videoMuxChooseAudio": {
+    "description": "Button label to open the in-place audio picker when no track is selected."
+  },
+  "videoMuxChangeAudio": "Change Audio",
+  "@videoMuxChangeAudio": {
+    "description": "Button label to open the in-place audio picker to replace the selected track."
+  },
+  "videoMuxProbePending": "Checking original audio...",
+  "@videoMuxProbePending": {
+    "description": "Lightweight status text shown while probing whether the source video has an audio track."
+  },
+  "videoMuxSourceNoAudioHint": "Source video has no audio track; locked to replace mode",
+  "@videoMuxSourceNoAudioHint": {
+    "description": "Factual hint shown when the source video has no audio stream so mix mode is locked out."
+  },
+  "videoMuxProbeFailedHint": "Could not detect original audio track",
+  "@videoMuxProbeFailedHint": {
+    "description": "Non-blocking warning shown when probing source video audio fails."
+  },
+  "videoMuxVolumeLabel": "Volume Balance",
+  "@videoMuxVolumeLabel": {
+    "description": "Section label for original and new audio volume sliders."
+  },
+  "videoMuxAlignStart": "Align Start",
+  "@videoMuxAlignStart": {
+    "description": "Quick-align button that sets audio start offset to 00:00.000."
+  },
+  "videoMuxAlignCenter": "Align Center",
+  "@videoMuxAlignCenter": {
+    "description": "Quick-align button that centers a shorter audio track within the video duration."
+  },
+  "videoMuxAlignEnd": "Align End",
+  "@videoMuxAlignEnd": {
+    "description": "Quick-align button that aligns the end of a shorter audio track with the end of the video."
+  },
+  "videoMuxAlignAriaLabel": "Quick audio alignment",
+  "@videoMuxAlignAriaLabel": {
+    "description": "Accessible label for the quick audio alignment button group."
+  },
+  "videoMuxSourceTooShort": "This video is too short to mux audio (must be at least 0.1s)",
+  "@videoMuxSourceTooShort": {
+    "description": "Notice shown when the source video is shorter than the minimum 0.1s mux duration."
+  },
+  "videoMuxSelectAudioRequired": "Select an audio track to continue",
+  "@videoMuxSelectAudioRequired": {
+    "description": "Inline validation hint when no audio track is selected."
+  },
+  "videoMuxAudioInvalidDuration": "Selected audio has invalid duration",
+  "@videoMuxAudioInvalidDuration": {
+    "description": "Inline validation error when the selected audio duration is missing or non-positive."
+  },
+  "videoMuxPickerTitle": "Choose Audio Track",
+  "@videoMuxPickerTitle": {
+    "description": "Header title for the in-place audio picker view inside the mux modal."
+  },
+  "videoMuxPickerSourcesAriaLabel": "Audio source categories",
+  "@videoMuxPickerSourcesAriaLabel": {
+    "description": "Accessible label for the four audio source tabs in the mux picker view."
+  },
+  "videoMuxPickerLocalTab": "Local File",
+  "@videoMuxPickerLocalTab": {
+    "description": "Tab label for importing a local audio file in the mux picker view."
+  },
+  "videoMuxPickerSearchAriaLabel": "Search audio tracks",
+  "@videoMuxPickerSearchAriaLabel": {
+    "description": "Accessible label for the search input in the mux audio picker view."
+  },
+  "videoMuxPickerEmptyCanvas": "No ready audio nodes on this canvas",
+  "@videoMuxPickerEmptyCanvas": {
+    "description": "Empty state text for the canvas audio nodes tab in the mux picker view."
+  },
+  "videoMuxPickerEmptyProject": "No ready audio assets in this project",
+  "@videoMuxPickerEmptyProject": {
+    "description": "Empty state text for the project audio assets tab in the mux picker view."
+  },
+  "videoMuxPickerEmptyLibrary": "No audio items in this library scope",
+  "@videoMuxPickerEmptyLibrary": {
+    "description": "Empty state text for the library audio items tab in the mux picker view."
+  },
+  "videoMuxPickerAuditionPlay": "Preview {name}",
+  "@videoMuxPickerAuditionPlay": {
+    "description": "Accessible label for playing a single audio candidate inside the picker list.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "videoMuxPickerAuditionPause": "Stop previewing {name}",
+  "@videoMuxPickerAuditionPause": {
+    "description": "Accessible label for stopping an auditioning audio candidate inside the picker list.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "videoMuxPickerLocalHint": "Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets",
+  "@videoMuxPickerLocalHint": {
+    "description": "Informational text describing supported audio formats and project asset archival in the local file tab."
+  },
+  "videoMuxPickerChooseLocal": "Choose Audio File",
+  "@videoMuxPickerChooseLocal": {
+    "description": "Button label to open the native audio file chooser dialog."
+  },
+  "videoMuxPickerImporting": "Importing audio...",
+  "@videoMuxPickerImporting": {
+    "description": "Button label shown while importing a chosen local audio file."
+  },
+  "videoMuxPickerImportFailed": "Failed to import audio file",
+  "@videoMuxPickerImportFailed": {
+    "description": "Fallback error message when importing a local audio file fails."
+  },
+  "videoMuxPickerLoadFailed": "Failed to load audio list",
+  "@videoMuxPickerLoadFailed": {
+    "description": "Fallback error message when loading audio candidates fails."
+  },
+  "videoMuxPickerAudioDurationUnknown": "Unknown duration",
+  "@videoMuxPickerAudioDurationUnknown": {
+    "description": "Fallback label when an audio candidate has no recorded duration."
+  },
+  "tasksLocalOpAudioFade": "Audio Fade",
+  "@tasksLocalOpAudioFade": {
+    "description": "Localized operation label shown on local media job cards and completion notices for audio fade processing."
+  },
+  "nodeAudioFadeName": "{sourceName} · Fade",
+  "@nodeAudioFadeName": {
+    "description": "Default automatic node name for an audio node created by applying fade-in or fade-out to a source audio node.",
+    "placeholders": {
+      "sourceName": {
+        "type": "String",
+        "example": "Voiceover 1"
+      }
+    }
+  },
+  "errAudioFadeInvalidParams": "Invalid fade parameters. Check the fade-in and fade-out durations",
+  "@errAudioFadeInvalidParams": {
+    "description": "Error when audio fade parameters are invalid or negative."
+  },
+  "errAudioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
+  "@errAudioFadeSourceTooShort": {
+    "description": "Error when source audio duration is below 100ms."
+  },
+  "errAudioFadeTooShort": "Non-zero fade duration must be at least 0.1 seconds",
+  "@errAudioFadeTooShort": {
+    "description": "Error when an enabled fade-in or fade-out duration is shorter than 100ms."
+  },
+  "errAudioFadeOverlap": "Fade-in and fade-out durations cannot exceed the audio duration",
+  "@errAudioFadeOverlap": {
+    "description": "Error when fade-in and fade-out durations overlap or exceed total duration."
+  },
+  "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before processing",
+  "@errAudioFadeUnchanged": {
+    "description": "Error when both fade-in and fade-out durations are zero."
+  },
   "canvasMenuAudioFade": "Audio Fade",
   "@canvasMenuAudioFade": {
     "description": "Menu item and viewer action label for opening the audio fade workbench modal."
@@ -9323,5 +9617,9 @@
   "viewerDerivationFadeNone": "None",
   "@viewerDerivationFadeNone": {
     "description": "Value shown for an inactive (zero-length) fade-in or fade-out side in source info."
+  },
+  "viewerDerivationAudioAssetFallback": "Audio asset",
+  "@viewerDerivationAudioAssetFallback": {
+    "description": "Fallback display name when a muxed audio input asset has no recorded name."
   }
 }

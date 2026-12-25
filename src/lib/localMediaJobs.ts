@@ -12,6 +12,9 @@ const LOCAL_MEDIA_OPERATIONS: Readonly<Record<string, LocalMediaOperationMeta>> 
   audio_fade: {
     label: () => activeMessages().tasksLocalOpAudioFade(),
   },
+  video_mux_audio: {
+    label: () => activeMessages().tasksLocalOpVideoMuxAudio(),
+  },
 };
 
 export function localMediaOperationLabel(operation: string): string {

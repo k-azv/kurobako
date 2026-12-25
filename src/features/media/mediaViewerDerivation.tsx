@@ -1,10 +1,17 @@
-import type { AssetDerivation, AssetMetadata, MediaPreview } from "@/api/client";
+import type {
+  AssetDerivation,
+  AssetMetadata,
+  MediaPreview,
+  VideoMuxAudioMode,
+  VideoMuxDurationPolicy,
+} from "@/api/client";
 import { CircleSlash2, FileText } from "@/components/ui/icons";
 import { MIN_AUDIO_FADE_DURATION_MS } from "@/components/shared/audioFade";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
+import { MIN_VIDEO_MUX_DURATION_MS } from "@/components/shared/videoMux";
 import { MIN_VIDEO_TRIM_DURATION_MS } from "@/components/shared/videoTrim";
-import { roleLabel } from "@/lib/catalogLabels";
+import { derivationInputRoleLabel } from "@/lib/catalogLabels";
 import {
   formatDimensions,
   formatDuration,
@@ -178,6 +185,8 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
       return messages.viewerDerivationOpVideoTrim();
     case "audio_fade":
       return messages.viewerDerivationOpAudioFade();
+    case "video_mux_audio":
+      return messages.viewerDerivationOpVideoMuxAudio();
     default:
       return operation;
   }
@@ -199,6 +208,8 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
       return messages.viewerDerivationSectionVideoTrimParams();
     case "audio_fade":
       return messages.viewerDerivationSectionAudioFadeParams();
+    case "video_mux_audio":
+      return messages.viewerDerivationSectionVideoMuxAudioParams();
     default:
       return messages.viewerDerivationSectionGenericParams();
   }
@@ -819,6 +830,149 @@ function resolveVideoTrimParameterRows(
   };
 }
 
+function isVideoMuxMode(value: unknown): value is VideoMuxAudioMode {
+  return value === "replace" || value === "mix";
+}
+
+function isVideoMuxDurationPolicy(value: unknown): value is VideoMuxDurationPolicy {
+  return value === "match_video" || value === "loop_audio" || value === "shortest";
+}
+
+function isVolumePercent(value: unknown): value is number {
+  return isFiniteInteger(value) && value >= 0 && value <= 100;
+}
+
+function derivationMuxModeLabel(mode: VideoMuxAudioMode, messages: ViewerMessages): string {
+  return mode === "mix"
+    ? messages.viewerDerivationMuxModeMix()
+    : messages.viewerDerivationMuxModeReplace();
+}
+
+function derivationDurationPolicyLabel(
+  policy: VideoMuxDurationPolicy,
+  messages: ViewerMessages,
+): string {
+  switch (policy) {
+    case "match_video":
+      return messages.viewerDerivationDurationMatchVideo();
+    case "loop_audio":
+      return messages.viewerDerivationDurationLoopAudio();
+    case "shortest":
+      return messages.viewerDerivationDurationShortest();
+  }
+}
+
+function resolveVideoMuxAudioParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const {
+    mode,
+    original_volume_pct,
+    audio_volume_pct,
+    audio_offset_ms,
+    duration_policy,
+    source_video_has_audio,
+    source_video_duration_ms,
+    source_audio_duration_ms,
+    output_duration_ms,
+    source_width,
+    source_height,
+    output_width,
+    output_height,
+  } = parsed.value;
+  if (
+    !isVideoMuxMode(mode) ||
+    !isVideoMuxDurationPolicy(duration_policy) ||
+    !isVolumePercent(original_volume_pct) ||
+    !isVolumePercent(audio_volume_pct) ||
+    typeof source_video_has_audio !== "boolean" ||
+    !isPositiveInteger(source_video_duration_ms) ||
+    source_video_duration_ms < MIN_VIDEO_MUX_DURATION_MS ||
+    !isPositiveInteger(source_audio_duration_ms) ||
+    !isFiniteInteger(audio_offset_ms) ||
+    audio_offset_ms < 0 ||
+    audio_offset_ms >
+      source_video_duration_ms - Math.min(MIN_VIDEO_MUX_DURATION_MS, source_audio_duration_ms) ||
+    !isPositiveInteger(output_duration_ms) ||
+    output_duration_ms < MIN_VIDEO_MUX_DURATION_MS ||
+    !isPositiveInteger(source_width) ||
+    !isPositiveInteger(source_height) ||
+    !isPositiveInteger(output_width) ||
+    !isPositiveInteger(output_height)
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  if (mode === "replace" && audio_volume_pct < 1) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  if (mode === "mix" && (!source_video_has_audio || original_volume_pct + audio_volume_pct < 1)) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+
+  const muxModeText = derivationMuxModeLabel(mode, messages);
+  const rows: ViewerParameterRow[] = [
+    {
+      key: "mux_mode",
+      label: messages.viewerDerivationParamMuxMode(),
+      value: muxModeText,
+      rawValue: muxModeText,
+    },
+  ];
+  if (mode === "mix") {
+    const origVolumeText = formatPercent(original_volume_pct / 100, { maximumFractionDigits: 0 });
+    rows.push({
+      key: "original_volume",
+      label: messages.viewerDerivationParamOriginalVolume(),
+      value: origVolumeText,
+      rawValue: origVolumeText,
+    });
+  }
+  const newVolumeText = formatPercent(audio_volume_pct / 100, { maximumFractionDigits: 0 });
+  const offsetText = formatDerivationTimestamp(audio_offset_ms, audio_offset_ms % 100 !== 0);
+  const policyText = derivationDurationPolicyLabel(duration_policy, messages);
+  const outputDurationText = formatDerivationTimestamp(
+    output_duration_ms,
+    output_duration_ms % 100 !== 0,
+  );
+  const outputSizeText = formatDimensions(output_width, output_height);
+  rows.push(
+    {
+      key: "audio_volume",
+      label: messages.viewerDerivationParamNewAudioVolume(),
+      value: newVolumeText,
+      rawValue: newVolumeText,
+    },
+    {
+      key: "audio_offset",
+      label: messages.viewerDerivationParamAudioOffset(),
+      value: offsetText,
+      rawValue: offsetText,
+    },
+    {
+      key: "duration_policy",
+      label: messages.viewerDerivationParamDurationPolicy(),
+      value: policyText,
+      rawValue: policyText,
+    },
+    {
+      key: "output_duration",
+      label: messages.viewerDerivationParamOutputDuration(),
+      value: outputDurationText,
+      rawValue: outputDurationText,
+    },
+    {
+      key: "output_size",
+      label: messages.viewerDerivationParamOutputSize(),
+      value: outputSizeText,
+      rawValue: outputSizeText,
+    },
+  );
+  return { ok: true, rows };
+}
+
 export function resolveDerivationParameterRows(
   derivation: AssetDerivation,
   messages: ViewerMessages,
@@ -839,6 +993,8 @@ export function resolveDerivationParameterRows(
       return resolveVideoTrimParameterRows(derivation.params_json, messages);
     case "audio_fade":
       return resolveAudioFadeParameterRows(derivation.params_json, messages);
+    case "video_mux_audio":
+      return resolveVideoMuxAudioParameterRows(derivation.params_json, messages);
     default:
       return { ok: true, rows: [] };
   }
@@ -926,18 +1082,24 @@ export function DerivationSourceContent({
           null,
           messages.viewerDerivationNoSources(),
           (input) => {
-            let fallbackName = messages.viewerDerivationSourceFallback();
-            let sourceRoleLabel = messages.viewerDerivationRoleSource();
-            if (input.kind === "video") {
-              fallbackName = messages.viewerDerivationSourceVideoFallback();
-              sourceRoleLabel = messages.viewerDerivationRoleSourceVideo();
-            } else if (input.kind === "audio") {
-              fallbackName = messages.viewerDerivationSourceAudioFallback();
-              sourceRoleLabel = messages.viewerDerivationRoleSourceAudio();
+            let fallbackName: string;
+            switch (input.kind) {
+              case "video":
+                fallbackName = messages.viewerDerivationSourceVideoFallback();
+                break;
+              case "audio":
+                fallbackName =
+                  input.role === "source"
+                    ? messages.viewerDerivationSourceAudioFallback()
+                    : messages.viewerDerivationAudioAssetFallback();
+                break;
+              default:
+                fallbackName = messages.viewerDerivationSourceFallback();
+                break;
             }
             return {
               displayName: input.name || fallbackName,
-              slotMeta: input.role === "source" ? sourceRoleLabel : roleLabel(input.role),
+              slotMeta: derivationInputRoleLabel(input.role, input.kind),
             };
           },
         )}

@@ -22,6 +22,7 @@ from e2e.harness import (
 )
 from e2e.media_fixtures import decode_png_rgba, sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
+from e2e.video_mux_flow import _run_narrow_locale_mux_flow, _run_video_mux_flow
 from e2e.video_trim_flow import (
     PALETTE,
     _assert_no_overlap_with,
@@ -776,11 +777,15 @@ def _run_video_editing_flow(
         _run_video_trim_viewer_and_canvas_flow(
             automation, ctx, rd, project_id, db_path, media_root, mv_video_id, v1_asset_id,
         )
-        _run_local_job_progress_cancel_quit_and_undo_flow(
+        stress_video_id = _run_local_job_progress_cancel_quit_and_undo_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path, video_id,
         )
         run_audio_fade_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path, env, video_id,
+        )
+        _run_video_mux_flow(
+            automation, ctx, rd, project_id, db_path, media_root, temp_path,
+            mv_video_id, stress_video_id,
         )
         dom.flush_pending(automation)
         automation.menu("文件", "退出 Kurobako")
@@ -799,6 +804,9 @@ def _run_narrow_locale_flows(
 ) -> None:
     _run_narrow_locale_trim_flow(
         automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=False,
+    )
+    _run_narrow_locale_mux_flow(
+        automation, env, ctx, temp_path, locale_tag=locale_tag,
     )
     run_narrow_locale_audio_fade_flow(
         automation, env, ctx, temp_path, db_path, locale_tag=locale_tag,

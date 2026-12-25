@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -46,6 +47,24 @@ type SubmitAudioFadeRequest struct {
 	FadeInMS      int64                 `json:"fade_in_ms"`
 	FadeOutMS     int64                 `json:"fade_out_ms"`
 	SourceBounds  mediajob.SourceBounds `json:"source_bounds"`
+}
+
+type VideoAudioProbeResult struct {
+	HasAudio bool `json:"has_audio"`
+}
+
+type SubmitVideoMuxAudioRequest struct {
+	ProjectID          string                          `json:"project_id"`
+	SourceNodeID       string                          `json:"source_node_id"`
+	SourceAssetID      string                          `json:"source_asset_id"`
+	AudioAssetID       string                          `json:"audio_asset_id,omitempty"`
+	AudioLibraryItemID string                          `json:"audio_library_item_id,omitempty"`
+	Mode               mediajob.VideoMuxAudioMode      `json:"mode"`
+	OriginalVolumePct  int                             `json:"original_volume_pct"`
+	AudioVolumePct     int                             `json:"audio_volume_pct"`
+	AudioOffsetMS      int64                           `json:"audio_offset_ms"`
+	DurationPolicy     mediajob.VideoMuxDurationPolicy `json:"duration_policy"`
+	SourceBounds       mediajob.SourceBounds           `json:"source_bounds"`
 }
 
 type Services struct {
@@ -221,6 +240,190 @@ func (s *Services) SubmitAudioFade(ctx context.Context, req SubmitAudioFadeReque
 		})
 		return err
 	})
+	return summary, err
+}
+
+// ProbeVideoAudio 在 SQLite 写锁外校验项目与就绪视频素材归属，再调用只读 ffprobe 探测音频流存在性
+func (s *Services) ProbeVideoAudio(ctx context.Context, projectID, assetID string) (VideoAudioProbeResult, error) {
+	if s == nil || s.Store == nil || s.Projects == nil || s.Assets == nil || s.MediaJobs == nil {
+		return VideoAudioProbeResult{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil)
+	}
+	projectID = strings.TrimSpace(projectID)
+	assetID = strings.TrimSpace(assetID)
+	if projectID == "" {
+		return VideoAudioProbeResult{}, platform.NewAppError("project_id_required", nil)
+	}
+	if assetID == "" {
+		return VideoAudioProbeResult{}, platform.NewAppError("asset_id_required", nil)
+	}
+	var blobID string
+	err := s.Store.WithRead(ctx, func(ctx context.Context) error {
+		exists, err := s.Projects.ProjectExists(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("%w: %s", project.ErrProjectNotFound, projectID)
+		}
+		record, err := s.Assets.GetAsset(ctx, assetID)
+		if err != nil {
+			return err
+		}
+		if record.ProjectID != projectID {
+			return asset.ErrAssetNotFound
+		}
+		if record.Status != asset.StatusReady {
+			return platform.NewAppError("asset_not_ready", nil)
+		}
+		if record.Kind != "video" {
+			return platform.NewAppError("invalid_media_kind", nil)
+		}
+		if strings.TrimSpace(record.BlobID) == "" {
+			return asset.ErrBlobNotFound
+		}
+		blobID = record.BlobID
+		return nil
+	})
+	if err != nil {
+		return VideoAudioProbeResult{}, err
+	}
+	managedPath, err := s.Assets.ResolveBlobPath(ctx, blobID)
+	if err != nil {
+		return VideoAudioProbeResult{}, err
+	}
+	probe, err := s.MediaJobs.ProbeVideoAudio(ctx, managedPath)
+	if err != nil {
+		return VideoAudioProbeResult{}, err
+	}
+	if !probe.HasVideo {
+		return VideoAudioProbeResult{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil)
+	}
+	return VideoAudioProbeResult{HasAudio: probe.HasAudio}, nil
+}
+
+// SubmitVideoMuxAudio 在单一 Store.WithWrite 内校验源视频与互斥音频来源，
+// 经 EnqueueWithCommit 原子协调队列准入、资源库 Blob 复用写库（仅新增行时更新项目 updated_at）与任务注册，
+// 遵守 Store.WithWrite -> mediajob.mu 单向锁序；仅当新增项目素材提交成功后发布 AssetResource created 事件
+func (s *Services) SubmitVideoMuxAudio(ctx context.Context, req SubmitVideoMuxAudioRequest) (mediajob.JobSummary, error) {
+	if s == nil || s.Store == nil || s.Projects == nil || s.Nodes == nil ||
+		s.Assets == nil || s.Libraries == nil || s.MediaJobs == nil {
+		return mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil)
+	}
+	req.ProjectID = strings.TrimSpace(req.ProjectID)
+	req.AudioAssetID = strings.TrimSpace(req.AudioAssetID)
+	req.AudioLibraryItemID = strings.TrimSpace(req.AudioLibraryItemID)
+	if req.ProjectID == "" {
+		return mediajob.JobSummary{}, platform.NewAppError("project_id_required", nil)
+	}
+	if (req.AudioAssetID == "") == (req.AudioLibraryItemID == "") {
+		return mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeVideoMuxInvalidParams, nil)
+	}
+	if !isValidSourceBounds(req.SourceBounds) {
+		return mediajob.JobSummary{}, platform.NewAppError("invalid_canvas_position", nil)
+	}
+
+	var (
+		summary    mediajob.JobSummary
+		audioAsset asset.Asset
+		created    bool
+	)
+	err := s.Store.WithWrite(ctx, func(ctx context.Context) error {
+		exists, err := s.Projects.ProjectExists(ctx, req.ProjectID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("%w: %s", project.ErrProjectNotFound, req.ProjectID)
+		}
+		verified, err := s.Nodes.VerifyDerivedVideoSource(ctx, req.ProjectID, req.SourceNodeID, req.SourceAssetID)
+		if err != nil {
+			return err
+		}
+		var reuseStatements []sqlite.Statement
+		if req.AudioAssetID != "" {
+			audioAsset, err = s.Assets.GetAsset(ctx, req.AudioAssetID)
+			if err != nil {
+				return err
+			}
+			if audioAsset.ProjectID != req.ProjectID {
+				return asset.ErrAssetNotFound
+			}
+			if audioAsset.Status != asset.StatusReady {
+				return platform.NewAppError("asset_not_ready", nil)
+			}
+			if audioAsset.Kind != "audio" {
+				return platform.NewAppError("invalid_media_kind", nil)
+			}
+			if strings.TrimSpace(audioAsset.BlobID) == "" {
+				return asset.ErrBlobNotFound
+			}
+		} else {
+			item, err := s.Libraries.GetAuthorizedMediaItem(ctx, req.AudioLibraryItemID, req.ProjectID)
+			if err != nil {
+				return err
+			}
+			if item.Kind != "audio" {
+				return platform.NewAppError("invalid_media_kind", nil)
+			}
+			audioAsset, reuseStatements, created, err = s.Assets.ReuseBlobInProjectStatements(ctx, req.ProjectID, item.BlobID, item.Name)
+			if err != nil {
+				return err
+			}
+		}
+
+		enqueueReq := mediajob.EnqueueRequest{
+			ProjectID:      req.ProjectID,
+			Operation:      mediajob.OperationVideoMuxAudio,
+			SourceNodeID:   req.SourceNodeID,
+			SourceNodeName: verified.SourceName,
+			SourceNodeKind: "video",
+			SourceBounds:   req.SourceBounds,
+			Inputs: []mediajob.InputRef{
+				{
+					SlotIndex: 0,
+					Role:      "source",
+					Kind:      "video",
+					AssetID:   verified.SourceAsset.ID,
+					BlobID:    verified.SourceAsset.BlobID,
+					Name:      verified.SourceAsset.Name,
+				},
+				{
+					SlotIndex: 1,
+					Role:      "audio",
+					Kind:      "audio",
+					AssetID:   audioAsset.ID,
+					BlobID:    audioAsset.BlobID,
+					Name:      audioAsset.Name,
+				},
+			},
+			Params: mediajob.VideoMuxAudioParams{
+				Mode:              req.Mode,
+				OriginalVolumePct: req.OriginalVolumePct,
+				AudioVolumePct:    req.AudioVolumePct,
+				AudioOffsetMS:     req.AudioOffsetMS,
+				DurationPolicy:    req.DurationPolicy,
+				VideoDurationMS:   verified.SourceAsset.DurationMS,
+				AudioDurationMS:   audioAsset.DurationMS,
+				SourceVideoMIME:   verified.SourceAsset.MIMEType,
+			},
+		}
+		var commitFn func() error
+		if created && len(reuseStatements) > 0 {
+			commitFn = func() error {
+				statements := append(append([]sqlite.Statement(nil), reuseStatements...),
+					platform.TouchProjectStatement(req.ProjectID, time.Now().UnixMilli()))
+				_, txErr := s.Store.Transaction(ctx, statements)
+				return txErr
+			}
+		}
+		summary, err = s.MediaJobs.EnqueueWithCommit(enqueueReq, commitFn)
+		return err
+	})
+	if err == nil && created && s.Changes != nil {
+		s.Changes.Publish(platform.Change{
+			Resource: platform.AssetResource, ID: audioAsset.ID, Kind: "created",
+		})
+	}
 	return summary, err
 }
 

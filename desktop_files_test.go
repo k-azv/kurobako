@@ -26,15 +26,15 @@ func TestMediaDialogSpec(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		tag, imageTitle, imageFilter, allFiles, mediaTitle, mediaLabel, images, videos, audio, saveTitle string
+		tag, imageTitle, imageFilter, audioTitle, allFiles, mediaTitle, mediaLabel, images, videos, audio, saveTitle string
 	}{
 		{
-			tag: "en", imageTitle: "Choose Image", imageFilter: "Images", allFiles: "All Files",
+			tag: "en", imageTitle: "Choose Image", imageFilter: "Images", audioTitle: "Choose Audio", allFiles: "All Files",
 			mediaTitle: "Choose Media", mediaLabel: "Media Files", images: "Images", videos: "Videos", audio: "Audio",
 			saveTitle: "Save Media",
 		},
 		{
-			tag: "zh-Hans", imageTitle: "选择图片", imageFilter: "图片", allFiles: "所有文件",
+			tag: "zh-Hans", imageTitle: "选择图片", imageFilter: "图片", audioTitle: "选择音频", allFiles: "所有文件",
 			mediaTitle: "选择媒体", mediaLabel: "媒体文件", images: "图片", videos: "视频", audio: "音频",
 			saveTitle: "另存媒体",
 		},
@@ -54,6 +54,20 @@ func TestMediaDialogSpec(t *testing.T) {
 				if !slices.Contains(imageFilters[0].Extensions, ext) {
 					t.Fatalf("image filter missing extension %q", ext)
 				}
+			}
+
+			audioTitle, audioFilters := mediaDialogSpec(msgs, "audio")
+			if audioTitle != tc.audioTitle {
+				t.Fatalf("audio title = %q, want %q", audioTitle, tc.audioTitle)
+			}
+			if len(audioFilters) != 2 || audioFilters[0].Name != tc.audio || audioFilters[1].Name != tc.allFiles {
+				t.Fatalf("audio filters = %#v", audioFilters)
+			}
+			if !slices.Equal(audioFilters[0].Extensions, []string{"wav", "mp3", "ogg", "flac"}) {
+				t.Fatalf("audio filter extensions = %v", audioFilters[0].Extensions)
+			}
+			if !slices.Equal(audioFilters[0].MIMETypes, []string{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac"}) {
+				t.Fatalf("audio filter mime types = %v", audioFilters[0].MIMETypes)
 			}
 
 			mediaTitle, mediaFilters := mediaDialogSpec(msgs, "")

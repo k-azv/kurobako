@@ -310,6 +310,31 @@ describe("structured AppError decoding and bilingual rendering", () => {
         "Local media job has already finished and cannot be changed",
         "本地媒体处理任务已结束，无法变更状态",
       ],
+      [
+        "video_mux_invalid_params",
+        "Invalid audio mux settings. Check the selected tracks and options",
+        "合音参数无效，请检查音轨与选项配置",
+      ],
+      [
+        "video_mux_invalid_offset",
+        "Audio start offset is out of range for this video",
+        "音轨起始偏移超出当前视频可用范围",
+      ],
+      [
+        "video_mux_output_too_short",
+        "Output duration must be at least 0.1 seconds",
+        "合音后的输出时长至少需要 0.1 秒",
+      ],
+      [
+        "video_mux_source_no_audio",
+        "Source video has no audio track to mix with",
+        "原视频没有音轨，无法与原声混合",
+      ],
+      [
+        "video_mux_silent_output",
+        "Keep at least one audio track above 0% volume",
+        "请至少保留一条音轨的音量高于 0%",
+      ],
     ];
     setLocaleForTest("en");
     for (const [code, enText] of cases) {

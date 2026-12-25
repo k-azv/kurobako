@@ -356,18 +356,19 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     await missingJobSource.unmount();
 
     const derivationRoleCases = [
-      { kind: "video" as const, enLabel: "Slot 1 · Source video", zhLabel: "槽位 1 · 原视频" },
-      { kind: "audio" as const, enLabel: "Slot 1 · Source audio", zhLabel: "槽位 1 · 原音频" },
-      { kind: "text" as const, enLabel: "Slot 1 · Source media", zhLabel: "槽位 1 · 原素材" },
+      { kind: "video" as const, location: "derivation_input:0:source", enLabel: "Slot 1 · Source video", zhLabel: "槽位 1 · 原视频" },
+      { kind: "audio" as const, location: "derivation_input:0:source", enLabel: "Slot 1 · Source audio", zhLabel: "槽位 1 · 原音频" },
+      { kind: "audio" as const, location: "derivation_input:1:audio", enLabel: "Slot 2 · Audio Track", zhLabel: "槽位 2 · 合入音轨" },
+      { kind: "text" as const, location: "derivation_input:0:source", enLabel: "Slot 1 · Source media", zhLabel: "槽位 1 · 原素材" },
     ];
     for (const roleCase of derivationRoleCases) {
       await switchLocale("en");
       const roleView = await render(usageElement({
-        asset: makeAsset({ id: `src-${roleCase.kind}`, kind: roleCase.kind, name: `source.${roleCase.kind}` }),
+        asset: makeAsset({ id: `src-${roleCase.kind}-${roleCase.location}`, kind: roleCase.kind, name: `source.${roleCase.kind}` }),
         tier: 2,
         scopeExpanded: false,
         expectedAffectedOutputIDs: ["out-deriv"],
-        usages: [usageEntry(2, "derivation_input", "", "derivation_input:0:source", "out-deriv", "Derived clip")],
+        usages: [usageEntry(2, "derivation_input", "", roleCase.location, "out-deriv", "Derived clip")],
       }));
       const roleOutput = roleView.byTestID("asset-usage-output-out-deriv");
       expectText(roleOutput, roleCase.enLabel);
