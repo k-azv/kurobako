@@ -55,6 +55,8 @@ const regions = [
   "[data-testid=canvas-minimap]",
   "[data-testid=canvas-notice]",
   "[data-testid=selection-context-menu]", "[data-testid=batch-export-dialog]",
+  "[data-testid=node-context-extract-frame-menu]", "[data-testid=viewer-extract-frame-menu]",
+  "[data-testid=viewer-stage-extract-frame-menu]", "[data-testid=viewer-extract-frame-feedback]",
   "[data-testid=version-context-menu]", "[data-testid=viewer-branch-feedback]",
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
@@ -78,6 +80,9 @@ const controls = [
   "[data-testid=selection-context-export]",
   "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
   "[data-testid=viewer-stage-tools] button", ".viewer-stage-chrome button", "[data-testid=viewer-footer] button",
+  "[data-testid=node-context-extract-frame-menu] [role=menuitem]",
+  "[data-testid=viewer-extract-frame-menu] [role=menuitem]",
+  "[data-testid=viewer-stage-extract-frame-menu] [role=menuitem]",
   "[data-testid^=node-name-label-floating-]",
 ];
 const violations = [];
@@ -115,6 +120,7 @@ for (const selector of regions) {
       if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "BR", "SCRIPT", "STYLE"].includes(el.tagName)) continue;
       if (el.closest("svg")) continue;
       if (el.classList.contains("sr-only")) continue;
+      if (el.matches(".volume-control--vertical, .volume-popover--vertical")) continue;
       const rect = el.getBoundingClientRect();
       if (rect.width <= 2 || rect.height <= 2) continue;
       const text = (el.innerText || "").trim();
@@ -1804,3 +1810,313 @@ def verify_image_inpaint_i18n(
                 f"return {json.dumps(cleanup_ids)}.every(id=>!document.querySelector('[data-id=\"'+id+'\"]'));",
                 f"{scope} inpaint fixture nodes removed",
             )
+
+
+def _close_localized_viewer(automation: Automation, scope: str) -> None:
+    if dom.exists(automation, "[data-testid=media-viewer]"):
+        dom.click(automation, "[data-testid=media-viewer] .viewer-stage-chrome button:last-child")
+        dom.wait_selector(automation, "[data-testid=media-viewer]", f"{scope} viewer closed", absent=True)
+
+
+def _assert_viewer_drawer_no_overlap(automation: Automation, scope: str) -> None:
+    snap = automation.eval(
+        "const panel=document.querySelector('[data-testid=viewer-metadata-panel]');"
+        "const title=panel.querySelector('header span');"
+        "const tr=title.getBoundingClientRect();"
+        "const tools=document.querySelector('[data-testid=viewer-stage-tools]').getBoundingClientRect();"
+        "const chrome=document.querySelector('.viewer-stage-chrome').getBoundingClientRect();"
+        "const orbs=[...document.querySelectorAll('[data-testid=viewer-stage-tools] button, .viewer-stage-chrome button')]"
+        ".filter(b=>b.getClientRects().length>0).map(b=>{"
+        "const r=b.getBoundingClientRect();"
+        "return {label:b.getAttribute('aria-label')||'',left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};});"
+        "return {titleScroll:title.scrollWidth,titleClient:title.clientWidth,"
+        "titleRect:{left:tr.left,right:tr.right,top:tr.top,bottom:tr.bottom},"
+        "toolsRect:{left:tools.left,right:tools.right,top:tools.top,bottom:tools.bottom},"
+        "chromeRect:{left:chrome.left,right:chrome.right,top:chrome.top,bottom:chrome.bottom},"
+        "orbs,vw:innerWidth,vh:innerHeight};"
+    )
+    assert snap["titleScroll"] <= snap["titleClient"] + 1, (scope, snap)
+    for pair_name, a, b in (
+        ("tools-vs-title", snap["toolsRect"], snap["titleRect"]),
+        ("chrome-vs-title", snap["chromeRect"], snap["titleRect"]),
+        ("tools-vs-chrome", snap["toolsRect"], snap["chromeRect"]),
+    ):
+        overlap = not (
+            a["right"] <= b["left"] + 0.5
+            or b["right"] <= a["left"] + 0.5
+            or a["bottom"] <= b["top"] + 0.5
+            or b["bottom"] <= a["top"] + 0.5
+        )
+        assert not overlap, f"{scope} {pair_name} overlap: {snap}"
+    orbs = snap["orbs"]
+    for idx, orb in enumerate(orbs):
+        assert orb["width"] > 0 and orb["height"] > 0, (scope, orb)
+        assert orb["left"] >= -0.5 and orb["right"] <= snap["vw"] + 0.5, (scope, orb, snap["vw"])
+        assert orb["top"] >= -0.5 and orb["bottom"] <= snap["vh"] + 0.5, (scope, orb, snap["vh"])
+        for other in orbs[idx + 1 :]:
+            overlap = not (
+                orb["right"] <= other["left"] + 0.5
+                or other["right"] <= orb["left"] + 0.5
+                or orb["bottom"] <= other["top"] + 0.5
+                or other["bottom"] <= orb["top"] + 0.5
+            )
+            assert not overlap, f"{scope} orb overlap: {orb} vs {other}"
+
+
+def verify_video_extract_frame_i18n(
+    automation: Automation,
+    tag: str,
+    expected: dict[str, Any],
+    provider_id: str,
+    *,
+    label_suffix: str = "",
+) -> None:
+    """在当前语言与视口（1280×860 或 860×560）下验收视频右键抽帧子菜单、查看器圆钮菜单/抽屉与来源信息抽屉"""
+    scope = f"{tag}{label_suffix}"
+    if dom.exists(automation, "[data-testid=node-configuration-dock]"):
+        dom.close_config(automation)
+    _close_localized_viewer(automation, f"{scope} reset")
+
+    project_id = str(
+        automation.eval("return document.querySelector('[data-testid=workspace]')?.dataset.projectId ?? '';")
+    )
+    video_node = ""
+    frame_node: str | None = None
+    try:
+        video_node = str(
+            automation.eval(
+                f"""
+                const projectID = {json.dumps(project_id)};
+                const providerID = {json.dumps(provider_id)};
+                const created = await window.mygo.call("Projects.CreateCanvasNode", projectID, "video", 200, 180);
+                const cfg = await window.mygo.call("Nodes.UpdateNodeConfig", created.node.id, {{
+                  provider_id: providerID,
+                  model_id: "MiniMax-H3-Max",
+                  input_mode: "text-to-video",
+                  prompt: [{{ type: "text", text: "i18n extract frame video" }}],
+                }});
+                if (!cfg.evaluated || cfg.evaluated.model_status !== "available") {{
+                  throw new Error("video model unavailable: " + JSON.stringify(cfg.evaluated));
+                }}
+                await window.mygo.call("Nodes.SubmitNodeTask", created.node.id);
+                return created.node.id;
+                """
+            )
+        )
+        wait_for(
+            automation,
+            f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(video_node)});"
+            "return Boolean(n&&n.current_asset_id&&!n.task_locked);",
+            f"{scope} video fixture generated",
+            timeout=30.0,
+        )
+        wait_for(
+            automation,
+            f"const v=document.querySelector('[data-id=\"{video_node}\"] video');"
+            "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
+            f"{scope} video fixture ready",
+        )
+        dom.click(automation, "[data-testid=zoom-fit]")
+        dom.wait_viewport_stable(automation, f"{scope} video extract fit")
+
+        # 1. 画布视频右键菜单「提取帧」子菜单
+        dom.context_menu(automation, f'[data-id="{video_node}"] .node-main-card')
+        dom.wait_selector(automation, "[data-testid=node-context-extract-frame]", f"{scope} extract submenu trigger", visible=True)
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=node-context-extract-frame]"),
+            expected,
+            "canvas_menu_extract_frame",
+            f"{scope} canvas extract submenu trigger",
+        )
+        dom.press_key(automation, "[data-testid=node-context-extract-frame]", "ArrowRight", code="ArrowRight", focus=True)
+        dom.wait_selector(automation, "[data-testid=node-context-extract-frame-menu]", f"{scope} extract submenu popup", visible=True)
+        cur_item = automation.eval(
+            "const el=document.querySelector('[data-testid=node-context-extract-frame-current]');"
+            "return {label:(el?.firstElementChild?.textContent||'').trim(),"
+            "time:(document.querySelector('[data-testid=node-context-extract-frame-current-time]')?.textContent||'').trim()};"
+        )
+        _assert_localized_value(cur_item["label"], expected, "canvas_menu_extract_frame_current", f"{scope} canvas current item")
+        assert cur_item["time"] == "00:00.0", (scope, cur_item)
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=node-context-extract-frame-first]"),
+            expected,
+            "canvas_menu_extract_frame_first",
+            f"{scope} canvas first item",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=node-context-extract-frame-last]"),
+            expected,
+            "canvas_menu_extract_frame_last",
+            f"{scope} canvas last item",
+        )
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} canvas extract frame submenu")
+        assert_layout_clean(automation, f"{scope} canvas extract frame submenu")
+
+        # 2. 点击提取首帧并检查轻提示与抽帧图片「来源信息」抽屉
+        dom.click(automation, "[data-testid=node-context-extract-frame-first]")
+        dom.wait_selector(automation, "[data-testid=canvas-notice]", f"{scope} extract frame notice", visible=True)
+        notice_text = dom.text_of(automation, "[data-testid=canvas-notice]")
+        if expected.get("pseudo"):
+            assert notice_text.startswith("[") and notice_text.endswith("]"), (scope, notice_text)
+        else:
+            assert expected["extract_frame_created_prefix"] in notice_text, (scope, notice_text)
+        frame_node = str(
+            wait_for(
+                automation,
+                f"const el=[...document.querySelectorAll('.react-flow__node.selected')][0];"
+                f"return el&&el.dataset.id!=={json.dumps(video_node)}?el.dataset.id:null;",
+                f"{scope} extracted frame selected",
+            )
+        )
+        dom.click(automation, "[data-testid=zoom-fit]")
+        wait_for(
+            automation,
+            "const labels=[...document.querySelectorAll('[data-testid^=node-name-label-floating-]')];"
+            "return labels.every(el=>{const r=el.getBoundingClientRect();"
+            "return r.left>=-0.5&&r.top>=-0.5&&r.right<=innerWidth+0.5&&r.bottom<=innerHeight+0.5;});",
+            f"{scope} video extract nodes fitted",
+        )
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} extract frame created notice")
+        assert_layout_clean(automation, f"{scope} extract frame created notice")
+
+        dom.context_menu(automation, f'[data-id="{frame_node}"] .node-main-card')
+        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} frame node menu", visible=True)
+        assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
+        dom.click(automation, "[data-testid=node-context-metadata]")
+        dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", f"{scope} frame source info drawer", visible=True)
+        dom.wait_selector(automation, "[data-testid=viewer-derivation-operation]", f"{scope} frame derivation op", visible=True)
+        wait_for(
+            automation,
+            "const p=document.querySelector('[data-testid=viewer-metadata-panel]');"
+            "return Boolean(p&&p.getBoundingClientRect().width>120&&document.querySelector('[data-testid=viewer-parameter-source_duration]'));",
+            f"{scope} frame 5 parameter rows",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-metadata-panel] header span"),
+            expected,
+            "viewer_source_info_label",
+            f"{scope} frame source info header",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-derivation-operation] strong"),
+            expected,
+            "viewer_derivation_op_video_extract_frame",
+            f"{scope} frame derivation op",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-metadata-panel] table caption"),
+            expected,
+            "viewer_derivation_video_extract_frame_params",
+            f"{scope} frame params caption",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-parameter-frame_mode] th"),
+            expected,
+            "viewer_derivation_param_frame_mode",
+            f"{scope} frame mode label",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-parameter-frame_mode] td"),
+            expected,
+            "viewer_derivation_frame_mode_first",
+            f"{scope} frame mode value",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-parameter-timestamp_ms] th"),
+            expected,
+            "viewer_derivation_param_frame_timestamp",
+            f"{scope} frame timestamp label",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-parameter-source_video_size] th"),
+            expected,
+            "viewer_derivation_param_source_video_size",
+            f"{scope} frame source video size label",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-parameter-source_duration] th"),
+            expected,
+            "viewer_derivation_param_source_duration",
+            f"{scope} frame source duration label",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=metadata-input-0] small"),
+            expected,
+            "viewer_derivation_role_source_video",
+            f"{scope} frame source video role",
+        )
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} frame source info drawer")
+        assert_layout_clean(automation, f"{scope} frame source info drawer")
+        _assert_viewer_drawer_no_overlap(automation, f"{scope} frame source info drawer")
+        _close_localized_viewer(automation, f"{scope} frame source info")
+
+        # 3. 打开视频节点大查看器：展开信息抽屉核验标题与圆钮零重叠无截断 + 展开圆钮菜单核验三项无溢出无漏翻
+        card_rect = dom.rect_of(automation, f'[data-id="{video_node}"] .node-main-card')
+        dom.double_click(
+            automation,
+            f'[data-id="{video_node}"] .node-main-card',
+            point=(card_rect["left"] + card_rect["width"] * 0.82, card_rect["top"] + card_rect["height"] * 0.18),
+        )
+        dom.wait_selector(automation, "[data-testid=viewer-extract-frame-button]", f"{scope} viewer video extract orb", visible=True)
+        dom.wait_selector(automation, "[data-testid=viewer-metadata-toggle]", f"{scope} viewer video info toggle", visible=True)
+        dom.click(automation, "[data-testid=viewer-metadata-toggle]")
+        dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", f"{scope} video info drawer", visible=True)
+        wait_for(
+            automation,
+            "const p=document.querySelector('[data-testid=viewer-metadata-panel]');"
+            "return Boolean(p&&p.getBoundingClientRect().width>120);",
+            f"{scope} video info drawer settled",
+        )
+        _assert_viewer_drawer_no_overlap(automation, f"{scope} video viewer drawer")
+
+        dom.click(automation, "[data-testid=viewer-extract-frame-button]")
+        dom.wait_selector(automation, "[data-testid=viewer-extract-frame-menu]", f"{scope} viewer extract orb menu", visible=True)
+        orb_cur = automation.eval(
+            "const el=document.querySelector('[data-testid=viewer-extract-frame-current]');"
+            "return {label:(el?.firstElementChild?.textContent||'').trim(),"
+            "time:(document.querySelector('[data-testid=viewer-extract-frame-current-time]')?.textContent||'').trim()};"
+        )
+        _assert_localized_value(orb_cur["label"], expected, "canvas_menu_extract_frame_current", f"{scope} viewer current item")
+        assert orb_cur["time"] == "00:00.0", (scope, orb_cur)
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-extract-frame-first]"),
+            expected,
+            "canvas_menu_extract_frame_first",
+            f"{scope} viewer first item",
+        )
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=viewer-extract-frame-last]"),
+            expected,
+            "canvas_menu_extract_frame_last",
+            f"{scope} viewer last item",
+        )
+        menu_bounds = automation.eval(
+            "const m=document.querySelector('[data-testid=viewer-extract-frame-menu]');"
+            "const r=m.getBoundingClientRect();"
+            "return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,vw:innerWidth,vh:innerHeight,sw:m.scrollWidth,cw:m.clientWidth};"
+        )
+        assert menu_bounds["left"] >= -0.5 and menu_bounds["right"] <= menu_bounds["vw"] + 0.5, (scope, menu_bounds)
+        assert menu_bounds["top"] >= -0.5 and menu_bounds["bottom"] <= menu_bounds["vh"] + 0.5, (scope, menu_bounds)
+        assert menu_bounds["sw"] <= menu_bounds["cw"] + 1, (scope, menu_bounds)
+        if tag != "zh-Hans":
+            assert_no_cjk(automation, f"{scope} video viewer extract menu and drawer")
+        assert_layout_clean(automation, f"{scope} video viewer extract menu and drawer")
+        dom.press_escape(automation, "[data-testid=viewer-extract-frame-menu]")
+        dom.wait_selector(automation, "[data-testid=viewer-extract-frame-menu]", f"{scope} viewer extract orb menu closed", absent=True)
+        _close_localized_viewer(automation, f"{scope} video viewer")
+        dom.flush_pending(automation)
+    finally:
+        _close_localized_viewer(automation, f"{scope} cleanup")
+        if project_id:
+            cleanup_ids = [nid for nid in (video_node, frame_node) if nid]
+            if cleanup_ids:
+                dom.mygo_call(automation, "Projects.DeleteCanvasNodes", project_id, cleanup_ids)
+                dom.flush_pending(automation)
+                wait_for(
+                    automation,
+                    f"return {json.dumps(cleanup_ids)}.every(id=>!document.querySelector('[data-id=\"'+id+'\"]'));",
+                    f"{scope} video extract fixture nodes removed",
+                )

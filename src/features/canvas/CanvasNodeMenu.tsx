@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import type { CanvasNode } from "@/api/client";
 import {
+  Camera,
   Copy,
   Crop,
   Download,
@@ -14,9 +15,25 @@ import {
   Upload,
   type IconComponent,
 } from "@/components/ui/icons";
-import { MenuItem, MenuSeparator } from "@/components/ui/menu";
+import {
+  MenuItem,
+  MenuSeparator,
+  MenuSubmenu,
+  MenuSubmenuContent,
+  MenuSubmenuTrigger,
+} from "@/components/ui/menu";
+import { ExtractFrameMenuItems } from "@/components/shared/ExtractFrameMenuItems";
+import {
+  canExtractVideoFrameSource,
+  type VideoExtractFrameMode,
+} from "@/components/shared/videoFrameExtract";
 import { canEditDerivedImageSource } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
+
+export interface CanvasNodeExtractFrameActions {
+  readonly onExtractFrame: (nodeID: string, mode: VideoExtractFrameMode) => void;
+  readonly getVideoTimeMs: (nodeID: string) => number;
+}
 
 export type RenderNodeMenuItemsOptions = {
   node: CanvasNode["node"];
@@ -26,6 +43,7 @@ export type RenderNodeMenuItemsOptions = {
   onEditText: (nodeID: string) => void;
   onSaveLibrary: (nodeID: string) => void;
   onPreview: (nodeID: string) => void;
+  extractFrame: CanvasNodeExtractFrameActions;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -72,6 +90,35 @@ function renameMenuItem(
   );
 }
 
+interface ExtractFrameSubmenuProps {
+  readonly nodeID: string;
+  readonly runAction: (handoffFocus: boolean, action: () => void) => void;
+  readonly extractFrame: CanvasNodeExtractFrameActions;
+}
+
+function ExtractFrameSubmenu({
+  nodeID,
+  runAction,
+  extractFrame,
+}: ExtractFrameSubmenuProps): ReactElement {
+  const messages = activeMessages();
+  const currentTimeMs = extractFrame.getVideoTimeMs(nodeID);
+  return (
+    <MenuSubmenu>
+      <MenuSubmenuTrigger testID="node-context-extract-frame" icon={<Camera size={15} />}>
+        {messages.canvasMenuExtractFrame()}
+      </MenuSubmenuTrigger>
+      <MenuSubmenuContent data-testid="node-context-extract-frame-menu">
+        <ExtractFrameMenuItems
+          prefix="node-context-extract-frame"
+          currentTimeMs={currentTimeMs}
+          onSelect={(mode) => runAction(true, () => extractFrame.onExtractFrame(nodeID, mode))}
+        />
+      </MenuSubmenuContent>
+    </MenuSubmenu>
+  );
+}
+
 export function renderNodeMenuItems({
   node,
   selectedIDs,
@@ -80,6 +127,7 @@ export function renderNodeMenuItems({
   onSaveLibrary,
   MediaIcon,
   onPreview,
+  extractFrame,
   onCrop,
   onAnnotate,
   onInpaint,
@@ -124,6 +172,12 @@ export function renderNodeMenuItems({
       assetID: node.current_asset_id,
       mediaURL: node.media.media_url,
     });
+    const canExtractFrame = canExtractVideoFrameSource({
+      kind: node.type,
+      nodeID: node.id,
+      assetID: node.current_asset_id,
+      mediaURL: node.media.media_url,
+    });
     const hasMetadata = Boolean(node.media.has_metadata);
     const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
     return (
@@ -135,6 +189,9 @@ export function renderNodeMenuItems({
         >
           {messages.canvasMenuPreview()}
         </MenuItem>
+        {canExtractFrame ? (
+          <ExtractFrameSubmenu nodeID={node.id} runAction={runAction} extractFrame={extractFrame} />
+        ) : null}
         {canEditImage ? (
           <>
             <MenuItem

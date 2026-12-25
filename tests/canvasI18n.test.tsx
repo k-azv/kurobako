@@ -67,6 +67,7 @@ const menuProps = {
   onImportLocal: noop,
   onFitView: noop,
   onPreview: noop,
+  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
   onCrop: noop,
   onAnnotate: noop,
   onInpaint: noop,

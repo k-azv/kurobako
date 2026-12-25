@@ -480,6 +480,11 @@ export interface CreateCanvasNodeWithReferencesResult {
   connected_source_ids: string[];
 }
 
+export interface CreateDerivedImageNodeResult {
+  node: CanvasNode;
+  source_node_id: string;
+}
+
 export interface CreateDesignSheetInput {
   scope: string;
   project_id: string;
@@ -663,6 +668,16 @@ export interface EvaluatedSummaryItem {
 }
 
 export type ExecutionMode = "single" | "native_batch" | "fanout";
+
+export interface ExtractVideoFrameNodeRequest {
+  project_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  mode: string;
+  timestamp_ms: number;
+  position_x: number;
+  position_y: number;
+}
 
 export interface Folder {
   id: string;
@@ -1793,6 +1808,9 @@ export const Projects = {
   },
   exportProjectBatch(req: BatchExportRequest): Promise<BatchExportResult> {
     return call("Projects.ExportProjectBatch", req);
+  },
+  extractVideoFrameNode(req: ExtractVideoFrameNodeRequest): Promise<CreateDerivedImageNodeResult> {
+    return call("Projects.ExtractVideoFrameNode", req);
   },
   getBatchExportCandidates(projectID: string): Promise<BatchExportCandidates> {
     return call("Projects.GetBatchExportCandidates", projectID);

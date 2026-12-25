@@ -7,6 +7,7 @@ import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import {
   DEFAULT_CANVAS_NOTICE_DURATION_MS,
+  type CanvasActionNoticeOptions,
   type CanvasNotice,
   type CanvasNoticeOptions,
   type CanvasNoticeTarget,
@@ -18,63 +19,104 @@ import { canvasStore, useCanvasStore } from "./canvasStore";
 
 export interface CanvasNoticeController {
   readonly notice: CanvasNotice | null;
-  readonly dismissNotice: () => void;
+  readonly dismissNotice: (noticeID?: number) => void;
   readonly showNotice: (
     text: string,
     target?: CanvasNoticeTarget,
     options?: CanvasNoticeOptions,
   ) => void;
+  readonly showActionNotice: (
+    text: string,
+    onAction: () => void | Promise<void>,
+    options?: CanvasActionNoticeOptions,
+  ) => number;
 }
 
 export function useCanvasNotice(clearError: () => void): CanvasNoticeController {
   const [notice, setNotice] = useState<CanvasNotice | null>(null);
+  const noticeRef = useRef<CanvasNotice | null>(null);
+  const nextNoticeIDRef = useRef(1);
   const noticeTimer = useRef<number | undefined>(undefined);
   const clearErrorRef = useRef(clearError);
   clearErrorRef.current = clearError;
 
-  const dismissNotice = useCallback(() => {
+  const clearNoticeTimer = useCallback(() => {
     if (noticeTimer.current !== undefined) {
       window.clearTimeout(noticeTimer.current);
       noticeTimer.current = undefined;
     }
-    setNotice(null);
   }, []);
+
+  const dismissNotice = useCallback(
+    (noticeID?: number) => {
+      if (noticeID !== undefined && noticeRef.current?.id !== noticeID) return;
+      clearNoticeTimer();
+      noticeRef.current = null;
+      setNotice(null);
+    },
+    [clearNoticeTimer],
+  );
 
   const showNotice = useCallback(
     (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => {
       clearErrorRef.current();
-      if (noticeTimer.current !== undefined) {
-        window.clearTimeout(noticeTimer.current);
-        noticeTimer.current = undefined;
-      }
+      clearNoticeTimer();
       const rawDuration = options?.durationMs ?? DEFAULT_CANVAS_NOTICE_DURATION_MS;
       const durationMs = Number.isFinite(rawDuration)
         ? Math.max(0, rawDuration)
         : DEFAULT_CANVAS_NOTICE_DURATION_MS;
       if (durationMs === 0) {
+        noticeRef.current = null;
         setNotice(null);
         return;
       }
-      const next: CanvasNotice = { message: text };
-      if (target) next.target = target;
-      if (options?.renderMessage) next.renderMessage = options.renderMessage;
+      const id = nextNoticeIDRef.current++;
+      const next: CanvasNotice = {
+        kind: "notice",
+        id,
+        message: text,
+        ...(target ? { target } : {}),
+        ...(options?.renderMessage ? { renderMessage: options.renderMessage } : {}),
+      };
+      noticeRef.current = next;
       setNotice(next);
       noticeTimer.current = window.setTimeout(() => {
-        setNotice(null);
+        if (noticeRef.current?.id === id) {
+          noticeRef.current = null;
+          setNotice(null);
+        }
         noticeTimer.current = undefined;
       }, durationMs);
     },
-    [],
+    [clearNoticeTimer],
   );
 
-  useEffect(
-    () => () => {
-      if (noticeTimer.current !== undefined) window.clearTimeout(noticeTimer.current);
+  const showActionNotice = useCallback(
+    (
+      text: string,
+      onAction: () => void | Promise<void>,
+      options?: CanvasActionNoticeOptions,
+    ): number => {
+      clearErrorRef.current();
+      clearNoticeTimer();
+      const id = nextNoticeIDRef.current++;
+      const next: CanvasNotice = {
+        kind: "action",
+        id,
+        message: text,
+        onAction,
+        ...(options?.renderMessage ? { renderMessage: options.renderMessage } : {}),
+      };
+      noticeRef.current = next;
+      setNotice(next);
+      return id;
     },
-    [],
+    [clearNoticeTimer],
   );
 
-  return { notice, dismissNotice, showNotice };
+  useEffect(() => clearNoticeTimer, [clearNoticeTimer]);
+
+  return { notice, dismissNotice, showNotice, showActionNotice };
 }
 
 export interface CanvasBottomFeedbackProps {
@@ -129,7 +171,7 @@ export function CanvasBottomFeedback({
   const nodes = useCanvasStore((state) => state.nodes);
   const groups = useCanvasStore((state) => state.groups);
 
-  const noticeTarget = notice?.target;
+  const noticeTarget = notice?.kind === "notice" ? notice.target : undefined;
   const liveNoticeTarget =
     noticeTarget &&
     (noticeTarget.groupID
@@ -139,6 +181,18 @@ export function CanvasBottomFeedback({
       : null;
 
   const activateNotice = () => {
+    if (!notice) return;
+    if (notice.kind === "action") {
+      try {
+        const result = notice.onAction();
+        if (result && typeof result.then === "function") {
+          void result.catch(() => {});
+        }
+      } catch {
+        // 动作回调自行维护重试反馈或错误状态
+      }
+      return;
+    }
     if (!liveNoticeTarget) return;
     if (liveNoticeTarget.groupID !== undefined) {
       if (focusCanvasGroup(liveNoticeTarget.groupID)) {
@@ -162,7 +216,7 @@ export function CanvasBottomFeedback({
   let noticeElement: ReactNode = null;
   if (notice && !error && !positionError && !detachedPromptError) {
     const noticeText = notice.renderMessage ? notice.renderMessage() : notice.message;
-    if (liveNoticeTarget) {
+    if (notice.kind === "action" || liveNoticeTarget) {
       noticeElement = (
         <button
           type="button"

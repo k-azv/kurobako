@@ -1,7 +1,7 @@
-import { useCallback, useContext, useLayoutEffect, useRef } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { Pause, Play } from "@/components/ui/icons";
 import type { MediaPreview, NodeVersionPreview, TaskSummary } from "@/api/client";
-import { VersionSelectorContext } from "@/features/canvas/contexts";
+import { PlaybackSuspensionContext, VersionSelectorContext } from "@/features/canvas/contexts";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { MediaScrubber } from "@/components/shared/MediaScrubber";
@@ -81,13 +81,36 @@ function VideoPlayer({
 }) {
   const { messages } = useLocale();
   const versionCtx = useContext(VersionSelectorContext);
+  const { registerVideoPosition } = useContext(PlaybackSuspensionContext);
   const playButtonRef = useRef<HTMLButtonElement>(null);
+  const videoElementRef = useRef<HTMLVideoElement | null>(null);
+  const handleVideoElement = useCallback((element: HTMLVideoElement | null) => {
+    videoElementRef.current = element;
+  }, []);
   const playback = usePlaybackLifecycle<HTMLVideoElement>({
     nodeID: id,
     media,
     failureMessage: messages.nodeCardVideoPlaybackFailed(),
+    onElement: handleVideoElement,
   });
   const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 16 / 9;
+
+  useEffect(() => {
+    const readMs = (): number => {
+      const element = videoElementRef.current;
+      if (!element || !Number.isFinite(element.currentTime) || element.currentTime <= 0) {
+        return 0;
+      }
+      return Math.round(element.currentTime * 1000);
+    };
+    return registerVideoPosition(id, {
+      readMs,
+      pauseAndReadMs: () => {
+        videoElementRef.current?.pause();
+        return readMs();
+      },
+    });
+  }, [id, registerVideoPosition]);
 
   const collapseVersionsForPlayback = useCallback(() => {
     const active = document.activeElement;

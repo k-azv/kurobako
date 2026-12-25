@@ -21,10 +21,11 @@ import (
 )
 
 const (
-	DerivationOpImageCrop     = "image_crop"
-	DerivationOpImageAnnotate = "image_annotate"
-	DerivationOpImageInpaint  = "image_inpaint"
-	DerivationOpImageAngle    = "image_angle"
+	DerivationOpImageCrop         = "image_crop"
+	DerivationOpImageAnnotate     = "image_annotate"
+	DerivationOpImageInpaint      = "image_inpaint"
+	DerivationOpImageAngle        = "image_angle"
+	DerivationOpVideoExtractFrame = "video_extract_frame"
 )
 
 var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
@@ -93,10 +94,28 @@ type ImageInpaintParams struct {
 	MaskCoverage     float64                `json:"mask_coverage"`
 }
 
-type VerifiedDerivedImageSource struct {
+type VideoExtractFrameParams struct {
+	Mode         string `json:"mode"`
+	TimestampMS  int64  `json:"timestamp_ms"`
+	DurationMS   int64  `json:"duration_ms"`
+	SourceWidth  int    `json:"source_width"`
+	SourceHeight int    `json:"source_height"`
+	OutputWidth  int    `json:"output_width"`
+	OutputHeight int    `json:"output_height"`
+}
+
+type VerifiedDerivedSource struct {
 	SourceName           string
 	SourceCurrentAssetID string
 	SourceAsset          asset.Asset
+}
+
+type VerifiedDerivedImageSource = VerifiedDerivedSource
+type VerifiedDerivedVideoSource = VerifiedDerivedSource
+
+type PreparedVideoFrame struct {
+	*PreparedNodeMedia
+	Params VideoExtractFrameParams
 }
 
 type parsedDerivedImage struct {
@@ -117,8 +136,16 @@ type PreparedDerivedImageNode struct {
 }
 
 func ValidateDerivedImageOperation(operation, paramsJSON string) error {
-	_, err := parseDerivedImageParams(operation, paramsJSON)
-	return err
+	switch operation {
+	case DerivationOpVideoExtractFrame:
+		_, err := parseVideoExtractFrameParams(paramsJSON)
+		return err
+	case DerivationOpImageCrop, DerivationOpImageAnnotate, DerivationOpImageAngle, DerivationOpImageInpaint:
+		_, err := parseDerivedImageParams(operation, paramsJSON)
+		return err
+	default:
+		return platform.NewAppError("unsupported_derivation_operation", nil)
+	}
 }
 
 func decodeStrictJSONObject(paramsJSON string, dst any) error {
@@ -384,6 +411,80 @@ func parseImageInpaintParams(paramsJSON string) (parsedDerivedImage, error) {
 	}, nil
 }
 
+func validVideoFrameMode(mode string) bool {
+	switch asset.VideoFrameMode(mode) {
+	case asset.VideoFrameModeFirst, asset.VideoFrameModeCurrent, asset.VideoFrameModeLast:
+		return true
+	default:
+		return false
+	}
+}
+
+func validateVideoExtractFrameParamsValues(params VideoExtractFrameParams) error {
+	if !validVideoFrameMode(params.Mode) ||
+		params.DurationMS < 1 ||
+		params.TimestampMS < 0 || params.TimestampMS > params.DurationMS ||
+		(asset.VideoFrameMode(params.Mode) == asset.VideoFrameModeFirst && params.TimestampMS != 0) ||
+		params.SourceWidth < 1 || params.SourceHeight < 1 ||
+		params.OutputWidth < 1 || params.OutputHeight < 1 {
+		return platform.NewAppError("invalid_derivation_params", nil)
+	}
+	return nil
+}
+
+func validateVideoExtractFrameParams(
+	params VideoExtractFrameParams,
+	sourceAsset asset.Asset,
+	outputAsset asset.Asset,
+) error {
+	if err := validateVideoExtractFrameParamsValues(params); err != nil {
+		return err
+	}
+	if params.DurationMS != sourceAsset.DurationMS ||
+		params.SourceWidth != sourceAsset.Width || params.SourceHeight != sourceAsset.Height ||
+		params.OutputWidth != outputAsset.Width || params.OutputHeight != outputAsset.Height {
+		return platform.NewAppError("invalid_derivation_params", nil)
+	}
+	return nil
+}
+
+func parseVideoExtractFrameParams(paramsJSON string) (VideoExtractFrameParams, error) {
+	var raw struct {
+		Mode         *string `json:"mode"`
+		TimestampMS  *int64  `json:"timestamp_ms"`
+		DurationMS   *int64  `json:"duration_ms"`
+		SourceWidth  *int    `json:"source_width"`
+		SourceHeight *int    `json:"source_height"`
+		OutputWidth  *int    `json:"output_width"`
+		OutputHeight *int    `json:"output_height"`
+	}
+	if err := decodeStrictJSONObject(paramsJSON, &raw); err != nil {
+		return VideoExtractFrameParams{}, err
+	}
+	if raw.Mode == nil || raw.TimestampMS == nil || raw.DurationMS == nil ||
+		raw.SourceWidth == nil || raw.SourceHeight == nil ||
+		raw.OutputWidth == nil || raw.OutputHeight == nil {
+		return VideoExtractFrameParams{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	params := VideoExtractFrameParams{
+		Mode:         *raw.Mode,
+		TimestampMS:  *raw.TimestampMS,
+		DurationMS:   *raw.DurationMS,
+		SourceWidth:  *raw.SourceWidth,
+		SourceHeight: *raw.SourceHeight,
+		OutputWidth:  *raw.OutputWidth,
+		OutputHeight: *raw.OutputHeight,
+	}
+	if err := validateVideoExtractFrameParamsValues(params); err != nil {
+		return VideoExtractFrameParams{}, err
+	}
+	return params, nil
+}
+
+func formatVideoFrameArchiveTimestamp(timestampMS int64) string {
+	return fmt.Sprintf("%02dm%02ds%03dms", timestampMS/60000, (timestampMS/1000)%60, timestampMS%1000)
+}
+
 func validateDerivedImageOutputMIME(operation, sourceMIME, outputMIME string) error {
 	switch sourceMIME {
 	case "image/jpeg":
@@ -550,47 +651,204 @@ func (service *Service) sourceDimensionsMatchStrictEXIF(
 	return sourceWidth == sourceAsset.Width && sourceHeight == sourceAsset.Height, nil
 }
 
+// 只读校验衍生操作的源节点与源素材归属及类型，豁免任务锁且不要求源素材仍为 current_asset_id
+func (service *Service) verifyDerivedSource(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID, nodeType, assetKind string,
+) (VerifiedDerivedSource, error) {
+	rows, err := service.store.Query(ctx,
+		`SELECT project_id,type,name,COALESCE(current_asset_id,'') FROM nodes WHERE id=?`, sourceNodeID)
+	if err != nil {
+		return VerifiedDerivedSource{}, err
+	}
+	if len(rows.Values) == 0 {
+		return VerifiedDerivedSource{}, platform.NewAppError("source_node_not_found", nil)
+	}
+	row := rows.Values[0]
+	nodeProjectID, projectOK := row[0].(string)
+	actualNodeType, typeOK := row[1].(string)
+	sourceName, nameOK := row[2].(string)
+	sourceCurrentAssetID, assetOK := row[3].(string)
+	if !projectOK || !typeOK || !nameOK || !assetOK {
+		return VerifiedDerivedSource{}, fmt.Errorf("node: stored source node has unexpected column types")
+	}
+	if nodeProjectID != projectID {
+		return VerifiedDerivedSource{}, platform.NewAppError("node_wrong_project", nil)
+	}
+	if actualNodeType != nodeType {
+		return VerifiedDerivedSource{}, platform.NewAppError("source_node_kind_mismatch", nil)
+	}
+	sourceAsset, err := service.assets.GetAsset(ctx, sourceAssetID)
+	if err != nil {
+		return VerifiedDerivedSource{}, err
+	}
+	if !assetReady(sourceAsset) {
+		return VerifiedDerivedSource{}, ErrAssetNotReady
+	}
+	if sourceAsset.ProjectID != projectID || sourceAsset.Kind != assetKind {
+		return VerifiedDerivedSource{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	}
+	return VerifiedDerivedSource{
+		SourceName:           sourceName,
+		SourceCurrentAssetID: sourceCurrentAssetID,
+		SourceAsset:          sourceAsset,
+	}, nil
+}
+
 // VerifyDerivedImageSource 只读校验衍生图片操作所需的源节点与源素材归属及类型，豁免任务锁并兼容历史版本与并发覆盖
 func (service *Service) VerifyDerivedImageSource(
 	ctx context.Context,
 	projectID, sourceNodeID, sourceAssetID string,
 ) (VerifiedDerivedImageSource, error) {
-	rows, err := service.store.Query(ctx,
-		`SELECT project_id,type,name,COALESCE(current_asset_id,'') FROM nodes WHERE id=?`, sourceNodeID)
+	return service.verifyDerivedSource(ctx, projectID, sourceNodeID, sourceAssetID, "image", "image")
+}
+
+// VerifyDerivedVideoSource 只读校验衍生视频操作所需的源节点与源素材归属及类型，豁免任务锁并兼容历史版本与并发覆盖
+func (service *Service) VerifyDerivedVideoSource(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID string,
+) (VerifiedDerivedVideoSource, error) {
+	return service.verifyDerivedSource(ctx, projectID, sourceNodeID, sourceAssetID, "video", "video")
+}
+
+// PrepareVideoFrameMedia 在写锁外校验源视频、同步抽取单帧并准备未提交 PNG 媒体与唯一 VideoExtractFrameParams
+func (service *Service) PrepareVideoFrameMedia(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID, mode string,
+	timestampMS int64,
+) (*PreparedVideoFrame, error) {
+	if !validVideoFrameMode(mode) {
+		return nil, platform.NewAppError("invalid_video_frame_mode", nil)
+	}
+	if timestampMS < 0 {
+		return nil, platform.NewAppError("invalid_video_frame_timestamp", nil)
+	}
+	verified, err := service.VerifyDerivedVideoSource(ctx, projectID, sourceNodeID, sourceAssetID)
 	if err != nil {
-		return VerifiedDerivedImageSource{}, err
+		return nil, err
 	}
-	if len(rows.Values) == 0 {
-		return VerifiedDerivedImageSource{}, platform.NewAppError("source_node_not_found", nil)
-	}
-	row := rows.Values[0]
-	nodeProjectID, projectOK := row[0].(string)
-	nodeType, typeOK := row[1].(string)
-	sourceName, nameOK := row[2].(string)
-	sourceCurrentAssetID, assetOK := row[3].(string)
-	if !projectOK || !typeOK || !nameOK || !assetOK {
-		return VerifiedDerivedImageSource{}, fmt.Errorf("node: stored source node has unexpected column types")
-	}
-	if nodeProjectID != projectID {
-		return VerifiedDerivedImageSource{}, platform.NewAppError("node_wrong_project", nil)
-	}
-	if nodeType != "image" {
-		return VerifiedDerivedImageSource{}, platform.NewAppError("source_node_kind_mismatch", nil)
-	}
-	sourceAsset, err := service.assets.GetAsset(ctx, sourceAssetID)
+	sourceAsset := verified.SourceAsset
+	preparedMedia, extracted, err := service.assets.PrepareVideoFrameMedia(
+		ctx, projectID, sourceAsset.BlobID, asset.VideoFrameMode(mode), timestampMS, sourceAsset.DurationMS,
+	)
 	if err != nil {
-		return VerifiedDerivedImageSource{}, err
+		return nil, err
 	}
-	if !assetReady(sourceAsset) {
-		return VerifiedDerivedImageSource{}, ErrAssetNotReady
+	nodeMedia, err := admitPreparedNodeMedia(preparedMedia)
+	if err != nil {
+		return nil, err
 	}
-	if sourceAsset.ProjectID != projectID || sourceAsset.Kind != "image" {
-		return VerifiedDerivedImageSource{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	prepared := &PreparedVideoFrame{PreparedNodeMedia: nodeMedia}
+	if preparedMedia.Asset.MIMEType != "image/png" {
+		prepared.Release()
+		return nil, platform.NewAppError("derivation_output_format_mismatch", nil)
 	}
-	return VerifiedDerivedImageSource{
-		SourceName:           sourceName,
-		SourceCurrentAssetID: sourceCurrentAssetID,
-		SourceAsset:          sourceAsset,
+	params := VideoExtractFrameParams{
+		Mode:         mode,
+		TimestampMS:  extracted.TimestampMS,
+		DurationMS:   sourceAsset.DurationMS,
+		SourceWidth:  sourceAsset.Width,
+		SourceHeight: sourceAsset.Height,
+		OutputWidth:  preparedMedia.Asset.Width,
+		OutputHeight: preparedMedia.Asset.Height,
+	}
+	if err := validateVideoExtractFrameParams(params, sourceAsset, preparedMedia.Asset); err != nil {
+		prepared.Release()
+		return nil, err
+	}
+	prepared.Params = params
+	return prepared, nil
+}
+
+type derivedImageNodeAssembly struct {
+	projectID            string
+	sourceNodeID         string
+	sourceType           string
+	sourceName           string
+	sourceCurrentAssetID string
+	sourceAsset          asset.Asset
+	media                *PreparedNodeMedia
+	archiveStemKind      string
+	archiveSuffix        string
+	operation            string
+	paramsJSON           string
+	formatNodeName       func(string) string
+}
+
+func (service *Service) assembleDerivedImageNodeStatements(
+	ctx context.Context,
+	input derivedImageNodeAssembly,
+) (PreparedDerivedImageNode, error) {
+	if input.media == nil || input.media.prepared == nil {
+		return PreparedDerivedImageNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	}
+	if input.media.prepared.Asset.ProjectID != input.projectID || input.media.prepared.Asset.Kind != "image" {
+		return PreparedDerivedImageNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	}
+	archiveName := archiveAssetStem(input.sourceName, input.archiveStemKind) +
+		input.archiveSuffix + filepath.Ext(input.media.prepared.Blob.RelativePath)
+	input.media.prepared.SetAssetName(archiveName)
+	assetRecord := input.media.prepared.Asset
+	assetRecord.HasDerivation = true
+	assetRecord.HasMetadata = false
+
+	derivationStatements, err := service.assets.PreparedAssetDerivationStatements(ctx, assetRecord, asset.AssetDerivation{
+		AssetID:    assetRecord.ID,
+		ProjectID:  input.projectID,
+		Operation:  input.operation,
+		ParamsJSON: input.paramsJSON,
+		Inputs: []asset.AssetDerivationInput{{
+			SlotIndex:    0,
+			Role:         "source",
+			Kind:         input.sourceType,
+			Name:         input.sourceAsset.Name,
+			InputAssetID: input.sourceAsset.ID,
+			InputBlobID:  input.sourceAsset.BlobID,
+		}},
+	})
+	if err != nil {
+		return PreparedDerivedImageNode{}, err
+	}
+
+	baseName := strings.TrimSpace(input.sourceName)
+	if baseName == "" {
+		baseName = nodeKindNamePrefix(input.archiveStemKind)
+	}
+	name, err := service.allocateAutomaticNodeName(ctx, input.projectID, "image", input.formatNodeName(baseName), "")
+	if err != nil {
+		return PreparedDerivedImageNode{}, err
+	}
+
+	created := NewNode(input.projectID, "image")
+	created.Name = name
+	created.NameIsAuto = true
+	created.CurrentAssetID = assetRecord.ID
+	created.TypeLocked = true
+	created.Media = service.assets.Preview(assetRecord)
+	created.NodeReferences = []NodeReference{{
+		SourceNodeID:   input.sourceNodeID,
+		SourceType:     input.sourceType,
+		CurrentAssetID: input.sourceCurrentAssetID,
+	}}
+	configView := service.buildInitialConfigWithReferences(ctx, "image", []string{input.sourceNodeID}, []string{input.sourceType})
+	created.Config = &configView
+
+	nodeStatements, err := service.CreateNodeStatements(created)
+	if err != nil {
+		return PreparedDerivedImageNode{}, err
+	}
+	statements := make([]sqlite.Statement, 0, len(input.media.prepared.Statements)+len(derivationStatements)+len(nodeStatements)+1)
+	statements = append(statements, slices.Clone(input.media.prepared.Statements)...)
+	statements = append(statements, derivationStatements...)
+	statements = append(statements, nodeStatements...)
+	statements = append(statements, sqlite.Statement{
+		SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
+		Args: []any{input.sourceNodeID, created.ID},
+	})
+	return PreparedDerivedImageNode{
+		Node:         created,
+		SourceNodeID: input.sourceNodeID,
+		Statements:   statements,
 	}, nil
 }
 
@@ -639,69 +897,77 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 			(parsed.expectedOutputWidth != media.prepared.Asset.Width || parsed.expectedOutputHeight != media.prepared.Asset.Height)) {
 		return PreparedDerivedImageNode{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
-
-	archiveName := archiveAssetStem(verified.SourceName, "image") + parsed.archiveSuffix + filepath.Ext(media.prepared.Blob.RelativePath)
-	media.prepared.SetAssetName(archiveName)
-	assetRecord := media.prepared.Asset
-	assetRecord.HasDerivation = true
-	assetRecord.HasMetadata = false
-
-	derivationStatements, err := service.assets.PreparedAssetDerivationStatements(ctx, assetRecord, asset.AssetDerivation{
-		AssetID:    assetRecord.ID,
-		ProjectID:  projectID,
-		Operation:  operation,
-		ParamsJSON: parsed.canonicalParams,
-		Inputs: []asset.AssetDerivationInput{{
-			SlotIndex:    0,
-			Role:         "source",
-			Kind:         "image",
-			Name:         sourceAsset.Name,
-			InputAssetID: sourceAsset.ID,
-			InputBlobID:  sourceAsset.BlobID,
-		}},
+	return service.assembleDerivedImageNodeStatements(ctx, derivedImageNodeAssembly{
+		projectID:            projectID,
+		sourceNodeID:         sourceNodeID,
+		sourceType:           "image",
+		sourceName:           verified.SourceName,
+		sourceCurrentAssetID: verified.SourceCurrentAssetID,
+		sourceAsset:          sourceAsset,
+		media:                media,
+		archiveStemKind:      "image",
+		archiveSuffix:        parsed.archiveSuffix,
+		operation:            operation,
+		paramsJSON:           parsed.canonicalParams,
+		formatNodeName:       parsed.formatNodeName,
 	})
+}
+
+// PrepareVideoFrameNodeStatements 须在调用方 Store.WithWrite 内执行；
+// 只读源节点与源素材（不检任务锁且不要求源素材仍为 current_asset_id），返回满足外键顺序的建节点、衍生来源与引用边语句
+func (service *Service) PrepareVideoFrameNodeStatements(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID string,
+	prepared *PreparedVideoFrame,
+) (PreparedDerivedImageNode, error) {
+	if prepared == nil || prepared.PreparedNodeMedia == nil || prepared.PreparedNodeMedia.prepared == nil {
+		return PreparedDerivedImageNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	}
+	media := prepared.PreparedNodeMedia
+	if media.prepared.Asset.ProjectID != projectID || media.prepared.Asset.Kind != "image" {
+		return PreparedDerivedImageNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	}
+	verified, err := service.VerifyDerivedVideoSource(ctx, projectID, sourceNodeID, sourceAssetID)
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-
-	baseName := strings.TrimSpace(verified.SourceName)
-	if baseName == "" {
-		baseName = nodeKindNamePrefix("image")
+	if media.prepared.Asset.MIMEType != "image/png" {
+		return PreparedDerivedImageNode{}, platform.NewAppError("derivation_output_format_mismatch", nil)
 	}
-	name, err := service.allocateAutomaticNodeName(ctx, projectID, "image", parsed.formatNodeName(baseName), "")
-	if err != nil {
+	if err := validateVideoExtractFrameParams(prepared.Params, verified.SourceAsset, media.prepared.Asset); err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-
-	created := NewNode(projectID, "image")
-	created.Name = name
-	created.NameIsAuto = true
-	created.CurrentAssetID = assetRecord.ID
-	created.TypeLocked = true
-	created.Media = service.assets.Preview(assetRecord)
-	created.NodeReferences = []NodeReference{{
-		SourceNodeID:   sourceNodeID,
-		SourceType:     "image",
-		CurrentAssetID: verified.SourceCurrentAssetID,
-	}}
-	configView := service.buildInitialConfigWithReferences(ctx, "image", []string{sourceNodeID}, []string{"image"})
-	created.Config = &configView
-
-	nodeStatements, err := service.CreateNodeStatements(created)
-	if err != nil {
-		return PreparedDerivedImageNode{}, err
+	var (
+		archiveSuffix  string
+		formatNodeName func(string) string
+	)
+	switch asset.VideoFrameMode(prepared.Params.Mode) {
+	case asset.VideoFrameModeFirst:
+		archiveSuffix, formatNodeName = "-frame-first", locales.NodeFirstFrameName
+	case asset.VideoFrameModeLast:
+		archiveSuffix, formatNodeName = "-frame-last", locales.NodeLastFrameName
+	case asset.VideoFrameModeCurrent:
+		archiveSuffix = "-frame-" + formatVideoFrameArchiveTimestamp(prepared.Params.TimestampMS)
+		formatNodeName = locales.NodeFrameName
+	default:
+		return PreparedDerivedImageNode{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
-	statements := make([]sqlite.Statement, 0, len(media.prepared.Statements)+len(derivationStatements)+len(nodeStatements)+1)
-	statements = append(statements, slices.Clone(media.prepared.Statements)...)
-	statements = append(statements, derivationStatements...)
-	statements = append(statements, nodeStatements...)
-	statements = append(statements, sqlite.Statement{
-		SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
-		Args: []any{sourceNodeID, created.ID},
+	paramsJSON, err := json.Marshal(prepared.Params)
+	if err != nil {
+		return PreparedDerivedImageNode{}, fmt.Errorf("node: encode video frame params: %w", err)
+	}
+	return service.assembleDerivedImageNodeStatements(ctx, derivedImageNodeAssembly{
+		projectID:            projectID,
+		sourceNodeID:         sourceNodeID,
+		sourceType:           "video",
+		sourceName:           verified.SourceName,
+		sourceCurrentAssetID: verified.SourceCurrentAssetID,
+		sourceAsset:          verified.SourceAsset,
+		media:                media,
+		archiveStemKind:      "video",
+		archiveSuffix:        archiveSuffix,
+		operation:            DerivationOpVideoExtractFrame,
+		paramsJSON:           string(paramsJSON),
+		formatNodeName:       formatNodeName,
 	})
-	return PreparedDerivedImageNode{
-		Node:         created,
-		SourceNodeID: sourceNodeID,
-		Statements:   statements,
-	}, nil
 }

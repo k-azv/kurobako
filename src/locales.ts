@@ -9538,6 +9538,54 @@ export interface Messages {
    */
   nodeInpaintName(name: string): string;
   /**
+   * Default automatic node name for an image node created by extracting the first frame of a source video node.
+   *
+   * `{name} First Frame`
+   */
+  nodeFirstFrameName(name: string): string;
+  /**
+   * Default automatic node name for an image node created by extracting the last frame of a source video node.
+   *
+   * `{name} Last Frame`
+   */
+  nodeLastFrameName(name: string): string;
+  /**
+   * Default automatic node name for an image node created by extracting a frame at a timestamp from a source video node.
+   *
+   * `{name} Frame`
+   */
+  nodeFrameName(name: string): string;
+  /**
+   * Error when a video frame extraction request uses a mode other than first, current, or last.
+   *
+   * `Unsupported video frame extraction mode`
+   */
+  errInvalidVideoFrameMode(): string;
+  /**
+   * Error when a video frame extraction request supplies a negative timestamp.
+   *
+   * `Invalid video frame timestamp`
+   */
+  errInvalidVideoFrameTimestamp(): string;
+  /**
+   * Error when extracting a single video frame exceeds the extraction timeout.
+   *
+   * `Video frame extraction timed out`
+   */
+  errVideoFrameExtractTimeout(): string;
+  /**
+   * Error when a video frame extraction request is canceled before completion.
+   *
+   * `Video frame extraction was canceled`
+   */
+  errVideoFrameExtractCanceled(): string;
+  /**
+   * Error when the lossless PNG produced for a video frame exceeds the per-frame output byte limit.
+   *
+   * `Extracted video frame exceeds the size limit`
+   */
+  errVideoFrameOutputTooLarge(): string;
+  /**
    * Error when submitting a derived image node with an unsupported operation identifier.
    *
    * `Unsupported image editing operation`
@@ -9646,6 +9694,12 @@ export interface Messages {
    */
   viewerDerivationOpImageInpaint(): string;
   /**
+   * Human-readable operation label for frames extracted from video assets.
+   *
+   * `Extract Video Frame`
+   */
+  viewerDerivationOpVideoExtractFrame(): string;
+  /**
    * Field label for the deterministic local operation shown at the top of the source info panel.
    *
    * `Operation`
@@ -9687,6 +9741,54 @@ export interface Messages {
    * `Inpaint Parameters`
    */
   viewerDerivationSectionInpaintParams(): string;
+  /**
+   * Section heading and table caption for structured video frame extraction parameters in the media viewer source info panel.
+   *
+   * `Frame Extraction Parameters`
+   */
+  viewerDerivationSectionVideoExtractFrameParams(): string;
+  /**
+   * Row label for the video frame extraction mode in the source info panel.
+   *
+   * `Frame Mode`
+   */
+  viewerDerivationParamFrameMode(): string;
+  /**
+   * Row label for the exact extracted video frame timestamp in the source info panel.
+   *
+   * `Timestamp`
+   */
+  viewerDerivationParamFrameTimestamp(): string;
+  /**
+   * Row label for source video display pixel dimensions in the frame extraction source info panel.
+   *
+   * `Source Video Size`
+   */
+  viewerDerivationParamSourceVideoSize(): string;
+  /**
+   * Row label for the total duration of the source video in the frame extraction source info panel.
+   *
+   * `Source Duration`
+   */
+  viewerDerivationParamSourceDuration(): string;
+  /**
+   * Localized label for the current-frame extraction mode in the source info panel.
+   *
+   * `Current Frame`
+   */
+  viewerDerivationFrameModeCurrent(): string;
+  /**
+   * Localized label for the first-frame extraction mode in the source info panel.
+   *
+   * `First Frame`
+   */
+  viewerDerivationFrameModeFirst(): string;
+  /**
+   * Localized label for the last-frame extraction mode in the source info panel.
+   *
+   * `Last Frame`
+   */
+  viewerDerivationFrameModeLast(): string;
   /**
    * Row label for the painted mask bounding box in the inpaint source info panel.
    *
@@ -9832,11 +9934,23 @@ export interface Messages {
    */
   viewerDerivationSourceFallback(): string;
   /**
+   * Fallback name for an unnamed or removed source video in the derivation source info panel.
+   *
+   * `Source video`
+   */
+  viewerDerivationSourceVideoFallback(): string;
+  /**
    * Role label for the direct source input of a local media derivation.
    *
    * `Source`
    */
   viewerDerivationRoleSource(): string;
+  /**
+   * Role label for the direct source video input of a video frame extraction derivation.
+   *
+   * `Source video`
+   */
+  viewerDerivationRoleSourceVideo(): string;
   /**
    * Dialog title when deleting an asset referenced only by derived asset source records.
    *
@@ -9951,6 +10065,54 @@ export interface Messages {
    * `Created inpainted node "{name}", but canvas refresh failed: {reason}`
    */
   canvasInpaintReloadFailed(name: string, reason: string): string;
+  /**
+   * Submenu trigger label for extracting a still frame from a video node.
+   *
+   * `Extract Frame`
+   */
+  canvasMenuExtractFrame(): string;
+  /**
+   * Submenu item label for extracting the frame at the current playback time.
+   *
+   * `Current Frame`
+   */
+  canvasMenuExtractFrameCurrent(): string;
+  /**
+   * Submenu item label for extracting the first playable frame of a video.
+   *
+   * `First Frame`
+   */
+  canvasMenuExtractFrameFirst(): string;
+  /**
+   * Submenu item label for extracting the last playable frame of a video.
+   *
+   * `Last Frame`
+   */
+  canvasMenuExtractFrameLast(): string;
+  /**
+   * Feedback notice shown after extracting a video frame creates a new image node.
+   *
+   * `Created frame node "{name}"`
+   */
+  canvasVideoExtractFrameCreated(name: string): string;
+  /**
+   * Feedback notice when extracting a video frame succeeded but reloading the canvas failed.
+   *
+   * `Created frame node "{name}", but canvas refresh failed: {reason}`
+   */
+  canvasVideoExtractFrameReloadFailed(name: string, reason: string): string;
+  /**
+   * Fallback error message when extracting a frame from a video node fails.
+   *
+   * `Failed to extract video frame`
+   */
+  canvasVideoExtractFrameFailed(): string;
+  /**
+   * Accessible label and tooltip shown on the media viewer extract-frame control while extraction is in progress.
+   *
+   * `Extracting frame`
+   */
+  viewerExtractFrameExtracting(): string;
   /**
    * Error when operating on a canvas group that no longer exists.
    *
@@ -11862,6 +12024,14 @@ const catalog = createCatalog<Messages>({
     "nodeAnnotateName": ["name"],
     "nodeAngleName": ["name"],
     "nodeInpaintName": ["name"],
+    "nodeFirstFrameName": ["name"],
+    "nodeLastFrameName": ["name"],
+    "nodeFrameName": ["name"],
+    "errInvalidVideoFrameMode": [],
+    "errInvalidVideoFrameTimestamp": [],
+    "errVideoFrameExtractTimeout": [],
+    "errVideoFrameExtractCanceled": [],
+    "errVideoFrameOutputTooLarge": [],
     "errUnsupportedDerivationOperation": [],
     "errInvalidDerivationParams": [],
     "errDerivationOutputFormatMismatch": [],
@@ -11880,6 +12050,7 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationOpImageAnnotate": [],
     "viewerDerivationOpImageAngle": [],
     "viewerDerivationOpImageInpaint": [],
+    "viewerDerivationOpVideoExtractFrame": [],
     "viewerDerivationSectionOperation": [],
     "viewerDerivationSectionParams": [],
     "viewerDerivationSectionAnnotateParams": [],
@@ -11887,6 +12058,14 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationSectionGenericParams": [],
     "viewerDerivationSectionInpaintPrompt": [],
     "viewerDerivationSectionInpaintParams": [],
+    "viewerDerivationSectionVideoExtractFrameParams": [],
+    "viewerDerivationParamFrameMode": [],
+    "viewerDerivationParamFrameTimestamp": [],
+    "viewerDerivationParamSourceVideoSize": [],
+    "viewerDerivationParamSourceDuration": [],
+    "viewerDerivationFrameModeCurrent": [],
+    "viewerDerivationFrameModeFirst": [],
+    "viewerDerivationFrameModeLast": [],
     "viewerDerivationParamInpaintRegion": [],
     "viewerDerivationParamMaskCoverage": [],
     "viewerDerivationParamRegion": [],
@@ -11911,7 +12090,9 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationSectionSources": [],
     "viewerDerivationNoSources": [],
     "viewerDerivationSourceFallback": [],
+    "viewerDerivationSourceVideoFallback": [],
     "viewerDerivationRoleSource": [],
+    "viewerDerivationRoleSourceVideo": [],
     "libraryUsageDetachDerivationTitle": [],
     "libraryUsageDetachDerivationDescription": ["name"],
     "libraryUsageDetachMixedTitle": [],
@@ -11931,6 +12112,14 @@ const catalog = createCatalog<Messages>({
     "canvasAngleReloadFailed": ["name", "reason"],
     "canvasInpaintCreated": ["name"],
     "canvasInpaintReloadFailed": ["name", "reason"],
+    "canvasMenuExtractFrame": [],
+    "canvasMenuExtractFrameCurrent": [],
+    "canvasMenuExtractFrameFirst": [],
+    "canvasMenuExtractFrameLast": [],
+    "canvasVideoExtractFrameCreated": ["name"],
+    "canvasVideoExtractFrameReloadFailed": ["name", "reason"],
+    "canvasVideoExtractFrameFailed": [],
+    "viewerExtractFrameExtracting": [],
     "errCanvasGroupNotFound": [],
     "errInvalidCanvasGroupColor": [],
     "errCanvasNodeAlreadyGrouped": [],
@@ -13575,6 +13764,14 @@ const catalog = createCatalog<Messages>({
       "nodeAnnotateName": "{name} Annotate",
       "nodeAngleName": "{name} Angle",
       "nodeInpaintName": "{name} Inpaint",
+      "nodeFirstFrameName": "{name} First Frame",
+      "nodeLastFrameName": "{name} Last Frame",
+      "nodeFrameName": "{name} Frame",
+      "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
+      "errInvalidVideoFrameTimestamp": "Invalid video frame timestamp",
+      "errVideoFrameExtractTimeout": "Video frame extraction timed out",
+      "errVideoFrameExtractCanceled": "Video frame extraction was canceled",
+      "errVideoFrameOutputTooLarge": "Extracted video frame exceeds the size limit",
       "errUnsupportedDerivationOperation": "Unsupported image editing operation",
       "errInvalidDerivationParams": "Invalid image editing parameters",
       "errDerivationOutputFormatMismatch": "Output image format does not match the source image contract",
@@ -13593,6 +13790,7 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationOpImageAnnotate": "Image Annotate",
       "viewerDerivationOpImageAngle": "Change Viewing Angle",
       "viewerDerivationOpImageInpaint": "Image Inpaint",
+      "viewerDerivationOpVideoExtractFrame": "Extract Video Frame",
       "viewerDerivationSectionOperation": "Operation",
       "viewerDerivationSectionParams": "Crop Parameters",
       "viewerDerivationSectionAnnotateParams": "Annotation Parameters",
@@ -13600,6 +13798,14 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationSectionGenericParams": "Processing Parameters",
       "viewerDerivationSectionInpaintPrompt": "Edit Prompt",
       "viewerDerivationSectionInpaintParams": "Inpaint Parameters",
+      "viewerDerivationSectionVideoExtractFrameParams": "Frame Extraction Parameters",
+      "viewerDerivationParamFrameMode": "Frame Mode",
+      "viewerDerivationParamFrameTimestamp": "Timestamp",
+      "viewerDerivationParamSourceVideoSize": "Source Video Size",
+      "viewerDerivationParamSourceDuration": "Source Duration",
+      "viewerDerivationFrameModeCurrent": "Current Frame",
+      "viewerDerivationFrameModeFirst": "First Frame",
+      "viewerDerivationFrameModeLast": "Last Frame",
       "viewerDerivationParamInpaintRegion": "Inpaint Region",
       "viewerDerivationParamMaskCoverage": "Mask Coverage",
       "viewerDerivationParamRegion": "Crop Region",
@@ -13624,7 +13830,9 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationSectionSources": "Source Asset",
       "viewerDerivationNoSources": "No source assets recorded",
       "viewerDerivationSourceFallback": "Source image",
+      "viewerDerivationSourceVideoFallback": "Source video",
       "viewerDerivationRoleSource": "Source",
+      "viewerDerivationRoleSourceVideo": "Source video",
       "libraryUsageDetachDerivationTitle": "Deleting will detach source links",
       "libraryUsageDetachDerivationDescription": "{name} is still referenced as a source by the derived assets below. Confirming deletes the asset and detaches those source links while keeping the derived assets",
       "libraryUsageDetachMixedTitle": "Deleting will detach history links",
@@ -13644,6 +13852,14 @@ const catalog = createCatalog<Messages>({
       "canvasAngleReloadFailed": "Created angle node \"{name}\", but canvas refresh failed: {reason}",
       "canvasInpaintCreated": "Created inpainted node \"{name}\"",
       "canvasInpaintReloadFailed": "Created inpainted node \"{name}\", but canvas refresh failed: {reason}",
+      "canvasMenuExtractFrame": "Extract Frame",
+      "canvasMenuExtractFrameCurrent": "Current Frame",
+      "canvasMenuExtractFrameFirst": "First Frame",
+      "canvasMenuExtractFrameLast": "Last Frame",
+      "canvasVideoExtractFrameCreated": "Created frame node \"{name}\"",
+      "canvasVideoExtractFrameReloadFailed": "Created frame node \"{name}\", but canvas refresh failed: {reason}",
+      "canvasVideoExtractFrameFailed": "Failed to extract video frame",
+      "viewerExtractFrameExtracting": "Extracting frame",
       "errCanvasGroupNotFound": "Canvas group not found",
       "errInvalidCanvasGroupColor": "Unsupported canvas group color",
       "errCanvasNodeAlreadyGrouped": "Only ungrouped nodes can be added to a group",
@@ -15287,6 +15503,14 @@ const catalog = createCatalog<Messages>({
       "nodeAnnotateName": "{name} 批注",
       "nodeAngleName": "{name} 换视角",
       "nodeInpaintName": "{name} 局部重绘",
+      "nodeFirstFrameName": "{name} 首帧",
+      "nodeLastFrameName": "{name} 尾帧",
+      "nodeFrameName": "{name} 抽帧",
+      "errInvalidVideoFrameMode": "不支持的视频抽帧方式",
+      "errInvalidVideoFrameTimestamp": "视频抽帧时间点无效",
+      "errVideoFrameExtractTimeout": "视频抽帧超时",
+      "errVideoFrameExtractCanceled": "视频抽帧已取消",
+      "errVideoFrameOutputTooLarge": "抽取的视频帧超出大小上限",
       "errUnsupportedDerivationOperation": "不支持的图片处理操作",
       "errInvalidDerivationParams": "图片处理参数无效",
       "errDerivationOutputFormatMismatch": "输出图片格式与原图要求不匹配",
@@ -15305,6 +15529,7 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationOpImageAnnotate": "图片批注",
       "viewerDerivationOpImageAngle": "改变观察角度",
       "viewerDerivationOpImageInpaint": "局部重绘",
+      "viewerDerivationOpVideoExtractFrame": "视频抽帧",
       "viewerDerivationSectionOperation": "处理方式",
       "viewerDerivationSectionParams": "裁剪参数",
       "viewerDerivationSectionAnnotateParams": "批注参数",
@@ -15312,6 +15537,14 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationSectionGenericParams": "处理参数",
       "viewerDerivationSectionInpaintPrompt": "修改提示词",
       "viewerDerivationSectionInpaintParams": "重绘参数",
+      "viewerDerivationSectionVideoExtractFrameParams": "抽帧参数",
+      "viewerDerivationParamFrameMode": "抽帧方式",
+      "viewerDerivationParamFrameTimestamp": "提取时间点",
+      "viewerDerivationParamSourceVideoSize": "源视频尺寸",
+      "viewerDerivationParamSourceDuration": "源视频时长",
+      "viewerDerivationFrameModeCurrent": "当前帧",
+      "viewerDerivationFrameModeFirst": "首帧",
+      "viewerDerivationFrameModeLast": "尾帧",
       "viewerDerivationParamInpaintRegion": "重绘区域",
       "viewerDerivationParamMaskCoverage": "涂抹占比",
       "viewerDerivationParamRegion": "裁剪区域",
@@ -15336,7 +15569,9 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationSectionSources": "来源素材",
       "viewerDerivationNoSources": "未记录来源素材",
       "viewerDerivationSourceFallback": "原图素材",
+      "viewerDerivationSourceVideoFallback": "原视频素材",
       "viewerDerivationRoleSource": "原图",
+      "viewerDerivationRoleSourceVideo": "原视频",
       "libraryUsageDetachDerivationTitle": "删除将解除历史来源关联",
       "libraryUsageDetachDerivationDescription": "{name} 仍被以下衍生素材记录为来源。确认后仅解除历史来源关联并删除素材，衍生素材保留",
       "libraryUsageDetachMixedTitle": "删除将解除历史关联",
@@ -15356,6 +15591,14 @@ const catalog = createCatalog<Messages>({
       "canvasAngleReloadFailed": "已创建视角节点「{name}」，但画布刷新失败：{reason}",
       "canvasInpaintCreated": "已创建局部重绘节点「{name}」",
       "canvasInpaintReloadFailed": "已创建局部重绘节点「{name}」，但画布刷新失败：{reason}",
+      "canvasMenuExtractFrame": "提取帧",
+      "canvasMenuExtractFrameCurrent": "提取当前帧",
+      "canvasMenuExtractFrameFirst": "提取首帧",
+      "canvasMenuExtractFrameLast": "提取尾帧",
+      "canvasVideoExtractFrameCreated": "已创建抽帧节点「{name}」",
+      "canvasVideoExtractFrameReloadFailed": "已创建抽帧节点「{name}」，但画布刷新失败：{reason}",
+      "canvasVideoExtractFrameFailed": "视频抽帧失败",
+      "viewerExtractFrameExtracting": "正在提取帧",
       "errCanvasGroupNotFound": "未找到该画布编组",
       "errInvalidCanvasGroupColor": "不支持的编组色标",
       "errCanvasNodeAlreadyGrouped": "仅无编组自由节点可加入编组",

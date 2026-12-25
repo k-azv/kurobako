@@ -1,6 +1,6 @@
 # asset
 
-管理底层 `Blob`、项目逻辑素材、单跳生成元数据、衍生来源与两级删除，公开契约见 [service.go](service.go)、[archive.go](archive.go)、[pending.go](pending.go)、[derivation.go](derivation.go)、[deletion.go](deletion.go)、[blob.go](blob.go)、[duplicate.go](duplicate.go)、[export.go](export.go) 与 [batch_export.go](batch_export.go)
+管理底层 `Blob`、项目逻辑素材、单跳生成元数据、衍生来源与两级删除，公开契约见 [service.go](service.go)、[archive.go](archive.go)、[pending.go](pending.go)、[derivation.go](derivation.go)、[deletion.go](deletion.go)、[blob.go](blob.go)、[extract_frame.go](extract_frame.go)、[duplicate.go](duplicate.go)、[export.go](export.go) 与 [batch_export.go](batch_export.go)
 
 ## 数据模型
 
@@ -24,6 +24,14 @@
 
 空文件、解码失败、尺寸或格式不支持、声明 MIME 不符，以及工具正常退出且诊断明确指向输入损坏时归入 `ErrInvalidMedia`；信号终止、工具缺失、权限/IO 失败、取消、探测 JSON 异常与不明非零退出保留工具故障分类，`ffmpeg` 只接受可解析且非负的 `out_time_us`。generation 依据 `errors.Is(err, asset.ErrInvalidMedia)` 把确定损坏产出归入 `failed`，其余归属见 [generation](../generation/README.md#成果归档)。读取在 `Store.WithRead` 内按 `blob_id` 有界批查，单条与列表保留缺失 Blob 的零值字段，预览省略无 Blob 素材；`RegisterMediaOrigin` 登记前端 origin
 
+## 视频单帧提取
+
+`PrepareVideoFrameMedia(ctx, projectID, sourceBlobID, mode, timestampMS, sourceDurationMS)` 对受管视频 Blob 同步抽取单帧无损 `image/png`，返回尚未提交的 `PreparedMedia` 与相对播放起点的 `VideoFrameExtractResult.TimestampMS`；调用方须持有 `PreparedMedia` 并在事务提交后 `Commit`（失败用 `Release` 清理）。`mode` 仅接受 `first`、`current` 与 `last`（非法值返回 `invalid_video_frame_mode`），负时间戳返回 `invalid_video_frame_timestamp`，非视频 Blob 返回 `invalid_media_kind`
+
+三条路径统一使用 `-map 0:V:0` 选择首个非封面可播放视频流并保留 FFmpeg 默认自动旋转，输出经 `PrepareMedia(..., "image/png", ..., "image")` 完成 PNG 解码、单边 16384 像素与总像素 100000000 上限校验及受管归档；单帧输出字节上限为 64 MiB（超限返回 `video_frame_output_too_large`），每次调用派生独立 15 秒硬超时并在系统临时目录创建独立工作目录，取消、超时或解码失败映射为 `video_frame_extract_canceled`、`video_frame_extract_timeout` 或 `ErrInvalidMedia` 结构化错误且不遗留临时文件
+
+所有 FFmpeg 时间轴命令带 `-copyts` 并在 Go 侧扣除视频流（缺失时回退容器）`start_time`：`first` 提取首帧并记录 `timestamp_ms = 0`；`current` 将请求时间钳制至 `[0, duration_ms]`，按媒体包 PTS 选择满足 `PTS[i] <= t < PTS[i+1]` 的帧（早于首帧取首帧、末帧延续至片尾，优先经最近关键帧快进后按精确 `pts` 匹配，失败时回退时间过滤），记录实际抽出帧相对播放起点的毫秒 PTS；`last` 先经 `-sseof -1` 片尾窗口提取最后可解码帧，窗口无输出时回退全流，两条路径均以 `-copyts` 输出原始时间轴并记录一致的相对毫秒 PTS；容器无可用帧 PTS 时 `current` 回退钳制后的请求时间、`last` 回退 `duration_ms`
+
 ## 生成元数据
 
 [prompt_tokens.go](prompt_tokens.go) 定义文本 token 与按 `slot_index` 绑定输入的引用 token（`-1` 为 detached），`fallback_label` 保存冻结名称快照
@@ -32,13 +40,13 @@
 
 ## 衍生来源元数据
 
-`asset_derivations` 与 `asset_derivation_inputs`（见 [derivation.go](derivation.go)、[ADR 0016](../../docs/adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)、[ADR 0020](../../docs/adr/0020-client-masked-image-inpaint-via-derivation-provenance.md) 与 [ADR 0021](../../docs/adr/0021-synchronous-ai-image-angle-derivation.md)）记录非配方媒体衍生操作（当前为 `image_crop`、`image_annotate`、`image_inpaint` 与同步 AI 视角 `image_angle`）的操作标识、参数 JSON 与单跳直接来源输入，与 AI 生成配方表物理分离；`image_inpaint` 由前端涂抹蒙版合成后上传，`image_angle` 经后端同步模型调用产生，二者均仅写衍生来源并保持 `HasMetadata = false`。`Asset` 与 `MediaPreview` 的 `HasMetadata` 严格仅表示存在 `asset_metadata`，`HasDerivation` 仅表示存在 `asset_derivations`，确保「保存提示词」、版本配置恢复与批量导出 AI 标识不误作用于衍生图
+`asset_derivations` 与 `asset_derivation_inputs`（见 [derivation.go](derivation.go)、[ADR 0016](../../docs/adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)、[ADR 0020](../../docs/adr/0020-client-masked-image-inpaint-via-derivation-provenance.md) 与 [ADR 0021](../../docs/adr/0021-synchronous-ai-image-angle-derivation.md)）记录非配方媒体衍生操作（当前为 `image_crop`、`image_annotate`、`image_inpaint`、同步 AI 视角 `image_angle` 与视频单帧提取 `video_extract_frame`）的操作标识、参数 JSON 与单跳直接来源输入，与 AI 生成配方表物理分离；`image_inpaint` 由前端涂抹蒙版合成后上传，`image_angle` 经后端同步模型调用产生，`video_extract_frame` 由后端经 FFmpeg 同步抽帧产生，三者均仅写衍生来源并保持 `HasMetadata = false`。`Asset` 与 `MediaPreview` 的 `HasMetadata` 严格仅表示存在 `asset_metadata`，`HasDerivation` 仅表示存在 `asset_derivations`，确保「保存提示词」、版本配置恢复与批量导出 AI 标识不误作用于衍生图
 
 `PreparedAssetDerivationStatements` 校验产出与来源同项目、操作标识非空、参数为合法 JSON 对象、槽位序号不重复、输入 `role` 非空、文本输入无 `blob_id` 且媒体输入 `blob_id` 一致；`GetAssetDerivation` 对无衍生记录的素材返回 `(nil, nil)`，来源输入按 `slot_index` 升序返回
 
 ## 两级删除
 
-`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用：节点返回 `node_content` 与 `node_config`，生成返回未终结任务与现存版本占用，`asset` 自身返回 `metadata_input`（AI 生成输入）与 `derivation_input`（衍生来源输入，含 `image_inpaint`、`image_angle` 等所有衍生操作，位置形如 `derivation_input:<slot>:<role>`）。`DeleteProjectAsset` 在写锁内重新汇总：存在一级占用返回 `blocked_tier = 1`；仅二级占用时未确认返回 `blocked_tier = 2`，确认后出现预期产出之外的新成果返回 `scope_expanded = true` 与最新清单，确认断链时同事务更新 `asset_metadata_inputs` 与 `asset_derivation_inputs` 置 `removed = 1`、`input_asset_id = NULL`、`input_blob_id = NULL` 并对受影响产出发布 `updated`。`DeleteAsset` 被阻止时返回 `InUseError`；`DeleteProjectStatements` 返回删除语句与候选 Blob ID，提交后交给 `ReclaimUnreferencedBlobs` 复核。`RegisterBlobHolderChecker`、`RegisterUsageChecker` 与 `RegisterProjectChecker` 分别接入外部持有者、一级占用与项目存在性校验
+`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用：节点返回 `node_content` 与 `node_config`，生成返回未终结任务与现存版本占用，`asset` 自身返回 `metadata_input`（AI 生成输入）与 `derivation_input`（衍生来源输入，含 `image_inpaint`、`image_angle`、`video_extract_frame` 等所有衍生操作，位置形如 `derivation_input:<slot>:<role>`）。`DeleteProjectAsset` 在写锁内重新汇总：存在一级占用返回 `blocked_tier = 1`；仅二级占用时未确认返回 `blocked_tier = 2`，确认后出现预期产出之外的新成果返回 `scope_expanded = true` 与最新清单，确认断链时同事务更新 `asset_metadata_inputs` 与 `asset_derivation_inputs` 置 `removed = 1`、`input_asset_id = NULL`、`input_blob_id = NULL` 并对受影响产出发布 `updated`。`DeleteAsset` 被阻止时返回 `InUseError`；`DeleteProjectStatements` 返回删除语句与候选 Blob ID，提交后交给 `ReclaimUnreferencedBlobs` 复核。`RegisterBlobHolderChecker`、`RegisterUsageChecker` 与 `RegisterProjectChecker` 分别接入外部持有者、一级占用与项目存在性校验
 
 ## Blob 回收
 

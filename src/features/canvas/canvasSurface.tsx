@@ -28,6 +28,7 @@ import { AnimatePresence } from "motion/react";
 import type { CanvasNode, Position } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
+import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
 import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
 import type {
   CanvasNotice,
@@ -96,7 +97,7 @@ import { TextEditor, type TextEditorHandle } from "./TextEditor";
 import { VersionDragGhost, type VersionDragGhostState } from "./VersionDragGhost";
 import type { OpenAggregateWireCreateInput, WireCreateSession } from "./useWireCreateNode";
 import { WireCreateFrozenPreview, WireCreateMenu } from "./WireCreateOverlay";
-import type { CanvasPlaybackArbitrator } from "./usePlaybackLifecycle";
+import type { CanvasPlaybackArbitrator, VideoPositionRegistry } from "./usePlaybackLifecycle";
 import type { CanvasConnectionVisibilityFocusContext } from "./useCanvasConnectionVisibility";
 
 const CanvasFlowNodeView = memo(function CanvasFlowNodeView({
@@ -290,7 +291,7 @@ export interface CanvasSurfaceProps
     arbitrator: CanvasPlaybackArbitrator;
     registerFocusListener: (listener: (suspended: boolean) => void) => () => void;
     registerPauseHandler: (pause: () => void) => () => void;
-  };
+  } & VideoPositionRegistry;
   notifyNodeResize: (nodeID: string) => void;
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   nodeNameContext: NodeNameContextValue;
@@ -308,6 +309,7 @@ export interface CanvasSurfaceProps
   openSavePrompt: (nodeID: string) => void;
   openSaveDesignSheetSelection: (nodeIDs: string[]) => void;
   openImageEdit: (mode: DerivedImageEditMode, nodeID: string) => void;
+  extractVideoFrame: (nodeID: string, mode: VideoExtractFrameMode) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
@@ -775,6 +777,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openSavePrompt,
     openSaveDesignSheetSelection,
     openImageEdit,
+    extractVideoFrame,
     chooseMedia,
     exportMedia,
     openTextEditor,
@@ -1040,6 +1043,10 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         });
                       }}
                       onPreview={openViewer}
+                      extractFrame={{
+                        onExtractFrame: extractVideoFrame,
+                        getVideoTimeMs: playbackSuspension.readVideoPosition,
+                      }}
                       onCrop={(nodeID) => openImageEdit("crop", nodeID)}
                       onAnnotate={(nodeID) => openImageEdit("annotate", nodeID)}
                       onInpaint={(nodeID) => openImageEdit("inpaint", nodeID)}

@@ -39,7 +39,11 @@ import {
 } from "./canvasConnectionVisibility";
 import type { CanvasSearchMatch, CanvasSearchTarget } from "./canvasSearch";
 import type { ResizeHandle } from "./nodeGeometry";
-import type { CanvasPlaybackArbitrator, PlaybackFocusRegistry } from "./usePlaybackLifecycle";
+import type {
+  CanvasPlaybackArbitrator,
+  PlaybackFocusRegistry,
+  VideoPositionRegistry,
+} from "./usePlaybackLifecycle";
 
 export const TextDocumentContext = createContext<{
   body: (nodeID: string) => string | undefined;
@@ -60,7 +64,7 @@ export const MultiSelectionContext = createContext<ReadonlySet<string> | null>(n
 
 export type SelectedNodeStore = StoreApi<{ readonly selectedNodeID: string | null }>;
 
-interface PlaybackSuspensionContextValue extends PlaybackFocusRegistry {
+interface PlaybackSuspensionContextValue extends PlaybackFocusRegistry, VideoPositionRegistry {
   suspended: boolean;
   selectedNodeStore: SelectedNodeStore;
   arbitrator: CanvasPlaybackArbitrator;
@@ -87,6 +91,9 @@ export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContext
   },
   registerFocusListener: () => () => {},
   registerPauseHandler: () => () => {},
+  registerVideoPosition: () => () => {},
+  readVideoPosition: () => 0,
+  pauseAndReadVideoPosition: () => 0,
 });
 
 export const NodeResizeContext = createContext<(nodeID: string) => void>(() => {});

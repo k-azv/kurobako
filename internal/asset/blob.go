@@ -130,6 +130,16 @@ func (service *Service) GetBlob(ctx context.Context, blobID string) (Blob, error
 	return service.blobFromRow(rows.Values[0])
 }
 
+func (service *Service) managedBlobPath(relativePath string) (string, error) {
+	relativePath = filepath.ToSlash(relativePath)
+	if relativePath == "" || filepath.IsAbs(relativePath) ||
+		relativePath != filepath.ToSlash(filepath.Clean(relativePath)) ||
+		strings.HasPrefix(relativePath, "../") {
+		return "", fmt.Errorf("asset: invalid managed blob path")
+	}
+	return filepath.Join(service.media.Root(), filepath.FromSlash(relativePath)), nil
+}
+
 func (service *Service) OpenBlob(ctx context.Context, blobID string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -138,13 +148,11 @@ func (service *Service) OpenBlob(ctx context.Context, blobID string) (io.ReadClo
 	if err != nil {
 		return nil, err
 	}
-	relativePath := filepath.ToSlash(blob.RelativePath)
-	if relativePath == "" || filepath.IsAbs(relativePath) ||
-		relativePath != filepath.ToSlash(filepath.Clean(relativePath)) ||
-		strings.HasPrefix(relativePath, "../") {
-		return nil, fmt.Errorf("asset: invalid managed blob path")
+	managedPath, err := service.managedBlobPath(blob.RelativePath)
+	if err != nil {
+		return nil, err
 	}
-	file, err := os.Open(filepath.Join(service.media.Root(), filepath.FromSlash(relativePath)))
+	file, err := os.Open(managedPath)
 	if err != nil {
 		return nil, fmt.Errorf("asset: open blob: %w", err)
 	}

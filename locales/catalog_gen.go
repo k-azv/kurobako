@@ -24602,6 +24602,134 @@ func (msgs Messages) NodeInpaintName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeInpaintName", map[string]any{"name": name})
 }
 
+// NodeFirstFrameName says "{name} First Frame"
+// in the language the app shows.
+//
+// Default automatic node name for an image node created by extracting the
+// first frame of a source video node.
+func NodeFirstFrameName(name string) string { return In(i18n.Locale()).NodeFirstFrameName(name) }
+
+// NodeFirstFrameName says "{name} First Frame"
+// in the language of msgs.
+//
+// Default automatic node name for an image node created by extracting the
+// first frame of a source video node.
+func (msgs Messages) NodeFirstFrameName(name string) string {
+	return Catalog.Format(msgs.locale, "nodeFirstFrameName", map[string]any{"name": name})
+}
+
+// NodeLastFrameName says "{name} Last Frame"
+// in the language the app shows.
+//
+// Default automatic node name for an image node created by extracting the
+// last frame of a source video node.
+func NodeLastFrameName(name string) string { return In(i18n.Locale()).NodeLastFrameName(name) }
+
+// NodeLastFrameName says "{name} Last Frame"
+// in the language of msgs.
+//
+// Default automatic node name for an image node created by extracting the
+// last frame of a source video node.
+func (msgs Messages) NodeLastFrameName(name string) string {
+	return Catalog.Format(msgs.locale, "nodeLastFrameName", map[string]any{"name": name})
+}
+
+// NodeFrameName says "{name} Frame"
+// in the language the app shows.
+//
+// Default automatic node name for an image node created by extracting a
+// frame at a timestamp from a source video node.
+func NodeFrameName(name string) string { return In(i18n.Locale()).NodeFrameName(name) }
+
+// NodeFrameName says "{name} Frame"
+// in the language of msgs.
+//
+// Default automatic node name for an image node created by extracting a
+// frame at a timestamp from a source video node.
+func (msgs Messages) NodeFrameName(name string) string {
+	return Catalog.Format(msgs.locale, "nodeFrameName", map[string]any{"name": name})
+}
+
+// ErrInvalidVideoFrameMode says "Unsupported video frame extraction mode"
+// in the language the app shows.
+//
+// Error when a video frame extraction request uses a mode other than first,
+// current, or last.
+func ErrInvalidVideoFrameMode() string { return In(i18n.Locale()).ErrInvalidVideoFrameMode() }
+
+// ErrInvalidVideoFrameMode says "Unsupported video frame extraction mode"
+// in the language of msgs.
+//
+// Error when a video frame extraction request uses a mode other than first,
+// current, or last.
+func (msgs Messages) ErrInvalidVideoFrameMode() string {
+	return Catalog.Format(msgs.locale, "errInvalidVideoFrameMode", nil)
+}
+
+// ErrInvalidVideoFrameTimestamp says "Invalid video frame timestamp"
+// in the language the app shows.
+//
+// Error when a video frame extraction request supplies a negative
+// timestamp.
+func ErrInvalidVideoFrameTimestamp() string { return In(i18n.Locale()).ErrInvalidVideoFrameTimestamp() }
+
+// ErrInvalidVideoFrameTimestamp says "Invalid video frame timestamp"
+// in the language of msgs.
+//
+// Error when a video frame extraction request supplies a negative
+// timestamp.
+func (msgs Messages) ErrInvalidVideoFrameTimestamp() string {
+	return Catalog.Format(msgs.locale, "errInvalidVideoFrameTimestamp", nil)
+}
+
+// ErrVideoFrameExtractTimeout says "Video frame extraction timed out"
+// in the language the app shows.
+//
+// Error when extracting a single video frame exceeds the extraction
+// timeout.
+func ErrVideoFrameExtractTimeout() string { return In(i18n.Locale()).ErrVideoFrameExtractTimeout() }
+
+// ErrVideoFrameExtractTimeout says "Video frame extraction timed out"
+// in the language of msgs.
+//
+// Error when extracting a single video frame exceeds the extraction
+// timeout.
+func (msgs Messages) ErrVideoFrameExtractTimeout() string {
+	return Catalog.Format(msgs.locale, "errVideoFrameExtractTimeout", nil)
+}
+
+// ErrVideoFrameExtractCanceled says "Video frame extraction was canceled"
+// in the language the app shows.
+//
+// Error when a video frame extraction request is canceled before
+// completion.
+func ErrVideoFrameExtractCanceled() string { return In(i18n.Locale()).ErrVideoFrameExtractCanceled() }
+
+// ErrVideoFrameExtractCanceled says "Video frame extraction was canceled"
+// in the language of msgs.
+//
+// Error when a video frame extraction request is canceled before
+// completion.
+func (msgs Messages) ErrVideoFrameExtractCanceled() string {
+	return Catalog.Format(msgs.locale, "errVideoFrameExtractCanceled", nil)
+}
+
+// ErrVideoFrameOutputTooLarge says "Extracted video frame exceeds the size limit"
+// in the language the app shows.
+//
+// Error when the lossless PNG produced for a video frame exceeds the
+// per-frame output byte limit.
+func ErrVideoFrameOutputTooLarge() string { return In(i18n.Locale()).ErrVideoFrameOutputTooLarge() }
+
+// ErrVideoFrameOutputTooLarge says "Extracted video frame exceeds the size limit"
+// in the language of msgs.
+//
+// Error when the lossless PNG produced for a video frame exceeds the
+// per-frame output byte limit.
+func (msgs Messages) ErrVideoFrameOutputTooLarge() string {
+	return Catalog.Format(msgs.locale, "errVideoFrameOutputTooLarge", nil)
+}
+
 // ErrUnsupportedDerivationOperation says "Unsupported image editing operation"
 // in the language the app shows.
 //
@@ -24886,6 +25014,22 @@ func (msgs Messages) ViewerDerivationOpImageInpaint() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationOpImageInpaint", nil)
 }
 
+// ViewerDerivationOpVideoExtractFrame says "Extract Video Frame"
+// in the language the app shows.
+//
+// Human-readable operation label for frames extracted from video assets.
+func ViewerDerivationOpVideoExtractFrame() string {
+	return In(i18n.Locale()).ViewerDerivationOpVideoExtractFrame()
+}
+
+// ViewerDerivationOpVideoExtractFrame says "Extract Video Frame"
+// in the language of msgs.
+//
+// Human-readable operation label for frames extracted from video assets.
+func (msgs Messages) ViewerDerivationOpVideoExtractFrame() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpVideoExtractFrame", nil)
+}
+
 // ViewerDerivationSectionOperation says "Operation"
 // in the language the app shows.
 //
@@ -25008,6 +25152,146 @@ func ViewerDerivationSectionInpaintParams() string {
 // source info panel.
 func (msgs Messages) ViewerDerivationSectionInpaintParams() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSectionInpaintParams", nil)
+}
+
+// ViewerDerivationSectionVideoExtractFrameParams says "Frame Extraction Parameters"
+// in the language the app shows.
+//
+// Section heading and table caption for structured video frame extraction
+// parameters in the media viewer source info panel.
+func ViewerDerivationSectionVideoExtractFrameParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionVideoExtractFrameParams()
+}
+
+// ViewerDerivationSectionVideoExtractFrameParams says "Frame Extraction Parameters"
+// in the language of msgs.
+//
+// Section heading and table caption for structured video frame extraction
+// parameters in the media viewer source info panel.
+func (msgs Messages) ViewerDerivationSectionVideoExtractFrameParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionVideoExtractFrameParams", nil)
+}
+
+// ViewerDerivationParamFrameMode says "Frame Mode"
+// in the language the app shows.
+//
+// Row label for the video frame extraction mode in the source info panel.
+func ViewerDerivationParamFrameMode() string {
+	return In(i18n.Locale()).ViewerDerivationParamFrameMode()
+}
+
+// ViewerDerivationParamFrameMode says "Frame Mode"
+// in the language of msgs.
+//
+// Row label for the video frame extraction mode in the source info panel.
+func (msgs Messages) ViewerDerivationParamFrameMode() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamFrameMode", nil)
+}
+
+// ViewerDerivationParamFrameTimestamp says "Timestamp"
+// in the language the app shows.
+//
+// Row label for the exact extracted video frame timestamp in the source
+// info panel.
+func ViewerDerivationParamFrameTimestamp() string {
+	return In(i18n.Locale()).ViewerDerivationParamFrameTimestamp()
+}
+
+// ViewerDerivationParamFrameTimestamp says "Timestamp"
+// in the language of msgs.
+//
+// Row label for the exact extracted video frame timestamp in the source
+// info panel.
+func (msgs Messages) ViewerDerivationParamFrameTimestamp() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamFrameTimestamp", nil)
+}
+
+// ViewerDerivationParamSourceVideoSize says "Source Video Size"
+// in the language the app shows.
+//
+// Row label for source video display pixel dimensions in the frame
+// extraction source info panel.
+func ViewerDerivationParamSourceVideoSize() string {
+	return In(i18n.Locale()).ViewerDerivationParamSourceVideoSize()
+}
+
+// ViewerDerivationParamSourceVideoSize says "Source Video Size"
+// in the language of msgs.
+//
+// Row label for source video display pixel dimensions in the frame
+// extraction source info panel.
+func (msgs Messages) ViewerDerivationParamSourceVideoSize() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamSourceVideoSize", nil)
+}
+
+// ViewerDerivationParamSourceDuration says "Source Duration"
+// in the language the app shows.
+//
+// Row label for the total duration of the source video in the frame
+// extraction source info panel.
+func ViewerDerivationParamSourceDuration() string {
+	return In(i18n.Locale()).ViewerDerivationParamSourceDuration()
+}
+
+// ViewerDerivationParamSourceDuration says "Source Duration"
+// in the language of msgs.
+//
+// Row label for the total duration of the source video in the frame
+// extraction source info panel.
+func (msgs Messages) ViewerDerivationParamSourceDuration() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamSourceDuration", nil)
+}
+
+// ViewerDerivationFrameModeCurrent says "Current Frame"
+// in the language the app shows.
+//
+// Localized label for the current-frame extraction mode in the source info
+// panel.
+func ViewerDerivationFrameModeCurrent() string {
+	return In(i18n.Locale()).ViewerDerivationFrameModeCurrent()
+}
+
+// ViewerDerivationFrameModeCurrent says "Current Frame"
+// in the language of msgs.
+//
+// Localized label for the current-frame extraction mode in the source info
+// panel.
+func (msgs Messages) ViewerDerivationFrameModeCurrent() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationFrameModeCurrent", nil)
+}
+
+// ViewerDerivationFrameModeFirst says "First Frame"
+// in the language the app shows.
+//
+// Localized label for the first-frame extraction mode in the source info
+// panel.
+func ViewerDerivationFrameModeFirst() string {
+	return In(i18n.Locale()).ViewerDerivationFrameModeFirst()
+}
+
+// ViewerDerivationFrameModeFirst says "First Frame"
+// in the language of msgs.
+//
+// Localized label for the first-frame extraction mode in the source info
+// panel.
+func (msgs Messages) ViewerDerivationFrameModeFirst() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationFrameModeFirst", nil)
+}
+
+// ViewerDerivationFrameModeLast says "Last Frame"
+// in the language the app shows.
+//
+// Localized label for the last-frame extraction mode in the source info
+// panel.
+func ViewerDerivationFrameModeLast() string { return In(i18n.Locale()).ViewerDerivationFrameModeLast() }
+
+// ViewerDerivationFrameModeLast says "Last Frame"
+// in the language of msgs.
+//
+// Localized label for the last-frame extraction mode in the source info
+// panel.
+func (msgs Messages) ViewerDerivationFrameModeLast() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationFrameModeLast", nil)
 }
 
 // ViewerDerivationParamInpaintRegion says "Inpaint Region"
@@ -25398,6 +25682,24 @@ func (msgs Messages) ViewerDerivationSourceFallback() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSourceFallback", nil)
 }
 
+// ViewerDerivationSourceVideoFallback says "Source video"
+// in the language the app shows.
+//
+// Fallback name for an unnamed or removed source video in the derivation
+// source info panel.
+func ViewerDerivationSourceVideoFallback() string {
+	return In(i18n.Locale()).ViewerDerivationSourceVideoFallback()
+}
+
+// ViewerDerivationSourceVideoFallback says "Source video"
+// in the language of msgs.
+//
+// Fallback name for an unnamed or removed source video in the derivation
+// source info panel.
+func (msgs Messages) ViewerDerivationSourceVideoFallback() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSourceVideoFallback", nil)
+}
+
 // ViewerDerivationRoleSource says "Source"
 // in the language the app shows.
 //
@@ -25410,6 +25712,24 @@ func ViewerDerivationRoleSource() string { return In(i18n.Locale()).ViewerDeriva
 // Role label for the direct source input of a local media derivation.
 func (msgs Messages) ViewerDerivationRoleSource() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationRoleSource", nil)
+}
+
+// ViewerDerivationRoleSourceVideo says "Source video"
+// in the language the app shows.
+//
+// Role label for the direct source video input of a video frame extraction
+// derivation.
+func ViewerDerivationRoleSourceVideo() string {
+	return In(i18n.Locale()).ViewerDerivationRoleSourceVideo()
+}
+
+// ViewerDerivationRoleSourceVideo says "Source video"
+// in the language of msgs.
+//
+// Role label for the direct source video input of a video frame extraction
+// derivation.
+func (msgs Messages) ViewerDerivationRoleSourceVideo() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationRoleSourceVideo", nil)
 }
 
 // LibraryUsageDetachDerivationTitle says "Deleting will detach source links"
@@ -25720,6 +26040,128 @@ func CanvasInpaintReloadFailed(name string, reason string) string {
 // the canvas failed.
 func (msgs Messages) CanvasInpaintReloadFailed(name string, reason string) string {
 	return Catalog.Format(msgs.locale, "canvasInpaintReloadFailed", map[string]any{"name": name, "reason": reason})
+}
+
+// CanvasMenuExtractFrame says "Extract Frame"
+// in the language the app shows.
+//
+// Submenu trigger label for extracting a still frame from a video node.
+func CanvasMenuExtractFrame() string { return In(i18n.Locale()).CanvasMenuExtractFrame() }
+
+// CanvasMenuExtractFrame says "Extract Frame"
+// in the language of msgs.
+//
+// Submenu trigger label for extracting a still frame from a video node.
+func (msgs Messages) CanvasMenuExtractFrame() string {
+	return Catalog.Format(msgs.locale, "canvasMenuExtractFrame", nil)
+}
+
+// CanvasMenuExtractFrameCurrent says "Current Frame"
+// in the language the app shows.
+//
+// Submenu item label for extracting the frame at the current playback time.
+func CanvasMenuExtractFrameCurrent() string { return In(i18n.Locale()).CanvasMenuExtractFrameCurrent() }
+
+// CanvasMenuExtractFrameCurrent says "Current Frame"
+// in the language of msgs.
+//
+// Submenu item label for extracting the frame at the current playback time.
+func (msgs Messages) CanvasMenuExtractFrameCurrent() string {
+	return Catalog.Format(msgs.locale, "canvasMenuExtractFrameCurrent", nil)
+}
+
+// CanvasMenuExtractFrameFirst says "First Frame"
+// in the language the app shows.
+//
+// Submenu item label for extracting the first playable frame of a video.
+func CanvasMenuExtractFrameFirst() string { return In(i18n.Locale()).CanvasMenuExtractFrameFirst() }
+
+// CanvasMenuExtractFrameFirst says "First Frame"
+// in the language of msgs.
+//
+// Submenu item label for extracting the first playable frame of a video.
+func (msgs Messages) CanvasMenuExtractFrameFirst() string {
+	return Catalog.Format(msgs.locale, "canvasMenuExtractFrameFirst", nil)
+}
+
+// CanvasMenuExtractFrameLast says "Last Frame"
+// in the language the app shows.
+//
+// Submenu item label for extracting the last playable frame of a video.
+func CanvasMenuExtractFrameLast() string { return In(i18n.Locale()).CanvasMenuExtractFrameLast() }
+
+// CanvasMenuExtractFrameLast says "Last Frame"
+// in the language of msgs.
+//
+// Submenu item label for extracting the last playable frame of a video.
+func (msgs Messages) CanvasMenuExtractFrameLast() string {
+	return Catalog.Format(msgs.locale, "canvasMenuExtractFrameLast", nil)
+}
+
+// CanvasVideoExtractFrameCreated says "Created frame node \"{name}\""
+// in the language the app shows.
+//
+// Feedback notice shown after extracting a video frame creates a new image
+// node.
+func CanvasVideoExtractFrameCreated(name string) string {
+	return In(i18n.Locale()).CanvasVideoExtractFrameCreated(name)
+}
+
+// CanvasVideoExtractFrameCreated says "Created frame node \"{name}\""
+// in the language of msgs.
+//
+// Feedback notice shown after extracting a video frame creates a new image
+// node.
+func (msgs Messages) CanvasVideoExtractFrameCreated(name string) string {
+	return Catalog.Format(msgs.locale, "canvasVideoExtractFrameCreated", map[string]any{"name": name})
+}
+
+// CanvasVideoExtractFrameReloadFailed says "Created frame node \"{name}\", but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Feedback notice when extracting a video frame succeeded but reloading the
+// canvas failed.
+func CanvasVideoExtractFrameReloadFailed(name string, reason string) string {
+	return In(i18n.Locale()).CanvasVideoExtractFrameReloadFailed(name, reason)
+}
+
+// CanvasVideoExtractFrameReloadFailed says "Created frame node \"{name}\", but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Feedback notice when extracting a video frame succeeded but reloading the
+// canvas failed.
+func (msgs Messages) CanvasVideoExtractFrameReloadFailed(name string, reason string) string {
+	return Catalog.Format(msgs.locale, "canvasVideoExtractFrameReloadFailed", map[string]any{"name": name, "reason": reason})
+}
+
+// CanvasVideoExtractFrameFailed says "Failed to extract video frame"
+// in the language the app shows.
+//
+// Fallback error message when extracting a frame from a video node fails.
+func CanvasVideoExtractFrameFailed() string { return In(i18n.Locale()).CanvasVideoExtractFrameFailed() }
+
+// CanvasVideoExtractFrameFailed says "Failed to extract video frame"
+// in the language of msgs.
+//
+// Fallback error message when extracting a frame from a video node fails.
+func (msgs Messages) CanvasVideoExtractFrameFailed() string {
+	return Catalog.Format(msgs.locale, "canvasVideoExtractFrameFailed", nil)
+}
+
+// ViewerExtractFrameExtracting says "Extracting frame"
+// in the language the app shows.
+//
+// Accessible label and tooltip shown on the media viewer extract-frame
+// control while extraction is in progress.
+func ViewerExtractFrameExtracting() string { return In(i18n.Locale()).ViewerExtractFrameExtracting() }
+
+// ViewerExtractFrameExtracting says "Extracting frame"
+// in the language of msgs.
+//
+// Accessible label and tooltip shown on the media viewer extract-frame
+// control while extraction is in progress.
+func (msgs Messages) ViewerExtractFrameExtracting() string {
+	return Catalog.Format(msgs.locale, "viewerExtractFrameExtracting", nil)
 }
 
 // ErrCanvasGroupNotFound says "Canvas group not found"

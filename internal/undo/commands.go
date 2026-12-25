@@ -911,6 +911,30 @@ func (service *Service) CreateDerivedImageNodeFromReader(
 	return result, nil
 }
 
+func (service *Service) ExtractVideoFrameNode(
+	ctx context.Context,
+	req project.ExtractVideoFrameNodeRequest,
+) (project.CreateDerivedImageNodeResult, error) {
+	var (
+		result project.CreateDerivedImageNodeResult
+		runErr error
+	)
+	service.runProjectUndoable(req.ProjectID, func(stack *projectStack, epoch uint64) bool {
+		result, runErr = service.projects.ExtractVideoFrameNode(ctx, req)
+		if runErr != nil {
+			return false
+		}
+		_, pushed := service.pushOnStack(req.ProjectID, stack, epoch, createNodeCommand{
+			projectID: req.ProjectID, nodeID: result.Node.Node.ID,
+		})
+		return pushed
+	})
+	if runErr != nil {
+		return project.CreateDerivedImageNodeResult{}, runErr
+	}
+	return result, nil
+}
+
 func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (project.CanvasNode, error) {
 	return service.createCanvasNode(projectID, func() (project.CanvasNode, error) {
 		return service.projects.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY)

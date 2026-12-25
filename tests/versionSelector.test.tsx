@@ -144,6 +144,9 @@ function Harness({
         arbitrator,
         registerFocusListener: () => () => {},
         registerPauseHandler: () => () => {},
+        registerVideoPosition: () => () => {},
+        readVideoPosition: () => 0,
+        pauseAndReadVideoPosition: () => 0,
       }}
     >
       <VersionSelectorContext

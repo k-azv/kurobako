@@ -8128,6 +8128,56 @@
       }
     }
   },
+  "nodeFirstFrameName": "{name} First Frame",
+  "@nodeFirstFrameName": {
+    "description": "Default automatic node name for an image node created by extracting the first frame of a source video node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "nodeLastFrameName": "{name} Last Frame",
+  "@nodeLastFrameName": {
+    "description": "Default automatic node name for an image node created by extracting the last frame of a source video node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "nodeFrameName": "{name} Frame",
+  "@nodeFrameName": {
+    "description": "Default automatic node name for an image node created by extracting a frame at a timestamp from a source video node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
+  "@errInvalidVideoFrameMode": {
+    "description": "Error when a video frame extraction request uses a mode other than first, current, or last."
+  },
+  "errInvalidVideoFrameTimestamp": "Invalid video frame timestamp",
+  "@errInvalidVideoFrameTimestamp": {
+    "description": "Error when a video frame extraction request supplies a negative timestamp."
+  },
+  "errVideoFrameExtractTimeout": "Video frame extraction timed out",
+  "@errVideoFrameExtractTimeout": {
+    "description": "Error when extracting a single video frame exceeds the extraction timeout."
+  },
+  "errVideoFrameExtractCanceled": "Video frame extraction was canceled",
+  "@errVideoFrameExtractCanceled": {
+    "description": "Error when a video frame extraction request is canceled before completion."
+  },
+  "errVideoFrameOutputTooLarge": "Extracted video frame exceeds the size limit",
+  "@errVideoFrameOutputTooLarge": {
+    "description": "Error when the lossless PNG produced for a video frame exceeds the per-frame output byte limit."
+  },
   "errUnsupportedDerivationOperation": "Unsupported image editing operation",
   "@errUnsupportedDerivationOperation": {
     "description": "Error when submitting a derived image node with an unsupported operation identifier."
@@ -8206,6 +8256,10 @@
   "@viewerDerivationOpImageInpaint": {
     "description": "Human-readable operation label for masked image inpaint derivations."
   },
+  "viewerDerivationOpVideoExtractFrame": "Extract Video Frame",
+  "@viewerDerivationOpVideoExtractFrame": {
+    "description": "Human-readable operation label for frames extracted from video assets."
+  },
   "viewerDerivationSectionOperation": "Operation",
   "@viewerDerivationSectionOperation": {
     "description": "Field label for the deterministic local operation shown at the top of the source info panel."
@@ -8233,6 +8287,38 @@
   "viewerDerivationSectionInpaintParams": "Inpaint Parameters",
   "@viewerDerivationSectionInpaintParams": {
     "description": "Section heading for structured inpaint parameters in the media viewer source info panel."
+  },
+  "viewerDerivationSectionVideoExtractFrameParams": "Frame Extraction Parameters",
+  "@viewerDerivationSectionVideoExtractFrameParams": {
+    "description": "Section heading and table caption for structured video frame extraction parameters in the media viewer source info panel."
+  },
+  "viewerDerivationParamFrameMode": "Frame Mode",
+  "@viewerDerivationParamFrameMode": {
+    "description": "Row label for the video frame extraction mode in the source info panel."
+  },
+  "viewerDerivationParamFrameTimestamp": "Timestamp",
+  "@viewerDerivationParamFrameTimestamp": {
+    "description": "Row label for the exact extracted video frame timestamp in the source info panel."
+  },
+  "viewerDerivationParamSourceVideoSize": "Source Video Size",
+  "@viewerDerivationParamSourceVideoSize": {
+    "description": "Row label for source video display pixel dimensions in the frame extraction source info panel."
+  },
+  "viewerDerivationParamSourceDuration": "Source Duration",
+  "@viewerDerivationParamSourceDuration": {
+    "description": "Row label for the total duration of the source video in the frame extraction source info panel."
+  },
+  "viewerDerivationFrameModeCurrent": "Current Frame",
+  "@viewerDerivationFrameModeCurrent": {
+    "description": "Localized label for the current-frame extraction mode in the source info panel."
+  },
+  "viewerDerivationFrameModeFirst": "First Frame",
+  "@viewerDerivationFrameModeFirst": {
+    "description": "Localized label for the first-frame extraction mode in the source info panel."
+  },
+  "viewerDerivationFrameModeLast": "Last Frame",
+  "@viewerDerivationFrameModeLast": {
+    "description": "Localized label for the last-frame extraction mode in the source info panel."
   },
   "viewerDerivationParamInpaintRegion": "Inpaint Region",
   "@viewerDerivationParamInpaintRegion": {
@@ -8330,9 +8416,17 @@
   "@viewerDerivationSourceFallback": {
     "description": "Fallback name for an unnamed or removed source image in the derivation source info panel."
   },
+  "viewerDerivationSourceVideoFallback": "Source video",
+  "@viewerDerivationSourceVideoFallback": {
+    "description": "Fallback name for an unnamed or removed source video in the derivation source info panel."
+  },
   "viewerDerivationRoleSource": "Source",
   "@viewerDerivationRoleSource": {
     "description": "Role label for the direct source input of a local media derivation."
+  },
+  "viewerDerivationRoleSourceVideo": "Source video",
+  "@viewerDerivationRoleSourceVideo": {
+    "description": "Role label for the direct source video input of a video frame extraction derivation."
   },
   "libraryUsageDetachDerivationTitle": "Deleting will detach source links",
   "@libraryUsageDetachDerivationTitle": {
@@ -8485,6 +8579,54 @@
         "example": "Request timed out"
       }
     }
+  },
+  "canvasMenuExtractFrame": "Extract Frame",
+  "@canvasMenuExtractFrame": {
+    "description": "Submenu trigger label for extracting a still frame from a video node."
+  },
+  "canvasMenuExtractFrameCurrent": "Current Frame",
+  "@canvasMenuExtractFrameCurrent": {
+    "description": "Submenu item label for extracting the frame at the current playback time."
+  },
+  "canvasMenuExtractFrameFirst": "First Frame",
+  "@canvasMenuExtractFrameFirst": {
+    "description": "Submenu item label for extracting the first playable frame of a video."
+  },
+  "canvasMenuExtractFrameLast": "Last Frame",
+  "@canvasMenuExtractFrameLast": {
+    "description": "Submenu item label for extracting the last playable frame of a video."
+  },
+  "canvasVideoExtractFrameCreated": "Created frame node \"{name}\"",
+  "@canvasVideoExtractFrameCreated": {
+    "description": "Feedback notice shown after extracting a video frame creates a new image node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1 Frame"
+      }
+    }
+  },
+  "canvasVideoExtractFrameReloadFailed": "Created frame node \"{name}\", but canvas refresh failed: {reason}",
+  "@canvasVideoExtractFrameReloadFailed": {
+    "description": "Feedback notice when extracting a video frame succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1 Frame"
+      },
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasVideoExtractFrameFailed": "Failed to extract video frame",
+  "@canvasVideoExtractFrameFailed": {
+    "description": "Fallback error message when extracting a frame from a video node fails."
+  },
+  "viewerExtractFrameExtracting": "Extracting frame",
+  "@viewerExtractFrameExtracting": {
+    "description": "Accessible label and tooltip shown on the media viewer extract-frame control while extraction is in progress."
   },
   "errCanvasGroupNotFound": "Canvas group not found",
   "@errCanvasGroupNotFound": {

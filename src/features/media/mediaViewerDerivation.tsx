@@ -1,8 +1,16 @@
 import type { AssetDerivation, AssetMetadata, MediaPreview } from "@/api/client";
 import { CircleSlash2, FileText } from "@/components/ui/icons";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
+import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
 import { roleLabel } from "@/lib/catalogLabels";
-import { formatDimensions, formatList, formatNumber, formatPercent } from "@/lib/formatters";
+import {
+  formatDimensions,
+  formatDuration,
+  formatFrameTimestampMillis,
+  formatList,
+  formatNumber,
+  formatPercent,
+} from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { IMAGE_ANNOTATE_TOOLS, type ImageAnnotateTool } from "@/lib/imageAnnotate";
 import {
@@ -160,6 +168,8 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
       return messages.viewerDerivationOpImageInpaint();
     case "image_angle":
       return messages.viewerDerivationOpImageAngle();
+    case "video_extract_frame":
+      return messages.viewerDerivationOpVideoExtractFrame();
     default:
       return operation;
   }
@@ -175,6 +185,8 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
       return messages.viewerDerivationSectionInpaintParams();
     case "image_angle":
       return messages.viewerDerivationSectionAngleParams();
+    case "video_extract_frame":
+      return messages.viewerDerivationSectionVideoExtractFrameParams();
     default:
       return messages.viewerDerivationSectionGenericParams();
   }
@@ -548,6 +560,92 @@ function resolveImageInpaintParameterRows(
   };
 }
 
+function isVideoExtractFrameMode(value: unknown): value is VideoExtractFrameMode {
+  return value === "first" || value === "current" || value === "last";
+}
+
+function derivationFrameModeLabel(mode: VideoExtractFrameMode, messages: ViewerMessages): string {
+  switch (mode) {
+    case "first":
+      return messages.viewerDerivationFrameModeFirst();
+    case "current":
+      return messages.viewerDerivationFrameModeCurrent();
+    case "last":
+      return messages.viewerDerivationFrameModeLast();
+  }
+}
+
+function resolveVideoExtractFrameParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const {
+    mode,
+    timestamp_ms,
+    duration_ms,
+    source_width,
+    source_height,
+    output_width,
+    output_height,
+  } = parsed.value;
+  if (
+    !isVideoExtractFrameMode(mode) ||
+    !isPositiveInteger(duration_ms) ||
+    !isFiniteInteger(timestamp_ms) ||
+    timestamp_ms < 0 ||
+    timestamp_ms > duration_ms ||
+    (mode === "first" && timestamp_ms !== 0) ||
+    !isPositiveInteger(source_width) ||
+    !isPositiveInteger(source_height) ||
+    !isPositiveInteger(output_width) ||
+    !isPositiveInteger(output_height)
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  const modeText = derivationFrameModeLabel(mode, messages);
+  const timestampText = formatFrameTimestampMillis(timestamp_ms);
+  const outputSize = formatDimensions(output_width, output_height);
+  const sourceVideoSize = formatDimensions(source_width, source_height);
+  const sourceDuration = formatDuration(duration_ms);
+  return {
+    ok: true,
+    rows: [
+      {
+        key: "frame_mode",
+        label: messages.viewerDerivationParamFrameMode(),
+        value: modeText,
+        rawValue: modeText,
+      },
+      {
+        key: "timestamp_ms",
+        label: messages.viewerDerivationParamFrameTimestamp(),
+        value: timestampText,
+        rawValue: timestampText,
+      },
+      {
+        key: "output_size",
+        label: messages.viewerDerivationParamOutputSize(),
+        value: outputSize,
+        rawValue: outputSize,
+      },
+      {
+        key: "source_video_size",
+        label: messages.viewerDerivationParamSourceVideoSize(),
+        value: sourceVideoSize,
+        rawValue: sourceVideoSize,
+      },
+      {
+        key: "source_duration",
+        label: messages.viewerDerivationParamSourceDuration(),
+        value: sourceDuration,
+        rawValue: sourceDuration,
+      },
+    ],
+  };
+}
+
 export function resolveDerivationParameterRows(
   derivation: AssetDerivation,
   messages: ViewerMessages,
@@ -562,6 +660,8 @@ export function resolveDerivationParameterRows(
       return resolveImageInpaintParameterRows(derivation.params_json, messages);
     case "image_angle":
       return resolveImageAngleParameterRows(derivation.params_json, messages, outputSize);
+    case "video_extract_frame":
+      return resolveVideoExtractFrameParameterRows(derivation.params_json, messages);
     default:
       return { ok: true, rows: [] };
   }
@@ -648,13 +748,19 @@ export function DerivationSourceContent({
           previews,
           null,
           messages.viewerDerivationNoSources(),
-          (input) => ({
-            displayName: input.name || messages.viewerDerivationSourceFallback(),
-            slotMeta:
-              input.role === "source"
-                ? messages.viewerDerivationRoleSource()
-                : roleLabel(input.role),
-          }),
+          (input) => {
+            const isVideo = input.kind === "video";
+            const fallbackName = isVideo
+              ? messages.viewerDerivationSourceVideoFallback()
+              : messages.viewerDerivationSourceFallback();
+            const sourceRoleLabel = isVideo
+              ? messages.viewerDerivationRoleSourceVideo()
+              : messages.viewerDerivationRoleSource();
+            return {
+              displayName: input.name || fallbackName,
+              slotMeta: input.role === "source" ? sourceRoleLabel : roleLabel(input.role),
+            };
+          },
         )}
       </div>
     </>

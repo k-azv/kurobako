@@ -22,6 +22,7 @@ from e2e.i18n_checks import (
     verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
     verify_project_management_i18n as _verify_project_management_i18n,
     verify_version_branch_i18n as _verify_version_branch_i18n,
+    verify_video_extract_frame_i18n as _verify_video_extract_frame_i18n,
     wait_card_id_by_title as _wait_card_id_by_title,
 )
 from e2e.image_annotate_flow import (
@@ -188,6 +189,19 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "viewer_derivation_op_inpaint": "Image Inpaint",
         "viewer_derivation_inpaint_params": "Inpaint Parameters",
         "inpaint_created_prefix": 'Created inpainted node "',
+        "canvas_menu_extract_frame": "Extract Frame",
+        "canvas_menu_extract_frame_current": "Current Frame",
+        "canvas_menu_extract_frame_first": "First Frame",
+        "canvas_menu_extract_frame_last": "Last Frame",
+        "extract_frame_created_prefix": 'Created frame node "',
+        "viewer_derivation_op_video_extract_frame": "Extract Video Frame",
+        "viewer_derivation_video_extract_frame_params": "Frame Extraction Parameters",
+        "viewer_derivation_param_frame_mode": "Frame Mode",
+        "viewer_derivation_param_frame_timestamp": "Timestamp",
+        "viewer_derivation_param_source_video_size": "Source Video Size",
+        "viewer_derivation_param_source_duration": "Source Duration",
+        "viewer_derivation_frame_mode_first": "First Frame",
+        "viewer_derivation_role_source_video": "Source video",
         "pseudo": False,
     },
     "zh-Hans": {
@@ -314,6 +328,19 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "viewer_derivation_op_inpaint": "局部重绘",
         "viewer_derivation_inpaint_params": "重绘参数",
         "inpaint_created_prefix": "已创建局部重绘节点「",
+        "canvas_menu_extract_frame": "提取帧",
+        "canvas_menu_extract_frame_current": "提取当前帧",
+        "canvas_menu_extract_frame_first": "提取首帧",
+        "canvas_menu_extract_frame_last": "提取尾帧",
+        "extract_frame_created_prefix": "已创建抽帧节点「",
+        "viewer_derivation_op_video_extract_frame": "视频抽帧",
+        "viewer_derivation_video_extract_frame_params": "抽帧参数",
+        "viewer_derivation_param_frame_mode": "抽帧方式",
+        "viewer_derivation_param_frame_timestamp": "提取时间点",
+        "viewer_derivation_param_source_video_size": "源视频尺寸",
+        "viewer_derivation_param_source_duration": "源视频时长",
+        "viewer_derivation_frame_mode_first": "首帧",
+        "viewer_derivation_role_source_video": "原视频",
         "pseudo": False,
     },
     "en-XA": {
@@ -608,6 +635,9 @@ def _run_locale(
                 _verify_image_inpaint_i18n(automation, tag, expected, temp_path)
                 _verify_image_annotate_i18n_and_viewer(
                     automation, tag, expected, session.pid, state["provider"], temp_path
+                )
+                _verify_video_extract_frame_i18n(
+                    automation, tag, expected, state["provider"]
                 )
                 _verify_version_branch_i18n(automation, tag, expected, session.pid, temp_path)
                 _verify_batch_export_i18n(
@@ -1051,6 +1081,13 @@ def _verify_batch_export_narrow_i18n(
                     session.pid,
                     provider["id"],
                     temp_path,
+                    label_suffix=" 860x560",
+                )
+                _verify_video_extract_frame_i18n(
+                    automation,
+                    tag,
+                    expected,
+                    provider["id"],
                     label_suffix=" 860x560",
                 )
                 _verify_batch_export_i18n(

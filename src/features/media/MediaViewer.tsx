@@ -38,6 +38,14 @@ import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { useMediaPlayback } from "@/components/shared/useMediaPlayback";
 import { VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
 import type { VersionBranchOutcome } from "@/components/shared/versionBranchFeedback";
+import {
+  canExtractVideoFrameSource,
+  normalizeFrameTimestampMs,
+  type PendingVideoFrameReload,
+  type VideoExtractFrameMode,
+  type ViewerVideoFrameExtractOutcome,
+  type ViewerVideoFrameExtractRequest,
+} from "@/components/shared/videoFrameExtract";
 import { ViewerBranchFeedback, ViewerStatusBanner } from "@/components/shared/ViewerStatusBanner";
 import {
   canEditDerivedImageSource,
@@ -75,6 +83,12 @@ import { MediaViewerStage, type ViewerStageMenuState } from "./MediaViewerStage"
 import { isDerivationSourceInfoMode } from "./mediaViewerDerivation";
 import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
 import { useViewerVersionBranch } from "./useViewerVersionBranch";
+import { useViewerVideoFrameExtract } from "./useViewerVideoFrameExtract";
+import {
+  ViewerExtractFrameFeedback,
+  ViewerExtractFrameOrbMenu,
+  ViewerExtractFrameStageSubmenu,
+} from "./ViewerExtractFrameControls";
 
 export type { ViewerMedia, ViewerStageMenuState };
 
@@ -86,6 +100,11 @@ export interface MediaViewerStageMenuProps {
   onClose: () => void;
   onExport: () => void;
   onEditImage?: (mode: DerivedImageEditMode) => void;
+  extractFrame?: {
+    readonly currentTimeMs: number;
+    readonly disabled: boolean;
+    readonly onSelect: (mode: VideoExtractFrameMode) => void;
+  };
   onToggleMetadata: () => void;
 }
 
@@ -97,6 +116,7 @@ export function MediaViewerStageMenu({
   onClose,
   onExport,
   onEditImage,
+  extractFrame,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
   const { messages } = useLocale();
@@ -131,6 +151,13 @@ export function MediaViewerStageMenu({
       >
         {exportBusy ? messages.viewerActionSavingMenu() : messages.viewerActionSaveAs()}
       </MenuItem>
+      {extractFrame ? (
+        <ViewerExtractFrameStageSubmenu
+          currentTimeMs={extractFrame.currentTimeMs}
+          disabled={extractFrame.disabled}
+          onSelect={(mode) => runAction(() => extractFrame.onSelect(mode))}
+        />
+      ) : null}
       {onEditImage ? (
         <>
           <MenuItem
@@ -186,6 +213,11 @@ interface MediaViewerProps {
   taskControl?: TaskActionController;
   nodeAvailable?: boolean;
   onEditImage?: (target: DerivedImageEditTarget) => void;
+  pendingVideoFrameReload?: PendingVideoFrameReload | null;
+  onExtractVideoFrame?: (
+    request: ViewerVideoFrameExtractRequest,
+  ) => Promise<ViewerVideoFrameExtractOutcome>;
+  onRetryVideoFrameReload?: () => Promise<void>;
   onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>;
   onBranchVersion?: (version: NodeVersion) => Promise<VersionBranchOutcome>;
   versionSwitchFlow?: ViewerVersionSwitchFlow;
@@ -210,6 +242,9 @@ function MediaViewerContent({
   taskControl,
   nodeAvailable = true,
   onEditImage,
+  pendingVideoFrameReload = null,
+  onExtractVideoFrame,
+  onRetryVideoFrameReload,
   onApplyVersionConfig,
   onBranchVersion,
   versionSwitchFlow,
@@ -236,6 +271,7 @@ function MediaViewerContent({
   const [element, setElement] = useState<HTMLMediaElement | null>(null);
   useManagedMediaElement(media.media_url, value.kind !== "image", element);
   const [stageMenu, setStageMenu] = useState<ViewerStageMenuState | null>(null);
+  const [extractMenuOpen, setExtractMenuOpen] = useState(false);
   const [viewerHovered, setViewerHovered] = useState(false);
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
@@ -287,6 +323,40 @@ function MediaViewerContent({
     durationMs: media.duration_ms,
     failureMessage: messages.viewerMediaPlaybackFailed(),
   });
+  const isCanvasVideoNode = value.kind === "video" && Boolean(value.nodeID);
+  const activeVideoFrameReload = isCanvasVideoNode ? pendingVideoFrameReload : null;
+  const extractState = useViewerVideoFrameExtract({
+    nodeID: value.nodeID,
+    assetID: versionState.effectiveValue.assetID,
+    media,
+    pendingReload: activeVideoFrameReload,
+    onExtract: onExtractVideoFrame,
+  });
+  const canExtractFrame =
+    viewMode === "single" &&
+    Boolean(onExtractVideoFrame) &&
+    canExtractVideoFrameSource({
+      kind: value.kind,
+      nodeID: value.nodeID,
+      assetID: versionState.effectiveValue.assetID,
+      mediaURL: media.media_url,
+    });
+  useEffect(() => {
+    if ((!canExtractFrame || extractState.disabled) && extractMenuOpen) {
+      setExtractMenuOpen(false);
+    }
+  }, [canExtractFrame, extractMenuOpen, extractState.disabled]);
+  const playbackTimeMs = normalizeFrameTimestampMs(playback.position * 1000);
+  const triggerExtractFrame = (mode: VideoExtractFrameMode) => {
+    if (!canExtractFrame || extractState.disabled) return;
+    let timestampMS = 0;
+    if (mode === "current" && element instanceof HTMLMediaElement) {
+      // Only pause and snapshot currentTime at the instant "Current Frame" is chosen so browsing menus never interrupts playback.
+      if (!element.paused) element.pause();
+      timestampMS = normalizeFrameTimestampMs(element.currentTime * 1000);
+    }
+    void extractState.extractFrame(mode, timestampMS);
+  };
   const metadataState = useMediaViewerMetadata(
     versionState.effectiveValue,
     onApplyVersionConfig,
@@ -348,6 +418,8 @@ function MediaViewerContent({
     viewerHovered ||
     showMetadataPanel ||
     exportBusy ||
+    extractMenuOpen ||
+    extractState.extracting ||
     Boolean(stageMenu);
   const selectedVersion =
     versionState.versions.find((candidate) => candidate.id === versionState.selectedVersionID) ??
@@ -369,6 +441,7 @@ function MediaViewerContent({
     if (!canShowGridToggle) return;
     arbitrator.pauseAll();
     setStageMenu(null);
+    setExtractMenuOpen(false);
     setViewMode((current) => {
       if (current === "single") {
         setGridScope(hasBatchScope ? "batch" : "all");
@@ -609,6 +682,17 @@ function MediaViewerContent({
                   </TooltipHint>
                 </>
               ) : null}
+              {canExtractFrame ? (
+                <ViewerExtractFrameOrbMenu
+                  open={extractMenuOpen}
+                  onOpenChange={setExtractMenuOpen}
+                  extracting={extractState.extracting}
+                  disabled={extractState.disabled}
+                  currentTimeMs={playbackTimeMs}
+                  onContextMenu={stopControlContextMenu}
+                  onSelect={triggerExtractFrame}
+                />
+              ) : null}
               <TooltipHint
                 label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
                 delay={300}
@@ -687,6 +771,13 @@ function MediaViewerContent({
               </ViewerStatusBanner>
             ) : null}
             {branchState.feedback ? <ViewerBranchFeedback feedback={branchState.feedback} /> : null}
+            {isCanvasVideoNode ? (
+              <ViewerExtractFrameFeedback
+                feedback={extractState.feedback}
+                pendingReload={activeVideoFrameReload}
+                onRetryReload={onRetryVideoFrameReload}
+              />
+            ) : null}
           </div>
           <div
             className="viewer-inspector-slot"
@@ -756,6 +847,15 @@ function MediaViewerContent({
             onClose={() => setStageMenu(null)}
             onExport={exportCurrent}
             onEditImage={canEditImage ? editCurrentImage : undefined}
+            extractFrame={
+              canExtractFrame
+                ? {
+                    currentTimeMs: playbackTimeMs,
+                    disabled: extractState.disabled,
+                    onSelect: triggerExtractFrame,
+                  }
+                : undefined
+            }
             onToggleMetadata={toggleMetadata}
           />
         ) : null}

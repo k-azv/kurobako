@@ -103,6 +103,7 @@ import { useCanvasClipboard } from "./useCanvasClipboard";
 import { useCanvasNotice } from "./CanvasBottomFeedback";
 import { useCanvasGroups } from "./useCanvasGroups";
 import { useCanvasDerivedImageEditor } from "./useCanvasDerivedImageEditor";
+import { useCanvasVideoFrameExtract } from "./useCanvasVideoFrameExtract";
 import { useCanvasMinimap } from "./useCanvasMinimap";
 import { useCanvasNodeResize } from "./useCanvasNodeResize";
 import {
@@ -202,7 +203,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [error, setError] = useState("");
   const [positionError, setPositionError] = useState("");
   const clearError = useCallback(() => setError(""), []);
-  const { notice, dismissNotice, showNotice } = useCanvasNotice(clearError);
+  const notices = useCanvasNotice(clearError);
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
   const [highlightedReferenceEdge, setHighlightedReferenceEdge] =
     useState<HighlightedReferenceEdge | null>(null);
@@ -516,7 +517,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     queue,
     reloadCanvas,
     applySavedLayouts,
-    showNotice,
+    showNotice: notices.showNotice,
     setError,
     dismissNodeLengthHint,
   });
@@ -566,7 +567,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     queue,
     hasOpenViewer: Boolean(viewer),
     reloadCanvas,
-    showNotice,
+    showNotice: notices.showNotice,
     setError,
   });
   discardNodeFeedbackRef.current = configOverwriteUi.discardNodeFeedback;
@@ -583,7 +584,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           setExpandedVersionNodeID((current) => (current === nodeID ? null : current));
           audioDrawerHeights.current.delete(nodeID);
         },
-        onNotice: showNotice,
+        onNotice: notices.showNotice,
         onError: setError,
         confirmConfigOverwrite: configOverwriteUi.confirmConfigOverwrite,
         onConfigApplied: configOverwriteUi.onConfigApplied,
@@ -605,7 +606,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       reloadCanvas,
       run,
       setExpandedVersionNodeID,
-      showNotice,
+      notices.showNotice,
     ],
   );
 
@@ -678,7 +679,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         reloadCanvas: () => reloadCanvas(),
         endDrag: connectionVisibility.endDrag,
         revealEdges: connectionVisibility.revealEdges,
-        showNotice,
+        showNotice: notices.showNotice,
         setError,
         isStale: () => !mountedRef.current || activeProjectIDRef.current !== projectID,
       }),
@@ -688,7 +689,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       projectID,
       reloadCanvas,
       run,
-      showNotice,
+      notices.showNotice,
     ],
   );
 
@@ -710,7 +711,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setExpandedVersionNodeID,
     handoffFocusToNodeCard,
     setError,
-    showNotice,
+    showNotice: notices.showNotice,
   });
 
   const handleMove = useCallback(
@@ -797,19 +798,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     () => ({
       suspended: Boolean(viewer || editing || imageEditTarget),
       selectedNodeStore,
-      arbitrator: playback.arbitrator,
-      registerFocusListener: playback.registerFocusListener,
-      registerPauseHandler: playback.registerPauseHandler,
+      ...playback,
     }),
-    [
-      editing,
-      imageEditTarget,
-      playback.arbitrator,
-      playback.registerFocusListener,
-      playback.registerPauseHandler,
-      selectedNodeStore,
-      viewer,
-    ],
+    [editing, imageEditTarget, playback, selectedNodeStore, viewer],
   );
 
   const assetActions = createCanvasAssetActions({
@@ -820,7 +811,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     records,
     projectID,
     reloadCanvas,
-    showNotice,
+    showNotice: notices.showNotice,
     isTaskLocked,
     setError,
     confirmConfigOverwrite: configOverwriteUi.confirmConfigOverwrite,
@@ -906,7 +897,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     createMedia: assetActions.createMedia,
     setConfigurationNode,
     setExpandedVersionNodeID,
-    showNotice,
+    showNotice: notices.showNotice,
     setError,
   });
 
@@ -1045,7 +1036,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     projectID,
     Boolean(viewer),
     versionOps.branchVersionToNode,
-    showNotice,
+    notices.showNotice,
     setError,
   );
   useEffect(() => {
@@ -1057,7 +1048,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     Boolean(viewer),
     detachedPromptFailures.length > 0,
     mediaExport.state,
-    notice,
+    notices.notice,
     positionError,
     scheduleAnchor,
   ]);
@@ -1090,10 +1081,27 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     closeEditing: () => setEditing(null),
     closeViewer: () => setViewer(null),
     revealCreatedEdges: connectionVisibility.revealCreatedEdges,
-    showNotice,
+    showNotice: notices.showNotice,
     handoffFocusToNodeCard,
   });
   clearImageEditMatchingRef.current = imageEdit.clearMatching;
+
+  const videoFrameExtract = useCanvasVideoFrameExtract({
+    projectID,
+    hasOpenViewer: Boolean(viewer),
+    flow,
+    flushPendingCanvasLayouts,
+    run,
+    reloadCanvas,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+    connectionVisibility,
+    focusNode,
+    notices,
+    setError,
+    handoffFocusToNodeCard,
+    pauseAndReadVideoPosition: playback.pauseAndReadVideoPosition,
+  });
 
   const overlaySlot: CanvasOverlaySlotProps = {
     projectID,
@@ -1108,6 +1116,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       : undefined,
     applyVersionConfig: versionOps.applyVersionConfig,
     branchVersionToNode,
+    pendingViewerVideoFrameReload: videoFrameExtract.pendingViewerReload,
+    extractVideoFrameFromViewer: videoFrameExtract.extractFromViewer,
+    retryViewerVideoFrameReload: videoFrameExtract.retryViewerReload,
     versionApplyFeedback: viewerApplyFeedback,
     configurationNode,
     setConfigurationNode,
@@ -1161,7 +1172,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     openImageEditFromViewer: imageEdit.openFromViewer,
     closeImageEdit: imageEdit.close,
     commitImageEdit: imageEdit.commit,
-    showNotice,
+    showNotice: notices.showNotice,
   };
 
   return (
@@ -1174,6 +1185,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               {...nodeActions}
               openSaveDesignSheetSelection={openSaveDesignSheetSelection}
               openImageEdit={imageEdit.openFromNode}
+              extractVideoFrame={videoFrameExtract.extractFromCanvasNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}
               copyNodes={clipboard.copySelection}
@@ -1233,10 +1245,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               versionDragGhost={versionDrag.ghost}
               textEditorRef={textEditorRef}
               textSaver={textSaver}
-              notice={notice}
+              notice={notices.notice}
               focusCanvasNode={focusNode}
               focusCanvasGroup={focusGroup}
-              dismissNotice={dismissNotice}
+              dismissNotice={notices.dismissNotice}
               error={error}
               positionError={positionError}
               canvasReadState={canvasReadState}

@@ -22,9 +22,8 @@ import {
 import { activeMessages } from "@/lib/i18n";
 import { errorMessage } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
-import { resolveNodeDisplaySize } from "./nodeGeometry";
 import type { FlowInstance } from "./projectAssetPlacement";
-import { computeRightSideBranchPosition, resolveCanvasObstacleBox } from "./versionBranchPlacement";
+import { computeDerivedNodeRightPosition } from "./versionBranchPlacement";
 
 export interface UseCanvasDerivedImageEditorOptions {
   readonly projectID: string;
@@ -130,33 +129,12 @@ function computeDerivedImagePosition(
   commitInput: DerivedImageCommit,
   flow: RefObject<FlowInstance | null>,
 ): { x: number; y: number } {
-  const state = canvasStore.getState();
-  const sourceRecord = state.records.find((record) => record.node.id === commitInput.sourceNodeID);
-  if (!sourceRecord) {
-    throw new Error(activeMessages().errNodeNotFound());
-  }
-  const flowInstance = flow.current;
-  const nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
-  const sourceBox = resolveCanvasObstacleBox(
-    flowInstance,
-    nodesByID.get(commitInput.sourceNodeID),
-    sourceRecord,
-  );
-  if (!sourceBox) {
-    throw new Error(activeMessages().errNodeNotFound());
-  }
-  const existingBoxes = state.records
-    .map((record) => resolveCanvasObstacleBox(flowInstance, nodesByID.get(record.node.id), record))
-    .filter((box): box is NonNullable<typeof box> => box !== null);
-  const displaySize = resolveNodeDisplaySize({
-    kind: "image",
-    media: resolveCommitOutputDimensions(commitInput),
+  return computeDerivedNodeRightPosition({
+    sourceNodeID: commitInput.sourceNodeID,
+    targetKind: "image",
+    targetMedia: resolveCommitOutputDimensions(commitInput),
+    flow: flow.current,
   });
-  return computeRightSideBranchPosition(
-    sourceBox,
-    { width: displaySize.width, height: displaySize.height },
-    existingBoxes,
-  );
 }
 
 export function useCanvasDerivedImageEditor(

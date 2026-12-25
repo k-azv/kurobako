@@ -8,6 +8,7 @@ import {
   AudioLines as KubaiAudioLines,
   Ban as KubaiBan,
   Bold as KubaiBold,
+  Camera as KubaiCamera,
   Check as KubaiCheck,
   ChevronDown as KubaiChevronDown,
   ChevronRight as KubaiChevronRight,
@@ -114,6 +115,7 @@ export const ArrowUpDown: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiA
 export const ArrowUpRight: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowUpRight);
 export const AudioLines: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiAudioLines);
 export const Bold: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiBold);
+export const Camera: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCamera);
 export const Check: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCheck);
 export const ChevronDown: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiChevronDown);
 export const ChevronRight: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiChevronRight);

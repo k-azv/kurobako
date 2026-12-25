@@ -10,7 +10,7 @@
 //   - 批量导出同一时刻至多运行一个活跃作业，候选与来源行各由单条 SQL 只读快照读取；导出全程零数据库写入、不推进 updated_at、不触碰撤销栈且不发布 resourceChanged，退出时须取消活跃作业并等待当前文件句柄与临时文件清理完成
 //   - 画布剪贴板按项目在内存保存最新一条冻结快照（单条 UNION ALL SQL 读快照，同步冻结完整覆盖编组，零持久化、零 GUI 依赖，项目删除提交后含 ErrProjectReclaimFailed 路径自动清空）；粘贴与复刻共享单写作用域原子落盘，有存活副本的完整编组生成副本编组（继承色标并去重编号），局部复制产自由节点，中心锚定在筛选存活副本后按存活集包围盒精准居中，全部跳过时零写库返回 node.ErrRestoreMediaDeleted
 //
-// 公开业务入口集中在 Service（项目 CRUD、置顶切换、项目复制、视口更新、画布读取与节点创建/衍生图片节点创建 CreateDerivedImageNodeFromReader/定位/布局更新与恢复/选区删除/快照恢复/批量撤销新建节点、
+// 公开业务入口集中在 Service（项目 CRUD、置顶切换、项目复制、视口更新、画布读取与节点创建/衍生图片节点创建 CreateDerivedImageNodeFromReader/受管视频抽帧节点创建 ExtractVideoFrameNode/定位/布局更新与恢复/选区删除/快照恢复/批量撤销新建节点、
 // 画布编组 CreateCanvasGroup/UngroupCanvasGroup/RenameCanvasGroup/RenameCanvasGroupCaptured/RestoreCanvasGroupNameCaptured/UpdateCanvasGroupColor/UpdateCanvasGroupColorCaptured/MoveCanvasGroup/MoveCanvasGroupCaptured/AddNodesToGroup/RemoveNodesFromGroup/ApplyCanvasGroupMembership、
 // 画布剪贴板 CopyCanvasSelection/PasteCanvasClipboard/DuplicateCanvasSelection/ClearCanvasClipboard、
 // 批量导出 GetBatchExportCandidates/ExportProjectBatch/CancelBatchExport/CloseBatchExports/BatchExportCloser），

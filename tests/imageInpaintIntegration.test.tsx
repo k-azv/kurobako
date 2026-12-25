@@ -666,6 +666,7 @@ const imagePreview = (name: string, overrides: Partial<ReturnType<typeof makeMed
 const noop = () => {};
 const noopMenuCallbacks = {
   onClose: noop, onAdd: noop, onImportLocal: noop, onFitView: noop, onPreview: noop,
+  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
   onCrop: noop, onAnnotate: noop, onAngle: noop, onMetadata: noop, onReplace: noop, onExport: noop, onSaveLibrary: noop,
   onSavePrompt: noop, onEditText: noop, onRename: noop, onCopyNodes: noop,
   onPasteAtPoint: noop, onDeleteNodes: noop, onDeleteSelection: noop,

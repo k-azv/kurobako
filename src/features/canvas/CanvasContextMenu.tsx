@@ -49,7 +49,7 @@ import {
 import { canvasStore } from "./canvasStore";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { visibleCanvasCenter } from "./projectAssetPlacement";
-import { renderNodeMenuItems } from "./CanvasNodeMenu";
+import { renderNodeMenuItems, type CanvasNodeExtractFrameActions } from "./CanvasNodeMenu";
 
 export type SelectionMenuEdge = Pick<Edge, "id" | "source" | "target">;
 
@@ -686,6 +686,7 @@ export interface CanvasContextMenuProps {
   onImportLocal: () => void;
   onFitView: () => void;
   onPreview: (nodeID: string) => void;
+  extractFrame: CanvasNodeExtractFrameActions;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -717,6 +718,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
   const {
     onFitView,
     onPreview,
+    extractFrame,
     onCrop,
     onAnnotate,
     onInpaint,
@@ -869,6 +871,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     onSaveLibrary,
     MediaIcon,
     onPreview,
+    extractFrame,
     onCrop,
     onAnnotate,
     onInpaint,

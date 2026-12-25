@@ -86,6 +86,11 @@ function renderWorkspaceOverlays(
                   slot.branchVersionToNode(slot.viewer!.nodeID!, version, { source: "viewer" })
               : undefined
           }
+          pendingVideoFrameReload={slot.pendingViewerVideoFrameReload}
+          onExtractVideoFrame={
+            slot.viewer.nodeID ? (request) => slot.extractVideoFrameFromViewer(request) : undefined
+          }
+          onRetryVideoFrameReload={slot.retryViewerVideoFrameReload}
           versionApplyFeedback={slot.versionApplyFeedback}
         />
       ) : null}

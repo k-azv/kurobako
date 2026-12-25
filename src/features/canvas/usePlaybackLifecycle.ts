@@ -202,7 +202,42 @@ export function createCanvasPlaybackFocus(options: {
   return focus;
 }
 
-export interface CanvasPlaybackState extends PlaybackFocusRegistry {
+interface VideoPositionReader {
+  readMs(): number;
+  pauseAndReadMs(): number;
+}
+
+export interface VideoPositionRegistry {
+  registerVideoPosition(nodeID: string, reader: VideoPositionReader): () => void;
+  readVideoPosition(nodeID: string): number;
+  pauseAndReadVideoPosition(nodeID: string): number;
+}
+
+function normalizeVideoTimeMs(value: number): number {
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+function createCanvasVideoPositionRegistry(): VideoPositionRegistry {
+  const readers = new Map<string, VideoPositionReader>();
+  return {
+    registerVideoPosition: (nodeID, reader) => {
+      readers.set(nodeID, reader);
+      return () => {
+        if (readers.get(nodeID) === reader) readers.delete(nodeID);
+      };
+    },
+    readVideoPosition: (nodeID) => {
+      const reader = readers.get(nodeID);
+      return reader ? normalizeVideoTimeMs(reader.readMs()) : 0;
+    },
+    pauseAndReadVideoPosition: (nodeID) => {
+      const reader = readers.get(nodeID);
+      return reader ? normalizeVideoTimeMs(reader.pauseAndReadMs()) : 0;
+    },
+  };
+}
+
+export interface CanvasPlaybackState extends PlaybackFocusRegistry, VideoPositionRegistry {
   arbitrator: CanvasPlaybackArbitrator;
 }
 
@@ -212,6 +247,7 @@ export function useCanvasPlayback(): CanvasPlaybackState {
     () => createCanvasPlaybackFocus({ isSuspendedTarget: isPlaybackSuspendedFocusTarget }),
     [],
   );
+  const videoPositions = useMemo(() => createCanvasVideoPositionRegistry(), []);
 
   useLayoutEffect(() => focus.connect({ documentTarget: document, windowTarget: window }), [focus]);
 
@@ -220,8 +256,11 @@ export function useCanvasPlayback(): CanvasPlaybackState {
       arbitrator,
       registerFocusListener: focus.registerFocusListener,
       registerPauseHandler: focus.registerPauseHandler,
+      registerVideoPosition: videoPositions.registerVideoPosition,
+      readVideoPosition: videoPositions.readVideoPosition,
+      pauseAndReadVideoPosition: videoPositions.pauseAndReadVideoPosition,
     }),
-    [arbitrator, focus],
+    [arbitrator, focus, videoPositions],
   );
 }
 

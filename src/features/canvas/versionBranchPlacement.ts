@@ -1,5 +1,7 @@
 import type { CanvasNode, MediaPreview } from "@/api/client";
 import type { VersionKind } from "@/components/shared/workspaceContracts";
+import { activeMessages } from "@/lib/i18n";
+import { canvasStore } from "./canvasStore";
 import { resolveCanvasNodeBounds, resolveNodeDisplaySize } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
@@ -93,4 +95,38 @@ export function computeRightSideBranchPosition(
     sourceBox.x + sourceBox.width,
   );
   return { x: maxRight + VERSION_BRANCH_GAP_X, y: baseY };
+}
+
+export function computeDerivedNodeRightPosition(input: {
+  readonly sourceNodeID: string;
+  readonly targetKind: VersionKind;
+  readonly targetMedia?: Pick<MediaPreview, "width" | "height"> | null;
+  readonly flow: FlowInstance | null;
+}): CanvasPoint {
+  const state = canvasStore.getState();
+  const sourceRecord = state.records.find((record) => record.node.id === input.sourceNodeID);
+  if (!sourceRecord) {
+    throw new Error(activeMessages().errNodeNotFound());
+  }
+  const nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
+  const sourceBox = resolveCanvasObstacleBox(
+    input.flow,
+    nodesByID.get(input.sourceNodeID),
+    sourceRecord,
+  );
+  if (!sourceBox) {
+    throw new Error(activeMessages().errNodeNotFound());
+  }
+  const existingBoxes = state.records
+    .map((record) => resolveCanvasObstacleBox(input.flow, nodesByID.get(record.node.id), record))
+    .filter((box): box is NonNullable<typeof box> => box !== null);
+  const displaySize = resolveNodeDisplaySize({
+    kind: input.targetKind,
+    media: input.targetMedia,
+  });
+  return computeRightSideBranchPosition(
+    sourceBox,
+    { width: displaySize.width, height: displaySize.height },
+    existingBoxes,
+  );
 }

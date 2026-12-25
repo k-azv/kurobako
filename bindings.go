@@ -236,6 +236,13 @@ func (api projectsAPI) CreateCanvasNodeWithReferences(ctx context.Context, proje
 	return wireValue(api.service.CreateCanvasNodeWithReferences(ctx, projectID, kind, positionX, positionY, sourceNodeIDs))
 }
 
+func (api projectsAPI) ExtractVideoFrameNode(ctx context.Context, req project.ExtractVideoFrameNodeRequest) (project.CreateDerivedImageNodeResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.ExtractVideoFrameNode(ctx, req))
+	}
+	return wireValue(api.service.ExtractVideoFrameNode(ctx, req))
+}
+
 // 画布选区删除与恢复
 
 func (api projectsAPI) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) error {

@@ -354,12 +354,58 @@ type CreateDerivedImageNodeResult struct {
 	SourceNodeID string     `json:"source_node_id"`
 }
 
+func (service *Service) commitDerivedImageNode(
+	ctx context.Context,
+	projectID string,
+	positionX, positionY float64,
+	commitMedia func(),
+	prepareNode func(context.Context) (node.PreparedDerivedImageNode, error),
+) (CreateDerivedImageNodeResult, error) {
+	var result CreateDerivedImageNodeResult
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		preparedNode, operationErr := prepareNode(ctx)
+		if operationErr != nil {
+			return operationErr
+		}
+		width, height := defaultCanvasNodeDimensions(preparedNode.Node.Type)
+		value := CanvasNode{
+			Node: preparedNode.Node, X: positionX, Y: positionY,
+			Width: width, Height: height, ZIndex: zIndex,
+		}
+		statements := append(preparedNode.Statements, service.layoutStatement(projectID, value),
+			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		commitMedia()
+		result = CreateDerivedImageNodeResult{
+			Node:         value,
+			SourceNodeID: preparedNode.SourceNodeID,
+		}
+		return nil
+	})
+	if err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: result.Node.Node.CurrentAssetID, Kind: "created"})
+	service.publishCanvas(projectID)
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: result.Node.Node.ID, Kind: "created"})
+	return result, nil
+}
+
 func (service *Service) CreateDerivedImageNodeFromReader(
 	ctx context.Context,
 	projectID, sourceNodeID, sourceAssetID, operation, paramsJSON, fileName, declaredMIME string,
 	source io.Reader,
 	positionX, positionY float64,
-) (result CreateDerivedImageNodeResult, err error) {
+) (CreateDerivedImageNodeResult, error) {
 	if projectID == "" {
 		return CreateDerivedImageNodeResult{}, platform.NewAppError("project_id_required", nil)
 	}
@@ -381,42 +427,60 @@ func (service *Service) CreateDerivedImageNodeFromReader(
 	}
 	defer prepared.Release()
 
-	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
-			return operationErr
-		}
-		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
-		if operationErr != nil {
-			return operationErr
-		}
-		preparedNode, operationErr := service.nodes.PrepareDerivedImageNodeStatements(
-			ctx, projectID, sourceNodeID, sourceAssetID, prepared, operation, paramsJSON,
-		)
-		if operationErr != nil {
-			return operationErr
-		}
-		width, height := defaultCanvasNodeDimensions(preparedNode.Node.Type)
-		value := CanvasNode{
-			Node: preparedNode.Node, X: positionX, Y: positionY,
-			Width: width, Height: height, ZIndex: zIndex,
-		}
-		statements := append(preparedNode.Statements, service.layoutStatement(projectID, value),
-			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
-		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
-			return operationErr
-		}
-		prepared.Commit()
-		result = CreateDerivedImageNodeResult{
-			Node:         value,
-			SourceNodeID: preparedNode.SourceNodeID,
-		}
-		return nil
-	})
+	return service.commitDerivedImageNode(
+		ctx, projectID, positionX, positionY, prepared.Commit,
+		func(ctx context.Context) (node.PreparedDerivedImageNode, error) {
+			return service.nodes.PrepareDerivedImageNodeStatements(
+				ctx, projectID, sourceNodeID, sourceAssetID, prepared, operation, paramsJSON,
+			)
+		},
+	)
+}
+
+type ExtractVideoFrameNodeRequest struct {
+	ProjectID     string  `json:"project_id"`
+	SourceNodeID  string  `json:"source_node_id"`
+	SourceAssetID string  `json:"source_asset_id"`
+	Mode          string  `json:"mode"`
+	TimestampMS   int64   `json:"timestamp_ms"`
+	PositionX     float64 `json:"position_x"`
+	PositionY     float64 `json:"position_y"`
+}
+
+// ExtractVideoFrameNode 在写锁外同步抽取单帧，并在单次写事务内落盘新 PNG 资产、衍生来源、图片节点、配置与引用连线
+func (service *Service) ExtractVideoFrameNode(
+	ctx context.Context,
+	req ExtractVideoFrameNodeRequest,
+) (CreateDerivedImageNodeResult, error) {
+	if req.ProjectID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("project_id_required", nil)
+	}
+	if req.SourceNodeID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("source_node_id_required", nil)
+	}
+	if req.SourceAssetID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("asset_id_required", nil)
+	}
+	if err := validateCanvasPosition(req.PositionX, req.PositionY); err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	if _, err := service.getProjectRow(ctx, req.ProjectID); err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	prepared, err := service.nodes.PrepareVideoFrameMedia(
+		ctx, req.ProjectID, req.SourceNodeID, req.SourceAssetID, req.Mode, req.TimestampMS,
+	)
 	if err != nil {
 		return CreateDerivedImageNodeResult{}, err
 	}
-	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: result.Node.Node.CurrentAssetID, Kind: "created"})
-	service.publishCanvas(projectID)
-	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: result.Node.Node.ID, Kind: "created"})
-	return result, nil
+	defer prepared.Release()
+
+	return service.commitDerivedImageNode(
+		ctx, req.ProjectID, req.PositionX, req.PositionY, prepared.Commit,
+		func(ctx context.Context) (node.PreparedDerivedImageNode, error) {
+			return service.nodes.PrepareVideoFrameNodeStatements(
+				ctx, req.ProjectID, req.SourceNodeID, req.SourceAssetID, prepared,
+			)
+		},
+	)
 }

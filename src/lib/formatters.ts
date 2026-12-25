@@ -137,6 +137,36 @@ export function formatPlaybackTime(seconds: number): string {
   return `${formatPaddedInteger(localeTag, minutes, 2)}:${paddedSeconds}.${padTenth}`;
 }
 
+export function formatFrameTimestampTenths(milliseconds: number): string {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return "00:00.0";
+  const localeTag = activeLocale();
+  const totalTenths = Math.floor(milliseconds / 100);
+  const hours = Math.floor(totalTenths / 36000);
+  const minutes = Math.floor((totalTenths % 36000) / 600);
+  const seconds = Math.floor((totalTenths % 600) / 10);
+  const tenth = totalTenths % 10;
+  const clock = `${formatPaddedInteger(localeTag, minutes, 2)}:${formatPaddedInteger(localeTag, seconds, 2)}.${formatPaddedInteger(localeTag, tenth, 1)}`;
+  if (hours > 0) {
+    return `${formatPaddedInteger(localeTag, hours, 2)}:${clock}`;
+  }
+  return clock;
+}
+
+export function formatFrameTimestampMillis(milliseconds: number): string {
+  const totalMilliseconds =
+    Number.isFinite(milliseconds) && milliseconds > 0 ? Math.round(milliseconds) : 0;
+  const hours = Math.floor(totalMilliseconds / 3_600_000);
+  const minutes = Math.floor((totalMilliseconds % 3_600_000) / 60_000);
+  const seconds = Math.floor((totalMilliseconds % 60_000) / 1000);
+  const ms = totalMilliseconds % 1000;
+  const localeTag = activeLocale();
+  const base = `${formatPaddedInteger(localeTag, minutes, 2)}:${formatPaddedInteger(localeTag, seconds, 2)}.${formatPaddedInteger(localeTag, ms, 3)}`;
+  if (hours > 0) {
+    return `${formatPaddedInteger(localeTag, hours, 2)}:${base}`;
+  }
+  return base;
+}
+
 export function formatByteSize(bytes: number): string {
   const localeTag = activeLocale();
   if (!Number.isFinite(bytes) || bytes <= 0) {

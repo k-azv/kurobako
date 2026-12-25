@@ -22,6 +22,11 @@ import type {
   TaskLevelAction,
 } from "@/lib/taskState";
 import type { MediaExportSnapshot } from "./mediaExport";
+import type {
+  PendingVideoFrameReload,
+  ViewerVideoFrameExtractOutcome,
+  ViewerVideoFrameExtractRequest,
+} from "./videoFrameExtract";
 import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
 
 export type CanvasReadState = "loading" | "ready" | "error";
@@ -202,11 +207,25 @@ export interface CanvasNoticeOptions {
   renderMessage?: () => string;
 }
 
-export interface CanvasNotice {
-  message: string;
+export interface CanvasActionNoticeOptions {
   renderMessage?: () => string;
-  target?: CanvasNoticeTarget;
 }
+
+export type CanvasNotice =
+  | {
+      kind: "notice";
+      id: number;
+      message: string;
+      renderMessage?: () => string;
+      target?: CanvasNoticeTarget;
+    }
+  | {
+      kind: "action";
+      id: number;
+      message: string;
+      renderMessage?: () => string;
+      onAction: () => void | Promise<void>;
+    };
 
 export interface ConfigApplicationReceipt {
   id?: string;
@@ -333,6 +352,11 @@ export interface CanvasOverlaySlotProps {
     version: NodeVersion,
     options: BranchVersionOptions,
   ) => Promise<VersionBranchOutcome>;
+  pendingViewerVideoFrameReload: PendingVideoFrameReload | null;
+  extractVideoFrameFromViewer: (
+    request: ViewerVideoFrameExtractRequest,
+  ) => Promise<ViewerVideoFrameExtractOutcome>;
+  retryViewerVideoFrameReload: () => Promise<void>;
   versionApplyFeedback: ViewerVersionApplyFeedback;
   configurationNode: string | null;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;

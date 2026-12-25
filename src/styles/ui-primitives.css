@@ -735,6 +735,22 @@
     color: var(--ink-primary);
   }
 
+  .ui-menu-item[data-popup-open]:not([data-disabled]) {
+    background: var(--interactive-hover);
+    color: var(--ink-primary);
+  }
+
+  .ui-menu-submenu-arrow {
+    flex: none;
+    margin-left: auto;
+    color: var(--ink-muted);
+  }
+
+  .ui-menu-submenu-trigger[data-popup-open]:not([data-disabled]) .ui-menu-submenu-arrow,
+  .ui-menu-submenu-trigger[data-highlighted]:not([data-disabled]) .ui-menu-submenu-arrow {
+    color: var(--ink-primary);
+  }
+
   .ui-menu-radio-check {
     display: inline-flex;
     align-items: center;
