@@ -437,3 +437,77 @@ func TestCommitDerivedMediaNodeDeletedSourceAndAbortCleanup(t *testing.T) {
 		t.Fatalf("cloned derivation = %#v err=%v", clonedDeriv, err)
 	}
 }
+
+func TestResolveDerivedSourceBoundsNormalizesCanvasLayout(t *testing.T) {
+	t.Parallel()
+	f := newProjectFixture(t)
+	proj, err := f.projects.CreateProject(f.ctx, "冻结源边界")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherProj, err := f.projects.CreateProject(f.ctx, "其他项目")
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioAsset, err := f.assets.PrepareMedia(f.ctx, proj.ID, "voice.wav", "", bytes.NewReader(testkit.MinimalWAV()), "audio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audioAsset.Release()
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		if _, txErr := f.store.Transaction(ctx, audioAsset.Statements); txErr != nil {
+			return txErr
+		}
+		audioAsset.Commit()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	audioNode, err := f.projects.CreateCanvasNodeFromAsset(f.ctx, proj.ID, audioAsset.Asset.ID, 120, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.projects.UpdateNodeLayout(f.ctx, proj.ID, project.NodeLayoutUpdate{
+		ID: audioNode.Node.ID, X: 120, Y: 80, Width: 360, Height: 64,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		bounds project.DerivedNodeBounds
+		found  bool
+	)
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		var resolveErr error
+		bounds, found, resolveErr = f.projects.ResolveDerivedSourceBounds(ctx, proj.ID, audioNode.Node.ID)
+		return resolveErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := project.DerivedNodeBounds{X: 120, Y: 80, Width: 360, Height: 64, Valid: true}
+	if !found || bounds != want {
+		t.Fatalf("ResolveDerivedSourceBounds = (%+v, %v), want (%+v, true)", bounds, found, want)
+	}
+
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		var resolveErr error
+		bounds, found, resolveErr = f.projects.ResolveDerivedSourceBounds(ctx, otherProj.ID, audioNode.Node.ID)
+		return resolveErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if found || bounds.Valid {
+		t.Fatalf("cross-project bounds = (%+v, %v), want (invalid, false)", bounds, found)
+	}
+
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		var resolveErr error
+		bounds, found, resolveErr = f.projects.ResolveDerivedSourceBounds(ctx, proj.ID, "missing-node")
+		return resolveErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if found || bounds.Valid {
+		t.Fatalf("missing node bounds = (%+v, %v), want (invalid, false)", bounds, found)
+	}
+}

@@ -868,6 +868,7 @@ def _run_narrow_locale_trim_flow(
     db_path: Path,
     *,
     locale_tag: str,
+    quit_after: bool = True,
 ) -> None:
     """在 860×560 窄视口验收 en / zh-Hans 下 VideoTrimModal、TaskListPopover、退出确认文案与来源信息抽屉"""
     is_zh = locale_tag == "zh-Hans"
@@ -1029,6 +1030,7 @@ def _run_narrow_locale_trim_flow(
             )
 
         dom.flush_pending(automation)
-        automation.menu(menu_file, menu_quit)
+        if quit_after:
+            automation.menu(menu_file, menu_quit)
 
 

@@ -86,20 +86,85 @@ func computeRightSideDerivedPosition(sourceBox derivedCanvasBox, targetSize Canv
 	return maxRight + derivedNodeGapX, baseY
 }
 
+const derivedCanvasBoxColumnsSQL = `SELECT
+	cn.node_id, cn.x, cn.y, cn.width, cn.height, n.type,
+	COALESCE(b.width, 0), COALESCE(b.height, 0)
+	FROM canvas_nodes cn
+	JOIN nodes n ON n.id = cn.node_id AND n.project_id = cn.project_id
+	LEFT JOIN project_assets pa ON pa.id = n.current_asset_id AND pa.project_id = n.project_id
+	LEFT JOIN blobs b ON b.id = pa.blob_id`
+
+func decodeDerivedCanvasBoxRow(row []any) (string, derivedCanvasBox, error) {
+	if len(row) != 8 {
+		return "", derivedCanvasBox{}, fmt.Errorf("project: expected 8 derived placement columns, got %d", len(row))
+	}
+	nodeID, err := rowString(row[0])
+	if err != nil {
+		return "", derivedCanvasBox{}, err
+	}
+	x, err := rowFloat64(row[1])
+	if err != nil {
+		return "", derivedCanvasBox{}, err
+	}
+	y, err := rowFloat64(row[2])
+	if err != nil {
+		return "", derivedCanvasBox{}, err
+	}
+	rawWidth, err := rowFloat64(row[3])
+	if err != nil {
+		return "", derivedCanvasBox{}, err
+	}
+	rawHeight, err := rowFloat64(row[4])
+	if err != nil {
+		return "", derivedCanvasBox{}, err
+	}
+	kind, err := rowString(row[5])
+	if err != nil {
+		return "", derivedCanvasBox{}, err
+	}
+	blobWidth, err := rowInt(row[6])
+	if err != nil {
+		return "", derivedCanvasBox{}, err
+	}
+	blobHeight, err := rowInt(row[7])
+	if err != nil {
+		return "", derivedCanvasBox{}, err
+	}
+	size := fallbackCanvasNodeDisplaySize(kind, rawWidth, rawHeight, blobWidth, blobHeight)
+	return nodeID, derivedCanvasBox{x: x, y: y, width: size.Width, height: size.Height}, nil
+}
+
+// ResolveDerivedSourceBounds 须在调用方 Store.WithWrite 内执行；
+// 复用与落盘避让相同的显示尺寸归一化规则读取源节点冻结边界
+func (service *Service) ResolveDerivedSourceBounds(
+	ctx context.Context,
+	projectID, nodeID string,
+) (DerivedNodeBounds, bool, error) {
+	rows, err := service.store.Query(ctx, derivedCanvasBoxColumnsSQL+` WHERE cn.project_id = ? AND cn.node_id = ?`, projectID, nodeID)
+	if err != nil {
+		return DerivedNodeBounds{}, false, err
+	}
+	if len(rows.Values) == 0 {
+		return DerivedNodeBounds{}, false, nil
+	}
+	_, box, err := decodeDerivedCanvasBoxRow(rows.Values[0])
+	if err != nil {
+		return DerivedNodeBounds{}, false, err
+	}
+	if !isFiniteFloat(box.x) || !isFiniteFloat(box.y) || !isFiniteFloat(box.width) || !isFiniteFloat(box.height) ||
+		box.width <= 0 || box.height < 0 {
+		return DerivedNodeBounds{}, false, platform.NewAppError("invalid_canvas_position", nil)
+	}
+	return DerivedNodeBounds{X: box.x, Y: box.y, Width: box.width, Height: box.height, Valid: true}, true, nil
+}
+
 func (service *Service) computeDerivedNodePlacementLocked(
 	ctx context.Context,
 	projectID string,
 	preparedNode node.PreparedDerivedMediaNode,
 	sourceBounds DerivedNodeBounds,
 ) (float64, float64, error) {
-	rows, err := service.store.Query(ctx, `SELECT
-		cn.node_id, cn.x, cn.y, cn.width, cn.height, n.type,
-		COALESCE(b.width, 0), COALESCE(b.height, 0)
-		FROM canvas_nodes cn
-		JOIN nodes n ON n.id = cn.node_id AND n.project_id = cn.project_id
-		LEFT JOIN project_assets pa ON pa.id = n.current_asset_id AND pa.project_id = n.project_id
-		LEFT JOIN blobs b ON b.id = pa.blob_id
-		WHERE cn.project_id = ?`, projectID)
+	rows, err := service.store.Query(ctx, derivedCanvasBoxColumnsSQL+` WHERE cn.project_id = ?`, projectID)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -109,43 +174,10 @@ func (service *Service) computeDerivedNodePlacementLocked(
 		hasLiveSourceBox bool
 	)
 	for _, row := range rows.Values {
-		if len(row) != 8 {
-			return 0, 0, fmt.Errorf("project: expected 8 derived placement columns, got %d", len(row))
-		}
-		nodeID, err := rowString(row[0])
+		nodeID, box, err := decodeDerivedCanvasBoxRow(row)
 		if err != nil {
 			return 0, 0, err
 		}
-		x, err := rowFloat64(row[1])
-		if err != nil {
-			return 0, 0, err
-		}
-		y, err := rowFloat64(row[2])
-		if err != nil {
-			return 0, 0, err
-		}
-		rawWidth, err := rowFloat64(row[3])
-		if err != nil {
-			return 0, 0, err
-		}
-		rawHeight, err := rowFloat64(row[4])
-		if err != nil {
-			return 0, 0, err
-		}
-		kind, err := rowString(row[5])
-		if err != nil {
-			return 0, 0, err
-		}
-		blobWidth, err := rowInt(row[6])
-		if err != nil {
-			return 0, 0, err
-		}
-		blobHeight, err := rowInt(row[7])
-		if err != nil {
-			return 0, 0, err
-		}
-		size := fallbackCanvasNodeDisplaySize(kind, rawWidth, rawHeight, blobWidth, blobHeight)
-		box := derivedCanvasBox{x: x, y: y, width: size.Width, height: size.Height}
 		existingBoxes = append(existingBoxes, box)
 		if preparedNode.SourceConnected && nodeID == preparedNode.SourceNodeID {
 			liveSourceBox = box

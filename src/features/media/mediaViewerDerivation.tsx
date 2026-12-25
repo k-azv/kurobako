@@ -1,5 +1,6 @@
 import type { AssetDerivation, AssetMetadata, MediaPreview } from "@/api/client";
 import { CircleSlash2, FileText } from "@/components/ui/icons";
+import { MIN_AUDIO_FADE_DURATION_MS } from "@/components/shared/audioFade";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
 import { MIN_VIDEO_TRIM_DURATION_MS } from "@/components/shared/videoTrim";
@@ -96,6 +97,7 @@ export function renderSourceInputRows(
                 kind={input.kind}
                 media={previews[input.input_asset_id]}
                 name={input.name}
+                mode={input.kind === "audio" ? "icon" : "thumbnail"}
               />
             );
         }
@@ -174,6 +176,8 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
       return messages.viewerDerivationOpVideoExtractFrame();
     case "video_trim":
       return messages.viewerDerivationOpVideoTrim();
+    case "audio_fade":
+      return messages.viewerDerivationOpAudioFade();
     default:
       return operation;
   }
@@ -193,6 +197,8 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
       return messages.viewerDerivationSectionVideoExtractFrameParams();
     case "video_trim":
       return messages.viewerDerivationSectionVideoTrimParams();
+    case "audio_fade":
+      return messages.viewerDerivationSectionAudioFadeParams();
     default:
       return messages.viewerDerivationSectionGenericParams();
   }
@@ -652,10 +658,82 @@ function resolveVideoExtractFrameParameterRows(
   };
 }
 
-function formatTrimDerivationTimestamp(milliseconds: number, useMillis: boolean): string {
+function formatDerivationTimestamp(milliseconds: number, useMillis: boolean): string {
   return useMillis
     ? formatFrameTimestampMillis(milliseconds)
     : formatFrameTimestampTenths(milliseconds);
+}
+
+const AUDIO_FADE_OUTPUT_FORMATS: ReadonlySet<string> = new Set(["wav", "mp3", "flac", "ogg"]);
+
+function resolveAudioFadeParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const { fade_in_ms, fade_out_ms, curve, source_duration_ms, output_duration_ms, output_format } =
+    parsed.value;
+  if (
+    !isFiniteInteger(fade_in_ms) ||
+    fade_in_ms < 0 ||
+    !isFiniteInteger(fade_out_ms) ||
+    fade_out_ms < 0 ||
+    (fade_in_ms === 0 && fade_out_ms === 0) ||
+    (fade_in_ms > 0 && fade_in_ms < MIN_AUDIO_FADE_DURATION_MS) ||
+    (fade_out_ms > 0 && fade_out_ms < MIN_AUDIO_FADE_DURATION_MS) ||
+    curve !== "tri" ||
+    !isPositiveInteger(source_duration_ms) ||
+    source_duration_ms < MIN_AUDIO_FADE_DURATION_MS ||
+    fade_in_ms + fade_out_ms > source_duration_ms ||
+    !isPositiveInteger(output_duration_ms) ||
+    typeof output_format !== "string" ||
+    !AUDIO_FADE_OUTPUT_FORMATS.has(output_format)
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  const fadeInText =
+    fade_in_ms === 0
+      ? messages.viewerDerivationFadeNone()
+      : formatDerivationTimestamp(fade_in_ms, fade_in_ms % 100 !== 0);
+  const fadeOutText =
+    fade_out_ms === 0
+      ? messages.viewerDerivationFadeNone()
+      : formatDerivationTimestamp(fade_out_ms, fade_out_ms % 100 !== 0);
+  const durationText = formatDerivationTimestamp(
+    output_duration_ms,
+    output_duration_ms % 100 !== 0,
+  );
+  const formatText = output_format.toUpperCase();
+  return {
+    ok: true,
+    rows: [
+      {
+        key: "fade_in",
+        label: messages.viewerDerivationParamFadeIn(),
+        value: fadeInText,
+        rawValue: fadeInText,
+      },
+      {
+        key: "fade_out",
+        label: messages.viewerDerivationParamFadeOut(),
+        value: fadeOutText,
+        rawValue: fadeOutText,
+      },
+      {
+        key: "audio_duration",
+        label: messages.viewerDerivationParamAudioDuration(),
+        value: durationText,
+        rawValue: durationText,
+      },
+      {
+        key: "output_format",
+        label: messages.viewerDerivationParamOutputFormat(),
+        value: formatText,
+        rawValue: formatText,
+      },
+    ],
+  };
 }
 
 function resolveVideoTrimParameterRows(
@@ -694,13 +772,10 @@ function resolveVideoTrimParameterRows(
     return { ok: false, message: messages.viewerMetaParamsParseError() };
   }
   const useRangeMillis = start_ms % 100 !== 0 || end_ms % 100 !== 0;
-  const trimRange = `${formatTrimDerivationTimestamp(start_ms, useRangeMillis)} – ${formatTrimDerivationTimestamp(end_ms, useRangeMillis)}`;
-  const clipDuration = formatTrimDerivationTimestamp(
-    clip_duration_ms,
-    clip_duration_ms % 100 !== 0,
-  );
+  const trimRange = `${formatDerivationTimestamp(start_ms, useRangeMillis)} – ${formatDerivationTimestamp(end_ms, useRangeMillis)}`;
+  const clipDuration = formatDerivationTimestamp(clip_duration_ms, clip_duration_ms % 100 !== 0);
   const outputSize = formatDimensions(output_width, output_height);
-  const sourceDuration = formatTrimDerivationTimestamp(
+  const sourceDuration = formatDerivationTimestamp(
     source_duration_ms,
     source_duration_ms % 100 !== 0,
   );
@@ -762,6 +837,8 @@ export function resolveDerivationParameterRows(
       return resolveVideoExtractFrameParameterRows(derivation.params_json, messages);
     case "video_trim":
       return resolveVideoTrimParameterRows(derivation.params_json, messages);
+    case "audio_fade":
+      return resolveAudioFadeParameterRows(derivation.params_json, messages);
     default:
       return { ok: true, rows: [] };
   }
@@ -849,13 +926,15 @@ export function DerivationSourceContent({
           null,
           messages.viewerDerivationNoSources(),
           (input) => {
-            const isVideo = input.kind === "video";
-            const fallbackName = isVideo
-              ? messages.viewerDerivationSourceVideoFallback()
-              : messages.viewerDerivationSourceFallback();
-            const sourceRoleLabel = isVideo
-              ? messages.viewerDerivationRoleSourceVideo()
-              : messages.viewerDerivationRoleSource();
+            let fallbackName = messages.viewerDerivationSourceFallback();
+            let sourceRoleLabel = messages.viewerDerivationRoleSource();
+            if (input.kind === "video") {
+              fallbackName = messages.viewerDerivationSourceVideoFallback();
+              sourceRoleLabel = messages.viewerDerivationRoleSourceVideo();
+            } else if (input.kind === "audio") {
+              fallbackName = messages.viewerDerivationSourceAudioFallback();
+              sourceRoleLabel = messages.viewerDerivationRoleSourceAudio();
+            }
             return {
               displayName: input.name || fallbackName,
               slotMeta: input.role === "source" ? sourceRoleLabel : roleLabel(input.role),

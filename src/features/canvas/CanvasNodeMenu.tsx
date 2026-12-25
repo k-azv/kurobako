@@ -13,6 +13,7 @@ import {
   PencilLine,
   Rotate3d,
   Scissors,
+  SlidersHorizontal,
   Upload,
   type IconComponent,
 } from "@/components/ui/icons";
@@ -23,6 +24,7 @@ import {
   MenuSubmenuContent,
   MenuSubmenuTrigger,
 } from "@/components/ui/menu";
+import { canFadeAudioSource } from "@/components/shared/audioFade";
 import { ExtractFrameMenuItems } from "@/components/shared/ExtractFrameMenuItems";
 import {
   canExtractVideoFrameSource,
@@ -47,6 +49,7 @@ export type RenderNodeMenuItemsOptions = {
   onPreview: (nodeID: string) => void;
   extractFrame: CanvasNodeExtractFrameActions;
   onTrimVideo?: (nodeID: string) => void;
+  onFadeAudio?: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -132,6 +135,7 @@ export function renderNodeMenuItems({
   onPreview,
   extractFrame,
   onTrimVideo,
+  onFadeAudio,
   onCrop,
   onAnnotate,
   onInpaint,
@@ -190,6 +194,14 @@ export function renderNodeMenuItems({
         assetID: node.current_asset_id,
         mediaURL: node.media.media_url,
       });
+    const canFadeAudio =
+      Boolean(onFadeAudio) &&
+      canFadeAudioSource({
+        kind: node.type,
+        nodeID: node.id,
+        assetID: node.current_asset_id,
+        mediaURL: node.media.media_url,
+      });
     const hasMetadata = Boolean(node.media.has_metadata);
     const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
     return (
@@ -201,6 +213,15 @@ export function renderNodeMenuItems({
         >
           {messages.canvasMenuPreview()}
         </MenuItem>
+        {canFadeAudio && onFadeAudio ? (
+          <MenuItem
+            testID="node-context-fade-audio"
+            icon={<SlidersHorizontal size={15} />}
+            onClick={() => runAction(true, () => onFadeAudio(node.id))}
+          >
+            {messages.canvasMenuAudioFade()}
+          </MenuItem>
+        ) : null}
         {canExtractFrame ? (
           <ExtractFrameSubmenu nodeID={node.id} runAction={runAction} extractFrame={extractFrame} />
         ) : null}

@@ -26,11 +26,13 @@ import {
   PencilLine,
   Rotate3d,
   Scissors,
+  SlidersHorizontal,
   SquareArrowUpRight,
   XIcon,
 } from "@/components/ui/icons";
 import type { MediaPreview, NodeVersion, TaskSummary } from "@/api/client";
 import { EnsureQueryClientProvider } from "@/api/queries";
+import { canFadeAudioSource, type AudioFadeTarget } from "@/components/shared/audioFade";
 import { registerMediaConsumer, useManagedMediaElement } from "@/components/shared/managedMedia";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
@@ -104,6 +106,7 @@ interface MediaViewerProps {
   nodeAvailable?: boolean;
   onEditImage?: (target: DerivedImageEditTarget) => void;
   onTrimVideo?: (target: VideoTrimTarget) => void;
+  onFadeAudio?: (target: AudioFadeTarget) => void;
   pendingVideoFrameReload?: PendingVideoFrameReload | null;
   onExtractVideoFrame?: (
     request: ViewerVideoFrameExtractRequest,
@@ -134,6 +137,7 @@ function MediaViewerContent({
   nodeAvailable = true,
   onEditImage,
   onTrimVideo,
+  onFadeAudio,
   pendingVideoFrameReload = null,
   onExtractVideoFrame,
   onRetryVideoFrameReload,
@@ -242,6 +246,15 @@ function MediaViewerContent({
       assetID: versionState.effectiveValue.assetID,
       mediaURL: media.media_url,
     });
+  const canFadeAudio =
+    viewMode === "single" &&
+    Boolean(onFadeAudio) &&
+    canFadeAudioSource({
+      kind: value.kind,
+      nodeID: value.nodeID,
+      assetID: versionState.effectiveValue.assetID,
+      mediaURL: media.media_url,
+    });
   useEffect(() => {
     if ((!canExtractFrame || extractState.disabled) && extractMenuOpen) {
       setExtractMenuOpen(false);
@@ -342,6 +355,16 @@ function MediaViewerContent({
       return;
     }
     onTrimVideo({
+      sourceNodeID: value.nodeID,
+      sourceAssetID: versionState.effectiveValue.assetID,
+      media,
+    });
+  };
+  const fadeCurrentAudio = () => {
+    if (!canFadeAudio || !value.nodeID || !versionState.effectiveValue.assetID || !onFadeAudio) {
+      return;
+    }
+    onFadeAudio({
       sourceNodeID: value.nodeID,
       sourceAssetID: versionState.effectiveValue.assetID,
       media,
@@ -624,6 +647,26 @@ function MediaViewerContent({
                   </button>
                 </TooltipHint>
               ) : null}
+              {canFadeAudio ? (
+                <TooltipHint
+                  label={messages.canvasMenuAudioFade()}
+                  delay={300}
+                  side="bottom"
+                  sideOffset={6}
+                >
+                  <button
+                    className="viewer-stage-orb"
+                    data-media-focus="outer"
+                    type="button"
+                    aria-label={messages.canvasMenuAudioFade()}
+                    data-testid="viewer-audio-fade-button"
+                    onContextMenu={stopControlContextMenu}
+                    onClick={fadeCurrentAudio}
+                  >
+                    <SlidersHorizontal size={14} aria-hidden="true" />
+                  </button>
+                </TooltipHint>
+              ) : null}
               <TooltipHint
                 label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
                 delay={300}
@@ -779,6 +822,7 @@ function MediaViewerContent({
             onExport={exportCurrent}
             onEditImage={canEditImage ? editCurrentImage : undefined}
             onTrimVideo={canTrimVideo ? trimCurrentVideo : undefined}
+            onFadeAudio={canFadeAudio ? fadeCurrentAudio : undefined}
             extractFrame={
               canExtractFrame
                 ? {

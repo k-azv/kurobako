@@ -4228,6 +4228,12 @@ export interface Messages {
    */
   tasksLocalOpVideoTrim(): string;
   /**
+   * Localized operation label shown on local media job cards and completion notices for audio fade processing.
+   *
+   * `Audio Fade`
+   */
+  tasksLocalOpAudioFade(): string;
+  /**
    * Fallback localized operation label for an unregistered local media processing operation.
    *
    * `Media processing`
@@ -9628,6 +9634,12 @@ export interface Messages {
    */
   nodeVideoTrimName(sourceName: string): string;
   /**
+   * Default automatic node name for an audio node created by applying fade-in or fade-out to a source audio node.
+   *
+   * `{sourceName} · Fade`
+   */
+  nodeAudioFadeName(sourceName: string): string;
+  /**
    * Error when a video frame extraction request uses a mode other than first, current, or last.
    *
    * `Unsupported video frame extraction mode`
@@ -9681,6 +9693,36 @@ export interface Messages {
    * `Trim range matches the full video. Adjust the start or end time`
    */
   errVideoTrimFullRangeUnchanged(): string;
+  /**
+   * Error when audio fade parameters are invalid or negative.
+   *
+   * `Invalid fade parameters. Check the fade-in and fade-out durations`
+   */
+  errAudioFadeInvalidParams(): string;
+  /**
+   * Error when source audio duration is below 100ms.
+   *
+   * `This audio is too short to fade (must be at least 0.1s)`
+   */
+  errAudioFadeSourceTooShort(): string;
+  /**
+   * Error when an enabled fade-in or fade-out duration is shorter than 100ms.
+   *
+   * `Non-zero fade duration must be at least 0.1 seconds`
+   */
+  errAudioFadeTooShort(): string;
+  /**
+   * Error when fade-in and fade-out durations overlap or exceed total duration.
+   *
+   * `Fade-in and fade-out durations cannot exceed the audio duration`
+   */
+  errAudioFadeOverlap(): string;
+  /**
+   * Error when both fade-in and fade-out durations are zero.
+   *
+   * `Set a fade-in or fade-out duration before processing`
+   */
+  errAudioFadeUnchanged(): string;
   /**
    * Error when a local FFmpeg media processing job fails.
    *
@@ -10059,6 +10101,12 @@ export interface Messages {
    * `Source video`
    */
   viewerDerivationSourceVideoFallback(): string;
+  /**
+   * Fallback name for an unnamed or removed source audio in the derivation source info panel.
+   *
+   * `Source audio`
+   */
+  viewerDerivationSourceAudioFallback(): string;
   /**
    * Role label for the direct source input of a local media derivation.
    *
@@ -10743,6 +10791,174 @@ export interface Messages {
    * `No audio`
    */
   viewerDerivationAudioNone(): string;
+  /**
+   * Menu item and viewer action label for opening the audio fade workbench modal.
+   *
+   * `Audio Fade`
+   */
+  canvasMenuAudioFade(): string;
+  /**
+   * Brief canvas notice shown after an audio fade job is queued in the background.
+   *
+   * `Queued audio fade for "{name}"`
+   */
+  canvasAudioFadeQueued(name: string): string;
+  /**
+   * Fallback error message when submitting an audio fade job fails.
+   *
+   * `Failed to queue audio fade`
+   */
+  audioFadeSubmitFailed(): string;
+  /**
+   * Dialog title for the audio fade workbench modal.
+   *
+   * `Audio Fade`
+   */
+  audioFadeTitle(): string;
+  /**
+   * Accessible label for the close button in the audio fade modal.
+   *
+   * `Close`
+   */
+  audioFadeClose(): string;
+  /**
+   * Cancel button label in the audio fade modal footer.
+   *
+   * `Cancel`
+   */
+  audioFadeCancel(): string;
+  /**
+   * Primary submit button label in the audio fade modal footer.
+   *
+   * `Start Processing`
+   */
+  audioFadeConfirm(): string;
+  /**
+   * Accessible label for the play button in the audio fade preview.
+   *
+   * `Play preview`
+   */
+  audioFadePlay(): string;
+  /**
+   * Accessible label for the pause button in the audio fade preview.
+   *
+   * `Pause preview`
+   */
+  audioFadePause(): string;
+  /**
+   * Accessible label for the audio player inside the audio fade modal.
+   *
+   * `Audio fade preview`
+   */
+  audioFadeAudioAriaLabel(): string;
+  /**
+   * Error alert shown when the audio element fails to load in the fade modal.
+   *
+   * `Failed to load audio preview`
+   */
+  audioFadeAudioLoadFailed(): string;
+  /**
+   * Accessible label for the waveform fade envelope editor stage.
+   *
+   * `Audio fade envelope waveform`
+   */
+  audioFadeWaveformAriaLabel(): string;
+  /**
+   * Accessible label for the draggable fade-in duration handle slider.
+   *
+   * `Fade in duration`
+   */
+  audioFadeHandleIn(): string;
+  /**
+   * Accessible label for the draggable fade-out duration handle slider.
+   *
+   * `Fade out duration`
+   */
+  audioFadeHandleOut(): string;
+  /**
+   * Label for the fade-in duration input field in seconds.
+   *
+   * `Fade In (s)`
+   */
+  audioFadeFadeInLabel(): string;
+  /**
+   * Label for the fade-out duration input field in seconds.
+   *
+   * `Fade Out (s)`
+   */
+  audioFadeFadeOutLabel(): string;
+  /**
+   * Button label that resets both fade-in and fade-out durations to zero.
+   *
+   * `Reset`
+   */
+  audioFadeReset(): string;
+  /**
+   * Hint explaining why Start Processing is disabled while both fade durations are zero.
+   *
+   * `Set fade-in or fade-out duration to enable processing`
+   */
+  audioFadeUnchangedHint(): string;
+  /**
+   * Inline validation error shown when a user enters an invalid fade duration format.
+   *
+   * `Enter a non-negative number with up to 3 decimal places`
+   */
+  audioFadeInvalidFormat(): string;
+  /**
+   * Notice explaining that audio shorter than 100ms cannot be processed with fade effects.
+   *
+   * `This audio is too short to fade (must be at least 0.1s)`
+   */
+  audioFadeSourceTooShort(): string;
+  /**
+   * Compact summary of active fade-in and fade-out durations in the modal footer.
+   *
+   * `In {fadeIn} · Out {fadeOut}`
+   */
+  audioFadeSummary(fadeIn: string, fadeOut: string): string;
+  /**
+   * Human-readable operation label for audio fade derivations.
+   *
+   * `Audio Fade`
+   */
+  viewerDerivationOpAudioFade(): string;
+  /**
+   * Section heading and table caption for audio fade parameters in the media viewer source info panel.
+   *
+   * `Fade Parameters`
+   */
+  viewerDerivationSectionAudioFadeParams(): string;
+  /**
+   * Row label for the fade-in duration of an audio fade derivation.
+   *
+   * `Fade In`
+   */
+  viewerDerivationParamFadeIn(): string;
+  /**
+   * Row label for the fade-out duration of an audio fade derivation.
+   *
+   * `Fade Out`
+   */
+  viewerDerivationParamFadeOut(): string;
+  /**
+   * Row label for the output audio duration of an audio fade derivation.
+   *
+   * `Audio Duration`
+   */
+  viewerDerivationParamAudioDuration(): string;
+  /**
+   * Row label for the output container format of an audio fade derivation.
+   *
+   * `Output Format`
+   */
+  viewerDerivationParamOutputFormat(): string;
+  /**
+   * Value shown for an inactive (zero-length) fade-in or fade-out side in source info.
+   *
+   * `None`
+   */
+  viewerDerivationFadeNone(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -11457,6 +11673,7 @@ const catalog = createCatalog<Messages>({
     "tasksFailureGuidanceAriaLabel": [],
     "tasksFailureTechnicalDetails": [],
     "tasksLocalOpVideoTrim": [],
+    "tasksLocalOpAudioFade": [],
     "tasksLocalOpFallback": [],
     "tasksLocalStatusProcessing": [],
     "tasksLocalStatusProcessingProgress": ["percent"],
@@ -12357,6 +12574,7 @@ const catalog = createCatalog<Messages>({
     "nodeLastFrameName": ["name"],
     "nodeFrameName": ["name"],
     "nodeVideoTrimName": ["sourceName"],
+    "nodeAudioFadeName": ["sourceName"],
     "errInvalidVideoFrameMode": [],
     "errInvalidVideoFrameTimestamp": [],
     "errVideoFrameExtractTimeout": [],
@@ -12366,6 +12584,11 @@ const catalog = createCatalog<Messages>({
     "errVideoTrimInvalidRange": [],
     "errVideoTrimTooShort": [],
     "errVideoTrimFullRangeUnchanged": [],
+    "errAudioFadeInvalidParams": [],
+    "errAudioFadeSourceTooShort": [],
+    "errAudioFadeTooShort": [],
+    "errAudioFadeOverlap": [],
+    "errAudioFadeUnchanged": [],
     "errLocalTranscodeFailed": [],
     "errLocalTranscodeInterrupted": [],
     "errLocalJobNotFound": [],
@@ -12429,6 +12652,7 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationNoSources": [],
     "viewerDerivationSourceFallback": [],
     "viewerDerivationSourceVideoFallback": [],
+    "viewerDerivationSourceAudioFallback": [],
     "viewerDerivationRoleSource": [],
     "viewerDerivationRoleSourceVideo": [],
     "viewerDerivationRoleSourceAudio": [],
@@ -12543,6 +12767,34 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationParamAudioTrack": [],
     "viewerDerivationAudioKept": [],
     "viewerDerivationAudioNone": [],
+    "canvasMenuAudioFade": [],
+    "canvasAudioFadeQueued": ["name"],
+    "audioFadeSubmitFailed": [],
+    "audioFadeTitle": [],
+    "audioFadeClose": [],
+    "audioFadeCancel": [],
+    "audioFadeConfirm": [],
+    "audioFadePlay": [],
+    "audioFadePause": [],
+    "audioFadeAudioAriaLabel": [],
+    "audioFadeAudioLoadFailed": [],
+    "audioFadeWaveformAriaLabel": [],
+    "audioFadeHandleIn": [],
+    "audioFadeHandleOut": [],
+    "audioFadeFadeInLabel": [],
+    "audioFadeFadeOutLabel": [],
+    "audioFadeReset": [],
+    "audioFadeUnchangedHint": [],
+    "audioFadeInvalidFormat": [],
+    "audioFadeSourceTooShort": [],
+    "audioFadeSummary": ["fadeIn", "fadeOut"],
+    "viewerDerivationOpAudioFade": [],
+    "viewerDerivationSectionAudioFadeParams": [],
+    "viewerDerivationParamFadeIn": [],
+    "viewerDerivationParamFadeOut": [],
+    "viewerDerivationParamAudioDuration": [],
+    "viewerDerivationParamOutputFormat": [],
+    "viewerDerivationFadeNone": [],
   },
   messages: {
     "en": {
@@ -13250,6 +13502,7 @@ const catalog = createCatalog<Messages>({
       "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
       "tasksFailureTechnicalDetails": "Technical details",
       "tasksLocalOpVideoTrim": "Trim Video",
+      "tasksLocalOpAudioFade": "Audio Fade",
       "tasksLocalOpFallback": "Media processing",
       "tasksLocalStatusProcessing": "Processing",
       "tasksLocalStatusProcessingProgress": "Processing · {percent}%",
@@ -14150,6 +14403,7 @@ const catalog = createCatalog<Messages>({
       "nodeLastFrameName": "{name} Last Frame",
       "nodeFrameName": "{name} Frame",
       "nodeVideoTrimName": "{sourceName} · Clip",
+      "nodeAudioFadeName": "{sourceName} · Fade",
       "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
       "errInvalidVideoFrameTimestamp": "Invalid video frame timestamp",
       "errVideoFrameExtractTimeout": "Video frame extraction timed out",
@@ -14159,6 +14413,11 @@ const catalog = createCatalog<Messages>({
       "errVideoTrimInvalidRange": "Invalid trim range. Check the start and end times",
       "errVideoTrimTooShort": "Clip duration must be at least 0.1 seconds",
       "errVideoTrimFullRangeUnchanged": "Trim range matches the full video. Adjust the start or end time",
+      "errAudioFadeInvalidParams": "Invalid fade parameters. Check the fade-in and fade-out durations",
+      "errAudioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
+      "errAudioFadeTooShort": "Non-zero fade duration must be at least 0.1 seconds",
+      "errAudioFadeOverlap": "Fade-in and fade-out durations cannot exceed the audio duration",
+      "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before processing",
       "errLocalTranscodeFailed": "Local media processing failed",
       "errLocalTranscodeInterrupted": "Local media processing was interrupted",
       "errLocalJobNotFound": "Local media job not found",
@@ -14222,6 +14481,7 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationNoSources": "No source assets recorded",
       "viewerDerivationSourceFallback": "Source image",
       "viewerDerivationSourceVideoFallback": "Source video",
+      "viewerDerivationSourceAudioFallback": "Source audio",
       "viewerDerivationRoleSource": "Source",
       "viewerDerivationRoleSourceVideo": "Source video",
       "viewerDerivationRoleSourceAudio": "Source audio",
@@ -14336,6 +14596,34 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamAudioTrack": "Audio Track",
       "viewerDerivationAudioKept": "Kept",
       "viewerDerivationAudioNone": "No audio",
+      "canvasMenuAudioFade": "Audio Fade",
+      "canvasAudioFadeQueued": "Queued audio fade for \"{name}\"",
+      "audioFadeSubmitFailed": "Failed to queue audio fade",
+      "audioFadeTitle": "Audio Fade",
+      "audioFadeClose": "Close",
+      "audioFadeCancel": "Cancel",
+      "audioFadeConfirm": "Start Processing",
+      "audioFadePlay": "Play preview",
+      "audioFadePause": "Pause preview",
+      "audioFadeAudioAriaLabel": "Audio fade preview",
+      "audioFadeAudioLoadFailed": "Failed to load audio preview",
+      "audioFadeWaveformAriaLabel": "Audio fade envelope waveform",
+      "audioFadeHandleIn": "Fade in duration",
+      "audioFadeHandleOut": "Fade out duration",
+      "audioFadeFadeInLabel": "Fade In (s)",
+      "audioFadeFadeOutLabel": "Fade Out (s)",
+      "audioFadeReset": "Reset",
+      "audioFadeUnchangedHint": "Set fade-in or fade-out duration to enable processing",
+      "audioFadeInvalidFormat": "Enter a non-negative number with up to 3 decimal places",
+      "audioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
+      "audioFadeSummary": "In {fadeIn} · Out {fadeOut}",
+      "viewerDerivationOpAudioFade": "Audio Fade",
+      "viewerDerivationSectionAudioFadeParams": "Fade Parameters",
+      "viewerDerivationParamFadeIn": "Fade In",
+      "viewerDerivationParamFadeOut": "Fade Out",
+      "viewerDerivationParamAudioDuration": "Audio Duration",
+      "viewerDerivationParamOutputFormat": "Output Format",
+      "viewerDerivationFadeNone": "None",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -15042,6 +15330,7 @@ const catalog = createCatalog<Messages>({
       "tasksFailureGuidanceAriaLabel": "生成失败恢复建议",
       "tasksFailureTechnicalDetails": "查看技术详情",
       "tasksLocalOpVideoTrim": "截取视频片段",
+      "tasksLocalOpAudioFade": "音频淡入淡出",
       "tasksLocalOpFallback": "媒体处理",
       "tasksLocalStatusProcessing": "处理中",
       "tasksLocalStatusProcessingProgress": "处理中 · {percent}%",
@@ -15942,6 +16231,7 @@ const catalog = createCatalog<Messages>({
       "nodeLastFrameName": "{name} 尾帧",
       "nodeFrameName": "{name} 抽帧",
       "nodeVideoTrimName": "{sourceName} · 片段",
+      "nodeAudioFadeName": "{sourceName} · 淡入淡出",
       "errInvalidVideoFrameMode": "不支持的视频抽帧方式",
       "errInvalidVideoFrameTimestamp": "视频抽帧时间点无效",
       "errVideoFrameExtractTimeout": "视频抽帧超时",
@@ -15951,6 +16241,11 @@ const catalog = createCatalog<Messages>({
       "errVideoTrimInvalidRange": "截取区间无效，请检查起止时间",
       "errVideoTrimTooShort": "截取片段时长至少需要 0.1 秒",
       "errVideoTrimFullRangeUnchanged": "截取区间与原视频完整时长相同，请调整起止时间",
+      "errAudioFadeInvalidParams": "淡入淡出参数无效，请检查淡入与淡出时长",
+      "errAudioFadeSourceTooShort": "该音频过短（时长不足 0.1 秒），无法应用淡入淡出",
+      "errAudioFadeTooShort": "启用的淡入或淡出时长不能小于 0.1 秒",
+      "errAudioFadeOverlap": "淡入与淡出时长之和不能超过音频总时长",
+      "errAudioFadeUnchanged": "请至少设置淡入或淡出时长后再开始处理",
       "errLocalTranscodeFailed": "本地媒体处理失败",
       "errLocalTranscodeInterrupted": "本地媒体处理已中断",
       "errLocalJobNotFound": "本地媒体处理任务不存在",
@@ -16014,6 +16309,7 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationNoSources": "未记录来源素材",
       "viewerDerivationSourceFallback": "原图素材",
       "viewerDerivationSourceVideoFallback": "原视频素材",
+      "viewerDerivationSourceAudioFallback": "原音频素材",
       "viewerDerivationRoleSource": "原图",
       "viewerDerivationRoleSourceVideo": "原视频",
       "viewerDerivationRoleSourceAudio": "原音频",
@@ -16128,6 +16424,34 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamAudioTrack": "音轨状态",
       "viewerDerivationAudioKept": "已保留",
       "viewerDerivationAudioNone": "无音轨",
+      "canvasMenuAudioFade": "音频淡入淡出",
+      "canvasAudioFadeQueued": "已将「{name}」加入淡入淡出队列",
+      "audioFadeSubmitFailed": "提交音频淡入淡出失败",
+      "audioFadeTitle": "音频淡入淡出",
+      "audioFadeClose": "关闭",
+      "audioFadeCancel": "取消",
+      "audioFadeConfirm": "开始处理",
+      "audioFadePlay": "播放试听",
+      "audioFadePause": "暂停试听",
+      "audioFadeAudioAriaLabel": "音频淡入淡出试听",
+      "audioFadeAudioLoadFailed": "音频预览加载失败",
+      "audioFadeWaveformAriaLabel": "音频淡入淡出包络波形",
+      "audioFadeHandleIn": "淡入时长",
+      "audioFadeHandleOut": "淡出时长",
+      "audioFadeFadeInLabel": "淡入（秒）",
+      "audioFadeFadeOutLabel": "淡出（秒）",
+      "audioFadeReset": "重置",
+      "audioFadeUnchangedHint": "请设置淡入或淡出时长以开始处理",
+      "audioFadeInvalidFormat": "请输入最多三位小数的非负秒数",
+      "audioFadeSourceTooShort": "该音频过短（时长不足 0.1 秒），无法应用淡入淡出",
+      "audioFadeSummary": "淡入 {fadeIn} · 淡出 {fadeOut}",
+      "viewerDerivationOpAudioFade": "音频淡入淡出",
+      "viewerDerivationSectionAudioFadeParams": "淡入淡出参数",
+      "viewerDerivationParamFadeIn": "淡入时长",
+      "viewerDerivationParamFadeOut": "淡出时长",
+      "viewerDerivationParamAudioDuration": "音频时长",
+      "viewerDerivationParamOutputFormat": "输出格式",
+      "viewerDerivationFadeNone": "无",
     },
   },
 });

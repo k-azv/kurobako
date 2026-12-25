@@ -896,5 +896,5 @@ func nextTimestampLocked(prev int64) int64 {
 }
 
 func defaultOperations() []OperationSpec {
-	return []OperationSpec{videoTrimOperationSpec()}
+	return []OperationSpec{videoTrimOperationSpec(), audioFadeOperationSpec()}
 }

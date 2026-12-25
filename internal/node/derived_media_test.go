@@ -358,3 +358,119 @@ func TestPrepareDerivedMediaNodeGenericMultiInputDeletedSourceAndGuards(t *testi
 		})
 	}
 }
+
+// serial: 依赖全局界面语言存储
+func TestVerifyDerivedAudioSourceAndAudioFadeNaming(t *testing.T) {
+	previousLocale := testLocale.Load()
+	testLocale.Store("zh-Hans")
+	t.Cleanup(func() { testLocale.Store(previousLocale) })
+
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-fade")
+	createNodeTestProject(t, f.store, "proj-fade-other")
+	currentAudio := importTestAudioWAV(t, f.assets, "proj-fade", "current.wav")
+	historicalAudio := importTestAudioWAV(t, f.assets, "proj-fade", "history.wav")
+	videoAsset := importTestVideoMP4(t, f.assets, "proj-fade", "clip.mp4")
+
+	srcNode := node.NewNode("proj-fade", "audio")
+	srcNode.Name = `旁白:01/测试`
+	srcNode.CurrentAssetID = currentAudio.ID
+	srcNode.TypeLocked = true
+	srcStmts, err := f.nodes.CreateNodeStatements(srcNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, srcStmts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL: `INSERT INTO generation_tasks(
+			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at
+		) VALUES('fade-source-lock','proj-fade',?,'audio','running','provider','speech-2.8-hd','text-to-speech',1,1)`,
+		Args: []any{srcNode.ID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	verified, err := f.nodes.VerifyDerivedAudioSource(f.ctx, "proj-fade", srcNode.ID, historicalAudio.ID)
+	if err != nil {
+		t.Fatalf("VerifyDerivedAudioSource historical locked err = %v", err)
+	}
+	if verified.SourceName != srcNode.Name || verified.SourceCurrentAssetID != currentAudio.ID || verified.SourceAsset.ID != historicalAudio.ID {
+		t.Fatalf("verified = %#v", verified)
+	}
+	if _, err := f.nodes.VerifyDerivedAudioSource(f.ctx, "proj-fade-other", srcNode.ID, historicalAudio.ID); err == nil {
+		t.Fatal("expected wrong project error")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "node_wrong_project" {
+		t.Fatalf("wrong project err = %v", err)
+	}
+	if _, err := f.nodes.VerifyDerivedAudioSource(f.ctx, "proj-fade", srcNode.ID, videoAsset.ID); err == nil {
+		t.Fatal("expected incompatible asset kind error")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "node_asset_kind_incompatible" {
+		t.Fatalf("wrong asset kind err = %v", err)
+	}
+	videoNode := node.NewNode("proj-fade", "video")
+	videoNode.Name = "Video"
+	videoNode.CurrentAssetID = videoAsset.ID
+	videoNode.TypeLocked = true
+	videoStmts, err := f.nodes.CreateNodeStatements(videoNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, videoStmts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.VerifyDerivedAudioSource(f.ctx, "proj-fade", videoNode.ID, currentAudio.ID); err == nil {
+		t.Fatal("expected source node kind mismatch error")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "source_node_kind_mismatch" {
+		t.Fatalf("wrong node kind err = %v", err)
+	}
+
+	makeFadeReq := func(sourceNodeID, sourceNodeName string, input asset.Asset) node.DerivedMediaNodeRequest {
+		prepared, prepErr := f.assets.PrepareMedia(f.ctx, "proj-fade", "fade-out.wav", "", bytes.NewReader(testkit.MinimalWAV()), "audio")
+		if prepErr != nil {
+			t.Fatal(prepErr)
+		}
+		return node.DerivedMediaNodeRequest{
+			ProjectID:      "proj-fade",
+			SourceNodeID:   sourceNodeID,
+			SourceNodeName: sourceNodeName,
+			OutputKind:     "audio",
+			Operation:      node.DerivationOpAudioFade,
+			ParamsJSON:     `{"fade_in_ms":200,"fade_out_ms":0,"curve":"tri","source_duration_ms":1000,"output_duration_ms":1000,"output_format":"wav"}`,
+			Inputs: []asset.AssetDerivationInput{{
+				SlotIndex: 0, Role: "source", Kind: "audio", Name: input.Name,
+				InputAssetID: input.ID, InputBlobID: input.BlobID,
+			}},
+			ArchiveSuffix: "-fade-in00m00s200ms-out00m00s000ms",
+			Prepared:      prepared,
+		}
+	}
+
+	first := commitPreparedDerivedMedia(t, f, makeFadeReq(srcNode.ID, srcNode.Name, historicalAudio))
+	if first.Node.Name != "旁白:01/测试 · 淡入淡出" || !first.Node.NameIsAuto ||
+		!first.SourceConnected || first.Node.Media == nil ||
+		!first.Node.Media.HasDerivation || first.Node.Media.HasMetadata ||
+		first.Node.Media.Name != "旁白-01-测试-fade-in00m00s200ms-out00m00s000ms.wav" {
+		t.Fatalf("first audio fade node = %#v media=%#v", first.Node, first.Node.Media)
+	}
+	second := commitPreparedDerivedMedia(t, f, makeFadeReq(srcNode.ID, srcNode.Name, currentAudio))
+	if second.Node.Name != "旁白:01/测试 · 淡入淡出 2" {
+		t.Fatalf("second name = %q, want %q", second.Node.Name, "旁白:01/测试 · 淡入淡出 2")
+	}
+
+	testLocale.Store("en")
+	enFirst := commitPreparedDerivedMedia(t, f, makeFadeReq(srcNode.ID, srcNode.Name, currentAudio))
+	if enFirst.Node.Name != "旁白:01/测试 · Fade" {
+		t.Fatalf("en name = %q, want %q", enFirst.Node.Name, "旁白:01/测试 · Fade")
+	}
+	reloaded, err := f.nodes.GetNode(f.ctx, first.Node.ID)
+	if err != nil || reloaded.Name != "旁白:01/测试 · 淡入淡出" {
+		t.Fatalf("frozen zh-Hans name mutated: %#v err=%v", reloaded, err)
+	}
+
+	deleted := commitPreparedDerivedMedia(t, f, makeFadeReq("deleted-audio-src", "Voiceover", currentAudio))
+	if deleted.SourceConnected || deleted.Node.Name != "Voiceover · Fade" || len(deleted.Node.NodeReferences) != 0 {
+		t.Fatalf("deleted source audio fade = %#v", deleted)
+	}
+}

@@ -39,7 +39,7 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
     ("generation_tasks", "生产装配全链路（MiniMax 全模态媒体 + 4 协议 textStream）、双进程重启恢复与保护态挂起"),
     ("versions_and_viewer", "多版本胶片条与音频抽屉、快览与跨版导航、Asset Metadata 应用与统一项目时间线撤销"),
     ("image_editing", "共用图片编辑视口 CORS 加载、裁剪与局部重绘双图红罩校验、磁盘 PNG 逐像素保真、多模型长名称选择器几何守卫、建连回显、来源信息抽屉与撤销重做"),
-    ("video_editing", "视频抽帧双入口、真实磁盘 PNG 像素与逻辑命名校验、零任务与源文件零变动、隐藏成线回显、来源信息抽屉与撤销重做"),
+    ("video_editing", "视频抽帧、截取视频片段、音频淡入淡出双入口、PipeWire 实时试听与磁盘 RMS 核验、本地 FFmpeg 队列进度/取消/重做栈保护及双语窄视口验收"),
     ("a11y_and_motion", "GSettings 减弱动态即时卸载 + Mutter RemoteDesktop 可信 Tab 媒体焦点环对比"),
     ("i18n", "多语言 en/zh-Hans/en-XA 启动同步、退出确认、设置模态持久化与核心界面无漏翻/布局验收"),
 )

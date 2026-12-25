@@ -29,6 +29,7 @@ import type {
   CanvasOverlaySlotProps,
   CanvasReadState,
 } from "@/components/shared/workspaceContracts";
+import { AudioFadeModal } from "@/features/audio-editor/AudioFadeModal";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
 import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
@@ -71,6 +72,7 @@ function renderWorkspaceOverlays(
           exportState={slot.exportState}
           onEditImage={slot.openImageEditFromViewer}
           onTrimVideo={slot.openVideoTrimFromViewer}
+          onFadeAudio={slot.openAudioFadeFromViewer}
           tasksByID={slot.viewerTasksByID}
           latestTask={slot.viewerLatestTask}
           taskControl={slot.taskControl}
@@ -191,6 +193,24 @@ function renderWorkspaceOverlays(
               sourceAssetID: slot.videoTrimTarget!.sourceAssetID,
               startMs,
               endMs,
+            })
+          }
+        />
+      ) : null}
+
+      {slot.audioFadeTarget ? (
+        <AudioFadeModal
+          open
+          sourceURL={slot.audioFadeTarget.media.media_url}
+          sourceName={slot.audioFadeTarget.media.name}
+          durationMs={slot.audioFadeTarget.media.duration_ms}
+          onClose={slot.closeAudioFade}
+          onSubmit={(fadeInMs, fadeOutMs) =>
+            slot.commitAudioFade({
+              sourceNodeID: slot.audioFadeTarget!.sourceNodeID,
+              sourceAssetID: slot.audioFadeTarget!.sourceAssetID,
+              fadeInMs,
+              fadeOutMs,
             })
           }
         />

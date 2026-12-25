@@ -1,4 +1,4 @@
-"""领域套件 11：视频抽帧与截取视频片段/本地转码队列双语窄视口端到端验收"""
+"""领域套件 11：视频抽帧、截取视频片段、音频淡入淡出与本地转码队列双语窄视口端到端验收"""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from e2e import db, dom, providers
+from e2e.audio_fade_flow import run_audio_fade_flow, run_narrow_locale_audio_fade_flow
 from e2e.fake_provider import FakeProviderServer
 from e2e.harness import (
     Automation,
@@ -778,14 +779,34 @@ def _run_video_editing_flow(
         _run_local_job_progress_cancel_quit_and_undo_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path, video_id,
         )
+        run_audio_fade_flow(
+            automation, ctx, rd, project_id, db_path, media_root, temp_path, env, video_id,
+        )
         dom.flush_pending(automation)
         automation.menu("文件", "退出 Kurobako")
 
 
 
 
+def _run_narrow_locale_flows(
+    automation: Automation,
+    env: dict[str, str],
+    ctx: SuiteContext,
+    temp_path: Path,
+    db_path: Path,
+    *,
+    locale_tag: str,
+) -> None:
+    _run_narrow_locale_trim_flow(
+        automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=False,
+    )
+    run_narrow_locale_audio_fade_flow(
+        automation, env, ctx, temp_path, db_path, locale_tag=locale_tag,
+    )
+
+
 def run(ctx: SuiteContext) -> None:
-    """运行域 11 桌面无头验收（视频抽帧、截取视频片段与本地转码队列、取消零残留、重做栈保护、退出拦截及双语窄视口布局）"""
+    """运行域 11 桌面无头验收（视频抽帧、截取视频片段、音频淡入淡出与本地转码队列、取消零残留、重做栈保护、退出拦截及双语窄视口布局）"""
     with FakeProviderServer() as fake:
         with ctx.make_temp_dir(prefix="kb-video-edit-") as temp:
             temp_path = Path(temp)
@@ -825,7 +846,7 @@ def run(ctx: SuiteContext) -> None:
                     env,
                     socket_path,
                     temp_path / f"video-editing-narrow-{locale_tag}.log",
-                    lambda automation, _w, pid, tag=locale_tag: _run_narrow_locale_trim_flow(
+                    lambda automation, _w, pid, tag=locale_tag: _run_narrow_locale_flows(
                         automation, env, ctx, temp_path, db.database_path_for_pid(pid), locale_tag=tag
                     ),
                 )

@@ -41,8 +41,18 @@ function needsVolumeWrite(currentVolume: number, nextVolume: number): boolean {
   return Math.abs(currentVolume - nextVolume) > VOLUME_WRITE_TOLERANCE;
 }
 
-export function applyPlaybackVolume(element: HTMLMediaElement, state: PlaybackVolumeState): void {
-  const nextVolume = playbackVolumeToGain(state.sliderPct);
+export function applyPlaybackVolumeWithGain(
+  element: HTMLMediaElement,
+  state: PlaybackVolumeState,
+  gainMultiplier: number,
+): void {
+  const clampedMultiplier = Number.isFinite(gainMultiplier)
+    ? Math.min(1, Math.max(0, gainMultiplier))
+    : 1;
+  const nextVolume = Math.min(
+    1,
+    Math.max(0, playbackVolumeToGain(state.sliderPct) * clampedMultiplier),
+  );
   if (needsVolumeWrite(element.volume, nextVolume)) {
     element.volume = nextVolume;
     // WebKitGTK/GStreamer audio elements can discard the first write while pipeline state settles; retry once if read-back still differs
@@ -57,6 +67,10 @@ export function applyPlaybackVolume(element: HTMLMediaElement, state: PlaybackVo
       element.muted = state.muted;
     }
   }
+}
+
+export function applyPlaybackVolume(element: HTMLMediaElement, state: PlaybackVolumeState): void {
+  applyPlaybackVolumeWithGain(element, state, 1);
 }
 
 export function parsePlaybackVolume(raw: string | null): PlaybackVolumeState {

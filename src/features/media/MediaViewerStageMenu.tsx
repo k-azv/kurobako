@@ -7,6 +7,7 @@ import {
   PencilLine,
   Rotate3d,
   Scissors,
+  SlidersHorizontal,
 } from "@/components/ui/icons";
 import { ContextMenu, MenuItem, useMenuFocusReturn } from "@/components/ui/menu";
 import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
@@ -24,6 +25,7 @@ export interface MediaViewerStageMenuProps {
   onExport: () => void;
   onEditImage?: (mode: DerivedImageEditMode) => void;
   onTrimVideo?: () => void;
+  onFadeAudio?: () => void;
   extractFrame?: {
     readonly currentTimeMs: number;
     readonly disabled: boolean;
@@ -41,6 +43,7 @@ export function MediaViewerStageMenu({
   onExport,
   onEditImage,
   onTrimVideo,
+  onFadeAudio,
   extractFrame,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
@@ -90,6 +93,15 @@ export function MediaViewerStageMenu({
           onClick={() => runAction(onTrimVideo)}
         >
           {messages.canvasMenuTrimVideo()}
+        </MenuItem>
+      ) : null}
+      {onFadeAudio ? (
+        <MenuItem
+          testID="viewer-stage-fade-audio"
+          icon={<SlidersHorizontal size={15} />}
+          onClick={() => runAction(onFadeAudio)}
+        >
+          {messages.canvasMenuAudioFade()}
         </MenuItem>
       ) : null}
       {onEditImage ? (

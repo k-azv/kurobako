@@ -1,8 +1,13 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { AudioFadeTarget } from "@/components/shared/audioFade";
 import type { VideoTrimTarget } from "@/components/shared/videoTrim";
-import type { DerivedImageEditTarget } from "@/components/shared/workspaceContracts";
+import type {
+  CanvasOverlaySlotProps,
+  DerivedImageEditTarget,
+} from "@/components/shared/workspaceContracts";
 import type { CanvasNoticeController } from "./CanvasBottomFeedback";
 import type { FlowInstance } from "./projectAssetPlacement";
+import { useCanvasAudioFade, type CanvasAudioFadeController } from "./useCanvasAudioFade";
 import type { CanvasConnectionVisibilityController } from "./useCanvasConnectionVisibility";
 import {
   useCanvasDerivedImageEditor,
@@ -17,10 +22,6 @@ import { useCanvasVideoTrim, type CanvasVideoTrimController } from "./useCanvasV
 export interface UseCanvasDerivedMediaToolsOptions {
   readonly projectID: string;
   readonly hasOpenViewer: boolean;
-  readonly imageEditTarget: DerivedImageEditTarget | null;
-  readonly setImageEditTarget: Dispatch<SetStateAction<DerivedImageEditTarget | null>>;
-  readonly videoTrimTarget: VideoTrimTarget | null;
-  readonly setVideoTrimTarget: Dispatch<SetStateAction<VideoTrimTarget | null>>;
   readonly flow: RefObject<FlowInstance | null>;
   readonly flushPendingCanvasLayouts: () => Promise<void>;
   readonly run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
@@ -46,20 +47,43 @@ export interface UseCanvasDerivedMediaToolsOptions {
   readonly pauseAndReadVideoPosition: (nodeID: string) => number;
 }
 
+type DerivedMediaOverlaySlotProps = Pick<
+  CanvasOverlaySlotProps,
+  | "imageEditTarget"
+  | "openImageEditFromViewer"
+  | "closeImageEdit"
+  | "commitImageEdit"
+  | "videoTrimTarget"
+  | "openVideoTrimFromViewer"
+  | "closeVideoTrim"
+  | "commitVideoTrim"
+  | "audioFadeTarget"
+  | "openAudioFadeFromViewer"
+  | "closeAudioFade"
+  | "commitAudioFade"
+>;
+
 export interface CanvasDerivedMediaToolsController {
   readonly imageEdit: CanvasDerivedImageEditorController;
   readonly videoFrameExtract: CanvasVideoFrameExtractController;
   readonly videoTrim: CanvasVideoTrimController;
+  readonly audioFade: CanvasAudioFadeController;
+  readonly hasActiveEditor: boolean;
+  readonly overlayProps: DerivedMediaOverlaySlotProps;
   readonly clearMatching: (shouldClose: (nodeID: string) => boolean) => void;
 }
 
 export function useCanvasDerivedMediaTools(
   options: UseCanvasDerivedMediaToolsOptions,
 ): CanvasDerivedMediaToolsController {
+  const [imageEditTarget, setImageEditTarget] = useState<DerivedImageEditTarget | null>(null);
+  const [videoTrimTarget, setVideoTrimTarget] = useState<VideoTrimTarget | null>(null);
+  const [audioFadeTarget, setAudioFadeTarget] = useState<AudioFadeTarget | null>(null);
+
   const imageEdit = useCanvasDerivedImageEditor({
     projectID: options.projectID,
-    target: options.imageEditTarget,
-    setTarget: options.setImageEditTarget,
+    target: imageEditTarget,
+    setTarget: setImageEditTarget,
     flow: options.flow,
     flushPendingCanvasLayouts: options.flushPendingCanvasLayouts,
     run: options.run,
@@ -92,8 +116,20 @@ export function useCanvasDerivedMediaTools(
 
   const videoTrim = useCanvasVideoTrim({
     projectID: options.projectID,
-    target: options.videoTrimTarget,
-    setTarget: options.setVideoTrimTarget,
+    target: videoTrimTarget,
+    setTarget: setVideoTrimTarget,
+    flow: options.flow,
+    setConfigurationNode: options.setConfigurationNode,
+    closeEditing: options.closeEditing,
+    closeViewer: options.closeViewer,
+    showNotice: options.notices.showNotice,
+    handoffFocusToNodeCard: options.handoffFocusToNodeCard,
+  });
+
+  const audioFade = useCanvasAudioFade({
+    projectID: options.projectID,
+    target: audioFadeTarget,
+    setTarget: setAudioFadeTarget,
     flow: options.flow,
     setConfigurationNode: options.setConfigurationNode,
     closeEditing: options.closeEditing,
@@ -105,7 +141,32 @@ export function useCanvasDerivedMediaTools(
   const clearMatching = (shouldClose: (nodeID: string) => boolean) => {
     imageEdit.clearMatching(shouldClose);
     videoTrim.clearMatching(shouldClose);
+    audioFade.clearMatching(shouldClose);
   };
 
-  return { imageEdit, videoFrameExtract, videoTrim, clearMatching };
+  const hasActiveEditor = Boolean(imageEditTarget || videoTrimTarget || audioFadeTarget);
+  const overlayProps: DerivedMediaOverlaySlotProps = {
+    imageEditTarget,
+    openImageEditFromViewer: imageEdit.openFromViewer,
+    closeImageEdit: imageEdit.close,
+    commitImageEdit: imageEdit.commit,
+    videoTrimTarget,
+    openVideoTrimFromViewer: videoTrim.openFromViewer,
+    closeVideoTrim: videoTrim.close,
+    commitVideoTrim: videoTrim.commit,
+    audioFadeTarget,
+    openAudioFadeFromViewer: audioFade.openFromViewer,
+    closeAudioFade: audioFade.close,
+    commitAudioFade: audioFade.commit,
+  };
+
+  return {
+    imageEdit,
+    videoFrameExtract,
+    videoTrim,
+    audioFade,
+    hasActiveEditor,
+    overlayProps,
+    clearMatching,
+  };
 }

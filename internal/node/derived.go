@@ -27,6 +27,7 @@ const (
 	DerivationOpImageAngle        = "image_angle"
 	DerivationOpVideoExtractFrame = "video_extract_frame"
 	DerivationOpVideoTrim         = "video_trim"
+	DerivationOpAudioFade         = "audio_fade"
 )
 
 var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
@@ -113,6 +114,7 @@ type VerifiedDerivedSource struct {
 
 type VerifiedDerivedImageSource = VerifiedDerivedSource
 type VerifiedDerivedVideoSource = VerifiedDerivedSource
+type VerifiedDerivedAudioSource = VerifiedDerivedSource
 
 type PreparedVideoFrame struct {
 	*PreparedNodeMedia
@@ -757,6 +759,14 @@ func (service *Service) VerifyDerivedVideoSource(
 	return service.verifyDerivedSource(ctx, projectID, sourceNodeID, sourceAssetID, "video", "video")
 }
 
+// VerifyDerivedAudioSource 只读校验衍生音频操作所需的源节点与源素材归属及类型，豁免任务锁并兼容历史版本与并发覆盖
+func (service *Service) VerifyDerivedAudioSource(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID string,
+) (VerifiedDerivedAudioSource, error) {
+	return service.verifyDerivedSource(ctx, projectID, sourceNodeID, sourceAssetID, "audio", "audio")
+}
+
 // PrepareVideoFrameMedia 在写锁外校验源视频、同步抽取单帧并准备未提交 PNG 媒体与唯一 VideoExtractFrameParams
 func (service *Service) PrepareVideoFrameMedia(
 	ctx context.Context,
@@ -914,6 +924,8 @@ func resolveDerivedMediaNodeName(operation, baseName string) string {
 	switch operation {
 	case DerivationOpVideoTrim:
 		return locales.NodeVideoTrimName(baseName)
+	case DerivationOpAudioFade:
+		return locales.NodeAudioFadeName(baseName)
 	default:
 		return ""
 	}

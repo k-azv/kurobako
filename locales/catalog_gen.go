@@ -10984,6 +10984,22 @@ func (msgs Messages) TasksLocalOpVideoTrim() string {
 	return Catalog.Format(msgs.locale, "tasksLocalOpVideoTrim", nil)
 }
 
+// TasksLocalOpAudioFade says "Audio Fade"
+// in the language the app shows.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for audio fade processing.
+func TasksLocalOpAudioFade() string { return In(i18n.Locale()).TasksLocalOpAudioFade() }
+
+// TasksLocalOpAudioFade says "Audio Fade"
+// in the language of msgs.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for audio fade processing.
+func (msgs Messages) TasksLocalOpAudioFade() string {
+	return Catalog.Format(msgs.locale, "tasksLocalOpAudioFade", nil)
+}
+
 // TasksLocalOpFallback says "Media processing"
 // in the language the app shows.
 //
@@ -24856,6 +24872,24 @@ func (msgs Messages) NodeVideoTrimName(sourceName string) string {
 	return Catalog.Format(msgs.locale, "nodeVideoTrimName", map[string]any{"sourceName": sourceName})
 }
 
+// NodeAudioFadeName says "{sourceName} · Fade"
+// in the language the app shows.
+//
+// Default automatic node name for an audio node created by applying fade-in
+// or fade-out to a source audio node.
+func NodeAudioFadeName(sourceName string) string {
+	return In(i18n.Locale()).NodeAudioFadeName(sourceName)
+}
+
+// NodeAudioFadeName says "{sourceName} · Fade"
+// in the language of msgs.
+//
+// Default automatic node name for an audio node created by applying fade-in
+// or fade-out to a source audio node.
+func (msgs Messages) NodeAudioFadeName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeAudioFadeName", map[string]any{"sourceName": sourceName})
+}
+
 // ErrInvalidVideoFrameMode says "Unsupported video frame extraction mode"
 // in the language the app shows.
 //
@@ -24998,6 +25032,78 @@ func ErrVideoTrimFullRangeUnchanged() string {
 // video.
 func (msgs Messages) ErrVideoTrimFullRangeUnchanged() string {
 	return Catalog.Format(msgs.locale, "errVideoTrimFullRangeUnchanged", nil)
+}
+
+// ErrAudioFadeInvalidParams says "Invalid fade parameters. Check the fade-in and fade-out durations"
+// in the language the app shows.
+//
+// Error when audio fade parameters are invalid or negative.
+func ErrAudioFadeInvalidParams() string { return In(i18n.Locale()).ErrAudioFadeInvalidParams() }
+
+// ErrAudioFadeInvalidParams says "Invalid fade parameters. Check the fade-in and fade-out durations"
+// in the language of msgs.
+//
+// Error when audio fade parameters are invalid or negative.
+func (msgs Messages) ErrAudioFadeInvalidParams() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeInvalidParams", nil)
+}
+
+// ErrAudioFadeSourceTooShort says "This audio is too short to fade (must be at least 0.1s)"
+// in the language the app shows.
+//
+// Error when source audio duration is below 100ms.
+func ErrAudioFadeSourceTooShort() string { return In(i18n.Locale()).ErrAudioFadeSourceTooShort() }
+
+// ErrAudioFadeSourceTooShort says "This audio is too short to fade (must be at least 0.1s)"
+// in the language of msgs.
+//
+// Error when source audio duration is below 100ms.
+func (msgs Messages) ErrAudioFadeSourceTooShort() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeSourceTooShort", nil)
+}
+
+// ErrAudioFadeTooShort says "Non-zero fade duration must be at least 0.1 seconds"
+// in the language the app shows.
+//
+// Error when an enabled fade-in or fade-out duration is shorter than 100ms.
+func ErrAudioFadeTooShort() string { return In(i18n.Locale()).ErrAudioFadeTooShort() }
+
+// ErrAudioFadeTooShort says "Non-zero fade duration must be at least 0.1 seconds"
+// in the language of msgs.
+//
+// Error when an enabled fade-in or fade-out duration is shorter than 100ms.
+func (msgs Messages) ErrAudioFadeTooShort() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeTooShort", nil)
+}
+
+// ErrAudioFadeOverlap says "Fade-in and fade-out durations cannot exceed the audio duration"
+// in the language the app shows.
+//
+// Error when fade-in and fade-out durations overlap or exceed total
+// duration.
+func ErrAudioFadeOverlap() string { return In(i18n.Locale()).ErrAudioFadeOverlap() }
+
+// ErrAudioFadeOverlap says "Fade-in and fade-out durations cannot exceed the audio duration"
+// in the language of msgs.
+//
+// Error when fade-in and fade-out durations overlap or exceed total
+// duration.
+func (msgs Messages) ErrAudioFadeOverlap() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeOverlap", nil)
+}
+
+// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before processing"
+// in the language the app shows.
+//
+// Error when both fade-in and fade-out durations are zero.
+func ErrAudioFadeUnchanged() string { return In(i18n.Locale()).ErrAudioFadeUnchanged() }
+
+// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before processing"
+// in the language of msgs.
+//
+// Error when both fade-in and fade-out durations are zero.
+func (msgs Messages) ErrAudioFadeUnchanged() string {
+	return Catalog.Format(msgs.locale, "errAudioFadeUnchanged", nil)
 }
 
 // ErrLocalTranscodeFailed says "Local media processing failed"
@@ -26028,6 +26134,24 @@ func ViewerDerivationSourceVideoFallback() string {
 // source info panel.
 func (msgs Messages) ViewerDerivationSourceVideoFallback() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSourceVideoFallback", nil)
+}
+
+// ViewerDerivationSourceAudioFallback says "Source audio"
+// in the language the app shows.
+//
+// Fallback name for an unnamed or removed source audio in the derivation
+// source info panel.
+func ViewerDerivationSourceAudioFallback() string {
+	return In(i18n.Locale()).ViewerDerivationSourceAudioFallback()
+}
+
+// ViewerDerivationSourceAudioFallback says "Source audio"
+// in the language of msgs.
+//
+// Fallback name for an unnamed or removed source audio in the derivation
+// source info panel.
+func (msgs Messages) ViewerDerivationSourceAudioFallback() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSourceAudioFallback", nil)
 }
 
 // ViewerDerivationRoleSource says "Source"
@@ -27804,4 +27928,420 @@ func ViewerDerivationAudioNone() string { return In(i18n.Locale()).ViewerDerivat
 // Value shown when a trimmed video clip has no audio track.
 func (msgs Messages) ViewerDerivationAudioNone() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationAudioNone", nil)
+}
+
+// CanvasMenuAudioFade says "Audio Fade"
+// in the language the app shows.
+//
+// Menu item and viewer action label for opening the audio fade workbench
+// modal.
+func CanvasMenuAudioFade() string { return In(i18n.Locale()).CanvasMenuAudioFade() }
+
+// CanvasMenuAudioFade says "Audio Fade"
+// in the language of msgs.
+//
+// Menu item and viewer action label for opening the audio fade workbench
+// modal.
+func (msgs Messages) CanvasMenuAudioFade() string {
+	return Catalog.Format(msgs.locale, "canvasMenuAudioFade", nil)
+}
+
+// CanvasAudioFadeQueued says "Queued audio fade for \"{name}\""
+// in the language the app shows.
+//
+// Brief canvas notice shown after an audio fade job is queued in the
+// background.
+func CanvasAudioFadeQueued(name string) string { return In(i18n.Locale()).CanvasAudioFadeQueued(name) }
+
+// CanvasAudioFadeQueued says "Queued audio fade for \"{name}\""
+// in the language of msgs.
+//
+// Brief canvas notice shown after an audio fade job is queued in the
+// background.
+func (msgs Messages) CanvasAudioFadeQueued(name string) string {
+	return Catalog.Format(msgs.locale, "canvasAudioFadeQueued", map[string]any{"name": name})
+}
+
+// AudioFadeSubmitFailed says "Failed to queue audio fade"
+// in the language the app shows.
+//
+// Fallback error message when submitting an audio fade job fails.
+func AudioFadeSubmitFailed() string { return In(i18n.Locale()).AudioFadeSubmitFailed() }
+
+// AudioFadeSubmitFailed says "Failed to queue audio fade"
+// in the language of msgs.
+//
+// Fallback error message when submitting an audio fade job fails.
+func (msgs Messages) AudioFadeSubmitFailed() string {
+	return Catalog.Format(msgs.locale, "audioFadeSubmitFailed", nil)
+}
+
+// AudioFadeTitle says "Audio Fade"
+// in the language the app shows.
+//
+// Dialog title for the audio fade workbench modal.
+func AudioFadeTitle() string { return In(i18n.Locale()).AudioFadeTitle() }
+
+// AudioFadeTitle says "Audio Fade"
+// in the language of msgs.
+//
+// Dialog title for the audio fade workbench modal.
+func (msgs Messages) AudioFadeTitle() string {
+	return Catalog.Format(msgs.locale, "audioFadeTitle", nil)
+}
+
+// AudioFadeClose says "Close"
+// in the language the app shows.
+//
+// Accessible label for the close button in the audio fade modal.
+func AudioFadeClose() string { return In(i18n.Locale()).AudioFadeClose() }
+
+// AudioFadeClose says "Close"
+// in the language of msgs.
+//
+// Accessible label for the close button in the audio fade modal.
+func (msgs Messages) AudioFadeClose() string {
+	return Catalog.Format(msgs.locale, "audioFadeClose", nil)
+}
+
+// AudioFadeCancel says "Cancel"
+// in the language the app shows.
+//
+// Cancel button label in the audio fade modal footer.
+func AudioFadeCancel() string { return In(i18n.Locale()).AudioFadeCancel() }
+
+// AudioFadeCancel says "Cancel"
+// in the language of msgs.
+//
+// Cancel button label in the audio fade modal footer.
+func (msgs Messages) AudioFadeCancel() string {
+	return Catalog.Format(msgs.locale, "audioFadeCancel", nil)
+}
+
+// AudioFadeConfirm says "Start Processing"
+// in the language the app shows.
+//
+// Primary submit button label in the audio fade modal footer.
+func AudioFadeConfirm() string { return In(i18n.Locale()).AudioFadeConfirm() }
+
+// AudioFadeConfirm says "Start Processing"
+// in the language of msgs.
+//
+// Primary submit button label in the audio fade modal footer.
+func (msgs Messages) AudioFadeConfirm() string {
+	return Catalog.Format(msgs.locale, "audioFadeConfirm", nil)
+}
+
+// AudioFadePlay says "Play preview"
+// in the language the app shows.
+//
+// Accessible label for the play button in the audio fade preview.
+func AudioFadePlay() string { return In(i18n.Locale()).AudioFadePlay() }
+
+// AudioFadePlay says "Play preview"
+// in the language of msgs.
+//
+// Accessible label for the play button in the audio fade preview.
+func (msgs Messages) AudioFadePlay() string {
+	return Catalog.Format(msgs.locale, "audioFadePlay", nil)
+}
+
+// AudioFadePause says "Pause preview"
+// in the language the app shows.
+//
+// Accessible label for the pause button in the audio fade preview.
+func AudioFadePause() string { return In(i18n.Locale()).AudioFadePause() }
+
+// AudioFadePause says "Pause preview"
+// in the language of msgs.
+//
+// Accessible label for the pause button in the audio fade preview.
+func (msgs Messages) AudioFadePause() string {
+	return Catalog.Format(msgs.locale, "audioFadePause", nil)
+}
+
+// AudioFadeAudioAriaLabel says "Audio fade preview"
+// in the language the app shows.
+//
+// Accessible label for the audio player inside the audio fade modal.
+func AudioFadeAudioAriaLabel() string { return In(i18n.Locale()).AudioFadeAudioAriaLabel() }
+
+// AudioFadeAudioAriaLabel says "Audio fade preview"
+// in the language of msgs.
+//
+// Accessible label for the audio player inside the audio fade modal.
+func (msgs Messages) AudioFadeAudioAriaLabel() string {
+	return Catalog.Format(msgs.locale, "audioFadeAudioAriaLabel", nil)
+}
+
+// AudioFadeAudioLoadFailed says "Failed to load audio preview"
+// in the language the app shows.
+//
+// Error alert shown when the audio element fails to load in the fade modal.
+func AudioFadeAudioLoadFailed() string { return In(i18n.Locale()).AudioFadeAudioLoadFailed() }
+
+// AudioFadeAudioLoadFailed says "Failed to load audio preview"
+// in the language of msgs.
+//
+// Error alert shown when the audio element fails to load in the fade modal.
+func (msgs Messages) AudioFadeAudioLoadFailed() string {
+	return Catalog.Format(msgs.locale, "audioFadeAudioLoadFailed", nil)
+}
+
+// AudioFadeWaveformAriaLabel says "Audio fade envelope waveform"
+// in the language the app shows.
+//
+// Accessible label for the waveform fade envelope editor stage.
+func AudioFadeWaveformAriaLabel() string { return In(i18n.Locale()).AudioFadeWaveformAriaLabel() }
+
+// AudioFadeWaveformAriaLabel says "Audio fade envelope waveform"
+// in the language of msgs.
+//
+// Accessible label for the waveform fade envelope editor stage.
+func (msgs Messages) AudioFadeWaveformAriaLabel() string {
+	return Catalog.Format(msgs.locale, "audioFadeWaveformAriaLabel", nil)
+}
+
+// AudioFadeHandleIn says "Fade in duration"
+// in the language the app shows.
+//
+// Accessible label for the draggable fade-in duration handle slider.
+func AudioFadeHandleIn() string { return In(i18n.Locale()).AudioFadeHandleIn() }
+
+// AudioFadeHandleIn says "Fade in duration"
+// in the language of msgs.
+//
+// Accessible label for the draggable fade-in duration handle slider.
+func (msgs Messages) AudioFadeHandleIn() string {
+	return Catalog.Format(msgs.locale, "audioFadeHandleIn", nil)
+}
+
+// AudioFadeHandleOut says "Fade out duration"
+// in the language the app shows.
+//
+// Accessible label for the draggable fade-out duration handle slider.
+func AudioFadeHandleOut() string { return In(i18n.Locale()).AudioFadeHandleOut() }
+
+// AudioFadeHandleOut says "Fade out duration"
+// in the language of msgs.
+//
+// Accessible label for the draggable fade-out duration handle slider.
+func (msgs Messages) AudioFadeHandleOut() string {
+	return Catalog.Format(msgs.locale, "audioFadeHandleOut", nil)
+}
+
+// AudioFadeFadeInLabel says "Fade In (s)"
+// in the language the app shows.
+//
+// Label for the fade-in duration input field in seconds.
+func AudioFadeFadeInLabel() string { return In(i18n.Locale()).AudioFadeFadeInLabel() }
+
+// AudioFadeFadeInLabel says "Fade In (s)"
+// in the language of msgs.
+//
+// Label for the fade-in duration input field in seconds.
+func (msgs Messages) AudioFadeFadeInLabel() string {
+	return Catalog.Format(msgs.locale, "audioFadeFadeInLabel", nil)
+}
+
+// AudioFadeFadeOutLabel says "Fade Out (s)"
+// in the language the app shows.
+//
+// Label for the fade-out duration input field in seconds.
+func AudioFadeFadeOutLabel() string { return In(i18n.Locale()).AudioFadeFadeOutLabel() }
+
+// AudioFadeFadeOutLabel says "Fade Out (s)"
+// in the language of msgs.
+//
+// Label for the fade-out duration input field in seconds.
+func (msgs Messages) AudioFadeFadeOutLabel() string {
+	return Catalog.Format(msgs.locale, "audioFadeFadeOutLabel", nil)
+}
+
+// AudioFadeReset says "Reset"
+// in the language the app shows.
+//
+// Button label that resets both fade-in and fade-out durations to zero.
+func AudioFadeReset() string { return In(i18n.Locale()).AudioFadeReset() }
+
+// AudioFadeReset says "Reset"
+// in the language of msgs.
+//
+// Button label that resets both fade-in and fade-out durations to zero.
+func (msgs Messages) AudioFadeReset() string {
+	return Catalog.Format(msgs.locale, "audioFadeReset", nil)
+}
+
+// AudioFadeUnchangedHint says "Set fade-in or fade-out duration to enable processing"
+// in the language the app shows.
+//
+// Hint explaining why Start Processing is disabled while both fade
+// durations are zero.
+func AudioFadeUnchangedHint() string { return In(i18n.Locale()).AudioFadeUnchangedHint() }
+
+// AudioFadeUnchangedHint says "Set fade-in or fade-out duration to enable processing"
+// in the language of msgs.
+//
+// Hint explaining why Start Processing is disabled while both fade
+// durations are zero.
+func (msgs Messages) AudioFadeUnchangedHint() string {
+	return Catalog.Format(msgs.locale, "audioFadeUnchangedHint", nil)
+}
+
+// AudioFadeInvalidFormat says "Enter a non-negative number with up to 3 decimal places"
+// in the language the app shows.
+//
+// Inline validation error shown when a user enters an invalid fade duration
+// format.
+func AudioFadeInvalidFormat() string { return In(i18n.Locale()).AudioFadeInvalidFormat() }
+
+// AudioFadeInvalidFormat says "Enter a non-negative number with up to 3 decimal places"
+// in the language of msgs.
+//
+// Inline validation error shown when a user enters an invalid fade duration
+// format.
+func (msgs Messages) AudioFadeInvalidFormat() string {
+	return Catalog.Format(msgs.locale, "audioFadeInvalidFormat", nil)
+}
+
+// AudioFadeSourceTooShort says "This audio is too short to fade (must be at least 0.1s)"
+// in the language the app shows.
+//
+// Notice explaining that audio shorter than 100ms cannot be processed with
+// fade effects.
+func AudioFadeSourceTooShort() string { return In(i18n.Locale()).AudioFadeSourceTooShort() }
+
+// AudioFadeSourceTooShort says "This audio is too short to fade (must be at least 0.1s)"
+// in the language of msgs.
+//
+// Notice explaining that audio shorter than 100ms cannot be processed with
+// fade effects.
+func (msgs Messages) AudioFadeSourceTooShort() string {
+	return Catalog.Format(msgs.locale, "audioFadeSourceTooShort", nil)
+}
+
+// AudioFadeSummary says "In {fadeIn} · Out {fadeOut}"
+// in the language the app shows.
+//
+// Compact summary of active fade-in and fade-out durations in the modal
+// footer.
+func AudioFadeSummary(fadeIn string, fadeOut string) string {
+	return In(i18n.Locale()).AudioFadeSummary(fadeIn, fadeOut)
+}
+
+// AudioFadeSummary says "In {fadeIn} · Out {fadeOut}"
+// in the language of msgs.
+//
+// Compact summary of active fade-in and fade-out durations in the modal
+// footer.
+func (msgs Messages) AudioFadeSummary(fadeIn string, fadeOut string) string {
+	return Catalog.Format(msgs.locale, "audioFadeSummary", map[string]any{"fadeIn": fadeIn, "fadeOut": fadeOut})
+}
+
+// ViewerDerivationOpAudioFade says "Audio Fade"
+// in the language the app shows.
+//
+// Human-readable operation label for audio fade derivations.
+func ViewerDerivationOpAudioFade() string { return In(i18n.Locale()).ViewerDerivationOpAudioFade() }
+
+// ViewerDerivationOpAudioFade says "Audio Fade"
+// in the language of msgs.
+//
+// Human-readable operation label for audio fade derivations.
+func (msgs Messages) ViewerDerivationOpAudioFade() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpAudioFade", nil)
+}
+
+// ViewerDerivationSectionAudioFadeParams says "Fade Parameters"
+// in the language the app shows.
+//
+// Section heading and table caption for audio fade parameters in the media
+// viewer source info panel.
+func ViewerDerivationSectionAudioFadeParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionAudioFadeParams()
+}
+
+// ViewerDerivationSectionAudioFadeParams says "Fade Parameters"
+// in the language of msgs.
+//
+// Section heading and table caption for audio fade parameters in the media
+// viewer source info panel.
+func (msgs Messages) ViewerDerivationSectionAudioFadeParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionAudioFadeParams", nil)
+}
+
+// ViewerDerivationParamFadeIn says "Fade In"
+// in the language the app shows.
+//
+// Row label for the fade-in duration of an audio fade derivation.
+func ViewerDerivationParamFadeIn() string { return In(i18n.Locale()).ViewerDerivationParamFadeIn() }
+
+// ViewerDerivationParamFadeIn says "Fade In"
+// in the language of msgs.
+//
+// Row label for the fade-in duration of an audio fade derivation.
+func (msgs Messages) ViewerDerivationParamFadeIn() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamFadeIn", nil)
+}
+
+// ViewerDerivationParamFadeOut says "Fade Out"
+// in the language the app shows.
+//
+// Row label for the fade-out duration of an audio fade derivation.
+func ViewerDerivationParamFadeOut() string { return In(i18n.Locale()).ViewerDerivationParamFadeOut() }
+
+// ViewerDerivationParamFadeOut says "Fade Out"
+// in the language of msgs.
+//
+// Row label for the fade-out duration of an audio fade derivation.
+func (msgs Messages) ViewerDerivationParamFadeOut() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamFadeOut", nil)
+}
+
+// ViewerDerivationParamAudioDuration says "Audio Duration"
+// in the language the app shows.
+//
+// Row label for the output audio duration of an audio fade derivation.
+func ViewerDerivationParamAudioDuration() string {
+	return In(i18n.Locale()).ViewerDerivationParamAudioDuration()
+}
+
+// ViewerDerivationParamAudioDuration says "Audio Duration"
+// in the language of msgs.
+//
+// Row label for the output audio duration of an audio fade derivation.
+func (msgs Messages) ViewerDerivationParamAudioDuration() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamAudioDuration", nil)
+}
+
+// ViewerDerivationParamOutputFormat says "Output Format"
+// in the language the app shows.
+//
+// Row label for the output container format of an audio fade derivation.
+func ViewerDerivationParamOutputFormat() string {
+	return In(i18n.Locale()).ViewerDerivationParamOutputFormat()
+}
+
+// ViewerDerivationParamOutputFormat says "Output Format"
+// in the language of msgs.
+//
+// Row label for the output container format of an audio fade derivation.
+func (msgs Messages) ViewerDerivationParamOutputFormat() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamOutputFormat", nil)
+}
+
+// ViewerDerivationFadeNone says "None"
+// in the language the app shows.
+//
+// Value shown for an inactive (zero-length) fade-in or fade-out side in
+// source info.
+func ViewerDerivationFadeNone() string { return In(i18n.Locale()).ViewerDerivationFadeNone() }
+
+// ViewerDerivationFadeNone says "None"
+// in the language of msgs.
+//
+// Value shown for an inactive (zero-length) fade-in or fade-out side in
+// source info.
+func (msgs Messages) ViewerDerivationFadeNone() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationFadeNone", nil)
 }

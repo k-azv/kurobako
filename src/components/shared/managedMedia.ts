@@ -36,13 +36,12 @@ export function useMediaConsumers(url: string): boolean {
   return useStore(consumerStore, (state) => (state.counts[url] ?? 0) > 0);
 }
 
-export function useManagedMediaElement(
+export function useManagedMediaSource(
   url: string,
   active: boolean,
   target?: HTMLMediaElement | null,
 ): RefObject<HTMLMediaElement | null> {
   const player = useRef<HTMLMediaElement | null>(null);
-  const volumeState = usePlaybackVolume();
 
   useEffect(() => {
     const element = target === undefined ? player.current : target;
@@ -56,11 +55,22 @@ export function useManagedMediaElement(
     };
   }, [url, active, target]);
 
+  return player;
+}
+
+export function useManagedMediaElement(
+  url: string,
+  active: boolean,
+  target?: HTMLMediaElement | null,
+): RefObject<HTMLMediaElement | null> {
+  const player = useManagedMediaSource(url, active, target);
+  const volumeState = usePlaybackVolume();
+
   useEffect(() => {
     const element = target === undefined ? player.current : target;
     if (!element) return;
     applyPlaybackVolume(element, volumeState);
-  }, [url, active, target, volumeState]);
+  }, [url, active, target, player, volumeState]);
 
   return player;
 }

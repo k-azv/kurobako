@@ -121,6 +121,51 @@ func TestMediaJobsAPIBindingsAndStructuredErrors(t *testing.T) {
 	}
 }
 
+func TestMediaJobsSubmitAudioFadeBindingAndErrors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gate := t.TempDir()
+	startedFile := filepath.Join(gate, "started")
+	releaseFile := filepath.Join(gate, "release")
+	s := openDesktopServices(t, func(opts *app.Options) {
+		opts.MediaJobs.FFmpegPath = writeDesktopFakeFFmpeg(t, startedFile, releaseFile, 0)
+		opts.MediaJobs.TermGrace = 100 * time.Millisecond
+	})
+	api := mediaJobsAPI{services: s}
+
+	proj := must(s.Projects.CreateProject(ctx, "音频淡入淡出绑定"))(t)
+	wavPath := filepath.Join(t.TempDir(), "desktop-fade.wav")
+	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=1.0",
+		"-c:a", "pcm_s16le", wavPath)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v %s", err, out)
+	}
+	aud := must(s.Assets.ImportMediaFile(ctx, proj.ID, wavPath))(t)
+	cn := must(s.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, aud.ID, 24, 48))(t)
+
+	_, err := api.SubmitAudioFade(ctx, app.SubmitAudioFadeRequest{
+		ProjectID: proj.ID, SourceNodeID: cn.Node.ID, SourceAssetID: aud.ID,
+		FadeInMS: 0, FadeOutMS: 0,
+	})
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != mediajob.CodeAudioFadeUnchanged ||
+		!strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("unchanged SubmitAudioFade err = %v", err)
+	}
+
+	job := must(api.SubmitAudioFade(ctx, app.SubmitAudioFadeRequest{
+		ProjectID: proj.ID, SourceNodeID: cn.Node.ID, SourceAssetID: aud.ID,
+		FadeInMS: 200, FadeOutMS: 200,
+	}))(t)
+	if job.Operation != mediajob.OperationAudioFade || job.SourceNodeKind != "audio" {
+		t.Fatalf("SubmitAudioFade summary = %#v", job)
+	}
+	cancelled := must(api.CancelJob(ctx, job.ID))(t)
+	if cancelled.Status != mediajob.StatusCancelled {
+		t.Fatalf("CancelJob = %#v", cancelled)
+	}
+}
+
 func TestQuitGuardCombinesCountsAndCancelLeavesJobsActive(t *testing.T) {
 	t.Parallel()
 	if runDesktopChild(t, "TestQuitGuardCombinesCountsAndCancelLeavesJobsActive") {

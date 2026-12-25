@@ -1,11 +1,11 @@
 # mediajob
 
-管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go) 与 [process.go](process.go)
+管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go) 与 [process.go](process.go)
 
 ## 职责与依赖边界
 
 - 与云端 AI 生成引擎（[generation](../generation/README.md)）完全平行独立，仅依赖 [asset](../asset/README.md) 与 [platform](../platform/README.md)，不写入 SQLite 任务表，不锁定画布源节点，也不导入 `generation`、`node`、`project`、`undo`、`locales` 或桌面 GUI 包
-- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置首个操作 `OperationVideoTrim`（`"video_trim"`）
+- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置 `OperationVideoTrim`（`"video_trim"`）与 `OperationAudioFade`（`"audio_fade"`）
 - 业务参数校验、预期输出时长计算、FFmpeg 命令构造与衍生参数组装唯一归属各自 `OperationSpec`（不在 `internal/node` 重复编写工具参数校验），产物落盘通过装配层注入的 `OutputCommitter` 完成
 
 ## 核心状态与生命周期
@@ -25,14 +25,20 @@
 - 探测首个非封面可播放视频流（跳过 `attached_pic`）与音频流，统一帧精确重编码输出标准 MP4（H.264 `yuv420p` + `faststart`）；自动旋转先于 `-vf` 偶数补边滤镜执行，确保竖拍与奇数尺寸源输出正方向偶数像素 MP4；有音频流时同步编码 AAC，无音频流时传 `-an`
 - 产出 `VideoTrimOutputParams` 写入 `asset_derivations.params_json`（含 `start_ms`、`end_ms`、`clip_duration_ms`、`source_duration_ms`、`source_width`、`source_height`、`output_width`、`output_height`、`has_audio`），归档后缀格式为 `-trim-<mm>m<ss>s<mmm>ms-<mm>m<ss>s<mmm>ms`
 
+## `audio_fade` 操作契约
+
+- 输入固定为单个 `kind = "audio"`、`role = "source"` 引用，`AudioFadeParams` 在纯内存中校验 `source_duration_ms >= 100`（否则 `CodeAudioFadeSourceTooShort`）、非负时长（`CodeAudioFadeInvalidParams`）、禁止双侧同时为 `0`（`CodeAudioFadeUnchanged`）、非零单侧 `>= 100`（`CodeAudioFadeTooShort`）及不重叠约束 `fade_in_ms + fade_out_ms <= source_duration_ms`（`CodeAudioFadeOverlap`）
+- `ffprobe` 跳过 `attached_pic` 封面流选取首个可播放音频流并显式 `-map 0:<audioIndex> -vn`；有效音轨时长优先取选中流时长，缺失回退容器时长与入队 `source_duration_ms`，以此复核最小时长与不重叠约束、计算 `ExpectedDurationUS` 与淡出起点；滤镜固定使用线性 `tri` 曲线（`afade=t=in/out:...:curve=tri`）并保持源容器格式输出：`wav` → `pcm_s16le`、`mp3` → `libmp3lame -q:a 2`、`flac` → `flac`、`ogg` 按源流编码选 `libvorbis -q:a 5` 或 `libopus -b:a 128k`
+- 输出校验要求就绪音频且 `DurationMS > 0`，与有效音轨时长双向容差不超过 `min(250, max(50, effective_duration_ms / 2))` 毫秒；产出 `AudioFadeOutputParams` 写入 `asset_derivations.params_json`（含 `fade_in_ms`、`fade_out_ms`、`curve`、`source_duration_ms`、`output_duration_ms`、`output_format`），归档后缀格式为 `-fade-in<mm>m<ss>s<mmm>ms-out<mm>m<ss>s<mmm>ms`
+
 ## 错误码与验证
 
-稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
+稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
 
 - 单域契约与真实 FFmpeg 验证：`CGO_ENABLED=0 go test ./internal/mediajob`
 - 并发安全验证：`CGO_ENABLED=1 go test -race ./internal/mediajob`
 - 跨平台构建核查：`GOOS=windows CGO_ENABLED=0 go test -c ./internal/mediajob -o /dev/null`
-- 无头装配与桌面退出保护见 [internal/app/media_jobs_test.go](../app/media_jobs_test.go) 与 [desktop_media_jobs_test.go](../../desktop_media_jobs_test.go)
+- 无头装配与桌面退出保护见 [internal/app/media_jobs_test.go](../app/media_jobs_test.go)、[internal/app/audio_fade_test.go](../app/audio_fade_test.go) 与 [desktop_media_jobs_test.go](../../desktop_media_jobs_test.go)
 
 ## 扩展新操作
 

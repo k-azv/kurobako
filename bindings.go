@@ -980,3 +980,10 @@ func (api mediaJobsAPI) SubmitVideoTrim(ctx context.Context, req app.SubmitVideo
 	}
 	return wireValue(api.services.SubmitVideoTrim(ctx, req))
 }
+
+func (api mediaJobsAPI) SubmitAudioFade(ctx context.Context, req app.SubmitAudioFadeRequest) (mediajob.JobSummary, error) {
+	if api.services == nil {
+		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+	}
+	return wireValue(api.services.SubmitAudioFade(ctx, req))
+}

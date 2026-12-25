@@ -24,14 +24,12 @@ import {
 } from "@/api/useEntityWriter";
 import type { NodeKind } from "@/components/nodeKinds";
 import { useMediaExport } from "@/components/shared/mediaExport";
-import type { VideoTrimTarget } from "@/components/shared/videoTrim";
 import {
   type CanvasNodeProjectionMap,
   type CanvasNoticeOptions,
   type CanvasNoticeTarget,
   CanvasOverlaySlotProps,
   CanvasReadState,
-  DerivedImageEditTarget,
   HighlightedReferenceEdge,
   SaveDesignSheetSource,
   SavePromptSource,
@@ -235,8 +233,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [],
   );
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
-  const [imageEditTarget, setImageEditTarget] = useState<DerivedImageEditTarget | null>(null);
-  const [videoTrimTarget, setVideoTrimTarget] = useState<VideoTrimTarget | null>(null);
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedNodeAnchor | null>(null);
   const [configurationAnchorPending, setConfigurationAnchorPending] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -323,22 +319,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     });
     return () => element?.removeEventListener("wheel", normalizeCanvasShiftWheel, true);
   }, []);
-
-  const hasOverlay = Boolean(
-    viewer ||
-    imageEditTarget ||
-    videoTrimTarget ||
-    editing ||
-    libraryOpen ||
-    batchExportRequest !== null ||
-    saveLibrarySource ||
-    saveDesignSheetSource ||
-    savePromptSource,
-  );
-
-  useEffect(() => {
-    if (menu && hasOverlay) setMenu(null);
-  }, [hasOverlay, menu]);
 
   useEffect(() => {
     onCanvasReadStateChange(canvasReadState);
@@ -678,6 +658,40 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setExpandedVersionNodeID,
   });
 
+  const derivedMedia = useCanvasDerivedMediaTools({
+    projectID,
+    hasOpenViewer: Boolean(viewer),
+    flow,
+    flushPendingCanvasLayouts,
+    run,
+    reloadCanvas,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+    connectionVisibility,
+    focusNode,
+    notices,
+    setError,
+    closeEditing: () => setEditing(null),
+    closeViewer: () => setViewer(null),
+    handoffFocusToNodeCard,
+    pauseAndReadVideoPosition: playback.pauseAndReadVideoPosition,
+  });
+  clearDerivedMediaMatchingRef.current = derivedMedia.clearMatching;
+
+  const hasOverlay = Boolean(
+    viewer ||
+    derivedMedia.hasActiveEditor ||
+    editing ||
+    libraryOpen ||
+    batchExportRequest !== null ||
+    saveLibrarySource ||
+    saveDesignSheetSource ||
+    savePromptSource,
+  );
+  useEffect(() => {
+    if (menu && hasOverlay) setMenu(null);
+  }, [hasOverlay, menu]);
+
   const commitRewireReferences = useCallback(
     (fromSourceID: string, toSourceID: string, dragToken: number): Promise<void> =>
       executeRewireCommit({
@@ -808,15 +822,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         textSaver.setLoadedTextBody(id, body),
     }),
     [textRevisions, textSaver],
-  );
-
-  const playbackSuspension = useMemo(
-    () => ({
-      suspended: Boolean(viewer || editing || imageEditTarget || videoTrimTarget),
-      selectedNodeStore,
-      ...playback,
-    }),
-    [editing, imageEditTarget, playback, selectedNodeStore, videoTrimTarget, viewer],
   );
 
   const assetActions = createCanvasAssetActions({
@@ -1066,29 +1071,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     configOverwriteUi,
   );
 
-  const derivedMedia = useCanvasDerivedMediaTools({
-    projectID,
-    hasOpenViewer: Boolean(viewer),
-    imageEditTarget,
-    setImageEditTarget,
-    videoTrimTarget,
-    setVideoTrimTarget,
-    flow,
-    flushPendingCanvasLayouts,
-    run,
-    reloadCanvas,
-    setConfigurationNode,
-    setExpandedVersionNodeID,
-    connectionVisibility,
-    focusNode,
-    notices,
-    setError,
-    closeEditing: () => setEditing(null),
-    closeViewer: () => setViewer(null),
-    handoffFocusToNodeCard,
-    pauseAndReadVideoPosition: playback.pauseAndReadVideoPosition,
-  });
-  clearDerivedMediaMatchingRef.current = derivedMedia.clearMatching;
+  const playbackSuspension = useMemo(
+    () => ({
+      suspended: Boolean(viewer || editing || derivedMedia.hasActiveEditor),
+      selectedNodeStore,
+      ...playback,
+    }),
+    [derivedMedia.hasActiveEditor, editing, playback, selectedNodeStore, viewer],
+  );
 
   const overlaySlot: CanvasOverlaySlotProps = {
     projectID,
@@ -1155,14 +1145,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setSaveDesignSheetSource,
     savePromptSource,
     setSavePromptSource,
-    imageEditTarget,
-    openImageEditFromViewer: derivedMedia.imageEdit.openFromViewer,
-    closeImageEdit: derivedMedia.imageEdit.close,
-    commitImageEdit: derivedMedia.imageEdit.commit,
-    videoTrimTarget,
-    openVideoTrimFromViewer: derivedMedia.videoTrim.openFromViewer,
-    closeVideoTrim: derivedMedia.videoTrim.close,
-    commitVideoTrim: derivedMedia.videoTrim.commit,
+    ...derivedMedia.overlayProps,
     showNotice: notices.showNotice,
   };
 
@@ -1177,6 +1160,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               openSaveDesignSheetSelection={openSaveDesignSheetSelection}
               openImageEdit={derivedMedia.imageEdit.openFromNode}
               openVideoTrim={derivedMedia.videoTrim.openFromNode}
+              openAudioFade={derivedMedia.audioFade.openFromNode}
               extractVideoFrame={derivedMedia.videoFrameExtract.extractFromCanvasNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}

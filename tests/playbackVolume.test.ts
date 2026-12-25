@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyPlaybackVolume,
+  applyPlaybackVolumeWithGain,
   createPlaybackVolumeStore,
   DEFAULT_PLAYBACK_VOLUME_PCT,
   effectivePlaybackVolumePct,
@@ -154,5 +155,25 @@ describe("playbackVolume", () => {
     applyPlaybackVolume(flaky, pv(3, false));
     expect(writes).toBe(2);
     expect(flaky.volume).toBeCloseTo(0.0009, 10);
+
+    let gainVolume = 1;
+    let gainWrites = 0;
+    const flakyGain = { muted: false } as unknown as HTMLMediaElement;
+    Object.defineProperty(flakyGain, "volume", {
+      get: () => gainVolume,
+      set: (next: number) => {
+        if (++gainWrites > 1) gainVolume = next;
+      },
+    });
+    applyPlaybackVolumeWithGain(flakyGain, pv(50, false), 0.5);
+    expect(gainWrites).toBe(2);
+    expect(flakyGain.volume).toBeCloseTo(0.125, 10);
+    applyPlaybackVolumeWithGain(flakyGain, pv(100, true), 0);
+    expect(flakyGain.volume).toBe(0);
+    expect(flakyGain.muted).toBe(true);
+    applyPlaybackVolumeWithGain(flakyGain, pv(50, false), 2.5);
+    expect(flakyGain.volume).toBeCloseTo(0.25, 10);
+    applyPlaybackVolumeWithGain(flakyGain, pv(50, false), -0.4);
+    expect(flakyGain.volume).toBe(0);
   });
 });

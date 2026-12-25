@@ -3610,6 +3610,10 @@
   "@tasksLocalOpVideoTrim": {
     "description": "Localized operation label shown on local media job cards and completion notices for video trimming."
   },
+  "tasksLocalOpAudioFade": "Audio Fade",
+  "@tasksLocalOpAudioFade": {
+    "description": "Localized operation label shown on local media job cards and completion notices for audio fade processing."
+  },
   "tasksLocalOpFallback": "Media processing",
   "@tasksLocalOpFallback": {
     "description": "Fallback localized operation label for an unregistered local media processing operation."
@@ -8246,6 +8250,16 @@
       }
     }
   },
+  "nodeAudioFadeName": "{sourceName} · Fade",
+  "@nodeAudioFadeName": {
+    "description": "Default automatic node name for an audio node created by applying fade-in or fade-out to a source audio node.",
+    "placeholders": {
+      "sourceName": {
+        "type": "String",
+        "example": "Voiceover 1"
+      }
+    }
+  },
   "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
   "@errInvalidVideoFrameMode": {
     "description": "Error when a video frame extraction request uses a mode other than first, current, or last."
@@ -8281,6 +8295,26 @@
   "errVideoTrimFullRangeUnchanged": "Trim range matches the full video. Adjust the start or end time",
   "@errVideoTrimFullRangeUnchanged": {
     "description": "Error when a submitted video trim covers the entire unchanged source video."
+  },
+  "errAudioFadeInvalidParams": "Invalid fade parameters. Check the fade-in and fade-out durations",
+  "@errAudioFadeInvalidParams": {
+    "description": "Error when audio fade parameters are invalid or negative."
+  },
+  "errAudioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
+  "@errAudioFadeSourceTooShort": {
+    "description": "Error when source audio duration is below 100ms."
+  },
+  "errAudioFadeTooShort": "Non-zero fade duration must be at least 0.1 seconds",
+  "@errAudioFadeTooShort": {
+    "description": "Error when an enabled fade-in or fade-out duration is shorter than 100ms."
+  },
+  "errAudioFadeOverlap": "Fade-in and fade-out durations cannot exceed the audio duration",
+  "@errAudioFadeOverlap": {
+    "description": "Error when fade-in and fade-out durations overlap or exceed total duration."
+  },
+  "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before processing",
+  "@errAudioFadeUnchanged": {
+    "description": "Error when both fade-in and fade-out durations are zero."
   },
   "errLocalTranscodeFailed": "Local media processing failed",
   "@errLocalTranscodeFailed": {
@@ -8539,6 +8573,10 @@
   "viewerDerivationSourceVideoFallback": "Source video",
   "@viewerDerivationSourceVideoFallback": {
     "description": "Fallback name for an unnamed or removed source video in the derivation source info panel."
+  },
+  "viewerDerivationSourceAudioFallback": "Source audio",
+  "@viewerDerivationSourceAudioFallback": {
+    "description": "Fallback name for an unnamed or removed source audio in the derivation source info panel."
   },
   "viewerDerivationRoleSource": "Source",
   "@viewerDerivationRoleSource": {
@@ -9157,5 +9195,133 @@
   "viewerDerivationAudioNone": "No audio",
   "@viewerDerivationAudioNone": {
     "description": "Value shown when a trimmed video clip has no audio track."
+  },
+  "canvasMenuAudioFade": "Audio Fade",
+  "@canvasMenuAudioFade": {
+    "description": "Menu item and viewer action label for opening the audio fade workbench modal."
+  },
+  "canvasAudioFadeQueued": "Queued audio fade for \"{name}\"",
+  "@canvasAudioFadeQueued": {
+    "description": "Brief canvas notice shown after an audio fade job is queued in the background.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Voiceover"
+      }
+    }
+  },
+  "audioFadeSubmitFailed": "Failed to queue audio fade",
+  "@audioFadeSubmitFailed": {
+    "description": "Fallback error message when submitting an audio fade job fails."
+  },
+  "audioFadeTitle": "Audio Fade",
+  "@audioFadeTitle": {
+    "description": "Dialog title for the audio fade workbench modal."
+  },
+  "audioFadeClose": "Close",
+  "@audioFadeClose": {
+    "description": "Accessible label for the close button in the audio fade modal."
+  },
+  "audioFadeCancel": "Cancel",
+  "@audioFadeCancel": {
+    "description": "Cancel button label in the audio fade modal footer."
+  },
+  "audioFadeConfirm": "Start Processing",
+  "@audioFadeConfirm": {
+    "description": "Primary submit button label in the audio fade modal footer."
+  },
+  "audioFadePlay": "Play preview",
+  "@audioFadePlay": {
+    "description": "Accessible label for the play button in the audio fade preview."
+  },
+  "audioFadePause": "Pause preview",
+  "@audioFadePause": {
+    "description": "Accessible label for the pause button in the audio fade preview."
+  },
+  "audioFadeAudioAriaLabel": "Audio fade preview",
+  "@audioFadeAudioAriaLabel": {
+    "description": "Accessible label for the audio player inside the audio fade modal."
+  },
+  "audioFadeAudioLoadFailed": "Failed to load audio preview",
+  "@audioFadeAudioLoadFailed": {
+    "description": "Error alert shown when the audio element fails to load in the fade modal."
+  },
+  "audioFadeWaveformAriaLabel": "Audio fade envelope waveform",
+  "@audioFadeWaveformAriaLabel": {
+    "description": "Accessible label for the waveform fade envelope editor stage."
+  },
+  "audioFadeHandleIn": "Fade in duration",
+  "@audioFadeHandleIn": {
+    "description": "Accessible label for the draggable fade-in duration handle slider."
+  },
+  "audioFadeHandleOut": "Fade out duration",
+  "@audioFadeHandleOut": {
+    "description": "Accessible label for the draggable fade-out duration handle slider."
+  },
+  "audioFadeFadeInLabel": "Fade In (s)",
+  "@audioFadeFadeInLabel": {
+    "description": "Label for the fade-in duration input field in seconds."
+  },
+  "audioFadeFadeOutLabel": "Fade Out (s)",
+  "@audioFadeFadeOutLabel": {
+    "description": "Label for the fade-out duration input field in seconds."
+  },
+  "audioFadeReset": "Reset",
+  "@audioFadeReset": {
+    "description": "Button label that resets both fade-in and fade-out durations to zero."
+  },
+  "audioFadeUnchangedHint": "Set fade-in or fade-out duration to enable processing",
+  "@audioFadeUnchangedHint": {
+    "description": "Hint explaining why Start Processing is disabled while both fade durations are zero."
+  },
+  "audioFadeInvalidFormat": "Enter a non-negative number with up to 3 decimal places",
+  "@audioFadeInvalidFormat": {
+    "description": "Inline validation error shown when a user enters an invalid fade duration format."
+  },
+  "audioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
+  "@audioFadeSourceTooShort": {
+    "description": "Notice explaining that audio shorter than 100ms cannot be processed with fade effects."
+  },
+  "audioFadeSummary": "In {fadeIn} · Out {fadeOut}",
+  "@audioFadeSummary": {
+    "description": "Compact summary of active fade-in and fade-out durations in the modal footer.",
+    "placeholders": {
+      "fadeIn": {
+        "type": "String",
+        "example": "00:01.0"
+      },
+      "fadeOut": {
+        "type": "String",
+        "example": "None"
+      }
+    }
+  },
+  "viewerDerivationOpAudioFade": "Audio Fade",
+  "@viewerDerivationOpAudioFade": {
+    "description": "Human-readable operation label for audio fade derivations."
+  },
+  "viewerDerivationSectionAudioFadeParams": "Fade Parameters",
+  "@viewerDerivationSectionAudioFadeParams": {
+    "description": "Section heading and table caption for audio fade parameters in the media viewer source info panel."
+  },
+  "viewerDerivationParamFadeIn": "Fade In",
+  "@viewerDerivationParamFadeIn": {
+    "description": "Row label for the fade-in duration of an audio fade derivation."
+  },
+  "viewerDerivationParamFadeOut": "Fade Out",
+  "@viewerDerivationParamFadeOut": {
+    "description": "Row label for the fade-out duration of an audio fade derivation."
+  },
+  "viewerDerivationParamAudioDuration": "Audio Duration",
+  "@viewerDerivationParamAudioDuration": {
+    "description": "Row label for the output audio duration of an audio fade derivation."
+  },
+  "viewerDerivationParamOutputFormat": "Output Format",
+  "@viewerDerivationParamOutputFormat": {
+    "description": "Row label for the output container format of an audio fade derivation."
+  },
+  "viewerDerivationFadeNone": "None",
+  "@viewerDerivationFadeNone": {
+    "description": "Value shown for an inactive (zero-length) fade-in or fade-out side in source info."
   }
 }

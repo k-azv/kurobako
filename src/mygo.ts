@@ -1289,6 +1289,15 @@ export interface StopTextTaskResult {
 
 export type StoppedTextDecision = "keep" | "restore";
 
+export interface SubmitAudioFadeRequest {
+  project_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  fade_in_ms: number;
+  fade_out_ms: number;
+  source_bounds: SourceBounds;
+}
+
 export type SubmitEvidence = "not_sent" | "rejected" | "accepted" | "ambiguous";
 
 export interface SubmitVideoTrimRequest {
@@ -1789,6 +1798,9 @@ export const MediaJobs = {
   },
   listProjectJobs(projectID: string): Promise<JobSummary[]> {
     return call("MediaJobs.ListProjectJobs", projectID);
+  },
+  submitAudioFade(req: SubmitAudioFadeRequest): Promise<JobSummary> {
+    return call("MediaJobs.SubmitAudioFade", req);
   },
   submitVideoTrim(req: SubmitVideoTrimRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitVideoTrim", req);

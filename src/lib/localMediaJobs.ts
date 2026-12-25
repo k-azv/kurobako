@@ -9,6 +9,9 @@ const LOCAL_MEDIA_OPERATIONS: Readonly<Record<string, LocalMediaOperationMeta>> 
   video_trim: {
     label: () => activeMessages().tasksLocalOpVideoTrim(),
   },
+  audio_fade: {
+    label: () => activeMessages().tasksLocalOpAudioFade(),
+  },
 };
 
 export function localMediaOperationLabel(operation: string): string {

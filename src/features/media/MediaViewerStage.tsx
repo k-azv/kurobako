@@ -1,9 +1,6 @@
 import {
-  useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
-  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
@@ -11,6 +8,10 @@ import {
 import { useWavesurfer } from "@wavesurfer/react";
 import type { MediaPreview } from "@/api/client";
 import { MediaScrubber, seekFromElementPointer } from "@/components/shared/MediaScrubber";
+import {
+  useAudioWaveformOrigin,
+  type AudioWaveformOriginState,
+} from "@/components/shared/useAudioWaveformOrigin";
 import type { UseMediaPlaybackResult } from "@/components/shared/useMediaPlayback";
 import { VolumeControl } from "@/components/shared/VolumeControl";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,6 @@ import {
 } from "@/lib/desktopContextMenu";
 import { useLocale } from "@/lib/i18n";
 import type { MediaKind } from "@/lib/mediaAssets";
-import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 
 export interface ViewerStageMenuState {
   anchor: MenuAnchor;
@@ -48,7 +48,7 @@ export function MediaViewerStage({
 }: MediaViewerStageProps): ReactElement {
   const { messages } = useLocale();
   const stage = useRef<HTMLDivElement>(null);
-  const origin = useAudioWaveformOrigin(kind);
+  const origin = useAudioWaveformOrigin(kind === "audio");
 
   const openStageMenuAtPoint = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (isMediaViewerStageControlTarget(event.target)) {
@@ -342,49 +342,4 @@ function cssColorToken(name: string): string {
 
 function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest('[data-viewer-control="true"]'));
-}
-
-interface AudioWaveformOriginState {
-  readonly ready: boolean;
-  readonly error: string | null;
-  readonly retry: () => void;
-}
-
-function useAudioWaveformOrigin(kind: MediaKind): AudioWaveformOriginState {
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [retryToken, setRetryToken] = useState(0);
-
-  useEffect(() => {
-    if (kind !== "audio") {
-      setReady(false);
-      setError(null);
-      return;
-    }
-    let active = true;
-    setReady(false);
-    setError(null);
-    void ensureMediaOrigin()
-      .then(() => {
-        if (active) {
-          setReady(true);
-          setError(null);
-        }
-      })
-      .catch((cause) => {
-        if (active) {
-          setReady(false);
-          setError(cause instanceof Error && cause.message ? cause.message : "");
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [kind, retryToken]);
-
-  const retry = useCallback(() => {
-    setRetryToken((current) => current + 1);
-  }, []);
-
-  return { ready, error, retry };
 }
