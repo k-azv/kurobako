@@ -30,6 +30,7 @@ const (
 	DerivationOpAudioFade         = "audio_fade"
 	DerivationOpVideoSpeed        = "video_speed"
 	DerivationOpVideoMuxAudio     = "video_mux_audio"
+	DerivationOpVideoOverlayText  = "video_overlay_text"
 )
 
 var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
@@ -943,6 +944,8 @@ func resolveDerivedMediaNodeName(operation, baseName, paramsJSON string) string 
 		}
 	case DerivationOpVideoMuxAudio:
 		return locales.NodeVideoMuxAudioName(baseName)
+	case DerivationOpVideoOverlayText:
+		return locales.NodeVideoOverlayTextName(baseName)
 	default:
 		return ""
 	}

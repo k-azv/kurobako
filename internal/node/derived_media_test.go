@@ -546,6 +546,100 @@ func TestVerifyDerivedAudioSourceAndAudioFadeNaming(t *testing.T) {
 }
 
 // serial: 依赖全局界面语言存储
+func TestPrepareDerivedMediaNodeVideoOverlayTextNamingAndLockedHistory(t *testing.T) {
+	previousLocale := testLocale.Load()
+	testLocale.Store("zh-Hans")
+	t.Cleanup(func() { testLocale.Store(previousLocale) })
+
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-overlay")
+	currentAsset := importTestVideoMP4(t, f.assets, "proj-overlay", "current.mp4")
+	historicalAsset := importTestVideoMP4(t, f.assets, "proj-overlay", "history.mp4")
+
+	srcNode := node.NewNode("proj-overlay", "video")
+	srcNode.Name = `镜头:02/字幕`
+	srcNode.CurrentAssetID = currentAsset.ID
+	srcNode.TypeLocked = true
+	srcStmts, err := f.nodes.CreateNodeStatements(srcNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, srcStmts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL: `INSERT INTO generation_tasks(
+			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at
+		) VALUES('overlay-source-lock','proj-overlay',?,'video','running','provider','MiniMax-H3','text-to-video',1,1)`,
+		Args: []any{srcNode.ID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	paramsJSON := `{"item_count":2,"font_families":["Noto Sans CJK SC"],"preview_text":"片头标题","source_duration_ms":2000,"output_duration_ms":2000,"source_width":64,"source_height":48,"output_width":64,"output_height":48,"has_audio":true}`
+	makeReq := func(sourceNodeID, sourceNodeName string, input asset.Asset) node.DerivedMediaNodeRequest {
+		return node.DerivedMediaNodeRequest{
+			ProjectID:      "proj-overlay",
+			SourceNodeID:   sourceNodeID,
+			SourceNodeName: sourceNodeName,
+			OutputKind:     "video",
+			Operation:      node.DerivationOpVideoOverlayText,
+			ParamsJSON:     paramsJSON,
+			Inputs: []asset.AssetDerivationInput{{
+				SlotIndex:    0,
+				Role:         "source",
+				Kind:         "video",
+				Name:         input.Name,
+				InputAssetID: input.ID,
+				InputBlobID:  input.BlobID,
+			}},
+			ArchiveSuffix: "-text",
+			Prepared:      prepareTestVideoMedia(t, f, "proj-overlay"),
+		}
+	}
+
+	first := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name, historicalAsset))
+	if !first.SourceConnected || first.SourceNodeID != srcNode.ID {
+		t.Fatalf("first connection = (%v, %q), want (true, %q)", first.SourceConnected, first.SourceNodeID, srcNode.ID)
+	}
+	if first.Node.Type != "video" || first.Node.Name != "镜头:02/字幕 · 字幕" ||
+		!first.Node.NameIsAuto || !first.Node.TypeLocked ||
+		first.Node.Media == nil || first.Node.Media.Name != "镜头-02-字幕-text.mp4" ||
+		!first.Node.Media.HasDerivation || first.Node.Media.HasMetadata {
+		t.Fatalf("first overlay node = %#v media=%#v", first.Node, first.Node.Media)
+	}
+	deriv, err := f.assets.GetAssetDerivation(f.ctx, first.Node.CurrentAssetID)
+	if err != nil || deriv == nil || deriv.Operation != node.DerivationOpVideoOverlayText ||
+		deriv.ParamsJSON != paramsJSON || len(deriv.Inputs) != 1 ||
+		deriv.Inputs[0].InputAssetID != historicalAsset.ID || deriv.Inputs[0].Role != "source" ||
+		deriv.Inputs[0].Kind != "video" {
+		t.Fatalf("derivation = %#v err=%v", deriv, err)
+	}
+
+	second := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name, currentAsset))
+	if second.Node.Name != "镜头:02/字幕 · 字幕 2" || !second.Node.NameIsAuto {
+		t.Fatalf("second overlay name = %q, want %q", second.Node.Name, "镜头:02/字幕 · 字幕 2")
+	}
+
+	testLocale.Store("en")
+	enFirst := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name, currentAsset))
+	if enFirst.Node.Name != "镜头:02/字幕 · Text" {
+		t.Fatalf("en overlay name = %q, want %q", enFirst.Node.Name, "镜头:02/字幕 · Text")
+	}
+	reloaded, err := f.nodes.GetNode(f.ctx, first.Node.ID)
+	if err != nil || reloaded.Name != "镜头:02/字幕 · 字幕" {
+		t.Fatalf("frozen zh-Hans name mutated: %#v err=%v", reloaded, err)
+	}
+
+	blankOut := commitPreparedDerivedMedia(t, f, makeReq("deleted-overlay-src", "", currentAsset))
+	if blankOut.SourceConnected || blankOut.Node.Name != "Video · Text" ||
+		len(blankOut.Node.NodeReferences) != 0 ||
+		blankOut.Node.Media == nil || blankOut.Node.Media.Name != "Video-text.mp4" {
+		t.Fatalf("blank deleted source overlay = %#v media=%#v", blankOut, blankOut.Node.Media)
+	}
+}
+
+// serial: 依赖全局界面语言存储
 func TestPrepareDerivedMediaNodeVideoSpeedModeNaming(t *testing.T) {
 	previousLocale := testLocale.Load()
 	testLocale.Store("zh-Hans")

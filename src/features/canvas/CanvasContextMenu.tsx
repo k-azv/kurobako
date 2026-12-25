@@ -691,6 +691,7 @@ export interface CanvasContextMenuProps {
   onSpeedVideo?: (nodeID: string) => void;
   onFadeAudio?: (nodeID: string) => void;
   onMuxAudio?: (nodeID: string) => void;
+  onOverlayText?: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -727,6 +728,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     onSpeedVideo,
     onFadeAudio,
     onMuxAudio,
+    onOverlayText,
     onCrop,
     onAnnotate,
     onInpaint,
@@ -884,6 +886,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     onSpeedVideo,
     onFadeAudio,
     onMuxAudio,
+    onOverlayText,
     onCrop,
     onAnnotate,
     onInpaint,

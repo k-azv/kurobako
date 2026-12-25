@@ -4246,6 +4246,12 @@ export interface Messages {
    */
   tasksLocalOpVideoMuxAudio(): string;
   /**
+   * Localized operation label shown on local media job cards and completion notices for overlaying titles and subtitles onto a video.
+   *
+   * `Titles & Subtitles`
+   */
+  tasksLocalOpVideoOverlayText(): string;
+  /**
    * Fallback localized operation label for an unregistered local media processing operation.
    *
    * `Media processing`
@@ -9652,6 +9658,12 @@ export interface Messages {
    */
   nodeVideoMuxAudioName(sourceName: string): string;
   /**
+   * Default automatic node name for a video node created by overlaying titles and subtitles onto a source video node.
+   *
+   * `{sourceName} · Text`
+   */
+  nodeVideoOverlayTextName(sourceName: string): string;
+  /**
    * Default automatic node name for a video node created by adjusting the playback speed of a source video node.
    *
    * `{sourceName} · Speed`
@@ -9783,6 +9795,36 @@ export interface Messages {
    * `Keep at least one audio track above 0% volume`
    */
   errVideoMuxSilentOutput(): string;
+  /**
+   * Error when video overlay text request parameters or item styles are invalid.
+   *
+   * `Invalid title or subtitle settings. Check the text items and options`
+   */
+  errVideoOverlayTextInvalidParams(): string;
+  /**
+   * Error when a video overlay text item has empty or whitespace-only text.
+   *
+   * `Text content cannot be empty`
+   */
+  errVideoOverlayTextEmptyText(): string;
+  /**
+   * Error when a video overlay text item has an out-of-bounds or too-short display time range.
+   *
+   * `Invalid display time range. Check the start and end times`
+   */
+  errVideoOverlayTextInvalidRange(): string;
+  /**
+   * Error when a requested font family for video overlay text cannot be matched on the current system.
+   *
+   * `Selected font is not available on this system`
+   */
+  errVideoOverlayTextFontUnavailable(): string;
+  /**
+   * Error when the available FFmpeg build lacks a subtitles filter supporting wrap_unicode.
+   *
+   * `FFmpeg is missing subtitle rendering support with Unicode line breaking`
+   */
+  errVideoOverlayTextFilterUnavailable(): string;
   /**
    * Error when a local FFmpeg media processing job fails.
    *
@@ -10936,6 +10978,36 @@ export interface Messages {
    */
   viewerDerivationSourceAudioFallback(): string;
   /**
+   * Human-readable operation label for videos created by overlaying titles and subtitles.
+   *
+   * `Titles & Subtitles`
+   */
+  viewerDerivationOpVideoOverlayText(): string;
+  /**
+   * Section heading and table caption for video overlay text parameters in the media viewer source info panel.
+   *
+   * `Overlay Parameters`
+   */
+  viewerDerivationSectionVideoOverlayTextParams(): string;
+  /**
+   * Row label for the number of title and subtitle entries burned into the video.
+   *
+   * `Item Count`
+   */
+  viewerDerivationParamTextItemCount(): string;
+  /**
+   * Row label for the resolved font families used when burning titles and subtitles.
+   *
+   * `Fonts Used`
+   */
+  viewerDerivationParamFontsUsed(): string;
+  /**
+   * Row label for the single-line summary of the first title or subtitle entry burned into the video.
+   *
+   * `First Text`
+   */
+  viewerDerivationParamPreviewText(): string;
+  /**
    * Context menu item label for muxing a new audio track into a video node.
    *
    * `Mux Audio`
@@ -11613,6 +11685,438 @@ export interface Messages {
    * `Audio asset`
    */
   viewerDerivationAudioAssetFallback(): string;
+  /**
+   * Context menu and viewer entry label for adding timed titles and subtitles to a video node.
+   *
+   * `Titles & Subtitles`
+   */
+  canvasMenuOverlayText(): string;
+  /**
+   * Notice shown after a video overlay text job is queued in the background.
+   *
+   * `Queued titles & subtitles for "{name}"`
+   */
+  canvasVideoOverlayTextQueued(name: string): string;
+  /**
+   * Fallback error message when submitting a video overlay text job fails.
+   *
+   * `Failed to queue titles & subtitles`
+   */
+  videoOverlayTextSubmitFailed(): string;
+  /**
+   * Title of the video overlay text workbench modal.
+   *
+   * `Titles & Subtitles`
+   */
+  videoOverlayTextTitle(): string;
+  /**
+   * Accessible label for closing the video overlay text modal.
+   *
+   * `Close`
+   */
+  videoOverlayTextClose(): string;
+  /**
+   * Label for the cancel button in the video overlay text modal.
+   *
+   * `Cancel`
+   */
+  videoOverlayTextCancel(): string;
+  /**
+   * Primary submit button label in the video overlay text modal.
+   *
+   * `Start Processing`
+   */
+  videoOverlayTextConfirm(): string;
+  /**
+   * Accessible label for playing preview inside the video overlay text modal.
+   *
+   * `Play preview`
+   */
+  videoOverlayTextPlay(): string;
+  /**
+   * Accessible label for pausing preview inside the video overlay text modal.
+   *
+   * `Pause preview`
+   */
+  videoOverlayTextPause(): string;
+  /**
+   * Accessible label for the video element inside the video overlay text modal.
+   *
+   * `Title and subtitle video preview`
+   */
+  videoOverlayTextVideoAriaLabel(): string;
+  /**
+   * Error shown when the source video cannot load in the overlay text modal.
+   *
+   * `Failed to load video preview`
+   */
+  videoOverlayTextVideoLoadFailed(): string;
+  /**
+   * Accessible label for the scrub timeline inside the video overlay text modal.
+   *
+   * `Overlay preview timeline`
+   */
+  videoOverlayTextTimelineAriaLabel(): string;
+  /**
+   * Accessible label for the timeline playhead slider.
+   *
+   * `Playhead`
+   */
+  videoOverlayTextPlayhead(): string;
+  /**
+   * Heading for the timed text item list in the overlay text modal.
+   *
+   * `Text Items ({count}/{max})`
+   */
+  videoOverlayTextItemsHeading(count: number, max: number): string;
+  /**
+   * Button label for adding a preset title overlay item.
+   *
+   * `Title`
+   */
+  videoOverlayTextAddTitle(): string;
+  /**
+   * Button label for adding a preset subtitle overlay item.
+   *
+   * `Subtitle`
+   */
+  videoOverlayTextAddSubtitle(): string;
+  /**
+   * Placeholder label shown in the list for an item with empty text.
+   *
+   * `Blank item`
+   */
+  videoOverlayTextItemFallback(): string;
+  /**
+   * Accessible label prefix identifying an overlay text item.
+   *
+   * `Item {index}`
+   */
+  videoOverlayTextItemNumber(index: number): string;
+  /**
+   * Accessible label for deleting an overlay text item.
+   *
+   * `Delete item {index}`
+   */
+  videoOverlayTextDeleteItem(index: number): string;
+  /**
+   * Label for the multiline text textarea of the selected overlay item.
+   *
+   * `Text`
+   */
+  videoOverlayTextBodyLabel(): string;
+  /**
+   * Placeholder for the multiline text textarea in the overlay text modal.
+   *
+   * `Enter title or subtitle text (Enter for new line)`
+   */
+  videoOverlayTextBodyPlaceholder(): string;
+  /**
+   * Label for the start timecode field of the selected overlay item.
+   *
+   * `Start`
+   */
+  videoOverlayTextStartLabel(): string;
+  /**
+   * Label for the end timecode field of the selected overlay item.
+   *
+   * `End`
+   */
+  videoOverlayTextEndLabel(): string;
+  /**
+   * Button label to capture the current playhead as item start time.
+   *
+   * `Set In`
+   */
+  videoOverlayTextSetIn(): string;
+  /**
+   * Button label to capture the current playhead as item end time.
+   *
+   * `Set Out`
+   */
+  videoOverlayTextSetOut(): string;
+  /**
+   * Label for the searchable system font picker.
+   *
+   * `Font`
+   */
+  videoOverlayTextFontLabel(): string;
+  /**
+   * Status label shown while loading available system fonts.
+   *
+   * `Loading fonts...`
+   */
+  videoOverlayTextFontLoading(): string;
+  /**
+   * Fallback label when no explicit font family is selected.
+   *
+   * `System default`
+   */
+  videoOverlayTextFontPlaceholder(): string;
+  /**
+   * Search input placeholder in the font combobox.
+   *
+   * `Search fonts...`
+   */
+  videoOverlayTextFontSearchPlaceholder(): string;
+  /**
+   * Empty state label when font search yields no results.
+   *
+   * `No matching fonts`
+   */
+  videoOverlayTextFontEmpty(): string;
+  /**
+   * Group label for CJK-capable system fonts.
+   *
+   * `Recommended CJK`
+   */
+  videoOverlayTextFontGroupCJK(): string;
+  /**
+   * Group label for non-CJK system fonts.
+   *
+   * `Other system fonts`
+   */
+  videoOverlayTextFontGroupOther(): string;
+  /**
+   * Non-blocking warning shown when font discovery fails.
+   *
+   * `Could not load system font list`
+   */
+  videoOverlayTextFontLoadFailed(): string;
+  /**
+   * Button label to retry loading system fonts.
+   *
+   * `Retry`
+   */
+  videoOverlayTextFontRetry(): string;
+  /**
+   * Non-blocking warning when a non-CJK font is selected while the text contains Chinese characters.
+   *
+   * `Selected font may lack Chinese glyphs`
+   */
+  videoOverlayTextFontCJKWarning(): string;
+  /**
+   * Action button to switch to the system recommended CJK font.
+   *
+   * `Use recommended`
+   */
+  videoOverlayTextUseRecommendedFont(): string;
+  /**
+   * Label for the 3x3 safe-zone anchor matrix.
+   *
+   * `Position`
+   */
+  videoOverlayTextPositionLabel(): string;
+  /**
+   * Accessible label for top-left overlay anchor.
+   *
+   * `Top left`
+   */
+  videoOverlayTextPosTopLeft(): string;
+  /**
+   * Accessible label for top-center overlay anchor.
+   *
+   * `Top center`
+   */
+  videoOverlayTextPosTopCenter(): string;
+  /**
+   * Accessible label for top-right overlay anchor.
+   *
+   * `Top right`
+   */
+  videoOverlayTextPosTopRight(): string;
+  /**
+   * Accessible label for middle-left overlay anchor.
+   *
+   * `Middle left`
+   */
+  videoOverlayTextPosMiddleLeft(): string;
+  /**
+   * Accessible label for middle-center overlay anchor.
+   *
+   * `Center`
+   */
+  videoOverlayTextPosMiddleCenter(): string;
+  /**
+   * Accessible label for middle-right overlay anchor.
+   *
+   * `Middle right`
+   */
+  videoOverlayTextPosMiddleRight(): string;
+  /**
+   * Accessible label for bottom-left overlay anchor.
+   *
+   * `Bottom left`
+   */
+  videoOverlayTextPosBottomLeft(): string;
+  /**
+   * Accessible label for bottom-center overlay anchor.
+   *
+   * `Bottom center`
+   */
+  videoOverlayTextPosBottomCenter(): string;
+  /**
+   * Accessible label for bottom-right overlay anchor.
+   *
+   * `Bottom right`
+   */
+  videoOverlayTextPosBottomRight(): string;
+  /**
+   * Label for the relative font size slider (2%-15% of video height).
+   *
+   * `Size`
+   */
+  videoOverlayTextSizeLabel(): string;
+  /**
+   * Label for the font weight segmented control.
+   *
+   * `Weight`
+   */
+  videoOverlayTextWeightLabel(): string;
+  /**
+   * Font weight option for regular text.
+   *
+   * `Regular`
+   */
+  videoOverlayTextWeightNormal(): string;
+  /**
+   * Font weight option for bold text.
+   *
+   * `Bold`
+   */
+  videoOverlayTextWeightBold(): string;
+  /**
+   * Label for the 6-color high-contrast swatch row.
+   *
+   * `Color`
+   */
+  videoOverlayTextColorLabel(): string;
+  /**
+   * Accessible label for the white text color swatch.
+   *
+   * `White`
+   */
+  videoOverlayTextColorWhite(): string;
+  /**
+   * Accessible label for the amber text color swatch.
+   *
+   * `Amber`
+   */
+  videoOverlayTextColorAmber(): string;
+  /**
+   * Accessible label for the black text color swatch.
+   *
+   * `Black`
+   */
+  videoOverlayTextColorBlack(): string;
+  /**
+   * Accessible label for the red text color swatch.
+   *
+   * `Red`
+   */
+  videoOverlayTextColorRed(): string;
+  /**
+   * Accessible label for the green text color swatch.
+   *
+   * `Green`
+   */
+  videoOverlayTextColorGreen(): string;
+  /**
+   * Accessible label for the blue text color swatch.
+   *
+   * `Blue`
+   */
+  videoOverlayTextColorBlue(): string;
+  /**
+   * Label for the 3-state adaptive backdrop control.
+   *
+   * `Backdrop`
+   */
+  videoOverlayTextBackdropLabel(): string;
+  /**
+   * Backdrop option with stroke outline and shadow.
+   *
+   * `Outline`
+   */
+  videoOverlayTextBackdropOutline(): string;
+  /**
+   * Backdrop option with a translucent contrasting box.
+   *
+   * `Box`
+   */
+  videoOverlayTextBackdropBox(): string;
+  /**
+   * Backdrop option with no outline, shadow, or box.
+   *
+   * `None`
+   */
+  videoOverlayTextBackdropNone(): string;
+  /**
+   * Label for the overlay opacity slider (20%-100%).
+   *
+   * `Opacity`
+   */
+  videoOverlayTextOpacityLabel(): string;
+  /**
+   * Light inline footer hint shown when submit is disabled because an item has blank text.
+   *
+   * `Enter text for each item to start processing`
+   */
+  videoOverlayTextEmptyHint(): string;
+  /**
+   * Alert shown when the source video duration is shorter than 100ms.
+   *
+   * `This video is too short (must be at least 0.1s)`
+   */
+  videoOverlayTextSourceTooShort(): string;
+  /**
+   * Validation error when an overlay item has blank text.
+   *
+   * `Item {index}: text cannot be empty`
+   */
+  videoOverlayTextItemErrorEmpty(index: number): string;
+  /**
+   * Validation error when an overlay item exceeds max character count.
+   *
+   * `Item {index}: text exceeds {max} characters`
+   */
+  videoOverlayTextItemErrorTooLong(index: number, max: number): string;
+  /**
+   * Validation error when start or end timecode cannot be parsed.
+   *
+   * `Item {index}: invalid time format (use mm:ss.ms)`
+   */
+  videoOverlayTextItemErrorTimeFormat(index: number): string;
+  /**
+   * Validation error when item time range is out of bounds or inverted.
+   *
+   * `Item {index}: time range must stay within the video and end after start`
+   */
+  videoOverlayTextItemErrorRange(index: number): string;
+  /**
+   * Validation error when item duration is shorter than 100ms.
+   *
+   * `Item {index}: duration must be at least 0.1s`
+   */
+  videoOverlayTextItemErrorTooShort(index: number): string;
+  /**
+   * Validation error when font family exceeds max length or has control chars.
+   *
+   * `Item {index}: font family contains invalid characters`
+   */
+  videoOverlayTextItemErrorInvalidFont(index: number): string;
+  /**
+   * Validation error when style parameters are out of valid bounds.
+   *
+   * `Item {index}: style parameters are out of range`
+   */
+  videoOverlayTextItemErrorInvalidStyle(index: number): string;
+  /**
+   * Validation error when text item count exceeds maximum.
+   *
+   * `You can add up to {max} text items`
+   */
+  videoOverlayTextTooManyItems(max: number): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -12330,6 +12834,7 @@ const catalog = createCatalog<Messages>({
     "tasksLocalOpVideoTrim": [],
     "tasksLocalOpVideoSpeed": [],
     "tasksLocalOpVideoMuxAudio": [],
+    "tasksLocalOpVideoOverlayText": [],
     "tasksLocalOpFallback": [],
     "tasksLocalStatusProcessing": [],
     "tasksLocalStatusProcessingProgress": ["percent"],
@@ -13231,6 +13736,7 @@ const catalog = createCatalog<Messages>({
     "nodeFrameName": ["name"],
     "nodeVideoTrimName": ["sourceName"],
     "nodeVideoMuxAudioName": ["sourceName"],
+    "nodeVideoOverlayTextName": ["sourceName"],
     "nodeVideoSpeedName": ["sourceName"],
     "nodeVideoReverseName": ["sourceName"],
     "nodeVideoPingPongName": ["sourceName"],
@@ -13253,6 +13759,11 @@ const catalog = createCatalog<Messages>({
     "errVideoMuxOutputTooShort": [],
     "errVideoMuxSourceNoAudio": [],
     "errVideoMuxSilentOutput": [],
+    "errVideoOverlayTextInvalidParams": [],
+    "errVideoOverlayTextEmptyText": [],
+    "errVideoOverlayTextInvalidRange": [],
+    "errVideoOverlayTextFontUnavailable": [],
+    "errVideoOverlayTextFilterUnavailable": [],
     "errLocalTranscodeFailed": [],
     "errLocalTranscodeInterrupted": [],
     "errLocalJobNotFound": [],
@@ -13445,6 +13956,11 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationParamOutputDuration": [],
     "viewerDerivationRoleMuxAudio": [],
     "viewerDerivationSourceAudioFallback": [],
+    "viewerDerivationOpVideoOverlayText": [],
+    "viewerDerivationSectionVideoOverlayTextParams": [],
+    "viewerDerivationParamTextItemCount": [],
+    "viewerDerivationParamFontsUsed": [],
+    "viewerDerivationParamPreviewText": [],
     "canvasMenuMuxAudio": [],
     "canvasVideoMuxQueued": ["name"],
     "videoMuxSubmitFailed": [],
@@ -13558,6 +14074,78 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationAudioSynced": [],
     "viewerDerivationAudioMuted": [],
     "viewerDerivationAudioAssetFallback": [],
+    "canvasMenuOverlayText": [],
+    "canvasVideoOverlayTextQueued": ["name"],
+    "videoOverlayTextSubmitFailed": [],
+    "videoOverlayTextTitle": [],
+    "videoOverlayTextClose": [],
+    "videoOverlayTextCancel": [],
+    "videoOverlayTextConfirm": [],
+    "videoOverlayTextPlay": [],
+    "videoOverlayTextPause": [],
+    "videoOverlayTextVideoAriaLabel": [],
+    "videoOverlayTextVideoLoadFailed": [],
+    "videoOverlayTextTimelineAriaLabel": [],
+    "videoOverlayTextPlayhead": [],
+    "videoOverlayTextItemsHeading": ["count", "max"],
+    "videoOverlayTextAddTitle": [],
+    "videoOverlayTextAddSubtitle": [],
+    "videoOverlayTextItemFallback": [],
+    "videoOverlayTextItemNumber": ["index"],
+    "videoOverlayTextDeleteItem": ["index"],
+    "videoOverlayTextBodyLabel": [],
+    "videoOverlayTextBodyPlaceholder": [],
+    "videoOverlayTextStartLabel": [],
+    "videoOverlayTextEndLabel": [],
+    "videoOverlayTextSetIn": [],
+    "videoOverlayTextSetOut": [],
+    "videoOverlayTextFontLabel": [],
+    "videoOverlayTextFontLoading": [],
+    "videoOverlayTextFontPlaceholder": [],
+    "videoOverlayTextFontSearchPlaceholder": [],
+    "videoOverlayTextFontEmpty": [],
+    "videoOverlayTextFontGroupCJK": [],
+    "videoOverlayTextFontGroupOther": [],
+    "videoOverlayTextFontLoadFailed": [],
+    "videoOverlayTextFontRetry": [],
+    "videoOverlayTextFontCJKWarning": [],
+    "videoOverlayTextUseRecommendedFont": [],
+    "videoOverlayTextPositionLabel": [],
+    "videoOverlayTextPosTopLeft": [],
+    "videoOverlayTextPosTopCenter": [],
+    "videoOverlayTextPosTopRight": [],
+    "videoOverlayTextPosMiddleLeft": [],
+    "videoOverlayTextPosMiddleCenter": [],
+    "videoOverlayTextPosMiddleRight": [],
+    "videoOverlayTextPosBottomLeft": [],
+    "videoOverlayTextPosBottomCenter": [],
+    "videoOverlayTextPosBottomRight": [],
+    "videoOverlayTextSizeLabel": [],
+    "videoOverlayTextWeightLabel": [],
+    "videoOverlayTextWeightNormal": [],
+    "videoOverlayTextWeightBold": [],
+    "videoOverlayTextColorLabel": [],
+    "videoOverlayTextColorWhite": [],
+    "videoOverlayTextColorAmber": [],
+    "videoOverlayTextColorBlack": [],
+    "videoOverlayTextColorRed": [],
+    "videoOverlayTextColorGreen": [],
+    "videoOverlayTextColorBlue": [],
+    "videoOverlayTextBackdropLabel": [],
+    "videoOverlayTextBackdropOutline": [],
+    "videoOverlayTextBackdropBox": [],
+    "videoOverlayTextBackdropNone": [],
+    "videoOverlayTextOpacityLabel": [],
+    "videoOverlayTextEmptyHint": [],
+    "videoOverlayTextSourceTooShort": [],
+    "videoOverlayTextItemErrorEmpty": ["index"],
+    "videoOverlayTextItemErrorTooLong": ["index", "max"],
+    "videoOverlayTextItemErrorTimeFormat": ["index"],
+    "videoOverlayTextItemErrorRange": ["index"],
+    "videoOverlayTextItemErrorTooShort": ["index"],
+    "videoOverlayTextItemErrorInvalidFont": ["index"],
+    "videoOverlayTextItemErrorInvalidStyle": ["index"],
+    "videoOverlayTextTooManyItems": ["max"],
   },
   messages: {
     "en": {
@@ -14268,6 +14856,7 @@ const catalog = createCatalog<Messages>({
       "tasksLocalOpVideoTrim": "Trim Video",
       "tasksLocalOpVideoSpeed": "Speed & Reverse",
       "tasksLocalOpVideoMuxAudio": "Mux Audio",
+      "tasksLocalOpVideoOverlayText": "Titles & Subtitles",
       "tasksLocalOpFallback": "Media processing",
       "tasksLocalStatusProcessing": "Processing",
       "tasksLocalStatusProcessingProgress": "Processing · {percent}%",
@@ -15169,6 +15758,7 @@ const catalog = createCatalog<Messages>({
       "nodeFrameName": "{name} Frame",
       "nodeVideoTrimName": "{sourceName} · Clip",
       "nodeVideoMuxAudioName": "{sourceName} · Audio Mix",
+      "nodeVideoOverlayTextName": "{sourceName} · Text",
       "nodeVideoSpeedName": "{sourceName} · Speed",
       "nodeVideoReverseName": "{sourceName} · Reverse",
       "nodeVideoPingPongName": "{sourceName} · Ping-Pong",
@@ -15191,6 +15781,11 @@ const catalog = createCatalog<Messages>({
       "errVideoMuxOutputTooShort": "Output duration must be at least 0.1 seconds",
       "errVideoMuxSourceNoAudio": "Source video has no audio track to mix with",
       "errVideoMuxSilentOutput": "Keep at least one audio track above 0% volume",
+      "errVideoOverlayTextInvalidParams": "Invalid title or subtitle settings. Check the text items and options",
+      "errVideoOverlayTextEmptyText": "Text content cannot be empty",
+      "errVideoOverlayTextInvalidRange": "Invalid display time range. Check the start and end times",
+      "errVideoOverlayTextFontUnavailable": "Selected font is not available on this system",
+      "errVideoOverlayTextFilterUnavailable": "FFmpeg is missing subtitle rendering support with Unicode line breaking",
       "errLocalTranscodeFailed": "Local media processing failed",
       "errLocalTranscodeInterrupted": "Local media processing was interrupted",
       "errLocalJobNotFound": "Local media job not found",
@@ -15383,6 +15978,11 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamOutputDuration": "Output Duration",
       "viewerDerivationRoleMuxAudio": "Audio Track",
       "viewerDerivationSourceAudioFallback": "Source audio",
+      "viewerDerivationOpVideoOverlayText": "Titles & Subtitles",
+      "viewerDerivationSectionVideoOverlayTextParams": "Overlay Parameters",
+      "viewerDerivationParamTextItemCount": "Item Count",
+      "viewerDerivationParamFontsUsed": "Fonts Used",
+      "viewerDerivationParamPreviewText": "First Text",
       "canvasMenuMuxAudio": "Mux Audio",
       "canvasVideoMuxQueued": "Queued audio mux for \"{name}\"",
       "videoMuxSubmitFailed": "Failed to queue audio mux",
@@ -15496,6 +16096,78 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationAudioSynced": "Synced",
       "viewerDerivationAudioMuted": "Muted",
       "viewerDerivationAudioAssetFallback": "Audio asset",
+      "canvasMenuOverlayText": "Titles & Subtitles",
+      "canvasVideoOverlayTextQueued": "Queued titles & subtitles for \"{name}\"",
+      "videoOverlayTextSubmitFailed": "Failed to queue titles & subtitles",
+      "videoOverlayTextTitle": "Titles & Subtitles",
+      "videoOverlayTextClose": "Close",
+      "videoOverlayTextCancel": "Cancel",
+      "videoOverlayTextConfirm": "Start Processing",
+      "videoOverlayTextPlay": "Play preview",
+      "videoOverlayTextPause": "Pause preview",
+      "videoOverlayTextVideoAriaLabel": "Title and subtitle video preview",
+      "videoOverlayTextVideoLoadFailed": "Failed to load video preview",
+      "videoOverlayTextTimelineAriaLabel": "Overlay preview timeline",
+      "videoOverlayTextPlayhead": "Playhead",
+      "videoOverlayTextItemsHeading": "Text Items ({count}/{max})",
+      "videoOverlayTextAddTitle": "Title",
+      "videoOverlayTextAddSubtitle": "Subtitle",
+      "videoOverlayTextItemFallback": "Blank item",
+      "videoOverlayTextItemNumber": "Item {index}",
+      "videoOverlayTextDeleteItem": "Delete item {index}",
+      "videoOverlayTextBodyLabel": "Text",
+      "videoOverlayTextBodyPlaceholder": "Enter title or subtitle text (Enter for new line)",
+      "videoOverlayTextStartLabel": "Start",
+      "videoOverlayTextEndLabel": "End",
+      "videoOverlayTextSetIn": "Set In",
+      "videoOverlayTextSetOut": "Set Out",
+      "videoOverlayTextFontLabel": "Font",
+      "videoOverlayTextFontLoading": "Loading fonts...",
+      "videoOverlayTextFontPlaceholder": "System default",
+      "videoOverlayTextFontSearchPlaceholder": "Search fonts...",
+      "videoOverlayTextFontEmpty": "No matching fonts",
+      "videoOverlayTextFontGroupCJK": "Recommended CJK",
+      "videoOverlayTextFontGroupOther": "Other system fonts",
+      "videoOverlayTextFontLoadFailed": "Could not load system font list",
+      "videoOverlayTextFontRetry": "Retry",
+      "videoOverlayTextFontCJKWarning": "Selected font may lack Chinese glyphs",
+      "videoOverlayTextUseRecommendedFont": "Use recommended",
+      "videoOverlayTextPositionLabel": "Position",
+      "videoOverlayTextPosTopLeft": "Top left",
+      "videoOverlayTextPosTopCenter": "Top center",
+      "videoOverlayTextPosTopRight": "Top right",
+      "videoOverlayTextPosMiddleLeft": "Middle left",
+      "videoOverlayTextPosMiddleCenter": "Center",
+      "videoOverlayTextPosMiddleRight": "Middle right",
+      "videoOverlayTextPosBottomLeft": "Bottom left",
+      "videoOverlayTextPosBottomCenter": "Bottom center",
+      "videoOverlayTextPosBottomRight": "Bottom right",
+      "videoOverlayTextSizeLabel": "Size",
+      "videoOverlayTextWeightLabel": "Weight",
+      "videoOverlayTextWeightNormal": "Regular",
+      "videoOverlayTextWeightBold": "Bold",
+      "videoOverlayTextColorLabel": "Color",
+      "videoOverlayTextColorWhite": "White",
+      "videoOverlayTextColorAmber": "Amber",
+      "videoOverlayTextColorBlack": "Black",
+      "videoOverlayTextColorRed": "Red",
+      "videoOverlayTextColorGreen": "Green",
+      "videoOverlayTextColorBlue": "Blue",
+      "videoOverlayTextBackdropLabel": "Backdrop",
+      "videoOverlayTextBackdropOutline": "Outline",
+      "videoOverlayTextBackdropBox": "Box",
+      "videoOverlayTextBackdropNone": "None",
+      "videoOverlayTextOpacityLabel": "Opacity",
+      "videoOverlayTextEmptyHint": "Enter text for each item to start processing",
+      "videoOverlayTextSourceTooShort": "This video is too short (must be at least 0.1s)",
+      "videoOverlayTextItemErrorEmpty": "Item {index}: text cannot be empty",
+      "videoOverlayTextItemErrorTooLong": "Item {index}: text exceeds {max} characters",
+      "videoOverlayTextItemErrorTimeFormat": "Item {index}: invalid time format (use mm:ss.ms)",
+      "videoOverlayTextItemErrorRange": "Item {index}: time range must stay within the video and end after start",
+      "videoOverlayTextItemErrorTooShort": "Item {index}: duration must be at least 0.1s",
+      "videoOverlayTextItemErrorInvalidFont": "Item {index}: font family contains invalid characters",
+      "videoOverlayTextItemErrorInvalidStyle": "Item {index}: style parameters are out of range",
+      "videoOverlayTextTooManyItems": "You can add up to {max} text items",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -16205,6 +16877,7 @@ const catalog = createCatalog<Messages>({
       "tasksLocalOpVideoTrim": "截取视频片段",
       "tasksLocalOpVideoSpeed": "变速与倒放",
       "tasksLocalOpVideoMuxAudio": "合入音轨",
+      "tasksLocalOpVideoOverlayText": "标题与字幕",
       "tasksLocalOpFallback": "媒体处理",
       "tasksLocalStatusProcessing": "处理中",
       "tasksLocalStatusProcessingProgress": "处理中 · {percent}%",
@@ -17106,6 +17779,7 @@ const catalog = createCatalog<Messages>({
       "nodeFrameName": "{name} 抽帧",
       "nodeVideoTrimName": "{sourceName} · 片段",
       "nodeVideoMuxAudioName": "{sourceName} · 合音",
+      "nodeVideoOverlayTextName": "{sourceName} · 字幕",
       "nodeVideoSpeedName": "{sourceName} · 变速",
       "nodeVideoReverseName": "{sourceName} · 倒放",
       "nodeVideoPingPongName": "{sourceName} · 往返",
@@ -17128,6 +17802,11 @@ const catalog = createCatalog<Messages>({
       "errVideoMuxOutputTooShort": "合音后的输出时长至少需要 0.1 秒",
       "errVideoMuxSourceNoAudio": "原视频没有音轨，无法与原声混合",
       "errVideoMuxSilentOutput": "请至少保留一条音轨的音量高于 0%",
+      "errVideoOverlayTextInvalidParams": "标题与字幕参数无效，请检查条目与选项配置",
+      "errVideoOverlayTextEmptyText": "文本内容不能为空",
+      "errVideoOverlayTextInvalidRange": "显示时间区间无效，请检查起止时间",
+      "errVideoOverlayTextFontUnavailable": "所选字体在当前系统中不可用",
+      "errVideoOverlayTextFilterUnavailable": "当前 FFmpeg 缺少支持 Unicode 断行的字幕渲染滤镜",
       "errLocalTranscodeFailed": "本地媒体处理失败",
       "errLocalTranscodeInterrupted": "本地媒体处理已中断",
       "errLocalJobNotFound": "本地媒体处理任务不存在",
@@ -17320,6 +17999,11 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamOutputDuration": "输出时长",
       "viewerDerivationRoleMuxAudio": "合入音轨",
       "viewerDerivationSourceAudioFallback": "原音频素材",
+      "viewerDerivationOpVideoOverlayText": "标题与字幕",
+      "viewerDerivationSectionVideoOverlayTextParams": "叠加参数",
+      "viewerDerivationParamTextItemCount": "条目数量",
+      "viewerDerivationParamFontsUsed": "使用字体",
+      "viewerDerivationParamPreviewText": "首条文字",
       "canvasMenuMuxAudio": "合入音轨",
       "canvasVideoMuxQueued": "已将「{name}」加入合音队列",
       "videoMuxSubmitFailed": "提交合入音轨失败",
@@ -17433,6 +18117,78 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationAudioSynced": "同步处理",
       "viewerDerivationAudioMuted": "已静音",
       "viewerDerivationAudioAssetFallback": "音频素材",
+      "canvasMenuOverlayText": "标题与字幕",
+      "canvasVideoOverlayTextQueued": "已将「{name}」加入标题与字幕队列",
+      "videoOverlayTextSubmitFailed": "提交标题与字幕失败",
+      "videoOverlayTextTitle": "标题与字幕",
+      "videoOverlayTextClose": "关闭",
+      "videoOverlayTextCancel": "取消",
+      "videoOverlayTextConfirm": "开始处理",
+      "videoOverlayTextPlay": "播放预览",
+      "videoOverlayTextPause": "暂停预览",
+      "videoOverlayTextVideoAriaLabel": "标题与字幕视频预览",
+      "videoOverlayTextVideoLoadFailed": "视频预览加载失败",
+      "videoOverlayTextTimelineAriaLabel": "标题与字幕预览时间轴",
+      "videoOverlayTextPlayhead": "播放头",
+      "videoOverlayTextItemsHeading": "文本条目（{count}/{max}）",
+      "videoOverlayTextAddTitle": "标题",
+      "videoOverlayTextAddSubtitle": "字幕",
+      "videoOverlayTextItemFallback": "空白条目",
+      "videoOverlayTextItemNumber": "条目 {index}",
+      "videoOverlayTextDeleteItem": "删除条目 {index}",
+      "videoOverlayTextBodyLabel": "文字内容",
+      "videoOverlayTextBodyPlaceholder": "输入要叠加的标题或字幕（按 Enter 换行）",
+      "videoOverlayTextStartLabel": "入点",
+      "videoOverlayTextEndLabel": "出点",
+      "videoOverlayTextSetIn": "设为入点",
+      "videoOverlayTextSetOut": "设为出点",
+      "videoOverlayTextFontLabel": "字体",
+      "videoOverlayTextFontLoading": "正在读取系统字体...",
+      "videoOverlayTextFontPlaceholder": "系统默认字体",
+      "videoOverlayTextFontSearchPlaceholder": "搜索字体（支持中英文）...",
+      "videoOverlayTextFontEmpty": "未找到匹配字体",
+      "videoOverlayTextFontGroupCJK": "推荐中文字体",
+      "videoOverlayTextFontGroupOther": "其他系统字体",
+      "videoOverlayTextFontLoadFailed": "无法读取系统字体列表",
+      "videoOverlayTextFontRetry": "重试",
+      "videoOverlayTextFontCJKWarning": "当前字体可能缺少中文字形，建议改选推荐中文字体",
+      "videoOverlayTextUseRecommendedFont": "改用推荐字体",
+      "videoOverlayTextPositionLabel": "位置",
+      "videoOverlayTextPosTopLeft": "左上",
+      "videoOverlayTextPosTopCenter": "正上",
+      "videoOverlayTextPosTopRight": "右上",
+      "videoOverlayTextPosMiddleLeft": "左中",
+      "videoOverlayTextPosMiddleCenter": "正中",
+      "videoOverlayTextPosMiddleRight": "右中",
+      "videoOverlayTextPosBottomLeft": "左下",
+      "videoOverlayTextPosBottomCenter": "正下",
+      "videoOverlayTextPosBottomRight": "右下",
+      "videoOverlayTextSizeLabel": "字号",
+      "videoOverlayTextWeightLabel": "字重",
+      "videoOverlayTextWeightNormal": "常规",
+      "videoOverlayTextWeightBold": "粗体",
+      "videoOverlayTextColorLabel": "颜色",
+      "videoOverlayTextColorWhite": "白色",
+      "videoOverlayTextColorAmber": "琥珀黄",
+      "videoOverlayTextColorBlack": "黑色",
+      "videoOverlayTextColorRed": "红色",
+      "videoOverlayTextColorGreen": "绿色",
+      "videoOverlayTextColorBlue": "蓝色",
+      "videoOverlayTextBackdropLabel": "衬底",
+      "videoOverlayTextBackdropOutline": "描边阴影",
+      "videoOverlayTextBackdropBox": "半透明底框",
+      "videoOverlayTextBackdropNone": "无衬底",
+      "videoOverlayTextOpacityLabel": "不透明度",
+      "videoOverlayTextEmptyHint": "请输入标题或字幕正文以开始处理",
+      "videoOverlayTextSourceTooShort": "该视频过短（时长至少需 0.1 秒），无法叠加文字",
+      "videoOverlayTextItemErrorEmpty": "第 {index} 条：文字内容不能为空",
+      "videoOverlayTextItemErrorTooLong": "第 {index} 条：文字超过 {max} 字符上限",
+      "videoOverlayTextItemErrorTimeFormat": "第 {index} 条：时间格式无效（示例 00:01.500）",
+      "videoOverlayTextItemErrorRange": "第 {index} 条：时间区间需在视频时长内且结束晚于开始",
+      "videoOverlayTextItemErrorTooShort": "第 {index} 条：显示时长至少需 0.1 秒",
+      "videoOverlayTextItemErrorInvalidFont": "第 {index} 条：字体名称无效",
+      "videoOverlayTextItemErrorInvalidStyle": "第 {index} 条：样式参数超出允许范围",
+      "videoOverlayTextTooManyItems": "最多可添加 {max} 条文本条目",
     },
   },
 });

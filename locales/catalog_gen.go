@@ -11030,6 +11030,22 @@ func (msgs Messages) TasksLocalOpVideoMuxAudio() string {
 	return Catalog.Format(msgs.locale, "tasksLocalOpVideoMuxAudio", nil)
 }
 
+// TasksLocalOpVideoOverlayText says "Titles & Subtitles"
+// in the language the app shows.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for overlaying titles and subtitles onto a video.
+func TasksLocalOpVideoOverlayText() string { return In(i18n.Locale()).TasksLocalOpVideoOverlayText() }
+
+// TasksLocalOpVideoOverlayText says "Titles & Subtitles"
+// in the language of msgs.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for overlaying titles and subtitles onto a video.
+func (msgs Messages) TasksLocalOpVideoOverlayText() string {
+	return Catalog.Format(msgs.locale, "tasksLocalOpVideoOverlayText", nil)
+}
+
 // TasksLocalOpFallback says "Media processing"
 // in the language the app shows.
 //
@@ -24920,6 +24936,24 @@ func (msgs Messages) NodeVideoMuxAudioName(sourceName string) string {
 	return Catalog.Format(msgs.locale, "nodeVideoMuxAudioName", map[string]any{"sourceName": sourceName})
 }
 
+// NodeVideoOverlayTextName says "{sourceName} · Text"
+// in the language the app shows.
+//
+// Default automatic node name for a video node created by overlaying titles
+// and subtitles onto a source video node.
+func NodeVideoOverlayTextName(sourceName string) string {
+	return In(i18n.Locale()).NodeVideoOverlayTextName(sourceName)
+}
+
+// NodeVideoOverlayTextName says "{sourceName} · Text"
+// in the language of msgs.
+//
+// Default automatic node name for a video node created by overlaying titles
+// and subtitles onto a source video node.
+func (msgs Messages) NodeVideoOverlayTextName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeVideoOverlayTextName", map[string]any{"sourceName": sourceName})
+}
+
 // NodeVideoSpeedName says "{sourceName} · Speed"
 // in the language the app shows.
 //
@@ -25274,6 +25308,92 @@ func ErrVideoMuxSilentOutput() string { return In(i18n.Locale()).ErrVideoMuxSile
 // Error when all active audio tracks are muted to 0% volume.
 func (msgs Messages) ErrVideoMuxSilentOutput() string {
 	return Catalog.Format(msgs.locale, "errVideoMuxSilentOutput", nil)
+}
+
+// ErrVideoOverlayTextInvalidParams says "Invalid title or subtitle settings. Check the text items and options"
+// in the language the app shows.
+//
+// Error when video overlay text request parameters or item styles are
+// invalid.
+func ErrVideoOverlayTextInvalidParams() string {
+	return In(i18n.Locale()).ErrVideoOverlayTextInvalidParams()
+}
+
+// ErrVideoOverlayTextInvalidParams says "Invalid title or subtitle settings. Check the text items and options"
+// in the language of msgs.
+//
+// Error when video overlay text request parameters or item styles are
+// invalid.
+func (msgs Messages) ErrVideoOverlayTextInvalidParams() string {
+	return Catalog.Format(msgs.locale, "errVideoOverlayTextInvalidParams", nil)
+}
+
+// ErrVideoOverlayTextEmptyText says "Text content cannot be empty"
+// in the language the app shows.
+//
+// Error when a video overlay text item has empty or whitespace-only text.
+func ErrVideoOverlayTextEmptyText() string { return In(i18n.Locale()).ErrVideoOverlayTextEmptyText() }
+
+// ErrVideoOverlayTextEmptyText says "Text content cannot be empty"
+// in the language of msgs.
+//
+// Error when a video overlay text item has empty or whitespace-only text.
+func (msgs Messages) ErrVideoOverlayTextEmptyText() string {
+	return Catalog.Format(msgs.locale, "errVideoOverlayTextEmptyText", nil)
+}
+
+// ErrVideoOverlayTextInvalidRange says "Invalid display time range. Check the start and end times"
+// in the language the app shows.
+//
+// Error when a video overlay text item has an out-of-bounds or too-short
+// display time range.
+func ErrVideoOverlayTextInvalidRange() string {
+	return In(i18n.Locale()).ErrVideoOverlayTextInvalidRange()
+}
+
+// ErrVideoOverlayTextInvalidRange says "Invalid display time range. Check the start and end times"
+// in the language of msgs.
+//
+// Error when a video overlay text item has an out-of-bounds or too-short
+// display time range.
+func (msgs Messages) ErrVideoOverlayTextInvalidRange() string {
+	return Catalog.Format(msgs.locale, "errVideoOverlayTextInvalidRange", nil)
+}
+
+// ErrVideoOverlayTextFontUnavailable says "Selected font is not available on this system"
+// in the language the app shows.
+//
+// Error when a requested font family for video overlay text cannot be
+// matched on the current system.
+func ErrVideoOverlayTextFontUnavailable() string {
+	return In(i18n.Locale()).ErrVideoOverlayTextFontUnavailable()
+}
+
+// ErrVideoOverlayTextFontUnavailable says "Selected font is not available on this system"
+// in the language of msgs.
+//
+// Error when a requested font family for video overlay text cannot be
+// matched on the current system.
+func (msgs Messages) ErrVideoOverlayTextFontUnavailable() string {
+	return Catalog.Format(msgs.locale, "errVideoOverlayTextFontUnavailable", nil)
+}
+
+// ErrVideoOverlayTextFilterUnavailable says "FFmpeg is missing subtitle rendering support with Unicode line breaking"
+// in the language the app shows.
+//
+// Error when the available FFmpeg build lacks a subtitles filter supporting
+// wrap_unicode.
+func ErrVideoOverlayTextFilterUnavailable() string {
+	return In(i18n.Locale()).ErrVideoOverlayTextFilterUnavailable()
+}
+
+// ErrVideoOverlayTextFilterUnavailable says "FFmpeg is missing subtitle rendering support with Unicode line breaking"
+// in the language of msgs.
+//
+// Error when the available FFmpeg build lacks a subtitles filter supporting
+// wrap_unicode.
+func (msgs Messages) ErrVideoOverlayTextFilterUnavailable() string {
+	return Catalog.Format(msgs.locale, "errVideoOverlayTextFilterUnavailable", nil)
 }
 
 // ErrLocalTranscodeFailed says "Local media processing failed"
@@ -28336,6 +28456,96 @@ func (msgs Messages) ViewerDerivationSourceAudioFallback() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSourceAudioFallback", nil)
 }
 
+// ViewerDerivationOpVideoOverlayText says "Titles & Subtitles"
+// in the language the app shows.
+//
+// Human-readable operation label for videos created by overlaying titles
+// and subtitles.
+func ViewerDerivationOpVideoOverlayText() string {
+	return In(i18n.Locale()).ViewerDerivationOpVideoOverlayText()
+}
+
+// ViewerDerivationOpVideoOverlayText says "Titles & Subtitles"
+// in the language of msgs.
+//
+// Human-readable operation label for videos created by overlaying titles
+// and subtitles.
+func (msgs Messages) ViewerDerivationOpVideoOverlayText() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpVideoOverlayText", nil)
+}
+
+// ViewerDerivationSectionVideoOverlayTextParams says "Overlay Parameters"
+// in the language the app shows.
+//
+// Section heading and table caption for video overlay text parameters in
+// the media viewer source info panel.
+func ViewerDerivationSectionVideoOverlayTextParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionVideoOverlayTextParams()
+}
+
+// ViewerDerivationSectionVideoOverlayTextParams says "Overlay Parameters"
+// in the language of msgs.
+//
+// Section heading and table caption for video overlay text parameters in
+// the media viewer source info panel.
+func (msgs Messages) ViewerDerivationSectionVideoOverlayTextParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionVideoOverlayTextParams", nil)
+}
+
+// ViewerDerivationParamTextItemCount says "Item Count"
+// in the language the app shows.
+//
+// Row label for the number of title and subtitle entries burned into the
+// video.
+func ViewerDerivationParamTextItemCount() string {
+	return In(i18n.Locale()).ViewerDerivationParamTextItemCount()
+}
+
+// ViewerDerivationParamTextItemCount says "Item Count"
+// in the language of msgs.
+//
+// Row label for the number of title and subtitle entries burned into the
+// video.
+func (msgs Messages) ViewerDerivationParamTextItemCount() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamTextItemCount", nil)
+}
+
+// ViewerDerivationParamFontsUsed says "Fonts Used"
+// in the language the app shows.
+//
+// Row label for the resolved font families used when burning titles and
+// subtitles.
+func ViewerDerivationParamFontsUsed() string {
+	return In(i18n.Locale()).ViewerDerivationParamFontsUsed()
+}
+
+// ViewerDerivationParamFontsUsed says "Fonts Used"
+// in the language of msgs.
+//
+// Row label for the resolved font families used when burning titles and
+// subtitles.
+func (msgs Messages) ViewerDerivationParamFontsUsed() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamFontsUsed", nil)
+}
+
+// ViewerDerivationParamPreviewText says "First Text"
+// in the language the app shows.
+//
+// Row label for the single-line summary of the first title or subtitle
+// entry burned into the video.
+func ViewerDerivationParamPreviewText() string {
+	return In(i18n.Locale()).ViewerDerivationParamPreviewText()
+}
+
+// ViewerDerivationParamPreviewText says "First Text"
+// in the language of msgs.
+//
+// Row label for the single-line summary of the first title or subtitle
+// entry burned into the video.
+func (msgs Messages) ViewerDerivationParamPreviewText() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamPreviewText", nil)
+}
+
 // CanvasMenuMuxAudio says "Mux Audio"
 // in the language the app shows.
 //
@@ -30030,4 +30240,1080 @@ func ViewerDerivationAudioAssetFallback() string {
 // name.
 func (msgs Messages) ViewerDerivationAudioAssetFallback() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationAudioAssetFallback", nil)
+}
+
+// CanvasMenuOverlayText says "Titles & Subtitles"
+// in the language the app shows.
+//
+// Context menu and viewer entry label for adding timed titles and subtitles
+// to a video node.
+func CanvasMenuOverlayText() string { return In(i18n.Locale()).CanvasMenuOverlayText() }
+
+// CanvasMenuOverlayText says "Titles & Subtitles"
+// in the language of msgs.
+//
+// Context menu and viewer entry label for adding timed titles and subtitles
+// to a video node.
+func (msgs Messages) CanvasMenuOverlayText() string {
+	return Catalog.Format(msgs.locale, "canvasMenuOverlayText", nil)
+}
+
+// CanvasVideoOverlayTextQueued says "Queued titles & subtitles for \"{name}\""
+// in the language the app shows.
+//
+// Notice shown after a video overlay text job is queued in the background.
+func CanvasVideoOverlayTextQueued(name string) string {
+	return In(i18n.Locale()).CanvasVideoOverlayTextQueued(name)
+}
+
+// CanvasVideoOverlayTextQueued says "Queued titles & subtitles for \"{name}\""
+// in the language of msgs.
+//
+// Notice shown after a video overlay text job is queued in the background.
+func (msgs Messages) CanvasVideoOverlayTextQueued(name string) string {
+	return Catalog.Format(msgs.locale, "canvasVideoOverlayTextQueued", map[string]any{"name": name})
+}
+
+// VideoOverlayTextSubmitFailed says "Failed to queue titles & subtitles"
+// in the language the app shows.
+//
+// Fallback error message when submitting a video overlay text job fails.
+func VideoOverlayTextSubmitFailed() string { return In(i18n.Locale()).VideoOverlayTextSubmitFailed() }
+
+// VideoOverlayTextSubmitFailed says "Failed to queue titles & subtitles"
+// in the language of msgs.
+//
+// Fallback error message when submitting a video overlay text job fails.
+func (msgs Messages) VideoOverlayTextSubmitFailed() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextSubmitFailed", nil)
+}
+
+// VideoOverlayTextTitle says "Titles & Subtitles"
+// in the language the app shows.
+//
+// Title of the video overlay text workbench modal.
+func VideoOverlayTextTitle() string { return In(i18n.Locale()).VideoOverlayTextTitle() }
+
+// VideoOverlayTextTitle says "Titles & Subtitles"
+// in the language of msgs.
+//
+// Title of the video overlay text workbench modal.
+func (msgs Messages) VideoOverlayTextTitle() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextTitle", nil)
+}
+
+// VideoOverlayTextClose says "Close"
+// in the language the app shows.
+//
+// Accessible label for closing the video overlay text modal.
+func VideoOverlayTextClose() string { return In(i18n.Locale()).VideoOverlayTextClose() }
+
+// VideoOverlayTextClose says "Close"
+// in the language of msgs.
+//
+// Accessible label for closing the video overlay text modal.
+func (msgs Messages) VideoOverlayTextClose() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextClose", nil)
+}
+
+// VideoOverlayTextCancel says "Cancel"
+// in the language the app shows.
+//
+// Label for the cancel button in the video overlay text modal.
+func VideoOverlayTextCancel() string { return In(i18n.Locale()).VideoOverlayTextCancel() }
+
+// VideoOverlayTextCancel says "Cancel"
+// in the language of msgs.
+//
+// Label for the cancel button in the video overlay text modal.
+func (msgs Messages) VideoOverlayTextCancel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextCancel", nil)
+}
+
+// VideoOverlayTextConfirm says "Start Processing"
+// in the language the app shows.
+//
+// Primary submit button label in the video overlay text modal.
+func VideoOverlayTextConfirm() string { return In(i18n.Locale()).VideoOverlayTextConfirm() }
+
+// VideoOverlayTextConfirm says "Start Processing"
+// in the language of msgs.
+//
+// Primary submit button label in the video overlay text modal.
+func (msgs Messages) VideoOverlayTextConfirm() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextConfirm", nil)
+}
+
+// VideoOverlayTextPlay says "Play preview"
+// in the language the app shows.
+//
+// Accessible label for playing preview inside the video overlay text modal.
+func VideoOverlayTextPlay() string { return In(i18n.Locale()).VideoOverlayTextPlay() }
+
+// VideoOverlayTextPlay says "Play preview"
+// in the language of msgs.
+//
+// Accessible label for playing preview inside the video overlay text modal.
+func (msgs Messages) VideoOverlayTextPlay() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPlay", nil)
+}
+
+// VideoOverlayTextPause says "Pause preview"
+// in the language the app shows.
+//
+// Accessible label for pausing preview inside the video overlay text modal.
+func VideoOverlayTextPause() string { return In(i18n.Locale()).VideoOverlayTextPause() }
+
+// VideoOverlayTextPause says "Pause preview"
+// in the language of msgs.
+//
+// Accessible label for pausing preview inside the video overlay text modal.
+func (msgs Messages) VideoOverlayTextPause() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPause", nil)
+}
+
+// VideoOverlayTextVideoAriaLabel says "Title and subtitle video preview"
+// in the language the app shows.
+//
+// Accessible label for the video element inside the video overlay text
+// modal.
+func VideoOverlayTextVideoAriaLabel() string {
+	return In(i18n.Locale()).VideoOverlayTextVideoAriaLabel()
+}
+
+// VideoOverlayTextVideoAriaLabel says "Title and subtitle video preview"
+// in the language of msgs.
+//
+// Accessible label for the video element inside the video overlay text
+// modal.
+func (msgs Messages) VideoOverlayTextVideoAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextVideoAriaLabel", nil)
+}
+
+// VideoOverlayTextVideoLoadFailed says "Failed to load video preview"
+// in the language the app shows.
+//
+// Error shown when the source video cannot load in the overlay text modal.
+func VideoOverlayTextVideoLoadFailed() string {
+	return In(i18n.Locale()).VideoOverlayTextVideoLoadFailed()
+}
+
+// VideoOverlayTextVideoLoadFailed says "Failed to load video preview"
+// in the language of msgs.
+//
+// Error shown when the source video cannot load in the overlay text modal.
+func (msgs Messages) VideoOverlayTextVideoLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextVideoLoadFailed", nil)
+}
+
+// VideoOverlayTextTimelineAriaLabel says "Overlay preview timeline"
+// in the language the app shows.
+//
+// Accessible label for the scrub timeline inside the video overlay text
+// modal.
+func VideoOverlayTextTimelineAriaLabel() string {
+	return In(i18n.Locale()).VideoOverlayTextTimelineAriaLabel()
+}
+
+// VideoOverlayTextTimelineAriaLabel says "Overlay preview timeline"
+// in the language of msgs.
+//
+// Accessible label for the scrub timeline inside the video overlay text
+// modal.
+func (msgs Messages) VideoOverlayTextTimelineAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextTimelineAriaLabel", nil)
+}
+
+// VideoOverlayTextPlayhead says "Playhead"
+// in the language the app shows.
+//
+// Accessible label for the timeline playhead slider.
+func VideoOverlayTextPlayhead() string { return In(i18n.Locale()).VideoOverlayTextPlayhead() }
+
+// VideoOverlayTextPlayhead says "Playhead"
+// in the language of msgs.
+//
+// Accessible label for the timeline playhead slider.
+func (msgs Messages) VideoOverlayTextPlayhead() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPlayhead", nil)
+}
+
+// VideoOverlayTextItemsHeading says "Text Items ({count}/{max})"
+// in the language the app shows.
+//
+// Heading for the timed text item list in the overlay text modal.
+func VideoOverlayTextItemsHeading(count int, max int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemsHeading(count, max)
+}
+
+// VideoOverlayTextItemsHeading says "Text Items ({count}/{max})"
+// in the language of msgs.
+//
+// Heading for the timed text item list in the overlay text modal.
+func (msgs Messages) VideoOverlayTextItemsHeading(count int, max int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemsHeading", map[string]any{"count": count, "max": max})
+}
+
+// VideoOverlayTextAddTitle says "Title"
+// in the language the app shows.
+//
+// Button label for adding a preset title overlay item.
+func VideoOverlayTextAddTitle() string { return In(i18n.Locale()).VideoOverlayTextAddTitle() }
+
+// VideoOverlayTextAddTitle says "Title"
+// in the language of msgs.
+//
+// Button label for adding a preset title overlay item.
+func (msgs Messages) VideoOverlayTextAddTitle() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextAddTitle", nil)
+}
+
+// VideoOverlayTextAddSubtitle says "Subtitle"
+// in the language the app shows.
+//
+// Button label for adding a preset subtitle overlay item.
+func VideoOverlayTextAddSubtitle() string { return In(i18n.Locale()).VideoOverlayTextAddSubtitle() }
+
+// VideoOverlayTextAddSubtitle says "Subtitle"
+// in the language of msgs.
+//
+// Button label for adding a preset subtitle overlay item.
+func (msgs Messages) VideoOverlayTextAddSubtitle() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextAddSubtitle", nil)
+}
+
+// VideoOverlayTextItemFallback says "Blank item"
+// in the language the app shows.
+//
+// Placeholder label shown in the list for an item with empty text.
+func VideoOverlayTextItemFallback() string { return In(i18n.Locale()).VideoOverlayTextItemFallback() }
+
+// VideoOverlayTextItemFallback says "Blank item"
+// in the language of msgs.
+//
+// Placeholder label shown in the list for an item with empty text.
+func (msgs Messages) VideoOverlayTextItemFallback() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemFallback", nil)
+}
+
+// VideoOverlayTextItemNumber says "Item {index}"
+// in the language the app shows.
+//
+// Accessible label prefix identifying an overlay text item.
+func VideoOverlayTextItemNumber(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemNumber(index)
+}
+
+// VideoOverlayTextItemNumber says "Item {index}"
+// in the language of msgs.
+//
+// Accessible label prefix identifying an overlay text item.
+func (msgs Messages) VideoOverlayTextItemNumber(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemNumber", map[string]any{"index": index})
+}
+
+// VideoOverlayTextDeleteItem says "Delete item {index}"
+// in the language the app shows.
+//
+// Accessible label for deleting an overlay text item.
+func VideoOverlayTextDeleteItem(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextDeleteItem(index)
+}
+
+// VideoOverlayTextDeleteItem says "Delete item {index}"
+// in the language of msgs.
+//
+// Accessible label for deleting an overlay text item.
+func (msgs Messages) VideoOverlayTextDeleteItem(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextDeleteItem", map[string]any{"index": index})
+}
+
+// VideoOverlayTextBodyLabel says "Text"
+// in the language the app shows.
+//
+// Label for the multiline text textarea of the selected overlay item.
+func VideoOverlayTextBodyLabel() string { return In(i18n.Locale()).VideoOverlayTextBodyLabel() }
+
+// VideoOverlayTextBodyLabel says "Text"
+// in the language of msgs.
+//
+// Label for the multiline text textarea of the selected overlay item.
+func (msgs Messages) VideoOverlayTextBodyLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextBodyLabel", nil)
+}
+
+// VideoOverlayTextBodyPlaceholder says "Enter title or subtitle text (Enter for new line)"
+// in the language the app shows.
+//
+// Placeholder for the multiline text textarea in the overlay text modal.
+func VideoOverlayTextBodyPlaceholder() string {
+	return In(i18n.Locale()).VideoOverlayTextBodyPlaceholder()
+}
+
+// VideoOverlayTextBodyPlaceholder says "Enter title or subtitle text (Enter for new line)"
+// in the language of msgs.
+//
+// Placeholder for the multiline text textarea in the overlay text modal.
+func (msgs Messages) VideoOverlayTextBodyPlaceholder() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextBodyPlaceholder", nil)
+}
+
+// VideoOverlayTextStartLabel says "Start"
+// in the language the app shows.
+//
+// Label for the start timecode field of the selected overlay item.
+func VideoOverlayTextStartLabel() string { return In(i18n.Locale()).VideoOverlayTextStartLabel() }
+
+// VideoOverlayTextStartLabel says "Start"
+// in the language of msgs.
+//
+// Label for the start timecode field of the selected overlay item.
+func (msgs Messages) VideoOverlayTextStartLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextStartLabel", nil)
+}
+
+// VideoOverlayTextEndLabel says "End"
+// in the language the app shows.
+//
+// Label for the end timecode field of the selected overlay item.
+func VideoOverlayTextEndLabel() string { return In(i18n.Locale()).VideoOverlayTextEndLabel() }
+
+// VideoOverlayTextEndLabel says "End"
+// in the language of msgs.
+//
+// Label for the end timecode field of the selected overlay item.
+func (msgs Messages) VideoOverlayTextEndLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextEndLabel", nil)
+}
+
+// VideoOverlayTextSetIn says "Set In"
+// in the language the app shows.
+//
+// Button label to capture the current playhead as item start time.
+func VideoOverlayTextSetIn() string { return In(i18n.Locale()).VideoOverlayTextSetIn() }
+
+// VideoOverlayTextSetIn says "Set In"
+// in the language of msgs.
+//
+// Button label to capture the current playhead as item start time.
+func (msgs Messages) VideoOverlayTextSetIn() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextSetIn", nil)
+}
+
+// VideoOverlayTextSetOut says "Set Out"
+// in the language the app shows.
+//
+// Button label to capture the current playhead as item end time.
+func VideoOverlayTextSetOut() string { return In(i18n.Locale()).VideoOverlayTextSetOut() }
+
+// VideoOverlayTextSetOut says "Set Out"
+// in the language of msgs.
+//
+// Button label to capture the current playhead as item end time.
+func (msgs Messages) VideoOverlayTextSetOut() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextSetOut", nil)
+}
+
+// VideoOverlayTextFontLabel says "Font"
+// in the language the app shows.
+//
+// Label for the searchable system font picker.
+func VideoOverlayTextFontLabel() string { return In(i18n.Locale()).VideoOverlayTextFontLabel() }
+
+// VideoOverlayTextFontLabel says "Font"
+// in the language of msgs.
+//
+// Label for the searchable system font picker.
+func (msgs Messages) VideoOverlayTextFontLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontLabel", nil)
+}
+
+// VideoOverlayTextFontLoading says "Loading fonts..."
+// in the language the app shows.
+//
+// Status label shown while loading available system fonts.
+func VideoOverlayTextFontLoading() string { return In(i18n.Locale()).VideoOverlayTextFontLoading() }
+
+// VideoOverlayTextFontLoading says "Loading fonts..."
+// in the language of msgs.
+//
+// Status label shown while loading available system fonts.
+func (msgs Messages) VideoOverlayTextFontLoading() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontLoading", nil)
+}
+
+// VideoOverlayTextFontPlaceholder says "System default"
+// in the language the app shows.
+//
+// Fallback label when no explicit font family is selected.
+func VideoOverlayTextFontPlaceholder() string {
+	return In(i18n.Locale()).VideoOverlayTextFontPlaceholder()
+}
+
+// VideoOverlayTextFontPlaceholder says "System default"
+// in the language of msgs.
+//
+// Fallback label when no explicit font family is selected.
+func (msgs Messages) VideoOverlayTextFontPlaceholder() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontPlaceholder", nil)
+}
+
+// VideoOverlayTextFontSearchPlaceholder says "Search fonts..."
+// in the language the app shows.
+//
+// Search input placeholder in the font combobox.
+func VideoOverlayTextFontSearchPlaceholder() string {
+	return In(i18n.Locale()).VideoOverlayTextFontSearchPlaceholder()
+}
+
+// VideoOverlayTextFontSearchPlaceholder says "Search fonts..."
+// in the language of msgs.
+//
+// Search input placeholder in the font combobox.
+func (msgs Messages) VideoOverlayTextFontSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontSearchPlaceholder", nil)
+}
+
+// VideoOverlayTextFontEmpty says "No matching fonts"
+// in the language the app shows.
+//
+// Empty state label when font search yields no results.
+func VideoOverlayTextFontEmpty() string { return In(i18n.Locale()).VideoOverlayTextFontEmpty() }
+
+// VideoOverlayTextFontEmpty says "No matching fonts"
+// in the language of msgs.
+//
+// Empty state label when font search yields no results.
+func (msgs Messages) VideoOverlayTextFontEmpty() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontEmpty", nil)
+}
+
+// VideoOverlayTextFontGroupCJK says "Recommended CJK"
+// in the language the app shows.
+//
+// Group label for CJK-capable system fonts.
+func VideoOverlayTextFontGroupCJK() string { return In(i18n.Locale()).VideoOverlayTextFontGroupCJK() }
+
+// VideoOverlayTextFontGroupCJK says "Recommended CJK"
+// in the language of msgs.
+//
+// Group label for CJK-capable system fonts.
+func (msgs Messages) VideoOverlayTextFontGroupCJK() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontGroupCJK", nil)
+}
+
+// VideoOverlayTextFontGroupOther says "Other system fonts"
+// in the language the app shows.
+//
+// Group label for non-CJK system fonts.
+func VideoOverlayTextFontGroupOther() string {
+	return In(i18n.Locale()).VideoOverlayTextFontGroupOther()
+}
+
+// VideoOverlayTextFontGroupOther says "Other system fonts"
+// in the language of msgs.
+//
+// Group label for non-CJK system fonts.
+func (msgs Messages) VideoOverlayTextFontGroupOther() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontGroupOther", nil)
+}
+
+// VideoOverlayTextFontLoadFailed says "Could not load system font list"
+// in the language the app shows.
+//
+// Non-blocking warning shown when font discovery fails.
+func VideoOverlayTextFontLoadFailed() string {
+	return In(i18n.Locale()).VideoOverlayTextFontLoadFailed()
+}
+
+// VideoOverlayTextFontLoadFailed says "Could not load system font list"
+// in the language of msgs.
+//
+// Non-blocking warning shown when font discovery fails.
+func (msgs Messages) VideoOverlayTextFontLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontLoadFailed", nil)
+}
+
+// VideoOverlayTextFontRetry says "Retry"
+// in the language the app shows.
+//
+// Button label to retry loading system fonts.
+func VideoOverlayTextFontRetry() string { return In(i18n.Locale()).VideoOverlayTextFontRetry() }
+
+// VideoOverlayTextFontRetry says "Retry"
+// in the language of msgs.
+//
+// Button label to retry loading system fonts.
+func (msgs Messages) VideoOverlayTextFontRetry() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontRetry", nil)
+}
+
+// VideoOverlayTextFontCJKWarning says "Selected font may lack Chinese glyphs"
+// in the language the app shows.
+//
+// Non-blocking warning when a non-CJK font is selected while the text
+// contains Chinese characters.
+func VideoOverlayTextFontCJKWarning() string {
+	return In(i18n.Locale()).VideoOverlayTextFontCJKWarning()
+}
+
+// VideoOverlayTextFontCJKWarning says "Selected font may lack Chinese glyphs"
+// in the language of msgs.
+//
+// Non-blocking warning when a non-CJK font is selected while the text
+// contains Chinese characters.
+func (msgs Messages) VideoOverlayTextFontCJKWarning() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextFontCJKWarning", nil)
+}
+
+// VideoOverlayTextUseRecommendedFont says "Use recommended"
+// in the language the app shows.
+//
+// Action button to switch to the system recommended CJK font.
+func VideoOverlayTextUseRecommendedFont() string {
+	return In(i18n.Locale()).VideoOverlayTextUseRecommendedFont()
+}
+
+// VideoOverlayTextUseRecommendedFont says "Use recommended"
+// in the language of msgs.
+//
+// Action button to switch to the system recommended CJK font.
+func (msgs Messages) VideoOverlayTextUseRecommendedFont() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextUseRecommendedFont", nil)
+}
+
+// VideoOverlayTextPositionLabel says "Position"
+// in the language the app shows.
+//
+// Label for the 3x3 safe-zone anchor matrix.
+func VideoOverlayTextPositionLabel() string { return In(i18n.Locale()).VideoOverlayTextPositionLabel() }
+
+// VideoOverlayTextPositionLabel says "Position"
+// in the language of msgs.
+//
+// Label for the 3x3 safe-zone anchor matrix.
+func (msgs Messages) VideoOverlayTextPositionLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPositionLabel", nil)
+}
+
+// VideoOverlayTextPosTopLeft says "Top left"
+// in the language the app shows.
+//
+// Accessible label for top-left overlay anchor.
+func VideoOverlayTextPosTopLeft() string { return In(i18n.Locale()).VideoOverlayTextPosTopLeft() }
+
+// VideoOverlayTextPosTopLeft says "Top left"
+// in the language of msgs.
+//
+// Accessible label for top-left overlay anchor.
+func (msgs Messages) VideoOverlayTextPosTopLeft() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosTopLeft", nil)
+}
+
+// VideoOverlayTextPosTopCenter says "Top center"
+// in the language the app shows.
+//
+// Accessible label for top-center overlay anchor.
+func VideoOverlayTextPosTopCenter() string { return In(i18n.Locale()).VideoOverlayTextPosTopCenter() }
+
+// VideoOverlayTextPosTopCenter says "Top center"
+// in the language of msgs.
+//
+// Accessible label for top-center overlay anchor.
+func (msgs Messages) VideoOverlayTextPosTopCenter() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosTopCenter", nil)
+}
+
+// VideoOverlayTextPosTopRight says "Top right"
+// in the language the app shows.
+//
+// Accessible label for top-right overlay anchor.
+func VideoOverlayTextPosTopRight() string { return In(i18n.Locale()).VideoOverlayTextPosTopRight() }
+
+// VideoOverlayTextPosTopRight says "Top right"
+// in the language of msgs.
+//
+// Accessible label for top-right overlay anchor.
+func (msgs Messages) VideoOverlayTextPosTopRight() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosTopRight", nil)
+}
+
+// VideoOverlayTextPosMiddleLeft says "Middle left"
+// in the language the app shows.
+//
+// Accessible label for middle-left overlay anchor.
+func VideoOverlayTextPosMiddleLeft() string { return In(i18n.Locale()).VideoOverlayTextPosMiddleLeft() }
+
+// VideoOverlayTextPosMiddleLeft says "Middle left"
+// in the language of msgs.
+//
+// Accessible label for middle-left overlay anchor.
+func (msgs Messages) VideoOverlayTextPosMiddleLeft() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosMiddleLeft", nil)
+}
+
+// VideoOverlayTextPosMiddleCenter says "Center"
+// in the language the app shows.
+//
+// Accessible label for middle-center overlay anchor.
+func VideoOverlayTextPosMiddleCenter() string {
+	return In(i18n.Locale()).VideoOverlayTextPosMiddleCenter()
+}
+
+// VideoOverlayTextPosMiddleCenter says "Center"
+// in the language of msgs.
+//
+// Accessible label for middle-center overlay anchor.
+func (msgs Messages) VideoOverlayTextPosMiddleCenter() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosMiddleCenter", nil)
+}
+
+// VideoOverlayTextPosMiddleRight says "Middle right"
+// in the language the app shows.
+//
+// Accessible label for middle-right overlay anchor.
+func VideoOverlayTextPosMiddleRight() string {
+	return In(i18n.Locale()).VideoOverlayTextPosMiddleRight()
+}
+
+// VideoOverlayTextPosMiddleRight says "Middle right"
+// in the language of msgs.
+//
+// Accessible label for middle-right overlay anchor.
+func (msgs Messages) VideoOverlayTextPosMiddleRight() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosMiddleRight", nil)
+}
+
+// VideoOverlayTextPosBottomLeft says "Bottom left"
+// in the language the app shows.
+//
+// Accessible label for bottom-left overlay anchor.
+func VideoOverlayTextPosBottomLeft() string { return In(i18n.Locale()).VideoOverlayTextPosBottomLeft() }
+
+// VideoOverlayTextPosBottomLeft says "Bottom left"
+// in the language of msgs.
+//
+// Accessible label for bottom-left overlay anchor.
+func (msgs Messages) VideoOverlayTextPosBottomLeft() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosBottomLeft", nil)
+}
+
+// VideoOverlayTextPosBottomCenter says "Bottom center"
+// in the language the app shows.
+//
+// Accessible label for bottom-center overlay anchor.
+func VideoOverlayTextPosBottomCenter() string {
+	return In(i18n.Locale()).VideoOverlayTextPosBottomCenter()
+}
+
+// VideoOverlayTextPosBottomCenter says "Bottom center"
+// in the language of msgs.
+//
+// Accessible label for bottom-center overlay anchor.
+func (msgs Messages) VideoOverlayTextPosBottomCenter() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosBottomCenter", nil)
+}
+
+// VideoOverlayTextPosBottomRight says "Bottom right"
+// in the language the app shows.
+//
+// Accessible label for bottom-right overlay anchor.
+func VideoOverlayTextPosBottomRight() string {
+	return In(i18n.Locale()).VideoOverlayTextPosBottomRight()
+}
+
+// VideoOverlayTextPosBottomRight says "Bottom right"
+// in the language of msgs.
+//
+// Accessible label for bottom-right overlay anchor.
+func (msgs Messages) VideoOverlayTextPosBottomRight() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosBottomRight", nil)
+}
+
+// VideoOverlayTextSizeLabel says "Size"
+// in the language the app shows.
+//
+// Label for the relative font size slider (2%-15% of video height).
+func VideoOverlayTextSizeLabel() string { return In(i18n.Locale()).VideoOverlayTextSizeLabel() }
+
+// VideoOverlayTextSizeLabel says "Size"
+// in the language of msgs.
+//
+// Label for the relative font size slider (2%-15% of video height).
+func (msgs Messages) VideoOverlayTextSizeLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextSizeLabel", nil)
+}
+
+// VideoOverlayTextWeightLabel says "Weight"
+// in the language the app shows.
+//
+// Label for the font weight segmented control.
+func VideoOverlayTextWeightLabel() string { return In(i18n.Locale()).VideoOverlayTextWeightLabel() }
+
+// VideoOverlayTextWeightLabel says "Weight"
+// in the language of msgs.
+//
+// Label for the font weight segmented control.
+func (msgs Messages) VideoOverlayTextWeightLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextWeightLabel", nil)
+}
+
+// VideoOverlayTextWeightNormal says "Regular"
+// in the language the app shows.
+//
+// Font weight option for regular text.
+func VideoOverlayTextWeightNormal() string { return In(i18n.Locale()).VideoOverlayTextWeightNormal() }
+
+// VideoOverlayTextWeightNormal says "Regular"
+// in the language of msgs.
+//
+// Font weight option for regular text.
+func (msgs Messages) VideoOverlayTextWeightNormal() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextWeightNormal", nil)
+}
+
+// VideoOverlayTextWeightBold says "Bold"
+// in the language the app shows.
+//
+// Font weight option for bold text.
+func VideoOverlayTextWeightBold() string { return In(i18n.Locale()).VideoOverlayTextWeightBold() }
+
+// VideoOverlayTextWeightBold says "Bold"
+// in the language of msgs.
+//
+// Font weight option for bold text.
+func (msgs Messages) VideoOverlayTextWeightBold() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextWeightBold", nil)
+}
+
+// VideoOverlayTextColorLabel says "Color"
+// in the language the app shows.
+//
+// Label for the 6-color high-contrast swatch row.
+func VideoOverlayTextColorLabel() string { return In(i18n.Locale()).VideoOverlayTextColorLabel() }
+
+// VideoOverlayTextColorLabel says "Color"
+// in the language of msgs.
+//
+// Label for the 6-color high-contrast swatch row.
+func (msgs Messages) VideoOverlayTextColorLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextColorLabel", nil)
+}
+
+// VideoOverlayTextColorWhite says "White"
+// in the language the app shows.
+//
+// Accessible label for the white text color swatch.
+func VideoOverlayTextColorWhite() string { return In(i18n.Locale()).VideoOverlayTextColorWhite() }
+
+// VideoOverlayTextColorWhite says "White"
+// in the language of msgs.
+//
+// Accessible label for the white text color swatch.
+func (msgs Messages) VideoOverlayTextColorWhite() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextColorWhite", nil)
+}
+
+// VideoOverlayTextColorAmber says "Amber"
+// in the language the app shows.
+//
+// Accessible label for the amber text color swatch.
+func VideoOverlayTextColorAmber() string { return In(i18n.Locale()).VideoOverlayTextColorAmber() }
+
+// VideoOverlayTextColorAmber says "Amber"
+// in the language of msgs.
+//
+// Accessible label for the amber text color swatch.
+func (msgs Messages) VideoOverlayTextColorAmber() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextColorAmber", nil)
+}
+
+// VideoOverlayTextColorBlack says "Black"
+// in the language the app shows.
+//
+// Accessible label for the black text color swatch.
+func VideoOverlayTextColorBlack() string { return In(i18n.Locale()).VideoOverlayTextColorBlack() }
+
+// VideoOverlayTextColorBlack says "Black"
+// in the language of msgs.
+//
+// Accessible label for the black text color swatch.
+func (msgs Messages) VideoOverlayTextColorBlack() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextColorBlack", nil)
+}
+
+// VideoOverlayTextColorRed says "Red"
+// in the language the app shows.
+//
+// Accessible label for the red text color swatch.
+func VideoOverlayTextColorRed() string { return In(i18n.Locale()).VideoOverlayTextColorRed() }
+
+// VideoOverlayTextColorRed says "Red"
+// in the language of msgs.
+//
+// Accessible label for the red text color swatch.
+func (msgs Messages) VideoOverlayTextColorRed() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextColorRed", nil)
+}
+
+// VideoOverlayTextColorGreen says "Green"
+// in the language the app shows.
+//
+// Accessible label for the green text color swatch.
+func VideoOverlayTextColorGreen() string { return In(i18n.Locale()).VideoOverlayTextColorGreen() }
+
+// VideoOverlayTextColorGreen says "Green"
+// in the language of msgs.
+//
+// Accessible label for the green text color swatch.
+func (msgs Messages) VideoOverlayTextColorGreen() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextColorGreen", nil)
+}
+
+// VideoOverlayTextColorBlue says "Blue"
+// in the language the app shows.
+//
+// Accessible label for the blue text color swatch.
+func VideoOverlayTextColorBlue() string { return In(i18n.Locale()).VideoOverlayTextColorBlue() }
+
+// VideoOverlayTextColorBlue says "Blue"
+// in the language of msgs.
+//
+// Accessible label for the blue text color swatch.
+func (msgs Messages) VideoOverlayTextColorBlue() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextColorBlue", nil)
+}
+
+// VideoOverlayTextBackdropLabel says "Backdrop"
+// in the language the app shows.
+//
+// Label for the 3-state adaptive backdrop control.
+func VideoOverlayTextBackdropLabel() string { return In(i18n.Locale()).VideoOverlayTextBackdropLabel() }
+
+// VideoOverlayTextBackdropLabel says "Backdrop"
+// in the language of msgs.
+//
+// Label for the 3-state adaptive backdrop control.
+func (msgs Messages) VideoOverlayTextBackdropLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextBackdropLabel", nil)
+}
+
+// VideoOverlayTextBackdropOutline says "Outline"
+// in the language the app shows.
+//
+// Backdrop option with stroke outline and shadow.
+func VideoOverlayTextBackdropOutline() string {
+	return In(i18n.Locale()).VideoOverlayTextBackdropOutline()
+}
+
+// VideoOverlayTextBackdropOutline says "Outline"
+// in the language of msgs.
+//
+// Backdrop option with stroke outline and shadow.
+func (msgs Messages) VideoOverlayTextBackdropOutline() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextBackdropOutline", nil)
+}
+
+// VideoOverlayTextBackdropBox says "Box"
+// in the language the app shows.
+//
+// Backdrop option with a translucent contrasting box.
+func VideoOverlayTextBackdropBox() string { return In(i18n.Locale()).VideoOverlayTextBackdropBox() }
+
+// VideoOverlayTextBackdropBox says "Box"
+// in the language of msgs.
+//
+// Backdrop option with a translucent contrasting box.
+func (msgs Messages) VideoOverlayTextBackdropBox() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextBackdropBox", nil)
+}
+
+// VideoOverlayTextBackdropNone says "None"
+// in the language the app shows.
+//
+// Backdrop option with no outline, shadow, or box.
+func VideoOverlayTextBackdropNone() string { return In(i18n.Locale()).VideoOverlayTextBackdropNone() }
+
+// VideoOverlayTextBackdropNone says "None"
+// in the language of msgs.
+//
+// Backdrop option with no outline, shadow, or box.
+func (msgs Messages) VideoOverlayTextBackdropNone() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextBackdropNone", nil)
+}
+
+// VideoOverlayTextOpacityLabel says "Opacity"
+// in the language the app shows.
+//
+// Label for the overlay opacity slider (20%-100%).
+func VideoOverlayTextOpacityLabel() string { return In(i18n.Locale()).VideoOverlayTextOpacityLabel() }
+
+// VideoOverlayTextOpacityLabel says "Opacity"
+// in the language of msgs.
+//
+// Label for the overlay opacity slider (20%-100%).
+func (msgs Messages) VideoOverlayTextOpacityLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextOpacityLabel", nil)
+}
+
+// VideoOverlayTextEmptyHint says "Enter text for each item to start processing"
+// in the language the app shows.
+//
+// Light inline footer hint shown when submit is disabled because an item
+// has blank text.
+func VideoOverlayTextEmptyHint() string { return In(i18n.Locale()).VideoOverlayTextEmptyHint() }
+
+// VideoOverlayTextEmptyHint says "Enter text for each item to start processing"
+// in the language of msgs.
+//
+// Light inline footer hint shown when submit is disabled because an item
+// has blank text.
+func (msgs Messages) VideoOverlayTextEmptyHint() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextEmptyHint", nil)
+}
+
+// VideoOverlayTextSourceTooShort says "This video is too short (must be at least 0.1s)"
+// in the language the app shows.
+//
+// Alert shown when the source video duration is shorter than 100ms.
+func VideoOverlayTextSourceTooShort() string {
+	return In(i18n.Locale()).VideoOverlayTextSourceTooShort()
+}
+
+// VideoOverlayTextSourceTooShort says "This video is too short (must be at least 0.1s)"
+// in the language of msgs.
+//
+// Alert shown when the source video duration is shorter than 100ms.
+func (msgs Messages) VideoOverlayTextSourceTooShort() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextSourceTooShort", nil)
+}
+
+// VideoOverlayTextItemErrorEmpty says "Item {index}: text cannot be empty"
+// in the language the app shows.
+//
+// Validation error when an overlay item has blank text.
+func VideoOverlayTextItemErrorEmpty(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemErrorEmpty(index)
+}
+
+// VideoOverlayTextItemErrorEmpty says "Item {index}: text cannot be empty"
+// in the language of msgs.
+//
+// Validation error when an overlay item has blank text.
+func (msgs Messages) VideoOverlayTextItemErrorEmpty(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemErrorEmpty", map[string]any{"index": index})
+}
+
+// VideoOverlayTextItemErrorTooLong says "Item {index}: text exceeds {max} characters"
+// in the language the app shows.
+//
+// Validation error when an overlay item exceeds max character count.
+func VideoOverlayTextItemErrorTooLong(index int, max int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemErrorTooLong(index, max)
+}
+
+// VideoOverlayTextItemErrorTooLong says "Item {index}: text exceeds {max} characters"
+// in the language of msgs.
+//
+// Validation error when an overlay item exceeds max character count.
+func (msgs Messages) VideoOverlayTextItemErrorTooLong(index int, max int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemErrorTooLong", map[string]any{"index": index, "max": max})
+}
+
+// VideoOverlayTextItemErrorTimeFormat says "Item {index}: invalid time format (use mm:ss.ms)"
+// in the language the app shows.
+//
+// Validation error when start or end timecode cannot be parsed.
+func VideoOverlayTextItemErrorTimeFormat(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemErrorTimeFormat(index)
+}
+
+// VideoOverlayTextItemErrorTimeFormat says "Item {index}: invalid time format (use mm:ss.ms)"
+// in the language of msgs.
+//
+// Validation error when start or end timecode cannot be parsed.
+func (msgs Messages) VideoOverlayTextItemErrorTimeFormat(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemErrorTimeFormat", map[string]any{"index": index})
+}
+
+// VideoOverlayTextItemErrorRange says "Item {index}: time range must stay within the video and end after start"
+// in the language the app shows.
+//
+// Validation error when item time range is out of bounds or inverted.
+func VideoOverlayTextItemErrorRange(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemErrorRange(index)
+}
+
+// VideoOverlayTextItemErrorRange says "Item {index}: time range must stay within the video and end after start"
+// in the language of msgs.
+//
+// Validation error when item time range is out of bounds or inverted.
+func (msgs Messages) VideoOverlayTextItemErrorRange(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemErrorRange", map[string]any{"index": index})
+}
+
+// VideoOverlayTextItemErrorTooShort says "Item {index}: duration must be at least 0.1s"
+// in the language the app shows.
+//
+// Validation error when item duration is shorter than 100ms.
+func VideoOverlayTextItemErrorTooShort(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemErrorTooShort(index)
+}
+
+// VideoOverlayTextItemErrorTooShort says "Item {index}: duration must be at least 0.1s"
+// in the language of msgs.
+//
+// Validation error when item duration is shorter than 100ms.
+func (msgs Messages) VideoOverlayTextItemErrorTooShort(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemErrorTooShort", map[string]any{"index": index})
+}
+
+// VideoOverlayTextItemErrorInvalidFont says "Item {index}: font family contains invalid characters"
+// in the language the app shows.
+//
+// Validation error when font family exceeds max length or has control
+// chars.
+func VideoOverlayTextItemErrorInvalidFont(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemErrorInvalidFont(index)
+}
+
+// VideoOverlayTextItemErrorInvalidFont says "Item {index}: font family contains invalid characters"
+// in the language of msgs.
+//
+// Validation error when font family exceeds max length or has control
+// chars.
+func (msgs Messages) VideoOverlayTextItemErrorInvalidFont(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemErrorInvalidFont", map[string]any{"index": index})
+}
+
+// VideoOverlayTextItemErrorInvalidStyle says "Item {index}: style parameters are out of range"
+// in the language the app shows.
+//
+// Validation error when style parameters are out of valid bounds.
+func VideoOverlayTextItemErrorInvalidStyle(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemErrorInvalidStyle(index)
+}
+
+// VideoOverlayTextItemErrorInvalidStyle says "Item {index}: style parameters are out of range"
+// in the language of msgs.
+//
+// Validation error when style parameters are out of valid bounds.
+func (msgs Messages) VideoOverlayTextItemErrorInvalidStyle(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemErrorInvalidStyle", map[string]any{"index": index})
+}
+
+// VideoOverlayTextTooManyItems says "You can add up to {max} text items"
+// in the language the app shows.
+//
+// Validation error when text item count exceeds maximum.
+func VideoOverlayTextTooManyItems(max int) string {
+	return In(i18n.Locale()).VideoOverlayTextTooManyItems(max)
+}
+
+// VideoOverlayTextTooManyItems says "You can add up to {max} text items"
+// in the language of msgs.
+//
+// Validation error when text item count exceeds maximum.
+func (msgs Messages) VideoOverlayTextTooManyItems(max int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextTooManyItems", map[string]any{"max": max})
 }

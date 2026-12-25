@@ -1,4 +1,4 @@
-"""领域套件 11：视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环与本地转码队列三语言窄视口端到端验收"""
+"""领域套件 11：视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环、视频合入新音轨、标题与字幕及三语言窄视口端到端验收"""
 
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ from e2e.media_fixtures import decode_png_rgba, sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
 from e2e.video_speed_flow import run_narrow_locale_video_speed_flow, run_video_speed_flow
 from e2e.video_mux_flow import _run_narrow_locale_mux_flow, _run_video_mux_flow
+from e2e.video_overlay_text_flow import (
+    run_narrow_locale_overlay_text_flow,
+    run_video_overlay_text_flow,
+)
 from e2e.video_trim_flow import (
     PALETTE,
     _assert_no_overlap_with,
@@ -792,6 +796,10 @@ def _run_video_editing_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path,
             mv_video_id, stress_video_id,
         )
+        run_video_overlay_text_flow(
+            automation, ctx, rd, project_id, db_path, media_root, temp_path,
+            mv_video_id, stress_video_id, video_id,
+        )
         dom.flush_pending(automation)
         automation.menu("文件", "退出 Kurobako")
 
@@ -811,6 +819,9 @@ def _run_narrow_locale_flows(
         automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=False,
     )
     _run_narrow_locale_mux_flow(
+        automation, env, ctx, temp_path, locale_tag=locale_tag,
+    )
+    run_narrow_locale_overlay_text_flow(
         automation, env, ctx, temp_path, locale_tag=locale_tag,
     )
     run_narrow_locale_audio_fade_flow(

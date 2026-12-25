@@ -23,6 +23,7 @@ import {
   Rotate3d,
   Scissors,
   SlidersHorizontal,
+  Type,
   XIcon,
 } from "@/components/ui/icons";
 import type { NodeVersion, TaskSummary } from "@/api/client";
@@ -44,6 +45,10 @@ import {
 } from "@/components/shared/videoFrameExtract";
 import { canSpeedVideoSource, type VideoSpeedTarget } from "@/components/shared/videoSpeed";
 import { canMuxVideoSource, type VideoMuxTarget } from "@/components/shared/videoMux";
+import {
+  canOverlayTextVideoSource,
+  type VideoOverlayTextTarget,
+} from "@/components/shared/videoOverlayText";
 import { canTrimVideoSource, type VideoTrimTarget } from "@/components/shared/videoTrim";
 import { ViewerBranchFeedback, ViewerStatusBanner } from "@/components/shared/ViewerStatusBanner";
 import {
@@ -100,6 +105,7 @@ interface MediaViewerProps {
   onSpeedVideo?: (target: VideoSpeedTarget) => void;
   onFadeAudio?: (target: AudioFadeTarget) => void;
   onMuxAudio?: (target: VideoMuxTarget) => void;
+  onOverlayText?: (target: VideoOverlayTextTarget) => void;
   pendingVideoFrameReload?: PendingVideoFrameReload | null;
   onExtractVideoFrame?: (
     request: ViewerVideoFrameExtractRequest,
@@ -133,6 +139,7 @@ function MediaViewerContent({
   onSpeedVideo,
   onFadeAudio,
   onMuxAudio,
+  onOverlayText,
   pendingVideoFrameReload = null,
   onExtractVideoFrame,
   onRetryVideoFrameReload,
@@ -223,51 +230,24 @@ function MediaViewerContent({
     pendingReload: activeVideoFrameReload,
     onExtract: onExtractVideoFrame,
   });
+  const singleSourceInput = {
+    kind: value.kind,
+    nodeID: value.nodeID,
+    assetID: versionState.effectiveValue.assetID,
+    mediaURL: media.media_url,
+  };
+  const isSingleView = viewMode === "single";
   const canExtractFrame =
-    viewMode === "single" &&
-    Boolean(onExtractVideoFrame) &&
-    canExtractVideoFrameSource({
-      kind: value.kind,
-      nodeID: value.nodeID,
-      assetID: versionState.effectiveValue.assetID,
-      mediaURL: media.media_url,
-    });
+    isSingleView && Boolean(onExtractVideoFrame) && canExtractVideoFrameSource(singleSourceInput);
   const canTrimVideo =
-    viewMode === "single" &&
-    Boolean(onTrimVideo) &&
-    canTrimVideoSource({
-      kind: value.kind,
-      nodeID: value.nodeID,
-      assetID: versionState.effectiveValue.assetID,
-      mediaURL: media.media_url,
-    });
+    isSingleView && Boolean(onTrimVideo) && canTrimVideoSource(singleSourceInput);
   const canSpeedVideo =
-    viewMode === "single" &&
-    Boolean(onSpeedVideo) &&
-    canSpeedVideoSource({
-      kind: value.kind,
-      nodeID: value.nodeID,
-      assetID: versionState.effectiveValue.assetID,
-      mediaURL: media.media_url,
-    });
+    isSingleView && Boolean(onSpeedVideo) && canSpeedVideoSource(singleSourceInput);
   const canFadeAudio =
-    viewMode === "single" &&
-    Boolean(onFadeAudio) &&
-    canFadeAudioSource({
-      kind: value.kind,
-      nodeID: value.nodeID,
-      assetID: versionState.effectiveValue.assetID,
-      mediaURL: media.media_url,
-    });
-  const canMuxAudio =
-    viewMode === "single" &&
-    Boolean(onMuxAudio) &&
-    canMuxVideoSource({
-      kind: value.kind,
-      nodeID: value.nodeID,
-      assetID: versionState.effectiveValue.assetID,
-      mediaURL: media.media_url,
-    });
+    isSingleView && Boolean(onFadeAudio) && canFadeAudioSource(singleSourceInput);
+  const canMuxAudio = isSingleView && Boolean(onMuxAudio) && canMuxVideoSource(singleSourceInput);
+  const canOverlayText =
+    isSingleView && Boolean(onOverlayText) && canOverlayTextVideoSource(singleSourceInput);
   useEffect(() => {
     if ((!canExtractFrame || extractState.disabled) && extractMenuOpen) {
       setExtractMenuOpen(false);
@@ -398,6 +378,21 @@ function MediaViewerContent({
       return;
     }
     onMuxAudio({
+      sourceNodeID: value.nodeID,
+      sourceAssetID: versionState.effectiveValue.assetID,
+      media,
+    });
+  };
+  const overlayTextCurrentVideo = () => {
+    if (
+      !canOverlayText ||
+      !value.nodeID ||
+      !versionState.effectiveValue.assetID ||
+      !onOverlayText
+    ) {
+      return;
+    }
+    onOverlayText({
       sourceNodeID: value.nodeID,
       sourceAssetID: versionState.effectiveValue.assetID,
       media,
@@ -575,78 +570,38 @@ function MediaViewerContent({
               ) : null}
               {canEditImage ? (
                 <>
-                  <TooltipHint
+                  <StageOrbButton
+                    onContextMenu={stopControlContextMenu}
                     label={messages.canvasMenuCrop()}
-                    delay={300}
-                    side="bottom"
-                    sideOffset={6}
+                    testID="viewer-crop-button"
+                    onClick={() => editCurrentImage("crop")}
                   >
-                    <button
-                      className="viewer-stage-orb"
-                      data-media-focus="outer"
-                      type="button"
-                      aria-label={messages.canvasMenuCrop()}
-                      data-testid="viewer-crop-button"
-                      onContextMenu={stopControlContextMenu}
-                      onClick={() => editCurrentImage("crop")}
-                    >
-                      <Crop size={14} aria-hidden="true" />
-                    </button>
-                  </TooltipHint>
-                  <TooltipHint
+                    <Crop size={14} aria-hidden="true" />
+                  </StageOrbButton>
+                  <StageOrbButton
+                    onContextMenu={stopControlContextMenu}
                     label={messages.canvasMenuAnnotate()}
-                    delay={300}
-                    side="bottom"
-                    sideOffset={6}
+                    testID="viewer-annotate-button"
+                    onClick={() => editCurrentImage("annotate")}
                   >
-                    <button
-                      className="viewer-stage-orb"
-                      data-media-focus="outer"
-                      type="button"
-                      aria-label={messages.canvasMenuAnnotate()}
-                      data-testid="viewer-annotate-button"
-                      onContextMenu={stopControlContextMenu}
-                      onClick={() => editCurrentImage("annotate")}
-                    >
-                      <PencilLine size={14} aria-hidden="true" />
-                    </button>
-                  </TooltipHint>
-                  <TooltipHint
+                    <PencilLine size={14} aria-hidden="true" />
+                  </StageOrbButton>
+                  <StageOrbButton
+                    onContextMenu={stopControlContextMenu}
                     label={messages.canvasMenuInpaint()}
-                    delay={300}
-                    side="bottom"
-                    sideOffset={6}
+                    testID="viewer-inpaint-button"
+                    onClick={() => editCurrentImage("inpaint")}
                   >
-                    <button
-                      className="viewer-stage-orb"
-                      data-media-focus="outer"
-                      type="button"
-                      aria-label={messages.canvasMenuInpaint()}
-                      data-testid="viewer-inpaint-button"
-                      onContextMenu={stopControlContextMenu}
-                      onClick={() => editCurrentImage("inpaint")}
-                    >
-                      <Paintbrush size={14} aria-hidden="true" />
-                    </button>
-                  </TooltipHint>
-                  <TooltipHint
+                    <Paintbrush size={14} aria-hidden="true" />
+                  </StageOrbButton>
+                  <StageOrbButton
+                    onContextMenu={stopControlContextMenu}
                     label={messages.canvasMenuAngle()}
-                    delay={300}
-                    side="bottom"
-                    sideOffset={6}
+                    testID="viewer-angle-button"
+                    onClick={() => editCurrentImage("angle")}
                   >
-                    <button
-                      className="viewer-stage-orb"
-                      data-media-focus="outer"
-                      type="button"
-                      aria-label={messages.canvasMenuAngle()}
-                      data-testid="viewer-angle-button"
-                      onContextMenu={stopControlContextMenu}
-                      onClick={() => editCurrentImage("angle")}
-                    >
-                      <Rotate3d size={14} aria-hidden="true" />
-                    </button>
-                  </TooltipHint>
+                    <Rotate3d size={14} aria-hidden="true" />
+                  </StageOrbButton>
                 </>
               ) : null}
               {canExtractFrame ? (
@@ -661,84 +616,54 @@ function MediaViewerContent({
                 />
               ) : null}
               {canTrimVideo ? (
-                <TooltipHint
+                <StageOrbButton
+                  onContextMenu={stopControlContextMenu}
                   label={messages.canvasMenuTrimVideo()}
-                  delay={300}
-                  side="bottom"
-                  sideOffset={6}
+                  testID="viewer-trim-video-button"
+                  onClick={trimCurrentVideo}
                 >
-                  <button
-                    className="viewer-stage-orb"
-                    data-media-focus="outer"
-                    type="button"
-                    aria-label={messages.canvasMenuTrimVideo()}
-                    data-testid="viewer-trim-video-button"
-                    onContextMenu={stopControlContextMenu}
-                    onClick={trimCurrentVideo}
-                  >
-                    <Scissors size={14} aria-hidden="true" />
-                  </button>
-                </TooltipHint>
+                  <Scissors size={14} aria-hidden="true" />
+                </StageOrbButton>
               ) : null}
               {canSpeedVideo ? (
-                <TooltipHint
+                <StageOrbButton
+                  onContextMenu={stopControlContextMenu}
                   label={messages.canvasMenuSpeedVideo()}
-                  delay={300}
-                  side="bottom"
-                  sideOffset={6}
+                  testID="viewer-speed-video-button"
+                  onClick={speedCurrentVideo}
                 >
-                  <button
-                    className="viewer-stage-orb"
-                    data-media-focus="outer"
-                    type="button"
-                    aria-label={messages.canvasMenuSpeedVideo()}
-                    data-testid="viewer-speed-video-button"
-                    onContextMenu={stopControlContextMenu}
-                    onClick={speedCurrentVideo}
-                  >
-                    <Gauge size={14} aria-hidden="true" />
-                  </button>
-                </TooltipHint>
+                  <Gauge size={14} aria-hidden="true" />
+                </StageOrbButton>
               ) : null}
               {canFadeAudio ? (
-                <TooltipHint
+                <StageOrbButton
+                  onContextMenu={stopControlContextMenu}
                   label={messages.canvasMenuAudioFade()}
-                  delay={300}
-                  side="bottom"
-                  sideOffset={6}
+                  testID="viewer-audio-fade-button"
+                  onClick={fadeCurrentAudio}
                 >
-                  <button
-                    className="viewer-stage-orb"
-                    data-media-focus="outer"
-                    type="button"
-                    aria-label={messages.canvasMenuAudioFade()}
-                    data-testid="viewer-audio-fade-button"
-                    onContextMenu={stopControlContextMenu}
-                    onClick={fadeCurrentAudio}
-                  >
-                    <SlidersHorizontal size={14} aria-hidden="true" />
-                  </button>
-                </TooltipHint>
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                </StageOrbButton>
               ) : null}
               {canMuxAudio ? (
-                <TooltipHint
+                <StageOrbButton
+                  onContextMenu={stopControlContextMenu}
                   label={messages.canvasMenuMuxAudio()}
-                  delay={300}
-                  side="bottom"
-                  sideOffset={6}
+                  testID="viewer-mux-audio-button"
+                  onClick={muxCurrentVideo}
                 >
-                  <button
-                    className="viewer-stage-orb"
-                    data-media-focus="outer"
-                    type="button"
-                    aria-label={messages.canvasMenuMuxAudio()}
-                    data-testid="viewer-mux-audio-button"
-                    onContextMenu={stopControlContextMenu}
-                    onClick={muxCurrentVideo}
-                  >
-                    <AudioLines size={14} aria-hidden="true" />
-                  </button>
-                </TooltipHint>
+                  <AudioLines size={14} aria-hidden="true" />
+                </StageOrbButton>
+              ) : null}
+              {canOverlayText ? (
+                <StageOrbButton
+                  onContextMenu={stopControlContextMenu}
+                  label={messages.canvasMenuOverlayText()}
+                  testID="viewer-overlay-text-button"
+                  onClick={overlayTextCurrentVideo}
+                >
+                  <Type size={14} aria-hidden="true" />
+                </StageOrbButton>
               ) : null}
               <TooltipHint
                 label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
@@ -898,6 +823,7 @@ function MediaViewerContent({
             onSpeedVideo={canSpeedVideo ? speedCurrentVideo : undefined}
             onFadeAudio={canFadeAudio ? fadeCurrentAudio : undefined}
             onMuxAudio={canMuxAudio ? muxCurrentVideo : undefined}
+            onOverlayText={canOverlayText ? overlayTextCurrentVideo : undefined}
             extractFrame={
               canExtractFrame
                 ? {
@@ -1069,4 +995,36 @@ function shouldNavigateViewerVersion(target: EventTarget | null, root: HTMLEleme
     return false;
   }
   return Boolean(target.closest("[data-testid=media-viewer-stage]"));
+}
+
+interface StageOrbButtonProps {
+  readonly label: string;
+  readonly testID: string;
+  readonly onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+  readonly onClick: () => void;
+  readonly children: React.ReactNode;
+}
+
+function StageOrbButton({
+  label,
+  testID,
+  onContextMenu,
+  onClick,
+  children,
+}: StageOrbButtonProps): React.JSX.Element {
+  return (
+    <TooltipHint label={label} delay={300} side="bottom" sideOffset={6}>
+      <button
+        className="viewer-stage-orb"
+        data-media-focus="outer"
+        type="button"
+        aria-label={label}
+        data-testid={testID}
+        onContextMenu={onContextMenu}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+    </TooltipHint>
+  );
 }

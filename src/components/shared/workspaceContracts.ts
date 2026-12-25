@@ -30,6 +30,7 @@ import type {
 import type { AudioFadeCommitInput, AudioFadeTarget } from "./audioFade";
 import type { VideoSpeedCommitInput, VideoSpeedTarget } from "./videoSpeed";
 import type { VideoMuxCommitInput, VideoMuxTarget } from "./videoMux";
+import type { VideoOverlayTextCommitInput, VideoOverlayTextTarget } from "./videoOverlayText";
 import type { VideoTrimCommitInput, VideoTrimTarget } from "./videoTrim";
 import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
 
@@ -453,5 +454,9 @@ export interface CanvasOverlaySlotProps {
   openVideoMuxFromViewer: (target: VideoMuxTarget) => void;
   closeVideoMux: () => void;
   commitVideoMux: (commit: VideoMuxCommitInput) => Promise<void>;
+  videoOverlayTextTarget: VideoOverlayTextTarget | null;
+  openVideoOverlayTextFromViewer: (target: VideoOverlayTextTarget) => void;
+  closeVideoOverlayText: () => void;
+  commitVideoOverlayText: (commit: VideoOverlayTextCommitInput) => Promise<void>;
   showNotice: (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
 }

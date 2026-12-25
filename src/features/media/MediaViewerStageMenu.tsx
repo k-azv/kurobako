@@ -10,6 +10,7 @@ import {
   Rotate3d,
   Scissors,
   SlidersHorizontal,
+  Type,
 } from "@/components/ui/icons";
 import { ContextMenu, MenuItem, useMenuFocusReturn } from "@/components/ui/menu";
 import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
@@ -30,6 +31,7 @@ export interface MediaViewerStageMenuProps {
   onSpeedVideo?: () => void;
   onFadeAudio?: () => void;
   onMuxAudio?: () => void;
+  onOverlayText?: () => void;
   extractFrame?: {
     readonly currentTimeMs: number;
     readonly disabled: boolean;
@@ -50,6 +52,7 @@ export function MediaViewerStageMenu({
   onSpeedVideo,
   onFadeAudio,
   onMuxAudio,
+  onOverlayText,
   extractFrame,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
@@ -126,6 +129,15 @@ export function MediaViewerStageMenu({
           onClick={() => runAction(onMuxAudio)}
         >
           {messages.canvasMenuMuxAudio()}
+        </MenuItem>
+      ) : null}
+      {onOverlayText ? (
+        <MenuItem
+          testID="viewer-stage-overlay-text"
+          icon={<Type size={15} />}
+          onClick={() => runAction(onOverlayText)}
+        >
+          {messages.canvasMenuOverlayText()}
         </MenuItem>
       ) : null}
       {onEditImage ? (

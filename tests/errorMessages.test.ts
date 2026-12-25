@@ -335,6 +335,31 @@ describe("structured AppError decoding and bilingual rendering", () => {
         "Keep at least one audio track above 0% volume",
         "请至少保留一条音轨的音量高于 0%",
       ],
+      [
+        "video_overlay_text_invalid_params",
+        "Invalid title or subtitle settings. Check the text items and options",
+        "标题与字幕参数无效，请检查条目与选项配置",
+      ],
+      [
+        "video_overlay_text_empty_text",
+        "Text content cannot be empty",
+        "文本内容不能为空",
+      ],
+      [
+        "video_overlay_text_invalid_range",
+        "Invalid display time range. Check the start and end times",
+        "显示时间区间无效，请检查起止时间",
+      ],
+      [
+        "video_overlay_text_font_unavailable",
+        "Selected font is not available on this system",
+        "所选字体在当前系统中不可用",
+      ],
+      [
+        "video_overlay_text_filter_unavailable",
+        "FFmpeg is missing subtitle rendering support with Unicode line breaking",
+        "当前 FFmpeg 缺少支持 Unicode 断行的字幕渲染滤镜",
+      ],
     ];
     setLocaleForTest("en");
     for (const [code, enText] of cases) {

@@ -45,6 +45,7 @@ import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { VideoSpeedModal } from "@/features/video-editor/VideoSpeedModal";
 import { VideoMuxAudioModal } from "@/features/video-editor/VideoMuxAudioModal";
+import { VideoOverlayTextModal } from "@/features/video-editor/VideoOverlayTextModal";
 import { VideoTrimModal } from "@/features/video-editor/VideoTrimModal";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { TaskListPopover } from "./TaskListPopover";
@@ -77,6 +78,7 @@ function renderWorkspaceOverlays(
           onSpeedVideo={slot.openVideoSpeedFromViewer}
           onFadeAudio={slot.openAudioFadeFromViewer}
           onMuxAudio={slot.openVideoMuxFromViewer}
+          onOverlayText={slot.openVideoOverlayTextFromViewer}
           tasksByID={slot.viewerTasksByID}
           latestTask={slot.viewerLatestTask}
           taskControl={slot.taskControl}
@@ -251,6 +253,25 @@ function renderWorkspaceOverlays(
               sourceNodeID: slot.videoMuxTarget!.sourceNodeID,
               sourceAssetID: slot.videoMuxTarget!.sourceAssetID,
               ...input,
+            })
+          }
+        />
+      ) : null}
+
+      {slot.videoOverlayTextTarget ? (
+        <VideoOverlayTextModal
+          open
+          sourceURL={slot.videoOverlayTextTarget.media.media_url}
+          sourceName={slot.videoOverlayTextTarget.media.name}
+          durationMs={slot.videoOverlayTextTarget.media.duration_ms}
+          videoWidth={slot.videoOverlayTextTarget.media.width}
+          videoHeight={slot.videoOverlayTextTarget.media.height}
+          onClose={slot.closeVideoOverlayText}
+          onSubmit={(items) =>
+            slot.commitVideoOverlayText({
+              sourceNodeID: slot.videoOverlayTextTarget!.sourceNodeID,
+              sourceAssetID: slot.videoOverlayTextTarget!.sourceAssetID,
+              items,
             })
           }
         />

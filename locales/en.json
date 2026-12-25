@@ -3622,6 +3622,10 @@
   "@tasksLocalOpVideoMuxAudio": {
     "description": "Localized operation label shown on local media job cards and completion notices for muxing an audio track into a video."
   },
+  "tasksLocalOpVideoOverlayText": "Titles & Subtitles",
+  "@tasksLocalOpVideoOverlayText": {
+    "description": "Localized operation label shown on local media job cards and completion notices for overlaying titles and subtitles onto a video."
+  },
   "tasksLocalOpFallback": "Media processing",
   "@tasksLocalOpFallback": {
     "description": "Fallback localized operation label for an unregistered local media processing operation."
@@ -8268,6 +8272,16 @@
       }
     }
   },
+  "nodeVideoOverlayTextName": "{sourceName} · Text",
+  "@nodeVideoOverlayTextName": {
+    "description": "Default automatic node name for a video node created by overlaying titles and subtitles onto a source video node.",
+    "placeholders": {
+      "sourceName": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
   "nodeVideoSpeedName": "{sourceName} · Speed",
   "@nodeVideoSpeedName": {
     "description": "Default automatic node name for a video node created by adjusting the playback speed of a source video node.",
@@ -8373,6 +8387,26 @@
   "errVideoMuxSilentOutput": "Keep at least one audio track above 0% volume",
   "@errVideoMuxSilentOutput": {
     "description": "Error when all active audio tracks are muted to 0% volume."
+  },
+  "errVideoOverlayTextInvalidParams": "Invalid title or subtitle settings. Check the text items and options",
+  "@errVideoOverlayTextInvalidParams": {
+    "description": "Error when video overlay text request parameters or item styles are invalid."
+  },
+  "errVideoOverlayTextEmptyText": "Text content cannot be empty",
+  "@errVideoOverlayTextEmptyText": {
+    "description": "Error when a video overlay text item has empty or whitespace-only text."
+  },
+  "errVideoOverlayTextInvalidRange": "Invalid display time range. Check the start and end times",
+  "@errVideoOverlayTextInvalidRange": {
+    "description": "Error when a video overlay text item has an out-of-bounds or too-short display time range."
+  },
+  "errVideoOverlayTextFontUnavailable": "Selected font is not available on this system",
+  "@errVideoOverlayTextFontUnavailable": {
+    "description": "Error when a requested font family for video overlay text cannot be matched on the current system."
+  },
+  "errVideoOverlayTextFilterUnavailable": "FFmpeg is missing subtitle rendering support with Unicode line breaking",
+  "@errVideoOverlayTextFilterUnavailable": {
+    "description": "Error when the available FFmpeg build lacks a subtitles filter supporting wrap_unicode."
   },
   "errLocalTranscodeFailed": "Local media processing failed",
   "@errLocalTranscodeFailed": {
@@ -9310,6 +9344,26 @@
   "@viewerDerivationSourceAudioFallback": {
     "description": "Fallback name for an unnamed or removed source audio in the derivation source info panel."
   },
+  "viewerDerivationOpVideoOverlayText": "Titles & Subtitles",
+  "@viewerDerivationOpVideoOverlayText": {
+    "description": "Human-readable operation label for videos created by overlaying titles and subtitles."
+  },
+  "viewerDerivationSectionVideoOverlayTextParams": "Overlay Parameters",
+  "@viewerDerivationSectionVideoOverlayTextParams": {
+    "description": "Section heading and table caption for video overlay text parameters in the media viewer source info panel."
+  },
+  "viewerDerivationParamTextItemCount": "Item Count",
+  "@viewerDerivationParamTextItemCount": {
+    "description": "Row label for the number of title and subtitle entries burned into the video."
+  },
+  "viewerDerivationParamFontsUsed": "Fonts Used",
+  "@viewerDerivationParamFontsUsed": {
+    "description": "Row label for the resolved font families used when burning titles and subtitles."
+  },
+  "viewerDerivationParamPreviewText": "First Text",
+  "@viewerDerivationParamPreviewText": {
+    "description": "Row label for the single-line summary of the first title or subtitle entry burned into the video."
+  },
   "canvasMenuMuxAudio": "Mux Audio",
   "@canvasMenuMuxAudio": {
     "description": "Context menu item label for muxing a new audio track into a video node."
@@ -9809,5 +9863,359 @@
   "viewerDerivationAudioAssetFallback": "Audio asset",
   "@viewerDerivationAudioAssetFallback": {
     "description": "Fallback display name when a muxed audio input asset has no recorded name."
+  },
+  "canvasMenuOverlayText": "Titles & Subtitles",
+  "@canvasMenuOverlayText": {
+    "description": "Context menu and viewer entry label for adding timed titles and subtitles to a video node."
+  },
+  "canvasVideoOverlayTextQueued": "Queued titles & subtitles for \"{name}\"",
+  "@canvasVideoOverlayTextQueued": {
+    "description": "Notice shown after a video overlay text job is queued in the background.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "videoOverlayTextSubmitFailed": "Failed to queue titles & subtitles",
+  "@videoOverlayTextSubmitFailed": {
+    "description": "Fallback error message when submitting a video overlay text job fails."
+  },
+  "videoOverlayTextTitle": "Titles & Subtitles",
+  "@videoOverlayTextTitle": {
+    "description": "Title of the video overlay text workbench modal."
+  },
+  "videoOverlayTextClose": "Close",
+  "@videoOverlayTextClose": {
+    "description": "Accessible label for closing the video overlay text modal."
+  },
+  "videoOverlayTextCancel": "Cancel",
+  "@videoOverlayTextCancel": {
+    "description": "Label for the cancel button in the video overlay text modal."
+  },
+  "videoOverlayTextConfirm": "Start Processing",
+  "@videoOverlayTextConfirm": {
+    "description": "Primary submit button label in the video overlay text modal."
+  },
+  "videoOverlayTextPlay": "Play preview",
+  "@videoOverlayTextPlay": {
+    "description": "Accessible label for playing preview inside the video overlay text modal."
+  },
+  "videoOverlayTextPause": "Pause preview",
+  "@videoOverlayTextPause": {
+    "description": "Accessible label for pausing preview inside the video overlay text modal."
+  },
+  "videoOverlayTextVideoAriaLabel": "Title and subtitle video preview",
+  "@videoOverlayTextVideoAriaLabel": {
+    "description": "Accessible label for the video element inside the video overlay text modal."
+  },
+  "videoOverlayTextVideoLoadFailed": "Failed to load video preview",
+  "@videoOverlayTextVideoLoadFailed": {
+    "description": "Error shown when the source video cannot load in the overlay text modal."
+  },
+  "videoOverlayTextTimelineAriaLabel": "Overlay preview timeline",
+  "@videoOverlayTextTimelineAriaLabel": {
+    "description": "Accessible label for the scrub timeline inside the video overlay text modal."
+  },
+  "videoOverlayTextPlayhead": "Playhead",
+  "@videoOverlayTextPlayhead": {
+    "description": "Accessible label for the timeline playhead slider."
+  },
+  "videoOverlayTextItemsHeading": "Text Items ({count}/{max})",
+  "@videoOverlayTextItemsHeading": {
+    "description": "Heading for the timed text item list in the overlay text modal.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextAddTitle": "Title",
+  "@videoOverlayTextAddTitle": {
+    "description": "Button label for adding a preset title overlay item."
+  },
+  "videoOverlayTextAddSubtitle": "Subtitle",
+  "@videoOverlayTextAddSubtitle": {
+    "description": "Button label for adding a preset subtitle overlay item."
+  },
+  "videoOverlayTextItemFallback": "Blank item",
+  "@videoOverlayTextItemFallback": {
+    "description": "Placeholder label shown in the list for an item with empty text."
+  },
+  "videoOverlayTextItemNumber": "Item {index}",
+  "@videoOverlayTextItemNumber": {
+    "description": "Accessible label prefix identifying an overlay text item.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextDeleteItem": "Delete item {index}",
+  "@videoOverlayTextDeleteItem": {
+    "description": "Accessible label for deleting an overlay text item.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextBodyLabel": "Text",
+  "@videoOverlayTextBodyLabel": {
+    "description": "Label for the multiline text textarea of the selected overlay item."
+  },
+  "videoOverlayTextBodyPlaceholder": "Enter title or subtitle text (Enter for new line)",
+  "@videoOverlayTextBodyPlaceholder": {
+    "description": "Placeholder for the multiline text textarea in the overlay text modal."
+  },
+  "videoOverlayTextStartLabel": "Start",
+  "@videoOverlayTextStartLabel": {
+    "description": "Label for the start timecode field of the selected overlay item."
+  },
+  "videoOverlayTextEndLabel": "End",
+  "@videoOverlayTextEndLabel": {
+    "description": "Label for the end timecode field of the selected overlay item."
+  },
+  "videoOverlayTextSetIn": "Set In",
+  "@videoOverlayTextSetIn": {
+    "description": "Button label to capture the current playhead as item start time."
+  },
+  "videoOverlayTextSetOut": "Set Out",
+  "@videoOverlayTextSetOut": {
+    "description": "Button label to capture the current playhead as item end time."
+  },
+  "videoOverlayTextFontLabel": "Font",
+  "@videoOverlayTextFontLabel": {
+    "description": "Label for the searchable system font picker."
+  },
+  "videoOverlayTextFontLoading": "Loading fonts...",
+  "@videoOverlayTextFontLoading": {
+    "description": "Status label shown while loading available system fonts."
+  },
+  "videoOverlayTextFontPlaceholder": "System default",
+  "@videoOverlayTextFontPlaceholder": {
+    "description": "Fallback label when no explicit font family is selected."
+  },
+  "videoOverlayTextFontSearchPlaceholder": "Search fonts...",
+  "@videoOverlayTextFontSearchPlaceholder": {
+    "description": "Search input placeholder in the font combobox."
+  },
+  "videoOverlayTextFontEmpty": "No matching fonts",
+  "@videoOverlayTextFontEmpty": {
+    "description": "Empty state label when font search yields no results."
+  },
+  "videoOverlayTextFontGroupCJK": "Recommended CJK",
+  "@videoOverlayTextFontGroupCJK": {
+    "description": "Group label for CJK-capable system fonts."
+  },
+  "videoOverlayTextFontGroupOther": "Other system fonts",
+  "@videoOverlayTextFontGroupOther": {
+    "description": "Group label for non-CJK system fonts."
+  },
+  "videoOverlayTextFontLoadFailed": "Could not load system font list",
+  "@videoOverlayTextFontLoadFailed": {
+    "description": "Non-blocking warning shown when font discovery fails."
+  },
+  "videoOverlayTextFontRetry": "Retry",
+  "@videoOverlayTextFontRetry": {
+    "description": "Button label to retry loading system fonts."
+  },
+  "videoOverlayTextFontCJKWarning": "Selected font may lack Chinese glyphs",
+  "@videoOverlayTextFontCJKWarning": {
+    "description": "Non-blocking warning when a non-CJK font is selected while the text contains Chinese characters."
+  },
+  "videoOverlayTextUseRecommendedFont": "Use recommended",
+  "@videoOverlayTextUseRecommendedFont": {
+    "description": "Action button to switch to the system recommended CJK font."
+  },
+  "videoOverlayTextPositionLabel": "Position",
+  "@videoOverlayTextPositionLabel": {
+    "description": "Label for the 3x3 safe-zone anchor matrix."
+  },
+  "videoOverlayTextPosTopLeft": "Top left",
+  "@videoOverlayTextPosTopLeft": {
+    "description": "Accessible label for top-left overlay anchor."
+  },
+  "videoOverlayTextPosTopCenter": "Top center",
+  "@videoOverlayTextPosTopCenter": {
+    "description": "Accessible label for top-center overlay anchor."
+  },
+  "videoOverlayTextPosTopRight": "Top right",
+  "@videoOverlayTextPosTopRight": {
+    "description": "Accessible label for top-right overlay anchor."
+  },
+  "videoOverlayTextPosMiddleLeft": "Middle left",
+  "@videoOverlayTextPosMiddleLeft": {
+    "description": "Accessible label for middle-left overlay anchor."
+  },
+  "videoOverlayTextPosMiddleCenter": "Center",
+  "@videoOverlayTextPosMiddleCenter": {
+    "description": "Accessible label for middle-center overlay anchor."
+  },
+  "videoOverlayTextPosMiddleRight": "Middle right",
+  "@videoOverlayTextPosMiddleRight": {
+    "description": "Accessible label for middle-right overlay anchor."
+  },
+  "videoOverlayTextPosBottomLeft": "Bottom left",
+  "@videoOverlayTextPosBottomLeft": {
+    "description": "Accessible label for bottom-left overlay anchor."
+  },
+  "videoOverlayTextPosBottomCenter": "Bottom center",
+  "@videoOverlayTextPosBottomCenter": {
+    "description": "Accessible label for bottom-center overlay anchor."
+  },
+  "videoOverlayTextPosBottomRight": "Bottom right",
+  "@videoOverlayTextPosBottomRight": {
+    "description": "Accessible label for bottom-right overlay anchor."
+  },
+  "videoOverlayTextSizeLabel": "Size",
+  "@videoOverlayTextSizeLabel": {
+    "description": "Label for the relative font size slider (2%-15% of video height)."
+  },
+  "videoOverlayTextWeightLabel": "Weight",
+  "@videoOverlayTextWeightLabel": {
+    "description": "Label for the font weight segmented control."
+  },
+  "videoOverlayTextWeightNormal": "Regular",
+  "@videoOverlayTextWeightNormal": {
+    "description": "Font weight option for regular text."
+  },
+  "videoOverlayTextWeightBold": "Bold",
+  "@videoOverlayTextWeightBold": {
+    "description": "Font weight option for bold text."
+  },
+  "videoOverlayTextColorLabel": "Color",
+  "@videoOverlayTextColorLabel": {
+    "description": "Label for the 6-color high-contrast swatch row."
+  },
+  "videoOverlayTextColorWhite": "White",
+  "@videoOverlayTextColorWhite": {
+    "description": "Accessible label for the white text color swatch."
+  },
+  "videoOverlayTextColorAmber": "Amber",
+  "@videoOverlayTextColorAmber": {
+    "description": "Accessible label for the amber text color swatch."
+  },
+  "videoOverlayTextColorBlack": "Black",
+  "@videoOverlayTextColorBlack": {
+    "description": "Accessible label for the black text color swatch."
+  },
+  "videoOverlayTextColorRed": "Red",
+  "@videoOverlayTextColorRed": {
+    "description": "Accessible label for the red text color swatch."
+  },
+  "videoOverlayTextColorGreen": "Green",
+  "@videoOverlayTextColorGreen": {
+    "description": "Accessible label for the green text color swatch."
+  },
+  "videoOverlayTextColorBlue": "Blue",
+  "@videoOverlayTextColorBlue": {
+    "description": "Accessible label for the blue text color swatch."
+  },
+  "videoOverlayTextBackdropLabel": "Backdrop",
+  "@videoOverlayTextBackdropLabel": {
+    "description": "Label for the 3-state adaptive backdrop control."
+  },
+  "videoOverlayTextBackdropOutline": "Outline",
+  "@videoOverlayTextBackdropOutline": {
+    "description": "Backdrop option with stroke outline and shadow."
+  },
+  "videoOverlayTextBackdropBox": "Box",
+  "@videoOverlayTextBackdropBox": {
+    "description": "Backdrop option with a translucent contrasting box."
+  },
+  "videoOverlayTextBackdropNone": "None",
+  "@videoOverlayTextBackdropNone": {
+    "description": "Backdrop option with no outline, shadow, or box."
+  },
+  "videoOverlayTextOpacityLabel": "Opacity",
+  "@videoOverlayTextOpacityLabel": {
+    "description": "Label for the overlay opacity slider (20%-100%)."
+  },
+  "videoOverlayTextEmptyHint": "Enter text for each item to start processing",
+  "@videoOverlayTextEmptyHint": {
+    "description": "Light inline footer hint shown when submit is disabled because an item has blank text."
+  },
+  "videoOverlayTextSourceTooShort": "This video is too short (must be at least 0.1s)",
+  "@videoOverlayTextSourceTooShort": {
+    "description": "Alert shown when the source video duration is shorter than 100ms."
+  },
+  "videoOverlayTextItemErrorEmpty": "Item {index}: text cannot be empty",
+  "@videoOverlayTextItemErrorEmpty": {
+    "description": "Validation error when an overlay item has blank text.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextItemErrorTooLong": "Item {index}: text exceeds {max} characters",
+  "@videoOverlayTextItemErrorTooLong": {
+    "description": "Validation error when an overlay item exceeds max character count.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextItemErrorTimeFormat": "Item {index}: invalid time format (use mm:ss.ms)",
+  "@videoOverlayTextItemErrorTimeFormat": {
+    "description": "Validation error when start or end timecode cannot be parsed.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextItemErrorRange": "Item {index}: time range must stay within the video and end after start",
+  "@videoOverlayTextItemErrorRange": {
+    "description": "Validation error when item time range is out of bounds or inverted.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextItemErrorTooShort": "Item {index}: duration must be at least 0.1s",
+  "@videoOverlayTextItemErrorTooShort": {
+    "description": "Validation error when item duration is shorter than 100ms.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextItemErrorInvalidFont": "Item {index}: font family contains invalid characters",
+  "@videoOverlayTextItemErrorInvalidFont": {
+    "description": "Validation error when font family exceeds max length or has control chars.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextItemErrorInvalidStyle": "Item {index}: style parameters are out of range",
+  "@videoOverlayTextItemErrorInvalidStyle": {
+    "description": "Validation error when style parameters are out of valid bounds.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextTooManyItems": "You can add up to {max} text items",
+  "@videoOverlayTextTooManyItems": {
+    "description": "Validation error when text item count exceeds maximum.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
   }
 }

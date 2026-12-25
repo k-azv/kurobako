@@ -116,4 +116,21 @@ describe("localMediaJobEvent event bridge", () => {
       resetLocaleForTest();
     }
   });
+
+  test("resolves localized video_overlay_text operation label and completion notice", () => {
+    try {
+      setLocaleForTest("en");
+      expect(localMediaOperationLabel("video_overlay_text")).toBe("Titles & Subtitles");
+      expect(formatLocalMediaCompletedNotice("video_overlay_text", "Shot 1")).toContain(
+        "Titles & Subtitles",
+      );
+      setLocaleForTest("zh-Hans");
+      expect(localMediaOperationLabel("video_overlay_text")).toBe("标题与字幕");
+      expect(formatLocalMediaCompletedNotice("video_overlay_text", "Shot 1")).toContain(
+        "标题与字幕",
+      );
+    } finally {
+      resetLocaleForTest();
+    }
+  });
 });

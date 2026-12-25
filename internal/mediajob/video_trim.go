@@ -215,6 +215,7 @@ func finalizeVideoTrim(
 type probedStreams struct {
 	videoIndex      int
 	audioIndex      int
+	audioCodec      string
 	displayWidth    int
 	displayHeight   int
 	fps             float64
@@ -243,6 +244,7 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 		Streams []struct {
 			Index        int    `json:"index"`
 			CodecType    string `json:"codec_type"`
+			CodecName    string `json:"codec_name"`
 			Width        int    `json:"width"`
 			Height       int    `json:"height"`
 			Duration     string `json:"duration"`
@@ -288,6 +290,7 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 		}
 		if stream.CodecType == "audio" && result.audioIndex < 0 {
 			result.audioIndex = stream.Index
+			result.audioCodec = strings.ToLower(strings.TrimSpace(stream.CodecName))
 			result.audioDurationMS = parseProbeDurationMS(stream.Duration)
 		}
 	}

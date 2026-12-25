@@ -314,6 +314,7 @@ export interface CanvasSurfaceProps
   openVideoSpeed: (nodeID: string) => void;
   openAudioFade: (nodeID: string) => void;
   openVideoMux: (nodeID: string) => void;
+  openVideoOverlayText: (nodeID: string) => void;
   extractVideoFrame: (nodeID: string, mode: VideoExtractFrameMode) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
@@ -787,6 +788,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openVideoSpeed,
     openAudioFade,
     openVideoMux,
+    openVideoOverlayText,
     extractVideoFrame,
     chooseMedia,
     exportMedia,
@@ -1062,6 +1064,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       onSpeedVideo={openVideoSpeed}
                       onFadeAudio={openAudioFade}
                       onMuxAudio={openVideoMux}
+                      onOverlayText={openVideoOverlayText}
                       onCrop={(nodeID) => openImageEdit("crop", nodeID)}
                       onAnnotate={(nodeID) => openImageEdit("annotate", nodeID)}
                       onInpaint={(nodeID) => openImageEdit("inpaint", nodeID)}

@@ -18,6 +18,9 @@ const LOCAL_MEDIA_OPERATIONS: Readonly<Record<string, LocalMediaOperationMeta>> 
   video_mux_audio: {
     label: () => activeMessages().tasksLocalOpVideoMuxAudio(),
   },
+  video_overlay_text: {
+    label: () => activeMessages().tasksLocalOpVideoOverlayText(),
+  },
 };
 
 export function localMediaOperationLabel(operation: string): string {

@@ -534,3 +534,114 @@ func TestVideoMuxAudioBindingsAndQuitProtection(t *testing.T) {
 		t.Fatalf("mux job after quit = %#v", jobs)
 	}
 }
+
+func TestVideoOverlayTextBindingsAndQuitProtection(t *testing.T) {
+	t.Parallel()
+	if runDesktopChild(t, "TestVideoOverlayTextBindingsAndQuitProtection") {
+		return
+	}
+	realFFmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Fatalf("lookpath ffmpeg: %v", err)
+	}
+	ctx := context.Background()
+	gate := t.TempDir()
+	startedFile := filepath.Join(gate, "started")
+	releaseFile := filepath.Join(gate, "release")
+	quote := func(v string) string {
+		return "'" + strings.ReplaceAll(v, "'", "'\\''") + "'"
+	}
+	gatedFFmpeg := filepath.Join(gate, "desktop-gated-overlay.sh")
+	script := fmt.Sprintf(`#!/bin/sh
+set -eu
+out=""
+for arg in "$@"; do
+  out="$arg"
+done
+case "$out" in
+  *.mp4)
+    : > %s
+    while [ ! -f %s ]; do
+      sleep 0.02
+    done
+    ;;
+esac
+exec %s "$@"
+`, quote(startedFile), quote(releaseFile), quote(realFFmpeg))
+	if err := os.WriteFile(gatedFFmpeg, []byte(script), 0o700); err != nil {
+		t.Fatalf("write gated overlay ffmpeg: %v", err)
+	}
+	s := openDesktopServices(t, withFastDesktopEngine, func(opts *app.Options) {
+		opts.MediaJobs.FFmpegPath = gatedFFmpeg
+		opts.MediaJobs.TermGrace = 100 * time.Millisecond
+	})
+	shell := &desktop{}
+	shell.configure(s, nil)
+	t.Cleanup(func() { _ = shell.shutdown(context.Background()) })
+
+	mediaAPI := mediaJobsAPI{services: s}
+	catalog := must(mediaAPI.ListOverlayFonts(ctx))(t)
+	if catalog.Fonts == nil {
+		t.Fatal("ListOverlayFonts returned nil Fonts slice")
+	}
+
+	proj := must(s.Projects.CreateProject(ctx, "字幕绑定与退出"))(t)
+	nodeID, vid := importDesktopVideoNode(t, s, proj.ID)
+
+	validItem := mediajob.VideoOverlayTextItem{
+		Text:        "测试标题",
+		StartMS:     0,
+		EndMS:       400,
+		Position:    mediajob.OverlayPosBottomCenter,
+		FontFamily:  "",
+		FontSizePct: 6,
+		FontWeight:  mediajob.OverlayWeightNormal,
+		Color:       mediajob.OverlayColorWhite,
+		Backdrop:    mediajob.OverlayBackdropOutline,
+		OpacityPct:  100,
+	}
+	emptyItem := validItem
+	emptyItem.Text = "   "
+	_, err = mediaAPI.SubmitVideoOverlayText(ctx, app.SubmitVideoOverlayTextRequest{
+		ProjectID: proj.ID, SourceNodeID: nodeID, SourceAssetID: vid.ID,
+		Items: []mediajob.VideoOverlayTextItem{emptyItem},
+	})
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != mediajob.CodeVideoOverlayTextEmptyText ||
+		!strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("empty text SubmitVideoOverlayText err = %v, want %s", err, mediajob.CodeVideoOverlayTextEmptyText)
+	}
+
+	overlayJob := must(mediaAPI.SubmitVideoOverlayText(ctx, app.SubmitVideoOverlayTextRequest{
+		ProjectID: proj.ID, SourceNodeID: nodeID, SourceAssetID: vid.ID,
+		Items: []mediajob.VideoOverlayTextItem{validItem},
+	}))(t)
+	if overlayJob.Operation != mediajob.OperationVideoOverlayText {
+		t.Fatalf("overlay job = %#v", overlayJob)
+	}
+	testkit.Eventually(t, 10*time.Second, "overlay gated ffmpeg started", func() bool {
+		_, statErr := os.Stat(startedFile)
+		return statErr == nil
+	})
+
+	// 活跃 video_overlay_text 任务须纳入桌面退出保护计数，取消退出保持运行，确认退出后收敛为中断终态
+	confirmedCount := -1
+	shell.confirmQuit = func(active int) (bool, error) {
+		confirmedCount = active
+		return false, nil
+	}
+	if quitting, err := shell.attemptQuit(ctx, false); quitting || err != nil || confirmedCount != 1 {
+		t.Fatalf("canceled quit = (%v, %v), count=%d", quitting, err, confirmedCount)
+	}
+	shell.confirmQuit = func(active int) (bool, error) {
+		confirmedCount = active
+		return true, nil
+	}
+	if quitting, err := shell.attemptQuit(ctx, false); !quitting || err != nil || confirmedCount != 1 {
+		t.Fatalf("confirmed quit = (%v, %v), count=%d", quitting, err, confirmedCount)
+	}
+	jobs := mediaAPI.ListProjectJobs(ctx, proj.ID)
+	if len(jobs) != 1 || jobs[0].ID != overlayJob.ID ||
+		jobs[0].Status != mediajob.StatusFailed || jobs[0].ErrorCode != mediajob.CodeLocalTranscodeInterrupted {
+		t.Fatalf("overlay job after quit = %#v", jobs)
+	}
+}

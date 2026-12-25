@@ -77,6 +77,14 @@ type SubmitVideoMuxAudioRequest struct {
 	SourceBounds       mediajob.SourceBounds           `json:"source_bounds"`
 }
 
+type SubmitVideoOverlayTextRequest struct {
+	ProjectID     string                          `json:"project_id"`
+	SourceNodeID  string                          `json:"source_node_id"`
+	SourceAssetID string                          `json:"source_asset_id"`
+	Items         []mediajob.VideoOverlayTextItem `json:"items"`
+	SourceBounds  mediajob.SourceBounds           `json:"source_bounds"`
+}
+
 type Services struct {
 	Store     *platform.Store
 	Media     *platform.MediaServer
@@ -500,6 +508,87 @@ func (s *Services) SubmitVideoMuxAudio(ctx context.Context, req SubmitVideoMuxAu
 			Resource: platform.AssetResource, ID: audioAsset.ID, Kind: "created",
 		})
 	}
+	return summary, err
+}
+
+// ListOverlayFonts 无锁只读代理至媒体任务服务字体发现，不持有 Store 或队列锁
+func (s *Services) ListOverlayFonts(ctx context.Context) (mediajob.OverlayFontCatalog, error) {
+	if s == nil || s.MediaJobs == nil {
+		return mediajob.OverlayFontCatalog{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil)
+	}
+	catalog, err := s.MediaJobs.ListOverlayFonts(ctx)
+	if err != nil {
+		return mediajob.OverlayFontCatalog{}, err
+	}
+	if catalog.Fonts == nil {
+		catalog.Fonts = []mediajob.OverlayFontOption{}
+	}
+	return catalog, nil
+}
+
+// SubmitVideoOverlayText 在单一 Store.WithWrite 作用域内完成项目/源节点/就绪源视频校验、缺失冻结边界补齐与队列入队，
+// 遵守 Store.WithWrite -> mediajob.mu 单向锁序，不调用 fc-match 或 ffprobe
+func (s *Services) SubmitVideoOverlayText(ctx context.Context, req SubmitVideoOverlayTextRequest) (mediajob.JobSummary, error) {
+	if s == nil || s.Store == nil || s.Projects == nil || s.Nodes == nil || s.MediaJobs == nil {
+		return mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil)
+	}
+	req.ProjectID = strings.TrimSpace(req.ProjectID)
+	if req.ProjectID == "" {
+		return mediajob.JobSummary{}, platform.NewAppError("project_id_required", nil)
+	}
+	if !isValidSourceBounds(req.SourceBounds) {
+		return mediajob.JobSummary{}, platform.NewAppError("invalid_canvas_position", nil)
+	}
+	var summary mediajob.JobSummary
+	err := s.Store.WithWrite(ctx, func(ctx context.Context) error {
+		exists, err := s.Projects.ProjectExists(ctx, req.ProjectID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("%w: %s", project.ErrProjectNotFound, req.ProjectID)
+		}
+		verified, err := s.Nodes.VerifyDerivedVideoSource(ctx, req.ProjectID, req.SourceNodeID, req.SourceAssetID)
+		if err != nil {
+			return err
+		}
+		bounds := req.SourceBounds
+		if !bounds.Valid {
+			resolved, found, err := s.Projects.ResolveDerivedSourceBounds(ctx, req.ProjectID, req.SourceNodeID)
+			if err != nil {
+				return err
+			}
+			candidate := mediajob.SourceBounds{
+				X: resolved.X, Y: resolved.Y, Width: resolved.Width, Height: resolved.Height, Valid: resolved.Valid,
+			}
+			if !found || !candidate.Valid || !isValidSourceBounds(candidate) {
+				return platform.NewAppError("invalid_canvas_position", nil)
+			}
+			bounds = candidate
+		}
+		summary, err = s.MediaJobs.Enqueue(mediajob.EnqueueRequest{
+			ProjectID:      req.ProjectID,
+			Operation:      mediajob.OperationVideoOverlayText,
+			SourceNodeID:   req.SourceNodeID,
+			SourceNodeName: verified.SourceName,
+			SourceNodeKind: "video",
+			SourceBounds:   bounds,
+			Inputs: []mediajob.InputRef{{
+				SlotIndex: 0,
+				Role:      "source",
+				Kind:      "video",
+				AssetID:   verified.SourceAsset.ID,
+				BlobID:    verified.SourceAsset.BlobID,
+				Name:      verified.SourceAsset.Name,
+			}},
+			Params: mediajob.VideoOverlayTextParams{
+				Items:            req.Items,
+				SourceDurationMS: verified.SourceAsset.DurationMS,
+				SourceVideoMIME:  verified.SourceAsset.MIMEType,
+			},
+		})
+		return err
+	})
 	return summary, err
 }
 

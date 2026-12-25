@@ -893,6 +893,17 @@ export interface NodeVersionPreview {
   media?: MediaPreview;
 }
 
+export interface OverlayFontCatalog {
+  default_family: string;
+  fonts: OverlayFontOption[];
+}
+
+export interface OverlayFontOption {
+  family: string;
+  display_name_zh?: string;
+  supports_cjk: boolean;
+}
+
 export type ParamKind = "select" | "toggle" | "searchable_select";
 
 export interface ParamOption {
@@ -1314,6 +1325,14 @@ export interface SubmitVideoMuxAudioRequest {
   source_bounds: SourceBounds;
 }
 
+export interface SubmitVideoOverlayTextRequest {
+  project_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  items: VideoOverlayTextItem[];
+  source_bounds: SourceBounds;
+}
+
 export interface SubmitVideoSpeedRequest {
   project_id: string;
   source_node_id: string;
@@ -1503,6 +1522,27 @@ export interface VideoAudioProbeResult {
 export type VideoMuxAudioMode = "replace" | "mix";
 
 export type VideoMuxDurationPolicy = "match_video" | "loop_audio" | "shortest";
+
+export type VideoOverlayTextBackdrop = "outline" | "box" | "none";
+
+export type VideoOverlayTextColor = "white" | "amber" | "black" | "red" | "green" | "blue";
+
+export interface VideoOverlayTextItem {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  position: VideoOverlayTextPosition;
+  font_family: string;
+  font_size_pct: number;
+  font_weight: VideoOverlayTextWeight;
+  color: VideoOverlayTextColor;
+  backdrop: VideoOverlayTextBackdrop;
+  opacity_pct: number;
+}
+
+export type VideoOverlayTextPosition = "top_left" | "top_center" | "top_right" | "middle_left" | "middle_center" | "middle_right" | "bottom_left" | "bottom_center" | "bottom_right";
+
+export type VideoOverlayTextWeight = "normal" | "bold";
 
 export interface Viewport {
   x: number;
@@ -1834,6 +1874,9 @@ export const MediaJobs = {
   cancelJob(jobID: string): Promise<JobSummary> {
     return call("MediaJobs.CancelJob", jobID);
   },
+  listOverlayFonts(): Promise<OverlayFontCatalog> {
+    return call("MediaJobs.ListOverlayFonts");
+  },
   listProjectJobs(projectID: string): Promise<JobSummary[]> {
     return call("MediaJobs.ListProjectJobs", projectID);
   },
@@ -1845,6 +1888,9 @@ export const MediaJobs = {
   },
   submitVideoMuxAudio(req: SubmitVideoMuxAudioRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitVideoMuxAudio", req);
+  },
+  submitVideoOverlayText(req: SubmitVideoOverlayTextRequest): Promise<JobSummary> {
+    return call("MediaJobs.SubmitVideoOverlayText", req);
   },
   submitVideoSpeed(req: SubmitVideoSpeedRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitVideoSpeed", req);

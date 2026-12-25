@@ -1012,3 +1012,17 @@ func (api mediaJobsAPI) SubmitVideoMuxAudio(ctx context.Context, req app.SubmitV
 	}
 	return wireValue(api.services.SubmitVideoMuxAudio(ctx, req))
 }
+
+func (api mediaJobsAPI) ListOverlayFonts(ctx context.Context) (mediajob.OverlayFontCatalog, error) {
+	if api.services == nil {
+		return wireValue(mediajob.OverlayFontCatalog{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+	}
+	return wireValue(api.services.ListOverlayFonts(ctx))
+}
+
+func (api mediaJobsAPI) SubmitVideoOverlayText(ctx context.Context, req app.SubmitVideoOverlayTextRequest) (mediajob.JobSummary, error) {
+	if api.services == nil {
+		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+	}
+	return wireValue(api.services.SubmitVideoOverlayText(ctx, req))
+}

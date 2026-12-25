@@ -1,11 +1,11 @@
 # mediajob
 
-管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go)、[video_speed.go](video_speed.go)、[video_mux_audio.go](video_mux_audio.go) 与 [process.go](process.go)
+管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go)、[video_speed.go](video_speed.go)、[video_mux_audio.go](video_mux_audio.go)、[overlay_fonts.go](overlay_fonts.go)、[video_overlay_text.go](video_overlay_text.go) 与 [process.go](process.go)
 
 ## 职责与依赖边界
 
 - 与云端 AI 生成引擎（[generation](../generation/README.md)）完全平行独立，仅依赖 [asset](../asset/README.md) 与 [platform](../platform/README.md)，不写入 SQLite 任务表，不锁定画布源节点，也不导入 `generation`、`node`、`project`、`undo`、`locales` 或桌面 GUI 包
-- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置操作为 `OperationVideoTrim`（`"video_trim"`）、`OperationAudioFade`（`"audio_fade"`）、`OperationVideoSpeed`（`"video_speed"`）与 `OperationVideoMuxAudio`（`"video_mux_audio"`）
+- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置操作为 `OperationVideoTrim`（`"video_trim"`）、`OperationAudioFade`（`"audio_fade"`）、`OperationVideoSpeed`（`"video_speed"`）、`OperationVideoMuxAudio`（`"video_mux_audio"`）与 `OperationVideoOverlayText`（`"video_overlay_text"`）
 - 业务参数校验、预期输出时长计算、FFmpeg 命令构造与衍生参数组装唯一归属各自 `OperationSpec`（不在 `internal/node` 重复编写工具参数校验），产物落盘通过装配层注入的 `OutputCommitter` 完成
 
 ## 核心状态与生命周期
@@ -46,9 +46,18 @@
 - 参与处理的音频统一重采样至 `48000 Hz` 立体声并编码 AAC `192k` + `+faststart` 输出标准 MP4；新增音轨重采样后经 `asetpts=N/SR/TB` 重建连续样本时间轴以防止 `-stream_loop -1` 循环压缩音频提前截断；`mix` 模式若源视频无音轨返回 `CodeVideoMuxSourceNoAudio`，否则原声经 `aresample=async=1:first_pts=0` 保留既有起始偏移，经 `amix=normalize=0` 与 `alimiter=latency=1:level=0` 合成
 - 结果复核双向校验容器与音频流时长，以及视频流下界（`shortest` 截短视频时同步校验上界）；产出 `VideoMuxAudioOutputParams` JSON，归档后缀固定为 `-mux`
 
+## `video_overlay_text` 操作契约与系统字体发现
+
+- `ListOverlayFonts(ctx)` 为完全无锁只读入口，不持有 `Service.mu`：Linux 通过 `fc-list` 与 `fc-match` 枚举并按规范英文家族名去重（保留 `display_name_zh` 中文别名与 `supports_cjk` 标记），探测默认简体中文字体（`sans-serif:lang=zh-cn` → `sans-serif:lang=zh` → `sans-serif`）并按「默认推荐 CJK → 其余 CJK → 其余系统字体」排序；缺失 `fc-list`/`fc-match` 时安全返回空目录；非 Linux 平台经构建标签（`overlay_fonts_other.go`）返回空目录并在烧录解析字体时返回字体不可用错误码
+- 输入固定为单槽位 `slot 0`（`role = "source"`、`kind = "video"`）；`VideoOverlayTextParams` 在纯内存中校验 `source_duration_ms >= 100`、`1..50` 条定时文本、非空且 `<= 500` 字符正文、`>= 100ms` 且不越界时间窗、9 宫格位置、字号 `2..15`、字重、6 色语义闭集、3 态衬底、不透明度 `20..100` 以及 `font_family`（空或无控制字符且 `<= 200` 字符）
+- 准备阶段在受管工作目录内执行：实跑 1 帧 `lavfi` 探针（`-v warning`，无全局可变缓存）验证 `subtitles` + `wrap_unicode=true` 能力（遇不支持警告或退出失败返回 `CodeVideoOverlayTextFilterUnavailable`）；校验指定字体家族精确命中 `fc-match` 返回别名（未命中返回 `CodeVideoOverlayTextFontUnavailable`，空字体回退默认推荐字体）；纯 Go 读取真实字体文件及掩码低 16 位（`rawIndex & 0xFFFF`）后的 `.ttc` 子字面 OpenType `OS/2`（缺失回退 `hhea`）度量比值校准 ASS 字号（失败回退 `1.0`）
+- ASS 字幕脚本使用 `6%` 安全边距、`WrapStyle: 0`、九宫格独立 `Layer 1..9`（避免跨锚点水平相交错行），并对同锚点按厘秒量化断点切分原子区间（重叠期间按固定顺序堆叠，重叠结束后存活条目立即回落首行）；文本与滤镜路径均执行安全转义；6 色与深/浅半透明衬底色值与 `src/styles/tokens.css` 同步（由域内测试直接解析校核）
+- FFmpeg 自动旋转后偶数补边串联 `subtitles=filename=<escaped>:wrap_unicode=true` 输出 H.264 `yuv420p` `+faststart` MP4；显式 `-map 0:<videoIndex>`，无音轨传 `-an`，有音轨显式 `-map 0:<audioIndex>` 并仅当 `source_video_mime == "video/mp4"` 且该选中音轨编码为 `aac` 时流拷贝（`-c:a copy`），其余重编码 AAC `128k`
+- 完成阶段复核音轨存在性一致与双向帧率容差时长约束，产出 `VideoOverlayTextOutputParams` JSON（含去重实际解析字体列表与首条单行 `<= 60` 字符摘要），归档后缀固定为 `-text`
+
 ## 错误码与验证
 
-稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`video_speed_invalid_params`、`video_speed_unchanged`、`video_speed_reverse_too_long`、`video_speed_reverse_memory_limit`、`video_speed_output_too_short`、`video_mux_invalid_params`、`video_mux_invalid_offset`、`video_mux_output_too_short`、`video_mux_source_no_audio`、`video_mux_silent_output`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
+稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`video_speed_invalid_params`、`video_speed_unchanged`、`video_speed_reverse_too_long`、`video_speed_reverse_memory_limit`、`video_speed_output_too_short`、`video_mux_invalid_params`、`video_mux_invalid_offset`、`video_mux_output_too_short`、`video_mux_source_no_audio`、`video_mux_silent_output`、`video_overlay_text_invalid_params`、`video_overlay_text_empty_text`、`video_overlay_text_invalid_range`、`video_overlay_text_font_unavailable`、`video_overlay_text_filter_unavailable`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
 
 - 单域契约与真实 FFmpeg 验证：`CGO_ENABLED=0 go test ./internal/mediajob`
 - 并发安全验证：`CGO_ENABLED=1 go test -race ./internal/mediajob`
