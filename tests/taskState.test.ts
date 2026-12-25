@@ -5,6 +5,7 @@ import {
   canRetryTaskAction,
   configurationTaskActionFeedback,
   deriveProjectTaskView,
+  deriveUnifiedTaskListView,
   hasTaskLockedNode,
   nodeKindTaskTitle,
   taskBatchFailureSummary,
@@ -13,8 +14,16 @@ import {
   taskStatusLabel,
   type TaskActionFailure,
 } from "@/lib/taskState";
+import { localMediaJobErrorMessage } from "@/lib/errorMessages";
+import {
+  canCancelLocalMediaJob,
+  localMediaJobStatusLabel,
+  localMediaOperationLabel,
+  mergeLocalMediaJob,
+  mergeLocalMediaJobSnapshot,
+} from "@/lib/localMediaJobs";
 import type { TaskSummary } from "@/mygo";
-import { makeTaskSummary } from "./helpers/factories";
+import { makeLocalMediaJob, makeTaskSummary } from "./helpers/factories";
 
 beforeEach(() => {
   setLocaleForTest("zh-Hans");
@@ -348,5 +357,177 @@ describe("taskState", () => {
       "检查供应商的 API Key 与连接信息后重新提交",
     );
     expect(nodeKindTaskTitle("video")).toBe("视频节点");
+  });
+});
+
+describe("localMediaJobs and UnifiedTaskListView", () => {
+  test("merges local media job events monotonically and prevents terminal regression", () => {
+    const queued = makeLocalMediaJob({ id: "j1", status: "queued", progress: 0, updated_at: 100 });
+    const runningSameMs = makeLocalMediaJob({
+      id: "j1",
+      status: "running",
+      progress: 0.2,
+      updated_at: 100,
+    });
+    const runningHigherProgress = makeLocalMediaJob({
+      id: "j1",
+      status: "running",
+      progress: 0.5,
+      updated_at: 100,
+    });
+    const runningLowerProgress = makeLocalMediaJob({
+      id: "j1",
+      status: "running",
+      progress: 0.3,
+      updated_at: 100,
+    });
+    const archivingSameMs = makeLocalMediaJob({
+      id: "j1",
+      status: "archiving",
+      progress: 0.99,
+      updated_at: 100,
+    });
+    const staleRunning = makeLocalMediaJob({
+      id: "j1",
+      status: "running",
+      progress: 0.8,
+      updated_at: 99,
+    });
+    const succeeded = makeLocalMediaJob({
+      id: "j1",
+      status: "succeeded",
+      progress: 1,
+      output_node_id: "node-out",
+      updated_at: 120,
+      finished_at: 120,
+    });
+    const lateArchiving = makeLocalMediaJob({
+      id: "j1",
+      status: "archiving",
+      progress: 0.99,
+      updated_at: 500,
+    });
+
+    expect(mergeLocalMediaJob(undefined, queued)).toBe(queued);
+    expect(mergeLocalMediaJob(queued, runningSameMs)).toBe(runningSameMs);
+    expect(mergeLocalMediaJob(runningSameMs, queued)).toBe(runningSameMs);
+    expect(mergeLocalMediaJob(runningSameMs, runningHigherProgress)).toBe(runningHigherProgress);
+    expect(mergeLocalMediaJob(runningHigherProgress, runningLowerProgress)).toBe(
+      runningHigherProgress,
+    );
+    expect(mergeLocalMediaJob(runningHigherProgress, archivingSameMs)).toBe(archivingSameMs);
+    expect(mergeLocalMediaJob(archivingSameMs, staleRunning)).toBe(archivingSameMs);
+    expect(mergeLocalMediaJob(archivingSameMs, succeeded)).toBe(succeeded);
+    expect(mergeLocalMediaJob(succeeded, lateArchiving)).toBe(succeeded);
+
+    const snapshot = mergeLocalMediaJobSnapshot(
+      [
+        makeLocalMediaJob({ id: "j-live", status: "running", progress: 0.5, updated_at: 200 }),
+        makeLocalMediaJob({ id: "j-old-done", status: "succeeded", updated_at: 50, finished_at: 50 }),
+        makeLocalMediaJob({ id: "j-race", status: "queued", updated_at: 10 }),
+      ],
+      [
+        makeLocalMediaJob({ id: "j-live", status: "succeeded", progress: 1, updated_at: 250, finished_at: 250 }),
+        makeLocalMediaJob({ id: "j-new-done", status: "succeeded", progress: 1, updated_at: 300, finished_at: 300 }),
+      ],
+    );
+    expect(snapshot.newlySucceeded.map((job) => job.id)).toEqual(["j-live"]);
+    expect(snapshot.jobs.map((job) => job.id).sort()).toEqual(["j-live", "j-new-done", "j-race"]);
+  });
+
+  test("renders operation registry labels, status badges, cancellation eligibility, and error codes", () => {
+    expect(localMediaOperationLabel("video_trim")).toBe("截取视频片段");
+    expect(localMediaOperationLabel("future_unregistered_op")).toBe("媒体处理");
+    expect(localMediaJobStatusLabel({ status: "queued", progress: 0 })).toBe("排队中");
+    expect(localMediaJobStatusLabel({ status: "running", progress: 0.42 })).toBe("处理中 · 42%");
+    expect(localMediaJobStatusLabel({ status: "archiving", progress: 0.99 })).toBe("归档中 · 99%");
+    expect(canCancelLocalMediaJob("queued")).toBe(true);
+    expect(canCancelLocalMediaJob("running")).toBe(true);
+    expect(canCancelLocalMediaJob("archiving")).toBe(false);
+    expect(canCancelLocalMediaJob("succeeded")).toBe(false);
+    expect(localMediaJobErrorMessage({ error_code: "ffmpeg_not_found" })).toBe(
+      "未找到 FFmpeg，请安装 FFmpeg 后重试",
+    );
+
+    setLocaleForTest("en");
+    expect(localMediaOperationLabel("video_trim")).toBe("Trim Video");
+    expect(localMediaJobStatusLabel({ status: "running", progress: 0.42 })).toBe("Processing · 42%");
+    expect(localMediaJobStatusLabel({ status: "archiving", progress: 0.99 })).toBe(
+      "Archiving · 99%",
+    );
+  });
+
+  test("combines ProjectTaskView and local jobs without polluting ProjectTaskView or partial_succeeded", () => {
+    const cloudRunning = ts("c-run", "node-c1", "running", 400);
+    const cloudPartial = ts("c-partial", "node-c2", "partial_succeeded", 250, "request_timeout", {
+      requested_count: 2,
+      succeeded_count: 1,
+      failed_count: 1,
+    });
+    const cloudDoneList = Array.from({ length: 10 }, (_unused, idx) =>
+      ts(`c-done-${idx}`, `node-cd-${idx}`, "succeeded", 100 - idx),
+    );
+    const cloudView = deriveProjectTaskView([cloudRunning, cloudPartial, ...cloudDoneList], new Set());
+    const localRunning = makeLocalMediaJob({
+      id: "l-run",
+      source_node_id: "node-local-src",
+      status: "running",
+      created_at: 500,
+      updated_at: 500,
+    });
+    const localFailed = makeLocalMediaJob({
+      id: "l-fail",
+      status: "failed",
+      error_code: "local_transcode_failed",
+      created_at: 300,
+      updated_at: 300,
+      finished_at: 300,
+    });
+    const localDone = makeLocalMediaJob({
+      id: "l-done",
+      status: "succeeded",
+      progress: 1,
+      created_at: 260,
+      updated_at: 260,
+      finished_at: 260,
+    });
+    const localDismissed = makeLocalMediaJob({
+      id: "l-dismissed",
+      status: "cancelled",
+      created_at: 280,
+      updated_at: 280,
+      finished_at: 280,
+    });
+
+    const unified = deriveUnifiedTaskListView(cloudView, [
+      localRunning,
+      localFailed,
+      localDone,
+      localDismissed,
+    ], new Set(["l-dismissed"]));
+
+    expect(cloudView.lockedNodeIDs.has("node-local-src")).toBe(false);
+    expect(cloudView.activeTaskByNode.has("node-local-src")).toBe(false);
+    expect(cloudView.latestTaskByNode.has("node-local-src")).toBe(false);
+    expect(cloudView.nodeDisplayTaskByNode.has("node-local-src")).toBe(false);
+
+    expect(unified.nonTerminalCount).toBe(2);
+    expect(unified.unhandledFailedCount).toBe(1);
+    expect(unified.pinnedItems.map((item) => item.key)).toEqual([
+      "local_media:l-run",
+      "generation:c-run",
+      "local_media:l-fail",
+    ]);
+    expect(unified.recentCompletedItems).toHaveLength(10);
+    expect(unified.recentCompletedItems.slice(0, 3).map((item) => item.key)).toEqual([
+      "local_media:l-done",
+      "generation:c-partial",
+      "generation:c-done-0",
+    ]);
+    expect(unified.clearableCompletedKeys).toContain("generation:c-partial");
+    expect(unified.clearableCompletedKeys).toContain("local_media:l-done");
+    expect(unified.clearableCompletedKeys).not.toContain("local_media:l-fail");
+    expect(unified.clearableCompletedKeys).not.toContain("local_media:l-dismissed");
+    expect(unified.clearableCompletedKeys).toHaveLength(12);
   });
 });

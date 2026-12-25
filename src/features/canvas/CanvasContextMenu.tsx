@@ -687,6 +687,7 @@ export interface CanvasContextMenuProps {
   onFitView: () => void;
   onPreview: (nodeID: string) => void;
   extractFrame: CanvasNodeExtractFrameActions;
+  onTrimVideo?: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -719,6 +720,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     onFitView,
     onPreview,
     extractFrame,
+    onTrimVideo,
     onCrop,
     onAnnotate,
     onInpaint,
@@ -872,6 +874,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     MediaIcon,
     onPreview,
     extractFrame,
+    onTrimVideo,
     onCrop,
     onAnnotate,
     onInpaint,

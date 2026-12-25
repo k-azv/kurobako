@@ -189,17 +189,17 @@ func TestQuitConfirmationStatesActiveCountAndConsequence(t *testing.T) {
 	}{
 		{
 			locale: "zh-Hans", title: "确认退出 Kurobako", count: 3,
-			message: "当前仍有 3 个进行中的任务，退出后将中断本地未发出的排队任务，已发往远端的任务会在下次启动时继续接回",
+			message: "当前仍有 3 个进行中的任务，退出后将中断本地未发出的排队任务以及排队或运行中的本地媒体处理任务，已发往远端的任务会在下次启动时继续接回",
 			buttons: []string{"取消", "确认退出"},
 		},
 		{
 			locale: "en", title: "Quit Kurobako?", count: 1,
-			message: "There is 1 task still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.",
+			message: "There is 1 task still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.",
 			buttons: []string{"Cancel", "Quit"},
 		},
 		{
 			locale: "en", title: "Quit Kurobako?", count: 3,
-			message: "There are 3 tasks still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.",
+			message: "There are 3 tasks still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.",
 			buttons: []string{"Cancel", "Quit"},
 		},
 	} {

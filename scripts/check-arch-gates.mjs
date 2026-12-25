@@ -6,7 +6,7 @@
  * 2. no-cross-feature-import：平级 src/features/* 之间零跨目录导入（仅 src/App.tsx 与 src/features/workspace/Workspace.tsx 可做顶层单向装配）
  * 3. no-component-to-feature-import：src/components/ 严禁反向导入 src/features/
  * 4. mygo-only-in-api：禁止 src/api/ 之外直接导入或再导出 src/mygo.ts 或 mygo-runtime 的 call/event（仅保留桌面事件如 onFileDrop / FileDrop；src/lib/i18n.ts 仅允许语言符号 isMyGo/locale/direction/onLocaleChange）
- * 5. resource-changed-restricted / text-stream-restricted：禁止 src/api/ 之外直接访问或订阅原始 resourceChanged 与 textStream 事件
+ * 5. resource-changed-restricted / text-stream-restricted / local-media-job-event-restricted：禁止 src/api/ 之外直接访问或订阅原始 resourceChanged、textStream 与 localMediaJobEvent 事件
  * 6. async-queue-restricted：src/lib/asyncQueue.ts 仅允许 src/api/ 与 src/features/canvas/ 导入
  * 7. no-feature-export-class：禁止 src/features/ 导出 class
  * 8. no-feature-use-sync-external-store：禁止 src/features/ 直接导入或调用 useSyncExternalStore
@@ -54,7 +54,7 @@ const EMOJI_PATTERN = /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-
 const TS_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts)$/;
 const MODULE_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const SUBSCRIPTION_CALLEE_NAMES = new Set(["on", "once", "off", "event", "addEventListener"]);
-const RAW_MYGO_EVENT_NAMES = new Set(["resourceChanged", "textStream"]);
+const RAW_MYGO_EVENT_NAMES = new Set(["resourceChanged", "textStream", "localMediaJobEvent"]);
 const CLASS_NAME_ENTRY_PATTERN = /^(?:className|.*ClassName)$/;
 const CLASS_COMBINER_NAMES = new Set(["cn", "clsx"]);
 
@@ -1036,6 +1036,12 @@ export function inspectArchSource(source, rawFile) {
   if (rawMygoEventAccesses.has("textStream")) {
     failures.push(
       `[text-stream-restricted] 禁止在 src/api/ 之外直接订阅或访问原始 textStream 事件: ${file}（请经 src/api/events.ts 的 subscribeTextStream 或 src/api/textStream.ts 接入）`,
+    );
+  }
+
+  if (rawMygoEventAccesses.has("localMediaJobEvent")) {
+    failures.push(
+      `[local-media-job-event-restricted] 禁止在 src/api/ 之外直接订阅或访问原始 localMediaJobEvent 事件: ${file}（请经 src/api/events.ts 的 subscribeLocalMediaJobEvents 接入）`,
     );
   }
 

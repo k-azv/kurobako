@@ -10,10 +10,10 @@ import {
 import { TaskListPopover, formatTaskSubmittedAt } from "@/features/workspace/TaskListPopover";
 import { ConfigurationTaskFeedback } from "@/features/configuration/configurationPanelView";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import { deriveProjectTaskView, taskStatusLabel } from "@/lib/taskState";
-import type { TaskSummary } from "@/mygo";
+import { deriveProjectTaskView, deriveUnifiedTaskListView, taskStatusLabel } from "@/lib/taskState";
+import type { JobSummary, TaskSummary } from "@/mygo";
 import { cleanupDom, click, flushMicrotasks, render, type RenderedView } from "./helpers/dom";
-import { makeMediaPreview, makeTaskSummary } from "./helpers/factories";
+import { makeLocalMediaJob, makeMediaPreview, makeTaskSummary } from "./helpers/factories";
 
 const defaultAllowedActions: Partial<Record<TaskSummary["status"], TaskSummary["allowed_actions"]>> = {
   pending: ["withdraw"],
@@ -63,13 +63,24 @@ const listBase = {
 async function renderList(
   tasks: TaskSummary[],
   overrides: Partial<ComponentProps<typeof TaskListPopover>> & {
+    localJobs?: JobSummary[];
+    dismissedLocalJobIDs?: ReadonlySet<string>;
     pendingTaskActions?: ComponentProps<typeof TaskListPopover>["taskControl"]["pendingTaskActions"];
     taskActionErrors?: ComponentProps<typeof TaskListPopover>["taskControl"]["taskActionErrors"];
     taskActionNotices?: ComponentProps<typeof TaskListPopover>["taskControl"]["taskActionNotices"];
   } = {},
 ) {
   await cleanupDom();
-  const { pendingTaskActions, taskActionErrors, taskActionNotices, taskControl: customControl, ...rest } = overrides;
+  const {
+    localJobs = [],
+    dismissedLocalJobIDs = new Set<string>(),
+    pendingTaskActions,
+    taskActionErrors,
+    taskActionNotices,
+    taskControl: customControl,
+    localJobControl: customLocalControl,
+    ...rest
+  } = overrides;
   const mocks = {
     onRetryTaskList: mock(() => {}),
     onAction: mock(() => {}),
@@ -80,6 +91,10 @@ async function renderList(
     onOpenProviders: mock(() => {}),
     onDismiss: mock(() => {}),
     onClearFinished: mock(() => {}),
+    onCancelLocalJob: mock((_jobID: string) => {}),
+    onDismissLocalJobError: mock((_jobID: string) => {}),
+    onDismissLocalJob: mock((_jobID: string) => {}),
+    onFocusLocalJob: mock((_job: JobSummary) => {}),
   };
   const taskControl = customControl ?? {
     pendingTaskActions: pendingTaskActions ?? {},
@@ -96,11 +111,26 @@ async function renderList(
     onCandidateAction: mock(() => {}),
     onDismissCandidateFeedback: mock(() => {}),
   };
+  const localJobControl = customLocalControl ?? {
+    pendingCancelIDs: new Set<string>(),
+    actionErrors: {},
+    pendingSyncJobIDs: new Set<string>(),
+    confirmedMissingOutputJobIDs: new Set<string>(),
+    onCancel: mocks.onCancelLocalJob,
+    onDismissError: mocks.onDismissLocalJobError,
+    onDismiss: mocks.onDismissLocalJob,
+    onFocusJob: mocks.onFocusLocalJob,
+  };
   const view = await render(
     <TaskListPopover
       {...listBase}
-      view={deriveProjectTaskView(tasks, new Set())}
+      view={deriveUnifiedTaskListView(
+        deriveProjectTaskView(tasks, new Set()),
+        localJobs,
+        dismissedLocalJobIDs,
+      )}
       taskControl={taskControl}
+      localJobControl={localJobControl}
       onRetryTaskList={mocks.onRetryTaskList}
       onDismiss={mocks.onDismiss}
       onClearFinished={mocks.onClearFinished}
@@ -628,5 +658,133 @@ describe("TaskListPopover and NodeThumbnail", () => {
     });
     has(panelActive, "configuration-task-partial-summary", "3/4 succeeded");
     has(panelActive, "configuration-task-partial-summary", "1 failed");
+  });
+
+  test("mixes generation and local media job cards without tabs, internal source labels, or cloud recovery actions", async () => {
+    const cloudPartial = task("cloud-partial", "partial_succeeded", {
+      requested_count: 2,
+      succeeded_count: 1,
+      failed_count: 1,
+      created_at: 350,
+    });
+    const localQueued = makeLocalMediaJob({
+      id: "local-queued",
+      status: "queued",
+      source_node_id: "node-src",
+      source_node_name: "镜头 01",
+      created_at: 500,
+      updated_at: 500,
+    });
+    const localArchiving = makeLocalMediaJob({
+      id: "local-archiving",
+      status: "archiving",
+      progress: 0.99,
+      source_node_id: "node-src",
+      source_node_name: "镜头 01",
+      created_at: 450,
+      updated_at: 450,
+    });
+    const localFailed = makeLocalMediaJob({
+      id: "local-failed",
+      status: "failed",
+      error_code: "ffmpeg_not_found",
+      source_node_id: "node-src",
+      source_node_name: "镜头 01",
+      created_at: 400,
+      updated_at: 400,
+      finished_at: 400,
+    });
+    const localPendingSync = makeLocalMediaJob({
+      id: "local-done-sync",
+      status: "succeeded",
+      progress: 1,
+      output_node_id: "node-out-pending",
+      output_node_name: "镜头 01 · 片段",
+      output_node_kind: "video",
+      created_at: 380,
+      updated_at: 380,
+      finished_at: 380,
+    });
+    const localConfirmedMissing = makeLocalMediaJob({
+      id: "local-done-missing",
+      status: "succeeded",
+      progress: 1,
+      output_node_id: "node-out-deleted",
+      output_node_name: "旧片段",
+      output_node_kind: "video",
+      created_at: 300,
+      updated_at: 300,
+      finished_at: 300,
+    });
+    const nodeProjection = new Map([
+      ["node-src", { name: "镜头 01", kind: "video" as const, media: null }],
+    ]);
+    const view = await renderList([cloudPartial], {
+      canvasReadState: "ready",
+      nodeProjection,
+      localJobs: [
+        localQueued,
+        localArchiving,
+        localFailed,
+        localPendingSync,
+        localConfirmedMissing,
+      ],
+      localJobControl: {
+        pendingCancelIDs: new Set<string>(),
+        actionErrors: { "local-queued": "取消失败，请重试" },
+        pendingSyncJobIDs: new Set(["local-done-sync"]),
+        confirmedMissingOutputJobIDs: new Set(["local-done-missing"]),
+        onCancel: mock(() => {}),
+        onDismissError: mock(() => {}),
+        onDismiss: mock(() => {}),
+        onFocusJob: mock(() => {}),
+      },
+    });
+
+    const popover = view.byTestID("task-list-popover");
+    expect(popover.querySelector('[role="tablist"]')).toBeNull();
+    expect(popover.textContent).not.toContain("云端");
+    expect(popover.textContent).not.toContain("本地");
+
+    has(view, "task-summary-active", "2");
+    has(view, "task-summary-failed", "1");
+
+    const pinnedOrder = Array.from(view.byTestID("task-list-pinned").children).map((el) =>
+      el.getAttribute("data-testid"),
+    );
+    expect(pinnedOrder).toEqual([
+      "local-job-item-local-queued",
+      "local-job-item-local-archiving",
+      "local-job-item-local-failed",
+    ]);
+    const recentOrder = Array.from(view.byTestID("task-list-recent").children).map((el) =>
+      el.getAttribute("data-testid"),
+    );
+    expect(recentOrder).toEqual([
+      "local-job-item-local-done-sync",
+      "task-item-cloud-partial",
+      "local-job-item-local-done-missing",
+    ]);
+
+    expect(view.queryTestID("local-job-cancel-local-queued")).not.toBeNull();
+    expect(view.queryTestID("local-job-cancel-local-archiving")).toBeNull();
+    has(view, "local-job-item-local-archiving", "归档中 · 99%");
+    has(view, "local-job-item-local-queued", "截取视频片段");
+    has(view, "local-job-error-local-failed", "未找到 FFmpeg");
+    absent(view, "task-failure-guidance-local-failed");
+    absent(view, "task-failure-edit-config-local-failed");
+    absent(view, "task-failure-providers-local-failed");
+    has(view, "local-job-action-error-local-queued", "取消失败，请重试");
+
+    const syncRow = view.byTestID("local-job-item-local-done-sync");
+    expect(syncRow.querySelector('[data-testid="task-item-removed"]')).toBeNull();
+    expect(syncRow.querySelector('button[data-testid="task-item-main"]')).not.toBeNull();
+    has(view, "local-job-item-local-done-sync", "镜头 01 · 片段");
+
+    const missingRow = view.byTestID("local-job-item-local-done-missing");
+    expect(missingRow.querySelector('[data-testid="task-item-removed"]')?.textContent).toBe(
+      "节点已移除",
+    );
+    expect(missingRow.querySelector('button[data-testid="task-item-main"]')).toBeNull();
   });
 });

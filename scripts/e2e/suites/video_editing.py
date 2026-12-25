@@ -1,4 +1,4 @@
-"""领域套件 11：视频抽帧双入口、真实磁盘 PNG 像素校验、隐藏成线回显、来源信息抽屉与双向撤销重做"""
+"""领域套件 11：视频抽帧与截取视频片段/本地转码队列双语窄视口端到端验收"""
 
 from __future__ import annotations
 
@@ -6,8 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import time
 from typing import Any
 
@@ -23,6 +21,20 @@ from e2e.harness import (
 )
 from e2e.media_fixtures import decode_png_rgba, sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
+from e2e.video_trim_flow import (
+    PALETTE,
+    _assert_no_overlap_with,
+    _boxes_overlap,
+    _canvas_entries_by_id,
+    _ensure_focus,
+    _lookup_asset_disk_path,
+    _lookup_node_asset_disk_info,
+    _make_segmented_mp4,
+    _rects_overlap,
+    _run_local_job_progress_cancel_quit_and_undo_flow,
+    _run_narrow_locale_trim_flow,
+    _run_video_trim_viewer_and_canvas_flow,
+)
 from e2e.version_branch_flow import node_versions, open_config
 
 VIS_TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
@@ -32,43 +44,6 @@ VIS_HIDDEN = "[data-testid=canvas-connection-visibility-hidden]"
 
 ARCHIVE_TS_RE = re.compile(r"-frame-\d{2}m\d{2}s\d{3}ms\.png$")
 PARAM_TS_RE = re.compile(r"^\d{2}:\d{2}\.\d{3}$")
-
-PALETTE: dict[str, tuple[int, int, int]] = {
-    "red": (224, 48, 48),
-    "green": (32, 208, 80),
-    "blue": (32, 96, 224),
-    "yellow": (232, 216, 32),
-    "cyan": (32, 208, 224),
-    "magenta": (216, 48, 208),
-}
-
-
-def _make_segmented_mp4(
-    path: Path,
-    segments: list[tuple[str, float]],
-    *,
-    width: int = 320,
-    height: int = 180,
-    fps: int = 10,
-) -> bytes:
-    """用 ffmpeg 合成多时段明显纯色分段的 MP4 测试视频（不提交大二进制素材到仓库）"""
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError("video_editing E2E requires ffmpeg")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [ffmpeg, "-y", "-nostdin", "-v", "error"]
-    for color_name, duration in segments:
-        r, g, b = PALETTE[color_name]
-        cmd.extend(["-f", "lavfi", "-i", f"color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:r={fps}:d={duration}"])
-    concat_inputs = "".join(f"[{idx}:v]" for idx in range(len(segments)))
-    cmd.extend([
-        "-filter_complex", f"{concat_inputs}concat=n={len(segments)}:v=1:a=0[v]",
-        "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-        str(path),
-    ])
-    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-    return path.read_bytes()
-
 
 def _classify_color(rgba: tuple[int, int, int, int]) -> str:
     r, g, b, a = rgba
@@ -81,13 +56,6 @@ def _classify_color(rgba: tuple[int, int, int, int]) -> str:
     return best_name
 
 
-def _ensure_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
 
 
 def _select_visibility(
@@ -104,22 +72,6 @@ def _select_visibility(
     )
 
 
-def _boxes_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
-    return not (
-        a["x"] + a["width"] <= b["x"]
-        or b["x"] + b["width"] <= a["x"]
-        or a["y"] + a["height"] <= b["y"]
-        or b["y"] + b["height"] <= a["y"]
-    )
-
-
-def _rects_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
-    return not (
-        a["right"] <= b["left"] + 0.5
-        or b["right"] <= a["left"] + 0.5
-        or a["bottom"] <= b["top"] + 0.5
-        or b["bottom"] <= a["top"] + 0.5
-    )
 
 
 def _install_edge_reveal_probe(automation: Automation, edge_ids: list[str] | None = None, *, source_prefix: str | None = None) -> None:
@@ -228,38 +180,6 @@ def _click_slider_at(automation: Automation, selector: str, fraction: float) -> 
     )
 
 
-def _lookup_node_asset_disk_info(db_path: Path, media_root: Path, node_id: str) -> dict[str, Any]:
-    rows = db.query_readonly(
-        db_path,
-        """
-        SELECT n.id AS node_id, n.name AS node_name, n.current_asset_id,
-               pa.name AS asset_name, pa.blob_id, pa.kind AS asset_kind,
-               b.relative_path, b.mime_type, b.width, b.height,
-               ad.operation, ad.params_json,
-               adi.input_asset_id, adi.kind AS input_kind, adi.role AS input_role
-        FROM nodes n
-        JOIN project_assets pa ON pa.id = n.current_asset_id
-        JOIN blobs b ON b.id = pa.blob_id
-        LEFT JOIN asset_derivations ad ON ad.asset_id = pa.id
-        LEFT JOIN asset_derivation_inputs adi ON adi.output_asset_id = pa.id AND adi.slot_index = 0
-        WHERE n.id = ?
-        """,
-        (node_id,),
-    )
-    assert len(rows) == 1, (node_id, rows)
-    row = dict(rows[0])
-    row["disk_path"] = media_root / row["relative_path"]
-    return row
-
-
-def _lookup_asset_disk_path(db_path: Path, media_root: Path, asset_id: str) -> Path:
-    rows = db.query_readonly(
-        db_path,
-        "SELECT b.relative_path FROM project_assets pa JOIN blobs b ON b.id = pa.blob_id WHERE pa.id = ?",
-        (asset_id,),
-    )
-    assert len(rows) == 1, (asset_id, rows)
-    return media_root / rows[0]["relative_path"]
 
 
 def _verify_extracted_png(
@@ -312,16 +232,6 @@ def _verify_extracted_png(
     return info
 
 
-def _canvas_entries_by_id(automation: Automation, project_id: str) -> dict[str, dict[str, Any]]:
-    nodes = dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"]
-    return {str(entry["node"]["id"]): entry for entry in nodes}
-
-
-def _assert_no_overlap_with(entry: dict[str, Any], others: list[dict[str, Any]], label: str) -> None:
-    for other in others:
-        if other["node"]["id"] == entry["node"]["id"]:
-            continue
-        assert not _boxes_overlap(other, entry), (label, other, entry)
 
 
 def _run_canvas_submenu_flow(
@@ -818,6 +728,8 @@ def _run_source_info_and_undo_flow(
     assert dom.get_config(automation, target_frame_id)["references"][0]["id"] == slot_before
 
 
+
+
 def _run_video_editing_flow(
     automation: Automation,
     env: dict[str, str],
@@ -860,12 +772,20 @@ def _run_video_editing_flow(
         _run_source_info_and_undo_flow(
             automation, ctx, rd, project_id, db_path, mv_video_id, v1_last_id, v1_asset_id,
         )
+        _run_video_trim_viewer_and_canvas_flow(
+            automation, ctx, rd, project_id, db_path, media_root, mv_video_id, v1_asset_id,
+        )
+        _run_local_job_progress_cancel_quit_and_undo_flow(
+            automation, ctx, rd, project_id, db_path, media_root, temp_path, video_id,
+        )
         dom.flush_pending(automation)
         automation.menu("文件", "退出 Kurobako")
 
 
+
+
 def run(ctx: SuiteContext) -> None:
-    """运行域 11 桌面无头验收（视频抽帧双入口、真实 PNG 像素与命名校验、隐藏回显、来源信息与撤销重做）"""
+    """运行域 11 桌面无头验收（视频抽帧、截取视频片段与本地转码队列、取消零残留、重做栈保护、退出拦截及双语窄视口布局）"""
     with FakeProviderServer() as fake:
         with ctx.make_temp_dir(prefix="kb-video-edit-") as temp:
             temp_path = Path(temp)
@@ -885,5 +805,27 @@ def run(ctx: SuiteContext) -> None:
                     temp_path / "video-editing.log",
                     lambda automation, _w, pid: _run_video_editing_flow(
                         automation, env, ctx, temp_path, db.database_path_for_pid(pid), fake
+                    ),
+                )
+
+    for locale_tag, prefix in (("en", "kb-vid-en-860-"), ("zh-Hans", "kb-vid-zh-860-")):
+        with ctx.make_temp_dir(prefix=prefix) as temp:
+            temp_path = Path(temp)
+            socket_path = temp_path / "automation.sock"
+            env = make_app_env(
+                os.environ.copy(),
+                temp_path / "config",
+                temp_path / "data",
+                socket_path,
+                extra={**ctx.extra_env, "MYGO_LOCALE": locale_tag},
+            )
+            with isolated_desktop(temp_path, env, content_size="860x560"):
+                launch_and_run(
+                    ctx.app,
+                    env,
+                    socket_path,
+                    temp_path / f"video-editing-narrow-{locale_tag}.log",
+                    lambda automation, _w, pid, tag=locale_tag: _run_narrow_locale_trim_flow(
+                        automation, env, ctx, temp_path, db.database_path_for_pid(pid), locale_tag=tag
                     ),
                 )

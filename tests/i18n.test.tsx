@@ -45,10 +45,10 @@ describe("frontend locale store", () => {
     expect(document.documentElement.dir).toBe("rtl");
     expect(activeMessages().shellMenuFile()).toBe("File");
     expect(activeMessages().shellQuitConfirmMessage(1)).toBe(
-      "There is 1 task still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.",
+      "There is 1 task still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.",
     );
     expect(activeMessages().shellQuitConfirmMessage(3)).toBe(
-      "There are 3 tasks still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.",
+      "There are 3 tasks still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.",
     );
     expect(activeMessages().shellQuitConfirmMessage(3)).toBe(
       messagesIn("en").shellQuitConfirmMessage(3),

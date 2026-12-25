@@ -64,6 +64,7 @@ test("desktop flush and project return both wait for a pending toolbar write", a
     expect(methods).toEqual([
       "Generation.GetProvidersState",
       "Generation.ListProjectTasks",
+      "MediaJobs.ListProjectJobs",
       "Projects.CreateCanvasNode",
       "Projects.GetCanvas",
     ]);

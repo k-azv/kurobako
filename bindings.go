@@ -5,9 +5,11 @@ import (
 	"errors"
 
 	"github.com/egoist/mygo"
+	"github.com/k-azv/kurobako/internal/app"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
+	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -25,12 +27,16 @@ func wireError(err error) error {
 // BatchExportProgress 是独立于 resourceChanged 的批量导出进度频道，不参与全局 revision
 var BatchExportProgress = mygo.NewEvent[project.BatchExportProgress]("batchExportProgress")
 
-func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service, undoService *undo.Service, openConfigPath func(string) error) {
+// LocalMediaJobEvent 是独立于 resourceChanged 的本地媒体处理进度与状态频道，不参与全局 revision
+var LocalMediaJobEvent = mygo.NewEvent[mediajob.JobSummary]("localMediaJobEvent")
+
+func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service, undoService *undo.Service, services *app.Services, openConfigPath func(string) error) {
 	mygo.BindAs("App", newAppAPI(mygoLocaleBackend{}))
 	mygo.BindAs("Nodes", nodesAPI{service: nodes, undo: undoService})
 	mygo.BindAs("Generation", generationAPI{service: catalog, openConfigPath: openConfigPath})
 	mygo.BindAs("Assets", assetsAPI{service: assets})
 	mygo.BindAs("MediaFiles", files)
+	mygo.BindAs("MediaJobs", mediaJobsAPI{services: services})
 	mygo.BindAs("Projects", projectsAPI{service: projects, undo: undoService, files: files})
 	mygo.BindAs("Library", libraryAPI{service: libraries})
 	mygo.BindAs("Undo", undoAPI{service: undoService})
@@ -944,4 +950,33 @@ func (api undoAPI) State(ctx context.Context, projectID string) (undo.StackState
 
 func (api undoAPI) ClearProject(ctx context.Context, projectID string) error {
 	return wireError(api.service.ClearProject(ctx, projectID))
+}
+
+// ============================================================================
+// MediaJobs
+// ============================================================================
+
+type mediaJobsAPI struct {
+	services *app.Services
+}
+
+func (api mediaJobsAPI) ListProjectJobs(ctx context.Context, projectID string) []mediajob.JobSummary {
+	if api.services == nil || api.services.MediaJobs == nil {
+		return []mediajob.JobSummary{}
+	}
+	return api.services.MediaJobs.ListProjectJobs(projectID)
+}
+
+func (api mediaJobsAPI) CancelJob(ctx context.Context, jobID string) (mediajob.JobSummary, error) {
+	if api.services == nil || api.services.MediaJobs == nil {
+		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalJobNotFound, nil))
+	}
+	return wireValue(api.services.MediaJobs.CancelJob(jobID))
+}
+
+func (api mediaJobsAPI) SubmitVideoTrim(ctx context.Context, req app.SubmitVideoTrimRequest) (mediajob.JobSummary, error) {
+	if api.services == nil {
+		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+	}
+	return wireValue(api.services.SubmitVideoTrim(ctx, req))
 }

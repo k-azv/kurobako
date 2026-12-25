@@ -141,6 +141,7 @@ export interface AssetUsage {
   tier: number;
   kind: string;
   node_id: string;
+  node_name?: string;
   location: string;
   output_asset_id: string;
   output_name: string;
@@ -713,6 +714,29 @@ export interface ImportNodeMediaResult {
   previous_asset_id: string;
 }
 
+export type JobStatus = "queued" | "running" | "archiving" | "succeeded" | "failed" | "cancelled";
+
+export interface JobSummary {
+  id: string;
+  project_id: string;
+  operation: string;
+  status: JobStatus;
+  progress: number;
+  source_node_id: string;
+  source_node_name: string;
+  source_node_kind: string;
+  source_asset_id: string;
+  output_node_id?: string;
+  output_node_name?: string;
+  output_node_kind?: string;
+  output_asset_id?: string;
+  error_code?: string;
+  error_params?: Record<string, string>;
+  created_at: number;
+  updated_at: number;
+  finished_at?: number;
+}
+
 export interface LLMProtocolInfo {
   binding: string;
   display_name: string;
@@ -1236,6 +1260,14 @@ export interface SelectVersionResult {
   undo_command_id?: string;
 }
 
+export interface SourceBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  valid: boolean;
+}
+
 export interface StackState {
   project_id: string;
   can_undo: boolean;
@@ -1258,6 +1290,15 @@ export interface StopTextTaskResult {
 export type StoppedTextDecision = "keep" | "restore";
 
 export type SubmitEvidence = "not_sent" | "rejected" | "accepted" | "ambiguous";
+
+export interface SubmitVideoTrimRequest {
+  project_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  start_ms: number;
+  end_ms: number;
+  source_bounds: SourceBounds;
+}
 
 export type TaskAllowedAction = "withdraw" | "cancel" | "stop" | "refresh" | "abandon" | "retry_failed" | "retry" | "open_settings";
 
@@ -1742,6 +1783,18 @@ export const MediaFiles = {
   },
 } as const;
 
+export const MediaJobs = {
+  cancelJob(jobID: string): Promise<JobSummary> {
+    return call("MediaJobs.CancelJob", jobID);
+  },
+  listProjectJobs(projectID: string): Promise<JobSummary[]> {
+    return call("MediaJobs.ListProjectJobs", projectID);
+  },
+  submitVideoTrim(req: SubmitVideoTrimRequest): Promise<JobSummary> {
+    return call("MediaJobs.SubmitVideoTrim", req);
+  },
+} as const;
+
 export const Projects = {
   addNodesToGroup(projectID: string, groupID: string, positions: Position[]): Promise<ApplyCanvasGroupMembershipResult> {
     return call("Projects.AddNodesToGroup", projectID, groupID, positions);
@@ -1970,4 +2023,6 @@ export const events = {
   textStream: event<TextStreamEvent>("textStream"),
   /** BatchExportProgress 是独立于 resourceChanged 的批量导出进度频道，不参与全局 revision */
   batchExportProgress: event<BatchExportProgress>("batchExportProgress"),
+  /** LocalMediaJobEvent 是独立于 resourceChanged 的本地媒体处理进度与状态频道，不参与全局 revision */
+  localMediaJobEvent: event<JobSummary>("localMediaJobEvent"),
 } as const;

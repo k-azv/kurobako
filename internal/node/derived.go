@@ -26,6 +26,7 @@ const (
 	DerivationOpImageInpaint      = "image_inpaint"
 	DerivationOpImageAngle        = "image_angle"
 	DerivationOpVideoExtractFrame = "video_extract_frame"
+	DerivationOpVideoTrim         = "video_trim"
 )
 
 var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
@@ -133,6 +134,25 @@ type PreparedDerivedImageNode struct {
 	Node         Node
 	SourceNodeID string
 	Statements   []sqlite.Statement
+}
+
+type DerivedMediaNodeRequest struct {
+	ProjectID      string
+	SourceNodeID   string
+	SourceNodeName string
+	OutputKind     string
+	Operation      string
+	ParamsJSON     string
+	Inputs         []asset.AssetDerivationInput
+	ArchiveSuffix  string
+	Prepared       *asset.PreparedMedia
+}
+
+type PreparedDerivedMediaNode struct {
+	Node            Node
+	SourceNodeID    string
+	SourceConnected bool
+	Statements      []sqlite.Statement
 }
 
 func ValidateDerivedImageOperation(operation, paramsJSON string) error {
@@ -651,18 +671,24 @@ func (service *Service) sourceDimensionsMatchStrictEXIF(
 	return sourceWidth == sourceAsset.Width && sourceHeight == sourceAsset.Height, nil
 }
 
-// 只读校验衍生操作的源节点与源素材归属及类型，豁免任务锁且不要求源素材仍为 current_asset_id
-func (service *Service) verifyDerivedSource(
+type loadedDerivedSourceNode struct {
+	projectID      string
+	nodeType       string
+	name           string
+	currentAssetID string
+}
+
+func (service *Service) loadDerivedSourceNode(
 	ctx context.Context,
-	projectID, sourceNodeID, sourceAssetID, nodeType, assetKind string,
-) (VerifiedDerivedSource, error) {
+	sourceNodeID string,
+) (loadedDerivedSourceNode, bool, error) {
 	rows, err := service.store.Query(ctx,
 		`SELECT project_id,type,name,COALESCE(current_asset_id,'') FROM nodes WHERE id=?`, sourceNodeID)
 	if err != nil {
-		return VerifiedDerivedSource{}, err
+		return loadedDerivedSourceNode{}, false, err
 	}
 	if len(rows.Values) == 0 {
-		return VerifiedDerivedSource{}, platform.NewAppError("source_node_not_found", nil)
+		return loadedDerivedSourceNode{}, false, nil
 	}
 	row := rows.Values[0]
 	nodeProjectID, projectOK := row[0].(string)
@@ -670,12 +696,32 @@ func (service *Service) verifyDerivedSource(
 	sourceName, nameOK := row[2].(string)
 	sourceCurrentAssetID, assetOK := row[3].(string)
 	if !projectOK || !typeOK || !nameOK || !assetOK {
-		return VerifiedDerivedSource{}, fmt.Errorf("node: stored source node has unexpected column types")
+		return loadedDerivedSourceNode{}, false, fmt.Errorf("node: stored source node has unexpected column types")
 	}
-	if nodeProjectID != projectID {
+	return loadedDerivedSourceNode{
+		projectID:      nodeProjectID,
+		nodeType:       actualNodeType,
+		name:           sourceName,
+		currentAssetID: sourceCurrentAssetID,
+	}, true, nil
+}
+
+// 只读校验衍生操作的源节点与源素材归属及类型，豁免任务锁且不要求源素材仍为 current_asset_id
+func (service *Service) verifyDerivedSource(
+	ctx context.Context,
+	projectID, sourceNodeID, sourceAssetID, nodeType, assetKind string,
+) (VerifiedDerivedSource, error) {
+	sourceNode, found, err := service.loadDerivedSourceNode(ctx, sourceNodeID)
+	if err != nil {
+		return VerifiedDerivedSource{}, err
+	}
+	if !found {
+		return VerifiedDerivedSource{}, platform.NewAppError("source_node_not_found", nil)
+	}
+	if sourceNode.projectID != projectID {
 		return VerifiedDerivedSource{}, platform.NewAppError("node_wrong_project", nil)
 	}
-	if actualNodeType != nodeType {
+	if sourceNode.nodeType != nodeType {
 		return VerifiedDerivedSource{}, platform.NewAppError("source_node_kind_mismatch", nil)
 	}
 	sourceAsset, err := service.assets.GetAsset(ctx, sourceAssetID)
@@ -689,8 +735,8 @@ func (service *Service) verifyDerivedSource(
 		return VerifiedDerivedSource{}, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
 	return VerifiedDerivedSource{
-		SourceName:           sourceName,
-		SourceCurrentAssetID: sourceCurrentAssetID,
+		SourceName:           sourceNode.name,
+		SourceCurrentAssetID: sourceNode.currentAssetID,
 		SourceAsset:          sourceAsset,
 	}, nil
 }
@@ -775,6 +821,192 @@ type derivedImageNodeAssembly struct {
 	formatNodeName       func(string) string
 }
 
+type derivedNodeAssembly struct {
+	projectID            string
+	outputKind           string
+	sourceNodeID         string
+	sourceConnected      bool
+	sourceType           string
+	sourceCurrentAssetID string
+	baseName             string
+	archiveStemKind      string
+	archiveSuffix        string
+	operation            string
+	paramsJSON           string
+	inputs               []asset.AssetDerivationInput
+	preferredNodeName    string
+	prepared             *asset.PreparedMedia
+}
+
+func (service *Service) assembleDerivedNodeStatements(
+	ctx context.Context,
+	input derivedNodeAssembly,
+) (PreparedDerivedMediaNode, error) {
+	archiveName := archiveAssetStem(input.baseName, input.archiveStemKind) +
+		input.archiveSuffix + filepath.Ext(input.prepared.Blob.RelativePath)
+	input.prepared.SetAssetName(archiveName)
+	assetRecord := input.prepared.Asset
+	assetRecord.HasDerivation = true
+	assetRecord.HasMetadata = false
+
+	derivationStatements, err := service.assets.PreparedAssetDerivationStatements(ctx, assetRecord, asset.AssetDerivation{
+		AssetID:    assetRecord.ID,
+		ProjectID:  input.projectID,
+		Operation:  input.operation,
+		ParamsJSON: input.paramsJSON,
+		Inputs:     slices.Clone(input.inputs),
+	})
+	if err != nil {
+		return PreparedDerivedMediaNode{}, err
+	}
+
+	name, err := service.allocateAutomaticNodeName(ctx, input.projectID, input.outputKind, input.preferredNodeName, "")
+	if err != nil {
+		return PreparedDerivedMediaNode{}, err
+	}
+
+	created := NewNode(input.projectID, input.outputKind)
+	created.Name = name
+	created.NameIsAuto = true
+	created.CurrentAssetID = assetRecord.ID
+	created.TypeLocked = true
+	created.Media = service.assets.Preview(assetRecord)
+	if input.sourceConnected {
+		created.NodeReferences = []NodeReference{{
+			SourceNodeID:   input.sourceNodeID,
+			SourceType:     input.sourceType,
+			CurrentAssetID: input.sourceCurrentAssetID,
+		}}
+		configView := service.buildInitialConfigWithReferences(ctx, input.outputKind, []string{input.sourceNodeID}, []string{input.sourceType})
+		created.Config = &configView
+	} else {
+		configView := service.buildInitialConfigWithReferences(ctx, input.outputKind, nil, nil)
+		created.Config = &configView
+	}
+
+	nodeStatements, err := service.CreateNodeStatements(created)
+	if err != nil {
+		return PreparedDerivedMediaNode{}, err
+	}
+	extra := 0
+	if input.sourceConnected {
+		extra = 1
+	}
+	statements := make([]sqlite.Statement, 0, len(input.prepared.Statements)+len(derivationStatements)+len(nodeStatements)+extra)
+	statements = append(statements, slices.Clone(input.prepared.Statements)...)
+	statements = append(statements, derivationStatements...)
+	statements = append(statements, nodeStatements...)
+	if input.sourceConnected {
+		statements = append(statements, sqlite.Statement{
+			SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
+			Args: []any{input.sourceNodeID, created.ID},
+		})
+	}
+	return PreparedDerivedMediaNode{
+		Node:            created,
+		SourceNodeID:    input.sourceNodeID,
+		SourceConnected: input.sourceConnected,
+		Statements:      statements,
+	}, nil
+}
+
+func resolveDerivedMediaNodeName(operation, baseName string) string {
+	switch operation {
+	case DerivationOpVideoTrim:
+		return locales.NodeVideoTrimName(baseName)
+	default:
+		return ""
+	}
+}
+
+// PrepareDerivedMediaNodeStatements 须在调用方 Store.WithWrite 内执行；
+// 仅校验通用类型、就绪状态、JSON 与外键归属，不重复校验具体转码工具的业务参数；
+// 豁免源节点任务锁且兼容历史版本源素材，源节点中途已删时保留全部衍生输入但不建立引用边
+func (service *Service) PrepareDerivedMediaNodeStatements(
+	ctx context.Context,
+	req DerivedMediaNodeRequest,
+) (PreparedDerivedMediaNode, error) {
+	if req.ProjectID == "" {
+		return PreparedDerivedMediaNode{}, platform.NewAppError("project_id_required", nil)
+	}
+	if req.Operation == "" {
+		return PreparedDerivedMediaNode{}, platform.NewAppError("unsupported_derivation_operation", nil)
+	}
+	rule, known := rules[req.OutputKind]
+	if req.Prepared == nil || req.OutputKind == "text" || !known || rule.ContentKind != req.OutputKind ||
+		req.Prepared.Asset.ProjectID != req.ProjectID || req.Prepared.Asset.Kind != req.OutputKind {
+		return PreparedDerivedMediaNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	}
+	if len(req.Inputs) == 0 {
+		return PreparedDerivedMediaNode{}, platform.NewAppError("invalid_derivation_params", nil)
+	}
+	for _, input := range req.Inputs {
+		if input.InputAssetID == "" {
+			continue
+		}
+		inputAsset, err := service.assets.GetAsset(ctx, input.InputAssetID)
+		if err != nil {
+			return PreparedDerivedMediaNode{}, err
+		}
+		if !assetReady(inputAsset) {
+			return PreparedDerivedMediaNode{}, ErrAssetNotReady
+		}
+	}
+
+	var (
+		sourceConnected      bool
+		sourceType           string
+		liveSourceName       string
+		sourceCurrentAssetID string
+	)
+	if req.SourceNodeID != "" {
+		sourceNode, found, err := service.loadDerivedSourceNode(ctx, req.SourceNodeID)
+		if err != nil {
+			return PreparedDerivedMediaNode{}, err
+		}
+		if found {
+			if sourceNode.projectID != req.ProjectID {
+				return PreparedDerivedMediaNode{}, platform.NewAppError("node_wrong_project", nil)
+			}
+			sourceConnected = true
+			sourceType = sourceNode.nodeType
+			liveSourceName = sourceNode.name
+			sourceCurrentAssetID = sourceNode.currentAssetID
+		}
+	}
+
+	stemKind := req.OutputKind
+	if sourceConnected && sourceType != "" {
+		stemKind = sourceType
+	} else if req.Inputs[0].Kind != "" {
+		stemKind = req.Inputs[0].Kind
+	}
+	baseName := strings.TrimSpace(liveSourceName)
+	if baseName == "" {
+		baseName = strings.TrimSpace(req.SourceNodeName)
+	}
+	if baseName == "" {
+		baseName = nodeKindNamePrefix(stemKind)
+	}
+
+	return service.assembleDerivedNodeStatements(ctx, derivedNodeAssembly{
+		projectID:            req.ProjectID,
+		outputKind:           req.OutputKind,
+		sourceNodeID:         req.SourceNodeID,
+		sourceConnected:      sourceConnected,
+		sourceType:           sourceType,
+		sourceCurrentAssetID: sourceCurrentAssetID,
+		baseName:             baseName,
+		archiveStemKind:      stemKind,
+		archiveSuffix:        req.ArchiveSuffix,
+		operation:            req.Operation,
+		paramsJSON:           req.ParamsJSON,
+		inputs:               req.Inputs,
+		preferredNodeName:    resolveDerivedMediaNodeName(req.Operation, baseName),
+		prepared:             req.Prepared,
+	})
+}
+
 func (service *Service) assembleDerivedImageNodeStatements(
 	ctx context.Context,
 	input derivedImageNodeAssembly,
@@ -785,19 +1017,23 @@ func (service *Service) assembleDerivedImageNodeStatements(
 	if input.media.prepared.Asset.ProjectID != input.projectID || input.media.prepared.Asset.Kind != "image" {
 		return PreparedDerivedImageNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
-	archiveName := archiveAssetStem(input.sourceName, input.archiveStemKind) +
-		input.archiveSuffix + filepath.Ext(input.media.prepared.Blob.RelativePath)
-	input.media.prepared.SetAssetName(archiveName)
-	assetRecord := input.media.prepared.Asset
-	assetRecord.HasDerivation = true
-	assetRecord.HasMetadata = false
-
-	derivationStatements, err := service.assets.PreparedAssetDerivationStatements(ctx, assetRecord, asset.AssetDerivation{
-		AssetID:    assetRecord.ID,
-		ProjectID:  input.projectID,
-		Operation:  input.operation,
-		ParamsJSON: input.paramsJSON,
-		Inputs: []asset.AssetDerivationInput{{
+	baseName := strings.TrimSpace(input.sourceName)
+	if baseName == "" {
+		baseName = nodeKindNamePrefix(input.archiveStemKind)
+	}
+	assembled, err := service.assembleDerivedNodeStatements(ctx, derivedNodeAssembly{
+		projectID:            input.projectID,
+		outputKind:           "image",
+		sourceNodeID:         input.sourceNodeID,
+		sourceConnected:      true,
+		sourceType:           input.sourceType,
+		sourceCurrentAssetID: input.sourceCurrentAssetID,
+		baseName:             baseName,
+		archiveStemKind:      input.archiveStemKind,
+		archiveSuffix:        input.archiveSuffix,
+		operation:            input.operation,
+		paramsJSON:           input.paramsJSON,
+		inputs: []asset.AssetDerivationInput{{
 			SlotIndex:    0,
 			Role:         "source",
 			Kind:         input.sourceType,
@@ -805,50 +1041,16 @@ func (service *Service) assembleDerivedImageNodeStatements(
 			InputAssetID: input.sourceAsset.ID,
 			InputBlobID:  input.sourceAsset.BlobID,
 		}},
+		preferredNodeName: input.formatNodeName(baseName),
+		prepared:          input.media.prepared,
 	})
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-
-	baseName := strings.TrimSpace(input.sourceName)
-	if baseName == "" {
-		baseName = nodeKindNamePrefix(input.archiveStemKind)
-	}
-	name, err := service.allocateAutomaticNodeName(ctx, input.projectID, "image", input.formatNodeName(baseName), "")
-	if err != nil {
-		return PreparedDerivedImageNode{}, err
-	}
-
-	created := NewNode(input.projectID, "image")
-	created.Name = name
-	created.NameIsAuto = true
-	created.CurrentAssetID = assetRecord.ID
-	created.TypeLocked = true
-	created.Media = service.assets.Preview(assetRecord)
-	created.NodeReferences = []NodeReference{{
-		SourceNodeID:   input.sourceNodeID,
-		SourceType:     input.sourceType,
-		CurrentAssetID: input.sourceCurrentAssetID,
-	}}
-	configView := service.buildInitialConfigWithReferences(ctx, "image", []string{input.sourceNodeID}, []string{input.sourceType})
-	created.Config = &configView
-
-	nodeStatements, err := service.CreateNodeStatements(created)
-	if err != nil {
-		return PreparedDerivedImageNode{}, err
-	}
-	statements := make([]sqlite.Statement, 0, len(input.media.prepared.Statements)+len(derivationStatements)+len(nodeStatements)+1)
-	statements = append(statements, slices.Clone(input.media.prepared.Statements)...)
-	statements = append(statements, derivationStatements...)
-	statements = append(statements, nodeStatements...)
-	statements = append(statements, sqlite.Statement{
-		SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
-		Args: []any{input.sourceNodeID, created.ID},
-	})
 	return PreparedDerivedImageNode{
-		Node:         created,
-		SourceNodeID: input.sourceNodeID,
-		Statements:   statements,
+		Node:         assembled.Node,
+		SourceNodeID: assembled.SourceNodeID,
+		Statements:   assembled.Statements,
 	}, nil
 }
 

@@ -61,9 +61,10 @@ func checkModuleDependencies(packages []listedPackage) []string {
 		"platform": "", "testkit": "platform", "asset": "platform",
 		"node": "asset platform generation", "project": "node platform",
 		"generation": "asset platform", "library": "asset platform",
-		"edit": "asset platform", "search": "project node asset platform",
+		"mediajob": "asset platform",
+		"edit":     "asset platform", "search": "project node asset platform",
 		"undo": "project node asset generation platform",
-		"app":  "project node asset generation library undo platform",
+		"app":  "project node asset generation library mediajob undo platform",
 	}
 	for _, pkg := range packages {
 		if pkg.ImportPath == internalPrefix+"app" || strings.HasPrefix(pkg.ImportPath, internalPrefix+"app/") {
@@ -180,7 +181,8 @@ func TestModuleDependencyRules(t *testing.T) {
 	conformancePrefix := generationPrefix + "/conformance"
 	base := []listedPackage{
 		{ImportPath: modulePrefix, Imports: []string{internalPrefix + "app", generationPrefix, llmPrefix, providerPrefix}},
-		{ImportPath: internalPrefix + "app", Imports: []string{projectPackage, nodePackage, internalPrefix + "asset", generationPrefix, internalPrefix + "library", internalPrefix + "undo", internalPrefix + "platform", mygoSQLitePkg}},
+		{ImportPath: internalPrefix + "app", Imports: []string{projectPackage, nodePackage, internalPrefix + "asset", generationPrefix, internalPrefix + "library", internalPrefix + "mediajob", internalPrefix + "undo", internalPrefix + "platform", mygoSQLitePkg}},
+		{ImportPath: internalPrefix + "mediajob", Imports: []string{internalPrefix + "asset", internalPrefix + "platform"}},
 		{ImportPath: generationPrefix, Imports: []string{internalPrefix + "asset", internalPrefix + "platform"}},
 		{ImportPath: llmPrefix, Imports: []string{generationPrefix, internalPrefix + "platform", internalPrefix + "asset"}},
 		{ImportPath: providerPrefix, Imports: []string{generationPrefix, internalPrefix + "asset", internalPrefix + "platform"}},
@@ -213,6 +215,11 @@ func TestModuleDependencyRules(t *testing.T) {
 		{"app imports locales", "forbidden locales dependency", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{modulePrefix + "/locales"}}},
 		{"app imports mygo gui", "must not import desktop GUI package", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{mygoPrefix}}},
 		{"app imports mygo i18n", "must not import desktop GUI package", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{mygoPrefix + "/i18n"}}},
+		{"mediajob imports generation", "forbidden dependency mediajob -> generation", listedPackage{ImportPath: internalPrefix + "mediajob", Imports: []string{generationPrefix}}},
+		{"mediajob imports node", "forbidden dependency mediajob -> node", listedPackage{ImportPath: internalPrefix + "mediajob", Imports: []string{nodePackage}}},
+		{"mediajob imports project", "forbidden dependency mediajob -> project", listedPackage{ImportPath: internalPrefix + "mediajob", Imports: []string{projectPackage}}},
+		{"mediajob imports undo", "forbidden dependency mediajob -> undo", listedPackage{ImportPath: internalPrefix + "mediajob", Imports: []string{internalPrefix + "undo"}}},
+		{"mediajob imports locales", "forbidden locales dependency", listedPackage{ImportPath: internalPrefix + "mediajob", Imports: []string{modulePrefix + "/locales"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -323,7 +330,7 @@ func assertPackageDocGo(t *testing.T, root, relativePackage string) {
 func TestDomainPackageDocGo(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
-	domains := []string{"app", "project", "node", "asset", "library", "generation", "undo"}
+	domains := []string{"app", "project", "node", "asset", "library", "generation", "mediajob", "undo"}
 	for _, domain := range domains {
 		t.Run(domain, func(t *testing.T) {
 			t.Parallel()

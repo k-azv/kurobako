@@ -291,6 +291,38 @@ describe("structured AppError decoding and bilingual rendering", () => {
     expect(formatErrorCode("internal_error", undefined, "回退文案")).toBe("回退文案");
   });
 
+  test("renders local media job error codes and project_has_active_tasks in en and zh-Hans", () => {
+    const cases: Array<[string, string, string]> = [
+      ["project_has_active_tasks", "Project still has unfinished tasks", "项目仍有关联的未终结任务"],
+      ["ffmpeg_not_found", "FFmpeg was not found. Install FFmpeg and try again", "未找到 FFmpeg，请安装 FFmpeg 后重试"],
+      ["video_trim_invalid_range", "Invalid trim range. Check the start and end times", "截取区间无效，请检查起止时间"],
+      ["video_trim_too_short", "Clip duration must be at least 0.1 seconds", "截取片段时长至少需要 0.1 秒"],
+      [
+        "video_trim_full_range_unchanged",
+        "Trim range matches the full video. Adjust the start or end time",
+        "截取区间与原视频完整时长相同，请调整起止时间",
+      ],
+      ["local_transcode_failed", "Local media processing failed", "本地媒体处理失败"],
+      ["local_transcode_interrupted", "Local media processing was interrupted", "本地媒体处理已中断"],
+      ["local_job_not_found", "Local media job not found", "本地媒体处理任务不存在"],
+      [
+        "local_job_state_conflict",
+        "Local media job has already finished and cannot be changed",
+        "本地媒体处理任务已结束，无法变更状态",
+      ],
+    ];
+    setLocaleForTest("en");
+    for (const [code, enText] of cases) {
+      expect(formatApiError(appError(code), "general")).toBe(enText);
+      expect(formatErrorCode(code)).toBe(enText);
+    }
+    setLocaleForTest("zh-Hans");
+    for (const [code, , zhText] of cases) {
+      expect(formatApiError(appError(code), "general")).toBe(zhText);
+      expect(formatErrorCode(code)).toBe(zhText);
+    }
+  });
+
   test("predicates recognize stable AppError codes only", () => {
     expect(isMissingNode(appError("node_not_found"))).toBe(true);
     expect(isMissingNode(appError("asset_not_found"))).toBe(false);

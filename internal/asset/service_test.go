@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -230,5 +232,52 @@ func TestGetAssetRecordsWithoutMediaServer(t *testing.T) {
 	}
 	if got := batched[ids[count-1]]; got.ProjectID != "project-batch" || got.TextBody != "body-"+ids[count-1] {
 		t.Fatalf("batched last record = %#v", got)
+	}
+}
+
+func TestResolveBlobPath(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+	pngData := testkit.PNG(4, 3)
+	mediaAsset, err := uploadImage(f.service, f.ctx, "project-a", "sample.png", "image/png", pngData)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, err := f.service.ResolveBlobPath(f.ctx, mediaAsset.BlobID)
+	if err != nil {
+		t.Fatalf("ResolveBlobPath: %v", err)
+	}
+	if !filepath.IsAbs(resolved) {
+		t.Fatalf("resolved path %q is not absolute", resolved)
+	}
+	got, err := os.ReadFile(resolved)
+	if err != nil || !bytes.Equal(got, pngData) {
+		t.Fatalf("read resolved blob: len=%d err=%v", len(got), err)
+	}
+
+	if _, err := f.service.ResolveBlobPath(f.ctx, "missing-blob"); !errors.Is(err, asset.ErrBlobNotFound) {
+		t.Fatalf("missing blob err = %v, want ErrBlobNotFound", err)
+	}
+
+	dirPath := filepath.Join(f.media.Root(), "not-a-file")
+	if err := os.MkdirAll(dirPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
+		{
+			SQL: "INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at) VALUES('escape','image','image/png','../escape.png',1,1,1,0,0,1)",
+		},
+		{
+			SQL: "INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at) VALUES('dir-blob','image','image/png','not-a-file',1,1,1,0,0,1)",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.ResolveBlobPath(f.ctx, "escape"); err == nil {
+		t.Fatal("expected traversal blob path to be rejected")
+	}
+	if _, err := f.service.ResolveBlobPath(f.ctx, "dir-blob"); err == nil {
+		t.Fatal("expected directory blob path to be rejected")
 	}
 }

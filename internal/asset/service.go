@@ -103,6 +103,7 @@ type AssetUsage struct {
 	Tier          int    `json:"tier"`
 	Kind          string `json:"kind"`
 	NodeID        string `json:"node_id"`
+	NodeName      string `json:"node_name,omitempty"`
 	Location      string `json:"location"`
 	OutputAssetID string `json:"output_asset_id"`
 	OutputName    string `json:"output_name"`

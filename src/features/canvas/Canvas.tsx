@@ -20,17 +20,15 @@ import {
   enqueueEntityWrite,
   flushAllEntityWriters,
   flushEntityWriter,
-  retryFailedEntityWrites,
   useFailedEntityWrites,
 } from "@/api/useEntityWriter";
 import type { NodeKind } from "@/components/nodeKinds";
 import { useMediaExport } from "@/components/shared/mediaExport";
-import {
-  buildSaveDesignSheetSource,
-  collectDesignSheetItemsFromNodes,
-} from "@/components/shared/designSheetDraft";
+import type { VideoTrimTarget } from "@/components/shared/videoTrim";
 import {
   type CanvasNodeProjectionMap,
+  type CanvasNoticeOptions,
+  type CanvasNoticeTarget,
   CanvasOverlaySlotProps,
   CanvasReadState,
   DerivedImageEditTarget,
@@ -44,7 +42,6 @@ import {
 import { SerialQueue } from "@/lib/asyncQueue";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import {
-  configurationTaskActionFeedback,
   type ProjectTaskView,
   type TaskAction,
   type TaskActionController,
@@ -65,11 +62,18 @@ import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
 import {
+  discardDetachedPromptWrites,
+  projectConfigurationTaskState,
+  projectDetachedPromptFailures,
+  projectEffectiveLatestTasks,
   projectLibraryCanvasNodes,
   projectSelectedLibraryNode,
+  projectSelectionDesignSheetSource,
   projectViewerApplyFeedback,
   projectViewerMedia,
   projectViewerVersions,
+  retryDetachedPromptWrites,
+  withDismissedLengthTask,
 } from "./canvasProjectors";
 import { normalizeCanvasShiftWheel, useCanvasWindowShortcuts } from "./canvasShortcuts";
 import { createCanvasLayoutSaver } from "./canvasLayoutSaver";
@@ -100,10 +104,10 @@ import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
 import { useCanvasClipboard } from "./useCanvasClipboard";
+import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
 import { useCanvasNotice } from "./CanvasBottomFeedback";
 import { useCanvasGroups } from "./useCanvasGroups";
-import { useCanvasDerivedImageEditor } from "./useCanvasDerivedImageEditor";
-import { useCanvasVideoFrameExtract } from "./useCanvasVideoFrameExtract";
+import { useCanvasDerivedMediaTools } from "./useCanvasDerivedMediaTools";
 import { useCanvasMinimap } from "./useCanvasMinimap";
 import { useCanvasNodeResize } from "./useCanvasNodeResize";
 import {
@@ -124,8 +128,14 @@ import { executeRewireCommit } from "./RewireWire";
 export type { SelectedNodeAnchor };
 
 export interface CanvasHandle {
-  focusNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
+  focusNode: (
+    nodeID: string,
+    options?: { openConfig?: boolean; allowRecordFallback?: boolean },
+  ) => boolean;
   flushPending: () => Promise<void>;
+  reloadCanvas: () => Promise<{ accepted: boolean; projection: CanvasNodeProjectionMap }>;
+  showNotice: (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
+  setLocalMediaReloadError: (error: LocalMediaReloadError | null) => void;
 }
 
 export interface CanvasProps {
@@ -202,8 +212,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [menu, setMenu] = useState<CanvasMenu | null>(null);
   const [error, setError] = useState("");
   const [positionError, setPositionError] = useState("");
+  const [localMediaReloadError, setLocalMediaReloadError] = useState<LocalMediaReloadError | null>(
+    null,
+  );
   const clearError = useCallback(() => setError(""), []);
   const notices = useCanvasNotice(clearError);
+  useEffect(() => setLocalMediaReloadError(null), [projectID]);
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
   const [highlightedReferenceEdge, setHighlightedReferenceEdge] =
     useState<HighlightedReferenceEdge | null>(null);
@@ -222,6 +236,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   );
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [imageEditTarget, setImageEditTarget] = useState<DerivedImageEditTarget | null>(null);
+  const [videoTrimTarget, setVideoTrimTarget] = useState<VideoTrimTarget | null>(null);
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedNodeAnchor | null>(null);
   const [configurationAnchorPending, setConfigurationAnchorPending] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -275,7 +290,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const promptEditorFlushRef = useRef<(() => void) | null>(null);
   const syncHandleRef = useRef<CanvasProjectSyncHandle | null>(null);
   const discardNodeFeedbackRef = useRef<(nodeID: string) => void>(() => {});
-  const clearImageEditMatchingRef = useRef<(shouldClose: (nodeID: string) => boolean) => void>(
+  const clearDerivedMediaMatchingRef = useRef<(shouldClose: (nodeID: string) => boolean) => void>(
     () => {},
   );
   const fileDialogOpenRef = useRef(false);
@@ -312,6 +327,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const hasOverlay = Boolean(
     viewer ||
     imageEditTarget ||
+    videoTrimTarget ||
     editing ||
     libraryOpen ||
     batchExportRequest !== null ||
@@ -351,24 +367,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   );
   const dismissNodeLengthHint = useCallback((nodeID: string) => {
     const latest = taskViewRef.current.latestTaskByNode.get(nodeID);
-    if (latest?.status !== "succeeded" || latest.finish_reason !== "length") return;
-    setDismissedLengthTaskIDs((current) => {
-      if (current.has(latest.id)) return current;
-      const next = new Set(current);
-      next.add(latest.id);
-      return next;
-    });
+    setDismissedLengthTaskIDs((current) => withDismissedLengthTask(current, latest));
   }, []);
-  const effectiveLatestTaskByNode = useMemo(() => {
-    if (dismissedLengthTaskIDs.size === 0) return taskView.latestTaskByNode;
-    const next = new Map(taskView.latestTaskByNode);
-    for (const [nodeID, task] of next) {
-      if (dismissedLengthTaskIDs.has(task.id)) {
-        next.set(nodeID, { ...task, finish_reason: "" });
-      }
-    }
-    return next;
-  }, [dismissedLengthTaskIDs, taskView.latestTaskByNode]);
+  const effectiveLatestTaskByNode = useMemo(
+    () => projectEffectiveLatestTasks(taskView.latestTaskByNode, dismissedLengthTaskIDs),
+    [dismissedLengthTaskIDs, taskView.latestTaskByNode],
+  );
 
   useEffect(() => {
     canvasStore.getState().applyTaskView({
@@ -390,7 +394,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       if (!current?.nodeID) return current;
       return shouldClose(current.nodeID) ? null : current;
     });
-    clearImageEditMatchingRef.current(shouldClose);
+    clearDerivedMediaMatchingRef.current(shouldClose);
   }, []);
 
   const pruneNodeUI = useCallback(
@@ -478,6 +482,15 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const reloadCanvas = useCallback(async (changedNodeID?: string): Promise<void> => {
     await syncHandleRef.current?.reload(changedNodeID);
   }, []);
+
+  const reloadCanvasWithResult = useCallback(
+    () =>
+      queue.enqueue(async () => {
+        const accepted = (await syncHandleRef.current?.reload()) ?? false;
+        return { accepted, projection: canvasStore.getState().nodeProjection };
+      }, false),
+    [queue],
+  );
 
   const applySavedLayouts = useCallback((layouts: readonly NodeLayout[]) => {
     syncHandleRef.current?.applySavedLayouts(layouts);
@@ -769,10 +782,13 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useImperativeHandle(
     ref,
     () => ({
-      focusNode: (nodeID, options) => focusNode(nodeID, { openConfig: options?.openConfig }),
+      focusNode,
       flushPending: flushAllPending,
+      reloadCanvas: reloadCanvasWithResult,
+      showNotice: notices.showNotice,
+      setLocalMediaReloadError,
     }),
-    [flushAllPending, focusNode],
+    [flushAllPending, focusNode, notices.showNotice, reloadCanvasWithResult],
   );
 
   const notifyNodeResize = useCallback(
@@ -796,11 +812,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const playbackSuspension = useMemo(
     () => ({
-      suspended: Boolean(viewer || editing || imageEditTarget),
+      suspended: Boolean(viewer || editing || imageEditTarget || videoTrimTarget),
       selectedNodeStore,
       ...playback,
     }),
-    [editing, imageEditTarget, playback, selectedNodeStore, viewer],
+    [editing, imageEditTarget, playback, selectedNodeStore, videoTrimTarget, viewer],
   );
 
   const assetActions = createCanvasAssetActions({
@@ -856,25 +872,24 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   });
 
   const openSaveDesignSheetSelection = useCallback((nodeIDs: string[]) => {
-    const idSet = new Set(nodeIDs);
-    const items = collectDesignSheetItemsFromNodes(
-      nodesRef.current.filter((node) => idSet.has(node.id)),
-    );
-    const source = buildSaveDesignSheetSource(
-      `selection:${++saveDesignSheetNonceRef.current}`,
-      items,
+    const source = projectSelectionDesignSheetSource(
+      nodeIDs,
+      nodesRef.current,
+      ++saveDesignSheetNonceRef.current,
     );
     if (source) setSaveDesignSheetSource(source);
   }, []);
 
   const isNonDragGestureActive = useCallback(
     () =>
-      connectionDrag.current !== null ||
-      aggregateDragRef.current ||
-      rewireDragRef.current ||
-      canvasResize.isResizing() ||
-      minimap.store.getState().dragging ||
-      versionDrag.isDragging(),
+      Boolean(
+        connectionDrag.current ||
+        aggregateDragRef.current ||
+        rewireDragRef.current ||
+        canvasResize.isResizing() ||
+        minimap.store.getState().dragging ||
+        versionDrag.isDragging(),
+      ),
     [canvasResize.isResizing, minimap.store, versionDrag.isDragging],
   );
 
@@ -967,10 +982,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setExpandedVersion: anchor.setExpandedVersion,
     versionOps,
     onStartVersionDrag: versionDrag.startDrag,
-    onDirectSwitchError: (message) => setError(message),
-    onVersionListChange: (nodeID, versions) => {
-      setViewer((current) => projectViewerVersions(current, nodeID, versions));
-    },
+    onDirectSwitchError: setError,
+    onVersionListChange: (nodeID, versions) =>
+      setViewer((current) => projectViewerVersions(current, nodeID, versions)),
     onAudioDrawerResize: anchor.resizeAudioDrawer,
     onOpenVersionViewer: (nodeID, versionID, versions, selectedVersionID, returnFocus) =>
       nodeActions.openViewer(nodeID, false, {
@@ -1002,35 +1016,18 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     menu?.kind === "node"
       ? records.current.find((record) => record.node.id === menu.nodeID)
       : undefined;
-  const configurationActiveTask = configurationNode
-    ? taskView.activeTaskByNode.get(configurationNode)
-    : undefined;
-  const configurationLatestTask = configurationNode
-    ? effectiveLatestTaskByNode.get(configurationNode)
-    : undefined;
-  const configurationDisplayTask = configurationNode
-    ? taskView.nodeDisplayTaskByNode.get(configurationNode)
-    : undefined;
-  const configurationFailureTask =
-    configurationDisplayTask?.status === "failed" ? configurationDisplayTask : null;
-  const configurationTaskFeedback = configurationTaskActionFeedback(
+  const configTask = projectConfigurationTaskState({
     configurationNode,
     taskView,
+    effectiveLatestTaskByNode,
     pendingTaskActions,
     taskActionErrors,
+    taskActionNotices,
+  });
+  const detachedPromptFailures = useMemo(
+    () => projectDetachedPromptFailures(configurationNode, failedEntityWrites, storeRecords),
+    [configurationNode, failedEntityWrites, storeRecords],
   );
-  const configurationTaskActionNotice = configurationTaskFeedback.task
-    ? taskActionNotices[configurationTaskFeedback.task.id]
-    : undefined;
-
-  const detachedPromptFailures = useMemo(() => {
-    const entries = Object.values(failedEntityWrites);
-    if (entries.length === 0) return [];
-    const liveIDs = new Set(storeRecords.map((record) => record.node.id));
-    return entries.filter(
-      (entry) => entry.entityID !== configurationNode && liveIDs.has(entry.entityID),
-    );
-  }, [configurationNode, failedEntityWrites, storeRecords]);
 
   const branchVersionToNode = useViewerBranchHandoff(
     projectID,
@@ -1048,19 +1045,20 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     Boolean(viewer),
     detachedPromptFailures.length > 0,
     mediaExport.state,
+    localMediaReloadError,
     notices.notice,
     positionError,
     scheduleAnchor,
   ]);
 
-  const retryDetachedPromptSaves = useCallback(async () => {
-    if (detachedPromptFailures.length === 0) return;
-    await retryFailedEntityWrites(detachedPromptFailures.map((entry) => entry.entityID));
-  }, [detachedPromptFailures]);
-
-  const discardDetachedPromptSaves = useCallback(() => {
-    detachedPromptFailures.forEach((entry) => discardFailedEntityWrite(entry.entityID));
-  }, [detachedPromptFailures]);
+  const retryDetachedPromptSaves = useCallback(
+    () => retryDetachedPromptWrites(detachedPromptFailures),
+    [detachedPromptFailures],
+  );
+  const discardDetachedPromptSaves = useCallback(
+    () => discardDetachedPromptWrites(detachedPromptFailures),
+    [detachedPromptFailures],
+  );
 
   const effectiveViewer = projectViewerMedia(viewer, nodes);
   const viewerApplyFeedback = projectViewerApplyFeedback(
@@ -1068,27 +1066,13 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     configOverwriteUi,
   );
 
-  const imageEdit = useCanvasDerivedImageEditor({
-    projectID,
-    target: imageEditTarget,
-    setTarget: setImageEditTarget,
-    flow,
-    flushPendingCanvasLayouts,
-    run,
-    reloadCanvas,
-    setConfigurationNode,
-    setExpandedVersionNodeID,
-    closeEditing: () => setEditing(null),
-    closeViewer: () => setViewer(null),
-    revealCreatedEdges: connectionVisibility.revealCreatedEdges,
-    showNotice: notices.showNotice,
-    handoffFocusToNodeCard,
-  });
-  clearImageEditMatchingRef.current = imageEdit.clearMatching;
-
-  const videoFrameExtract = useCanvasVideoFrameExtract({
+  const derivedMedia = useCanvasDerivedMediaTools({
     projectID,
     hasOpenViewer: Boolean(viewer),
+    imageEditTarget,
+    setImageEditTarget,
+    videoTrimTarget,
+    setVideoTrimTarget,
     flow,
     flushPendingCanvasLayouts,
     run,
@@ -1099,9 +1083,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     focusNode,
     notices,
     setError,
+    closeEditing: () => setEditing(null),
+    closeViewer: () => setViewer(null),
     handoffFocusToNodeCard,
     pauseAndReadVideoPosition: playback.pauseAndReadVideoPosition,
   });
+  clearDerivedMediaMatchingRef.current = derivedMedia.clearMatching;
 
   const overlaySlot: CanvasOverlaySlotProps = {
     projectID,
@@ -1116,24 +1103,24 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       : undefined,
     applyVersionConfig: versionOps.applyVersionConfig,
     branchVersionToNode,
-    pendingViewerVideoFrameReload: videoFrameExtract.pendingViewerReload,
-    extractVideoFrameFromViewer: videoFrameExtract.extractFromViewer,
-    retryViewerVideoFrameReload: videoFrameExtract.retryViewerReload,
+    pendingViewerVideoFrameReload: derivedMedia.videoFrameExtract.pendingViewerReload,
+    extractVideoFrameFromViewer: derivedMedia.videoFrameExtract.extractFromViewer,
+    retryViewerVideoFrameReload: derivedMedia.videoFrameExtract.retryViewerReload,
     versionApplyFeedback: viewerApplyFeedback,
     configurationNode,
     setConfigurationNode,
     selectedAnchor,
     dragging: effectiveDragging,
     configurationAnchorPending,
-    configurationActiveTask,
-    configurationLatestTask,
-    configurationFailureTask,
-    configurationPendingTaskAction: configurationTaskFeedback.pendingAction,
-    configurationTaskActionError: configurationTaskFeedback.error,
-    configurationTaskActionErrorTask: configurationTaskFeedback.error
-      ? configurationTaskFeedback.task
+    configurationActiveTask: configTask.activeTask,
+    configurationLatestTask: configTask.latestTask,
+    configurationFailureTask: configTask.failureTask,
+    configurationPendingTaskAction: configTask.feedback.pendingAction,
+    configurationTaskActionError: configTask.feedback.error,
+    configurationTaskActionErrorTask: configTask.feedback.error
+      ? configTask.feedback.task
       : undefined,
-    configurationTaskActionNotice,
+    configurationTaskActionNotice: configTask.notice,
     taskControl,
     onTaskAction,
     onDismissTaskActionError,
@@ -1169,9 +1156,13 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     savePromptSource,
     setSavePromptSource,
     imageEditTarget,
-    openImageEditFromViewer: imageEdit.openFromViewer,
-    closeImageEdit: imageEdit.close,
-    commitImageEdit: imageEdit.commit,
+    openImageEditFromViewer: derivedMedia.imageEdit.openFromViewer,
+    closeImageEdit: derivedMedia.imageEdit.close,
+    commitImageEdit: derivedMedia.imageEdit.commit,
+    videoTrimTarget,
+    openVideoTrimFromViewer: derivedMedia.videoTrim.openFromViewer,
+    closeVideoTrim: derivedMedia.videoTrim.close,
+    commitVideoTrim: derivedMedia.videoTrim.commit,
     showNotice: notices.showNotice,
   };
 
@@ -1184,8 +1175,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               {...assetActions}
               {...nodeActions}
               openSaveDesignSheetSelection={openSaveDesignSheetSelection}
-              openImageEdit={imageEdit.openFromNode}
-              extractVideoFrame={videoFrameExtract.extractFromCanvasNode}
+              openImageEdit={derivedMedia.imageEdit.openFromNode}
+              openVideoTrim={derivedMedia.videoTrim.openFromNode}
+              extractVideoFrame={derivedMedia.videoFrameExtract.extractFromCanvasNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}
               copyNodes={clipboard.copySelection}
@@ -1272,6 +1264,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               onRetryVersionApplyReload={configOverwriteUi.retryVersionApplyReload}
               onUndoVersionApplyError={configOverwriteUi.undoVersionApplyError}
               onDismissVersionApplyError={configOverwriteUi.dismissVersionApplyError}
+              localMediaReloadError={localMediaReloadError}
             >
               {children}
             </CanvasSurface>

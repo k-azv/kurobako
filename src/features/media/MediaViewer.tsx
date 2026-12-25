@@ -6,7 +6,6 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type ReactElement,
   type RefObject,
 } from "react";
 import { Button } from "@/components/ui/button";
@@ -26,10 +25,10 @@ import {
   Paintbrush,
   PencilLine,
   Rotate3d,
+  Scissors,
   SquareArrowUpRight,
   XIcon,
 } from "@/components/ui/icons";
-import { ContextMenu, MenuItem, useMenuFocusReturn } from "@/components/ui/menu";
 import type { MediaPreview, NodeVersion, TaskSummary } from "@/api/client";
 import { EnsureQueryClientProvider } from "@/api/queries";
 import { registerMediaConsumer, useManagedMediaElement } from "@/components/shared/managedMedia";
@@ -46,6 +45,7 @@ import {
   type ViewerVideoFrameExtractOutcome,
   type ViewerVideoFrameExtractRequest,
 } from "@/components/shared/videoFrameExtract";
+import { canTrimVideoSource, type VideoTrimTarget } from "@/components/shared/videoTrim";
 import { ViewerBranchFeedback, ViewerStatusBanner } from "@/components/shared/ViewerStatusBanner";
 import {
   canEditDerivedImageSource,
@@ -87,121 +87,11 @@ import { useViewerVideoFrameExtract } from "./useViewerVideoFrameExtract";
 import {
   ViewerExtractFrameFeedback,
   ViewerExtractFrameOrbMenu,
-  ViewerExtractFrameStageSubmenu,
 } from "./ViewerExtractFrameControls";
+import { MediaViewerStageMenu } from "./MediaViewerStageMenu";
 
 export type { ViewerMedia, ViewerStageMenuState };
-
-export interface MediaViewerStageMenuProps {
-  menu: ViewerStageMenuState;
-  metadataAvailable: boolean;
-  infoMenuLabel: string;
-  exportBusy: boolean;
-  onClose: () => void;
-  onExport: () => void;
-  onEditImage?: (mode: DerivedImageEditMode) => void;
-  extractFrame?: {
-    readonly currentTimeMs: number;
-    readonly disabled: boolean;
-    readonly onSelect: (mode: VideoExtractFrameMode) => void;
-  };
-  onToggleMetadata: () => void;
-}
-
-export function MediaViewerStageMenu({
-  menu,
-  metadataAvailable,
-  infoMenuLabel,
-  exportBusy,
-  onClose,
-  onExport,
-  onEditImage,
-  extractFrame,
-  onToggleMetadata,
-}: MediaViewerStageMenuProps): ReactElement {
-  const { messages } = useLocale();
-  const focusReturn = useMenuFocusReturn({
-    menuKey: menu,
-    returnFocus: menu.returnFocus,
-  });
-  const runAction = (action: () => void) => {
-    onClose();
-    action();
-  };
-
-  return (
-    <ContextMenu
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      anchor={menu.anchor}
-      align="start"
-      side="bottom"
-      sideOffset={6}
-      finalFocus={focusReturn.finalFocus}
-      testID="viewer-stage-menu"
-      ariaLabel={messages.viewerStageMenuAriaLabel()}
-    >
-      <MenuItem
-        testID="viewer-stage-export"
-        icon={<Download size={15} />}
-        disabled={exportBusy}
-        onClick={() => runAction(onExport)}
-      >
-        {exportBusy ? messages.viewerActionSavingMenu() : messages.viewerActionSaveAs()}
-      </MenuItem>
-      {extractFrame ? (
-        <ViewerExtractFrameStageSubmenu
-          currentTimeMs={extractFrame.currentTimeMs}
-          disabled={extractFrame.disabled}
-          onSelect={(mode) => runAction(() => extractFrame.onSelect(mode))}
-        />
-      ) : null}
-      {onEditImage ? (
-        <>
-          <MenuItem
-            testID="viewer-stage-crop"
-            icon={<Crop size={15} />}
-            onClick={() => runAction(() => onEditImage("crop"))}
-          >
-            {messages.canvasMenuCrop()}
-          </MenuItem>
-          <MenuItem
-            testID="viewer-stage-annotate"
-            icon={<PencilLine size={15} />}
-            onClick={() => runAction(() => onEditImage("annotate"))}
-          >
-            {messages.canvasMenuAnnotate()}
-          </MenuItem>
-          <MenuItem
-            testID="viewer-stage-inpaint"
-            icon={<Paintbrush size={15} />}
-            onClick={() => runAction(() => onEditImage("inpaint"))}
-          >
-            {messages.canvasMenuInpaint()}
-          </MenuItem>
-          <MenuItem
-            testID="viewer-stage-angle"
-            icon={<Rotate3d size={15} />}
-            onClick={() => runAction(() => onEditImage("angle"))}
-          >
-            {messages.canvasMenuAngle()}
-          </MenuItem>
-        </>
-      ) : null}
-      {metadataAvailable ? (
-        <MenuItem
-          testID="viewer-stage-metadata"
-          icon={<Info size={15} />}
-          onClick={() => runAction(onToggleMetadata)}
-        >
-          {infoMenuLabel}
-        </MenuItem>
-      ) : null}
-    </ContextMenu>
-  );
-}
+export { MediaViewerStageMenu };
 
 interface MediaViewerProps {
   value: ViewerMedia;
@@ -213,6 +103,7 @@ interface MediaViewerProps {
   taskControl?: TaskActionController;
   nodeAvailable?: boolean;
   onEditImage?: (target: DerivedImageEditTarget) => void;
+  onTrimVideo?: (target: VideoTrimTarget) => void;
   pendingVideoFrameReload?: PendingVideoFrameReload | null;
   onExtractVideoFrame?: (
     request: ViewerVideoFrameExtractRequest,
@@ -242,6 +133,7 @@ function MediaViewerContent({
   taskControl,
   nodeAvailable = true,
   onEditImage,
+  onTrimVideo,
   pendingVideoFrameReload = null,
   onExtractVideoFrame,
   onRetryVideoFrameReload,
@@ -341,6 +233,15 @@ function MediaViewerContent({
       assetID: versionState.effectiveValue.assetID,
       mediaURL: media.media_url,
     });
+  const canTrimVideo =
+    viewMode === "single" &&
+    Boolean(onTrimVideo) &&
+    canTrimVideoSource({
+      kind: value.kind,
+      nodeID: value.nodeID,
+      assetID: versionState.effectiveValue.assetID,
+      mediaURL: media.media_url,
+    });
   useEffect(() => {
     if ((!canExtractFrame || extractState.disabled) && extractMenuOpen) {
       setExtractMenuOpen(false);
@@ -431,6 +332,16 @@ function MediaViewerContent({
     }
     onEditImage({
       mode,
+      sourceNodeID: value.nodeID,
+      sourceAssetID: versionState.effectiveValue.assetID,
+      media,
+    });
+  };
+  const trimCurrentVideo = () => {
+    if (!canTrimVideo || !value.nodeID || !versionState.effectiveValue.assetID || !onTrimVideo) {
+      return;
+    }
+    onTrimVideo({
       sourceNodeID: value.nodeID,
       sourceAssetID: versionState.effectiveValue.assetID,
       media,
@@ -693,6 +604,26 @@ function MediaViewerContent({
                   onSelect={triggerExtractFrame}
                 />
               ) : null}
+              {canTrimVideo ? (
+                <TooltipHint
+                  label={messages.canvasMenuTrimVideo()}
+                  delay={300}
+                  side="bottom"
+                  sideOffset={6}
+                >
+                  <button
+                    className="viewer-stage-orb"
+                    data-media-focus="outer"
+                    type="button"
+                    aria-label={messages.canvasMenuTrimVideo()}
+                    data-testid="viewer-trim-video-button"
+                    onContextMenu={stopControlContextMenu}
+                    onClick={trimCurrentVideo}
+                  >
+                    <Scissors size={14} aria-hidden="true" />
+                  </button>
+                </TooltipHint>
+              ) : null}
               <TooltipHint
                 label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
                 delay={300}
@@ -847,6 +778,7 @@ function MediaViewerContent({
             onClose={() => setStageMenu(null)}
             onExport={exportCurrent}
             onEditImage={canEditImage ? editCurrentImage : undefined}
+            onTrimVideo={canTrimVideo ? trimCurrentVideo : undefined}
             extractFrame={
               canExtractFrame
                 ? {

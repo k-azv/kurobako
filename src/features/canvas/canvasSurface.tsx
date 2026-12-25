@@ -67,6 +67,7 @@ import { CanvasGroupLayer } from "./CanvasGroupLayer";
 import type { CanvasGroupsController } from "./useCanvasGroups";
 import { filterInteractiveEdgeChanges, projectCanvasEdges } from "./canvasConnectionVisibility";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
+import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
 import { CanvasBottomFeedback } from "./CanvasBottomFeedback";
 import { BatchExportDialog } from "./BatchExportDialog";
 import { CanvasMinimap } from "./CanvasMinimap";
@@ -309,6 +310,7 @@ export interface CanvasSurfaceProps
   openSavePrompt: (nodeID: string) => void;
   openSaveDesignSheetSelection: (nodeIDs: string[]) => void;
   openImageEdit: (mode: DerivedImageEditMode, nodeID: string) => void;
+  openVideoTrim: (nodeID: string) => void;
   extractVideoFrame: (nodeID: string, mode: VideoExtractFrameMode) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
@@ -356,6 +358,7 @@ export interface CanvasSurfaceProps
   ) => void;
   onUndoVersionApplyError: (target: Extract<VersionApplyError, { kind: "reload-failed" }>) => void;
   onDismissVersionApplyError: (errorID?: string) => void;
+  localMediaReloadError?: LocalMediaReloadError | null;
 }
 
 const PRO_OPTIONS = { hideAttribution: true };
@@ -777,6 +780,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openSavePrompt,
     openSaveDesignSheetSelection,
     openImageEdit,
+    openVideoTrim,
     extractVideoFrame,
     chooseMedia,
     exportMedia,
@@ -814,6 +818,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     onRetryVersionApplyReload,
     onUndoVersionApplyError,
     onDismissVersionApplyError,
+    localMediaReloadError = null,
     toolMode,
     setConfigurationNode,
     setExpandedVersionNodeID,
@@ -1047,6 +1052,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         onExtractFrame: extractVideoFrame,
                         getVideoTimeMs: playbackSuspension.readVideoPosition,
                       }}
+                      onTrimVideo={openVideoTrim}
                       onCrop={(nodeID) => openImageEdit("crop", nodeID)}
                       onAnnotate={(nodeID) => openImageEdit("annotate", nodeID)}
                       onInpaint={(nodeID) => openImageEdit("inpaint", nodeID)}
@@ -1151,6 +1157,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     onRetryVersionApplyReload={onRetryVersionApplyReload}
                     onUndoVersionApplyError={onUndoVersionApplyError}
                     onDismissVersionApplyError={onDismissVersionApplyError}
+                    localMediaReloadError={localMediaReloadError}
                     configApplyNotice={configApplyNotice}
                     exportState={exportState}
                   />

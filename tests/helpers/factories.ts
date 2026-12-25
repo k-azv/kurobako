@@ -6,6 +6,7 @@ import type {
   EvaluatedMode,
   EvaluatedNodeConfig,
   EvaluatedParam,
+  JobSummary,
   MediaPreview,
   ModelSummary,
   Node,
@@ -326,6 +327,23 @@ export function makeTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSumma
 
 function defaultRoleMetadata(role: string): { fixed: boolean } {
   return { fixed: role === "first_frame" || role === "last_frame" };
+}
+
+export function makeLocalMediaJob(overrides: Partial<JobSummary> = {}): JobSummary {
+  return {
+    id: "job-1",
+    project_id: "project",
+    operation: "video_trim",
+    status: "queued",
+    progress: 0,
+    source_node_id: "node-src",
+    source_node_name: "镜头 1",
+    source_node_kind: "video",
+    source_asset_id: "asset-src",
+    created_at: 100,
+    updated_at: 100,
+    ...overrides,
+  };
 }
 
 export function makeApplyVersionResult(

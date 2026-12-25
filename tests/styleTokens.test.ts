@@ -665,6 +665,30 @@ export const probe = (): unknown => [isMyGo(), locale(), direction(), onLocaleCh
         "src/features/canvas/Bad.ts",
       ).some((msg) => msg.includes("[resource-changed-restricted]")),
     ).toBe(true);
+    expect(
+      inspectArchSource(
+        `const jobs = events.localMediaJobEvent;`,
+        "src/features/canvas/Bad.ts",
+      ).some((msg) => msg.includes("[local-media-job-event-restricted]")),
+    ).toBe(true);
+    expect(
+      inspectArchSource(
+        `mygo.on("localMediaJobEvent", () => {});`,
+        "src/lib/bad.ts",
+      ).some((msg) => msg.includes("[local-media-job-event-restricted]")),
+    ).toBe(true);
+    expect(
+      inspectArchSource(
+        `const jobs = events["localMediaJobEvent"];`,
+        "src/components/shared/Bad.ts",
+      ).some((msg) => msg.includes("[local-media-job-event-restricted]")),
+    ).toBe(true);
+    expect(
+      inspectArchSource(
+        `const jobs = events.localMediaJobEvent; export const j = jobs;`,
+        "src/api/events.ts",
+      ),
+    ).toEqual([]);
   });
 
   test("[no-ui-emoji] blocks emoji in JSX text, string literals, and template literals", () => {

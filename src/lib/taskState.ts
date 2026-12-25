@@ -1,12 +1,14 @@
 import type {
   CancelOutcome,
   CandidateSummary,
+  JobSummary,
   TaskAllowedAction,
   TaskStatus,
   TaskSummary,
 } from "@/api/client";
 import { formatPercent } from "@/lib/formatters";
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
+import { isActiveLocalMediaJobStatus, normalizedProgressPercent } from "@/lib/localMediaJobs";
 
 const NON_TERMINAL_TASK_STATUSES = [
   "pending",
@@ -270,6 +272,30 @@ export interface ProjectTaskView {
   clearableCompletedIDs: string[];
 }
 
+export type UnifiedTaskListItem =
+  | {
+      kind: "generation";
+      key: string;
+      createdAt: number;
+      task: TaskSummary;
+    }
+  | {
+      kind: "local_media";
+      key: string;
+      createdAt: number;
+      job: JobSummary;
+    };
+
+export interface UnifiedTaskListView {
+  nonTerminalCount: number;
+  unhandledFailedCount: number;
+  pinnedItems: UnifiedTaskListItem[];
+  recentCompletedItems: UnifiedTaskListItem[];
+  clearableCompletedKeys: string[];
+  clearableGenerationTaskIDs: string[];
+  clearableLocalJobIDs: string[];
+}
+
 export interface ConfigurationTaskActionFeedback {
   task?: TaskSummary;
   pendingAction?: TaskAction;
@@ -322,11 +348,7 @@ export function taskBatchFailureSummary(
 }
 
 export function taskProgressPercent(task: Pick<TaskSummary, "progress">): number | undefined {
-  if (!Number.isFinite(task.progress) || task.progress <= 0) {
-    return undefined;
-  }
-  const percent = task.progress <= 1 ? Math.round(task.progress * 100) : Math.round(task.progress);
-  return Math.min(100, percent);
+  return normalizedProgressPercent(task.progress);
 }
 
 type TaskLabelInput = Pick<
@@ -787,4 +809,92 @@ function compareTasks(first: TaskSummary, second: TaskSummary): number {
     return 0;
   }
   return first.id < second.id ? 1 : -1;
+}
+
+function compareUnifiedItems(first: UnifiedTaskListItem, second: UnifiedTaskListItem): number {
+  if (first.createdAt !== second.createdAt) {
+    return second.createdAt - first.createdAt;
+  }
+  if (first.key === second.key) {
+    return 0;
+  }
+  return first.key < second.key ? 1 : -1;
+}
+
+export function deriveUnifiedTaskListView(
+  projectTaskView: ProjectTaskView,
+  localJobs: readonly JobSummary[],
+  dismissedLocalJobIDs: ReadonlySet<string> = new Set(),
+): UnifiedTaskListView {
+  const pinnedItems: UnifiedTaskListItem[] = projectTaskView.pinnedTasks.map((task) => ({
+    kind: "generation",
+    key: `generation:${task.id}`,
+    createdAt: task.created_at,
+    task,
+  }));
+
+  const completedItems: UnifiedTaskListItem[] = [];
+  const clearableGenerationTaskIDs: string[] = [];
+  for (const taskID of projectTaskView.clearableCompletedIDs) {
+    const task = projectTaskView.tasksByID.get(taskID);
+    if (!task) continue;
+    clearableGenerationTaskIDs.push(task.id);
+    completedItems.push({
+      kind: "generation",
+      key: `generation:${task.id}`,
+      createdAt: task.created_at,
+      task,
+    });
+  }
+
+  let localActiveCount = 0;
+  let localUnhandledFailedCount = 0;
+  const clearableLocalJobIDs: string[] = [];
+
+  for (const job of localJobs) {
+    if (isActiveLocalMediaJobStatus(job.status)) {
+      localActiveCount += 1;
+      pinnedItems.push({
+        kind: "local_media",
+        key: `local_media:${job.id}`,
+        createdAt: job.created_at,
+        job,
+      });
+      continue;
+    }
+    if (job.status === "failed") {
+      if (!dismissedLocalJobIDs.has(job.id)) {
+        localUnhandledFailedCount += 1;
+        pinnedItems.push({
+          kind: "local_media",
+          key: `local_media:${job.id}`,
+          createdAt: job.created_at,
+          job,
+        });
+      }
+      continue;
+    }
+    if (!dismissedLocalJobIDs.has(job.id)) {
+      clearableLocalJobIDs.push(job.id);
+      completedItems.push({
+        kind: "local_media",
+        key: `local_media:${job.id}`,
+        createdAt: job.created_at,
+        job,
+      });
+    }
+  }
+
+  pinnedItems.sort(compareUnifiedItems);
+  completedItems.sort(compareUnifiedItems);
+
+  return {
+    nonTerminalCount: projectTaskView.nonTerminalCount + localActiveCount,
+    unhandledFailedCount: projectTaskView.unhandledFailedCount + localUnhandledFailedCount,
+    pinnedItems,
+    recentCompletedItems: completedItems.slice(0, 10),
+    clearableCompletedKeys: completedItems.map((item) => item.key),
+    clearableGenerationTaskIDs,
+    clearableLocalJobIDs,
+  };
 }

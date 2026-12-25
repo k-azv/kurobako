@@ -2875,3 +2875,253 @@
     padding: 8px 12px;
   }
 }
+
+/* Video Trim Modal (darkroom optical aperture) */
+.video-trim-stage {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  outline: none;
+  background: var(--surface-canvas);
+}
+
+.video-trim-video {
+  max-height: 100%;
+  max-width: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--surface-canvas);
+}
+
+.video-trim-stage-error {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--status-failed-border);
+  border-radius: var(--corner-sm);
+  background: var(--surface-media-overlay);
+  color: var(--status-failed);
+  font-size: var(--type-sm);
+}
+
+.video-trim-deck {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.video-trim-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.video-trim-play-btn {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-pill);
+  background: var(--accent-primary);
+  color: var(--ink-inverse);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-optical),
+    transform var(--motion-micro) var(--motion-ease-optical);
+}
+
+.video-trim-play-btn:hover:not(:disabled) {
+  background: var(--accent-primary-hover);
+}
+
+.video-trim-play-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.video-trim-play-btn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.video-trim-clock {
+  color: var(--ink-primary);
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.video-trim-mark-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.video-trim-timeline {
+  position: relative;
+  height: 36px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.video-trim-rail {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: var(--corner-xs);
+  background: var(--surface-well);
+  box-shadow: var(--elevation-rim-subtle);
+}
+
+.video-trim-selection {
+  position: absolute;
+  top: 50%;
+  height: 24px;
+  transform: translateY(-50%);
+  border-top: 2px solid var(--accent-primary);
+  border-bottom: 2px solid var(--accent-primary);
+  background: var(--interactive-active);
+  pointer-events: none;
+}
+
+/* 起止手柄层级须高于播放头，否则模态打开时位于 0% 的播放头热区会完全遮挡起点手柄 */
+.video-trim-handle {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 12px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--corner-xs);
+  background: var(--accent-primary);
+  box-shadow: var(--elevation-thumb);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.video-trim-handle--start {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.video-trim-handle--end {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.video-trim-handle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--corner-micro);
+  background: var(--ink-inverse);
+  content: "";
+}
+
+.video-trim-playhead {
+  position: absolute;
+  top: -4px;
+  bottom: 2px;
+  z-index: 2;
+  width: 12px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.video-trim-playhead::before {
+  position: absolute;
+  top: 5px;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: var(--corner-micro);
+  background: var(--ink-primary);
+  box-shadow: var(--elevation-rim-subtle);
+  content: "";
+}
+
+.video-trim-playhead::after {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 8px;
+  height: 7px;
+  transform: translateX(-50%);
+  background: var(--ink-primary);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  content: "";
+}
+
+.video-trim-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+}
+
+.video-trim-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.video-trim-field-label {
+  color: var(--ink-secondary);
+  font-size: var(--type-xs);
+  font-weight: 500;
+}
+
+.video-trim-time-input {
+  width: 112px;
+  height: 30px;
+  padding: 0 10px;
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-trim-duration-readout {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 2px;
+  color: var(--ink-secondary);
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-trim-hint {
+  color: var(--ink-secondary);
+  font-size: var(--type-xs);
+}

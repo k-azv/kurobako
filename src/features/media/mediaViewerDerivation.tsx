@@ -2,11 +2,13 @@ import type { AssetDerivation, AssetMetadata, MediaPreview } from "@/api/client"
 import { CircleSlash2, FileText } from "@/components/ui/icons";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
+import { MIN_VIDEO_TRIM_DURATION_MS } from "@/components/shared/videoTrim";
 import { roleLabel } from "@/lib/catalogLabels";
 import {
   formatDimensions,
   formatDuration,
   formatFrameTimestampMillis,
+  formatFrameTimestampTenths,
   formatList,
   formatNumber,
   formatPercent,
@@ -170,6 +172,8 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
       return messages.viewerDerivationOpImageAngle();
     case "video_extract_frame":
       return messages.viewerDerivationOpVideoExtractFrame();
+    case "video_trim":
+      return messages.viewerDerivationOpVideoTrim();
     default:
       return operation;
   }
@@ -187,6 +191,8 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
       return messages.viewerDerivationSectionAngleParams();
     case "video_extract_frame":
       return messages.viewerDerivationSectionVideoExtractFrameParams();
+    case "video_trim":
+      return messages.viewerDerivationSectionVideoTrimParams();
     default:
       return messages.viewerDerivationSectionGenericParams();
   }
@@ -646,6 +652,98 @@ function resolveVideoExtractFrameParameterRows(
   };
 }
 
+function formatTrimDerivationTimestamp(milliseconds: number, useMillis: boolean): string {
+  return useMillis
+    ? formatFrameTimestampMillis(milliseconds)
+    : formatFrameTimestampTenths(milliseconds);
+}
+
+function resolveVideoTrimParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const {
+    start_ms,
+    end_ms,
+    clip_duration_ms,
+    source_duration_ms,
+    source_width,
+    source_height,
+    output_width,
+    output_height,
+    has_audio,
+  } = parsed.value;
+  if (
+    !isFiniteInteger(start_ms) ||
+    start_ms < 0 ||
+    !isFiniteInteger(end_ms) ||
+    end_ms <= start_ms ||
+    !isPositiveInteger(source_duration_ms) ||
+    end_ms > source_duration_ms ||
+    !isFiniteInteger(clip_duration_ms) ||
+    clip_duration_ms !== end_ms - start_ms ||
+    clip_duration_ms < MIN_VIDEO_TRIM_DURATION_MS ||
+    !isPositiveInteger(source_width) ||
+    !isPositiveInteger(source_height) ||
+    !isPositiveInteger(output_width) ||
+    !isPositiveInteger(output_height) ||
+    typeof has_audio !== "boolean"
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  const useRangeMillis = start_ms % 100 !== 0 || end_ms % 100 !== 0;
+  const trimRange = `${formatTrimDerivationTimestamp(start_ms, useRangeMillis)} – ${formatTrimDerivationTimestamp(end_ms, useRangeMillis)}`;
+  const clipDuration = formatTrimDerivationTimestamp(
+    clip_duration_ms,
+    clip_duration_ms % 100 !== 0,
+  );
+  const outputSize = formatDimensions(output_width, output_height);
+  const sourceDuration = formatTrimDerivationTimestamp(
+    source_duration_ms,
+    source_duration_ms % 100 !== 0,
+  );
+  const audioTrack = has_audio
+    ? messages.viewerDerivationAudioKept()
+    : messages.viewerDerivationAudioNone();
+  return {
+    ok: true,
+    rows: [
+      {
+        key: "trim_range",
+        label: messages.viewerDerivationParamTrimRange(),
+        value: trimRange,
+        rawValue: trimRange,
+      },
+      {
+        key: "clip_duration",
+        label: messages.viewerDerivationParamClipDuration(),
+        value: clipDuration,
+        rawValue: clipDuration,
+      },
+      {
+        key: "output_size",
+        label: messages.viewerDerivationParamOutputSize(),
+        value: outputSize,
+        rawValue: outputSize,
+      },
+      {
+        key: "source_duration",
+        label: messages.viewerDerivationParamSourceDuration(),
+        value: sourceDuration,
+        rawValue: sourceDuration,
+      },
+      {
+        key: "audio_track",
+        label: messages.viewerDerivationParamAudioTrack(),
+        value: audioTrack,
+        rawValue: audioTrack,
+      },
+    ],
+  };
+}
+
 export function resolveDerivationParameterRows(
   derivation: AssetDerivation,
   messages: ViewerMessages,
@@ -662,6 +760,8 @@ export function resolveDerivationParameterRows(
       return resolveImageAngleParameterRows(derivation.params_json, messages, outputSize);
     case "video_extract_frame":
       return resolveVideoExtractFrameParameterRows(derivation.params_json, messages);
+    case "video_trim":
+      return resolveVideoTrimParameterRows(derivation.params_json, messages);
     default:
       return { ok: true, rows: [] };
   }

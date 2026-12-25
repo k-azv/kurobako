@@ -12,11 +12,18 @@ import type { AbandonTarget, TaskActionResult } from "@/components/tasks/TaskAba
 import type { StoppedTextDecision } from "@/components/tasks/TextStopDecisionDialog";
 import { api, formatApiError, type CancelTaskResult, type TaskSummary } from "@/api/client";
 import { fetchWithTopicFreshness, queryKeys } from "@/api/queries";
+import type {
+  CanvasNodeProjectionMap,
+  CanvasNoticeOptions,
+  CanvasNoticeTarget,
+} from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
+import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
 import {
   TASK_ACTION_LABELS,
   candidateActionKey,
   deriveProjectTaskView,
+  deriveUnifiedTaskListView,
   hasPendingCandidateAction,
   reconcileTaskActionResult,
   taskActionNoticeForCancel,
@@ -27,7 +34,10 @@ import {
   type TaskActionFailure,
   type TaskActionNotice,
   type TaskLevelAction,
+  type UnifiedTaskListView,
 } from "@/lib/taskState";
+import type { LocalMediaJobControl } from "./TaskListPopover";
+import { useLocalMediaJobs } from "./useLocalMediaJobs";
 
 const EMPTY_TASKS: TaskSummary[] = [];
 
@@ -94,7 +104,18 @@ interface UseWorkspaceTasksOptions {
   projectID: string;
   setTaskListOpen: Dispatch<SetStateAction<boolean>>;
   openProviderManager: () => void;
-  focusCanvasNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
+  focusCanvasNode: (
+    nodeID: string,
+    options?: { openConfig?: boolean; allowRecordFallback?: boolean },
+  ) => boolean;
+  nodeProjection: CanvasNodeProjectionMap;
+  reloadCanvas: () => Promise<{ accepted: boolean; projection: CanvasNodeProjectionMap }>;
+  showCanvasNotice: (
+    text: string,
+    target?: CanvasNoticeTarget,
+    options?: CanvasNoticeOptions,
+  ) => void;
+  setLocalMediaReloadError: (error: LocalMediaReloadError | null) => void;
 }
 
 interface TextStopDecisionState {
@@ -105,8 +126,10 @@ interface TextStopDecisionState {
 
 export interface WorkspaceTasksResult {
   taskView: ProjectTaskView;
+  unifiedTaskView: UnifiedTaskListView;
   tasksReady: boolean;
   taskControl: TaskActionController;
+  localJobControl: LocalMediaJobControl;
   pendingTaskActions: Readonly<Record<string, TaskLevelAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
@@ -136,6 +159,10 @@ export function useWorkspaceTasks({
   setTaskListOpen,
   openProviderManager,
   focusCanvasNode,
+  nodeProjection,
+  reloadCanvas,
+  showCanvasNotice,
+  setLocalMediaReloadError,
 }: UseWorkspaceTasksOptions): WorkspaceTasksResult {
   const queryClient = useQueryClient();
   const tasksQuery = useQuery({
@@ -167,12 +194,38 @@ export function useWorkspaceTasks({
   const inFlightRef = useRef(new Map<string, TaskLevelAction>());
   const candidateInFlightRef = useRef(new Map<string, CandidateLevelAction>());
 
+  const closeTaskList = useCallback(() => {
+    setTaskListOpen(false);
+  }, [setTaskListOpen]);
+
+  const {
+    localJobs,
+    dismissedLocalJobIDs,
+    localJobControl,
+    localJobsError,
+    isFetchingLocalJobs,
+    refreshLocalJobs,
+    clearLocalJobs,
+  } = useLocalMediaJobs({
+    projectID,
+    nodeProjection,
+    reloadCanvas,
+    showCanvasNotice,
+    setLocalMediaReloadError,
+    focusCanvasNode,
+    closeTaskList,
+  });
+
   const taskView = useMemo(
     () => deriveProjectTaskView(tasks, dismissedTaskIDs),
     [dismissedTaskIDs, tasks],
   );
-  const taskViewRef = useRef(taskView);
-  taskViewRef.current = taskView;
+  const unifiedTaskView = useMemo(
+    () => deriveUnifiedTaskListView(taskView, localJobs, dismissedLocalJobIDs),
+    [dismissedLocalJobIDs, localJobs, taskView],
+  );
+  const unifiedTaskViewRef = useRef(unifiedTaskView);
+  unifiedTaskViewRef.current = unifiedTaskView;
 
   const runningTextTaskKey = useMemo(
     () =>
@@ -461,10 +514,12 @@ export function useWorkspaceTasks({
   const refetchTasks = tasksQuery.refetch;
   const refreshOnOpen = useCallback(() => {
     void refetchTasks();
-  }, [refetchTasks]);
+    void refreshLocalJobs();
+  }, [refetchTasks, refreshLocalJobs]);
   const retryTaskList = useCallback(() => {
     void refetchTasks();
-  }, [refetchTasks]);
+    void refreshLocalJobs();
+  }, [refetchTasks, refreshLocalJobs]);
 
   const focusTaskNode = useCallback(
     (nodeID: string) => {
@@ -557,18 +612,21 @@ export function useWorkspaceTasks({
   }, []);
 
   const clearFinishedTasks = useCallback(() => {
-    const clearable = taskViewRef.current.clearableCompletedIDs;
-    setDismissedTaskIDs((current) => {
-      let changed = false;
-      const next = new Set(current);
-      for (const taskID of clearable) {
-        if (next.has(taskID)) continue;
-        next.add(taskID);
-        changed = true;
-      }
-      return changed ? next : current;
-    });
-  }, []);
+    const { clearableGenerationTaskIDs, clearableLocalJobIDs } = unifiedTaskViewRef.current;
+    if (clearableGenerationTaskIDs.length > 0) {
+      setDismissedTaskIDs((current) => {
+        let changed = false;
+        const next = new Set(current);
+        for (const taskID of clearableGenerationTaskIDs) {
+          if (next.has(taskID)) continue;
+          next.add(taskID);
+          changed = true;
+        }
+        return changed ? next : current;
+      });
+    }
+    clearLocalJobs(clearableLocalJobIDs);
+  }, [clearLocalJobs]);
 
   const closeAbandonDialog = useCallback(() => setAbandonTarget(null), []);
   const refreshAbandonTarget = useCallback(
@@ -623,15 +681,20 @@ export function useWorkspaceTasks({
     return pendingTaskActions[abandonTarget.taskID];
   }, [abandonTarget, pendingCandidateActions, pendingTaskActions]);
 
+  const taskListError =
+    (tasksQuery.isError ? formatApiError(tasksQuery.error, "task") : "") || localJobsError;
+
   return {
     taskView,
+    unifiedTaskView,
     tasksReady: tasksQuery.isSuccess,
     taskControl,
+    localJobControl,
     pendingTaskActions,
     taskActionErrors,
     taskActionNotices,
-    taskListError: tasksQuery.isError ? formatApiError(tasksQuery.error, "task") : "",
-    isRetryingTaskList: tasksQuery.isFetching,
+    taskListError,
+    isRetryingTaskList: tasksQuery.isFetching || isFetchingLocalJobs,
     retryTaskList,
     refreshOnOpen,
     requestTaskAction,

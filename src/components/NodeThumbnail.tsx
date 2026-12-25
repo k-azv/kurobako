@@ -1,4 +1,4 @@
-import { AudioLines, FileText, Film, ImageIcon } from "@/components/ui/icons";
+import { AudioLines, FileText, Film, ImageIcon, Layers3 } from "@/components/ui/icons";
 import { useState, type ReactElement } from "react";
 import type { MediaPreview } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
@@ -57,8 +57,9 @@ function nodeThumbnailVisual(
       return <video src={media.media_url} muted playsInline preload="metadata" />;
     }
   }
-  let Icon = ImageIcon;
-  if (kind === "text") Icon = FileText;
+  let Icon = Layers3;
+  if (kind === "image") Icon = ImageIcon;
+  else if (kind === "text") Icon = FileText;
   else if (kind === "video") Icon = Film;
   else if (kind === "audio") Icon = AudioLines;
   return <Icon size={14} />;

@@ -140,6 +140,28 @@ func (service *Service) managedBlobPath(relativePath string) (string, error) {
 	return filepath.Join(service.media.Root(), filepath.FromSlash(relativePath)), nil
 }
 
+func (service *Service) ResolveBlobPath(ctx context.Context, blobID string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	blob, err := service.GetBlob(ctx, blobID)
+	if err != nil {
+		return "", err
+	}
+	managedPath, err := service.managedBlobPath(blob.RelativePath)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(managedPath)
+	if err != nil {
+		return "", fmt.Errorf("asset: inspect blob: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("asset: blob is not a regular file")
+	}
+	return managedPath, nil
+}
+
 func (service *Service) OpenBlob(ctx context.Context, blobID string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

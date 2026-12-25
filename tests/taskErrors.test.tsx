@@ -2,7 +2,7 @@ import { act } from "react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { TaskListPopover } from "@/features/workspace/TaskListPopover";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import { deriveProjectTaskView, taskErrorMessage } from "@/lib/taskState";
+import { deriveProjectTaskView, deriveUnifiedTaskListView, taskErrorMessage } from "@/lib/taskState";
 import { cleanupDom, flushMicrotasks, render } from "./helpers/dom";
 import { makeTaskSummary } from "./helpers/factories";
 
@@ -192,7 +192,7 @@ describe("localized task list errors", () => {
     const view = await render(
       <TaskListPopover
         {...baseProps}
-        view={deriveProjectTaskView([failed, uncertain], new Set())}
+        view={deriveUnifiedTaskListView(deriveProjectTaskView([failed, uncertain], new Set()), [])}
       />,
     );
     await flushMicrotasks(2);

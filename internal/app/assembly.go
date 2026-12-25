@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
+	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -23,7 +26,17 @@ type Options struct {
 	DBPath           string
 	MediaRoot        string
 	Engine           generation.EngineOptions
+	MediaJobs        mediajob.Config
 	RegisterRegistry func(*generation.Registry) error
+}
+
+type SubmitVideoTrimRequest struct {
+	ProjectID     string                `json:"project_id"`
+	SourceNodeID  string                `json:"source_node_id"`
+	SourceAssetID string                `json:"source_asset_id"`
+	StartMS       int64                 `json:"start_ms"`
+	EndMS         int64                 `json:"end_ms"`
+	SourceBounds  mediajob.SourceBounds `json:"source_bounds"`
 }
 
 type Services struct {
@@ -32,6 +45,7 @@ type Services struct {
 	Changes   *platform.Changes
 	Assets    *asset.Service
 	Catalog   *generation.Service
+	MediaJobs *mediajob.Service
 	Nodes     *node.Service
 	Projects  *project.Service
 	Libraries *library.Service
@@ -41,13 +55,13 @@ type Services struct {
 	closeErr  error
 }
 
-// 必须先停写并关闭任务引擎与承载上传路由的回环媒体服务，最后关闭 SQLite，避免在途任务或 HTTP 上传访问已关闭句柄
+// 必须先停写并关闭本地转码、任务引擎与承载上传路由的回环媒体服务，最后关闭 SQLite，避免在途任务或 HTTP 上传访问已关闭句柄
 func (s *Services) Close() error {
 	if s == nil {
 		return nil
 	}
 	s.closeOnce.Do(func() {
-		var exportErr, catalogErr, mediaErr, storeErr error
+		var exportErr, mediaJobErr, catalogErr, mediaErr, storeErr error
 		if s.Store != nil {
 			s.Store.StopWrites()
 		}
@@ -56,6 +70,9 @@ func (s *Services) Close() error {
 		}
 		if s.Projects != nil {
 			exportErr = s.Projects.CloseBatchExports()
+		}
+		if s.MediaJobs != nil {
+			mediaJobErr = s.MediaJobs.Close()
 		}
 		if s.Catalog != nil {
 			catalogErr = s.Catalog.Close()
@@ -66,9 +83,71 @@ func (s *Services) Close() error {
 		if s.Store != nil {
 			storeErr = s.Store.Close()
 		}
-		s.closeErr = errors.Join(exportErr, catalogErr, mediaErr, storeErr)
+		s.closeErr = errors.Join(exportErr, mediaJobErr, catalogErr, mediaErr, storeErr)
 	})
 	return s.closeErr
+}
+
+func isValidSourceBounds(bounds mediajob.SourceBounds) bool {
+	if !bounds.Valid {
+		return true
+	}
+	return !math.IsNaN(bounds.X) && !math.IsInf(bounds.X, 0) &&
+		!math.IsNaN(bounds.Y) && !math.IsInf(bounds.Y, 0) &&
+		!math.IsNaN(bounds.Width) && !math.IsInf(bounds.Width, 0) &&
+		!math.IsNaN(bounds.Height) && !math.IsInf(bounds.Height, 0) &&
+		bounds.Width > 0 && bounds.Height >= 0
+}
+
+// SubmitVideoTrim 在单一 Store.WithWrite 作用域内完成项目/源节点/就绪源素材校验与队列入队，
+// 遵守 Store.WithWrite -> mediajob.mu 单向锁序，与 DeleteProject 和 DeleteProjectAsset 严格互斥
+func (s *Services) SubmitVideoTrim(ctx context.Context, req SubmitVideoTrimRequest) (mediajob.JobSummary, error) {
+	if s == nil || s.Store == nil || s.Projects == nil || s.Nodes == nil || s.MediaJobs == nil {
+		return mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil)
+	}
+	if strings.TrimSpace(req.ProjectID) == "" {
+		return mediajob.JobSummary{}, platform.NewAppError("project_id_required", nil)
+	}
+	if !isValidSourceBounds(req.SourceBounds) {
+		return mediajob.JobSummary{}, platform.NewAppError("invalid_canvas_position", nil)
+	}
+	var summary mediajob.JobSummary
+	err := s.Store.WithWrite(ctx, func(ctx context.Context) error {
+		exists, err := s.Projects.ProjectExists(ctx, req.ProjectID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return fmt.Errorf("%w: %s", project.ErrProjectNotFound, req.ProjectID)
+		}
+		verified, err := s.Nodes.VerifyDerivedVideoSource(ctx, req.ProjectID, req.SourceNodeID, req.SourceAssetID)
+		if err != nil {
+			return err
+		}
+		summary, err = s.MediaJobs.Enqueue(mediajob.EnqueueRequest{
+			ProjectID:      req.ProjectID,
+			Operation:      mediajob.OperationVideoTrim,
+			SourceNodeID:   req.SourceNodeID,
+			SourceNodeName: verified.SourceName,
+			SourceNodeKind: "video",
+			SourceBounds:   req.SourceBounds,
+			Inputs: []mediajob.InputRef{{
+				SlotIndex: 0,
+				Role:      "source",
+				Kind:      "video",
+				AssetID:   verified.SourceAsset.ID,
+				BlobID:    verified.SourceAsset.BlobID,
+				Name:      verified.SourceAsset.Name,
+			}},
+			Params: mediajob.VideoTrimParams{
+				StartMS:          req.StartMS,
+				EndMS:            req.EndMS,
+				SourceDurationMS: verified.SourceAsset.DurationMS,
+			},
+		})
+		return err
+	})
+	return summary, err
 }
 
 func Migrations() []platform.Migration {
@@ -176,14 +255,62 @@ func toNodeDesignSheet(sheet library.DesignSheet) node.DesignSheetData {
 	}
 }
 
+type mediaJobCommitterAdapter struct {
+	projects *project.Service
+}
+
+func (adapter mediaJobCommitterAdapter) CommitDerivedOutput(
+	ctx context.Context,
+	req mediajob.CommitDerivedOutputRequest,
+) (mediajob.CommittedDerivedOutput, error) {
+	committed, err := adapter.projects.CommitDerivedMediaNode(ctx, project.CommitDerivedMediaNodeRequest{
+		Node: node.DerivedMediaNodeRequest{
+			ProjectID:      req.ProjectID,
+			SourceNodeID:   req.SourceNodeID,
+			SourceNodeName: req.SourceNodeName,
+			OutputKind:     req.OutputKind,
+			Operation:      req.Operation,
+			ParamsJSON:     req.ParamsJSON,
+			Inputs:         req.Inputs,
+			ArchiveSuffix:  req.ArchiveSuffix,
+			Prepared:       req.PreparedMedia,
+		},
+		SourceBounds: project.DerivedNodeBounds{
+			X:      req.SourceBounds.X,
+			Y:      req.SourceBounds.Y,
+			Width:  req.SourceBounds.Width,
+			Height: req.SourceBounds.Height,
+			Valid:  req.SourceBounds.Valid,
+		},
+		BeforeTransaction: req.BeforeTransaction,
+	})
+	if err != nil {
+		return mediajob.CommittedDerivedOutput{}, err
+	}
+	return mediajob.CommittedDerivedOutput{
+		OutputNodeID:   committed.OutputNodeID,
+		OutputNodeName: committed.OutputNodeName,
+		OutputNodeKind: committed.OutputNodeKind,
+		OutputAssetID:  committed.OutputAssetID,
+	}, nil
+}
+
 type projectDeletion struct {
 	store     *platform.Store
 	libraries *library.Service
 	assets    *asset.Service
+	mediaJobs *mediajob.Service
 }
 
 func (deletion projectDeletion) HasNonTerminalTasks(ctx context.Context, projectID string) (bool, error) {
-	return generation.HasNonTerminalProjectTasks(ctx, deletion.store, projectID)
+	active, err := generation.HasNonTerminalProjectTasks(ctx, deletion.store, projectID)
+	if err != nil || active {
+		return active, err
+	}
+	if deletion.mediaJobs != nil && deletion.mediaJobs.HasActiveProjectJobs(projectID) {
+		return true, nil
+	}
+	return false, nil
 }
 
 func (deletion projectDeletion) PrepareCleanup(ctx context.Context, projectID string) (project.CleanupPlan, error) {
@@ -206,8 +333,11 @@ func (deletion projectDeletion) PrepareCleanup(ctx context.Context, projectID st
 }
 
 func (deletion projectDeletion) ReclaimBlobs(ctx context.Context, projectID string, libraryBlobIDs, projectAssetBlobIDs []string) error {
-	// 项目删除事务已提交，先注销该项目全部活跃 pending 上传占位，防止内存残留及回收阶段误跳过 Blob
+	// 项目删除事务已提交，先注销该项目全部活跃 pending 上传占位与内存本地转码记录，保证回收失败路径同样完成内存清理
 	deletion.assets.UnregisterProjectPending(projectID)
+	if deletion.mediaJobs != nil {
+		deletion.mediaJobs.ClearProject(projectID)
+	}
 	libraryErr := deletion.assets.ReclaimUnreferencedBlobs(ctx, libraryBlobIDs)
 	assetErr := deletion.assets.ReclaimUnreferencedBlobs(ctx, projectAssetBlobIDs)
 	return errors.Join(libraryErr, assetErr)
@@ -255,7 +385,11 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 		_ = store.Close()
 		return nil, err
 	}
+	var mediaJobs *mediajob.Service
 	cleanup := func() {
+		if mediaJobs != nil {
+			_ = mediaJobs.Close()
+		}
 		_ = media.Close()
 		_ = store.Close()
 	}
@@ -289,12 +423,27 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 		return nil, err
 	}
 	libraries := library.New(store, assets, changes)
+	deletion := &projectDeletion{store: store, libraries: libraries, assets: assets}
 	projects := project.New(store, changes, project.Dependencies{
 		Nodes:       nodes,
-		Deletion:    projectDeletion{store: store, libraries: libraries, assets: assets},
+		Deletion:    deletion,
 		Duplication: projectDuplication{nodes: nodes, assets: assets, libraries: libraries},
 		BatchExport: assets,
 	})
+	mediaJobCfg := options.MediaJobs
+	mediaJobCfg.Assets = assets
+	mediaJobCfg.Committer = mediaJobCommitterAdapter{projects: projects}
+	mediaJobCfg.TempRoot = filepath.Join(options.DataDir, "tmp", "media-jobs")
+	mediaJobs, err = mediajob.New(mediaJobCfg)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	deletion.mediaJobs = mediaJobs
+	if err := mediaJobs.CleanupTempRoot(); err != nil {
+		cleanup()
+		return nil, err
+	}
 	nodes.AttachSavedPrompts(savedPromptAdapter{library: libraries})
 	nodes.AttachLibraryItems(libraryItemAdapter{library: libraries})
 	nodes.AttachLibraryTextItems(libraryItemAdapter{library: libraries})
@@ -306,6 +455,7 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 	catalog.AttachRetryNodeVerifier(outcomeBuilder)
 	assets.RegisterUsageChecker(nodes)
 	assets.RegisterUsageChecker(catalog)
+	assets.RegisterUsageChecker(mediaJobs)
 	assets.RegisterProjectChecker(projects)
 	assets.RegisterBlobHolderChecker(libraries)
 	if err := assets.CleanupIncompleteArchives(ctx); err != nil {
@@ -321,7 +471,7 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 	}
 	return &Services{
 		Store: store, Media: media, Changes: changes, Assets: assets,
-		Catalog: catalog, Nodes: nodes, Projects: projects, Libraries: libraries,
+		Catalog: catalog, MediaJobs: mediaJobs, Nodes: nodes, Projects: projects, Libraries: libraries,
 		Undo: undoService,
 	}, nil
 }

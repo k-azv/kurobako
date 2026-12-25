@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { XIcon } from "@/components/ui/icons";
+import { LoaderCircle, XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
 import { VersionApplyReloadActions } from "@/components/shared/ConfigOverwriteDialog";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
@@ -15,6 +15,7 @@ import {
 } from "@/components/shared/workspaceContracts";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import { useLocale } from "@/lib/i18n";
+import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
 import { canvasStore, useCanvasStore } from "./canvasStore";
 
 export interface CanvasNoticeController {
@@ -142,6 +143,7 @@ export interface CanvasBottomFeedbackProps {
   ) => void;
   onUndoVersionApplyError: (target: Extract<VersionApplyError, { kind: "reload-failed" }>) => void;
   onDismissVersionApplyError: (errorID?: string) => void;
+  localMediaReloadError?: LocalMediaReloadError | null;
   configApplyNotice: ReactNode;
   exportState: MediaExportSnapshot;
 }
@@ -164,6 +166,7 @@ export function CanvasBottomFeedback({
   onRetryVersionApplyReload,
   onUndoVersionApplyError,
   onDismissVersionApplyError,
+  localMediaReloadError = null,
   configApplyNotice,
   exportState,
 }: CanvasBottomFeedbackProps): ReactElement {
@@ -338,6 +341,47 @@ export function CanvasBottomFeedback({
           >
             <XIcon size={10} />
           </Button>
+        </Surface>
+      ) : null}
+
+      {localMediaReloadError ? (
+        <Surface
+          variant="elevated"
+          radius="md"
+          rim="none"
+          className="ui-feedback-toast pointer-events-auto flex min-h-[42px] max-w-[min(640px,100%)] flex-wrap items-center gap-2 border border-status-failed-border bg-elevated px-3 py-1.5 text-[11px] leading-[1.45] text-status-failed shadow-hud-pill"
+          role="alert"
+          data-testid="local-media-reload-error"
+        >
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            {localMediaReloadError.message}
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+            data-testid="retry-local-media-reload"
+            type="button"
+            disabled={localMediaReloadError.retrying}
+            aria-busy={localMediaReloadError.retrying || undefined}
+            onClick={localMediaReloadError.onRetry}
+          >
+            {localMediaReloadError.retrying ? (
+              <LoaderCircle className="spin" size={12} aria-hidden="true" />
+            ) : null}
+            {messages.tasksLocalReloadCanvasRetry()}
+          </Button>
+          {localMediaReloadError.onDismiss ? (
+            <Button
+              variant="icon"
+              className="size-[22px] flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
+              data-testid="dismiss-local-media-reload-error"
+              aria-label={messages.tasksLocalReloadErrorDismissAriaLabel()}
+              onClick={localMediaReloadError.onDismiss}
+            >
+              <XIcon size={10} />
+            </Button>
+          ) : null}
         </Surface>
       ) : null}
 

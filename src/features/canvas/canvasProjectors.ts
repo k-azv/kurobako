@@ -1,11 +1,28 @@
-import type { NodeVersion } from "@/api/client";
+import type { CanvasNode, NodeVersion, TaskSummary } from "@/api/client";
+import {
+  discardFailedEntityWrite,
+  retryFailedEntityWrites,
+  type FailedEntityWrite,
+} from "@/api/useEntityWriter";
+import {
+  buildSaveDesignSheetSource,
+  collectDesignSheetItemsFromNodes,
+} from "@/components/shared/designSheetDraft";
 import type {
   CanvasOverlaySlotProps,
   ConfigApplicationReceipt,
+  SaveDesignSheetSource,
   VersionApplyError,
   ViewerMedia,
   ViewerReceiptActionResult,
 } from "@/components/shared/workspaceContracts";
+import {
+  configurationTaskActionFeedback,
+  type ProjectTaskView,
+  type TaskAction,
+  type TaskActionFailure,
+  type TaskActionNotice,
+} from "@/lib/taskState";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
 export interface ViewerApplyFeedbackSource {
@@ -111,4 +128,103 @@ export function projectLibraryCanvasNodes(
     hasContent: Boolean(candidate.data.currentAssetID || candidate.data.media),
     taskLocked: Boolean(candidate.data.taskLocked),
   }));
+}
+
+export function withDismissedLengthTask(
+  current: ReadonlySet<string>,
+  latest: TaskSummary | undefined,
+): ReadonlySet<string> {
+  if (latest?.status !== "succeeded" || latest.finish_reason !== "length") return current;
+  if (current.has(latest.id)) return current;
+  const next = new Set(current);
+  next.add(latest.id);
+  return next;
+}
+
+export function projectEffectiveLatestTasks(
+  latestTaskByNode: Map<string, TaskSummary>,
+  dismissedLengthTaskIDs: ReadonlySet<string>,
+): Map<string, TaskSummary> {
+  if (dismissedLengthTaskIDs.size === 0) return latestTaskByNode;
+  const next = new Map(latestTaskByNode);
+  for (const [nodeID, task] of next) {
+    if (dismissedLengthTaskIDs.has(task.id)) {
+      next.set(nodeID, { ...task, finish_reason: "" });
+    }
+  }
+  return next;
+}
+
+export interface ProjectConfigurationTaskStateInput {
+  readonly configurationNode: string | null;
+  readonly taskView: ProjectTaskView;
+  readonly effectiveLatestTaskByNode: ReadonlyMap<string, TaskSummary>;
+  readonly pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  readonly taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  readonly taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
+}
+
+export interface ProjectConfigurationTaskState {
+  readonly activeTask: TaskSummary | undefined;
+  readonly latestTask: TaskSummary | undefined;
+  readonly failureTask: TaskSummary | null;
+  readonly feedback: ReturnType<typeof configurationTaskActionFeedback>;
+  readonly notice: TaskActionNotice | undefined;
+}
+
+export function projectConfigurationTaskState(
+  input: ProjectConfigurationTaskStateInput,
+): ProjectConfigurationTaskState {
+  const { configurationNode, taskView, effectiveLatestTaskByNode } = input;
+  const activeTask = configurationNode
+    ? taskView.activeTaskByNode.get(configurationNode)
+    : undefined;
+  const latestTask = configurationNode
+    ? effectiveLatestTaskByNode.get(configurationNode)
+    : undefined;
+  const displayTask = configurationNode
+    ? taskView.nodeDisplayTaskByNode.get(configurationNode)
+    : undefined;
+  const failureTask = displayTask?.status === "failed" ? displayTask : null;
+  const feedback = configurationTaskActionFeedback(
+    configurationNode,
+    taskView,
+    input.pendingTaskActions,
+    input.taskActionErrors,
+  );
+  const notice = feedback.task ? input.taskActionNotices[feedback.task.id] : undefined;
+  return { activeTask, latestTask, failureTask, feedback, notice };
+}
+
+export function projectDetachedPromptFailures(
+  configurationNode: string | null,
+  failedEntityWrites: Readonly<Record<string, FailedEntityWrite>>,
+  storeRecords: readonly CanvasNode[],
+): FailedEntityWrite[] {
+  const entries = Object.values(failedEntityWrites);
+  if (entries.length === 0) return [];
+  const liveIDs = new Set(storeRecords.map((record) => record.node.id));
+  return entries.filter(
+    (entry) => entry.entityID !== configurationNode && liveIDs.has(entry.entityID),
+  );
+}
+
+export function retryDetachedPromptWrites(failures: readonly FailedEntityWrite[]): Promise<void> {
+  return failures.length === 0
+    ? Promise.resolve()
+    : retryFailedEntityWrites(failures.map((entry) => entry.entityID));
+}
+
+export function discardDetachedPromptWrites(failures: readonly FailedEntityWrite[]): void {
+  for (const entry of failures) discardFailedEntityWrite(entry.entityID);
+}
+
+export function projectSelectionDesignSheetSource(
+  nodeIDs: readonly string[],
+  nodes: readonly CanvasFlowNode[],
+  nonce: number,
+): SaveDesignSheetSource | null {
+  const idSet = new Set(nodeIDs);
+  const items = collectDesignSheetItemsFromNodes(nodes.filter((node) => idSet.has(node.id)));
+  return buildSaveDesignSheetSource(`selection:${nonce}`, items);
 }

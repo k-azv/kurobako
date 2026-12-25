@@ -6,6 +6,7 @@ import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
   candidateActionKey,
   deriveProjectTaskView,
+  deriveUnifiedTaskListView,
   reconcileTaskActionResult,
   type TaskActionController,
 } from "@/lib/taskState";
@@ -406,7 +407,7 @@ describe("TaskListPopover candidate strip and collapsible breakdown", () => {
       <TaskListPopover
         open
         onOpenChange={() => {}}
-        view={deriveProjectTaskView([batch], new Set())}
+        view={deriveUnifiedTaskListView(deriveProjectTaskView([batch], new Set()), [])}
         taskControl={taskControl}
         taskListError=""
         onDismiss={() => {}}
@@ -446,7 +447,7 @@ describe("TaskListPopover candidate strip and collapsible breakdown", () => {
       <TaskListPopover
         open
         onOpenChange={() => {}}
-        view={deriveProjectTaskView([batch], new Set())}
+        view={deriveUnifiedTaskListView(deriveProjectTaskView([batch], new Set()), [])}
         taskControl={noopController({
           onCandidateAction: taskControl.onCandidateAction,
           onDismissCandidateFeedback: taskControl.onDismissCandidateFeedback,

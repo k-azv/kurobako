@@ -1,4 +1,10 @@
-import { events, type BatchExportProgress, type Change, type TextStreamEvent } from "@/mygo";
+import {
+  events,
+  type BatchExportProgress,
+  type Change,
+  type JobSummary,
+  type TextStreamEvent,
+} from "@/mygo";
 
 export interface ResourceChange extends Change {
   readonly revision: number;
@@ -19,6 +25,13 @@ export type BatchExportProgressSource = (listener: BatchExportProgressListener) 
 
 export interface BatchExportProgressEventHub {
   subscribe: (listener: BatchExportProgressListener) => () => void;
+}
+
+export type LocalMediaJobEventListener = (event: JobSummary) => void;
+export type LocalMediaJobEventSource = (listener: LocalMediaJobEventListener) => () => void;
+
+export interface LocalMediaJobEventHub {
+  subscribe: (listener: LocalMediaJobEventListener) => () => void;
 }
 
 export interface ResourceEventHub {
@@ -123,7 +136,7 @@ function createSimpleEventHub<Event>(
           release();
         } catch {
           // 宿主运行时切换（如测试替换 globalThis.mygo）时旧桥接可能已卸载，放任异常向上抛出会导致 subscribe 在注册新监听前中断
-          // 守卫测试：tests/textStream.test.tsx、tests/batchExportEvents.test.ts
+          // 守卫测试：tests/textStream.test.tsx、tests/batchExportEvents.test.ts、tests/localMediaJobEvents.test.ts
         }
       }
       if (!unsubscribeSource) {
@@ -178,4 +191,20 @@ const defaultBatchExportProgressHub = createBatchExportProgressHub(
 
 export function subscribeBatchExportProgress(listener: BatchExportProgressListener): () => void {
   return defaultBatchExportProgressHub.subscribe(listener);
+}
+
+export function createLocalMediaJobEventHub(
+  source: LocalMediaJobEventSource,
+  getSourceKey?: () => unknown,
+): LocalMediaJobEventHub {
+  return createSimpleEventHub("local-media-job-event-listener", source, getSourceKey);
+}
+
+const defaultLocalMediaJobEventHub = createLocalMediaJobEventHub(
+  (listener) => events.localMediaJobEvent.on(listener),
+  () => (globalThis as { mygo?: unknown }).mygo,
+);
+
+export function subscribeLocalMediaJobEvents(listener: LocalMediaJobEventListener): () => void {
+  return defaultLocalMediaJobEventHub.subscribe(listener);
 }

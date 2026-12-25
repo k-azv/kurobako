@@ -13,7 +13,7 @@ import { TextNode } from "@/features/canvas/nodes/TextNode";
 import { ConfigurationTaskFeedback } from "@/features/configuration/configurationPanelView";
 import { TaskListPopover } from "@/features/workspace/TaskListPopover";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import { deriveProjectTaskView } from "@/lib/taskState";
+import { deriveProjectTaskView, deriveUnifiedTaskListView } from "@/lib/taskState";
 import type { TextStreamEvent, TextStreamSnapshot } from "@/mygo";
 import { cleanupDom, click, render, waitFor } from "./helpers/dom";
 import { makeNode, makeTaskSummary } from "./helpers/factories";
@@ -484,7 +484,7 @@ describe("TextNode textStream UI", () => {
       <TaskListPopover
         open
         onOpenChange={() => {}}
-        view={deriveProjectTaskView([succeeded], new Set())}
+        view={deriveUnifiedTaskListView(deriveProjectTaskView([succeeded], new Set()), [])}
         taskControl={{
           pendingTaskActions: {},
           taskActionErrors: {},

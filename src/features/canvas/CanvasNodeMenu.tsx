@@ -12,6 +12,7 @@ import {
   Pencil,
   PencilLine,
   Rotate3d,
+  Scissors,
   Upload,
   type IconComponent,
 } from "@/components/ui/icons";
@@ -27,6 +28,7 @@ import {
   canExtractVideoFrameSource,
   type VideoExtractFrameMode,
 } from "@/components/shared/videoFrameExtract";
+import { canTrimVideoSource } from "@/components/shared/videoTrim";
 import { canEditDerivedImageSource } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
 
@@ -44,6 +46,7 @@ export type RenderNodeMenuItemsOptions = {
   onSaveLibrary: (nodeID: string) => void;
   onPreview: (nodeID: string) => void;
   extractFrame: CanvasNodeExtractFrameActions;
+  onTrimVideo?: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -128,6 +131,7 @@ export function renderNodeMenuItems({
   MediaIcon,
   onPreview,
   extractFrame,
+  onTrimVideo,
   onCrop,
   onAnnotate,
   onInpaint,
@@ -178,6 +182,14 @@ export function renderNodeMenuItems({
       assetID: node.current_asset_id,
       mediaURL: node.media.media_url,
     });
+    const canTrimVideo =
+      Boolean(onTrimVideo) &&
+      canTrimVideoSource({
+        kind: node.type,
+        nodeID: node.id,
+        assetID: node.current_asset_id,
+        mediaURL: node.media.media_url,
+      });
     const hasMetadata = Boolean(node.media.has_metadata);
     const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
     return (
@@ -191,6 +203,15 @@ export function renderNodeMenuItems({
         </MenuItem>
         {canExtractFrame ? (
           <ExtractFrameSubmenu nodeID={node.id} runAction={runAction} extractFrame={extractFrame} />
+        ) : null}
+        {canTrimVideo && onTrimVideo ? (
+          <MenuItem
+            testID="node-context-trim-video"
+            icon={<Scissors size={15} />}
+            onClick={() => runAction(true, () => onTrimVideo(node.id))}
+          >
+            {messages.canvasMenuTrimVideo()}
+          </MenuItem>
         ) : null}
         {canEditImage ? (
           <>

@@ -20,9 +20,9 @@
   "@shellQuitConfirmTitle": {
     "description": "Title and primary heading of the quit confirmation dialog when tasks are still in progress."
   },
-  "shellQuitConfirmMessage": "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.} other {There are # tasks still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.}}",
+  "shellQuitConfirmMessage": "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.} other {There are # tasks still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.}}",
   "@shellQuitConfirmMessage": {
-    "description": "Detail message in the quit confirmation dialog (and E2E quit confirmation hook) explaining the impact of quitting while generation tasks are active.",
+    "description": "Detail message in the quit confirmation dialog (and E2E quit confirmation hook) explaining the impact of quitting while generation tasks or local media jobs are active.",
     "placeholders": {
       "count": {
         "type": "int",
@@ -122,9 +122,9 @@
   "@errProjectNotFound": {
     "description": "Error when the target project does not exist."
   },
-  "errProjectHasActiveTasks": "Project still has unfinished generation tasks",
+  "errProjectHasActiveTasks": "Project still has unfinished tasks",
   "@errProjectHasActiveTasks": {
-    "description": "Error when deleting a project that still has non-terminal generation tasks."
+    "description": "Error when deleting a project that still has non-terminal generation tasks or active local media jobs."
   },
   "errInvalidViewport": "Invalid viewport settings",
   "@errInvalidViewport": {
@@ -3606,6 +3606,80 @@
   "@tasksFailureTechnicalDetails": {
     "description": "Summary toggle label to expand the underlying task error details."
   },
+  "tasksLocalOpVideoTrim": "Trim Video",
+  "@tasksLocalOpVideoTrim": {
+    "description": "Localized operation label shown on local media job cards and completion notices for video trimming."
+  },
+  "tasksLocalOpFallback": "Media processing",
+  "@tasksLocalOpFallback": {
+    "description": "Fallback localized operation label for an unregistered local media processing operation."
+  },
+  "tasksLocalStatusProcessing": "Processing",
+  "@tasksLocalStatusProcessing": {
+    "description": "Status badge label for a running local media job without percentage progress."
+  },
+  "tasksLocalStatusProcessingProgress": "Processing · {percent}%",
+  "@tasksLocalStatusProcessingProgress": {
+    "description": "Status badge label for a running local media job with known percentage progress.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "42"
+      }
+    }
+  },
+  "tasksLocalStatusArchivingProgress": "Archiving · {percent}%",
+  "@tasksLocalStatusArchivingProgress": {
+    "description": "Status badge label for an archiving local media job with known percentage progress.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "99"
+      }
+    }
+  },
+  "tasksLocalCompletedNotice": "{operation} completed: {nodeName}",
+  "@tasksLocalCompletedNotice": {
+    "description": "Clickable bottom canvas notice shown once a completed local media job output node enters the canvas projection.",
+    "placeholders": {
+      "operation": {
+        "type": "String",
+        "example": "Trim Video"
+      },
+      "nodeName": {
+        "type": "String",
+        "example": "Shot 1 · Clip"
+      }
+    }
+  },
+  "tasksLocalReloadFailed": "Could not refresh canvas for {nodeName}",
+  "@tasksLocalReloadFailed": {
+    "description": "Error banner message shown when reloading the canvas fails after a local media job finishes.",
+    "placeholders": {
+      "nodeName": {
+        "type": "String",
+        "example": "Shot 1 · Clip"
+      }
+    }
+  },
+  "tasksLocalReloadFailedMultiple": "{count, plural, one {Could not refresh canvas for # completed job} other {Could not refresh canvas for # completed jobs}}",
+  "@tasksLocalReloadFailedMultiple": {
+    "description": "Error banner message shown when reloading the canvas fails for multiple completed local media jobs.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "tasksLocalReloadCanvasRetry": "Reload canvas",
+  "@tasksLocalReloadCanvasRetry": {
+    "description": "Retry button label in the local media canvas reload failure banner."
+  },
+  "tasksLocalReloadErrorDismissAriaLabel": "Dismiss canvas reload error",
+  "@tasksLocalReloadErrorDismissAriaLabel": {
+    "description": "Accessible label for dismissing the local media canvas reload failure banner."
+  },
   "providersListAriaLabel": "Provider list",
   "@providersListAriaLabel": {
     "description": "Accessible label for the sidebar list of configured providers."
@@ -6278,6 +6352,10 @@
   "@libraryUsageKindTaskInput": {
     "description": "Usage kind label when an asset is used by an active generation task."
   },
+  "libraryUsageKindLocalMediaJobInput": "Local media job input",
+  "@libraryUsageKindLocalMediaJobInput": {
+    "description": "Usage kind label when an asset is used as an input by a queued, running, or archiving local media job."
+  },
   "libraryUsageKindVersionOutput": "Generation version output",
   "@libraryUsageKindVersionOutput": {
     "description": "Usage kind label when an asset is the output of a node generation version."
@@ -8158,6 +8236,16 @@
       }
     }
   },
+  "nodeVideoTrimName": "{sourceName} · Clip",
+  "@nodeVideoTrimName": {
+    "description": "Default automatic node name for a video node created by trimming a source video node.",
+    "placeholders": {
+      "sourceName": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
   "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
   "@errInvalidVideoFrameMode": {
     "description": "Error when a video frame extraction request uses a mode other than first, current, or last."
@@ -8177,6 +8265,38 @@
   "errVideoFrameOutputTooLarge": "Extracted video frame exceeds the size limit",
   "@errVideoFrameOutputTooLarge": {
     "description": "Error when the lossless PNG produced for a video frame exceeds the per-frame output byte limit."
+  },
+  "errFfmpegNotFound": "FFmpeg was not found. Install FFmpeg and try again",
+  "@errFfmpegNotFound": {
+    "description": "Error when the FFmpeg or FFprobe executable required for local media processing cannot be found."
+  },
+  "errVideoTrimInvalidRange": "Invalid trim range. Check the start and end times",
+  "@errVideoTrimInvalidRange": {
+    "description": "Error when video trim start or end times are out of bounds or misordered."
+  },
+  "errVideoTrimTooShort": "Clip duration must be at least 0.1 seconds",
+  "@errVideoTrimTooShort": {
+    "description": "Error when the selected video trim clip duration or source duration is too short to trim."
+  },
+  "errVideoTrimFullRangeUnchanged": "Trim range matches the full video. Adjust the start or end time",
+  "@errVideoTrimFullRangeUnchanged": {
+    "description": "Error when a submitted video trim covers the entire unchanged source video."
+  },
+  "errLocalTranscodeFailed": "Local media processing failed",
+  "@errLocalTranscodeFailed": {
+    "description": "Error when a local FFmpeg media processing job fails."
+  },
+  "errLocalTranscodeInterrupted": "Local media processing was interrupted",
+  "@errLocalTranscodeInterrupted": {
+    "description": "Error when a local FFmpeg media processing job is interrupted by app shutdown or pause."
+  },
+  "errLocalJobNotFound": "Local media job not found",
+  "@errLocalJobNotFound": {
+    "description": "Error when a requested local media job ID does not exist in memory."
+  },
+  "errLocalJobStateConflict": "Local media job has already finished and cannot be changed",
+  "@errLocalJobStateConflict": {
+    "description": "Error when attempting to cancel or mutate a local media job that is already in a terminal state."
   },
   "errUnsupportedDerivationOperation": "Unsupported image editing operation",
   "@errUnsupportedDerivationOperation": {
@@ -8427,6 +8547,14 @@
   "viewerDerivationRoleSourceVideo": "Source video",
   "@viewerDerivationRoleSourceVideo": {
     "description": "Role label for the direct source video input of a video frame extraction derivation."
+  },
+  "viewerDerivationRoleSourceAudio": "Source audio",
+  "@viewerDerivationRoleSourceAudio": {
+    "description": "Role label for the direct source audio input of a local media derivation."
+  },
+  "viewerDerivationRoleSourceMedia": "Source media",
+  "@viewerDerivationRoleSourceMedia": {
+    "description": "Fallback role label for the direct source input of a local media derivation with an unspecified media kind."
   },
   "libraryUsageDetachDerivationTitle": "Deleting will detach source links",
   "@libraryUsageDetachDerivationTitle": {
@@ -8899,5 +9027,135 @@
   "viewerGridTaskLockedSwitch": "A generation task is still running; switching versions is temporarily unavailable",
   "@viewerGridTaskLockedSwitch": {
     "description": "Tooltip explaining why switching versions in the media viewer grid is disabled while the node has an unfinished task."
+  },
+  "canvasMenuTrimVideo": "Trim Video",
+  "@canvasMenuTrimVideo": {
+    "description": "Menu item and viewer action label for opening the video trim modal."
+  },
+  "canvasVideoTrimQueued": "Queued video trim for \"{name}\"",
+  "@canvasVideoTrimQueued": {
+    "description": "Brief canvas notice shown after a video trim job is queued in the background.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "videoTrimSubmitFailed": "Failed to queue video trim",
+  "@videoTrimSubmitFailed": {
+    "description": "Fallback error message when submitting a video trim job fails."
+  },
+  "videoTrimTitle": "Trim Video",
+  "@videoTrimTitle": {
+    "description": "Dialog title for the video trim modal."
+  },
+  "videoTrimClose": "Close",
+  "@videoTrimClose": {
+    "description": "Accessible label for the close button in the video trim modal."
+  },
+  "videoTrimCancel": "Cancel",
+  "@videoTrimCancel": {
+    "description": "Cancel button label in the video trim modal footer."
+  },
+  "videoTrimConfirm": "Start Trim",
+  "@videoTrimConfirm": {
+    "description": "Primary submit button label in the video trim modal footer."
+  },
+  "videoTrimPlay": "Play preview",
+  "@videoTrimPlay": {
+    "description": "Accessible label for the play button in the video trim preview."
+  },
+  "videoTrimPause": "Pause preview",
+  "@videoTrimPause": {
+    "description": "Accessible label for the pause button in the video trim preview."
+  },
+  "videoTrimVideoAriaLabel": "Video trim preview",
+  "@videoTrimVideoAriaLabel": {
+    "description": "Accessible label for the video player inside the video trim modal."
+  },
+  "videoTrimVideoLoadFailed": "Failed to load video preview",
+  "@videoTrimVideoLoadFailed": {
+    "description": "Error alert shown when the video element fails to load in the trim modal."
+  },
+  "videoTrimTimelineAriaLabel": "Trim range timeline",
+  "@videoTrimTimelineAriaLabel": {
+    "description": "Accessible label for the dual-handle trim timeline track."
+  },
+  "videoTrimHandleStart": "Trim start",
+  "@videoTrimHandleStart": {
+    "description": "Accessible label for the start (In) range slider handle in the trim timeline."
+  },
+  "videoTrimHandleEnd": "Trim end",
+  "@videoTrimHandleEnd": {
+    "description": "Accessible label for the end (Out) range slider handle in the trim timeline."
+  },
+  "videoTrimPlayhead": "Playhead",
+  "@videoTrimPlayhead": {
+    "description": "Accessible label for the independent playhead slider in the trim timeline."
+  },
+  "videoTrimStartLabel": "Start",
+  "@videoTrimStartLabel": {
+    "description": "Label for the trim start timestamp input."
+  },
+  "videoTrimEndLabel": "End",
+  "@videoTrimEndLabel": {
+    "description": "Label for the trim end timestamp input."
+  },
+  "videoTrimDurationLabel": "Clip Length",
+  "@videoTrimDurationLabel": {
+    "description": "Label for the read-only trimmed clip duration readout."
+  },
+  "videoTrimSetIn": "Set In",
+  "@videoTrimSetIn": {
+    "description": "Button label that sets the trim start point to the current playhead time."
+  },
+  "videoTrimSetOut": "Set Out",
+  "@videoTrimSetOut": {
+    "description": "Button label that sets the trim end point to the current playhead time."
+  },
+  "videoTrimReset": "Reset",
+  "@videoTrimReset": {
+    "description": "Button label that resets the trim range back to the full source video."
+  },
+  "videoTrimSourceTooShort": "This video is too short to trim (must be longer than 0.1s)",
+  "@videoTrimSourceTooShort": {
+    "description": "Notice explaining that videos at or below 100ms cannot be trimmed into a shorter valid clip."
+  },
+  "videoTrimFullRangeHint": "Shorten the start or end time to enable trimming",
+  "@videoTrimFullRangeHint": {
+    "description": "Hint explaining why the Start Trim button is disabled while the entire source video is selected."
+  },
+  "videoTrimInvalidTimeFormat": "Use mm:ss.SSS or seconds format",
+  "@videoTrimInvalidTimeFormat": {
+    "description": "Inline validation error shown when a user enters an unparseable timestamp in the trim modal."
+  },
+  "viewerDerivationOpVideoTrim": "Trim Video",
+  "@viewerDerivationOpVideoTrim": {
+    "description": "Human-readable operation label for trimmed video clip derivations."
+  },
+  "viewerDerivationSectionVideoTrimParams": "Trim Parameters",
+  "@viewerDerivationSectionVideoTrimParams": {
+    "description": "Section heading and table caption for video trim parameters in the media viewer source info panel."
+  },
+  "viewerDerivationParamTrimRange": "Trim Range",
+  "@viewerDerivationParamTrimRange": {
+    "description": "Row label for the start and end interval of a trimmed video clip."
+  },
+  "viewerDerivationParamClipDuration": "Clip Duration",
+  "@viewerDerivationParamClipDuration": {
+    "description": "Row label for the output duration of a trimmed video clip."
+  },
+  "viewerDerivationParamAudioTrack": "Audio Track",
+  "@viewerDerivationParamAudioTrack": {
+    "description": "Row label for whether the source audio track was preserved in the trimmed clip."
+  },
+  "viewerDerivationAudioKept": "Kept",
+  "@viewerDerivationAudioKept": {
+    "description": "Value shown when a trimmed video clip retains an audio track."
+  },
+  "viewerDerivationAudioNone": "No audio",
+  "@viewerDerivationAudioNone": {
+    "description": "Value shown when a trimmed video clip has no audio track."
   }
 }

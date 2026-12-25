@@ -24,10 +24,13 @@ import { useSettingsModalActions } from "@/components/shared/settingsModalContex
 import { VolumeControl } from "@/components/shared/VolumeControl";
 import type {
   CanvasNodeProjectionMap,
+  CanvasNoticeOptions,
+  CanvasNoticeTarget,
   CanvasOverlaySlotProps,
   CanvasReadState,
 } from "@/components/shared/workspaceContracts";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
+import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ImageAnnotateModal } from "@/features/image-editor/ImageAnnotateModal";
@@ -39,6 +42,7 @@ import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
 import { MediaViewer } from "@/features/media/MediaViewer";
+import { VideoTrimModal } from "@/features/video-editor/VideoTrimModal";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { TaskListPopover } from "./TaskListPopover";
 import { useWorkspaceTasks, type WorkspaceTasksResult } from "./useWorkspaceTasks";
@@ -66,6 +70,7 @@ function renderWorkspaceOverlays(
           exportMedia={slot.exportViewerMedia}
           exportState={slot.exportState}
           onEditImage={slot.openImageEditFromViewer}
+          onTrimVideo={slot.openVideoTrimFromViewer}
           tasksByID={slot.viewerTasksByID}
           latestTask={slot.viewerLatestTask}
           taskControl={slot.taskControl}
@@ -168,6 +173,24 @@ function renderWorkspaceOverlays(
               media: imageEditTarget.media,
               payload,
               signal,
+            })
+          }
+        />
+      ) : null}
+
+      {slot.videoTrimTarget ? (
+        <VideoTrimModal
+          open
+          sourceURL={slot.videoTrimTarget.media.media_url}
+          sourceName={slot.videoTrimTarget.media.name}
+          durationMs={slot.videoTrimTarget.media.duration_ms}
+          onClose={slot.closeVideoTrim}
+          onSubmit={(startMs, endMs) =>
+            slot.commitVideoTrim({
+              sourceNodeID: slot.videoTrimTarget!.sourceNodeID,
+              sourceAssetID: slot.videoTrimTarget!.sourceAssetID,
+              startMs,
+              endMs,
             })
           }
         />
@@ -311,10 +334,25 @@ function WorkspaceContent({
 
   const flushCanvas = useCallback(() => canvasRef.current?.flushPending() ?? Promise.resolve(), []);
   const focusCanvasNode = useCallback(
-    (nodeID: string, options?: { openConfig?: boolean }): boolean =>
+    (nodeID: string, options?: { openConfig?: boolean; allowRecordFallback?: boolean }): boolean =>
       canvasRef.current?.focusNode(nodeID, options) ?? false,
     [],
   );
+  const reloadCanvas = useCallback(
+    () =>
+      canvasRef.current?.reloadCanvas() ??
+      Promise.resolve({ accepted: false, projection: new Map() }),
+    [],
+  );
+  const showCanvasNotice = useCallback(
+    (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => {
+      canvasRef.current?.showNotice(text, target, options);
+    },
+    [],
+  );
+  const setLocalMediaReloadError = useCallback((error: LocalMediaReloadError | null) => {
+    canvasRef.current?.setLocalMediaReloadError(error);
+  }, []);
   const focusLibraryNode = useCallback((nodeID: string) => {
     canvasRef.current?.focusNode(nodeID);
   }, []);
@@ -332,6 +370,10 @@ function WorkspaceContent({
     setTaskListOpen,
     openProviderManager: () => openSettings({ section: "providers" }),
     focusCanvasNode,
+    nodeProjection,
+    reloadCanvas,
+    showCanvasNotice,
+    setLocalMediaReloadError,
   });
 
   useEffect(() => {
@@ -472,8 +514,9 @@ function WorkspaceHudRight({
         <TaskListPopover
           open={taskListOpen}
           onOpenChange={onTaskListOpenChange}
-          view={tasks.taskView}
+          view={tasks.unifiedTaskView}
           taskControl={tasks.taskControl}
+          localJobControl={tasks.localJobControl}
           taskListError={tasks.taskListError}
           isRetryingTaskList={tasks.isRetryingTaskList}
           onRetryTaskList={tasks.retryTaskList}

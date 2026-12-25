@@ -303,6 +303,10 @@ function installMockInpaintEnv(options: MockInpaintEnvOptions = {}) {
   };
 
   const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+  const originalGetBoundingClientRectDesc = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "getBoundingClientRect",
+  );
   HTMLElement.prototype.getBoundingClientRect = function () {
     if (this.dataset?.testid === "image-editor-stage" || this.dataset?.testid === "image-inpaint-overlay") {
       return createStageRect(800, 400);
@@ -322,7 +326,16 @@ function installMockInpaintEnv(options: MockInpaintEnvOptions = {}) {
       globalThis.Image = originalImage;
       HTMLCanvasElement.prototype.getContext = originalGetContext;
       HTMLCanvasElement.prototype.toBlob = originalToBlob;
-      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+      // Restore via delete when inherited so Element.prototype overrides in later tests are not shadowed
+      if (originalGetBoundingClientRectDesc) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "getBoundingClientRect",
+          originalGetBoundingClientRectDesc,
+        );
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect");
+      }
     },
   };
 }

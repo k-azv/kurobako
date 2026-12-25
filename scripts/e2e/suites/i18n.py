@@ -44,21 +44,24 @@ from e2e.remote_desktop import KEY_ESC, RemoteDesktopSession
 
 
 QUIT_MESSAGE_EN_1 = (
-    "There is 1 task still in progress. Quitting will interrupt unsent locally queued tasks, "
-    "while tasks already sent remotely will resume on the next launch."
+    "There is 1 task still in progress. Quitting will interrupt unsent locally queued tasks "
+    "and any queued or running local media jobs, while tasks already sent remotely will resume "
+    "on the next launch."
 )
 QUIT_MESSAGE_EN_2 = (
-    "There are 2 tasks still in progress. Quitting will interrupt unsent locally queued tasks, "
-    "while tasks already sent remotely will resume on the next launch."
+    "There are 2 tasks still in progress. Quitting will interrupt unsent locally queued tasks "
+    "and any queued or running local media jobs, while tasks already sent remotely will resume "
+    "on the next launch."
 )
 QUIT_MESSAGE_ZH_2 = (
-    "当前仍有 2 个进行中的任务，退出后将中断本地未发出的排队任务，"
+    "当前仍有 2 个进行中的任务，退出后将中断本地未发出的排队任务以及排队或运行中的本地媒体处理任务，"
     "已发往远端的任务会在下次启动时继续接回"
 )
 QUIT_MESSAGE_XA_2 = (
     "[Ţĥéŕé åŕé 2 ţåšķš šţîļļ îñ þŕöĝŕéšš. Ǫûîţţîñĝ ŵîļļ îñţéŕŕûþţ ûñšéñţ ļöçåļļý "
-    "ǫûéûéð ţåšķš, ŵĥîļé ţåšķš åļŕéåðý šéñţ ŕéɱöţéļý ŵîļļ ŕéšûɱé öñ ţĥé ñéẋţ "
-    "ļåûñçĥ. one two three four five six seven eight nine ten eleven twelve]"
+    "ǫûéûéð ţåšķš åñð åñý ǫûéûéð öŕ ŕûññîñĝ ļöçåļ ɱéðîå ĵöƀš, ŵĥîļé ţåšķš åļŕéåðý "
+    "šéñţ ŕéɱöţéļý ŵîļļ ŕéšûɱé öñ ţĥé ñéẋţ ļåûñçĥ. one two three four five six "
+    "seven eight nine ten eleven twelve thirteen fourteen]"
 )
 
 LOCALE_CASES: dict[str, dict[str, Any]] = {
@@ -108,7 +111,7 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "delete_cancel": "Cancel",
         "delete_open": "Open project",
         "delete_close_aria": "Close delete project dialog",
-        "delete_blocked": "Project still has unfinished generation tasks",
+        "delete_blocked": "Project still has unfinished tasks",
         "reclaim_warning": "Project deleted, but some files could not be cleaned up",
         "reclaim_warning_dismiss_aria": "Dismiss deletion warning",
         "canvas_search_trigger_aria": "Search nodes and groups (Ctrl+F)",

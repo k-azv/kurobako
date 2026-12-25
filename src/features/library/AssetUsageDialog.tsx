@@ -121,7 +121,9 @@ export function AssetUsageDialog({
                       {group.outputName || group.outputAssetID}
                     </strong>
                     <span className="text-[11px] text-ink-muted">
-                      {group.entries.map((entry) => tier2SlotLabel(entry)).join(" · ")}
+                      {group.entries
+                        .map((entry) => tier2SlotLabel(entry, usage.asset.kind))
+                        .join(" · ")}
                     </span>
                   </div>
                 ))
@@ -878,14 +880,28 @@ function resolveTier2Copy(
   };
 }
 
-function tier2SlotLabel(entry: AssetUsage): string {
+function derivationSourceRoleLabel(sourceAssetKind: string): string {
+  const messages = activeMessages();
+  switch (sourceAssetKind) {
+    case "image":
+      return messages.viewerDerivationRoleSource();
+    case "video":
+      return messages.viewerDerivationRoleSourceVideo();
+    case "audio":
+      return messages.viewerDerivationRoleSourceAudio();
+    default:
+      return messages.viewerDerivationRoleSourceMedia();
+  }
+}
+
+function tier2SlotLabel(entry: AssetUsage, sourceAssetKind: string): string {
   const messages = activeMessages();
   if (entry.kind === "derivation_input") {
     const match = /^derivation_input:(\d+):(.*)$/.exec(entry.location);
     if (!match) return messages.libraryUsageDerivationSourceFallback();
     const role = match[2] || "source";
     const localizedRole =
-      role === "source" ? messages.viewerDerivationRoleSource() : roleLabel(role);
+      role === "source" ? derivationSourceRoleLabel(sourceAssetKind) : roleLabel(role);
     return messages.libraryUsageSlotRole(Number(match[1]) + 1, localizedRole);
   }
   const match = /^metadata_input:(\d+):(.*)$/.exec(entry.location);
@@ -902,6 +918,8 @@ function usageKindLabel(kind: string): string {
       return messages.libraryUsageKindNodeConfig();
     case "generation_task_input":
       return messages.libraryUsageKindTaskInput();
+    case "local_media_job_input":
+      return messages.libraryUsageKindLocalMediaJobInput();
     case "generation_version_output":
       return messages.libraryUsageKindVersionOutput();
     default:
@@ -913,6 +931,9 @@ function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): string 
   if (node) {
     return node.name.trim() || nodeKindTaskTitle(node.kind);
   }
+  const frozenNodeName = entry.node_name?.trim();
+  if (frozenNodeName) return frozenNodeName;
+  if (entry.kind === "local_media_job_input") return usageKindLabel(entry.kind);
   if (entry.node_id) return activeMessages().libraryUsageUnknownNode(entry.node_id);
   return usageKindLabel(entry.kind);
 }

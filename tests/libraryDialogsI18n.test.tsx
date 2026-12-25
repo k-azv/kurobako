@@ -74,8 +74,22 @@ function savePromptDialog() {
   return <SavePromptDialog open projectID="project" sourceNodeID="node-1" sourceAssetID="asset-1" nodeKind="image" onOpenChange={noop} />;
 }
 
-const usageEntry = (tier: 1 | 2, kind: string, node_id: string, location: string, output_asset_id = "", output_name = "") => ({
-  tier, kind, node_id, location, output_asset_id, output_name,
+const usageEntry = (
+  tier: 1 | 2,
+  kind: string,
+  node_id: string,
+  location: string,
+  output_asset_id = "",
+  output_name = "",
+  node_name?: string,
+) => ({
+  tier,
+  kind,
+  node_id,
+  ...(node_name !== undefined ? { node_name } : {}),
+  location,
+  output_asset_id,
+  output_name,
 });
 
 function usageElement(usage: Parameters<typeof AssetUsageDialog>[0]["usage"], nodeProjection: Parameters<typeof AssetUsageDialog>[0]["nodeProjection"] = new Map()) {
@@ -281,15 +295,36 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     const locatedNodes = new Map([["node-live", { name: "Camera Node", kind: "image" as const, media: makeMediaPreview() }]]);
     const tierOne = await render(usageElement({
       asset: makeAsset({ id: "asset-1", name: "character_ref.png" }), tier: 1, scopeExpanded: false, expectedAffectedOutputIDs: [],
-      usages: [usageEntry(1, "node_content", "node-missing", "node_content"), usageEntry(1, "generation_task_input", "node-live", "task_input")],
+      usages: [
+        usageEntry(1, "node_content", "node-missing", "node_content"),
+        usageEntry(1, "generation_task_input", "node-live", "task_input"),
+        usageEntry(1, "local_media_job_input", "node-live", "local_media_job:job-1:0:source"),
+      ],
     }, locatedNodes));
     const tierOneDialog = tierOne.byTestID("asset-usage-dialog");
-    expectText(tierOneDialog, "Cannot delete asset in use", "Current node content", "Node node-missing", "Current node content · Node no longer on canvas", "Generation task input · Image Node", "Got It");
+    expectText(
+      tierOneDialog,
+      "Cannot delete asset in use",
+      "Current node content",
+      "Node node-missing",
+      "Current node content · Node no longer on canvas",
+      "Generation task input · Image Node",
+      "Local media job input · Image Node",
+      "Got It",
+    );
     const locateButton = tierOne.byTestID("asset-usage-node-live");
     expectAttr(locateButton, "title", "Focus node on canvas");
     expectAttr(locateButton, "aria-label", "Focus Camera Node");
     await switchLocale("zh-Hans");
-    expectText(tierOneDialog, "无法删除正在使用的素材", "节点 node-missing", "当前节点内容 · 该节点已不在当前画布", "生成任务输入 · 图片节点", "知道了");
+    expectText(
+      tierOneDialog,
+      "无法删除正在使用的素材",
+      "节点 node-missing",
+      "当前节点内容 · 该节点已不在当前画布",
+      "生成任务输入 · 图片节点",
+      "本地媒体处理任务输入 · 图片节点",
+      "知道了",
+    );
     expectAttr(locateButton, "aria-label", "定位到Camera Node");
     await tierOne.unmount();
     await switchLocale("en");
@@ -301,6 +336,46 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     expectText(tierTwoDialog, "Deleting will detach history references", "character_ref.png", "Affected outputs have changed. Review the updated list below before confirming", "Slot 1 · Reference", "History reference", "Detach References & Delete");
     await switchLocale("zh-Hans");
     expectText(tierTwoDialog, "删除将解除历史生成参考", "槽位 1 · 参考", "历史生成参考", "解除历史参考关联并彻底删除", "取消");
+    await tierTwo.unmount();
+
+    const missingJobSourceULID = "SP4POGRT3D2BYKYXT4TGKOE6MM";
+    const missingJobSource = await render(usageElement({
+      asset: makeAsset({ id: "asset-video-src", kind: "video", name: "source.mp4" }),
+      tier: 1,
+      scopeExpanded: false,
+      expectedAffectedOutputIDs: [],
+      usages: [
+        usageEntry(1, "local_media_job_input", missingJobSourceULID, "local_media_job:job-2:0:source", "", "", "测试视频源"),
+        usageEntry(1, "local_media_job_input", "01JZZZZZZZZZZZZZZZZZZZZZZZ", "local_media_job:job-3:0:source", "", "", ""),
+      ],
+    }));
+    const missingJobDialog = missingJobSource.byTestID("asset-usage-dialog");
+    expectText(missingJobDialog, "测试视频源", "本地媒体处理任务输入 · 该节点已不在当前画布");
+    expect(missingJobDialog.textContent).not.toContain(missingJobSourceULID);
+    expect(missingJobDialog.textContent).not.toContain("01JZZZZZZZZZZZZZZZZZZZZZZZ");
+    await missingJobSource.unmount();
+
+    const derivationRoleCases = [
+      { kind: "video" as const, enLabel: "Slot 1 · Source video", zhLabel: "槽位 1 · 原视频" },
+      { kind: "audio" as const, enLabel: "Slot 1 · Source audio", zhLabel: "槽位 1 · 原音频" },
+      { kind: "text" as const, enLabel: "Slot 1 · Source media", zhLabel: "槽位 1 · 原素材" },
+    ];
+    for (const roleCase of derivationRoleCases) {
+      await switchLocale("en");
+      const roleView = await render(usageElement({
+        asset: makeAsset({ id: `src-${roleCase.kind}`, kind: roleCase.kind, name: `source.${roleCase.kind}` }),
+        tier: 2,
+        scopeExpanded: false,
+        expectedAffectedOutputIDs: ["out-deriv"],
+        usages: [usageEntry(2, "derivation_input", "", "derivation_input:0:source", "out-deriv", "Derived clip")],
+      }));
+      const roleOutput = roleView.byTestID("asset-usage-output-out-deriv");
+      expectText(roleOutput, roleCase.enLabel);
+      await switchLocale("zh-Hans");
+      expectText(roleOutput, roleCase.zhLabel);
+      expect(roleOutput.textContent).not.toContain("原图");
+      await roleView.unmount();
+    }
   });
 
   test("formats save destinations and folder move dialogs in both locales", async () => {

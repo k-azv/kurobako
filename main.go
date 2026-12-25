@@ -14,6 +14,7 @@ import (
 	"github.com/k-azv/kurobako/internal/generation/llm"
 	"github.com/k-azv/kurobako/internal/generation/provider/minimax"
 	"github.com/k-azv/kurobako/internal/library"
+	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -37,7 +38,7 @@ func main() {
 	mygo.App.SetVersion("0.1.0")
 
 	if os.Getenv("MYGO_GENERATE") != "" {
-		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{}, &undo.Service{}, nil)
+		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{}, &undo.Service{}, &app.Services{}, nil)
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal().Err(err).Msg("run app")
 		}
@@ -66,6 +67,11 @@ func main() {
 	serviceOptions := app.Options{
 		DataDir: dataDir,
 		DBPath:  dbPath,
+		MediaJobs: mediajob.Config{
+			OnEvent: func(summary mediajob.JobSummary) {
+				_ = LocalMediaJobEvent.Broadcast(summary)
+			},
+		},
 		RegisterRegistry: func(reg *generation.Registry) error {
 			var err error
 			modelsDev, err = llm.Register(reg, llm.Options{DataDir: dataDir})

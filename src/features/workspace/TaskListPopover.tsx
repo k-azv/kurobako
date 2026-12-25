@@ -26,6 +26,16 @@ import { NodeThumbnail } from "@/components/NodeThumbnail";
 import { formatDateTime, formatTime } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { localMediaJobErrorMessage } from "@/lib/errorMessages";
+import {
+  canCancelLocalMediaJob,
+  isActiveLocalMediaJobStatus,
+  isTerminalLocalMediaJobStatus,
+  localMediaJobStatusLabel,
+  localMediaJobTargetNode,
+  localMediaOperationLabel,
+  normalizedProgressPercent,
+} from "@/lib/localMediaJobs";
 import {
   TASK_ACTION_LABELS,
   hasPendingCandidateAction,
@@ -37,24 +47,37 @@ import {
   taskStatusLabel,
   taskWithoutRetryAction,
   useTaskErrorMessage,
-  type ProjectTaskView,
   type TaskAction,
   type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
   type TaskLevelAction,
+  type UnifiedTaskListItem,
+  type UnifiedTaskListView,
 } from "@/lib/taskState";
-import type { TaskSummary } from "@/api/client";
+import type { JobSummary, TaskSummary } from "@/api/client";
 import type {
   CanvasNodeProjectionMap,
   CanvasReadState,
 } from "@/components/shared/workspaceContracts";
 
+export interface LocalMediaJobControl {
+  pendingCancelIDs: ReadonlySet<string>;
+  actionErrors: Readonly<Record<string, string>>;
+  pendingSyncJobIDs: ReadonlySet<string>;
+  confirmedMissingOutputJobIDs: ReadonlySet<string>;
+  onCancel: (jobID: string) => void;
+  onDismissError: (jobID: string) => void;
+  onDismiss: (jobID: string) => void;
+  onFocusJob: (job: JobSummary) => void;
+}
+
 export interface TaskListPopoverProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  view: ProjectTaskView;
+  view: UnifiedTaskListView;
   taskControl: TaskActionController;
+  localJobControl?: LocalMediaJobControl;
   taskListError: string;
   isRetryingTaskList?: boolean;
   onRetryTaskList?: () => void;
@@ -72,6 +95,7 @@ export function TaskListPopover({
   onOpenChange,
   view,
   taskControl,
+  localJobControl,
   taskListError,
   isRetryingTaskList = false,
   onRetryTaskList,
@@ -84,8 +108,8 @@ export function TaskListPopover({
   onOpenProviders,
 }: TaskListPopoverProps): ReactElement {
   const { messages, locale } = useLocale();
-  const canClearFinished = view.clearableCompletedIDs.length > 0;
-  const empty = view.pinnedTasks.length === 0 && view.recentCompletedTasks.length === 0;
+  const canClearFinished = view.clearableCompletedKeys.length > 0;
+  const empty = view.pinnedItems.length === 0 && view.recentCompletedItems.length === 0;
   const triggerSummaryParts = [messages.tasksListTitle()];
   if (view.nonTerminalCount > 0) {
     triggerSummaryParts.push(messages.tasksActiveCountAriaLabel(view.nonTerminalCount));
@@ -228,6 +252,7 @@ export function TaskListPopover({
             empty,
             view,
             taskControl,
+            localJobControl,
             onDismiss,
             onFocusNode,
             nodeProjection,
@@ -238,6 +263,53 @@ export function TaskListPopover({
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function TaskProgressBar({ percent }: { percent: number | undefined }): ReactElement {
+  const { messages } = useLocale();
+  return (
+    <span
+      className="task-progress relative block h-[3px] w-full overflow-hidden rounded-pill bg-interactive-strong"
+      role="progressbar"
+      aria-label={messages.tasksProgressAriaLabel()}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      data-indeterminate={percent === undefined}
+    >
+      <span
+        className="task-progress-fill block h-full w-0 rounded-pill bg-status-running transition-[width] duration-200 ease-optical"
+        style={percent === undefined ? undefined : { width: `${percent}%` }}
+      />
+    </span>
+  );
+}
+
+function TaskDismissButton({
+  testID,
+  onDismiss,
+}: {
+  testID: string;
+  onDismiss: () => void;
+}): ReactElement {
+  const { messages } = useLocale();
+  return (
+    <Button
+      className="absolute! top-1.5 right-1.5 size-5! p-0! text-ink-muted! hover:bg-interactive-active! hover:text-ink-primary!"
+      data-testid={testID}
+      type="button"
+      variant="icon"
+      size="sm"
+      aria-label={messages.tasksDismissRecord()}
+      title={messages.tasksDismissRecord()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onDismiss();
+      }}
+    >
+      <XIcon size={12} />
+    </Button>
   );
 }
 
@@ -360,22 +432,7 @@ function TaskItem({
         </span>
       ) : null}
 
-      {showProgress ? (
-        <span
-          className="task-progress relative block h-[3px] w-full overflow-hidden rounded-pill bg-interactive-strong"
-          role="progressbar"
-          aria-label={messages.tasksProgressAriaLabel()}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          data-indeterminate={percent === undefined}
-        >
-          <span
-            className="task-progress-fill block h-full w-0 rounded-pill bg-status-running transition-[width] duration-200 ease-optical"
-            style={percent === undefined ? undefined : { width: `${percent}%` }}
-          />
-        </span>
-      ) : null}
+      {showProgress ? <TaskProgressBar percent={percent} /> : null}
 
       {showCandidateStrip ? (
         <CandidateStatusStrip
@@ -504,7 +561,6 @@ function TaskItemControls({
   onAction,
   onDismiss,
 }: TaskItemControlsProps): React.JSX.Element {
-  const { messages } = useLocale();
   return (
     <>
       {actions.length > 0 ? (
@@ -530,21 +586,7 @@ function TaskItemControls({
         </div>
       ) : null}
       {terminal ? (
-        <Button
-          className="absolute! top-1.5 right-1.5 size-5! p-0! text-ink-muted! hover:bg-interactive-active! hover:text-ink-primary!"
-          data-testid={`task-dismiss-${taskID}`}
-          type="button"
-          variant="icon"
-          size="sm"
-          aria-label={messages.tasksDismissRecord()}
-          title={messages.tasksDismissRecord()}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDismiss(taskID);
-          }}
-        >
-          <XIcon size={12} />
-        </Button>
+        <TaskDismissButton testID={`task-dismiss-${taskID}`} onDismiss={() => onDismiss(taskID)} />
       ) : null}
     </>
   );
@@ -639,10 +681,232 @@ function taskSubmittedDateTime(createdAt: number): string | undefined {
   return Number.isNaN(submitted.getTime()) ? undefined : submitted.toISOString();
 }
 
+interface LocalMediaJobItemProps {
+  job: JobSummary;
+  control: LocalMediaJobControl | undefined;
+  nodeProjection: CanvasNodeProjectionMap;
+  canvasReadState: CanvasReadState;
+}
+
+function localJobStatusChipVariant(status: JobSummary["status"]): "danger" | "done" | "status" {
+  switch (status) {
+    case "failed":
+      return "danger";
+    case "succeeded":
+      return "done";
+    default:
+      return "status";
+  }
+}
+
+function LocalMediaJobItem({
+  job,
+  control,
+  nodeProjection,
+  canvasReadState,
+}: LocalMediaJobItemProps): ReactElement {
+  const { messages } = useLocale();
+  const target = localMediaJobTargetNode(job);
+  const node = nodeProjection.get(target.nodeID);
+  const isPendingSync = target.isOutput && (control?.pendingSyncJobIDs.has(job.id) ?? false);
+  const isConfirmedMissing =
+    target.isOutput && (control?.confirmedMissingOutputJobIDs.has(job.id) ?? false);
+  const nodeRemoved =
+    !isPendingSync && (isConfirmedMissing || (canvasReadState === "ready" && !node));
+  const nodeKind = node?.kind ?? target.fallbackKind;
+  const nodeName = node?.name.trim() || target.fallbackName.trim() || nodeKindTaskTitle(nodeKind);
+  const operationLabel = localMediaOperationLabel(job.operation);
+  const statusLabel = localMediaJobStatusLabel(job);
+  const statusVariant = localJobStatusChipVariant(job.status);
+  const showProgress = isActiveLocalMediaJobStatus(job.status);
+  const percent = normalizedProgressPercent(job.progress);
+  const canCancel = canCancelLocalMediaJob(job.status);
+  const cancelPending = control?.pendingCancelIDs.has(job.id) ?? false;
+  const actionError = control?.actionErrors[job.id];
+  const terminal = isTerminalLocalMediaJobStatus(job.status);
+  const jobError =
+    job.status === "failed"
+      ? localMediaJobErrorMessage(job) || messages.errLocalTranscodeFailed()
+      : "";
+  const submittedAt = formatTaskSubmittedAt(job.created_at);
+  const submittedDateTime = taskSubmittedDateTime(job.created_at);
+
+  const body = (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        <span
+          className="block h-[28px] w-[44px] flex-none overflow-hidden rounded-xs border border-rim-resting bg-sunken"
+          data-testid="task-node-thumbnail"
+        >
+          <NodeThumbnail className="size-full" kind={nodeKind} media={node?.media} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span
+            className="truncate text-[12px] leading-[1.3] font-semibold text-ink-primary"
+            data-testid="task-item-title"
+            title={nodeName}
+          >
+            {nodeName}
+          </span>
+          <span className="flex min-w-0 items-center gap-[5px] font-mono text-[11px] leading-[1.3] font-medium whitespace-nowrap text-ink-muted tabular-nums">
+            <span className="truncate" data-testid="task-item-operation" title={operationLabel}>
+              {operationLabel}
+            </span>
+            <span className="flex-none opacity-65" aria-hidden="true">
+              ·
+            </span>
+            <time className="flex-none" dateTime={submittedDateTime}>
+              {submittedAt}
+            </time>
+          </span>
+        </span>
+        <Chip
+          size="xs"
+          tabular
+          variant={statusVariant}
+          className={cn(
+            "h-[20px] flex-none rounded-pill px-2 font-sans text-[11px] leading-none font-medium",
+            job.status === "succeeded" && "border-0 bg-status-done-soft text-status-done",
+            statusVariant === "danger" &&
+              "border border-status-failed-border bg-status-failed-soft text-status-failed",
+            showProgress && "border border-rim-resting bg-interactive-rest text-ink-primary",
+          )}
+        >
+          {statusLabel}
+        </Chip>
+      </span>
+
+      {nodeRemoved ? (
+        <span
+          className="self-start text-[11px] leading-[1.35] text-ink-muted"
+          data-testid="task-item-removed"
+        >
+          {messages.tasksNodeRemoved()}
+        </span>
+      ) : null}
+
+      {showProgress ? <TaskProgressBar percent={percent} /> : null}
+    </>
+  );
+
+  const mainClasses = cn(
+    "flex w-full flex-col gap-2 border-0 bg-transparent px-2.5 pt-2.5 pb-2 text-left text-inherit",
+    terminal && "pr-[28px]",
+  );
+
+  return (
+    <article
+      className={cn(
+        "task-card relative overflow-hidden rounded-md border border-rim-resting bg-interactive-subtle transition-[border-color,background-color,box-shadow] duration-150 ease-optical hover:border-border-strong hover:bg-interactive-rest",
+        job.status === "failed" &&
+          "border-status-failed-border/70 bg-status-failed-soft/35 hover:bg-status-failed-soft/50",
+      )}
+      data-testid={`local-job-item-${job.id}`}
+      data-task-kind="local_media"
+      data-node-id={target.nodeID}
+      data-job-status={job.status}
+      onClick={nodeRemoved ? undefined : () => control?.onFocusJob(job)}
+    >
+      {nodeRemoved ? (
+        <div className={cn(mainClasses, "cursor-default")} data-testid="task-item-main">
+          {body}
+        </div>
+      ) : (
+        <button
+          className={cn(mainClasses, "cursor-pointer")}
+          data-testid="task-item-main"
+          type="button"
+          aria-label={messages.tasksItemFocusAriaLabel(
+            nodeName,
+            statusLabel,
+            operationLabel,
+            submittedAt,
+          )}
+          onClick={(event) => {
+            event.stopPropagation();
+            control?.onFocusJob(job);
+          }}
+        >
+          {body}
+        </button>
+      )}
+
+      {actionError ? (
+        <div className="px-2.5 pb-2">
+          <div
+            className="ui-feedback-toast flex min-w-0 items-start gap-1.5 rounded-sm bg-status-failed-soft px-2 py-1.5 text-[11px] leading-[1.45] text-status-failed"
+            data-testid={`local-job-action-error-${job.id}`}
+            role="alert"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <CircleAlert className="mt-px flex-none" size={12} aria-hidden="true" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {messages.tasksActionFailureNotice(TASK_ACTION_LABELS.cancel, actionError)}
+            </span>
+            <Button
+              type="button"
+              variant="icon"
+              size="xs"
+              className="text-ink-muted hover:text-ink-primary"
+              data-testid={`local-job-action-error-dismiss-${job.id}`}
+              aria-label={messages.tasksActionErrorDismissAriaLabel(TASK_ACTION_LABELS.cancel)}
+              title={messages.tasksActionErrorDismissTitle()}
+              onClick={() => control?.onDismissError(job.id)}
+            >
+              <XIcon size={11} aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {jobError ? (
+        <div className="px-2.5 pb-2" onClick={(event) => event.stopPropagation()}>
+          <div
+            className="flex min-w-0 items-start gap-1.5 rounded-sm border border-status-failed-border bg-status-failed-soft/50 px-2 py-1.5 text-[11px] leading-normal text-status-failed"
+            data-testid={`local-job-error-${job.id}`}
+          >
+            <CircleAlert className="mt-px flex-none" size={12} aria-hidden="true" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{jobError}</span>
+          </div>
+        </div>
+      ) : null}
+
+      {canCancel ? (
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-0.5 pb-2.5">
+          <Button
+            className={taskActionButtonClassName("cancel")}
+            data-testid={`local-job-cancel-${job.id}`}
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={cancelPending}
+            aria-busy={cancelPending || undefined}
+            onClick={(event) => {
+              event.stopPropagation();
+              control?.onCancel(job.id);
+            }}
+          >
+            {cancelPending ? <LoaderCircle className="spin" size={11} aria-hidden="true" /> : null}
+            {TASK_ACTION_LABELS.cancel}
+          </Button>
+        </div>
+      ) : null}
+
+      {terminal ? (
+        <TaskDismissButton
+          testID={`local-job-dismiss-${job.id}`}
+          onDismiss={() => control?.onDismiss(job.id)}
+        />
+      ) : null}
+    </article>
+  );
+}
+
 interface RenderTaskListBodyProps {
   empty: boolean;
-  view: ProjectTaskView;
+  view: UnifiedTaskListView;
   taskControl: TaskActionController;
+  localJobControl: LocalMediaJobControl | undefined;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
@@ -651,10 +915,43 @@ interface RenderTaskListBodyProps {
   onOpenProviders: () => void;
 }
 
+function renderUnifiedItem(
+  item: UnifiedTaskListItem,
+  props: Omit<RenderTaskListBodyProps, "empty" | "view">,
+): ReactElement {
+  switch (item.kind) {
+    case "generation":
+      return (
+        <TaskItem
+          key={item.key}
+          task={item.task}
+          taskControl={props.taskControl}
+          onDismiss={props.onDismiss}
+          onFocusNode={props.onFocusNode}
+          nodeProjection={props.nodeProjection}
+          canvasReadState={props.canvasReadState}
+          onEditConfig={props.onEditConfig}
+          onOpenProviders={props.onOpenProviders}
+        />
+      );
+    case "local_media":
+      return (
+        <LocalMediaJobItem
+          key={item.key}
+          job={item.job}
+          control={props.localJobControl}
+          nodeProjection={props.nodeProjection}
+          canvasReadState={props.canvasReadState}
+        />
+      );
+  }
+}
+
 function renderTaskListBody({
   empty,
   view,
   taskControl,
+  localJobControl,
   onDismiss,
   onFocusNode,
   nodeProjection,
@@ -663,7 +960,17 @@ function renderTaskListBody({
   onOpenProviders,
 }: RenderTaskListBodyProps) {
   const messages = activeMessages();
-  const totalTaskCount = view.pinnedTasks.length + view.recentCompletedTasks.length;
+  const totalTaskCount = view.pinnedItems.length + view.recentCompletedItems.length;
+  const itemProps = {
+    taskControl,
+    localJobControl,
+    onDismiss,
+    onFocusNode,
+    nodeProjection,
+    canvasReadState,
+    onEditConfig,
+    onOpenProviders,
+  };
   return (
     <div
       className={cn(
@@ -685,25 +992,13 @@ function renderTaskListBody({
         </div>
       ) : (
         <>
-          {view.pinnedTasks.length > 0 ? (
+          {view.pinnedItems.length > 0 ? (
             <section className="flex flex-col gap-1.5" data-testid="task-list-pinned">
-              {view.pinnedTasks.map((task) => (
-                <TaskItem
-                  key={task.id}
-                  task={task}
-                  taskControl={taskControl}
-                  onDismiss={onDismiss}
-                  onFocusNode={onFocusNode}
-                  nodeProjection={nodeProjection}
-                  canvasReadState={canvasReadState}
-                  onEditConfig={onEditConfig}
-                  onOpenProviders={onOpenProviders}
-                />
-              ))}
+              {view.pinnedItems.map((item) => renderUnifiedItem(item, itemProps))}
             </section>
           ) : null}
 
-          {view.recentCompletedTasks.length > 0 ? (
+          {view.recentCompletedItems.length > 0 ? (
             <Collapsible defaultOpen className="mt-1 border-t border-border-subtle">
               <CollapsibleTrigger
                 className="px-1! pt-[9px]! pb-[7px]! text-ink-muted! hover:text-ink-secondary!"
@@ -718,7 +1013,7 @@ function renderTaskListBody({
                     variant="status"
                     className="h-[17px] min-w-[18px] border-0 bg-interactive-rest px-1 text-ink-muted"
                   >
-                    {view.recentCompletedTasks.length}
+                    {view.recentCompletedItems.length}
                   </Chip>
                 </span>
                 <ChevronDown
@@ -728,19 +1023,7 @@ function renderTaskListBody({
               </CollapsibleTrigger>
               <CollapsiblePanel>
                 <section className="flex flex-col gap-1.5 pt-0.5" data-testid="task-list-recent">
-                  {view.recentCompletedTasks.map((task) => (
-                    <TaskItem
-                      key={task.id}
-                      task={task}
-                      taskControl={taskControl}
-                      onDismiss={onDismiss}
-                      onFocusNode={onFocusNode}
-                      nodeProjection={nodeProjection}
-                      canvasReadState={canvasReadState}
-                      onEditConfig={onEditConfig}
-                      onOpenProviders={onOpenProviders}
-                    />
-                  ))}
+                  {view.recentCompletedItems.map((item) => renderUnifiedItem(item, itemProps))}
                 </section>
               </CollapsiblePanel>
             </Collapsible>

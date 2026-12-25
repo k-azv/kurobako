@@ -34,9 +34,9 @@ export interface Messages {
    */
   shellQuitConfirmTitle(): string;
   /**
-   * Detail message in the quit confirmation dialog (and E2E quit confirmation hook) explaining the impact of quitting while generation tasks are active.
+   * Detail message in the quit confirmation dialog (and E2E quit confirmation hook) explaining the impact of quitting while generation tasks or local media jobs are active.
    *
-   * `{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.} other {There are # tasks still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.}}`
+   * `{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.} other {There are # tasks still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.}}`
    */
   shellQuitConfirmMessage(count: number): string;
   /**
@@ -178,9 +178,9 @@ export interface Messages {
    */
   errProjectNotFound(): string;
   /**
-   * Error when deleting a project that still has non-terminal generation tasks.
+   * Error when deleting a project that still has non-terminal generation tasks or active local media jobs.
    *
-   * `Project still has unfinished generation tasks`
+   * `Project still has unfinished tasks`
    */
   errProjectHasActiveTasks(): string;
   /**
@@ -4222,6 +4222,66 @@ export interface Messages {
    */
   tasksFailureTechnicalDetails(): string;
   /**
+   * Localized operation label shown on local media job cards and completion notices for video trimming.
+   *
+   * `Trim Video`
+   */
+  tasksLocalOpVideoTrim(): string;
+  /**
+   * Fallback localized operation label for an unregistered local media processing operation.
+   *
+   * `Media processing`
+   */
+  tasksLocalOpFallback(): string;
+  /**
+   * Status badge label for a running local media job without percentage progress.
+   *
+   * `Processing`
+   */
+  tasksLocalStatusProcessing(): string;
+  /**
+   * Status badge label for a running local media job with known percentage progress.
+   *
+   * `Processing · {percent}%`
+   */
+  tasksLocalStatusProcessingProgress(percent: number): string;
+  /**
+   * Status badge label for an archiving local media job with known percentage progress.
+   *
+   * `Archiving · {percent}%`
+   */
+  tasksLocalStatusArchivingProgress(percent: number): string;
+  /**
+   * Clickable bottom canvas notice shown once a completed local media job output node enters the canvas projection.
+   *
+   * `{operation} completed: {nodeName}`
+   */
+  tasksLocalCompletedNotice(operation: string, nodeName: string): string;
+  /**
+   * Error banner message shown when reloading the canvas fails after a local media job finishes.
+   *
+   * `Could not refresh canvas for {nodeName}`
+   */
+  tasksLocalReloadFailed(nodeName: string): string;
+  /**
+   * Error banner message shown when reloading the canvas fails for multiple completed local media jobs.
+   *
+   * `{count, plural, one {Could not refresh canvas for # completed job} other {Could not refresh canvas for # completed jobs}}`
+   */
+  tasksLocalReloadFailedMultiple(count: number): string;
+  /**
+   * Retry button label in the local media canvas reload failure banner.
+   *
+   * `Reload canvas`
+   */
+  tasksLocalReloadCanvasRetry(): string;
+  /**
+   * Accessible label for dismissing the local media canvas reload failure banner.
+   *
+   * `Dismiss canvas reload error`
+   */
+  tasksLocalReloadErrorDismissAriaLabel(): string;
+  /**
    * Accessible label for the sidebar list of configured providers.
    *
    * `Provider list`
@@ -7126,6 +7186,12 @@ export interface Messages {
    */
   libraryUsageKindTaskInput(): string;
   /**
+   * Usage kind label when an asset is used as an input by a queued, running, or archiving local media job.
+   *
+   * `Local media job input`
+   */
+  libraryUsageKindLocalMediaJobInput(): string;
+  /**
    * Usage kind label when an asset is the output of a node generation version.
    *
    * `Generation version output`
@@ -9556,6 +9622,12 @@ export interface Messages {
    */
   nodeFrameName(name: string): string;
   /**
+   * Default automatic node name for a video node created by trimming a source video node.
+   *
+   * `{sourceName} · Clip`
+   */
+  nodeVideoTrimName(sourceName: string): string;
+  /**
    * Error when a video frame extraction request uses a mode other than first, current, or last.
    *
    * `Unsupported video frame extraction mode`
@@ -9585,6 +9657,54 @@ export interface Messages {
    * `Extracted video frame exceeds the size limit`
    */
   errVideoFrameOutputTooLarge(): string;
+  /**
+   * Error when the FFmpeg or FFprobe executable required for local media processing cannot be found.
+   *
+   * `FFmpeg was not found. Install FFmpeg and try again`
+   */
+  errFfmpegNotFound(): string;
+  /**
+   * Error when video trim start or end times are out of bounds or misordered.
+   *
+   * `Invalid trim range. Check the start and end times`
+   */
+  errVideoTrimInvalidRange(): string;
+  /**
+   * Error when the selected video trim clip duration or source duration is too short to trim.
+   *
+   * `Clip duration must be at least 0.1 seconds`
+   */
+  errVideoTrimTooShort(): string;
+  /**
+   * Error when a submitted video trim covers the entire unchanged source video.
+   *
+   * `Trim range matches the full video. Adjust the start or end time`
+   */
+  errVideoTrimFullRangeUnchanged(): string;
+  /**
+   * Error when a local FFmpeg media processing job fails.
+   *
+   * `Local media processing failed`
+   */
+  errLocalTranscodeFailed(): string;
+  /**
+   * Error when a local FFmpeg media processing job is interrupted by app shutdown or pause.
+   *
+   * `Local media processing was interrupted`
+   */
+  errLocalTranscodeInterrupted(): string;
+  /**
+   * Error when a requested local media job ID does not exist in memory.
+   *
+   * `Local media job not found`
+   */
+  errLocalJobNotFound(): string;
+  /**
+   * Error when attempting to cancel or mutate a local media job that is already in a terminal state.
+   *
+   * `Local media job has already finished and cannot be changed`
+   */
+  errLocalJobStateConflict(): string;
   /**
    * Error when submitting a derived image node with an unsupported operation identifier.
    *
@@ -9951,6 +10071,18 @@ export interface Messages {
    * `Source video`
    */
   viewerDerivationRoleSourceVideo(): string;
+  /**
+   * Role label for the direct source audio input of a local media derivation.
+   *
+   * `Source audio`
+   */
+  viewerDerivationRoleSourceAudio(): string;
+  /**
+   * Fallback role label for the direct source input of a local media derivation with an unspecified media kind.
+   *
+   * `Source media`
+   */
+  viewerDerivationRoleSourceMedia(): string;
   /**
    * Dialog title when deleting an asset referenced only by derived asset source records.
    *
@@ -10425,6 +10557,192 @@ export interface Messages {
    * `A generation task is still running; switching versions is temporarily unavailable`
    */
   viewerGridTaskLockedSwitch(): string;
+  /**
+   * Menu item and viewer action label for opening the video trim modal.
+   *
+   * `Trim Video`
+   */
+  canvasMenuTrimVideo(): string;
+  /**
+   * Brief canvas notice shown after a video trim job is queued in the background.
+   *
+   * `Queued video trim for "{name}"`
+   */
+  canvasVideoTrimQueued(name: string): string;
+  /**
+   * Fallback error message when submitting a video trim job fails.
+   *
+   * `Failed to queue video trim`
+   */
+  videoTrimSubmitFailed(): string;
+  /**
+   * Dialog title for the video trim modal.
+   *
+   * `Trim Video`
+   */
+  videoTrimTitle(): string;
+  /**
+   * Accessible label for the close button in the video trim modal.
+   *
+   * `Close`
+   */
+  videoTrimClose(): string;
+  /**
+   * Cancel button label in the video trim modal footer.
+   *
+   * `Cancel`
+   */
+  videoTrimCancel(): string;
+  /**
+   * Primary submit button label in the video trim modal footer.
+   *
+   * `Start Trim`
+   */
+  videoTrimConfirm(): string;
+  /**
+   * Accessible label for the play button in the video trim preview.
+   *
+   * `Play preview`
+   */
+  videoTrimPlay(): string;
+  /**
+   * Accessible label for the pause button in the video trim preview.
+   *
+   * `Pause preview`
+   */
+  videoTrimPause(): string;
+  /**
+   * Accessible label for the video player inside the video trim modal.
+   *
+   * `Video trim preview`
+   */
+  videoTrimVideoAriaLabel(): string;
+  /**
+   * Error alert shown when the video element fails to load in the trim modal.
+   *
+   * `Failed to load video preview`
+   */
+  videoTrimVideoLoadFailed(): string;
+  /**
+   * Accessible label for the dual-handle trim timeline track.
+   *
+   * `Trim range timeline`
+   */
+  videoTrimTimelineAriaLabel(): string;
+  /**
+   * Accessible label for the start (In) range slider handle in the trim timeline.
+   *
+   * `Trim start`
+   */
+  videoTrimHandleStart(): string;
+  /**
+   * Accessible label for the end (Out) range slider handle in the trim timeline.
+   *
+   * `Trim end`
+   */
+  videoTrimHandleEnd(): string;
+  /**
+   * Accessible label for the independent playhead slider in the trim timeline.
+   *
+   * `Playhead`
+   */
+  videoTrimPlayhead(): string;
+  /**
+   * Label for the trim start timestamp input.
+   *
+   * `Start`
+   */
+  videoTrimStartLabel(): string;
+  /**
+   * Label for the trim end timestamp input.
+   *
+   * `End`
+   */
+  videoTrimEndLabel(): string;
+  /**
+   * Label for the read-only trimmed clip duration readout.
+   *
+   * `Clip Length`
+   */
+  videoTrimDurationLabel(): string;
+  /**
+   * Button label that sets the trim start point to the current playhead time.
+   *
+   * `Set In`
+   */
+  videoTrimSetIn(): string;
+  /**
+   * Button label that sets the trim end point to the current playhead time.
+   *
+   * `Set Out`
+   */
+  videoTrimSetOut(): string;
+  /**
+   * Button label that resets the trim range back to the full source video.
+   *
+   * `Reset`
+   */
+  videoTrimReset(): string;
+  /**
+   * Notice explaining that videos at or below 100ms cannot be trimmed into a shorter valid clip.
+   *
+   * `This video is too short to trim (must be longer than 0.1s)`
+   */
+  videoTrimSourceTooShort(): string;
+  /**
+   * Hint explaining why the Start Trim button is disabled while the entire source video is selected.
+   *
+   * `Shorten the start or end time to enable trimming`
+   */
+  videoTrimFullRangeHint(): string;
+  /**
+   * Inline validation error shown when a user enters an unparseable timestamp in the trim modal.
+   *
+   * `Use mm:ss.SSS or seconds format`
+   */
+  videoTrimInvalidTimeFormat(): string;
+  /**
+   * Human-readable operation label for trimmed video clip derivations.
+   *
+   * `Trim Video`
+   */
+  viewerDerivationOpVideoTrim(): string;
+  /**
+   * Section heading and table caption for video trim parameters in the media viewer source info panel.
+   *
+   * `Trim Parameters`
+   */
+  viewerDerivationSectionVideoTrimParams(): string;
+  /**
+   * Row label for the start and end interval of a trimmed video clip.
+   *
+   * `Trim Range`
+   */
+  viewerDerivationParamTrimRange(): string;
+  /**
+   * Row label for the output duration of a trimmed video clip.
+   *
+   * `Clip Duration`
+   */
+  viewerDerivationParamClipDuration(): string;
+  /**
+   * Row label for whether the source audio track was preserved in the trimmed clip.
+   *
+   * `Audio Track`
+   */
+  viewerDerivationParamAudioTrack(): string;
+  /**
+   * Value shown when a trimmed video clip retains an audio track.
+   *
+   * `Kept`
+   */
+  viewerDerivationAudioKept(): string;
+  /**
+   * Value shown when a trimmed video clip has no audio track.
+   *
+   * `No audio`
+   */
+  viewerDerivationAudioNone(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -11138,6 +11456,16 @@ const catalog = createCatalog<Messages>({
     "tasksRecoveryOpenProviders": [],
     "tasksFailureGuidanceAriaLabel": [],
     "tasksFailureTechnicalDetails": [],
+    "tasksLocalOpVideoTrim": [],
+    "tasksLocalOpFallback": [],
+    "tasksLocalStatusProcessing": [],
+    "tasksLocalStatusProcessingProgress": ["percent"],
+    "tasksLocalStatusArchivingProgress": ["percent"],
+    "tasksLocalCompletedNotice": ["operation", "nodeName"],
+    "tasksLocalReloadFailed": ["nodeName"],
+    "tasksLocalReloadFailedMultiple": ["count"],
+    "tasksLocalReloadCanvasRetry": [],
+    "tasksLocalReloadErrorDismissAriaLabel": [],
     "providersListAriaLabel": [],
     "providersLockedAriaLabel": [],
     "providersModelCount": ["count"],
@@ -11622,6 +11950,7 @@ const catalog = createCatalog<Messages>({
     "libraryUsageKindNodeContent": [],
     "libraryUsageKindNodeConfig": [],
     "libraryUsageKindTaskInput": [],
+    "libraryUsageKindLocalMediaJobInput": [],
     "libraryUsageKindVersionOutput": [],
     "libraryUsageKindFallback": [],
     "libraryUsageUnknownNode": ["nodeId"],
@@ -12027,11 +12356,20 @@ const catalog = createCatalog<Messages>({
     "nodeFirstFrameName": ["name"],
     "nodeLastFrameName": ["name"],
     "nodeFrameName": ["name"],
+    "nodeVideoTrimName": ["sourceName"],
     "errInvalidVideoFrameMode": [],
     "errInvalidVideoFrameTimestamp": [],
     "errVideoFrameExtractTimeout": [],
     "errVideoFrameExtractCanceled": [],
     "errVideoFrameOutputTooLarge": [],
+    "errFfmpegNotFound": [],
+    "errVideoTrimInvalidRange": [],
+    "errVideoTrimTooShort": [],
+    "errVideoTrimFullRangeUnchanged": [],
+    "errLocalTranscodeFailed": [],
+    "errLocalTranscodeInterrupted": [],
+    "errLocalJobNotFound": [],
+    "errLocalJobStateConflict": [],
     "errUnsupportedDerivationOperation": [],
     "errInvalidDerivationParams": [],
     "errDerivationOutputFormatMismatch": [],
@@ -12093,6 +12431,8 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationSourceVideoFallback": [],
     "viewerDerivationRoleSource": [],
     "viewerDerivationRoleSourceVideo": [],
+    "viewerDerivationRoleSourceAudio": [],
+    "viewerDerivationRoleSourceMedia": [],
     "libraryUsageDetachDerivationTitle": [],
     "libraryUsageDetachDerivationDescription": ["name"],
     "libraryUsageDetachMixedTitle": [],
@@ -12172,6 +12512,37 @@ const catalog = createCatalog<Messages>({
     "viewerGridScopeAll": ["count"],
     "viewerGridAriaLabel": [],
     "viewerGridTaskLockedSwitch": [],
+    "canvasMenuTrimVideo": [],
+    "canvasVideoTrimQueued": ["name"],
+    "videoTrimSubmitFailed": [],
+    "videoTrimTitle": [],
+    "videoTrimClose": [],
+    "videoTrimCancel": [],
+    "videoTrimConfirm": [],
+    "videoTrimPlay": [],
+    "videoTrimPause": [],
+    "videoTrimVideoAriaLabel": [],
+    "videoTrimVideoLoadFailed": [],
+    "videoTrimTimelineAriaLabel": [],
+    "videoTrimHandleStart": [],
+    "videoTrimHandleEnd": [],
+    "videoTrimPlayhead": [],
+    "videoTrimStartLabel": [],
+    "videoTrimEndLabel": [],
+    "videoTrimDurationLabel": [],
+    "videoTrimSetIn": [],
+    "videoTrimSetOut": [],
+    "videoTrimReset": [],
+    "videoTrimSourceTooShort": [],
+    "videoTrimFullRangeHint": [],
+    "videoTrimInvalidTimeFormat": [],
+    "viewerDerivationOpVideoTrim": [],
+    "viewerDerivationSectionVideoTrimParams": [],
+    "viewerDerivationParamTrimRange": [],
+    "viewerDerivationParamClipDuration": [],
+    "viewerDerivationParamAudioTrack": [],
+    "viewerDerivationAudioKept": [],
+    "viewerDerivationAudioNone": [],
   },
   messages: {
     "en": {
@@ -12180,7 +12551,7 @@ const catalog = createCatalog<Messages>({
       "shellTrayShowApp": "Show Kurobako",
       "shellQuitApp": "Quit Kurobako",
       "shellQuitConfirmTitle": "Quit Kurobako?",
-      "shellQuitConfirmMessage": "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.} other {There are # tasks still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.}}",
+      "shellQuitConfirmMessage": "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.} other {There are # tasks still in progress. Quitting will interrupt unsent locally queued tasks and any queued or running local media jobs, while tasks already sent remotely will resume on the next launch.}}",
       "shellQuitConfirmCancel": "Cancel",
       "shellQuitConfirmQuit": "Quit",
       "shellFileDialogChooseImage": "Choose Image",
@@ -12204,7 +12575,7 @@ const catalog = createCatalog<Messages>({
       "errProjectIdRequired": "Project ID is required",
       "errNameRequired": "Name cannot be empty",
       "errProjectNotFound": "Project not found",
-      "errProjectHasActiveTasks": "Project still has unfinished generation tasks",
+      "errProjectHasActiveTasks": "Project still has unfinished tasks",
       "errInvalidViewport": "Invalid viewport settings",
       "errInvalidCanvasPosition": "Invalid canvas position",
       "errInvalidCanvasLayout": "Invalid node layout size or coordinates",
@@ -12878,6 +13249,16 @@ const catalog = createCatalog<Messages>({
       "tasksRecoveryOpenProviders": "Open Providers",
       "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
       "tasksFailureTechnicalDetails": "Technical details",
+      "tasksLocalOpVideoTrim": "Trim Video",
+      "tasksLocalOpFallback": "Media processing",
+      "tasksLocalStatusProcessing": "Processing",
+      "tasksLocalStatusProcessingProgress": "Processing · {percent}%",
+      "tasksLocalStatusArchivingProgress": "Archiving · {percent}%",
+      "tasksLocalCompletedNotice": "{operation} completed: {nodeName}",
+      "tasksLocalReloadFailed": "Could not refresh canvas for {nodeName}",
+      "tasksLocalReloadFailedMultiple": "{count, plural, one {Could not refresh canvas for # completed job} other {Could not refresh canvas for # completed jobs}}",
+      "tasksLocalReloadCanvasRetry": "Reload canvas",
+      "tasksLocalReloadErrorDismissAriaLabel": "Dismiss canvas reload error",
       "providersListAriaLabel": "Provider list",
       "providersLockedAriaLabel": "Active generation tasks in progress",
       "providersModelCount": "{count, plural, one {# enabled} other {# enabled}}",
@@ -13362,6 +13743,7 @@ const catalog = createCatalog<Messages>({
       "libraryUsageKindNodeContent": "Current node content",
       "libraryUsageKindNodeConfig": "Node config reference",
       "libraryUsageKindTaskInput": "Generation task input",
+      "libraryUsageKindLocalMediaJobInput": "Local media job input",
       "libraryUsageKindVersionOutput": "Generation version output",
       "libraryUsageKindFallback": "Asset reference",
       "libraryUsageUnknownNode": "Node {nodeId}",
@@ -13767,11 +14149,20 @@ const catalog = createCatalog<Messages>({
       "nodeFirstFrameName": "{name} First Frame",
       "nodeLastFrameName": "{name} Last Frame",
       "nodeFrameName": "{name} Frame",
+      "nodeVideoTrimName": "{sourceName} · Clip",
       "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
       "errInvalidVideoFrameTimestamp": "Invalid video frame timestamp",
       "errVideoFrameExtractTimeout": "Video frame extraction timed out",
       "errVideoFrameExtractCanceled": "Video frame extraction was canceled",
       "errVideoFrameOutputTooLarge": "Extracted video frame exceeds the size limit",
+      "errFfmpegNotFound": "FFmpeg was not found. Install FFmpeg and try again",
+      "errVideoTrimInvalidRange": "Invalid trim range. Check the start and end times",
+      "errVideoTrimTooShort": "Clip duration must be at least 0.1 seconds",
+      "errVideoTrimFullRangeUnchanged": "Trim range matches the full video. Adjust the start or end time",
+      "errLocalTranscodeFailed": "Local media processing failed",
+      "errLocalTranscodeInterrupted": "Local media processing was interrupted",
+      "errLocalJobNotFound": "Local media job not found",
+      "errLocalJobStateConflict": "Local media job has already finished and cannot be changed",
       "errUnsupportedDerivationOperation": "Unsupported image editing operation",
       "errInvalidDerivationParams": "Invalid image editing parameters",
       "errDerivationOutputFormatMismatch": "Output image format does not match the source image contract",
@@ -13833,6 +14224,8 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationSourceVideoFallback": "Source video",
       "viewerDerivationRoleSource": "Source",
       "viewerDerivationRoleSourceVideo": "Source video",
+      "viewerDerivationRoleSourceAudio": "Source audio",
+      "viewerDerivationRoleSourceMedia": "Source media",
       "libraryUsageDetachDerivationTitle": "Deleting will detach source links",
       "libraryUsageDetachDerivationDescription": "{name} is still referenced as a source by the derived assets below. Confirming deletes the asset and detaches those source links while keeping the derived assets",
       "libraryUsageDetachMixedTitle": "Deleting will detach history links",
@@ -13912,6 +14305,37 @@ const catalog = createCatalog<Messages>({
       "viewerGridScopeAll": "All ({count})",
       "viewerGridAriaLabel": "Comparison grid",
       "viewerGridTaskLockedSwitch": "A generation task is still running; switching versions is temporarily unavailable",
+      "canvasMenuTrimVideo": "Trim Video",
+      "canvasVideoTrimQueued": "Queued video trim for \"{name}\"",
+      "videoTrimSubmitFailed": "Failed to queue video trim",
+      "videoTrimTitle": "Trim Video",
+      "videoTrimClose": "Close",
+      "videoTrimCancel": "Cancel",
+      "videoTrimConfirm": "Start Trim",
+      "videoTrimPlay": "Play preview",
+      "videoTrimPause": "Pause preview",
+      "videoTrimVideoAriaLabel": "Video trim preview",
+      "videoTrimVideoLoadFailed": "Failed to load video preview",
+      "videoTrimTimelineAriaLabel": "Trim range timeline",
+      "videoTrimHandleStart": "Trim start",
+      "videoTrimHandleEnd": "Trim end",
+      "videoTrimPlayhead": "Playhead",
+      "videoTrimStartLabel": "Start",
+      "videoTrimEndLabel": "End",
+      "videoTrimDurationLabel": "Clip Length",
+      "videoTrimSetIn": "Set In",
+      "videoTrimSetOut": "Set Out",
+      "videoTrimReset": "Reset",
+      "videoTrimSourceTooShort": "This video is too short to trim (must be longer than 0.1s)",
+      "videoTrimFullRangeHint": "Shorten the start or end time to enable trimming",
+      "videoTrimInvalidTimeFormat": "Use mm:ss.SSS or seconds format",
+      "viewerDerivationOpVideoTrim": "Trim Video",
+      "viewerDerivationSectionVideoTrimParams": "Trim Parameters",
+      "viewerDerivationParamTrimRange": "Trim Range",
+      "viewerDerivationParamClipDuration": "Clip Duration",
+      "viewerDerivationParamAudioTrack": "Audio Track",
+      "viewerDerivationAudioKept": "Kept",
+      "viewerDerivationAudioNone": "No audio",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -13919,7 +14343,7 @@ const catalog = createCatalog<Messages>({
       "shellTrayShowApp": "显示 Kurobako",
       "shellQuitApp": "退出 Kurobako",
       "shellQuitConfirmTitle": "确认退出 Kurobako",
-      "shellQuitConfirmMessage": "{count, plural, other {当前仍有 # 个进行中的任务，退出后将中断本地未发出的排队任务，已发往远端的任务会在下次启动时继续接回}}",
+      "shellQuitConfirmMessage": "{count, plural, other {当前仍有 # 个进行中的任务，退出后将中断本地未发出的排队任务以及排队或运行中的本地媒体处理任务，已发往远端的任务会在下次启动时继续接回}}",
       "shellQuitConfirmCancel": "取消",
       "shellQuitConfirmQuit": "确认退出",
       "shellFileDialogChooseImage": "选择图片",
@@ -14617,6 +15041,16 @@ const catalog = createCatalog<Messages>({
       "tasksRecoveryOpenProviders": "打开供应商",
       "tasksFailureGuidanceAriaLabel": "生成失败恢复建议",
       "tasksFailureTechnicalDetails": "查看技术详情",
+      "tasksLocalOpVideoTrim": "截取视频片段",
+      "tasksLocalOpFallback": "媒体处理",
+      "tasksLocalStatusProcessing": "处理中",
+      "tasksLocalStatusProcessingProgress": "处理中 · {percent}%",
+      "tasksLocalStatusArchivingProgress": "归档中 · {percent}%",
+      "tasksLocalCompletedNotice": "{operation}完成：{nodeName}",
+      "tasksLocalReloadFailed": "无法刷新画布以显示「{nodeName}」",
+      "tasksLocalReloadFailedMultiple": "{count, plural, other {有 # 个已完成的任务未能刷新到画布}}",
+      "tasksLocalReloadCanvasRetry": "重新读取画布",
+      "tasksLocalReloadErrorDismissAriaLabel": "关闭画布刷新失败提示",
       "providersListAriaLabel": "供应商列表",
       "providersLockedAriaLabel": "有进行中的生成任务",
       "providersModelCount": "{count, plural, other {# 已启用}}",
@@ -15101,6 +15535,7 @@ const catalog = createCatalog<Messages>({
       "libraryUsageKindNodeContent": "当前节点内容",
       "libraryUsageKindNodeConfig": "节点当前配置参考",
       "libraryUsageKindTaskInput": "生成任务输入",
+      "libraryUsageKindLocalMediaJobInput": "本地媒体处理任务输入",
       "libraryUsageKindVersionOutput": "生成版本成果",
       "libraryUsageKindFallback": "素材引用",
       "libraryUsageUnknownNode": "节点 {nodeId}",
@@ -15506,11 +15941,20 @@ const catalog = createCatalog<Messages>({
       "nodeFirstFrameName": "{name} 首帧",
       "nodeLastFrameName": "{name} 尾帧",
       "nodeFrameName": "{name} 抽帧",
+      "nodeVideoTrimName": "{sourceName} · 片段",
       "errInvalidVideoFrameMode": "不支持的视频抽帧方式",
       "errInvalidVideoFrameTimestamp": "视频抽帧时间点无效",
       "errVideoFrameExtractTimeout": "视频抽帧超时",
       "errVideoFrameExtractCanceled": "视频抽帧已取消",
       "errVideoFrameOutputTooLarge": "抽取的视频帧超出大小上限",
+      "errFfmpegNotFound": "未找到 FFmpeg，请安装 FFmpeg 后重试",
+      "errVideoTrimInvalidRange": "截取区间无效，请检查起止时间",
+      "errVideoTrimTooShort": "截取片段时长至少需要 0.1 秒",
+      "errVideoTrimFullRangeUnchanged": "截取区间与原视频完整时长相同，请调整起止时间",
+      "errLocalTranscodeFailed": "本地媒体处理失败",
+      "errLocalTranscodeInterrupted": "本地媒体处理已中断",
+      "errLocalJobNotFound": "本地媒体处理任务不存在",
+      "errLocalJobStateConflict": "本地媒体处理任务已结束，无法变更状态",
       "errUnsupportedDerivationOperation": "不支持的图片处理操作",
       "errInvalidDerivationParams": "图片处理参数无效",
       "errDerivationOutputFormatMismatch": "输出图片格式与原图要求不匹配",
@@ -15572,6 +16016,8 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationSourceVideoFallback": "原视频素材",
       "viewerDerivationRoleSource": "原图",
       "viewerDerivationRoleSourceVideo": "原视频",
+      "viewerDerivationRoleSourceAudio": "原音频",
+      "viewerDerivationRoleSourceMedia": "原素材",
       "libraryUsageDetachDerivationTitle": "删除将解除历史来源关联",
       "libraryUsageDetachDerivationDescription": "{name} 仍被以下衍生素材记录为来源。确认后仅解除历史来源关联并删除素材，衍生素材保留",
       "libraryUsageDetachMixedTitle": "删除将解除历史关联",
@@ -15651,6 +16097,37 @@ const catalog = createCatalog<Messages>({
       "viewerGridScopeAll": "全部 ({count})",
       "viewerGridAriaLabel": "对比网格",
       "viewerGridTaskLockedSwitch": "节点存在未结束的生成任务，暂时无法切换版本",
+      "canvasMenuTrimVideo": "截取视频片段",
+      "canvasVideoTrimQueued": "已将「{name}」加入截取队列",
+      "videoTrimSubmitFailed": "提交视频截取失败",
+      "videoTrimTitle": "截取视频片段",
+      "videoTrimClose": "关闭",
+      "videoTrimCancel": "取消",
+      "videoTrimConfirm": "开始截取",
+      "videoTrimPlay": "播放预览",
+      "videoTrimPause": "暂停预览",
+      "videoTrimVideoAriaLabel": "视频截取预览",
+      "videoTrimVideoLoadFailed": "视频预览加载失败",
+      "videoTrimTimelineAriaLabel": "截取区间时间轴",
+      "videoTrimHandleStart": "截取起点",
+      "videoTrimHandleEnd": "截取终点",
+      "videoTrimPlayhead": "播放头",
+      "videoTrimStartLabel": "开始",
+      "videoTrimEndLabel": "结束",
+      "videoTrimDurationLabel": "截取时长",
+      "videoTrimSetIn": "设为起点",
+      "videoTrimSetOut": "设为终点",
+      "videoTrimReset": "重置",
+      "videoTrimSourceTooShort": "该视频过短（时长不超过 0.1 秒），无法截取片段",
+      "videoTrimFullRangeHint": "请调整起止时间以缩减原视频区间",
+      "videoTrimInvalidTimeFormat": "请输入 mm:ss.SSS 或秒数格式",
+      "viewerDerivationOpVideoTrim": "截取视频片段",
+      "viewerDerivationSectionVideoTrimParams": "截取参数",
+      "viewerDerivationParamTrimRange": "截取区间",
+      "viewerDerivationParamClipDuration": "片段时长",
+      "viewerDerivationParamAudioTrack": "音轨状态",
+      "viewerDerivationAudioKept": "已保留",
+      "viewerDerivationAudioNone": "无音轨",
     },
   },
 });

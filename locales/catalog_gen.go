@@ -108,22 +108,22 @@ func (msgs Messages) ShellQuitConfirmTitle() string {
 	return Catalog.Format(msgs.locale, "shellQuitConfirmTitle", nil)
 }
 
-// ShellQuitConfirmMessage says "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks, while ta…"
+// ShellQuitConfirmMessage says "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks and any q…"
 // in the language the app shows.
 //
 // Detail message in the quit confirmation dialog (and E2E quit confirmation
-// hook) explaining the impact of quitting while generation tasks are
-// active.
+// hook) explaining the impact of quitting while generation tasks or local
+// media jobs are active.
 func ShellQuitConfirmMessage(count int) string {
 	return In(i18n.Locale()).ShellQuitConfirmMessage(count)
 }
 
-// ShellQuitConfirmMessage says "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks, while ta…"
+// ShellQuitConfirmMessage says "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks and any q…"
 // in the language of msgs.
 //
 // Detail message in the quit confirmation dialog (and E2E quit confirmation
-// hook) explaining the impact of quitting while generation tasks are
-// active.
+// hook) explaining the impact of quitting while generation tasks or local
+// media jobs are active.
 func (msgs Messages) ShellQuitConfirmMessage(count int) string {
 	return Catalog.Format(msgs.locale, "shellQuitConfirmMessage", map[string]any{"count": count})
 }
@@ -464,18 +464,18 @@ func (msgs Messages) ErrProjectNotFound() string {
 	return Catalog.Format(msgs.locale, "errProjectNotFound", nil)
 }
 
-// ErrProjectHasActiveTasks says "Project still has unfinished generation tasks"
+// ErrProjectHasActiveTasks says "Project still has unfinished tasks"
 // in the language the app shows.
 //
 // Error when deleting a project that still has non-terminal generation
-// tasks.
+// tasks or active local media jobs.
 func ErrProjectHasActiveTasks() string { return In(i18n.Locale()).ErrProjectHasActiveTasks() }
 
-// ErrProjectHasActiveTasks says "Project still has unfinished generation tasks"
+// ErrProjectHasActiveTasks says "Project still has unfinished tasks"
 // in the language of msgs.
 //
 // Error when deleting a project that still has non-terminal generation
-// tasks.
+// tasks or active local media jobs.
 func (msgs Messages) ErrProjectHasActiveTasks() string {
 	return Catalog.Format(msgs.locale, "errProjectHasActiveTasks", nil)
 }
@@ -10968,6 +10968,176 @@ func (msgs Messages) TasksFailureTechnicalDetails() string {
 	return Catalog.Format(msgs.locale, "tasksFailureTechnicalDetails", nil)
 }
 
+// TasksLocalOpVideoTrim says "Trim Video"
+// in the language the app shows.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for video trimming.
+func TasksLocalOpVideoTrim() string { return In(i18n.Locale()).TasksLocalOpVideoTrim() }
+
+// TasksLocalOpVideoTrim says "Trim Video"
+// in the language of msgs.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for video trimming.
+func (msgs Messages) TasksLocalOpVideoTrim() string {
+	return Catalog.Format(msgs.locale, "tasksLocalOpVideoTrim", nil)
+}
+
+// TasksLocalOpFallback says "Media processing"
+// in the language the app shows.
+//
+// Fallback localized operation label for an unregistered local media
+// processing operation.
+func TasksLocalOpFallback() string { return In(i18n.Locale()).TasksLocalOpFallback() }
+
+// TasksLocalOpFallback says "Media processing"
+// in the language of msgs.
+//
+// Fallback localized operation label for an unregistered local media
+// processing operation.
+func (msgs Messages) TasksLocalOpFallback() string {
+	return Catalog.Format(msgs.locale, "tasksLocalOpFallback", nil)
+}
+
+// TasksLocalStatusProcessing says "Processing"
+// in the language the app shows.
+//
+// Status badge label for a running local media job without percentage
+// progress.
+func TasksLocalStatusProcessing() string { return In(i18n.Locale()).TasksLocalStatusProcessing() }
+
+// TasksLocalStatusProcessing says "Processing"
+// in the language of msgs.
+//
+// Status badge label for a running local media job without percentage
+// progress.
+func (msgs Messages) TasksLocalStatusProcessing() string {
+	return Catalog.Format(msgs.locale, "tasksLocalStatusProcessing", nil)
+}
+
+// TasksLocalStatusProcessingProgress says "Processing · {percent}%"
+// in the language the app shows.
+//
+// Status badge label for a running local media job with known percentage
+// progress.
+func TasksLocalStatusProcessingProgress(percent int) string {
+	return In(i18n.Locale()).TasksLocalStatusProcessingProgress(percent)
+}
+
+// TasksLocalStatusProcessingProgress says "Processing · {percent}%"
+// in the language of msgs.
+//
+// Status badge label for a running local media job with known percentage
+// progress.
+func (msgs Messages) TasksLocalStatusProcessingProgress(percent int) string {
+	return Catalog.Format(msgs.locale, "tasksLocalStatusProcessingProgress", map[string]any{"percent": percent})
+}
+
+// TasksLocalStatusArchivingProgress says "Archiving · {percent}%"
+// in the language the app shows.
+//
+// Status badge label for an archiving local media job with known percentage
+// progress.
+func TasksLocalStatusArchivingProgress(percent int) string {
+	return In(i18n.Locale()).TasksLocalStatusArchivingProgress(percent)
+}
+
+// TasksLocalStatusArchivingProgress says "Archiving · {percent}%"
+// in the language of msgs.
+//
+// Status badge label for an archiving local media job with known percentage
+// progress.
+func (msgs Messages) TasksLocalStatusArchivingProgress(percent int) string {
+	return Catalog.Format(msgs.locale, "tasksLocalStatusArchivingProgress", map[string]any{"percent": percent})
+}
+
+// TasksLocalCompletedNotice says "{operation} completed: {nodeName}"
+// in the language the app shows.
+//
+// Clickable bottom canvas notice shown once a completed local media job
+// output node enters the canvas projection.
+func TasksLocalCompletedNotice(operation string, nodeName string) string {
+	return In(i18n.Locale()).TasksLocalCompletedNotice(operation, nodeName)
+}
+
+// TasksLocalCompletedNotice says "{operation} completed: {nodeName}"
+// in the language of msgs.
+//
+// Clickable bottom canvas notice shown once a completed local media job
+// output node enters the canvas projection.
+func (msgs Messages) TasksLocalCompletedNotice(operation string, nodeName string) string {
+	return Catalog.Format(msgs.locale, "tasksLocalCompletedNotice", map[string]any{"operation": operation, "nodeName": nodeName})
+}
+
+// TasksLocalReloadFailed says "Could not refresh canvas for {nodeName}"
+// in the language the app shows.
+//
+// Error banner message shown when reloading the canvas fails after a local
+// media job finishes.
+func TasksLocalReloadFailed(nodeName string) string {
+	return In(i18n.Locale()).TasksLocalReloadFailed(nodeName)
+}
+
+// TasksLocalReloadFailed says "Could not refresh canvas for {nodeName}"
+// in the language of msgs.
+//
+// Error banner message shown when reloading the canvas fails after a local
+// media job finishes.
+func (msgs Messages) TasksLocalReloadFailed(nodeName string) string {
+	return Catalog.Format(msgs.locale, "tasksLocalReloadFailed", map[string]any{"nodeName": nodeName})
+}
+
+// TasksLocalReloadFailedMultiple says "{count, plural, one {Could not refresh canvas for # completed job} other {Could not refresh canvas for # completed jo…"
+// in the language the app shows.
+//
+// Error banner message shown when reloading the canvas fails for multiple
+// completed local media jobs.
+func TasksLocalReloadFailedMultiple(count int) string {
+	return In(i18n.Locale()).TasksLocalReloadFailedMultiple(count)
+}
+
+// TasksLocalReloadFailedMultiple says "{count, plural, one {Could not refresh canvas for # completed job} other {Could not refresh canvas for # completed jo…"
+// in the language of msgs.
+//
+// Error banner message shown when reloading the canvas fails for multiple
+// completed local media jobs.
+func (msgs Messages) TasksLocalReloadFailedMultiple(count int) string {
+	return Catalog.Format(msgs.locale, "tasksLocalReloadFailedMultiple", map[string]any{"count": count})
+}
+
+// TasksLocalReloadCanvasRetry says "Reload canvas"
+// in the language the app shows.
+//
+// Retry button label in the local media canvas reload failure banner.
+func TasksLocalReloadCanvasRetry() string { return In(i18n.Locale()).TasksLocalReloadCanvasRetry() }
+
+// TasksLocalReloadCanvasRetry says "Reload canvas"
+// in the language of msgs.
+//
+// Retry button label in the local media canvas reload failure banner.
+func (msgs Messages) TasksLocalReloadCanvasRetry() string {
+	return Catalog.Format(msgs.locale, "tasksLocalReloadCanvasRetry", nil)
+}
+
+// TasksLocalReloadErrorDismissAriaLabel says "Dismiss canvas reload error"
+// in the language the app shows.
+//
+// Accessible label for dismissing the local media canvas reload failure
+// banner.
+func TasksLocalReloadErrorDismissAriaLabel() string {
+	return In(i18n.Locale()).TasksLocalReloadErrorDismissAriaLabel()
+}
+
+// TasksLocalReloadErrorDismissAriaLabel says "Dismiss canvas reload error"
+// in the language of msgs.
+//
+// Accessible label for dismissing the local media canvas reload failure
+// banner.
+func (msgs Messages) TasksLocalReloadErrorDismissAriaLabel() string {
+	return Catalog.Format(msgs.locale, "tasksLocalReloadErrorDismissAriaLabel", nil)
+}
+
 // ProvidersListAriaLabel says "Provider list"
 // in the language the app shows.
 //
@@ -18490,6 +18660,24 @@ func (msgs Messages) LibraryUsageKindTaskInput() string {
 	return Catalog.Format(msgs.locale, "libraryUsageKindTaskInput", nil)
 }
 
+// LibraryUsageKindLocalMediaJobInput says "Local media job input"
+// in the language the app shows.
+//
+// Usage kind label when an asset is used as an input by a queued, running,
+// or archiving local media job.
+func LibraryUsageKindLocalMediaJobInput() string {
+	return In(i18n.Locale()).LibraryUsageKindLocalMediaJobInput()
+}
+
+// LibraryUsageKindLocalMediaJobInput says "Local media job input"
+// in the language of msgs.
+//
+// Usage kind label when an asset is used as an input by a queued, running,
+// or archiving local media job.
+func (msgs Messages) LibraryUsageKindLocalMediaJobInput() string {
+	return Catalog.Format(msgs.locale, "libraryUsageKindLocalMediaJobInput", nil)
+}
+
 // LibraryUsageKindVersionOutput says "Generation version output"
 // in the language the app shows.
 //
@@ -24650,6 +24838,24 @@ func (msgs Messages) NodeFrameName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeFrameName", map[string]any{"name": name})
 }
 
+// NodeVideoTrimName says "{sourceName} · Clip"
+// in the language the app shows.
+//
+// Default automatic node name for a video node created by trimming a source
+// video node.
+func NodeVideoTrimName(sourceName string) string {
+	return In(i18n.Locale()).NodeVideoTrimName(sourceName)
+}
+
+// NodeVideoTrimName says "{sourceName} · Clip"
+// in the language of msgs.
+//
+// Default automatic node name for a video node created by trimming a source
+// video node.
+func (msgs Messages) NodeVideoTrimName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeVideoTrimName", map[string]any{"sourceName": sourceName})
+}
+
 // ErrInvalidVideoFrameMode says "Unsupported video frame extraction mode"
 // in the language the app shows.
 //
@@ -24728,6 +24934,130 @@ func ErrVideoFrameOutputTooLarge() string { return In(i18n.Locale()).ErrVideoFra
 // per-frame output byte limit.
 func (msgs Messages) ErrVideoFrameOutputTooLarge() string {
 	return Catalog.Format(msgs.locale, "errVideoFrameOutputTooLarge", nil)
+}
+
+// ErrFfmpegNotFound says "FFmpeg was not found. Install FFmpeg and try again"
+// in the language the app shows.
+//
+// Error when the FFmpeg or FFprobe executable required for local media
+// processing cannot be found.
+func ErrFfmpegNotFound() string { return In(i18n.Locale()).ErrFfmpegNotFound() }
+
+// ErrFfmpegNotFound says "FFmpeg was not found. Install FFmpeg and try again"
+// in the language of msgs.
+//
+// Error when the FFmpeg or FFprobe executable required for local media
+// processing cannot be found.
+func (msgs Messages) ErrFfmpegNotFound() string {
+	return Catalog.Format(msgs.locale, "errFfmpegNotFound", nil)
+}
+
+// ErrVideoTrimInvalidRange says "Invalid trim range. Check the start and end times"
+// in the language the app shows.
+//
+// Error when video trim start or end times are out of bounds or misordered.
+func ErrVideoTrimInvalidRange() string { return In(i18n.Locale()).ErrVideoTrimInvalidRange() }
+
+// ErrVideoTrimInvalidRange says "Invalid trim range. Check the start and end times"
+// in the language of msgs.
+//
+// Error when video trim start or end times are out of bounds or misordered.
+func (msgs Messages) ErrVideoTrimInvalidRange() string {
+	return Catalog.Format(msgs.locale, "errVideoTrimInvalidRange", nil)
+}
+
+// ErrVideoTrimTooShort says "Clip duration must be at least 0.1 seconds"
+// in the language the app shows.
+//
+// Error when the selected video trim clip duration or source duration is
+// too short to trim.
+func ErrVideoTrimTooShort() string { return In(i18n.Locale()).ErrVideoTrimTooShort() }
+
+// ErrVideoTrimTooShort says "Clip duration must be at least 0.1 seconds"
+// in the language of msgs.
+//
+// Error when the selected video trim clip duration or source duration is
+// too short to trim.
+func (msgs Messages) ErrVideoTrimTooShort() string {
+	return Catalog.Format(msgs.locale, "errVideoTrimTooShort", nil)
+}
+
+// ErrVideoTrimFullRangeUnchanged says "Trim range matches the full video. Adjust the start or end time"
+// in the language the app shows.
+//
+// Error when a submitted video trim covers the entire unchanged source
+// video.
+func ErrVideoTrimFullRangeUnchanged() string {
+	return In(i18n.Locale()).ErrVideoTrimFullRangeUnchanged()
+}
+
+// ErrVideoTrimFullRangeUnchanged says "Trim range matches the full video. Adjust the start or end time"
+// in the language of msgs.
+//
+// Error when a submitted video trim covers the entire unchanged source
+// video.
+func (msgs Messages) ErrVideoTrimFullRangeUnchanged() string {
+	return Catalog.Format(msgs.locale, "errVideoTrimFullRangeUnchanged", nil)
+}
+
+// ErrLocalTranscodeFailed says "Local media processing failed"
+// in the language the app shows.
+//
+// Error when a local FFmpeg media processing job fails.
+func ErrLocalTranscodeFailed() string { return In(i18n.Locale()).ErrLocalTranscodeFailed() }
+
+// ErrLocalTranscodeFailed says "Local media processing failed"
+// in the language of msgs.
+//
+// Error when a local FFmpeg media processing job fails.
+func (msgs Messages) ErrLocalTranscodeFailed() string {
+	return Catalog.Format(msgs.locale, "errLocalTranscodeFailed", nil)
+}
+
+// ErrLocalTranscodeInterrupted says "Local media processing was interrupted"
+// in the language the app shows.
+//
+// Error when a local FFmpeg media processing job is interrupted by app
+// shutdown or pause.
+func ErrLocalTranscodeInterrupted() string { return In(i18n.Locale()).ErrLocalTranscodeInterrupted() }
+
+// ErrLocalTranscodeInterrupted says "Local media processing was interrupted"
+// in the language of msgs.
+//
+// Error when a local FFmpeg media processing job is interrupted by app
+// shutdown or pause.
+func (msgs Messages) ErrLocalTranscodeInterrupted() string {
+	return Catalog.Format(msgs.locale, "errLocalTranscodeInterrupted", nil)
+}
+
+// ErrLocalJobNotFound says "Local media job not found"
+// in the language the app shows.
+//
+// Error when a requested local media job ID does not exist in memory.
+func ErrLocalJobNotFound() string { return In(i18n.Locale()).ErrLocalJobNotFound() }
+
+// ErrLocalJobNotFound says "Local media job not found"
+// in the language of msgs.
+//
+// Error when a requested local media job ID does not exist in memory.
+func (msgs Messages) ErrLocalJobNotFound() string {
+	return Catalog.Format(msgs.locale, "errLocalJobNotFound", nil)
+}
+
+// ErrLocalJobStateConflict says "Local media job has already finished and cannot be changed"
+// in the language the app shows.
+//
+// Error when attempting to cancel or mutate a local media job that is
+// already in a terminal state.
+func ErrLocalJobStateConflict() string { return In(i18n.Locale()).ErrLocalJobStateConflict() }
+
+// ErrLocalJobStateConflict says "Local media job has already finished and cannot be changed"
+// in the language of msgs.
+//
+// Error when attempting to cancel or mutate a local media job that is
+// already in a terminal state.
+func (msgs Messages) ErrLocalJobStateConflict() string {
+	return Catalog.Format(msgs.locale, "errLocalJobStateConflict", nil)
 }
 
 // ErrUnsupportedDerivationOperation says "Unsupported image editing operation"
@@ -25730,6 +26060,40 @@ func ViewerDerivationRoleSourceVideo() string {
 // derivation.
 func (msgs Messages) ViewerDerivationRoleSourceVideo() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationRoleSourceVideo", nil)
+}
+
+// ViewerDerivationRoleSourceAudio says "Source audio"
+// in the language the app shows.
+//
+// Role label for the direct source audio input of a local media derivation.
+func ViewerDerivationRoleSourceAudio() string {
+	return In(i18n.Locale()).ViewerDerivationRoleSourceAudio()
+}
+
+// ViewerDerivationRoleSourceAudio says "Source audio"
+// in the language of msgs.
+//
+// Role label for the direct source audio input of a local media derivation.
+func (msgs Messages) ViewerDerivationRoleSourceAudio() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationRoleSourceAudio", nil)
+}
+
+// ViewerDerivationRoleSourceMedia says "Source media"
+// in the language the app shows.
+//
+// Fallback role label for the direct source input of a local media
+// derivation with an unspecified media kind.
+func ViewerDerivationRoleSourceMedia() string {
+	return In(i18n.Locale()).ViewerDerivationRoleSourceMedia()
+}
+
+// ViewerDerivationRoleSourceMedia says "Source media"
+// in the language of msgs.
+//
+// Fallback role label for the direct source input of a local media
+// derivation with an unspecified media kind.
+func (msgs Messages) ViewerDerivationRoleSourceMedia() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationRoleSourceMedia", nil)
 }
 
 // LibraryUsageDetachDerivationTitle says "Deleting will detach source links"
@@ -26980,4 +27344,464 @@ func ViewerGridTaskLockedSwitch() string { return In(i18n.Locale()).ViewerGridTa
 // disabled while the node has an unfinished task.
 func (msgs Messages) ViewerGridTaskLockedSwitch() string {
 	return Catalog.Format(msgs.locale, "viewerGridTaskLockedSwitch", nil)
+}
+
+// CanvasMenuTrimVideo says "Trim Video"
+// in the language the app shows.
+//
+// Menu item and viewer action label for opening the video trim modal.
+func CanvasMenuTrimVideo() string { return In(i18n.Locale()).CanvasMenuTrimVideo() }
+
+// CanvasMenuTrimVideo says "Trim Video"
+// in the language of msgs.
+//
+// Menu item and viewer action label for opening the video trim modal.
+func (msgs Messages) CanvasMenuTrimVideo() string {
+	return Catalog.Format(msgs.locale, "canvasMenuTrimVideo", nil)
+}
+
+// CanvasVideoTrimQueued says "Queued video trim for \"{name}\""
+// in the language the app shows.
+//
+// Brief canvas notice shown after a video trim job is queued in the
+// background.
+func CanvasVideoTrimQueued(name string) string { return In(i18n.Locale()).CanvasVideoTrimQueued(name) }
+
+// CanvasVideoTrimQueued says "Queued video trim for \"{name}\""
+// in the language of msgs.
+//
+// Brief canvas notice shown after a video trim job is queued in the
+// background.
+func (msgs Messages) CanvasVideoTrimQueued(name string) string {
+	return Catalog.Format(msgs.locale, "canvasVideoTrimQueued", map[string]any{"name": name})
+}
+
+// VideoTrimSubmitFailed says "Failed to queue video trim"
+// in the language the app shows.
+//
+// Fallback error message when submitting a video trim job fails.
+func VideoTrimSubmitFailed() string { return In(i18n.Locale()).VideoTrimSubmitFailed() }
+
+// VideoTrimSubmitFailed says "Failed to queue video trim"
+// in the language of msgs.
+//
+// Fallback error message when submitting a video trim job fails.
+func (msgs Messages) VideoTrimSubmitFailed() string {
+	return Catalog.Format(msgs.locale, "videoTrimSubmitFailed", nil)
+}
+
+// VideoTrimTitle says "Trim Video"
+// in the language the app shows.
+//
+// Dialog title for the video trim modal.
+func VideoTrimTitle() string { return In(i18n.Locale()).VideoTrimTitle() }
+
+// VideoTrimTitle says "Trim Video"
+// in the language of msgs.
+//
+// Dialog title for the video trim modal.
+func (msgs Messages) VideoTrimTitle() string {
+	return Catalog.Format(msgs.locale, "videoTrimTitle", nil)
+}
+
+// VideoTrimClose says "Close"
+// in the language the app shows.
+//
+// Accessible label for the close button in the video trim modal.
+func VideoTrimClose() string { return In(i18n.Locale()).VideoTrimClose() }
+
+// VideoTrimClose says "Close"
+// in the language of msgs.
+//
+// Accessible label for the close button in the video trim modal.
+func (msgs Messages) VideoTrimClose() string {
+	return Catalog.Format(msgs.locale, "videoTrimClose", nil)
+}
+
+// VideoTrimCancel says "Cancel"
+// in the language the app shows.
+//
+// Cancel button label in the video trim modal footer.
+func VideoTrimCancel() string { return In(i18n.Locale()).VideoTrimCancel() }
+
+// VideoTrimCancel says "Cancel"
+// in the language of msgs.
+//
+// Cancel button label in the video trim modal footer.
+func (msgs Messages) VideoTrimCancel() string {
+	return Catalog.Format(msgs.locale, "videoTrimCancel", nil)
+}
+
+// VideoTrimConfirm says "Start Trim"
+// in the language the app shows.
+//
+// Primary submit button label in the video trim modal footer.
+func VideoTrimConfirm() string { return In(i18n.Locale()).VideoTrimConfirm() }
+
+// VideoTrimConfirm says "Start Trim"
+// in the language of msgs.
+//
+// Primary submit button label in the video trim modal footer.
+func (msgs Messages) VideoTrimConfirm() string {
+	return Catalog.Format(msgs.locale, "videoTrimConfirm", nil)
+}
+
+// VideoTrimPlay says "Play preview"
+// in the language the app shows.
+//
+// Accessible label for the play button in the video trim preview.
+func VideoTrimPlay() string { return In(i18n.Locale()).VideoTrimPlay() }
+
+// VideoTrimPlay says "Play preview"
+// in the language of msgs.
+//
+// Accessible label for the play button in the video trim preview.
+func (msgs Messages) VideoTrimPlay() string {
+	return Catalog.Format(msgs.locale, "videoTrimPlay", nil)
+}
+
+// VideoTrimPause says "Pause preview"
+// in the language the app shows.
+//
+// Accessible label for the pause button in the video trim preview.
+func VideoTrimPause() string { return In(i18n.Locale()).VideoTrimPause() }
+
+// VideoTrimPause says "Pause preview"
+// in the language of msgs.
+//
+// Accessible label for the pause button in the video trim preview.
+func (msgs Messages) VideoTrimPause() string {
+	return Catalog.Format(msgs.locale, "videoTrimPause", nil)
+}
+
+// VideoTrimVideoAriaLabel says "Video trim preview"
+// in the language the app shows.
+//
+// Accessible label for the video player inside the video trim modal.
+func VideoTrimVideoAriaLabel() string { return In(i18n.Locale()).VideoTrimVideoAriaLabel() }
+
+// VideoTrimVideoAriaLabel says "Video trim preview"
+// in the language of msgs.
+//
+// Accessible label for the video player inside the video trim modal.
+func (msgs Messages) VideoTrimVideoAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoTrimVideoAriaLabel", nil)
+}
+
+// VideoTrimVideoLoadFailed says "Failed to load video preview"
+// in the language the app shows.
+//
+// Error alert shown when the video element fails to load in the trim modal.
+func VideoTrimVideoLoadFailed() string { return In(i18n.Locale()).VideoTrimVideoLoadFailed() }
+
+// VideoTrimVideoLoadFailed says "Failed to load video preview"
+// in the language of msgs.
+//
+// Error alert shown when the video element fails to load in the trim modal.
+func (msgs Messages) VideoTrimVideoLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoTrimVideoLoadFailed", nil)
+}
+
+// VideoTrimTimelineAriaLabel says "Trim range timeline"
+// in the language the app shows.
+//
+// Accessible label for the dual-handle trim timeline track.
+func VideoTrimTimelineAriaLabel() string { return In(i18n.Locale()).VideoTrimTimelineAriaLabel() }
+
+// VideoTrimTimelineAriaLabel says "Trim range timeline"
+// in the language of msgs.
+//
+// Accessible label for the dual-handle trim timeline track.
+func (msgs Messages) VideoTrimTimelineAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoTrimTimelineAriaLabel", nil)
+}
+
+// VideoTrimHandleStart says "Trim start"
+// in the language the app shows.
+//
+// Accessible label for the start (In) range slider handle in the trim
+// timeline.
+func VideoTrimHandleStart() string { return In(i18n.Locale()).VideoTrimHandleStart() }
+
+// VideoTrimHandleStart says "Trim start"
+// in the language of msgs.
+//
+// Accessible label for the start (In) range slider handle in the trim
+// timeline.
+func (msgs Messages) VideoTrimHandleStart() string {
+	return Catalog.Format(msgs.locale, "videoTrimHandleStart", nil)
+}
+
+// VideoTrimHandleEnd says "Trim end"
+// in the language the app shows.
+//
+// Accessible label for the end (Out) range slider handle in the trim
+// timeline.
+func VideoTrimHandleEnd() string { return In(i18n.Locale()).VideoTrimHandleEnd() }
+
+// VideoTrimHandleEnd says "Trim end"
+// in the language of msgs.
+//
+// Accessible label for the end (Out) range slider handle in the trim
+// timeline.
+func (msgs Messages) VideoTrimHandleEnd() string {
+	return Catalog.Format(msgs.locale, "videoTrimHandleEnd", nil)
+}
+
+// VideoTrimPlayhead says "Playhead"
+// in the language the app shows.
+//
+// Accessible label for the independent playhead slider in the trim
+// timeline.
+func VideoTrimPlayhead() string { return In(i18n.Locale()).VideoTrimPlayhead() }
+
+// VideoTrimPlayhead says "Playhead"
+// in the language of msgs.
+//
+// Accessible label for the independent playhead slider in the trim
+// timeline.
+func (msgs Messages) VideoTrimPlayhead() string {
+	return Catalog.Format(msgs.locale, "videoTrimPlayhead", nil)
+}
+
+// VideoTrimStartLabel says "Start"
+// in the language the app shows.
+//
+// Label for the trim start timestamp input.
+func VideoTrimStartLabel() string { return In(i18n.Locale()).VideoTrimStartLabel() }
+
+// VideoTrimStartLabel says "Start"
+// in the language of msgs.
+//
+// Label for the trim start timestamp input.
+func (msgs Messages) VideoTrimStartLabel() string {
+	return Catalog.Format(msgs.locale, "videoTrimStartLabel", nil)
+}
+
+// VideoTrimEndLabel says "End"
+// in the language the app shows.
+//
+// Label for the trim end timestamp input.
+func VideoTrimEndLabel() string { return In(i18n.Locale()).VideoTrimEndLabel() }
+
+// VideoTrimEndLabel says "End"
+// in the language of msgs.
+//
+// Label for the trim end timestamp input.
+func (msgs Messages) VideoTrimEndLabel() string {
+	return Catalog.Format(msgs.locale, "videoTrimEndLabel", nil)
+}
+
+// VideoTrimDurationLabel says "Clip Length"
+// in the language the app shows.
+//
+// Label for the read-only trimmed clip duration readout.
+func VideoTrimDurationLabel() string { return In(i18n.Locale()).VideoTrimDurationLabel() }
+
+// VideoTrimDurationLabel says "Clip Length"
+// in the language of msgs.
+//
+// Label for the read-only trimmed clip duration readout.
+func (msgs Messages) VideoTrimDurationLabel() string {
+	return Catalog.Format(msgs.locale, "videoTrimDurationLabel", nil)
+}
+
+// VideoTrimSetIn says "Set In"
+// in the language the app shows.
+//
+// Button label that sets the trim start point to the current playhead time.
+func VideoTrimSetIn() string { return In(i18n.Locale()).VideoTrimSetIn() }
+
+// VideoTrimSetIn says "Set In"
+// in the language of msgs.
+//
+// Button label that sets the trim start point to the current playhead time.
+func (msgs Messages) VideoTrimSetIn() string {
+	return Catalog.Format(msgs.locale, "videoTrimSetIn", nil)
+}
+
+// VideoTrimSetOut says "Set Out"
+// in the language the app shows.
+//
+// Button label that sets the trim end point to the current playhead time.
+func VideoTrimSetOut() string { return In(i18n.Locale()).VideoTrimSetOut() }
+
+// VideoTrimSetOut says "Set Out"
+// in the language of msgs.
+//
+// Button label that sets the trim end point to the current playhead time.
+func (msgs Messages) VideoTrimSetOut() string {
+	return Catalog.Format(msgs.locale, "videoTrimSetOut", nil)
+}
+
+// VideoTrimReset says "Reset"
+// in the language the app shows.
+//
+// Button label that resets the trim range back to the full source video.
+func VideoTrimReset() string { return In(i18n.Locale()).VideoTrimReset() }
+
+// VideoTrimReset says "Reset"
+// in the language of msgs.
+//
+// Button label that resets the trim range back to the full source video.
+func (msgs Messages) VideoTrimReset() string {
+	return Catalog.Format(msgs.locale, "videoTrimReset", nil)
+}
+
+// VideoTrimSourceTooShort says "This video is too short to trim (must be longer than 0.1s)"
+// in the language the app shows.
+//
+// Notice explaining that videos at or below 100ms cannot be trimmed into a
+// shorter valid clip.
+func VideoTrimSourceTooShort() string { return In(i18n.Locale()).VideoTrimSourceTooShort() }
+
+// VideoTrimSourceTooShort says "This video is too short to trim (must be longer than 0.1s)"
+// in the language of msgs.
+//
+// Notice explaining that videos at or below 100ms cannot be trimmed into a
+// shorter valid clip.
+func (msgs Messages) VideoTrimSourceTooShort() string {
+	return Catalog.Format(msgs.locale, "videoTrimSourceTooShort", nil)
+}
+
+// VideoTrimFullRangeHint says "Shorten the start or end time to enable trimming"
+// in the language the app shows.
+//
+// Hint explaining why the Start Trim button is disabled while the entire
+// source video is selected.
+func VideoTrimFullRangeHint() string { return In(i18n.Locale()).VideoTrimFullRangeHint() }
+
+// VideoTrimFullRangeHint says "Shorten the start or end time to enable trimming"
+// in the language of msgs.
+//
+// Hint explaining why the Start Trim button is disabled while the entire
+// source video is selected.
+func (msgs Messages) VideoTrimFullRangeHint() string {
+	return Catalog.Format(msgs.locale, "videoTrimFullRangeHint", nil)
+}
+
+// VideoTrimInvalidTimeFormat says "Use mm:ss.SSS or seconds format"
+// in the language the app shows.
+//
+// Inline validation error shown when a user enters an unparseable timestamp
+// in the trim modal.
+func VideoTrimInvalidTimeFormat() string { return In(i18n.Locale()).VideoTrimInvalidTimeFormat() }
+
+// VideoTrimInvalidTimeFormat says "Use mm:ss.SSS or seconds format"
+// in the language of msgs.
+//
+// Inline validation error shown when a user enters an unparseable timestamp
+// in the trim modal.
+func (msgs Messages) VideoTrimInvalidTimeFormat() string {
+	return Catalog.Format(msgs.locale, "videoTrimInvalidTimeFormat", nil)
+}
+
+// ViewerDerivationOpVideoTrim says "Trim Video"
+// in the language the app shows.
+//
+// Human-readable operation label for trimmed video clip derivations.
+func ViewerDerivationOpVideoTrim() string { return In(i18n.Locale()).ViewerDerivationOpVideoTrim() }
+
+// ViewerDerivationOpVideoTrim says "Trim Video"
+// in the language of msgs.
+//
+// Human-readable operation label for trimmed video clip derivations.
+func (msgs Messages) ViewerDerivationOpVideoTrim() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpVideoTrim", nil)
+}
+
+// ViewerDerivationSectionVideoTrimParams says "Trim Parameters"
+// in the language the app shows.
+//
+// Section heading and table caption for video trim parameters in the media
+// viewer source info panel.
+func ViewerDerivationSectionVideoTrimParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionVideoTrimParams()
+}
+
+// ViewerDerivationSectionVideoTrimParams says "Trim Parameters"
+// in the language of msgs.
+//
+// Section heading and table caption for video trim parameters in the media
+// viewer source info panel.
+func (msgs Messages) ViewerDerivationSectionVideoTrimParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionVideoTrimParams", nil)
+}
+
+// ViewerDerivationParamTrimRange says "Trim Range"
+// in the language the app shows.
+//
+// Row label for the start and end interval of a trimmed video clip.
+func ViewerDerivationParamTrimRange() string {
+	return In(i18n.Locale()).ViewerDerivationParamTrimRange()
+}
+
+// ViewerDerivationParamTrimRange says "Trim Range"
+// in the language of msgs.
+//
+// Row label for the start and end interval of a trimmed video clip.
+func (msgs Messages) ViewerDerivationParamTrimRange() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamTrimRange", nil)
+}
+
+// ViewerDerivationParamClipDuration says "Clip Duration"
+// in the language the app shows.
+//
+// Row label for the output duration of a trimmed video clip.
+func ViewerDerivationParamClipDuration() string {
+	return In(i18n.Locale()).ViewerDerivationParamClipDuration()
+}
+
+// ViewerDerivationParamClipDuration says "Clip Duration"
+// in the language of msgs.
+//
+// Row label for the output duration of a trimmed video clip.
+func (msgs Messages) ViewerDerivationParamClipDuration() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamClipDuration", nil)
+}
+
+// ViewerDerivationParamAudioTrack says "Audio Track"
+// in the language the app shows.
+//
+// Row label for whether the source audio track was preserved in the trimmed
+// clip.
+func ViewerDerivationParamAudioTrack() string {
+	return In(i18n.Locale()).ViewerDerivationParamAudioTrack()
+}
+
+// ViewerDerivationParamAudioTrack says "Audio Track"
+// in the language of msgs.
+//
+// Row label for whether the source audio track was preserved in the trimmed
+// clip.
+func (msgs Messages) ViewerDerivationParamAudioTrack() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamAudioTrack", nil)
+}
+
+// ViewerDerivationAudioKept says "Kept"
+// in the language the app shows.
+//
+// Value shown when a trimmed video clip retains an audio track.
+func ViewerDerivationAudioKept() string { return In(i18n.Locale()).ViewerDerivationAudioKept() }
+
+// ViewerDerivationAudioKept says "Kept"
+// in the language of msgs.
+//
+// Value shown when a trimmed video clip retains an audio track.
+func (msgs Messages) ViewerDerivationAudioKept() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationAudioKept", nil)
+}
+
+// ViewerDerivationAudioNone says "No audio"
+// in the language the app shows.
+//
+// Value shown when a trimmed video clip has no audio track.
+func ViewerDerivationAudioNone() string { return In(i18n.Locale()).ViewerDerivationAudioNone() }
+
+// ViewerDerivationAudioNone says "No audio"
+// in the language of msgs.
+//
+// Value shown when a trimmed video clip has no audio track.
+func (msgs Messages) ViewerDerivationAudioNone() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationAudioNone", nil)
 }

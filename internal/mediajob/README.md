@@ -1,0 +1,39 @@
+# mediajob
+
+管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go) 与 [process.go](process.go)
+
+## 职责与依赖边界
+
+- 与云端 AI 生成引擎（[generation](../generation/README.md)）完全平行独立，仅依赖 [asset](../asset/README.md) 与 [platform](../platform/README.md)，不写入 SQLite 任务表，不锁定画布源节点，也不导入 `generation`、`node`、`project`、`undo`、`locales` 或桌面 GUI 包
+- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置首个操作 `OperationVideoTrim`（`"video_trim"`）
+- 业务参数校验、预期输出时长计算、FFmpeg 命令构造与衍生参数组装唯一归属各自 `OperationSpec`（不在 `internal/node` 重复编写工具参数校验），产物落盘通过装配层注入的 `OutputCommitter` 完成
+
+## 核心状态与生命周期
+
+任务状态闭集为 `queued`、`running`、`archiving`（活跃/非终态）与 `succeeded`、`failed`、`cancelled`（终态），单项目内存中最多保留 `DefaultMaxTerminalPerProject`（50）条终态记录，按完成时间与序列号淘汰最旧终态
+
+- **并发与进度**：默认最大并发槽位由 `DefaultMaxConcurrency(runtime.NumCPU())` 计算（`min(2, max(1, NumCPU/2))`），支持 `Config.MaxConcurrency` 覆盖；超出上限的任务按 FIFO 排队并在槽位释放时自动补位。FFmpeg 子进程附加 `-nostdin -progress pipe:1 -nostats` 解析 `out_time_us`（缺失回退 `out_time_ms`），进度封顶 `0.99` 直至提交成功后跃迁 `1.0`，经 `Config.OnEvent` 按节流间隔推送（桌面端映射为独立 `localMediaJobEvent` 频道，不推进全局 revision）
+- **单向锁序**：全链路遵守 `Store.WithWrite -> mediajob.mu` 单向锁序；`OperationSpec.Validate` 须在纯内存中完成，且队列持有内部互斥锁期间不得调用任何 SQLite、`asset` 查询或 `OutputCommitter` 回调
+- **临时工作目录**：受管临时根目录由装配层设置为 `<DataDir>/tmp/media-jobs`，启动时调用 `CleanupTempRoot()` 清扫崩溃遗留子目录；单任务在 `<TempRoot>/<jobID>/` 独立执行，未提交 `*asset.PreparedMedia` 与工作目录由 worker 独占并在结束前先释放媒体再删除目录
+- **跨平台进程树回收**：Unix/Linux/macOS 以独立进程组隔离 FFmpeg 并在取消或退出时发 `SIGTERM`、宽限后 `SIGKILL`（见 [proc_unix.go](proc_unix.go)）；Windows 使用 Job Object / 进程树终止机制（见 [proc_windows.go](proc_windows.go)）
+- **取消与不可取消提交边界**：`queued` 立即出队置 `cancelled`；`running` 终止进程树并清理临时目录；`archiving` 准备期仍响应取消并释放未提交受管媒体；`OutputCommitter` 紧邻数据库写事务调用 `CommitDerivedOutputRequest.BeforeTransaction`，返回前取消中止提交并释放资源，返回 `nil` 后进入不可取消临界区，并发取消等待事务真实结算为 `succeeded` 或 `failed`
+- **删除与退出保护**：实现 `asset.UsageChecker`，对活跃任务全部输入素材报告一级硬阻塞 `UsageTierBlocking`（`Kind: UsageKindLocalMediaJobInput` / `"local_media_job_input"`）；提供 `ActiveCount`、`HasActiveProjectJobs` 与 `ClearProject`（项目删除成功或返回 `ErrProjectReclaimFailed` 时调用）；提供幂等的 `PauseForQuit`、`ResumeFromQuit` 与 `Close`，退出中止或保存失败时对称恢复接单，被中断任务收敛为 `failed`（`CodeLocalTranscodeInterrupted`）
+
+## `video_trim` 操作契约
+
+- 输入固定为单个 `kind = "video"`、`role = "source"` 引用，`VideoTrimParams` 校验 `0 <= start_ms < end_ms <= source_duration_ms`、`source_duration_ms > 100`、`end_ms - start_ms >= 100` 且拒绝整段原片（`start_ms == 0 && end_ms == source_duration_ms` 返回 `CodeVideoTrimFullRangeUnchanged`）
+- 探测首个非封面可播放视频流（跳过 `attached_pic`）与音频流，统一帧精确重编码输出标准 MP4（H.264 `yuv420p` + `faststart`）；自动旋转先于 `-vf` 偶数补边滤镜执行，确保竖拍与奇数尺寸源输出正方向偶数像素 MP4；有音频流时同步编码 AAC，无音频流时传 `-an`
+- 产出 `VideoTrimOutputParams` 写入 `asset_derivations.params_json`（含 `start_ms`、`end_ms`、`clip_duration_ms`、`source_duration_ms`、`source_width`、`source_height`、`output_width`、`output_height`、`has_audio`），归档后缀格式为 `-trim-<mm>m<ss>s<mmm>ms-<mm>m<ss>s<mmm>ms`
+
+## 错误码与验证
+
+稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
+
+- 单域契约与真实 FFmpeg 验证：`CGO_ENABLED=0 go test ./internal/mediajob`
+- 并发安全验证：`CGO_ENABLED=1 go test -race ./internal/mediajob`
+- 跨平台构建核查：`GOOS=windows CGO_ENABLED=0 go test -c ./internal/mediajob -o /dev/null`
+- 无头装配与桌面退出保护见 [internal/app/media_jobs_test.go](../app/media_jobs_test.go) 与 [desktop_media_jobs_test.go](../../desktop_media_jobs_test.go)
+
+## 扩展新操作
+
+接入新的本地 FFmpeg 操作时，在 [internal/mediajob](doc.go) 注册新 `OperationSpec`、在 [internal/node](../node/README.md) 补齐冻结自动命名模板、在 `internal/app` 与 `bindings.go` 增薄强类型提交入口、在前端 `src/lib/localMediaJobs.ts` 与 `mediaViewerDerivation.tsx` 登记本地化文案与参数渲染即可，不修改队列调度引擎或顶栏 `TaskListPopover`

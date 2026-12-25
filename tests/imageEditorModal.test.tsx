@@ -130,6 +130,10 @@ function installMockMediaEnv(options: MockEnvOptions = {}) {
   };
 
   const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+  const originalGetBoundingClientRectDesc = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "getBoundingClientRect",
+  );
   HTMLElement.prototype.getBoundingClientRect = function () {
     if (this.dataset?.testid === "image-editor-stage") {
       return createStageRect(864, 564);
@@ -145,7 +149,16 @@ function installMockMediaEnv(options: MockEnvOptions = {}) {
     globalThis.Image = originalImage;
     HTMLCanvasElement.prototype.getContext = originalGetContext;
     HTMLCanvasElement.prototype.toBlob = originalToBlob;
-    HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+    // Restore via delete when inherited so Element.prototype overrides in later tests are not shadowed
+    if (originalGetBoundingClientRectDesc) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "getBoundingClientRect",
+        originalGetBoundingClientRectDesc,
+      );
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect");
+    }
   };
 
   return {

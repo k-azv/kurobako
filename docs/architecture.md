@@ -71,6 +71,7 @@
 | --- | --- |
 | 媒体生成节点配置提交（含重试或修改配置后提交） | 留在原节点，成功后新增版本 |
 | 基于已有媒体成果的编辑（确定性裁剪、确定性批注、画笔蒙版局部重绘，以及后续扩图、擦除等） | 创建新节点，以原成果为输入；本地确定性处理与不可复放的蒙版重绘记录独立衍生来源而不写入 AI `Asset Metadata` |
+| 视频片段后台截取（`video_trim`） | 从就绪画布视频节点（含历史版本预览或任务锁定中的源节点）经独立 [mediajob](../internal/mediajob/README.md) 队列以 FFmpeg 帧精确重编码为标准 MP4，并在原视频右侧异步原子创建独立视频节点与可选 `node_references` 连线；不锁定源节点、不写入 AI `Asset Metadata`、`generation_tasks` 或 `undo.Service`（不清空重做栈），记录衍生来源与截取参数 |
 | 视频单帧本地提取（`video_extract_frame`） | 从就绪画布视频节点（含历史版本素材或任务锁定中的源节点）经 FFmpeg 同步抽取首个非封面视频流的无损 PNG 并创建独立图片节点与 `node_references` 连线；仅记录衍生来源与抽帧参数，不写入 AI `Asset Metadata` 或 `generation_tasks`，不修改源节点，复用 `create_node` 双向撤销重做 |
 | 基于已有媒体成果的同步 AI 视角编辑（`image_angle`） | 经 `/upload/image-angle-node` 调用 `protocol/minimax/image` 单次编辑并创建源节点右侧独立图片节点与 `node_references` 连线；仅记录衍生来源与冻结模型/供应商快照，不写入 AI `Asset Metadata` 或 `generation_tasks`，不获取源节点任务锁，复用 `create_node` 双向撤销重做 |
 | 手动编辑剧本或 LLM 扩写/改写剧本 | 在原文本节点修订正文，不建新节点，不保存生成来源 metadata |
@@ -131,7 +132,7 @@
 - **第一级（硬拦截，禁止删除）**：仍被现存节点当前内容、现存节点配置独立素材槽位、未完成任务冻结输入、现存节点生成版本产出（Output）或编排文档片段（待 `edit` 模块落地后接入）引用时拒绝删除并列出位置，不提供强制删除出口
 - **第二级（软拦截，支持确认断链删除）**：无第一级引用但仍被项目内其他存活成果 `Asset Metadata` 作为单跳直接输入引用时默认拦截并列出受影响成果；用户二次确认后在事务内将对应输入槽位标记为已移除（保留原文件名、类型、角色及完整提示词/模型/参数）并删除该本项目素材
 
-各模块只查自身表：`asset` 定义只读 Usage Checker 接口，当前启动装配（[internal/app/assembly.go](../internal/app/assembly.go)）注册 `node` 与 `generation` 实现（未来 `edit` 落地后按同一接口注册，`library` 不注册）；删除或文本写时分离检查在 Go 统一写锁下汇总占用，不另建跨模块引用计数表
+各模块只查自身表：`asset` 定义只读 Usage Checker 接口，当前启动装配（[internal/app/assembly.go](../internal/app/assembly.go)）注册 `node`、`generation` 与 `mediajob` 实现（对活跃本地转码输入返回一级硬拦截 `local_media_job_input`；`library` 不注册）；删除或文本写时分离检查在 Go 统一写锁下汇总占用，不另建跨模块引用计数表
 
 ### 搜索范围
 
@@ -144,9 +145,9 @@
 - `main.go`、`desktop.go`、`bindings.go`、`mygo.config.ts`：单一可执行入口、桌面壳与 MyGo IPC 绑定，分流桌面、CLI 与无窗口后台实例
 - `internal/app/`：无头跨平台业务服务装配层（[assembly.go](../internal/app/assembly.go)、[upload_handler.go](../internal/app/upload_handler.go)），集中组合领域迁移、跨模块回调适配与本地媒体上传 HTTP 路由并承载 Go 跨模块集成测试，不依赖桌面 GUI、本地化目录包或具体供应商实现
 - `locales/`：MyGo ARB 目录（`en` 源语言与 `zh-Hans`）及生成的 Go 嵌入目录包；对应前端生成模块为 `src/locales.ts`，`bun run check:i18n` 校验目录集合与 `mygo i18n check` 零警告，运行期另支持 `en-XA` 伪本地化验收
-- `internal/<模块名>/`：Go 业务模块包（`project`、`node`、`asset`、`generation`、`undo`、`edit`、`search`、`library`），扁平组织各自公开操作、SQL 与测试
+- `internal/<模块名>/`：Go 业务模块包（`project`、`node`、`asset`、`generation`、`mediajob`、`undo`、`edit`、`search`、`library`），扁平组织各自公开操作、SQL 与测试
 - `internal/platform/`：共用基础能力（SQLite 与迁移、回环媒体流、本地套接字、事件通知、OpenTelemetry）
-- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`image-editor`、`settings`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`，目录与供应商状态标签经 `src/lib/catalogLabels.ts` 映射，结构化校验/槽位/准入问题经 `src/lib/validationMessages.ts` 渲染，跨 IPC/HTTP 的 `AppError` 载荷与领域状态判定经 `src/lib/errorMessages.ts` 按稳定错误码解码与渲染
+- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`image-editor`、`video-editor`、`settings`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`，目录与供应商状态标签经 `src/lib/catalogLabels.ts` 映射，结构化校验/槽位/准入问题经 `src/lib/validationMessages.ts` 渲染，跨 IPC/HTTP 的 `AppError` 载荷与领域状态判定经 `src/lib/errorMessages.ts` 按稳定错误码解码与渲染
 
 ### 业务模块
 
@@ -158,6 +159,7 @@
 | 节点 | 节点身份与类型、当前内容关联、可编辑配置、节点引用、版本应用、生成请求准备与任务锁 | 调用素材管理设置内容，经生成模块提交任务与接入成果 |
 | 素材管理 | 底层 `Blob`、本项目素材（文本正文与受管媒体）、预览/另存/批量导出落盘与单跳 `Asset Metadata` | 为项目、生成、编辑与资源库提供 `Blob` 与素材读写 |
 | 生成与历史 | 供应商配置与模型白名单、能力声明与校验、统一异步任务与冻结输入、调度恢复、归档协调与成功版本 | 向节点/配置提供目录、动态选项与求值校验，经协议与可选上传能力执行生成并协调归档 |
+| 本地媒体处理队列（`mediajob`） | 纯内存会话队列、注册制 `OperationSpec`（首个操作 `video_trim`）、CPU 并发槽位、跨平台进程树管理、临时目录与 Tier 1 输入占用保护 | 与 `generation` 平行独立，仅依赖 `asset` 与 `platform`；不锁定源节点、不写 SQLite 任务表，经 `app` 注入 `OutputCommitter` 异步落盘 |
 | 编辑与输出 | 片段顺序、时长、剪裁、预览与作品输出任务 | 复用素材管理媒体并调用媒体处理引擎 |
 | 搜索 | 项目内与跨项目检索汇总与结果定位 | 委托各业务模块公开查询接口 |
 | 资源库管理 | 项目与全局资源库素材条目、已保存提示词（含附件）与设定卡（含多模态媒体项） | 独立持有 `Blob`，从素材管理取内容与 metadata，不参与生成调度 |
@@ -179,6 +181,7 @@ flowchart TD
     ENTRY --> PROJECT[项目与画布]
     ENTRY --> NODE[节点]
     ENTRY --> GENERATION[生成与历史]
+    ENTRY --> MEDIAJOB[本地媒体处理队列]
     ENTRY --> EDIT[编辑与输出]
     ENTRY --> SEARCH[搜索]
     ENTRY --> MEDIA[素材管理]
@@ -188,6 +191,7 @@ flowchart TD
     NODE --> GENERATION
     GENERATION --> MEDIA
     GENERATION --> PROVIDER[模型服务适配器]
+    MEDIAJOB --> MEDIA
     EDIT --> MEDIA
     SEARCH --> PROJECT
     SEARCH --> NODE
@@ -195,6 +199,7 @@ flowchart TD
     PROJECT --> STORAGE[存储与运行基础能力]
     NODE --> STORAGE
     GENERATION --> STORAGE
+    MEDIAJOB --> STORAGE
     EDIT --> STORAGE
     MEDIA --> STORAGE
     LIBRARY --> MEDIA
@@ -209,7 +214,7 @@ flowchart TD
 
 ### 状态读取与变化通知
 
-状态同步采用“公开操作写入 → 完成后广播资源变化通知 → 界面按需读取”模式：所属模块维护权威状态，变更后发布通知，界面在首载、重连与收到对应资源通知时按需重读，不使用定时轮询。文本流式生成另走独立高频 `textStream` 事件频道（不递增全局 revision、不触发 `resourceChanged` 查询失效），前端仅经 [events.ts](../src/api/events.ts) 与 [textStream.ts](../src/api/textStream.ts) 受控订阅：先按 `seq` 缓冲事件再调用 `AttachTextTaskStream`，`attached: false` 丢缓冲读数据库 `text_body`，否则载入已发布快照并升序回放 `seq > snapshot_seq`，实时阶段仅应用 `seq > lastAppliedSeq` 并在跳号或收到 `phase === "awaiting_decision"` 时幂等重调 attach 自愈（等待态一律以 `frozen_text` 为权威预览）。项目批量导出同样走独立轻量 `batchExportProgress` 事件频道（按 `job_id` 与单调递增 `seq` 推送，不递增全局 revision、不触发查询失效），前端仅经 [events.ts](../src/api/events.ts) 先订阅再发起导出并丢弃非本轮或乱序事件
+状态同步采用“公开操作写入 → 完成后广播资源变化通知 → 界面按需读取”模式：所属模块维护权威状态，变更后发布通知，界面在首载、重连与收到对应资源通知时按需重读，不使用定时轮询。文本流式生成另走独立高频 `textStream` 事件频道（不递增全局 revision、不触发 `resourceChanged` 查询失效），前端仅经 [events.ts](../src/api/events.ts) 与 [textStream.ts](../src/api/textStream.ts) 受控订阅：先按 `seq` 缓冲事件再调用 `AttachTextTaskStream`，`attached: false` 丢缓冲读数据库 `text_body`，否则载入已发布快照并升序回放 `seq > snapshot_seq`，实时阶段仅应用 `seq > lastAppliedSeq` 并在跳号或收到 `phase === "awaiting_decision"` 时幂等重调 attach 自愈（等待态一律以 `frozen_text` 为权威预览）。项目批量导出同样走独立轻量 `batchExportProgress` 事件频道（按 `job_id` 与单调递增 `seq` 推送，不递增全局 revision、不触发查询失效），前端仅经 [events.ts](../src/api/events.ts) 先订阅再发起导出并丢弃非本轮或乱序事件。本地 FFmpeg 转码队列走独立节流 `localMediaJobEvent` 事件频道（不递增全局 revision、不触发查询失效），前端仅经 [events.ts](../src/api/events.ts) 的 `subscribeLocalMediaJobEvents` 受控订阅并在 `useWorkspaceTasks` 中按终态不可逆、时间与阶段单调合并（[ADR 0022](adr/0022-local-ffmpeg-media-job-queue-and-unified-task-list.md)）
 
 ## 数据与状态所有权
 
@@ -219,7 +224,7 @@ flowchart TD
 | --- | --- | --- |
 | 项目与画布布局（`projects`、`canvas_nodes`、`canvas_groups`） | 项目与画布 | 节点操作经节点模块，连线据节点引用呈现 |
 | 节点、当前内容、配置、引用与任务关联（`nodes`、`node_config`、`node_config_assets`、`node_references`） | 节点 | 遵循 [版本、提交与 metadata](#版本提交与-metadata) |
-| `Blob`、本项目素材、单跳 metadata 与衍生来源（`blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`asset_derivations`、`asset_derivation_inputs`） | 素材管理 | 5 类显式实体共享 `Blob`，归零即回收（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)）；衍生来源含本地确定性编辑、视频单帧提取 `video_extract_frame` 与同步 AI 视角 `image_angle`，与 AI 配方隔离（见 [ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md) 与 [ADR 0021](adr/0021-synchronous-ai-image-angle-derivation.md)） |
+| `Blob`、本项目素材、单跳 metadata 与衍生来源（`blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`asset_derivations`、`asset_derivation_inputs`） | 素材管理 | 5 类显式实体共享 `Blob`，归零即回收（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)）；衍生来源含本地确定性编辑、视频单帧提取 `video_extract_frame`、本地片段截取 `video_trim` 与同步 AI 视角 `image_angle`，与 AI 配方隔离（见 [ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md)、[ADR 0021](adr/0021-synchronous-ai-image-angle-derivation.md) 与 [ADR 0022](adr/0022-local-ffmpeg-media-job-queue-and-unified-task-list.md)） |
 | 供应商配置与凭据 | 生成与历史 | 存 `providers.json`；配置、任务与 metadata 仅存 `provider_id` |
 | 任务、候选、冻结输入与成功版本（`generation_tasks`、`generation_task_candidates`、`generation_versions`、`generation_task_inputs`） | 生成与历史 | 未完成任务冻结输入；每条候选独立追踪执行、证据与远端定位符；版本配方以成果 `Asset Metadata` 为唯一权威 |
 | 编辑文档、片段、轨道与输出配置 | 编辑与输出 | 引用具体媒体，不修改原文件 |
@@ -254,7 +259,7 @@ flowchart TD
 - **点击与浮层隔离**：单击节点主卡展开固定定位生成面板（不改变画布尺寸与镜头），单击外置名称仅更新选中态、不展开面板并同步关闭异节点已开面板与版本选择器，双击媒体打开共用查看器、双击文本打开 Markdown 编辑器；任务列表定位只居中选中，不自动展开生成面板
 - **读状态与任务锁投影**：画布以 `loading`/`ready`/`error` 区分初始状态；工作区同步每个节点的 `taskLocked` 与 `displayTask`，非终结任务期间拦截破坏性写入（删除、替换、拖入/粘贴媒体、资源库/提示词应用、文本暂存），保留拖动、选中、查看、播放与连线调整
 - **配置与提示词写入**：参考准入（`reference_admission`）、专职有序图片模式、模型切换推演与分级校验以后端 [node 生成配置](../internal/node/README.md#生成配置) 为单一真相源。结构化提示词编辑器在 IME 组合期暂停上报并在结束/失焦/提交/退出前结算，防抖草稿自动保存仅持久化草稿且不重置会话基线，失焦、关面板、切节点、配置写入、提交生成与项目撤销/重做前经共享实体写入边界冲刷并按基线与最终值经 `CommitPromptEdit` 提交单条项目撤销步骤；提示词 `@` 菜单按「已挂载参考 → 画布节点 → 设定卡」三分组一步完成原子建连或挂载设定卡并插入绑定持久化槽位身份的胶囊（在途暂停草稿保存并在冲突时按 `lastConfirmedPrompt` 守卫决定是否平滑复用）；参考图上传走 Go `pending` 两阶段生命周期；动态选项按 `(provider_id, model_id, param_key)` 缓存并以 `nonce` 丢弃乱序响应；提交前排空提示词并做只读预校验，失败保留配置、不自动重提
-- **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误与取消结果轻提示（打开列表不清除），任务列表、画布任务状态与生成面板统一消费后端 11 态 `TaskSummary`（含终态 `partial_succeeded`、逐候选汇总与有序 `candidates`；节点卡片叠层以非阻断 warning 角标展示部分成功摘要并悬停呈现失败统计）与权威 `allowed_actions`；文本流式任务另经受控 `textStream` 订阅驱动节点卡片实时正文与默认折叠的轻量思考状态条（点击展开，严禁混入正文，终态 `closed` 立即释放思考并以数据库正文为准），`finish_reason == "length"` 在节点卡片、生成面板与任务列表展示长度截断轻提示。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，`cancel` 消费 `CancelTaskResult` 四态并刷新任务状态（`cancelled` 落终态，`accepted`、`already_completed` 与 `unsupported_in_state` 以可关闭的双语轻提示说明且不视为错误），`refresh` 立即回查远端或仅重下直出产物且不重新提交生成，文本 `running` 的 `stop` 调用 `StopTextTask` 并在 `awaiting_decision` 时复用 `ui/dialog` 展示冻结正文预览与「保留并覆盖 / 还原原正文」二选一弹窗、经 `ResolveStoppedTextTask` 落盘（`keep` 登记项目撤销，失败保留弹窗可重试），重新进入项目时由 `AttachTextTaskStream` 的 `awaiting_decision` 快照自动恢复该弹窗；其余允许动作由对应后端绑定复核状态，越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
+- **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目云端任务，并经 `MediaJobs.ListProjectJobs` 与 `subscribeLocalMediaJobEvents` 维护纯内存本地 FFmpeg 转码任务；`ProjectTaskView` 保持纯云端生成语义供给画布节点锁与徽标，顶栏 `TaskListPopover` 消费将两类任务按提交时间混合排序的 `UnifiedTaskListView`（保留云端 `partial_succeeded` 归属最近完成且不计入失败数，不拆双 Tab 或贴来源标签），并由 `useWorkspaceTasks` 唯一协调完成后的画布同步确认（新节点进入投影后展示静态镜头可点击完成轻提示，重读失败走独立错误槽支持重试，避免提前误报「节点已移除」）。云端任务操作错误与取消结果轻提示按 `taskID` 独立保留（打开列表不清除），统一消费后端 11 态 `TaskSummary` 与权威 `allowed_actions`；文本流式任务另经受控 `textStream` 订阅驱动节点卡片实时正文与默认折叠的轻量思考状态条（点击展开，严禁混入正文，终态 `closed` 立即释放思考并以数据库正文为准），`finish_reason == "length"` 在节点卡片、生成面板与任务列表展示长度截断轻提示。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，`cancel` 消费 `CancelTaskResult` 四态并刷新任务状态（`cancelled` 落终态，`accepted`、`already_completed` 与 `unsupported_in_state` 以可关闭的双语轻提示说明且不视为错误），`refresh` 立即回查远端或仅重下直出产物且不重新提交生成，文本 `running` 的 `stop` 调用 `StopTextTask` 并在 `awaiting_decision` 时复用 `ui/dialog` 展示冻结正文预览与「保留并覆盖 / 还原原正文」二选一弹窗、经 `ResolveStoppedTextTask` 落盘（`keep` 登记项目撤销，失败保留弹窗可重试），重新进入项目时由 `AttachTextTaskStream` 的 `awaiting_decision` 快照自动恢复该弹窗；其余允许动作由对应后端绑定复核状态，越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
 - **资源库与双模式拖拽**：三标签弹窗订阅 `resourceChanged` 刷新当前范围；弹窗内拖拽用于目录整理，拖出进入画布投放模式并按叠放序命中。媒体入画布共享 `Blob` 不复制文件；非空节点应用提示词先做覆盖差异确认，空白画布单事务建节点并写入配方
 - **媒体查看器、图片编辑与导出**：查看器共用画布节点、历史版本与资源库条目（资源库按 `blob_id` 读取并跳过项目 metadata 与衍生来源查询），统一管理受管媒体释放、协同/独立播放仲裁与全局音量同步（关闭不自动续播画布）；针对节点具有 `>= 2` 版本或多候选批次（含运行中与部分失败占位槽位）的场景，右上悬浮工具栏提供纯图标网格视图切换开关，在原模态壳体内切入等高 2×2 网格对比视图（支持 `本次 / 全部` 范围筛选、直选/双击回单图、同批免确认直切、直接拉出独立节点与跨卡片严格单流音频互斥播放）；存在 `has_derivation` 且无 AI `Asset Metadata` 时仅展示「来源信息」抽屉而不显示模型、提示词与应用配置控件，其中 `image_crop`/`image_annotate`/`image_inpaint`/`image_angle`/`video_extract_frame` 分别展示裁剪、批注、重绘、视角与视频抽帧参数（重绘含提示词、冻结模型展示名、重绘区域与涂抹占比；视角含带方向水平/俯仰角度、镜头景别、冻结 `<model_display_name> · <provider_name>` 模型快照、成果素材实际输出尺寸、分辨率档位与可选补充说明；抽帧含模式、毫秒精度时间点、输出尺寸、源视频尺寸与源视频时长，视频来源行按 `input.kind === "video"` 标为「原视频」）以及含已移除占位的单跳来源素材。视频单帧同步提取由画布视频右键「提取帧」子菜单与大查看器单视频舞台右上圆钮/右键子菜单双入口触发（豁免源节点任务锁、支持历史版本快速预览并排除资源库独立条目，打开查看器菜单不中断播放，仅点选「提取当前帧」瞬间自动暂停锁时），经 `Projects.ExtractVideoFrameNode` 调用 FFmpeg 单事务在原视频右侧无重叠创建独立图片节点与普通引用连线（零 `generation_tasks`、复用 `create_node` 双向撤销/重做），查看器内保持打开并由画布独占未恢复重读锁定态与关闭后的轻提示/隐藏态批量成线回显交接。共用图片编辑视口（`src/features/image-editor/`）挂载在工作区顶层 `stage` 模态中，经 `ensureMediaOrigin` 与 CORS `fetch` 读取原图：图片裁剪在前端 Canvas 即时成图，图片批注在离屏 Canvas 矢量合成成图，画笔蒙版局部重绘则将正方向干净原图与红色涂抹引导图提交至受鉴权 `/upload/image-inpaint-generate` 直调兼容 `protocol/minimax/image` 的 `/v1/images/edits` 后在客户端按蒙版锁死未涂抹像素并导出无损 PNG（支持仅在 `generating` 阶段经 `AbortController` 取消并保留选区与提示词，进入 `committing` 后不可取消直至落盘完成）；裁剪、批注与局部重绘均通过 `/upload/derived-image-node` 同步单事务落盘并复用 `create_node` 双向撤销/重做，不进入右上角异步任务列表，也不锁定或修改源节点（见 [ADR 0016](adr/0016-separate-local-derivation-provenance-from-ai-asset-metadata.md) 与 [ADR 0020](adr/0020-client-masked-image-inpaint-via-derivation-provenance.md)）。画布图片节点右键与共用大查看器单图视图舞台工具栏/右键菜单「改变视角」（准确携带当前预览版本素材与媒体，先关闭查看器再打开）打开零外部 3D 依赖的纯 SVG 轨道球台 `ImageAngleModal`（以 `useCorsStageImage` 复用 CORS 源图加载）；共享衍生协调层在画布写队列外携带 `AbortSignal` 提交结构化 JSON 与基于源图自然宽高比预计算的右侧落点，成功后保持镜头静止并复用同一建节点、成线回显与焦点交还收口；同步 AI 视角衍生由后端 `/upload/image-angle-node` 受理，app 在调用 `ExecuteImageAngle` 前只读校验源节点与源素材，远端返回字节经 `CreateDerivedImageNodeFromReader` 以 `declaredMIME=""` 单事务落盘并复用同一 `create_node` 撤销/重做（见 [ADR 0021](adr/0021-synchronous-ai-image-angle-derivation.md)）。另存为由跨入口单一在途状态机持有，固定发起时媒体快照并防重入，关闭查看器后未到期回执交由画布承接。批量导出由左侧工具栏与画布多选右键共同唤起统一 `BatchExportDialog`，双来源视图（`画布节点` / `本项目素材`）经单条 `UNION ALL` SQL 只读快照读取并按底层实体固定去重，前置仅冲刷待保存文本草稿、导出自身零数据库写入且不进入撤销栈；受管目标目录守卫、原子不覆盖编号与取消退出清理见 [asset](../internal/asset/README.md#文本写时分离与导出) 与 [project](../internal/project/README.md#批量导出)，受白名单保护的 `OpenExportDirectory` 仅放行本进程成功导出过的受信任目录，交互细则见 [canvas-workspace 批量导出弹窗与独立进度事件](../.impeccable/surfaces/canvas-workspace.md#批量导出弹窗与独立进度事件)
 - **分层 `Escape` 与统一项目撤销/重做**：`Escape` 按顶层菜单/遮罩/确认框/弹层 → 生成面板 → 选择模式多选集合逐层消费，每次只关一层。window 级快捷键按 DOM 阻塞事实隔离遮罩与文本输入：文本与提示词编辑器（含只读生成面板提示词）在编辑器边界截停本地撤销/重做并在本地历史耗尽后继续截停不穿透；生成面板非输入控件（含任务只读态面板外框）与画布或 `document.body` 焦点按 `Ctrl+Z` / `Cmd+Z` 执行撤销、按 `Ctrl+Shift+Z` / `Cmd+Shift+Z` / `Ctrl+Y` / `Cmd+Y` 执行重做（排除 `Alt` 修饰与 `Ctrl+Shift+Y`，输入法组合态交还输入法），均先冲刷待保存输入再调用同一项目双向时间线，栈空时统一提示无可撤销或可重做操作，契约见 [undo](../internal/undo/README.md) 与 [canvas-workspace 可点击撤销与重做轻提示](../.impeccable/surfaces/canvas-workspace.md#可点击撤销与重做轻提示)
@@ -292,7 +297,7 @@ flowchart TD
 
 启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [internal/app/assembly.go](../internal/app/assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；任务引擎 `Start` 在启动调度循环前按优先级 1→4 执行启动恢复扫描，只读保护态下对携带持久化定位符的任务零出站静默挂起并在修复配置后重扫，原供应商缺失的在途远端任务转 `uncertain(provider_missing)`；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
 
-关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain`、终态或本地批量导出作业）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发，取消进行中的批量导出并等待临时文件清理完毕，在 4s 宽限期等待已过 `ambiguous` 媒体凭据落盘并同步结算预上传与全部文本流（含 `awaiting_decision`），再排空前端与工作区保存。非系统结束保存失败则经 `ResumeFromQuit` 恢复调度并重显窗口，已失去执行协程且无定位符的孤儿提交收口为 `uncertain` 且绝不重发 POST；保存成功后按序停写、关通知/批量导出/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)、[project 批量导出](../internal/project/README.md#批量导出)）
+关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃云端任务或活跃本地媒体处理任务（`catalog.ActiveLocalTaskCount + mediaJobs.ActiveCount`，不含仅剩 `uncertain`、终态或本地批量导出作业）先弹窗确认（文案说明本地排队任务与排队/运行中的本地媒体处理任务均将中断）；确认或系统 `SessionEnding` 后进入退出协调：先调用 `mediaJobs.PauseForQuit` 封锁本地转码队列新提交并终止 FFmpeg 进程树（消除统计归零后的提交竞态），再调用 `catalog.PauseForQuit` 暂停云端派发、取消进行中的批量导出并等待临时文件清理完毕，在 4s 宽限期等待已过 `ambiguous` 媒体凭据落盘并同步结算预上传与全部文本流（含 `awaiting_decision`），再排空前端与工作区保存。非系统结束若任一暂停失败或前端保存失败（`ErrQuitSaveFailed`），均对称调用已暂停服务的 `ResumeFromQuit` 恢复调度与接单（被中断本地转码收敛为 `failed(local_transcode_interrupted)`）并重显窗口，已失去执行协程且无定位符的孤儿提交收口为 `uncertain` 且绝不重发 POST；保存成功后按序停写、关通知/批量导出/本地转码队列/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)、[mediajob](../internal/mediajob/README.md) 与 [project 批量导出](../internal/project/README.md#批量导出)）
 
 业务逻辑不依赖 React 或窗口状态，供测试、CLI 与原生 UI 复用。后续 CLI 优先连用户数据目录本地套接字（UDS / Named Pipe），无实例时按需启动无窗口后台；后台运行期启动桌面直接复用端点拉起窗口，始终单 Go 进程持 DB 与调度器；纯 CLI 后台在任务与保存完成且调用方全断开后自动退出
 
@@ -387,7 +392,7 @@ flowchart TD
 
 ### 相关模块契约入口
 
-- 后端模块：[project](../internal/project/README.md)、[node](../internal/node/README.md)、[asset](../internal/asset/README.md)、[generation](../internal/generation/README.md)、[library](../internal/library/README.md)、[undo](../internal/undo/README.md)、[platform](../internal/platform/README.md)
+- 后端模块：[project](../internal/project/README.md)、[node](../internal/node/README.md)、[asset](../internal/asset/README.md)、[generation](../internal/generation/README.md)、[mediajob](../internal/mediajob/README.md)、[library](../internal/library/README.md)、[undo](../internal/undo/README.md)、[platform](../internal/platform/README.md)
 - 前端交互契约：[canvas-workspace](../.impeccable/surfaces/canvas-workspace.md)
 - 自动化架构门禁：[deps_test.go](../internal/platform/deps_test.go)、[check-arch-gates.mjs](../scripts/check-arch-gates.mjs)、[check-i18n.mjs](../scripts/check-i18n.mjs)
 - 本地化边界决策：[ADR 0010](adr/0010-localize-business-contracts-at-frontend-boundary.md)
@@ -400,6 +405,7 @@ flowchart TD
 - 多候选生成任务、部分成功与候选数量解耦决策：[ADR 0018](adr/0018-multi-candidate-generation-tasks-and-partial-success.md)
 - 动态设定卡参考槽位与提交展开冻结决策：[ADR 0019](adr/0019-dynamic-design-sheet-references-and-submission-expansion.md)
 - 客户端蒙版局部重绘直调与衍生来源隔离决策：[ADR 0020](adr/0020-client-masked-image-inpaint-via-derivation-provenance.md)
+- 本地 FFmpeg 转码任务队列与统一任务列表决策：[ADR 0022](adr/0022-local-ffmpeg-media-job-queue-and-unified-task-list.md)
 
 ## 参考依据
 

@@ -27,6 +27,7 @@ import type {
   ViewerVideoFrameExtractOutcome,
   ViewerVideoFrameExtractRequest,
 } from "./videoFrameExtract";
+import type { VideoTrimCommitInput, VideoTrimTarget } from "./videoTrim";
 import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
 
 export type CanvasReadState = "loading" | "ready" | "error";
@@ -433,5 +434,9 @@ export interface CanvasOverlaySlotProps {
   openImageEditFromViewer: (target: DerivedImageEditTarget) => void;
   closeImageEdit: () => void;
   commitImageEdit: (commit: DerivedImageCommit) => Promise<void>;
+  videoTrimTarget: VideoTrimTarget | null;
+  openVideoTrimFromViewer: (target: VideoTrimTarget) => void;
+  closeVideoTrim: () => void;
+  commitVideoTrim: (commit: VideoTrimCommitInput) => Promise<void>;
   showNotice: (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
 }
