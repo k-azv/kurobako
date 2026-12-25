@@ -12117,6 +12117,354 @@ export interface Messages {
    * `You can add up to {max} text items`
    */
   videoOverlayTextTooManyItems(max: number): string;
+  /**
+   * Default automatic node name for a video node created by overlaying an image watermark onto a source video node.
+   *
+   * `{sourceName} · Watermark`
+   */
+  nodeVideoOverlayWatermarkName(sourceName: string): string;
+  /**
+   * Localized operation label shown on local media job cards and completion notices for image watermark overlays.
+   *
+   * `Image Watermark`
+   */
+  tasksLocalOpVideoOverlayWatermark(): string;
+  /**
+   * Error when video overlay watermark parameters or inputs are invalid.
+   *
+   * `Invalid watermark settings. Check the selected image, position, size, and opacity`
+   */
+  errVideoWatermarkInvalidParams(): string;
+  /**
+   * Context menu and viewer action label for overlaying an image watermark onto a video.
+   *
+   * `Image Watermark`
+   */
+  canvasMenuWatermarkVideo(): string;
+  /**
+   * Notice shown after an image watermark job is queued in the background.
+   *
+   * `Queued image watermark for "{name}"`
+   */
+  canvasVideoWatermarkQueued(name: string): string;
+  /**
+   * Fallback error message when submitting a video image watermark job fails.
+   *
+   * `Failed to queue image watermark`
+   */
+  videoWatermarkSubmitFailed(): string;
+  /**
+   * Title of the image watermark workbench modal.
+   *
+   * `Image Watermark`
+   */
+  videoWatermarkTitle(): string;
+  /**
+   * Primary confirm button label to queue an image watermark job.
+   *
+   * `Start Processing`
+   */
+  videoWatermarkConfirm(): string;
+  /**
+   * Accessible label for the preview video element in the image watermark modal.
+   *
+   * `Image watermark preview`
+   */
+  videoWatermarkVideoAriaLabel(): string;
+  /**
+   * Error shown when the source video preview fails to load in the image watermark modal.
+   *
+   * `Failed to load video preview`
+   */
+  videoWatermarkVideoLoadFailed(): string;
+  /**
+   * Error shown when the selected watermark image cannot be decoded for preview.
+   *
+   * `Failed to load watermark image preview`
+   */
+  videoWatermarkImageLoadFailed(): string;
+  /**
+   * Button label to play the watermark preview video.
+   *
+   * `Play preview`
+   */
+  videoWatermarkPlay(): string;
+  /**
+   * Button label to pause the watermark preview video.
+   *
+   * `Pause preview`
+   */
+  videoWatermarkPause(): string;
+  /**
+   * Accessible label for the video playback scrubber in the watermark modal.
+   *
+   * `Preview playback progress`
+   */
+  videoWatermarkScrubberLabel(): string;
+  /**
+   * Accessible label for the draggable watermark overlay inside the video preview.
+   *
+   * `Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)`
+   */
+  videoWatermarkOverlayAriaLabel(): string;
+  /**
+   * Section label for the selected watermark image control.
+   *
+   * `Watermark Image`
+   */
+  videoWatermarkSectionLabel(): string;
+  /**
+   * Placeholder text shown before the user picks a watermark image.
+   *
+   * `No watermark image selected`
+   */
+  videoWatermarkUnselected(): string;
+  /**
+   * Button label to open the in-place image picker when no watermark is selected.
+   *
+   * `Choose Image`
+   */
+  videoWatermarkChooseImage(): string;
+  /**
+   * Button label to open the in-place image picker to replace the selected watermark.
+   *
+   * `Change Image`
+   */
+  videoWatermarkChangeImage(): string;
+  /**
+   * Section label for watermark position controls.
+   *
+   * `Position`
+   */
+  videoWatermarkPositionLabel(): string;
+  /**
+   * Accessible label for the 3x3 watermark position preset grid.
+   *
+   * `3x3 quick position presets`
+   */
+  videoWatermarkGridAriaLabel(): string;
+  /**
+   * Watermark position preset for the top-left corner.
+   *
+   * `Top Left`
+   */
+  videoWatermarkPresetTopLeft(): string;
+  /**
+   * Watermark position preset for the top-center edge.
+   *
+   * `Top Center`
+   */
+  videoWatermarkPresetTopCenter(): string;
+  /**
+   * Watermark position preset for the top-right corner.
+   *
+   * `Top Right`
+   */
+  videoWatermarkPresetTopRight(): string;
+  /**
+   * Watermark position preset for the middle-left edge.
+   *
+   * `Middle Left`
+   */
+  videoWatermarkPresetMiddleLeft(): string;
+  /**
+   * Watermark position preset for the center of the frame.
+   *
+   * `Center`
+   */
+  videoWatermarkPresetCenter(): string;
+  /**
+   * Watermark position preset for the middle-right edge.
+   *
+   * `Middle Right`
+   */
+  videoWatermarkPresetMiddleRight(): string;
+  /**
+   * Watermark position preset for the bottom-left corner.
+   *
+   * `Bottom Left`
+   */
+  videoWatermarkPresetBottomLeft(): string;
+  /**
+   * Watermark position preset for the bottom-center edge.
+   *
+   * `Bottom Center`
+   */
+  videoWatermarkPresetBottomCenter(): string;
+  /**
+   * Watermark position preset for the bottom-right corner.
+   *
+   * `Bottom Right`
+   */
+  videoWatermarkPresetBottomRight(): string;
+  /**
+   * Label for the horizontal watermark position percentage input.
+   *
+   * `X (%)`
+   */
+  videoWatermarkPosXLabel(): string;
+  /**
+   * Label for the vertical watermark position percentage input.
+   *
+   * `Y (%)`
+   */
+  videoWatermarkPosYLabel(): string;
+  /**
+   * Label for the watermark size slider.
+   *
+   * `Size`
+   */
+  videoWatermarkScaleLabel(): string;
+  /**
+   * Label for the watermark opacity slider.
+   *
+   * `Opacity`
+   */
+  videoWatermarkOpacityLabel(): string;
+  /**
+   * Button label to reset watermark position, size, and opacity to defaults.
+   *
+   * `Reset`
+   */
+  videoWatermarkReset(): string;
+  /**
+   * Notice shown when the source video is shorter than the minimum 0.1s duration.
+   *
+   * `This video is too short to add a watermark (must be at least 0.1s)`
+   */
+  videoWatermarkSourceTooShort(): string;
+  /**
+   * Inline hint shown when no watermark image has been selected yet.
+   *
+   * `Select a watermark image to continue`
+   */
+  videoWatermarkSelectImageRequired(): string;
+  /**
+   * Validation error when the selected watermark image format is not PNG, JPEG, or GIF.
+   *
+   * `Only PNG, JPEG, and GIF images are supported`
+   */
+  videoWatermarkUnsupportedMime(): string;
+  /**
+   * Validation error when watermark X or Y percentage input is out of range or malformed.
+   *
+   * `Enter X and Y positions between 0% and 100%`
+   */
+  videoWatermarkInvalidPosition(): string;
+  /**
+   * Header title for the in-place image picker inside the watermark modal.
+   *
+   * `Choose Watermark Image`
+   */
+  videoWatermarkPickerTitle(): string;
+  /**
+   * Accessible label for the four image source tabs in the watermark picker view.
+   *
+   * `Watermark image sources`
+   */
+  videoWatermarkPickerSourcesAriaLabel(): string;
+  /**
+   * Tab label for importing a local image file in the watermark picker view.
+   *
+   * `Local File`
+   */
+  videoWatermarkPickerLocalTab(): string;
+  /**
+   * Accessible label for the search input in the watermark image picker view.
+   *
+   * `Search watermark images`
+   */
+  videoWatermarkPickerSearchAriaLabel(): string;
+  /**
+   * Empty state text for the canvas image nodes tab in the watermark picker view.
+   *
+   * `No ready PNG, JPEG, or GIF image nodes on this canvas`
+   */
+  videoWatermarkPickerEmptyCanvas(): string;
+  /**
+   * Empty state text for the project image assets tab in the watermark picker view.
+   *
+   * `No ready PNG, JPEG, or GIF image assets in this project`
+   */
+  videoWatermarkPickerEmptyProject(): string;
+  /**
+   * Empty state text for the library image items tab in the watermark picker view.
+   *
+   * `No PNG, JPEG, or GIF image items in this library scope`
+   */
+  videoWatermarkPickerEmptyLibrary(): string;
+  /**
+   * Informational text describing supported watermark image formats and archival in the local file tab.
+   *
+   * `Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets`
+   */
+  videoWatermarkPickerLocalHint(): string;
+  /**
+   * Button label to open the native image file chooser dialog.
+   *
+   * `Choose Image File`
+   */
+  videoWatermarkPickerChooseLocal(): string;
+  /**
+   * Button label shown while importing a chosen local image file.
+   *
+   * `Importing image...`
+   */
+  videoWatermarkPickerImporting(): string;
+  /**
+   * Fallback error message when importing a local image file fails.
+   *
+   * `Failed to import image file`
+   */
+  videoWatermarkPickerImportFailed(): string;
+  /**
+   * Fallback error message when loading watermark image candidates fails.
+   *
+   * `Failed to load image list`
+   */
+  videoWatermarkPickerLoadFailed(): string;
+  /**
+   * Human-readable operation label for video image watermark derivations.
+   *
+   * `Image Watermark`
+   */
+  viewerDerivationOpVideoOverlayWatermark(): string;
+  /**
+   * Section heading and table caption for image watermark parameters in the media viewer source info panel.
+   *
+   * `Watermark Parameters`
+   */
+  viewerDerivationSectionVideoOverlayWatermarkParams(): string;
+  /**
+   * Role label for the watermark image input slot in derivation source info and tier-2 delete warnings.
+   *
+   * `Watermark image`
+   */
+  viewerDerivationRoleWatermark(): string;
+  /**
+   * Fallback display name when a watermark image input asset has no recorded name.
+   *
+   * `Watermark image`
+   */
+  viewerDerivationWatermarkFallback(): string;
+  /**
+   * Row label for the watermark position in the media viewer source info panel.
+   *
+   * `Position`
+   */
+  viewerDerivationParamWatermarkPosition(): string;
+  /**
+   * Row label for the watermark size percentage in the media viewer source info panel.
+   *
+   * `Size`
+   */
+  viewerDerivationParamWatermarkScale(): string;
+  /**
+   * Row label for the watermark opacity percentage in the media viewer source info panel.
+   *
+   * `Opacity`
+   */
+  viewerDerivationParamWatermarkOpacity(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -14146,6 +14494,64 @@ const catalog = createCatalog<Messages>({
     "videoOverlayTextItemErrorInvalidFont": ["index"],
     "videoOverlayTextItemErrorInvalidStyle": ["index"],
     "videoOverlayTextTooManyItems": ["max"],
+    "nodeVideoOverlayWatermarkName": ["sourceName"],
+    "tasksLocalOpVideoOverlayWatermark": [],
+    "errVideoWatermarkInvalidParams": [],
+    "canvasMenuWatermarkVideo": [],
+    "canvasVideoWatermarkQueued": ["name"],
+    "videoWatermarkSubmitFailed": [],
+    "videoWatermarkTitle": [],
+    "videoWatermarkConfirm": [],
+    "videoWatermarkVideoAriaLabel": [],
+    "videoWatermarkVideoLoadFailed": [],
+    "videoWatermarkImageLoadFailed": [],
+    "videoWatermarkPlay": [],
+    "videoWatermarkPause": [],
+    "videoWatermarkScrubberLabel": [],
+    "videoWatermarkOverlayAriaLabel": [],
+    "videoWatermarkSectionLabel": [],
+    "videoWatermarkUnselected": [],
+    "videoWatermarkChooseImage": [],
+    "videoWatermarkChangeImage": [],
+    "videoWatermarkPositionLabel": [],
+    "videoWatermarkGridAriaLabel": [],
+    "videoWatermarkPresetTopLeft": [],
+    "videoWatermarkPresetTopCenter": [],
+    "videoWatermarkPresetTopRight": [],
+    "videoWatermarkPresetMiddleLeft": [],
+    "videoWatermarkPresetCenter": [],
+    "videoWatermarkPresetMiddleRight": [],
+    "videoWatermarkPresetBottomLeft": [],
+    "videoWatermarkPresetBottomCenter": [],
+    "videoWatermarkPresetBottomRight": [],
+    "videoWatermarkPosXLabel": [],
+    "videoWatermarkPosYLabel": [],
+    "videoWatermarkScaleLabel": [],
+    "videoWatermarkOpacityLabel": [],
+    "videoWatermarkReset": [],
+    "videoWatermarkSourceTooShort": [],
+    "videoWatermarkSelectImageRequired": [],
+    "videoWatermarkUnsupportedMime": [],
+    "videoWatermarkInvalidPosition": [],
+    "videoWatermarkPickerTitle": [],
+    "videoWatermarkPickerSourcesAriaLabel": [],
+    "videoWatermarkPickerLocalTab": [],
+    "videoWatermarkPickerSearchAriaLabel": [],
+    "videoWatermarkPickerEmptyCanvas": [],
+    "videoWatermarkPickerEmptyProject": [],
+    "videoWatermarkPickerEmptyLibrary": [],
+    "videoWatermarkPickerLocalHint": [],
+    "videoWatermarkPickerChooseLocal": [],
+    "videoWatermarkPickerImporting": [],
+    "videoWatermarkPickerImportFailed": [],
+    "videoWatermarkPickerLoadFailed": [],
+    "viewerDerivationOpVideoOverlayWatermark": [],
+    "viewerDerivationSectionVideoOverlayWatermarkParams": [],
+    "viewerDerivationRoleWatermark": [],
+    "viewerDerivationWatermarkFallback": [],
+    "viewerDerivationParamWatermarkPosition": [],
+    "viewerDerivationParamWatermarkScale": [],
+    "viewerDerivationParamWatermarkOpacity": [],
   },
   messages: {
     "en": {
@@ -16168,6 +16574,64 @@ const catalog = createCatalog<Messages>({
       "videoOverlayTextItemErrorInvalidFont": "Item {index}: font family contains invalid characters",
       "videoOverlayTextItemErrorInvalidStyle": "Item {index}: style parameters are out of range",
       "videoOverlayTextTooManyItems": "You can add up to {max} text items",
+      "nodeVideoOverlayWatermarkName": "{sourceName} · Watermark",
+      "tasksLocalOpVideoOverlayWatermark": "Image Watermark",
+      "errVideoWatermarkInvalidParams": "Invalid watermark settings. Check the selected image, position, size, and opacity",
+      "canvasMenuWatermarkVideo": "Image Watermark",
+      "canvasVideoWatermarkQueued": "Queued image watermark for \"{name}\"",
+      "videoWatermarkSubmitFailed": "Failed to queue image watermark",
+      "videoWatermarkTitle": "Image Watermark",
+      "videoWatermarkConfirm": "Start Processing",
+      "videoWatermarkVideoAriaLabel": "Image watermark preview",
+      "videoWatermarkVideoLoadFailed": "Failed to load video preview",
+      "videoWatermarkImageLoadFailed": "Failed to load watermark image preview",
+      "videoWatermarkPlay": "Play preview",
+      "videoWatermarkPause": "Pause preview",
+      "videoWatermarkScrubberLabel": "Preview playback progress",
+      "videoWatermarkOverlayAriaLabel": "Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)",
+      "videoWatermarkSectionLabel": "Watermark Image",
+      "videoWatermarkUnselected": "No watermark image selected",
+      "videoWatermarkChooseImage": "Choose Image",
+      "videoWatermarkChangeImage": "Change Image",
+      "videoWatermarkPositionLabel": "Position",
+      "videoWatermarkGridAriaLabel": "3x3 quick position presets",
+      "videoWatermarkPresetTopLeft": "Top Left",
+      "videoWatermarkPresetTopCenter": "Top Center",
+      "videoWatermarkPresetTopRight": "Top Right",
+      "videoWatermarkPresetMiddleLeft": "Middle Left",
+      "videoWatermarkPresetCenter": "Center",
+      "videoWatermarkPresetMiddleRight": "Middle Right",
+      "videoWatermarkPresetBottomLeft": "Bottom Left",
+      "videoWatermarkPresetBottomCenter": "Bottom Center",
+      "videoWatermarkPresetBottomRight": "Bottom Right",
+      "videoWatermarkPosXLabel": "X (%)",
+      "videoWatermarkPosYLabel": "Y (%)",
+      "videoWatermarkScaleLabel": "Size",
+      "videoWatermarkOpacityLabel": "Opacity",
+      "videoWatermarkReset": "Reset",
+      "videoWatermarkSourceTooShort": "This video is too short to add a watermark (must be at least 0.1s)",
+      "videoWatermarkSelectImageRequired": "Select a watermark image to continue",
+      "videoWatermarkUnsupportedMime": "Only PNG, JPEG, and GIF images are supported",
+      "videoWatermarkInvalidPosition": "Enter X and Y positions between 0% and 100%",
+      "videoWatermarkPickerTitle": "Choose Watermark Image",
+      "videoWatermarkPickerSourcesAriaLabel": "Watermark image sources",
+      "videoWatermarkPickerLocalTab": "Local File",
+      "videoWatermarkPickerSearchAriaLabel": "Search watermark images",
+      "videoWatermarkPickerEmptyCanvas": "No ready PNG, JPEG, or GIF image nodes on this canvas",
+      "videoWatermarkPickerEmptyProject": "No ready PNG, JPEG, or GIF image assets in this project",
+      "videoWatermarkPickerEmptyLibrary": "No PNG, JPEG, or GIF image items in this library scope",
+      "videoWatermarkPickerLocalHint": "Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets",
+      "videoWatermarkPickerChooseLocal": "Choose Image File",
+      "videoWatermarkPickerImporting": "Importing image...",
+      "videoWatermarkPickerImportFailed": "Failed to import image file",
+      "videoWatermarkPickerLoadFailed": "Failed to load image list",
+      "viewerDerivationOpVideoOverlayWatermark": "Image Watermark",
+      "viewerDerivationSectionVideoOverlayWatermarkParams": "Watermark Parameters",
+      "viewerDerivationRoleWatermark": "Watermark image",
+      "viewerDerivationWatermarkFallback": "Watermark image",
+      "viewerDerivationParamWatermarkPosition": "Position",
+      "viewerDerivationParamWatermarkScale": "Size",
+      "viewerDerivationParamWatermarkOpacity": "Opacity",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -18189,6 +18653,64 @@ const catalog = createCatalog<Messages>({
       "videoOverlayTextItemErrorInvalidFont": "第 {index} 条：字体名称无效",
       "videoOverlayTextItemErrorInvalidStyle": "第 {index} 条：样式参数超出允许范围",
       "videoOverlayTextTooManyItems": "最多可添加 {max} 条文本条目",
+      "nodeVideoOverlayWatermarkName": "{sourceName} · 水印",
+      "tasksLocalOpVideoOverlayWatermark": "图片水印",
+      "errVideoWatermarkInvalidParams": "水印参数无效，请检查所选图片、位置、大小与不透明度",
+      "canvasMenuWatermarkVideo": "图片水印",
+      "canvasVideoWatermarkQueued": "已将「{name}」加入图片水印队列",
+      "videoWatermarkSubmitFailed": "提交图片水印失败",
+      "videoWatermarkTitle": "图片水印",
+      "videoWatermarkConfirm": "开始处理",
+      "videoWatermarkVideoAriaLabel": "图片水印视频预览",
+      "videoWatermarkVideoLoadFailed": "视频预览加载失败",
+      "videoWatermarkImageLoadFailed": "水印图片预览加载失败",
+      "videoWatermarkPlay": "播放预览",
+      "videoWatermarkPause": "暂停预览",
+      "videoWatermarkScrubberLabel": "预览播放进度",
+      "videoWatermarkOverlayAriaLabel": "水印预览叠层，可拖动或使用方向键微调（按住 Shift 步进 5%）",
+      "videoWatermarkSectionLabel": "水印图片",
+      "videoWatermarkUnselected": "尚未选择水印图片",
+      "videoWatermarkChooseImage": "选择水印图片",
+      "videoWatermarkChangeImage": "更换图片",
+      "videoWatermarkPositionLabel": "位置",
+      "videoWatermarkGridAriaLabel": "九宫格快捷位置",
+      "videoWatermarkPresetTopLeft": "左上",
+      "videoWatermarkPresetTopCenter": "上中",
+      "videoWatermarkPresetTopRight": "右上",
+      "videoWatermarkPresetMiddleLeft": "左中",
+      "videoWatermarkPresetCenter": "居中",
+      "videoWatermarkPresetMiddleRight": "右中",
+      "videoWatermarkPresetBottomLeft": "左下",
+      "videoWatermarkPresetBottomCenter": "下中",
+      "videoWatermarkPresetBottomRight": "右下",
+      "videoWatermarkPosXLabel": "X（%）",
+      "videoWatermarkPosYLabel": "Y（%）",
+      "videoWatermarkScaleLabel": "大小",
+      "videoWatermarkOpacityLabel": "不透明度",
+      "videoWatermarkReset": "重置",
+      "videoWatermarkSourceTooShort": "该视频过短（时长至少需 0.1 秒），无法叠加水印",
+      "videoWatermarkSelectImageRequired": "请先选择水印图片",
+      "videoWatermarkUnsupportedMime": "仅支持 PNG、JPEG、GIF 图片",
+      "videoWatermarkInvalidPosition": "请输入 0% 至 100% 之间的 X / Y 位置",
+      "videoWatermarkPickerTitle": "选择水印图片",
+      "videoWatermarkPickerSourcesAriaLabel": "水印图片来源",
+      "videoWatermarkPickerLocalTab": "本地文件",
+      "videoWatermarkPickerSearchAriaLabel": "搜索水印图片",
+      "videoWatermarkPickerEmptyCanvas": "当前画布暂无就绪的 PNG、JPEG 或 GIF 图片节点",
+      "videoWatermarkPickerEmptyProject": "当前项目暂无就绪的 PNG、JPEG 或 GIF 图片素材",
+      "videoWatermarkPickerEmptyLibrary": "当前范围的资源库暂无 PNG、JPEG 或 GIF 图片素材",
+      "videoWatermarkPickerLocalHint": "支持 PNG、JPEG、GIF 格式，导入后将归档为本项目素材",
+      "videoWatermarkPickerChooseLocal": "选择本地图片文件",
+      "videoWatermarkPickerImporting": "正在导入图片...",
+      "videoWatermarkPickerImportFailed": "导入图片文件失败",
+      "videoWatermarkPickerLoadFailed": "加载图片列表失败",
+      "viewerDerivationOpVideoOverlayWatermark": "图片水印",
+      "viewerDerivationSectionVideoOverlayWatermarkParams": "水印参数",
+      "viewerDerivationRoleWatermark": "水印图片",
+      "viewerDerivationWatermarkFallback": "水印图片素材",
+      "viewerDerivationParamWatermarkPosition": "水印位置",
+      "viewerDerivationParamWatermarkScale": "水印大小",
+      "viewerDerivationParamWatermarkOpacity": "不透明度",
     },
   },
 });

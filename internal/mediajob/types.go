@@ -62,6 +62,7 @@ const (
 	CodeVideoOverlayTextInvalidRange      = "video_overlay_text_invalid_range"
 	CodeVideoOverlayTextFontUnavailable   = "video_overlay_text_font_unavailable"
 	CodeVideoOverlayTextFilterUnavailable = "video_overlay_text_filter_unavailable"
+	CodeVideoWatermarkInvalidParams       = "video_watermark_invalid_params"
 	CodeLocalTranscodeFailed              = "local_transcode_failed"
 	CodeLocalTranscodeInterrupted         = "local_transcode_interrupted"
 	CodeLocalJobNotFound                  = "local_job_not_found"
@@ -102,8 +103,10 @@ type SourceBounds struct {
 }
 
 type VideoAudioProbe struct {
-	HasVideo bool `json:"has_video"`
-	HasAudio bool `json:"has_audio"`
+	HasVideo      bool `json:"has_video"`
+	HasAudio      bool `json:"has_audio"`
+	DisplayWidth  int  `json:"display_width,omitempty"`
+	DisplayHeight int  `json:"display_height,omitempty"`
 }
 
 type JobSummary struct {

@@ -218,6 +218,8 @@ type probedStreams struct {
 	audioCodec      string
 	displayWidth    int
 	displayHeight   int
+	sarNum          int
+	sarDen          int
 	fps             float64
 	videoDurationMS int64
 	audioDurationMS int64
@@ -242,15 +244,16 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 	}
 	var parsed struct {
 		Streams []struct {
-			Index        int    `json:"index"`
-			CodecType    string `json:"codec_type"`
-			CodecName    string `json:"codec_name"`
-			Width        int    `json:"width"`
-			Height       int    `json:"height"`
-			Duration     string `json:"duration"`
-			AvgFrameRate string `json:"avg_frame_rate"`
-			RFrameRate   string `json:"r_frame_rate"`
-			Disposition  struct {
+			Index             int    `json:"index"`
+			CodecType         string `json:"codec_type"`
+			CodecName         string `json:"codec_name"`
+			Width             int    `json:"width"`
+			Height            int    `json:"height"`
+			SampleAspectRatio string `json:"sample_aspect_ratio"`
+			Duration          string `json:"duration"`
+			AvgFrameRate      string `json:"avg_frame_rate"`
+			RFrameRate        string `json:"r_frame_rate"`
+			Disposition       struct {
 				AttachedPic int `json:"attached_pic"`
 			} `json:"disposition"`
 			SideData []struct {
@@ -264,7 +267,7 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 	if err := json.Unmarshal(output, &parsed); err != nil {
 		return probedStreams{}, platform.WrapAppError(CodeLocalTranscodeFailed, nil, fmt.Errorf("mediajob: parse ffprobe output: %w", err))
 	}
-	result := probedStreams{videoIndex: -1, audioIndex: -1}
+	result := probedStreams{videoIndex: -1, audioIndex: -1, sarNum: 1, sarDen: 1}
 	for _, stream := range parsed.Streams {
 		if stream.Disposition.AttachedPic == 1 {
 			continue
@@ -273,6 +276,7 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 			result.videoIndex = stream.Index
 			result.displayWidth = stream.Width
 			result.displayHeight = stream.Height
+			result.sarNum, result.sarDen = parseProbeSAR(stream.SampleAspectRatio)
 			result.videoDurationMS = parseProbeDurationMS(stream.Duration)
 			rotation, _ := strconv.ParseFloat(stream.Tags.Rotate, 64)
 			for _, sideData := range stream.SideData {
@@ -282,6 +286,7 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 			}
 			if rotation == 90 || rotation == -90 || rotation == 270 || rotation == -270 {
 				result.displayWidth, result.displayHeight = result.displayHeight, result.displayWidth
+				result.sarNum, result.sarDen = result.sarDen, result.sarNum
 			}
 			result.fps = parseProbeFrameRate(stream.AvgFrameRate)
 			if result.fps <= 0 {
@@ -295,6 +300,23 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 		}
 	}
 	return result, nil
+}
+
+func parseProbeSAR(raw string) (int, int) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "N/A" {
+		return 1, 1
+	}
+	numStr, denStr, ok := strings.Cut(raw, ":")
+	if !ok {
+		return 1, 1
+	}
+	num, errNum := strconv.Atoi(strings.TrimSpace(numStr))
+	den, errDen := strconv.Atoi(strings.TrimSpace(denStr))
+	if errNum != nil || errDen != nil || num <= 0 || den <= 0 {
+		return 1, 1
+	}
+	return num, den
 }
 
 func parseProbeDurationMS(raw string) int64 {

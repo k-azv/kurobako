@@ -44,6 +44,8 @@
 
 `RegisterOrigin` 登记可信前端 origin，已登记 origin 的媒体与预检响应包含 CORS 头；`/media/*` 与 `/thumb/*` 的 `GET`/`HEAD` 响应无论是否携带 `Origin` 均固定返回 `Vary: Origin`，防止画布普通 `<img>` 的强缓存响应污染图片编辑视口后续的 CORS 读取；`Assets.RegisterMediaOrigin` 登记 Workspace origin 供 Wavesurfer 跨源解码与图片编辑器读取。`Close` 关闭 listener、连接与目录句柄
 
+`ReadJPEGEXIFOrientation`（见 [exif.go](exif.go)）以 1 MiB 扫描上限严格解析 JPEG APP1 TIFF `Orientation` 标签（`1..8`），供 [node](../node/README.md) 衍生尺寸校验与 [mediajob](../mediajob/README.md) 图片水印扶正共用
+
 `/upload` 及子路径 `/upload/canvas-node`、`/upload/derived-image-node`、`/upload/image-inpaint-generate`、`/upload/image-angle-node`、`/upload/node-fill-empty`、`/upload/node-replace` 共用 token 与已授权 origin 校验，统一执行 `POST`/`OPTIONS` 守卫（`401`/`403`/`405`）；`/upload` 由 Assets 完成媒体入库，`/upload/image-inpaint-generate` 流式读取 `multipart/form-data` 到内存（上限 `132 MiB`，不写临时文件）、校验源节点/源素材归属后委托 `generation.ExecuteImageInpaint` 直返原始图片字节流与保留原错误码的 `AppError`，`/upload/image-angle-node` 由 app 装配的媒体上传处理器受理同步视角衍生请求，余下子路径交给 project 与 node 在单事务内完成素材、衍生来源与节点写入
 
 ## 可观测性与文件选择器

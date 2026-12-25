@@ -16,6 +16,7 @@ import {
   Rotate3d,
   Scissors,
   SlidersHorizontal,
+  Stamp,
   Type,
   Upload,
   type IconComponent,
@@ -37,6 +38,7 @@ import { canSpeedVideoSource } from "@/components/shared/videoSpeed";
 import { canMuxVideoSource } from "@/components/shared/videoMux";
 import { canOverlayTextVideoSource } from "@/components/shared/videoOverlayText";
 import { canTrimVideoSource } from "@/components/shared/videoTrim";
+import { canWatermarkVideoSource } from "@/components/shared/videoWatermark";
 import { canEditDerivedImageSource } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
 
@@ -59,6 +61,7 @@ export type RenderNodeMenuItemsOptions = {
   onFadeAudio?: (nodeID: string) => void;
   onMuxAudio?: (nodeID: string) => void;
   onOverlayText?: (nodeID: string) => void;
+  onWatermarkVideo?: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
   onAnnotate: (nodeID: string) => void;
   onInpaint: (nodeID: string) => void;
@@ -148,6 +151,7 @@ export function renderNodeMenuItems({
   onFadeAudio,
   onMuxAudio,
   onOverlayText,
+  onWatermarkVideo,
   onCrop,
   onAnnotate,
   onInpaint,
@@ -238,6 +242,14 @@ export function renderNodeMenuItems({
         assetID: node.current_asset_id,
         mediaURL: node.media.media_url,
       });
+    const canWatermarkVideo =
+      Boolean(onWatermarkVideo) &&
+      canWatermarkVideoSource({
+        kind: node.type,
+        nodeID: node.id,
+        assetID: node.current_asset_id,
+        mediaURL: node.media.media_url,
+      });
     const hasMetadata = Boolean(node.media.has_metadata);
     const hasSourceInfo = !hasMetadata && Boolean(node.media.has_derivation);
     return (
@@ -295,6 +307,15 @@ export function renderNodeMenuItems({
             onClick={() => runAction(true, () => onOverlayText(node.id))}
           >
             {messages.canvasMenuOverlayText()}
+          </MenuItem>
+        ) : null}
+        {canWatermarkVideo && onWatermarkVideo ? (
+          <MenuItem
+            testID="node-context-watermark-video"
+            icon={<Stamp size={15} />}
+            onClick={() => runAction(true, () => onWatermarkVideo(node.id))}
+          >
+            {messages.canvasMenuWatermarkVideo()}
           </MenuItem>
         ) : null}
         {canEditImage ? (

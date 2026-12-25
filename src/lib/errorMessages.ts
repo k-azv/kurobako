@@ -248,6 +248,7 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   video_overlay_text_invalid_range: "errVideoOverlayTextInvalidRange",
   video_overlay_text_font_unavailable: "errVideoOverlayTextFontUnavailable",
   video_overlay_text_filter_unavailable: "errVideoOverlayTextFilterUnavailable",
+  video_watermark_invalid_params: "errVideoWatermarkInvalidParams",
   local_transcode_failed: "errLocalTranscodeFailed",
   local_transcode_interrupted: "errLocalTranscodeInterrupted",
   local_job_not_found: "errLocalJobNotFound",

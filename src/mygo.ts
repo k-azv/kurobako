@@ -1333,6 +1333,19 @@ export interface SubmitVideoOverlayTextRequest {
   source_bounds: SourceBounds;
 }
 
+export interface SubmitVideoOverlayWatermarkRequest {
+  project_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  watermark_asset_id?: string;
+  watermark_library_item_id?: string;
+  scale_pct: number;
+  opacity_pct: number;
+  position_x_permille: number;
+  position_y_permille: number;
+  source_bounds: SourceBounds;
+}
+
 export interface SubmitVideoSpeedRequest {
   project_id: string;
   source_node_id: string;
@@ -1517,6 +1530,8 @@ export interface ValidationIssue {
 
 export interface VideoAudioProbeResult {
   has_audio: boolean;
+  display_width?: number;
+  display_height?: number;
 }
 
 export type VideoMuxAudioMode = "replace" | "mix";
@@ -1891,6 +1906,9 @@ export const MediaJobs = {
   },
   submitVideoOverlayText(req: SubmitVideoOverlayTextRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitVideoOverlayText", req);
+  },
+  submitVideoOverlayWatermark(req: SubmitVideoOverlayWatermarkRequest): Promise<JobSummary> {
+    return call("MediaJobs.SubmitVideoOverlayWatermark", req);
   },
   submitVideoSpeed(req: SubmitVideoSpeedRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitVideoSpeed", req);

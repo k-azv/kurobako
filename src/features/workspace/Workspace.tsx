@@ -46,6 +46,7 @@ import { MediaViewer } from "@/features/media/MediaViewer";
 import { VideoSpeedModal } from "@/features/video-editor/VideoSpeedModal";
 import { VideoMuxAudioModal } from "@/features/video-editor/VideoMuxAudioModal";
 import { VideoOverlayTextModal } from "@/features/video-editor/VideoOverlayTextModal";
+import { VideoOverlayWatermarkModal } from "@/features/video-editor/VideoOverlayWatermarkModal";
 import { VideoTrimModal } from "@/features/video-editor/VideoTrimModal";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { TaskListPopover } from "./TaskListPopover";
@@ -79,6 +80,7 @@ function renderWorkspaceOverlays(
           onFadeAudio={slot.openAudioFadeFromViewer}
           onMuxAudio={slot.openVideoMuxFromViewer}
           onOverlayText={slot.openVideoOverlayTextFromViewer}
+          onWatermarkVideo={slot.openVideoWatermarkFromViewer}
           tasksByID={slot.viewerTasksByID}
           latestTask={slot.viewerLatestTask}
           taskControl={slot.taskControl}
@@ -272,6 +274,27 @@ function renderWorkspaceOverlays(
               sourceNodeID: slot.videoOverlayTextTarget!.sourceNodeID,
               sourceAssetID: slot.videoOverlayTextTarget!.sourceAssetID,
               items,
+            })
+          }
+        />
+      ) : null}
+
+      {slot.videoWatermarkTarget ? (
+        <VideoOverlayWatermarkModal
+          open
+          projectID={slot.projectID}
+          sourceAssetID={slot.videoWatermarkTarget.sourceAssetID}
+          sourceURL={slot.videoWatermarkTarget.media.media_url}
+          sourceName={slot.videoWatermarkTarget.media.name}
+          videoDurationMs={slot.videoWatermarkTarget.media.duration_ms}
+          sourceWidth={slot.videoWatermarkTarget.media.width}
+          sourceHeight={slot.videoWatermarkTarget.media.height}
+          onClose={slot.closeVideoWatermark}
+          onSubmit={(input) =>
+            slot.commitVideoWatermark({
+              sourceNodeID: slot.videoWatermarkTarget!.sourceNodeID,
+              sourceAssetID: slot.videoWatermarkTarget!.sourceAssetID,
+              ...input,
             })
           }
         />

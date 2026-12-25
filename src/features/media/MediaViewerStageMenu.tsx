@@ -10,6 +10,7 @@ import {
   Rotate3d,
   Scissors,
   SlidersHorizontal,
+  Stamp,
   Type,
 } from "@/components/ui/icons";
 import { ContextMenu, MenuItem, useMenuFocusReturn } from "@/components/ui/menu";
@@ -32,6 +33,7 @@ export interface MediaViewerStageMenuProps {
   onFadeAudio?: () => void;
   onMuxAudio?: () => void;
   onOverlayText?: () => void;
+  onWatermarkVideo?: () => void;
   extractFrame?: {
     readonly currentTimeMs: number;
     readonly disabled: boolean;
@@ -53,6 +55,7 @@ export function MediaViewerStageMenu({
   onFadeAudio,
   onMuxAudio,
   onOverlayText,
+  onWatermarkVideo,
   extractFrame,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
@@ -138,6 +141,15 @@ export function MediaViewerStageMenu({
           onClick={() => runAction(onOverlayText)}
         >
           {messages.canvasMenuOverlayText()}
+        </MenuItem>
+      ) : null}
+      {onWatermarkVideo ? (
+        <MenuItem
+          testID="viewer-stage-watermark-video"
+          icon={<Stamp size={15} />}
+          onClick={() => runAction(onWatermarkVideo)}
+        >
+          {messages.canvasMenuWatermarkVideo()}
         </MenuItem>
       ) : null}
       {onEditImage ? (

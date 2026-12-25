@@ -1,11 +1,11 @@
 # mediajob
 
-管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go)、[video_speed.go](video_speed.go)、[video_mux_audio.go](video_mux_audio.go)、[overlay_fonts.go](overlay_fonts.go)、[video_overlay_text.go](video_overlay_text.go) 与 [process.go](process.go)
+管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go)、[video_speed.go](video_speed.go)、[video_mux_audio.go](video_mux_audio.go)、[overlay_fonts.go](overlay_fonts.go)、[video_overlay_text.go](video_overlay_text.go)、[video_overlay_watermark.go](video_overlay_watermark.go) 与 [process.go](process.go)
 
 ## 职责与依赖边界
 
 - 与云端 AI 生成引擎（[generation](../generation/README.md)）完全平行独立，仅依赖 [asset](../asset/README.md) 与 [platform](../platform/README.md)，不写入 SQLite 任务表，不锁定画布源节点，也不导入 `generation`、`node`、`project`、`undo`、`locales` 或桌面 GUI 包
-- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置操作为 `OperationVideoTrim`（`"video_trim"`）、`OperationAudioFade`（`"audio_fade"`）、`OperationVideoSpeed`（`"video_speed"`）、`OperationVideoMuxAudio`（`"video_mux_audio"`）与 `OperationVideoOverlayText`（`"video_overlay_text"`）
+- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置操作为 `OperationVideoTrim`（`"video_trim"`）、`OperationAudioFade`（`"audio_fade"`）、`OperationVideoSpeed`（`"video_speed"`）、`OperationVideoMuxAudio`（`"video_mux_audio"`）、`OperationVideoOverlayText`（`"video_overlay_text"`）与 `OperationVideoOverlayWatermark`（`"video_overlay_watermark"`）
 - 业务参数校验、预期输出时长计算、FFmpeg 命令构造与衍生参数组装唯一归属各自 `OperationSpec`（不在 `internal/node` 重复编写工具参数校验），产物落盘通过装配层注入的 `OutputCommitter` 完成
 
 ## 核心状态与生命周期
@@ -39,7 +39,7 @@
 
 ## `video_mux_audio` 操作契约与只读音轨探测
 
-- `ProbeVideoAudio(ctx, path)` 复用共享流探测辅助函数解析首个非封面视频流（跳过 `attached_pic`）与音频流存在性，缺失 `ffprobe` 时返回 `CodeFFmpegNotFound`
+- `ProbeVideoAudio(ctx, path)` 复用共享流探测辅助函数解析首个非封面视频流（跳过 `attached_pic`）、音频流存在性与经 `squarePixelDimensions` 换算后的方形像素显示尺寸（`DisplayWidth` / `DisplayHeight`，供图片水印暗室预览在 Linux WebKitGTK 下对齐非方形像素 SAR 视频的 FFmpeg 烧录比例），缺失 `ffprobe` 时返回 `CodeFFmpegNotFound`
 - 输入固定为双槽位：`slot 0` 为 `role = "source"`、`kind = "video"`（源视频），`slot 1` 为 `role = "audio"`、`kind = "audio"`（待合入音频）
 - `VideoMuxAudioParams` 校验模式闭集（`replace` / `mix`）、时长策略闭集（`match_video` / `loop_audio` / `shortest`）、`video_duration_ms >= 100`、`audio_duration_ms > 0`、偏移区间 `0 <= audio_offset_ms <= video_duration_ms - min(100, audio_duration_ms)`（兼容 `<100ms` 短音效尾部对齐）、`shortest` 预期输出时长 `>= 100ms`、两轨音量 `0..100`；`replace` 将 `original_volume_pct` 规范化为 `0` 且要求 `audio_volume_pct >= 1`，`mix` 要求两轨音量之和 `>= 1`
 - 源视频为 MP4 且未因 `shortest` 截短画面时直接 `-c:v copy` 无损保留视频流与旋转元数据；WebM 或 `shortest` 截短画面时复用 H.264 `yuv420p` + 偶数补边帧精确重编码
@@ -55,14 +55,22 @@
 - FFmpeg 自动旋转后偶数补边串联 `subtitles=filename=<escaped>:wrap_unicode=true` 输出 H.264 `yuv420p` `+faststart` MP4；显式 `-map 0:<videoIndex>`，无音轨传 `-an`，有音轨显式 `-map 0:<audioIndex>` 并仅当 `source_video_mime == "video/mp4"` 且该选中音轨编码为 `aac` 时流拷贝（`-c:a copy`），其余重编码 AAC `128k`
 - 完成阶段复核音轨存在性一致与双向帧率容差时长约束，产出 `VideoOverlayTextOutputParams` JSON（含去重实际解析字体列表与首条单行 `<= 60` 字符摘要），归档后缀固定为 `-text`
 
+## `video_overlay_watermark` 操作契约
+
+- 输入固定为双槽位：`slot 0` 为 `role = "source"`、`kind = "video"`（源视频），`slot 1` 为 `role = "watermark"`、`kind = "image"`（水印图片）
+- `VideoWatermarkParams` 在纯内存中校验 `source_duration_ms >= 100`、`scale_pct`（`5..100`）、`opacity_pct`（`10..100`）、`position_x_permille` / `position_y_permille`（`0..1000`）、有效水印宽高及归一化图片 MIME 闭集（`image/png`、`image/jpeg`、`image/gif`）；任一业务参数不合法统一返回 `CodeVideoWatermarkInvalidParams`（通用输入结构检查沿用队列既有错误码）
+- `ffprobe` 共享流探测额外读取音频流编码 `codec_name` 与有效 `sample_aspect_ratio`（90°/270° 旋转时同步交换宽高与 SAR 分子分母）；非方形像素源先经 `scale=<squareW>:<squareH>:flags=lanczos,setsar=1` 归一化为 `1:1` 方形像素再做偶数补边；`image/jpeg` 水印经 `platform.ReadJPEGEXIFOrientation` 解析 EXIF Orientation `5..8` 并交换显示宽高以对齐 FFmpeg 自动旋转解码
+- 几何公式以偶数输出分辨率 `outW × outH` 与扶正水印显示分辨率为输入，按视频宽度百分比计算缩放并施加视频高度上限钳制（渲染尺寸钳制在 `[1, outW] × [1, outH]`），偏移按可移动空间千分比 `round((outW - wmW) * position_x_permille / 1000)` 计算；滤镜链执行 `[1:v]trim=end_frame=1,format=rgba,premultiply=inplace=1,scale=<wmW>:<wmH>:flags=lanczos,unpremultiply=inplace=1,colorchannelmixer=aa=<opacity>[wm]` 与 `overlay=<offsetX>:<offsetY>:eof_action=repeat:format=yuv444[out]`，固定取 GIF 首帧、消除透明黑底暗边并保留奇数像素偏移；视频统一编码 H.264 `yuv420p` `+faststart` MP4，MP4+AAC 源无损 `-c:a copy`，其余含音频源转 AAC `128k`，无音轨 `-an`
+- 结果复核输出视频就绪、宽高匹配 `outW × outH`、音轨存在性与源视频一致及双向帧率容差时长校验；产出 `VideoWatermarkOutputParams` JSON（记录方形化显示尺寸与 EXIF 扶正水印尺寸），归档后缀固定为 `-watermark`
+
 ## 错误码与验证
 
-稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`video_speed_invalid_params`、`video_speed_unchanged`、`video_speed_reverse_too_long`、`video_speed_reverse_memory_limit`、`video_speed_output_too_short`、`video_mux_invalid_params`、`video_mux_invalid_offset`、`video_mux_output_too_short`、`video_mux_source_no_audio`、`video_mux_silent_output`、`video_overlay_text_invalid_params`、`video_overlay_text_empty_text`、`video_overlay_text_invalid_range`、`video_overlay_text_font_unavailable`、`video_overlay_text_filter_unavailable`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
+稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`video_speed_invalid_params`、`video_speed_unchanged`、`video_speed_reverse_too_long`、`video_speed_reverse_memory_limit`、`video_speed_output_too_short`、`video_mux_invalid_params`、`video_mux_invalid_offset`、`video_mux_output_too_short`、`video_mux_source_no_audio`、`video_mux_silent_output`、`video_overlay_text_invalid_params`、`video_overlay_text_empty_text`、`video_overlay_text_invalid_range`、`video_overlay_text_font_unavailable`、`video_overlay_text_filter_unavailable`、`video_watermark_invalid_params`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
 
 - 单域契约与真实 FFmpeg 验证：`CGO_ENABLED=0 go test ./internal/mediajob`
 - 并发安全验证：`CGO_ENABLED=1 go test -race ./internal/mediajob`
 - 跨平台构建核查：`GOOS=windows CGO_ENABLED=0 go test -c ./internal/mediajob -o /dev/null`
-- 无头装配与桌面退出保护见 [internal/app/media_jobs_test.go](../app/media_jobs_test.go)、[internal/app/audio_fade_test.go](../app/audio_fade_test.go)、[internal/app/video_speed_test.go](../app/video_speed_test.go) 与 [desktop_media_jobs_test.go](../../desktop_media_jobs_test.go)
+- 无头装配与桌面退出保护见 [internal/app/media_jobs_test.go](../app/media_jobs_test.go)、[internal/app/audio_fade_test.go](../app/audio_fade_test.go)、[internal/app/video_speed_test.go](../app/video_speed_test.go)、[internal/app/video_mux_audio_test.go](../app/video_mux_audio_test.go)、[internal/app/video_overlay_watermark_test.go](../app/video_overlay_watermark_test.go) 与 [desktop_media_jobs_test.go](../../desktop_media_jobs_test.go)
 
 ## 扩展新操作
 

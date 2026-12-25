@@ -7,6 +7,18 @@ import {
   MIN_VIDEO_OVERLAY_TEXT_DURATION_MS,
 } from "@/components/shared/videoOverlayText";
 import {
+  MIN_VIDEO_WATERMARK_DURATION_MS,
+  WATERMARK_OPACITY_MAX,
+  WATERMARK_OPACITY_MIN,
+  WATERMARK_PERMILLE_MAX,
+  WATERMARK_PERMILLE_MIN,
+  WATERMARK_SCALE_MAX,
+  WATERMARK_SCALE_MIN,
+  findMatchingWatermarkPreset,
+  formatPermilleAsPercent,
+  watermarkPresetLabel,
+} from "@/components/shared/videoWatermark";
+import {
   VIDEO_SPEED_MAX_PERCENT,
   VIDEO_SPEED_MIN_PERCENT,
   formatSpeedMultiplier,
@@ -24,7 +36,7 @@ import {
   formatNumber,
   formatPercent,
 } from "@/lib/formatters";
-import type { activeMessages } from "@/lib/i18n";
+import { activeLocale, type activeMessages } from "@/lib/i18n";
 
 export type ViewerMessages = ReturnType<typeof activeMessages>;
 
@@ -639,6 +651,139 @@ export function resolveVideoOverlayTextParameterRows(
         label: messages.viewerDerivationParamPreviewText(),
         value: preview_text,
         rawValue: preview_text,
+      },
+      {
+        key: "output_duration",
+        label: messages.viewerDerivationParamOutputDuration(),
+        value: outputDurationText,
+        rawValue: outputDurationText,
+      },
+      {
+        key: "output_size",
+        label: messages.viewerDerivationParamOutputSize(),
+        value: outputSizeText,
+        rawValue: outputSizeText,
+      },
+      {
+        key: "audio_track",
+        label: messages.viewerDerivationParamAudioTrack(),
+        value: audioTrackText,
+        rawValue: audioTrackText,
+      },
+    ],
+  };
+}
+
+function formatWatermarkPositionText(posXPermille: number, posYPermille: number): string {
+  const xText = formatPermilleAsPercent(posXPermille);
+  const yText = formatPermilleAsPercent(posYPermille);
+  const preset = findMatchingWatermarkPreset(posXPermille, posYPermille);
+  if (!preset) {
+    return `X ${xText}%, Y ${yText}%`;
+  }
+  const coords = `${xText}%, ${yText}%`;
+  const label = watermarkPresetLabel(preset);
+  if (activeLocale().toLowerCase().startsWith("zh")) {
+    return `${label}（${coords}）`;
+  }
+  return `${label} (${coords})`;
+}
+
+export function resolveVideoOverlayWatermarkParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const {
+    scale_pct,
+    opacity_pct,
+    position_x_permille,
+    position_y_permille,
+    source_duration_ms,
+    output_duration_ms,
+    source_width,
+    source_height,
+    output_width,
+    output_height,
+    watermark_width,
+    watermark_height,
+    rendered_width,
+    rendered_height,
+    offset_x,
+    offset_y,
+    has_audio,
+  } = parsed.value;
+  if (
+    !isFiniteInteger(scale_pct) ||
+    scale_pct < WATERMARK_SCALE_MIN ||
+    scale_pct > WATERMARK_SCALE_MAX ||
+    !isFiniteInteger(opacity_pct) ||
+    opacity_pct < WATERMARK_OPACITY_MIN ||
+    opacity_pct > WATERMARK_OPACITY_MAX ||
+    !isFiniteInteger(position_x_permille) ||
+    position_x_permille < WATERMARK_PERMILLE_MIN ||
+    position_x_permille > WATERMARK_PERMILLE_MAX ||
+    !isFiniteInteger(position_y_permille) ||
+    position_y_permille < WATERMARK_PERMILLE_MIN ||
+    position_y_permille > WATERMARK_PERMILLE_MAX ||
+    !isPositiveInteger(source_duration_ms) ||
+    source_duration_ms < MIN_VIDEO_WATERMARK_DURATION_MS ||
+    !isPositiveInteger(output_duration_ms) ||
+    output_duration_ms < MIN_VIDEO_WATERMARK_DURATION_MS ||
+    !isPositiveInteger(source_width) ||
+    !isPositiveInteger(source_height) ||
+    !isPositiveInteger(output_width) ||
+    !isPositiveInteger(output_height) ||
+    !isPositiveInteger(watermark_width) ||
+    !isPositiveInteger(watermark_height) ||
+    !isPositiveInteger(rendered_width) ||
+    !isPositiveInteger(rendered_height) ||
+    !isFiniteInteger(offset_x) ||
+    offset_x < 0 ||
+    !isFiniteInteger(offset_y) ||
+    offset_y < 0 ||
+    rendered_width > output_width ||
+    rendered_height > output_height ||
+    offset_x + rendered_width > output_width ||
+    offset_y + rendered_height > output_height ||
+    typeof has_audio !== "boolean"
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+
+  const positionText = formatWatermarkPositionText(position_x_permille, position_y_permille);
+  const scaleText = formatPercent(scale_pct / 100, { maximumFractionDigits: 0 });
+  const opacityText = formatPercent(opacity_pct / 100, { maximumFractionDigits: 0 });
+  const outputDurationText = formatDerivationTimestamp(
+    output_duration_ms,
+    output_duration_ms % 100 !== 0,
+  );
+  const outputSizeText = formatDimensions(output_width, output_height);
+  const audioTrackText = has_audio
+    ? messages.viewerDerivationAudioKept()
+    : messages.viewerDerivationAudioNone();
+
+  return {
+    ok: true,
+    rows: [
+      {
+        key: "position",
+        label: messages.viewerDerivationParamWatermarkPosition(),
+        value: positionText,
+        rawValue: positionText,
+      },
+      {
+        key: "scale",
+        label: messages.viewerDerivationParamWatermarkScale(),
+        value: scaleText,
+        rawValue: scaleText,
+      },
+      {
+        key: "opacity",
+        label: messages.viewerDerivationParamWatermarkOpacity(),
+        value: opacityText,
+        rawValue: opacityText,
       },
       {
         key: "output_duration",

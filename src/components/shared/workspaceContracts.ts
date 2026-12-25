@@ -32,6 +32,7 @@ import type { VideoSpeedCommitInput, VideoSpeedTarget } from "./videoSpeed";
 import type { VideoMuxCommitInput, VideoMuxTarget } from "./videoMux";
 import type { VideoOverlayTextCommitInput, VideoOverlayTextTarget } from "./videoOverlayText";
 import type { VideoTrimCommitInput, VideoTrimTarget } from "./videoTrim";
+import type { VideoWatermarkCommitInput, VideoWatermarkTarget } from "./videoWatermark";
 import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
 
 export type CanvasReadState = "loading" | "ready" | "error";
@@ -458,5 +459,9 @@ export interface CanvasOverlaySlotProps {
   openVideoOverlayTextFromViewer: (target: VideoOverlayTextTarget) => void;
   closeVideoOverlayText: () => void;
   commitVideoOverlayText: (commit: VideoOverlayTextCommitInput) => Promise<void>;
+  videoWatermarkTarget: VideoWatermarkTarget | null;
+  openVideoWatermarkFromViewer: (target: VideoWatermarkTarget) => void;
+  closeVideoWatermark: () => void;
+  commitVideoWatermark: (commit: VideoWatermarkCommitInput) => Promise<void>;
   showNotice: (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
 }

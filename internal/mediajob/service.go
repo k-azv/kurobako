@@ -235,9 +235,17 @@ func (service *Service) ProbeVideoAudio(ctx context.Context, path string) (Video
 	if err != nil {
 		return VideoAudioProbe{}, err
 	}
+	displayW, displayH, _ := squarePixelDimensions(
+		streams.displayWidth,
+		streams.displayHeight,
+		streams.sarNum,
+		streams.sarDen,
+	)
 	return VideoAudioProbe{
-		HasVideo: streams.videoIndex >= 0,
-		HasAudio: streams.audioIndex >= 0,
+		HasVideo:      streams.videoIndex >= 0,
+		HasAudio:      streams.audioIndex >= 0,
+		DisplayWidth:  displayW,
+		DisplayHeight: displayH,
 	}, nil
 }
 
@@ -1018,5 +1026,6 @@ func defaultOperations() []OperationSpec {
 		videoSpeedOperationSpec(),
 		videoMuxAudioOperationSpec(),
 		videoOverlayTextOperationSpec(),
+		videoOverlayWatermarkOperationSpec(),
 	}
 }

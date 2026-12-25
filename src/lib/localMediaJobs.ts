@@ -21,6 +21,9 @@ const LOCAL_MEDIA_OPERATIONS: Readonly<Record<string, LocalMediaOperationMeta>> 
   video_overlay_text: {
     label: () => activeMessages().tasksLocalOpVideoOverlayText(),
   },
+  video_overlay_watermark: {
+    label: () => activeMessages().tasksLocalOpVideoOverlayWatermark(),
+  },
 };
 
 export function localMediaOperationLabel(operation: string): string {

@@ -23,6 +23,7 @@ import {
   Rotate3d,
   Scissors,
   SlidersHorizontal,
+  Stamp,
   Type,
   XIcon,
 } from "@/components/ui/icons";
@@ -50,6 +51,10 @@ import {
   type VideoOverlayTextTarget,
 } from "@/components/shared/videoOverlayText";
 import { canTrimVideoSource, type VideoTrimTarget } from "@/components/shared/videoTrim";
+import {
+  canWatermarkVideoSource,
+  type VideoWatermarkTarget,
+} from "@/components/shared/videoWatermark";
 import { ViewerBranchFeedback, ViewerStatusBanner } from "@/components/shared/ViewerStatusBanner";
 import {
   canEditDerivedImageSource,
@@ -106,6 +111,7 @@ interface MediaViewerProps {
   onFadeAudio?: (target: AudioFadeTarget) => void;
   onMuxAudio?: (target: VideoMuxTarget) => void;
   onOverlayText?: (target: VideoOverlayTextTarget) => void;
+  onWatermarkVideo?: (target: VideoWatermarkTarget) => void;
   pendingVideoFrameReload?: PendingVideoFrameReload | null;
   onExtractVideoFrame?: (
     request: ViewerVideoFrameExtractRequest,
@@ -140,6 +146,7 @@ function MediaViewerContent({
   onFadeAudio,
   onMuxAudio,
   onOverlayText,
+  onWatermarkVideo,
   pendingVideoFrameReload = null,
   onExtractVideoFrame,
   onRetryVideoFrameReload,
@@ -248,6 +255,8 @@ function MediaViewerContent({
   const canMuxAudio = isSingleView && Boolean(onMuxAudio) && canMuxVideoSource(singleSourceInput);
   const canOverlayText =
     isSingleView && Boolean(onOverlayText) && canOverlayTextVideoSource(singleSourceInput);
+  const canWatermarkVideo =
+    isSingleView && Boolean(onWatermarkVideo) && canWatermarkVideoSource(singleSourceInput);
   useEffect(() => {
     if ((!canExtractFrame || extractState.disabled) && extractMenuOpen) {
       setExtractMenuOpen(false);
@@ -393,6 +402,21 @@ function MediaViewerContent({
       return;
     }
     onOverlayText({
+      sourceNodeID: value.nodeID,
+      sourceAssetID: versionState.effectiveValue.assetID,
+      media,
+    });
+  };
+  const watermarkCurrentVideo = () => {
+    if (
+      !canWatermarkVideo ||
+      !value.nodeID ||
+      !versionState.effectiveValue.assetID ||
+      !onWatermarkVideo
+    ) {
+      return;
+    }
+    onWatermarkVideo({
       sourceNodeID: value.nodeID,
       sourceAssetID: versionState.effectiveValue.assetID,
       media,
@@ -665,6 +689,16 @@ function MediaViewerContent({
                   <Type size={14} aria-hidden="true" />
                 </StageOrbButton>
               ) : null}
+              {canWatermarkVideo ? (
+                <StageOrbButton
+                  onContextMenu={stopControlContextMenu}
+                  label={messages.canvasMenuWatermarkVideo()}
+                  testID="viewer-watermark-video-button"
+                  onClick={watermarkCurrentVideo}
+                >
+                  <Stamp size={14} aria-hidden="true" />
+                </StageOrbButton>
+              ) : null}
               <TooltipHint
                 label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
                 delay={300}
@@ -824,6 +858,7 @@ function MediaViewerContent({
             onFadeAudio={canFadeAudio ? fadeCurrentAudio : undefined}
             onMuxAudio={canMuxAudio ? muxCurrentVideo : undefined}
             onOverlayText={canOverlayText ? overlayTextCurrentVideo : undefined}
+            onWatermarkVideo={canWatermarkVideo ? watermarkCurrentVideo : undefined}
             extractFrame={
               canExtractFrame
                 ? {

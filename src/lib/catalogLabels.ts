@@ -113,6 +113,9 @@ export function derivationInputRoleLabel(role: string, kind: string): string {
   if (role === "audio") {
     return messages.viewerDerivationRoleMuxAudio();
   }
+  if (role === "watermark") {
+    return messages.viewerDerivationRoleWatermark();
+  }
   return roleLabel(role);
 }
 

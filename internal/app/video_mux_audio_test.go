@@ -80,11 +80,11 @@ func TestProbeVideoAudioAssembly(t *testing.T) {
 	audio := must(s.Assets.ImportAudioFile(ctx, proj.ID, writeAppAudioWAV(t, "0.6")))(t)
 	pending := must(s.Assets.BeginPendingUpload(ctx, proj.ID, "video", "pending.mp4"))(t)
 
-	if got := must(s.ProbeVideoAudio(ctx, proj.ID, withAudio.ID))(t); !got.HasAudio {
-		t.Fatalf("ProbeVideoAudio(withAudio) = %+v, want HasAudio=true", got)
+	if got := must(s.ProbeVideoAudio(ctx, proj.ID, withAudio.ID))(t); !got.HasAudio || got.DisplayWidth <= 0 || got.DisplayHeight <= 0 {
+		t.Fatalf("ProbeVideoAudio(withAudio) = %+v, want HasAudio=true and positive display size", got)
 	}
-	if got := must(s.ProbeVideoAudio(ctx, proj.ID, silent.ID))(t); got.HasAudio {
-		t.Fatalf("ProbeVideoAudio(silent) = %+v, want HasAudio=false", got)
+	if got := must(s.ProbeVideoAudio(ctx, proj.ID, silent.ID))(t); got.HasAudio || got.DisplayWidth <= 0 || got.DisplayHeight <= 0 {
+		t.Fatalf("ProbeVideoAudio(silent) = %+v, want HasAudio=false and positive display size", got)
 	}
 
 	if _, err := s.ProbeVideoAudio(ctx, "missing-proj", withAudio.ID); !errors.Is(err, project.ErrProjectNotFound) {

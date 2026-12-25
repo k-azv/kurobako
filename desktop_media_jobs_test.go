@@ -645,3 +645,71 @@ exec %s "$@"
 		t.Fatalf("overlay job after quit = %#v", jobs)
 	}
 }
+
+func TestVideoOverlayWatermarkBindingsAndQuitProtection(t *testing.T) {
+	t.Parallel()
+	if runDesktopChild(t, "TestVideoOverlayWatermarkBindingsAndQuitProtection") {
+		return
+	}
+	ctx := context.Background()
+	gate := t.TempDir()
+	startedFile := filepath.Join(gate, "started")
+	releaseFile := filepath.Join(gate, "release")
+	s := openDesktopServices(t, withFastDesktopEngine, func(opts *app.Options) {
+		opts.MediaJobs.FFmpegPath = writeDesktopFakeFFmpeg(t, startedFile, releaseFile, 0)
+		opts.MediaJobs.TermGrace = 100 * time.Millisecond
+	})
+	shell := &desktop{}
+	shell.configure(s, nil)
+	t.Cleanup(func() { _ = shell.shutdown(context.Background()) })
+
+	assetAPI := assetsAPI{service: s.Assets}
+	mediaAPI := mediaJobsAPI{services: s}
+	proj := must(s.Projects.CreateProject(ctx, "水印绑定与退出"))(t)
+	nodeID, vid := importDesktopVideoNode(t, s, proj.ID)
+	wm := must(assetAPI.ImportImageFile(ctx, proj.ID, testkit.WritePNG(t, "", "logo.png", 16, 16)))(t)
+
+	_, err := mediaAPI.SubmitVideoOverlayWatermark(ctx, app.SubmitVideoOverlayWatermarkRequest{
+		ProjectID: proj.ID, SourceNodeID: nodeID, SourceAssetID: vid.ID,
+		WatermarkAssetID: wm.ID, ScalePct: 3, OpacityPct: 80,
+		PositionXPermille: 960, PositionYPermille: 960,
+	})
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != mediajob.CodeVideoWatermarkInvalidParams ||
+		!strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("invalid SubmitVideoOverlayWatermark err = %v, want %s", err, mediajob.CodeVideoWatermarkInvalidParams)
+	}
+
+	wmJob := must(mediaAPI.SubmitVideoOverlayWatermark(ctx, app.SubmitVideoOverlayWatermarkRequest{
+		ProjectID: proj.ID, SourceNodeID: nodeID, SourceAssetID: vid.ID,
+		WatermarkAssetID: wm.ID, ScalePct: 20, OpacityPct: 80,
+		PositionXPermille: 960, PositionYPermille: 960,
+	}))(t)
+	if wmJob.Operation != mediajob.OperationVideoOverlayWatermark || wmJob.SourceNodeKind != "video" {
+		t.Fatalf("watermark job = %#v", wmJob)
+	}
+	testkit.Eventually(t, 5*time.Second, "watermark fake ffmpeg started", func() bool {
+		_, err := os.Stat(startedFile)
+		return err == nil
+	})
+
+	confirmedCount := -1
+	shell.confirmQuit = func(active int) (bool, error) {
+		confirmedCount = active
+		return false, nil
+	}
+	if quitting, err := shell.attemptQuit(ctx, false); quitting || err != nil || confirmedCount != 1 {
+		t.Fatalf("canceled quit = (%v, %v), count=%d", quitting, err, confirmedCount)
+	}
+	shell.confirmQuit = func(active int) (bool, error) {
+		confirmedCount = active
+		return true, nil
+	}
+	if quitting, err := shell.attemptQuit(ctx, false); !quitting || err != nil || confirmedCount != 1 {
+		t.Fatalf("confirmed quit = (%v, %v), count=%d", quitting, err, confirmedCount)
+	}
+	jobs := mediaAPI.ListProjectJobs(ctx, proj.ID)
+	if len(jobs) != 1 || jobs[0].ID != wmJob.ID ||
+		jobs[0].Status != mediajob.StatusFailed || jobs[0].ErrorCode != mediajob.CodeLocalTranscodeInterrupted {
+		t.Fatalf("watermark job after quit = %#v", jobs)
+	}
+}

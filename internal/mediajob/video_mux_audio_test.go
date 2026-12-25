@@ -61,6 +61,28 @@ func TestProbeVideoAudio(t *testing.T) {
 		if !got.HasVideo || got.HasAudio {
 			t.Fatalf("got = %+v, want HasVideo=true HasAudio=false", got)
 		}
+		if got.DisplayWidth != 128 || got.DisplayHeight != 96 {
+			t.Fatalf("got display = %dx%d, want 128x96", got.DisplayWidth, got.DisplayHeight)
+		}
+	})
+
+	t.Run("nonsquare_sar_reports_square_display_dimensions", func(t *testing.T) {
+		t.Parallel()
+		f := newTestFixture(t, nil)
+		sarVideo := filepath.Join(t.TempDir(), "sar-64-45.mp4")
+		runFFmpegTest(t,
+			"-f", "lavfi", "-i", "color=c=blue:s=360x288:r=10:d=1",
+			"-vf", "setsar=64/45",
+			"-c:v", "libx264", "-pix_fmt", "yuv420p",
+			sarVideo,
+		)
+		got, err := f.service.ProbeVideoAudio(f.ctx, sarVideo)
+		if err != nil {
+			t.Fatalf("ProbeVideoAudio(sarVideo): %v", err)
+		}
+		if !got.HasVideo || got.HasAudio || got.DisplayWidth != 512 || got.DisplayHeight != 288 {
+			t.Fatalf("got = %+v, want HasVideo=true HasAudio=false Display=512x288", got)
+		}
 	})
 
 	t.Run("missing_ffprobe_returns_ffmpeg_not_found", func(t *testing.T) {

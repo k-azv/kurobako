@@ -1161,6 +1161,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               openAudioFade={derivedMedia.audioFade.openFromNode}
               openVideoMux={derivedMedia.videoMux.openFromNode}
               openVideoOverlayText={derivedMedia.videoOverlayText.openFromNode}
+              openVideoWatermark={derivedMedia.videoWatermark.openFromNode}
               extractVideoFrame={derivedMedia.videoFrameExtract.extractFromCanvasNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}

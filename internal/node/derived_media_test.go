@@ -256,6 +256,88 @@ func TestPrepareDerivedMediaNodeVideoMuxAudioNamingAndDualInputs(t *testing.T) {
 	}
 }
 
+// serial: 依赖全局界面语言存储
+func TestPrepareDerivedMediaNodeVideoOverlayWatermarkNamingAndDualInputs(t *testing.T) {
+	previousLocale := testLocale.Load()
+	testLocale.Store("zh-Hans")
+	t.Cleanup(func() { testLocale.Store(previousLocale) })
+
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-watermark")
+	videoAsset := importTestVideoMP4(t, f.assets, "proj-watermark", "shot.mp4")
+	wmAsset := importTestImage(t, f.assets, "proj-watermark", "logo.png", 16, 16)
+
+	srcNode := node.NewNode("proj-watermark", "video")
+	srcNode.Name = "镜头 01"
+	srcNode.CurrentAssetID = videoAsset.ID
+	srcNode.TypeLocked = true
+	srcStmts, err := f.nodes.CreateNodeStatements(srcNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, srcStmts); err != nil {
+		t.Fatal(err)
+	}
+
+	paramsJSON := `{"scale_pct":20,"opacity_pct":80,"position_x_permille":960,"position_y_permille":960,"source_duration_ms":2000,"output_duration_ms":2000,"source_width":64,"source_height":48,"output_width":64,"output_height":48,"watermark_width":16,"watermark_height":16,"rendered_width":13,"rendered_height":13,"offset_x":49,"offset_y":34,"has_audio":true}`
+	makeReq := func(sourceNodeID, sourceNodeName string) node.DerivedMediaNodeRequest {
+		return node.DerivedMediaNodeRequest{
+			ProjectID:      "proj-watermark",
+			SourceNodeID:   sourceNodeID,
+			SourceNodeName: sourceNodeName,
+			OutputKind:     "video",
+			Operation:      node.DerivationOpVideoOverlayWatermark,
+			ParamsJSON:     paramsJSON,
+			Inputs: []asset.AssetDerivationInput{
+				{SlotIndex: 0, Role: "source", Kind: "video", Name: videoAsset.Name, InputAssetID: videoAsset.ID, InputBlobID: videoAsset.BlobID},
+				{SlotIndex: 1, Role: "watermark", Kind: "image", Name: wmAsset.Name, InputAssetID: wmAsset.ID, InputBlobID: wmAsset.BlobID},
+			},
+			ArchiveSuffix: "-watermark",
+			Prepared:      prepareTestVideoMedia(t, f, "proj-watermark"),
+		}
+	}
+
+	first := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name))
+	if first.Node.Name != "镜头 01 · 水印" || !first.Node.NameIsAuto || !first.SourceConnected ||
+		first.Node.Media == nil || first.Node.Media.Name != "镜头 01-watermark.mp4" ||
+		!first.Node.Media.HasDerivation || first.Node.Media.HasMetadata {
+		t.Fatalf("first watermark node = %#v media=%#v", first.Node, first.Node.Media)
+	}
+	stored, err := f.nodes.GetNode(f.ctx, first.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.NodeReferences) != 1 || stored.NodeReferences[0].SourceNodeID != srcNode.ID {
+		t.Fatalf("stored references = %#v, want single edge from %s", stored.NodeReferences, srcNode.ID)
+	}
+	deriv, err := f.assets.GetAssetDerivation(f.ctx, first.Node.CurrentAssetID)
+	if err != nil || deriv == nil || deriv.Operation != node.DerivationOpVideoOverlayWatermark || len(deriv.Inputs) != 2 ||
+		deriv.Inputs[0].Role != "source" || deriv.Inputs[0].Kind != "video" ||
+		deriv.Inputs[1].Role != "watermark" || deriv.Inputs[1].Kind != "image" {
+		t.Fatalf("derivation = %#v err=%v", deriv, err)
+	}
+
+	second := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name))
+	if second.Node.Name != "镜头 01 · 水印 2" {
+		t.Fatalf("second watermark node name = %q, want %q", second.Node.Name, "镜头 01 · 水印 2")
+	}
+
+	testLocale.Store("en")
+	enNode := commitPreparedDerivedMedia(t, f, makeReq(srcNode.ID, srcNode.Name))
+	if enNode.Node.Name != "镜头 01 · Watermark" {
+		t.Fatalf("en watermark node name = %q, want %q", enNode.Node.Name, "镜头 01 · Watermark")
+	}
+	reloaded, err := f.nodes.GetNode(f.ctx, first.Node.ID)
+	if err != nil || reloaded.Name != "镜头 01 · 水印" {
+		t.Fatalf("frozen zh-Hans name mutated: %#v err=%v", reloaded, err)
+	}
+
+	deleted := commitPreparedDerivedMedia(t, f, makeReq("deleted-wm-src", "Shot A"))
+	if deleted.SourceConnected || deleted.Node.Name != "Shot A · Watermark" || len(deleted.Node.NodeReferences) != 0 {
+		t.Fatalf("deleted source watermark = %#v", deleted)
+	}
+}
+
 func TestPrepareDerivedMediaNodeGenericMultiInputDeletedSourceAndGuards(t *testing.T) {
 	t.Parallel()
 	f := newConfigPlanFixture(t)

@@ -15,7 +15,7 @@ import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/ico
 import { useLocale } from "@/lib/i18n";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { isTextEntryTarget } from "@/lib/uiTargets";
-import { useCorsStageImage } from "./useCorsStageImage";
+import { useCorsStageImage } from "@/components/shared/useCorsStageImage";
 import {
   computeViewportGeometry,
   createActualSizeViewportState,

@@ -26,6 +26,7 @@ import {
   resolveVideoExtractFrameParameterRows,
   resolveVideoMuxAudioParameterRows,
   resolveVideoOverlayTextParameterRows,
+  resolveVideoOverlayWatermarkParameterRows,
   resolveVideoSpeedParameterRows,
   resolveVideoTrimParameterRows,
   type ViewerMessages,
@@ -169,6 +170,8 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
       return messages.viewerDerivationOpVideoMuxAudio();
     case "video_overlay_text":
       return messages.viewerDerivationOpVideoOverlayText();
+    case "video_overlay_watermark":
+      return messages.viewerDerivationOpVideoOverlayWatermark();
     default:
       return operation;
   }
@@ -196,6 +199,8 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
       return messages.viewerDerivationSectionVideoMuxAudioParams();
     case "video_overlay_text":
       return messages.viewerDerivationSectionVideoOverlayTextParams();
+    case "video_overlay_watermark":
+      return messages.viewerDerivationSectionVideoOverlayWatermarkParams();
     default:
       return messages.viewerDerivationSectionGenericParams();
   }
@@ -567,6 +572,8 @@ export function resolveDerivationParameterRows(
       return resolveVideoMuxAudioParameterRows(derivation.params_json, messages);
     case "video_overlay_text":
       return resolveVideoOverlayTextParameterRows(derivation.params_json, messages);
+    case "video_overlay_watermark":
+      return resolveVideoOverlayWatermarkParameterRows(derivation.params_json, messages);
     default:
       return { ok: true, rows: [] };
   }
@@ -666,7 +673,10 @@ export function DerivationSourceContent({
                     : messages.viewerDerivationAudioAssetFallback();
                 break;
               default:
-                fallbackName = messages.viewerDerivationSourceFallback();
+                fallbackName =
+                  input.role === "watermark"
+                    ? messages.viewerDerivationWatermarkFallback()
+                    : messages.viewerDerivationSourceFallback();
                 break;
             }
             return {

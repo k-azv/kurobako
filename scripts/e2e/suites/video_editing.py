@@ -28,6 +28,7 @@ from e2e.video_overlay_text_flow import (
     run_narrow_locale_overlay_text_flow,
     run_video_overlay_text_flow,
 )
+from e2e.video_watermark_flow import run_narrow_locale_watermark_flow, run_video_watermark_flow
 from e2e.video_trim_flow import (
     PALETTE,
     _assert_no_overlap_with,
@@ -800,6 +801,10 @@ def _run_video_editing_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path,
             mv_video_id, stress_video_id, video_id,
         )
+        run_video_watermark_flow(
+            automation, ctx, rd, project_id, db_path, media_root, temp_path,
+            mv_video_id, stress_video_id, video_id,
+        )
         dom.flush_pending(automation)
         automation.menu("文件", "退出 Kurobako")
 
@@ -824,6 +829,9 @@ def _run_narrow_locale_flows(
     run_narrow_locale_overlay_text_flow(
         automation, env, ctx, temp_path, locale_tag=locale_tag,
     )
+    run_narrow_locale_watermark_flow(
+        automation, env, ctx, temp_path, locale_tag=locale_tag,
+    )
     run_narrow_locale_audio_fade_flow(
         automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=False,
     )
@@ -833,7 +841,7 @@ def _run_narrow_locale_flows(
 
 
 def run(ctx: SuiteContext) -> None:
-    """运行域 11 桌面无头验收（视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环、视频合入新音轨、取消零残留、重做栈保护、退出拦截及三语言窄视口布局）"""
+    """运行域 11 桌面无头验收（视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环、视频合入新音轨、标题与字幕、图片水印、取消零残留、重做栈保护、退出拦截及三语言窄视口布局）"""
     with FakeProviderServer() as fake:
         with ctx.make_temp_dir(prefix="kb-video-edit-") as temp:
             temp_path = Path(temp)

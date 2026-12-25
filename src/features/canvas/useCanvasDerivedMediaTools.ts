@@ -4,6 +4,7 @@ import type { VideoSpeedTarget } from "@/components/shared/videoSpeed";
 import type { VideoMuxTarget } from "@/components/shared/videoMux";
 import type { VideoOverlayTextTarget } from "@/components/shared/videoOverlayText";
 import type { VideoTrimTarget } from "@/components/shared/videoTrim";
+import type { VideoWatermarkTarget } from "@/components/shared/videoWatermark";
 import type {
   CanvasOverlaySlotProps,
   DerivedImageEditTarget,
@@ -27,6 +28,10 @@ import {
   type CanvasVideoOverlayTextController,
 } from "./useCanvasVideoOverlayText";
 import { useCanvasVideoTrim, type CanvasVideoTrimController } from "./useCanvasVideoTrim";
+import {
+  useCanvasVideoWatermark,
+  type CanvasVideoWatermarkController,
+} from "./useCanvasVideoWatermark";
 
 export interface UseCanvasDerivedMediaToolsOptions {
   readonly projectID: string;
@@ -85,6 +90,10 @@ type DerivedMediaOverlaySlotProps = Pick<
   | "openVideoOverlayTextFromViewer"
   | "closeVideoOverlayText"
   | "commitVideoOverlayText"
+  | "videoWatermarkTarget"
+  | "openVideoWatermarkFromViewer"
+  | "closeVideoWatermark"
+  | "commitVideoWatermark"
 >;
 
 export interface CanvasDerivedMediaToolsController {
@@ -95,6 +104,7 @@ export interface CanvasDerivedMediaToolsController {
   readonly audioFade: CanvasAudioFadeController;
   readonly videoMux: CanvasVideoMuxController;
   readonly videoOverlayText: CanvasVideoOverlayTextController;
+  readonly videoWatermark: CanvasVideoWatermarkController;
   readonly hasActiveEditor: boolean;
   readonly overlayProps: DerivedMediaOverlaySlotProps;
   readonly clearMatching: (shouldClose: (nodeID: string) => boolean) => void;
@@ -110,6 +120,9 @@ export function useCanvasDerivedMediaTools(
   const [videoMuxTarget, setVideoMuxTarget] = useState<VideoMuxTarget | null>(null);
   const [videoOverlayTextTarget, setVideoOverlayTextTarget] =
     useState<VideoOverlayTextTarget | null>(null);
+  const [videoWatermarkTarget, setVideoWatermarkTarget] = useState<VideoWatermarkTarget | null>(
+    null,
+  );
 
   const imageEdit = useCanvasDerivedImageEditor({
     projectID: options.projectID,
@@ -205,6 +218,18 @@ export function useCanvasDerivedMediaTools(
     handoffFocusToNodeCard: options.handoffFocusToNodeCard,
   });
 
+  const videoWatermark = useCanvasVideoWatermark({
+    projectID: options.projectID,
+    target: videoWatermarkTarget,
+    setTarget: setVideoWatermarkTarget,
+    flow: options.flow,
+    setConfigurationNode: options.setConfigurationNode,
+    closeEditing: options.closeEditing,
+    closeViewer: options.closeViewer,
+    showNotice: options.notices.showNotice,
+    handoffFocusToNodeCard: options.handoffFocusToNodeCard,
+  });
+
   const clearMatching = (shouldClose: (nodeID: string) => boolean) => {
     imageEdit.clearMatching(shouldClose);
     videoTrim.clearMatching(shouldClose);
@@ -212,6 +237,7 @@ export function useCanvasDerivedMediaTools(
     audioFade.clearMatching(shouldClose);
     videoMux.clearMatching(shouldClose);
     videoOverlayText.clearMatching(shouldClose);
+    videoWatermark.clearMatching(shouldClose);
   };
 
   const hasActiveEditor = Boolean(
@@ -220,7 +246,8 @@ export function useCanvasDerivedMediaTools(
     videoSpeedTarget ||
     audioFadeTarget ||
     videoMuxTarget ||
-    videoOverlayTextTarget,
+    videoOverlayTextTarget ||
+    videoWatermarkTarget,
   );
   const overlayProps: DerivedMediaOverlaySlotProps = {
     pendingViewerVideoFrameReload: videoFrameExtract.pendingViewerReload,
@@ -250,6 +277,10 @@ export function useCanvasDerivedMediaTools(
     openVideoOverlayTextFromViewer: videoOverlayText.openFromViewer,
     closeVideoOverlayText: videoOverlayText.close,
     commitVideoOverlayText: videoOverlayText.commit,
+    videoWatermarkTarget,
+    openVideoWatermarkFromViewer: videoWatermark.openFromViewer,
+    closeVideoWatermark: videoWatermark.close,
+    commitVideoWatermark: videoWatermark.commit,
   };
 
   return {
@@ -260,6 +291,7 @@ export function useCanvasDerivedMediaTools(
     audioFade,
     videoMux,
     videoOverlayText,
+    videoWatermark,
     hasActiveEditor,
     overlayProps,
     clearMatching,

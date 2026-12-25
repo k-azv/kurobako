@@ -62,7 +62,7 @@ import {
   type ProjectionPoint,
 } from "./imageAngleEngine";
 import { tryCapturePointer, tryReleasePointer } from "./imageEditorViewport";
-import { useCorsStageImage } from "./useCorsStageImage";
+import { useCorsStageImage } from "@/components/shared/useCorsStageImage";
 
 export interface ImageAngleModalProps {
   open: boolean;

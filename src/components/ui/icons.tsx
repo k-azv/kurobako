@@ -71,6 +71,7 @@ import {
   Sliders as KubaiSliders,
   Square as KubaiSquare,
   SquareArrowUpRight as KubaiSquareArrowUpRight,
+  Stamp as KubaiStamp,
   Sync as KubaiSync,
   Trash as KubaiTrash,
   TriangleAlert as KubaiTriangleAlert,
@@ -202,6 +203,7 @@ export const SquareArrowUpRight: IconComponent = /* @__PURE__ */ withAutoTrigger
   KubaiSquareArrowUpRight,
   "SquareArrowUpRight",
 );
+export const Stamp: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiStamp);
 export const Trash2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTrash, "Trash2");
 export const TriangleAlert: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTriangleAlert);
 export const Type: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiType);

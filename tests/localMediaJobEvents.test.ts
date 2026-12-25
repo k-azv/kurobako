@@ -5,6 +5,8 @@ import {
   type LocalMediaJobEventHub,
   type LocalMediaJobEventSource,
 } from "@/api/events";
+import { encodeAppError, formatErrorCode } from "@/lib/errorMessages";
+import { derivationInputRoleLabel } from "@/lib/catalogLabels";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { formatLocalMediaCompletedNotice, localMediaOperationLabel } from "@/lib/localMediaJobs";
 import type { JobSummary } from "@/mygo";
@@ -129,6 +131,35 @@ describe("localMediaJobEvent event bridge", () => {
       expect(formatLocalMediaCompletedNotice("video_overlay_text", "Shot 1")).toContain(
         "标题与字幕",
       );
+    } finally {
+      resetLocaleForTest();
+    }
+  });
+
+  test("resolves localized video_overlay_watermark operation, error code, and watermark role", () => {
+    try {
+      setLocaleForTest("en");
+      expect(localMediaOperationLabel("video_overlay_watermark")).toBe("Image Watermark");
+      expect(formatLocalMediaCompletedNotice("video_overlay_watermark", "Shot 1")).toContain(
+        "Image Watermark",
+      );
+      expect(formatErrorCode("video_watermark_invalid_params")).toBe(
+        "Invalid watermark settings. Check the selected image, position, size, and opacity",
+      );
+      expect(encodeAppError("video_watermark_invalid_params")).toContain(
+        "video_watermark_invalid_params",
+      );
+      expect(derivationInputRoleLabel("watermark", "image")).toBe("Watermark image");
+
+      setLocaleForTest("zh-Hans");
+      expect(localMediaOperationLabel("video_overlay_watermark")).toBe("图片水印");
+      expect(formatLocalMediaCompletedNotice("video_overlay_watermark", "Shot 1")).toContain(
+        "图片水印",
+      );
+      expect(formatErrorCode("video_watermark_invalid_params")).toBe(
+        "水印参数无效，请检查所选图片、位置、大小与不透明度",
+      );
+      expect(derivationInputRoleLabel("watermark", "image")).toBe("水印图片");
     } finally {
       resetLocaleForTest();
     }

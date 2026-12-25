@@ -31317,3 +31317,911 @@ func VideoOverlayTextTooManyItems(max int) string {
 func (msgs Messages) VideoOverlayTextTooManyItems(max int) string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextTooManyItems", map[string]any{"max": max})
 }
+
+// NodeVideoOverlayWatermarkName says "{sourceName} · Watermark"
+// in the language the app shows.
+//
+// Default automatic node name for a video node created by overlaying an
+// image watermark onto a source video node.
+func NodeVideoOverlayWatermarkName(sourceName string) string {
+	return In(i18n.Locale()).NodeVideoOverlayWatermarkName(sourceName)
+}
+
+// NodeVideoOverlayWatermarkName says "{sourceName} · Watermark"
+// in the language of msgs.
+//
+// Default automatic node name for a video node created by overlaying an
+// image watermark onto a source video node.
+func (msgs Messages) NodeVideoOverlayWatermarkName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeVideoOverlayWatermarkName", map[string]any{"sourceName": sourceName})
+}
+
+// TasksLocalOpVideoOverlayWatermark says "Image Watermark"
+// in the language the app shows.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for image watermark overlays.
+func TasksLocalOpVideoOverlayWatermark() string {
+	return In(i18n.Locale()).TasksLocalOpVideoOverlayWatermark()
+}
+
+// TasksLocalOpVideoOverlayWatermark says "Image Watermark"
+// in the language of msgs.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for image watermark overlays.
+func (msgs Messages) TasksLocalOpVideoOverlayWatermark() string {
+	return Catalog.Format(msgs.locale, "tasksLocalOpVideoOverlayWatermark", nil)
+}
+
+// ErrVideoWatermarkInvalidParams says "Invalid watermark settings. Check the selected image, position, size, and opacity"
+// in the language the app shows.
+//
+// Error when video overlay watermark parameters or inputs are invalid.
+func ErrVideoWatermarkInvalidParams() string {
+	return In(i18n.Locale()).ErrVideoWatermarkInvalidParams()
+}
+
+// ErrVideoWatermarkInvalidParams says "Invalid watermark settings. Check the selected image, position, size, and opacity"
+// in the language of msgs.
+//
+// Error when video overlay watermark parameters or inputs are invalid.
+func (msgs Messages) ErrVideoWatermarkInvalidParams() string {
+	return Catalog.Format(msgs.locale, "errVideoWatermarkInvalidParams", nil)
+}
+
+// CanvasMenuWatermarkVideo says "Image Watermark"
+// in the language the app shows.
+//
+// Context menu and viewer action label for overlaying an image watermark
+// onto a video.
+func CanvasMenuWatermarkVideo() string { return In(i18n.Locale()).CanvasMenuWatermarkVideo() }
+
+// CanvasMenuWatermarkVideo says "Image Watermark"
+// in the language of msgs.
+//
+// Context menu and viewer action label for overlaying an image watermark
+// onto a video.
+func (msgs Messages) CanvasMenuWatermarkVideo() string {
+	return Catalog.Format(msgs.locale, "canvasMenuWatermarkVideo", nil)
+}
+
+// CanvasVideoWatermarkQueued says "Queued image watermark for \"{name}\""
+// in the language the app shows.
+//
+// Notice shown after an image watermark job is queued in the background.
+func CanvasVideoWatermarkQueued(name string) string {
+	return In(i18n.Locale()).CanvasVideoWatermarkQueued(name)
+}
+
+// CanvasVideoWatermarkQueued says "Queued image watermark for \"{name}\""
+// in the language of msgs.
+//
+// Notice shown after an image watermark job is queued in the background.
+func (msgs Messages) CanvasVideoWatermarkQueued(name string) string {
+	return Catalog.Format(msgs.locale, "canvasVideoWatermarkQueued", map[string]any{"name": name})
+}
+
+// VideoWatermarkSubmitFailed says "Failed to queue image watermark"
+// in the language the app shows.
+//
+// Fallback error message when submitting a video image watermark job fails.
+func VideoWatermarkSubmitFailed() string { return In(i18n.Locale()).VideoWatermarkSubmitFailed() }
+
+// VideoWatermarkSubmitFailed says "Failed to queue image watermark"
+// in the language of msgs.
+//
+// Fallback error message when submitting a video image watermark job fails.
+func (msgs Messages) VideoWatermarkSubmitFailed() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkSubmitFailed", nil)
+}
+
+// VideoWatermarkTitle says "Image Watermark"
+// in the language the app shows.
+//
+// Title of the image watermark workbench modal.
+func VideoWatermarkTitle() string { return In(i18n.Locale()).VideoWatermarkTitle() }
+
+// VideoWatermarkTitle says "Image Watermark"
+// in the language of msgs.
+//
+// Title of the image watermark workbench modal.
+func (msgs Messages) VideoWatermarkTitle() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkTitle", nil)
+}
+
+// VideoWatermarkConfirm says "Start Processing"
+// in the language the app shows.
+//
+// Primary confirm button label to queue an image watermark job.
+func VideoWatermarkConfirm() string { return In(i18n.Locale()).VideoWatermarkConfirm() }
+
+// VideoWatermarkConfirm says "Start Processing"
+// in the language of msgs.
+//
+// Primary confirm button label to queue an image watermark job.
+func (msgs Messages) VideoWatermarkConfirm() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkConfirm", nil)
+}
+
+// VideoWatermarkVideoAriaLabel says "Image watermark preview"
+// in the language the app shows.
+//
+// Accessible label for the preview video element in the image watermark
+// modal.
+func VideoWatermarkVideoAriaLabel() string { return In(i18n.Locale()).VideoWatermarkVideoAriaLabel() }
+
+// VideoWatermarkVideoAriaLabel says "Image watermark preview"
+// in the language of msgs.
+//
+// Accessible label for the preview video element in the image watermark
+// modal.
+func (msgs Messages) VideoWatermarkVideoAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkVideoAriaLabel", nil)
+}
+
+// VideoWatermarkVideoLoadFailed says "Failed to load video preview"
+// in the language the app shows.
+//
+// Error shown when the source video preview fails to load in the image
+// watermark modal.
+func VideoWatermarkVideoLoadFailed() string { return In(i18n.Locale()).VideoWatermarkVideoLoadFailed() }
+
+// VideoWatermarkVideoLoadFailed says "Failed to load video preview"
+// in the language of msgs.
+//
+// Error shown when the source video preview fails to load in the image
+// watermark modal.
+func (msgs Messages) VideoWatermarkVideoLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkVideoLoadFailed", nil)
+}
+
+// VideoWatermarkImageLoadFailed says "Failed to load watermark image preview"
+// in the language the app shows.
+//
+// Error shown when the selected watermark image cannot be decoded for
+// preview.
+func VideoWatermarkImageLoadFailed() string { return In(i18n.Locale()).VideoWatermarkImageLoadFailed() }
+
+// VideoWatermarkImageLoadFailed says "Failed to load watermark image preview"
+// in the language of msgs.
+//
+// Error shown when the selected watermark image cannot be decoded for
+// preview.
+func (msgs Messages) VideoWatermarkImageLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkImageLoadFailed", nil)
+}
+
+// VideoWatermarkPlay says "Play preview"
+// in the language the app shows.
+//
+// Button label to play the watermark preview video.
+func VideoWatermarkPlay() string { return In(i18n.Locale()).VideoWatermarkPlay() }
+
+// VideoWatermarkPlay says "Play preview"
+// in the language of msgs.
+//
+// Button label to play the watermark preview video.
+func (msgs Messages) VideoWatermarkPlay() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPlay", nil)
+}
+
+// VideoWatermarkPause says "Pause preview"
+// in the language the app shows.
+//
+// Button label to pause the watermark preview video.
+func VideoWatermarkPause() string { return In(i18n.Locale()).VideoWatermarkPause() }
+
+// VideoWatermarkPause says "Pause preview"
+// in the language of msgs.
+//
+// Button label to pause the watermark preview video.
+func (msgs Messages) VideoWatermarkPause() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPause", nil)
+}
+
+// VideoWatermarkScrubberLabel says "Preview playback progress"
+// in the language the app shows.
+//
+// Accessible label for the video playback scrubber in the watermark modal.
+func VideoWatermarkScrubberLabel() string { return In(i18n.Locale()).VideoWatermarkScrubberLabel() }
+
+// VideoWatermarkScrubberLabel says "Preview playback progress"
+// in the language of msgs.
+//
+// Accessible label for the video playback scrubber in the watermark modal.
+func (msgs Messages) VideoWatermarkScrubberLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkScrubberLabel", nil)
+}
+
+// VideoWatermarkOverlayAriaLabel says "Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)"
+// in the language the app shows.
+//
+// Accessible label for the draggable watermark overlay inside the video
+// preview.
+func VideoWatermarkOverlayAriaLabel() string {
+	return In(i18n.Locale()).VideoWatermarkOverlayAriaLabel()
+}
+
+// VideoWatermarkOverlayAriaLabel says "Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)"
+// in the language of msgs.
+//
+// Accessible label for the draggable watermark overlay inside the video
+// preview.
+func (msgs Messages) VideoWatermarkOverlayAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkOverlayAriaLabel", nil)
+}
+
+// VideoWatermarkSectionLabel says "Watermark Image"
+// in the language the app shows.
+//
+// Section label for the selected watermark image control.
+func VideoWatermarkSectionLabel() string { return In(i18n.Locale()).VideoWatermarkSectionLabel() }
+
+// VideoWatermarkSectionLabel says "Watermark Image"
+// in the language of msgs.
+//
+// Section label for the selected watermark image control.
+func (msgs Messages) VideoWatermarkSectionLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkSectionLabel", nil)
+}
+
+// VideoWatermarkUnselected says "No watermark image selected"
+// in the language the app shows.
+//
+// Placeholder text shown before the user picks a watermark image.
+func VideoWatermarkUnselected() string { return In(i18n.Locale()).VideoWatermarkUnselected() }
+
+// VideoWatermarkUnselected says "No watermark image selected"
+// in the language of msgs.
+//
+// Placeholder text shown before the user picks a watermark image.
+func (msgs Messages) VideoWatermarkUnselected() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkUnselected", nil)
+}
+
+// VideoWatermarkChooseImage says "Choose Image"
+// in the language the app shows.
+//
+// Button label to open the in-place image picker when no watermark is
+// selected.
+func VideoWatermarkChooseImage() string { return In(i18n.Locale()).VideoWatermarkChooseImage() }
+
+// VideoWatermarkChooseImage says "Choose Image"
+// in the language of msgs.
+//
+// Button label to open the in-place image picker when no watermark is
+// selected.
+func (msgs Messages) VideoWatermarkChooseImage() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkChooseImage", nil)
+}
+
+// VideoWatermarkChangeImage says "Change Image"
+// in the language the app shows.
+//
+// Button label to open the in-place image picker to replace the selected
+// watermark.
+func VideoWatermarkChangeImage() string { return In(i18n.Locale()).VideoWatermarkChangeImage() }
+
+// VideoWatermarkChangeImage says "Change Image"
+// in the language of msgs.
+//
+// Button label to open the in-place image picker to replace the selected
+// watermark.
+func (msgs Messages) VideoWatermarkChangeImage() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkChangeImage", nil)
+}
+
+// VideoWatermarkPositionLabel says "Position"
+// in the language the app shows.
+//
+// Section label for watermark position controls.
+func VideoWatermarkPositionLabel() string { return In(i18n.Locale()).VideoWatermarkPositionLabel() }
+
+// VideoWatermarkPositionLabel says "Position"
+// in the language of msgs.
+//
+// Section label for watermark position controls.
+func (msgs Messages) VideoWatermarkPositionLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPositionLabel", nil)
+}
+
+// VideoWatermarkGridAriaLabel says "3x3 quick position presets"
+// in the language the app shows.
+//
+// Accessible label for the 3x3 watermark position preset grid.
+func VideoWatermarkGridAriaLabel() string { return In(i18n.Locale()).VideoWatermarkGridAriaLabel() }
+
+// VideoWatermarkGridAriaLabel says "3x3 quick position presets"
+// in the language of msgs.
+//
+// Accessible label for the 3x3 watermark position preset grid.
+func (msgs Messages) VideoWatermarkGridAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkGridAriaLabel", nil)
+}
+
+// VideoWatermarkPresetTopLeft says "Top Left"
+// in the language the app shows.
+//
+// Watermark position preset for the top-left corner.
+func VideoWatermarkPresetTopLeft() string { return In(i18n.Locale()).VideoWatermarkPresetTopLeft() }
+
+// VideoWatermarkPresetTopLeft says "Top Left"
+// in the language of msgs.
+//
+// Watermark position preset for the top-left corner.
+func (msgs Messages) VideoWatermarkPresetTopLeft() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetTopLeft", nil)
+}
+
+// VideoWatermarkPresetTopCenter says "Top Center"
+// in the language the app shows.
+//
+// Watermark position preset for the top-center edge.
+func VideoWatermarkPresetTopCenter() string { return In(i18n.Locale()).VideoWatermarkPresetTopCenter() }
+
+// VideoWatermarkPresetTopCenter says "Top Center"
+// in the language of msgs.
+//
+// Watermark position preset for the top-center edge.
+func (msgs Messages) VideoWatermarkPresetTopCenter() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetTopCenter", nil)
+}
+
+// VideoWatermarkPresetTopRight says "Top Right"
+// in the language the app shows.
+//
+// Watermark position preset for the top-right corner.
+func VideoWatermarkPresetTopRight() string { return In(i18n.Locale()).VideoWatermarkPresetTopRight() }
+
+// VideoWatermarkPresetTopRight says "Top Right"
+// in the language of msgs.
+//
+// Watermark position preset for the top-right corner.
+func (msgs Messages) VideoWatermarkPresetTopRight() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetTopRight", nil)
+}
+
+// VideoWatermarkPresetMiddleLeft says "Middle Left"
+// in the language the app shows.
+//
+// Watermark position preset for the middle-left edge.
+func VideoWatermarkPresetMiddleLeft() string {
+	return In(i18n.Locale()).VideoWatermarkPresetMiddleLeft()
+}
+
+// VideoWatermarkPresetMiddleLeft says "Middle Left"
+// in the language of msgs.
+//
+// Watermark position preset for the middle-left edge.
+func (msgs Messages) VideoWatermarkPresetMiddleLeft() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetMiddleLeft", nil)
+}
+
+// VideoWatermarkPresetCenter says "Center"
+// in the language the app shows.
+//
+// Watermark position preset for the center of the frame.
+func VideoWatermarkPresetCenter() string { return In(i18n.Locale()).VideoWatermarkPresetCenter() }
+
+// VideoWatermarkPresetCenter says "Center"
+// in the language of msgs.
+//
+// Watermark position preset for the center of the frame.
+func (msgs Messages) VideoWatermarkPresetCenter() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetCenter", nil)
+}
+
+// VideoWatermarkPresetMiddleRight says "Middle Right"
+// in the language the app shows.
+//
+// Watermark position preset for the middle-right edge.
+func VideoWatermarkPresetMiddleRight() string {
+	return In(i18n.Locale()).VideoWatermarkPresetMiddleRight()
+}
+
+// VideoWatermarkPresetMiddleRight says "Middle Right"
+// in the language of msgs.
+//
+// Watermark position preset for the middle-right edge.
+func (msgs Messages) VideoWatermarkPresetMiddleRight() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetMiddleRight", nil)
+}
+
+// VideoWatermarkPresetBottomLeft says "Bottom Left"
+// in the language the app shows.
+//
+// Watermark position preset for the bottom-left corner.
+func VideoWatermarkPresetBottomLeft() string {
+	return In(i18n.Locale()).VideoWatermarkPresetBottomLeft()
+}
+
+// VideoWatermarkPresetBottomLeft says "Bottom Left"
+// in the language of msgs.
+//
+// Watermark position preset for the bottom-left corner.
+func (msgs Messages) VideoWatermarkPresetBottomLeft() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetBottomLeft", nil)
+}
+
+// VideoWatermarkPresetBottomCenter says "Bottom Center"
+// in the language the app shows.
+//
+// Watermark position preset for the bottom-center edge.
+func VideoWatermarkPresetBottomCenter() string {
+	return In(i18n.Locale()).VideoWatermarkPresetBottomCenter()
+}
+
+// VideoWatermarkPresetBottomCenter says "Bottom Center"
+// in the language of msgs.
+//
+// Watermark position preset for the bottom-center edge.
+func (msgs Messages) VideoWatermarkPresetBottomCenter() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetBottomCenter", nil)
+}
+
+// VideoWatermarkPresetBottomRight says "Bottom Right"
+// in the language the app shows.
+//
+// Watermark position preset for the bottom-right corner.
+func VideoWatermarkPresetBottomRight() string {
+	return In(i18n.Locale()).VideoWatermarkPresetBottomRight()
+}
+
+// VideoWatermarkPresetBottomRight says "Bottom Right"
+// in the language of msgs.
+//
+// Watermark position preset for the bottom-right corner.
+func (msgs Messages) VideoWatermarkPresetBottomRight() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPresetBottomRight", nil)
+}
+
+// VideoWatermarkPosXLabel says "X (%)"
+// in the language the app shows.
+//
+// Label for the horizontal watermark position percentage input.
+func VideoWatermarkPosXLabel() string { return In(i18n.Locale()).VideoWatermarkPosXLabel() }
+
+// VideoWatermarkPosXLabel says "X (%)"
+// in the language of msgs.
+//
+// Label for the horizontal watermark position percentage input.
+func (msgs Messages) VideoWatermarkPosXLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPosXLabel", nil)
+}
+
+// VideoWatermarkPosYLabel says "Y (%)"
+// in the language the app shows.
+//
+// Label for the vertical watermark position percentage input.
+func VideoWatermarkPosYLabel() string { return In(i18n.Locale()).VideoWatermarkPosYLabel() }
+
+// VideoWatermarkPosYLabel says "Y (%)"
+// in the language of msgs.
+//
+// Label for the vertical watermark position percentage input.
+func (msgs Messages) VideoWatermarkPosYLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPosYLabel", nil)
+}
+
+// VideoWatermarkScaleLabel says "Size"
+// in the language the app shows.
+//
+// Label for the watermark size slider.
+func VideoWatermarkScaleLabel() string { return In(i18n.Locale()).VideoWatermarkScaleLabel() }
+
+// VideoWatermarkScaleLabel says "Size"
+// in the language of msgs.
+//
+// Label for the watermark size slider.
+func (msgs Messages) VideoWatermarkScaleLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkScaleLabel", nil)
+}
+
+// VideoWatermarkOpacityLabel says "Opacity"
+// in the language the app shows.
+//
+// Label for the watermark opacity slider.
+func VideoWatermarkOpacityLabel() string { return In(i18n.Locale()).VideoWatermarkOpacityLabel() }
+
+// VideoWatermarkOpacityLabel says "Opacity"
+// in the language of msgs.
+//
+// Label for the watermark opacity slider.
+func (msgs Messages) VideoWatermarkOpacityLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkOpacityLabel", nil)
+}
+
+// VideoWatermarkReset says "Reset"
+// in the language the app shows.
+//
+// Button label to reset watermark position, size, and opacity to defaults.
+func VideoWatermarkReset() string { return In(i18n.Locale()).VideoWatermarkReset() }
+
+// VideoWatermarkReset says "Reset"
+// in the language of msgs.
+//
+// Button label to reset watermark position, size, and opacity to defaults.
+func (msgs Messages) VideoWatermarkReset() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkReset", nil)
+}
+
+// VideoWatermarkSourceTooShort says "This video is too short to add a watermark (must be at least 0.1s)"
+// in the language the app shows.
+//
+// Notice shown when the source video is shorter than the minimum 0.1s
+// duration.
+func VideoWatermarkSourceTooShort() string { return In(i18n.Locale()).VideoWatermarkSourceTooShort() }
+
+// VideoWatermarkSourceTooShort says "This video is too short to add a watermark (must be at least 0.1s)"
+// in the language of msgs.
+//
+// Notice shown when the source video is shorter than the minimum 0.1s
+// duration.
+func (msgs Messages) VideoWatermarkSourceTooShort() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkSourceTooShort", nil)
+}
+
+// VideoWatermarkSelectImageRequired says "Select a watermark image to continue"
+// in the language the app shows.
+//
+// Inline hint shown when no watermark image has been selected yet.
+func VideoWatermarkSelectImageRequired() string {
+	return In(i18n.Locale()).VideoWatermarkSelectImageRequired()
+}
+
+// VideoWatermarkSelectImageRequired says "Select a watermark image to continue"
+// in the language of msgs.
+//
+// Inline hint shown when no watermark image has been selected yet.
+func (msgs Messages) VideoWatermarkSelectImageRequired() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkSelectImageRequired", nil)
+}
+
+// VideoWatermarkUnsupportedMime says "Only PNG, JPEG, and GIF images are supported"
+// in the language the app shows.
+//
+// Validation error when the selected watermark image format is not PNG,
+// JPEG, or GIF.
+func VideoWatermarkUnsupportedMime() string { return In(i18n.Locale()).VideoWatermarkUnsupportedMime() }
+
+// VideoWatermarkUnsupportedMime says "Only PNG, JPEG, and GIF images are supported"
+// in the language of msgs.
+//
+// Validation error when the selected watermark image format is not PNG,
+// JPEG, or GIF.
+func (msgs Messages) VideoWatermarkUnsupportedMime() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkUnsupportedMime", nil)
+}
+
+// VideoWatermarkInvalidPosition says "Enter X and Y positions between 0% and 100%"
+// in the language the app shows.
+//
+// Validation error when watermark X or Y percentage input is out of range
+// or malformed.
+func VideoWatermarkInvalidPosition() string { return In(i18n.Locale()).VideoWatermarkInvalidPosition() }
+
+// VideoWatermarkInvalidPosition says "Enter X and Y positions between 0% and 100%"
+// in the language of msgs.
+//
+// Validation error when watermark X or Y percentage input is out of range
+// or malformed.
+func (msgs Messages) VideoWatermarkInvalidPosition() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkInvalidPosition", nil)
+}
+
+// VideoWatermarkPickerTitle says "Choose Watermark Image"
+// in the language the app shows.
+//
+// Header title for the in-place image picker inside the watermark modal.
+func VideoWatermarkPickerTitle() string { return In(i18n.Locale()).VideoWatermarkPickerTitle() }
+
+// VideoWatermarkPickerTitle says "Choose Watermark Image"
+// in the language of msgs.
+//
+// Header title for the in-place image picker inside the watermark modal.
+func (msgs Messages) VideoWatermarkPickerTitle() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerTitle", nil)
+}
+
+// VideoWatermarkPickerSourcesAriaLabel says "Watermark image sources"
+// in the language the app shows.
+//
+// Accessible label for the four image source tabs in the watermark picker
+// view.
+func VideoWatermarkPickerSourcesAriaLabel() string {
+	return In(i18n.Locale()).VideoWatermarkPickerSourcesAriaLabel()
+}
+
+// VideoWatermarkPickerSourcesAriaLabel says "Watermark image sources"
+// in the language of msgs.
+//
+// Accessible label for the four image source tabs in the watermark picker
+// view.
+func (msgs Messages) VideoWatermarkPickerSourcesAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerSourcesAriaLabel", nil)
+}
+
+// VideoWatermarkPickerLocalTab says "Local File"
+// in the language the app shows.
+//
+// Tab label for importing a local image file in the watermark picker view.
+func VideoWatermarkPickerLocalTab() string { return In(i18n.Locale()).VideoWatermarkPickerLocalTab() }
+
+// VideoWatermarkPickerLocalTab says "Local File"
+// in the language of msgs.
+//
+// Tab label for importing a local image file in the watermark picker view.
+func (msgs Messages) VideoWatermarkPickerLocalTab() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerLocalTab", nil)
+}
+
+// VideoWatermarkPickerSearchAriaLabel says "Search watermark images"
+// in the language the app shows.
+//
+// Accessible label for the search input in the watermark image picker view.
+func VideoWatermarkPickerSearchAriaLabel() string {
+	return In(i18n.Locale()).VideoWatermarkPickerSearchAriaLabel()
+}
+
+// VideoWatermarkPickerSearchAriaLabel says "Search watermark images"
+// in the language of msgs.
+//
+// Accessible label for the search input in the watermark image picker view.
+func (msgs Messages) VideoWatermarkPickerSearchAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerSearchAriaLabel", nil)
+}
+
+// VideoWatermarkPickerEmptyCanvas says "No ready PNG, JPEG, or GIF image nodes on this canvas"
+// in the language the app shows.
+//
+// Empty state text for the canvas image nodes tab in the watermark picker
+// view.
+func VideoWatermarkPickerEmptyCanvas() string {
+	return In(i18n.Locale()).VideoWatermarkPickerEmptyCanvas()
+}
+
+// VideoWatermarkPickerEmptyCanvas says "No ready PNG, JPEG, or GIF image nodes on this canvas"
+// in the language of msgs.
+//
+// Empty state text for the canvas image nodes tab in the watermark picker
+// view.
+func (msgs Messages) VideoWatermarkPickerEmptyCanvas() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerEmptyCanvas", nil)
+}
+
+// VideoWatermarkPickerEmptyProject says "No ready PNG, JPEG, or GIF image assets in this project"
+// in the language the app shows.
+//
+// Empty state text for the project image assets tab in the watermark picker
+// view.
+func VideoWatermarkPickerEmptyProject() string {
+	return In(i18n.Locale()).VideoWatermarkPickerEmptyProject()
+}
+
+// VideoWatermarkPickerEmptyProject says "No ready PNG, JPEG, or GIF image assets in this project"
+// in the language of msgs.
+//
+// Empty state text for the project image assets tab in the watermark picker
+// view.
+func (msgs Messages) VideoWatermarkPickerEmptyProject() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerEmptyProject", nil)
+}
+
+// VideoWatermarkPickerEmptyLibrary says "No PNG, JPEG, or GIF image items in this library scope"
+// in the language the app shows.
+//
+// Empty state text for the library image items tab in the watermark picker
+// view.
+func VideoWatermarkPickerEmptyLibrary() string {
+	return In(i18n.Locale()).VideoWatermarkPickerEmptyLibrary()
+}
+
+// VideoWatermarkPickerEmptyLibrary says "No PNG, JPEG, or GIF image items in this library scope"
+// in the language of msgs.
+//
+// Empty state text for the library image items tab in the watermark picker
+// view.
+func (msgs Messages) VideoWatermarkPickerEmptyLibrary() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerEmptyLibrary", nil)
+}
+
+// VideoWatermarkPickerLocalHint says "Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets"
+// in the language the app shows.
+//
+// Informational text describing supported watermark image formats and
+// archival in the local file tab.
+func VideoWatermarkPickerLocalHint() string { return In(i18n.Locale()).VideoWatermarkPickerLocalHint() }
+
+// VideoWatermarkPickerLocalHint says "Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets"
+// in the language of msgs.
+//
+// Informational text describing supported watermark image formats and
+// archival in the local file tab.
+func (msgs Messages) VideoWatermarkPickerLocalHint() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerLocalHint", nil)
+}
+
+// VideoWatermarkPickerChooseLocal says "Choose Image File"
+// in the language the app shows.
+//
+// Button label to open the native image file chooser dialog.
+func VideoWatermarkPickerChooseLocal() string {
+	return In(i18n.Locale()).VideoWatermarkPickerChooseLocal()
+}
+
+// VideoWatermarkPickerChooseLocal says "Choose Image File"
+// in the language of msgs.
+//
+// Button label to open the native image file chooser dialog.
+func (msgs Messages) VideoWatermarkPickerChooseLocal() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerChooseLocal", nil)
+}
+
+// VideoWatermarkPickerImporting says "Importing image..."
+// in the language the app shows.
+//
+// Button label shown while importing a chosen local image file.
+func VideoWatermarkPickerImporting() string { return In(i18n.Locale()).VideoWatermarkPickerImporting() }
+
+// VideoWatermarkPickerImporting says "Importing image..."
+// in the language of msgs.
+//
+// Button label shown while importing a chosen local image file.
+func (msgs Messages) VideoWatermarkPickerImporting() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerImporting", nil)
+}
+
+// VideoWatermarkPickerImportFailed says "Failed to import image file"
+// in the language the app shows.
+//
+// Fallback error message when importing a local image file fails.
+func VideoWatermarkPickerImportFailed() string {
+	return In(i18n.Locale()).VideoWatermarkPickerImportFailed()
+}
+
+// VideoWatermarkPickerImportFailed says "Failed to import image file"
+// in the language of msgs.
+//
+// Fallback error message when importing a local image file fails.
+func (msgs Messages) VideoWatermarkPickerImportFailed() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerImportFailed", nil)
+}
+
+// VideoWatermarkPickerLoadFailed says "Failed to load image list"
+// in the language the app shows.
+//
+// Fallback error message when loading watermark image candidates fails.
+func VideoWatermarkPickerLoadFailed() string {
+	return In(i18n.Locale()).VideoWatermarkPickerLoadFailed()
+}
+
+// VideoWatermarkPickerLoadFailed says "Failed to load image list"
+// in the language of msgs.
+//
+// Fallback error message when loading watermark image candidates fails.
+func (msgs Messages) VideoWatermarkPickerLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkPickerLoadFailed", nil)
+}
+
+// ViewerDerivationOpVideoOverlayWatermark says "Image Watermark"
+// in the language the app shows.
+//
+// Human-readable operation label for video image watermark derivations.
+func ViewerDerivationOpVideoOverlayWatermark() string {
+	return In(i18n.Locale()).ViewerDerivationOpVideoOverlayWatermark()
+}
+
+// ViewerDerivationOpVideoOverlayWatermark says "Image Watermark"
+// in the language of msgs.
+//
+// Human-readable operation label for video image watermark derivations.
+func (msgs Messages) ViewerDerivationOpVideoOverlayWatermark() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpVideoOverlayWatermark", nil)
+}
+
+// ViewerDerivationSectionVideoOverlayWatermarkParams says "Watermark Parameters"
+// in the language the app shows.
+//
+// Section heading and table caption for image watermark parameters in the
+// media viewer source info panel.
+func ViewerDerivationSectionVideoOverlayWatermarkParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionVideoOverlayWatermarkParams()
+}
+
+// ViewerDerivationSectionVideoOverlayWatermarkParams says "Watermark Parameters"
+// in the language of msgs.
+//
+// Section heading and table caption for image watermark parameters in the
+// media viewer source info panel.
+func (msgs Messages) ViewerDerivationSectionVideoOverlayWatermarkParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionVideoOverlayWatermarkParams", nil)
+}
+
+// ViewerDerivationRoleWatermark says "Watermark image"
+// in the language the app shows.
+//
+// Role label for the watermark image input slot in derivation source info
+// and tier-2 delete warnings.
+func ViewerDerivationRoleWatermark() string { return In(i18n.Locale()).ViewerDerivationRoleWatermark() }
+
+// ViewerDerivationRoleWatermark says "Watermark image"
+// in the language of msgs.
+//
+// Role label for the watermark image input slot in derivation source info
+// and tier-2 delete warnings.
+func (msgs Messages) ViewerDerivationRoleWatermark() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationRoleWatermark", nil)
+}
+
+// ViewerDerivationWatermarkFallback says "Watermark image"
+// in the language the app shows.
+//
+// Fallback display name when a watermark image input asset has no recorded
+// name.
+func ViewerDerivationWatermarkFallback() string {
+	return In(i18n.Locale()).ViewerDerivationWatermarkFallback()
+}
+
+// ViewerDerivationWatermarkFallback says "Watermark image"
+// in the language of msgs.
+//
+// Fallback display name when a watermark image input asset has no recorded
+// name.
+func (msgs Messages) ViewerDerivationWatermarkFallback() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationWatermarkFallback", nil)
+}
+
+// ViewerDerivationParamWatermarkPosition says "Position"
+// in the language the app shows.
+//
+// Row label for the watermark position in the media viewer source info
+// panel.
+func ViewerDerivationParamWatermarkPosition() string {
+	return In(i18n.Locale()).ViewerDerivationParamWatermarkPosition()
+}
+
+// ViewerDerivationParamWatermarkPosition says "Position"
+// in the language of msgs.
+//
+// Row label for the watermark position in the media viewer source info
+// panel.
+func (msgs Messages) ViewerDerivationParamWatermarkPosition() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamWatermarkPosition", nil)
+}
+
+// ViewerDerivationParamWatermarkScale says "Size"
+// in the language the app shows.
+//
+// Row label for the watermark size percentage in the media viewer source
+// info panel.
+func ViewerDerivationParamWatermarkScale() string {
+	return In(i18n.Locale()).ViewerDerivationParamWatermarkScale()
+}
+
+// ViewerDerivationParamWatermarkScale says "Size"
+// in the language of msgs.
+//
+// Row label for the watermark size percentage in the media viewer source
+// info panel.
+func (msgs Messages) ViewerDerivationParamWatermarkScale() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamWatermarkScale", nil)
+}
+
+// ViewerDerivationParamWatermarkOpacity says "Opacity"
+// in the language the app shows.
+//
+// Row label for the watermark opacity percentage in the media viewer source
+// info panel.
+func ViewerDerivationParamWatermarkOpacity() string {
+	return In(i18n.Locale()).ViewerDerivationParamWatermarkOpacity()
+}
+
+// ViewerDerivationParamWatermarkOpacity says "Opacity"
+// in the language of msgs.
+//
+// Row label for the watermark opacity percentage in the media viewer source
+// info panel.
+func (msgs Messages) ViewerDerivationParamWatermarkOpacity() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamWatermarkOpacity", nil)
+}

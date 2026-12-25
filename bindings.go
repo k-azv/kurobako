@@ -1026,3 +1026,10 @@ func (api mediaJobsAPI) SubmitVideoOverlayText(ctx context.Context, req app.Subm
 	}
 	return wireValue(api.services.SubmitVideoOverlayText(ctx, req))
 }
+
+func (api mediaJobsAPI) SubmitVideoOverlayWatermark(ctx context.Context, req app.SubmitVideoOverlayWatermarkRequest) (mediajob.JobSummary, error) {
+	if api.services == nil {
+		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+	}
+	return wireValue(api.services.SubmitVideoOverlayWatermark(ctx, req))
+}

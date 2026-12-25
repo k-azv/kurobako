@@ -10217,5 +10217,248 @@
         "type": "int"
       }
     }
+  },
+  "nodeVideoOverlayWatermarkName": "{sourceName} · Watermark",
+  "@nodeVideoOverlayWatermarkName": {
+    "description": "Default automatic node name for a video node created by overlaying an image watermark onto a source video node.",
+    "placeholders": {
+      "sourceName": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "tasksLocalOpVideoOverlayWatermark": "Image Watermark",
+  "@tasksLocalOpVideoOverlayWatermark": {
+    "description": "Localized operation label shown on local media job cards and completion notices for image watermark overlays."
+  },
+  "errVideoWatermarkInvalidParams": "Invalid watermark settings. Check the selected image, position, size, and opacity",
+  "@errVideoWatermarkInvalidParams": {
+    "description": "Error when video overlay watermark parameters or inputs are invalid."
+  },
+  "canvasMenuWatermarkVideo": "Image Watermark",
+  "@canvasMenuWatermarkVideo": {
+    "description": "Context menu and viewer action label for overlaying an image watermark onto a video."
+  },
+  "canvasVideoWatermarkQueued": "Queued image watermark for \"{name}\"",
+  "@canvasVideoWatermarkQueued": {
+    "description": "Notice shown after an image watermark job is queued in the background.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "videoWatermarkSubmitFailed": "Failed to queue image watermark",
+  "@videoWatermarkSubmitFailed": {
+    "description": "Fallback error message when submitting a video image watermark job fails."
+  },
+  "videoWatermarkTitle": "Image Watermark",
+  "@videoWatermarkTitle": {
+    "description": "Title of the image watermark workbench modal."
+  },
+  "videoWatermarkConfirm": "Start Processing",
+  "@videoWatermarkConfirm": {
+    "description": "Primary confirm button label to queue an image watermark job."
+  },
+  "videoWatermarkVideoAriaLabel": "Image watermark preview",
+  "@videoWatermarkVideoAriaLabel": {
+    "description": "Accessible label for the preview video element in the image watermark modal."
+  },
+  "videoWatermarkVideoLoadFailed": "Failed to load video preview",
+  "@videoWatermarkVideoLoadFailed": {
+    "description": "Error shown when the source video preview fails to load in the image watermark modal."
+  },
+  "videoWatermarkImageLoadFailed": "Failed to load watermark image preview",
+  "@videoWatermarkImageLoadFailed": {
+    "description": "Error shown when the selected watermark image cannot be decoded for preview."
+  },
+  "videoWatermarkPlay": "Play preview",
+  "@videoWatermarkPlay": {
+    "description": "Button label to play the watermark preview video."
+  },
+  "videoWatermarkPause": "Pause preview",
+  "@videoWatermarkPause": {
+    "description": "Button label to pause the watermark preview video."
+  },
+  "videoWatermarkScrubberLabel": "Preview playback progress",
+  "@videoWatermarkScrubberLabel": {
+    "description": "Accessible label for the video playback scrubber in the watermark modal."
+  },
+  "videoWatermarkOverlayAriaLabel": "Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)",
+  "@videoWatermarkOverlayAriaLabel": {
+    "description": "Accessible label for the draggable watermark overlay inside the video preview."
+  },
+  "videoWatermarkSectionLabel": "Watermark Image",
+  "@videoWatermarkSectionLabel": {
+    "description": "Section label for the selected watermark image control."
+  },
+  "videoWatermarkUnselected": "No watermark image selected",
+  "@videoWatermarkUnselected": {
+    "description": "Placeholder text shown before the user picks a watermark image."
+  },
+  "videoWatermarkChooseImage": "Choose Image",
+  "@videoWatermarkChooseImage": {
+    "description": "Button label to open the in-place image picker when no watermark is selected."
+  },
+  "videoWatermarkChangeImage": "Change Image",
+  "@videoWatermarkChangeImage": {
+    "description": "Button label to open the in-place image picker to replace the selected watermark."
+  },
+  "videoWatermarkPositionLabel": "Position",
+  "@videoWatermarkPositionLabel": {
+    "description": "Section label for watermark position controls."
+  },
+  "videoWatermarkGridAriaLabel": "3x3 quick position presets",
+  "@videoWatermarkGridAriaLabel": {
+    "description": "Accessible label for the 3x3 watermark position preset grid."
+  },
+  "videoWatermarkPresetTopLeft": "Top Left",
+  "@videoWatermarkPresetTopLeft": {
+    "description": "Watermark position preset for the top-left corner."
+  },
+  "videoWatermarkPresetTopCenter": "Top Center",
+  "@videoWatermarkPresetTopCenter": {
+    "description": "Watermark position preset for the top-center edge."
+  },
+  "videoWatermarkPresetTopRight": "Top Right",
+  "@videoWatermarkPresetTopRight": {
+    "description": "Watermark position preset for the top-right corner."
+  },
+  "videoWatermarkPresetMiddleLeft": "Middle Left",
+  "@videoWatermarkPresetMiddleLeft": {
+    "description": "Watermark position preset for the middle-left edge."
+  },
+  "videoWatermarkPresetCenter": "Center",
+  "@videoWatermarkPresetCenter": {
+    "description": "Watermark position preset for the center of the frame."
+  },
+  "videoWatermarkPresetMiddleRight": "Middle Right",
+  "@videoWatermarkPresetMiddleRight": {
+    "description": "Watermark position preset for the middle-right edge."
+  },
+  "videoWatermarkPresetBottomLeft": "Bottom Left",
+  "@videoWatermarkPresetBottomLeft": {
+    "description": "Watermark position preset for the bottom-left corner."
+  },
+  "videoWatermarkPresetBottomCenter": "Bottom Center",
+  "@videoWatermarkPresetBottomCenter": {
+    "description": "Watermark position preset for the bottom-center edge."
+  },
+  "videoWatermarkPresetBottomRight": "Bottom Right",
+  "@videoWatermarkPresetBottomRight": {
+    "description": "Watermark position preset for the bottom-right corner."
+  },
+  "videoWatermarkPosXLabel": "X (%)",
+  "@videoWatermarkPosXLabel": {
+    "description": "Label for the horizontal watermark position percentage input."
+  },
+  "videoWatermarkPosYLabel": "Y (%)",
+  "@videoWatermarkPosYLabel": {
+    "description": "Label for the vertical watermark position percentage input."
+  },
+  "videoWatermarkScaleLabel": "Size",
+  "@videoWatermarkScaleLabel": {
+    "description": "Label for the watermark size slider."
+  },
+  "videoWatermarkOpacityLabel": "Opacity",
+  "@videoWatermarkOpacityLabel": {
+    "description": "Label for the watermark opacity slider."
+  },
+  "videoWatermarkReset": "Reset",
+  "@videoWatermarkReset": {
+    "description": "Button label to reset watermark position, size, and opacity to defaults."
+  },
+  "videoWatermarkSourceTooShort": "This video is too short to add a watermark (must be at least 0.1s)",
+  "@videoWatermarkSourceTooShort": {
+    "description": "Notice shown when the source video is shorter than the minimum 0.1s duration."
+  },
+  "videoWatermarkSelectImageRequired": "Select a watermark image to continue",
+  "@videoWatermarkSelectImageRequired": {
+    "description": "Inline hint shown when no watermark image has been selected yet."
+  },
+  "videoWatermarkUnsupportedMime": "Only PNG, JPEG, and GIF images are supported",
+  "@videoWatermarkUnsupportedMime": {
+    "description": "Validation error when the selected watermark image format is not PNG, JPEG, or GIF."
+  },
+  "videoWatermarkInvalidPosition": "Enter X and Y positions between 0% and 100%",
+  "@videoWatermarkInvalidPosition": {
+    "description": "Validation error when watermark X or Y percentage input is out of range or malformed."
+  },
+  "videoWatermarkPickerTitle": "Choose Watermark Image",
+  "@videoWatermarkPickerTitle": {
+    "description": "Header title for the in-place image picker inside the watermark modal."
+  },
+  "videoWatermarkPickerSourcesAriaLabel": "Watermark image sources",
+  "@videoWatermarkPickerSourcesAriaLabel": {
+    "description": "Accessible label for the four image source tabs in the watermark picker view."
+  },
+  "videoWatermarkPickerLocalTab": "Local File",
+  "@videoWatermarkPickerLocalTab": {
+    "description": "Tab label for importing a local image file in the watermark picker view."
+  },
+  "videoWatermarkPickerSearchAriaLabel": "Search watermark images",
+  "@videoWatermarkPickerSearchAriaLabel": {
+    "description": "Accessible label for the search input in the watermark image picker view."
+  },
+  "videoWatermarkPickerEmptyCanvas": "No ready PNG, JPEG, or GIF image nodes on this canvas",
+  "@videoWatermarkPickerEmptyCanvas": {
+    "description": "Empty state text for the canvas image nodes tab in the watermark picker view."
+  },
+  "videoWatermarkPickerEmptyProject": "No ready PNG, JPEG, or GIF image assets in this project",
+  "@videoWatermarkPickerEmptyProject": {
+    "description": "Empty state text for the project image assets tab in the watermark picker view."
+  },
+  "videoWatermarkPickerEmptyLibrary": "No PNG, JPEG, or GIF image items in this library scope",
+  "@videoWatermarkPickerEmptyLibrary": {
+    "description": "Empty state text for the library image items tab in the watermark picker view."
+  },
+  "videoWatermarkPickerLocalHint": "Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets",
+  "@videoWatermarkPickerLocalHint": {
+    "description": "Informational text describing supported watermark image formats and archival in the local file tab."
+  },
+  "videoWatermarkPickerChooseLocal": "Choose Image File",
+  "@videoWatermarkPickerChooseLocal": {
+    "description": "Button label to open the native image file chooser dialog."
+  },
+  "videoWatermarkPickerImporting": "Importing image...",
+  "@videoWatermarkPickerImporting": {
+    "description": "Button label shown while importing a chosen local image file."
+  },
+  "videoWatermarkPickerImportFailed": "Failed to import image file",
+  "@videoWatermarkPickerImportFailed": {
+    "description": "Fallback error message when importing a local image file fails."
+  },
+  "videoWatermarkPickerLoadFailed": "Failed to load image list",
+  "@videoWatermarkPickerLoadFailed": {
+    "description": "Fallback error message when loading watermark image candidates fails."
+  },
+  "viewerDerivationOpVideoOverlayWatermark": "Image Watermark",
+  "@viewerDerivationOpVideoOverlayWatermark": {
+    "description": "Human-readable operation label for video image watermark derivations."
+  },
+  "viewerDerivationSectionVideoOverlayWatermarkParams": "Watermark Parameters",
+  "@viewerDerivationSectionVideoOverlayWatermarkParams": {
+    "description": "Section heading and table caption for image watermark parameters in the media viewer source info panel."
+  },
+  "viewerDerivationRoleWatermark": "Watermark image",
+  "@viewerDerivationRoleWatermark": {
+    "description": "Role label for the watermark image input slot in derivation source info and tier-2 delete warnings."
+  },
+  "viewerDerivationWatermarkFallback": "Watermark image",
+  "@viewerDerivationWatermarkFallback": {
+    "description": "Fallback display name when a watermark image input asset has no recorded name."
+  },
+  "viewerDerivationParamWatermarkPosition": "Position",
+  "@viewerDerivationParamWatermarkPosition": {
+    "description": "Row label for the watermark position in the media viewer source info panel."
+  },
+  "viewerDerivationParamWatermarkScale": "Size",
+  "@viewerDerivationParamWatermarkScale": {
+    "description": "Row label for the watermark size percentage in the media viewer source info panel."
+  },
+  "viewerDerivationParamWatermarkOpacity": "Opacity",
+  "@viewerDerivationParamWatermarkOpacity": {
+    "description": "Row label for the watermark opacity percentage in the media viewer source info panel."
   }
 }
