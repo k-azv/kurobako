@@ -876,6 +876,7 @@ def run_narrow_locale_audio_fade_flow(
     db_path: Path,
     *,
     locale_tag: str,
+    quit_after: bool = True,
 ) -> None:
     """在 860×560 窄视口验收 en / zh-Hans 下 AudioFadeModal、TaskListPopover 进度与取消、以及单侧英文 Source Info"""
     is_zh = locale_tag == "zh-Hans"
@@ -1035,4 +1036,5 @@ def run_narrow_locale_audio_fade_flow(
             )
 
         dom.flush_pending(automation)
-        automation.menu(menu_file, menu_quit)
+        if quit_after:
+            automation.menu(menu_file, menu_quit)

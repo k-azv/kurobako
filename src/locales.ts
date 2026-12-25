@@ -4234,6 +4234,12 @@ export interface Messages {
    */
   tasksLocalOpVideoTrim(): string;
   /**
+   * Localized operation label shown on local media job cards and completion notices for video speed, reverse, and ping-pong processing.
+   *
+   * `Speed & Reverse`
+   */
+  tasksLocalOpVideoSpeed(): string;
+  /**
    * Localized operation label shown on local media job cards and completion notices for muxing an audio track into a video.
    *
    * `Mux Audio`
@@ -9646,6 +9652,24 @@ export interface Messages {
    */
   nodeVideoMuxAudioName(sourceName: string): string;
   /**
+   * Default automatic node name for a video node created by adjusting the playback speed of a source video node.
+   *
+   * `{sourceName} · Speed`
+   */
+  nodeVideoSpeedName(sourceName: string): string;
+  /**
+   * Default automatic node name for a video node created by reversing a source video node.
+   *
+   * `{sourceName} · Reverse`
+   */
+  nodeVideoReverseName(sourceName: string): string;
+  /**
+   * Default automatic node name for a video node created by applying a single ping-pong loop to a source video node.
+   *
+   * `{sourceName} · Ping-Pong`
+   */
+  nodeVideoPingPongName(sourceName: string): string;
+  /**
    * Error when a video frame extraction request uses a mode other than first, current, or last.
    *
    * `Unsupported video frame extraction mode`
@@ -9699,6 +9723,36 @@ export interface Messages {
    * `Trim range matches the full video. Adjust the start or end time`
    */
   errVideoTrimFullRangeUnchanged(): string;
+  /**
+   * Error when video speed mode, audio mode, speed percentage, or source duration is invalid.
+   *
+   * `Invalid speed and reverse parameters. Check the playback mode and speed`
+   */
+  errVideoSpeedInvalidParams(): string;
+  /**
+   * Error when submitting normal 1x playback with no timeline transformation.
+   *
+   * `Playback is still 1× normal. Change the mode or speed before processing`
+   */
+  errVideoSpeedUnchanged(): string;
+  /**
+   * Error when reverse or ping-pong is requested for a video longer than 60 seconds.
+   *
+   * `Reverse and ping-pong only support videos up to 60 seconds. Use Trim Video to shorten it first`
+   */
+  errVideoSpeedReverseTooLong(): string;
+  /**
+   * Error when estimated decoded frame buffer memory for reverse or ping-pong exceeds the safety limit.
+   *
+   * `This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed`
+   */
+  errVideoSpeedReverseMemoryLimit(): string;
+  /**
+   * Error when the calculated output duration after speed adjustment is shorter than 100ms.
+   *
+   * `Estimated output duration must be at least 0.1 seconds`
+   */
+  errVideoSpeedOutputTooShort(): string;
   /**
    * Error when audio mux request parameters or input track selections are invalid.
    *
@@ -10864,7 +10918,7 @@ export interface Messages {
    */
   viewerDerivationDurationShortest(): string;
   /**
-   * Row label for the resulting duration of the muxed output video.
+   * Row label for the resulting output duration of a derived media asset.
    *
    * `Output Duration`
    */
@@ -11361,6 +11415,198 @@ export interface Messages {
    * `None`
    */
   viewerDerivationFadeNone(): string;
+  /**
+   * Menu item and viewer action label for opening the video speed and reverse workbench modal.
+   *
+   * `Speed & Reverse`
+   */
+  canvasMenuSpeedVideo(): string;
+  /**
+   * Brief canvas notice shown after a video speed or reverse job is queued in the background.
+   *
+   * `Queued speed & reverse for "{name}"`
+   */
+  canvasVideoSpeedQueued(name: string): string;
+  /**
+   * Fallback error message when submitting a video speed or reverse job fails.
+   *
+   * `Failed to queue speed & reverse`
+   */
+  videoSpeedSubmitFailed(): string;
+  /**
+   * Dialog title for the video speed and reverse workbench modal.
+   *
+   * `Speed & Reverse`
+   */
+  videoSpeedTitle(): string;
+  /**
+   * Accessible label for the close button in the video speed modal.
+   *
+   * `Close`
+   */
+  videoSpeedClose(): string;
+  /**
+   * Cancel button label in the video speed modal footer.
+   *
+   * `Cancel`
+   */
+  videoSpeedCancel(): string;
+  /**
+   * Primary submit button label in the video speed modal footer.
+   *
+   * `Start Processing`
+   */
+  videoSpeedConfirm(): string;
+  /**
+   * Accessible label for the play button in the video speed preview.
+   *
+   * `Play preview`
+   */
+  videoSpeedPlay(): string;
+  /**
+   * Accessible label for the pause button in the video speed preview.
+   *
+   * `Pause preview`
+   */
+  videoSpeedPause(): string;
+  /**
+   * Accessible label for the video player inside the video speed modal.
+   *
+   * `Video speed and reverse preview`
+   */
+  videoSpeedVideoAriaLabel(): string;
+  /**
+   * Error alert shown when the video element fails to load in the speed modal.
+   *
+   * `Failed to load video preview`
+   */
+  videoSpeedVideoLoadFailed(): string;
+  /**
+   * Accessible label for the preview scrubber timeline in the video speed modal.
+   *
+   * `Preview timeline`
+   */
+  videoSpeedTimelineAriaLabel(): string;
+  /**
+   * Label for the playback mode segmented control in the video speed modal.
+   *
+   * `Playback mode`
+   */
+  videoSpeedModeLabel(): string;
+  /**
+   * Playback mode option for forward speed adjustment.
+   *
+   * `Normal`
+   */
+  videoSpeedModeNormal(): string;
+  /**
+   * Playback mode option for reversed playback.
+   *
+   * `Reverse`
+   */
+  videoSpeedModeReverse(): string;
+  /**
+   * Playback mode option for a single forward-then-reverse loop cycle.
+   *
+   * `Ping-Pong`
+   */
+  videoSpeedModePingPong(): string;
+  /**
+   * Label for the speed multiplier controls in the video speed modal.
+   *
+   * `Speed`
+   */
+  videoSpeedSpeedLabel(): string;
+  /**
+   * Accessible label for the precision speed slider in the video speed modal.
+   *
+   * `Speed multiplier slider`
+   */
+  videoSpeedSpeedSliderAriaLabel(): string;
+  /**
+   * Accessible label for the numeric speed multiplier input in the video speed modal.
+   *
+   * `Speed multiplier`
+   */
+  videoSpeedSpeedInputAriaLabel(): string;
+  /**
+   * Label for the audio track handling segmented control in the video speed modal.
+   *
+   * `Audio`
+   */
+  videoSpeedAudioLabel(): string;
+  /**
+   * Audio mode option that transforms the companion audio track in sync with video.
+   *
+   * `Sync`
+   */
+  videoSpeedAudioSync(): string;
+  /**
+   * Audio mode option that strips audio from the output video.
+   *
+   * `Mute`
+   */
+  videoSpeedAudioMute(): string;
+  /**
+   * Button label that resets mode, speed, audio mode, and preview position to defaults.
+   *
+   * `Reset`
+   */
+  videoSpeedReset(): string;
+  /**
+   * Hint explaining why Start Processing is disabled while playback remains normal 1x.
+   *
+   * `Change the playback mode or speed to enable processing`
+   */
+  videoSpeedUnchangedHint(): string;
+  /**
+   * Inline validation error shown when the entered speed multiplier is invalid or out of range.
+   *
+   * `Enter a speed between 0.25× and 4×`
+   */
+  videoSpeedInvalidSpeedFormat(): string;
+  /**
+   * Inline warning shown when reverse or ping-pong is selected for a video longer than 60 seconds.
+   *
+   * `Reverse and ping-pong require videos up to 60s. Use Trim Video to shorten this clip first, or switch back to Normal`
+   */
+  videoSpeedReverseTooLongWarning(): string;
+  /**
+   * Human-readable operation label for video speed, reverse, and ping-pong derivations.
+   *
+   * `Speed & Reverse`
+   */
+  viewerDerivationOpVideoSpeed(): string;
+  /**
+   * Section heading and table caption for video speed parameters in the media viewer source info panel.
+   *
+   * `Speed & Reverse Parameters`
+   */
+  viewerDerivationSectionVideoSpeedParams(): string;
+  /**
+   * Row label for the playback mode of a video speed derivation.
+   *
+   * `Playback Mode`
+   */
+  viewerDerivationParamPlaybackMode(): string;
+  /**
+   * Row label for the speed multiplier of a video speed derivation.
+   *
+   * `Speed`
+   */
+  viewerDerivationParamSpeed(): string;
+  /**
+   * Value shown when a video speed derivation keeps a synchronized transformed audio track.
+   *
+   * `Synced`
+   */
+  viewerDerivationAudioSynced(): string;
+  /**
+   * Value shown when a video speed derivation intentionally mutes the audio track.
+   *
+   * `Muted`
+   */
+  viewerDerivationAudioMuted(): string;
   /**
    * Fallback display name when a muxed audio input asset has no recorded name.
    *
@@ -12082,6 +12328,7 @@ const catalog = createCatalog<Messages>({
     "tasksFailureGuidanceAriaLabel": [],
     "tasksFailureTechnicalDetails": [],
     "tasksLocalOpVideoTrim": [],
+    "tasksLocalOpVideoSpeed": [],
     "tasksLocalOpVideoMuxAudio": [],
     "tasksLocalOpFallback": [],
     "tasksLocalStatusProcessing": [],
@@ -12984,6 +13231,9 @@ const catalog = createCatalog<Messages>({
     "nodeFrameName": ["name"],
     "nodeVideoTrimName": ["sourceName"],
     "nodeVideoMuxAudioName": ["sourceName"],
+    "nodeVideoSpeedName": ["sourceName"],
+    "nodeVideoReverseName": ["sourceName"],
+    "nodeVideoPingPongName": ["sourceName"],
     "errInvalidVideoFrameMode": [],
     "errInvalidVideoFrameTimestamp": [],
     "errVideoFrameExtractTimeout": [],
@@ -12993,6 +13243,11 @@ const catalog = createCatalog<Messages>({
     "errVideoTrimInvalidRange": [],
     "errVideoTrimTooShort": [],
     "errVideoTrimFullRangeUnchanged": [],
+    "errVideoSpeedInvalidParams": [],
+    "errVideoSpeedUnchanged": [],
+    "errVideoSpeedReverseTooLong": [],
+    "errVideoSpeedReverseMemoryLimit": [],
+    "errVideoSpeedOutputTooShort": [],
     "errVideoMuxInvalidParams": [],
     "errVideoMuxInvalidOffset": [],
     "errVideoMuxOutputTooShort": [],
@@ -13270,6 +13525,38 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationParamAudioDuration": [],
     "viewerDerivationParamOutputFormat": [],
     "viewerDerivationFadeNone": [],
+    "canvasMenuSpeedVideo": [],
+    "canvasVideoSpeedQueued": ["name"],
+    "videoSpeedSubmitFailed": [],
+    "videoSpeedTitle": [],
+    "videoSpeedClose": [],
+    "videoSpeedCancel": [],
+    "videoSpeedConfirm": [],
+    "videoSpeedPlay": [],
+    "videoSpeedPause": [],
+    "videoSpeedVideoAriaLabel": [],
+    "videoSpeedVideoLoadFailed": [],
+    "videoSpeedTimelineAriaLabel": [],
+    "videoSpeedModeLabel": [],
+    "videoSpeedModeNormal": [],
+    "videoSpeedModeReverse": [],
+    "videoSpeedModePingPong": [],
+    "videoSpeedSpeedLabel": [],
+    "videoSpeedSpeedSliderAriaLabel": [],
+    "videoSpeedSpeedInputAriaLabel": [],
+    "videoSpeedAudioLabel": [],
+    "videoSpeedAudioSync": [],
+    "videoSpeedAudioMute": [],
+    "videoSpeedReset": [],
+    "videoSpeedUnchangedHint": [],
+    "videoSpeedInvalidSpeedFormat": [],
+    "videoSpeedReverseTooLongWarning": [],
+    "viewerDerivationOpVideoSpeed": [],
+    "viewerDerivationSectionVideoSpeedParams": [],
+    "viewerDerivationParamPlaybackMode": [],
+    "viewerDerivationParamSpeed": [],
+    "viewerDerivationAudioSynced": [],
+    "viewerDerivationAudioMuted": [],
     "viewerDerivationAudioAssetFallback": [],
   },
   messages: {
@@ -13979,6 +14266,7 @@ const catalog = createCatalog<Messages>({
       "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
       "tasksFailureTechnicalDetails": "Technical details",
       "tasksLocalOpVideoTrim": "Trim Video",
+      "tasksLocalOpVideoSpeed": "Speed & Reverse",
       "tasksLocalOpVideoMuxAudio": "Mux Audio",
       "tasksLocalOpFallback": "Media processing",
       "tasksLocalStatusProcessing": "Processing",
@@ -14881,6 +15169,9 @@ const catalog = createCatalog<Messages>({
       "nodeFrameName": "{name} Frame",
       "nodeVideoTrimName": "{sourceName} · Clip",
       "nodeVideoMuxAudioName": "{sourceName} · Audio Mix",
+      "nodeVideoSpeedName": "{sourceName} · Speed",
+      "nodeVideoReverseName": "{sourceName} · Reverse",
+      "nodeVideoPingPongName": "{sourceName} · Ping-Pong",
       "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
       "errInvalidVideoFrameTimestamp": "Invalid video frame timestamp",
       "errVideoFrameExtractTimeout": "Video frame extraction timed out",
@@ -14890,6 +15181,11 @@ const catalog = createCatalog<Messages>({
       "errVideoTrimInvalidRange": "Invalid trim range. Check the start and end times",
       "errVideoTrimTooShort": "Clip duration must be at least 0.1 seconds",
       "errVideoTrimFullRangeUnchanged": "Trim range matches the full video. Adjust the start or end time",
+      "errVideoSpeedInvalidParams": "Invalid speed and reverse parameters. Check the playback mode and speed",
+      "errVideoSpeedUnchanged": "Playback is still 1× normal. Change the mode or speed before processing",
+      "errVideoSpeedReverseTooLong": "Reverse and ping-pong only support videos up to 60 seconds. Use Trim Video to shorten it first",
+      "errVideoSpeedReverseMemoryLimit": "This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed",
+      "errVideoSpeedOutputTooShort": "Estimated output duration must be at least 0.1 seconds",
       "errVideoMuxInvalidParams": "Invalid audio mux settings. Check the selected tracks and options",
       "errVideoMuxInvalidOffset": "Audio start offset is out of range for this video",
       "errVideoMuxOutputTooShort": "Output duration must be at least 0.1 seconds",
@@ -15167,6 +15463,38 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamAudioDuration": "Audio Duration",
       "viewerDerivationParamOutputFormat": "Output Format",
       "viewerDerivationFadeNone": "None",
+      "canvasMenuSpeedVideo": "Speed & Reverse",
+      "canvasVideoSpeedQueued": "Queued speed & reverse for \"{name}\"",
+      "videoSpeedSubmitFailed": "Failed to queue speed & reverse",
+      "videoSpeedTitle": "Speed & Reverse",
+      "videoSpeedClose": "Close",
+      "videoSpeedCancel": "Cancel",
+      "videoSpeedConfirm": "Start Processing",
+      "videoSpeedPlay": "Play preview",
+      "videoSpeedPause": "Pause preview",
+      "videoSpeedVideoAriaLabel": "Video speed and reverse preview",
+      "videoSpeedVideoLoadFailed": "Failed to load video preview",
+      "videoSpeedTimelineAriaLabel": "Preview timeline",
+      "videoSpeedModeLabel": "Playback mode",
+      "videoSpeedModeNormal": "Normal",
+      "videoSpeedModeReverse": "Reverse",
+      "videoSpeedModePingPong": "Ping-Pong",
+      "videoSpeedSpeedLabel": "Speed",
+      "videoSpeedSpeedSliderAriaLabel": "Speed multiplier slider",
+      "videoSpeedSpeedInputAriaLabel": "Speed multiplier",
+      "videoSpeedAudioLabel": "Audio",
+      "videoSpeedAudioSync": "Sync",
+      "videoSpeedAudioMute": "Mute",
+      "videoSpeedReset": "Reset",
+      "videoSpeedUnchangedHint": "Change the playback mode or speed to enable processing",
+      "videoSpeedInvalidSpeedFormat": "Enter a speed between 0.25× and 4×",
+      "videoSpeedReverseTooLongWarning": "Reverse and ping-pong require videos up to 60s. Use Trim Video to shorten this clip first, or switch back to Normal",
+      "viewerDerivationOpVideoSpeed": "Speed & Reverse",
+      "viewerDerivationSectionVideoSpeedParams": "Speed & Reverse Parameters",
+      "viewerDerivationParamPlaybackMode": "Playback Mode",
+      "viewerDerivationParamSpeed": "Speed",
+      "viewerDerivationAudioSynced": "Synced",
+      "viewerDerivationAudioMuted": "Muted",
       "viewerDerivationAudioAssetFallback": "Audio asset",
     },
     "zh-Hans": {
@@ -15875,6 +16203,7 @@ const catalog = createCatalog<Messages>({
       "tasksFailureGuidanceAriaLabel": "生成失败恢复建议",
       "tasksFailureTechnicalDetails": "查看技术详情",
       "tasksLocalOpVideoTrim": "截取视频片段",
+      "tasksLocalOpVideoSpeed": "变速与倒放",
       "tasksLocalOpVideoMuxAudio": "合入音轨",
       "tasksLocalOpFallback": "媒体处理",
       "tasksLocalStatusProcessing": "处理中",
@@ -16777,6 +17106,9 @@ const catalog = createCatalog<Messages>({
       "nodeFrameName": "{name} 抽帧",
       "nodeVideoTrimName": "{sourceName} · 片段",
       "nodeVideoMuxAudioName": "{sourceName} · 合音",
+      "nodeVideoSpeedName": "{sourceName} · 变速",
+      "nodeVideoReverseName": "{sourceName} · 倒放",
+      "nodeVideoPingPongName": "{sourceName} · 往返",
       "errInvalidVideoFrameMode": "不支持的视频抽帧方式",
       "errInvalidVideoFrameTimestamp": "视频抽帧时间点无效",
       "errVideoFrameExtractTimeout": "视频抽帧超时",
@@ -16786,6 +17118,11 @@ const catalog = createCatalog<Messages>({
       "errVideoTrimInvalidRange": "截取区间无效，请检查起止时间",
       "errVideoTrimTooShort": "截取片段时长至少需要 0.1 秒",
       "errVideoTrimFullRangeUnchanged": "截取区间与原视频完整时长相同，请调整起止时间",
+      "errVideoSpeedInvalidParams": "变速与倒放参数无效，请检查模式与倍速设置",
+      "errVideoSpeedUnchanged": "当前仍为 1× 正放，请调整播放模式或倍速后再开始处理",
+      "errVideoSpeedReverseTooLong": "倒放与往返循环仅支持 60 秒以内的视频，请先使用截取视频片段裁短",
+      "errVideoSpeedReverseMemoryLimit": "该视频分辨率与时长超出倒放内存上限，请先使用截取视频片段裁短或改用正放变速",
+      "errVideoSpeedOutputTooShort": "预计输出时长至少需要 0.1 秒",
       "errVideoMuxInvalidParams": "合音参数无效，请检查音轨与选项配置",
       "errVideoMuxInvalidOffset": "音轨起始偏移超出当前视频可用范围",
       "errVideoMuxOutputTooShort": "合音后的输出时长至少需要 0.1 秒",
@@ -17063,6 +17400,38 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamAudioDuration": "音频时长",
       "viewerDerivationParamOutputFormat": "输出格式",
       "viewerDerivationFadeNone": "无",
+      "canvasMenuSpeedVideo": "变速与倒放",
+      "canvasVideoSpeedQueued": "已将「{name}」加入变速与倒放队列",
+      "videoSpeedSubmitFailed": "提交变速与倒放失败",
+      "videoSpeedTitle": "变速与倒放",
+      "videoSpeedClose": "关闭",
+      "videoSpeedCancel": "取消",
+      "videoSpeedConfirm": "开始处理",
+      "videoSpeedPlay": "播放预览",
+      "videoSpeedPause": "暂停预览",
+      "videoSpeedVideoAriaLabel": "视频变速与倒放预览",
+      "videoSpeedVideoLoadFailed": "视频预览加载失败",
+      "videoSpeedTimelineAriaLabel": "预览时间轴",
+      "videoSpeedModeLabel": "播放模式",
+      "videoSpeedModeNormal": "正放",
+      "videoSpeedModeReverse": "倒放",
+      "videoSpeedModePingPong": "往返循环",
+      "videoSpeedSpeedLabel": "倍速",
+      "videoSpeedSpeedSliderAriaLabel": "倍速滑块",
+      "videoSpeedSpeedInputAriaLabel": "倍速数值",
+      "videoSpeedAudioLabel": "伴随音轨",
+      "videoSpeedAudioSync": "同步处理",
+      "videoSpeedAudioMute": "静音",
+      "videoSpeedReset": "重置",
+      "videoSpeedUnchangedHint": "请调整播放模式或倍速以开始处理",
+      "videoSpeedInvalidSpeedFormat": "请输入 0.25 至 4 之间的倍速",
+      "videoSpeedReverseTooLongWarning": "倒放与往返循环仅支持 60 秒以内的视频，请先使用截取视频片段裁短，或切回正放",
+      "viewerDerivationOpVideoSpeed": "变速与倒放",
+      "viewerDerivationSectionVideoSpeedParams": "变速与倒放参数",
+      "viewerDerivationParamPlaybackMode": "播放模式",
+      "viewerDerivationParamSpeed": "播放倍速",
+      "viewerDerivationAudioSynced": "同步处理",
+      "viewerDerivationAudioMuted": "已静音",
       "viewerDerivationAudioAssetFallback": "音频素材",
     },
   },

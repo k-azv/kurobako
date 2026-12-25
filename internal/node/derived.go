@@ -28,6 +28,7 @@ const (
 	DerivationOpVideoExtractFrame = "video_extract_frame"
 	DerivationOpVideoTrim         = "video_trim"
 	DerivationOpAudioFade         = "audio_fade"
+	DerivationOpVideoSpeed        = "video_speed"
 	DerivationOpVideoMuxAudio     = "video_mux_audio"
 )
 
@@ -921,12 +922,25 @@ func (service *Service) assembleDerivedNodeStatements(
 	}, nil
 }
 
-func resolveDerivedMediaNodeName(operation, baseName string) string {
+func resolveDerivedMediaNodeName(operation, baseName, paramsJSON string) string {
 	switch operation {
 	case DerivationOpVideoTrim:
 		return locales.NodeVideoTrimName(baseName)
 	case DerivationOpAudioFade:
 		return locales.NodeAudioFadeName(baseName)
+	case DerivationOpVideoSpeed:
+		var payload struct {
+			Mode string `json:"mode"`
+		}
+		_ = json.Unmarshal([]byte(paramsJSON), &payload)
+		switch payload.Mode {
+		case "reverse":
+			return locales.NodeVideoReverseName(baseName)
+		case "ping_pong":
+			return locales.NodeVideoPingPongName(baseName)
+		default:
+			return locales.NodeVideoSpeedName(baseName)
+		}
 	case DerivationOpVideoMuxAudio:
 		return locales.NodeVideoMuxAudioName(baseName)
 	default:
@@ -1017,7 +1031,7 @@ func (service *Service) PrepareDerivedMediaNodeStatements(
 		operation:            req.Operation,
 		paramsJSON:           req.ParamsJSON,
 		inputs:               req.Inputs,
-		preferredNodeName:    resolveDerivedMediaNodeName(req.Operation, baseName),
+		preferredNodeName:    resolveDerivedMediaNodeName(req.Operation, baseName, req.ParamsJSON),
 		prepared:             req.Prepared,
 	})
 }

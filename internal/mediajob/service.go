@@ -1015,6 +1015,7 @@ func defaultOperations() []OperationSpec {
 	return []OperationSpec{
 		videoTrimOperationSpec(),
 		audioFadeOperationSpec(),
+		videoSpeedOperationSpec(),
 		videoMuxAudioOperationSpec(),
 	}
 }

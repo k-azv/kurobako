@@ -43,6 +43,7 @@ import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
 import { MediaViewer } from "@/features/media/MediaViewer";
+import { VideoSpeedModal } from "@/features/video-editor/VideoSpeedModal";
 import { VideoMuxAudioModal } from "@/features/video-editor/VideoMuxAudioModal";
 import { VideoTrimModal } from "@/features/video-editor/VideoTrimModal";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
@@ -73,6 +74,7 @@ function renderWorkspaceOverlays(
           exportState={slot.exportState}
           onEditImage={slot.openImageEditFromViewer}
           onTrimVideo={slot.openVideoTrimFromViewer}
+          onSpeedVideo={slot.openVideoSpeedFromViewer}
           onFadeAudio={slot.openAudioFadeFromViewer}
           onMuxAudio={slot.openVideoMuxFromViewer}
           tasksByID={slot.viewerTasksByID}
@@ -195,6 +197,23 @@ function renderWorkspaceOverlays(
               sourceAssetID: slot.videoTrimTarget!.sourceAssetID,
               startMs,
               endMs,
+            })
+          }
+        />
+      ) : null}
+
+      {slot.videoSpeedTarget ? (
+        <VideoSpeedModal
+          open
+          sourceURL={slot.videoSpeedTarget.media.media_url}
+          sourceName={slot.videoSpeedTarget.media.name}
+          durationMs={slot.videoSpeedTarget.media.duration_ms}
+          onClose={slot.closeVideoSpeed}
+          onSubmit={(params) =>
+            slot.commitVideoSpeed({
+              sourceNodeID: slot.videoSpeedTarget!.sourceNodeID,
+              sourceAssetID: slot.videoSpeedTarget!.sourceAssetID,
+              ...params,
             })
           }
         />

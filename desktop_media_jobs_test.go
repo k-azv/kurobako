@@ -166,6 +166,43 @@ func TestMediaJobsSubmitAudioFadeBindingAndErrors(t *testing.T) {
 	}
 }
 
+func TestMediaJobsSubmitVideoSpeedBindingAndErrors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gate := t.TempDir()
+	startedFile := filepath.Join(gate, "started")
+	releaseFile := filepath.Join(gate, "release")
+	s := openDesktopServices(t, func(opts *app.Options) {
+		opts.MediaJobs.FFmpegPath = writeDesktopFakeFFmpeg(t, startedFile, releaseFile, 0)
+		opts.MediaJobs.TermGrace = 100 * time.Millisecond
+	})
+	api := mediaJobsAPI{services: s}
+
+	proj := must(s.Projects.CreateProject(ctx, "视频变速倒放绑定"))(t)
+	nodeID, vid := importDesktopVideoNode(t, s, proj.ID)
+
+	_, err := api.SubmitVideoSpeed(ctx, app.SubmitVideoSpeedRequest{
+		ProjectID: proj.ID, SourceNodeID: nodeID, SourceAssetID: vid.ID,
+		Mode: mediajob.VideoSpeedModeNormal, SpeedPercent: 100, AudioMode: mediajob.VideoSpeedAudioModeSync,
+	})
+	if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != mediajob.CodeVideoSpeedUnchanged ||
+		!strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("unchanged SubmitVideoSpeed err = %v", err)
+	}
+
+	job := must(api.SubmitVideoSpeed(ctx, app.SubmitVideoSpeedRequest{
+		ProjectID: proj.ID, SourceNodeID: nodeID, SourceAssetID: vid.ID,
+		Mode: mediajob.VideoSpeedModeReverse, SpeedPercent: 150, AudioMode: mediajob.VideoSpeedAudioModeSync,
+	}))(t)
+	if job.Operation != mediajob.OperationVideoSpeed || job.SourceNodeKind != "video" {
+		t.Fatalf("SubmitVideoSpeed summary = %#v", job)
+	}
+	cancelled := must(api.CancelJob(ctx, job.ID))(t)
+	if cancelled.Status != mediajob.StatusCancelled {
+		t.Fatalf("CancelJob = %#v", cancelled)
+	}
+}
+
 func TestQuitGuardCombinesCountsAndCancelLeavesJobsActive(t *testing.T) {
 	t.Parallel()
 	if runDesktopChild(t, "TestQuitGuardCombinesCountsAndCancelLeavesJobsActive") {

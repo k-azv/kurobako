@@ -1,5 +1,6 @@
 import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { AudioFadeTarget } from "@/components/shared/audioFade";
+import type { VideoSpeedTarget } from "@/components/shared/videoSpeed";
 import type { VideoMuxTarget } from "@/components/shared/videoMux";
 import type { VideoTrimTarget } from "@/components/shared/videoTrim";
 import type {
@@ -18,6 +19,7 @@ import {
   useCanvasVideoFrameExtract,
   type CanvasVideoFrameExtractController,
 } from "./useCanvasVideoFrameExtract";
+import { useCanvasVideoSpeed, type CanvasVideoSpeedController } from "./useCanvasVideoSpeed";
 import { useCanvasVideoMux, type CanvasVideoMuxController } from "./useCanvasVideoMux";
 import { useCanvasVideoTrim, type CanvasVideoTrimController } from "./useCanvasVideoTrim";
 
@@ -62,6 +64,10 @@ type DerivedMediaOverlaySlotProps = Pick<
   | "openVideoTrimFromViewer"
   | "closeVideoTrim"
   | "commitVideoTrim"
+  | "videoSpeedTarget"
+  | "openVideoSpeedFromViewer"
+  | "closeVideoSpeed"
+  | "commitVideoSpeed"
   | "audioFadeTarget"
   | "openAudioFadeFromViewer"
   | "closeAudioFade"
@@ -76,6 +82,7 @@ export interface CanvasDerivedMediaToolsController {
   readonly imageEdit: CanvasDerivedImageEditorController;
   readonly videoFrameExtract: CanvasVideoFrameExtractController;
   readonly videoTrim: CanvasVideoTrimController;
+  readonly videoSpeed: CanvasVideoSpeedController;
   readonly audioFade: CanvasAudioFadeController;
   readonly videoMux: CanvasVideoMuxController;
   readonly hasActiveEditor: boolean;
@@ -88,6 +95,7 @@ export function useCanvasDerivedMediaTools(
 ): CanvasDerivedMediaToolsController {
   const [imageEditTarget, setImageEditTarget] = useState<DerivedImageEditTarget | null>(null);
   const [videoTrimTarget, setVideoTrimTarget] = useState<VideoTrimTarget | null>(null);
+  const [videoSpeedTarget, setVideoSpeedTarget] = useState<VideoSpeedTarget | null>(null);
   const [audioFadeTarget, setAudioFadeTarget] = useState<AudioFadeTarget | null>(null);
   const [videoMuxTarget, setVideoMuxTarget] = useState<VideoMuxTarget | null>(null);
 
@@ -137,6 +145,18 @@ export function useCanvasDerivedMediaTools(
     handoffFocusToNodeCard: options.handoffFocusToNodeCard,
   });
 
+  const videoSpeed = useCanvasVideoSpeed({
+    projectID: options.projectID,
+    target: videoSpeedTarget,
+    setTarget: setVideoSpeedTarget,
+    flow: options.flow,
+    setConfigurationNode: options.setConfigurationNode,
+    closeEditing: options.closeEditing,
+    closeViewer: options.closeViewer,
+    showNotice: options.notices.showNotice,
+    handoffFocusToNodeCard: options.handoffFocusToNodeCard,
+  });
+
   const audioFade = useCanvasAudioFade({
     projectID: options.projectID,
     target: audioFadeTarget,
@@ -164,12 +184,13 @@ export function useCanvasDerivedMediaTools(
   const clearMatching = (shouldClose: (nodeID: string) => boolean) => {
     imageEdit.clearMatching(shouldClose);
     videoTrim.clearMatching(shouldClose);
+    videoSpeed.clearMatching(shouldClose);
     audioFade.clearMatching(shouldClose);
     videoMux.clearMatching(shouldClose);
   };
 
   const hasActiveEditor = Boolean(
-    imageEditTarget || videoTrimTarget || audioFadeTarget || videoMuxTarget,
+    imageEditTarget || videoTrimTarget || videoSpeedTarget || audioFadeTarget || videoMuxTarget,
   );
   const overlayProps: DerivedMediaOverlaySlotProps = {
     pendingViewerVideoFrameReload: videoFrameExtract.pendingViewerReload,
@@ -183,6 +204,10 @@ export function useCanvasDerivedMediaTools(
     openVideoTrimFromViewer: videoTrim.openFromViewer,
     closeVideoTrim: videoTrim.close,
     commitVideoTrim: videoTrim.commit,
+    videoSpeedTarget,
+    openVideoSpeedFromViewer: videoSpeed.openFromViewer,
+    closeVideoSpeed: videoSpeed.close,
+    commitVideoSpeed: videoSpeed.commit,
     audioFadeTarget,
     openAudioFadeFromViewer: audioFade.openFromViewer,
     closeAudioFade: audioFade.close,
@@ -197,6 +222,7 @@ export function useCanvasDerivedMediaTools(
     imageEdit,
     videoFrameExtract,
     videoTrim,
+    videoSpeed,
     audioFade,
     videoMux,
     hasActiveEditor,

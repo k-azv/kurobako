@@ -544,3 +544,91 @@ func TestVerifyDerivedAudioSourceAndAudioFadeNaming(t *testing.T) {
 		t.Fatalf("deleted source audio fade = %#v", deleted)
 	}
 }
+
+// serial: 依赖全局界面语言存储
+func TestPrepareDerivedMediaNodeVideoSpeedModeNaming(t *testing.T) {
+	previousLocale := testLocale.Load()
+	testLocale.Store("zh-Hans")
+	t.Cleanup(func() { testLocale.Store(previousLocale) })
+
+	f := newConfigPlanFixture(t)
+	createNodeTestProject(t, f.store, "proj-speed")
+	srcAsset := importTestVideoMP4(t, f.assets, "proj-speed", "clip.mp4")
+
+	srcNode := node.NewNode("proj-speed", "video")
+	srcNode.Name = "镜头01"
+	srcNode.CurrentAssetID = srcAsset.ID
+	srcNode.TypeLocked = true
+	srcStmts, err := f.nodes.CreateNodeStatements(srcNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, srcStmts); err != nil {
+		t.Fatal(err)
+	}
+
+	makeSpeedReq := func(sourceNodeID, sourceNodeName, paramsJSON, suffix string) node.DerivedMediaNodeRequest {
+		return node.DerivedMediaNodeRequest{
+			ProjectID:      "proj-speed",
+			SourceNodeID:   sourceNodeID,
+			SourceNodeName: sourceNodeName,
+			OutputKind:     "video",
+			Operation:      node.DerivationOpVideoSpeed,
+			ParamsJSON:     paramsJSON,
+			Inputs: []asset.AssetDerivationInput{{
+				SlotIndex: 0, Role: "source", Kind: "video", Name: srcAsset.Name,
+				InputAssetID: srcAsset.ID, InputBlobID: srcAsset.BlobID,
+			}},
+			ArchiveSuffix: suffix,
+			Prepared:      prepareTestVideoMedia(t, f, "proj-speed"),
+		}
+	}
+
+	zhCases := []struct {
+		paramsJSON string
+		suffix     string
+		wantName   string
+	}{
+		{`{"mode":"normal","speed_percent":200}`, "-speed-200pct", "镜头01 · 变速"},
+		{`{"mode":"normal","speed_percent":50}`, "-speed-50pct", "镜头01 · 变速 2"},
+		{`{"mode":"reverse","speed_percent":100}`, "-reverse-100pct", "镜头01 · 倒放"},
+		{`{"mode":"ping_pong","speed_percent":150}`, "-pingpong-150pct", "镜头01 · 往返"},
+		{`{}`, "-speed-125pct", "镜头01 · 变速 3"},
+	}
+	var firstNodeID string
+	for i, tc := range zhCases {
+		out := commitPreparedDerivedMedia(t, f, makeSpeedReq(srcNode.ID, srcNode.Name, tc.paramsJSON, tc.suffix))
+		if i == 0 {
+			firstNodeID = out.Node.ID
+		}
+		if out.Node.Name != tc.wantName || !out.Node.NameIsAuto || !out.SourceConnected ||
+			out.Node.Media == nil || !out.Node.Media.HasDerivation || out.Node.Media.HasMetadata {
+			t.Fatalf("zh case %d got name=%q media=%#v, want %q", i, out.Node.Name, out.Node.Media, tc.wantName)
+		}
+	}
+
+	testLocale.Store("en")
+	enCases := []struct {
+		sourceID   string
+		sourceName string
+		paramsJSON string
+		suffix     string
+		wantName   string
+	}{
+		{srcNode.ID, srcNode.Name, `{"mode":"normal","speed_percent":200}`, "-speed-200pct", "镜头01 · Speed"},
+		{srcNode.ID, srcNode.Name, `{"mode":"reverse","speed_percent":100}`, "-reverse-100pct", "镜头01 · Reverse"},
+		{srcNode.ID, srcNode.Name, `{"mode":"ping_pong","speed_percent":100}`, "-pingpong-100pct", "镜头01 · Ping-Pong"},
+		{"deleted-speed-src", "Shot A", `{"mode":"reverse","speed_percent":200}`, "-reverse-200pct", "Shot A · Reverse"},
+	}
+	for i, tc := range enCases {
+		out := commitPreparedDerivedMedia(t, f, makeSpeedReq(tc.sourceID, tc.sourceName, tc.paramsJSON, tc.suffix))
+		if out.Node.Name != tc.wantName || !out.Node.NameIsAuto {
+			t.Fatalf("en case %d got name=%q, want %q", i, out.Node.Name, tc.wantName)
+		}
+	}
+
+	reloaded, err := f.nodes.GetNode(f.ctx, firstNodeID)
+	if err != nil || reloaded.Name != "镜头01 · 变速" {
+		t.Fatalf("frozen zh-Hans name mutated: %#v err=%v", reloaded, err)
+	}
+}

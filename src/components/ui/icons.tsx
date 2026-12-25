@@ -30,6 +30,7 @@ import {
   FolderInput as KubaiFolderInput,
   FolderOpen as KubaiFolderOpen,
   FolderPlus as KubaiFolderPlus,
+  Gauge as KubaiGauge,
   Globe as KubaiGlobe,
   Hand as KubaiHand,
   Heading1 as KubaiHeading1,
@@ -147,6 +148,7 @@ export const Folder: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolder
 export const FolderInput: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderInput);
 export const FolderOpen: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderOpen);
 export const FolderPlus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderPlus);
+export const Gauge: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiGauge);
 export const Globe: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiGlobe);
 export const Hand: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiHand);
 export const Heading1: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiHeading1);

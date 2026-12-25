@@ -1,11 +1,11 @@
 # mediajob
 
-管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go)、[video_mux_audio.go](video_mux_audio.go) 与 [process.go](process.go)
+管理纯内存的本地 FFmpeg 后台转码任务队列与注册制操作执行器，公开契约见 [doc.go](doc.go)、[types.go](types.go)、[service.go](service.go)、[video_trim.go](video_trim.go)、[audio_fade.go](audio_fade.go)、[video_speed.go](video_speed.go)、[video_mux_audio.go](video_mux_audio.go) 与 [process.go](process.go)
 
 ## 职责与依赖边界
 
 - 与云端 AI 生成引擎（[generation](../generation/README.md)）完全平行独立，仅依赖 [asset](../asset/README.md) 与 [platform](../platform/README.md)，不写入 SQLite 任务表，不锁定画布源节点，也不导入 `generation`、`node`、`project`、`undo`、`locales` 或桌面 GUI 包
-- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置操作为 `OperationVideoTrim`（`"video_trim"`）、`OperationAudioFade`（`"audio_fade"`）与 `OperationVideoMuxAudio`（`"video_mux_audio"`）
+- 所有本地转码工具通过 `OperationSpec` 注册接入，队列调度引擎本身不包含具体工具的条件分支；内置操作为 `OperationVideoTrim`（`"video_trim"`）、`OperationAudioFade`（`"audio_fade"`）、`OperationVideoSpeed`（`"video_speed"`）与 `OperationVideoMuxAudio`（`"video_mux_audio"`）
 - 业务参数校验、预期输出时长计算、FFmpeg 命令构造与衍生参数组装唯一归属各自 `OperationSpec`（不在 `internal/node` 重复编写工具参数校验），产物落盘通过装配层注入的 `OutputCommitter` 完成
 
 ## 核心状态与生命周期
@@ -31,6 +31,12 @@
 - `ffprobe` 跳过 `attached_pic` 封面流选取首个可播放音频流并显式 `-map 0:<audioIndex> -vn`；有效音轨时长优先取选中流时长，缺失回退容器时长与入队 `source_duration_ms`，以此复核最小时长与不重叠约束、计算 `ExpectedDurationUS` 与淡出起点；滤镜固定使用线性 `tri` 曲线（`afade=t=in/out:...:curve=tri`）并保持源容器格式输出：`wav` → `pcm_s16le`、`mp3` → `libmp3lame -q:a 2`、`flac` → `flac`、`ogg` 按源流编码选 `libvorbis -q:a 5` 或 `libopus -b:a 128k`
 - 输出校验要求就绪音频且 `DurationMS > 0`，与有效音轨时长双向容差不超过 `min(250, max(50, effective_duration_ms / 2))` 毫秒；产出 `AudioFadeOutputParams` 写入 `asset_derivations.params_json`（含 `fade_in_ms`、`fade_out_ms`、`curve`、`source_duration_ms`、`output_duration_ms`、`output_format`），归档后缀格式为 `-fade-in<mm>m<ss>s<mmm>ms-out<mm>m<ss>s<mmm>ms`
 
+## `video_speed` 操作契约
+
+- 输入固定为单个 `kind = "video"`、`role = "source"` 引用，`VideoSpeedParams` 在纯内存中校验 `mode`（`"normal"` / `"reverse"` / `"ping_pong"`）、`audio_mode`（`"sync"` / `"mute"`）、整数百分比 `speed_percent`（`25..400`）与 `source_duration_ms > 0`（否则 `CodeVideoSpeedInvalidParams`）；无论 `audio_mode` 为何，拒绝 `normal + 100`（`CodeVideoSpeedUnchanged`）；`reverse` 与 `ping_pong` 校验源时长 `<= 60_000ms`（`CodeVideoSpeedReverseTooLong`），预期输出时长下限 `>= 100ms`（`CodeVideoSpeedOutputTooShort`）
+- `Prepare` 经 `ffprobe` 跳过 `attached_pic` 封面流定位首个可播放视频与音频流（含旋转后显示宽高、帧率、起始偏移与流时长），以视频流有效时长（缺失回退容器时长与入队时长）复核 `60s` 与 `100ms` 边界并将目标恒定帧率钳制至 `[1, 120]`（缺失默认 `30`）；`reverse` 与 `ping_pong` 先转 `yuv420p` 且仅在探测帧率 `> 120fps` 时下采样再进 `reverse`（及 `ping_pong` 的 `split=2`），按 `width * height * 1.5 * targetFPS * durationSec <= 2 GiB` 复核帧缓冲上限（`CodeVideoSpeedReverseMemoryLimit`）；`sync` 且源含音轨时先按相对起始偏移 `adelay` 或 `atrim` 并串联 `apad,atrim=0:<effectiveVideoDurationSec>` 对齐至视频时间轴，再按每级 `[0.5, 2.0]` 级联保调 `atempo` 与 `areverse` / 交错 `concat`，静音或无音轨显式 `-an`；附加 `-loglevel error -xerror` 输出标准恒定帧率 H.264/AAC MP4
+- 输出校验复核存在视频流（`mute` 模式下同时要求无音频流），按帧量化容差 `clamp(ceil(3000 / targetFPS), 80, 300)` 对输出容器时长及视频流时长（存在时）均执行双向容差校验；产出 `VideoSpeedOutputParams` 写入 `asset_derivations.params_json`（含 `mode`、`speed_percent`、`audio_mode`、`has_audio`、`source_duration_ms`、`output_duration_ms`、`source_width`、`source_height`、`output_width`、`output_height`），归档后缀格式为 `-speed-<pct>pct` / `-reverse-<pct>pct` / `-pingpong-<pct>pct`
+
 ## `video_mux_audio` 操作契约与只读音轨探测
 
 - `ProbeVideoAudio(ctx, path)` 复用共享流探测辅助函数解析首个非封面视频流（跳过 `attached_pic`）与音频流存在性，缺失 `ffprobe` 时返回 `CodeFFmpegNotFound`
@@ -42,12 +48,12 @@
 
 ## 错误码与验证
 
-稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`video_mux_invalid_params`、`video_mux_invalid_offset`、`video_mux_output_too_short`、`video_mux_source_no_audio`、`video_mux_silent_output`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
+稳定错误码定义于 [types.go](types.go)：`ffmpeg_not_found`、`video_trim_invalid_range`、`video_trim_too_short`、`video_trim_full_range_unchanged`、`audio_fade_invalid_params`、`audio_fade_source_too_short`、`audio_fade_too_short`、`audio_fade_overlap`、`audio_fade_unchanged`、`video_speed_invalid_params`、`video_speed_unchanged`、`video_speed_reverse_too_long`、`video_speed_reverse_memory_limit`、`video_speed_output_too_short`、`video_mux_invalid_params`、`video_mux_invalid_offset`、`video_mux_output_too_short`、`video_mux_source_no_audio`、`video_mux_silent_output`、`local_transcode_failed`、`local_transcode_interrupted`、`local_job_not_found`、`local_job_state_conflict`，由前端统一错误映射层本地化渲染，不向 UI 透出裸 FFmpeg stderr
 
 - 单域契约与真实 FFmpeg 验证：`CGO_ENABLED=0 go test ./internal/mediajob`
 - 并发安全验证：`CGO_ENABLED=1 go test -race ./internal/mediajob`
 - 跨平台构建核查：`GOOS=windows CGO_ENABLED=0 go test -c ./internal/mediajob -o /dev/null`
-- 无头装配与桌面退出保护见 [internal/app/media_jobs_test.go](../app/media_jobs_test.go)、[internal/app/audio_fade_test.go](../app/audio_fade_test.go) 与 [desktop_media_jobs_test.go](../../desktop_media_jobs_test.go)
+- 无头装配与桌面退出保护见 [internal/app/media_jobs_test.go](../app/media_jobs_test.go)、[internal/app/audio_fade_test.go](../app/audio_fade_test.go)、[internal/app/video_speed_test.go](../app/video_speed_test.go) 与 [desktop_media_jobs_test.go](../../desktop_media_jobs_test.go)
 
 ## 扩展新操作
 

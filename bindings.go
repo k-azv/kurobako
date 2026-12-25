@@ -992,6 +992,13 @@ func (api mediaJobsAPI) SubmitAudioFade(ctx context.Context, req app.SubmitAudio
 	return wireValue(api.services.SubmitAudioFade(ctx, req))
 }
 
+func (api mediaJobsAPI) SubmitVideoSpeed(ctx context.Context, req app.SubmitVideoSpeedRequest) (mediajob.JobSummary, error) {
+	if api.services == nil {
+		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+	}
+	return wireValue(api.services.SubmitVideoSpeed(ctx, req))
+}
+
 func (api mediaJobsAPI) ProbeVideoAudio(ctx context.Context, projectID, assetID string) (app.VideoAudioProbeResult, error) {
 	if api.services == nil {
 		return wireValue(app.VideoAudioProbeResult{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))

@@ -1314,6 +1314,16 @@ export interface SubmitVideoMuxAudioRequest {
   source_bounds: SourceBounds;
 }
 
+export interface SubmitVideoSpeedRequest {
+  project_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  mode: string;
+  speed_percent: number;
+  audio_mode: string;
+  source_bounds: SourceBounds;
+}
+
 export interface SubmitVideoTrimRequest {
   project_id: string;
   source_node_id: string;
@@ -1835,6 +1845,9 @@ export const MediaJobs = {
   },
   submitVideoMuxAudio(req: SubmitVideoMuxAudioRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitVideoMuxAudio", req);
+  },
+  submitVideoSpeed(req: SubmitVideoSpeedRequest): Promise<JobSummary> {
+    return call("MediaJobs.SubmitVideoSpeed", req);
   },
   submitVideoTrim(req: SubmitVideoTrimRequest): Promise<JobSummary> {
     return call("MediaJobs.SubmitVideoTrim", req);

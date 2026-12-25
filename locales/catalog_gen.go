@@ -10998,6 +10998,22 @@ func (msgs Messages) TasksLocalOpVideoTrim() string {
 	return Catalog.Format(msgs.locale, "tasksLocalOpVideoTrim", nil)
 }
 
+// TasksLocalOpVideoSpeed says "Speed & Reverse"
+// in the language the app shows.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for video speed, reverse, and ping-pong processing.
+func TasksLocalOpVideoSpeed() string { return In(i18n.Locale()).TasksLocalOpVideoSpeed() }
+
+// TasksLocalOpVideoSpeed says "Speed & Reverse"
+// in the language of msgs.
+//
+// Localized operation label shown on local media job cards and completion
+// notices for video speed, reverse, and ping-pong processing.
+func (msgs Messages) TasksLocalOpVideoSpeed() string {
+	return Catalog.Format(msgs.locale, "tasksLocalOpVideoSpeed", nil)
+}
+
 // TasksLocalOpVideoMuxAudio says "Mux Audio"
 // in the language the app shows.
 //
@@ -24904,6 +24920,60 @@ func (msgs Messages) NodeVideoMuxAudioName(sourceName string) string {
 	return Catalog.Format(msgs.locale, "nodeVideoMuxAudioName", map[string]any{"sourceName": sourceName})
 }
 
+// NodeVideoSpeedName says "{sourceName} · Speed"
+// in the language the app shows.
+//
+// Default automatic node name for a video node created by adjusting the
+// playback speed of a source video node.
+func NodeVideoSpeedName(sourceName string) string {
+	return In(i18n.Locale()).NodeVideoSpeedName(sourceName)
+}
+
+// NodeVideoSpeedName says "{sourceName} · Speed"
+// in the language of msgs.
+//
+// Default automatic node name for a video node created by adjusting the
+// playback speed of a source video node.
+func (msgs Messages) NodeVideoSpeedName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeVideoSpeedName", map[string]any{"sourceName": sourceName})
+}
+
+// NodeVideoReverseName says "{sourceName} · Reverse"
+// in the language the app shows.
+//
+// Default automatic node name for a video node created by reversing a
+// source video node.
+func NodeVideoReverseName(sourceName string) string {
+	return In(i18n.Locale()).NodeVideoReverseName(sourceName)
+}
+
+// NodeVideoReverseName says "{sourceName} · Reverse"
+// in the language of msgs.
+//
+// Default automatic node name for a video node created by reversing a
+// source video node.
+func (msgs Messages) NodeVideoReverseName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeVideoReverseName", map[string]any{"sourceName": sourceName})
+}
+
+// NodeVideoPingPongName says "{sourceName} · Ping-Pong"
+// in the language the app shows.
+//
+// Default automatic node name for a video node created by applying a single
+// ping-pong loop to a source video node.
+func NodeVideoPingPongName(sourceName string) string {
+	return In(i18n.Locale()).NodeVideoPingPongName(sourceName)
+}
+
+// NodeVideoPingPongName says "{sourceName} · Ping-Pong"
+// in the language of msgs.
+//
+// Default automatic node name for a video node created by applying a single
+// ping-pong loop to a source video node.
+func (msgs Messages) NodeVideoPingPongName(sourceName string) string {
+	return Catalog.Format(msgs.locale, "nodeVideoPingPongName", map[string]any{"sourceName": sourceName})
+}
+
 // ErrInvalidVideoFrameMode says "Unsupported video frame extraction mode"
 // in the language the app shows.
 //
@@ -25046,6 +25116,86 @@ func ErrVideoTrimFullRangeUnchanged() string {
 // video.
 func (msgs Messages) ErrVideoTrimFullRangeUnchanged() string {
 	return Catalog.Format(msgs.locale, "errVideoTrimFullRangeUnchanged", nil)
+}
+
+// ErrVideoSpeedInvalidParams says "Invalid speed and reverse parameters. Check the playback mode and speed"
+// in the language the app shows.
+//
+// Error when video speed mode, audio mode, speed percentage, or source
+// duration is invalid.
+func ErrVideoSpeedInvalidParams() string { return In(i18n.Locale()).ErrVideoSpeedInvalidParams() }
+
+// ErrVideoSpeedInvalidParams says "Invalid speed and reverse parameters. Check the playback mode and speed"
+// in the language of msgs.
+//
+// Error when video speed mode, audio mode, speed percentage, or source
+// duration is invalid.
+func (msgs Messages) ErrVideoSpeedInvalidParams() string {
+	return Catalog.Format(msgs.locale, "errVideoSpeedInvalidParams", nil)
+}
+
+// ErrVideoSpeedUnchanged says "Playback is still 1× normal. Change the mode or speed before processing"
+// in the language the app shows.
+//
+// Error when submitting normal 1x playback with no timeline transformation.
+func ErrVideoSpeedUnchanged() string { return In(i18n.Locale()).ErrVideoSpeedUnchanged() }
+
+// ErrVideoSpeedUnchanged says "Playback is still 1× normal. Change the mode or speed before processing"
+// in the language of msgs.
+//
+// Error when submitting normal 1x playback with no timeline transformation.
+func (msgs Messages) ErrVideoSpeedUnchanged() string {
+	return Catalog.Format(msgs.locale, "errVideoSpeedUnchanged", nil)
+}
+
+// ErrVideoSpeedReverseTooLong says "Reverse and ping-pong only support videos up to 60 seconds. Use Trim Video to shorten it first"
+// in the language the app shows.
+//
+// Error when reverse or ping-pong is requested for a video longer than 60
+// seconds.
+func ErrVideoSpeedReverseTooLong() string { return In(i18n.Locale()).ErrVideoSpeedReverseTooLong() }
+
+// ErrVideoSpeedReverseTooLong says "Reverse and ping-pong only support videos up to 60 seconds. Use Trim Video to shorten it first"
+// in the language of msgs.
+//
+// Error when reverse or ping-pong is requested for a video longer than 60
+// seconds.
+func (msgs Messages) ErrVideoSpeedReverseTooLong() string {
+	return Catalog.Format(msgs.locale, "errVideoSpeedReverseTooLong", nil)
+}
+
+// ErrVideoSpeedReverseMemoryLimit says "This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed"
+// in the language the app shows.
+//
+// Error when estimated decoded frame buffer memory for reverse or ping-pong
+// exceeds the safety limit.
+func ErrVideoSpeedReverseMemoryLimit() string {
+	return In(i18n.Locale()).ErrVideoSpeedReverseMemoryLimit()
+}
+
+// ErrVideoSpeedReverseMemoryLimit says "This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed"
+// in the language of msgs.
+//
+// Error when estimated decoded frame buffer memory for reverse or ping-pong
+// exceeds the safety limit.
+func (msgs Messages) ErrVideoSpeedReverseMemoryLimit() string {
+	return Catalog.Format(msgs.locale, "errVideoSpeedReverseMemoryLimit", nil)
+}
+
+// ErrVideoSpeedOutputTooShort says "Estimated output duration must be at least 0.1 seconds"
+// in the language the app shows.
+//
+// Error when the calculated output duration after speed adjustment is
+// shorter than 100ms.
+func ErrVideoSpeedOutputTooShort() string { return In(i18n.Locale()).ErrVideoSpeedOutputTooShort() }
+
+// ErrVideoSpeedOutputTooShort says "Estimated output duration must be at least 0.1 seconds"
+// in the language of msgs.
+//
+// Error when the calculated output duration after speed adjustment is
+// shorter than 100ms.
+func (msgs Messages) ErrVideoSpeedOutputTooShort() string {
+	return Catalog.Format(msgs.locale, "errVideoSpeedOutputTooShort", nil)
 }
 
 // ErrVideoMuxInvalidParams says "Invalid audio mux settings. Check the selected tracks and options"
@@ -28139,7 +28289,7 @@ func (msgs Messages) ViewerDerivationDurationShortest() string {
 // ViewerDerivationParamOutputDuration says "Output Duration"
 // in the language the app shows.
 //
-// Row label for the resulting duration of the muxed output video.
+// Row label for the resulting output duration of a derived media asset.
 func ViewerDerivationParamOutputDuration() string {
 	return In(i18n.Locale()).ViewerDerivationParamOutputDuration()
 }
@@ -28147,7 +28297,7 @@ func ViewerDerivationParamOutputDuration() string {
 // ViewerDerivationParamOutputDuration says "Output Duration"
 // in the language of msgs.
 //
-// Row label for the resulting duration of the muxed output video.
+// Row label for the resulting output duration of a derived media asset.
 func (msgs Messages) ViewerDerivationParamOutputDuration() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationParamOutputDuration", nil)
 }
@@ -29372,6 +29522,496 @@ func ViewerDerivationFadeNone() string { return In(i18n.Locale()).ViewerDerivati
 // source info.
 func (msgs Messages) ViewerDerivationFadeNone() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationFadeNone", nil)
+}
+
+// CanvasMenuSpeedVideo says "Speed & Reverse"
+// in the language the app shows.
+//
+// Menu item and viewer action label for opening the video speed and reverse
+// workbench modal.
+func CanvasMenuSpeedVideo() string { return In(i18n.Locale()).CanvasMenuSpeedVideo() }
+
+// CanvasMenuSpeedVideo says "Speed & Reverse"
+// in the language of msgs.
+//
+// Menu item and viewer action label for opening the video speed and reverse
+// workbench modal.
+func (msgs Messages) CanvasMenuSpeedVideo() string {
+	return Catalog.Format(msgs.locale, "canvasMenuSpeedVideo", nil)
+}
+
+// CanvasVideoSpeedQueued says "Queued speed & reverse for \"{name}\""
+// in the language the app shows.
+//
+// Brief canvas notice shown after a video speed or reverse job is queued in
+// the background.
+func CanvasVideoSpeedQueued(name string) string {
+	return In(i18n.Locale()).CanvasVideoSpeedQueued(name)
+}
+
+// CanvasVideoSpeedQueued says "Queued speed & reverse for \"{name}\""
+// in the language of msgs.
+//
+// Brief canvas notice shown after a video speed or reverse job is queued in
+// the background.
+func (msgs Messages) CanvasVideoSpeedQueued(name string) string {
+	return Catalog.Format(msgs.locale, "canvasVideoSpeedQueued", map[string]any{"name": name})
+}
+
+// VideoSpeedSubmitFailed says "Failed to queue speed & reverse"
+// in the language the app shows.
+//
+// Fallback error message when submitting a video speed or reverse job
+// fails.
+func VideoSpeedSubmitFailed() string { return In(i18n.Locale()).VideoSpeedSubmitFailed() }
+
+// VideoSpeedSubmitFailed says "Failed to queue speed & reverse"
+// in the language of msgs.
+//
+// Fallback error message when submitting a video speed or reverse job
+// fails.
+func (msgs Messages) VideoSpeedSubmitFailed() string {
+	return Catalog.Format(msgs.locale, "videoSpeedSubmitFailed", nil)
+}
+
+// VideoSpeedTitle says "Speed & Reverse"
+// in the language the app shows.
+//
+// Dialog title for the video speed and reverse workbench modal.
+func VideoSpeedTitle() string { return In(i18n.Locale()).VideoSpeedTitle() }
+
+// VideoSpeedTitle says "Speed & Reverse"
+// in the language of msgs.
+//
+// Dialog title for the video speed and reverse workbench modal.
+func (msgs Messages) VideoSpeedTitle() string {
+	return Catalog.Format(msgs.locale, "videoSpeedTitle", nil)
+}
+
+// VideoSpeedClose says "Close"
+// in the language the app shows.
+//
+// Accessible label for the close button in the video speed modal.
+func VideoSpeedClose() string { return In(i18n.Locale()).VideoSpeedClose() }
+
+// VideoSpeedClose says "Close"
+// in the language of msgs.
+//
+// Accessible label for the close button in the video speed modal.
+func (msgs Messages) VideoSpeedClose() string {
+	return Catalog.Format(msgs.locale, "videoSpeedClose", nil)
+}
+
+// VideoSpeedCancel says "Cancel"
+// in the language the app shows.
+//
+// Cancel button label in the video speed modal footer.
+func VideoSpeedCancel() string { return In(i18n.Locale()).VideoSpeedCancel() }
+
+// VideoSpeedCancel says "Cancel"
+// in the language of msgs.
+//
+// Cancel button label in the video speed modal footer.
+func (msgs Messages) VideoSpeedCancel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedCancel", nil)
+}
+
+// VideoSpeedConfirm says "Start Processing"
+// in the language the app shows.
+//
+// Primary submit button label in the video speed modal footer.
+func VideoSpeedConfirm() string { return In(i18n.Locale()).VideoSpeedConfirm() }
+
+// VideoSpeedConfirm says "Start Processing"
+// in the language of msgs.
+//
+// Primary submit button label in the video speed modal footer.
+func (msgs Messages) VideoSpeedConfirm() string {
+	return Catalog.Format(msgs.locale, "videoSpeedConfirm", nil)
+}
+
+// VideoSpeedPlay says "Play preview"
+// in the language the app shows.
+//
+// Accessible label for the play button in the video speed preview.
+func VideoSpeedPlay() string { return In(i18n.Locale()).VideoSpeedPlay() }
+
+// VideoSpeedPlay says "Play preview"
+// in the language of msgs.
+//
+// Accessible label for the play button in the video speed preview.
+func (msgs Messages) VideoSpeedPlay() string {
+	return Catalog.Format(msgs.locale, "videoSpeedPlay", nil)
+}
+
+// VideoSpeedPause says "Pause preview"
+// in the language the app shows.
+//
+// Accessible label for the pause button in the video speed preview.
+func VideoSpeedPause() string { return In(i18n.Locale()).VideoSpeedPause() }
+
+// VideoSpeedPause says "Pause preview"
+// in the language of msgs.
+//
+// Accessible label for the pause button in the video speed preview.
+func (msgs Messages) VideoSpeedPause() string {
+	return Catalog.Format(msgs.locale, "videoSpeedPause", nil)
+}
+
+// VideoSpeedVideoAriaLabel says "Video speed and reverse preview"
+// in the language the app shows.
+//
+// Accessible label for the video player inside the video speed modal.
+func VideoSpeedVideoAriaLabel() string { return In(i18n.Locale()).VideoSpeedVideoAriaLabel() }
+
+// VideoSpeedVideoAriaLabel says "Video speed and reverse preview"
+// in the language of msgs.
+//
+// Accessible label for the video player inside the video speed modal.
+func (msgs Messages) VideoSpeedVideoAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedVideoAriaLabel", nil)
+}
+
+// VideoSpeedVideoLoadFailed says "Failed to load video preview"
+// in the language the app shows.
+//
+// Error alert shown when the video element fails to load in the speed
+// modal.
+func VideoSpeedVideoLoadFailed() string { return In(i18n.Locale()).VideoSpeedVideoLoadFailed() }
+
+// VideoSpeedVideoLoadFailed says "Failed to load video preview"
+// in the language of msgs.
+//
+// Error alert shown when the video element fails to load in the speed
+// modal.
+func (msgs Messages) VideoSpeedVideoLoadFailed() string {
+	return Catalog.Format(msgs.locale, "videoSpeedVideoLoadFailed", nil)
+}
+
+// VideoSpeedTimelineAriaLabel says "Preview timeline"
+// in the language the app shows.
+//
+// Accessible label for the preview scrubber timeline in the video speed
+// modal.
+func VideoSpeedTimelineAriaLabel() string { return In(i18n.Locale()).VideoSpeedTimelineAriaLabel() }
+
+// VideoSpeedTimelineAriaLabel says "Preview timeline"
+// in the language of msgs.
+//
+// Accessible label for the preview scrubber timeline in the video speed
+// modal.
+func (msgs Messages) VideoSpeedTimelineAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedTimelineAriaLabel", nil)
+}
+
+// VideoSpeedModeLabel says "Playback mode"
+// in the language the app shows.
+//
+// Label for the playback mode segmented control in the video speed modal.
+func VideoSpeedModeLabel() string { return In(i18n.Locale()).VideoSpeedModeLabel() }
+
+// VideoSpeedModeLabel says "Playback mode"
+// in the language of msgs.
+//
+// Label for the playback mode segmented control in the video speed modal.
+func (msgs Messages) VideoSpeedModeLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedModeLabel", nil)
+}
+
+// VideoSpeedModeNormal says "Normal"
+// in the language the app shows.
+//
+// Playback mode option for forward speed adjustment.
+func VideoSpeedModeNormal() string { return In(i18n.Locale()).VideoSpeedModeNormal() }
+
+// VideoSpeedModeNormal says "Normal"
+// in the language of msgs.
+//
+// Playback mode option for forward speed adjustment.
+func (msgs Messages) VideoSpeedModeNormal() string {
+	return Catalog.Format(msgs.locale, "videoSpeedModeNormal", nil)
+}
+
+// VideoSpeedModeReverse says "Reverse"
+// in the language the app shows.
+//
+// Playback mode option for reversed playback.
+func VideoSpeedModeReverse() string { return In(i18n.Locale()).VideoSpeedModeReverse() }
+
+// VideoSpeedModeReverse says "Reverse"
+// in the language of msgs.
+//
+// Playback mode option for reversed playback.
+func (msgs Messages) VideoSpeedModeReverse() string {
+	return Catalog.Format(msgs.locale, "videoSpeedModeReverse", nil)
+}
+
+// VideoSpeedModePingPong says "Ping-Pong"
+// in the language the app shows.
+//
+// Playback mode option for a single forward-then-reverse loop cycle.
+func VideoSpeedModePingPong() string { return In(i18n.Locale()).VideoSpeedModePingPong() }
+
+// VideoSpeedModePingPong says "Ping-Pong"
+// in the language of msgs.
+//
+// Playback mode option for a single forward-then-reverse loop cycle.
+func (msgs Messages) VideoSpeedModePingPong() string {
+	return Catalog.Format(msgs.locale, "videoSpeedModePingPong", nil)
+}
+
+// VideoSpeedSpeedLabel says "Speed"
+// in the language the app shows.
+//
+// Label for the speed multiplier controls in the video speed modal.
+func VideoSpeedSpeedLabel() string { return In(i18n.Locale()).VideoSpeedSpeedLabel() }
+
+// VideoSpeedSpeedLabel says "Speed"
+// in the language of msgs.
+//
+// Label for the speed multiplier controls in the video speed modal.
+func (msgs Messages) VideoSpeedSpeedLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedSpeedLabel", nil)
+}
+
+// VideoSpeedSpeedSliderAriaLabel says "Speed multiplier slider"
+// in the language the app shows.
+//
+// Accessible label for the precision speed slider in the video speed modal.
+func VideoSpeedSpeedSliderAriaLabel() string {
+	return In(i18n.Locale()).VideoSpeedSpeedSliderAriaLabel()
+}
+
+// VideoSpeedSpeedSliderAriaLabel says "Speed multiplier slider"
+// in the language of msgs.
+//
+// Accessible label for the precision speed slider in the video speed modal.
+func (msgs Messages) VideoSpeedSpeedSliderAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedSpeedSliderAriaLabel", nil)
+}
+
+// VideoSpeedSpeedInputAriaLabel says "Speed multiplier"
+// in the language the app shows.
+//
+// Accessible label for the numeric speed multiplier input in the video
+// speed modal.
+func VideoSpeedSpeedInputAriaLabel() string { return In(i18n.Locale()).VideoSpeedSpeedInputAriaLabel() }
+
+// VideoSpeedSpeedInputAriaLabel says "Speed multiplier"
+// in the language of msgs.
+//
+// Accessible label for the numeric speed multiplier input in the video
+// speed modal.
+func (msgs Messages) VideoSpeedSpeedInputAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedSpeedInputAriaLabel", nil)
+}
+
+// VideoSpeedAudioLabel says "Audio"
+// in the language the app shows.
+//
+// Label for the audio track handling segmented control in the video speed
+// modal.
+func VideoSpeedAudioLabel() string { return In(i18n.Locale()).VideoSpeedAudioLabel() }
+
+// VideoSpeedAudioLabel says "Audio"
+// in the language of msgs.
+//
+// Label for the audio track handling segmented control in the video speed
+// modal.
+func (msgs Messages) VideoSpeedAudioLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedAudioLabel", nil)
+}
+
+// VideoSpeedAudioSync says "Sync"
+// in the language the app shows.
+//
+// Audio mode option that transforms the companion audio track in sync with
+// video.
+func VideoSpeedAudioSync() string { return In(i18n.Locale()).VideoSpeedAudioSync() }
+
+// VideoSpeedAudioSync says "Sync"
+// in the language of msgs.
+//
+// Audio mode option that transforms the companion audio track in sync with
+// video.
+func (msgs Messages) VideoSpeedAudioSync() string {
+	return Catalog.Format(msgs.locale, "videoSpeedAudioSync", nil)
+}
+
+// VideoSpeedAudioMute says "Mute"
+// in the language the app shows.
+//
+// Audio mode option that strips audio from the output video.
+func VideoSpeedAudioMute() string { return In(i18n.Locale()).VideoSpeedAudioMute() }
+
+// VideoSpeedAudioMute says "Mute"
+// in the language of msgs.
+//
+// Audio mode option that strips audio from the output video.
+func (msgs Messages) VideoSpeedAudioMute() string {
+	return Catalog.Format(msgs.locale, "videoSpeedAudioMute", nil)
+}
+
+// VideoSpeedReset says "Reset"
+// in the language the app shows.
+//
+// Button label that resets mode, speed, audio mode, and preview position to
+// defaults.
+func VideoSpeedReset() string { return In(i18n.Locale()).VideoSpeedReset() }
+
+// VideoSpeedReset says "Reset"
+// in the language of msgs.
+//
+// Button label that resets mode, speed, audio mode, and preview position to
+// defaults.
+func (msgs Messages) VideoSpeedReset() string {
+	return Catalog.Format(msgs.locale, "videoSpeedReset", nil)
+}
+
+// VideoSpeedUnchangedHint says "Change the playback mode or speed to enable processing"
+// in the language the app shows.
+//
+// Hint explaining why Start Processing is disabled while playback remains
+// normal 1x.
+func VideoSpeedUnchangedHint() string { return In(i18n.Locale()).VideoSpeedUnchangedHint() }
+
+// VideoSpeedUnchangedHint says "Change the playback mode or speed to enable processing"
+// in the language of msgs.
+//
+// Hint explaining why Start Processing is disabled while playback remains
+// normal 1x.
+func (msgs Messages) VideoSpeedUnchangedHint() string {
+	return Catalog.Format(msgs.locale, "videoSpeedUnchangedHint", nil)
+}
+
+// VideoSpeedInvalidSpeedFormat says "Enter a speed between 0.25× and 4×"
+// in the language the app shows.
+//
+// Inline validation error shown when the entered speed multiplier is
+// invalid or out of range.
+func VideoSpeedInvalidSpeedFormat() string { return In(i18n.Locale()).VideoSpeedInvalidSpeedFormat() }
+
+// VideoSpeedInvalidSpeedFormat says "Enter a speed between 0.25× and 4×"
+// in the language of msgs.
+//
+// Inline validation error shown when the entered speed multiplier is
+// invalid or out of range.
+func (msgs Messages) VideoSpeedInvalidSpeedFormat() string {
+	return Catalog.Format(msgs.locale, "videoSpeedInvalidSpeedFormat", nil)
+}
+
+// VideoSpeedReverseTooLongWarning says "Reverse and ping-pong require videos up to 60s. Use Trim Video to shorten this clip first, or switch back to Normal"
+// in the language the app shows.
+//
+// Inline warning shown when reverse or ping-pong is selected for a video
+// longer than 60 seconds.
+func VideoSpeedReverseTooLongWarning() string {
+	return In(i18n.Locale()).VideoSpeedReverseTooLongWarning()
+}
+
+// VideoSpeedReverseTooLongWarning says "Reverse and ping-pong require videos up to 60s. Use Trim Video to shorten this clip first, or switch back to Normal"
+// in the language of msgs.
+//
+// Inline warning shown when reverse or ping-pong is selected for a video
+// longer than 60 seconds.
+func (msgs Messages) VideoSpeedReverseTooLongWarning() string {
+	return Catalog.Format(msgs.locale, "videoSpeedReverseTooLongWarning", nil)
+}
+
+// ViewerDerivationOpVideoSpeed says "Speed & Reverse"
+// in the language the app shows.
+//
+// Human-readable operation label for video speed, reverse, and ping-pong
+// derivations.
+func ViewerDerivationOpVideoSpeed() string { return In(i18n.Locale()).ViewerDerivationOpVideoSpeed() }
+
+// ViewerDerivationOpVideoSpeed says "Speed & Reverse"
+// in the language of msgs.
+//
+// Human-readable operation label for video speed, reverse, and ping-pong
+// derivations.
+func (msgs Messages) ViewerDerivationOpVideoSpeed() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationOpVideoSpeed", nil)
+}
+
+// ViewerDerivationSectionVideoSpeedParams says "Speed & Reverse Parameters"
+// in the language the app shows.
+//
+// Section heading and table caption for video speed parameters in the media
+// viewer source info panel.
+func ViewerDerivationSectionVideoSpeedParams() string {
+	return In(i18n.Locale()).ViewerDerivationSectionVideoSpeedParams()
+}
+
+// ViewerDerivationSectionVideoSpeedParams says "Speed & Reverse Parameters"
+// in the language of msgs.
+//
+// Section heading and table caption for video speed parameters in the media
+// viewer source info panel.
+func (msgs Messages) ViewerDerivationSectionVideoSpeedParams() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationSectionVideoSpeedParams", nil)
+}
+
+// ViewerDerivationParamPlaybackMode says "Playback Mode"
+// in the language the app shows.
+//
+// Row label for the playback mode of a video speed derivation.
+func ViewerDerivationParamPlaybackMode() string {
+	return In(i18n.Locale()).ViewerDerivationParamPlaybackMode()
+}
+
+// ViewerDerivationParamPlaybackMode says "Playback Mode"
+// in the language of msgs.
+//
+// Row label for the playback mode of a video speed derivation.
+func (msgs Messages) ViewerDerivationParamPlaybackMode() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamPlaybackMode", nil)
+}
+
+// ViewerDerivationParamSpeed says "Speed"
+// in the language the app shows.
+//
+// Row label for the speed multiplier of a video speed derivation.
+func ViewerDerivationParamSpeed() string { return In(i18n.Locale()).ViewerDerivationParamSpeed() }
+
+// ViewerDerivationParamSpeed says "Speed"
+// in the language of msgs.
+//
+// Row label for the speed multiplier of a video speed derivation.
+func (msgs Messages) ViewerDerivationParamSpeed() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationParamSpeed", nil)
+}
+
+// ViewerDerivationAudioSynced says "Synced"
+// in the language the app shows.
+//
+// Value shown when a video speed derivation keeps a synchronized
+// transformed audio track.
+func ViewerDerivationAudioSynced() string { return In(i18n.Locale()).ViewerDerivationAudioSynced() }
+
+// ViewerDerivationAudioSynced says "Synced"
+// in the language of msgs.
+//
+// Value shown when a video speed derivation keeps a synchronized
+// transformed audio track.
+func (msgs Messages) ViewerDerivationAudioSynced() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationAudioSynced", nil)
+}
+
+// ViewerDerivationAudioMuted says "Muted"
+// in the language the app shows.
+//
+// Value shown when a video speed derivation intentionally mutes the audio
+// track.
+func ViewerDerivationAudioMuted() string { return In(i18n.Locale()).ViewerDerivationAudioMuted() }
+
+// ViewerDerivationAudioMuted says "Muted"
+// in the language of msgs.
+//
+// Value shown when a video speed derivation intentionally mutes the audio
+// track.
+func (msgs Messages) ViewerDerivationAudioMuted() string {
+	return Catalog.Format(msgs.locale, "viewerDerivationAudioMuted", nil)
 }
 
 // ViewerDerivationAudioAssetFallback says "Audio asset"

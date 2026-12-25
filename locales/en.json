@@ -3614,6 +3614,10 @@
   "@tasksLocalOpVideoTrim": {
     "description": "Localized operation label shown on local media job cards and completion notices for video trimming."
   },
+  "tasksLocalOpVideoSpeed": "Speed & Reverse",
+  "@tasksLocalOpVideoSpeed": {
+    "description": "Localized operation label shown on local media job cards and completion notices for video speed, reverse, and ping-pong processing."
+  },
   "tasksLocalOpVideoMuxAudio": "Mux Audio",
   "@tasksLocalOpVideoMuxAudio": {
     "description": "Localized operation label shown on local media job cards and completion notices for muxing an audio track into a video."
@@ -8264,6 +8268,36 @@
       }
     }
   },
+  "nodeVideoSpeedName": "{sourceName} · Speed",
+  "@nodeVideoSpeedName": {
+    "description": "Default automatic node name for a video node created by adjusting the playback speed of a source video node.",
+    "placeholders": {
+      "sourceName": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "nodeVideoReverseName": "{sourceName} · Reverse",
+  "@nodeVideoReverseName": {
+    "description": "Default automatic node name for a video node created by reversing a source video node.",
+    "placeholders": {
+      "sourceName": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "nodeVideoPingPongName": "{sourceName} · Ping-Pong",
+  "@nodeVideoPingPongName": {
+    "description": "Default automatic node name for a video node created by applying a single ping-pong loop to a source video node.",
+    "placeholders": {
+      "sourceName": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
   "errInvalidVideoFrameMode": "Unsupported video frame extraction mode",
   "@errInvalidVideoFrameMode": {
     "description": "Error when a video frame extraction request uses a mode other than first, current, or last."
@@ -8299,6 +8333,26 @@
   "errVideoTrimFullRangeUnchanged": "Trim range matches the full video. Adjust the start or end time",
   "@errVideoTrimFullRangeUnchanged": {
     "description": "Error when a submitted video trim covers the entire unchanged source video."
+  },
+  "errVideoSpeedInvalidParams": "Invalid speed and reverse parameters. Check the playback mode and speed",
+  "@errVideoSpeedInvalidParams": {
+    "description": "Error when video speed mode, audio mode, speed percentage, or source duration is invalid."
+  },
+  "errVideoSpeedUnchanged": "Playback is still 1× normal. Change the mode or speed before processing",
+  "@errVideoSpeedUnchanged": {
+    "description": "Error when submitting normal 1x playback with no timeline transformation."
+  },
+  "errVideoSpeedReverseTooLong": "Reverse and ping-pong only support videos up to 60 seconds. Use Trim Video to shorten it first",
+  "@errVideoSpeedReverseTooLong": {
+    "description": "Error when reverse or ping-pong is requested for a video longer than 60 seconds."
+  },
+  "errVideoSpeedReverseMemoryLimit": "This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed",
+  "@errVideoSpeedReverseMemoryLimit": {
+    "description": "Error when estimated decoded frame buffer memory for reverse or ping-pong exceeds the safety limit."
+  },
+  "errVideoSpeedOutputTooShort": "Estimated output duration must be at least 0.1 seconds",
+  "@errVideoSpeedOutputTooShort": {
+    "description": "Error when the calculated output duration after speed adjustment is shorter than 100ms."
   },
   "errVideoMuxInvalidParams": "Invalid audio mux settings. Check the selected tracks and options",
   "@errVideoMuxInvalidParams": {
@@ -9246,7 +9300,7 @@
   },
   "viewerDerivationParamOutputDuration": "Output Duration",
   "@viewerDerivationParamOutputDuration": {
-    "description": "Row label for the resulting duration of the muxed output video."
+    "description": "Row label for the resulting output duration of a derived media asset."
   },
   "viewerDerivationRoleMuxAudio": "Audio Track",
   "@viewerDerivationRoleMuxAudio": {
@@ -9617,6 +9671,140 @@
   "viewerDerivationFadeNone": "None",
   "@viewerDerivationFadeNone": {
     "description": "Value shown for an inactive (zero-length) fade-in or fade-out side in source info."
+  },
+  "canvasMenuSpeedVideo": "Speed & Reverse",
+  "@canvasMenuSpeedVideo": {
+    "description": "Menu item and viewer action label for opening the video speed and reverse workbench modal."
+  },
+  "canvasVideoSpeedQueued": "Queued speed & reverse for \"{name}\"",
+  "@canvasVideoSpeedQueued": {
+    "description": "Brief canvas notice shown after a video speed or reverse job is queued in the background.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Shot 1"
+      }
+    }
+  },
+  "videoSpeedSubmitFailed": "Failed to queue speed & reverse",
+  "@videoSpeedSubmitFailed": {
+    "description": "Fallback error message when submitting a video speed or reverse job fails."
+  },
+  "videoSpeedTitle": "Speed & Reverse",
+  "@videoSpeedTitle": {
+    "description": "Dialog title for the video speed and reverse workbench modal."
+  },
+  "videoSpeedClose": "Close",
+  "@videoSpeedClose": {
+    "description": "Accessible label for the close button in the video speed modal."
+  },
+  "videoSpeedCancel": "Cancel",
+  "@videoSpeedCancel": {
+    "description": "Cancel button label in the video speed modal footer."
+  },
+  "videoSpeedConfirm": "Start Processing",
+  "@videoSpeedConfirm": {
+    "description": "Primary submit button label in the video speed modal footer."
+  },
+  "videoSpeedPlay": "Play preview",
+  "@videoSpeedPlay": {
+    "description": "Accessible label for the play button in the video speed preview."
+  },
+  "videoSpeedPause": "Pause preview",
+  "@videoSpeedPause": {
+    "description": "Accessible label for the pause button in the video speed preview."
+  },
+  "videoSpeedVideoAriaLabel": "Video speed and reverse preview",
+  "@videoSpeedVideoAriaLabel": {
+    "description": "Accessible label for the video player inside the video speed modal."
+  },
+  "videoSpeedVideoLoadFailed": "Failed to load video preview",
+  "@videoSpeedVideoLoadFailed": {
+    "description": "Error alert shown when the video element fails to load in the speed modal."
+  },
+  "videoSpeedTimelineAriaLabel": "Preview timeline",
+  "@videoSpeedTimelineAriaLabel": {
+    "description": "Accessible label for the preview scrubber timeline in the video speed modal."
+  },
+  "videoSpeedModeLabel": "Playback mode",
+  "@videoSpeedModeLabel": {
+    "description": "Label for the playback mode segmented control in the video speed modal."
+  },
+  "videoSpeedModeNormal": "Normal",
+  "@videoSpeedModeNormal": {
+    "description": "Playback mode option for forward speed adjustment."
+  },
+  "videoSpeedModeReverse": "Reverse",
+  "@videoSpeedModeReverse": {
+    "description": "Playback mode option for reversed playback."
+  },
+  "videoSpeedModePingPong": "Ping-Pong",
+  "@videoSpeedModePingPong": {
+    "description": "Playback mode option for a single forward-then-reverse loop cycle."
+  },
+  "videoSpeedSpeedLabel": "Speed",
+  "@videoSpeedSpeedLabel": {
+    "description": "Label for the speed multiplier controls in the video speed modal."
+  },
+  "videoSpeedSpeedSliderAriaLabel": "Speed multiplier slider",
+  "@videoSpeedSpeedSliderAriaLabel": {
+    "description": "Accessible label for the precision speed slider in the video speed modal."
+  },
+  "videoSpeedSpeedInputAriaLabel": "Speed multiplier",
+  "@videoSpeedSpeedInputAriaLabel": {
+    "description": "Accessible label for the numeric speed multiplier input in the video speed modal."
+  },
+  "videoSpeedAudioLabel": "Audio",
+  "@videoSpeedAudioLabel": {
+    "description": "Label for the audio track handling segmented control in the video speed modal."
+  },
+  "videoSpeedAudioSync": "Sync",
+  "@videoSpeedAudioSync": {
+    "description": "Audio mode option that transforms the companion audio track in sync with video."
+  },
+  "videoSpeedAudioMute": "Mute",
+  "@videoSpeedAudioMute": {
+    "description": "Audio mode option that strips audio from the output video."
+  },
+  "videoSpeedReset": "Reset",
+  "@videoSpeedReset": {
+    "description": "Button label that resets mode, speed, audio mode, and preview position to defaults."
+  },
+  "videoSpeedUnchangedHint": "Change the playback mode or speed to enable processing",
+  "@videoSpeedUnchangedHint": {
+    "description": "Hint explaining why Start Processing is disabled while playback remains normal 1x."
+  },
+  "videoSpeedInvalidSpeedFormat": "Enter a speed between 0.25× and 4×",
+  "@videoSpeedInvalidSpeedFormat": {
+    "description": "Inline validation error shown when the entered speed multiplier is invalid or out of range."
+  },
+  "videoSpeedReverseTooLongWarning": "Reverse and ping-pong require videos up to 60s. Use Trim Video to shorten this clip first, or switch back to Normal",
+  "@videoSpeedReverseTooLongWarning": {
+    "description": "Inline warning shown when reverse or ping-pong is selected for a video longer than 60 seconds."
+  },
+  "viewerDerivationOpVideoSpeed": "Speed & Reverse",
+  "@viewerDerivationOpVideoSpeed": {
+    "description": "Human-readable operation label for video speed, reverse, and ping-pong derivations."
+  },
+  "viewerDerivationSectionVideoSpeedParams": "Speed & Reverse Parameters",
+  "@viewerDerivationSectionVideoSpeedParams": {
+    "description": "Section heading and table caption for video speed parameters in the media viewer source info panel."
+  },
+  "viewerDerivationParamPlaybackMode": "Playback Mode",
+  "@viewerDerivationParamPlaybackMode": {
+    "description": "Row label for the playback mode of a video speed derivation."
+  },
+  "viewerDerivationParamSpeed": "Speed",
+  "@viewerDerivationParamSpeed": {
+    "description": "Row label for the speed multiplier of a video speed derivation."
+  },
+  "viewerDerivationAudioSynced": "Synced",
+  "@viewerDerivationAudioSynced": {
+    "description": "Value shown when a video speed derivation keeps a synchronized transformed audio track."
+  },
+  "viewerDerivationAudioMuted": "Muted",
+  "@viewerDerivationAudioMuted": {
+    "description": "Value shown when a video speed derivation intentionally mutes the audio track."
   },
   "viewerDerivationAudioAssetFallback": "Audio asset",
   "@viewerDerivationAudioAssetFallback": {

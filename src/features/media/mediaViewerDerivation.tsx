@@ -9,6 +9,14 @@ import { CircleSlash2, FileText } from "@/components/ui/icons";
 import { MIN_AUDIO_FADE_DURATION_MS } from "@/components/shared/audioFade";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
+import {
+  VIDEO_SPEED_MAX_PERCENT,
+  VIDEO_SPEED_MIN_PERCENT,
+  formatSpeedMultiplier,
+  isVideoSpeedAudioMode,
+  isVideoSpeedMode,
+  type VideoSpeedMode,
+} from "@/components/shared/videoSpeed";
 import { MIN_VIDEO_MUX_DURATION_MS } from "@/components/shared/videoMux";
 import { MIN_VIDEO_TRIM_DURATION_MS } from "@/components/shared/videoTrim";
 import { derivationInputRoleLabel } from "@/lib/catalogLabels";
@@ -183,6 +191,8 @@ function derivationOperationLabel(operation: string, messages: ViewerMessages): 
       return messages.viewerDerivationOpVideoExtractFrame();
     case "video_trim":
       return messages.viewerDerivationOpVideoTrim();
+    case "video_speed":
+      return messages.viewerDerivationOpVideoSpeed();
     case "audio_fade":
       return messages.viewerDerivationOpAudioFade();
     case "video_mux_audio":
@@ -206,6 +216,8 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
       return messages.viewerDerivationSectionVideoExtractFrameParams();
     case "video_trim":
       return messages.viewerDerivationSectionVideoTrimParams();
+    case "video_speed":
+      return messages.viewerDerivationSectionVideoSpeedParams();
     case "audio_fade":
       return messages.viewerDerivationSectionAudioFadeParams();
     case "video_mux_audio":
@@ -830,6 +842,113 @@ function resolveVideoTrimParameterRows(
   };
 }
 
+function derivationSpeedModeLabel(mode: VideoSpeedMode, messages: ViewerMessages): string {
+  switch (mode) {
+    case "normal":
+      return messages.videoSpeedModeNormal();
+    case "reverse":
+      return messages.videoSpeedModeReverse();
+    case "ping_pong":
+      return messages.videoSpeedModePingPong();
+  }
+}
+
+function resolveVideoSpeedParameterRows(
+  paramsJSON: string,
+  messages: ViewerMessages,
+): ViewerParametersResult {
+  const parsed = parseDerivationParamsObject(paramsJSON, messages);
+  if (!parsed.ok) return parsed;
+  const {
+    mode,
+    speed_percent,
+    audio_mode,
+    has_audio,
+    source_duration_ms,
+    output_duration_ms,
+    source_width,
+    source_height,
+    output_width,
+    output_height,
+  } = parsed.value;
+  if (
+    !isVideoSpeedMode(mode) ||
+    !isFiniteInteger(speed_percent) ||
+    speed_percent < VIDEO_SPEED_MIN_PERCENT ||
+    speed_percent > VIDEO_SPEED_MAX_PERCENT ||
+    (mode === "normal" && speed_percent === 100) ||
+    !isVideoSpeedAudioMode(audio_mode) ||
+    typeof has_audio !== "boolean" ||
+    (audio_mode === "mute" && has_audio) ||
+    !isPositiveInteger(source_duration_ms) ||
+    !isPositiveInteger(output_duration_ms) ||
+    !isPositiveInteger(source_width) ||
+    !isPositiveInteger(source_height) ||
+    !isPositiveInteger(output_width) ||
+    !isPositiveInteger(output_height)
+  ) {
+    return { ok: false, message: messages.viewerMetaParamsParseError() };
+  }
+  const modeText = derivationSpeedModeLabel(mode, messages);
+  const speedText = formatSpeedMultiplier(speed_percent);
+  const outputDuration = formatDerivationTimestamp(
+    output_duration_ms,
+    output_duration_ms % 100 !== 0,
+  );
+  const sourceDuration = formatDerivationTimestamp(
+    source_duration_ms,
+    source_duration_ms % 100 !== 0,
+  );
+  const outputSize = formatDimensions(output_width, output_height);
+  let audioTrack = messages.viewerDerivationAudioNone();
+  if (has_audio) {
+    audioTrack = messages.viewerDerivationAudioSynced();
+  } else if (audio_mode === "mute") {
+    audioTrack = messages.viewerDerivationAudioMuted();
+  }
+  return {
+    ok: true,
+    rows: [
+      {
+        key: "playback_mode",
+        label: messages.viewerDerivationParamPlaybackMode(),
+        value: modeText,
+        rawValue: modeText,
+      },
+      {
+        key: "speed",
+        label: messages.viewerDerivationParamSpeed(),
+        value: speedText,
+        rawValue: speedText,
+      },
+      {
+        key: "output_duration",
+        label: messages.viewerDerivationParamOutputDuration(),
+        value: outputDuration,
+        rawValue: outputDuration,
+      },
+      {
+        key: "source_duration",
+        label: messages.viewerDerivationParamSourceDuration(),
+        value: sourceDuration,
+        rawValue: sourceDuration,
+      },
+      {
+        key: "output_size",
+        label: messages.viewerDerivationParamOutputSize(),
+        value: outputSize,
+        rawValue: outputSize,
+      },
+      {
+        key: "audio_track",
+        label: messages.viewerDerivationParamAudioTrack(),
+        value: audioTrack,
+        rawValue: audioTrack,
+      },
+    ],
+  };
+}
+
 function isVideoMuxMode(value: unknown): value is VideoMuxAudioMode {
   return value === "replace" || value === "mix";
 }
@@ -991,6 +1110,8 @@ export function resolveDerivationParameterRows(
       return resolveVideoExtractFrameParameterRows(derivation.params_json, messages);
     case "video_trim":
       return resolveVideoTrimParameterRows(derivation.params_json, messages);
+    case "video_speed":
+      return resolveVideoSpeedParameterRows(derivation.params_json, messages);
     case "audio_fade":
       return resolveAudioFadeParameterRows(derivation.params_json, messages);
     case "video_mux_audio":

@@ -355,7 +355,8 @@ def _run_video_mux_viewer_entry_flow(
         ".map(el=>el.dataset.testid);"
     )
     trim_idx = orb_ids.index("viewer-trim-video-button")
-    assert orb_ids[trim_idx + 1] == "viewer-mux-audio-button", orb_ids
+    speed_idx = orb_ids.index("viewer-speed-video-button")
+    assert speed_idx == trim_idx + 1 and orb_ids[speed_idx + 1] == "viewer-mux-audio-button", orb_ids
 
     rd.click_selector(automation, "[data-testid=viewer-mux-audio-button]")
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before mux modal (orb)", absent=True)
@@ -383,7 +384,8 @@ def _run_video_mux_viewer_entry_flow(
         ".map(el=>el.dataset.testid);"
     )
     stage_trim_idx = stage_ids.index("viewer-stage-trim-video")
-    assert stage_ids[stage_trim_idx + 1] == "viewer-stage-mux-audio", stage_ids
+    stage_speed_idx = stage_ids.index("viewer-stage-speed-video")
+    assert stage_speed_idx == stage_trim_idx + 1 and stage_ids[stage_speed_idx + 1] == "viewer-stage-mux-audio", stage_ids
 
     rd.click_selector(automation, "[data-testid=viewer-stage-mux-audio]")
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before mux modal (stage)", absent=True)

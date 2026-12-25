@@ -311,6 +311,7 @@ export interface CanvasSurfaceProps
   openSaveDesignSheetSelection: (nodeIDs: string[]) => void;
   openImageEdit: (mode: DerivedImageEditMode, nodeID: string) => void;
   openVideoTrim: (nodeID: string) => void;
+  openVideoSpeed: (nodeID: string) => void;
   openAudioFade: (nodeID: string) => void;
   openVideoMux: (nodeID: string) => void;
   extractVideoFrame: (nodeID: string, mode: VideoExtractFrameMode) => void;
@@ -783,6 +784,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openSaveDesignSheetSelection,
     openImageEdit,
     openVideoTrim,
+    openVideoSpeed,
     openAudioFade,
     openVideoMux,
     extractVideoFrame,
@@ -1057,6 +1059,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         getVideoTimeMs: playbackSuspension.readVideoPosition,
                       }}
                       onTrimVideo={openVideoTrim}
+                      onSpeedVideo={openVideoSpeed}
                       onFadeAudio={openAudioFade}
                       onMuxAudio={openVideoMux}
                       onCrop={(nodeID) => openImageEdit("crop", nodeID)}

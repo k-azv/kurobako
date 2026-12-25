@@ -1,4 +1,4 @@
-"""领域套件 11：视频抽帧、截取视频片段、音频淡入淡出与本地转码队列双语窄视口端到端验收"""
+"""领域套件 11：视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环与本地转码队列三语言窄视口端到端验收"""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from e2e.harness import (
 )
 from e2e.media_fixtures import decode_png_rgba, sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
+from e2e.video_speed_flow import run_narrow_locale_video_speed_flow, run_video_speed_flow
 from e2e.video_mux_flow import _run_narrow_locale_mux_flow, _run_video_mux_flow
 from e2e.video_trim_flow import (
     PALETTE,
@@ -783,6 +784,10 @@ def _run_video_editing_flow(
         run_audio_fade_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path, env, video_id,
         )
+        run_video_speed_flow(
+            automation, ctx, rd, project_id, db_path, media_root, temp_path,
+            mv_video_id, v1_asset_id, video_id,
+        )
         _run_video_mux_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path,
             mv_video_id, stress_video_id,
@@ -809,12 +814,15 @@ def _run_narrow_locale_flows(
         automation, env, ctx, temp_path, locale_tag=locale_tag,
     )
     run_narrow_locale_audio_fade_flow(
-        automation, env, ctx, temp_path, db_path, locale_tag=locale_tag,
+        automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=False,
+    )
+    run_narrow_locale_video_speed_flow(
+        automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=True,
     )
 
 
 def run(ctx: SuiteContext) -> None:
-    """运行域 11 桌面无头验收（视频抽帧、截取视频片段、音频淡入淡出与本地转码队列、取消零残留、重做栈保护、退出拦截及双语窄视口布局）"""
+    """运行域 11 桌面无头验收（视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环、视频合入新音轨、取消零残留、重做栈保护、退出拦截及三语言窄视口布局）"""
     with FakeProviderServer() as fake:
         with ctx.make_temp_dir(prefix="kb-video-edit-") as temp:
             temp_path = Path(temp)
@@ -858,3 +866,24 @@ def run(ctx: SuiteContext) -> None:
                         automation, env, ctx, temp_path, db.database_path_for_pid(pid), locale_tag=tag
                     ),
                 )
+
+    with ctx.make_temp_dir(prefix="kb-vid-xa-860-") as temp:
+        temp_path = Path(temp)
+        socket_path = temp_path / "automation.sock"
+        env = make_app_env(
+            os.environ.copy(),
+            temp_path / "config",
+            temp_path / "data",
+            socket_path,
+            extra={**ctx.extra_env, "MYGO_LOCALE": "en-XA"},
+        )
+        with isolated_desktop(temp_path, env, content_size="860x560"):
+            launch_and_run(
+                ctx.app,
+                env,
+                socket_path,
+                temp_path / "video-editing-narrow-en-XA.log",
+                lambda automation, _w, pid: run_narrow_locale_video_speed_flow(
+                    automation, env, ctx, temp_path, db.database_path_for_pid(pid), locale_tag="en-XA",
+                ),
+            )

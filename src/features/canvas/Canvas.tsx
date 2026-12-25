@@ -1157,6 +1157,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               openSaveDesignSheetSelection={openSaveDesignSheetSelection}
               openImageEdit={derivedMedia.imageEdit.openFromNode}
               openVideoTrim={derivedMedia.videoTrim.openFromNode}
+              openVideoSpeed={derivedMedia.videoSpeed.openFromNode}
               openAudioFade={derivedMedia.audioFade.openFromNode}
               openVideoMux={derivedMedia.videoMux.openFromNode}
               extractVideoFrame={derivedMedia.videoFrameExtract.extractFromCanvasNode}

@@ -3,6 +3,7 @@ import {
   AudioLines,
   Crop,
   Download,
+  Gauge,
   Info,
   Paintbrush,
   PencilLine,
@@ -26,6 +27,7 @@ export interface MediaViewerStageMenuProps {
   onExport: () => void;
   onEditImage?: (mode: DerivedImageEditMode) => void;
   onTrimVideo?: () => void;
+  onSpeedVideo?: () => void;
   onFadeAudio?: () => void;
   onMuxAudio?: () => void;
   extractFrame?: {
@@ -45,6 +47,7 @@ export function MediaViewerStageMenu({
   onExport,
   onEditImage,
   onTrimVideo,
+  onSpeedVideo,
   onFadeAudio,
   onMuxAudio,
   extractFrame,
@@ -96,6 +99,15 @@ export function MediaViewerStageMenu({
           onClick={() => runAction(onTrimVideo)}
         >
           {messages.canvasMenuTrimVideo()}
+        </MenuItem>
+      ) : null}
+      {onSpeedVideo ? (
+        <MenuItem
+          testID="viewer-stage-speed-video"
+          icon={<Gauge size={15} />}
+          onClick={() => runAction(onSpeedVideo)}
+        >
+          {messages.canvasMenuSpeedVideo()}
         </MenuItem>
       ) : null}
       {onFadeAudio ? (

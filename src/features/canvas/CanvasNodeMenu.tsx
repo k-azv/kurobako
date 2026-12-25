@@ -7,6 +7,7 @@ import {
   Crop,
   Download,
   FileText,
+  Gauge,
   Info,
   Library,
   Paintbrush,
@@ -31,6 +32,7 @@ import {
   canExtractVideoFrameSource,
   type VideoExtractFrameMode,
 } from "@/components/shared/videoFrameExtract";
+import { canSpeedVideoSource } from "@/components/shared/videoSpeed";
 import { canMuxVideoSource } from "@/components/shared/videoMux";
 import { canTrimVideoSource } from "@/components/shared/videoTrim";
 import { canEditDerivedImageSource } from "@/components/shared/workspaceContracts";
@@ -51,6 +53,7 @@ export type RenderNodeMenuItemsOptions = {
   onPreview: (nodeID: string) => void;
   extractFrame: CanvasNodeExtractFrameActions;
   onTrimVideo?: (nodeID: string) => void;
+  onSpeedVideo?: (nodeID: string) => void;
   onFadeAudio?: (nodeID: string) => void;
   onMuxAudio?: (nodeID: string) => void;
   onCrop: (nodeID: string) => void;
@@ -138,6 +141,7 @@ export function renderNodeMenuItems({
   onPreview,
   extractFrame,
   onTrimVideo,
+  onSpeedVideo,
   onFadeAudio,
   onMuxAudio,
   onCrop,
@@ -198,6 +202,14 @@ export function renderNodeMenuItems({
         assetID: node.current_asset_id,
         mediaURL: node.media.media_url,
       });
+    const canSpeedVideo =
+      Boolean(onSpeedVideo) &&
+      canSpeedVideoSource({
+        kind: node.type,
+        nodeID: node.id,
+        assetID: node.current_asset_id,
+        mediaURL: node.media.media_url,
+      });
     const canFadeAudio =
       Boolean(onFadeAudio) &&
       canFadeAudioSource({
@@ -244,6 +256,15 @@ export function renderNodeMenuItems({
             onClick={() => runAction(true, () => onTrimVideo(node.id))}
           >
             {messages.canvasMenuTrimVideo()}
+          </MenuItem>
+        ) : null}
+        {canSpeedVideo && onSpeedVideo ? (
+          <MenuItem
+            testID="node-context-speed-video"
+            icon={<Gauge size={15} />}
+            onClick={() => runAction(true, () => onSpeedVideo(node.id))}
+          >
+            {messages.canvasMenuSpeedVideo()}
           </MenuItem>
         ) : null}
         {canMuxAudio && onMuxAudio ? (

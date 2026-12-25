@@ -28,6 +28,7 @@ import type {
   ViewerVideoFrameExtractRequest,
 } from "./videoFrameExtract";
 import type { AudioFadeCommitInput, AudioFadeTarget } from "./audioFade";
+import type { VideoSpeedCommitInput, VideoSpeedTarget } from "./videoSpeed";
 import type { VideoMuxCommitInput, VideoMuxTarget } from "./videoMux";
 import type { VideoTrimCommitInput, VideoTrimTarget } from "./videoTrim";
 import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
@@ -440,6 +441,10 @@ export interface CanvasOverlaySlotProps {
   openVideoTrimFromViewer: (target: VideoTrimTarget) => void;
   closeVideoTrim: () => void;
   commitVideoTrim: (commit: VideoTrimCommitInput) => Promise<void>;
+  videoSpeedTarget: VideoSpeedTarget | null;
+  openVideoSpeedFromViewer: (target: VideoSpeedTarget) => void;
+  closeVideoSpeed: () => void;
+  commitVideoSpeed: (commit: VideoSpeedCommitInput) => Promise<void>;
   audioFadeTarget: AudioFadeTarget | null;
   openAudioFadeFromViewer: (target: AudioFadeTarget) => void;
   closeAudioFade: () => void;

@@ -3876,3 +3876,248 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Video Speed & Reverse Modal (darkroom optical aperture) */
+.video-speed-stage {
+  position: relative;
+  display: flex;
+  min-height: 160px;
+  flex: 1;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  outline: none;
+  background: var(--surface-canvas);
+}
+
+.video-speed-video {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  background: var(--surface-canvas);
+}
+
+.video-speed-stage-error {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--status-failed-border);
+  border-radius: var(--corner-sm);
+  background: var(--surface-media-overlay);
+  color: var(--status-failed);
+  font-size: var(--type-sm);
+}
+
+.video-speed-deck {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.video-speed-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.video-speed-play-btn {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-pill);
+  background: var(--accent-primary);
+  color: var(--ink-inverse);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-optical),
+    transform var(--motion-micro) var(--motion-ease-optical);
+}
+
+.video-speed-play-btn:hover:not(:disabled) {
+  background: var(--accent-primary-hover);
+}
+
+.video-speed-play-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.video-speed-play-btn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.video-speed-timeline {
+  position: relative;
+  min-width: 120px;
+  height: 28px;
+  flex: 1 1 180px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.video-speed-rail {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: var(--corner-pill);
+  background: var(--surface-well);
+  box-shadow: var(--elevation-rim-subtle);
+}
+
+.video-speed-progress {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: var(--corner-pill);
+  background: var(--accent-primary);
+  pointer-events: none;
+}
+
+.video-speed-playhead {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent-primary);
+  box-shadow: var(--elevation-thumb);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.video-speed-clock {
+  flex: none;
+  color: var(--ink-primary);
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.video-speed-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.video-speed-control-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.video-speed-control-label {
+  flex: none;
+  color: var(--ink-secondary);
+  font-size: var(--type-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.video-speed-speed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.video-speed-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.video-speed-preset-active {
+  border-color: var(--border-emphasis);
+  background: var(--interactive-active);
+  color: var(--ink-primary);
+}
+
+.video-speed-slider-wrap {
+  display: flex;
+  min-width: 110px;
+  height: 24px;
+  flex: 1 1 140px;
+  align-items: center;
+}
+
+.video-speed-slider {
+  display: flex;
+  width: 100%;
+  height: 24px;
+  align-items: center;
+}
+
+.video-speed-slider .ui-slider-control {
+  width: 100%;
+  height: 24px;
+}
+
+.video-speed-slider .ui-slider-track {
+  width: 100%;
+  height: 4px;
+}
+
+.video-speed-slider .ui-slider-thumb {
+  width: 12px;
+  height: 12px;
+}
+
+.video-speed-input-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.video-speed-number-input {
+  width: 72px;
+  height: 28px;
+  padding: 0 22px 0 8px;
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-speed-input-unit {
+  position: absolute;
+  right: 8px;
+  color: var(--ink-secondary);
+  font-family: var(--type-mono);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.video-speed-hint {
+  color: var(--ink-secondary);
+  font-size: var(--type-xs);
+}
