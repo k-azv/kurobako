@@ -327,6 +327,18 @@ def _verify_mux_source_info_drawer(
     assert not _rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
     assert_layout_clean(automation, "zh mux source info drawer")
     ctx.capture_scene(automation, "video-editing-08-mux-source-info.png")
+    preview = "[data-testid=source-preview]"
+    for index, kind in enumerate(("video", "audio")):
+        dom.click(automation, f"[data-testid=metadata-input-{index}]")
+        dom.wait_selector(automation, preview + " " + kind, f"preview source {kind}")
+        dom.click(automation, preview + f" [data-testid=viewer-{kind}-play]")
+        wait_for(automation, f"return document.querySelector('{preview} {kind}').currentTime > 0;", f"play source {kind}")
+        dom.click(automation, preview + f" [data-testid=viewer-{kind}-play]")
+        dom.drag_slider(automation, preview + f" [data-testid=viewer-{kind}-scrubber] .media-scrubber-control", 0.1, 0.6)
+        wait_for(automation, f"const m=document.querySelector('{preview} {kind}');return m.paused && Math.abs(m.currentTime/m.duration-0.6)<0.1;", f"seek source {kind}")
+        dom.press_escape(automation, preview)
+        dom.wait_selector(automation, preview, f"dismiss source {kind}", absent=True)
+        assert dom.exists(automation, "[data-testid=viewer-derivation-operation]")
     dom.click(automation, "[data-testid=media-viewer] [aria-label=关闭]")
     dom.wait_selector(automation, "[data-testid=media-viewer]", "mux source info viewer close", absent=True)
 

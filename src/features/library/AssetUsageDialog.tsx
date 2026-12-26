@@ -1,3 +1,4 @@
+import { useTransientCopy } from "@/components/shared/useTransientCopy";
 import {
   useCallback,
   useEffect,
@@ -309,54 +310,6 @@ export interface LibraryTextPreviewDialogProps {
   item: AssetItem | null;
   onOpenChange: (open: boolean) => void;
   onAddToCanvas?: (item: AssetItem) => void;
-}
-
-function useTransientCopy(resetKey: unknown) {
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const timerRef = useRef<number | null>(null);
-  const sessionRef = useRef(0);
-
-  const clearTimer = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    sessionRef.current += 1;
-    clearTimer();
-    setCopyState("idle");
-    return () => {
-      sessionRef.current += 1;
-      clearTimer();
-    };
-  }, [clearTimer, resetKey]);
-
-  const scheduleReset = (session: number) => {
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null;
-      if (session === sessionRef.current) setCopyState("idle");
-    }, 1500);
-  };
-
-  const copyText = async (text: string) => {
-    const session = sessionRef.current;
-    try {
-      await navigator.clipboard.writeText(text);
-      if (session !== sessionRef.current) return;
-      clearTimer();
-      setCopyState("copied");
-      scheduleReset(session);
-    } catch {
-      if (session !== sessionRef.current) return;
-      clearTimer();
-      setCopyState("failed");
-      scheduleReset(session);
-    }
-  };
-
-  return { copyState, copyText };
 }
 
 export function LibraryTextPreviewDialog({

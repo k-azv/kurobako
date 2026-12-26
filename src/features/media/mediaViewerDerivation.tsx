@@ -55,13 +55,27 @@ export interface MediaSourceInputRow {
   readonly removed: boolean;
 }
 
-export function renderSourceInputRows(
-  inputs: readonly MediaSourceInputRow[],
-  previews: Record<string, MediaPreview>,
-  highlightedSlotIndex: number | null,
-  emptyMessage: string,
-  describe: (input: MediaSourceInputRow) => { displayName: string; slotMeta: string },
-): React.JSX.Element {
+export type PreviewSource = (
+  input: MediaSourceInputRow,
+  name: string,
+  trigger: HTMLButtonElement,
+) => void;
+
+export function renderSourceInputRows({
+  inputs,
+  previews,
+  highlightedSlotIndex,
+  emptyMessage,
+  onPreview,
+  describe,
+}: {
+  inputs: readonly MediaSourceInputRow[];
+  previews: Record<string, MediaPreview>;
+  highlightedSlotIndex: number | null;
+  emptyMessage: string;
+  onPreview: PreviewSource;
+  describe: (input: MediaSourceInputRow) => { displayName: string; slotMeta: string };
+}): React.JSX.Element {
   const messages = activeMessages();
   const rowBase =
     "flex min-w-0 items-center gap-2.5 rounded-xs px-1.5 py-1.5 transition-[background-color,box-shadow] duration-150 ease-optical";
@@ -88,10 +102,18 @@ export function renderSourceInputRows(
             );
         }
         return (
-          <div
+          <button
+            type="button"
+            disabled={
+              input.removed ||
+              !input.input_asset_id ||
+              (input.kind !== "text" && !previews[input.input_asset_id]?.media_url)
+            }
+            onClick={(event) => onPreview(input, displayName, event.currentTarget)}
             key={input.slot_index}
             className={cn(
               rowBase,
+              "w-full border-0 bg-transparent text-left enabled:cursor-pointer enabled:hover:bg-interactive-hover",
               index > 0 && "border-t border-border-subtle/60",
               input.removed && "bg-status-failed-soft/55 text-status-failed",
               highlighted &&
@@ -139,7 +161,7 @@ export function renderSourceInputRows(
                 {slotMeta}
               </small>
             </span>
-          </div>
+          </button>
         );
       })}
     </div>
@@ -580,6 +602,7 @@ export function resolveDerivationParameterRows(
 }
 
 export interface DerivationSourceContentProps {
+  onPreview: PreviewSource;
   derivation: AssetDerivation;
   previews: Record<string, MediaPreview>;
   parameters: ViewerParametersResult;
@@ -587,6 +610,7 @@ export interface DerivationSourceContentProps {
 }
 
 export function DerivationSourceContent({
+  onPreview,
   derivation,
   previews,
   parameters,
@@ -655,12 +679,13 @@ export function DerivationSourceContent({
         <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
           {messages.viewerDerivationSectionSources()}
         </span>
-        {renderSourceInputRows(
-          derivation.inputs,
+        {renderSourceInputRows({
+          inputs: derivation.inputs,
           previews,
-          null,
-          messages.viewerDerivationNoSources(),
-          (input) => {
+          highlightedSlotIndex: null,
+          emptyMessage: messages.viewerDerivationNoSources(),
+          onPreview,
+          describe: (input) => {
             let fallbackName: string;
             switch (input.kind) {
               case "video":
@@ -684,7 +709,7 @@ export function DerivationSourceContent({
               slotMeta: derivationInputRoleLabel(input.role, input.kind),
             };
           },
-        )}
+        })}
       </div>
     </>
   );

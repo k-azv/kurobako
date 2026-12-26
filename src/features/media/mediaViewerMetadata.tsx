@@ -1,3 +1,4 @@
+import { SourcePreviewDialog, type SourcePreview } from "./SourcePreviewDialog";
 import {
   useCallback,
   useEffect,
@@ -37,6 +38,7 @@ import {
   DerivationSourceContent,
   isDerivationSourceInfoMode,
   renderSourceInputRows,
+  type PreviewSource,
   resolveDerivationParameterRows,
   type ViewerParameterRow,
   type ViewerParametersResult,
@@ -295,6 +297,7 @@ interface MetadataPanelApplyControl {
 }
 
 interface MetadataPanelProps {
+  onPreviewInput?: () => void;
   open?: boolean;
   metadata: AssetMetadata | null;
   derivation?: AssetDerivation | null;
@@ -314,6 +317,7 @@ export function MetadataPanel(props: MetadataPanelProps): React.JSX.Element {
 }
 
 function MetadataPanelContent({
+  onPreviewInput,
   open = true,
   metadata,
   derivation = null,
@@ -343,6 +347,11 @@ function MetadataPanelContent({
   );
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [preview, setPreview] = useState<SourcePreview | null>(null);
+  const openPreview: PreviewSource = (input, name, trigger) => {
+    onPreviewInput?.();
+    setPreview({ input, name, trigger });
+  };
   const [highlightedSlotIndex, setHighlightedSlotIndex] = useState<number | null>(null);
 
   useEffect(() => {
@@ -543,18 +552,26 @@ function MetadataPanelContent({
               <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
                 {messages.viewerMetaSectionDirectInputs()}
               </span>
-              {renderMetadataInputs(metadata, previews, highlightedSlotIndex)}
+              {renderMetadataInputs(metadata, previews, highlightedSlotIndex, openPreview)}
             </div>
           </>
         ) : null}
         {isSourceInfo && derivation && derivationParams ? (
           <DerivationSourceContent
+            onPreview={openPreview}
             derivation={derivation}
             previews={previews}
             parameters={derivationParams}
             renderTable={renderParameterTable}
           />
         ) : null}
+        {preview && (
+          <SourcePreviewDialog
+            preview={preview}
+            media={previews[preview.input.input_asset_id]}
+            onClose={() => setPreview(null)}
+          />
+        )}
         {error ? (
           <p className="m-0 text-[11px] text-status-failed select-text" role="alert">
             {error}
@@ -821,14 +838,16 @@ function renderMetadataInputs(
   metadata: AssetMetadata,
   previews: Record<string, MediaPreview>,
   highlightedSlotIndex: number | null,
+  onPreview: PreviewSource,
 ) {
   const messages = activeMessages();
-  return renderSourceInputRows(
-    metadata.inputs,
+  return renderSourceInputRows({
+    inputs: metadata.inputs,
     previews,
     highlightedSlotIndex,
-    messages.viewerMetaNoDirectInputs(),
-    (input) => ({
+    emptyMessage: messages.viewerMetaNoDirectInputs(),
+    onPreview,
+    describe: (input) => ({
       displayName: input.name || messages.sharedConfigUnnamedInput(),
       slotMeta: messages.viewerMetaInputSlotMeta(
         mediaKindLabel(input.kind),
@@ -836,7 +855,7 @@ function renderMetadataInputs(
         input.slot_index + 1,
       ),
     }),
-  );
+  });
 }
 
 interface ViewerMetadataState {

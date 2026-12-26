@@ -31,7 +31,7 @@ export interface ViewerStageMenuState {
 
 interface MediaViewerStageProps {
   kind: MediaKind;
-  onMenuChange: (menu: ViewerStageMenuState | null) => void;
+  onMenuChange?: (menu: ViewerStageMenuState | null) => void;
   media: MediaPreview;
   playback: UseMediaPlaybackResult;
   setMediaElement: (next: HTMLMediaElement | null) => void;
@@ -54,14 +54,14 @@ export function MediaViewerStage({
     if (isMediaViewerStageControlTarget(event.target)) {
       event.preventDefault();
       event.stopPropagation();
-      onMenuChange(null);
+      onMenuChange?.(null);
       return;
     }
     if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
     event.preventDefault();
     event.stopPropagation();
     stage.current?.focus({ preventScroll: true });
-    onMenuChange({
+    onMenuChange?.({
       anchor: menuPointAnchor(event.clientX, event.clientY),
       returnFocus: stage.current,
     });
@@ -78,7 +78,7 @@ export function MediaViewerStage({
     event.preventDefault();
     event.stopPropagation();
     const bounds = stage.current?.getBoundingClientRect();
-    onMenuChange({
+    onMenuChange?.({
       anchor: bounds ? menuRectAnchor(bounds) : menuPointAnchor(0, 0),
       returnFocus: stage.current,
     });
@@ -91,7 +91,7 @@ export function MediaViewerStage({
       data-media-focus="inset-overlay"
       role="group"
       aria-label={messages.viewerStageAriaLabel()}
-      aria-keyshortcuts="Shift+F10"
+      aria-keyshortcuts={onMenuChange ? "Shift+F10" : undefined}
       data-testid="media-viewer-stage"
       tabIndex={0}
       onContextMenu={openStageMenuAtPoint}

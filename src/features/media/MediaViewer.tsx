@@ -792,6 +792,7 @@ function MediaViewerContent({
             {hasMetadataPanel ? (
               <MetadataPanel
                 open={showMetadataPanel}
+                onPreviewInput={arbitrator.pauseAll}
                 metadata={metadataState.metadata}
                 derivation={metadataState.derivation}
                 mediaFlags={media}

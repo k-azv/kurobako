@@ -43,6 +43,7 @@ export const queryKeys = {
   },
   assets: {
     all: ["assets"] as const,
+    detail: (assetID: string) => ["assets", "detail", assetID] as const,
     metadata: (assetID: string) => ["assets", "metadata", assetID] as const,
     derivation: (assetID: string) => ["assets", "derivation", assetID] as const,
     previews: (assetIDs: readonly string[]) => ["assets", "previews", ...assetIDs] as const,

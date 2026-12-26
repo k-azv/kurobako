@@ -430,6 +430,19 @@ def _verify_image_versions_and_undo(
     harness.wait_for(automation, "return document.querySelector('[data-testid=metadata-input-1]')?.dataset.highlighted==='true';", "viewer prompt ref highlights direct input")
     automation.eval("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return true;")
     ctx.capture_visual(automation, "07-viewer-direct-inputs-highlight.png")
+    preview = "[data-testid=source-preview]"
+    dom.click(automation, "[data-testid=metadata-input-0]")
+    harness.wait_for(automation, "return document.querySelector('[data-testid=source-preview]')?.textContent.includes('版本一的文本引用');", "read archived text")
+    dom.press_escape(automation, preview)
+    dom.wait_selector(automation, preview, "dismiss text only", absent=True)
+    dom.click(automation, "[data-testid=metadata-input-1]")
+    dom.wait_selector(automation, preview + " img", "reference original")
+    dom.click(automation, preview + " [aria-label=放大]")
+    harness.wait_for(automation, "const img=document.querySelector('[data-testid=source-preview] img');return img.naturalWidth===320 && img.clientWidth>img.parentElement.clientWidth;", "zoom original")
+    dom.press_escape(automation, preview)
+    dom.wait_selector(automation, preview, "dismiss image only", absent=True)
+    assert dom.exists(automation, "[data-testid=viewer-metadata-panel]")
+    assert dom.get_node(automation, image_id)["current_asset_id"] == image_v1["output_asset_id"]
     dom.close_viewer(automation)
     _open_config(automation, image_id)
     ref_slot_id = next(s["id"] for s in dom.get_config(automation, image_id)["references"] if s.get("asset_id") == ref_asset)
@@ -591,6 +604,7 @@ def _verify_image_versions_and_undo(
     dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "viewer metadata panel")
     panel_text = dom.text_of(automation, "[data-testid=viewer-metadata-panel]")
     assert "版本一提示词" in panel_text and ref_name in panel_text and dom.exists(automation, "[data-testid^=metadata-input-removed-]"), panel_text
+    assert dom.exists(automation, "[data-testid^=metadata-input-removed-]:disabled")
     assert dom.text_of(automation, "[data-testid=viewer-prompt-ref-invalid]") == "@deleted-reference", panel_text
     automation.eval(
         "const p=document.querySelector('[data-testid=viewer-metadata-panel]');"
