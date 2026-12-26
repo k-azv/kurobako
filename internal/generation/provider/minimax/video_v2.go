@@ -119,7 +119,7 @@ func (*videoV2Protocol) Submit(ctx context.Context, conn generation.Connection, 
 		}
 		expansionMode = strings.TrimSpace(expansionMode)
 	}
-	prompt, err := generation.CompilePrompt(req.Prompt, req.Inputs)
+	prompt, err := generation.CompilePromptWithLabels(req.Prompt, req.Inputs, referenceLabel)
 	if err != nil {
 		return generation.SubmitOutcome{}, err
 	}

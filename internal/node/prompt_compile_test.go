@@ -184,7 +184,7 @@ func TestSubmitNodeTaskFreezesPromptAndInputsFromSameRevision(t *testing.T) {
 		t.Fatalf("requests = %d", len(reqs))
 	}
 	content := reqs[0].JSON["content"].([]any)
-	wantPrompt := "开场<Picture 3><Picture 1><Video 1>被引用文本结束\n未引用文本"
+	wantPrompt := "开场<Picture 3><Picture 1><Video 1><Text 1>结束\n\n<Text 1>\n被引用文本\n\n<Text 2>\n未引用文本"
 	if content[0].(map[string]any)["text"] != wantPrompt {
 		t.Fatalf("compiled prompt = %v", content[0].(map[string]any)["text"])
 	}
@@ -330,13 +330,13 @@ func TestSubmitNodeTaskImageDriversCompilePromptReferences(t *testing.T) {
 		promptSlot("slot-b", "independent_asset", imageB.ID, "", "reference"),
 		promptSlot("slot-extra", "node_reference", "", textExtra.ID, "reference"),
 	}, []generation.PromptToken{
-		promptTextToken("风格"), promptRefToken("slot-b"), promptRefToken("slot-text"), promptTextToken("完成"),
+		promptTextToken("风格"), promptRefToken("slot-b"), promptRefToken("slot-text"), promptTextToken("完成"), promptRefToken("slot-text"),
 	})
 	if done := submitPromptTask(t, f, target.ID); done.Status != generation.TaskStatusSucceeded {
 		t.Fatalf("h3 submit = %#v", done)
 	}
 	h3Payload := fake.Requests("/v1/images/edits")[0].JSON
-	if h3Payload["prompt"] != "风格<Picture 2>被引用完成\n未引用" {
+	if h3Payload["prompt"] != "风格<Picture 2><Text 1>完成<Text 1>\n\n<Text 1>\n被引用\n\n<Text 2>\n未引用" {
 		t.Fatalf("h3 prompt = %v", h3Payload["prompt"])
 	}
 	h3Images := h3Payload["images"].([]any)
@@ -356,7 +356,7 @@ func TestSubmitNodeTaskImageDriversCompilePromptReferences(t *testing.T) {
 	if done := submitPromptTask(t, f, single.ID); done.Status != generation.TaskStatusSucceeded {
 		t.Fatalf("image-01 submit = %#v", done)
 	}
-	if got := fake.Requests("/v1/image_generation")[0].JSON["prompt"]; got != "画面<Picture 1>被引用" {
+	if got := fake.Requests("/v1/image_generation")[0].JSON["prompt"]; got != "画面<Picture 1><Text 1>\n\n<Text 1>\n被引用" {
 		t.Fatalf("image-01 prompt = %v", got)
 	}
 }

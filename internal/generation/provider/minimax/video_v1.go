@@ -47,7 +47,7 @@ func (*videoV1Protocol) Submit(ctx context.Context, conn generation.Connection, 
 	if err != nil {
 		return generation.SubmitOutcome{}, err
 	}
-	prompt, err := generation.CompilePrompt(req.Prompt, req.Inputs)
+	prompt, err := generation.CompilePromptWithLabels(req.Prompt, req.Inputs, referenceLabel)
 	if err != nil {
 		return generation.SubmitOutcome{}, err
 	}

@@ -90,7 +90,7 @@ func (*imageProtocol) Submit(ctx context.Context, conn generation.Connection, re
 	if base == "" {
 		return generation.SubmitOutcome{}, localTaskError("minimax_base_url_missing", nil)
 	}
-	prompt, err := generation.CompilePrompt(req.Prompt, req.Inputs)
+	prompt, err := generation.CompilePromptWithLabels(req.Prompt, req.Inputs, referenceLabel)
 	if err != nil {
 		return generation.SubmitOutcome{}, err
 	}
@@ -226,7 +226,7 @@ func (*imageV1Protocol) Submit(ctx context.Context, conn generation.Connection, 
 	if base == "" {
 		return generation.SubmitOutcome{}, localTaskError("minimax_base_url_missing", nil)
 	}
-	prompt, err := generation.CompilePrompt(req.Prompt, req.Inputs)
+	prompt, err := generation.CompilePromptWithLabels(req.Prompt, req.Inputs, referenceLabel)
 	if err != nil {
 		return generation.SubmitOutcome{}, err
 	}

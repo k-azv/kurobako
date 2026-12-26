@@ -262,7 +262,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	capturedMu.Lock()
 	outbound := capturedPayload
 	capturedMu.Unlock()
-	wantCompiledPrompt := "主角用 <Picture 2> 辅以 <Picture 3> 氛围 霓虹雨夜 台词 原版台词"
+	wantCompiledPrompt := "主角用 <Picture 2> 辅以 <Picture 3> 氛围 <Text 1> 台词 <Text 2>\n\n<Text 1>\n霓虹雨夜\n\n<Text 2>\n原版台词"
 	if gotPrompt, _ := outbound["prompt"].(string); gotPrompt != wantCompiledPrompt {
 		t.Fatalf("outbound compiled prompt = %q, want %q", gotPrompt, wantCompiledPrompt)
 	}

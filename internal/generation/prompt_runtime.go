@@ -14,37 +14,36 @@ import (
 
 const mediaSniffLimit = 512
 
-// CompilePrompt 确定性编译结构化提示词引用：固定首尾帧词与通用媒体序词不随界面语言变化
 func CompilePrompt(prompt []asset.ArchivedPromptToken, inputs []MediaInput) (string, error) {
+	return CompilePromptWithLabels(prompt, inputs, func(input MediaInput, number int) string {
+		return fmt.Sprintf("{{%s %d}}", input.Kind, number)
+	})
+}
+
+// 编号按请求中各类型的输入顺序分配，提示词中的引用顺序和重复次数不影响编号
+func CompilePromptWithLabels(prompt []asset.ArchivedPromptToken, inputs []MediaInput, format func(MediaInput, int) string) (string, error) {
 	labels := map[int]string{}
 	counts := map[string]int{}
+	var blocks []string
 	for _, input := range inputs {
 		switch input.Kind {
-		case NodeKindText:
-			continue
-		case NodeKindImage:
-			counts[NodeKindImage]++
-			switch input.Role {
-			case "first_frame":
-				labels[input.SlotIndex] = "首帧"
-			case "last_frame":
-				labels[input.SlotIndex] = "尾帧"
-			default:
-				labels[input.SlotIndex] = fmt.Sprintf("<Picture %d>", counts[NodeKindImage])
+		case NodeKindText, NodeKindImage, NodeKindVideo, NodeKindAudio:
+			counts[input.Kind]++
+			label := format(input, counts[input.Kind])
+			labels[input.SlotIndex] = label
+			if input.Kind == NodeKindText {
+				blocks = append(blocks, label+"\n"+strings.TrimSpace(input.Text))
 			}
-		case NodeKindVideo:
-			counts[NodeKindVideo]++
-			labels[input.SlotIndex] = fmt.Sprintf("<Video %d>", counts[NodeKindVideo])
-		case NodeKindAudio:
-			counts[NodeKindAudio]++
-			labels[input.SlotIndex] = fmt.Sprintf("<Audio %d>", counts[NodeKindAudio])
 		}
 	}
-	compiled, referenced, err := compilePromptTokens(prompt, inputs, labels)
+	compiled, _, err := compilePromptTokens(prompt, inputs, labels)
 	if err != nil {
 		return "", err
 	}
-	return joinCompiledPrompt(compiled, unreferencedPromptText(inputs, referenced)), nil
+	if text := strings.TrimSpace(compiled); text != "" {
+		blocks = append([]string{text}, blocks...)
+	}
+	return strings.Join(blocks, "\n\n"), nil
 }
 
 // CompileTextPrompt 仅允许文本输入参与提示词；引用任何媒体输入返回 prompt_ref_unsupported_model
@@ -56,7 +55,7 @@ func CompileTextPrompt(prompt []asset.ArchivedPromptToken, inputs []MediaInput) 
 	return joinCompiledPrompt(compiled, unreferencedPromptText(inputs, referenced)), nil
 }
 
-func compilePromptTokens(prompt []asset.ArchivedPromptToken, inputs []MediaInput, mediaLabels map[int]string) (string, map[int]bool, error) {
+func compilePromptTokens(prompt []asset.ArchivedPromptToken, inputs []MediaInput, labels map[int]string) (string, map[int]bool, error) {
 	bySlot := make(map[int]MediaInput, len(inputs))
 	for _, input := range inputs {
 		bySlot[input.SlotIndex] = input
@@ -75,12 +74,12 @@ func compilePromptTokens(prompt []asset.ArchivedPromptToken, inputs []MediaInput
 			if !ok {
 				return "", nil, promptRuntimeError("prompt_ref_input_missing", map[string]string{"slotIndex": strconv.Itoa(*token.SlotIndex)})
 			}
-			if input.Kind == NodeKindText {
+			if labels == nil && input.Kind == NodeKindText {
 				builder.WriteString(strings.TrimSpace(input.Text))
 				referenced[input.SlotIndex] = true
 				continue
 			}
-			label, ok := mediaLabels[input.SlotIndex]
+			label, ok := labels[input.SlotIndex]
 			if !ok {
 				return "", nil, promptRuntimeError("prompt_ref_unsupported_model", map[string]string{"slotIndex": strconv.Itoa(*token.SlotIndex)})
 			}

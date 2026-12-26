@@ -43,7 +43,7 @@ func runtimeRef(slot int) asset.ArchivedPromptToken {
 	return asset.NewArchivedRefToken(slot, "fallback")
 }
 
-func TestCompilePromptMediaLabelsAndTextExpansion(t *testing.T) {
+func TestCompilePromptMediaLabelsAndTextBlocks(t *testing.T) {
 	t.Parallel()
 	inputs := []generation.MediaInput{
 		runtimeTestMedia(0, generation.NodeKindImage, "first_frame", []byte("a")),
@@ -61,18 +61,18 @@ func TestCompilePromptMediaLabelsAndTextExpansion(t *testing.T) {
 		asset.NewArchivedTextToken("; img="), runtimeRef(2),
 		asset.NewArchivedTextToken("; vid="), runtimeRef(3),
 		asset.NewArchivedTextToken("; aud="), runtimeRef(4),
-		asset.NewArchivedTextToken("; txt="), runtimeRef(1),
+		asset.NewArchivedTextToken("; txt="), runtimeRef(1), runtimeRef(1),
 		asset.NewArchivedTextToken(";  "),
 	}
 	compiled, err := generation.CompilePrompt(prompt, inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "first=首帧; last=尾帧; img=<Picture 2>; vid=<Video 1>; aud=<Audio 1>; txt=inline script;\nunreferenced one\nunreferenced two"
+	want := "first={{image 1}}; last={{image 3}}; img={{image 2}}; vid={{video 1}}; aud={{audio 1}}; txt={{text 1}}{{text 1}};\n\n{{text 1}}\ninline script\n\n{{text 2}}\nunreferenced one\n\n{{text 3}}\nunreferenced two"
 	if compiled != want {
 		t.Fatalf("CompilePrompt = %q, want %q", compiled, want)
 	}
-	if compiled, err := generation.CompilePrompt(nil, []generation.MediaInput{runtimeTestText(0, "only text")}); err != nil || compiled != "only text" {
+	if compiled, err := generation.CompilePrompt(nil, []generation.MediaInput{runtimeTestText(0, "only text")}); err != nil || compiled != "{{text 1}}\nonly text" {
 		t.Fatalf("text-only compile = %q, %v", compiled, err)
 	}
 }
