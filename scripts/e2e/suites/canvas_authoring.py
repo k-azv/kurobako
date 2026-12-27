@@ -446,7 +446,7 @@ def _verify_node_naming(automation: Automation, temp_path: Path) -> tuple[str, s
         "const lr=l.getBoundingClientRect(),cr=c.getBoundingClientRect(),s=getComputedStyle(l);"
         "return {fontSize:s.fontSize,opacity:Number(s.opacity),title:l.title,gap:cr.top-lr.bottom,cardHeight:cr.height};"
     )
-    assert metrics["fontSize"] == "11px" and abs(metrics["opacity"] - 0.72) < 0.02 and metrics["title"] == name_a, metrics
+    assert metrics["fontSize"] == "11px" and abs(metrics["opacity"] - 1.0) < 0.02 and metrics["title"] == name_a, metrics
     assert abs(metrics["gap"] - 6) < 1 and abs(metrics["cardHeight"] - 126) < 2, metrics
 
     src1 = write_png(temp_path / "镜头原稿.png", 7, 4, (58, 86, 116))

@@ -487,7 +487,7 @@
 
 .ticket-canvas[data-search-active="true"] .canvas-group:not([data-group-search-match]),
 .ticket-canvas[data-search-active="true"] .canvas-group-header-host:not([data-group-search-match]) {
-  opacity: 0.45;
+  opacity: 0.58;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -555,14 +555,14 @@
 }
 
 .ticket-canvas[data-search-active="true"] .canvas-node:not([data-search-match]) .node-main-card {
-  opacity: 0.62;
+  opacity: 0.78;
 }
 
 .ticket-canvas[data-search-active="true"]
   .canvas-node:not([data-search-match])
   .node-name-control:not(.is-editing)
   .node-name-trigger {
-  opacity: 0.45;
+  opacity: 0.68;
 }
 
 .react-flow__node.selected .node-main-card {
@@ -755,6 +755,95 @@
 .canvas-minimap.is-dragging,
 .canvas-minimap.is-dragging .canvas-minimap-viewport {
   cursor: grabbing;
+}
+
+/* 无框右上角收起按钮：悬停/键盘聚焦小地图时渐显，触控环境常显；暗角衬底保证图标压过亮白视口框 */
+.canvas-minimap-collapse-vignette {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 52px;
+  height: 44px;
+  background: radial-gradient(
+    circle at 86% 18%,
+    color-mix(in srgb, var(--surface-canvas) 84%, transparent) 0%,
+    color-mix(in srgb, var(--surface-canvas) 36%, transparent) 46%,
+    transparent 74%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--motion-ease-optical);
+}
+
+.canvas-minimap-collapse {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-pill);
+  background: transparent;
+  color: var(--ink-secondary);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.92);
+  cursor: pointer;
+  transition:
+    opacity var(--motion-fast) var(--motion-ease-optical),
+    transform var(--motion-fast) var(--motion-ease-optical),
+    background-color var(--motion-fast) var(--motion-ease-optical),
+    color var(--motion-fast) var(--motion-ease-optical);
+}
+
+.canvas-minimap:hover .canvas-minimap-collapse-vignette,
+.canvas-minimap:focus-within .canvas-minimap-collapse-vignette {
+  opacity: 1;
+}
+
+.canvas-minimap:hover .canvas-minimap-collapse,
+.canvas-minimap:focus-within .canvas-minimap-collapse {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+.canvas-minimap-collapse:hover {
+  background: var(--interactive-hover);
+  color: var(--ink-primary);
+}
+
+.canvas-minimap-collapse:active {
+  transform: scale(0.92);
+}
+
+:where(:root[data-focus-modality="keyboard"])
+  .canvas-minimap-collapse[data-media-focus="inset"]:focus {
+  box-shadow: inset 0 0 0 2px var(--focus-media-backdrop);
+}
+
+@media (hover: none) {
+  .canvas-minimap-collapse-vignette {
+    opacity: 1;
+  }
+
+  .canvas-minimap-collapse {
+    opacity: 1;
+    pointer-events: auto;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-minimap-collapse,
+  .canvas-minimap-collapse-vignette {
+    transition: none;
+  }
 }
 
 .canvas-minimap-svg {

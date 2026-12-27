@@ -157,31 +157,31 @@
       "ink-secondary": {
         "role": "neutral",
         "displayName": "Secondary Ink",
-        "canonical": "#949CAB",
+        "canonical": "#B2BAC8",
         "tonalRamp": [
           "#161920",
           "#242934",
           "#363D4C",
           "#4D5668",
           "#6B7487",
-          "#949CAB",
-          "#B5BDCE",
-          "#E1E6F0"
+          "#B2BAC8",
+          "#CDD4E1",
+          "#E6EBF3"
         ]
       },
       "ink-muted": {
         "role": "neutral",
         "displayName": "Muted Ink",
-        "canonical": "#7C8596",
+        "canonical": "#98A1B3",
         "tonalRamp": [
           "#111318",
           "#1B1F27",
           "#282E3A",
           "#394050",
           "#555E70",
-          "#7C8596",
-          "#9DA6B6",
-          "#C3CBD8"
+          "#98A1B3",
+          "#B5BDCE",
+          "#D6DCE8"
         ]
       }
     },

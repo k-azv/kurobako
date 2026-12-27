@@ -243,17 +243,26 @@ export function ProviderModelsSection({
                 className={cn(
                   "flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2",
                   index > 0 && "border-t border-border-subtle",
-                  !model.enabled && "opacity-60",
                 )}
                 data-testid={`provider-model-row-${model.model_id}`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <span className="grid size-6.5 flex-none place-items-center rounded-xs bg-interactive-subtle text-ink-secondary">
+                  <span
+                    className={cn(
+                      "grid size-6.5 flex-none place-items-center rounded-xs bg-interactive-subtle",
+                      model.enabled ? "text-ink-secondary" : "text-ink-muted",
+                    )}
+                  >
                     {modelKindIcon(model.node_kind)}
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span className="truncate text-[13px] font-medium text-ink-primary">
+                      <span
+                        className={cn(
+                          "truncate text-[13px] font-medium",
+                          model.enabled ? "text-ink-primary" : "text-ink-secondary",
+                        )}
+                      >
                         {model.alias || displayName}
                       </span>
                       {model.alias ? (

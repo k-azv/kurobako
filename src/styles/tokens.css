@@ -23,8 +23,8 @@
 
   /* 文字与主强调（极深暗底对比度校核） */
   --ink-primary: #f4f6fa;
-  --ink-secondary: #949cab;
-  --ink-muted: #7c8596;
+  --ink-secondary: #b2bac8;
+  --ink-muted: #98a1b3;
   --ink-inverse: #08090c;
   --ink-on-strong: #ffffff;
   --ink-disabled: rgba(244, 246, 250, 0.36);
@@ -182,7 +182,7 @@
   --elevation-effort-thumb-locked-off: 0 0 0 1px
     color-mix(in srgb, var(--ink-primary) 14%, transparent);
   --effort-pill-border: rgba(255, 255, 255, 0.08);
-  --effort-pill-ink: #7c8596;
+  --effort-pill-ink: var(--ink-muted);
   --effort-pill-hover-bg: rgba(255, 255, 255, 0.06);
   --effort-pill-hover-border: rgba(255, 255, 255, 0.16);
   --effort-pill-active-bg: rgba(244, 246, 250, 0.13);

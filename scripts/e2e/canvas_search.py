@@ -383,7 +383,7 @@ def verify_canvas_search(
         _assert_search_outline(right_style, "secondary search match", width="1px", offset="1px", alpha=0.44)
         assert left_style["markTexts"] == ["Aurora"] and left_style["markCurrent"] == ["true"], left_style
         assert right_style["markTexts"] == ["Aurora"] and right_style["markCurrent"] == [None], right_style
-        assert abs(unmatched_style["opacity"] - 0.62) < 0.02, unmatched_style
+        assert abs(unmatched_style["opacity"] - 0.78) < 0.02, unmatched_style
 
         # 多结果连续快速 Enter / Shift+Enter 循环：逐帧采样验证动画期间与多次跳转后缩放恒定、焦点保持在输入框
         automation.eval(

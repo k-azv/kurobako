@@ -284,7 +284,10 @@ describe("VersionSelector fresh-batch visual grouping", () => {
       "true",
     );
     const oldTrack = audioCtx.view.container.querySelector('[data-version-id="a1"]')!;
-    expect(oldTrack.className).toContain("opacity-55");
+    expect(oldTrack.className).not.toContain("opacity-55");
+    for (const cls of ["text-ink-secondary", "group-hover/track:text-ink-primary", "group-focus-within/track:text-ink-primary"]) expect(oldTrack.querySelector("b")!.className).toContain(cls);
+    expect(oldTrack.querySelector("small")?.className).toContain("text-ink-muted");
+    expect(audioGroup.querySelector('[data-version-id="a3"] b')?.className).toContain("text-ink-primary");
     expect(hasJargonLabels(drawer.textContent ?? "")).toBe(false);
     await audioCtx.view.unmount();
 

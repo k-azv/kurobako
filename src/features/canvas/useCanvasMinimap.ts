@@ -43,6 +43,13 @@ export function useCanvasMinimap(options: UseCanvasMinimapOptions): CanvasMinima
     [store],
   );
 
+  const collapse = useCallback(() => {
+    const state = store.getState();
+    if (!state.open && !state.dragging) return;
+    cancelDragRef.current?.();
+    store.setState({ open: false, dragging: false });
+  }, [store]);
+
   const reset = useCallback(() => {
     cancelDragRef.current?.();
     const state = store.getState();
@@ -60,18 +67,16 @@ export function useCanvasMinimap(options: UseCanvasMinimapOptions): CanvasMinima
   useEffect(() => reset, [reset]);
 
   const toggle = useCallback(() => {
-    const state = store.getState();
-    if (state.open) {
-      cancelDragRef.current?.();
-      store.setState({ open: false, dragging: false });
+    if (store.getState().open) {
+      collapse();
       return;
     }
     store.setState({ open: true });
-  }, [store]);
+  }, [collapse, store]);
 
   const context = useMemo<CanvasMinimapContextValue>(
-    () => ({ store, toggle, setDragging, registerCancelDrag }),
-    [registerCancelDrag, setDragging, store, toggle],
+    () => ({ store, toggle, collapse, setDragging, registerCancelDrag }),
+    [collapse, registerCancelDrag, setDragging, store, toggle],
   );
 
   return useMemo<CanvasMinimapController>(

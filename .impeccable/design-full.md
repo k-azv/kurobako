@@ -16,8 +16,8 @@ colors:
   surface-panel: "#12151C"
   surface-well: "#1B202B"
   ink-primary: "#F4F6FA"
-  ink-secondary: "#949CAB"
-  ink-muted: "#7C8596"
+  ink-secondary: "#B2BAC8"
+  ink-muted: "#98A1B3"
 typography:
   display:
     fontFamily: "Inter, PingFang SC, Noto Sans SC, system-ui, sans-serif"
@@ -142,8 +142,8 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 - **Obsidian Glass** (`#12151C` / `rgba(18, 21, 28, 0.84)`): 悬浮面板、顶部导航胶囊与弹出层的主背景
 - **Slate Well** (`#1B202B` / `rgba(255, 255, 255, 0.06)`): 胶囊标签、参数选择器与次级操作块背景
 - **Primary Ink** (`#F4F6FA`): 正文输入、主标题与激活态标签文字
-- **Secondary Ink** (`#949CAB`): 辅助说明、未激活参数与次要元数据文字
-- **Muted Ink** (`#7C8596`): 占位符文本、禁用控件与次要时间码（在深色面层满足 WCAG AA 对比度）
+- **Secondary Ink** (`#B2BAC8`): 辅助说明、未激活参数与次要元数据文字（在关键暗室表面与交互透明层上满足 WCAG AA 4.5:1）
+- **Muted Ink** (`#98A1B3`): 占位符文本、禁用控件与次要时间码（在关键暗室表面与交互透明层上满足 WCAG AA 4.5:1）
 
 ### Named Rules
 **The Neutral Darkroom Rule.** 画布与浮层底色严格保持中性冷灰黑阶，保护创作者对画面冷暖色温的感知

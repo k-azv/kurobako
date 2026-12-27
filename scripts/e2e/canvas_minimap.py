@@ -25,6 +25,7 @@ MINIMAP = "[data-testid=canvas-minimap]"
 MINIMAP_SVG = "[data-testid=canvas-minimap-svg]"
 MINIMAP_VIEWPORT = "[data-testid=canvas-minimap-viewport]"
 MINIMAP_TOGGLE = "[data-testid=canvas-minimap-toggle]"
+MINIMAP_COLLAPSE = "[data-testid=canvas-minimap-collapse]"
 
 
 def _rect_intersects(first: dict[str, float], second: dict[str, float]) -> bool:
@@ -364,16 +365,70 @@ def _run_minimap_navigation_flow(automation: Automation, env: dict[str, str], te
 def _run_minimap_narrow_flow(automation: Automation, env: dict[str, str]) -> None:
     dom.create_project(automation, f"Minimap Narrow {time.strftime('%H%M%S')}")
     dom.wait_selector(automation, MINIMAP, "narrow minimap open", visible=True)
+    pressed_js = f"return document.querySelector({json.dumps(MINIMAP_TOGGLE)})?.getAttribute('aria-pressed');"
+    assert automation.eval(pressed_js) == "true"
     layout = _minimap_hud_layout(automation)
     assert layout["width"] == 860 and layout["height"] == 560, layout
     _assert_hud_disjoint(layout, "860x560")
 
     with RemoteDesktopSession(env) as rd:
         _ensure_keyboard_focus(automation, rd)
-        rd.click_selector(automation, MINIMAP_TOGGLE)
-        dom.wait_selector(automation, MINIMAP, "narrow minimap collapsed", absent=True)
+
+        # 1. 悬停小地图渐显右上角无框 − 收起按钮，点击后收起且不改变视口
+        minimap_now = layout["minimap"]
+        assert minimap_now is not None, layout
+        minimap_border = automation.eval(
+            "const s=getComputedStyle(document.querySelector('[data-testid=canvas-minimap]'));"
+            "return {top:parseFloat(s.borderTopWidth)||0,right:parseFloat(s.borderRightWidth)||0};"
+        )
+        rest_button = automation.eval(
+            f"const b=document.querySelector({json.dumps(MINIMAP_COLLAPSE)});if(!b)return null;"
+            "const s=getComputedStyle(b),r=b.getBoundingClientRect();"
+            "return {opacity:Number(s.opacity),pointerEvents:s.pointerEvents,text:b.textContent??'',"
+            "aria:b.getAttribute('aria-label')??'',title:b.getAttribute('title')??'',"
+            "left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};"
+        )
+        assert rest_button is not None, "missing minimap collapse button"
+        assert rest_button["text"] == "" and rest_button["aria"] and rest_button["title"], rest_button
+        hover_none = bool(automation.eval("return matchMedia('(hover: none)').matches;"))
+        if hover_none:
+            assert rest_button["opacity"] >= 0.99 and rest_button["pointerEvents"] == "auto", rest_button
+        else:
+            assert rest_button["opacity"] == 0 and rest_button["pointerEvents"] == "none", rest_button
+            rd.move_pointer(
+                automation,
+                minimap_now["left"] + minimap_now["width"] * 0.5,
+                minimap_now["top"] + minimap_now["height"] * 0.5,
+            )
+            wait_for(
+                automation,
+                f"const b=document.querySelector({json.dumps(MINIMAP_COLLAPSE)});if(!b)return false;"
+                "const s=getComputedStyle(b);return Number(s.opacity)>=0.99&&s.pointerEvents==='auto'"
+                "&&b.getAnimations().every(a=>a.playState!=='running');",
+                "minimap collapse button revealed on hover",
+            )
+        revealed = dom.rect_of(automation, MINIMAP_COLLAPSE)
+        assert abs(revealed["width"] - 24) <= 1 and abs(revealed["height"] - 24) <= 1, revealed
+        assert (
+            abs(revealed["right"] - (minimap_now["right"] - minimap_border["right"] - 4)) <= 1
+        ), (revealed, minimap_now, minimap_border)
+        assert (
+            abs(revealed["top"] - (minimap_now["top"] + minimap_border["top"] + 4)) <= 1
+        ), (revealed, minimap_now, minimap_border)
+        viewport_before = dom.read_viewport(automation)
+        rd.click_selector(automation, MINIMAP_COLLAPSE)
+        dom.wait_selector(automation, MINIMAP, "narrow minimap collapsed via corner button", absent=True)
+        assert automation.eval(pressed_js) == "false"
+        time.sleep(0.25)
+        viewport_after = dom.read_viewport(automation)
+        assert all(
+            abs(a - b) < 0.5 for a, b in zip(viewport_before, viewport_after)
+        ), (viewport_before, viewport_after)
+
+        # 2. 底栏开关可重新展开，工具栏保持可点击
         rd.click_selector(automation, MINIMAP_TOGGLE)
         dom.wait_selector(automation, MINIMAP, "narrow minimap reopened", visible=True)
+        assert automation.eval(pressed_js) == "true"
         rd.click_selector(automation, "[data-testid=toolbar-add]")
         dom.wait_selector(automation, "[data-testid=add-text]", "narrow toolbar clickable")
         rd.press_keycode(KEY_ESC)

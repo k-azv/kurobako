@@ -14,6 +14,7 @@ import {
 import { useReactFlow, useStore, useStoreApi, type Edge, type ReactFlowState } from "@xyflow/react";
 import { useStore as useZustandStore } from "zustand";
 import type { CanvasNode } from "@/api/client";
+import { Minus } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
@@ -158,6 +159,7 @@ function CanvasMinimapContent(): ReactElement {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const collapsePointerRef = useRef(false);
   const gestureRef = useRef<MinimapGesture | null>(null);
   const settleFrameRef = useRef<number | null>(null);
   const [size, setSize] = useState<MinimapSize>({
@@ -462,6 +464,25 @@ function CanvasMinimapContent(): ReactElement {
     });
   };
 
+  const handleCollapsePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    collapsePointerRef.current = true;
+  };
+
+  const handleCollapseClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const pointerTriggered = collapsePointerRef.current;
+    collapsePointerRef.current = false;
+    const keyboardTriggered = event.detail === 0;
+    const focusWasInside = Boolean(containerRef.current?.contains(document.activeElement));
+    minimap.collapse();
+    if (keyboardTriggered || (focusWasInside && !pointerTriggered)) {
+      document
+        .querySelector<HTMLElement>('[data-testid="canvas-minimap-toggle"]')
+        ?.focus({ preventScroll: true });
+    }
+  };
+
   const maskPath = projection
     ? buildMinimapMaskPath(size.width, size.height, projection.viewportRect)
     : null;
@@ -568,6 +589,20 @@ function CanvasMinimapContent(): ReactElement {
           />
         ) : null}
       </svg>
+      <span className="canvas-minimap-collapse-vignette" aria-hidden="true" />
+      <button
+        className="canvas-minimap-collapse"
+        type="button"
+        data-media-focus="inset"
+        data-testid="canvas-minimap-collapse"
+        aria-label={messages.canvasMinimapCollapseAriaLabel()}
+        title={messages.canvasMinimapCollapseAriaLabel()}
+        onPointerDown={handleCollapsePointerDown}
+        onPointerUp={(event) => event.stopPropagation()}
+        onClick={handleCollapseClick}
+      >
+        <Minus size={13} aria-hidden="true" />
+      </button>
     </div>
   );
 }

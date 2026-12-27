@@ -880,6 +880,7 @@
   "canvasMinimapToggleAriaLabel": "显示或隐藏小地图",
   "canvasMinimapToggleTitle": "小地图",
   "canvasMinimapAriaLabel": "画布小地图",
+  "canvasMinimapCollapseAriaLabel": "收起小地图",
   "canvasSearchBarAriaLabel": "搜索画布节点和编组",
   "canvasSearchInputAriaLabel": "搜索节点和编组名称",
   "canvasSearchInputPlaceholder": "搜索节点或编组",

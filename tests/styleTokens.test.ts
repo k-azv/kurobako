@@ -743,6 +743,143 @@ export function Good(): React.JSX.Element {
   });
 });
 
+describe("darkroom ink contrast guard", () => {
+  type Rgba = readonly [number, number, number, number];
+  type Rgb = readonly [number, number, number];
+
+  const readRootColorTokens = (): Map<string, string> => {
+    const source = read("src/styles/tokens.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    const declarations = new Map<string, string>();
+    for (const line of source.split("\n")) {
+      const match = /^\s*(--[a-z0-9-]+)\s*:\s*([^;]+);/.exec(line);
+      if (match) declarations.set(match[1]!, match[2]!.trim());
+    }
+    return declarations;
+  };
+
+  const parseColor = (raw: string, name: string): Rgba => {
+    const hex = /^#([0-9a-f]{6})$/i.exec(raw);
+    if (hex) {
+      const value = hex[1]!;
+      return [
+        Number.parseInt(value.slice(0, 2), 16),
+        Number.parseInt(value.slice(2, 4), 16),
+        Number.parseInt(value.slice(4, 6), 16),
+        1,
+      ];
+    }
+    const rgba = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(
+      raw,
+    );
+    if (rgba) {
+      return [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), rgba[4] === undefined ? 1 : Number(rgba[4])];
+    }
+    throw new Error(`unsupported color token ${name}: ${raw}`);
+  };
+
+  const resolveColor = (declarations: Map<string, string>, name: string): Rgba => {
+    let raw = declarations.get(name);
+    if (!raw) throw new Error(`missing color token ${name}`);
+    for (let depth = 0; depth < 4; depth += 1) {
+      const reference = /^var\(\s*(--[a-z0-9-]+)\s*\)$/.exec(raw);
+      if (!reference) break;
+      raw = declarations.get(reference[1]!);
+      if (!raw) throw new Error(`missing referenced token ${reference[1]} for ${name}`);
+    }
+    return parseColor(raw, name);
+  };
+
+  const compositeOver = (foreground: Rgba, background: Rgb): Rgb => [
+    foreground[0] * foreground[3] + background[0] * (1 - foreground[3]),
+    foreground[1] * foreground[3] + background[1] * (1 - foreground[3]),
+    foreground[2] * foreground[3] + background[2] * (1 - foreground[3]),
+  ];
+
+  const relativeLuminance = (rgb: Rgb): number => {
+    const [red, green, blue] = rgb.map((channel) => {
+      const value = channel / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+  };
+
+  const contrastRatio = (first: Rgb, second: Rgb): number => {
+    const lighter = Math.max(relativeLuminance(first), relativeLuminance(second));
+    const darker = Math.min(relativeLuminance(first), relativeLuminance(second));
+    return (lighter + 0.05) / (darker + 0.05);
+  };
+
+  test("secondary and muted ink reach WCAG 4.5:1 on every key darkroom surface", () => {
+    const declarations = readRootColorTokens();
+    const toRgb = (color: Rgba): Rgb => [color[0], color[1], color[2]];
+    const panel: Rgb = toRgb(resolveColor(declarations, "--surface-panel"));
+    const inkSecondary: Rgb = toRgb(resolveColor(declarations, "--ink-secondary"));
+    const inkMuted: Rgb = toRgb(resolveColor(declarations, "--ink-muted"));
+    expect(resolveColor(declarations, "--effort-pill-ink")).toEqual(
+      resolveColor(declarations, "--ink-muted"),
+    );
+    const backgrounds: Record<string, Rgb> = {
+      "--surface-canvas": toRgb(resolveColor(declarations, "--surface-canvas")),
+      "--surface-base": toRgb(resolveColor(declarations, "--surface-base")),
+      "--surface-panel": panel,
+      "--surface-well": toRgb(resolveColor(declarations, "--surface-well")),
+      // 交互透明层叠在常规面板表面，按最不利的混合结果校验
+      "--interactive-rest": compositeOver(resolveColor(declarations, "--interactive-rest"), panel),
+      "--interactive-active": compositeOver(
+        resolveColor(declarations, "--interactive-active"),
+        panel,
+      ),
+    };
+    for (const [backgroundName, background] of Object.entries(backgrounds)) {
+      for (const [inkName, ink] of [
+        ["--ink-secondary", inkSecondary],
+        ["--ink-muted", inkMuted],
+      ] as const) {
+        const ratio = contrastRatio(ink, background);
+        if (ratio < 4.5) {
+          throw new Error(`${inkName} on ${backgroundName} contrast ${ratio.toFixed(2)} < 4.5`);
+        }
+        expect(ratio).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    // 搜索未命中整层降暗在画布底色上合成后仍须保持 >= 4.5:1
+    const canvas = backgrounds["--surface-canvas"]!;
+    const canvasSource = read("src/styles/canvas.css");
+    const readDimOpacity = (pattern: RegExp, label: string): number => {
+      const match = pattern.exec(canvasSource);
+      if (!match?.[1]) throw new Error(`missing dimmed opacity for ${label}`);
+      return Number(match[1]);
+    };
+    const cardDim = readDimOpacity(
+      /\.canvas-node:not\(\[data-search-match\]\)\s+\.node-main-card\s*\{\s*opacity:\s*([\d.]+)/,
+      "unmatched node card",
+    );
+    const nameDim = readDimOpacity(
+      /\.node-name-trigger\s*\{\s*opacity:\s*([\d.]+)/,
+      "unmatched node name",
+    );
+    const cardDimBg = compositeOver([panel[0], panel[1], panel[2], cardDim], canvas);
+    const cardDimMutedInk = compositeOver([inkMuted[0], inkMuted[1], inkMuted[2], cardDim], canvas);
+    expect(contrastRatio(cardDimMutedInk, cardDimBg)).toBeGreaterThanOrEqual(4.5);
+    const nameDimInk = compositeOver(
+      [inkSecondary[0], inkSecondary[1], inkSecondary[2], nameDim],
+      canvas,
+    );
+    expect(contrastRatio(nameDimInk, canvas)).toBeGreaterThanOrEqual(4.5);
+
+    // 选中态高亮表面（--interactive-strong 与选中悬停 22% 混白）上的次级文字须达到 >= 4.5:1
+    const inkPrimary = toRgb(resolveColor(declarations, "--ink-primary"));
+    const selectedBg = compositeOver(resolveColor(declarations, "--interactive-strong"), panel);
+    const selectedHoverBg = compositeOver(
+      [inkPrimary[0], inkPrimary[1], inkPrimary[2], 0.22],
+      panel,
+    );
+    expect(contrastRatio(inkSecondary, selectedBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(inkSecondary, selectedHoverBg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe("tokens.css + @theme inline runtime switching & cn() merge", () => {
   test("Tailwind v4 enforces closed token set and supports [data-theme] runtime override without self-reference", async () => {
     const tokensSource = read("src/styles/tokens.css");

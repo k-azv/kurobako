@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as xyflow from "@xyflow/react";
 import { resolveAggregateDrop, resolveConnectionDrop } from "@/features/canvas/CanvasConnection";
 import { canvasStore } from "@/features/canvas/canvasStore";
@@ -16,144 +16,19 @@ import type { CanvasNode, Project, Viewport } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, dispatchPointer, flushMicrotasks, pressKey, setInput, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeNode, makeProject } from "./helpers/factories";
+import {
+  extractCssBlock,
+  extractCssBlocks,
+  flushResizeObservers,
+  installMinimapDomHarness,
+  mockRect,
+} from "./helpers/minimapDom";
 import { useZhLocale } from "./helpers/zhLocale";
 
 const CSS_PATH = new URL("../src/styles/canvas.css", import.meta.url);
 
-function mockRect(left: number, top: number, width: number, height: number): DOMRect {
-  return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) } as DOMRect;
-}
-
-function extractCssBlock(css: string, headerPattern: RegExp): string {
-  const match = headerPattern.exec(css);
-  if (!match) return "";
-  const openIndex = css.indexOf("{", match.index);
-  if (openIndex === -1) return "";
-  let depth = 0;
-  for (let index = openIndex; index < css.length; index += 1) {
-    if (css[index] === "{") depth += 1;
-    else if (css[index] === "}") {
-      depth -= 1;
-      if (depth === 0) return css.slice(openIndex + 1, index);
-    }
-  }
-  return "";
-}
-
 useZhLocale();
-
-const originalResizeObserver = globalThis.ResizeObserver;
-const originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
-const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
-const originalElementsFromPoint = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
-const originalElementFromPoint = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
-const resizeObservers: Array<{ callback: ResizeObserverCallback; targets: Set<Element> }> = [];
-
-function makeResizeEntry(target: Element): ResizeObserverEntry {
-  const raw = target.getBoundingClientRect();
-  const rect =
-    raw.width === 0 && raw.height === 0 && target instanceof HTMLElement && (target.offsetWidth > 0 || target.offsetHeight > 0)
-      ? mockRect(raw.left, raw.top, target.offsetWidth, target.offsetHeight)
-      : raw;
-  return {
-    target,
-    contentRect: rect,
-    borderBoxSize: [{ inlineSize: rect.width, blockSize: rect.height }],
-    contentBoxSize: [{ inlineSize: rect.width, blockSize: rect.height }],
-    devicePixelContentBoxSize: [{ inlineSize: rect.width, blockSize: rect.height }],
-  } as ResizeObserverEntry;
-}
-
-async function flushResizeObservers(): Promise<void> {
-  await act(async () => {
-    for (const observer of Array.from(resizeObservers)) {
-      const targets = Array.from(observer.targets);
-      if (targets.length === 0) continue;
-      observer.callback(targets.map(makeResizeEntry), { targets } as unknown as ResizeObserver);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
-
-beforeEach(() => {
-  resizeObservers.length = 0;
-  globalThis.ResizeObserver = class MockResizeObserver {
-    readonly callback: ResizeObserverCallback;
-    readonly targets = new Set<Element>();
-    constructor(callback: ResizeObserverCallback) {
-      this.callback = callback;
-      resizeObservers.push({ callback, targets: this.targets });
-    }
-    observe(target: Element): void {
-      this.targets.add(target);
-    }
-    unobserve(target: Element): void {
-      this.targets.delete(target);
-    }
-    disconnect(): void {
-      this.targets.clear();
-    }
-  } as unknown as typeof ResizeObserver;
-  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
-    configurable: true,
-    get(this: Element) {
-      if (this.classList.contains("react-flow__node")) return 224;
-      if (this.classList.contains("react-flow__handle")) return 9;
-      if (
-        this.classList.contains("react-flow") ||
-        this.classList.contains("react-flow__renderer") ||
-        this.classList.contains("react-flow__pane")
-      ) {
-        return 1000;
-      }
-      return typeof originalOffsetWidth?.get === "function"
-        ? originalOffsetWidth.get.call(this)
-        : 0;
-    },
-  });
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-    configurable: true,
-    get(this: Element) {
-      if (this.classList.contains("react-flow__node-audio")) return 64;
-      if (this.classList.contains("react-flow__node")) return 126;
-      if (this.classList.contains("react-flow__handle")) return 9;
-      if (
-        this.classList.contains("react-flow") ||
-        this.classList.contains("react-flow__renderer") ||
-        this.classList.contains("react-flow__pane")
-      ) {
-        return 600;
-      }
-      return typeof originalOffsetHeight?.get === "function"
-        ? originalOffsetHeight.get.call(this)
-        : 0;
-    },
-  });
-});
-
-afterEach(() => {
-  globalThis.ResizeObserver = originalResizeObserver;
-  if (originalOffsetWidth) {
-    Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalOffsetWidth);
-  } else {
-    delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetWidth;
-  }
-  if (originalOffsetHeight) {
-    Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalOffsetHeight);
-  } else {
-    delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight;
-  }
-  if (originalElementsFromPoint) {
-    Object.defineProperty(document, "elementsFromPoint", originalElementsFromPoint);
-  } else {
-    delete (document as unknown as Record<string, unknown>).elementsFromPoint;
-  }
-  if (originalElementFromPoint) {
-    Object.defineProperty(document, "elementFromPoint", originalElementFromPoint);
-  } else {
-    delete (document as unknown as Record<string, unknown>).elementFromPoint;
-  }
-});
+installMinimapDomHarness();
 
 describe("canvas minimap integration", () => {
   test("opens by default, toggles via pointer and keyboard, and resets to open when switching projects", async () => {
@@ -972,6 +847,35 @@ describe("canvas minimap integration", () => {
     await view.unmount();
   });
 
+  test("corner collapse button stops pointer gestures, keeps viewport stable, and returns keyboard focus to the bottom toggle", async () => {
+    const project: Project = makeProject({ id: "minimap-collapse-btn", name: "角落收起", viewport: { x: 12, y: 34, zoom: 0.8 } });
+    const backend = createWorkspaceBackend({ project, nodes: [makeCanvasNode({ node: makeNode({ id: "cb-1", name: "收起镜头", type: "image" }), x: 40, y: 60 })] });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(view.queryTestID("canvas-minimap-svg")), "minimap ready");
+    const workspace = view.byTestID("workspace");
+    const before = { x: workspace.dataset.viewportX, y: workspace.dataset.viewportY, zoom: workspace.dataset.viewportZoom };
+    const toggle = () => view.byTestID<HTMLButtonElement>("canvas-minimap-toggle");
+    const minimap = view.byTestID("canvas-minimap");
+    const collapse = view.byTestID<HTMLButtonElement>("canvas-minimap-collapse");
+    expect(minimap.textContent).toBe("");
+    expect(collapse.textContent).toBe("");
+    expect(collapse.getAttribute("aria-label")).toBe("收起小地图");
+    expect(collapse.getAttribute("title")).toBe("收起小地图");
+    await dispatchPointer(collapse, "pointerdown", { button: 0, pointerId: 41, clientX: 1000, clientY: 600 });
+    await dispatchPointer(collapse, "pointerup", { button: 0, pointerId: 41, clientX: 1000, clientY: 600 });
+    await click(collapse);
+    expect(view.queryTestID("canvas-minimap")).toBeNull();
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    await flushMicrotasks(2);
+    expect({ x: workspace.dataset.viewportX, y: workspace.dataset.viewportY, zoom: workspace.dataset.viewportZoom }).toEqual(before);
+    await click(toggle());
+    await waitFor(() => Boolean(view.queryTestID("canvas-minimap-collapse")), "minimap reopened");
+    const reopened = view.byTestID<HTMLButtonElement>("canvas-minimap-collapse");
+    await act(async () => reopened.focus());
+    await click(reopened);
+    expect(view.queryTestID("canvas-minimap")).toBeNull();
+    expect(document.activeElement).toBe(toggle());
+  });
   test("works in hand and Space quasimode, suppresses focused-mode hover edges without grab cursor pollution, and preserves narrow <=760px contract", async () => {
     const project: Project = makeProject({ id: "minimap-coop", name: "协同与窄窗" });
     const nodes: CanvasNode[] = [
@@ -1054,7 +958,7 @@ describe("canvas minimap integration", () => {
     await dispatchPointer(minimap, "pointerup", { button: 0, pointerId: 33, clientX: ax, clientY: ay });
     await waitFor(() => Math.abs(Number(workspace.dataset.viewportX) - beforeSpaceX) > 100, "Space quasimode minimap jump");
 
-    // 校验窄容器 <= 760px 响应式规则块内针对 .canvas-minimap 的样式声明及光标契约（避免 [data-dragging] 选择器）
+    // 校验窄容器 <= 760px 响应式规则块内针对 .canvas-minimap 的样式声明及无框收起按钮与光标契约（避免 [data-dragging] 选择器）
     const cssText = readFileSync(CSS_PATH, "utf8");
     const narrowMediaBlock = extractCssBlock(cssText, /@media\s*\(\s*max-width:\s*760px\s*\)/);
     expect(narrowMediaBlock).not.toBe("");
@@ -1063,6 +967,11 @@ describe("canvas minimap integration", () => {
     expect(narrowMinimapBlock).toContain("height: 100px;");
     expect(narrowMinimapBlock).toContain("right: 12px;");
     expect(narrowMinimapBlock).toContain("bottom: 68px;");
+    expect(cssText).toContain(".canvas-minimap-collapse");
+    expect(cssText).toContain(".canvas-minimap:hover .canvas-minimap-collapse");
+    expect(cssText).toContain(".canvas-minimap:focus-within .canvas-minimap-collapse");
+    const touchBlocks = extractCssBlocks(cssText, /@media\s*\(\s*hover:\s*none\s*\)/);
+    expect(touchBlocks.some((block) => block.includes(".canvas-minimap-collapse"))).toBe(true);
     expect(cssText).toContain("cursor: pointer;");
     expect(cssText).toContain("cursor: grab;");
     expect(cssText).toContain("cursor: grabbing;");

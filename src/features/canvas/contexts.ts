@@ -215,6 +215,7 @@ const defaultCanvasMinimapStore = createStore<CanvasMinimapStoreState>(() =>
 export interface CanvasMinimapContextValue {
   store: StoreApi<CanvasMinimapStoreState>;
   toggle: () => void;
+  collapse: () => void;
   setDragging: (dragging: boolean) => void;
   registerCancelDrag: (cancel: () => boolean) => () => void;
 }
@@ -222,6 +223,7 @@ export interface CanvasMinimapContextValue {
 export const CanvasMinimapContext = createContext<CanvasMinimapContextValue>({
   store: defaultCanvasMinimapStore,
   toggle: () => {},
+  collapse: () => {},
   setDragging: () => {},
   registerCancelDrag: () => () => {},
 });

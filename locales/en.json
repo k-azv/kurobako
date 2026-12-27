@@ -4616,6 +4616,10 @@
   "@canvasMinimapAriaLabel": {
     "description": "Accessible label for the floating canvas minimap navigation region."
   },
+  "canvasMinimapCollapseAriaLabel": "Hide minimap",
+  "@canvasMinimapCollapseAriaLabel": {
+    "description": "Accessible label and tooltip for the canvas minimap corner button that hides the minimap."
+  },
   "canvasSearchBarAriaLabel": "Search canvas nodes and groups",
   "@canvasSearchBarAriaLabel": {
     "description": "Accessible label for the floating canvas node and group search bar landmark."

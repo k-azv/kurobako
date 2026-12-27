@@ -5284,6 +5284,12 @@ export interface Messages {
    */
   canvasMinimapAriaLabel(): string;
   /**
+   * Accessible label and tooltip for the canvas minimap corner button that hides the minimap.
+   *
+   * `Hide minimap`
+   */
+  canvasMinimapCollapseAriaLabel(): string;
+  /**
    * Accessible label for the floating canvas node and group search bar landmark.
    *
    * `Search canvas nodes and groups`
@@ -13355,6 +13361,7 @@ const catalog = createCatalog<Messages>({
     "canvasMinimapToggleAriaLabel": [],
     "canvasMinimapToggleTitle": [],
     "canvasMinimapAriaLabel": [],
+    "canvasMinimapCollapseAriaLabel": [],
     "canvasSearchBarAriaLabel": [],
     "canvasSearchInputAriaLabel": [],
     "canvasSearchInputPlaceholder": [],
@@ -15435,6 +15442,7 @@ const catalog = createCatalog<Messages>({
       "canvasMinimapToggleAriaLabel": "Toggle minimap",
       "canvasMinimapToggleTitle": "Minimap",
       "canvasMinimapAriaLabel": "Canvas minimap",
+      "canvasMinimapCollapseAriaLabel": "Hide minimap",
       "canvasSearchBarAriaLabel": "Search canvas nodes and groups",
       "canvasSearchInputAriaLabel": "Search node and group names",
       "canvasSearchInputPlaceholder": "Search nodes or groups",
@@ -17514,6 +17522,7 @@ const catalog = createCatalog<Messages>({
       "canvasMinimapToggleAriaLabel": "显示或隐藏小地图",
       "canvasMinimapToggleTitle": "小地图",
       "canvasMinimapAriaLabel": "画布小地图",
+      "canvasMinimapCollapseAriaLabel": "收起小地图",
       "canvasSearchBarAriaLabel": "搜索画布节点和编组",
       "canvasSearchInputAriaLabel": "搜索节点和编组名称",
       "canvasSearchInputPlaceholder": "搜索节点或编组",

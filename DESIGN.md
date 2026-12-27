@@ -16,8 +16,8 @@ colors:
   surface-panel: "#12151C"
   surface-well: "#1B202B"
   ink-primary: "#F4F6FA"
-  ink-secondary: "#949CAB"
-  ink-muted: "#7C8596"
+  ink-secondary: "#B2BAC8"
+  ink-muted: "#98A1B3"
 typography:
   display:
     fontFamily: "Inter, PingFang SC, Noto Sans SC, system-ui, sans-serif"

@@ -335,11 +335,10 @@ function AudioVersionTrackFrame({
     <div
       ref={surfaceRef}
       className={cn(
-        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] outline-none transition-[background-color,box-shadow,translate,opacity] duration-[150ms] ease-optical",
+        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] outline-none transition-[background-color,box-shadow,translate] duration-[150ms] ease-optical",
         selected
           ? "is-selected bg-well ring-1 ring-inset ring-border-emphasis"
           : "bg-glass-menu ring-1 ring-inset ring-rim-resting",
-        dimmed && "opacity-55 hover:opacity-100 focus:opacity-100 focus-within:opacity-100",
         interactive
           ? "cursor-pointer hover:-translate-y-px hover:bg-well hover:ring-border-strong [:root[data-focus-modality='keyboard']_&]:focus:-translate-y-px [:root[data-focus-modality='keyboard']_&]:focus:bg-well"
           : "cursor-default",
@@ -401,7 +400,14 @@ function AudioVersionTrackFrame({
       </button>
       <AudioVersionWaveform selected={selected} />
       <span className="audio-version-meta grid min-w-12 flex-none justify-items-end gap-px">
-        <b className="font-mono text-[11px] font-semibold leading-[1.3] tabular-nums whitespace-nowrap text-ink-primary">
+        <b
+          className={cn(
+            "font-mono text-[11px] font-semibold leading-[1.3] tabular-nums whitespace-nowrap transition-colors duration-[150ms] ease-optical",
+            dimmed
+              ? "text-ink-secondary group-hover/track:text-ink-primary group-focus/track:text-ink-primary group-focus-within/track:text-ink-primary"
+              : "text-ink-primary",
+          )}
+        >
           V{version.version_number}
         </b>
         <small className="font-mono text-[11px] font-normal leading-[1.3] tabular-nums whitespace-nowrap text-ink-muted">

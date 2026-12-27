@@ -5,12 +5,15 @@ import { createStore } from "zustand/vanilla";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { menuPointAnchor } from "@/components/ui/menu";
 import { CanvasContextMenu, selectionMenuDeleteLabel } from "@/features/canvas/CanvasContextMenu";
+import { CanvasMinimap } from "@/features/canvas/CanvasMinimap";
 import { CanvasSearchBar } from "@/features/canvas/CanvasSearchBar";
 import { CanvasToolbar, EmptyCanvasGuide } from "@/features/canvas/CanvasToolbar";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import {
+  CanvasMinimapContext,
   CanvasSearchContext,
   createIdleCanvasSearchState,
+  type CanvasMinimapStoreState,
   type CanvasSearchStoreState,
 } from "@/features/canvas/contexts";
 import { AudioNode } from "@/features/canvas/nodes/AudioNode";
@@ -174,6 +177,37 @@ describe("canvas chrome bilingual rendering", () => {
     expectText(controls.byTestID("canvas-connection-visibility-all"), "全部显示");
     expectText(controls.byTestID("canvas-connection-visibility-focused"), "仅当前节点");
     expectText(controls.byTestID("canvas-connection-visibility-hidden"), "全部隐藏");
+  });
+
+  test("canvas minimap corner collapse button localizes its accessible label", async () => {
+    setLocaleForTest("en");
+    const store = createStore<CanvasMinimapStoreState>(() => ({ open: true, dragging: false }));
+    const view = await render(
+      <ReactFlowProvider>
+        <CanvasMinimapContext
+          value={{
+            store,
+            toggle: noop,
+            collapse: noop,
+            setDragging: noop,
+            registerCancelDrag: () => noop,
+          }}
+        >
+          <CanvasMinimap />
+        </CanvasMinimapContext>
+      </ReactFlowProvider>,
+    );
+    const region = view.byTestID("canvas-minimap");
+    const collapse = view.byTestID("canvas-minimap-collapse");
+    expectAttr(region, "aria-label", "Canvas minimap");
+    expectAttr(collapse, "aria-label", "Hide minimap");
+    expectAttr(collapse, "title", "Hide minimap");
+    expect(region.textContent).toBe("");
+    await switchLocale("zh-Hans");
+    expectAttr(region, "aria-label", "画布小地图");
+    expectAttr(collapse, "aria-label", "收起小地图");
+    expectAttr(collapse, "title", "收起小地图");
+    expect(region.textContent).toBe("");
   });
 
   test("canvas search bar follows runtime locale switches", async () => {

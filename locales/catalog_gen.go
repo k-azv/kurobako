@@ -13762,6 +13762,24 @@ func (msgs Messages) CanvasMinimapAriaLabel() string {
 	return Catalog.Format(msgs.locale, "canvasMinimapAriaLabel", nil)
 }
 
+// CanvasMinimapCollapseAriaLabel says "Hide minimap"
+// in the language the app shows.
+//
+// Accessible label and tooltip for the canvas minimap corner button that
+// hides the minimap.
+func CanvasMinimapCollapseAriaLabel() string {
+	return In(i18n.Locale()).CanvasMinimapCollapseAriaLabel()
+}
+
+// CanvasMinimapCollapseAriaLabel says "Hide minimap"
+// in the language of msgs.
+//
+// Accessible label and tooltip for the canvas minimap corner button that
+// hides the minimap.
+func (msgs Messages) CanvasMinimapCollapseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasMinimapCollapseAriaLabel", nil)
+}
+
 // CanvasSearchBarAriaLabel says "Search canvas nodes and groups"
 // in the language the app shows.
 //

@@ -516,17 +516,19 @@ def verify_canvas_minimap_i18n(
     automation: Automation, tag: str, expected: dict[str, Any], *, label_suffix: str = ""
 ) -> None:
     scope = f"{tag}{label_suffix}"
-    dom.wait_selector(
-        automation, "[data-testid=canvas-minimap-toggle]", f"{scope} minimap toggle", visible=True
-    )
-    dom.wait_selector(
-        automation, "[data-testid=canvas-minimap]", f"{scope} minimap region", visible=True
-    )
+    toggle_selector = "[data-testid=canvas-minimap-toggle]"
+    minimap_selector = "[data-testid=canvas-minimap]"
+    collapse_selector = "[data-testid=canvas-minimap-collapse]"
+    dom.wait_selector(automation, toggle_selector, f"{scope} minimap toggle", visible=True)
+    dom.wait_selector(automation, minimap_selector, f"{scope} minimap region", visible=True)
     state = automation.eval(
-        "const t=document.querySelector('[data-testid=canvas-minimap-toggle]');"
-        "const m=document.querySelector('[data-testid=canvas-minimap]');"
+        f"const t=document.querySelector({json.dumps(toggle_selector)});"
+        f"const m=document.querySelector({json.dumps(minimap_selector)});"
+        f"const b=document.querySelector({json.dumps(collapse_selector)});"
         "return {toggleAria:t?.getAttribute('aria-label')??'',pressed:t?.getAttribute('aria-pressed')??'',"
-        "role:m?.getAttribute('role')??'',aria:m?.getAttribute('aria-label')??''};"
+        "role:m?.getAttribute('role')??'',aria:m?.getAttribute('aria-label')??'',"
+        "collapseAria:b?.getAttribute('aria-label')??'',collapseTitle:b?.getAttribute('title')??'',"
+        "collapseText:b?.textContent??''};"
     )
     assert state["pressed"] == "true" and state["role"] == "region", (scope, state)
     _assert_localized_value(
@@ -535,8 +537,21 @@ def verify_canvas_minimap_i18n(
     _assert_localized_value(
         state["aria"], expected, "canvas_minimap_aria", f"{scope} minimap aria"
     )
+    _assert_localized_value(
+        state["collapseAria"],
+        expected,
+        "canvas_minimap_collapse_aria",
+        f"{scope} minimap collapse aria",
+    )
+    _assert_localized_value(
+        state["collapseTitle"],
+        expected,
+        "canvas_minimap_collapse_aria",
+        f"{scope} minimap collapse title",
+    )
+    assert state["collapseText"] == "", (scope, state)
     toggle_tooltip = dom.read_tooltip(
-        automation, "[data-testid=canvas-minimap-toggle]", f"{scope} minimap toggle tooltip"
+        automation, toggle_selector, f"{scope} minimap toggle tooltip"
     )
     _assert_localized_value(
         toggle_tooltip, expected, "canvas_minimap_toggle_title", f"{scope} minimap toggle tooltip"
@@ -544,7 +559,6 @@ def verify_canvas_minimap_i18n(
     if tag != "zh-Hans":
         assert_no_cjk(automation, f"{scope} canvas minimap")
     assert_layout_clean(automation, f"{scope} canvas minimap")
-
 
 def verify_canvas_search_i18n(
     automation: Automation, tag: str, expected: dict[str, Any]

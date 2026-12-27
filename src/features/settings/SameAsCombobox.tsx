@@ -182,18 +182,23 @@ export function SameAsCombobox({
               </div>
             ) : (
               <>
-                <ComboboxList className="max-h-[240px] [&_small]:flex-none [&_small]:font-mono [&_small]:text-[11px] [&_small]:text-ink-muted [&_span]:min-w-0 [&_span]:truncate">
-                  {(reference: TextModelReference) => (
-                    <ComboboxItem
-                      key={reference.id}
-                      value={reference}
-                      className={reference.id === value ? "is-active" : undefined}
-                      data-testid={`provider-model-modal-same-as-option-${reference.id}`}
-                    >
-                      <span>{reference.name || reference.id}</span>
-                      <small>{reference.id}</small>
-                    </ComboboxItem>
-                  )}
+                <ComboboxList className="max-h-[240px] [&_small]:flex-none [&_small]:font-mono [&_small]:text-[11px] [&_span]:min-w-0 [&_span]:truncate">
+                  {(reference: TextModelReference) => {
+                    const selected = reference.id === value;
+                    return (
+                      <ComboboxItem
+                        key={reference.id}
+                        value={reference}
+                        className={selected ? "is-active" : undefined}
+                        data-testid={`provider-model-modal-same-as-option-${reference.id}`}
+                      >
+                        <span>{reference.name || reference.id}</span>
+                        <small className={selected ? "text-ink-secondary" : "text-ink-muted"}>
+                          {reference.id}
+                        </small>
+                      </ComboboxItem>
+                    );
+                  }}
                 </ComboboxList>
                 <ComboboxEmpty className="m-0 px-2 py-2 text-xs text-ink-muted">
                   {loading ? messages.panelLoading() : messages.panelNoMatchingOptions()}
