@@ -134,8 +134,9 @@ Rules:
 - The Least Astonishment Rule. 遵循 `Principle of Least Astonishment（最小惊讶原则）`：控件行为严格匹配其名称声明，不附带未预期的布局展开或页面跳变；所有临时态、异常态与未保存草稿须有清晰干净的退出路径，退出即卸载对应横幅或移除未保存空壳，不残留失效状态
 - The Consistency and Standards Rule. 遵循 `Consistency and Standards（一致性与标准）`：同类列表条目按相同维度呈现事实元信息，不按底层来源区别贴标；行尾操作按稳定性从右向左锚定（恒定主控最右对齐，可选次级动作向左收敛，0 项不渲染空触发器）；全应用四类内容/模型统一排序为 `视频 → 图片 → 音频 → 文本`，图标固定取自 `src/components/ui/icons.tsx` 的 `Film / ImageIcon / AudioLines / FileText`，新增入口默认继承当前视图筛选
 - The Scale-Appropriate Disclosure Rule. 遵循 `Progressive Disclosure（渐进式披露）` 与按规模选型：仅 2–4 项固定闭集使用分段控件或平铺，语言、预设等会持续增长的集合首期即采用下拉菜单或可搜索列表；居中大模态内承接二级选择时优先原位平滑切换（`←` 返回 + `200ms` `--motion-ease-optical`），避免弹窗套弹窗
+- The Surface Cohesion Rule. 规划与接入新增功能前，先对齐同层级成熟产品的界面归属与入口组织（并入既有界面承载还是拆为独立界面、收敛进既有入口结构还是新增顶层入口），先定承载边界再增量扩展功能，不按功能点清单逐项拆建平行界面或无上限平铺顶层操作
 - The Incumbent Refinement Rule. 优化既有控件或边缘态体验及产出设计原型（含 Artideck）时，默认立足现有控件与结构本体演进，不擅自删除原控件、跳过流程或另造新组件（确需替换须单列理由先征得同意），并严守本文既有规则与真实列表数据约束，不在产品界面中塞入解释性文案或虚构标签
-- The Honest Microcopy Rule. 面向用户的微文案（Tooltip、帮助提示、空态等）须主语明确并只描述用户可观察效果，不泄露代码仓库内部术语或穷举随版本扩展的具体能力清单；描述开关与选项的正反状态前须核对真实底层契约，不按直觉臆断反向态
+- The Honest Microcopy Rule. 面向用户的微文案（按钮、Tooltip、帮助提示、空态等）须主语明确并只描述用户可观察效果，主提交按钮使用指向具体动作的动词短语（不用「开始处理」等空洞泛化词），产品名 `Kurobako` 在所有语言界面均保留原名不作意译，不泄露代码仓库内部术语或穷举随版本扩展的具体能力清单；描述开关与选项的正反状态前须核对真实底层契约，不按直觉臆断反向态
 - The Component Shape Taxonomy Rule. 全站操作按钮（`<Button>`、横幅与弹窗确认操作、卡片主操作）、顶栏搜索/排序与悬浮 HUD/参数触发器采用全圆角胶囊（`--corner-pill` `999px`）；表单文本/数字输入框与表单内 `<Select>`/`<Combobox>` 触发器采用 `8px` 圆角矩形（`--corner-sm`，`shape="rect"` 默认态）；资源库平铺筛选页签采用无框细底线（`--ink-primary` 激活文字 + `2px` 底部中性指示线）；容器、弹窗与分段切换控件采用稳态圆角矩形并遵守同心圆角公式 `Outer - padding ≈ Inner`（分段外轨 `--corner-md` `12px` + `3px` 内边距 + 激活块 `--corner-sm` `8px`，选中不变形）；仅多选筛选芯片（如 `Thinking Effort`）允许在勾选态执行 `180ms` `--motion-ease-optical` 无回弹形变（`--corner-sm` `8px` → `--corner-pill` `999px` + `✓`）
 - The Zero-Shift Dynamic Controls Rule. 展示文案随选项或语言变化的下拉触发器与切换控件（如首页排序下拉）必须按全部候选文案的自然最大宽度锁定占位（采用 CSS Grid 同格生成内容占位且不污染 `textContent`，禁止硬编码语言像素宽），确保切换选项时不改变自身宽度或推动相邻控件位移
 Elevation:
