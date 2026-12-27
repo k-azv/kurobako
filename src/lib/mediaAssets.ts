@@ -129,6 +129,7 @@ export function mediaPosterThumbnailURL(
 export function assetPreview(asset: Asset): MediaPreview {
   return {
     duration_ms: asset.duration_ms,
+    video_duration_ms: asset.video_duration_ms,
     fps: asset.fps,
     name: asset.name,
     mime_type: asset.mime_type,

@@ -832,4 +832,74 @@ describe("VideoSpeedModal", () => {
       raf.restore();
     }
   });
+
+  test("stops normal playback at effective video duration when container tail is longer, without resetting paused End seeks", async () => {
+    const raf = installRafMock();
+    try {
+      // 2s effective video stream inside a 6s container (longer trailing audio)
+      const { view } = await openSpeedModal({ durationMs: 2_000 });
+      const video = view.byTestID<HTMLVideoElement>("video-speed-video");
+      const media = installVideoMock(video, 6);
+      const playhead = view.byTestID("video-speed-playhead");
+
+      await click(view.byTestID("video-speed-preset-200"));
+      expect(view.byTestID("video-speed-clock").textContent).toBe(
+        "00:00.000 / 00:02.000 → 00:01.000",
+      );
+
+      // Paused End seek lands at effective video end (2s source / 1s output) and survives browser timeupdate
+      await pressKey(playhead, "End");
+      expect(Math.round(media.currentTime * 1000)).toBe(2_000);
+      expect(view.byTestID("video-speed-clock").textContent).toBe(
+        "00:01.000 / 00:02.000 → 00:01.000",
+      );
+      await act(async () => {
+        media.emitTimeUpdate(2.0);
+      });
+      expect(media.paused).toBe(true);
+      expect(Math.round(media.currentTime * 1000)).toBe(2_000);
+      expect(view.byTestID("video-speed-clock").textContent).toBe(
+        "00:01.000 / 00:02.000 → 00:01.000",
+      );
+
+      // Playing from end resets to 0 and stops cleanly once effective video end is reached via rAF
+      await click(view.byTestID("video-speed-play-toggle"));
+      expect(media.paused).toBe(false);
+      expect(Math.round(media.currentTime * 1000)).toBe(0);
+
+      await act(async () => {
+        media.emitTimeUpdate(1.0);
+      });
+      expect(view.byTestID("video-speed-clock").textContent).toBe(
+        "00:00.500 / 00:02.000 → 00:01.000",
+      );
+
+      // Simulate native playback reaching 2.0s (before 6.0s container end) on rAF tick
+      video.currentTime = 2.0;
+      await act(async () => {
+        raf.step(16);
+      });
+      expect(media.paused).toBe(true);
+      expect(Math.round(media.currentTime * 1000)).toBe(0);
+      expect(view.byTestID("video-speed-clock").textContent).toBe(
+        "00:00.000 / 00:02.000 → 00:01.000",
+      );
+
+      // Also verify timeupdate fallback cutoff during active playback
+      await click(view.byTestID("video-speed-play-toggle"));
+      expect(media.paused).toBe(false);
+      await act(async () => {
+        media.emitTimeUpdate(2.05);
+      });
+      expect(media.paused).toBe(true);
+      expect(Math.round(media.currentTime * 1000)).toBe(0);
+      expect(view.byTestID("video-speed-clock").textContent).toBe(
+        "00:00.000 / 00:02.000 → 00:01.000",
+      );
+
+      await view.unmount();
+    } finally {
+      raf.restore();
+    }
+  });
 });

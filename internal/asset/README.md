@@ -20,7 +20,7 @@
 
 `ImportAudioFile` 对称限定 `requiredKind = "audio"`，在提交入库前拦截图片、视频及伪装扩展名并返回 `media_type_mismatch`，绝不将非音频写入 `project_assets`
 
-`ImportMediaFile` 支持图片与 MP4、WebM 视频及 WAV、MP3、OGG、FLAC 音频；音视频经 `ffprobe` 探测容器、流类型、尺寸、时长与旋转，按格式规则校验容器与编解码器，再以 `ffmpeg` 解码首 0.1 秒；失败即拒绝，运行环境必须提供两者。`duration_ms` 与 `fps` 保存在 `blobs`，未知帧率为 `0`
+`ImportMediaFile` 支持图片与 MP4、WebM 视频及 WAV、MP3、OGG、FLAC 音频；音视频经 `ffprobe` 探测容器、流类型、尺寸、时长与旋转，按格式规则校验容器与编解码器，再以 `ffmpeg` 解码首 0.1 秒；失败即拒绝，运行环境必须提供两者。`duration_ms`（容器总时长）、`video_duration_ms`（首个非封面视频流有效时长：优先取流时长，WebM 无 `stream.duration` 时回退解析 `tags.DURATION` 并扣除正 `start_time`，缺失回退容器时长，非视频固定为 `0`）与 `fps` 保存在 `blobs`，未知帧率为 `0`；`Asset.EffectiveVideoDurationMS()` 优先返回正值 `video_duration_ms` 并在缺失时回退 `duration_ms`
 
 `PrepareBlobFromFile` 只落盘文件并返回 `Blob` 与插入语句，调用方用 `defer PreparedBlob.Cleanup` 登记清理、事务成功后 `Commit` 转移所有权。`PrepareMedia`/`PrepareMediaFromFile` 返回 `PreparedMedia`、插入语句与所有权入口，供调用方与 metadata、节点或任务合并事务；`SetAssetName` 在提交前改写名称，`Release` 删除未提交文件，`OpenBlob` 提供读取流，`ResolveBlobPath` 按 `blob_id` 只读解析受管文件路径（复用路径越界守卫，供 [mediajob](../mediajob/README.md) 的 FFmpeg 直接读取而无需拷贝大视频）。归档或数据库失败时删除临时与已重命名文件，提交成功后才发布 `created`
 

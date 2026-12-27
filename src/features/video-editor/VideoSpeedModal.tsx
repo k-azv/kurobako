@@ -336,9 +336,73 @@ export function VideoSpeedModal({
     [stopRafLoop, syncVideoState],
   );
 
+  const syncNormalOutputTime = useCallback((sourceTimeSec: number) => {
+    const expected = computeExpectedOutputMs(
+      "normal",
+      speedPercentRef.current,
+      durationMsRef.current,
+    );
+    const speed = speedPercentRef.current / 100;
+    const nextOutputMs = clampOutputTimeMs((sourceTimeSec * 1000) / speed, expected);
+    outputTimeMsRef.current = nextOutputMs;
+    setOutputTimeMs(nextOutputMs);
+  }, []);
+
+  const handleNativeEnded = useCallback(() => {
+    if (!videoEl || modeRef.current !== "normal") return;
+    stopRafLoop();
+    videoEl.pause();
+    requestVideoSeek(videoEl, 0, true);
+    outputTimeMsRef.current = 0;
+    setOutputTimeMs(0);
+    setPaused(true);
+    pausedRef.current = true;
+  }, [requestVideoSeek, stopRafLoop, videoEl]);
+
+  const startNormalBoundaryLoop = useCallback(
+    (element: HTMLVideoElement) => {
+      stopRafLoop();
+      // Only watch frame boundaries when container tail exceeds effective video duration (e.g. longer audio track),
+      // so normal equal-length videos incur zero extra rAF wakeups.
+      if (
+        !Number.isFinite(element.duration) ||
+        durationMsRef.current <= 0 ||
+        element.duration * 1000 <= durationMsRef.current + 1
+      ) {
+        return;
+      }
+      const tick = () => {
+        if (!mountedRef.current || pausedRef.current || modeRef.current !== "normal") {
+          rafRef.current = null;
+          return;
+        }
+        if (!element.seeking && pendingSeekSecRef.current === null && durationMsRef.current > 0) {
+          if (element.currentTime * 1000 >= durationMsRef.current) {
+            handleNativeEnded();
+            return;
+          }
+          syncNormalOutputTime(element.currentTime);
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    },
+    [handleNativeEnded, stopRafLoop, syncNormalOutputTime],
+  );
+
   const syncDurationFromVideo = useCallback(() => {
-    // Keep authoritative asset.DurationMS when supplied to match backend validation bounds.
-    if (normalizeSpeedDurationMs(initialDurationMs) > 0) return;
+    // Keep authoritative asset effective video duration when supplied to match backend validation bounds.
+    if (normalizeSpeedDurationMs(initialDurationMs) > 0) {
+      if (
+        videoEl &&
+        !pausedRef.current &&
+        modeRef.current === "normal" &&
+        rafRef.current === null
+      ) {
+        startNormalBoundaryLoop(videoEl);
+      }
+      return;
+    }
     if (!videoEl || !Number.isFinite(videoEl.duration) || videoEl.duration <= 0) return;
     const nextDuration = normalizeSpeedDurationMs(videoEl.duration * 1000);
     if (nextDuration <= 0 || nextDuration === durationMsRef.current) return;
@@ -351,7 +415,7 @@ export function VideoSpeedModal({
       nextDuration,
     );
     syncVideoState(videoEl, point.isReverseLeg);
-  }, [initialDurationMs, syncVideoState, videoEl]);
+  }, [initialDurationMs, startNormalBoundaryLoop, syncVideoState, videoEl]);
 
   const togglePlayback = useCallback(() => {
     if (!videoEl || durationMsRef.current <= 0) return;
@@ -398,39 +462,44 @@ export function VideoSpeedModal({
     syncVideoState(videoEl, false);
     setPaused(false);
     pausedRef.current = false;
+    startNormalBoundaryLoop(videoEl);
     const playResult = videoEl.play();
     if (playResult && typeof playResult.catch === "function") {
       void playResult.catch(() => {
         if (!mountedRef.current) return;
+        stopRafLoop();
         setPaused(true);
         pausedRef.current = true;
       });
     }
-  }, [pausePlayback, requestVideoSeek, seekToOutputMs, startVirtualLoop, syncVideoState, videoEl]);
+  }, [
+    pausePlayback,
+    requestVideoSeek,
+    seekToOutputMs,
+    startNormalBoundaryLoop,
+    startVirtualLoop,
+    stopRafLoop,
+    syncVideoState,
+    videoEl,
+  ]);
 
   const handleNativeTimeUpdate = useCallback(() => {
     if (!videoEl || modeRef.current !== "normal") return;
     if (videoEl.seeking || pendingSeekSecRef.current !== null) return;
-    const expected = computeExpectedOutputMs(
-      "normal",
-      speedPercentRef.current,
-      durationMsRef.current,
-    );
-    const speed = speedPercentRef.current / 100;
-    const nextOutputMs = clampOutputTimeMs((videoEl.currentTime * 1000) / speed, expected);
-    outputTimeMsRef.current = nextOutputMs;
-    setOutputTimeMs(nextOutputMs);
-  }, [videoEl]);
-
-  const handleNativeEnded = useCallback(() => {
-    if (!videoEl || modeRef.current !== "normal") return;
-    videoEl.pause();
-    requestVideoSeek(videoEl, 0, true);
-    outputTimeMsRef.current = 0;
-    setOutputTimeMs(0);
-    setPaused(true);
-    pausedRef.current = true;
-  }, [requestVideoSeek, videoEl]);
+    // Browsers fire timeupdate with paused=true when seeking to durationMs while paused; without this guard,
+    // pressing End or scrubbing to the end while paused would invoke handleNativeEnded and jump back to 0.
+    // Guarded by tests/videoSpeedModal.test.tsx ("stops normal playback at effective video duration...").
+    if (
+      !pausedRef.current &&
+      !videoEl.paused &&
+      durationMsRef.current > 0 &&
+      videoEl.currentTime * 1000 >= durationMsRef.current
+    ) {
+      handleNativeEnded();
+      return;
+    }
+    syncNormalOutputTime(videoEl.currentTime);
+  }, [handleNativeEnded, syncNormalOutputTime, videoEl]);
 
   const applyMode = useCallback(
     (nextMode: VideoSpeedMode) => {
@@ -718,9 +787,13 @@ export function VideoSpeedModal({
               if (modeRef.current !== "normal") return;
               setPaused(false);
               pausedRef.current = false;
+              if (videoEl && rafRef.current === null) {
+                startNormalBoundaryLoop(videoEl);
+              }
             }}
             onPause={(event) => {
               if (modeRef.current !== "normal" || event.currentTarget.ended) return;
+              stopRafLoop();
               setPaused(true);
               pausedRef.current = true;
             }}

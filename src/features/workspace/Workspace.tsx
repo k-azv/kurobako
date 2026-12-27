@@ -211,7 +211,9 @@ function renderWorkspaceOverlays(
           open
           sourceURL={slot.videoSpeedTarget.media.media_url}
           sourceName={slot.videoSpeedTarget.media.name}
-          durationMs={slot.videoSpeedTarget.media.duration_ms}
+          durationMs={
+            slot.videoSpeedTarget.media.video_duration_ms || slot.videoSpeedTarget.media.duration_ms
+          }
           onClose={slot.closeVideoSpeed}
           onSubmit={(params) =>
             slot.commitVideoSpeed({

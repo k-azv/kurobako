@@ -334,7 +334,7 @@ func (s *Services) SubmitVideoSpeed(ctx context.Context, req SubmitVideoSpeedReq
 				Mode:             req.Mode,
 				SpeedPercent:     req.SpeedPercent,
 				AudioMode:        req.AudioMode,
-				SourceDurationMS: verified.SourceAsset.DurationMS,
+				SourceDurationMS: verified.SourceAsset.EffectiveVideoDurationMS(),
 			},
 		})
 		return err

@@ -1,12 +1,10 @@
 package mediajob
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"math"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -158,7 +156,7 @@ func prepareVideoSpeed(ctx context.Context, env ExecutionEnv, job JobSnapshot, w
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	streams, err := probeVideoSpeedSource(ctx, env.FFprobePath, sourcePath)
+	streams, err := probeMediaStreams(ctx, env.FFprobePath, sourcePath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
@@ -241,7 +239,7 @@ func finalizeVideoSpeed(
 	if !ok || state.effectiveVideoDurationMS <= 0 || state.expectedOutputMS <= 0 || state.targetFPS <= 0 {
 		return OutputSpec{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	outStreams, err := probeVideoSpeedSource(ctx, env.FFprobePath, plan.OutputPath)
+	outStreams, err := probeMediaStreams(ctx, env.FFprobePath, plan.OutputPath)
 	if err != nil {
 		return OutputSpec{}, err
 	}
@@ -282,111 +280,6 @@ func finalizeVideoSpeed(
 	}, nil
 }
 
-type probedVideoSpeedSource struct {
-	videoIndex          int
-	audioIndex          int
-	displayWidth        int
-	displayHeight       int
-	fps                 float64
-	videoStartMS        int64
-	audioStartMS        int64
-	videoDurationMS     int64
-	containerDurationMS int64
-}
-
-func probeVideoSpeedSource(ctx context.Context, ffprobePath, path string) (probedVideoSpeedSource, error) {
-	if strings.TrimSpace(ffprobePath) == "" {
-		ffprobePath = "ffprobe"
-	}
-	cmd := exec.CommandContext(ctx, ffprobePath, "-v", "error", "-show_streams", "-show_format", "-of", "json", path)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	output, err := cmd.Output()
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return probedVideoSpeedSource{}, ctxErr
-		}
-		if isExecutableMissing(err) {
-			return probedVideoSpeedSource{}, platform.WrapAppError(CodeFFmpegNotFound, nil, err)
-		}
-		return probedVideoSpeedSource{}, platform.WrapAppError(CodeLocalTranscodeFailed, nil, fmt.Errorf("mediajob: ffprobe failed: %w", err))
-	}
-	var parsed struct {
-		Format struct {
-			Duration string `json:"duration"`
-		} `json:"format"`
-		Streams []struct {
-			Index        int    `json:"index"`
-			CodecType    string `json:"codec_type"`
-			Width        int    `json:"width"`
-			Height       int    `json:"height"`
-			AvgFrameRate string `json:"avg_frame_rate"`
-			RFrameRate   string `json:"r_frame_rate"`
-			StartTime    string `json:"start_time"`
-			Duration     string `json:"duration"`
-			Disposition  struct {
-				AttachedPic int `json:"attached_pic"`
-			} `json:"disposition"`
-			SideData []struct {
-				Rotation *float64 `json:"rotation"`
-			} `json:"side_data_list"`
-			Tags struct {
-				Rotate string `json:"rotate"`
-			} `json:"tags"`
-		} `json:"streams"`
-	}
-	if err := json.Unmarshal(output, &parsed); err != nil {
-		return probedVideoSpeedSource{}, platform.WrapAppError(CodeLocalTranscodeFailed, nil, fmt.Errorf("mediajob: parse ffprobe output: %w", err))
-	}
-	result := probedVideoSpeedSource{
-		videoIndex:          -1,
-		audioIndex:          -1,
-		containerDurationMS: parseProbeDurationMS(parsed.Format.Duration),
-	}
-	for _, stream := range parsed.Streams {
-		if stream.Disposition.AttachedPic == 1 {
-			continue
-		}
-		if stream.CodecType == "video" && stream.Width > 0 && stream.Height > 0 && result.videoIndex < 0 {
-			result.videoIndex = stream.Index
-			result.displayWidth = stream.Width
-			result.displayHeight = stream.Height
-			rotation, _ := strconv.ParseFloat(stream.Tags.Rotate, 64)
-			for _, sideData := range stream.SideData {
-				if sideData.Rotation != nil {
-					rotation = *sideData.Rotation
-				}
-			}
-			if rotation == 90 || rotation == -90 || rotation == 270 || rotation == -270 {
-				result.displayWidth, result.displayHeight = result.displayHeight, result.displayWidth
-			}
-			result.fps = parseProbeFrameRate(stream.AvgFrameRate)
-			if result.fps <= 0 {
-				result.fps = parseProbeFrameRate(stream.RFrameRate)
-			}
-			result.videoStartMS = parseProbeSignedTimeMS(stream.StartTime)
-			result.videoDurationMS = parseProbeDurationMS(stream.Duration)
-		}
-		if stream.CodecType == "audio" && result.audioIndex < 0 {
-			result.audioIndex = stream.Index
-			result.audioStartMS = parseProbeSignedTimeMS(stream.StartTime)
-		}
-	}
-	return result, nil
-}
-
-func parseProbeSignedTimeMS(raw string) int64 {
-	raw = strings.TrimSpace(raw)
-	if raw == "" || raw == "N/A" {
-		return 0
-	}
-	seconds, err := strconv.ParseFloat(raw, 64)
-	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
-		return 0
-	}
-	return int64(math.Round(seconds * 1000))
-}
-
 func clampVideoSpeedFPS(fps float64) float64 {
 	if fps <= 0 || math.IsNaN(fps) || math.IsInf(fps, 0) {
 		return videoSpeedDefaultFPS
@@ -402,7 +295,7 @@ func clampVideoSpeedFPS(fps float64) float64 {
 
 func buildVideoSpeedFilterGraph(
 	params VideoSpeedParams,
-	streams probedVideoSpeedSource,
+	streams probedStreams,
 	effectiveVideoDurationMS int64,
 	targetFPS float64,
 	syncAudio bool,

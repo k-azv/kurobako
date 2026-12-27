@@ -138,6 +138,7 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 	kind, detectedMIME, extension := "image", "", ""
 	width, height := 0, 0
 	duration := int64(0)
+	videoDuration := int64(0)
 	fps := float64(0)
 	config, format, configErr := image.DecodeConfig(temporary)
 	if configErr == nil {
@@ -170,6 +171,7 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 		probed, err = probeMedia(ctx, temporaryPath, fileName)
 		kind, detectedMIME, extension = probed.kind, probed.mimeType, probed.extension
 		width, height, duration = probed.width, probed.height, probed.duration
+		videoDuration = probed.videoDuration
 		fps = probed.fps
 		if err != nil {
 			return Blob{}, "", nil, err
@@ -196,18 +198,19 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 	}
 	managedPath = targetPath
 	return Blob{
-		ID:           blobID,
-		Kind:         kind,
-		MIMEType:     detectedMIME,
-		RelativePath: relativePath,
-		SizeBytes:    size,
-		Width:        width,
-		Height:       height,
-		DurationMS:   duration,
-		FPS:          fps,
-		CreatedAt:    time.Now().UnixMilli(),
-		MediaURL:     service.media.URL(relativePath),
-		ThumbnailURL: service.media.ThumbnailURL(relativePath, detectedMIME, width, height),
+		ID:              blobID,
+		Kind:            kind,
+		MIMEType:        detectedMIME,
+		RelativePath:    relativePath,
+		SizeBytes:       size,
+		Width:           width,
+		Height:          height,
+		DurationMS:      duration,
+		VideoDurationMS: videoDuration,
+		FPS:             fps,
+		CreatedAt:       time.Now().UnixMilli(),
+		MediaURL:        service.media.URL(relativePath),
+		ThumbnailURL:    service.media.ThumbnailURL(relativePath, detectedMIME, width, height),
 	}, managedPath, releaseProtection, nil
 }
 

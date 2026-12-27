@@ -20,24 +20,32 @@ const (
 )
 
 type Asset struct {
-	ID            string  `json:"id"`
-	ProjectID     string  `json:"project_id"`
-	Kind          string  `json:"kind"`
-	Status        string  `json:"status,omitempty"`
-	BlobID        string  `json:"blob_id"`
-	TextBody      string  `json:"text_body"`
-	Name          string  `json:"name"`
-	MIMEType      string  `json:"mime_type"`
-	RelativePath  string  `json:"relative_path"`
-	SizeBytes     int64   `json:"size_bytes"`
-	DurationMS    int64   `json:"duration_ms"`
-	FPS           float64 `json:"fps"`
-	Width         int     `json:"width"`
-	Height        int     `json:"height"`
-	MediaURL      string  `json:"media_url"`
-	ThumbnailURL  string  `json:"thumbnail_url,omitempty"`
-	HasMetadata   bool    `json:"has_metadata"`
-	HasDerivation bool    `json:"has_derivation"`
+	ID              string  `json:"id"`
+	ProjectID       string  `json:"project_id"`
+	Kind            string  `json:"kind"`
+	Status          string  `json:"status,omitempty"`
+	BlobID          string  `json:"blob_id"`
+	TextBody        string  `json:"text_body"`
+	Name            string  `json:"name"`
+	MIMEType        string  `json:"mime_type"`
+	RelativePath    string  `json:"relative_path"`
+	SizeBytes       int64   `json:"size_bytes"`
+	DurationMS      int64   `json:"duration_ms"`
+	VideoDurationMS int64   `json:"video_duration_ms,omitempty"`
+	FPS             float64 `json:"fps"`
+	Width           int     `json:"width"`
+	Height          int     `json:"height"`
+	MediaURL        string  `json:"media_url"`
+	ThumbnailURL    string  `json:"thumbnail_url,omitempty"`
+	HasMetadata     bool    `json:"has_metadata"`
+	HasDerivation   bool    `json:"has_derivation"`
+}
+
+func (a Asset) EffectiveVideoDurationMS() int64 {
+	if a.VideoDurationMS > 0 {
+		return a.VideoDurationMS
+	}
+	return a.DurationMS
 }
 
 type AssetSummary struct {
@@ -56,26 +64,28 @@ type AssetRecord struct {
 }
 
 type Blob struct {
-	ID           string  `json:"id"`
-	Kind         string  `json:"kind"`
-	MIMEType     string  `json:"mime_type"`
-	RelativePath string  `json:"relative_path"`
-	SizeBytes    int64   `json:"size_bytes"`
-	Width        int     `json:"width"`
-	Height       int     `json:"height"`
-	DurationMS   int64   `json:"duration_ms"`
-	FPS          float64 `json:"fps"`
-	CreatedAt    int64   `json:"created_at"`
-	MediaURL     string  `json:"media_url"`
-	ThumbnailURL string  `json:"thumbnail_url,omitempty"`
+	ID              string  `json:"id"`
+	Kind            string  `json:"kind"`
+	MIMEType        string  `json:"mime_type"`
+	RelativePath    string  `json:"relative_path"`
+	SizeBytes       int64   `json:"size_bytes"`
+	Width           int     `json:"width"`
+	Height          int     `json:"height"`
+	DurationMS      int64   `json:"duration_ms"`
+	VideoDurationMS int64   `json:"video_duration_ms,omitempty"`
+	FPS             float64 `json:"fps"`
+	CreatedAt       int64   `json:"created_at"`
+	MediaURL        string  `json:"media_url"`
+	ThumbnailURL    string  `json:"thumbnail_url,omitempty"`
 }
 
 type MediaPreview struct {
-	DurationMS int64   `json:"duration_ms"`
-	FPS        float64 `json:"fps"`
-	Name       string  `json:"name"`
-	MIMEType   string  `json:"mime_type"`
-	MediaURL   string  `json:"media_url"`
+	DurationMS      int64   `json:"duration_ms"`
+	VideoDurationMS int64   `json:"video_duration_ms,omitempty"`
+	FPS             float64 `json:"fps"`
+	Name            string  `json:"name"`
+	MIMEType        string  `json:"mime_type"`
+	MediaURL        string  `json:"media_url"`
 	// 为空时调用方应回退到 MediaURL
 	ThumbnailURL  string `json:"thumbnail_url,omitempty"`
 	SizeBytes     int64  `json:"size_bytes"`
@@ -196,6 +206,7 @@ func Migrations() []platform.Migration {
 				width INTEGER NOT NULL DEFAULT 0,
 				height INTEGER NOT NULL DEFAULT 0,
 				duration_ms INTEGER NOT NULL DEFAULT 0,
+				video_duration_ms INTEGER NOT NULL DEFAULT 0,
 				fps REAL NOT NULL DEFAULT 0,
 				created_at INTEGER NOT NULL
 			)`},
@@ -566,17 +577,18 @@ func (service *Service) Preview(assetRecord Asset) *MediaPreview {
 		mediaURL = service.media.URL(assetRecord.RelativePath)
 	}
 	return &MediaPreview{
-		ThumbnailURL:  assetRecord.ThumbnailURL,
-		DurationMS:    assetRecord.DurationMS,
-		FPS:           assetRecord.FPS,
-		Name:          assetRecord.Name,
-		MIMEType:      assetRecord.MIMEType,
-		MediaURL:      mediaURL,
-		SizeBytes:     assetRecord.SizeBytes,
-		Width:         assetRecord.Width,
-		Height:        assetRecord.Height,
-		HasMetadata:   assetRecord.HasMetadata,
-		HasDerivation: assetRecord.HasDerivation,
+		ThumbnailURL:    assetRecord.ThumbnailURL,
+		DurationMS:      assetRecord.DurationMS,
+		VideoDurationMS: assetRecord.VideoDurationMS,
+		FPS:             assetRecord.FPS,
+		Name:            assetRecord.Name,
+		MIMEType:        assetRecord.MIMEType,
+		MediaURL:        mediaURL,
+		SizeBytes:       assetRecord.SizeBytes,
+		Width:           assetRecord.Width,
+		Height:          assetRecord.Height,
+		HasMetadata:     assetRecord.HasMetadata,
+		HasDerivation:   assetRecord.HasDerivation,
 	}
 }
 
@@ -692,6 +704,7 @@ func (service *Service) assetFromRow(row []any, blobs map[string]Blob) (Asset, e
 		assetRecord.Width = blob.Width
 		assetRecord.Height = blob.Height
 		assetRecord.DurationMS = blob.DurationMS
+		assetRecord.VideoDurationMS = blob.VideoDurationMS
 		assetRecord.FPS = blob.FPS
 		if blob.RelativePath != "" {
 			assetRecord.MediaURL = blob.MediaURL

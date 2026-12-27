@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ type probedMedia struct {
 	kind, mimeType, extension string
 	width, height             int
 	duration                  int64
+	videoDuration             int64
 	fps                       float64
 }
 
@@ -39,6 +41,8 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 			CodecName    string `json:"codec_name"`
 			AvgFrameRate string `json:"avg_frame_rate"`
 			RFrameRate   string `json:"r_frame_rate"`
+			StartTime    string `json:"start_time"`
+			Duration     string `json:"duration"`
 			Width        int    `json:"width"`
 			Height       int    `json:"height"`
 			Disposition  struct {
@@ -47,9 +51,7 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 			SideData []struct {
 				Rotation float64 `json:"rotation"`
 			} `json:"side_data_list"`
-			Tags struct {
-				Rotate string `json:"rotate"`
-			} `json:"tags"`
+			Tags map[string]string `json:"tags"`
 		}
 		Format struct {
 			FormatName string `json:"format_name"`
@@ -78,7 +80,8 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 			if media.fps == 0 {
 				media.fps = parseFrameRate(stream.RFrameRate)
 			}
-			rotation, _ := strconv.ParseFloat(stream.Tags.Rotate, 64)
+			media.videoDuration = resolveProbeVideoDurationMS(stream.Duration, stream.StartTime, stream.Tags, media.duration)
+			rotation, _ := strconv.ParseFloat(lookupProbeTag(stream.Tags, "rotate"), 64)
 			for _, sideData := range stream.SideData {
 				rotation = sideData.Rotation
 			}
@@ -308,4 +311,90 @@ func readEBMLVint(value []byte) (uint64, int, bool) {
 		result = result<<8 | uint64(current)
 	}
 	return result, length, true
+}
+
+func resolveProbeVideoDurationMS(rawDuration, rawStartTime string, tags map[string]string, fallbackMS int64) int64 {
+	if durMS := ParseProbeStreamDurationMS(rawDuration, rawStartTime, tags); durMS > 0 {
+		return durMS
+	}
+	return fallbackMS
+}
+
+// ParseProbeSignedTimeMS parses a signed ffprobe timestamp in seconds into milliseconds, returning 0 on empty/invalid values.
+func ParseProbeSignedTimeMS(raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "N/A" {
+		return 0
+	}
+	seconds, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+		return 0
+	}
+	return int64(math.Round(seconds * 1000))
+}
+
+// ParseProbeStreamDurationMS parses ffprobe stream duration, falling back to stream.tags.DURATION (deducting positive start_time) for WebM/Matroska streams without stream.duration.
+func ParseProbeStreamDurationMS(rawDuration, rawStartTime string, tags map[string]string) int64 {
+	if durMS := parseProbeDurationSecondsMS(rawDuration); durMS > 0 {
+		return durMS
+	}
+	tagDurMS := parseProbeDurationTagMS(tags)
+	if tagDurMS <= 0 {
+		return 0
+	}
+	// Matroska/WebM 在 stream.tags.DURATION 写入的是流结束时间戳而非净时长；移除偏移扣除会导致带正 start_time 的 WebM 虚增流时长并与 MP4 stream.duration 口径偏离
+	// 守卫测试：TestVideoStreamDurationProbingAndPersistence、TestVideoSpeedWebMMismatchedStreamDuration
+	if startMS := ParseProbeSignedTimeMS(rawStartTime); startMS > 0 && tagDurMS > startMS {
+		tagDurMS -= startMS
+	}
+	return tagDurMS
+}
+
+func lookupProbeTag(tags map[string]string, key string) string {
+	for k, v := range tags {
+		if strings.EqualFold(k, key) {
+			return v
+		}
+	}
+	return ""
+}
+
+func parseProbeDurationSecondsMS(raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "N/A" {
+		return 0
+	}
+	seconds, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
+		return 0
+	}
+	return int64(math.Round(seconds * 1000))
+}
+
+func parseProbeDurationTagMS(tags map[string]string) int64 {
+	raw := strings.TrimSpace(lookupProbeTag(tags, "duration"))
+	if raw == "" || raw == "N/A" {
+		return 0
+	}
+	if direct := parseProbeDurationSecondsMS(raw); direct > 0 {
+		return direct
+	}
+	parts := strings.Split(raw, ":")
+	if len(parts) != 3 {
+		return 0
+	}
+	hours, errH := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+	minutes, errM := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	seconds, errS := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
+	if errH != nil || errM != nil || errS != nil ||
+		math.IsNaN(hours) || math.IsInf(hours, 0) || hours < 0 ||
+		math.IsNaN(minutes) || math.IsInf(minutes, 0) || minutes < 0 || minutes >= 60 ||
+		math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 || seconds >= 60 {
+		return 0
+	}
+	total := hours*3600 + minutes*60 + seconds
+	if total <= 0 {
+		return 0
+	}
+	return int64(math.Round(total * 1000))
 }

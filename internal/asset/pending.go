@@ -340,21 +340,22 @@ func (service *Service) CompletePendingUpload(ctx context.Context, assetID, file
 		service.unregisterPending(assetID)
 		unregistered = true
 		ready = Asset{
-			ID:           assetID,
-			ProjectID:    current.ProjectID,
-			Kind:         blob.Kind,
-			Status:       StatusReady,
-			BlobID:       blob.ID,
-			Name:         finalName,
-			MIMEType:     blob.MIMEType,
-			RelativePath: blob.RelativePath,
-			SizeBytes:    blob.SizeBytes,
-			DurationMS:   blob.DurationMS,
-			FPS:          blob.FPS,
-			Width:        blob.Width,
-			Height:       blob.Height,
-			MediaURL:     blob.MediaURL,
-			ThumbnailURL: blob.ThumbnailURL,
+			ID:              assetID,
+			ProjectID:       current.ProjectID,
+			Kind:            blob.Kind,
+			Status:          StatusReady,
+			BlobID:          blob.ID,
+			Name:            finalName,
+			MIMEType:        blob.MIMEType,
+			RelativePath:    blob.RelativePath,
+			SizeBytes:       blob.SizeBytes,
+			DurationMS:      blob.DurationMS,
+			VideoDurationMS: blob.VideoDurationMS,
+			FPS:             blob.FPS,
+			Width:           blob.Width,
+			Height:          blob.Height,
+			MediaURL:        blob.MediaURL,
+			ThumbnailURL:    blob.ThumbnailURL,
 		}
 		return nil
 	})

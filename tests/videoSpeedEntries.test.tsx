@@ -10,6 +10,7 @@ import { canvasStore } from "@/features/canvas/canvasStore";
 import { useCanvasVideoSpeed } from "@/features/canvas/useCanvasVideoSpeed";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest } from "@/lib/i18n";
+import { assetPreview } from "@/lib/mediaAssets";
 import {
   MediaJobs,
   type CanvasNode,
@@ -20,6 +21,7 @@ import {
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { cleanupDom, click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import {
+  makeAsset,
   makeCanvasNode,
   makeLocalMediaJob,
   makeMediaPreview,
@@ -608,6 +610,73 @@ describe("unified task list video_speed registration", () => {
         ),
       "speed completion notice",
     );
+    await view.unmount();
+  });
+
+  test("Workspace feeds effective video_duration_ms into VideoSpeedModal and assetPreview preserves it", async () => {
+    const asset = makeAsset({
+      id: "asset-av",
+      kind: "video",
+      mime_type: "video/mp4",
+      duration_ms: 62_000,
+      video_duration_ms: 58_000,
+    });
+    expect(assetPreview(asset).video_duration_ms).toBe(58_000);
+
+    const project = makeProject({ name: "音画不等长视频", node_count: 1 });
+    const srcNode = makeCanvasNode({
+      node: makeNode({
+        id: "vid-av",
+        project_id: project.id,
+        name: "长音轨短视频",
+        type: "video",
+        type_locked: true,
+        current_asset_id: "asset-av",
+        media: makeMediaPreview({
+          name: "av-mismatch.mp4",
+          media_url: "/media/av-mismatch.mp4",
+          mime_type: "video/mp4",
+          width: 1280,
+          height: 720,
+          duration_ms: 62_000,
+          video_duration_ms: 58_000,
+          fps: 25,
+        }),
+      }),
+      x: 120,
+      y: 80,
+      width: 224,
+      height: 126,
+    });
+
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: [srcNode],
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(() => Boolean(document.querySelector('[data-id="vid-av"]')), "av video node");
+
+    const card = document.querySelector<HTMLElement>('[data-id="vid-av"]')!;
+    await act(async () => {
+      card.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 160, clientY: 120 }),
+      );
+    });
+    await waitFor(
+      () => Boolean(view.queryTestID("node-context-speed-video")),
+      "video speed context item",
+    );
+    await click(view.byTestID("node-context-speed-video"));
+    await waitFor(() => Boolean(view.queryTestID("video-speed-modal")), "video speed modal");
+
+    // Modal must use 58s effective video stream duration instead of 62s container duration
+    expect(view.byTestID("video-speed-clock").textContent).toBe(
+      "00:00.000 / 00:58.000 → 00:58.000",
+    );
+    await click(view.byTestID("video-speed-mode-reverse"));
+    expect(view.queryTestID("video-speed-reverse-too-long")).toBeNull();
+    expect(view.byTestID<HTMLButtonElement>("video-speed-confirm").disabled).toBe(false);
+
     await view.unmount();
   });
 });

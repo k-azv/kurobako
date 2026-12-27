@@ -53,15 +53,16 @@ func (service *Service) assetItemByID(ctx context.Context, id string) (AssetItem
 
 func mediaPreview(blob asset.Blob, name string) *asset.MediaPreview {
 	return &asset.MediaPreview{
-		DurationMS:   blob.DurationMS,
-		FPS:          blob.FPS,
-		Name:         name,
-		MIMEType:     blob.MIMEType,
-		MediaURL:     blob.MediaURL,
-		ThumbnailURL: blob.ThumbnailURL,
-		SizeBytes:    blob.SizeBytes,
-		Width:        blob.Width,
-		Height:       blob.Height,
+		DurationMS:      blob.DurationMS,
+		VideoDurationMS: blob.VideoDurationMS,
+		FPS:             blob.FPS,
+		Name:            name,
+		MIMEType:        blob.MIMEType,
+		MediaURL:        blob.MediaURL,
+		ThumbnailURL:    blob.ThumbnailURL,
+		SizeBytes:       blob.SizeBytes,
+		Width:           blob.Width,
+		Height:          blob.Height,
 	}
 }
 

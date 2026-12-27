@@ -213,23 +213,26 @@ func finalizeVideoTrim(
 }
 
 type probedStreams struct {
-	videoIndex      int
-	audioIndex      int
-	audioCodec      string
-	displayWidth    int
-	displayHeight   int
-	sarNum          int
-	sarDen          int
-	fps             float64
-	videoDurationMS int64
-	audioDurationMS int64
+	videoIndex          int
+	audioIndex          int
+	audioCodec          string
+	displayWidth        int
+	displayHeight       int
+	sarNum              int
+	sarDen              int
+	fps                 float64
+	videoStartMS        int64
+	audioStartMS        int64
+	videoDurationMS     int64
+	audioDurationMS     int64
+	containerDurationMS int64
 }
 
 func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStreams, error) {
 	if strings.TrimSpace(ffprobePath) == "" {
 		ffprobePath = "ffprobe"
 	}
-	cmd := exec.CommandContext(ctx, ffprobePath, "-v", "error", "-show_streams", "-of", "json", path)
+	cmd := exec.CommandContext(ctx, ffprobePath, "-v", "error", "-show_streams", "-show_format", "-of", "json", path)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
@@ -243,6 +246,9 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 		return probedStreams{}, platform.WrapAppError(CodeLocalTranscodeFailed, nil, fmt.Errorf("mediajob: ffprobe failed: %w", err))
 	}
 	var parsed struct {
+		Format struct {
+			Duration string `json:"duration"`
+		} `json:"format"`
 		Streams []struct {
 			Index             int    `json:"index"`
 			CodecType         string `json:"codec_type"`
@@ -250,6 +256,7 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 			Width             int    `json:"width"`
 			Height            int    `json:"height"`
 			SampleAspectRatio string `json:"sample_aspect_ratio"`
+			StartTime         string `json:"start_time"`
 			Duration          string `json:"duration"`
 			AvgFrameRate      string `json:"avg_frame_rate"`
 			RFrameRate        string `json:"r_frame_rate"`
@@ -259,15 +266,19 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 			SideData []struct {
 				Rotation *float64 `json:"rotation"`
 			} `json:"side_data_list"`
-			Tags struct {
-				Rotate string `json:"rotate"`
-			} `json:"tags"`
+			Tags map[string]string `json:"tags"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(output, &parsed); err != nil {
 		return probedStreams{}, platform.WrapAppError(CodeLocalTranscodeFailed, nil, fmt.Errorf("mediajob: parse ffprobe output: %w", err))
 	}
-	result := probedStreams{videoIndex: -1, audioIndex: -1, sarNum: 1, sarDen: 1}
+	result := probedStreams{
+		videoIndex:          -1,
+		audioIndex:          -1,
+		sarNum:              1,
+		sarDen:              1,
+		containerDurationMS: parseProbeDurationMS(parsed.Format.Duration),
+	}
 	for _, stream := range parsed.Streams {
 		if stream.Disposition.AttachedPic == 1 {
 			continue
@@ -277,8 +288,9 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 			result.displayWidth = stream.Width
 			result.displayHeight = stream.Height
 			result.sarNum, result.sarDen = parseProbeSAR(stream.SampleAspectRatio)
-			result.videoDurationMS = parseProbeDurationMS(stream.Duration)
-			rotation, _ := strconv.ParseFloat(stream.Tags.Rotate, 64)
+			result.videoStartMS = asset.ParseProbeSignedTimeMS(stream.StartTime)
+			result.videoDurationMS = asset.ParseProbeStreamDurationMS(stream.Duration, stream.StartTime, stream.Tags)
+			rotation, _ := strconv.ParseFloat(lookupProbeTag(stream.Tags, "rotate"), 64)
 			for _, sideData := range stream.SideData {
 				if sideData.Rotation != nil {
 					rotation = *sideData.Rotation
@@ -296,7 +308,8 @@ func probeMediaStreams(ctx context.Context, ffprobePath, path string) (probedStr
 		if stream.CodecType == "audio" && result.audioIndex < 0 {
 			result.audioIndex = stream.Index
 			result.audioCodec = strings.ToLower(strings.TrimSpace(stream.CodecName))
-			result.audioDurationMS = parseProbeDurationMS(stream.Duration)
+			result.audioStartMS = asset.ParseProbeSignedTimeMS(stream.StartTime)
+			result.audioDurationMS = asset.ParseProbeStreamDurationMS(stream.Duration, stream.StartTime, stream.Tags)
 		}
 	}
 	return result, nil
@@ -329,6 +342,15 @@ func parseProbeDurationMS(raw string) int64 {
 		return 0
 	}
 	return int64(math.Round(seconds * 1000))
+}
+
+func lookupProbeTag(tags map[string]string, key string) string {
+	for k, v := range tags {
+		if strings.EqualFold(k, key) {
+			return v
+		}
+	}
+	return ""
 }
 
 func parseProbeFrameRate(raw string) float64 {

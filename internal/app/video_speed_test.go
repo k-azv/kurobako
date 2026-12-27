@@ -290,3 +290,149 @@ func TestMediaJobsAssemblyVideoSpeedBoundsResolutionAndSharedQueue(t *testing.T)
 		t.Fatalf("media-jobs temp root leaked entries: %v", entries)
 	}
 }
+
+func TestMediaJobsAssemblyVideoSpeedMismatchedStreamDuration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	services := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"))
+	proj := must(services.Projects.CreateProject(ctx, "音视频异长变速准入"))(t)
+	dir := t.TempDir()
+
+	runFFmpeg := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("ffmpeg", append([]string{"-v", "error", "-y"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg %v: %v\n%s", args, err, out)
+		}
+	}
+
+	// 1. 复现样本：2s 视频流 + 6s 音频流（容器 ~6s），200% 正放导出 1s 且记录 source_duration_ms=2000
+	avPath := filepath.Join(dir, "av-2v-6a.mp4")
+	runFFmpeg(
+		"-f", "lavfi", "-i", "color=c=red:s=128x96:r=25:d=2",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+		avPath,
+	)
+	avAsset := must(services.Assets.ImportMediaFile(ctx, proj.ID, avPath))(t)
+	if avAsset.DurationMS < 5800 || avAsset.VideoDurationMS < 1900 || avAsset.VideoDurationMS > 2100 {
+		t.Fatalf("avAsset durations = container:%dms video:%dms", avAsset.DurationMS, avAsset.VideoDurationMS)
+	}
+	avNode := must(services.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, avAsset.ID, 10, 20))(t)
+	avJob := must(services.SubmitVideoSpeed(ctx, SubmitVideoSpeedRequest{
+		ProjectID:     proj.ID,
+		SourceNodeID:  avNode.Node.ID,
+		SourceAssetID: avAsset.ID,
+		Mode:          mediajob.VideoSpeedModeNormal,
+		SpeedPercent:  200,
+		AudioMode:     mediajob.VideoSpeedAudioModeSync,
+	}))(t)
+	var avDone mediajob.JobSummary
+	testkit.Eventually(t, 15*time.Second, "av 200% succeeded", func() bool {
+		for _, item := range services.MediaJobs.ListProjectJobs(proj.ID) {
+			if item.ID == avJob.ID && item.Status.IsTerminal() {
+				avDone = item
+				return true
+			}
+		}
+		return false
+	})
+	if avDone.Status != mediajob.StatusSucceeded {
+		t.Fatalf("avDone = %#v, want succeeded", avDone)
+	}
+	avDeriv := must(services.Assets.GetAssetDerivation(ctx, avDone.OutputAssetID))(t)
+	var avParams mediajob.VideoSpeedOutputParams
+	mustOK(t, json.Unmarshal([]byte(avDeriv.ParamsJSON), &avParams))
+	if avParams.SourceDurationMS != 2000 || avParams.OutputDurationMS < 900 || avParams.OutputDurationMS > 1150 {
+		t.Fatalf("avParams = %+v, want SourceDurationMS=2000 OutputDurationMS~1000", avParams)
+	}
+
+	// 2. 0.3s 视频流 + 2.0s 音频流在 400% 下于入队瞬间同步拦截 video_speed_output_too_short
+	shortVPath := filepath.Join(dir, "short-v-03-a2.mp4")
+	runFFmpeg(
+		"-f", "lavfi", "-i", "color=c=red:s=64x48:r=25:d=0.3",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=2.0",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+		shortVPath,
+	)
+	shortVAsset := must(services.Assets.ImportMediaFile(ctx, proj.ID, shortVPath))(t)
+	shortVNode := must(services.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, shortVAsset.ID, 10, 220))(t)
+	if _, err := services.SubmitVideoSpeed(ctx, SubmitVideoSpeedRequest{
+		ProjectID:     proj.ID,
+		SourceNodeID:  shortVNode.Node.ID,
+		SourceAssetID: shortVAsset.ID,
+		Mode:          mediajob.VideoSpeedModeNormal,
+		SpeedPercent:  400,
+		AudioMode:     mediajob.VideoSpeedAudioModeSync,
+	}); err == nil {
+		t.Fatal("expected synchronous video_speed_output_too_short for 0.3s video at 400%")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != mediajob.CodeVideoSpeedOutputTooShort {
+		t.Fatalf("short video 400%% err = %v, want %s", err, mediajob.CodeVideoSpeedOutputTooShort)
+	}
+
+	// 3. 58s 视频流 + 62s 音频流（容器 >60s、视频流 <=60s）：reverse 与 ping_pong 均允许入队并成功产出
+	v58a62Path := filepath.Join(dir, "v58-a62.mp4")
+	runFFmpeg(
+		"-f", "lavfi", "-i", "color=c=black:s=16x16:r=1:d=58",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=62",
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "51", "-pix_fmt", "yuv420p", "-c:a", "aac",
+		v58a62Path,
+	)
+	v58Asset := must(services.Assets.ImportMediaFile(ctx, proj.ID, v58a62Path))(t)
+	if v58Asset.DurationMS <= mediajob.VideoSpeedMaxReverseDurationMS || v58Asset.VideoDurationMS > mediajob.VideoSpeedMaxReverseDurationMS {
+		t.Fatalf("v58Asset durations = container:%dms video:%dms", v58Asset.DurationMS, v58Asset.VideoDurationMS)
+	}
+	v58Node := must(services.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, v58Asset.ID, 10, 420))(t)
+	revJob := must(services.SubmitVideoSpeed(ctx, SubmitVideoSpeedRequest{
+		ProjectID:     proj.ID,
+		SourceNodeID:  v58Node.Node.ID,
+		SourceAssetID: v58Asset.ID,
+		Mode:          mediajob.VideoSpeedModeReverse,
+		SpeedPercent:  100,
+		AudioMode:     mediajob.VideoSpeedAudioModeMute,
+	}))(t)
+	ppJob := must(services.SubmitVideoSpeed(ctx, SubmitVideoSpeedRequest{
+		ProjectID:     proj.ID,
+		SourceNodeID:  v58Node.Node.ID,
+		SourceAssetID: v58Asset.ID,
+		Mode:          mediajob.VideoSpeedModePingPong,
+		SpeedPercent:  200,
+		AudioMode:     mediajob.VideoSpeedAudioModeMute,
+	}))(t)
+	testkit.Eventually(t, 20*time.Second, "58s reverse and ping_pong succeeded", func() bool {
+		var revOK, ppOK bool
+		for _, item := range services.MediaJobs.ListProjectJobs(proj.ID) {
+			if item.ID == revJob.ID && item.Status == mediajob.StatusSucceeded {
+				revOK = true
+			}
+			if item.ID == ppJob.ID && item.Status == mediajob.StatusSucceeded {
+				ppOK = true
+			}
+		}
+		return revOK && ppOK
+	})
+
+	// 4. 对照：61s 视频流 + 62s 音频流在 reverse 下入队瞬间同步拒绝 video_speed_reverse_too_long
+	v61Path := filepath.Join(dir, "v61-a62.mp4")
+	runFFmpeg(
+		"-f", "lavfi", "-i", "color=c=black:s=16x16:r=1:d=61",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=62",
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "51", "-pix_fmt", "yuv420p", "-c:a", "aac",
+		v61Path,
+	)
+	v61Asset := must(services.Assets.ImportMediaFile(ctx, proj.ID, v61Path))(t)
+	v61Node := must(services.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, v61Asset.ID, 10, 620))(t)
+	if _, err := services.SubmitVideoSpeed(ctx, SubmitVideoSpeedRequest{
+		ProjectID:     proj.ID,
+		SourceNodeID:  v61Node.Node.ID,
+		SourceAssetID: v61Asset.ID,
+		Mode:          mediajob.VideoSpeedModeReverse,
+		SpeedPercent:  100,
+		AudioMode:     mediajob.VideoSpeedAudioModeMute,
+	}); err == nil {
+		t.Fatal("expected video_speed_reverse_too_long for 61s video stream")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != mediajob.CodeVideoSpeedReverseTooLong {
+		t.Fatalf("61s reverse err = %v, want %s", err, mediajob.CodeVideoSpeedReverseTooLong)
+	}
+}

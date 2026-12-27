@@ -102,7 +102,7 @@ func (e *libraryAuthEnv) insertPrompt(t *testing.T, id, scope, pid, prompt strin
 func (e *libraryAuthEnv) captureState(t *testing.T, nodeID, projectID string) libraryAuthSnapshot {
 	t.Helper()
 	queries := map[string]string{
-		"blobs":                    `SELECT id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at FROM blobs ORDER BY id`,
+		"blobs":                    `SELECT id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,video_duration_ms,fps,created_at FROM blobs ORDER BY id`,
 		"project_assets":           `SELECT id,project_id,kind,COALESCE(blob_id,''),text_body,name FROM project_assets ORDER BY id`,
 		"node_config_assets":       `SELECT node_id,slot,asset_id FROM node_config_assets ORDER BY node_id,slot`,
 		"node_references":          `SELECT source_node_id,target_node_id FROM node_references ORDER BY source_node_id,target_node_id`,

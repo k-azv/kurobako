@@ -142,6 +142,7 @@ function sameMediaPreview(left: MediaPreview | null, right: MediaPreview | null)
     left.width === right.width &&
     left.height === right.height &&
     left.duration_ms === right.duration_ms &&
+    left.video_duration_ms === right.video_duration_ms &&
     left.fps === right.fps &&
     left.size_bytes === right.size_bytes &&
     left.has_metadata === right.has_metadata &&

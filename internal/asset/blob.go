@@ -119,7 +119,7 @@ func (service *Service) removeManagedBlobBestEffort(relativePath, contextLabel s
 
 func (service *Service) GetBlob(ctx context.Context, blobID string) (Blob, error) {
 	rows, err := service.store.Query(ctx, `SELECT
-		id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+		id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,video_duration_ms,fps,created_at
 		FROM blobs WHERE id=?`, blobID)
 	if err != nil {
 		return Blob{}, err
@@ -202,7 +202,7 @@ func (service *Service) GetBlobs(ctx context.Context, blobIDs []string) (map[str
 				args[index] = blobID
 			}
 			rows, err := service.store.Query(ctx, `SELECT
-				id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+				id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,video_duration_ms,fps,created_at
 				FROM blobs WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`) ORDER BY id`, args...)
 			if err != nil {
 				return err
@@ -224,8 +224,8 @@ func (service *Service) GetBlobs(ctx context.Context, blobIDs []string) (map[str
 }
 
 func (service *Service) blobFromRow(row []any) (Blob, error) {
-	if len(row) != 10 {
-		return Blob{}, fmt.Errorf("asset: expected 10 blob columns, got %d", len(row))
+	if len(row) != 11 {
+		return Blob{}, fmt.Errorf("asset: expected 11 blob columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	kind, kindOK := row[1].(string)
@@ -235,35 +235,37 @@ func (service *Service) blobFromRow(row []any) (Blob, error) {
 	width, widthOK := row[5].(int64)
 	height, heightOK := row[6].(int64)
 	duration, durationOK := row[7].(int64)
-	fps, fpsOK := row[8].(float64)
-	createdAt, createdOK := row[9].(int64)
-	if !idOK || !kindOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK || !durationOK || !fpsOK || !createdOK {
+	videoDuration, videoDurationOK := row[8].(int64)
+	fps, fpsOK := row[9].(float64)
+	createdAt, createdOK := row[10].(int64)
+	if !idOK || !kindOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK || !durationOK || !videoDurationOK || !fpsOK || !createdOK {
 		return Blob{}, fmt.Errorf("asset: stored blob has unexpected column types")
 	}
 	return Blob{
-		ID:           id,
-		Kind:         kind,
-		MIMEType:     mimeType,
-		RelativePath: relativePath,
-		SizeBytes:    sizeBytes,
-		Width:        int(width),
-		Height:       int(height),
-		DurationMS:   duration,
-		FPS:          fps,
-		CreatedAt:    createdAt,
-		MediaURL:     service.media.URL(relativePath),
-		ThumbnailURL: service.media.ThumbnailURL(relativePath, mimeType, int(width), int(height)),
+		ID:              id,
+		Kind:            kind,
+		MIMEType:        mimeType,
+		RelativePath:    relativePath,
+		SizeBytes:       sizeBytes,
+		Width:           int(width),
+		Height:          int(height),
+		DurationMS:      duration,
+		VideoDurationMS: videoDuration,
+		FPS:             fps,
+		CreatedAt:       createdAt,
+		MediaURL:        service.media.URL(relativePath),
+		ThumbnailURL:    service.media.ThumbnailURL(relativePath, mimeType, int(width), int(height)),
 	}, nil
 }
 
 func insertBlobStatement(blob Blob) sqlite.Statement {
 	return sqlite.Statement{
 		SQL: `INSERT INTO blobs(
-			id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
-		) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,video_duration_ms,fps,created_at
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		Args: []any{
 			blob.ID, blob.Kind, blob.MIMEType, blob.RelativePath, blob.SizeBytes,
-			blob.Width, blob.Height, blob.DurationMS, blob.FPS, blob.CreatedAt,
+			blob.Width, blob.Height, blob.DurationMS, blob.VideoDurationMS, blob.FPS, blob.CreatedAt,
 		},
 	}
 }
@@ -373,21 +375,22 @@ func (service *Service) ReuseBlobInProjectStatements(ctx context.Context, projec
 		return assetRecord, nil, false, err
 	}
 	assetRecord = Asset{
-		ID:           rand.Text(),
-		ProjectID:    projectID,
-		Kind:         blob.Kind,
-		Status:       StatusReady,
-		BlobID:       blob.ID,
-		Name:         name,
-		MIMEType:     blob.MIMEType,
-		RelativePath: blob.RelativePath,
-		SizeBytes:    blob.SizeBytes,
-		Width:        blob.Width,
-		Height:       blob.Height,
-		DurationMS:   blob.DurationMS,
-		FPS:          blob.FPS,
-		MediaURL:     blob.MediaURL,
-		ThumbnailURL: blob.ThumbnailURL,
+		ID:              rand.Text(),
+		ProjectID:       projectID,
+		Kind:            blob.Kind,
+		Status:          StatusReady,
+		BlobID:          blob.ID,
+		Name:            name,
+		MIMEType:        blob.MIMEType,
+		RelativePath:    blob.RelativePath,
+		SizeBytes:       blob.SizeBytes,
+		Width:           blob.Width,
+		Height:          blob.Height,
+		DurationMS:      blob.DurationMS,
+		VideoDurationMS: blob.VideoDurationMS,
+		FPS:             blob.FPS,
+		MediaURL:        blob.MediaURL,
+		ThumbnailURL:    blob.ThumbnailURL,
 	}
 	statements = []sqlite.Statement{{
 		SQL: `INSERT INTO project_assets(

@@ -73,6 +73,7 @@ export interface Asset {
   relative_path: string;
   size_bytes: number;
   duration_ms: number;
+  video_duration_ms?: number;
   fps: number;
   width: number;
   height: number;
@@ -762,6 +763,7 @@ export interface LocaleSettings {
 
 export interface MediaPreview {
   duration_ms: number;
+  video_duration_ms?: number;
   fps: number;
   name: string;
   mime_type: string;
