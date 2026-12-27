@@ -7,6 +7,7 @@ import {
   type DesignSheet,
   type DesignSheetItem,
   type Folder,
+  type LibrarySnapshot,
   type SavedPrompt,
 } from "@/api/client";
 import type { ApplyPromptOutcome } from "@/components/shared/workspaceContracts";
@@ -134,8 +135,12 @@ export function parseParamEntries(value: string): [string, string][] {
 
 const ROOT_FOLDER_ID = "";
 
-export function compareFoldersByName(left: Folder, right: Folder): number {
-  return left.name.localeCompare(right.name, activeLocale());
+export function compareFoldersByName(
+  left: Folder,
+  right: Folder,
+  locale: string = activeLocale(),
+): number {
+  return left.name.localeCompare(right.name, locale);
 }
 
 export function buildFolderChildrenMap(
@@ -329,5 +334,61 @@ export function createProjectAssetOperationGate(): ProjectAssetOperationGate {
       operations.clear();
       publish();
     },
+  };
+}
+
+interface LibraryViewModel {
+  folderByID: Map<string, Folder>;
+  selectedFolderID: string;
+  childFolders: Folder[];
+  breadcrumbs: Folder[];
+  visibleAssetItems: AssetItem[];
+  visiblePrompts: SavedPrompt[];
+  visibleDesignSheets: DesignSheet[];
+  itemCount: number;
+}
+
+export function deriveLibraryViewModel(
+  snapshot: LibrarySnapshot,
+  folderFilter: FolderFilter,
+  itemFilter: ItemFilter,
+  locale: string,
+): LibraryViewModel {
+  const folderByID = new Map(snapshot.folders.map((folder) => [folder.id, folder]));
+  const selectedFolderID = folderByID.has(folderFilter) ? folderFilter : "";
+  const childFolders =
+    folderFilter === "all"
+      ? []
+      : snapshot.folders
+          .filter((folder) => (folder.parent_id ?? "") === selectedFolderID)
+          .sort((left, right) => compareFoldersByName(left, right, locale));
+  const breadcrumbs =
+    folderFilter === "all" ? [] : folderBreadcrumbChain(snapshot.folders, selectedFolderID);
+  const visibleAssetItems =
+    folderFilter === "all"
+      ? snapshot.asset_items
+      : snapshot.asset_items.filter((entry) => (entry.folder_id ?? "") === selectedFolderID);
+  const visiblePrompts =
+    folderFilter === "all"
+      ? snapshot.prompts
+      : snapshot.prompts.filter((entry) => (entry.folder_id ?? "") === selectedFolderID);
+  const visibleDesignSheets =
+    folderFilter === "all"
+      ? snapshot.design_sheets
+      : snapshot.design_sheets.filter((entry) => (entry.folder_id ?? "") === selectedFolderID);
+  const itemCount =
+    (itemFilter === "all" || itemFilter === "assets" ? visibleAssetItems.length : 0) +
+    (itemFilter === "all" || itemFilter === "prompts" ? visiblePrompts.length : 0) +
+    (itemFilter === "all" || itemFilter === "design-sheets" ? visibleDesignSheets.length : 0);
+
+  return {
+    folderByID,
+    selectedFolderID,
+    childFolders,
+    breadcrumbs,
+    visibleAssetItems,
+    visiblePrompts,
+    visibleDesignSheets,
+    itemCount,
   };
 }

@@ -45,16 +45,15 @@ import {
   createLibraryAssetUsageActions,
   useAssetUsageReport,
 } from "./AssetUsageDialog";
-import { DesignSheetEditor } from "./DesignSheetEditor";
+import { DesignSheetEditor, type DesignSheetEditorHandle } from "./DesignSheetEditor";
 import { LibraryBrowserPanel, ProjectAssetsPanel } from "./LibraryBrowser";
 import { DragGhost, canApplyPromptToSelected, promptApplyLabel } from "./LibraryCards";
 import { FolderMoveDialog } from "./LibraryTreeSidebar";
 import {
   createProjectAssetOperationGate,
-  compareFoldersByName,
+  deriveLibraryViewModel,
   descendantFolderIDs,
   filterMediaAssets,
-  folderBreadcrumbChain,
   libraryErrorText,
   type ApplyPromptOutcome,
   type AssetFilter,
@@ -211,6 +210,7 @@ function LibraryModalBody({
   const [designSheetEditor, setDesignSheetEditor] = useState<
     { mode: "create" } | { mode: "edit"; sheet: DesignSheet } | null
   >(null);
+  const designSheetEditorRef = useRef<DesignSheetEditorHandle | null>(null);
 
   const responseVersion = useRef(0);
   const openRef = useRef(open);
@@ -258,46 +258,19 @@ function LibraryModalBody({
     () => (assetFilter === "all" ? assets : assets.filter((asset) => asset.kind === assetFilter)),
     [assetFilter, assets],
   );
-  const folderByID = useMemo(
-    () => new Map(snapshot.folders.map((folder) => [folder.id, folder])),
-    [snapshot.folders],
+  const {
+    folderByID,
+    selectedFolderID,
+    childFolders,
+    breadcrumbs,
+    visibleAssetItems,
+    visiblePrompts,
+    visibleDesignSheets,
+    itemCount,
+  } = useMemo(
+    () => deriveLibraryViewModel(snapshot, folderFilter, itemFilter, locale),
+    [folderFilter, itemFilter, locale, snapshot],
   );
-  const selectedFolderID = folderByID.has(folderFilter) ? folderFilter : "";
-  const childFolders = useMemo(() => {
-    if (folderFilter === "all") return [];
-    return snapshot.folders
-      .filter((folder) => (folder.parent_id ?? "") === selectedFolderID)
-      .sort(compareFoldersByName);
-  }, [folderFilter, locale, selectedFolderID, snapshot.folders]);
-  const breadcrumbs = useMemo(
-    () => (folderFilter === "all" ? [] : folderBreadcrumbChain(snapshot.folders, selectedFolderID)),
-    [folderFilter, selectedFolderID, snapshot.folders],
-  );
-  const visibleAssetItems = useMemo(
-    () =>
-      folderFilter === "all"
-        ? snapshot.asset_items
-        : snapshot.asset_items.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
-    [folderFilter, selectedFolderID, snapshot.asset_items],
-  );
-  const visiblePrompts = useMemo(
-    () =>
-      folderFilter === "all"
-        ? snapshot.prompts
-        : snapshot.prompts.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
-    [folderFilter, selectedFolderID, snapshot.prompts],
-  );
-  const visibleDesignSheets = useMemo(
-    () =>
-      folderFilter === "all"
-        ? snapshot.design_sheets
-        : snapshot.design_sheets.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
-    [folderFilter, selectedFolderID, snapshot.design_sheets],
-  );
-  const itemCount =
-    (itemFilter === "all" || itemFilter === "assets" ? visibleAssetItems.length : 0) +
-    (itemFilter === "all" || itemFilter === "prompts" ? visiblePrompts.length : 0) +
-    (itemFilter === "all" || itemFilter === "design-sheets" ? visibleDesignSheets.length : 0);
 
   const moveExcludedIDs = useMemo(() => {
     if (moveTarget?.kind !== "folder") return undefined;
@@ -364,6 +337,19 @@ function LibraryModalBody({
       onOpenChange(next);
     },
     [onOpenChange],
+  );
+
+  const closeDesignSheetEditor = useCallback(() => setDesignSheetEditor(null), []);
+
+  const guardDesignSheetNavigate = useCallback(
+    (onLeave: () => void) => {
+      if (designSheetEditor && designSheetEditorRef.current) {
+        designSheetEditorRef.current.requestNavigate(onLeave);
+        return;
+      }
+      onLeave();
+    },
+    [designSheetEditor],
   );
 
   const dropProjectAsset = async (
@@ -823,33 +809,35 @@ function LibraryModalBody({
     setBlankMenuAnchor(menuPointAnchor(event.clientX, event.clientY));
   };
 
+  const handleEscapeDismiss = () => {
+    if (moveTarget || textPreview || promptDetail || usage || pendingDelete) {
+      return;
+    }
+    if (designSheetEditor) {
+      if (designSheetEditorRef.current) designSheetEditorRef.current.requestClose();
+      else closeDesignSheetEditor();
+    } else if (inlineEdit) {
+      setInlineEdit(null);
+    } else if (creatingFolderParent !== null) {
+      setCreatingFolderParent(null);
+    } else if (blankMenuAnchor) {
+      setBlankMenuAnchor(null);
+      blankMenuReturnFocusRef.current = null;
+    } else if (
+      drag?.active &&
+      drag.payload.kind !== "project-asset" &&
+      drag.mode !== "canvas-drop"
+    ) {
+      cancelDrag();
+    } else {
+      requestOpenChange(false);
+    }
+  };
+
   const handleModalKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (isImeComposingKeyEvent(event.nativeEvent, null)) return;
     if (event.target instanceof Element && event.target.closest(".ui-menu-popup")) return;
-    if (event.key === "Escape") {
-      if (moveTarget || textPreview || promptDetail || usage || pendingDelete) {
-        event.stopPropagation();
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      if (designSheetEditor) setDesignSheetEditor(null);
-      else if (inlineEdit) setInlineEdit(null);
-      else if (creatingFolderParent !== null) setCreatingFolderParent(null);
-      else if (blankMenuAnchor) {
-        setBlankMenuAnchor(null);
-        blankMenuReturnFocusRef.current = null;
-      } else if (
-        drag?.active &&
-        drag.payload.kind !== "project-asset" &&
-        drag.mode !== "canvas-drop"
-      ) {
-        cancelDrag();
-      } else {
-        requestOpenChange(false);
-      }
-      return;
-    }
+    if (event.key === "Escape") return;
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       if (scope === "project-assets" || isEditableTarget(event.target)) return;
       if (
@@ -984,7 +972,8 @@ function LibraryModalBody({
           initialSheet={designSheetEditor.mode === "edit" ? designSheetEditor.sheet : undefined}
           initialScope={scope === "global-library" ? "global" : "project"}
           initialFolderID={selectedFolderID}
-          onCancel={() => setDesignSheetEditor(null)}
+          editorRef={designSheetEditorRef}
+          onCancel={closeDesignSheetEditor}
           onSaved={() => {
             setDesignSheetEditor(null);
             setError(null);
@@ -1061,7 +1050,13 @@ function LibraryModalBody({
   return (
     <Dialog
       open={open}
-      onOpenChange={requestOpenChange}
+      onOpenChange={(next) => {
+        if (!next) {
+          guardDesignSheetNavigate(() => requestOpenChange(false));
+          return;
+        }
+        requestOpenChange(true);
+      }}
       onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent
@@ -1074,14 +1069,18 @@ function LibraryModalBody({
           drag?.active && drag.mode === "canvas-drop" ? "is-dragging-out" : undefined
         }
         data-testid="library-modal"
+        onEscapeDismiss={handleEscapeDismiss}
         onKeyDown={handleModalKeyDown}
       >
         <Tabs
           value={scope}
           onValueChange={(value) => {
-            responseVersion.current += 1;
-            setScope(value as LibraryScope);
-            setItemFilter("all");
+            if (value === scope) return;
+            guardDesignSheetNavigate(() => {
+              responseVersion.current += 1;
+              setScope(value as LibraryScope);
+              setItemFilter("all");
+            });
           }}
           className="flex min-h-0 flex-1 flex-col gap-3"
         >

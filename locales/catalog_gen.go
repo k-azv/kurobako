@@ -7474,6 +7474,94 @@ func (msgs Messages) SharedActionRename() string {
 	return Catalog.Format(msgs.locale, "sharedActionRename", nil)
 }
 
+// SharedConfirmCannotUndo says "This action cannot be undone"
+// in the language the app shows.
+//
+// Shared subtitle shown in destructive confirmation dialogs to indicate
+// permanence.
+func SharedConfirmCannotUndo() string { return In(i18n.Locale()).SharedConfirmCannotUndo() }
+
+// SharedConfirmCannotUndo says "This action cannot be undone"
+// in the language of msgs.
+//
+// Shared subtitle shown in destructive confirmation dialogs to indicate
+// permanence.
+func (msgs Messages) SharedConfirmCannotUndo() string {
+	return Catalog.Format(msgs.locale, "sharedConfirmCannotUndo", nil)
+}
+
+// SharedUnsavedChangesTitle says "Save changes before leaving?"
+// in the language the app shows.
+//
+// Title of the unsaved changes confirmation dialog.
+func SharedUnsavedChangesTitle() string { return In(i18n.Locale()).SharedUnsavedChangesTitle() }
+
+// SharedUnsavedChangesTitle says "Save changes before leaving?"
+// in the language of msgs.
+//
+// Title of the unsaved changes confirmation dialog.
+func (msgs Messages) SharedUnsavedChangesTitle() string {
+	return Catalog.Format(msgs.locale, "sharedUnsavedChangesTitle", nil)
+}
+
+// SharedUnsavedChangesSubtitle says "Unsaved edits will be discarded"
+// in the language the app shows.
+//
+// Subtitle of the unsaved changes confirmation dialog.
+func SharedUnsavedChangesSubtitle() string { return In(i18n.Locale()).SharedUnsavedChangesSubtitle() }
+
+// SharedUnsavedChangesSubtitle says "Unsaved edits will be discarded"
+// in the language of msgs.
+//
+// Subtitle of the unsaved changes confirmation dialog.
+func (msgs Messages) SharedUnsavedChangesSubtitle() string {
+	return Catalog.Format(msgs.locale, "sharedUnsavedChangesSubtitle", nil)
+}
+
+// SharedActionDiscardAndLeave says "Leave without saving"
+// in the language the app shows.
+//
+// Destructive action label to discard unsaved edits and exit.
+func SharedActionDiscardAndLeave() string { return In(i18n.Locale()).SharedActionDiscardAndLeave() }
+
+// SharedActionDiscardAndLeave says "Leave without saving"
+// in the language of msgs.
+//
+// Destructive action label to discard unsaved edits and exit.
+func (msgs Messages) SharedActionDiscardAndLeave() string {
+	return Catalog.Format(msgs.locale, "sharedActionDiscardAndLeave", nil)
+}
+
+// SharedActionKeepEditing says "Keep editing"
+// in the language the app shows.
+//
+// Secondary action label to dismiss the unsaved changes dialog and continue
+// editing.
+func SharedActionKeepEditing() string { return In(i18n.Locale()).SharedActionKeepEditing() }
+
+// SharedActionKeepEditing says "Keep editing"
+// in the language of msgs.
+//
+// Secondary action label to dismiss the unsaved changes dialog and continue
+// editing.
+func (msgs Messages) SharedActionKeepEditing() string {
+	return Catalog.Format(msgs.locale, "sharedActionKeepEditing", nil)
+}
+
+// SharedActionSaveAndLeave says "Save and leave"
+// in the language the app shows.
+//
+// Primary action label to save edits and exit.
+func SharedActionSaveAndLeave() string { return In(i18n.Locale()).SharedActionSaveAndLeave() }
+
+// SharedActionSaveAndLeave says "Save and leave"
+// in the language of msgs.
+//
+// Primary action label to save edits and exit.
+func (msgs Messages) SharedActionSaveAndLeave() string {
+	return Catalog.Format(msgs.locale, "sharedActionSaveAndLeave", nil)
+}
+
 // SharedStateLoading says "Loading..."
 // in the language the app shows.
 //
@@ -9330,13 +9418,13 @@ func (msgs Messages) ProjectsDuplicateToastDismissAriaLabel() string {
 	return Catalog.Format(msgs.locale, "projectsDuplicateToastDismissAriaLabel", nil)
 }
 
-// ProjectsDeleteDialogTitle says "Delete project?"
+// ProjectsDeleteDialogTitle says "Delete project permanently?"
 // in the language the app shows.
 //
 // Title of the project deletion confirmation dialog.
 func ProjectsDeleteDialogTitle() string { return In(i18n.Locale()).ProjectsDeleteDialogTitle() }
 
-// ProjectsDeleteDialogTitle says "Delete project?"
+// ProjectsDeleteDialogTitle says "Delete project permanently?"
 // in the language of msgs.
 //
 // Title of the project deletion confirmation dialog.
@@ -9344,7 +9432,7 @@ func (msgs Messages) ProjectsDeleteDialogTitle() string {
 	return Catalog.Format(msgs.locale, "projectsDeleteDialogTitle", nil)
 }
 
-// ProjectsDeleteDialogDescription says "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone"
+// ProjectsDeleteDialogDescription says "This permanently removes \"{name}\", including its canvas, nodes, project assets, and project library"
 // in the language the app shows.
 //
 // Explanation of the permanent scope removed when confirming project
@@ -9353,7 +9441,7 @@ func ProjectsDeleteDialogDescription(name string) string {
 	return In(i18n.Locale()).ProjectsDeleteDialogDescription(name)
 }
 
-// ProjectsDeleteDialogDescription says "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone"
+// ProjectsDeleteDialogDescription says "This permanently removes \"{name}\", including its canvas, nodes, project assets, and project library"
 // in the language of msgs.
 //
 // Explanation of the permanent scope removed when confirming project
@@ -9362,7 +9450,7 @@ func (msgs Messages) ProjectsDeleteDialogDescription(name string) string {
 	return Catalog.Format(msgs.locale, "projectsDeleteDialogDescription", map[string]any{"name": name})
 }
 
-// ProjectsDeleteDialogGlobalLibraryNote says "Assets and prompts saved in the Global Library are kept"
+// ProjectsDeleteDialogGlobalLibraryNote says "Assets, prompts, and design sheets saved in the Global Library are kept"
 // in the language the app shows.
 //
 // Reassurance that deletion does not affect items stored in the Global
@@ -9371,7 +9459,7 @@ func ProjectsDeleteDialogGlobalLibraryNote() string {
 	return In(i18n.Locale()).ProjectsDeleteDialogGlobalLibraryNote()
 }
 
-// ProjectsDeleteDialogGlobalLibraryNote says "Assets and prompts saved in the Global Library are kept"
+// ProjectsDeleteDialogGlobalLibraryNote says "Assets, prompts, and design sheets saved in the Global Library are kept"
 // in the language of msgs.
 //
 // Reassurance that deletion does not affect items stored in the Global
@@ -17408,6 +17496,20 @@ func (msgs Messages) LibraryDesignSheetItemFallbackName() string {
 	return Catalog.Format(msgs.locale, "libraryDesignSheetItemFallbackName", nil)
 }
 
+// LibraryDesignSheetCoverBadge says "Cover"
+// in the language the app shows.
+//
+// Badge shown on the primary cover tile in the design sheet editor.
+func LibraryDesignSheetCoverBadge() string { return In(i18n.Locale()).LibraryDesignSheetCoverBadge() }
+
+// LibraryDesignSheetCoverBadge says "Cover"
+// in the language of msgs.
+//
+// Badge shown on the primary cover tile in the design sheet editor.
+func (msgs Messages) LibraryDesignSheetCoverBadge() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetCoverBadge", nil)
+}
+
 // LibraryDesignSheetValidationNameRequired says "Enter a name"
 // in the language the app shows.
 //
@@ -17486,6 +17588,58 @@ func LibraryDesignSheetSaveEdit() string { return In(i18n.Locale()).LibraryDesig
 // sheet.
 func (msgs Messages) LibraryDesignSheetSaveEdit() string {
 	return Catalog.Format(msgs.locale, "libraryDesignSheetSaveEdit", nil)
+}
+
+// LibraryDesignSheetUnsavedNamedDescription says "Design sheet \"{name}\" has unsaved changes. Leaving now will lose your edits"
+// in the language the app shows.
+//
+// Body message in the unsaved changes dialog when the design sheet has a
+// name.
+func LibraryDesignSheetUnsavedNamedDescription(name string) string {
+	return In(i18n.Locale()).LibraryDesignSheetUnsavedNamedDescription(name)
+}
+
+// LibraryDesignSheetUnsavedNamedDescription says "Design sheet \"{name}\" has unsaved changes. Leaving now will lose your edits"
+// in the language of msgs.
+//
+// Body message in the unsaved changes dialog when the design sheet has a
+// name.
+func (msgs Messages) LibraryDesignSheetUnsavedNamedDescription(name string) string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetUnsavedNamedDescription", map[string]any{"name": name})
+}
+
+// LibraryDesignSheetUnsavedUnnamedDescription says "This design sheet has unsaved changes. Leaving now will lose your edits"
+// in the language the app shows.
+//
+// Body message in the unsaved changes dialog when the design sheet has no
+// name yet.
+func LibraryDesignSheetUnsavedUnnamedDescription() string {
+	return In(i18n.Locale()).LibraryDesignSheetUnsavedUnnamedDescription()
+}
+
+// LibraryDesignSheetUnsavedUnnamedDescription says "This design sheet has unsaved changes. Leaving now will lose your edits"
+// in the language of msgs.
+//
+// Body message in the unsaved changes dialog when the design sheet has no
+// name yet.
+func (msgs Messages) LibraryDesignSheetUnsavedUnnamedDescription() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetUnsavedUnnamedDescription", nil)
+}
+
+// LibraryDesignSheetUnsavedCloseAriaLabel says "Close unsaved changes confirmation"
+// in the language the app shows.
+//
+// Accessible label for closing the design sheet unsaved changes dialog.
+func LibraryDesignSheetUnsavedCloseAriaLabel() string {
+	return In(i18n.Locale()).LibraryDesignSheetUnsavedCloseAriaLabel()
+}
+
+// LibraryDesignSheetUnsavedCloseAriaLabel says "Close unsaved changes confirmation"
+// in the language of msgs.
+//
+// Accessible label for closing the design sheet unsaved changes dialog.
+func (msgs Messages) LibraryDesignSheetUnsavedCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryDesignSheetUnsavedCloseAriaLabel", nil)
 }
 
 // LibraryEmptyHint says "Create a folder, import media, or save from the canvas"
@@ -19150,13 +19304,13 @@ func (msgs Messages) LibraryNoReferenceImages() string {
 	return Catalog.Format(msgs.locale, "libraryNoReferenceImages", nil)
 }
 
-// LibraryDeleteEmptyFolderTitle says "Delete Empty Folder"
+// LibraryDeleteEmptyFolderTitle says "Delete empty folder?"
 // in the language the app shows.
 //
 // Title of the delete confirmation dialog when deleting an empty folder.
 func LibraryDeleteEmptyFolderTitle() string { return In(i18n.Locale()).LibraryDeleteEmptyFolderTitle() }
 
-// LibraryDeleteEmptyFolderTitle says "Delete Empty Folder"
+// LibraryDeleteEmptyFolderTitle says "Delete empty folder?"
 // in the language of msgs.
 //
 // Title of the delete confirmation dialog when deleting an empty folder.
@@ -19164,7 +19318,23 @@ func (msgs Messages) LibraryDeleteEmptyFolderTitle() string {
 	return Catalog.Format(msgs.locale, "libraryDeleteEmptyFolderTitle", nil)
 }
 
-// LibraryDeleteConfirmDescription says "Delete \"{name}\"? This action cannot be undone"
+// LibraryDeleteItemTitle says "Delete library item?"
+// in the language the app shows.
+//
+// Title of the delete confirmation dialog when deleting a library asset,
+// prompt, or design sheet.
+func LibraryDeleteItemTitle() string { return In(i18n.Locale()).LibraryDeleteItemTitle() }
+
+// LibraryDeleteItemTitle says "Delete library item?"
+// in the language of msgs.
+//
+// Title of the delete confirmation dialog when deleting a library asset,
+// prompt, or design sheet.
+func (msgs Messages) LibraryDeleteItemTitle() string {
+	return Catalog.Format(msgs.locale, "libraryDeleteItemTitle", nil)
+}
+
+// LibraryDeleteConfirmDescription says "Permanently remove \"{name}\" from the library"
 // in the language the app shows.
 //
 // Confirmation message in the Library delete dialog.
@@ -19172,7 +19342,7 @@ func LibraryDeleteConfirmDescription(name string) string {
 	return In(i18n.Locale()).LibraryDeleteConfirmDescription(name)
 }
 
-// LibraryDeleteConfirmDescription says "Delete \"{name}\"? This action cannot be undone"
+// LibraryDeleteConfirmDescription says "Permanently remove \"{name}\" from the library"
 // in the language of msgs.
 //
 // Confirmation message in the Library delete dialog.

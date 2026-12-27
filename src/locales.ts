@@ -2866,6 +2866,42 @@ export interface Messages {
    */
   sharedActionRename(): string;
   /**
+   * Shared subtitle shown in destructive confirmation dialogs to indicate permanence.
+   *
+   * `This action cannot be undone`
+   */
+  sharedConfirmCannotUndo(): string;
+  /**
+   * Title of the unsaved changes confirmation dialog.
+   *
+   * `Save changes before leaving?`
+   */
+  sharedUnsavedChangesTitle(): string;
+  /**
+   * Subtitle of the unsaved changes confirmation dialog.
+   *
+   * `Unsaved edits will be discarded`
+   */
+  sharedUnsavedChangesSubtitle(): string;
+  /**
+   * Destructive action label to discard unsaved edits and exit.
+   *
+   * `Leave without saving`
+   */
+  sharedActionDiscardAndLeave(): string;
+  /**
+   * Secondary action label to dismiss the unsaved changes dialog and continue editing.
+   *
+   * `Keep editing`
+   */
+  sharedActionKeepEditing(): string;
+  /**
+   * Primary action label to save edits and exit.
+   *
+   * `Save and leave`
+   */
+  sharedActionSaveAndLeave(): string;
+  /**
    * Generic loading state label.
    *
    * `Loading...`
@@ -3600,19 +3636,19 @@ export interface Messages {
   /**
    * Title of the project deletion confirmation dialog.
    *
-   * `Delete project?`
+   * `Delete project permanently?`
    */
   projectsDeleteDialogTitle(): string;
   /**
    * Explanation of the permanent scope removed when confirming project deletion.
    *
-   * `Permanently delete "{name}"? This removes its canvas, nodes, project assets, and project library and cannot be undone`
+   * `This permanently removes "{name}", including its canvas, nodes, project assets, and project library`
    */
   projectsDeleteDialogDescription(name: string): string;
   /**
    * Reassurance that deletion does not affect items stored in the Global Library.
    *
-   * `Assets and prompts saved in the Global Library are kept`
+   * `Assets, prompts, and design sheets saved in the Global Library are kept`
    */
   projectsDeleteDialogGlobalLibraryNote(): string;
   /**
@@ -6706,6 +6742,12 @@ export interface Messages {
    */
   libraryDesignSheetItemFallbackName(): string;
   /**
+   * Badge shown on the primary cover tile in the design sheet editor.
+   *
+   * `Cover`
+   */
+  libraryDesignSheetCoverBadge(): string;
+  /**
    * Validation hint when saving a design sheet without a name.
    *
    * `Enter a name`
@@ -6735,6 +6777,24 @@ export interface Messages {
    * `Save`
    */
   libraryDesignSheetSaveEdit(): string;
+  /**
+   * Body message in the unsaved changes dialog when the design sheet has a name.
+   *
+   * `Design sheet "{name}" has unsaved changes. Leaving now will lose your edits`
+   */
+  libraryDesignSheetUnsavedNamedDescription(name: string): string;
+  /**
+   * Body message in the unsaved changes dialog when the design sheet has no name yet.
+   *
+   * `This design sheet has unsaved changes. Leaving now will lose your edits`
+   */
+  libraryDesignSheetUnsavedUnnamedDescription(): string;
+  /**
+   * Accessible label for closing the design sheet unsaved changes dialog.
+   *
+   * `Close unsaved changes confirmation`
+   */
+  libraryDesignSheetUnsavedCloseAriaLabel(): string;
   /**
    * Helper hint below the Library browser empty state heading.
    *
@@ -7380,13 +7440,19 @@ export interface Messages {
   /**
    * Title of the delete confirmation dialog when deleting an empty folder.
    *
-   * `Delete Empty Folder`
+   * `Delete empty folder?`
    */
   libraryDeleteEmptyFolderTitle(): string;
   /**
+   * Title of the delete confirmation dialog when deleting a library asset, prompt, or design sheet.
+   *
+   * `Delete library item?`
+   */
+  libraryDeleteItemTitle(): string;
+  /**
    * Confirmation message in the Library delete dialog.
    *
-   * `Delete "{name}"? This action cannot be undone`
+   * `Permanently remove "{name}" from the library`
    */
   libraryDeleteConfirmDescription(name: string): string;
   /**
@@ -12958,6 +13024,12 @@ const catalog = createCatalog<Messages>({
     "sharedActionBack": [],
     "sharedActionOpen": [],
     "sharedActionRename": [],
+    "sharedConfirmCannotUndo": [],
+    "sharedUnsavedChangesTitle": [],
+    "sharedUnsavedChangesSubtitle": [],
+    "sharedActionDiscardAndLeave": [],
+    "sharedActionKeepEditing": [],
+    "sharedActionSaveAndLeave": [],
     "sharedStateLoading": [],
     "sharedErrorOperationFailed": [],
     "sharedReloadCanvas": [],
@@ -13598,11 +13670,15 @@ const catalog = createCatalog<Messages>({
     "libraryDesignSheetRemoveItemAriaLabel": ["name"],
     "libraryDesignSheetMoveItemAriaLabel": ["name"],
     "libraryDesignSheetItemFallbackName": [],
+    "libraryDesignSheetCoverBadge": [],
     "libraryDesignSheetValidationNameRequired": [],
     "libraryDesignSheetValidationEmpty": [],
     "libraryDesignSheetValidationLimit": [],
     "libraryDesignSheetSaveCreate": [],
     "libraryDesignSheetSaveEdit": [],
+    "libraryDesignSheetUnsavedNamedDescription": ["name"],
+    "libraryDesignSheetUnsavedUnnamedDescription": [],
+    "libraryDesignSheetUnsavedCloseAriaLabel": [],
     "libraryEmptyHint": [],
     "libraryNavUp": [],
     "libraryBreadcrumbsAriaLabel": [],
@@ -13711,6 +13787,7 @@ const catalog = createCatalog<Messages>({
     "libraryAttachmentFallbackName": [],
     "libraryNoReferenceImages": [],
     "libraryDeleteEmptyFolderTitle": [],
+    "libraryDeleteItemTitle": [],
     "libraryDeleteConfirmDescription": ["name"],
     "libraryDeleteCloseAriaLabel": [],
     "libraryErrorNoMetadataToSave": [],
@@ -15039,6 +15116,12 @@ const catalog = createCatalog<Messages>({
       "sharedActionBack": "Back",
       "sharedActionOpen": "Open",
       "sharedActionRename": "Rename",
+      "sharedConfirmCannotUndo": "This action cannot be undone",
+      "sharedUnsavedChangesTitle": "Save changes before leaving?",
+      "sharedUnsavedChangesSubtitle": "Unsaved edits will be discarded",
+      "sharedActionDiscardAndLeave": "Leave without saving",
+      "sharedActionKeepEditing": "Keep editing",
+      "sharedActionSaveAndLeave": "Save and leave",
       "sharedStateLoading": "Loading...",
       "sharedErrorOperationFailed": "Operation failed. Please try again",
       "sharedReloadCanvas": "Reload Canvas",
@@ -15161,9 +15244,9 @@ const catalog = createCatalog<Messages>({
       "projectsDuplicateSuffix": "Copy",
       "projectsDuplicateToast": "Duplicated as \"{name}\"",
       "projectsDuplicateToastDismissAriaLabel": "Dismiss duplicate notice",
-      "projectsDeleteDialogTitle": "Delete project?",
-      "projectsDeleteDialogDescription": "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone",
-      "projectsDeleteDialogGlobalLibraryNote": "Assets and prompts saved in the Global Library are kept",
+      "projectsDeleteDialogTitle": "Delete project permanently?",
+      "projectsDeleteDialogDescription": "This permanently removes \"{name}\", including its canvas, nodes, project assets, and project library",
+      "projectsDeleteDialogGlobalLibraryNote": "Assets, prompts, and design sheets saved in the Global Library are kept",
       "projectsDeleteConfirm": "Delete permanently",
       "projectsDeleteOpenProject": "Open project",
       "projectsDeleteCloseAriaLabel": "Close delete project dialog",
@@ -15679,11 +15762,15 @@ const catalog = createCatalog<Messages>({
       "libraryDesignSheetRemoveItemAriaLabel": "Remove {name}",
       "libraryDesignSheetMoveItemAriaLabel": "Reorder {name}",
       "libraryDesignSheetItemFallbackName": "Media item",
+      "libraryDesignSheetCoverBadge": "Cover",
       "libraryDesignSheetValidationNameRequired": "Enter a name",
       "libraryDesignSheetValidationEmpty": "Add at least one media item or enter a description",
       "libraryDesignSheetValidationLimit": "Up to 16 media items allowed",
       "libraryDesignSheetSaveCreate": "Create",
       "libraryDesignSheetSaveEdit": "Save",
+      "libraryDesignSheetUnsavedNamedDescription": "Design sheet \"{name}\" has unsaved changes. Leaving now will lose your edits",
+      "libraryDesignSheetUnsavedUnnamedDescription": "This design sheet has unsaved changes. Leaving now will lose your edits",
+      "libraryDesignSheetUnsavedCloseAriaLabel": "Close unsaved changes confirmation",
       "libraryEmptyHint": "Create a folder, import media, or save from the canvas",
       "libraryNavUp": "Parent folder",
       "libraryBreadcrumbsAriaLabel": "Current path",
@@ -15791,8 +15878,9 @@ const catalog = createCatalog<Messages>({
       "librarySectionReferenceImages": "Reference Images",
       "libraryAttachmentFallbackName": "Reference image",
       "libraryNoReferenceImages": "No reference image attachments",
-      "libraryDeleteEmptyFolderTitle": "Delete Empty Folder",
-      "libraryDeleteConfirmDescription": "Delete \"{name}\"? This action cannot be undone",
+      "libraryDeleteEmptyFolderTitle": "Delete empty folder?",
+      "libraryDeleteItemTitle": "Delete library item?",
+      "libraryDeleteConfirmDescription": "Permanently remove \"{name}\" from the library",
       "libraryDeleteCloseAriaLabel": "Close delete confirmation",
       "libraryErrorNoMetadataToSave": "This output has no generation metadata to save",
       "librarySavePromptTitle": "Save Prompt",
@@ -17119,6 +17207,12 @@ const catalog = createCatalog<Messages>({
       "sharedActionBack": "返回",
       "sharedActionOpen": "打开",
       "sharedActionRename": "重命名",
+      "sharedConfirmCannotUndo": "此操作无法撤销",
+      "sharedUnsavedChangesTitle": "退出前保存更改？",
+      "sharedUnsavedChangesSubtitle": "未保存的编辑内容将被丢弃",
+      "sharedActionDiscardAndLeave": "不保存退出",
+      "sharedActionKeepEditing": "继续编辑",
+      "sharedActionSaveAndLeave": "保存并退出",
       "sharedStateLoading": "加载中…",
       "sharedErrorOperationFailed": "操作失败，请重试",
       "sharedReloadCanvas": "重新读取画布",
@@ -17241,9 +17335,9 @@ const catalog = createCatalog<Messages>({
       "projectsDuplicateSuffix": "副本",
       "projectsDuplicateToast": "已复制为「{name}」",
       "projectsDuplicateToastDismissAriaLabel": "关闭复制提示",
-      "projectsDeleteDialogTitle": "删除项目？",
-      "projectsDeleteDialogDescription": "永久删除「{name}」？本项目的画布、节点、本项目素材和项目资源库将被删除，且无法撤销",
-      "projectsDeleteDialogGlobalLibraryNote": "已存入全局资源库的素材与提示词将保留",
+      "projectsDeleteDialogTitle": "永久删除项目？",
+      "projectsDeleteDialogDescription": "将永久删除「{name}」的画布、节点、本项目素材与项目资源库",
+      "projectsDeleteDialogGlobalLibraryNote": "已存入全局资源库的素材、提示词与设定卡将保留",
       "projectsDeleteConfirm": "永久删除",
       "projectsDeleteOpenProject": "打开项目",
       "projectsDeleteCloseAriaLabel": "关闭删除项目弹窗",
@@ -17759,11 +17853,15 @@ const catalog = createCatalog<Messages>({
       "libraryDesignSheetRemoveItemAriaLabel": "移除 {name}",
       "libraryDesignSheetMoveItemAriaLabel": "拖动调整 {name} 顺序",
       "libraryDesignSheetItemFallbackName": "媒体项",
+      "libraryDesignSheetCoverBadge": "封面",
       "libraryDesignSheetValidationNameRequired": "请输入名称",
       "libraryDesignSheetValidationEmpty": "请至少添加一项参考媒体或填写特征描述",
       "libraryDesignSheetValidationLimit": "最多支持 16 项参考媒体",
       "libraryDesignSheetSaveCreate": "创建",
       "libraryDesignSheetSaveEdit": "保存",
+      "libraryDesignSheetUnsavedNamedDescription": "设定卡「{name}」有尚未保存的更改，直接退出会丢失本次编辑",
+      "libraryDesignSheetUnsavedUnnamedDescription": "当前设定卡有尚未保存的更改，直接退出会丢失本次编辑",
+      "libraryDesignSheetUnsavedCloseAriaLabel": "关闭未保存更改确认",
       "libraryEmptyHint": "可新建目录、导入媒体或从画布保存内容",
       "libraryNavUp": "返回上级目录",
       "libraryBreadcrumbsAriaLabel": "当前路径",
@@ -17871,8 +17969,9 @@ const catalog = createCatalog<Messages>({
       "librarySectionReferenceImages": "参考图片",
       "libraryAttachmentFallbackName": "参考图片",
       "libraryNoReferenceImages": "没有参考图片附件",
-      "libraryDeleteEmptyFolderTitle": "删除空文件夹",
-      "libraryDeleteConfirmDescription": "确认删除「{name}」吗？此操作无法撤销",
+      "libraryDeleteEmptyFolderTitle": "删除空文件夹？",
+      "libraryDeleteItemTitle": "删除资源库条目？",
+      "libraryDeleteConfirmDescription": "将从资源库永久移除「{name}」",
       "libraryDeleteCloseAriaLabel": "关闭删除确认",
       "libraryErrorNoMetadataToSave": "该成果没有可保存的生成信息",
       "librarySavePromptTitle": "保存提示词",

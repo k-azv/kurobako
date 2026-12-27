@@ -271,6 +271,12 @@ describe("LibraryModal design sheet CRUD integration", () => {
     await flushMicrotasks(2);
 
     expect(view.byTestID("design-sheet-item-count").textContent).toBe("3 / 16");
+    const coverTile = view.byTestID("design-sheet-draft-item-existing-dsi-1");
+    expect(coverTile.querySelector('[data-testid="design-sheet-cover-badge"]')?.textContent).toBe(
+      "封面",
+    );
+    const secondTile = view.byTestID("design-sheet-draft-item-existing-dsi-2");
+    expect(secondTile.querySelector('[data-testid="design-sheet-cover-badge"]')).toBeNull();
     await click(view.byTestID("design-sheet-remove-item-existing-dsi-2"));
     await setInput(view.byTestID("design-sheet-name-input"), "林夏-定妆");
     await click(view.byTestID("design-sheet-save-submit"));
@@ -404,5 +410,158 @@ describe("LibraryModal design sheet CRUD integration", () => {
     expect(audioTile.textContent).not.toContain("空媒体");
     expect(audioTile.querySelector('[data-pending-local-file="true"]')).not.toBeNull();
     expect(audioTile.querySelector("img")).toBeNull();
+  });
+
+  test("protects unsaved design sheet edits across Escape, scope tab switch, and modal close with keep, save-and-leave, and discard", async () => {
+    setLocaleForTest("zh-Hans");
+    let sheets: DesignSheet[] = [sampleSheet];
+    const recordedCreates: CreateDesignSheetInput[] = [];
+    const recordedUpdates: UpdateDesignSheetInput[] = [];
+    const openChanges: boolean[] = [];
+
+    installLibraryBackend({
+      snapshot: () => ({
+        folders: sampleFolders,
+        asset_items: [],
+        prompts: [],
+        design_sheets: sheets,
+      }),
+      onCreate: (input) => {
+        recordedCreates.push(input);
+        const created: DesignSheet = {
+          ...meta,
+          id: "ds-saved-from-confirm",
+          folder_id: input.folder_id,
+          name: input.name,
+          description: input.description,
+          items: [],
+        };
+        sheets = [...sheets, created];
+        return created;
+      },
+      onUpdate: (input) => {
+        recordedUpdates.push(input);
+        return { ...sampleSheet, name: input.name, description: input.description };
+      },
+    });
+
+    const view = await render(
+      <LibraryModal
+        {...baseModalProps}
+        onOpenChange={(next) => {
+          openChanges.push(next);
+        }}
+      />,
+    );
+    await flushMicrotasks(4);
+
+    // 1. Create mode: type description only (missing name) -> Escape opens 3-button confirm
+    await click(view.byTestID("library-create-design-sheet"));
+    await flushMicrotasks(2);
+    await setInput(view.byTestID("design-sheet-description-input"), "雨夜霓虹与银色发丝");
+    await pressKey(view.byTestID("design-sheet-description-input"), "Escape");
+    await flushMicrotasks(2);
+
+    const unsavedDialog = view.byTestID("design-sheet-unsaved-dialog");
+    expect(unsavedDialog.textContent).toContain("退出前保存更改？");
+    expect(unsavedDialog.textContent).toContain("不保存退出");
+    expect(unsavedDialog.textContent).toContain("继续编辑");
+    expect(unsavedDialog.textContent).toContain("保存并退出");
+
+    // Keep editing preserves draft
+    await click(view.byTestID("design-sheet-unsaved-keep"));
+    await flushMicrotasks(2);
+    expect(view.queryTestID("design-sheet-unsaved-dialog")).toBeNull();
+    expect(view.byTestID<HTMLTextAreaElement>("design-sheet-description-input").value).toBe(
+      "雨夜霓虹与银色发丝",
+    );
+
+    // Switching scope tab while dirty triggers confirm; Save & Leave with missing name stays in editor with validation error
+    await click(view.byTestID("library-tab-global"));
+    await flushMicrotasks(2);
+    expect(view.byTestID("design-sheet-unsaved-dialog")).not.toBeNull();
+    expect(view.byTestID("library-tab-project").getAttribute("aria-selected")).toBe("true");
+    await click(view.byTestID("design-sheet-unsaved-save"));
+    await flushMicrotasks(2);
+    expect(view.queryTestID("design-sheet-unsaved-dialog")).toBeNull();
+    expect(view.byTestID("design-sheet-editor-error").textContent).toContain("请输入名称");
+    expect(view.byTestID("library-tab-project").getAttribute("aria-selected")).toBe("true");
+    expect(recordedCreates).toHaveLength(0);
+
+    // Fill name -> switch scope tab -> Save & Leave persists sheet and completes tab switch
+    await setInput(view.byTestID("design-sheet-name-input"), "雨夜定妆");
+    await click(view.byTestID("library-tab-global"));
+    await flushMicrotasks(2);
+    await click(view.byTestID("design-sheet-unsaved-save"));
+    await flushMicrotasks(4);
+    expect(recordedCreates).toHaveLength(1);
+    expect(recordedCreates[0]!.name).toBe("雨夜定妆");
+    expect(view.queryTestID("design-sheet-editor")).toBeNull();
+    expect(view.byTestID("library-tab-global").getAttribute("aria-selected")).toBe("true");
+
+    // 2. Edit mode: switch back to project, edit existing sheet, click Library close button -> Discard & Leave closes modal without updating
+    await click(view.byTestID("library-tab-project"));
+    await flushMicrotasks(4);
+    await click(view.byTestID("library-item-filter-design-sheets"));
+    await flushMicrotasks(2);
+    await click(view.byTestID("library-design-sheet-menu-ds-1"));
+    await flushMicrotasks(2);
+    const editItem = Array.from(
+      view.byTestID("library-design-sheet-context-menu-ds-1").querySelectorAll('[role="menuitem"]'),
+    ).find((el) => el.textContent?.includes("编辑"));
+    await click(editItem!);
+    await flushMicrotasks(2);
+
+    await setInput(view.byTestID("design-sheet-description-input"), "临时草稿描述");
+    await click(view.byRole("button", "关闭资源库"));
+    await flushMicrotasks(2);
+    expect(openChanges).toEqual([]);
+    const editConfirm = view.byTestID("design-sheet-unsaved-dialog");
+    expect(editConfirm.querySelector("strong")?.textContent).toBe("林夏");
+
+    await click(view.byTestID("design-sheet-unsaved-discard"));
+    await flushMicrotasks(2);
+    expect(recordedUpdates).toHaveLength(0);
+    expect(openChanges).toEqual([false]);
+  });
+
+  test("Escape from LibraryModal header tab while design sheet is dirty returns to library list without closing modal", async () => {
+    setLocaleForTest("zh-Hans");
+    const openChanges: boolean[] = [];
+
+    installLibraryBackend({
+      snapshot: () => ({
+        folders: sampleFolders,
+        asset_items: [],
+        prompts: [],
+        design_sheets: [sampleSheet],
+      }),
+    });
+
+    const view = await render(
+      <LibraryModal
+        {...baseModalProps}
+        onOpenChange={(next) => {
+          openChanges.push(next);
+        }}
+      />,
+    );
+    await flushMicrotasks(4);
+
+    await click(view.byTestID("library-create-design-sheet"));
+    await flushMicrotasks(2);
+    await setInput(view.byTestID("design-sheet-description-input"), "从顶栏按 Esc 仅退出编辑器");
+
+    const projectTab = view.byTestID("library-tab-project");
+    projectTab.focus();
+    await pressKey(projectTab, "Escape");
+    await flushMicrotasks(2);
+
+    expect(view.byTestID("design-sheet-unsaved-dialog")).not.toBeNull();
+    await click(view.byTestID("design-sheet-unsaved-discard"));
+    await flushMicrotasks(2);
+
+    expect(view.queryTestID("design-sheet-editor")).toBeNull();
+    expect(openChanges).toEqual([]);
   });
 });

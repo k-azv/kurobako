@@ -284,13 +284,22 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     await switchLocale("en");
     const deleteView = await render(<LibraryDeleteDialog pendingDelete={{ kind: "folder", id: "folder-1", name: "Opening shot" }} deleting={false} onCancel={noop} onConfirm={noop} />);
     const deleteDialog = deleteView.byTestID("library-delete-dialog");
-    expectText(deleteDialog, "Delete Empty Folder", 'Delete "Opening shot"? This action cannot be undone');
+    expectText(deleteDialog, "Delete empty folder?", "This action cannot be undone", 'Permanently remove "Opening shot" from the library');
+    expect(deleteDialog.querySelector("strong")?.textContent).toBe("Opening shot");
     expect(deleteView.byTestID("library-delete-confirm").textContent).toBe("Confirm Delete");
     await switchLocale("zh-Hans");
-    expectText(deleteDialog, "删除空文件夹", "确认删除「Opening shot」吗？此操作无法撤销");
+    expectText(deleteDialog, "删除空文件夹？", "此操作无法撤销", "将从资源库永久移除「Opening shot」");
     expect(deleteView.byRole("button", "关闭删除确认")).not.toBeNull();
     expect(deleteView.byTestID("library-delete-confirm").textContent).toBe("确认删除");
     await deleteView.unmount();
+    await switchLocale("en");
+    const deleteItemView = await render(<LibraryDeleteDialog pendingDelete={{ kind: "asset", id: "asset-item-1", name: "Rain Street.png" }} deleting={false} onCancel={noop} onConfirm={noop} />);
+    const deleteItemDialog = deleteItemView.byTestID("library-delete-dialog");
+    expectText(deleteItemDialog, "Delete library item?", "This action cannot be undone", 'Permanently remove "Rain Street.png" from the library');
+    expect(deleteItemDialog.querySelector("strong")?.textContent).toBe("Rain Street.png");
+    await switchLocale("zh-Hans");
+    expectText(deleteItemDialog, "删除资源库条目？", "此操作无法撤销", "将从资源库永久移除「Rain Street.png」");
+    await deleteItemView.unmount();
     await switchLocale("en");
     const locatedNodes = new Map([["node-live", { name: "Camera Node", kind: "image" as const, media: makeMediaPreview() }]]);
     const tierOne = await render(usageElement({

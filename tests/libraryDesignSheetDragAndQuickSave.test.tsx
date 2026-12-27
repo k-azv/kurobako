@@ -7,7 +7,7 @@ import { DesignSheetEditorDialog } from "@/features/library/DesignSheetEditor";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { menuPointAnchor } from "@/components/ui/menu";
-import { click, dispatchPointer, flushMicrotasks, render, setInput, waitFor } from "./helpers/dom";
+import { click, dispatchPointer, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeConfig, makeMediaPreview } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
@@ -402,10 +402,90 @@ describe("Multi-selection quick save and DesignSheetEditorDialog", () => {
     await waitFor(() => Boolean(view.queryTestID("design-sheet-editor-dialog")), "dialog open");
     await flushMicrotasks(4);
     expect(view.byTestID("design-sheet-item-count").textContent).toBe("1 / 16");
+    expect(view.byTestID("design-sheet-cover-badge").textContent).toBe("封面");
     await setInput(view.byTestID("design-sheet-name-input"), "新设定卡");
-    await click(view.byTestID("design-sheet-save-submit"));
+    await pressKey(view.byTestID("design-sheet-description-input"), "Enter", { ctrlKey: true });
     await waitFor(() => createdPayloads.length === 1, "created design sheet");
     expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test("DesignSheetEditorDialog closes untouched immediately and guards dirty edits across Escape, close button, and Save and leave", async () => {
+    setLocaleForTest("zh-Hans");
+    const createdPayloads: unknown[] = [];
+    installLibraryMock({
+      onCreateDesignSheet: (input) => {
+        createdPayloads.push(input);
+        return { ...sampleSheet, id: "ds-quick", name: "林夏快速卡" };
+      },
+    });
+    const source = {
+      sourceKey: "sel:guard",
+      items: [
+        {
+          key: "node-1",
+          kind: "image" as const,
+          name: "正视图.png",
+          media: makeMediaPreview({ name: "正视图.png" }),
+          source: { type: "project_asset" as const, projectAssetID: "asset-1" },
+        },
+      ],
+    };
+
+    // Untouched quick-save closes directly on Escape
+    const untouchedClose = mock(() => {});
+    const untouchedView = await render(
+      <DesignSheetEditorDialog
+        open
+        projectID="project"
+        source={source}
+        onOpenChange={untouchedClose}
+      />,
+    );
+    await waitFor(() => Boolean(untouchedView.queryTestID("design-sheet-editor-dialog")), "open");
+    await flushMicrotasks(4);
+    await pressKey(untouchedView.byTestID("design-sheet-name-input"), "Escape");
+    await flushMicrotasks(2);
+    expect(untouchedView.queryTestID("design-sheet-unsaved-dialog")).toBeNull();
+    expect(untouchedClose).toHaveBeenCalledWith(false);
+    await untouchedView.unmount();
+
+    // Dirty quick-save guards close button, Escape inside confirm keeps editing, Save & Leave submits
+    const onSaved = mock((_sheet: DesignSheet, _dest?: string) => {});
+    const onOpenChange = mock(() => {});
+    const dirtyView = await render(
+      <DesignSheetEditorDialog
+        open
+        projectID="project"
+        source={source}
+        onOpenChange={onOpenChange}
+        onSaved={onSaved}
+      />,
+    );
+    await waitFor(() => Boolean(dirtyView.queryTestID("design-sheet-editor-dialog")), "open");
+    await flushMicrotasks(4);
+    await setInput(dirtyView.byTestID("design-sheet-name-input"), "林夏快速卡");
+
+    await click(dirtyView.byTestID("design-sheet-editor-back"));
+    await flushMicrotasks(2);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    const confirmDialog = dirtyView.byTestID("design-sheet-unsaved-dialog");
+    expect(confirmDialog.querySelector("strong")?.textContent).toBe("林夏快速卡");
+
+    // Escape closes only the confirmation dialog, keeping editor intact
+    await pressKey(confirmDialog, "Escape");
+    await flushMicrotasks(2);
+    expect(dirtyView.queryTestID("design-sheet-unsaved-dialog")).toBeNull();
+    expect(dirtyView.byTestID<HTMLInputElement>("design-sheet-name-input").value).toBe("林夏快速卡");
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    // Cancel opens confirmation; Save and leave creates sheet and closes dialog
+    await click(dirtyView.byTestID("design-sheet-editor-cancel"));
+    await flushMicrotasks(2);
+    await click(dirtyView.byTestID("design-sheet-unsaved-save"));
+    await waitFor(() => createdPayloads.length === 1, "saved from unsaved confirm");
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

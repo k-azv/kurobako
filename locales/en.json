@@ -2294,6 +2294,30 @@
   "@sharedActionRename": {
     "description": "Generic rename menu item label."
   },
+  "sharedConfirmCannotUndo": "This action cannot be undone",
+  "@sharedConfirmCannotUndo": {
+    "description": "Shared subtitle shown in destructive confirmation dialogs to indicate permanence."
+  },
+  "sharedUnsavedChangesTitle": "Save changes before leaving?",
+  "@sharedUnsavedChangesTitle": {
+    "description": "Title of the unsaved changes confirmation dialog."
+  },
+  "sharedUnsavedChangesSubtitle": "Unsaved edits will be discarded",
+  "@sharedUnsavedChangesSubtitle": {
+    "description": "Subtitle of the unsaved changes confirmation dialog."
+  },
+  "sharedActionDiscardAndLeave": "Leave without saving",
+  "@sharedActionDiscardAndLeave": {
+    "description": "Destructive action label to discard unsaved edits and exit."
+  },
+  "sharedActionKeepEditing": "Keep editing",
+  "@sharedActionKeepEditing": {
+    "description": "Secondary action label to dismiss the unsaved changes dialog and continue editing."
+  },
+  "sharedActionSaveAndLeave": "Save and leave",
+  "@sharedActionSaveAndLeave": {
+    "description": "Primary action label to save edits and exit."
+  },
   "sharedStateLoading": "Loading...",
   "@sharedStateLoading": {
     "description": "Generic loading state label."
@@ -2996,11 +3020,11 @@
   "@projectsDuplicateToastDismissAriaLabel": {
     "description": "Accessible label for dismissing the project duplication toast."
   },
-  "projectsDeleteDialogTitle": "Delete project?",
+  "projectsDeleteDialogTitle": "Delete project permanently?",
   "@projectsDeleteDialogTitle": {
     "description": "Title of the project deletion confirmation dialog."
   },
-  "projectsDeleteDialogDescription": "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone",
+  "projectsDeleteDialogDescription": "This permanently removes \"{name}\", including its canvas, nodes, project assets, and project library",
   "@projectsDeleteDialogDescription": {
     "description": "Explanation of the permanent scope removed when confirming project deletion.",
     "placeholders": {
@@ -3010,7 +3034,7 @@
       }
     }
   },
-  "projectsDeleteDialogGlobalLibraryNote": "Assets and prompts saved in the Global Library are kept",
+  "projectsDeleteDialogGlobalLibraryNote": "Assets, prompts, and design sheets saved in the Global Library are kept",
   "@projectsDeleteDialogGlobalLibraryNote": {
     "description": "Reassurance that deletion does not affect items stored in the Global Library."
   },
@@ -5868,6 +5892,10 @@
   "@libraryDesignSheetItemFallbackName": {
     "description": "Fallback label when a design sheet media item has an empty name."
   },
+  "libraryDesignSheetCoverBadge": "Cover",
+  "@libraryDesignSheetCoverBadge": {
+    "description": "Badge shown on the primary cover tile in the design sheet editor."
+  },
   "libraryDesignSheetValidationNameRequired": "Enter a name",
   "@libraryDesignSheetValidationNameRequired": {
     "description": "Validation hint when saving a design sheet without a name."
@@ -5887,6 +5915,24 @@
   "libraryDesignSheetSaveEdit": "Save",
   "@libraryDesignSheetSaveEdit": {
     "description": "Primary submit button label when saving edits to an existing design sheet."
+  },
+  "libraryDesignSheetUnsavedNamedDescription": "Design sheet \"{name}\" has unsaved changes. Leaving now will lose your edits",
+  "@libraryDesignSheetUnsavedNamedDescription": {
+    "description": "Body message in the unsaved changes dialog when the design sheet has a name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Lin Xia"
+      }
+    }
+  },
+  "libraryDesignSheetUnsavedUnnamedDescription": "This design sheet has unsaved changes. Leaving now will lose your edits",
+  "@libraryDesignSheetUnsavedUnnamedDescription": {
+    "description": "Body message in the unsaved changes dialog when the design sheet has no name yet."
+  },
+  "libraryDesignSheetUnsavedCloseAriaLabel": "Close unsaved changes confirmation",
+  "@libraryDesignSheetUnsavedCloseAriaLabel": {
+    "description": "Accessible label for closing the design sheet unsaved changes dialog."
   },
   "libraryEmptyHint": "Create a folder, import media, or save from the canvas",
   "@libraryEmptyHint": {
@@ -6502,11 +6548,15 @@
   "@libraryNoReferenceImages": {
     "description": "Empty state label when a Saved Prompt has no reference image attachments."
   },
-  "libraryDeleteEmptyFolderTitle": "Delete Empty Folder",
+  "libraryDeleteEmptyFolderTitle": "Delete empty folder?",
   "@libraryDeleteEmptyFolderTitle": {
     "description": "Title of the delete confirmation dialog when deleting an empty folder."
   },
-  "libraryDeleteConfirmDescription": "Delete \"{name}\"? This action cannot be undone",
+  "libraryDeleteItemTitle": "Delete library item?",
+  "@libraryDeleteItemTitle": {
+    "description": "Title of the delete confirmation dialog when deleting a library asset, prompt, or design sheet."
+  },
+  "libraryDeleteConfirmDescription": "Permanently remove \"{name}\" from the library",
   "@libraryDeleteConfirmDescription": {
     "description": "Confirmation message in the Library delete dialog.",
     "placeholders": {

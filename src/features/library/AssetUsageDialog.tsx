@@ -22,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Check, Copy, Crosshair, LoaderCircle, XIcon } from "@/components/ui/icons";
+import { Check, Copy, Crosshair, LoaderCircle, Trash2, XIcon } from "@/components/ui/icons";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { Surface } from "@/components/ui/surface";
 import {
@@ -34,6 +34,11 @@ import {
   type SavedPrompt,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
+import {
+  ConfirmDialog,
+  ConfirmDialogAlert,
+  renderHighlightedTarget,
+} from "@/components/shared/ConfirmDialog";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import {
   DEFAULT_CANVAS_NOTICE_DURATION_MS,
@@ -658,60 +663,53 @@ export function LibraryDeleteDialog({
 }: LibraryDeleteDialogProps): ReactElement {
   const { messages } = useLocale();
   return (
-    <Dialog
+    <ConfirmDialog
       open={Boolean(pendingDelete)}
-      onOpenChange={(next) => {
-        if (!next && !deleting) onCancel();
-      }}
-    >
-      <DialogContent
-        size="compact"
-        className="flex flex-col gap-3.5"
-        data-testid="library-delete-dialog"
-        disableEscapeDismiss={deleting}
-        onEscapeDismiss={onCancel}
-      >
-        <DialogHeader
-          closeLabel={messages.libraryDeleteCloseAriaLabel()}
-          closeDisabled={deleting}
-          onClose={onCancel}
-        >
-          <DialogTitle className="m-0 text-[15px] font-semibold">
-            {pendingDelete?.kind === "folder"
-              ? messages.libraryDeleteEmptyFolderTitle()
-              : messages.libraryConfirmDelete()}
-          </DialogTitle>
-          <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-            {messages.libraryDeleteConfirmDescription(pendingDelete?.name ?? "")}
-          </DialogDescription>
-        </DialogHeader>
-        {error ? (
-          <p
-            className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
-            role="alert"
-            data-testid="library-delete-error"
-          >
-            {error}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2 pt-0.5">
-          <Button variant="secondary" size="md" disabled={deleting} onClick={onCancel}>
+      tone="danger"
+      title={
+        pendingDelete?.kind === "folder"
+          ? messages.libraryDeleteEmptyFolderTitle()
+          : messages.libraryDeleteItemTitle()
+      }
+      subtitle={messages.sharedConfirmCannotUndo()}
+      description={
+        pendingDelete
+          ? renderHighlightedTarget(messages.libraryDeleteConfirmDescription, pendingDelete.name)
+          : undefined
+      }
+      closeLabel={messages.libraryDeleteCloseAriaLabel()}
+      busy={deleting}
+      testID="library-delete-dialog"
+      onClose={onCancel}
+      footer={
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="secondary" size="sm" disabled={deleting} onClick={onCancel}>
             {messages.sharedActionCancel()}
           </Button>
           <Button
             variant="danger"
-            size="md"
-            className="px-5 text-[12.5px]"
+            size="sm"
             data-testid="library-delete-confirm"
             disabled={deleting}
+            aria-busy={deleting}
             onClick={onConfirm}
           >
-            {deleting ? <LoaderCircle className="spin" size={14} /> : null}
+            {deleting ? (
+              <LoaderCircle className="spin" size={14} />
+            ) : (
+              <Trash2 size={14} aria-hidden="true" />
+            )}
             {messages.libraryConfirmDelete()}
           </Button>
         </div>
-      </DialogContent>
-    </Dialog>
+      }
+    >
+      {error ? (
+        <ConfirmDialogAlert tone="danger" testID="library-delete-error">
+          {error}
+        </ConfirmDialogAlert>
+      ) : null}
+    </ConfirmDialog>
   );
 }
 

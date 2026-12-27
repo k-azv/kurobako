@@ -244,16 +244,17 @@ describe("project card menu and deletion", () => {
     await home.tap("project-context-delete");
     await home.waitID("delete-project-dialog");
     const dialog = home.byTestID("delete-project-dialog");
-    expect(dialog.textContent).toContain("删除项目？");
+    expect(dialog.textContent).toContain("永久删除项目？");
+    expect(dialog.textContent).toContain("此操作无法撤销");
     expect(dialog.textContent).toContain("Alpha 街道");
+    expect(dialog.querySelector("strong")?.textContent).toBe("Alpha 街道");
     expect(dialog.textContent).toContain("画布");
     expect(dialog.textContent).toContain("节点");
     expect(dialog.textContent).toContain("本项目素材");
     expect(dialog.textContent).toContain("项目资源库");
-    expect(dialog.textContent).toContain("无法撤销");
-    expect(dialog.textContent).toContain("全局资源库");
+    expect(dialog.textContent).toContain("已存入全局资源库的素材、提示词与设定卡将保留");
+    expect(home.byTestID("delete-project-global-note").textContent).toContain("设定卡");
     const confirm = home.byTestID("delete-project-confirm");
-    expect(confirm.className).toContain("bg-status-danger-strong");
     expect(confirm.textContent).toContain("永久删除");
 
     await home.tap("delete-project-confirm");
