@@ -359,6 +359,96 @@ def node_context(automation: Automation, node_id: str, item_test_id: str) -> Non
     click(automation, f"[data-testid={item_test_id}]")
 
 
+def open_node_action_bar(automation: Automation, node_id: str, *, rd: Any = None) -> None:
+    """单选目标媒体节点并等待节点上方 Node Action Bar 显现（必要时先适应画布并关闭可能遮挡的生成面板）"""
+    if exists(automation, "[data-testid=node-configuration-dock]"):
+        close_config(automation)
+    card_sel = f'[data-id="{node_id}"] .node-main-card'
+    in_view = automation.eval(
+        f"const c=document.querySelector({json.dumps(card_sel)});if(!c)return false;"
+        "const r=c.getBoundingClientRect();"
+        "return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight;"
+    )
+    if not in_view:
+        click(automation, "[data-testid=zoom-fit]")
+        wait_viewport_stable(automation, f"fit for node action bar {node_id}")
+    bar_sel = f'[data-testid=node-action-bar][data-node-id="{node_id}"]'
+    if not exists(automation, bar_sel):
+        label_sel = f'[data-testid=node-name-label-floating-{node_id}]'
+        if exists(automation, label_sel):
+            if rd is not None:
+                rd.click_selector(automation, label_sel)
+            else:
+                click(automation, label_sel)
+        else:
+            if rd is not None:
+                rd.click_selector(automation, card_sel)
+            else:
+                click(automation, card_sel)
+            if exists(automation, "[data-testid=node-configuration-dock]"):
+                close_config(automation)
+    wait_selector(automation, bar_sel, f"node action bar {node_id}", visible=True)
+
+
+def open_node_action_edit_menu(automation: Automation, node_id: str, *, rd: Any = None) -> None:
+    open_node_action_bar(automation, node_id, rd=rd)
+    wait_selector(automation, "[data-testid=node-action-bar-edit]", "node action bar edit trigger", visible=True)
+    if rd is not None:
+        rd.click_selector(automation, "[data-testid=node-action-bar-edit]")
+    else:
+        click(automation, "[data-testid=node-action-bar-edit]")
+    wait_selector(automation, "[data-testid=node-action-bar-edit-menu]", "node action bar edit menu", visible=True)
+
+
+def click_node_action_edit(automation: Automation, node_id: str, action_key: str, *, rd: Any = None) -> None:
+    open_node_action_edit_menu(automation, node_id, rd=rd)
+    item_sel = f"[data-testid=node-action-bar-{action_key}]"
+    wait_selector(automation, item_sel, f"node action bar {action_key}", visible=True)
+    if rd is not None:
+        rd.click_selector(automation, item_sel)
+    else:
+        click(automation, item_sel)
+
+
+def open_node_action_extract_frame_menu(automation: Automation, node_id: str, *, rd: Any = None) -> None:
+    open_node_action_bar(automation, node_id, rd=rd)
+    wait_selector(automation, "[data-testid=node-action-bar-extract-frame]", "node action bar extract trigger", visible=True)
+    if rd is not None:
+        rd.click_selector(automation, "[data-testid=node-action-bar-extract-frame]")
+    else:
+        click(automation, "[data-testid=node-action-bar-extract-frame]")
+    wait_selector(automation, "[data-testid=node-action-bar-extract-frame-menu]", "node action bar extract menu", visible=True)
+
+
+def open_viewer_edit_menu(automation: Automation, *, rd: Any = None) -> None:
+    wait_selector(automation, "[data-testid=viewer-edit-button]", "viewer edit button", visible=True)
+    if rd is not None:
+        rd.click_selector(automation, "[data-testid=viewer-edit-button]")
+    else:
+        click(automation, "[data-testid=viewer-edit-button]")
+    wait_selector(automation, "[data-testid=viewer-edit-menu]", "viewer edit menu", visible=True)
+
+
+def click_viewer_edit(automation: Automation, action_key: str, *, rd: Any = None) -> None:
+    open_viewer_edit_menu(automation, rd=rd)
+    item_sel = f"[data-testid=viewer-edit-{action_key}]"
+    wait_selector(automation, item_sel, f"viewer edit {action_key}", visible=True)
+    if rd is not None:
+        rd.click_selector(automation, item_sel)
+    else:
+        click(automation, item_sel)
+
+
+def open_viewer_stage_edit_submenu(automation: Automation, *, rd: Any = None) -> None:
+    wait_selector(automation, "[data-testid=viewer-stage-edit]", "viewer stage edit submenu trigger", visible=True)
+    if rd is not None:
+        r = rect_of(automation, "[data-testid=viewer-stage-edit]")
+        rd.move_pointer(automation, r["left"] + r["width"] * 0.5, r["top"] + r["height"] * 0.5)
+    else:
+        press_key(automation, "[data-testid=viewer-stage-edit]", "ArrowRight", code="ArrowRight", focus=True)
+    wait_selector(automation, "[data-testid=viewer-stage-edit-menu]", "viewer stage edit submenu", visible=True)
+
+
 def import_node_media(automation: Automation, node_id: str, path: Path) -> str:
     prev = get_node(automation, node_id)["current_asset_id"]
     install_native_responses(automation, {"MediaFiles.ChooseImage": str(path), "MediaFiles.ChooseMedia": str(path)})

@@ -31,8 +31,12 @@ import {
   type ImageEditorStageContext,
   type ImageEditorToolbarContext,
 } from "./ImageEditorShell";
-import { ImageEditorZoomControls } from "./ImageEditorZoomControls";
-import { tryCapturePointer, tryReleasePointer, type ImageEditorPoint } from "./imageEditorViewport";
+import { ImageZoomControls } from "@/components/shared/ImageZoomControls";
+import {
+  tryCapturePointer,
+  tryReleasePointer,
+  type ImagePoint,
+} from "@/components/shared/imageViewport";
 
 export interface ImageCropModalProps {
   open: boolean;
@@ -50,7 +54,7 @@ interface ActiveCropDrag {
   readonly pointerId: number;
   readonly handle: CropHandle;
   readonly startRect: ImageCropRect;
-  readonly startImagePoint: ImageEditorPoint;
+  readonly startImagePoint: ImagePoint;
 }
 
 const RESIZE_HANDLES: ReadonlyArray<{
@@ -432,7 +436,7 @@ export function ImageCropModal({
           </span>
         ) : null}
 
-        <ImageEditorZoomControls toolbar={toolbar} />
+        <ImageZoomControls controls={toolbar} />
 
         <Button
           variant="ghost"

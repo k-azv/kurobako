@@ -1418,6 +1418,119 @@
     background: var(--accent-primary-hover);
   }
 
+  .viewer-stage-pill {
+    display: inline-flex;
+    height: 34px;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    padding: 0 11px;
+    border: 1px solid var(--rim-focused);
+    border-radius: var(--corner-pill);
+    background: var(--surface-media-overlay);
+    box-shadow: var(--elevation-hud-pill);
+    color: var(--ink-primary);
+    font-size: var(--type-xs);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) var(--motion-ease-optical),
+      border-color var(--motion-fast) var(--motion-ease-optical),
+      color var(--motion-fast) var(--motion-ease-optical),
+      transform var(--motion-micro) var(--motion-ease-optical);
+  }
+
+  .viewer-stage-pill:hover:not(:disabled) {
+    border-color: var(--border-emphasis);
+    background: var(--surface-glass-menu);
+  }
+
+  .viewer-stage-pill:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  .viewer-stage-nav-orb:disabled {
+    cursor: default;
+    opacity: 0.32;
+  }
+
+  .viewer-zoom-bar {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 6px;
+    border: 1px solid var(--rim-resting);
+    border-radius: var(--corner-pill);
+    background: var(--surface-media-overlay);
+    box-shadow: var(--elevation-hud-pill);
+  }
+
+  .viewer-filmstrip {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    padding: 8px 16px;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+    overflow-x: auto;
+  }
+
+  .viewer-filmstrip-track {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .viewer-filmstrip-item {
+    position: relative;
+    width: 56px;
+    height: 40px;
+    flex: none;
+    overflow: hidden;
+    padding: 0;
+    border: 1.5px solid var(--border-subtle);
+    border-radius: var(--corner-xs);
+    background: var(--surface-well);
+    cursor: pointer;
+    transition:
+      border-color var(--motion-fast) var(--motion-ease-optical),
+      transform var(--motion-micro) var(--motion-ease-optical);
+  }
+
+  .viewer-filmstrip-item:hover {
+    border-color: var(--border-emphasis);
+  }
+
+  .viewer-filmstrip-item[data-active="true"] {
+    border-color: var(--ink-primary);
+    box-shadow: var(--rim-focused);
+  }
+
+  .viewer-filmstrip-badge {
+    position: absolute;
+    bottom: 2px;
+    left: 3px;
+    padding: 0 4px;
+    border-radius: var(--corner-micro);
+    background: var(--surface-media-overlay);
+    color: var(--ink-primary);
+    font-family: var(--type-mono);
+    font-size: 11px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .viewer-filmstrip-selected-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--corner-pill);
+    background: var(--status-succeeded);
+    box-shadow: var(--rim-resting);
+  }
+
   .viewer-video-bar {
     border: 1px solid var(--rim-resting);
     border-radius: var(--corner-pill);
@@ -1707,11 +1820,13 @@
   -webkit-user-select: none;
 }
 
-.image-editor-stage[data-pan-mode="ready"] {
+.image-editor-stage[data-pan-mode="ready"],
+.zoomable-image-stage[data-pan-mode="ready"] {
   cursor: grab;
 }
 
-.image-editor-stage[data-pan-mode="panning"] {
+.image-editor-stage[data-pan-mode="panning"],
+.zoomable-image-stage[data-pan-mode="panning"] {
   cursor: grabbing;
 }
 

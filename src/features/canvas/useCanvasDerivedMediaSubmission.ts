@@ -45,6 +45,7 @@ import type {
   DerivedMediaSubmission,
   DerivedMediaToolKind,
   DerivedMediaToolTarget,
+  ViewerMedia,
 } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
 import { canvasStore } from "./canvasStore";
@@ -57,6 +58,9 @@ export interface UseCanvasDerivedMediaSubmissionOptions {
   readonly setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   readonly closeEditing: () => void;
   readonly closeViewer: () => void;
+  readonly recordViewerReturn?: (snapshot?: ViewerMedia) => void;
+  readonly clearViewerReturn?: () => void;
+  readonly consumeViewerReturn?: () => boolean;
   readonly showNotice: (
     text: string,
     target?: CanvasNoticeTarget,
@@ -221,6 +225,9 @@ export function useCanvasDerivedMediaSubmission(
     setConfigurationNode,
     closeEditing,
     closeViewer,
+    recordViewerReturn,
+    clearViewerReturn,
+    consumeViewerReturn,
     showNotice,
     handoffFocusToNodeCard,
     onTaskSubmitted,
@@ -264,6 +271,7 @@ export function useCanvasDerivedMediaSubmission(
         return;
       }
       epochRef.current += 1;
+      clearViewerReturn?.();
       submittingRef.current = false;
       const next: ActiveDerivedMediaTool = {
         kind,
@@ -278,11 +286,12 @@ export function useCanvasDerivedMediaSubmission(
       closeEditing();
       setActive(next);
     },
-    [closeEditing, setConfigurationNode],
+    [clearViewerReturn, closeEditing, setConfigurationNode],
   );
 
   const openFromViewer = useCallback(
     (kind: DerivedMediaToolKind, target: DerivedMediaToolTarget) => {
+      recordViewerReturn?.(target.returnViewer);
       closeViewer();
       epochRef.current += 1;
       submittingRef.current = false;
@@ -290,7 +299,7 @@ export function useCanvasDerivedMediaSubmission(
       activeRef.current = next;
       setActive(next);
     },
-    [closeViewer],
+    [closeViewer, recordViewerReturn],
   );
 
   const close = useCallback(() => {
@@ -299,17 +308,22 @@ export function useCanvasDerivedMediaSubmission(
     submittingRef.current = false;
     activeRef.current = null;
     setActive(null);
+    if (consumeViewerReturn?.()) return;
     if (sourceNodeID) handoffFocusToNodeCard(sourceNodeID);
-  }, [handoffFocusToNodeCard]);
+  }, [consumeViewerReturn, handoffFocusToNodeCard]);
 
-  const clearMatching = useCallback((shouldClose: (nodeID: string) => boolean) => {
-    if (activeRef.current && shouldClose(activeRef.current.target.sourceNodeID)) {
-      epochRef.current += 1;
-      submittingRef.current = false;
-      activeRef.current = null;
-      setActive(null);
-    }
-  }, []);
+  const clearMatching = useCallback(
+    (shouldClose: (nodeID: string) => boolean) => {
+      if (activeRef.current && shouldClose(activeRef.current.target.sourceNodeID)) {
+        epochRef.current += 1;
+        clearViewerReturn?.();
+        submittingRef.current = false;
+        activeRef.current = null;
+        setActive(null);
+      }
+    },
+    [clearViewerReturn],
+  );
 
   const commit = useCallback(
     async (submission: DerivedMediaSubmission): Promise<void> => {
@@ -344,6 +358,7 @@ export function useCanvasDerivedMediaSubmission(
           onTaskSubmitted?.(task);
         }
         if (epochRef.current !== requestEpoch) return;
+        clearViewerReturn?.();
         activeRef.current = null;
         setActive(null);
         const label =
@@ -362,7 +377,7 @@ export function useCanvasDerivedMediaSubmission(
         }
       }
     },
-    [flow, handoffFocusToNodeCard, onTaskSubmitted, projectID, showNotice],
+    [clearViewerReturn, flow, handoffFocusToNodeCard, onTaskSubmitted, projectID, showNotice],
   );
 
   return { active, openFromNode, openFromViewer, close, clearMatching, commit };

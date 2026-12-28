@@ -20,7 +20,7 @@ import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { deriveProjectTaskView } from "@/lib/taskState";
 import { Assets, type AssetDerivation, type CanvasNode, type NodeVersion } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
-import { cleanupDom, click, flushMicrotasks, render, waitFor } from "./helpers/dom";
+import { cleanupDom, click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import { installFakeClock } from "./helpers/fakeTimers";
 import {
   makeCanvasNode,
@@ -106,21 +106,20 @@ describe("MediaViewer crop entries and derivation source info", () => {
       { onEditImage },
     );
 
-    const cropOrb = view.byTestID<HTMLButtonElement>("viewer-crop-button");
-    expect(cropOrb.disabled).toBe(false);
-    expect(cropOrb.className).toContain("viewer-stage-orb");
-    expect(cropOrb.getAttribute("aria-label")).toBe("裁剪");
-    await click(cropOrb);
-    expect(cropTargets).toEqual([
-      {
-        mode: "crop",
-        sourceNodeID: "node-src",
-        sourceAssetID: "asset-v1",
-        media: v1.media!,
-      },
-    ]);
+    const editBtn = view.byTestID<HTMLButtonElement>("viewer-edit-button");
+    expect(editBtn.disabled).toBe(false);
+    await click(editBtn);
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-crop")), "edit menu open");
+    await click(view.byTestID("viewer-edit-crop"));
+    expect(cropTargets).toHaveLength(1);
+    expect(cropTargets[0]).toMatchObject({
+      mode: "crop",
+      sourceNodeID: "node-src",
+      sourceAssetID: "asset-v1",
+      media: v1.media!,
+    });
 
-    // 舞台右键菜单同样提供「裁剪」且不受 taskLocked 禁用
+    // 舞台右键菜单的「编辑」子菜单提供「裁剪」且不受 taskLocked 禁用
     const stage = view.byTestID("media-viewer-stage");
     await act(async () => {
       stage.dispatchEvent(
@@ -132,7 +131,13 @@ describe("MediaViewer crop entries and derivation source info", () => {
         }),
       );
     });
-    await flushMicrotasks(2);
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-edit")), "stage menu open");
+    const editSubTrigger = view.byTestID("viewer-stage-edit");
+    await act(async () => {
+      editSubTrigger.focus();
+    });
+    await pressKey(editSubTrigger, "ArrowRight");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-crop")), "stage submenu open");
     const stageCrop = view.byTestID("viewer-stage-crop");
     expect(stageCrop.textContent).toContain("裁剪");
     expect(stageCrop.hasAttribute("data-disabled")).toBe(false);
@@ -140,7 +145,7 @@ describe("MediaViewer crop entries and derivation source info", () => {
     expect(cropTargets).toHaveLength(2);
     await view.unmount();
 
-    // 资源库独立条目（无 nodeID）、视频与音频均不显示「裁剪」
+    // 资源库独立条目（无 nodeID）、视频与音频均不显示图片「编辑」入口
     for (const ineligible of [
       { nodeID: undefined, source: "library-item" as const, blobID: "blob-1", assetID: undefined },
       { nodeID: undefined, source: "project-asset" as const, assetID: "asset-only" },
@@ -148,7 +153,7 @@ describe("MediaViewer crop entries and derivation source info", () => {
       { kind: "audio" as const, media: imagePreview("aud", { mime_type: "audio/mpeg" }) },
     ]) {
       const otherView = await openViewer(ineligible, { onEditImage });
-      expect(otherView.queryTestID("viewer-crop-button")).toBeNull();
+      expect(otherView.queryTestID("viewer-edit-button")).toBeNull();
       const otherStage = otherView.byTestID("media-viewer-stage");
       await act(async () => {
         otherStage.dispatchEvent(
@@ -161,7 +166,7 @@ describe("MediaViewer crop entries and derivation source info", () => {
         );
       });
       await flushMicrotasks(2);
-      expect(otherView.queryTestID("viewer-stage-crop")).toBeNull();
+      expect(otherView.queryTestID("viewer-stage-edit")).toBeNull();
       await otherView.unmount();
     }
   });
@@ -623,8 +628,10 @@ describe("Canvas image crop handoff, placement, visibility echo, and notice", ()
         media: harness.sourceMedia,
       });
     });
-    await waitFor(() => Boolean(view.queryTestID("viewer-crop-button")), "viewer opened");
-    await click(view.byTestID("viewer-crop-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-button")), "viewer opened");
+    await click(view.byTestID("viewer-edit-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-crop")), "edit menu open");
+    await click(view.byTestID("viewer-edit-crop"));
     await waitFor(
       () =>
         view.queryTestID("media-viewer") === null &&
@@ -653,12 +660,22 @@ describe("Canvas image crop handoff, placement, visibility echo, and notice", ()
     expect(harness.getPlaybackSuspended()).toBe(true);
     expect(view.queryTestID("canvas-error")).toBeNull();
 
-    // 关闭编辑器回到画布
+    // 从大查看器进入裁剪后取消，自动恢复原大查看器；关闭大查看器后恢复画布播放
     await act(async () => {
       harness.getSlot().closeImageEdit();
     });
-    await waitFor(() => view.queryTestID("image-editor-stage") === null, "crop modal closed");
+    await waitFor(
+      () =>
+        view.queryTestID("image-editor-stage") === null &&
+        Boolean(view.queryTestID("media-viewer")),
+      "crop modal closed and viewer restored",
+    );
     expect(harness.getSlot().imageEditTarget).toBeNull();
+    expect(harness.getPlaybackSuspended()).toBe(true);
+    await act(async () => {
+      harness.getSlot().setViewer(null);
+    });
+    await waitFor(() => view.queryTestID("media-viewer") === null, "viewer closed");
     expect(harness.getPlaybackSuspended()).toBe(false);
   });
 

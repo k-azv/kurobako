@@ -1,10 +1,20 @@
-import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import type { TaskSummary } from "@/api/client";
 import type {
   CanvasOverlaySlotProps,
   DerivedImageEditTarget,
+  ViewerMedia,
 } from "@/components/shared/workspaceContracts";
 import type { CanvasNoticeController } from "./CanvasBottomFeedback";
+import { canvasStore } from "./canvasStore";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { CanvasConnectionVisibilityController } from "./useCanvasConnectionVisibility";
 import {
@@ -44,6 +54,7 @@ export interface UseCanvasDerivedMediaToolsOptions {
   readonly setError: Dispatch<SetStateAction<string>>;
   readonly closeEditing: () => void;
   readonly closeViewer: () => void;
+  readonly restoreViewer: (snapshot: ViewerMedia) => void;
   readonly handoffFocusToNodeCard: (nodeID: string) => void;
   readonly pauseAndReadVideoPosition: (nodeID: string) => number;
   readonly onDerivedTaskSubmitted?: (task: TaskSummary) => void;
@@ -77,6 +88,39 @@ export function useCanvasDerivedMediaTools(
   options: UseCanvasDerivedMediaToolsOptions,
 ): CanvasDerivedMediaToolsController {
   const [imageEditTarget, setImageEditTarget] = useState<DerivedImageEditTarget | null>(null);
+  const viewerReturnRef = useRef<{ projectID: string; snapshot: ViewerMedia } | null>(null);
+  const projectIDRef = useRef(options.projectID);
+  projectIDRef.current = options.projectID;
+
+  useEffect(() => {
+    viewerReturnRef.current = null;
+    return () => {
+      viewerReturnRef.current = null;
+    };
+  }, [options.projectID]);
+
+  const recordViewerReturn = useCallback((snapshot?: ViewerMedia) => {
+    viewerReturnRef.current = snapshot ? { projectID: projectIDRef.current, snapshot } : null;
+  }, []);
+
+  const clearViewerReturn = useCallback(() => {
+    viewerReturnRef.current = null;
+  }, []);
+
+  const consumeViewerReturn = useCallback((): boolean => {
+    const pending = viewerReturnRef.current;
+    viewerReturnRef.current = null;
+    if (!pending || pending.projectID !== projectIDRef.current) return false;
+    const { nodeID } = pending.snapshot;
+    if (
+      nodeID &&
+      !canvasStore.getState().records.some((candidate) => candidate.node.id === nodeID)
+    ) {
+      return false;
+    }
+    options.restoreViewer(pending.snapshot);
+    return true;
+  }, [options.restoreViewer]);
 
   const imageEdit = useCanvasDerivedImageEditor({
     projectID: options.projectID,
@@ -90,6 +134,9 @@ export function useCanvasDerivedMediaTools(
     setExpandedVersionNodeID: options.setExpandedVersionNodeID,
     closeEditing: options.closeEditing,
     closeViewer: options.closeViewer,
+    recordViewerReturn,
+    clearViewerReturn,
+    consumeViewerReturn,
     revealCreatedEdges: options.connectionVisibility.revealCreatedEdges,
     showNotice: options.notices.showNotice,
     handoffFocusToNodeCard: options.handoffFocusToNodeCard,
@@ -118,12 +165,19 @@ export function useCanvasDerivedMediaTools(
     setConfigurationNode: options.setConfigurationNode,
     closeEditing: options.closeEditing,
     closeViewer: options.closeViewer,
+    recordViewerReturn,
+    clearViewerReturn,
+    consumeViewerReturn,
     showNotice: options.notices.showNotice,
     handoffFocusToNodeCard: options.handoffFocusToNodeCard,
     onTaskSubmitted: options.onDerivedTaskSubmitted,
   });
 
   const clearMatching = (shouldClose: (nodeID: string) => boolean) => {
+    const pendingNodeID = viewerReturnRef.current?.snapshot.nodeID;
+    if (pendingNodeID && shouldClose(pendingNodeID)) {
+      viewerReturnRef.current = null;
+    }
     imageEdit.clearMatching(shouldClose);
     submission.clearMatching(shouldClose);
   };

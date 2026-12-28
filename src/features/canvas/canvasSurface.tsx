@@ -34,7 +34,9 @@ import type {
   CanvasNotice,
   CanvasReadState,
   DerivedImageEditMode,
+  DerivedMediaToolKind,
   HighlightedReferenceEdge,
+  SelectedNodeAnchor,
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
@@ -87,6 +89,7 @@ import {
   type VersionSelectorContextValue,
 } from "./contexts";
 import { MultiSelectionFrame } from "./MultiSelectionFrame";
+import { NodeActionBar } from "./NodeActionBar";
 import { RewireWire } from "./RewireWire";
 import { AudioNode } from "./nodes/AudioNode";
 import { ImageNode } from "./nodes/ImageNode";
@@ -310,17 +313,14 @@ export interface CanvasSurfaceProps
   openSavePrompt: (nodeID: string) => void;
   openSaveDesignSheetSelection: (nodeIDs: string[]) => void;
   openImageEdit: (mode: DerivedImageEditMode, nodeID: string) => void;
-  openVideoTrim: (nodeID: string) => void;
-  openVideoSpeed: (nodeID: string) => void;
-  openAudioFade: (nodeID: string) => void;
-  openVideoMux: (nodeID: string) => void;
-  openVideoOverlayText: (nodeID: string) => void;
-  openVideoWatermark: (nodeID: string) => void;
+  openDerivedMedia: (kind: DerivedMediaToolKind, nodeID: string) => void;
   extractVideoFrame: (nodeID: string, mode: VideoExtractFrameMode) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
   hasOpenViewer: boolean;
+  hasOverlay: boolean;
+  selectedAnchor: SelectedNodeAnchor | null;
   exportState: MediaExportSnapshot;
   overlays?: ReactNode;
   versionDragGhost?: VersionDragGhostState | null;
@@ -785,12 +785,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     openSavePrompt,
     openSaveDesignSheetSelection,
     openImageEdit,
-    openVideoTrim,
-    openVideoSpeed,
-    openAudioFade,
-    openVideoMux,
-    openVideoOverlayText,
-    openVideoWatermark,
+    openDerivedMedia,
     extractVideoFrame,
     chooseMedia,
     exportMedia,
@@ -802,6 +797,8 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     batchExportRequest,
     setBatchExportRequest,
     hasOpenViewer,
+    hasOverlay,
+    selectedAnchor,
     exportState,
     overlays,
     versionDragGhost,
@@ -930,6 +927,39 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     canvasStore.getState().selectOnlyNode(nodeID);
   }, []);
 
+  const minimapPanning = useStore(minimapContext.store, (state) => state.dragging);
+  const actionBarNode = useMemo(() => {
+    if (
+      toolMode !== "select" ||
+      dragging ||
+      panning ||
+      minimapPanning ||
+      hasOverlay ||
+      menu !== null ||
+      context.wireCreateSession !== null ||
+      versionDragGhost != null
+    ) {
+      return null;
+    }
+    let single: CanvasFlowNode | null = null;
+    for (const node of nodes) {
+      if (!node.selected) continue;
+      if (single) return null;
+      single = node;
+    }
+    if (!single || single.type === "text" || !single.data.media) return null;
+    return single;
+  }, [
+    context.wireCreateSession,
+    dragging,
+    hasOverlay,
+    menu,
+    minimapPanning,
+    nodes,
+    panning,
+    toolMode,
+    versionDragGhost,
+  ]);
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
 
   return (
@@ -1034,6 +1064,28 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     onClose={() => setBatchExportRequest(null)}
                   />
 
+                  {actionBarNode && selectedAnchor ? (
+                    <NodeActionBar
+                      node={actionBarNode}
+                      anchor={selectedAnchor}
+                      configurationNode={configurationNode}
+                      exportBusy={exportBusy}
+                      onPreview={openViewer}
+                      onExport={exportMedia}
+                      onOpenImageEdit={openImageEdit}
+                      onTrimVideo={(nodeID) => openDerivedMedia("video_trim", nodeID)}
+                      onSpeedVideo={(nodeID) => openDerivedMedia("video_speed", nodeID)}
+                      onMuxAudio={(nodeID) => openDerivedMedia("video_mux_audio", nodeID)}
+                      onOverlayText={(nodeID) => openDerivedMedia("video_overlay_text", nodeID)}
+                      onWatermarkVideo={(nodeID) =>
+                        openDerivedMedia("video_overlay_watermark", nodeID)
+                      }
+                      onFadeAudio={(nodeID) => openDerivedMedia("audio_fade", nodeID)}
+                      onExtractFrame={extractVideoFrame}
+                      getVideoTimeMs={playbackSuspension.readVideoPosition}
+                    />
+                  ) : null}
+
                   {menu ? (
                     <CanvasContextMenu
                       menu={menu}
@@ -1058,20 +1110,6 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         });
                       }}
                       onPreview={openViewer}
-                      extractFrame={{
-                        onExtractFrame: extractVideoFrame,
-                        getVideoTimeMs: playbackSuspension.readVideoPosition,
-                      }}
-                      onTrimVideo={openVideoTrim}
-                      onSpeedVideo={openVideoSpeed}
-                      onFadeAudio={openAudioFade}
-                      onMuxAudio={openVideoMux}
-                      onOverlayText={openVideoOverlayText}
-                      onWatermarkVideo={openVideoWatermark}
-                      onCrop={(nodeID) => openImageEdit("crop", nodeID)}
-                      onAnnotate={(nodeID) => openImageEdit("annotate", nodeID)}
-                      onInpaint={(nodeID) => openImageEdit("inpaint", nodeID)}
-                      onAngle={(nodeID) => openImageEdit("angle", nodeID)}
                       onMetadata={(nodeID) => openViewer(nodeID, true)}
                       onSaveLibrary={openSaveLibrary}
                       onSavePrompt={openSavePrompt}

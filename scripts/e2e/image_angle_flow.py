@@ -281,14 +281,14 @@ def run_image_angle_flow(
 
     select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
-    # 1. 入口一：共用大查看器舞台菜单与右上圆钮「改变视角」，先关闭查看器再打开视角模态
+    # 1. 入口一：共用大查看器舞台菜单与右上「编辑」下拉「改变视角」，先关闭查看器再打开视角模态
     _open_node_viewer(automation, source_id)
-    dom.wait_selector(automation, "[data-testid=viewer-angle-button]", "viewer angle orb", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-edit-button]", "viewer edit button", visible=True)
     tool_labels = automation.eval(
         "return [...document.querySelectorAll('[data-testid=viewer-stage-tools] button')]"
         ".map(b=>b.getAttribute('aria-label')||b.textContent.trim());"
     )
-    assert tool_labels == ["裁剪", "批注", "局部重绘", "改变视角", "另存为"], tool_labels
+    assert tool_labels == ["编辑", "另存为"], tool_labels
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
@@ -298,16 +298,19 @@ def run_image_angle_flow(
             stage_rect["top"] + stage_rect["height"] * 0.5,
         ),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-angle]", "viewer stage angle item", visible=True)
     menu_labels = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-menu] [role=menuitem]')]"
+        "return [...document.querySelectorAll('[data-testid=viewer-stage-edit-menu] [role=menuitem]')]"
         ".map(e=>e.textContent.trim());"
     )
-    assert menu_labels == ["另存为", "裁剪", "批注", "局部重绘", "改变视角"], menu_labels
+    assert menu_labels == ["裁剪", "批注", "局部重绘", "改变视角"], menu_labels
     rd.press_keycode(KEY_ESC)
+    if dom.exists(automation, "[data-testid=viewer-stage-menu]"):
+        rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=viewer-stage-menu]", "viewer stage menu closed", absent=True)
     assert dom.exists(automation, "[data-testid=media-viewer]")
-    rd.click_selector(automation, "[data-testid=viewer-angle-button]")
+    dom.click_viewer_edit(automation, "angle", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before angle modal", absent=True)
     _wait_angle_modal_ready(automation, 400, 300, "viewer entry")
     assert automation.eval("return document.querySelectorAll('[role=dialog]').length;") == 1
@@ -521,11 +524,9 @@ def run_image_angle_flow(
     ctx.capture_scene(automation, "image-editing-06-angle-source-info.png")
     dom.close_viewer(automation)
 
-    # 6. 入口二：画布节点右键菜单「改变视角」，快捷预设 + 景别下拉提交第二个无重叠节点
+    # 6. 入口二：画布节点 Node Action Bar「编辑 -> 改变视角」，快捷预设 + 景别下拉提交第二个无重叠节点
     select_visibility(automation, rd, VIS_ALL, "连线显示：全部显示")
-    dom.context_menu(automation, f'[data-id="{source_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-angle]", "canvas node angle item", visible=True)
-    dom.click(automation, "[data-testid=node-context-angle]")
+    dom.click_node_action_edit(automation, source_id, "angle")
     _wait_angle_modal_ready(automation, 400, 300, "canvas menu entry")
     dom.select_option(automation, "[data-testid=image-angle-preset-select]", "右前 3/4")
     wait_for(
@@ -630,13 +631,11 @@ def run_image_angle_narrow_i18n_flow(
     )
     before_requests = len(fake.image_requests)
     _open_node_viewer(automation, node_id)
-    dom.wait_selector(automation, "[data-testid=viewer-angle-button]", "en viewer angle orb", visible=True)
-    assert (
-        automation.eval(
-            "return document.querySelector('[data-testid=viewer-angle-button]')?.getAttribute('aria-label');"
-        )
-        == "Change Angle"
-    )
+    dom.open_viewer_edit_menu(automation, rd=rd)
+    dom.wait_selector(automation, "[data-testid=viewer-edit-angle]", "en viewer edit angle item", visible=True)
+    assert dom.text_of(automation, "[data-testid=viewer-edit-angle]") == "Change Angle"
+    rd.press_keycode(KEY_ESC)
+    dom.wait_selector(automation, "[data-testid=viewer-edit-menu]", "en viewer edit menu closed", absent=True)
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
@@ -646,11 +645,14 @@ def run_image_angle_narrow_i18n_flow(
             stage_rect["top"] + stage_rect["height"] * 0.5,
         ),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-angle]", "en viewer stage angle item", visible=True)
     assert dom.text_of(automation, "[data-testid=viewer-stage-angle]") == "Change Angle"
     rd.press_keycode(KEY_ESC)
+    if dom.exists(automation, "[data-testid=viewer-stage-menu]"):
+        rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=viewer-stage-menu]", "en viewer stage menu closed", absent=True)
-    rd.click_selector(automation, "[data-testid=viewer-angle-button]")
+    dom.click_viewer_edit(automation, "angle", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "en viewer closed before angle modal", absent=True)
     _wait_angle_modal_ready(automation, 240, 160, "en narrow")
     assert automation.eval("return document.querySelectorAll('[role=dialog]').length;") == 1

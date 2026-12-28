@@ -8,29 +8,26 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Menu, MenuContent, MenuTrigger } from "@/components/ui/menu";
 import { TooltipHint } from "@/components/ui/tooltip";
 import {
-  AudioLines,
+  ChevronDown,
   CircleAlert,
-  Crop,
   Download,
-  Gauge,
   Info,
   LayoutGrid,
   LoaderCircle,
-  Paintbrush,
-  PencilLine,
-  Rotate3d,
-  Scissors,
-  SlidersHorizontal,
-  Stamp,
-  Type,
+  Pencil,
   XIcon,
 } from "@/components/ui/icons";
 import type { NodeVersion, TaskSummary } from "@/api/client";
 import { EnsureQueryClientProvider } from "@/api/queries";
-import { canFadeAudioSource, type AudioFadeTarget } from "@/components/shared/audioFade";
 import { registerMediaConsumer, useManagedMediaElement } from "@/components/shared/managedMedia";
+import {
+  MediaEditMenuItems,
+  resolveMediaEditCapabilities,
+  type MediaEditActionHandlers,
+} from "@/components/shared/MediaEditMenuItems";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { useMediaPlayback } from "@/components/shared/useMediaPlayback";
@@ -44,26 +41,15 @@ import {
   type ViewerVideoFrameExtractOutcome,
   type ViewerVideoFrameExtractRequest,
 } from "@/components/shared/videoFrameExtract";
-import { canSpeedVideoSource, type VideoSpeedTarget } from "@/components/shared/videoSpeed";
-import { canMuxVideoSource, type VideoMuxTarget } from "@/components/shared/videoMux";
-import {
-  canOverlayTextVideoSource,
-  type VideoOverlayTextTarget,
-} from "@/components/shared/videoOverlayText";
-import { canTrimVideoSource, type VideoTrimTarget } from "@/components/shared/videoTrim";
-import {
-  canWatermarkVideoSource,
-  type VideoWatermarkTarget,
-} from "@/components/shared/videoWatermark";
 import { ViewerBranchFeedback, ViewerStatusBanner } from "@/components/shared/ViewerStatusBanner";
-import {
-  canEditDerivedImageSource,
-  type DerivedImageEditMode,
-  type DerivedImageEditTarget,
-  type VersionApplyOutcome,
-  type ViewerMedia,
-  type ViewerVersionApplyFeedback,
-  type ViewerVersionSwitchFlow,
+import type {
+  DerivedImageEditMode,
+  DerivedImageEditTarget,
+  DerivedMediaToolTarget,
+  VersionApplyOutcome,
+  ViewerMedia,
+  ViewerVersionApplyFeedback,
+  ViewerVersionSwitchFlow,
 } from "@/components/shared/workspaceContracts";
 import { translateLibraryError } from "@/lib/errorMessages";
 import { isConnectedFocusable } from "@/lib/focus";
@@ -71,6 +57,7 @@ import { activeMessages, useLocale } from "@/lib/i18n";
 import type { TaskActionController, TaskUnit } from "@/lib/taskState";
 import { isSameBatchDirectSwitch } from "@/lib/versionBatch";
 import { cn } from "@/lib/utils";
+import { MediaViewerFilmstrip } from "./MediaViewerFilmstrip";
 import { MediaViewerFooter } from "./MediaViewerFooter";
 import {
   MediaViewerGrid,
@@ -107,12 +94,12 @@ interface MediaViewerProps {
   taskControl?: TaskActionController;
   nodeAvailable?: boolean;
   onEditImage?: (target: DerivedImageEditTarget) => void;
-  onTrimVideo?: (target: VideoTrimTarget) => void;
-  onSpeedVideo?: (target: VideoSpeedTarget) => void;
-  onFadeAudio?: (target: AudioFadeTarget) => void;
-  onMuxAudio?: (target: VideoMuxTarget) => void;
-  onOverlayText?: (target: VideoOverlayTextTarget) => void;
-  onWatermarkVideo?: (target: VideoWatermarkTarget) => void;
+  onTrimVideo?: (target: DerivedMediaToolTarget) => void;
+  onSpeedVideo?: (target: DerivedMediaToolTarget) => void;
+  onFadeAudio?: (target: DerivedMediaToolTarget) => void;
+  onMuxAudio?: (target: DerivedMediaToolTarget) => void;
+  onOverlayText?: (target: DerivedMediaToolTarget) => void;
+  onWatermarkVideo?: (target: DerivedMediaToolTarget) => void;
   pendingVideoFrameReload?: PendingVideoFrameReload | null;
   onExtractVideoFrame?: (
     request: ViewerVideoFrameExtractRequest,
@@ -123,6 +110,9 @@ interface MediaViewerProps {
   versionSwitchFlow?: ViewerVersionSwitchFlow;
   versionApplyFeedback?: ViewerVersionApplyFeedback;
 }
+
+const VIEWER_SPACE_BLOCKED_SELECTOR =
+  "button,input,textarea,select,a[href],[role='button'],[role='textbox'],[role='combobox'],[role='slider'],[role='menuitem'],[aria-haspopup],[contenteditable='true'],.volume-control,.media-scrubber";
 
 export function MediaViewer(props: MediaViewerProps): React.JSX.Element {
   return (
@@ -177,6 +167,7 @@ function MediaViewerContent({
   const [element, setElement] = useState<HTMLMediaElement | null>(null);
   useManagedMediaElement(media.media_url, value.kind !== "image", element);
   const [stageMenu, setStageMenu] = useState<ViewerStageMenuState | null>(null);
+  const [editMenuOpen, setEditMenuOpen] = useState(false);
   const [extractMenuOpen, setExtractMenuOpen] = useState(false);
   const [viewerHovered, setViewerHovered] = useState(false);
 
@@ -248,22 +239,13 @@ function MediaViewerContent({
   const isSingleView = viewMode === "single";
   const canExtractFrame =
     isSingleView && Boolean(onExtractVideoFrame) && canExtractVideoFrameSource(singleSourceInput);
-  const canTrimVideo =
-    isSingleView && Boolean(onTrimVideo) && canTrimVideoSource(singleSourceInput);
-  const canSpeedVideo =
-    isSingleView && Boolean(onSpeedVideo) && canSpeedVideoSource(singleSourceInput);
-  const canFadeAudio =
-    isSingleView && Boolean(onFadeAudio) && canFadeAudioSource(singleSourceInput);
-  const canMuxAudio = isSingleView && Boolean(onMuxAudio) && canMuxVideoSource(singleSourceInput);
-  const canOverlayText =
-    isSingleView && Boolean(onOverlayText) && canOverlayTextVideoSource(singleSourceInput);
-  const canWatermarkVideo =
-    isSingleView && Boolean(onWatermarkVideo) && canWatermarkVideoSource(singleSourceInput);
+
   useEffect(() => {
     if ((!canExtractFrame || extractState.disabled) && extractMenuOpen) {
       setExtractMenuOpen(false);
     }
   }, [canExtractFrame, extractMenuOpen, extractState.disabled]);
+
   const playbackTimeMs = normalizeFrameTimestampMs(playback.position * 1000);
   const triggerExtractFrame = (mode: VideoExtractFrameMode) => {
     if (!canExtractFrame || extractState.disabled) return;
@@ -275,6 +257,7 @@ function MediaViewerContent({
     }
     void extractState.extractFrame(mode, timestampMS);
   };
+
   const metadataState = useMediaViewerMetadata(
     versionState.effectiveValue,
     onApplyVersionConfig,
@@ -291,15 +274,64 @@ function MediaViewerContent({
     versionState.effectiveValue.versionID &&
     onApplyVersionConfig,
   );
-  const canEditImage =
-    viewMode === "single" &&
-    Boolean(onEditImage) &&
-    canEditDerivedImageSource({
-      kind: value.kind,
-      nodeID: value.nodeID,
-      assetID: versionState.effectiveValue.assetID,
-      mediaURL: media.media_url,
+
+  const captureReturnSnapshot = (): ViewerMedia => ({
+    ...versionState.effectiveValue,
+    metadataOpen: metadataState.metadataOpen,
+  });
+
+  const buildMediaTarget = (): DerivedMediaToolTarget | null => {
+    if (!value.nodeID || !versionState.effectiveValue.assetID) return null;
+    return {
+      sourceNodeID: value.nodeID,
+      sourceAssetID: versionState.effectiveValue.assetID,
+      media,
+      returnViewer: captureReturnSnapshot(),
+    };
+  };
+
+  const editCurrentImage = (mode: DerivedImageEditMode) => {
+    if (!isSingleView || !onEditImage || !value.nodeID || !versionState.effectiveValue.assetID) {
+      return;
+    }
+    onEditImage({
+      mode,
+      sourceNodeID: value.nodeID,
+      sourceAssetID: versionState.effectiveValue.assetID,
+      media,
+      returnViewer: captureReturnSnapshot(),
     });
+  };
+
+  const runMediaTool = (callback?: (target: DerivedMediaToolTarget) => void) => {
+    if (!isSingleView || !callback) return;
+    const target = buildMediaTarget();
+    if (target) callback(target);
+  };
+
+  const editHandlers: MediaEditActionHandlers = {
+    onCrop: onEditImage ? () => editCurrentImage("crop") : undefined,
+    onAnnotate: onEditImage ? () => editCurrentImage("annotate") : undefined,
+    onInpaint: onEditImage ? () => editCurrentImage("inpaint") : undefined,
+    onAngle: onEditImage ? () => editCurrentImage("angle") : undefined,
+    onTrimVideo: onTrimVideo ? () => runMediaTool(onTrimVideo) : undefined,
+    onSpeedVideo: onSpeedVideo ? () => runMediaTool(onSpeedVideo) : undefined,
+    onMuxAudio: onMuxAudio ? () => runMediaTool(onMuxAudio) : undefined,
+    onOverlayText: onOverlayText ? () => runMediaTool(onOverlayText) : undefined,
+    onWatermarkVideo: onWatermarkVideo ? () => runMediaTool(onWatermarkVideo) : undefined,
+    onFadeAudio: onFadeAudio ? () => runMediaTool(onFadeAudio) : undefined,
+  };
+
+  const editCapabilities = isSingleView
+    ? resolveMediaEditCapabilities(singleSourceInput, editHandlers)
+    : resolveMediaEditCapabilities({}, {});
+
+  useEffect(() => {
+    if (!editCapabilities.hasAny && editMenuOpen) {
+      setEditMenuOpen(false);
+    }
+  }, [editCapabilities.hasAny, editMenuOpen]);
+
   const showBranchVersion = Boolean(
     value.nodeID &&
     (versionState.versions.length >= 2 || isMultiCandidateBatch) &&
@@ -336,6 +368,7 @@ function MediaViewerContent({
     viewerHovered ||
     showMetadataPanel ||
     exportBusy ||
+    editMenuOpen ||
     extractMenuOpen ||
     extractState.extracting ||
     Boolean(stageMenu);
@@ -343,92 +376,12 @@ function MediaViewerContent({
     versionState.versions.find((candidate) => candidate.id === versionState.selectedVersionID) ??
     null;
   const exportCurrent = () => exportMedia(versionState.effectiveValue);
-  const editCurrentImage = (mode: DerivedImageEditMode) => {
-    if (!canEditImage || !value.nodeID || !versionState.effectiveValue.assetID || !onEditImage) {
-      return;
-    }
-    onEditImage({
-      mode,
-      sourceNodeID: value.nodeID,
-      sourceAssetID: versionState.effectiveValue.assetID,
-      media,
-    });
-  };
-  const trimCurrentVideo = () => {
-    if (!canTrimVideo || !value.nodeID || !versionState.effectiveValue.assetID || !onTrimVideo) {
-      return;
-    }
-    onTrimVideo({
-      sourceNodeID: value.nodeID,
-      sourceAssetID: versionState.effectiveValue.assetID,
-      media,
-    });
-  };
-  const speedCurrentVideo = () => {
-    if (!canSpeedVideo || !value.nodeID || !versionState.effectiveValue.assetID || !onSpeedVideo) {
-      return;
-    }
-    onSpeedVideo({
-      sourceNodeID: value.nodeID,
-      sourceAssetID: versionState.effectiveValue.assetID,
-      media,
-    });
-  };
-  const fadeCurrentAudio = () => {
-    if (!canFadeAudio || !value.nodeID || !versionState.effectiveValue.assetID || !onFadeAudio) {
-      return;
-    }
-    onFadeAudio({
-      sourceNodeID: value.nodeID,
-      sourceAssetID: versionState.effectiveValue.assetID,
-      media,
-    });
-  };
-  const muxCurrentVideo = () => {
-    if (!canMuxAudio || !value.nodeID || !versionState.effectiveValue.assetID || !onMuxAudio) {
-      return;
-    }
-    onMuxAudio({
-      sourceNodeID: value.nodeID,
-      sourceAssetID: versionState.effectiveValue.assetID,
-      media,
-    });
-  };
-  const overlayTextCurrentVideo = () => {
-    if (
-      !canOverlayText ||
-      !value.nodeID ||
-      !versionState.effectiveValue.assetID ||
-      !onOverlayText
-    ) {
-      return;
-    }
-    onOverlayText({
-      sourceNodeID: value.nodeID,
-      sourceAssetID: versionState.effectiveValue.assetID,
-      media,
-    });
-  };
-  const watermarkCurrentVideo = () => {
-    if (
-      !canWatermarkVideo ||
-      !value.nodeID ||
-      !versionState.effectiveValue.assetID ||
-      !onWatermarkVideo
-    ) {
-      return;
-    }
-    onWatermarkVideo({
-      sourceNodeID: value.nodeID,
-      sourceAssetID: versionState.effectiveValue.assetID,
-      media,
-    });
-  };
   const toggleMetadata = () => metadataState.setMetadataOpen((current) => !current);
   const toggleGridView = () => {
     if (!canShowGridToggle) return;
     arbitrator.pauseAll();
     setStageMenu(null);
+    setEditMenuOpen(false);
     setExtractMenuOpen(false);
     setViewMode((current) => {
       if (current === "single") {
@@ -501,6 +454,16 @@ function MediaViewerContent({
     setStageMenu(null);
   };
   const viewerName = media.name || messages.viewerMediaFallbackName();
+  const canSpaceTogglePlayback =
+    isSingleView &&
+    (value.kind === "video" || value.kind === "audio") &&
+    !pendingSelection &&
+    !stageMenu &&
+    !editMenuOpen &&
+    !extractMenuOpen;
+  const showStageNavigation = isSingleView && versionState.versions.length >= 2;
+  const showFilmstrip = showStageNavigation && (value.kind === "image" || value.kind === "video");
+  const imageResetKey = `${versionState.effectiveValue.versionID ?? ""}:${media.media_url}`;
 
   return (
     <Dialog
@@ -523,7 +486,14 @@ function MediaViewerContent({
         finalFocus={restoreViewerFocus}
         onPointerEnter={() => setViewerHovered(true)}
         onPointerLeave={() => setViewerHovered(false)}
-        onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
+        onKeyDown={(event) =>
+          handleViewerKeyDown(
+            event,
+            dismiss,
+            navigateVersion,
+            canSpaceTogglePlayback ? playback.toggle : undefined,
+          )
+        }
       >
         <DialogTitle className="sr-only">{viewerName}</DialogTitle>
         <div
@@ -594,41 +564,39 @@ function MediaViewerContent({
                   </button>
                 </TooltipHint>
               ) : null}
-              {canEditImage ? (
-                <>
-                  <StageOrbButton
+              {editCapabilities.hasAny ? (
+                <Menu open={editMenuOpen} onOpenChange={setEditMenuOpen}>
+                  <MenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        className="viewer-stage-pill"
+                        data-media-focus="outer"
+                        data-testid="viewer-edit-button"
+                        onContextMenu={stopControlContextMenu}
+                      >
+                        <Pencil size={13} aria-hidden="true" />
+                        <span>{messages.mediaActionEdit()}</span>
+                        <ChevronDown size={12} aria-hidden="true" />
+                      </button>
+                    }
+                  />
+                  <MenuContent
+                    open={editMenuOpen}
+                    align="end"
+                    side="bottom"
+                    sideOffset={6}
+                    data-testid="viewer-edit-menu"
+                    aria-label={messages.mediaActionEdit()}
                     onContextMenu={stopControlContextMenu}
-                    label={messages.canvasMenuCrop()}
-                    testID="viewer-crop-button"
-                    onClick={() => editCurrentImage("crop")}
                   >
-                    <Crop size={14} aria-hidden="true" />
-                  </StageOrbButton>
-                  <StageOrbButton
-                    onContextMenu={stopControlContextMenu}
-                    label={messages.canvasMenuAnnotate()}
-                    testID="viewer-annotate-button"
-                    onClick={() => editCurrentImage("annotate")}
-                  >
-                    <PencilLine size={14} aria-hidden="true" />
-                  </StageOrbButton>
-                  <StageOrbButton
-                    onContextMenu={stopControlContextMenu}
-                    label={messages.canvasMenuInpaint()}
-                    testID="viewer-inpaint-button"
-                    onClick={() => editCurrentImage("inpaint")}
-                  >
-                    <Paintbrush size={14} aria-hidden="true" />
-                  </StageOrbButton>
-                  <StageOrbButton
-                    onContextMenu={stopControlContextMenu}
-                    label={messages.canvasMenuAngle()}
-                    testID="viewer-angle-button"
-                    onClick={() => editCurrentImage("angle")}
-                  >
-                    <Rotate3d size={14} aria-hidden="true" />
-                  </StageOrbButton>
-                </>
+                    <MediaEditMenuItems
+                      prefix="viewer-edit"
+                      capabilities={editCapabilities}
+                      handlers={editHandlers}
+                    />
+                  </MenuContent>
+                </Menu>
               ) : null}
               {canExtractFrame ? (
                 <ViewerExtractFrameOrbMenu
@@ -640,66 +608,6 @@ function MediaViewerContent({
                   onContextMenu={stopControlContextMenu}
                   onSelect={triggerExtractFrame}
                 />
-              ) : null}
-              {canTrimVideo ? (
-                <StageOrbButton
-                  onContextMenu={stopControlContextMenu}
-                  label={messages.canvasMenuTrimVideo()}
-                  testID="viewer-trim-video-button"
-                  onClick={trimCurrentVideo}
-                >
-                  <Scissors size={14} aria-hidden="true" />
-                </StageOrbButton>
-              ) : null}
-              {canSpeedVideo ? (
-                <StageOrbButton
-                  onContextMenu={stopControlContextMenu}
-                  label={messages.canvasMenuSpeedVideo()}
-                  testID="viewer-speed-video-button"
-                  onClick={speedCurrentVideo}
-                >
-                  <Gauge size={14} aria-hidden="true" />
-                </StageOrbButton>
-              ) : null}
-              {canFadeAudio ? (
-                <StageOrbButton
-                  onContextMenu={stopControlContextMenu}
-                  label={messages.canvasMenuAudioFade()}
-                  testID="viewer-audio-fade-button"
-                  onClick={fadeCurrentAudio}
-                >
-                  <SlidersHorizontal size={14} aria-hidden="true" />
-                </StageOrbButton>
-              ) : null}
-              {canMuxAudio ? (
-                <StageOrbButton
-                  onContextMenu={stopControlContextMenu}
-                  label={messages.canvasMenuMuxAudio()}
-                  testID="viewer-mux-audio-button"
-                  onClick={muxCurrentVideo}
-                >
-                  <AudioLines size={14} aria-hidden="true" />
-                </StageOrbButton>
-              ) : null}
-              {canOverlayText ? (
-                <StageOrbButton
-                  onContextMenu={stopControlContextMenu}
-                  label={messages.canvasMenuOverlayText()}
-                  testID="viewer-overlay-text-button"
-                  onClick={overlayTextCurrentVideo}
-                >
-                  <Type size={14} aria-hidden="true" />
-                </StageOrbButton>
-              ) : null}
-              {canWatermarkVideo ? (
-                <StageOrbButton
-                  onContextMenu={stopControlContextMenu}
-                  label={messages.canvasMenuWatermarkVideo()}
-                  testID="viewer-watermark-video-button"
-                  onClick={watermarkCurrentVideo}
-                >
-                  <Stamp size={14} aria-hidden="true" />
-                </StageOrbButton>
               ) : null}
               <TooltipHint
                 label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
@@ -760,6 +668,16 @@ function MediaViewerContent({
                 kind={value.kind}
                 onMenuChange={setStageMenu}
                 media={media}
+                imageResetKey={imageResetKey}
+                versionNavigation={
+                  showStageNavigation
+                    ? {
+                        hasPrevious: Boolean(versionState.previousVersion),
+                        hasNext: Boolean(versionState.nextVersion),
+                        onNavigate: navigateVersion,
+                      }
+                    : undefined
+                }
                 playback={playback}
                 setMediaElement={setElement}
                 element={element}
@@ -784,6 +702,15 @@ function MediaViewerContent({
                 feedback={extractState.feedback}
                 pendingReload={activeVideoFrameReload}
                 onRetryReload={onRetryVideoFrameReload}
+              />
+            ) : null}
+            {showFilmstrip ? (
+              <MediaViewerFilmstrip
+                kind={value.kind as "image" | "video"}
+                versions={versionState.versions}
+                previewVersionID={versionState.previewVersion?.id ?? ""}
+                selectedVersionID={versionState.selectedVersionID}
+                onSelectPreview={(versionID) => versionState.setPreviewVersionID(versionID)}
               />
             ) : null}
           </div>
@@ -855,13 +782,8 @@ function MediaViewerContent({
             exportBusy={exportBusy}
             onClose={() => setStageMenu(null)}
             onExport={exportCurrent}
-            onEditImage={canEditImage ? editCurrentImage : undefined}
-            onTrimVideo={canTrimVideo ? trimCurrentVideo : undefined}
-            onSpeedVideo={canSpeedVideo ? speedCurrentVideo : undefined}
-            onFadeAudio={canFadeAudio ? fadeCurrentAudio : undefined}
-            onMuxAudio={canMuxAudio ? muxCurrentVideo : undefined}
-            onOverlayText={canOverlayText ? overlayTextCurrentVideo : undefined}
-            onWatermarkVideo={canWatermarkVideo ? watermarkCurrentVideo : undefined}
+            editCapabilities={editCapabilities}
+            editHandlers={editHandlers}
             extractFrame={
               canExtractFrame
                 ? {
@@ -1005,11 +927,25 @@ function handleViewerKeyDown(
   event: ReactKeyboardEvent<HTMLDivElement>,
   dismiss: () => void,
   navigateVersion: (step: -1 | 1) => void,
+  togglePlayback?: () => void,
 ) {
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
     dismiss();
+    return;
+  }
+  if (
+    togglePlayback &&
+    (event.code === "Space" || event.key === " ") &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    shouldToggleViewerPlaybackOnSpace(event.target, event.currentTarget)
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    togglePlayback();
     return;
   }
   if (
@@ -1020,6 +956,13 @@ function handleViewerKeyDown(
     event.stopPropagation();
     navigateVersion(event.key === "ArrowLeft" ? -1 : 1);
   }
+}
+
+function shouldToggleViewerPlaybackOnSpace(target: EventTarget | null, root: HTMLElement): boolean {
+  if (target === root) return true;
+  if (!(target instanceof Element)) return false;
+  if (target.closest(VIEWER_SPACE_BLOCKED_SELECTOR)) return false;
+  return Boolean(target.closest("[data-testid=media-viewer-stage]"));
 }
 
 function shouldNavigateViewerVersion(target: EventTarget | null, root: HTMLElement): boolean {
@@ -1033,36 +976,4 @@ function shouldNavigateViewerVersion(target: EventTarget | null, root: HTMLEleme
     return false;
   }
   return Boolean(target.closest("[data-testid=media-viewer-stage]"));
-}
-
-interface StageOrbButtonProps {
-  readonly label: string;
-  readonly testID: string;
-  readonly onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
-  readonly onClick: () => void;
-  readonly children: React.ReactNode;
-}
-
-function StageOrbButton({
-  label,
-  testID,
-  onContextMenu,
-  onClick,
-  children,
-}: StageOrbButtonProps): React.JSX.Element {
-  return (
-    <TooltipHint label={label} delay={300} side="bottom" sideOffset={6}>
-      <button
-        className="viewer-stage-orb"
-        data-media-focus="outer"
-        type="button"
-        aria-label={label}
-        data-testid={testID}
-        onContextMenu={onContextMenu}
-        onClick={onClick}
-      >
-        {children}
-      </button>
-    </TooltipHint>
-  );
 }

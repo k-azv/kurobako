@@ -254,28 +254,19 @@ function mountAngleWorkspace(options: MountAngleWorkspaceOptions = {}) {
   return { project, sourceMedia, nodes, submissions, fetchedPaths, eventOrder, backend };
 }
 
-async function clickSourceNodeMenu(): Promise<void> {
-  const card = document.querySelector<HTMLElement>('[data-id="src-1"] .node-main-card');
-  if (!card) throw new Error("source node card not rendered");
-  await act(async () => {
-    card.dispatchEvent(
-      new MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        button: 2,
-        clientX: 200,
-        clientY: 160,
-      }),
-    );
-  });
-}
-
 async function openAngleModalFromCanvasMenu(
   view: Awaited<ReturnType<typeof mountWorkspace>>,
 ): Promise<void> {
-  await clickSourceNodeMenu();
-  await waitFor(() => Boolean(view.queryTestID("node-context-angle")), "angle menu item");
-  await click(view.byTestID("node-context-angle"));
+  await act(async () => {
+    canvasStore.getState().selectOnlyNode("src-1");
+  });
+  await waitFor(
+    () => view.queryTestID("node-action-bar")?.dataset.nodeId === "src-1",
+    "image action bar visible",
+  );
+  await click(view.byTestID("node-action-bar-edit"));
+  await waitFor(() => Boolean(view.queryTestID("node-action-bar-angle")), "angle menu item");
+  await click(view.byTestID("node-action-bar-angle"));
   await waitFor(
     () =>
       Boolean(view.queryTestID("image-angle-modal")) &&
@@ -644,22 +635,25 @@ describe("Canvas image angle entry and orchestration", () => {
       "visibility menu closed",
     );
 
-    await clickSourceNodeMenu();
-    await waitFor(() => Boolean(view.queryTestID("node-context-angle")), "angle menu item");
-    const leadingMenuIDs = Array.from(
-      view.byTestID("node-context-menu").querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    )
-      .map((item) => item.dataset.testid ?? "")
-      .slice(0, 6);
-    expect(leadingMenuIDs).toEqual([
-      "node-context-preview",
-      "node-context-crop",
-      "node-context-annotate",
-      "node-context-inpaint",
-      "node-context-angle",
-      "node-context-metadata",
+    await act(async () => {
+      canvasStore.getState().selectOnlyNode("src-1");
+    });
+    await waitFor(
+      () => view.queryTestID("node-action-bar")?.dataset.nodeId === "src-1",
+      "image action bar visible",
+    );
+    await click(view.byTestID("node-action-bar-edit"));
+    await waitFor(() => Boolean(view.queryTestID("node-action-bar-angle")), "angle menu item");
+    const editMenuIDs = Array.from(
+      view.byTestID("node-action-bar-edit-menu").querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ).map((item) => item.dataset.testid ?? "");
+    expect(editMenuIDs).toEqual([
+      "node-action-bar-crop",
+      "node-action-bar-annotate",
+      "node-action-bar-inpaint",
+      "node-action-bar-angle",
     ]);
-    await click(view.byTestID("node-context-angle"));
+    await click(view.byTestID("node-action-bar-angle"));
     await waitFor(
       () =>
         Boolean(view.queryTestID("image-angle-modal")) &&
@@ -816,9 +810,11 @@ describe("MediaViewer angle entries", () => {
     });
     await waitFor(() => Boolean(view.queryTestID("media-viewer")), "viewer opened from history");
     expect(view.byTestID("viewer-version-status").textContent).toContain("V1");
-    expect(view.queryTestID("viewer-angle-button")).not.toBeNull();
+    expect(view.queryTestID("viewer-edit-button")).not.toBeNull();
 
-    await click(view.byTestID("viewer-angle-button"));
+    await click(view.byTestID("viewer-edit-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-angle")), "edit menu open");
+    await click(view.byTestID("viewer-edit-angle"));
     await waitFor(
       () =>
         view.queryTestID("media-viewer") === null && Boolean(view.queryTestID("image-angle-modal")),

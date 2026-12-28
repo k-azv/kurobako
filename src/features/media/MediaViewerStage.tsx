@@ -7,6 +7,7 @@ import {
 } from "react";
 import { useWavesurfer } from "@wavesurfer/react";
 import type { MediaPreview } from "@/api/client";
+import { ImageZoomControls } from "@/components/shared/ImageZoomControls";
 import { MediaScrubber, seekFromElementPointer } from "@/components/shared/MediaScrubber";
 import {
   useAudioWaveformOrigin,
@@ -14,8 +15,10 @@ import {
 } from "@/components/shared/useAudioWaveformOrigin";
 import type { UseMediaPlaybackResult } from "@/components/shared/useMediaPlayback";
 import { VolumeControl } from "@/components/shared/VolumeControl";
+import { ZoomableImageStage } from "@/components/shared/ZoomableImageStage";
 import { Button } from "@/components/ui/button";
-import { Pause, Play } from "@/components/ui/icons";
+import { ArrowLeft, ArrowRight, Pause, Play } from "@/components/ui/icons";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
 import {
   shouldPreserveNativeContextMenu,
@@ -29,10 +32,18 @@ export interface ViewerStageMenuState {
   returnFocus: HTMLElement | null;
 }
 
+interface ViewerStageVersionNavigation {
+  readonly hasPrevious: boolean;
+  readonly hasNext: boolean;
+  readonly onNavigate: (step: -1 | 1) => void;
+}
+
 interface MediaViewerStageProps {
   kind: MediaKind;
   onMenuChange?: (menu: ViewerStageMenuState | null) => void;
   media: MediaPreview;
+  imageResetKey?: string;
+  versionNavigation?: ViewerStageVersionNavigation;
   playback: UseMediaPlaybackResult;
   setMediaElement: (next: HTMLMediaElement | null) => void;
   element: HTMLMediaElement | null;
@@ -42,6 +53,8 @@ export function MediaViewerStage({
   kind,
   onMenuChange,
   media,
+  imageResetKey,
+  versionNavigation,
   playback,
   setMediaElement,
   element,
@@ -87,7 +100,7 @@ export function MediaViewerStage({
   return (
     <div
       ref={stage}
-      className="relative flex h-[min(68vh,600px)] min-h-[260px] flex-1 items-center justify-center overflow-hidden bg-canvas p-0"
+      className="relative flex h-[min(62vh,540px)] min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-canvas p-0"
       data-media-focus="inset-overlay"
       role="group"
       aria-label={messages.viewerStageAriaLabel()}
@@ -98,21 +111,34 @@ export function MediaViewerStage({
       onKeyDown={openStageMenuFromKeyboard}
     >
       {kind === "image" ? (
-        <img
-          className="h-full w-full max-w-none object-contain"
+        <ZoomableImageStage
           src={media.media_url}
           alt={media.name || messages.sharedMediaImageAltFallback()}
-          decoding="async"
+          resetKey={imageResetKey}
+          stageTestID="viewer-image-stage"
           onError={() => playback.setError(messages.viewerImageLoadFailed())}
+          renderOverlay={(controls) => (
+            <div
+              className="viewer-zoom-bar absolute right-3.5 bottom-3.5 z-[4]"
+              data-testid="viewer-zoom-controls"
+              data-viewer-control="true"
+            >
+              <ImageZoomControls controls={controls} readoutTestID="viewer-image-zoom" />
+            </div>
+          )}
         />
       ) : null}
       {kind === "video" ? (
         <video
           ref={setMediaElement}
-          className="h-full w-full max-w-none bg-canvas object-contain"
+          className="h-full w-full max-w-none cursor-pointer bg-canvas object-contain"
           aria-label={media.name || messages.sharedMediaVideoAltFallback()}
           playsInline
           preload="metadata"
+          onClick={(event) => {
+            if (event.button !== 0 || isMediaViewerStageControlTarget(event.target)) return;
+            playback.toggle();
+          }}
           {...playback.handlers}
         />
       ) : null}
@@ -160,6 +186,43 @@ export function MediaViewerStage({
           />
           <VolumeControl variant="vertical" testID="viewer-volume" />
         </div>
+      ) : null}
+      {versionNavigation ? (
+        <>
+          <TooltipHint
+            label={messages.viewerVersionPrevious()}
+            delay={300}
+            side="right"
+            sideOffset={8}
+          >
+            <button
+              type="button"
+              className="viewer-stage-orb viewer-stage-nav-orb absolute top-1/2 left-3 z-[5] -translate-y-1/2"
+              data-testid="viewer-stage-prev"
+              data-media-focus="outer"
+              data-viewer-control="true"
+              aria-label={messages.viewerVersionPrevious()}
+              disabled={!versionNavigation.hasPrevious}
+              onClick={() => versionNavigation.onNavigate(-1)}
+            >
+              <ArrowLeft size={15} aria-hidden="true" />
+            </button>
+          </TooltipHint>
+          <TooltipHint label={messages.viewerVersionNext()} delay={300} side="left" sideOffset={8}>
+            <button
+              type="button"
+              className="viewer-stage-orb viewer-stage-nav-orb absolute top-1/2 right-3 z-[5] -translate-y-1/2"
+              data-testid="viewer-stage-next"
+              data-media-focus="outer"
+              data-viewer-control="true"
+              aria-label={messages.viewerVersionNext()}
+              disabled={!versionNavigation.hasNext}
+              onClick={() => versionNavigation.onNavigate(1)}
+            >
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          </TooltipHint>
+        </>
       ) : null}
       {playback.error ? (
         <p

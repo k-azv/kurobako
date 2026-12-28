@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, useContext } from "react";
-import { menuPointAnchor } from "@/components/ui/menu";
+import {
+  ContextMenu,
+  MenuItem,
+  MenuSubmenu,
+  MenuSubmenuContent,
+  MenuSubmenuTrigger,
+  menuPointAnchor,
+} from "@/components/ui/menu";
+import { ExtractFrameMenuItems } from "@/components/shared/ExtractFrameMenuItems";
 import { VIDEO_FRAME_NOTICE_DURATION_MS } from "@/components/shared/videoFrameExtract";
 import { Canvas } from "@/features/canvas/Canvas";
 import {
@@ -13,6 +21,8 @@ import {
   VersionSelectorContext,
 } from "@/features/canvas/contexts";
 import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import { NodeActionBar } from "@/features/canvas/NodeActionBar";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { formatFrameTimestampTenths } from "@/lib/formatters";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
@@ -40,11 +50,6 @@ const menuBaseProps = {
   onImportLocal: noop,
   onFitView: noop,
   onPreview: noop,
-  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
-  onCrop: noop,
-  onAnnotate: noop,
-  onInpaint: noop,
-  onAngle: noop,
   onMetadata: noop,
   onReplace: noop,
   onExport: noop,
@@ -91,15 +96,6 @@ const makeVideoRecord = (overrides?: {
     }),
   });
 
-const menuSeq = (testID: string): string[] =>
-  Array.from(
-    document.querySelectorAll<HTMLElement>(
-      `[data-testid="${testID}"] [role="menuitem"], [data-testid="${testID}"] [role="separator"]`,
-    ),
-  ).map((entry) =>
-    entry.getAttribute("role") === "separator" ? "separator" : (entry.dataset.testid ?? ""),
-  );
-
 describe("video frame extraction timestamp formatter and context submenu", () => {
   test("formats frame timestamps to tenths of a second across locales and clamps invalid values", () => {
     for (const locale of ["en", "zh-Hans"]) {
@@ -117,186 +113,141 @@ describe("video frame extraction timestamp formatter and context submenu", () =>
     }
   });
 
-  test("renders extract-frame submenu directly below preview for ready video nodes even when task-locked, supports keyboard navigation, and hides it for ineligible nodes", async () => {
+  test("renders extract-frame dropdown in NodeActionBar for ready video nodes even when task-locked and omits it from slimmed context menu", async () => {
     setLocaleForTest("zh-Hans");
 
     const extracted: Array<{ nodeID: string; mode: string }> = [];
+    const videoRecord = makeVideoRecord();
+    const videoFlowNode: CanvasFlowNode = {
+      id: "vid-1",
+      type: "video",
+      position: { x: 120, y: 120 },
+      selected: true,
+      data: {
+        name: videoRecord.node.name,
+        currentAssetID: videoRecord.node.current_asset_id,
+        media: videoRecord.node.media!,
+        taskLocked: true,
+        layoutWidth: 224,
+        layoutHeight: 126,
+        revision: 0,
+        versionCount: 0,
+        selectedVersionID: "",
+      },
+    } as CanvasFlowNode;
+
     const view = await render(
+      <NodeActionBar
+        node={videoFlowNode}
+        anchor={{
+          nodeID: "vid-1",
+          type: "video",
+          x: 120,
+          y: 120,
+          width: 224,
+          height: 126,
+          right: 344,
+          bottom: 246,
+          centerX: 232,
+          centerY: 183,
+          nameTop: 97,
+          bottomHudInset: 72,
+        }}
+        configurationNode={null}
+        exportBusy={false}
+        onPreview={noop}
+        onExport={noop}
+        onOpenImageEdit={noop}
+        onTrimVideo={noop}
+        onSpeedVideo={noop}
+        onMuxAudio={noop}
+        onOverlayText={noop}
+        onWatermarkVideo={noop}
+        onFadeAudio={noop}
+        onExtractFrame={(nodeID, mode) => {
+          extracted.push({ nodeID, mode });
+        }}
+        getVideoTimeMs={() => 2450}
+      />,
+    );
+    await flushMicrotasks(2);
+
+    const trigger = view.byTestID("node-action-bar-extract-frame");
+    expect(trigger.textContent).toContain("提取帧");
+    expect(trigger.hasAttribute("data-disabled")).toBe(false);
+    await click(trigger);
+    await waitFor(
+      () => Boolean(view.queryTestID("node-action-bar-extract-frame-menu")),
+      "extract frame dropdown opened",
+    );
+    expect(view.byTestID("node-action-bar-extract-frame-current").textContent).toContain(
+      "提取当前帧",
+    );
+    expect(view.byTestID("node-action-bar-extract-frame-current-time").textContent).toBe("00:02.4");
+    expect(view.byTestID("node-action-bar-extract-frame-first").textContent).toContain("提取首帧");
+    expect(view.byTestID("node-action-bar-extract-frame-last").textContent).toContain("提取尾帧");
+
+    await click(view.byTestID("node-action-bar-extract-frame-last"));
+    expect(extracted).toEqual([{ nodeID: "vid-1", mode: "last" }]);
+    await view.unmount();
+
+    const derivedView = await render(
       <CanvasContextMenu
         {...menuBaseProps}
         menu={{
           kind: "node",
           anchor,
           returnFocus: null,
-          nodeID: "vid-1",
-          selectedIDs: ["vid-1"],
-          taskLocked: true,
+          nodeID: "img-derived",
+          selectedIDs: ["img-derived"],
+          taskLocked: false,
         }}
-        record={makeVideoRecord()}
-        extractFrame={{
-          getVideoTimeMs: () => 2450,
-          onExtractFrame: (nodeID, mode) => {
-            extracted.push({ nodeID, mode });
-          },
-        }}
+        record={makeCanvasNode({
+          node: makeNode({
+            id: "img-derived",
+            type: "image",
+            name: "镜头视频 抽帧",
+            current_asset_id: "asset-frame-1",
+            media: makeMediaPreview({
+              name: "clip-frame-00m02s400ms.png",
+              media_url: "/media/frame.png",
+              mime_type: "image/png",
+              has_metadata: false,
+              has_derivation: true,
+            }),
+          }),
+        })}
       />,
     );
     await flushMicrotasks(2);
-
-    expect(menuSeq("node-context-menu")).toEqual([
-      "node-context-preview",
-      "node-context-extract-frame",
-      "separator",
-      "node-context-copy",
-      "node-context-rename",
-      "node-context-replace",
-      "separator",
-      "node-context-save-library",
-      "node-context-export",
-      "separator",
-      "node-context-delete",
-    ]);
-
-    const trigger = view.byTestID("node-context-extract-frame");
-    expect(trigger.textContent).toContain("提取帧");
-    expect(trigger.hasAttribute("data-disabled")).toBe(false);
-
-    // ArrowRight 展开子菜单并聚焦首项，ArrowLeft 收起并把焦点还给触发项
-    await act(async () => {
-      trigger.focus();
-    });
-    await pressKey(trigger, "ArrowRight");
-    await waitFor(
-      () => Boolean(view.queryTestID("node-context-extract-frame-menu")),
-      "extract frame submenu opened via ArrowRight",
-    );
-    expect(view.byTestID("node-context-extract-frame-current").textContent).toContain("提取当前帧");
-    expect(view.byTestID("node-context-extract-frame-current-time").textContent).toBe("00:02.4");
-    expect(view.byTestID("node-context-extract-frame-first").textContent).toContain("提取首帧");
-    expect(view.byTestID("node-context-extract-frame-last").textContent).toContain("提取尾帧");
-
-    await waitFor(
-      () => document.activeElement === view.byTestID("node-context-extract-frame-current"),
-      "submenu focuses first item",
-    );
-    await pressKey(document.activeElement!, "ArrowLeft");
-    await waitFor(
-      () => view.queryTestID("node-context-extract-frame-menu") === null,
-      "submenu closed via ArrowLeft",
-    );
-    await waitFor(() => document.activeElement === trigger, "focus returned to submenu trigger");
-
-    // 再次展开后按 Escape 仅先收起子菜单，保留父菜单
-    await pressKey(trigger, "ArrowRight");
-    await waitFor(
-      () => Boolean(view.queryTestID("node-context-extract-frame-menu")),
-      "submenu reopened",
-    );
-    await waitFor(
-      () => document.activeElement === view.byTestID("node-context-extract-frame-current"),
-      "submenu refocused first item",
-    );
-    await pressKey(document.activeElement!, "Escape");
-    await waitFor(
-      () => view.queryTestID("node-context-extract-frame-menu") === null,
-      "submenu closed via Escape",
-    );
-    expect(view.queryTestID("node-context-menu")).not.toBeNull();
-
-    // 展开并点击「提取尾帧」
-    await pressKey(trigger, "ArrowRight");
-    await waitFor(
-      () => Boolean(view.queryTestID("node-context-extract-frame-last")),
-      "submenu open for click",
-    );
-    await click(view.byTestID("node-context-extract-frame-last"));
-    expect(extracted).toEqual([{ nodeID: "vid-1", mode: "last" }]);
-    await view.unmount();
-
-    // 空视频、图片、音频、文本节点不显示「提取帧」；抽帧新建图片节点无「保存提示词」仅显示「来源信息」
-    const ineligibleRecords: CanvasNode[] = [
-      makeVideoRecord({ id: "vid-empty", media: false }),
-      makeVideoRecord({ id: "vid-no-asset", currentAssetID: "" }),
-      makeVideoRecord({ id: "vid-no-url", mediaURL: "" }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "img-derived",
-          type: "image",
-          name: "镜头视频 抽帧",
-          current_asset_id: "asset-frame-1",
-          media: makeMediaPreview({
-            name: "clip-frame-00m02s400ms.png",
-            media_url: "/media/frame.png",
-            mime_type: "image/png",
-            has_metadata: false,
-            has_derivation: true,
-          }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "aud-1",
-          type: "audio",
-          name: "配音",
-          current_asset_id: "asset-aud-1",
-          media: makeMediaPreview({
-            name: "voice.mp3",
-            media_url: "/media/voice.mp3",
-            mime_type: "audio/mpeg",
-          }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({ id: "txt-1", type: "text", name: "剧本", text_body: "第一场" }),
-      }),
-    ];
-    for (const record of ineligibleRecords) {
-      const otherView = await render(
-        <CanvasContextMenu
-          {...menuBaseProps}
-          menu={{
-            kind: "node",
-            anchor,
-            returnFocus: null,
-            nodeID: record.node.id,
-            selectedIDs: [record.node.id],
-            taskLocked: false,
-          }}
-          record={record}
-        />,
-      );
-      await flushMicrotasks(2);
-      expect(otherView.queryTestID("node-context-extract-frame")).toBeNull();
-      if (record.node.id === "img-derived") {
-        expect(otherView.byTestID("node-context-metadata").textContent).toContain("来源信息");
-        expect(otherView.queryTestID("node-context-save-prompt")).toBeNull();
-      }
-      await otherView.unmount();
-    }
+    expect(derivedView.queryTestID("node-context-extract-frame")).toBeNull();
+    expect(derivedView.byTestID("node-context-metadata").textContent).toContain("来源信息");
+    expect(derivedView.queryTestID("node-context-save-prompt")).toBeNull();
+    await derivedView.unmount();
   });
 
   test("keeps submenu open along slow diagonal hover, avoids stale sibling-open close inside popup, and closes when idle or leaving aim triangle", async () => {
     setLocaleForTest("zh-Hans");
     const extracted: Array<{ nodeID: string; mode: string }> = [];
     const view = await render(
-      <CanvasContextMenu
-        {...menuBaseProps}
-        menu={{
-          kind: "node",
-          anchor,
-          returnFocus: null,
-          nodeID: "vid-1",
-          selectedIDs: ["vid-1"],
-          taskLocked: false,
-        }}
-        record={makeVideoRecord()}
-        extractFrame={{
-          getVideoTimeMs: () => 1200,
-          onExtractFrame: (nodeID, mode) => {
-            extracted.push({ nodeID, mode });
-          },
-        }}
-      />,
+      <ContextMenu open onOpenChange={noop} anchor={anchor} testID="node-context-menu">
+        <MenuItem testID="node-context-preview" onClick={noop}>
+          预览
+        </MenuItem>
+        <MenuSubmenu>
+          <MenuSubmenuTrigger testID="node-context-extract-frame">提取帧</MenuSubmenuTrigger>
+          <MenuSubmenuContent data-testid="node-context-extract-frame-menu">
+            <ExtractFrameMenuItems
+              prefix="node-context-extract-frame"
+              currentTimeMs={1200}
+              onSelect={(mode) => extracted.push({ nodeID: "vid-1", mode })}
+            />
+          </MenuSubmenuContent>
+        </MenuSubmenu>
+        <MenuItem testID="node-context-copy" onClick={noop}>
+          复制
+        </MenuItem>
+      </ContextMenu>,
     );
     await flushMicrotasks(2);
 
@@ -631,31 +582,21 @@ function mountVideoCanvas(options?: {
     return view;
   };
 
-  const openVideoContextMenu = async () => {
-    const nodeEl = document.querySelector<HTMLElement>('.react-flow__node[data-id="vid-1"]')!;
-    const cardEl = nodeEl.querySelector<HTMLElement>('[data-canvas-main-card="vid-1"]') ?? nodeEl;
-    await act(async () => {
-      cardEl.focus();
-    });
-    await pressKey(cardEl, "F10", { shiftKey: true });
-    await waitFor(
-      () => Boolean(document.querySelector('[data-testid="node-context-extract-frame"]')),
-      "video node context menu open",
-    );
-  };
-
   const openExtractSubmenu = async () => {
-    await openVideoContextMenu();
-    const trigger = document.querySelector<HTMLElement>(
-      '[data-testid="node-context-extract-frame"]',
-    )!;
     await act(async () => {
-      trigger.focus();
+      canvasStore.getState().selectOnlyNode("vid-1");
     });
-    await pressKey(trigger, "ArrowRight");
     await waitFor(
-      () => Boolean(document.querySelector('[data-testid="node-context-extract-frame-menu"]')),
-      "extract submenu open",
+      () => Boolean(document.querySelector('[data-testid="node-action-bar-extract-frame"]')),
+      "video node action bar open",
+    );
+    const trigger = document.querySelector<HTMLElement>(
+      '[data-testid="node-action-bar-extract-frame"]',
+    )!;
+    await click(trigger);
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="node-action-bar-extract-frame-menu"]')),
+      "extract dropdown open",
     );
   };
 
@@ -687,8 +628,8 @@ describe("Canvas inline video time reading and frame extraction integration", ()
     // 未播放过：默认启用且时间码为 00:00.0，提交 timestamp_ms = 0
     expect(harness.getPlayback().readVideoPosition("vid-1")).toBe(0);
     await harness.openExtractSubmenu();
-    expect(view.byTestID("node-context-extract-frame-current-time").textContent).toBe("00:00.0");
-    await click(view.byTestID("node-context-extract-frame-current"));
+    expect(view.byTestID("node-action-bar-extract-frame-current-time").textContent).toBe("00:00.0");
+    await click(view.byTestID("node-action-bar-extract-frame-current"));
     await waitFor(() => harness.extractCalls.length === 1, "first unplayed extract sent");
     expect(harness.extractCalls[0]).toMatchObject({
       project_id: "proj-vfx",
@@ -714,9 +655,9 @@ describe("Canvas inline video time reading and frame extraction integration", ()
       liveTime = 2.46;
     };
     await harness.openExtractSubmenu();
-    expect(view.byTestID("node-context-extract-frame-current-time").textContent).toBe("00:02.4");
+    expect(view.byTestID("node-action-bar-extract-frame-current-time").textContent).toBe("00:02.4");
     const pausesBeforeClick = pauseCount;
-    await click(view.byTestID("node-context-extract-frame-current"));
+    await click(view.byTestID("node-action-bar-extract-frame-current"));
     await waitFor(() => harness.extractCalls.length === 2, "paused current frame extract sent");
     expect(pauseCount).toBeGreaterThan(pausesBeforeClick);
     expect(harness.extractCalls[1]).toMatchObject({
@@ -742,7 +683,7 @@ describe("Canvas inline video time reading and frame extraction integration", ()
     });
     const movesBefore = harness.moveCalls.length;
     await harness.openExtractSubmenu();
-    await click(view.byTestID("node-context-extract-frame-first"));
+    await click(view.byTestID("node-action-bar-extract-frame-first"));
     await waitFor(() => Boolean(view.queryTestID("canvas-notice")), "first extract notice shown");
 
     expect(harness.extractCalls[0]).toMatchObject({
@@ -789,7 +730,7 @@ describe("Canvas inline video time reading and frame extraction integration", ()
       harness.getVisibility().setMode("hidden");
     });
     await harness.openExtractSubmenu();
-    await click(view.byTestID("node-context-extract-frame-last"));
+    await click(view.byTestID("node-action-bar-extract-frame-last"));
     await waitFor(() => harness.extractCalls.length === 2, "second extract completed");
     await flushMicrotasks(3);
     expect(harness.extractCalls[1]).toMatchObject({
@@ -815,7 +756,7 @@ describe("Canvas inline video time reading and frame extraction integration", ()
       harness.getVisibility().setMode("all");
     });
     await harness.openExtractSubmenu();
-    await click(view.byTestID("node-context-extract-frame-first"));
+    await click(view.byTestID("node-action-bar-extract-frame-first"));
     await waitFor(() => harness.extractCalls.length === 3, "third extract completed");
     await flushMicrotasks(3);
     expect(harness.extractCalls[2]).toMatchObject({
@@ -836,7 +777,7 @@ describe("Canvas inline video time reading and frame extraction integration", ()
     const failView = await failHarness.ready();
 
     await failHarness.openExtractSubmenu();
-    await click(failView.byTestID("node-context-extract-frame-first"));
+    await click(failView.byTestID("node-action-bar-extract-frame-first"));
     await waitFor(() => Boolean(failView.queryTestID("canvas-error")), "extract error shown");
     expect(failView.queryTestID("canvas-notice")).toBeNull();
     expect(failView.byTestID("canvas-error").textContent).toBeTruthy();
@@ -851,7 +792,7 @@ describe("Canvas inline video time reading and frame extraction integration", ()
     });
 
     await reloadHarness.openExtractSubmenu();
-    await click(reloadView.byTestID("node-context-extract-frame-first"));
+    await click(reloadView.byTestID("node-action-bar-extract-frame-first"));
     await waitFor(
       () => Boolean(reloadView.queryTestID("canvas-notice")),
       "reload failure notice shown",

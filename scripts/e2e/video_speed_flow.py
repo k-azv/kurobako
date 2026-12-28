@@ -520,10 +520,10 @@ def _verify_preview_and_long_video_guard(
     jobs_before = len(_list_project_tasks(automation, project_id))
 
     # 1. 在带音轨短视频上验证 normal 2× 真实 playbackRate 预览与 ping_pong 2× 虚拟播放头推进
-    dom.context_menu(automation, f'[data-id="{tone_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-speed-video]", "canvas speed menu item", visible=True)
-    assert dom.text_of(automation, "[data-testid=node-context-speed-video]") == "变速与倒放"
-    rd.click_selector(automation, "[data-testid=node-context-speed-video]")
+    dom.open_node_action_edit_menu(automation, tone_video_id, rd=rd)
+    dom.wait_selector(automation, "[data-testid=node-action-bar-speed-video]", "canvas speed menu item", visible=True)
+    assert dom.text_of(automation, "[data-testid=node-action-bar-speed-video]") == "变速与倒放"
+    rd.click_selector(automation, "[data-testid=node-action-bar-speed-video]")
     _wait_video_speed_modal_ready(automation, "zh 1280x860 preview modal")
     _assert_video_speed_modal_layout(automation, "zh 1280x860 speed modal (default)")
 
@@ -598,8 +598,7 @@ def _verify_preview_and_long_video_guard(
         "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
         "long 62s video ready",
     )
-    dom.context_menu(automation, f'[data-id="{long_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-speed-video]")
+    dom.click_node_action_edit(automation, long_id, "speed-video", rd=rd)
     _wait_video_speed_modal_ready(automation, "62s guard modal")
 
     for mode_id in ("reverse", "ping_pong"):
@@ -657,24 +656,24 @@ def _run_viewer_historical_v1_speed_flow(
         dom.click(automation, "[data-testid=version-context-preview]")
         dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer opened on historical V1 for speed", visible=True)
 
-    # 1. 圆钮入口 -> 先关查看器再开 VideoSpeedModal，Escape 取消零入队
+    # 1. 编辑下拉入口 -> 先关查看器再开 VideoSpeedModal，Escape 取消自动还原查看器且零入队
     open_v1_viewer()
-    dom.wait_selector(automation, "[data-testid=viewer-speed-video-button]", "viewer speed orb", visible=True)
-    rd.click_selector(automation, "[data-testid=viewer-speed-video-button]")
-    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before speed modal (orb)", absent=True)
-    _wait_video_speed_modal_ready(automation, "viewer orb speed modal")
+    dom.click_viewer_edit(automation, "speed-video", rd=rd)
+    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before speed modal (edit menu)", absent=True)
+    _wait_video_speed_modal_ready(automation, "viewer edit speed modal")
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "orb speed modal escaped", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "edit speed modal escaped", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer restored on V1 after speed cancel", visible=True)
     assert {str(j["id"]) for j in _list_project_tasks(automation, project_id)} == known_ids
 
-    # 2. 舞台右键菜单入口 -> 先关查看器再开 VideoSpeedModal -> 提交历史 V1 normal 2× sync（无音轨）
-    open_v1_viewer()
+    # 2. 舞台右键菜单「编辑」子菜单入口 -> 先关查看器再开 VideoSpeedModal -> 提交历史 V1 normal 2× sync（无音轨）
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
         "[data-testid=media-viewer-stage]",
         client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.45),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-speed-video]", "viewer stage speed item", visible=True)
     rd.click_selector(automation, "[data-testid=viewer-stage-speed-video]")
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before speed modal (stage)", absent=True)
@@ -752,8 +751,7 @@ def _run_reverse_and_ping_pong_media_checks(
 
     # 1. reverse 1× sync（3.0s R@330 / G@660 / B@1320 -> B@1320 / G@660 / R@330）
     known_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
-    dom.context_menu(automation, f'[data-id="{tone_video_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-speed-video]")
+    dom.click_node_action_edit(automation, tone_video_id, "speed-video", rd=rd)
     _wait_video_speed_modal_ready(automation, "reverse 1x modal")
     rd.click_selector(automation, "[data-testid=video-speed-mode-reverse]")
     wait_for(
@@ -828,8 +826,7 @@ def _run_reverse_and_ping_pong_media_checks(
 
     # 2. ping_pong 1.5× mute（3.0s -> 4.0s R/G/B/B/G/R，无音轨）
     known_ids.add(str(rev_job["id"]))
-    dom.context_menu(automation, f'[data-id="{tone_video_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-speed-video]")
+    dom.click_node_action_edit(automation, tone_video_id, "speed-video", rd=rd)
     _wait_video_speed_modal_ready(automation, "ping_pong 1.5x mute modal")
     rd.click_selector(automation, "[data-testid=video-speed-mode-ping_pong]")
     rd.click_selector(automation, "[data-testid=video-speed-preset-150]")
@@ -925,8 +922,7 @@ def _run_speed_progress_cancel_and_redo_flow(
 
     # 1. 提交长时 normal 0.5× 任务 -> 观察活跃计数与实时百分比进度 -> 显式取消 -> 零残留
     known_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
-    dom.context_menu(automation, f'[data-id="{cancel_video_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-speed-video]")
+    dom.click_node_action_edit(automation, cancel_video_id, "speed-video", rd=rd)
     _wait_video_speed_modal_ready(automation, "speed cancel modal")
     rd.click_selector(automation, "[data-testid=video-speed-preset-50]")
     wait_for(
@@ -1022,8 +1018,7 @@ def _run_speed_progress_cancel_and_redo_flow(
     )
 
     known_ids.add(cancel_job_id)
-    dom.context_menu(automation, f'[data-id="{redo_video_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-speed-video]")
+    dom.click_node_action_edit(automation, redo_video_id, "speed-video", rd=rd)
     _wait_video_speed_modal_ready(automation, "undo preservation speed modal")
     rd.click_selector(automation, "[data-testid=video-speed-preset-50]")
     wait_for(
@@ -1188,13 +1183,13 @@ def run_narrow_locale_video_speed_flow(
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
         # 1. 打开 VideoSpeedModal 校验 860×560 窄视口布局与文案
-        dom.context_menu(automation, f'[data-id="{stress_id}"] .node-main-card')
-        dom.wait_selector(automation, "[data-testid=node-context-speed-video]", f"{locale_tag} speed menu", visible=True)
+        dom.open_node_action_edit_menu(automation, stress_id, rd=rd)
+        dom.wait_selector(automation, "[data-testid=node-action-bar-speed-video]", f"{locale_tag} speed menu", visible=True)
         if is_zh:
-            assert dom.text_of(automation, "[data-testid=node-context-speed-video]") == "变速与倒放"
+            assert dom.text_of(automation, "[data-testid=node-action-bar-speed-video]") == "变速与倒放"
         elif is_en:
-            assert dom.text_of(automation, "[data-testid=node-context-speed-video]") == "Speed & Reverse"
-        rd.click_selector(automation, "[data-testid=node-context-speed-video]")
+            assert dom.text_of(automation, "[data-testid=node-action-bar-speed-video]") == "Speed & Reverse"
+        rd.click_selector(automation, "[data-testid=node-action-bar-speed-video]")
         _wait_video_speed_modal_ready(automation, f"{locale_tag} 860x560 speed modal")
         _assert_video_speed_modal_layout(
             automation, f"{locale_tag} 860x560 speed modal", check_no_cjk=not is_zh,
@@ -1273,8 +1268,7 @@ def run_narrow_locale_video_speed_flow(
             "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
             f"{locale_tag} narrow short speed video ready",
         )
-        dom.context_menu(automation, f'[data-id="{short_id}"] .node-main-card')
-        rd.click_selector(automation, "[data-testid=node-context-speed-video]")
+        dom.click_node_action_edit(automation, short_id, "speed-video", rd=rd)
         _wait_video_speed_modal_ready(automation, f"{locale_tag} narrow short speed modal")
         rd.click_selector(automation, "[data-testid=video-speed-mode-reverse]")
         rd.click_selector(automation, "[data-testid=video-speed-audio-mute]")

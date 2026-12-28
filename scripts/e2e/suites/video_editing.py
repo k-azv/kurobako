@@ -254,22 +254,17 @@ def _run_canvas_submenu_flow(
     source_name: str,
     source_before: dict[str, Any],
 ) -> tuple[str, str]:
-    # 未播放时右键确认「提取当前帧」启用且读数为 00:00.0，并验证斜向慢速滑向「提取尾帧」不闪关后按 Escape 关闭
+    # 未播放时先验证右键菜单不再包含抽帧项，再通过 Node Action Bar「提取帧」下拉确认「提取当前帧」启用且读数为 00:00.0
     dom.context_menu(automation, f'[data-id="{video_id}"] .node-main-card')
-    _move_diagonal_to_submenu_item(
-        automation,
-        rd,
-        "[data-testid=node-context-extract-frame]",
-        "[data-testid=node-context-extract-frame-menu]",
-        "[data-testid=node-context-extract-frame-last]",
-        "canvas extract frame submenu (unplayed diagonal to last)",
-    )
-    assert dom.text_of(automation, "[data-testid=node-context-extract-frame-current-time]") == "00:00.0"
+    dom.wait_selector(automation, "[data-testid=node-context-menu]", "slimmed video context menu", visible=True)
+    assert not dom.exists(automation, "[data-testid=node-context-extract-frame]")
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=node-context-extract-frame-menu]", "extract submenu dismissed", absent=True)
-    if dom.exists(automation, "[data-testid=node-context-menu]"):
-        rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=node-context-menu]", "context menu dismissed", absent=True)
+
+    dom.open_node_action_extract_frame_menu(automation, video_id, rd=rd)
+    assert dom.text_of(automation, "[data-testid=node-action-bar-extract-frame-current-time]") == "00:00.0"
+    rd.press_keycode(KEY_ESC)
+    dom.wait_selector(automation, "[data-testid=node-action-bar-extract-frame-menu]", "extract menu dismissed", absent=True)
 
     # 切至「全部隐藏」模式，验证画布右键抽帧即时触发只读成线回显并淡出收回
     _select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
@@ -302,16 +297,12 @@ def _run_canvas_submenu_flow(
 
     # 抽取当前帧（中段绿色）
     before_map = _canvas_entries_by_id(automation, project_id)
-    dom.context_menu(automation, f'[data-id="{video_id}"] .node-main-card')
-    _hover_open_submenu(
-        automation, rd, "[data-testid=node-context-extract-frame]",
-        "[data-testid=node-context-extract-frame-menu]", "canvas extract frame submenu (paused)",
-    )
-    shown_time = dom.text_of(automation, "[data-testid=node-context-extract-frame-current-time]")
+    dom.open_node_action_extract_frame_menu(automation, video_id, rd=rd)
+    shown_time = dom.text_of(automation, "[data-testid=node-action-bar-extract-frame-current-time]")
     assert shown_time.startswith(("00:02.", "00:03.", "00:04.", "00:05.", "00:06.")), shown_time
 
     _install_edge_reveal_probe(automation, source_prefix=f"{video_id}->")
-    rd.click_selector(automation, "[data-testid=node-context-extract-frame-current]")
+    rd.click_selector(automation, "[data-testid=node-action-bar-extract-frame-current]")
     wait_for(
         automation,
         "return document.querySelectorAll('.react-flow__node').length===2"
@@ -355,17 +346,9 @@ def _run_canvas_submenu_flow(
         expected_color="green", expected_mode="current", expected_source_asset_id=source_asset_id,
     )
 
-    # 经同一视频节点右键子菜单斜向滑入「提取首帧」（红色）并点击，校验右侧无重叠错开
-    dom.context_menu(automation, f'[data-id="{video_id}"] .node-main-card')
-    _move_diagonal_to_submenu_item(
-        automation,
-        rd,
-        "[data-testid=node-context-extract-frame]",
-        "[data-testid=node-context-extract-frame-menu]",
-        "[data-testid=node-context-extract-frame-first]",
-        "canvas extract frame submenu (diagonal to first)",
-    )
-    rd.press_pointer_button()
+    # 经同一视频节点 Node Action Bar「提取帧」下拉点击「提取首帧」（红色），校验右侧无重叠错开
+    dom.open_node_action_extract_frame_menu(automation, video_id, rd=rd)
+    rd.click_selector(automation, "[data-testid=node-action-bar-extract-frame-first]")
     wait_for(
         automation,
         "return document.querySelectorAll('.react-flow__node').length===3;",

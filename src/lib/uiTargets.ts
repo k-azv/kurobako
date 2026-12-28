@@ -55,6 +55,10 @@ export function isInsideConfigurationDock(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(".node-configuration"));
 }
 
+export function isInsideNodeActionBar(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(".node-action-bar"));
+}
+
 export function isInsideCanvasSearch(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(".canvas-search-bar"));
 }

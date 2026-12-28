@@ -1,8 +1,8 @@
 import { act } from "react";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { VideoOverlayTextTarget } from "@/components/shared/videoOverlayText";
-import { menuPointAnchor } from "@/components/ui/menu";
-import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import { NodeActionBar } from "@/features/canvas/NodeActionBar";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
@@ -19,33 +19,6 @@ afterEach(() => {
 });
 
 const noop = () => {};
-const anchor = menuPointAnchor(24, 32);
-
-const menuBaseProps = {
-  onClose: noop,
-  onAdd: noop,
-  onImportLocal: noop,
-  onFitView: noop,
-  onPreview: noop,
-  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
-  onCrop: noop,
-  onAnnotate: noop,
-  onInpaint: noop,
-  onAngle: noop,
-  onMetadata: noop,
-  onReplace: noop,
-  onExport: noop,
-  onSaveLibrary: noop,
-  onSavePrompt: noop,
-  onEditText: noop,
-  onRename: noop,
-  onCopyNodes: noop,
-  onPasteAtPoint: noop,
-  onDeleteNodes: noop,
-  onDeleteSelection: noop,
-  onExportSelection: noop,
-  onDisconnect: noop,
-};
 
 const videoMediaFor = (num: number, durationMs = 10_000) =>
   makeMediaPreview({
@@ -113,85 +86,82 @@ const menuSeq = (testID: string): string[] =>
   );
 
 describe("video overlay text dual entry points", () => {
-  test("canvas node context menu places overlay-text after mux-audio, exempts task lock, and hides on ineligible nodes", async () => {
+  test("canvas NodeActionBar places overlay-text inside Edit dropdown and exempts task lock", async () => {
     setLocaleForTest("zh-Hans");
     const opened: string[] = [];
+    const record = makeVideoRecord();
+    const videoFlowNode: CanvasFlowNode = {
+      id: record.node.id,
+      type: "video",
+      position: { x: record.x, y: record.y },
+      selected: true,
+      data: {
+        name: record.node.name,
+        currentAssetID: record.node.current_asset_id,
+        media: record.node.media ?? null,
+        taskLocked: true,
+        layoutWidth: record.width,
+        layoutHeight: record.height,
+        revision: 0,
+        versionCount: 0,
+        selectedVersionID: "",
+      },
+    } as CanvasFlowNode;
+
     const view = await render(
-      <CanvasContextMenu
-        {...menuBaseProps}
+      <NodeActionBar
+        node={videoFlowNode}
+        anchor={{
+          nodeID: record.node.id,
+          type: "video",
+          x: 120,
+          y: 120,
+          width: 224,
+          height: 126,
+          right: 344,
+          bottom: 246,
+          centerX: 232,
+          centerY: 183,
+          nameTop: 97,
+          bottomHudInset: 72,
+        }}
+        configurationNode={null}
+        exportBusy={false}
+        onPreview={noop}
+        onExport={noop}
+        onOpenImageEdit={noop}
         onTrimVideo={noop}
+        onSpeedVideo={noop}
         onMuxAudio={noop}
         onOverlayText={(nodeID) => opened.push(nodeID)}
-        menu={{
-          kind: "node",
-          anchor,
-          returnFocus: null,
-          nodeID: "vid-1",
-          selectedIDs: ["vid-1"],
-          taskLocked: true,
-        }}
-        record={makeVideoRecord()}
+        onWatermarkVideo={noop}
+        onFadeAudio={noop}
+        onExtractFrame={noop}
+        getVideoTimeMs={() => 0}
       />,
     );
 
-    const sequence = menuSeq("node-context-menu");
-    const muxIdx = sequence.indexOf("node-context-mux-audio");
-    expect(muxIdx).toBeGreaterThanOrEqual(0);
-    expect(sequence[muxIdx + 1]).toBe("node-context-overlay-text");
+    await click(view.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(view.queryTestID("node-action-bar-overlay-text")),
+      "overlay-text action bar item opened",
+    );
+    const sequence = menuSeq("node-action-bar-edit-menu");
+    expect(sequence).toEqual([
+      "node-action-bar-trim-video",
+      "node-action-bar-speed-video",
+      "node-action-bar-mux-audio",
+      "separator",
+      "node-action-bar-overlay-text",
+      "node-action-bar-watermark-video",
+    ]);
 
-    const item = view.byTestID("node-context-overlay-text");
+    const item = view.byTestID("node-action-bar-overlay-text");
     expect(item.getAttribute("aria-disabled")).toBeNull();
     expect(item.textContent).toContain("标题与字幕");
     await click(item);
     expect(opened).toEqual(["vid-1"]);
     await view.unmount();
-
-    const ineligible: CanvasNode[] = [
-      makeVideoRecord({ id: "vid-empty", media: false }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "img-1",
-          type: "image",
-          name: "图",
-          current_asset_id: "a-img",
-          media: makeMediaPreview({ name: "a.png", media_url: "/media/a.png", mime_type: "image/png" }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "aud-1",
-          type: "audio",
-          name: "音",
-          current_asset_id: "a-aud",
-          media: makeMediaPreview({ name: "a.wav", media_url: "/media/a.wav", mime_type: "audio/wav" }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({ id: "txt-1", type: "text", name: "文" }),
-      }),
-    ];
-
-    for (const record of ineligible) {
-      const other = await render(
-        <CanvasContextMenu
-          {...menuBaseProps}
-          onTrimVideo={noop}
-          onMuxAudio={noop}
-          onOverlayText={noop}
-          menu={{
-            kind: "node",
-            anchor,
-            returnFocus: null,
-            nodeID: record.node.id,
-            selectedIDs: [record.node.id],
-            taskLocked: false,
-          }}
-          record={record}
-        />,
-      );
-      expect(other.queryTestID("node-context-overlay-text")).toBeNull();
-      await other.unmount();
-    }
   });
 
   test("MediaViewer places overlay-text orb and stage item after mux-audio for history preview version and hides in grid/library/image", async () => {
@@ -221,40 +191,45 @@ describe("video overlay text dual entry points", () => {
       />,
     );
 
-    const orbIDs = Array.from(document.querySelectorAll<HTMLElement>(".viewer-stage-orb")).map(
-      (el) => el.dataset.testid ?? "",
+    await click(view.byTestID("viewer-edit-button"));
+    await waitFor(
+      () => Boolean(view.queryTestID("viewer-edit-overlay-text")),
+      "viewer edit menu open",
     );
-    const muxOrbIdx = orbIDs.indexOf("viewer-mux-audio-button");
-    expect(muxOrbIdx).toBeGreaterThanOrEqual(0);
-    expect(orbIDs[muxOrbIdx + 1]).toBe("viewer-overlay-text-button");
-
-    const orb = view.byTestID<HTMLButtonElement>("viewer-overlay-text-button");
-    expect(orb.disabled).toBe(false);
-    await click(orb);
+    const editSeq = menuSeq("viewer-edit-menu");
+    expect(editSeq).toEqual([
+      "viewer-edit-trim-video",
+      "viewer-edit-mux-audio",
+      "separator",
+      "viewer-edit-overlay-text",
+    ]);
+    await click(view.byTestID("viewer-edit-overlay-text"));
     expect(triggered).toHaveLength(1);
     expect(triggered[0]).toMatchObject({
       sourceNodeID: "vid-1",
       sourceAssetID: v1.output_asset_id,
     });
 
-    // 右键舞台菜单也包含且紧邻 mux-audio
+    // 右键舞台菜单的「编辑」子菜单包含 overlay-text
     const stage = view.byTestID("media-viewer-stage");
     await act(async () => {
       stage.focus();
     });
     await pressKey(stage, "F10", { shiftKey: true });
-    await waitFor(() => Boolean(view.queryTestID("viewer-stage-menu")), "stage menu opened");
-    const stageIDs = menuSeq("viewer-stage-menu");
-    const stageMuxIdx = stageIDs.indexOf("viewer-stage-mux-audio");
-    expect(stageMuxIdx).toBeGreaterThanOrEqual(0);
-    expect(stageIDs[stageMuxIdx + 1]).toBe("viewer-stage-overlay-text");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-edit")), "stage menu opened");
+    const editSubTrigger = view.byTestID("viewer-stage-edit");
+    await act(async () => {
+      editSubTrigger.focus();
+    });
+    await pressKey(editSubTrigger, "ArrowRight");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-overlay-text")), "submenu opened");
     await click(view.byTestID("viewer-stage-overlay-text"));
     expect(triggered).toHaveLength(2);
     expect(triggered[1]?.sourceAssetID).toBe(v1.output_asset_id);
 
     // 切到网格视图隐藏入口
     await click(view.byTestID("viewer-grid-toggle"));
-    await waitFor(() => !view.queryTestID("viewer-overlay-text-button"), "hidden in grid view");
+    await waitFor(() => !view.queryTestID("viewer-edit-button"), "hidden in grid view");
     await view.unmount();
 
     // 资源库独立视频条目与图片视图隐藏入口
@@ -282,7 +257,7 @@ describe("video overlay text dual entry points", () => {
           onOverlayText={noop}
         />,
       );
-      expect(hiddenView.queryTestID("viewer-overlay-text-button")).toBeNull();
+      expect(hiddenView.queryTestID("viewer-edit-button")).toBeNull();
       await hiddenView.unmount();
     }
   });

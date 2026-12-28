@@ -49,7 +49,7 @@ import {
 import { canvasStore } from "./canvasStore";
 import { filterInteractiveSelectedEdges } from "./canvasConnectionVisibility";
 import { visibleCanvasCenter } from "./projectAssetPlacement";
-import { renderNodeMenuItems, type CanvasNodeExtractFrameActions } from "./CanvasNodeMenu";
+import { renderNodeMenuItems } from "./CanvasNodeMenu";
 
 export type SelectionMenuEdge = Pick<Edge, "id" | "source" | "target">;
 
@@ -686,17 +686,6 @@ export interface CanvasContextMenuProps {
   onImportLocal: () => void;
   onFitView: () => void;
   onPreview: (nodeID: string) => void;
-  extractFrame: CanvasNodeExtractFrameActions;
-  onTrimVideo?: (nodeID: string) => void;
-  onSpeedVideo?: (nodeID: string) => void;
-  onFadeAudio?: (nodeID: string) => void;
-  onMuxAudio?: (nodeID: string) => void;
-  onOverlayText?: (nodeID: string) => void;
-  onWatermarkVideo?: (nodeID: string) => void;
-  onCrop: (nodeID: string) => void;
-  onAnnotate: (nodeID: string) => void;
-  onInpaint: (nodeID: string) => void;
-  onAngle: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   onReplace: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
@@ -721,24 +710,7 @@ export interface CanvasContextMenuProps {
 
 export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement | null {
   const { menu, record, hasClipboardSnapshot = false, onClose, onAdd, onImportLocal } = props;
-  const {
-    onFitView,
-    onPreview,
-    extractFrame,
-    onTrimVideo,
-    onSpeedVideo,
-    onFadeAudio,
-    onMuxAudio,
-    onOverlayText,
-    onWatermarkVideo,
-    onCrop,
-    onAnnotate,
-    onInpaint,
-    onAngle,
-    onMetadata,
-    onReplace,
-    onExport,
-  } = props;
+  const { onFitView, onPreview, onMetadata, onReplace, onExport } = props;
   const { exportBusy = false, onSaveLibrary, onSavePrompt, onEditText, onRename } = props;
   const { onCopyNodes, onPasteAtPoint, onDeleteNodes, onDeleteSelection } = props;
   const { onExportSelection, onSaveDesignSheetSelection, onDisconnect } = props;
@@ -883,17 +855,6 @@ export function CanvasContextMenu(props: CanvasContextMenuProps): ReactElement |
     onSaveLibrary,
     MediaIcon,
     onPreview,
-    extractFrame,
-    onTrimVideo,
-    onSpeedVideo,
-    onFadeAudio,
-    onMuxAudio,
-    onOverlayText,
-    onWatermarkVideo,
-    onCrop,
-    onAnnotate,
-    onInpaint,
-    onAngle,
     onMetadata,
     taskLocked,
     onReplace,

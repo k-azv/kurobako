@@ -494,31 +494,26 @@ def _run_video_trim_viewer_and_canvas_flow(
     dom.context_menu(automation, v1_thumb)
     dom.wait_selector(automation, "[data-testid=version-context-preview]", "version context preview", visible=True)
     dom.click(automation, "[data-testid=version-context-preview]")
-    dom.wait_selector(automation, "[data-testid=viewer-trim-video-button]", "viewer trim orb", visible=True)
-    rd.click_selector(automation, "[data-testid=viewer-trim-video-button]")
+    dom.click_viewer_edit(automation, "trim-video", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before trim modal", absent=True)
     _wait_modal_video_ready(automation, "viewer orb trim modal")
     _assert_video_trim_modal_layout(automation, "zh 1280x860 trim modal (from orb)")
 
-    # 验证 Escape 取消模态且零新增本地任务
+    # 验证 Escape 取消模态自动还原历史 V1 查看器且零新增本地任务
     jobs_before = len(_list_project_tasks(automation, project_id))
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-trim-modal]", "trim modal escaped", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer restored on historical V1 after trim cancel", visible=True)
     assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
-    # 2. 再次预览历史 V1 -> 经舞台右键菜单打开 VideoTrimModal -> 指针拖拽 + Shift+方向键调整区间并提交
-    if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
-        dom.click(automation, f"[data-testid=version-trigger-{mv_video_id}]")
-        dom.wait_selector(automation, f"[data-testid=version-strip-{mv_video_id}]", "mv version strip reopened", visible=True)
-    dom.context_menu(automation, v1_thumb)
-    dom.click(automation, "[data-testid=version-context-preview]")
-    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage reopened", visible=True)
+    # 2. 在已还原的历史 V1 查看器经舞台右键菜单「编辑」子菜单打开 VideoTrimModal -> 指针拖拽 + Shift+方向键调整区间并提交
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
         "[data-testid=media-viewer-stage]",
         client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.45),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-trim-video]", "viewer stage trim item", visible=True)
     rd.click_selector(automation, "[data-testid=viewer-stage-trim-video]")
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed from stage menu", absent=True)
@@ -679,10 +674,8 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
-    # 1. 画布右键发起长时间截取 -> 实时进度 + 源节点不锁定 + 退出确认拦截 + 中途取消零残留
-    dom.context_menu(automation, f'[data-id="{stress_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-trim-video]", "canvas trim menu item", visible=True)
-    rd.click_selector(automation, "[data-testid=node-context-trim-video]")
+    # 1. 画布 Node Action Bar「编辑 -> 截取视频片段」发起长时间截取 -> 实时进度 + 源节点不锁定 + 退出确认拦截 + 中途取消零残留
+    dom.click_node_action_edit(automation, stress_video_id, "trim-video", rd=rd)
     _wait_modal_video_ready(automation, "canvas stress trim modal")
     dom.set_input(automation, "video-trim-start-input", "00:01.000")
     dom.set_input(automation, "video-trim-end-input", "00:43.000")
@@ -781,9 +774,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
         "helper node moved before undo+trim test",
     )
 
-    dom.context_menu(automation, f'[data-id="{stress_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-trim-video]", "canvas trim menu item for undo test", visible=True)
-    rd.click_selector(automation, "[data-testid=node-context-trim-video]")
+    dom.click_node_action_edit(automation, stress_video_id, "trim-video", rd=rd)
     _wait_modal_video_ready(automation, "undo preservation trim modal")
     dom.set_input(automation, "video-trim-start-input", "00:01.000")
     dom.set_input(automation, "video-trim-end-input", "00:26.000")
@@ -909,11 +900,11 @@ def _run_narrow_locale_trim_flow(
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
         # 1. 打开 VideoTrimModal 核验 860×560 窄视口布局与双语文案
-        dom.context_menu(automation, f'[data-id="{stress_id}"] .node-main-card')
-        dom.wait_selector(automation, "[data-testid=node-context-trim-video]", f"{locale_tag} trim menu", visible=True)
+        dom.open_node_action_edit_menu(automation, stress_id, rd=rd)
+        dom.wait_selector(automation, "[data-testid=node-action-bar-trim-video]", f"{locale_tag} trim menu", visible=True)
         expected_menu_label = "截取视频片段" if is_zh else "Trim Video"
-        assert dom.text_of(automation, "[data-testid=node-context-trim-video]") == expected_menu_label
-        rd.click_selector(automation, "[data-testid=node-context-trim-video]")
+        assert dom.text_of(automation, "[data-testid=node-action-bar-trim-video]") == expected_menu_label
+        rd.click_selector(automation, "[data-testid=node-action-bar-trim-video]")
         _wait_modal_video_ready(automation, f"{locale_tag} 860x560 trim modal")
         _assert_video_trim_modal_layout(automation, f"{locale_tag} 860x560 trim modal", check_no_cjk=not is_zh)
         if not is_zh:
@@ -991,8 +982,7 @@ def _run_narrow_locale_trim_flow(
                 "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
                 "en narrow short video ready",
             )
-            dom.context_menu(automation, f'[data-id="{short_id}"] .node-main-card')
-            rd.click_selector(automation, "[data-testid=node-context-trim-video]")
+            dom.click_node_action_edit(automation, short_id, "trim-video", rd=rd)
             _wait_modal_video_ready(automation, "en narrow short trim modal")
             dom.set_input(automation, "video-trim-start-input", "00:01.000")
             dom.set_input(automation, "video-trim-end-input", "00:03.000")

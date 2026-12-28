@@ -56,11 +56,6 @@ const baseProps = {
   onImportLocal: noop,
   onFitView: noop,
   onPreview: noop,
-  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
-  onCrop: noop,
-  onAnnotate: noop,
-  onInpaint: noop,
-  onAngle: noop,
   onMetadata: noop,
   onReplace: noop,
   onExport: noop,
@@ -288,8 +283,7 @@ describe("canvas selection and context menus", () => {
     expect(pastePoints).toEqual([{ x: 320, y: 240 }]);
   });
 
-  test("places image edit actions including change angle for ready image nodes even when task locked, and hides them for empty or non-image nodes", async () => {
-    const angleTargets: string[] = [];
+  test("omits media editing items from ready media node right-click menus while keeping object actions", async () => {
     const readyImage = makeCanvasNode({
       node: makeNode({
         id: "node-a",
@@ -306,14 +300,9 @@ describe("canvas selection and context menus", () => {
     const view = await renderMenu({
       menu: nodeMenu(true),
       record: readyImage,
-      onAngle: (nodeID) => angleTargets.push(nodeID),
     });
     expect(menuSeq("node-context-menu")).toEqual([
       "node-context-preview",
-      "node-context-crop",
-      "node-context-annotate",
-      "node-context-inpaint",
-      "node-context-angle",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -326,35 +315,33 @@ describe("canvas selection and context menus", () => {
       "separator",
       "node-context-delete",
     ]);
-    expect(view.byTestID("node-context-angle").textContent).toContain("改变视角");
-    expect(view.byTestID("node-context-angle").hasAttribute("data-disabled")).toBe(false);
-    await click(view.byTestID("node-context-angle"));
-    expect(angleTargets).toEqual(["node-a"]);
+    expect(view.queryTestID("node-context-crop")).toBeNull();
+    expect(view.queryTestID("node-context-annotate")).toBeNull();
+    expect(view.queryTestID("node-context-inpaint")).toBeNull();
+    expect(view.queryTestID("node-context-angle")).toBeNull();
     await view.unmount();
 
-    for (const record of [
-      makeCanvasNode({ node: makeNode({ id: "node-a", type: "image", name: "空图片" }) }),
-      makeCanvasNode({
-        node: makeNode({ id: "node-a", type: "text", name: "剧本", text_body: "正文" }),
-      }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "node-a",
-          type: "video",
-          name: "视频",
-          current_asset_id: "asset-video",
-          media: makeMediaPreview({
-            name: "clip.mp4",
-            media_url: "/media/clip.mp4",
-            mime_type: "video/mp4",
-          }),
+    const readyVideo = makeCanvasNode({
+      node: makeNode({
+        id: "node-a",
+        type: "video",
+        name: "视频",
+        current_asset_id: "asset-video",
+        media: makeMediaPreview({
+          name: "clip.mp4",
+          media_url: "/media/clip.mp4",
+          mime_type: "video/mp4",
         }),
       }),
-    ]) {
-      const other = await renderMenu({ menu: nodeMenu(false), record });
-      expect(other.queryTestID("node-context-angle")).toBeNull();
-      await other.unmount();
-    }
+    });
+    const videoView = await renderMenu({ menu: nodeMenu(false), record: readyVideo });
+    expect(videoView.queryTestID("node-context-extract-frame")).toBeNull();
+    expect(videoView.queryTestID("node-context-trim-video")).toBeNull();
+    expect(videoView.queryTestID("node-context-speed-video")).toBeNull();
+    expect(videoView.queryTestID("node-context-mux-audio")).toBeNull();
+    expect(videoView.queryTestID("node-context-overlay-text")).toBeNull();
+    expect(videoView.queryTestID("node-context-watermark-video")).toBeNull();
+    await videoView.unmount();
   });
 
   test.each<[string, string, CanvasNode | undefined, string]>([
@@ -565,10 +552,7 @@ describe("canvas selection and context menus", () => {
     });
   });
 
-  test("shows crop below preview for ready image nodes regardless of task lock and swaps metadata to source info for derived images", async () => {
-    const croppedIDs: string[] = [];
-    const annotatedIDs: string[] = [];
-    const inpaintedIDs: string[] = [];
+  test("swaps metadata to source info for derived images and hides save prompt", async () => {
     const metadataIDs: string[] = [];
     const makeReadyImage = (overrides: {
       type?: "image" | "video" | "audio";
@@ -597,16 +581,9 @@ describe("canvas selection and context menus", () => {
     const aiView = await renderMenu({
       menu: nodeMenu(true),
       record: makeReadyImage({ hasMetadata: true }),
-      onCrop: (id) => croppedIDs.push(id),
-      onAnnotate: (id) => annotatedIDs.push(id),
-      onInpaint: (id) => inpaintedIDs.push(id),
     });
     expect(menuSeq("node-context-menu")).toEqual([
       "node-context-preview",
-      "node-context-crop",
-      "node-context-annotate",
-      "node-context-inpaint",
-      "node-context-angle",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -619,36 +596,8 @@ describe("canvas selection and context menus", () => {
       "separator",
       "node-context-delete",
     ]);
-    expect(aiView.byTestID("node-context-angle").textContent).toContain("改变视角");
-    expect(aiView.byTestID("node-context-angle").hasAttribute("data-disabled")).toBe(false);
     expect(aiView.byTestID("node-context-metadata").textContent).toContain("生成信息");
-    expect(aiView.byTestID("node-context-crop").textContent).toContain("裁剪");
-    expect(aiView.byTestID("node-context-crop").hasAttribute("data-disabled")).toBe(false);
-    expect(aiView.byTestID("node-context-annotate").textContent).toContain("批注");
-    expect(aiView.byTestID("node-context-annotate").hasAttribute("data-disabled")).toBe(false);
-    expect(aiView.byTestID("node-context-inpaint").textContent).toContain("局部重绘");
-    expect(aiView.byTestID("node-context-inpaint").hasAttribute("data-disabled")).toBe(false);
-    await click(aiView.byTestID("node-context-crop"));
-    expect(croppedIDs).toEqual(["node-a"]);
     await aiView.unmount();
-
-    const annotateClickView = await renderMenu({
-      menu: nodeMenu(true),
-      record: makeReadyImage({ hasMetadata: true }),
-      onAnnotate: (id) => annotatedIDs.push(id),
-    });
-    await click(annotateClickView.byTestID("node-context-annotate"));
-    expect(annotatedIDs).toEqual(["node-a"]);
-    await annotateClickView.unmount();
-
-    const inpaintClickView = await renderMenu({
-      menu: nodeMenu(true),
-      record: makeReadyImage({ hasMetadata: true }),
-      onInpaint: (id) => inpaintedIDs.push(id),
-    });
-    await click(inpaintClickView.byTestID("node-context-inpaint"));
-    expect(inpaintedIDs).toEqual(["node-a"]);
-    await inpaintClickView.unmount();
 
     const derivedView = await renderMenu({
       menu: nodeMenu(true),
@@ -657,10 +606,6 @@ describe("canvas selection and context menus", () => {
     });
     expect(menuSeq("node-context-menu")).toEqual([
       "node-context-preview",
-      "node-context-crop",
-      "node-context-annotate",
-      "node-context-inpaint",
-      "node-context-angle",
       "node-context-metadata",
       "separator",
       "node-context-copy",
@@ -677,22 +622,5 @@ describe("canvas selection and context menus", () => {
     await click(derivedView.byTestID("node-context-metadata"));
     expect(metadataIDs).toEqual(["node-a"]);
     await derivedView.unmount();
-
-    for (const ineligible of [
-      makeReadyImage({ type: "video" }),
-      makeReadyImage({ type: "audio" }),
-      makeReadyImage({ currentAssetID: "" }),
-      makeReadyImage({ mediaURL: "" }),
-    ]) {
-      const ineligibleView = await renderMenu({
-        menu: nodeMenu(false),
-        record: ineligible,
-      });
-      expect(ineligibleView.queryTestID("node-context-crop")).toBeNull();
-      expect(ineligibleView.queryTestID("node-context-annotate")).toBeNull();
-      expect(ineligibleView.queryTestID("node-context-inpaint")).toBeNull();
-      expect(ineligibleView.queryTestID("node-context-angle")).toBeNull();
-      await ineligibleView.unmount();
-    }
   });
 });

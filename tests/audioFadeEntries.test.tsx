@@ -3,6 +3,8 @@ import { act, type ComponentProps } from "react";
 import type { AudioFadeTarget } from "@/components/shared/audioFade";
 import { menuPointAnchor } from "@/components/ui/menu";
 import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import { NodeActionBar } from "@/features/canvas/NodeActionBar";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
@@ -36,11 +38,6 @@ const menuBaseProps = {
   onImportLocal: noop,
   onFitView: noop,
   onPreview: noop,
-  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
-  onCrop: noop,
-  onAnnotate: noop,
-  onInpaint: noop,
-  onAngle: noop,
   onMetadata: noop,
   onReplace: noop,
   onExport: noop,
@@ -117,112 +114,77 @@ const makeAudioRecord = (overrides?: {
     z_index: 1,
   });
 
-const menuSeq = (testID: string): string[] =>
-  Array.from(
-    document.querySelectorAll<HTMLElement>(
-      `[data-testid="${testID}"] [role="menuitem"], [data-testid="${testID}"] [role="separator"]`,
-    ),
-  ).map((entry) =>
-    entry.getAttribute("role") === "separator" ? "separator" : (entry.dataset.testid ?? ""),
-  );
-
 describe("audio fade dual entry points", () => {
-  test("canvas node context menu places fade-audio below preview, exempts task lock, and hides it on ineligible nodes", async () => {
+  test("canvas NodeActionBar exposes fade-audio inside Edit dropdown while slimmed context menu preserves source info", async () => {
     setLocaleForTest("zh-Hans");
     const faded: string[] = [];
+    const audioFlowNode = (record: CanvasNode, taskLocked = false): CanvasFlowNode =>
+      ({
+        id: record.node.id,
+        type: record.node.type,
+        position: { x: record.x, y: record.y },
+        selected: true,
+        data: {
+          name: record.node.name,
+          currentAssetID: record.node.current_asset_id,
+          media: record.node.media ?? null,
+          taskLocked,
+          layoutWidth: record.width,
+          layoutHeight: record.height,
+          revision: 0,
+          versionCount: 0,
+          selectedVersionID: "",
+        },
+      }) as CanvasFlowNode;
+
+    const record = makeAudioRecord();
     const view = await render(
-      <CanvasContextMenu
-        {...menuBaseProps}
-        onFadeAudio={(nodeID) => faded.push(nodeID)}
-        menu={{
-          kind: "node",
-          anchor,
-          returnFocus: null,
-          nodeID: "aud-1",
-          selectedIDs: ["aud-1"],
-          taskLocked: true,
+      <NodeActionBar
+        node={audioFlowNode(record, true)}
+        anchor={{
+          nodeID: record.node.id,
+          type: "audio",
+          x: 160,
+          y: 120,
+          width: 260,
+          height: 64,
+          right: 420,
+          bottom: 184,
+          centerX: 290,
+          centerY: 152,
+          nameTop: 97,
+          bottomHudInset: 72,
         }}
-        record={makeAudioRecord()}
+        configurationNode={null}
+        exportBusy={false}
+        onPreview={noop}
+        onExport={noop}
+        onOpenImageEdit={noop}
+        onTrimVideo={noop}
+        onSpeedVideo={noop}
+        onMuxAudio={noop}
+        onOverlayText={noop}
+        onWatermarkVideo={noop}
+        onFadeAudio={(nodeID) => faded.push(nodeID)}
+        onExtractFrame={noop}
+        getVideoTimeMs={() => 0}
       />,
     );
-    await flushMicrotasks(2);
-
-    expect(menuSeq("node-context-menu")).toEqual([
-      "node-context-preview",
-      "node-context-fade-audio",
-      "separator",
-      "node-context-copy",
-      "node-context-rename",
-      "node-context-replace",
-      "separator",
-      "node-context-save-library",
-      "node-context-export",
-      "separator",
-      "node-context-delete",
-    ]);
-
-    const fadeItem = view.byTestID("node-context-fade-audio");
+    await click(view.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(view.queryTestID("node-action-bar-fade-audio")),
+      "audio fade action bar item opened",
+    );
+    const fadeItem = view.byTestID("node-action-bar-fade-audio");
     expect(fadeItem.textContent).toContain("音频淡入淡出");
     expect(fadeItem.hasAttribute("data-disabled")).toBe(false);
     await click(fadeItem);
     expect(faded).toEqual(["aud-1"]);
     await view.unmount();
 
-    const ineligibleRecords: CanvasNode[] = [
-      makeAudioRecord({ id: "aud-empty", media: false }),
-      makeAudioRecord({ id: "aud-no-asset", currentAssetID: "" }),
-      makeAudioRecord({ id: "aud-no-url", mediaURL: "" }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "img-1",
-          type: "image",
-          name: "静帧",
-          current_asset_id: "asset-img-1",
-          media: makeMediaPreview({ name: "still.png", media_url: "/media/still.png" }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "vid-1",
-          type: "video",
-          name: "镜头视频",
-          current_asset_id: "asset-vid-1",
-          media: makeMediaPreview({
-            name: "clip.mp4",
-            media_url: "/media/clip.mp4",
-            mime_type: "video/mp4",
-          }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({ id: "txt-1", type: "text", name: "剧本", text_body: "第一场" }),
-      }),
-    ];
-    for (const record of ineligibleRecords) {
-      const other = await render(
-        <CanvasContextMenu
-          {...menuBaseProps}
-          onFadeAudio={(nodeID) => faded.push(nodeID)}
-          menu={{
-            kind: "node",
-            anchor,
-            returnFocus: null,
-            nodeID: record.node.id,
-            selectedIDs: [record.node.id],
-            taskLocked: false,
-          }}
-          record={record}
-        />,
-      );
-      await flushMicrotasks(2);
-      expect(other.queryTestID("node-context-fade-audio")).toBeNull();
-      await other.unmount();
-    }
-
     const derivedView = await render(
       <CanvasContextMenu
         {...menuBaseProps}
-        onFadeAudio={(nodeID) => faded.push(nodeID)}
         menu={{
           kind: "node",
           anchor,
@@ -235,6 +197,7 @@ describe("audio fade dual entry points", () => {
       />,
     );
     await flushMicrotasks(2);
+    expect(derivedView.queryTestID("node-context-fade-audio")).toBeNull();
     expect(derivedView.byTestID("node-context-metadata").textContent).toContain("来源信息");
     expect(derivedView.queryTestID("node-context-save-prompt")).toBeNull();
     await derivedView.unmount();
@@ -265,23 +228,30 @@ describe("audio fade dual entry points", () => {
     );
     await flushMicrotasks(2);
 
-    const orb = view.byTestID<HTMLButtonElement>("viewer-audio-fade-button");
-    expect(orb.disabled).toBe(false);
-    await click(orb);
-    expect(requested).toEqual([
-      {
-        sourceNodeID: "aud-1",
-        sourceAssetID: "asset-v1",
-        media: audioMediaFor(1),
-      },
-    ]);
+    const editBtn = view.byTestID<HTMLButtonElement>("viewer-edit-button");
+    expect(editBtn.disabled).toBe(false);
+    await click(editBtn);
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-fade-audio")), "edit menu open");
+    await click(view.byTestID("viewer-edit-fade-audio"));
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toMatchObject({
+      sourceNodeID: "aud-1",
+      sourceAssetID: "asset-v1",
+      media: audioMediaFor(1),
+    });
 
     const stage = view.byTestID("media-viewer-stage");
     await act(async () => {
       stage.focus();
     });
     await pressKey(stage, "F10", { shiftKey: true });
-    await waitFor(() => Boolean(view.queryTestID("viewer-stage-menu")), "stage menu opened");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-edit")), "stage menu opened");
+    const editSubTrigger = view.byTestID("viewer-stage-edit");
+    await act(async () => {
+      editSubTrigger.focus();
+    });
+    await pressKey(editSubTrigger, "ArrowRight");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-fade-audio")), "edit submenu open");
     const stageFade = view.byTestID("viewer-stage-fade-audio");
     expect(stageFade.textContent).toContain("音频淡入淡出");
     await click(stageFade);
@@ -290,7 +260,7 @@ describe("audio fade dual entry points", () => {
 
     await click(view.byTestID("viewer-grid-toggle"));
     await waitFor(() => Boolean(view.queryTestID("media-viewer-grid")), "grid view entered");
-    expect(view.queryTestID("viewer-audio-fade-button")).toBeNull();
+    expect(view.queryTestID("viewer-edit-button")).toBeNull();
     await view.unmount();
 
     await cleanupDom();
@@ -304,7 +274,7 @@ describe("audio fade dual entry points", () => {
       />,
     );
     await flushMicrotasks(2);
-    expect(standalone.queryTestID("viewer-audio-fade-button")).toBeNull();
+    expect(standalone.queryTestID("viewer-edit-button")).toBeNull();
     await standalone.unmount();
 
     await cleanupDom();
@@ -328,7 +298,7 @@ describe("audio fade dual entry points", () => {
       />,
     );
     await flushMicrotasks(2);
-    expect(videoView.queryTestID("viewer-audio-fade-button")).toBeNull();
+    expect(videoView.queryTestID("viewer-edit-button")).toBeNull();
     await videoView.unmount();
   });
 });
@@ -372,21 +342,19 @@ describe("audio fade source-node deletion cleanup", () => {
       view: Awaited<ReturnType<typeof mountWorkspace>>,
       nodeID: string,
     ) => {
-      const card = document.querySelector<HTMLElement>(`[data-id="${nodeID}"] .node-main-card`);
-      if (!card) throw new Error(`node card not rendered: ${nodeID}`);
       await act(async () => {
-        card.dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            button: 2,
-            clientX: 200,
-            clientY: 160,
-          }),
-        );
+        canvasStore.getState().selectOnlyNode(nodeID);
       });
-      await waitFor(() => Boolean(view.queryTestID("node-context-fade-audio")), "fade menu item");
-      await click(view.byTestID("node-context-fade-audio"));
+      await waitFor(
+        () => view.queryTestID("node-action-bar")?.dataset.nodeId === nodeID,
+        "audio action bar visible",
+      );
+      await click(view.byTestID("node-action-bar-edit"));
+      await waitFor(
+        () => Boolean(view.queryTestID("node-action-bar-fade-audio")),
+        "fade menu item",
+      );
+      await click(view.byTestID("node-action-bar-fade-audio"));
       await waitFor(() => Boolean(view.queryTestID("audio-fade-modal")), "audio fade modal open");
     };
 

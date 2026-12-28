@@ -1,20 +1,20 @@
-export interface ImageEditorSize {
+export interface ImageSize {
   readonly width: number;
   readonly height: number;
 }
 
-export interface ImageEditorPoint {
+export interface ImagePoint {
   readonly x: number;
   readonly y: number;
 }
 
-export interface ImageEditorViewportState {
+export interface ImageViewportState {
   readonly zoom: number;
   readonly panX: number;
   readonly panY: number;
 }
 
-export interface ImageEditorViewportGeometry {
+export interface ImageViewportGeometry {
   readonly stageWidth: number;
   readonly stageHeight: number;
   readonly imageWidth: number;
@@ -31,7 +31,18 @@ export interface ImageEditorViewportGeometry {
   readonly renderedHeight: number;
 }
 
-export const IMAGE_EDITOR_STAGE_PADDING = 32;
+export interface ImageZoomControlsState {
+  readonly ready: boolean;
+  readonly zoom: number;
+  readonly canZoomIn: boolean;
+  readonly canZoomOut: boolean;
+  readonly zoomIn: () => void;
+  readonly zoomOut: () => void;
+  readonly fitToView: () => void;
+  readonly setActualSize: () => void;
+}
+
+export const IMAGE_VIEWPORT_STAGE_PADDING = 32;
 const MIN_RELATIVE_ZOOM = 0.5;
 const MAX_RELATIVE_ZOOM = 8;
 const ZOOM_STEP_FACTOR = 1.25;
@@ -47,9 +58,9 @@ function positiveFinite(value: number, fallback = 1): number {
 }
 
 export function computeFitScale(
-  stage: ImageEditorSize,
-  image: ImageEditorSize,
-  padding = IMAGE_EDITOR_STAGE_PADDING,
+  stage: ImageSize,
+  image: ImageSize,
+  padding = IMAGE_VIEWPORT_STAGE_PADDING,
 ): number {
   const imageWidth = positiveFinite(image.width, 0);
   const imageHeight = positiveFinite(image.height, 0);
@@ -80,10 +91,10 @@ function clampZoom(zoom: number, fitScale: number): number {
 }
 
 export function createFitViewportState(
-  stage: ImageEditorSize,
-  image: ImageEditorSize,
-  padding = IMAGE_EDITOR_STAGE_PADDING,
-): ImageEditorViewportState {
+  stage: ImageSize,
+  image: ImageSize,
+  padding = IMAGE_VIEWPORT_STAGE_PADDING,
+): ImageViewportState {
   return {
     zoom: computeFitScale(stage, image, padding),
     panX: 0,
@@ -91,7 +102,7 @@ export function createFitViewportState(
   };
 }
 
-export function createActualSizeViewportState(): ImageEditorViewportState {
+export function createActualSizeViewportState(): ImageViewportState {
   return {
     zoom: 1,
     panX: 0,
@@ -100,11 +111,11 @@ export function createActualSizeViewportState(): ImageEditorViewportState {
 }
 
 export function computeViewportGeometry(
-  stage: ImageEditorSize,
-  image: ImageEditorSize,
-  state: ImageEditorViewportState,
-  padding = IMAGE_EDITOR_STAGE_PADDING,
-): ImageEditorViewportGeometry {
+  stage: ImageSize,
+  image: ImageSize,
+  state: ImageViewportState,
+  padding = IMAGE_VIEWPORT_STAGE_PADDING,
+): ImageViewportGeometry {
   const stageWidth = positiveFinite(stage.width, 0);
   const stageHeight = positiveFinite(stage.height, 0);
   const imageWidth = positiveFinite(image.width, 0);
@@ -137,20 +148,14 @@ export function computeViewportGeometry(
   };
 }
 
-export function imageToStage(
-  geometry: ImageEditorViewportGeometry,
-  point: ImageEditorPoint,
-): ImageEditorPoint {
+export function imageToStage(geometry: ImageViewportGeometry, point: ImagePoint): ImagePoint {
   return {
     x: geometry.offsetX + point.x * geometry.scale,
     y: geometry.offsetY + point.y * geometry.scale,
   };
 }
 
-export function stageToImage(
-  geometry: ImageEditorViewportGeometry,
-  point: ImageEditorPoint,
-): ImageEditorPoint {
+export function stageToImage(geometry: ImageViewportGeometry, point: ImagePoint): ImagePoint {
   const scale = positiveFinite(geometry.scale, 1);
   return {
     x: (point.x - geometry.offsetX) / scale,
@@ -159,11 +164,11 @@ export function stageToImage(
 }
 
 export interface ZoomViewportAtPointInput {
-  readonly stage: ImageEditorSize;
-  readonly image: ImageEditorSize;
-  readonly state: ImageEditorViewportState;
+  readonly stage: ImageSize;
+  readonly image: ImageSize;
+  readonly state: ImageViewportState;
   readonly nextZoom: number;
-  readonly anchor: ImageEditorPoint;
+  readonly anchor: ImagePoint;
   readonly padding?: number;
 }
 
@@ -173,8 +178,8 @@ export function zoomViewportAtPoint({
   state,
   nextZoom,
   anchor,
-  padding = IMAGE_EDITOR_STAGE_PADDING,
-}: ZoomViewportAtPointInput): ImageEditorViewportState {
+  padding = IMAGE_VIEWPORT_STAGE_PADDING,
+}: ZoomViewportAtPointInput): ImageViewportState {
   const before = computeViewportGeometry(stage, image, state, padding);
   const imagePoint = stageToImage(before, anchor);
   const scale = clamp(positiveFinite(nextZoom, before.scale), before.minZoom, before.maxZoom);
@@ -188,10 +193,10 @@ export function zoomViewportAtPoint({
 }
 
 export function panViewportBy(
-  state: ImageEditorViewportState,
+  state: ImageViewportState,
   deltaX: number,
   deltaY: number,
-): ImageEditorViewportState {
+): ImageViewportState {
   return {
     zoom: state.zoom,
     panX: state.panX + (Number.isFinite(deltaX) ? deltaX : 0),

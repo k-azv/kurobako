@@ -362,38 +362,34 @@ def _run_video_mux_viewer_entry_flow(
     dom.context_menu(automation, v1_thumb)
     dom.wait_selector(automation, "[data-testid=version-context-preview]", "version context preview for mux", visible=True)
     dom.click(automation, "[data-testid=version-context-preview]")
-    dom.wait_selector(automation, "[data-testid=viewer-mux-audio-button]", "viewer mux orb", visible=True)
-    orb_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-tools] button[data-testid]')]"
+    dom.open_viewer_edit_menu(automation, rd=rd)
+    edit_ids = automation.eval(
+        "return [...document.querySelectorAll('[data-testid=viewer-edit-menu] [role=menuitem]')]"
         ".map(el=>el.dataset.testid);"
     )
-    trim_idx = orb_ids.index("viewer-trim-video-button")
-    speed_idx = orb_ids.index("viewer-speed-video-button")
-    assert speed_idx == trim_idx + 1 and orb_ids[speed_idx + 1] == "viewer-mux-audio-button", orb_ids
+    trim_idx = edit_ids.index("viewer-edit-trim-video")
+    speed_idx = edit_ids.index("viewer-edit-speed-video")
+    assert speed_idx == trim_idx + 1 and edit_ids[speed_idx + 1] == "viewer-edit-mux-audio", edit_ids
 
-    rd.click_selector(automation, "[data-testid=viewer-mux-audio-button]")
-    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before mux modal (orb)", absent=True)
-    _wait_mux_modal_ready(automation, "viewer orb mux modal")
+    rd.click_selector(automation, "[data-testid=viewer-edit-mux-audio]")
+    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before mux modal (edit menu)", absent=True)
+    _wait_mux_modal_ready(automation, "viewer edit mux modal")
     dom.wait_selector(automation, "[data-testid=video-mux-source-no-audio]", "silent historical V1 hint", visible=True)
     assert automation.eval("return document.querySelector('[data-testid=video-mux-mode-mix]').disabled;") is True
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-mux-modal]", "mux modal closed from orb", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-mux-modal]", "mux modal closed from edit menu", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage restored for mux", visible=True)
 
-    if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
-        dom.click(automation, f"[data-testid=version-trigger-{mv_video_id}]")
-        dom.wait_selector(automation, f"[data-testid=version-strip-{mv_video_id}]", "mv version strip reopened for mux", visible=True)
-    dom.context_menu(automation, v1_thumb)
-    dom.click(automation, "[data-testid=version-context-preview]")
-    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage reopened for mux", visible=True)
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
         "[data-testid=media-viewer-stage]",
         client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.45),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-mux-audio]", "viewer stage mux item", visible=True)
     stage_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-menu] [role=menuitem]')]"
+        "return [...document.querySelectorAll('[data-testid=viewer-stage-edit-menu] [role=menuitem]')]"
         ".map(el=>el.dataset.testid);"
     )
     stage_trim_idx = stage_ids.index("viewer-stage-trim-video")
@@ -405,6 +401,8 @@ def _run_video_mux_viewer_entry_flow(
     _wait_mux_modal_ready(automation, "viewer stage mux modal")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-mux-modal]", "mux modal closed from stage", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer restored after stage mux cancel", visible=True)
+    dom.close_viewer(automation)
     assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
 
@@ -441,9 +439,7 @@ def _run_video_mux_short_e2e_flow(
     source_video_sha = sha256_hex(_lookup_asset_disk_path(db_path, media_root, source_video_asset_id))
     source_audio_sha = sha256_hex(_lookup_asset_disk_path(db_path, media_root, source_audio_asset_id))
 
-    dom.context_menu(automation, f'[data-id="{source_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-mux-audio]", "canvas mux menu item", visible=True)
-    rd.click_selector(automation, "[data-testid=node-context-mux-audio]")
+    dom.click_node_action_edit(automation, source_video_id, "mux-audio", rd=rd)
     _wait_mux_modal_ready(automation, "short mux modal")
     wait_for(
         automation,
@@ -595,9 +591,7 @@ def _run_video_mux_stress_progress_and_cancel_flow(
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
-    dom.context_menu(automation, f'[data-id="{stress_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-mux-audio]", "canvas mux item for stress video", visible=True)
-    rd.click_selector(automation, "[data-testid=node-context-mux-audio]")
+    dom.click_node_action_edit(automation, stress_video_id, "mux-audio", rd=rd)
     _wait_mux_modal_ready(automation, "stress mux modal")
     _pick_canvas_audio_in_mux_modal(automation, rd, long_audio_id, "stress mux")
     rd.click_selector(automation, "[data-testid=video-mux-policy-shortest]")
@@ -697,9 +691,7 @@ def _run_narrow_locale_mux_flow(
 
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
-        dom.context_menu(automation, f'[data-id="{video_id}"] .node-main-card')
-        dom.wait_selector(automation, "[data-testid=node-context-mux-audio]", f"{locale_tag} narrow mux menu", visible=True)
-        rd.click_selector(automation, "[data-testid=node-context-mux-audio]")
+        dom.click_node_action_edit(automation, video_id, "mux-audio", rd=rd)
         _wait_mux_modal_ready(automation, f"{locale_tag} narrow mux modal")
         wait_for(
             automation,

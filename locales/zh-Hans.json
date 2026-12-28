@@ -2060,5 +2060,8 @@
   "viewerDerivationWatermarkFallback": "水印图片素材",
   "viewerDerivationParamWatermarkPosition": "水印位置",
   "viewerDerivationParamWatermarkScale": "水印大小",
-  "viewerDerivationParamWatermarkOpacity": "不透明度"
+  "viewerDerivationParamWatermarkOpacity": "不透明度",
+  "canvasActionBarAriaLabel": "节点内容操作条",
+  "mediaActionEdit": "编辑",
+  "viewerFilmstripAriaLabel": "版本胶片缩略条"
 }

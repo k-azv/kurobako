@@ -20,12 +20,12 @@ import {
   type TextWidthMeasurer,
 } from "./imageAnnotateEngine";
 import type { ImageEditorStageContext } from "./ImageEditorShell";
-import type { ImageEditorPoint } from "./imageEditorViewport";
+import type { ImagePoint } from "@/components/shared/imageViewport";
 
 export interface AnnotateEditingText {
   readonly mode: "create" | "edit";
   readonly targetId: string | null;
-  readonly anchor: ImageEditorPoint;
+  readonly anchor: ImagePoint;
   readonly text: string;
   readonly color: ImageAnnotateColor;
   readonly size: ImageAnnotateSize;

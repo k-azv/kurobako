@@ -24,7 +24,7 @@ import type { ImageAnnotateCommitPayload } from "@/lib/imageAnnotate";
 import { deriveProjectTaskView } from "@/lib/taskState";
 import { Assets, type AssetDerivation, type CanvasNode, type NodeVersion } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
-import { cleanupDom, click, flushMicrotasks, render, waitFor } from "./helpers/dom";
+import { cleanupDom, click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import { installFakeClock } from "./helpers/fakeTimers";
 import {
   makeCanvasNode,
@@ -128,45 +128,49 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       const toolIDs = Array.from(stageTools.querySelectorAll("button")).map(
         (button) => button.getAttribute("data-testid") ?? button.getAttribute("aria-label"),
       );
-      expect(toolIDs).toEqual([
-        "viewer-grid-toggle",
-        "viewer-crop-button",
-        "viewer-annotate-button",
-        "viewer-inpaint-button",
-        "viewer-angle-button",
-        "另存为",
-      ]);
+      expect(toolIDs).toEqual(["viewer-grid-toggle", "viewer-edit-button", "另存为"]);
 
-      const annotateOrb = view.byTestID<HTMLButtonElement>("viewer-annotate-button");
-      expect(annotateOrb.disabled).toBe(false);
-      expect(annotateOrb.className).toContain("viewer-stage-orb");
-      expect(annotateOrb.getAttribute("aria-label")).toBe("批注");
-      await click(annotateOrb);
-      expect(targets).toEqual([
-        {
-          mode: "annotate",
-          sourceNodeID: "node-src",
-          sourceAssetID: "asset-v1",
-          media: v1.media!,
-        },
-      ]);
-
-      await act(async () => {
-        view.byTestID("media-viewer-stage").dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            clientX: 40,
-            clientY: 40,
-          }),
-        );
+      const editBtn = view.byTestID<HTMLButtonElement>("viewer-edit-button");
+      expect(editBtn.disabled).toBe(false);
+      await click(editBtn);
+      await waitFor(() => Boolean(view.queryTestID("viewer-edit-annotate")), "edit menu opened");
+      await click(view.byTestID("viewer-edit-annotate"));
+      expect(targets).toHaveLength(1);
+      expect(targets[0]).toMatchObject({
+        mode: "annotate",
+        sourceNodeID: "node-src",
+        sourceAssetID: "asset-v1",
+        media: v1.media!,
       });
-      await flushMicrotasks(2);
-      const menuIDs = Array.from(
-        view.byTestID("viewer-stage-menu").querySelectorAll('[role="menuitem"]'),
+
+      const openStageEditSubmenu = async () => {
+        await act(async () => {
+          view.byTestID("media-viewer-stage").dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 40,
+              clientY: 40,
+            }),
+          );
+        });
+        await waitFor(() => Boolean(view.queryTestID("viewer-stage-edit")), "stage menu open");
+        const trigger = view.byTestID("viewer-stage-edit");
+        await act(async () => {
+          trigger.focus();
+        });
+        await pressKey(trigger, "ArrowRight");
+        await waitFor(
+          () => Boolean(view.queryTestID("viewer-stage-edit-menu")),
+          "stage edit submenu open",
+        );
+      };
+
+      await openStageEditSubmenu();
+      const submenuIDs = Array.from(
+        view.byTestID("viewer-stage-edit-menu").querySelectorAll('[role="menuitem"]'),
       ).map((item) => item.getAttribute("data-testid"));
-      expect(menuIDs).toEqual([
-        "viewer-stage-export",
+      expect(submenuIDs).toEqual([
         "viewer-stage-crop",
         "viewer-stage-annotate",
         "viewer-stage-inpaint",
@@ -175,17 +179,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       await click(view.byTestID("viewer-stage-annotate"));
       expect(targets).toHaveLength(2);
       expect(targets[1]?.mode).toBe("annotate");
-      await act(async () => {
-        view.byTestID("media-viewer-stage").dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            clientX: 40,
-            clientY: 40,
-          }),
-        );
-      });
-      await flushMicrotasks(2);
+      await openStageEditSubmenu();
       await click(view.byTestID("viewer-stage-inpaint"));
       expect(targets).toHaveLength(3);
       expect(targets[2]?.mode).toBe("inpaint");
@@ -203,10 +197,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         { kind: "audio" as const, media: imagePreview("aud", { mime_type: "audio/mpeg" }) },
       ]) {
         const otherView = await openViewer(ineligible, { onEditImage });
-        expect(otherView.queryTestID("viewer-annotate-button")).toBeNull();
-        expect(otherView.queryTestID("viewer-inpaint-button")).toBeNull();
-        expect(otherView.queryTestID("viewer-crop-button")).toBeNull();
-        expect(otherView.queryTestID("viewer-angle-button")).toBeNull();
+        expect(otherView.queryTestID("viewer-edit-button")).toBeNull();
         await act(async () => {
           otherView.byTestID("media-viewer-stage").dispatchEvent(
             new MouseEvent("contextmenu", {
@@ -218,9 +209,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
           );
         });
         await flushMicrotasks(2);
-        expect(otherView.queryTestID("viewer-stage-annotate")).toBeNull();
-        expect(otherView.queryTestID("viewer-stage-inpaint")).toBeNull();
-        expect(otherView.queryTestID("viewer-stage-angle")).toBeNull();
+        expect(otherView.queryTestID("viewer-stage-edit")).toBeNull();
         await otherView.unmount();
       }
     } finally {
@@ -285,10 +274,7 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       const grid = view.byTestID("media-viewer-grid");
       expect(stageTools.parentElement?.contains(grid)).toBe(true);
       expect(view.queryTestID("viewer-grid-toggle")?.getAttribute("aria-pressed")).toBe("true");
-      expect(view.queryTestID("viewer-crop-button")).toBeNull();
-      expect(view.queryTestID("viewer-annotate-button")).toBeNull();
-      expect(view.queryTestID("viewer-inpaint-button")).toBeNull();
-      expect(view.queryTestID("viewer-angle-button")).toBeNull();
+      expect(view.queryTestID("viewer-edit-button")).toBeNull();
 
       // 展开抽屉同步 data-metadata-open，且标题与 760px 布局统一由 CSS 语义类驱动而非 max-[760px] 错位工具类
       await click(view.byTestID("viewer-metadata-toggle"));
@@ -735,8 +721,10 @@ describe("Shared derived image coordinator for annotate mode and stale session g
         media: harness.sourceMedia,
       });
     });
-    await waitFor(() => Boolean(view.queryTestID("viewer-annotate-button")), "viewer opened");
-    await click(view.byTestID("viewer-annotate-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-button")), "viewer opened");
+    await click(view.byTestID("viewer-edit-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-annotate")), "edit menu open");
+    await click(view.byTestID("viewer-edit-annotate"));
     await waitFor(
       () =>
         view.queryTestID("media-viewer") === null &&

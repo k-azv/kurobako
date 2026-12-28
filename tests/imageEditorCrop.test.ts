@@ -10,7 +10,7 @@ import {
   type CropHandle,
 } from "@/features/image-editor/imageCropEngine";
 import {
-  IMAGE_EDITOR_STAGE_PADDING,
+  IMAGE_VIEWPORT_STAGE_PADDING,
   computeFitScale,
   computeViewportGeometry,
   createActualSizeViewportState,
@@ -20,7 +20,7 @@ import {
   stageToImage,
   stepZoom,
   zoomViewportAtPoint,
-} from "@/features/image-editor/imageEditorViewport";
+} from "@/components/shared/imageViewport";
 
 describe("imageEditorViewport", () => {
   test("computes fit scale with stage padding and maps image/stage coordinates reversibly", () => {
@@ -34,7 +34,7 @@ describe("imageEditorViewport", () => {
       37.5,
       -22,
     );
-    const geometry = computeViewportGeometry(stage, image, state, IMAGE_EDITOR_STAGE_PADDING);
+    const geometry = computeViewportGeometry(stage, image, state, IMAGE_VIEWPORT_STAGE_PADDING);
 
     const samplePoints = [
       { x: 0, y: 0 },

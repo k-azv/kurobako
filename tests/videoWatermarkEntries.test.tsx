@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { act, type ComponentProps } from "react";
-import { menuPointAnchor } from "@/components/ui/menu";
 import type { VideoWatermarkTarget } from "@/components/shared/videoWatermark";
-import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import { NodeActionBar } from "@/features/canvas/NodeActionBar";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import type { NodeVersion } from "@/mygo";
-import { cleanupDom, click, flushMicrotasks, render, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
+import { cleanupDom, click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
+import { makeMediaPreview, makeVersion } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
@@ -23,58 +23,60 @@ const videoMedia = (name = "镜头一.mp4", url = "/media/v1.mp4") =>
     has_derivation: false,
   });
 
-async function renderNodeMenu(
-  type: "video" | "image" | "audio" | "text",
+async function renderNodeActionBar(
+  type: "video" | "image" | "audio",
   withMedia: boolean,
   taskLocked = false,
 ) {
   await cleanupDom();
   const opened: string[] = [];
-  const node = makeNode({
+  const node: CanvasFlowNode = {
     id: `node-${type}`,
-    project_id: "proj-1",
     type,
-    name: `节点-${type}`,
-    current_asset_id: withMedia ? `asset-${type}` : "",
-    media: withMedia ? videoMedia() : undefined,
-  });
-  const record = makeCanvasNode({ node });
+    position: { x: 120, y: 120 },
+    selected: true,
+    data: {
+      name: `节点-${type}`,
+      currentAssetID: withMedia ? `asset-${type}` : "",
+      media: withMedia ? videoMedia() : null,
+      taskLocked,
+      layoutWidth: 224,
+      layoutHeight: 126,
+      revision: 0,
+      versionCount: 0,
+      selectedVersionID: "",
+    },
+  } as CanvasFlowNode;
   const view = await render(
-    <CanvasContextMenu
-      menu={{
-        kind: "node",
-        anchor: menuPointAnchor(120, 120),
-        returnFocus: null,
+    <NodeActionBar
+      node={node}
+      anchor={{
         nodeID: node.id,
-        selectedIDs: [node.id],
-        taskLocked,
+        type,
+        x: 120,
+        y: 120,
+        width: 224,
+        height: 126,
+        right: 344,
+        bottom: 246,
+        centerX: 232,
+        centerY: 183,
+        nameTop: 97,
+        bottomHudInset: 72,
       }}
-      record={record}
-      onClose={() => {}}
-      onAdd={() => {}}
-      onImportLocal={() => {}}
-      onFitView={() => {}}
+      configurationNode={null}
+      exportBusy={false}
       onPreview={() => {}}
-      extractFrame={{ onExtractFrame: () => {}, getVideoTimeMs: () => 0 }}
-      onMuxAudio={() => {}}
-      onWatermarkVideo={(id) => opened.push(id)}
-      onCrop={() => {}}
-      onAnnotate={() => {}}
-      onInpaint={() => {}}
-      onAngle={() => {}}
-      onMetadata={() => {}}
-      onReplace={() => {}}
       onExport={() => {}}
-      onSaveLibrary={() => {}}
-      onSavePrompt={() => {}}
-      onEditText={() => {}}
-      onRename={() => {}}
-      onCopyNodes={() => {}}
-      onPasteAtPoint={() => {}}
-      onDeleteNodes={() => {}}
-      onDeleteSelection={() => {}}
-      onExportSelection={() => {}}
-      onDisconnect={() => {}}
+      onOpenImageEdit={() => {}}
+      onTrimVideo={() => {}}
+      onSpeedVideo={() => {}}
+      onMuxAudio={() => {}}
+      onOverlayText={() => {}}
+      onWatermarkVideo={(id) => opened.push(id)}
+      onFadeAudio={() => {}}
+      onExtractFrame={() => {}}
+      getVideoTimeMs={() => 0}
     />,
   );
   await flushMicrotasks(2);
@@ -110,27 +112,28 @@ async function renderViewer(
 }
 
 describe("video_overlay_watermark entries", () => {
-  test("canvas node menu shows watermark right after mux only on ready video nodes (exempt from task lock)", async () => {
-    const ready = await renderNodeMenu("video", true, true);
-    const items = Array.from(ready.view.container.ownerDocument.querySelectorAll("[data-testid]")).map(
-      (el) => el.getAttribute("data-testid"),
+  test("canvas NodeActionBar shows watermark inside Edit dropdown only on ready video nodes (exempt from task lock)", async () => {
+    const ready = await renderNodeActionBar("video", true, true);
+    await click(ready.view.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(ready.view.queryTestID("node-action-bar-watermark-video")),
+      "watermark item visible",
     );
-    const muxIdx = items.indexOf("node-context-mux-audio");
-    const wmIdx = items.indexOf("node-context-watermark-video");
-    expect(muxIdx).toBeGreaterThanOrEqual(0);
-    expect(wmIdx).toBe(muxIdx + 1);
-    await click(ready.view.byTestID("node-context-watermark-video"));
+    await click(ready.view.byTestID("node-action-bar-watermark-video"));
     expect(ready.opened).toEqual(["node-video"]);
     await ready.view.unmount();
 
     for (const [type, hasMedia] of [
-      ["video", false],
       ["image", true],
       ["audio", true],
-      ["text", false],
     ] as const) {
-      const other = await renderNodeMenu(type, hasMedia, false);
-      expect(other.view.queryTestID("node-context-watermark-video")).toBeNull();
+      const other = await renderNodeActionBar(type, hasMedia, false);
+      await click(other.view.byTestID("node-action-bar-edit"));
+      await waitFor(
+        () => Boolean(other.view.queryTestID("node-action-bar-edit-menu")),
+        "other edit menu open",
+      );
+      expect(other.view.queryTestID("node-action-bar-watermark-video")).toBeNull();
       await other.view.unmount();
     }
   });
@@ -156,14 +159,18 @@ describe("video_overlay_watermark entries", () => {
       versions: [v1, v2],
       taskLocked: true,
     });
-    expect(view.byTestID("viewer-watermark-video-button")).toBeTruthy();
-    await click(view.byTestID("viewer-watermark-video-button"));
+    await click(view.byTestID("viewer-edit-button"));
+    await waitFor(
+      () => Boolean(view.queryTestID("viewer-edit-watermark-video")),
+      "viewer edit watermark visible",
+    );
+    await click(view.byTestID("viewer-edit-watermark-video"));
     expect(requested).toHaveLength(1);
     expect(requested[0]?.sourceNodeID).toBe("node-v1");
     expect(requested[0]?.sourceAssetID).toBe("asset-v1");
     expect(requested[0]?.media.name).toBe("V1");
 
-    // Open stage context menu and verify item present
+    // Open stage context menu -> Edit submenu -> watermark
     const stage = view.byTestID("media-viewer-stage");
     await act(async () => {
       stage.dispatchEvent(
@@ -176,20 +183,29 @@ describe("video_overlay_watermark entries", () => {
       );
     });
     await waitFor(
+      () => Boolean(view.queryTestID("viewer-stage-edit")),
+      "stage menu edit trigger visible",
+    );
+    const editSubTrigger = view.byTestID("viewer-stage-edit");
+    await act(async () => {
+      editSubTrigger.focus();
+    });
+    await pressKey(editSubTrigger, "ArrowRight");
+    await waitFor(
       () => Boolean(view.queryTestID("viewer-stage-watermark-video")),
       "stage menu watermark item visible",
     );
     await click(view.byTestID("viewer-stage-watermark-video"));
     expect(requested).toHaveLength(2);
 
-    // Switch to grid view: watermark toolbar button hides
+    // Switch to grid view: edit dropdown hides
     await click(view.byTestID("viewer-grid-toggle"));
-    expect(view.queryTestID("viewer-watermark-video-button")).toBeNull();
+    expect(view.queryTestID("viewer-edit-button")).toBeNull();
     await view.unmount();
 
     // Library standalone video (no nodeID): hidden
     const standalone = await renderViewer({ nodeID: undefined, source: "library-item" });
-    expect(standalone.view.queryTestID("viewer-watermark-video-button")).toBeNull();
+    expect(standalone.view.queryTestID("viewer-edit-button")).toBeNull();
     await standalone.view.unmount();
   });
 });

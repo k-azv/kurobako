@@ -192,7 +192,7 @@ def assert_viewer_orbs_and_drawer(
               const cs = getComputedStyle(btn);
               return {
                 testid: btn.getAttribute("data-testid") || "",
-                label: btn.getAttribute("aria-label") || "",
+                label: (btn.getAttribute("aria-label") || btn.textContent || "").trim(),
                 left: r.left, right: r.right, top: r.top, bottom: r.bottom,
                 width: r.width, height: r.height,
                 opacity: Number(cs.opacity),
@@ -229,16 +229,13 @@ def assert_viewer_orbs_and_drawer(
         f"{label} viewer orbs visible",
     )
     before = _measure_orbs()
-    assert len(before["toolButtons"]) == 6, (label, before["toolButtons"])
+    assert len(before["toolButtons"]) == 3, (label, before["toolButtons"])
     assert len(before["chromeButtons"]) == 2, (label, before["chromeButtons"])
     all_orbs = before["toolButtons"] + before["chromeButtons"]
     assert all(b["visible"] for b in all_orbs), (label, all_orbs)
-    assert [b["testid"] for b in before["toolButtons"][:5]] == [
+    assert [b["testid"] for b in before["toolButtons"][:2]] == [
         "viewer-grid-toggle",
-        "viewer-crop-button",
-        "viewer-annotate-button",
-        "viewer-inpaint-button",
-        "viewer-angle-button",
+        "viewer-edit-button",
     ], (label, before["toolButtons"])
     assert before["chromeButtons"][0]["testid"] == "viewer-metadata-toggle", (label, before["chromeButtons"])
     if expected_orb_labels is not None:
@@ -577,21 +574,21 @@ def run_image_annotate_flow(
         open_drawer=True,
         expected_orb_labels=[
             "网格视图",
-            "裁剪",
-            "批注",
-            "局部重绘",
-            "改变视角",
+            "编辑",
             "另存为",
             "生成信息",
             "关闭",
         ],
     )
-    # 验证在展开抽屉态点击批注圆钮先关闭查看器再挂载批注编辑器（无弹窗套弹窗），空画布 Escape 静默退出
-    rd.click_selector(automation, "[data-testid=viewer-annotate-button]")
+    # 验证在展开抽屉态点击「编辑 -> 批注」先关闭查看器再挂载批注编辑器（无弹窗套弹窗），空画布 Escape 取消自动还原原大查看器与生成信息抽屉
+    dom.click_viewer_edit(automation, "annotate", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before annotate", absent=True)
     _wait_annotate_editor_ready(automation, 320, 240)
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=image-editor-stage]", "versioned annotate closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer restored after annotate cancel", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "metadata drawer restored after annotate cancel", visible=True)
+    dom.close_viewer(automation)
 
     # 切回「全部显示」确认常规图片节点在双入口上的行为，随后验证「全部隐藏」成线回显
     source_before = dom.get_node(automation, source_id)
@@ -599,8 +596,8 @@ def run_image_annotate_flow(
     before_node_count = len(before_nodes)
     source_entry = next(entry for entry in before_nodes if entry["node"]["id"] == source_id)
 
-    # 入口 1：画布图片节点右键菜单 -> 批注（验证 CORS 解码、透明棋盘底、零批注禁用提交与空画布静默 Escape）
-    dom.node_context(automation, source_id, "node-context-annotate")
+    # 入口 1：画布图片节点 Node Action Bar「编辑 -> 批注」（验证 CORS 解码、透明棋盘底、零批注禁用提交与空画布静默 Escape）
+    dom.click_node_action_edit(automation, source_id, "annotate")
     _wait_annotate_editor_ready(automation, 400, 300)
     assert "批注图片" in dom.text_of(automation, ".image-editor-header")
     assert _read_annotation_count(automation) == 0
@@ -616,27 +613,30 @@ def run_image_annotate_flow(
     # 切至「全部隐藏」准备验收批注自动建连触发 1200ms + 150ms 只读成线回显
     select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
-    # 入口 2：共用大查看器（舞台右键菜单有「批注」位于「裁剪」下方，点击右上圆钮关闭查看器再开批注）
+    # 入口 2：共用大查看器（舞台右键菜单「编辑」子菜单有「批注」位于「裁剪」下方，点击右上「编辑 -> 批注」关闭查看器再开批注）
     _open_node_viewer(automation, source_id)
-    dom.wait_selector(automation, "[data-testid=viewer-annotate-button]", "viewer annotate orb", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-edit-button]", "viewer edit button", visible=True)
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
         "[data-testid=media-viewer-stage]",
         client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.5),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-annotate]", "viewer stage annotate menu item", visible=True)
     menu_items = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-menu] [role=menuitem]')].map(e=>e.textContent.trim());"
+        "return [...document.querySelectorAll('[data-testid=viewer-stage-edit-menu] [role=menuitem]')].map(e=>e.textContent.trim());"
     )
     assert menu_items.index("批注") == menu_items.index("裁剪") + 1, menu_items
     assert menu_items.index("局部重绘") == menu_items.index("批注") + 1, menu_items
     assert menu_items.index("改变视角") == menu_items.index("局部重绘") + 1, menu_items
     rd.press_keycode(KEY_ESC)
+    if dom.exists(automation, "[data-testid=viewer-stage-menu]"):
+        rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=viewer-stage-menu]", "viewer stage menu closed", absent=True)
     assert dom.exists(automation, "[data-testid=media-viewer]")
 
-    rd.click_selector(automation, "[data-testid=viewer-annotate-button]")
+    dom.click_viewer_edit(automation, "annotate", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before annotate", absent=True)
     _wait_annotate_editor_ready(automation, 400, 300)
 
@@ -977,10 +977,7 @@ def verify_image_annotate_i18n_and_viewer(
             if expected.get("pseudo")
             else [
                 expected["viewer_grid_view"],
-                expected["canvas_menu_crop"],
-                expected["canvas_menu_annotate"],
-                expected["canvas_menu_inpaint"],
-                expected["canvas_menu_angle"],
+                expected["media_action_edit"],
                 expected["viewer_save_as"],
                 expected["viewer_metadata_label"],
                 expected["shared_close"],
@@ -988,7 +985,7 @@ def verify_image_annotate_i18n_and_viewer(
         )
         result = assert_viewer_orbs_and_drawer(
             automation,
-            f"{scope} eight orbs",
+            f"{scope} consolidated orbs",
             open_drawer=True,
             expected_orb_labels=expected_labels,
         )
@@ -997,10 +994,10 @@ def verify_image_annotate_i18n_and_viewer(
                 assert btn["label"].startswith("[") and btn["label"].endswith("]"), (scope, btn)
             assert result["drawer"]["aria"].startswith("[") and result["drawer"]["aria"].endswith("]"), (scope, result["drawer"])
         if tag != "zh-Hans":
-            assert_no_cjk(automation, f"{scope} eight-orb viewer drawer")
+            assert_no_cjk(automation, f"{scope} viewer drawer")
 
-        # 从大查看器点击批注圆钮进入批注编辑器，校验多语言文案与顶/底栏单行布局
-        dom.click(automation, "[data-testid=viewer-annotate-button]")
+        # 从大查看器点击「编辑 -> 批注」进入批注编辑器，校验多语言文案与顶/底栏单行布局
+        dom.click_viewer_edit(automation, "annotate")
         dom.wait_selector(automation, "[data-testid=media-viewer]", f"{scope} viewer closed for annotate", absent=True)
         _wait_annotate_editor_ready(automation, 240, 180)
         _assert_text_matches(
@@ -1020,6 +1017,8 @@ def verify_image_annotate_i18n_and_viewer(
 
         dom.press_escape(automation, "[data-testid=image-editor-stage]")
         dom.wait_selector(automation, "[data-testid=image-editor-stage]", f"{scope} annotate editor closed", absent=True)
+        dom.wait_selector(automation, "[data-testid=media-viewer]", f"{scope} viewer restored after annotate cancel", visible=True)
+        dom.close_viewer(automation)
     finally:
         if dom.exists(automation, "[data-testid=image-editor-stage]"):
             dom.press_escape(automation, "[data-testid=image-editor-stage]")

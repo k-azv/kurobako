@@ -631,32 +631,33 @@ def _run_watermark_viewer_entry_flow(
         dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer opened on historical V1", visible=True)
 
     open_v1_viewer()
-    dom.wait_selector(automation, "[data-testid=viewer-watermark-video-button]", "viewer watermark orb", visible=True)
-    orb_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-tools] button[data-testid]')]"
+    dom.open_viewer_edit_menu(automation, rd=rd)
+    edit_ids = automation.eval(
+        "return [...document.querySelectorAll('[data-testid=viewer-edit-menu] [role=menuitem]')]"
         ".map(el=>el.dataset.testid);"
     )
-    mux_idx = orb_ids.index("viewer-mux-audio-button")
-    assert orb_ids[mux_idx + 1] == "viewer-overlay-text-button", orb_ids
-    assert orb_ids[mux_idx + 2] == "viewer-watermark-video-button", orb_ids
+    mux_idx = edit_ids.index("viewer-edit-mux-audio")
+    assert edit_ids[mux_idx + 1] == "viewer-edit-overlay-text", edit_ids
+    assert edit_ids[mux_idx + 2] == "viewer-edit-watermark-video", edit_ids
 
-    rd.click_selector(automation, "[data-testid=viewer-watermark-video-button]")
-    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before watermark modal (orb)", absent=True)
-    _wait_watermark_modal_ready(automation, "viewer orb watermark modal")
+    rd.click_selector(automation, "[data-testid=viewer-edit-watermark-video]")
+    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before watermark modal (edit menu)", absent=True)
+    _wait_watermark_modal_ready(automation, "viewer edit watermark modal")
     assert automation.eval("return document.querySelector('[data-testid=video-watermark-confirm]')?.disabled;") is True
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "watermark modal closed from orb", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "watermark modal closed from edit menu", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage restored for watermark", visible=True)
 
-    open_v1_viewer()
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
         "[data-testid=media-viewer-stage]",
         client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.45),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-watermark-video]", "viewer stage watermark item", visible=True)
     stage_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-menu] [role=menuitem]')]"
+        "return [...document.querySelectorAll('[data-testid=viewer-stage-edit-menu] [role=menuitem]')]"
         ".map(el=>el.dataset.testid);"
     )
     stage_mux_idx = stage_ids.index("viewer-stage-mux-audio")
@@ -668,6 +669,8 @@ def _run_watermark_viewer_entry_flow(
     _wait_watermark_modal_ready(automation, "viewer stage watermark modal")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "watermark modal closed from stage", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer restored after stage watermark cancel", visible=True)
+    dom.close_viewer(automation)
     assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
 
@@ -725,16 +728,16 @@ def _run_watermark_short_and_library_reuse_flow(
     assert _project_assets_for_blob(db_path, project_id, wm_blob_id) == []
 
     # 1. 全局资源库试选后按 Escape 取消：验证零污染本项目素材
-    dom.context_menu(automation, f'[data-id="{source_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-watermark-video]", "canvas watermark menu item", visible=True)
+    dom.open_node_action_edit_menu(automation, source_video_id, rd=rd)
+    dom.wait_selector(automation, "[data-testid=node-action-bar-watermark-video]", "canvas watermark menu item", visible=True)
     menu_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=node-context-menu] [role=menuitem]')]"
+        "return [...document.querySelectorAll('[data-testid=node-action-bar-edit-menu] [role=menuitem]')]"
         ".map(el=>el.dataset.testid);"
     )
-    menu_mux_idx = menu_ids.index("node-context-mux-audio")
-    assert menu_ids[menu_mux_idx + 1] == "node-context-overlay-text", menu_ids
-    assert menu_ids[menu_mux_idx + 2] == "node-context-watermark-video", menu_ids
-    rd.click_selector(automation, "[data-testid=node-context-watermark-video]")
+    menu_mux_idx = menu_ids.index("node-action-bar-mux-audio")
+    assert menu_ids[menu_mux_idx + 1] == "node-action-bar-overlay-text", menu_ids
+    assert menu_ids[menu_mux_idx + 2] == "node-action-bar-watermark-video", menu_ids
+    rd.click_selector(automation, "[data-testid=node-action-bar-watermark-video]")
     _wait_watermark_modal_ready(automation, "watermark trial-select modal")
     assert automation.eval("return document.querySelector('[data-testid=video-watermark-confirm]')?.disabled;") is True
 
@@ -773,8 +776,7 @@ def _run_watermark_short_and_library_reuse_flow(
     )
 
     # 3. 再次打开并选定全局资源库透明 PNG → 九宫格定位 → 指针拖拽至自定义位置 → 调大小与透明度
-    dom.context_menu(automation, f'[data-id="{source_video_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-watermark-video]")
+    dom.click_node_action_edit(automation, source_video_id, "watermark-video", rd=rd)
     _wait_watermark_modal_ready(automation, "watermark submit modal")
     rd.click_selector(automation, "[data-testid=video-watermark-choose-image]")
     dom.wait_selector(automation, "[data-testid=video-watermark-picker]", "watermark picker reopened", visible=True)
@@ -996,8 +998,7 @@ def _run_watermark_nonsquare_sar_consistency_flow(
         "SAR source video ready",
     )
 
-    dom.context_menu(automation, f'[data-id="{sar_node_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-watermark-video]")
+    dom.click_node_action_edit(automation, sar_node_id, "watermark-video", rd=rd)
     _wait_watermark_modal_ready(automation, "SAR watermark modal")
 
     rd.click_selector(automation, "[data-testid=video-watermark-choose-image]")
@@ -1117,8 +1118,7 @@ def _run_watermark_stress_progress_and_cancel_flow(
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
-    dom.context_menu(automation, f'[data-id="{stress_video_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-watermark-video]")
+    dom.click_node_action_edit(automation, stress_video_id, "watermark-video", rd=rd)
     _wait_watermark_modal_ready(automation, "stress watermark modal")
     rd.click_selector(automation, "[data-testid=video-watermark-choose-image]")
     dom.wait_selector(automation, "[data-testid=video-watermark-picker]", "stress picker open", visible=True)
@@ -1204,11 +1204,9 @@ def _run_watermark_stress_progress_and_cancel_flow(
     _assert_task_list_popover_layout(automation, "zh 1280x860 task list watermark running")
     ctx.capture_scene(automation, "video-editing-watermark-task-running.png")
 
-    # 趁任务仍处于活跃态，验证同源视频右键入口与模态依然可打开（并发本地任务不阻塞）
+    # 趁任务仍处于活跃态，验证同源视频 Node Action Bar 入口与模态依然可打开（并发本地任务不阻塞）
     _close_task_list(automation, rd)
-    dom.context_menu(automation, f'[data-id="{stress_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-watermark-video]", "watermark entry accessible while running", visible=True)
-    rd.click_selector(automation, "[data-testid=node-context-watermark-video]")
+    dom.click_node_action_edit(automation, stress_video_id, "watermark-video", rd=rd)
     _wait_watermark_modal_ready(automation, "concurrent watermark modal while running")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "concurrent watermark modal closed", absent=True)
@@ -1263,16 +1261,16 @@ def run_narrow_locale_watermark_flow(
 
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
-        dom.context_menu(automation, f'[data-id="{video_id}"] .node-main-card')
+        dom.open_node_action_edit_menu(automation, video_id, rd=rd)
         dom.wait_selector(
             automation,
-            "[data-testid=node-context-watermark-video]",
+            "[data-testid=node-action-bar-watermark-video]",
             f"{locale_tag} narrow watermark menu",
             visible=True,
         )
         expected_menu = "图片水印" if is_zh else "Image Watermark"
-        assert dom.text_of(automation, "[data-testid=node-context-watermark-video]") == expected_menu
-        rd.click_selector(automation, "[data-testid=node-context-watermark-video]")
+        assert dom.text_of(automation, "[data-testid=node-action-bar-watermark-video]") == expected_menu
+        rd.click_selector(automation, "[data-testid=node-action-bar-watermark-video]")
         _wait_watermark_modal_ready(automation, f"{locale_tag} narrow watermark modal")
         _assert_watermark_modal_layout(
             automation,

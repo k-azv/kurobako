@@ -55,9 +55,12 @@ const regions = [
   "[data-testid=canvas-minimap]",
   "[data-testid=canvas-notice]",
   "[data-testid=selection-context-menu]", "[data-testid=batch-export-dialog]",
-  "[data-testid=node-context-extract-frame-menu]", "[data-testid=viewer-extract-frame-menu]",
+  "[data-testid=node-action-bar]", "[data-testid=node-action-bar-edit-menu]",
+  "[data-testid=node-action-bar-extract-frame-menu]", "[data-testid=viewer-edit-menu]",
+  "[data-testid=viewer-extract-frame-menu]", "[data-testid=viewer-stage-edit-menu]",
   "[data-testid=viewer-stage-extract-frame-menu]", "[data-testid=viewer-extract-frame-feedback]",
   "[data-testid=version-context-menu]", "[data-testid=viewer-branch-feedback]",
+  "[data-testid=viewer-filmstrip]",
   ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
   "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
   "[data-testid=viewer-stage-tools]", ".viewer-stage-chrome", "[data-testid=viewer-footer]",
@@ -80,8 +83,12 @@ const controls = [
   "[data-testid=selection-context-export]",
   "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
   "[data-testid=viewer-stage-tools] button", ".viewer-stage-chrome button", "[data-testid=viewer-footer] button",
-  "[data-testid=node-context-extract-frame-menu] [role=menuitem]",
+  "[data-testid=node-action-bar] button",
+  "[data-testid=node-action-bar-edit-menu] [role=menuitem]",
+  "[data-testid=node-action-bar-extract-frame-menu] [role=menuitem]",
+  "[data-testid=viewer-edit-menu] [role=menuitem]",
   "[data-testid=viewer-extract-frame-menu] [role=menuitem]",
+  "[data-testid=viewer-stage-edit-menu] [role=menuitem]",
   "[data-testid=viewer-stage-extract-frame-menu] [role=menuitem]",
   "[data-testid^=node-name-label-floating-]",
 ];
@@ -1527,17 +1534,16 @@ def verify_image_crop_i18n(
         dom.click(automation, "[data-testid=zoom-fit]")
         dom.wait_viewport_stable(automation, f"{scope} crop fixture fit")
 
-        dom.context_menu(automation, f'[data-id="{src_node}"] .node-main-card')
-        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} node menu for crop", visible=True)
+        dom.open_node_action_edit_menu(automation, src_node)
         _assert_localized_value(
-            dom.text_of(automation, "[data-testid=node-context-crop]"),
+            dom.text_of(automation, "[data-testid=node-action-bar-crop]"),
             expected,
             "canvas_menu_crop",
-            f"{scope} context menu crop item",
+            f"{scope} node action bar crop item",
         )
         if tag != "zh-Hans":
-            assert_no_cjk(automation, f"{scope} crop context menu")
-        dom.click(automation, "[data-testid=node-context-crop]")
+            assert_no_cjk(automation, f"{scope} crop action bar menu")
+        dom.click(automation, "[data-testid=node-action-bar-crop]")
         dom.wait_selector(automation, "[data-testid=image-editor-stage]", f"{scope} crop editor", visible=True)
         wait_for(
             automation,
@@ -1680,17 +1686,16 @@ def verify_image_inpaint_i18n(
         dom.click(automation, "[data-testid=zoom-fit]")
         dom.wait_viewport_stable(automation, f"{scope} inpaint fixture fit")
 
-        dom.context_menu(automation, f'[data-id="{src_node}"] .node-main-card')
-        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} node menu for inpaint", visible=True)
+        dom.open_node_action_edit_menu(automation, src_node)
         _assert_localized_value(
-            dom.text_of(automation, "[data-testid=node-context-inpaint]"),
+            dom.text_of(automation, "[data-testid=node-action-bar-inpaint]"),
             expected,
             "canvas_menu_inpaint",
-            f"{scope} context menu inpaint item",
+            f"{scope} node action bar inpaint item",
         )
         if tag != "zh-Hans":
-            assert_no_cjk(automation, f"{scope} inpaint context menu")
-        dom.click(automation, "[data-testid=node-context-inpaint]")
+            assert_no_cjk(automation, f"{scope} inpaint action bar menu")
+        dom.click(automation, "[data-testid=node-action-bar-inpaint]")
         dom.wait_selector(automation, "[data-testid=image-inpaint-overlay]", f"{scope} inpaint editor", visible=True)
         wait_for(
             automation,
@@ -1950,42 +1955,57 @@ def verify_video_extract_frame_i18n(
         dom.click(automation, "[data-testid=zoom-fit]")
         dom.wait_viewport_stable(automation, f"{scope} video extract fit")
 
-        # 1. 画布视频右键菜单「提取帧」子菜单
+        # 1. 先核验瘦身后视频节点右键菜单零溢出且不含媒体编辑项
         dom.context_menu(automation, f'[data-id="{video_node}"] .node-main-card')
-        dom.wait_selector(automation, "[data-testid=node-context-extract-frame]", f"{scope} extract submenu trigger", visible=True)
+        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} slimmed video node menu", visible=True)
+        assert not dom.exists(automation, "[data-testid=node-context-extract-frame]")
+        assert not dom.exists(automation, "[data-testid=node-context-trim-video]")
+        slim_menu = automation.eval(
+            "const m=document.querySelector('[data-testid=node-context-menu]');"
+            "const d=document.querySelector('[data-testid=node-context-delete]');"
+            "const mr=m.getBoundingClientRect(), dr=d.getBoundingClientRect();"
+            "return {scrollH:m.scrollHeight,clientH:m.clientHeight,delTop:dr.top,delBottom:dr.bottom,vh:innerHeight};"
+        )
+        assert slim_menu["scrollH"] <= slim_menu["clientH"] + 2, (scope, slim_menu)
+        assert slim_menu["delBottom"] <= slim_menu["vh"] + 1, (scope, slim_menu)
+        dom.press_escape(automation, "[data-testid=node-context-menu]")
+        dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} slimmed video menu closed", absent=True)
+
+        # 2. 画布视频 Node Action Bar「提取帧」下拉菜单
+        dom.open_node_action_bar(automation, video_node)
         _assert_localized_value(
-            dom.text_of(automation, "[data-testid=node-context-extract-frame]"),
+            dom.text_of(automation, "[data-testid=node-action-bar-extract-frame]"),
             expected,
             "canvas_menu_extract_frame",
-            f"{scope} canvas extract submenu trigger",
+            f"{scope} action bar extract trigger",
         )
-        dom.press_key(automation, "[data-testid=node-context-extract-frame]", "ArrowRight", code="ArrowRight", focus=True)
-        dom.wait_selector(automation, "[data-testid=node-context-extract-frame-menu]", f"{scope} extract submenu popup", visible=True)
+        dom.click(automation, "[data-testid=node-action-bar-extract-frame]")
+        dom.wait_selector(automation, "[data-testid=node-action-bar-extract-frame-menu]", f"{scope} extract dropdown popup", visible=True)
         cur_item = automation.eval(
-            "const el=document.querySelector('[data-testid=node-context-extract-frame-current]');"
+            "const el=document.querySelector('[data-testid=node-action-bar-extract-frame-current]');"
             "return {label:(el?.firstElementChild?.textContent||'').trim(),"
-            "time:(document.querySelector('[data-testid=node-context-extract-frame-current-time]')?.textContent||'').trim()};"
+            "time:(document.querySelector('[data-testid=node-action-bar-extract-frame-current-time]')?.textContent||'').trim()};"
         )
         _assert_localized_value(cur_item["label"], expected, "canvas_menu_extract_frame_current", f"{scope} canvas current item")
         assert cur_item["time"] == "00:00.0", (scope, cur_item)
         _assert_localized_value(
-            dom.text_of(automation, "[data-testid=node-context-extract-frame-first]"),
+            dom.text_of(automation, "[data-testid=node-action-bar-extract-frame-first]"),
             expected,
             "canvas_menu_extract_frame_first",
             f"{scope} canvas first item",
         )
         _assert_localized_value(
-            dom.text_of(automation, "[data-testid=node-context-extract-frame-last]"),
+            dom.text_of(automation, "[data-testid=node-action-bar-extract-frame-last]"),
             expected,
             "canvas_menu_extract_frame_last",
             f"{scope} canvas last item",
         )
         if tag != "zh-Hans":
-            assert_no_cjk(automation, f"{scope} canvas extract frame submenu")
-        assert_layout_clean(automation, f"{scope} canvas extract frame submenu")
+            assert_no_cjk(automation, f"{scope} canvas extract frame menu")
+        assert_layout_clean(automation, f"{scope} canvas extract frame menu")
 
-        # 2. 点击提取首帧并检查轻提示与抽帧图片「来源信息」抽屉
-        dom.click(automation, "[data-testid=node-context-extract-frame-first]")
+        # 3. 点击提取首帧并检查轻提示与抽帧图片「来源信息」抽屉
+        dom.click(automation, "[data-testid=node-action-bar-extract-frame-first]")
         dom.wait_selector(automation, "[data-testid=canvas-notice]", f"{scope} extract frame notice", visible=True)
         notice_text = dom.text_of(automation, "[data-testid=canvas-notice]")
         if expected.get("pseudo"):

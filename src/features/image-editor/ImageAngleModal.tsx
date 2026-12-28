@@ -60,7 +60,7 @@ import {
   type ImageAngleProjection,
   type ProjectionPoint,
 } from "./imageAngleEngine";
-import { tryCapturePointer, tryReleasePointer } from "./imageEditorViewport";
+import { tryCapturePointer, tryReleasePointer } from "@/components/shared/imageViewport";
 import { useImageEditModelSelection } from "./useImageEditModelSelection";
 import { useCorsStageImage } from "@/components/shared/useCorsStageImage";
 

@@ -145,6 +145,16 @@ export interface CanvasAnchorControls {
   closeCanvasLayer: () => void;
 }
 
+function hasActionBarEligibleSelection(nodes: readonly CanvasFlowNode[]): boolean {
+  let selected: CanvasFlowNode | null = null;
+  for (const node of nodes) {
+    if (!node.selected) continue;
+    if (selected) return false;
+    selected = node;
+  }
+  return Boolean(selected && selected.type !== "text" && selected.data.media);
+}
+
 export function useCanvasAnchor(options: {
   dragSessions: RefObject<Map<string, DragSession>>;
   anchorCallback: RefObject<((anchor: SelectedNodeAnchor | null) => void) | undefined>;
@@ -217,9 +227,18 @@ export function useCanvasAnchor(options: {
 
   const scheduleAnchor = useCallback(() => {
     if (dragSessions.current.size > 0) return;
-    // 无生成面板打开且无外部锚点订阅者时跳过每帧测量，避免平移/缩放期间布局抖动
-    if (!configurationNodeRef.current && !anchorCallback.current) {
+    // 无生成面板打开、无单选有内容媒体节点且无外部锚点订阅者时跳过每帧测量并清空陈旧锚点
+    if (
+      !configurationNodeRef.current &&
+      !anchorCallback.current &&
+      !hasActionBarEligibleSelection(nodesRef.current)
+    ) {
+      if (anchorFrame.current !== null) {
+        cancelAnimationFrame(anchorFrame.current);
+        anchorFrame.current = null;
+      }
       setConfigurationAnchorPending(false);
+      commitAnchor(null);
       return;
     }
     if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
@@ -236,6 +255,7 @@ export function useCanvasAnchor(options: {
     commitAnchor,
     dragSessions,
     measureNodeAnchor,
+    nodesRef,
     selectedID,
     setConfigurationAnchorPending,
   ]);

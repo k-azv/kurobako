@@ -19,6 +19,7 @@ import {
   type DerivedImageCommit,
   type DerivedImageEditMode,
   type DerivedImageEditTarget,
+  type ViewerMedia,
 } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
 import { errorMessage } from "./canvasAssetActions";
@@ -38,6 +39,9 @@ export interface UseCanvasDerivedImageEditorOptions {
   readonly setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   readonly closeEditing: () => void;
   readonly closeViewer: () => void;
+  readonly recordViewerReturn?: (snapshot?: ViewerMedia) => void;
+  readonly clearViewerReturn?: () => void;
+  readonly consumeViewerReturn?: () => boolean;
   readonly revealCreatedEdges: (sourceIDs: Iterable<string>, targetID: string) => void;
   readonly showNotice: (
     text: string,
@@ -142,6 +146,9 @@ export function useCanvasDerivedImageEditor(
     setExpandedVersionNodeID,
     closeEditing,
     closeViewer,
+    recordViewerReturn,
+    clearViewerReturn,
+    consumeViewerReturn,
     revealCreatedEdges,
     showNotice,
     handoffFocusToNodeCard,
@@ -179,6 +186,7 @@ export function useCanvasDerivedImageEditor(
         return;
       }
       epochRef.current += 1;
+      clearViewerReturn?.();
       const nextTarget: DerivedImageEditTarget = {
         mode,
         sourceNodeID: nodeID,
@@ -190,17 +198,18 @@ export function useCanvasDerivedImageEditor(
       closeEditing();
       setTarget(nextTarget);
     },
-    [closeEditing, setConfigurationNode, setTarget],
+    [clearViewerReturn, closeEditing, setConfigurationNode, setTarget],
   );
 
   const openFromViewer = useCallback(
     (nextTarget: DerivedImageEditTarget) => {
+      recordViewerReturn?.(nextTarget.returnViewer);
       closeViewer();
       epochRef.current += 1;
       targetRef.current = nextTarget;
       setTarget(nextTarget);
     },
-    [closeViewer, setTarget],
+    [closeViewer, recordViewerReturn, setTarget],
   );
 
   const close = useCallback(() => {
@@ -208,18 +217,20 @@ export function useCanvasDerivedImageEditor(
     epochRef.current += 1;
     targetRef.current = null;
     setTarget(null);
+    if (consumeViewerReturn?.()) return;
     if (sourceNodeID) handoffFocusToNodeCard(sourceNodeID);
-  }, [handoffFocusToNodeCard, setTarget]);
+  }, [consumeViewerReturn, handoffFocusToNodeCard, setTarget]);
 
   const clearMatching = useCallback(
     (shouldClose: (nodeID: string) => boolean) => {
       if (targetRef.current && shouldClose(targetRef.current.sourceNodeID)) {
         epochRef.current += 1;
+        clearViewerReturn?.();
         targetRef.current = null;
         setTarget(null);
       }
     },
-    [setTarget],
+    [clearViewerReturn, setTarget],
   );
 
   const finalizeCreated = useCallback(
@@ -317,6 +328,7 @@ export function useCanvasDerivedImageEditor(
         }
         if (epochRef.current !== requestEpoch) return;
         // Close immediately once the node and background task are admitted in SQLite.
+        clearViewerReturn?.();
         targetRef.current = null;
         setTarget(null);
         await run(async () => {
@@ -347,6 +359,7 @@ export function useCanvasDerivedImageEditor(
           positionY: position.y,
         });
         if (epochRef.current !== requestEpoch) return;
+        clearViewerReturn?.();
         targetRef.current = null;
         setTarget(null);
         await finalizeCreated({
@@ -359,7 +372,15 @@ export function useCanvasDerivedImageEditor(
         });
       }, false);
     },
-    [finalizeCreated, flow, flushPendingCanvasLayouts, projectID, run, setTarget],
+    [
+      clearViewerReturn,
+      finalizeCreated,
+      flow,
+      flushPendingCanvasLayouts,
+      projectID,
+      run,
+      setTarget,
+    ],
   );
 
   return { openFromNode, openFromViewer, close, clearMatching, commit };

@@ -12,6 +12,7 @@ import {
   isDuplicateShortcut,
   isInsideCanvasSearch,
   isInsideConfigurationDock,
+  isInsideNodeActionBar,
   isInsideNodeNameEditor,
   isRedoShortcut,
   isTextEntryTarget,
@@ -80,6 +81,7 @@ export interface CanvasBubbleShortcutFacts {
   readonly insideBlockingOverlayTextEntry: FactValue;
   readonly isTextEntryTarget: FactValue;
   readonly insideConfigurationDock: FactValue;
+  readonly insideNodeActionBar?: FactValue;
   readonly insideSearchBar: FactValue;
   readonly insideNodeNameEditor: FactValue;
   readonly isGestureActive: FactValue;
@@ -313,7 +315,10 @@ export function decideCanvasBubbleShortcut(
     }
     return { kind: "execute_canvas_action", action: "copy_selection" };
   }
-  if (readFact(facts.insideConfigurationDock)) {
+  if (
+    readFact(facts.insideConfigurationDock) ||
+    (facts.insideNodeActionBar !== undefined && readFact(facts.insideNodeActionBar))
+  ) {
     return { kind: "delegate_to_editor" };
   }
   if (group) {
@@ -646,6 +651,7 @@ export function useCanvasBubbleShortcuts(options: UseCanvasBubbleShortcutsOption
           isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
         isTextEntryTarget: () => isTextEntryTarget(event.target),
         insideConfigurationDock: () => isInsideConfigurationDock(event.target),
+        insideNodeActionBar: () => isInsideNodeActionBar(event.target),
         insideSearchBar: () => isInsideCanvasSearch(event.target),
         insideNodeNameEditor: () => isInsideNodeNameEditor(event.target),
         isGestureActive: current.isGestureActive,

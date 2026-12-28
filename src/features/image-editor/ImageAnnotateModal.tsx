@@ -55,13 +55,13 @@ import {
   type ImageEditorStageContext,
   type ImageEditorToolbarContext,
 } from "./ImageEditorShell";
-import { ImageEditorZoomControls } from "./ImageEditorZoomControls";
+import { ImageZoomControls } from "@/components/shared/ImageZoomControls";
 import {
   tryCapturePointer,
   tryReleasePointer,
-  type ImageEditorPoint,
-  type ImageEditorSize,
-} from "./imageEditorViewport";
+  type ImagePoint,
+  type ImageSize,
+} from "@/components/shared/imageViewport";
 
 export interface ImageAnnotateModalProps {
   open: boolean;
@@ -79,14 +79,14 @@ type DraftGesture =
       readonly pointerId: number;
       readonly tool: "brush" | "arrow" | "rect" | "ellipse";
       readonly id: string;
-      readonly start: ImageEditorPoint;
+      readonly start: ImagePoint;
       readonly preview: ImageAnnotation | null;
     }
   | {
       readonly kind: "move";
       readonly pointerId: number;
       readonly targetId: string;
-      readonly startPoint: ImageEditorPoint;
+      readonly startPoint: ImagePoint;
       readonly original: ImageAnnotation;
       readonly preview: ImageAnnotation;
     };
@@ -133,9 +133,9 @@ function exportErrorMessage(
 
 function buildCreatePreview(
   gesture: Extract<DraftGesture, { kind: "create" }>,
-  currentPoint: ImageEditorPoint,
+  currentPoint: ImagePoint,
   style: { color: ImageAnnotateColor; size: ImageAnnotateSize },
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
   shiftKey: boolean,
 ): ImageAnnotation | null {
   switch (gesture.tool) {
@@ -209,7 +209,7 @@ export function ImageAnnotateModal({
   const [draftGesture, setDraftGesture] = useState<DraftGesture | null>(null);
   const [editingText, setEditingText] = useState<AnnotateEditingText | null>(null);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
-  const [imageSize, setImageSize] = useState<ImageEditorSize | null>(null);
+  const [imageSize, setImageSize] = useState<ImageSize | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -226,7 +226,7 @@ export function ImageAnnotateModal({
   editingTextRef.current = editingText;
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
-  const imageSizeRef = useRef<ImageEditorSize | null>(null);
+  const imageSizeRef = useRef<ImageSize | null>(null);
   imageSizeRef.current = imageSize;
   const discardConfirmOpenRef = useRef(false);
   discardConfirmOpenRef.current = discardConfirmOpen;
@@ -915,7 +915,7 @@ export function ImageAnnotateModal({
       <span data-testid="image-annotate-count" className="image-editor-readout">
         {messages.imageEditorAnnotateCount(effectiveCount)}
       </span>
-      <ImageEditorZoomControls toolbar={toolbar} />
+      <ImageZoomControls controls={toolbar} />
     </div>
   );
 

@@ -159,6 +159,7 @@ export type DerivedImageEditMode = "crop" | "annotate" | "inpaint" | "angle";
 
 export type DerivedImageEditTarget = DerivedImageEditSource & {
   mode: DerivedImageEditMode;
+  readonly returnViewer?: ViewerMedia;
 };
 
 export type DerivedImageCommit = DerivedImageEditSource &
@@ -181,6 +182,7 @@ export interface DerivedMediaToolTarget {
   readonly sourceNodeID: string;
   readonly sourceAssetID: string;
   readonly media: MediaPreview;
+  readonly returnViewer?: ViewerMedia;
 }
 
 export interface ActiveDerivedMediaTool {

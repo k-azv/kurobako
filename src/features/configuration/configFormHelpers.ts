@@ -9,7 +9,15 @@ import type {
 } from "@/api/client";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
-import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
+import {
+  CANVAS_LEFT_TOOLBAR_SAFE_MARGIN,
+  CANVAS_TOP_HUD_SAFE_MARGIN,
+  CANVAS_VIEWPORT_SAFE_MARGIN,
+  CONFIGURATION_DOCK_GAP,
+  canvasFeedbackBottom,
+  resolveConfigurationPlacement,
+  type ConfigurationDockPlacement,
+} from "@/lib/canvasHudLayout";
 import type { TaskAction } from "@/lib/taskState";
 import { renderReferenceAdmissionReason, renderValidationIssue } from "@/lib/validationMessages";
 
@@ -24,14 +32,6 @@ export function ignoreTaskActionErrorDismiss(): void {}
 /** 底栏稳定基准宽度；模型名与常规参数数量不改变该宽度 */
 export const footerBaseWidth = 640;
 
-const configurationGap = 12;
-const configurationMargin = 16;
-// 左侧浮动工具栏右缘为 18(left) + 7*2(padding) + 34(button) = 66px，留 10px 间距
-const leftToolbarSafeMargin = 76;
-// 顶栏 HUD 为 top: 16px + 胶囊高 40px + 12px 间距
-const topHudSafeMargin = 68;
-const configurationMinimumHeight = 220;
-
 export interface ConfigurationDockLayout {
   left: number;
   leftInset: number;
@@ -39,7 +39,7 @@ export interface ConfigurationDockLayout {
   bottom?: number;
   width: number;
   maxHeight: number;
-  placement: "above" | "below" | "viewport";
+  placement: ConfigurationDockPlacement;
 }
 
 export interface TypeChangeRecovery {
@@ -56,9 +56,9 @@ export function footerDockWidth(viewportWidth: number, margin = 16): number {
 }
 
 function resolveLeftSafeInset(viewportWidth: number, dockWidth: number): number {
-  return viewportWidth >= leftToolbarSafeMargin + dockWidth + configurationMargin
-    ? leftToolbarSafeMargin
-    : configurationMargin;
+  return viewportWidth >= CANVAS_LEFT_TOOLBAR_SAFE_MARGIN + dockWidth + CANVAS_VIEWPORT_SAFE_MARGIN
+    ? CANVAS_LEFT_TOOLBAR_SAFE_MARGIN
+    : CANVAS_VIEWPORT_SAFE_MARGIN;
 }
 
 export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDockLayout {
@@ -68,35 +68,36 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
     canvasFeedbackBottom,
     anchor.bottomHudInset ?? canvasFeedbackBottom,
   );
-  const width = footerDockWidth(viewportWidth, configurationMargin);
+  const width = footerDockWidth(viewportWidth, CANVAS_VIEWPORT_SAFE_MARGIN);
   const halfWidth = width / 2;
   const leftInset = resolveLeftSafeInset(viewportWidth, width);
   const minimumLeft = leftInset + halfWidth;
-  const maximumLeft = Math.max(minimumLeft, viewportWidth - configurationMargin - halfWidth);
+  const maximumLeft = Math.max(
+    minimumLeft,
+    viewportWidth - CANVAS_VIEWPORT_SAFE_MARGIN - halfWidth,
+  );
   const left = Math.min(Math.max(anchor.centerX, minimumLeft), maximumLeft);
   const effectiveBottom = Math.max(anchor.bottom, anchor.drawerBottom ?? anchor.bottom);
   const effectiveTop = Math.min(anchor.y, anchor.nameTop ?? anchor.y);
-  const availableBelow = viewportHeight - effectiveBottom - configurationGap - bottomHudInset;
-  const availableAbove = effectiveTop - configurationGap - topHudSafeMargin;
-  let placement: "above" | "below" | "viewport" = "below";
-  if (availableBelow < configurationMinimumHeight) {
-    placement = availableAbove >= configurationMinimumHeight ? "above" : "viewport";
-  }
+  const placement = resolveConfigurationPlacement(anchor, viewportHeight);
   if (placement === "viewport") {
     return {
       left,
       leftInset,
       bottom: bottomHudInset,
       width,
-      maxHeight: Math.max(1, viewportHeight - topHudSafeMargin - bottomHudInset),
+      maxHeight: Math.max(1, viewportHeight - CANVAS_TOP_HUD_SAFE_MARGIN - bottomHudInset),
       placement,
     };
   }
   if (placement === "above") {
-    const maximumBottom = Math.max(topHudSafeMargin, viewportHeight - topHudSafeMargin - 1);
+    const maximumBottom = Math.max(
+      CANVAS_TOP_HUD_SAFE_MARGIN,
+      viewportHeight - CANVAS_TOP_HUD_SAFE_MARGIN - 1,
+    );
     const minimumBottom = Math.min(bottomHudInset, maximumBottom);
     const bottom = Math.min(
-      Math.max(minimumBottom, viewportHeight - effectiveTop + configurationGap),
+      Math.max(minimumBottom, viewportHeight - effectiveTop + CONFIGURATION_DOCK_GAP),
       maximumBottom,
     );
     return {
@@ -104,12 +105,15 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
       leftInset,
       bottom,
       width,
-      maxHeight: Math.max(1, viewportHeight - topHudSafeMargin - bottom),
+      maxHeight: Math.max(1, viewportHeight - CANVAS_TOP_HUD_SAFE_MARGIN - bottom),
       placement,
     };
   }
-  const maximumTop = Math.max(topHudSafeMargin, viewportHeight - bottomHudInset - 1);
-  const top = Math.min(Math.max(topHudSafeMargin, effectiveBottom + configurationGap), maximumTop);
+  const maximumTop = Math.max(CANVAS_TOP_HUD_SAFE_MARGIN, viewportHeight - bottomHudInset - 1);
+  const top = Math.min(
+    Math.max(CANVAS_TOP_HUD_SAFE_MARGIN, effectiveBottom + CONFIGURATION_DOCK_GAP),
+    maximumTop,
+  );
   return {
     left,
     leftInset,

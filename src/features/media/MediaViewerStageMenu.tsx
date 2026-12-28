@@ -1,21 +1,19 @@
 import type { ReactElement } from "react";
+import { Download, Info, Pencil } from "@/components/ui/icons";
 import {
-  AudioLines,
-  Crop,
-  Download,
-  Gauge,
-  Info,
-  Paintbrush,
-  PencilLine,
-  Rotate3d,
-  Scissors,
-  SlidersHorizontal,
-  Stamp,
-  Type,
-} from "@/components/ui/icons";
-import { ContextMenu, MenuItem, useMenuFocusReturn } from "@/components/ui/menu";
+  ContextMenu,
+  MenuItem,
+  MenuSubmenu,
+  MenuSubmenuContent,
+  MenuSubmenuTrigger,
+  useMenuFocusReturn,
+} from "@/components/ui/menu";
+import {
+  MediaEditMenuItems,
+  type MediaEditActionHandlers,
+  type MediaEditCapabilities,
+} from "@/components/shared/MediaEditMenuItems";
 import type { VideoExtractFrameMode } from "@/components/shared/videoFrameExtract";
-import type { DerivedImageEditMode } from "@/components/shared/workspaceContracts";
 import { useLocale } from "@/lib/i18n";
 import type { ViewerStageMenuState } from "./MediaViewerStage";
 import { ViewerExtractFrameStageSubmenu } from "./ViewerExtractFrameControls";
@@ -27,13 +25,8 @@ export interface MediaViewerStageMenuProps {
   exportBusy: boolean;
   onClose: () => void;
   onExport: () => void;
-  onEditImage?: (mode: DerivedImageEditMode) => void;
-  onTrimVideo?: () => void;
-  onSpeedVideo?: () => void;
-  onFadeAudio?: () => void;
-  onMuxAudio?: () => void;
-  onOverlayText?: () => void;
-  onWatermarkVideo?: () => void;
+  editCapabilities?: MediaEditCapabilities;
+  editHandlers?: MediaEditActionHandlers;
   extractFrame?: {
     readonly currentTimeMs: number;
     readonly disabled: boolean;
@@ -49,13 +42,8 @@ export function MediaViewerStageMenu({
   exportBusy,
   onClose,
   onExport,
-  onEditImage,
-  onTrimVideo,
-  onSpeedVideo,
-  onFadeAudio,
-  onMuxAudio,
-  onOverlayText,
-  onWatermarkVideo,
+  editCapabilities,
+  editHandlers,
   extractFrame,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
@@ -67,6 +55,25 @@ export function MediaViewerStageMenu({
   const runAction = (action: () => void) => {
     onClose();
     action();
+  };
+
+  const wrappedHandlers: MediaEditActionHandlers = {
+    onCrop: editHandlers?.onCrop ? () => runAction(editHandlers.onCrop!) : undefined,
+    onAnnotate: editHandlers?.onAnnotate ? () => runAction(editHandlers.onAnnotate!) : undefined,
+    onInpaint: editHandlers?.onInpaint ? () => runAction(editHandlers.onInpaint!) : undefined,
+    onAngle: editHandlers?.onAngle ? () => runAction(editHandlers.onAngle!) : undefined,
+    onTrimVideo: editHandlers?.onTrimVideo ? () => runAction(editHandlers.onTrimVideo!) : undefined,
+    onSpeedVideo: editHandlers?.onSpeedVideo
+      ? () => runAction(editHandlers.onSpeedVideo!)
+      : undefined,
+    onMuxAudio: editHandlers?.onMuxAudio ? () => runAction(editHandlers.onMuxAudio!) : undefined,
+    onOverlayText: editHandlers?.onOverlayText
+      ? () => runAction(editHandlers.onOverlayText!)
+      : undefined,
+    onWatermarkVideo: editHandlers?.onWatermarkVideo
+      ? () => runAction(editHandlers.onWatermarkVideo!)
+      : undefined,
+    onFadeAudio: editHandlers?.onFadeAudio ? () => runAction(editHandlers.onFadeAudio!) : undefined,
   };
 
   return (
@@ -98,91 +105,19 @@ export function MediaViewerStageMenu({
           onSelect={(mode) => runAction(() => extractFrame.onSelect(mode))}
         />
       ) : null}
-      {onTrimVideo ? (
-        <MenuItem
-          testID="viewer-stage-trim-video"
-          icon={<Scissors size={15} />}
-          onClick={() => runAction(onTrimVideo)}
-        >
-          {messages.canvasMenuTrimVideo()}
-        </MenuItem>
-      ) : null}
-      {onSpeedVideo ? (
-        <MenuItem
-          testID="viewer-stage-speed-video"
-          icon={<Gauge size={15} />}
-          onClick={() => runAction(onSpeedVideo)}
-        >
-          {messages.canvasMenuSpeedVideo()}
-        </MenuItem>
-      ) : null}
-      {onFadeAudio ? (
-        <MenuItem
-          testID="viewer-stage-fade-audio"
-          icon={<SlidersHorizontal size={15} />}
-          onClick={() => runAction(onFadeAudio)}
-        >
-          {messages.canvasMenuAudioFade()}
-        </MenuItem>
-      ) : null}
-      {onMuxAudio ? (
-        <MenuItem
-          testID="viewer-stage-mux-audio"
-          icon={<AudioLines size={15} />}
-          onClick={() => runAction(onMuxAudio)}
-        >
-          {messages.canvasMenuMuxAudio()}
-        </MenuItem>
-      ) : null}
-      {onOverlayText ? (
-        <MenuItem
-          testID="viewer-stage-overlay-text"
-          icon={<Type size={15} />}
-          onClick={() => runAction(onOverlayText)}
-        >
-          {messages.canvasMenuOverlayText()}
-        </MenuItem>
-      ) : null}
-      {onWatermarkVideo ? (
-        <MenuItem
-          testID="viewer-stage-watermark-video"
-          icon={<Stamp size={15} />}
-          onClick={() => runAction(onWatermarkVideo)}
-        >
-          {messages.canvasMenuWatermarkVideo()}
-        </MenuItem>
-      ) : null}
-      {onEditImage ? (
-        <>
-          <MenuItem
-            testID="viewer-stage-crop"
-            icon={<Crop size={15} />}
-            onClick={() => runAction(() => onEditImage("crop"))}
-          >
-            {messages.canvasMenuCrop()}
-          </MenuItem>
-          <MenuItem
-            testID="viewer-stage-annotate"
-            icon={<PencilLine size={15} />}
-            onClick={() => runAction(() => onEditImage("annotate"))}
-          >
-            {messages.canvasMenuAnnotate()}
-          </MenuItem>
-          <MenuItem
-            testID="viewer-stage-inpaint"
-            icon={<Paintbrush size={15} />}
-            onClick={() => runAction(() => onEditImage("inpaint"))}
-          >
-            {messages.canvasMenuInpaint()}
-          </MenuItem>
-          <MenuItem
-            testID="viewer-stage-angle"
-            icon={<Rotate3d size={15} />}
-            onClick={() => runAction(() => onEditImage("angle"))}
-          >
-            {messages.canvasMenuAngle()}
-          </MenuItem>
-        </>
+      {editCapabilities?.hasAny ? (
+        <MenuSubmenu>
+          <MenuSubmenuTrigger testID="viewer-stage-edit" icon={<Pencil size={15} />}>
+            {messages.mediaActionEdit()}
+          </MenuSubmenuTrigger>
+          <MenuSubmenuContent data-testid="viewer-stage-edit-menu">
+            <MediaEditMenuItems
+              prefix="viewer-stage"
+              capabilities={editCapabilities}
+              handlers={wrappedHandlers}
+            />
+          </MenuSubmenuContent>
+        </MenuSubmenu>
       ) : null}
       {metadataAvailable ? (
         <MenuItem

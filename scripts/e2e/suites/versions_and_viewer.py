@@ -437,8 +437,16 @@ def _verify_image_versions_and_undo(
     dom.wait_selector(automation, preview, "dismiss text only", absent=True)
     dom.click(automation, "[data-testid=metadata-input-1]")
     dom.wait_selector(automation, preview + " img", "reference original")
+    dom.wait_selector(automation, "[data-testid=source-preview-zoom]", "source preview shared zoom")
+    initial_zoom = dom.text_of(automation, "[data-testid=source-preview-zoom]")
     dom.click(automation, preview + " [aria-label=放大]")
-    harness.wait_for(automation, "const img=document.querySelector('[data-testid=source-preview] img');return img.naturalWidth===320 && img.clientWidth>img.parentElement.clientWidth;", "zoom original")
+    harness.wait_for(
+        automation,
+        f"const img=document.querySelector('[data-testid=source-preview] img');"
+        f"const z=document.querySelector('[data-testid=source-preview-zoom]')?.textContent?.trim();"
+        f"return Boolean(img&&img.naturalWidth===320&&z&&z!=={json.dumps(initial_zoom)});",
+        "zoom original",
+    )
     dom.press_escape(automation, preview)
     dom.wait_selector(automation, preview, "dismiss image only", absent=True)
     assert dom.exists(automation, "[data-testid=viewer-metadata-panel]")
@@ -557,6 +565,32 @@ def _verify_image_versions_and_undo(
     wait_receipt_icon_label(automation, "已切换至 V1 并应用配置", "撤销版本切换与配置应用", "mirror receipt before viewer")
     _open_viewer_card(automation, mirror_id)
     dom.wait_selector(automation, "[data-testid=viewer-metadata-toggle]", "mirror viewer metadata toggle")
+    dom.wait_selector(automation, "[data-testid=viewer-edit-button]", "mirror viewer consolidated edit button", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-filmstrip]", "mirror viewer multi-version filmstrip", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-stage-prev]", "mirror viewer stage prev", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-stage-next]", "mirror viewer stage next", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-image-zoom]", "mirror viewer image zoom bar", visible=True)
+    initial_viewer_zoom = dom.text_of(automation, "[data-testid=viewer-image-zoom]")
+    dom.click(automation, "[data-testid=viewer-zoom-controls] [aria-label=放大]")
+    harness.wait_for(
+        automation,
+        f"const z=document.querySelector('[data-testid=viewer-image-zoom]')?.textContent?.trim();"
+        f"return Boolean(z&&z!=={json.dumps(initial_viewer_zoom)});",
+        "viewer image zoomed in",
+    )
+    dom.click(automation, f"[data-testid=viewer-filmstrip-item-{mirror_v2['id']}]")
+    harness.wait_for(
+        automation,
+        f"const z=document.querySelector('[data-testid=viewer-image-zoom]')?.textContent?.trim();"
+        f"return z==={json.dumps(initial_viewer_zoom)}&&document.querySelector('[data-testid=viewer-version-status]')?.textContent.includes('V2');",
+        "filmstrip switch resets image zoom",
+    )
+    dom.click(automation, "[data-testid=viewer-stage-prev]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=viewer-version-status]')?.textContent.includes('V1');",
+        "stage prev returns to V1",
+    )
     dom.click(automation, "[data-testid=viewer-metadata-toggle]")
     dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "mirror viewer metadata panel")
     harness.wait_for(automation, "const b=document.querySelector('[data-testid=viewer-apply-undo]');return !!b&&b.getAttribute('aria-label')==='撤销版本切换与配置应用'&&b.getAttribute('title')==='撤销版本切换与配置应用';", "viewer shared receipt label")
@@ -565,6 +599,9 @@ def _verify_image_versions_and_undo(
     dom.wait_selector(automation, "[data-testid=viewer-apply-undo]", "viewer shared receipt cleared by other node edit", absent=True, timeout=3.0)
     dom.close_viewer(automation)
     dom.wait_selector(automation, "[data-testid=config-apply-notice]", "no stale receipt after viewer close", absent=True, timeout=1.0)
+    dom.open_node_action_bar(automation, mirror_id)
+    bar_rect = dom.rect_of(automation, "[data-testid=node-action-bar]")
+    assert bar_rect["left"] >= 75.0 and bar_rect["top"] >= 67.0, bar_rect
 
     # 恢复后续独立应用配置断言所需的当前配置基线
     _open_config(automation, image_id)

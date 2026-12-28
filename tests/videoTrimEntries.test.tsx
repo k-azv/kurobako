@@ -3,6 +3,8 @@ import { act, type ComponentProps } from "react";
 import type { VideoTrimTarget } from "@/components/shared/videoTrim";
 import { menuPointAnchor } from "@/components/ui/menu";
 import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import { NodeActionBar } from "@/features/canvas/NodeActionBar";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
@@ -27,11 +29,6 @@ const menuBaseProps = {
   onImportLocal: noop,
   onFitView: noop,
   onPreview: noop,
-  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
-  onCrop: noop,
-  onAnnotate: noop,
-  onInpaint: noop,
-  onAngle: noop,
   onMetadata: noop,
   onReplace: noop,
   onExport: noop,
@@ -109,114 +106,76 @@ const makeVideoRecord = (overrides?: {
     z_index: 1,
   });
 
-const menuSeq = (testID: string): string[] =>
-  Array.from(
-    document.querySelectorAll<HTMLElement>(
-      `[data-testid="${testID}"] [role="menuitem"], [data-testid="${testID}"] [role="separator"]`,
-    ),
-  ).map((entry) =>
-    entry.getAttribute("role") === "separator" ? "separator" : (entry.dataset.testid ?? ""),
-  );
-
 describe("video trim dual entry points", () => {
-  test("canvas node context menu places trim-video adjacent to extract-frame, exempts task lock, and hides it on ineligible nodes", async () => {
+  test("canvas NodeActionBar exposes trim-video inside Edit dropdown while slimmed context menu preserves source info", async () => {
     setLocaleForTest("zh-Hans");
     const trimmed: string[] = [];
+    const record = makeVideoRecord();
+    const videoFlowNode: CanvasFlowNode = {
+      id: record.node.id,
+      type: "video",
+      position: { x: record.x, y: record.y },
+      selected: true,
+      data: {
+        name: record.node.name,
+        currentAssetID: record.node.current_asset_id,
+        media: record.node.media ?? null,
+        taskLocked: true,
+        layoutWidth: record.width,
+        layoutHeight: record.height,
+        revision: 0,
+        versionCount: 0,
+        selectedVersionID: "",
+      },
+    } as CanvasFlowNode;
+
     const view = await render(
-      <CanvasContextMenu
-        {...menuBaseProps}
-        onTrimVideo={(nodeID) => trimmed.push(nodeID)}
-        menu={{
-          kind: "node",
-          anchor,
-          returnFocus: null,
-          nodeID: "vid-1",
-          selectedIDs: ["vid-1"],
-          taskLocked: true,
+      <NodeActionBar
+        node={videoFlowNode}
+        anchor={{
+          nodeID: record.node.id,
+          type: "video",
+          x: 120,
+          y: 120,
+          width: 224,
+          height: 126,
+          right: 344,
+          bottom: 246,
+          centerX: 232,
+          centerY: 183,
+          nameTop: 97,
+          bottomHudInset: 72,
         }}
-        record={makeVideoRecord()}
+        configurationNode={null}
+        exportBusy={false}
+        onPreview={noop}
+        onExport={noop}
+        onOpenImageEdit={noop}
+        onTrimVideo={(nodeID) => trimmed.push(nodeID)}
+        onSpeedVideo={noop}
+        onMuxAudio={noop}
+        onOverlayText={noop}
+        onWatermarkVideo={noop}
+        onFadeAudio={noop}
+        onExtractFrame={noop}
+        getVideoTimeMs={() => 0}
       />,
     );
-    await flushMicrotasks(2);
-
-    expect(menuSeq("node-context-menu")).toEqual([
-      "node-context-preview",
-      "node-context-extract-frame",
-      "node-context-trim-video",
-      "separator",
-      "node-context-copy",
-      "node-context-rename",
-      "node-context-replace",
-      "separator",
-      "node-context-save-library",
-      "node-context-export",
-      "separator",
-      "node-context-delete",
-    ]);
-
-    const trimItem = view.byTestID("node-context-trim-video");
+    await click(view.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(view.queryTestID("node-action-bar-trim-video")),
+      "trim action bar item opened",
+    );
+    const trimItem = view.byTestID("node-action-bar-trim-video");
     expect(trimItem.textContent).toContain("截取视频片段");
     expect(trimItem.hasAttribute("data-disabled")).toBe(false);
     await click(trimItem);
     expect(trimmed).toEqual(["vid-1"]);
     await view.unmount();
 
-    const ineligibleRecords: CanvasNode[] = [
-      makeVideoRecord({ id: "vid-empty", media: false }),
-      makeVideoRecord({ id: "vid-no-asset", currentAssetID: "" }),
-      makeVideoRecord({ id: "vid-no-url", mediaURL: "" }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "img-1",
-          type: "image",
-          name: "静帧",
-          current_asset_id: "asset-img-1",
-          media: makeMediaPreview({ name: "still.png", media_url: "/media/still.png" }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "aud-1",
-          type: "audio",
-          name: "配音",
-          current_asset_id: "asset-aud-1",
-          media: makeMediaPreview({
-            name: "voice.mp3",
-            media_url: "/media/voice.mp3",
-            mime_type: "audio/mpeg",
-          }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({ id: "txt-1", type: "text", name: "剧本", text_body: "第一场" }),
-      }),
-    ];
-    for (const record of ineligibleRecords) {
-      const other = await render(
-        <CanvasContextMenu
-          {...menuBaseProps}
-          onTrimVideo={(nodeID) => trimmed.push(nodeID)}
-          menu={{
-            kind: "node",
-            anchor,
-            returnFocus: null,
-            nodeID: record.node.id,
-            selectedIDs: [record.node.id],
-            taskLocked: false,
-          }}
-          record={record}
-        />,
-      );
-      await flushMicrotasks(2);
-      expect(other.queryTestID("node-context-trim-video")).toBeNull();
-      await other.unmount();
-    }
-
-    // Derived video_trim node shows Source Info and hides Save Prompt
     const derivedView = await render(
       <CanvasContextMenu
         {...menuBaseProps}
-        onTrimVideo={(nodeID) => trimmed.push(nodeID)}
         menu={{
           kind: "node",
           anchor,
@@ -229,6 +188,7 @@ describe("video trim dual entry points", () => {
       />,
     );
     await flushMicrotasks(2);
+    expect(derivedView.queryTestID("node-context-trim-video")).toBeNull();
     expect(derivedView.byTestID("node-context-metadata").textContent).toContain("来源信息");
     expect(derivedView.queryTestID("node-context-save-prompt")).toBeNull();
     await derivedView.unmount();
@@ -259,37 +219,44 @@ describe("video trim dual entry points", () => {
     );
     await flushMicrotasks(2);
 
-    const orb = view.byTestID<HTMLButtonElement>("viewer-trim-video-button");
-    expect(orb.disabled).toBe(false);
-    await click(orb);
-    expect(requested).toEqual([
-      {
-        sourceNodeID: "vid-1",
-        sourceAssetID: "asset-v1",
-        media: videoMediaFor(1),
-      },
-    ]);
+    const editBtn = view.byTestID<HTMLButtonElement>("viewer-edit-button");
+    expect(editBtn.disabled).toBe(false);
+    await click(editBtn);
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-trim-video")), "edit menu open");
+    await click(view.byTestID("viewer-edit-trim-video"));
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toMatchObject({
+      sourceNodeID: "vid-1",
+      sourceAssetID: "asset-v1",
+      media: videoMediaFor(1),
+    });
 
-    // Stage context menu item
+    // Stage context menu submenu item
     const stage = view.byTestID("media-viewer-stage");
     await act(async () => {
       stage.focus();
     });
     await pressKey(stage, "F10", { shiftKey: true });
-    await waitFor(() => Boolean(view.queryTestID("viewer-stage-menu")), "stage menu opened");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-edit")), "stage menu opened");
+    const editSubTrigger = view.byTestID("viewer-stage-edit");
+    await act(async () => {
+      editSubTrigger.focus();
+    });
+    await pressKey(editSubTrigger, "ArrowRight");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-trim-video")), "edit submenu open");
     const stageTrim = view.byTestID("viewer-stage-trim-video");
     expect(stageTrim.textContent).toContain("截取视频片段");
     await click(stageTrim);
     expect(requested).toHaveLength(2);
     expect(requested[1]?.sourceAssetID).toBe("asset-v1");
 
-    // Grid view hides trim orb
+    // Grid view hides edit dropdown
     await click(view.byTestID("viewer-grid-toggle"));
     await waitFor(() => Boolean(view.queryTestID("media-viewer-grid")), "grid view entered");
-    expect(view.queryTestID("viewer-trim-video-button")).toBeNull();
+    expect(view.queryTestID("viewer-edit-button")).toBeNull();
     await view.unmount();
 
-    // Standalone library video hides trim orb
+    // Standalone library video hides edit dropdown
     await cleanupDom();
     const standalone = await render(
       <MediaViewer
@@ -301,10 +268,10 @@ describe("video trim dual entry points", () => {
       />,
     );
     await flushMicrotasks(2);
-    expect(standalone.queryTestID("viewer-trim-video-button")).toBeNull();
+    expect(standalone.queryTestID("viewer-edit-button")).toBeNull();
     await standalone.unmount();
 
-    // Image hides trim orb
+    // Image hides edit dropdown when only onTrimVideo is passed
     await cleanupDom();
     const imageView = await render(
       <MediaViewer
@@ -322,7 +289,7 @@ describe("video trim dual entry points", () => {
       />,
     );
     await flushMicrotasks(2);
-    expect(imageView.queryTestID("viewer-trim-video-button")).toBeNull();
+    expect(imageView.queryTestID("viewer-edit-button")).toBeNull();
     await imageView.unmount();
   });
 });

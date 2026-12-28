@@ -14,6 +14,8 @@ import {
   RECENTLY_CREATED_EDGE_HOLD_MS,
 } from "@/features/canvas/canvasConnectionFeedback";
 import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import { NodeActionBar } from "@/features/canvas/NodeActionBar";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import {
   CanvasConnectionVisibilityContext,
   PlaybackSuspensionContext,
@@ -665,8 +667,7 @@ const imagePreview = (name: string, overrides: Partial<ReturnType<typeof makeMed
 const noop = () => {};
 const noopMenuCallbacks = {
   onClose: noop, onAdd: noop, onImportLocal: noop, onFitView: noop, onPreview: noop,
-  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
-  onCrop: noop, onAnnotate: noop, onAngle: noop, onMetadata: noop, onReplace: noop, onExport: noop, onSaveLibrary: noop,
+  onMetadata: noop, onReplace: noop, onExport: noop, onSaveLibrary: noop,
   onSavePrompt: noop, onEditText: noop, onRename: noop, onCopyNodes: noop,
   onPasteAtPoint: noop, onDeleteNodes: noop, onDeleteSelection: noop,
   onExportSelection: noop, onDisconnect: noop,
@@ -680,49 +681,85 @@ const sampleInpaintPayload = (): ImageInpaintCommitPayload => ({
 });
 
 describe("Image inpaint dual entries and canvas orchestration", () => {
-  test("places context menu inpaint right below crop, exempts taskLocked, hides on ineligible nodes, and hides save-prompt for derived nodes", async () => {
+  test("exposes inpaint in NodeActionBar Edit dropdown (exempt from taskLocked) and keeps derived context menu source-info only", async () => {
     const inpaintedIDs: string[] = [];
     const imageRecord = makeCanvasNode({
       node: makeNode({ id: "img-1", type: "image", current_asset_id: "asset-img-1", media: imagePreview("原图", { has_metadata: false, has_derivation: true }) }),
     });
-    const view = await render(
+    const imageFlowNode: CanvasFlowNode = {
+      id: "img-1",
+      type: "image",
+      position: { x: 120, y: 120 },
+      selected: true,
+      data: {
+        name: "原图",
+        currentAssetID: "asset-img-1",
+        media: imageRecord.node.media!,
+        taskLocked: true,
+        layoutWidth: 224,
+        layoutHeight: 126,
+        revision: 0,
+        versionCount: 0,
+        selectedVersionID: "",
+      },
+    } as CanvasFlowNode;
+    const barView = await render(
+      <NodeActionBar
+        node={imageFlowNode}
+        anchor={{
+          nodeID: "img-1",
+          type: "image",
+          x: 120,
+          y: 120,
+          width: 224,
+          height: 126,
+          right: 344,
+          bottom: 246,
+          centerX: 232,
+          centerY: 183,
+          nameTop: 97,
+          bottomHudInset: 72,
+        }}
+        configurationNode={null}
+        exportBusy={false}
+        onPreview={noop}
+        onExport={noop}
+        onOpenImageEdit={(mode, nodeID) => {
+          if (mode === "inpaint") inpaintedIDs.push(nodeID);
+        }}
+        onTrimVideo={noop}
+        onSpeedVideo={noop}
+        onMuxAudio={noop}
+        onOverlayText={noop}
+        onWatermarkVideo={noop}
+        onFadeAudio={noop}
+        onExtractFrame={noop}
+        getVideoTimeMs={() => 0}
+      />,
+    );
+    await click(barView.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(barView.queryTestID("node-action-bar-inpaint")),
+      "inpaint item visible",
+    );
+    const inpaintItem = barView.byTestID("node-action-bar-inpaint");
+    expect(inpaintItem.textContent).toContain("局部重绘");
+    expect(inpaintItem.hasAttribute("data-disabled")).toBe(false);
+    await click(inpaintItem);
+    expect(inpaintedIDs).toEqual(["img-1"]);
+    await barView.unmount();
+
+    const menuView = await render(
       <CanvasContextMenu
         {...noopMenuCallbacks}
-        onInpaint={(nodeID) => inpaintedIDs.push(nodeID)}
         record={imageRecord}
         menu={{ kind: "node", anchor: menuPointAnchor(20, 20), returnFocus: null, nodeID: "img-1", selectedIDs: ["img-1"], taskLocked: true }}
       />,
     );
-    const cropItem = view.byTestID("node-context-crop");
-    const annotateItem = view.byTestID("node-context-annotate");
-    const inpaintItem = view.byTestID("node-context-inpaint");
-    expect(cropItem.nextElementSibling).toBe(annotateItem);
-    expect(annotateItem.nextElementSibling).toBe(inpaintItem);
-    expect(inpaintItem.textContent).toContain("局部重绘");
-    expect(inpaintItem.hasAttribute("data-disabled")).toBe(false);
-    expect(view.queryTestID("node-context-save-prompt")).toBeNull();
-    expect(view.byTestID("node-context-metadata").textContent).toContain("来源信息");
-    await click(inpaintItem);
-    expect(inpaintedIDs).toEqual(["img-1"]);
-    await view.unmount();
-
-    for (const ineligible of [
-      makeCanvasNode({ node: makeNode({ id: "empty-img", type: "image", media: undefined }) }),
-      makeCanvasNode({ node: makeNode({ id: "vid-1", type: "video", media: imagePreview("v") }) }),
-      makeCanvasNode({ node: makeNode({ id: "aud-1", type: "audio", media: imagePreview("a") }) }),
-      makeCanvasNode({ node: makeNode({ id: "txt-1", type: "text", media: undefined }) }),
-    ]) {
-      const otherView = await render(
-        <CanvasContextMenu
-          {...noopMenuCallbacks}
-          onInpaint={(nodeID) => inpaintedIDs.push(nodeID)}
-          record={ineligible}
-          menu={{ kind: "node", anchor: menuPointAnchor(20, 20), returnFocus: null, nodeID: ineligible.node.id, selectedIDs: [ineligible.node.id], taskLocked: false }}
-        />,
-      );
-      expect(otherView.queryTestID("node-context-inpaint")).toBeNull();
-      await otherView.unmount();
-    }
+    expect(menuView.queryTestID("node-context-inpaint")).toBeNull();
+    expect(menuView.queryTestID("node-context-save-prompt")).toBeNull();
+    expect(menuView.byTestID("node-context-metadata").textContent).toContain("来源信息");
+    await menuView.unmount();
   });
 
   test("exposes MediaViewer inpaint orb and stage menu for canvas image versions and hides them for library items", async () => {
@@ -738,20 +775,43 @@ describe("Image inpaint dual entries and canvas orchestration", () => {
         }}
       />,
     );
-    const cropOrb = viewerView.byTestID("viewer-crop-button");
-    const annotateOrb = viewerView.byTestID("viewer-annotate-button");
-    const inpaintOrb = viewerView.byTestID<HTMLButtonElement>("viewer-inpaint-button");
-    expect(cropOrb.nextElementSibling).toBe(annotateOrb);
-    expect(annotateOrb.nextElementSibling).toBe(inpaintOrb);
-    expect(inpaintOrb.disabled).toBe(false);
-    await click(inpaintOrb);
-    expect(inpaintTargets).toEqual([
-      { mode: "inpaint", sourceNodeID: "node-src", sourceAssetID: "asset-v1", media: v1.media! },
-    ]);
-    await act(async () => {
-      viewerView.byTestID("media-viewer-stage").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+    await click(viewerView.byTestID("viewer-edit-button"));
+    await waitFor(
+      () => Boolean(viewerView.queryTestID("viewer-edit-inpaint")),
+      "edit dropdown open",
+    );
+    const inpaintItem = viewerView.byTestID("viewer-edit-inpaint");
+    expect(inpaintItem.hasAttribute("data-disabled")).toBe(false);
+    await click(inpaintItem);
+    expect(inpaintTargets).toHaveLength(1);
+    expect(inpaintTargets[0]).toMatchObject({
+      mode: "inpaint",
+      sourceNodeID: "node-src",
+      sourceAssetID: "asset-v1",
+      media: v1.media!,
     });
-    await flushMicrotasks(2);
+    await act(async () => {
+      viewerView
+        .byTestID("media-viewer-stage")
+        .dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 40,
+            clientY: 40,
+          }),
+        );
+    });
+    await waitFor(() => Boolean(viewerView.queryTestID("viewer-stage-edit")), "stage menu open");
+    const editSubTrigger = viewerView.byTestID("viewer-stage-edit");
+    await act(async () => {
+      editSubTrigger.focus();
+    });
+    await pressKey(editSubTrigger, "ArrowRight");
+    await waitFor(
+      () => Boolean(viewerView.queryTestID("viewer-stage-inpaint")),
+      "stage submenu open",
+    );
     await click(viewerView.byTestID("viewer-stage-inpaint"));
     expect(inpaintTargets).toHaveLength(2);
     await viewerView.unmount();
@@ -765,7 +825,7 @@ describe("Image inpaint dual entries and canvas orchestration", () => {
         }}
       />,
     );
-    expect(libView.queryTestID("viewer-inpaint-button")).toBeNull();
+    expect(libView.queryTestID("viewer-edit-button")).toBeNull();
     await libView.unmount();
   });
 
@@ -934,8 +994,10 @@ describe("Image inpaint dual entries and canvas orchestration", () => {
         media: sourceMedia,
       });
     });
-    await waitFor(() => Boolean(view.queryTestID("viewer-inpaint-button")), "viewer opened");
-    await click(view.byTestID("viewer-inpaint-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-button")), "viewer opened");
+    await click(view.byTestID("viewer-edit-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-inpaint")), "edit menu open");
+    await click(view.byTestID("viewer-edit-inpaint"));
     await waitFor(
       () => view.queryTestID("media-viewer") === null && Boolean(view.queryTestID("image-editor-stage")),
       "switched to inpaint modal",

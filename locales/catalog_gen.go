@@ -31957,3 +31957,51 @@ func ViewerDerivationParamWatermarkOpacity() string {
 func (msgs Messages) ViewerDerivationParamWatermarkOpacity() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationParamWatermarkOpacity", nil)
 }
+
+// CanvasActionBarAriaLabel says "Node actions"
+// in the language the app shows.
+//
+// Accessible toolbar label for the floating action bar above a selected
+// canvas media node.
+func CanvasActionBarAriaLabel() string { return In(i18n.Locale()).CanvasActionBarAriaLabel() }
+
+// CanvasActionBarAriaLabel says "Node actions"
+// in the language of msgs.
+//
+// Accessible toolbar label for the floating action bar above a selected
+// canvas media node.
+func (msgs Messages) CanvasActionBarAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasActionBarAriaLabel", nil)
+}
+
+// MediaActionEdit says "Edit"
+// in the language the app shows.
+//
+// Dropdown trigger and submenu label grouping media editing tools in the
+// canvas node action bar and media viewer.
+func MediaActionEdit() string { return In(i18n.Locale()).MediaActionEdit() }
+
+// MediaActionEdit says "Edit"
+// in the language of msgs.
+//
+// Dropdown trigger and submenu label grouping media editing tools in the
+// canvas node action bar and media viewer.
+func (msgs Messages) MediaActionEdit() string {
+	return Catalog.Format(msgs.locale, "mediaActionEdit", nil)
+}
+
+// ViewerFilmstripAriaLabel says "Version filmstrip"
+// in the language the app shows.
+//
+// Accessible label for the horizontal version thumbnail filmstrip in the
+// media viewer.
+func ViewerFilmstripAriaLabel() string { return In(i18n.Locale()).ViewerFilmstripAriaLabel() }
+
+// ViewerFilmstripAriaLabel says "Version filmstrip"
+// in the language of msgs.
+//
+// Accessible label for the horizontal version thumbnail filmstrip in the
+// media viewer.
+func (msgs Messages) ViewerFilmstripAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerFilmstripAriaLabel", nil)
+}

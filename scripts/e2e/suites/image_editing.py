@@ -381,8 +381,8 @@ def _run_image_inpaint_flow(
     inpaint_provider_id = str(inpaint_provider["id"])
     edit_prompt = "Replace the painted top-right area with bright cyan"
 
-    # 入口 1：画布右键菜单打开局部重绘，确认默认态与共享 ModelPicker 后 Escape 静默关闭
-    dom.node_context(automation, source_id, "node-context-inpaint")
+    # 入口 1：画布 Node Action Bar「编辑」下拉打开局部重绘，确认默认态与共享 ModelPicker 后 Escape 静默关闭
+    dom.click_node_action_edit(automation, source_id, "inpaint")
     _wait_inpaint_editor_ready(automation, 400, 300)
     assert "局部重绘" in dom.text_of(automation, ".image-editor-header")
     wait_for(
@@ -411,7 +411,7 @@ def _run_image_inpaint_flow(
     # 切换至「全部隐藏」连线模式，验证局部重绘建连触发只读成线回显并淡出收回
     _select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
-    # 入口 2：共用大查看器（确认舞台右键菜单亦有「局部重绘」，再点击右上角圆形工具按钮打开且不叠弹窗）
+    # 入口 2：共用大查看器（确认舞台右键菜单「编辑」子菜单亦有「局部重绘」，再点击右上角「编辑」下拉打开且不叠弹窗）
     card_rect = dom.rect_of(automation, f'[data-id="{source_id}"] .node-main-card')
     dom.double_click(
         automation,
@@ -419,19 +419,22 @@ def _run_image_inpaint_flow(
         point=(card_rect["left"] + card_rect["width"] * 0.8, card_rect["top"] + card_rect["height"] * 0.2),
     )
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer for inpaint entry", visible=True)
-    dom.wait_selector(automation, "[data-testid=viewer-inpaint-button]", "viewer inpaint orb", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-edit-button]", "viewer edit button", visible=True)
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
         "[data-testid=media-viewer-stage]",
         client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.5),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-inpaint]", "viewer stage inpaint menu item", visible=True)
     rd.press_keycode(KEY_ESC)
+    if dom.exists(automation, "[data-testid=viewer-stage-menu]"):
+        rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=viewer-stage-menu]", "viewer stage menu closed", absent=True)
     assert dom.exists(automation, "[data-testid=media-viewer]")
 
-    rd.click_selector(automation, "[data-testid=viewer-inpaint-button]")
+    dom.click_viewer_edit(automation, "inpaint", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before inpaint editor", absent=True)
     _wait_inpaint_editor_ready(automation, 400, 300)
 
@@ -649,7 +652,7 @@ def _run_image_inpaint_flow(
         "return (await window.mygo.call('Generation.ListImageEditModels', 2)).models.length===2;",
         "two compatible inpaint models registered",
     )
-    dom.node_context(automation, source_id, "node-context-inpaint")
+    dom.click_node_action_edit(automation, source_id, "inpaint")
     _wait_inpaint_editor_ready(automation, 400, 300)
     dom.wait_selector(automation, INPAINT_MODEL_SELECT, "1280x860 multi-model selector", visible=True)
     wait_for(
@@ -722,8 +725,8 @@ def _run_image_editing_flow(
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
 
-        # 入口 1：画布右键菜单打开图片编辑视口，验证初始焦点与 Space 拖拽平移，再按 Escape 静默退出
-        dom.node_context(automation, source_id, "node-context-crop")
+        # 入口 1：画布 Node Action Bar「编辑」下拉打开图片编辑视口，验证初始焦点与 Space 拖拽平移，再按 Escape 静默退出
+        dom.click_node_action_edit(automation, source_id, "crop")
         _wait_editor_ready(automation, 400, 300)
         assert _read_crop_dimensions(automation) == (400, 300)
         assert "裁剪图片" in dom.text_of(automation, ".image-editor-header")
@@ -762,7 +765,7 @@ def _run_image_editing_flow(
         # 切换至「全部隐藏」连线模式，以便验收裁剪自动建连触发只读成线回显并淡出
         _select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
-        # 入口 2：共用大查看器（确认舞台右键菜单亦有「裁剪」，再点右上角圆形工具按钮打开且不叠弹窗）
+        # 入口 2：共用大查看器（确认舞台右键菜单「编辑」子菜单亦有「裁剪」，再点右上角「编辑」下拉打开且不叠弹窗）
         card_rect = dom.rect_of(automation, f'[data-id="{source_id}"] .node-main-card')
         dom.double_click(
             automation,
@@ -770,19 +773,22 @@ def _run_image_editing_flow(
             point=(card_rect["left"] + card_rect["width"] * 0.8, card_rect["top"] + card_rect["height"] * 0.2),
         )
         dom.wait_selector(automation, "[data-testid=media-viewer]", "source media viewer", visible=True)
-        dom.wait_selector(automation, "[data-testid=viewer-crop-button]", "viewer crop orb", visible=True)
+        dom.wait_selector(automation, "[data-testid=viewer-edit-button]", "viewer edit button", visible=True)
         stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
         dom.context_menu(
             automation,
             "[data-testid=media-viewer-stage]",
             client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.5),
         )
+        dom.open_viewer_stage_edit_submenu(automation, rd=rd)
         dom.wait_selector(automation, "[data-testid=viewer-stage-crop]", "viewer stage crop menu item", visible=True)
         rd.press_keycode(KEY_ESC)
+        if dom.exists(automation, "[data-testid=viewer-stage-menu]"):
+            rd.press_keycode(KEY_ESC)
         dom.wait_selector(automation, "[data-testid=viewer-stage-menu]", "viewer stage menu closed", absent=True)
         assert dom.exists(automation, "[data-testid=media-viewer]")
 
-        rd.click_selector(automation, "[data-testid=viewer-crop-button]")
+        dom.click_viewer_edit(automation, "crop", rd=rd)
         dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before editor", absent=True)
         _wait_editor_ready(automation, 400, 300)
 
@@ -950,7 +956,7 @@ def _run_image_editing_flow(
         dom.close_viewer(automation)
 
         # 再次裁剪源节点：验证无重叠错开布局与 16:9 预设，随后验证单步 Ctrl+Z / Ctrl+Shift+Z 双向撤销重做
-        dom.node_context(automation, source_id, "node-context-crop")
+        dom.click_node_action_edit(automation, source_id, "crop")
         _wait_editor_ready(automation, 400, 300)
         _click_editor_button(automation, rd, "16:9")
         wait_for(
@@ -1079,7 +1085,7 @@ def _run_inpaint_model_selector_narrow_flow(
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
 
-        dom.node_context(automation, source_id, "node-context-inpaint")
+        dom.click_node_action_edit(automation, source_id, "inpaint")
         _wait_inpaint_editor_ready(automation, 240, 160)
         wait_for(automation, "const el=document.querySelector('[data-testid=image-inpaint-model-select]');return Boolean(el&&el.textContent.includes('MiniMax 工作室'));", "860x560 single-model trigger shows MiniMax 工作室")
         _assert_inpaint_model_control_geometry(
@@ -1092,7 +1098,7 @@ def _run_inpaint_model_selector_narrow_flow(
             automation, "MiniMax 备用线路", base_url=fake.base_url, api_key="inpaint-e2e-key", models=("MiniMax-H3-Image",),
         )
         wait_for(automation, "return (await window.mygo.call('Generation.ListImageEditModels', 2)).models.length===2;", "860x560 two compatible inpaint models registered")
-        dom.node_context(automation, source_id, "node-context-inpaint")
+        dom.click_node_action_edit(automation, source_id, "inpaint")
         _wait_inpaint_editor_ready(automation, 240, 160)
         dom.wait_selector(automation, INPAINT_MODEL_SELECT, "860x560 multi-model selector", visible=True)
         wait_for(automation, "const el=document.querySelector('[data-testid=image-inpaint-model-select]');return Boolean(el&&el.textContent.includes('MiniMax 工作室'));", "860x560 multi-model selector shows MiniMax 工作室")

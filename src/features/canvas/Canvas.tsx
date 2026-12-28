@@ -682,6 +682,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setError,
     closeEditing: () => setEditing(null),
     closeViewer: () => setViewer(null),
+    restoreViewer: (snapshot) => setViewer(snapshot),
     handoffFocusToNodeCard,
     pauseAndReadVideoPosition: playback.pauseAndReadVideoPosition,
     onDerivedTaskSubmitted,
@@ -1166,20 +1167,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               {...nodeActions}
               openSaveDesignSheetSelection={openSaveDesignSheetSelection}
               openImageEdit={derivedMedia.imageEdit.openFromNode}
-              openVideoTrim={(nodeID) => derivedMedia.submission.openFromNode("video_trim", nodeID)}
-              openVideoSpeed={(nodeID) =>
-                derivedMedia.submission.openFromNode("video_speed", nodeID)
-              }
-              openAudioFade={(nodeID) => derivedMedia.submission.openFromNode("audio_fade", nodeID)}
-              openVideoMux={(nodeID) =>
-                derivedMedia.submission.openFromNode("video_mux_audio", nodeID)
-              }
-              openVideoOverlayText={(nodeID) =>
-                derivedMedia.submission.openFromNode("video_overlay_text", nodeID)
-              }
-              openVideoWatermark={(nodeID) =>
-                derivedMedia.submission.openFromNode("video_overlay_watermark", nodeID)
-              }
+              openDerivedMedia={derivedMedia.submission.openFromNode}
               extractVideoFrame={derivedMedia.videoFrameExtract.extractFromCanvasNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}
@@ -1235,6 +1223,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               batchExportRequest={batchExportRequest}
               setBatchExportRequest={setBatchExportRequest}
               hasOpenViewer={Boolean(viewer)}
+              hasOverlay={hasOverlay}
+              selectedAnchor={selectedAnchor}
               exportState={mediaExport.state}
               overlays={renderOverlays?.(overlaySlot)}
               versionDragGhost={versionDrag.ghost}

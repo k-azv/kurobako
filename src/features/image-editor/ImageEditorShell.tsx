@@ -27,36 +27,29 @@ import {
   tryCapturePointer,
   tryReleasePointer,
   zoomViewportAtPoint,
-  type ImageEditorPoint,
-  type ImageEditorSize,
-  type ImageEditorViewportGeometry,
-  type ImageEditorViewportState,
-} from "./imageEditorViewport";
+  type ImageViewportGeometry,
+  type ImagePoint,
+  type ImageSize,
+  type ImageViewportState,
+  type ImageZoomControlsState,
+} from "@/components/shared/imageViewport";
 
 export interface ImageEditorStageContext {
   readonly image: HTMLImageElement;
   readonly naturalWidth: number;
   readonly naturalHeight: number;
-  readonly viewport: ImageEditorViewportGeometry;
+  readonly viewport: ImageViewportGeometry;
   readonly isSpacePanning: boolean;
-  readonly stagePointFromClient: (clientX: number, clientY: number) => ImageEditorPoint;
-  readonly imageToStage: (point: ImageEditorPoint) => ImageEditorPoint;
-  readonly stageToImage: (point: ImageEditorPoint) => ImageEditorPoint;
+  readonly stagePointFromClient: (clientX: number, clientY: number) => ImagePoint;
+  readonly imageToStage: (point: ImagePoint) => ImagePoint;
+  readonly stageToImage: (point: ImagePoint) => ImagePoint;
 }
 
-export interface ImageEditorToolbarContext {
-  readonly ready: boolean;
+export interface ImageEditorToolbarContext extends ImageZoomControlsState {
   readonly naturalWidth: number;
   readonly naturalHeight: number;
-  readonly zoom: number;
   readonly fitScale: number;
   readonly isFitted: boolean;
-  readonly canZoomIn: boolean;
-  readonly canZoomOut: boolean;
-  readonly zoomIn: () => void;
-  readonly zoomOut: () => void;
-  readonly fitToView: () => void;
-  readonly setActualSize: () => void;
 }
 
 export interface ImageEditorShellProps {
@@ -82,7 +75,7 @@ interface ActivePan {
   readonly pointerId: number;
   readonly startClientX: number;
   readonly startClientY: number;
-  readonly startViewport: ImageEditorViewportState;
+  readonly startViewport: ImageViewportState;
   readonly startIsFitted: boolean;
 }
 
@@ -142,13 +135,13 @@ export function ImageEditorShell({
     stageRef.current = node;
     setStageNode(node);
   }, []);
-  const [stageSize, setStageSize] = useState<ImageEditorSize>({ width: 0, height: 0 });
+  const [stageSize, setStageSize] = useState<ImageSize>({ width: 0, height: 0 });
   const { state: loadState, retry } = useCorsStageImage({
     open,
     sourceURL,
     onLoaded: onImageLoaded,
   });
-  const [viewportState, setViewportState] = useState<ImageEditorViewportState>({
+  const [viewportState, setViewportState] = useState<ImageViewportState>({
     zoom: 1,
     panX: 0,
     panY: 0,
@@ -160,7 +153,7 @@ export function ImageEditorShell({
   activePanRef.current = activePan;
   const isPanning = activePan !== null;
 
-  const imageSize = useMemo<ImageEditorSize>(
+  const imageSize = useMemo<ImageSize>(
     () =>
       loadState.status === "ready"
         ? { width: loadState.naturalWidth, height: loadState.naturalHeight }
@@ -446,7 +439,7 @@ export function ImageEditorShell({
   );
 
   const stagePointFromClient = useCallback(
-    (clientX: number, clientY: number): ImageEditorPoint => {
+    (clientX: number, clientY: number): ImagePoint => {
       const rect = stageNode?.getBoundingClientRect();
       if (!rect) return { x: clientX, y: clientY };
       return { x: clientX - rect.left, y: clientY - rect.top };
@@ -455,12 +448,12 @@ export function ImageEditorShell({
   );
 
   const mapImageToStage = useCallback(
-    (point: ImageEditorPoint) => imageToStage(viewport, point),
+    (point: ImagePoint) => imageToStage(viewport, point),
     [viewport],
   );
 
   const mapStageToImage = useCallback(
-    (point: ImageEditorPoint) => stageToImage(viewport, point),
+    (point: ImagePoint) => stageToImage(viewport, point),
     [viewport],
   );
 

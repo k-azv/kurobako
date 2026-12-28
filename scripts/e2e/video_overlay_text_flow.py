@@ -764,37 +764,33 @@ def _run_video_overlay_viewer_entry_flow(
     dom.context_menu(automation, v1_thumb)
     dom.wait_selector(automation, "[data-testid=version-context-preview]", "version context preview for overlay", visible=True)
     dom.click(automation, "[data-testid=version-context-preview]")
-    dom.wait_selector(automation, "[data-testid=viewer-overlay-text-button]", "viewer overlay text orb", visible=True)
-    orb_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-tools] button[data-testid]')]"
+    dom.open_viewer_edit_menu(automation, rd=rd)
+    edit_ids = automation.eval(
+        "return [...document.querySelectorAll('[data-testid=viewer-edit-menu] [role=menuitem]')]"
         ".map(el=>el.dataset.testid);"
     )
-    mux_idx = orb_ids.index("viewer-mux-audio-button")
-    assert orb_ids[mux_idx + 1] == "viewer-overlay-text-button", orb_ids
+    mux_idx = edit_ids.index("viewer-edit-mux-audio")
+    assert edit_ids[mux_idx + 1] == "viewer-edit-overlay-text", edit_ids
 
-    rd.click_selector(automation, "[data-testid=viewer-overlay-text-button]")
-    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before overlay modal (orb)", absent=True)
-    _wait_overlay_modal_ready(automation, "viewer orb overlay modal")
+    rd.click_selector(automation, "[data-testid=viewer-edit-overlay-text]")
+    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before overlay modal (edit menu)", absent=True)
+    _wait_overlay_modal_ready(automation, "viewer edit overlay modal")
     assert automation.eval("return document.querySelector('[data-testid=video-overlay-confirm]').disabled;") is True
     dom.wait_selector(automation, "[data-testid=video-overlay-empty-hint]", "empty hint on blank initial subtitle", visible=True)
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", "overlay modal closed from orb", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", "overlay modal closed from edit menu", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage restored for overlay", visible=True)
 
-    if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
-        dom.click(automation, f"[data-testid=version-trigger-{mv_video_id}]")
-        dom.wait_selector(automation, f"[data-testid=version-strip-{mv_video_id}]", "mv version strip reopened for overlay", visible=True)
-    dom.context_menu(automation, v1_thumb)
-    dom.click(automation, "[data-testid=version-context-preview]")
-    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage reopened for overlay", visible=True)
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
         "[data-testid=media-viewer-stage]",
         client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.45),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-overlay-text]", "viewer stage overlay item", visible=True)
     stage_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-menu] [role=menuitem]')]"
+        "return [...document.querySelectorAll('[data-testid=viewer-stage-edit-menu] [role=menuitem]')]"
         ".map(el=>el.dataset.testid);"
     )
     stage_mux_idx = stage_ids.index("viewer-stage-mux-audio")
@@ -805,6 +801,8 @@ def _run_video_overlay_viewer_entry_flow(
     _wait_overlay_modal_ready(automation, "viewer stage overlay modal")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", "overlay modal closed from stage", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer restored after stage overlay cancel", visible=True)
+    dom.close_viewer(automation)
     assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
 
@@ -860,14 +858,14 @@ def _run_video_overlay_short_e2e_flow(
         automation.eval("return [...document.querySelectorAll('.react-flow__edge')].map(e=>e.dataset.id);")
     )
 
-    dom.context_menu(automation, f'[data-id="{source_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-overlay-text]", "canvas overlay text menu item", visible=True)
+    dom.open_node_action_edit_menu(automation, source_video_id, rd=rd)
+    dom.wait_selector(automation, "[data-testid=node-action-bar-overlay-text]", "canvas overlay text menu item", visible=True)
     menu_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=node-context-menu] [role=menuitem]')]"
+        "return [...document.querySelectorAll('[data-testid=node-action-bar-edit-menu] [role=menuitem]')]"
         ".map(el=>el.dataset.testid);"
     )
-    assert menu_ids[menu_ids.index("node-context-mux-audio") + 1] == "node-context-overlay-text", menu_ids
-    rd.click_selector(automation, "[data-testid=node-context-overlay-text]")
+    assert menu_ids[menu_ids.index("node-action-bar-mux-audio") + 1] == "node-action-bar-overlay-text", menu_ids
+    rd.click_selector(automation, "[data-testid=node-action-bar-overlay-text]")
     catalog = _wait_overlay_modal_ready(automation, "short overlay modal")
     default_family = str(catalog["default_family"])
 
@@ -1150,9 +1148,7 @@ def _run_video_overlay_stress_cancel_flow(
     # 确认节点在视口内再打开右键菜单
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before stress overlay cancel test")
-    dom.context_menu(automation, f'[data-id="{stress_video_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-overlay-text]", "canvas overlay item for stress video", visible=True)
-    rd.click_selector(automation, "[data-testid=node-context-overlay-text]")
+    dom.click_node_action_edit(automation, stress_video_id, "overlay-text", rd=rd)
     _wait_overlay_modal_ready(automation, "stress overlay modal")
     dom.set_input(automation, "video-overlay-text-input", "长耗时字幕取消测试")
     wait_for(
@@ -1248,11 +1244,11 @@ def run_narrow_locale_overlay_text_flow(
 
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
-        dom.context_menu(automation, f'[data-id="{video_id}"] .node-main-card')
-        dom.wait_selector(automation, "[data-testid=node-context-overlay-text]", f"{locale_tag} narrow overlay menu", visible=True)
+        dom.open_node_action_edit_menu(automation, video_id, rd=rd)
+        dom.wait_selector(automation, "[data-testid=node-action-bar-overlay-text]", f"{locale_tag} narrow overlay menu", visible=True)
         expected_menu_label = "标题与字幕" if is_zh else "Titles & Subtitles"
-        assert dom.text_of(automation, "[data-testid=node-context-overlay-text]") == expected_menu_label
-        rd.click_selector(automation, "[data-testid=node-context-overlay-text]")
+        assert dom.text_of(automation, "[data-testid=node-action-bar-overlay-text]") == expected_menu_label
+        rd.click_selector(automation, "[data-testid=node-action-bar-overlay-text]")
         _wait_overlay_modal_ready(automation, f"{locale_tag} narrow overlay modal")
         _assert_overlay_modal_layout(
             automation,

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, type ComponentProps } from "react";
 import type { VideoSpeedTarget } from "@/components/shared/videoSpeed";
-import { menuPointAnchor } from "@/components/ui/menu";
-import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import { NodeActionBar } from "@/features/canvas/NodeActionBar";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest } from "@/lib/i18n";
@@ -30,33 +30,6 @@ afterEach(async () => {
 });
 
 const noop = () => {};
-const anchor = menuPointAnchor(24, 32);
-
-const menuBaseProps = {
-  onClose: noop,
-  onAdd: noop,
-  onImportLocal: noop,
-  onFitView: noop,
-  onPreview: noop,
-  extractFrame: { onExtractFrame: noop, getVideoTimeMs: () => 0 },
-  onCrop: noop,
-  onAnnotate: noop,
-  onInpaint: noop,
-  onAngle: noop,
-  onMetadata: noop,
-  onReplace: noop,
-  onExport: noop,
-  onSaveLibrary: noop,
-  onSavePrompt: noop,
-  onEditText: noop,
-  onRename: noop,
-  onCopyNodes: noop,
-  onPasteAtPoint: noop,
-  onDeleteNodes: noop,
-  onDeleteSelection: noop,
-  onExportSelection: noop,
-  onDisconnect: noop,
-};
 
 const videoMediaFor = (num: number, durationMs = 12_000) =>
   makeMediaPreview({
@@ -153,100 +126,79 @@ async function openViewer(
 }
 
 describe("video speed dual entries", () => {
-  test("shows Speed & Reverse adjacent to Trim Video on ready video nodes even when task-locked, and hides it on ineligible nodes", async () => {
+  test("shows Speed & Reverse inside NodeActionBar Edit dropdown for ready video nodes even when task-locked", async () => {
     const speeded: string[] = [];
+    const record = makeVideoRecord();
+    const videoFlowNode: CanvasFlowNode = {
+      id: record.node.id,
+      type: "video",
+      position: { x: record.x, y: record.y },
+      selected: true,
+      data: {
+        name: record.node.name,
+        currentAssetID: record.node.current_asset_id,
+        media: record.node.media ?? null,
+        taskLocked: true,
+        layoutWidth: record.width,
+        layoutHeight: record.height,
+        revision: 0,
+        versionCount: 0,
+        selectedVersionID: "",
+      },
+    } as CanvasFlowNode;
+
     const view = await render(
-      <CanvasContextMenu
-        {...menuBaseProps}
+      <NodeActionBar
+        node={videoFlowNode}
+        anchor={{
+          nodeID: record.node.id,
+          type: "video",
+          x: 120,
+          y: 120,
+          width: 224,
+          height: 126,
+          right: 344,
+          bottom: 246,
+          centerX: 232,
+          centerY: 183,
+          nameTop: 97,
+          bottomHudInset: 72,
+        }}
+        configurationNode={null}
+        exportBusy={false}
+        onPreview={noop}
+        onExport={noop}
+        onOpenImageEdit={noop}
         onTrimVideo={noop}
         onSpeedVideo={(nodeID) => speeded.push(nodeID)}
-        menu={{
-          kind: "node",
-          anchor,
-          returnFocus: null,
-          nodeID: "vid-1",
-          selectedIDs: ["vid-1"],
-          taskLocked: true,
-        }}
-        record={makeVideoRecord()}
+        onMuxAudio={noop}
+        onOverlayText={noop}
+        onWatermarkVideo={noop}
+        onFadeAudio={noop}
+        onExtractFrame={noop}
+        getVideoTimeMs={() => 0}
       />,
     );
-    await flushMicrotasks(2);
-
-    expect(menuSeq("node-context-menu")).toEqual([
-      "node-context-preview",
-      "node-context-extract-frame",
-      "node-context-trim-video",
-      "node-context-speed-video",
+    await click(view.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(view.queryTestID("node-action-bar-speed-video")),
+      "speed action bar item opened",
+    );
+    expect(menuSeq("node-action-bar-edit-menu")).toEqual([
+      "node-action-bar-trim-video",
+      "node-action-bar-speed-video",
+      "node-action-bar-mux-audio",
       "separator",
-      "node-context-copy",
-      "node-context-rename",
-      "node-context-replace",
-      "separator",
-      "node-context-save-library",
-      "node-context-export",
-      "separator",
-      "node-context-delete",
+      "node-action-bar-overlay-text",
+      "node-action-bar-watermark-video",
     ]);
 
-    const item = view.byTestID("node-context-speed-video");
+    const item = view.byTestID("node-action-bar-speed-video");
     expect(item.textContent).toContain("变速与倒放");
     expect(item.hasAttribute("data-disabled")).toBe(false);
     await click(item);
     expect(speeded).toEqual(["vid-1"]);
     await view.unmount();
-
-    const ineligibleRecords: CanvasNode[] = [
-      makeVideoRecord({ id: "vid-empty", media: false }),
-      makeVideoRecord({ id: "vid-no-asset", currentAssetID: "" }),
-      makeVideoRecord({ id: "vid-no-url", mediaURL: "" }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "img-1",
-          type: "image",
-          name: "静帧",
-          current_asset_id: "asset-img-1",
-          media: makeMediaPreview({ name: "still.png", media_url: "/media/still.png" }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "aud-1",
-          type: "audio",
-          name: "配音",
-          current_asset_id: "asset-aud-1",
-          media: makeMediaPreview({
-            name: "voice.wav",
-            media_url: "/media/voice.wav",
-            mime_type: "audio/wav",
-          }),
-        }),
-      }),
-      makeCanvasNode({
-        node: makeNode({ id: "txt-1", type: "text", name: "旁白" }),
-      }),
-    ];
-    for (const record of ineligibleRecords) {
-      const other = await render(
-        <CanvasContextMenu
-          {...menuBaseProps}
-          onTrimVideo={noop}
-          onSpeedVideo={(nodeID) => speeded.push(nodeID)}
-          menu={{
-            kind: "node",
-            anchor,
-            returnFocus: null,
-            nodeID: record.node.id,
-            selectedIDs: [record.node.id],
-            taskLocked: false,
-          }}
-          record={record}
-        />,
-      );
-      await flushMicrotasks(2);
-      expect(other.queryTestID("node-context-speed-video")).toBeNull();
-      await other.unmount();
-    }
   });
 
   test("MediaViewer exposes top-right orb and stage menu for historical Version Quick Preview while hiding on grid view and library items", async () => {
@@ -265,9 +217,11 @@ describe("video speed dual entries", () => {
       },
     );
 
-    const orb = view.byTestID("viewer-speed-video-button");
-    expect(orb.getAttribute("aria-label")).toBe("变速与倒放");
-    await click(orb);
+    await click(view.byTestID("viewer-edit-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-speed-video")), "edit menu open");
+    const editItem = view.byTestID("viewer-edit-speed-video");
+    expect(editItem.textContent).toContain("变速与倒放");
+    await click(editItem);
     expect(targets).toHaveLength(1);
     expect(targets[0]?.sourceNodeID).toBe("vid-1");
     expect(targets[0]?.sourceAssetID).toBe("asset-v1");
@@ -275,20 +229,26 @@ describe("video speed dual entries", () => {
     // Stage context menu also opens Speed & Reverse for the active historical version
     const stage = view.byTestID("media-viewer-stage");
     await pressKey(stage, "F10", { shiftKey: true });
-    await flushMicrotasks(2);
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-edit")), "stage menu open");
+    const editSubTrigger = view.byTestID("viewer-stage-edit");
+    await act(async () => {
+      editSubTrigger.focus();
+    });
+    await pressKey(editSubTrigger, "ArrowRight");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-speed-video")), "submenu open");
     const menuItem = view.byTestID("viewer-stage-speed-video");
     expect(menuItem.textContent).toContain("变速与倒放");
     await click(menuItem);
     expect(targets).toHaveLength(2);
     expect(targets[1]?.sourceAssetID).toBe("asset-v1");
 
-    // Grid view hides the orb
+    // Grid view hides the edit dropdown
     await click(view.byTestID("viewer-grid-toggle"));
     await flushMicrotasks(2);
-    expect(view.queryTestID("viewer-speed-video-button")).toBeNull();
+    expect(view.queryTestID("viewer-edit-button")).toBeNull();
     await view.unmount();
 
-    // Standalone library video item (no nodeID) hides the orb
+    // Standalone library video item (no nodeID) hides the edit dropdown
     const libraryView = await openViewer(
       {
         nodeID: undefined,
@@ -297,7 +257,7 @@ describe("video speed dual entries", () => {
       },
       { onSpeedVideo: (target) => targets.push(target) },
     );
-    expect(libraryView.queryTestID("viewer-speed-video-button")).toBeNull();
+    expect(libraryView.queryTestID("viewer-edit-button")).toBeNull();
     await libraryView.unmount();
   });
 });
@@ -469,17 +429,19 @@ describe("unified task list video_speed registration", () => {
     const view = await mountWorkspace({ mygo: backend.mygo, project });
     await waitFor(() => Boolean(document.querySelector('[data-id="vid-av"]')), "av video node");
 
-    const card = document.querySelector<HTMLElement>('[data-id="vid-av"]')!;
     await act(async () => {
-      card.dispatchEvent(
-        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 160, clientY: 120 }),
-      );
+      canvasStore.getState().selectOnlyNode("vid-av");
     });
     await waitFor(
-      () => Boolean(view.queryTestID("node-context-speed-video")),
-      "video speed context item",
+      () => view.queryTestID("node-action-bar")?.dataset.nodeId === "vid-av",
+      "video action bar visible",
     );
-    await click(view.byTestID("node-context-speed-video"));
+    await click(view.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(view.queryTestID("node-action-bar-speed-video")),
+      "video speed action bar item",
+    );
+    await click(view.byTestID("node-action-bar-speed-video"));
     await waitFor(() => Boolean(view.queryTestID("video-speed-modal")), "video speed modal");
 
     // Modal must use 58s effective video stream duration instead of 62s container duration

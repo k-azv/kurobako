@@ -57,7 +57,11 @@ import {
   type ImageEditorStageContext,
   type ImageEditorToolbarContext,
 } from "./ImageEditorShell";
-import { tryCapturePointer, tryReleasePointer, type ImageEditorPoint } from "./imageEditorViewport";
+import {
+  tryCapturePointer,
+  tryReleasePointer,
+  type ImagePoint,
+} from "@/components/shared/imageViewport";
 import { useImageEditModelSelection } from "./useImageEditModelSelection";
 
 export interface ImageInpaintModalProps {
@@ -153,7 +157,7 @@ function ImageInpaintModalContent({
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [phase, setPhase] = useState<InpaintPhase>("idle");
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [cursorStagePoint, setCursorStagePoint] = useState<ImageEditorPoint | null>(null);
+  const [cursorStagePoint, setCursorStagePoint] = useState<ImagePoint | null>(null);
 
   const engineRef = useRef<InpaintMaskEngine | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);

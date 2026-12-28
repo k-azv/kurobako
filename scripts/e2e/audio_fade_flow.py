@@ -482,11 +482,11 @@ def run_audio_fade_flow(
     src_sha = sha256_hex(src_disk_path)
     jobs_before = len(_list_project_tasks(automation, project_id))
 
-    # 2. 画布右键入口打开并验证默认 0/0 禁用状态与波形渲染，Escape 取消零入队
-    dom.context_menu(automation, f'[data-id="{audio_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-fade-audio]", "canvas audio fade item", visible=True)
-    assert dom.text_of(automation, "[data-testid=node-context-fade-audio]") == "音频淡入淡出"
-    rd.click_selector(automation, "[data-testid=node-context-fade-audio]")
+    # 2. 画布 Node Action Bar「编辑 -> 音频淡入淡出」入口打开并验证默认 0/0 禁用状态与波形渲染，Escape 取消零入队
+    dom.open_node_action_edit_menu(automation, audio_id, rd=rd)
+    dom.wait_selector(automation, "[data-testid=node-action-bar-fade-audio]", "canvas audio fade item", visible=True)
+    assert dom.text_of(automation, "[data-testid=node-action-bar-fade-audio]") == "音频淡入淡出"
+    rd.click_selector(automation, "[data-testid=node-action-bar-fade-audio]")
     _wait_audio_fade_modal_ready(automation, "canvas audio fade modal")
     assert automation.eval("return document.querySelector('[data-testid=audio-fade-in-input]').value;") == "0"
     assert automation.eval("return document.querySelector('[data-testid=audio-fade-out-input]').value;") == "0"
@@ -495,24 +495,23 @@ def run_audio_fade_flow(
     dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "audio fade modal escaped", absent=True)
     assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
-    # 3. MediaViewer 单音频舞台工具栏圆钮入口（先关查看器再开模态）
+    # 3. MediaViewer 单音频「编辑」下拉入口（先关查看器再开模态，Escape 取消自动还原查看器）
     dom.open_viewer(automation, audio_id)
-    dom.wait_selector(automation, "[data-testid=viewer-audio-fade-button]", "viewer audio fade orb", visible=True)
-    rd.click_selector(automation, "[data-testid=viewer-audio-fade-button]")
+    dom.click_viewer_edit(automation, "fade-audio", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before audio fade modal", absent=True)
-    _wait_audio_fade_modal_ready(automation, "viewer orb audio fade modal")
+    _wait_audio_fade_modal_ready(automation, "viewer edit audio fade modal")
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "viewer orb fade modal escaped", absent=True)
+    dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "viewer edit fade modal escaped", absent=True)
+    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer restored after audio fade cancel", visible=True)
 
-    # 4. MediaViewer 舞台右键菜单入口（先关查看器再开模态）
-    dom.open_viewer(automation, audio_id)
-    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage for audio fade", visible=True)
+    # 4. MediaViewer 舞台右键菜单「编辑」子菜单入口（先关查看器再开模态）
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
         "[data-testid=media-viewer-stage]",
         client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.45),
     )
+    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-stage-fade-audio]", "viewer stage audio fade item", visible=True)
     rd.click_selector(automation, "[data-testid=viewer-stage-fade-audio]")
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed from stage menu", absent=True)
@@ -701,8 +700,7 @@ def run_audio_fade_flow(
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
-    dom.context_menu(automation, f'[data-id="{stress_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-fade-audio]")
+    dom.click_node_action_edit(automation, stress_id, "fade-audio", rd=rd)
     _wait_audio_fade_modal_ready(automation, "stress OGG audio fade modal", require_waveform=False)
     rd.click_selector(automation, "[data-testid=audio-fade-in-preset-2000]")
     rd.click_selector(automation, "[data-testid=audio-fade-out-preset-2000]")
@@ -789,8 +787,7 @@ def run_audio_fade_flow(
         "helper node moved before undo+audio_fade test",
     )
 
-    dom.context_menu(automation, f'[data-id="{stress_id}"] .node-main-card')
-    rd.click_selector(automation, "[data-testid=node-context-fade-audio]")
+    dom.click_node_action_edit(automation, stress_id, "fade-audio", rd=rd)
     _wait_audio_fade_modal_ready(automation, "undo preservation audio fade modal", require_waveform=False)
     rd.click_selector(automation, "[data-testid=audio-fade-in-preset-2000]")
     rd.click_selector(automation, "[data-testid=audio-fade-out-preset-2000]")
@@ -904,11 +901,11 @@ def run_narrow_locale_audio_fade_flow(
 
     with RemoteDesktopSession(env) as rd:
         _ensure_focus(automation, rd)
-        dom.context_menu(automation, f'[data-id="{stress_id}"] .node-main-card')
-        dom.wait_selector(automation, "[data-testid=node-context-fade-audio]", f"{locale_tag} audio fade menu", visible=True)
+        dom.open_node_action_edit_menu(automation, stress_id, rd=rd)
+        dom.wait_selector(automation, "[data-testid=node-action-bar-fade-audio]", f"{locale_tag} audio fade menu", visible=True)
         expected_menu_label = "音频淡入淡出" if is_zh else "Audio Fade"
-        assert dom.text_of(automation, "[data-testid=node-context-fade-audio]") == expected_menu_label
-        rd.click_selector(automation, "[data-testid=node-context-fade-audio]")
+        assert dom.text_of(automation, "[data-testid=node-action-bar-fade-audio]") == expected_menu_label
+        rd.click_selector(automation, "[data-testid=node-action-bar-fade-audio]")
         _wait_audio_fade_modal_ready(automation, f"{locale_tag} 860x560 audio fade modal", require_waveform=False)
         _assert_audio_fade_modal_layout(automation, f"{locale_tag} 860x560 audio fade modal", check_no_cjk=not is_zh)
 
@@ -977,8 +974,7 @@ def run_narrow_locale_audio_fade_flow(
                 "return Boolean(a&&a.getAttribute('src')&&a.readyState>=1);",
                 "en narrow short audio ready",
             )
-            dom.context_menu(automation, f'[data-id="{short_id}"] .node-main-card')
-            rd.click_selector(automation, "[data-testid=node-context-fade-audio]")
+            dom.click_node_action_edit(automation, short_id, "fade-audio", rd=rd)
             _wait_audio_fade_modal_ready(automation, "en narrow short audio fade modal")
             dom.set_input(automation, "audio-fade-in-input", "1.5")
             wait_for(

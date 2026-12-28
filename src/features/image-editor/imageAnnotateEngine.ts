@@ -1,6 +1,6 @@
 import { IMAGE_ANNOTATE_TOOLS, type ImageAnnotateTool } from "@/lib/imageAnnotate";
 import { exportDerivedImageCanvas, type DerivedImageExportErrorCode } from "./imageDerivedExport";
-import type { ImageEditorPoint, ImageEditorSize } from "./imageEditorViewport";
+import type { ImagePoint, ImageSize } from "@/components/shared/imageViewport";
 
 export const IMAGE_ANNOTATE_EDITOR_TOOLS = [
   "select",
@@ -46,13 +46,13 @@ interface AnnotationBase {
 
 export interface BrushAnnotation extends AnnotationBase {
   readonly tool: "brush";
-  readonly points: ReadonlyArray<ImageEditorPoint>;
+  readonly points: ReadonlyArray<ImagePoint>;
 }
 
 export interface ArrowAnnotation extends AnnotationBase {
   readonly tool: "arrow";
-  readonly start: ImageEditorPoint;
-  readonly end: ImageEditorPoint;
+  readonly start: ImagePoint;
+  readonly end: ImagePoint;
 }
 
 export interface RectAnnotation extends AnnotationBase {
@@ -98,9 +98,9 @@ export interface AnnotationMetrics {
 }
 
 export interface ArrowGeometry {
-  readonly shaftEnd: ImageEditorPoint;
-  readonly leftWing: ImageEditorPoint;
-  readonly rightWing: ImageEditorPoint;
+  readonly shaftEnd: ImagePoint;
+  readonly leftWing: ImagePoint;
+  readonly rightWing: ImagePoint;
   readonly headLength: number;
 }
 
@@ -166,24 +166,24 @@ function roundTenth(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-function normalizeImageSize(imageSize: ImageEditorSize): ImageEditorSize {
+function normalizeImageSize(imageSize: ImageSize): ImageSize {
   return {
     width: Math.max(1, imageSize.width),
     height: Math.max(1, imageSize.height),
   };
 }
 
-function minShapeThreshold(imageSize: ImageEditorSize): number {
+function minShapeThreshold(imageSize: ImageSize): number {
   const safe = normalizeImageSize(imageSize);
   return Math.min(MIN_SHAPE_EXTENT, Math.min(safe.width, safe.height));
 }
 
-export function isPointInsideImage(point: ImageEditorPoint, imageSize: ImageEditorSize): boolean {
+export function isPointInsideImage(point: ImagePoint, imageSize: ImageSize): boolean {
   const safe = normalizeImageSize(imageSize);
   return point.x >= 0 && point.x <= safe.width && point.y >= 0 && point.y <= safe.height;
 }
 
-function clampPointToImage(point: ImageEditorPoint, imageSize: ImageEditorSize): ImageEditorPoint {
+function clampPointToImage(point: ImagePoint, imageSize: ImageSize): ImagePoint {
   const safe = normalizeImageSize(imageSize);
   return {
     x: clamp(point.x, 0, safe.width),
@@ -195,7 +195,7 @@ export function resolveTextBackgroundKind(color: ImageAnnotateColor): "dark" | "
   return color === "black" ? "light" : "dark";
 }
 
-export function computeAnnotationMetrics(imageSize: ImageEditorSize): AnnotationMetrics {
+export function computeAnnotationMetrics(imageSize: ImageSize): AnnotationMetrics {
   const safe = normalizeImageSize(imageSize);
   const base = Math.max(Math.min(safe.width, safe.height), 1);
   return {
@@ -213,8 +213,8 @@ export function computeAnnotationMetrics(imageSize: ImageEditorSize): Annotation
 }
 
 export function computeArrowGeometry(
-  start: ImageEditorPoint,
-  end: ImageEditorPoint,
+  start: ImagePoint,
+  end: ImagePoint,
   strokeWidth: number,
 ): ArrowGeometry {
   const dx = end.x - start.x;
@@ -241,7 +241,7 @@ export function computeArrowGeometry(
   };
 }
 
-export function buildSmoothBrushPath(points: ReadonlyArray<ImageEditorPoint>): string {
+export function buildSmoothBrushPath(points: ReadonlyArray<ImagePoint>): string {
   if (points.length === 0) return "";
   const first = points[0]!;
   if (points.length === 1) {
@@ -321,10 +321,10 @@ export function measureTextBox(
 }
 
 export function clampTextAnchor(
-  anchor: ImageEditorPoint,
-  boxSize: ImageEditorSize,
-  imageSize: ImageEditorSize,
-): ImageEditorPoint {
+  anchor: ImagePoint,
+  boxSize: ImageSize,
+  imageSize: ImageSize,
+): ImagePoint {
   const safe = normalizeImageSize(imageSize);
   const clampedX = boxSize.width >= safe.width ? 0 : clamp(anchor.x, 0, safe.width - boxSize.width);
   const clampedY =
@@ -333,12 +333,12 @@ export function clampTextAnchor(
 }
 
 function clipRayToImage(
-  start: ImageEditorPoint,
+  start: ImagePoint,
   dirX: number,
   dirY: number,
   length: number,
-  imageSize: ImageEditorSize,
-): ImageEditorPoint {
+  imageSize: ImageSize,
+): ImagePoint {
   const safe = normalizeImageSize(imageSize);
   let maxDist = length;
   if (dirX > 0) maxDist = Math.min(maxDist, (safe.width - start.x) / dirX);
@@ -353,11 +353,11 @@ function clipRayToImage(
 }
 
 function resolveArrowEnd(
-  start: ImageEditorPoint,
-  rawEnd: ImageEditorPoint,
-  imageSize: ImageEditorSize,
+  start: ImagePoint,
+  rawEnd: ImagePoint,
+  imageSize: ImageSize,
   shiftKey: boolean,
-): ImageEditorPoint {
+): ImagePoint {
   if (!shiftKey) {
     return clampPointToImage(rawEnd, imageSize);
   }
@@ -370,9 +370,9 @@ function resolveArrowEnd(
 }
 
 function resolveBoxRect(
-  start: ImageEditorPoint,
-  rawEnd: ImageEditorPoint,
-  imageSize: ImageEditorSize,
+  start: ImagePoint,
+  rawEnd: ImagePoint,
+  imageSize: ImageSize,
   shiftKey: boolean,
 ): AnnotationBounds {
   const safe = normalizeImageSize(imageSize);
@@ -404,10 +404,10 @@ function resolveBoxRect(
 
 export interface CreateBrushInput {
   readonly id: string;
-  readonly start: ImageEditorPoint;
+  readonly start: ImagePoint;
   readonly color: ImageAnnotateColor;
   readonly size: ImageAnnotateSize;
-  readonly imageSize: ImageEditorSize;
+  readonly imageSize: ImageSize;
 }
 
 export function createBrushAnnotation({
@@ -434,8 +434,8 @@ export function createBrushAnnotation({
 
 export function updateBrushPoints(
   annotation: BrushAnnotation,
-  rawPoint: ImageEditorPoint,
-  imageSize: ImageEditorSize,
+  rawPoint: ImagePoint,
+  imageSize: ImageSize,
 ): BrushAnnotation {
   const next = clampPointToImage(rawPoint, imageSize);
   const last = annotation.points[annotation.points.length - 1];
@@ -450,11 +450,11 @@ export function updateBrushPoints(
 
 export interface CreateVectorInput {
   readonly id: string;
-  readonly start: ImageEditorPoint;
-  readonly end: ImageEditorPoint;
+  readonly start: ImagePoint;
+  readonly end: ImagePoint;
   readonly color: ImageAnnotateColor;
   readonly size: ImageAnnotateSize;
-  readonly imageSize: ImageEditorSize;
+  readonly imageSize: ImageSize;
   readonly shiftKey: boolean;
 }
 
@@ -506,11 +506,11 @@ export function createEllipseAnnotation(input: CreateVectorInput): EllipseAnnota
 
 export interface CreateTextInput {
   readonly id: string;
-  readonly anchor: ImageEditorPoint;
+  readonly anchor: ImagePoint;
   readonly text: string;
   readonly color: ImageAnnotateColor;
   readonly size: ImageAnnotateSize;
-  readonly imageSize: ImageEditorSize;
+  readonly imageSize: ImageSize;
   readonly measureLine?: TextWidthMeasurer;
 }
 
@@ -535,7 +535,7 @@ export function createTextAnnotation(input: CreateTextInput): TextAnnotation | n
 export function updateTextAnnotation(
   annotation: TextAnnotation,
   nextText: string,
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
   measureLine?: TextWidthMeasurer,
 ): TextAnnotation | null {
   const normalized = nextText.replace(/\r\n?/g, "\n");
@@ -551,13 +551,13 @@ export function updateTextAnnotation(
   };
 }
 
-function strokeWidthFor(annotation: ImageAnnotation, imageSize: ImageEditorSize): number {
+function strokeWidthFor(annotation: ImageAnnotation, imageSize: ImageSize): number {
   return computeAnnotationMetrics(imageSize).strokeWidths[annotation.size];
 }
 
 export function getAnnotationBounds(
   annotation: ImageAnnotation,
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
   measureLine?: TextWidthMeasurer,
 ): AnnotationBounds {
   const strokeWidth = strokeWidthFor(annotation, imageSize);
@@ -636,12 +636,12 @@ const BRUSH_CURVE_MAX_SAMPLES = 256;
 const BRUSH_CURVE_FLATNESS_PX = 0.25;
 
 interface PathSegment {
-  readonly start: ImageEditorPoint;
-  readonly end: ImageEditorPoint;
-  readonly pointAt: (param: number) => ImageEditorPoint;
+  readonly start: ImagePoint;
+  readonly end: ImagePoint;
+  readonly pointAt: (param: number) => ImagePoint;
 }
 
-function createLineSegment(start: ImageEditorPoint, end: ImageEditorPoint): PathSegment {
+function createLineSegment(start: ImagePoint, end: ImagePoint): PathSegment {
   return {
     start,
     end,
@@ -653,11 +653,11 @@ function createLineSegment(start: ImageEditorPoint, end: ImageEditorPoint): Path
 }
 
 function evaluateQuadraticBezier(
-  start: ImageEditorPoint,
-  control: ImageEditorPoint,
-  end: ImageEditorPoint,
+  start: ImagePoint,
+  control: ImagePoint,
+  end: ImagePoint,
   param: number,
-): ImageEditorPoint {
+): ImagePoint {
   const inv = 1 - param;
   return {
     x: inv * inv * start.x + 2 * inv * param * control.x + param * param * end.x,
@@ -667,9 +667,9 @@ function evaluateQuadraticBezier(
 
 // 二阶差分 |P0 - 2P1 + P2| 决定二次贝塞尔相对弦的弯曲程度，等 t 分成 n 段后单段弦高上界为 |Δ| / (4 n²)
 function resolveQuadraticSampleCount(
-  start: ImageEditorPoint,
-  control: ImageEditorPoint,
-  end: ImageEditorPoint,
+  start: ImagePoint,
+  control: ImagePoint,
+  end: ImagePoint,
 ): number {
   const chordDeviation = Math.hypot(
     start.x - 2 * control.x + end.x,
@@ -679,7 +679,7 @@ function resolveQuadraticSampleCount(
   return clamp(count, BRUSH_CURVE_MIN_SAMPLES, BRUSH_CURVE_MAX_SAMPLES);
 }
 
-function buildBrushSegments(points: ReadonlyArray<ImageEditorPoint>): PathSegment[] {
+function buildBrushSegments(points: ReadonlyArray<ImagePoint>): PathSegment[] {
   if (points.length === 0) return [];
   const first = points[0]!;
   if (points.length === 1) return [createLineSegment(first, first)];
@@ -713,10 +713,10 @@ function buildBrushSegments(points: ReadonlyArray<ImageEditorPoint>): PathSegmen
 }
 
 function closestPointOnSegment(
-  point: ImageEditorPoint,
-  segStart: ImageEditorPoint,
-  segEnd: ImageEditorPoint,
-): { point: ImageEditorPoint; param: number } {
+  point: ImagePoint,
+  segStart: ImagePoint,
+  segEnd: ImagePoint,
+): { point: ImagePoint; param: number } {
   const dx = segEnd.x - segStart.x;
   const dy = segEnd.y - segStart.y;
   const lengthSq = dx * dx + dy * dy;
@@ -728,17 +728,17 @@ function closestPointOnSegment(
 }
 
 function distancePointToSegment(
-  point: ImageEditorPoint,
-  segStart: ImageEditorPoint,
-  segEnd: ImageEditorPoint,
+  point: ImagePoint,
+  segStart: ImagePoint,
+  segEnd: ImagePoint,
 ): number {
   const closest = closestPointOnSegment(point, segStart, segEnd).point;
   return Math.hypot(point.x - closest.x, point.y - closest.y);
 }
 
 function segmentRectEntryParam(
-  segStart: ImageEditorPoint,
-  segEnd: ImageEditorPoint,
+  segStart: ImagePoint,
+  segEnd: ImagePoint,
   width: number,
   height: number,
 ): number | null {
@@ -771,15 +771,15 @@ function segmentRectEntryParam(
 
 interface CurveImagePair {
   readonly dist: number;
-  readonly curvePoint: ImageEditorPoint;
-  readonly rectPoint: ImageEditorPoint;
+  readonly curvePoint: ImagePoint;
+  readonly rectPoint: ImagePoint;
 }
 
 function nearestCurvePointToImage(
   segment: PathSegment,
   dx: number,
   dy: number,
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
 ): CurveImagePair {
   const start = { x: segment.start.x + dx, y: segment.start.y + dy };
   const end = { x: segment.end.x + dx, y: segment.end.y + dy };
@@ -811,7 +811,7 @@ function pullEllipseIntoImage(
   dx: number,
   dy: number,
   strokeWidth: number,
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
 ): { dx: number; dy: number } {
   const halfStroke = strokeWidth / 2;
   const outerRx = annotation.width / 2 + halfStroke;
@@ -840,7 +840,7 @@ function pullSegmentsIntoImage(
   segments: ReadonlyArray<PathSegment>,
   dx: number,
   dy: number,
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
   allowedDistance = 0,
 ): { dx: number; dy: number } {
   let best: CurveImagePair | null = null;
@@ -862,7 +862,7 @@ export function moveAnnotation(
   annotation: ImageAnnotation,
   deltaX: number,
   deltaY: number,
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
   measureLine?: TextWidthMeasurer,
 ): ImageAnnotation {
   if (Math.abs(deltaX) <= MOVE_EPSILON && Math.abs(deltaY) <= MOVE_EPSILON) {
@@ -936,9 +936,9 @@ export function updateAnnotationStyle(
 
 function hitsAnnotation(
   annotation: ImageAnnotation,
-  point: ImageEditorPoint,
+  point: ImagePoint,
   tolerance: number,
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
   measureLine?: TextWidthMeasurer,
 ): boolean {
   const strokeWidth = strokeWidthFor(annotation, imageSize);
@@ -991,9 +991,9 @@ function hitsAnnotation(
 
 export function hitTestAnnotations(
   annotations: ReadonlyArray<ImageAnnotation>,
-  point: ImageEditorPoint,
+  point: ImagePoint,
   scale: number,
-  imageSize: ImageEditorSize,
+  imageSize: ImageSize,
   measureLine?: TextWidthMeasurer,
 ): ImageAnnotation | null {
   const tolerance = SCREEN_HIT_TOLERANCE_PX / Math.max(scale, 0.01);
@@ -1112,7 +1112,7 @@ function drawRoundedRectPath(
 
 function drawSmoothBrush(
   context: CanvasRenderingContext2D,
-  points: ReadonlyArray<ImageEditorPoint>,
+  points: ReadonlyArray<ImagePoint>,
 ): void {
   if (points.length === 0) return;
   const first = points[0]!;

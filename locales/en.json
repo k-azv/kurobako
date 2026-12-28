@@ -10390,5 +10390,17 @@
   "viewerDerivationParamWatermarkOpacity": "Opacity",
   "@viewerDerivationParamWatermarkOpacity": {
     "description": "Row label for the watermark opacity percentage in the media viewer source info panel."
+  },
+  "canvasActionBarAriaLabel": "Node actions",
+  "@canvasActionBarAriaLabel": {
+    "description": "Accessible toolbar label for the floating action bar above a selected canvas media node."
+  },
+  "mediaActionEdit": "Edit",
+  "@mediaActionEdit": {
+    "description": "Dropdown trigger and submenu label grouping media editing tools in the canvas node action bar and media viewer."
+  },
+  "viewerFilmstripAriaLabel": "Version filmstrip",
+  "@viewerFilmstripAriaLabel": {
+    "description": "Accessible label for the horizontal version thumbnail filmstrip in the media viewer."
   }
 }

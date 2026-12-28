@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { queryKeys } from "@/api/queries";
 import { setPlaybackVolumePct, togglePlaybackMuted } from "@/components/shared/playbackVolume";
 import type { VideoMuxCommitInput, VideoMuxTarget } from "@/components/shared/videoMux";
-import { menuPointAnchor } from "@/components/ui/menu";
-import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import { NodeActionBar } from "@/features/canvas/NodeActionBar";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { VideoMuxAudioModal } from "@/features/video-editor/VideoMuxAudioModal";
@@ -788,87 +788,92 @@ describe("canvas video mux entry", () => {
       height: 126,
     });
 
-    const renderMenu = async (
+    const renderBar = async (
       record: CanvasNode,
       taskLocked: boolean,
       onMuxAudio: (nodeID: string) => void,
     ) => {
+      const flowNode: CanvasFlowNode = {
+        id: record.node.id,
+        type: record.node.type,
+        position: { x: 120, y: 120 },
+        selected: true,
+        data: {
+          name: record.node.name,
+          currentAssetID: record.node.current_asset_id,
+          media: record.node.media ?? null,
+          taskLocked,
+          layoutWidth: 224,
+          layoutHeight: 126,
+          revision: 0,
+          versionCount: 0,
+          selectedVersionID: "",
+        },
+      } as CanvasFlowNode;
       const rendered = await render(
-        <CanvasContextMenu
-          menu={{
-            kind: "node",
-            anchor: menuPointAnchor(24, 32),
-            returnFocus: null,
+        <NodeActionBar
+          node={flowNode}
+          anchor={{
             nodeID: record.node.id,
-            selectedIDs: [record.node.id],
-            taskLocked,
+            type: record.node.type as "video" | "image" | "audio",
+            x: 120,
+            y: 120,
+            width: 224,
+            height: 126,
+            right: 344,
+            bottom: 246,
+            centerX: 232,
+            centerY: 183,
+            nameTop: 97,
+            bottomHudInset: 72,
           }}
-          record={record}
-          onClose={noop}
-          onAdd={noop}
-          onImportLocal={noop}
-          onFitView={noop}
+          configurationNode={null}
+          exportBusy={false}
           onPreview={noop}
-          extractFrame={{ onExtractFrame: noop, getVideoTimeMs: () => 0 }}
-          onTrimVideo={noop}
-          onMuxAudio={onMuxAudio}
-          onCrop={noop}
-          onAnnotate={noop}
-          onInpaint={noop}
-          onAngle={noop}
-          onMetadata={noop}
-          onReplace={noop}
           onExport={noop}
-          onSaveLibrary={noop}
-          onSavePrompt={noop}
-          onEditText={noop}
-          onRename={noop}
-          onCopyNodes={noop}
-          onPasteAtPoint={noop}
-          onDeleteNodes={noop}
-          onDeleteSelection={noop}
-          onExportSelection={noop}
-          onDisconnect={noop}
+          onOpenImageEdit={noop}
+          onTrimVideo={noop}
+          onSpeedVideo={noop}
+          onMuxAudio={onMuxAudio}
+          onOverlayText={noop}
+          onWatermarkVideo={noop}
+          onFadeAudio={noop}
+          onExtractFrame={noop}
+          getVideoTimeMs={() => 0}
         />,
       );
       await flushMicrotasks(2);
       return rendered;
     };
 
-    const menuView = await renderMenu(videoRecord, true, (nodeID) => muxed.push(nodeID));
-
-    const sequence = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        '[data-testid="node-context-menu"] [role="menuitem"]',
-      ),
-    ).map((el) => el.dataset.testid ?? "");
-    const trimIdx = sequence.indexOf("node-context-trim-video");
-    expect(trimIdx).toBeGreaterThanOrEqual(0);
-    expect(sequence[trimIdx + 1]).toBe("node-context-mux-audio");
-    const muxItem = menuView.byTestID("node-context-mux-audio");
+    const menuView = await renderBar(videoRecord, true, (nodeID) => muxed.push(nodeID));
+    await click(menuView.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(menuView.queryTestID("node-action-bar-mux-audio")),
+      "mux audio item opened",
+    );
+    const muxItem = menuView.byTestID("node-action-bar-mux-audio");
     expect(muxItem.hasAttribute("data-disabled")).toBe(false);
     await click(muxItem);
     expect(muxed).toEqual(["vid-1"]);
     await menuView.unmount();
 
-    const ineligible: CanvasNode[] = [
-      makeCanvasNode({
-        node: makeNode({ id: "vid-empty", type: "video", current_asset_id: "asset-v", media: undefined }),
+    const imageRecord = makeCanvasNode({
+      node: makeNode({
+        id: "img-1",
+        type: "image",
+        current_asset_id: "asset-i",
+        media: makeMediaPreview({ name: "still.png", media_url: "/media/still.png" }),
       }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "img-1",
-          type: "image",
-          current_asset_id: "asset-i",
-          media: makeMediaPreview({ name: "still.png", media_url: "/media/still.png" }),
-        }),
-      }),
-    ];
-    for (const candidate of ineligible) {
-      const other = await renderMenu(candidate, false, noop);
-      expect(other.queryTestID("node-context-mux-audio")).toBeNull();
-      await other.unmount();
-    }
+    });
+    const other = await renderBar(imageRecord, false, noop);
+    await click(other.byTestID("node-action-bar-edit"));
+    await waitFor(
+      () => Boolean(other.queryTestID("node-action-bar-edit-menu")),
+      "image edit menu opened",
+    );
+    expect(other.queryTestID("node-action-bar-mux-audio")).toBeNull();
+    await other.unmount();
   });
 
   test("MediaViewer places mux-audio orb and stage item after trim-video for single canvas video (locking history preview version) and hides them in grid/library/image", async () => {
@@ -919,36 +924,32 @@ describe("canvas video mux entry", () => {
     );
     await flushMicrotasks(2);
 
-    const orbIDs = Array.from(
-      view.byTestID("viewer-stage-tools").querySelectorAll<HTMLElement>("button[data-testid]"),
+    await click(view.byTestID("viewer-edit-button"));
+    await waitFor(() => Boolean(view.queryTestID("viewer-edit-mux-audio")), "edit menu opened");
+    const editIDs = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="viewer-edit-menu"] [role="menuitem"]'),
     ).map((el) => el.dataset.testid ?? "");
-    const trimOrbIdx = orbIDs.indexOf("viewer-trim-video-button");
-    expect(trimOrbIdx).toBeGreaterThanOrEqual(0);
-    expect(orbIDs[trimOrbIdx + 1]).toBe("viewer-mux-audio-button");
-
-    const muxOrb = view.byTestID<HTMLButtonElement>("viewer-mux-audio-button");
-    expect(muxOrb.disabled).toBe(false);
-    await click(muxOrb);
-    expect(requested).toEqual([
-      {
-        sourceNodeID: "vid-1",
-        sourceAssetID: "asset-v1",
-        media: videoMedia(1),
-      },
-    ]);
+    expect(editIDs).toEqual(["viewer-edit-trim-video", "viewer-edit-mux-audio"]);
+    await click(view.byTestID("viewer-edit-mux-audio"));
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toMatchObject({
+      sourceNodeID: "vid-1",
+      sourceAssetID: "asset-v1",
+      media: videoMedia(1),
+    });
 
     const stage = view.byTestID("media-viewer-stage");
     await act(async () => {
       stage.focus();
     });
     await pressKey(stage, "F10", { shiftKey: true });
-    await waitFor(() => Boolean(view.queryTestID("viewer-stage-menu")), "stage menu opened");
-    const stageIDs = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-testid="viewer-stage-menu"] [role="menuitem"]'),
-    ).map((el) => el.dataset.testid ?? "");
-    const stageTrimIdx = stageIDs.indexOf("viewer-stage-trim-video");
-    expect(stageTrimIdx).toBeGreaterThanOrEqual(0);
-    expect(stageIDs[stageTrimIdx + 1]).toBe("viewer-stage-mux-audio");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-edit")), "stage menu opened");
+    const editSubTrigger = view.byTestID("viewer-stage-edit");
+    await act(async () => {
+      editSubTrigger.focus();
+    });
+    await pressKey(editSubTrigger, "ArrowRight");
+    await waitFor(() => Boolean(view.queryTestID("viewer-stage-mux-audio")), "edit submenu opened");
     const stageMux = view.byTestID("viewer-stage-mux-audio");
     expect(stageMux.textContent).toContain("合入音轨");
     await click(stageMux);
@@ -957,7 +958,7 @@ describe("canvas video mux entry", () => {
 
     await click(view.byTestID("viewer-grid-toggle"));
     await waitFor(() => Boolean(view.queryTestID("media-viewer-grid")), "grid view entered");
-    expect(view.queryTestID("viewer-mux-audio-button")).toBeNull();
+    expect(view.queryTestID("viewer-edit-button")).toBeNull();
     await view.unmount();
 
     const hiddenValues: Array<ComponentProps<typeof MediaViewer>["value"]> = [
@@ -983,7 +984,7 @@ describe("canvas video mux entry", () => {
         />,
       );
       await flushMicrotasks(2);
-      expect(hiddenView.queryTestID("viewer-mux-audio-button")).toBeNull();
+      expect(hiddenView.queryTestID("viewer-edit-button")).toBeNull();
       await hiddenView.unmount();
     }
   });

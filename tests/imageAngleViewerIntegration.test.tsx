@@ -4,7 +4,7 @@ import type { DerivedImageEditTarget } from "@/components/shared/workspaceContra
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { setLocaleForTest } from "@/lib/i18n";
 import { Assets, type NodeVersion } from "@/mygo";
-import { cleanupDom, click, flushMicrotasks, render } from "./helpers/dom";
+import { cleanupDom, click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import { makeMediaPreview, makeVersion } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -82,26 +82,29 @@ describe("MediaViewer angle entries", () => {
       const toolIDs = Array.from(
         view.byTestID("viewer-stage-tools").querySelectorAll("button"),
       ).map((button) => button.getAttribute("data-testid") ?? button.getAttribute("aria-label"));
-      expect(toolIDs).toEqual([
-        "viewer-grid-toggle",
-        "viewer-crop-button",
-        "viewer-annotate-button",
-        "viewer-inpaint-button",
-        "viewer-angle-button",
-        "另存为",
+      expect(toolIDs).toEqual(["viewer-grid-toggle", "viewer-edit-button", "另存为"]);
+      const editBtn = view.byTestID<HTMLButtonElement>("viewer-edit-button");
+      expect(editBtn.disabled).toBe(false);
+      await click(editBtn);
+      await waitFor(() => Boolean(view.queryTestID("viewer-edit-angle")), "edit menu opened");
+      const editMenuIDs = Array.from(
+        view.byTestID("viewer-edit-menu").querySelectorAll('[role="menuitem"]'),
+      ).map((item) => item.getAttribute("data-testid"));
+      expect(editMenuIDs).toEqual([
+        "viewer-edit-crop",
+        "viewer-edit-annotate",
+        "viewer-edit-inpaint",
+        "viewer-edit-angle",
       ]);
-      const angleOrb = view.byTestID<HTMLButtonElement>("viewer-angle-button");
-      expect(angleOrb.disabled).toBe(false);
-      expect(angleOrb.className).toContain("viewer-stage-orb");
-      expect(angleOrb.getAttribute("aria-label")).toBe("改变视角");
       const expectedTarget = {
         mode: "angle" as const,
         sourceNodeID: "node-src",
         sourceAssetID: "asset-v1",
         media: v1.media!,
       };
-      await click(angleOrb);
-      expect(targets).toEqual([expectedTarget]);
+      await click(view.byTestID("viewer-edit-angle"));
+      expect(targets).toHaveLength(1);
+      expect(targets[0]).toMatchObject(expectedTarget);
 
       await act(async () => {
         view.byTestID("media-viewer-stage").dispatchEvent(
@@ -113,12 +116,17 @@ describe("MediaViewer angle entries", () => {
           }),
         );
       });
-      await flushMicrotasks(2);
-      const menuIDs = Array.from(
-        view.byTestID("viewer-stage-menu").querySelectorAll('[role="menuitem"]'),
+      await waitFor(() => Boolean(view.queryTestID("viewer-stage-edit")), "stage menu open");
+      const editSubTrigger = view.byTestID("viewer-stage-edit");
+      await act(async () => {
+        editSubTrigger.focus();
+      });
+      await pressKey(editSubTrigger, "ArrowRight");
+      await waitFor(() => Boolean(view.queryTestID("viewer-stage-angle")), "edit submenu open");
+      const submenuIDs = Array.from(
+        view.byTestID("viewer-stage-edit-menu").querySelectorAll('[role="menuitem"]'),
       ).map((item) => item.getAttribute("data-testid"));
-      expect(menuIDs).toEqual([
-        "viewer-stage-export",
+      expect(submenuIDs).toEqual([
         "viewer-stage-crop",
         "viewer-stage-annotate",
         "viewer-stage-inpaint",
@@ -128,7 +136,8 @@ describe("MediaViewer angle entries", () => {
       expect(stageAngle.textContent).toContain("改变视角");
       expect(stageAngle.hasAttribute("data-disabled")).toBe(false);
       await click(stageAngle);
-      expect(targets).toEqual([expectedTarget, expectedTarget]);
+      expect(targets).toHaveLength(2);
+      expect(targets[1]).toMatchObject(expectedTarget);
       await view.unmount();
 
       const gridView = await openAngleViewer(
@@ -142,7 +151,7 @@ describe("MediaViewer angle entries", () => {
       );
       await click(gridView.byTestID("viewer-grid-toggle"));
       await flushMicrotasks(2);
-      expect(gridView.queryTestID("viewer-angle-button")).toBeNull();
+      expect(gridView.queryTestID("viewer-edit-button")).toBeNull();
       await gridView.unmount();
 
       for (const ineligible of [
@@ -157,7 +166,7 @@ describe("MediaViewer angle entries", () => {
         { kind: "audio" as const, media: imagePreview("aud", { mime_type: "audio/mpeg" }) },
       ]) {
         const otherView = await openAngleViewer(ineligible, { onEditImage });
-        expect(otherView.queryTestID("viewer-angle-button")).toBeNull();
+        expect(otherView.queryTestID("viewer-edit-button")).toBeNull();
         await act(async () => {
           otherView.byTestID("media-viewer-stage").dispatchEvent(
             new MouseEvent("contextmenu", {
@@ -169,7 +178,7 @@ describe("MediaViewer angle entries", () => {
           );
         });
         await flushMicrotasks(2);
-        expect(otherView.queryTestID("viewer-stage-angle")).toBeNull();
+        expect(otherView.queryTestID("viewer-stage-edit")).toBeNull();
         await otherView.unmount();
       }
     } finally {

@@ -530,10 +530,8 @@ describe("MediaViewer grid comparison view", () => {
       );
       await waitFor(() => Boolean(view.queryTestID("viewer-grid-toggle")), "toggle ready");
       await click(view.byTestID("viewer-grid-toggle"));
-      // 网格视图隐藏裁剪、批注与改变视角入口，双击卡片回到单图视图后恢复入口
-      expect(view.queryTestID("viewer-crop-button")).toBeNull();
-      expect(view.queryTestID("viewer-annotate-button")).toBeNull();
-      expect(view.queryTestID("viewer-angle-button")).toBeNull();
+      // 网格视图隐藏编辑下拉入口，双击卡片回到单图视图后恢复入口
+      expect(view.queryTestID("viewer-edit-button")).toBeNull();
       // 单击 V2 更新底栏元数据与操作
       await click(view.byTestID("viewer-grid-tile-v2"));
       expect(view.byTestID("viewer-version-status").textContent).toContain("V2 / 共 4 版");
@@ -570,12 +568,16 @@ describe("MediaViewer grid comparison view", () => {
       expect(view.queryTestID("media-viewer-grid")).toBeNull();
       expect(view.queryTestID("media-viewer-stage")).not.toBeNull();
       expect(view.byTestID("viewer-version-status").textContent).toContain("V3 / 共 4 版");
-      expect(view.queryTestID("viewer-crop-button")).not.toBeNull();
-      expect(view.queryTestID("viewer-annotate-button")).not.toBeNull();
-      expect(view.queryTestID("viewer-angle-button")).not.toBeNull();
-      await click(view.byTestID("viewer-crop-button"));
-      await click(view.byTestID("viewer-annotate-button"));
-      await click(view.byTestID("viewer-angle-button"));
+      expect(view.queryTestID("viewer-edit-button")).not.toBeNull();
+      await click(view.byTestID("viewer-edit-button"));
+      await waitFor(() => Boolean(view.queryTestID("viewer-edit-crop")), "edit menu open");
+      await click(view.byTestID("viewer-edit-crop"));
+      await click(view.byTestID("viewer-edit-button"));
+      await waitFor(() => Boolean(view.queryTestID("viewer-edit-annotate")), "edit menu open");
+      await click(view.byTestID("viewer-edit-annotate"));
+      await click(view.byTestID("viewer-edit-button"));
+      await waitFor(() => Boolean(view.queryTestID("viewer-edit-angle")), "edit menu open");
+      await click(view.byTestID("viewer-edit-angle"));
       expect(onEditImage).toHaveBeenCalledTimes(3);
       // 任务锁定态：禁用网格内「选用此版本」，仍允许「拉出为独立节点」
       await cleanupDom();

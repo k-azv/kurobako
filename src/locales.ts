@@ -12369,6 +12369,24 @@ export interface Messages {
    * `Opacity`
    */
   viewerDerivationParamWatermarkOpacity(): string;
+  /**
+   * Accessible toolbar label for the floating action bar above a selected canvas media node.
+   *
+   * `Node actions`
+   */
+  canvasActionBarAriaLabel(): string;
+  /**
+   * Dropdown trigger and submenu label grouping media editing tools in the canvas node action bar and media viewer.
+   *
+   * `Edit`
+   */
+  mediaActionEdit(): string;
+  /**
+   * Accessible label for the horizontal version thumbnail filmstrip in the media viewer.
+   *
+   * `Version filmstrip`
+   */
+  viewerFilmstripAriaLabel(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -14440,6 +14458,9 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationParamWatermarkPosition": [],
     "viewerDerivationParamWatermarkScale": [],
     "viewerDerivationParamWatermarkOpacity": [],
+    "canvasActionBarAriaLabel": [],
+    "mediaActionEdit": [],
+    "viewerFilmstripAriaLabel": [],
   },
   messages: {
     "en": {
@@ -16504,6 +16525,9 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamWatermarkPosition": "Position",
       "viewerDerivationParamWatermarkScale": "Size",
       "viewerDerivationParamWatermarkOpacity": "Opacity",
+      "canvasActionBarAriaLabel": "Node actions",
+      "mediaActionEdit": "Edit",
+      "viewerFilmstripAriaLabel": "Version filmstrip",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -18567,6 +18591,9 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationParamWatermarkPosition": "水印位置",
       "viewerDerivationParamWatermarkScale": "水印大小",
       "viewerDerivationParamWatermarkOpacity": "不透明度",
+      "canvasActionBarAriaLabel": "节点内容操作条",
+      "mediaActionEdit": "编辑",
+      "viewerFilmstripAriaLabel": "版本胶片缩略条",
     },
   },
 });
