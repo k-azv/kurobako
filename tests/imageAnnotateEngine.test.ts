@@ -11,25 +11,27 @@ import {
   createAnnotationHistoryState,
   createArrowAnnotation,
   createBrushAnnotation,
-  createCanvasTextMeasurer,
   createEllipseAnnotation,
   createRectAnnotation,
   createTextAnnotation,
-  exportAnnotatedImage,
   getAnnotationBounds,
   hitTestAnnotations,
   moveAnnotation,
   pushAnnotationSnapshot,
-  readAnnotatePaletteFromDocument,
   redoAnnotationHistory,
   resolveTextBackgroundKind,
   undoAnnotationHistory,
   updateAnnotationStyle,
   updateBrushPoints,
   updateTextAnnotation,
-  type ImageAnnotatePalette,
   type ImageAnnotation,
 } from "@/features/image-editor/imageAnnotateEngine";
+import {
+  createCanvasTextMeasurer,
+  exportAnnotatedImage,
+  readAnnotatePaletteFromDocument,
+  type ImageAnnotatePalette,
+} from "@/features/image-editor/imageAnnotateExport";
 
 const require = createRequire(import.meta.url);
 const { prepareCssForTestDom } = require("../scripts/check-style-gates.mjs") as {

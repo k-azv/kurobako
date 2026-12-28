@@ -24,17 +24,14 @@ import {
   createAnnotationHistoryState,
   createArrowAnnotation,
   createBrushAnnotation,
-  createCanvasTextMeasurer,
   createEllipseAnnotation,
   createRectAnnotation,
   createTextAnnotation,
-  exportAnnotatedImage,
   hitTestAnnotations,
   isPointInsideImage,
   measureTextBox,
   moveAnnotation,
   pushAnnotationSnapshot,
-  readAnnotatePaletteFromDocument,
   redoAnnotationHistory,
   undoAnnotationHistory,
   updateAnnotationStyle,
@@ -42,12 +39,17 @@ import {
   updateTextAnnotation,
   type AnnotationHistoryState,
   type BrushAnnotation,
-  type ExportAnnotatedImageErrorCode,
   type ImageAnnotateColor,
   type ImageAnnotateEditorTool,
   type ImageAnnotateSize,
   type ImageAnnotation,
 } from "./imageAnnotateEngine";
+import {
+  createCanvasTextMeasurer,
+  exportAnnotatedImage,
+  readAnnotatePaletteFromDocument,
+  type ExportAnnotatedImageErrorCode,
+} from "./imageAnnotateExport";
 import { ImageAnnotateStageOverlay, type AnnotateEditingText } from "./ImageAnnotateStageOverlay";
 import { ImageAnnotateToolbar } from "./ImageAnnotateToolbar";
 import {

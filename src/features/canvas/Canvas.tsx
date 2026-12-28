@@ -13,18 +13,10 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
+import { api, type CanvasNode, type NodeVersion, type TaskSummary } from "@/api/client";
 import {
-  api,
-  type CanvasNode,
-  type NodeLayout,
-  type NodeVersion,
-  type TaskSummary,
-} from "@/api/client";
-import {
-  discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
   enqueueEntityWrite,
-  flushAllEntityWriters,
   flushEntityWriter,
   useFailedEntityWrites,
 } from "@/api/useEntityWriter";
@@ -43,7 +35,6 @@ import {
   SelectedNodeAnchor,
   ViewerMedia,
 } from "@/components/shared/workspaceContracts";
-import { SerialQueue } from "@/lib/asyncQueue";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import {
   type ProjectTaskView,
@@ -57,7 +48,6 @@ import {
 import {
   createCanvasAssetActions,
   createCanvasNodeActions,
-  errorMessage,
   taskLockedContentMessage,
   useCanvasInteractions,
   type TextEditingSession,
@@ -81,13 +71,10 @@ import {
   withDismissedLengthTask,
 } from "./canvasProjectors";
 import { normalizeCanvasShiftWheel, useCanvasWindowShortcuts } from "./canvasShortcuts";
-import { createCanvasLayoutSaver } from "./canvasLayoutSaver";
 import {
   canvasStore,
-  createTextSaver,
   useCanvasStore,
   type ActiveLayoutOverlay,
-  type CanvasProjectSyncHandle,
   type DragSession,
 } from "./canvasStore";
 import { effectiveCanvasToolMode } from "./canvasToolMode";
@@ -121,6 +108,7 @@ import {
 } from "./useCanvasConnectionVisibility";
 import { useCanvasNodeFocus } from "./useCanvasNodeFocus";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
+import { useCanvasProjectRuntime } from "./useCanvasProjectRuntime";
 import { useCanvasSearch } from "./useCanvasSearch";
 import { useConfigOverwriteUi } from "./useConfigOverwriteUi";
 import { useProjectHistory } from "./useProjectHistory";
@@ -293,7 +281,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
   const promptEditorFlushRef = useRef<(() => void) | null>(null);
-  const syncHandleRef = useRef<CanvasProjectSyncHandle | null>(null);
   const discardNodeFeedbackRef = useRef<(nodeID: string) => void>(() => {});
   const clearDerivedMediaMatchingRef = useRef<(shouldClose: (nodeID: string) => boolean) => void>(
     () => {},
@@ -394,125 +381,41 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [closeMatchingNodeUI],
   );
 
-  const queue = useMemo(
-    () => new SerialQueue((cause) => setError(errorMessage(cause))),
-    [projectID],
-  );
-
-  const textSaver = useMemo(
-    () =>
-      createTextSaver({
-        queue,
-        isTaskLocked,
-        onError: setError,
-        clearErrorIfCurrent: (message) =>
-          setError((current) => (current === message ? "" : current)),
-        onRevisionChange: (nodeID) => {
-          dismissNodeLengthHint(nodeID);
-          bumpTextRevision(nodeID);
-        },
-      }),
-    [bumpTextRevision, dismissNodeLengthHint, isTaskLocked, queue],
-  );
-
-  const layoutSaver = useMemo(
-    () =>
-      createCanvasLayoutSaver({
-        projectID,
-        queue,
-        dragSessions,
-        getActiveGestureOverlay: (nodeID) => getActiveResizeOverlayRef.current(nodeID),
-        getActiveGroupZOverride: (groupID) => getActiveGroupZOverrideRef.current(groupID),
-        onApplySavedLayouts: (layouts) => {
-          syncHandleRef.current?.applySavedLayouts(layouts);
-        },
-        onReloadCanvas: async () => (await syncHandleRef.current?.reload()) ?? false,
-        onAdoptNodesToGroup: async (groupID, positions) => {
-          await api.projects.addNodesToGroup(projectID, groupID, positions);
-        },
-        onError: setPositionError,
-      }),
-    [projectID, queue],
-  );
-
-  useEffect(() => () => textSaver.clearTimers(), [textSaver]);
-
-  useEffect(() => {
-    const sync = canvasStore.getState().startProjectSync({
-      projectID,
-      queue,
-      getNextZIndex: () => nextZIndex.current,
-      setNextZIndex: (next) => {
-        nextZIndex.current = next;
-      },
-      invalidateCleanTextBody: (nodeID) => textSaver.invalidateCleanTextBody(nodeID),
-      discardTextState: (nodeID) => textSaver.discardTextState(nodeID),
-      discardNode: (nodeID) => layoutSaver.discardNode(nodeID),
-      onNodeDeleted: (nodeID) => {
-        cancelResizeForNodeRef.current(nodeID);
-        audioDrawerHeights.current.delete(nodeID);
-        discardFailedEntityWrite(nodeID);
-        discardNodeFeedbackRef.current(nodeID);
-        if (editingID.current === nodeID) editorRequest.current += 1;
-        closeMatchingNodeUI((candidate) => candidate === nodeID);
-      },
-      pruneNodeUI,
-    });
-    syncHandleRef.current = sync;
-    sync.enqueueInitialLoad();
-    return () => {
-      sync.dispose();
-      if (syncHandleRef.current === sync) syncHandleRef.current = null;
-    };
-  }, [closeMatchingNodeUI, layoutSaver, projectID, pruneNodeUI, queue, textSaver]);
-
-  useEffect(() => () => canvasStore.getState().reset(), [projectID]);
-
-  const reloadCanvas = useCallback(async (changedNodeID?: string): Promise<void> => {
-    await syncHandleRef.current?.reload(changedNodeID);
-  }, []);
-
-  const reloadCanvasWithResult = useCallback(
-    () =>
-      queue.enqueue(async () => {
-        const accepted = (await syncHandleRef.current?.reload()) ?? false;
-        return { accepted, projection: canvasStore.getState().nodeProjection };
-      }, false),
-    [queue],
-  );
-
-  const applySavedLayouts = useCallback((layouts: readonly NodeLayout[]) => {
-    syncHandleRef.current?.applySavedLayouts(layouts);
-  }, []);
-
-  const run = useCallback(
-    <Value,>(work: () => Promise<Value>, reportError = true): Promise<Value> =>
-      queue.enqueue(work, reportError),
-    [queue],
-  );
-
-  const registerPromptEditorFlush = useCallback((flush: (() => void) | null) => {
-    promptEditorFlushRef.current = flush;
-  }, []);
-
-  const flushPendingCanvasLayouts = useCallback(async () => {
-    cancelActiveResizeRef.current();
-    await layoutSaver.flushPendingLayouts();
-  }, [layoutSaver]);
-
-  const flushAllPending = useCallback(async () => {
-    cancelActiveResizeRef.current();
-    promptEditorFlushRef.current?.();
-    textEditorRef.current?.flushPendingComposition();
-    await Promise.all([
-      textSaver.flushAllText(),
-      layoutSaver.flushPendingLayouts(),
-      flushAllEntityWriters(),
-    ]);
-    await queue.waitTail();
-  }, [layoutSaver, queue, textSaver]);
-
-  useEffect(() => canvasStore.getState().registerPreUndoFlush(flushAllPending), [flushAllPending]);
+  const {
+    queue,
+    textSaver,
+    layoutSaver,
+    reloadCanvas,
+    reloadCanvasWithResult,
+    applySavedLayouts,
+    run,
+    registerPromptEditorFlush,
+    flushPendingCanvasLayouts,
+    flushAllPending,
+    textDocuments,
+  } = useCanvasProjectRuntime({
+    projectID,
+    isTaskLocked,
+    setError,
+    setPositionError,
+    dismissNodeLengthHint,
+    bumpTextRevision,
+    textRevisions,
+    dragSessions,
+    nextZIndex,
+    audioDrawerHeights,
+    editingID,
+    editorRequest,
+    textEditorRef,
+    promptEditorFlushRef,
+    discardNodeFeedbackRef,
+    cancelActiveResizeRef,
+    cancelResizeForNodeRef,
+    getActiveResizeOverlayRef,
+    getActiveGroupZOverrideRef,
+    closeMatchingNodeUI,
+    pruneNodeUI,
+  });
 
   const { undo, redo } = useProjectHistory({
     projectID,
@@ -821,18 +724,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       if (selectedID.current === nodeID) scheduleAnchor();
     },
     [scheduleAnchor],
-  );
-
-  const textDocuments = useMemo(
-    () => ({
-      body: (id: string) => textSaver.getTextBody(id),
-      change: (id: string, body: string) => textSaver.stageText(id, body),
-      flush: (id: string) => textSaver.flushText(id),
-      revision: (id: string) => textRevisions[id] ?? 0,
-      reportLoadedBody: (id: string, body: string | undefined) =>
-        textSaver.setLoadedTextBody(id, body),
-    }),
-    [textRevisions, textSaver],
   );
 
   const assetActions = createCanvasAssetActions({
