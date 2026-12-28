@@ -33,26 +33,19 @@ func baseOverlayItem() mediajob.VideoOverlayTextItem {
 	}
 }
 
-func enqueueOverlayText(f *testFixture, projectID string, src asset.Asset, items []mediajob.VideoOverlayTextItem) (mediajob.JobSummary, error) {
-	return f.service.Enqueue(mediajob.EnqueueRequest{
-		ProjectID:      projectID,
-		Operation:      mediajob.OperationVideoOverlayText,
-		SourceNodeID:   "src-node",
-		SourceNodeName: "Source Video",
-		SourceNodeKind: "video",
-		Inputs: []mediajob.InputRef{{
-			SlotIndex: 0,
-			Role:      "source",
-			Kind:      "video",
-			AssetID:   src.ID,
-			BlobID:    src.BlobID,
-			Name:      src.Name,
-		}},
-		Params: mediajob.VideoOverlayTextParams{
-			Items:            items,
-			SourceDurationMS: src.DurationMS,
-			SourceVideoMIME:  src.MIMEType,
-		},
+func runOverlayText(t *testing.T, f *testFixture, projectID string, src asset.Asset, items []mediajob.VideoOverlayTextItem) (execResult, string, error) {
+	t.Helper()
+	return f.run(t, f.ctx, projectID, mediajob.OperationVideoOverlayText, []mediajob.InputRef{{
+		SlotIndex: 0,
+		Role:      "source",
+		Kind:      "video",
+		AssetID:   src.ID,
+		BlobID:    src.BlobID,
+		Name:      src.Name,
+	}}, mediajob.VideoOverlayTextParams{
+		Items:            items,
+		SourceDurationMS: src.DurationMS,
+		SourceVideoMIME:  src.MIMEType,
 	})
 }
 
@@ -148,17 +141,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			Backdrop:    mediajob.OverlayBackdropNone,
 			OpacityPct:  100,
 		}
-		job, err := enqueueOverlayText(f, "proj-portrait", src, []mediajob.VideoOverlayTextItem{item})
+		call, _, err := runOverlayText(t, f, "proj-portrait", src, []mediajob.VideoOverlayTextItem{item})
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-portrait", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		if call.ArchiveSuffix != "-text" || call.OutputKind != "video" {
 			t.Fatalf("call = %#v", call)
 		}
@@ -201,7 +187,7 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 	t.Run("portrait_360x640_overwide_latin_wraps_and_preserves_whole_words", func(t *testing.T) {
 		t.Parallel()
 		f := newTestFixture(t, nil)
-		catalog, err := f.service.ListOverlayFonts(f.ctx)
+		catalog, err := mediajob.ListOverlayFonts(f.ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,17 +246,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 				OpacityPct:  100,
 			},
 		}
-		job, err := enqueueOverlayText(f, "proj-portrait-latin", src, items)
+		call, _, err := runOverlayText(t, f, "proj-portrait-latin", src, items)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-portrait-latin", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 
 		marginX := int(math.Floor(360 * 0.06))
@@ -304,7 +283,7 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 	t.Run("portrait_360x640_monospace_real_metrics_wrap_and_whole_words", func(t *testing.T) {
 		t.Parallel()
 		f := newTestFixture(t, nil)
-		catalog, err := f.service.ListOverlayFonts(f.ctx)
+		catalog, err := mediajob.ListOverlayFonts(f.ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,17 +353,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			{Text: "ON-SCREEN", StartMS: 3000, EndMS: 4000, Position: mediajob.OverlayPosTopCenter, FontFamily: monoFont, FontSizePct: 13, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 			{Text: "ON-\nSCREEN", StartMS: 4000, EndMS: 5000, Position: mediajob.OverlayPosTopCenter, FontFamily: monoFont, FontSizePct: 13, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
-		job, err := enqueueOverlayText(f, "proj-portrait-mono", src, items)
+		call, _, err := runOverlayText(t, f, "proj-portrait-mono", src, items)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-portrait-mono", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 
 		marginX := int(math.Floor(360 * 0.06))
@@ -436,16 +408,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			FontFamily: monoFont, FontSizePct: 13, FontWeight: mediajob.OverlayWeightNormal,
 			Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropBox, OpacityPct: 100,
 		}
-		jobBox, err := enqueueOverlayText(f, "proj-portrait-mono-box", srcBox, []mediajob.VideoOverlayTextItem{boxItem})
+		boxCall, _, err := runOverlayText(t, f, "proj-portrait-mono-box", srcBox, []mediajob.VideoOverlayTextItem{boxItem})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if doneBox := waitForJobTerminal(t, f.service, "proj-portrait-mono-box", jobBox.ID); doneBox.Status != mediajob.StatusSucceeded {
-			t.Fatalf("doneBox = %#v", doneBox)
-		}
-		f.committer.mu.Lock()
-		boxCall := f.committer.calls[1]
-		f.committer.mu.Unlock()
 		boxFrame := decodeFrameAt(t, filepath.Join(f.media.Root(), filepath.FromSlash(boxCall.PreparedMedia.Blob.RelativePath)), "0.5")
 		if bands := countHorizontalBands(boxFrame, isBrightWhite); bands != 2 {
 			t.Fatalf("expected box 'MOMENT' to wrap into 2 lines, got %d (font=%s)", bands, monoFont)
@@ -469,17 +435,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			{Text: "第一行红字", StartMS: 0, EndMS: 3000, Position: mediajob.OverlayPosBottomCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorRed, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 			{Text: "第二行绿字", StartMS: 1000, EndMS: 2000, Position: mediajob.OverlayPosBottomCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorGreen, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
-		job, err := enqueueOverlayText(f, "proj-stack", src, items)
+		call, _, err := runOverlayText(t, f, "proj-stack", src, items)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-stack", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 
 		// t=0.5s: only red at primary bottom row.
@@ -528,17 +487,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			{Text: "先排红字", StartMS: 1000, EndMS: 2000, Position: mediajob.OverlayPosTopCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorRed, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 			{Text: "全程绿字", StartMS: 0, EndMS: 3000, Position: mediajob.OverlayPosTopCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorGreen, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
-		job, err := enqueueOverlayText(f, "proj-snapback", src, items)
+		call, _, err := runOverlayText(t, f, "proj-snapback", src, items)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-snapback", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 
 		gCnt0, _, _, _, _, gSum0 := countMatchingPixels(decodeFrameAt(t, outPath, "0.4"), isStrongGreen)
@@ -568,17 +520,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			{Text: "左侧长标题横向测试", StartMS: 0, EndMS: 2000, Position: mediajob.OverlayPosTopLeft, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorRed, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 			{Text: "居中交叉", StartMS: 500, EndMS: 1500, Position: mediajob.OverlayPosTopCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorBlue, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
-		job, err := enqueueOverlayText(f, "proj-cross", src, items)
+		call, _, err := runOverlayText(t, f, "proj-cross", src, items)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-cross", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 
 		rCnt0, _, _, _, _, rSum0 := countMatchingPixels(decodeFrameAt(t, outPath, "0.2"), isStrongRed)
@@ -610,17 +555,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			{Text: "半透白字", StartMS: 1500, EndMS: 2000, Position: mediajob.OverlayPosMiddleCenter, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 40},
 			{Text: `A{\b1\c&H0000FF&}B\Nend`, StartMS: 2000, EndMS: 2800, Position: mediajob.OverlayPosMiddleCenter, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
-		job, err := enqueueOverlayText(f, "proj-styles", src, items)
+		call, _, err := runOverlayText(t, f, "proj-styles", src, items)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-styles", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 
 		regCnt, _, _, _, _, _ := countMatchingPixels(decodeFrameAt(t, outPath, "0.2"), isBrightWhite)
@@ -669,17 +607,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		outlineItem.Color = mediajob.OverlayColorWhite
 		outlineItem.Backdrop = mediajob.OverlayBackdropOutline
 		outlineItem.EndMS = 900
-		jobO, err := enqueueOverlayText(f, "proj-outline", srcWhite, []mediajob.VideoOverlayTextItem{outlineItem})
+		callO, _, err := runOverlayText(t, f, "proj-outline", srcWhite, []mediajob.VideoOverlayTextItem{outlineItem})
 		if err != nil {
 			t.Fatal(err)
 		}
-		doneO := waitForJobTerminal(t, f.service, "proj-outline", jobO.ID)
-		if doneO.Status != mediajob.StatusSucceeded {
-			t.Fatalf("doneO = %#v", doneO)
-		}
-		f.committer.mu.Lock()
-		callO := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outO := filepath.Join(f.media.Root(), filepath.FromSlash(callO.PreparedMedia.Blob.RelativePath))
 		darkOutlineCnt, _, _, _, _, _ := countMatchingPixels(decodeFrameAt(t, outO, "0.4"), func(r, g, b uint8) bool { return r < 90 && g < 90 && b < 90 })
 		if darkOutlineCnt < 40 {
@@ -719,17 +650,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 				OpacityPct:  100,
 			}
 		}
-		jobG, err := enqueueOverlayText(f, "proj-grid", srcGrid, items)
+		callG, _, err := runOverlayText(t, f, "proj-grid", srcGrid, items)
 		if err != nil {
 			t.Fatal(err)
 		}
-		doneG := waitForJobTerminal(t, f.service, "proj-grid", jobG.ID)
-		if doneG.Status != mediajob.StatusSucceeded {
-			t.Fatalf("doneG = %#v", doneG)
-		}
-		f.committer.mu.Lock()
-		callG := f.committer.calls[1]
-		f.committer.mu.Unlock()
 		outG := filepath.Join(f.media.Root(), filepath.FromSlash(callG.PreparedMedia.Blob.RelativePath))
 		for i, p := range positions {
 			ts := strconv.FormatFloat(float64(i*200+100)/1000.0, 'f', 2, 64)
@@ -759,17 +683,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			aacPath,
 		)
 		srcAAC := importTestVideo(t, f, "proj-aac-copy", aacPath)
-		jobA, err := enqueueOverlayText(f, "proj-aac-copy", srcAAC, []mediajob.VideoOverlayTextItem{baseOverlayItem()})
+		callA, _, err := runOverlayText(t, f, "proj-aac-copy", srcAAC, []mediajob.VideoOverlayTextItem{baseOverlayItem()})
 		if err != nil {
 			t.Fatal(err)
 		}
-		doneA := waitForJobTerminal(t, f.service, "proj-aac-copy", jobA.ID)
-		if doneA.Status != mediajob.StatusSucceeded {
-			t.Fatalf("doneA = %#v", doneA)
-		}
-		f.committer.mu.Lock()
-		callA := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outA := filepath.Join(f.media.Root(), filepath.FromSlash(callA.PreparedMedia.Blob.RelativePath))
 		hashIn := audioStreamHash(t, aacPath, "0:a:0")
 		hashOut := audioStreamHash(t, outA, "0:a:0")
@@ -790,17 +707,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			multiPath,
 		)
 		srcMulti := importTestVideo(t, f, "proj-multi-audio", multiPath)
-		jobB, err := enqueueOverlayText(f, "proj-multi-audio", srcMulti, []mediajob.VideoOverlayTextItem{baseOverlayItem()})
+		callB, _, err := runOverlayText(t, f, "proj-multi-audio", srcMulti, []mediajob.VideoOverlayTextItem{baseOverlayItem()})
 		if err != nil {
 			t.Fatal(err)
 		}
-		doneB := waitForJobTerminal(t, f.service, "proj-multi-audio", jobB.ID)
-		if doneB.Status != mediajob.StatusSucceeded {
-			t.Fatalf("doneB = %#v", doneB)
-		}
-		f.committer.mu.Lock()
-		callB := f.committer.calls[1]
-		f.committer.mu.Unlock()
 		outB := filepath.Join(f.media.Root(), filepath.FromSlash(callB.PreparedMedia.Blob.RelativePath))
 		if codec := firstAudioCodec(t, outB); codec != "aac" {
 			t.Fatalf("multi-audio output codec = %q, want aac (re-encoded from track 0 mp3)", codec)
@@ -824,17 +734,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		item := baseOverlayItem()
 		item.Text = "第一行\n" + strings.Repeat("字", 80)
 		item.EndMS = 1100
-		job, err := enqueueOverlayText(f, "proj-webm-ov", src, []mediajob.VideoOverlayTextItem{item, item})
+		call, _, err := runOverlayText(t, f, "proj-webm-ov", src, []mediajob.VideoOverlayTextItem{item, item})
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-webm-ov", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		var params mediajob.VideoOverlayTextOutputParams
 		if err := json.Unmarshal([]byte(call.ParamsJSON), &params); err != nil {
 			t.Fatal(err)
@@ -879,17 +782,10 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			item.FontSizePct = 10
 			item.Backdrop = mediajob.OverlayBackdropNone
 			item.Text = "正"
-			job, err := enqueueOverlayText(f, "proj-ov-"+angle.name, src, []mediajob.VideoOverlayTextItem{item})
+			call, _, err := runOverlayText(t, f, "proj-ov-"+angle.name, src, []mediajob.VideoOverlayTextItem{item})
 			if err != nil {
 				t.Fatal(err)
 			}
-			done := waitForJobTerminal(t, f.service, "proj-ov-"+angle.name, job.ID)
-			if done.Status != mediajob.StatusSucceeded {
-				t.Fatalf("done = %#v", done)
-			}
-			f.committer.mu.Lock()
-			call := f.committer.calls[0]
-			f.committer.mu.Unlock()
 			outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 			probed := probeOutputFile(t, outPath)
 			if probed.width != 160 || probed.height != 240 || probed.hasRotation {

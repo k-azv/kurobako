@@ -13,7 +13,14 @@ import { createResourceEventHub, type ResourceChange } from "@/api/events";
 import { ImageAngleModal, type ImageAngleModalProps } from "@/features/image-editor/ImageAngleModal";
 import type { ImageAngleCommitPayload } from "@/lib/imageAngle";
 import * as mediaOrigin from "@/lib/mediaOrigin";
-import { Generation, type ImageEditModelsResult } from "@/mygo";
+import {
+  Assets,
+  Generation,
+  Nodes,
+  type AssetMetadata,
+  type ImageEditModelsResult,
+  type NodeConfig,
+} from "@/mygo";
 import {
   click,
   dispatchPointer,
@@ -23,7 +30,7 @@ import {
   setInput,
   waitFor,
 } from "./helpers/dom";
-import { makeModelSummary } from "./helpers/factories";
+import { makeConfig, makeModelSummary } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 import { registerCleanup } from "./setup";
 
@@ -146,6 +153,9 @@ const customModel = () =>
 
 interface RenderModalOptions {
   result?: ImageEditModelsResult | (() => Promise<ImageEditModelsResult>);
+  metadata?: AssetMetadata | null;
+  nodeConfig?: NodeConfig | null;
+  sourceHasMetadata?: boolean;
   client?: ReturnType<typeof createAppQueryClient>;
   onCommit?: ImageAngleModalProps["onCommit"];
   onClose?: ImageAngleModalProps["onClose"];
@@ -162,6 +172,13 @@ async function renderModal(options: RenderModalOptions = {}) {
       options.result ?? { protected_mode: false, models: [defaultModel()] },
     );
   }
+  const metaSpy = spyOn(Assets, "getAssetMetadata").mockResolvedValue(options.metadata ?? null);
+  const configSpy = spyOn(Nodes, "getNodeConfig").mockResolvedValue(
+    options.nodeConfig ?? makeConfig({ provider_id: "", model_id: "" }),
+  );
+  const updateConfigSpy = spyOn(Nodes, "updateNodeConfig").mockResolvedValue(
+    {} as Awaited<ReturnType<typeof Nodes.updateNodeConfig>>,
+  );
   const client = options.client ?? createAppQueryClient();
   const settingsCalls: OpenSettingsOptions[] = [];
   const onClose = options.onClose ?? (() => {});
@@ -179,6 +196,9 @@ async function renderModal(options: RenderModalOptions = {}) {
       <QueryClientProvider client={client}>
         <ImageAngleModal
           open
+          sourceNodeID="node-src"
+          sourceAssetID="asset-src"
+          sourceHasMetadata={options.sourceHasMetadata}
           sourceURL={options.sourceURL ?? "http://127.0.0.1:43210/media/shot.png"}
           sourceName="shot.png"
           onClose={onClose}
@@ -190,9 +210,12 @@ async function renderModal(options: RenderModalOptions = {}) {
   );
   registerCleanup(() => {
     listSpy.mockRestore();
+    metaSpy.mockRestore();
+    configSpy.mockRestore();
+    updateConfigSpy.mockRestore();
     client.clear();
   });
-  return { view, client, settingsCalls, onClose, onCommit };
+  return { view, client, settingsCalls, listSpy, updateConfigSpy, onClose, onCommit };
 }
 
 const summaryText = (view: Awaited<ReturnType<typeof renderModal>>["view"]) =>
@@ -433,11 +456,15 @@ describe("ImageAngleModal 3D stage and controls", () => {
 });
 
 describe("ImageAngleModal model availability, submission lock, cancel, errors and refresh", () => {
-  test("shows guidance banners with provider manager shortcut for protected mode and missing models", async () => {
+  test("renders shared ModelPicker for protected mode and empty models with inline provider settings navigation", async () => {
     const env = installMockMediaEnv();
     activeRestore = env.restore;
+    let protectedCloseCalls = 0;
     const protectedRender = await renderModal({
       result: { protected_mode: true, models: [] },
+      onClose: () => {
+        protectedCloseCalls += 1;
+      },
     });
     await waitFor(
       () => Boolean(protectedRender.view.queryTestID("image-angle-model-banner")),
@@ -446,8 +473,22 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
     expect(protectedRender.view.byTestID("image-angle-model-banner").textContent).toContain(
       "只读保护模式",
     );
+    const protectedTrigger = protectedRender.view.byTestID("image-angle-model-select");
+    expect(protectedTrigger.dataset.modelStatus).toBe("unavailable");
+    expect(protectedTrigger.textContent).toContain("只读保护");
     await pressKey(protectedRender.view.byTestID("image-angle-stage"), "ArrowRight");
     expect(protectedRender.view.byTestID<HTMLButtonElement>("image-angle-submit").disabled).toBe(true);
+    await click(protectedTrigger);
+    await waitFor(
+      () => Boolean(protectedRender.view.queryTestID("model-picker-manage-providers")),
+      "protected picker provider button",
+    );
+    await pressKey(protectedRender.view.byTestID("model-picker-popover"), "Escape");
+    await waitFor(
+      () => protectedRender.view.queryTestID("model-picker-popover") === null,
+      "Escape closes only picker popover",
+    );
+    expect(protectedCloseCalls).toBe(0);
     await click(protectedRender.view.byTestID("image-angle-manage-providers"));
     expect(protectedRender.settingsCalls).toEqual([{ section: "providers" }]);
     await protectedRender.view.unmount();
@@ -457,35 +498,111 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
     });
     await waitFor(
       () => Boolean(emptyRender.view.queryTestID("image-angle-model-banner")),
-      "empty banner",
+      "empty guidance banner",
     );
     expect(emptyRender.view.byTestID("image-angle-model-banner").textContent).toContain(
-      "MiniMax-H3-Image",
+      "请启用支持参考图的图片模型",
     );
-    expect(
-      emptyRender.view.queryTestID("image-angle-manage-providers") !== null,
-    ).toBe(true);
+    expect(emptyRender.view.byTestID("image-angle-model-banner").textContent).not.toContain(
+      "MiniMax",
+    );
+    expect(emptyRender.listSpy).toHaveBeenCalledWith(1);
+    await click(emptyRender.view.byTestID("image-angle-model-select"));
+    await waitFor(
+      () => Boolean(emptyRender.view.queryTestID("model-picker-popover")),
+      "empty picker popover",
+    );
+    expect(emptyRender.view.byTestID("model-picker-popover").textContent).toContain(
+      "还没有可用的模型",
+    );
+    await click(emptyRender.view.byTestID("model-picker-manage-providers"));
+    expect(emptyRender.settingsCalls).toEqual([{ section: "providers" }]);
   });
 
-  test("follows backend model order, switches models in place, commits payload with AbortSignal, and renders localized TaskError codes while keeping params", async () => {
+  test("applies four-step default model fallback and keeps manual selection isolated from source node config", async () => {
     const env = installMockMediaEnv();
     activeRestore = env.restore;
-    const commits: Array<{ payload: ImageAngleCommitPayload; signal: AbortSignal }> = [];
-    const { view } = await renderModal({
+
+    const fromMeta = await renderModal({
+      result: { protected_mode: false, models: [customModel(), defaultModel()] },
+      metadata: {
+        provider_id: "provider-minimax",
+        model_id: "MiniMax-H3-Image",
+      } as AssetMetadata,
+      nodeConfig: {
+        provider_id: "provider-custom",
+        model_id: "Custom-Angle",
+      } as NodeConfig,
+    });
+    await waitFor(
+      () =>
+        fromMeta.view
+          .queryTestID("image-angle-model-select")
+          ?.textContent?.includes("MiniMax-H3-Image") ?? false,
+      "metadata model preferred",
+    );
+    await click(fromMeta.view.byTestID("image-angle-model-select"));
+    await waitFor(
+      () => Boolean(document.querySelector('[role="option"][data-model-id="Custom-Angle"]')),
+      "custom option",
+    );
+    await click(document.querySelector<HTMLElement>('[role="option"][data-model-id="Custom-Angle"]')!);
+    await flushMicrotasks(2);
+    expect(fromMeta.view.byTestID("image-angle-model-select").textContent).toContain(
+      "自定义视角模型",
+    );
+    expect(fromMeta.updateConfigSpy).not.toHaveBeenCalled();
+    await fromMeta.view.unmount();
+
+    const fromConfig = await renderModal({
+      result: { protected_mode: false, models: [defaultModel(), customModel()] },
+      metadata: {
+        provider_id: "provider-missing",
+        model_id: "Removed",
+      } as AssetMetadata,
+      nodeConfig: {
+        provider_id: "provider-custom",
+        model_id: "Custom-Angle",
+      } as NodeConfig,
+    });
+    await waitFor(
+      () =>
+        fromConfig.view
+          .queryTestID("image-angle-model-select")
+          ?.textContent?.includes("自定义视角模型") ?? false,
+      "node config fallback",
+    );
+    await fromConfig.view.unmount();
+  });
+
+  test("follows backend model order, switches models in place, commits payload, and renders localized error codes while keeping params", async () => {
+    const env = installMockMediaEnv();
+    activeRestore = env.restore;
+    const commits: ImageAngleCommitPayload[] = [];
+    const { view, updateConfigSpy } = await renderModal({
       result: {
         protected_mode: false,
         models: [customModel(), defaultModel()],
       },
-      onCommit: async (payload, signal) => {
-        commits.push({ payload, signal });
+      onCommit: async (payload) => {
+        commits.push(payload);
         throw new Error('kurobako_err:{"code":"empty_image_output"}');
       },
     });
-    await waitFor(() => Boolean(view.queryTestID("image-angle-model-select")), "model switch");
-    expect(view.byTestID("image-angle-model-select").textContent).toContain("自定义视角模型");
+    await waitFor(
+      () => view.queryTestID("image-angle-model-select")?.textContent?.includes("自定义视角模型") ?? false,
+      "model switch",
+    );
 
-    await selectOption(view, "image-angle-model-select", "image-angle-model-option-1");
+    await click(view.byTestID("image-angle-model-select"));
+    await waitFor(
+      () => Boolean(document.querySelector('[role="option"][data-model-id="MiniMax-H3-Image"]')),
+      "model option",
+    );
+    await click(document.querySelector<HTMLElement>('[role="option"][data-model-id="MiniMax-H3-Image"]')!);
+    await flushMicrotasks(2);
     expect(view.byTestID("image-angle-model-select").textContent).toContain("MiniMax-H3-Image");
+    expect(updateConfigSpy).not.toHaveBeenCalled();
 
     await selectOption(view, "image-angle-preset-select", "image-angle-preset-option-high");
     const extra = view.byTestID<HTMLInputElement>("image-angle-extra-input");
@@ -496,7 +613,7 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
     await waitFor(() => Boolean(view.queryTestID("image-angle-error")), "mapped error");
 
     expect(commits).toHaveLength(1);
-    expect(commits[0]!.payload).toEqual({
+    expect(commits[0]).toEqual({
       providerID: "provider-minimax",
       modelID: "MiniMax-H3-Image",
       params: {
@@ -505,10 +622,7 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
         distance: "wide",
         extra_prompt: "保留红色外套",
       },
-      naturalWidth: 1280,
-      naturalHeight: 720,
     });
-    expect(commits[0]!.signal).toBeInstanceOf(AbortSignal);
     expect(view.byTestID("image-angle-error").textContent).toBe("供应商未返回图片结果");
     expect(summaryText(view)).toBe("正面 0° · 俯拍 45° · 远景");
     expect(view.byTestID<HTMLInputElement>("image-angle-extra-input").value).toBe("保留红色外套");
@@ -516,22 +630,19 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
     expect(submit.getAttribute("aria-busy")).not.toBe("true");
   });
 
-  test("locks editing and Escape dismissal while submitting, aborts on cancel, and silently restores editable state with params", async () => {
+  test("locks editing and Escape dismissal while submitting admission request", async () => {
     const env = installMockMediaEnv();
     activeRestore = env.restore;
     let closeCalls = 0;
-    const signals: AbortSignal[] = [];
+    let resolveCommit!: () => void;
     const { view } = await renderModal({
       result: { protected_mode: false, models: [defaultModel(), customModel()] },
       onClose: () => {
         closeCalls += 1;
       },
-      onCommit: (_payload, signal) =>
-        new Promise<void>((_resolve, reject) => {
-          signals.push(signal);
-          signal.addEventListener("abort", () => {
-            reject(new DOMException("Aborted", "AbortError"));
-          });
+      onCommit: () =>
+        new Promise<void>((resolve) => {
+          resolveCommit = resolve;
         }),
     });
     await waitFor(() => Boolean(view.queryTestID("image-angle-card")), "stage ready");
@@ -545,13 +656,13 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
     await click(submit);
     await waitFor(() => submit.getAttribute("aria-busy") === "true", "busy state");
     expect(submit.disabled).toBe(true);
-    expect(cancel.textContent).toBe("取消生成");
+    expect(cancel.disabled).toBe(true);
     expect(closeButton.disabled).toBe(true);
     expect(stage.getAttribute("data-disabled")).toBe("true");
     expect(view.byTestID<HTMLInputElement>("image-angle-extra-input").disabled).toBe(true);
     expect(view.byTestID("image-angle-distance-select").hasAttribute("data-disabled")).toBe(true);
     expect(view.byTestID("image-angle-preset-select").hasAttribute("data-disabled")).toBe(true);
-    expect(view.byTestID("image-angle-model-select").hasAttribute("data-disabled")).toBe(true);
+    expect(view.byTestID<HTMLButtonElement>("image-angle-model-select").disabled).toBe(true);
     expect(view.byTestID<HTMLButtonElement>("image-angle-reset").disabled).toBe(true);
     for (const slider of Array.from(document.querySelectorAll<HTMLInputElement>('input[type="range"]'))) {
       expect(slider.disabled).toBe(true);
@@ -562,15 +673,15 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
     expect(closeCalls).toBe(0);
     expect(view.queryTestID("image-angle-modal")).not.toBeNull();
 
-    await click(cancel);
-    expect(signals[0]?.aborted).toBe(true);
-    await waitFor(() => submit.getAttribute("aria-busy") !== "true", "editable after cancel");
-    expect(cancel.textContent).toBe("取消");
-    expect(closeCalls).toBe(0);
-    expect(view.queryTestID("image-angle-error")).toBeNull();
+    await act(async () => {
+      resolveCommit();
+    });
+    await waitFor(() => submit.getAttribute("aria-busy") !== "true", "editable after settle");
+    expect(submit.disabled).toBe(false);
+    expect(cancel.disabled).toBe(false);
+    expect(closeButton.disabled).toBe(false);
     expect(summaryText(view)).toBe("正面 0° · 仰拍 35° · 特写");
     expect(view.byTestID<HTMLInputElement>("image-angle-extra-input").value).toBe("柔光");
-    expect(submit.disabled).toBe(false);
   });
 
   test("refreshes available models on provider resourceChanged without reopening the modal", async () => {
@@ -594,16 +705,22 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
           : { protected_mode: false, models: [defaultModel()] };
       },
     });
-    await waitFor(() => Boolean(view.queryTestID("image-angle-model-banner")), "empty banner");
+    await waitFor(
+      () => Boolean(view.queryTestID("image-angle-model-banner")),
+      "empty guidance banner",
+    );
     expect(calls).toBe(1);
 
     await act(async () => {
       dispatchChange({ resource: "provider", id: "provider-minimax", kind: "updated", revision: 1 });
     });
     await waitFor(
-      () => Boolean(view.queryTestID("image-angle-model-display")),
+      () =>
+        view.queryTestID("image-angle-model-select")?.textContent?.includes("MiniMax-H3-Image") ??
+        false,
       "models refreshed",
     );
+    expect(view.queryTestID("image-angle-model-display")).toBeNull();
     expect(calls).toBeGreaterThanOrEqual(2);
     expect(view.queryTestID("image-angle-model-banner")).toBeNull();
     await pressKey(view.byTestID("image-angle-stage"), "ArrowRight");

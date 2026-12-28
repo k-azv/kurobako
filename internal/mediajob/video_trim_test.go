@@ -108,84 +108,65 @@ func importTestVideo(t *testing.T, f *testFixture, projectID, path string) asset
 	return rec
 }
 
-func enqueueTrim(f *testFixture, projectID string, src asset.Asset, startMS, endMS int64) (mediajob.JobSummary, error) {
-	return f.service.Enqueue(mediajob.EnqueueRequest{
-		ProjectID:      projectID,
-		Operation:      mediajob.OperationVideoTrim,
-		SourceNodeID:   "src-node",
-		SourceNodeName: "Source Video",
-		SourceNodeKind: "video",
-		Inputs: []mediajob.InputRef{{
-			SlotIndex: 0,
-			Role:      "source",
-			Kind:      "video",
-			AssetID:   src.ID,
-			BlobID:    src.BlobID,
-			Name:      src.Name,
-		}},
-		Params: mediajob.VideoTrimParams{
-			StartMS:          startMS,
-			EndMS:            endMS,
-			SourceDurationMS: src.DurationMS,
-		},
+func runTrim(t *testing.T, f *testFixture, projectID string, src asset.Asset, startMS, endMS int64) (execResult, string, error) {
+	t.Helper()
+	return f.run(t, f.ctx, projectID, mediajob.OperationVideoTrim, []mediajob.InputRef{{
+		SlotIndex: 0,
+		Role:      "source",
+		Kind:      "video",
+		AssetID:   src.ID,
+		BlobID:    src.BlobID,
+		Name:      src.Name,
+	}}, mediajob.VideoTrimParams{
+		StartMS:          startMS,
+		EndMS:            endMS,
+		SourceDurationMS: src.DurationMS,
 	})
 }
 
 func TestVideoTrimValidationAndMissingFFprobe(t *testing.T) {
 	t.Parallel()
 	f := newTestFixture(t, nil)
-	baseReq := func(start, end, dur int64) mediajob.EnqueueRequest {
-		return mediajob.EnqueueRequest{
-			ProjectID:      "proj-val",
-			Operation:      mediajob.OperationVideoTrim,
-			SourceNodeID:   "n1",
-			SourceNodeName: "Video",
-			SourceNodeKind: "video",
-			Inputs:         []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
-			Params: mediajob.VideoTrimParams{
-				StartMS:          start,
-				EndMS:            end,
-				SourceDurationMS: dur,
-			},
+	baseInputs := []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}}
+	baseParams := func(start, end, dur int64) mediajob.VideoTrimParams {
+		return mediajob.VideoTrimParams{
+			StartMS:          start,
+			EndMS:            end,
+			SourceDurationMS: dur,
 		}
 	}
 	cases := []struct {
-		name string
-		req  mediajob.EnqueueRequest
-		want string
+		name   string
+		params mediajob.VideoTrimParams
+		want   string
 	}{
-		{"negative_start", baseReq(-1, 500, 1000), mediajob.CodeVideoTrimInvalidRange},
-		{"end_equals_start", baseReq(500, 500, 1000), mediajob.CodeVideoTrimInvalidRange},
-		{"end_exceeds_duration", baseReq(200, 1001, 1000), mediajob.CodeVideoTrimInvalidRange},
-		{"too_short_clip", baseReq(200, 299, 1000), mediajob.CodeVideoTrimTooShort},
-		{"too_short_source", baseReq(0, 50, 100), mediajob.CodeVideoTrimTooShort},
-		{"full_range_unchanged", baseReq(0, 1000, 1000), mediajob.CodeVideoTrimFullRangeUnchanged},
+		{"negative_start", baseParams(-1, 500, 1000), mediajob.CodeVideoTrimInvalidRange},
+		{"end_equals_start", baseParams(500, 500, 1000), mediajob.CodeVideoTrimInvalidRange},
+		{"end_exceeds_duration", baseParams(200, 1001, 1000), mediajob.CodeVideoTrimInvalidRange},
+		{"too_short_clip", baseParams(200, 299, 1000), mediajob.CodeVideoTrimTooShort},
+		{"too_short_source", baseParams(0, 50, 100), mediajob.CodeVideoTrimTooShort},
+		{"full_range_unchanged", baseParams(0, 1000, 1000), mediajob.CodeVideoTrimFullRangeUnchanged},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.service.Enqueue(tc.req); !errors.As(err, &appErr) || appErr.Code != tc.want {
-				t.Fatalf("Enqueue err = %v, want %s", err, tc.want)
+			if _, err := f.validate(mediajob.OperationVideoTrim, baseInputs, tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
 	}
 
 	t.Run("missing_ffprobe_error_code", func(t *testing.T) {
 		t.Parallel()
-		fm := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
+		fm := newTestFixture(t, func(fx *testFixture) {
+			fx.ffprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
 		})
 		path := filepath.Join(t.TempDir(), "src.mp4")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=red:s=64x48:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 		src := importTestVideo(t, fm, "proj-noprobe", path)
-		job, err := enqueueTrim(fm, "proj-noprobe", src, 0, 500)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, fm.service, "proj-noprobe", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeFFmpegNotFound {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeFFmpegNotFound)
+		if _, errCode, err := runTrim(t, fm, "proj-noprobe", src, 0, 500); err == nil || errCode != mediajob.CodeFFmpegNotFound {
+			t.Fatalf("runTrim errCode=%q err=%v, want %s", errCode, err, mediajob.CodeFFmpegNotFound)
 		}
 	})
 }
@@ -206,17 +187,10 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 			"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", path,
 		)
 		src := importTestVideo(t, f, "proj-av", path)
-		job, err := enqueueTrim(f, "proj-av", src, 1000, 1600)
+		call, _, err := runTrim(t, f, "proj-av", src, 1000, 1600)
 		if err != nil {
-			t.Fatalf("enqueueTrim: %v", err)
+			t.Fatalf("runTrim: %v", err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-av", job.ID)
-		if done.Status != mediajob.StatusSucceeded || done.Progress != 1 {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		if call.ArchiveSuffix != "-trim-00m01s000ms-00m01s600ms" || call.OutputKind != "video" {
 			t.Fatalf("call = %#v", call)
 		}
@@ -248,17 +222,10 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "silent.mp4")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=red:s=128x96:r=10:d=1.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 		src := importTestVideo(t, f, "proj-silent", path)
-		job, err := enqueueTrim(f, "proj-silent", src, 300, 1100)
+		call, _, err := runTrim(t, f, "proj-silent", src, 300, 1100)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-silent", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		var params mediajob.VideoTrimOutputParams
 		if err := json.Unmarshal([]byte(call.ParamsJSON), &params); err != nil {
 			t.Fatal(err)
@@ -305,17 +272,10 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 			if src.Width != 96 || src.Height != 160 {
 				t.Fatalf("expected imported rotated display size 96x160, got %dx%d", src.Width, src.Height)
 			}
-			job, err := enqueueTrim(f, "proj-"+angle.name, src, 200, 1000)
+			call, _, err := runTrim(t, f, "proj-"+angle.name, src, 200, 1000)
 			if err != nil {
 				t.Fatal(err)
 			}
-			done := waitForJobTerminal(t, f.service, "proj-"+angle.name, job.ID)
-			if done.Status != mediajob.StatusSucceeded {
-				t.Fatalf("done = %#v", done)
-			}
-			f.committer.mu.Lock()
-			call := f.committer.calls[0]
-			f.committer.mu.Unlock()
 			var params mediajob.VideoTrimOutputParams
 			if err := json.Unmarshal([]byte(call.ParamsJSON), &params); err != nil {
 				t.Fatal(err)
@@ -371,17 +331,10 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 			path,
 		)
 		src := importTestVideo(t, f, "proj-cover", path)
-		job, err := enqueueTrim(f, "proj-cover", src, 200, 900)
+		call, _, err := runTrim(t, f, "proj-cover", src, 200, 900)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-cover", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 		if color := firstFrameColor(t, outPath); color != "blue" {
 			t.Fatalf("first frame color = %s, want blue (not cover)", color)
@@ -402,17 +355,10 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 		if src.Width != 321 || src.Height != 241 {
 			t.Fatalf("imported webm size = %dx%d, want 321x241", src.Width, src.Height)
 		}
-		job, err := enqueueTrim(f, "proj-webm", src, 200, 1000)
+		call, _, err := runTrim(t, f, "proj-webm", src, 200, 1000)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-webm", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		var params mediajob.VideoTrimOutputParams
 		if err := json.Unmarshal([]byte(call.ParamsJSON), &params); err != nil {
 			t.Fatal(err)
@@ -457,13 +403,8 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		baselineFiles := countRegularFiles(t, f.media.Root())
-		job, err := enqueueTrim(f, "proj-trunc", src, 0, src.DurationMS-500)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, f.service, "proj-trunc", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeLocalTranscodeFailed)
+		if _, errCode, err := runTrim(t, f, "proj-trunc", src, 0, src.DurationMS-500); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+			t.Fatalf("runTrim errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeLocalTranscodeFailed)
 		}
 		f.committer.mu.Lock()
 		callCount := len(f.committer.calls)
@@ -538,13 +479,8 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		baselineFiles := countRegularFiles(t, f.media.Root())
-		job, err := enqueueTrim(f, "proj-trunc-30fps", src, 0, 300)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, f.service, "proj-trunc-30fps", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeLocalTranscodeFailed)
+		if _, errCode, err := runTrim(t, f, "proj-trunc-30fps", src, 0, 300); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+			t.Fatalf("runTrim errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeLocalTranscodeFailed)
 		}
 		f.committer.mu.Lock()
 		callCount := len(f.committer.calls)
@@ -570,17 +506,10 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 			path,
 		)
 		src := importTestVideo(t, f, "proj-min100", path)
-		job, err := enqueueTrim(f, "proj-min100", src, 50, 150)
+		call, _, err := runTrim(t, f, "proj-min100", src, 50, 150)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-min100", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		var params mediajob.VideoTrimOutputParams
 		if err := json.Unmarshal([]byte(call.ParamsJSON), &params); err != nil {
 			t.Fatal(err)

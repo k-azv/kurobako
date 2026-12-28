@@ -1,17 +1,12 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, useRef, useState, type ComponentProps } from "react";
+import { act, type ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { queryKeys } from "@/api/queries";
 import { setPlaybackVolumePct, togglePlaybackMuted } from "@/components/shared/playbackVolume";
-import {
-  VIDEO_MUX_NOTICE_DURATION_MS,
-  type VideoMuxCommitInput,
-  type VideoMuxTarget,
-} from "@/components/shared/videoMux";
+import type { VideoMuxCommitInput, VideoMuxTarget } from "@/components/shared/videoMux";
 import { menuPointAnchor } from "@/components/ui/menu";
 import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
 import { canvasStore } from "@/features/canvas/canvasStore";
-import { useCanvasVideoMux } from "@/features/canvas/useCanvasVideoMux";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { VideoMuxAudioModal } from "@/features/video-editor/VideoMuxAudioModal";
 import { encodeAppError } from "@/lib/errorMessages";
@@ -20,14 +15,12 @@ import {
   Assets,
   Library,
   MediaFiles,
-  MediaJobs,
+  Tasks,
   Projects,
   type Asset,
   type AssetItem,
   type CanvasNode,
-  type JobSummary,
   type NodeVersion,
-  type SubmitVideoMuxAudioRequest,
   type VideoAudioProbeResult,
 } from "@/mygo";
 import { cleanupDom, click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
@@ -278,7 +271,7 @@ async function openMuxModal(
 describe("VideoMuxAudioModal", () => {
   test("probes source audio per session: disables mix while probing, locks replace on silent videos, and supports non-blocking retry on failure", async () => {
     let resolveSilent!: (result: VideoAudioProbeResult) => void;
-    const probeSpy = spyOn(MediaJobs, "probeVideoAudio").mockImplementationOnce(
+    const probeSpy = spyOn(Tasks, "probeVideoAudio").mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveSilent = resolve;
@@ -322,7 +315,7 @@ describe("VideoMuxAudioModal", () => {
   });
 
   test("switches in-place across 4 audio sources, preserves cache shapes, auditions exclusively without selecting, stops on exit, and handles local import", async () => {
-    const probeSpy = spyOn(MediaJobs, "probeVideoAudio").mockResolvedValue({ has_audio: true });
+    const probeSpy = spyOn(Tasks, "probeVideoAudio").mockResolvedValue({ has_audio: true });
     const stubs = stubPickerData();
     const chooseSpy = spyOn(MediaFiles, "chooseAudio");
     const importSpy = spyOn(Assets, "importAudioFile");
@@ -444,7 +437,7 @@ describe("VideoMuxAudioModal", () => {
   });
 
   test("syncs dual-track preview gain/mute/offset/shortest/Space and isolates overlay undo; surfaces submit error alert", async () => {
-    const probeSpy = spyOn(MediaJobs, "probeVideoAudio").mockResolvedValue({ has_audio: true });
+    const probeSpy = spyOn(Tasks, "probeVideoAudio").mockResolvedValue({ has_audio: true });
     const stubs = stubPickerData();
     setPlaybackVolumePct(50); // quadratic gain = 0.25
 
@@ -538,7 +531,7 @@ describe("VideoMuxAudioModal", () => {
   });
 
   test("keys canvas audio rows by node id, pauses audition on direct unmount, and ignores late play rejection after fast A->B switch", async () => {
-    const probeSpy = spyOn(MediaJobs, "probeVideoAudio").mockResolvedValue({ has_audio: true });
+    const probeSpy = spyOn(Tasks, "probeVideoAudio").mockResolvedValue({ has_audio: true });
     const getCanvasSpy = spyOn(Projects, "getCanvas").mockResolvedValue({
       project: makeProject({ id: "proj-1", name: "P" }),
       nodes: [
@@ -610,7 +603,7 @@ describe("VideoMuxAudioModal", () => {
   });
 
   async function openMuxWithSingleCanvasAudio(nodeID: string, assetID: string, name: string, durationMs: number) {
-    const probeSpy = spyOn(MediaJobs, "probeVideoAudio").mockResolvedValue({ has_audio: true });
+    const probeSpy = spyOn(Tasks, "probeVideoAudio").mockResolvedValue({ has_audio: true });
     const getCanvasSpy = spyOn(Projects, "getCanvas").mockResolvedValue({
       project: makeProject({ id: "proj-1", name: "P" }),
       nodes: [makeCanvasAudioNode(nodeID, assetID, name, durationMs)],
@@ -876,100 +869,6 @@ describe("canvas video mux entry", () => {
       expect(other.queryTestID("node-context-mux-audio")).toBeNull();
       await other.unmount();
     }
-
-    const submitSpy = spyOn(MediaJobs, "submitVideoMuxAudio").mockResolvedValue({
-      id: "job-1",
-      project_id: "proj-1",
-      operation: "video_mux_audio",
-      status: "queued",
-      progress: 0,
-      source_node_id: "vid-1",
-      source_node_name: "镜头视频",
-      source_node_kind: "video",
-      created_at: 1,
-      updated_at: 1,
-    } as JobSummary);
-    canvasStore.getState().applySnapshot(
-      {
-        project: makeProject({ id: "proj-1" }),
-        nodes: [videoRecord],
-        groups: [],
-      },
-      1,
-    );
-
-    const events: string[] = [];
-    const notices: Array<{ text: string; durationMs?: number }> = [];
-    const latestTarget: { current: VideoMuxTarget | null } = { current: null };
-    let commitRef!: (input: VideoMuxCommitInput) => Promise<void>;
-    let openRef!: (nodeID: string) => void;
-    let openFromViewerRef!: (target: VideoMuxTarget) => void;
-
-    function Harness() {
-      const [target, setTarget] = useState<VideoMuxTarget | null>(null);
-      const flowRef = useRef(null);
-      latestTarget.current = target;
-      const controller = useCanvasVideoMux({
-        projectID: "proj-1",
-        target,
-        setTarget: (next) => {
-          events.push("setTarget");
-          setTarget(next);
-        },
-        flow: flowRef,
-        setConfigurationNode: noop,
-        closeEditing: noop,
-        closeViewer: () => {
-          events.push("closeViewer");
-        },
-        showNotice: (text, _target, options) => notices.push({ text, durationMs: options?.durationMs }),
-        handoffFocusToNodeCard: noop,
-      });
-      openRef = controller.openFromNode;
-      openFromViewerRef = controller.openFromViewer;
-      commitRef = controller.commit;
-      return null;
-    }
-
-    const harness = await render(<Harness />);
-    events.length = 0;
-    await act(async () =>
-      openFromViewerRef({
-        sourceNodeID: "vid-1",
-        sourceAssetID: "asset-history-v1",
-        media: videoRecord.node.media!,
-      }),
-    );
-    expect(events.slice(0, 2)).toEqual(["closeViewer", "setTarget"]);
-    expect(latestTarget.current?.sourceAssetID).toBe("asset-history-v1");
-
-    await act(async () => openRef("vid-1"));
-    expect(latestTarget.current).not.toBeNull();
-
-    await act(async () => {
-      await commitRef({
-        sourceNodeID: "vid-1",
-        sourceAssetID: "asset-vid-1",
-        audioSource: { kind: "library_item", libraryItemID: "lib-global-aud" },
-        mode: "mix",
-        originalVolumePct: 80,
-        audioVolumePct: 60,
-        audioOffsetMs: 500,
-        durationPolicy: "shortest",
-      });
-    });
-
-    expect(submitSpy).toHaveBeenCalledTimes(1);
-    const req = submitSpy.mock.calls[0]![0] as SubmitVideoMuxAudioRequest;
-    expect(req.audio_library_item_id).toBe("lib-global-aud");
-    expect(req.audio_asset_id).toBeUndefined();
-    expect(req.source_bounds.valid).toBe(true);
-    expect(latestTarget.current).toBeNull();
-    expect(notices[0]?.durationMs).toBe(VIDEO_MUX_NOTICE_DURATION_MS);
-    expect(notices[0]?.text).toBe(activeMessages().canvasVideoMuxQueued("镜头视频"));
-
-    await harness.unmount();
-    submitSpy.mockRestore();
   });
 
   test("MediaViewer places mux-audio orb and stage item after trim-video for single canvas video (locking history preview version) and hides them in grid/library/image", async () => {

@@ -14,6 +14,7 @@ test("open workspace and library only read positions for layout notifications", 
     "Projects.ListProjects": [project],
     "Projects.GetProject": project,
     "Projects.GetCanvas": { project, nodes: [] },
+    "Generation.GetProjectTasksSnapshot": { list_tasks: [], node_latest_tasks: [] },
     "Library.ListLibrary": library,
   };
   const globals = Object.assign(globalThis, {
@@ -54,7 +55,7 @@ test("open workspace and library only read positions for layout notifications", 
     await publish({ resource: "project", kind: "canvas-updated", id: project.id });
     // 打开工作区期间 ProjectHome 不再在后台轮询 Projects.ListProjects
     expect(calls.sort()).toEqual([
-      "Generation.ListProjectTasks",
+      "Generation.GetProjectTasksSnapshot",
       "Library.ListLibrary",
       "Projects.GetCanvas",
       "Projects.GetProject",

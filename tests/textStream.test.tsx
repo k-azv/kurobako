@@ -13,7 +13,7 @@ import { TextNode } from "@/features/canvas/nodes/TextNode";
 import { ConfigurationTaskFeedback } from "@/features/configuration/configurationPanelView";
 import { TaskListPopover } from "@/features/workspace/TaskListPopover";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import { deriveProjectTaskView, deriveUnifiedTaskListView } from "@/lib/taskState";
+import { deriveProjectTaskView, deriveTaskUnit } from "@/lib/taskState";
 import type { TextStreamEvent, TextStreamSnapshot } from "@/mygo";
 import { cleanupDom, click, render, waitFor } from "./helpers/dom";
 import { makeNode, makeTaskSummary } from "./helpers/factories";
@@ -374,12 +374,12 @@ describe("TextNode textStream UI", () => {
             id="text-1"
             data={{
               name: "文本 1",
-              displayTask: makeTaskSummary({
+              displayTask: deriveTaskUnit([makeTaskSummary({
                 id: "task-1",
                 node_id: "text-1",
                 node_kind: "text",
                 status: "running",
-              }),
+              })]),
             }}
           />
         </ReactFlowProvider>,
@@ -456,13 +456,13 @@ describe("TextNode textStream UI", () => {
             id="text-1"
             data={{
               name: "文本 1",
-              latestTask: makeTaskSummary({
+              latestTask: deriveTaskUnit([makeTaskSummary({
                 id: "task-length",
                 node_id: "text-1",
                 node_kind: "text",
                 status: "succeeded",
                 finish_reason: "length",
-              }),
+              })]),
             }}
           />
         </TextDocumentContext>
@@ -484,18 +484,18 @@ describe("TextNode textStream UI", () => {
       <TaskListPopover
         open
         onOpenChange={() => {}}
-        view={deriveUnifiedTaskListView(deriveProjectTaskView([succeeded], new Set()), [])}
+        view={deriveProjectTaskView({ list_tasks: [succeeded], node_latest_tasks: [succeeded] })}
         taskControl={{
-          pendingTaskActions: {},
-          taskActionErrors: {},
-          taskActionNotices: {},
-          onTaskAction: () => {},
-          onDismissTaskFeedback: () => {},
-          pendingCandidateActions: {},
-          candidateActionErrors: {},
-          candidateActionNotices: {},
-          onCandidateAction: () => {},
-          onDismissCandidateFeedback: () => {},
+          pendingUnitActions: {},
+          unitActionErrors: {},
+          unitActionNotices: {},
+          onUnitAction: () => {},
+          onDismissUnitFeedback: () => {},
+          pendingMemberActions: {},
+          memberActionErrors: {},
+          memberActionNotices: {},
+          onMemberAction: () => {},
+          onDismissMemberFeedback: () => {},
         }}
         taskListError=""
         onDismiss={() => {}}
@@ -515,7 +515,7 @@ describe("TextNode textStream UI", () => {
     const feedbackView = await render(
       <ConfigurationTaskFeedback
         activeTask={undefined}
-        latestTask={succeeded}
+        latestTask={deriveTaskUnit([succeeded])}
         failureTask={null}
         taskActions={[]}
         pendingTaskAction={undefined}
@@ -544,7 +544,7 @@ describe("TextNode textStream UI", () => {
     const undoneFeedbackView = await render(
       <ConfigurationTaskFeedback
         activeTask={undefined}
-        latestTask={superseded}
+        latestTask={deriveTaskUnit([superseded])}
         currentAssetID="asset-restored"
         failureTask={null}
         taskActions={[]}
@@ -571,7 +571,7 @@ describe("TextNode textStream UI", () => {
             data={{
               name: "文本 1",
               currentAssetID: "asset-restored",
-              latestTask: superseded,
+              latestTask: deriveTaskUnit([superseded]),
             }}
           />
         </TextDocumentContext>

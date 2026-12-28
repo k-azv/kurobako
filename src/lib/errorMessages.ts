@@ -1,4 +1,3 @@
-import type { JobSummary } from "@/api/client";
 import { activeLocale, activeMessages } from "@/lib/i18n";
 import { IMAGE_INPAINT_MAX_PROMPT_RUNES } from "@/lib/imageInpaint";
 import { tryTaskErrorMessage } from "@/lib/taskState";
@@ -166,8 +165,6 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   unsupported_derivation_operation: "errUnsupportedDerivationOperation",
   invalid_derivation_params: "errInvalidDerivationParams",
   derivation_output_format_mismatch: "errDerivationOutputFormatMismatch",
-  inpaint_model_unsupported: "errInpaintModelUnsupported",
-  inpaint_invalid_resolution: "errInpaintInvalidResolution",
   unsupported_image_edit_model: "errUnsupportedImageEditModel",
   provider_id_required: "errProviderIdRequired",
   model_id_required: "errModelIdRequired",
@@ -251,8 +248,6 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   video_watermark_invalid_params: "errVideoWatermarkInvalidParams",
   local_transcode_failed: "errLocalTranscodeFailed",
   local_transcode_interrupted: "errLocalTranscodeInterrupted",
-  local_job_not_found: "errLocalJobNotFound",
-  local_job_state_conflict: "errLocalJobStateConflict",
   export_source_missing: "errExportSourceMissing",
   export_path_required: "errExportPathRequired",
   export_target_invalid: "errExportTargetInvalid",
@@ -475,14 +470,6 @@ export function formatErrorCode(
       messages,
     ) ?? resolvedFallback
   );
-}
-
-export function localMediaJobErrorMessage(
-  job: Pick<JobSummary, "error_code" | "error_params">,
-): string {
-  const code = job.error_code?.trim() ?? "";
-  if (!code) return "";
-  return formatErrorCode(code, job.error_params, activeMessages().errLocalTranscodeFailed());
 }
 
 export function formatApiError(

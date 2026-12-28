@@ -771,7 +771,7 @@ def run_image_annotate_flow(
     ann_id = str(ann_entry["node"]["id"])
     ann_name = str(ann_entry["node"]["name"])
 
-    assert dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) == []
+    assert dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] == []
     assert ann_name == f"{source_name} 批注", ann_name
     assert ann_entry["node"]["name_is_auto"] is True
     assert ann_entry["node"]["type_locked"] is True

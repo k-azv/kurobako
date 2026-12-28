@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,9 +47,10 @@ func TestAssembledServicesSubmitTaskAndArchive(t *testing.T) {
 	if err != nil || got.Status != generation.TaskStatusSucceeded || got.OutputAssetID != finished.OutputAssetID {
 		t.Fatalf("Catalog.GetTask = %#v, %v", got, err)
 	}
-	listed, err := s.Catalog.ListProjectTasks(ctx, proj.ID)
-	if err != nil || len(listed) != 1 || listed[0].ID != task.ID || listed[0].AllowedActions == nil || listed[0].ErrorParams == nil {
-		t.Fatalf("ListProjectTasks = %#v, %v", listed, err)
+	snap, err := s.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10)
+	if err != nil || len(snap.ListTasks) != 1 || snap.ListTasks[0].ID != task.ID ||
+		snap.ListTasks[0].AllowedActions == nil || snap.ListTasks[0].ErrorParams == nil {
+		t.Fatalf("GetProjectTasksSnapshot = %#v, %v", snap, err)
 	}
 	rows := must(s.Store.Query(ctx, "SELECT execution_snapshot_json FROM generation_tasks WHERE id=?", task.ID))(t)
 	if len(rows.Values) != 1 {
@@ -266,4 +270,167 @@ func TestAssembledArchiveFailureRollsBackAndResumes(t *testing.T) {
 			t.Fatalf("node detail = %#v", detail)
 		}
 	})
+}
+
+func TestDeletedFailedNodeExcludedFromTaskSnapshot(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	failServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"base_resp":{"status_code":2013,"status_msg":"bad prompt"}}`))
+	}))
+	t.Cleanup(failServer.Close)
+
+	s := openAppServices(t, withFastEngine)
+	proj := must(s.Projects.CreateProject(ctx, "删除失败节点"))(t)
+	liveNode := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
+	deletedNode := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 240, 0))(t)
+	prov := createMediaProviderAtURL(t, s, "失败账号", failServer.URL)
+	saveConfig(t, s, liveNode.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "保留节点", nil)
+	saveConfig(t, s, deletedNode.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "待删节点", nil)
+
+	liveTask := must(s.Nodes.SubmitNodeTask(ctx, liveNode.Node.ID))(t)
+	deletedTask := must(s.Nodes.SubmitNodeTask(ctx, deletedNode.Node.ID))(t)
+	waitTask(t, s.Catalog, liveTask.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusFailed
+	})
+	waitTask(t, s.Catalog, deletedTask.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusFailed
+	})
+
+	before, err := s.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasTask := func(items []generation.TaskSummary, id string) bool {
+		for _, item := range items {
+			if item.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasTask(before.NodeLatestTasks, liveTask.ID) || !hasTask(before.NodeLatestTasks, deletedTask.ID) ||
+		!hasTask(before.ListTasks, liveTask.ID) || !hasTask(before.ListTasks, deletedTask.ID) {
+		t.Fatalf("before delete snapshot missing failed tasks: latest=%d list=%d", len(before.NodeLatestTasks), len(before.ListTasks))
+	}
+
+	if err := s.Nodes.DeleteNode(ctx, deletedNode.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := s.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasTask(after.NodeLatestTasks, deletedTask.ID) || hasTask(after.ListTasks, deletedTask.ID) {
+		t.Fatalf("deleted node failed task leaked into snapshot: latest=%#v list=%#v", after.NodeLatestTasks, after.ListTasks)
+	}
+	if !hasTask(after.NodeLatestTasks, liveTask.ID) || !hasTask(after.ListTasks, liveTask.ID) {
+		t.Fatalf("live node failed task missing after deleting sibling: latest=%#v list=%#v", after.NodeLatestTasks, after.ListTasks)
+	}
+	// Historical SQLite row remains intact after canvas node deletion.
+	if got := testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM generation_tasks WHERE id=?", deletedTask.ID); got != 1 {
+		t.Fatalf("generation_tasks row count for deleted node = %d, want 1", got)
+	}
+}
+
+func TestSnapshotAtomicUnderConcurrentNodeTaskCreation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"base_resp":{"status_code":2013,"status_msg":"done"}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	s := openAppServices(t, withFastEngine)
+	proj := must(s.Projects.CreateProject(ctx, "并发节点快照"))(t)
+	srcAsset := mustImportPNG(t, s, proj.ID, "scene.png", 12, 8, 40)
+	srcCanvas := must(s.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, srcAsset.ID, 10, 20))(t)
+	prov := createMediaProviderAtURL(t, s, "并发账号", srv.URL)
+
+	const workers = 4
+	const perWorker = 8
+	var wg sync.WaitGroup
+	errCh := make(chan error, workers*perWorker)
+	doneWriters := make(chan struct{})
+	for w := range workers {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := range perWorker {
+				_, err := s.SubmitImageAngleTask(ctx, SubmitImageAngleTaskRequest{
+					ProjectID:     proj.ID,
+					SourceNodeID:  srcCanvas.Node.ID,
+					SourceAssetID: srcAsset.ID,
+					ProviderID:    prov.ID,
+					ModelID:       "image-01",
+					Azimuth:       (worker*10 + i*5) % 90,
+					Elevation:     10,
+					Distance:      "medium_close",
+					ExtraPrompt:   "keep lighting",
+				})
+				if err != nil {
+					errCh <- err
+					return
+				}
+			}
+		}(w)
+	}
+	go func() {
+		wg.Wait()
+		close(doneWriters)
+	}()
+
+	isActive := func(st generation.TaskStatus) bool {
+		switch st {
+		case generation.TaskStatusPending, generation.TaskStatusSubmitting,
+			generation.TaskStatusQueued, generation.TaskStatusRunning,
+			generation.TaskStatusArchiving, generation.TaskStatusUncertain:
+			return true
+		default:
+			return false
+		}
+	}
+	reads := 0
+	for {
+		snap, err := s.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10)
+		if err != nil {
+			close(release)
+			<-doneWriters
+			t.Fatalf("GetProjectTasksSnapshot: %v", err)
+		}
+		latestNodes := make(map[string]bool, len(snap.NodeLatestTasks))
+		for _, item := range snap.NodeLatestTasks {
+			latestNodes[item.NodeID] = true
+		}
+		for _, item := range snap.ListTasks {
+			if item.TargetKind == generation.TaskTargetNode && isActive(item.Status) && !latestNodes[item.NodeID] {
+				close(release)
+				<-doneWriters
+				t.Fatalf("torn snapshot on read %d: active node task %s (node=%s status=%s) missing from node_latest_tasks (%d entries)",
+					reads, item.ID, item.NodeID, item.Status, len(snap.NodeLatestTasks))
+			}
+		}
+		reads++
+		select {
+		case <-doneWriters:
+			goto finished
+		default:
+		}
+	}
+finished:
+	close(release)
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent SubmitImageAngleTask failed: %v", err)
+	}
+	if reads == 0 {
+		t.Fatal("expected at least one snapshot read")
+	}
 }

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 from pathlib import Path
@@ -23,15 +22,16 @@ from e2e.harness import (
 )
 from e2e.image_angle_flow import run_image_angle_flow, run_image_angle_narrow_i18n_flow
 from e2e.image_annotate_flow import run_image_annotate_flow
-from e2e.media_fixtures import decode_png_rgba, make_png, sha256_hex
+from e2e.media_fixtures import make_png, sha256_hex
 from e2e.remote_desktop import BTN_LEFT, KEY_ESC, KEY_SPACE, KEY_Z, RemoteDesktopSession
 
 VIS_TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
 VIS_MENU = "[data-testid=canvas-connection-visibility-menu]"
 VIS_FOCUSED = "[data-testid=canvas-connection-visibility-focused]"
 VIS_HIDDEN = "[data-testid=canvas-connection-visibility-hidden]"
-INPAINT_MODEL_READOUT = "[data-testid=image-inpaint-model-readout]"
 INPAINT_MODEL_SELECT = "[data-testid=image-inpaint-model-select]"
+MODEL_PICKER_POPOVER = "[data-testid=model-picker-popover]"
+MODEL_PICKER_OPTION = f"{MODEL_PICKER_POPOVER} .configuration-model-option"
 INPAINT_MODEL_LABELS = (
     "MiniMax-H3-Image · MiniMax 工作室",
     "MiniMax-H3-Image · MiniMax 备用线路",
@@ -261,11 +261,13 @@ def _assert_inpaint_model_control_geometry(
         "left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};});"
         "const cancel=[...document.querySelectorAll('.image-editor-footer .image-editor-actions button')][0];"
         "if(!cancel)throw new Error('missing footer cancel button');"
-        "const cr=cancel.getBoundingClientRect(),truncEl=el.querySelector('.truncate'),truncStyle=truncEl?getComputedStyle(truncEl):null;"
+        "const cr=cancel.getBoundingClientRect();"
+        "const truncEls=[...el.querySelectorAll('.truncate')].map(node=>{const st=getComputedStyle(node);"
+        "return {text:(node.textContent||'').trim(),textOverflow:st.textOverflow,overflowX:st.overflowX,"
+        "scrollWidth:node.scrollWidth,clientWidth:node.clientWidth};});"
         "return {trigger:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height},"
         "descendants,cancel:{left:cr.left,right:cr.right,top:cr.top,bottom:cr.bottom,width:cr.width,height:cr.height},"
-        "truncate:truncEl?{textOverflow:truncStyle.textOverflow,overflowX:truncStyle.overflowX,"
-        "scrollWidth:truncEl.scrollWidth,clientWidth:truncEl.clientWidth}:null,vw:innerWidth,vh:innerHeight};"
+        "truncEls,vw:innerWidth,vh:innerHeight};"
     )
     trigger = snapshot["trigger"]
     cancel = snapshot["cancel"]
@@ -283,13 +285,14 @@ def _assert_inpaint_model_control_geometry(
     spacing = cancel["left"] - trigger["right"]
     assert spacing > 0.5, f"{label}: overlaps footer actions: spacing={spacing}, trigger={trigger}, cancel={cancel}"
     assert spacing >= 8.0, f"{label}: too close to footer actions: spacing={spacing}, trigger={trigger}, cancel={cancel}"
-    truncate = snapshot["truncate"]
-    snapshot["truncated"] = False
-    if truncate and truncate["clientWidth"] > 2 and truncate["scrollWidth"] > truncate["clientWidth"] + 1:
-        assert truncate["textOverflow"] == "ellipsis" and truncate["overflowX"] == "hidden", (label, truncate)
-        snapshot["truncated"] = True
+    truncated = False
+    for trunc in snapshot["truncEls"]:
+        if trunc["clientWidth"] > 2 and trunc["scrollWidth"] > trunc["clientWidth"] + 1:
+            assert trunc["textOverflow"] == "ellipsis" and trunc["overflowX"] == "hidden", (label, trunc)
+            truncated = True
+    snapshot["truncated"] = truncated
     if expect_truncated:
-        assert snapshot["truncated"], f"{label}: expected truncated model label, got {truncate}"
+        assert snapshot["truncated"], f"{label}: expected truncated model label, got {snapshot['truncEls']}"
     return snapshot
 
 
@@ -301,23 +304,24 @@ def _assert_inpaint_model_selector_popup(
     label: str,
 ) -> None:
     rd.click_selector(automation, INPAINT_MODEL_SELECT)
-    dom.wait_selector(automation, ".ui-select-popup[data-open]", f"{label} model selector popup", visible=True)
+    dom.wait_selector(automation, MODEL_PICKER_POPOVER, f"{label} model selector popup", visible=True)
     wait_for(
         automation,
-        f"return document.querySelectorAll('.ui-select-popup[data-open] [role=option]').length==={len(expected_labels)};",
+        f"return document.querySelectorAll({json.dumps(MODEL_PICKER_OPTION)}).length==={len(expected_labels)};",
         f"{label} model selector options",
     )
     snapshot = automation.eval(
-        "const popup=document.querySelector('.ui-select-popup[data-open]');"
+        f"const popup=document.querySelector({json.dumps(MODEL_PICKER_POPOVER)});"
         "if(!popup)throw new Error('missing model selector popup');"
         "const pr=popup.getBoundingClientRect();"
-        "const items=[...popup.querySelectorAll('[role=option]')].map(el=>{"
-        "const r=el.getBoundingClientRect(),textEl=el.firstElementChild,tr=textEl?textEl.getBoundingClientRect():r;"
-        "return {text:(el.textContent||'').trim(),left:r.left,right:r.right,top:r.top,bottom:r.bottom,"
-        "width:r.width,height:r.height,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,"
-        "textLeft:tr.left,textRight:tr.right,textTop:tr.top,textBottom:tr.bottom,textWidth:tr.width,textHeight:tr.height,"
-        "textScrollWidth:textEl?textEl.scrollWidth:0,textClientWidth:textEl?textEl.clientWidth:0,"
-        "textScrollHeight:textEl?textEl.scrollHeight:0,textClientHeight:textEl?textEl.clientHeight:0};});"
+        "const items=[...popup.querySelectorAll('.configuration-model-option')].map(el=>{"
+        "const r=el.getBoundingClientRect();"
+        "const nameEl=el.querySelector('.configuration-model-option-name');"
+        "const provEl=el.querySelector('.configuration-model-option-provider');"
+        "const text=[nameEl?.textContent?.trim()??'',provEl?.textContent?.trim()??''].filter(Boolean).join(' ');"
+        "return {text,active:el.classList.contains('is-active'),"
+        "left:r.left,right:r.right,top:r.top,bottom:r.bottom,"
+        "width:r.width,height:r.height,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth};});"
         "return {popup:{left:pr.left,right:pr.right,top:pr.top,bottom:pr.bottom,width:pr.width,height:pr.height,"
         "scrollWidth:popup.scrollWidth,clientWidth:popup.clientWidth,scrollHeight:popup.scrollHeight,clientHeight:popup.clientHeight},"
         "items,vw:innerWidth,vh:innerHeight};"
@@ -334,31 +338,19 @@ def _assert_inpaint_model_selector_popup(
         assert item["left"] >= popup["left"] - 0.5 and item["right"] <= popup["right"] + 0.5, (label, item, popup)
         assert item["top"] >= popup["top"] - 0.5 and item["bottom"] <= popup["bottom"] + 0.5, (label, item, popup)
         assert item["scrollWidth"] <= item["clientWidth"] + 1, (label, item)
-        assert item["textWidth"] > 0 and item["textHeight"] > 0, (label, item)
-        assert item["textLeft"] >= item["left"] - 0.5 and item["textRight"] <= item["right"] + 0.5, (label, item)
-        assert item["textScrollWidth"] <= item["textClientWidth"] + 1, (label, item)
-        assert item["textScrollHeight"] <= item["textClientHeight"] + 1, (label, item)
 
-    rd.click_selector(automation, ".ui-select-popup[data-open] [role=option]:last-child")
-    dom.wait_selector(automation, ".ui-select-popup[data-open]", f"{label} model selector popup closed", absent=True)
+    rd.click_selector(automation, f"{MODEL_PICKER_OPTION}:not(.is-active)")
+    dom.wait_selector(automation, MODEL_PICKER_POPOVER, f"{label} model selector popup closed", absent=True)
     wait_for(
         automation,
         f"const el=document.querySelector({json.dumps(INPAINT_MODEL_SELECT)});"
-        f"return Boolean(el&&el.textContent.includes({json.dumps(expected_labels[1])}));",
+        "return Boolean(el&&el.textContent.includes('MiniMax 备用线路'));",
         f"{label} model selector switched to second provider",
     )
     _assert_inpaint_model_control_geometry(
         automation, INPAINT_MODEL_SELECT, f"{label} multi-model trigger after switch",
         min_width=140.0, max_width=180.0 if snapshot["vw"] <= 900 else 220.0,
     )
-
-
-def _expected_quadrant_pixel(x: int, y: int, width: int, height: int) -> tuple[int, int, int, int]:
-    half_x = width // 2
-    half_y = height // 2
-    if y < half_y:
-        return (220, 60, 60, 255) if x < half_x else (60, 200, 90, 255)
-    return (60, 110, 220, 255) if x < half_x else (240, 200, 60, 0)
 
 
 def _run_image_inpaint_flow(
@@ -379,29 +371,31 @@ def _run_image_inpaint_flow(
 ) -> None:
     edited_rgb = (18, 220, 235)
     fake.image_edit_output = make_png(400, 300, edited_rgb)
-    providers.create_minimax_provider(
+    inpaint_provider = providers.create_minimax_provider(
         automation,
         "MiniMax 工作室",
         base_url=fake.base_url,
         api_key="inpaint-e2e-key",
         models=("MiniMax-H3-Image",),
     )
+    inpaint_provider_id = str(inpaint_provider["id"])
     edit_prompt = "Replace the painted top-right area with bright cyan"
 
-    # 入口 1：画布右键菜单打开局部重绘，确认默认态与模型读数后 Escape 静默关闭
+    # 入口 1：画布右键菜单打开局部重绘，确认默认态与共享 ModelPicker 后 Escape 静默关闭
     dom.node_context(automation, source_id, "node-context-inpaint")
     _wait_inpaint_editor_ready(automation, 400, 300)
     assert "局部重绘" in dom.text_of(automation, ".image-editor-header")
     wait_for(
         automation,
-        "const el=document.querySelector('[data-testid=image-inpaint-model-readout]');"
-        "return Boolean(el&&el.textContent.includes('MiniMax-H3-Image'));",
-        "inpaint model readout shows MiniMax-H3-Image",
+        "const el=document.querySelector('[data-testid=image-inpaint-model-select]');"
+        "return Boolean(el&&el.textContent.includes('MiniMax-H3-Image')&&el.textContent.includes('MiniMax 工作室'));",
+        "inpaint model picker shows MiniMax-H3-Image",
     )
     _assert_inpaint_model_control_geometry(
         automation,
-        INPAINT_MODEL_READOUT,
-        "1280x860 single-model readout",
+        INPAINT_MODEL_SELECT,
+        "1280x860 single-model trigger",
+        min_width=140.0,
         max_width=220.0,
     )
     submit_disabled = automation.eval(
@@ -471,6 +465,7 @@ def _run_image_inpaint_flow(
     )
     ctx.capture_scene(automation, "image-editing-03-inpaint-editor.png")
 
+    undo_before = dom.mygo_call(automation, "Undo.State", project_id)
     _install_new_edge_probe(automation, source_id)
     _click_editor_button(automation, rd, "开始重绘")
     dom.wait_selector(automation, "[data-testid=image-editor-stage]", "inpaint editor closed after commit", absent=True)
@@ -481,23 +476,7 @@ def _run_image_inpaint_flow(
         "inpainted node and notice rendered",
     )
 
-    # 校验假供应商收到的 /v1/images/edits 请求及双图红罩对齐
-    inpaint_req = fake.verify_inpaint_edit_request(
-        expected_model="MiniMax-H3-Image",
-        expected_area="1K",
-        expected_prompt=edit_prompt,
-        expected_size=(400, 300),
-        expected_clean_rgb=(60, 200, 90),
-        sample_box=(265, 69, 335, 81),
-        untouched_points=[
-            (20, 20, (220, 60, 60)),
-            (20, 280, (60, 110, 220)),
-            (220, 20, (60, 200, 90)),
-        ],
-    )
-
-    # 校验零任务创建、源节点未锁定未改动、新节点落点无重叠与自动命名
-    assert dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) == []
+    # 校验新节点落点无重叠、自动命名、提交后台 Generation Task 且不写入撤销栈
     existing_ids = {str(entry["node"]["id"]) for entry in existing_entries}
     nodes_after = dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"]
     inpaint_entry = next(entry for entry in nodes_after if str(entry["node"]["id"]) not in existing_ids)
@@ -505,11 +484,6 @@ def _run_image_inpaint_flow(
     inpaint_name = str(inpaint_entry["node"]["name"])
     assert inpaint_name == f"{source_name} 局部重绘", inpaint_name
     assert inpaint_entry["node"]["name_is_auto"] is True
-    assert inpaint_entry["node"]["type_locked"] is True
-    assert inpaint_entry["node"]["media"]["has_metadata"] is False
-    assert inpaint_entry["node"]["media"]["has_derivation"] is True
-    assert inpaint_entry["node"]["media"]["width"] == 400
-    assert inpaint_entry["node"]["media"]["height"] == 300
     assert inpaint_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5
     for other in existing_entries:
         assert not _boxes_overlap(other, inpaint_entry), (other, inpaint_entry)
@@ -539,6 +513,44 @@ def _run_image_inpaint_flow(
     )
     assert not dom.exists(automation, "[data-testid=node-configuration-dock]")
 
+    # 等待标准后台 Generation Task 完成并核验节点结果、internal 引导图与 AI Asset Metadata
+    inpaint_task = wait_for(
+        automation,
+        f"const tasks=(await window.mygo.call('Generation.GetProjectTasksSnapshot',{json.dumps(project_id)},50)).list_tasks;"
+        f"const t=tasks.find(x=>x.node_id==={json.dumps(inpaint_id)});"
+        "return t&&t.status==='succeeded'?t:null;",
+        "inpaint generation task succeeded",
+        timeout=45.0,
+    )
+    assert inpaint_task["target_kind"] == "node" and inpaint_task["driver_kind"] == "cloud", inpaint_task
+    dom.wait_node_lock(automation, inpaint_id, locked=False)
+    inpaint_node = wait_for(
+        automation,
+        f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(inpaint_id)});"
+        "return n.current_asset_id&&n.version_count===1?n:null;",
+        "inpaint node version committed",
+    )
+    assert inpaint_node["type_locked"] is True
+    assert inpaint_node["media"]["has_metadata"] is True
+    assert inpaint_node["media"]["has_derivation"] is False
+    assert inpaint_node["media"]["width"] == 400 and inpaint_node["media"]["height"] == 300
+    assert dom.mygo_call(automation, "Undo.State", project_id)["depth"] == undo_before["depth"]
+
+    # 校验假供应商收到的 /v1/images/edits 请求及双图红罩对齐
+    fake.verify_inpaint_edit_request(
+        expected_model="MiniMax-H3-Image",
+        expected_area="1K",
+        expected_prompt=edit_prompt,
+        expected_size=(400, 300),
+        expected_clean_rgb=(60, 200, 90),
+        sample_box=(265, 69, 335, 81),
+        untouched_points=[
+            (20, 20, (220, 60, 60)),
+            (20, 280, (60, 110, 220)),
+            (220, 20, (60, 200, 90)),
+        ],
+    )
+
     # 校验原节点与磁盘原图零变动
     source_after = dom.get_node(automation, source_id)
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
@@ -547,144 +559,81 @@ def _run_image_inpaint_flow(
     source_asset = dom.mygo_call(automation, "Assets.GetAsset", source_asset_id)
     assert sha256_hex(media_root / source_asset["relative_path"]) == source_sha
 
-    # 直接从磁盘解码新建无损 PNG 文件，逐像素校验未涂抹区 100% 位级锁死、透明象限 alpha==0、涂抹区已更新
-    inpaint_asset_id = str(inpaint_entry["node"]["current_asset_id"])
+    # 校验引导图以 visibility='internal' 写入且排除在项目素材库之外；成图直接使用供应商返回字节
+    inpaint_config_refs = dom.get_config(automation, inpaint_id)["references"]
+    assert len(inpaint_config_refs) == 2, inpaint_config_refs
+    assert inpaint_config_refs[0]["kind"] == "node_reference" and inpaint_config_refs[0]["source_node_id"] == source_id
+    assert inpaint_config_refs[1]["kind"] == "independent_asset"
+    guide_asset_id = str(inpaint_config_refs[1]["asset_id"])
+    guide_vis_rows = db.query_readonly(db_path, "SELECT visibility FROM project_assets WHERE id=?", (guide_asset_id,))
+    assert guide_vis_rows == [{"visibility": "internal"}], guide_vis_rows
+    visible_asset_ids = {str(item["id"]) for item in dom.mygo_call(automation, "Assets.ListProjectAssets", project_id)}
+    assert guide_asset_id not in visible_asset_ids, (guide_asset_id, visible_asset_ids)
+
+    inpaint_asset_id = str(inpaint_node["current_asset_id"])
     inpaint_asset = dom.mygo_call(automation, "Assets.GetAsset", inpaint_asset_id)
     assert inpaint_asset["mime_type"] == "image/png", inpaint_asset
-    assert str(inpaint_asset["name"]).endswith("-inpaint.png"), inpaint_asset
     inpaint_file = media_root / inpaint_asset["relative_path"]
-    pw, ph, color_type = _read_png_header(inpaint_file)
-    assert (pw, ph, color_type) == (400, 300, 6), (pw, ph, color_type)
+    assert inpaint_file.read_bytes() == fake.image_edit_output, "stored inpaint output must match provider bytes"
+    assert dom.mygo_call(automation, "Assets.GetAssetDerivation", inpaint_asset_id) is None
+    assert db.query_readonly(db_path, "SELECT 1 FROM asset_derivations WHERE asset_id=?", (inpaint_asset_id,)) == []
 
-    inpaint_deriv = dom.mygo_call(automation, "Assets.GetAssetDerivation", inpaint_asset_id)
-    assert inpaint_deriv["operation"] == "image_inpaint", inpaint_deriv
-    params = json.loads(inpaint_deriv["params_json"])
-    assert params["prompt"] == edit_prompt, params
-    assert params["model_id"] == "MiniMax-H3-Image", params
-    assert params["model_display_name"] == "MiniMax-H3-Image", params
-    assert params["provider_name"] == "MiniMax 工作室", params
-    assert params["resolution"] == "1K", params
-    mb = params["mask_bounds"]
-    mx0, my0, mw, mh = int(mb["x"]), int(mb["y"]), int(mb["width"]), int(mb["height"])
-    mx1, my1 = mx0 + mw, my0 + mh
-    assert 200 <= mx0 < mx1 <= 400 and 0 <= my0 < my1 < 150, mb
-    assert 0.0 < float(params["mask_coverage"]) <= 1.0, params
+    meta = dom.mygo_call(automation, "Assets.GetAssetMetadata", inpaint_asset_id)
+    assert meta and meta["model_id"] == "MiniMax-H3-Image", meta
+    assert meta["provider_id"] == inpaint_provider_id, meta
+    assert meta["input_mode"] == "reference", meta
+    meta_prompt = dom.config_prompt_text(meta)
+    assert "You are given two aligned images" in meta_prompt and edit_prompt in meta_prompt, meta_prompt
+    assert [(i["slot_index"], i["kind"], i["input_asset_id"]) for i in meta["inputs"]] == [
+        (0, "image", source_asset_id),
+        (1, "image", guide_asset_id),
+    ], meta["inputs"]
 
-    decoded_w, decoded_h, rgba = decode_png_rgba(inpaint_file.read_bytes())
-    assert (decoded_w, decoded_h) == (400, 300)
-    req_images = inpaint_req["payload"]["images"]
-    orig_w, orig_h, orig_rgba = decode_png_rgba(base64.b64decode(req_images[0]["image_url"].split(",", 1)[1]))
-    guide_w, guide_h, guide_rgba = decode_png_rgba(base64.b64decode(req_images[1]["image_url"].split(",", 1)[1]))
-    assert (orig_w, orig_h) == (decoded_w, decoded_h) and (guide_w, guide_h) == (decoded_w, decoded_h)
-
-    unmasked_opaque_checked = 0
-    transparent_checked = 0
-    bbox_unmasked_checked = 0
-    for y in range(decoded_h):
-        row_base = y * decoded_w * 4
-        for x in range(decoded_w):
-            off = row_base + x * 4
-            if guide_rgba[off : off + 4] != orig_rgba[off : off + 4]:
-                continue
-            got = (rgba[off], rgba[off + 1], rgba[off + 2], rgba[off + 3])
-            want = _expected_quadrant_pixel(x, y, decoded_w, decoded_h)
-            if want[3] == 0:
-                assert got[3] == 0, f"unmasked transparent pixel drifted at ({x},{y}): {got}"
-                transparent_checked += 1
-            else:
-                assert got == want, f"unmasked opaque pixel drifted at ({x},{y}): got {got}, want {want}"
-                unmasked_opaque_checked += 1
-            if mx0 <= x < mx1 and my0 <= y < my1:
-                bbox_unmasked_checked += 1
-    assert unmasked_opaque_checked > 80_000 and transparent_checked == 200 * 150 and bbox_unmasked_checked > 0, (
-        unmasked_opaque_checked,
-        transparent_checked,
-        bbox_unmasked_checked,
-    )
-    updated_core_pixels = 0
-    for y in range(72, 79):
-        for x in range(270, 331):
-            off = (y * decoded_w + x) * 4
-            got = (rgba[off], rgba[off + 1], rgba[off + 2], rgba[off + 3])
-            assert got == (*edited_rgb, 255), f"painted core pixel not updated at ({x},{y}): {got}"
-            updated_core_pixels += 1
-    assert updated_core_pixels > 0
-
-    # 验证新建重绘节点右键无「保存提示词」、有「来源信息」且大查看器准确呈现用户提示词、冻结模型展示名、区域与原图来源
+    # 验证新建重绘节点走标准 AI 生成信息链路（有「保存提示词」、展示「生成信息」抽屉及应用配置）
     dom.context_menu(automation, f'[data-id="{inpaint_id}"] .node-main-card')
     dom.wait_selector(automation, "[data-testid=node-context-menu]", "inpaint node context menu", visible=True)
-    assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
-    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == "来源信息"
+    assert dom.exists(automation, "[data-testid=node-context-save-prompt]")
+    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == "生成信息"
     dom.click(automation, "[data-testid=node-context-metadata]")
-    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "inpaint source info drawer", visible=True)
-    wait_for(
-        automation,
-        "const img=document.querySelector('[data-testid=metadata-input-0] img');"
-        "return Boolean(img&&img.complete&&img.naturalWidth>0);",
-        "inpaint source thumbnail loaded in drawer",
-    )
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "inpaint metadata drawer", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-model]", "inpaint metadata model ready", visible=True)
     drawer_check = automation.eval(
         "const panel=document.querySelector('[data-testid=viewer-metadata-panel]');"
         "const title=panel.querySelector('header span').getBoundingClientRect();"
         "const tools=document.querySelector('.viewer-stage-chrome').getBoundingClientRect();"
         "const overlap=Math.min(title.right,tools.right)-Math.max(title.left,tools.left);"
         "return {aria:panel.getAttribute('aria-label'),"
-        "op:document.querySelector('[data-testid=viewer-derivation-operation]')?.textContent?.trim()??'',"
-        "prompt:document.querySelector('[data-testid=viewer-derivation-prompt]')?.textContent?.trim()??'',"
-        "caption:panel.querySelector('table caption')?.textContent?.trim()??'',"
-        "text:panel.textContent??'',"
+        "model:document.querySelector('[data-testid=viewer-metadata-model]')?.textContent?.trim()??'',"
+        "provider:document.querySelector('[data-testid=viewer-metadata-provider]')?.textContent?.trim()??'',"
+        "prompt:document.querySelector('[data-testid=viewer-metadata-prompt]')?.textContent?.trim()??'',"
         "hasApply:Boolean(document.querySelector('[data-testid=viewer-apply-config]')),"
-        "hasModel:Boolean(document.querySelector('[data-testid=viewer-metadata-model]')),"
         "hasCopyPrompt:Boolean(document.querySelector('[data-testid=viewer-copy-prompt]')),"
+        "hasDerivation:Boolean(document.querySelector('[data-testid=viewer-derivation-operation]')),"
         "titleOverlap:overlap};"
     )
-    assert drawer_check["aria"] == "来源信息", drawer_check
-    assert "局部重绘" in drawer_check["op"], drawer_check
-    assert drawer_check["prompt"] == edit_prompt, drawer_check
-    assert "You are given two aligned images" not in drawer_check["text"], drawer_check
-    assert drawer_check["caption"] == "重绘参数", drawer_check
-    assert "生成参数" not in drawer_check["text"], drawer_check
-    assert "MiniMax-H3-Image · MiniMax 工作室" in drawer_check["text"], drawer_check
-    assert "400×300" in drawer_check["text"], drawer_check
-    assert f"X {mx0}, Y {my0} · {mw}×{mh}" in drawer_check["text"], drawer_check
-    assert not drawer_check["hasApply"] and not drawer_check["hasModel"] and not drawer_check["hasCopyPrompt"], drawer_check
+    assert drawer_check["aria"] == "生成信息", drawer_check
+    assert "MiniMax-H3-Image" in drawer_check["model"], drawer_check
+    assert "MiniMax 工作室" in drawer_check["provider"], drawer_check
+    assert edit_prompt in drawer_check["prompt"], drawer_check
+    assert drawer_check["hasApply"] and drawer_check["hasCopyPrompt"] and not drawer_check["hasDerivation"], drawer_check
     assert drawer_check["titleOverlap"] <= 0.5, drawer_check
     ctx.capture_scene(automation, "image-editing-04-inpaint-source-info.png")
     dom.close_viewer(automation)
 
-    # 校验单步 Ctrl+Z / Ctrl+Shift+Z 双向撤销重做原子删除并精确复活重绘节点与引用连线
-    inpaint_refs_before = dom.get_node(automation, inpaint_id)["node_references"]
-    inpaint_slot_before = dom.get_config(automation, inpaint_id)["references"][0]["id"]
-    assert len(inpaint_refs_before) == 1 and inpaint_refs_before[0]["source_node_id"] == source_id, inpaint_refs_before
-    inpaint_deriv_rows = db.query_readonly(
-        db_path, "SELECT operation FROM asset_derivations WHERE asset_id=?", (inpaint_asset_id,)
-    )
-    assert len(inpaint_deriv_rows) == 1 and inpaint_deriv_rows[0]["operation"] == "image_inpaint"
-
-    _ensure_focus(automation, rd)
-    rd.press_keycode(KEY_Z, ctrl=True)
+    # 删除重绘节点后，internal 引导图仍受产出素材 asset_metadata_inputs 引用保护；再删除产出素材后立即回收
+    dom.mygo_call(automation, "Projects.DeleteCanvasNodes", project_id, [inpaint_id])
     wait_for(
         automation,
-        f"return !document.querySelector('[data-id=\"{inpaint_id}\"]')&&document.querySelectorAll('.react-flow__node').length==={len(existing_entries)};",
-        "undo removes inpaint node and edge",
+        f"return !document.querySelector('[data-id=\"{inpaint_id}\"]');",
+        "inpaint node deleted",
     )
+    assert db.query_readonly(db_path, "SELECT visibility FROM project_assets WHERE id=?", (guide_asset_id,)) == [
+        {"visibility": "internal"}
+    ]
+    del_result = dom.mygo_call(automation, "Assets.DeleteProjectAsset", inpaint_asset_id, [], False)
+    assert del_result.get("deleted") is True, del_result
+    assert db.query_readonly(db_path, "SELECT id FROM project_assets WHERE id=?", (guide_asset_id,)) == []
     assert dom.mygo_call(automation, "Nodes.GetNode", source_id)["current_asset_id"] == source_asset_id
-    assert sha256_hex(media_root / source_asset["relative_path"]) == source_sha
-
-    rd.press_keycode(KEY_Z, ctrl=True, shift=True)
-    wait_for(
-        automation,
-        f"return Boolean(document.querySelector('[data-id=\"{inpaint_id}\"]'))&&document.querySelectorAll('.react-flow__node').length==={len(existing_entries) + 1};",
-        "redo restores inpaint node and edge",
-    )
-    restored_entry = next(
-        entry for entry in dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"] if entry["node"]["id"] == inpaint_id
-    )
-    assert restored_entry["x"] == inpaint_entry["x"] and restored_entry["y"] == inpaint_entry["y"]
-    assert restored_entry["node"]["name"] == inpaint_name
-    assert restored_entry["node"]["current_asset_id"] == inpaint_asset_id
-    assert dom.get_node(automation, inpaint_id)["node_references"] == inpaint_refs_before
-    assert dom.get_config(automation, inpaint_id)["references"][0]["id"] == inpaint_slot_before
     assert sha256_hex(media_root / source_asset["relative_path"]) == source_sha
 
     # 多模型长名称选择器实机几何守卫：追加第二兼容供应商后重开局部重绘，校验触发器零溢出/零重叠与弹出菜单
@@ -697,7 +646,7 @@ def _run_image_inpaint_flow(
     )
     wait_for(
         automation,
-        "return (await window.mygo.call('Generation.ListImageInpaintModels')).models.length===2;",
+        "return (await window.mygo.call('Generation.ListImageEditModels', 2)).models.length===2;",
         "two compatible inpaint models registered",
     )
     dom.node_context(automation, source_id, "node-context-inpaint")
@@ -878,7 +827,7 @@ def _run_image_editing_flow(
         crop1_id = str(crop1_entry["node"]["id"])
         crop1_name = str(crop1_entry["node"]["name"])
 
-        assert dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) == []
+        assert dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] == []
         assert crop1_name == f"{source_name} 裁剪", crop1_name
         assert crop1_entry["node"]["name_is_auto"] is True
         assert crop1_entry["node"]["type_locked"] is True
@@ -1132,9 +1081,9 @@ def _run_inpaint_model_selector_narrow_flow(
 
         dom.node_context(automation, source_id, "node-context-inpaint")
         _wait_inpaint_editor_ready(automation, 240, 160)
-        wait_for(automation, "const el=document.querySelector('[data-testid=image-inpaint-model-readout]');return Boolean(el&&el.textContent.includes('MiniMax 工作室'));", "860x560 single-model readout shows MiniMax 工作室")
+        wait_for(automation, "const el=document.querySelector('[data-testid=image-inpaint-model-select]');return Boolean(el&&el.textContent.includes('MiniMax 工作室'));", "860x560 single-model trigger shows MiniMax 工作室")
         _assert_inpaint_model_control_geometry(
-            automation, INPAINT_MODEL_READOUT, "860x560 single-model readout", max_width=180.0, expect_truncated=True,
+            automation, INPAINT_MODEL_SELECT, "860x560 single-model trigger", min_width=140.0, max_width=180.0, expect_truncated=True,
         )
         rd.press_keycode(KEY_ESC)
         dom.wait_selector(automation, "[data-testid=image-editor-stage]", "860x560 single-model editor dismissed", absent=True)
@@ -1142,7 +1091,7 @@ def _run_inpaint_model_selector_narrow_flow(
         providers.create_minimax_provider(
             automation, "MiniMax 备用线路", base_url=fake.base_url, api_key="inpaint-e2e-key", models=("MiniMax-H3-Image",),
         )
-        wait_for(automation, "return (await window.mygo.call('Generation.ListImageInpaintModels')).models.length===2;", "860x560 two compatible inpaint models registered")
+        wait_for(automation, "return (await window.mygo.call('Generation.ListImageEditModels', 2)).models.length===2;", "860x560 two compatible inpaint models registered")
         dom.node_context(automation, source_id, "node-context-inpaint")
         _wait_inpaint_editor_ready(automation, 240, 160)
         dom.wait_selector(automation, INPAINT_MODEL_SELECT, "860x560 multi-model selector", visible=True)

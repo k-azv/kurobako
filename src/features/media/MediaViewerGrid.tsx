@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactElement } from "react";
-import type { CandidateSummary, NodeVersion, TaskSummary } from "@/api/client";
+import type { NodeVersion, TaskSummary } from "@/api/client";
 import { VERSION_WAVEFORM_HEIGHTS } from "@/components/shared/MediaAssetVisual";
 import { registerMediaConsumer, useManagedMediaElement } from "@/components/shared/managedMedia";
 import { MediaScrubber } from "@/components/shared/MediaScrubber";
 import { useMediaPlayback } from "@/components/shared/useMediaPlayback";
 import {
-  CandidateActionErrorInline,
-  CandidateActionNoticeInline,
+  MemberActionErrorInline,
+  MemberActionNoticeInline,
   TaskActionErrorNotice,
   TaskActionOutcomeNotice,
   taskActionButtonClassName,
@@ -28,15 +28,15 @@ import type { MediaKind } from "@/lib/mediaAssets";
 import { mediaPosterThumbnailURL } from "@/lib/mediaAssets";
 import {
   TASK_ACTION_LABELS,
-  candidateActionKey,
-  candidateStatusLabel,
-  hasPendingCandidateAction,
+  hasPendingMemberAction,
+  memberStatusLabel,
   taskErrorMessage,
-  taskWithoutRetryAction,
-  type CandidateLevelAction,
+  unitWithoutRetryAction,
+  type MemberLevelAction,
   type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
+  type TaskUnit,
 } from "@/lib/taskState";
 import { cn } from "@/lib/utils";
 import type { ViewerPlaybackArbitrator } from "./useViewerBatchState";
@@ -45,40 +45,40 @@ export type ViewerGridScope = "batch" | "all";
 
 export type ViewerGridEntry =
   | { readonly kind: "version"; readonly key: string; readonly version: NodeVersion }
-  | { readonly kind: "placeholder"; readonly key: string; readonly candidate: CandidateSummary };
+  | { readonly kind: "placeholder"; readonly key: string; readonly member: TaskSummary };
 
 export function buildViewerBatchGridItems(
   versions: readonly NodeVersion[],
-  batchTask: TaskSummary | null,
+  batchUnit: TaskUnit | null,
 ): ViewerGridEntry[] {
-  if (!batchTask || batchTask.requested_count <= 1) return [];
+  if (!batchUnit || !batchUnit.batch_id) return [];
   const batchVersions = versions
-    .filter((version) => version.task_id === batchTask.id)
+    .filter((version) => version.batch_id === batchUnit.batch_id)
     .sort((left, right) => {
       if (left.version_number !== right.version_number) {
         return left.version_number - right.version_number;
       }
-      return left.candidate_index - right.candidate_index;
+      return left.batch_index - right.batch_index;
     });
   const archivedVersionIDs = new Set(batchVersions.map((version) => version.id));
-  const archivedCandidateIndices = new Set(batchVersions.map((version) => version.candidate_index));
+  const archivedBatchIndices = new Set(batchVersions.map((version) => version.batch_index));
 
   const entries: ViewerGridEntry[] = batchVersions.map((version) => ({
     kind: "version",
     key: `v:${version.id}`,
     version,
   }));
-  for (const candidate of [...batchTask.candidates].sort(
-    (left, right) => left.candidate_index - right.candidate_index,
+  for (const member of [...batchUnit.members].sort(
+    (left, right) => left.batch_index - right.batch_index,
   )) {
     if (
-      (candidate.version_id && archivedVersionIDs.has(candidate.version_id)) ||
-      archivedCandidateIndices.has(candidate.candidate_index)
+      (member.version_id && archivedVersionIDs.has(member.version_id)) ||
+      archivedBatchIndices.has(member.batch_index)
     ) {
       continue;
     }
-    if (candidate.status === "succeeded") continue;
-    entries.push({ kind: "placeholder", key: `c:${candidate.id}`, candidate });
+    if (member.status === "succeeded") continue;
+    entries.push({ kind: "placeholder", key: `m:${member.id}`, member });
   }
   return entries;
 }
@@ -87,7 +87,7 @@ interface MediaViewerGridProps {
   kind: MediaKind;
   scope: ViewerGridScope;
   hasBatchScope: boolean;
-  batchTask: TaskSummary | null;
+  batchUnit: TaskUnit | null;
   batchItems: readonly ViewerGridEntry[];
   allVersions: readonly NodeVersion[];
   previewVersionID: string;
@@ -111,7 +111,7 @@ export function MediaViewerGrid({
   kind,
   scope,
   hasBatchScope,
-  batchTask,
+  batchUnit,
   batchItems,
   allVersions,
   previewVersionID,
@@ -140,22 +140,22 @@ export function MediaViewerGrid({
     items.length >= 3
       ? "grid-rows-[repeat(2,minmax(156px,1fr))] auto-rows-[minmax(156px,1fr)]"
       : "grid-rows-[minmax(156px,1fr)] auto-rows-[minmax(156px,1fr)]";
-  const inBatchControlScope = effectiveScope === "batch" && Boolean(batchTask && taskControl);
-  const taskPending = batchTask ? taskControl?.pendingTaskActions[batchTask.id] : undefined;
-  const anyCandidateBusy =
-    batchTask && taskControl
-      ? hasPendingCandidateAction(batchTask.id, taskControl.pendingCandidateActions)
+  const inBatchControlScope = effectiveScope === "batch" && Boolean(batchUnit && taskControl);
+  const unitPending = batchUnit ? taskControl?.pendingUnitActions[batchUnit.key] : undefined;
+  const anyMemberBusy =
+    batchUnit && taskControl
+      ? hasPendingMemberAction(batchUnit, taskControl.pendingMemberActions)
       : false;
   const showRetryFailed =
-    inBatchControlScope && nodeAvailable && batchTask!.allowed_actions.includes("retry_failed");
-  const taskActionError = inBatchControlScope
-    ? taskControl!.taskActionErrors[batchTask!.id]
+    inBatchControlScope && nodeAvailable && batchUnit!.allowed_actions.includes("retry_failed");
+  const unitActionError = inBatchControlScope
+    ? taskControl!.unitActionErrors[batchUnit!.key]
     : undefined;
-  const taskActionNotice = inBatchControlScope
-    ? taskControl!.taskActionNotices[batchTask!.id]
+  const unitActionNotice = inBatchControlScope
+    ? taskControl!.unitActionNotices[batchUnit!.key]
     : undefined;
-  const showTaskFeedback = Boolean(taskActionError || taskActionNotice);
-  const errorTask = batchTask ? taskWithoutRetryAction(batchTask, !nodeAvailable) : null;
+  const showTaskFeedback = Boolean(unitActionError || unitActionNotice);
+  const errorUnit = batchUnit ? unitWithoutRetryAction(batchUnit, !nodeAvailable) : null;
 
   return (
     <div
@@ -208,19 +208,19 @@ export function MediaViewerGrid({
             </button>
           </div>
 
-          {showRetryFailed && batchTask && taskControl ? (
+          {showRetryFailed && batchUnit && taskControl ? (
             <Button
               type="button"
               variant="secondary"
               size="sm"
               className="h-[34px]! gap-1.5! rounded-pill! border! border-border-strong! bg-glass-hud! px-3! text-[12px]! leading-none font-semibold whitespace-nowrap text-ink-primary! shadow-hud-pill transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] enabled:hover:border-border-emphasis! enabled:hover:bg-well! disabled:cursor-wait disabled:opacity-50!"
-              data-testid={`viewer-grid-retry-failed-${batchTask.id}`}
+              data-testid={`viewer-grid-retry-failed-${batchUnit.id}`}
               data-media-focus="outer"
-              aria-busy={taskPending === "retry_failed" || undefined}
-              disabled={taskPending !== undefined || anyCandidateBusy}
-              onClick={() => taskControl.onTaskAction("retry_failed", batchTask.id)}
+              aria-busy={unitPending === "retry_failed" || undefined}
+              disabled={unitPending !== undefined || anyMemberBusy}
+              onClick={() => taskControl.onUnitAction("retry_failed", batchUnit)}
             >
-              {taskPending === "retry_failed" ? (
+              {unitPending === "retry_failed" ? (
                 <LoaderCircle className="spin" size={12} aria-hidden="true" />
               ) : null}
               {TASK_ACTION_LABELS.retry_failed}
@@ -229,27 +229,28 @@ export function MediaViewerGrid({
         </div>
       ) : null}
 
-      {showTaskFeedback && batchTask && taskControl ? (
+      {showTaskFeedback && batchUnit && taskControl ? (
         <div
           className="flex flex-none flex-col gap-1.5 px-4 pt-14 pb-2"
           data-testid="viewer-grid-task-feedback"
         >
-          {taskActionNotice ? (
+          {unitActionNotice ? (
             <TaskActionOutcomeNotice
               compact
-              taskID={batchTask.id}
-              notice={taskActionNotice}
-              onDismiss={taskControl.onDismissTaskFeedback}
+              unitID={batchUnit.id}
+              unitKey={batchUnit.key}
+              notice={unitActionNotice}
+              onDismiss={taskControl.onDismissUnitFeedback}
             />
           ) : null}
-          {taskActionError && errorTask ? (
+          {unitActionError && errorUnit ? (
             <TaskActionErrorNotice
               compact
-              task={errorTask}
-              failure={taskActionError}
-              pendingAction={taskPending}
-              onRetry={taskControl.onTaskAction}
-              onDismiss={taskControl.onDismissTaskFeedback}
+              unit={errorUnit}
+              failure={unitActionError}
+              pendingAction={unitPending}
+              onRetry={taskControl.onUnitAction}
+              onDismiss={taskControl.onDismissUnitFeedback}
             />
           ) : null}
         </div>
@@ -287,33 +288,14 @@ export function MediaViewerGrid({
           ) : (
             <GridPlaceholderTile
               key={item.key}
-              candidate={item.candidate}
-              batchTaskID={batchTask?.id ?? null}
+              member={item.member}
               nodeAvailable={nodeAvailable}
-              taskBusy={taskPending !== undefined}
-              pendingAction={
-                batchTask && taskControl
-                  ? taskControl.pendingCandidateActions[
-                      candidateActionKey(batchTask.id, item.candidate.candidate_index)
-                    ]
-                  : undefined
-              }
-              error={
-                batchTask && taskControl
-                  ? taskControl.candidateActionErrors[
-                      candidateActionKey(batchTask.id, item.candidate.candidate_index)
-                    ]
-                  : undefined
-              }
-              notice={
-                batchTask && taskControl
-                  ? taskControl.candidateActionNotices[
-                      candidateActionKey(batchTask.id, item.candidate.candidate_index)
-                    ]
-                  : undefined
-              }
-              onAction={taskControl?.onCandidateAction}
-              onDismissFeedback={taskControl?.onDismissCandidateFeedback}
+              unitBusy={unitPending !== undefined}
+              pendingAction={taskControl?.pendingMemberActions[item.member.id]}
+              error={taskControl?.memberActionErrors[item.member.id]}
+              notice={taskControl?.memberActionNotices[item.member.id]}
+              onAction={taskControl?.onMemberAction}
+              onDismissFeedback={taskControl?.onDismissMemberFeedback}
             />
           ),
         )}
@@ -627,22 +609,20 @@ function GridAudioTileMedia({
 }
 
 interface GridPlaceholderTileProps {
-  candidate: CandidateSummary;
-  batchTaskID: string | null;
+  member: TaskSummary;
   nodeAvailable: boolean;
-  taskBusy: boolean;
-  pendingAction: CandidateLevelAction | undefined;
+  unitBusy: boolean;
+  pendingAction: MemberLevelAction | undefined;
   error: TaskActionFailure | undefined;
   notice: TaskActionNotice | undefined;
-  onAction: TaskActionController["onCandidateAction"] | undefined;
-  onDismissFeedback: TaskActionController["onDismissCandidateFeedback"] | undefined;
+  onAction: TaskActionController["onMemberAction"] | undefined;
+  onDismissFeedback: TaskActionController["onDismissMemberFeedback"] | undefined;
 }
 
 function GridPlaceholderTile({
-  candidate,
-  batchTaskID,
+  member,
   nodeAvailable,
-  taskBusy,
+  unitBusy,
   pendingAction,
   error,
   notice,
@@ -651,31 +631,28 @@ function GridPlaceholderTile({
 }: GridPlaceholderTileProps): ReactElement {
   const { messages } = useLocale();
   const reason =
-    candidate.status === "failed" || candidate.status === "uncertain"
-      ? taskErrorMessage(candidate)
-      : "";
-  const statusLabel = candidateStatusLabel(candidate);
-  const displayIndex = candidate.candidate_index + 1;
-  const actions =
-    batchTaskID && onAction
-      ? (candidate.allowed_actions as CandidateLevelAction[]).filter(
-          (action) => !(!nodeAvailable && action === "retry"),
-        )
-      : [];
-  const controlsDisabled = taskBusy || pendingAction !== undefined;
+    member.status === "failed" || member.status === "uncertain" ? taskErrorMessage(member) : "";
+  const statusLabel = memberStatusLabel(member);
+  const displayIndex = member.batch_index + 1;
+  const actions = onAction
+    ? (member.allowed_actions as MemberLevelAction[]).filter(
+        (action) => !(!nodeAvailable && action === "retry"),
+      )
+    : [];
+  const controlsDisabled = unitBusy || pendingAction !== undefined;
 
   let icon: ReactElement;
   let toneClass = "border-rim-resting bg-interactive-subtle text-ink-muted";
   let titleClass = "text-ink-secondary";
-  if (candidate.status === "failed") {
+  if (member.status === "failed") {
     icon = <CircleAlert size={18} aria-hidden="true" />;
     toneClass = "border-status-failed-border bg-status-failed-soft/30 text-status-failed";
     titleClass = "text-status-failed";
-  } else if (candidate.status === "uncertain") {
+  } else if (member.status === "uncertain") {
     icon = <TriangleAlert size={18} aria-hidden="true" />;
     toneClass = "border-status-warning-border bg-status-warning-soft/30 text-status-warning";
     titleClass = "text-status-warning";
-  } else if (candidate.status === "cancelled" || candidate.status === "abandoned") {
+  } else if (member.status === "cancelled" || member.status === "abandoned") {
     icon = <CircleSlash2 size={18} aria-hidden="true" />;
   } else {
     icon = <LoaderCircle className="spin" size={18} aria-hidden="true" />;
@@ -688,8 +665,8 @@ function GridPlaceholderTile({
         "flex h-full min-h-0 min-w-0 flex-col items-center justify-center gap-1.5 overflow-y-auto rounded-sm border px-3 py-3 text-center",
         toneClass,
       )}
-      data-testid={`viewer-grid-placeholder-${candidate.candidate_index}`}
-      data-candidate-status={candidate.status}
+      data-testid={`viewer-grid-placeholder-${member.batch_index}`}
+      data-candidate-status={member.status}
     >
       <span className="font-mono text-[11px] font-medium text-ink-muted tabular-nums">
         {messages.tasksCandidateLabel(displayIndex)}
@@ -702,7 +679,7 @@ function GridPlaceholderTile({
         </p>
       ) : null}
 
-      {actions.length > 0 && batchTaskID && onAction ? (
+      {actions.length > 0 && onAction ? (
         <div className="mt-1 flex max-w-full flex-wrap items-center justify-center gap-1.5">
           {actions.map((action) => (
             <Button
@@ -711,13 +688,13 @@ function GridPlaceholderTile({
               variant="secondary"
               size="sm"
               className={taskActionButtonClassName(action)}
-              data-testid={`viewer-grid-candidate-action-${action}-${candidate.candidate_index}`}
+              data-testid={`viewer-grid-candidate-action-${action}-${member.batch_index}`}
               data-media-focus="outer"
               aria-busy={pendingAction === action || undefined}
               disabled={controlsDisabled}
               onClick={(event) => {
                 event.stopPropagation();
-                onAction(action, batchTaskID, candidate.candidate_index);
+                onAction(action, member.id);
               }}
             >
               {pendingAction === action ? (
@@ -729,29 +706,27 @@ function GridPlaceholderTile({
         </div>
       ) : null}
 
-      {notice && batchTaskID && onDismissFeedback ? (
-        <CandidateActionNoticeInline
-          taskID={batchTaskID}
-          candidateIndex={candidate.candidate_index}
+      {notice && onDismissFeedback ? (
+        <MemberActionNoticeInline
+          taskID={member.id}
           notice={notice}
-          testID={`viewer-grid-candidate-notice-${candidate.candidate_index}`}
-          dismissTestID={`viewer-grid-candidate-notice-dismiss-${candidate.candidate_index}`}
+          testID={`viewer-grid-candidate-notice-${member.batch_index}`}
+          dismissTestID={`viewer-grid-candidate-notice-dismiss-${member.batch_index}`}
           className="mt-1 w-full max-w-[320px] px-2 text-left"
           focusOuter
           onDismiss={onDismissFeedback}
         />
       ) : null}
 
-      {error && batchTaskID && onAction && onDismissFeedback ? (
-        <CandidateActionErrorInline
-          taskID={batchTaskID}
-          candidate={candidate}
+      {error && onAction && onDismissFeedback ? (
+        <MemberActionErrorInline
+          member={member}
           failure={error}
           disabled={controlsDisabled}
           pendingAction={pendingAction}
           hideRetry={!nodeAvailable}
-          testID={`viewer-grid-candidate-error-${candidate.candidate_index}`}
-          dismissTestID={`viewer-grid-candidate-error-dismiss-${candidate.candidate_index}`}
+          testID={`viewer-grid-candidate-error-${member.batch_index}`}
+          dismissTestID={`viewer-grid-candidate-error-dismiss-${member.batch_index}`}
           className="mt-1 w-full max-w-[320px] px-2 text-left"
           focusOuter
           onRetry={onAction}

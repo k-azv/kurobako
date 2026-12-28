@@ -34,6 +34,8 @@ from e2e.video_trim_flow import (
     _canvas_entries_by_id,
     _close_task_list,
     _ensure_focus,
+    _list_cloud_tasks,
+    _list_project_tasks,
     _lookup_asset_disk_path,
     _lookup_node_asset_disk_info,
     _open_task_list,
@@ -478,7 +480,7 @@ def run_audio_fade_flow(
     src_name = str(src_before["name"])
     src_disk_path = _lookup_asset_disk_path(db_path, media_root, src_asset_id)
     src_sha = sha256_hex(src_disk_path)
-    jobs_before = len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id))
+    jobs_before = len(_list_project_tasks(automation, project_id))
 
     # 2. 画布右键入口打开并验证默认 0/0 禁用状态与波形渲染，Escape 取消零入队
     dom.context_menu(automation, f'[data-id="{audio_id}"] .node-main-card')
@@ -491,7 +493,7 @@ def run_audio_fade_flow(
     _assert_audio_fade_modal_layout(automation, "zh 1280x860 audio fade modal (canvas)")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "audio fade modal escaped", absent=True)
-    assert len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)) == jobs_before
+    assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
     # 3. MediaViewer 单音频舞台工具栏圆钮入口（先关查看器再开模态）
     dom.open_viewer(automation, audio_id)
@@ -603,7 +605,7 @@ def run_audio_fade_flow(
 
     # 7. 提交真实 WAV 淡入淡出并核验右置 224x64 新节点、普通引用连线、源节点不变、磁盘 RMS 与来源信息
     before_map = _canvas_entries_by_id(automation, project_id)
-    tasks_before = len(dom.mygo_call(automation, "Generation.ListProjectTasks", project_id))
+    tasks_before = len(_list_cloud_tasks(automation, project_id))
     rd.click_selector(automation, "[data-testid=audio-fade-confirm]")
     dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "audio fade modal closed on submit", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "audio fade queued notice shown", visible=True)
@@ -612,9 +614,9 @@ def run_audio_fade_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "audio_fade"
-                and j.get("source_asset_id") == src_asset_id
+                and j.get("source_node_id") == audio_id
                 and j.get("status") == "succeeded"
             ),
             None,
@@ -645,7 +647,7 @@ def run_audio_fade_flow(
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
         assert src_after[key] == src_before[key], (key, src_before[key], src_after[key])
     assert sha256_hex(src_disk_path) == src_sha
-    assert len(dom.mygo_call(automation, "Generation.ListProjectTasks", project_id)) == tasks_before
+    assert len(_list_cloud_tasks(automation, project_id)) == tasks_before
 
     wav_info = _verify_audio_fade_derivation_db(
         db_path,
@@ -671,9 +673,9 @@ def run_audio_fade_flow(
 
     _open_task_list(automation, rd)
     wav_job_id = str(wav_job["id"])
-    dom.wait_selector(automation, f'[data-testid="local-job-item-{wav_job_id}"]', "completed audio fade card", visible=True)
-    assert dom.text_of(automation, f'[data-testid="local-job-item-{wav_job_id}"] [data-testid="task-item-operation"]') == "音频淡入淡出"
-    rd.click_selector(automation, f'[data-testid="local-job-item-{wav_job_id}"] [data-testid="task-item-main"]')
+    dom.wait_selector(automation, f'[data-testid="task-item-{wav_job_id}"]', "completed audio fade card", visible=True)
+    assert dom.text_of(automation, f'[data-testid="task-item-{wav_job_id}"] [data-testid="task-item-operation"]') == "音频淡入淡出"
+    rd.click_selector(automation, f'[data-testid="task-item-{wav_job_id}"] [data-testid="task-item-main"]')
     dom.wait_selector(automation, "[data-testid=task-list-popover]", "task list closed after focusing faded audio", absent=True)
     wait_for(
         automation,
@@ -695,7 +697,7 @@ def run_audio_fade_flow(
     )
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before stress audio fade")
-    media_jobs_tmp = db_path.parent / "tmp" / "media-jobs"
+    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
@@ -722,26 +724,25 @@ def run_audio_fade_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "audio_fade"
-                and j.get("source_asset_id") == stress_asset_id
+                and j.get("source_node_id") == stress_id
                 and j.get("status") == "running"
-                and float(j.get("progress", 0)) > 0
             ),
             None,
         ),
-        "stress audio_fade running with real progress > 0",
+        "stress audio_fade running",
         timeout=15.0,
         interval=0.05,
     )
     cancel_job_id = str(cancel_job["id"])
-    card_sel = f'[data-testid="local-job-item-{cancel_job_id}"]'
+    card_sel = f'[data-testid="task-item-{cancel_job_id}"]'
     dom.wait_selector(automation, card_sel, "running audio fade job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "音频淡入淡出"
     progress_val = wait_until(
         lambda: automation.eval(
             f"const c=document.querySelector({json.dumps(card_sel)});"
-            "if(!c||c.dataset.jobStatus!=='running')return null;"
+            "if(!c||c.dataset.taskStatus!=='running')return null;"
             "const bar=c.querySelector('[role=progressbar]');"
             "const v=Number(bar?.getAttribute('aria-valuenow'));"
             "const chip=c.textContent||'';"
@@ -755,16 +756,16 @@ def run_audio_fade_flow(
     chip_text = automation.eval(
         f"const c=document.querySelector({json.dumps(card_sel)});"
         "const chips=[...c.querySelectorAll('span')].map(s=>s.textContent.trim());"
-        "return chips.find(t=>t.startsWith('处理中 ·'))||'';"
+        "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
     _assert_task_list_popover_layout(automation, "zh 1280x860 task list audio fade running")
     ctx.capture_scene(automation, "video-editing-09-audio-fade-task-running.png")
 
-    rd.click_selector(automation, f'[data-testid="local-job-cancel-{cancel_job_id}"]')
+    rd.click_selector(automation, f'[data-testid="task-action-cancel-{cancel_job_id}"]')
     _wait_local_job(automation, project_id, cancel_job_id, lambda j: j.get("status") == "cancelled", "audio_fade job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after audio fade cancel", absent=True)
-    leftover = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after audio_fade cancel, got {leftover}"
     assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
     assert _blobs_count(db_path) == blobs_before
@@ -805,10 +806,10 @@ def run_audio_fade_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("id") != cancel_job_id
                 and j.get("operation") == "audio_fade"
-                and j.get("source_asset_id") == stress_asset_id
+                and j.get("source_node_id") == stress_id
                 and j.get("status") in ("queued", "running", "archiving")
             ),
             None,
@@ -852,7 +853,7 @@ def run_audio_fade_flow(
     )
     assert dom.exists(automation, f'[data-id="{ogg_out_id}"]')
     assert dom.exists(automation, f'.react-flow__edge[data-id="{stress_id}->{ogg_out_id}"]')
-    leftover_after = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover_after = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover_after == [], f"expected zero leftover temp entries after audio_fade completion, got {leftover_after}"
 
     _verify_audio_fade_derivation_db(
@@ -890,7 +891,7 @@ def run_narrow_locale_audio_fade_flow(
     _make_transcode_stress_ogg(stress_path, duration_s=360)
     write_wav(short_path, frequency=440.0, duration_ms=4000, sample_rate=48000)
     media_root = temp_path / "config" / "Kurobako" / "media"
-    media_jobs_tmp = db_path.parent / "tmp" / "media-jobs"
+    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
 
     stress_id = dom.add_node_at(automation, "audio", 180, 180)
     stress_asset_id = dom.import_node_media(automation, stress_id, stress_path)
@@ -927,11 +928,10 @@ def run_narrow_locale_audio_fade_flow(
             lambda: next(
                 (
                     j
-                    for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                    for j in _list_project_tasks(automation, project_id)
                     if j.get("operation") == "audio_fade"
-                    and j.get("source_asset_id") == stress_asset_id
+                    and j.get("source_node_id") == stress_id
                     and j.get("status") == "running"
-                    and float(j.get("progress", 0)) > 0
                 ),
                 None,
             ),
@@ -940,12 +940,12 @@ def run_narrow_locale_audio_fade_flow(
             interval=0.05,
         )
         running_id = str(running_job["id"])
-        card_sel = f'[data-testid="local-job-item-{running_id}"]'
+        card_sel = f'[data-testid="task-item-{running_id}"]'
         dom.wait_selector(automation, card_sel, f"{locale_tag} narrow audio fade running card", visible=True)
         op_want = "音频淡入淡出" if is_zh else "Audio Fade"
         assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == op_want
         chip_pattern = RUNNING_PROGRESS_ZH_RE if is_zh else RUNNING_PROGRESS_EN_RE
-        prefix = "处理中 ·" if is_zh else "Processing ·"
+        prefix = "生成中 ·" if is_zh else "Generating ·"
         chip_text = wait_until(
             lambda: automation.eval(
                 f"const c=document.querySelector({json.dumps(card_sel)});"
@@ -960,9 +960,9 @@ def run_narrow_locale_audio_fade_flow(
         assert chip_pattern.match(chip_text), chip_text
         _assert_task_list_popover_layout(automation, f"{locale_tag} 860x560 task list audio fade running", check_no_cjk=not is_zh)
 
-        rd.click_selector(automation, f'[data-testid="local-job-cancel-{running_id}"]')
+        rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_id}"]')
         _wait_local_job(automation, project_id, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow audio fade cancelled")
-        leftover = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+        leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
         assert leftover == [], f"expected zero leftover temp entries after narrow cancel, got {leftover}"
         _close_task_list(automation, rd)
 
@@ -994,9 +994,9 @@ def run_narrow_locale_audio_fade_flow(
                 lambda: next(
                     (
                         j
-                        for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                        for j in _list_project_tasks(automation, project_id)
                         if j.get("operation") == "audio_fade"
-                        and j.get("source_asset_id") == short_asset_id
+                        and j.get("source_node_id") == short_id
                         and j.get("status") == "succeeded"
                     ),
                     None,

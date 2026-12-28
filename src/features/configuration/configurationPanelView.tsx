@@ -3,10 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { TooltipHint } from "@/components/ui/tooltip";
-import {
-  CandidateStatusStrip,
-  TaskCandidateBreakdown,
-} from "@/components/tasks/TaskCandidateBreakdown";
+import { MemberStatusStrip, TaskMemberBreakdown } from "@/components/tasks/TaskMemberBreakdown";
 import {
   TaskActionErrorNotice,
   TaskActionOutcomeNotice,
@@ -15,12 +12,12 @@ import {
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
-import type { EvaluatedMode, EvaluatedNodeConfig, Node, TaskSummary } from "@/api/client";
+import type { EvaluatedMode, EvaluatedNodeConfig, Node } from "@/api/client";
 import { catalogModeLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import {
   TASK_ACTION_LABELS,
-  hasPendingCandidateAction,
+  hasPendingMemberAction,
   isTerminalTaskStatus,
   taskBatchFailureSummary,
   taskStatusLabel,
@@ -29,7 +26,8 @@ import {
   type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
-  type TaskLevelAction,
+  type TaskUnit,
+  type TaskUnitAction,
 } from "@/lib/taskState";
 import { LinkedReferenceBadge, quotaIcons, quotaLabels } from "./configurationReferences";
 import { measureTextWidth, summarizeTextBody } from "./referenceDisplayName";
@@ -39,16 +37,16 @@ import type { ConfigReadiness, ReferenceQuotaEntry } from "./configFormHelpers";
 type ConfigurationTaskBarTone = "active" | "partial" | "failed";
 
 export interface ConfigurationTaskBarProps {
-  task: TaskSummary;
+  task: TaskUnit;
   taskActions: TaskAction[];
   pendingTaskAction: TaskAction | undefined;
   tone?: ConfigurationTaskBarTone;
   taskControl?: TaskActionController;
-  onTaskAction: ((action: TaskLevelAction, taskID: string) => Promise<void> | void) | undefined;
+  onTaskAction: ((action: TaskUnitAction, unit: TaskUnit) => Promise<void> | void) | undefined;
   taskActionError?: TaskActionFailure;
   taskActionNotice?: TaskActionNotice;
-  onTaskActionErrorDismiss: (taskID: string) => void;
-  onTaskActionNoticeDismiss: (taskID: string) => void;
+  onTaskActionErrorDismiss: (unitKey: string) => void;
+  onTaskActionNoticeDismiss: (unitKey: string) => void;
 }
 
 const TASK_BAR_TONE_CONFIG: Record<
@@ -73,7 +71,7 @@ const TASK_BAR_TONE_CONFIG: Record<
   },
 };
 
-function renderTaskBarIcon(task: TaskSummary, tone: ConfigurationTaskBarTone): ReactElement {
+function renderTaskBarIcon(task: TaskUnit, tone: ConfigurationTaskBarTone): ReactElement {
   if (tone === "partial") {
     return <CircleAlert size={13} className="flex-none text-status-warning" aria-hidden="true" />;
   }
@@ -114,27 +112,24 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
       ? [batchFailureSummary, taskError].filter(Boolean).join(" · ")
       : batchFailureSummary;
   const toneConfig = TASK_BAR_TONE_CONFIG[tone];
-  const showCandidateStrip = task.requested_count > 1 && task.candidates.length > 0;
+  const showCandidateStrip = task.requested_count > 1 && task.members.length > 0;
   const showCandidateBreakdown = showCandidateStrip && Boolean(taskControl);
-  const effectivePendingAction = taskControl?.pendingTaskActions[task.id] ?? pendingTaskAction;
+  const effectivePendingAction = taskControl?.pendingUnitActions[task.key] ?? pendingTaskAction;
   const candidateBusy = taskControl
-    ? hasPendingCandidateAction(task.id, taskControl.pendingCandidateActions)
+    ? hasPendingMemberAction(task, taskControl.pendingMemberActions)
     : false;
-  const effectiveError = taskControl?.taskActionErrors[task.id] ?? taskActionError;
-  const effectiveNotice = taskControl?.taskActionNotices[task.id] ?? taskActionNotice;
+  const effectiveError = taskControl?.unitActionErrors[task.key] ?? taskActionError;
+  const effectiveNotice = taskControl?.unitActionNotices[task.key] ?? taskActionNotice;
   const canDispatch = Boolean(taskControl || onTaskAction);
-  const dispatchTaskAction = (action: TaskLevelAction, taskID: string) => {
+  const dispatchTaskAction = (action: TaskUnitAction, unit: TaskUnit) => {
     if (taskControl) {
-      taskControl.onTaskAction(action, taskID);
+      taskControl.onUnitAction(action, unit);
       return;
     }
-    void onTaskAction?.(action, taskID);
+    void onTaskAction?.(action, unit);
   };
-  const dismissError = taskControl?.onDismissTaskFeedback ?? onTaskActionErrorDismiss;
-  const dismissNotice = taskControl?.onDismissTaskFeedback ?? onTaskActionNoticeDismiss;
-  const taskLevelActions = taskActions.filter(
-    (action): action is TaskLevelAction => action !== "retry",
-  );
+  const dismissError = taskControl?.onDismissUnitFeedback ?? onTaskActionErrorDismiss;
+  const dismissNotice = taskControl?.onDismissUnitFeedback ?? onTaskActionNoticeDismiss;
   const headerAndFeedback = (
     <>
       <div className="flex min-h-[22px] min-w-0 items-center gap-[9px]">
@@ -173,9 +168,9 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
             </span>
           ) : null}
         </span>
-        {taskLevelActions.length ? (
+        {taskActions.length ? (
           <span className="ml-auto flex flex-none items-center gap-[5px]">
-            {taskLevelActions.map((action) => {
+            {taskActions.map((action) => {
               const pending = effectivePendingAction === action;
               return (
                 <Button
@@ -185,7 +180,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
                   className="h-6! gap-1! bg-interactive-hover! px-2! text-[11px]! text-ink-secondary! shadow-none! hover:bg-interactive-strong! hover:text-ink-primary!"
                   data-testid={`dock-task-action-${action}`}
                   disabled={effectivePendingAction !== undefined || candidateBusy || !canDispatch}
-                  onClick={() => dispatchTaskAction(action, task.id)}
+                  onClick={() => dispatchTaskAction(action, task)}
                 >
                   {pending ? <LoaderCircle className="spin" size={11} /> : null}
                   <span>{TASK_ACTION_LABELS[action]}</span>
@@ -196,15 +191,15 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
         ) : null}
       </div>
       {showCandidateStrip ? (
-        <CandidateStatusStrip
-          candidates={task.candidates}
+        <MemberStatusStrip
+          members={task.members}
           testID={`configuration-task-candidate-strip-${task.id}`}
         />
       ) : null}
       {effectiveError ? (
         <TaskActionErrorNotice
           compact
-          task={task}
+          unit={task}
           failure={effectiveError}
           pendingAction={effectivePendingAction}
           onRetry={dispatchTaskAction}
@@ -214,7 +209,8 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
       {!effectiveError && effectiveNotice ? (
         <TaskActionOutcomeNotice
           compact
-          taskID={task.id}
+          unitID={task.id}
+          unitKey={task.key}
           notice={effectiveNotice}
           onDismiss={dismissNotice}
         />
@@ -238,7 +234,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
       {showCandidateBreakdown && taskControl ? (
         <>
           <div className="flex min-w-0 flex-col gap-1.5 px-2">{headerAndFeedback}</div>
-          <TaskCandidateBreakdown task={task} taskControl={taskControl} compact />
+          <TaskMemberBreakdown unit={task} taskControl={taskControl} compact />
         </>
       ) : (
         headerAndFeedback
@@ -735,34 +731,36 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
 });
 
 export interface ConfigurationTaskFeedbackProps {
-  activeTask: TaskSummary | undefined;
-  latestTask?: TaskSummary | null;
+  activeTask: TaskUnit | undefined;
+  latestTask?: TaskUnit | null;
   currentAssetID?: string;
-  failureTask: TaskSummary | null;
+  failureTask: TaskUnit | null;
   taskActions: TaskAction[];
   pendingTaskAction: TaskAction | undefined;
   taskControl?: TaskActionController;
-  onTaskAction: ((action: TaskLevelAction, taskID: string) => Promise<void> | void) | undefined;
+  onTaskAction: ((action: TaskUnitAction, unit: TaskUnit) => Promise<void> | void) | undefined;
   taskActionError: TaskActionFailure | undefined;
-  taskActionErrorTask: TaskSummary | undefined;
+  taskActionErrorTask: TaskUnit | undefined;
   taskActionNotice: TaskActionNotice | undefined;
-  onTaskActionErrorDismiss: (taskID: string) => void;
-  onTaskActionNoticeDismiss: (taskID: string) => void;
+  onTaskActionErrorDismiss: (unitKey: string) => void;
+  onTaskActionNoticeDismiss: (unitKey: string) => void;
   onOpenProviders: () => void;
 }
 
 const EMPTY_ACTIONS: TaskAction[] = [];
 
-function retryFailedActionsFor(task: TaskSummary): TaskAction[] {
-  return task.allowed_actions.includes("retry_failed") ? ["retry_failed"] : EMPTY_ACTIONS;
+function retryActionsFor(unit: TaskUnit): TaskAction[] {
+  if (unit.allowed_actions.includes("retry_failed")) return ["retry_failed"];
+  if (unit.allowed_actions.includes("retry")) return ["retry"];
+  return EMPTY_ACTIONS;
 }
 
-// 多候选全失败时固定顶区仅保留紧凑汇总条，失败指引随表单滚动，避免矮视口把提示词编辑区挤出首屏
+// 多输出全失败时固定顶区仅保留紧凑汇总条，失败指引随表单滚动，避免矮视口把提示词编辑区挤出首屏
 export function inlineFailureGuidanceTask(
-  activeTask: TaskSummary | undefined,
-  latestTask: TaskSummary | null | undefined,
-  failureTask: TaskSummary | null,
-): TaskSummary | null {
+  activeTask: TaskUnit | undefined,
+  latestTask: TaskUnit | null | undefined,
+  failureTask: TaskUnit | null,
+): TaskUnit | null {
   if (activeTask || latestTask?.status === "partial_succeeded") return null;
   if (!failureTask || failureTask.requested_count <= 1) return null;
   return failureTask;
@@ -787,16 +785,20 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
   useLocale();
   const isPartialLatest = !activeTask && latestTask?.status === "partial_succeeded";
   const inlineFailureTask = inlineFailureGuidanceTask(activeTask, latestTask, failureTask);
+  const isStandaloneFailure =
+    !activeTask && !isPartialLatest && !inlineFailureTask && Boolean(failureTask);
   const hasUnmatchedErrorTask =
     taskActionErrorTask !== undefined &&
-    taskActionErrorTask.id !== activeTask?.id &&
-    !(isPartialLatest && taskActionErrorTask.id === latestTask.id) &&
-    !(inlineFailureTask && taskActionErrorTask.id === inlineFailureTask.id);
-  const noticeTaskID = (activeTask ?? latestTask)?.id;
-  const noticeForTask = noticeTaskID
-    ? (taskControl?.taskActionNotices[noticeTaskID] ?? taskActionNotice)
+    taskActionErrorTask.key !== activeTask?.key &&
+    !(isPartialLatest && taskActionErrorTask.key === latestTask.key) &&
+    !(inlineFailureTask && taskActionErrorTask.key === inlineFailureTask.key) &&
+    !(isStandaloneFailure && failureTask && taskActionErrorTask.key === failureTask.key);
+  const noticeUnit = activeTask ?? latestTask;
+  const noticeUnitKey = noticeUnit?.key;
+  const noticeForTask = noticeUnitKey
+    ? (taskControl?.unitActionNotices[noticeUnitKey] ?? taskActionNotice)
     : undefined;
-  const dismissNotice = taskControl?.onDismissTaskFeedback ?? onTaskActionNoticeDismiss;
+  const dismissNotice = taskControl?.onDismissUnitFeedback ?? onTaskActionNoticeDismiss;
   const latestTaskMatchesCurrent =
     !latestTask?.output_asset_id ||
     currentAssetID === undefined ||
@@ -808,7 +810,7 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
       <TextLengthHint finishReason={latestTask.finish_reason} />
     ) : null;
 
-  let primaryTask: TaskSummary | undefined;
+  let primaryTask: TaskUnit | undefined;
   let tone: ConfigurationTaskBarTone = "active";
   let barActions: TaskAction[] = EMPTY_ACTIONS;
   if (hasUnmatchedErrorTask) {
@@ -819,22 +821,27 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
   } else if (isPartialLatest) {
     primaryTask = latestTask;
     tone = "partial";
-    barActions = retryFailedActionsFor(latestTask);
+    barActions = retryActionsFor(latestTask);
   } else if (inlineFailureTask) {
     primaryTask = inlineFailureTask;
     tone = "failed";
-    barActions = retryFailedActionsFor(inlineFailureTask);
+    barActions = retryActionsFor(inlineFailureTask);
+  } else if (isStandaloneFailure && failureTask) {
+    primaryTask = failureTask;
+    tone = "failed";
+    barActions = retryActionsFor(failureTask);
   }
 
   if (primaryTask) {
-    const matchingNotice = noticeTaskID === primaryTask.id ? taskActionNotice : undefined;
-    const matchingError = taskActionErrorTask?.id === primaryTask.id ? taskActionError : undefined;
+    const matchingNotice = noticeUnitKey === primaryTask.key ? taskActionNotice : undefined;
+    const matchingError =
+      taskActionErrorTask?.key === primaryTask.key ? taskActionError : undefined;
     const showStandaloneNotice =
-      noticeForTask !== undefined && noticeTaskID !== undefined && noticeTaskID !== primaryTask.id;
+      noticeForTask !== undefined && noticeUnit && noticeUnitKey !== primaryTask.key;
     return (
       <>
         <ConfigurationTaskBar
-          key={primaryTask.id}
+          key={primaryTask.key}
           task={primaryTask}
           taskActions={barActions}
           pendingTaskAction={pendingTaskAction}
@@ -846,9 +853,13 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
           onTaskActionErrorDismiss={onTaskActionErrorDismiss}
           onTaskActionNoticeDismiss={onTaskActionNoticeDismiss}
         />
+        {isStandaloneFailure && failureTask ? (
+          <TaskFailureGuidance compact unit={failureTask} onOpenProviders={onOpenProviders} />
+        ) : null}
         {showStandaloneNotice ? (
           <TaskActionOutcomeNotice
-            taskID={noticeTaskID}
+            unitID={noticeUnit.id}
+            unitKey={noticeUnit.key}
             notice={noticeForTask}
             onDismiss={dismissNotice}
           />
@@ -858,9 +869,10 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
     );
   }
   const standaloneNotice =
-    noticeForTask && noticeTaskID ? (
+    noticeForTask && noticeUnit ? (
       <TaskActionOutcomeNotice
-        taskID={noticeTaskID}
+        unitID={noticeUnit.id}
+        unitKey={noticeUnit.key}
         notice={noticeForTask}
         onDismiss={dismissNotice}
       />
@@ -870,7 +882,7 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
     <>
       {standaloneNotice}
       {failureTask && !inlineFailureTask ? (
-        <TaskFailureGuidance compact task={failureTask} onOpenProviders={onOpenProviders} />
+        <TaskFailureGuidance compact unit={failureTask} onOpenProviders={onOpenProviders} />
       ) : null}
       {lengthHint}
     </>

@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
-	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
 )
@@ -21,8 +18,6 @@ import (
 const (
 	DerivationOpImageCrop             = "image_crop"
 	DerivationOpImageAnnotate         = "image_annotate"
-	DerivationOpImageInpaint          = "image_inpaint"
-	DerivationOpImageAngle            = "image_angle"
 	DerivationOpVideoExtractFrame     = "video_extract_frame"
 	DerivationOpVideoTrim             = "video_trim"
 	DerivationOpAudioFade             = "audio_fade"
@@ -64,40 +59,6 @@ type ImageAnnotateParams struct {
 	ToolsUsed       []string `json:"tools_used"`
 }
 
-type ImageAngleParams struct {
-	Azimuth          int    `json:"azimuth"`
-	Elevation        int    `json:"elevation"`
-	Distance         string `json:"distance"`
-	ExtraPrompt      string `json:"extra_prompt"`
-	ProviderID       string `json:"provider_id"`
-	ProviderName     string `json:"provider_name"`
-	ModelID          string `json:"model_id"`
-	ModelDisplayName string `json:"model_display_name"`
-	Resolution       string `json:"resolution"`
-	SourceWidth      int    `json:"source_width"`
-	SourceHeight     int    `json:"source_height"`
-}
-
-type ImageInpaintMaskBounds struct {
-	X      int `json:"x"`
-	Y      int `json:"y"`
-	Width  int `json:"width"`
-	Height int `json:"height"`
-}
-
-type ImageInpaintParams struct {
-	Prompt           string                 `json:"prompt"`
-	ProviderID       string                 `json:"provider_id"`
-	ProviderName     string                 `json:"provider_name"`
-	ModelID          string                 `json:"model_id"`
-	ModelDisplayName string                 `json:"model_display_name"`
-	Resolution       string                 `json:"resolution"`
-	SourceWidth      int                    `json:"source_width"`
-	SourceHeight     int                    `json:"source_height"`
-	MaskBounds       ImageInpaintMaskBounds `json:"mask_bounds"`
-	MaskCoverage     float64                `json:"mask_coverage"`
-}
-
 type VideoExtractFrameParams struct {
 	Mode         string `json:"mode"`
 	TimestampMS  int64  `json:"timestamp_ms"`
@@ -124,14 +85,13 @@ type PreparedVideoFrame struct {
 }
 
 type parsedDerivedImage struct {
-	sourceWidth                int
-	sourceHeight               int
-	expectedOutputWidth        int
-	expectedOutputHeight       int
-	allowAnyDecodedImageOutput bool
-	canonicalParams            string
-	archiveSuffix              string
-	formatNodeName             func(string) string
+	sourceWidth          int
+	sourceHeight         int
+	expectedOutputWidth  int
+	expectedOutputHeight int
+	canonicalParams      string
+	archiveSuffix        string
+	formatNodeName       func(string) string
 }
 
 type PreparedDerivedImageNode struct {
@@ -164,7 +124,7 @@ func ValidateDerivedImageOperation(operation, paramsJSON string) error {
 	case DerivationOpVideoExtractFrame:
 		_, err := parseVideoExtractFrameParams(paramsJSON)
 		return err
-	case DerivationOpImageCrop, DerivationOpImageAnnotate, DerivationOpImageAngle, DerivationOpImageInpaint:
+	case DerivationOpImageCrop, DerivationOpImageAnnotate:
 		_, err := parseDerivedImageParams(operation, paramsJSON)
 		return err
 	default:
@@ -194,10 +154,6 @@ func parseDerivedImageParams(operation, paramsJSON string) (parsedDerivedImage, 
 		return parseImageCropParams(paramsJSON)
 	case DerivationOpImageAnnotate:
 		return parseImageAnnotateParams(paramsJSON)
-	case DerivationOpImageAngle:
-		return parseImageAngleParams(paramsJSON)
-	case DerivationOpImageInpaint:
-		return parseImageInpaintParams(paramsJSON)
 	default:
 		return parsedDerivedImage{}, platform.NewAppError("unsupported_derivation_operation", nil)
 	}
@@ -303,138 +259,6 @@ func parseImageAnnotateParams(paramsJSON string) (parsedDerivedImage, error) {
 	}, nil
 }
 
-func parseImageAngleParams(paramsJSON string) (parsedDerivedImage, error) {
-	var raw struct {
-		Azimuth          *int    `json:"azimuth"`
-		Elevation        *int    `json:"elevation"`
-		Distance         *string `json:"distance"`
-		ExtraPrompt      *string `json:"extra_prompt"`
-		ProviderID       *string `json:"provider_id"`
-		ProviderName     *string `json:"provider_name"`
-		ModelID          *string `json:"model_id"`
-		ModelDisplayName *string `json:"model_display_name"`
-		Resolution       *string `json:"resolution"`
-		SourceWidth      *int    `json:"source_width"`
-		SourceHeight     *int    `json:"source_height"`
-	}
-	if err := decodeStrictJSONObject(paramsJSON, &raw); err != nil {
-		return parsedDerivedImage{}, err
-	}
-	if raw.Azimuth == nil || raw.Elevation == nil || raw.Distance == nil || raw.ExtraPrompt == nil ||
-		raw.ProviderID == nil || raw.ProviderName == nil || raw.ModelID == nil ||
-		raw.ModelDisplayName == nil || raw.Resolution == nil || raw.SourceWidth == nil || raw.SourceHeight == nil {
-		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
-	}
-	if strings.TrimSpace(*raw.ProviderID) == "" || strings.TrimSpace(*raw.ProviderName) == "" ||
-		strings.TrimSpace(*raw.ModelID) == "" || strings.TrimSpace(*raw.ModelDisplayName) == "" ||
-		!generation.IsValidImageAngleResolution(*raw.Resolution) ||
-		*raw.SourceWidth < 1 || *raw.SourceHeight < 1 {
-		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
-	}
-	if err := generation.ValidateImageAngleParams(*raw.Azimuth, *raw.Elevation, *raw.Distance, *raw.ExtraPrompt); err != nil {
-		return parsedDerivedImage{}, err
-	}
-	params := ImageAngleParams{
-		Azimuth:          *raw.Azimuth,
-		Elevation:        *raw.Elevation,
-		Distance:         *raw.Distance,
-		ExtraPrompt:      generation.NormalizeImageAngleExtraPrompt(*raw.ExtraPrompt),
-		ProviderID:       *raw.ProviderID,
-		ProviderName:     *raw.ProviderName,
-		ModelID:          *raw.ModelID,
-		ModelDisplayName: *raw.ModelDisplayName,
-		Resolution:       *raw.Resolution,
-		SourceWidth:      *raw.SourceWidth,
-		SourceHeight:     *raw.SourceHeight,
-	}
-	canonical, err := json.Marshal(params)
-	if err != nil {
-		return parsedDerivedImage{}, fmt.Errorf("node: encode image angle params: %w", err)
-	}
-	return parsedDerivedImage{
-		sourceWidth:                params.SourceWidth,
-		sourceHeight:               params.SourceHeight,
-		allowAnyDecodedImageOutput: true,
-		canonicalParams:            string(canonical),
-		archiveSuffix:              "-angle",
-		formatNodeName:             locales.NodeAngleName,
-	}, nil
-}
-
-func parseImageInpaintParams(paramsJSON string) (parsedDerivedImage, error) {
-	var raw struct {
-		Prompt           *string `json:"prompt"`
-		ProviderID       *string `json:"provider_id"`
-		ProviderName     *string `json:"provider_name"`
-		ModelID          *string `json:"model_id"`
-		ModelDisplayName *string `json:"model_display_name"`
-		Resolution       *string `json:"resolution"`
-		SourceWidth      *int    `json:"source_width"`
-		SourceHeight     *int    `json:"source_height"`
-		MaskBounds       *struct {
-			X      *int `json:"x"`
-			Y      *int `json:"y"`
-			Width  *int `json:"width"`
-			Height *int `json:"height"`
-		} `json:"mask_bounds"`
-		MaskCoverage *float64 `json:"mask_coverage"`
-	}
-	if err := decodeStrictJSONObject(paramsJSON, &raw); err != nil {
-		return parsedDerivedImage{}, err
-	}
-	if raw.Prompt == nil || raw.ProviderID == nil || raw.ProviderName == nil ||
-		raw.ModelID == nil || raw.ModelDisplayName == nil || raw.Resolution == nil ||
-		raw.SourceWidth == nil || raw.SourceHeight == nil ||
-		raw.MaskBounds == nil || raw.MaskCoverage == nil ||
-		raw.MaskBounds.X == nil || raw.MaskBounds.Y == nil ||
-		raw.MaskBounds.Width == nil || raw.MaskBounds.Height == nil {
-		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
-	}
-	params := ImageInpaintParams{
-		Prompt:           strings.TrimSpace(*raw.Prompt),
-		ProviderID:       strings.TrimSpace(*raw.ProviderID),
-		ProviderName:     strings.TrimSpace(*raw.ProviderName),
-		ModelID:          strings.TrimSpace(*raw.ModelID),
-		ModelDisplayName: strings.TrimSpace(*raw.ModelDisplayName),
-		Resolution:       *raw.Resolution,
-		SourceWidth:      *raw.SourceWidth,
-		SourceHeight:     *raw.SourceHeight,
-		MaskBounds: ImageInpaintMaskBounds{
-			X:      *raw.MaskBounds.X,
-			Y:      *raw.MaskBounds.Y,
-			Width:  *raw.MaskBounds.Width,
-			Height: *raw.MaskBounds.Height,
-		},
-		MaskCoverage: *raw.MaskCoverage,
-	}
-	if params.Prompt == "" || utf8.RuneCountInString(params.Prompt) > generation.ImageInpaintMaxPromptRunes ||
-		params.ProviderID == "" || params.ProviderName == "" ||
-		params.ModelID == "" || params.ModelDisplayName == "" ||
-		!generation.IsValidImageInpaintResolution(params.Resolution) ||
-		params.SourceWidth < 1 || params.SourceHeight < 1 ||
-		params.MaskBounds.X < 0 || params.MaskBounds.Y < 0 ||
-		params.MaskBounds.Width < 1 || params.MaskBounds.Height < 1 ||
-		params.MaskBounds.X > params.SourceWidth || params.MaskBounds.Width > params.SourceWidth-params.MaskBounds.X ||
-		params.MaskBounds.Y > params.SourceHeight || params.MaskBounds.Height > params.SourceHeight-params.MaskBounds.Y ||
-		math.IsNaN(params.MaskCoverage) || math.IsInf(params.MaskCoverage, 0) ||
-		params.MaskCoverage <= 0 || params.MaskCoverage > 1 {
-		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
-	}
-	canonical, err := json.Marshal(params)
-	if err != nil {
-		return parsedDerivedImage{}, fmt.Errorf("node: encode inpaint params: %w", err)
-	}
-	return parsedDerivedImage{
-		sourceWidth:          params.SourceWidth,
-		sourceHeight:         params.SourceHeight,
-		expectedOutputWidth:  params.SourceWidth,
-		expectedOutputHeight: params.SourceHeight,
-		canonicalParams:      string(canonical),
-		archiveSuffix:        "-inpaint",
-		formatNodeName:       locales.NodeInpaintName,
-	}, nil
-}
-
 func validVideoFrameMode(mode string) bool {
 	switch asset.VideoFrameMode(mode) {
 	case asset.VideoFrameModeFirst, asset.VideoFrameModeCurrent, asset.VideoFrameModeLast:
@@ -509,14 +333,10 @@ func formatVideoFrameArchiveTimestamp(timestampMS int64) string {
 	return fmt.Sprintf("%02dm%02ds%03dms", timestampMS/60000, (timestampMS/1000)%60, timestampMS%1000)
 }
 
-func validateDerivedImageOutputMIME(operation, sourceMIME, outputMIME string) error {
+func validateDerivedImageOutputMIME(sourceMIME, outputMIME string) error {
 	switch sourceMIME {
 	case "image/jpeg":
-		wantMIME := "image/jpeg"
-		if operation == DerivationOpImageInpaint {
-			wantMIME = "image/png"
-		}
-		if outputMIME != wantMIME {
+		if outputMIME != "image/jpeg" {
 			return platform.NewAppError("derivation_output_format_mismatch", nil)
 		}
 	case "image/png", "image/gif":
@@ -545,35 +365,6 @@ func (service *Service) sourceDimensionsMatch(ctx context.Context, sourceAsset a
 	defer reader.Close()
 	orientation, ok := platform.ReadJPEGEXIFOrientation(reader)
 	return ok && orientation >= 5 && orientation <= 8, nil
-}
-
-func (service *Service) jpegEXIFSwapsDimensions(ctx context.Context, sourceAsset asset.Asset) (bool, error) {
-	if sourceAsset.MIMEType != "image/jpeg" || sourceAsset.BlobID == "" {
-		return false, nil
-	}
-	reader, err := service.assets.OpenBlob(ctx, sourceAsset.BlobID)
-	if err != nil {
-		return false, err
-	}
-	defer reader.Close()
-	orientation, ok := platform.ReadJPEGEXIFOrientation(reader)
-	return ok && orientation >= 5 && orientation <= 8, nil
-}
-
-// 局部重绘对 EXIF Orientation 5..8 仅接受旋转后显示尺寸，拒绝未旋转编码尺寸
-func (service *Service) sourceDimensionsMatchStrictEXIF(
-	ctx context.Context,
-	sourceAsset asset.Asset,
-	sourceWidth, sourceHeight int,
-) (bool, error) {
-	swapped, err := service.jpegEXIFSwapsDimensions(ctx, sourceAsset)
-	if err != nil {
-		return false, err
-	}
-	if swapped {
-		return sourceWidth == sourceAsset.Height && sourceHeight == sourceAsset.Width, nil
-	}
-	return sourceWidth == sourceAsset.Width && sourceHeight == sourceAsset.Height, nil
 }
 
 type loadedDerivedSourceNode struct {
@@ -1011,26 +802,14 @@ func (service *Service) PrepareDerivedImageNodeStatements(
 		return PreparedDerivedImageNode{}, err
 	}
 	sourceAsset := verified.SourceAsset
-	if !parsed.allowAnyDecodedImageOutput {
-		if err := validateDerivedImageOutputMIME(operation, sourceAsset.MIMEType, media.prepared.Asset.MIMEType); err != nil {
-			return PreparedDerivedImageNode{}, err
-		}
+	if err := validateDerivedImageOutputMIME(sourceAsset.MIMEType, media.prepared.Asset.MIMEType); err != nil {
+		return PreparedDerivedImageNode{}, err
 	}
-	var sourceDimsOK bool
-	switch operation {
-	case DerivationOpImageCrop, DerivationOpImageAnnotate, DerivationOpImageAngle:
-		sourceDimsOK, err = service.sourceDimensionsMatch(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
-	case DerivationOpImageInpaint:
-		sourceDimsOK, err = service.sourceDimensionsMatchStrictEXIF(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
-	default:
-		return PreparedDerivedImageNode{}, platform.NewAppError("unsupported_derivation_operation", nil)
-	}
+	sourceDimsOK, err := service.sourceDimensionsMatch(ctx, sourceAsset, parsed.sourceWidth, parsed.sourceHeight)
 	if err != nil {
 		return PreparedDerivedImageNode{}, err
 	}
-	if !sourceDimsOK ||
-		(!parsed.allowAnyDecodedImageOutput &&
-			(parsed.expectedOutputWidth != media.prepared.Asset.Width || parsed.expectedOutputHeight != media.prepared.Asset.Height)) {
+	if !sourceDimsOK || parsed.expectedOutputWidth != media.prepared.Asset.Width || parsed.expectedOutputHeight != media.prepared.Asset.Height {
 		return PreparedDerivedImageNode{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
 	return service.assembleDerivedImageNodeStatements(ctx, derivedImageNodeAssembly{

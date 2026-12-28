@@ -28,10 +28,12 @@ import { deriveProjectTaskView } from "@/lib/taskState";
 import {
   Assets,
   Generation,
-  type AssetDerivation,
+  Nodes,
+  type AssetMetadata,
   type CanvasNode,
-  type ImageInpaintModelsResult,
+  type ImageEditModelsResult,
   type ModelSummary,
+  type NodeConfig,
   type NodeVersion,
 } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
@@ -47,9 +49,11 @@ import {
 import { installFakeClock } from "./helpers/fakeTimers";
 import {
   makeCanvasNode,
+  makeConfig,
   makeMediaPreview,
   makeNode,
   makeProject,
+  makeTaskSummary,
   makeVersion,
 } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
@@ -353,7 +357,10 @@ afterEach(() => {
 });
 
 async function renderInpaintModal(options: {
-  modelsResult?: ImageInpaintModelsResult;
+  modelsResult?: ImageEditModelsResult;
+  metadata?: AssetMetadata | null;
+  nodeConfig?: NodeConfig | null;
+  sourceHasMetadata?: boolean;
   onClose?: () => void;
   onCommit?: (payload: ImageInpaintCommitPayload) => Promise<void>;
   onOpenSettings?: (section?: string) => void;
@@ -363,8 +370,15 @@ async function renderInpaintModal(options: {
     protected_mode: false,
     models: [MINIMAX_MODEL],
   };
-  const modelsSpy = spyOn(Generation, "listImageInpaintModels").mockImplementation(
+  const modelsSpy = spyOn(Generation, "listImageEditModels").mockImplementation(
     async () => currentModels,
+  );
+  const metaSpy = spyOn(Assets, "getAssetMetadata").mockResolvedValue(options.metadata ?? null);
+  const configSpy = spyOn(Nodes, "getNodeConfig").mockResolvedValue(
+    options.nodeConfig ?? makeConfig({ provider_id: "", model_id: "" }),
+  );
+  const updateConfigSpy = spyOn(Nodes, "updateNodeConfig").mockResolvedValue(
+    {} as Awaited<ReturnType<typeof Nodes.updateNodeConfig>>,
   );
   const view = await render(
     <QueryClientProvider client={queryClient}>
@@ -377,9 +391,9 @@ async function renderInpaintModal(options: {
       >
         <ImageInpaintModal
           open
-          projectID="proj-1"
           sourceNodeID="node-1"
           sourceAssetID="asset-1"
+          sourceHasMetadata={options.sourceHasMetadata}
           sourceURL="http://127.0.0.1:41234/media/source.png"
           sourceName="原图.png"
           onClose={options.onClose ?? (() => {})}
@@ -395,10 +409,17 @@ async function renderInpaintModal(options: {
   return {
     view,
     queryClient,
-    setModels: (next: ImageInpaintModelsResult) => {
+    modelsSpy,
+    updateConfigSpy,
+    setModels: (next: ImageEditModelsResult) => {
       currentModels = next;
     },
-    restore: () => modelsSpy.mockRestore(),
+    restore: () => {
+      modelsSpy.mockRestore();
+      metaSpy.mockRestore();
+      configSpy.mockRestore();
+      updateConfigSpy.mockRestore();
+    },
   };
 }
 
@@ -500,99 +521,88 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
     expect(submitBtn.disabled).toBe(true);
   });
 
-  test("shows notice banner for empty/protected model states, opens provider settings, auto-refreshes, and supports multi-model switching", async () => {
+  test("renders shared ModelPicker across empty, protected, single, and multi-model states with four-step fallback and keyboard isolation", async () => {
     const env = installMockInpaintEnv();
     const openedSections: Array<string | undefined> = [];
+    let closeCalls = 0;
     const modal = await renderInpaintModal({
       modelsResult: { protected_mode: false, models: [] },
+      nodeConfig: { provider_id: "prov-relay", model_id: "mm-h3-relay" } as NodeConfig,
+      onClose: () => { closeCalls += 1; },
       onOpenSettings: (section) => openedSections.push(section),
     });
-    activeRestore = () => {
-      modal.restore();
-      env.restore();
+    activeRestore = () => { modal.restore(); env.restore(); };
+
+    const modelTrigger = () => modal.view.byTestID("image-inpaint-model-select");
+    const refreshModels = async (next: ImageEditModelsResult) => {
+      modal.setModels(next);
+      await act(async () => { await modal.queryClient.invalidateQueries({ queryKey: queryKeys.providers.all }); });
     };
 
     await waitFor(
       () => Boolean(modal.view.queryTestID("image-inpaint-model-notice")),
-      "no models notice shown",
+      "empty guidance notice",
     );
+    expect(modal.modelsSpy).toHaveBeenCalledWith(2);
     expect(modal.view.byTestID("image-inpaint-model-notice").textContent).toContain(
-      "MiniMax-H3-Image",
+      "请启用至少支持 2 张参考图的图片模型",
     );
-    await click(modal.view.byTestID("image-inpaint-manage-providers"));
+    expect(modal.view.byTestID("image-inpaint-model-notice").textContent).not.toContain("MiniMax");
+    await click(modelTrigger());
+    await waitFor(() => Boolean(modal.view.queryTestID("model-picker-popover")), "empty popover open");
+    expect(modal.view.byTestID("model-picker-popover").textContent).toContain("还没有可用的模型");
+    await click(modal.view.byTestID("model-picker-manage-providers"));
     expect(openedSections).toEqual(["providers"]);
+    await waitFor(() => modal.view.queryTestID("model-picker-popover") === null, "popover closed after handoff");
 
-    // 刷新为只读保护态
-    modal.setModels({ protected_mode: true, models: [] });
-    await act(async () => {
-      await modal.queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
-    });
-    await waitFor(
-      () =>
-        modal.view
-          .queryTestID("image-inpaint-model-notice")
-          ?.textContent?.includes("只读保护态") ?? false,
-      "protected mode notice shown",
-    );
+    await refreshModels({ protected_mode: true, models: [] });
+    await waitFor(() => modal.view.queryTestID("image-inpaint-model-notice")?.textContent?.includes("只读保护态") ?? false, "protected notice");
+    expect(modelTrigger().dataset.modelStatus).toBe("unavailable");
+    expect(modelTrigger().textContent).toContain("只读保护");
+    await click(modelTrigger());
+    await waitFor(() => Boolean(modal.view.queryTestID("model-picker-manage-providers")), "protected provider button");
+    await pressKey(modal.view.byTestID("model-picker-popover"), "Escape");
+    await waitFor(() => modal.view.queryTestID("model-picker-popover") === null, "Escape closes only popover");
+    expect(closeCalls).toBe(0);
 
-    // 刷新为多模型 -> 提示横幅消失、默认选中 MiniMax-H3-Image 且可切换
-    modal.setModels({ protected_mode: false, models: [MINIMAX_MODEL, CUSTOM_MODEL] });
+    await refreshModels({ protected_mode: false, models: [MINIMAX_MODEL] });
+    await waitFor(() => modal.view.queryTestID("image-inpaint-model-notice") === null && (modelTrigger().textContent?.includes("MiniMax H3 Image") ?? false), "single model picker");
+    expect(modal.view.queryTestID("image-inpaint-model-readout")).toBeNull();
+    expect(modelTrigger().dataset.modelStatus).toBeUndefined();
+
+    // Node Config matches Relay H3 before first compatible model
+    await refreshModels({ protected_mode: false, models: [MINIMAX_MODEL, CUSTOM_MODEL] });
+    await waitFor(() => modelTrigger().textContent?.includes("Relay H3") ?? false, "node config fallback selected");
+    const brushBtn = modal.view.byRole<HTMLButtonElement>("button", "画笔");
     await act(async () => {
-      await modal.queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
-    });
-    await waitFor(
-      () => modal.view.queryTestID("image-inpaint-model-notice") === null,
-      "notice cleared after models enabled",
-    );
-    const modelTrigger = modal.view.byTestID("image-inpaint-model-select");
-    expect(modelTrigger.textContent).toContain("MiniMax H3 Image");
-    await act(async () => {
-      modelTrigger.focus();
-      modelTrigger.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
-      );
+      modelTrigger().focus();
+      modelTrigger().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
     });
     expect(document.activeElement).not.toBe(modal.view.byTestID("image-editor-stage"));
-    await waitFor(
-      () => Boolean(modal.view.queryRole("option", /Relay H3/)),
-      "multi-model option visible",
-    );
-    await click(modal.view.byRole("option", /Relay H3/));
+    await waitFor(() => Boolean(modal.view.queryRole("option", /MiniMax H3 Image/)), "multi-model option visible");
+    await pressKey(document.querySelector<HTMLInputElement>('[aria-label="搜索模型"]')!, "e");
+    expect(brushBtn.getAttribute("aria-pressed")).toBe("true");
+    await click(modal.view.byRole("option", /MiniMax H3 Image/));
     await flushMicrotasks(2);
-    expect(modelTrigger.textContent).toContain("Relay H3");
+    expect(modelTrigger().textContent).toContain("MiniMax H3 Image");
+    expect(modal.updateConfigSpy).not.toHaveBeenCalled();
   });
 
-  test("enforces generating abort cutoff without committing, locks committing cancel/close, and retains mask and prompt on provider errors", async () => {
-    let resolvePendingGenerate!: (res: Response) => void;
-    let generateMode: "hang" | "rate_limited" | "ok" = "hang";
-    const env = installMockInpaintEnv({
-      onGenerate: () => {
-        if (generateMode === "hang") {
-          return new Promise<Response>((resolve) => {
-            resolvePendingGenerate = resolve;
-          });
-        }
-        if (generateMode === "rate_limited") {
-          return new Response('kurobako_err:{"code":"rate_limited"}', {
-            status: 429,
-            headers: { "Content-Type": "text/plain" },
-          });
-        }
-        return new Response(new Uint8Array([137, 80, 78, 71, 1]), {
-          status: 200,
-          headers: { "Content-Type": "image/png" },
-        });
-      },
-    });
+  test("commits guide payload, locks cancel/close/Escape while submitting, and retains mask and prompt on preflight errors", async () => {
+    const env = installMockInpaintEnv();
     let closeCalls = 0;
-    let commitCalls = 0;
+    const commits: ImageInpaintCommitPayload[] = [];
+    let mode: "hang" | "rate_limited" = "hang";
     let resolveCommit!: () => void;
     const modal = await renderInpaintModal({
       onClose: () => {
         closeCalls += 1;
       },
-      onCommit: () => {
-        commitCalls += 1;
+      onCommit: (payload) => {
+        commits.push(payload);
+        if (mode === "rate_limited") {
+          return Promise.reject(new Error('kurobako_err:{"code":"rate_limited"}'));
+        }
         return new Promise<void>((resolve) => {
           resolveCommit = resolve;
         });
@@ -612,54 +622,30 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
     await setInput(promptInput, "把背景换成海边");
     await click(submitBtn);
 
-    // generating 阶段：锁 ×、Escape、提示词、涂抹；取消按钮切为「取消重绘」
-    await waitFor(() => env.generateCalls.length === 1, "generation started");
+    await waitFor(() => commits.length === 1, "commit started");
+    expect(commits[0]).toMatchObject({
+      providerID: "prov-mm",
+      modelID: "MiniMax-H3-Image",
+      prompt: "把背景换成海边",
+    });
+    expect(commits[0]!.guideBlob).toBeInstanceOf(Blob);
+    expect(modal.view.byRole<HTMLButtonElement>("button", "取消").disabled).toBe(true);
     expect(closeBtn.disabled).toBe(true);
-    expect(promptInput.disabled).toBe(true);
     expect(submitBtn.getAttribute("aria-busy")).toBe("true");
     await pressKey(modal.view.byRole("dialog"), "Escape");
     expect(closeCalls).toBe(0);
 
-    const cancelActiveBtn = modal.view.byRole<HTMLButtonElement>("button", "取消重绘");
-    expect(cancelActiveBtn.disabled).toBe(false);
-    await click(cancelActiveBtn);
-    expect(env.generateCalls[0]?.signal?.aborted).toBe(true);
-
-    // 响应边界即使返回 200 也绝不进入合成或落盘，保留蒙版与提示词
     await act(async () => {
-      resolvePendingGenerate(
-        new Response(new Uint8Array([137, 80, 78, 71, 1]), {
-          status: 200,
-          headers: { "Content-Type": "image/png" },
-        }),
-      );
+      resolveCommit();
     });
-    await flushMicrotasks(4);
-    expect(commitCalls).toBe(0);
-    expect(promptInput.value).toBe("把背景换成海边");
-    expect(modal.view.byRole<HTMLButtonElement>("button", "开始重绘").disabled).toBe(false);
-    expect(closeBtn.disabled).toBe(false);
+    await waitFor(() => !closeBtn.disabled, "commit settled");
 
-    // 供应商错误码原位本地化提示，保留蒙版与提示词
-    generateMode = "rate_limited";
+    mode = "rate_limited";
     await click(modal.view.byRole("button", "开始重绘"));
     await waitFor(() => Boolean(modal.view.queryRole("alert")), "rate limited alert");
     expect(modal.view.byRole("alert").textContent).toBe("请求过于频繁，请稍后重试");
     expect(promptInput.value).toBe("把背景换成海边");
     expect(modal.view.byRole<HTMLButtonElement>("button", "开始重绘").disabled).toBe(false);
-
-    // committing 阶段：禁用取消、× 与 Escape 直至落盘结算
-    generateMode = "ok";
-    await click(modal.view.byRole("button", "开始重绘"));
-    await waitFor(() => commitCalls === 1, "commit started");
-    expect(modal.view.byRole<HTMLButtonElement>("button", "取消").disabled).toBe(true);
-    expect(closeBtn.disabled).toBe(true);
-    await pressKey(modal.view.byRole("dialog"), "Escape");
-    expect(closeCalls).toBe(0);
-    await act(async () => {
-      resolveCommit();
-    });
-    await waitFor(() => !closeBtn.disabled, "commit settled");
   });
 });
 
@@ -687,19 +673,13 @@ const noopMenuCallbacks = {
 };
 
 const sampleInpaintPayload = (): ImageInpaintCommitPayload => ({
-  blob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/png" }),
-  fileName: "shot-inpaint.png",
-  mimeType: "image/png",
-  params: {
-    prompt: "把杯子换成一束花",
-    provider_id: "prov-mm", provider_name: "MiniMax Official",
-    model_id: "MiniMax-H3-Image", model_display_name: "MiniMax H3 Image",
-    resolution: "1K", source_width: 800, source_height: 800,
-    mask_bounds: { x: 100, y: 80, width: 200, height: 160 }, mask_coverage: 0.05,
-  },
+  providerID: "prov-mm",
+  modelID: "MiniMax-H3-Image",
+  prompt: "把杯子换成一束花",
+  guideBlob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/png" }),
 });
 
-describe("Image inpaint dual entries, canvas orchestration, and source info drawer", () => {
+describe("Image inpaint dual entries and canvas orchestration", () => {
   test("places context menu inpaint right below crop, exempts taskLocked, hides on ineligible nodes, and hides save-prompt for derived nodes", async () => {
     const inpaintedIDs: string[] = [];
     const imageRecord = makeCanvasNode({
@@ -745,7 +725,7 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
     }
   });
 
-  test("exposes MediaViewer inpaint orb and stage menu for canvas image versions and renders image_inpaint source info with model snapshot fallback", async () => {
+  test("exposes MediaViewer inpaint orb and stage menu for canvas image versions and hides them for library items", async () => {
     const inpaintTargets: DerivedImageEditTarget[] = [];
     const v1: NodeVersion = makeVersion({ id: "v1", version_number: 1, output_asset_id: "asset-v1", created_at: 1, media: imagePreview("版本1") });
     const v2: NodeVersion = makeVersion({ id: "v2", version_number: 2, output_asset_id: "asset-v2", created_at: 2, media: imagePreview("版本2") });
@@ -787,71 +767,9 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
     );
     expect(libView.queryTestID("viewer-inpaint-button")).toBeNull();
     await libView.unmount();
-
-    const metaSpy = spyOn(Assets, "getAssetMetadata").mockResolvedValue(null);
-    let currentDerivation: AssetDerivation = {
-      asset_id: "asset-inpaint", project_id: "proj-1", operation: "image_inpaint", created_at: 10,
-      params_json: JSON.stringify({
-        prompt: "把杯子换成一束白花", provider_id: "prov-mm", provider_name: "MiniMax Official",
-        model_id: "MiniMax-H3-Image", model_display_name: "MiniMax H3 Image", resolution: "2K",
-        source_width: 1280, source_height: 720, mask_bounds: { x: 120, y: 80, width: 240, height: 180 }, mask_coverage: 0.047,
-      }),
-      inputs: [{ slot_index: 0, role: "source", kind: "image", name: "原图素材.png", input_asset_id: "asset-origin", input_blob_id: "blob-origin", removed: false }],
-    };
-    const derivSpy = spyOn(Assets, "getAssetDerivation").mockImplementation(async () => currentDerivation);
-    const previewSpy = spyOn(Assets, "getMediaPreviews").mockResolvedValue({
-      "asset-origin": imagePreview("原图素材", { media_url: "/media/origin.png" }),
-    });
-    try {
-      const infoView = await render(
-        <MediaViewer
-          value={{ nodeID: "node-inpaint", source: "project-asset", assetID: "asset-inpaint", kind: "image", metadataOpen: true, media: imagePreview("重绘结果", { has_metadata: false, has_derivation: true }) }}
-          close={noop} exportMedia={noop} exportState={{ status: "idle" }}
-          onApplyVersionConfig={async () => ({ status: "applied", message: "" })} onEditImage={noop}
-        />,
-      );
-      await waitFor(() => Boolean(infoView.queryTestID("viewer-derivation-prompt")), "inpaint source info loaded");
-      const panel = infoView.byTestID("viewer-metadata-panel");
-      expect(infoView.byTestID("viewer-derivation-operation").textContent).toContain("局部重绘");
-      expect(infoView.byTestID("viewer-derivation-prompt").textContent).toBe("把杯子换成一束白花");
-      expect(infoView.byTestID("viewer-parameter-model").textContent).toContain("MiniMax H3 Image · MiniMax Official");
-      expect(infoView.byTestID("viewer-parameter-output_size").textContent).toContain("1280×720");
-      expect(infoView.byTestID("viewer-parameter-mask_bounds").textContent).toContain("240×180");
-      expect(infoView.byTestID("viewer-parameter-mask_coverage").textContent).toContain("4.7%");
-      expect(infoView.queryTestID("viewer-apply-config")).toBeNull();
-      expect(infoView.queryTestID("viewer-copy-prompt")).toBeNull();
-      expect(infoView.queryTestID("viewer-metadata-prompt")).toBeNull();
-      expect(panel.querySelector(".viewer-stage-chrome")).toBeNull();
-      expect(infoView.byTestID("media-viewer").querySelector(".viewer-inspector-slot")?.contains(document.querySelector(".viewer-stage-chrome"))).toBe(false);
-      await infoView.unmount();
-
-      currentDerivation = {
-        ...currentDerivation,
-        params_json: JSON.stringify({
-          prompt: "补全边缘", provider_id: "prov-mm", provider_name: "", model_id: "custom-h3-id",
-          model_display_name: "", resolution: "1K", source_width: 640, source_height: 480,
-          mask_bounds: { x: 0, y: 0, width: 64, height: 64 }, mask_coverage: 0.013,
-        }),
-        inputs: [{ slot_index: 0, role: "source", kind: "image", name: "已删除原图.png", input_asset_id: "", input_blob_id: "", removed: true }],
-      };
-      const fallbackView = await render(
-        <MediaViewer
-          value={{ nodeID: "node-inpaint-2", source: "project-asset", assetID: "asset-inpaint", kind: "image", metadataOpen: true, media: imagePreview("重绘结果2", { has_metadata: false, has_derivation: true }) }}
-          close={noop} exportMedia={noop} exportState={{ status: "idle" }}
-        />,
-      );
-      await waitFor(() => Boolean(fallbackView.queryTestID("metadata-input-removed-0")), "removed source placeholder shown");
-      expect(fallbackView.byTestID("viewer-parameter-model").textContent).toContain("custom-h3-id");
-      expect(fallbackView.byTestID("metadata-input-removed-0").textContent).toContain("已移除");
-      await fallbackView.unmount();
-    } finally {
-      metaSpy.mockRestore();
-      derivSpy.mockRestore();
-      previewSpy.mockRestore();
-    }
   });
 
-  test("switches cleanly from MediaViewer to ImageInpaintModal, commits with source_width/source_height placement, echoes hidden edges, and focuses from notice", async () => {
+  test("switches cleanly from MediaViewer to ImageInpaintModal, submits inpaint task, echoes hidden edge when linked, and focuses notice", async () => {
     const clock = installFakeClock(150);
     const project = makeProject({ id: "proj-inpaint", viewport: { x: 0, y: 0, zoom: 1 } });
     const sourceMedia = imagePreview("原图", { width: 800, height: 800 });
@@ -870,26 +788,13 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
         width: 224,
         height: 224,
       }),
-      makeCanvasNode({
-        node: makeNode({
-          id: "blocker-1",
-          type: "image",
-          name: "占位",
-          media: imagePreview("占位", { width: 224, height: 224 }),
-          current_asset_id: "asset-blocker",
-        }),
-        x: 360,
-        y: 100,
-        width: 224,
-        height: 224,
-      }),
     ];
-    const uploads: URL[] = [];
+    const uploads: Array<{ url: URL; form: FormData }> = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(requestURLString(input));
-      if (url.pathname === "/upload/derived-image-node") {
-        uploads.push(url);
+      if (url.pathname === "/upload/image-inpaint-task") {
+        uploads.push({ url, form: init?.body as FormData });
         const created = makeCanvasNode({
           node: makeNode({
             id: "inpaint-1",
@@ -897,7 +802,7 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
             name: "分镜二 局部重绘",
             name_is_auto: true,
             type_locked: true,
-            current_asset_id: "asset-inpaint-1",
+            current_asset_id: "",
             node_references: [
               {
                 source_node_id: "src-1",
@@ -906,23 +811,22 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
                 media: sourceMedia,
               },
             ],
-            media: imagePreview("局部重绘", {
-              width: 800,
-              height: 800,
-              has_metadata: false,
-              has_derivation: true,
-            }),
           }),
-          x: Number(url.searchParams.get("x")),
-          y: Number(url.searchParams.get("y")),
+          x: 360,
+          y: 100,
           width: 224,
           height: 224,
         });
         nodes.push(structuredClone(created));
-        return new Response(JSON.stringify({ node: created, source_node_id: "src-1" }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({
+            node: created,
+            source_node_id: "src-1",
+            task: makeTaskSummary({ id: "task-inpaint-1", node_id: "inpaint-1" }),
+            linked_edge: true,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
       }
       return new Response(new Uint8Array([137, 80, 78, 71]), {
         status: 200,
@@ -935,9 +839,11 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
       nodes,
       handle: async (method) => {
         if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:41234/upload";
-        if (method === "Generation.ListImageInpaintModels") {
+        if (method === "Generation.ListImageEditModels") {
           return { protected_mode: false, models: [MINIMAX_MODEL] };
         }
+        if (method === "Assets.GetAssetMetadata") return null;
+        if (method === "Nodes.GetNodeConfig") return null;
         if (method === "Projects.GetCanvas") {
           return { project: structuredClone(project), nodes: structuredClone(nodes) };
         }
@@ -965,7 +871,7 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
       <Canvas
         projectID={project.id}
         viewport={project.viewport}
-        taskView={deriveProjectTaskView([], new Set())}
+        taskView={deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] })}
         pendingTaskActions={{}}
         taskActionErrors={{}}
         taskActionNotices={{}}
@@ -991,7 +897,6 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
               {nextSlot.imageEditTarget?.mode === "inpaint" ? (
                 <ImageInpaintModal
                   open
-                  projectID={nextSlot.projectID}
                   sourceNodeID={nextSlot.imageEditTarget.sourceNodeID}
                   sourceAssetID={nextSlot.imageEditTarget.sourceAssetID}
                   sourceURL={nextSlot.imageEditTarget.media.media_url}
@@ -1047,9 +952,11 @@ describe("Image inpaint dual entries, canvas orchestration, and source info draw
     });
     await flushMicrotasks(3);
     expect(uploads).toHaveLength(1);
-    expect(uploads[0]!.searchParams.get("operation")).toBe("image_inpaint");
-    expect(Number(uploads[0]!.searchParams.get("x"))).toBe(360);
-    expect(Number(uploads[0]!.searchParams.get("y"))).toBe(348);
+    expect(uploads[0]!.url.pathname).toBe("/upload/image-inpaint-task");
+    expect(uploads[0]!.form.get("prompt")).toBe("把杯子换成一束花");
+    expect(uploads[0]!.form.get("provider_id")).toBe("prov-mm");
+    expect(uploads[0]!.form.get("model_id")).toBe("MiniMax-H3-Image");
+    expect(uploads[0]!.form.get("guide")).toBeInstanceOf(File);
     expect(slot!.imageEditTarget).toBeNull();
     expect(slot!.configurationNode).toBeNull();
     expect(

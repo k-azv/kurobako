@@ -52,6 +52,23 @@ func (prepared *PreparedMedia) SetAssetName(name string) {
 		return
 	}
 	prepared.Asset.Name = name
+	prepared.rewriteInsertProjectAssetStatement()
+}
+
+// SetVisibility 在事务提交前设置未提交素材的可见性（project 或 internal），并同步重写 project_assets 插入语句参数
+func (prepared *PreparedMedia) SetVisibility(visibility string) error {
+	if prepared == nil {
+		return nil
+	}
+	if visibility != VisibilityProject && visibility != VisibilityInternal {
+		return fmt.Errorf("asset: invalid visibility %q", visibility)
+	}
+	prepared.Asset.Visibility = visibility
+	prepared.rewriteInsertProjectAssetStatement()
+	return nil
+}
+
+func (prepared *PreparedMedia) rewriteInsertProjectAssetStatement() {
 	for index := range prepared.Statements {
 		if strings.HasPrefix(strings.TrimSpace(prepared.Statements[index].SQL), "INSERT INTO project_assets") {
 			prepared.Statements[index] = insertProjectAssetStatement(prepared.Asset, prepared.Blob)
@@ -83,6 +100,7 @@ func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, d
 		ProjectID:       projectID,
 		Kind:            blob.Kind,
 		Status:          StatusReady,
+		Visibility:      VisibilityProject,
 		BlobID:          blob.ID,
 		DurationMS:      blob.DurationMS,
 		VideoDurationMS: blob.VideoDurationMS,
@@ -109,12 +127,16 @@ func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, d
 }
 
 func insertProjectAssetStatement(record Asset, blob Blob) sqlite.Statement {
+	visibility := record.Visibility
+	if visibility == "" {
+		visibility = VisibilityProject
+	}
 	return sqlite.Statement{
 		SQL: `INSERT INTO project_assets(
-			id,project_id,kind,blob_id,text_body,name,created_at
-		) VALUES(?,?,?,?,?,?,?)`,
+			id,project_id,kind,visibility,blob_id,text_body,name,created_at
+		) VALUES(?,?,?,?,?,?,?,?)`,
 		Args: []any{
-			record.ID, record.ProjectID, blob.Kind, blob.ID, "", record.Name, blob.CreatedAt,
+			record.ID, record.ProjectID, blob.Kind, visibility, blob.ID, "", record.Name, blob.CreatedAt,
 		},
 	}
 }

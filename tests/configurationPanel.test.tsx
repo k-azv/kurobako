@@ -32,7 +32,7 @@ import {
   makeInputMode,
   makeModelSummary,
   makeNode,
-  makeTaskSummary,
+  makeTaskUnit,
   nodeReferenceSlot,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
@@ -59,8 +59,8 @@ function renderDock(
   nodeID: string,
   options: {
     type?: "image" | "video" | "audio" | "text";
-    activeTask?: ReturnType<typeof makeTaskSummary>;
-    failureTask?: ReturnType<typeof makeTaskSummary> | null;
+    activeTask?: ReturnType<typeof makeTaskUnit>;
+    failureTask?: ReturnType<typeof makeTaskUnit> | null;
     onUndo?: () => Promise<void>;
   } = {},
 ) {
@@ -238,7 +238,7 @@ describe("configuration task bar & failure guidance", () => {
   ] as const)("shows action failure on %s task", async (status, actions, hasRetry) => {
     const onTaskAction = mock(() => {});
     const onDismiss = mock(() => {});
-    const task = makeTaskSummary({
+    const task = makeTaskUnit({
       node_id: "node-1",
       provider_id: "provider-1",
       model_id: "image-model",
@@ -263,12 +263,15 @@ describe("configuration task bar & failure guidance", () => {
     if (hasRetry) {
       expect(view.byTestID("task-action-error-retry-task-1").textContent).toBe("重新查询");
       await click(view.byTestID("task-action-error-retry-task-1"));
-      expect(onTaskAction).toHaveBeenCalledWith("refresh", "task-1");
+      expect(onTaskAction).toHaveBeenCalledWith(
+        "refresh",
+        expect.objectContaining({ id: "task-1", key: "t:task-1" }),
+      );
     } else {
       expect(view.queryTestID("task-action-error-retry-task-1")).toBeNull();
     }
     await click(view.byTestID("task-action-error-dismiss-task-1"));
-    expect(onDismiss).toHaveBeenCalledWith("task-1");
+    expect(onDismiss).toHaveBeenCalledWith("t:task-1");
     if (!hasRetry) expect(onTaskAction).not.toHaveBeenCalled();
   });
 
@@ -283,7 +286,7 @@ describe("configuration task bar & failure guidance", () => {
       throw new Error(`Unexpected call: ${method}`);
     });
 
-    const failureTask = makeTaskSummary({
+    const failureTask = makeTaskUnit({
       id: "failed-task",
       node_id: nodeID,
       node_kind: "video",
@@ -738,7 +741,7 @@ describe("generate readiness surface", () => {
     });
     const onUndo = mock(async () => {});
     const view = await renderDock("node-readonly-undo", {
-      activeTask: makeTaskSummary({
+      activeTask: makeTaskUnit({
         id: "task-lock",
         node_id: "node-readonly-undo",
         status: "running",

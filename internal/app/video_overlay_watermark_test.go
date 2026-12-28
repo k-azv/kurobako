@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -62,20 +63,14 @@ func TestSubmitVideoOverlayWatermarkDerivationEdgesUndoCloneAndDeletion(t *testi
 		PositionYPermille: 960,
 		SourceBounds:      mediajob.SourceBounds{Valid: false},
 	}))(t)
-	if queued.Status != mediajob.StatusQueued || queued.Operation != mediajob.OperationVideoOverlayWatermark {
+	if queued.Status != generation.TaskStatusPending || queued.Operation != mediajob.OperationVideoOverlayWatermark {
 		t.Fatalf("queued watermark job = %#v", queued)
 	}
 
-	var terminal mediajob.JobSummary
-	testkit.Eventually(t, 15*time.Second, "video watermark succeeded", func() bool {
-		jobs := s.MediaJobs.ListProjectJobs(proj.ID)
-		if len(jobs) == 1 && jobs[0].Status.IsTerminal() {
-			terminal = jobs[0]
-			return true
-		}
-		return false
+	terminal := waitTask(t, s.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if terminal.Status != mediajob.StatusSucceeded || terminal.OutputNodeID == "" || terminal.OutputAssetID == "" {
+	if terminal.Status != generation.TaskStatusSucceeded || terminal.OutputNodeID == "" || terminal.OutputAssetID == "" {
 		t.Fatalf("terminal watermark job = %#v", terminal)
 	}
 
@@ -162,9 +157,9 @@ func TestSubmitVideoOverlayWatermarkLibraryReuseAtomicityGuardsAndDeletedSource(
 	startedFile := filepath.Join(gate, "started")
 	releaseFile := filepath.Join(gate, "release")
 	s := openAppServices(t, func(opts *Options) {
-		opts.MediaJobs.FFmpegPath = writeGatedRealFFmpeg(t, startedFile, releaseFile)
-		opts.MediaJobs.MaxConcurrency = 1
-		opts.MediaJobs.TermGrace = 200 * time.Millisecond
+		opts.LocalMedia.FFmpegPath = writeGatedRealFFmpeg(t, startedFile, releaseFile)
+		opts.Engine.LocalSlotLimit = 1
+		opts.LocalMedia.TermGrace = 200 * time.Millisecond
 	})
 
 	var (
@@ -314,14 +309,14 @@ func TestSubmitVideoOverlayWatermarkLibraryReuseAtomicityGuardsAndDeletedSource(
 	}
 
 	// PauseForQuit rejection must not leak project asset or update updated_at.
-	mustOK(t, s.MediaJobs.PauseForQuit(ctx))
+	mustOK(t, s.Catalog.PauseForQuit(ctx, time.Second))
 	_, err = s.SubmitVideoOverlayWatermark(ctx, SubmitVideoOverlayWatermarkRequest{
 		ProjectID: proj.ID, SourceNodeID: source.Node.ID, SourceAssetID: video.ID,
 		WatermarkLibraryItemID: globalLibImage.ID,
 		ScalePct:               20, OpacityPct: 80, PositionXPermille: 960, PositionYPermille: 960,
 	})
-	if !errors.As(err, &appErr) || appErr.Code != mediajob.CodeLocalTranscodeInterrupted {
-		t.Fatalf("paused submit err = %v, want %s", err, mediajob.CodeLocalTranscodeInterrupted)
+	if !errors.Is(err, generation.ErrTaskEnginePaused) {
+		t.Fatalf("paused submit err = %v, want ErrTaskEnginePaused", err)
 	}
 	if assets := must(s.Assets.ListProjectAssets(ctx, proj.ID))(t); len(assets) != 1 {
 		t.Fatalf("assets leaked on paused submit: %#v", assets)
@@ -329,10 +324,10 @@ func TestSubmitVideoOverlayWatermarkLibraryReuseAtomicityGuardsAndDeletedSource(
 	if got := must(s.Projects.GetProject(ctx, proj.ID))(t).UpdatedAt; got != baseUpdatedAt {
 		t.Fatalf("updated_at changed on paused submit: got=%d want=%d", got, baseUpdatedAt)
 	}
-	s.MediaJobs.ResumeFromQuit()
+	s.Catalog.ResumeFromQuit()
 	time.Sleep(5 * time.Millisecond)
 
-	// Simulated commitFn failure leaves zero asset, zero job, unchanged updated_at, and zero events.
+	// Simulated reuse transaction failure leaves zero asset, zero task, unchanged updated_at, and zero events.
 	mustExec(t, s.Store, sqlite.Statement{
 		SQL: `CREATE TRIGGER fail_wm_image_reuse BEFORE INSERT ON project_assets WHEN NEW.kind='image' BEGIN SELECT RAISE(ABORT, 'simulated commit failure'); END`,
 	})
@@ -343,13 +338,13 @@ func TestSubmitVideoOverlayWatermarkLibraryReuseAtomicityGuardsAndDeletedSource(
 	})
 	mustExec(t, s.Store, sqlite.Statement{SQL: `DROP TRIGGER fail_wm_image_reuse`})
 	if err == nil || !strings.Contains(err.Error(), "simulated commit failure") {
-		t.Fatalf("commitFn failure err = %v, want simulated commit failure", err)
+		t.Fatalf("commit failure err = %v, want simulated commit failure", err)
 	}
 	if assets := must(s.Assets.ListProjectAssets(ctx, proj.ID))(t); len(assets) != 1 {
-		t.Fatalf("assets leaked on commitFn failure: %#v", assets)
+		t.Fatalf("assets leaked on commit failure: %#v", assets)
 	}
-	if jobs := s.MediaJobs.ListProjectJobs(proj.ID); len(jobs) != 0 {
-		t.Fatalf("jobs leaked on commitFn failure: %#v", jobs)
+	if snap := must(s.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10))(t); len(snap.ListTasks) != 0 {
+		t.Fatalf("tasks leaked on commit failure: %#v", snap.ListTasks)
 	}
 	if got := must(s.Projects.GetProject(ctx, proj.ID))(t).UpdatedAt; got != baseUpdatedAt {
 		t.Fatalf("updated_at changed on commitFn failure: got=%d want=%d", got, baseUpdatedAt)
@@ -394,14 +389,14 @@ func TestSubmitVideoOverlayWatermarkLibraryReuseAtomicityGuardsAndDeletedSource(
 	blockedVid := must(s.Assets.DeleteProjectAsset(ctx, video.ID, nil, true))(t)
 	if blockedVid.Deleted || blockedVid.BlockedTier != asset.UsageTierBlocking ||
 		!slices.ContainsFunc(blockedVid.Usages, func(u asset.AssetUsage) bool {
-			return u.Kind == mediajob.UsageKindLocalMediaJobInput && u.Location == fmt.Sprintf("local_media_job:%s:0:source", job1.ID)
+			return u.Kind == "generation_task_input" && u.Location == fmt.Sprintf("task:%s:0:source", job1.ID)
 		}) {
 		t.Fatalf("blocked video during active watermark = %#v", blockedVid)
 	}
 	blockedImg := must(s.Assets.DeleteProjectAsset(ctx, reusedImage.ID, nil, true))(t)
 	if blockedImg.Deleted || blockedImg.BlockedTier != asset.UsageTierBlocking ||
 		!slices.ContainsFunc(blockedImg.Usages, func(u asset.AssetUsage) bool {
-			return u.Kind == mediajob.UsageKindLocalMediaJobInput && u.Location == fmt.Sprintf("local_media_job:%s:1:watermark", job1.ID)
+			return u.Kind == "generation_task_input" && u.Location == fmt.Sprintf("task:%s:1:watermark", job1.ID)
 		}) {
 		t.Fatalf("blocked watermark image during active job = %#v", blockedImg)
 	}
@@ -424,22 +419,15 @@ func TestSubmitVideoOverlayWatermarkLibraryReuseAtomicityGuardsAndDeletedSource(
 		t.Fatalf("updated_at changed on repeated reuse: first=%d second=%d", updatedAfterFirst, updatedAfterSecond)
 	}
 
-	// Delete source node mid-job, cancel job2, release ffmpeg -> job1 lands at frozen bounds without dangling edge.
+	// Delete source node mid-job, withdraw job2, release ffmpeg -> job1 lands at frozen bounds without dangling edge.
 	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
-	must(s.MediaJobs.CancelJob(job2.ID))(t)
+	must(s.Catalog.WithdrawTask(ctx, job2.ID))(t)
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
-	var finished mediajob.JobSummary
-	testkit.Eventually(t, 15*time.Second, "deleted-source watermark succeeded", func() bool {
-		for _, item := range s.MediaJobs.ListProjectJobs(proj.ID) {
-			if item.ID == job1.ID && item.Status.IsTerminal() {
-				finished = item
-				return true
-			}
-		}
-		return false
+	finished := waitTask(t, s.Catalog, job1.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if finished.Status != mediajob.StatusSucceeded || finished.OutputNodeID == "" {
+	if finished.Status != generation.TaskStatusSucceeded || finished.OutputNodeID == "" {
 		t.Fatalf("finished job1 = %#v", finished)
 	}
 	outNode := must(s.Nodes.GetNode(ctx, finished.OutputNodeID))(t)

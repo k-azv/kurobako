@@ -7,9 +7,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, formatApiError, generateImageInpaint, type ModelSummary } from "@/api/client";
-import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
+import { formatApiError } from "@/api/client";
+import { EnsureQueryClientProvider } from "@/api/queries";
+import { ModelPicker, resolveModelPickerDisplay } from "@/components/shared/ModelPicker";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,28 +27,15 @@ import {
   ZoomOut,
 } from "@/components/ui/icons";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Slider,
   SliderControl,
   SliderIndicator,
   SliderThumb,
   SliderTrack,
 } from "@/components/ui/slider";
-import { isAbortError } from "@/lib/abortError";
 import { formatNumber, formatPercent } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
-import {
-  IMAGE_INPAINT_MAX_PROMPT_RUNES,
-  formatInpaintModelLabel,
-  type ImageInpaintCommitPayload,
-  type ImageInpaintParams,
-} from "@/lib/imageInpaint";
+import { IMAGE_INPAINT_MAX_PROMPT_RUNES, type ImageInpaintCommitPayload } from "@/lib/imageInpaint";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { isRedoShortcut, isTextEntryTarget, isUndoShortcut } from "@/lib/uiTargets";
 import { countUnicodeCodePoints } from "@/lib/unicode";
@@ -56,9 +43,8 @@ import {
   MAX_BRUSH_DIAMETER,
   MIN_BRUSH_DIAMETER,
   clampInpaintBrushDiameter,
-  compositeInpaintImage,
   createInpaintMaskEngine,
-  exportInpaintInputs,
+  exportInpaintGuide,
   resolveInpaintBrushRange,
   type InpaintBrushRange,
   type InpaintExportErrorCode,
@@ -72,12 +58,13 @@ import {
   type ImageEditorToolbarContext,
 } from "./ImageEditorShell";
 import { tryCapturePointer, tryReleasePointer, type ImageEditorPoint } from "./imageEditorViewport";
+import { useImageEditModelSelection } from "./useImageEditModelSelection";
 
 export interface ImageInpaintModalProps {
   open: boolean;
-  projectID: string;
   sourceNodeID: string;
   sourceAssetID: string;
+  sourceHasMetadata?: boolean;
   sourceURL: string;
   sourceName?: string;
   title?: string;
@@ -85,7 +72,7 @@ export interface ImageInpaintModalProps {
   onCommit: (payload: ImageInpaintCommitPayload) => Promise<void>;
 }
 
-type InpaintPhase = "idle" | "generating" | "committing";
+type InpaintPhase = "idle" | "committing";
 
 interface MaskUiSnapshot {
   readonly canUndo: boolean;
@@ -101,10 +88,6 @@ const EMPTY_MASK_UI: MaskUiSnapshot = {
 
 const MAX_PREVIEW_CANVAS_SIDE = 2048;
 const PROMPT_WARNING_THRESHOLD = 3600;
-
-function resolveModelKey(model: ModelSummary): string {
-  return `${model.provider_id}\u0000${model.model_id}`;
-}
 
 function resolvePreviewSize(width: number, height: number): { width: number; height: number } {
   const longest = Math.max(width, height);
@@ -151,9 +134,9 @@ export function ImageInpaintModal(props: ImageInpaintModalProps): React.JSX.Elem
 
 function ImageInpaintModalContent({
   open,
-  projectID,
   sourceNodeID,
   sourceAssetID,
+  sourceHasMetadata,
   sourceURL,
   sourceName,
   title,
@@ -167,7 +150,7 @@ function ImageInpaintModalContent({
   const [brushDiameter, setBrushDiameter] = useState(24);
   const [maskUi, setMaskUi] = useState<MaskUiSnapshot>(EMPTY_MASK_UI);
   const [prompt, setPrompt] = useState("");
-  const [selectedModelKey, setSelectedModelKey] = useState("");
+  const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [phase, setPhase] = useState<InpaintPhase>("idle");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cursorStagePoint, setCursorStagePoint] = useState<ImageEditorPoint | null>(null);
@@ -176,39 +159,17 @@ function ImageInpaintModalContent({
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageContextRef = useRef<ImageEditorStageContext | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
   const sessionRef = useRef(0);
   const mountedRef = useRef(true);
-  const phaseRef = useRef<InpaintPhase>("idle");
-  phaseRef.current = phase;
 
-  const inpaintModelsQuery = useQuery({
-    queryKey: queryKeys.providers.inpaintModels(),
-    queryFn: () => api.generation.listImageInpaintModels(),
-    enabled: open,
+  const modelSelection = useImageEditModelSelection({
+    open,
+    sourceNodeID,
+    sourceAssetID,
+    sourceHasMetadata,
+    minReferenceImages: 2,
   });
-
-  const models = inpaintModelsQuery.data?.models ?? [];
-  const protectedMode = Boolean(inpaintModelsQuery.data?.protected_mode);
-  const selectedModel = useMemo(
-    () =>
-      models.find((candidate) => resolveModelKey(candidate) === selectedModelKey) ??
-      models[0] ??
-      null,
-    [models, selectedModelKey],
-  );
-
-  useEffect(() => {
-    if (!models.length) {
-      setSelectedModelKey("");
-      return;
-    }
-    setSelectedModelKey((current) =>
-      models.some((candidate) => resolveModelKey(candidate) === current)
-        ? current
-        : resolveModelKey(models[0]!),
-    );
-  }, [models]);
+  const { models, selectedModel, protectedMode } = modelSelection;
 
   const brushRange: InpaintBrushRange = useMemo(
     () =>
@@ -275,23 +236,20 @@ function ImageInpaintModalContent({
     return () => {
       mountedRef.current = false;
       sessionRef.current += 1;
-      abortControllerRef.current?.abort();
-      abortControllerRef.current = null;
       disposeEngine();
     };
   }, [disposeEngine]);
 
-  // 每次开启或切换源图时隔离上一会话的蒙版、提示词、错误与在途生成请求
+  // 每次开启或切换源图时隔离上一会话的蒙版、提示词与错误
   useEffect(() => {
     sessionRef.current += 1;
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
     disposeEngine();
     stageContextRef.current = null;
     setImageSize(null);
     setTool("brush");
     setMaskUi(EMPTY_MASK_UI);
     setPrompt("");
+    setModelPopoverOpen(false);
     setPhase("idle");
     setSubmitError(null);
     setCursorStagePoint(null);
@@ -480,13 +438,14 @@ function ImageInpaintModalContent({
   const busy = phase !== "idle";
   const canSubmit =
     !busy &&
+    !modelSelection.isPending &&
     Boolean(imageSize) &&
     maskUi.hasMask &&
     trimmedPrompt.length > 0 &&
     !promptOverLimit &&
     Boolean(selectedModel) &&
     !protectedMode &&
-    !inpaintModelsQuery.isError;
+    !modelSelection.isError;
 
   const handleStartInpaint = useCallback(async () => {
     const ctx = stageContextRef.current;
@@ -494,25 +453,21 @@ function ImageInpaintModalContent({
     if (!canSubmit || !ctx || !engine || !selectedModel) return;
     finalizeActiveStroke();
     const stats = engine.getState().stats;
-    if (!stats.hasMask || !stats.maskBounds) return;
+    if (!stats.hasMask) return;
 
     const sessionId = sessionRef.current;
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    setPhase("generating");
+    setPhase("committing");
     setSubmitError(null);
     setCursorStagePoint(null);
 
-    let editedObjectURL: string | null = null;
-    let editedImage: HTMLImageElement | null = null;
     try {
-      const exported = await exportInpaintInputs({
+      const exported = await exportInpaintGuide({
         source: ctx.image,
         mask: engine.getMaskCanvas(),
         naturalWidth: ctx.naturalWidth,
         naturalHeight: ctx.naturalHeight,
       });
-      if (!mountedRef.current || sessionRef.current !== sessionId || controller.signal.aborted) {
+      if (!mountedRef.current || sessionRef.current !== sessionId) {
         return;
       }
       if (!exported.ok) {
@@ -520,120 +475,30 @@ function ImageInpaintModalContent({
         return;
       }
 
-      const generatedBlob = await generateImageInpaint({
-        projectID,
-        sourceNodeID,
-        sourceAssetID,
+      await onCommit({
         providerID: selectedModel.provider_id,
         modelID: selectedModel.model_id,
         prompt: trimmedPrompt,
-        resolution: exported.resolution,
-        original: exported.originalBlob,
-        guide: exported.guideBlob,
-        signal: controller.signal,
-      });
-      // 响应返回边界同步复核中止信号与会话代次，取消后绝不进入合成与单事务落盘
-      if (!mountedRef.current || sessionRef.current !== sessionId || controller.signal.aborted) {
-        return;
-      }
-
-      abortControllerRef.current = null;
-      setPhase("committing");
-
-      editedObjectURL = URL.createObjectURL(generatedBlob);
-      const decoded = new Image();
-      editedImage = decoded;
-      await new Promise<void>((resolve, reject) => {
-        decoded.onload = () => resolve();
-        decoded.onerror = () => reject(new Error(messages.imageEditorInpaintErrorDecodeFailed()));
-        decoded.src = editedObjectURL as string;
-      });
-      if (!mountedRef.current || sessionRef.current !== sessionId) return;
-      if (decoded.naturalWidth < 1 || decoded.naturalHeight < 1) {
-        throw new Error(messages.imageEditorInpaintErrorDecodeFailed());
-      }
-
-      const composited = await compositeInpaintImage({
-        source: ctx.image,
-        edited: decoded,
-        mask: engine.getMaskCanvas(),
-        naturalWidth: ctx.naturalWidth,
-        naturalHeight: ctx.naturalHeight,
-        sourceName,
-      });
-      if (!mountedRef.current || sessionRef.current !== sessionId) return;
-      if (!composited.ok) {
-        setSubmitError(inpaintExportErrorMessage(composited.code, messages));
-        return;
-      }
-
-      const params: ImageInpaintParams = {
-        prompt: trimmedPrompt,
-        provider_id: selectedModel.provider_id,
-        provider_name: selectedModel.provider_name,
-        model_id: selectedModel.model_id,
-        model_display_name: selectedModel.display_name || selectedModel.model_id,
-        resolution: exported.resolution,
-        source_width: ctx.naturalWidth,
-        source_height: ctx.naturalHeight,
-        mask_bounds: stats.maskBounds,
-        mask_coverage: stats.maskCoverage,
-      };
-      await onCommit({
-        blob: composited.blob,
-        fileName: composited.fileName,
-        mimeType: composited.mimeType,
-        params,
+        guideBlob: exported.guideBlob,
       });
     } catch (error) {
       if (!mountedRef.current || sessionRef.current !== sessionId) return;
-      if (controller.signal.aborted || isAbortError(error)) return;
-      const fallback =
-        phaseRef.current === "committing"
-          ? messages.imageEditorInpaintCommitFailed()
-          : messages.imageEditorInpaintGenerateFailed();
-      setSubmitError(formatApiError(error, "general", fallback));
+      setSubmitError(formatApiError(error, "general", messages.imageEditorInpaintCommitFailed()));
     } finally {
-      if (editedImage) {
-        editedImage.onload = null;
-        editedImage.onerror = null;
-        editedImage.src = "";
-      }
-      if (editedObjectURL) {
-        URL.revokeObjectURL(editedObjectURL);
-      }
-      if (abortControllerRef.current === controller) {
-        abortControllerRef.current = null;
-      }
       if (mountedRef.current && sessionRef.current === sessionId) {
         setPhase("idle");
       }
     }
-  }, [
-    canSubmit,
-    finalizeActiveStroke,
-    messages,
-    onCommit,
-    projectID,
-    selectedModel,
-    sourceAssetID,
-    sourceName,
-    sourceNodeID,
-    trimmedPrompt,
-  ]);
+  }, [canSubmit, finalizeActiveStroke, messages, onCommit, selectedModel, trimmedPrompt]);
 
   const handleCancelClick = useCallback(() => {
-    if (phase === "generating") {
-      abortControllerRef.current?.abort();
-      return;
-    }
     if (phase === "idle") {
       onClose();
     }
   }, [onClose, phase]);
 
   let noticeBanner: React.JSX.Element | null = null;
-  if (inpaintModelsQuery.isError) {
+  if (modelSelection.isError) {
     noticeBanner = (
       <div
         role="alert"
@@ -643,18 +508,18 @@ function ImageInpaintModalContent({
         <CircleAlert size={14} className="flex-none" aria-hidden="true" />
         <span className="min-w-0 flex-1 break-words">
           {formatApiError(
-            inpaintModelsQuery.error,
+            modelSelection.error,
             "provider",
             messages.imageEditorInpaintModelsLoadFailed(),
           )}
         </span>
-        <Button variant="secondary" size="xs" onClick={() => void inpaintModelsQuery.refetch()}>
+        <Button variant="secondary" size="xs" onClick={() => void modelSelection.refetch()}>
           <RotateCcw size={12} aria-hidden="true" />
           <span>{messages.imageEditorRetry()}</span>
         </Button>
       </div>
     );
-  } else if (inpaintModelsQuery.isSuccess && (protectedMode || models.length === 0)) {
+  } else if (!modelSelection.isPending && (protectedMode || models.length === 0)) {
     noticeBanner = (
       <div
         role="status"
@@ -902,75 +767,30 @@ function ImageInpaintModalContent({
         </span>
       ) : null}
 
-      {models.length === 1 && selectedModel ? (
-        <span
-          data-testid="image-inpaint-model-readout"
-          aria-label={messages.imageEditorInpaintModelAria()}
-          title={formatInpaintModelLabel(
-            selectedModel.display_name,
-            selectedModel.model_id,
-            selectedModel.provider_name,
-          )}
-          className="image-inpaint-model-readout"
-        >
-          <span className="truncate">
-            {formatInpaintModelLabel(
-              selectedModel.display_name,
-              selectedModel.model_id,
-              selectedModel.provider_name,
-            )}
-          </span>
-        </span>
-      ) : null}
-
-      {models.length >= 2 && selectedModel ? (
-        <Select
-          value={resolveModelKey(selectedModel)}
-          disabled={busy}
-          onValueChange={(nextKey) => {
-            if (typeof nextKey === "string") setSelectedModelKey(nextKey);
-          }}
-        >
-          <SelectTrigger
-            data-testid="image-inpaint-model-select"
-            aria-label={messages.imageEditorInpaintModelAria()}
-            className="image-inpaint-model-trigger"
-          >
-            <SelectValue className="min-w-0 flex-1 truncate text-left">
-              {formatInpaintModelLabel(
-                selectedModel.display_name,
-                selectedModel.model_id,
-                selectedModel.provider_name,
-              )}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {models.map((candidate) => {
-              const key = resolveModelKey(candidate);
-              return (
-                <SelectItem key={key} value={key}>
-                  {formatInpaintModelLabel(
-                    candidate.display_name,
-                    candidate.model_id,
-                    candidate.provider_name,
-                  )}
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-      ) : null}
+      <ModelPicker
+        open={modelPopoverOpen}
+        onOpenChange={setModelPopoverOpen}
+        disabled={busy || modelSelection.isPending}
+        modelDisplay={resolveModelPickerDisplay(selectedModel, { protectedMode })}
+        modelStatus={protectedMode || modelSelection.isError ? "unavailable" : undefined}
+        modelUnavailable={protectedMode || modelSelection.isError}
+        modelReason={protectedMode ? messages.imageEditorInpaintProtectedMode() : ""}
+        models={models}
+        providerID={selectedModel?.provider_id}
+        modelID={selectedModel?.model_id}
+        onChangeModel={(nextProviderID, nextModelID) => {
+          modelSelection.selectModel(nextProviderID, nextModelID);
+          if (submitError) setSubmitError(null);
+        }}
+        onOpenProviders={() => openSettings({ section: "providers" })}
+        triggerClassName="image-inpaint-model-trigger"
+        triggerTestID="image-inpaint-model-select"
+      />
     </div>
   );
 
-  let submitLabel = messages.imageEditorInpaintConfirm();
-  if (phase === "generating") submitLabel = messages.imageEditorInpaintGenerating();
-  else if (phase === "committing") submitLabel = messages.imageEditorInpaintCommitting();
-
-  const cancelLabel =
-    phase === "generating"
-      ? messages.imageEditorInpaintCancelActive()
-      : messages.imageEditorCancel();
+  const submitLabel = messages.imageEditorInpaintConfirm();
+  const cancelLabel = messages.imageEditorCancel();
 
   const footerActions = (
     <>

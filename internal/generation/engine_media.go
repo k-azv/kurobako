@@ -47,15 +47,66 @@ type submitSuccess struct {
 	outcome SubmitOutcome
 }
 
-func (engine *taskEngine) dispatchMediaCandidate(
-	_ context.Context,
+func (engine *taskEngine) mutateTaskTx(
+	taskID string,
+	publish bool,
+	mutate func(current *TaskRecord, now int64) (changed bool, extra []sqlite.Statement, err error),
+) (TaskSummary, bool, error) {
+	var (
+		summary   TaskSummary
+		applied   bool
+		reclaimed []string
+	)
+	err := engine.withDBWrite(func(writeCtx context.Context) error {
+		current, err := engine.service.loadTaskRecord(writeCtx, taskID)
+		if err != nil {
+			return err
+		}
+		now := engine.nowMs()
+		changed, extra, err := mutate(&current, now)
+		if err != nil || !changed {
+			return err
+		}
+		stmt, err := updateTaskStatement(current)
+		if err != nil {
+			return err
+		}
+		statements := make([]sqlite.Statement, 0, len(extra)+2)
+		statements = append(statements, extra...)
+		statements = append(statements, stmt)
+		var candidates []string
+		if isTerminalStatus(current.Status) {
+			candidates = engine.service.loadTaskInputAssetIDs(writeCtx, current.ID)
+			statements = append(statements, deleteTaskInputsStatement(current.ID))
+		}
+		if _, err := engine.service.store.Transaction(writeCtx, statements); err != nil {
+			return err
+		}
+		reclaimed = engine.service.reclaimReleasedInternalAssets(writeCtx, candidates)
+		summary = engine.service.presentTaskSummaryCtx(writeCtx, current)
+		applied = true
+		return nil
+	})
+	if err != nil || !applied {
+		return TaskSummary{}, false, err
+	}
+	engine.service.publishDeletedAssets(reclaimed)
+	if publish {
+		engine.service.publishTask(summary, "updated", false)
+	}
+	return summary, true, nil
+}
+
+func (engine *taskEngine) dispatchMediaWave(
 	exec *activeExecution,
 	releaseSlot func(),
-	taskID string,
-	candidateIndex int,
+	waveTaskIDs []string,
 ) bool {
+	if len(waveTaskIDs) == 0 {
+		return true
+	}
 	readCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
-	record, err := engine.service.loadTaskRecord(readCtx, taskID)
+	record, err := engine.service.loadTaskRecord(readCtx, waveTaskIDs[0])
 	cancel()
 	if err != nil {
 		return true
@@ -63,46 +114,42 @@ func (engine *taskEngine) dispatchMediaCandidate(
 	if record.NodeKind == NodeKindText {
 		return false
 	}
-	engine.executeMediaCandidate(context.Background(), exec, releaseSlot, record, candidateIndex)
+	engine.executeMediaWave(exec, releaseSlot, record, waveTaskIDs)
 	return true
 }
 
-func (engine *taskEngine) executeMediaCandidate(
-	ctx context.Context,
+func (engine *taskEngine) executeMediaWave(
 	exec *activeExecution,
 	releaseSlot func(),
 	record TaskRecord,
-	candidateIndex int,
+	waveTaskIDs []string,
 ) {
 	resolved, protocol, err := engine.service.mediaProtocolForSnapshot(record.Snapshot)
 	if err != nil {
-		engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, &TaskError{
+		engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, &TaskError{
 			Code: CodeExecutionDriverUnavailable,
 		})
 		return
 	}
-	success, ok := engine.executeMediaSubmit(ctx, exec, record, candidateIndex, resolved, protocol)
+	success, ok := engine.executeMediaSubmit(exec, record, waveTaskIDs, resolved, protocol)
 	if !ok || success == nil {
 		return
 	}
-	engine.handleSubmitOutcome(exec, releaseSlot, record, candidateIndex, resolved, success)
+	engine.handleSubmitOutcome(exec, releaseSlot, record, waveTaskIDs, resolved, success)
 }
 
 func (engine *taskEngine) executeMediaSubmit(
-	ctx context.Context,
 	exec *activeExecution,
 	record TaskRecord,
-	candidateIndex int,
+	waveTaskIDs []string,
 	resolved ResolvedMediaBinding,
 	protocol MediaProtocol,
 ) (*submitSuccess, bool) {
 	service := engine.service
-	isFanout := record.ExecutionMode == ExecutionModeFanout
-	execKey := taskExecKey(record.ID)
+	useSharedPreUpload := record.BatchID != ""
+	execKey := record.ID
 	if exec != nil && exec.execKey != "" {
 		execKey = exec.execKey
-	} else if isFanout {
-		execKey = candidateExecKey(record.ID, candidateIndex)
 	}
 	var (
 		uploaded      []uploadedMediaRef
@@ -114,17 +161,17 @@ func (engine *taskEngine) executeMediaSubmit(
 	for attempt := 0; attempt <= 1; attempt++ {
 		provider, ok := service.providerCopy(record.ProviderID)
 		if !ok {
-			engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, &TaskError{Code: CodeProviderMissing})
+			engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, &TaskError{Code: CodeProviderMissing})
 			return nil, false
 		}
 		conn := service.mediaConnectionForRecord(record, provider, resolved)
 		if !havePreUpload {
 			preCtx, err := engine.transitionExecStage(execKey, execStagePreUpload, false)
 			if err != nil {
-				engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, pauseAwareSubmitError(engine, err))
+				engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, pauseAwareSubmitError(engine, err))
 				return nil, false
 			}
-			if isFanout {
+			if useSharedPreUpload {
 				res, uploadErr := engine.acquireTaskPreUpload(preCtx, record, protocol, conn)
 				uploader, uploaded, uploadEpoch, err = res.uploader, res.refs, res.epoch, uploadErr
 			} else {
@@ -134,9 +181,9 @@ func (engine *taskEngine) executeMediaSubmit(
 			}
 			if err != nil {
 				if engine.isPaused() {
-					engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
+					engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
 				} else {
-					engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, err)
+					engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, err)
 				}
 				return nil, false
 			}
@@ -145,23 +192,22 @@ func (engine *taskEngine) executeMediaSubmit(
 		}
 		inputs, err := engine.submitMediaInputs(record, uploaded)
 		if err != nil {
-			engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, err)
+			engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, err)
 			return nil, false
 		}
 		ambCtx, err := engine.transitionExecStage(execKey, execStageAmbiguous, false)
 		if err != nil {
-			engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, pauseAwareSubmitError(engine, err))
+			engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, pauseAwareSubmitError(engine, err))
 			return nil, false
 		}
 		if hooks := engine.options.Hooks; hooks != nil && hooks.OnBeforeAmbiguousWrite != nil {
 			hooks.OnBeforeAmbiguousWrite(ambCtx, record.ID)
 		}
-		waveIndices, err := engine.writeSubmitEvidenceAmbiguousForTarget(record.ID, candidateIndex, isFanout)
-		if err != nil {
+		if err := engine.writeWaveSubmitEvidenceAmbiguous(waveTaskIDs); err != nil {
 			if errors.Is(err, errSubmitEvidenceCAS) {
 				return nil, false
 			}
-			engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, &TaskError{
+			engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, &TaskError{
 				Code: codeTaskStateWriteFailed,
 			})
 			return nil, false
@@ -177,50 +223,53 @@ func (engine *taskEngine) executeMediaSubmit(
 		if modelID == "" {
 			modelID = record.ModelID
 		}
-		submitCount := 1
-		if record.ExecutionMode == ExecutionModeNativeBatch && len(waveIndices) > 0 {
-			submitCount = len(waveIndices)
-		}
 		request := SubmitRequest{
 			ModelID:   modelID,
 			InputMode: record.Snapshot.InputMode,
 			Prompt:    asset.CloneArchivedPromptTokens(prompt),
 			Params:    NewTrackedParamReader(resolved.Capabilities, record.Snapshot.InputMode, record.Snapshot.Params),
 			Inputs:    inputs,
-			Count:     submitCount,
+			Count:     len(waveTaskIDs),
 		}
 		submitCtx, submitCancel := context.WithTimeout(ambCtx, submitRequestTimeout)
 		outcome, submitErr := protocol.Submit(submitCtx, conn, request)
 		submitCancel()
 		if submitErr != nil {
 			if exec != nil && exec.graceExp.Load() {
-				engine.settleSubmitUncertainForTarget(record, candidateIndex, &TaskError{Code: CodeSubmitInterruptedUncertain})
+				engine.settleWaveSubmitUncertain(waveTaskIDs, &TaskError{Code: CodeSubmitInterruptedUncertain})
 				return nil, false
 			}
 			disposition, taskErr := classifySubmitError(submitErr)
 			switch disposition {
 			case FailureNotSent:
-				engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceNotSent, taskErr)
+				if resetErr := engine.resetWaveSubmitEvidenceNotSent(waveTaskIDs); resetErr != nil {
+					if errors.Is(resetErr, errSubmitEvidenceCAS) {
+						return nil, false
+					}
+					engine.settleWaveSubmitUncertain(waveTaskIDs, taskErr)
+					return nil, false
+				}
+				engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceNotSent, taskErr)
 				return nil, false
 			case FailureFileExpired:
 				if attempt == 0 && len(uploaded) > 0 && !isNilValue(uploader) {
-					if isFanout {
+					if useSharedPreUpload {
 						refreshed, refreshErr := engine.refreshTaskPreUpload(
 							ambCtx, record, protocol, resolved, preUploadConn, uploader, uploadEpoch, uploaded, taskErr,
 						)
 						if refreshErr != nil {
 							if (exec != nil && exec.graceExp.Load()) || ambCtx.Err() != nil {
-								engine.settleSubmitUncertainForTarget(record, candidateIndex, &TaskError{Code: CodeSubmitInterruptedUncertain})
+								engine.settleWaveSubmitUncertain(waveTaskIDs, &TaskError{Code: CodeSubmitInterruptedUncertain})
 							} else {
-								engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceRejected, taskErr)
+								engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceRejected, taskErr)
 							}
 							return nil, false
 						}
-						if resetErr := engine.resetSubmitEvidenceNotSentForTarget(record.ID, candidateIndex, true); resetErr != nil {
+						if resetErr := engine.resetWaveSubmitEvidenceNotSent(waveTaskIDs); resetErr != nil {
 							if errors.Is(resetErr, errSubmitEvidenceCAS) {
 								return nil, false
 							}
-							engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceRejected, taskErr)
+							engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceRejected, taskErr)
 							return nil, false
 						}
 						uploader = refreshed.uploader
@@ -230,7 +279,7 @@ func (engine *taskEngine) executeMediaSubmit(
 						continue
 					}
 					if invalidateErr := engine.invalidateUploadedRefs(ambCtx, conn, uploader, uploaded, taskErr); invalidateErr == nil {
-						if resetErr := engine.resetSubmitEvidenceNotSentForTarget(record.ID, candidateIndex, false); resetErr == nil {
+						if resetErr := engine.resetWaveSubmitEvidenceNotSent(waveTaskIDs); resetErr == nil {
 							havePreUpload = false
 							continue
 						} else if errors.Is(resetErr, errSubmitEvidenceCAS) {
@@ -238,13 +287,13 @@ func (engine *taskEngine) executeMediaSubmit(
 						}
 					}
 				}
-				engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceRejected, taskErr)
+				engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceRejected, taskErr)
 				return nil, false
 			case FailureRejected:
-				engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceRejected, taskErr)
+				engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceRejected, taskErr)
 				return nil, false
 			default:
-				engine.settleSubmitUncertainForTarget(record, candidateIndex, taskErr)
+				engine.settleWaveSubmitUncertain(waveTaskIDs, taskErr)
 				return nil, false
 			}
 		}
@@ -257,51 +306,52 @@ func (engine *taskEngine) handleSubmitOutcome(
 	exec *activeExecution,
 	releaseSlot func(),
 	record TaskRecord,
-	candidateIndex int,
+	waveTaskIDs []string,
 	resolved ResolvedMediaBinding,
 	success *submitSuccess,
 ) {
 	outcome := success.outcome
-	if record.ExecutionMode != ExecutionModeFanout &&
-		(len(outcome.DirectItems) > 0 || (outcome.Direct != nil && record.RequestedCount > 1)) {
+	if len(waveTaskIDs) > 1 {
 		items := outcome.DirectItems
 		if len(items) == 0 && outcome.Direct != nil {
 			items = []DirectOutputItem{{Index: 0, Direct: outcome.Direct}}
 		}
-		engine.handleDirectBatchOutcome(exec, record, items)
+		engine.handleDirectBatchOutcome(exec, releaseSlot, record, waveTaskIDs, items)
 		return
 	}
 	direct := outcome.Direct
 	if direct == nil && len(outcome.DirectItems) > 0 {
 		item := outcome.DirectItems[0]
 		if item.Error != nil {
-			engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceAccepted, item.Error)
+			engine.settleWaveSubmitFailure(waveTaskIDs, SubmitEvidenceAccepted, item.Error)
 			return
 		}
 		direct = item.Direct
 	}
 	if direct != nil {
 		if direct.Body != nil {
-			engine.archiveDirectBody(exec, record, candidateIndex, direct)
+			engine.archiveDirectBody(exec, record, direct)
 			return
 		}
 		if strings.TrimSpace(direct.URL) != "" {
-			engine.archiveDirectURL(exec, record, candidateIndex, resolved, direct)
+			engine.archiveDirectURL(exec, record, resolved, direct)
 			return
 		}
-		engine.settleSubmitUncertainForTarget(record, candidateIndex, &TaskError{Code: "submit_outcome_invalid"})
+		engine.settleWaveSubmitUncertain(waveTaskIDs, &TaskError{Code: "submit_outcome_invalid"})
 		return
 	}
 	if outcome.Remote != nil {
-		engine.acceptRemoteHandle(record, candidateIndex, releaseSlot, outcome.Remote, outcome.InitialStatus, outcome.NextPollAfter)
+		engine.acceptRemoteHandle(record, releaseSlot, outcome.Remote, outcome.InitialStatus, outcome.NextPollAfter)
 		return
 	}
-	engine.settleSubmitUncertainForTarget(record, candidateIndex, &TaskError{Code: "submit_outcome_invalid"})
+	engine.settleWaveSubmitUncertain(waveTaskIDs, &TaskError{Code: "submit_outcome_invalid"})
 }
 
 func (engine *taskEngine) handleDirectBatchOutcome(
 	exec *activeExecution,
+	releaseSlot func(),
 	record TaskRecord,
+	waveTaskIDs []string,
 	items []DirectOutputItem,
 ) {
 	byIndex := make(map[int]DirectOutputItem, len(items))
@@ -322,58 +372,58 @@ func (engine *taskEngine) handleDirectBatchOutcome(
 		}
 	}
 
+	type bodyTarget struct {
+		taskID string
+		direct *DirectOutput
+	}
 	var (
-		urlIndices  []int
-		bodyItems   []DirectOutputItem
-		updatedTask TaskSummary
-		applied     bool
+		urlTargets      []TaskRecord
+		bodyItems       []bodyTarget
+		updated         []TaskSummary
+		releasedTaskIDs []string
+		reclaimed       []string
+		applied         bool
 	)
 	err := engine.withDBWrite(func(writeCtx context.Context) error {
-		current, err := engine.service.loadTaskRecord(writeCtx, record.ID)
-		if err != nil {
-			return err
-		}
-		if len(current.Candidates) == 0 {
-			return errSubmitEvidenceCAS
-		}
-		candidates := cloneCandidateRecords(current.Candidates)
-		changed := make([]int, 0, len(candidates))
 		now := engine.nowMs()
-		waveSlot := 0
-		for i := range candidates {
-			c := &candidates[i]
-			if isTerminalStatus(c.Status) {
-				continue
+		statements := make([]sqlite.Statement, 0, len(waveTaskIDs)*2)
+		updated = make([]TaskSummary, 0, len(waveTaskIDs))
+		for waveSlot, taskID := range waveTaskIDs {
+			current, err := engine.service.loadTaskRecord(writeCtx, taskID)
+			if err != nil {
+				return err
 			}
-			if c.Status != TaskStatusSubmitting || c.SubmitEvidence != SubmitEvidenceAmbiguous {
+			if current.Status != TaskStatusSubmitting || current.SubmitEvidence != SubmitEvidenceAmbiguous {
 				return errSubmitEvidenceCAS
 			}
-			// 响应槽位 0..k-1 按顺序映射到本轮有序 submitting(ambiguous) 候选子集，避免覆写已终态兄弟
 			item, ok := byIndex[waveSlot]
-			waveSlot++
 			switch {
 			case !ok:
-				c.Status = TaskStatusFailed
-				c.SubmitEvidence = SubmitEvidenceAccepted
-				c.ErrorCode = CodeBatchOutputShortfall
-				c.ErrorParams = map[string]string{}
-				c.NextPollAt = 0
-				c.PollFailCount = 0
-				c.FinishedAt = now
-				c.UpdatedAt = now
+				current.Status = TaskStatusFailed
+				current.SubmitEvidence = SubmitEvidenceAccepted
+				current.ErrorCode = CodeBatchOutputShortfall
+				current.ErrorParams = map[string]string{}
+				current.NextPollAt = 0
+				current.PollFailCount = 0
+				current.FinishedAt = now
+				current.UpdatedAt = now
+				statements = append(statements, deleteTaskInputsStatement(current.ID))
+				releasedTaskIDs = append(releasedTaskIDs, current.ID)
 			case item.Error != nil:
 				code, params := taskErrorCodeParams(item.Error)
-				c.Status = TaskStatusFailed
-				c.SubmitEvidence = SubmitEvidenceAccepted
-				c.ErrorCode = code
-				c.ErrorParams = cloneParamsOrEmpty(params)
-				if c.ErrorParams == nil {
-					c.ErrorParams = map[string]string{}
+				current.Status = TaskStatusFailed
+				current.SubmitEvidence = SubmitEvidenceAccepted
+				current.ErrorCode = code
+				current.ErrorParams = cloneParamsOrEmpty(params)
+				if current.ErrorParams == nil {
+					current.ErrorParams = map[string]string{}
 				}
-				c.NextPollAt = 0
-				c.PollFailCount = 0
-				c.FinishedAt = now
-				c.UpdatedAt = now
+				current.NextPollAt = 0
+				current.PollFailCount = 0
+				current.FinishedAt = now
+				current.UpdatedAt = now
+				statements = append(statements, deleteTaskInputsStatement(current.ID))
+				releasedTaskIDs = append(releasedTaskIDs, current.ID)
 			case item.Direct != nil && strings.TrimSpace(item.Direct.URL) != "":
 				persisted := &PersistedDirectOutput{
 					URL:              strings.TrimSpace(item.Direct.URL),
@@ -381,75 +431,92 @@ func (engine *taskEngine) handleDirectBatchOutcome(
 					MIMEType:         item.Direct.MIMEType,
 					AllowedAuthHosts: slices.Clone(item.Direct.AllowedAuthHosts),
 				}
-				c.Status = TaskStatusArchiving
-				c.SubmitEvidence = SubmitEvidenceAccepted
-				c.RemoteMeta = PersistedRemoteMeta{DirectOutput: persisted}
-				c.NextPollAt = 0
-				c.PollFailCount = 0
-				c.ErrorCode = ""
-				c.ErrorParams = map[string]string{}
-				c.UpdatedAt = now
-				urlIndices = append(urlIndices, c.CandidateIndex)
+				current.Status = TaskStatusArchiving
+				current.SubmitEvidence = SubmitEvidenceAccepted
+				current.RemoteMeta = PersistedRemoteMeta{DirectOutput: persisted}
+				current.HasDirectOutput = true
+				current.NextPollAt = 0
+				current.PollFailCount = 0
+				current.ErrorCode = ""
+				current.ErrorParams = map[string]string{}
+				current.UpdatedAt = now
+				urlTargets = append(urlTargets, current)
 			case item.Direct != nil && item.Direct.Body != nil:
-				c.Status = TaskStatusArchiving
-				c.SubmitEvidence = SubmitEvidenceAccepted
-				c.RemoteMeta = PersistedRemoteMeta{}
-				c.NextPollAt = 0
-				c.PollFailCount = 0
-				c.ErrorCode = ""
-				c.ErrorParams = map[string]string{}
-				c.UpdatedAt = now
-				bodyItems = append(bodyItems, DirectOutputItem{Index: c.CandidateIndex, Direct: item.Direct})
+				current.Status = TaskStatusArchiving
+				current.SubmitEvidence = SubmitEvidenceAccepted
+				current.RemoteMeta = PersistedRemoteMeta{}
+				current.HasDirectOutput = false
+				current.NextPollAt = 0
+				current.PollFailCount = 0
+				current.ErrorCode = ""
+				current.ErrorParams = map[string]string{}
+				current.UpdatedAt = now
+				bodyItems = append(bodyItems, bodyTarget{taskID: current.ID, direct: item.Direct})
 			default:
-				c.Status = TaskStatusFailed
-				c.SubmitEvidence = SubmitEvidenceAccepted
-				c.ErrorCode = CodeBatchOutputShortfall
-				c.ErrorParams = map[string]string{}
-				c.NextPollAt = 0
-				c.PollFailCount = 0
-				c.FinishedAt = now
-				c.UpdatedAt = now
+				current.Status = TaskStatusFailed
+				current.SubmitEvidence = SubmitEvidenceAccepted
+				current.ErrorCode = CodeBatchOutputShortfall
+				current.ErrorParams = map[string]string{}
+				current.NextPollAt = 0
+				current.PollFailCount = 0
+				current.FinishedAt = now
+				current.UpdatedAt = now
+				statements = append(statements, deleteTaskInputsStatement(current.ID))
+				releasedTaskIDs = append(releasedTaskIDs, current.ID)
 			}
-			changed = append(changed, i)
+			stmt, err := updateTaskStatement(current)
+			if err != nil {
+				return err
+			}
+			statements = append(statements, stmt)
+			updated = append(updated, engine.service.presentTaskSummaryCtx(writeCtx, current))
 		}
-		if waveSlot == 0 {
-			return errSubmitEvidenceCAS
-		}
-		stmts, agg, err := buildCandidateCommitStatements(current, candidates, changed, now)
-		if err != nil {
+		candidates := engine.service.loadTaskInputAssetIDs(writeCtx, releasedTaskIDs...)
+		if _, err := engine.service.store.Transaction(writeCtx, statements); err != nil {
 			return err
 		}
-		if _, err := engine.service.store.Transaction(writeCtx, stmts); err != nil {
-			return err
-		}
-		applyAggregateToRecord(&current, agg, candidates)
-		updatedTask = engine.service.presentTaskSummaryCtx(writeCtx, current)
+		reclaimed = engine.service.reclaimReleasedInternalAssets(writeCtx, candidates)
 		applied = true
 		return nil
 	})
 	if err != nil || !applied {
 		return
 	}
-	engine.service.publishTask(updatedTask, "updated", false)
+	engine.service.publishDeletedAssets(reclaimed)
+	engine.service.publishTasksUpdated(updated, true)
 
-	// 所有直出 URL 已原子落盘；逐候选入队由 archiveLoop 按 candidateExecKey 独立并发下载归档
-	for _, idx := range urlIndices {
-		engine.enqueueCandidateArchive(record.ID, idx, record.ProviderID)
-	}
 	if len(bodyItems) == 0 {
+		// Release the lead wave exec and slot before enqueueing URL siblings so enqueueTaskArchive does not defer waveTaskIDs[0].
+		if exec != nil {
+			engine.unregisterExec(exec)
+		}
+		if releaseSlot != nil {
+			releaseSlot()
+		}
+		for _, target := range urlTargets {
+			engine.enqueueTaskArchive(target.ID, target.BatchID, target.ProviderID)
+		}
 		return
+	}
+	execKey := record.ID
+	if exec != nil {
+		// Move the wave exec off any URL-targeted lead task ID before enqueueing URL siblings.
+		execKey = engine.rekeyExec(exec, bodyItems[0].taskID)
+	}
+	for _, target := range urlTargets {
+		engine.enqueueTaskArchive(target.ID, target.BatchID, target.ProviderID)
 	}
 	for i := range items {
 		if items[i].Direct != nil && items[i].Direct.Body != nil {
 			handedOff[i] = true
 		}
 	}
-	archiveCtx, err := engine.transitionExecStage(record.ID, execStageArchivingBody, true)
+	archiveCtx, err := engine.transitionExecStage(execKey, execStageArchivingBody, true)
 	if err != nil {
 		for _, item := range bodyItems {
-			_ = item.Direct.Body.Close()
-			engine.settleCandidateTerminal(
-				record.ID, item.Index, []TaskStatus{TaskStatusArchiving}, "",
+			_ = item.direct.Body.Close()
+			engine.settleTaskTerminal(
+				item.taskID, []TaskStatus{TaskStatusArchiving}, "",
 				TaskStatusFailed, SubmitEvidenceAccepted, CodeSyncArchiveInterrupted, nil,
 			)
 		}
@@ -457,25 +524,25 @@ func (engine *taskEngine) handleDirectBatchOutcome(
 	}
 	for _, item := range bodyItems {
 		if exec != nil && exec.graceExp.Load() {
-			_ = item.Direct.Body.Close()
-			engine.settleCandidateTerminal(
-				record.ID, item.Index, []TaskStatus{TaskStatusArchiving}, "",
+			_ = item.direct.Body.Close()
+			engine.settleTaskTerminal(
+				item.taskID, []TaskStatus{TaskStatusArchiving}, "",
 				TaskStatusFailed, SubmitEvidenceAccepted, CodeSyncArchiveInterrupted, nil,
 			)
 			continue
 		}
 		stream := &ArtifactStream{
-			Body:     item.Direct.Body,
-			Name:     nonEmptyString(item.Direct.Name, "media"),
-			MIMEType: item.Direct.MIMEType,
+			Body:     item.direct.Body,
+			Name:     nonEmptyString(item.direct.Name, "media"),
+			MIMEType: item.direct.MIMEType,
 		}
-		if archiveErr := engine.archiveCandidateStreamAndCommit(archiveCtx, record.ID, item.Index, "", stream); archiveErr != nil {
+		if archiveErr := engine.archiveTaskStreamAndCommit(archiveCtx, item.taskID, "", stream); archiveErr != nil {
 			if errors.Is(archiveErr, errTaskAlreadyTerminal) {
 				continue
 			}
 			code, params := archiveFailureDetails(archiveErr)
-			engine.settleCandidateTerminal(
-				record.ID, item.Index, []TaskStatus{TaskStatusArchiving}, "",
+			engine.settleTaskTerminal(
+				item.taskID, []TaskStatus{TaskStatusArchiving}, "",
 				TaskStatusFailed, SubmitEvidenceAccepted, code, params,
 			)
 		}
@@ -484,14 +551,13 @@ func (engine *taskEngine) handleDirectBatchOutcome(
 
 func (engine *taskEngine) acceptRemoteHandle(
 	record TaskRecord,
-	candidateIndex int,
 	releaseSlot func(),
 	handle *RemoteHandle,
 	initialStatus RemoteStatus,
 	nextPollAfter time.Duration,
 ) {
 	if handle == nil || strings.TrimSpace(handle.ID) == "" {
-		engine.settleSubmitUncertainForTarget(record, candidateIndex, &TaskError{Code: "remote_task_id_missing"})
+		engine.settleWaveSubmitUncertain([]string{record.ID}, &TaskError{Code: "remote_task_id_missing"})
 		return
 	}
 	status := TaskStatusQueued
@@ -500,33 +566,29 @@ func (engine *taskEngine) acceptRemoteHandle(
 	}
 	meta := PersistedRemoteMeta{HandleMeta: cloneStringMap(handle.Meta)}
 	if _, err := json.Marshal(meta); err != nil {
-		engine.settleSubmitUncertainForTarget(record, candidateIndex, &TaskError{Code: "remote_meta_encode_failed"})
+		engine.settleWaveSubmitUncertain([]string{record.ID}, &TaskError{Code: "remote_meta_encode_failed"})
 		return
 	}
-	_, ok, _ := engine.mutateCandidatesTx(record.ID, true, func(current *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
-		pos := candidateIndexIn(candidates, candidateIndex)
-		if pos < 0 {
-			return nil, nil, nil
-		}
-		c := &candidates[pos]
-		if c.Status != TaskStatusSubmitting || c.SubmitEvidence != SubmitEvidenceAmbiguous {
-			return nil, nil, nil
+	_, ok, _ := engine.mutateTaskTx(record.ID, true, func(current *TaskRecord, now int64) (bool, []sqlite.Statement, error) {
+		if current.Status != TaskStatusSubmitting || current.SubmitEvidence != SubmitEvidenceAmbiguous {
+			return false, nil, nil
 		}
 		delay := pollDelayFor(now, current.CreatedAt, nextPollAfter)
 		nextPollAt := now + delay.Milliseconds()
 		if nextPollAt <= now {
 			nextPollAt = now + 1
 		}
-		c.Status = status
-		c.SubmitEvidence = SubmitEvidenceAccepted
-		c.RemoteTaskID = strings.TrimSpace(handle.ID)
-		c.RemoteMeta = meta
-		c.NextPollAt = nextPollAt
-		c.PollFailCount = 0
-		c.ErrorCode = ""
-		c.ErrorParams = map[string]string{}
-		c.UpdatedAt = now
-		return []int{pos}, nil, nil
+		current.Status = status
+		current.SubmitEvidence = SubmitEvidenceAccepted
+		current.RemoteTaskID = strings.TrimSpace(handle.ID)
+		current.RemoteMeta = meta
+		current.HasDirectOutput = false
+		current.NextPollAt = nextPollAt
+		current.PollFailCount = 0
+		current.ErrorCode = ""
+		current.ErrorParams = map[string]string{}
+		current.UpdatedAt = now
+		return true, nil, nil
 	})
 	if !ok {
 		return
@@ -540,7 +602,6 @@ func (engine *taskEngine) acceptRemoteHandle(
 func (engine *taskEngine) archiveDirectBody(
 	exec *activeExecution,
 	record TaskRecord,
-	candidateIndex int,
 	direct *DirectOutput,
 ) {
 	body := direct.Body
@@ -550,26 +611,24 @@ func (engine *taskEngine) archiveDirectBody(
 			_ = body.Close()
 		}
 	}()
-	execKey := taskExecKey(record.ID)
+	execKey := record.ID
 	if exec != nil && exec.execKey != "" {
 		execKey = exec.execKey
-	} else if record.ExecutionMode == ExecutionModeFanout {
-		execKey = candidateExecKey(record.ID, candidateIndex)
 	}
 	if exec != nil && exec.graceExp.Load() {
-		engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceAccepted, &TaskError{Code: CodeSyncArchiveInterrupted})
+		engine.settleWaveSubmitFailure([]string{record.ID}, SubmitEvidenceAccepted, &TaskError{Code: CodeSyncArchiveInterrupted})
 		return
 	}
 	archiveCtx, err := engine.transitionExecStage(execKey, execStageArchivingBody, true)
 	if err != nil {
-		engine.settleSubmitUncertainForTarget(record, candidateIndex, transitionTaskError(err))
+		engine.settleWaveSubmitUncertain([]string{record.ID}, transitionTaskError(err))
 		return
 	}
 	if exec != nil && exec.graceExp.Load() {
-		engine.settleSubmitFailureForTarget(record, candidateIndex, SubmitEvidenceAccepted, &TaskError{Code: CodeSyncArchiveInterrupted})
+		engine.settleWaveSubmitFailure([]string{record.ID}, SubmitEvidenceAccepted, &TaskError{Code: CodeSyncArchiveInterrupted})
 		return
 	}
-	archiving, ok := engine.markCandidateArchiving(record, candidateIndex, PersistedRemoteMeta{})
+	archiving, ok := engine.markTaskArchiving(record.ID, PersistedRemoteMeta{})
 	if !ok {
 		return
 	}
@@ -579,13 +638,13 @@ func (engine *taskEngine) archiveDirectBody(
 		Name:     nonEmptyString(direct.Name, "media"),
 		MIMEType: direct.MIMEType,
 	}
-	if err := engine.archiveCandidateStreamAndCommit(archiveCtx, archiving.ID, candidateIndex, "", stream); err != nil {
+	if err := engine.archiveTaskStreamAndCommit(archiveCtx, archiving.ID, "", stream); err != nil {
 		if errors.Is(err, errTaskAlreadyTerminal) {
 			return
 		}
 		code, params := archiveFailureDetails(err)
-		engine.settleCandidateTerminal(
-			archiving.ID, candidateIndex, []TaskStatus{TaskStatusArchiving}, "",
+		engine.settleTaskTerminal(
+			archiving.ID, []TaskStatus{TaskStatusArchiving}, "",
 			TaskStatusFailed, SubmitEvidenceAccepted, code, params,
 		)
 	}
@@ -594,7 +653,6 @@ func (engine *taskEngine) archiveDirectBody(
 func (engine *taskEngine) archiveDirectURL(
 	exec *activeExecution,
 	record TaskRecord,
-	candidateIndex int,
 	resolved ResolvedMediaBinding,
 	direct *DirectOutput,
 ) {
@@ -604,14 +662,12 @@ func (engine *taskEngine) archiveDirectURL(
 		MIMEType:         direct.MIMEType,
 		AllowedAuthHosts: slices.Clone(direct.AllowedAuthHosts),
 	}
-	execKey := taskExecKey(record.ID)
+	execKey := record.ID
 	if exec != nil && exec.execKey != "" {
 		execKey = exec.execKey
-	} else if record.ExecutionMode == ExecutionModeFanout {
-		execKey = candidateExecKey(record.ID, candidateIndex)
 	}
 	unlock := engine.lockTask(record.ID)
-	archiving, ok := engine.markCandidateArchiving(record, candidateIndex, PersistedRemoteMeta{DirectOutput: persisted})
+	archiving, ok := engine.markTaskArchiving(record.ID, PersistedRemoteMeta{DirectOutput: persisted})
 	if !ok {
 		unlock()
 		return
@@ -625,13 +681,10 @@ func (engine *taskEngine) archiveDirectURL(
 		unlock()
 		return
 	}
-	downloadKey := candidateExecKey(record.ID, candidateIndex)
-	unregister := engine.bindActiveDownload(downloadKey, record.ID)
+	unregister := engine.bindActiveDownload(record.ID)
 	defer unregister()
 	current, loadErr := engine.service.loadTaskRecord(downloadCtx, record.ID)
-	pos := candidateIndexIn(current.Candidates, candidateIndex)
-	if loadErr != nil || pos < 0 ||
-		current.Candidates[pos].Status != TaskStatusArchiving || !current.Candidates[pos].HasRemoteLocator() {
+	if loadErr != nil || current.Status != TaskStatusArchiving || !current.HasRemoteLocator() {
 		unlock()
 		return
 	}
@@ -640,33 +693,29 @@ func (engine *taskEngine) archiveDirectURL(
 	if downloadCtx.Err() != nil {
 		return
 	}
-	engine.downloadCandidateDirectURLAndArchive(downloadCtx, archiving, candidateIndex, resolved, persisted)
+	engine.downloadTaskDirectURLAndArchive(downloadCtx, archiving, resolved, persisted)
 }
 
-func (engine *taskEngine) markCandidateArchiving(record TaskRecord, candidateIndex int, meta PersistedRemoteMeta) (TaskRecord, bool) {
+func (engine *taskEngine) markTaskArchiving(taskID string, meta PersistedRemoteMeta) (TaskRecord, bool) {
 	if _, err := json.Marshal(meta); err != nil {
 		return TaskRecord{}, false
 	}
-	updated := record
-	_, ok, _ := engine.mutateCandidatesTx(record.ID, true, func(current *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
-		pos := candidateIndexIn(candidates, candidateIndex)
-		if pos < 0 {
-			return nil, nil, nil
+	var updated TaskRecord
+	_, ok, _ := engine.mutateTaskTx(taskID, true, func(current *TaskRecord, now int64) (bool, []sqlite.Statement, error) {
+		if current.Status != TaskStatusSubmitting || current.SubmitEvidence != SubmitEvidenceAmbiguous {
+			return false, nil, nil
 		}
-		c := &candidates[pos]
-		if c.Status != TaskStatusSubmitting || c.SubmitEvidence != SubmitEvidenceAmbiguous {
-			return nil, nil, nil
-		}
-		c.Status = TaskStatusArchiving
-		c.SubmitEvidence = SubmitEvidenceAccepted
-		c.RemoteMeta = meta
-		c.NextPollAt = 0
-		c.PollFailCount = 0
-		c.ErrorCode = ""
-		c.ErrorParams = map[string]string{}
-		c.UpdatedAt = now
+		current.Status = TaskStatusArchiving
+		current.SubmitEvidence = SubmitEvidenceAccepted
+		current.RemoteMeta = meta
+		current.HasDirectOutput = meta.DirectOutput != nil && strings.TrimSpace(meta.DirectOutput.URL) != ""
+		current.NextPollAt = 0
+		current.PollFailCount = 0
+		current.ErrorCode = ""
+		current.ErrorParams = map[string]string{}
+		current.UpdatedAt = now
 		updated = *current
-		return []int{pos}, nil, nil
+		return true, nil, nil
 	})
 	if !ok {
 		return TaskRecord{}, false
@@ -674,23 +723,22 @@ func (engine *taskEngine) markCandidateArchiving(record TaskRecord, candidateInd
 	return updated, true
 }
 
-func (engine *taskEngine) downloadCandidateDirectURLAndArchive(
+func (engine *taskEngine) downloadTaskDirectURLAndArchive(
 	downloadCtx context.Context,
 	record TaskRecord,
-	candidateIndex int,
 	resolved ResolvedMediaBinding,
 	direct *PersistedDirectOutput,
 ) {
 	provider, ok := engine.service.providerCopy(record.ProviderID)
 	if !ok {
-		engine.settleCandidateUncertain(
-			record.ID, candidateIndex, []TaskStatus{TaskStatusArchiving}, "", "",
+		engine.settleTaskUncertain(
+			record.ID, []TaskStatus{TaskStatusArchiving}, "", "",
 			CodeProviderMissing, nil, nil,
 		)
 		return
 	}
 	conn := engine.service.mediaConnectionForRecord(record, provider, resolved)
-	engine.archiveCandidateDownloadWithRetry(downloadCtx, record.ID, candidateIndex, "", func(attemptCtx context.Context) (*ArtifactStream, error) {
+	engine.archiveTaskDownloadWithRetry(downloadCtx, record.ID, "", func(attemptCtx context.Context) (*ArtifactStream, error) {
 		return engine.fetchDirectURL(attemptCtx, conn, direct)
 	})
 }
@@ -719,12 +767,9 @@ func downloadAttemptBodyError(timedOut bool, readErr error) *TaskError {
 	return &TaskError{Code: "transport_error", Retryable: true}
 }
 
-// archiveCandidateDownloadWithRetry 每次下载尝试以独立有界上下文覆盖响应头与正文复制，
-// 正文断流或单次尝试超时按轻退避重试同一已落盘定位符，父上下文取消或放弃立即退出
-func (engine *taskEngine) archiveCandidateDownloadWithRetry(
+func (engine *taskEngine) archiveTaskDownloadWithRetry(
 	parentCtx context.Context,
 	taskID string,
-	candidateIndex int,
 	expectedRemoteTaskID string,
 	open func(context.Context) (*ArtifactStream, error),
 ) {
@@ -737,8 +782,8 @@ func (engine *taskEngine) archiveCandidateDownloadWithRetry(
 			if parentCtx.Err() != nil {
 				return
 			}
-			engine.settleCandidateTerminal(
-				taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, TaskStatusFailed,
+			engine.settleTaskTerminal(
+				taskID, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, TaskStatusFailed,
 				"", "download_empty", nil,
 			)
 			return
@@ -747,7 +792,7 @@ func (engine *taskEngine) archiveCandidateDownloadWithRetry(
 			tracker := &downloadBodyTracker{body: stream.Body}
 			wrapped := *stream
 			wrapped.Body = tracker
-			archiveErr := engine.archiveCandidateStreamAndCommit(attemptCtx, taskID, candidateIndex, expectedRemoteTaskID, &wrapped)
+			archiveErr := engine.archiveTaskStreamAndCommit(attemptCtx, taskID, expectedRemoteTaskID, &wrapped)
 			attemptTimedOut := attemptCtx.Err() == context.DeadlineExceeded && parentCtx.Err() == nil
 			cancelAttempt()
 			if archiveErr == nil {
@@ -762,7 +807,7 @@ func (engine *taskEngine) archiveCandidateDownloadWithRetry(
 			} else if attemptTimedOut && errors.Is(archiveErr, context.DeadlineExceeded) {
 				err = &TaskError{Code: "request_timeout", Retryable: true}
 			} else {
-				engine.handleCandidateArchiveFailure(parentCtx, taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, archiveErr)
+				engine.handleTaskArchiveFailure(parentCtx, taskID, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, archiveErr)
 				return
 			}
 		} else {
@@ -776,22 +821,22 @@ func (engine *taskEngine) archiveCandidateDownloadWithRetry(
 		}
 		disposition, taskErr := classifyDownloadError(err)
 		if disposition == FailureDirectURLExpired || taskErr.Code == CodeDirectOutputURLExpired {
-			engine.settleCandidateTerminal(
-				taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, TaskStatusFailed,
+			engine.settleTaskTerminal(
+				taskID, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, TaskStatusFailed,
 				SubmitEvidenceAccepted, CodeDirectOutputURLExpired, taskErr.Params,
 			)
 			return
 		}
 		if !taskErr.Retryable {
-			engine.settleCandidateTerminal(
-				taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, TaskStatusFailed,
+			engine.settleTaskTerminal(
+				taskID, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, TaskStatusFailed,
 				"", taskErr.Code, taskErr.Params,
 			)
 			return
 		}
 		if attempt >= len(directDownloadBackoffs) {
-			engine.settleCandidateUncertain(
-				taskID, candidateIndex, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, "",
+			engine.settleTaskUncertain(
+				taskID, []TaskStatus{TaskStatusArchiving}, expectedRemoteTaskID, "",
 				taskErr.Code, taskErr.Params, nil,
 			)
 			return
@@ -1071,84 +1116,34 @@ func (engine *taskEngine) withDBWrite(fn func(context.Context) error) error {
 	return engine.service.store.WithWrite(ctx, fn)
 }
 
-// writeSubmitEvidenceAmbiguousForTarget 遵循 lockTask → WithWrite → Transaction 锁序；
-// fan-out 仅对目标候选执行 CAS，非 fan-out 仅对本轮有序 submitting(not_sent) 子集执行 CAS 并返回其候选索引
-func (engine *taskEngine) writeSubmitEvidenceAmbiguousForTarget(taskID string, candidateIndex int, fanoutPerCandidate bool) ([]int, error) {
-	unlock := engine.lockTask(taskID)
+func (engine *taskEngine) lockSortedTasks(taskIDs []string) func() {
+	sorted := slices.Clone(taskIDs)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	unlocks := make([]func(), 0, len(sorted))
+	for _, id := range sorted {
+		unlocks = append(unlocks, engine.lockTask(id))
+	}
+	return func() {
+		for i := len(unlocks) - 1; i >= 0; i-- {
+			unlocks[i]()
+		}
+	}
+}
+
+func (engine *taskEngine) writeWaveSubmitEvidenceAmbiguous(waveTaskIDs []string) error {
+	unlock := engine.lockSortedTasks(waveTaskIDs)
 	defer unlock()
-	var waveIndices []int
-	err := engine.withDBWrite(func(writeCtx context.Context) error {
-		current, err := engine.service.loadTaskRecord(writeCtx, taskID)
-		if err != nil {
-			return err
-		}
-		if len(current.Candidates) == 0 {
-			return errSubmitEvidenceCAS
-		}
+	return engine.withDBWrite(func(writeCtx context.Context) error {
 		now := engine.nowMs()
-		if fanoutPerCandidate {
-			pos := candidateIndexIn(current.Candidates, candidateIndex)
-			if pos < 0 || current.Candidates[pos].Status != TaskStatusSubmitting ||
-				current.Candidates[pos].SubmitEvidence != SubmitEvidenceNotSent {
-				return errSubmitEvidenceCAS
-			}
-			candidates := cloneCandidateRecords(current.Candidates)
-			candidates[pos].SubmitEvidence = SubmitEvidenceAmbiguous
-			candidates[pos].UpdatedAt = now
-			stmts, _, err := buildCandidateCommitStatements(current, candidates, []int{pos}, now)
-			if err != nil {
-				return err
-			}
-			// 将候选 UPDATE 改为带 CAS 谓词，严格验证 Changes == 1
-			stmts[0] = sqlite.Statement{
-				SQL: `UPDATE generation_task_candidates
-					SET submit_evidence=?, updated_at=?
-					WHERE task_id=? AND candidate_index=? AND status=? AND submit_evidence=?`,
-				Args: []any{
-					string(SubmitEvidenceAmbiguous), now, taskID, candidateIndex,
-					string(TaskStatusSubmitting), string(SubmitEvidenceNotSent),
-				},
-			}
-			results, err := engine.service.store.Transaction(writeCtx, stmts)
-			if err != nil {
-				return err
-			}
-			if len(results) < 1 || results[0].Changes != 1 {
-				return errSubmitEvidenceCAS
-			}
-			waveIndices = []int{candidateIndex}
-			return nil
-		}
-		// native_batch 重试子集时父聚合 submit_evidence 可能仍为 accepted，严禁以父列拦子集
-		candidates := cloneCandidateRecords(current.Candidates)
-		changed := make([]int, 0, len(candidates))
-		indices := make([]int, 0, len(candidates))
-		for i := range candidates {
-			if isTerminalStatus(candidates[i].Status) {
-				continue
-			}
-			if candidates[i].Status != TaskStatusSubmitting || candidates[i].SubmitEvidence != SubmitEvidenceNotSent {
-				return errSubmitEvidenceCAS
-			}
-			candidates[i].SubmitEvidence = SubmitEvidenceAmbiguous
-			candidates[i].UpdatedAt = now
-			changed = append(changed, i)
-			indices = append(indices, candidates[i].CandidateIndex)
-		}
-		if len(changed) == 0 {
-			return errSubmitEvidenceCAS
-		}
-		stmts, _, err := buildCandidateCommitStatements(current, candidates, changed, now)
-		if err != nil {
-			return err
-		}
-		for i, pos := range changed {
+		stmts := make([]sqlite.Statement, len(waveTaskIDs))
+		for i, taskID := range waveTaskIDs {
 			stmts[i] = sqlite.Statement{
-				SQL: `UPDATE generation_task_candidates
+				SQL: `UPDATE generation_tasks
 					SET submit_evidence=?, updated_at=?
-					WHERE task_id=? AND candidate_index=? AND status=? AND submit_evidence=?`,
+					WHERE id=? AND status=? AND submit_evidence=?`,
 				Args: []any{
-					string(SubmitEvidenceAmbiguous), now, taskID, candidates[pos].CandidateIndex,
+					string(SubmitEvidenceAmbiguous), now, taskID,
 					string(TaskStatusSubmitting), string(SubmitEvidenceNotSent),
 				},
 			}
@@ -1160,101 +1155,62 @@ func (engine *taskEngine) writeSubmitEvidenceAmbiguousForTarget(taskID string, c
 		if len(results) != len(stmts) {
 			return errSubmitEvidenceCAS
 		}
-		for i := range changed {
-			if results[i].Changes != 1 {
+		for _, res := range results {
+			if res.Changes != 1 {
 				return errSubmitEvidenceCAS
 			}
 		}
-		waveIndices = indices
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return waveIndices, nil
 }
 
-func (engine *taskEngine) resetSubmitEvidenceNotSentForTarget(taskID string, candidateIndex int, fanoutPerCandidate bool) error {
-	unlock := engine.lockTask(taskID)
+func (engine *taskEngine) resetWaveSubmitEvidenceNotSent(waveTaskIDs []string) error {
+	unlock := engine.lockSortedTasks(waveTaskIDs)
 	defer unlock()
 	return engine.withDBWrite(func(writeCtx context.Context) error {
-		current, err := engine.service.loadTaskRecord(writeCtx, taskID)
-		if err != nil {
-			return err
-		}
-		if len(current.Candidates) == 0 {
-			return errSubmitEvidenceCAS
-		}
 		now := engine.nowMs()
-		if fanoutPerCandidate {
-			pos := candidateIndexIn(current.Candidates, candidateIndex)
-			if pos < 0 || current.Candidates[pos].Status != TaskStatusSubmitting ||
-				current.Candidates[pos].SubmitEvidence != SubmitEvidenceAmbiguous {
-				return errSubmitEvidenceCAS
-			}
-			candidates := cloneCandidateRecords(current.Candidates)
-			candidates[pos].SubmitEvidence = SubmitEvidenceNotSent
-			candidates[pos].UpdatedAt = now
-			stmts, _, err := buildCandidateCommitStatements(current, candidates, []int{pos}, now)
-			if err != nil {
-				return err
-			}
-			stmts[0] = sqlite.Statement{
-				SQL: `UPDATE generation_task_candidates
+		stmts := make([]sqlite.Statement, len(waveTaskIDs))
+		for i, taskID := range waveTaskIDs {
+			stmts[i] = sqlite.Statement{
+				SQL: `UPDATE generation_tasks
 					SET submit_evidence=?, updated_at=?
-					WHERE task_id=? AND candidate_index=? AND status=? AND submit_evidence=?`,
+					WHERE id=? AND status=? AND submit_evidence=?`,
 				Args: []any{
-					string(SubmitEvidenceNotSent), now, taskID, candidateIndex,
+					string(SubmitEvidenceNotSent), now, taskID,
 					string(TaskStatusSubmitting), string(SubmitEvidenceAmbiguous),
 				},
 			}
-			results, err := engine.service.store.Transaction(writeCtx, stmts)
-			if err != nil {
-				return err
-			}
-			if len(results) < 1 || results[0].Changes != 1 {
-				return errSubmitEvidenceCAS
-			}
-			return nil
 		}
-		// native_batch 重试子集时仅回置本轮非终态 submitting(ambiguous) 候选
-		candidates := cloneCandidateRecords(current.Candidates)
-		changed := make([]int, 0, len(candidates))
-		for i := range candidates {
-			if isTerminalStatus(candidates[i].Status) {
-				continue
-			}
-			if candidates[i].Status != TaskStatusSubmitting || candidates[i].SubmitEvidence != SubmitEvidenceAmbiguous {
-				return errSubmitEvidenceCAS
-			}
-			candidates[i].SubmitEvidence = SubmitEvidenceNotSent
-			candidates[i].UpdatedAt = now
-			changed = append(changed, i)
-		}
-		if len(changed) == 0 {
-			return errSubmitEvidenceCAS
-		}
-		stmts, _, err := buildCandidateCommitStatements(current, candidates, changed, now)
+		results, err := engine.service.store.Transaction(writeCtx, stmts)
 		if err != nil {
 			return err
 		}
-		_, err = engine.service.store.Transaction(writeCtx, stmts)
-		return err
+		if len(results) != len(stmts) {
+			return errSubmitEvidenceCAS
+		}
+		for _, res := range results {
+			if res.Changes != 1 {
+				return errSubmitEvidenceCAS
+			}
+		}
+		return nil
 	})
 }
 
-func (engine *taskEngine) archiveCandidateStreamAndCommit(
+func (engine *taskEngine) archiveTaskStreamAndCommit(
 	downloadCtx context.Context,
 	taskID string,
-	candidateIndex int,
 	expectedRemoteTaskID string,
 	stream *ArtifactStream,
 ) error {
 	if stream == nil || stream.Body == nil {
 		return &TaskError{Code: "download_empty", Retryable: false}
 	}
+	body := stream.Body
 	defer func() {
-		_ = stream.Body.Close()
+		if body != nil {
+			_ = body.Close()
+		}
 	}()
 	assets := engine.assetService()
 	if assets == nil {
@@ -1272,8 +1228,10 @@ func (engine *taskEngine) archiveCandidateStreamAndCommit(
 	}
 	prepared, err := assets.PrepareMedia(
 		downloadCtx, initial.ProjectID, nonEmptyString(stream.Name, "media"),
-		stream.MIMEType, stream.Body, initial.NodeKind,
+		stream.MIMEType, body, initial.NodeKind,
 	)
+	_ = body.Close()
+	body = nil
 	if err != nil {
 		return err
 	}
@@ -1289,21 +1247,17 @@ func (engine *taskEngine) archiveCandidateStreamAndCommit(
 	}
 	unlock := engine.lockTask(taskID)
 	defer unlock()
-	var batch []platform.Change
+	var (
+		batch   []platform.Change
+		batchID string
+		cleanup bool
+	)
 	err = engine.withDBWrite(func(writeCtx context.Context) error {
 		current, err := engine.service.loadTaskRecord(writeCtx, taskID)
 		if err != nil {
 			return err
 		}
-		if isTerminalStatus(current.Status) {
-			return errTaskAlreadyTerminal
-		}
-		pos := candidateIndexIn(current.Candidates, candidateIndex)
-		if pos < 0 {
-			return errTaskAlreadyTerminal
-		}
-		if current.Candidates[pos].Status != TaskStatusArchiving ||
-			!remoteTaskIDMatches(current.Candidates[pos], expectedRemoteTaskID) {
+		if current.Status != TaskStatusArchiving || !remoteTaskIDMatches(current, expectedRemoteTaskID) {
 			return errTaskAlreadyTerminal
 		}
 		snapshot := current.Snapshot
@@ -1341,7 +1295,19 @@ func (engine *taskEngine) archiveCandidateStreamAndCommit(
 			return err
 		}
 		versionID := rand.Text()
-		adoptAsCurrent := current.AdoptedVersionID == ""
+		adoptAsCurrent := true
+		if current.BatchID != "" {
+			// Project tasks are retained for the project's lifetime and succeeded rows never reset,
+			// so checking existing succeeded siblings derives first-adoption latching with zero extra columns.
+			hasSucceededSibling, err := countTasks(writeCtx, engine.service.store,
+				`SELECT COUNT(*) FROM generation_tasks WHERE batch_id != '' AND batch_id=? AND status='succeeded'`,
+				current.BatchID,
+			)
+			if err != nil {
+				return err
+			}
+			adoptAsCurrent = !hasSucceededSibling
+		}
 		plan, err := builder.BuildMediaOutcomeStatements(writeCtx, MediaOutcome{
 			ProjectID:       current.ProjectID,
 			NodeID:          current.NodeID,
@@ -1358,51 +1324,27 @@ func (engine *taskEngine) archiveCandidateStreamAndCommit(
 		extension := filepath.Ext(prepared.Blob.RelativePath)
 		prepared.SetAssetName(plan.ArchiveBaseName + "-V" + strconv.Itoa(plan.VersionNumber) + extension)
 
-		candidates := cloneCandidateRecords(current.Candidates)
-		c := &candidates[pos]
-		c.Status = TaskStatusSucceeded
-		c.OutputAssetID = prepared.Asset.ID
-		c.VersionID = versionID
-		c.VersionNumber = plan.VersionNumber
-		c.Progress = 1
-		c.NextPollAt = 0
-		c.PollFailCount = 0
-		c.ErrorCode = ""
-		c.ErrorParams = map[string]string{}
-		c.UpdatedAt = createdAt
-		c.FinishedAt = createdAt
-		if adoptAsCurrent {
-			current.AdoptedVersionID = versionID
-			current.OutputAssetID = prepared.Asset.ID
-		}
-		agg := aggregateTaskFromCandidates(current, candidates, createdAt)
-
-		statements := make([]sqlite.Statement, 0, len(prepared.Statements)+len(metadataStatements)+len(plan.Statements)+4)
+		statements := make([]sqlite.Statement, 0, len(prepared.Statements)+len(metadataStatements)+len(plan.Statements)+3)
 		statements = append(statements, prepared.Statements...)
 		statements = append(statements, metadataStatements...)
 		statements = append(statements, insertGenerationVersionStatement(
-			versionID, current.ID, candidateIndex, current.ProjectID, current.NodeID,
+			versionID, current.ID, current.ProjectID, current.NodeID,
 			prepared.Asset.ID, plan.VersionNumber, createdAt,
 		))
 		statements = append(statements, plan.Statements...)
 		updateIndex := len(statements)
 		statements = append(statements, sqlite.Statement{
-			SQL: `UPDATE generation_task_candidates
+			SQL: `UPDATE generation_tasks
 				SET status=?, output_asset_id=?, progress=1, next_poll_at=0,
 					poll_fail_count=0, error_code='', error_params='{}', updated_at=?, finished_at=?
-				WHERE task_id=? AND candidate_index=? AND status=?`,
+				WHERE id=? AND status=?`,
 			Args: []any{
 				string(TaskStatusSucceeded), prepared.Asset.ID, createdAt, createdAt,
-				current.ID, candidateIndex, string(TaskStatusArchiving),
+				current.ID, string(TaskStatusArchiving),
 			},
 		})
-		statements = append(statements, updateTaskAggregateStatement(current, agg))
-		if isTerminalStatus(agg.Status) {
-			statements = append(statements, sqlite.Statement{
-				SQL:  `DELETE FROM generation_task_inputs WHERE task_id=?`,
-				Args: []any{current.ID},
-			})
-		}
+		candidates := engine.service.loadTaskInputAssetIDs(writeCtx, current.ID)
+		statements = append(statements, deleteTaskInputsStatement(current.ID))
 		results, err := engine.service.store.Transaction(writeCtx, statements)
 		if err != nil {
 			return err
@@ -1411,17 +1353,17 @@ func (engine *taskEngine) archiveCandidateStreamAndCommit(
 			return errTaskAlreadyTerminal
 		}
 		prepared.Commit()
+		for _, id := range engine.service.reclaimReleasedInternalAssets(writeCtx, candidates) {
+			batch = append(batch, platform.Change{Resource: platform.AssetResource, ID: id, Kind: "deleted"})
+		}
+		batchID = current.BatchID
+		cleanup = true
 		batch = append(batch, plan.Changes...)
 		batch = append(batch,
 			platform.Change{Resource: platform.AssetResource, ID: prepared.Asset.ID, Kind: "created"},
 			platform.Change{Resource: platform.TaskResource, ID: current.ID, Kind: "updated"},
+			platform.Change{Resource: platform.ProviderResource, ID: current.ProviderID, Kind: "tasks_changed"},
 		)
-		if isTerminalStatus(agg.Status) {
-			batch = append(batch, platform.Change{
-				Resource: platform.ProviderResource, ID: current.ProviderID, Kind: "tasks_changed",
-			})
-			engine.deletePreUploadState(current.ID)
-		}
 		return nil
 	})
 	if err != nil {
@@ -1430,44 +1372,42 @@ func (engine *taskEngine) archiveCandidateStreamAndCommit(
 		}
 		return err
 	}
+	if cleanup {
+		engine.maybeReleasePreUploadState(taskID, batchID)
+	}
 	if engine.service.changes != nil && len(batch) > 0 {
 		engine.service.changes.PublishBatch(batch...)
 	}
 	return nil
 }
 
-func (engine *taskEngine) handleCandidateArchiveFailure(
+func (engine *taskEngine) handleTaskArchiveFailure(
 	downloadCtx context.Context,
 	taskID string,
-	candidateIndex int,
 	expectedStatuses []TaskStatus,
 	expectedRemoteTaskID string,
 	err error,
 ) {
-	if err == nil || errors.Is(err, errTaskAlreadyTerminal) {
-		return
-	}
-	if downloadCtx.Err() != nil {
+	if err == nil || errors.Is(err, errTaskAlreadyTerminal) || downloadCtx.Err() != nil {
 		return
 	}
 	if errors.Is(err, asset.ErrInvalidMedia) {
-		engine.settleCandidateTerminal(
-			taskID, candidateIndex, expectedStatuses, expectedRemoteTaskID, TaskStatusFailed,
+		engine.settleTaskTerminal(
+			taskID, expectedStatuses, expectedRemoteTaskID, TaskStatusFailed,
 			SubmitEvidenceAccepted, CodeInvalidOutputMedia, nil,
 		)
 		return
 	}
 	code, params := archiveFailureDetails(err)
-	engine.settleCandidateUncertain(taskID, candidateIndex, expectedStatuses, expectedRemoteTaskID, "", code, params, nil)
+	engine.settleTaskUncertain(taskID, expectedStatuses, expectedRemoteTaskID, "", code, params, nil)
 }
 
-func remoteTaskIDMatches(candidate CandidateRecord, expectedRemoteTaskID string) bool {
-	return expectedRemoteTaskID == "" || strings.TrimSpace(candidate.RemoteTaskID) == expectedRemoteTaskID
+func remoteTaskIDMatches(record TaskRecord, expectedRemoteTaskID string) bool {
+	return expectedRemoteTaskID == "" || strings.TrimSpace(record.RemoteTaskID) == expectedRemoteTaskID
 }
 
-func (engine *taskEngine) settleCandidateTerminal(
+func (engine *taskEngine) settleTaskTerminal(
 	taskID string,
-	candidateIndex int,
 	expectedStatuses []TaskStatus,
 	expectedRemoteTaskID string,
 	next TaskStatus,
@@ -1478,36 +1418,30 @@ func (engine *taskEngine) settleCandidateTerminal(
 	if code == "" && next != TaskStatusCancelled {
 		code = "request_failed"
 	}
-	summary, ok, _ := engine.mutateCandidatesTx(taskID, true, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
-		pos := candidateIndexIn(candidates, candidateIndex)
-		if pos < 0 {
-			return nil, nil, nil
+	summary, ok, _ := engine.mutateTaskTx(taskID, true, func(current *TaskRecord, now int64) (bool, []sqlite.Statement, error) {
+		if !slices.Contains(expectedStatuses, current.Status) || !remoteTaskIDMatches(*current, expectedRemoteTaskID) {
+			return false, nil, nil
 		}
-		c := &candidates[pos]
-		if !slices.Contains(expectedStatuses, c.Status) || !remoteTaskIDMatches(*c, expectedRemoteTaskID) {
-			return nil, nil, nil
-		}
-		c.Status = next
+		current.Status = next
 		if evidence != "" {
-			c.SubmitEvidence = evidence
+			current.SubmitEvidence = evidence
 		}
-		c.ErrorCode = code
-		c.ErrorParams = cloneParamsOrEmpty(params)
-		if c.ErrorParams == nil {
-			c.ErrorParams = map[string]string{}
+		current.ErrorCode = code
+		current.ErrorParams = cloneParamsOrEmpty(params)
+		if current.ErrorParams == nil {
+			current.ErrorParams = map[string]string{}
 		}
-		c.NextPollAt = 0
-		c.PollFailCount = 0
-		c.UpdatedAt = now
-		c.FinishedAt = now
-		return []int{pos}, nil, nil
+		current.NextPollAt = 0
+		current.PollFailCount = 0
+		current.UpdatedAt = now
+		current.FinishedAt = now
+		return true, nil, nil
 	})
 	return summary, ok
 }
 
-func (engine *taskEngine) settleCandidateUncertain(
+func (engine *taskEngine) settleTaskUncertain(
 	taskID string,
-	candidateIndex int,
 	expectedStatuses []TaskStatus,
 	expectedRemoteTaskID string,
 	evidence SubmitEvidence,
@@ -1518,145 +1452,129 @@ func (engine *taskEngine) settleCandidateUncertain(
 	if code == "" {
 		code = "remote_status_unconfirmed"
 	}
-	summary, ok, _ := engine.mutateCandidatesTx(taskID, true, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
-		pos := candidateIndexIn(candidates, candidateIndex)
-		if pos < 0 {
-			return nil, nil, nil
+	summary, ok, _ := engine.mutateTaskTx(taskID, true, func(current *TaskRecord, now int64) (bool, []sqlite.Statement, error) {
+		if !slices.Contains(expectedStatuses, current.Status) || !remoteTaskIDMatches(*current, expectedRemoteTaskID) {
+			return false, nil, nil
 		}
-		c := &candidates[pos]
-		if !slices.Contains(expectedStatuses, c.Status) || !remoteTaskIDMatches(*c, expectedRemoteTaskID) {
-			return nil, nil, nil
-		}
-		c.Status = TaskStatusUncertain
+		current.Status = TaskStatusUncertain
 		if evidence != "" {
-			c.SubmitEvidence = evidence
+			current.SubmitEvidence = evidence
 		}
-		c.ErrorCode = code
-		c.ErrorParams = cloneParamsOrEmpty(params)
-		if c.ErrorParams == nil {
-			c.ErrorParams = map[string]string{}
+		current.ErrorCode = code
+		current.ErrorParams = cloneParamsOrEmpty(params)
+		if current.ErrorParams == nil {
+			current.ErrorParams = map[string]string{}
 		}
-		c.NextPollAt = 0
-		c.UpdatedAt = now
+		current.NextPollAt = 0
+		current.UpdatedAt = now
 		if pollFailCount != nil {
-			c.PollFailCount = *pollFailCount
+			current.PollFailCount = *pollFailCount
 		}
-		return []int{pos}, nil, nil
+		return true, nil, nil
 	})
 	return summary, ok
 }
 
-func (engine *taskEngine) settleSubmitFailureForTarget(record TaskRecord, candidateIndex int, evidence SubmitEvidence, err error) (TaskSummary, bool) {
+func (engine *taskEngine) settleWaveSubmitFailure(waveTaskIDs []string, evidence SubmitEvidence, err error) {
 	code, params := taskErrorCodeParams(err)
-	if record.ExecutionMode == ExecutionModeFanout && len(record.Candidates) > 0 {
-		return engine.settleCandidateTerminal(
-			record.ID, candidateIndex, []TaskStatus{TaskStatusSubmitting}, "",
-			TaskStatusFailed, evidence, code, params,
-		)
-	}
-	return engine.settleTerminalTask(
-		record, []TaskStatus{TaskStatusSubmitting}, TaskStatusFailed,
-		evidence, code, params,
-	)
-}
-
-func (engine *taskEngine) settleSubmitUncertainForTarget(record TaskRecord, candidateIndex int, err error) (TaskSummary, bool) {
-	code, params := taskErrorCodeParams(err)
-	if record.ExecutionMode == ExecutionModeFanout && len(record.Candidates) > 0 {
-		return engine.settleCandidateUncertain(
-			record.ID, candidateIndex, []TaskStatus{TaskStatusSubmitting}, "",
-			SubmitEvidenceAmbiguous, code, params, nil,
-		)
-	}
-	return engine.settleUncertainTask(
-		record, []TaskStatus{TaskStatusSubmitting}, SubmitEvidenceAmbiguous,
-		code, params, nil,
-	)
-}
-
-func (engine *taskEngine) settleSubmitFailure(record TaskRecord, evidence SubmitEvidence, err error) (TaskSummary, bool) {
-	code, params := taskErrorCodeParams(err)
-	return engine.settleTerminalTask(
-		record, []TaskStatus{TaskStatusSubmitting}, TaskStatusFailed,
-		evidence, code, params,
-	)
-}
-
-func (engine *taskEngine) settleTerminalTask(
-	record TaskRecord,
-	expectedStatuses []TaskStatus,
-	next TaskStatus,
-	evidence SubmitEvidence,
-	code string,
-	params map[string]string,
-) (TaskSummary, bool) {
-	if code == "" && next != TaskStatusCancelled {
+	if code == "" {
 		code = "request_failed"
 	}
-	summary, ok, _ := engine.mutateCandidatesTx(record.ID, true, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
-		changed := make([]int, 0, len(candidates))
-		for i := range candidates {
-			c := &candidates[i]
-			if !slices.Contains(expectedStatuses, c.Status) {
+	var (
+		updated         []TaskSummary
+		releasedTaskIDs []string
+		reclaimed       []string
+	)
+	dbErr := engine.withDBWrite(func(writeCtx context.Context) error {
+		now := engine.nowMs()
+		stmts := make([]sqlite.Statement, 0, len(waveTaskIDs)*2)
+		for _, taskID := range waveTaskIDs {
+			current, loadErr := engine.service.loadTaskRecord(writeCtx, taskID)
+			if loadErr != nil || current.Status != TaskStatusSubmitting {
 				continue
 			}
-			c.Status = next
+			if evidence == SubmitEvidenceNotSent && current.SubmitEvidence != SubmitEvidenceNotSent {
+				continue
+			}
+			current.Status = TaskStatusFailed
 			if evidence != "" {
-				c.SubmitEvidence = evidence
+				current.SubmitEvidence = evidence
 			}
-			c.ErrorCode = code
-			c.ErrorParams = cloneParamsOrEmpty(params)
-			if c.ErrorParams == nil {
-				c.ErrorParams = map[string]string{}
+			current.ErrorCode = code
+			current.ErrorParams = cloneParamsOrEmpty(params)
+			if current.ErrorParams == nil {
+				current.ErrorParams = map[string]string{}
 			}
-			c.NextPollAt = 0
-			c.PollFailCount = 0
-			c.UpdatedAt = now
-			c.FinishedAt = now
-			changed = append(changed, i)
+			current.NextPollAt = 0
+			current.PollFailCount = 0
+			current.UpdatedAt = now
+			current.FinishedAt = now
+			stmt, err := updateTaskStatement(current)
+			if err != nil {
+				return err
+			}
+			stmts = append(stmts, stmt, deleteTaskInputsStatement(current.ID))
+			releasedTaskIDs = append(releasedTaskIDs, current.ID)
+			updated = append(updated, engine.service.presentTaskSummaryCtx(writeCtx, current))
 		}
-		return changed, nil, nil
+		if len(stmts) == 0 {
+			return nil
+		}
+		candidates := engine.service.loadTaskInputAssetIDs(writeCtx, releasedTaskIDs...)
+		_, txErr := engine.service.store.Transaction(writeCtx, stmts)
+		if txErr != nil {
+			return txErr
+		}
+		reclaimed = engine.service.reclaimReleasedInternalAssets(writeCtx, candidates)
+		return nil
 	})
-	return summary, ok
+	if dbErr != nil || len(updated) == 0 {
+		return
+	}
+	engine.service.publishDeletedAssets(reclaimed)
+	engine.service.publishTasksUpdated(updated, true)
 }
 
-func (engine *taskEngine) settleUncertainTask(
-	record TaskRecord,
-	expectedStatuses []TaskStatus,
-	evidence SubmitEvidence,
-	code string,
-	params map[string]string,
-	pollFailCount *int,
-) (TaskSummary, bool) {
+func (engine *taskEngine) settleWaveSubmitUncertain(waveTaskIDs []string, err error) {
+	code, params := taskErrorCodeParams(err)
 	if code == "" {
 		code = "remote_status_unconfirmed"
 	}
-	summary, ok, _ := engine.mutateCandidatesTx(record.ID, true, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
-		changed := make([]int, 0, len(candidates))
-		for i := range candidates {
-			c := &candidates[i]
-			if !slices.Contains(expectedStatuses, c.Status) {
+	var updated []TaskSummary
+	dbErr := engine.withDBWrite(func(writeCtx context.Context) error {
+		now := engine.nowMs()
+		stmts := make([]sqlite.Statement, 0, len(waveTaskIDs))
+		for _, taskID := range waveTaskIDs {
+			current, loadErr := engine.service.loadTaskRecord(writeCtx, taskID)
+			if loadErr != nil || current.Status != TaskStatusSubmitting {
 				continue
 			}
-			c.Status = TaskStatusUncertain
-			if evidence != "" {
-				c.SubmitEvidence = evidence
+			current.Status = TaskStatusUncertain
+			current.SubmitEvidence = SubmitEvidenceAmbiguous
+			current.ErrorCode = code
+			current.ErrorParams = cloneParamsOrEmpty(params)
+			if current.ErrorParams == nil {
+				current.ErrorParams = map[string]string{}
 			}
-			c.ErrorCode = code
-			c.ErrorParams = cloneParamsOrEmpty(params)
-			if c.ErrorParams == nil {
-				c.ErrorParams = map[string]string{}
+			current.NextPollAt = 0
+			current.UpdatedAt = now
+			stmt, err := updateTaskStatement(current)
+			if err != nil {
+				return err
 			}
-			c.NextPollAt = 0
-			c.UpdatedAt = now
-			if pollFailCount != nil {
-				c.PollFailCount = *pollFailCount
-			}
-			changed = append(changed, i)
+			stmts = append(stmts, stmt)
+			updated = append(updated, engine.service.presentTaskSummaryCtx(writeCtx, current))
 		}
-		return changed, nil, nil
+		if len(stmts) == 0 {
+			return nil
+		}
+		_, txErr := engine.service.store.Transaction(writeCtx, stmts)
+		return txErr
 	})
-	return summary, ok
+	if dbErr != nil || len(updated) == 0 {
+		return
+	}
+	engine.service.publishTasksUpdated(updated, false)
 }
 
 func archiveFailureDetails(err error) (string, map[string]string) {
@@ -1848,41 +1766,22 @@ func (engine *taskEngine) isClosed() bool {
 	return engine.closed
 }
 
-func (engine *taskEngine) bindActiveDownload(execKey, taskID string) func() {
+func (engine *taskEngine) bindActiveDownload(taskID string) func() {
 	engine.mu.Lock()
-	exec := engine.activeExec[execKey]
-	if exec == nil {
-		exec = engine.activeExec[taskID]
-	}
-	if exec != nil && exec.cancel != nil {
-		engine.activeDownloads[execKey] = exec.cancel
+	if exec := engine.activeExec[taskID]; exec != nil && exec.cancel != nil {
+		engine.activeDownloads[taskID] = exec.cancel
 	}
 	engine.mu.Unlock()
 	return func() {
 		engine.mu.Lock()
-		delete(engine.activeDownloads, execKey)
+		delete(engine.activeDownloads, taskID)
 		engine.mu.Unlock()
 	}
 }
 
-func (engine *taskEngine) cancelTaskDownloads(taskID string) {
+func (engine *taskEngine) cancelTaskDownload(taskID string) {
 	engine.mu.Lock()
-	var cancels []context.CancelFunc
-	for key, cancel := range engine.activeDownloads {
-		if isExecKeyForTask(key, taskID) && cancel != nil {
-			cancels = append(cancels, cancel)
-		}
-	}
-	engine.mu.Unlock()
-	for _, cancel := range cancels {
-		cancel()
-	}
-}
-
-func (engine *taskEngine) cancelCandidateDownload(taskID string, candidateIndex int) {
-	targetKey := candidateExecKey(taskID, candidateIndex)
-	engine.mu.Lock()
-	cancel := engine.activeDownloads[targetKey]
+	cancel := engine.activeDownloads[taskID]
 	engine.mu.Unlock()
 	if cancel != nil {
 		cancel()

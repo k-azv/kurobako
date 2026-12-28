@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -260,14 +261,25 @@ func TestSubmitNodeNativeBatchImageEndToEndAndFirstAdoptionOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.RequestedCount != 3 || task.ExecutionMode != generation.ExecutionModeNativeBatch {
+	if task.BatchID == "" || task.BatchIndex != 0 {
 		t.Fatalf("submitted task = %#v", task)
 	}
-	done := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
-		return s.Status == generation.TaskStatusSucceeded
+	var batchRows []generation.TaskSummary
+	testkit.Eventually(t, 5*time.Second, "batch succeeded", func() bool {
+		rows, err := f.catalog.ListBatchTasks(f.ctx, task.BatchID)
+		if err != nil || len(rows) != 3 {
+			return false
+		}
+		for _, r := range rows {
+			if r.Status != generation.TaskStatusSucceeded {
+				return false
+			}
+		}
+		batchRows = rows
+		return true
 	})
-	if submitCount.Load() != 1 || seenN.Load() != 3 || done.SucceededCount != 3 {
-		t.Fatalf("submitCount=%d seenN=%d done=%#v", submitCount.Load(), seenN.Load(), done)
+	if submitCount.Load() != 1 || seenN.Load() != 3 {
+		t.Fatalf("submitCount=%d seenN=%d rows=%#v", submitCount.Load(), seenN.Load(), batchRows)
 	}
 	versions, err := f.nodes.ListNodeVersions(f.ctx, imgNode.ID)
 	if err != nil {
@@ -280,8 +292,21 @@ func TestSubmitNodeNativeBatchImageEndToEndAndFirstAdoptionOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if detail.SelectedVersionID != done.AdoptedVersionID || detail.NextVersionNumber != 4 {
-		t.Fatalf("detail = %#v, adopted=%s", detail, done.AdoptedVersionID)
+	firstAdoptedVersionID := ""
+	firstAssetID := ""
+	for _, r := range batchRows {
+		if r.VersionNumber == 1 {
+			firstAdoptedVersionID = r.VersionID
+			firstAssetID = r.OutputAssetID
+			break
+		}
+	}
+	if firstAdoptedVersionID == "" || detail.SelectedVersionID != firstAdoptedVersionID || detail.NextVersionNumber != 4 {
+		t.Fatalf("detail = %#v, adopted=%s", detail, firstAdoptedVersionID)
+	}
+	rowByTask := map[string]generation.TaskSummary{}
+	for _, r := range batchRows {
+		rowByTask[r.ID] = r
 	}
 	for _, v := range versions {
 		meta, err := f.assets.GetAssetMetadata(f.ctx, v.OutputAssetID)
@@ -291,15 +316,15 @@ func TestSubmitNodeNativeBatchImageEndToEndAndFirstAdoptionOnly(t *testing.T) {
 		if strings.Contains(meta.ParamsJSON, "candidate_count") {
 			t.Fatalf("candidate_count leaked into AssetMetadata.ParamsJSON: %s", meta.ParamsJSON)
 		}
-		if v.TaskID != done.ID {
-			t.Fatalf("version %s task_id = %q, want %q", v.ID, v.TaskID, done.ID)
+		if _, ok := rowByTask[v.TaskID]; !ok || v.BatchID != task.BatchID {
+			t.Fatalf("version %s task_id=%q batch_id=%q unexpected", v.ID, v.TaskID, v.BatchID)
 		}
 	}
 
-	// 切换至非首采版本后删除首采版本及其素材，不得被 adopted_version_id 阻断
+	// 切换至非首采版本后删除首采版本及其素材不得被阻断
 	otherVersionID := ""
 	for _, v := range versions {
-		if v.ID != done.AdoptedVersionID {
+		if v.ID != firstAdoptedVersionID {
 			otherVersionID = v.ID
 			break
 		}
@@ -307,8 +332,7 @@ func TestSubmitNodeNativeBatchImageEndToEndAndFirstAdoptionOnly(t *testing.T) {
 	if _, err := f.nodes.SelectNodeVersion(f.ctx, imgNode.ID, otherVersionID); err != nil {
 		t.Fatal(err)
 	}
-	firstAssetID := done.OutputAssetID
-	if _, err := f.nodes.DeleteGenerationVersion(f.ctx, imgNode.ID, done.AdoptedVersionID); err != nil {
+	if _, err := f.nodes.DeleteGenerationVersion(f.ctx, imgNode.ID, firstAdoptedVersionID); err != nil {
 		t.Fatalf("delete first-adopted version failed: %v", err)
 	}
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{

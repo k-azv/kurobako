@@ -197,6 +197,17 @@ func waitTask(t *testing.T, catalog *generation.Service, taskID string, pred fun
 	return last
 }
 
+func waitTempRootEmpty(t *testing.T, tempRoot string, msg string) {
+	t.Helper()
+	// Worker defer removes workDir strictly after SQLite terminal status is committed.
+	var last []os.DirEntry
+	var lastErr error
+	testkit.Eventually(t, 5*time.Second, msg, func() bool {
+		last, lastErr = os.ReadDir(tempRoot)
+		return lastErr == nil && len(last) == 0
+	})
+}
+
 func waitStoredTaskStatus(t *testing.T, store *platform.Store, taskID string, want generation.TaskStatus) {
 	t.Helper()
 	testkit.Eventually(t, 5*time.Second, fmt.Sprintf("stored status %s for %s", want, taskID), func() bool {

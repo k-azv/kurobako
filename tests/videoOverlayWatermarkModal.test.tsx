@@ -1,14 +1,9 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, useRef, useState, type ComponentProps } from "react";
+import { act, type ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { queryKeys } from "@/api/queries";
-import {
-  VIDEO_WATERMARK_NOTICE_DURATION_MS,
-  type VideoWatermarkCommitInput,
-  type VideoWatermarkTarget,
-} from "@/components/shared/videoWatermark";
+import type { VideoWatermarkCommitInput } from "@/components/shared/videoWatermark";
 import { canvasStore } from "@/features/canvas/canvasStore";
-import { useCanvasVideoWatermark } from "@/features/canvas/useCanvasVideoWatermark";
 import { VideoOverlayWatermarkModal } from "@/features/video-editor/VideoOverlayWatermarkModal";
 import { encodeAppError } from "@/lib/errorMessages";
 import { activeMessages, resetLocaleForTest } from "@/lib/i18n";
@@ -17,13 +12,11 @@ import {
   Assets,
   Library,
   MediaFiles,
-  MediaJobs,
+  Tasks,
   Projects,
   type Asset,
   type AssetItem,
   type CanvasNode,
-  type JobSummary,
-  type SubmitVideoOverlayWatermarkRequest,
 } from "@/mygo";
 import {
   cleanupDom,
@@ -647,109 +640,9 @@ describe("VideoOverlayWatermarkModal", () => {
     }
   });
 
-  test("useCanvasVideoWatermark submits library item request, closes viewer first, shows notice, and clears on deletion", async () => {
-    const submitSpy = spyOn(MediaJobs, "submitVideoOverlayWatermark").mockResolvedValue({
-      id: "job-wm-1",
-      project_id: "proj-1",
-      operation: "video_overlay_watermark",
-      status: "queued",
-      progress: 0,
-      source_node_id: "node-v1",
-      source_node_name: "镜头视频",
-      source_node_kind: "video",
-      source_asset_id: "asset-v1",
-      created_at: 1,
-      updated_at: 1,
-    } satisfies JobSummary);
-    const notices: Array<{ text: string; durationMs?: number }> = [];
-    const focused: string[] = [];
-    let viewerClosed = 0;
-    let commitRef!: (input: VideoWatermarkCommitInput) => Promise<void>;
-    let openFromViewerRef!: (target: VideoWatermarkTarget) => void;
-    let clearMatchingRef!: (fn: (nodeID: string) => boolean) => void;
-    const latestTarget: { current: VideoWatermarkTarget | null } = { current: null };
-
-    function Harness() {
-      const [target, setTarget] = useState<VideoWatermarkTarget | null>(null);
-      latestTarget.current = target;
-      const flow = useRef(null);
-      const controller = useCanvasVideoWatermark({
-        projectID: "proj-1",
-        target,
-        setTarget,
-        flow,
-        setConfigurationNode: () => {},
-        closeEditing: () => {},
-        closeViewer: () => {
-          viewerClosed += 1;
-        },
-        showNotice: (text, _t, opts) => {
-          notices.push({ text, durationMs: opts?.durationMs });
-        },
-        handoffFocusToNodeCard: (id) => focused.push(id),
-      });
-      commitRef = controller.commit;
-      openFromViewerRef = controller.openFromViewer;
-      clearMatchingRef = controller.clearMatching;
-      return <div data-testid="harness">{target?.sourceNodeID ?? "none"}</div>;
-    }
-
-    try {
-      const view = await render(<Harness />);
-      await act(async () => {
-        openFromViewerRef({
-          sourceNodeID: "node-v1",
-          sourceAssetID: "asset-v1",
-          media: makeMediaPreview({ name: "镜头视频", mime_type: "video/mp4", duration_ms: 5000 }),
-        });
-      });
-      expect(viewerClosed).toBe(1);
-      expect(view.byTestID("harness").textContent).toBe("node-v1");
-
-      await act(async () => {
-        await commitRef({
-          sourceNodeID: "node-v1",
-          sourceAssetID: "asset-v1",
-          imageSource: { kind: "library_item", libraryItemID: "lib-img-1" },
-          scalePct: 25,
-          opacityPct: 70,
-          positionXPermille: 40,
-          positionYPermille: 960,
-        });
-      });
-      const req = submitSpy.mock.calls[0]![0] as SubmitVideoOverlayWatermarkRequest;
-      expect(req.watermark_library_item_id).toBe("lib-img-1");
-      expect(req.watermark_asset_id).toBeUndefined();
-      expect(req.scale_pct).toBe(25);
-      expect(req.opacity_pct).toBe(70);
-      expect(req.position_x_permille).toBe(40);
-      expect(req.position_y_permille).toBe(960);
-      expect(latestTarget.current).toBeNull();
-      expect(notices[0]?.text).toBe(activeMessages().canvasVideoWatermarkQueued("镜头视频"));
-      expect(notices[0]?.durationMs).toBe(VIDEO_WATERMARK_NOTICE_DURATION_MS);
-      expect(focused).toEqual(["node-v1"]);
-
-      // Re-open and clear when source node deleted
-      await act(async () => {
-        openFromViewerRef({
-          sourceNodeID: "node-v2",
-          sourceAssetID: "asset-v2",
-          media: makeMediaPreview({ name: "镜头2", mime_type: "video/mp4", duration_ms: 5000 }),
-        });
-      });
-      await act(async () => {
-        clearMatchingRef((id) => id === "node-v2");
-      });
-      expect(latestTarget.current).toBeNull();
-      await view.unmount();
-    } finally {
-      submitSpy.mockRestore();
-    }
-  });
-
   test("uses probed square-pixel display dimensions over coded videoWidth/videoHeight for SAR videos", async () => {
     const cors = installCorsImageMocks({ naturalWidth: 120, naturalHeight: 120 });
-    const probeSpy = spyOn(MediaJobs, "probeVideoAudio").mockResolvedValue({
+    const probeSpy = spyOn(Tasks, "probeVideoAudio").mockResolvedValue({
       has_audio: false,
       display_width: 512,
       display_height: 288,

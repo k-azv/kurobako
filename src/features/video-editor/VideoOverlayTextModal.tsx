@@ -163,7 +163,7 @@ export function VideoOverlayTextModal({
     fontSessionRef.current = reqSession;
     setFontLoading(true);
     setFontLoadError(false);
-    void api.mediaJobs
+    void api.tasks
       .listOverlayFonts()
       .then((catalog) => {
         if (!mountedRef.current || fontSessionRef.current !== reqSession) return;

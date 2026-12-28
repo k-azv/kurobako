@@ -1,12 +1,10 @@
 import type {
   ApplyVersionConfigResult,
   Asset,
-  CandidateSummary,
   CanvasNode,
   EvaluatedMode,
   EvaluatedNodeConfig,
   EvaluatedParam,
-  JobSummary,
   MediaPreview,
   ModelSummary,
   Node,
@@ -19,6 +17,7 @@ import type {
   TaskSummary,
 } from "@/mygo";
 import { promptTokensFromText } from "@/lib/promptTokens";
+import { deriveTaskUnit, type TaskUnit } from "@/lib/taskState";
 
 export function makeMediaPreview(overrides: Partial<MediaPreview> = {}): MediaPreview {
   return {
@@ -238,7 +237,8 @@ export function makeVersion(overrides: Partial<NodeVersion> = {}): NodeVersion {
     project_id: "project",
     node_id: "node",
     task_id: `task-${id}`,
-    candidate_index: 0,
+    batch_id: "",
+    batch_index: 0,
     version_number: 1,
     output_asset_id: `asset-${id}`,
     created_at: 0,
@@ -267,36 +267,20 @@ export function makeProvider(overrides: Partial<ProviderSummary> = {}): Provider
   };
 }
 
-export function makeCandidateSummary(
-  candidateIndex: number,
-  status: TaskSummary["status"],
-  overrides: Partial<CandidateSummary> = {},
-): CandidateSummary {
-  return {
-    id: `cand-${candidateIndex}`,
-    candidate_index: candidateIndex,
-    status,
-    submit_evidence: status === "pending" ? "not_sent" : "accepted",
-    allowed_actions: [],
-    progress: status === "succeeded" || status === "failed" || status === "cancelled" || status === "abandoned" ? 1 : 0,
-    error_code: "",
-    error_params: {},
-    output_asset_id: "",
-    version_id: "",
-    version_number: 0,
-    created_at: candidateIndex + 1,
-    updated_at: candidateIndex + 1,
-    finished_at: status === "succeeded" || status === "failed" || status === "cancelled" || status === "abandoned" ? candidateIndex + 2 : 0,
-    ...overrides,
-  };
-}
-
 export function makeTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSummary {
   return {
     id: "task-1",
     project_id: "project",
     node_id: "node",
     node_kind: "image",
+    target_kind: "node",
+    driver_kind: "cloud",
+    operation: "",
+    source_node_id: "",
+    derived_params_json: "{}",
+    output_node_id: "",
+    batch_id: "",
+    batch_index: 0,
     provider_id: "provider",
     model_id: "model",
     status: "pending",
@@ -304,46 +288,123 @@ export function makeTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSumma
     cancel_capability: "none",
     allowed_actions: ["withdraw"],
     protected_mode: false,
-    requested_count: 1,
-    execution_mode: "single",
-    succeeded_count: 0,
-    failed_count: 0,
-    cancelled_count: 0,
-    uncertain_count: 0,
-    adopted_version_id: "",
-    candidates: [],
     remote_task_id: "",
     progress: 0,
     finish_reason: "",
     error_code: "",
     error_params: {},
     output_asset_id: "",
+    version_id: "",
+    version_number: 0,
     created_at: 1,
     updated_at: 1,
     finished_at: 0,
+    hidden_at: 0,
     ...overrides,
   };
+}
+
+export function makeTaskUnit(overrides: Partial<TaskSummary> = {}): TaskUnit {
+  return deriveTaskUnit([makeTaskSummary(overrides)]);
+}
+
+export function makeBatchTaskMembers(
+  batchID: string,
+  statuses: readonly TaskSummary["status"][],
+  overrides: Partial<TaskSummary> = {},
+): TaskSummary[] {
+  const members = statuses.map((status, index) => {
+    const terminal =
+      status === "succeeded" ||
+      status === "failed" ||
+      status === "cancelled" ||
+      status === "abandoned";
+    return makeTaskSummary({
+      id: `${batchID}-${index}`,
+      batch_id: batchID,
+      batch_index: index,
+      status,
+      submit_evidence: status === "pending" ? "not_sent" : "accepted",
+      allowed_actions: status === "failed" ? ["retry"] : [],
+      progress: terminal ? 1 : 0,
+      finished_at: terminal ? index + 2 : 0,
+      ...overrides,
+    });
+  });
+  if (overrides.batch_allowed_actions !== undefined) {
+    return members;
+  }
+  const nonTerminal = members.filter(
+    (member) =>
+      member.status === "pending" ||
+      member.status === "submitting" ||
+      member.status === "queued" ||
+      member.status === "running" ||
+      member.status === "archiving" ||
+      member.status === "uncertain",
+  );
+  const batchActions: TaskSummary["allowed_actions"] = [];
+  if (members.some((member) => member.allowed_actions.includes("open_settings"))) {
+    batchActions.push("open_settings");
+  }
+  if (nonTerminal.length > 0) {
+    if (nonTerminal.every((member) => member.status === "pending")) {
+      batchActions.push("withdraw");
+    } else if (
+      members.some((member) => member.allowed_actions.includes("cancel")) ||
+      nonTerminal.some(
+        (member) =>
+          member.status === "pending" ||
+          (member.status === "submitting" && member.submit_evidence === "not_sent"),
+      )
+    ) {
+      batchActions.push("cancel");
+    }
+    if (members.some((member) => member.allowed_actions.includes("refresh"))) {
+      batchActions.push("refresh");
+    }
+    const allAbandonSafe = nonTerminal.every(
+      (member) =>
+        member.status !== "submitting" &&
+        (member.status !== "archiving" || member.allowed_actions.includes("abandon")),
+    );
+    if (allAbandonSafe && members.some((member) => member.allowed_actions.includes("abandon"))) {
+      batchActions.push("abandon");
+    }
+  } else if (members.some((member) => member.allowed_actions.includes("retry"))) {
+    batchActions.push("retry_failed");
+  }
+  return members.map((member) => ({
+    ...member,
+    batch_allowed_actions: batchActions.length > 0 ? [...batchActions] : undefined,
+  }));
 }
 
 function defaultRoleMetadata(role: string): { fixed: boolean } {
   return { fixed: role === "first_frame" || role === "last_frame" };
 }
 
-export function makeLocalMediaJob(overrides: Partial<JobSummary> = {}): JobSummary {
-  return {
-    id: "job-1",
-    project_id: "project",
+export function makeDerivedTask(overrides: Partial<TaskSummary> = {}): TaskSummary {
+  return makeTaskSummary({
+    id: "task-derived-1",
+    node_id: "",
+    node_kind: "video",
+    target_kind: "derived",
+    driver_kind: "local",
     operation: "video_trim",
-    status: "queued",
-    progress: 0,
     source_node_id: "node-src",
-    source_node_name: "镜头 1",
-    source_node_kind: "video",
-    source_asset_id: "asset-src",
+    output_node_id: "",
+    provider_id: "",
+    model_id: "",
+    status: "queued",
+    submit_evidence: "accepted",
+    cancel_capability: "none",
+    allowed_actions: ["cancel"],
+    progress: 0,
     created_at: 100,
     updated_at: 100,
     ...overrides,
-  };
+  });
 }
 
 export function makeApplyVersionResult(

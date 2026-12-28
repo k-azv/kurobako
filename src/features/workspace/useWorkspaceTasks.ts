@@ -10,48 +10,64 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AbandonTarget, TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
 import type { StoppedTextDecision } from "@/components/tasks/TextStopDecisionDialog";
-import { api, formatApiError, type CancelTaskResult, type TaskSummary } from "@/api/client";
+import {
+  api,
+  formatApiError,
+  type BatchCancelResult,
+  type BatchControlResult,
+  type BatchMemberError,
+  type CancelTaskResult,
+  type ProjectTasksSnapshot,
+  type TaskStatus,
+  type TaskSummary,
+} from "@/api/client";
+import { subscribeTaskProgress } from "@/api/events";
 import { fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import type {
   CanvasNodeProjectionMap,
   CanvasNoticeOptions,
   CanvasNoticeTarget,
+  LocalMediaReloadError,
 } from "@/components/shared/workspaceContracts";
 import { activeMessages } from "@/lib/i18n";
-import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
 import {
   TASK_ACTION_LABELS,
-  candidateActionKey,
   deriveProjectTaskView,
-  deriveUnifiedTaskListView,
-  hasPendingCandidateAction,
-  reconcileTaskActionResult,
+  hasPendingMemberAction,
+  isActiveTaskStatus,
+  reconcileTaskRecordResult,
   taskActionNoticeForCancel,
-  type CandidateLevelAction,
+  taskUnitKey,
+  tryTaskErrorMessage,
+  type MemberLevelAction,
   type ProjectTaskView,
   type TaskAction,
   type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
-  type TaskLevelAction,
-  type UnifiedTaskListView,
+  type TaskUnit,
+  type TaskUnitAction,
 } from "@/lib/taskState";
-import type { LocalMediaJobControl } from "./TaskListPopover";
-import { useLocalMediaJobs } from "./useLocalMediaJobs";
+import { useDerivedOutputSync, type DerivedOutputState } from "./useDerivedOutputSync";
 
-const EMPTY_TASKS: TaskSummary[] = [];
+const RECENT_COMPLETED_UNIT_LIMIT = 10;
+const EMPTY_SNAPSHOT: ProjectTasksSnapshot = { list_tasks: [], node_latest_tasks: [] };
 
-type ExecutableTaskAction = Exclude<TaskLevelAction, "stop" | "open_settings">;
-type ExecutableCandidateAction = Exclude<CandidateLevelAction, "open_settings">;
+type ExecutableMemberAction = Exclude<MemberLevelAction, "open_settings">;
+type ExecutableUnitAction = Exclude<TaskUnitAction, "stop" | "open_settings">;
 
-type GenerationTaskActionResult =
+type MemberActionOutcome =
   | { kind: "task"; task: TaskSummary }
   | { kind: "cancel"; result: CancelTaskResult };
 
-async function runGenerationTaskAction(
-  action: ExecutableTaskAction,
+type BatchActionOutcome =
+  | { kind: "batch"; result: BatchControlResult }
+  | { kind: "cancel"; result: BatchCancelResult };
+
+async function runMemberAction(
+  action: ExecutableMemberAction,
   taskID: string,
-): Promise<GenerationTaskActionResult> {
+): Promise<MemberActionOutcome> {
   switch (action) {
     case "withdraw":
       return { kind: "task", task: await api.generation.withdrawTask(taskID) };
@@ -61,43 +77,99 @@ async function runGenerationTaskAction(
       return { kind: "task", task: await api.generation.refreshTask(taskID) };
     case "abandon":
       return { kind: "task", task: await api.generation.abandonTask(taskID) };
-    case "retry_failed":
-      return { kind: "task", task: await api.generation.retryFailedCandidates(taskID) };
+    case "retry":
+      return { kind: "task", task: await api.generation.retryTask(taskID) };
   }
 }
 
-async function runGenerationCandidateAction(
-  action: ExecutableCandidateAction,
-  taskID: string,
-  candidateIndex: number,
-): Promise<GenerationTaskActionResult> {
+async function runBatchAction(
+  action: Exclude<ExecutableUnitAction, "retry">,
+  batchID: string,
+): Promise<BatchActionOutcome> {
   switch (action) {
     case "withdraw":
-      return {
-        kind: "task",
-        task: await api.generation.withdrawCandidate(taskID, candidateIndex),
-      };
+      return { kind: "batch", result: await api.generation.withdrawBatch(batchID) };
     case "cancel":
-      return {
-        kind: "cancel",
-        result: await api.generation.cancelCandidate(taskID, candidateIndex),
-      };
+      return { kind: "cancel", result: await api.generation.cancelBatch(batchID) };
     case "refresh":
-      return {
-        kind: "task",
-        task: await api.generation.refreshCandidate(taskID, candidateIndex),
-      };
+      return { kind: "batch", result: await api.generation.refreshBatch(batchID) };
     case "abandon":
-      return {
-        kind: "task",
-        task: await api.generation.abandonCandidate(taskID, candidateIndex),
-      };
-    case "retry":
-      return {
-        kind: "task",
-        task: await api.generation.retryCandidate(taskID, candidateIndex),
-      };
+      return { kind: "batch", result: await api.generation.abandonBatch(batchID) };
+    case "retry_failed":
+      return { kind: "batch", result: await api.generation.retryBatchFailed(batchID) };
   }
+}
+
+function batchMemberErrorMessage(err: BatchMemberError): string {
+  const messages = activeMessages();
+  return tryTaskErrorMessage(err.code, err.params, messages) ?? messages.taskErrUnknown();
+}
+
+function findCachedBatchEntry(
+  queryClient: ReturnType<typeof useQueryClient>,
+  taskID: string,
+): { task: TaskSummary; members: TaskSummary[] } | undefined {
+  const entries = queryClient.getQueriesData<TaskSummary[]>({
+    queryKey: ["tasks", "batch"],
+  });
+  for (const [, rows] of entries) {
+    if (!rows) continue;
+    const matched = rows.find((row) => row.id === taskID);
+    if (matched) return { task: matched, members: rows };
+  }
+  return undefined;
+}
+
+function patchSnapshotTasks(
+  current: ProjectTasksSnapshot | undefined,
+  updated: readonly TaskSummary[],
+  beforeByID: ReadonlyMap<string, TaskSummary>,
+  allowReopen: boolean,
+  cachedBatches?: ReadonlyMap<string, readonly TaskSummary[]>,
+): ProjectTasksSnapshot | undefined {
+  if (!current || updated.length === 0) return current;
+  const patchList = (rows: readonly TaskSummary[]) => {
+    let changed = false;
+    const next = rows.map((row) => {
+      const incoming = updated.find((item) => item.id === row.id);
+      if (!incoming) return row;
+      const merged = reconcileTaskRecordResult(row, incoming, beforeByID.get(row.id), {
+        allowReopen,
+      });
+      if (merged !== row) changed = true;
+      return merged;
+    });
+    return { next, changed };
+  };
+  const listRes = patchList(current.list_tasks);
+  const latestRes = patchList(current.node_latest_tasks);
+  let nextList = listRes.next;
+  let listChanged = listRes.changed;
+  if (allowReopen) {
+    for (const item of updated) {
+      if (nextList.some((row) => row.id === item.id)) continue;
+      const cached = item.batch_id ? cachedBatches?.get(item.batch_id) : undefined;
+      const fullBatch =
+        item.batch_id && !cached?.length
+          ? latestRes.next.filter((row) => row.batch_id === item.batch_id)
+          : cached;
+      if (fullBatch && fullBatch.length > 0) {
+        const missing = fullBatch.filter((member) => !nextList.some((row) => row.id === member.id));
+        if (missing.length > 0) {
+          nextList = [...missing, ...nextList];
+          listChanged = true;
+        }
+        continue;
+      }
+      nextList = [item, ...nextList];
+      listChanged = true;
+    }
+  }
+  if (!listChanged && !latestRes.changed) return current;
+  return {
+    list_tasks: listChanged ? nextList : current.list_tasks,
+    node_latest_tasks: latestRes.changed ? latestRes.next : current.node_latest_tasks,
+  };
 }
 
 interface UseWorkspaceTasksOptions {
@@ -124,28 +196,61 @@ interface TextStopDecisionState {
   frozenText: string;
 }
 
+interface TaskProgressOverlay {
+  readonly phase: string;
+  readonly percent: number;
+}
+
+function overlayActiveProgress(
+  snapshot: ProjectTasksSnapshot,
+  overlay: Readonly<Record<string, TaskProgressOverlay>>,
+): ProjectTasksSnapshot {
+  if (Object.keys(overlay).length === 0) return snapshot;
+  const apply = (rows: readonly TaskSummary[]) => {
+    let changed = false;
+    const next = rows.map((row) => {
+      if (!isActiveTaskStatus(row.status)) return row;
+      const entry = overlay[row.id];
+      if (!entry) return row;
+      const progress = entry.percent / 100;
+      if (row.progress === progress) return row;
+      changed = true;
+      return { ...row, progress };
+    });
+    return { next, changed };
+  };
+  const listRes = apply(snapshot.list_tasks);
+  const latestRes = apply(snapshot.node_latest_tasks);
+  if (!listRes.changed && !latestRes.changed) return snapshot;
+  return {
+    list_tasks: listRes.changed ? listRes.next : snapshot.list_tasks,
+    node_latest_tasks: latestRes.changed ? latestRes.next : snapshot.node_latest_tasks,
+  };
+}
+
 export interface WorkspaceTasksResult {
   taskView: ProjectTaskView;
-  unifiedTaskView: UnifiedTaskListView;
   tasksReady: boolean;
   taskControl: TaskActionController;
-  localJobControl: LocalMediaJobControl;
-  pendingTaskActions: Readonly<Record<string, TaskLevelAction>>;
-  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
-  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
+  derivedOutputState: DerivedOutputState;
+  seedDerivedStatus: (taskID: string, status: TaskStatus) => void;
+  pendingUnitActions: Readonly<Record<string, TaskUnitAction>>;
+  unitActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  unitActionNotices: Readonly<Record<string, TaskActionNotice>>;
   taskListError: string;
   isRetryingTaskList: boolean;
   retryTaskList: () => void;
   refreshOnOpen: () => void;
-  requestTaskAction: (action: TaskLevelAction, taskID: string) => void;
+  requestUnitAction: (action: TaskUnitAction, unit: TaskUnit) => void;
   focusTaskNode: (nodeID: string) => void;
   openTaskConfig: (nodeID: string) => void;
   openProvidersFromTask: () => void;
-  dismissTaskActionError: (taskID: string) => void;
-  dismissTask: (taskID: string) => void;
+  dismissUnitActionError: (unitKey: string) => void;
+  dismissUnit: (unit: TaskUnit) => void;
   clearFinishedTasks: () => void;
   abandonTarget: AbandonTarget | null;
-  abandonTask: TaskSummary | null;
+  abandonUnit: TaskUnit | null;
+  abandonMember: TaskSummary | null;
   abandonPendingAction: TaskAction | undefined;
   closeAbandonDialog: () => void;
   refreshAbandonTarget: (target: AbandonTarget) => Promise<TaskActionResult>;
@@ -168,46 +273,49 @@ export function useWorkspaceTasks({
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks.project(projectID),
     queryFn: () =>
-      fetchWithTopicFreshness("tasks", () => api.generation.listProjectTasks(projectID)),
+      fetchWithTopicFreshness("tasks", () =>
+        api.generation.getProjectTasksSnapshot(projectID, RECENT_COMPLETED_UNIT_LIMIT),
+      ),
   });
-  const tasks = tasksQuery.data ?? EMPTY_TASKS;
-  const tasksRef = useRef(tasks);
-  tasksRef.current = tasks;
+  const snapshot = tasksQuery.data ?? EMPTY_SNAPSHOT;
 
-  const [dismissedTaskIDs, setDismissedTaskIDs] = useState<Set<string>>(() => new Set());
-  const [pendingTaskActions, setPendingTaskActions] = useState<Record<string, TaskLevelAction>>({});
-  const [taskActionErrors, setTaskActionErrors] = useState<Record<string, TaskActionFailure>>({});
-  const [taskActionNotices, setTaskActionNotices] = useState<Record<string, TaskActionNotice>>({});
-  const [pendingCandidateActions, setPendingCandidateActions] = useState<
-    Record<string, CandidateLevelAction>
+  const [pendingUnitActions, setPendingUnitActions] = useState<Record<string, TaskUnitAction>>({});
+  const [unitActionErrors, setUnitActionErrors] = useState<Record<string, TaskActionFailure>>({});
+  const [unitActionNotices, setUnitActionNotices] = useState<Record<string, TaskActionNotice>>({});
+  const [pendingMemberActions, setPendingMemberActions] = useState<
+    Record<string, MemberLevelAction>
   >({});
-  const [candidateActionErrors, setCandidateActionErrors] = useState<
-    Record<string, TaskActionFailure>
-  >({});
-  const [candidateActionNotices, setCandidateActionNotices] = useState<
-    Record<string, TaskActionNotice>
-  >({});
+  const [memberActionErrors, setMemberActionErrors] = useState<Record<string, TaskActionFailure>>(
+    {},
+  );
+  const [memberActionNotices, setMemberActionNotices] = useState<Record<string, TaskActionNotice>>(
+    {},
+  );
+  const [progressOverlay, setProgressOverlay] = useState<Record<string, TaskProgressOverlay>>({});
+  const progressHighWaterSeqRef = useRef(new Map<string, number>());
   const [abandonTarget, setAbandonTarget] = useState<AbandonTarget | null>(null);
   const [stopDecision, setStopDecision] = useState<TextStopDecisionState | null>(null);
   const stopDecisionRef = useRef(stopDecision);
   stopDecisionRef.current = stopDecision;
-  const inFlightRef = useRef(new Map<string, TaskLevelAction>());
-  const candidateInFlightRef = useRef(new Map<string, CandidateLevelAction>());
+  const unitInFlightRef = useRef(new Map<string, TaskUnitAction>());
+  const memberInFlightRef = useRef(new Map<string, MemberLevelAction>());
 
   const closeTaskList = useCallback(() => {
     setTaskListOpen(false);
   }, [setTaskListOpen]);
 
-  const {
-    localJobs,
-    dismissedLocalJobIDs,
-    localJobControl,
-    localJobsError,
-    isFetchingLocalJobs,
-    refreshLocalJobs,
-    clearLocalJobs,
-  } = useLocalMediaJobs({
+  const effectiveSnapshot = useMemo(
+    () => overlayActiveProgress(snapshot, progressOverlay),
+    [progressOverlay, snapshot],
+  );
+  const taskView = useMemo(() => deriveProjectTaskView(effectiveSnapshot), [effectiveSnapshot]);
+  const taskViewRef = useRef(taskView);
+  taskViewRef.current = taskView;
+
+  const { derivedOutputState, seedDerivedStatus } = useDerivedOutputSync({
     projectID,
+    tasks: snapshot.list_tasks,
+    tasksReady: tasksQuery.isSuccess,
     nodeProjection,
     reloadCanvas,
     showCanvasNotice,
@@ -216,37 +324,69 @@ export function useWorkspaceTasks({
     closeTaskList,
   });
 
-  const taskView = useMemo(
-    () => deriveProjectTaskView(tasks, dismissedTaskIDs),
-    [dismissedTaskIDs, tasks],
-  );
-  const unifiedTaskView = useMemo(
-    () => deriveUnifiedTaskListView(taskView, localJobs, dismissedLocalJobIDs),
-    [dismissedLocalJobIDs, localJobs, taskView],
-  );
-  const unifiedTaskViewRef = useRef(unifiedTaskView);
-  unifiedTaskViewRef.current = unifiedTaskView;
+  useEffect(() => {
+    progressHighWaterSeqRef.current = new Map();
+    setProgressOverlay({});
+    return subscribeTaskProgress((event) => {
+      if (!event.task_id || !Number.isFinite(event.seq) || event.seq <= 0) return;
+      if (!Number.isFinite(event.percent)) return;
+      const task = taskViewRef.current.tasksByID.get(event.task_id);
+      if (!task || !isActiveTaskStatus(task.status)) return;
+      const lastSeq = progressHighWaterSeqRef.current.get(event.task_id) ?? 0;
+      if (event.seq <= lastSeq) return;
+      progressHighWaterSeqRef.current.set(event.task_id, event.seq);
+      const percent = Math.max(0, Math.min(100, event.percent));
+      setProgressOverlay((current) => {
+        const existing = current[event.task_id];
+        if (existing && existing.phase === event.phase && existing.percent === percent) {
+          return current;
+        }
+        return { ...current, [event.task_id]: { phase: event.phase, percent } };
+      });
+    });
+  }, [projectID]);
 
-  const runningTextTaskKey = useMemo(
-    () =>
-      tasks
-        .filter((task) => task.node_kind === "text" && task.status === "running")
-        .map((task) => task.id)
-        .sort()
-        .join("|"),
-    [tasks],
-  );
+  useEffect(() => {
+    setProgressOverlay((current) => {
+      const keys = Object.keys(current);
+      if (keys.length === 0) return current;
+      const activeIDs = new Set<string>();
+      for (const task of snapshot.list_tasks) {
+        if (isActiveTaskStatus(task.status)) activeIDs.add(task.id);
+      }
+      for (const task of snapshot.node_latest_tasks) {
+        if (isActiveTaskStatus(task.status)) activeIDs.add(task.id);
+      }
+      let next: Record<string, TaskProgressOverlay> | null = null;
+      for (const taskID of keys) {
+        if (!activeIDs.has(taskID)) {
+          if (!next) next = { ...current };
+          delete next[taskID];
+        }
+      }
+      return next ?? current;
+    });
+  }, [snapshot]);
+
+  const runningTextTaskKey = useMemo(() => {
+    const ids: string[] = [];
+    for (const task of taskView.tasksByID.values()) {
+      if (task.node_kind === "text" && task.status === "running") ids.push(task.id);
+    }
+    ids.sort();
+    return ids.join("|");
+  }, [taskView.tasksByID]);
 
   useEffect(() => {
     if (!runningTextTaskKey) return;
     let active = true;
     for (const taskID of runningTextTaskKey.split("|")) {
       void api.generation.attachTextTaskStream(taskID).then(
-        (snapshot) => {
-          if (!active || !snapshot.attached || snapshot.phase !== "awaiting_decision") return;
-          const task = tasksRef.current.find((item) => item.id === taskID);
+        (streamSnap) => {
+          if (!active || !streamSnap.attached || streamSnap.phase !== "awaiting_decision") return;
+          const task = taskViewRef.current.tasksByID.get(taskID);
           if (!task) return;
-          const frozenText = snapshot.frozen_text ?? snapshot.text ?? "";
+          const frozenText = streamSnap.frozen_text ?? streamSnap.text ?? "";
           setStopDecision((current) => current ?? { taskID, task, frozenText });
         },
         () => {},
@@ -257,32 +397,49 @@ export function useWorkspaceTasks({
     };
   }, [projectID, runningTextTaskKey]);
 
-  const abandonTask = useMemo(
-    () => (abandonTarget ? (taskView.tasksByID.get(abandonTarget.taskID) ?? null) : null),
+  const abandonUnit = useMemo(
+    () =>
+      abandonTarget?.kind === "batch"
+        ? (taskView.unitsByKey.get(`b:${abandonTarget.batchID}`) ?? null)
+        : null,
+    [abandonTarget, taskView.unitsByKey],
+  );
+  const abandonMember = useMemo(
+    () =>
+      abandonTarget?.kind === "task"
+        ? (taskView.tasksByID.get(abandonTarget.taskID) ?? null)
+        : null,
     [abandonTarget, taskView.tasksByID],
   );
 
   useEffect(() => {
     if (!abandonTarget) return;
-    if (!abandonTask) {
-      setAbandonTarget(null);
-      return;
-    }
-    if (
-      abandonTarget.kind === "candidate" &&
-      !abandonTask.candidates.some((item) => item.candidate_index === abandonTarget.candidateIndex)
-    ) {
-      setAbandonTarget(null);
-    }
-  }, [abandonTarget, abandonTask]);
+    if (abandonTarget.kind === "batch" && !abandonUnit) setAbandonTarget(null);
+    if (abandonTarget.kind === "task" && !abandonMember) setAbandonTarget(null);
+  }, [abandonMember, abandonTarget, abandonUnit]);
 
-  const hasInFlightCandidateForTask = useCallback(
-    (taskID: string): boolean => hasPendingCandidateAction(taskID, candidateInFlightRef.current),
-    [],
-  );
+  const setUnitError = useCallback((unitKey: string, failure: TaskActionFailure | undefined) => {
+    setUnitActionErrors((current) => {
+      if (!failure && !(unitKey in current)) return current;
+      const next = { ...current };
+      if (failure) next[unitKey] = failure;
+      else delete next[unitKey];
+      return next;
+    });
+  }, []);
 
-  const setActionError = useCallback((taskID: string, failure: TaskActionFailure | undefined) => {
-    setTaskActionErrors((current) => {
+  const setUnitNotice = useCallback((unitKey: string, notice: TaskActionNotice | undefined) => {
+    setUnitActionNotices((current) => {
+      if (!notice && !(unitKey in current)) return current;
+      const next = { ...current };
+      if (notice) next[unitKey] = notice;
+      else delete next[unitKey];
+      return next;
+    });
+  }, []);
+
+  const setMemberError = useCallback((taskID: string, failure: TaskActionFailure | undefined) => {
+    setMemberActionErrors((current) => {
       if (!failure && !(taskID in current)) return current;
       const next = { ...current };
       if (failure) next[taskID] = failure;
@@ -291,8 +448,8 @@ export function useWorkspaceTasks({
     });
   }, []);
 
-  const setActionNotice = useCallback((taskID: string, notice: TaskActionNotice | undefined) => {
-    setTaskActionNotices((current) => {
+  const setMemberNotice = useCallback((taskID: string, notice: TaskActionNotice | undefined) => {
+    setMemberActionNotices((current) => {
       if (!notice && !(taskID in current)) return current;
       const next = { ...current };
       if (notice) next[taskID] = notice;
@@ -301,166 +458,205 @@ export function useWorkspaceTasks({
     });
   }, []);
 
-  const setCandidateError = useCallback((key: string, failure: TaskActionFailure | undefined) => {
-    setCandidateActionErrors((current) => {
-      if (!failure && !(key in current)) return current;
-      const next = { ...current };
-      if (failure) next[key] = failure;
-      else delete next[key];
-      return next;
-    });
-  }, []);
-
-  const setCandidateNotice = useCallback((key: string, notice: TaskActionNotice | undefined) => {
-    setCandidateActionNotices((current) => {
-      if (!notice && !(key in current)) return current;
-      const next = { ...current };
-      if (notice) next[key] = notice;
-      else delete next[key];
-      return next;
-    });
-  }, []);
-
-  const applyTaskResult = useCallback(
-    (updated: TaskSummary, beforeTask?: TaskSummary, allowReopen = false): TaskSummary => {
-      let effective = updated;
-      queryClient.setQueryData<TaskSummary[]>(queryKeys.tasks.project(projectID), (current) => {
-        const list = current ?? [];
-        const cached = list.find((item) => item.id === updated.id);
-        effective = reconcileTaskActionResult(cached, updated, beforeTask, { allowReopen });
-        if (effective === cached) return current;
-        return cached
-          ? list.map((item) => (item.id === updated.id ? effective : item))
-          : [effective, ...list];
-      });
-      return effective;
+  const applyTaskUpdates = useCallback(
+    (
+      updated: readonly TaskSummary[],
+      beforeByID: ReadonlyMap<string, TaskSummary>,
+      allowReopen = false,
+    ) => {
+      const cachedBatches = new Map<string, readonly TaskSummary[]>();
+      const updatesByBatch = new Map<string, TaskSummary[]>();
+      for (const item of updated) {
+        if (!item.batch_id) continue;
+        const group = updatesByBatch.get(item.batch_id);
+        if (group) group.push(item);
+        else updatesByBatch.set(item.batch_id, [item]);
+      }
+      for (const [batchID, batchUpdates] of updatesByBatch) {
+        const key = queryKeys.tasks.batch(batchID);
+        const existing = queryClient.getQueryData<TaskSummary[]>(key);
+        if (!existing || existing.length === 0) continue;
+        const latestBatchActions = batchUpdates[batchUpdates.length - 1]?.batch_allowed_actions;
+        const nextBatch = existing.map((row) => {
+          const incoming = batchUpdates.find((item) => item.id === row.id);
+          if (!incoming) {
+            return latestBatchActions !== undefined
+              ? { ...row, batch_allowed_actions: latestBatchActions }
+              : row;
+          }
+          return reconcileTaskRecordResult(row, incoming, beforeByID.get(row.id), {
+            allowReopen,
+          });
+        });
+        queryClient.setQueryData<TaskSummary[]>(key, nextBatch);
+        cachedBatches.set(batchID, nextBatch);
+      }
+      queryClient.setQueryData<ProjectTasksSnapshot>(
+        queryKeys.tasks.project(projectID),
+        (current) => patchSnapshotTasks(current, updated, beforeByID, allowReopen, cachedBatches),
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
     },
     [projectID, queryClient],
   );
 
-  const undismissTask = useCallback((taskID: string) => {
-    setDismissedTaskIDs((current) => {
-      if (!current.has(taskID)) return current;
-      const next = new Set(current);
-      next.delete(taskID);
-      return next;
-    });
-  }, []);
-
-  const executeAction = useCallback(
-    async (executable: ExecutableTaskAction, taskID: string): Promise<TaskActionResult> => {
-      if (inFlightRef.current.has(taskID) || hasInFlightCandidateForTask(taskID)) return {};
-      const beforeTask = tasksRef.current.find((value) => value.id === taskID);
+  const executeMemberAction = useCallback(
+    async (executable: ExecutableMemberAction, taskID: string): Promise<TaskActionResult> => {
+      const snapshotBeforeTask = taskViewRef.current.tasksByID.get(taskID);
+      const cachedBatch = snapshotBeforeTask
+        ? undefined
+        : findCachedBatchEntry(queryClient, taskID);
+      const beforeTask = snapshotBeforeTask ?? cachedBatch?.task;
+      const isStandalone = !beforeTask?.batch_id;
+      const unitKey = beforeTask ? taskUnitKey(beforeTask) : `t:${taskID}`;
+      if (isStandalone) {
+        if (unitInFlightRef.current.has(unitKey)) return {};
+      } else if (unitInFlightRef.current.has(unitKey) || memberInFlightRef.current.has(taskID)) {
+        return {};
+      }
+      const setPending = () => {
+        if (isStandalone) {
+          setPendingUnitActions(Object.fromEntries(unitInFlightRef.current.entries()));
+        } else {
+          setPendingMemberActions(Object.fromEntries(memberInFlightRef.current.entries()));
+        }
+      };
+      const setActionError = (failure: TaskActionFailure | undefined) => {
+        if (isStandalone) setUnitError(unitKey, failure);
+        else setMemberError(taskID, failure);
+      };
+      const setActionNotice = (notice: TaskActionNotice | undefined) => {
+        if (isStandalone) setUnitNotice(unitKey, notice);
+        else setMemberNotice(taskID, notice);
+      };
       if (beforeTask && !beforeTask.allowed_actions.includes(executable)) {
         const message = activeMessages().workspaceTaskActionStateStale(
           TASK_ACTION_LABELS[executable],
         );
-        setActionError(taskID, { action: executable, message });
+        setActionError({ action: executable, message });
         return { error: message };
       }
-
-      inFlightRef.current.set(taskID, executable);
-      setActionError(taskID, undefined);
-      setActionNotice(taskID, undefined);
-      setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
+      if (isStandalone) unitInFlightRef.current.set(unitKey, executable);
+      else memberInFlightRef.current.set(taskID, executable);
+      setActionError(undefined);
+      setActionNotice(undefined);
+      setPending();
       try {
-        const outcome = await runGenerationTaskAction(executable, taskID);
+        const outcome = await runMemberAction(executable, taskID);
         const updated = outcome.kind === "cancel" ? outcome.result.task : outcome.task;
-        const allowReopen = executable === "retry_failed";
-        if (allowReopen) {
-          undismissTask(taskID);
-        }
+        const allowReopen = executable === "retry";
         if (outcome.kind === "cancel") {
-          setActionNotice(taskID, taskActionNoticeForCancel(outcome.result.outcome));
+          setActionNotice(taskActionNoticeForCancel(outcome.result.outcome));
         }
-        return { task: applyTaskResult(updated, beforeTask, allowReopen) };
+        if (executable === "retry") {
+          setProgressOverlay((current) => {
+            if (!(updated.id in current)) return current;
+            const next = { ...current };
+            delete next[updated.id];
+            return next;
+          });
+          if (updated.target_kind === "derived") {
+            seedDerivedStatus(updated.id, updated.status);
+          }
+        }
+        const beforeByID = new Map<string, TaskSummary>();
+        if (beforeTask) beforeByID.set(beforeTask.id, beforeTask);
+        applyTaskUpdates([updated], beforeByID, allowReopen);
+        return { task: updated };
       } catch (cause) {
         const message = formatApiError(cause, "task");
-        setActionError(taskID, { action: executable, message });
-        setActionNotice(taskID, undefined);
+        setActionError({ action: executable, message });
+        setActionNotice(undefined);
         return { error: message };
       } finally {
-        inFlightRef.current.delete(taskID);
-        setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
-        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
+        if (isStandalone) unitInFlightRef.current.delete(unitKey);
+        else memberInFlightRef.current.delete(taskID);
+        setPending();
       }
     },
     [
-      applyTaskResult,
-      hasInFlightCandidateForTask,
-      projectID,
+      applyTaskUpdates,
       queryClient,
-      setActionError,
-      setActionNotice,
-      undismissTask,
+      seedDerivedStatus,
+      setMemberError,
+      setMemberNotice,
+      setUnitError,
+      setUnitNotice,
     ],
   );
 
-  const executeCandidateAction = useCallback(
+  const executeBatchUnitAction = useCallback(
     async (
-      executable: ExecutableCandidateAction,
-      taskID: string,
-      candidateIndex: number,
+      executable: Exclude<ExecutableUnitAction, "retry">,
+      unit: TaskUnit,
     ): Promise<TaskActionResult> => {
-      const key = candidateActionKey(taskID, candidateIndex);
-      if (inFlightRef.current.has(taskID) || candidateInFlightRef.current.has(key)) return {};
-      const beforeTask = tasksRef.current.find((value) => value.id === taskID);
-      const beforeCandidate = beforeTask?.candidates.find(
-        (item) => item.candidate_index === candidateIndex,
-      );
-      if (beforeCandidate && !beforeCandidate.allowed_actions.includes(executable)) {
+      if (
+        unitInFlightRef.current.has(unit.key) ||
+        hasPendingMemberAction(unit, memberInFlightRef.current)
+      ) {
+        return {};
+      }
+      if (!unit.allowed_actions.includes(executable)) {
         const message = activeMessages().workspaceTaskActionStateStale(
           TASK_ACTION_LABELS[executable],
         );
-        setCandidateError(key, { action: executable, message });
+        setUnitError(unit.key, { action: executable, message });
         return { error: message };
       }
-
-      candidateInFlightRef.current.set(key, executable);
-      setCandidateError(key, undefined);
-      setCandidateNotice(key, undefined);
-      setPendingCandidateActions(Object.fromEntries(candidateInFlightRef.current.entries()));
+      unitInFlightRef.current.set(unit.key, executable);
+      setUnitError(unit.key, undefined);
+      setUnitNotice(unit.key, undefined);
+      setPendingUnitActions(Object.fromEntries(unitInFlightRef.current.entries()));
       try {
-        const outcome = await runGenerationCandidateAction(executable, taskID, candidateIndex);
-        const updated = outcome.kind === "cancel" ? outcome.result.task : outcome.task;
-        const allowReopen = executable === "retry";
-        if (allowReopen) {
-          undismissTask(taskID);
-        }
+        const outcome = await runBatchAction(executable, unit.batch_id);
+        const tasks = outcome.result.tasks;
+        const allowReopen = executable === "retry_failed";
         if (outcome.kind === "cancel") {
-          setCandidateNotice(key, taskActionNoticeForCancel(outcome.result.outcome));
+          setUnitNotice(unit.key, taskActionNoticeForCancel(outcome.result.outcome));
         }
-        return { task: applyTaskResult(updated, beforeTask, allowReopen) };
+        if (outcome.result.errors?.length) {
+          for (const memberErr of outcome.result.errors) {
+            setMemberError(memberErr.task_id, {
+              action: executable === "retry_failed" ? "retry" : executable,
+              message: batchMemberErrorMessage(memberErr),
+            });
+          }
+        }
+        const beforeByID = new Map(unit.members.map((member) => [member.id, member]));
+        applyTaskUpdates(tasks, beforeByID, allowReopen);
+        return { unit: taskViewRef.current.unitsByKey.get(unit.key) ?? unit };
       } catch (cause) {
         const message = formatApiError(cause, "task");
-        setCandidateError(key, { action: executable, message });
-        setCandidateNotice(key, undefined);
+        setUnitError(unit.key, { action: executable, message });
+        setUnitNotice(unit.key, undefined);
         return { error: message };
       } finally {
-        candidateInFlightRef.current.delete(key);
-        setPendingCandidateActions(Object.fromEntries(candidateInFlightRef.current.entries()));
-        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
+        unitInFlightRef.current.delete(unit.key);
+        setPendingUnitActions(Object.fromEntries(unitInFlightRef.current.entries()));
       }
     },
-    [applyTaskResult, projectID, queryClient, setCandidateError, setCandidateNotice, undismissTask],
+    [applyTaskUpdates, setMemberError, setUnitError, setUnitNotice],
   );
 
   const executeStopAction = useCallback(
-    async (taskID: string): Promise<TaskActionResult> => {
-      if (inFlightRef.current.has(taskID) || hasInFlightCandidateForTask(taskID)) return {};
-      const beforeTask = tasksRef.current.find((value) => value.id === taskID);
-      if (beforeTask && !beforeTask.allowed_actions.includes("stop")) {
+    async (unit: TaskUnit): Promise<TaskActionResult> => {
+      const taskID = unit.id;
+      if (unitInFlightRef.current.has(unit.key) || memberInFlightRef.current.has(taskID)) return {};
+      if (!unit.allowed_actions.includes("stop")) {
         const message = activeMessages().workspaceTaskActionStateStale(TASK_ACTION_LABELS.stop);
-        setActionError(taskID, { action: "stop", message });
+        setUnitError(unit.key, { action: "stop", message });
         return { error: message };
       }
-      inFlightRef.current.set(taskID, "stop");
-      setActionError(taskID, undefined);
-      setActionNotice(taskID, undefined);
-      setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
+      unitInFlightRef.current.set(unit.key, "stop");
+      setUnitError(unit.key, undefined);
+      setUnitNotice(unit.key, undefined);
+      setPendingUnitActions(Object.fromEntries(unitInFlightRef.current.entries()));
       try {
         const result = await api.generation.stopTextTask(taskID);
-        const effectiveTask = applyTaskResult(result.task, beforeTask);
+        const beforeTask = taskViewRef.current.tasksByID.get(taskID);
+        const beforeByID = new Map<string, TaskSummary>();
+        if (beforeTask) beforeByID.set(beforeTask.id, beforeTask);
+        applyTaskUpdates([result.task], beforeByID);
         if (result.outcome === "awaiting_decision") {
           setStopDecision({
             taskID,
@@ -470,25 +666,17 @@ export function useWorkspaceTasks({
         } else {
           setStopDecision((current) => (current?.taskID === taskID ? null : current));
         }
-        return { task: effectiveTask };
+        return { task: result.task };
       } catch (cause) {
         const message = formatApiError(cause, "task");
-        setActionError(taskID, { action: "stop", message });
+        setUnitError(unit.key, { action: "stop", message });
         return { error: message };
       } finally {
-        inFlightRef.current.delete(taskID);
-        setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
-        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
+        unitInFlightRef.current.delete(unit.key);
+        setPendingUnitActions(Object.fromEntries(unitInFlightRef.current.entries()));
       }
     },
-    [
-      applyTaskResult,
-      hasInFlightCandidateForTask,
-      projectID,
-      queryClient,
-      setActionError,
-      setActionNotice,
-    ],
+    [applyTaskUpdates, setUnitError, setUnitNotice],
   );
 
   const resolveStopDecision = useCallback(
@@ -496,30 +684,28 @@ export function useWorkspaceTasks({
       const current = stopDecisionRef.current;
       if (!current) return {};
       const taskID = current.taskID;
-      const beforeTask = tasksRef.current.find((value) => value.id === taskID);
+      const beforeTask = taskViewRef.current.tasksByID.get(taskID);
       try {
         const updated = await api.generation.resolveStoppedTextTask(taskID, decision);
-        const effectiveTask = applyTaskResult(updated, beforeTask);
+        const beforeByID = new Map<string, TaskSummary>();
+        if (beforeTask) beforeByID.set(beforeTask.id, beforeTask);
+        applyTaskUpdates([updated], beforeByID);
         setStopDecision((existing) => (existing?.taskID === taskID ? null : existing));
-        return { task: effectiveTask };
+        return { task: updated };
       } catch (cause) {
         return { error: formatApiError(cause, "task") };
-      } finally {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
       }
     },
-    [applyTaskResult, projectID, queryClient],
+    [applyTaskUpdates],
   );
 
   const refetchTasks = tasksQuery.refetch;
   const refreshOnOpen = useCallback(() => {
     void refetchTasks();
-    void refreshLocalJobs();
-  }, [refetchTasks, refreshLocalJobs]);
+  }, [refetchTasks]);
   const retryTaskList = useCallback(() => {
     void refetchTasks();
-    void refreshLocalJobs();
-  }, [refetchTasks, refreshLocalJobs]);
+  }, [refetchTasks]);
 
   const focusTaskNode = useCallback(
     (nodeID: string) => {
@@ -542,170 +728,170 @@ export function useWorkspaceTasks({
     openProviderManager();
   }, [openProviderManager, setTaskListOpen]);
 
-  const requestTaskAction = useCallback(
-    (action: TaskLevelAction, taskID: string) => {
-      switch (action) {
-        case "open_settings":
-          openProvidersFromTask();
-          return;
-        case "abandon":
-          setAbandonTarget({ kind: "task", taskID });
-          return;
-        case "stop":
-          void executeStopAction(taskID);
-          return;
-        case "withdraw":
-        case "cancel":
-        case "refresh":
-        case "retry_failed":
-          void executeAction(action, taskID);
-          return;
+  const requestUnitAction = useCallback(
+    (action: TaskUnitAction, unit: TaskUnit) => {
+      if (action === "open_settings") {
+        openProvidersFromTask();
+        return;
       }
+      if (action === "stop") {
+        void executeStopAction(unit);
+        return;
+      }
+      if (action === "abandon") {
+        setAbandonTarget(
+          unit.is_batch
+            ? { kind: "batch", batchID: unit.batch_id }
+            : { kind: "task", taskID: unit.id },
+        );
+        return;
+      }
+      if (unit.is_batch) {
+        if (action === "retry") return;
+        void executeBatchUnitAction(action, unit);
+        return;
+      }
+      if (action === "retry_failed") {
+        void executeMemberAction("retry", unit.id);
+        return;
+      }
+      void executeMemberAction(action, unit.id);
     },
-    [executeAction, executeStopAction, openProvidersFromTask],
+    [executeBatchUnitAction, executeMemberAction, executeStopAction, openProvidersFromTask],
   );
 
-  const requestCandidateAction = useCallback(
-    (action: CandidateLevelAction, taskID: string, candidateIndex: number) => {
-      switch (action) {
-        case "open_settings":
-          openProvidersFromTask();
-          return;
-        case "abandon":
-          setAbandonTarget({ kind: "candidate", taskID, candidateIndex });
-          return;
-        case "withdraw":
-        case "cancel":
-        case "refresh":
-        case "retry":
-          void executeCandidateAction(action, taskID, candidateIndex);
-          return;
+  const requestMemberAction = useCallback(
+    (action: MemberLevelAction, taskID: string) => {
+      if (action === "open_settings") {
+        openProvidersFromTask();
+        return;
       }
+      if (action === "abandon") {
+        setAbandonTarget({ kind: "task", taskID });
+        return;
+      }
+      void executeMemberAction(action, taskID);
     },
-    [executeCandidateAction, openProvidersFromTask],
+    [executeMemberAction, openProvidersFromTask],
   );
 
-  const dismissTaskActionError = useCallback(
+  const dismissUnitActionError = useCallback(
+    (unitKey: string) => {
+      setUnitError(unitKey, undefined);
+      setUnitNotice(unitKey, undefined);
+    },
+    [setUnitError, setUnitNotice],
+  );
+
+  const dismissMemberFeedback = useCallback(
     (taskID: string) => {
-      setActionError(taskID, undefined);
-      setActionNotice(taskID, undefined);
+      setMemberError(taskID, undefined);
+      setMemberNotice(taskID, undefined);
     },
-    [setActionError, setActionNotice],
+    [setMemberError, setMemberNotice],
   );
 
-  const dismissCandidateFeedback = useCallback(
-    (taskID: string, candidateIndex: number) => {
-      const key = candidateActionKey(taskID, candidateIndex);
-      setCandidateError(key, undefined);
-      setCandidateNotice(key, undefined);
+  const dismissUnit = useCallback(
+    (unit: TaskUnit) => {
+      const request = unit.is_batch
+        ? api.generation.hideBatch(unit.batch_id).then(() => {})
+        : api.generation.hideTask(unit.id).then(() => {});
+      void request
+        .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all }))
+        .catch(() => {});
     },
-    [setCandidateError, setCandidateNotice],
+    [queryClient],
   );
-
-  const dismissTask = useCallback((taskID: string) => {
-    setDismissedTaskIDs((current) => {
-      if (current.has(taskID)) return current;
-      const next = new Set(current);
-      next.add(taskID);
-      return next;
-    });
-  }, []);
 
   const clearFinishedTasks = useCallback(() => {
-    const { clearableGenerationTaskIDs, clearableLocalJobIDs } = unifiedTaskViewRef.current;
-    if (clearableGenerationTaskIDs.length > 0) {
-      setDismissedTaskIDs((current) => {
-        let changed = false;
-        const next = new Set(current);
-        for (const taskID of clearableGenerationTaskIDs) {
-          if (next.has(taskID)) continue;
-          next.add(taskID);
-          changed = true;
-        }
-        return changed ? next : current;
-      });
-    }
-    clearLocalJobs(clearableLocalJobIDs);
-  }, [clearLocalJobs]);
+    if (taskViewRef.current.clearableCompletedUnitKeys.length === 0) return;
+    void api.generation
+      .hideCompletedTasks(projectID)
+      .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all }))
+      .catch(() => {});
+  }, [projectID, queryClient]);
 
   const closeAbandonDialog = useCallback(() => setAbandonTarget(null), []);
   const refreshAbandonTarget = useCallback(
-    (target: AbandonTarget) =>
-      target.kind === "candidate"
-        ? executeCandidateAction("refresh", target.taskID, target.candidateIndex)
-        : executeAction("refresh", target.taskID),
-    [executeAction, executeCandidateAction],
+    (target: AbandonTarget) => {
+      if (target.kind === "task") return executeMemberAction("refresh", target.taskID);
+      const unit = taskViewRef.current.unitsByKey.get(`b:${target.batchID}`);
+      return unit ? executeBatchUnitAction("refresh", unit) : Promise.resolve({});
+    },
+    [executeBatchUnitAction, executeMemberAction],
   );
   const confirmAbandonTarget = useCallback(
-    (target: AbandonTarget) =>
-      target.kind === "candidate"
-        ? executeCandidateAction("abandon", target.taskID, target.candidateIndex)
-        : executeAction("abandon", target.taskID),
-    [executeAction, executeCandidateAction],
+    (target: AbandonTarget) => {
+      if (target.kind === "task") return executeMemberAction("abandon", target.taskID);
+      const unit = taskViewRef.current.unitsByKey.get(`b:${target.batchID}`);
+      return unit ? executeBatchUnitAction("abandon", unit) : Promise.resolve({});
+    },
+    [executeBatchUnitAction, executeMemberAction],
   );
 
   const taskControl = useMemo<TaskActionController>(
     () => ({
-      pendingTaskActions,
-      taskActionErrors,
-      taskActionNotices,
-      onTaskAction: requestTaskAction,
-      onDismissTaskFeedback: dismissTaskActionError,
-      pendingCandidateActions,
-      candidateActionErrors,
-      candidateActionNotices,
-      onCandidateAction: requestCandidateAction,
-      onDismissCandidateFeedback: dismissCandidateFeedback,
+      pendingUnitActions,
+      unitActionErrors,
+      unitActionNotices,
+      onUnitAction: requestUnitAction,
+      onDismissUnitFeedback: dismissUnitActionError,
+      pendingMemberActions,
+      memberActionErrors,
+      memberActionNotices,
+      onMemberAction: requestMemberAction,
+      onDismissMemberFeedback: dismissMemberFeedback,
     }),
     [
-      candidateActionErrors,
-      candidateActionNotices,
-      dismissCandidateFeedback,
-      dismissTaskActionError,
-      pendingCandidateActions,
-      pendingTaskActions,
-      requestCandidateAction,
-      requestTaskAction,
-      taskActionErrors,
-      taskActionNotices,
+      dismissMemberFeedback,
+      dismissUnitActionError,
+      memberActionErrors,
+      memberActionNotices,
+      pendingMemberActions,
+      pendingUnitActions,
+      requestMemberAction,
+      requestUnitAction,
+      unitActionErrors,
+      unitActionNotices,
     ],
   );
 
   const abandonPendingAction = useMemo<TaskAction | undefined>(() => {
     if (!abandonTarget) return undefined;
-    if (abandonTarget.kind === "candidate") {
-      return pendingCandidateActions[
-        candidateActionKey(abandonTarget.taskID, abandonTarget.candidateIndex)
-      ];
+    if (abandonTarget.kind === "task") {
+      return (
+        pendingMemberActions[abandonTarget.taskID] ??
+        pendingUnitActions[`t:${abandonTarget.taskID}`]
+      );
     }
-    return pendingTaskActions[abandonTarget.taskID];
-  }, [abandonTarget, pendingCandidateActions, pendingTaskActions]);
+    return pendingUnitActions[`b:${abandonTarget.batchID}`];
+  }, [abandonTarget, pendingMemberActions, pendingUnitActions]);
 
-  const taskListError =
-    (tasksQuery.isError ? formatApiError(tasksQuery.error, "task") : "") || localJobsError;
+  const taskListError = tasksQuery.isError ? formatApiError(tasksQuery.error, "task") : "";
 
   return {
     taskView,
-    unifiedTaskView,
     tasksReady: tasksQuery.isSuccess,
     taskControl,
-    localJobControl,
-    pendingTaskActions,
-    taskActionErrors,
-    taskActionNotices,
+    derivedOutputState,
+    seedDerivedStatus,
+    pendingUnitActions,
+    unitActionErrors,
+    unitActionNotices,
     taskListError,
-    isRetryingTaskList: tasksQuery.isFetching || isFetchingLocalJobs,
+    isRetryingTaskList: tasksQuery.isFetching,
     retryTaskList,
     refreshOnOpen,
-    requestTaskAction,
+    requestUnitAction,
     focusTaskNode,
     openTaskConfig,
     openProvidersFromTask,
-    dismissTaskActionError,
-    dismissTask,
+    dismissUnitActionError,
+    dismissUnit,
     clearFinishedTasks,
     abandonTarget,
-    abandonTask,
+    abandonUnit,
+    abandonMember,
     abandonPendingAction,
     closeAbandonDialog,
     refreshAbandonTarget,

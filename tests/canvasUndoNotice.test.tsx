@@ -116,7 +116,7 @@ async function mountUndoCanvasDirect(options: {
       ref={canvasRef}
       projectID={project.id}
       viewport={project.viewport}
-      taskView={deriveProjectTaskView([], new Set<string>())}
+      taskView={deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] })}
       pendingTaskActions={{}}
       taskActionErrors={{}}
       taskActionNotices={{}}

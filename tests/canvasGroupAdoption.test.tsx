@@ -626,31 +626,8 @@ describe("canvas group adoption and menu eject integration", () => {
             deleted_group_ids: groups.length === 0 ? ["g1"] : [],
           };
         }
-        if (method === "Generation.ListProjectTasks") {
-          return [
-            {
-              id: "task-lock-n1",
-              project_id: project.id,
-              node_id: "n1",
-              node_kind: "image",
-              provider_id: "provider",
-              model_id: "model",
-              status: "running",
-              submit_evidence: "sent",
-              cancel_capability: "none",
-              allowed_actions: [],
-              protected_mode: false,
-              remote_task_id: "",
-              progress: 0.5,
-              finish_reason: "",
-              error_code: "",
-              error_params: {},
-              output_asset_id: "",
-              created_at: 1,
-              updated_at: 1,
-              finished_at: 0,
-            },
-          ];
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          return { list_tasks: [], node_latest_tasks: [] };
         }
         if (method === "Nodes.ListNodeVersions") return [];
         return undefined;

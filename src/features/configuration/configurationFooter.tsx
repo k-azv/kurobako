@@ -1,32 +1,15 @@
 import {
   forwardRef,
   memo,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
   type ButtonHTMLAttributes,
   type Dispatch,
   type ReactElement,
-  type RefObject,
   type SetStateAction,
 } from "react";
-import { ArrowUp, ChevronDown, LoaderCircle, Lock, Server, Settings } from "@/components/ui/icons";
-import { activeMessages, useLocale } from "@/lib/i18n";
+import { ArrowUp, ChevronDown, LoaderCircle, Lock, Settings } from "@/components/ui/icons";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import {
-  ComboboxCollection,
-  ComboboxEmpty,
-  ComboboxGroup,
-  ComboboxGroupLabel,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-  ComboboxRoot,
-  ComboboxSearch,
-  ComboboxStatus,
-  ComboboxTrigger,
-} from "@/components/ui/combobox";
+import { ModelPicker } from "@/components/shared/ModelPicker";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TooltipHint } from "@/components/ui/tooltip";
 import {
@@ -41,314 +24,8 @@ import {
   ParameterControl,
 } from "./ConfigurationControls";
 import { lockSourceLabel, parameterOptionLabel } from "@/lib/catalogLabels";
-import { modelKey, type ConfigReadiness } from "./configFormHelpers";
+import type { ConfigReadiness } from "./configFormHelpers";
 import { TextModelEffortControl } from "./TextModelEffortControl";
-
-interface ModelOption {
-  key: string;
-  label: string;
-  providerID: string;
-  providerName: string;
-  modelID: string;
-}
-
-interface ModelGroup {
-  label: string;
-  items: ModelOption[];
-}
-
-interface ConfigurationModelPickerProps {
-  modelPopoverOpen: boolean;
-  setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
-  readOnly: boolean;
-  suspended: boolean;
-  modelDisplay: { name: string; provider: string };
-  modelStatus?: string;
-  modelUnavailable: boolean;
-  modelReason: string;
-  onOpenProviders: () => void;
-  models: ModelSummary[];
-  providerID?: string;
-  modelID?: string;
-  changeModel: (providerID: string, modelID: string) => void;
-}
-
-function modelMatches(option: ModelOption, query: string): boolean {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  return (
-    !normalizedQuery ||
-    `${option.label} ${option.providerName} ${option.modelID}`
-      .toLocaleLowerCase()
-      .includes(normalizedQuery)
-  );
-}
-
-function buildModelGroups(
-  options: ModelOption[],
-  selected: ModelOption | null,
-  query: string,
-): { visible: ModelOption[]; groups: ModelGroup[] } {
-  const visible = options.filter((option) => modelMatches(option, query));
-  const pinned = selected && modelMatches(selected, query) ? selected : undefined;
-  const groups: ModelGroup[] = pinned
-    ? [{ label: activeMessages().panelModelGroupCurrent(), items: [pinned] }]
-    : [];
-  const providerGroups = new Map<string, ModelOption[]>();
-  for (const option of visible) {
-    if (pinned && option.key === pinned.key) continue;
-    const group = providerGroups.get(option.providerName);
-    if (group) group.push(option);
-    else providerGroups.set(option.providerName, [option]);
-  }
-  for (const [label, items] of providerGroups) groups.push({ label, items });
-  return { visible, groups };
-}
-
-function modelStatusText(modelsLength: number, visibleLength: number, query: string): string {
-  const messages = activeMessages();
-  if (modelsLength === 0) return messages.panelModelStatusNone();
-  if (query.trim()) return messages.panelModelStatusMatched(visibleLength);
-  return messages.panelModelStatusAvailable(visibleLength);
-}
-
-interface ModelPopupContentProps {
-  searchRef: RefObject<HTMLInputElement | null>;
-  selectedKey: string | undefined;
-  statusText: string;
-  emptyText: string;
-  onManageProviders: () => void;
-}
-
-function ModelPopupContent({
-  searchRef,
-  selectedKey,
-  statusText,
-  emptyText,
-  onManageProviders,
-}: ModelPopupContentProps): React.JSX.Element {
-  const { messages } = useLocale();
-  return (
-    <>
-      <header className="flex items-center justify-between gap-3 px-[3px] pt-0.5 pb-[9px]">
-        <span className="font-mono text-xs text-ink-muted">{messages.panelSelectModel()}</span>
-        <button
-          className="inline-flex h-[25px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-interactive-rest px-2.5 text-xs text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
-          data-testid="config-manage-providers"
-          type="button"
-          onClick={onManageProviders}
-        >
-          <Server size={12} />
-          {messages.panelManageProviders()}
-        </button>
-      </header>
-      <ComboboxSearch
-        ref={searchRef}
-        aria-label={messages.panelSearchModelsAriaLabel()}
-        placeholder={messages.panelSearchModelsPlaceholder()}
-      />
-      <ComboboxStatus
-        className="configuration-model-status"
-        data-testid="configuration-model-status"
-      >
-        {statusText}
-      </ComboboxStatus>
-      <ComboboxEmpty className="configuration-model-empty">{emptyText}</ComboboxEmpty>
-      <ComboboxList className="configuration-model-options mt-[7px]! grid! max-h-none! gap-0.5! overflow-visible!">
-        {(group: ModelGroup) => (
-          <ComboboxGroup
-            key={group.label}
-            items={group.items}
-            className="configuration-model-group grid! gap-0.5! [&+&]:mt-1"
-          >
-            <ComboboxGroupLabel className="configuration-model-group-label">
-              {group.label}
-            </ComboboxGroupLabel>
-            <ComboboxCollection>
-              {(option: ModelOption) => (
-                <ComboboxItem
-                  key={option.key}
-                  value={option}
-                  className={cn(
-                    "configuration-model-option",
-                    selectedKey === option.key && "is-active",
-                  )}
-                  data-provider-id={option.providerID}
-                  data-model-id={option.modelID}
-                >
-                  <span className="configuration-model-option-name min-w-0 truncate">
-                    {option.label}
-                  </span>
-                  <span className="configuration-model-option-provider min-w-0 truncate text-ink-muted">
-                    · {option.providerName}
-                  </span>
-                </ComboboxItem>
-              )}
-            </ComboboxCollection>
-          </ComboboxGroup>
-        )}
-      </ComboboxList>
-    </>
-  );
-}
-
-export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
-  modelPopoverOpen,
-  setModelPopoverOpen,
-  readOnly,
-  suspended,
-  modelDisplay,
-  modelStatus,
-  modelUnavailable,
-  modelReason,
-  onOpenProviders,
-  models,
-  providerID,
-  modelID,
-  changeModel,
-}: ConfigurationModelPickerProps): React.JSX.Element {
-  const { messages } = useLocale();
-  const [query, setQuery] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
-  const providerHandoff = useRef(false);
-  useLayoutEffect(() => {
-    if (readOnly || suspended) setModelPopoverOpen(false);
-  }, [readOnly, setModelPopoverOpen, suspended]);
-
-  const currentProviderID = providerID ?? "";
-  const currentModelID = modelID ?? "";
-  const disabledModel = modelStatus === "disabled";
-  const unavailableModel = !disabledModel && (modelStatus === "unavailable" || modelUnavailable);
-  let modelStatusAttr: "disabled" | "unavailable" | undefined;
-  if (disabledModel) {
-    modelStatusAttr = "disabled";
-  } else if (unavailableModel) {
-    modelStatusAttr = "unavailable";
-  }
-  let providerClass = "text-ink-muted";
-  if (disabledModel) {
-    providerClass = "text-status-warning opacity-80";
-  } else if (unavailableModel) {
-    providerClass = "text-status-failed opacity-80";
-  }
-  const options = useMemo(
-    () =>
-      models.map((model) => ({
-        key: modelKey(model),
-        label: model.display_name || model.model_id,
-        providerID: model.provider_id,
-        providerName: model.provider_name,
-        modelID: model.model_id,
-      })),
-    [models],
-  );
-  const selected =
-    options.find(
-      (option) => option.providerID === currentProviderID && option.modelID === currentModelID,
-    ) ?? null;
-  const { visible, groups } = buildModelGroups(options, selected, query);
-  const statusText = modelStatusText(models.length, visible.length, query);
-  const emptyText =
-    models.length === 0 ? messages.panelModelsEmpty() : messages.panelSearchNoMatches();
-
-  return (
-    <ComboboxRoot<ModelOption>
-      items={groups}
-      filter={null}
-      value={selected}
-      onValueChange={(option) => {
-        if (!option) return;
-        changeModel(option.providerID, option.modelID);
-        setModelPopoverOpen(false);
-      }}
-      isItemEqualToValue={(left, right) => left.key === right.key}
-      itemToStringLabel={(option) => option.label}
-      inputValue={query}
-      onInputValueChange={(value) => setQuery(value)}
-      open={suspended ? false : modelPopoverOpen}
-      onOpenChange={(nextOpen) => {
-        if (suspended) {
-          setModelPopoverOpen(false);
-          return;
-        }
-        if (nextOpen) {
-          setQuery("");
-          providerHandoff.current = false;
-        }
-        setModelPopoverOpen(nextOpen);
-      }}
-    >
-      <ComboboxTrigger
-        shape="pill"
-        className={cn(
-          "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden border-0! bg-interactive-rest! pl-[11px]! pr-[9px]! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
-          disabledModel && "border! border-status-warning-border! text-status-warning!",
-          unavailableModel && "is-invalid border! border-status-failed-border! text-status-failed!",
-        )}
-        data-testid="configuration-model-trigger"
-        data-unavailable={disabledModel || unavailableModel ? "true" : undefined}
-        data-model-status={modelStatusAttr}
-        title={modelReason || undefined}
-        aria-label={
-          modelDisplay.provider
-            ? messages.panelModelTriggerWithProviderAriaLabel(
-                modelDisplay.name,
-                modelDisplay.provider,
-              )
-            : messages.panelModelTriggerAriaLabel(modelDisplay.name)
-        }
-        type="button"
-        disabled={readOnly || suspended}
-      >
-        <span className="configuration-model-name min-w-[48px] flex-[0_1_auto] truncate">
-          {modelDisplay.name}
-        </span>
-        {modelDisplay.provider ? (
-          <>
-            <span
-              className="configuration-model-separator flex-none text-ink-muted"
-              aria-hidden="true"
-            >
-              ·
-            </span>
-            <span
-              className={cn(
-                "configuration-model-provider min-w-[40px] max-w-none flex-[0_1_auto] truncate",
-                providerClass,
-              )}
-            >
-              {modelDisplay.provider}
-            </span>
-          </>
-        ) : null}
-        <ChevronDown
-          className="configuration-model-chevron flex-none text-ink-muted"
-          size={12}
-          aria-hidden="true"
-        />
-      </ComboboxTrigger>
-      <ComboboxPopup
-        className="configuration-model-popover max-h-[min(420px,calc(100vh-96px))] w-[min(340px,calc(100vw-24px))] overflow-y-auto p-[9px]!"
-        data-testid="configuration-model-popover"
-        align="start"
-        sideOffset={8}
-        initialFocus={searchRef}
-        finalFocus={() => !readOnly && !suspended && !providerHandoff.current}
-      >
-        <ModelPopupContent
-          searchRef={searchRef}
-          selectedKey={selected?.key}
-          statusText={statusText}
-          emptyText={emptyText}
-          onManageProviders={() => {
-            providerHandoff.current = true;
-            setModelPopoverOpen(false);
-            onOpenProviders();
-          }}
-        />
-      </ComboboxPopup>
-    </ComboboxRoot>
-  );
-});
 
 export interface ConfigurationFooterProps {
   nodeType: string;
@@ -762,10 +439,10 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
           changeParameter={changeParameter}
         />
       ) : (
-        <ConfigurationModelPicker
-          modelPopoverOpen={modelPopoverOpen}
-          setModelPopoverOpen={setModelPopoverOpen}
-          readOnly={readOnly}
+        <ModelPicker
+          open={modelPopoverOpen}
+          onOpenChange={setModelPopoverOpen}
+          disabled={readOnly}
           suspended={suspended}
           modelDisplay={modelDisplay}
           modelStatus={modelStatus}
@@ -775,7 +452,11 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
           models={models}
           providerID={providerID}
           modelID={modelID}
-          changeModel={changeModel}
+          onChangeModel={changeModel}
+          triggerTestID="configuration-model-trigger"
+          popoverTestID="configuration-model-popover"
+          statusTestID="configuration-model-status"
+          manageProvidersTestID="config-manage-providers"
         />
       )}
 

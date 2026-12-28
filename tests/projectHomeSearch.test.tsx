@@ -22,7 +22,7 @@ async function mountProjectHome(initialProjects: Project[]) {
     "Projects.ListProjects": () => structuredClone(projects),
     "Projects.GetProject": (id) => structuredClone(find(id)!),
     "Projects.GetCanvas": (id) => ({ project: find(id), nodes: [] }),
-    "Generation.ListProjectTasks": () => [],
+    "Generation.GetProjectTasksSnapshot": () => ({ list_tasks: [], node_latest_tasks: [] }),
     "Projects.RenameProject": (id, name) => {
       const idx = projects.findIndex((item) => item.id === id);
       if (idx < 0) throw new Error("project not found");

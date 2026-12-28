@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
@@ -156,33 +157,64 @@ func TestAssembledMultiCandidateStreamingPreservesUndoRedoStack(t *testing.T) {
 	}
 
 	task := must(s.Nodes.SubmitNodeTask(ctx, nodeA.Node.ID))(t)
-	if task.RequestedCount != 3 || task.ExecutionMode != generation.ExecutionModeNativeBatch {
+	if task.BatchID == "" || task.BatchIndex != 0 {
 		t.Fatalf("submitted task = %#v", task)
 	}
 	<-firstHit
 	// 首份成功自动采用且第二份静默追加，第三份仍在下载期间
-	mid := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
-		return summary.SucceededCount == 2
+	var midRows []generation.TaskSummary
+	testkit.Eventually(t, 5*time.Second, "two siblings succeeded", func() bool {
+		rows, err := s.Catalog.ListBatchTasks(ctx, task.BatchID)
+		if err != nil || len(rows) != 3 {
+			return false
+		}
+		succ := 0
+		for _, r := range rows {
+			if r.Status == generation.TaskStatusSucceeded {
+				succ++
+			}
+		}
+		if succ == 2 {
+			midRows = rows
+			return true
+		}
+		return false
 	})
-	if mid.AdoptedVersionID == "" {
-		t.Fatal("first archived candidate did not record adopted_version_id")
+	adoptedVersionID := ""
+	for _, r := range midRows {
+		if r.Status == generation.TaskStatusSucceeded && r.VersionNumber == 1 {
+			adoptedVersionID = r.VersionID
+			break
+		}
 	}
-	if midNode := must(s.Nodes.GetNode(ctx, nodeA.Node.ID))(t); midNode.SelectedVersionID != mid.AdoptedVersionID || midNode.VersionCount != 2 {
-		t.Fatalf("mid node = %#v, want selected=%s versionCount=2", midNode, mid.AdoptedVersionID)
+	if adoptedVersionID == "" {
+		t.Fatalf("first archived sibling did not record version_id: %#v", midRows)
+	}
+	if midNode := must(s.Nodes.GetNode(ctx, nodeA.Node.ID))(t); midNode.SelectedVersionID != adoptedVersionID || midNode.VersionCount != 2 {
+		t.Fatalf("mid node = %#v, want selected=%s versionCount=2", midNode, adoptedVersionID)
 	}
 	if midState := must(s.Undo.State(ctx, proj.ID))(t); midState != baselineState {
 		t.Fatalf("streaming candidate landing mutated undo state:\n got: %#v\nwant: %#v", midState, baselineState)
 	}
 
 	close(gate)
-	done := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
-		return summary.Status == generation.TaskStatusSucceeded
+	testkit.Eventually(t, 5*time.Second, "all three siblings succeeded", func() bool {
+		rows, err := s.Catalog.ListBatchTasks(ctx, task.BatchID)
+		if err != nil || len(rows) != 3 {
+			return false
+		}
+		for _, r := range rows {
+			if r.Status != generation.TaskStatusSucceeded {
+				return false
+			}
+		}
+		return true
 	})
-	if done.SucceededCount != 3 || done.AdoptedVersionID != mid.AdoptedVersionID || srv.submits.Load() != 1 {
-		t.Fatalf("done = %#v submits=%d", done, srv.submits.Load())
+	if srv.submits.Load() != 1 {
+		t.Fatalf("submits=%d, want 1", srv.submits.Load())
 	}
-	if doneNode := must(s.Nodes.GetNode(ctx, nodeA.Node.ID))(t); doneNode.SelectedVersionID != mid.AdoptedVersionID || doneNode.VersionCount != 3 {
-		t.Fatalf("done node = %#v, want selected=%s versionCount=3", doneNode, mid.AdoptedVersionID)
+	if doneNode := must(s.Nodes.GetNode(ctx, nodeA.Node.ID))(t); doneNode.SelectedVersionID != adoptedVersionID || doneNode.VersionCount != 3 {
+		t.Fatalf("done node = %#v, want selected=%s versionCount=3", doneNode, adoptedVersionID)
 	}
 	if afterState := must(s.Undo.State(ctx, proj.ID))(t); afterState != baselineState {
 		t.Fatalf("terminal multi-candidate task mutated undo state:\n got: %#v\nwant: %#v", afterState, baselineState)
@@ -275,14 +307,24 @@ func TestAssembledMultiCandidateLockIsolationAndOutcomeGuards(t *testing.T) {
 			t.Fatalf("locked undo mutated stack state:\n got: %#v\nwant: %#v", afterLocked, lockedState)
 		}
 
-		// (c) 释放下载门闩进入 partial_succeeded 解锁后，撤销 edit_config 可执行，create_node 撤销识别新成果并安全跳过
+		// (c) 释放下载门闩进入混合终态解锁后，撤销 edit_config 可执行，create_node 撤销识别新成果并安全跳过
 		close(gate)
-		done := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
-			return summary.Status == generation.TaskStatusPartialSucceeded
+		testkit.Eventually(t, 5*time.Second, "batch settles 2 succeeded and 1 failed", func() bool {
+			rows, err := s.Catalog.ListBatchTasks(ctx, task.BatchID)
+			if err != nil || len(rows) != 3 {
+				return false
+			}
+			succ, fail := 0, 0
+			for _, r := range rows {
+				switch r.Status {
+				case generation.TaskStatusSucceeded:
+					succ++
+				case generation.TaskStatusFailed:
+					fail++
+				}
+			}
+			return succ == 2 && fail == 1
 		})
-		if done.SucceededCount != 2 || done.FailedCount != 1 {
-			t.Fatalf("done = %#v, want 2 succeeded and 1 failed", done)
-		}
 		if res := must(s.Undo.Undo(ctx, proj.ID))(t); !res.Applied || res.Kind != undo.KindEditConfig || res.TargetNodeID != nodeA.Node.ID {
 			t.Fatalf("undo edit_config after unlock = %#v", res)
 		}
@@ -335,8 +377,17 @@ func TestAssembledMultiCandidateLockIsolationAndOutcomeGuards(t *testing.T) {
 		}
 
 		close(gate)
-		waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
-			return summary.Status == generation.TaskStatusPartialSucceeded
+		testkit.Eventually(t, 5*time.Second, "mixed batch settles", func() bool {
+			rows, err := s.Catalog.ListBatchTasks(ctx, task.BatchID)
+			if err != nil || len(rows) != 3 {
+				return false
+			}
+			for _, r := range rows {
+				if r.Status != generation.TaskStatusSucceeded && r.Status != generation.TaskStatusFailed {
+					return false
+				}
+			}
+			return true
 		})
 		skippedCreate := must(s.Undo.Undo(ctx, proj.ID))(t)
 		if skippedCreate.Applied || skippedCreate.Kind != undo.KindCreateNode ||
@@ -351,7 +402,8 @@ func TestAssembledMultiCandidateLockIsolationAndOutcomeGuards(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		secondSpec []batchImageSpec
-		wantStatus generation.TaskStatus
+		wantSucc   int
+		wantFail   int
 		wantCount  int
 	}{
 		{
@@ -360,17 +412,19 @@ func TestAssembledMultiCandidateLockIsolationAndOutcomeGuards(t *testing.T) {
 				{png: testkit.PNGShade(7, 5, 20)},
 				{png: testkit.PNGShade(8, 6, 30)},
 			},
-			wantStatus: generation.TaskStatusSucceeded,
-			wantCount:  3,
+			wantSucc:  2,
+			wantFail:  0,
+			wantCount: 3,
 		},
 		{
-			name: "delete_redo_guarded_after_partial_succeeded_batch",
+			name: "delete_redo_guarded_after_mixed_batch",
 			secondSpec: []batchImageSpec{
 				{png: testkit.PNGShade(7, 5, 20)},
 				{errJSON: `{"message":"blocked","type":"content_filter"}`},
 			},
-			wantStatus: generation.TaskStatusPartialSucceeded,
-			wantCount:  2,
+			wantSucc:  1,
+			wantFail:  1,
+			wantCount: 2,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -415,13 +469,26 @@ func TestAssembledMultiCandidateLockIsolationAndOutcomeGuards(t *testing.T) {
 			}
 
 			close(gate)
-			waitTask(t, s.Catalog, newTask.ID, func(summary generation.TaskSummary) bool {
-				return summary.Status == tc.wantStatus
+			testkit.Eventually(t, 5*time.Second, "second batch settled", func() bool {
+				rows, err := s.Catalog.ListBatchTasks(ctx, newTask.BatchID)
+				if err != nil || len(rows) != 2 {
+					return false
+				}
+				succ, fail := 0, 0
+				for _, r := range rows {
+					switch r.Status {
+					case generation.TaskStatusSucceeded:
+						succ++
+					case generation.TaskStatusFailed:
+						fail++
+					}
+				}
+				return succ == tc.wantSucc && fail == tc.wantFail
 			})
 			skippedRedo := must(s.Undo.Redo(ctx, proj.ID))(t)
 			if skippedRedo.Applied || skippedRedo.Kind != undo.KindDeleteSelection ||
 				skippedRedo.NoticeCode != undo.NoticeDeleteSkippedNewOutputs {
-				t.Fatalf("redo delete_selection after %s = %#v", tc.wantStatus, skippedRedo)
+				t.Fatalf("redo delete_selection after %s = %#v", tc.name, skippedRedo)
 			}
 			if gotVersions := must(s.Nodes.ListNodeVersions(ctx, target.Node.ID))(t); len(gotVersions) != tc.wantCount {
 				t.Fatalf("versions after skipped delete redo = %d, want %d", len(gotVersions), tc.wantCount)
@@ -446,16 +513,36 @@ func TestAssembledSparsePartialBatchDeleteUndoRedoUndo(t *testing.T) {
 	saveImageConfigWithCount(t, s, target.Node.ID, prov.ID, "四抽三中", 4)
 
 	task := must(s.Nodes.SubmitNodeTask(ctx, target.Node.ID))(t)
-	done := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
-		return summary.Status == generation.TaskStatusPartialSucceeded
+	var doneRows []generation.TaskSummary
+	testkit.Eventually(t, 5*time.Second, "sparse batch settles 3 succeeded and 1 failed", func() bool {
+		rows, err := s.Catalog.ListBatchTasks(ctx, task.BatchID)
+		if err != nil || len(rows) != 4 {
+			return false
+		}
+		succ, fail := 0, 0
+		for _, r := range rows {
+			switch r.Status {
+			case generation.TaskStatusSucceeded:
+				succ++
+			case generation.TaskStatusFailed:
+				fail++
+			}
+		}
+		if succ == 3 && fail == 1 {
+			doneRows = rows
+			return true
+		}
+		return false
 	})
-	if done.SucceededCount != 3 || done.FailedCount != 1 {
-		t.Fatalf("done = %#v, want 3 succeeded and 1 failed", done)
+	rowByID := map[string]generation.TaskSummary{}
+	for _, r := range doneRows {
+		rowByID[r.ID] = r
 	}
 
 	type versionTuple struct {
 		id      string
 		taskID  string
+		batchID string
 		index   int
 		number  int
 		assetID string
@@ -467,7 +554,7 @@ func TestAssembledSparsePartialBatchDeleteUndoRedoUndo(t *testing.T) {
 		out := make([]versionTuple, len(versions))
 		for i, v := range versions {
 			out[i] = versionTuple{
-				id: v.ID, taskID: v.TaskID, index: v.CandidateIndex,
+				id: v.ID, taskID: v.TaskID, batchID: v.BatchID, index: v.BatchIndex,
 				number: v.VersionNumber, assetID: v.OutputAssetID,
 			}
 		}
@@ -478,11 +565,11 @@ func TestAssembledSparsePartialBatchDeleteUndoRedoUndo(t *testing.T) {
 	gotIndices := []int{wantVersions[0].index, wantVersions[1].index, wantVersions[2].index}
 	slices.Sort(gotIndices)
 	if !slices.Equal(gotIndices, []int{0, 2, 3}) {
-		t.Fatalf("candidate indices = %v, want [0 2 3]", gotIndices)
+		t.Fatalf("batch indices = %v, want [0 2 3]", gotIndices)
 	}
 	for _, v := range wantVersions {
-		if v.taskID != task.ID {
-			t.Fatalf("version %#v lost task_id %s", v, task.ID)
+		if _, ok := rowByID[v.taskID]; !ok || v.batchID != task.BatchID {
+			t.Fatalf("version %#v lost batch link %s", v, task.BatchID)
 		}
 	}
 

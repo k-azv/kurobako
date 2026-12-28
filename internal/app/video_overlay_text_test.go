@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -82,16 +83,16 @@ func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	tempRoot := filepath.Join(dataDir, "tmp", "media-jobs")
+	tempRoot := filepath.Join(dataDir, "tmp", "local-tasks")
 
 	var (
-		mu     sync.Mutex
-		events []mediajob.JobSummary
+		mu       sync.Mutex
+		progress []generation.TaskProgressEvent
 	)
 	s := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.OnEvent = func(summary mediajob.JobSummary) {
+		opts.Engine.OnLocalTaskProgress = func(ev generation.TaskProgressEvent) {
 			mu.Lock()
-			events = append(events, summary)
+			progress = append(progress, ev)
 			mu.Unlock()
 		}
 	})
@@ -149,7 +150,7 @@ func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {
 		SourceAssetID: historicalVideo.ID,
 		Items:         items,
 	}))(t)
-	if queued.Status != mediajob.StatusQueued || queued.Operation != mediajob.OperationVideoOverlayText {
+	if queued.Status != generation.TaskStatusPending || queued.Operation != mediajob.OperationVideoOverlayText {
 		t.Fatalf("queued overlay job = %#v", queued)
 	}
 
@@ -159,44 +160,22 @@ func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {
 		t.Fatal("ListOverlayFonts during active job returned nil Fonts slice")
 	}
 
-	var terminal mediajob.JobSummary
-	testkit.Eventually(t, 20*time.Second, "video overlay text succeeded", func() bool {
-		jobs := s.MediaJobs.ListProjectJobs(proj.ID)
-		if len(jobs) == 1 && jobs[0].Status.IsTerminal() {
-			terminal = jobs[0]
-			return true
-		}
-		return false
+	terminal := waitTask(t, s.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if terminal.Status != mediajob.StatusSucceeded || terminal.Progress != 1 ||
-		terminal.OutputNodeID == "" || terminal.OutputAssetID == "" || terminal.OutputNodeKind != "video" {
+	if terminal.Status != generation.TaskStatusSucceeded || terminal.Progress != 1 ||
+		terminal.OutputNodeID == "" || terminal.OutputAssetID == "" || terminal.NodeKind != "video" {
 		t.Fatalf("terminal overlay job = %#v", terminal)
 	}
-	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("media-jobs temp root leaked entries: %v", entries)
-	}
+	waitTempRootEmpty(t, tempRoot, "local-tasks temp root empty after overlay text")
 
-	testkit.Eventually(t, 5*time.Second, "overlay lifecycle events", func() bool {
+	testkit.Eventually(t, 5*time.Second, "overlay progress events", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return slices.ContainsFunc(events, func(e mediajob.JobSummary) bool {
-			return e.ID == queued.ID && e.Status == mediajob.StatusSucceeded && e.Progress == 1
+		return slices.ContainsFunc(progress, func(e generation.TaskProgressEvent) bool {
+			return e.TaskID == queued.ID && e.Phase == string(generation.TaskStatusArchiving) && e.Percent == 100
 		})
 	})
-	mu.Lock()
-	var statuses []mediajob.JobStatus
-	for _, ev := range events {
-		if ev.ID == queued.ID {
-			statuses = append(statuses, ev.Status)
-		}
-	}
-	mu.Unlock()
-	if !slices.Contains(statuses, mediajob.StatusQueued) ||
-		!slices.Contains(statuses, mediajob.StatusRunning) ||
-		!slices.Contains(statuses, mediajob.StatusArchiving) ||
-		!slices.Contains(statuses, mediajob.StatusSucceeded) {
-		t.Fatalf("observed statuses = %v", statuses)
-	}
 
 	canvas := must(s.Projects.GetCanvas(ctx, proj.ID))(t)
 	var outCanvas project.CanvasNode
@@ -295,29 +274,23 @@ func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testin
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	tempRoot := filepath.Join(dataDir, "tmp", "media-jobs")
+	tempRoot := filepath.Join(dataDir, "tmp", "local-tasks")
 	gateDir := t.TempDir()
 	startLog := filepath.Join(gateDir, "started.log")
 	releaseFile := filepath.Join(gateDir, "release")
 
 	s := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.FFmpegPath = writeGatedOverlayFFmpeg(t, startLog, releaseFile)
-		opts.MediaJobs.MaxConcurrency = 1
-		opts.MediaJobs.TermGrace = 200 * time.Millisecond
+		opts.LocalMedia.FFmpegPath = writeGatedOverlayFFmpeg(t, startLog, releaseFile)
+		opts.Engine.LocalSlotLimit = 1
+		opts.LocalMedia.TermGrace = 200 * time.Millisecond
 	})
 
 	proj := must(s.Projects.CreateProject(ctx, "并发取消与保护"))(t)
 	video := must(s.Assets.ImportMediaFile(ctx, proj.ID, writeAppTrimVideo(t)))(t)
 	source := must(s.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, video.ID, 30, 40))(t)
 
-	jobByID := func(id string) mediajob.JobSummary {
-		for _, item := range s.MediaJobs.ListProjectJobs(proj.ID) {
-			if item.ID == id {
-				return item
-			}
-		}
-		t.Fatalf("job %s not found", id)
-		return mediajob.JobSummary{}
+	jobByID := func(id string) generation.TaskSummary {
+		return must(s.Catalog.GetTask(ctx, id))(t)
 	}
 
 	// 入队前校验：空项目 ID、不存在项目、非法边界、空文本、越界时间区间
@@ -355,8 +328,8 @@ func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testin
 	}); !errors.As(err, &appErr) || appErr.Code != mediajob.CodeVideoOverlayTextInvalidRange {
 		t.Fatalf("invalid range err = %v, want %s", err, mediajob.CodeVideoOverlayTextInvalidRange)
 	}
-	if jobs := s.MediaJobs.ListProjectJobs(proj.ID); len(jobs) != 0 {
-		t.Fatalf("invalid submits leaked jobs: %#v", jobs)
+	if snap := must(s.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10))(t); len(snap.ListTasks) != 0 {
+		t.Fatalf("invalid submits leaked tasks: %#v", snap.ListTasks)
 	}
 
 	// Phase 1: 烧录中共享队列并发限流、一级删除保护、运行中取消清理临时 overlay.ass 与半成品
@@ -375,14 +348,14 @@ func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testin
 		StartMS: 0, EndMS: 500,
 		SourceBounds: mediajob.SourceBounds{X: 30, Y: 40, Width: source.Width, Height: source.Height, Valid: true},
 	}))(t)
-	if got := jobByID(queuedTrim.ID).Status; got != mediajob.StatusQueued {
-		t.Fatalf("expected queued trim behind running overlay under MaxConcurrency=1, got %s", got)
+	if got := jobByID(queuedTrim.ID).Status; got != generation.TaskStatusPending {
+		t.Fatalf("expected pending trim behind running overlay under LocalSlotLimit=1, got %s", got)
 	}
 	blockedAsset := must(s.Assets.DeleteProjectAsset(ctx, video.ID, nil, true))(t)
 	if blockedAsset.Deleted || blockedAsset.BlockedTier != asset.UsageTierBlocking ||
 		!slices.ContainsFunc(blockedAsset.Usages, func(u asset.AssetUsage) bool {
-			return u.Kind == mediajob.UsageKindLocalMediaJobInput &&
-				u.Location == fmt.Sprintf("local_media_job:%s:0:source", cancelJob.ID)
+			return u.Kind == "generation_task_input" &&
+				u.Location == fmt.Sprintf("task:%s:0:source", cancelJob.ID)
 		}) {
 		t.Fatalf("blocked video delete during active overlay = %#v", blockedAsset)
 	}
@@ -390,17 +363,15 @@ func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testin
 		t.Fatalf("DeleteProject during active overlay err = %v, want ErrProjectHasActiveTasks", err)
 	}
 
-	must(s.MediaJobs.CancelJob(queuedTrim.ID))(t)
-	if got := jobByID(queuedTrim.ID).Status; got != mediajob.StatusCancelled {
-		t.Fatalf("expected queued trim cancelled, got %s", got)
+	must(s.Catalog.WithdrawTask(ctx, queuedTrim.ID))(t)
+	if got := jobByID(queuedTrim.ID).Status; got != generation.TaskStatusCancelled {
+		t.Fatalf("expected pending trim withdrawn, got %s", got)
 	}
-	must(s.MediaJobs.CancelJob(cancelJob.ID))(t)
+	must(s.Catalog.CancelTask(ctx, cancelJob.ID))(t)
 	testkit.Eventually(t, 5*time.Second, "running overlay cancelled and cleaned", func() bool {
-		return jobByID(cancelJob.ID).Status == mediajob.StatusCancelled
+		return jobByID(cancelJob.ID).Status == generation.TaskStatusCancelled
 	})
-	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("temp entries leaked after cancelling running overlay: %v", entries)
-	}
+	waitTempRootEmpty(t, tempRoot, "local-tasks temp root empty after cancelling running overlay")
 
 	// Phase 2: 转码中途删除源节点，释放门控后按冻结边界右侧落盘且无悬空引用连线
 	keepJob := must(s.SubmitVideoOverlayText(ctx, SubmitVideoOverlayTextRequest{
@@ -414,11 +385,10 @@ func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testin
 	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
-	testkit.Eventually(t, 20*time.Second, "deleted-source overlay succeeded", func() bool {
-		return jobByID(keepJob.ID).Status.IsTerminal()
+	finished := waitTask(t, s.Catalog, keepJob.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	finished := jobByID(keepJob.ID)
-	if finished.Status != mediajob.StatusSucceeded || finished.OutputNodeID == "" {
+	if finished.Status != generation.TaskStatusSucceeded || finished.OutputNodeID == "" {
 		t.Fatalf("finished keepJob = %#v", finished)
 	}
 	outNode := must(s.Nodes.GetNode(ctx, finished.OutputNodeID))(t)
@@ -435,7 +405,5 @@ func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testin
 	if outCN.X <= 30+source.Width || outCN.Y != 40 {
 		t.Fatalf("deleted-source fallback placement = %#v (frozen x=30 y=40 w=%v)", outCN, source.Width)
 	}
-	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("temp entries leaked after deleted-source overlay: %v", entries)
-	}
+	waitTempRootEmpty(t, tempRoot, "local-tasks temp root empty after deleted-source overlay")
 }

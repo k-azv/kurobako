@@ -10,10 +10,21 @@ import {
 import { TaskListPopover, formatTaskSubmittedAt } from "@/features/workspace/TaskListPopover";
 import { ConfigurationTaskFeedback } from "@/features/configuration/configurationPanelView";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import { deriveProjectTaskView, deriveUnifiedTaskListView, taskStatusLabel } from "@/lib/taskState";
-import type { JobSummary, TaskSummary } from "@/mygo";
+import {
+  deriveProjectTaskView,
+  deriveTaskUnit,
+  taskStatusLabel,
+  type TaskUnit,
+} from "@/lib/taskState";
+import type { TaskSummary } from "@/mygo";
 import { cleanupDom, click, flushMicrotasks, render, type RenderedView } from "./helpers/dom";
-import { makeLocalMediaJob, makeMediaPreview, makeTaskSummary } from "./helpers/factories";
+import {
+  makeBatchTaskMembers,
+  makeDerivedTask,
+  makeMediaPreview,
+  makeTaskSummary,
+  makeTaskUnit,
+} from "./helpers/factories";
 
 const defaultAllowedActions: Partial<Record<TaskSummary["status"], TaskSummary["allowed_actions"]>> = {
   pending: ["withdraw"],
@@ -63,74 +74,50 @@ const listBase = {
 async function renderList(
   tasks: TaskSummary[],
   overrides: Partial<ComponentProps<typeof TaskListPopover>> & {
-    localJobs?: JobSummary[];
-    dismissedLocalJobIDs?: ReadonlySet<string>;
-    pendingTaskActions?: ComponentProps<typeof TaskListPopover>["taskControl"]["pendingTaskActions"];
-    taskActionErrors?: ComponentProps<typeof TaskListPopover>["taskControl"]["taskActionErrors"];
-    taskActionNotices?: ComponentProps<typeof TaskListPopover>["taskControl"]["taskActionNotices"];
+    pendingUnitActions?: ComponentProps<typeof TaskListPopover>["taskControl"]["pendingUnitActions"];
+    unitActionErrors?: ComponentProps<typeof TaskListPopover>["taskControl"]["unitActionErrors"];
+    unitActionNotices?: ComponentProps<typeof TaskListPopover>["taskControl"]["unitActionNotices"];
   } = {},
 ) {
   await cleanupDom();
   const {
-    localJobs = [],
-    dismissedLocalJobIDs = new Set<string>(),
-    pendingTaskActions,
-    taskActionErrors,
-    taskActionNotices,
+    pendingUnitActions,
+    unitActionErrors,
+    unitActionNotices,
     taskControl: customControl,
-    localJobControl: customLocalControl,
     ...rest
   } = overrides;
   const mocks = {
     onRetryTaskList: mock(() => {}),
     onAction: mock(() => {}),
-    onDismissActionError: mock((_taskID: string) => {}),
-    onDismissTaskActionNotice: mock((_taskID: string) => {}),
+    onDismissActionError: mock((_unitKey: string) => {}),
+    onDismissTaskActionNotice: mock((_unitKey: string) => {}),
     onFocusNode: mock(() => {}),
     onEditConfig: mock(() => {}),
     onOpenProviders: mock(() => {}),
-    onDismiss: mock(() => {}),
+    onDismiss: mock((_unit: TaskUnit) => {}),
     onClearFinished: mock(() => {}),
-    onCancelLocalJob: mock((_jobID: string) => {}),
-    onDismissLocalJobError: mock((_jobID: string) => {}),
-    onDismissLocalJob: mock((_jobID: string) => {}),
-    onFocusLocalJob: mock((_job: JobSummary) => {}),
   };
   const taskControl = customControl ?? {
-    pendingTaskActions: pendingTaskActions ?? {},
-    taskActionErrors: taskActionErrors ?? {},
-    taskActionNotices: taskActionNotices ?? {},
-    onTaskAction: mocks.onAction,
-    onDismissTaskFeedback: (id: string) => {
-      mocks.onDismissActionError(id);
-      mocks.onDismissTaskActionNotice(id);
+    pendingUnitActions: pendingUnitActions ?? {},
+    unitActionErrors: unitActionErrors ?? {},
+    unitActionNotices: unitActionNotices ?? {},
+    onUnitAction: mocks.onAction,
+    onDismissUnitFeedback: (unitKey: string) => {
+      mocks.onDismissActionError(unitKey);
+      mocks.onDismissTaskActionNotice(unitKey);
     },
-    pendingCandidateActions: {},
-    candidateActionErrors: {},
-    candidateActionNotices: {},
-    onCandidateAction: mock(() => {}),
-    onDismissCandidateFeedback: mock(() => {}),
-  };
-  const localJobControl = customLocalControl ?? {
-    pendingCancelIDs: new Set<string>(),
-    actionErrors: {},
-    pendingSyncJobIDs: new Set<string>(),
-    confirmedMissingOutputJobIDs: new Set<string>(),
-    onCancel: mocks.onCancelLocalJob,
-    onDismissError: mocks.onDismissLocalJobError,
-    onDismiss: mocks.onDismissLocalJob,
-    onFocusJob: mocks.onFocusLocalJob,
+    pendingMemberActions: {},
+    memberActionErrors: {},
+    memberActionNotices: {},
+    onMemberAction: mock(() => {}),
+    onDismissMemberFeedback: mock(() => {}),
   };
   const view = await render(
     <TaskListPopover
       {...listBase}
-      view={deriveUnifiedTaskListView(
-        deriveProjectTaskView(tasks, new Set()),
-        localJobs,
-        dismissedLocalJobIDs,
-      )}
+      view={deriveProjectTaskView({ list_tasks: tasks, node_latest_tasks: tasks })}
       taskControl={taskControl}
-      localJobControl={localJobControl}
       onRetryTaskList={mocks.onRetryTaskList}
       onDismiss={mocks.onDismiss}
       onClearFinished={mocks.onClearFinished}
@@ -165,7 +152,8 @@ describe("TaskAbandonDialog", () => {
           <TaskAbandonDialog
             open
             target={{ kind: "task", taskID: cur.id }}
-            task={cur}
+            unit={deriveTaskUnit([cur])}
+            member={cur}
             onClose={onClose}
             onRefresh={async () => {
               const next = await query.promise;
@@ -200,11 +188,13 @@ describe("TaskAbandonDialog", () => {
 
     await cleanupDom();
     const onFailClose = mock(() => {});
+    const uncertainTask = vTask("uncertain");
     const failView = await render(
       <TaskAbandonDialog
         open
         target={{ kind: "task", taskID: "1" }}
-        task={vTask("uncertain")}
+        unit={deriveTaskUnit([uncertainTask])}
+        member={uncertainTask}
         onClose={onFailClose}
         onRefresh={async () => ({})}
         onConfirm={async () => ({ error: "任务正在处理中，请稍后再试" })}
@@ -223,20 +213,23 @@ describe("TaskFeedback", () => {
     const onRetry = mock(() => {});
     const onDismiss = mock(() => {});
     const failure = { action: "cancel" as const, message: "任务正在处理中，请稍后再试" };
-    const notice = (status: TaskSummary["status"]) => (
-      <TaskActionErrorNotice
-        task={task("1", status, { node_id: "node-1" })}
-        failure={failure}
-        onRetry={onRetry}
-        onDismiss={onDismiss}
-      />
-    );
+    const notice = (status: TaskSummary["status"]) => {
+      const unit = deriveTaskUnit([task("1", status, { node_id: "node-1" })]);
+      return (
+        <TaskActionErrorNotice
+          unit={unit}
+          failure={failure}
+          onRetry={onRetry}
+          onDismiss={onDismiss}
+        />
+      );
+    };
     const errView = await render(notice("queued"));
     has(errView, "task-action-error-1", "取消失败：任务正在处理中，请稍后再试");
     await click(errView.byTestID("task-action-error-retry-1"));
-    expect(onRetry).toHaveBeenCalledWith("cancel", "1");
+    expect(onRetry).toHaveBeenCalledWith("cancel", expect.objectContaining({ id: "1", key: "t:1" }));
     await click(errView.byTestID("task-action-error-dismiss-1"));
-    expect(onDismiss).toHaveBeenCalledWith("1");
+    expect(onDismiss).toHaveBeenCalledWith("t:1");
 
     await errView.rerender(notice("succeeded"));
     absent(errView, "task-action-error-retry-1");
@@ -254,7 +247,9 @@ describe("TaskFeedback", () => {
       const onOpenProviders = mock(() => {});
       const view = await render(
         <TaskFailureGuidance
-          task={task("1", "failed", { node_id: "node-1", error_code: code, error_params: params })}
+          unit={deriveTaskUnit([
+            task("1", "failed", { node_id: "node-1", error_code: code, error_params: params }),
+          ])}
           onEditConfig={config ? onEditConfig : undefined}
           onOpenProviders={prov ? onOpenProviders : undefined}
         />,
@@ -300,7 +295,8 @@ describe("Task cancellation outcome notices", () => {
       setLocaleForTest("zh-Hans");
       view = await render(
         <TaskActionOutcomeNotice
-          taskID="task-1"
+          unitID="task-1"
+          unitKey="t:task-1"
           notice={{ action: "cancel", outcome }}
           onDismiss={onDismiss}
         />,
@@ -321,23 +317,23 @@ describe("Task cancellation outcome notices", () => {
       );
     }
     await click(view!.byTestID("task-action-notice-dismiss-task-1"));
-    expect(onDismiss).toHaveBeenCalledWith("task-1");
+    expect(onDismiss).toHaveBeenCalledWith("t:task-1");
   });
 
   test("task list renders notices on active and failed rows and dismisses per task", async () => {
     const accepted = task("accepted", "queued", { status: "queued" });
     const deleted = task("deleted", "failed", { status: "failed", error_code: "remote_deleted" });
     const view = await renderList([accepted, deleted], {
-      taskActionNotices: {
-        accepted: { action: "cancel", outcome: "accepted" },
-        deleted: { action: "cancel", outcome: "unsupported_in_state" },
+      unitActionNotices: {
+        "t:accepted": { action: "cancel", outcome: "accepted" },
+        "t:deleted": { action: "cancel", outcome: "unsupported_in_state" },
       },
     });
     has(view, "task-action-notice-accepted", "取消请求已受理，远端状态尚未确认，请重新查询");
     has(view, "task-action-notice-deleted", "远端任务已不可取消，已刷新为最新状态");
     expect(view.queryTestID("task-failure-guidance-deleted")).not.toBeNull();
     await click(view.byTestID("task-action-notice-dismiss-accepted"));
-    expect(view.onDismissTaskActionNotice).toHaveBeenCalledWith("accepted");
+    expect(view.onDismissTaskActionNotice).toHaveBeenCalledWith("t:accepted");
 
     await act(async () => {
       setLocaleForTest("en");
@@ -361,13 +357,13 @@ describe("TaskListPopover and NodeThumbnail", () => {
         failed("input-failed", 50, "model_max_reference_images"),
         failed("connection-failed", 25, "request_timeout"),
       ],
-      { taskActionErrors: { active: { action: "cancel", message: "任务正在处理中，请稍后再试" } } },
+      { unitActionErrors: { "t:active": { action: "cancel", message: "任务正在处理中，请稍后再试" } } },
     );
     has(view, "task-action-error-active", "取消失败：任务正在处理中，请稍后再试");
     await click(view.byTestID("task-action-error-retry-active"));
-    expect(view.onAction).toHaveBeenCalledWith("cancel", "active");
+    expect(view.onAction).toHaveBeenCalledWith("cancel", expect.objectContaining({ id: "active", key: "t:active" }));
     await click(view.byTestID("task-action-error-dismiss-active"));
-    expect(view.onDismissActionError).toHaveBeenCalledWith("active");
+    expect(view.onDismissActionError).toHaveBeenCalledWith("t:active");
 
     await click(view.byTestID("task-failure-providers-failed"));
     expect(view.onOpenProviders).toHaveBeenCalledTimes(1);
@@ -390,7 +386,7 @@ describe("TaskListPopover and NodeThumbnail", () => {
     absent(failView, "task-clear-all-finished");
     has(failView, "task-summary-failed", "1");
     await click(failView.byTestID("task-dismiss-failed"));
-    expect(failView.onDismiss).toHaveBeenCalledWith("failed");
+    expect(failView.onDismiss).toHaveBeenCalledWith(expect.objectContaining({ id: "failed", key: "t:failed" }));
   });
 
   test("shows live node identity, media, model, local time, and toggles removed-node state", async () => {
@@ -429,7 +425,7 @@ describe("TaskListPopover and NodeThumbnail", () => {
     expect(thumb?.getAttribute("alt")).toBe("");
     const label =
       row.querySelector('[data-testid="task-item-main"]')?.getAttribute("aria-label") ?? "";
-    for (const part of ["镜头 02 · 转场推镜", taskStatusLabel(running), "seedance-1.5"])
+    for (const part of ["镜头 02 · 转场推镜", taskStatusLabel(deriveTaskUnit([running])), "seedance-1.5"])
       expect(label).toContain(part);
 
     const delRow = ready.byTestID("task-item-deleted-node");
@@ -443,7 +439,7 @@ describe("TaskListPopover and NodeThumbnail", () => {
     await click(ready.byTestID("task-failure-providers-deleted-node"));
     expect(ready.onOpenProviders).toHaveBeenCalledTimes(1);
     await click(ready.byTestID("task-dismiss-deleted-node"));
-    expect(ready.onDismiss).toHaveBeenCalledWith("deleted-node");
+    expect(ready.onDismiss).toHaveBeenCalledWith(expect.objectContaining({ id: "deleted-node", key: "t:deleted-node" }));
 
     const loading = await renderList([deleted], { canvasReadState: "loading" });
     const loadRow = loading.byTestID("task-item-deleted-node");
@@ -579,38 +575,45 @@ describe("TaskListPopover and NodeThumbnail", () => {
   });
 
   test("renders multi-candidate counts and partial_succeeded failure summaries in task list and generation panel", async () => {
-    const runningBatch = task("batch-run", "running", {
-      requested_count: 4,
-      execution_mode: "fanout",
-      succeeded_count: 1,
-      failed_count: 1,
-      progress: 0.5,
-      created_at: 300,
-    });
-    const partialBatch = task("batch-partial", "partial_succeeded", {
-      requested_count: 4,
-      execution_mode: "native_batch",
-      succeeded_count: 3,
-      failed_count: 1,
-      error_code: "request_timeout",
-      created_at: 200,
-    });
-    const view = await renderList([runningBatch, partialBatch]);
-    has(view, "task-item-batch-run", "生成中 · 2/4");
-    has(view, "task-batch-summary-batch-run", "1 个失败");
-    expect(view.byTestID("task-list-pinned").querySelector('[data-testid="task-item-batch-run"]')).not.toBeNull();
-    expect(view.byTestID("task-list-recent").querySelector('[data-testid="task-item-batch-partial"]')).not.toBeNull();
+    const runningMembers = makeBatchTaskMembers(
+      "batch-run",
+      ["succeeded", "failed", "running", "queued"],
+      {
+        node_id: "node-batch-run",
+        model_id: "image-model",
+        progress: 0.5,
+        created_at: 300,
+      },
+    );
+    const partialMembers = makeBatchTaskMembers(
+      "batch-partial",
+      ["succeeded", "succeeded", "succeeded", "failed"],
+      {
+        node_id: "node-batch-partial",
+        model_id: "image-model",
+        created_at: 200,
+        finished_at: 220,
+      },
+    );
+    partialMembers[3] = { ...partialMembers[3]!, error_code: "request_timeout" };
+    const runningBatch = deriveTaskUnit(runningMembers);
+    const partialBatch = deriveTaskUnit(partialMembers);
+    const view = await renderList([...runningMembers, ...partialMembers]);
+    has(view, "task-item-batch-run-0", "生成中 · 2/4");
+    has(view, "task-batch-summary-batch-run-0", "1 个失败");
+    expect(view.byTestID("task-list-pinned").querySelector('[data-testid="task-item-batch-run-0"]')).not.toBeNull();
+    expect(view.byTestID("task-list-recent").querySelector('[data-testid="task-item-batch-partial-0"]')).not.toBeNull();
     absent(view, "task-summary-failed");
     expect(view.queryTestID("task-clear-all-finished")).not.toBeNull();
-    has(view, "task-item-batch-partial", "3/4 成功");
-    has(view, "task-batch-summary-batch-partial", "1 个失败");
-    has(view, "task-batch-summary-batch-partial", "远端请求超时");
+    has(view, "task-item-batch-partial-0", "3/4 成功");
+    has(view, "task-batch-summary-batch-partial-0", "1 个失败");
+    has(view, "task-batch-summary-batch-partial-0", "远端请求超时");
 
     await act(async () => {
       setLocaleForTest("en");
     });
-    has(view, "task-item-batch-partial", "3/4 succeeded");
-    has(view, "task-batch-summary-batch-partial", "1 failed");
+    has(view, "task-item-batch-partial-0", "3/4 succeeded");
+    has(view, "task-batch-summary-batch-partial-0", "1 failed");
 
     await cleanupDom();
     setLocaleForTest("zh-Hans");
@@ -660,58 +663,56 @@ describe("TaskListPopover and NodeThumbnail", () => {
     has(panelActive, "configuration-task-partial-summary", "1 failed");
   });
 
-  test("mixes generation and local media job cards without tabs, internal source labels, or cloud recovery actions", async () => {
-    const cloudPartial = task("cloud-partial", "partial_succeeded", {
-      requested_count: 2,
-      succeeded_count: 1,
-      failed_count: 1,
+  test("renders cloud and derived local task cards in one list, preserves retry after source removal, and suppresses cloud guidance", async () => {
+    const cloudPartial = makeBatchTaskMembers("cloud-partial", ["succeeded", "failed"], {
+      node_id: "node-cloud-partial",
+      model_id: "image-model",
       created_at: 350,
+      finished_at: 350,
     });
-    const localQueued = makeLocalMediaJob({
+    const localQueued = makeDerivedTask({
       id: "local-queued",
       status: "queued",
       source_node_id: "node-src",
-      source_node_name: "镜头 01",
+      allowed_actions: ["cancel"],
       created_at: 500,
       updated_at: 500,
     });
-    const localArchiving = makeLocalMediaJob({
+    const localArchiving = makeDerivedTask({
       id: "local-archiving",
       status: "archiving",
       progress: 0.99,
       source_node_id: "node-src",
-      source_node_name: "镜头 01",
+      allowed_actions: [],
       created_at: 450,
       updated_at: 450,
     });
-    const localFailed = makeLocalMediaJob({
+    const localFailed = makeDerivedTask({
       id: "local-failed",
       status: "failed",
       error_code: "ffmpeg_not_found",
-      source_node_id: "node-src",
-      source_node_name: "镜头 01",
+      source_node_id: "node-deleted-src",
+      allowed_actions: ["retry"],
       created_at: 400,
       updated_at: 400,
       finished_at: 400,
     });
-    const localPendingSync = makeLocalMediaJob({
+    const localPendingSync = makeDerivedTask({
       id: "local-done-sync",
       status: "succeeded",
       progress: 1,
       output_node_id: "node-out-pending",
-      output_node_name: "镜头 01 · 片段",
-      output_node_kind: "video",
+      allowed_actions: [],
       created_at: 380,
       updated_at: 380,
       finished_at: 380,
     });
-    const localConfirmedMissing = makeLocalMediaJob({
+    const localConfirmedMissing = makeDerivedTask({
       id: "local-done-missing",
       status: "succeeded",
       progress: 1,
       output_node_id: "node-out-deleted",
-      output_node_name: "旧片段",
-      output_node_kind: "video",
+      allowed_actions: [],
       created_at: 300,
       updated_at: 300,
       finished_at: 300,
@@ -719,27 +720,21 @@ describe("TaskListPopover and NodeThumbnail", () => {
     const nodeProjection = new Map([
       ["node-src", { name: "镜头 01", kind: "video" as const, media: null }],
     ]);
-    const view = await renderList([cloudPartial], {
-      canvasReadState: "ready",
-      nodeProjection,
-      localJobs: [
-        localQueued,
-        localArchiving,
-        localFailed,
-        localPendingSync,
-        localConfirmedMissing,
-      ],
-      localJobControl: {
-        pendingCancelIDs: new Set<string>(),
-        actionErrors: { "local-queued": "取消失败，请重试" },
-        pendingSyncJobIDs: new Set(["local-done-sync"]),
-        confirmedMissingOutputJobIDs: new Set(["local-done-missing"]),
-        onCancel: mock(() => {}),
-        onDismissError: mock(() => {}),
-        onDismiss: mock(() => {}),
-        onFocusJob: mock(() => {}),
+    const view = await renderList(
+      [...cloudPartial, localQueued, localArchiving, localFailed, localPendingSync, localConfirmedMissing],
+      {
+        canvasReadState: "ready",
+        nodeProjection,
+        unitActionErrors: {
+          "t:local-queued": { action: "cancel", message: "取消失败，请重试" },
+        },
+        derivedOutputState: {
+          pendingSyncTaskIDs: new Set(["local-done-sync"]),
+          confirmedMissingOutputTaskIDs: new Set(["local-done-missing"]),
+          onFocusDerivedTask: mock(() => {}),
+        },
       },
-    });
+    );
 
     const popover = view.byTestID("task-list-popover");
     expect(popover.querySelector('[role="tablist"]')).toBeNull();
@@ -753,35 +748,37 @@ describe("TaskListPopover and NodeThumbnail", () => {
       el.getAttribute("data-testid"),
     );
     expect(pinnedOrder).toEqual([
-      "local-job-item-local-queued",
-      "local-job-item-local-archiving",
-      "local-job-item-local-failed",
+      "task-item-local-queued",
+      "task-item-local-archiving",
+      "task-item-local-failed",
     ]);
     const recentOrder = Array.from(view.byTestID("task-list-recent").children).map((el) =>
       el.getAttribute("data-testid"),
     );
     expect(recentOrder).toEqual([
-      "local-job-item-local-done-sync",
-      "task-item-cloud-partial",
-      "local-job-item-local-done-missing",
+      "task-item-local-done-sync",
+      "task-item-cloud-partial-0",
+      "task-item-local-done-missing",
     ]);
+    expect(makeTaskUnit().id).toBe("task-1");
 
-    expect(view.queryTestID("local-job-cancel-local-queued")).not.toBeNull();
-    expect(view.queryTestID("local-job-cancel-local-archiving")).toBeNull();
-    has(view, "local-job-item-local-archiving", "归档中 · 99%");
-    has(view, "local-job-item-local-queued", "截取视频片段");
-    has(view, "local-job-error-local-failed", "未找到 FFmpeg");
+    expect(view.queryTestID("task-action-cancel-local-queued")).not.toBeNull();
+    expect(view.queryTestID("task-action-cancel-local-archiving")).toBeNull();
+    has(view, "task-item-local-archiving", "归档中");
+    has(view, "task-item-local-queued", "截取视频片段");
+    has(view, "task-item-error-local-failed", "未找到 FFmpeg");
+    // Rule 2: derived retry remains available even after its source node is deleted.
+    expect(view.queryTestID("task-action-retry-local-failed")).not.toBeNull();
     absent(view, "task-failure-guidance-local-failed");
     absent(view, "task-failure-edit-config-local-failed");
     absent(view, "task-failure-providers-local-failed");
-    has(view, "local-job-action-error-local-queued", "取消失败，请重试");
+    has(view, "task-action-error-local-queued", "取消失败，请重试");
 
-    const syncRow = view.byTestID("local-job-item-local-done-sync");
+    const syncRow = view.byTestID("task-item-local-done-sync");
     expect(syncRow.querySelector('[data-testid="task-item-removed"]')).toBeNull();
     expect(syncRow.querySelector('button[data-testid="task-item-main"]')).not.toBeNull();
-    has(view, "local-job-item-local-done-sync", "镜头 01 · 片段");
 
-    const missingRow = view.byTestID("local-job-item-local-done-missing");
+    const missingRow = view.byTestID("task-item-local-done-missing");
     expect(missingRow.querySelector('[data-testid="task-item-removed"]')?.textContent).toBe(
       "节点已移除",
     );

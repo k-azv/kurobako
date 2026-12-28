@@ -52,9 +52,6 @@ export type ViewerParametersResult =
   | {
       readonly ok: true;
       readonly rows: ViewerParameterRow[];
-      readonly extraPrompt?: string;
-      readonly prompt?: string;
-      readonly sectionTitle?: string;
     }
   | { readonly ok: false; readonly message: string };
 

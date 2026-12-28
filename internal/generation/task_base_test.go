@@ -299,24 +299,12 @@ func TestSubmitAndUnwiredEventsPublishProviderTasksChangedInBatch(t *testing.T) 
 
 func taskRecordForProjection(status generation.TaskStatus, kind string, capability generation.CancelCapability, locator bool, errorCode string) generation.TaskRecord {
 	record := generation.TaskRecord{TaskSummary: generation.TaskSummary{
-		Status: status, NodeKind: kind, CancelCapability: capability, ErrorCode: errorCode,
+		Status: status, NodeKind: kind, TargetKind: generation.TaskTargetNode, DriverKind: generation.TaskDriverCloud,
+		CancelCapability: capability, ErrorCode: errorCode,
 	}}
-	if kind == generation.NodeKindText {
-		if locator {
-			record.RemoteTaskID = "remote-1"
-		}
-		return record
-	}
-	candidate := generation.CandidateRecord{
-		CandidateSummary: generation.CandidateSummary{
-			ID: "c0", CandidateIndex: 0, Status: status, ErrorCode: errorCode,
-		},
-	}
 	if locator {
-		candidate.RemoteTaskID = "remote-1"
 		record.RemoteTaskID = "remote-1"
 	}
-	record.Candidates = []generation.CandidateRecord{candidate}
 	return record
 }
 
@@ -332,12 +320,12 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 	refreshAbandon := actions(generation.TaskActionRefresh, generation.TaskActionAbandon)
 	abandonOnly := actions(generation.TaskActionAbandon)
 	stopOnly := actions(generation.TaskActionStop)
+	retryOnly := actions(generation.TaskActionRetry)
 
 	type projectionMode struct {
-		name           string
-		protected      bool
-		errorCode      string
-		suspendedLabel bool
+		name      string
+		protected bool
+		errorCode string
 	}
 	modes := []projectionMode{
 		{name: "normal"},
@@ -351,12 +339,20 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		if kind == generation.NodeKindText {
 			switch status {
 			case generation.TaskStatusPending:
+				if mode.protected {
+					return openWithdraw
+				}
 				return withdraw
 			case generation.TaskStatusRunning:
 				if textStop {
 					return stopOnly
 				}
 				return none
+			case generation.TaskStatusFailed:
+				if mode.protected || mode.errorCode == generation.CodeProviderMissing {
+					return none
+				}
+				return retryOnly
 			default:
 				return none
 			}
@@ -414,6 +410,11 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 				return refreshAbandon
 			}
 			return abandonOnly
+		case generation.TaskStatusFailed:
+			if suspended {
+				return none
+			}
+			return retryOnly
 		default:
 			return none
 		}
@@ -441,13 +442,6 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 							t.Fatalf("ProjectAllowedActions(%s/%s/%s/locator=%v/%s) = %#v, want %#v",
 								status, kind, capability, locator, mode.name, got, want)
 						}
-						if kind != generation.NodeKindText && len(record.Candidates) == 1 {
-							gotCand := generation.ProjectCandidateAllowedActions(record, record.Candidates[0], pctx)
-							if gotCand == nil || !slices.Equal(gotCand, want) {
-								t.Fatalf("ProjectCandidateAllowedActions(%s/%s/locator=%v/%s) = %#v, want %#v",
-									status, capability, locator, mode.name, gotCand, want)
-							}
-						}
 					}
 				}
 			}
@@ -461,66 +455,47 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		t.Fatal("locator-less record reports remote locator")
 	}
 	directURL := generation.TaskRecord{
-		TaskSummary: generation.TaskSummary{Status: generation.TaskStatusUncertain, NodeKind: generation.NodeKindVideo},
-		Candidates: []generation.CandidateRecord{{
-			CandidateSummary: generation.CandidateSummary{ID: "c0", CandidateIndex: 0, Status: generation.TaskStatusUncertain},
-			RemoteMeta:       generation.PersistedRemoteMeta{DirectOutput: &generation.PersistedDirectOutput{URL: "https://cdn.example/video.mp4"}},
-		}},
+		TaskSummary: generation.TaskSummary{
+			Status: generation.TaskStatusUncertain, NodeKind: generation.NodeKindVideo,
+			TargetKind: generation.TaskTargetNode, DriverKind: generation.TaskDriverCloud,
+		},
+		RemoteMeta: generation.PersistedRemoteMeta{DirectOutput: &generation.PersistedDirectOutput{URL: "https://cdn.example/video.mp4"}},
 	}
 	normalCtx := generation.ActionProjectionContext{ProviderExists: true}
 	protectedCtx := generation.ActionProjectionContext{ProtectedMode: true, ProviderExists: true}
 	if !directURL.HasRemoteLocator() || !slices.Equal(generation.ProjectAllowedActions(directURL, normalCtx), refreshAbandon) {
 		t.Fatalf("direct url locator projection = %#v", generation.ProjectAllowedActions(directURL, normalCtx))
 	}
-	// 多候选 native_batch 仍有 >=2 个 pending 候选时，禁止单候选撤回，仅允许任务级撤回（保护态保留 open_settings）
-	pendingNativeBatch := generation.TaskRecord{
+	// PendingBatchCoalesced suppresses single-row withdraw when a coalescing batch still has >= 2 pending siblings.
+	pendingBatched := generation.TaskRecord{
 		TaskSummary: generation.TaskSummary{
-			Status: generation.TaskStatusPending, NodeKind: generation.NodeKindImage,
-			RequestedCount: 2, ExecutionMode: generation.ExecutionModeNativeBatch,
-		},
-		Candidates: []generation.CandidateRecord{
-			{CandidateSummary: generation.CandidateSummary{ID: "p0", CandidateIndex: 0, Status: generation.TaskStatusPending}},
-			{CandidateSummary: generation.CandidateSummary{ID: "p1", CandidateIndex: 1, Status: generation.TaskStatusPending}},
+			ID: "p0", BatchID: "b1", BatchIndex: 0, Status: generation.TaskStatusPending,
+			NodeKind: generation.NodeKindImage, TargetKind: generation.TaskTargetNode, DriverKind: generation.TaskDriverCloud,
 		},
 	}
-	if got := generation.ProjectAllowedActions(pendingNativeBatch, protectedCtx); !slices.Equal(got, openWithdraw) {
-		t.Fatalf("protected pending batch = %#v, want %#v", got, openWithdraw)
+	coalescedCtx := generation.ActionProjectionContext{ProviderExists: true, PendingBatchCoalesced: true}
+	coalescedProtectedCtx := generation.ActionProjectionContext{ProtectedMode: true, ProviderExists: true, PendingBatchCoalesced: true}
+	if got := generation.ProjectAllowedActions(pendingBatched, coalescedCtx); !slices.Equal(got, none) {
+		t.Fatalf("coalesced pending task = %#v, want %#v", got, none)
 	}
-	if got := generation.ProjectAllowedActions(pendingNativeBatch, normalCtx); !slices.Equal(got, withdraw) {
-		t.Fatalf("normal pending batch = %#v, want %#v", got, withdraw)
+	if got := generation.ProjectAllowedActions(pendingBatched, coalescedProtectedCtx); !slices.Equal(got, openOnly) {
+		t.Fatalf("protected coalesced pending task = %#v, want %#v", got, openOnly)
 	}
-	if got := generation.ProjectCandidateAllowedActions(pendingNativeBatch, pendingNativeBatch.Candidates[0], normalCtx); !slices.Equal(got, none) {
-		t.Fatalf("native_batch pending candidate = %#v, want %#v", got, none)
+	if got := generation.ProjectAllowedActions(pendingBatched, normalCtx); !slices.Equal(got, withdraw) {
+		t.Fatalf("non-coalesced pending task = %#v, want %#v", got, withdraw)
 	}
-	if got := generation.ProjectCandidateAllowedActions(pendingNativeBatch, pendingNativeBatch.Candidates[0], protectedCtx); !slices.Equal(got, openOnly) {
-		t.Fatalf("protected native_batch pending candidate = %#v, want %#v", got, openOnly)
+	if got := generation.ProjectAllowedActions(pendingBatched, protectedCtx); !slices.Equal(got, openWithdraw) {
+		t.Fatalf("protected non-coalesced pending task = %#v, want %#v", got, openWithdraw)
 	}
-	// fanout 批次允许单候选撤回，保护态允许 open_settings + withdraw
-	pendingFanout := pendingNativeBatch
-	pendingFanout.ExecutionMode = generation.ExecutionModeFanout
-	if got := generation.ProjectCandidateAllowedActions(pendingFanout, pendingFanout.Candidates[0], normalCtx); !slices.Equal(got, withdraw) {
-		t.Fatalf("fanout pending candidate = %#v, want %#v", got, withdraw)
-	}
-	if got := generation.ProjectCandidateAllowedActions(pendingFanout, pendingFanout.Candidates[0], protectedCtx); !slices.Equal(got, openWithdraw) {
-		t.Fatalf("protected fanout pending candidate = %#v, want %#v", got, openWithdraw)
-	}
-	// 混态批次：仅候选 #1 标 provider_missing 时，候选 #0 仍按自身状态投影，#1 收窄为 open_settings + abandon
-	mixedBatch := generation.TaskRecord{
+	// Local driver failed task suppresses retry until Ticket 06 attaches LocalRunner.
+	localFailed := generation.TaskRecord{
 		TaskSummary: generation.TaskSummary{
-			Status: generation.TaskStatusRunning, NodeKind: generation.NodeKindVideo,
-			RequestedCount: 2, ExecutionMode: generation.ExecutionModeFanout,
-			CancelCapability: generation.CancelCapabilityActive,
-		},
-		Candidates: []generation.CandidateRecord{
-			{CandidateSummary: generation.CandidateSummary{ID: "m0", CandidateIndex: 0, Status: generation.TaskStatusRunning}, RemoteTaskID: "r0"},
-			{CandidateSummary: generation.CandidateSummary{ID: "m1", CandidateIndex: 1, Status: generation.TaskStatusUncertain, ErrorCode: generation.CodeProviderMissing}},
+			ID: "l0", Status: generation.TaskStatusFailed, NodeKind: generation.NodeKindImage,
+			TargetKind: generation.TaskTargetDerived, DriverKind: generation.TaskDriverLocal,
 		},
 	}
-	if got := generation.ProjectCandidateAllowedActions(mixedBatch, mixedBatch.Candidates[0], normalCtx); !slices.Equal(got, cancelRefreshAbandon) {
-		t.Fatalf("healthy sibling candidate = %#v, want %#v", got, cancelRefreshAbandon)
-	}
-	if got := generation.ProjectCandidateAllowedActions(mixedBatch, mixedBatch.Candidates[1], normalCtx); !slices.Equal(got, openAbandon) {
-		t.Fatalf("provider_missing sibling candidate = %#v, want %#v", got, openAbandon)
+	if got := generation.ProjectAllowedActions(localFailed, normalCtx); !slices.Equal(got, none) {
+		t.Fatalf("local failed task = %#v, want none", got)
 	}
 
 	// 控制动作后端权威门禁：越权一律返回 task_state_conflict
@@ -536,13 +511,6 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,1)`,
 			id, "project", nodeID, kind, status, "provider", "model-1", "reference", capability, remoteID, remoteMeta, errorCode,
 		))
-		if kind != generation.NodeKindText {
-			mustExec(t, store, sqliteStatement(
-				`INSERT INTO generation_task_candidates(id,task_id,candidate_index,status,submit_evidence,remote_task_id,remote_meta_json,error_code,created_at,updated_at)
-				VALUES(?,?,0,?,'not_sent',?,?,?,1,1)`,
-				id+"-c0", id, status, remoteID, remoteMeta, errorCode,
-			))
-		}
 	}
 	seed("pending", "n-pending", "image", "pending", "none", "", "{}", "")
 	seed("submitting", "n-submitting", "image", "submitting", "none", "", "{}", "")
@@ -611,20 +579,20 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		t.Fatalf("uncertain abandon = %#v", allowed)
 	}
 
-	// GetTask 返回权威 allowed_actions 与非 nil 字段
-	listed, err := service.ListProjectTasks(ctx, "project")
+	// GetProjectTasksSnapshot 返回权威 allowed_actions 与非 nil 字段
+	snap, err := service.GetProjectTasksSnapshot(ctx, "project", 10)
 	noErr(t, err)
-	var protectedCandidate *generation.TaskSummary
-	for index := range listed {
-		if listed[index].ID == "uncertain-missing" {
-			protectedCandidate = &listed[index]
+	var missingItem *generation.TaskSummary
+	for index := range snap.ListTasks {
+		if snap.ListTasks[index].ID == "uncertain-missing" {
+			missingItem = &snap.ListTasks[index]
 		}
-		if listed[index].AllowedActions == nil || listed[index].ErrorParams == nil {
-			t.Fatalf("listed task %s has nil allowed_actions/error_params", listed[index].ID)
+		if snap.ListTasks[index].AllowedActions == nil || snap.ListTasks[index].ErrorParams == nil {
+			t.Fatalf("listed task %s has nil allowed_actions/error_params", snap.ListTasks[index].ID)
 		}
 	}
-	if protectedCandidate == nil || !slices.Equal(protectedCandidate.AllowedActions, openAbandon) {
-		t.Fatalf("provider_missing allowed_actions = %#v", protectedCandidate)
+	if missingItem == nil || !slices.Equal(missingItem.AllowedActions, openAbandon) {
+		t.Fatalf("provider_missing allowed_actions = %#v", missingItem)
 	}
 
 	// 双损坏只读保护态投影与写控制门禁
@@ -654,4 +622,79 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 
 func sqliteStatement(sql string, args ...any) sqlite.Statement {
 	return sqlite.Statement{SQL: sql, Args: args}
+}
+
+func TestProjectBatchAllowedActionsMatrix(t *testing.T) {
+	t.Parallel()
+	mk := func(id string, status generation.TaskStatus, evidence generation.SubmitEvidence, cap generation.CancelCapability, remoteID string) generation.TaskRecord {
+		return generation.TaskRecord{TaskSummary: generation.TaskSummary{
+			ID: id, BatchID: "b1", Status: status, NodeKind: generation.NodeKindImage,
+			TargetKind: generation.TaskTargetNode, DriverKind: generation.TaskDriverCloud,
+			SubmitEvidence: evidence, CancelCapability: cap, RemoteTaskID: remoteID,
+		}}
+	}
+	normal := generation.ActionProjectionContext{ProviderExists: true}
+	coalesced := generation.ActionProjectionContext{ProviderExists: true, PendingBatchCoalesced: true}
+	protected := generation.ActionProjectionContext{ProtectedMode: true, ProviderExists: true}
+	locked := generation.ActionProjectionContext{ProviderExists: true, NodeLocked: true}
+	missing := generation.ActionProjectionContext{ProviderExists: false}
+
+	cases := []struct {
+		name    string
+		members []generation.TaskRecord
+		pctxs   []generation.ActionProjectionContext
+		want    []generation.TaskAllowedAction
+	}{
+		{
+			name:    "coalesced pending keeps batch withdraw",
+			members: []generation.TaskRecord{mk("p0", generation.TaskStatusPending, generation.SubmitEvidenceNotSent, generation.CancelCapabilityNone, ""), mk("p1", generation.TaskStatusPending, generation.SubmitEvidenceNotSent, generation.CancelCapabilityNone, "")},
+			pctxs:   []generation.ActionProjectionContext{coalesced, coalesced},
+			want:    []generation.TaskAllowedAction{generation.TaskActionWithdraw},
+		},
+		{
+			name:    "submitting not_sent plus pending allows cancel but blocks abandon",
+			members: []generation.TaskRecord{mk("s0", generation.TaskStatusSubmitting, generation.SubmitEvidenceNotSent, generation.CancelCapabilityNone, ""), mk("p1", generation.TaskStatusPending, generation.SubmitEvidenceNotSent, generation.CancelCapabilityNone, "")},
+			pctxs:   []generation.ActionProjectionContext{normal, normal},
+			want:    []generation.TaskAllowedAction{generation.TaskActionCancel},
+		},
+		{
+			name:    "remote queued plus body archiving blocks abandon",
+			members: []generation.TaskRecord{mk("q0", generation.TaskStatusQueued, generation.SubmitEvidenceAccepted, generation.CancelCapabilityActive, "r0"), mk("a1", generation.TaskStatusArchiving, generation.SubmitEvidenceAccepted, generation.CancelCapabilityNone, "")},
+			pctxs:   []generation.ActionProjectionContext{normal, normal},
+			want:    []generation.TaskAllowedAction{generation.TaskActionCancel, generation.TaskActionRefresh},
+		},
+		{
+			name:    "protected remote uncertain exposes open_settings and abandon only",
+			members: []generation.TaskRecord{mk("u0", generation.TaskStatusUncertain, generation.SubmitEvidenceAccepted, generation.CancelCapabilityActive, "r0"), mk("ok1", generation.TaskStatusSucceeded, generation.SubmitEvidenceAccepted, generation.CancelCapabilityNone, "r1")},
+			pctxs:   []generation.ActionProjectionContext{protected, protected},
+			want:    []generation.TaskAllowedAction{generation.TaskActionOpenSettings, generation.TaskActionAbandon},
+		},
+		{
+			name:    "settled partial failure projects retry_failed",
+			members: []generation.TaskRecord{mk("ok0", generation.TaskStatusSucceeded, generation.SubmitEvidenceAccepted, generation.CancelCapabilityNone, ""), mk("f1", generation.TaskStatusFailed, generation.SubmitEvidenceAccepted, generation.CancelCapabilityNone, "")},
+			pctxs:   []generation.ActionProjectionContext{normal, normal},
+			want:    []generation.TaskAllowedAction{generation.TaskActionRetryFailed},
+		},
+		{
+			name:    "settled failure under protected missing or locked node suppresses retry_failed",
+			members: []generation.TaskRecord{mk("f0", generation.TaskStatusFailed, generation.SubmitEvidenceAccepted, generation.CancelCapabilityNone, "")},
+			pctxs:   []generation.ActionProjectionContext{locked},
+			want:    []generation.TaskAllowedAction{},
+		},
+		{
+			name:    "settled failure with missing provider suppresses retry_failed",
+			members: []generation.TaskRecord{mk("f0", generation.TaskStatusFailed, generation.SubmitEvidenceAccepted, generation.CancelCapabilityNone, "")},
+			pctxs:   []generation.ActionProjectionContext{missing},
+			want:    []generation.TaskAllowedAction{},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := generation.ProjectBatchAllowedActions(tc.members, tc.pctxs)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("ProjectBatchAllowedActions = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }

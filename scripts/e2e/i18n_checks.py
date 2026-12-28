@@ -1696,7 +1696,7 @@ def verify_image_inpaint_i18n(
             automation,
             "const img=document.querySelector('[data-testid=image-editor-stage] img');"
             "return Boolean(img&&img.complete&&img.naturalWidth===240)"
-            "&&Boolean(document.querySelector('[data-testid=image-inpaint-model-readout]'));",
+            "&&Boolean(document.querySelector('[data-testid=image-inpaint-model-select]'));",
             f"{scope} inpaint editor image and model ready",
         )
         _assert_localized_value(
@@ -1786,23 +1786,40 @@ def verify_image_inpaint_i18n(
             assert_no_cjk(automation, f"{scope} inpaint created notice")
         assert_layout_clean(automation, f"{scope} inpaint created notice")
 
+        wait_for(
+            automation,
+            f"const tasks=(await window.mygo.call('Generation.GetProjectTasksSnapshot',{json.dumps(project_id)},50)).list_tasks;"
+            f"const t=tasks.find(x=>x.node_id==={json.dumps(inpaint_node)});"
+            "return t&&t.status==='succeeded'?t:null;",
+            f"{scope} inpaint generation task succeeded",
+            timeout=45.0,
+        )
+        wait_for(
+            automation,
+            f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(inpaint_node)});"
+            "return n.current_asset_id&&n.version_count===1&&n.media?.has_metadata===true?n:null;",
+            f"{scope} inpaint node metadata ready",
+        )
+
         dom.context_menu(automation, f'[data-id="{inpaint_node}"] .node-main-card')
         dom.wait_selector(automation, "[data-testid=node-context-menu]", f"{scope} inpainted node menu", visible=True)
-        assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
+        assert dom.exists(automation, "[data-testid=node-context-save-prompt]")
         dom.click(automation, "[data-testid=node-context-metadata]")
-        dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", f"{scope} inpaint source info", visible=True)
+        dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", f"{scope} inpaint metadata drawer", visible=True)
         dom.wait_selector(
-            automation, "[data-testid=viewer-derivation-prompt]", f"{scope} inpaint derivation prompt ready", visible=True
+            automation, "[data-testid=viewer-metadata-model]", f"{scope} inpaint metadata model ready", visible=True
         )
-        op_val = dom.text_of(automation, "[data-testid=viewer-derivation-operation] strong")
-        _assert_localized_value(op_val, expected, "viewer_derivation_op_inpaint", f"{scope} inpaint derivation op")
-        caption = automation.eval(
-            "return document.querySelector('[data-testid=viewer-metadata-panel] table caption')?.textContent?.trim()??'';"
+        dom.wait_selector(
+            automation, "[data-testid=viewer-metadata-prompt]", f"{scope} inpaint metadata prompt ready", visible=True
         )
-        _assert_localized_value(caption, expected, "viewer_derivation_inpaint_params", f"{scope} inpaint params caption")
+        drawer_aria = automation.eval(
+            "return document.querySelector('[data-testid=viewer-metadata-panel]')?.getAttribute('aria-label')??'';"
+        )
+        _assert_localized_value(drawer_aria, expected, "viewer_metadata_label", f"{scope} inpaint metadata drawer aria")
+        assert not dom.exists(automation, "[data-testid=viewer-derivation-operation]")
         if tag != "zh-Hans":
-            assert_no_cjk(automation, f"{scope} inpaint source info drawer")
-        assert_layout_clean(automation, f"{scope} inpaint source info drawer")
+            assert_no_cjk(automation, f"{scope} inpaint metadata drawer")
+        assert_layout_clean(automation, f"{scope} inpaint metadata drawer")
         if not label_suffix:
             overlap = automation.eval(
                 "const t=document.querySelector('[data-testid=viewer-metadata-panel] header span').getBoundingClientRect();"
@@ -2078,12 +2095,8 @@ def verify_video_extract_frame_i18n(
         dom.wait_selector(automation, "[data-testid=viewer-metadata-toggle]", f"{scope} viewer video info toggle", visible=True)
         dom.click(automation, "[data-testid=viewer-metadata-toggle]")
         dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", f"{scope} video info drawer", visible=True)
-        wait_for(
-            automation,
-            "const p=document.querySelector('[data-testid=viewer-metadata-panel]');"
-            "return Boolean(p&&p.getBoundingClientRect().width>120);",
-            f"{scope} video info drawer settled",
-        )
+        dom.wait_dialog_settled(automation, "[data-testid=media-viewer]", f"{scope} video viewer modal settled")
+        dom.wait_dialog_settled(automation, "[data-testid=viewer-metadata-panel]", f"{scope} video info drawer settled")
         _assert_viewer_drawer_no_overlap(automation, f"{scope} video viewer drawer")
 
         dom.click(automation, "[data-testid=viewer-extract-frame-button]")

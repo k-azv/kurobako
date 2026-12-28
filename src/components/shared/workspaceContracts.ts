@@ -19,7 +19,8 @@ import type {
   TaskActionController,
   TaskActionFailure,
   TaskActionNotice,
-  TaskLevelAction,
+  TaskUnit,
+  TaskUnitAction,
 } from "@/lib/taskState";
 import type { MediaExportSnapshot } from "./mediaExport";
 import type {
@@ -27,12 +28,12 @@ import type {
   ViewerVideoFrameExtractOutcome,
   ViewerVideoFrameExtractRequest,
 } from "./videoFrameExtract";
-import type { AudioFadeCommitInput, AudioFadeTarget } from "./audioFade";
-import type { VideoSpeedCommitInput, VideoSpeedTarget } from "./videoSpeed";
-import type { VideoMuxCommitInput, VideoMuxTarget } from "./videoMux";
-import type { VideoOverlayTextCommitInput, VideoOverlayTextTarget } from "./videoOverlayText";
-import type { VideoTrimCommitInput, VideoTrimTarget } from "./videoTrim";
-import type { VideoWatermarkCommitInput, VideoWatermarkTarget } from "./videoWatermark";
+import type { AudioFadeCommitInput } from "./audioFade";
+import type { VideoSpeedCommitInput } from "./videoSpeed";
+import type { VideoMuxCommitInput } from "./videoMux";
+import type { VideoOverlayTextCommitInput } from "./videoOverlayText";
+import type { VideoTrimCommitInput } from "./videoTrim";
+import type { VideoWatermarkCommitInput } from "./videoWatermark";
 import type { BranchVersionOptions, VersionBranchOutcome } from "./versionBranchFeedback";
 
 export type CanvasReadState = "loading" | "ready" | "error";
@@ -165,8 +166,35 @@ export type DerivedImageCommit = DerivedImageEditSource &
     | { mode: "crop"; payload: ImageCropCommitPayload }
     | { mode: "annotate"; payload: ImageAnnotateCommitPayload }
     | { mode: "inpaint"; payload: ImageInpaintCommitPayload }
-    | { mode: "angle"; payload: ImageAngleCommitPayload; signal: AbortSignal }
+    | { mode: "angle"; payload: ImageAngleCommitPayload }
   );
+
+export type DerivedMediaToolKind =
+  | "video_trim"
+  | "video_speed"
+  | "audio_fade"
+  | "video_mux_audio"
+  | "video_overlay_text"
+  | "video_overlay_watermark";
+
+export interface DerivedMediaToolTarget {
+  readonly sourceNodeID: string;
+  readonly sourceAssetID: string;
+  readonly media: MediaPreview;
+}
+
+export interface ActiveDerivedMediaTool {
+  readonly kind: DerivedMediaToolKind;
+  readonly target: DerivedMediaToolTarget;
+}
+
+export type DerivedMediaSubmission =
+  | ({ readonly kind: "video_trim" } & VideoTrimCommitInput)
+  | ({ readonly kind: "video_speed" } & VideoSpeedCommitInput)
+  | ({ readonly kind: "audio_fade" } & AudioFadeCommitInput)
+  | ({ readonly kind: "video_mux_audio" } & VideoMuxCommitInput)
+  | ({ readonly kind: "video_overlay_text" } & VideoOverlayTextCommitInput)
+  | ({ readonly kind: "video_overlay_watermark" } & VideoWatermarkCommitInput);
 
 export function canEditDerivedImageSource(input: {
   kind?: string | null;
@@ -343,6 +371,13 @@ export interface HighlightedReferenceEdge {
   targetNodeID: string;
 }
 
+export interface LocalMediaReloadError {
+  readonly message: string;
+  readonly retrying: boolean;
+  readonly onRetry: () => void;
+  readonly onDismiss?: () => void;
+}
+
 export interface CanvasOverlaySlotProps {
   projectID: string;
   viewer: ViewerMedia | null;
@@ -351,7 +386,7 @@ export interface CanvasOverlaySlotProps {
   exportState: MediaExportSnapshot;
   versionSwitchFlow: ViewerVersionSwitchFlow;
   viewerTasksByID?: ReadonlyMap<string, TaskSummary>;
-  viewerLatestTask?: TaskSummary;
+  viewerLatestTask?: TaskUnit;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   branchVersionToNode: (
     sourceNodeID: string,
@@ -369,16 +404,16 @@ export interface CanvasOverlaySlotProps {
   selectedAnchor: SelectedNodeAnchor | null;
   dragging: boolean;
   configurationAnchorPending: boolean;
-  configurationActiveTask: TaskSummary | undefined;
-  configurationLatestTask?: TaskSummary;
-  configurationFailureTask: TaskSummary | null;
+  configurationActiveTask: TaskUnit | undefined;
+  configurationLatestTask?: TaskUnit;
+  configurationFailureTask: TaskUnit | null;
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;
-  configurationTaskActionErrorTask: TaskSummary | undefined;
+  configurationTaskActionErrorTask: TaskUnit | undefined;
   configurationTaskActionNotice: TaskActionNotice | undefined;
   taskControl?: TaskActionController;
-  onTaskAction: (action: TaskLevelAction, taskID: string) => Promise<void> | void;
-  onDismissTaskActionError: (taskID: string) => void;
+  onTaskAction: (action: TaskUnitAction, unit: TaskUnit) => Promise<void> | void;
+  onDismissTaskActionError: (unitKey: string) => void;
   enqueueConfigWork: (work: () => Promise<void>) => Promise<void>;
   flushPendingCanvasLayouts?: () => Promise<void>;
   undoProject: () => Promise<boolean>;
@@ -439,29 +474,9 @@ export interface CanvasOverlaySlotProps {
   openImageEditFromViewer: (target: DerivedImageEditTarget) => void;
   closeImageEdit: () => void;
   commitImageEdit: (commit: DerivedImageCommit) => Promise<void>;
-  videoTrimTarget: VideoTrimTarget | null;
-  openVideoTrimFromViewer: (target: VideoTrimTarget) => void;
-  closeVideoTrim: () => void;
-  commitVideoTrim: (commit: VideoTrimCommitInput) => Promise<void>;
-  videoSpeedTarget: VideoSpeedTarget | null;
-  openVideoSpeedFromViewer: (target: VideoSpeedTarget) => void;
-  closeVideoSpeed: () => void;
-  commitVideoSpeed: (commit: VideoSpeedCommitInput) => Promise<void>;
-  audioFadeTarget: AudioFadeTarget | null;
-  openAudioFadeFromViewer: (target: AudioFadeTarget) => void;
-  closeAudioFade: () => void;
-  commitAudioFade: (commit: AudioFadeCommitInput) => Promise<void>;
-  videoMuxTarget: VideoMuxTarget | null;
-  openVideoMuxFromViewer: (target: VideoMuxTarget) => void;
-  closeVideoMux: () => void;
-  commitVideoMux: (commit: VideoMuxCommitInput) => Promise<void>;
-  videoOverlayTextTarget: VideoOverlayTextTarget | null;
-  openVideoOverlayTextFromViewer: (target: VideoOverlayTextTarget) => void;
-  closeVideoOverlayText: () => void;
-  commitVideoOverlayText: (commit: VideoOverlayTextCommitInput) => Promise<void>;
-  videoWatermarkTarget: VideoWatermarkTarget | null;
-  openVideoWatermarkFromViewer: (target: VideoWatermarkTarget) => void;
-  closeVideoWatermark: () => void;
-  commitVideoWatermark: (commit: VideoWatermarkCommitInput) => Promise<void>;
+  derivedMediaTool: ActiveDerivedMediaTool | null;
+  openDerivedMediaFromViewer: (kind: DerivedMediaToolKind, target: DerivedMediaToolTarget) => void;
+  closeDerivedMedia: () => void;
+  commitDerivedMedia: (submission: DerivedMediaSubmission) => Promise<void>;
   showNotice: (text: string, target?: CanvasNoticeTarget, options?: CanvasNoticeOptions) => void;
 }

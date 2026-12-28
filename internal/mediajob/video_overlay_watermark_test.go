@@ -2,6 +2,7 @@ package mediajob_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -32,16 +33,12 @@ func TestVideoOverlayWatermarkValidation(t *testing.T) {
 		{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "v1", BlobID: "bv1", Name: "shot.mp4"},
 		{SlotIndex: 1, Role: "watermark", Kind: "image", AssetID: "i1", BlobID: "bi1", Name: "logo.png"},
 	}
-	baseReq := func(inputs []mediajob.InputRef, params any) mediajob.EnqueueRequest {
-		return mediajob.EnqueueRequest{
-			ProjectID:      "proj-wm-val",
-			Operation:      mediajob.OperationVideoOverlayWatermark,
-			SourceNodeID:   "n1",
-			SourceNodeName: "Shot 1",
-			SourceNodeKind: "video",
-			Inputs:         inputs,
-			Params:         params,
-		}
+	type valCase struct {
+		inputs []mediajob.InputRef
+		params any
+	}
+	baseCase := func(inputs []mediajob.InputRef, params any) valCase {
+		return valCase{inputs: inputs, params: params}
 	}
 	validParams := func(mutate func(*mediajob.VideoWatermarkParams)) mediajob.VideoWatermarkParams {
 		p := mediajob.VideoWatermarkParams{
@@ -61,42 +58,41 @@ func TestVideoOverlayWatermarkValidation(t *testing.T) {
 		return p
 	}
 
-	// Generic empty inputs stay on queue's existing error code.
 	var genericErr *platform.AppError
-	if _, err := f.service.Enqueue(baseReq(nil, validParams(nil))); !errors.As(err, &genericErr) || genericErr.Code != mediajob.CodeLocalTranscodeFailed {
-		t.Fatalf("empty inputs err = %v, want %s", err, mediajob.CodeLocalTranscodeFailed)
+	if _, err := f.validate(mediajob.OperationVideoOverlayWatermark, nil, validParams(nil)); !errors.As(err, &genericErr) || genericErr.Code != mediajob.CodeVideoWatermarkInvalidParams {
+		t.Fatalf("empty inputs err = %v, want %s", err, mediajob.CodeVideoWatermarkInvalidParams)
 	}
 
 	cases := []struct {
 		name string
-		req  mediajob.EnqueueRequest
+		tc   valCase
 	}{
-		{"single_input", baseReq(twoInputs[:1], validParams(nil))},
-		{"wrong_slot_order", baseReq([]mediajob.InputRef{twoInputs[1], twoInputs[0]}, validParams(nil))},
-		{"wrong_watermark_role", baseReq([]mediajob.InputRef{twoInputs[0], {SlotIndex: 1, Role: "overlay", Kind: "image", AssetID: "i1", BlobID: "bi1", Name: "logo.png"}}, validParams(nil))},
-		{"wrong_watermark_kind", baseReq([]mediajob.InputRef{twoInputs[0], {SlotIndex: 1, Role: "watermark", Kind: "audio", AssetID: "a1", BlobID: "ba1", Name: "logo.wav"}}, validParams(nil))},
-		{"nil_params", baseReq(twoInputs, (*mediajob.VideoWatermarkParams)(nil))},
-		{"wrong_params_type", baseReq(twoInputs, "bad")},
-		{"source_too_short", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.SourceDurationMS = 99 }))},
-		{"scale_below_min", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.ScalePct = 4 }))},
-		{"scale_above_max", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.ScalePct = 101 }))},
-		{"opacity_below_min", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.OpacityPct = 9 }))},
-		{"opacity_above_max", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.OpacityPct = 101 }))},
-		{"pos_x_negative", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.PositionXPermille = -1 }))},
-		{"pos_x_above_max", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.PositionXPermille = 1001 }))},
-		{"pos_y_negative", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.PositionYPermille = -1 }))},
-		{"pos_y_above_max", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.PositionYPermille = 1001 }))},
-		{"zero_watermark_width", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.WatermarkWidth = 0 }))},
-		{"zero_watermark_height", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.WatermarkHeight = 0 }))},
-		{"unsupported_mime_webp", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.WatermarkMIME = "image/webp" }))},
-		{"unsupported_mime_svg", baseReq(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.WatermarkMIME = "image/svg+xml" }))},
+		{"single_input", baseCase(twoInputs[:1], validParams(nil))},
+		{"wrong_slot_order", baseCase([]mediajob.InputRef{twoInputs[1], twoInputs[0]}, validParams(nil))},
+		{"wrong_watermark_role", baseCase([]mediajob.InputRef{twoInputs[0], {SlotIndex: 1, Role: "overlay", Kind: "image", AssetID: "i1", BlobID: "bi1", Name: "logo.png"}}, validParams(nil))},
+		{"wrong_watermark_kind", baseCase([]mediajob.InputRef{twoInputs[0], {SlotIndex: 1, Role: "watermark", Kind: "audio", AssetID: "a1", BlobID: "ba1", Name: "logo.wav"}}, validParams(nil))},
+		{"nil_params", baseCase(twoInputs, (*mediajob.VideoWatermarkParams)(nil))},
+		{"wrong_params_type", baseCase(twoInputs, "bad")},
+		{"source_too_short", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.SourceDurationMS = 99 }))},
+		{"scale_below_min", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.ScalePct = 4 }))},
+		{"scale_above_max", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.ScalePct = 101 }))},
+		{"opacity_below_min", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.OpacityPct = 9 }))},
+		{"opacity_above_max", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.OpacityPct = 101 }))},
+		{"pos_x_negative", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.PositionXPermille = -1 }))},
+		{"pos_x_above_max", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.PositionXPermille = 1001 }))},
+		{"pos_y_negative", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.PositionYPermille = -1 }))},
+		{"pos_y_above_max", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.PositionYPermille = 1001 }))},
+		{"zero_watermark_width", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.WatermarkWidth = 0 }))},
+		{"zero_watermark_height", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.WatermarkHeight = 0 }))},
+		{"unsupported_mime_webp", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.WatermarkMIME = "image/webp" }))},
+		{"unsupported_mime_svg", baseCase(twoInputs, validParams(func(p *mediajob.VideoWatermarkParams) { p.WatermarkMIME = "image/svg+xml" }))},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.service.Enqueue(tc.req); !errors.As(err, &appErr) || appErr.Code != mediajob.CodeVideoWatermarkInvalidParams {
-				t.Fatalf("Enqueue err = %v, want %s", err, mediajob.CodeVideoWatermarkInvalidParams)
+			if _, err := f.validate(mediajob.OperationVideoOverlayWatermark, tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != mediajob.CodeVideoWatermarkInvalidParams {
+				t.Fatalf("validate err = %v, want %s", err, mediajob.CodeVideoWatermarkInvalidParams)
 			}
 		})
 	}
@@ -263,7 +259,7 @@ func runWatermarkJob(
 	projectID string,
 	video, watermark asset.Asset,
 	params mediajob.VideoWatermarkParams,
-) (mediajob.CommitDerivedOutputRequest, mediajob.VideoWatermarkOutputParams, string) {
+) (execResult, mediajob.VideoWatermarkOutputParams, string) {
 	t.Helper()
 	if params.SourceDurationMS == 0 {
 		params.SourceDurationMS = video.DurationMS
@@ -280,32 +276,13 @@ func runWatermarkJob(
 	if params.WatermarkMIME == "" {
 		params.WatermarkMIME = watermark.MIMEType
 	}
-	f.committer.mu.Lock()
-	before := len(f.committer.calls)
-	f.committer.mu.Unlock()
-
-	job, err := f.service.Enqueue(mediajob.EnqueueRequest{
-		ProjectID:      projectID,
-		Operation:      mediajob.OperationVideoOverlayWatermark,
-		SourceNodeID:   "src-video-node",
-		SourceNodeName: "Source Video",
-		SourceNodeKind: "video",
-		Inputs: []mediajob.InputRef{
-			{SlotIndex: 0, Role: "source", Kind: "video", AssetID: video.ID, BlobID: video.BlobID, Name: video.Name},
-			{SlotIndex: 1, Role: "watermark", Kind: "image", AssetID: watermark.ID, BlobID: watermark.BlobID, Name: watermark.Name},
-		},
-		Params: params,
-	})
+	call, errCode, err := f.run(t, f.ctx, projectID, mediajob.OperationVideoOverlayWatermark, []mediajob.InputRef{
+		{SlotIndex: 0, Role: "source", Kind: "video", AssetID: video.ID, BlobID: video.BlobID, Name: video.Name},
+		{SlotIndex: 1, Role: "watermark", Kind: "image", AssetID: watermark.ID, BlobID: watermark.BlobID, Name: watermark.Name},
+	}, params)
 	if err != nil {
-		t.Fatalf("Enqueue watermark: %v", err)
+		t.Fatalf("run watermark errCode=%q err=%v", errCode, err)
 	}
-	done := waitForJobTerminal(t, f.service, projectID, job.ID)
-	if done.Status != mediajob.StatusSucceeded || done.Progress != 1 {
-		t.Fatalf("watermark job terminal = %#v", done)
-	}
-	f.committer.mu.Lock()
-	call := f.committer.calls[before]
-	f.committer.mu.Unlock()
 	if call.ArchiveSuffix != "-watermark" || call.OutputKind != "video" || len(call.Inputs) != 2 {
 		t.Fatalf("commit call = %#v", call)
 	}
@@ -605,8 +582,8 @@ func TestVideoOverlayWatermarkRealFFmpegCases(t *testing.T) {
 				if err := os.WriteFile(fakeFFmpeg, []byte(body), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				f := newTestFixture(t, func(cfg *mediajob.Config) {
-					cfg.FFmpegPath = fakeFFmpeg
+				f := newTestFixture(t, func(fx *testFixture) {
+					fx.ffmpegPath = fakeFFmpeg
 				})
 				srcMP4 := filepath.Join(t.TempDir(), "src.mp4")
 				runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=200x120:r=10:d=1.2", "-c:v", "libx264", "-pix_fmt", "yuv420p", srcMP4)
@@ -615,34 +592,21 @@ func TestVideoOverlayWatermarkRealFFmpegCases(t *testing.T) {
 				wm := importTestAsset(t, f, projectID, writeSolidPNG(t, 24, 24, color.NRGBA{255, 255, 255, 255}))
 				baselineFiles := countRegularFiles(t, f.media.Root())
 
-				job, err := f.service.Enqueue(mediajob.EnqueueRequest{
-					ProjectID:      projectID,
-					Operation:      mediajob.OperationVideoOverlayWatermark,
-					SourceNodeID:   "n1",
-					SourceNodeName: "Clip",
-					SourceNodeKind: "video",
-					Inputs: []mediajob.InputRef{
-						{SlotIndex: 0, Role: "source", Kind: "video", AssetID: video.ID, BlobID: video.BlobID, Name: video.Name},
-						{SlotIndex: 1, Role: "watermark", Kind: "image", AssetID: wm.ID, BlobID: wm.BlobID, Name: wm.Name},
-					},
-					Params: mediajob.VideoWatermarkParams{
-						ScalePct:          20,
-						OpacityPct:        80,
-						PositionXPermille: 960,
-						PositionYPermille: 960,
-						SourceDurationMS:  video.DurationMS,
-						SourceVideoMIME:   video.MIMEType,
-						WatermarkWidth:    wm.Width,
-						WatermarkHeight:   wm.Height,
-						WatermarkMIME:     wm.MIMEType,
-					},
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				done := waitForJobTerminal(t, f.service, projectID, job.ID)
-				if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-					t.Fatalf("%s terminal = %#v, want failed(%s)", tc.name, done, mediajob.CodeLocalTranscodeFailed)
+				if _, errCode, err := f.run(t, f.ctx, projectID, mediajob.OperationVideoOverlayWatermark, []mediajob.InputRef{
+					{SlotIndex: 0, Role: "source", Kind: "video", AssetID: video.ID, BlobID: video.BlobID, Name: video.Name},
+					{SlotIndex: 1, Role: "watermark", Kind: "image", AssetID: wm.ID, BlobID: wm.BlobID, Name: wm.Name},
+				}, mediajob.VideoWatermarkParams{
+					ScalePct:          20,
+					OpacityPct:        80,
+					PositionXPermille: 960,
+					PositionYPermille: 960,
+					SourceDurationMS:  video.DurationMS,
+					SourceVideoMIME:   video.MIMEType,
+					WatermarkWidth:    wm.Width,
+					WatermarkHeight:   wm.Height,
+					WatermarkMIME:     wm.MIMEType,
+				}); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+					t.Fatalf("%s errCode=%q err=%v, want failed(%s)", tc.name, errCode, err, mediajob.CodeLocalTranscodeFailed)
 				}
 				f.committer.mu.Lock()
 				calls := len(f.committer.calls)
@@ -773,26 +737,22 @@ func TestVideoOverlayWatermarkRealFFmpegCases(t *testing.T) {
 		if err := os.WriteFile(fakeFFmpeg, []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		f := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFmpegPath = fakeFFmpeg
-			cfg.TermGrace = 100 * time.Millisecond
+		f := newTestFixture(t, func(fx *testFixture) {
+			fx.ffmpegPath = fakeFFmpeg
 		})
 		srcMP4 := filepath.Join(t.TempDir(), "src.mp4")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=128x96:r=10:d=0.6", "-c:v", "libx264", "-pix_fmt", "yuv420p", srcMP4)
 		video := importTestAsset(t, f, "proj-cancel", srcMP4)
 		wm := importTestAsset(t, f, "proj-cancel", writeSolidPNG(t, 24, 24, color.NRGBA{255, 255, 255, 255}))
 
-		job, err := f.service.Enqueue(mediajob.EnqueueRequest{
-			ProjectID:      "proj-cancel",
-			Operation:      mediajob.OperationVideoOverlayWatermark,
-			SourceNodeID:   "n1",
-			SourceNodeName: "Clip",
-			SourceNodeKind: "video",
-			Inputs: []mediajob.InputRef{
+		runCtx, cancel := context.WithCancel(f.ctx)
+		defer cancel()
+		errCh := make(chan error, 1)
+		go func() {
+			_, _, err := f.run(t, runCtx, "proj-cancel", mediajob.OperationVideoOverlayWatermark, []mediajob.InputRef{
 				{SlotIndex: 0, Role: "source", Kind: "video", AssetID: video.ID, BlobID: video.BlobID, Name: video.Name},
 				{SlotIndex: 1, Role: "watermark", Kind: "image", AssetID: wm.ID, BlobID: wm.BlobID, Name: wm.Name},
-			},
-			Params: mediajob.VideoWatermarkParams{
+			}, mediajob.VideoWatermarkParams{
 				ScalePct:          20,
 				OpacityPct:        80,
 				PositionXPermille: 960,
@@ -802,18 +762,16 @@ func TestVideoOverlayWatermarkRealFFmpegCases(t *testing.T) {
 				WatermarkWidth:    wm.Width,
 				WatermarkHeight:   wm.Height,
 				WatermarkMIME:     wm.MIMEType,
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+			})
+			errCh <- err
+		}()
 		testkit.Eventually(t, 5*time.Second, "fake ffmpeg started", func() bool {
 			_, err := os.Stat(started)
 			return err == nil
 		})
-		cancelled, err := f.service.CancelJob(job.ID)
-		if err != nil || cancelled.Status != mediajob.StatusCancelled {
-			t.Fatalf("CancelJob = %#v err=%v", cancelled, err)
+		cancel()
+		if err := <-errCh; err == nil {
+			t.Fatal("expected cancel error, got nil")
 		}
 		entries, err := os.ReadDir(f.tempRoot)
 		if err != nil || len(entries) != 0 {

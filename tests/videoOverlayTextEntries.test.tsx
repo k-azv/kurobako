@@ -1,21 +1,14 @@
-import { act, useState } from "react";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { act } from "react";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { VideoOverlayTextTarget } from "@/components/shared/videoOverlayText";
 import { menuPointAnchor } from "@/components/ui/menu";
 import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
 import { canvasStore } from "@/features/canvas/canvasStore";
-import { useCanvasVideoOverlayText } from "@/features/canvas/useCanvasVideoOverlayText";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import {
-  MediaJobs,
-  type CanvasNode,
-  type JobSummary,
-  type NodeVersion,
-  type SubmitVideoOverlayTextRequest,
-} from "@/mygo";
-import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeMediaPreview, makeNode, makeProject, makeVersion } from "./helpers/factories";
+import type { CanvasNode, NodeVersion } from "@/mygo";
+import { click, pressKey, render, waitFor } from "./helpers/dom";
+import { makeCanvasNode, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
@@ -291,173 +284,6 @@ describe("video overlay text dual entry points", () => {
       );
       expect(hiddenView.queryTestID("viewer-overlay-text-button")).toBeNull();
       await hiddenView.unmount();
-    }
-  });
-
-  test("useCanvasVideoOverlayText closes viewer before opening, queues with frozen bounds, restores focus, and drops stale submit on project switch or source deletion", async () => {
-    setLocaleForTest("zh-Hans");
-    canvasStore.getState().applySnapshot(
-      {
-        project: makeProject({ id: "proj-1" }),
-        nodes: [makeVideoRecord()],
-        groups: [],
-      },
-      1,
-    );
-
-    const events: string[] = [];
-    const submitted: SubmitVideoOverlayTextRequest[] = [];
-    let resolveSubmit!: (job: JobSummary) => void;
-    const submitSpy = spyOn(MediaJobs, "submitVideoOverlayText").mockImplementation((req) => {
-      submitted.push(req);
-      return new Promise<JobSummary>((resolve) => {
-        resolveSubmit = resolve;
-      });
-    });
-
-    let controller!: ReturnType<typeof useCanvasVideoOverlayText>;
-    const latestTarget: { current: VideoOverlayTextTarget | null } = { current: null };
-    function Harness({ projectID }: { projectID: string }) {
-      const [target, setTarget] = useState<VideoOverlayTextTarget | null>(null);
-      latestTarget.current = target;
-      controller = useCanvasVideoOverlayText({
-        projectID,
-        target,
-        setTarget,
-        flow: { current: null },
-        setConfigurationNode: () => events.push("close-config"),
-        closeEditing: () => events.push("close-edit"),
-        closeViewer: () => events.push("close-viewer"),
-        showNotice: (text) => events.push(`notice:${text}`),
-        handoffFocusToNodeCard: (nodeID) => events.push(`focus:${nodeID}`),
-      });
-      return null;
-    }
-
-    try {
-      const view = await render(<Harness projectID="proj-1" />);
-      const record = makeVideoRecord();
-      await act(async () => {
-        controller.openFromViewer({
-          sourceNodeID: record.node.id,
-          sourceAssetID: record.node.current_asset_id,
-          media: record.node.media!,
-        });
-      });
-      expect(events).toEqual(["close-viewer"]);
-      expect(latestTarget.current?.sourceNodeID).toBe("vid-1");
-
-      let commitDone = false;
-      const pending = controller
-        .commit({
-          sourceNodeID: "vid-1",
-          sourceAssetID: "asset-vid-1",
-          items: [
-            {
-              text: "开场标题",
-              start_ms: 0,
-              end_ms: 2000,
-              position: "top_center",
-              font_family: "Noto Sans CJK SC",
-              font_size_pct: 8,
-              font_weight: "bold",
-              color: "white",
-              backdrop: "outline",
-              opacity_pct: 100,
-            },
-          ],
-        })
-        .then(() => {
-          commitDone = true;
-        });
-      await waitFor(() => submitted.length === 1, "submit called");
-      expect(submitted[0]?.source_bounds).toMatchObject({ valid: true, width: 224, height: 126 });
-
-      await act(async () => {
-        resolveSubmit({
-          id: "job-1",
-          project_id: "proj-1",
-          operation: "video_overlay_text",
-          status: "queued",
-          progress: 0,
-          source_node_id: "vid-1",
-          source_asset_id: "asset-vid-1",
-          source_node_name: "镜头视频",
-          source_node_kind: "video",
-          created_at: 1,
-          updated_at: 1,
-        });
-        await pending;
-      });
-      expect(commitDone).toBe(true);
-      expect(latestTarget.current).toBeNull();
-      expect(events).toContain("notice:已将「镜头视频」加入标题与字幕队列");
-      expect(events).toContain("focus:vid-1");
-
-      // 源节点删除或项目切换时清理并丢弃过期回调
-      events.length = 0;
-      submitted.length = 0;
-      await act(async () => {
-        controller.openFromNode("vid-1");
-      });
-      expect(events).toEqual(["close-config", "close-edit"]);
-      expect(latestTarget.current?.sourceNodeID).toBe("vid-1");
-
-      const stalePending = controller.commit({
-        sourceNodeID: "vid-1",
-        sourceAssetID: "asset-vid-1",
-        items: [
-          {
-            text: "过期",
-            start_ms: 0,
-            end_ms: 1000,
-            position: "bottom_center",
-            font_family: "Noto Sans CJK SC",
-            font_size_pct: 5,
-            font_weight: "normal",
-            color: "white",
-            backdrop: "outline",
-            opacity_pct: 100,
-          },
-        ],
-      });
-      await waitFor(() => submitted.length === 1, "stale submit started");
-      await act(async () => {
-        controller.clearMatching((nodeID) => nodeID === "vid-1");
-      });
-      expect(latestTarget.current).toBeNull();
-      await act(async () => {
-        resolveSubmit({
-          id: "job-2",
-          project_id: "proj-1",
-          operation: "video_overlay_text",
-          status: "queued",
-          progress: 0,
-          source_node_id: "vid-1",
-          source_asset_id: "asset-vid-1",
-          source_node_name: "镜头视频",
-          source_node_kind: "video",
-          created_at: 2,
-          updated_at: 2,
-        });
-        await stalePending;
-      });
-      await flushMicrotasks();
-      expect(events.some((entry) => entry.startsWith("notice:"))).toBe(false);
-      expect(events.some((entry) => entry.startsWith("focus:"))).toBe(false);
-
-      // 项目切换时同样关闭并清理
-      await act(async () => {
-        controller.openFromNode("vid-1");
-      });
-      expect(latestTarget.current?.sourceNodeID).toBe("vid-1");
-      await view.rerender(<Harness projectID="proj-2" />);
-      expect(latestTarget.current).toBeNull();
-
-      await pressKey(document.body, "Escape");
-      await view.unmount();
-    } finally {
-      submitSpy.mockRestore();
     }
   });
 });

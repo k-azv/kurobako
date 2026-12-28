@@ -7,9 +7,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, formatApiError, type ModelSummary } from "@/api/client";
-import { fetchWithTopicFreshness, queryKeys } from "@/api/queries";
+import { formatApiError } from "@/api/client";
+import { EnsureQueryClientProvider } from "@/api/queries";
+import { ModelPicker, resolveModelPickerDisplay } from "@/components/shared/ModelPicker";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -47,7 +47,6 @@ import {
   type ImageAngleDraft,
   type ImageAnglePresetID,
 } from "@/lib/imageAngle";
-import { isAbortError } from "@/lib/abortError";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { countUnicodeCodePoints } from "@/lib/unicode";
 import {
@@ -62,15 +61,19 @@ import {
   type ProjectionPoint,
 } from "./imageAngleEngine";
 import { tryCapturePointer, tryReleasePointer } from "./imageEditorViewport";
+import { useImageEditModelSelection } from "./useImageEditModelSelection";
 import { useCorsStageImage } from "@/components/shared/useCorsStageImage";
 
 export interface ImageAngleModalProps {
   open: boolean;
+  sourceNodeID: string;
+  sourceAssetID: string;
+  sourceHasMetadata?: boolean;
   sourceURL: string;
   sourceName?: string;
   title?: string;
   onClose: () => void;
-  onCommit: (payload: ImageAngleCommitPayload, signal: AbortSignal) => Promise<void>;
+  onCommit: (payload: ImageAngleCommitPayload) => Promise<void>;
 }
 
 interface ActiveAngleDrag {
@@ -120,15 +123,6 @@ function angleSummary(draft: ImageAngleDraft, messages: Messages): string {
 
 function signedDegrees(degrees: number): string {
   return degrees > 0 ? `+${degrees}°` : `${degrees}°`;
-}
-
-function modelKey(model: ModelSummary): string {
-  return `${model.provider_id}\u0000${model.model_id}`;
-}
-
-function modelLabel(model: ModelSummary): string {
-  const displayName = model.display_name || model.model_id;
-  return `${displayName} · ${model.provider_name}`;
 }
 
 function pointsAttribute(points: readonly ProjectionPoint[]): string {
@@ -201,8 +195,19 @@ function AngleCameraLayer({
   );
 }
 
-export function ImageAngleModal({
+export function ImageAngleModal(props: ImageAngleModalProps): React.JSX.Element {
+  return (
+    <EnsureQueryClientProvider>
+      <ImageAngleModalContent {...props} />
+    </EnsureQueryClientProvider>
+  );
+}
+
+function ImageAngleModalContent({
   open,
+  sourceNodeID,
+  sourceAssetID,
+  sourceHasMetadata,
   sourceURL,
   sourceName,
   title,
@@ -214,7 +219,7 @@ export function ImageAngleModal({
   const [draft, setDraft] = useState<ImageAngleDraft>(createImageAngleDraft);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [selectedModelKey, setSelectedModelKey] = useState<string | null>(null);
+  const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [stageNode, setStageNode] = useState<HTMLDivElement | null>(null);
 
@@ -224,23 +229,19 @@ export function ImageAngleModal({
   draftRef.current = draft;
   const submittingRef = useRef(submitting);
   submittingRef.current = submitting;
-  const controllerRef = useRef<AbortController | null>(null);
   const sessionRef = useRef(0);
   const mountedRef = useRef(true);
 
   const { state: loadState, retry: retryImage } = useCorsStageImage({ open, sourceURL });
 
-  const modelQuery = useQuery({
-    queryKey: queryKeys.providers.imageEditModels(),
-    queryFn: () => fetchWithTopicFreshness("providers", () => api.generation.listImageEditModels()),
-    enabled: open,
+  const modelSelection = useImageEditModelSelection({
+    open,
+    sourceNodeID,
+    sourceAssetID,
+    sourceHasMetadata,
+    minReferenceImages: 1,
   });
-  const models = useMemo(() => modelQuery.data?.models ?? [], [modelQuery.data?.models]);
-  const protectedMode = modelQuery.data?.protected_mode ?? false;
-  const selectedModel = useMemo(
-    () => models.find((model) => modelKey(model) === selectedModelKey) ?? models[0] ?? null,
-    [models, selectedModelKey],
-  );
+  const { models, selectedModel, protectedMode } = modelSelection;
 
   const setStageRef = useCallback((node: HTMLDivElement | null) => {
     stageRef.current = node;
@@ -251,22 +252,18 @@ export function ImageAngleModal({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      controllerRef.current?.abort();
-      controllerRef.current = null;
     };
   }, []);
 
   // 每次开启或切换源图时隔离上一会话的视角参数、提交状态与模型选择
   useEffect(() => {
     sessionRef.current += 1;
-    controllerRef.current?.abort();
-    controllerRef.current = null;
     dragRef.current = null;
     setDragging(false);
     setDraft(createImageAngleDraft());
     setSubmitting(false);
     setSubmitError(null);
-    setSelectedModelKey(null);
+    setModelPopoverOpen(false);
   }, [open, sourceURL]);
 
   const clearSubmitError = useCallback(() => {
@@ -469,13 +466,12 @@ export function ImageAngleModal({
   );
 
   const handleModelChange = useCallback(
-    (value: string | null) => {
-      if (value === null) return;
+    (providerID: string, modelID: string) => {
       if (submittingRef.current) return;
-      setSelectedModelKey(value);
+      modelSelection.selectModel(providerID, modelID);
       clearSubmitError();
     },
-    [clearSubmitError],
+    [clearSubmitError, modelSelection],
   );
 
   const projection = useMemo(
@@ -487,7 +483,7 @@ export function ImageAngleModal({
   const extraLength = countUnicodeCodePoints(draft.extra_prompt.trim());
   const extraTooLong = extraLength > IMAGE_ANGLE_EXTRA_PROMPT_MAX;
   const dirty = isImageAngleDirty(draft);
-  const modelsReady = !modelQuery.isPending && !modelQuery.isError;
+  const modelsReady = !modelSelection.isPending && !modelSelection.isError;
   const canSubmit =
     Boolean(selectedModel) &&
     modelsReady &&
@@ -500,8 +496,6 @@ export function ImageAngleModal({
   const handleSubmit = useCallback(async () => {
     if (!canSubmit || !selectedModel || submittingRef.current) return;
     const sessionId = sessionRef.current;
-    const controller = new AbortController();
-    controllerRef.current = controller;
     setSubmitting(true);
     setSubmitError(null);
     const payload: ImageAngleCommitPayload = {
@@ -509,35 +503,22 @@ export function ImageAngleModal({
       modelID: selectedModel.model_id,
       params: { ...draftRef.current },
     };
-    if (loadState.status === "ready") {
-      payload.naturalWidth = loadState.naturalWidth;
-      payload.naturalHeight = loadState.naturalHeight;
-    }
     try {
-      await onCommit(payload, controller.signal);
+      await onCommit(payload);
     } catch (error) {
       if (!mountedRef.current || sessionRef.current !== sessionId) return;
-      if (controller.signal.aborted || isAbortError(error)) {
-        setSubmitError(null);
-      } else {
-        setSubmitError(formatApiError(error, "general", messages.imageAngleCommitFailed()));
-      }
+      setSubmitError(formatApiError(error, "general", messages.imageAngleCommitFailed()));
     } finally {
-      if (controllerRef.current === controller) {
-        controllerRef.current = null;
-      }
       if (mountedRef.current && sessionRef.current === sessionId) {
         setSubmitting(false);
       }
     }
-  }, [canSubmit, loadState, messages, onCommit, selectedModel]);
+  }, [canSubmit, messages, onCommit, selectedModel]);
 
   const handleCancel = useCallback(() => {
-    if (submittingRef.current) {
-      controllerRef.current?.abort();
-      return;
+    if (!submittingRef.current) {
+      onClose();
     }
-    onClose();
   }, [onClose]);
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -561,10 +542,6 @@ export function ImageAngleModal({
         label: imageAngleDistanceLabel(distance, messages),
       })),
     [messages],
-  );
-  const modelItems = useMemo(
-    () => models.map((model) => ({ value: modelKey(model), label: modelLabel(model) })),
-    [models],
   );
 
   const cardSize =
@@ -678,19 +655,14 @@ export function ImageAngleModal({
           <aside className="image-angle-controls">
             <div className="image-angle-field">
               <span className="image-angle-field-label">{messages.imageAngleModelLabel()}</span>
-              {modelQuery.isPending ? (
-                <span className="image-angle-model-status" data-testid="image-angle-model-loading">
-                  {messages.imageAngleModelLoading()}
-                </span>
-              ) : null}
-              {!modelQuery.isPending &&
-              (modelQuery.isError || protectedMode || models.length === 0) ? (
+              {!modelSelection.isPending &&
+              (modelSelection.isError || protectedMode || models.length === 0) ? (
                 <div
                   className="image-angle-banner"
                   role="status"
                   data-testid="image-angle-model-banner"
                 >
-                  <span>{modelBannerMessage(modelQuery.isError, protectedMode, messages)}</span>
+                  <span>{modelBannerMessage(modelSelection.isError, protectedMode, messages)}</span>
                   <Button
                     variant="secondary"
                     size="xs"
@@ -701,46 +673,28 @@ export function ImageAngleModal({
                   </Button>
                 </div>
               ) : null}
-              {modelsReady && models.length > 1 ? (
-                <Select<string>
-                  items={modelItems}
-                  value={selectedModel ? modelKey(selectedModel) : null}
-                  disabled={submitting}
-                  onValueChange={handleModelChange}
-                >
-                  <SelectTrigger
-                    shape="rect"
-                    className="image-angle-select"
-                    data-testid="image-angle-model-select"
-                    aria-label={messages.imageAngleModelLabel()}
-                  >
-                    <SelectValue>
-                      {(current: string | null) => {
-                        const model =
-                          models.find((candidate) => modelKey(candidate) === current) ??
-                          selectedModel;
-                        return model ? modelLabel(model) : "";
-                      }}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {models.map((model, index) => (
-                      <SelectItem
-                        key={modelKey(model)}
-                        value={modelKey(model)}
-                        data-testid={`image-angle-model-option-${index}`}
-                      >
-                        {modelLabel(model)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : null}
-              {modelsReady && models.length === 1 ? (
-                <span className="image-angle-model-display" data-testid="image-angle-model-display">
-                  {selectedModel ? modelLabel(selectedModel) : ""}
-                </span>
-              ) : null}
+              <ModelPicker
+                open={modelPopoverOpen}
+                onOpenChange={setModelPopoverOpen}
+                disabled={submitting || modelSelection.isPending}
+                modelDisplay={resolveModelPickerDisplay(selectedModel, {
+                  protectedMode,
+                  loadingLabel: modelSelection.isPending
+                    ? messages.imageAngleModelLoading()
+                    : undefined,
+                })}
+                modelStatus={protectedMode || modelSelection.isError ? "unavailable" : undefined}
+                modelUnavailable={protectedMode || modelSelection.isError}
+                modelReason={protectedMode ? messages.imageAngleModelProtected() : ""}
+                models={models}
+                providerID={selectedModel?.provider_id}
+                modelID={selectedModel?.model_id}
+                onChangeModel={handleModelChange}
+                onOpenProviders={() => openSettings({ section: "providers" })}
+                triggerShape="rect"
+                triggerClassName="image-angle-select"
+                triggerTestID="image-angle-model-select"
+              />
             </div>
 
             <div className="image-angle-field">
@@ -927,9 +881,10 @@ export function ImageAngleModal({
             variant="secondary"
             size="sm"
             data-testid="image-angle-cancel"
+            disabled={submitting}
             onClick={handleCancel}
           >
-            {submitting ? messages.imageAngleCancelGenerating() : messages.imageEditorCancel()}
+            {messages.imageEditorCancel()}
           </Button>
           <Button
             variant="primary"

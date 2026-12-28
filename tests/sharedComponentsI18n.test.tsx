@@ -13,7 +13,7 @@ import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import type { TaskSummary } from "@/mygo";
 import { createStore } from "zustand/vanilla";
 import { flushMicrotasks, render } from "./helpers/dom";
-import { makeMediaPreview, makeTaskSummary, makeVersion } from "./helpers/factories";
+import { makeMediaPreview, makeTaskSummary, makeTaskUnit, makeVersion } from "./helpers/factories";
 
 afterEach(async () => {
   await act(async () => {
@@ -206,20 +206,20 @@ describe("shared component bilingual rendering and live locale updates", () => {
   test("Task feedback components switch locale live", async () => {
     setLocaleForTest("en");
     const abandon = await render(
-      <TaskAbandonDialog open target={{ kind: "task", taskID: "task-1" }} task={task({ node_kind: "video", model_id: "video-model", allowed_actions: ["refresh", "abandon"] })} onClose={noop}
+      <TaskAbandonDialog open target={{ kind: "task", taskID: "task-1" }} unit={null} member={task({ node_kind: "video", model_id: "video-model", allowed_actions: ["refresh", "abandon"] })} onClose={noop}
         onRefresh={async () => ({})} onConfirm={async () => ({})} />,
     );
     await flushMicrotasks();
     const dialog = abandon.byTestID("task-abandon-dialog");
     expectText(dialog, "Abandon tracking this task?", "Recheck Status First", "Abandon Tracking");
     const notice = await render(
-      <TaskActionErrorNotice task={task({ status: "queued", allowed_actions: ["cancel", "refresh", "abandon"], remote_task_id: "remote-1" })}
+      <TaskActionErrorNotice unit={makeTaskUnit({ id: "task-1", node_id: "node-1", model_id: "model-1", status: "queued", allowed_actions: ["cancel", "refresh", "abandon"], remote_task_id: "remote-1" })}
         failure={{ action: "cancel", message: "busy" }} onRetry={noop} onDismiss={noop} />,
     );
     expectText(notice.byTestID("task-action-error-task-1"), "Cancel failed: busy");
     expectAttr(notice.byTestID("task-action-error-dismiss-task-1"), "aria-label", "Dismiss Cancel error");
     const guidance = await render(
-      <TaskFailureGuidance task={task({ status: "failed", error_code: "auth_failed" })} onEditConfig={noop} onOpenProviders={noop} />,
+      <TaskFailureGuidance unit={makeTaskUnit({ id: "task-1", node_id: "node-1", model_id: "model-1", status: "failed", error_code: "auth_failed" })} onEditConfig={noop} onOpenProviders={noop} />,
     );
     expectAttr(guidance.byTestID("task-failure-guidance-task-1"), "aria-label", "Generation failure recovery suggestions");
     await switchLocale("zh-Hans");

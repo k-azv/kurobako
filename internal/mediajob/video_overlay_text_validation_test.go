@@ -17,81 +17,78 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 	t.Parallel()
 	f := newTestFixture(t, nil)
 
-	catalog, err := f.service.ListOverlayFonts(f.ctx)
+	catalog, err := mediajob.ListOverlayFonts(f.ctx)
 	if err != nil || len(catalog.Fonts) == 0 || catalog.DefaultFamily == "" {
-		t.Fatalf("Service.ListOverlayFonts = (%+v, %v), want non-empty catalog", catalog, err)
+		t.Fatalf("ListOverlayFonts = (%+v, %v), want non-empty catalog", catalog, err)
 	}
 
-	makeReq := func(mutate func(req *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams)) mediajob.EnqueueRequest {
+	type valCase struct {
+		inputs []mediajob.InputRef
+		params mediajob.VideoOverlayTextParams
+	}
+	makeCase := func(mutate func(inputs *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams)) valCase {
+		inputs := []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}}
 		p := mediajob.VideoOverlayTextParams{
 			Items:            []mediajob.VideoOverlayTextItem{baseOverlayItem()},
 			SourceDurationMS: 2000,
 			SourceVideoMIME:  "video/mp4",
 		}
-		req := mediajob.EnqueueRequest{
-			ProjectID:      "proj-ov-val",
-			Operation:      mediajob.OperationVideoOverlayText,
-			SourceNodeID:   "n1",
-			SourceNodeName: "Video",
-			SourceNodeKind: "video",
-			Inputs:         []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
-		}
 		if mutate != nil {
-			mutate(&req, &p)
+			mutate(&inputs, &p)
 		}
-		req.Params = p
-		return req
+		return valCase{inputs: inputs, params: p}
 	}
 
 	cases := []struct {
 		name   string
-		mutate func(req *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams)
+		mutate func(inputs *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams)
 		want   string
 	}{
-		{"wrong_input_kind", func(req *mediajob.EnqueueRequest, _ *mediajob.VideoOverlayTextParams) { req.Inputs[0].Kind = "audio" }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"wrong_input_role", func(req *mediajob.EnqueueRequest, _ *mediajob.VideoOverlayTextParams) { req.Inputs[0].Role = "audio" }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"two_inputs", func(req *mediajob.EnqueueRequest, _ *mediajob.VideoOverlayTextParams) {
-			req.Inputs = append(req.Inputs, mediajob.InputRef{SlotIndex: 1, Role: "extra", Kind: "video", AssetID: "a2", BlobID: "b2", Name: "x.mp4"})
+		{"wrong_input_kind", func(inputs *[]mediajob.InputRef, _ *mediajob.VideoOverlayTextParams) { (*inputs)[0].Kind = "audio" }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"wrong_input_role", func(inputs *[]mediajob.InputRef, _ *mediajob.VideoOverlayTextParams) { (*inputs)[0].Role = "audio" }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"two_inputs", func(inputs *[]mediajob.InputRef, _ *mediajob.VideoOverlayTextParams) {
+			*inputs = append(*inputs, mediajob.InputRef{SlotIndex: 1, Role: "extra", Kind: "video", AssetID: "a2", BlobID: "b2", Name: "x.mp4"})
 		}, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"source_too_short", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.SourceDurationMS = 99 }, mediajob.CodeVideoOverlayTextInvalidRange},
-		{"empty_items", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items = nil }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"too_many_items", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) {
+		{"source_too_short", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.SourceDurationMS = 99 }, mediajob.CodeVideoOverlayTextInvalidRange},
+		{"empty_items", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items = nil }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"too_many_items", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) {
 			p.Items = make([]mediajob.VideoOverlayTextItem, 51)
 			for i := range p.Items {
 				p.Items[i] = baseOverlayItem()
 			}
 		}, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"blank_text", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].Text = " \n\t " }, mediajob.CodeVideoOverlayTextEmptyText},
-		{"text_over_500_runes", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) {
+		{"blank_text", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].Text = " \n\t " }, mediajob.CodeVideoOverlayTextEmptyText},
+		{"text_over_500_runes", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) {
 			p.Items[0].Text = strings.Repeat("中", 501)
 		}, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"negative_start", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].StartMS = -1 }, mediajob.CodeVideoOverlayTextInvalidRange},
-		{"end_exceeds_duration", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].EndMS = 2001 }, mediajob.CodeVideoOverlayTextInvalidRange},
-		{"duration_under_100ms", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) {
+		{"negative_start", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].StartMS = -1 }, mediajob.CodeVideoOverlayTextInvalidRange},
+		{"end_exceeds_duration", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].EndMS = 2001 }, mediajob.CodeVideoOverlayTextInvalidRange},
+		{"duration_under_100ms", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) {
 			p.Items[0].StartMS = 500
 			p.Items[0].EndMS = 599
 		}, mediajob.CodeVideoOverlayTextInvalidRange},
-		{"bad_position", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].Position = "center" }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"bad_font_size_low", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontSizePct = 1 }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"bad_font_size_high", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontSizePct = 16 }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"bad_weight", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontWeight = "heavy" }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"bad_color", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].Color = "#ffffff" }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"bad_backdrop", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].Backdrop = "pill" }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"bad_opacity_low", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].OpacityPct = 19 }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"bad_opacity_high", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) { p.Items[0].OpacityPct = 101 }, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"font_family_newline", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) {
+		{"bad_position", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].Position = "center" }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"bad_font_size_low", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontSizePct = 1 }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"bad_font_size_high", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontSizePct = 16 }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"bad_weight", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontWeight = "heavy" }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"bad_color", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].Color = "#ffffff" }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"bad_backdrop", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].Backdrop = "pill" }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"bad_opacity_low", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].OpacityPct = 19 }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"bad_opacity_high", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].OpacityPct = 101 }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"font_family_newline", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) {
 			p.Items[0].FontFamily = "Noto\nSans"
 		}, mediajob.CodeVideoOverlayTextInvalidParams},
-		{"font_family_too_long", func(_ *mediajob.EnqueueRequest, p *mediajob.VideoOverlayTextParams) {
+		{"font_family_too_long", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) {
 			p.Items[0].FontFamily = strings.Repeat("a", 201)
 		}, mediajob.CodeVideoOverlayTextInvalidParams},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			c := makeCase(tc.mutate)
 			var appErr *platform.AppError
-			if _, err := f.service.Enqueue(makeReq(tc.mutate)); !errors.As(err, &appErr) || appErr.Code != tc.want {
-				t.Fatalf("Enqueue err = %v, want %s", err, tc.want)
+			if _, err := f.validate(mediajob.OperationVideoOverlayText, c.inputs, c.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
 	}
@@ -104,13 +101,8 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 		src := importTestVideo(t, fm, "proj-missing-font", path)
 		item := baseOverlayItem()
 		item.FontFamily = "KurobakoMissingFontXYZ_999"
-		job, err := enqueueOverlayText(fm, "proj-missing-font", src, []mediajob.VideoOverlayTextItem{item})
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, fm.service, "proj-missing-font", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeVideoOverlayTextFontUnavailable {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeVideoOverlayTextFontUnavailable)
+		if _, errCode, err := runOverlayText(t, fm, "proj-missing-font", src, []mediajob.VideoOverlayTextItem{item}); err == nil || errCode != mediajob.CodeVideoOverlayTextFontUnavailable {
+			t.Fatalf("runOverlayText errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeVideoOverlayTextFontUnavailable)
 		}
 		if entries, err := os.ReadDir(fm.tempRoot); err != nil || len(entries) != 0 {
 			t.Fatalf("tempRoot not empty: %v err=%v", entries, err)
@@ -124,19 +116,14 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 		if err := os.WriteFile(fakeFFmpeg, []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		fm := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFmpegPath = fakeFFmpeg
+		fm := newTestFixture(t, func(fx *testFixture) {
+			fx.ffmpegPath = fakeFFmpeg
 		})
 		path := filepath.Join(t.TempDir(), "src.mp4")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=160x120:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 		src := importTestVideo(t, fm, "proj-bad-filter", path)
-		job, err := enqueueOverlayText(fm, "proj-bad-filter", src, []mediajob.VideoOverlayTextItem{baseOverlayItem()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, fm.service, "proj-bad-filter", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeVideoOverlayTextFilterUnavailable {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeVideoOverlayTextFilterUnavailable)
+		if _, errCode, err := runOverlayText(t, fm, "proj-bad-filter", src, []mediajob.VideoOverlayTextItem{baseOverlayItem()}); err == nil || errCode != mediajob.CodeVideoOverlayTextFilterUnavailable {
+			t.Fatalf("runOverlayText errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeVideoOverlayTextFilterUnavailable)
 		}
 		if entries, err := os.ReadDir(fm.tempRoot); err != nil || len(entries) != 0 {
 			t.Fatalf("tempRoot not empty: %v err=%v", entries, err)
@@ -145,19 +132,14 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 
 	t.Run("missing_ffprobe_error_code", func(t *testing.T) {
 		t.Parallel()
-		fm := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
+		fm := newTestFixture(t, func(fx *testFixture) {
+			fx.ffprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
 		})
 		path := filepath.Join(t.TempDir(), "src.mp4")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=160x120:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 		src := importTestVideo(t, fm, "proj-ov-noprobe", path)
-		job, err := enqueueOverlayText(fm, "proj-ov-noprobe", src, []mediajob.VideoOverlayTextItem{baseOverlayItem()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, fm.service, "proj-ov-noprobe", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeFFmpegNotFound {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeFFmpegNotFound)
+		if _, errCode, err := runOverlayText(t, fm, "proj-ov-noprobe", src, []mediajob.VideoOverlayTextItem{baseOverlayItem()}); err == nil || errCode != mediajob.CodeFFmpegNotFound {
+			t.Fatalf("runOverlayText errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeFFmpegNotFound)
 		}
 	})
 
@@ -187,20 +169,15 @@ exec %q -y -nostdin -v error -f lavfi -i color=c=black:s=160x120:r=10:d=%s -c:v 
 			if err := os.WriteFile(fakeFFmpeg, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			fm := newTestFixture(t, func(cfg *mediajob.Config) {
-				cfg.FFmpegPath = fakeFFmpeg
+			fm := newTestFixture(t, func(fx *testFixture) {
+				fx.ffmpegPath = fakeFFmpeg
 			})
 			path := filepath.Join(t.TempDir(), "src.mp4")
 			runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=160x120:r=10:d=1.2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 			src := importTestVideo(t, fm, "proj-ov-"+tc.name, path)
 			baselineFiles := countRegularFiles(t, fm.media.Root())
-			job, err := enqueueOverlayText(fm, "proj-ov-"+tc.name, src, []mediajob.VideoOverlayTextItem{baseOverlayItem()})
-			if err != nil {
-				t.Fatal(err)
-			}
-			done := waitForJobTerminal(t, fm.service, "proj-ov-"+tc.name, job.ID)
-			if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-				t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeLocalTranscodeFailed)
+			if _, errCode, err := runOverlayText(t, fm, "proj-ov-"+tc.name, src, []mediajob.VideoOverlayTextItem{baseOverlayItem()}); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+				t.Fatalf("runOverlayText errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeLocalTranscodeFailed)
 			}
 			fm.committer.mu.Lock()
 			callCount := len(fm.committer.calls)

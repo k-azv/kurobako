@@ -250,11 +250,12 @@ func (service *Service) BeginPendingUpload(ctx context.Context, projectID, kind,
 			return err
 		}
 		created = Asset{
-			ID:        assetID,
-			ProjectID: projectID,
-			Kind:      kind,
-			Status:    StatusPending,
-			Name:      cleanedName,
+			ID:         assetID,
+			ProjectID:  projectID,
+			Kind:       kind,
+			Status:     StatusPending,
+			Visibility: VisibilityProject,
+			Name:       cleanedName,
 		}
 		// 在写锁内注册活跃态，避免并发 CleanupIncompleteArchives 在返回前误删刚创建的记录
 		service.registerPending(assetID, projectID)
@@ -344,6 +345,7 @@ func (service *Service) CompletePendingUpload(ctx context.Context, assetID, file
 			ProjectID:       current.ProjectID,
 			Kind:            blob.Kind,
 			Status:          StatusReady,
+			Visibility:      VisibilityProject,
 			BlobID:          blob.ID,
 			Name:            finalName,
 			MIMEType:        blob.MIMEType,

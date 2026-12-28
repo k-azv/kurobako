@@ -22,7 +22,7 @@ from e2e.image_annotate_flow import (
 )
 from e2e.harness import Automation, SuiteContext, wait_for
 from e2e.media_fixtures import sha256_hex, write_png
-from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
+from e2e.remote_desktop import KEY_ESC, RemoteDesktopSession
 
 
 def _signed_degrees(automation: Automation, test_id: str) -> int:
@@ -48,9 +48,9 @@ def _wait_angle_modal_ready(
     )
     wait_for(
         automation,
-        "const el=document.querySelector('[data-testid=image-angle-model-display]');"
+        "const el=document.querySelector('[data-testid=image-angle-model-select]');"
         "return Boolean(el&&el.textContent.includes('MiniMax-H3-Image'));",
-        f"{label} angle model display ready",
+        f"{label} angle model picker ready",
     )
     assert not dom.exists(automation, "[data-testid=image-angle-model-banner]"), label
 
@@ -149,7 +149,7 @@ def assert_angle_modal_layout_clean(automation: Automation, label: str) -> None:
 
         // 控制区允许在自身内部纵向滚动；逐个滚动到可见并核验未被水平或纵向裁切
         const controlSelectors = [
-          "image-angle-model-display",
+          "image-angle-model-select",
           "image-angle-preset-select",
           "image-angle-azimuth-value",
           "image-angle-elevation-value",
@@ -362,7 +362,8 @@ def run_image_angle_flow(
     assert_angle_modal_layout_clean(automation, "angle modal zh 1280x860 dirty")
     ctx.capture_scene(automation, "image-editing-05-angle-workbench.png")
 
-    # 3. 提交生成：隐藏连线模式下触发只读成线回显，同步落盘零任务列表
+    # 3. 提交生成：隐藏连线模式下触发只读成线回显，立即关模态并提交标准后台 Generation Task（不入撤销栈）
+    undo_before = dom.mygo_call(automation, "Undo.State", project_id)
     install_new_edge_probe(automation, source_id)
     rd.click_selector(automation, "[data-testid=image-angle-submit]")
     dom.wait_selector(automation, "[data-testid=image-angle-modal]", "angle modal closed after submit", absent=True)
@@ -378,16 +379,8 @@ def run_image_angle_flow(
     angle_entry = next(entry for entry in nodes_after if entry["node"]["id"] not in before_ids)
     angle_id = str(angle_entry["node"]["id"])
     angle_name = str(angle_entry["node"]["name"])
-    assert dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) == []
     assert angle_name == f"{source_name} 换视角", angle_name
     assert angle_entry["node"]["name_is_auto"] is True
-    assert angle_entry["node"]["type_locked"] is True
-    assert angle_entry["node"]["media"]["has_metadata"] is False
-    assert angle_entry["node"]["media"]["has_derivation"] is True
-    assert (
-        angle_entry["node"]["media"]["width"],
-        angle_entry["node"]["media"]["height"],
-    ) == (640, 360), angle_entry
     assert angle_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5, (source_entry, angle_entry)
     for existing in nodes_before:
         assert not boxes_overlap(existing, angle_entry), (existing, angle_entry)
@@ -417,7 +410,29 @@ def run_image_angle_flow(
         "hidden again after angle reveal",
     )
 
-    # 4. 假 MiniMax 服务断言命中 /v1/images/edits 与结构化角度提示词，结果图按真实字节入库
+    # 4. 等待后台 Generation Task 完成，断言命中 /v1/images/edits、写入 AI Asset Metadata 且无衍生记录
+    angle_task = wait_for(
+        automation,
+        f"const tasks=(await window.mygo.call('Generation.GetProjectTasksSnapshot',{json.dumps(project_id)},50)).list_tasks;"
+        f"const t=tasks.find(x=>x.node_id==={json.dumps(angle_id)});"
+        "return t&&t.status==='succeeded'?t:null;",
+        "angle generation task succeeded",
+        timeout=45.0,
+    )
+    assert angle_task["target_kind"] == "node" and angle_task["driver_kind"] == "cloud", angle_task
+    dom.wait_node_lock(automation, angle_id, locked=False)
+    angle_node = wait_for(
+        automation,
+        f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(angle_id)});"
+        "return n.current_asset_id&&n.version_count===1?n:null;",
+        "angle node version committed",
+    )
+    assert angle_node["type_locked"] is True
+    assert angle_node["media"]["has_metadata"] is True
+    assert angle_node["media"]["has_derivation"] is False
+    assert (angle_node["media"]["width"], angle_node["media"]["height"]) == (640, 360), angle_node
+    assert dom.mygo_call(automation, "Undo.State", project_id)["depth"] == undo_before["depth"]
+
     assert len(fake.image_requests) == 1, fake.image_requests
     first_request = fake.image_requests[0]
     payload = json.loads(first_request["raw"])
@@ -436,47 +451,21 @@ def run_image_angle_flow(
     assert "Change to a wide full-body / environmental shot" in prompt, prompt
     assert f"[Additional User Instructions]\n{extra_prompt}" in prompt, prompt
 
-    angle_asset = dom.mygo_call(automation, "Assets.GetAsset", angle_entry["node"]["current_asset_id"])
-    assert angle_asset["name"].endswith("-angle.png"), angle_asset
+    angle_asset_id = str(angle_node["current_asset_id"])
+    angle_asset = dom.mygo_call(automation, "Assets.GetAsset", angle_asset_id)
     angle_path = media_root / angle_asset["relative_path"]
     assert angle_path.is_file(), angle_path
     assert angle_path.read_bytes() == fake.image_outputs[prompt], "stored angle output differs from provider bytes"
 
-    deriv_rows = db.query_readonly(
-        db_path,
-        "SELECT operation, params_json FROM asset_derivations WHERE asset_id=?",
-        (angle_entry["node"]["current_asset_id"],),
-    )
-    assert len(deriv_rows) == 1 and deriv_rows[0]["operation"] == "image_angle", deriv_rows
-    frozen_provider_name = "MiniMax 视角验收"
-    deriv_params = json.loads(deriv_rows[0]["params_json"])
-    assert deriv_params == {
-        "azimuth": azimuth,
-        "elevation": elevation,
-        "distance": "wide",
-        "extra_prompt": extra_prompt,
-        "provider_id": provider_id,
-        "provider_name": frozen_provider_name,
-        "model_id": "MiniMax-H3-Image",
-        "model_display_name": "MiniMax-H3-Image",
-        "resolution": "1K",
-        "source_width": 400,
-        "source_height": 300,
-    }, deriv_params
-    input_rows = db.query_readonly(
-        db_path,
-        "SELECT slot_index, role, kind, input_asset_id, removed FROM asset_derivation_inputs WHERE output_asset_id=?",
-        (angle_entry["node"]["current_asset_id"],),
-    )
-    assert input_rows == [
-        {
-            "slot_index": 0,
-            "role": "source",
-            "kind": "image",
-            "input_asset_id": source_asset_id,
-            "removed": 0,
-        }
-    ], input_rows
+    assert db.query_readonly(db_path, "SELECT 1 FROM asset_derivations WHERE asset_id=?", (angle_asset_id,)) == []
+    meta = dom.mygo_call(automation, "Assets.GetAssetMetadata", angle_asset_id)
+    assert meta and meta["model_id"] == "MiniMax-H3-Image" and meta["provider_id"] == provider_id, meta
+    assert meta["input_mode"] == "reference", meta
+    meta_prompt = dom.config_prompt_text(meta)
+    assert azimuth_clause in meta_prompt and elevation_clause in meta_prompt and extra_prompt in meta_prompt, meta_prompt
+    assert [(i["slot_index"], i["kind"], i["input_asset_id"]) for i in meta["inputs"]] == [
+        (0, "image", source_asset_id)
+    ], meta["inputs"]
 
     # 原节点与原图零变动
     source_after = dom.get_node(automation, source_id)
@@ -484,28 +473,17 @@ def run_image_angle_flow(
         assert source_after[key] == source_before[key], (key, source_before[key], source_after[key])
     assert sha256_hex(media_root / source_asset["relative_path"]) == source_sha
 
-    # 5. 重命名供应商后，右键无「保存提示词」且「来源信息」抽屉仍展示冻结模型与供应商快照
+    # 5. 重命名供应商后，右键有「保存提示词」且「生成信息」抽屉按 provider_id 动态显示最新供应商名
     renamed_provider = "MiniMax 视角已更名"
     _rename_provider(automation, provider_id, renamed_provider)
     dom.context_menu(automation, f'[data-id="{angle_id}"] .node-main-card')
     dom.wait_selector(automation, "[data-testid=node-context-menu]", "angle node context menu", visible=True)
-    assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
-    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == "来源信息"
+    assert dom.exists(automation, "[data-testid=node-context-save-prompt]")
+    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == "生成信息"
     dom.click(automation, "[data-testid=node-context-metadata]")
-    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "angle source info drawer", visible=True)
-    dom.wait_selector(
-        automation,
-        "[data-testid=viewer-derivation-operation]",
-        "angle derivation ready",
-        visible=True,
-    )
-    wait_for(
-        automation,
-        "const img=document.querySelector('[data-testid=metadata-input-0] img');"
-        "return Boolean(img&&img.complete&&img.naturalWidth>0);",
-        "angle source thumbnail loaded",
-    )
-    dom.wait_dialog_settled(automation, "[data-testid=viewer-metadata-panel]", "angle source info settled")
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "angle metadata drawer", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-model]", "angle metadata model ready", visible=True)
+    dom.wait_dialog_settled(automation, "[data-testid=viewer-metadata-panel]", "angle metadata settled")
     drawer = automation.eval(
         r"""
         const panel = document.querySelector("[data-testid=viewer-metadata-panel]");
@@ -517,21 +495,13 @@ def run_image_angle_flow(
         const title = panel.querySelector("header span");
         return {
           aria: panel.getAttribute("aria-label") ?? "",
-          op: text("[data-testid=viewer-derivation-operation]"),
-          caption: panel.querySelector("table caption")?.textContent?.trim() ?? "",
-          azimuth: text("[data-testid=viewer-parameter-azimuth]"),
-          elevation: text("[data-testid=viewer-parameter-elevation]"),
-          distance: text("[data-testid=viewer-parameter-distance]"),
-          model: text("[data-testid=viewer-parameter-model]"),
-          outputSize: text("[data-testid=viewer-parameter-output_size]"),
-          resolution: text("[data-testid=viewer-parameter-resolution]"),
-          extra: text("[data-testid=viewer-derivation-extra-prompt]"),
-          extraSelectable: Boolean(panel.querySelector("[data-testid=viewer-derivation-extra-prompt].select-text")),
-          source: text("[data-testid=metadata-input-0]"),
+          model: text("[data-testid=viewer-metadata-model]"),
+          provider: text("[data-testid=viewer-metadata-provider]"),
+          prompt: text("[data-testid=viewer-metadata-prompt]"),
           fullText: panel.textContent ?? "",
           hasApply: Boolean(panel.querySelector("[data-testid=viewer-apply-config]")),
-          hasModelFact: Boolean(panel.querySelector("[data-testid=viewer-metadata-model]")),
           hasCopyPrompt: Boolean(panel.querySelector("[data-testid=viewer-copy-prompt]")),
+          hasDerivation: Boolean(panel.querySelector("[data-testid=viewer-derivation-operation]")),
           titleRect: rect(title),
           toolsRect: rect(document.querySelector("[data-testid=viewer-stage-tools]")),
           chromeRect: rect(document.querySelector(".viewer-stage-chrome")),
@@ -540,19 +510,11 @@ def run_image_angle_flow(
         };
         """
     )
-    assert drawer["aria"] == "来源信息", drawer
-    assert "改变观察角度" in drawer["op"], drawer
-    assert drawer["caption"] == "视角参数", drawer
-    assert "水平角度" in drawer["azimuth"] and f"右转 {azimuth}°" in drawer["azimuth"], drawer
-    assert "俯仰角度" in drawer["elevation"] and f"俯拍 {elevation}°" in drawer["elevation"], drawer
-    assert "镜头景别" in drawer["distance"] and "远景" in drawer["distance"], drawer
-    assert "使用模型" in drawer["model"] and f"MiniMax-H3-Image · {frozen_provider_name}" in drawer["model"], drawer
-    assert renamed_provider not in drawer["fullText"], drawer
-    assert "640×360" in drawer["outputSize"], drawer
-    assert "1K" in drawer["resolution"], drawer
-    assert extra_prompt in drawer["extra"] and drawer["extraSelectable"], drawer
-    assert source_asset["name"] in drawer["source"], drawer
-    assert not drawer["hasApply"] and not drawer["hasModelFact"] and not drawer["hasCopyPrompt"], drawer
+    assert drawer["aria"] == "生成信息", drawer
+    assert "MiniMax-H3-Image" in drawer["model"], drawer
+    assert renamed_provider in drawer["provider"], drawer
+    assert extra_prompt in drawer["prompt"] and azimuth_clause in drawer["prompt"], drawer
+    assert drawer["hasApply"] and drawer["hasCopyPrompt"] and not drawer["hasDerivation"], drawer
     assert not _rects_overlap(drawer["titleRect"], drawer["toolsRect"]), drawer
     assert not _rects_overlap(drawer["titleRect"], drawer["chromeRect"]), drawer
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
@@ -600,7 +562,23 @@ def run_image_angle_flow(
         "return Boolean(e&&!e.classList.contains('is-connection-feedback')&&!e.classList.contains('is-recently-created'));",
         "visible mode shows normal angle edge",
     )
-    assert dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) == []
+    wait_for(
+        automation,
+        f"const tasks=(await window.mygo.call('Generation.GetProjectTasksSnapshot',{json.dumps(project_id)},50)).list_tasks;"
+        f"const t=tasks.find(x=>x.node_id==={json.dumps(angle2_id)});"
+        "return t&&t.status==='succeeded'?t:null;",
+        "second angle generation task succeeded",
+        timeout=45.0,
+    )
+    dom.wait_node_lock(automation, angle2_id, locked=False)
+    angle2_node = wait_for(
+        automation,
+        f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(angle2_id)});"
+        "return n.current_asset_id&&n.version_count===1?n:null;",
+        "second angle node version committed",
+    )
+    assert angle2_node["media"]["has_metadata"] is True and angle2_node["media"]["has_derivation"] is False
+    assert dom.mygo_call(automation, "Undo.State", project_id)["depth"] == undo_before["depth"]
     assert len(fake.image_requests) == 2, fake.image_requests
     second_payload = json.loads(fake.image_requests[1]["raw"])
     second_prompt = str(second_payload["prompt"])
@@ -610,66 +588,13 @@ def run_image_angle_flow(
     assert second_azimuth_clause in second_prompt and second_elevation_clause in second_prompt, second_prompt
     assert "Change to an extreme close-up / close-up shot" in second_prompt, second_prompt
     assert "[Additional User Instructions]" not in second_prompt, second_prompt
-    deriv2_rows = db.query_readonly(
-        db_path,
-        "SELECT params_json FROM asset_derivations WHERE asset_id=?",
-        (angle2_entry["node"]["current_asset_id"],),
-    )
-    assert len(deriv2_rows) == 1
-    deriv2 = json.loads(deriv2_rows[0]["params_json"])
-    assert deriv2["azimuth"] == 45 and deriv2["elevation"] == 10 and deriv2["distance"] == "close_up", deriv2
-    assert deriv2["extra_prompt"] == "" and deriv2["provider_name"] == renamed_provider, deriv2
-    assert deriv2["resolution"] == "1K" and deriv2["model_display_name"] == "MiniMax-H3-Image", deriv2
-    angle2_asset = dom.mygo_call(automation, "Assets.GetAsset", angle2_entry["node"]["current_asset_id"])
+    angle2_asset_id = str(angle2_node["current_asset_id"])
+    assert db.query_readonly(db_path, "SELECT 1 FROM asset_derivations WHERE asset_id=?", (angle2_asset_id,)) == []
+    meta2 = dom.mygo_call(automation, "Assets.GetAssetMetadata", angle2_asset_id)
+    assert meta2 and meta2["provider_id"] == provider_id and meta2["model_id"] == "MiniMax-H3-Image", meta2
+    angle2_asset = dom.mygo_call(automation, "Assets.GetAsset", angle2_asset_id)
     assert (media_root / angle2_asset["relative_path"]).read_bytes() == fake.image_outputs[second_prompt]
 
-    # 7. 单步 Ctrl+Z / Ctrl+Shift+Z 双向撤销重做第二个节点与自动连线，节点一与原节点不受影响
-    angle2_refs_before = dom.get_node(automation, angle2_id)["node_references"]
-    angle2_slot_before = dom.get_config(automation, angle2_id)["references"][0]["id"]
-    angle1_entry_before = next(entry for entry in nodes_after_second if entry["node"]["id"] == angle_id)
-    ensure_focus(automation, rd)
-    rd.press_keycode(KEY_Z, ctrl=True)
-    wait_for(
-        automation,
-        f"return !document.querySelector('[data-id=\"{angle2_id}\"]')"
-        f"&&document.querySelectorAll('.react-flow__node').length==={len(nodes_before) + 1}"
-        f"&&!document.querySelector('.react-flow__edge[data-id=\"{source_id}->{angle2_id}\"]');",
-        "undo removes second angle node and edge",
-    )
-    assert dom.exists(automation, f'[data-id="{angle_id}"]')
-    assert dom.mygo_call(automation, "Nodes.GetNode", source_id)["current_asset_id"] == source_asset_id
-
-    rd.press_keycode(KEY_Z, ctrl=True, shift=True)
-    wait_for(
-        automation,
-        f"return Boolean(document.querySelector('[data-id=\"{angle2_id}\"]'))"
-        f"&&document.querySelectorAll('.react-flow__node').length==={len(nodes_before) + 2}"
-        f"&&Boolean(document.querySelector('.react-flow__edge[data-id=\"{source_id}->{angle2_id}\"]'));",
-        "redo restores second angle node and edge",
-    )
-    restored = next(
-        entry
-        for entry in dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"]
-        if entry["node"]["id"] == angle2_id
-    )
-    assert restored["x"] == angle2_entry["x"] and restored["y"] == angle2_entry["y"]
-    assert restored["node"]["name"] == angle2_entry["node"]["name"]
-    assert restored["node"]["current_asset_id"] == angle2_entry["node"]["current_asset_id"]
-    assert dom.get_node(automation, angle2_id)["node_references"] == angle2_refs_before
-    assert dom.get_config(automation, angle2_id)["references"][0]["id"] == angle2_slot_before
-    angle1_entry_after = next(
-        entry
-        for entry in dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"]
-        if entry["node"]["id"] == angle_id
-    )
-    for key in ("x", "y"):
-        assert angle1_entry_after[key] == angle1_entry_before[key], (key, angle1_entry_before, angle1_entry_after)
-    for key in ("name", "current_asset_id", "node_references"):
-        assert angle1_entry_after["node"][key] == angle1_entry_before["node"][key], (
-            key,
-            angle1_entry_before["node"][key],
-            angle1_entry_after["node"][key],
-        )
     source_final = dom.get_node(automation, source_id)
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
         assert source_final[key] == source_before[key], (key, source_before[key], source_final[key])
@@ -776,13 +701,25 @@ def run_image_angle_narrow_i18n_flow(
     angle_id = str(angle_entry["node"]["id"])
     assert angle_entry["node"]["name_is_auto"] is True
     assert angle_entry["node"]["name"].endswith(" Angle"), angle_entry["node"]["name"]
-    assert angle_entry["node"]["media"]["has_metadata"] is False
-    assert angle_entry["node"]["media"]["has_derivation"] is True
-    assert (
-        angle_entry["node"]["media"]["width"],
-        angle_entry["node"]["media"]["height"],
-    ) == (640, 360), angle_entry
-    assert dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) == []
+    angle_task = wait_for(
+        automation,
+        f"const tasks=(await window.mygo.call('Generation.GetProjectTasksSnapshot',{json.dumps(project_id)},50)).list_tasks;"
+        f"const t=tasks.find(x=>x.node_id==={json.dumps(angle_id)});"
+        "return t&&t.status==='succeeded'?t:null;",
+        "en angle generation task succeeded",
+        timeout=45.0,
+    )
+    assert angle_task["target_kind"] == "node" and angle_task["driver_kind"] == "cloud", angle_task
+    dom.wait_node_lock(automation, angle_id, locked=False)
+    angle_node = wait_for(
+        automation,
+        f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(angle_id)});"
+        "return n.current_asset_id&&n.version_count===1?n:null;",
+        "en angle node version committed",
+    )
+    assert angle_node["media"]["has_metadata"] is True
+    assert angle_node["media"]["has_derivation"] is False
+    assert (angle_node["media"]["width"], angle_node["media"]["height"]) == (640, 360), angle_node
     assert len(fake.image_requests) == before_requests + 1, fake.image_requests
     request_payload = json.loads(fake.image_requests[-1]["raw"])
     prompt = str(request_payload["prompt"])
@@ -794,31 +731,20 @@ def run_image_angle_narrow_i18n_flow(
     assert "Set the camera elevation to 45 degrees" in prompt, prompt
     assert "Change to a wide full-body / environmental shot" in prompt, prompt
     assert "[Additional User Instructions]\nNarrow view note" in prompt, prompt
-    angle_asset = dom.mygo_call(automation, "Assets.GetAsset", angle_entry["node"]["current_asset_id"])
+    angle_asset = dom.mygo_call(automation, "Assets.GetAsset", angle_node["current_asset_id"])
     angle_path = media_root / angle_asset["relative_path"]
     assert angle_path.is_file()
     assert angle_path.read_bytes() == fake.image_outputs[prompt]
 
-    # 英文来源信息抽屉展示英文视角参数与冻结模型快照，且在 860×560 下无标题遮挡
+    # 英文生成信息抽屉展示冻结模型、供应商与结构化提示词，且在 860×560 下无标题遮挡
     dom.context_menu(automation, f'[data-id="{angle_id}"] .node-main-card')
     dom.wait_selector(automation, "[data-testid=node-context-menu]", "en angle node context menu", visible=True)
-    assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
-    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == "Source Info"
+    assert dom.exists(automation, "[data-testid=node-context-save-prompt]")
+    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == "Generation Info"
     dom.click(automation, "[data-testid=node-context-metadata]")
-    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "en angle source info drawer", visible=True)
-    dom.wait_selector(
-        automation,
-        "[data-testid=viewer-derivation-operation]",
-        "en angle derivation ready",
-        visible=True,
-    )
-    wait_for(
-        automation,
-        "const img=document.querySelector('[data-testid=metadata-input-0] img');"
-        "return Boolean(img&&img.complete&&img.naturalWidth>0);",
-        "en angle source thumbnail loaded",
-    )
-    dom.wait_dialog_settled(automation, "[data-testid=viewer-metadata-panel]", "en angle source info settled")
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "en angle metadata drawer", visible=True)
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-model]", "en angle metadata model ready", visible=True)
+    dom.wait_dialog_settled(automation, "[data-testid=viewer-metadata-panel]", "en angle metadata settled")
     drawer = automation.eval(
         r"""
         const panel = document.querySelector("[data-testid=viewer-metadata-panel]");
@@ -830,16 +756,11 @@ def run_image_angle_narrow_i18n_flow(
         const title = panel.querySelector("header span");
         return {
           aria: panel.getAttribute("aria-label") ?? "",
-          op: text("[data-testid=viewer-derivation-operation]"),
-          caption: panel.querySelector("table caption")?.textContent?.trim() ?? "",
-          azimuth: text("[data-testid=viewer-parameter-azimuth]"),
-          elevation: text("[data-testid=viewer-parameter-elevation]"),
-          distance: text("[data-testid=viewer-parameter-distance]"),
-          model: text("[data-testid=viewer-parameter-model]"),
-          outputSize: text("[data-testid=viewer-parameter-output_size]"),
-          resolution: text("[data-testid=viewer-parameter-resolution]"),
-          extra: text("[data-testid=viewer-derivation-extra-prompt]"),
+          model: text("[data-testid=viewer-metadata-model]"),
+          provider: text("[data-testid=viewer-metadata-provider]"),
+          prompt: text("[data-testid=viewer-metadata-prompt]"),
           hasApply: Boolean(panel.querySelector("[data-testid=viewer-apply-config]")),
+          hasDerivation: Boolean(panel.querySelector("[data-testid=viewer-derivation-operation]")),
           titleRect: rect(title),
           toolsRect: rect(document.querySelector("[data-testid=viewer-stage-tools]")),
           chromeRect: rect(document.querySelector(".viewer-stage-chrome")),
@@ -849,16 +770,11 @@ def run_image_angle_narrow_i18n_flow(
         };
         """
     )
-    assert drawer["aria"] == "Source Info", drawer
-    assert "Change Viewing Angle" in drawer["op"], drawer
-    assert drawer["caption"] == "Angle Parameters", drawer
-    assert "Horizontal Angle" in drawer["azimuth"] and "Front 0°" in drawer["azimuth"], drawer
-    assert "Vertical Angle" in drawer["elevation"] and "High angle 45°" in drawer["elevation"], drawer
-    assert "Shot Distance" in drawer["distance"] and "Wide shot" in drawer["distance"], drawer
-    assert "Model" in drawer["model"] and "MiniMax-H3-Image · MiniMax Narrow" in drawer["model"], drawer
-    assert "640×360" in drawer["outputSize"] and "1K" in drawer["resolution"], drawer
-    assert "Narrow view note" in drawer["extra"], drawer
-    assert not drawer["hasApply"], drawer
+    assert drawer["aria"] == "Asset Metadata", drawer
+    assert "MiniMax-H3-Image" in drawer["model"], drawer
+    assert "MiniMax Narrow" in drawer["provider"], drawer
+    assert "Narrow view note" in drawer["prompt"], drawer
+    assert drawer["hasApply"] and not drawer["hasDerivation"], drawer
     assert not drawer["panelHorizontalOverflow"], drawer
     assert not _rects_overlap(drawer["titleRect"], drawer["toolsRect"]), drawer
     assert not _rects_overlap(drawer["titleRect"], drawer["chromeRect"]), drawer

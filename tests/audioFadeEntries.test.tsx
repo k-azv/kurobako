@@ -1,27 +1,17 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { act, useRef, useState, type ComponentProps } from "react";
-import {
-  AUDIO_FADE_NOTICE_DURATION_MS,
-  type AudioFadeTarget,
-} from "@/components/shared/audioFade";
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, type ComponentProps } from "react";
+import type { AudioFadeTarget } from "@/components/shared/audioFade";
 import { menuPointAnchor } from "@/components/ui/menu";
 import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
 import { canvasStore } from "@/features/canvas/canvasStore";
-import { useCanvasAudioFade } from "@/features/canvas/useCanvasAudioFade";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import {
-  MediaJobs,
-  type CanvasNode,
-  type JobSummary,
-  type NodeVersion,
-  type SubmitAudioFadeRequest,
-} from "@/mygo";
+import type { CanvasNode, NodeVersion, TaskSummary } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { cleanupDom, click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import {
   makeCanvasNode,
-  makeLocalMediaJob,
+  makeDerivedTask,
   makeMediaPreview,
   makeNode,
   makeProject,
@@ -343,221 +333,7 @@ describe("audio fade dual entry points", () => {
   });
 });
 
-describe("useCanvasAudioFade controller", () => {
-  test("closes viewer before opening, blocks missing source bounds without IPC, guards re-entry, and isolates stale responses across project switch", async () => {
-    const events: string[] = [];
-    const notices: Array<{ text: string; durationMs?: number }> = [];
-    const focused: string[] = [];
-    let submitResolve!: (job: JobSummary) => void;
-    const submitSpy = spyOn(MediaJobs, "submitAudioFade").mockImplementation(
-      (req: SubmitAudioFadeRequest) => {
-        events.push(`submit:${req.project_id}:${req.source_asset_id}:${req.fade_in_ms}-${req.fade_out_ms}`);
-        return new Promise<JobSummary>((resolve) => {
-          submitResolve = resolve;
-        });
-      },
-    );
-
-    const record = makeAudioRecord({ positionX: 160, positionY: 90, width: 260, height: 64 });
-    canvasStore.getState().applySnapshot(
-      {
-        project: makeProject({ id: "proj-1" }),
-        nodes: [record],
-        groups: [],
-      },
-      1,
-    );
-
-    let latestController!: ReturnType<typeof useCanvasAudioFade>;
-    const latestTarget: { current: AudioFadeTarget | null } = { current: null };
-
-    function Harness({ projectID }: { projectID: string }) {
-      const [target, setTarget] = useState<AudioFadeTarget | null>(null);
-      latestTarget.current = target;
-      const flow = useRef(null);
-      latestController = useCanvasAudioFade({
-        projectID,
-        target,
-        setTarget: (next) => {
-          events.push("setTarget");
-          setTarget(next);
-        },
-        flow,
-        setConfigurationNode: () => {},
-        closeEditing: () => {},
-        closeViewer: () => {
-          events.push("closeViewer");
-        },
-        showNotice: (text, _target, options) => {
-          notices.push({ text, durationMs: options?.durationMs });
-        },
-        handoffFocusToNodeCard: (nodeID) => {
-          focused.push(nodeID);
-        },
-      });
-      return <div data-testid="fade-state">{target ? target.sourceAssetID : "closed"}</div>;
-    }
-
-    try {
-      const view = await render(<Harness projectID="proj-1" />);
-      events.length = 0;
-      await act(async () => {
-        latestController.openFromViewer({
-          sourceNodeID: "aud-1",
-          sourceAssetID: "asset-history-v1",
-          media: audioMediaFor(1),
-        });
-      });
-      expect(events.slice(0, 2)).toEqual(["closeViewer", "setTarget"]);
-
-      let firstPromise!: Promise<void>;
-      await act(async () => {
-        firstPromise = latestController.commit({
-          sourceNodeID: "aud-1",
-          sourceAssetID: "asset-history-v1",
-          fadeInMs: 500,
-          fadeOutMs: 1000,
-        });
-        await latestController.commit({
-          sourceNodeID: "aud-1",
-          sourceAssetID: "asset-history-v1",
-          fadeInMs: 500,
-          fadeOutMs: 1000,
-        });
-      });
-      expect(submitSpy).toHaveBeenCalledTimes(1);
-      expect(submitSpy.mock.calls[0]![0]).toEqual({
-        project_id: "proj-1",
-        source_node_id: "aud-1",
-        source_asset_id: "asset-history-v1",
-        fade_in_ms: 500,
-        fade_out_ms: 1000,
-        source_bounds: { x: 160, y: 90, width: 260, height: 64, valid: true },
-      });
-
-      await act(async () => {
-        submitResolve({
-          id: "job-fade-1",
-          project_id: "proj-1",
-          operation: "audio_fade",
-          status: "queued",
-          progress: 0,
-          source_node_id: "aud-1",
-          source_node_name: "旁白音轨",
-          source_node_kind: "audio",
-          source_asset_id: "asset-history-v1",
-          created_at: 100,
-          updated_at: 100,
-        });
-        await firstPromise;
-      });
-      expect(view.byTestID("fade-state").textContent).toBe("closed");
-      expect(notices).toEqual([
-        {
-          text: "已将「旁白音轨」加入淡入淡出队列",
-          durationMs: AUDIO_FADE_NOTICE_DURATION_MS,
-        },
-      ]);
-      expect(focused).toEqual(["aud-1"]);
-
-      // Missing source bounds MUST throw without sending valid: false request
-      canvasStore.getState().applySnapshot(
-        {
-          project: makeProject({ id: "proj-1" }),
-          nodes: [record],
-          groups: [],
-        },
-        2,
-      );
-      await act(async () => {
-        latestController.openFromNode("aud-1");
-      });
-      canvasStore.getState().applySnapshot(
-        {
-          project: makeProject({ id: "proj-1" }),
-          nodes: [],
-          groups: [],
-        },
-        3,
-      );
-      let missingBoundsError: unknown;
-      await act(async () => {
-        try {
-          await latestController.commit({
-            sourceNodeID: "aud-1",
-            sourceAssetID: "asset-aud-1",
-            fadeInMs: 500,
-            fadeOutMs: 0,
-          });
-        } catch (cause) {
-          missingBoundsError = cause;
-        }
-      });
-      expect(missingBoundsError).toBeInstanceOf(Error);
-      expect(submitSpy).toHaveBeenCalledTimes(1);
-
-      // Delayed submit response from proj-1 must NOT close a newly opened workbench on proj-2 or emit notices
-      const record2 = makeAudioRecord({ id: "aud-2", currentAssetID: "asset-aud-2" });
-      canvasStore.getState().applySnapshot(
-        {
-          project: makeProject({ id: "proj-1" }),
-          nodes: [record],
-          groups: [],
-        },
-        4,
-      );
-      await act(async () => {
-        latestController.openFromNode("aud-1");
-      });
-      let stalePromise!: Promise<void>;
-      await act(async () => {
-        stalePromise = latestController.commit({
-          sourceNodeID: "aud-1",
-          sourceAssetID: "asset-aud-1",
-          fadeInMs: 500,
-          fadeOutMs: 0,
-        });
-      });
-      await view.rerender(<Harness projectID="proj-2" />);
-      expect(view.byTestID("fade-state").textContent).toBe("closed");
-      canvasStore.getState().applySnapshot(
-        {
-          project: makeProject({ id: "proj-2" }),
-          nodes: [record2],
-          groups: [],
-        },
-        5,
-      );
-      await act(async () => {
-        latestController.openFromNode("aud-2");
-      });
-      expect(view.byTestID("fade-state").textContent).toBe("asset-aud-2");
-
-      await act(async () => {
-        submitResolve({
-          id: "job-stale",
-          project_id: "proj-1",
-          operation: "audio_fade",
-          status: "queued",
-          progress: 0,
-          source_node_id: "aud-1",
-          source_node_name: "旁白音轨",
-          source_node_kind: "audio",
-          source_asset_id: "asset-aud-1",
-          created_at: 101,
-          updated_at: 101,
-        });
-        await stalePromise;
-      });
-      expect(view.byTestID("fade-state").textContent).toBe("asset-aud-2");
-      expect(notices).toHaveLength(1);
-      expect(focused).toHaveLength(1);
-      await view.unmount();
-    } finally {
-      submitSpy.mockRestore();
-    }
-  });
-
+describe("audio fade source-node deletion cleanup", () => {
   test("closes AudioFadeModal through Canvas source-node deletion cleanup and drops late in-flight submit responses", async () => {
     const project = makeProject({ name: "删除清理测试", node_count: 2 });
     const srcNode = makeAudioRecord({ id: "aud-src", currentAssetID: "asset-src" });
@@ -568,7 +344,7 @@ describe("useCanvasAudioFade controller", () => {
       positionY: 90,
     });
     let serverNodes: CanvasNode[] = [srcNode, otherNode];
-    let resolveStaleSubmit!: (job: JobSummary) => void;
+    let resolveStaleSubmit!: (task: TaskSummary) => void;
     let submitCalls = 0;
 
     const backend = createWorkspaceBackend({
@@ -582,9 +358,9 @@ describe("useCanvasAudioFade controller", () => {
             groups: [],
           };
         }
-        if (method === "MediaJobs.SubmitAudioFade") {
+        if (method === "Tasks.SubmitAudioFade") {
           submitCalls += 1;
-          return new Promise<JobSummary>((resolve) => {
+          return new Promise<TaskSummary>((resolve) => {
             resolveStaleSubmit = resolve;
           });
         }
@@ -625,7 +401,7 @@ describe("useCanvasAudioFade controller", () => {
     await click(view.byTestID("audio-fade-confirm"));
     await waitFor(() => submitCalls === 1, "submit started");
 
-    // Trigger Canvas onNodeDeleted -> closeMatchingNodeUI -> clearDerivedMediaMatchingRef -> audioFade.clearMatching
+    // Trigger Canvas onNodeDeleted -> closeMatchingNodeUI -> clearDerivedMediaMatchingRef -> submission.clearMatching
     serverNodes = [otherNode];
     await act(async () => {
       backend.emit("resourceChanged", {
@@ -643,19 +419,15 @@ describe("useCanvasAudioFade controller", () => {
     await click(view.byTestID("audio-fade-in-preset-500"));
 
     await act(async () => {
-      resolveStaleSubmit({
-        id: "job-fade-stale",
-        project_id: project.id,
-        operation: "audio_fade",
-        status: "queued",
-        progress: 0,
-        source_node_id: "aud-src",
-        source_node_name: "旁白音轨",
-        source_node_kind: "audio",
-        source_asset_id: "asset-src",
-        created_at: 100,
-        updated_at: 100,
-      });
+      resolveStaleSubmit(
+        makeDerivedTask({
+          id: "job-fade-stale",
+          project_id: project.id,
+          operation: "audio_fade",
+          node_kind: "audio",
+          source_node_id: "aud-src",
+        }),
+      );
     });
     await flushMicrotasks(4);
 
@@ -685,37 +457,36 @@ describe("unified task list audio_fade registration", () => {
       height: 64,
     });
     let serverNodes: CanvasNode[] = [srcNode];
-    const runningJob = makeLocalMediaJob({
+    const runningTask = makeDerivedTask({
       id: "job-audio-fade",
       project_id: project.id,
       operation: "audio_fade",
+      node_kind: "audio",
       status: "running",
       progress: 0.45,
       source_node_id: "aud-src",
-      source_node_name: "旁白音轨",
-      source_node_kind: "audio",
-      source_asset_id: "asset-src",
+      allowed_actions: ["cancel"],
       created_at: 300,
       updated_at: 1000,
     });
-    const cancelJob = makeLocalMediaJob({
+    const cancelTask = makeDerivedTask({
       id: "job-audio-cancel",
       project_id: project.id,
       operation: "audio_fade",
+      node_kind: "audio",
       status: "queued",
       progress: 0,
       source_node_id: "aud-src",
-      source_node_name: "旁白音轨",
-      source_node_kind: "audio",
-      source_asset_id: "asset-src",
+      allowed_actions: ["cancel"],
       created_at: 290,
       updated_at: 990,
     });
+    let serverTasks: TaskSummary[] = [runningTask, cancelTask];
 
     const backend = createWorkspaceBackend({
       project,
       nodes: serverNodes,
-      localJobs: [runningJob, cancelJob],
+      tasks: serverTasks,
       handle: async (method, args) => {
         if (method === "Projects.GetCanvas") {
           return {
@@ -724,9 +495,20 @@ describe("unified task list audio_fade registration", () => {
             groups: [],
           };
         }
-        if (method === "MediaJobs.CancelJob") {
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          return { list_tasks: structuredClone(serverTasks), node_latest_tasks: [] };
+        }
+        if (method === "Generation.CancelTask") {
           expect(args).toEqual(["job-audio-cancel"]);
-          return { ...cancelJob, status: "cancelled", updated_at: 1100, finished_at: 1100 };
+          const settled: TaskSummary = {
+            ...cancelTask,
+            status: "cancelled",
+            allowed_actions: [],
+            updated_at: 1100,
+            finished_at: 1100,
+          };
+          serverTasks = serverTasks.map((row) => (row.id === settled.id ? settled : row));
+          return { outcome: "cancelled", task: settled };
         }
         return undefined;
       },
@@ -735,30 +517,39 @@ describe("unified task list audio_fade registration", () => {
     const view = await mountWorkspace({ mygo: backend.mygo, project });
     await waitFor(() => Boolean(document.querySelector('[data-id="aud-src"]')), "source audio node");
 
-    // Local audio_fade job must NOT lock source audio node
     expect(document.querySelector('[data-id="aud-src"] [data-task-locked="true"]')).toBeNull();
 
     await click(view.byTestID("task-list-trigger"));
-    await waitFor(() => Boolean(view.queryTestID("local-job-item-job-audio-fade")), "fade row");
-    const row = view.byTestID("local-job-item-job-audio-fade");
+    await waitFor(() => Boolean(view.queryTestID("task-item-job-audio-fade")), "fade row");
+    const row = view.byTestID("task-item-job-audio-fade");
     expect(row.textContent).toContain("音频淡入淡出");
-    expect(row.textContent).toContain("处理中 · 45%");
+    expect(row.textContent).toContain("生成中 · 45%");
 
-    await click(view.byTestID("local-job-cancel-job-audio-cancel"));
+    await click(view.byTestID("task-action-cancel-job-audio-cancel"));
     await flushMicrotasks(3);
     expect(view.byTestID("task-list-recent").textContent).toContain("音频淡入淡出");
 
     serverNodes = [srcNode, outNode];
+    serverTasks = serverTasks.map((item) =>
+      item.id === runningTask.id
+        ? {
+            ...item,
+            status: "succeeded",
+            progress: 1,
+            allowed_actions: [],
+            output_node_id: "aud-out",
+            updated_at: 1200,
+            finished_at: 1200,
+          }
+        : item,
+    );
     await act(async () => {
-      backend.emit("localMediaJobEvent", {
-        ...runningJob,
-        status: "succeeded",
-        progress: 1,
-        output_node_id: "aud-out",
-        output_node_name: "旁白音轨 · 淡入淡出",
-        output_node_kind: "audio",
-        updated_at: 1200,
-        finished_at: 1200,
+      backend.emit("resourceChanged", {
+        resource: "task",
+        kind: "updated",
+        id: runningTask.id,
+        project_id: project.id,
+        revision: 1,
       });
     });
     await waitFor(

@@ -48,6 +48,8 @@ func (service *Service) PauseForQuit(ctx context.Context, graceTimeout time.Dura
 	}
 	engine.paused = true
 	var preUploads, archivingBodies, archivingRemotes, ambiguous []*activeExecution
+	var localExecs []*localExecution
+	var localCancels []context.CancelFunc
 	for _, exec := range engine.activeExec {
 		switch exec.stage {
 		case execStageClaiming, execStagePreUpload:
@@ -58,6 +60,15 @@ func (service *Service) PauseForQuit(ctx context.Context, graceTimeout time.Dura
 			archivingRemotes = append(archivingRemotes, exec)
 		case execStageAmbiguous:
 			ambiguous = append(ambiguous, exec)
+		}
+	}
+	for _, exec := range engine.localActiveExec {
+		localExecs = append(localExecs, exec)
+		if !exec.committing {
+			exec.quitInterrupted = true
+			if exec.cancel != nil {
+				localCancels = append(localCancels, exec.cancel)
+			}
 		}
 	}
 	textIDs := make([]string, 0, len(engine.textStreams))
@@ -92,6 +103,23 @@ func (service *Service) PauseForQuit(ctx context.Context, graceTimeout time.Dura
 	}
 	waitExecsWithCtx(ctx, archivingRemotes)
 
+	if len(localExecs) > 0 {
+		for _, cancelFn := range localCancels {
+			cancelFn()
+		}
+		if graceTimeout <= 0 {
+			graceTimeout = defaultQuitGraceWindow
+		}
+		localCtx, localCancel := context.WithTimeout(context.Background(), graceTimeout)
+		for _, exec := range localExecs {
+			select {
+			case <-exec.done:
+			case <-localCtx.Done():
+			}
+		}
+		localCancel()
+	}
+
 	if len(ambiguous) > 0 {
 		if graceTimeout <= 0 {
 			graceTimeout = defaultQuitGraceWindow
@@ -124,59 +152,32 @@ func waitExecsWithCtx(ctx context.Context, list []*activeExecution) {
 	}
 }
 
-// settlePreUploadForQuit 不等待执行协程回包即当场结算尚未发包的预上传任务或 fan-out 候选，避免阻塞应用退出
+// settlePreUploadForQuit 不等待执行协程回包即当场结算尚未发包的预上传任务或波次，避免阻塞应用退出
 func (engine *taskEngine) settlePreUploadForQuit(exec *activeExecution) {
 	if exec == nil {
 		return
 	}
+	taskIDs := engine.execWaveTaskIDs(exec)
+	if len(taskIDs) == 0 && exec.taskID != "" {
+		taskIDs = []string{exec.taskID}
+	}
+	if len(taskIDs) == 0 {
+		return
+	}
 	readCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
-	record, err := engine.service.loadTaskRecord(readCtx, exec.taskID)
+	first, err := engine.service.loadTaskRecord(readCtx, taskIDs[0])
 	cancel()
 	if err != nil {
 		return
 	}
-	if exec.candidateIndex >= 0 && len(record.Candidates) > 0 {
-		pos := candidateIndexIn(record.Candidates, exec.candidateIndex)
-		if pos < 0 || record.Candidates[pos].Status != TaskStatusSubmitting ||
-			record.Candidates[pos].SubmitEvidence != SubmitEvidenceNotSent {
+	if first.NodeKind == NodeKindText {
+		if first.Status != TaskStatusSubmitting || first.SubmitEvidence != SubmitEvidenceNotSent {
 			return
 		}
-		engine.settleCandidateTerminal(
-			record.ID, exec.candidateIndex, []TaskStatus{TaskStatusSubmitting}, "",
-			TaskStatusFailed, SubmitEvidenceNotSent, CodeLocalQueuedInterrupted, nil,
-		)
+		engine.settleTextFailure(first, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
 		return
 	}
-	if record.NodeKind == NodeKindText {
-		if record.Status != TaskStatusSubmitting || record.SubmitEvidence != SubmitEvidenceNotSent {
-			return
-		}
-		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
-		return
-	}
-	if len(record.Candidates) == 0 {
-		return
-	}
-	// native_batch 原地重试时父聚合 submit_evidence 可能仍为 accepted，仅结算处于 submitting(not_sent) 的候选
-	_, _, _ = engine.mutateCandidatesTx(record.ID, true, func(_ *TaskRecord, candidates []CandidateRecord, now int64) ([]int, []sqlite.Statement, error) {
-		changed := make([]int, 0, len(candidates))
-		for i := range candidates {
-			c := &candidates[i]
-			if c.Status != TaskStatusSubmitting || c.SubmitEvidence != SubmitEvidenceNotSent {
-				continue
-			}
-			c.Status = TaskStatusFailed
-			c.SubmitEvidence = SubmitEvidenceNotSent
-			c.ErrorCode = CodeLocalQueuedInterrupted
-			c.ErrorParams = map[string]string{}
-			c.NextPollAt = 0
-			c.PollFailCount = 0
-			c.FinishedAt = now
-			c.UpdatedAt = now
-			changed = append(changed, i)
-		}
-		return changed, nil, nil
-	})
+	engine.settleWaveSubmitFailure(taskIDs, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
 }
 
 // settleTextStreamForQuit 先断流并由独立 dbCtx 同步落盘 failed，写库成功后才关闭会话
@@ -210,6 +211,7 @@ func (engine *taskEngine) settleTextStreamForQuit(taskID string) {
 		}
 		dbCtx, dbCancel := context.WithTimeout(context.Background(), mediaDBTimeout)
 		defer dbCancel()
+		var reclaimed []string
 		err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
 			current, err := service.loadTaskRecord(writeCtx, taskID)
 			if err != nil {
@@ -221,6 +223,7 @@ func (engine *taskEngine) settleTextStreamForQuit(taskID string) {
 				return nil
 			}
 			const match = `node_kind='text' AND status IN ('running','submitting')`
+			candidates := service.loadTaskInputAssetIDs(writeCtx, taskID)
 			now := engine.nowMs()
 			results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
 				{
@@ -245,6 +248,7 @@ func (engine *taskEngine) settleTextStreamForQuit(taskID string) {
 				terminalAlready = true
 				return nil
 			}
+			reclaimed = service.reclaimReleasedInternalAssets(writeCtx, candidates)
 			current.Status = TaskStatusFailed
 			current.FinishReason = ""
 			current.ErrorCode = CodeTextStreamInterrupted
@@ -263,6 +267,7 @@ func (engine *taskEngine) settleTextStreamForQuit(taskID string) {
 		if changed || terminalAlready {
 			engine.closeAndDetachTextStream(session)
 		}
+		service.publishDeletedAssets(reclaimed)
 	}()
 	if changed {
 		service.publishTask(summary, "updated", false)
@@ -308,7 +313,7 @@ func (engine *taskEngine) reconcileQuitOrphans() {
 		return
 	}
 	var (
-		changes        []TaskRecord
+		changes        []TaskSummary
 		textFailureIDs []string
 	)
 	dbCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
@@ -317,7 +322,7 @@ func (engine *taskEngine) reconcileQuitOrphans() {
 		records, err := service.queryTaskRecords(
 			writeCtx,
 			`t.status IN ('submitting','running','archiving')`,
-			`t.created_at ASC,t.id ASC,c.candidate_index ASC`,
+			`t.created_at ASC,t.batch_id ASC,t.batch_index ASC,t.id ASC`,
 		)
 		if err != nil {
 			return err
@@ -325,114 +330,57 @@ func (engine *taskEngine) reconcileQuitOrphans() {
 		now := engine.nowMs()
 		var statements []sqlite.Statement
 		for _, record := range records {
+			if record.DriverKind == TaskDriverLocal {
+				if !engine.isLocalExecActiveForTask(record.ID) {
+					item := recoveryFailedItem(record, CodeLocalQueuedInterrupted, now)
+					statements = append(statements, item.statements...)
+					changes = append(changes, service.presentTaskSummary(item.record))
+				}
+				continue
+			}
 			if record.NodeKind == NodeKindText {
 				if record.Status == TaskStatusRunning {
-					next := record
-					next.Status = TaskStatusFailed
-					next.FinishReason = ""
-					next.ErrorCode = CodeTextStreamInterrupted
-					next.ErrorParams = map[string]string{}
-					next.NextPollAt = 0
-					next.PollFailCount = 0
-					next.FinishedAt = now
-					next.UpdatedAt = now
-					statements = append(statements,
-						sqlite.Statement{SQL: `DELETE FROM generation_task_inputs WHERE task_id=?`, Args: []any{record.ID}},
-						sqlite.Statement{
-							SQL: `UPDATE generation_tasks
-								SET status=?, finish_reason='', error_code=?, error_params='{}',
-									next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
-								WHERE id=? AND node_kind='text' AND status='running'`,
-							Args: []any{
-								string(TaskStatusFailed), CodeTextStreamInterrupted, now, now, record.ID,
-							},
-						},
-					)
-					changes = append(changes, next)
+					item := recoveryFailedItem(record, CodeTextStreamInterrupted, now)
+					statements = append(statements, item.statements...)
+					changes = append(changes, service.presentTaskSummary(item.record))
 					textFailureIDs = append(textFailureIDs, record.ID)
 					continue
 				}
 				if !engine.isExecActiveForTask(record.ID) &&
 					record.Status == TaskStatusSubmitting &&
 					record.SubmitEvidence == SubmitEvidenceNotSent {
-					next := record
-					next.Status = TaskStatusFailed
-					next.FinishReason = ""
-					next.ErrorCode = CodeLocalQueuedInterrupted
-					next.ErrorParams = map[string]string{}
-					next.NextPollAt = 0
-					next.PollFailCount = 0
-					next.FinishedAt = now
-					next.UpdatedAt = now
-					statements = append(statements,
-						sqlite.Statement{SQL: `DELETE FROM generation_task_inputs WHERE task_id=?`, Args: []any{record.ID}},
-						sqlite.Statement{
-							SQL: `UPDATE generation_tasks
-								SET status=?, finish_reason='', error_code=?, error_params='{}',
-									next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
-								WHERE id=? AND node_kind='text' AND status='submitting' AND submit_evidence='not_sent'`,
-							Args: []any{
-								string(TaskStatusFailed), CodeLocalQueuedInterrupted, now, now, record.ID,
-							},
-						},
-					)
-					changes = append(changes, next)
+					item := recoveryFailedItem(record, CodeLocalQueuedInterrupted, now)
+					statements = append(statements, item.statements...)
+					changes = append(changes, service.presentTaskSummary(item.record))
 				}
 				continue
 			}
-			isFanout := record.ExecutionMode == ExecutionModeFanout && len(record.Candidates) > 0
-			if !isFanout && engine.isExecActiveForTask(record.ID) {
+			if engine.isExecActiveForTask(record.ID) {
 				continue
 			}
-			if len(record.Candidates) == 0 {
-				continue
-			}
-			candidates := cloneCandidateRecords(record.Candidates)
-			changed := make([]int, 0, len(candidates))
-			for i := range candidates {
-				c := &candidates[i]
-				if isFanout && engine.isExecActive(candidateExecKey(record.ID, c.CandidateIndex)) {
-					continue
+			switch {
+			case record.Status == TaskStatusSubmitting && record.SubmitEvidence == SubmitEvidenceAmbiguous && !record.HasRemoteLocator():
+				next := record
+				next.Status = TaskStatusUncertain
+				next.ErrorCode = CodeSubmitInterruptedUncertain
+				next.ErrorParams = map[string]string{}
+				next.NextPollAt = 0
+				next.UpdatedAt = now
+				stmt, err := updateTaskStatement(next)
+				if err != nil {
+					return err
 				}
-				switch {
-				case c.Status == TaskStatusSubmitting && c.SubmitEvidence == SubmitEvidenceAmbiguous && !c.HasRemoteLocator():
-					c.Status = TaskStatusUncertain
-					c.ErrorCode = CodeSubmitInterruptedUncertain
-					c.ErrorParams = map[string]string{}
-					c.NextPollAt = 0
-					c.UpdatedAt = now
-					changed = append(changed, i)
-				case c.Status == TaskStatusSubmitting && c.SubmitEvidence == SubmitEvidenceNotSent:
-					c.Status = TaskStatusFailed
-					c.ErrorCode = CodeLocalQueuedInterrupted
-					c.ErrorParams = map[string]string{}
-					c.NextPollAt = 0
-					c.PollFailCount = 0
-					c.FinishedAt = now
-					c.UpdatedAt = now
-					changed = append(changed, i)
-				case c.Status == TaskStatusArchiving && !c.HasRemoteLocator():
-					c.Status = TaskStatusFailed
-					c.ErrorCode = CodeSyncArchiveInterrupted
-					c.ErrorParams = map[string]string{}
-					c.NextPollAt = 0
-					c.PollFailCount = 0
-					c.FinishedAt = now
-					c.UpdatedAt = now
-					changed = append(changed, i)
-				}
+				statements = append(statements, stmt)
+				changes = append(changes, service.presentTaskSummary(next))
+			case record.Status == TaskStatusSubmitting && record.SubmitEvidence == SubmitEvidenceNotSent:
+				item := recoveryFailedItem(record, CodeLocalQueuedInterrupted, now)
+				statements = append(statements, item.statements...)
+				changes = append(changes, service.presentTaskSummary(item.record))
+			case record.Status == TaskStatusArchiving && !record.HasRemoteLocator():
+				item := recoveryFailedItem(record, CodeSyncArchiveInterrupted, now)
+				statements = append(statements, item.statements...)
+				changes = append(changes, service.presentTaskSummary(item.record))
 			}
-			if len(changed) == 0 {
-				continue
-			}
-			stmts, agg, err := buildCandidateCommitStatements(record, candidates, changed, now)
-			if err != nil {
-				return err
-			}
-			statements = append(statements, stmts...)
-			next := record
-			applyAggregateToRecord(&next, agg, candidates)
-			changes = append(changes, next)
 		}
 		if len(statements) == 0 {
 			return nil
@@ -443,8 +391,8 @@ func (engine *taskEngine) reconcileQuitOrphans() {
 	if err != nil {
 		return
 	}
-	for _, record := range changes {
-		service.publishTask(service.presentTaskSummary(record), "updated", false)
+	if len(changes) > 0 {
+		service.publishTasksUpdated(changes, true)
 	}
 	for _, taskID := range textFailureIDs {
 		if session := engine.textStreamFor(taskID); session != nil {

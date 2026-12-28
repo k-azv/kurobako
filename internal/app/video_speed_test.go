@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -25,7 +26,7 @@ func TestMediaJobsAssemblyVideoSpeedUndoRedoCloneAndTierProtection(t *testing.T)
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	tempRoot := filepath.Join(dataDir, "tmp", "media-jobs")
+	tempRoot := filepath.Join(dataDir, "tmp", "local-tasks")
 
 	services := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"))
 
@@ -50,26 +51,18 @@ func TestMediaJobsAssemblyVideoSpeedUndoRedoCloneAndTierProtection(t *testing.T)
 		AudioMode:     mediajob.VideoSpeedAudioModeSync,
 		SourceBounds:  mediajob.SourceBounds{X: 10, Y: 20, Width: source.Width, Height: source.Height, Valid: true},
 	}))(t)
-	if queued.Status != mediajob.StatusQueued || queued.Operation != mediajob.OperationVideoSpeed || queued.SourceNodeKind != "video" {
+	if queued.Status != generation.TaskStatusPending || queued.Operation != mediajob.OperationVideoSpeed || queued.NodeKind != "video" {
 		t.Fatalf("queued summary = %#v", queued)
 	}
 
-	var terminal mediajob.JobSummary
-	testkit.Eventually(t, 15*time.Second, "video speed succeeded", func() bool {
-		jobs := services.MediaJobs.ListProjectJobs(proj.ID)
-		if len(jobs) == 1 && jobs[0].Status.IsTerminal() {
-			terminal = jobs[0]
-			return true
-		}
-		return false
+	terminal := waitTask(t, services.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if terminal.Status != mediajob.StatusSucceeded || terminal.Progress != 1 ||
-		terminal.OutputNodeID == "" || terminal.OutputAssetID == "" || terminal.OutputNodeKind != "video" {
+	if terminal.Status != generation.TaskStatusSucceeded || terminal.Progress != 1 ||
+		terminal.OutputNodeID == "" || terminal.OutputAssetID == "" || terminal.NodeKind != "video" {
 		t.Fatalf("terminal video speed job = %#v", terminal)
 	}
-	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("media-jobs temp root leaked entries: %v", entries)
-	}
+	waitTempRootEmpty(t, tempRoot, "local-tasks temp root empty after video speed")
 
 	canvas := must(services.Projects.GetCanvas(ctx, proj.ID))(t)
 	var outCanvas project.CanvasNode
@@ -168,15 +161,15 @@ func TestMediaJobsAssemblyVideoSpeedBoundsResolutionAndSharedQueue(t *testing.T)
 		t.Fatalf("ffmpeg not found: %v", err)
 	}
 	dataDir := t.TempDir()
-	tempRoot := filepath.Join(dataDir, "tmp", "media-jobs")
+	tempRoot := filepath.Join(dataDir, "tmp", "local-tasks")
 	gateDir := t.TempDir()
 	startLog := filepath.Join(gateDir, "started.log")
 	releaseFile := filepath.Join(gateDir, "release")
 
 	services := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.FFmpegPath = writeBlockingFakeMediaFFmpeg(t, realFFmpeg, startLog, releaseFile)
-		opts.MediaJobs.MaxConcurrency = 1
-		opts.MediaJobs.TermGrace = 200 * time.Millisecond
+		opts.LocalMedia.FFmpegPath = writeBlockingFakeMediaFFmpeg(t, realFFmpeg, startLog, releaseFile)
+		opts.Engine.LocalSlotLimit = 1
+		opts.LocalMedia.TermGrace = 200 * time.Millisecond
 	})
 
 	proj := must(services.Projects.CreateProject(ctx, "边界补齐与共享队列"))(t)
@@ -200,14 +193,8 @@ func TestMediaJobsAssemblyVideoSpeedBoundsResolutionAndSharedQueue(t *testing.T)
 		t.Fatalf("invalid bounds err = %v", err)
 	}
 
-	jobByID := func(id string) mediajob.JobSummary {
-		for _, item := range services.MediaJobs.ListProjectJobs(proj.ID) {
-			if item.ID == id {
-				return item
-			}
-		}
-		t.Fatalf("job %s not found", id)
-		return mediajob.JobSummary{}
+	jobByID := func(id string) generation.TaskSummary {
+		return must(services.Catalog.GetTask(ctx, id))(t)
 	}
 
 	// 1. video_trim 占住唯一并发槽位 -> video_speed（存活源、缺边界）与 audio_fade FIFO 排队 -> 取消 trim 释放给 speed -> 取消 queued fade
@@ -234,10 +221,10 @@ func TestMediaJobsAssemblyVideoSpeedBoundsResolutionAndSharedQueue(t *testing.T)
 
 	// 活跃期间 Tier 1 硬阻断删除源视频和项目
 	blockedAsset := must(services.Assets.DeleteProjectAsset(ctx, video.ID, nil, true))(t)
-	wantLoc := fmt.Sprintf("local_media_job:%s:0:source", liveSpeedJob.ID)
+	wantLoc := fmt.Sprintf("task:%s:0:source", liveSpeedJob.ID)
 	if blockedAsset.Deleted || blockedAsset.BlockedTier != asset.UsageTierBlocking ||
 		!slices.ContainsFunc(blockedAsset.Usages, func(u asset.AssetUsage) bool {
-			return u.Kind == mediajob.UsageKindLocalMediaJobInput && u.Location == wantLoc
+			return u.Kind == "generation_task_input" && u.Location == wantLoc
 		}) {
 		t.Fatalf("blocked asset delete during active video_speed = %#v", blockedAsset)
 	}
@@ -251,21 +238,21 @@ func TestMediaJobsAssemblyVideoSpeedBoundsResolutionAndSharedQueue(t *testing.T)
 	}))
 	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{deletedSource.Node.ID}))
 
-	// 取消在途 trim -> FIFO 释放槽位给 liveSpeedJob；同时取消排队的 fadeJob
-	must(services.MediaJobs.CancelJob(trimJob.ID))(t)
+	// 取消在途 trim -> FIFO 释放槽位给 liveSpeedJob；撤回排队的 fadeJob
+	must(services.Catalog.CancelTask(ctx, trimJob.ID))(t)
 	testkit.Eventually(t, 5*time.Second, "trim cancelled and liveSpeed started", func() bool {
-		return jobByID(trimJob.ID).Status == mediajob.StatusCancelled &&
+		return jobByID(trimJob.ID).Status == generation.TaskStatusCancelled &&
 			slices.Equal(readStartedOutputNames(startLog), []string{"output.mp4", "output.mp4"})
 	})
-	must(services.MediaJobs.CancelJob(fadeJob.ID))(t)
-	if jobByID(fadeJob.ID).Status != mediajob.StatusCancelled {
-		t.Fatalf("expected queued fadeJob cancelled immediately, got %#v", jobByID(fadeJob.ID))
+	must(services.Catalog.WithdrawTask(ctx, fadeJob.ID))(t)
+	if jobByID(fadeJob.ID).Status != generation.TaskStatusCancelled {
+		t.Fatalf("expected pending fadeJob withdrawn immediately, got %#v", jobByID(fadeJob.ID))
 	}
 
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 	testkit.Eventually(t, 15*time.Second, "both video_speed jobs succeeded", func() bool {
-		return jobByID(liveSpeedJob.ID).Status == mediajob.StatusSucceeded &&
-			jobByID(deletedSpeedJob.ID).Status == mediajob.StatusSucceeded
+		return jobByID(liveSpeedJob.ID).Status == generation.TaskStatusSucceeded &&
+			jobByID(deletedSpeedJob.ID).Status == generation.TaskStatusSucceeded
 	})
 
 	canvas := must(services.Projects.GetCanvas(ctx, proj.ID))(t)
@@ -286,9 +273,7 @@ func TestMediaJobsAssemblyVideoSpeedBoundsResolutionAndSharedQueue(t *testing.T)
 		len(deletedOut.Node.NodeReferences) != 0 {
 		t.Fatalf("deletedOut = %#v, want placed right of frozen bounds (516,600) without wire", deletedOut)
 	}
-	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("media-jobs temp root leaked entries: %v", entries)
-	}
+	waitTempRootEmpty(t, tempRoot, "local-tasks temp root empty after deleted-source video speed")
 }
 
 func TestMediaJobsAssemblyVideoSpeedMismatchedStreamDuration(t *testing.T) {
@@ -328,17 +313,10 @@ func TestMediaJobsAssemblyVideoSpeedMismatchedStreamDuration(t *testing.T) {
 		SpeedPercent:  200,
 		AudioMode:     mediajob.VideoSpeedAudioModeSync,
 	}))(t)
-	var avDone mediajob.JobSummary
-	testkit.Eventually(t, 15*time.Second, "av 200% succeeded", func() bool {
-		for _, item := range services.MediaJobs.ListProjectJobs(proj.ID) {
-			if item.ID == avJob.ID && item.Status.IsTerminal() {
-				avDone = item
-				return true
-			}
-		}
-		return false
+	avDone := waitTask(t, services.Catalog, avJob.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if avDone.Status != mediajob.StatusSucceeded {
+	if avDone.Status != generation.TaskStatusSucceeded {
 		t.Fatalf("avDone = %#v, want succeeded", avDone)
 	}
 	avDeriv := must(services.Assets.GetAssetDerivation(ctx, avDone.OutputAssetID))(t)
@@ -401,16 +379,10 @@ func TestMediaJobsAssemblyVideoSpeedMismatchedStreamDuration(t *testing.T) {
 		AudioMode:     mediajob.VideoSpeedAudioModeMute,
 	}))(t)
 	testkit.Eventually(t, 20*time.Second, "58s reverse and ping_pong succeeded", func() bool {
-		var revOK, ppOK bool
-		for _, item := range services.MediaJobs.ListProjectJobs(proj.ID) {
-			if item.ID == revJob.ID && item.Status == mediajob.StatusSucceeded {
-				revOK = true
-			}
-			if item.ID == ppJob.ID && item.Status == mediajob.StatusSucceeded {
-				ppOK = true
-			}
-		}
-		return revOK && ppOK
+		revRec, revErr := services.Catalog.GetTask(ctx, revJob.ID)
+		ppRec, ppErr := services.Catalog.GetTask(ctx, ppJob.ID)
+		return revErr == nil && revRec.Status == generation.TaskStatusSucceeded &&
+			ppErr == nil && ppRec.Status == generation.TaskStatusSucceeded
 	})
 
 	// 4. 对照：61s 视频流 + 62s 音频流在 reverse 下入队瞬间同步拒绝 video_speed_reverse_too_long

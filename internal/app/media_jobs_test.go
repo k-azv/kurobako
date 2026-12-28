@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/project"
@@ -83,25 +84,25 @@ func TestMediaJobsAssemblyVideoTrimUndoRedoAndTierProtection(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	tempRoot := filepath.Join(dataDir, "tmp", "media-jobs")
+	tempRoot := filepath.Join(dataDir, "tmp", "local-tasks")
 	staleFile := filepath.Join(tempRoot, "crashed-job", "partial.mp4")
 	mustOK(t, os.MkdirAll(filepath.Dir(staleFile), 0o700))
 	mustOK(t, os.WriteFile(staleFile, []byte("stale"), 0o600))
 
 	var (
-		mu     sync.Mutex
-		events []mediajob.JobSummary
+		mu       sync.Mutex
+		progress []generation.TaskProgressEvent
 	)
 	services := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.OnEvent = func(summary mediajob.JobSummary) {
+		opts.Engine.OnLocalTaskProgress = func(ev generation.TaskProgressEvent) {
 			mu.Lock()
-			events = append(events, summary)
+			progress = append(progress, ev)
 			mu.Unlock()
 		}
 	})
 
 	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("startup did not clean stale media-jobs temp root: %v", entries)
+		t.Fatalf("startup did not clean stale local-tasks temp root: %v", entries)
 	}
 
 	proj := must(services.Projects.CreateProject(ctx, "异步截取集成"))(t)
@@ -124,48 +125,26 @@ func TestMediaJobsAssemblyVideoTrimUndoRedoAndTierProtection(t *testing.T) {
 		EndMS:         900,
 		SourceBounds:  mediajob.SourceBounds{X: 10, Y: 20, Width: source.Width, Height: source.Height, Valid: true},
 	}))(t)
-	if queued.Status != mediajob.StatusQueued || queued.Operation != mediajob.OperationVideoTrim {
+	if queued.Status != generation.TaskStatusPending || queued.Operation != mediajob.OperationVideoTrim {
 		t.Fatalf("queued summary = %#v", queued)
 	}
 
-	var terminal mediajob.JobSummary
-	testkit.Eventually(t, 15*time.Second, "video trim succeeded", func() bool {
-		jobs := services.MediaJobs.ListProjectJobs(proj.ID)
-		if len(jobs) == 1 && jobs[0].Status.IsTerminal() {
-			terminal = jobs[0]
-			return true
-		}
-		return false
+	terminal := waitTask(t, services.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if terminal.Status != mediajob.StatusSucceeded || terminal.Progress != 1 ||
-		terminal.OutputNodeID == "" || terminal.OutputAssetID == "" || terminal.OutputNodeKind != "video" {
+	if terminal.Status != generation.TaskStatusSucceeded || terminal.Progress != 1 ||
+		terminal.OutputNodeID == "" || terminal.OutputAssetID == "" || terminal.NodeKind != "video" {
 		t.Fatalf("terminal trim job = %#v", terminal)
 	}
-	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("media-jobs temp root leaked entries after success: %v", entries)
-	}
+	waitTempRootEmpty(t, tempRoot, "local-tasks temp root empty after video trim success")
 
-	testkit.Eventually(t, 5*time.Second, "media job lifecycle events", func() bool {
+	testkit.Eventually(t, 5*time.Second, "local task progress events", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return slices.ContainsFunc(events, func(e mediajob.JobSummary) bool {
-			return e.ID == queued.ID && e.Status == mediajob.StatusSucceeded && e.Progress == 1
+		return slices.ContainsFunc(progress, func(e generation.TaskProgressEvent) bool {
+			return e.TaskID == queued.ID && e.Phase == string(generation.TaskStatusArchiving) && e.Percent == 100
 		})
 	})
-	mu.Lock()
-	var statuses []mediajob.JobStatus
-	for _, ev := range events {
-		if ev.ID == queued.ID {
-			statuses = append(statuses, ev.Status)
-		}
-	}
-	mu.Unlock()
-	if !slices.Contains(statuses, mediajob.StatusQueued) ||
-		!slices.Contains(statuses, mediajob.StatusRunning) ||
-		!slices.Contains(statuses, mediajob.StatusArchiving) ||
-		!slices.Contains(statuses, mediajob.StatusSucceeded) {
-		t.Fatalf("observed statuses = %v", statuses)
-	}
 
 	canvas := must(services.Projects.GetCanvas(ctx, proj.ID))(t)
 	var trimmedCanvasNode project.CanvasNode
@@ -241,9 +220,9 @@ func TestMediaJobsBlockingGuardsConcurrencyAndClearProjectOnReclaimFailure(t *te
 	releaseFile := filepath.Join(gateDir, "release")
 	fakeFFmpeg := writeBlockingFakeFFmpeg(t, startedFile, releaseFile)
 	services := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.FFmpegPath = fakeFFmpeg
-		opts.MediaJobs.MaxConcurrency = 1
-		opts.MediaJobs.TermGrace = 200 * time.Millisecond
+		opts.LocalMedia.FFmpegPath = fakeFFmpeg
+		opts.Engine.LocalSlotLimit = 1
+		opts.LocalMedia.TermGrace = 200 * time.Millisecond
 	})
 
 	proj := must(services.Projects.CreateProject(ctx, "保护与清理"))(t)
@@ -264,18 +243,18 @@ func TestMediaJobsBlockingGuardsConcurrencyAndClearProjectOnReclaimFailure(t *te
 
 	// 活跃期间 Tier 1 硬阻断删素材，且项目删除被阻断且不清空记录
 	blockedAsset := must(services.Assets.DeleteProjectAsset(ctx, video.ID, nil, true))(t)
-	wantLoc := fmt.Sprintf("local_media_job:%s:0:source", job.ID)
+	wantLoc := fmt.Sprintf("task:%s:0:source", job.ID)
 	if blockedAsset.Deleted || blockedAsset.BlockedTier != asset.UsageTierBlocking ||
 		!slices.ContainsFunc(blockedAsset.Usages, func(u asset.AssetUsage) bool {
-			return u.Kind == mediajob.UsageKindLocalMediaJobInput && u.Location == wantLoc
+			return u.Kind == "generation_task_input" && u.Location == wantLoc
 		}) {
-		t.Fatalf("blocked asset delete during active mediajob = %#v", blockedAsset)
+		t.Fatalf("blocked asset delete during active local task = %#v", blockedAsset)
 	}
 	if err := services.Projects.DeleteProject(ctx, proj.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) {
-		t.Fatalf("DeleteProject during active mediajob err = %v, want ErrProjectHasActiveTasks", err)
+		t.Fatalf("DeleteProject during active local task err = %v, want ErrProjectHasActiveTasks", err)
 	}
-	if len(services.MediaJobs.ListProjectJobs(proj.ID)) != 1 {
-		t.Fatalf("blocked DeleteProject unexpectedly cleared mediajob records")
+	if snap := must(services.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10))(t); len(snap.ListTasks) != 1 {
+		t.Fatalf("blocked DeleteProject unexpectedly cleared task records: %#v", snap.ListTasks)
 	}
 
 	// 受控并发交错：提交、删项目与删源素材并发竞争无死锁且不变量成立
@@ -313,28 +292,40 @@ func TestMediaJobsBlockingGuardsConcurrencyAndClearProjectOnReclaimFailure(t *te
 		t.Fatalf("concurrent DeleteProjectAsset = (%#v, %v), want Tier 1 block", deleteAssetRes, deleteAssetErr)
 	}
 
-	// 仍有活跃任务，项目仍存在；取消所有排队/运行任务后验证 DeleteProject 正常路径与 ErrProjectReclaimFailed 均清理内存记录
-	for _, item := range services.MediaJobs.ListProjectJobs(proj.ID) {
-		if item.Status.IsActive() {
-			_, _ = services.MediaJobs.CancelJob(item.ID)
+	// 仍有活跃任务，项目仍存在；取消所有排队/运行任务后等待全部终结，再验证 DeleteProject 正常路径与 ErrProjectReclaimFailed 均清理任务记录
+	testkit.Eventually(t, 10*time.Second, "all local tasks settled terminal", func() bool {
+		items := must(services.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10))(t).ListTasks
+		allTerminal := true
+		for _, item := range items {
+			switch item.Status {
+			case generation.TaskStatusPending:
+				_, _ = services.Catalog.WithdrawTask(ctx, item.ID)
+				allTerminal = false
+			case generation.TaskStatusQueued, generation.TaskStatusRunning:
+				_, _ = services.Catalog.CancelTask(ctx, item.ID)
+				allTerminal = false
+			case generation.TaskStatusSubmitting, generation.TaskStatusArchiving:
+				allTerminal = false
+			}
 		}
-	}
+		return allTerminal
+	})
 	if exists := must(services.Projects.ProjectExists(ctx, proj.ID))(t); !exists {
-		t.Fatalf("project was deleted while active mediajob existed")
+		t.Fatalf("project was deleted while active local task existed")
 	}
-	if len(services.MediaJobs.ListProjectJobs(proj.ID)) == 0 {
-		t.Fatalf("expected terminal mediajob records before project deletion")
+	if snap := must(services.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10))(t); len(snap.ListTasks) == 0 {
+		t.Fatalf("expected terminal task records before project deletion")
 	}
 
-	sentinel := errors.New("reclaim failed for mediajob test")
+	sentinel := errors.New("reclaim failed for local task test")
 	checker := &failingAppBlobHolderChecker{err: sentinel}
 	services.Assets.RegisterBlobHolderChecker(checker)
 	delErr := services.Projects.DeleteProject(ctx, proj.ID)
 	if !errors.Is(delErr, sentinel) || !errors.Is(delErr, project.ErrProjectReclaimFailed) {
 		t.Fatalf("DeleteProject reclaim fail err = %v", delErr)
 	}
-	if jobs := services.MediaJobs.ListProjectJobs(proj.ID); len(jobs) != 0 {
-		t.Fatalf("mediajob records leaked after ErrProjectReclaimFailed: %#v", jobs)
+	if snap := must(services.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10))(t); len(snap.ListTasks) != 0 {
+		t.Fatalf("task records leaked after ErrProjectReclaimFailed: %#v", snap.ListTasks)
 	}
 	checker.clear()
 
@@ -346,20 +337,28 @@ func TestMediaJobsBlockingGuardsConcurrencyAndClearProjectOnReclaimFailure(t *te
 		ProjectID: proj2.ID, SourceNodeID: source2.Node.ID, SourceAssetID: video2.ID,
 		StartMS: 100, EndMS: 500,
 	}))(t)
-	must(services.MediaJobs.CancelJob(badErrJob.ID))(t)
+	testkit.Eventually(t, 5*time.Second, "badErrJob active", func() bool {
+		rec, err := services.Catalog.GetTask(ctx, badErrJob.ID)
+		return err == nil && rec.Status == generation.TaskStatusRunning
+	})
+	must(services.Catalog.CancelTask(ctx, badErrJob.ID))(t)
+	waitTask(t, services.Catalog, badErrJob.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusCancelled || summary.Status == generation.TaskStatusFailed
+	})
 	mustOK(t, services.Projects.DeleteProject(ctx, proj2.ID))
-	if jobs := services.MediaJobs.ListProjectJobs(proj2.ID); len(jobs) != 0 {
-		t.Fatalf("mediajob records leaked after successful DeleteProject: %#v", jobs)
+	if snap := must(services.Catalog.GetProjectTasksSnapshot(ctx, proj2.ID, 10))(t); len(snap.ListTasks) != 0 {
+		t.Fatalf("task records leaked after successful DeleteProject: %#v", snap.ListTasks)
 	}
 
-	// Services.Close() 必须终止在途 FFmpeg 进程并清扫临时目录
+	// Services.Close() 必须终止在途 FFmpeg 进程并清理运行工作目录；重启时 reconcileOnStartup 结算中断任务
 	closeGate := t.TempDir()
 	closeStarted := filepath.Join(closeGate, "started")
 	closeRelease := filepath.Join(closeGate, "release")
 	closeDataDir := t.TempDir()
-	sClose := openAppServicesAt(t, closeDataDir, filepath.Join(closeDataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.FFmpegPath = writeBlockingFakeFFmpeg(t, closeStarted, closeRelease)
-		opts.MediaJobs.TermGrace = 100 * time.Millisecond
+	closeDBPath := filepath.Join(closeDataDir, "kurobako.db")
+	sClose := openAppServicesAt(t, closeDataDir, closeDBPath, func(opts *Options) {
+		opts.LocalMedia.FFmpegPath = writeBlockingFakeFFmpeg(t, closeStarted, closeRelease)
+		opts.LocalMedia.TermGrace = 100 * time.Millisecond
 	})
 	pClose := must(sClose.Projects.CreateProject(ctx, "停机项目"))(t)
 	vClose := must(sClose.Assets.ImportMediaFile(ctx, pClose.ID, writeAppTrimVideo(t)))(t)
@@ -373,14 +372,92 @@ func TestMediaJobsBlockingGuardsConcurrencyAndClearProjectOnReclaimFailure(t *te
 		return err == nil
 	})
 	mustOK(t, sClose.Close())
-	afterClose := sClose.MediaJobs.ListProjectJobs(pClose.ID)
-	if len(afterClose) != 1 || afterClose[0].ID != jClose.ID ||
-		afterClose[0].Status != mediajob.StatusFailed ||
-		afterClose[0].ErrorCode != mediajob.CodeLocalTranscodeInterrupted {
-		t.Fatalf("job after Services.Close = %#v", afterClose)
-	}
-	closeTempRoot := filepath.Join(closeDataDir, "tmp", "media-jobs")
+	closeTempRoot := filepath.Join(closeDataDir, "tmp", "local-tasks")
 	if entries := must(os.ReadDir(closeTempRoot))(t); len(entries) != 0 {
 		t.Fatalf("temp entries leaked after Services.Close: %v", entries)
+	}
+	sReopen := openAppServicesAt(t, closeDataDir, closeDBPath)
+	afterRestart := must(sReopen.Catalog.GetTask(ctx, jClose.ID))(t)
+	if afterRestart.Status != generation.TaskStatusFailed ||
+		afterRestart.ErrorCode != generation.CodeLocalQueuedInterrupted {
+		t.Fatalf("job after restart = %#v", afterRestart)
+	}
+}
+
+func TestSubmitVideoTrimAndMuxAudioResolveMissingBounds(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		submit func(ctx context.Context, s *Services, projectID, nodeID, videoID, audioID string) (generation.TaskSummary, error)
+	}{
+		{
+			name: "video_trim",
+			submit: func(ctx context.Context, s *Services, projectID, nodeID, videoID, _ string) (generation.TaskSummary, error) {
+				return s.SubmitVideoTrim(ctx, SubmitVideoTrimRequest{
+					ProjectID: projectID, SourceNodeID: nodeID, SourceAssetID: videoID,
+					StartMS: 200, EndMS: 700,
+				})
+			},
+		},
+		{
+			name: "video_mux_audio",
+			submit: func(ctx context.Context, s *Services, projectID, nodeID, videoID, audioID string) (generation.TaskSummary, error) {
+				return s.SubmitVideoMuxAudio(ctx, SubmitVideoMuxAudioRequest{
+					ProjectID: projectID, SourceNodeID: nodeID, SourceAssetID: videoID,
+					AudioAssetID: audioID, Mode: mediajob.VideoMuxModeReplace,
+					OriginalVolumePct: 0, AudioVolumePct: 100,
+					DurationPolicy: mediajob.VideoMuxDurationMatchVideo,
+				})
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			gateDir := t.TempDir()
+			startedFile := filepath.Join(gateDir, "started")
+			releaseFile := filepath.Join(gateDir, "release")
+			dataDir := t.TempDir()
+			s := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
+				opts.LocalMedia.FFmpegPath = writeGatedRealFFmpeg(t, startedFile, releaseFile)
+			})
+
+			proj := must(s.Projects.CreateProject(ctx, "缺失边界冻结-"+tc.name))(t)
+			video := must(s.Assets.ImportMediaFile(ctx, proj.ID, writeAppTrimVideo(t)))(t)
+			audio := must(s.Assets.ImportAudioFile(ctx, proj.ID, writeAppAudioWAV(t, "0.6")))(t)
+			source := must(s.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, video.ID, 120, 80))(t)
+			mustOK(t, s.Projects.UpdateNodeLayout(ctx, proj.ID, project.NodeLayoutUpdate{
+				ID: source.Node.ID, X: 120, Y: 80, Width: 360, Height: 200,
+			}))
+			// Place a distractor far right so an unresolved fallback (maxRight+36, 0) is unmistakable.
+			must(s.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, audio.ID, 1200, 500))(t)
+
+			job := must(tc.submit(ctx, s, proj.ID, source.Node.ID, video.ID, audio.ID))(t)
+			testkit.Eventually(t, 5*time.Second, "gated ffmpeg started", func() bool {
+				_, err := os.Stat(startedFile)
+				return err == nil
+			})
+			mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+			mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
+
+			terminal := waitTask(t, s.Catalog, job.ID, func(summary generation.TaskSummary) bool {
+				return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
+			})
+			if terminal.Status != generation.TaskStatusSucceeded {
+				t.Fatalf("terminal = %#v", terminal)
+			}
+			canvas := must(s.Projects.GetCanvas(ctx, proj.ID))(t)
+			var outCanvas project.CanvasNode
+			for _, cn := range canvas.Nodes {
+				if cn.Node.ID == terminal.OutputNodeID {
+					outCanvas = cn
+				}
+			}
+			if outCanvas.Node.ID == "" || outCanvas.X != 120+360+36 || outCanvas.Y != 80 || len(outCanvas.Node.NodeReferences) != 0 {
+				t.Fatalf("outCanvas = %#v, want pos=(516,80) without wires", outCanvas)
+			}
+		})
 	}
 }

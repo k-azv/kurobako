@@ -15,7 +15,7 @@ import {
 } from "@/components/shared/workspaceContracts";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import { useLocale } from "@/lib/i18n";
-import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
+import type { LocalMediaReloadError } from "@/components/shared/workspaceContracts";
 import { canvasStore, useCanvasStore } from "./canvasStore";
 
 export interface CanvasNoticeController {

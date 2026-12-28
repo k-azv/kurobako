@@ -202,7 +202,7 @@ export function VideoMuxAudioModal({
       if (!projectID || !sourceAssetID) return;
       setProbeState({ status: "probing" });
       try {
-        const result = await api.mediaJobs.probeVideoAudio(projectID, sourceAssetID);
+        const result = await api.tasks.probeVideoAudio(projectID, sourceAssetID);
         if (!mountedRef.current || sessionRef.current !== requestSession) return;
         const hasAudio = Boolean(result.has_audio);
         setProbeState({ status: "ready", hasAudio });

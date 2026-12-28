@@ -1,10 +1,6 @@
 package generation_test
 
 import (
-	"context"
-	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -162,93 +158,4 @@ func isASCII(value string) bool {
 		}
 	}
 	return true
-}
-
-func TestListImageEditModelsFiltersProtocolSortsAndProtectedMode(t *testing.T) {
-	t.Parallel()
-	dataDir := t.TempDir()
-	writeProvidersFixture(t, dataDir, []generation.Provider{
-		{
-			ID: "prov-custom-one", Name: "自定义一号", BaseURL: "https://relay-one.example.com/v1", APIKey: "key-one",
-			Models: []generation.ModelEntry{
-				{ModelID: "relay-image", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceManual, Enabled: true, Alias: "中继图", Binding: "model/minimax/MiniMax-H3-Image"},
-				{ModelID: "relay-disabled", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceManual, Enabled: false, Binding: "model/minimax/MiniMax-H3-Image"},
-				{ModelID: "legacy-image", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceManual, Enabled: true, Binding: "model/minimax/image-01"},
-				{ModelID: "relay-protocol", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceManual, Enabled: true, Binding: "protocol/minimax/image"},
-				{ModelID: "relay-video", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceManual, Enabled: true, Binding: "protocol/minimax/video-v2"},
-			},
-		},
-		{
-			ID: "prov-preset", Name: "预设二号", PresetID: "minimax", SiteID: "cn", APIKey: "key-two",
-			Models: []generation.ModelEntry{
-				{ModelID: "MiniMax-H3-Image", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceBuiltin, Enabled: true},
-				{ModelID: "image-01-live", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceBuiltin, Enabled: true},
-			},
-		},
-		{
-			ID: "prov-custom-three", Name: "自定义三号", BaseURL: "https://relay-three.example.com/v1", APIKey: "key-three",
-			Models: []generation.ModelEntry{
-				{ModelID: "relay-image-two", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceManual, Enabled: true, Binding: "protocol/minimax/image"},
-				{ModelID: "relay-v1-protocol", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceManual, Enabled: true, Binding: "protocol/minimax/image-v1"},
-			},
-		},
-	})
-	service := newTestService(t, nil, dataDir)
-	result, err := service.ListImageEditModels(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.ProtectedMode {
-		t.Fatalf("unexpected protected mode: %#v", result)
-	}
-	want := []struct{ providerID, modelID string }{
-		{"prov-preset", "MiniMax-H3-Image"},
-		{"prov-custom-one", "relay-image"},
-		{"prov-custom-one", "relay-protocol"},
-		{"prov-custom-three", "relay-image-two"},
-	}
-	if len(result.Models) != len(want) {
-		t.Fatalf("models = %#v, want %d entries", result.Models, len(want))
-	}
-	for index, expected := range want {
-		model := result.Models[index]
-		if model.ProviderID != expected.providerID || model.ModelID != expected.modelID ||
-			model.NodeKind != generation.NodeKindImage || model.ProviderName == "" ||
-			model.DisplayName == "" || model.BindingDisplayName == "" {
-			t.Fatalf("models[%d] = %#v, want %+v", index, model, expected)
-		}
-	}
-
-	protectedDir := t.TempDir()
-	writeBrokenProviderFiles(t, protectedDir)
-	protected := newTestService(t, nil, protectedDir)
-	protectedResult, err := protected.ListImageEditModels(context.Background())
-	if err != nil {
-		t.Fatalf("protected ListImageEditModels err = %v", err)
-	}
-	if !protectedResult.ProtectedMode || protectedResult.Models == nil || len(protectedResult.Models) != 0 {
-		t.Fatalf("protected ListImageEditModels = %#v", protectedResult)
-	}
-}
-
-func writeBrokenProviderFiles(t *testing.T, dataDir string) {
-	t.Helper()
-	noErr(t, os.WriteFile(filepath.Join(dataDir, "providers.json"), []byte("{broken"), 0o600))
-	noErr(t, os.WriteFile(filepath.Join(dataDir, "providers.json.bak"), []byte("not-json"), 0o600))
-}
-
-func TestExecuteImageAngleRejectsInvalidRequestsBeforeRemote(t *testing.T) {
-	t.Parallel()
-	service := newTestService(t, nil, t.TempDir())
-	_, err := service.ExecuteImageAngle(context.Background(), generation.ImageAngleRequest{
-		ProviderID: "missing", ModelID: "model", SourceBlobID: "blob", SourceWidth: 10, SourceHeight: 10,
-		Azimuth: 10, Elevation: 0, Distance: "original",
-	})
-	if err == nil {
-		t.Fatal("expected error for missing provider")
-	}
-	appErr, ok := platform.AsAppError(err)
-	if !ok || appErr.Code != "provider_unavailable_reselect" || !errors.Is(err, generation.ErrProviderNotFound) {
-		t.Fatalf("missing provider err = %v (%#v)", err, appErr)
-	}
 }

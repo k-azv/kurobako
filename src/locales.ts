@@ -4294,24 +4294,6 @@ export interface Messages {
    */
   tasksLocalOpFallback(): string;
   /**
-   * Status badge label for a running local media job without percentage progress.
-   *
-   * `Processing`
-   */
-  tasksLocalStatusProcessing(): string;
-  /**
-   * Status badge label for a running local media job with known percentage progress.
-   *
-   * `Processing · {percent}%`
-   */
-  tasksLocalStatusProcessingProgress(percent: number): string;
-  /**
-   * Status badge label for an archiving local media job with known percentage progress.
-   *
-   * `Archiving · {percent}%`
-   */
-  tasksLocalStatusArchivingProgress(percent: number): string;
-  /**
    * Clickable bottom canvas notice shown once a completed local media job output node enters the canvas projection.
    *
    * `{operation} completed: {nodeName}`
@@ -7276,12 +7258,6 @@ export interface Messages {
    */
   libraryUsageKindTaskInput(): string;
   /**
-   * Usage kind label when an asset is used as an input by a queued, running, or archiving local media job.
-   *
-   * `Local media job input`
-   */
-  libraryUsageKindLocalMediaJobInput(): string;
-  /**
    * Usage kind label when an asset is the output of a node generation version.
    *
    * `Generation version output`
@@ -9484,9 +9460,9 @@ export interface Messages {
    */
   imageAngleModelProtected(): string;
   /**
-   * Guidance banner text when no enabled model supports camera angle editing.
+   * Guidance banner text when no enabled image model supports at least 1 reference image.
    *
-   * `No angle editing model is available. Enable MiniMax-H3-Image to continue`
+   * `No compatible image model is available. Enable an image model that supports reference images to continue`
    */
   imageAngleModelNone(): string;
   /**
@@ -9501,12 +9477,6 @@ export interface Messages {
    * `Generate new angle`
    */
   imageAngleSubmit(): string;
-  /**
-   * Secondary button label shown during generation to abort the request.
-   *
-   * `Cancel generation`
-   */
-  imageAngleCancelGenerating(): string;
   /**
    * Fallback error message when generating a new angle fails without a structured error code.
    *
@@ -9580,39 +9550,15 @@ export interface Messages {
    */
   imageEditorInpaintPromptAria(): string;
   /**
-   * Accessible label for the model switcher or model readout in the inpaint editor.
-   *
-   * `Inpaint model`
-   */
-  imageEditorInpaintModelAria(): string;
-  /**
    * Primary submit button label in the inpaint editor.
    *
    * `Start Inpaint`
    */
   imageEditorInpaintConfirm(): string;
   /**
-   * Primary submit button label while waiting for remote image inpainting generation.
+   * Guidance banner text when no enabled image model supports at least 2 reference images.
    *
-   * `Inpainting...`
-   */
-  imageEditorInpaintGenerating(): string;
-  /**
-   * Primary submit button label while compositing and saving the inpainted PNG node.
-   *
-   * `Saving...`
-   */
-  imageEditorInpaintCommitting(): string;
-  /**
-   * Cancel button label while an inpaint generation request is in flight.
-   *
-   * `Cancel Inpaint`
-   */
-  imageEditorInpaintCancelActive(): string;
-  /**
-   * Notice banner text shown when no compatible protocol/minimax/image model is configured and enabled.
-   *
-   * `No enabled MiniMax-H3-Image model found. Configure and enable a compatible provider model to start inpainting`
+   * `No compatible image model is available. Enable an image model that supports at least 2 reference images to continue`
    */
   imageEditorInpaintNoModels(): string;
   /**
@@ -9657,18 +9603,6 @@ export interface Messages {
    * `Failed to encode inpaint image`
    */
   imageEditorInpaintErrorEncodeFailed(): string;
-  /**
-   * Error message when the generated inpaint image returned by the backend cannot be decoded.
-   *
-   * `Failed to decode generated image`
-   */
-  imageEditorInpaintErrorDecodeFailed(): string;
-  /**
-   * Fallback error message when the image inpainting generation request fails.
-   *
-   * `Image inpainting failed`
-   */
-  imageEditorInpaintGenerateFailed(): string;
   /**
    * Fallback error message when committing the composited inpainted PNG node fails.
    *
@@ -9910,18 +9844,6 @@ export interface Messages {
    */
   errLocalTranscodeInterrupted(): string;
   /**
-   * Error when a requested local media job ID does not exist in memory.
-   *
-   * `Local media job not found`
-   */
-  errLocalJobNotFound(): string;
-  /**
-   * Error when attempting to cancel or mutate a local media job that is already in a terminal state.
-   *
-   * `Local media job has already finished and cannot be changed`
-   */
-  errLocalJobStateConflict(): string;
-  /**
    * Error when submitting a derived image node with an unsupported operation identifier.
    *
    * `Unsupported image editing operation`
@@ -9940,27 +9862,15 @@ export interface Messages {
    */
   errDerivationOutputFormatMismatch(): string;
   /**
-   * Error when image inpainting is requested with a model whose protocol is not protocol/minimax/image.
-   *
-   * `Selected model does not support image inpainting`
-   */
-  errInpaintModelUnsupported(): string;
-  /**
    * Error when the image inpainting prompt exceeds the maximum Unicode character limit.
    *
    * `Edit prompt exceeds the {max}-character limit`
    */
   errInpaintPromptTooLong(max: string): string;
   /**
-   * Error when image inpainting is requested with an invalid resolution tier.
+   * Error when an image edit is requested with a model that lacks the required reference-image capability.
    *
-   * `Unsupported image inpainting resolution`
-   */
-  errInpaintInvalidResolution(): string;
-  /**
-   * Error when image angle editing is requested with a model whose protocol is not protocol/minimax/image.
-   *
-   * `Selected model does not support image angle editing`
+   * `Selected model does not support this image edit`
    */
   errUnsupportedImageEditModel(): string;
   /**
@@ -10018,18 +9928,6 @@ export interface Messages {
    */
   viewerDerivationOpImageAnnotate(): string;
   /**
-   * Human-readable operation label for AI image angle derivations.
-   *
-   * `Change Viewing Angle`
-   */
-  viewerDerivationOpImageAngle(): string;
-  /**
-   * Human-readable operation label for masked image inpaint derivations.
-   *
-   * `Image Inpaint`
-   */
-  viewerDerivationOpImageInpaint(): string;
-  /**
    * Human-readable operation label for frames extracted from video assets.
    *
    * `Extract Video Frame`
@@ -10054,29 +9952,11 @@ export interface Messages {
    */
   viewerDerivationSectionAnnotateParams(): string;
   /**
-   * Section heading for structured camera angle parameters in the media viewer source info panel.
-   *
-   * `Angle Parameters`
-   */
-  viewerDerivationSectionAngleParams(): string;
-  /**
    * Fallback section heading for derivation parameters when the operation is not crop, annotate, angle, or inpaint.
    *
    * `Processing Parameters`
    */
   viewerDerivationSectionGenericParams(): string;
-  /**
-   * Section heading for the user's raw edit instruction shown in the inpaint source info panel.
-   *
-   * `Edit Prompt`
-   */
-  viewerDerivationSectionInpaintPrompt(): string;
-  /**
-   * Section heading for structured inpaint parameters in the media viewer source info panel.
-   *
-   * `Inpaint Parameters`
-   */
-  viewerDerivationSectionInpaintParams(): string;
   /**
    * Section heading and table caption for structured video frame extraction parameters in the media viewer source info panel.
    *
@@ -10126,18 +10006,6 @@ export interface Messages {
    */
   viewerDerivationFrameModeLast(): string;
   /**
-   * Row label for the painted mask bounding box in the inpaint source info panel.
-   *
-   * `Inpaint Region`
-   */
-  viewerDerivationParamInpaintRegion(): string;
-  /**
-   * Row label for the percentage of pixels covered by the painted mask in the inpaint source info panel.
-   *
-   * `Mask Coverage`
-   */
-  viewerDerivationParamMaskCoverage(): string;
-  /**
    * Row label for crop origin coordinates (x, y) in the source info panel.
    *
    * `Crop Region`
@@ -10149,42 +10017,6 @@ export interface Messages {
    * `Output Size`
    */
   viewerDerivationParamOutputSize(): string;
-  /**
-   * Row label for the horizontal orbit angle of an image angle derivation.
-   *
-   * `Horizontal Angle`
-   */
-  viewerDerivationParamAzimuth(): string;
-  /**
-   * Row label for the vertical elevation angle of an image angle derivation.
-   *
-   * `Vertical Angle`
-   */
-  viewerDerivationParamElevation(): string;
-  /**
-   * Row label for the discrete shot distance of an image angle derivation.
-   *
-   * `Shot Distance`
-   */
-  viewerDerivationParamDistance(): string;
-  /**
-   * Row label for the frozen model and provider snapshot of an image angle or inpaint derivation.
-   *
-   * `Model`
-   */
-  viewerDerivationParamModel(): string;
-  /**
-   * Row label for the frozen resolution tier of an image angle derivation.
-   *
-   * `Resolution`
-   */
-  viewerDerivationParamResolution(): string;
-  /**
-   * Section label for the optional user notes attached to an image angle derivation.
-   *
-   * `Additional Notes`
-   */
-  viewerDerivationParamExtraPrompt(): string;
   /**
    * Row label for the number of annotations drawn on an annotated image derivation.
    *
@@ -13262,9 +13094,6 @@ const catalog = createCatalog<Messages>({
     "tasksLocalOpVideoMuxAudio": [],
     "tasksLocalOpVideoOverlayText": [],
     "tasksLocalOpFallback": [],
-    "tasksLocalStatusProcessing": [],
-    "tasksLocalStatusProcessingProgress": ["percent"],
-    "tasksLocalStatusArchivingProgress": ["percent"],
     "tasksLocalCompletedNotice": ["operation", "nodeName"],
     "tasksLocalReloadFailed": ["nodeName"],
     "tasksLocalReloadFailedMultiple": ["count"],
@@ -13759,7 +13588,6 @@ const catalog = createCatalog<Messages>({
     "libraryUsageKindNodeContent": [],
     "libraryUsageKindNodeConfig": [],
     "libraryUsageKindTaskInput": [],
-    "libraryUsageKindLocalMediaJobInput": [],
     "libraryUsageKindVersionOutput": [],
     "libraryUsageKindFallback": [],
     "libraryUsageUnknownNode": ["nodeId"],
@@ -14130,7 +13958,6 @@ const catalog = createCatalog<Messages>({
     "imageAngleModelNone": [],
     "imageAngleManageProviders": [],
     "imageAngleSubmit": [],
-    "imageAngleCancelGenerating": [],
     "imageAngleCommitFailed": [],
     "imageEditorInpaintTitle": [],
     "imageEditorInpaintToolGroupAria": [],
@@ -14143,11 +13970,7 @@ const catalog = createCatalog<Messages>({
     "imageEditorInpaintOverlayAria": [],
     "imageEditorInpaintPromptPlaceholder": [],
     "imageEditorInpaintPromptAria": [],
-    "imageEditorInpaintModelAria": [],
     "imageEditorInpaintConfirm": [],
-    "imageEditorInpaintGenerating": [],
-    "imageEditorInpaintCommitting": [],
-    "imageEditorInpaintCancelActive": [],
     "imageEditorInpaintNoModels": [],
     "imageEditorInpaintProtectedMode": [],
     "imageEditorInpaintModelsLoadFailed": [],
@@ -14156,8 +13979,6 @@ const catalog = createCatalog<Messages>({
     "imageEditorInpaintErrorExceedsSide": [],
     "imageEditorInpaintErrorExceedsPixels": [],
     "imageEditorInpaintErrorEncodeFailed": [],
-    "imageEditorInpaintErrorDecodeFailed": [],
-    "imageEditorInpaintGenerateFailed": [],
     "imageEditorInpaintCommitFailed": [],
     "nodeCropName": ["name"],
     "nodeAnnotateName": ["name"],
@@ -14198,14 +14019,10 @@ const catalog = createCatalog<Messages>({
     "errVideoOverlayTextFilterUnavailable": [],
     "errLocalTranscodeFailed": [],
     "errLocalTranscodeInterrupted": [],
-    "errLocalJobNotFound": [],
-    "errLocalJobStateConflict": [],
     "errUnsupportedDerivationOperation": [],
     "errInvalidDerivationParams": [],
     "errDerivationOutputFormatMismatch": [],
-    "errInpaintModelUnsupported": [],
     "errInpaintPromptTooLong": ["max"],
-    "errInpaintInvalidResolution": [],
     "errUnsupportedImageEditModel": [],
     "errProviderIdRequired": [],
     "errModelIdRequired": [],
@@ -14216,16 +14033,11 @@ const catalog = createCatalog<Messages>({
     "viewerActionHideSourceInfo": [],
     "viewerDerivationOpImageCrop": [],
     "viewerDerivationOpImageAnnotate": [],
-    "viewerDerivationOpImageAngle": [],
-    "viewerDerivationOpImageInpaint": [],
     "viewerDerivationOpVideoExtractFrame": [],
     "viewerDerivationSectionOperation": [],
     "viewerDerivationSectionParams": [],
     "viewerDerivationSectionAnnotateParams": [],
-    "viewerDerivationSectionAngleParams": [],
     "viewerDerivationSectionGenericParams": [],
-    "viewerDerivationSectionInpaintPrompt": [],
-    "viewerDerivationSectionInpaintParams": [],
     "viewerDerivationSectionVideoExtractFrameParams": [],
     "viewerDerivationParamFrameMode": [],
     "viewerDerivationParamFrameTimestamp": [],
@@ -14234,16 +14046,8 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationFrameModeCurrent": [],
     "viewerDerivationFrameModeFirst": [],
     "viewerDerivationFrameModeLast": [],
-    "viewerDerivationParamInpaintRegion": [],
-    "viewerDerivationParamMaskCoverage": [],
     "viewerDerivationParamRegion": [],
     "viewerDerivationParamOutputSize": [],
-    "viewerDerivationParamAzimuth": [],
-    "viewerDerivationParamElevation": [],
-    "viewerDerivationParamDistance": [],
-    "viewerDerivationParamModel": [],
-    "viewerDerivationParamResolution": [],
-    "viewerDerivationParamExtraPrompt": [],
     "viewerDerivationParamAnnotationCount": [],
     "viewerDerivationParamToolsUsed": [],
     "viewerDerivationToolBrush": [],
@@ -15354,9 +15158,6 @@ const catalog = createCatalog<Messages>({
       "tasksLocalOpVideoMuxAudio": "Mux Audio",
       "tasksLocalOpVideoOverlayText": "Titles & Subtitles",
       "tasksLocalOpFallback": "Media processing",
-      "tasksLocalStatusProcessing": "Processing",
-      "tasksLocalStatusProcessingProgress": "Processing · {percent}%",
-      "tasksLocalStatusArchivingProgress": "Archiving · {percent}%",
       "tasksLocalCompletedNotice": "{operation} completed: {nodeName}",
       "tasksLocalReloadFailed": "Could not refresh canvas for {nodeName}",
       "tasksLocalReloadFailedMultiple": "{count, plural, one {Could not refresh canvas for # completed job} other {Could not refresh canvas for # completed jobs}}",
@@ -15851,7 +15652,6 @@ const catalog = createCatalog<Messages>({
       "libraryUsageKindNodeContent": "Current node content",
       "libraryUsageKindNodeConfig": "Node config reference",
       "libraryUsageKindTaskInput": "Generation task input",
-      "libraryUsageKindLocalMediaJobInput": "Local media job input",
       "libraryUsageKindVersionOutput": "Generation version output",
       "libraryUsageKindFallback": "Asset reference",
       "libraryUsageUnknownNode": "Node {nodeId}",
@@ -16219,10 +16019,9 @@ const catalog = createCatalog<Messages>({
       "imageAngleModelLoading": "Loading available models...",
       "imageAngleModelLoadFailed": "Failed to load available models",
       "imageAngleModelProtected": "Provider settings are read-only protected, so new angles cannot be generated",
-      "imageAngleModelNone": "No angle editing model is available. Enable MiniMax-H3-Image to continue",
+      "imageAngleModelNone": "No compatible image model is available. Enable an image model that supports reference images to continue",
       "imageAngleManageProviders": "Manage providers",
       "imageAngleSubmit": "Generate new angle",
-      "imageAngleCancelGenerating": "Cancel generation",
       "imageAngleCommitFailed": "Failed to generate a new angle",
       "imageEditorInpaintTitle": "Image Inpaint",
       "imageEditorInpaintToolGroupAria": "Inpaint brush tools",
@@ -16235,12 +16034,8 @@ const catalog = createCatalog<Messages>({
       "imageEditorInpaintOverlayAria": "Inpaint mask canvas",
       "imageEditorInpaintPromptPlaceholder": "Describe what to change in the painted area...",
       "imageEditorInpaintPromptAria": "Edit prompt",
-      "imageEditorInpaintModelAria": "Inpaint model",
       "imageEditorInpaintConfirm": "Start Inpaint",
-      "imageEditorInpaintGenerating": "Inpainting...",
-      "imageEditorInpaintCommitting": "Saving...",
-      "imageEditorInpaintCancelActive": "Cancel Inpaint",
-      "imageEditorInpaintNoModels": "No enabled MiniMax-H3-Image model found. Configure and enable a compatible provider model to start inpainting",
+      "imageEditorInpaintNoModels": "No compatible image model is available. Enable an image model that supports at least 2 reference images to continue",
       "imageEditorInpaintProtectedMode": "Provider configuration is in read-only protected mode. Inpainting is temporarily unavailable",
       "imageEditorInpaintModelsLoadFailed": "Failed to load available inpaint models",
       "imageEditorInpaintManageProviders": "Manage Providers",
@@ -16248,8 +16043,6 @@ const catalog = createCatalog<Messages>({
       "imageEditorInpaintErrorExceedsSide": "Image exceeds the maximum dimension limit",
       "imageEditorInpaintErrorExceedsPixels": "Image exceeds the maximum pixel limit",
       "imageEditorInpaintErrorEncodeFailed": "Failed to encode inpaint image",
-      "imageEditorInpaintErrorDecodeFailed": "Failed to decode generated image",
-      "imageEditorInpaintGenerateFailed": "Image inpainting failed",
       "imageEditorInpaintCommitFailed": "Failed to save inpainted image",
       "nodeCropName": "{name} Crop",
       "nodeAnnotateName": "{name} Annotate",
@@ -16290,15 +16083,11 @@ const catalog = createCatalog<Messages>({
       "errVideoOverlayTextFilterUnavailable": "FFmpeg is missing subtitle rendering support with Unicode line breaking",
       "errLocalTranscodeFailed": "Local media processing failed",
       "errLocalTranscodeInterrupted": "Local media processing was interrupted",
-      "errLocalJobNotFound": "Local media job not found",
-      "errLocalJobStateConflict": "Local media job has already finished and cannot be changed",
       "errUnsupportedDerivationOperation": "Unsupported image editing operation",
       "errInvalidDerivationParams": "Invalid image editing parameters",
       "errDerivationOutputFormatMismatch": "Output image format does not match the source image contract",
-      "errInpaintModelUnsupported": "Selected model does not support image inpainting",
       "errInpaintPromptTooLong": "Edit prompt exceeds the {max}-character limit",
-      "errInpaintInvalidResolution": "Unsupported image inpainting resolution",
-      "errUnsupportedImageEditModel": "Selected model does not support image angle editing",
+      "errUnsupportedImageEditModel": "Selected model does not support this image edit",
       "errProviderIdRequired": "Provider ID is required",
       "errModelIdRequired": "Model ID is required",
       "errInvalidRequestBody": "Invalid request body",
@@ -16308,16 +16097,11 @@ const catalog = createCatalog<Messages>({
       "viewerActionHideSourceInfo": "Hide Source Info",
       "viewerDerivationOpImageCrop": "Image Crop",
       "viewerDerivationOpImageAnnotate": "Image Annotate",
-      "viewerDerivationOpImageAngle": "Change Viewing Angle",
-      "viewerDerivationOpImageInpaint": "Image Inpaint",
       "viewerDerivationOpVideoExtractFrame": "Extract Video Frame",
       "viewerDerivationSectionOperation": "Operation",
       "viewerDerivationSectionParams": "Crop Parameters",
       "viewerDerivationSectionAnnotateParams": "Annotation Parameters",
-      "viewerDerivationSectionAngleParams": "Angle Parameters",
       "viewerDerivationSectionGenericParams": "Processing Parameters",
-      "viewerDerivationSectionInpaintPrompt": "Edit Prompt",
-      "viewerDerivationSectionInpaintParams": "Inpaint Parameters",
       "viewerDerivationSectionVideoExtractFrameParams": "Frame Extraction Parameters",
       "viewerDerivationParamFrameMode": "Frame Mode",
       "viewerDerivationParamFrameTimestamp": "Timestamp",
@@ -16326,16 +16110,8 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationFrameModeCurrent": "Current Frame",
       "viewerDerivationFrameModeFirst": "First Frame",
       "viewerDerivationFrameModeLast": "Last Frame",
-      "viewerDerivationParamInpaintRegion": "Inpaint Region",
-      "viewerDerivationParamMaskCoverage": "Mask Coverage",
       "viewerDerivationParamRegion": "Crop Region",
       "viewerDerivationParamOutputSize": "Output Size",
-      "viewerDerivationParamAzimuth": "Horizontal Angle",
-      "viewerDerivationParamElevation": "Vertical Angle",
-      "viewerDerivationParamDistance": "Shot Distance",
-      "viewerDerivationParamModel": "Model",
-      "viewerDerivationParamResolution": "Resolution",
-      "viewerDerivationParamExtraPrompt": "Additional Notes",
       "viewerDerivationParamAnnotationCount": "Annotations",
       "viewerDerivationParamToolsUsed": "Tools Used",
       "viewerDerivationToolBrush": "Brush",
@@ -17445,9 +17221,6 @@ const catalog = createCatalog<Messages>({
       "tasksLocalOpVideoMuxAudio": "合入音轨",
       "tasksLocalOpVideoOverlayText": "标题与字幕",
       "tasksLocalOpFallback": "媒体处理",
-      "tasksLocalStatusProcessing": "处理中",
-      "tasksLocalStatusProcessingProgress": "处理中 · {percent}%",
-      "tasksLocalStatusArchivingProgress": "归档中 · {percent}%",
       "tasksLocalCompletedNotice": "{operation}完成：{nodeName}",
       "tasksLocalReloadFailed": "无法刷新画布以显示「{nodeName}」",
       "tasksLocalReloadFailedMultiple": "{count, plural, other {有 # 个已完成的任务未能刷新到画布}}",
@@ -17942,7 +17715,6 @@ const catalog = createCatalog<Messages>({
       "libraryUsageKindNodeContent": "当前节点内容",
       "libraryUsageKindNodeConfig": "节点当前配置参考",
       "libraryUsageKindTaskInput": "生成任务输入",
-      "libraryUsageKindLocalMediaJobInput": "本地媒体处理任务输入",
       "libraryUsageKindVersionOutput": "生成版本成果",
       "libraryUsageKindFallback": "素材引用",
       "libraryUsageUnknownNode": "节点 {nodeId}",
@@ -18310,10 +18082,9 @@ const catalog = createCatalog<Messages>({
       "imageAngleModelLoading": "正在加载可用模型...",
       "imageAngleModelLoadFailed": "加载可用模型失败",
       "imageAngleModelProtected": "供应商配置处于只读保护模式，暂时无法生成新视角",
-      "imageAngleModelNone": "没有可用的视角编辑模型，请启用 MiniMax-H3-Image",
+      "imageAngleModelNone": "没有可用的视角编辑模型，请启用支持参考图的图片模型",
       "imageAngleManageProviders": "管理供应商",
       "imageAngleSubmit": "生成新视角",
-      "imageAngleCancelGenerating": "取消生成",
       "imageAngleCommitFailed": "生成新视角失败",
       "imageEditorInpaintTitle": "局部重绘",
       "imageEditorInpaintToolGroupAria": "重绘选区工具",
@@ -18326,12 +18097,8 @@ const catalog = createCatalog<Messages>({
       "imageEditorInpaintOverlayAria": "局部重绘蒙版画布",
       "imageEditorInpaintPromptPlaceholder": "描述希望修改涂抹区域的内容...",
       "imageEditorInpaintPromptAria": "修改提示词",
-      "imageEditorInpaintModelAria": "重绘模型",
       "imageEditorInpaintConfirm": "开始重绘",
-      "imageEditorInpaintGenerating": "重绘中...",
-      "imageEditorInpaintCommitting": "正在保存...",
-      "imageEditorInpaintCancelActive": "取消重绘",
-      "imageEditorInpaintNoModels": "未找到已启用的 MiniMax-H3-Image 模型，请配置并启用兼容供应商模型后再试",
+      "imageEditorInpaintNoModels": "没有可用的局部重绘模型，请启用至少支持 2 张参考图的图片模型",
       "imageEditorInpaintProtectedMode": "供应商配置当前处于只读保护态，暂时无法发起局部重绘",
       "imageEditorInpaintModelsLoadFailed": "加载可用局部重绘模型失败",
       "imageEditorInpaintManageProviders": "管理供应商",
@@ -18339,8 +18106,6 @@ const catalog = createCatalog<Messages>({
       "imageEditorInpaintErrorExceedsSide": "图片超出单边尺寸上限",
       "imageEditorInpaintErrorExceedsPixels": "图片超出总像素上限",
       "imageEditorInpaintErrorEncodeFailed": "局部重绘图片编码失败",
-      "imageEditorInpaintErrorDecodeFailed": "解析重绘结果图片失败",
-      "imageEditorInpaintGenerateFailed": "局部重绘生成失败",
       "imageEditorInpaintCommitFailed": "保存局部重绘图片失败",
       "nodeCropName": "{name} 裁剪",
       "nodeAnnotateName": "{name} 批注",
@@ -18381,15 +18146,11 @@ const catalog = createCatalog<Messages>({
       "errVideoOverlayTextFilterUnavailable": "当前 FFmpeg 缺少支持 Unicode 断行的字幕渲染滤镜",
       "errLocalTranscodeFailed": "本地媒体处理失败",
       "errLocalTranscodeInterrupted": "本地媒体处理已中断",
-      "errLocalJobNotFound": "本地媒体处理任务不存在",
-      "errLocalJobStateConflict": "本地媒体处理任务已结束，无法变更状态",
       "errUnsupportedDerivationOperation": "不支持的图片处理操作",
       "errInvalidDerivationParams": "图片处理参数无效",
       "errDerivationOutputFormatMismatch": "输出图片格式与原图要求不匹配",
-      "errInpaintModelUnsupported": "所选模型不支持局部重绘",
       "errInpaintPromptTooLong": "修改提示词超过 {max} 个字符上限",
-      "errInpaintInvalidResolution": "不支持的局部重绘分辨率档位",
-      "errUnsupportedImageEditModel": "所选模型不支持改变视角",
+      "errUnsupportedImageEditModel": "所选模型不支持该图片编辑",
       "errProviderIdRequired": "缺少供应商标识",
       "errModelIdRequired": "缺少模型标识",
       "errInvalidRequestBody": "请求体格式无效",
@@ -18399,16 +18160,11 @@ const catalog = createCatalog<Messages>({
       "viewerActionHideSourceInfo": "隐藏来源信息",
       "viewerDerivationOpImageCrop": "图片裁剪",
       "viewerDerivationOpImageAnnotate": "图片批注",
-      "viewerDerivationOpImageAngle": "改变观察角度",
-      "viewerDerivationOpImageInpaint": "局部重绘",
       "viewerDerivationOpVideoExtractFrame": "视频抽帧",
       "viewerDerivationSectionOperation": "处理方式",
       "viewerDerivationSectionParams": "裁剪参数",
       "viewerDerivationSectionAnnotateParams": "批注参数",
-      "viewerDerivationSectionAngleParams": "视角参数",
       "viewerDerivationSectionGenericParams": "处理参数",
-      "viewerDerivationSectionInpaintPrompt": "修改提示词",
-      "viewerDerivationSectionInpaintParams": "重绘参数",
       "viewerDerivationSectionVideoExtractFrameParams": "抽帧参数",
       "viewerDerivationParamFrameMode": "抽帧方式",
       "viewerDerivationParamFrameTimestamp": "提取时间点",
@@ -18417,16 +18173,8 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationFrameModeCurrent": "当前帧",
       "viewerDerivationFrameModeFirst": "首帧",
       "viewerDerivationFrameModeLast": "尾帧",
-      "viewerDerivationParamInpaintRegion": "重绘区域",
-      "viewerDerivationParamMaskCoverage": "涂抹占比",
       "viewerDerivationParamRegion": "裁剪区域",
       "viewerDerivationParamOutputSize": "输出尺寸",
-      "viewerDerivationParamAzimuth": "水平角度",
-      "viewerDerivationParamElevation": "俯仰角度",
-      "viewerDerivationParamDistance": "镜头景别",
-      "viewerDerivationParamModel": "使用模型",
-      "viewerDerivationParamResolution": "分辨率档位",
-      "viewerDerivationParamExtraPrompt": "补充说明",
       "viewerDerivationParamAnnotationCount": "批注数量",
       "viewerDerivationParamToolsUsed": "使用工具",
       "viewerDerivationToolBrush": "画笔",

@@ -16,7 +16,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
 import { TextStopDecisionDialog } from "@/components/tasks/TextStopDecisionDialog";
-import { api, formatApiError, type Project, type Viewport } from "@/api/client";
+import { api, formatApiError, type Project, type TaskStatus, type Viewport } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
@@ -28,10 +28,10 @@ import type {
   CanvasNoticeTarget,
   CanvasOverlaySlotProps,
   CanvasReadState,
+  LocalMediaReloadError,
 } from "@/components/shared/workspaceContracts";
 import { AudioFadeModal } from "@/features/audio-editor/AudioFadeModal";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
-import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ImageAnnotateModal } from "@/features/image-editor/ImageAnnotateModal";
@@ -75,14 +75,16 @@ function renderWorkspaceOverlays(
           exportMedia={slot.exportViewerMedia}
           exportState={slot.exportState}
           onEditImage={slot.openImageEditFromViewer}
-          onTrimVideo={slot.openVideoTrimFromViewer}
-          onSpeedVideo={slot.openVideoSpeedFromViewer}
-          onFadeAudio={slot.openAudioFadeFromViewer}
-          onMuxAudio={slot.openVideoMuxFromViewer}
-          onOverlayText={slot.openVideoOverlayTextFromViewer}
-          onWatermarkVideo={slot.openVideoWatermarkFromViewer}
+          onTrimVideo={(target) => slot.openDerivedMediaFromViewer("video_trim", target)}
+          onSpeedVideo={(target) => slot.openDerivedMediaFromViewer("video_speed", target)}
+          onFadeAudio={(target) => slot.openDerivedMediaFromViewer("audio_fade", target)}
+          onMuxAudio={(target) => slot.openDerivedMediaFromViewer("video_mux_audio", target)}
+          onOverlayText={(target) => slot.openDerivedMediaFromViewer("video_overlay_text", target)}
+          onWatermarkVideo={(target) =>
+            slot.openDerivedMediaFromViewer("video_overlay_watermark", target)
+          }
           tasksByID={slot.viewerTasksByID}
-          latestTask={slot.viewerLatestTask}
+          latestUnit={slot.viewerLatestTask}
           taskControl={slot.taskControl}
           nodeAvailable={
             !slot.viewer.nodeID ||
@@ -151,9 +153,9 @@ function renderWorkspaceOverlays(
       {imageEditTarget?.mode === "inpaint" ? (
         <ImageInpaintModal
           open
-          projectID={slot.projectID}
           sourceNodeID={imageEditTarget.sourceNodeID}
           sourceAssetID={imageEditTarget.sourceAssetID}
+          sourceHasMetadata={imageEditTarget.media.has_metadata}
           sourceURL={imageEditTarget.media.media_url}
           sourceName={imageEditTarget.media.name}
           onClose={slot.closeImageEdit}
@@ -172,33 +174,36 @@ function renderWorkspaceOverlays(
       {imageEditTarget?.mode === "angle" ? (
         <ImageAngleModal
           open
+          sourceNodeID={imageEditTarget.sourceNodeID}
+          sourceAssetID={imageEditTarget.sourceAssetID}
+          sourceHasMetadata={imageEditTarget.media.has_metadata}
           sourceURL={imageEditTarget.media.media_url}
           sourceName={imageEditTarget.media.name}
           onClose={slot.closeImageEdit}
-          onCommit={(payload, signal) =>
+          onCommit={(payload) =>
             slot.commitImageEdit({
               mode: "angle",
               sourceNodeID: imageEditTarget.sourceNodeID,
               sourceAssetID: imageEditTarget.sourceAssetID,
               media: imageEditTarget.media,
               payload,
-              signal,
             })
           }
         />
       ) : null}
 
-      {slot.videoTrimTarget ? (
+      {slot.derivedMediaTool?.kind === "video_trim" ? (
         <VideoTrimModal
           open
-          sourceURL={slot.videoTrimTarget.media.media_url}
-          sourceName={slot.videoTrimTarget.media.name}
-          durationMs={slot.videoTrimTarget.media.duration_ms}
-          onClose={slot.closeVideoTrim}
+          sourceURL={slot.derivedMediaTool.target.media.media_url}
+          sourceName={slot.derivedMediaTool.target.media.name}
+          durationMs={slot.derivedMediaTool.target.media.duration_ms}
+          onClose={slot.closeDerivedMedia}
           onSubmit={(startMs, endMs) =>
-            slot.commitVideoTrim({
-              sourceNodeID: slot.videoTrimTarget!.sourceNodeID,
-              sourceAssetID: slot.videoTrimTarget!.sourceAssetID,
+            slot.commitDerivedMedia({
+              kind: "video_trim",
+              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
+              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
               startMs,
               endMs,
             })
@@ -206,36 +211,39 @@ function renderWorkspaceOverlays(
         />
       ) : null}
 
-      {slot.videoSpeedTarget ? (
+      {slot.derivedMediaTool?.kind === "video_speed" ? (
         <VideoSpeedModal
           open
-          sourceURL={slot.videoSpeedTarget.media.media_url}
-          sourceName={slot.videoSpeedTarget.media.name}
+          sourceURL={slot.derivedMediaTool.target.media.media_url}
+          sourceName={slot.derivedMediaTool.target.media.name}
           durationMs={
-            slot.videoSpeedTarget.media.video_duration_ms || slot.videoSpeedTarget.media.duration_ms
+            slot.derivedMediaTool.target.media.video_duration_ms ||
+            slot.derivedMediaTool.target.media.duration_ms
           }
-          onClose={slot.closeVideoSpeed}
+          onClose={slot.closeDerivedMedia}
           onSubmit={(params) =>
-            slot.commitVideoSpeed({
-              sourceNodeID: slot.videoSpeedTarget!.sourceNodeID,
-              sourceAssetID: slot.videoSpeedTarget!.sourceAssetID,
+            slot.commitDerivedMedia({
+              kind: "video_speed",
+              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
+              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
               ...params,
             })
           }
         />
       ) : null}
 
-      {slot.audioFadeTarget ? (
+      {slot.derivedMediaTool?.kind === "audio_fade" ? (
         <AudioFadeModal
           open
-          sourceURL={slot.audioFadeTarget.media.media_url}
-          sourceName={slot.audioFadeTarget.media.name}
-          durationMs={slot.audioFadeTarget.media.duration_ms}
-          onClose={slot.closeAudioFade}
+          sourceURL={slot.derivedMediaTool.target.media.media_url}
+          sourceName={slot.derivedMediaTool.target.media.name}
+          durationMs={slot.derivedMediaTool.target.media.duration_ms}
+          onClose={slot.closeDerivedMedia}
           onSubmit={(fadeInMs, fadeOutMs) =>
-            slot.commitAudioFade({
-              sourceNodeID: slot.audioFadeTarget!.sourceNodeID,
-              sourceAssetID: slot.audioFadeTarget!.sourceAssetID,
+            slot.commitDerivedMedia({
+              kind: "audio_fade",
+              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
+              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
               fadeInMs,
               fadeOutMs,
             })
@@ -243,59 +251,62 @@ function renderWorkspaceOverlays(
         />
       ) : null}
 
-      {slot.videoMuxTarget ? (
+      {slot.derivedMediaTool?.kind === "video_mux_audio" ? (
         <VideoMuxAudioModal
           open
           projectID={slot.projectID}
-          sourceAssetID={slot.videoMuxTarget.sourceAssetID}
-          sourceURL={slot.videoMuxTarget.media.media_url}
-          sourceName={slot.videoMuxTarget.media.name}
-          videoDurationMs={slot.videoMuxTarget.media.duration_ms}
-          onClose={slot.closeVideoMux}
+          sourceAssetID={slot.derivedMediaTool.target.sourceAssetID}
+          sourceURL={slot.derivedMediaTool.target.media.media_url}
+          sourceName={slot.derivedMediaTool.target.media.name}
+          videoDurationMs={slot.derivedMediaTool.target.media.duration_ms}
+          onClose={slot.closeDerivedMedia}
           onSubmit={(input) =>
-            slot.commitVideoMux({
-              sourceNodeID: slot.videoMuxTarget!.sourceNodeID,
-              sourceAssetID: slot.videoMuxTarget!.sourceAssetID,
+            slot.commitDerivedMedia({
+              kind: "video_mux_audio",
+              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
+              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
               ...input,
             })
           }
         />
       ) : null}
 
-      {slot.videoOverlayTextTarget ? (
+      {slot.derivedMediaTool?.kind === "video_overlay_text" ? (
         <VideoOverlayTextModal
           open
-          sourceURL={slot.videoOverlayTextTarget.media.media_url}
-          sourceName={slot.videoOverlayTextTarget.media.name}
-          durationMs={slot.videoOverlayTextTarget.media.duration_ms}
-          videoWidth={slot.videoOverlayTextTarget.media.width}
-          videoHeight={slot.videoOverlayTextTarget.media.height}
-          onClose={slot.closeVideoOverlayText}
+          sourceURL={slot.derivedMediaTool.target.media.media_url}
+          sourceName={slot.derivedMediaTool.target.media.name}
+          durationMs={slot.derivedMediaTool.target.media.duration_ms}
+          videoWidth={slot.derivedMediaTool.target.media.width}
+          videoHeight={slot.derivedMediaTool.target.media.height}
+          onClose={slot.closeDerivedMedia}
           onSubmit={(items) =>
-            slot.commitVideoOverlayText({
-              sourceNodeID: slot.videoOverlayTextTarget!.sourceNodeID,
-              sourceAssetID: slot.videoOverlayTextTarget!.sourceAssetID,
+            slot.commitDerivedMedia({
+              kind: "video_overlay_text",
+              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
+              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
               items,
             })
           }
         />
       ) : null}
 
-      {slot.videoWatermarkTarget ? (
+      {slot.derivedMediaTool?.kind === "video_overlay_watermark" ? (
         <VideoOverlayWatermarkModal
           open
           projectID={slot.projectID}
-          sourceAssetID={slot.videoWatermarkTarget.sourceAssetID}
-          sourceURL={slot.videoWatermarkTarget.media.media_url}
-          sourceName={slot.videoWatermarkTarget.media.name}
-          videoDurationMs={slot.videoWatermarkTarget.media.duration_ms}
-          sourceWidth={slot.videoWatermarkTarget.media.width}
-          sourceHeight={slot.videoWatermarkTarget.media.height}
-          onClose={slot.closeVideoWatermark}
+          sourceAssetID={slot.derivedMediaTool.target.sourceAssetID}
+          sourceURL={slot.derivedMediaTool.target.media.media_url}
+          sourceName={slot.derivedMediaTool.target.media.name}
+          videoDurationMs={slot.derivedMediaTool.target.media.duration_ms}
+          sourceWidth={slot.derivedMediaTool.target.media.width}
+          sourceHeight={slot.derivedMediaTool.target.media.height}
+          onClose={slot.closeDerivedMedia}
           onSubmit={(input) =>
-            slot.commitVideoWatermark({
-              sourceNodeID: slot.videoWatermarkTarget!.sourceNodeID,
-              sourceAssetID: slot.videoWatermarkTarget!.sourceAssetID,
+            slot.commitDerivedMedia({
+              kind: "video_overlay_watermark",
+              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
+              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
               ...input,
             })
           }
@@ -508,6 +519,13 @@ function WorkspaceContent({
     [tasks.refreshOnOpen],
   );
 
+  const handleDerivedTaskSubmitted = useCallback(
+    (task: { id: string; status: TaskStatus }) => {
+      tasks.seedDerivedStatus(task.id, task.status);
+    },
+    [tasks.seedDerivedStatus],
+  );
+
   const renderOverlays = useCallback(
     (slot: CanvasOverlaySlotProps) => renderWorkspaceOverlays(slot, canvasReadState),
     [canvasReadState],
@@ -562,15 +580,16 @@ function WorkspaceContent({
           viewport={project.viewport}
           taskView={tasks.taskView}
           tasksReady={tasks.tasksReady}
+          onDerivedTaskSubmitted={handleDerivedTaskSubmitted}
           onNodeProjectionChange={setNodeProjection}
           onCanvasReadStateChange={setCanvasReadState}
           onFocusNode={focusLibraryNode}
-          pendingTaskActions={tasks.pendingTaskActions}
-          taskActionErrors={tasks.taskActionErrors}
-          taskActionNotices={tasks.taskActionNotices}
+          pendingTaskActions={tasks.pendingUnitActions}
+          taskActionErrors={tasks.unitActionErrors}
+          taskActionNotices={tasks.unitActionNotices}
           taskControl={tasks.taskControl}
-          onTaskAction={tasks.requestTaskAction}
-          onDismissTaskActionError={tasks.dismissTaskActionError}
+          onTaskAction={tasks.requestUnitAction}
+          onDismissTaskActionError={tasks.dismissUnitActionError}
           onMove={handleViewportMove}
           renderOverlays={renderOverlays}
         >
@@ -581,7 +600,8 @@ function WorkspaceContent({
       <TaskAbandonDialog
         open={tasks.abandonTarget !== null}
         target={tasks.abandonTarget}
-        task={tasks.abandonTask}
+        unit={tasks.abandonUnit}
+        member={tasks.abandonMember}
         pendingAction={tasks.abandonPendingAction}
         onClose={tasks.closeAbandonDialog}
         onRefresh={tasks.refreshAbandonTarget}
@@ -620,13 +640,13 @@ function WorkspaceHudRight({
         <TaskListPopover
           open={taskListOpen}
           onOpenChange={onTaskListOpenChange}
-          view={tasks.unifiedTaskView}
+          view={tasks.taskView}
           taskControl={tasks.taskControl}
-          localJobControl={tasks.localJobControl}
+          derivedOutputState={tasks.derivedOutputState}
           taskListError={tasks.taskListError}
           isRetryingTaskList={tasks.isRetryingTaskList}
           onRetryTaskList={tasks.retryTaskList}
-          onDismiss={tasks.dismissTask}
+          onDismiss={tasks.dismissUnit}
           onClearFinished={tasks.clearFinishedTasks}
           onFocusNode={tasks.focusTaskNode}
           nodeProjection={nodeProjection}

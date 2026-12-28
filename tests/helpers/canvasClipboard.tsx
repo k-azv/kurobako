@@ -15,7 +15,7 @@ import { flushMicrotasks, render, waitFor } from "./dom";
 import { makeCanvasNode, makeMediaPreview, makeNode, makeProject } from "./factories";
 import { registerCleanup } from "../setup";
 
-const emptyTaskView = deriveProjectTaskView([], new Set<string>());
+const emptyTaskView = deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] });
 
 function FlowCapture({ flowRef }: { flowRef: { current: ReactFlowInstance | null } }): null {
   flowRef.current = useReactFlow();

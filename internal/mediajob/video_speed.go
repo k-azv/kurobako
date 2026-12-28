@@ -63,12 +63,12 @@ type videoSpeedState struct {
 	sourceHeight             int
 }
 
-func videoSpeedOperationSpec() OperationSpec {
-	return OperationSpec{
+func VideoSpeedExecutor() Executor {
+	return Executor{
 		ID:         OperationVideoSpeed,
 		OutputKind: "video",
 		Validate:   validateVideoSpeed,
-		Prepare:    prepareVideoSpeed,
+		BuildPlan:  buildVideoSpeedPlan,
 		Finalize:   finalizeVideoSpeed,
 	}
 }
@@ -103,12 +103,9 @@ func expectedVideoSpeedOutputMS(mode string, speedPercent int, durationMS int64)
 	return int64(math.Round((float64(multiplier) * float64(durationMS) * 100.0) / float64(speedPercent)))
 }
 
-func validateVideoSpeed(req EnqueueRequest) (OperationPlan, error) {
-	if len(req.Inputs) != 1 || req.Inputs[0].Kind != "video" || req.Inputs[0].Role != "source" {
-		return OperationPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
-	}
+func validateVideoSpeed(inputs []InputRef, rawParams any) (OperationPlan, error) {
 	var params VideoSpeedParams
-	switch raw := req.Params.(type) {
+	switch raw := rawParams.(type) {
 	case VideoSpeedParams:
 		params = raw
 	case *VideoSpeedParams:
@@ -119,23 +116,38 @@ func validateVideoSpeed(req EnqueueRequest) (OperationPlan, error) {
 	default:
 		return OperationPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
+	plan, canonical, err := validateVideoSpeedParams(inputs, params)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	encoded, err := marshalParamsJSON(OperationVideoSpeed, canonical)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	plan.ParamsJSON = encoded
+	return plan, nil
+}
 
+func validateVideoSpeedParams(inputs []InputRef, params VideoSpeedParams) (OperationPlan, VideoSpeedParams, error) {
+	if len(inputs) != 1 || inputs[0].Kind != "video" || inputs[0].Role != "source" {
+		return OperationPlan{}, VideoSpeedParams{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
+	}
 	if !isValidVideoSpeedMode(params.Mode) ||
 		!isValidVideoSpeedAudioMode(params.AudioMode) ||
 		params.SpeedPercent < VideoSpeedMinPercent ||
 		params.SpeedPercent > VideoSpeedMaxPercent ||
 		params.SourceDurationMS <= 0 {
-		return OperationPlan{}, platform.NewAppError(CodeVideoSpeedInvalidParams, nil)
+		return OperationPlan{}, VideoSpeedParams{}, platform.NewAppError(CodeVideoSpeedInvalidParams, nil)
 	}
 	if params.Mode == VideoSpeedModeNormal && params.SpeedPercent == 100 {
-		return OperationPlan{}, platform.NewAppError(CodeVideoSpeedUnchanged, nil)
+		return OperationPlan{}, VideoSpeedParams{}, platform.NewAppError(CodeVideoSpeedUnchanged, nil)
 	}
 	if params.usesReverseBuffer() && params.SourceDurationMS > VideoSpeedMaxReverseDurationMS {
-		return OperationPlan{}, platform.NewAppError(CodeVideoSpeedReverseTooLong, nil)
+		return OperationPlan{}, VideoSpeedParams{}, platform.NewAppError(CodeVideoSpeedReverseTooLong, nil)
 	}
 	expectedOutputMS := expectedVideoSpeedOutputMS(params.Mode, params.SpeedPercent, params.SourceDurationMS)
 	if expectedOutputMS < VideoSpeedMinOutputDurationMS {
-		return OperationPlan{}, platform.NewAppError(CodeVideoSpeedOutputTooShort, nil)
+		return OperationPlan{}, VideoSpeedParams{}, platform.NewAppError(CodeVideoSpeedOutputTooShort, nil)
 	}
 
 	return OperationPlan{
@@ -143,20 +155,27 @@ func validateVideoSpeed(req EnqueueRequest) (OperationPlan, error) {
 		OutputKind:         "video",
 		OutputFileName:     videoSpeedOutputFile,
 		ArchiveSuffix:      formatVideoSpeedArchiveSuffix(params.Mode, params.SpeedPercent),
-		State:              videoSpeedState{params: params},
-	}, nil
+	}, params, nil
 }
 
-func prepareVideoSpeed(ctx context.Context, env ExecutionEnv, job JobSnapshot, workDir string) (ExecutionPlan, error) {
-	state, ok := job.State.(videoSpeedState)
-	if !ok {
+func buildVideoSpeedPlan(ctx context.Context, req PlanRequest) (ExecutionPlan, error) {
+	if strings.TrimSpace(req.WorkDir) == "" {
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	sourcePath, err := env.Assets.ResolveBlobPath(ctx, job.Inputs[0].BlobID)
+	refs, err := frozenInputRefs(req.Inputs)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	streams, err := probeMediaStreams(ctx, env.FFprobePath, sourcePath)
+	params, err := decodeParams[VideoSpeedParams](req.ParamsJSON)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	opPlan, canonical, err := validateVideoSpeedParams(refs, params)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	sourcePath := req.Inputs[0].Path
+	streams, err := probeMediaStreams(ctx, req.FFprobePath, sourcePath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
@@ -169,27 +188,27 @@ func prepareVideoSpeed(ctx context.Context, env ExecutionEnv, job JobSnapshot, w
 		effectiveVideoDurationMS = streams.containerDurationMS
 	}
 	if effectiveVideoDurationMS <= 0 {
-		effectiveVideoDurationMS = state.params.SourceDurationMS
+		effectiveVideoDurationMS = canonical.SourceDurationMS
 	}
-	if state.params.usesReverseBuffer() && effectiveVideoDurationMS > VideoSpeedMaxReverseDurationMS {
+	if canonical.usesReverseBuffer() && effectiveVideoDurationMS > VideoSpeedMaxReverseDurationMS {
 		return ExecutionPlan{}, platform.NewAppError(CodeVideoSpeedReverseTooLong, nil)
 	}
-	expectedOutputMS := expectedVideoSpeedOutputMS(state.params.Mode, state.params.SpeedPercent, effectiveVideoDurationMS)
+	expectedOutputMS := expectedVideoSpeedOutputMS(canonical.Mode, canonical.SpeedPercent, effectiveVideoDurationMS)
 	if expectedOutputMS < VideoSpeedMinOutputDurationMS {
 		return ExecutionPlan{}, platform.NewAppError(CodeVideoSpeedOutputTooShort, nil)
 	}
 
 	targetFPS := clampVideoSpeedFPS(streams.fps)
-	if state.params.usesReverseBuffer() {
+	if canonical.usesReverseBuffer() {
 		estimatedBytes := float64(streams.displayWidth) * float64(streams.displayHeight) * 1.5 * targetFPS * (float64(effectiveVideoDurationMS) / 1000.0)
 		if math.IsNaN(estimatedBytes) || math.IsInf(estimatedBytes, 0) || estimatedBytes > float64(videoSpeedMaxReverseBufferBytes) {
 			return ExecutionPlan{}, platform.NewAppError(CodeVideoSpeedReverseMemoryLimit, nil)
 		}
 	}
 
-	syncAudio := state.params.AudioMode == VideoSpeedAudioModeSync && streams.audioIndex >= 0
-	filterGraph := buildVideoSpeedFilterGraph(state.params, streams, effectiveVideoDurationMS, targetFPS, syncAudio)
-	outputPath := filepath.Join(workDir, videoSpeedOutputFile)
+	syncAudio := canonical.AudioMode == VideoSpeedAudioModeSync && streams.audioIndex >= 0
+	filterGraph := buildVideoSpeedFilterGraph(canonical, streams, effectiveVideoDurationMS, targetFPS, syncAudio)
+	outputPath := filepath.Join(req.WorkDir, videoSpeedOutputFile)
 
 	args := []string{
 		"-loglevel", "error",
@@ -212,23 +231,27 @@ func prepareVideoSpeed(ctx context.Context, env ExecutionEnv, job JobSnapshot, w
 		outputPath,
 	)
 
-	state.effectiveVideoDurationMS = effectiveVideoDurationMS
-	state.expectedOutputMS = expectedOutputMS
-	state.targetFPS = targetFPS
-	state.sourceWidth = streams.displayWidth
-	state.sourceHeight = streams.displayHeight
+	state := videoSpeedState{
+		params:                   canonical,
+		effectiveVideoDurationMS: effectiveVideoDurationMS,
+		expectedOutputMS:         expectedOutputMS,
+		targetFPS:                targetFPS,
+		sourceWidth:              streams.displayWidth,
+		sourceHeight:             streams.displayHeight,
+	}
 	return ExecutionPlan{
 		Args:               args,
 		OutputPath:         outputPath,
 		ExpectedDurationUS: expectedOutputMS * 1000,
+		OutputKind:         opPlan.OutputKind,
+		ArchiveSuffix:      opPlan.ArchiveSuffix,
 		State:              state,
 	}, nil
 }
 
 func finalizeVideoSpeed(
 	ctx context.Context,
-	env ExecutionEnv,
-	job JobSnapshot,
+	ffprobePath string,
 	plan ExecutionPlan,
 	prepared *asset.PreparedMedia,
 ) (OutputSpec, error) {
@@ -239,7 +262,7 @@ func finalizeVideoSpeed(
 	if !ok || state.effectiveVideoDurationMS <= 0 || state.expectedOutputMS <= 0 || state.targetFPS <= 0 {
 		return OutputSpec{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	outStreams, err := probeMediaStreams(ctx, env.FFprobePath, plan.OutputPath)
+	outStreams, err := probeMediaStreams(ctx, ffprobePath, plan.OutputPath)
 	if err != nil {
 		return OutputSpec{}, err
 	}
@@ -275,7 +298,7 @@ func finalizeVideoSpeed(
 	}
 	return OutputSpec{
 		OutputKind:    "video",
-		ArchiveSuffix: job.ArchiveSuffix,
+		ArchiveSuffix: plan.ArchiveSuffix,
 		ParamsJSON:    string(encoded),
 	}, nil
 }

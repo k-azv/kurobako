@@ -36,7 +36,7 @@ func TestProbeVideoAudio(t *testing.T) {
 			"-c:a", "aac",
 			withAudio,
 		)
-		got, err := f.service.ProbeVideoAudio(f.ctx, withAudio)
+		got, err := mediajob.ProbeVideoAudio(f.ctx, f.ffprobePath, withAudio)
 		if err != nil {
 			t.Fatalf("ProbeVideoAudio(withAudio): %v", err)
 		}
@@ -54,7 +54,7 @@ func TestProbeVideoAudio(t *testing.T) {
 			"-c:v", "libx264", "-pix_fmt", "yuv420p",
 			silent,
 		)
-		got, err := f.service.ProbeVideoAudio(f.ctx, silent)
+		got, err := mediajob.ProbeVideoAudio(f.ctx, f.ffprobePath, silent)
 		if err != nil {
 			t.Fatalf("ProbeVideoAudio(silent): %v", err)
 		}
@@ -76,7 +76,7 @@ func TestProbeVideoAudio(t *testing.T) {
 			"-c:v", "libx264", "-pix_fmt", "yuv420p",
 			sarVideo,
 		)
-		got, err := f.service.ProbeVideoAudio(f.ctx, sarVideo)
+		got, err := mediajob.ProbeVideoAudio(f.ctx, f.ffprobePath, sarVideo)
 		if err != nil {
 			t.Fatalf("ProbeVideoAudio(sarVideo): %v", err)
 		}
@@ -87,8 +87,8 @@ func TestProbeVideoAudio(t *testing.T) {
 
 	t.Run("missing_ffprobe_returns_ffmpeg_not_found", func(t *testing.T) {
 		t.Parallel()
-		f := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFprobePath = filepath.Join(t.TempDir(), "missing-ffprobe")
+		f := newTestFixture(t, func(fx *testFixture) {
+			fx.ffprobePath = filepath.Join(t.TempDir(), "missing-ffprobe")
 		})
 		silent := filepath.Join(t.TempDir(), "silent.mp4")
 		runFFmpegTest(t,
@@ -97,7 +97,7 @@ func TestProbeVideoAudio(t *testing.T) {
 			silent,
 		)
 		var appErr *platform.AppError
-		if _, err := f.service.ProbeVideoAudio(f.ctx, silent); !errors.As(err, &appErr) || appErr.Code != mediajob.CodeFFmpegNotFound {
+		if _, err := mediajob.ProbeVideoAudio(f.ctx, f.ffprobePath, silent); !errors.As(err, &appErr) || appErr.Code != mediajob.CodeFFmpegNotFound {
 			t.Fatalf("err = %v, want %s", err, mediajob.CodeFFmpegNotFound)
 		}
 	})
@@ -110,16 +110,12 @@ func TestVideoMuxAudioValidation(t *testing.T) {
 		{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "v1", BlobID: "bv1", Name: "shot.mp4"},
 		{SlotIndex: 1, Role: "audio", Kind: "audio", AssetID: "a1", BlobID: "ba1", Name: "bgm.wav"},
 	}
-	baseReq := func(inputs []mediajob.InputRef, params mediajob.VideoMuxAudioParams) mediajob.EnqueueRequest {
-		return mediajob.EnqueueRequest{
-			ProjectID:      "proj-mux-val",
-			Operation:      mediajob.OperationVideoMuxAudio,
-			SourceNodeID:   "n1",
-			SourceNodeName: "Shot 1",
-			SourceNodeKind: "video",
-			Inputs:         inputs,
-			Params:         params,
-		}
+	type valCase struct {
+		inputs []mediajob.InputRef
+		params mediajob.VideoMuxAudioParams
+	}
+	baseCase := func(inputs []mediajob.InputRef, params mediajob.VideoMuxAudioParams) valCase {
+		return valCase{inputs: inputs, params: params}
 	}
 	validParams := func(mutate func(*mediajob.VideoMuxAudioParams)) mediajob.VideoMuxAudioParams {
 		p := mediajob.VideoMuxAudioParams{
@@ -140,36 +136,36 @@ func TestVideoMuxAudioValidation(t *testing.T) {
 
 	cases := []struct {
 		name string
-		req  mediajob.EnqueueRequest
+		tc   valCase
 		want string
 	}{
-		{"single_input", baseReq(twoInputs[:1], validParams(nil)), mediajob.CodeVideoMuxInvalidParams},
-		{"wrong_slot_order", baseReq([]mediajob.InputRef{twoInputs[1], twoInputs[0]}, validParams(nil)), mediajob.CodeVideoMuxInvalidParams},
-		{"wrong_audio_role", baseReq([]mediajob.InputRef{twoInputs[0], {SlotIndex: 1, Role: "bgm", Kind: "audio", AssetID: "a1", BlobID: "ba1", Name: "bgm.wav"}}, validParams(nil)), mediajob.CodeVideoMuxInvalidParams},
-		{"wrong_audio_kind", baseReq([]mediajob.InputRef{twoInputs[0], {SlotIndex: 1, Role: "audio", Kind: "video", AssetID: "a1", BlobID: "ba1", Name: "bgm.mp4"}}, validParams(nil)), mediajob.CodeVideoMuxInvalidParams},
-		{"invalid_mode", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.Mode = "duck" })), mediajob.CodeVideoMuxInvalidParams},
-		{"invalid_policy", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.DurationPolicy = "freeze" })), mediajob.CodeVideoMuxInvalidParams},
-		{"video_too_short", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.VideoDurationMS = 99 })), mediajob.CodeVideoMuxInvalidParams},
-		{"audio_zero_duration", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioDurationMS = 0 })), mediajob.CodeVideoMuxInvalidParams},
-		{"negative_offset", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioOffsetMS = -1 })), mediajob.CodeVideoMuxInvalidOffset},
-		{"offset_past_long_audio_limit", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioOffsetMS = 1901 })), mediajob.CodeVideoMuxInvalidOffset},
-		{"offset_past_short_sfx_limit", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioDurationMS = 50; p.AudioOffsetMS = 1951 })), mediajob.CodeVideoMuxInvalidOffset},
-		{"shortest_output_too_short_sfx", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) {
+		{"single_input", baseCase(twoInputs[:1], validParams(nil)), mediajob.CodeVideoMuxInvalidParams},
+		{"wrong_slot_order", baseCase([]mediajob.InputRef{twoInputs[1], twoInputs[0]}, validParams(nil)), mediajob.CodeVideoMuxInvalidParams},
+		{"wrong_audio_role", baseCase([]mediajob.InputRef{twoInputs[0], {SlotIndex: 1, Role: "bgm", Kind: "audio", AssetID: "a1", BlobID: "ba1", Name: "bgm.wav"}}, validParams(nil)), mediajob.CodeVideoMuxInvalidParams},
+		{"wrong_audio_kind", baseCase([]mediajob.InputRef{twoInputs[0], {SlotIndex: 1, Role: "audio", Kind: "video", AssetID: "a1", BlobID: "ba1", Name: "bgm.mp4"}}, validParams(nil)), mediajob.CodeVideoMuxInvalidParams},
+		{"invalid_mode", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.Mode = "duck" })), mediajob.CodeVideoMuxInvalidParams},
+		{"invalid_policy", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.DurationPolicy = "freeze" })), mediajob.CodeVideoMuxInvalidParams},
+		{"video_too_short", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.VideoDurationMS = 99 })), mediajob.CodeVideoMuxInvalidParams},
+		{"audio_zero_duration", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioDurationMS = 0 })), mediajob.CodeVideoMuxInvalidParams},
+		{"negative_offset", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioOffsetMS = -1 })), mediajob.CodeVideoMuxInvalidOffset},
+		{"offset_past_long_audio_limit", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioOffsetMS = 1901 })), mediajob.CodeVideoMuxInvalidOffset},
+		{"offset_past_short_sfx_limit", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioDurationMS = 50; p.AudioOffsetMS = 1951 })), mediajob.CodeVideoMuxInvalidOffset},
+		{"shortest_output_too_short_sfx", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) {
 			p.AudioDurationMS = 50
 			p.DurationPolicy = mediajob.VideoMuxDurationShortest
 		})), mediajob.CodeVideoMuxOutputTooShort},
-		{"shortest_output_too_short_tail", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) {
+		{"shortest_output_too_short_tail", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) {
 			p.AudioOffsetMS = 1901
 			p.DurationPolicy = mediajob.VideoMuxDurationShortest
 		})), mediajob.CodeVideoMuxInvalidOffset},
-		{"volume_over_100", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioVolumePct = 101 })), mediajob.CodeVideoMuxInvalidParams},
-		{"volume_negative", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.OriginalVolumePct = -1 })), mediajob.CodeVideoMuxInvalidParams},
-		{"replace_silent_even_with_original_100", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) {
+		{"volume_over_100", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.AudioVolumePct = 101 })), mediajob.CodeVideoMuxInvalidParams},
+		{"volume_negative", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) { p.OriginalVolumePct = -1 })), mediajob.CodeVideoMuxInvalidParams},
+		{"replace_silent_even_with_original_100", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) {
 			p.Mode = mediajob.VideoMuxModeReplace
 			p.OriginalVolumePct = 100
 			p.AudioVolumePct = 0
 		})), mediajob.CodeVideoMuxSilentOutput},
-		{"mix_both_zero", baseReq(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) {
+		{"mix_both_zero", baseCase(twoInputs, validParams(func(p *mediajob.VideoMuxAudioParams) {
 			p.Mode = mediajob.VideoMuxModeMix
 			p.OriginalVolumePct = 0
 			p.AudioVolumePct = 0
@@ -179,8 +175,8 @@ func TestVideoMuxAudioValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.service.Enqueue(tc.req); !errors.As(err, &appErr) || appErr.Code != tc.want {
-				t.Fatalf("Enqueue err = %v, want %s", err, tc.want)
+			if _, err := f.validate(mediajob.OperationVideoMuxAudio, tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
 	}
@@ -334,7 +330,8 @@ func importTestAsset(t *testing.T, f *testFixture, projectID, path string) asset
 	return rec
 }
 
-func enqueueMux(f *testFixture, projectID string, video, audio asset.Asset, params mediajob.VideoMuxAudioParams) (mediajob.JobSummary, error) {
+func runMux(t *testing.T, f *testFixture, projectID string, video, audio asset.Asset, params mediajob.VideoMuxAudioParams) (execResult, string, error) {
+	t.Helper()
 	if params.VideoDurationMS == 0 {
 		params.VideoDurationMS = video.DurationMS
 	}
@@ -344,18 +341,10 @@ func enqueueMux(f *testFixture, projectID string, video, audio asset.Asset, para
 	if params.SourceVideoMIME == "" {
 		params.SourceVideoMIME = video.MIMEType
 	}
-	return f.service.Enqueue(mediajob.EnqueueRequest{
-		ProjectID:      projectID,
-		Operation:      mediajob.OperationVideoMuxAudio,
-		SourceNodeID:   "src-video-node",
-		SourceNodeName: "Source Video",
-		SourceNodeKind: "video",
-		Inputs: []mediajob.InputRef{
-			{SlotIndex: 0, Role: "source", Kind: "video", AssetID: video.ID, BlobID: video.BlobID, Name: video.Name},
-			{SlotIndex: 1, Role: "audio", Kind: "audio", AssetID: audio.ID, BlobID: audio.BlobID, Name: audio.Name},
-		},
-		Params: params,
-	})
+	return f.run(t, f.ctx, projectID, mediajob.OperationVideoMuxAudio, []mediajob.InputRef{
+		{SlotIndex: 0, Role: "source", Kind: "video", AssetID: video.ID, BlobID: video.BlobID, Name: video.Name},
+		{SlotIndex: 1, Role: "audio", Kind: "audio", AssetID: audio.ID, BlobID: audio.BlobID, Name: audio.Name},
+	}, params)
 }
 
 func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
@@ -383,7 +372,7 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		}
 		srcHash := videoStreamSHA256(t, rotMP4)
 
-		job, err := enqueueMux(f, "proj-copy", video, audio, mediajob.VideoMuxAudioParams{
+		call, _, err := runMux(t, f, "proj-copy", video, audio, mediajob.VideoMuxAudioParams{
 			Mode:              mediajob.VideoMuxModeReplace,
 			OriginalVolumePct: 75,
 			AudioVolumePct:    100,
@@ -391,15 +380,8 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 			DurationPolicy:    mediajob.VideoMuxDurationMatchVideo,
 		})
 		if err != nil {
-			t.Fatalf("enqueueMux: %v", err)
+			t.Fatalf("runMux: %v", err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-copy", job.ID)
-		if done.Status != mediajob.StatusSucceeded || done.Progress != 1 {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		if call.ArchiveSuffix != "-mux" || call.OutputKind != "video" || len(call.Inputs) != 2 {
 			t.Fatalf("call = %#v", call)
 		}
@@ -437,7 +419,7 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 
 		video := importTestAsset(t, f, "proj-webm", webmPath)
 		audio := importTestAsset(t, f, "proj-webm", audioWAV)
-		job, err := enqueueMux(f, "proj-webm", video, audio, mediajob.VideoMuxAudioParams{
+		call, _, err := runMux(t, f, "proj-webm", video, audio, mediajob.VideoMuxAudioParams{
 			Mode:              mediajob.VideoMuxModeMix,
 			OriginalVolumePct: 80,
 			AudioVolumePct:    60,
@@ -446,13 +428,6 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-webm", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		var outParams mediajob.VideoMuxAudioOutputParams
 		if err := json.Unmarshal([]byte(call.ParamsJSON), &outParams); err != nil {
 			t.Fatal(err)
@@ -482,18 +457,13 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		video := importTestAsset(t, f, "proj-silent", silentMP4)
 		audio := importTestAsset(t, f, "proj-silent", audioWAV)
 
-		mixJob, err := enqueueMux(f, "proj-silent", video, audio, mediajob.VideoMuxAudioParams{
+		if _, errCode, err := runMux(t, f, "proj-silent", video, audio, mediajob.VideoMuxAudioParams{
 			Mode:              mediajob.VideoMuxModeMix,
 			OriginalVolumePct: 100,
 			AudioVolumePct:    100,
 			DurationPolicy:    mediajob.VideoMuxDurationMatchVideo,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		mixDone := waitForJobTerminal(t, f.service, "proj-silent", mixJob.ID)
-		if mixDone.Status != mediajob.StatusFailed || mixDone.ErrorCode != mediajob.CodeVideoMuxSourceNoAudio {
-			t.Fatalf("mixDone = %#v, want failed(%s)", mixDone, mediajob.CodeVideoMuxSourceNoAudio)
+		}); err == nil || errCode != mediajob.CodeVideoMuxSourceNoAudio {
+			t.Fatalf("mix errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeVideoMuxSourceNoAudio)
 		}
 		f.committer.mu.Lock()
 		callsAfterFail := len(f.committer.calls)
@@ -502,7 +472,7 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 			t.Fatalf("expected 0 commits on rejected mix, got %d", callsAfterFail)
 		}
 
-		replaceJob, err := enqueueMux(f, "proj-silent", video, audio, mediajob.VideoMuxAudioParams{
+		call, _, err := runMux(t, f, "proj-silent", video, audio, mediajob.VideoMuxAudioParams{
 			Mode:           mediajob.VideoMuxModeReplace,
 			AudioVolumePct: 100,
 			DurationPolicy: mediajob.VideoMuxDurationMatchVideo,
@@ -510,13 +480,6 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		replaceDone := waitForJobTerminal(t, f.service, "proj-silent", replaceJob.ID)
-		if replaceDone.Status != mediajob.StatusSucceeded {
-			t.Fatalf("replaceDone = %#v", replaceDone)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		var outParams mediajob.VideoMuxAudioOutputParams
 		if err := json.Unmarshal([]byte(call.ParamsJSON), &outParams); err != nil {
 			t.Fatal(err)
@@ -551,7 +514,7 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 			t.Fatalf("expected <100ms sfx duration, got %dms", sfx.DurationMS)
 		}
 		offsetMS := video.DurationMS - sfx.DurationMS
-		job, err := enqueueMux(f, "proj-sfx", video, sfx, mediajob.VideoMuxAudioParams{
+		call, _, err := runMux(t, f, "proj-sfx", video, sfx, mediajob.VideoMuxAudioParams{
 			Mode:              mediajob.VideoMuxModeMix,
 			OriginalVolumePct: 100,
 			AudioVolumePct:    100,
@@ -561,13 +524,6 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-sfx", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 		_, samples := decodeStereoPCMFrames(t, outPath)
 		earlyRMS, _ := windowRMSAndPeak(samples, 100, 1000)
@@ -609,7 +565,7 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		)
 		video := importTestAsset(t, f, "proj-delay", delayedMP4)
 		click := importTestAsset(t, f, "proj-delay", clickWAV)
-		job, err := enqueueMux(f, "proj-delay", video, click, mediajob.VideoMuxAudioParams{
+		call, _, err := runMux(t, f, "proj-delay", video, click, mediajob.VideoMuxAudioParams{
 			Mode:              mediajob.VideoMuxModeMix,
 			OriginalVolumePct: 100,
 			AudioVolumePct:    100,
@@ -619,13 +575,6 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-delay", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 		_, samples := decodeStereoPCMFrames(t, outPath)
 		startRMS, _ := windowRMSAndPeak(samples, 10, 100)
@@ -663,7 +612,7 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 
 			video := importTestAsset(t, f, "proj-loop-"+tc.name, srcMP4)
 			audio := importTestAsset(t, f, "proj-loop-"+tc.name, shortAudio)
-			job, err := enqueueMux(f, "proj-loop-"+tc.name, video, audio, mediajob.VideoMuxAudioParams{
+			call, _, err := runMux(t, f, "proj-loop-"+tc.name, video, audio, mediajob.VideoMuxAudioParams{
 				Mode:           mediajob.VideoMuxModeReplace,
 				AudioVolumePct: 100,
 				AudioOffsetMS:  200,
@@ -672,13 +621,6 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			done := waitForJobTerminal(t, f.service, "proj-loop-"+tc.name, job.ID)
-			if done.Status != mediajob.StatusSucceeded {
-				t.Fatalf("done = %#v", done)
-			}
-			f.committer.mu.Lock()
-			call := f.committer.calls[0]
-			f.committer.mu.Unlock()
 			outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 			frames, samples := decodeStereoPCMFrames(t, outPath)
 			minFrames := int(video.DurationMS-100) * 48
@@ -706,7 +648,7 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		runFFmpegTest(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=2.5", "-c:a", "pcm_s16le", longWAV)
 		video := importTestAsset(t, f, "proj-overlong", srcMP4)
 		audio := importTestAsset(t, f, "proj-overlong", longWAV)
-		job, err := enqueueMux(f, "proj-overlong", video, audio, mediajob.VideoMuxAudioParams{
+		call, _, err := runMux(t, f, "proj-overlong", video, audio, mediajob.VideoMuxAudioParams{
 			Mode:           mediajob.VideoMuxModeReplace,
 			AudioVolumePct: 100,
 			AudioOffsetMS:  200,
@@ -715,13 +657,6 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-overlong", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 		probed := probeMuxOutputFile(t, outPath)
 		if probed.audioDurationMS < video.DurationMS-150 || probed.audioDurationMS > video.DurationMS+150 {
@@ -747,7 +682,7 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		video := importTestAsset(t, f, "proj-shortest", srcMP4)
 		audio := importTestAsset(t, f, "proj-shortest", shortWAV)
 
-		job, err := enqueueMux(f, "proj-shortest", video, audio, mediajob.VideoMuxAudioParams{
+		call, _, err := runMux(t, f, "proj-shortest", video, audio, mediajob.VideoMuxAudioParams{
 			Mode:           mediajob.VideoMuxModeReplace,
 			AudioVolumePct: 100,
 			AudioOffsetMS:  200,
@@ -756,13 +691,6 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-shortest", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 		probed := probeMuxOutputFile(t, outPath)
 		if probed.videoDurationMS < 550 || probed.videoDurationMS > 850 ||
@@ -808,17 +736,10 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 
 		runAndDecode := func(video asset.Asset, params mediajob.VideoMuxAudioParams) (string, []float32) {
 			t.Helper()
-			job, err := enqueueMux(f, "proj-gain", video, mono, params)
+			call, _, err := runMux(t, f, "proj-gain", video, mono, params)
 			if err != nil {
 				t.Fatal(err)
 			}
-			done := waitForJobTerminal(t, f.service, "proj-gain", job.ID)
-			if done.Status != mediajob.StatusSucceeded {
-				t.Fatalf("done = %#v", done)
-			}
-			f.committer.mu.Lock()
-			call := f.committer.calls[len(f.committer.calls)-1]
-			f.committer.mu.Unlock()
 			outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 			_, pcm := decodeStereoPCMFrames(t, outPath)
 			return outPath, pcm

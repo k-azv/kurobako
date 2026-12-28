@@ -3,6 +3,8 @@ package generation
 import (
 	"context"
 	"fmt"
+	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,14 +25,15 @@ const (
 )
 
 type activeExecution struct {
-	execKey        string
-	taskID         string
-	candidateIndex int
-	providerID     string
-	stage          execStage
-	cancel         context.CancelFunc
-	done           chan struct{}
-	graceExp       atomic.Bool
+	execKey     string
+	taskID      string
+	batchID     string
+	waveTaskIDs []string
+	providerID  string
+	stage       execStage
+	cancel      context.CancelFunc
+	done        chan struct{}
+	graceExp    atomic.Bool
 }
 
 type taskMutexEntry struct {
@@ -38,59 +41,71 @@ type taskMutexEntry struct {
 	refs int
 }
 
-type pendingCandidate struct {
-	id             string
-	candidateIndex int
-	providerID     string
-	nodeKind       string
+type pendingTask struct {
+	id         string
+	batchID    string
+	batchIndex int
+	providerID string
+	nodeKind   string
+	maxBatch   int
 }
 
 type taskEngine struct {
 	service *Service
 
-	mu              sync.Mutex
-	starting        bool
-	started         bool
-	closed          bool
-	paused          bool
-	ctx             context.Context
-	cancel          context.CancelFunc
-	options         EngineOptions
-	globalActive    int
-	providerActive  map[string]int
-	activeExec      map[string]*activeExecution
-	taskLocks       map[string]*taskMutexEntry
-	preUploads      map[string]*taskPreUploadState
-	textStreams     map[string]*textStreamSession
-	textHub         *textStreamHub
-	dispatchNotify  chan struct{}
-	dispatcherDone  chan struct{}
-	controlWakeCh   chan struct{}
-	pollDoneCh      chan struct{}
-	archiveNotify   chan struct{}
-	pollInflight    map[string]bool
-	archiveQueue    []archiveEntry
-	archiveQueued   map[string]bool
-	activeDownloads map[string]context.CancelFunc
-	wg              sync.WaitGroup
+	mu                  sync.Mutex
+	starting            bool
+	started             bool
+	closed              bool
+	paused              bool
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	options             EngineOptions
+	globalActive        int
+	providerActive      map[string]int
+	activeExec          map[string]*activeExecution
+	taskLocks           map[string]*taskMutexEntry
+	preUploads          map[string]*taskPreUploadState
+	textStreams         map[string]*textStreamSession
+	textHub             *textStreamHub
+	dispatchNotify      chan struct{}
+	dispatcherDone      chan struct{}
+	controlWakeCh       chan struct{}
+	pollDoneCh          chan struct{}
+	archiveNotify       chan struct{}
+	pollInflight        map[string]bool
+	archiveQueue        []archiveEntry
+	archiveQueued       map[string]bool
+	pendingArchive      map[string]archiveEntry
+	activeDownloads     map[string]context.CancelFunc
+	localActive         int
+	localActiveExec     map[string]*localExecution
+	localDispatchNotify chan struct{}
+	localDispatcherDone chan struct{}
+	localProgressSeq    map[string]uint64
+	wg                  sync.WaitGroup
 }
 
 func newTaskEngine(service *Service) *taskEngine {
 	return &taskEngine{
-		service:         service,
-		providerActive:  map[string]int{},
-		activeExec:      map[string]*activeExecution{},
-		taskLocks:       map[string]*taskMutexEntry{},
-		preUploads:      map[string]*taskPreUploadState{},
-		textStreams:     map[string]*textStreamSession{},
-		textHub:         newTextStreamHub(),
-		dispatchNotify:  make(chan struct{}, 1),
-		controlWakeCh:   make(chan struct{}, 1),
-		pollDoneCh:      make(chan struct{}, 1),
-		archiveNotify:   make(chan struct{}, 1),
-		pollInflight:    map[string]bool{},
-		archiveQueued:   map[string]bool{},
-		activeDownloads: map[string]context.CancelFunc{},
+		service:             service,
+		providerActive:      map[string]int{},
+		activeExec:          map[string]*activeExecution{},
+		taskLocks:           map[string]*taskMutexEntry{},
+		preUploads:          map[string]*taskPreUploadState{},
+		textStreams:         map[string]*textStreamSession{},
+		textHub:             newTextStreamHub(),
+		dispatchNotify:      make(chan struct{}, 1),
+		controlWakeCh:       make(chan struct{}, 1),
+		pollDoneCh:          make(chan struct{}, 1),
+		archiveNotify:       make(chan struct{}, 1),
+		pollInflight:        map[string]bool{},
+		archiveQueued:       map[string]bool{},
+		pendingArchive:      map[string]archiveEntry{},
+		activeDownloads:     map[string]context.CancelFunc{},
+		localActiveExec:     map[string]*localExecution{},
+		localDispatchNotify: make(chan struct{}, 1),
+		localProgressSeq:    map[string]uint64{},
 	}
 }
 
@@ -133,12 +148,36 @@ func (service *Service) retryNodeVerifierSnapshot() RetryNodeVerifier {
 	return service.retryNodeVerifier
 }
 
+func (service *Service) AttachLiveNodeLister(lister LiveNodeLister) {
+	if service == nil {
+		return
+	}
+	service.outcomeMu.Lock()
+	service.liveNodeLister = lister
+	service.outcomeMu.Unlock()
+}
+
+func (service *Service) liveNodeListerSnapshot() LiveNodeLister {
+	service.outcomeMu.RLock()
+	defer service.outcomeMu.RUnlock()
+	return service.liveNodeLister
+}
+
 func normalizeEngineOptions(options EngineOptions) EngineOptions {
 	if options.GlobalSlotLimit <= 0 {
 		options.GlobalSlotLimit = 4
 	}
 	if options.PerProviderSlotLimit <= 0 {
 		options.PerProviderSlotLimit = 2
+	}
+	if options.LocalSlotLimit <= 0 {
+		half := runtime.NumCPU() / 2
+		if half < 1 {
+			half = 1
+		} else if half > 2 {
+			half = 2
+		}
+		options.LocalSlotLimit = half
 	}
 	if options.MaxPollWorkers <= 0 {
 		options.MaxPollWorkers = 8
@@ -216,11 +255,16 @@ func (service *Service) Start(ctx context.Context, options EngineOptions) error 
 	engine.started = true
 	engine.starting = false
 	engine.dispatcherDone = make(chan struct{})
+	engine.localDispatcherDone = make(chan struct{})
 	engine.textHub.start(engine.options.Hooks)
-	engine.wg.Add(3)
+	engine.wg.Add(4)
 	go func() {
 		defer engine.wg.Done()
 		engine.dispatchLoop()
+	}()
+	go func() {
+		defer engine.wg.Done()
+		engine.localDispatchLoop()
 	}()
 	go func() {
 		defer engine.wg.Done()
@@ -242,13 +286,14 @@ func (engine *taskEngine) WakeDispatch() {
 	engine.mu.Lock()
 	closed := engine.closed
 	dispatchNotify := engine.dispatchNotify
+	localDispatchNotify := engine.localDispatchNotify
 	controlWake := engine.controlWakeCh
 	archiveNotify := engine.archiveNotify
 	engine.mu.Unlock()
 	if closed {
 		return
 	}
-	for _, notify := range []chan struct{}{dispatchNotify, controlWake, archiveNotify} {
+	for _, notify := range []chan struct{}{dispatchNotify, localDispatchNotify, controlWake, archiveNotify} {
 		if notify == nil {
 			continue
 		}
@@ -331,44 +376,48 @@ func (engine *taskEngine) dispatchOnce(ctx context.Context) bool {
 	}
 	engine.mu.Unlock()
 
-	rows, err := engine.service.store.Query(ctx, `SELECT id,-1 AS candidate_index,provider_id,node_kind,created_at
-		FROM generation_tasks WHERE status=? AND execution_mode != ?
-		UNION ALL
-		SELECT c.task_id AS id,c.candidate_index,t.provider_id,t.node_kind,c.created_at
-		FROM generation_task_candidates c
-		JOIN generation_tasks t ON t.id=c.task_id
-		WHERE t.execution_mode=? AND c.status=?
-		ORDER BY created_at ASC,id ASC,candidate_index ASC LIMIT 64`,
-		string(TaskStatusPending), string(ExecutionModeFanout),
-		string(ExecutionModeFanout), string(TaskStatusPending),
+	rows, err := engine.service.store.Query(ctx, `SELECT id,batch_id,batch_index,provider_id,node_kind,
+		CASE WHEN batch_id != '' AND node_kind != 'text' THEN COALESCE(json_extract(execution_snapshot_json, '$.binding'), '') ELSE '' END
+		FROM generation_tasks
+		WHERE driver_kind='cloud' AND status=?
+		ORDER BY created_at ASC,batch_id ASC,batch_index ASC,id ASC LIMIT 64`,
+		string(TaskStatusPending),
 	)
 	if err != nil || len(rows.Values) == 0 {
 		return false
 	}
-	candidates := make([]pendingCandidate, 0, len(rows.Values))
+	pending := make([]pendingTask, 0, len(rows.Values))
 	for _, row := range rows.Values {
-		if len(row) != 5 {
+		if len(row) != 6 {
 			continue
 		}
 		id, idOK := row[0].(string)
-		candidateIndex, indexOK := row[1].(int64)
-		providerID, providerOK := row[2].(string)
-		nodeKind, kindOK := row[3].(string)
-		if !idOK || !indexOK || !providerOK || !kindOK || id == "" {
+		batchID, batchOK := row[1].(string)
+		batchIndex, indexOK := row[2].(int64)
+		providerID, providerOK := row[3].(string)
+		nodeKind, kindOK := row[4].(string)
+		binding, bindingOK := row[5].(string)
+		if !idOK || !batchOK || !indexOK || !providerOK || !kindOK || !bindingOK || id == "" {
 			continue
 		}
-		candidates = append(candidates, pendingCandidate{
-			id: id, candidateIndex: int(candidateIndex), providerID: providerID, nodeKind: nodeKind,
+		maxBatch := 1
+		if batchID != "" && nodeKind != NodeKindText {
+			maxBatch = engine.service.maxNativeBatchForBinding(nodeKind, binding)
+		}
+		pending = append(pending, pendingTask{
+			id: id, batchID: batchID, batchIndex: int(batchIndex),
+			providerID: providerID, nodeKind: nodeKind, maxBatch: maxBatch,
 		})
 	}
 	dispatched := false
-	for _, candidate := range candidates {
-		execKey := taskExecKey(candidate.id)
-		if candidate.candidateIndex >= 0 {
-			execKey = candidateExecKey(candidate.id, candidate.candidateIndex)
+	seenCoalesceBatch := map[string]bool{}
+	for _, item := range pending {
+		coalesce := item.batchID != "" && item.maxBatch > 1 && item.nodeKind != NodeKindText
+		if coalesce && (seenCoalesceBatch[item.batchID] || engine.isCoalescingBatchClaiming(item.batchID)) {
+			continue
 		}
 		execCtx, exec, releaseSlot, ok := engine.tryClaimSlotAndRegister(
-			execKey, candidate.id, candidate.candidateIndex, candidate.providerID, execStageClaiming,
+			item.id, item.id, item.batchID, item.providerID, execStageClaiming,
 		)
 		if !ok {
 			if engine.isGlobalFullOrPaused() {
@@ -376,14 +425,49 @@ func (engine *taskEngine) dispatchOnce(ctx context.Context) bool {
 			}
 			continue
 		}
+		if coalesce {
+			seenCoalesceBatch[item.batchID] = true
+		}
 		dispatched = true
 		engine.wg.Add(1)
-		go func(candidate pendingCandidate, execCtx context.Context, exec *activeExecution, releaseSlot func()) {
+		go func(item pendingTask, execCtx context.Context, exec *activeExecution, releaseSlot func()) {
 			defer engine.wg.Done()
-			engine.runClaimedTask(execCtx, exec, releaseSlot, candidate)
-		}(candidate, execCtx, exec, releaseSlot)
+			engine.runClaimedTask(execCtx, exec, releaseSlot, item)
+		}(item, execCtx, exec, releaseSlot)
 	}
 	return dispatched
+}
+
+func (engine *taskEngine) isCoalescingBatchClaiming(batchID string) bool {
+	if batchID == "" {
+		return false
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	for _, exec := range engine.activeExec {
+		if exec.batchID == batchID && exec.stage == execStageClaiming {
+			return true
+		}
+	}
+	return false
+}
+
+func (engine *taskEngine) setExecWaveTaskIDs(exec *activeExecution, waveIDs []string) {
+	if exec == nil {
+		return
+	}
+	engine.mu.Lock()
+	exec.waveTaskIDs = slices.Clone(waveIDs)
+	engine.mu.Unlock()
+}
+
+func (engine *taskEngine) execWaveTaskIDs(exec *activeExecution) []string {
+	if exec == nil {
+		return nil
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	return slices.Clone(exec.waveTaskIDs)
 }
 
 func (engine *taskEngine) isGlobalFullOrPaused() bool {
@@ -393,9 +477,7 @@ func (engine *taskEngine) isGlobalFullOrPaused() bool {
 }
 
 func (engine *taskEngine) tryClaimSlotAndRegister(
-	execKey, taskID string,
-	candidateIndex int,
-	providerID string,
+	execKey, taskID, batchID, providerID string,
 	initialStage execStage,
 ) (context.Context, *activeExecution, func(), bool) {
 	protected := engine.service.isReadOnlyProtected()
@@ -406,23 +488,22 @@ func (engine *taskEngine) tryClaimSlotAndRegister(
 		engine.providerActive[providerID] >= engine.options.PerProviderSlotLimit {
 		return nil, nil, nil, false
 	}
-	ctx, exec, releaseSlot := engine.registerExecLocked(execKey, taskID, candidateIndex, providerID, initialStage)
+	ctx, exec, releaseSlot := engine.registerExecLocked(execKey, taskID, batchID, providerID, initialStage)
 	return ctx, exec, releaseSlot, true
 }
 
 // registerExecLocked 要求调用方持有 engine.mu 且已校验暂停/关闭/槽位与 activeExec
 func (engine *taskEngine) registerExecLocked(
-	execKey, taskID string,
-	candidateIndex int,
-	providerID string,
+	execKey, taskID, batchID, providerID string,
 	initialStage execStage,
 ) (context.Context, *activeExecution, func()) {
 	engine.globalActive++
 	engine.providerActive[providerID]++
 	ctx, cancel := context.WithCancel(engine.ctx)
 	exec := &activeExecution{
-		execKey: execKey, taskID: taskID, candidateIndex: candidateIndex,
-		providerID: providerID, stage: initialStage,
+		execKey: execKey, taskID: taskID, batchID: batchID,
+		waveTaskIDs: []string{taskID},
+		providerID:  providerID, stage: initialStage,
 		cancel: cancel, done: make(chan struct{}),
 	}
 	engine.activeExec[execKey] = exec
@@ -442,7 +523,7 @@ func (engine *taskEngine) registerExecLocked(
 	return ctx, exec, releaseSlot
 }
 
-// claimArchiveEntry 原子扫描归档队列：跳过在途候选与满槽供应商，避免单个满槽供应商造成队头阻塞
+// claimArchiveEntry 原子扫描归档队列：跳过在途任务与满槽供应商，避免单个满槽供应商造成队头阻塞
 func (engine *taskEngine) claimArchiveEntry() (archiveEntry, context.Context, *activeExecution, func(), bool) {
 	protected := engine.service.isReadOnlyProtected()
 	engine.mu.Lock()
@@ -454,22 +535,24 @@ func (engine *taskEngine) claimArchiveEntry() (archiveEntry, context.Context, *a
 		return archiveEntry{}, nil, nil, nil, false
 	}
 	kept := engine.archiveQueue[:0]
-	var claimedEntry archiveEntry
-	var claimedCtx context.Context
-	var claimedExec *activeExecution
-	var claimedRelease func()
+	var (
+		claimedEntry   archiveEntry
+		claimedCtx     context.Context
+		claimedExec    *activeExecution
+		claimedRelease func()
+	)
 	for _, entry := range engine.archiveQueue {
-		key := candidateExecKey(entry.taskID, entry.candidateIndex)
+		key := entry.taskID
 		if engine.activeExec[key] != nil {
 			delete(engine.archiveQueued, key)
 			continue
 		}
 		if claimedRelease == nil &&
 			engine.providerActive[entry.providerID] < engine.options.PerProviderSlotLimit {
-			engine.forgetArchiveQueuedLocked(key)
+			delete(engine.archiveQueued, key)
 			claimedEntry = entry
 			claimedCtx, claimedExec, claimedRelease = engine.registerExecLocked(
-				key, entry.taskID, entry.candidateIndex, entry.providerID, execStageArchivingRemote,
+				key, entry.taskID, entry.batchID, entry.providerID, execStageArchivingRemote,
 			)
 			continue
 		}
@@ -480,10 +563,6 @@ func (engine *taskEngine) claimArchiveEntry() (archiveEntry, context.Context, *a
 		return archiveEntry{}, nil, nil, nil, false
 	}
 	return claimedEntry, claimedCtx, claimedExec, claimedRelease, true
-}
-
-func (engine *taskEngine) forgetArchiveQueuedLocked(execKey string) {
-	delete(engine.archiveQueued, execKey)
 }
 
 func (engine *taskEngine) transitionExecStage(
@@ -540,16 +619,50 @@ func (engine *taskEngine) beginTextStreaming(
 	return streamCtx, streamCancel, nil
 }
 
-func (engine *taskEngine) unregisterExec(execKey string, exec *activeExecution) {
+func (engine *taskEngine) rekeyExec(exec *activeExecution, newKey string) string {
+	if exec == nil {
+		return newKey
+	}
 	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if newKey == "" || exec.execKey == newKey || engine.activeExec[newKey] != nil {
+		return exec.execKey
+	}
+	if engine.activeExec[exec.execKey] == exec {
+		delete(engine.activeExec, exec.execKey)
+		exec.execKey = newKey
+		exec.taskID = newKey
+		engine.activeExec[newKey] = exec
+	}
+	return exec.execKey
+}
+
+func (engine *taskEngine) unregisterExec(exec *activeExecution) {
+	if exec == nil {
+		return
+	}
+	notifyArchive := false
+	engine.mu.Lock()
+	execKey := exec.execKey
 	if engine.activeExec[execKey] == exec {
 		delete(engine.activeExec, execKey)
+		if exec.cancel != nil {
+			exec.cancel()
+		}
+		close(exec.done)
 	}
-	if exec.cancel != nil {
-		exec.cancel()
+	if entry, ok := engine.pendingArchive[execKey]; ok {
+		delete(engine.pendingArchive, execKey)
+		if !engine.closed && !engine.paused && !engine.archiveQueued[execKey] && engine.activeExec[execKey] == nil {
+			engine.archiveQueued[execKey] = true
+			engine.archiveQueue = append(engine.archiveQueue, entry)
+			notifyArchive = true
+		}
 	}
-	close(exec.done)
 	engine.mu.Unlock()
+	if notifyArchive {
+		engine.signalArchive()
+	}
 }
 
 func (engine *taskEngine) cancelExec(exec *activeExecution) {
@@ -564,16 +677,30 @@ func (engine *taskEngine) cancelExec(exec *activeExecution) {
 	}
 }
 
-// cancelPreUploadExecs 仅取消仍处于 claiming/pre_upload 阶段的候选，绝不误取消已跨入 ambiguous 计费边界的候选
-func (engine *taskEngine) cancelPreUploadExecs(taskID string, indices []int) {
-	if len(indices) == 0 {
+// cancelPreUploadExecs 仅取消仍处于 claiming/pre_upload 阶段的执行，绝不误取消已跨入 ambiguous 计费边界的请求
+func (engine *taskEngine) cancelPreUploadExecs(taskIDs []string) {
+	if len(taskIDs) == 0 {
 		return
 	}
 	engine.mu.Lock()
 	var cancels []context.CancelFunc
-	for _, idx := range indices {
-		exec := engine.activeExec[candidateExecKey(taskID, idx)]
-		if exec != nil && (exec.stage == execStageClaiming || exec.stage == execStagePreUpload) && exec.cancel != nil {
+	for _, exec := range engine.activeExec {
+		if exec.stage != execStageClaiming && exec.stage != execStagePreUpload {
+			continue
+		}
+		if exec.cancel == nil {
+			continue
+		}
+		matched := slices.Contains(taskIDs, exec.taskID)
+		if !matched {
+			for _, id := range exec.waveTaskIDs {
+				if slices.Contains(taskIDs, id) {
+					matched = true
+					break
+				}
+			}
+		}
+		if matched {
 			cancels = append(cancels, exec.cancel)
 		}
 	}
@@ -583,17 +710,14 @@ func (engine *taskEngine) cancelPreUploadExecs(taskID string, indices []int) {
 	}
 }
 
-func (engine *taskEngine) isExecActive(execKey string) bool {
-	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	return engine.activeExec[execKey] != nil
-}
-
 func (engine *taskEngine) isExecActiveForTask(taskID string) bool {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	for key := range engine.activeExec {
-		if isExecKeyForTask(key, taskID) {
+	if engine.activeExec[taskID] != nil {
+		return true
+	}
+	for _, exec := range engine.activeExec {
+		if slices.Contains(exec.waveTaskIDs, taskID) {
 			return true
 		}
 	}
@@ -604,181 +728,141 @@ func (engine *taskEngine) runClaimedTask(
 	ctx context.Context,
 	exec *activeExecution,
 	releaseSlot func(),
-	candidate pendingCandidate,
+	item pendingTask,
 ) {
 	defer func() {
 		releaseSlot()
-		engine.unregisterExec(exec.execKey, exec)
+		engine.unregisterExec(exec)
 	}()
 	claimed := false
+	coalesce := item.batchID != "" && item.maxBatch > 1 && item.nodeKind != NodeKindText
+	var waveIDs []string
 	err := engine.withDBWrite(func(writeCtx context.Context) error {
-		record, err := engine.service.loadTaskRecord(writeCtx, candidate.id)
-		if err != nil {
-			return err
-		}
 		now := engine.nowMs()
-		if candidate.candidateIndex >= 0 {
-			if record.ExecutionMode != ExecutionModeFanout {
-				return nil
-			}
-			pos := candidateIndexIn(record.Candidates, candidate.candidateIndex)
-			if pos < 0 || record.Candidates[pos].Status != TaskStatusPending {
-				return nil
-			}
-			candidates := cloneCandidateRecords(record.Candidates)
-			candidates[pos].Status = TaskStatusSubmitting
-			candidates[pos].UpdatedAt = now
-			stmts, _, err := buildCandidateCommitStatements(record, candidates, []int{pos}, now)
-			if err != nil {
-				return err
-			}
-			if _, err := engine.service.store.Transaction(writeCtx, stmts); err != nil {
-				return err
-			}
-			claimed = true
-			return nil
-		}
-		if record.Status != TaskStatusPending {
-			return nil
-		}
-		if len(record.Candidates) == 0 {
+		if !coalesce {
 			results, err := engine.service.store.Transaction(writeCtx, []sqlite.Statement{{
-				SQL:  `UPDATE generation_tasks SET status=?, updated_at=? WHERE id=? AND status=?`,
-				Args: []any{string(TaskStatusSubmitting), now, candidate.id, string(TaskStatusPending)},
+				SQL:  `UPDATE generation_tasks SET status=?, updated_at=? WHERE id=? AND driver_kind='cloud' AND status=?`,
+				Args: []any{string(TaskStatusSubmitting), now, item.id, string(TaskStatusPending)},
 			}})
 			if err != nil {
 				return err
 			}
-			claimed = len(results) > 0 && results[0].Changes == 1
+			if len(results) > 0 && results[0].Changes == 1 {
+				waveIDs = []string{item.id}
+				claimed = true
+			}
 			return nil
 		}
-		candidates := cloneCandidateRecords(record.Candidates)
-		changed := make([]int, 0, len(candidates))
-		for i := range candidates {
-			if isTerminalStatus(candidates[i].Status) {
-				continue
-			}
-			if candidates[i].Status != TaskStatusPending {
-				return nil
-			}
-			candidates[i].Status = TaskStatusSubmitting
-			candidates[i].UpdatedAt = now
-			changed = append(changed, i)
-		}
-		if len(changed) == 0 {
-			return nil
-		}
-		stmts, _, err := buildCandidateCommitStatements(record, candidates, changed, now)
+		rows, err := engine.service.store.Query(writeCtx, `SELECT id FROM generation_tasks
+			WHERE batch_id != '' AND batch_id=? AND driver_kind='cloud' AND status='pending'
+			ORDER BY batch_index ASC,id ASC LIMIT ?`, item.batchID, item.maxBatch)
 		if err != nil {
 			return err
 		}
-		if _, err := engine.service.store.Transaction(writeCtx, stmts); err != nil {
+		ids := make([]string, 0, len(rows.Values))
+		for _, row := range rows.Values {
+			if len(row) != 1 {
+				continue
+			}
+			if id, ok := row[0].(string); ok && id != "" {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		stmts := make([]sqlite.Statement, len(ids))
+		for i, id := range ids {
+			stmts[i] = sqlite.Statement{
+				SQL:  `UPDATE generation_tasks SET status=?, submit_evidence='not_sent', updated_at=? WHERE id=? AND driver_kind='cloud' AND status='pending'`,
+				Args: []any{string(TaskStatusSubmitting), now, id},
+			}
+		}
+		results, err := engine.service.store.Transaction(writeCtx, stmts)
+		if err != nil {
 			return err
 		}
+		if len(results) != len(stmts) {
+			return errSubmitEvidenceCAS
+		}
+		for _, res := range results {
+			if res.Changes != 1 {
+				return errSubmitEvidenceCAS
+			}
+		}
+		waveIDs = ids
 		claimed = true
 		return nil
 	})
-	if err != nil || !claimed {
+	if err != nil || !claimed || len(waveIDs) == 0 {
 		return
+	}
+	engine.setExecWaveTaskIDs(exec, waveIDs)
+	if coalesce && len(waveIDs) == item.maxBatch {
+		engine.WakeDispatch()
 	}
 	if hooks := engine.options.Hooks; hooks != nil && hooks.OnTaskClaimed != nil {
-		hooks.OnTaskClaimed(ctx, candidate.id, candidate.providerID)
+		hooks.OnTaskClaimed(ctx, item.id, item.providerID)
 	}
 	if ctx.Err() != nil || engine.isPaused() || engine.isClosed() {
-		engine.settleClaimedBeforeStart(candidate.id, candidate.nodeKind, candidate.candidateIndex)
+		engine.settleClaimedBeforeStart(waveIDs, item.nodeKind)
 		return
 	}
-	if candidate.nodeKind == NodeKindText {
-		engine.runTextTask(ctx, candidate)
+	if item.nodeKind == NodeKindText {
+		engine.runTextTask(ctx, item)
 		return
 	}
-	targetIndex := 0
-	if candidate.candidateIndex >= 0 {
-		targetIndex = candidate.candidateIndex
-	}
-	if engine.dispatchMediaCandidate(ctx, exec, releaseSlot, candidate.id, targetIndex) {
+	if engine.dispatchMediaWave(exec, releaseSlot, waveIDs) {
 		return
 	}
-	engine.settleUnwiredFailure(candidate.id, candidate.candidateIndex)
+	engine.settleUnwiredFailure(waveIDs)
 }
 
-func (engine *taskEngine) settleClaimedBeforeStart(taskID, nodeKind string, candidateIndex int) {
-	readCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
-	defer cancel()
-	record, err := engine.service.loadTaskRecord(readCtx, taskID)
-	if err != nil {
+func (engine *taskEngine) settleClaimedBeforeStart(taskIDs []string, nodeKind string) {
+	if len(taskIDs) == 0 {
 		return
 	}
 	if nodeKind == NodeKindText {
+		readCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
+		record, err := engine.service.loadTaskRecord(readCtx, taskIDs[0])
+		cancel()
+		if err != nil {
+			return
+		}
 		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
 		return
 	}
-	if candidateIndex >= 0 {
-		engine.settleCandidateTerminal(
-			record.ID, candidateIndex, []TaskStatus{TaskStatusSubmitting}, "",
-			TaskStatusFailed, SubmitEvidenceNotSent, CodeLocalQueuedInterrupted, nil,
-		)
-		return
-	}
-	engine.settleSubmitFailure(record, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
+	engine.settleWaveSubmitFailure(taskIDs, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
 }
 
-func (engine *taskEngine) settleUnwiredFailure(taskID string, candidateIndex int) {
+func (engine *taskEngine) settleUnwiredFailure(taskIDs []string) {
+	if len(taskIDs) == 0 {
+		return
+	}
 	service := engine.service
-	var updated TaskSummary
-	changed := false
+	var (
+		updated   []TaskSummary
+		reclaimed []string
+	)
 	err := engine.withDBWrite(func(writeCtx context.Context) error {
-		record, err := service.loadTaskRecord(writeCtx, taskID)
-		if err != nil {
-			return err
-		}
 		now := engine.nowMs()
-		if candidateIndex >= 0 && len(record.Candidates) > 0 {
-			pos := candidateIndexIn(record.Candidates, candidateIndex)
-			if pos < 0 || record.Candidates[pos].Status != TaskStatusSubmitting ||
-				record.Candidates[pos].SubmitEvidence != SubmitEvidenceNotSent {
-				return nil
+		for _, taskID := range taskIDs {
+			record, err := service.loadTaskRecord(writeCtx, taskID)
+			if err != nil || record.Status != TaskStatusSubmitting || record.SubmitEvidence != SubmitEvidenceNotSent {
+				continue
 			}
-			candidates := cloneCandidateRecords(record.Candidates)
-			candidates[pos].Status = TaskStatusFailed
-			candidates[pos].SubmitEvidence = SubmitEvidenceNotSent
-			candidates[pos].ErrorCode = CodeExecutionDriverUnavailable
-			candidates[pos].ErrorParams = map[string]string{}
-			candidates[pos].NextPollAt = 0
-			candidates[pos].PollFailCount = 0
-			candidates[pos].FinishedAt = now
-			candidates[pos].UpdatedAt = now
-			stmts, agg, err := buildCandidateCommitStatements(record, candidates, []int{pos}, now)
-			if err != nil {
-				return err
-			}
-			if _, err := service.store.Transaction(writeCtx, stmts); err != nil {
-				return err
-			}
-			applyAggregateToRecord(&record, agg, candidates)
-			updated = service.presentTaskSummaryCtx(writeCtx, record)
-			changed = true
-			return nil
-		}
-		if record.Status != TaskStatusSubmitting {
-			return nil
-		}
-		if record.NodeKind == NodeKindText {
-			if record.SubmitEvidence != SubmitEvidenceNotSent {
-				return nil
-			}
-			const match = `status='submitting' AND submit_evidence='not_sent'`
+			candidates := service.loadTaskInputAssetIDs(writeCtx, taskID)
 			results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
 				{
 					SQL: `DELETE FROM generation_task_inputs
-						WHERE task_id=? AND EXISTS (SELECT 1 FROM generation_tasks WHERE id=? AND ` + match + `)`,
+						WHERE task_id=? AND EXISTS (SELECT 1 FROM generation_tasks WHERE id=? AND status='submitting' AND submit_evidence='not_sent')`,
 					Args: []any{taskID, taskID},
 				},
 				{
 					SQL: `UPDATE generation_tasks
 						SET status=?, submit_evidence=?, error_code=?, error_params='{}',
 							next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
-						WHERE id=? AND ` + match,
+						WHERE id=? AND status='submitting' AND submit_evidence='not_sent'`,
 					Args: []any{
 						string(TaskStatusFailed), string(SubmitEvidenceNotSent),
 						CodeExecutionDriverUnavailable, now, now, taskID,
@@ -789,8 +873,9 @@ func (engine *taskEngine) settleUnwiredFailure(taskID string, candidateIndex int
 				return err
 			}
 			if len(results) < 2 || results[1].Changes != 1 {
-				return nil
+				continue
 			}
+			reclaimed = append(reclaimed, service.reclaimReleasedInternalAssets(writeCtx, candidates)...)
 			record.Status = TaskStatusFailed
 			record.SubmitEvidence = SubmitEvidenceNotSent
 			record.ErrorCode = CodeExecutionDriverUnavailable
@@ -799,48 +884,15 @@ func (engine *taskEngine) settleUnwiredFailure(taskID string, candidateIndex int
 			record.PollFailCount = 0
 			record.FinishedAt = now
 			record.UpdatedAt = now
-			updated = service.presentTaskSummary(record)
-			changed = true
-			return nil
+			updated = append(updated, service.presentTaskSummaryCtx(writeCtx, record))
 		}
-		if len(record.Candidates) == 0 {
-			return nil
-		}
-		candidates := cloneCandidateRecords(record.Candidates)
-		changedIdx := make([]int, 0, len(candidates))
-		for i := range candidates {
-			if candidates[i].Status != TaskStatusSubmitting || candidates[i].SubmitEvidence != SubmitEvidenceNotSent {
-				continue
-			}
-			candidates[i].Status = TaskStatusFailed
-			candidates[i].SubmitEvidence = SubmitEvidenceNotSent
-			candidates[i].ErrorCode = CodeExecutionDriverUnavailable
-			candidates[i].ErrorParams = map[string]string{}
-			candidates[i].NextPollAt = 0
-			candidates[i].PollFailCount = 0
-			candidates[i].FinishedAt = now
-			candidates[i].UpdatedAt = now
-			changedIdx = append(changedIdx, i)
-		}
-		if len(changedIdx) == 0 {
-			return nil
-		}
-		stmts, agg, err := buildCandidateCommitStatements(record, candidates, changedIdx, now)
-		if err != nil {
-			return err
-		}
-		if _, err := service.store.Transaction(writeCtx, stmts); err != nil {
-			return err
-		}
-		applyAggregateToRecord(&record, agg, candidates)
-		updated = service.presentTaskSummaryCtx(writeCtx, record)
-		changed = true
 		return nil
 	})
-	if err != nil || !changed {
+	if err != nil || len(updated) == 0 {
 		return
 	}
-	service.publishTask(updated, "updated", false)
+	service.publishDeletedAssets(reclaimed)
+	service.publishTasksUpdated(updated, true)
 }
 
 func (engine *taskEngine) lockTask(taskID string) func() {
@@ -878,6 +930,7 @@ func (service *Service) Close() error {
 	engine.closed = true
 	cancel := engine.cancel
 	done := engine.dispatcherDone
+	localDone := engine.localDispatcherDone
 	engine.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -885,9 +938,13 @@ func (service *Service) Close() error {
 	if done != nil {
 		<-done
 	}
+	if localDone != nil {
+		<-localDone
+	}
 	engine.wg.Wait()
 	engine.mu.Lock()
 	clear(engine.preUploads)
+	clear(engine.pendingArchive)
 	engine.mu.Unlock()
 	engine.textHub.close()
 	if service.requestHTTPClient != nil {

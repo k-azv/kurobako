@@ -30,7 +30,7 @@ afterEach(() => {
   resetLocaleForTest();
 });
 
-const emptyTaskView = deriveProjectTaskView([], new Set());
+const emptyTaskView = deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] });
 
 interface ReceiptHarnessOptions {
   applyUndoID?: () => string | undefined;

@@ -27,7 +27,7 @@ func TestGenerationTaskLifecycleQueries(t *testing.T) {
 		{generation.TaskStatusPending, true, 1}, {generation.TaskStatusSubmitting, true, 1},
 		{generation.TaskStatusQueued, true, 1}, {generation.TaskStatusRunning, true, 1},
 		{generation.TaskStatusArchiving, true, 1}, {generation.TaskStatusUncertain, true, 0},
-		{generation.TaskStatusSucceeded, false, 0}, {generation.TaskStatusPartialSucceeded, false, 0}, {generation.TaskStatusFailed, false, 0},
+		{generation.TaskStatusSucceeded, false, 0}, {generation.TaskStatusFailed, false, 0},
 		{generation.TaskStatusCancelled, false, 0}, {generation.TaskStatusAbandoned, false, 0},
 	} {
 		t.Run(string(st.status), func(t *testing.T) {
@@ -55,55 +55,66 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
+		"target_kind", "driver_kind", "operation", "source_node_id",
+		"derived_params_json", "output_node_id", "batch_id", "batch_index",
 		"execution_snapshot_json", "submit_evidence", "cancel_capability",
-		"requested_count", "execution_mode", "succeeded_count", "failed_count",
-		"cancelled_count", "uncertain_count", "adopted_version_id",
-		"remote_meta_json", "next_poll_at", "poll_fail_count", "finish_reason", "error_code", "error_params",
+		"remote_meta_json", "next_poll_at", "poll_fail_count", "finish_reason", "error_code", "error_params", "hidden_at",
 	} {
 		if !columns[name] {
 			t.Fatalf("generation_tasks missing %s column: %#v", name, columns)
 		}
 	}
-	wantIndexes := []string{
-		"generation_task_inputs", "generation_task_inputs_input_asset",
-		"generation_task_candidates", "generation_task_candidates_poll_due", "generation_task_candidates_output_asset",
-		"generation_tasks_node_nonterminal", "generation_tasks_control_poll_due",
-		"generation_tasks_project_status", "generation_tasks_project_created",
-		"generation_tasks_node_status", "generation_tasks_provider_status",
-		"generation_versions_task_candidate",
+	for _, removed := range []string{
+		"requested_count", "execution_mode", "succeeded_count", "failed_count",
+		"cancelled_count", "uncertain_count", "adopted_version_id",
+	} {
+		if columns[removed] {
+			t.Fatalf("generation_tasks retained removed column %s: %#v", removed, columns)
+		}
 	}
-	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_task_inputs_input_asset','generation_task_candidates','generation_task_candidates_poll_due','generation_task_candidates_output_asset','generation_tasks_node_nonterminal','generation_tasks_control_poll_due','generation_tasks_project_status','generation_tasks_project_created','generation_tasks_node_status','generation_tasks_provider_status','generation_versions_task_candidate')`); len(objs.Values) != len(wantIndexes) {
-		t.Fatalf("schema objects = %#v", objs.Values)
+	wantObjects := []string{
+		"generation_task_inputs", "generation_task_inputs_input_asset",
+		"generation_tasks_node_nonterminal", "generation_tasks_control_poll_due",
+		"generation_tasks_archiving_remote", "generation_tasks_output_asset",
+		"generation_tasks_project_status", "generation_tasks_project_created",
+		"generation_tasks_project_finished", "generation_tasks_project_active",
+		"generation_tasks_project_node_created", "generation_tasks_project_derived_failed",
+		"generation_tasks_node_status", "generation_tasks_batch", "generation_tasks_provider_status",
+		"generation_versions_task",
+	}
+	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_task_inputs_input_asset','generation_tasks_node_nonterminal','generation_tasks_control_poll_due','generation_tasks_archiving_remote','generation_tasks_output_asset','generation_tasks_project_status','generation_tasks_project_created','generation_tasks_project_finished','generation_tasks_project_active','generation_tasks_project_node_created','generation_tasks_project_derived_failed','generation_tasks_node_status','generation_tasks_batch','generation_tasks_provider_status','generation_versions_task')`); len(objs.Values) != len(wantObjects) {
+		t.Fatalf("schema objects = %#v, want %d", objs.Values, len(wantObjects))
+	}
+	if removedObjs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE name IN ('generation_task_candidates','generation_versions_task_candidate')`); len(removedObjs.Values) != 0 {
+		t.Fatalf("removed schema objects still present: %#v", removedObjs.Values)
 	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('invalid-status','p','invalid-node','image','unknown_status','provider','model','text-to-image',1,1)`,
+		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('invalid-status','p','invalid-node','image','partial_succeeded','provider','model','text-to-image',1,1)`,
 	}}); err == nil {
-		t.Fatal("unknown task status was accepted")
+		t.Fatal("removed partial_succeeded status was accepted")
 	}
 	mustExec(t, store,
 		sqlite.Statement{SQL: "INSERT INTO projects(id,name,viewport_x,viewport_y,viewport_zoom,created_at,updated_at) VALUES('p','P',0,0,1,1,1)"},
 		sqlite.Statement{SQL: `INSERT INTO project_assets(id,project_id,kind,text_body,name,created_at) VALUES('text-asset','p','text','正文','正文',1),('output-asset','p','text','产出','产出',1)`},
 		sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-1','p','node-1','text','queued','provider','model','script',1,1)`},
 	)
-	row := mustQuery(t, store, `SELECT error_code,error_params,submit_evidence,cancel_capability,execution_snapshot_json,remote_meta_json,next_poll_at,poll_fail_count,finish_reason FROM generation_tasks WHERE id='task-1'`).Values
-	if len(row) != 1 || len(row[0]) != 9 || row[0][0] != "" || row[0][1] != "{}" ||
-		row[0][2] != "not_sent" || row[0][3] != "none" || row[0][4] != "{}" || row[0][5] != "{}" ||
-		row[0][6] != int64(0) || row[0][7] != int64(0) || row[0][8] != "" {
+	row := mustQuery(t, store, `SELECT target_kind,driver_kind,operation,source_node_id,derived_params_json,output_node_id,batch_id,batch_index,hidden_at,error_code,error_params,submit_evidence,cancel_capability,execution_snapshot_json,remote_meta_json,next_poll_at,poll_fail_count,finish_reason FROM generation_tasks WHERE id='task-1'`).Values
+	if len(row) != 1 || len(row[0]) != 18 || row[0][0] != "node" || row[0][1] != "cloud" || row[0][2] != "" ||
+		row[0][3] != "" || row[0][4] != "{}" || row[0][5] != "" || row[0][6] != "" || row[0][7] != int64(0) ||
+		row[0][8] != int64(0) || row[0][9] != "" || row[0][10] != "{}" || row[0][11] != "not_sent" ||
+		row[0][12] != "none" || row[0][13] != "{}" || row[0][14] != "{}" ||
+		row[0][15] != int64(0) || row[0][16] != int64(0) || row[0][17] != "" {
 		t.Fatalf("task default columns = %#v", row)
 	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-2','p','node-1','text','running','provider','model','script',1,1)`,
-	}}); err == nil {
-		t.Fatal("second non-terminal task for one node was accepted")
-	}
+	// Flat multi-output batch inserts multiple sibling non-terminal rows for one node sharing batch_id
 	mustExec(t, store,
 		sqlite.Statement{SQL: "UPDATE generation_tasks SET status='failed',finished_at=2 WHERE id='task-1'"},
-		sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-2','p','node-1','text','queued','provider','model','script',2,2)`},
+		sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-2','p','node-1','image','batch-a',0,'pending','provider','model','text-to-image',2,2),('task-3','p','node-1','image','batch-a',1,'queued','provider','model','text-to-image',2,2)`},
 		sqlite.Statement{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('task-2',0,'reference','text','正文','text-asset',NULL)`},
 		sqlite.Statement{SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('version-1','p','node-1','task-2',1,'output-asset',2)`},
 	)
 	for _, tc := range []struct{ name, sql string }{
-		{"second version for task candidate", `INSERT INTO generation_versions(id,project_id,node_id,task_id,candidate_index,version_number,output_asset_id,created_at) VALUES('version-2','p','node-1','task-2',0,2,'output-asset',2)`},
+		{"second version for same flat task", `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('version-2','p','node-1','task-2',2,'output-asset',2)`},
 		{"delete frozen input asset", "DELETE FROM project_assets WHERE id='text-asset'"},
 		{"blank frozen input role", `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('task-2',1,'   ','text','正文','text-asset',NULL)`},
 	} {

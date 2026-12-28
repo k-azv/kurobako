@@ -861,8 +861,6 @@ function usageKindLabel(kind: string): string {
       return messages.libraryUsageKindNodeConfig();
     case "generation_task_input":
       return messages.libraryUsageKindTaskInput();
-    case "local_media_job_input":
-      return messages.libraryUsageKindLocalMediaJobInput();
     case "generation_version_output":
       return messages.libraryUsageKindVersionOutput();
     default:
@@ -876,7 +874,6 @@ function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): string 
   }
   const frozenNodeName = entry.node_name?.trim();
   if (frozenNodeName) return frozenNodeName;
-  if (entry.kind === "local_media_job_input") return usageKindLabel(entry.kind);
   if (entry.node_id) return activeMessages().libraryUsageUnknownNode(entry.node_id);
   return usageKindLabel(entry.kind);
 }

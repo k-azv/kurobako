@@ -21,6 +21,7 @@ import {
 } from "./helpers/dom";
 import { installFakeClock } from "./helpers/fakeTimers";
 import { makeConfig, makeNode, makeTaskSummary } from "./helpers/factories";
+import { deriveTaskUnit } from "@/lib/taskState";
 import { registerCleanup } from "./setup";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -901,11 +902,11 @@ describe("prompt editing session lifecycle", () => {
           projectID="project"
           anchor={anchorFor("node-readonly-prompt")}
           suspended={false}
-          activeTask={makeTaskSummary({
+          activeTask={deriveTaskUnit([makeTaskSummary({
             id: "task-readonly-prompt",
             node_id: "node-readonly-prompt",
             status: "running",
-          })}
+          })])}
           failureTask={null}
           enqueue={(work) => work()}
           onUndo={async () => {

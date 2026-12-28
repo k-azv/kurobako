@@ -68,7 +68,7 @@ import {
 import { translateLibraryError } from "@/lib/errorMessages";
 import { isConnectedFocusable } from "@/lib/focus";
 import { activeMessages, useLocale } from "@/lib/i18n";
-import type { TaskActionController } from "@/lib/taskState";
+import type { TaskActionController, TaskUnit } from "@/lib/taskState";
 import { isSameBatchDirectSwitch } from "@/lib/versionBatch";
 import { cn } from "@/lib/utils";
 import { MediaViewerFooter } from "./MediaViewerFooter";
@@ -78,7 +78,8 @@ import {
   type ViewerGridScope,
 } from "./MediaViewerGrid";
 import {
-  resolveViewerBatchTask,
+  resolveViewerBatchID,
+  useViewerBatchUnit,
   useViewerNodeVersions,
   useViewerPlaybackArbitrator,
 } from "./useViewerBatchState";
@@ -102,7 +103,7 @@ interface MediaViewerProps {
   exportMedia: (value: ViewerMedia) => void;
   exportState: MediaExportSnapshot;
   tasksByID?: ReadonlyMap<string, TaskSummary>;
-  latestTask?: TaskSummary;
+  latestUnit?: TaskUnit;
   taskControl?: TaskActionController;
   nodeAvailable?: boolean;
   onEditImage?: (target: DerivedImageEditTarget) => void;
@@ -137,7 +138,7 @@ function MediaViewerContent({
   exportMedia,
   exportState,
   tasksByID,
-  latestTask,
+  latestUnit,
   taskControl,
   nodeAvailable = true,
   onEditImage,
@@ -156,7 +157,7 @@ function MediaViewerContent({
   versionApplyFeedback,
 }: MediaViewerProps): React.JSX.Element {
   const { messages } = useLocale();
-  const rawVersions = useViewerNodeVersions(value, latestTask, tasksByID);
+  const rawVersions = useViewerNodeVersions(value, latestUnit, tasksByID);
   const versionState = useViewerVersionState(value, rawVersions);
   const branchState = useViewerVersionBranch(
     value.nodeID,
@@ -188,29 +189,30 @@ function MediaViewerContent({
     setSwitchError("");
   }, [versionState.previewVersion?.id]);
 
-  const resolvedBatchTask = useMemo(
+  const resolvedBatchID = useMemo(
     () =>
-      resolveViewerBatchTask(
+      resolveViewerBatchID(
         value.nodeID,
         versionState.previewVersion,
         versionState.effectiveValue.assetID,
-        latestTask,
+        latestUnit,
         tasksByID,
       ),
     [
-      latestTask,
+      latestUnit,
       tasksByID,
       value.nodeID,
       versionState.effectiveValue.assetID,
       versionState.previewVersion,
     ],
   );
+  const resolvedBatchUnit = useViewerBatchUnit(resolvedBatchID, latestUnit, tasksByID);
   const batchItems = useMemo(
-    () => buildViewerBatchGridItems(versionState.versions, resolvedBatchTask),
-    [resolvedBatchTask, versionState.versions],
+    () => buildViewerBatchGridItems(versionState.versions, resolvedBatchUnit),
+    [resolvedBatchUnit, versionState.versions],
   );
-  const hasBatchScope = Boolean(resolvedBatchTask && batchItems.length > 0);
-  const isMultiCandidateBatch = Boolean(resolvedBatchTask && resolvedBatchTask.requested_count > 1);
+  const hasBatchScope = Boolean(resolvedBatchUnit && batchItems.length > 0);
+  const isMultiCandidateBatch = Boolean(resolvedBatchUnit && resolvedBatchUnit.is_batch);
   const canShowGridToggle = Boolean(
     value.nodeID && (versionState.versions.length >= 2 || hasBatchScope),
   );
@@ -728,7 +730,7 @@ function MediaViewerContent({
                 kind={value.kind}
                 scope={gridScope}
                 hasBatchScope={hasBatchScope}
-                batchTask={resolvedBatchTask}
+                batchUnit={resolvedBatchUnit}
                 batchItems={batchItems}
                 allVersions={versionState.versions}
                 previewVersionID={versionState.previewVersion?.id ?? ""}

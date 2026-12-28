@@ -1,6 +1,5 @@
 import { act, createElement, useState } from "react";
 import { afterEach, describe, expect, test } from "bun:test";
-import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import {
   RECENTLY_CREATED_EDGE_FADE_MS,
   RECENTLY_CREATED_EDGE_HOLD_MS,
@@ -8,9 +7,14 @@ import {
 import { canvasStore } from "@/features/canvas/canvasStore";
 import { useCanvasDerivedImageEditor } from "@/features/canvas/useCanvasDerivedImageEditor";
 import type { DerivedImageEditTarget } from "@/components/shared/workspaceContracts";
-import { Workspace } from "@/features/workspace/Workspace";
 import { activeMessages, resetLocaleForTest } from "@/lib/i18n";
-import { type CanvasNode, type NodeVersion, type Project } from "@/mygo";
+import {
+  type CanvasNode,
+  type NodeVersion,
+  type Project,
+  type SubmitImageAngleTaskRequest,
+  type SubmitImageEditTaskResult,
+} from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, render, setInput, waitFor } from "./helpers/dom";
 import { installFakeClock } from "./helpers/fakeTimers";
@@ -20,6 +24,7 @@ import {
   makeModelSummary,
   makeNode,
   makeProject,
+  makeTaskSummary,
   makeVersion,
 } from "./helpers/factories";
 import {
@@ -49,14 +54,6 @@ const imagePreview = (name: string, overrides: Partial<ReturnType<typeof makeMed
     ...overrides,
   });
 
-interface UploadRecord {
-  url: URL;
-  method: string;
-  contentType: string | null;
-  body: Record<string, unknown>;
-  signal: AbortSignal | null;
-}
-
 interface Deferred<Value> {
   promise: Promise<Value>;
   resolve: (value: Value) => void;
@@ -74,8 +71,6 @@ function deferred<Value>(): Deferred<Value> {
 }
 
 interface MountAngleWorkspaceOptions {
-  existingBlocker?: boolean;
-  resultAspect?: { width: number; height: number };
   sourceMediaSize?: { width: number; height: number };
   naturalWidth?: number;
   naturalHeight?: number;
@@ -83,10 +78,7 @@ interface MountAngleWorkspaceOptions {
     versions: NodeVersion[];
     selectedVersionID: string;
   };
-  onUpload?: (
-    body: Record<string, unknown>,
-    signal: AbortSignal | null,
-  ) => Promise<Response> | Response;
+  onSubmit?: (req: SubmitImageAngleTaskRequest) => Promise<SubmitImageEditTaskResult> | SubmitImageEditTaskResult;
   onReload?: (
     defaultReload: () => Promise<{ project: Project; nodes: CanvasNode[]; groups: never[] }>,
   ) => Promise<unknown>;
@@ -120,89 +112,19 @@ function mountAngleWorkspace(options: MountAngleWorkspaceOptions = {}) {
     height: 126,
   });
   const nodes: CanvasNode[] = [sourceNode];
-  if (options.existingBlocker) {
-    nodes.push(
-      makeCanvasNode({
-        node: makeNode({
-          id: "blocker-1",
-          type: "image",
-          name: "占位节点",
-          media: imagePreview("占位", { width: 1280, height: 720 }),
-          current_asset_id: "asset-blocker",
-        }),
-        // 恰好占据 src-1 右侧首个候选位 (100 + 224 + 36 = 360, 100)
-        x: 360,
-        y: 100,
-        width: 224,
-        height: 126,
-      }),
-    );
-  }
-
-  const uploads: UploadRecord[] = [];
+  const submissions: SubmitImageAngleTaskRequest[] = [];
   const fetchedPaths: string[] = [];
   const eventOrder: string[] = [];
   let createdSeq = 0;
 
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
     let raw: string;
     if (typeof input === "string") raw = input;
     else if (input instanceof URL) raw = input.toString();
     else raw = input.url;
     const url = new URL(raw, "http://127.0.0.1:41234");
     fetchedPaths.push(url.pathname);
-    if (url.pathname === "/upload/image-angle-node") {
-      eventOrder.push("upload");
-      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-      const headers = new Headers(init?.headers as HeadersInit | undefined);
-      uploads.push({
-        url,
-        method: init?.method ?? "GET",
-        contentType: headers.get("Content-Type"),
-        body,
-        signal: init?.signal ?? null,
-      });
-      if (options.onUpload) {
-        return await options.onUpload(body, init?.signal ?? null);
-      }
-      createdSeq += 1;
-      const resultWidth = options.resultAspect?.width ?? 1280;
-      const resultHeight = options.resultAspect?.height ?? 720;
-      const createdNode = makeCanvasNode({
-        node: makeNode({
-          id: `angle-${createdSeq}`,
-          type: "image",
-          name: `分镜一 换视角${createdSeq > 1 ? ` ${createdSeq}` : ""}`,
-          name_is_auto: true,
-          type_locked: true,
-          current_asset_id: `asset-angle-${createdSeq}`,
-          node_references: [
-            {
-              source_node_id: String(body.source_node_id),
-              source_type: "image",
-              current_asset_id: String(body.source_asset_id),
-              media: sourceMedia,
-            },
-          ],
-          media: imagePreview(`视角${createdSeq}`, {
-            width: resultWidth,
-            height: resultHeight,
-            has_metadata: false,
-            has_derivation: true,
-          }),
-        }),
-        x: Number(body.x),
-        y: Number(body.y),
-        width: 224,
-        height: (224 * resultHeight) / resultWidth,
-      });
-      nodes.push(structuredClone(createdNode));
-      return new Response(
-        JSON.stringify({ node: createdNode, source_node_id: body.source_node_id }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    }
     return new Response(new Uint8Array([1, 2, 3, 4]), {
       status: 200,
       headers: { "content-type": "image/png" },
@@ -239,7 +161,7 @@ function mountAngleWorkspace(options: MountAngleWorkspaceOptions = {}) {
   const backend = createWorkspaceBackend({
     project,
     nodes,
-    handle: async (method) => {
+    handle: async (method, args) => {
       if (method === "Assets.ImageUploadURL") {
         return "http://127.0.0.1:41234/upload";
       }
@@ -256,17 +178,60 @@ function mountAngleWorkspace(options: MountAngleWorkspaceOptions = {}) {
           ],
         };
       }
+      if (method === "Assets.GetAssetMetadata") return null;
+      if (method === "Nodes.GetNodeConfig") return null;
+      if (method === "Nodes.SubmitImageAngleTask") {
+        eventOrder.push("submit");
+        const req = args[0] as SubmitImageAngleTaskRequest;
+        submissions.push(req);
+        if (options.onSubmit) {
+          return await options.onSubmit(req);
+        }
+        createdSeq += 1;
+        const linkedEdge = req.source_asset_id === sourceNode.node.current_asset_id;
+        const createdNode = makeCanvasNode({
+          node: makeNode({
+            id: `angle-${createdSeq}`,
+            type: "image",
+            name: `分镜一 换视角${createdSeq > 1 ? ` ${createdSeq}` : ""}`,
+            name_is_auto: true,
+            type_locked: true,
+            current_asset_id: "",
+            node_references: linkedEdge
+              ? [
+                  {
+                    source_node_id: req.source_node_id,
+                    source_type: "image",
+                    current_asset_id: req.source_asset_id,
+                    media: sourceMedia,
+                  },
+                ]
+              : [],
+          }),
+          x: 360,
+          y: 100,
+          width: 224,
+          height: 126,
+        });
+        nodes.push(structuredClone(createdNode));
+        return {
+          node: createdNode,
+          source_node_id: req.source_node_id,
+          task: makeTaskSummary({ id: `task-angle-${createdSeq}`, node_id: createdNode.node.id }),
+          linked_edge: linkedEdge,
+        };
+      }
       if (method === "Nodes.ListNodeVersions") {
         return structuredClone(options.versionPreview?.versions ?? []);
       }
       if (method === "Projects.GetCanvas") {
-        if (uploads.length > 0) eventOrder.push("reload");
+        if (submissions.length > 0) eventOrder.push("reload");
         const defaultReload = async () => ({
           project: structuredClone(project),
           nodes: structuredClone(nodes),
           groups: [],
         });
-        if (uploads.length > 0 && options.onReload) {
+        if (submissions.length > 0 && options.onReload) {
           return await options.onReload(defaultReload);
         }
         return await defaultReload();
@@ -286,7 +251,7 @@ function mountAngleWorkspace(options: MountAngleWorkspaceOptions = {}) {
     globalThis.Image = originalImage;
   });
 
-  return { project, sourceMedia, nodes, uploads, fetchedPaths, eventOrder, backend };
+  return { project, sourceMedia, nodes, submissions, fetchedPaths, eventOrder, backend };
 }
 
 async function clickSourceNodeMenu(): Promise<void> {
@@ -315,7 +280,7 @@ async function openAngleModalFromCanvasMenu(
     () =>
       Boolean(view.queryTestID("image-angle-modal")) &&
       Boolean(view.queryTestID("image-angle-card")) &&
-      Boolean(view.queryTestID("image-angle-model-display")),
+      Boolean(view.queryTestID("image-angle-model-select")?.textContent?.includes("MiniMax-H3-Image")),
     "angle modal ready",
   );
 }
@@ -361,41 +326,17 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
     },
   };
 
-  function installHookFetch(
-    handler: (
-      body: Record<string, unknown>,
-      signal: AbortSignal | null,
-    ) => Promise<Response> | Response,
+  function installHookMygo(
+    handler: (req: SubmitImageAngleTaskRequest) => Promise<SubmitImageEditTaskResult> | SubmitImageEditTaskResult,
   ) {
-    const calls: Array<{ url: URL; body: Record<string, unknown>; signal: AbortSignal | null }> =
-      [];
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      let raw = "";
-      if (typeof input === "string") raw = input;
-      else if (input instanceof URL) raw = input.toString();
-      else raw = input.url;
-      const url = new URL(raw, "http://127.0.0.1:41234");
-      if (url.pathname === "/upload/image-angle-node") {
-        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-        calls.push({ url, body, signal: init?.signal ?? null });
-        return await handler(body, init?.signal ?? null);
-      }
-      return new Response(new Uint8Array([1, 2, 3, 4]), {
-        status: 200,
-        headers: { "content-type": "image/png" },
-      });
-    }) as typeof fetch;
-    registerCleanup(() => {
-      globalThis.fetch = originalFetch;
-    });
-    return calls;
-  }
-
-  function installHookMygo() {
+    const calls: SubmitImageAngleTaskRequest[] = [];
     const backend = createWorkspaceBackend({
-      handle: async (method) => {
-        if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:41234/upload";
+      handle: async (method, args) => {
+        if (method === "Nodes.SubmitImageAngleTask") {
+          const req = args[0] as SubmitImageAngleTaskRequest;
+          calls.push(req);
+          return await handler(req);
+        }
         return undefined;
       },
     });
@@ -406,6 +347,7 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
     });
+    return calls;
   }
 
   function makeHookCreatedNode(positionX: number, positionY: number): CanvasNode {
@@ -416,7 +358,7 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
         name: "分镜一 换视角",
         name_is_auto: true,
         type_locked: true,
-        current_asset_id: "asset-angle-hook-1",
+        current_asset_id: "",
         node_references: [
           {
             source_node_id: "src-1",
@@ -425,7 +367,6 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
             media: hookSourceMedia,
           },
         ],
-        media: imagePreview("视角成果", { width: 1280, height: 720 }),
       }),
       x: positionX,
       y: positionY,
@@ -434,15 +375,13 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
     });
   }
 
-  test("flushes layouts before posting outside the canvas serial queue, then closes panels, selects the new node, reveals edges, shows the notice, and hands off focus", async () => {
-    installHookMygo();
-    const uploadGate = deferred<Response>();
+  test("flushes layouts before submitting via RPC, closes modal immediately on admission, reveals edge only when linked_edge is true, and hands off focus", async () => {
+    const submitGate = deferred<SubmitImageEditTaskResult>();
+    const reloadGate = deferred<void>();
     let createdNode: CanvasNode | null = null;
-    const requests = installHookFetch(async (body) => {
-      const targetX = Number(body.x);
-      const targetY = Number(body.y);
-      createdNode = makeHookCreatedNode(targetX, targetY);
-      return await uploadGate.promise;
+    const requests = installHookMygo(async () => {
+      createdNode = makeHookCreatedNode(360, 100);
+      return await submitGate.promise;
     });
 
     const events: string[] = [];
@@ -470,6 +409,7 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
         run,
         reloadCanvas: async () => {
           events.push("reload");
+          await reloadGate.promise;
           const node = createdNode;
           if (node) {
             canvasStore.getState().applySnapshot({
@@ -514,7 +454,6 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
     expect(targetRef).toMatchObject({ mode: "angle", sourceNodeID: "src-1" });
     events.length = 0;
 
-    const controller = new AbortController();
     let commitPromise!: Promise<void>;
     await act(async () => {
       commitPromise = apiRef!.commit({
@@ -523,14 +462,12 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
         sourceAssetID: "asset-src-1",
         media: hookSourceMedia,
         payload: hookAnglePayload,
-        signal: controller.signal,
       });
       await Promise.resolve();
     });
-    await waitFor(() => requests.length === 1, "angle remote request started");
+    await waitFor(() => requests.length === 1, "angle RPC started");
     expect(events).toEqual(["flush"]);
-    expect(requests[0]!.signal).toBe(controller.signal);
-    expect(requests[0]!.body).toMatchObject({
+    expect(requests[0]).toEqual({
       project_id: "proj-hook",
       source_node_id: "src-1",
       source_asset_id: "asset-src-1",
@@ -540,19 +477,19 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
       elevation: 10,
       distance: "original",
       extra_prompt: "",
-      x: 360,
-      y: 100,
+      source_bounds: { x: 0, y: 0, width: 0, height: 0, valid: false },
     });
 
-    uploadGate.resolve(
-      new Response(
-        JSON.stringify({
-          node: createdNode!,
-          source_node_id: "src-1",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+    submitGate.resolve({
+      node: createdNode!,
+      source_node_id: "src-1",
+      task: makeTaskSummary({ id: "task-1", node_id: createdNode!.node.id }),
+      linked_edge: true,
+    });
+    await waitFor(() => events.includes("reload"), "reload started");
+    // Modal closes immediately upon admission, before reload settles
+    expect(targetRef).toBeNull();
+    reloadGate.resolve();
     await act(async () => {
       await commitPromise;
     });
@@ -566,7 +503,6 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
       "notice:已创建视角节点「分镜一 换视角」",
       "focus:angle-hook-1",
     ]);
-    expect(targetRef).toBeNull();
     expect(
       canvasStore
         .getState()
@@ -576,19 +512,17 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
     await view.unmount();
   });
 
-  test("skips the upload when the project switches during layout flush and drops stale success callbacks when switching during reload", async () => {
-    installHookMygo();
+  test("skips RPC when project switches during layout flush and drops stale callbacks when switching during reload", async () => {
     let holdFlush = true;
     let holdReload = false;
     const flushGate = deferred<void>();
     const reloadGate = deferred<void>();
-    const requests = installHookFetch(async (body) => {
-      const node = makeHookCreatedNode(Number(body.x), Number(body.y));
-      return new Response(JSON.stringify({ node, source_node_id: "src-1" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    });
+    const requests = installHookMygo(async () => ({
+      node: makeHookCreatedNode(360, 100),
+      source_node_id: "src-1",
+      task: makeTaskSummary({ id: "task-1", node_id: "angle-hook-1" }),
+      linked_edge: false,
+    }));
 
     const events: string[] = [];
     let apiRef: ReturnType<typeof useCanvasDerivedImageEditor> | null = null;
@@ -645,15 +579,13 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
     });
     events.length = 0;
 
-    // 1. 布局冲刷期间切项目 → 不发起远端请求
-    const abortedController = new AbortController();
+    // 1. 布局冲刷期间切项目 → 不发起提交
     const flushCommit = apiRef!.commit({
       mode: "angle",
       sourceNodeID: "src-1",
       sourceAssetID: "asset-src-1",
       media: hookSourceMedia,
       payload: hookAnglePayload,
-      signal: abortedController.signal,
     });
     await waitFor(() => events.includes("flush"), "flush started");
     await view.rerender(createElement(HookHarness, { projectID: "proj-hook-b" }));
@@ -678,7 +610,6 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
       sourceAssetID: "asset-src-1",
       media: hookSourceMedia,
       payload: hookAnglePayload,
-      signal: abortedController.signal,
     });
     await waitFor(() => events.includes("reload"), "reload started");
     expect(requests).toHaveLength(1);
@@ -692,20 +623,16 @@ describe("useCanvasDerivedImageEditor angle orchestration", () => {
   });
 });
 
-describe("Canvas image angle entry, orchestration, and placement", () => {
-  test("opens the angle modal from the node context menu, posts outside the canvas queue, anchors at the predicted right-side slot for a different output aspect, echoes hidden edges, and hands back focus and notice", async () => {
+describe("Canvas image angle entry and orchestration", () => {
+  test("opens the angle modal from the node context menu, submits via RPC, echoes hidden edges when linked, and hands back focus and notice", async () => {
     const clock = installFakeClock(150);
-    const harness = mountAngleWorkspace({
-      existingBlocker: true,
-      resultAspect: { width: 640, height: 960 },
-    });
+    const harness = mountAngleWorkspace();
     const view = await mountWorkspace({ mygo: harness.backend.mygo, project: harness.project });
     await waitFor(
       () => Boolean(document.querySelector('[data-id="src-1"] .node-main-card')),
       "canvas ready",
     );
 
-    // 切换连线显示为「全部隐藏」，验证成线回显只读呈现
     await click(view.byTestID("canvas-connection-visibility-trigger"));
     await waitFor(
       () => Boolean(view.queryTestID("canvas-connection-visibility-hidden")),
@@ -737,7 +664,7 @@ describe("Canvas image angle entry, orchestration, and placement", () => {
       () =>
         Boolean(view.queryTestID("image-angle-modal")) &&
         Boolean(view.queryTestID("image-angle-card")) &&
-        Boolean(view.queryTestID("image-angle-model-display")),
+        Boolean(view.queryTestID("image-angle-model-select")?.textContent?.includes("MiniMax-H3-Image")),
       "angle modal ready",
     );
 
@@ -748,17 +675,12 @@ describe("Canvas image angle entry, orchestration, and placement", () => {
     await waitFor(
       () =>
         view.queryTestID("image-angle-modal") === null &&
-        harness.uploads.length === 1 &&
+        harness.submissions.length === 1 &&
         canvasStore.getState().records.some((record) => record.node.id === "angle-1"),
-      "angle upload committed and canvas reloaded",
+      "angle task submitted and canvas reloaded",
     );
 
-    const upload = harness.uploads[0]!;
-    expect(upload.method).toBe("POST");
-    expect(upload.url.pathname).toBe("/upload/image-angle-node");
-    expect(upload.contentType).toBe("application/json");
-    expect(upload.signal).toBeInstanceOf(AbortSignal);
-    expect(upload.body).toEqual({
+    expect(harness.submissions[0]).toEqual({
       project_id: "proj-angle-1",
       source_node_id: "src-1",
       source_asset_id: "asset-src-1",
@@ -768,19 +690,11 @@ describe("Canvas image angle entry, orchestration, and placement", () => {
       elevation: 10,
       distance: "original",
       extra_prompt: "保留红色外套",
-      x: 360,
-      y: 250,
+      source_bounds: { x: 0, y: 0, width: 0, height: 0, valid: false },
     });
-    expect(harness.eventOrder).toEqual(["upload", "reload"]);
+    expect(harness.eventOrder).toEqual(["submit", "reload"]);
 
-    // 成果实际画幅与源图不同仍锚定于预测坐标，并按真实比例保存布局
     const created = canvasStore.getState().records.find((record) => record.node.id === "angle-1")!;
-    expect(created.x).toBe(360);
-    expect(created.y).toBe(250);
-    expect(created.node.media?.width).toBe(640);
-    expect(created.node.media?.height).toBe(960);
-    expect(created.width).toBe(224);
-    expect(created.height).toBe(336);
     expect(created.node.name).toBe("分镜一 换视角");
     expect(
       canvasStore
@@ -813,73 +727,7 @@ describe("Canvas image angle entry, orchestration, and placement", () => {
     );
   });
 
-  test("stagger rejects sequential same-aspect angle nodes into the next non-overlapping right-side slots", async () => {
-    const harness = mountAngleWorkspace({ existingBlocker: true });
-    const view = await mountWorkspace({ mygo: harness.backend.mygo, project: harness.project });
-    await waitFor(
-      () => Boolean(document.querySelector('[data-id="src-1"] .node-main-card')),
-      "canvas ready",
-    );
-
-    await openAngleModalFromCanvasMenu(view);
-    await selectOption(view, "image-angle-preset-select", "image-angle-preset-option-front_right");
-    await click(view.byTestID("image-angle-submit"));
-    await waitFor(
-      () =>
-        harness.uploads.length === 1 &&
-        view.queryTestID("image-angle-modal") === null &&
-        canvasStore.getState().records.some((record) => record.node.id === "angle-1"),
-      "first angle node ready",
-    );
-    expect([harness.uploads[0]!.body.x, harness.uploads[0]!.body.y]).toEqual([360, 250]);
-
-    await openAngleModalFromCanvasMenu(view);
-    await selectOption(view, "image-angle-preset-select", "image-angle-preset-option-front_left");
-    await click(view.byTestID("image-angle-submit"));
-    await waitFor(
-      () =>
-        harness.uploads.length === 2 &&
-        view.queryTestID("image-angle-modal") === null &&
-        canvasStore.getState().records.some((record) => record.node.id === "angle-2"),
-      "second angle node ready",
-    );
-    expect([harness.uploads[1]!.body.x, harness.uploads[1]!.body.y]).toEqual([360, 400]);
-    const second = canvasStore.getState().records.find((record) => record.node.id === "angle-2")!;
-    expect(second.node.name).toBe("分镜一 换视角 2");
-  });
-
-  test("predicts a non-overlapping right-side slot from decoded natural dimensions for portrait EXIF images", async () => {
-    const harness = mountAngleWorkspace({
-      existingBlocker: true,
-      sourceMediaSize: { width: 800, height: 400 },
-      naturalWidth: 400,
-      naturalHeight: 800,
-      resultAspect: { width: 400, height: 800 },
-    });
-    const view = await mountWorkspace({ mygo: harness.backend.mygo, project: harness.project });
-    await waitFor(
-      () => Boolean(document.querySelector('[data-id="src-1"] .node-main-card')),
-      "canvas ready",
-    );
-
-    await openAngleModalFromCanvasMenu(view);
-    await selectOption(view, "image-angle-preset-select", "image-angle-preset-option-front_right");
-    await click(view.byTestID("image-angle-submit"));
-    await waitFor(
-      () =>
-        harness.uploads.length === 1 &&
-        view.queryTestID("image-angle-modal") === null &&
-        canvasStore.getState().records.some((record) => record.node.id === "angle-1"),
-      "portrait angle node ready",
-    );
-    expect([harness.uploads[0]!.body.x, harness.uploads[0]!.body.y]).toEqual([360, 572]);
-    const created = canvasStore.getState().records.find((record) => record.node.id === "angle-1")!;
-    expect(created.x).toBe(360);
-    expect(created.y).toBe(572);
-    expect(created.y).toBeGreaterThan(100 + 126);
-  });
-
-  test("shows a reload-failed notice after upload succeeds but canvas reload fails", async () => {
+  test("shows a reload-failed notice after RPC succeeds but canvas reload fails", async () => {
     const harness = mountAngleWorkspace({
       onReload: async () => {
         throw new Error("reload boom");
@@ -906,111 +754,12 @@ describe("Canvas image angle entry, orchestration, and placement", () => {
       "reload failed notice",
     );
     expect(view.byTestID("canvas-notice").textContent).toBe(expected);
-    expect(harness.eventOrder).toEqual(["upload", "reload"]);
-  });
-
-  test("aborts the in-flight angle request and discards the stale result when the source node is removed", async () => {
-    const uploadStarted = deferred<void>();
-    let requestSignal: AbortSignal | null = null;
-    const harness = mountAngleWorkspace({
-      onUpload: (_body, signal) => {
-        requestSignal = signal;
-        uploadStarted.resolve();
-        return new Promise<Response>((_resolve, reject) => {
-          signal?.addEventListener("abort", () => {
-            reject(new DOMException("Aborted", "AbortError"));
-          });
-        });
-      },
-    });
-    const view = await mountWorkspace({ mygo: harness.backend.mygo, project: harness.project });
-    await waitFor(
-      () => Boolean(document.querySelector('[data-id="src-1"] .node-main-card')),
-      "canvas ready",
-    );
-
-    await openAngleModalFromCanvasMenu(view);
-    await selectOption(view, "image-angle-preset-select", "image-angle-preset-option-front_right");
-    await click(view.byTestID("image-angle-submit"));
-    await uploadStarted.promise;
-    await waitFor(() => harness.uploads.length === 1, "upload started");
-    expect(requestSignal).not.toBeNull();
-    expect(requestSignal!.aborted).toBe(false);
-
-    await act(async () => {
-      harness.backend.emit("resourceChanged", {
-        resource: "node",
-        kind: "deleted",
-        id: "src-1",
-        project_id: "proj-angle-1",
-        revision: 99,
-      });
-    });
-    await waitFor(
-      () => view.queryTestID("image-angle-modal") === null,
-      "modal closed on source removal",
-    );
-    await waitFor(() => requestSignal!.aborted, "abort signal propagated");
-    await flushMicrotasks(3);
-    expect(view.queryTestID("canvas-notice")).toBeNull();
-    expect(view.queryTestID("canvas-error")).toBeNull();
-    expect(harness.uploads).toHaveLength(1);
-    expect(canvasStore.getState().records.some((record) => record.node.id === "angle-1")).toBe(
-      false,
-    );
-  });
-
-  test("aborts the in-flight angle request and skips stale callbacks when the project switches", async () => {
-    const uploadStarted = deferred<void>();
-    let requestSignal: AbortSignal | null = null;
-    const harness = mountAngleWorkspace({
-      onUpload: (_body, signal) => {
-        requestSignal = signal;
-        uploadStarted.resolve();
-        return new Promise<Response>((_resolve, reject) => {
-          signal?.addEventListener("abort", () => {
-            reject(new DOMException("Aborted", "AbortError"));
-          });
-        });
-      },
-    });
-    const view = await mountWorkspace({ mygo: harness.backend.mygo, project: harness.project });
-    await waitFor(
-      () => Boolean(document.querySelector('[data-id="src-1"] .node-main-card')),
-      "canvas ready",
-    );
-
-    await openAngleModalFromCanvasMenu(view);
-    await selectOption(view, "image-angle-preset-select", "image-angle-preset-option-high");
-    await click(view.byTestID("image-angle-submit"));
-    await uploadStarted.promise;
-    await waitFor(() => harness.uploads.length === 1, "upload started");
-
-    const nextProject = makeProject({ id: "proj-angle-2", name: "另一个项目" });
-    await view.rerender(
-      createElement(
-        SettingsModalProvider,
-        null,
-        createElement(Workspace, { project: nextProject, onBack: () => {} }),
-      ),
-    );
-    await waitFor(
-      () => view.queryTestID("image-angle-modal") === null,
-      "modal closed on project switch",
-    );
-    await waitFor(() => requestSignal!.aborted, "abort signal propagated on project switch");
-    await flushMicrotasks(3);
-    expect(view.queryTestID("canvas-notice")).toBeNull();
-    expect(view.queryTestID("canvas-error")).toBeNull();
-    expect(harness.uploads).toHaveLength(1);
-    expect(canvasStore.getState().records.some((record) => record.node.id === "angle-1")).toBe(
-      false,
-    );
+    expect(harness.eventOrder).toEqual(["submit", "reload"]);
   });
 });
 
-describe("MediaViewer angle entries and image_angle source info", () => {
-  test("closes the viewer and opens the angle modal from a historical version quick preview with the preview asset and media", async () => {
+describe("MediaViewer angle entries", () => {
+  test("closes the viewer and opens the angle modal from a historical version quick preview without revealing an edge when linked_edge is false", async () => {
     const v1Media = imagePreview("历史版本", {
       media_url: "/media/history-v1.png",
       width: 1024,
@@ -1048,6 +797,13 @@ describe("MediaViewer angle entries and image_angle source info", () => {
       "canvas ready",
     );
 
+    await click(view.byTestID("canvas-connection-visibility-trigger"));
+    await waitFor(
+      () => Boolean(view.queryTestID("canvas-connection-visibility-hidden")),
+      "visibility menu",
+    );
+    await click(view.byTestID("canvas-connection-visibility-hidden"));
+
     await click(view.byTestID("version-trigger-src-1"));
     await waitFor(
       () => Boolean(document.querySelector('[data-version-id="v1"]')),
@@ -1078,14 +834,17 @@ describe("MediaViewer angle entries and image_angle source info", () => {
     await selectOption(view, "image-angle-preset-select", "image-angle-preset-option-front_right");
     await click(view.byTestID("image-angle-submit"));
     await waitFor(
-      () => harness.uploads.length === 1 && view.queryTestID("image-angle-modal") === null,
+      () => harness.submissions.length === 1 && view.queryTestID("image-angle-modal") === null,
       "angle committed from history preview",
     );
-    expect(harness.uploads[0]!.body).toMatchObject({
+    expect(harness.submissions[0]).toMatchObject({
       source_node_id: "src-1",
       source_asset_id: "asset-src-history",
       azimuth: 45,
       elevation: 10,
     });
+    await flushMicrotasks(4);
+    await flushResizeObservers();
+    expect(document.querySelector('.react-flow__edge[data-id="src-1->angle-1"]')).toBeNull();
   });
 });

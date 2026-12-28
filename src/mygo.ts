@@ -66,6 +66,7 @@ export interface Asset {
   project_id: string;
   kind: string;
   status?: string;
+  visibility?: string;
   blob_id: string;
   text_body: string;
   name: string;
@@ -146,6 +147,19 @@ export interface AssetUsage {
   location: string;
   output_asset_id: string;
   output_name: string;
+}
+
+export interface BatchCancelResult {
+  batch_id: string;
+  outcome: CancelOutcome;
+  tasks: TaskSummary[];
+  errors?: BatchMemberError[];
+}
+
+export interface BatchControlResult {
+  batch_id: string;
+  tasks: TaskSummary[];
+  errors?: BatchMemberError[];
 }
 
 export interface BatchExportAssetCandidate {
@@ -260,6 +274,12 @@ export interface BatchExportResult {
 
 export type BatchExportSource = "canvas_nodes" | "project_assets";
 
+export interface BatchMemberError {
+  task_id: string;
+  code: string;
+  params?: Record<string, string>;
+}
+
 export type BindingStatus = "resolved" | "unavailable";
 
 export interface BuiltinMediaModelInfo {
@@ -280,23 +300,6 @@ export type CancelOutcome = "cancelled" | "accepted" | "already_completed" | "un
 export interface CancelTaskResult {
   outcome: CancelOutcome;
   task: TaskSummary;
-}
-
-export interface CandidateSummary {
-  id: string;
-  candidate_index: number;
-  status: TaskStatus;
-  submit_evidence: SubmitEvidence;
-  allowed_actions: TaskAllowedAction[];
-  progress: number;
-  error_code: string;
-  error_params: Record<string, string>;
-  output_asset_id: string;
-  version_id: string;
-  version_number: number;
-  created_at: number;
-  updated_at: number;
-  finished_at: number;
 }
 
 export interface Canvas {
@@ -527,6 +530,14 @@ export interface DeletedReferenceSnapshot {
   slot_id?: string;
 }
 
+export interface DerivedNodeBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  valid: boolean;
+}
+
 export interface DesignSheet {
   id: string;
   scope: string;
@@ -669,8 +680,6 @@ export interface EvaluatedSummaryItem {
   locked: boolean;
 }
 
-export type ExecutionMode = "single" | "native_batch" | "fanout";
-
 export interface ExtractVideoFrameNodeRequest {
   project_id: string;
   source_node_id: string;
@@ -691,13 +700,7 @@ export interface Folder {
   updated_at: number;
 }
 
-/** ImageEditModelsResult 是视角编辑可用模型只读视图；只读保护态返回空列表且不抛错 */
 export interface ImageEditModelsResult {
-  protected_mode: boolean;
-  models: ModelSummary[];
-}
-
-export interface ImageInpaintModelsResult {
   protected_mode: boolean;
   models: ModelSummary[];
 }
@@ -713,29 +716,6 @@ export interface ImportLibraryMediaInput {
 export interface ImportNodeMediaResult {
   node: Node;
   previous_asset_id: string;
-}
-
-export type JobStatus = "queued" | "running" | "archiving" | "succeeded" | "failed" | "cancelled";
-
-export interface JobSummary {
-  id: string;
-  project_id: string;
-  operation: string;
-  status: JobStatus;
-  progress: number;
-  source_node_id: string;
-  source_node_name: string;
-  source_node_kind: string;
-  source_asset_id: string;
-  output_node_id?: string;
-  output_node_name?: string;
-  output_node_kind?: string;
-  output_asset_id?: string;
-  error_code?: string;
-  error_params?: Record<string, string>;
-  created_at: number;
-  updated_at: number;
-  finished_at?: number;
 }
 
 export interface LLMProtocolInfo {
@@ -881,7 +861,8 @@ export interface NodeVersion {
   project_id: string;
   node_id: string;
   task_id: string;
-  candidate_index: number;
+  batch_id: string;
+  batch_index: number;
   version_number: number;
   output_asset_id: string;
   created_at: number;
@@ -1021,6 +1002,11 @@ export interface ProjectSummary {
   cover_media_url: string;
   cover_media_kind: string;
   cover_thumbnail_url?: string;
+}
+
+export interface ProjectTasksSnapshot {
+  list_tasks: TaskSummary[];
+  node_latest_tasks: TaskSummary[];
 }
 
 /** PromptToken 是供应商无关的节点配置提示词片段；ref token 绑定 ReferenceSlot.id */
@@ -1313,6 +1299,26 @@ export interface SubmitAudioFadeRequest {
 
 export type SubmitEvidence = "not_sent" | "rejected" | "accepted" | "ambiguous";
 
+export interface SubmitImageAngleTaskRequest {
+  project_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  provider_id: string;
+  model_id: string;
+  azimuth: number;
+  elevation: number;
+  distance: string;
+  extra_prompt?: string;
+  source_bounds: DerivedNodeBounds;
+}
+
+export interface SubmitImageEditTaskResult {
+  node: CanvasNode;
+  task: TaskSummary;
+  source_node_id: string;
+  linked_edge: boolean;
+}
+
 export interface SubmitVideoMuxAudioRequest {
   project_id: string;
   source_node_id: string;
@@ -1369,38 +1375,57 @@ export interface SubmitVideoTrimRequest {
 
 export type TaskAllowedAction = "withdraw" | "cancel" | "stop" | "refresh" | "abandon" | "retry_failed" | "retry" | "open_settings";
 
-export type TaskStatus = "pending" | "submitting" | "queued" | "running" | "archiving" | "uncertain" | "succeeded" | "partial_succeeded" | "failed" | "cancelled" | "abandoned";
+export type TaskDriverKind = "cloud" | "local";
+
+/**
+ * TaskProgressEvent carries high-frequency in-memory execution progress without
+ * bumping platform.Changes revisions or invalidating SQLite read models.
+ */
+export interface TaskProgressEvent {
+  task_id: string;
+  seq: number;
+  phase: string;
+  percent: number;
+}
+
+export type TaskStatus = "pending" | "submitting" | "queued" | "running" | "archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
 
 export interface TaskSummary {
   id: string;
   project_id: string;
   node_id: string;
   node_kind: string;
+  target_kind: TaskTargetKind;
+  driver_kind: TaskDriverKind;
+  operation: string;
+  source_node_id: string;
+  derived_params_json: string;
+  output_node_id: string;
+  batch_id: string;
+  batch_index: number;
   provider_id: string;
   model_id: string;
   status: TaskStatus;
   submit_evidence: SubmitEvidence;
   cancel_capability: CancelCapability;
   allowed_actions: TaskAllowedAction[];
+  batch_allowed_actions?: TaskAllowedAction[];
   protected_mode: boolean;
-  requested_count: number;
-  execution_mode: ExecutionMode;
-  succeeded_count: number;
-  failed_count: number;
-  cancelled_count: number;
-  uncertain_count: number;
-  adopted_version_id: string;
-  candidates: CandidateSummary[];
   remote_task_id: string;
   progress: number;
   finish_reason: string;
   error_code: string;
   error_params: Record<string, string>;
   output_asset_id: string;
+  version_id: string;
+  version_number: number;
   created_at: number;
   updated_at: number;
   finished_at: number;
+  hidden_at: number;
 }
+
+export type TaskTargetKind = "node" | "derived";
 
 export interface TextCapabilities {
   vision: boolean;
@@ -1687,6 +1712,9 @@ export const Nodes = {
   setNodeMediaFromFile(nodeID: string, sourcePath: string): Promise<ImportNodeMediaResult> {
     return call("Nodes.SetNodeMediaFromFile", nodeID, sourcePath);
   },
+  submitImageAngleTask(req: SubmitImageAngleTaskRequest): Promise<SubmitImageEditTaskResult> {
+    return call("Nodes.SubmitImageAngleTask", req);
+  },
   submitNodeTask(id: string): Promise<TaskSummary> {
     return call("Nodes.SubmitNodeTask", id);
   },
@@ -1699,8 +1727,8 @@ export const Nodes = {
 } as const;
 
 export const Generation = {
-  abandonCandidate(taskID: string, candidateIndex: number): Promise<TaskSummary> {
-    return call("Generation.AbandonCandidate", taskID, candidateIndex);
+  abandonBatch(batchID: string): Promise<BatchControlResult> {
+    return call("Generation.AbandonBatch", batchID);
   },
   abandonTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.AbandonTask", taskID);
@@ -1708,8 +1736,8 @@ export const Generation = {
   attachTextTaskStream(taskID: string): Promise<TextStreamSnapshot> {
     return call("Generation.AttachTextTaskStream", taskID);
   },
-  cancelCandidate(taskID: string, candidateIndex: number): Promise<CancelTaskResult> {
-    return call("Generation.CancelCandidate", taskID, candidateIndex);
+  cancelBatch(batchID: string): Promise<BatchCancelResult> {
+    return call("Generation.CancelBatch", batchID);
   },
   cancelTask(taskID: string): Promise<CancelTaskResult> {
     return call("Generation.CancelTask", taskID);
@@ -1726,6 +1754,9 @@ export const Generation = {
   enableProviderModel(providerID: string, modelID: string): Promise<ProviderSummary> {
     return call("Generation.EnableProviderModel", providerID, modelID);
   },
+  getProjectTasksSnapshot(projectID: string, recentLimit: number): Promise<ProjectTasksSnapshot> {
+    return call("Generation.GetProjectTasksSnapshot", projectID, recentLimit);
+  },
   getProvidersState(): Promise<ProvidersState> {
     return call("Generation.GetProvidersState");
   },
@@ -1735,20 +1766,26 @@ export const Generation = {
   getTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.GetTask", taskID);
   },
-  listImageEditModels(): Promise<ImageEditModelsResult> {
-    return call("Generation.ListImageEditModels");
+  hideBatch(batchID: string): Promise<BatchControlResult> {
+    return call("Generation.HideBatch", batchID);
   },
-  listImageInpaintModels(): Promise<ImageInpaintModelsResult> {
-    return call("Generation.ListImageInpaintModels");
+  hideCompletedTasks(projectID: string): Promise<number> {
+    return call("Generation.HideCompletedTasks", projectID);
+  },
+  hideTask(taskID: string): Promise<TaskSummary> {
+    return call("Generation.HideTask", taskID);
+  },
+  listBatchTasks(batchID: string): Promise<TaskSummary[]> {
+    return call("Generation.ListBatchTasks", batchID);
+  },
+  listImageEditModels(minReferenceImages: number): Promise<ImageEditModelsResult> {
+    return call("Generation.ListImageEditModels", minReferenceImages);
   },
   listModels(nodeKind: string): Promise<ModelSummary[]> {
     return call("Generation.ListModels", nodeKind);
   },
   listOptions(providerID: string, modelID: string, paramKey: string, refresh: boolean): Promise<DynamicOptionsResult> {
     return call("Generation.ListOptions", providerID, modelID, paramKey, refresh);
-  },
-  listProjectTasks(projectID: string): Promise<TaskSummary[]> {
-    return call("Generation.ListProjectTasks", projectID);
   },
   listTextModelReferences(): Promise<TextModelReference[]> {
     return call("Generation.ListTextModelReferences");
@@ -1759,8 +1796,8 @@ export const Generation = {
   pingProvider(input: PingProviderInput): Promise<PingResult> {
     return call("Generation.PingProvider", input);
   },
-  refreshCandidate(taskID: string, candidateIndex: number): Promise<TaskSummary> {
-    return call("Generation.RefreshCandidate", taskID, candidateIndex);
+  refreshBatch(batchID: string): Promise<BatchControlResult> {
+    return call("Generation.RefreshBatch", batchID);
   },
   refreshTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.RefreshTask", taskID);
@@ -1777,11 +1814,11 @@ export const Generation = {
   resolveTextModel(input: ResolveTextModelInput): Promise<TextModelResolution> {
     return call("Generation.ResolveTextModel", input);
   },
-  retryCandidate(taskID: string, candidateIndex: number): Promise<TaskSummary> {
-    return call("Generation.RetryCandidate", taskID, candidateIndex);
+  retryBatchFailed(batchID: string): Promise<BatchControlResult> {
+    return call("Generation.RetryBatchFailed", batchID);
   },
-  retryFailedCandidates(taskID: string): Promise<TaskSummary> {
-    return call("Generation.RetryFailedCandidates", taskID);
+  retryTask(taskID: string): Promise<TaskSummary> {
+    return call("Generation.RetryTask", taskID);
   },
   stopTextTask(taskID: string): Promise<StopTextTaskResult> {
     return call("Generation.StopTextTask", taskID);
@@ -1789,8 +1826,8 @@ export const Generation = {
   updateProvider(input: UpdateProviderInput): Promise<ProviderSummary> {
     return call("Generation.UpdateProvider", input);
   },
-  withdrawCandidate(taskID: string, candidateIndex: number): Promise<TaskSummary> {
-    return call("Generation.WithdrawCandidate", taskID, candidateIndex);
+  withdrawBatch(batchID: string): Promise<BatchControlResult> {
+    return call("Generation.WithdrawBatch", batchID);
   },
   withdrawTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.WithdrawTask", taskID);
@@ -1887,36 +1924,30 @@ export const MediaFiles = {
   },
 } as const;
 
-export const MediaJobs = {
-  cancelJob(jobID: string): Promise<JobSummary> {
-    return call("MediaJobs.CancelJob", jobID);
-  },
+export const Tasks = {
   listOverlayFonts(): Promise<OverlayFontCatalog> {
-    return call("MediaJobs.ListOverlayFonts");
-  },
-  listProjectJobs(projectID: string): Promise<JobSummary[]> {
-    return call("MediaJobs.ListProjectJobs", projectID);
+    return call("Tasks.ListOverlayFonts");
   },
   probeVideoAudio(projectID: string, assetID: string): Promise<VideoAudioProbeResult> {
-    return call("MediaJobs.ProbeVideoAudio", projectID, assetID);
+    return call("Tasks.ProbeVideoAudio", projectID, assetID);
   },
-  submitAudioFade(req: SubmitAudioFadeRequest): Promise<JobSummary> {
-    return call("MediaJobs.SubmitAudioFade", req);
+  submitAudioFade(req: SubmitAudioFadeRequest): Promise<TaskSummary> {
+    return call("Tasks.SubmitAudioFade", req);
   },
-  submitVideoMuxAudio(req: SubmitVideoMuxAudioRequest): Promise<JobSummary> {
-    return call("MediaJobs.SubmitVideoMuxAudio", req);
+  submitVideoMuxAudio(req: SubmitVideoMuxAudioRequest): Promise<TaskSummary> {
+    return call("Tasks.SubmitVideoMuxAudio", req);
   },
-  submitVideoOverlayText(req: SubmitVideoOverlayTextRequest): Promise<JobSummary> {
-    return call("MediaJobs.SubmitVideoOverlayText", req);
+  submitVideoOverlayText(req: SubmitVideoOverlayTextRequest): Promise<TaskSummary> {
+    return call("Tasks.SubmitVideoOverlayText", req);
   },
-  submitVideoOverlayWatermark(req: SubmitVideoOverlayWatermarkRequest): Promise<JobSummary> {
-    return call("MediaJobs.SubmitVideoOverlayWatermark", req);
+  submitVideoOverlayWatermark(req: SubmitVideoOverlayWatermarkRequest): Promise<TaskSummary> {
+    return call("Tasks.SubmitVideoOverlayWatermark", req);
   },
-  submitVideoSpeed(req: SubmitVideoSpeedRequest): Promise<JobSummary> {
-    return call("MediaJobs.SubmitVideoSpeed", req);
+  submitVideoSpeed(req: SubmitVideoSpeedRequest): Promise<TaskSummary> {
+    return call("Tasks.SubmitVideoSpeed", req);
   },
-  submitVideoTrim(req: SubmitVideoTrimRequest): Promise<JobSummary> {
-    return call("MediaJobs.SubmitVideoTrim", req);
+  submitVideoTrim(req: SubmitVideoTrimRequest): Promise<TaskSummary> {
+    return call("Tasks.SubmitVideoTrim", req);
   },
 } as const;
 
@@ -2148,6 +2179,5 @@ export const events = {
   textStream: event<TextStreamEvent>("textStream"),
   /** BatchExportProgress 是独立于 resourceChanged 的批量导出进度频道，不参与全局 revision */
   batchExportProgress: event<BatchExportProgress>("batchExportProgress"),
-  /** LocalMediaJobEvent 是独立于 resourceChanged 的本地媒体处理进度与状态频道，不参与全局 revision */
-  localMediaJobEvent: event<JobSummary>("localMediaJobEvent"),
+  taskProgress: event<TaskProgressEvent>("taskProgress"),
 } as const;

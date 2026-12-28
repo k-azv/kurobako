@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { act, useState } from "react";
 import { ParameterControl } from "@/features/configuration/ConfigurationControls";
-import { ConfigurationModelPicker } from "@/features/configuration/configurationFooter";
+import { ModelPicker, modelKey } from "@/components/shared/ModelPicker";
 import { EnsureQueryClientProvider } from "@/api/queries";
 import { hasOpenEscapeLayer } from "@/lib/uiTargets";
 import { Generation, type DynamicOptionsResult, type EvaluatedParam, type ModelSummary } from "@/mygo";
@@ -45,12 +45,20 @@ async function renderModelPicker({
   models,
   providerID = "provider-a",
   modelID = "alpha",
+  modelStatus,
+  modelUnavailable = false,
+  modelReason = "",
+  modelDisplay,
   onOpenProviders = () => {},
   changeModel = () => {},
 }: {
   models: ModelSummary[];
   providerID?: string;
   modelID?: string;
+  modelStatus?: string;
+  modelUnavailable?: boolean;
+  modelReason?: string;
+  modelDisplay?: { name: string; provider: string };
   onOpenProviders?: () => void;
   changeModel?: (providerID: string, modelID: string) => void;
 }) {
@@ -66,19 +74,29 @@ async function renderModelPicker({
       (candidate) => candidate.provider_id === providerID && candidate.model_id === modelID,
     );
     return (
-      <ConfigurationModelPicker
-        modelPopoverOpen={open}
-        setModelPopoverOpen={setOpen}
-        readOnly={readOnlyNow}
-        modelDisplay={{ name: cur?.display_name ?? modelID, provider: cur?.provider_name ?? "" }}
-        modelUnavailable={false}
-        modelReason=""
+      <ModelPicker
+        open={open}
+        onOpenChange={setOpen}
+        disabled={readOnlyNow}
+        suspended={suspendedNow}
+        modelDisplay={
+          modelDisplay ?? {
+            name: cur?.display_name ?? modelID,
+            provider: cur?.provider_name ?? "",
+          }
+        }
+        modelStatus={modelStatus}
+        modelUnavailable={modelUnavailable}
+        modelReason={modelReason}
         onOpenProviders={onOpenProviders}
         models={models}
         providerID={providerID}
         modelID={modelID}
-        changeModel={changeModel}
-        suspended={suspendedNow}
+        onChangeModel={changeModel}
+        triggerTestID="configuration-model-trigger"
+        popoverTestID="configuration-model-popover"
+        statusTestID="configuration-model-status"
+        manageProvidersTestID="config-manage-providers"
       />
     );
   }
@@ -145,10 +163,35 @@ describe("configuration comboboxes", () => {
     expect(liveText(".configuration-model-empty")).toBe("没有匹配的搜索结果");
     await picker.unmount();
 
-    const emptyCatalog = await renderModelPicker({ models: [] });
+    const emptyCatalog = await renderModelPicker({ models: [], modelID: "" });
     await emptyCatalog.open();
     expect(liveText(".configuration-model-empty")).toBe("还没有可用的模型");
     expect(liveText('[data-testid="configuration-model-status"]')).toBe("没有可用的模型");
+    await emptyCatalog.unmount();
+
+    const single = [sampleModels[0]!];
+    expect(modelKey(single[0]!)).toBe("provider-a\u0000alpha");
+    const singleCatalog = await renderModelPicker({ models: single });
+    await singleCatalog.open();
+    expect(groupLabels()).toEqual(["当前使用"]);
+    expect(optionRows()).toHaveLength(1);
+    expect(liveText('[data-testid="configuration-model-status"]')).toBe("1 个可用模型");
+    await singleCatalog.unmount();
+
+    const protectedCatalog = await renderModelPicker({
+      models: [],
+      modelStatus: "unavailable",
+      modelUnavailable: true,
+      modelReason: "供应商配置处于只读保护模式",
+      modelDisplay: { name: "选择模型", provider: "只读保护" },
+    });
+    const protectedTrigger = protectedCatalog.byTestID("configuration-model-trigger");
+    expect(protectedTrigger.dataset.modelStatus).toBe("unavailable");
+    expect(protectedTrigger.dataset.unavailable).toBe("true");
+    expect(protectedTrigger.getAttribute("title")).toBe("供应商配置处于只读保护模式");
+    expect(protectedTrigger.textContent).toContain("只读保护");
+    await protectedCatalog.open();
+    expect(protectedCatalog.queryTestID("config-manage-providers")).not.toBeNull();
   });
 
   test("model combobox navigates with keyboard, selects with pointer, hands off to provider manager and closes when suspended", async () => {

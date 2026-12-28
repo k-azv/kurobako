@@ -28,6 +28,8 @@ from e2e.video_trim_flow import (
     _canvas_entries_by_id,
     _close_task_list,
     _ensure_focus,
+    _list_cloud_tasks,
+    _list_project_tasks,
     _lookup_asset_disk_path,
     _lookup_node_asset_disk_info,
     _make_transcode_stress_mp4,
@@ -488,15 +490,15 @@ def _viewport_transform(automation: Automation) -> str:
     )
 
 
-def _wait_speed_job_succeeded(automation: Automation, project_id: str, source_asset_id: str, known_ids: set[str], label: str) -> dict[str, Any]:
+def _wait_speed_job_succeeded(automation: Automation, project_id: str, source_node_id: str, known_ids: set[str], label: str) -> dict[str, Any]:
     return wait_until(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("id") not in known_ids
                 and j.get("operation") == "video_speed"
-                and j.get("source_asset_id") == source_asset_id
+                and j.get("source_node_id") == source_node_id
                 and j.get("status") == "succeeded"
             ),
             None,
@@ -515,7 +517,7 @@ def _verify_preview_and_long_video_guard(
     tone_video_id: str,
 ) -> None:
     """验证实时预览（normal 原生变速与 ping_pong rAF 步进无报错）及 >60s 倒放/往返守卫切回正放恢复"""
-    jobs_before = len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id))
+    jobs_before = len(_list_project_tasks(automation, project_id))
 
     # 1. 在带音轨短视频上验证 normal 2× 真实 playbackRate 预览与 ping_pong 2× 虚拟播放头推进
     dom.context_menu(automation, f'[data-id="{tone_video_id}"] .node-main-card')
@@ -623,7 +625,7 @@ def _verify_preview_and_long_video_guard(
     )
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-speed-modal]", "62s guard modal closed", absent=True)
-    assert len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)) == jobs_before
+    assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
 
 def _run_viewer_historical_v1_speed_flow(
@@ -642,7 +644,7 @@ def _run_viewer_historical_v1_speed_flow(
     v2_id = str(mv_before["selected_version_id"])
     v2_asset_id = str(mv_before["current_asset_id"])
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
-    known_ids = {str(j["id"]) for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)}
+    known_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
 
     def open_v1_viewer() -> None:
         v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
@@ -663,7 +665,7 @@ def _run_viewer_historical_v1_speed_flow(
     _wait_video_speed_modal_ready(automation, "viewer orb speed modal")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-speed-modal]", "orb speed modal escaped", absent=True)
-    assert {str(j["id"]) for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)} == known_ids
+    assert {str(j["id"]) for j in _list_project_tasks(automation, project_id)} == known_ids
 
     # 2. 舞台右键菜单入口 -> 先关查看器再开 VideoSpeedModal -> 提交历史 V1 normal 2× sync（无音轨）
     open_v1_viewer()
@@ -689,7 +691,7 @@ def _run_viewer_historical_v1_speed_flow(
     dom.wait_selector(automation, "[data-testid=video-speed-modal]", "historical V1 speed modal closed", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "speed queued notice shown", visible=True)
 
-    job = _wait_speed_job_succeeded(automation, project_id, v1_asset_id, known_ids, "historical V1 normal 2x succeeded")
+    job = _wait_speed_job_succeeded(automation, project_id, mv_video_id, known_ids, "historical V1 normal 2x succeeded")
     out_id = str(job["output_node_id"])
     wait_for(
         automation,
@@ -746,10 +748,10 @@ def _run_reverse_and_ping_pong_media_checks(
     tone_before: dict[str, Any],
 ) -> None:
     """验收 reverse 1× sync 与 ping_pong 1.5× mute 真实磁盘帧序/音调/静音、静态镜头完成轻提示与防重叠落位"""
-    tasks_before = len(dom.mygo_call(automation, "Generation.ListProjectTasks", project_id))
+    tasks_before = len(_list_cloud_tasks(automation, project_id))
 
     # 1. reverse 1× sync（3.0s R@330 / G@660 / B@1320 -> B@1320 / G@660 / R@330）
-    known_ids = {str(j["id"]) for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)}
+    known_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
     dom.context_menu(automation, f'[data-id="{tone_video_id}"] .node-main-card')
     rd.click_selector(automation, "[data-testid=node-context-speed-video]")
     _wait_video_speed_modal_ready(automation, "reverse 1x modal")
@@ -763,7 +765,7 @@ def _run_reverse_and_ping_pong_media_checks(
     rd.click_selector(automation, "[data-testid=video-speed-confirm]")
     dom.wait_selector(automation, "[data-testid=video-speed-modal]", "reverse 1x modal closed", absent=True)
 
-    rev_job = _wait_speed_job_succeeded(automation, project_id, tone_asset_id, known_ids, "reverse 1x sync succeeded")
+    rev_job = _wait_speed_job_succeeded(automation, project_id, tone_video_id, known_ids, "reverse 1x sync succeeded")
     rev_id = str(rev_job["output_node_id"])
     wait_for(
         automation,
@@ -846,7 +848,7 @@ def _run_reverse_and_ping_pong_media_checks(
     rd.click_selector(automation, "[data-testid=video-speed-confirm]")
     dom.wait_selector(automation, "[data-testid=video-speed-modal]", "ping_pong modal closed", absent=True)
 
-    pp_job = _wait_speed_job_succeeded(automation, project_id, tone_asset_id, known_ids, "ping_pong 1.5x mute succeeded")
+    pp_job = _wait_speed_job_succeeded(automation, project_id, tone_video_id, known_ids, "ping_pong 1.5x mute succeeded")
     pp_id = str(pp_job["output_node_id"])
     wait_for(
         automation,
@@ -887,7 +889,7 @@ def _run_reverse_and_ping_pong_media_checks(
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
         assert tone_after[key] == tone_before[key], (key, tone_before[key], tone_after[key])
     assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, tone_asset_id)) == tone_sha
-    assert len(dom.mygo_call(automation, "Generation.ListProjectTasks", project_id)) == tasks_before
+    assert len(_list_cloud_tasks(automation, project_id)) == tasks_before
 
 
 def _run_speed_progress_cancel_and_redo_flow(
@@ -917,12 +919,12 @@ def _run_speed_progress_cancel_and_redo_flow(
     )
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before speed cancel stress")
-    media_jobs_tmp = db_path.parent / "tmp" / "media-jobs"
+    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
     # 1. 提交长时 normal 0.5× 任务 -> 观察活跃计数与实时百分比进度 -> 显式取消 -> 零残留
-    known_ids = {str(j["id"]) for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)}
+    known_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
     dom.context_menu(automation, f'[data-id="{cancel_video_id}"] .node-main-card')
     rd.click_selector(automation, "[data-testid=node-context-speed-video]")
     _wait_video_speed_modal_ready(automation, "speed cancel modal")
@@ -945,27 +947,26 @@ def _run_speed_progress_cancel_and_redo_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("id") not in known_ids
                 and j.get("operation") == "video_speed"
-                and j.get("source_asset_id") == cancel_asset_id
+                and j.get("source_node_id") == cancel_video_id
                 and j.get("status") == "running"
-                and float(j.get("progress", 0)) > 0
             ),
             None,
         ),
-        "video_speed running with real progress > 0",
+        "video_speed running",
         timeout=15.0,
         interval=0.08,
     )
     cancel_job_id = str(cancel_job["id"])
-    card_sel = f'[data-testid="local-job-item-{cancel_job_id}"]'
+    card_sel = f'[data-testid="task-item-{cancel_job_id}"]'
     dom.wait_selector(automation, card_sel, "running video_speed job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "变速与倒放"
     progress_val = wait_until(
         lambda: automation.eval(
             f"const c=document.querySelector({json.dumps(card_sel)});"
-            "if(!c||c.dataset.jobStatus!=='running')return null;"
+            "if(!c||c.dataset.taskStatus!=='running')return null;"
             "const bar=c.querySelector('[role=progressbar]');"
             "const v=Number(bar?.getAttribute('aria-valuenow'));"
             "const chip=c.textContent||'';"
@@ -979,16 +980,16 @@ def _run_speed_progress_cancel_and_redo_flow(
     chip_text = automation.eval(
         f"const c=document.querySelector({json.dumps(card_sel)});"
         "const chips=[...c.querySelectorAll('span')].map(s=>s.textContent.trim());"
-        "return chips.find(t=>t.startsWith('处理中 ·'))||'';"
+        "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
     _assert_task_list_popover_layout(automation, "zh 1280x860 task list video_speed running")
     ctx.capture_scene(automation, "video-editing-12-speed-task-running.png")
 
-    rd.click_selector(automation, f'[data-testid="local-job-cancel-{cancel_job_id}"]')
+    rd.click_selector(automation, f'[data-testid="task-action-cancel-{cancel_job_id}"]')
     _wait_local_job(automation, project_id, cancel_job_id, lambda j: j.get("status") == "cancelled", "video_speed cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after speed cancel", absent=True)
-    leftover = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after video_speed cancel, got {leftover}"
     assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
     assert _blobs_count(db_path) == blobs_before
@@ -1037,10 +1038,10 @@ def _run_speed_progress_cancel_and_redo_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("id") not in known_ids
                 and j.get("operation") == "video_speed"
-                and j.get("source_asset_id") == redo_asset_id
+                and j.get("source_node_id") == redo_video_id
                 and j.get("status") in ("queued", "running", "archiving")
             ),
             None,
@@ -1058,7 +1059,7 @@ def _run_speed_progress_cancel_and_redo_flow(
         "move_nodes pushed to redo stack while video_speed active",
     )
 
-    redo_job = _wait_speed_job_succeeded(automation, project_id, redo_asset_id, known_ids, "normal 0.5x sync succeeded")
+    redo_job = _wait_speed_job_succeeded(automation, project_id, redo_video_id, known_ids, "normal 0.5x sync succeeded")
     redo_out_id = str(redo_job["output_node_id"])
     wait_for(
         automation,
@@ -1079,7 +1080,7 @@ def _run_speed_progress_cancel_and_redo_flow(
     )
     assert dom.exists(automation, f'[data-id="{redo_out_id}"]')
     assert dom.exists(automation, f'.react-flow__edge[data-id="{redo_video_id}->{redo_out_id}"]')
-    leftover_after = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover_after = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover_after == [], f"expected zero leftover temp entries after video_speed completion, got {leftover_after}"
 
     _verify_video_speed_derivation_db(
@@ -1173,7 +1174,7 @@ def run_narrow_locale_video_speed_flow(
     _make_transcode_stress_mp4(stress_path, duration_s=45)
     _make_av_tone_color_mp4(short_path, [("red", 1.0, 330.0), ("green", 1.0, 660.0)])
     media_root = temp_path / "config" / "Kurobako" / "media"
-    media_jobs_tmp = db_path.parent / "tmp" / "media-jobs"
+    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
 
     stress_id = dom.add_node_at(automation, "video", 180, 180)
     stress_asset_id = dom.import_node_media(automation, stress_id, stress_path)
@@ -1216,11 +1217,10 @@ def run_narrow_locale_video_speed_flow(
             lambda: next(
                 (
                     j
-                    for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                    for j in _list_project_tasks(automation, project_id)
                     if j.get("operation") == "video_speed"
-                    and j.get("source_asset_id") == stress_asset_id
+                    and j.get("source_node_id") == stress_id
                     and j.get("status") == "running"
-                    and float(j.get("progress", 0)) > 0
                 ),
                 None,
             ),
@@ -1229,7 +1229,7 @@ def run_narrow_locale_video_speed_flow(
             interval=0.08,
         )
         running_id = str(running_job["id"])
-        card_sel = f'[data-testid="local-job-item-{running_id}"]'
+        card_sel = f'[data-testid="task-item-{running_id}"]'
         dom.wait_selector(automation, card_sel, f"{locale_tag} narrow speed running card", visible=True)
         if is_zh:
             assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "变速与倒放"
@@ -1257,9 +1257,9 @@ def run_narrow_locale_video_speed_flow(
             automation, f"{locale_tag} 860x560 task list video_speed running", check_no_cjk=not is_zh,
         )
 
-        rd.click_selector(automation, f'[data-testid="local-job-cancel-{running_id}"]')
+        rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_id}"]')
         _wait_local_job(automation, project_id, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow speed cancelled")
-        leftover = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+        leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
         assert leftover == [], f"expected zero leftover temp entries after narrow speed cancel, got {leftover}"
         _close_task_list(automation, rd)
 
@@ -1286,7 +1286,7 @@ def run_narrow_locale_video_speed_flow(
         rd.click_selector(automation, "[data-testid=video-speed-confirm]")
         dom.wait_selector(automation, "[data-testid=video-speed-modal]", f"{locale_tag} narrow short speed modal closed", absent=True)
         short_job = _wait_speed_job_succeeded(
-            automation, project_id, short_asset_id, {running_id}, f"{locale_tag} narrow short speed succeeded",
+            automation, project_id, short_id, {running_id}, f"{locale_tag} narrow short speed succeeded",
         )
         out_id = str(short_job["output_node_id"])
         wait_for(

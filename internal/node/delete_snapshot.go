@@ -27,6 +27,7 @@ type DeleteNodesResult struct {
 	DeletedNodes    []DeletedNodeSnapshot      `json:"deleted_nodes"`
 	References      []DeletedReferenceSnapshot `json:"references"`
 	AffectedNodeIDs []string                   `json:"affected_node_ids"`
+	RemovedAssetIDs []string                   `json:"-"`
 	Statements      []sqlite.Statement         `json:"-"`
 }
 
@@ -225,16 +226,34 @@ func (service *Service) DeleteSelectionStatements(ctx context.Context, nodeIDs [
 		}
 
 		if len(uniqueIDs) > 0 {
-			versionStatements, err := generation.DeleteNodeVersionStatements(ctx, uniqueIDs)
-			if err != nil {
-				return err
+			for _, deletedNode := range result.DeletedNodes {
+				if deletedNode.Node.CurrentAssetID != "" {
+					result.RemovedAssetIDs = append(result.RemovedAssetIDs, deletedNode.Node.CurrentAssetID)
+				}
 			}
-			statements = append(statements, versionStatements...)
 			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(uniqueIDs)), ",")
 			args := make([]any, len(uniqueIDs))
 			for index, id := range uniqueIDs {
 				args[index] = id
 			}
+			configAssetRows, err := service.store.Query(ctx,
+				"SELECT asset_id FROM node_config_assets WHERE node_id IN ("+placeholders+")",
+				args...)
+			if err != nil {
+				return err
+			}
+			for _, row := range configAssetRows.Values {
+				assetID, ok := row[0].(string)
+				if !ok {
+					return fmt.Errorf("node: stored config asset id has unexpected column type")
+				}
+				result.RemovedAssetIDs = append(result.RemovedAssetIDs, assetID)
+			}
+			versionStatements, err := generation.DeleteNodeVersionStatements(ctx, uniqueIDs)
+			if err != nil {
+				return err
+			}
+			statements = append(statements, versionStatements...)
 			statements = append(statements, sqlite.Statement{
 				SQL:  "DELETE FROM nodes WHERE id IN (" + placeholders + ")",
 				Args: args,

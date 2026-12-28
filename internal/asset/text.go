@@ -18,11 +18,12 @@ func (service *Service) CreateTextStatements(ctx context.Context, projectID, bod
 		return Asset{}, nil, err
 	}
 	assetRecord := Asset{
-		ID:        rand.Text(),
-		ProjectID: projectID,
-		Kind:      "text",
-		Status:    StatusReady,
-		TextBody:  body,
+		ID:         rand.Text(),
+		ProjectID:  projectID,
+		Kind:       "text",
+		Status:     StatusReady,
+		Visibility: VisibilityProject,
+		TextBody:   body,
 	}
 	statements := []sqlite.Statement{{
 		SQL: `INSERT INTO project_assets(

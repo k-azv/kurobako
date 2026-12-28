@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 )
@@ -16,11 +17,11 @@ const (
 )
 
 type DerivedNodeBounds struct {
-	X      float64
-	Y      float64
-	Width  float64
-	Height float64
-	Valid  bool
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+	Valid  bool    `json:"valid"`
 }
 
 type CommitDerivedMediaNodeRequest struct {
@@ -34,6 +35,15 @@ type CommittedDerivedMediaNode struct {
 	OutputNodeName string
 	OutputNodeKind string
 	OutputAssetID  string
+}
+
+type PreparedDerivedMediaNodeCommit struct {
+	Statements     []sqlite.Statement
+	OutputNodeID   string
+	OutputNodeName string
+	OutputNodeKind string
+	OutputAssetID  string
+	Changes        []platform.Change
 }
 
 type derivedCanvasBox struct {
@@ -158,10 +168,10 @@ func (service *Service) ResolveDerivedSourceBounds(
 	return DerivedNodeBounds{X: box.x, Y: box.y, Width: box.width, Height: box.height, Valid: true}, true, nil
 }
 
-func (service *Service) computeDerivedNodePlacementLocked(
+func (service *Service) resolveRightSideDerivedPlacementLocked(
 	ctx context.Context,
-	projectID string,
-	preparedNode node.PreparedDerivedMediaNode,
+	projectID, sourceNodeID, targetKind string,
+	targetBlobWidth, targetBlobHeight int,
 	sourceBounds DerivedNodeBounds,
 ) (float64, float64, error) {
 	rows, err := service.store.Query(ctx, derivedCanvasBoxColumnsSQL+` WHERE cn.project_id = ?`, projectID)
@@ -179,44 +189,116 @@ func (service *Service) computeDerivedNodePlacementLocked(
 			return 0, 0, err
 		}
 		existingBoxes = append(existingBoxes, box)
-		if preparedNode.SourceConnected && nodeID == preparedNode.SourceNodeID {
+		if sourceNodeID != "" && nodeID == sourceNodeID {
 			liveSourceBox = box
 			hasLiveSourceBox = true
 		}
 	}
 
-	var targetBlobWidth, targetBlobHeight int
-	if preparedNode.Node.Media != nil {
-		targetBlobWidth = preparedNode.Node.Media.Width
-		targetBlobHeight = preparedNode.Node.Media.Height
-	}
-	_, defaultHeight := defaultCanvasNodeDimensions(preparedNode.Node.Type)
+	_, defaultHeight := defaultCanvasNodeDimensions(targetKind)
 	targetSize := fallbackCanvasNodeDisplaySize(
-		preparedNode.Node.Type, defaultCanvasNodeWidth, defaultHeight, targetBlobWidth, targetBlobHeight,
+		targetKind, defaultCanvasNodeWidth, defaultHeight, targetBlobWidth, targetBlobHeight,
 	)
 
-	if hasLiveSourceBox {
+	switch {
+	case hasLiveSourceBox:
 		x, y := computeRightSideDerivedPosition(liveSourceBox, targetSize, existingBoxes)
 		return x, y, nil
-	}
-	if sourceBounds.Valid {
+	case sourceBounds.Valid:
 		anchor := derivedCanvasBox{
 			x: sourceBounds.X, y: sourceBounds.Y,
 			width: sourceBounds.Width, height: sourceBounds.Height,
 		}
 		x, y := computeRightSideDerivedPosition(anchor, targetSize, existingBoxes)
 		return x, y, nil
-	}
-	if len(existingBoxes) == 0 {
+	case len(existingBoxes) > 0:
+		maxRight := existingBoxes[0].x + existingBoxes[0].width
+		for _, box := range existingBoxes[1:] {
+			if right := box.x + box.width; right > maxRight {
+				maxRight = right
+			}
+		}
+		return maxRight + derivedNodeGapX, 0, nil
+	default:
 		return 0, 0, nil
 	}
-	maxRight := existingBoxes[0].x + existingBoxes[0].width
-	for _, box := range existingBoxes[1:] {
-		if right := box.x + box.width; right > maxRight {
-			maxRight = right
-		}
+}
+
+func (service *Service) computeDerivedNodePlacementLocked(
+	ctx context.Context,
+	projectID string,
+	preparedNode node.PreparedDerivedMediaNode,
+	sourceBounds DerivedNodeBounds,
+) (float64, float64, error) {
+	var targetBlobWidth, targetBlobHeight int
+	if preparedNode.Node.Media != nil {
+		targetBlobWidth = preparedNode.Node.Media.Width
+		targetBlobHeight = preparedNode.Node.Media.Height
 	}
-	return maxRight + derivedNodeGapX, 0, nil
+	sourceNodeID := ""
+	if preparedNode.SourceConnected {
+		sourceNodeID = preparedNode.SourceNodeID
+	}
+	return service.resolveRightSideDerivedPlacementLocked(
+		ctx, projectID, sourceNodeID, preparedNode.Node.Type,
+		targetBlobWidth, targetBlobHeight, sourceBounds,
+	)
+}
+
+// PrepareDerivedMediaNodeCommit 在调用方已持有的 Store.WithWrite 内避让并构建衍生媒体资产、节点、
+// 可选引用连线、画布布局与项目 updated_at 语句，不开启事务、不调用 Prepared.Commit/Release、不发布通知
+func (service *Service) PrepareDerivedMediaNodeCommit(
+	ctx context.Context,
+	req CommitDerivedMediaNodeRequest,
+) (PreparedDerivedMediaNodeCommit, error) {
+	if req.Node.ProjectID == "" {
+		return PreparedDerivedMediaNodeCommit{}, platform.NewAppError("project_id_required", nil)
+	}
+	if req.Node.Prepared == nil {
+		return PreparedDerivedMediaNodeCommit{}, platform.NewAppError("node_asset_kind_incompatible", nil)
+	}
+	if req.SourceBounds.Valid && (!isFiniteFloat(req.SourceBounds.X) || !isFiniteFloat(req.SourceBounds.Y) ||
+		!isFiniteFloat(req.SourceBounds.Width) || !isFiniteFloat(req.SourceBounds.Height) ||
+		req.SourceBounds.Width <= 0 || req.SourceBounds.Height < 0) {
+		return PreparedDerivedMediaNodeCommit{}, platform.NewAppError("invalid_canvas_position", nil)
+	}
+	if _, err := service.getProjectRow(ctx, req.Node.ProjectID); err != nil {
+		return PreparedDerivedMediaNodeCommit{}, err
+	}
+	zIndex, err := service.nextCanvasZIndex(ctx, req.Node.ProjectID)
+	if err != nil {
+		return PreparedDerivedMediaNodeCommit{}, err
+	}
+	preparedNode, err := service.nodes.PrepareDerivedMediaNodeStatements(ctx, req.Node)
+	if err != nil {
+		return PreparedDerivedMediaNodeCommit{}, err
+	}
+	posX, posY, err := service.computeDerivedNodePlacementLocked(ctx, req.Node.ProjectID, preparedNode, req.SourceBounds)
+	if err != nil {
+		return PreparedDerivedMediaNodeCommit{}, err
+	}
+	width, height := defaultCanvasNodeDimensions(preparedNode.Node.Type)
+	value := CanvasNode{
+		Node: preparedNode.Node, X: posX, Y: posY,
+		Width: width, Height: height, ZIndex: zIndex,
+	}
+	statements := append(
+		preparedNode.Statements,
+		service.layoutStatement(req.Node.ProjectID, value),
+		platform.TouchProjectStatement(req.Node.ProjectID, time.Now().UnixMilli()),
+	)
+	return PreparedDerivedMediaNodeCommit{
+		Statements:     statements,
+		OutputNodeID:   value.Node.ID,
+		OutputNodeName: value.Node.Name,
+		OutputNodeKind: value.Node.Type,
+		OutputAssetID:  value.Node.CurrentAssetID,
+		Changes: []platform.Change{
+			{Resource: platform.AssetResource, ID: value.Node.CurrentAssetID, Kind: "created"},
+			{Resource: platform.ProjectResource, ID: req.Node.ProjectID, Kind: "canvas-updated"},
+			{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"},
+		},
+	}, nil
 }
 
 // CommitDerivedMediaNode 在单次写事务内实时避让并原子落盘衍生媒体资产、节点、可选引用连线与画布布局；
@@ -226,67 +308,72 @@ func (service *Service) CommitDerivedMediaNode(
 	ctx context.Context,
 	req CommitDerivedMediaNodeRequest,
 ) (CommittedDerivedMediaNode, error) {
-	if req.Node.ProjectID == "" {
-		return CommittedDerivedMediaNode{}, platform.NewAppError("project_id_required", nil)
-	}
-	if req.Node.Prepared == nil {
-		return CommittedDerivedMediaNode{}, platform.NewAppError("node_asset_kind_incompatible", nil)
-	}
-	if req.SourceBounds.Valid && (!isFiniteFloat(req.SourceBounds.X) || !isFiniteFloat(req.SourceBounds.Y) ||
-		!isFiniteFloat(req.SourceBounds.Width) || !isFiniteFloat(req.SourceBounds.Height) ||
-		req.SourceBounds.Width <= 0 || req.SourceBounds.Height < 0) {
-		return CommittedDerivedMediaNode{}, platform.NewAppError("invalid_canvas_position", nil)
-	}
-
-	var committed CommittedDerivedMediaNode
+	var plan PreparedDerivedMediaNodeCommit
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if _, err := service.getProjectRow(ctx, req.Node.ProjectID); err != nil {
-			return err
-		}
-		zIndex, err := service.nextCanvasZIndex(ctx, req.Node.ProjectID)
+		var err error
+		plan, err = service.PrepareDerivedMediaNodeCommit(ctx, req)
 		if err != nil {
 			return err
 		}
-		preparedNode, err := service.nodes.PrepareDerivedMediaNodeStatements(ctx, req.Node)
-		if err != nil {
-			return err
-		}
-		posX, posY, err := service.computeDerivedNodePlacementLocked(ctx, req.Node.ProjectID, preparedNode, req.SourceBounds)
-		if err != nil {
-			return err
-		}
-		width, height := defaultCanvasNodeDimensions(preparedNode.Node.Type)
-		value := CanvasNode{
-			Node: preparedNode.Node, X: posX, Y: posY,
-			Width: width, Height: height, ZIndex: zIndex,
-		}
-		statements := append(
-			preparedNode.Statements,
-			service.layoutStatement(req.Node.ProjectID, value),
-			platform.TouchProjectStatement(req.Node.ProjectID, time.Now().UnixMilli()),
-		)
 		if req.BeforeTransaction != nil {
 			if err := req.BeforeTransaction(); err != nil {
 				return err
 			}
 		}
-		if _, err := service.store.Transaction(ctx, statements); err != nil {
+		if _, err := service.store.Transaction(ctx, plan.Statements); err != nil {
 			return err
 		}
 		req.Node.Prepared.Commit()
-		committed = CommittedDerivedMediaNode{
-			OutputNodeID:   value.Node.ID,
-			OutputNodeName: value.Node.Name,
-			OutputNodeKind: value.Node.Type,
-			OutputAssetID:  value.Node.CurrentAssetID,
-		}
 		return nil
 	})
 	if err != nil {
 		return CommittedDerivedMediaNode{}, err
 	}
-	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: committed.OutputAssetID, Kind: "created"})
-	service.publishCanvas(req.Node.ProjectID)
-	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: committed.OutputNodeID, Kind: "created"})
-	return committed, nil
+	service.changes.PublishBatch(plan.Changes...)
+	return CommittedDerivedMediaNode{
+		OutputNodeID:   plan.OutputNodeID,
+		OutputNodeName: plan.OutputNodeName,
+		OutputNodeKind: plan.OutputNodeKind,
+		OutputAssetID:  plan.OutputAssetID,
+	}, nil
+}
+
+// ResolveImageEditCanvasLayout must run inside the caller's Store.WithWrite.
+func (service *Service) ResolveImageEditCanvasLayout(
+	ctx context.Context,
+	projectID, sourceNodeID string,
+	created node.Node,
+	targetWidth, targetHeight int,
+	sourceBounds DerivedNodeBounds,
+) (CanvasNode, sqlite.Statement, error) {
+	if sourceBounds.Valid && (!isFiniteFloat(sourceBounds.X) || !isFiniteFloat(sourceBounds.Y) ||
+		!isFiniteFloat(sourceBounds.Width) || !isFiniteFloat(sourceBounds.Height) ||
+		sourceBounds.Width <= 0 || sourceBounds.Height < 0) {
+		return CanvasNode{}, sqlite.Statement{}, platform.NewAppError("invalid_canvas_position", nil)
+	}
+	zIndex, err := service.nextCanvasZIndex(ctx, projectID)
+	if err != nil {
+		return CanvasNode{}, sqlite.Statement{}, err
+	}
+	if !sourceBounds.Valid && sourceNodeID != "" {
+		resolved, found, resolveErr := service.ResolveDerivedSourceBounds(ctx, projectID, sourceNodeID)
+		if resolveErr != nil {
+			return CanvasNode{}, sqlite.Statement{}, resolveErr
+		}
+		if found {
+			sourceBounds = resolved
+		}
+	}
+	posX, posY, err := service.resolveRightSideDerivedPlacementLocked(
+		ctx, projectID, sourceNodeID, created.Type, targetWidth, targetHeight, sourceBounds,
+	)
+	if err != nil {
+		return CanvasNode{}, sqlite.Statement{}, err
+	}
+	width, height := defaultCanvasNodeDimensions(created.Type)
+	value := CanvasNode{
+		Node: created, X: posX, Y: posY,
+		Width: width, Height: height, ZIndex: zIndex,
+	}
+	return value, service.layoutStatement(projectID, value), nil
 }

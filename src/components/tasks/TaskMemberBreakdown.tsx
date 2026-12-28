@@ -3,25 +3,25 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
-  CandidateActionErrorInline,
-  CandidateActionNoticeInline,
+  MemberActionErrorInline,
+  MemberActionNoticeInline,
   taskActionButtonClassName,
 } from "@/components/tasks/TaskFeedback";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   TASK_ACTION_LABELS,
-  candidateActionKey,
-  candidateStatusLabel,
+  memberStatusLabel,
   useTaskErrorMessage,
-  type CandidateLevelAction,
+  type MemberLevelAction,
   type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
+  type TaskUnit,
 } from "@/lib/taskState";
-import type { CandidateSummary, TaskSummary } from "@/api/client";
+import type { TaskStatus, TaskSummary } from "@/api/client";
 
-function candidateStripSegmentClass(status: CandidateSummary["status"]): string {
+function memberStripSegmentClass(status: TaskStatus): string {
   switch (status) {
     case "succeeded":
       return "bg-status-done";
@@ -37,14 +37,11 @@ function candidateStripSegmentClass(status: CandidateSummary["status"]): string 
     case "pending":
     case "cancelled":
     case "abandoned":
-    case "partial_succeeded":
       return "bg-ink-muted/45";
   }
 }
 
-function candidateChipVariant(
-  status: CandidateSummary["status"],
-): "danger" | "warning" | "done" | "status" {
+function memberChipVariant(status: TaskStatus): "danger" | "warning" | "done" | "status" {
   switch (status) {
     case "failed":
       return "danger";
@@ -57,24 +54,24 @@ function candidateChipVariant(
   }
 }
 
-export interface CandidateStatusStripProps {
-  candidates: readonly CandidateSummary[];
+export interface MemberStatusStripProps {
+  members: readonly TaskSummary[];
   className?: string;
   testID?: string;
 }
 
-export function CandidateStatusStrip({
-  candidates,
+export function MemberStatusStrip({
+  members,
   className,
   testID,
-}: CandidateStatusStripProps): React.JSX.Element | null {
+}: MemberStatusStripProps): React.JSX.Element | null {
   const { messages, locale } = useLocale();
-  if (candidates.length === 0) return null;
+  if (members.length === 0) return null;
   const separator = locale.startsWith("zh") ? "，" : ", ";
-  const summary = candidates
+  const summary = members
     .map(
-      (candidate) =>
-        `${messages.tasksCandidateLabel(candidate.candidate_index + 1)}: ${candidateStatusLabel(candidate)}`,
+      (member) =>
+        `${messages.tasksCandidateLabel(member.batch_index + 1)}: ${memberStatusLabel(member)}`,
     )
     .join(separator);
 
@@ -85,17 +82,17 @@ export function CandidateStatusStrip({
       role="group"
       aria-label={messages.tasksCandidateStripAriaLabel(summary)}
     >
-      {candidates.map((candidate) => {
-        const label = `${messages.tasksCandidateLabel(candidate.candidate_index + 1)} · ${candidateStatusLabel(candidate)}`;
+      {members.map((member) => {
+        const label = `${messages.tasksCandidateLabel(member.batch_index + 1)} · ${memberStatusLabel(member)}`;
         return (
           <span
-            key={candidate.id}
+            key={member.id}
             className={cn(
               "block h-[4px] min-w-0 flex-1 rounded-pill transition-colors duration-150 ease-optical",
-              candidateStripSegmentClass(candidate.status),
+              memberStripSegmentClass(member.status),
             )}
-            data-candidate-index={candidate.candidate_index}
-            data-candidate-status={candidate.status}
+            data-candidate-index={member.batch_index}
+            data-candidate-status={member.status}
             title={label}
           />
         );
@@ -104,32 +101,32 @@ export function CandidateStatusStrip({
   );
 }
 
-export interface TaskCandidateBreakdownProps {
-  task: TaskSummary;
+export interface TaskMemberBreakdownProps {
+  unit: TaskUnit;
   taskControl: Pick<
     TaskActionController,
-    | "pendingTaskActions"
-    | "pendingCandidateActions"
-    | "candidateActionErrors"
-    | "candidateActionNotices"
-    | "onCandidateAction"
-    | "onDismissCandidateFeedback"
+    | "pendingUnitActions"
+    | "pendingMemberActions"
+    | "memberActionErrors"
+    | "memberActionNotices"
+    | "onMemberAction"
+    | "onDismissMemberFeedback"
   >;
   defaultOpen?: boolean;
   compact?: boolean;
   hideRetry?: boolean;
 }
 
-export function TaskCandidateBreakdown({
-  task,
+export function TaskMemberBreakdown({
+  unit,
   taskControl,
   defaultOpen = false,
   compact = false,
   hideRetry = false,
-}: TaskCandidateBreakdownProps): React.JSX.Element | null {
+}: TaskMemberBreakdownProps): React.JSX.Element | null {
   const { messages } = useLocale();
-  if (task.requested_count <= 1 || task.candidates.length === 0) return null;
-  const taskPending = taskControl.pendingTaskActions[task.id];
+  if (unit.requested_count <= 1 || unit.members.length === 0) return null;
+  const unitPending = taskControl.pendingUnitActions[unit.key];
 
   return (
     <Collapsible
@@ -140,12 +137,12 @@ export function TaskCandidateBreakdown({
       <CollapsibleTrigger
         type="button"
         className="flex min-h-[26px] w-full items-center justify-between gap-2 px-0.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink-secondary"
-        data-testid={`task-candidates-toggle-${task.id}`}
+        data-testid={`task-candidates-toggle-${unit.id}`}
       >
         <span className="inline-flex items-center gap-1.5">
           <span>{messages.tasksCandidatesToggle()}</span>
           <span className="font-mono text-[11px] tabular-nums opacity-80">
-            {messages.tasksStatusPartialSucceededCount(task.succeeded_count, task.requested_count)}
+            {messages.tasksStatusPartialSucceededCount(unit.succeeded_count, unit.requested_count)}
           </span>
         </span>
         <ChevronDown
@@ -163,31 +160,19 @@ export function TaskCandidateBreakdown({
               : "gap-1.5 pt-1",
           )}
         >
-          {task.candidates.map((candidate) => (
-            <TaskCandidateRow
-              key={candidate.id}
-              taskID={task.id}
-              candidate={candidate}
+          {unit.members.map((member) => (
+            <TaskMemberRow
+              key={member.id}
+              unitID={unit.id}
+              member={member}
               compact={compact}
-              taskBusy={taskPending !== undefined}
-              pendingAction={
-                taskControl.pendingCandidateActions[
-                  candidateActionKey(task.id, candidate.candidate_index)
-                ]
-              }
-              error={
-                taskControl.candidateActionErrors[
-                  candidateActionKey(task.id, candidate.candidate_index)
-                ]
-              }
-              notice={
-                taskControl.candidateActionNotices[
-                  candidateActionKey(task.id, candidate.candidate_index)
-                ]
-              }
+              unitBusy={unitPending !== undefined}
+              pendingAction={taskControl.pendingMemberActions[member.id]}
+              error={taskControl.memberActionErrors[member.id]}
+              notice={taskControl.memberActionNotices[member.id]}
               hideRetry={hideRetry}
-              onAction={taskControl.onCandidateAction}
-              onDismissFeedback={taskControl.onDismissCandidateFeedback}
+              onAction={taskControl.onMemberAction}
+              onDismissFeedback={taskControl.onDismissMemberFeedback}
             />
           ))}
         </ul>
@@ -196,44 +181,44 @@ export function TaskCandidateBreakdown({
   );
 }
 
-interface TaskCandidateRowProps {
-  taskID: string;
-  candidate: CandidateSummary;
+interface TaskMemberRowProps {
+  unitID: string;
+  member: TaskSummary;
   compact: boolean;
-  taskBusy: boolean;
-  pendingAction: CandidateLevelAction | undefined;
+  unitBusy: boolean;
+  pendingAction: MemberLevelAction | undefined;
   error: TaskActionFailure | undefined;
   notice: TaskActionNotice | undefined;
   hideRetry?: boolean;
-  onAction: (action: CandidateLevelAction, taskID: string, candidateIndex: number) => void;
-  onDismissFeedback: (taskID: string, candidateIndex: number) => void;
+  onAction: (action: MemberLevelAction, taskID: string) => void;
+  onDismissFeedback: (taskID: string) => void;
 }
 
-function TaskCandidateRow({
-  taskID,
-  candidate,
+function TaskMemberRow({
+  unitID,
+  member,
   compact,
-  taskBusy,
+  unitBusy,
   pendingAction,
   error,
   notice,
   hideRetry = false,
   onAction,
   onDismissFeedback,
-}: TaskCandidateRowProps): React.JSX.Element {
+}: TaskMemberRowProps): React.JSX.Element {
   const { messages } = useLocale();
-  const errorMessage = useTaskErrorMessage(candidate);
-  const actions = (candidate.allowed_actions as CandidateLevelAction[]).filter(
+  const errorMessage = useTaskErrorMessage(member);
+  const actions = (member.allowed_actions as MemberLevelAction[]).filter(
     (action) => !(hideRetry && action === "retry"),
   );
-  const disabled = taskBusy || pendingAction !== undefined;
-  const displayIndex = candidate.candidate_index + 1;
+  const disabled = unitBusy || pendingAction !== undefined;
+  const displayIndex = member.batch_index + 1;
   const showReason =
-    (candidate.status === "failed" || candidate.status === "uncertain") && Boolean(errorMessage);
+    (member.status === "failed" || member.status === "uncertain") && Boolean(errorMessage);
   const badgeText =
-    candidate.status === "succeeded" && candidate.version_number > 0
-      ? messages.tasksCandidateVersionBadge(candidate.version_number)
-      : candidateStatusLabel(candidate);
+    member.status === "succeeded" && member.version_number > 0
+      ? messages.tasksCandidateVersionBadge(member.version_number)
+      : memberStatusLabel(member);
 
   return (
     <li
@@ -241,8 +226,8 @@ function TaskCandidateRow({
         "flex flex-col gap-1.5 rounded-sm border border-rim-resting/80 bg-sunken/70 px-2",
         compact ? "py-1" : "py-1.5",
       )}
-      data-testid={`task-candidate-${taskID}-${candidate.candidate_index}`}
-      data-candidate-status={candidate.status}
+      data-testid={`task-candidate-${unitID}-${member.batch_index}`}
+      data-candidate-status={member.status}
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
         <span className="min-w-0 truncate font-mono text-[11px] font-medium text-ink-secondary tabular-nums">
@@ -251,13 +236,11 @@ function TaskCandidateRow({
         <Chip
           size="xs"
           tabular
-          variant={candidateChipVariant(candidate.status)}
+          variant={memberChipVariant(member.status)}
           className={cn(
             "h-[18px] flex-none rounded-pill px-1.5 text-[11px] leading-none font-medium",
-            candidate.status === "succeeded" && "border-0 bg-status-done-soft text-status-done",
-            candidate.status === "succeeded" && candidate.version_number > 0
-              ? "font-mono"
-              : "font-sans",
+            member.status === "succeeded" && "border-0 bg-status-done-soft text-status-done",
+            member.status === "succeeded" && member.version_number > 0 ? "font-mono" : "font-sans",
           )}
         >
           {badgeText}
@@ -268,7 +251,7 @@ function TaskCandidateRow({
         <p
           className={cn(
             "m-0 text-[11px] leading-[1.4] [overflow-wrap:anywhere]",
-            candidate.status === "failed" ? "text-status-failed" : "text-status-warning",
+            member.status === "failed" ? "text-status-failed" : "text-status-warning",
           )}
           title={errorMessage}
         >
@@ -282,14 +265,14 @@ function TaskCandidateRow({
             <Button
               key={action}
               className={taskActionButtonClassName(action, "sm")}
-              data-testid={`task-candidate-action-${action}-${taskID}-${candidate.candidate_index}`}
+              data-testid={`task-candidate-action-${action}-${unitID}-${member.batch_index}`}
               type="button"
               variant="secondary"
               size="sm"
               disabled={disabled}
               onClick={(event) => {
                 event.stopPropagation();
-                onAction(action, taskID, candidate.candidate_index);
+                onAction(action, member.id);
               }}
             >
               {pendingAction === action ? <LoaderCircle className="spin" size={11} /> : null}
@@ -300,24 +283,22 @@ function TaskCandidateRow({
       ) : null}
 
       {notice ? (
-        <CandidateActionNoticeInline
-          taskID={taskID}
-          candidateIndex={candidate.candidate_index}
+        <MemberActionNoticeInline
+          taskID={member.id}
           notice={notice}
-          testID={`task-candidate-notice-${taskID}-${candidate.candidate_index}`}
+          testID={`task-candidate-notice-${unitID}-${member.batch_index}`}
           onDismiss={onDismissFeedback}
         />
       ) : null}
 
       {error ? (
-        <CandidateActionErrorInline
-          taskID={taskID}
-          candidate={candidate}
+        <MemberActionErrorInline
+          member={member}
           failure={error}
           disabled={disabled}
           pendingAction={pendingAction}
           hideRetry={hideRetry}
-          testID={`task-candidate-error-${taskID}-${candidate.candidate_index}`}
+          testID={`task-candidate-error-${unitID}-${member.batch_index}`}
           onRetry={onAction}
           onDismiss={onDismissFeedback}
         />

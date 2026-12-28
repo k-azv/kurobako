@@ -19,11 +19,17 @@ const (
 	StatusFailed  = "failed"
 )
 
+const (
+	VisibilityProject  = "project"
+	VisibilityInternal = "internal"
+)
+
 type Asset struct {
 	ID              string  `json:"id"`
 	ProjectID       string  `json:"project_id"`
 	Kind            string  `json:"kind"`
 	Status          string  `json:"status,omitempty"`
+	Visibility      string  `json:"visibility,omitempty"`
 	BlobID          string  `json:"blob_id"`
 	TextBody        string  `json:"text_body"`
 	Name            string  `json:"name"`
@@ -215,6 +221,7 @@ func Migrations() []platform.Migration {
 				project_id TEXT NOT NULL,
 				kind TEXT NOT NULL CHECK(kind IN ('text','image','video','audio')),
 				status TEXT NOT NULL DEFAULT 'ready' CHECK(status IN ('pending','ready','failed')),
+				visibility TEXT NOT NULL DEFAULT 'project' CHECK(visibility IN ('project','internal')),
 				blob_id TEXT REFERENCES blobs(id),
 				text_body TEXT NOT NULL DEFAULT '',
 				name TEXT NOT NULL DEFAULT '',
@@ -306,8 +313,8 @@ func (service *Service) GetAssets(ctx context.Context, assetIDs []string) (map[s
 				return err
 			}
 			for _, row := range result.Values {
-				if len(row) != 9 {
-					return fmt.Errorf("asset: expected 9 asset columns, got %d", len(row))
+				if len(row) != 10 {
+					return fmt.Errorf("asset: expected 10 asset columns, got %d", len(row))
 				}
 				blobID, ok := row[4].(string)
 				if !ok {
@@ -349,8 +356,8 @@ func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) 
 			return fmt.Errorf("%w: %s", ErrAssetNotFound, id)
 		}
 		value := rows.Values[0]
-		if len(value) != 9 {
-			return fmt.Errorf("asset: expected 9 asset columns, got %d", len(value))
+		if len(value) != 10 {
+			return fmt.Errorf("asset: expected 10 asset columns, got %d", len(value))
 		}
 		blobID, ok := value[4].(string)
 		if !ok {
@@ -466,14 +473,14 @@ func (service *Service) ListProjectAssets(ctx context.Context, projectID string)
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx, `SELECT `+projectAssetColumns+`
 			FROM project_assets pa
-			WHERE pa.project_id=? AND pa.kind!='text' AND pa.status='ready' ORDER BY pa.id`, projectID)
+			WHERE pa.project_id=? AND pa.kind!='text' AND pa.status='ready' AND pa.visibility='project' ORDER BY pa.id`, projectID)
 		if err != nil {
 			return err
 		}
 		blobIDs := make([]string, 0, len(rows.Values))
 		for _, value := range rows.Values {
-			if len(value) != 9 {
-				return fmt.Errorf("asset: expected 9 asset columns, got %d", len(value))
+			if len(value) != 10 {
+				return fmt.Errorf("asset: expected 10 asset columns, got %d", len(value))
 			}
 			blobID, ok := value[4].(string)
 			if !ok {
@@ -508,7 +515,7 @@ func (service *Service) CountProjectMediaAssets(ctx context.Context, projectIDs 
 			args[index] = id
 		}
 		rows, err := service.store.Query(ctx, `SELECT project_id,COUNT(*) FROM project_assets
-			WHERE kind!='text' AND status='ready' AND project_id IN (`+platform.SQLPlaceholders(len(batch))+`)
+			WHERE kind!='text' AND status='ready' AND visibility='project' AND project_id IN (`+platform.SQLPlaceholders(len(batch))+`)
 			GROUP BY project_id`, args...)
 		if err != nil {
 			return err
@@ -539,7 +546,7 @@ func (service *Service) FirstProjectCovers(ctx context.Context, projectIDs []str
 	for _, projectID := range uniqueAssetIDs(projectIDs) {
 		for _, kind := range []string{"image", "video"} {
 			rows, err := service.store.Query(ctx,
-				"SELECT id FROM project_assets WHERE project_id=? AND kind=? AND status='ready' ORDER BY id LIMIT 1", projectID, kind)
+				"SELECT id FROM project_assets WHERE project_id=? AND kind=? AND status='ready' AND visibility='project' ORDER BY id LIMIT 1", projectID, kind)
 			if err != nil {
 				return nil, err
 			}
@@ -613,8 +620,8 @@ func (service *Service) GetMediaPreviews(ctx context.Context, assetIDs []string)
 				return err
 			}
 			for _, row := range rows.Values {
-				if len(row) != 9 {
-					return fmt.Errorf("asset: expected 9 asset columns, got %d", len(row))
+				if len(row) != 10 {
+					return fmt.Errorf("asset: expected 10 asset columns, got %d", len(row))
 				}
 				blobID, ok := row[4].(string)
 				if !ok {
@@ -650,7 +657,7 @@ func (service *Service) GetMediaPreviews(ctx context.Context, assetIDs []string)
 }
 
 const projectAssetColumns = `pa.id,pa.project_id,pa.kind,pa.status,COALESCE(pa.blob_id,''),pa.text_body,
-	pa.name,
+	pa.name,pa.visibility,
 	EXISTS(SELECT 1 FROM asset_metadata am WHERE am.asset_id=pa.id),
 	EXISTS(SELECT 1 FROM asset_derivations ad WHERE ad.asset_id=pa.id)`
 
@@ -671,8 +678,8 @@ func uniqueAssetIDs(assetIDs []string) []string {
 }
 
 func (service *Service) assetFromRow(row []any, blobs map[string]Blob) (Asset, error) {
-	if len(row) != 9 {
-		return Asset{}, fmt.Errorf("asset: expected 9 columns, got %d", len(row))
+	if len(row) != 10 {
+		return Asset{}, fmt.Errorf("asset: expected 10 columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	projectID, projectOK := row[1].(string)
@@ -681,9 +688,10 @@ func (service *Service) assetFromRow(row []any, blobs map[string]Blob) (Asset, e
 	blobID, blobOK := row[4].(string)
 	textBody, textOK := row[5].(string)
 	name, nameOK := row[6].(string)
-	hasMetadata, metadataOK := row[7].(int64)
-	hasDerivation, derivationOK := row[8].(int64)
-	if !idOK || !projectOK || !kindOK || !statusOK || !blobOK || !textOK || !nameOK || !metadataOK || !derivationOK {
+	visibility, visibilityOK := row[7].(string)
+	hasMetadata, metadataOK := row[8].(int64)
+	hasDerivation, derivationOK := row[9].(int64)
+	if !idOK || !projectOK || !kindOK || !statusOK || !blobOK || !textOK || !nameOK || !visibilityOK || !metadataOK || !derivationOK {
 		return Asset{}, fmt.Errorf("asset: stored row has unexpected column types")
 	}
 	assetRecord := Asset{
@@ -691,6 +699,7 @@ func (service *Service) assetFromRow(row []any, blobs map[string]Blob) (Asset, e
 		ProjectID:     projectID,
 		Kind:          kind,
 		Status:        status,
+		Visibility:    visibility,
 		BlobID:        blobID,
 		TextBody:      textBody,
 		Name:          name,

@@ -175,10 +175,10 @@ func TestCandidateCountEditConfigUndoRedo(t *testing.T) {
 	})
 }
 
-func TestPartialSucceededTaskOutcomeGuards(t *testing.T) {
+func TestFlatBatchTaskOutcomeGuards(t *testing.T) {
 	t.Parallel()
 
-	t.Run("create_node_undo_recognizes_partial_succeeded_task_without_versions", func(t *testing.T) {
+	t.Run("create_node_undo_recognizes_succeeded_batch_sibling_without_versions", func(t *testing.T) {
 		t.Parallel()
 		f := newUndoFixture(t)
 		proj := f.createProject(t, "部分成功拦截新建撤销")
@@ -188,10 +188,11 @@ func TestPartialSucceededTaskOutcomeGuards(t *testing.T) {
 		}
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 			SQL: `INSERT INTO generation_tasks(
-				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-				requested_count,execution_mode,succeeded_count,failed_count,created_at,updated_at,finished_at
-			) VALUES('partial-task-only',?,?,?,'partial_succeeded','provider','image-01','text-to-image',4,'native_batch',1,3,1,2,2)`,
-			Args: []any{proj.ID, created.Node.ID, generation.NodeKindImage},
+				id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+				created_at,updated_at,finished_at
+			) VALUES('batch-only-0',?,?,?,'batch-only',0,'succeeded','provider','image-01','text-to-image',1,2,2),
+			        ('batch-only-1',?,?,?,'batch-only',1,'failed','provider','image-01','text-to-image',1,2,2)`,
+			Args: []any{proj.ID, created.Node.ID, generation.NodeKindImage, proj.ID, created.Node.ID, generation.NodeKindImage},
 		}}); err != nil {
 			t.Fatal(err)
 		}
@@ -199,14 +200,14 @@ func TestPartialSucceededTaskOutcomeGuards(t *testing.T) {
 		undone, err := f.undo.Undo(f.ctx, proj.ID)
 		if err != nil || undone.Applied || undone.Kind != undo.KindCreateNode ||
 			undone.NoticeCode != undo.NoticeCreateSkippedHasOutputs {
-			t.Fatalf("undo create_node with partial_succeeded task = %#v, err=%v", undone, err)
+			t.Fatalf("undo create_node with succeeded batch sibling = %#v, err=%v", undone, err)
 		}
 		if _, err := f.nodes.GetNode(f.ctx, created.Node.ID); err != nil {
-			t.Fatalf("node with partial_succeeded task was unexpectedly deleted: %v", err)
+			t.Fatalf("node with succeeded batch sibling was unexpectedly deleted: %v", err)
 		}
 	})
 
-	t.Run("delete_selection_redo_recognizes_partial_succeeded_task_without_new_versions", func(t *testing.T) {
+	t.Run("delete_selection_redo_recognizes_succeeded_batch_sibling_without_new_versions", func(t *testing.T) {
 		t.Parallel()
 		f := newUndoFixture(t)
 		proj := f.createProject(t, "部分成功拦截删除重做")
@@ -225,10 +226,11 @@ func TestPartialSucceededTaskOutcomeGuards(t *testing.T) {
 		}
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 			SQL: `INSERT INTO generation_tasks(
-				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-				requested_count,execution_mode,succeeded_count,failed_count,created_at,updated_at,finished_at
-			) VALUES('new-partial-task',?,?,?,'partial_succeeded','provider','image-01','text-to-image',4,'native_batch',2,2,3,4,4)`,
-			Args: []any{proj.ID, created.Node.ID, generation.NodeKindImage},
+				id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+				created_at,updated_at,finished_at
+			) VALUES('new-batch-0',?,?,?,'new-batch',0,'succeeded','provider','image-01','text-to-image',3,4,4),
+			        ('new-batch-1',?,?,?,'new-batch',1,'failed','provider','image-01','text-to-image',3,4,4)`,
+			Args: []any{proj.ID, created.Node.ID, generation.NodeKindImage, proj.ID, created.Node.ID, generation.NodeKindImage},
 		}}); err != nil {
 			t.Fatal(err)
 		}
@@ -236,15 +238,15 @@ func TestPartialSucceededTaskOutcomeGuards(t *testing.T) {
 		redone, err := f.undo.Redo(f.ctx, proj.ID)
 		if err != nil || redone.Applied || redone.Kind != undo.KindDeleteSelection ||
 			redone.NoticeCode != undo.NoticeDeleteSkippedNewOutputs {
-			t.Fatalf("redo delete_selection with partial_succeeded task = %#v, err=%v", redone, err)
+			t.Fatalf("redo delete_selection with succeeded batch sibling = %#v, err=%v", redone, err)
 		}
 		if _, err := f.nodes.GetNode(f.ctx, created.Node.ID); err != nil {
-			t.Fatalf("node with new partial_succeeded task was unexpectedly deleted: %v", err)
+			t.Fatalf("node with new succeeded batch sibling was unexpectedly deleted: %v", err)
 		}
 	})
 }
 
-func TestSparsePartialBatchDeleteUndoRedoUndoPreservesCandidateIndices(t *testing.T) {
+func TestSparseBatchDeleteUndoRedoUndoPreservesBatchLinks(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "稀疏部分成功批次恢复")
@@ -260,17 +262,24 @@ func TestSparsePartialBatchDeleteUndoRedoUndoPreservesCandidateIndices(t *testin
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
 		{
 			SQL: `INSERT INTO generation_tasks(
-				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-				requested_count,execution_mode,succeeded_count,failed_count,adopted_version_id,output_asset_id,
-				created_at,updated_at,finished_at
-			) VALUES('sparse-task',?,?,?,'partial_succeeded','provider','image-01','text-to-image',4,'native_batch',3,1,'ver-0',?,1,2,2)`,
-			Args: []any{proj.ID, nodeID, generation.NodeKindImage, a0.ID},
+				id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+				output_asset_id,created_at,updated_at,finished_at
+			) VALUES('sparse-0',?,?,?,'sparse-batch',0,'succeeded','provider','image-01','text-to-image',?,1,2,2),
+			        ('sparse-1',?,?,?,'sparse-batch',1,'failed','provider','image-01','text-to-image',NULL,1,2,2),
+			        ('sparse-2',?,?,?,'sparse-batch',2,'succeeded','provider','image-01','text-to-image',?,1,2,2),
+			        ('sparse-3',?,?,?,'sparse-batch',3,'succeeded','provider','image-01','text-to-image',?,1,2,2)`,
+			Args: []any{
+				proj.ID, nodeID, generation.NodeKindImage, a0.ID,
+				proj.ID, nodeID, generation.NodeKindImage,
+				proj.ID, nodeID, generation.NodeKindImage, a2.ID,
+				proj.ID, nodeID, generation.NodeKindImage, a3.ID,
+			},
 		},
 		{
-			SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,candidate_index,version_number,output_asset_id,created_at)
-				VALUES('ver-0',?,?,'sparse-task',0,1,?,10),
-				      ('ver-2',?,?,'sparse-task',2,2,?,20),
-				      ('ver-3',?,?,'sparse-task',3,3,?,30)`,
+			SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at)
+				VALUES('ver-0',?,?,'sparse-0',1,?,10),
+				      ('ver-2',?,?,'sparse-2',2,?,20),
+				      ('ver-3',?,?,'sparse-3',3,?,30)`,
 			Args: []any{proj.ID, nodeID, a0.ID, proj.ID, nodeID, a2.ID, proj.ID, nodeID, a3.ID},
 		},
 		{
@@ -295,20 +304,21 @@ func TestSparsePartialBatchDeleteUndoRedoUndoPreservesCandidateIndices(t *testin
 			t.Fatalf("%s ListNodeVersions: %v", stage, err)
 		}
 		type versionKey struct {
-			id      string
-			taskID  string
-			index   int
-			number  int
-			assetID string
+			id         string
+			taskID     string
+			batchID    string
+			batchIndex int
+			number     int
+			assetID    string
 		}
 		got := make([]versionKey, len(versions))
 		for i, v := range versions {
-			got[i] = versionKey{id: v.ID, taskID: v.TaskID, index: v.CandidateIndex, number: v.VersionNumber, assetID: v.OutputAssetID}
+			got[i] = versionKey{id: v.ID, taskID: v.TaskID, batchID: v.BatchID, batchIndex: v.BatchIndex, number: v.VersionNumber, assetID: v.OutputAssetID}
 		}
 		want := []versionKey{
-			{id: "ver-0", taskID: "sparse-task", index: 0, number: 1, assetID: a0.ID},
-			{id: "ver-2", taskID: "sparse-task", index: 2, number: 2, assetID: a2.ID},
-			{id: "ver-3", taskID: "sparse-task", index: 3, number: 3, assetID: a3.ID},
+			{id: "ver-0", taskID: "sparse-0", batchID: "sparse-batch", batchIndex: 0, number: 1, assetID: a0.ID},
+			{id: "ver-2", taskID: "sparse-2", batchID: "sparse-batch", batchIndex: 2, number: 2, assetID: a2.ID},
+			{id: "ver-3", taskID: "sparse-3", batchID: "sparse-batch", batchIndex: 3, number: 3, assetID: a3.ID},
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("%s versions = %#v, want %#v", stage, got, want)

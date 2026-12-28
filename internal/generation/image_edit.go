@@ -2,156 +2,152 @@ package generation
 
 import (
 	"context"
-	"errors"
-	"io"
-	"net/http"
 	"slices"
+	"strconv"
 	"strings"
-	"time"
+	"unicode/utf8"
 
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func isValidImageResolution(resolution string) bool {
-	switch resolution {
-	case "1K", "2K", "4K":
-		return true
-	default:
+const (
+	// ImageInpaintMaxPromptRunes caps the user edit prompt before template compilation.
+	ImageInpaintMaxPromptRunes       = 4000
+	ImageInpaintMaxImageBytes  int64 = 64 << 20
+)
+
+var ErrUnsupportedImageEditModel = platform.NewAppError("unsupported_image_edit_model", nil)
+
+type ImageEditModelsResult struct {
+	ProtectedMode bool           `json:"protected_mode"`
+	Models        []ModelSummary `json:"models"`
+}
+
+func supportsReferenceImages(caps Capabilities, minImages int) bool {
+	if minImages < 1 {
+		minImages = 1
+	}
+	mode, ok := schemaMode(caps, "reference")
+	if !ok {
 		return false
 	}
-}
-
-func selectImageEditDirectOutput(outcome SubmitOutcome) (*DirectOutput, error) {
-	if outcome.Direct != nil {
-		closeImageEditDirectItems(outcome.DirectItems, -1)
-		return outcome.Direct, nil
+	if !slices.Contains(mode.Roles["reference"], NodeKindImage) {
+		return false
 	}
-	if len(outcome.DirectItems) == 0 {
-		return nil, platform.NewAppError("empty_image_output", nil)
-	}
-	first := outcome.DirectItems[0]
-	if first.Error != nil {
-		closeImageEditDirectItems(outcome.DirectItems, -1)
-		return nil, first.Error
-	}
-	if first.Direct == nil {
-		closeImageEditDirectItems(outcome.DirectItems, -1)
-		return nil, platform.NewAppError("empty_image_output", nil)
-	}
-	closeImageEditDirectItems(outcome.DirectItems, 0)
-	return first.Direct, nil
-}
-
-func closeImageEditDirectItems(items []DirectOutputItem, keepIndex int) {
-	for index, item := range items {
-		if index == keepIndex || item.Direct == nil || item.Direct.Body == nil {
-			continue
+	if rule, hasRule := mode.RoleRules["reference"]; hasRule {
+		if len(rule.Kinds) > 0 && !slices.Contains(rule.Kinds, NodeKindImage) {
+			return false
 		}
-		_ = item.Direct.Body.Close()
-	}
-}
-
-// readImageEditDirectOutput 统一读取同步直出产物：内联正文或经凭据隔离客户端在下载尝试超时内拉取 URL
-func readImageEditDirectOutput(
-	ctx context.Context,
-	baseClient *http.Client,
-	conn Connection,
-	direct *DirectOutput,
-	maxBytes int64,
-	downloadTimeout time.Duration,
-) ([]byte, string, error) {
-	if direct == nil {
-		return nil, "", platform.NewAppError("empty_image_output", nil)
-	}
-	if direct.Body != nil {
-		defer direct.Body.Close()
-		data, err := readImageEditBody(ctx, ctx, direct.Body, maxBytes)
-		return data, direct.MIMEType, err
-	}
-	url := strings.TrimSpace(direct.URL)
-	if url == "" {
-		return nil, "", platform.NewAppError("empty_image_output", nil)
-	}
-	downloadCtx, cancel := context.WithTimeout(ctx, downloadTimeout)
-	defer cancel()
-	stream, err := fetchDirectOutputURL(downloadCtx, baseClient, conn, &PersistedDirectOutput{
-		URL:              url,
-		Name:             direct.Name,
-		MIMEType:         direct.MIMEType,
-		AllowedAuthHosts: slices.Clone(direct.AllowedAuthHosts),
-	}, time.Now().UnixMilli())
-	if err != nil {
-		return nil, "", imageEditAppError(ctx, err)
-	}
-	if stream == nil || stream.Body == nil {
-		return nil, "", platform.NewAppError("download_empty", nil)
-	}
-	defer stream.Body.Close()
-	data, err := readImageEditBody(ctx, downloadCtx, stream.Body, maxBytes)
-	if err != nil {
-		return nil, "", err
-	}
-	return data, stream.MIMEType, nil
-}
-
-func readImageEditBody(parentCtx, streamCtx context.Context, body io.Reader, maxBytes int64) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
-	if err != nil {
-		switch {
-		case parentCtx != nil && parentCtx.Err() != nil:
-			return nil, imageEditErrorFor(parentCtx.Err())
-		case streamCtx != nil && streamCtx.Err() != nil:
-			return nil, imageEditErrorFor(streamCtx.Err())
-		case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
-			return nil, imageEditErrorFor(err)
-		default:
-			return nil, platform.NewAppError("transport_error", nil)
+		if rule.Max > 0 && rule.Max < minImages {
+			return false
 		}
 	}
-	if int64(len(data)) > maxBytes {
-		return nil, platform.NewAppError("response_too_large", nil)
+	if limit, hasLimit := mode.Limits[NodeKindImage]; hasLimit && limit < minImages {
+		return false
 	}
-	if len(data) == 0 {
-		return nil, platform.NewAppError("empty_image_output", nil)
+	if mode.MaxTotalMedia > 0 && mode.MaxTotalMedia < minImages {
+		return false
 	}
-	return data, nil
+	return true
 }
 
-func imageEditAppError(parentCtx context.Context, err error) error {
-	if parentCtx != nil && parentCtx.Err() != nil {
-		return imageEditErrorFor(parentCtx.Err())
+func (service *Service) ListImageEditModels(_ context.Context, minReferenceImages int) (ImageEditModelsResult, error) {
+	if minReferenceImages < 1 {
+		minReferenceImages = 1
 	}
-	if err == nil {
-		return platform.NewAppError("request_failed", nil)
+	protected, models := service.collectEnabledModels(func(resolved resolvedProviderModel) bool {
+		return resolved.view.NodeKind == NodeKindImage &&
+			resolved.media != nil &&
+			supportsReferenceImages(resolved.media.Capabilities, minReferenceImages)
+	})
+	if protected {
+		return ImageEditModelsResult{ProtectedMode: true, Models: models}, nil
 	}
-	if appErr, ok := platform.AsAppError(err); ok {
-		return appErr
-	}
-	var taskErr *TaskError
-	if errors.As(err, &taskErr) && taskErr != nil && strings.TrimSpace(taskErr.Code) == "" {
-		return platform.NewAppError("request_failed", taskErr.Params)
-	}
-	if errors.Is(err, platform.ErrLoopbackOnly) {
-		return platform.NewAppError("loopback_blocked", nil)
-	}
-	return imageEditErrorFor(err)
+	return ImageEditModelsResult{Models: models}, nil
 }
 
-func imageEditErrorFor(err error) error {
-	if err == nil {
-		return nil
+func (service *Service) ResolveImageEditModel(providerID, modelID string, minReferenceImages int) (Provider, ResolvedNodeModel, error) {
+	if service == nil {
+		return Provider{}, ResolvedNodeModel{}, platform.NewAppError("generation_service_unavailable", nil)
 	}
-	appErr := toAppError(err)
-	if appErr.Code == platform.CodeInternalError {
-		return appErr
+	if minReferenceImages < 1 {
+		minReferenceImages = 1
 	}
-	appErr.Err = err
-	return appErr
+	service.mu.RLock()
+	if service.isReadOnlyProtectedLocked() {
+		service.mu.RUnlock()
+		return Provider{}, ResolvedNodeModel{}, ErrProviderStoreProtected
+	}
+	providerRecord := service.findLocked(providerID)
+	if providerRecord == nil {
+		service.mu.RUnlock()
+		return Provider{}, ResolvedNodeModel{}, platform.WrapAppError("provider_unavailable_reselect", nil, ErrProviderNotFound)
+	}
+	provider := cloneProvider(*providerRecord)
+	service.mu.RUnlock()
+	resolved, ok := findResolvedTaskModel(service.resolvedModels(provider), modelID)
+	if !ok {
+		return Provider{}, ResolvedNodeModel{}, platform.WrapAppError("model_unavailable_reselect", nil, ErrModelNotFound)
+	}
+	if !resolved.view.Enabled {
+		return Provider{}, ResolvedNodeModel{}, ErrModelDisabled
+	}
+	if resolved.view.BindingStatus != BindingStatusResolved || resolved.media == nil || isNilValue(resolved.media.Protocol) {
+		return Provider{}, ResolvedNodeModel{}, platform.WrapAppError("model_unavailable_reselect", nil, ErrModelNotFound)
+	}
+	if resolved.view.NodeKind != NodeKindImage {
+		return Provider{}, ResolvedNodeModel{}, ErrModelNodeKind
+	}
+	if !supportsReferenceImages(resolved.media.Capabilities, minReferenceImages) {
+		return Provider{}, ResolvedNodeModel{}, ErrUnsupportedImageEditModel
+	}
+	return provider, service.resolvedNodeModel(provider, resolved, NodeKindImage), nil
 }
 
-func (service *Service) imageEditDownloadTimeout() time.Duration {
-	if service == nil || service.tasks == nil {
-		return 5 * time.Minute
+func DeriveImageEditParams(caps Capabilities, aspectRatio, resolution string) map[string]string {
+	params := DefaultParamValues(caps, "reference")
+	mode, hasMode := schemaMode(caps, "reference")
+	if !hasMode {
+		return params
 	}
-	return service.tasks.downloadAttemptTimeout()
+	applyIfAllowed := func(key, value string) {
+		if value == "" {
+			return
+		}
+		spec, exists := schemaParamByKey(caps, key)
+		if !exists {
+			return
+		}
+		override, hasOverride := mode.ParamOverrides[key]
+		if hasOverride && (override.Hidden || override.Locked) {
+			return
+		}
+		options := spec.Options
+		if hasOverride && len(override.Options) > 0 {
+			options = override.Options
+		}
+		if slices.ContainsFunc(options, func(opt ParamOption) bool { return opt.Value == value }) {
+			params[key] = value
+		}
+	}
+	applyIfAllowed(ParamKeyAspectRatio, aspectRatio)
+	applyIfAllowed(ParamKeyResolution, resolution)
+	return params
+}
+
+func ValidateAndBuildImageInpaintPrompt(userPrompt string) (string, error) {
+	trimmed := strings.TrimSpace(userPrompt)
+	if trimmed == "" {
+		return "", platform.NewAppError("image_prompt_missing", nil)
+	}
+	if utf8.RuneCountInString(trimmed) > ImageInpaintMaxPromptRunes {
+		return "", platform.NewAppError("inpaint_prompt_too_long", map[string]string{
+			"max": strconv.Itoa(ImageInpaintMaxPromptRunes),
+		})
+	}
+	return "You are given two aligned images. Image 1 is the complete original image. " +
+		"Image 2 is the same image with a semi-transparent red painted mask marking the only region to edit. " +
+		"Edit only the red-painted region in Image 2 according to the user's instruction, and keep every unpainted area identical to Image 1 in composition, subject, details, lighting, and color. " +
+		"Do not keep any red mask overlay in the output.\n\n" +
+		"User edit instruction:\n" + trimmed, nil
 }

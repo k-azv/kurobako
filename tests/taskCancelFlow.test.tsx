@@ -5,7 +5,7 @@ import { setLocaleForTest } from "@/lib/i18n";
 import type { CancelOutcome, TaskSummary } from "@/mygo";
 import { click, cleanupDom, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
-import { makeCanvasNode, makeConfig, makeProject, makeTaskSummary } from "./helpers/factories";
+import { makeCanvasNode, makeConfig, makeProject, makeTaskSummary, makeTaskUnit } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
@@ -38,7 +38,7 @@ const cancelableTask = (overrides: Partial<TaskSummary> = {}): TaskSummary =>
 describe("Configuration task cancellation feedback", () => {
   test("renders accepted notice in the active task bar, updates locale, and dismisses", async () => {
     const onDismiss = mock(() => {});
-    const task = makeTaskSummary({
+    const task = makeTaskUnit({
       id: "task-1",
       node_id: "node-1",
       model_id: "video-model",
@@ -70,7 +70,7 @@ describe("Configuration task cancellation feedback", () => {
       "uncertain",
     );
     await click(view.byTestID("task-action-notice-dismiss-task-1"));
-    expect(onDismiss).toHaveBeenCalledWith("task-1");
+    expect(onDismiss).toHaveBeenCalledWith("t:task-1");
 
     await act(async () => {
       setLocaleForTest("en");
@@ -85,7 +85,7 @@ describe("Configuration task cancellation feedback", () => {
 
   test("renders unsupported notice alongside failure guidance for a terminal failed task", async () => {
     const onDismiss = mock(() => {});
-    const failed = makeTaskSummary({
+    const failed = makeTaskUnit({
       id: "task-failed",
       node_id: "node-1",
       status: "failed",
@@ -115,7 +115,7 @@ describe("Configuration task cancellation feedback", () => {
     expect(view.queryTestID("task-failure-guidance-task-failed")).not.toBeNull();
     expect(view.queryTestID("configuration-task-bar")).toBeNull();
     await click(view.byTestID("task-action-notice-dismiss-task-failed"));
-    expect(onDismiss).toHaveBeenCalledWith("task-failed");
+    expect(onDismiss).toHaveBeenCalledWith("t:task-failed");
   });
 });
 
@@ -173,7 +173,10 @@ describe("Workspace cancellation outcomes", () => {
         tasks: [initial],
         configs: { "node-1": makeConfig({ prompt: "取消测试" }) },
         handle: async (method, args) => {
-          if (method === "Generation.ListProjectTasks") return structuredClone(serverTasks);
+          if (method === "Generation.GetProjectTasksSnapshot") {
+          const cloned = structuredClone(serverTasks);
+          return { list_tasks: cloned, node_latest_tasks: cloned };
+        }
           if (method === "Generation.CancelTask") {
             expect(args).toEqual([initial.id]);
             serverTasks = [returned];
@@ -240,7 +243,10 @@ describe("Workspace cancellation outcomes", () => {
       tasks: [initial],
       configs: { "node-1": makeConfig({ prompt: "取消失败查看" }) },
       handle: async (method) => {
-        if (method === "Generation.ListProjectTasks") return structuredClone(serverTasks);
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          const cloned = structuredClone(serverTasks);
+          return { list_tasks: cloned, node_latest_tasks: cloned };
+        }
         if (method === "Generation.CancelTask") {
           serverTasks = [failed];
           return { outcome: "unsupported_in_state", task: structuredClone(failed) };

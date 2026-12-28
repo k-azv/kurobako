@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { Pause, Play } from "@/components/ui/icons";
-import type { MediaPreview, NodeVersionPreview, TaskSummary } from "@/api/client";
+import type { MediaPreview, NodeVersionPreview } from "@/api/client";
+import type { TaskUnit } from "@/lib/taskState";
 import { PlaybackSuspensionContext, VersionSelectorContext } from "@/features/canvas/contexts";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ export function VideoNode({
     selectedVersionID: string;
     versionPreviews?: NodeVersionPreview[];
     taskLocked?: boolean;
-    displayTask?: TaskSummary | null;
+    displayTask?: TaskUnit | null;
   };
   selected?: boolean;
 }): React.JSX.Element {
@@ -75,7 +76,7 @@ function VideoPlayer({
     selectedVersionID: string;
     versionPreviews?: NodeVersionPreview[];
     taskLocked?: boolean;
-    displayTask?: TaskSummary | null;
+    displayTask?: TaskUnit | null;
   };
   selected: boolean;
 }) {

@@ -114,10 +114,10 @@ def _select_video_params(automation: Automation, pairs: list[tuple[str, str]]) -
 def _submit_task(automation: Automation, project_id: str, node_id: str, label: str) -> dict[str, Any]:
     wait_config_idle(automation)
     wait_for(automation, "const b=document.querySelector('[aria-label=生成]');return Boolean(b)&&!b.disabled;", f"generate button ready {label}")
-    before = {t["id"] for t in mygo_call(automation, "Generation.ListProjectTasks", project_id)}
+    before = {t["id"] for t in mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]}
     click(automation, "[aria-label=生成]")
     return wait_until(
-        lambda: next((t for t in mygo_call(automation, "Generation.ListProjectTasks", project_id) if t["node_id"] == node_id and t["id"] not in before), None),
+        lambda: next((t for t in mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] if t["node_id"] == node_id and t["id"] not in before), None),
         f"submit task {label}",
         timeout=20.0,
     )
@@ -1052,7 +1052,7 @@ def _protection_phase(
     assert task["status"] == "queued" and task["remote_task_id"] == protect["remote"] and task["error_code"] == "", task
     assert task["protected_mode"] is True, task
     assert set(task["allowed_actions"]) == {"open_settings", "abandon"}, task
-    listed = next(t for t in mygo_call(automation, "Generation.ListProjectTasks", state["project"]) if t["id"] == protect["task"])
+    listed = next(t for t in mygo_call(automation, "Generation.GetProjectTasksSnapshot", state["project"], 50)["list_tasks"] if t["id"] == protect["task"])
     assert listed["status"] == "queued" and listed["protected_mode"] is True, listed
     time.sleep(1.2)
     assert fake.v2_query_count("保护态挂起") == protect["queries_before"], "protected mode must not poll remote task"

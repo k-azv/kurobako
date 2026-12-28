@@ -135,7 +135,9 @@ function settingsHandlers(method: string): Promise<unknown> | undefined {
       supported_locales: [{ tag: "zh-Hans", autonym: "简体中文" }],
     });
   }
-  if (method === "Generation.ListProjectTasks") return Promise.resolve([]);
+  if (method === "Generation.GetProjectTasksSnapshot") {
+    return Promise.resolve({ list_tasks: [], node_latest_tasks: [] });
+  }
   return undefined;
 }
 

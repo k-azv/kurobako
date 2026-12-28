@@ -78,12 +78,12 @@ type videoWatermarkState struct {
 	sourceHasAudio bool
 }
 
-func videoOverlayWatermarkOperationSpec() OperationSpec {
-	return OperationSpec{
+func VideoOverlayWatermarkExecutor() Executor {
+	return Executor{
 		ID:         OperationVideoOverlayWatermark,
 		OutputKind: "video",
 		Validate:   validateVideoOverlayWatermark,
-		Prepare:    prepareVideoOverlayWatermark,
+		BuildPlan:  buildVideoOverlayWatermarkPlan,
 		Finalize:   finalizeVideoOverlayWatermark,
 	}
 }
@@ -97,14 +97,9 @@ func isAllowedWatermarkMIME(mime string) bool {
 	}
 }
 
-func validateVideoOverlayWatermark(req EnqueueRequest) (OperationPlan, error) {
-	if len(req.Inputs) != 2 ||
-		req.Inputs[0].SlotIndex != 0 || req.Inputs[0].Role != "source" || req.Inputs[0].Kind != "video" ||
-		req.Inputs[1].SlotIndex != 1 || req.Inputs[1].Role != "watermark" || req.Inputs[1].Kind != "image" {
-		return OperationPlan{}, platform.NewAppError(CodeVideoWatermarkInvalidParams, nil)
-	}
+func validateVideoOverlayWatermark(inputs []InputRef, rawParams any) (OperationPlan, error) {
 	var params VideoWatermarkParams
-	switch raw := req.Params.(type) {
+	switch raw := rawParams.(type) {
 	case VideoWatermarkParams:
 		params = raw
 	case *VideoWatermarkParams:
@@ -114,6 +109,24 @@ func validateVideoOverlayWatermark(req EnqueueRequest) (OperationPlan, error) {
 		params = *raw
 	default:
 		return OperationPlan{}, platform.NewAppError(CodeVideoWatermarkInvalidParams, nil)
+	}
+	plan, canonical, err := validateVideoOverlayWatermarkParams(inputs, params)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	encoded, err := marshalParamsJSON(OperationVideoOverlayWatermark, canonical)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	plan.ParamsJSON = encoded
+	return plan, nil
+}
+
+func validateVideoOverlayWatermarkParams(inputs []InputRef, params VideoWatermarkParams) (OperationPlan, VideoWatermarkParams, error) {
+	if len(inputs) != 2 ||
+		inputs[0].SlotIndex != 0 || inputs[0].Role != "source" || inputs[0].Kind != "video" ||
+		inputs[1].SlotIndex != 1 || inputs[1].Role != "watermark" || inputs[1].Kind != "image" {
+		return OperationPlan{}, VideoWatermarkParams{}, platform.NewAppError(CodeVideoWatermarkInvalidParams, nil)
 	}
 
 	params.SourceVideoMIME = strings.ToLower(strings.TrimSpace(params.SourceVideoMIME))
@@ -125,7 +138,7 @@ func validateVideoOverlayWatermark(req EnqueueRequest) (OperationPlan, error) {
 		params.PositionYPermille < 0 || params.PositionYPermille > maxVideoWatermarkPermille ||
 		params.WatermarkWidth < 1 || params.WatermarkHeight < 1 ||
 		!isAllowedWatermarkMIME(params.WatermarkMIME) {
-		return OperationPlan{}, platform.NewAppError(CodeVideoWatermarkInvalidParams, nil)
+		return OperationPlan{}, VideoWatermarkParams{}, platform.NewAppError(CodeVideoWatermarkInvalidParams, nil)
 	}
 
 	return OperationPlan{
@@ -133,8 +146,7 @@ func validateVideoOverlayWatermark(req EnqueueRequest) (OperationPlan, error) {
 		OutputKind:         "video",
 		OutputFileName:     videoWatermarkOutputFile,
 		ArchiveSuffix:      videoWatermarkArchiveSuffix,
-		State:              videoWatermarkState{params: params},
-	}, nil
+	}, params, nil
 }
 
 func squarePixelDimensions(displayW, displayH, sarNum, sarDen int) (int, int, bool) {
@@ -172,20 +184,25 @@ func computeVideoWatermarkGeometry(
 	}
 }
 
-func prepareVideoOverlayWatermark(ctx context.Context, env ExecutionEnv, job JobSnapshot, workDir string) (ExecutionPlan, error) {
-	state, ok := job.State.(videoWatermarkState)
-	if !ok {
+func buildVideoOverlayWatermarkPlan(ctx context.Context, req PlanRequest) (ExecutionPlan, error) {
+	if strings.TrimSpace(req.WorkDir) == "" {
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	sourcePath, err := env.Assets.ResolveBlobPath(ctx, job.Inputs[0].BlobID)
+	refs, err := frozenInputRefs(req.Inputs)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	watermarkPath, err := env.Assets.ResolveBlobPath(ctx, job.Inputs[1].BlobID)
+	params, err := decodeParams[VideoWatermarkParams](req.ParamsJSON)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	videoStreams, err := probeMediaStreams(ctx, env.FFprobePath, sourcePath)
+	opPlan, canonical, err := validateVideoOverlayWatermarkParams(refs, params)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	sourcePath := req.Inputs[0].Path
+	watermarkPath := req.Inputs[1].Path
+	videoStreams, err := probeMediaStreams(ctx, req.FFprobePath, sourcePath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
@@ -193,9 +210,9 @@ func prepareVideoOverlayWatermark(ctx context.Context, env ExecutionEnv, job Job
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
 
-	wmDisplayW := state.params.WatermarkWidth
-	wmDisplayH := state.params.WatermarkHeight
-	if state.params.WatermarkMIME == "image/jpeg" {
+	wmDisplayW := canonical.WatermarkWidth
+	wmDisplayH := canonical.WatermarkHeight
+	if canonical.WatermarkMIME == "image/jpeg" {
 		// FFmpeg -filter_complex 会自动按 EXIF 旋转解码 JPEG，而数据库资产保存编码宽高；
 		// 不交换 Orientation 5..8 的宽高会导致缩放比例与偏移按未旋转尺寸错算；
 		// 守卫测试：TestVideoOverlayWatermarkRealFFmpegCases/exif_orientation_5_to_8_jpeg_watermark_auto_rotated
@@ -219,18 +236,21 @@ func prepareVideoOverlayWatermark(ctx context.Context, env ExecutionEnv, job Job
 	geom := computeVideoWatermarkGeometry(
 		squareW, squareH,
 		wmDisplayW, wmDisplayH,
-		state.params.ScalePct,
-		state.params.PositionXPermille,
-		state.params.PositionYPermille,
+		canonical.ScalePct,
+		canonical.PositionXPermille,
+		canonical.PositionYPermille,
 	)
 
-	state.squareW = squareW
-	state.squareH = squareH
-	state.wmDisplayW = wmDisplayW
-	state.wmDisplayH = wmDisplayH
-	state.geom = geom
-	state.sourceFPS = videoStreams.fps
-	state.sourceHasAudio = videoStreams.audioIndex >= 0
+	state := videoWatermarkState{
+		params:         canonical,
+		squareW:        squareW,
+		squareH:        squareH,
+		wmDisplayW:     wmDisplayW,
+		wmDisplayH:     wmDisplayH,
+		geom:           geom,
+		sourceFPS:      videoStreams.fps,
+		sourceHasAudio: videoStreams.audioIndex >= 0,
+	}
 
 	// 非方形像素源先归一化为 1:1 方形像素并 setsar=1，避免叠加后的水印随非方形像素拉伸；
 	// 守卫测试：TestVideoOverlayWatermarkRealFFmpegCases/nonsquare_sar_wide_and_tall_preserve_square_watermark
@@ -248,12 +268,12 @@ func prepareVideoOverlayWatermark(ctx context.Context, env ExecutionEnv, job Job
 		baseFilter,
 		geom.wmW,
 		geom.wmH,
-		float64(state.params.OpacityPct)/100.0,
+		float64(canonical.OpacityPct)/100.0,
 		geom.offsetX,
 		geom.offsetY,
 	)
 
-	outputPath := filepath.Join(workDir, videoWatermarkOutputFile)
+	outputPath := filepath.Join(req.WorkDir, videoWatermarkOutputFile)
 	args := []string{
 		"-loglevel", "error",
 		"-xerror",
@@ -265,7 +285,7 @@ func prepareVideoOverlayWatermark(ctx context.Context, env ExecutionEnv, job Job
 	switch {
 	case videoStreams.audioIndex < 0:
 		args = append(args, "-an")
-	case state.params.SourceVideoMIME == "video/mp4" && videoStreams.audioCodec == "aac":
+	case canonical.SourceVideoMIME == "video/mp4" && videoStreams.audioCodec == "aac":
 		args = append(args, "-map", "0:"+strconv.Itoa(videoStreams.audioIndex), "-c:a", "copy")
 	default:
 		args = append(args, "-map", "0:"+strconv.Itoa(videoStreams.audioIndex), "-c:a", "aac", "-b:a", "128k")
@@ -281,15 +301,16 @@ func prepareVideoOverlayWatermark(ctx context.Context, env ExecutionEnv, job Job
 	return ExecutionPlan{
 		Args:               args,
 		OutputPath:         outputPath,
-		ExpectedDurationUS: state.params.SourceDurationMS * 1000,
+		ExpectedDurationUS: canonical.SourceDurationMS * 1000,
+		OutputKind:         opPlan.OutputKind,
+		ArchiveSuffix:      opPlan.ArchiveSuffix,
 		State:              state,
 	}, nil
 }
 
 func finalizeVideoOverlayWatermark(
 	ctx context.Context,
-	env ExecutionEnv,
-	job JobSnapshot,
+	ffprobePath string,
 	plan ExecutionPlan,
 	prepared *asset.PreparedMedia,
 ) (OutputSpec, error) {
@@ -303,7 +324,7 @@ func finalizeVideoOverlayWatermark(
 	if prepared.Blob.Width != state.geom.outW || prepared.Blob.Height != state.geom.outH {
 		return OutputSpec{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	outStreams, err := probeMediaStreams(ctx, env.FFprobePath, plan.OutputPath)
+	outStreams, err := probeMediaStreams(ctx, ffprobePath, plan.OutputPath)
 	if err != nil {
 		return OutputSpec{}, err
 	}
@@ -347,7 +368,7 @@ func finalizeVideoOverlayWatermark(
 	}
 	return OutputSpec{
 		OutputKind:    "video",
-		ArchiveSuffix: job.ArchiveSuffix,
+		ArchiveSuffix: plan.ArchiveSuffix,
 		ParamsJSON:    string(encoded),
 	}, nil
 }

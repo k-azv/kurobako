@@ -390,7 +390,7 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
       bumpTextRevision: noop,
       editorSession: { current: 0 },
       editing: null,
-      taskViewRef: { current: deriveProjectTaskView([], new Set()) },
+      taskViewRef: { current: deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] }) },
       audioDrawerHeights: { current: drawerHeights },
       closeMatchingNodeUI: (predicate) => {
         if (predicate("node-1")) closed.push("node-1");
@@ -486,7 +486,7 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
       bumpTextRevision: noop,
       editorSession: { current: 0 },
       editing: null,
-      taskViewRef: { current: deriveProjectTaskView([], new Set()) },
+      taskViewRef: { current: deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] }) },
       audioDrawerHeights: { current: new Map() },
       closeMatchingNodeUI: noop,
       reloadCanvas: async () => {},

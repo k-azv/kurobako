@@ -57,28 +57,34 @@ func emptyRestoreSnapshot() RestoreCanvasSnapshot {
 
 func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID string, ids []string, edges []node.DeletedReferenceSnapshot) (snapshot RestoreCanvasSnapshot, err error) {
 	uniqueIDs := uniqueCanvasIDs(ids)
-	var affected []string
+	var (
+		affected          []string
+		reclaimedAssetIDs []string
+		committed         bool
+	)
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		var operationErr error
-		snapshot, affected, operationErr = service.deleteCanvasSelectionLocked(ctx, projectID, uniqueIDs, edges)
+		snapshot, affected, reclaimedAssetIDs, committed, operationErr = service.deleteCanvasSelectionLocked(ctx, projectID, uniqueIDs, edges)
 		return operationErr
 	})
+	if committed {
+		service.publishCanvasSelectionDeleted(projectID, uniqueIDs, affected, reclaimedAssetIDs)
+	}
 	if err != nil {
 		return RestoreCanvasSnapshot{}, err
 	}
-	service.publishCanvasSelectionDeleted(projectID, uniqueIDs, affected)
 	return snapshot, nil
 }
 
-func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, projectID string, uniqueIDs []string, edges []node.DeletedReferenceSnapshot) (snapshot RestoreCanvasSnapshot, affected []string, err error) {
+func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, projectID string, uniqueIDs []string, edges []node.DeletedReferenceSnapshot) (snapshot RestoreCanvasSnapshot, affected []string, reclaimedAssetIDs []string, committed bool, err error) {
 	snapshot = emptyRestoreSnapshot()
 	for _, id := range uniqueIDs {
 		record, operationErr := service.nodes.GetNode(ctx, id)
 		if operationErr != nil {
-			return RestoreCanvasSnapshot{}, nil, operationErr
+			return RestoreCanvasSnapshot{}, nil, nil, false, operationErr
 		}
 		if record.ProjectID != projectID {
-			return RestoreCanvasSnapshot{}, nil, platform.NewAppError("node_wrong_project", nil)
+			return RestoreCanvasSnapshot{}, nil, nil, false, platform.NewAppError("node_wrong_project", nil)
 		}
 	}
 	layouts := map[string]CanvasNode{}
@@ -94,21 +100,21 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 		rows, operationErr := service.store.Query(ctx, `SELECT node_id,x,y,width,height,z_index,COALESCE(group_id,'')
 			FROM canvas_nodes WHERE project_id=? AND node_id IN (`+placeholders+`)`, args...)
 		if operationErr != nil {
-			return RestoreCanvasSnapshot{}, nil, operationErr
+			return RestoreCanvasSnapshot{}, nil, nil, false, operationErr
 		}
 		for _, row := range rows.Values {
 			nodeID, ok := row[0].(string)
 			if !ok {
-				return RestoreCanvasSnapshot{}, nil, fmt.Errorf("project: stored canvas node id has unexpected type")
+				return RestoreCanvasSnapshot{}, nil, nil, false, fmt.Errorf("project: stored canvas node id has unexpected type")
 			}
 			groupID, gErr := rowString(row[6])
 			if gErr != nil {
-				return RestoreCanvasSnapshot{}, nil, gErr
+				return RestoreCanvasSnapshot{}, nil, nil, false, gErr
 			}
 			layout := CanvasNode{X: row[1].(float64), Y: row[2].(float64), Width: row[3].(float64), Height: row[4].(float64), GroupID: groupID}
 			layout.ZIndex, operationErr = canvasZIndex(row[5])
 			if operationErr != nil {
-				return RestoreCanvasSnapshot{}, nil, operationErr
+				return RestoreCanvasSnapshot{}, nil, nil, false, operationErr
 			}
 			layouts[nodeID] = layout
 			if groupID != "" {
@@ -122,26 +128,26 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 	for _, edge := range edges {
 		source, operationErr := service.nodes.GetNode(ctx, edge.SourceNodeID)
 		if operationErr != nil {
-			return RestoreCanvasSnapshot{}, nil, operationErr
+			return RestoreCanvasSnapshot{}, nil, nil, false, operationErr
 		}
 		target, operationErr := service.nodes.GetNode(ctx, edge.TargetNodeID)
 		if operationErr != nil {
-			return RestoreCanvasSnapshot{}, nil, operationErr
+			return RestoreCanvasSnapshot{}, nil, nil, false, operationErr
 		}
 		if source.ProjectID != projectID || target.ProjectID != projectID {
-			return RestoreCanvasSnapshot{}, nil, platform.NewAppError("node_wrong_project", nil)
+			return RestoreCanvasSnapshot{}, nil, nil, false, platform.NewAppError("node_wrong_project", nil)
 		}
 	}
 	plan, operationErr := service.nodes.DeleteSelectionStatements(ctx, uniqueIDs, edges)
 	if operationErr != nil {
-		return RestoreCanvasSnapshot{}, nil, operationErr
+		return RestoreCanvasSnapshot{}, nil, nil, false, operationErr
 	}
 	if layoutErr != nil {
-		return RestoreCanvasSnapshot{}, nil, layoutErr
+		return RestoreCanvasSnapshot{}, nil, nil, false, layoutErr
 	}
 	affectedGroups, operationErr := service.loadCanvasGroupsByIDLocked(ctx, projectID, affectedGroupIDs)
 	if operationErr != nil {
-		return RestoreCanvasSnapshot{}, nil, operationErr
+		return RestoreCanvasSnapshot{}, nil, nil, false, operationErr
 	}
 	affected = plan.AffectedNodeIDs
 	pruneStatements := deleteEmptyGroupsStatements(projectID, affectedGroupIDs)
@@ -158,8 +164,9 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 		statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
 	}
 	if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
-		return RestoreCanvasSnapshot{}, nil, operationErr
+		return RestoreCanvasSnapshot{}, nil, nil, false, operationErr
 	}
+	committed = true
 	snapshot.References = plan.References
 	snapshot.Groups = affectedGroups
 	deletedByID := make(map[string]node.DeletedNodeSnapshot, len(plan.DeletedNodes))
@@ -169,7 +176,7 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 	for _, id := range uniqueIDs {
 		deleted, ok := deletedByID[id]
 		if !ok {
-			return RestoreCanvasSnapshot{}, nil, fmt.Errorf("project: deleted node snapshot is missing")
+			return RestoreCanvasSnapshot{}, nil, nil, committed, fmt.Errorf("project: deleted node snapshot is missing")
 		}
 		layout := layouts[id]
 		layout.Node = deleted.Node
@@ -178,17 +185,21 @@ func (service *Service) deleteCanvasSelectionLocked(ctx context.Context, project
 			Versions:   deleted.Versions,
 		})
 	}
-	return snapshot, affected, nil
+	reclaimedAssetIDs, operationErr = service.nodes.ReclaimUnreferencedInternalAssets(ctx, plan.RemovedAssetIDs)
+	return snapshot, affected, reclaimedAssetIDs, committed, operationErr
 }
 
-func (service *Service) publishCanvasSelectionDeleted(projectID string, deletedIDs, affected []string) {
-	batch := make([]platform.Change, 0, 1+len(deletedIDs)+len(affected))
+func (service *Service) publishCanvasSelectionDeleted(projectID string, deletedIDs, affected, reclaimedAssetIDs []string) {
+	batch := make([]platform.Change, 0, 1+len(deletedIDs)+len(affected)+len(reclaimedAssetIDs))
 	batch = append(batch, platform.Change{Resource: platform.ProjectResource, ID: projectID, Kind: "canvas-updated"})
 	for _, id := range deletedIDs {
 		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
 	}
 	for _, id := range affected {
 		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+	}
+	for _, id := range reclaimedAssetIDs {
+		batch = append(batch, platform.Change{Resource: platform.AssetResource, ID: id, Kind: "deleted"})
 	}
 	service.changes.PublishBatch(batch...)
 }
@@ -203,7 +214,11 @@ func (service *Service) DeleteCreatedCanvasNode(ctx context.Context, projectID, 
 	if nodeID == "" {
 		return emptyRestoreSnapshot(), false, nil
 	}
-	var affected []string
+	var (
+		affected          []string
+		reclaimedAssetIDs []string
+		committed         bool
+	)
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		record, operationErr := service.nodes.GetNode(ctx, nodeID)
 		if operationErr != nil {
@@ -219,19 +234,22 @@ func (service *Service) DeleteCreatedCanvasNode(ctx context.Context, projectID, 
 		if hasOutcomes {
 			return nil
 		}
-		capture, affectedIDs, operationErr := service.deleteCanvasSelectionLocked(ctx, projectID, []string{nodeID}, nil)
-		if operationErr != nil {
-			return operationErr
+		capture, affectedIDs, reclaimedIDs, didCommit, operationErr := service.deleteCanvasSelectionLocked(ctx, projectID, []string{nodeID}, nil)
+		committed = didCommit
+		if didCommit {
+			snapshot = capture
+			affected = affectedIDs
+			reclaimedAssetIDs = reclaimedIDs
+			deleted = true
 		}
-		snapshot = capture
-		affected = affectedIDs
-		deleted = true
-		return nil
+		return operationErr
 	})
+	if committed {
+		service.publishCanvasSelectionDeleted(projectID, []string{nodeID}, affected, reclaimedAssetIDs)
+	}
 	if err != nil || !deleted {
 		return emptyRestoreSnapshot(), deleted, err
 	}
-	service.publishCanvasSelectionDeleted(projectID, []string{nodeID}, affected)
 	return snapshot, true, nil
 }
 
@@ -242,8 +260,10 @@ func (service *Service) DeleteCreatedCanvasNodes(ctx context.Context, projectID 
 		return emptyRestoreSnapshot(), RedoDeleteSkipTargetsUnavailable, nil
 	}
 	var (
-		liveIDs  []string
-		affected []string
+		liveIDs           []string
+		affected          []string
+		reclaimedAssetIDs []string
+		committed         bool
 	)
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		liveIDs = make([]string, 0, len(uniqueIDs))
@@ -276,18 +296,21 @@ func (service *Service) DeleteCreatedCanvasNodes(ctx context.Context, projectID 
 				return nil
 			}
 		}
-		capture, affectedIDs, deleteErr := service.deleteCanvasSelectionLocked(ctx, projectID, liveIDs, nil)
-		if deleteErr != nil {
-			return deleteErr
+		capture, affectedIDs, reclaimedIDs, didCommit, deleteErr := service.deleteCanvasSelectionLocked(ctx, projectID, liveIDs, nil)
+		committed = didCommit
+		if didCommit {
+			snapshot = capture
+			affected = affectedIDs
+			reclaimedAssetIDs = reclaimedIDs
 		}
-		snapshot = capture
-		affected = affectedIDs
-		return nil
+		return deleteErr
 	})
+	if committed {
+		service.publishCanvasSelectionDeleted(projectID, liveIDs, affected, reclaimedAssetIDs)
+	}
 	if err != nil || skipReason != "" {
 		return emptyRestoreSnapshot(), skipReason, err
 	}
-	service.publishCanvasSelectionDeleted(projectID, liveIDs, affected)
 	return snapshot, "", nil
 }
 
@@ -408,8 +431,10 @@ func (service *Service) RestoreCanvasNodesWithOptions(ctx context.Context, proje
 func (service *Service) RedoDeleteCanvasSelection(ctx context.Context, projectID string, request RedoDeleteCanvasSelectionRequest) (result RedoDeleteCanvasSelectionResult, err error) {
 	result.Snapshot = emptyRestoreSnapshot()
 	var (
-		deletedIDs []string
-		affected   []string
+		deletedIDs        []string
+		affected          []string
+		reclaimedAssetIDs []string
+		committed         bool
 	)
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		baselines := make(map[string]node.RestoredNodeOutcomeBaseline, len(request.Baselines))
@@ -560,26 +585,29 @@ func (service *Service) RedoDeleteCanvasSelection(ctx context.Context, projectID
 			}
 		}
 
-		capture, affectedIDs, deleteErr := service.deleteCanvasSelectionLocked(ctx, projectID, liveNodeIDs, liveEdges)
-		if deleteErr != nil {
-			return deleteErr
+		capture, affectedIDs, reclaimedIDs, didCommit, deleteErr := service.deleteCanvasSelectionLocked(ctx, projectID, liveNodeIDs, liveEdges)
+		committed = didCommit
+		if didCommit {
+			result.Applied = true
+			result.Snapshot = capture
+			if len(affectedIDs) > 0 {
+				result.TargetNodeID = affectedIDs[0]
+			}
+			deletedIDs = liveNodeIDs
+			affected = affectedIDs
+			reclaimedAssetIDs = reclaimedIDs
 		}
-		result.Applied = true
-		result.Snapshot = capture
-		if len(affectedIDs) > 0 {
-			result.TargetNodeID = affectedIDs[0]
-		}
-		deletedIDs = liveNodeIDs
-		affected = affectedIDs
-		return nil
+		return deleteErr
 	})
+	if committed {
+		service.publishCanvasSelectionDeleted(projectID, deletedIDs, affected, reclaimedAssetIDs)
+	}
 	if err != nil {
 		return result, err
 	}
 	if !result.Applied {
 		return result, nil
 	}
-	service.publishCanvasSelectionDeleted(projectID, deletedIDs, affected)
 	return result, nil
 }
 

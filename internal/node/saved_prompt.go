@@ -171,6 +171,8 @@ func (service *Service) ApplySavedPromptWithTransition(
 	savedPromptID string,
 ) (saved NodeConfig, transition NodeConfigTransition, err error) {
 	createdAssetIDs := []string{}
+	committed := false
+	var reclaimedAssetIDs []string
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
 		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 		if err != nil {
@@ -217,6 +219,7 @@ func (service *Service) ApplySavedPromptWithTransition(
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
+		committed = true
 		saved = prepared
 		transition = NodeConfigTransition{
 			ProjectID: record.ProjectID,
@@ -224,15 +227,19 @@ func (service *Service) ApplySavedPromptWithTransition(
 			Before:    configSnapshotForUndo(overwriteCtx.config, overwriteCtx.record.NodeReferences, overwriteCtx.revision),
 			After:     configSnapshotForUndo(next, overwriteCtx.record.NodeReferences, overwriteCtx.revision+1),
 		}
-		return nil
+		reclaimedAssetIDs, err = service.ReclaimUnreferencedInternalAssets(ctx, removedIndependentAssetIDs(overwriteCtx.config.References, next.References))
+		return err
 	})
+	if committed {
+		for _, assetID := range createdAssetIDs {
+			service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "created"})
+		}
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+		publishDeletedAssets(service.changes, reclaimedAssetIDs)
+	}
 	if err != nil {
 		return NodeConfig{}, NodeConfigTransition{}, err
 	}
-	for _, assetID := range createdAssetIDs {
-		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "created"})
-	}
-	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	return saved, transition, nil
 }
 

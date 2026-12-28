@@ -14,7 +14,6 @@ import (
 	"github.com/k-azv/kurobako/internal/generation/llm"
 	"github.com/k-azv/kurobako/internal/generation/provider/minimax"
 	"github.com/k-azv/kurobako/internal/library"
-	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -67,9 +66,9 @@ func main() {
 	serviceOptions := app.Options{
 		DataDir: dataDir,
 		DBPath:  dbPath,
-		MediaJobs: mediajob.Config{
-			OnEvent: func(summary mediajob.JobSummary) {
-				_ = LocalMediaJobEvent.Broadcast(summary)
+		Engine: generation.EngineOptions{
+			OnLocalTaskProgress: func(event generation.TaskProgressEvent) {
+				_ = TaskProgress.Broadcast(event)
 			},
 		},
 		RegisterRegistry: func(reg *generation.Registry) error {

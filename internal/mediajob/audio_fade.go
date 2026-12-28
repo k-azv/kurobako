@@ -45,22 +45,19 @@ type audioFadeState struct {
 	outputFormat        string
 }
 
-func audioFadeOperationSpec() OperationSpec {
-	return OperationSpec{
+func AudioFadeExecutor() Executor {
+	return Executor{
 		ID:         OperationAudioFade,
 		OutputKind: "audio",
 		Validate:   validateAudioFade,
-		Prepare:    prepareAudioFade,
+		BuildPlan:  buildAudioFadePlan,
 		Finalize:   finalizeAudioFade,
 	}
 }
 
-func validateAudioFade(req EnqueueRequest) (OperationPlan, error) {
-	if len(req.Inputs) != 1 || req.Inputs[0].Kind != "audio" || req.Inputs[0].Role != "source" {
-		return OperationPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
-	}
+func validateAudioFade(inputs []InputRef, rawParams any) (OperationPlan, error) {
 	var params AudioFadeParams
-	switch raw := req.Params.(type) {
+	switch raw := rawParams.(type) {
 	case AudioFadeParams:
 		params = raw
 	case *AudioFadeParams:
@@ -71,47 +68,69 @@ func validateAudioFade(req EnqueueRequest) (OperationPlan, error) {
 	default:
 		return OperationPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
+	plan, canonical, err := validateAudioFadeParams(inputs, params)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	encoded, err := marshalParamsJSON(OperationAudioFade, canonical)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	plan.ParamsJSON = encoded
+	return plan, nil
+}
 
+func validateAudioFadeParams(inputs []InputRef, params AudioFadeParams) (OperationPlan, AudioFadeParams, error) {
+	if len(inputs) != 1 || inputs[0].Kind != "audio" || inputs[0].Role != "source" {
+		return OperationPlan{}, AudioFadeParams{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
+	}
 	if params.SourceDurationMS <= 0 {
-		return OperationPlan{}, platform.NewAppError(CodeAudioFadeInvalidParams, nil)
+		return OperationPlan{}, AudioFadeParams{}, platform.NewAppError(CodeAudioFadeInvalidParams, nil)
 	}
 	if params.SourceDurationMS < minAudioFadeDurationMS {
-		return OperationPlan{}, platform.NewAppError(CodeAudioFadeSourceTooShort, nil)
+		return OperationPlan{}, AudioFadeParams{}, platform.NewAppError(CodeAudioFadeSourceTooShort, nil)
 	}
 	if params.FadeInMS < 0 || params.FadeOutMS < 0 {
-		return OperationPlan{}, platform.NewAppError(CodeAudioFadeInvalidParams, nil)
+		return OperationPlan{}, AudioFadeParams{}, platform.NewAppError(CodeAudioFadeInvalidParams, nil)
 	}
 	if params.FadeInMS == 0 && params.FadeOutMS == 0 {
-		return OperationPlan{}, platform.NewAppError(CodeAudioFadeUnchanged, nil)
+		return OperationPlan{}, AudioFadeParams{}, platform.NewAppError(CodeAudioFadeUnchanged, nil)
 	}
 	if (params.FadeInMS > 0 && params.FadeInMS < minAudioFadeDurationMS) ||
 		(params.FadeOutMS > 0 && params.FadeOutMS < minAudioFadeDurationMS) {
-		return OperationPlan{}, platform.NewAppError(CodeAudioFadeTooShort, nil)
+		return OperationPlan{}, AudioFadeParams{}, platform.NewAppError(CodeAudioFadeTooShort, nil)
 	}
 	if params.FadeInMS > params.SourceDurationMS-params.FadeOutMS {
-		return OperationPlan{}, platform.NewAppError(CodeAudioFadeOverlap, nil)
+		return OperationPlan{}, AudioFadeParams{}, platform.NewAppError(CodeAudioFadeOverlap, nil)
 	}
 
 	return OperationPlan{
 		ExpectedDurationUS: params.SourceDurationMS * 1000,
 		OutputKind:         "audio",
-		// 占位非空文件名；Prepare 探测源容器后再确定实际输出扩展名
+		// 占位非空文件名；BuildPlan 探测源容器后再确定实际输出扩展名
 		OutputFileName: audioFadeWAVOutputFile,
 		ArchiveSuffix:  formatAudioFadeArchiveSuffix(params.FadeInMS, params.FadeOutMS),
-		State:          audioFadeState{params: params},
-	}, nil
+	}, params, nil
 }
 
-func prepareAudioFade(ctx context.Context, env ExecutionEnv, job JobSnapshot, workDir string) (ExecutionPlan, error) {
-	state, ok := job.State.(audioFadeState)
-	if !ok {
+func buildAudioFadePlan(ctx context.Context, req PlanRequest) (ExecutionPlan, error) {
+	if strings.TrimSpace(req.WorkDir) == "" {
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	sourcePath, err := env.Assets.ResolveBlobPath(ctx, job.Inputs[0].BlobID)
+	refs, err := frozenInputRefs(req.Inputs)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	probed, err := probeAudioFadeSource(ctx, env.FFprobePath, sourcePath)
+	params, err := decodeParams[AudioFadeParams](req.ParamsJSON)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	opPlan, canonical, err := validateAudioFadeParams(refs, params)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	sourcePath := req.Inputs[0].Path
+	probed, err := probeAudioFadeSource(ctx, req.FFprobePath, sourcePath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
@@ -124,12 +143,12 @@ func prepareAudioFade(ctx context.Context, env ExecutionEnv, job JobSnapshot, wo
 		effectiveDurationMS = probed.containerDurationMS
 	}
 	if effectiveDurationMS <= 0 {
-		effectiveDurationMS = state.params.SourceDurationMS
+		effectiveDurationMS = canonical.SourceDurationMS
 	}
 	if effectiveDurationMS < minAudioFadeDurationMS {
 		return ExecutionPlan{}, platform.NewAppError(CodeAudioFadeSourceTooShort, nil)
 	}
-	if state.params.FadeInMS > effectiveDurationMS-state.params.FadeOutMS {
+	if canonical.FadeInMS > effectiveDurationMS-canonical.FadeOutMS {
 		return ExecutionPlan{}, platform.NewAppError(CodeAudioFadeOverlap, nil)
 	}
 
@@ -138,8 +157,8 @@ func prepareAudioFade(ctx context.Context, env ExecutionEnv, job JobSnapshot, wo
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
 
-	filterChain := buildAudioFadeFilterChain(state.params.FadeInMS, state.params.FadeOutMS, effectiveDurationMS)
-	outputPath := filepath.Join(workDir, outputFile)
+	filterChain := buildAudioFadeFilterChain(canonical.FadeInMS, canonical.FadeOutMS, effectiveDurationMS)
+	outputPath := filepath.Join(req.WorkDir, outputFile)
 
 	args := []string{
 		"-loglevel", "error",
@@ -153,20 +172,24 @@ func prepareAudioFade(ctx context.Context, env ExecutionEnv, job JobSnapshot, wo
 	args = append(args, codecArgs...)
 	args = append(args, outputPath)
 
-	state.effectiveDurationMS = effectiveDurationMS
-	state.outputFormat = outputFormat
+	state := audioFadeState{
+		params:              canonical,
+		effectiveDurationMS: effectiveDurationMS,
+		outputFormat:        outputFormat,
+	}
 	return ExecutionPlan{
 		Args:               args,
 		OutputPath:         outputPath,
 		ExpectedDurationUS: effectiveDurationMS * 1000,
+		OutputKind:         opPlan.OutputKind,
+		ArchiveSuffix:      opPlan.ArchiveSuffix,
 		State:              state,
 	}, nil
 }
 
 func finalizeAudioFade(
 	_ context.Context,
-	_ ExecutionEnv,
-	job JobSnapshot,
+	_ string,
 	plan ExecutionPlan,
 	prepared *asset.PreparedMedia,
 ) (OutputSpec, error) {
@@ -198,7 +221,7 @@ func finalizeAudioFade(
 	}
 	return OutputSpec{
 		OutputKind:    "audio",
-		ArchiveSuffix: job.ArchiveSuffix,
+		ArchiveSuffix: plan.ArchiveSuffix,
 		ParamsJSON:    string(encoded),
 	}, nil
 }

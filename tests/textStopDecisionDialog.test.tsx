@@ -5,7 +5,7 @@ import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import type { TaskSummary } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { cleanupDom, click, render, waitFor } from "./helpers/dom";
-import { makeProject, makeTaskSummary } from "./helpers/factories";
+import { makeProject, makeTaskSummary, makeTaskUnit } from "./helpers/factories";
 
 beforeEach(() => {
   setLocaleForTest("zh-Hans");
@@ -54,7 +54,10 @@ describe("text stop decision dialog", () => {
     const backend = createWorkspaceBackend({
       project,
       handle: async (method, args) => {
-        if (method === "Generation.ListProjectTasks") return structuredClone(serverTasks);
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          const cloned = structuredClone(serverTasks);
+          return { list_tasks: cloned, node_latest_tasks: cloned };
+        }
         if (method === "Generation.StopTextTask") {
           return {
             outcome: "awaiting_decision",
@@ -136,7 +139,10 @@ describe("text stop decision dialog", () => {
     const backend = createWorkspaceBackend({
       project,
       handle: async (method, args) => {
-        if (method === "Generation.ListProjectTasks") return structuredClone(serverTasks);
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          const cloned = structuredClone(serverTasks);
+          return { list_tasks: cloned, node_latest_tasks: cloned };
+        }
         if (method === "Generation.StopTextTask") {
           return {
             outcome: "awaiting_decision",
@@ -211,10 +217,10 @@ describe("text stop decision dialog", () => {
   });
 
   test("generation panel task bar shows stop and delegates to the workspace action", async () => {
-    const task = runningTextTask("project-panel", {
+    const task = makeTaskUnit(runningTextTask("project-panel", {
       id: "task-panel",
       node_id: "node-panel",
-    });
+    }));
     const onTaskAction = mock(() => {});
     const view = await render(
       <ConfigurationTaskBar
@@ -230,7 +236,7 @@ describe("text stop decision dialog", () => {
     const stopButton = view.byTestID("dock-task-action-stop");
     expect(stopButton.textContent).toBe("停止");
     await click(stopButton);
-    expect(onTaskAction).toHaveBeenCalledWith("stop", "task-panel");
+    expect(onTaskAction).toHaveBeenCalledWith("stop", task);
   });
 
   test("re-entering a project restores the awaiting decision dialog from AttachTextTaskStream", async () => {
@@ -252,7 +258,10 @@ describe("text stop decision dialog", () => {
     const backend = createWorkspaceBackend({
       project,
       handle: async (method, args) => {
-        if (method === "Generation.ListProjectTasks") return structuredClone(serverTasks);
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          const cloned = structuredClone(serverTasks);
+          return { list_tasks: cloned, node_latest_tasks: cloned };
+        }
         if (method === "Generation.AttachTextTaskStream") {
           return {
             attached: true,

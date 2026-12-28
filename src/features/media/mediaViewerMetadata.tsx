@@ -337,13 +337,8 @@ function MetadataPanelContent({
   const parameters = useMemo(() => resolveParameterRows(metadata, locale), [locale, metadata]);
   const derivationParams = useMemo(
     () =>
-      isSourceInfo && derivation
-        ? resolveDerivationParameterRows(derivation, messages, {
-            width: mediaFlags?.width,
-            height: mediaFlags?.height,
-          })
-        : null,
-    [derivation, isSourceInfo, locale, mediaFlags?.height, mediaFlags?.width, messages],
+      isSourceInfo && derivation ? resolveDerivationParameterRows(derivation, messages) : null,
+    [derivation, isSourceInfo, messages],
   );
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");

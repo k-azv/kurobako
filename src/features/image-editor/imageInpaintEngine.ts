@@ -1,11 +1,9 @@
-import type { ImageInpaintMaskBounds, ImageInpaintResolution } from "@/lib/imageInpaint";
+import type { ImageInpaintMaskBounds } from "@/lib/imageInpaint";
 
 // 与 internal/asset/archive.go 中的单边及总像素硬上限保持一致
 const MAX_INPAINT_IMAGE_SIDE = 16384;
 const MAX_INPAINT_IMAGE_PIXELS = 100_000_000;
 const MAX_INPAINT_UPLOAD_SIDE = 4096;
-const RESOLUTION_1K_MAX_PIXELS = 1_500_000;
-const RESOLUTION_2K_MAX_PIXELS = 4_500_000;
 export const MIN_BRUSH_DIAMETER = 4;
 export const MAX_BRUSH_DIAMETER = 512;
 const MAX_INPAINT_STROKE_HISTORY = 50;
@@ -66,39 +64,19 @@ export type CreateInpaintMaskEngineResult =
   | { readonly ok: true; readonly engine: InpaintMaskEngine }
   | { readonly ok: false; readonly code: InpaintDimensionErrorCode | "canvas_unavailable" };
 
-export interface ExportInpaintInputsOptions {
+export interface ExportInpaintGuideOptions {
   readonly source: CanvasImageSource;
   readonly mask: HTMLCanvasElement;
   readonly naturalWidth: number;
   readonly naturalHeight: number;
 }
 
-export type ExportInpaintInputsResult =
+export type ExportInpaintGuideResult =
   | {
       readonly ok: true;
-      readonly originalBlob: Blob;
       readonly guideBlob: Blob;
       readonly uploadWidth: number;
       readonly uploadHeight: number;
-      readonly resolution: ImageInpaintResolution;
-    }
-  | { readonly ok: false; readonly code: InpaintExportErrorCode };
-
-export interface CompositeInpaintImageOptions {
-  readonly source: CanvasImageSource;
-  readonly edited: CanvasImageSource;
-  readonly mask: HTMLCanvasElement;
-  readonly naturalWidth: number;
-  readonly naturalHeight: number;
-  readonly sourceName?: string;
-}
-
-export type CompositeInpaintImageResult =
-  | {
-      readonly ok: true;
-      readonly blob: Blob;
-      readonly fileName: string;
-      readonly mimeType: "image/png";
     }
   | { readonly ok: false; readonly code: InpaintExportErrorCode };
 
@@ -117,14 +95,6 @@ export interface InpaintMaskStats {
   readonly hasMask: boolean;
   readonly maskBounds: ImageInpaintMaskBounds | null;
   readonly maskCoverage: number;
-}
-
-export interface CompositeInpaintPixelsOptions {
-  readonly origData: Uint8ClampedArray;
-  readonly editData: Uint8ClampedArray;
-  readonly maskData: Uint8ClampedArray;
-  readonly width: number;
-  readonly height: number;
 }
 
 const EMPTY_MASK_STATS: InpaintMaskStats = {
@@ -158,13 +128,6 @@ export function validateInpaintDimensions(
     return "exceeds_pixel_limit";
   }
   return null;
-}
-
-export function resolveInpaintResolution(width: number, height: number): ImageInpaintResolution {
-  const pixels = normalizePositiveSide(width) * normalizePositiveSide(height);
-  if (pixels <= RESOLUTION_1K_MAX_PIXELS) return "1K";
-  if (pixels <= RESOLUTION_2K_MAX_PIXELS) return "2K";
-  return "4K";
 }
 
 export function resolveInpaintUploadDimensions(width: number, height: number): InpaintSize {
@@ -202,15 +165,6 @@ export function clampInpaintBrushDiameter(diameter: number, width: number, heigh
   const range = resolveInpaintBrushRange(width, height);
   if (!Number.isFinite(diameter)) return range.defaultDiameter;
   return clamp(Math.round(diameter), range.min, range.max);
-}
-
-export function resolveInpaintOutputFileName(sourceName = ""): string {
-  const stem =
-    sourceName
-      .trim()
-      .replace(/\.[^./\\]+$/, "")
-      .trim() || "image";
-  return `${stem}-inpaint.png`;
 }
 
 function assertRgbaBufferLength(
@@ -322,263 +276,6 @@ export function applyGuideOverlayPixels(
       (INPAINT_GUIDE_OVERLAY_RGBA.blue * srcAlpha + origBlue * dstFactor) / outAlpha,
     );
     output[offset + 3] = Math.round(outAlpha * 255);
-  }
-
-  return output;
-}
-
-function resolveMaxFeatherRadius(width: number, height: number): number {
-  const shortSide = Math.min(width, height);
-  if (shortSide < 4) return 0;
-  if (shortSide < 8) return 1;
-  return clamp(Math.floor(shortSide * 0.02), 2, 4);
-}
-
-// 两遍曼哈顿距离变换仅在 painted (maskAlpha > 0) 集合内部计算到最近未涂抹像素的距离，
-// 确保所有未涂抹像素严格保持 dist = 0（权重 0.0），图像四边不向原图错误回羽
-function computeInwardFeatherDistances(
-  maskData: Uint8ClampedArray,
-  width: number,
-  height: number,
-  sentinel: number,
-): { dist: Uint8Array; maxObservedDist: number } {
-  const pixelCount = width * height;
-  const dist = new Uint8Array(pixelCount);
-
-  for (let index = 0; index < pixelCount; index += 1) {
-    dist[index] = (maskData[index * 4 + 3] ?? 0) > 0 ? sentinel : 0;
-  }
-
-  for (let row = 0; row < height; row += 1) {
-    const rowStart = row * width;
-    for (let col = 0; col < width; col += 1) {
-      const index = rowStart + col;
-      let current = dist[index] ?? 0;
-      if (current === 0) continue;
-      if (row > 0) current = Math.min(current, (dist[index - width] ?? 0) + 1);
-      if (col > 0) current = Math.min(current, (dist[index - 1] ?? 0) + 1);
-      dist[index] = current;
-    }
-  }
-
-  let maxObservedDist = 0;
-  for (let row = height - 1; row >= 0; row -= 1) {
-    const rowStart = row * width;
-    for (let col = width - 1; col >= 0; col -= 1) {
-      const index = rowStart + col;
-      let current = dist[index] ?? 0;
-      if (current === 0) continue;
-      if (row + 1 < height) current = Math.min(current, (dist[index + width] ?? 0) + 1);
-      if (col + 1 < width) current = Math.min(current, (dist[index + 1] ?? 0) + 1);
-      dist[index] = current;
-      if (current > maxObservedDist) maxObservedDist = current;
-    }
-  }
-
-  return { dist, maxObservedDist };
-}
-
-interface PaintedRun {
-  readonly start: number;
-  readonly end: number;
-  component: number;
-}
-
-// 逐行游程 Union-Find 标记 4-连通分量：仅相邻行游程横向重叠时合并根并同步最大内距，
-// 避免分配全图 labels 与高内存 DFS 栈；每个分量独立统计最大内距供按分量缩放柔边半径
-function labelConnectedComponents(
-  dist: Uint8Array,
-  width: number,
-  height: number,
-): { runs: PaintedRun[]; componentMaxDist: number[] } {
-  const parent: number[] = [];
-  const componentMaxDist: number[] = [];
-  const runs: PaintedRun[] = [];
-  let previousRuns: { start: number; end: number; component: number }[] = [];
-
-  const findRoot = (node: number): number => {
-    let root = node;
-    while ((parent[root] ?? root) !== root) {
-      root = parent[root] ?? root;
-    }
-    let current = node;
-    while (current !== root) {
-      const next = parent[current] ?? root;
-      parent[current] = root;
-      current = next;
-    }
-    return root;
-  };
-
-  const unionComponents = (first: number, second: number): void => {
-    let rootA = findRoot(first);
-    let rootB = findRoot(second);
-    if (rootA === rootB) return;
-    if (rootA > rootB) {
-      [rootA, rootB] = [rootB, rootA];
-    }
-    parent[rootB] = rootA;
-    componentMaxDist[rootA] = Math.max(componentMaxDist[rootA] ?? 0, componentMaxDist[rootB] ?? 0);
-  };
-
-  for (let row = 0; row < height; row += 1) {
-    const rowStart = row * width;
-    const currentRuns: { start: number; end: number; component: number }[] = [];
-    let col = 0;
-    while (col < width) {
-      const index = rowStart + col;
-      const runStartDist = dist[index] ?? 0;
-      if (runStartDist === 0) {
-        col += 1;
-        continue;
-      }
-      const runStart = col;
-      let runMaxDist = runStartDist;
-      col += 1;
-      while (col < width) {
-        const value = dist[rowStart + col] ?? 0;
-        if (value === 0) break;
-        if (value > runMaxDist) runMaxDist = value;
-        col += 1;
-      }
-      const component = componentMaxDist.length;
-      parent.push(component);
-      componentMaxDist.push(runMaxDist);
-      currentRuns.push({ start: runStart, end: col, component });
-      runs.push({ start: rowStart + runStart, end: rowStart + col, component });
-    }
-
-    let previousIndex = 0;
-    for (const run of currentRuns) {
-      while (previousIndex < previousRuns.length && previousRuns[previousIndex]!.end <= run.start) {
-        previousIndex += 1;
-      }
-      for (let candidate = previousIndex; candidate < previousRuns.length; candidate += 1) {
-        const previous = previousRuns[candidate]!;
-        if (previous.start >= run.end) break;
-        unionComponents(previous.component, run.component);
-      }
-    }
-    previousRuns = currentRuns;
-  }
-
-  for (const run of runs) {
-    run.component = findRoot(run.component);
-  }
-
-  return { runs, componentMaxDist };
-}
-
-function buildFeatherWeightLut(effectiveFeather: number, sentinel: number): number[] {
-  const lut = Array.from({ length: sentinel + 1 }, () => 1);
-  lut[0] = 0;
-  if (effectiveFeather === 0) return lut;
-  for (let step = 1; step <= effectiveFeather; step += 1) {
-    const ratio = step / (effectiveFeather + 1);
-    lut[step] = ratio * ratio * (3 - 2 * ratio);
-  }
-  return lut;
-}
-
-function copyPixelRgba(target: Uint8ClampedArray, source: Uint8ClampedArray, offset: number): void {
-  target[offset] = source[offset] ?? 0;
-  target[offset + 1] = source[offset + 1] ?? 0;
-  target[offset + 2] = source[offset + 2] ?? 0;
-  target[offset + 3] = source[offset + 3] ?? 0;
-}
-
-function blendPremultipliedPixel(
-  target: Uint8ClampedArray,
-  origData: Uint8ClampedArray,
-  editData: Uint8ClampedArray,
-  offset: number,
-  weight: number,
-): void {
-  const invWeight = 1 - weight;
-  const origAlpha = (origData[offset + 3] ?? 0) / 255;
-  const editAlpha = (editData[offset + 3] ?? 0) / 255;
-  const origFactor = origAlpha * invWeight;
-  const editFactor = editAlpha * weight;
-  const outAlpha = origFactor + editFactor;
-  if (outAlpha <= 0) {
-    target[offset] = 0;
-    target[offset + 1] = 0;
-    target[offset + 2] = 0;
-    target[offset + 3] = 0;
-    return;
-  }
-  target[offset] = Math.round(
-    ((origData[offset] ?? 0) * origFactor + (editData[offset] ?? 0) * editFactor) / outAlpha,
-  );
-  target[offset + 1] = Math.round(
-    ((origData[offset + 1] ?? 0) * origFactor + (editData[offset + 1] ?? 0) * editFactor) /
-      outAlpha,
-  );
-  target[offset + 2] = Math.round(
-    ((origData[offset + 2] ?? 0) * origFactor + (editData[offset + 2] ?? 0) * editFactor) /
-      outAlpha,
-  );
-  target[offset + 3] = Math.round(outAlpha * 255);
-}
-
-// 像素锁死合成核心：maskAlpha === 0 像素直接原样拷贝 origData 四通道（零改动、零外溢），
-// 柔边严格向 painted 内部窄带收缩，并按 Canvas 2D 预乘 Alpha 语义混合透明背景新增前景
-export function compositeInpaintPixels({
-  origData,
-  editData,
-  maskData,
-  width,
-  height,
-}: CompositeInpaintPixelsOptions): Uint8ClampedArray {
-  const dimError = validateInpaintDimensions(width, height);
-  if (dimError !== null) {
-    throw new RangeError(`Invalid composite dimensions: ${dimError}`);
-  }
-  const pixelCount = width * height;
-  const expectedLength = pixelCount * 4;
-  assertRgbaBufferLength(origData, expectedLength, "origData");
-  assertRgbaBufferLength(editData, expectedLength, "editData");
-  assertRgbaBufferLength(maskData, expectedLength, "maskData");
-
-  const baseFeatherRadius = resolveMaxFeatherRadius(width, height);
-  const sentinel = baseFeatherRadius + 1;
-  const { dist, maxObservedDist } = computeInwardFeatherDistances(
-    maskData,
-    width,
-    height,
-    sentinel,
-  );
-  const output = new Uint8ClampedArray(expectedLength);
-  if (maxObservedDist === 0) {
-    output.set(origData);
-    return output;
-  }
-
-  const { runs, componentMaxDist } = labelConnectedComponents(dist, width, height);
-  const featherLuts = Array.from<number[] | undefined>({ length: baseFeatherRadius + 1 });
-  const lutForRadius = (radius: number): number[] => {
-    let lut = featherLuts[radius];
-    if (!lut) {
-      lut = buildFeatherWeightLut(radius, sentinel);
-      featherLuts[radius] = lut;
-    }
-    return lut;
-  };
-  output.set(origData);
-  for (const run of runs) {
-    const maxComponentDist = componentMaxDist[run.component] ?? 0;
-    const effectiveFeather = Math.min(baseFeatherRadius, Math.max(0, maxComponentDist - 1));
-    const lut = lutForRadius(effectiveFeather);
-    for (let index = run.start; index < run.end; index += 1) {
-      const distance = dist[index] ?? 0;
-      const weight = lut[distance] ?? 1;
-      const offset = index * 4;
-      if (weight === 1) {
-        copyPixelRgba(output, editData, offset);
-        continue;
-      }
-      blendPremultipliedPixel(output, origData, editData, offset, weight);
-    }
   }
 
   return output;
@@ -945,12 +642,12 @@ export function createInpaintMaskEngine({
   };
 }
 
-export async function exportInpaintInputs({
+export async function exportInpaintGuide({
   source,
   mask,
   naturalWidth,
   naturalHeight,
-}: ExportInpaintInputsOptions): Promise<ExportInpaintInputsResult> {
+}: ExportInpaintGuideOptions): Promise<ExportInpaintGuideResult> {
   const dimError = validateInpaintDimensions(naturalWidth, naturalHeight);
   if (dimError !== null) {
     return { ok: false, code: dimError };
@@ -960,7 +657,6 @@ export async function exportInpaintInputs({
     naturalWidth,
     naturalHeight,
   );
-  const resolution = resolveInpaintResolution(naturalWidth, naturalHeight);
 
   const workCanvas = document.createElement("canvas");
   workCanvas.width = uploadWidth;
@@ -975,11 +671,6 @@ export async function exportInpaintInputs({
     workCtx.imageSmoothingEnabled = true;
     workCtx.imageSmoothingQuality = "high";
     workCtx.drawImage(source, 0, 0, uploadWidth, uploadHeight);
-
-    const originalBlob = await encodeCanvasPng(workCanvas);
-    if (!originalBlob || originalBlob.size === 0) {
-      return { ok: false, code: "encode_failed" };
-    }
 
     const maskRead = readMaskPixelsForSize(mask, uploadWidth, uploadHeight);
     if (!maskRead) {
@@ -1002,88 +693,12 @@ export async function exportInpaintInputs({
 
     return {
       ok: true,
-      originalBlob,
       guideBlob,
       uploadWidth,
       uploadHeight,
-      resolution,
     };
   } finally {
     releaseCanvas(maskTempCanvas);
     releaseCanvas(workCanvas);
-  }
-}
-
-export async function compositeInpaintImage({
-  source,
-  edited,
-  mask,
-  naturalWidth,
-  naturalHeight,
-  sourceName,
-}: CompositeInpaintImageOptions): Promise<CompositeInpaintImageResult> {
-  const dimError = validateInpaintDimensions(naturalWidth, naturalHeight);
-  if (dimError !== null) {
-    return { ok: false, code: dimError };
-  }
-
-  const origCanvas = document.createElement("canvas");
-  origCanvas.width = naturalWidth;
-  origCanvas.height = naturalHeight;
-  const editCanvas = document.createElement("canvas");
-  editCanvas.width = naturalWidth;
-  editCanvas.height = naturalHeight;
-  let maskTempCanvas: HTMLCanvasElement | null = null;
-
-  try {
-    const origCtx = origCanvas.getContext("2d");
-    const editCtx = editCanvas.getContext("2d");
-    if (!origCtx || !editCtx) {
-      return { ok: false, code: "canvas_unavailable" };
-    }
-
-    origCtx.drawImage(source, 0, 0, naturalWidth, naturalHeight);
-    editCtx.imageSmoothingEnabled = true;
-    editCtx.imageSmoothingQuality = "high";
-    editCtx.drawImage(edited, 0, 0, naturalWidth, naturalHeight);
-
-    const maskRead = readMaskPixelsForSize(mask, naturalWidth, naturalHeight);
-    if (!maskRead) {
-      return { ok: false, code: "canvas_unavailable" };
-    }
-    maskTempCanvas = maskRead.tempCanvas;
-
-    const origImageData = origCtx.getImageData(0, 0, naturalWidth, naturalHeight);
-    const editData = editCtx.getImageData(0, 0, naturalWidth, naturalHeight).data;
-    const composited = compositeInpaintPixels({
-      origData: origImageData.data,
-      editData,
-      maskData: maskRead.data,
-      width: naturalWidth,
-      height: naturalHeight,
-    });
-
-    releaseCanvas(maskTempCanvas);
-    maskTempCanvas = null;
-    releaseCanvas(editCanvas);
-
-    origImageData.data.set(composited);
-    origCtx.putImageData(origImageData, 0, 0);
-
-    const blob = await encodeCanvasPng(origCanvas);
-    if (!blob || blob.size === 0) {
-      return { ok: false, code: "encode_failed" };
-    }
-
-    return {
-      ok: true,
-      blob,
-      fileName: resolveInpaintOutputFileName(sourceName),
-      mimeType: "image/png",
-    };
-  } finally {
-    releaseCanvas(maskTempCanvas);
-    releaseCanvas(editCanvas);
-    releaseCanvas(origCanvas);
   }
 }

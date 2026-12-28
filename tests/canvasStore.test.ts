@@ -10,7 +10,7 @@ import { createCanvasLayoutSaver } from "@/features/canvas/canvasLayoutSaver";
 import { createCanvasStore, createTextSaver } from "@/features/canvas/canvasStore";
 import { effectiveCanvasToolMode } from "@/features/canvas/canvasToolMode";
 import { SerialQueue } from "@/lib/asyncQueue";
-import { makeCanvasNode, makeProject, makeTaskSummary } from "./helpers/factories";
+import { makeCanvasNode, makeProject, makeTaskSummary, makeTaskUnit } from "./helpers/factories";
 
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -271,7 +271,7 @@ describe("canvasStore", () => {
     expect(store.getState().nodes).toBe(nodesAfterRename);
 
     // applyTaskView 仅重建状态发生变化的节点引用
-    const runningTask = makeTaskSummary({ id: "task-1", node_id: "node-2", status: "running" });
+    const runningTask = makeTaskUnit({ id: "task-1", node_id: "node-2", status: "running" });
     store.getState().applyTaskView({
       lockedNodeIDs: new Set(["node-2"]),
       nodeDisplayTaskByNode: new Map([["node-2", runningTask]]),
@@ -960,9 +960,11 @@ describe("canvasStore", () => {
     queryClient.setQueryData(queryKeys.assets.previews(["asset-3"]), {});
     queryClient.setQueryData(queryKeys.providers.state(), { status: "ready", providers: [] });
     queryClient.setQueryData(queryKeys.providers.models("image"), []);
-    queryClient.setQueryData(queryKeys.tasks.project("p1"), [
-      makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "running", progress: 0.2 }),
-    ]);
+    const runningTask = makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "running", progress: 0.2 });
+    queryClient.setQueryData(queryKeys.tasks.project("p1"), {
+      list_tasks: [runningTask],
+      node_latest_tasks: [runningTask],
+    });
 
     const invalidated: Array<{ key: string; matchedPreviews?: boolean }> = [];
     const orig = queryClient.invalidateQueries.bind(queryClient);
@@ -994,13 +996,17 @@ describe("canvasStore", () => {
 
     // 进度和任务终态都不再经任务缓存旁路失效供应商查询，由 provider/tasks_changed 精准驱动
     invalidated.length = 0;
-    queryClient.setQueryData(queryKeys.tasks.project("p1"), [
-      makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "running", progress: 0.6 }),
-    ]);
+    const progressingTask = makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "running", progress: 0.6 });
+    queryClient.setQueryData(queryKeys.tasks.project("p1"), {
+      list_tasks: [progressingTask],
+      node_latest_tasks: [progressingTask],
+    });
     expect(invalidated).toEqual([]);
-    queryClient.setQueryData(queryKeys.tasks.project("p1"), [
-      makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "succeeded", progress: 1 }),
-    ]);
+    const doneTask = makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "succeeded", progress: 1 });
+    queryClient.setQueryData(queryKeys.tasks.project("p1"), {
+      list_tasks: [doneTask],
+      node_latest_tasks: [doneTask],
+    });
     expect(invalidated).toEqual([]);
 
     // task/created 仅失效 tasks.all

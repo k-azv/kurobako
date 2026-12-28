@@ -4,7 +4,7 @@ import { api, type NodeVersion, type TaskSummary } from "@/api/client";
 import { queryKeys } from "@/api/queries";
 import type { ViewerMedia } from "@/components/shared/workspaceContracts";
 import type { PlaybackArbitrator } from "@/lib/mediaPlayback";
-import { isTerminalTaskStatus } from "@/lib/taskState";
+import { deriveTaskUnit, isTerminalTaskStatus, type TaskUnit } from "@/lib/taskState";
 
 export interface ViewerPlaybackArbitrator extends PlaybackArbitrator {
   registerPause: (id: string, pause: () => void) => () => void;
@@ -55,7 +55,7 @@ export function useViewerPlaybackArbitrator(): ViewerPlaybackArbitrator {
 
 export function useViewerNodeVersions(
   value: ViewerMedia,
-  latestTask: TaskSummary | undefined,
+  latestUnit: TaskUnit | undefined,
   tasksByID: ReadonlyMap<string, TaskSummary> | undefined,
 ): NodeVersion[] {
   const nodeID = value.nodeID ?? "";
@@ -71,20 +71,17 @@ export function useViewerNodeVersions(
     const pushTask = (task: TaskSummary | undefined) => {
       if (!task || task.node_id !== nodeID || seen.has(task.id)) return;
       seen.add(task.id);
-      const candidates = task.candidates
-        .map(
-          (candidate) => `${candidate.candidate_index}:${candidate.status}:${candidate.version_id}`,
-        )
-        .join(",");
-      parts.push(`${task.id}:${task.status}:${task.succeeded_count}:${candidates}`);
+      parts.push(`${task.id}:${task.batch_index}:${task.status}:${task.version_id}`);
     };
-    pushTask(latestTask);
+    if (latestUnit) {
+      for (const member of latestUnit.members) pushTask(member);
+    }
     if (tasksByID) {
       for (const task of tasksByID.values()) pushTask(task);
     }
     parts.sort();
     return parts.join("|");
-  }, [latestTask, nodeID, tasksByID]);
+  }, [latestUnit, nodeID, tasksByID]);
 
   const prevSigRef = useRef({ nodeID, sig: nodeTaskArchiveSignature });
   useEffect(() => {
@@ -106,55 +103,93 @@ export function useViewerNodeVersions(
   return versionsQuery.data ?? value.versions ?? EMPTY_NODE_VERSIONS;
 }
 
-function findLatestMultiCandidateTask(
+function findLatestBatchUnit(
   nodeID: string | undefined,
   tasksByID: ReadonlyMap<string, TaskSummary> | undefined,
-): TaskSummary | null {
+): TaskUnit | null {
   if (!nodeID || !tasksByID) return null;
-  let latest: TaskSummary | null = null;
+  const groups = new Map<string, TaskSummary[]>();
   for (const task of tasksByID.values()) {
-    if (task.node_id !== nodeID || task.requested_count <= 1) continue;
+    if (task.node_id !== nodeID || !task.batch_id) continue;
+    const list = groups.get(task.batch_id);
+    if (list) list.push(task);
+    else groups.set(task.batch_id, [task]);
+  }
+  let latest: TaskUnit | null = null;
+  for (const members of groups.values()) {
+    const unit = deriveTaskUnit(members);
+    if (unit.requested_count <= 1) continue;
     if (
       !latest ||
-      task.created_at > latest.created_at ||
-      (task.created_at === latest.created_at && task.id > latest.id)
+      unit.created_at > latest.created_at ||
+      (unit.created_at === latest.created_at && unit.key > latest.key)
     ) {
-      latest = task;
+      latest = unit;
     }
   }
   return latest;
 }
 
-export function resolveViewerBatchTask(
+export function resolveViewerBatchID(
   nodeID: string | undefined,
   previewVersion: NodeVersion | null,
   assetID: string | undefined,
-  latestTask: TaskSummary | undefined,
+  latestUnit: TaskUnit | undefined,
   tasksByID: ReadonlyMap<string, TaskSummary> | undefined,
-): TaskSummary | null {
+): string | null {
   if (!nodeID) return null;
   if (previewVersion) {
-    // 克隆项目或无批次关联版本（task_id 为空）不得回退到节点最新多候选任务，避免展示虚假的「本次」筛选
-    if (!previewVersion.task_id) return null;
-    const fromMap = tasksByID?.get(previewVersion.task_id);
-    if (fromMap) return fromMap.requested_count > 1 ? fromMap : null;
-    if (latestTask?.id === previewVersion.task_id) {
-      return latestTask.requested_count > 1 ? latestTask : null;
-    }
-    return null;
+    // 克隆项目或无批次关联版本（batch_id 为空）不得回退到节点最新批次，避免展示虚假的「本次」筛选
+    return previewVersion.batch_id || null;
   }
   const fallback =
-    latestTask && latestTask.requested_count > 1
-      ? latestTask
-      : findLatestMultiCandidateTask(nodeID, tasksByID);
-  if (!fallback || fallback.requested_count <= 1) return null;
-  if (!isTerminalTaskStatus(fallback.status)) return fallback;
-  if (
-    assetID &&
-    (fallback.output_asset_id === assetID ||
-      fallback.candidates.some((candidate) => candidate.output_asset_id === assetID))
-  ) {
-    return fallback;
+    latestUnit && latestUnit.batch_id && latestUnit.requested_count > 1
+      ? latestUnit
+      : findLatestBatchUnit(nodeID, tasksByID);
+  if (!fallback || !fallback.batch_id) return null;
+  if (!isTerminalTaskStatus(fallback.status)) return fallback.batch_id;
+  if (assetID && fallback.members.some((member) => member.output_asset_id === assetID)) {
+    return fallback.batch_id;
   }
   return null;
+}
+
+function resolveViewerBatchUnitFromCache(
+  batchID: string | null,
+  latestUnit: TaskUnit | undefined,
+  tasksByID: ReadonlyMap<string, TaskSummary> | undefined,
+): TaskUnit | null {
+  if (!batchID) return null;
+  if (latestUnit?.batch_id === batchID) return latestUnit;
+  if (tasksByID) {
+    const members: TaskSummary[] = [];
+    for (const task of tasksByID.values()) {
+      if (task.batch_id === batchID) members.push(task);
+    }
+    if (members.length > 0) return deriveTaskUnit(members);
+  }
+  return null;
+}
+
+export function useViewerBatchUnit(
+  batchID: string | null,
+  latestUnit: TaskUnit | undefined,
+  tasksByID: ReadonlyMap<string, TaskSummary> | undefined,
+): TaskUnit | null {
+  const cached = useMemo(
+    () => resolveViewerBatchUnitFromCache(batchID, latestUnit, tasksByID),
+    [batchID, latestUnit, tasksByID],
+  );
+  const query = useQuery({
+    queryKey: queryKeys.tasks.batch(batchID ?? ""),
+    queryFn: () => api.generation.listBatchTasks(batchID!),
+    enabled: Boolean(batchID && !cached),
+  });
+  return useMemo(() => {
+    if (cached) return cached;
+    if (batchID && query.data && query.data.length > 0) {
+      return deriveTaskUnit(query.data);
+    }
+    return null;
+  }, [batchID, cached, query.data]);
 }

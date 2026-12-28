@@ -2104,22 +2104,6 @@
   opacity: 0.48;
 }
 
-.image-inpaint-model-readout {
-  display: inline-flex;
-  max-width: 220px;
-  min-height: 34px;
-  flex: none;
-  align-items: center;
-  padding: 0 10px;
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--corner-sm);
-  background: var(--surface-input);
-  color: var(--ink-secondary);
-  font-size: var(--type-xs);
-  white-space: nowrap;
-}
-
 .image-inpaint-model-trigger {
   max-width: 220px;
   min-width: 140px;
@@ -2134,7 +2118,6 @@
     min-width: 140px;
   }
 
-  .image-inpaint-model-readout,
   .image-inpaint-model-trigger {
     max-width: 180px;
   }
@@ -2784,17 +2767,6 @@
 .image-angle-slider .ui-slider-thumb {
   width: 12px;
   height: 12px;
-}
-
-.image-angle-model-status,
-.image-angle-model-display {
-  color: var(--ink-primary);
-  font-size: var(--type-sm);
-  line-height: 1.4;
-}
-
-.image-angle-model-status {
-  color: var(--ink-secondary);
 }
 
 .image-angle-banner {

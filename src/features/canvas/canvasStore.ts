@@ -17,8 +17,8 @@ import {
   type NodeLayout,
   type NodeVersionPreview,
   type Project,
-  type TaskSummary,
 } from "@/api/client";
+import type { TaskUnit } from "@/lib/taskState";
 import { subscribeResourceChanges, type ResourceChangeListener } from "@/api/events";
 import type { NodeKind } from "@/components/nodeKinds";
 import {
@@ -44,8 +44,8 @@ export interface ActiveLayoutOverlay {
 
 interface CanvasTaskView {
   readonly lockedNodeIDs: ReadonlySet<string>;
-  readonly nodeDisplayTaskByNode: ReadonlyMap<string, TaskSummary>;
-  readonly latestTaskByNode?: ReadonlyMap<string, TaskSummary>;
+  readonly nodeDisplayTaskByNode: ReadonlyMap<string, TaskUnit>;
+  readonly latestTaskByNode?: ReadonlyMap<string, TaskUnit>;
 }
 
 type PreUndoFlushCallback = () => Promise<void> | void;
@@ -128,7 +128,7 @@ export interface CanvasStoreState {
 
 const emptyTaskView: CanvasTaskView = {
   lockedNodeIDs: new Set<string>(),
-  nodeDisplayTaskByNode: new Map<string, TaskSummary>(),
+  nodeDisplayTaskByNode: new Map<string, TaskUnit>(),
 };
 
 function sameMediaPreview(left: MediaPreview | null, right: MediaPreview | null): boolean {

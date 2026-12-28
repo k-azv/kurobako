@@ -52,9 +52,9 @@ export const queryKeys = {
     all: ["providers"] as const,
     state: () => ["providers", "state"] as const,
     catalog: () => ["providers", "catalog"] as const,
-    imageEditModels: () => ["providers", "image-edit-models"] as const,
+    imageEditModels: (minReferenceImages: number) =>
+      ["providers", "image-edit-models", minReferenceImages] as const,
     textModelReferences: () => ["providers", "text-model-references"] as const,
-    inpaintModels: () => ["providers", "inpaint-models"] as const,
     models: (nodeKind: string) => ["providers", "models", nodeKind] as const,
     options: (providerID: string, modelID: string, paramKey: string) =>
       ["providers", "options", providerID, modelID, paramKey] as const,
@@ -62,10 +62,12 @@ export const queryKeys = {
   tasks: {
     all: ["tasks"] as const,
     project: (projectID: string) => ["tasks", "project", projectID] as const,
+    batch: (batchID: string) => ["tasks", "batch", batchID] as const,
     detail: (taskID: string) => ["tasks", "detail", taskID] as const,
   },
   nodes: {
     all: ["nodes"] as const,
+    config: (nodeID: string) => ["nodes", "config", nodeID] as const,
     versions: (nodeID: string) => ["nodes", "versions", nodeID] as const,
   },
 } as const;

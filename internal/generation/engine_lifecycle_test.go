@@ -52,6 +52,8 @@ func TestPauseForQuitAndResumeFromQuitConvergence(t *testing.T) {
 		uploadReturned := make(chan struct{})
 		releaseUpload := make(chan struct{})
 		var once sync.Once
+		var closeRelease sync.Once
+		t.Cleanup(func() { closeRelease.Do(func() { close(releaseUpload) }) })
 		fixture.uploader.setUploadFn(func(ctx context.Context, _ generation.Connection, _ generation.FileUploadInput) (string, error) {
 			once.Do(func() { close(uploadStarted) })
 			<-ctx.Done()
@@ -86,7 +88,8 @@ func TestPauseForQuitAndResumeFromQuitConvergence(t *testing.T) {
 		if firstAfter.Status != generation.TaskStatusFailed ||
 			firstAfter.SubmitEvidence != generation.SubmitEvidenceNotSent ||
 			firstAfter.ErrorCode != generation.CodeLocalQueuedInterrupted ||
-			firstAfter.FinishedAt == 0 || len(firstAfter.AllowedActions) != 0 {
+			firstAfter.FinishedAt == 0 ||
+			len(firstAfter.AllowedActions) != 1 || firstAfter.AllowedActions[0] != generation.TaskActionRetry {
 			t.Fatalf("first after pause = %#v", firstAfter)
 		}
 		if count := testkit.RowCount(t, fixture.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", first.ID); count != 0 {
@@ -101,7 +104,7 @@ func TestPauseForQuitAndResumeFromQuitConvergence(t *testing.T) {
 		if fixture.protocol.submitCount() != 0 {
 			t.Fatalf("preupload submit count = %d", fixture.protocol.submitCount())
 		}
-		close(releaseUpload)
+		closeRelease.Do(func() { close(releaseUpload) })
 		waitChannel(t, uploadReturned, "pre-upload return")
 
 		fixture.service.ResumeFromQuit()
@@ -313,7 +316,7 @@ func TestPauseForQuitAndResumeFromQuitConvergence(t *testing.T) {
 			got, err := fixture.service.GetTask(fixture.ctx, tc.id)
 			noErr(t, err)
 			if got.Status != generation.TaskStatusFailed || got.ErrorCode != tc.code || got.FinishedAt == 0 ||
-				len(got.AllowedActions) != 0 {
+				len(got.AllowedActions) != 1 || got.AllowedActions[0] != generation.TaskActionRetry {
 				t.Fatalf("%s = %#v", tc.id, got)
 			}
 			if count := testkit.RowCount(t, fixture.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", tc.id); count != 0 {
@@ -351,7 +354,8 @@ func TestPauseForQuitAndResumeFromQuitConvergence(t *testing.T) {
 		noErr(t, err)
 		if bodySummary.Status != generation.TaskStatusFailed ||
 			bodySummary.ErrorCode != generation.CodeSyncArchiveInterrupted ||
-			bodySummary.FinishedAt == 0 || len(bodySummary.AllowedActions) != 0 {
+			bodySummary.FinishedAt == 0 ||
+			len(bodySummary.AllowedActions) != 1 || bodySummary.AllowedActions[0] != generation.TaskActionRetry {
 			t.Fatalf("body archive after pause = %#v", bodySummary)
 		}
 		noErr(t, generation.EnsureNodeWritable(fixture.ctx, fixture.store, bodyTask.NodeID))

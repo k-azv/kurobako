@@ -16,7 +16,7 @@ export const IMAGE_ANGLE_ELEVATION_MIN = -60;
 export const IMAGE_ANGLE_ELEVATION_MAX = 60;
 export const IMAGE_ANGLE_EXTRA_PROMPT_MAX = 4000;
 
-export interface ImageAngleParams {
+interface ImageAngleParams {
   azimuth: number;
   elevation: number;
   distance: ImageAngleDistance;
@@ -38,8 +38,6 @@ export interface ImageAngleCommitPayload {
   providerID: string;
   modelID: string;
   params: ImageAngleParams;
-  naturalWidth?: number;
-  naturalHeight?: number;
 }
 
 export function createImageAngleDraft(): ImageAngleDraft {

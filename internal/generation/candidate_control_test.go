@@ -16,9 +16,9 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func TestWithdrawCandidateFanoutAndNativeBatchGuard(t *testing.T) {
+func TestWithdrawTaskAndBatchCoalescingGuard(t *testing.T) {
 	t.Parallel()
-	t.Run("fanout_withdraws_single_pending_and_releases_inputs_when_last_unfinished", func(t *testing.T) {
+	t.Run("non_coalescing_withdraws_single_pending_and_releases_inputs_when_last_unfinished", func(t *testing.T) {
 		t.Parallel()
 		fixture := newMediaTestFixture(t, func(f *mediaTestFixture) {
 			f.protocol.spec.MaxNativeBatch = 0
@@ -29,111 +29,69 @@ func TestWithdrawCandidateFanoutAndNativeBatchGuard(t *testing.T) {
 		}
 		mustExec(t, fixture.store,
 			sqlite.Statement{SQL: `INSERT INTO generation_tasks(
-				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-				execution_snapshot_json,requested_count,execution_mode,succeeded_count,
-				failed_count,cancelled_count,uncertain_count,created_at,updated_at
-			) VALUES('wd-cand','project','node-wd-cand','image','running',?,'model-1','reference',
-				'{}',2,'fanout',0,0,0,0,1,1)`, Args: []any{fixture.provider.ID}},
+				id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+				execution_snapshot_json,submit_evidence,created_at,updated_at
+			) VALUES
+				('wd-0','project','node-wd','image','wd-batch',0,'running',?,'model-1','reference','{}','accepted',1,1),
+				('wd-1','project','node-wd','image','wd-batch',1,'pending',?,'model-1','reference','{}','not_sent',1,1)`,
+				Args: []any{fixture.provider.ID, fixture.provider.ID}},
 			sqlite.Statement{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id)
-				VALUES('wd-cand',0,'reference','image',?,?,?)`, Args: []any{input.Name, input.AssetID, input.BlobID}},
-			sqlite.Statement{SQL: `INSERT INTO generation_task_candidates(
-				id,task_id,candidate_index,status,submit_evidence,created_at,updated_at
-			) VALUES('wd-c0','wd-cand',0,'running','accepted',1,1),
-			        ('wd-c1','wd-cand',1,'pending','not_sent',1,1)`},
+				VALUES('wd-1',0,'reference','image',?,?,?)`, Args: []any{input.Name, input.AssetID, input.BlobID}},
 		)
 
-		// 撤回 #1 不中断 #0，也不提前删除冻结输入
-		afterFirst, err := fixture.service.WithdrawCandidate(fixture.ctx, "wd-cand", 1)
+		after, err := fixture.service.WithdrawTask(fixture.ctx, "wd-1")
 		noErr(t, err)
-		if afterFirst.Status != generation.TaskStatusRunning || afterFirst.CancelledCount != 1 {
-			t.Fatalf("after withdrawing #1 = %#v", afterFirst)
+		if after.Status != generation.TaskStatusCancelled || len(after.AllowedActions) != 0 {
+			t.Fatalf("after WithdrawTask(wd-1) = %#v", after)
 		}
-		if afterFirst.Candidates[0].Status != generation.TaskStatusRunning ||
-			afterFirst.Candidates[1].Status != generation.TaskStatusCancelled ||
-			len(afterFirst.Candidates[1].AllowedActions) != 0 {
-			t.Fatalf("candidates after #1 withdraw = %#v", afterFirst.Candidates)
+		if got := fixture.rowsCount(`SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='wd-1'`); got != 0 {
+			t.Fatalf("withdrawn task retained frozen inputs: %d", got)
 		}
-		if got := fixture.rowsCount(`SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='wd-cand'`); got != 1 {
-			t.Fatalf("frozen inputs deleted before terminal: %d", got)
-		}
-
-		// 若 #0 已成功且 #1 为最后未完成候选，撤回 #1 直接结算 partial_succeeded 并释放冻结输入
-		mustExec(t, fixture.store,
-			sqlite.Statement{SQL: `UPDATE generation_task_candidates SET status='succeeded', finished_at=2 WHERE id='wd-c0'`},
-			sqlite.Statement{SQL: `UPDATE generation_task_candidates SET status='pending', finished_at=0 WHERE id='wd-c1'`},
-			sqlite.Statement{SQL: `UPDATE generation_tasks SET status='pending', succeeded_count=1, cancelled_count=0, finished_at=0 WHERE id='wd-cand'`},
-		)
-		final, err := fixture.service.WithdrawCandidate(fixture.ctx, "wd-cand", 1)
+		sibling, err := fixture.service.GetTask(fixture.ctx, "wd-0")
 		noErr(t, err)
-		if final.Status != generation.TaskStatusPartialSucceeded || final.SucceededCount != 1 || final.CancelledCount != 1 {
-			t.Fatalf("final partial_succeeded = %#v", final)
-		}
-		if got := fixture.rowsCount(`SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='wd-cand'`); got != 0 {
-			t.Fatalf("frozen inputs retained after partial_succeeded: %d", got)
-		}
-		locked, err := generation.HasNonTerminalProjectTasks(fixture.ctx, fixture.store, "project")
-		noErr(t, err)
-		if locked {
-			t.Fatal("partial_succeeded still locks project/node")
+		if sibling.Status != generation.TaskStatusRunning {
+			t.Fatalf("sibling mutated: %#v", sibling)
 		}
 	})
 
-	t.Run("native_batch_rejects_single_candidate_withdraw_when_multiple_pending", func(t *testing.T) {
+	t.Run("coalescing_batch_rejects_single_pending_withdraw_and_allows_withdraw_batch", func(t *testing.T) {
 		t.Parallel()
-		fixture := newMediaTestFixture(t, nil)
+		fixture := newMediaTestFixture(t, func(f *mediaTestFixture) {
+			f.protocol.spec.MaxNativeBatch = 4
+		})
 		if err := fixture.service.PauseForQuit(fixture.ctx, time.Second); err != nil {
 			t.Fatal(err)
 		}
+		snap := `{"version":1,"provider_id":"` + fixture.provider.ID + `","model_id":"` + fixture.modelID + `","binding":"` + generation.ModelBinding("mock", fixture.modelID).String() + `","node_kind":"image","input_mode":"text-to-image"}`
 		mustExec(t, fixture.store,
 			sqlite.Statement{SQL: `INSERT INTO generation_tasks(
-				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-				execution_snapshot_json,requested_count,execution_mode,created_at,updated_at
-			) VALUES('wd-native','project','node-wd-native','image','pending',?,'model-1','reference',
-				'{}',2,'native_batch',1,1)`, Args: []any{fixture.provider.ID}},
-			sqlite.Statement{SQL: `INSERT INTO generation_task_candidates(
-				id,task_id,candidate_index,status,submit_evidence,created_at,updated_at
-			) VALUES('wn-c0','wd-native',0,'pending','not_sent',1,1),
-			        ('wn-c1','wd-native',1,'pending','not_sent',1,1)`},
+				id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+				execution_snapshot_json,submit_evidence,created_at,updated_at
+			) VALUES
+				('wn-0','project','node-wn','image','wn-batch',0,'pending',?,?,'text-to-image',?,'not_sent',1,1),
+				('wn-1','project','node-wn','image','wn-batch',1,'pending',?,?,'text-to-image',?,'not_sent',1,1)`,
+				Args: []any{fixture.provider.ID, fixture.modelID, snap, fixture.provider.ID, fixture.modelID, snap}},
 		)
-		loaded, err := fixture.service.GetTask(fixture.ctx, "wd-native")
+		loaded, err := fixture.service.GetTask(fixture.ctx, "wn-0")
 		noErr(t, err)
-		if !slices.Equal(loaded.AllowedActions, []generation.TaskAllowedAction{generation.TaskActionWithdraw}) {
-			t.Fatalf("task allowed_actions = %#v (status=%s candidates=%#v), want [withdraw]", loaded.AllowedActions, loaded.Status, loaded.Candidates)
+		if len(loaded.AllowedActions) != 0 {
+			t.Fatalf("coalesced pending task allowed_actions = %#v, want []", loaded.AllowedActions)
 		}
-		if len(loaded.Candidates[0].AllowedActions) != 0 || len(loaded.Candidates[1].AllowedActions) != 0 {
-			t.Fatalf("native_batch pending candidate actions = %#v", loaded.Candidates)
+		if _, err := fixture.service.WithdrawTask(fixture.ctx, "wn-0"); !errors.Is(err, generation.ErrTaskStateConflict) {
+			t.Fatalf("WithdrawTask on coalescing batch err = %v, want ErrTaskStateConflict", err)
 		}
-		if _, err := fixture.service.WithdrawCandidate(fixture.ctx, "wd-native", 0); !errors.Is(err, generation.ErrTaskStateConflict) {
-			t.Fatalf("WithdrawCandidate on unsplit native_batch err = %v, want ErrTaskStateConflict", err)
+		res, err := fixture.service.WithdrawBatch(fixture.ctx, "wn-batch")
+		noErr(t, err)
+		if len(res.Tasks) != 2 || res.Tasks[0].Status != generation.TaskStatusCancelled || res.Tasks[1].Status != generation.TaskStatusCancelled {
+			t.Fatalf("WithdrawBatch = %#v", res)
 		}
 	})
 }
 
-func TestCancelCandidateOutcomesSiblingIsolationAndRemoteIDGuard(t *testing.T) {
+func TestCancelTaskOutcomesSiblingIsolationAndRemoteIDGuard(t *testing.T) {
 	t.Parallel()
 
-	seedTwoRemote := func(t *testing.T, fixture *mediaTestFixture, taskID string, capability generation.CancelCapability) {
-		t.Helper()
-		input := fixture.importImageInput(0)
-		fixture.protocol.setCancelCapability(capability)
-		snapshot := `{"version":1,"provider_id":"` + fixture.provider.ID + `","effective_base_url":"` + fixture.baseURL + `","model_id":"` + fixture.modelID + `","binding":"` + generation.ModelBinding("mock", fixture.modelID).String() + `","node_kind":"video","input_mode":"text-to-video","cancel_capability":"` + string(capability) + `"}`
-		mustExec(t, fixture.store,
-			sqlite.Statement{SQL: `INSERT INTO generation_tasks(
-				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-				execution_snapshot_json,cancel_capability,requested_count,execution_mode,created_at,updated_at
-			) VALUES(?,'project',?,'video','running',?,?,'text-to-video',?,?,2,'fanout',1,1)`,
-				Args: []any{taskID, "node-" + taskID, fixture.provider.ID, fixture.modelID, snapshot, string(capability)}},
-			sqlite.Statement{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id)
-				VALUES(?,0,'reference','image',?,?,?)`, Args: []any{taskID, input.Name, input.AssetID, input.BlobID}},
-			sqlite.Statement{SQL: `INSERT INTO generation_task_candidates(
-				id,task_id,candidate_index,status,submit_evidence,remote_task_id,remote_meta_json,next_poll_at,created_at,updated_at
-			) VALUES(?,?,0,'running','accepted','rem-0','{}',9999999999999,1,1),
-			        (?,?,1,'running','accepted','rem-1','{}',9999999999999,1,1)`,
-				Args: []any{taskID + "-c0", taskID, taskID + "-c1", taskID}},
-		)
-	}
-
-	t.Run("outcomes_cancel_only_target_candidate", func(t *testing.T) {
+	t.Run("outcomes_cancel_only_target_sibling", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
 			name        string
@@ -189,14 +147,12 @@ func TestCancelCandidateOutcomesSiblingIsolationAndRemoteIDGuard(t *testing.T) {
 				f.protocol.setCancelCapability(generation.CancelCapabilityActive)
 				mustExec(t, f.store,
 					sqlite.Statement{SQL: `INSERT INTO generation_tasks(
-						id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-						execution_snapshot_json,cancel_capability,requested_count,execution_mode,created_at,updated_at
-					) VALUES('cc','project','node-cc','video','running',?,?,'text-to-video',?,'active',2,'fanout',1,1)`,
-						Args: []any{f.provider.ID, f.modelID, snapshot}},
-					sqlite.Statement{SQL: `INSERT INTO generation_task_candidates(
-						id,task_id,candidate_index,status,submit_evidence,remote_task_id,remote_meta_json,next_poll_at,created_at,updated_at
-					) VALUES('cc-0','cc',0,'running','accepted','rem-0','{}',9999999999999,1,1),
-					        ('cc-1','cc',1,'running','accepted','rem-1','{}',9999999999999,1,1)`},
+						id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+						execution_snapshot_json,cancel_capability,submit_evidence,remote_task_id,remote_meta_json,next_poll_at,created_at,updated_at
+					) VALUES
+						('cc-0','project','node-cc','video','cc-batch',0,'running',?,?,'text-to-video',?,'active','accepted','rem-0','{}',9999999999999,1,1),
+						('cc-1','project','node-cc','video','cc-batch',1,'running',?,?,'text-to-video',?,'active','accepted','rem-1','{}',9999999999999,1,1)`,
+						Args: []any{f.provider.ID, f.modelID, snapshot, f.provider.ID, f.modelID, snapshot}},
 				)
 				if tc.wantOutcome == generation.CancelOutcomeAccepted {
 					go func() {
@@ -204,18 +160,18 @@ func TestCancelCandidateOutcomesSiblingIsolationAndRemoteIDGuard(t *testing.T) {
 						f.clock.Advance(20 * time.Millisecond)
 					}()
 				}
-				res, err := f.service.CancelCandidate(f.ctx, "cc", 0)
+				res, err := f.service.CancelTask(f.ctx, "cc-0")
 				noErr(t, err)
 				if res.Outcome != tc.wantOutcome {
 					t.Fatalf("outcome = %s, want %s", res.Outcome, tc.wantOutcome)
 				}
-				c0 := res.Task.Candidates[0]
-				c1 := res.Task.Candidates[1]
-				if c0.Status != tc.wantStatus || c0.ErrorCode != tc.wantErrCode {
-					t.Fatalf("candidate 0 = %#v, want status=%s err=%s", c0, tc.wantStatus, tc.wantErrCode)
+				if res.Task.Status != tc.wantStatus || res.Task.ErrorCode != tc.wantErrCode {
+					t.Fatalf("target task = %#v, want status=%s err=%s", res.Task, tc.wantStatus, tc.wantErrCode)
 				}
-				if c1.Status != generation.TaskStatusRunning || c1.ErrorCode != "" {
-					t.Fatalf("sibling candidate 1 mutated: %#v", c1)
+				sibling, err := f.service.GetTask(f.ctx, "cc-1")
+				noErr(t, err)
+				if sibling.Status != generation.TaskStatusRunning || sibling.ErrorCode != "" {
+					t.Fatalf("sibling task mutated: %#v", sibling)
 				}
 				if f.protocol.cancelCount() != 1 {
 					t.Fatalf("cancel calls = %d, want 1", f.protocol.cancelCount())
@@ -251,41 +207,42 @@ func TestCancelCandidateOutcomesSiblingIsolationAndRemoteIDGuard(t *testing.T) {
 				return generation.PollResult{Status: generation.RemoteStatusCancelled}, nil
 			})
 		})
-		seedTwoRemote(t, fixture, "cc-guard", generation.CancelCapabilityActive)
+		fixture.protocol.setCancelCapability(generation.CancelCapabilityActive)
+		snapshot := `{"version":1,"provider_id":"` + fixture.provider.ID + `","effective_base_url":"` + fixture.baseURL + `","model_id":"` + fixture.modelID + `","binding":"` + generation.ModelBinding("mock", fixture.modelID).String() + `","node_kind":"video","input_mode":"text-to-video","cancel_capability":"active"}`
+		mustExec(t, fixture.store,
+			sqlite.Statement{SQL: `INSERT INTO generation_tasks(
+				id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+				execution_snapshot_json,cancel_capability,submit_evidence,remote_task_id,remote_meta_json,next_poll_at,created_at,updated_at
+			) VALUES('cc-guard-0','project','node-cc-guard','video','cc-guard-b',0,'running',?,?,'text-to-video',?,'active','accepted','rem-0','{}',9999999999999,1,1)`,
+				Args: []any{fixture.provider.ID, fixture.modelID, snapshot}},
+		)
 
-		done := make(chan struct {
-			res generation.CancelTaskResult
-			err error
-		}, 1)
+		done := make(chan testCancelResult, 1)
 		go func() {
-			res, err := fixture.service.CancelCandidate(fixture.ctx, "cc-guard", 0)
-			done <- struct {
-				res generation.CancelTaskResult
-				err error
-			}{res: res, err: err}
+			res, err := fixture.service.CancelTask(fixture.ctx, "cc-guard-0")
+			done <- testCancelResult{result: res, err: err}
 		}()
 
 		waitChannel(t, pollEntered, "verify poll entered")
-		// 模拟候选被原地重试后换发新 remote_task_id
 		mustExec(t, fixture.store, sqlite.Statement{
-			SQL: `UPDATE generation_task_candidates SET remote_task_id='rem-new', status='running' WHERE id='cc-guard-c0'`,
+			SQL: `UPDATE generation_tasks SET remote_task_id='rem-new', status='running' WHERE id='cc-guard-0'`,
 		})
 		close(pollRelease)
 
 		out := <-done
 		noErr(t, out.err)
 		if polledNew.Load() {
-			t.Fatal("verifyCancelledCandidate polled the new remote_task_id")
+			t.Fatal("verifyCancelledTask polled the new remote_task_id")
 		}
-		latest, err := fixture.service.GetTask(fixture.ctx, "cc-guard")
+		latest, err := fixture.service.GetTask(fixture.ctx, "cc-guard-0")
 		noErr(t, err)
-		if latest.Candidates[0].Status != generation.TaskStatusRunning {
-			t.Fatalf("stale cancel verification mutated retried candidate: %#v", latest.Candidates[0])
+		if latest.Status != generation.TaskStatusRunning {
+			t.Fatalf("stale cancel verification mutated retried task: %#v", latest)
 		}
 	})
 }
 
-func TestRefreshCandidateRemoteAndDirectURLIsolation(t *testing.T) {
+func TestRefreshTaskRemoteAndDirectURLIsolation(t *testing.T) {
 	t.Parallel()
 	var polledIDs []string
 	var polledMu sync.Mutex
@@ -315,24 +272,23 @@ func TestRefreshCandidateRemoteAndDirectURLIsolation(t *testing.T) {
 	directMeta := `{"direct_output":{"url":"` + srv.URL + `/direct-1.png","mime_type":"image/png"}}`
 	mustExec(t, f.store,
 		sqlite.Statement{SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-			execution_snapshot_json,requested_count,execution_mode,created_at,updated_at
-		) VALUES('rc','project','node-rc','video','uncertain',?,?,'text-to-video',?,2,'fanout',1,1)`,
-			Args: []any{f.provider.ID, f.modelID, snapshot}},
-		sqlite.Statement{SQL: `INSERT INTO generation_task_candidates(
-			id,task_id,candidate_index,status,submit_evidence,remote_task_id,remote_meta_json,created_at,updated_at
-		) VALUES('rc-0','rc',0,'uncertain','accepted','rem-rc-0','{}',1,1),
-		        ('rc-1','rc',1,'uncertain','accepted','',?,1,1)`, Args: []any{directMeta}},
+			id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+			execution_snapshot_json,submit_evidence,remote_task_id,remote_meta_json,created_at,updated_at
+		) VALUES
+			('rc-0','project','node-rc','video','rc-batch',0,'uncertain',?,?,'text-to-video',?,'accepted','rem-rc-0','{}',1,1),
+			('rc-1','project','node-rc','video','rc-batch',1,'uncertain',?,?,'text-to-video',?,'accepted','',?,1,1)`,
+			Args: []any{f.provider.ID, f.modelID, snapshot, f.provider.ID, f.modelID, snapshot, directMeta}},
 	)
 
-	// 仅刷新远端候选 #0，不触发 #1 下载
-	after0, err := f.service.RefreshCandidate(f.ctx, "rc", 0)
+	after0, err := f.service.RefreshTask(f.ctx, "rc-0")
 	noErr(t, err)
-	if after0.Candidates[0].Status != generation.TaskStatusRunning || after0.Candidates[0].Progress != 0.72 {
-		t.Fatalf("candidate 0 after refresh = %#v", after0.Candidates[0])
+	if after0.Status != generation.TaskStatusRunning || after0.Progress != 0.72 {
+		t.Fatalf("task 0 after refresh = %#v", after0)
 	}
-	if after0.Candidates[1].Status != generation.TaskStatusUncertain || hitC1.Load() {
-		t.Fatalf("candidate 1 disturbed by refreshing #0: %#v hit=%v", after0.Candidates[1], hitC1.Load())
+	sib1, err := f.service.GetTask(f.ctx, "rc-1")
+	noErr(t, err)
+	if sib1.Status != generation.TaskStatusUncertain || hitC1.Load() {
+		t.Fatalf("task 1 disturbed by refreshing rc-0: %#v hit=%v", sib1, hitC1.Load())
 	}
 	polledMu.Lock()
 	gotPolls := slices.Clone(polledIDs)
@@ -341,17 +297,13 @@ func TestRefreshCandidateRemoteAndDirectURLIsolation(t *testing.T) {
 		t.Fatalf("polled IDs = %v, want [rem-rc-0]", gotPolls)
 	}
 
-	// 再将 #0 恢复为 uncertain 并刷新直出 URL 候选 #1，#0 不被再次轮询
 	mustExec(t, f.store, sqlite.Statement{
-		SQL: `UPDATE generation_task_candidates SET status='uncertain', next_poll_at=0 WHERE id='rc-0'`,
+		SQL: `UPDATE generation_tasks SET status='uncertain', next_poll_at=0 WHERE id='rc-0'`,
 	})
-	after1, err := f.service.RefreshCandidate(f.ctx, "rc", 1)
+	after1, err := f.service.RefreshTask(f.ctx, "rc-1")
 	noErr(t, err)
-	if after1.Candidates[1].Status != generation.TaskStatusArchiving {
-		t.Fatalf("candidate 1 after direct refresh = %#v, want archiving", after1.Candidates[1])
-	}
-	if after1.Candidates[0].Status != generation.TaskStatusUncertain {
-		t.Fatalf("candidate 0 mutated by refreshing #1: %#v", after1.Candidates[0])
+	if after1.Status != generation.TaskStatusArchiving {
+		t.Fatalf("task 1 after direct refresh = %#v, want archiving", after1)
 	}
 	testkit.Eventually(t, 3*time.Second, "direct URL download invoked", func() bool {
 		return hitC1.Load()
@@ -360,11 +312,11 @@ func TestRefreshCandidateRemoteAndDirectURLIsolation(t *testing.T) {
 	gotPolls = slices.Clone(polledIDs)
 	polledMu.Unlock()
 	if !slices.Equal(gotPolls, []string{"rem-rc-0"}) {
-		t.Fatalf("candidate 0 polled unexpectedly when refreshing #1: %v", gotPolls)
+		t.Fatalf("rc-0 polled unexpectedly when refreshing rc-1: %v", gotPolls)
 	}
 }
 
-func TestAbandonCandidateCancelsOnlyTargetDownloadAndEnforcesGuards(t *testing.T) {
+func TestAbandonTaskCancelsOnlyTargetDownloadAndEnforcesGuards(t *testing.T) {
 	t.Parallel()
 	dl0Entered, dl0Canceled := make(chan struct{}), make(chan struct{})
 	dl1Entered, dl1Release := make(chan struct{}), make(chan struct{})
@@ -394,63 +346,63 @@ func TestAbandonCandidateCancelsOnlyTargetDownloadAndEnforcesGuards(t *testing.T
 	snapshot := `{"version":1,"provider_id":"` + fixture.provider.ID + `","effective_base_url":"` + srv.URL + `","model_id":"` + fixture.modelID + `","binding":"` + generation.ModelBinding("mock", fixture.modelID).String() + `","node_kind":"image","input_mode":"text-to-image"}`
 	mustExec(t, fixture.store,
 		sqlite.Statement{SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-			execution_snapshot_json,requested_count,execution_mode,created_at,updated_at
-		) VALUES('ab-dl','project','node-ab-dl','image','uncertain',?,?,'text-to-image',?,2,'native_batch',1,1)`,
-			Args: []any{fixture.provider.ID, fixture.modelID, snapshot}},
-		sqlite.Statement{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id)
-			VALUES('ab-dl',0,'reference','image',?,?,?)`, Args: []any{input.Name, input.AssetID, input.BlobID}},
-		sqlite.Statement{SQL: `INSERT INTO generation_task_candidates(
-			id,task_id,candidate_index,status,submit_evidence,remote_meta_json,created_at,updated_at
-		) VALUES('ab-dl-0','ab-dl',0,'uncertain','accepted',?,1,1),
-		        ('ab-dl-1','ab-dl',1,'uncertain','accepted',?,1,1)`,
+			id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+			execution_snapshot_json,submit_evidence,remote_meta_json,created_at,updated_at
+		) VALUES
+			('ab-dl-0','project','node-ab-dl','image','ab-dl-b',0,'uncertain',?,?,'text-to-image',?,'accepted',?,1,1),
+			('ab-dl-1','project','node-ab-dl','image','ab-dl-b',1,'uncertain',?,?,'text-to-image',?,'accepted',?,1,1)`,
 			Args: []any{
+				fixture.provider.ID, fixture.modelID, snapshot,
 				`{"direct_output":{"url":"` + srv.URL + `/dl-0.png","mime_type":"image/png"}}`,
+				fixture.provider.ID, fixture.modelID, snapshot,
 				`{"direct_output":{"url":"` + srv.URL + `/dl-1.png","mime_type":"image/png"}}`,
 			}},
+		sqlite.Statement{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id)
+			VALUES('ab-dl-0',0,'reference','image',?,?,?),('ab-dl-1',0,'reference','image',?,?,?)`,
+			Args: []any{input.Name, input.AssetID, input.BlobID, input.Name, input.AssetID, input.BlobID}},
 	)
-	_, err := fixture.service.RefreshCandidate(fixture.ctx, "ab-dl", 0)
+	_, err := fixture.service.RefreshTask(fixture.ctx, "ab-dl-0")
 	noErr(t, err)
-	_, err = fixture.service.RefreshCandidate(fixture.ctx, "ab-dl", 1)
+	_, err = fixture.service.RefreshTask(fixture.ctx, "ab-dl-1")
 	noErr(t, err)
 	waitChannel(t, dl0Entered, "download 0 started")
 	waitChannel(t, dl1Entered, "download 1 started")
 
-	abandoned, err := fixture.service.AbandonCandidate(fixture.ctx, "ab-dl", 0)
+	abandoned, err := fixture.service.AbandonTask(fixture.ctx, "ab-dl-0")
 	noErr(t, err)
-	if abandoned.Candidates[0].Status != generation.TaskStatusAbandoned ||
-		abandoned.Candidates[1].Status != generation.TaskStatusArchiving {
-		t.Fatalf("after abandoning #0 = %#v", abandoned.Candidates)
+	if abandoned.Status != generation.TaskStatusAbandoned {
+		t.Fatalf("after abandoning ab-dl-0 = %#v", abandoned)
 	}
 	waitChannel(t, dl0Canceled, "download 0 canceled")
-	if got := fixture.rowsCount(`SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='ab-dl'`); got != 1 {
-		t.Fatalf("frozen inputs deleted while sibling archiving: %d", got)
+	if got := fixture.rowsCount(`SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='ab-dl-0'`); got != 0 {
+		t.Fatalf("abandoned task retained frozen inputs: %d", got)
+	}
+	if got := fixture.rowsCount(`SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='ab-dl-1'`); got != 1 {
+		t.Fatalf("sibling frozen inputs deleted while archiving: %d", got)
 	}
 	close(dl1Release)
-	final := fixture.waitTaskStatus("ab-dl", func(task generation.TaskSummary) bool {
-		return task.Status == generation.TaskStatusPartialSucceeded
+	final := fixture.waitTaskStatus("ab-dl-1", func(task generation.TaskSummary) bool {
+		return task.Status == generation.TaskStatusSucceeded
 	})
-	if final.SucceededCount != 1 || final.Candidates[1].Status != generation.TaskStatusSucceeded {
+	if final.Status != generation.TaskStatusSucceeded {
 		t.Fatalf("sibling did not archive cleanly: %#v", final)
 	}
-	if got := fixture.rowsCount(`SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='ab-dl'`); got != 0 {
-		t.Fatalf("frozen inputs retained after terminal: %d", got)
+	if got := fixture.rowsCount(`SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='ab-dl-1'`); got != 0 {
+		t.Fatalf("sibling frozen inputs retained after terminal: %d", got)
 	}
 
-	// submitting 与无定位符 archiving 必须拒绝放弃
 	mustExec(t, fixture.store,
 		sqlite.Statement{SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,requested_count,execution_mode,created_at,updated_at
-		) VALUES('ab-guard','project','node-ab-guard','image','submitting',?,'model-1','text-to-image',2,'fanout',1,1)`,
-			Args: []any{fixture.provider.ID}},
-		sqlite.Statement{SQL: `INSERT INTO generation_task_candidates(
-			id,task_id,candidate_index,status,submit_evidence,remote_task_id,remote_meta_json,created_at,updated_at
-		) VALUES('ag-0','ab-guard',0,'submitting','not_sent','','{}',1,1),
-		        ('ag-1','ab-guard',1,'archiving','accepted','','{}',1,1)`},
+			id,project_id,node_id,node_kind,batch_id,batch_index,status,provider_id,model_id,input_mode,
+			submit_evidence,remote_task_id,remote_meta_json,created_at,updated_at
+		) VALUES
+			('ag-0','project','node-ab-guard','image','ag-b',0,'submitting',?,'model-1','text-to-image','not_sent','','{}',1,1),
+			('ag-1','project','node-ab-guard','image','ag-b',1,'archiving',?,'model-1','text-to-image','accepted','','{}',1,1)`,
+			Args: []any{fixture.provider.ID, fixture.provider.ID}},
 	)
-	for _, idx := range []int{0, 1} {
-		if _, err := fixture.service.AbandonCandidate(fixture.ctx, "ab-guard", idx); !errors.Is(err, generation.ErrTaskStateConflict) {
-			t.Fatalf("AbandonCandidate guard idx=%d err=%v, want ErrTaskStateConflict", idx, err)
+	for _, id := range []string{"ag-0", "ag-1"} {
+		if _, err := fixture.service.AbandonTask(fixture.ctx, id); !errors.Is(err, generation.ErrTaskStateConflict) {
+			t.Fatalf("AbandonTask guard id=%s err=%v, want ErrTaskStateConflict", id, err)
 		}
 	}
 }

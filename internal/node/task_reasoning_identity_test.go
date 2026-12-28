@@ -78,6 +78,7 @@ func newReasoningIdentityFixture(
 	outcomeBuilder := node.NewOutcomeStatementBuilder(nodes)
 	catalog.AttachOutcomeStatementBuilder(outcomeBuilder)
 	catalog.AttachRetryNodeVerifier(outcomeBuilder)
+	catalog.AttachLiveNodeLister(outcomeBuilder)
 	assets.RegisterUsageChecker(nodes)
 	assets.RegisterUsageChecker(catalog)
 	if err := catalog.Start(ctx, options); err != nil {

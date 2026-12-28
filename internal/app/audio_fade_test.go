@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -65,16 +66,16 @@ func TestMediaJobsAssemblyAudioFadeUndoRedoCloneAndTierProtection(t *testing.T) 
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	tempRoot := filepath.Join(dataDir, "tmp", "media-jobs")
+	tempRoot := filepath.Join(dataDir, "tmp", "local-tasks")
 
 	var (
-		mu     sync.Mutex
-		events []mediajob.JobSummary
+		mu       sync.Mutex
+		progress []generation.TaskProgressEvent
 	)
 	services := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.OnEvent = func(summary mediajob.JobSummary) {
+		opts.Engine.OnLocalTaskProgress = func(ev generation.TaskProgressEvent) {
 			mu.Lock()
-			events = append(events, summary)
+			progress = append(progress, ev)
 			mu.Unlock()
 		}
 	})
@@ -99,48 +100,26 @@ func TestMediaJobsAssemblyAudioFadeUndoRedoCloneAndTierProtection(t *testing.T) 
 		FadeOutMS:     300,
 		SourceBounds:  mediajob.SourceBounds{X: 10, Y: 20, Width: source.Width, Height: source.Height, Valid: true},
 	}))(t)
-	if queued.Status != mediajob.StatusQueued || queued.Operation != mediajob.OperationAudioFade {
+	if queued.Status != generation.TaskStatusPending || queued.Operation != mediajob.OperationAudioFade {
 		t.Fatalf("queued summary = %#v", queued)
 	}
 
-	var terminal mediajob.JobSummary
-	testkit.Eventually(t, 15*time.Second, "audio fade succeeded", func() bool {
-		jobs := services.MediaJobs.ListProjectJobs(proj.ID)
-		if len(jobs) == 1 && jobs[0].Status.IsTerminal() {
-			terminal = jobs[0]
-			return true
-		}
-		return false
+	terminal := waitTask(t, services.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if terminal.Status != mediajob.StatusSucceeded || terminal.Progress != 1 ||
-		terminal.OutputNodeID == "" || terminal.OutputAssetID == "" || terminal.OutputNodeKind != "audio" {
+	if terminal.Status != generation.TaskStatusSucceeded || terminal.Progress != 1 ||
+		terminal.OutputNodeID == "" || terminal.OutputAssetID == "" || terminal.NodeKind != "audio" {
 		t.Fatalf("terminal audio fade job = %#v", terminal)
 	}
-	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("media-jobs temp root leaked entries: %v", entries)
-	}
+	waitTempRootEmpty(t, tempRoot, "local-tasks temp root empty after audio fade")
 
-	testkit.Eventually(t, 5*time.Second, "audio fade lifecycle events", func() bool {
+	testkit.Eventually(t, 5*time.Second, "audio fade progress events", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return slices.ContainsFunc(events, func(e mediajob.JobSummary) bool {
-			return e.ID == queued.ID && e.Status == mediajob.StatusSucceeded && e.Progress == 1
+		return slices.ContainsFunc(progress, func(e generation.TaskProgressEvent) bool {
+			return e.TaskID == queued.ID && e.Phase == string(generation.TaskStatusArchiving) && e.Percent == 100
 		})
 	})
-	mu.Lock()
-	var statuses []mediajob.JobStatus
-	for _, ev := range events {
-		if ev.ID == queued.ID {
-			statuses = append(statuses, ev.Status)
-		}
-	}
-	mu.Unlock()
-	if !slices.Contains(statuses, mediajob.StatusQueued) ||
-		!slices.Contains(statuses, mediajob.StatusRunning) ||
-		!slices.Contains(statuses, mediajob.StatusArchiving) ||
-		!slices.Contains(statuses, mediajob.StatusSucceeded) {
-		t.Fatalf("observed statuses = %v", statuses)
-	}
 
 	canvas := must(services.Projects.GetCanvas(ctx, proj.ID))(t)
 	var fadedCanvas project.CanvasNode
@@ -240,8 +219,8 @@ func TestMediaJobsAssemblyAudioFadeFreezesResizedBoundsAndGuards(t *testing.T) {
 	releaseFile := filepath.Join(gateDir, "release")
 	sampleWAV := writeAppFadeWAV(t)
 	services := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.FFmpegPath = writeBlockingFakeWAVFFmpeg(t, sampleWAV, startedFile, releaseFile)
-		opts.MediaJobs.TermGrace = 200 * time.Millisecond
+		opts.LocalMedia.FFmpegPath = writeBlockingFakeWAVFFmpeg(t, sampleWAV, startedFile, releaseFile)
+		opts.LocalMedia.TermGrace = 200 * time.Millisecond
 	})
 
 	proj := must(services.Projects.CreateProject(ctx, "冻结边界与保护"))(t)
@@ -274,10 +253,10 @@ func TestMediaJobsAssemblyAudioFadeFreezesResizedBoundsAndGuards(t *testing.T) {
 
 	// 活跃期间 Tier 1 硬阻断删素材，且项目删除被阻断
 	blockedAsset := must(services.Assets.DeleteProjectAsset(ctx, audio.ID, nil, true))(t)
-	wantLoc := fmt.Sprintf("local_media_job:%s:0:source", job.ID)
+	wantLoc := fmt.Sprintf("task:%s:0:source", job.ID)
 	if blockedAsset.Deleted || blockedAsset.BlockedTier != asset.UsageTierBlocking ||
 		!slices.ContainsFunc(blockedAsset.Usages, func(u asset.AssetUsage) bool {
-			return u.Kind == mediajob.UsageKindLocalMediaJobInput && u.Location == wantLoc
+			return u.Kind == "generation_task_input" && u.Location == wantLoc
 		}) {
 		t.Fatalf("blocked asset delete during active audio fade = %#v", blockedAsset)
 	}
@@ -289,16 +268,10 @@ func TestMediaJobsAssemblyAudioFadeFreezesResizedBoundsAndGuards(t *testing.T) {
 	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
-	var terminal mediajob.JobSummary
-	testkit.Eventually(t, 10*time.Second, "audio fade finished after source delete", func() bool {
-		jobs := services.MediaJobs.ListProjectJobs(proj.ID)
-		if len(jobs) == 1 && jobs[0].Status.IsTerminal() {
-			terminal = jobs[0]
-			return true
-		}
-		return false
+	terminal := waitTask(t, services.Catalog, job.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if terminal.Status != mediajob.StatusSucceeded {
+	if terminal.Status != generation.TaskStatusSucceeded {
 		t.Fatalf("terminal = %#v", terminal)
 	}
 	canvas := must(services.Projects.GetCanvas(ctx, proj.ID))(t)
@@ -363,15 +336,15 @@ func TestMediaJobsSharedConcurrencyFIFOAndCancel(t *testing.T) {
 		t.Fatalf("ffmpeg not found: %v", err)
 	}
 	dataDir := t.TempDir()
-	tempRoot := filepath.Join(dataDir, "tmp", "media-jobs")
+	tempRoot := filepath.Join(dataDir, "tmp", "local-tasks")
 	gateDir := t.TempDir()
 	startLog := filepath.Join(gateDir, "started.log")
 	releaseFile := filepath.Join(gateDir, "release")
 
 	services := openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), func(opts *Options) {
-		opts.MediaJobs.FFmpegPath = writeBlockingFakeMediaFFmpeg(t, realFFmpeg, startLog, releaseFile)
-		opts.MediaJobs.MaxConcurrency = 1
-		opts.MediaJobs.TermGrace = 200 * time.Millisecond
+		opts.LocalMedia.FFmpegPath = writeBlockingFakeMediaFFmpeg(t, realFFmpeg, startLog, releaseFile)
+		opts.Engine.LocalSlotLimit = 1
+		opts.LocalMedia.TermGrace = 200 * time.Millisecond
 	})
 
 	proj := must(services.Projects.CreateProject(ctx, "共享队列并发与取消"))(t)
@@ -380,17 +353,11 @@ func TestMediaJobsSharedConcurrencyFIFOAndCancel(t *testing.T) {
 	videoNode := must(services.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, video.ID, 0, 0))(t)
 	audioNode := must(services.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, audio.ID, 0, 120))(t)
 
-	jobByID := func(id string) mediajob.JobSummary {
-		for _, item := range services.MediaJobs.ListProjectJobs(proj.ID) {
-			if item.ID == id {
-				return item
-			}
-		}
-		t.Fatalf("job %s not found", id)
-		return mediajob.JobSummary{}
+	jobByID := func(id string) generation.TaskSummary {
+		return must(services.Catalog.GetTask(ctx, id))(t)
 	}
 
-	// Phase 1: video_trim 占住唯一槽位 -> audio_fade 与后续 video_trim FIFO 排队 -> 取消在途 trim 释放槽位给 fade2 -> 取消排队 trim3 -> fade2 完成
+	// Phase 1: video_trim 占住唯一槽位 -> audio_fade 与后续 video_trim FIFO 排队 -> 取消在途 trim 释放槽位给 fade2 -> 撤回排队 trim3 -> fade2 完成
 	trim1 := must(services.SubmitVideoTrim(ctx, SubmitVideoTrimRequest{
 		ProjectID: proj.ID, SourceNodeID: videoNode.Node.ID, SourceAssetID: video.ID,
 		StartMS: 0, EndMS: 500,
@@ -408,31 +375,31 @@ func TestMediaJobsSharedConcurrencyFIFOAndCancel(t *testing.T) {
 	}))(t)
 	time.Sleep(80 * time.Millisecond)
 	if got := readStartedOutputNames(startLog); !slices.Equal(got, []string{"output.mp4"}) {
-		t.Fatalf("expected shared MaxConcurrency=1 to keep only trim1 started, got %v", got)
+		t.Fatalf("expected shared LocalSlotLimit=1 to keep only trim1 started, got %v", got)
 	}
-	if fade2Status, trim3Status := jobByID(fade2.ID).Status, jobByID(trim3.ID).Status; fade2Status != mediajob.StatusQueued || trim3Status != mediajob.StatusQueued {
-		t.Fatalf("expected fade2 and trim3 queued, got fade2=%s trim3=%s", fade2Status, trim3Status)
+	if fade2Status, trim3Status := jobByID(fade2.ID).Status, jobByID(trim3.ID).Status; fade2Status != generation.TaskStatusPending || trim3Status != generation.TaskStatusPending {
+		t.Fatalf("expected fade2 and trim3 pending, got fade2=%s trim3=%s", fade2Status, trim3Status)
 	}
 
-	must(services.MediaJobs.CancelJob(trim1.ID))(t)
+	must(services.Catalog.CancelTask(ctx, trim1.ID))(t)
 	testkit.Eventually(t, 5*time.Second, "trim1 cancelled and fade2 started in FIFO order", func() bool {
-		return jobByID(trim1.ID).Status == mediajob.StatusCancelled &&
+		return jobByID(trim1.ID).Status == generation.TaskStatusCancelled &&
 			slices.Equal(readStartedOutputNames(startLog), []string{"output.mp4", "output.wav"})
 	})
-	if trim3Status := jobByID(trim3.ID).Status; trim3Status != mediajob.StatusQueued {
-		t.Fatalf("expected trim3 still queued behind fade2, got %s", trim3Status)
+	if trim3Status := jobByID(trim3.ID).Status; trim3Status != generation.TaskStatusPending {
+		t.Fatalf("expected trim3 still pending behind fade2, got %s", trim3Status)
 	}
 
-	must(services.MediaJobs.CancelJob(trim3.ID))(t)
-	if trim3Status := jobByID(trim3.ID).Status; trim3Status != mediajob.StatusCancelled {
-		t.Fatalf("expected queued trim3 cancelled immediately, got %s", trim3Status)
+	must(services.Catalog.WithdrawTask(ctx, trim3.ID))(t)
+	if trim3Status := jobByID(trim3.ID).Status; trim3Status != generation.TaskStatusCancelled {
+		t.Fatalf("expected pending trim3 withdrawn immediately, got %s", trim3Status)
 	}
 
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 	testkit.Eventually(t, 15*time.Second, "fade2 succeeded after trim1 and trim3 cancelled", func() bool {
-		return jobByID(fade2.ID).Status == mediajob.StatusSucceeded
+		return jobByID(fade2.ID).Status == generation.TaskStatusSucceeded
 	})
-	if got := jobByID(fade2.ID); got.OutputNodeKind != "audio" || got.OutputNodeID == "" {
+	if got := jobByID(fade2.ID); got.NodeKind != "audio" || got.OutputNodeID == "" {
 		t.Fatalf("fade2 terminal summary = %#v", got)
 	}
 	mustOK(t, os.Remove(releaseFile))
@@ -451,25 +418,23 @@ func TestMediaJobsSharedConcurrencyFIFOAndCancel(t *testing.T) {
 	}))(t)
 	time.Sleep(80 * time.Millisecond)
 	if got := readStartedOutputNames(startLog); !slices.Equal(got, []string{"output.mp4", "output.wav", "output.wav"}) {
-		t.Fatalf("expected trim5 blocked by fade4 under MaxConcurrency=1, got %v", got)
+		t.Fatalf("expected trim5 blocked by fade4 under LocalSlotLimit=1, got %v", got)
 	}
-	if trim5Status := jobByID(trim5.ID).Status; trim5Status != mediajob.StatusQueued {
-		t.Fatalf("expected trim5 queued, got %s", trim5Status)
+	if trim5Status := jobByID(trim5.ID).Status; trim5Status != generation.TaskStatusPending {
+		t.Fatalf("expected trim5 pending, got %s", trim5Status)
 	}
 
-	must(services.MediaJobs.CancelJob(fade4.ID))(t)
+	must(services.Catalog.CancelTask(ctx, fade4.ID))(t)
 	testkit.Eventually(t, 5*time.Second, "fade4 cancelled and trim5 started", func() bool {
-		return jobByID(fade4.ID).Status == mediajob.StatusCancelled &&
+		return jobByID(fade4.ID).Status == generation.TaskStatusCancelled &&
 			slices.Equal(readStartedOutputNames(startLog), []string{"output.mp4", "output.wav", "output.wav", "output.mp4"})
 	})
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 	testkit.Eventually(t, 15*time.Second, "trim5 succeeded after fade4 cancelled", func() bool {
-		return jobByID(trim5.ID).Status == mediajob.StatusSucceeded
+		return jobByID(trim5.ID).Status == generation.TaskStatusSucceeded
 	})
-	if got := jobByID(trim5.ID); got.OutputNodeKind != "video" || got.OutputNodeID == "" {
+	if got := jobByID(trim5.ID); got.NodeKind != "video" || got.OutputNodeID == "" {
 		t.Fatalf("trim5 terminal summary = %#v", got)
 	}
-	if entries := must(os.ReadDir(tempRoot))(t); len(entries) != 0 {
-		t.Fatalf("media-jobs temp root leaked entries: %v", entries)
-	}
+	waitTempRootEmpty(t, tempRoot, "local-tasks temp root empty after audio fade")
 }

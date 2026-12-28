@@ -4,7 +4,7 @@ import type { OverlayFontCatalog, VideoOverlayTextItem } from "@/api/client";
 import { setPlaybackVolumePct, togglePlaybackMuted } from "@/components/shared/playbackVolume";
 import { VideoOverlayTextModal } from "@/features/video-editor/VideoOverlayTextModal";
 import { activeMessages, resetLocaleForTest } from "@/lib/i18n";
-import { MediaJobs } from "@/mygo";
+import { Tasks } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -110,7 +110,7 @@ afterEach(() => {
 
 describe("VideoOverlayTextModal", () => {
   test("auto-selects recommended CJK font, supports bilingual font search, warns non-blockingly on non-CJK font with Chinese text, and restores recommended font", async () => {
-    const fontSpy = spyOn(MediaJobs, "listOverlayFonts").mockResolvedValue(SAMPLE_CATALOG);
+    const fontSpy = spyOn(Tasks, "listOverlayFonts").mockResolvedValue(SAMPLE_CATALOG);
     const submitted: VideoOverlayTextItem[][] = [];
     try {
       const view = await renderModal({
@@ -175,7 +175,7 @@ describe("VideoOverlayTextModal", () => {
   });
 
   test("manages multiple presets, style sync to overlay, Set In/Out, end-frame pause visibility, and Space toggle", async () => {
-    const fontSpy = spyOn(MediaJobs, "listOverlayFonts").mockResolvedValue(SAMPLE_CATALOG);
+    const fontSpy = spyOn(Tasks, "listOverlayFonts").mockResolvedValue(SAMPLE_CATALOG);
     const submitted: VideoOverlayTextItem[][] = [];
     try {
       const view = await renderModal({
@@ -277,7 +277,7 @@ describe("VideoOverlayTextModal", () => {
 
   test("isolates overlay undo shortcuts, prevents duplicate submit/dismiss while in flight, surfaces error banner, and handles font load failure retry", async () => {
     let failFonts = true;
-    const fontSpy = spyOn(MediaJobs, "listOverlayFonts").mockImplementation(async () => {
+    const fontSpy = spyOn(Tasks, "listOverlayFonts").mockImplementation(async () => {
       if (failFonts) throw new Error("fontconfig failed");
       return SAMPLE_CATALOG;
     });
@@ -347,7 +347,7 @@ describe("VideoOverlayTextModal", () => {
   test("ignores stale font catalog response after source change and blocks <100ms videos", async () => {
     let resolveFirst!: (catalog: OverlayFontCatalog) => void;
     let callCount = 0;
-    const fontSpy = spyOn(MediaJobs, "listOverlayFonts").mockImplementation(() => {
+    const fontSpy = spyOn(Tasks, "listOverlayFonts").mockImplementation(() => {
       callCount += 1;
       if (callCount === 1) {
         return new Promise<OverlayFontCatalog>((resolve) => {
@@ -394,7 +394,7 @@ describe("VideoOverlayTextModal", () => {
   });
 
   test("pins primary middle-anchor item in centered slot and places overlapping items in downward tail", async () => {
-    const fontSpy = spyOn(MediaJobs, "listOverlayFonts").mockResolvedValue(SAMPLE_CATALOG);
+    const fontSpy = spyOn(Tasks, "listOverlayFonts").mockResolvedValue(SAMPLE_CATALOG);
     try {
       const view = await renderModal();
       await waitFor(
@@ -433,7 +433,7 @@ describe("VideoOverlayTextModal", () => {
   });
 
   test("syncs 100ms subtitles via rAF during playback, cancels on pause, and reads live video currentTime for presets and markers", async () => {
-    const fontSpy = spyOn(MediaJobs, "listOverlayFonts").mockResolvedValue(SAMPLE_CATALOG);
+    const fontSpy = spyOn(Tasks, "listOverlayFonts").mockResolvedValue(SAMPLE_CATALOG);
     const origRAF = globalThis.requestAnimationFrame;
     const origCAF = globalThis.cancelAnimationFrame;
     let nextRafId = 1;

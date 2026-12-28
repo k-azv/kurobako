@@ -11150,58 +11150,6 @@ func (msgs Messages) TasksLocalOpFallback() string {
 	return Catalog.Format(msgs.locale, "tasksLocalOpFallback", nil)
 }
 
-// TasksLocalStatusProcessing says "Processing"
-// in the language the app shows.
-//
-// Status badge label for a running local media job without percentage
-// progress.
-func TasksLocalStatusProcessing() string { return In(i18n.Locale()).TasksLocalStatusProcessing() }
-
-// TasksLocalStatusProcessing says "Processing"
-// in the language of msgs.
-//
-// Status badge label for a running local media job without percentage
-// progress.
-func (msgs Messages) TasksLocalStatusProcessing() string {
-	return Catalog.Format(msgs.locale, "tasksLocalStatusProcessing", nil)
-}
-
-// TasksLocalStatusProcessingProgress says "Processing · {percent}%"
-// in the language the app shows.
-//
-// Status badge label for a running local media job with known percentage
-// progress.
-func TasksLocalStatusProcessingProgress(percent int) string {
-	return In(i18n.Locale()).TasksLocalStatusProcessingProgress(percent)
-}
-
-// TasksLocalStatusProcessingProgress says "Processing · {percent}%"
-// in the language of msgs.
-//
-// Status badge label for a running local media job with known percentage
-// progress.
-func (msgs Messages) TasksLocalStatusProcessingProgress(percent int) string {
-	return Catalog.Format(msgs.locale, "tasksLocalStatusProcessingProgress", map[string]any{"percent": percent})
-}
-
-// TasksLocalStatusArchivingProgress says "Archiving · {percent}%"
-// in the language the app shows.
-//
-// Status badge label for an archiving local media job with known percentage
-// progress.
-func TasksLocalStatusArchivingProgress(percent int) string {
-	return In(i18n.Locale()).TasksLocalStatusArchivingProgress(percent)
-}
-
-// TasksLocalStatusArchivingProgress says "Archiving · {percent}%"
-// in the language of msgs.
-//
-// Status badge label for an archiving local media job with known percentage
-// progress.
-func (msgs Messages) TasksLocalStatusArchivingProgress(percent int) string {
-	return Catalog.Format(msgs.locale, "tasksLocalStatusArchivingProgress", map[string]any{"percent": percent})
-}
-
 // TasksLocalCompletedNotice says "{operation} completed: {nodeName}"
 // in the language the app shows.
 //
@@ -18894,24 +18842,6 @@ func (msgs Messages) LibraryUsageKindTaskInput() string {
 	return Catalog.Format(msgs.locale, "libraryUsageKindTaskInput", nil)
 }
 
-// LibraryUsageKindLocalMediaJobInput says "Local media job input"
-// in the language the app shows.
-//
-// Usage kind label when an asset is used as an input by a queued, running,
-// or archiving local media job.
-func LibraryUsageKindLocalMediaJobInput() string {
-	return In(i18n.Locale()).LibraryUsageKindLocalMediaJobInput()
-}
-
-// LibraryUsageKindLocalMediaJobInput says "Local media job input"
-// in the language of msgs.
-//
-// Usage kind label when an asset is used as an input by a queued, running,
-// or archiving local media job.
-func (msgs Messages) LibraryUsageKindLocalMediaJobInput() string {
-	return Catalog.Format(msgs.locale, "libraryUsageKindLocalMediaJobInput", nil)
-}
-
 // LibraryUsageKindVersionOutput says "Generation version output"
 // in the language the app shows.
 //
@@ -24470,16 +24400,18 @@ func (msgs Messages) ImageAngleModelProtected() string {
 	return Catalog.Format(msgs.locale, "imageAngleModelProtected", nil)
 }
 
-// ImageAngleModelNone says "No angle editing model is available. Enable MiniMax-H3-Image to continue"
+// ImageAngleModelNone says "No compatible image model is available. Enable an image model that supports reference images to continue"
 // in the language the app shows.
 //
-// Guidance banner text when no enabled model supports camera angle editing.
+// Guidance banner text when no enabled image model supports at least 1
+// reference image.
 func ImageAngleModelNone() string { return In(i18n.Locale()).ImageAngleModelNone() }
 
-// ImageAngleModelNone says "No angle editing model is available. Enable MiniMax-H3-Image to continue"
+// ImageAngleModelNone says "No compatible image model is available. Enable an image model that supports reference images to continue"
 // in the language of msgs.
 //
-// Guidance banner text when no enabled model supports camera angle editing.
+// Guidance banner text when no enabled image model supports at least 1
+// reference image.
 func (msgs Messages) ImageAngleModelNone() string {
 	return Catalog.Format(msgs.locale, "imageAngleModelNone", nil)
 }
@@ -24510,20 +24442,6 @@ func ImageAngleSubmit() string { return In(i18n.Locale()).ImageAngleSubmit() }
 // Primary submit button label to generate a new camera angle.
 func (msgs Messages) ImageAngleSubmit() string {
 	return Catalog.Format(msgs.locale, "imageAngleSubmit", nil)
-}
-
-// ImageAngleCancelGenerating says "Cancel generation"
-// in the language the app shows.
-//
-// Secondary button label shown during generation to abort the request.
-func ImageAngleCancelGenerating() string { return In(i18n.Locale()).ImageAngleCancelGenerating() }
-
-// ImageAngleCancelGenerating says "Cancel generation"
-// in the language of msgs.
-//
-// Secondary button label shown during generation to abort the request.
-func (msgs Messages) ImageAngleCancelGenerating() string {
-	return Catalog.Format(msgs.locale, "imageAngleCancelGenerating", nil)
 }
 
 // ImageAngleCommitFailed says "Failed to generate a new angle"
@@ -24708,22 +24626,6 @@ func (msgs Messages) ImageEditorInpaintPromptAria() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintPromptAria", nil)
 }
 
-// ImageEditorInpaintModelAria says "Inpaint model"
-// in the language the app shows.
-//
-// Accessible label for the model switcher or model readout in the inpaint
-// editor.
-func ImageEditorInpaintModelAria() string { return In(i18n.Locale()).ImageEditorInpaintModelAria() }
-
-// ImageEditorInpaintModelAria says "Inpaint model"
-// in the language of msgs.
-//
-// Accessible label for the model switcher or model readout in the inpaint
-// editor.
-func (msgs Messages) ImageEditorInpaintModelAria() string {
-	return Catalog.Format(msgs.locale, "imageEditorInpaintModelAria", nil)
-}
-
 // ImageEditorInpaintConfirm says "Start Inpaint"
 // in the language the app shows.
 //
@@ -24738,66 +24640,18 @@ func (msgs Messages) ImageEditorInpaintConfirm() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintConfirm", nil)
 }
 
-// ImageEditorInpaintGenerating says "Inpainting..."
+// ImageEditorInpaintNoModels says "No compatible image model is available. Enable an image model that supports at least 2 reference images to continue"
 // in the language the app shows.
 //
-// Primary submit button label while waiting for remote image inpainting
-// generation.
-func ImageEditorInpaintGenerating() string { return In(i18n.Locale()).ImageEditorInpaintGenerating() }
-
-// ImageEditorInpaintGenerating says "Inpainting..."
-// in the language of msgs.
-//
-// Primary submit button label while waiting for remote image inpainting
-// generation.
-func (msgs Messages) ImageEditorInpaintGenerating() string {
-	return Catalog.Format(msgs.locale, "imageEditorInpaintGenerating", nil)
-}
-
-// ImageEditorInpaintCommitting says "Saving..."
-// in the language the app shows.
-//
-// Primary submit button label while compositing and saving the inpainted
-// PNG node.
-func ImageEditorInpaintCommitting() string { return In(i18n.Locale()).ImageEditorInpaintCommitting() }
-
-// ImageEditorInpaintCommitting says "Saving..."
-// in the language of msgs.
-//
-// Primary submit button label while compositing and saving the inpainted
-// PNG node.
-func (msgs Messages) ImageEditorInpaintCommitting() string {
-	return Catalog.Format(msgs.locale, "imageEditorInpaintCommitting", nil)
-}
-
-// ImageEditorInpaintCancelActive says "Cancel Inpaint"
-// in the language the app shows.
-//
-// Cancel button label while an inpaint generation request is in flight.
-func ImageEditorInpaintCancelActive() string {
-	return In(i18n.Locale()).ImageEditorInpaintCancelActive()
-}
-
-// ImageEditorInpaintCancelActive says "Cancel Inpaint"
-// in the language of msgs.
-//
-// Cancel button label while an inpaint generation request is in flight.
-func (msgs Messages) ImageEditorInpaintCancelActive() string {
-	return Catalog.Format(msgs.locale, "imageEditorInpaintCancelActive", nil)
-}
-
-// ImageEditorInpaintNoModels says "No enabled MiniMax-H3-Image model found. Configure and enable a compatible provider model to start inpainting"
-// in the language the app shows.
-//
-// Notice banner text shown when no compatible protocol/minimax/image model
-// is configured and enabled.
+// Guidance banner text when no enabled image model supports at least 2
+// reference images.
 func ImageEditorInpaintNoModels() string { return In(i18n.Locale()).ImageEditorInpaintNoModels() }
 
-// ImageEditorInpaintNoModels says "No enabled MiniMax-H3-Image model found. Configure and enable a compatible provider model to start inpainting"
+// ImageEditorInpaintNoModels says "No compatible image model is available. Enable an image model that supports at least 2 reference images to continue"
 // in the language of msgs.
 //
-// Notice banner text shown when no compatible protocol/minimax/image model
-// is configured and enabled.
+// Guidance banner text when no enabled image model supports at least 2
+// reference images.
 func (msgs Messages) ImageEditorInpaintNoModels() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintNoModels", nil)
 }
@@ -24920,42 +24774,6 @@ func ImageEditorInpaintErrorEncodeFailed() string {
 // Error message when encoding the inpaint guide or composited PNG fails.
 func (msgs Messages) ImageEditorInpaintErrorEncodeFailed() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintErrorEncodeFailed", nil)
-}
-
-// ImageEditorInpaintErrorDecodeFailed says "Failed to decode generated image"
-// in the language the app shows.
-//
-// Error message when the generated inpaint image returned by the backend
-// cannot be decoded.
-func ImageEditorInpaintErrorDecodeFailed() string {
-	return In(i18n.Locale()).ImageEditorInpaintErrorDecodeFailed()
-}
-
-// ImageEditorInpaintErrorDecodeFailed says "Failed to decode generated image"
-// in the language of msgs.
-//
-// Error message when the generated inpaint image returned by the backend
-// cannot be decoded.
-func (msgs Messages) ImageEditorInpaintErrorDecodeFailed() string {
-	return Catalog.Format(msgs.locale, "imageEditorInpaintErrorDecodeFailed", nil)
-}
-
-// ImageEditorInpaintGenerateFailed says "Image inpainting failed"
-// in the language the app shows.
-//
-// Fallback error message when the image inpainting generation request
-// fails.
-func ImageEditorInpaintGenerateFailed() string {
-	return In(i18n.Locale()).ImageEditorInpaintGenerateFailed()
-}
-
-// ImageEditorInpaintGenerateFailed says "Image inpainting failed"
-// in the language of msgs.
-//
-// Fallback error message when the image inpainting generation request
-// fails.
-func (msgs Messages) ImageEditorInpaintGenerateFailed() string {
-	return Catalog.Format(msgs.locale, "imageEditorInpaintGenerateFailed", nil)
 }
 
 // ImageEditorInpaintCommitFailed says "Failed to save inpainted image"
@@ -25614,36 +25432,6 @@ func (msgs Messages) ErrLocalTranscodeInterrupted() string {
 	return Catalog.Format(msgs.locale, "errLocalTranscodeInterrupted", nil)
 }
 
-// ErrLocalJobNotFound says "Local media job not found"
-// in the language the app shows.
-//
-// Error when a requested local media job ID does not exist in memory.
-func ErrLocalJobNotFound() string { return In(i18n.Locale()).ErrLocalJobNotFound() }
-
-// ErrLocalJobNotFound says "Local media job not found"
-// in the language of msgs.
-//
-// Error when a requested local media job ID does not exist in memory.
-func (msgs Messages) ErrLocalJobNotFound() string {
-	return Catalog.Format(msgs.locale, "errLocalJobNotFound", nil)
-}
-
-// ErrLocalJobStateConflict says "Local media job has already finished and cannot be changed"
-// in the language the app shows.
-//
-// Error when attempting to cancel or mutate a local media job that is
-// already in a terminal state.
-func ErrLocalJobStateConflict() string { return In(i18n.Locale()).ErrLocalJobStateConflict() }
-
-// ErrLocalJobStateConflict says "Local media job has already finished and cannot be changed"
-// in the language of msgs.
-//
-// Error when attempting to cancel or mutate a local media job that is
-// already in a terminal state.
-func (msgs Messages) ErrLocalJobStateConflict() string {
-	return Catalog.Format(msgs.locale, "errLocalJobStateConflict", nil)
-}
-
 // ErrUnsupportedDerivationOperation says "Unsupported image editing operation"
 // in the language the app shows.
 //
@@ -25696,22 +25484,6 @@ func (msgs Messages) ErrDerivationOutputFormatMismatch() string {
 	return Catalog.Format(msgs.locale, "errDerivationOutputFormatMismatch", nil)
 }
 
-// ErrInpaintModelUnsupported says "Selected model does not support image inpainting"
-// in the language the app shows.
-//
-// Error when image inpainting is requested with a model whose protocol is
-// not protocol/minimax/image.
-func ErrInpaintModelUnsupported() string { return In(i18n.Locale()).ErrInpaintModelUnsupported() }
-
-// ErrInpaintModelUnsupported says "Selected model does not support image inpainting"
-// in the language of msgs.
-//
-// Error when image inpainting is requested with a model whose protocol is
-// not protocol/minimax/image.
-func (msgs Messages) ErrInpaintModelUnsupported() string {
-	return Catalog.Format(msgs.locale, "errInpaintModelUnsupported", nil)
-}
-
 // ErrInpaintPromptTooLong says "Edit prompt exceeds the {max}-character limit"
 // in the language the app shows.
 //
@@ -25730,32 +25502,18 @@ func (msgs Messages) ErrInpaintPromptTooLong(max string) string {
 	return Catalog.Format(msgs.locale, "errInpaintPromptTooLong", map[string]any{"max": max})
 }
 
-// ErrInpaintInvalidResolution says "Unsupported image inpainting resolution"
+// ErrUnsupportedImageEditModel says "Selected model does not support this image edit"
 // in the language the app shows.
 //
-// Error when image inpainting is requested with an invalid resolution tier.
-func ErrInpaintInvalidResolution() string { return In(i18n.Locale()).ErrInpaintInvalidResolution() }
-
-// ErrInpaintInvalidResolution says "Unsupported image inpainting resolution"
-// in the language of msgs.
-//
-// Error when image inpainting is requested with an invalid resolution tier.
-func (msgs Messages) ErrInpaintInvalidResolution() string {
-	return Catalog.Format(msgs.locale, "errInpaintInvalidResolution", nil)
-}
-
-// ErrUnsupportedImageEditModel says "Selected model does not support image angle editing"
-// in the language the app shows.
-//
-// Error when image angle editing is requested with a model whose protocol
-// is not protocol/minimax/image.
+// Error when an image edit is requested with a model that lacks the
+// required reference-image capability.
 func ErrUnsupportedImageEditModel() string { return In(i18n.Locale()).ErrUnsupportedImageEditModel() }
 
-// ErrUnsupportedImageEditModel says "Selected model does not support image angle editing"
+// ErrUnsupportedImageEditModel says "Selected model does not support this image edit"
 // in the language of msgs.
 //
-// Error when image angle editing is requested with a model whose protocol
-// is not protocol/minimax/image.
+// Error when an image edit is requested with a model that lacks the
+// required reference-image capability.
 func (msgs Messages) ErrUnsupportedImageEditModel() string {
 	return Catalog.Format(msgs.locale, "errUnsupportedImageEditModel", nil)
 }
@@ -25898,36 +25656,6 @@ func (msgs Messages) ViewerDerivationOpImageAnnotate() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationOpImageAnnotate", nil)
 }
 
-// ViewerDerivationOpImageAngle says "Change Viewing Angle"
-// in the language the app shows.
-//
-// Human-readable operation label for AI image angle derivations.
-func ViewerDerivationOpImageAngle() string { return In(i18n.Locale()).ViewerDerivationOpImageAngle() }
-
-// ViewerDerivationOpImageAngle says "Change Viewing Angle"
-// in the language of msgs.
-//
-// Human-readable operation label for AI image angle derivations.
-func (msgs Messages) ViewerDerivationOpImageAngle() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationOpImageAngle", nil)
-}
-
-// ViewerDerivationOpImageInpaint says "Image Inpaint"
-// in the language the app shows.
-//
-// Human-readable operation label for masked image inpaint derivations.
-func ViewerDerivationOpImageInpaint() string {
-	return In(i18n.Locale()).ViewerDerivationOpImageInpaint()
-}
-
-// ViewerDerivationOpImageInpaint says "Image Inpaint"
-// in the language of msgs.
-//
-// Human-readable operation label for masked image inpaint derivations.
-func (msgs Messages) ViewerDerivationOpImageInpaint() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationOpImageInpaint", nil)
-}
-
 // ViewerDerivationOpVideoExtractFrame says "Extract Video Frame"
 // in the language the app shows.
 //
@@ -25996,24 +25724,6 @@ func (msgs Messages) ViewerDerivationSectionAnnotateParams() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSectionAnnotateParams", nil)
 }
 
-// ViewerDerivationSectionAngleParams says "Angle Parameters"
-// in the language the app shows.
-//
-// Section heading for structured camera angle parameters in the media
-// viewer source info panel.
-func ViewerDerivationSectionAngleParams() string {
-	return In(i18n.Locale()).ViewerDerivationSectionAngleParams()
-}
-
-// ViewerDerivationSectionAngleParams says "Angle Parameters"
-// in the language of msgs.
-//
-// Section heading for structured camera angle parameters in the media
-// viewer source info panel.
-func (msgs Messages) ViewerDerivationSectionAngleParams() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationSectionAngleParams", nil)
-}
-
 // ViewerDerivationSectionGenericParams says "Processing Parameters"
 // in the language the app shows.
 //
@@ -26030,42 +25740,6 @@ func ViewerDerivationSectionGenericParams() string {
 // not crop, annotate, angle, or inpaint.
 func (msgs Messages) ViewerDerivationSectionGenericParams() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationSectionGenericParams", nil)
-}
-
-// ViewerDerivationSectionInpaintPrompt says "Edit Prompt"
-// in the language the app shows.
-//
-// Section heading for the user's raw edit instruction shown in the inpaint
-// source info panel.
-func ViewerDerivationSectionInpaintPrompt() string {
-	return In(i18n.Locale()).ViewerDerivationSectionInpaintPrompt()
-}
-
-// ViewerDerivationSectionInpaintPrompt says "Edit Prompt"
-// in the language of msgs.
-//
-// Section heading for the user's raw edit instruction shown in the inpaint
-// source info panel.
-func (msgs Messages) ViewerDerivationSectionInpaintPrompt() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationSectionInpaintPrompt", nil)
-}
-
-// ViewerDerivationSectionInpaintParams says "Inpaint Parameters"
-// in the language the app shows.
-//
-// Section heading for structured inpaint parameters in the media viewer
-// source info panel.
-func ViewerDerivationSectionInpaintParams() string {
-	return In(i18n.Locale()).ViewerDerivationSectionInpaintParams()
-}
-
-// ViewerDerivationSectionInpaintParams says "Inpaint Parameters"
-// in the language of msgs.
-//
-// Section heading for structured inpaint parameters in the media viewer
-// source info panel.
-func (msgs Messages) ViewerDerivationSectionInpaintParams() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationSectionInpaintParams", nil)
 }
 
 // ViewerDerivationSectionVideoExtractFrameParams says "Frame Extraction Parameters"
@@ -26208,42 +25882,6 @@ func (msgs Messages) ViewerDerivationFrameModeLast() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationFrameModeLast", nil)
 }
 
-// ViewerDerivationParamInpaintRegion says "Inpaint Region"
-// in the language the app shows.
-//
-// Row label for the painted mask bounding box in the inpaint source info
-// panel.
-func ViewerDerivationParamInpaintRegion() string {
-	return In(i18n.Locale()).ViewerDerivationParamInpaintRegion()
-}
-
-// ViewerDerivationParamInpaintRegion says "Inpaint Region"
-// in the language of msgs.
-//
-// Row label for the painted mask bounding box in the inpaint source info
-// panel.
-func (msgs Messages) ViewerDerivationParamInpaintRegion() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamInpaintRegion", nil)
-}
-
-// ViewerDerivationParamMaskCoverage says "Mask Coverage"
-// in the language the app shows.
-//
-// Row label for the percentage of pixels covered by the painted mask in the
-// inpaint source info panel.
-func ViewerDerivationParamMaskCoverage() string {
-	return In(i18n.Locale()).ViewerDerivationParamMaskCoverage()
-}
-
-// ViewerDerivationParamMaskCoverage says "Mask Coverage"
-// in the language of msgs.
-//
-// Row label for the percentage of pixels covered by the painted mask in the
-// inpaint source info panel.
-func (msgs Messages) ViewerDerivationParamMaskCoverage() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamMaskCoverage", nil)
-}
-
 // ViewerDerivationParamRegion says "Crop Region"
 // in the language the app shows.
 //
@@ -26272,100 +25910,6 @@ func ViewerDerivationParamOutputSize() string {
 // Row label for derived output pixel dimensions in the source info panel.
 func (msgs Messages) ViewerDerivationParamOutputSize() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationParamOutputSize", nil)
-}
-
-// ViewerDerivationParamAzimuth says "Horizontal Angle"
-// in the language the app shows.
-//
-// Row label for the horizontal orbit angle of an image angle derivation.
-func ViewerDerivationParamAzimuth() string { return In(i18n.Locale()).ViewerDerivationParamAzimuth() }
-
-// ViewerDerivationParamAzimuth says "Horizontal Angle"
-// in the language of msgs.
-//
-// Row label for the horizontal orbit angle of an image angle derivation.
-func (msgs Messages) ViewerDerivationParamAzimuth() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamAzimuth", nil)
-}
-
-// ViewerDerivationParamElevation says "Vertical Angle"
-// in the language the app shows.
-//
-// Row label for the vertical elevation angle of an image angle derivation.
-func ViewerDerivationParamElevation() string {
-	return In(i18n.Locale()).ViewerDerivationParamElevation()
-}
-
-// ViewerDerivationParamElevation says "Vertical Angle"
-// in the language of msgs.
-//
-// Row label for the vertical elevation angle of an image angle derivation.
-func (msgs Messages) ViewerDerivationParamElevation() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamElevation", nil)
-}
-
-// ViewerDerivationParamDistance says "Shot Distance"
-// in the language the app shows.
-//
-// Row label for the discrete shot distance of an image angle derivation.
-func ViewerDerivationParamDistance() string { return In(i18n.Locale()).ViewerDerivationParamDistance() }
-
-// ViewerDerivationParamDistance says "Shot Distance"
-// in the language of msgs.
-//
-// Row label for the discrete shot distance of an image angle derivation.
-func (msgs Messages) ViewerDerivationParamDistance() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamDistance", nil)
-}
-
-// ViewerDerivationParamModel says "Model"
-// in the language the app shows.
-//
-// Row label for the frozen model and provider snapshot of an image angle or
-// inpaint derivation.
-func ViewerDerivationParamModel() string { return In(i18n.Locale()).ViewerDerivationParamModel() }
-
-// ViewerDerivationParamModel says "Model"
-// in the language of msgs.
-//
-// Row label for the frozen model and provider snapshot of an image angle or
-// inpaint derivation.
-func (msgs Messages) ViewerDerivationParamModel() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamModel", nil)
-}
-
-// ViewerDerivationParamResolution says "Resolution"
-// in the language the app shows.
-//
-// Row label for the frozen resolution tier of an image angle derivation.
-func ViewerDerivationParamResolution() string {
-	return In(i18n.Locale()).ViewerDerivationParamResolution()
-}
-
-// ViewerDerivationParamResolution says "Resolution"
-// in the language of msgs.
-//
-// Row label for the frozen resolution tier of an image angle derivation.
-func (msgs Messages) ViewerDerivationParamResolution() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamResolution", nil)
-}
-
-// ViewerDerivationParamExtraPrompt says "Additional Notes"
-// in the language the app shows.
-//
-// Section label for the optional user notes attached to an image angle
-// derivation.
-func ViewerDerivationParamExtraPrompt() string {
-	return In(i18n.Locale()).ViewerDerivationParamExtraPrompt()
-}
-
-// ViewerDerivationParamExtraPrompt says "Additional Notes"
-// in the language of msgs.
-//
-// Section label for the optional user notes attached to an image angle
-// derivation.
-func (msgs Messages) ViewerDerivationParamExtraPrompt() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamExtraPrompt", nil)
 }
 
 // ViewerDerivationParamAnnotationCount says "Annotations"

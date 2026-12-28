@@ -26,26 +26,19 @@ func importTestAudioFile(t *testing.T, f *testFixture, projectID, path string) a
 	return rec
 }
 
-func enqueueFade(f *testFixture, projectID string, src asset.Asset, fadeInMS, fadeOutMS int64) (mediajob.JobSummary, error) {
-	return f.service.Enqueue(mediajob.EnqueueRequest{
-		ProjectID:      projectID,
-		Operation:      mediajob.OperationAudioFade,
-		SourceNodeID:   "src-audio-node",
-		SourceNodeName: "Source Audio",
-		SourceNodeKind: "audio",
-		Inputs: []mediajob.InputRef{{
-			SlotIndex: 0,
-			Role:      "source",
-			Kind:      "audio",
-			AssetID:   src.ID,
-			BlobID:    src.BlobID,
-			Name:      src.Name,
-		}},
-		Params: mediajob.AudioFadeParams{
-			FadeInMS:         fadeInMS,
-			FadeOutMS:        fadeOutMS,
-			SourceDurationMS: src.DurationMS,
-		},
+func runFade(t *testing.T, f *testFixture, projectID string, src asset.Asset, fadeInMS, fadeOutMS int64) (execResult, string, error) {
+	t.Helper()
+	return f.run(t, f.ctx, projectID, mediajob.OperationAudioFade, []mediajob.InputRef{{
+		SlotIndex: 0,
+		Role:      "source",
+		Kind:      "audio",
+		AssetID:   src.ID,
+		BlobID:    src.BlobID,
+		Name:      src.Name,
+	}}, mediajob.AudioFadeParams{
+		FadeInMS:         fadeInMS,
+		FadeOutMS:        fadeOutMS,
+		SourceDurationMS: src.DurationMS,
 	})
 }
 
@@ -119,15 +112,15 @@ func decodeAudioRMS(t *testing.T, path string, startMS, durationMS int64) float6
 func TestAudioFadeValidationAndArchiveMetadata(t *testing.T) {
 	t.Parallel()
 	f := newTestFixture(t, nil)
-	baseReq := func(fadeIn, fadeOut, dur int64) mediajob.EnqueueRequest {
-		return mediajob.EnqueueRequest{
-			ProjectID:      "proj-fade-val",
-			Operation:      mediajob.OperationAudioFade,
-			SourceNodeID:   "n1",
-			SourceNodeName: "Audio",
-			SourceNodeKind: "audio",
-			Inputs:         []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "voice.wav"}},
-			Params: mediajob.AudioFadeParams{
+	baseInputs := []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "voice.wav"}}
+	type valCase struct {
+		inputs []mediajob.InputRef
+		params any
+	}
+	baseCase := func(fadeIn, fadeOut, dur int64) valCase {
+		return valCase{
+			inputs: baseInputs,
+			params: mediajob.AudioFadeParams{
 				FadeInMS:         fadeIn,
 				FadeOutMS:        fadeOut,
 				SourceDurationMS: dur,
@@ -136,70 +129,57 @@ func TestAudioFadeValidationAndArchiveMetadata(t *testing.T) {
 	}
 	cases := []struct {
 		name string
-		req  mediajob.EnqueueRequest
+		tc   valCase
 		want string
 	}{
-		{"zero_source_duration", baseReq(100, 0, 0), mediajob.CodeAudioFadeInvalidParams},
-		{"negative_source_duration", baseReq(100, 0, -1), mediajob.CodeAudioFadeInvalidParams},
-		{"source_too_short", baseReq(100, 0, 99), mediajob.CodeAudioFadeSourceTooShort},
-		{"negative_fade_in", baseReq(-1, 100, 1000), mediajob.CodeAudioFadeInvalidParams},
-		{"negative_fade_out", baseReq(100, -1, 1000), mediajob.CodeAudioFadeInvalidParams},
-		{"both_zero_unchanged", baseReq(0, 0, 1000), mediajob.CodeAudioFadeUnchanged},
-		{"fade_in_too_short", baseReq(99, 0, 1000), mediajob.CodeAudioFadeTooShort},
-		{"fade_out_too_short", baseReq(0, 99, 1000), mediajob.CodeAudioFadeTooShort},
-		{"overlap_exceeds_duration", baseReq(600, 401, 1000), mediajob.CodeAudioFadeOverlap},
-		{"wrong_input_kind", mediajob.EnqueueRequest{
-			ProjectID: "proj-fade-val", Operation: mediajob.OperationAudioFade,
-			SourceNodeID: "n1", SourceNodeName: "Video", SourceNodeKind: "video",
-			Inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
-			Params: mediajob.AudioFadeParams{FadeInMS: 200, FadeOutMS: 0, SourceDurationMS: 1000},
+		{"zero_source_duration", baseCase(100, 0, 0), mediajob.CodeAudioFadeInvalidParams},
+		{"negative_source_duration", baseCase(100, 0, -1), mediajob.CodeAudioFadeInvalidParams},
+		{"source_too_short", baseCase(100, 0, 99), mediajob.CodeAudioFadeSourceTooShort},
+		{"negative_fade_in", baseCase(-1, 100, 1000), mediajob.CodeAudioFadeInvalidParams},
+		{"negative_fade_out", baseCase(100, -1, 1000), mediajob.CodeAudioFadeInvalidParams},
+		{"both_zero_unchanged", baseCase(0, 0, 1000), mediajob.CodeAudioFadeUnchanged},
+		{"fade_in_too_short", baseCase(99, 0, 1000), mediajob.CodeAudioFadeTooShort},
+		{"fade_out_too_short", baseCase(0, 99, 1000), mediajob.CodeAudioFadeTooShort},
+		{"overlap_exceeds_duration", baseCase(600, 401, 1000), mediajob.CodeAudioFadeOverlap},
+		{"wrong_input_kind", valCase{
+			inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
+			params: mediajob.AudioFadeParams{FadeInMS: 200, FadeOutMS: 0, SourceDurationMS: 1000},
 		}, mediajob.CodeLocalTranscodeFailed},
-		{"wrong_input_role", mediajob.EnqueueRequest{
-			ProjectID: "proj-fade-val", Operation: mediajob.OperationAudioFade,
-			SourceNodeID: "n1", SourceNodeName: "Audio", SourceNodeKind: "audio",
-			Inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "reference", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "voice.wav"}},
-			Params: mediajob.AudioFadeParams{FadeInMS: 200, FadeOutMS: 0, SourceDurationMS: 1000},
+		{"wrong_input_role", valCase{
+			inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "reference", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "voice.wav"}},
+			params: mediajob.AudioFadeParams{FadeInMS: 200, FadeOutMS: 0, SourceDurationMS: 1000},
 		}, mediajob.CodeLocalTranscodeFailed},
-		{"multiple_inputs", mediajob.EnqueueRequest{
-			ProjectID: "proj-fade-val", Operation: mediajob.OperationAudioFade,
-			SourceNodeID: "n1", SourceNodeName: "Audio", SourceNodeKind: "audio",
-			Inputs: []mediajob.InputRef{
+		{"multiple_inputs", valCase{
+			inputs: []mediajob.InputRef{
 				{SlotIndex: 0, Role: "source", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "v1.wav"},
 				{SlotIndex: 1, Role: "source", Kind: "audio", AssetID: "a2", BlobID: "b2", Name: "v2.wav"},
 			},
-			Params: mediajob.AudioFadeParams{FadeInMS: 200, FadeOutMS: 0, SourceDurationMS: 1000},
+			params: mediajob.AudioFadeParams{FadeInMS: 200, FadeOutMS: 0, SourceDurationMS: 1000},
 		}, mediajob.CodeLocalTranscodeFailed},
-		{"missing_params", mediajob.EnqueueRequest{
-			ProjectID: "proj-fade-val", Operation: mediajob.OperationAudioFade,
-			SourceNodeID: "n1", SourceNodeName: "Audio", SourceNodeKind: "audio",
-			Inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "v1.wav"}},
+		{"missing_params", valCase{
+			inputs: baseInputs,
 		}, mediajob.CodeLocalTranscodeFailed},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.service.Enqueue(tc.req); !errors.As(err, &appErr) || appErr.Code != tc.want {
-				t.Fatalf("Enqueue err = %v, want %s", err, tc.want)
+			if _, err := f.validate(mediajob.OperationAudioFade, tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
 	}
 
 	t.Run("missing_ffprobe_error_code", func(t *testing.T) {
 		t.Parallel()
-		fm := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
+		fm := newTestFixture(t, func(fx *testFixture) {
+			fx.ffprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
 		})
 		path := filepath.Join(t.TempDir(), "src.wav")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "pcm_s16le", path)
 		src := importTestAudioFile(t, fm, "proj-noprobe", path)
-		job, err := enqueueFade(fm, "proj-noprobe", src, 200, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, fm.service, "proj-noprobe", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeFFmpegNotFound {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeFFmpegNotFound)
+		if _, errCode, err := runFade(t, fm, "proj-noprobe", src, 200, 0); err == nil || errCode != mediajob.CodeFFmpegNotFound {
+			t.Fatalf("runFade errCode=%q err=%v, want %s", errCode, err, mediajob.CodeFFmpegNotFound)
 		}
 	})
 }
@@ -213,17 +193,10 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "src16.wav")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=1.6", "-ar", "44100", "-c:a", "pcm_s16le", path)
 		src := importTestAudioFile(t, f, "proj-wav16", path)
-		job, err := enqueueFade(f, "proj-wav16", src, 400, 400)
+		call, _, err := runFade(t, f, "proj-wav16", src, 400, 400)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-wav16", job.ID)
-		if done.Status != mediajob.StatusSucceeded || done.Progress != 1 {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		if call.ArchiveSuffix != "-fade-in00m00s400ms-out00m00s400ms" || call.OutputKind != "audio" {
 			t.Fatalf("call = %#v", call)
 		}
@@ -258,17 +231,10 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "src24.wav")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=1.2", "-ar", "48000", "-c:a", "pcm_s24le", path)
 		src := importTestAudioFile(t, f, "proj-wav24", path)
-		job, err := enqueueFade(f, "proj-wav24", src, 500, 0)
+		call, _, err := runFade(t, f, "proj-wav24", src, 500, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-wav24", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		if call.ArchiveSuffix != "-fade-in00m00s500ms-out00m00s000ms" {
 			t.Fatalf("suffix = %q", call.ArchiveSuffix)
 		}
@@ -306,17 +272,10 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 			path,
 		)
 		src := importTestAudioFile(t, f, "proj-mp3", path)
-		job, err := enqueueFade(f, "proj-mp3", src, 0, 500)
+		call, _, err := runFade(t, f, "proj-mp3", src, 0, 500)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-mp3", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		if call.PreparedMedia.Blob.MIMEType != "audio/mpeg" || filepath.Ext(call.PreparedMedia.Blob.RelativePath) != ".mp3" {
 			t.Fatalf("blob = %#v", call.PreparedMedia.Blob)
 		}
@@ -346,17 +305,10 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "src.flac")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=1.6", "-c:a", "flac", path)
 		src := importTestAudioFile(t, f, "proj-flac", path)
-		job, err := enqueueFade(f, "proj-flac", src, 400, 400)
+		call, _, err := runFade(t, f, "proj-flac", src, 400, 400)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-flac", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		if call.PreparedMedia.Blob.MIMEType != "audio/flac" || filepath.Ext(call.PreparedMedia.Blob.RelativePath) != ".flac" {
 			t.Fatalf("blob = %#v", call.PreparedMedia.Blob)
 		}
@@ -394,17 +346,10 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "src-"+codec.name+".ogg")
 			runFFmpegTest(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=1.6", "-c:a", codec.encoder, path)
 			src := importTestAudioFile(t, f, "proj-ogg-"+codec.name, path)
-			job, err := enqueueFade(f, "proj-ogg-"+codec.name, src, 400, 400)
+			call, _, err := runFade(t, f, "proj-ogg-"+codec.name, src, 400, 400)
 			if err != nil {
 				t.Fatal(err)
 			}
-			done := waitForJobTerminal(t, f.service, "proj-ogg-"+codec.name, job.ID)
-			if done.Status != mediajob.StatusSucceeded {
-				t.Fatalf("done = %#v", done)
-			}
-			f.committer.mu.Lock()
-			call := f.committer.calls[0]
-			f.committer.mu.Unlock()
 			if call.PreparedMedia.Blob.MIMEType != "audio/ogg" || filepath.Ext(call.PreparedMedia.Blob.RelativePath) != ".ogg" {
 				t.Fatalf("blob = %#v", call.PreparedMedia.Blob)
 			}
@@ -445,17 +390,10 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 			t.Fatalf("expected multi-stream container duration >= 2500ms, got %dms", src.DurationMS)
 		}
 		// 若错误使用容器时长 3000ms，则 fade_out=400ms 会落在 2600ms 之后，首轨末尾（900..1000ms）不会被衰减
-		job, err := enqueueFade(f, "proj-ogg-multi", src, 0, 400)
+		call, _, err := runFade(t, f, "proj-ogg-multi", src, 0, 400)
 		if err != nil {
 			t.Fatal(err)
 		}
-		done := waitForJobTerminal(t, f.service, "proj-ogg-multi", job.ID)
-		if done.Status != mediajob.StatusSucceeded {
-			t.Fatalf("done = %#v", done)
-		}
-		f.committer.mu.Lock()
-		call := f.committer.calls[0]
-		f.committer.mu.Unlock()
 		var params mediajob.AudioFadeOutputParams
 		if err := json.Unmarshal([]byte(call.ParamsJSON), &params); err != nil {
 			t.Fatal(err)
@@ -472,13 +410,8 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 		}
 
 		// 若入队参数超过首轨有效时长但在容器时长内，Prepare 复核必须拦截并返回 audio_fade_overlap
-		overlapJob, err := enqueueFade(f, "proj-ogg-multi", src, 1200, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		overlapDone := waitForJobTerminal(t, f.service, "proj-ogg-multi", overlapJob.ID)
-		if overlapDone.Status != mediajob.StatusFailed || overlapDone.ErrorCode != mediajob.CodeAudioFadeOverlap {
-			t.Fatalf("overlapDone = %#v, want failed(%s)", overlapDone, mediajob.CodeAudioFadeOverlap)
+		if _, errCode, err := runFade(t, f, "proj-ogg-multi", src, 1200, 0); err == nil || errCode != mediajob.CodeAudioFadeOverlap {
+			t.Fatalf("overlap runFade errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeAudioFadeOverlap)
 		}
 	})
 
@@ -501,13 +434,8 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		baselineFiles := countRegularFiles(t, f.media.Root())
-		job, err := enqueueFade(f, "proj-trunc-wav", src, 200, 200)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, f.service, "proj-trunc-wav", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeLocalTranscodeFailed)
+		if _, errCode, err := runFade(t, f, "proj-trunc-wav", src, 200, 200); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+			t.Fatalf("runFade errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeLocalTranscodeFailed)
 		}
 		f.committer.mu.Lock()
 		callCount := len(f.committer.calls)
@@ -534,20 +462,15 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 		if err := os.WriteFile(fakeFFmpeg, []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		f := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFmpegPath = fakeFFmpeg
+		f := newTestFixture(t, func(fx *testFixture) {
+			fx.ffmpegPath = fakeFFmpeg
 		})
 		srcPath := filepath.Join(t.TempDir(), "src.wav")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=1.6", "-c:a", "pcm_s16le", srcPath)
 		src := importTestAudioFile(t, f, "proj-short-out", srcPath)
 		baselineFiles := countRegularFiles(t, f.media.Root())
-		job, err := enqueueFade(f, "proj-short-out", src, 200, 200)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, f.service, "proj-short-out", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeLocalTranscodeFailed)
+		if _, errCode, err := runFade(t, f, "proj-short-out", src, 200, 200); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+			t.Fatalf("runFade errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeLocalTranscodeFailed)
 		}
 		f.committer.mu.Lock()
 		callCount := len(f.committer.calls)

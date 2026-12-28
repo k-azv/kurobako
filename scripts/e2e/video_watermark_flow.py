@@ -26,6 +26,7 @@ from e2e.video_trim_flow import (
     _canvas_entries_by_id,
     _close_task_list,
     _ensure_focus,
+    _list_project_tasks,
     _lookup_asset_disk_path,
     _open_task_list,
     _rects_overlap,
@@ -607,7 +608,7 @@ def _run_watermark_viewer_entry_flow(
     """验证大查看器历史版本快速预览双入口（圆钮与舞台右键）顺序紧随合入音轨且先收起查看器再弹出工作台"""
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
     v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
-    jobs_before = len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id))
+    jobs_before = len(_list_project_tasks(automation, project_id))
 
     def open_v1_viewer() -> None:
         if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
@@ -667,7 +668,7 @@ def _run_watermark_viewer_entry_flow(
     _wait_watermark_modal_ready(automation, "viewer stage watermark modal")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "watermark modal closed from stage", absent=True)
-    assert len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)) == jobs_before
+    assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
 
 def _run_watermark_short_and_library_reuse_flow(
@@ -836,9 +837,9 @@ def _run_watermark_short_and_library_reuse_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_watermark"
-                and j.get("source_asset_id") == source_asset_id
+                and j.get("source_node_id") == source_video_id
                 and j.get("status") == "succeeded"
             ),
             None,
@@ -951,7 +952,7 @@ def _run_watermark_short_and_library_reuse_flow(
     )
 
     _open_task_list(automation, rd)
-    card_sel = f'[data-testid="local-job-item-{job_id}"]'
+    card_sel = f'[data-testid="task-item-{job_id}"]'
     dom.wait_selector(automation, card_sel, "completed watermark job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "图片水印"
     _close_task_list(automation, rd)
@@ -1036,9 +1037,9 @@ def _run_watermark_nonsquare_sar_consistency_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_watermark"
-                and j.get("source_asset_id") == sar_asset_id
+                and j.get("source_node_id") == sar_node_id
                 and j.get("status") == "succeeded"
             ),
             None,
@@ -1112,7 +1113,7 @@ def _run_watermark_stress_progress_and_cancel_flow(
 ) -> None:
     """长耗时样本：验证右上角 TaskListPopover 实时进度、并发本地任务不阻塞入口与取消零残留"""
     stress_asset_id = str(dom.get_node(automation, stress_video_id)["current_asset_id"])
-    media_jobs_tmp = db_path.parent / "tmp" / "media-jobs"
+    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
@@ -1165,26 +1166,25 @@ def _run_watermark_stress_progress_and_cancel_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_watermark"
-                and j.get("source_asset_id") == stress_asset_id
+                and j.get("source_node_id") == stress_video_id
                 and j.get("status") == "running"
-                and float(j.get("progress", 0)) > 0
             ),
             None,
         ),
-        "stress watermark job running with progress > 0",
+        "stress watermark job running",
         timeout=15.0,
         interval=0.08,
     )
     running_job_id = str(running_job["id"])
-    card_sel = f'[data-testid="local-job-item-{running_job_id}"]'
+    card_sel = f'[data-testid="task-item-{running_job_id}"]'
     dom.wait_selector(automation, card_sel, "running watermark job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "图片水印"
     progress_val = wait_until(
         lambda: automation.eval(
             f"const c=document.querySelector({json.dumps(card_sel)});"
-            "if(!c||c.dataset.jobStatus!=='running')return null;"
+            "if(!c||c.dataset.taskStatus!=='running')return null;"
             "const bar=c.querySelector('[role=progressbar]');"
             "const v=Number(bar?.getAttribute('aria-valuenow'));"
             "const chip=c.textContent||'';"
@@ -1198,7 +1198,7 @@ def _run_watermark_stress_progress_and_cancel_flow(
     chip_text = automation.eval(
         f"const c=document.querySelector({json.dumps(card_sel)});"
         "const chips=[...c.querySelectorAll('span')].map(s=>s.textContent.trim());"
-        "return chips.find(t=>t.startsWith('处理中 ·'))||'';"
+        "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
     _assert_task_list_popover_layout(automation, "zh 1280x860 task list watermark running")
@@ -1215,8 +1215,8 @@ def _run_watermark_stress_progress_and_cancel_flow(
 
     # 取消运行中任务并核验进程树终止、受管临时目录清空、画布与 Blob 零残留
     _open_task_list(automation, rd)
-    dom.wait_selector(automation, f'[data-testid="local-job-cancel-{running_job_id}"]', "cancel button while running", visible=True)
-    rd.click_selector(automation, f'[data-testid="local-job-cancel-{running_job_id}"]')
+    dom.wait_selector(automation, f'[data-testid="task-action-cancel-{running_job_id}"]', "cancel button while running", visible=True)
+    rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_job_id}"]')
     _wait_local_job(
         automation,
         project_id,
@@ -1225,7 +1225,7 @@ def _run_watermark_stress_progress_and_cancel_flow(
         "watermark job cancelled",
     )
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after cancel", absent=True)
-    leftover = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after watermark cancel, got {leftover}"
     assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
     assert _blobs_count(db_path) == blobs_before

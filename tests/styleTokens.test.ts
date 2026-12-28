@@ -667,25 +667,25 @@ export const probe = (): unknown => [isMyGo(), locale(), direction(), onLocaleCh
     ).toBe(true);
     expect(
       inspectArchSource(
-        `const jobs = events.localMediaJobEvent;`,
+        `const jobs = events.taskProgress;`,
         "src/features/canvas/Bad.ts",
-      ).some((msg) => msg.includes("[local-media-job-event-restricted]")),
+      ).some((msg) => msg.includes("[task-progress-restricted]")),
     ).toBe(true);
     expect(
       inspectArchSource(
-        `mygo.on("localMediaJobEvent", () => {});`,
+        `mygo.on("taskProgress", () => {});`,
         "src/lib/bad.ts",
-      ).some((msg) => msg.includes("[local-media-job-event-restricted]")),
+      ).some((msg) => msg.includes("[task-progress-restricted]")),
     ).toBe(true);
     expect(
       inspectArchSource(
-        `const jobs = events["localMediaJobEvent"];`,
+        `const jobs = events["taskProgress"];`,
         "src/components/shared/Bad.ts",
-      ).some((msg) => msg.includes("[local-media-job-event-restricted]")),
+      ).some((msg) => msg.includes("[task-progress-restricted]")),
     ).toBe(true);
     expect(
       inspectArchSource(
-        `const jobs = events.localMediaJobEvent; export const j = jobs;`,
+        `const jobs = events.taskProgress; export const j = jobs;`,
         "src/api/events.ts",
       ),
     ).toEqual([]);

@@ -19,25 +19,37 @@ import (
 type TaskStatus string
 
 const (
-	TaskStatusPending          TaskStatus = "pending"
-	TaskStatusSubmitting       TaskStatus = "submitting"
-	TaskStatusQueued           TaskStatus = "queued"
-	TaskStatusRunning          TaskStatus = "running"
-	TaskStatusArchiving        TaskStatus = "archiving"
-	TaskStatusUncertain        TaskStatus = "uncertain"
-	TaskStatusSucceeded        TaskStatus = "succeeded"
-	TaskStatusPartialSucceeded TaskStatus = "partial_succeeded"
-	TaskStatusFailed           TaskStatus = "failed"
-	TaskStatusCancelled        TaskStatus = "cancelled"
-	TaskStatusAbandoned        TaskStatus = "abandoned"
+	TaskStatusPending    TaskStatus = "pending"
+	TaskStatusSubmitting TaskStatus = "submitting"
+	TaskStatusQueued     TaskStatus = "queued"
+	TaskStatusRunning    TaskStatus = "running"
+	TaskStatusArchiving  TaskStatus = "archiving"
+	TaskStatusUncertain  TaskStatus = "uncertain"
+	TaskStatusSucceeded  TaskStatus = "succeeded"
+	TaskStatusFailed     TaskStatus = "failed"
+	TaskStatusCancelled  TaskStatus = "cancelled"
+	TaskStatusAbandoned  TaskStatus = "abandoned"
 )
 
-type ExecutionMode string
+type TaskTargetKind string
 
 const (
-	ExecutionModeSingle      ExecutionMode = "single"
-	ExecutionModeNativeBatch ExecutionMode = "native_batch"
-	ExecutionModeFanout      ExecutionMode = "fanout"
+	TaskTargetNode    TaskTargetKind = "node"
+	TaskTargetDerived TaskTargetKind = "derived"
+)
+
+type TaskDriverKind string
+
+const (
+	TaskDriverCloud TaskDriverKind = "cloud"
+	TaskDriverLocal TaskDriverKind = "local"
+)
+
+const (
+	MaxCandidateCount = 4
+	minCandidateCount = 1
+
+	DefaultRecentCompletedUnitLimit = 10
 )
 
 type taskStatusClass uint8
@@ -60,7 +72,6 @@ var taskStatuses = [...]struct {
 	{TaskStatusArchiving, statusActive},
 	{TaskStatusUncertain, statusUncertain},
 	{TaskStatusSucceeded, statusTerminal},
-	{TaskStatusPartialSucceeded, statusTerminal},
 	{TaskStatusFailed, statusTerminal},
 	{TaskStatusCancelled, statusTerminal},
 	{TaskStatusAbandoned, statusTerminal},
@@ -88,15 +99,8 @@ func nonTerminalStatusList() string {
 	return taskStatusSQL(statusActive, statusUncertain)
 }
 
-func candidateStatusList() string {
-	quoted := make([]string, 0, len(taskStatuses)-1)
-	for _, entry := range taskStatuses {
-		if entry.status == TaskStatusPartialSucceeded {
-			continue
-		}
-		quoted = append(quoted, "'"+string(entry.status)+"'")
-	}
-	return strings.Join(quoted, ",")
+func terminalStatusList() string {
+	return taskStatusSQL(statusTerminal)
 }
 
 func taskStatusSQL(classes ...taskStatusClass) string {
@@ -160,6 +164,7 @@ const (
 	CodeInvalidOutputMedia         = "invalid_output_media"
 	CodeSyncArchiveInterrupted     = "sync_archive_interrupted"
 	CodeBatchOutputShortfall       = "batch_output_shortfall"
+	CodeLocalTranscodeFailed       = "local_transcode_failed"
 )
 
 const (
@@ -171,68 +176,63 @@ const (
 	codeCancelTimeout        = "cancel_timeout"
 )
 
-type CandidateSummary struct {
-	ID             string              `json:"id"`
-	CandidateIndex int                 `json:"candidate_index"`
-	Status         TaskStatus          `json:"status"`
-	SubmitEvidence SubmitEvidence      `json:"submit_evidence"`
-	AllowedActions []TaskAllowedAction `json:"allowed_actions"`
-	Progress       float64             `json:"progress"`
-	ErrorCode      string              `json:"error_code"`
-	ErrorParams    map[string]string   `json:"error_params"`
-	OutputAssetID  string              `json:"output_asset_id"`
-	VersionID      string              `json:"version_id"`
-	VersionNumber  int                 `json:"version_number"`
-	CreatedAt      int64               `json:"created_at"`
-	UpdatedAt      int64               `json:"updated_at"`
-	FinishedAt     int64               `json:"finished_at"`
-}
-
-type CandidateRecord struct {
-	CandidateSummary
-	TaskID        string
-	RemoteTaskID  string
-	RemoteMeta    PersistedRemoteMeta
-	NextPollAt    int64
-	PollFailCount int
-}
-
-func (record CandidateRecord) HasRemoteLocator() bool {
-	if strings.TrimSpace(record.RemoteTaskID) != "" {
-		return true
-	}
-	return record.RemoteMeta.DirectOutput != nil && strings.TrimSpace(record.RemoteMeta.DirectOutput.URL) != ""
-}
-
 type TaskSummary struct {
-	ID               string              `json:"id"`
-	ProjectID        string              `json:"project_id"`
-	NodeID           string              `json:"node_id"`
-	NodeKind         string              `json:"node_kind"`
-	ProviderID       string              `json:"provider_id"`
-	ModelID          string              `json:"model_id"`
-	Status           TaskStatus          `json:"status"`
-	SubmitEvidence   SubmitEvidence      `json:"submit_evidence"`
-	CancelCapability CancelCapability    `json:"cancel_capability"`
-	AllowedActions   []TaskAllowedAction `json:"allowed_actions"`
-	ProtectedMode    bool                `json:"protected_mode"`
-	RequestedCount   int                 `json:"requested_count"`
-	ExecutionMode    ExecutionMode       `json:"execution_mode"`
-	SucceededCount   int                 `json:"succeeded_count"`
-	FailedCount      int                 `json:"failed_count"`
-	CancelledCount   int                 `json:"cancelled_count"`
-	UncertainCount   int                 `json:"uncertain_count"`
-	AdoptedVersionID string              `json:"adopted_version_id"`
-	Candidates       []CandidateSummary  `json:"candidates"`
-	RemoteTaskID     string              `json:"remote_task_id"`
-	Progress         float64             `json:"progress"`
-	FinishReason     string              `json:"finish_reason"`
-	ErrorCode        string              `json:"error_code"`
-	ErrorParams      map[string]string   `json:"error_params"`
-	OutputAssetID    string              `json:"output_asset_id"`
-	CreatedAt        int64               `json:"created_at"`
-	UpdatedAt        int64               `json:"updated_at"`
-	FinishedAt       int64               `json:"finished_at"`
+	ID                  string              `json:"id"`
+	ProjectID           string              `json:"project_id"`
+	NodeID              string              `json:"node_id"`
+	NodeKind            string              `json:"node_kind"`
+	TargetKind          TaskTargetKind      `json:"target_kind"`
+	DriverKind          TaskDriverKind      `json:"driver_kind"`
+	Operation           string              `json:"operation"`
+	SourceNodeID        string              `json:"source_node_id"`
+	DerivedParamsJSON   string              `json:"derived_params_json"`
+	OutputNodeID        string              `json:"output_node_id"`
+	BatchID             string              `json:"batch_id"`
+	BatchIndex          int                 `json:"batch_index"`
+	ProviderID          string              `json:"provider_id"`
+	ModelID             string              `json:"model_id"`
+	Status              TaskStatus          `json:"status"`
+	SubmitEvidence      SubmitEvidence      `json:"submit_evidence"`
+	CancelCapability    CancelCapability    `json:"cancel_capability"`
+	AllowedActions      []TaskAllowedAction `json:"allowed_actions"`
+	BatchAllowedActions []TaskAllowedAction `json:"batch_allowed_actions,omitempty"`
+	ProtectedMode       bool                `json:"protected_mode"`
+	RemoteTaskID        string              `json:"remote_task_id"`
+	Progress            float64             `json:"progress"`
+	FinishReason        string              `json:"finish_reason"`
+	ErrorCode           string              `json:"error_code"`
+	ErrorParams         map[string]string   `json:"error_params"`
+	OutputAssetID       string              `json:"output_asset_id"`
+	VersionID           string              `json:"version_id"`
+	VersionNumber       int                 `json:"version_number"`
+	CreatedAt           int64               `json:"created_at"`
+	UpdatedAt           int64               `json:"updated_at"`
+	FinishedAt          int64               `json:"finished_at"`
+	HiddenAt            int64               `json:"hidden_at"`
+}
+
+type ProjectTasksSnapshot struct {
+	ListTasks       []TaskSummary `json:"list_tasks"`
+	NodeLatestTasks []TaskSummary `json:"node_latest_tasks"`
+}
+
+type BatchMemberError struct {
+	TaskID string            `json:"task_id"`
+	Code   string            `json:"code"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
+type BatchControlResult struct {
+	BatchID string             `json:"batch_id"`
+	Tasks   []TaskSummary      `json:"tasks"`
+	Errors  []BatchMemberError `json:"errors,omitempty"`
+}
+
+type BatchCancelResult struct {
+	BatchID string             `json:"batch_id"`
+	Outcome CancelOutcome      `json:"outcome"`
+	Tasks   []TaskSummary      `json:"tasks"`
+	Errors  []BatchMemberError `json:"errors,omitempty"`
 }
 
 type CancelTaskResult struct {
@@ -255,11 +255,10 @@ type ExecutionSnapshot struct {
 	Prompt           []asset.ArchivedPromptToken `json:"prompt,omitempty"`
 	Inputs           []FrozenInputDescriptor     `json:"inputs,omitempty"`
 	CancelCapability CancelCapability            `json:"cancel_capability"`
-	RequestedCount   int                         `json:"requested_count,omitempty"`
-	ExecutionMode    ExecutionMode               `json:"execution_mode,omitempty"`
 	UploadPurposes   []string                    `json:"upload_purposes,omitempty"`
 	AllowedAuthHosts []string                    `json:"allowed_auth_hosts,omitempty"`
 	LLMCapabilities  *FrozenLLMCapabilities      `json:"llm_capabilities,omitempty"`
+	Local            *FrozenLocalSnapshot        `json:"local,omitempty"`
 }
 
 type FrozenInputDescriptor struct {
@@ -295,38 +294,87 @@ type PersistedDirectOutput struct {
 
 type TaskRecord struct {
 	TaskSummary
-	InputMode     string
-	Prompt        []asset.ArchivedPromptToken
-	ParamsJSON    string
-	Snapshot      ExecutionSnapshot
-	RemoteMeta    PersistedRemoteMeta
-	NextPollAt    int64
-	PollFailCount int
-	Candidates    []CandidateRecord
+	InputMode       string
+	Prompt          []asset.ArchivedPromptToken
+	ParamsJSON      string
+	Snapshot        ExecutionSnapshot
+	RemoteMeta      PersistedRemoteMeta
+	NextPollAt      int64
+	PollFailCount   int
+	HasDirectOutput bool
 }
 
 func (record TaskRecord) HasRemoteLocator() bool {
-	for _, candidate := range record.Candidates {
-		if candidate.HasRemoteLocator() {
-			return true
-		}
+	if strings.TrimSpace(record.RemoteTaskID) != "" {
+		return true
 	}
-	return false
+	if record.HasDirectOutput {
+		return true
+	}
+	return record.RemoteMeta.DirectOutput != nil && strings.TrimSpace(record.RemoteMeta.DirectOutput.URL) != ""
 }
 
-// ActionProjectionContext 统一承载任务级与候选级 AllowedActions 投影所需的运行态上下文
+// ActionProjectionContext 统一承载扁平任务 AllowedActions 投影所需的运行态上下文
 type ActionProjectionContext struct {
-	ProtectedMode   bool
-	TextStopEnabled bool
-	ProviderExists  bool
-	NodeLocked      bool
+	ProtectedMode         bool
+	TextStopEnabled       bool
+	ProviderExists        bool
+	NodeLocked            bool
+	PendingBatchCoalesced bool
+	LocalRunnerAvailable  bool
+}
+
+func taskCancelable(record TaskRecord) bool {
+	if strings.TrimSpace(record.RemoteTaskID) == "" {
+		return false
+	}
+	switch record.Status {
+	case TaskStatusQueued:
+		return record.CancelCapability == CancelCapabilityQueuedOnly || record.CancelCapability == CancelCapabilityActive
+	case TaskStatusRunning:
+		return record.CancelCapability == CancelCapabilityActive
+	default:
+		return false
+	}
+}
+
+func taskAllowsRetry(task TaskRecord, pctx ActionProjectionContext) bool {
+	if task.Status != TaskStatusFailed {
+		return false
+	}
+	if task.TargetKind != TaskTargetDerived && pctx.NodeLocked {
+		return false
+	}
+	if task.DriverKind == TaskDriverLocal {
+		return pctx.LocalRunnerAvailable
+	}
+	return !pctx.ProtectedMode && pctx.ProviderExists
 }
 
 // ProjectAllowedActions 是全仓唯一的任务级 AllowedActions 权威投影入口
 func ProjectAllowedActions(task TaskRecord, pctx ActionProjectionContext) []TaskAllowedAction {
+	if isTerminalStatus(task.Status) {
+		if taskAllowsRetry(task, pctx) {
+			return []TaskAllowedAction{TaskActionRetry}
+		}
+		return []TaskAllowedAction{}
+	}
+	if task.DriverKind == TaskDriverLocal {
+		switch task.Status {
+		case TaskStatusPending:
+			return []TaskAllowedAction{TaskActionWithdraw}
+		case TaskStatusQueued, TaskStatusRunning:
+			return []TaskAllowedAction{TaskActionCancel}
+		default:
+			return []TaskAllowedAction{}
+		}
+	}
 	if task.NodeKind == NodeKindText {
 		switch task.Status {
 		case TaskStatusPending:
+			if pctx.ProtectedMode {
+				return []TaskAllowedAction{TaskActionOpenSettings, TaskActionWithdraw}
+			}
 			return []TaskAllowedAction{TaskActionWithdraw}
 		case TaskStatusRunning:
 			if pctx.TextStopEnabled {
@@ -337,7 +385,138 @@ func ProjectAllowedActions(task TaskRecord, pctx ActionProjectionContext) []Task
 			return []TaskAllowedAction{}
 		}
 	}
-	return projectMediaTaskAllowedActions(task, pctx)
+	if task.Status == TaskStatusPending {
+		actions := make([]TaskAllowedAction, 0, 2)
+		if task.DriverKind != TaskDriverLocal && pctx.ProtectedMode {
+			actions = append(actions, TaskActionOpenSettings)
+		}
+		// 支持原生多输出的批次尚有 >=2 个 pending 兄弟时禁止单条拆分撤回，仅允许 WithdrawBatch 原子撤回
+		if !pctx.PendingBatchCoalesced {
+			actions = append(actions, TaskActionWithdraw)
+		}
+		return actions
+	}
+	suspended := task.DriverKind != TaskDriverLocal && (pctx.ProtectedMode || task.ErrorCode == CodeProviderMissing)
+	actions := make([]TaskAllowedAction, 0, 3)
+	switch task.Status {
+	case TaskStatusSubmitting:
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings}
+		}
+		return []TaskAllowedAction{}
+	case TaskStatusQueued, TaskStatusRunning:
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		if taskCancelable(task) {
+			actions = append(actions, TaskActionCancel)
+		}
+		if task.HasRemoteLocator() {
+			actions = append(actions, TaskActionRefresh)
+		}
+		actions = append(actions, TaskActionAbandon)
+		return actions
+	case TaskStatusArchiving:
+		if !task.HasRemoteLocator() {
+			if suspended {
+				return []TaskAllowedAction{TaskActionOpenSettings}
+			}
+			return []TaskAllowedAction{}
+		}
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		return []TaskAllowedAction{TaskActionAbandon}
+	case TaskStatusUncertain:
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		if task.HasRemoteLocator() {
+			actions = append(actions, TaskActionRefresh)
+		}
+		actions = append(actions, TaskActionAbandon)
+		return actions
+	default:
+		return []TaskAllowedAction{}
+	}
+}
+
+// ProjectBatchAllowedActions is the single authoritative projection for batch-level actions,
+// matching WithdrawBatch, CancelBatch, RefreshBatch, AbandonBatch, and RetryBatchFailed.
+func ProjectBatchAllowedActions(members []TaskRecord, pctxs []ActionProjectionContext) []TaskAllowedAction {
+	if len(members) == 0 || len(members) != len(pctxs) {
+		return []TaskAllowedAction{}
+	}
+	hasOpenSettings := false
+	hasNonTerminal := false
+	allNonTerminalPending := true
+	hasCancelable := false
+	hasRefreshable := false
+	hasAbandonable := false
+	allAbandonSafe := true
+	hasRetryable := false
+	for i, member := range members {
+		actions := ProjectAllowedActions(member, pctxs[i])
+		if slicesContainsAction(actions, TaskActionOpenSettings) {
+			hasOpenSettings = true
+		}
+		if !isTerminalStatus(member.Status) {
+			hasNonTerminal = true
+			if member.Status != TaskStatusPending {
+				allNonTerminalPending = false
+			}
+			if slicesContainsAction(actions, TaskActionCancel) ||
+				member.Status == TaskStatusPending ||
+				(member.Status == TaskStatusSubmitting && member.SubmitEvidence == SubmitEvidenceNotSent) {
+				hasCancelable = true
+			}
+			if slicesContainsAction(actions, TaskActionRefresh) && member.HasRemoteLocator() {
+				hasRefreshable = true
+			}
+			// Matches AbandonBatch: submitting and locator-less archiving block whole-batch abandon.
+			if member.Status == TaskStatusSubmitting || (member.Status == TaskStatusArchiving && !member.HasRemoteLocator()) {
+				allAbandonSafe = false
+			}
+			if slicesContainsAction(actions, TaskActionAbandon) {
+				hasAbandonable = true
+			}
+			continue
+		}
+		if member.DriverKind != TaskDriverLocal && slicesContainsAction(actions, TaskActionRetry) {
+			hasRetryable = true
+		}
+	}
+	out := make([]TaskAllowedAction, 0, 4)
+	if hasOpenSettings {
+		out = append(out, TaskActionOpenSettings)
+	}
+	if hasNonTerminal {
+		if allNonTerminalPending {
+			out = append(out, TaskActionWithdraw)
+		} else if hasCancelable {
+			out = append(out, TaskActionCancel)
+		}
+		if hasRefreshable {
+			out = append(out, TaskActionRefresh)
+		}
+		if allAbandonSafe && hasAbandonable {
+			out = append(out, TaskActionAbandon)
+		}
+		return out
+	}
+	if hasRetryable {
+		out = append(out, TaskActionRetryFailed)
+	}
+	return out
+}
+
+func slicesContainsAction(actions []TaskAllowedAction, target TaskAllowedAction) bool {
+	for _, action := range actions {
+		if action == target {
+			return true
+		}
+	}
+	return false
 }
 
 type EngineTestHooks struct {
@@ -351,6 +530,10 @@ type EngineTestHooks struct {
 type EngineOptions struct {
 	GlobalSlotLimit        int
 	PerProviderSlotLimit   int
+	LocalSlotLimit         int
+	LocalTempRoot          string
+	LocalProgressThrottle  time.Duration
+	OnLocalTaskProgress    func(TaskProgressEvent)
 	MaxPollWorkers         int
 	Now                    func() time.Time
 	After                  func(time.Duration) <-chan time.Time
@@ -460,6 +643,7 @@ type TaskSubmission struct {
 	CandidateCount int
 	PreStatements  []sqlite.Statement
 	PendingAssets  map[string]asset.AssetRecord
+	PendingBlobs   map[string]asset.Blob
 }
 
 type MediaOutcome struct {
@@ -521,6 +705,12 @@ type OutcomeStatementBuilder interface {
 // RetryNodeVerifier 在调用方已持有 Store.WithWrite 时跨模块校验重试目标节点的存在性、项目归属与类型一致性
 type RetryNodeVerifier interface {
 	VerifyRetryTargetNode(ctx context.Context, projectID, nodeID, expectedKind string) error
+}
+
+// LiveNodeLister 提供返回项目内仍存活画布节点 ID 的 SQL 子查询（单列，含一个 project_id 占位符），
+// 供任务快照 CTE 在单次 SQLite WAL 快照内过滤已删除节点，避免跨两次查询产生撕裂
+type LiveNodeLister interface {
+	LiveNodeIDsSubquery() string
 }
 
 var (

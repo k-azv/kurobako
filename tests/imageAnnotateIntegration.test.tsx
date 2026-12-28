@@ -644,7 +644,7 @@ function mountDerivedCanvas(options?: {
     <Canvas
       projectID={projectID}
       viewport={project.viewport}
-      taskView={deriveProjectTaskView([], new Set())}
+      taskView={deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] })}
       pendingTaskActions={{}}
       taskActionErrors={{}}
       taskActionNotices={{}}

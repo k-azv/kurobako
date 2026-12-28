@@ -67,7 +67,7 @@ import { CanvasGroupLayer } from "./CanvasGroupLayer";
 import type { CanvasGroupsController } from "./useCanvasGroups";
 import { filterInteractiveEdgeChanges, projectCanvasEdges } from "./canvasConnectionVisibility";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
-import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
+import type { LocalMediaReloadError } from "@/components/shared/workspaceContracts";
 import { CanvasBottomFeedback } from "./CanvasBottomFeedback";
 import { BatchExportDialog } from "./BatchExportDialog";
 import { CanvasMinimap } from "./CanvasMinimap";

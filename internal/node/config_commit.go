@@ -234,9 +234,10 @@ func (service *Service) commitNodeConfigPatch(
 	applyModelRules bool,
 ) (NodeConfig, NodeConfigTransition, bool, error) {
 	var (
-		saved      NodeConfig
-		transition NodeConfigTransition
-		applied    bool
+		saved             NodeConfig
+		transition        NodeConfigTransition
+		applied           bool
+		reclaimedAssetIDs []string
 	)
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		target, err := service.loadConfigTarget(ctx, nodeID)
@@ -302,10 +303,13 @@ func (service *Service) commitNodeConfigPatch(
 			Before:    beforeSnapshot,
 			After:     configSnapshotForUndo(nextConfig, preparedRecord.NodeReferences, revision+1),
 		}
-		return nil
+		var reclaimErr error
+		reclaimedAssetIDs, reclaimErr = service.ReclaimUnreferencedInternalAssets(ctx, removedIndependentAssetIDs(config.References, nextConfig.References))
+		return reclaimErr
 	})
 	if applied && service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+		publishDeletedAssets(service.changes, reclaimedAssetIDs)
 	}
 	if err != nil {
 		return NodeConfig{}, NodeConfigTransition{}, false, err

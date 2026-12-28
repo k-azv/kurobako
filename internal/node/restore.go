@@ -94,14 +94,15 @@ type restoreAsset struct {
 
 func versionRowFromNodeVersion(version NodeVersion, projectID, nodeID string) generation.VersionRow {
 	return generation.VersionRow{
-		ID:             version.ID,
-		ProjectID:      projectID,
-		NodeID:         nodeID,
-		TaskID:         version.TaskID,
-		CandidateIndex: version.CandidateIndex,
-		VersionNumber:  version.VersionNumber,
-		OutputAssetID:  version.OutputAssetID,
-		CreatedAt:      version.CreatedAt,
+		ID:            version.ID,
+		ProjectID:     projectID,
+		NodeID:        nodeID,
+		TaskID:        version.TaskID,
+		BatchID:       version.BatchID,
+		BatchIndex:    version.BatchIndex,
+		VersionNumber: version.VersionNumber,
+		OutputAssetID: version.OutputAssetID,
+		CreatedAt:     version.CreatedAt,
 	}
 }
 

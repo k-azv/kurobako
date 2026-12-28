@@ -194,6 +194,7 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 	result.Usages = []AssetUsage{}
 	var publishedDeleted bool
 	var affectedOutputIDs []string
+	var reclaimedInternalIDs []string
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		assetRecord, err := service.GetAsset(ctx, id)
 		if err != nil {
@@ -247,6 +248,26 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 			}
 		}
 
+		inputRows, inputErr := service.store.Query(ctx, `SELECT input_asset_id FROM asset_metadata_inputs
+			WHERE output_asset_id=? AND removed=0 AND input_asset_id IS NOT NULL
+			UNION
+			SELECT input_asset_id FROM asset_derivation_inputs
+			WHERE output_asset_id=? AND removed=0 AND input_asset_id IS NOT NULL`, id, id)
+		if inputErr != nil {
+			return inputErr
+		}
+		reclaimCandidates := make([]string, 0, len(inputRows.Values))
+		for _, row := range inputRows.Values {
+			if len(row) != 1 {
+				return fmt.Errorf("asset: expected 1 reclaim candidate column")
+			}
+			inputID, ok := row[0].(string)
+			if !ok {
+				return fmt.Errorf("asset: stored reclaim candidate has unexpected type")
+			}
+			reclaimCandidates = append(reclaimCandidates, inputID)
+		}
+
 		statements := []sqlite.Statement{
 			{
 				SQL: `UPDATE asset_metadata_inputs
@@ -294,7 +315,9 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 		if removedBlobPath != "" {
 			service.removeManagedBlobBestEffort(removedBlobPath, "deleted blob")
 		}
-		return nil
+		var reclaimErr error
+		reclaimedInternalIDs, reclaimErr = service.ReclaimUnreferencedInternalAssets(ctx, reclaimCandidates)
+		return reclaimErr
 	})
 	if publishedDeleted {
 		service.changes.Publish(platform.Change{
@@ -305,8 +328,138 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 				Resource: platform.AssetResource, ID: outputID, Kind: "updated",
 			})
 		}
+		for _, reclaimedID := range reclaimedInternalIDs {
+			service.changes.Publish(platform.Change{
+				Resource: platform.AssetResource, ID: reclaimedID, Kind: "deleted",
+			})
+		}
 	}
 	return
+}
+
+// ReclaimUnreferencedInternalAssets 删除无任何引用（含一级与二级占用）的 internal 素材及归零 Blob；
+// 须在引用移除事务提交后执行，复用调用方 Store.WithWrite 避免写锁重入
+func (service *Service) ReclaimUnreferencedInternalAssets(ctx context.Context, candidateAssetIDs []string) ([]string, error) {
+	ids := uniqueAssetIDs(candidateAssetIDs)
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var reclaimed []string
+	var removedBlobPaths []string
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		type internalCandidate struct {
+			id     string
+			blobID string
+		}
+		candidates := make([]internalCandidate, 0, len(ids))
+		if err := platform.EachIDBatch(ids, func(batch []string) error {
+			args := make([]any, 0, len(batch)+1)
+			args = append(args, VisibilityInternal)
+			for _, id := range batch {
+				args = append(args, id)
+			}
+			rows, err := service.store.Query(ctx,
+				`SELECT id,COALESCE(blob_id,'') FROM project_assets
+				WHERE visibility=? AND id IN (`+platform.SQLPlaceholders(len(batch))+`) ORDER BY id`,
+				args...,
+			)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				if len(row) != 2 {
+					return fmt.Errorf("asset: expected 2 internal reclaim columns, got %d", len(row))
+				}
+				id, idOK := row[0].(string)
+				blobID, blobOK := row[1].(string)
+				if !idOK || !blobOK {
+					return fmt.Errorf("asset: stored internal reclaim row has unexpected types")
+				}
+				candidates = append(candidates, internalCandidate{id: id, blobID: blobID})
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		if len(candidates) == 0 {
+			return nil
+		}
+
+		reclaimSet := make(map[string]bool, len(candidates))
+		candidateBlobSet := make(map[string]bool, len(candidates))
+		statements := make([]sqlite.Statement, 0, len(candidates))
+		for _, candidate := range candidates {
+			if service.isActivePendingAsset(candidate.id) {
+				continue
+			}
+			usages, err := service.AssetUsages(ctx, candidate.id)
+			if err != nil {
+				return err
+			}
+			if len(usages) > 0 {
+				continue
+			}
+			reclaimed = append(reclaimed, candidate.id)
+			reclaimSet[candidate.id] = true
+			if candidate.blobID != "" {
+				candidateBlobSet[candidate.blobID] = true
+			}
+			statements = append(statements, sqlite.Statement{
+				SQL:  "DELETE FROM project_assets WHERE id=? AND visibility=?",
+				Args: []any{candidate.id, VisibilityInternal},
+			})
+		}
+		if len(reclaimed) == 0 {
+			return nil
+		}
+		sort.Strings(reclaimed)
+
+		blobIDs := make([]string, 0, len(candidateBlobSet))
+		for blobID := range candidateBlobSet {
+			blobIDs = append(blobIDs, blobID)
+		}
+		sort.Strings(blobIDs)
+		for _, blobID := range blobIDs {
+			if service.isActivePendingBlob(blobID) {
+				continue
+			}
+			holders, err := service.blobHolders(ctx, blobID)
+			if err != nil {
+				return err
+			}
+			hasOther := false
+			for _, holder := range holders {
+				if holder.Scope == "project_asset" && reclaimSet[holder.HolderID] {
+					continue
+				}
+				hasOther = true
+				break
+			}
+			if hasOther {
+				continue
+			}
+			blob, err := service.GetBlob(ctx, blobID)
+			if err != nil {
+				return err
+			}
+			statements = append(statements, deleteBlobStatement(blobID))
+			removedBlobPaths = append(removedBlobPaths, blob.RelativePath)
+		}
+
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
+			reclaimed = nil
+			removedBlobPaths = nil
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, relativePath := range removedBlobPaths {
+		service.removeManagedBlobBestEffort(relativePath, "reclaimed internal asset blob")
+	}
+	return reclaimed, nil
 }
 
 func (service *Service) DeleteAsset(ctx context.Context, id string) error {

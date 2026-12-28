@@ -51,10 +51,11 @@ func TestAssembledTextOverwriteUndoRestoresOldScript(t *testing.T) {
 	if len(downstreamAfter.NodeReferences) != 1 || downstreamAfter.NodeReferences[0].CurrentAssetID != finished.OutputAssetID {
 		t.Fatalf("downstream after generation = %#v", downstreamAfter.NodeReferences)
 	}
-	state := must(s.Undo.State(ctx, proj.ID))(t)
-	if !state.CanUndo || state.Depth != 1 || state.NextKind != undo.KindTextBody {
-		t.Fatalf("undo state after generation = %#v", state)
-	}
+	// RecordTextOverwrite runs right after releasing taskMu/WithWrite following the succeeded commit.
+	testkit.Eventually(t, 5*time.Second, "undo state registered after text overwrite", func() bool {
+		cur, err := s.Undo.State(ctx, proj.ID)
+		return err == nil && cur.CanUndo && cur.Depth == 1 && cur.NextKind == undo.KindTextBody
+	})
 	result := must(s.Undo.Undo(ctx, proj.ID))(t)
 	if !result.Applied || result.Kind != undo.KindTextBody || result.TargetNodeID != cn.Node.ID || result.OpensConfig {
 		t.Fatalf("undo result = %#v", result)
@@ -115,11 +116,12 @@ func TestAssembledTextOverwriteClearsRedoAndRedoRestoresGeneratedBody(t *testing
 	if held.CurrentAssetID != oldAssetID || held.TextBody != "旧剧本正文" {
 		t.Fatalf("shared old asset mutated = %#v", held)
 	}
-	state := must(s.Undo.State(ctx, proj.ID))(t)
-	if !state.CanUndo || state.Depth != 1 || state.NextKind != undo.KindTextBody ||
-		state.CanRedo || state.RedoDepth != 0 {
-		t.Fatalf("state after overwrite = %#v", state)
-	}
+	// WithProjectExecLock pushes the text_body undo entry after commit releases taskMu and the SQLite write tx.
+	testkit.Eventually(t, 5*time.Second, "undo state registered after text overwrite clears redo", func() bool {
+		state, err := s.Undo.State(ctx, proj.ID)
+		return err == nil && state.CanUndo && state.Depth == 1 && state.NextKind == undo.KindTextBody &&
+			!state.CanRedo && state.RedoDepth == 0
+	})
 
 	undone := must(s.Undo.Undo(ctx, proj.ID))(t)
 	if !undone.Applied || undone.Kind != undo.KindTextBody || undone.TargetNodeID != cn.Node.ID ||
@@ -390,7 +392,7 @@ func TestAssembledTextRestartConvergesUncommittedStreamToFailed(t *testing.T) {
 		return summary.Status == generation.TaskStatusFailed
 	})
 	if got.ErrorCode != generation.CodeTextInterruptedOnRestart || got.FinishedAt == 0 ||
-		len(got.AllowedActions) != 0 {
+		len(got.AllowedActions) != 1 || got.AllowedActions[0] != generation.TaskActionRetry {
 		t.Fatalf("reconciled text task = %#v", got)
 	}
 	if testkit.RowCount(t, reopened.Store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID) != 0 {

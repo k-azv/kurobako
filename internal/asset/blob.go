@@ -362,7 +362,7 @@ func (service *Service) ReuseBlobInProjectStatements(ctx context.Context, projec
 		return Asset{}, nil, false, err
 	}
 	rows, err := service.store.Query(ctx, `SELECT id FROM project_assets
-		WHERE project_id=? AND blob_id=? ORDER BY created_at,id LIMIT 1`, projectID, blobID)
+		WHERE project_id=? AND blob_id=? AND visibility='project' ORDER BY created_at,id LIMIT 1`, projectID, blobID)
 	if err != nil {
 		return Asset{}, nil, false, err
 	}
@@ -379,6 +379,7 @@ func (service *Service) ReuseBlobInProjectStatements(ctx context.Context, projec
 		ProjectID:       projectID,
 		Kind:            blob.Kind,
 		Status:          StatusReady,
+		Visibility:      VisibilityProject,
 		BlobID:          blob.ID,
 		Name:            name,
 		MIMEType:        blob.MIMEType,

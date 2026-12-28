@@ -21,49 +21,43 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func enqueueVideoSpeed(
+func runVideoSpeed(
+	t *testing.T,
 	f *testFixture,
 	projectID string,
 	src asset.Asset,
 	mode string,
 	speedPercent int,
 	audioMode string,
-) (mediajob.JobSummary, error) {
-	return f.service.Enqueue(mediajob.EnqueueRequest{
-		ProjectID:      projectID,
-		Operation:      mediajob.OperationVideoSpeed,
-		SourceNodeID:   "src-video-node",
-		SourceNodeName: "Source Video",
-		SourceNodeKind: "video",
-		Inputs: []mediajob.InputRef{{
-			SlotIndex: 0,
-			Role:      "source",
-			Kind:      "video",
-			AssetID:   src.ID,
-			BlobID:    src.BlobID,
-			Name:      src.Name,
-		}},
-		Params: mediajob.VideoSpeedParams{
-			Mode:             mode,
-			SpeedPercent:     speedPercent,
-			AudioMode:        audioMode,
-			SourceDurationMS: src.DurationMS,
-		},
+) (execResult, string, error) {
+	t.Helper()
+	return f.run(t, f.ctx, projectID, mediajob.OperationVideoSpeed, []mediajob.InputRef{{
+		SlotIndex: 0,
+		Role:      "source",
+		Kind:      "video",
+		AssetID:   src.ID,
+		BlobID:    src.BlobID,
+		Name:      src.Name,
+	}}, mediajob.VideoSpeedParams{
+		Mode:             mode,
+		SpeedPercent:     speedPercent,
+		AudioMode:        audioMode,
+		SourceDurationMS: src.DurationMS,
 	})
 }
 
 func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 	t.Parallel()
 	f := newTestFixture(t, nil)
-	baseReq := func(mode string, speedPct int, audioMode string, durMS int64) mediajob.EnqueueRequest {
-		return mediajob.EnqueueRequest{
-			ProjectID:      "proj-speed-val",
-			Operation:      mediajob.OperationVideoSpeed,
-			SourceNodeID:   "n1",
-			SourceNodeName: "Video",
-			SourceNodeKind: "video",
-			Inputs:         []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
-			Params: mediajob.VideoSpeedParams{
+	baseInputs := []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}}
+	type valCase struct {
+		inputs []mediajob.InputRef
+		params any
+	}
+	baseCase := func(mode string, speedPct int, audioMode string, durMS int64) valCase {
+		return valCase{
+			inputs: baseInputs,
+			params: mediajob.VideoSpeedParams{
 				Mode:             mode,
 				SpeedPercent:     speedPct,
 				AudioMode:        audioMode,
@@ -73,64 +67,53 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 	}
 	cases := []struct {
 		name string
-		req  mediajob.EnqueueRequest
+		tc   valCase
 		want string
 	}{
-		{"invalid_mode", baseReq("boomerang", 100, mediajob.VideoSpeedAudioModeSync, 1000), mediajob.CodeVideoSpeedInvalidParams},
-		{"invalid_audio_mode", baseReq(mediajob.VideoSpeedModeReverse, 100, "pitch", 1000), mediajob.CodeVideoSpeedInvalidParams},
-		{"speed_below_min", baseReq(mediajob.VideoSpeedModeNormal, 24, mediajob.VideoSpeedAudioModeSync, 1000), mediajob.CodeVideoSpeedInvalidParams},
-		{"speed_above_max", baseReq(mediajob.VideoSpeedModeNormal, 401, mediajob.VideoSpeedAudioModeSync, 1000), mediajob.CodeVideoSpeedInvalidParams},
-		{"zero_duration", baseReq(mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync, 0), mediajob.CodeVideoSpeedInvalidParams},
-		{"negative_duration", baseReq(mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync, -100), mediajob.CodeVideoSpeedInvalidParams},
-		{"normal_100_sync_unchanged", baseReq(mediajob.VideoSpeedModeNormal, 100, mediajob.VideoSpeedAudioModeSync, 1000), mediajob.CodeVideoSpeedUnchanged},
-		{"normal_100_mute_unchanged", baseReq(mediajob.VideoSpeedModeNormal, 100, mediajob.VideoSpeedAudioModeMute, 1000), mediajob.CodeVideoSpeedUnchanged},
-		{"reverse_over_60s", baseReq(mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync, 60_001), mediajob.CodeVideoSpeedReverseTooLong},
-		{"ping_pong_over_60s", baseReq(mediajob.VideoSpeedModePingPong, 150, mediajob.VideoSpeedAudioModeSync, 60_001), mediajob.CodeVideoSpeedReverseTooLong},
-		{"normal_output_too_short", baseReq(mediajob.VideoSpeedModeNormal, 400, mediajob.VideoSpeedAudioModeSync, 396), mediajob.CodeVideoSpeedOutputTooShort},
-		{"reverse_output_too_short", baseReq(mediajob.VideoSpeedModeReverse, 400, mediajob.VideoSpeedAudioModeSync, 396), mediajob.CodeVideoSpeedOutputTooShort},
-		{"ping_pong_output_too_short", baseReq(mediajob.VideoSpeedModePingPong, 400, mediajob.VideoSpeedAudioModeSync, 196), mediajob.CodeVideoSpeedOutputTooShort},
-		{"wrong_input_kind", mediajob.EnqueueRequest{
-			ProjectID: "proj-speed-val", Operation: mediajob.OperationVideoSpeed,
-			SourceNodeID: "n1", SourceNodeName: "Audio", SourceNodeKind: "audio",
-			Inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "voice.wav"}},
-			Params: mediajob.VideoSpeedParams{Mode: mediajob.VideoSpeedModeReverse, SpeedPercent: 100, AudioMode: mediajob.VideoSpeedAudioModeSync, SourceDurationMS: 1000},
+		{"invalid_mode", baseCase("boomerang", 100, mediajob.VideoSpeedAudioModeSync, 1000), mediajob.CodeVideoSpeedInvalidParams},
+		{"invalid_audio_mode", baseCase(mediajob.VideoSpeedModeReverse, 100, "pitch", 1000), mediajob.CodeVideoSpeedInvalidParams},
+		{"speed_below_min", baseCase(mediajob.VideoSpeedModeNormal, 24, mediajob.VideoSpeedAudioModeSync, 1000), mediajob.CodeVideoSpeedInvalidParams},
+		{"speed_above_max", baseCase(mediajob.VideoSpeedModeNormal, 401, mediajob.VideoSpeedAudioModeSync, 1000), mediajob.CodeVideoSpeedInvalidParams},
+		{"zero_duration", baseCase(mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync, 0), mediajob.CodeVideoSpeedInvalidParams},
+		{"negative_duration", baseCase(mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync, -100), mediajob.CodeVideoSpeedInvalidParams},
+		{"normal_100_sync_unchanged", baseCase(mediajob.VideoSpeedModeNormal, 100, mediajob.VideoSpeedAudioModeSync, 1000), mediajob.CodeVideoSpeedUnchanged},
+		{"normal_100_mute_unchanged", baseCase(mediajob.VideoSpeedModeNormal, 100, mediajob.VideoSpeedAudioModeMute, 1000), mediajob.CodeVideoSpeedUnchanged},
+		{"reverse_over_60s", baseCase(mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync, 60_001), mediajob.CodeVideoSpeedReverseTooLong},
+		{"ping_pong_over_60s", baseCase(mediajob.VideoSpeedModePingPong, 150, mediajob.VideoSpeedAudioModeSync, 60_001), mediajob.CodeVideoSpeedReverseTooLong},
+		{"normal_output_too_short", baseCase(mediajob.VideoSpeedModeNormal, 400, mediajob.VideoSpeedAudioModeSync, 396), mediajob.CodeVideoSpeedOutputTooShort},
+		{"reverse_output_too_short", baseCase(mediajob.VideoSpeedModeReverse, 400, mediajob.VideoSpeedAudioModeSync, 396), mediajob.CodeVideoSpeedOutputTooShort},
+		{"ping_pong_output_too_short", baseCase(mediajob.VideoSpeedModePingPong, 400, mediajob.VideoSpeedAudioModeSync, 196), mediajob.CodeVideoSpeedOutputTooShort},
+		{"wrong_input_kind", valCase{
+			inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "voice.wav"}},
+			params: mediajob.VideoSpeedParams{Mode: mediajob.VideoSpeedModeReverse, SpeedPercent: 100, AudioMode: mediajob.VideoSpeedAudioModeSync, SourceDurationMS: 1000},
 		}, mediajob.CodeLocalTranscodeFailed},
-		{"wrong_input_role", mediajob.EnqueueRequest{
-			ProjectID: "proj-speed-val", Operation: mediajob.OperationVideoSpeed,
-			SourceNodeID: "n1", SourceNodeName: "Video", SourceNodeKind: "video",
-			Inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "reference", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
-			Params: mediajob.VideoSpeedParams{Mode: mediajob.VideoSpeedModeReverse, SpeedPercent: 100, AudioMode: mediajob.VideoSpeedAudioModeSync, SourceDurationMS: 1000},
+		{"wrong_input_role", valCase{
+			inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "reference", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
+			params: mediajob.VideoSpeedParams{Mode: mediajob.VideoSpeedModeReverse, SpeedPercent: 100, AudioMode: mediajob.VideoSpeedAudioModeSync, SourceDurationMS: 1000},
 		}, mediajob.CodeLocalTranscodeFailed},
-		{"multiple_inputs", mediajob.EnqueueRequest{
-			ProjectID: "proj-speed-val", Operation: mediajob.OperationVideoSpeed,
-			SourceNodeID: "n1", SourceNodeName: "Video", SourceNodeKind: "video",
-			Inputs: []mediajob.InputRef{
+		{"multiple_inputs", valCase{
+			inputs: []mediajob.InputRef{
 				{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "c1.mp4"},
 				{SlotIndex: 1, Role: "source", Kind: "video", AssetID: "a2", BlobID: "b2", Name: "c2.mp4"},
 			},
-			Params: mediajob.VideoSpeedParams{Mode: mediajob.VideoSpeedModeReverse, SpeedPercent: 100, AudioMode: mediajob.VideoSpeedAudioModeSync, SourceDurationMS: 1000},
+			params: mediajob.VideoSpeedParams{Mode: mediajob.VideoSpeedModeReverse, SpeedPercent: 100, AudioMode: mediajob.VideoSpeedAudioModeSync, SourceDurationMS: 1000},
 		}, mediajob.CodeLocalTranscodeFailed},
-		{"missing_params", mediajob.EnqueueRequest{
-			ProjectID: "proj-speed-val", Operation: mediajob.OperationVideoSpeed,
-			SourceNodeID: "n1", SourceNodeName: "Video", SourceNodeKind: "video",
-			Inputs: []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
+		{"missing_params", valCase{
+			inputs: baseInputs,
 		}, mediajob.CodeLocalTranscodeFailed},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.service.Enqueue(tc.req); !errors.As(err, &appErr) || appErr.Code != tc.want {
-				t.Fatalf("Enqueue err = %v, want %s", err, tc.want)
+			if _, err := f.validate(mediajob.OperationVideoSpeed, tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
 	}
 
-	t.Run("normal_over_60s_and_reverse_100_enqueue", func(t *testing.T) {
+	t.Run("normal_over_60s_and_reverse_100_validate", func(t *testing.T) {
 		t.Parallel()
-		fx := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
-		})
 		for _, tc := range []struct {
 			mode string
 			pct  int
@@ -140,42 +123,27 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 			{mediajob.VideoSpeedModeReverse, 100, 60_000},
 			{mediajob.VideoSpeedModePingPong, 100, 60_000},
 		} {
-			job, err := fx.service.Enqueue(mediajob.EnqueueRequest{
-				ProjectID:      "proj-allow",
-				Operation:      mediajob.OperationVideoSpeed,
-				SourceNodeID:   "n1",
-				SourceNodeName: "Video",
-				SourceNodeKind: "video",
-				Inputs:         []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}},
-				Params: mediajob.VideoSpeedParams{
-					Mode:             tc.mode,
-					SpeedPercent:     tc.pct,
-					AudioMode:        mediajob.VideoSpeedAudioModeSync,
-					SourceDurationMS: tc.dur,
-				},
-			})
-			if err != nil {
-				t.Fatalf("expected enqueue allowed for %+v, got %v", tc, err)
+			if _, err := f.validate(mediajob.OperationVideoSpeed, baseInputs, mediajob.VideoSpeedParams{
+				Mode:             tc.mode,
+				SpeedPercent:     tc.pct,
+				AudioMode:        mediajob.VideoSpeedAudioModeSync,
+				SourceDurationMS: tc.dur,
+			}); err != nil {
+				t.Fatalf("expected validate allowed for %+v, got %v", tc, err)
 			}
-			_ = waitForJobTerminal(t, fx.service, "proj-allow", job.ID)
 		}
 	})
 
 	t.Run("missing_ffprobe_error_code", func(t *testing.T) {
 		t.Parallel()
-		fm := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
+		fm := newTestFixture(t, func(fx *testFixture) {
+			fx.ffprobePath = filepath.Join(t.TempDir(), "nonexistent-ffprobe")
 		})
 		path := filepath.Join(t.TempDir(), "src.mp4")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=red:s=64x48:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 		src := importTestVideo(t, fm, "proj-speed-noprobe", path)
-		job, err := enqueueVideoSpeed(fm, "proj-speed-noprobe", src, mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, fm.service, "proj-speed-noprobe", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeFFmpegNotFound {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeFFmpegNotFound)
+		if _, errCode, err := runVideoSpeed(t, fm, "proj-speed-noprobe", src, mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync); err == nil || errCode != mediajob.CodeFFmpegNotFound {
+			t.Fatalf("runVideoSpeed errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeFFmpegNotFound)
 		}
 	})
 
@@ -195,13 +163,8 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 			t.Fatalf("expected container duration >= 500ms, got %dms", src.DurationMS)
 		}
 		// Validate 按容器时长 >= 500ms 计算 4× 得 >= 125ms 放行，Prepare 按视频流 300ms 计算 4× 得 75ms < 100ms 拦截
-		job, err := enqueueVideoSpeed(fm, "proj-short-v", src, mediajob.VideoSpeedModeNormal, 400, mediajob.VideoSpeedAudioModeSync)
-		if err != nil {
-			t.Fatalf("expected Validate to accept container duration, got %v", err)
-		}
-		done := waitForJobTerminal(t, fm.service, "proj-short-v", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeVideoSpeedOutputTooShort {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeVideoSpeedOutputTooShort)
+		if _, errCode, err := runVideoSpeed(t, fm, "proj-short-v", src, mediajob.VideoSpeedModeNormal, 400, mediajob.VideoSpeedAudioModeSync); err == nil || errCode != mediajob.CodeVideoSpeedOutputTooShort {
+			t.Fatalf("runVideoSpeed errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeVideoSpeedOutputTooShort)
 		}
 		if entries, err := os.ReadDir(fm.tempRoot); err != nil || len(entries) != 0 {
 			t.Fatalf("tempRoot not empty: %v err=%v", entries, err)
@@ -219,26 +182,13 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 		)
 		src := importTestVideo(t, fm, "proj-long-v", path)
 		// 模拟入队时长被记录为 59s（如异常容器元数据）但视频流实际为 61s，Prepare 复核必须拦截
-		job, err := fm.service.Enqueue(mediajob.EnqueueRequest{
-			ProjectID:      "proj-long-v",
-			Operation:      mediajob.OperationVideoSpeed,
-			SourceNodeID:   "src-node",
-			SourceNodeName: "Source Video",
-			SourceNodeKind: "video",
-			Inputs:         []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: src.ID, BlobID: src.BlobID, Name: src.Name}},
-			Params: mediajob.VideoSpeedParams{
-				Mode:             mediajob.VideoSpeedModeReverse,
-				SpeedPercent:     100,
-				AudioMode:        mediajob.VideoSpeedAudioModeMute,
-				SourceDurationMS: 59_000,
-			},
-		})
-		if err != nil {
-			t.Fatalf("expected enqueue with 59s recorded duration, got %v", err)
-		}
-		done := waitForJobTerminal(t, fm.service, "proj-long-v", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeVideoSpeedReverseTooLong {
-			t.Fatalf("done = %#v, want failed(%s)", done, mediajob.CodeVideoSpeedReverseTooLong)
+		if _, errCode, err := fm.run(t, fm.ctx, "proj-long-v", mediajob.OperationVideoSpeed, []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: src.ID, BlobID: src.BlobID, Name: src.Name}}, mediajob.VideoSpeedParams{
+			Mode:             mediajob.VideoSpeedModeReverse,
+			SpeedPercent:     100,
+			AudioMode:        mediajob.VideoSpeedAudioModeMute,
+			SourceDurationMS: 59_000,
+		}); err == nil || errCode != mediajob.CodeVideoSpeedReverseTooLong {
+			t.Fatalf("runVideoSpeed errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeVideoSpeedReverseTooLong)
 		}
 	})
 
@@ -254,30 +204,20 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 		)
 		src := importTestVideo(t, fm, "proj-mem", path)
 		for _, mode := range []string{mediajob.VideoSpeedModeReverse, mediajob.VideoSpeedModePingPong} {
-			job, err := enqueueVideoSpeed(fm, "proj-mem", src, mode, 100, mediajob.VideoSpeedAudioModeMute)
-			if err != nil {
-				t.Fatalf("enqueue %s: %v", mode, err)
-			}
-			done := waitForJobTerminal(t, fm.service, "proj-mem", job.ID)
-			if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeVideoSpeedReverseMemoryLimit {
-				t.Fatalf("%s done = %#v, want failed(%s)", mode, done, mediajob.CodeVideoSpeedReverseMemoryLimit)
+			if _, errCode, err := runVideoSpeed(t, fm, "proj-mem", src, mode, 100, mediajob.VideoSpeedAudioModeMute); err == nil || errCode != mediajob.CodeVideoSpeedReverseMemoryLimit {
+				t.Fatalf("%s errCode=%q err=%v, want failed(%s)", mode, errCode, err, mediajob.CodeVideoSpeedReverseMemoryLimit)
 			}
 		}
 		if entries, err := os.ReadDir(fm.tempRoot); err != nil || len(entries) != 0 {
 			t.Fatalf("tempRoot not empty: %v err=%v", entries, err)
 		}
 		// normal 模式下确认 JSON 字段结构无误（仅检查无需缓冲限制；不真正跑 4K 转码，以假 ffmpeg 秒返回只验未命中内存预算）
-		normalFx := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFmpegPath = filepath.Join(t.TempDir(), "missing-ffmpeg")
+		normalFx := newTestFixture(t, func(fx *testFixture) {
+			fx.ffmpegPath = filepath.Join(t.TempDir(), "missing-ffmpeg")
 		})
 		src2 := importTestVideo(t, normalFx, "proj-mem-normal", path)
-		job, err := enqueueVideoSpeed(normalFx, "proj-mem-normal", src2, mediajob.VideoSpeedModeNormal, 200, mediajob.VideoSpeedAudioModeMute)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, normalFx.service, "proj-mem-normal", job.ID)
-		if done.ErrorCode != mediajob.CodeFFmpegNotFound {
-			t.Fatalf("normal 4K60 job = %#v, want ffmpeg_not_found (must bypass reverse memory limit)", done)
+		if _, errCode, err := runVideoSpeed(t, normalFx, "proj-mem-normal", src2, mediajob.VideoSpeedModeNormal, 200, mediajob.VideoSpeedAudioModeMute); err == nil || errCode != mediajob.CodeFFmpegNotFound {
+			t.Fatalf("normal 4K60 errCode=%q err=%v, want ffmpeg_not_found (must bypass reverse memory limit)", errCode, err)
 		}
 	})
 }
@@ -472,18 +412,12 @@ func runVideoSpeedOK(
 	mode string,
 	speedPercent int,
 	audioMode string,
-) (mediajob.CommitDerivedOutputRequest, mediajob.VideoSpeedOutputParams, string) {
+) (execResult, mediajob.VideoSpeedOutputParams, string) {
 	t.Helper()
-	job, err := enqueueVideoSpeed(f, projectID, src, mode, speedPercent, audioMode)
+	call, errCode, err := runVideoSpeed(t, f, projectID, src, mode, speedPercent, audioMode)
 	if err != nil {
-		t.Fatalf("enqueue %s %d%% %s: %v", mode, speedPercent, audioMode, err)
+		t.Fatalf("%s %d%% %s errCode=%q err=%v", mode, speedPercent, audioMode, errCode, err)
 	}
-	if done := waitForJobTerminal(t, f.service, projectID, job.ID); done.Status != mediajob.StatusSucceeded || done.Progress != 1 {
-		t.Fatalf("%s %d%% %s done = %#v", mode, speedPercent, audioMode, done)
-	}
-	f.committer.mu.Lock()
-	call := f.committer.calls[len(f.committer.calls)-1]
-	f.committer.mu.Unlock()
 	var params mediajob.VideoSpeedOutputParams
 	if err := json.Unmarshal([]byte(call.ParamsJSON), &params); err != nil {
 		t.Fatalf("unmarshal VideoSpeedOutputParams: %v", err)
@@ -933,13 +867,8 @@ func TestVideoSpeedRealFFmpegCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		baselineFiles := countRegularFiles(t, f.media.Root())
-		job, err := enqueueVideoSpeed(f, "proj-corrupt", src, mediajob.VideoSpeedModeNormal, 200, mediajob.VideoSpeedAudioModeMute)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done := waitForJobTerminal(t, f.service, "proj-corrupt", job.ID)
-		if done.Status != mediajob.StatusFailed || done.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-			t.Fatalf("corrupt done = %#v, want failed(%s)", done, mediajob.CodeLocalTranscodeFailed)
+		if _, errCode, err := runVideoSpeed(t, f, "proj-corrupt", src, mediajob.VideoSpeedModeNormal, 200, mediajob.VideoSpeedAudioModeMute); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+			t.Fatalf("corrupt errCode=%q err=%v, want failed(%s)", errCode, err, mediajob.CodeLocalTranscodeFailed)
 		}
 		if after := countRegularFiles(t, f.media.Root()); after != baselineFiles {
 			t.Fatalf("managed media leaked: %d != %d", after, baselineFiles)
@@ -966,8 +895,8 @@ func TestVideoSpeedRealFFmpegCases(t *testing.T) {
 			}
 			return script
 		}
-		fm := newTestFixture(t, func(cfg *mediajob.Config) {
-			cfg.FFmpegPath = fakeCopy(maskedShort)
+		fm := newTestFixture(t, func(fx *testFixture) {
+			fx.ffmpegPath = fakeCopy(maskedShort)
 		})
 		validSrcPath := filepath.Join(t.TempDir(), "valid2s.mp4")
 		runFFmpegTest(t,
@@ -977,20 +906,12 @@ func TestVideoSpeedRealFFmpegCases(t *testing.T) {
 			validSrcPath,
 		)
 		validSrc := importTestVideo(t, fm, "proj-fin", validSrcPath)
-		jMask, err := enqueueVideoSpeed(fm, "proj-fin", validSrc, mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if d := waitForJobTerminal(t, fm.service, "proj-fin", jMask.ID); d.Status != mediajob.StatusFailed || d.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-			t.Fatalf("masked short video stream should fail Finalize, got %#v", d)
+		if _, errCode, err := runVideoSpeed(t, fm, "proj-fin", validSrc, mediajob.VideoSpeedModeReverse, 100, mediajob.VideoSpeedAudioModeSync); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+			t.Fatalf("masked short video stream should fail Finalize, got errCode=%q err=%v", errCode, err)
 		}
 		// mute 模式若输出含音轨也必须被 Finalize 拒绝
-		jMuteLeak, err := enqueueVideoSpeed(fm, "proj-fin", validSrc, mediajob.VideoSpeedModeNormal, 200, mediajob.VideoSpeedAudioModeMute)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if d := waitForJobTerminal(t, fm.service, "proj-fin", jMuteLeak.ID); d.Status != mediajob.StatusFailed || d.ErrorCode != mediajob.CodeLocalTranscodeFailed {
-			t.Fatalf("mute output containing audio must fail Finalize, got %#v", d)
+		if _, errCode, err := runVideoSpeed(t, fm, "proj-fin", validSrc, mediajob.VideoSpeedModeNormal, 200, mediajob.VideoSpeedAudioModeMute); err == nil || errCode != mediajob.CodeLocalTranscodeFailed {
+			t.Fatalf("mute output containing audio must fail Finalize, got errCode=%q err=%v", errCode, err)
 		}
 	})
 }

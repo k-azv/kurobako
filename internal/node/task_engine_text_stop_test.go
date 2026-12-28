@@ -660,7 +660,7 @@ func TestTextStreamPauseForQuitSettlesStreamingAndAwaitingDecision(t *testing.T)
 			t.Fatal(err)
 		}
 		if summary.Status != generation.TaskStatusFailed || summary.ErrorCode != "text_stream_interrupted" ||
-			len(summary.AllowedActions) != 0 || summary.FinishedAt == 0 {
+			len(summary.AllowedActions) != 1 || summary.AllowedActions[0] != generation.TaskActionRetry || summary.FinishedAt == 0 {
 			t.Fatalf("quit summary = %#v", summary)
 		}
 		detail, _ := f.nodes.GetNode(f.ctx, target.ID)

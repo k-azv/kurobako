@@ -115,7 +115,7 @@ def _si_create_workspace(automation: Automation, config: Path) -> dict[str, Any]
         const node = await window.mygo.call('Nodes.GetNode', canvasNode.node.id);
         const canvas = await window.mygo.call('Projects.GetCanvas', project.id);
         const projectRead = await window.mygo.call('Projects.GetProject', project.id);
-        const tasks = await window.mygo.call('Generation.ListProjectTasks', project.id);
+        const tasks = (await window.mygo.call('Generation.GetProjectTasksSnapshot', project.id, 50)).list_tasks;
         const checkErr = async (method, args, substr) => {
           try { await window.mygo.call(method, ...args); return false; }
           catch (err) {

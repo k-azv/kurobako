@@ -328,7 +328,7 @@ def _run_canvas_submenu_flow(
     assert cur_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5
     _assert_no_overlap_with(cur_entry, list(after_cur.values()), "canvas current frame overlap")
     assert not dom.exists(automation, "[data-testid=node-configuration-dock]")
-    assert dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) == []
+    assert dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] == []
 
     # 校验即时只读成线回显并淡出收回
     _wait_edge_reveal_probes(automation, [f"{video_id}->{cur_id}"], "canvas hidden current-frame edge reveal")
@@ -383,7 +383,7 @@ def _run_canvas_submenu_flow(
     )
 
     # 校验源视频节点与磁盘源文件 SHA-256 零变动、零新增任务
-    assert dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) == []
+    assert dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] == []
     source_after = dom.get_node(automation, video_id)
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
         assert source_after[key] == source_before[key], (key, source_before[key], source_after[key])
@@ -420,11 +420,11 @@ def _generate_video_version(
         ):
             dom.wait_node_lock(automation, node_id, locked=False)
             return versions
-        tasks = [t for t in dom.mygo_call(automation, "Generation.ListProjectTasks", project_id) if t["node_id"] == node_id]
+        tasks = [t for t in dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] if t["node_id"] == node_id]
         if tasks and tasks[-1]["status"] in ("failed", "cancelled", "abandoned", "uncertain"):
             raise AssertionError(f"{label}: task ended abnormally: {tasks[-1]}, v2_requests={len(fake.v2_requests)}")
         time.sleep(0.15)
-    tasks = dom.mygo_call(automation, "Generation.ListProjectTasks", project_id)
+    tasks = dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]
     raise AssertionError(
         f"{label}: timed out; node={dom.get_node(automation, node_id)}, versions={node_versions(automation, node_id)}, "
         f"tasks={tasks}, v2_requests={len(fake.v2_requests)}, http_tail={fake.requests[-6:]}"
@@ -476,7 +476,7 @@ def _run_viewer_multiversion_flow(
 
     v1_sha = sha256_hex(_lookup_asset_disk_path(db_path, media_root, v1_asset_id))
     v2_sha = sha256_hex(_lookup_asset_disk_path(db_path, media_root, v2_asset_id))
-    tasks_before = len(dom.mygo_call(automation, "Generation.ListProjectTasks", project_id))
+    tasks_before = len(dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"])
     mv_before = dom.get_node(automation, mv_video_id)
     assert mv_before["selected_version_id"] == v2_id and mv_before["current_asset_id"] == v2_asset_id
 
@@ -618,7 +618,7 @@ def _run_viewer_multiversion_flow(
     mv_after = dom.get_node(automation, mv_video_id)
     assert mv_after["selected_version_id"] == v2_id and mv_after["current_asset_id"] == v2_asset_id
     assert mv_after["version_count"] == 2
-    assert len(dom.mygo_call(automation, "Generation.ListProjectTasks", project_id)) == tasks_before
+    assert len(dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]) == tasks_before
     assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, v1_asset_id)) == v1_sha
     assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, v2_asset_id)) == v2_sha
     return mv_video_id, v1_cur_id, v1_last_id, v1_asset_id

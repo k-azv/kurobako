@@ -74,7 +74,7 @@ function splitFreshBatchVersions(
   const fresh: NodeVersion[] = [];
   const older: NodeVersion[] = [];
   for (const version of versions) {
-    if (version.task_id === freshBatchTaskID) fresh.push(version);
+    if (version.batch_id && version.batch_id === freshBatchTaskID) fresh.push(version);
     else older.push(version);
   }
   if (fresh.length === 0) {

@@ -281,7 +281,7 @@ export function VideoOverlayWatermarkModal({
     if (!open || !projectID || !sourceAssetID) return undefined;
     const requestSession = sessionRef.current;
     let cancelled = false;
-    void api.mediaJobs
+    void api.tasks
       .probeVideoAudio(projectID, sourceAssetID)
       .then((result) => {
         if (cancelled || !mountedRef.current || sessionRef.current !== requestSession) return;

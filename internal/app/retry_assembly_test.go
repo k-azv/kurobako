@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -32,17 +33,20 @@ func TestAssembledRetryNodeGuardsTimestampsAdoptionAndUndoBaselines(t *testing.T
 		saveImageConfigWithCount(t, s, target.Node.ID, prov.ID, "全失败", 2)
 
 		task := must(s.Nodes.SubmitNodeTask(ctx, target.Node.ID))(t)
-		failed := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
-			return summary.Status == generation.TaskStatusFailed
+		testkit.Eventually(t, 5*time.Second, "all failed batch", func() bool {
+			rows, err := s.Catalog.ListBatchTasks(ctx, task.BatchID)
+			return err == nil && len(rows) == 2 &&
+				rows[0].Status == generation.TaskStatusFailed &&
+				rows[1].Status == generation.TaskStatusFailed
 		})
-		if failed.FailedCount != 2 || srv.submits.Load() != 1 {
-			t.Fatalf("failed = %#v submits=%d", failed, srv.submits.Load())
+		if srv.submits.Load() != 1 {
+			t.Fatalf("submits=%d, want 1", srv.submits.Load())
 		}
 
 		// 空节点切换类型后必须拒绝原地重试，且不发出远端请求
 		must(s.Nodes.ChangeNodeType(ctx, target.Node.ID, "video"))(t)
 		resetProjectUpdatedAt(t, s, proj.ID)
-		_, err := s.Catalog.RetryFailedCandidates(ctx, task.ID)
+		_, err := s.Catalog.RetryBatchFailed(ctx, task.BatchID)
 		appErr, ok := platform.AsAppError(err)
 		if !ok || appErr.Code != "retry_node_kind_mismatch" {
 			t.Fatalf("type-switched retry err = %v, want retry_node_kind_mismatch", err)
@@ -54,7 +58,7 @@ func TestAssembledRetryNodeGuardsTimestampsAdoptionAndUndoBaselines(t *testing.T
 
 		// 删除节点后同样拒绝且不改任务状态
 		mustOK(t, s.Nodes.DeleteNode(ctx, target.Node.ID))
-		_, err = s.Catalog.RetryCandidate(ctx, task.ID, 0)
+		_, err = s.Catalog.RetryTask(ctx, task.ID)
 		appErr, ok = platform.AsAppError(err)
 		if !ok || appErr.Code != "node_not_found" {
 			t.Fatalf("deleted-node retry err = %v, want node_not_found", err)
@@ -84,12 +88,20 @@ func TestAssembledRetryNodeGuardsTimestampsAdoptionAndUndoBaselines(t *testing.T
 		saveImageConfigWithCount(t, s, target.Node.ID, prov.ID, "部分成功", 2)
 
 		task := must(s.Nodes.SubmitNodeTask(ctx, target.Node.ID))(t)
-		partial := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
-			return summary.Status == generation.TaskStatusPartialSucceeded
+		var initialRows []generation.TaskSummary
+		testkit.Eventually(t, 5*time.Second, "partial batch settled", func() bool {
+			rows, err := s.Catalog.ListBatchTasks(ctx, task.BatchID)
+			if err == nil && len(rows) == 2 &&
+				rows[0].Status == generation.TaskStatusSucceeded &&
+				rows[1].Status == generation.TaskStatusFailed {
+				initialRows = rows
+				return true
+			}
+			return false
 		})
-		origAdopted := partial.AdoptedVersionID
-		if origAdopted == "" || partial.SucceededCount != 1 || partial.FailedCount != 1 {
-			t.Fatalf("partial = %#v", partial)
+		origAdopted := initialRows[0].VersionID
+		if origAdopted == "" {
+			t.Fatalf("partial = %#v", initialRows)
 		}
 
 		// 建立 delete -> undo 基线，验证随后原地重试成功会被 delete redo 的成果基线拦截
@@ -101,8 +113,8 @@ func TestAssembledRetryNodeGuardsTimestampsAdoptionAndUndoBaselines(t *testing.T
 		resetProjectUpdatedAt(t, s, proj.ID)
 
 		// 重开重试本身不推进 projects.updated_at，也不改变撤销栈；运行期锁定节点拒绝 redo
-		reopened := must(s.Catalog.RetryFailedCandidates(ctx, task.ID))(t)
-		if reopened.Status != generation.TaskStatusPending {
+		reopened := must(s.Catalog.RetryBatchFailed(ctx, task.BatchID))(t)
+		if reopened.Tasks[1].Status != generation.TaskStatusPending {
 			t.Fatalf("reopened = %#v", reopened)
 		}
 		if got := projectUpdatedAt(t, s, proj.ID); got != pastProjectUpdatedAt {
@@ -112,21 +124,21 @@ func TestAssembledRetryNodeGuardsTimestampsAdoptionAndUndoBaselines(t *testing.T
 			t.Fatalf("retry reopen mutated undo stack: got %#v want %#v", gotUndo, baselineUndo)
 		}
 		<-hit
-		if _, err := s.Catalog.RetryFailedCandidates(ctx, task.ID); !errors.Is(err, generation.ErrTaskStateConflict) {
+		if _, err := s.Catalog.RetryBatchFailed(ctx, task.BatchID); !errors.Is(err, generation.ErrTaskStateConflict) {
 			t.Fatalf("concurrent retry err = %v, want ErrTaskStateConflict", err)
 		}
 		if _, err := s.Undo.Redo(ctx, proj.ID); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("redo while retried task active err = %v, want ErrNodeLocked", err)
 		}
 
-		// 归档新版本后：推进 updated_at、不劫持 adopted_version_id、递增 V2、不改撤销栈、redo 删除检测新成果跳过
+		// 归档新版本后：推进 updated_at、不劫持首采选中版本、递增 V2、不改撤销栈、redo 删除检测新成果跳过
 		close(gate)
-		done := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
-			return summary.Status == generation.TaskStatusSucceeded
+		testkit.Eventually(t, 5*time.Second, "retried sibling succeeded", func() bool {
+			rows, err := s.Catalog.ListBatchTasks(ctx, task.BatchID)
+			return err == nil && len(rows) == 2 &&
+				rows[0].Status == generation.TaskStatusSucceeded &&
+				rows[1].Status == generation.TaskStatusSucceeded
 		})
-		if done.AdoptedVersionID != origAdopted {
-			t.Fatalf("retry hijacked adopted_version_id: got %s want %s", done.AdoptedVersionID, origAdopted)
-		}
 		if got := projectUpdatedAt(t, s, proj.ID); got <= pastProjectUpdatedAt {
 			t.Fatalf("retried archive did not advance projects.updated_at: %d <= %d", got, pastProjectUpdatedAt)
 		}
@@ -135,8 +147,9 @@ func TestAssembledRetryNodeGuardsTimestampsAdoptionAndUndoBaselines(t *testing.T
 		}
 		versions := must(s.Nodes.ListNodeVersions(ctx, target.Node.ID))(t)
 		if len(versions) != 2 || versions[0].VersionNumber != 1 || versions[1].VersionNumber != 2 ||
-			versions[0].TaskID != task.ID || versions[1].TaskID != task.ID ||
-			versions[0].CandidateIndex != 0 || versions[1].CandidateIndex != 1 ||
+			versions[0].TaskID != initialRows[0].ID || versions[1].TaskID != initialRows[1].ID ||
+			versions[0].BatchID != task.BatchID || versions[1].BatchID != task.BatchID ||
+			versions[0].BatchIndex != 0 || versions[1].BatchIndex != 1 ||
 			!versions[0].Selected || versions[1].Selected {
 			t.Fatalf("versions = %#v, want sequential V1(selected) and V2", versions)
 		}
@@ -164,34 +177,48 @@ func TestAssembledRetryNodeGuardsTimestampsAdoptionAndUndoBaselines(t *testing.T
 		saveImageConfigWithCount(t, s, target.Node.ID, prov.ID, "首轮全失败", 2)
 
 		first := must(s.Nodes.SubmitNodeTask(ctx, target.Node.ID))(t)
-		failed := waitTask(t, s.Catalog, first.ID, func(summary generation.TaskSummary) bool {
-			return summary.Status == generation.TaskStatusFailed
+		var failedRows []generation.TaskSummary
+		testkit.Eventually(t, 5*time.Second, "all failed initial batch", func() bool {
+			rows, err := s.Catalog.ListBatchTasks(ctx, first.BatchID)
+			if err == nil && len(rows) == 2 &&
+				rows[0].Status == generation.TaskStatusFailed &&
+				rows[1].Status == generation.TaskStatusFailed {
+				failedRows = rows
+				return true
+			}
+			return false
 		})
-		if failed.AdoptedVersionID != "" {
-			t.Fatalf("all-failed task unexpectedly adopted: %#v", failed)
+		if failedRows[0].VersionID != "" || failedRows[1].VersionID != "" {
+			t.Fatalf("all-failed batch unexpectedly adopted: %#v", failedRows)
 		}
 
 		// 在同一节点提交一个新占位非终态任务，验证历史任务重试报 ErrNodeLocked
 		mustExec(t, s.Store, sqlite.Statement{
-			SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,requested_count,execution_mode,created_at,updated_at)
-			 VALUES('blocker',?,?,'image','uncertain',?,'MiniMax-H3-Image','text-to-image',1,'single',9,9)`,
+			SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at)
+			 VALUES('blocker',?,?,'image','uncertain',?,'MiniMax-H3-Image','text-to-image',9,9)`,
 			Args: []any{proj.ID, target.Node.ID, prov.ID},
 		})
-		if _, err := s.Catalog.RetryFailedCandidates(ctx, first.ID); !errors.Is(err, generation.ErrNodeLocked) {
+		if _, err := s.Catalog.RetryBatchFailed(ctx, first.BatchID); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("locked node retry err = %v, want ErrNodeLocked", err)
 		}
 		mustExec(t, s.Store, sqlite.Statement{SQL: `DELETE FROM generation_tasks WHERE id='blocker'`})
 
-		must(s.Catalog.RetryCandidate(ctx, first.ID, 1))(t)
-		done := waitTask(t, s.Catalog, first.ID, func(summary generation.TaskSummary) bool {
-			return summary.Status == generation.TaskStatusPartialSucceeded
+		must(s.Catalog.RetryTask(ctx, failedRows[1].ID))(t)
+		var doneRow generation.TaskSummary
+		testkit.Eventually(t, 5*time.Second, "retried sibling #1 succeeded", func() bool {
+			row, err := s.Catalog.GetTask(ctx, failedRows[1].ID)
+			if err == nil && row.Status == generation.TaskStatusSucceeded {
+				doneRow = row
+				return true
+			}
+			return false
 		})
-		if done.AdoptedVersionID == "" || done.Candidates[1].Status != generation.TaskStatusSucceeded {
-			t.Fatalf("all-failed retry did not auto-adopt first success: %#v", done)
+		if doneRow.VersionID == "" {
+			t.Fatalf("all-failed retry did not auto-adopt first success: %#v", doneRow)
 		}
 		detail := must(s.Nodes.GetNode(ctx, target.Node.ID))(t)
-		if detail.SelectedVersionID != done.AdoptedVersionID {
-			t.Fatalf("node selected version = %q, want %q", detail.SelectedVersionID, done.AdoptedVersionID)
+		if detail.SelectedVersionID != doneRow.VersionID {
+			t.Fatalf("node selected version = %q, want %q", detail.SelectedVersionID, doneRow.VersionID)
 		}
 	})
 }

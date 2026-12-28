@@ -322,6 +322,10 @@ type Service struct {
 	outcomeMu             sync.RWMutex
 	outcomeBuilder        OutcomeStatementBuilder
 	retryNodeVerifier     RetryNodeVerifier
+	liveNodeLister        LiveNodeLister
+	derivedCommitter      DerivedOutputCommitter
+	localMu               sync.RWMutex
+	localRunners          map[string]LocalRunner
 	overwriteMu           sync.RWMutex
 	overwriteCoordinator  TextOverwriteUndoCoordinator
 }

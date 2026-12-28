@@ -7,7 +7,8 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  createImageAngleNode,
+  api,
+  submitImageInpaintTask,
   uploadDerivedImageNode,
   type DerivedImageUploadOperation,
 } from "@/api/client";
@@ -86,7 +87,9 @@ function formatReloadFailedNotice(
   }
 }
 
-function resolveCommitOutputDimensions(commitInput: DerivedImageCommit): {
+function resolveCommitOutputDimensions(
+  commitInput: Extract<DerivedImageCommit, { mode: "crop" | "annotate" }>,
+): {
   width: number;
   height: number;
 } {
@@ -98,35 +101,22 @@ function resolveCommitOutputDimensions(commitInput: DerivedImageCommit): {
         width: commitInput.payload.params.source_width,
         height: commitInput.payload.params.source_height,
       };
-    case "inpaint":
-      return {
-        width: commitInput.payload.params.source_width,
-        height: commitInput.payload.params.source_height,
-      };
-    case "angle": {
-      const { naturalWidth, naturalHeight } = commitInput.payload;
-      return naturalWidth && naturalHeight && naturalWidth > 0 && naturalHeight > 0
-        ? { width: naturalWidth, height: naturalHeight }
-        : { width: commitInput.media.width, height: commitInput.media.height };
-    }
   }
 }
 
 function resolveUploadOperation(
-  commitInput: Exclude<DerivedImageCommit, { mode: "angle" }>,
+  commitInput: Extract<DerivedImageCommit, { mode: "crop" | "annotate" }>,
 ): DerivedImageUploadOperation {
   switch (commitInput.mode) {
     case "crop":
       return { operation: "image_crop", params: commitInput.payload.params };
     case "annotate":
       return { operation: "image_annotate", params: commitInput.payload.params };
-    case "inpaint":
-      return { operation: "image_inpaint", params: commitInput.payload.params };
   }
 }
 
 function computeDerivedImagePosition(
-  commitInput: DerivedImageCommit,
+  commitInput: Extract<DerivedImageCommit, { mode: "crop" | "annotate" }>,
   flow: RefObject<FlowInstance | null>,
 ): { x: number; y: number } {
   return computeDerivedNodeRightPosition({
@@ -233,13 +223,16 @@ export function useCanvasDerivedImageEditor(
   );
 
   const finalizeCreated = useCallback(
-    async (
-      mode: DerivedImageEditMode,
-      sourceNodeID: string,
-      createdNodeID: string,
-      createdNodeName: string,
-      requestEpoch: number,
-    ): Promise<void> => {
+    async (input: {
+      mode: DerivedImageEditMode;
+      sourceNodeID: string;
+      createdNodeID: string;
+      createdNodeName: string;
+      linkedEdge: boolean;
+      requestEpoch: number;
+    }): Promise<void> => {
+      const { mode, sourceNodeID, createdNodeID, createdNodeName, linkedEdge, requestEpoch } =
+        input;
       try {
         await reloadCanvas(createdNodeID);
       } catch (cause) {
@@ -256,7 +249,9 @@ export function useCanvasDerivedImageEditor(
       setConfigurationNode(null);
       setExpandedVersionNodeID(null);
       canvasStore.getState().selectOnlyNode(createdNodeID);
-      revealCreatedEdges([sourceNodeID], createdNodeID);
+      if (linkedEdge) {
+        revealCreatedEdges([sourceNodeID], createdNodeID);
+      }
       showNotice(
         formatCreatedNotice(mode, createdNodeName),
         { nodeID: createdNodeID, opensConfig: false },
@@ -290,39 +285,50 @@ export function useCanvasDerivedImageEditor(
       await flushPendingCanvasLayouts();
       if (epochRef.current !== requestEpoch) return;
 
-      if (commitInput.mode === "angle") {
-        const position = computeDerivedImagePosition(commitInput, flow);
+      if (commitInput.mode === "angle" || commitInput.mode === "inpaint") {
         let created;
         try {
-          created = await createImageAngleNode(
-            {
-              projectID,
-              sourceNodeID: commitInput.sourceNodeID,
-              sourceAssetID: commitInput.sourceAssetID,
-              providerID: commitInput.payload.providerID,
-              modelID: commitInput.payload.modelID,
-              params: commitInput.payload.params,
-              positionX: position.x,
-              positionY: position.y,
-            },
-            commitInput.signal,
-          );
+          created =
+            commitInput.mode === "angle"
+              ? await api.nodes.submitImageAngleTask({
+                  project_id: projectID,
+                  source_node_id: commitInput.sourceNodeID,
+                  source_asset_id: commitInput.sourceAssetID,
+                  provider_id: commitInput.payload.providerID,
+                  model_id: commitInput.payload.modelID,
+                  azimuth: commitInput.payload.params.azimuth,
+                  elevation: commitInput.payload.params.elevation,
+                  distance: commitInput.payload.params.distance,
+                  extra_prompt: commitInput.payload.params.extra_prompt,
+                  source_bounds: { x: 0, y: 0, width: 0, height: 0, valid: false },
+                })
+              : await submitImageInpaintTask({
+                  projectID,
+                  sourceNodeID: commitInput.sourceNodeID,
+                  sourceAssetID: commitInput.sourceAssetID,
+                  providerID: commitInput.payload.providerID,
+                  modelID: commitInput.payload.modelID,
+                  prompt: commitInput.payload.prompt,
+                  guide: commitInput.payload.guideBlob,
+                });
         } catch (cause) {
           if (epochRef.current !== requestEpoch) return;
           throw cause;
         }
         if (epochRef.current !== requestEpoch) return;
+        // Close immediately once the node and background task are admitted in SQLite.
         targetRef.current = null;
         setTarget(null);
         await run(async () => {
           if (epochRef.current !== requestEpoch) return;
-          await finalizeCreated(
-            "angle",
-            commitInput.sourceNodeID,
-            created.node.node.id,
-            created.node.node.name,
+          await finalizeCreated({
+            mode: commitInput.mode,
+            sourceNodeID: commitInput.sourceNodeID,
+            createdNodeID: created.node.node.id,
+            createdNodeName: created.node.node.name,
+            linkedEdge: created.linked_edge,
             requestEpoch,
-          );
+          });
         }, false);
         return;
       }
@@ -343,13 +349,14 @@ export function useCanvasDerivedImageEditor(
         if (epochRef.current !== requestEpoch) return;
         targetRef.current = null;
         setTarget(null);
-        await finalizeCreated(
-          commitInput.mode,
-          commitInput.sourceNodeID,
-          created.node.node.id,
-          created.node.node.name,
+        await finalizeCreated({
+          mode: commitInput.mode,
+          sourceNodeID: commitInput.sourceNodeID,
+          createdNodeID: created.node.node.id,
+          createdNodeName: created.node.node.name,
+          linkedEdge: true,
           requestEpoch,
-        );
+        });
       }, false);
     },
     [finalizeCreated, flow, flushPendingCanvasLayouts, projectID, run, setTarget],

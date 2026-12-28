@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, formatApiError, type TaskSummary } from "@/api/client";
+import { api, formatApiError } from "@/api/client";
+import type { TaskUnit } from "@/lib/taskState";
 import {
   isTextStreamActive,
   textStreamDisplayText,
@@ -30,8 +31,8 @@ export function TextNode({
     name: string;
     currentAssetID?: string;
     taskLocked?: boolean;
-    displayTask?: TaskSummary | null;
-    latestTask?: TaskSummary | null;
+    displayTask?: TaskUnit | null;
+    latestTask?: TaskUnit | null;
   };
   selected?: boolean;
 }): React.JSX.Element {

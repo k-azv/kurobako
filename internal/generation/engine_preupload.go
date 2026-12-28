@@ -21,7 +21,7 @@ type preUploadFlight struct {
 	err      error
 }
 
-// taskPreUploadState 为同一 fan-out 任务的并发与跨波候选协调单次预上传与按 (epoch, expectedRef) 共享失效刷新
+// taskPreUploadState 为同一 batch_id（或单输出 task_id）协调单次预上传与按 (epoch, expectedRef) 共享失效刷新
 type taskPreUploadState struct {
 	mu       sync.Mutex
 	ready    bool
@@ -29,6 +29,13 @@ type taskPreUploadState struct {
 	uploader FileUploader
 	refs     []uploadedMediaRef
 	inflight *preUploadFlight
+}
+
+func preUploadKey(taskID, batchID string) string {
+	if batchID != "" {
+		return "b:" + batchID
+	}
+	return "t:" + taskID
 }
 
 func cloneUploadedMediaRefs(refs []uploadedMediaRef) []uploadedMediaRef {
@@ -187,26 +194,49 @@ func (state *taskPreUploadState) waitFlight(ctx context.Context, flight *preUplo
 	}
 }
 
-func (engine *taskEngine) preUploadStateFor(taskID string) (*taskPreUploadState, context.Context) {
+func (engine *taskEngine) preUploadStateFor(key string) (*taskPreUploadState, context.Context) {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	if engine.preUploads == nil {
 		engine.preUploads = map[string]*taskPreUploadState{}
 	}
-	state := engine.preUploads[taskID]
+	state := engine.preUploads[key]
 	if state == nil {
 		state = &taskPreUploadState{}
-		engine.preUploads[taskID] = state
+		engine.preUploads[key] = state
 	}
 	return state, engine.ctx
 }
 
-func (engine *taskEngine) deletePreUploadState(taskID string) {
+// maybeReleasePreUploadState 仅在无在途预上传且同批再无 pending/submitting 兄弟时释放共享状态，防止单个兄弟终态误伤同批预上传
+func (engine *taskEngine) maybeReleasePreUploadState(taskID, batchID string) {
 	if engine == nil || taskID == "" {
 		return
 	}
+	key := preUploadKey(taskID, batchID)
+	if batchID != "" && engine.service != nil && engine.service.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
+		hasActive, err := countTasks(ctx, engine.service.store,
+			`SELECT COUNT(*) FROM generation_tasks WHERE batch_id != '' AND batch_id=? AND status IN ('pending','submitting')`,
+			batchID,
+		)
+		cancel()
+		if err != nil || hasActive {
+			return
+		}
+	}
 	engine.mu.Lock()
-	delete(engine.preUploads, taskID)
+	state := engine.preUploads[key]
+	if state != nil {
+		state.mu.Lock()
+		inUse := state.inflight != nil
+		state.mu.Unlock()
+		if inUse {
+			engine.mu.Unlock()
+			return
+		}
+		delete(engine.preUploads, key)
+	}
 	engine.mu.Unlock()
 }
 
@@ -216,7 +246,7 @@ func (engine *taskEngine) acquireTaskPreUpload(
 	protocol MediaProtocol,
 	conn Connection,
 ) (preUploadResult, error) {
-	state, baseCtx := engine.preUploadStateFor(record.ID)
+	state, baseCtx := engine.preUploadStateFor(preUploadKey(record.ID, record.BatchID))
 	return state.acquire(ctx, baseCtx, func(flightCtx context.Context) (FileUploader, []uploadedMediaRef, error) {
 		uploadCtx, cancel := context.WithTimeout(flightCtx, preUploadTimeout)
 		defer cancel()
@@ -235,7 +265,7 @@ func (engine *taskEngine) refreshTaskPreUpload(
 	usedRefs []uploadedMediaRef,
 	taskErr *TaskError,
 ) (preUploadResult, error) {
-	state, baseCtx := engine.preUploadStateFor(record.ID)
+	state, baseCtx := engine.preUploadStateFor(preUploadKey(record.ID, record.BatchID))
 	return state.refresh(ctx, baseCtx, usedEpoch, func(flightCtx context.Context) (FileUploader, []uploadedMediaRef, error) {
 		if err := engine.invalidateUploadedRefs(flightCtx, invalidateConn, uploader, usedRefs, taskErr); err != nil {
 			return uploader, nil, err

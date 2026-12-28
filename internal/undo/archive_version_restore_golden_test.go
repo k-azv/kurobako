@@ -61,6 +61,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	outcomeBuilder := node.NewOutcomeStatementBuilder(f.nodes)
 	f.catalog.AttachOutcomeStatementBuilder(outcomeBuilder)
 	f.catalog.AttachRetryNodeVerifier(outcomeBuilder)
+	f.catalog.AttachLiveNodeLister(outcomeBuilder)
 	if err := f.catalog.Start(f.ctx, generation.EngineOptions{
 		GlobalSlotLimit:      2,
 		PerProviderSlotLimit: 2,

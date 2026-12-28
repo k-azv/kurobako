@@ -78,8 +78,9 @@ func (match fcMatchResult) hasAlias(target string) bool {
 	return false
 }
 
-// ListOverlayFonts 无锁只读枚举系统可用字体并解析默认推荐简体中文字体，不持有 Service.mu
-func (service *Service) ListOverlayFonts(ctx context.Context) (OverlayFontCatalog, error) {
+// ListOverlayFonts enumerates available system fonts and resolves the default
+// recommended Simplified Chinese family without requiring queue state.
+func ListOverlayFonts(ctx context.Context) (OverlayFontCatalog, error) {
 	return listOverlayFonts(ctx)
 }
 

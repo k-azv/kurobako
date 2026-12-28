@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -106,7 +107,7 @@ func TestProbeVideoAudioAssembly(t *testing.T) {
 	fakeProbe := filepath.Join(fakeProbeDir, "ffprobe")
 	mustOK(t, os.WriteFile(fakeProbe, []byte("#!/bin/sh\nprintf '%s\\n' '{\"streams\":[{\"index\":0,\"codec_type\":\"audio\",\"duration\":\"1.0\"}]}'\n"), 0o700))
 	sNoVideo := openAppServices(t, func(opts *Options) {
-		opts.MediaJobs.FFprobePath = fakeProbe
+		opts.LocalMedia.FFprobePath = fakeProbe
 	})
 	proj2 := must(sNoVideo.Projects.CreateProject(ctx, "无视频流"))(t)
 	vid2 := must(sNoVideo.Assets.ImportMediaFile(ctx, proj2.ID, writeAppSilentVideo(t)))(t)
@@ -146,20 +147,14 @@ func TestSubmitVideoMuxAudioProjectAudioDerivationEdgesAndDuplication(t *testing
 		DurationPolicy:    mediajob.VideoMuxDurationMatchVideo,
 		SourceBounds:      mediajob.SourceBounds{X: 10, Y: 20, Width: source.Width, Height: source.Height, Valid: true},
 	}))(t)
-	if queued.Status != mediajob.StatusQueued || queued.Operation != mediajob.OperationVideoMuxAudio {
+	if queued.Status != generation.TaskStatusPending || queued.Operation != mediajob.OperationVideoMuxAudio {
 		t.Fatalf("queued mux job = %#v", queued)
 	}
 
-	var terminal mediajob.JobSummary
-	testkit.Eventually(t, 15*time.Second, "video mux succeeded", func() bool {
-		jobs := s.MediaJobs.ListProjectJobs(proj.ID)
-		if len(jobs) == 1 && jobs[0].Status.IsTerminal() {
-			terminal = jobs[0]
-			return true
-		}
-		return false
+	terminal := waitTask(t, s.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if terminal.Status != mediajob.StatusSucceeded || terminal.OutputNodeID == "" || terminal.OutputAssetID == "" {
+	if terminal.Status != generation.TaskStatusSucceeded || terminal.OutputNodeID == "" || terminal.OutputAssetID == "" {
 		t.Fatalf("terminal mux job = %#v", terminal)
 	}
 
@@ -245,9 +240,9 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 	startedFile := filepath.Join(gate, "started")
 	releaseFile := filepath.Join(gate, "release")
 	s := openAppServices(t, func(opts *Options) {
-		opts.MediaJobs.FFmpegPath = writeGatedRealFFmpeg(t, startedFile, releaseFile)
-		opts.MediaJobs.MaxConcurrency = 1
-		opts.MediaJobs.TermGrace = 200 * time.Millisecond
+		opts.LocalMedia.FFmpegPath = writeGatedRealFFmpeg(t, startedFile, releaseFile)
+		opts.Engine.LocalSlotLimit = 1
+		opts.LocalMedia.TermGrace = 200 * time.Millisecond
 	})
 
 	var (
@@ -382,7 +377,7 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 	}
 
 	// 3. 队列暂停拦截（PauseForQuit）零残留素材、不更新 updated_at、零事件
-	mustOK(t, s.MediaJobs.PauseForQuit(ctx))
+	mustOK(t, s.Catalog.PauseForQuit(ctx, time.Second))
 	_, err = s.SubmitVideoMuxAudio(ctx, SubmitVideoMuxAudioRequest{
 		ProjectID: proj.ID, SourceNodeID: source.Node.ID, SourceAssetID: video.ID,
 		AudioLibraryItemID: globalLibAudio.ID,
@@ -390,8 +385,8 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 		AudioVolumePct:     100,
 		DurationPolicy:     mediajob.VideoMuxDurationMatchVideo,
 	})
-	if !errors.As(err, &appErr) || appErr.Code != mediajob.CodeLocalTranscodeInterrupted {
-		t.Fatalf("paused submit err = %v, want %s", err, mediajob.CodeLocalTranscodeInterrupted)
+	if !errors.Is(err, generation.ErrTaskEnginePaused) {
+		t.Fatalf("paused submit err = %v, want ErrTaskEnginePaused", err)
 	}
 	if assets := must(s.Assets.ListProjectAssets(ctx, proj.ID))(t); len(assets) != 1 {
 		t.Fatalf("assets leaked on paused submit: %#v", assets)
@@ -399,10 +394,10 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 	if got := must(s.Projects.GetProject(ctx, proj.ID))(t).UpdatedAt; got != baseUpdatedAt {
 		t.Fatalf("updated_at changed on paused submit: got=%d want=%d", got, baseUpdatedAt)
 	}
-	s.MediaJobs.ResumeFromQuit()
+	s.Catalog.ResumeFromQuit()
 	time.Sleep(5 * time.Millisecond)
 
-	// 3b. 资源库复用事务（commitFn）失败时零残留素材、零任务注册、不更新 updated_at、零事件
+	// 3b. 资源库复用语句与任务插入同事务失败时零残留素材、零任务、不更新 updated_at、零事件
 	mustExec(t, s.Store, sqlite.Statement{
 		SQL: `CREATE TRIGGER fail_mux_audio_reuse BEFORE INSERT ON project_assets WHEN NEW.kind='audio' BEGIN SELECT RAISE(ABORT, 'simulated commit failure'); END`,
 	})
@@ -415,13 +410,13 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 	})
 	mustExec(t, s.Store, sqlite.Statement{SQL: `DROP TRIGGER fail_mux_audio_reuse`})
 	if err == nil || !strings.Contains(err.Error(), "simulated commit failure") {
-		t.Fatalf("commitFn failure err = %v, want simulated commit failure", err)
+		t.Fatalf("commit failure err = %v, want simulated commit failure", err)
 	}
 	if assets := must(s.Assets.ListProjectAssets(ctx, proj.ID))(t); len(assets) != 1 {
-		t.Fatalf("assets leaked on commitFn failure: %#v", assets)
+		t.Fatalf("assets leaked on commit failure: %#v", assets)
 	}
-	if jobs := s.MediaJobs.ListProjectJobs(proj.ID); len(jobs) != 0 {
-		t.Fatalf("jobs leaked on commitFn failure: %#v", jobs)
+	if snap := must(s.Catalog.GetProjectTasksSnapshot(ctx, proj.ID, 10))(t); len(snap.ListTasks) != 0 {
+		t.Fatalf("tasks leaked on commit failure: %#v", snap.ListTasks)
 	}
 	if got := must(s.Projects.GetProject(ctx, proj.ID))(t).UpdatedAt; got != baseUpdatedAt {
 		t.Fatalf("updated_at changed on commitFn failure: got=%d want=%d", got, baseUpdatedAt)
@@ -468,14 +463,14 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 	blockedVid := must(s.Assets.DeleteProjectAsset(ctx, video.ID, nil, true))(t)
 	if blockedVid.Deleted || blockedVid.BlockedTier != asset.UsageTierBlocking ||
 		!slices.ContainsFunc(blockedVid.Usages, func(u asset.AssetUsage) bool {
-			return u.Kind == mediajob.UsageKindLocalMediaJobInput && u.Location == fmt.Sprintf("local_media_job:%s:0:source", job1.ID)
+			return u.Kind == "generation_task_input" && u.Location == fmt.Sprintf("task:%s:0:source", job1.ID)
 		}) {
 		t.Fatalf("blocked video during active mux = %#v", blockedVid)
 	}
 	blockedAud := must(s.Assets.DeleteProjectAsset(ctx, reusedAudio.ID, nil, true))(t)
 	if blockedAud.Deleted || blockedAud.BlockedTier != asset.UsageTierBlocking ||
 		!slices.ContainsFunc(blockedAud.Usages, func(u asset.AssetUsage) bool {
-			return u.Kind == mediajob.UsageKindLocalMediaJobInput && u.Location == fmt.Sprintf("local_media_job:%s:1:audio", job1.ID)
+			return u.Kind == "generation_task_input" && u.Location == fmt.Sprintf("task:%s:1:audio", job1.ID)
 		}) {
 		t.Fatalf("blocked audio during active mux = %#v", blockedAud)
 	}
@@ -498,20 +493,13 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 	}
 	// 中途删除源节点（证明任务未锁画布节点），再放行 ffmpeg 验证回退按冻结边界落盘且无悬空连线
 	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
-	must(s.MediaJobs.CancelJob(job2.ID))(t)
+	must(s.Catalog.WithdrawTask(ctx, job2.ID))(t)
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
-	var finished mediajob.JobSummary
-	testkit.Eventually(t, 15*time.Second, "deleted-source mux succeeded", func() bool {
-		for _, item := range s.MediaJobs.ListProjectJobs(proj.ID) {
-			if item.ID == job1.ID && item.Status.IsTerminal() {
-				finished = item
-				return true
-			}
-		}
-		return false
+	finished := waitTask(t, s.Catalog, job1.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if finished.Status != mediajob.StatusSucceeded || finished.OutputNodeID == "" {
+	if finished.Status != generation.TaskStatusSucceeded || finished.OutputNodeID == "" {
 		t.Fatalf("finished job1 = %#v", finished)
 	}
 	outNode := must(s.Nodes.GetNode(ctx, finished.OutputNodeID))(t)

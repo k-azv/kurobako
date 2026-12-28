@@ -50,22 +50,19 @@ type videoTrimState struct {
 	hasAudio     bool
 }
 
-func videoTrimOperationSpec() OperationSpec {
-	return OperationSpec{
+func VideoTrimExecutor() Executor {
+	return Executor{
 		ID:         OperationVideoTrim,
 		OutputKind: "video",
 		Validate:   validateVideoTrim,
-		Prepare:    prepareVideoTrim,
+		BuildPlan:  buildVideoTrimPlan,
 		Finalize:   finalizeVideoTrim,
 	}
 }
 
-func validateVideoTrim(req EnqueueRequest) (OperationPlan, error) {
-	if len(req.Inputs) != 1 || req.Inputs[0].Kind != "video" || req.Inputs[0].Role != "source" {
-		return OperationPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
-	}
+func validateVideoTrim(inputs []InputRef, rawParams any) (OperationPlan, error) {
 	var params VideoTrimParams
-	switch raw := req.Params.(type) {
+	switch raw := rawParams.(type) {
 	case VideoTrimParams:
 		params = raw
 	case *VideoTrimParams:
@@ -76,22 +73,37 @@ func validateVideoTrim(req EnqueueRequest) (OperationPlan, error) {
 	default:
 		return OperationPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
+	plan, canonical, err := validateVideoTrimParams(inputs, params)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	encoded, err := marshalParamsJSON(OperationVideoTrim, canonical)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	plan.ParamsJSON = encoded
+	return plan, nil
+}
 
+func validateVideoTrimParams(inputs []InputRef, params VideoTrimParams) (OperationPlan, VideoTrimParams, error) {
+	if len(inputs) != 1 || inputs[0].Kind != "video" || inputs[0].Role != "source" {
+		return OperationPlan{}, VideoTrimParams{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
+	}
 	if params.SourceDurationMS <= 0 {
-		return OperationPlan{}, platform.NewAppError(CodeVideoTrimInvalidRange, nil)
+		return OperationPlan{}, VideoTrimParams{}, platform.NewAppError(CodeVideoTrimInvalidRange, nil)
 	}
 	if params.SourceDurationMS <= minVideoTrimDurationMS {
-		return OperationPlan{}, platform.NewAppError(CodeVideoTrimTooShort, nil)
+		return OperationPlan{}, VideoTrimParams{}, platform.NewAppError(CodeVideoTrimTooShort, nil)
 	}
 	if params.StartMS < 0 || params.EndMS <= params.StartMS || params.EndMS > params.SourceDurationMS {
-		return OperationPlan{}, platform.NewAppError(CodeVideoTrimInvalidRange, nil)
+		return OperationPlan{}, VideoTrimParams{}, platform.NewAppError(CodeVideoTrimInvalidRange, nil)
 	}
 	if params.StartMS == 0 && params.EndMS == params.SourceDurationMS {
-		return OperationPlan{}, platform.NewAppError(CodeVideoTrimFullRangeUnchanged, nil)
+		return OperationPlan{}, VideoTrimParams{}, platform.NewAppError(CodeVideoTrimFullRangeUnchanged, nil)
 	}
 	clipDurationMS := params.EndMS - params.StartMS
 	if clipDurationMS < minVideoTrimDurationMS {
-		return OperationPlan{}, platform.NewAppError(CodeVideoTrimTooShort, nil)
+		return OperationPlan{}, VideoTrimParams{}, platform.NewAppError(CodeVideoTrimTooShort, nil)
 	}
 
 	return OperationPlan{
@@ -99,20 +111,27 @@ func validateVideoTrim(req EnqueueRequest) (OperationPlan, error) {
 		OutputKind:         "video",
 		OutputFileName:     videoTrimOutputFile,
 		ArchiveSuffix:      formatVideoTrimArchiveSuffix(params.StartMS, params.EndMS),
-		State:              videoTrimState{params: params},
-	}, nil
+	}, params, nil
 }
 
-func prepareVideoTrim(ctx context.Context, env ExecutionEnv, job JobSnapshot, workDir string) (ExecutionPlan, error) {
-	state, ok := job.State.(videoTrimState)
-	if !ok {
+func buildVideoTrimPlan(ctx context.Context, req PlanRequest) (ExecutionPlan, error) {
+	if strings.TrimSpace(req.WorkDir) == "" {
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	sourcePath, err := env.Assets.ResolveBlobPath(ctx, job.Inputs[0].BlobID)
+	refs, err := frozenInputRefs(req.Inputs)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	streams, err := probeMediaStreams(ctx, env.FFprobePath, sourcePath)
+	params, err := decodeParams[VideoTrimParams](req.ParamsJSON)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	opPlan, canonical, err := validateVideoTrimParams(refs, params)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	sourcePath := req.Inputs[0].Path
+	streams, err := probeMediaStreams(ctx, req.FFprobePath, sourcePath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
@@ -120,18 +139,21 @@ func prepareVideoTrim(ctx context.Context, env ExecutionEnv, job JobSnapshot, wo
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
 
-	state.sourceWidth = streams.displayWidth
-	state.sourceHeight = streams.displayHeight
-	state.sourceFPS = streams.fps
-	state.hasAudio = streams.audioIndex >= 0
-	outputPath := filepath.Join(workDir, videoTrimOutputFile)
-	clipDurationMS := state.params.EndMS - state.params.StartMS
+	state := videoTrimState{
+		params:       canonical,
+		sourceWidth:  streams.displayWidth,
+		sourceHeight: streams.displayHeight,
+		sourceFPS:    streams.fps,
+		hasAudio:     streams.audioIndex >= 0,
+	}
+	outputPath := filepath.Join(req.WorkDir, videoTrimOutputFile)
+	clipDurationMS := canonical.EndMS - canonical.StartMS
 
 	args := []string{
 		"-loglevel", "error",
 		// -xerror 在解码遇损坏包时立即以非零码退出，避免末尾缺帧但未超 duration 容差的损坏源被静默放行
 		"-xerror",
-		"-ss", formatMillisSeconds(state.params.StartMS),
+		"-ss", formatMillisSeconds(canonical.StartMS),
 		"-i", sourcePath,
 		"-t", formatMillisSeconds(clipDurationMS),
 		"-map", "0:" + strconv.Itoa(streams.videoIndex),
@@ -157,14 +179,15 @@ func prepareVideoTrim(ctx context.Context, env ExecutionEnv, job JobSnapshot, wo
 		Args:               args,
 		OutputPath:         outputPath,
 		ExpectedDurationUS: clipDurationMS * 1000,
+		OutputKind:         opPlan.OutputKind,
+		ArchiveSuffix:      opPlan.ArchiveSuffix,
 		State:              state,
 	}, nil
 }
 
 func finalizeVideoTrim(
 	ctx context.Context,
-	env ExecutionEnv,
-	job JobSnapshot,
+	ffprobePath string,
 	plan ExecutionPlan,
 	prepared *asset.PreparedMedia,
 ) (OutputSpec, error) {
@@ -175,7 +198,7 @@ func finalizeVideoTrim(
 	if !ok {
 		return OutputSpec{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	outStreams, err := probeMediaStreams(ctx, env.FFprobePath, plan.OutputPath)
+	outStreams, err := probeMediaStreams(ctx, ffprobePath, plan.OutputPath)
 	if err != nil {
 		return OutputSpec{}, err
 	}
@@ -207,8 +230,29 @@ func finalizeVideoTrim(
 	}
 	return OutputSpec{
 		OutputKind:    "video",
-		ArchiveSuffix: job.ArchiveSuffix,
+		ArchiveSuffix: plan.ArchiveSuffix,
 		ParamsJSON:    string(encoded),
+	}, nil
+}
+
+// ProbeVideoAudio probes stream presence and square-pixel display dimensions
+// for a local media file without requiring queue state.
+func ProbeVideoAudio(ctx context.Context, ffprobePath, path string) (VideoAudioProbe, error) {
+	streams, err := probeMediaStreams(ctx, ffprobePath, path)
+	if err != nil {
+		return VideoAudioProbe{}, err
+	}
+	displayW, displayH, _ := squarePixelDimensions(
+		streams.displayWidth,
+		streams.displayHeight,
+		streams.sarNum,
+		streams.sarDen,
+	)
+	return VideoAudioProbe{
+		HasVideo:      streams.videoIndex >= 0,
+		HasAudio:      streams.audioIndex >= 0,
+		DisplayWidth:  displayW,
+		DisplayHeight: displayH,
 	}, nil
 }
 

@@ -31,8 +31,16 @@ QUIT_MESSAGE_EN_1 = (
     "and any queued or running local media jobs, while tasks already sent remotely will resume "
     "on the next launch."
 )
-RUNNING_PROGRESS_ZH_RE = re.compile(r"^处理中 · \d+%$")
-RUNNING_PROGRESS_EN_RE = re.compile(r"^Processing · \d+%$")
+RUNNING_PROGRESS_ZH_RE = re.compile(r"^生成中 · \d+%$")
+RUNNING_PROGRESS_EN_RE = re.compile(r"^Generating · \d+%$")
+
+
+def _list_project_tasks(automation: Automation, project_id: str) -> list[dict[str, Any]]:
+    return dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]
+
+
+def _list_cloud_tasks(automation: Automation, project_id: str) -> list[dict[str, Any]]:
+    return [task for task in _list_project_tasks(automation, project_id) if task.get("driver_kind") == "cloud"]
 
 
 def _lookup_node_asset_disk_info(db_path: Path, media_root: Path, node_id: str) -> dict[str, Any]:
@@ -249,15 +257,15 @@ def _assert_task_list_popover_layout(
         """
         const pop = document.querySelector('[data-testid=task-list-popover]');
         const pr = pop.getBoundingClientRect();
-        const cards = [...pop.querySelectorAll('[data-task-kind="local_media"]')].map((card) => {
+        const cards = [...pop.querySelectorAll('[data-target-kind="derived"][data-driver-kind="local"]')].map((card) => {
           const cr = card.getBoundingClientRect();
           const title = card.querySelector('[data-testid=task-item-title]')?.getBoundingClientRect() ?? null;
           const op = card.querySelector('[data-testid=task-item-operation]')?.getBoundingClientRect() ?? null;
-          const cancelBtn = card.querySelector('[data-testid^=local-job-cancel-]')?.getBoundingClientRect() ?? null;
+          const cancelBtn = card.querySelector('[data-testid^=task-action-cancel-]')?.getBoundingClientRect() ?? null;
           const badge = card.querySelector('[data-testid=task-item-main] .tabular-nums')?.getBoundingClientRect() ?? null;
           return {
             id: card.getAttribute('data-testid'),
-            status: card.getAttribute('data-job-status'),
+            status: card.getAttribute('data-task-status'),
             left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom,
             sw: card.scrollWidth, cw: card.clientWidth,
             title, op, cancelBtn, badge,
@@ -315,7 +323,7 @@ def _close_task_list(automation: Automation, rd: RemoteDesktopSession) -> None:
 
 def _wait_local_job(
     automation: Automation,
-    project_id: str,
+    _project_id: str,
     job_id: str,
     predicate: Any,
     label: str,
@@ -323,11 +331,8 @@ def _wait_local_job(
     timeout: float = 45.0,
 ) -> dict[str, Any]:
     def find_match() -> dict[str, Any] | None:
-        jobs = dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
-        for job in jobs:
-            if job.get("id") == job_id and predicate(job):
-                return job
-        return None
+        task = dom.mygo_call(automation, "Generation.GetTask", job_id)
+        return task if task and predicate(task) else None
 
     return wait_until(find_match, label, timeout=timeout, interval=0.1)
 
@@ -478,7 +483,7 @@ def _run_video_trim_viewer_and_canvas_flow(
     v2_id = str(mv_before["selected_version_id"])
     v2_asset_id = str(mv_before["current_asset_id"])
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
-    tasks_before = len(dom.mygo_call(automation, "Generation.ListProjectTasks", project_id))
+    tasks_before = len(_list_cloud_tasks(automation, project_id))
 
     # 1. 打开多版本视频历史 V1 -> 点击大查看器右上圆钮「截取视频片段」 -> 验证查看器先关闭、不叠弹窗
     v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
@@ -496,10 +501,10 @@ def _run_video_trim_viewer_and_canvas_flow(
     _assert_video_trim_modal_layout(automation, "zh 1280x860 trim modal (from orb)")
 
     # 验证 Escape 取消模态且零新增本地任务
-    jobs_before = len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id))
+    jobs_before = len(_list_project_tasks(automation, project_id))
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-trim-modal]", "trim modal escaped", absent=True)
-    assert len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)) == jobs_before
+    assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
     # 2. 再次预览历史 V1 -> 经舞台右键菜单打开 VideoTrimModal -> 指针拖拽 + Shift+方向键调整区间并提交
     if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
@@ -567,15 +572,21 @@ def _run_video_trim_viewer_and_canvas_flow(
     ctx.capture_scene(automation, "video-editing-03-trim-modal.png")
 
     before_map = _canvas_entries_by_id(automation, project_id)
+    known_task_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
     rd.click_selector(automation, "[data-testid=video-trim-confirm]")
     dom.wait_selector(automation, "[data-testid=video-trim-modal]", "trim modal closed on submit", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "trim queued notice shown", visible=True)
 
     # 等待历史 V1 静音片段转码完成并右侧无重叠落地
     def find_succeeded_v1_job() -> dict[str, Any] | None:
-        jobs = dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+        jobs = _list_project_tasks(automation, project_id)
         for job in jobs:
-            if job.get("source_asset_id") == v1_asset_id and job.get("status") == "succeeded":
+            if (
+                str(job.get("id")) not in known_task_ids
+                and job.get("operation") == "video_trim"
+                and job.get("source_node_id") == mv_video_id
+                and job.get("status") == "succeeded"
+            ):
                 return job
         return None
 
@@ -601,7 +612,7 @@ def _run_video_trim_viewer_and_canvas_flow(
     mv_after = dom.get_node(automation, mv_video_id)
     assert mv_after["selected_version_id"] == v2_id and mv_after["current_asset_id"] == v2_asset_id
     assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, v1_asset_id)) == v1_sha
-    assert len(dom.mygo_call(automation, "Generation.ListProjectTasks", project_id)) == tasks_before
+    assert len(_list_cloud_tasks(automation, project_id)) == tasks_before
 
     # 校验 SQLite 衍生来源记录（无音轨 has_audio=False）与大查看器「来源信息」抽屉
     _verify_trim_derivation_db(
@@ -627,10 +638,10 @@ def _run_video_trim_viewer_and_canvas_flow(
     # 打开 TaskListPopover 验证已完成本地任务卡片可点击聚焦新片段节点
     _open_task_list(automation, rd)
     job_id = str(v1_job["id"])
-    dom.wait_selector(automation, f'[data-testid="local-job-item-{job_id}"]', "completed local job card", visible=True)
-    assert dom.text_of(automation, f'[data-testid="local-job-item-{job_id}"] [data-testid="task-item-operation"]') == "截取视频片段"
+    dom.wait_selector(automation, f'[data-testid="task-item-{job_id}"]', "completed local job card", visible=True)
+    assert dom.text_of(automation, f'[data-testid="task-item-{job_id}"] [data-testid="task-item-operation"]') == "截取视频片段"
     _assert_task_list_popover_layout(automation, "zh 1280x860 task list completed")
-    rd.click_selector(automation, f'[data-testid="local-job-item-{job_id}"] [data-testid="task-item-main"]')
+    rd.click_selector(automation, f'[data-testid="task-item-{job_id}"] [data-testid="task-item-main"]')
     dom.wait_selector(automation, "[data-testid=task-list-popover]", "task list closed after focusing clip", absent=True)
     wait_for(
         automation,
@@ -664,7 +675,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     )
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before stress trim")
-    media_jobs_tmp = db_path.parent / "tmp" / "media-jobs"
+    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
@@ -695,24 +706,24 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
-                if j.get("source_asset_id") == stress_asset_id
+                for j in _list_project_tasks(automation, project_id)
+                if j.get("operation") == "video_trim"
+                and j.get("source_node_id") == stress_video_id
                 and j.get("status") == "running"
-                and float(j.get("progress", 0)) > 0
             ),
             None,
         ),
-        "stress job running with real progress > 0",
+        "stress job running",
         timeout=15.0,
         interval=0.08,
     )
     cancel_job_id = str(cancel_job["id"])
-    card_sel = f'[data-testid="local-job-item-{cancel_job_id}"]'
+    card_sel = f'[data-testid="task-item-{cancel_job_id}"]'
     dom.wait_selector(automation, card_sel, "running local job card", visible=True)
     progress_val = wait_until(
         lambda: automation.eval(
             f"const c=document.querySelector({json.dumps(card_sel)});"
-            "if(!c||c.dataset.jobStatus!=='running')return null;"
+            "if(!c||c.dataset.taskStatus!=='running')return null;"
             "const bar=c.querySelector('[role=progressbar]');"
             "const v=Number(bar?.getAttribute('aria-valuenow'));"
             "const chip=c.textContent||'';"
@@ -726,7 +737,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     chip_text = automation.eval(
         f"const c=document.querySelector({json.dumps(card_sel)});"
         "const chips=[...c.querySelectorAll('span')].map(s=>s.textContent.trim());"
-        "return chips.find(t=>t.startsWith('处理中 ·'))||'';"
+        "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
     _assert_task_list_popover_layout(automation, "zh 1280x860 task list running")
@@ -743,10 +754,10 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     assert quit_payload == expected_quit, (quit_payload, expected_quit)
 
     # 取消运行中的转码并验证零残留（无临时目录条目、无新增节点、无未提交 Blob）
-    rd.click_selector(automation, f'[data-testid="local-job-cancel-{cancel_job_id}"]')
+    rd.click_selector(automation, f'[data-testid="task-action-cancel-{cancel_job_id}"]')
     _wait_local_job(automation, project_id, cancel_job_id, lambda j: j.get("status") == "cancelled", "local job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared", absent=True)
-    leftover = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after cancel, got {leftover}"
     assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
     assert _blobs_count(db_path) == blobs_before
@@ -788,9 +799,10 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("id") != cancel_job_id
-                and j.get("source_asset_id") == stress_asset_id
+                and j.get("operation") == "video_trim"
+                and j.get("source_node_id") == stress_video_id
                 and j.get("status") in ("queued", "running", "archiving")
             ),
             None,
@@ -836,7 +848,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     )
     assert dom.exists(automation, f'[data-id="{audio_clip_id}"]')
     assert dom.exists(automation, f'.react-flow__edge[data-id="{stress_video_id}->{audio_clip_id}"]')
-    leftover_after = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover_after = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover_after == [], f"expected zero leftover temp entries after completion, got {leftover_after}"
 
     # 校验带音轨 MP4 衍生来源（has_audio=True -> 「已保留」）
@@ -923,10 +935,10 @@ def _run_narrow_locale_trim_flow(
             lambda: next(
                 (
                     j
-                    for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
-                    if j.get("source_asset_id") == stress_asset_id
+                    for j in _list_project_tasks(automation, project_id)
+                    if j.get("operation") == "video_trim"
+                    and j.get("source_node_id") == stress_id
                     and j.get("status") == "running"
-                    and float(j.get("progress", 0)) > 0
                 ),
                 None,
             ),
@@ -935,12 +947,12 @@ def _run_narrow_locale_trim_flow(
             interval=0.08,
         )
         running_id = str(running_job["id"])
-        card_sel = f'[data-testid="local-job-item-{running_id}"]'
+        card_sel = f'[data-testid="task-item-{running_id}"]'
         dom.wait_selector(automation, card_sel, f"{locale_tag} narrow running card", visible=True)
         op_want = "截取视频片段" if is_zh else "Trim Video"
         assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == op_want
         chip_pattern = RUNNING_PROGRESS_ZH_RE if is_zh else RUNNING_PROGRESS_EN_RE
-        prefix = "处理中 ·" if is_zh else "Processing ·"
+        prefix = "生成中 ·" if is_zh else "Generating ·"
         chip_text = wait_until(
             lambda: automation.eval(
                 f"const c=document.querySelector({json.dumps(card_sel)});"
@@ -964,7 +976,7 @@ def _run_narrow_locale_trim_flow(
         }
         assert quit_payload == expected_quit, (locale_tag, quit_payload, expected_quit)
 
-        rd.click_selector(automation, f'[data-testid="local-job-cancel-{running_id}"]')
+        rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_id}"]')
         _wait_local_job(automation, project_id, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow job cancelled")
         _close_task_list(automation, rd)
 
@@ -995,8 +1007,10 @@ def _run_narrow_locale_trim_flow(
                 lambda: next(
                     (
                         j
-                        for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
-                        if j.get("source_asset_id") == short_asset_id and j.get("status") == "succeeded"
+                        for j in _list_project_tasks(automation, project_id)
+                        if j.get("operation") == "video_trim"
+                        and j.get("source_node_id") == short_id
+                        and j.get("status") == "succeeded"
                     ),
                     None,
                 ),

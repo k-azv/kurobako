@@ -42,6 +42,12 @@ func (builder *OutcomeBuilder) VerifyRetryTargetNode(ctx context.Context, projec
 	return err
 }
 
+// LiveNodeIDsSubquery returns a single-column SQL subquery of live canvas node IDs in a project
+// so the task snapshot CTE reads nodes and tasks in one atomic WAL snapshot.
+func (*OutcomeBuilder) LiveNodeIDsSubquery() string {
+	return `SELECT id FROM nodes WHERE project_id = ?`
+}
+
 func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID, nodeID, expectedKind string) (outcomeTarget, error) {
 	rows, err := builder.service.store.Query(ctx, `SELECT
 		n.project_id,n.type,n.name,COALESCE(n.current_asset_id,''),n.next_version_number,

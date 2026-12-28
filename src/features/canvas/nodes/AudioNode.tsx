@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { Pause, Play } from "@/components/ui/icons";
-import type { MediaPreview, TaskSummary } from "@/api/client";
+import type { MediaPreview } from "@/api/client";
+import type { TaskUnit } from "@/lib/taskState";
 import { MediaScrubber, formatPlaybackTime } from "@/components/shared/MediaScrubber";
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
@@ -26,7 +27,7 @@ export function AudioNode({
     versionCount: number;
     selectedVersionID: string;
     taskLocked?: boolean;
-    displayTask?: TaskSummary | null;
+    displayTask?: TaskUnit | null;
   };
   selected?: boolean;
 }): React.JSX.Element {
@@ -77,7 +78,7 @@ function AudioPlayer({
     versionCount: number;
     selectedVersionID: string;
     taskLocked?: boolean;
-    displayTask?: TaskSummary | null;
+    displayTask?: TaskUnit | null;
   };
   selected: boolean;
 }) {

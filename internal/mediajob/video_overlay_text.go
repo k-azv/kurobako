@@ -155,25 +155,19 @@ type videoOverlayTextState struct {
 	hasAudio     bool
 }
 
-func videoOverlayTextOperationSpec() OperationSpec {
-	return OperationSpec{
+func VideoOverlayTextExecutor() Executor {
+	return Executor{
 		ID:         OperationVideoOverlayText,
 		OutputKind: "video",
 		Validate:   validateVideoOverlayText,
-		Prepare:    prepareVideoOverlayText,
+		BuildPlan:  buildVideoOverlayTextPlan,
 		Finalize:   finalizeVideoOverlayText,
 	}
 }
 
-func validateVideoOverlayText(req EnqueueRequest) (OperationPlan, error) {
-	if len(req.Inputs) != 1 ||
-		req.Inputs[0].SlotIndex != 0 ||
-		req.Inputs[0].Role != "source" ||
-		req.Inputs[0].Kind != "video" {
-		return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
-	}
+func validateVideoOverlayText(inputs []InputRef, rawParams any) (OperationPlan, error) {
 	var params VideoOverlayTextParams
-	switch raw := req.Params.(type) {
+	switch raw := rawParams.(type) {
 	case VideoOverlayTextParams:
 		params = raw
 	case *VideoOverlayTextParams:
@@ -184,49 +178,67 @@ func validateVideoOverlayText(req EnqueueRequest) (OperationPlan, error) {
 	default:
 		return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 	}
+	plan, canonical, err := validateVideoOverlayTextParams(inputs, params)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	encoded, err := marshalParamsJSON(OperationVideoOverlayText, canonical)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	plan.ParamsJSON = encoded
+	return plan, nil
+}
 
+func validateVideoOverlayTextParams(inputs []InputRef, params VideoOverlayTextParams) (OperationPlan, VideoOverlayTextParams, error) {
+	if len(inputs) != 1 ||
+		inputs[0].SlotIndex != 0 ||
+		inputs[0].Role != "source" ||
+		inputs[0].Kind != "video" {
+		return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+	}
 	if params.SourceDurationMS < videoOverlayTextMinDurationMS {
-		return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidRange, nil)
+		return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidRange, nil)
 	}
 	if len(params.Items) < 1 || len(params.Items) > videoOverlayTextMaxItems {
-		return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+		return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 	}
 
 	cloned := make([]VideoOverlayTextItem, len(params.Items))
 	for i, item := range params.Items {
 		if strings.TrimSpace(item.Text) == "" {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextEmptyText, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextEmptyText, nil)
 		}
 		if utf8.RuneCountInString(item.Text) > videoOverlayTextMaxTextRunes {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		if item.StartMS < 0 || item.EndMS <= item.StartMS ||
 			item.EndMS > params.SourceDurationMS ||
 			item.EndMS-item.StartMS < videoOverlayTextMinDurationMS {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidRange, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidRange, nil)
 		}
 		if _, ok := overlayPositionAlignment[item.Position]; !ok {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		if item.FontWeight != OverlayWeightNormal && item.FontWeight != OverlayWeightBold {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		if _, ok := overlayColorTable[item.Color]; !ok {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		if item.Backdrop != OverlayBackdropOutline &&
 			item.Backdrop != OverlayBackdropBox &&
 			item.Backdrop != OverlayBackdropNone {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		if item.FontSizePct < videoOverlayTextMinFontSizePct || item.FontSizePct > videoOverlayTextMaxFontSizePct {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		if item.OpacityPct < videoOverlayTextMinOpacityPct || item.OpacityPct > videoOverlayTextMaxOpacityPct {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		if utf8.RuneCountInString(item.FontFamily) > videoOverlayTextMaxFontRunes || hasControlChar(item.FontFamily) {
-			return OperationPlan{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
+			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		item.FontFamily = strings.TrimSpace(item.FontFamily)
 		cloned[i] = item
@@ -239,8 +251,7 @@ func validateVideoOverlayText(req EnqueueRequest) (OperationPlan, error) {
 		OutputKind:         "video",
 		OutputFileName:     videoOverlayTextOutputFile,
 		ArchiveSuffix:      videoOverlayTextArchiveSuffix,
-		State:              videoOverlayTextState{params: params},
-	}, nil
+	}, params, nil
 }
 
 func hasControlChar(s string) bool {
@@ -252,16 +263,24 @@ func hasControlChar(s string) bool {
 	return false
 }
 
-func prepareVideoOverlayText(ctx context.Context, env ExecutionEnv, job JobSnapshot, workDir string) (ExecutionPlan, error) {
-	state, ok := job.State.(videoOverlayTextState)
-	if !ok {
+func buildVideoOverlayTextPlan(ctx context.Context, req PlanRequest) (ExecutionPlan, error) {
+	if strings.TrimSpace(req.WorkDir) == "" {
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	sourcePath, err := env.Assets.ResolveBlobPath(ctx, job.Inputs[0].BlobID)
+	refs, err := frozenInputRefs(req.Inputs)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	streams, err := probeMediaStreams(ctx, env.FFprobePath, sourcePath)
+	params, err := decodeParams[VideoOverlayTextParams](req.ParamsJSON)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	opPlan, canonical, err := validateVideoOverlayTextParams(refs, params)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	sourcePath := req.Inputs[0].Path
+	streams, err := probeMediaStreams(ctx, req.FFprobePath, sourcePath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
@@ -269,7 +288,7 @@ func prepareVideoOverlayText(ctx context.Context, env ExecutionEnv, job JobSnaps
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
 
-	if err := probeSubtitlesWrapUnicode(ctx, env.FFmpegPath, workDir); err != nil {
+	if err := probeSubtitlesWrapUnicode(ctx, req.FFmpegPath, req.WorkDir); err != nil {
 		return ExecutionPlan{}, err
 	}
 
@@ -278,10 +297,10 @@ func prepareVideoOverlayText(ctx context.Context, env ExecutionEnv, job JobSnaps
 		isBold bool
 	}
 	fontCache := make(map[fontCacheKey]resolvedOverlayFont)
-	resolved := make([]resolvedOverlayFont, len(state.params.Items))
+	resolved := make([]resolvedOverlayFont, len(canonical.Items))
 	seenFamilies := make(map[string]bool)
 	var uniqueFamilies []string
-	for i, item := range state.params.Items {
+	for i, item := range canonical.Items {
 		key := fontCacheKey{family: item.FontFamily, isBold: item.FontWeight == OverlayWeightBold}
 		rf, ok := fontCache[key]
 		if !ok {
@@ -301,19 +320,22 @@ func prepareVideoOverlayText(ctx context.Context, env ExecutionEnv, job JobSnaps
 
 	outW := ((streams.displayWidth + 1) / 2) * 2
 	outH := ((streams.displayHeight + 1) / 2) * 2
-	assContent := buildOverlayASSScript(outW, outH, state.params.Items, resolved)
-	assPath := filepath.Join(workDir, videoOverlayTextScriptFile)
+	assContent := buildOverlayASSScript(outW, outH, canonical.Items, resolved)
+	assPath := filepath.Join(req.WorkDir, videoOverlayTextScriptFile)
 	if err := os.WriteFile(assPath, []byte(assContent), 0o600); err != nil {
 		return ExecutionPlan{}, fmt.Errorf("mediajob: write overlay ASS script: %w", err)
 	}
 
-	state.fontFamilies = uniqueFamilies
-	state.sourceWidth = streams.displayWidth
-	state.sourceHeight = streams.displayHeight
-	state.sourceFPS = streams.fps
-	state.hasAudio = streams.audioIndex >= 0
+	state := videoOverlayTextState{
+		params:       canonical,
+		fontFamilies: uniqueFamilies,
+		sourceWidth:  streams.displayWidth,
+		sourceHeight: streams.displayHeight,
+		sourceFPS:    streams.fps,
+		hasAudio:     streams.audioIndex >= 0,
+	}
 
-	outputPath := filepath.Join(workDir, videoOverlayTextOutputFile)
+	outputPath := filepath.Join(req.WorkDir, videoOverlayTextOutputFile)
 	filter := fmt.Sprintf("%s,subtitles=filename=%s:wrap_unicode=true", evenDimensionPadFilter, escapeFFmpegFilterPath(assPath))
 	args := []string{
 		"-loglevel", "error",
@@ -323,7 +345,7 @@ func prepareVideoOverlayText(ctx context.Context, env ExecutionEnv, job JobSnaps
 	}
 	if streams.audioIndex >= 0 {
 		args = append(args, "-map", "0:"+strconv.Itoa(streams.audioIndex))
-		if state.params.SourceVideoMIME == "video/mp4" && streams.audioCodec == "aac" {
+		if canonical.SourceVideoMIME == "video/mp4" && streams.audioCodec == "aac" {
 			args = append(args, "-c:a", "copy")
 		} else {
 			args = append(args, "-c:a", "aac", "-b:a", "128k")
@@ -343,15 +365,16 @@ func prepareVideoOverlayText(ctx context.Context, env ExecutionEnv, job JobSnaps
 	return ExecutionPlan{
 		Args:               args,
 		OutputPath:         outputPath,
-		ExpectedDurationUS: state.params.SourceDurationMS * 1000,
+		ExpectedDurationUS: canonical.SourceDurationMS * 1000,
+		OutputKind:         opPlan.OutputKind,
+		ArchiveSuffix:      opPlan.ArchiveSuffix,
 		State:              state,
 	}, nil
 }
 
 func finalizeVideoOverlayText(
 	ctx context.Context,
-	env ExecutionEnv,
-	job JobSnapshot,
+	ffprobePath string,
 	plan ExecutionPlan,
 	prepared *asset.PreparedMedia,
 ) (OutputSpec, error) {
@@ -362,7 +385,7 @@ func finalizeVideoOverlayText(
 	if !ok {
 		return OutputSpec{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	outStreams, err := probeMediaStreams(ctx, env.FFprobePath, plan.OutputPath)
+	outStreams, err := probeMediaStreams(ctx, ffprobePath, plan.OutputPath)
 	if err != nil {
 		return OutputSpec{}, err
 	}
@@ -400,7 +423,7 @@ func finalizeVideoOverlayText(
 	}
 	return OutputSpec{
 		OutputKind:    "video",
-		ArchiveSuffix: job.ArchiveSuffix,
+		ArchiveSuffix: plan.ArchiveSuffix,
 		ParamsJSON:    string(encoded),
 	}, nil
 }

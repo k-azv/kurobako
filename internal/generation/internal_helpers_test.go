@@ -22,6 +22,10 @@ func registerInternalTestRegistry(t *testing.T, service *Service) {
 	mustOK(t, service.Registry().Freeze())
 }
 
+func BuildProjectTasksSnapshotQueryForTest(liveNodeIDsSubquery string) string {
+	return buildProjectTasksSnapshotQuery(liveNodeIDsSubquery)
+}
+
 func TestReasoningEffortFromParamsAcceptsAllCanonicalLevels(t *testing.T) {
 	t.Parallel()
 	for _, want := range AllReasoningEfforts {

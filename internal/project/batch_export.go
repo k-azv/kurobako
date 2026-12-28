@@ -214,6 +214,7 @@ JOIN blobs b ON b.id = pa.blob_id
 WHERE pa.project_id = ?
 	AND pa.kind <> 'text'
 	AND pa.status = 'ready'
+	AND pa.visibility = 'project'
 	AND b.relative_path <> ''
 `
 
@@ -654,7 +655,7 @@ SELECT
 	'', COALESCE(b.mime_type, ''), COALESCE(b.relative_path, '')
 FROM project_assets pa
 LEFT JOIN blobs b ON b.id = pa.blob_id
-WHERE pa.project_id = ? AND pa.kind <> 'text'
+WHERE pa.project_id = ? AND pa.kind <> 'text' AND pa.visibility = 'project'
 `
 
 type batchExportSourceRow struct {

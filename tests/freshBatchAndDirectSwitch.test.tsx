@@ -15,17 +15,17 @@ import {
 import { NodeFrame } from "@/features/canvas/nodes/NodeFrame";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
 import { createCanvasPlaybackCoordinator } from "@/features/canvas/usePlaybackLifecycle";
-import { deriveProjectTaskView } from "@/lib/taskState";
+import { deriveProjectTaskView, deriveTaskUnit } from "@/lib/taskState";
 import { Nodes, type CanvasNode, type NodeVersion, type Project, type TaskSummary } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
 import { click, flushMicrotasks, render, waitFor, type RenderedView } from "./helpers/dom";
 import {
+  makeBatchTaskMembers,
   makeCanvasNode,
   makeConfig,
   makeMediaPreview,
   makeNode,
   makeProject,
-  makeTaskSummary,
   makeVersion,
 } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
@@ -94,33 +94,26 @@ const media = (id: string, kind: "image" | "audio" = "image") =>
 const makeVer = (
   id: string,
   num: number,
-  taskID: string,
+  batchID: string,
   kind: "image" | "audio" = "image",
   nodeID = "node-1",
 ): NodeVersion =>
   makeVersion({
     id,
     node_id: nodeID,
-    task_id: taskID,
-    candidate_index: Math.max(0, num - 1),
+    task_id: batchID ? `${batchID}-${Math.max(0, num - 1)}` : "",
+    batch_id: batchID,
+    batch_index: Math.max(0, num - 1),
     version_number: num,
     media: media(id, kind),
   });
 
-const batchTask = (
-  id: string,
+const batchMembers = (
+  batchID: string,
   nodeID: string,
-  status: TaskSummary["status"],
+  statuses: readonly TaskSummary["status"][],
   over: Partial<TaskSummary> = {},
-): TaskSummary =>
-  makeTaskSummary({
-    id,
-    node_id: nodeID,
-    status,
-    requested_count: 4,
-    execution_mode: "native_batch",
-    ...over,
-  });
+): TaskSummary[] => makeBatchTaskMembers(batchID, statuses, { node_id: nodeID, ...over });
 
 const versionButton = (view: RenderedView, id: string, placement: "inline" | "audio") =>
   placement === "audio"
@@ -410,7 +403,7 @@ describe("VersionSelector fresh-batch visual grouping", () => {
 });
 
 describe("VersionSelector same-batch direct switch", () => {
-  test("switches immediately for matching non-empty task_id, confirms cross-batch and empty task_id, and respects task lock", async () => {
+  test("switches immediately for matching non-empty batch_id, confirms cross-batch and empty batch_id, and respects task lock", async () => {
     const clock = installPointerClock();
     const versions = [
       makeVer("v1", 1, "t-old"),
@@ -472,7 +465,7 @@ describe("VersionSelector same-batch direct switch", () => {
     expect(ctx.switchCalls).toHaveLength(3);
     await ctx.view.unmount();
 
-    // Cloned versions with empty task_id keep confirmation dialog
+    // Cloned versions with empty batch_id keep confirmation dialog
     const clonedCtx = await mountVersionSelector({
       versions: [makeVer("c1", 1, ""), makeVer("c2", 2, "")],
       selectedVersionID: "c1",
@@ -578,7 +571,7 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
         ref={canvasRef}
         projectID={projectID}
         viewport={options.project.viewport}
-        taskView={deriveProjectTaskView(tasks, new Set())}
+        taskView={deriveProjectTaskView({ list_tasks: tasks, node_latest_tasks: tasks })}
         tasksReady={tasksReady}
         pendingTaskActions={{}}
         taskActionErrors={{}}
@@ -696,9 +689,9 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
       }),
     ];
 
-    const histTask = batchTask("t-hist", "node-1", "succeeded", { succeeded_count: 4 });
-    const bgRunning = batchTask("t-bg", "node-2", "running", { succeeded_count: 1, progress: 0.5 });
-    const emptyRunning = batchTask("t-empty", "node-empty", "running", { progress: 0.5 });
+    const histTask = batchMembers("t-hist", "node-1", ["succeeded", "succeeded", "succeeded", "succeeded"]);
+    const bgRunning = batchMembers("t-bg", "node-2", ["succeeded", "running", "queued", "pending"], { progress: 0.5 });
+    const emptyRunning = batchMembers("t-empty", "node-empty", ["running", "queued", "pending", "pending"], { progress: 0.5 });
     const ctx = await mountFreshBatchCanvas({
       project,
       nodes: initialNodes,
@@ -711,7 +704,7 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
         "node-empty": [makeVer("e1", 1, "t-empty", "image", "node-empty")],
         "node-audio": audioVersions,
       },
-      initialTasks: [histTask, bgRunning, emptyRunning],
+      initialTasks: [...histTask, ...bgRunning, ...emptyRunning],
     });
 
     // Historical terminal task on initial load must NOT auto-expand
@@ -722,8 +715,8 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     expect(ctx.view.queryTestID("version-strip-node-1")).toBeNull();
 
     // Unselected background node completion must NOT interrupt node-1 or auto-expand node-2
-    const bgDone = batchTask("t-bg", "node-2", "succeeded", { succeeded_count: 4 });
-    await ctx.updateCanvasState("proj-1", [histTask, bgDone, emptyRunning]);
+    const bgDone = batchMembers("t-bg", "node-2", ["succeeded", "succeeded", "succeeded", "succeeded"]);
+    await ctx.updateCanvasState("proj-1", [...histTask, ...bgDone, ...emptyRunning]);
     expect(ctx.view.queryTestID("version-strip-node-2")).toBeNull();
     expect(ctx.view.queryTestID("version-strip-node-1")).toBeNull();
 
@@ -732,12 +725,9 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
       ctx.canvasRef.current?.focusNode("node-empty");
     });
     await ctx.updateCanvasState("proj-1", [
-      histTask,
-      bgDone,
-      batchTask("t-empty", "node-empty", "partial_succeeded", {
-        succeeded_count: 1,
-        failed_count: 3,
-      }),
+      ...histTask,
+      ...bgDone,
+      ...batchMembers("t-empty", "node-empty", ["succeeded", "failed", "failed", "failed"]),
     ]);
     expect(ctx.view.queryTestID("version-strip-node-empty")).toBeNull();
 
@@ -745,15 +735,12 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     await act(async () => {
       ctx.canvasRef.current?.focusNode("node-1");
     });
-    const freshRunning = batchTask("t-fresh", "node-1", "running", { succeeded_count: 1 });
-    await ctx.updateCanvasState("proj-1", [histTask, bgDone, freshRunning]);
+    const freshRunning = batchMembers("t-fresh", "node-1", ["succeeded", "running", "queued", "pending"]);
+    await ctx.updateCanvasState("proj-1", [...histTask, ...bgDone, ...freshRunning]);
     expect(ctx.view.queryTestID("version-strip-node-1")).toBeNull();
 
-    const freshPartial = batchTask("t-fresh", "node-1", "partial_succeeded", {
-      succeeded_count: 2,
-      failed_count: 2,
-    });
-    await ctx.updateCanvasState("proj-1", [histTask, bgDone, freshPartial]);
+    const freshPartial = batchMembers("t-fresh", "node-1", ["succeeded", "succeeded", "failed", "failed"]);
+    await ctx.updateCanvasState("proj-1", [...histTask, ...bgDone, ...freshPartial]);
     await waitFor(
       () => Boolean(ctx.view.queryTestID("version-fresh-group-node-1")),
       "node-1 fresh batch group auto-expanded",
@@ -776,8 +763,8 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     expect(ctx.view.queryTestID("version-fresh-divider-node-1")).toBeNull();
 
     // New live batch on selected node-1 -> switch to non-batch V1 clears fresh-batch state immediately
-    const secondRun = batchTask("t-fresh-2", "node-1", "running");
-    await ctx.updateCanvasState("proj-1", [histTask, bgDone, secondRun]);
+    const secondRun = batchMembers("t-fresh-2", "node-1", ["running", "queued", "pending", "pending"]);
+    await ctx.updateCanvasState("proj-1", [...histTask, ...bgDone, ...secondRun]);
     const v4 = makeVer("v4", 4, "t-fresh-2", "image", "node-1");
     await ctx.triggerCanvasReload(
       initialNodes.map((entry) =>
@@ -791,9 +778,9 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
       { "node-1": [...imgVersions, v4] },
     );
     await ctx.updateCanvasState("proj-1", [
-      histTask,
-      bgDone,
-      batchTask("t-fresh-2", "node-1", "succeeded", { succeeded_count: 4 }),
+      ...histTask,
+      ...bgDone,
+      ...batchMembers("t-fresh-2", "node-1", ["succeeded", "succeeded", "succeeded", "succeeded"]),
     ]);
     await waitFor(
       () => Boolean(ctx.view.queryTestID("version-fresh-group-node-1")),
@@ -809,12 +796,12 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     await act(async () => {
       ctx.canvasRef.current?.focusNode("node-audio");
     });
-    const audioRun = batchTask("t-a-fresh", "node-audio", "running");
-    await ctx.updateCanvasState("proj-1", [histTask, bgDone, audioRun]);
+    const audioRun = batchMembers("t-a-fresh", "node-audio", ["running", "queued", "pending", "pending"]);
+    await ctx.updateCanvasState("proj-1", [...histTask, ...bgDone, ...audioRun]);
     await ctx.updateCanvasState("proj-1", [
-      histTask,
-      bgDone,
-      batchTask("t-a-fresh", "node-audio", "succeeded", { succeeded_count: 2 }),
+      ...histTask,
+      ...bgDone,
+      ...batchMembers("t-a-fresh", "node-audio", ["succeeded", "succeeded", "cancelled", "cancelled"]),
     ]);
     await waitFor(
       () => Boolean(ctx.view.queryTestID("audio-version-drawer-node-audio")),
@@ -839,7 +826,7 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     expect(ctx.view.queryTestID("version-fresh-group-node-audio")).toBeNull();
 
     // Verify task-before-canvas race: task finishes while version_count is still 0, then canvas reload lands version_count=2
-    const raceRun = batchTask("t-race", "node-race", "running");
+    const raceRun = batchMembers("t-race", "node-race", ["running", "queued", "pending", "pending"]);
     const raceNodes: CanvasNode[] = [
       ...initialNodes,
       makeCanvasNode({
@@ -859,14 +846,11 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     await act(async () => {
       ctx.canvasRef.current?.focusNode("node-race");
     });
-    await ctx.updateCanvasState("proj-1", [histTask, bgDone, raceRun]);
+    await ctx.updateCanvasState("proj-1", [...histTask, ...bgDone, ...raceRun]);
     await ctx.updateCanvasState("proj-1", [
-      histTask,
-      bgDone,
-      batchTask("t-race", "node-race", "partial_succeeded", {
-        succeeded_count: 2,
-        failed_count: 2,
-      }),
+      ...histTask,
+      ...bgDone,
+      ...batchMembers("t-race", "node-race", ["succeeded", "succeeded", "failed", "failed"]),
     ]);
     expect(ctx.view.queryTestID("version-strip-node-race")).toBeNull();
     await ctx.triggerCanvasReload(
@@ -891,9 +875,12 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     );
 
     // Switching projects clears fresh-batch state and ignores historical terminal tasks in new project
-    await ctx.updateCanvasState("proj-2", [
-      batchTask("t-proj2-hist", "node-1", "succeeded", { project_id: "proj-2", succeeded_count: 4 }),
-    ]);
+    await ctx.updateCanvasState(
+      "proj-2",
+      batchMembers("t-proj2-hist", "node-1", ["succeeded", "succeeded", "succeeded", "succeeded"], {
+        project_id: "proj-2",
+      }),
+    );
     expect(ctx.view.queryTestID("version-fresh-group-node-1")).toBeNull();
     expect(ctx.view.queryTestID("version-strip-node-1")).toBeNull();
   });
@@ -950,36 +937,26 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     await flushMicrotasks(4);
 
     // 2. 首次真实快照到达：历史终态批次只做基线登记，绝不误触发自动展开
-    const histTask = batchTask("t-hist", "node-1", "succeeded", {
+    const histTask = batchMembers("t-hist", "node-1", ["succeeded", "succeeded", "succeeded", "succeeded"], {
       project_id: "proj-fast-1",
-      succeeded_count: 4,
     });
-    await ctx.updateCanvasState("proj-fast-1", [histTask], undefined, undefined, true);
+    await ctx.updateCanvasState("proj-fast-1", histTask, undefined, undefined, true);
     expect(ctx.view.queryTestID("version-strip-node-1")).toBeNull();
     expect(ctx.view.queryTestID("version-fresh-group-node-1")).toBeNull();
 
     // 3. 未选中节点极快直达终态，不打断当前选中节点也不自动展开
-    const bgFast = batchTask("t-fast-bg", "node-2", "succeeded", {
+    const bgFast = batchMembers("t-fast-bg", "node-2", ["succeeded", "succeeded"], {
       project_id: "proj-fast-1",
-      succeeded_count: 2,
     });
-    await ctx.updateCanvasState("proj-fast-1", [histTask, bgFast], undefined, undefined, true);
+    await ctx.updateCanvasState("proj-fast-1", [...histTask, ...bgFast], undefined, undefined, true);
     expect(ctx.view.queryTestID("version-strip-node-2")).toBeNull();
     expect(ctx.view.queryTestID("version-strip-node-1")).toBeNull();
 
     // 4. 选中节点新批次跳过所有活跃快照直达终态（<50ms），稳定触发自动展开与视觉分组
-    const fastBatch = batchTask("t-fast", "node-1", "partial_succeeded", {
+    const fastBatch = batchMembers("t-fast", "node-1", ["succeeded", "succeeded", "failed", "failed"], {
       project_id: "proj-fast-1",
-      succeeded_count: 2,
-      failed_count: 2,
     });
-    await ctx.updateCanvasState(
-      "proj-fast-1",
-      [histTask, bgFast, fastBatch],
-      undefined,
-      undefined,
-      true,
-    );
+    await ctx.updateCanvasState("proj-fast-1", [...histTask, ...bgFast, ...fastBatch], undefined, undefined, true);
     await waitFor(
       () => Boolean(ctx.view.queryTestID("version-fresh-group-node-1")),
       "fast batch auto-expanded with visual group",
@@ -991,24 +968,22 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
     expect(ctx.view.queryTestID("version-fresh-group-node-1")).toBeNull();
     expect(ctx.view.queryTestID("version-strip-node-1")).toBeNull();
 
-    const p2Hist = batchTask("t-p2-hist", "node-1", "succeeded", {
+    const p2Hist = batchMembers("t-p2-hist", "node-1", ["succeeded", "succeeded", "succeeded", "succeeded"], {
       project_id: "proj-fast-2",
-      succeeded_count: 4,
     });
-    await ctx.updateCanvasState("proj-fast-2", [p2Hist], undefined, undefined, true);
+    await ctx.updateCanvasState("proj-fast-2", p2Hist, undefined, undefined, true);
     await act(async () => {
       ctx.canvasRef.current?.focusNode("node-1");
     });
     await flushMicrotasks(4);
     expect(ctx.view.queryTestID("version-strip-node-1")).toBeNull();
 
-    const p2Fast = batchTask("t-p2-fast", "node-1", "succeeded", {
+    const p2Fast = batchMembers("t-p2-fast", "node-1", ["succeeded", "succeeded"], {
       project_id: "proj-fast-2",
-      succeeded_count: 2,
     });
     await ctx.updateCanvasState(
       "proj-fast-2",
-      [p2Hist, p2Fast],
+      [...p2Hist, ...p2Fast],
       undefined,
       {
         "node-1": [
@@ -1029,18 +1004,17 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
 describe("NodeFrame audio external task badge", () => {
   test("places audio task chip outside card beside node name while keeping progress bar inside and image chip inset", async () => {
     const editorStore = createStore<NodeNameEditorStoreState>(() => ({ editor: null }));
-    const audioTask = batchTask("t-audio-run", "audio-1", "submitting", {
-      node_kind: "audio",
-      requested_count: 3,
-      succeeded_count: 1,
-      progress: 0.4,
-    });
-    const imageTask = batchTask("t-image-partial", "img-1", "partial_succeeded", {
-      node_kind: "image",
-      requested_count: 4,
-      succeeded_count: 3,
-      failed_count: 1,
-    });
+    const audioTask = deriveTaskUnit(
+      batchMembers("t-audio-run", "audio-1", ["succeeded", "submitting", "pending"], {
+        node_kind: "audio",
+        progress: 0.4,
+      }),
+    );
+    const imageTask = deriveTaskUnit(
+      batchMembers("t-image-partial", "img-1", ["succeeded", "succeeded", "succeeded", "failed"], {
+        node_kind: "image",
+      }),
+    );
 
     const view = await render(
       <ReactFlowProvider>

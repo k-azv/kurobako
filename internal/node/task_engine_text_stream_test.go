@@ -200,6 +200,7 @@ func newScriptedTextFixture(
 	outcomeBuilder := node.NewOutcomeStatementBuilder(nodes)
 	catalog.AttachOutcomeStatementBuilder(outcomeBuilder)
 	catalog.AttachRetryNodeVerifier(outcomeBuilder)
+	catalog.AttachLiveNodeLister(outcomeBuilder)
 	assets.RegisterUsageChecker(nodes)
 	assets.RegisterUsageChecker(catalog)
 	undoService := undo.New(projects, nodes, assets, catalog, changes)

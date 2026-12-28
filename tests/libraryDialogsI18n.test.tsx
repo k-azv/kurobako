@@ -307,7 +307,6 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
       usages: [
         usageEntry(1, "node_content", "node-missing", "node_content"),
         usageEntry(1, "generation_task_input", "node-live", "task_input"),
-        usageEntry(1, "local_media_job_input", "node-live", "local_media_job:job-1:0:source"),
       ],
     }, locatedNodes));
     const tierOneDialog = tierOne.byTestID("asset-usage-dialog");
@@ -318,7 +317,6 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
       "Node node-missing",
       "Current node content · Node no longer on canvas",
       "Generation task input · Image Node",
-      "Local media job input · Image Node",
       "Got It",
     );
     const locateButton = tierOne.byTestID("asset-usage-node-live");
@@ -331,7 +329,6 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
       "节点 node-missing",
       "当前节点内容 · 该节点已不在当前画布",
       "生成任务输入 · 图片节点",
-      "本地媒体处理任务输入 · 图片节点",
       "知道了",
     );
     expectAttr(locateButton, "aria-label", "定位到Camera Node");
@@ -346,23 +343,6 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     await switchLocale("zh-Hans");
     expectText(tierTwoDialog, "删除将解除历史生成参考", "槽位 1 · 参考", "历史生成参考", "解除历史参考关联并彻底删除", "取消");
     await tierTwo.unmount();
-
-    const missingJobSourceULID = "SP4POGRT3D2BYKYXT4TGKOE6MM";
-    const missingJobSource = await render(usageElement({
-      asset: makeAsset({ id: "asset-video-src", kind: "video", name: "source.mp4" }),
-      tier: 1,
-      scopeExpanded: false,
-      expectedAffectedOutputIDs: [],
-      usages: [
-        usageEntry(1, "local_media_job_input", missingJobSourceULID, "local_media_job:job-2:0:source", "", "", "测试视频源"),
-        usageEntry(1, "local_media_job_input", "01JZZZZZZZZZZZZZZZZZZZZZZZ", "local_media_job:job-3:0:source", "", "", ""),
-      ],
-    }));
-    const missingJobDialog = missingJobSource.byTestID("asset-usage-dialog");
-    expectText(missingJobDialog, "测试视频源", "本地媒体处理任务输入 · 该节点已不在当前画布");
-    expect(missingJobDialog.textContent).not.toContain(missingJobSourceULID);
-    expect(missingJobDialog.textContent).not.toContain("01JZZZZZZZZZZZZZZZZZZZZZZZ");
-    await missingJobSource.unmount();
 
     const derivationRoleCases = [
       { kind: "video" as const, location: "derivation_input:0:source", enLabel: "Slot 1 · Source video", zhLabel: "槽位 1 · 原视频" },

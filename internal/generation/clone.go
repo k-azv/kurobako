@@ -47,7 +47,7 @@ func CloneProjectVersionStatements(ctx context.Context, store *platform.Store, s
 		newID := rand.Text()
 		versionIDMap[id] = newID
 		statements = append(statements, insertGenerationVersionStatement(
-			newID, nil, 0, dstProjectID, newNodeID, newOutputAssetID, int(versionNumber), createdAt,
+			newID, nil, dstProjectID, newNodeID, newOutputAssetID, int(versionNumber), createdAt,
 		))
 	}
 	return statements, versionIDMap, nil

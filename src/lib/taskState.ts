@@ -1,14 +1,42 @@
 import type {
   CancelOutcome,
-  CandidateSummary,
-  JobSummary,
+  ProjectTasksSnapshot,
   TaskAllowedAction,
+  TaskDriverKind,
   TaskStatus,
   TaskSummary,
+  TaskTargetKind,
 } from "@/api/client";
 import { formatPercent } from "@/lib/formatters";
 import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
-import { isActiveLocalMediaJobStatus, normalizedProgressPercent } from "@/lib/localMediaJobs";
+
+const LOCAL_MEDIA_OPERATIONS: Readonly<Record<string, () => string>> = {
+  video_trim: () => activeMessages().tasksLocalOpVideoTrim(),
+  video_speed: () => activeMessages().tasksLocalOpVideoSpeed(),
+  audio_fade: () => activeMessages().tasksLocalOpAudioFade(),
+  video_mux_audio: () => activeMessages().tasksLocalOpVideoMuxAudio(),
+  video_overlay_text: () => activeMessages().tasksLocalOpVideoOverlayText(),
+  video_overlay_watermark: () => activeMessages().tasksLocalOpVideoOverlayWatermark(),
+};
+
+export function localMediaOperationLabel(operation: string): string {
+  const label = LOCAL_MEDIA_OPERATIONS[operation];
+  return label ? label() : activeMessages().tasksLocalOpFallback();
+}
+
+export function normalizedProgressPercent(progress: number): number | undefined {
+  if (!Number.isFinite(progress) || progress <= 0) {
+    return undefined;
+  }
+  const percent = progress <= 1 ? Math.round(progress * 100) : Math.round(progress);
+  return Math.min(100, percent);
+}
+
+export function formatLocalMediaCompletedNotice(operation: string, nodeName: string): string {
+  return activeMessages().tasksLocalCompletedNotice(localMediaOperationLabel(operation), nodeName);
+}
+
+export type DisplayTaskStatus = TaskStatus | "partial_succeeded";
 
 const NON_TERMINAL_TASK_STATUSES = [
   "pending",
@@ -27,47 +55,85 @@ const ACTIVE_TASK_STATUSES = [
   "archiving",
 ] as const satisfies readonly TaskStatus[];
 
-const TERMINAL_TASK_STATUSES = [
+const TERMINAL_DISPLAY_STATUSES = [
   "succeeded",
   "partial_succeeded",
   "failed",
   "cancelled",
   "abandoned",
-] as const satisfies readonly TaskStatus[];
+] as const satisfies readonly DisplayTaskStatus[];
 
 type NonTerminalTaskStatus = (typeof NON_TERMINAL_TASK_STATUSES)[number];
 export type ActiveTaskStatus = (typeof ACTIVE_TASK_STATUSES)[number];
-export type TerminalTaskStatus = (typeof TERMINAL_TASK_STATUSES)[number];
+export type TerminalTaskStatus = (typeof TERMINAL_DISPLAY_STATUSES)[number];
 
 export type TaskAction = TaskAllowedAction;
-export type TaskLevelAction = Exclude<TaskAllowedAction, "retry">;
-export type CandidateLevelAction = Exclude<TaskAllowedAction, "stop" | "retry_failed">;
+export type TaskUnitAction = TaskAction;
+export type MemberLevelAction = Exclude<TaskAllowedAction, "stop" | "retry_failed">;
 
-export function candidateActionKey(taskID: string, candidateIndex: number): string {
-  return `${taskID}:${candidateIndex}`;
+export interface TaskUnit {
+  key: string;
+  id: string;
+  batch_id: string;
+  is_batch: boolean;
+  project_id: string;
+  node_id: string;
+  node_kind: string;
+  target_kind: TaskTargetKind;
+  driver_kind: TaskDriverKind;
+  operation: string;
+  source_node_id: string;
+  output_node_id: string;
+  provider_id: string;
+  model_id: string;
+  status: DisplayTaskStatus;
+  members: TaskSummary[];
+  requested_count: number;
+  succeeded_count: number;
+  failed_count: number;
+  cancelled_count: number;
+  uncertain_count: number;
+  progress: number;
+  finish_reason: string;
+  error_code: string;
+  error_params: Record<string, string>;
+  output_asset_id: string;
+  version_id: string;
+  version_number: number;
+  protected_mode: boolean;
+  allowed_actions: TaskUnitAction[];
+  created_at: number;
+  updated_at: number;
+  finished_at: number;
+  hidden_at: number;
 }
 
-export function hasPendingCandidateAction(
-  taskID: string,
-  pendingCandidateActions:
-    | Readonly<Record<string, CandidateLevelAction>>
-    | ReadonlyMap<string, CandidateLevelAction>,
+export function taskUnitKey(task: Pick<TaskSummary, "id" | "batch_id">): string {
+  return task.batch_id ? `b:${task.batch_id}` : `t:${task.id}`;
+}
+
+export function hasPendingMemberAction(
+  unit: Pick<TaskUnit, "members">,
+  pendingMemberActions:
+    | Readonly<Record<string, TaskAllowedAction>>
+    | ReadonlyMap<string, TaskAllowedAction>,
 ): boolean {
-  const prefix = `${taskID}:`;
-  if (pendingCandidateActions instanceof Map) {
-    for (const key of pendingCandidateActions.keys()) {
-      if (key.startsWith(prefix)) return true;
-    }
-    return false;
+  if (pendingMemberActions instanceof Map) {
+    return unit.members.some((member) => pendingMemberActions.has(member.id));
   }
-  return Object.keys(pendingCandidateActions).some((key) => key.startsWith(prefix));
+  return unit.members.some((member) => member.id in pendingMemberActions);
 }
 
-export function taskWithoutRetryAction(task: TaskSummary, nodeRemoved: boolean): TaskSummary {
-  if (!nodeRemoved || !task.allowed_actions.includes("retry_failed")) return task;
+export function unitWithoutRetryAction(unit: TaskUnit, nodeRemoved: boolean): TaskUnit {
+  if (!nodeRemoved) return unit;
+  const hasRetry =
+    unit.allowed_actions.includes("retry") || unit.allowed_actions.includes("retry_failed");
+  if (!hasRetry) return unit;
   return {
-    ...task,
-    allowed_actions: task.allowed_actions.filter((action) => action !== "retry_failed"),
+    ...unit,
+    allowed_actions: unit.allowed_actions.filter(
+      (action) => action !== "retry" && action !== "retry_failed",
+    ),
   };
 }
 
@@ -83,16 +149,16 @@ export function taskActionRetryLabel(action: TaskAction): string {
 }
 
 export interface TaskActionController {
-  pendingTaskActions: Readonly<Record<string, TaskLevelAction>>;
-  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
-  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
-  onTaskAction: (action: TaskLevelAction, taskID: string) => void;
-  onDismissTaskFeedback: (taskID: string) => void;
-  pendingCandidateActions: Readonly<Record<string, CandidateLevelAction>>;
-  candidateActionErrors: Readonly<Record<string, TaskActionFailure>>;
-  candidateActionNotices: Readonly<Record<string, TaskActionNotice>>;
-  onCandidateAction: (action: CandidateLevelAction, taskID: string, candidateIndex: number) => void;
-  onDismissCandidateFeedback: (taskID: string, candidateIndex: number) => void;
+  pendingUnitActions: Readonly<Record<string, TaskUnitAction>>;
+  unitActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  unitActionNotices: Readonly<Record<string, TaskActionNotice>>;
+  onUnitAction: (action: TaskUnitAction, unit: TaskUnit) => void;
+  onDismissUnitFeedback: (unitKey: string) => void;
+  pendingMemberActions: Readonly<Record<string, MemberLevelAction>>;
+  memberActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  memberActionNotices: Readonly<Record<string, TaskActionNotice>>;
+  onMemberAction: (action: MemberLevelAction, taskID: string) => void;
+  onDismissMemberFeedback: (taskID: string) => void;
 }
 
 export const TASK_ACTION_LABELS: Record<TaskAction, string> = {
@@ -258,46 +324,41 @@ export function useTaskErrorMessage(
   return task ? taskErrorMessage(task) : "";
 }
 
-export interface ProjectTaskView {
-  tasksByID: ReadonlyMap<string, TaskSummary>;
-  latestTaskByNode: Map<string, TaskSummary>;
-  activeTaskByNode: Map<string, TaskSummary>;
-  lockedNodeIDs: Set<string>;
-  nodeDisplayTaskByNode: Map<string, TaskSummary>;
-  nonTerminalCount: number;
-  unhandledFailedCount: number;
-  pinnedTasks: TaskSummary[];
-  recentCompletedTasks: TaskSummary[];
-  // 无需再处理且尚未清除的全部已完成记录；不受「最近完成」10 条截断影响，failed 不在其中
-  clearableCompletedIDs: string[];
+export interface TaskTargetNode {
+  nodeID: string;
+  isOutput: boolean;
 }
 
-export type UnifiedTaskListItem =
-  | {
-      kind: "generation";
-      key: string;
-      createdAt: number;
-      task: TaskSummary;
+export function taskTargetNode(
+  task:
+    | Pick<TaskSummary, "target_kind" | "status" | "node_id" | "source_node_id" | "output_node_id">
+    | Pick<TaskUnit, "target_kind" | "status" | "node_id" | "source_node_id" | "output_node_id">,
+): TaskTargetNode {
+  if (task.target_kind === "derived") {
+    if (task.status === "succeeded" && task.output_node_id) {
+      return { nodeID: task.output_node_id, isOutput: true };
     }
-  | {
-      kind: "local_media";
-      key: string;
-      createdAt: number;
-      job: JobSummary;
-    };
+    return { nodeID: task.source_node_id, isOutput: false };
+  }
+  return { nodeID: task.node_id, isOutput: false };
+}
 
-export interface UnifiedTaskListView {
+export interface ProjectTaskView {
+  tasksByID: ReadonlyMap<string, TaskSummary>;
+  unitsByKey: ReadonlyMap<string, TaskUnit>;
+  latestUnitByNode: Map<string, TaskUnit>;
+  activeUnitByNode: Map<string, TaskUnit>;
+  lockedNodeIDs: Set<string>;
+  nodeDisplayUnitByNode: Map<string, TaskUnit>;
   nonTerminalCount: number;
   unhandledFailedCount: number;
-  pinnedItems: UnifiedTaskListItem[];
-  recentCompletedItems: UnifiedTaskListItem[];
-  clearableCompletedKeys: string[];
-  clearableGenerationTaskIDs: string[];
-  clearableLocalJobIDs: string[];
+  pinnedUnits: TaskUnit[];
+  recentCompletedUnits: TaskUnit[];
+  clearableCompletedUnitKeys: string[];
 }
 
 export interface ConfigurationTaskActionFeedback {
-  task?: TaskSummary;
+  unit?: TaskUnit;
   pendingAction?: TaskAction;
   error?: TaskActionFailure;
 }
@@ -309,56 +370,223 @@ export interface NodeTaskOverlayState {
   progress: number | undefined;
 }
 
-function isNonTerminalTaskStatus(status: TaskStatus): status is NonTerminalTaskStatus {
-  return (NON_TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status);
+function isNonTerminalTaskStatus(status: DisplayTaskStatus): status is NonTerminalTaskStatus {
+  return (NON_TERMINAL_TASK_STATUSES as readonly DisplayTaskStatus[]).includes(status);
 }
 
-export function isActiveTaskStatus(status: TaskStatus): status is ActiveTaskStatus {
-  return (ACTIVE_TASK_STATUSES as readonly TaskStatus[]).includes(status);
+export function isActiveTaskStatus(status: DisplayTaskStatus): status is ActiveTaskStatus {
+  return (ACTIVE_TASK_STATUSES as readonly DisplayTaskStatus[]).includes(status);
 }
 
-export function isTerminalTaskStatus(status: TaskStatus): status is TerminalTaskStatus {
-  return (TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status);
+export function isTerminalTaskStatus(status: DisplayTaskStatus): status is TerminalTaskStatus {
+  return (TERMINAL_DISPLAY_STATUSES as readonly DisplayTaskStatus[]).includes(status);
 }
 
-function isBatchTask(task: Pick<TaskSummary, "requested_count">): boolean {
-  return task.requested_count > 1;
+function aggregateUnitStatus(members: readonly TaskSummary[]): DisplayTaskStatus {
+  if (members.length === 1) return members[0]!.status;
+  let hasSubmitting = false;
+  let hasArchiving = false;
+  let hasRunning = false;
+  let hasQueued = false;
+  let hasPending = false;
+  let hasUncertain = false;
+  let succeeded = 0;
+  let failed = 0;
+  let cancelled = 0;
+  let abandoned = 0;
+
+  for (const member of members) {
+    switch (member.status) {
+      case "submitting":
+        hasSubmitting = true;
+        break;
+      case "archiving":
+        hasArchiving = true;
+        break;
+      case "running":
+        hasRunning = true;
+        break;
+      case "queued":
+        hasQueued = true;
+        break;
+      case "pending":
+        hasPending = true;
+        break;
+      case "uncertain":
+        hasUncertain = true;
+        break;
+      case "succeeded":
+        succeeded += 1;
+        break;
+      case "failed":
+        failed += 1;
+        break;
+      case "cancelled":
+        cancelled += 1;
+        break;
+      case "abandoned":
+        abandoned += 1;
+        break;
+    }
+  }
+  if (hasSubmitting) return "submitting";
+  if (hasArchiving) return "archiving";
+  if (hasRunning) return "running";
+  if (hasQueued) return "queued";
+  if (hasPending) return "pending";
+  if (hasUncertain) return "uncertain";
+  if (succeeded > 0 && failed > 0) return "partial_succeeded";
+  if (succeeded > 0) return "succeeded";
+  if (failed > 0) return "failed";
+  if (cancelled > 0) return "cancelled";
+  if (abandoned > 0) return "abandoned";
+  return "failed";
+}
+
+export function deriveTaskUnit(rawMembers: readonly TaskSummary[]): TaskUnit {
+  const members = [...rawMembers].sort((left, right) => {
+    if (left.batch_index !== right.batch_index) {
+      return left.batch_index - right.batch_index;
+    }
+    if (left.id < right.id) return -1;
+    if (left.id > right.id) return 1;
+    return 0;
+  });
+  const first = members[0]!;
+  const isBatch = members.length > 1 || first.batch_id !== "";
+  const status = aggregateUnitStatus(members);
+  let succeededCount = 0;
+  let failedCount = 0;
+  let cancelledCount = 0;
+  let uncertainCount = 0;
+  let progressSum = 0;
+  let createdAt = first.created_at;
+  let updatedAt = first.updated_at;
+  let maxFinishedAt = 0;
+  let allTerminal = true;
+  let allHidden = true;
+  let minHiddenAt = first.hidden_at;
+  let protectedMode = false;
+  let primaryOutput: TaskSummary | undefined;
+  let primaryError: TaskSummary | undefined;
+
+  for (const member of members) {
+    if (member.status === "succeeded") {
+      succeededCount += 1;
+      if (!primaryOutput && member.output_asset_id) primaryOutput = member;
+    } else if (member.status === "failed") {
+      failedCount += 1;
+      if (!primaryError && member.error_code) primaryError = member;
+    } else if (member.status === "cancelled") {
+      cancelledCount += 1;
+    } else if (member.status === "uncertain") {
+      uncertainCount += 1;
+      if (!primaryError && member.error_code) primaryError = member;
+    }
+    progressSum += member.progress;
+    if (member.created_at < createdAt) createdAt = member.created_at;
+    if (member.updated_at > updatedAt) updatedAt = member.updated_at;
+    if (member.finished_at > maxFinishedAt) maxFinishedAt = member.finished_at;
+    if (isNonTerminalTaskStatus(member.status)) allTerminal = false;
+    if (member.hidden_at === 0) allHidden = false;
+    else if (minHiddenAt === 0 || member.hidden_at < minHiddenAt) minHiddenAt = member.hidden_at;
+    if (member.protected_mode) protectedMode = true;
+  }
+
+  const allowedActions: TaskUnitAction[] = isBatch
+    ? [...(first.batch_allowed_actions ?? [])]
+    : [...first.allowed_actions];
+
+  return {
+    key: taskUnitKey(first),
+    id: first.id,
+    batch_id: first.batch_id,
+    is_batch: isBatch,
+    project_id: first.project_id,
+    node_id: first.node_id,
+    node_kind: first.node_kind,
+    target_kind: first.target_kind,
+    driver_kind: first.driver_kind,
+    operation: first.operation,
+    source_node_id: first.source_node_id,
+    output_node_id: primaryOutput?.output_node_id ?? first.output_node_id,
+    provider_id: first.provider_id,
+    model_id: first.model_id,
+    status,
+    members,
+    requested_count: members.length,
+    succeeded_count: succeededCount,
+    failed_count: failedCount,
+    cancelled_count: cancelledCount,
+    uncertain_count: uncertainCount,
+    progress: members.length > 0 ? progressSum / members.length : 0,
+    finish_reason: primaryOutput?.finish_reason ?? first.finish_reason,
+    error_code: primaryError?.error_code ?? first.error_code,
+    error_params: primaryError?.error_params ?? first.error_params,
+    output_asset_id: primaryOutput?.output_asset_id ?? first.output_asset_id,
+    version_id: primaryOutput?.version_id ?? first.version_id,
+    version_number: primaryOutput?.version_number ?? first.version_number,
+    protected_mode: protectedMode,
+    allowed_actions: allowedActions,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    finished_at: allTerminal ? maxFinishedAt : 0,
+    hidden_at: allHidden ? minHiddenAt : 0,
+  };
+}
+
+function groupTasksIntoUnits(tasks: readonly TaskSummary[]): TaskUnit[] {
+  const byKey = new Map<string, TaskSummary[]>();
+  for (const task of tasks) {
+    const key = taskUnitKey(task);
+    const group = byKey.get(key);
+    if (group) group.push(task);
+    else byKey.set(key, [task]);
+  }
+  const units: TaskUnit[] = [];
+  for (const members of byKey.values()) {
+    units.push(deriveTaskUnit(members));
+  }
+  return units;
+}
+
+function isActionableFailedUnit(
+  unit: Pick<TaskUnit, "status" | "succeeded_count" | "failed_count">,
+): boolean {
+  return isTerminalTaskStatus(unit.status) && unit.succeeded_count === 0 && unit.failed_count > 0;
 }
 
 function batchCompletedCount(
-  task: Pick<
-    TaskSummary,
-    "requested_count" | "succeeded_count" | "failed_count" | "cancelled_count"
-  >,
+  unit: Pick<TaskUnit, "requested_count" | "succeeded_count" | "failed_count" | "cancelled_count">,
 ): number {
-  const finished = task.succeeded_count + task.failed_count + task.cancelled_count;
-  return Math.min(task.requested_count, Math.max(0, finished));
+  const finished = unit.succeeded_count + unit.failed_count + unit.cancelled_count;
+  return Math.min(unit.requested_count, Math.max(0, finished));
 }
 
 export function taskBatchFailureSummary(
-  task: Pick<TaskSummary, "failed_count" | "cancelled_count" | "uncertain_count">,
+  unit: Pick<TaskUnit, "failed_count" | "cancelled_count" | "uncertain_count">,
 ): string {
   const messages = activeMessages();
   const parts: string[] = [];
-  if (task.failed_count > 0) parts.push(messages.tasksBatchFailedCount(task.failed_count));
-  if (task.cancelled_count > 0) parts.push(messages.tasksBatchCancelledCount(task.cancelled_count));
-  if (task.uncertain_count > 0) parts.push(messages.tasksBatchUncertainCount(task.uncertain_count));
+  if (unit.failed_count > 0) parts.push(messages.tasksBatchFailedCount(unit.failed_count));
+  if (unit.cancelled_count > 0) parts.push(messages.tasksBatchCancelledCount(unit.cancelled_count));
+  if (unit.uncertain_count > 0) parts.push(messages.tasksBatchUncertainCount(unit.uncertain_count));
   if (parts.length === 0) return "";
   return parts.join(activeLocale().startsWith("zh") ? "，" : ", ");
 }
 
-export function taskProgressPercent(task: Pick<TaskSummary, "progress">): number | undefined {
-  return normalizedProgressPercent(task.progress);
+export function taskProgressPercent(unit: Pick<TaskUnit, "progress">): number | undefined {
+  return normalizedProgressPercent(unit.progress);
 }
 
 type TaskLabelInput = Pick<
-  TaskSummary,
+  TaskUnit,
   "status" | "progress" | "requested_count" | "succeeded_count" | "failed_count" | "cancelled_count"
 >;
 
 export function taskStatusLabel(task: TaskLabelInput): string {
   const messages = activeMessages();
-  const batch = isBatchTask(task);
+  const batch = task.requested_count > 1;
   const completed = batchCompletedCount(task);
   const withCount = (label: string) =>
     batch ? messages.tasksStatusWithCount(label, completed, task.requested_count) : label;
@@ -401,9 +629,20 @@ export function taskStatusLabel(task: TaskLabelInput): string {
   }
 }
 
+export function memberStatusLabel(member: Pick<TaskSummary, "status" | "progress">): string {
+  return taskStatusLabel({
+    status: member.status,
+    progress: member.progress,
+    requested_count: 1,
+    succeeded_count: member.status === "succeeded" ? 1 : 0,
+    failed_count: member.status === "failed" ? 1 : 0,
+    cancelled_count: member.status === "cancelled" ? 1 : 0,
+  });
+}
+
 function taskNodeBadgeLabel(task: TaskLabelInput): string {
   const messages = activeMessages();
-  const batch = isBatchTask(task);
+  const batch = task.requested_count > 1;
   const completed = batchCompletedCount(task);
   const withCount = (label: string, count = completed) =>
     batch ? messages.tasksNodeBadgeWithCount(label, count, task.requested_count) : label;
@@ -437,12 +676,10 @@ function taskNodeBadgeLabel(task: TaskLabelInput): string {
 }
 
 export function taskNodeOverlayState(
-  task: TaskSummary | null | undefined,
+  unit: TaskUnit | null | undefined,
 ): NodeTaskOverlayState | null {
-  if (!task) {
-    return null;
-  }
-  switch (task.status) {
+  if (!unit) return null;
+  switch (unit.status) {
     case "pending":
     case "submitting":
     case "queued":
@@ -450,28 +687,28 @@ export function taskNodeOverlayState(
     case "archiving":
       return {
         tone: "active",
-        badgeLabel: taskNodeBadgeLabel(task),
+        badgeLabel: taskNodeBadgeLabel(unit),
         showProgress: true,
-        progress: taskProgressPercent(task),
+        progress: taskProgressPercent(unit),
       };
     case "uncertain":
       return {
         tone: "uncertain",
-        badgeLabel: taskNodeBadgeLabel(task),
+        badgeLabel: taskNodeBadgeLabel(unit),
         showProgress: false,
         progress: undefined,
       };
     case "failed":
       return {
         tone: "failed",
-        badgeLabel: taskNodeBadgeLabel(task),
+        badgeLabel: taskNodeBadgeLabel(unit),
         showProgress: false,
         progress: undefined,
       };
     case "partial_succeeded":
       return {
         tone: "partial",
-        badgeLabel: taskStatusLabel(task),
+        badgeLabel: taskStatusLabel(unit),
         showProgress: false,
         progress: undefined,
       };
@@ -571,13 +808,13 @@ const CONNECTION_FAILURE_CODES = new Set([
 ]);
 
 export function taskFailureGuidance(
-  task: Pick<TaskSummary, "status" | "error_code"> | null | undefined,
+  unit: Pick<TaskUnit, "status" | "error_code" | "driver_kind"> | null | undefined,
 ): TaskFailureGuidance | null {
-  if (task?.status !== "failed") {
+  if (unit?.status !== "failed" || unit.driver_kind === "local") {
     return null;
   }
   const messages = activeMessages();
-  const code = task.error_code?.trim() ?? "";
+  const code = unit.error_code?.trim() ?? "";
   if (CREDENTIAL_FAILURE_CODES.has(code)) {
     return {
       kind: "credential",
@@ -622,20 +859,7 @@ export function nodeKindTaskTitle(nodeKind: string): string {
   }
 }
 
-export function candidateStatusLabel(
-  candidate: Pick<CandidateSummary, "status" | "progress">,
-): string {
-  return taskStatusLabel({
-    status: candidate.status,
-    progress: candidate.progress,
-    requested_count: 1,
-    succeeded_count: candidate.status === "succeeded" ? 1 : 0,
-    failed_count: candidate.status === "failed" ? 1 : 0,
-    cancelled_count: candidate.status === "cancelled" ? 1 : 0,
-  });
-}
-
-export function reconcileTaskActionResult(
+export function reconcileTaskRecordResult(
   cached: TaskSummary | undefined,
   updated: TaskSummary,
   beforeTask: TaskSummary | undefined,
@@ -643,7 +867,6 @@ export function reconcileTaskActionResult(
 ): TaskSummary {
   if (!cached) return updated;
   if (options?.allowReopen) {
-    // 仅当缓存仍停留在请求发起前旧终态时写入重开结果，防止事件流先推进后被迟到 pending 响应倒退
     if (!beforeTask) return cached;
     return cached.status === beforeTask.status && cached.updated_at === beforeTask.updated_at
       ? updated
@@ -655,59 +878,41 @@ export function reconcileTaskActionResult(
   if (cached.updated_at > updated.updated_at) {
     return cached;
   }
-  // 并发兄弟候选动作：按候选 updated_at 合并，避免迟到的兄弟快照倒退已完成的兄弟状态
-  if (cached.candidates.length > 0 && updated.candidates.length === cached.candidates.length) {
-    const mergedCandidates = updated.candidates.map((cand) => {
-      const existing = cached.candidates.find(
-        (item) => item.candidate_index === cand.candidate_index,
-      );
-      if (!existing) return cand;
-      if (isTerminalTaskStatus(existing.status) && !isTerminalTaskStatus(cand.status)) {
-        return existing;
-      }
-      if (existing.updated_at > cand.updated_at) {
-        return existing;
-      }
-      return cand;
-    });
-    if (mergedCandidates.some((cand, index) => cand !== updated.candidates[index])) {
-      return {
-        ...updated,
-        candidates: mergedCandidates,
-        updated_at: Math.max(cached.updated_at, updated.updated_at),
-      };
-    }
-  }
   return updated;
 }
 
-export function canRetryTaskAction(
-  task: TaskSummary | undefined,
+export function canRetryUnitAction(
+  unit: TaskUnit | undefined,
   failure: TaskActionFailure | undefined,
 ): boolean {
-  return Boolean(task && failure && task.allowed_actions.includes(failure.action));
+  return Boolean(unit && failure && unit.allowed_actions.includes(failure.action));
 }
 
-export function canRetryCandidateAction(
-  candidate: CandidateSummary | undefined,
+export function canRetryMemberAction(
+  member: TaskSummary | undefined,
   failure: TaskActionFailure | undefined,
 ): boolean {
-  return Boolean(candidate && failure && candidate.allowed_actions.includes(failure.action));
+  return Boolean(
+    member &&
+    failure &&
+    failure.action !== "retry_failed" &&
+    member.allowed_actions.includes(failure.action),
+  );
 }
 
 export function configurationTaskActionFeedback(
   nodeID: string | null,
   view: ProjectTaskView,
-  pendingTaskActions: Readonly<Record<string, TaskAction>>,
-  taskActionErrors: Readonly<Record<string, TaskActionFailure>>,
+  pendingUnitActions: Readonly<Record<string, TaskAction>>,
+  unitActionErrors: Readonly<Record<string, TaskActionFailure>>,
 ): ConfigurationTaskActionFeedback {
   if (!nodeID) return {};
-  const task = view.activeTaskByNode.get(nodeID) ?? view.latestTaskByNode.get(nodeID);
-  if (!task) return {};
+  const unit = view.activeUnitByNode.get(nodeID) ?? view.latestUnitByNode.get(nodeID);
+  if (!unit) return {};
   return {
-    task,
-    pendingAction: pendingTaskActions[task.id],
-    error: taskActionErrors[task.id],
+    unit,
+    pendingAction: pendingUnitActions[unit.key],
+    error: unitActionErrors[unit.key],
   };
 }
 
@@ -723,178 +928,118 @@ export function hasTaskLockedNode(
   return false;
 }
 
-export function deriveProjectTaskView(
-  tasks: TaskSummary[],
-  dismissedTaskIDs: ReadonlySet<string>,
-): ProjectTaskView {
-  const orderedTasks = [...tasks].sort(compareTasks);
+function compareUnitsByCreatedDesc(first: TaskUnit, second: TaskUnit): number {
+  if (first.created_at !== second.created_at) {
+    return second.created_at - first.created_at;
+  }
+  if (first.key < second.key) return 1;
+  if (first.key > second.key) return -1;
+  return 0;
+}
+
+function compareUnitsByFinishedDesc(first: TaskUnit, second: TaskUnit): number {
+  if (first.finished_at !== second.finished_at) {
+    return second.finished_at - first.finished_at;
+  }
+  return compareUnitsByCreatedDesc(first, second);
+}
+
+export function deriveProjectTaskView(snapshot: ProjectTasksSnapshot): ProjectTaskView {
   const tasksByID = new Map<string, TaskSummary>();
-  const latestTaskByNode = new Map<string, TaskSummary>();
-  const activeTaskByNode = new Map<string, TaskSummary>();
-
-  for (const task of orderedTasks) {
+  for (const task of snapshot.node_latest_tasks) {
     tasksByID.set(task.id, task);
-    if (!latestTaskByNode.has(task.node_id)) {
-      latestTaskByNode.set(task.node_id, task);
-    }
-    if (isNonTerminalTaskStatus(task.status) && !activeTaskByNode.has(task.node_id)) {
-      activeTaskByNode.set(task.node_id, task);
+  }
+  for (const task of snapshot.list_tasks) {
+    tasksByID.set(task.id, task);
+  }
+
+  const listUnits = groupTasksIntoUnits(snapshot.list_tasks).sort(compareUnitsByCreatedDesc);
+  const latestUnits = groupTasksIntoUnits(snapshot.node_latest_tasks).sort(
+    compareUnitsByCreatedDesc,
+  );
+
+  const unitsByKey = new Map<string, TaskUnit>();
+  for (const unit of latestUnits) {
+    unitsByKey.set(unit.key, unit);
+  }
+  for (const unit of listUnits) {
+    unitsByKey.set(unit.key, unit);
+  }
+
+  const latestUnitByNode = new Map<string, TaskUnit>();
+  for (const unit of latestUnits) {
+    if (unit.target_kind === "derived") continue;
+    if (!latestUnitByNode.has(unit.node_id)) {
+      latestUnitByNode.set(unit.node_id, unit);
     }
   }
 
-  const unhandledFailedIDs = new Set<string>();
+  const activeUnitByNode = new Map<string, TaskUnit>();
+  for (const unit of listUnits) {
+    if (unit.target_kind === "derived") continue;
+    if (isNonTerminalTaskStatus(unit.status) && !activeUnitByNode.has(unit.node_id)) {
+      activeUnitByNode.set(unit.node_id, unit);
+    }
+  }
+
+  const pinnedUnits: TaskUnit[] = [];
+  const completedUnits: TaskUnit[] = [];
   let nonTerminalCount = 0;
-  for (const task of orderedTasks) {
-    if (isNonTerminalTaskStatus(task.status)) {
+  let unhandledFailedCount = 0;
+
+  for (const unit of listUnits) {
+    if (isNonTerminalTaskStatus(unit.status)) {
       nonTerminalCount += 1;
+      pinnedUnits.push(unit);
       continue;
     }
-    if (
-      task.status === "failed" &&
-      !activeTaskByNode.has(task.node_id) &&
-      latestTaskByNode.get(task.node_id)?.id === task.id &&
-      !dismissedTaskIDs.has(task.id)
-    ) {
-      unhandledFailedIDs.add(task.id);
+    if (unit.hidden_at !== 0) {
+      continue;
     }
+    if (isActionableFailedUnit(unit)) {
+      if (unit.target_kind === "derived") {
+        unhandledFailedCount += 1;
+        pinnedUnits.push(unit);
+      } else if (
+        !activeUnitByNode.has(unit.node_id) &&
+        latestUnitByNode.get(unit.node_id)?.key === unit.key
+      ) {
+        unhandledFailedCount += 1;
+        pinnedUnits.push(unit);
+      }
+      continue;
+    }
+    completedUnits.push(unit);
   }
 
-  const unhandledFailedCount = unhandledFailedIDs.size;
-  const pinnedTasks = orderedTasks.filter(
-    (task) => isNonTerminalTaskStatus(task.status) || unhandledFailedIDs.has(task.id),
-  );
-  const completedTasks = orderedTasks.filter(
-    (task) =>
-      (task.status === "succeeded" ||
-        task.status === "partial_succeeded" ||
-        task.status === "cancelled" ||
-        task.status === "abandoned") &&
-      !dismissedTaskIDs.has(task.id),
-  );
-  const recentCompletedTasks = completedTasks.slice(0, 10);
-  const clearableCompletedIDs = completedTasks.map((task) => task.id);
-  const lockedNodeIDs = new Set(activeTaskByNode.keys());
-  const nodeDisplayTaskByNode = new Map<string, TaskSummary>();
+  pinnedUnits.sort(compareUnitsByCreatedDesc);
+  completedUnits.sort(compareUnitsByFinishedDesc);
 
-  for (const [nodeID, task] of latestTaskByNode) {
-    const activeTask = activeTaskByNode.get(nodeID);
-    if (activeTask) {
-      nodeDisplayTaskByNode.set(nodeID, activeTask);
-      continue;
-    }
-    if (task.status === "failed" || task.status === "partial_succeeded") {
-      nodeDisplayTaskByNode.set(nodeID, task);
+  const lockedNodeIDs = new Set(activeUnitByNode.keys());
+  const nodeDisplayUnitByNode = new Map<string, TaskUnit>();
+
+  // Active reopened historical batches take precedence over the node's latest created unit until settled.
+  for (const [nodeID, activeUnit] of activeUnitByNode) {
+    nodeDisplayUnitByNode.set(nodeID, activeUnit);
+  }
+  for (const [nodeID, latestUnit] of latestUnitByNode) {
+    if (nodeDisplayUnitByNode.has(nodeID)) continue;
+    if (latestUnit.status === "failed" || latestUnit.status === "partial_succeeded") {
+      nodeDisplayUnitByNode.set(nodeID, latestUnit);
     }
   }
 
   return {
     tasksByID,
-    latestTaskByNode,
-    activeTaskByNode,
+    unitsByKey,
+    latestUnitByNode,
+    activeUnitByNode,
     lockedNodeIDs,
-    nodeDisplayTaskByNode,
+    nodeDisplayUnitByNode,
     nonTerminalCount,
     unhandledFailedCount,
-    pinnedTasks,
-    recentCompletedTasks,
-    clearableCompletedIDs,
-  };
-}
-
-function compareTasks(first: TaskSummary, second: TaskSummary): number {
-  if (first.created_at !== second.created_at) {
-    return second.created_at - first.created_at;
-  }
-  if (first.id === second.id) {
-    return 0;
-  }
-  return first.id < second.id ? 1 : -1;
-}
-
-function compareUnifiedItems(first: UnifiedTaskListItem, second: UnifiedTaskListItem): number {
-  if (first.createdAt !== second.createdAt) {
-    return second.createdAt - first.createdAt;
-  }
-  if (first.key === second.key) {
-    return 0;
-  }
-  return first.key < second.key ? 1 : -1;
-}
-
-export function deriveUnifiedTaskListView(
-  projectTaskView: ProjectTaskView,
-  localJobs: readonly JobSummary[],
-  dismissedLocalJobIDs: ReadonlySet<string> = new Set(),
-): UnifiedTaskListView {
-  const pinnedItems: UnifiedTaskListItem[] = projectTaskView.pinnedTasks.map((task) => ({
-    kind: "generation",
-    key: `generation:${task.id}`,
-    createdAt: task.created_at,
-    task,
-  }));
-
-  const completedItems: UnifiedTaskListItem[] = [];
-  const clearableGenerationTaskIDs: string[] = [];
-  for (const taskID of projectTaskView.clearableCompletedIDs) {
-    const task = projectTaskView.tasksByID.get(taskID);
-    if (!task) continue;
-    clearableGenerationTaskIDs.push(task.id);
-    completedItems.push({
-      kind: "generation",
-      key: `generation:${task.id}`,
-      createdAt: task.created_at,
-      task,
-    });
-  }
-
-  let localActiveCount = 0;
-  let localUnhandledFailedCount = 0;
-  const clearableLocalJobIDs: string[] = [];
-
-  for (const job of localJobs) {
-    if (isActiveLocalMediaJobStatus(job.status)) {
-      localActiveCount += 1;
-      pinnedItems.push({
-        kind: "local_media",
-        key: `local_media:${job.id}`,
-        createdAt: job.created_at,
-        job,
-      });
-      continue;
-    }
-    if (job.status === "failed") {
-      if (!dismissedLocalJobIDs.has(job.id)) {
-        localUnhandledFailedCount += 1;
-        pinnedItems.push({
-          kind: "local_media",
-          key: `local_media:${job.id}`,
-          createdAt: job.created_at,
-          job,
-        });
-      }
-      continue;
-    }
-    if (!dismissedLocalJobIDs.has(job.id)) {
-      clearableLocalJobIDs.push(job.id);
-      completedItems.push({
-        kind: "local_media",
-        key: `local_media:${job.id}`,
-        createdAt: job.created_at,
-        job,
-      });
-    }
-  }
-
-  pinnedItems.sort(compareUnifiedItems);
-  completedItems.sort(compareUnifiedItems);
-
-  return {
-    nonTerminalCount: projectTaskView.nonTerminalCount + localActiveCount,
-    unhandledFailedCount: projectTaskView.unhandledFailedCount + localUnhandledFailedCount,
-    pinnedItems,
-    recentCompletedItems: completedItems.slice(0, 10),
-    clearableCompletedKeys: completedItems.map((item) => item.key),
-    clearableGenerationTaskIDs,
-    clearableLocalJobIDs,
+    pinnedUnits,
+    recentCompletedUnits: completedUnits.slice(0, 10),
+    clearableCompletedUnitKeys: completedUnits.map((unit) => unit.key),
   };
 }

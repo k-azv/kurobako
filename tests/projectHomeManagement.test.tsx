@@ -40,7 +40,7 @@ async function mountProjectHome(initialProjects: Project[], options: MountOption
     "Projects.ListProjects": () => structuredClone(projects),
     "Projects.GetProject": (id) => structuredClone(find(id)!),
     "Projects.GetCanvas": (id) => ({ project: find(id), nodes: [] }),
-    "Generation.ListProjectTasks": () => [],
+    "Generation.GetProjectTasksSnapshot": () => ({ list_tasks: [], node_latest_tasks: [] }),
     "Projects.RenameProject": (id, name) => {
       const idx = projects.findIndex((item) => item.id === id);
       if (idx < 0) throw appError("project_not_found");
@@ -121,7 +121,7 @@ async function mountProjectHome(initialProjects: Project[], options: MountOption
   const seedProjectCaches = (id: string) => {
     client.setQueryData(queryKeys.projects.detail(id), makeProject({ id }));
     client.setQueryData(queryKeys.projects.summary(id), makeProject({ id }));
-    client.setQueryData(queryKeys.tasks.project(id), []);
+    client.setQueryData(queryKeys.tasks.project(id), { list_tasks: [], node_latest_tasks: [] });
     client.setQueryData(queryKeys.library.list("project", id), {
       folders: [],
       asset_items: [],
@@ -296,7 +296,10 @@ describe("project card menu and deletion", () => {
     await home.waitID("workspace");
     expect(home.queryTestID("delete-project-dialog")).toBeNull();
     expect(home.client.getQueryData(queryKeys.projects.summary("alpha"))).not.toBeUndefined();
-    expect(home.client.getQueryData(queryKeys.tasks.project("alpha"))).toEqual([]);
+    expect(home.client.getQueryData(queryKeys.tasks.project("alpha"))).toEqual({
+      list_tasks: [],
+      node_latest_tasks: [],
+    });
     expect(
       home.client.getQueryData(queryKeys.library.list("project", "alpha")),
     ).not.toBeUndefined();

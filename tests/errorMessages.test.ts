@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   formatApiError,
-  generateImageInpaint,
+  submitImageInpaintTask,
   uploadDerivedImageNode,
   uploadPendingMedia,
 } from "@/api/client";
@@ -160,8 +160,8 @@ describe("structured AppError decoding and bilingual rendering", () => {
     const cases: Array<[string, string, string]> = [
       [
         "unsupported_image_edit_model",
-        "Selected model does not support image angle editing",
-        "所选模型不支持改变视角",
+        "Selected model does not support this image edit",
+        "所选模型不支持该图片编辑",
       ],
       ["provider_id_required", "Provider ID is required", "缺少供应商标识"],
       ["model_id_required", "Model ID is required", "缺少模型标识"],
@@ -304,12 +304,6 @@ describe("structured AppError decoding and bilingual rendering", () => {
       ],
       ["local_transcode_failed", "Local media processing failed", "本地媒体处理失败"],
       ["local_transcode_interrupted", "Local media processing was interrupted", "本地媒体处理已中断"],
-      ["local_job_not_found", "Local media job not found", "本地媒体处理任务不存在"],
-      [
-        "local_job_state_conflict",
-        "Local media job has already finished and cannot be changed",
-        "本地媒体处理任务已结束，无法变更状态",
-      ],
       [
         "video_mux_invalid_params",
         "Invalid audio mux settings. Check the selected tracks and options",
@@ -527,13 +521,11 @@ test("uploadDerivedImageNode normalizes Blob to File, encodes query params, and 
   }
 });
 
-test("generateImageInpaint posts multipart form with AbortSignal and maps inpaint and provider error codes", async () => {
+test("submitImageInpaintTask posts multipart guide form and maps image edit and provider error codes", async () => {
   const originalFetch = globalThis.fetch;
   const originalMygo = Reflect.get(globalThis, "mygo");
   let capturedURL: URL | undefined;
   let capturedBody: BodyInit | null | undefined;
-  let capturedSignal: AbortSignal | null | undefined;
-  const controller = new AbortController();
   try {
     Object.assign(globalThis, {
       mygo: {
@@ -548,30 +540,31 @@ test("generateImageInpaint posts multipart form with AbortSignal and maps inpain
     globalThis.fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
       capturedURL = input instanceof URL ? input : new URL(String(input));
       capturedBody = init?.body;
-      capturedSignal = init?.signal ?? null;
-      return new Response(new Uint8Array([137, 80, 78, 71]), {
-        status: 200,
-        headers: { "Content-Type": "image/png" },
-      });
+      return new Response(
+        JSON.stringify({
+          node: { x: 360, y: 100, width: 224, height: 224, z_index: 2, node: { id: "inpaint-1" } },
+          source_node_id: "node-1",
+          task: { id: "task-1" },
+          linked_edge: true,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
     }) as unknown as typeof fetch;
 
-    const blob = await generateImageInpaint({
+    const result = await submitImageInpaintTask({
       projectID: "proj-1",
       sourceNodeID: "node-1",
       sourceAssetID: "asset-1",
       providerID: "prov-minimax",
       modelID: "MiniMax-H3-Image",
       prompt: "换成一束花",
-      resolution: "2K",
-      original: new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
       guide: new Blob([new Uint8Array([4, 5, 6])], { type: "image/png" }),
-      signal: controller.signal,
     });
 
-    expect(blob.size).toBe(4);
-    expect(capturedURL?.pathname).toBe("/upload/image-inpaint-generate");
+    expect(result.task.id).toBe("task-1");
+    expect(result.linked_edge).toBe(true);
+    expect(capturedURL?.pathname).toBe("/upload/image-inpaint-task");
     expect(capturedURL?.searchParams.get("token")).toBe("secret");
-    expect(capturedSignal).toBe(controller.signal);
     expect(capturedBody).toBeInstanceOf(FormData);
     const form = capturedBody as FormData;
     expect(form.get("project_id")).toBe("proj-1");
@@ -580,20 +573,14 @@ test("generateImageInpaint posts multipart form with AbortSignal and maps inpain
     expect(form.get("provider_id")).toBe("prov-minimax");
     expect(form.get("model_id")).toBe("MiniMax-H3-Image");
     expect(form.get("prompt")).toBe("换成一束花");
-    expect(form.get("resolution")).toBe("2K");
-    expect(form.get("original")).toBeInstanceOf(File);
+    expect(form.get("resolution")).toBeNull();
+    expect(form.get("original")).toBeNull();
     expect(form.get("guide")).toBeInstanceOf(File);
 
     setLocaleForTest("zh-Hans");
-    expect(formatApiError('kurobako_err:{"code":"inpaint_model_unsupported"}', "general")).toBe(
-      "所选模型不支持局部重绘",
-    );
     expect(
       formatApiError('kurobako_err:{"code":"inpaint_prompt_too_long","params":{"max":"4000"}}', "general"),
     ).toBe("修改提示词超过 4000 个字符上限");
-    expect(formatApiError('kurobako_err:{"code":"inpaint_invalid_resolution"}', "general")).toBe(
-      "不支持的局部重绘分辨率档位",
-    );
     expect(formatApiError('kurobako_err:{"code":"rate_limited"}', "general")).not.toBe(
       "内部错误",
     );
@@ -603,10 +590,6 @@ test("generateImageInpaint posts multipart form with AbortSignal and maps inpain
     expect(
       formatApiError('kurobako_err:{"code":"input_too_large","params":{"maxMiB":"64"}}', "general"),
     ).toContain("64");
-    setLocaleForTest("en");
-    expect(formatApiError('kurobako_err:{"code":"inpaint_model_unsupported"}', "general")).toBe(
-      "Selected model does not support image inpainting",
-    );
   } finally {
     globalThis.fetch = originalFetch;
     if (originalMygo === undefined) {

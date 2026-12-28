@@ -1,4 +1,4 @@
-import type { CanvasNode, NodeVersion, TaskSummary } from "@/api/client";
+import type { CanvasNode, NodeVersion } from "@/api/client";
 import {
   discardFailedEntityWrite,
   retryFailedEntityWrites,
@@ -22,6 +22,7 @@ import {
   type TaskAction,
   type TaskActionFailure,
   type TaskActionNotice,
+  type TaskUnit,
 } from "@/lib/taskState";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
@@ -88,7 +89,8 @@ export function projectViewerVersions(
       return (
         version.id === other?.id &&
         version.task_id === other.task_id &&
-        version.candidate_index === other.candidate_index &&
+        version.batch_id === other.batch_id &&
+        version.batch_index === other.batch_index &&
         version.version_number === other.version_number &&
         version.output_asset_id === other.output_asset_id &&
         version.media?.media_url === other.media?.media_url
@@ -132,7 +134,7 @@ export function projectLibraryCanvasNodes(
 
 export function withDismissedLengthTask(
   current: ReadonlySet<string>,
-  latest: TaskSummary | undefined,
+  latest: TaskUnit | undefined,
 ): ReadonlySet<string> {
   if (latest?.status !== "succeeded" || latest.finish_reason !== "length") return current;
   if (current.has(latest.id)) return current;
@@ -142,14 +144,14 @@ export function withDismissedLengthTask(
 }
 
 export function projectEffectiveLatestTasks(
-  latestTaskByNode: Map<string, TaskSummary>,
+  latestUnitByNode: Map<string, TaskUnit>,
   dismissedLengthTaskIDs: ReadonlySet<string>,
-): Map<string, TaskSummary> {
-  if (dismissedLengthTaskIDs.size === 0) return latestTaskByNode;
-  const next = new Map(latestTaskByNode);
-  for (const [nodeID, task] of next) {
-    if (dismissedLengthTaskIDs.has(task.id)) {
-      next.set(nodeID, { ...task, finish_reason: "" });
+): Map<string, TaskUnit> {
+  if (dismissedLengthTaskIDs.size === 0) return latestUnitByNode;
+  const next = new Map(latestUnitByNode);
+  for (const [nodeID, unit] of next) {
+    if (dismissedLengthTaskIDs.has(unit.id)) {
+      next.set(nodeID, { ...unit, finish_reason: "" });
     }
   }
   return next;
@@ -158,16 +160,16 @@ export function projectEffectiveLatestTasks(
 export interface ProjectConfigurationTaskStateInput {
   readonly configurationNode: string | null;
   readonly taskView: ProjectTaskView;
-  readonly effectiveLatestTaskByNode: ReadonlyMap<string, TaskSummary>;
-  readonly pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  readonly taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
-  readonly taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
+  readonly effectiveLatestTaskByNode: ReadonlyMap<string, TaskUnit>;
+  readonly pendingUnitActions: Readonly<Record<string, TaskAction>>;
+  readonly unitActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  readonly unitActionNotices: Readonly<Record<string, TaskActionNotice>>;
 }
 
 export interface ProjectConfigurationTaskState {
-  readonly activeTask: TaskSummary | undefined;
-  readonly latestTask: TaskSummary | undefined;
-  readonly failureTask: TaskSummary | null;
+  readonly activeTask: TaskUnit | undefined;
+  readonly latestTask: TaskUnit | undefined;
+  readonly failureTask: TaskUnit | null;
   readonly feedback: ReturnType<typeof configurationTaskActionFeedback>;
   readonly notice: TaskActionNotice | undefined;
 }
@@ -177,22 +179,22 @@ export function projectConfigurationTaskState(
 ): ProjectConfigurationTaskState {
   const { configurationNode, taskView, effectiveLatestTaskByNode } = input;
   const activeTask = configurationNode
-    ? taskView.activeTaskByNode.get(configurationNode)
+    ? taskView.activeUnitByNode.get(configurationNode)
     : undefined;
   const latestTask = configurationNode
     ? effectiveLatestTaskByNode.get(configurationNode)
     : undefined;
   const displayTask = configurationNode
-    ? taskView.nodeDisplayTaskByNode.get(configurationNode)
+    ? taskView.nodeDisplayUnitByNode.get(configurationNode)
     : undefined;
   const failureTask = displayTask?.status === "failed" ? displayTask : null;
   const feedback = configurationTaskActionFeedback(
     configurationNode,
     taskView,
-    input.pendingTaskActions,
-    input.taskActionErrors,
+    input.pendingUnitActions,
+    input.unitActionErrors,
   );
-  const notice = feedback.task ? input.taskActionNotices[feedback.task.id] : undefined;
+  const notice = feedback.unit ? input.unitActionNotices[feedback.unit.key] : undefined;
   return { activeTask, latestTask, failureTask, feedback, notice };
 }
 

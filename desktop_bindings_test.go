@@ -635,8 +635,8 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 	if task := must(genAPI.GetTask(ctx, "bind-active-task"))(t); task.ID != "bind-active-task" || task.Status != generation.TaskStatusQueued {
 		t.Fatalf("generationAPI.GetTask = %#v", task)
 	}
-	if tasks := must(genAPI.ListProjectTasks(ctx, activeProj.ID))(t); len(tasks) != 1 || tasks[0].ID != "bind-active-task" {
-		t.Fatalf("generationAPI.ListProjectTasks = %#v", tasks)
+	if snap := must(genAPI.GetProjectTasksSnapshot(ctx, activeProj.ID, 10))(t); len(snap.ListTasks) != 1 || snap.ListTasks[0].ID != "bind-active-task" {
+		t.Fatalf("generationAPI.GetProjectTasksSnapshot = %#v", snap)
 	}
 	if err := projAPI.DeleteProject(ctx, activeProj.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) || !strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
 		t.Fatalf("blocked DeleteProject = %v", err)

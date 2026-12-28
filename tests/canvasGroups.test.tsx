@@ -783,8 +783,9 @@ describe("canvas groups workspace integration", () => {
             groups: structuredClone(groups),
           };
         }
-        if (method === "Generation.ListProjectTasks") {
-          return structuredClone(lockedTasks);
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          const cloned = structuredClone(lockedTasks);
+          return { list_tasks: cloned, node_latest_tasks: cloned };
         }
         if (method === "Projects.CopyCanvasSelection") {
           const [, nodeIDs] = args as [string, string[]];

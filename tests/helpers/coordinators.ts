@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { Workspace } from "@/features/workspace/Workspace";
-import type { CanvasNode, JobSummary, NodeConfig, Project, TaskSummary, Viewport } from "@/mygo";
+import type { CanvasNode, NodeConfig, Project, TaskSummary, Viewport } from "@/mygo";
 import { registerCleanup } from "../setup";
 import { render, type RenderedView } from "./dom";
 import { makeConfig, makeProject } from "./factories";
@@ -15,7 +15,6 @@ export interface WorkspaceBackendOptions {
   project?: Project;
   nodes?: CanvasNode[];
   tasks?: TaskSummary[];
-  localJobs?: JobSummary[];
   configs?: Record<string, NodeConfig>;
   handle?: (method: string, args: unknown[]) => unknown | Promise<unknown>;
 }
@@ -24,7 +23,6 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
   const project = options.project ?? makeProject();
   const nodes = options.nodes ?? [];
   const tasks = options.tasks ?? [];
-  const localJobs = options.localJobs ?? [];
   const configs = options.configs ?? {};
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -48,10 +46,12 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
           return [];
         case "Projects.UpdateViewport":
           return { viewport: structuredClone(args[1] as Viewport) };
-        case "Generation.ListProjectTasks":
-          return structuredClone(tasks);
-        case "MediaJobs.ListProjectJobs":
-          return structuredClone(localJobs);
+        case "Generation.GetProjectTasksSnapshot": {
+          const cloned = structuredClone(tasks);
+          return { list_tasks: cloned, node_latest_tasks: cloned };
+        }
+        case "Generation.ListBatchTasks":
+          return structuredClone(tasks.filter((item) => item.batch_id === args[0]));
         case "Generation.AttachTextTaskStream":
           return {
             attached: false,

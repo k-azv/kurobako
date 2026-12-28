@@ -703,7 +703,7 @@ def wait_node_lock(automation: Automation, node_id: str, *, locked: bool = True,
 
 
 def wait_task(automation: Automation, project_id: str, predicate: Callable[[dict[str, Any]], bool], label: str, *, timeout: float = 20.0) -> dict[str, Any]:
-    return wait_until(lambda: next((t for t in mygo_call(automation, "Generation.ListProjectTasks", project_id) if predicate(t)), None), label, timeout=timeout)
+    return wait_until(lambda: next((t for t in mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] if predicate(t)), None), label, timeout=timeout)
 
 
 def wait_dialog_settled(automation: Automation, selector: str, label: str = "dialog settled") -> None:

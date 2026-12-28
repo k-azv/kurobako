@@ -271,7 +271,10 @@ func (engine *taskEngine) settleTextFailure(
 		unlock()
 		return
 	}
-	var summary TaskSummary
+	var (
+		summary   TaskSummary
+		reclaimed []string
+	)
 	changed := false
 	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
 		current, err := service.loadTaskRecord(writeCtx, record.ID)
@@ -291,6 +294,7 @@ func (engine *taskEngine) settleTextFailure(
 		if failure.Code == "" {
 			failure.Code = "stream_truncated"
 		}
+		candidates := service.loadTaskInputAssetIDs(writeCtx, record.ID)
 		params := normalizeTaskErrorParams(failure.Params)
 		now := time.Now().UnixMilli()
 		results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
@@ -316,6 +320,7 @@ func (engine *taskEngine) settleTextFailure(
 		if len(results) < 2 || results[1].Changes != 1 {
 			return nil
 		}
+		reclaimed = service.reclaimReleasedInternalAssets(writeCtx, candidates)
 		current.Status = TaskStatusFailed
 		current.FinishReason = finishReason
 		current.ErrorCode = failure.Code
@@ -337,6 +342,7 @@ func (engine *taskEngine) settleTextFailure(
 	}
 	unlock()
 	if err == nil && changed {
+		service.publishDeletedAssets(reclaimed)
 		service.publishTask(summary, "updated", false)
 	}
 }
@@ -393,6 +399,7 @@ func (engine *taskEngine) commitTextSuccess(
 				return errors.New("generation: text outcome has no output asset")
 			}
 			now := time.Now().UnixMilli()
+			candidates := service.loadTaskInputAssetIDs(writeCtx, record.ID)
 			statements := append([]sqlite.Statement{}, plan.Statements...)
 			statements = append(statements,
 				sqlite.Statement{
@@ -419,6 +426,10 @@ func (engine *taskEngine) commitTextSuccess(
 			if len(results) < 2 || results[len(results)-1].Changes != 1 {
 				return errTextTaskStateConflict
 			}
+			changes = append([]platform.Change{}, plan.Changes...)
+			for _, id := range service.reclaimReleasedInternalAssets(writeCtx, candidates) {
+				changes = append(changes, platform.Change{Resource: platform.AssetResource, ID: id, Kind: "deleted"})
+			}
 			current.Status = TaskStatusSucceeded
 			current.SubmitEvidence = SubmitEvidenceAccepted
 			current.OutputAssetID = plan.OutputAssetID
@@ -431,7 +442,6 @@ func (engine *taskEngine) commitTextSuccess(
 			current.UpdatedAt = now
 			current.FinishedAt = now
 			summary = service.presentTaskSummary(current)
-			changes = append([]platform.Change{}, plan.Changes...)
 			overwrite = plan.Overwrite
 			changed = true
 			return nil
@@ -525,7 +535,7 @@ func (engine *taskEngine) finishTextTask(
 	engine.commitTextSuccess(record, session, fullText, finishReason)
 }
 
-func (engine *taskEngine) runTextTask(ctx context.Context, candidate pendingCandidate) {
+func (engine *taskEngine) runTextTask(ctx context.Context, candidate pendingTask) {
 	service := engine.service
 	readCtx, readCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	record, err := service.loadTaskRecord(readCtx, candidate.id)
@@ -815,6 +825,7 @@ func (service *Service) resolveStoppedTextTask(taskID string, decision StoppedTe
 		summary   TaskSummary
 		changes   []platform.Change
 		overwrite TextOverwriteSnapshot
+		reclaimed []string
 	)
 	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
 		current, err := service.loadTaskRecord(writeCtx, taskID)
@@ -825,6 +836,7 @@ func (service *Service) resolveStoppedTextTask(taskID string, decision StoppedTe
 			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
 		}
 		now := time.Now().UnixMilli()
+		candidates := service.loadTaskInputAssetIDs(writeCtx, taskID)
 		statements := make([]sqlite.Statement, 0, 6)
 		if decision == StoppedTextDecisionKeep {
 			builder := service.outcomeBuilderSnapshot()
@@ -866,6 +878,7 @@ func (service *Service) resolveStoppedTextTask(taskID string, decision StoppedTe
 		if len(results) < 2 || results[len(results)-1].Changes != 1 {
 			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
 		}
+		reclaimed = service.reclaimReleasedInternalAssets(writeCtx, candidates)
 		current.Status = TaskStatusCancelled
 		current.NextPollAt = 0
 		current.PollFailCount = 0
@@ -877,6 +890,7 @@ func (service *Service) resolveStoppedTextTask(taskID string, decision StoppedTe
 	if err != nil {
 		return TaskSummary{}, nil, TextOverwriteSnapshot{}, err
 	}
+	service.publishDeletedAssets(reclaimed)
 	engine.closeAndDetachTextStream(session)
 	if decision != StoppedTextDecisionKeep {
 		changes = nil
@@ -888,7 +902,10 @@ func (service *Service) resolveStoppedTextTask(taskID string, decision StoppedTe
 func (service *Service) settleStoppedTextUnchanged(taskID string) (TaskSummary, error) {
 	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	var summary TaskSummary
+	var (
+		summary   TaskSummary
+		reclaimed []string
+	)
 	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
 		current, err := service.loadTaskRecord(writeCtx, taskID)
 		if err != nil {
@@ -897,6 +914,7 @@ func (service *Service) settleStoppedTextUnchanged(taskID string) (TaskSummary, 
 		if current.NodeKind != NodeKindText || current.Status != TaskStatusRunning {
 			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
 		}
+		candidates := service.loadTaskInputAssetIDs(writeCtx, taskID)
 		now := time.Now().UnixMilli()
 		results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
 			{
@@ -917,6 +935,7 @@ func (service *Service) settleStoppedTextUnchanged(taskID string) (TaskSummary, 
 		if len(results) < 2 || results[1].Changes != 1 {
 			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
 		}
+		reclaimed = service.reclaimReleasedInternalAssets(writeCtx, candidates)
 		current.Status = TaskStatusCancelled
 		current.NextPollAt = 0
 		current.PollFailCount = 0
@@ -925,6 +944,9 @@ func (service *Service) settleStoppedTextUnchanged(taskID string) (TaskSummary, 
 		summary = service.presentTaskSummary(current)
 		return nil
 	})
+	if err == nil {
+		service.publishDeletedAssets(reclaimed)
+	}
 	return summary, err
 }
 
@@ -932,9 +954,10 @@ func (service *Service) commitStoppedTextPartialOrAwait(taskID, fullText string)
 	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var (
-		awaiting bool
-		summary  TaskSummary
-		changes  []platform.Change
+		awaiting  bool
+		summary   TaskSummary
+		changes   []platform.Change
+		reclaimed []string
 	)
 	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
 		current, err := service.loadTaskRecord(writeCtx, taskID)
@@ -963,6 +986,7 @@ func (service *Service) commitStoppedTextPartialOrAwait(taskID, fullText string)
 		if plan.OutputAssetID == "" {
 			return errors.New("generation: text outcome has no output asset")
 		}
+		candidates := service.loadTaskInputAssetIDs(writeCtx, taskID)
 		now := time.Now().UnixMilli()
 		statements := append([]sqlite.Statement{}, plan.Statements...)
 		statements = append(statements,
@@ -985,6 +1009,7 @@ func (service *Service) commitStoppedTextPartialOrAwait(taskID, fullText string)
 		if len(results) < 2 || results[len(results)-1].Changes != 1 {
 			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
 		}
+		reclaimed = service.reclaimReleasedInternalAssets(writeCtx, candidates)
 		current.Status = TaskStatusCancelled
 		current.NextPollAt = 0
 		current.PollFailCount = 0
@@ -994,6 +1019,9 @@ func (service *Service) commitStoppedTextPartialOrAwait(taskID, fullText string)
 		changes = append([]platform.Change{}, plan.Changes...)
 		return nil
 	})
+	if err == nil {
+		service.publishDeletedAssets(reclaimed)
+	}
 	return awaiting, summary, changes, err
 }
 

@@ -22,6 +22,7 @@ from e2e.video_trim_flow import (
     _canvas_entries_by_id,
     _close_task_list,
     _ensure_focus,
+    _list_project_tasks,
     _lookup_asset_disk_path,
     _make_segmented_mp4,
     _open_task_list,
@@ -352,7 +353,7 @@ def _run_video_mux_viewer_entry_flow(
     """验证大查看器历史版本预览与单视频舞台右键双入口均先关闭查看器再打开合音模态，且静音视频锁定替换"""
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
     v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
-    jobs_before = len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id))
+    jobs_before = len(_list_project_tasks(automation, project_id))
 
     if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
         dom.click(automation, f"[data-testid=version-trigger-{mv_video_id}]")
@@ -404,7 +405,7 @@ def _run_video_mux_viewer_entry_flow(
     _wait_mux_modal_ready(automation, "viewer stage mux modal")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-mux-modal]", "mux modal closed from stage", absent=True)
-    assert len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)) == jobs_before
+    assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
 
 def _run_video_mux_short_e2e_flow(
@@ -494,9 +495,9 @@ def _run_video_mux_short_e2e_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_mux_audio"
-                and j.get("source_asset_id") == source_video_asset_id
+                and j.get("source_node_id") == source_video_id
                 and j.get("status") == "succeeded"
             ),
             None,
@@ -559,7 +560,7 @@ def _run_video_mux_short_e2e_flow(
     )
 
     _open_task_list(automation, rd)
-    card_sel = f'[data-testid="local-job-item-{job_id}"]'
+    card_sel = f'[data-testid="task-item-{job_id}"]'
     dom.wait_selector(automation, card_sel, "completed mux job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "合入音轨"
     rd.click_selector(automation, f"{card_sel} [data-testid=task-item-main]")
@@ -590,7 +591,7 @@ def _run_video_mux_stress_progress_and_cancel_flow(
     dom.wait_viewport_stable(automation, "fit before stress mux cancel test")
 
     stress_asset_id = str(dom.get_node(automation, stress_video_id)["current_asset_id"])
-    media_jobs_tmp = db_path.parent / "tmp" / "media-jobs"
+    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
@@ -618,26 +619,25 @@ def _run_video_mux_stress_progress_and_cancel_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_mux_audio"
-                and j.get("source_asset_id") == stress_asset_id
+                and j.get("source_node_id") == stress_video_id
                 and j.get("status") == "running"
-                and float(j.get("progress", 0)) > 0
             ),
             None,
         ),
-        "stress mux job running with progress > 0",
+        "stress mux job running",
         timeout=15.0,
         interval=0.08,
     )
     running_job_id = str(running_job["id"])
-    card_sel = f'[data-testid="local-job-item-{running_job_id}"]'
+    card_sel = f'[data-testid="task-item-{running_job_id}"]'
     dom.wait_selector(automation, card_sel, "running mux job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "合入音轨"
     progress_val = wait_until(
         lambda: automation.eval(
             f"const c=document.querySelector({json.dumps(card_sel)});"
-            "if(!c||c.dataset.jobStatus!=='running')return null;"
+            "if(!c||c.dataset.taskStatus!=='running')return null;"
             "const bar=c.querySelector('[role=progressbar]');"
             "const v=Number(bar?.getAttribute('aria-valuenow'));"
             "const chip=c.textContent||'';"
@@ -651,16 +651,16 @@ def _run_video_mux_stress_progress_and_cancel_flow(
     chip_text = automation.eval(
         f"const c=document.querySelector({json.dumps(card_sel)});"
         "const chips=[...c.querySelectorAll('span')].map(s=>s.textContent.trim());"
-        "return chips.find(t=>t.startsWith('处理中 ·'))||'';"
+        "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
     _assert_task_list_popover_layout(automation, "zh 1280x860 task list mux running")
     ctx.capture_scene(automation, "video-editing-09-mux-task-running.png")
 
-    rd.click_selector(automation, f'[data-testid="local-job-cancel-{running_job_id}"]')
+    rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_job_id}"]')
     _wait_local_job(automation, project_id, running_job_id, lambda j: j.get("status") == "cancelled", "mux job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after mux cancel", absent=True)
-    leftover = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after mux cancel, got {leftover}"
     assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
     assert _blobs_count(db_path) == blobs_before

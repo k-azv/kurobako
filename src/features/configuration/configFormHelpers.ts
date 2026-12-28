@@ -1,7 +1,6 @@
 import { subscribeResourceChanges, type ResourceChange } from "@/api/events";
 import type {
   ConfigReferenceAdmission,
-  ModelSummary,
   Node,
   NodeConfig,
   PromptToken,
@@ -119,10 +118,6 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
     maxHeight: Math.max(1, viewportHeight - bottomHudInset - top),
     placement,
   };
-}
-
-export function modelKey(model: ModelSummary): string {
-  return `${model.provider_id}\u0000${model.model_id}`;
 }
 
 // ---- Config Readiness ----

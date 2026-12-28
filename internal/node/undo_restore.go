@@ -646,9 +646,11 @@ type RestoreNodeTypeRequest struct {
 
 func (service *Service) RestoreNodeTypeChecked(ctx context.Context, nodeID string, req RestoreNodeTypeRequest) (Node, NodeContentSnapshot, *NodeConfigTransition, error) {
 	var (
-		updated    Node
-		before     NodeContentSnapshot
-		transition *NodeConfigTransition
+		updated           Node
+		before            NodeContentSnapshot
+		transition        *NodeConfigTransition
+		committed         bool
+		reclaimedAssetIDs []string
 	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		before = snapshotFromNode(current)
@@ -668,6 +670,7 @@ func (service *Service) RestoreNodeTypeChecked(ctx context.Context, nodeID strin
 			SQL:  "UPDATE nodes SET type=?,name=?,name_is_auto=? WHERE id=?",
 			Args: []any{req.Type, req.Name, req.NameIsAuto, nodeID},
 		}}
+		var removedAssetIDs []string
 		if req.Config != nil {
 			config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 			if err != nil {
@@ -708,6 +711,7 @@ func (service *Service) RestoreNodeTypeChecked(ctx context.Context, nodeID strin
 				return err
 			}
 			statements = append(statements, configStatements...)
+			removedAssetIDs = removedIndependentAssetIDs(config.References, restoredConfig.References)
 			cfgTransition := NodeConfigTransition{
 				ProjectID: current.ProjectID,
 				NodeType:  current.Type,
@@ -720,18 +724,21 @@ func (service *Service) RestoreNodeTypeChecked(ctx context.Context, nodeID strin
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
+		committed = true
 		loaded, err := service.getNode(context.WithoutCancel(ctx), nodeID)
 		if err != nil {
 			return err
 		}
 		updated = loaded
-		return nil
+		reclaimedAssetIDs, err = service.ReclaimUnreferencedInternalAssets(ctx, removedAssetIDs)
+		return err
 	})
+	if committed && service.changes != nil {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+		publishDeletedAssets(service.changes, reclaimedAssetIDs)
+	}
 	if err != nil {
 		return Node{}, NodeContentSnapshot{}, nil, err
-	}
-	if service.changes != nil {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
 	return updated, before, transition, nil
 }

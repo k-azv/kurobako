@@ -1,6 +1,10 @@
 import type { StoreApi } from "zustand/vanilla";
-import type { TaskStatus } from "@/api/client";
-import { isActiveTaskStatus, isTerminalTaskStatus, type ProjectTaskView } from "@/lib/taskState";
+import {
+  isActiveTaskStatus,
+  isTerminalTaskStatus,
+  type DisplayTaskStatus,
+  type ProjectTaskView,
+} from "@/lib/taskState";
 
 export interface ExpandedVersionStoreState {
   readonly expandedNodeID: string | null;
@@ -12,7 +16,7 @@ export const EMPTY_FRESH_BATCH_MAP: ReadonlyMap<string, string> = new Map();
 export interface FreshBatchTrackerState {
   projectID: string;
   seeded: boolean;
-  seenStatuses: Map<string, TaskStatus>;
+  seenStatuses: Map<string, DisplayTaskStatus>;
   pendingAutoExpand: Map<string, string>;
   prevSelectedNodeID: string | null;
 }
@@ -31,12 +35,12 @@ export function clearFreshBatchEntry(
   store: StoreApi<ExpandedVersionStoreState>,
   tracker: FreshBatchTrackerState,
   nodeID: string,
-  onlyIfTaskDiffersFrom?: string,
+  onlyIfUnitDiffersFrom?: string,
 ): void {
   const currentState = store.getState();
-  const freshTaskID = currentState.freshBatchByNode?.get(nodeID);
-  if (!freshTaskID) return;
-  if (onlyIfTaskDiffersFrom !== undefined && freshTaskID === onlyIfTaskDiffersFrom) return;
+  const freshUnitKey = currentState.freshBatchByNode?.get(nodeID);
+  if (!freshUnitKey) return;
+  if (onlyIfUnitDiffersFrom !== undefined && freshUnitKey === onlyIfUnitDiffersFrom) return;
   tracker.pendingAutoExpand.delete(nodeID);
   const nextFresh = new Map(currentState.freshBatchByNode);
   nextFresh.delete(nodeID);
@@ -83,11 +87,11 @@ export function reconcileFreshBatchState(options: {
     }
   }
 
-  // 等待项目首次真实任务快照到达后再建立基线，避免加载态空数组提前置位后把历史终态任务误判为新出批次
+  // 等待项目首次真实任务快照到达后再建立基线，避免加载态空快照提前置位后把历史终态批次误判为新出批次
   if (!tracker.seeded) {
     if (!tasksReady) return;
-    for (const [taskID, task] of taskView.tasksByID) {
-      tracker.seenStatuses.set(taskID, task.status);
+    for (const [unitKey, unit] of taskView.unitsByKey) {
+      tracker.seenStatuses.set(unitKey, unit.status);
     }
     tracker.prevSelectedNodeID = selectedNodeID;
     tracker.seeded = true;
@@ -101,40 +105,41 @@ export function reconcileFreshBatchState(options: {
   }
   tracker.prevSelectedNodeID = selectedNodeID;
 
-  for (const [taskID, task] of taskView.tasksByID) {
-    const prevStatus = tracker.seenStatuses.get(taskID);
-    tracker.seenStatuses.set(taskID, task.status);
-    if (prevStatus === task.status) continue;
-    const isLatestForNode = taskView.latestTaskByNode.get(task.node_id)?.id === taskID;
-    if (isActiveTaskStatus(task.status)) {
+  for (const [unitKey, unit] of taskView.unitsByKey) {
+    const prevStatus = tracker.seenStatuses.get(unitKey);
+    tracker.seenStatuses.set(unitKey, unit.status);
+    if (prevStatus === unit.status) continue;
+    const isLatestForNode = taskView.latestUnitByNode.get(unit.node_id)?.key === unitKey;
+    if (isActiveTaskStatus(unit.status)) {
       if (isLatestForNode) {
-        tracker.pendingAutoExpand.delete(task.node_id);
-        if ((nextFresh ?? baseFresh).has(task.node_id)) editableFresh().delete(task.node_id);
+        tracker.pendingAutoExpand.delete(unit.node_id);
+        if ((nextFresh ?? baseFresh).has(unit.node_id)) editableFresh().delete(unit.node_id);
       }
       continue;
     }
     if (prevStatus !== undefined && isTerminalTaskStatus(prevStatus)) continue;
     if (
-      (task.status === "succeeded" || task.status === "partial_succeeded") &&
-      task.requested_count > 1 &&
-      task.succeeded_count >= 1
+      (unit.status === "succeeded" || unit.status === "partial_succeeded") &&
+      unit.requested_count > 1 &&
+      unit.succeeded_count >= 1 &&
+      unit.batch_id
     ) {
-      editableFresh().set(task.node_id, taskID);
-      if (selectedNodeID === task.node_id) {
-        tracker.pendingAutoExpand.set(task.node_id, taskID);
+      editableFresh().set(unit.node_id, unit.batch_id);
+      if (selectedNodeID === unit.node_id) {
+        tracker.pendingAutoExpand.set(unit.node_id, unit.batch_id);
       } else {
-        tracker.pendingAutoExpand.delete(task.node_id);
+        tracker.pendingAutoExpand.delete(unit.node_id);
       }
     } else if (isLatestForNode) {
-      tracker.pendingAutoExpand.delete(task.node_id);
-      if ((nextFresh ?? baseFresh).has(task.node_id)) editableFresh().delete(task.node_id);
+      tracker.pendingAutoExpand.delete(unit.node_id);
+      if ((nextFresh ?? baseFresh).has(unit.node_id)) editableFresh().delete(unit.node_id);
     }
   }
 
   const activeFresh = nextFresh ?? baseFresh;
   let nextExpanded = storeState.expandedNodeID;
-  for (const [nodeID, pendingTaskID] of tracker.pendingAutoExpand) {
-    if (selectedNodeID !== nodeID || activeFresh.get(nodeID) !== pendingTaskID) {
+  for (const [nodeID, pendingUnitKey] of tracker.pendingAutoExpand) {
+    if (selectedNodeID !== nodeID || activeFresh.get(nodeID) !== pendingUnitKey) {
       tracker.pendingAutoExpand.delete(nodeID);
       continue;
     }

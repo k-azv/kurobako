@@ -85,29 +85,30 @@ func TestEmptyNativeBatchImageResponseFailsTaskAndUnlocksNode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s SubmitTask: %v", tc.name, err)
 		}
-		if summary.ExecutionMode != generation.ExecutionModeNativeBatch {
-			t.Fatalf("%s mode = %s, want native_batch", tc.name, summary.ExecutionMode)
+		if summary.BatchID == "" || summary.BatchIndex != 0 {
+			t.Fatalf("%s summary = %+v, want non-empty batch_id and batch_index=0", tc.name, summary)
 		}
 		commit()
 
-		var final generation.TaskSummary
+		var rows []generation.TaskSummary
 		testkit.Eventually(t, 5*time.Second, tc.name+" failed", func() bool {
-			task, getErr := service.GetTask(ctx, summary.ID)
-			if getErr != nil {
+			listed, getErr := service.ListBatchTasks(ctx, summary.BatchID)
+			if getErr != nil || len(listed) != 4 {
 				return false
 			}
-			final = task
-			return task.Status == generation.TaskStatusFailed || task.Status == generation.TaskStatusUncertain
+			for _, r := range listed {
+				if r.Status != generation.TaskStatusFailed && r.Status != generation.TaskStatusUncertain {
+					return false
+				}
+			}
+			rows = listed
+			return true
 		})
-		if final.Status != generation.TaskStatusFailed || final.FailedCount != 4 || final.UncertainCount != 0 ||
-			final.SubmitEvidence != generation.SubmitEvidenceRejected || final.ErrorCode != "empty_image_output" {
-			t.Fatalf("%s final = %+v", tc.name, final)
-		}
-		for _, candidate := range final.Candidates {
-			if candidate.Status != generation.TaskStatusFailed ||
-				candidate.SubmitEvidence != generation.SubmitEvidenceRejected ||
-				candidate.ErrorCode != "empty_image_output" {
-				t.Fatalf("%s candidate %d = %+v", tc.name, candidate.CandidateIndex, candidate)
+		for _, row := range rows {
+			if row.Status != generation.TaskStatusFailed ||
+				row.SubmitEvidence != generation.SubmitEvidenceRejected ||
+				row.ErrorCode != "empty_image_output" {
+				t.Fatalf("%s sibling %d = %+v", tc.name, row.BatchIndex, row)
 			}
 		}
 		if err := generation.EnsureNodeWritable(ctx, store, tc.nodeID); err != nil {

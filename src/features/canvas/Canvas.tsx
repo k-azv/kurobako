@@ -13,7 +13,13 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import { api, type CanvasNode, type NodeLayout, type NodeVersion } from "@/api/client";
+import {
+  api,
+  type CanvasNode,
+  type NodeLayout,
+  type NodeVersion,
+  type TaskSummary,
+} from "@/api/client";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
@@ -45,7 +51,8 @@ import {
   type TaskActionController,
   type TaskActionFailure,
   type TaskActionNotice,
-  type TaskLevelAction,
+  type TaskUnit,
+  type TaskUnitAction,
 } from "@/lib/taskState";
 import {
   createCanvasAssetActions,
@@ -102,7 +109,7 @@ import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
 import { useCanvasClipboard } from "./useCanvasClipboard";
-import type { LocalMediaReloadError } from "@/lib/localMediaJobs";
+import type { LocalMediaReloadError } from "@/components/shared/workspaceContracts";
 import { useCanvasNotice } from "./CanvasBottomFeedback";
 import { useCanvasGroups } from "./useCanvasGroups";
 import { useCanvasDerivedMediaTools } from "./useCanvasDerivedMediaTools";
@@ -142,12 +149,13 @@ export interface CanvasProps {
   viewport: Viewport;
   taskView: ProjectTaskView;
   tasksReady?: boolean;
+  onDerivedTaskSubmitted?: (task: TaskSummary) => void;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
   taskControl?: TaskActionController;
-  onTaskAction: (action: TaskLevelAction, taskID: string) => Promise<void> | void;
-  onDismissTaskActionError: (taskID: string) => void;
+  onTaskAction: (action: TaskUnitAction, unit: TaskUnit) => Promise<void> | void;
+  onDismissTaskActionError: (unitKey: string) => void;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
   onNodeProjectionChange: (projection: CanvasNodeProjectionMap) => void;
   onCanvasReadStateChange: (state: CanvasReadState) => void;
@@ -164,6 +172,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     viewport,
     taskView,
     tasksReady = true,
+    onDerivedTaskSubmitted,
     pendingTaskActions,
     taskActionErrors,
     taskActionNotices,
@@ -346,18 +355,18 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     () => new Set(),
   );
   const dismissNodeLengthHint = useCallback((nodeID: string) => {
-    const latest = taskViewRef.current.latestTaskByNode.get(nodeID);
+    const latest = taskViewRef.current.latestUnitByNode.get(nodeID);
     setDismissedLengthTaskIDs((current) => withDismissedLengthTask(current, latest));
   }, []);
   const effectiveLatestTaskByNode = useMemo(
-    () => projectEffectiveLatestTasks(taskView.latestTaskByNode, dismissedLengthTaskIDs),
-    [dismissedLengthTaskIDs, taskView.latestTaskByNode],
+    () => projectEffectiveLatestTasks(taskView.latestUnitByNode, dismissedLengthTaskIDs),
+    [dismissedLengthTaskIDs, taskView.latestUnitByNode],
   );
 
   useEffect(() => {
     canvasStore.getState().applyTaskView({
       lockedNodeIDs: taskView.lockedNodeIDs,
-      nodeDisplayTaskByNode: taskView.nodeDisplayTaskByNode,
+      nodeDisplayTaskByNode: taskView.nodeDisplayUnitByNode,
       latestTaskByNode: effectiveLatestTaskByNode,
     });
   }, [effectiveLatestTaskByNode, taskView]);
@@ -584,7 +593,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         onVersionApplyError: configOverwriteUi.onVersionApplyError,
         onClearVersionApplyError: configOverwriteUi.clearNodeVersionApplyError,
         onVersionSwitched: (nodeID: string, version: NodeVersion) =>
-          clearFreshBatchIfOutside(nodeID, version.task_id),
+          clearFreshBatchIfOutside(nodeID, version.batch_id),
         allocateCommitSeq: configOverwriteUi.allocateCommitSeq,
       }),
     [
@@ -675,6 +684,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     closeViewer: () => setViewer(null),
     handoffFocusToNodeCard,
     pauseAndReadVideoPosition: playback.pauseAndReadVideoPosition,
+    onDerivedTaskSubmitted,
   });
   clearDerivedMediaMatchingRef.current = derivedMedia.clearMatching;
 
@@ -1025,9 +1035,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     configurationNode,
     taskView,
     effectiveLatestTaskByNode,
-    pendingTaskActions,
-    taskActionErrors,
-    taskActionNotices,
+    pendingUnitActions: pendingTaskActions,
+    unitActionErrors: taskActionErrors,
+    unitActionNotices: taskActionNotices,
   });
   const detachedPromptFailures = useMemo(
     () => projectDetachedPromptFailures(configurationNode, failedEntityWrites, storeRecords),
@@ -1089,7 +1099,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     versionSwitchFlow: versionSelectorContext,
     viewerTasksByID: taskView.tasksByID,
     viewerLatestTask: effectiveViewer?.nodeID
-      ? taskView.latestTaskByNode.get(effectiveViewer.nodeID)
+      ? taskView.latestUnitByNode.get(effectiveViewer.nodeID)
       : undefined,
     applyVersionConfig: versionOps.applyVersionConfig,
     branchVersionToNode,
@@ -1106,7 +1116,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     configurationPendingTaskAction: configTask.feedback.pendingAction,
     configurationTaskActionError: configTask.feedback.error,
     configurationTaskActionErrorTask: configTask.feedback.error
-      ? configTask.feedback.task
+      ? configTask.feedback.unit
       : undefined,
     configurationTaskActionNotice: configTask.notice,
     taskControl,
@@ -1156,12 +1166,20 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
               {...nodeActions}
               openSaveDesignSheetSelection={openSaveDesignSheetSelection}
               openImageEdit={derivedMedia.imageEdit.openFromNode}
-              openVideoTrim={derivedMedia.videoTrim.openFromNode}
-              openVideoSpeed={derivedMedia.videoSpeed.openFromNode}
-              openAudioFade={derivedMedia.audioFade.openFromNode}
-              openVideoMux={derivedMedia.videoMux.openFromNode}
-              openVideoOverlayText={derivedMedia.videoOverlayText.openFromNode}
-              openVideoWatermark={derivedMedia.videoWatermark.openFromNode}
+              openVideoTrim={(nodeID) => derivedMedia.submission.openFromNode("video_trim", nodeID)}
+              openVideoSpeed={(nodeID) =>
+                derivedMedia.submission.openFromNode("video_speed", nodeID)
+              }
+              openAudioFade={(nodeID) => derivedMedia.submission.openFromNode("audio_fade", nodeID)}
+              openVideoMux={(nodeID) =>
+                derivedMedia.submission.openFromNode("video_mux_audio", nodeID)
+              }
+              openVideoOverlayText={(nodeID) =>
+                derivedMedia.submission.openFromNode("video_overlay_text", nodeID)
+              }
+              openVideoWatermark={(nodeID) =>
+                derivedMedia.submission.openFromNode("video_overlay_watermark", nodeID)
+              }
               extractVideoFrame={derivedMedia.videoFrameExtract.extractFromCanvasNode}
               {...interactions}
               hasClipboardSnapshot={clipboard.hasClipboardSnapshot}

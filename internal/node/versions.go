@@ -20,29 +20,31 @@ var ErrCannotDeleteSelectedVersion = platform.NewAppError("cannot_delete_selecte
 var ErrSelectedVersionChanged = platform.NewAppError("selected_version_changed", nil)
 
 type NodeVersion struct {
-	ID             string              `json:"id"`
-	ProjectID      string              `json:"project_id"`
-	NodeID         string              `json:"node_id"`
-	TaskID         string              `json:"task_id"`
-	CandidateIndex int                 `json:"candidate_index"`
-	VersionNumber  int                 `json:"version_number"`
-	OutputAssetID  string              `json:"output_asset_id"`
-	CreatedAt      int64               `json:"created_at"`
-	Selected       bool                `json:"selected"`
-	Media          *asset.MediaPreview `json:"media,omitempty"`
+	ID            string              `json:"id"`
+	ProjectID     string              `json:"project_id"`
+	NodeID        string              `json:"node_id"`
+	TaskID        string              `json:"task_id"`
+	BatchID       string              `json:"batch_id"`
+	BatchIndex    int                 `json:"batch_index"`
+	VersionNumber int                 `json:"version_number"`
+	OutputAssetID string              `json:"output_asset_id"`
+	CreatedAt     int64               `json:"created_at"`
+	Selected      bool                `json:"selected"`
+	Media         *asset.MediaPreview `json:"media,omitempty"`
 }
 
 func nodeVersionFromRow(version generation.VersionRow, selectedID string) NodeVersion {
 	return NodeVersion{
-		ID:             version.ID,
-		ProjectID:      version.ProjectID,
-		NodeID:         version.NodeID,
-		TaskID:         version.TaskID,
-		CandidateIndex: version.CandidateIndex,
-		VersionNumber:  version.VersionNumber,
-		OutputAssetID:  version.OutputAssetID,
-		CreatedAt:      version.CreatedAt,
-		Selected:       version.ID == selectedID,
+		ID:            version.ID,
+		ProjectID:     version.ProjectID,
+		NodeID:        version.NodeID,
+		TaskID:        version.TaskID,
+		BatchID:       version.BatchID,
+		BatchIndex:    version.BatchIndex,
+		VersionNumber: version.VersionNumber,
+		OutputAssetID: version.OutputAssetID,
+		CreatedAt:     version.CreatedAt,
+		Selected:      version.ID == selectedID,
 	}
 }
 
@@ -197,9 +199,11 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 	expectedWireSignature string,
 ) (SelectVersionResult, NodeContentSnapshot, *NodeConfigTransition, error) {
 	var (
-		out        SelectVersionResult
-		beforeNode NodeContentSnapshot
-		transition *NodeConfigTransition
+		out               SelectVersionResult
+		beforeNode        NodeContentSnapshot
+		transition        *NodeConfigTransition
+		committed         bool
+		reclaimedAssetIDs []string
 	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		beforeNode = snapshotFromNode(current)
@@ -225,6 +229,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=?,type_locked=1 WHERE id=?",
 			Args: []any{assetRecord.ID, version.ID, nodeID},
 		}}
+		var removedAssetIDs []string
 		if applyConfig {
 			config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 			if err != nil {
@@ -260,6 +265,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 				SkippedUnwiredTextNames: planned.SkippedUnwiredTextNames,
 			}
 			statements = append(statements, configStatements...)
+			removedAssetIDs = removedIndependentAssetIDs(overwriteCtx.config.References, next.References)
 			out.AppliedConfig = true
 			out.ApplyResult = &applyResult
 			cfgTransition := NodeConfigTransition{
@@ -274,18 +280,23 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
+		committed = true
 		updated := service.committedVersionNode(current, assetRecord, version.ID)
 		if applyConfig && out.ApplyResult != nil {
 			cfg := out.ApplyResult.Config
 			updated.Config = &cfg
 		}
 		out.Node = updated
-		return nil
+		reclaimedAssetIDs, err = service.ReclaimUnreferencedInternalAssets(ctx, removedAssetIDs)
+		return err
 	})
+	if committed {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+		publishDeletedAssets(service.changes, reclaimedAssetIDs)
+	}
 	if err != nil {
 		return SelectVersionResult{}, NodeContentSnapshot{}, nil, err
 	}
-	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	return out, beforeNode, transition, nil
 }
 
@@ -301,6 +312,8 @@ func (service *Service) ApplyVersionConfigWithTransition(
 	expectedWireSignature string,
 	expectedSelectedVersionID string,
 ) (result ApplyVersionConfigResult, transition NodeConfigTransition, err error) {
+	committed := false
+	var reclaimedAssetIDs []string
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
 		if expectedSelectedVersionID != "" && record.SelectedVersionID != expectedSelectedVersionID {
 			return ErrSelectedVersionChanged
@@ -335,6 +348,7 @@ func (service *Service) ApplyVersionConfigWithTransition(
 		if _, err := service.store.Transaction(ctx, configStatements); err != nil {
 			return err
 		}
+		committed = true
 		result = ApplyVersionConfigResult{
 			Config:                  prepared,
 			SkippedRemovedCount:     planned.SkippedRemovedCount,
@@ -348,12 +362,16 @@ func (service *Service) ApplyVersionConfigWithTransition(
 			Before:    configSnapshotForUndo(overwriteCtx.config, overwriteCtx.record.NodeReferences, overwriteCtx.revision),
 			After:     configSnapshotForUndo(next, overwriteCtx.record.NodeReferences, overwriteCtx.revision+1),
 		}
-		return nil
+		reclaimedAssetIDs, err = service.ReclaimUnreferencedInternalAssets(ctx, removedIndependentAssetIDs(overwriteCtx.config.References, next.References))
+		return err
 	})
+	if committed {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+		publishDeletedAssets(service.changes, reclaimedAssetIDs)
+	}
 	if err != nil {
 		return ApplyVersionConfigResult{}, NodeConfigTransition{}, err
 	}
-	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	return result, transition, nil
 }
 

@@ -9,29 +9,30 @@ import {
 } from "@/components/ui/dialog";
 import { CircleAlert, LoaderCircle, RefreshCw } from "@/components/ui/icons";
 import {
-  candidateStatusLabel,
   isTerminalTaskStatus,
+  memberStatusLabel,
   nodeKindTaskTitle,
   taskStatusLabel,
   useTaskErrorMessage,
   type TaskAction,
+  type TaskUnit,
 } from "@/lib/taskState";
 import { activeMessages, useLocale } from "@/lib/i18n";
-import type { CandidateSummary, TaskSummary } from "@/api/client";
+import type { TaskSummary } from "@/api/client";
 
 export interface TaskActionResult {
   task?: TaskSummary;
+  unit?: TaskUnit;
   error?: string;
 }
 
-export type AbandonTarget =
-  | { kind: "task"; taskID: string }
-  | { kind: "candidate"; taskID: string; candidateIndex: number };
+export type AbandonTarget = { kind: "task"; taskID: string } | { kind: "batch"; batchID: string };
 
 export interface TaskAbandonDialogProps {
   open: boolean;
   target: AbandonTarget | null;
-  task: TaskSummary | null;
+  unit: TaskUnit | null;
+  member: TaskSummary | null;
   pendingAction?: TaskAction;
   onClose: () => void;
   onRefresh: (target: AbandonTarget) => Promise<TaskActionResult>;
@@ -158,18 +159,11 @@ function TaskAbandonStatus({
   );
 }
 
-function findAbandonCandidate(
-  task: TaskSummary | null,
-  target: AbandonTarget | null,
-): CandidateSummary | null {
-  if (!task || !target || target.kind !== "candidate") return null;
-  return task.candidates.find((item) => item.candidate_index === target.candidateIndex) ?? null;
-}
-
 export function TaskAbandonDialog({
   open,
   target,
-  task,
+  unit,
+  member,
   pendingAction,
   onClose,
   onRefresh,
@@ -184,9 +178,12 @@ export function TaskAbandonDialog({
   const terminalCloseHandled = useRef(false);
   const sessionSeqRef = useRef(0);
 
-  const candidateIndex = target?.kind === "candidate" ? target.candidateIndex : -1;
-  const activeCandidate = findAbandonCandidate(task, target);
-  const targetStatus = target?.kind === "candidate" ? activeCandidate?.status : task?.status;
+  let targetKey = "";
+  if (target) {
+    targetKey = target.kind === "batch" ? `b:${target.batchID}` : `t:${target.taskID}`;
+  }
+  const isSingleInBatch = Boolean(target?.kind === "task" && member && member.batch_id !== "");
+  const targetStatus = target?.kind === "task" ? member?.status : unit?.status;
 
   useEffect(() => {
     sessionSeqRef.current += 1;
@@ -199,7 +196,7 @@ export function TaskAbandonDialog({
     return () => {
       sessionSeqRef.current += 1;
     };
-  }, [open, target?.kind, target?.taskID, candidateIndex]);
+  }, [open, targetKey]);
 
   useEffect(() => {
     if (!open || !target || !targetStatus || terminalCloseHandled.current) return;
@@ -208,17 +205,19 @@ export function TaskAbandonDialog({
     onClose();
   }, [onClose, open, target, targetStatus]);
 
-  if (!open || !target || !task) return null;
-  if (target.kind === "candidate" && !activeCandidate) return null;
+  if (!open || !target) return null;
+  if (target.kind === "batch" && !unit) return null;
+  if (target.kind === "task" && !member) return null;
 
-  const isCandidate = target.kind === "candidate" && activeCandidate !== null;
-  const displayIndex = isCandidate ? target.candidateIndex + 1 : 0;
-  const actions = isCandidate ? activeCandidate.allowed_actions : task.allowed_actions;
+  const displayIndex = isSingleInBatch && member ? member.batch_index + 1 : 0;
+  const actions = target.kind === "task" ? member!.allowed_actions : unit!.allowed_actions;
   const canQuery = actions.includes("refresh");
   const canAbandon = actions.includes("abandon");
   const busy = refreshing || abandoning || pendingAction !== undefined;
-  const statusLabel = isCandidate ? candidateStatusLabel(activeCandidate) : taskStatusLabel(task);
-  const errorSource = isCandidate ? activeCandidate : task;
+  const statusLabel = target.kind === "task" ? memberStatusLabel(member!) : taskStatusLabel(unit!);
+  const errorSource = target.kind === "task" ? member! : unit!;
+  const nodeKind = target.kind === "task" ? member!.node_kind : unit!.node_kind;
+  const modelID = target.kind === "task" ? member!.model_id : unit!.model_id;
 
   const runQuery = async () => {
     if (busy || !canQuery) return;
@@ -253,13 +252,9 @@ export function TaskAbandonDialog({
       if (sessionSeqRef.current !== sessionSeq) return;
       if (result.error) {
         setActionError(activeMessages().tasksAbandonFailedWithReason(result.error));
-      } else if (result.task) {
+      } else {
         const nextStatus =
-          currentTarget.kind === "candidate"
-            ? result.task.candidates.find(
-                (item) => item.candidate_index === currentTarget.candidateIndex,
-              )?.status
-            : result.task.status;
+          currentTarget.kind === "task" ? result.task?.status : result.unit?.status;
         if (nextStatus && isTerminalTaskStatus(nextStatus)) {
           onClose();
         }
@@ -274,11 +269,11 @@ export function TaskAbandonDialog({
     }
   };
 
-  const title = isCandidate
+  const title = isSingleInBatch
     ? messages.tasksAbandonCandidateDialogTitle(displayIndex)
     : messages.tasksAbandonDialogTitle();
-  const subtitle = `${nodeKindTaskTitle(task.node_kind)} · ${task.model_id}`;
-  const description = isCandidate
+  const subtitle = `${nodeKindTaskTitle(nodeKind)} · ${modelID}`;
+  const description = isSingleInBatch
     ? messages.tasksAbandonCandidateDialogDescription(displayIndex)
     : messages.tasksAbandonDialogDescription();
 

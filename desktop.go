@@ -18,7 +18,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/k-azv/kurobako/internal/app"
 	"github.com/k-azv/kurobako/internal/generation"
-	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
 	"github.com/rs/zerolog/log"
@@ -32,7 +31,6 @@ type desktop struct {
 	singleInstance      *platform.SingleInstance
 	services            *app.Services
 	catalog             *generation.Service
-	mediaJobs           *mediajob.Service
 	confirmQuit         func(activeCount int) (bool, error)
 	quitFinalizeTimeout time.Duration
 
@@ -46,7 +44,6 @@ func (a *desktop) configure(services *app.Services, openConfigPath func(string) 
 	bindServices(services.Nodes, services.Catalog, services.Assets, files, services.Projects, services.Libraries, services.Undo, services, openConfigPath)
 	a.services = services
 	a.catalog = services.Catalog
-	a.mediaJobs = services.MediaJobs
 	var batchExportCloser io.Closer
 	if services.Projects != nil {
 		batchExportCloser = services.Projects.BatchExportCloser()
@@ -56,7 +53,6 @@ func (a *desktop) configure(services *app.Services, openConfigPath func(string) 
 		services.Changes,
 		a.flushFrontend,
 		batchExportCloser,
-		services.MediaJobs,
 		services.Catalog,
 		services.Media,
 	)
@@ -267,9 +263,6 @@ func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting
 		a.show()
 		return false, err
 	}
-	if a.mediaJobs != nil {
-		activeCount += a.mediaJobs.ActiveCount()
-	}
 	if activeCount > 0 {
 		confirmed, confirmErr := a.confirmQuitPrompt(activeCount)
 		if confirmErr != nil {
@@ -285,28 +278,10 @@ func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting
 	defer cancelFinalize()
 	const graceTimeout = 4 * time.Second
 	graceCtx, cancelGrace := context.WithCancel(finalizeCtx)
-	// 先封锁并中止本地转码队列，消除 activeCount==0 后云端暂停期间接受新本地提交的竞态窗口
-	mediaPaused := false
-	if a.mediaJobs != nil {
-		mediaCtx, cancelMedia := context.WithTimeout(graceCtx, graceTimeout)
-		mediaPauseErr := a.mediaJobs.PauseForQuit(mediaCtx)
-		cancelMedia()
-		mediaPaused = true
-		if mediaPauseErr != nil {
-			cancelGrace()
-			a.mediaJobs.ResumeFromQuit()
-			a.resetQuitState()
-			a.show()
-			return false, mediaPauseErr
-		}
-	}
 	pauseErr := a.catalog.PauseForQuit(graceCtx, graceTimeout)
 	cancelGrace()
 	if pauseErr != nil {
 		a.catalog.ResumeFromQuit()
-		if mediaPaused {
-			a.mediaJobs.ResumeFromQuit()
-		}
 		a.resetQuitState()
 		a.show()
 		return false, pauseErr
@@ -317,9 +292,6 @@ func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting
 	if errors.Is(shutdownErr, platform.ErrQuitSaveFailed) {
 		log.Error().Err(shutdownErr).Msg("flush pending before quit")
 		a.catalog.ResumeFromQuit()
-		if mediaPaused {
-			a.mediaJobs.ResumeFromQuit()
-		}
 		a.resetQuitState()
 		a.show()
 		return false, shutdownErr
@@ -339,11 +311,6 @@ func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting
 func (a *desktop) finishSessionEndQuit(ctx context.Context) (bool, error) {
 	const graceTimeout = 300 * time.Millisecond
 	graceCtx, cancelGrace := context.WithCancel(ctx)
-	if a.mediaJobs != nil {
-		mediaCtx, cancelMedia := context.WithTimeout(graceCtx, graceTimeout)
-		_ = a.mediaJobs.PauseForQuit(mediaCtx)
-		cancelMedia()
-	}
 	if a.catalog != nil {
 		_ = a.catalog.PauseForQuit(graceCtx, graceTimeout)
 	}
@@ -369,11 +336,6 @@ func (a *desktop) forceShutdownResources() {
 	if a.services.Projects != nil {
 		if err := a.services.Projects.CloseBatchExports(); err != nil {
 			log.Error().Err(err).Msg("close batch exports during session end")
-		}
-	}
-	if a.services.MediaJobs != nil {
-		if err := a.services.MediaJobs.Close(); err != nil {
-			log.Error().Err(err).Msg("close media jobs during session end")
 		}
 	}
 	if err := a.services.Catalog.Close(); err != nil {

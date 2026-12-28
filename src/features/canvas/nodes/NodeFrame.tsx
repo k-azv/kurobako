@@ -1,12 +1,13 @@
 import { Handle, Position, useUpdateNodeInternals, type Node as FlowNode } from "@xyflow/react";
 import { useContext, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useStore } from "zustand";
-import type { MediaPreview, NodeVersionPreview, TaskSummary } from "@/api/client";
+import type { MediaPreview, NodeVersionPreview } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import {
   taskBatchFailureSummary,
   taskNodeOverlayState,
   useTaskErrorMessage,
+  type TaskUnit,
 } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/chip";
@@ -36,8 +37,8 @@ interface CanvasNodeData extends Record<string, unknown> {
   selectedVersionID: string;
   versionPreviews?: NodeVersionPreview[];
   taskLocked?: boolean;
-  displayTask?: TaskSummary | null;
-  latestTask?: TaskSummary | null;
+  displayTask?: TaskUnit | null;
+  latestTask?: TaskUnit | null;
 }
 
 export type CanvasFlowNode = FlowNode<CanvasNodeData, NodeKind>;
@@ -141,7 +142,7 @@ interface NodeFrameProps {
   mainCardClassName?: string;
   hidden?: boolean;
   taskLocked?: boolean;
-  displayTask?: TaskSummary | null;
+  displayTask?: TaskUnit | null;
   afterCard?: ReactNode;
   children: ReactNode;
 }

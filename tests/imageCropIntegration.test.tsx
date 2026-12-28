@@ -525,7 +525,7 @@ function mountCropCanvas(options?: { failUpload?: boolean; existingBlocker?: boo
       <Canvas
         projectID={project.id}
         viewport={project.viewport}
-        taskView={deriveProjectTaskView([], new Set())}
+        taskView={deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] })}
         pendingTaskActions={{}}
         taskActionErrors={{}}
         taskActionNotices={{}}

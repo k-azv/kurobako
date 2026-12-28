@@ -62,9 +62,8 @@ test("desktop flush and project return both wait for a pending toolbar write", a
       .filter((method) => method !== "Assets.RegisterMediaOrigin")
       .sort();
     expect(methods).toEqual([
+      "Generation.GetProjectTasksSnapshot",
       "Generation.GetProvidersState",
-      "Generation.ListProjectTasks",
-      "MediaJobs.ListProjectJobs",
       "Projects.CreateCanvasNode",
       "Projects.GetCanvas",
     ]);
@@ -436,7 +435,10 @@ describe("Workspace task DOM integration", () => {
       project,
       nodes: [node],
       handle: async (method) => {
-        if (method === "Generation.ListProjectTasks") return structuredClone(serverTasks);
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          const cloned = structuredClone(serverTasks);
+          return { list_tasks: cloned, node_latest_tasks: cloned };
+        }
         if (method === "Generation.RefreshTask") return refreshGate.promise;
         return undefined;
       },

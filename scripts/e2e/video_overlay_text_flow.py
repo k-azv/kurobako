@@ -24,6 +24,7 @@ from e2e.video_trim_flow import (
     _canvas_entries_by_id,
     _close_task_list,
     _ensure_focus,
+    _list_project_tasks,
     _lookup_asset_disk_path,
     _open_task_list,
     _rects_overlap,
@@ -225,7 +226,7 @@ def _wait_overlay_modal_ready(automation: Automation, label: str) -> dict[str, A
         f"{label} video metadata and overlay rect ready",
         timeout=15.0,
     )
-    catalog = dom.mygo_call(automation, "MediaJobs.ListOverlayFonts")
+    catalog = dom.mygo_call(automation, "Tasks.ListOverlayFonts")
     default_family = str(catalog.get("default_family", "")).strip()
     expected_family = _expected_default_zh_family()
     assert default_family == expected_family, (default_family, expected_family, catalog.get("fonts", [])[:5])
@@ -754,7 +755,7 @@ def _run_video_overlay_viewer_entry_flow(
     """验证大查看器历史 V1 快速预览的右上圆钮与舞台右键双入口紧邻「合入音轨」且先关查看器不叠弹窗"""
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
     v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
-    jobs_before = len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id))
+    jobs_before = len(_list_project_tasks(automation, project_id))
 
     if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
         dom.click(automation, f"[data-testid=version-trigger-{mv_video_id}]")
@@ -804,7 +805,7 @@ def _run_video_overlay_viewer_entry_flow(
     _wait_overlay_modal_ready(automation, "viewer stage overlay modal")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", "overlay modal closed from stage", absent=True)
-    assert len(dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)) == jobs_before
+    assert len(_list_project_tasks(automation, project_id)) == jobs_before
 
 
 def _run_video_overlay_short_e2e_flow(
@@ -989,9 +990,9 @@ def _run_video_overlay_short_e2e_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_text"
-                and j.get("source_asset_id") == source_asset_id
+                and j.get("source_node_id") == source_video_id
                 and j.get("status") == "succeeded"
             ),
             None,
@@ -1119,7 +1120,7 @@ def _run_video_overlay_short_e2e_flow(
     )
 
     _open_task_list(automation, rd)
-    card_sel = f'[data-testid="local-job-item-{job_id}"]'
+    card_sel = f'[data-testid="task-item-{job_id}"]'
     dom.wait_selector(automation, card_sel, "completed overlay text job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "标题与字幕"
     rd.click_selector(automation, f"{card_sel} [data-testid=task-item-main]")
@@ -1142,7 +1143,7 @@ def _run_video_overlay_stress_cancel_flow(
 ) -> None:
     """长耗时样本：验证 TaskListPopover 中 video_overlay_text 实时进度与取消零残留"""
     stress_asset_id = str(dom.get_node(automation, stress_video_id)["current_asset_id"])
-    media_jobs_tmp = db_path.parent / "tmp" / "media-jobs"
+    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
     blobs_before = _blobs_count(db_path)
     nodes_before = len(_canvas_entries_by_id(automation, project_id))
 
@@ -1172,26 +1173,25 @@ def _run_video_overlay_stress_cancel_flow(
         lambda: next(
             (
                 j
-                for j in dom.mygo_call(automation, "MediaJobs.ListProjectJobs", project_id)
+                for j in _list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_text"
-                and j.get("source_asset_id") == stress_asset_id
+                and j.get("source_node_id") == stress_video_id
                 and j.get("status") == "running"
-                and float(j.get("progress", 0)) > 0
             ),
             None,
         ),
-        "stress video_overlay_text running with progress > 0",
+        "stress video_overlay_text running",
         timeout=15.0,
         interval=0.08,
     )
     running_job_id = str(running_job["id"])
-    card_sel = f'[data-testid="local-job-item-{running_job_id}"]'
+    card_sel = f'[data-testid="task-item-{running_job_id}"]'
     dom.wait_selector(automation, card_sel, "running overlay job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "标题与字幕"
     progress_val = wait_until(
         lambda: automation.eval(
             f"const c=document.querySelector({json.dumps(card_sel)});"
-            "if(!c||c.dataset.jobStatus!=='running')return null;"
+            "if(!c||c.dataset.taskStatus!=='running')return null;"
             "const bar=c.querySelector('[role=progressbar]');"
             "const v=Number(bar?.getAttribute('aria-valuenow'));"
             "const chip=c.textContent||'';"
@@ -1205,17 +1205,17 @@ def _run_video_overlay_stress_cancel_flow(
     chip_text = automation.eval(
         f"const c=document.querySelector({json.dumps(card_sel)});"
         "const chips=[...c.querySelectorAll('span')].map(s=>s.textContent.trim());"
-        "return chips.find(t=>t.startsWith('处理中 ·'))||'';"
+        "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
     _assert_task_list_popover_layout(automation, "zh 1280x860 task list overlay running")
     ctx.capture_scene(automation, "video-editing-13-overlay-text-task-running.png")
 
-    rd.click_selector(automation, f'[data-testid="local-job-cancel-{running_job_id}"]')
+    rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_job_id}"]')
     _wait_local_job(automation, project_id, running_job_id, lambda j: j.get("status") == "cancelled", "overlay job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after overlay cancel", absent=True)
     _assert_no_stray_ffmpeg_for_job(running_job_id)
-    leftover = list(media_jobs_tmp.iterdir()) if media_jobs_tmp.exists() else []
+    leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after overlay cancel, got {leftover}"
     assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
     assert _blobs_count(db_path) == blobs_before

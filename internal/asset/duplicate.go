@@ -14,7 +14,7 @@ func (service *Service) CloneProjectStatements(ctx context.Context, srcProjectID
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	rows, err := service.store.Query(ctx, `SELECT id,kind,COALESCE(blob_id,''),text_body,name,created_at
+	rows, err := service.store.Query(ctx, `SELECT id,kind,visibility,COALESCE(blob_id,''),text_body,name,created_at
 		FROM project_assets WHERE project_id=? AND status=? ORDER BY id ASC`, srcProjectID, StatusReady)
 	if err != nil {
 		return nil, nil, err
@@ -27,16 +27,17 @@ func (service *Service) CloneProjectStatements(ctx context.Context, srcProjectID
 	assetIDMap := make(map[string]string, len(rows.Values))
 	statements := make([]sqlite.Statement, 0, len(rows.Values))
 	for index, row := range rows.Values {
-		if len(row) != 6 {
-			return nil, nil, fmt.Errorf("asset: expected 6 clone columns, got %d", len(row))
+		if len(row) != 7 {
+			return nil, nil, fmt.Errorf("asset: expected 7 clone columns, got %d", len(row))
 		}
 		id, idOK := row[0].(string)
 		kind, kindOK := row[1].(string)
-		blobID, blobOK := row[2].(string)
-		textBody, textOK := row[3].(string)
-		name, nameOK := row[4].(string)
-		createdAt, createdOK := row[5].(int64)
-		if !idOK || !kindOK || !blobOK || !textOK || !nameOK || !createdOK {
+		visibility, visOK := row[2].(string)
+		blobID, blobOK := row[3].(string)
+		textBody, textOK := row[4].(string)
+		name, nameOK := row[5].(string)
+		createdAt, createdOK := row[6].(int64)
+		if !idOK || !kindOK || !visOK || !blobOK || !textOK || !nameOK || !createdOK {
 			return nil, nil, fmt.Errorf("asset: stored clone row has unexpected column types")
 		}
 		newID := newIDs[index]
@@ -50,9 +51,9 @@ func (service *Service) CloneProjectStatements(ctx context.Context, srcProjectID
 		}
 		statements = append(statements, sqlite.Statement{
 			SQL: `INSERT INTO project_assets(
-				id,project_id,kind,status,blob_id,text_body,name,created_at
-			) VALUES(?,?,?,'ready',?,?,?,?)`,
-			Args: []any{newID, dstProjectID, kind, blob, textBody, name, createdAt},
+				id,project_id,kind,status,visibility,blob_id,text_body,name,created_at
+			) VALUES(?,?,?,'ready',?,?,?,?,?)`,
+			Args: []any{newID, dstProjectID, kind, visibility, blob, textBody, name, createdAt},
 		})
 	}
 	metadataStatements, err := service.cloneProjectMetadataStatements(ctx, srcProjectID, dstProjectID, assetIDMap)

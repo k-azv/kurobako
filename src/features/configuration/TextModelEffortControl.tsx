@@ -18,7 +18,7 @@ import type { EvaluatedParam, EvaluatedParamOption, ModelSummary } from "@/api/c
 import { parameterOptionLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { modelKey } from "./configFormHelpers";
+import { modelKey } from "@/components/shared/ModelPicker";
 
 interface TextModelOption {
   key: string;

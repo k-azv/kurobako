@@ -1,29 +1,19 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { act, useRef, useState, type ComponentProps } from "react";
-import {
-  VIDEO_SPEED_NOTICE_DURATION_MS,
-  type VideoSpeedTarget,
-} from "@/components/shared/videoSpeed";
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, type ComponentProps } from "react";
+import type { VideoSpeedTarget } from "@/components/shared/videoSpeed";
 import { menuPointAnchor } from "@/components/ui/menu";
 import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
 import { canvasStore } from "@/features/canvas/canvasStore";
-import { useCanvasVideoSpeed } from "@/features/canvas/useCanvasVideoSpeed";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest } from "@/lib/i18n";
 import { assetPreview } from "@/lib/mediaAssets";
-import {
-  MediaJobs,
-  type CanvasNode,
-  type JobSummary,
-  type NodeVersion,
-  type SubmitVideoSpeedRequest,
-} from "@/mygo";
+import type { CanvasNode, NodeVersion, TaskSummary } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { cleanupDom, click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import {
   makeAsset,
   makeCanvasNode,
-  makeLocalMediaJob,
+  makeDerivedTask,
   makeMediaPreview,
   makeNode,
   makeProject,
@@ -312,201 +302,6 @@ describe("video speed dual entries", () => {
   });
 });
 
-describe("useCanvasVideoSpeed lifecycle and fallback bounds", () => {
-  test("closes viewer before opening modal, falls back to invalid source_bounds when live box is unavailable, prevents duplicate submit, drops stale callback after deletion, and clears on project switch", async () => {
-    const events: string[] = [];
-    const notices: Array<{ text: string; durationMs?: number }> = [];
-    const focused: string[] = [];
-    let submitResolve!: (job: JobSummary) => void;
-    let submitReject!: (cause: unknown) => void;
-
-    const submitSpy = spyOn(MediaJobs, "submitVideoSpeed").mockImplementation(
-      (_req: SubmitVideoSpeedRequest) =>
-        new Promise<JobSummary>((resolve, reject) => {
-          submitResolve = resolve;
-          submitReject = reject;
-        }),
-    );
-
-    canvasStore.setState({ records: [makeVideoRecord()] });
-
-    let latestController!: ReturnType<typeof useCanvasVideoSpeed>;
-    function Harness({ projectID }: { projectID: string }) {
-      const [target, setTarget] = useState<VideoSpeedTarget | null>(null);
-      const flow = useRef(null);
-      latestController = useCanvasVideoSpeed({
-        projectID,
-        target,
-        setTarget: (next) => {
-          events.push("setTarget");
-          setTarget(next);
-        },
-        flow,
-        setConfigurationNode: () => {},
-        closeEditing: () => {},
-        closeViewer: () => {
-          events.push("closeViewer");
-        },
-        showNotice: (text, _target, options) => {
-          notices.push({ text, durationMs: options?.durationMs });
-        },
-        handoffFocusToNodeCard: (nodeID) => {
-          focused.push(nodeID);
-        },
-      });
-      return <div data-testid="speed-state">{target ? target.sourceAssetID : "closed"}</div>;
-    }
-
-    try {
-      const view = await render(<Harness projectID="proj-1" />);
-      events.length = 0;
-      await act(async () => {
-        latestController.openFromViewer({
-          sourceNodeID: "vid-1",
-          sourceAssetID: "asset-history-v1",
-          media: videoMediaFor(1),
-        });
-      });
-      expect(events.slice(0, 2)).toEqual(["closeViewer", "setTarget"]);
-
-      let firstPromise!: Promise<void>;
-      await act(async () => {
-        firstPromise = latestController.commit({
-          sourceNodeID: "vid-1",
-          sourceAssetID: "asset-history-v1",
-          mode: "reverse",
-          speedPercent: 200,
-          audioMode: "mute",
-        });
-        await latestController.commit({
-          sourceNodeID: "vid-1",
-          sourceAssetID: "asset-history-v1",
-          mode: "reverse",
-          speedPercent: 200,
-          audioMode: "mute",
-        });
-      });
-      expect(submitSpy).toHaveBeenCalledTimes(1);
-      expect(submitSpy.mock.calls[0]![0]).toEqual({
-        project_id: "proj-1",
-        source_node_id: "vid-1",
-        source_asset_id: "asset-history-v1",
-        mode: "reverse",
-        speed_percent: 200,
-        audio_mode: "mute",
-        source_bounds: { x: 120, y: 80, width: 224, height: 126, valid: true },
-      });
-
-      await act(async () => {
-        submitResolve({
-          id: "job-speed-1",
-          project_id: "proj-1",
-          operation: "video_speed",
-          status: "queued",
-          progress: 0,
-          source_node_id: "vid-1",
-          source_node_name: "镜头视频",
-          source_node_kind: "video",
-          source_asset_id: "asset-history-v1",
-          created_at: 100,
-          updated_at: 100,
-        });
-        await firstPromise;
-      });
-      expect(view.byTestID("speed-state").textContent).toBe("closed");
-      expect(notices).toEqual([
-        {
-          text: "已将「镜头视频」加入变速与倒放队列",
-          durationMs: VIDEO_SPEED_NOTICE_DURATION_MS,
-        },
-      ]);
-      expect(focused).toEqual(["vid-1"]);
-
-      // Missing live box -> sends valid: false so backend ResolveDerivedSourceBounds fills it in
-      canvasStore.setState({ records: [] });
-      await act(async () => {
-        latestController.openFromViewer({
-          sourceNodeID: "vid-missing-box",
-          sourceAssetID: "asset-v1",
-          media: videoMediaFor(1),
-        });
-      });
-      let fallbackPromise!: Promise<void>;
-      await act(async () => {
-        fallbackPromise = latestController.commit({
-          sourceNodeID: "vid-missing-box",
-          sourceAssetID: "asset-v1",
-          mode: "ping_pong",
-          speedPercent: 100,
-          audioMode: "sync",
-        });
-      });
-      expect(submitSpy.mock.calls[1]![0].source_bounds).toEqual({
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
-        valid: false,
-      });
-
-      // Source node removed while submit is in flight -> closes modal and drops late resolution
-      await act(async () => {
-        latestController.clearMatching((id) => id === "vid-missing-box");
-      });
-      expect(view.byTestID("speed-state").textContent).toBe("closed");
-      await act(async () => {
-        submitResolve({
-          id: "job-speed-2",
-          project_id: "proj-1",
-          operation: "video_speed",
-          status: "queued",
-          progress: 0,
-          source_node_id: "vid-missing-box",
-          source_node_name: "镜头视频",
-          source_node_kind: "video",
-          source_asset_id: "asset-v1",
-          created_at: 101,
-          updated_at: 101,
-        });
-        await fallbackPromise;
-      });
-      expect(notices).toHaveLength(1);
-      expect(focused).toHaveLength(1);
-
-      // Failed submit rethrows without closing modal or emitting queued notice
-      canvasStore.setState({ records: [makeVideoRecord()] });
-      await act(async () => {
-        latestController.openFromNode("vid-1");
-      });
-      let caught: unknown;
-      await act(async () => {
-        const failPromise = latestController
-          .commit({
-            sourceNodeID: "vid-1",
-            sourceAssetID: "asset-vid-1",
-            mode: "normal",
-            speedPercent: 200,
-            audioMode: "sync",
-          })
-          .catch((error) => {
-            caught = error;
-          });
-        submitReject(new Error("boom"));
-        await failPromise;
-      });
-      expect(caught).toBeInstanceOf(Error);
-      expect(view.byTestID("speed-state").textContent).toBe("asset-vid-1");
-
-      // Project switch clears active target
-      await view.rerender(<Harness projectID="proj-2" />);
-      expect(view.byTestID("speed-state").textContent).toBe("closed");
-      await view.unmount();
-    } finally {
-      submitSpy.mockRestore();
-    }
-  });
-});
-
 describe("unified task list video_speed registration", () => {
   test("displays localized video_speed operation, progress, cancel, and completion notice without locking source video node", async () => {
     const project = makeProject({ name: "变速与倒放队列", node_count: 1 });
@@ -525,37 +320,34 @@ describe("unified task list video_speed registration", () => {
       height: 126,
     });
     let serverNodes: CanvasNode[] = [srcNode];
-    const runningJob = makeLocalMediaJob({
+    const runningTask = makeDerivedTask({
       id: "job-video-speed",
       project_id: project.id,
       operation: "video_speed",
       status: "running",
       progress: 0.6,
       source_node_id: "vid-src",
-      source_node_name: "镜头视频",
-      source_node_kind: "video",
-      source_asset_id: "asset-src",
+      allowed_actions: ["cancel"],
       created_at: 300,
       updated_at: 1000,
     });
-    const cancelJob = makeLocalMediaJob({
+    const cancelTask = makeDerivedTask({
       id: "job-video-speed-cancel",
       project_id: project.id,
       operation: "video_speed",
       status: "queued",
       progress: 0,
       source_node_id: "vid-src",
-      source_node_name: "镜头视频",
-      source_node_kind: "video",
-      source_asset_id: "asset-src",
+      allowed_actions: ["cancel"],
       created_at: 290,
       updated_at: 990,
     });
+    let serverTasks: TaskSummary[] = [runningTask, cancelTask];
 
     const backend = createWorkspaceBackend({
       project,
       nodes: serverNodes,
-      localJobs: [runningJob, cancelJob],
+      tasks: serverTasks,
       handle: async (method, args) => {
         if (method === "Projects.GetCanvas") {
           return {
@@ -564,9 +356,20 @@ describe("unified task list video_speed registration", () => {
             groups: [],
           };
         }
-        if (method === "MediaJobs.CancelJob") {
+        if (method === "Generation.GetProjectTasksSnapshot") {
+          return { list_tasks: structuredClone(serverTasks), node_latest_tasks: [] };
+        }
+        if (method === "Generation.CancelTask") {
           expect(args).toEqual(["job-video-speed-cancel"]);
-          return { ...cancelJob, status: "cancelled", updated_at: 1100, finished_at: 1100 };
+          const settled: TaskSummary = {
+            ...cancelTask,
+            status: "cancelled",
+            allowed_actions: [],
+            updated_at: 1100,
+            finished_at: 1100,
+          };
+          serverTasks = serverTasks.map((row) => (row.id === settled.id ? settled : row));
+          return { outcome: "cancelled", task: settled };
         }
         return undefined;
       },
@@ -579,28 +382,38 @@ describe("unified task list video_speed registration", () => {
 
     await click(view.byTestID("task-list-trigger"));
     await waitFor(
-      () => Boolean(view.queryTestID("local-job-item-job-video-speed")),
+      () => Boolean(view.queryTestID("task-item-job-video-speed")),
       "speed row",
     );
-    const row = view.byTestID("local-job-item-job-video-speed");
+    const row = view.byTestID("task-item-job-video-speed");
     expect(row.textContent).toContain("变速与倒放");
-    expect(row.textContent).toContain("处理中 · 60%");
+    expect(row.textContent).toContain("生成中 · 60%");
 
-    await click(view.byTestID("local-job-cancel-job-video-speed-cancel"));
+    await click(view.byTestID("task-action-cancel-job-video-speed-cancel"));
     await flushMicrotasks(3);
     expect(view.byTestID("task-list-recent").textContent).toContain("变速与倒放");
 
     serverNodes = [srcNode, outNode];
+    serverTasks = serverTasks.map((item) =>
+      item.id === runningTask.id
+        ? {
+            ...item,
+            status: "succeeded",
+            progress: 1,
+            allowed_actions: [],
+            output_node_id: "vid-out",
+            updated_at: 1200,
+            finished_at: 1200,
+          }
+        : item,
+    );
     await act(async () => {
-      backend.emit("localMediaJobEvent", {
-        ...runningJob,
-        status: "succeeded",
-        progress: 1,
-        output_node_id: "vid-out",
-        output_node_name: "镜头视频 · 倒放",
-        output_node_kind: "video",
-        updated_at: 1200,
-        finished_at: 1200,
+      backend.emit("resourceChanged", {
+        resource: "task",
+        kind: "updated",
+        id: runningTask.id,
+        project_id: project.id,
+        revision: 1,
       });
     });
     await waitFor(

@@ -9,11 +9,12 @@ import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
 import { createBranchVersionFeedback } from "@/components/shared/versionBranchFeedback";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import { deriveProjectTaskView, taskErrorMessage } from "@/lib/taskState";
+import { deriveProjectTaskView, deriveTaskUnit, taskErrorMessage } from "@/lib/taskState";
 import { Nodes, type CanvasNode, type NodeVersion, type Project, type TaskSummary } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
 import { cleanupDom, click, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import {
+  makeBatchTaskMembers,
   makeCanvasNode,
   makeMediaPreview,
   makeNode,
@@ -39,55 +40,32 @@ const imagePreview = (label: string, url = `/media/${encodeURIComponent(label)}.
     size_bytes: 4096,
   });
 
-const makeCandidate = (
-  index: number,
-  status: TaskSummary["status"],
-  over: Partial<TaskSummary["candidates"][number]> = {},
-): TaskSummary["candidates"][number] => ({
-  id: `cand-${index}`,
-  candidate_index: index,
-  status,
-  submit_evidence: status === "pending" ? "not_sent" : "accepted",
-  allowed_actions: [],
-  progress: status === "succeeded" || status === "failed" || status === "cancelled" ? 1 : 0.4,
-  error_code: "",
-  error_params: {},
-  output_asset_id: "",
-  version_id: "",
-  version_number: 0,
-  created_at: index + 1,
-  updated_at: index + 1,
-  finished_at: status === "succeeded" || status === "failed" || status === "cancelled" ? index + 2 : 0,
-  ...over,
-});
+const tasksMap = (...groups: readonly (readonly TaskSummary[])[]) =>
+  new Map(groups.flat().map((task) => [task.id, task]));
 
-const batchTask = (over: Partial<TaskSummary> = {}): TaskSummary =>
-  makeTaskSummary({
-    id: "task-batch-1",
-    node_id: "node-1",
-    node_kind: "image",
-    status: "partial_succeeded",
-    submit_evidence: "accepted",
-    allowed_actions: [],
-    requested_count: 4,
-    execution_mode: "native_batch",
-    succeeded_count: 1,
-    failed_count: 3,
-    ...over,
-  });
+const batchMembers = (
+  batchID: string,
+  statuses: readonly TaskSummary["status"][],
+  over: Partial<TaskSummary> = {},
+  memberOver: Readonly<Record<number, Partial<TaskSummary>>> = {},
+): TaskSummary[] =>
+  makeBatchTaskMembers(batchID, statuses, { node_id: "node-1", node_kind: "image", ...over }).map(
+    (member) => ({ ...member, ...memberOver[member.batch_index] }),
+  );
 
 const versionItem = (
   id: string,
   num: number,
-  taskID: string,
-  candidateIndex = 0,
+  batchID: string,
+  batchIndex = 0,
   nodeID = "node-1",
 ): NodeVersion =>
   makeVersion({
     id,
     node_id: nodeID,
-    task_id: taskID,
-    candidate_index: candidateIndex,
+    task_id: batchID ? `${batchID}-${batchIndex}` : "",
+    batch_id: batchID,
+    batch_index: batchIndex,
     version_number: num,
     output_asset_id: `asset-${id}`,
     created_at: num,
@@ -188,11 +166,9 @@ describe("MediaViewer grid comparison view", () => {
         id: "task-only-1",
         node_id: "node-single",
         status: "succeeded",
-        requested_count: 1,
-        succeeded_count: 1,
-        candidates: [makeCandidate(0, "succeeded", { version_id: "sv1" })],
+        version_id: "sv1",
       });
-      listSpy.mockResolvedValue([versionItem("sv1", 1, "task-only-1", 0, "node-single")]);
+      listSpy.mockResolvedValue([versionItem("sv1", 1, "", 0, "node-single")]);
       await cleanupDom();
       const singleView = await render(
         <MediaViewer
@@ -205,8 +181,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "sv1",
             selectedVersionID: "sv1",
           }}
-          tasksByID={new Map([[singleTask.id, singleTask]])}
-          latestTask={singleTask}
+          tasksByID={tasksMap([singleTask])}
+          latestUnit={deriveTaskUnit([singleTask])}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -216,17 +192,17 @@ describe("MediaViewer grid comparison view", () => {
       expect(singleView.queryTestID("viewer-grid-toggle")).toBeNull();
 
       // 空节点 1 成功 + 3 失败批次：虽只有 1 个已归档版本，仍显示网格开关
-      const partialTask = batchTask({
-        id: "task-partial-empty",
-        node_id: "node-partial",
-        candidates: [
-          makeCandidate(0, "succeeded", { version_id: "pv1", output_asset_id: "asset-pv1" }),
-          makeCandidate(1, "failed", { error_code: "content_safety_rejected" }),
-          makeCandidate(2, "failed", { error_code: "request_timeout" }),
-          makeCandidate(3, "cancelled"),
-        ],
-      });
-      listSpy.mockResolvedValue([versionItem("pv1", 1, partialTask.id, 0, "node-partial")]);
+      const partialMembers = batchMembers(
+        "task-partial-empty",
+        ["succeeded", "failed", "failed", "cancelled"],
+        { node_id: "node-partial" },
+        {
+          0: { version_id: "pv1", output_asset_id: "asset-pv1" },
+          1: { error_code: "content_safety_rejected" },
+          2: { error_code: "request_timeout" },
+        },
+      );
+      listSpy.mockResolvedValue([versionItem("pv1", 1, "task-partial-empty", 0, "node-partial")]);
       await cleanupDom();
       const partialView = await render(
         <MediaViewer
@@ -239,8 +215,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "pv1",
             selectedVersionID: "pv1",
           }}
-          tasksByID={new Map([[partialTask.id, partialTask]])}
-          latestTask={partialTask}
+          tasksByID={tasksMap(partialMembers)}
+          latestUnit={deriveTaskUnit(partialMembers)}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -265,34 +241,16 @@ describe("MediaViewer grid comparison view", () => {
     const olderV2 = versionItem("v2", 2, "task-old", 1);
     const newerV3 = versionItem("v3", 3, "task-new", 0);
     const newerV4 = versionItem("v4", 4, "task-new", 1);
-    const olderBatch = batchTask({
-      id: "task-old",
-      succeeded_count: 2,
-      failed_count: 0,
-      requested_count: 2,
-      status: "succeeded",
-      created_at: 10,
-      candidates: [
-        makeCandidate(0, "succeeded", { version_id: "v1" }),
-        makeCandidate(1, "succeeded", { version_id: "v2" }),
-      ],
+    const olderBatch = batchMembers("task-old", ["succeeded", "succeeded"], { created_at: 10 }, {
+      0: { version_id: "v1" },
+      1: { version_id: "v2" },
     });
-    const newerBatch = batchTask({
-      id: "task-new",
-      succeeded_count: 2,
-      failed_count: 0,
-      requested_count: 2,
-      status: "succeeded",
-      created_at: 20,
-      candidates: [
-        makeCandidate(0, "succeeded", { version_id: "v3" }),
-        makeCandidate(1, "succeeded", { version_id: "v4" }),
-      ],
+    const newerBatch = batchMembers("task-new", ["succeeded", "succeeded"], { created_at: 20 }, {
+      0: { version_id: "v3" },
+      1: { version_id: "v4" },
     });
-    const allTasks = new Map([
-      [olderBatch.id, olderBatch],
-      [newerBatch.id, newerBatch],
-    ]);
+    const allTasks = tasksMap(olderBatch, newerBatch);
+    const newerUnit = deriveTaskUnit(newerBatch);
 
     // 1. 普通多候选批次 + 历史批次：从 V1（历史批次）打开时，本次解析为 task-old 而非最新 task-new
     const listSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue([
@@ -314,7 +272,7 @@ describe("MediaViewer grid comparison view", () => {
             selectedVersionID: "v4",
           }}
           tasksByID={allTasks}
-          latestTask={newerBatch}
+          latestUnit={newerUnit}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -346,19 +304,17 @@ describe("MediaViewer grid comparison view", () => {
       });
 
       // 2. 1 成功 + 3 失败/取消批次：展示 1 张已归档卡 + 3 张结构化占位卡（无重试按钮）
-      const partial = batchTask({
-        id: "task-1-3",
-        succeeded_count: 1,
-        failed_count: 2,
-        cancelled_count: 1,
-        candidates: [
-          makeCandidate(0, "succeeded", { version_id: "pv1", output_asset_id: "asset-pv1" }),
-          makeCandidate(1, "failed", { error_code: "content_safety_rejected" }),
-          makeCandidate(2, "failed", { error_code: "request_timeout" }),
-          makeCandidate(3, "cancelled"),
-        ],
-      });
-      let partialVersions = [versionItem("pv1", 1, partial.id, 0)];
+      const partial = batchMembers(
+        "task-1-3",
+        ["succeeded", "failed", "failed", "cancelled"],
+        {},
+        {
+          0: { version_id: "pv1", output_asset_id: "asset-pv1" },
+          1: { error_code: "content_safety_rejected" },
+          2: { error_code: "request_timeout" },
+        },
+      );
+      let partialVersions = [versionItem("pv1", 1, "task-1-3", 0)];
       listSpy.mockImplementation(async () => partialVersions);
       await cleanupDom();
       const partialView = await render(
@@ -372,8 +328,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "pv1",
             selectedVersionID: "pv1",
           }}
-          tasksByID={new Map([[partial.id, partial]])}
-          latestTask={partial}
+          tasksByID={tasksMap(partial)}
+          latestUnit={deriveTaskUnit(partial)}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -396,20 +352,19 @@ describe("MediaViewer grid comparison view", () => {
 
       // 仅任务摘要更新（无 node 资源事件）时也自动重拉并出现新归档候选 V2
       partialVersions = [
-        versionItem("pv1", 1, partial.id, 0),
-        versionItem("pv2", 2, partial.id, 1),
+        versionItem("pv1", 1, "task-1-3", 0),
+        versionItem("pv2", 2, "task-1-3", 1),
       ];
-      const updatedPartial = batchTask({
-        ...partial,
-        succeeded_count: 2,
-        failed_count: 1,
-        candidates: [
-          makeCandidate(0, "succeeded", { version_id: "pv1", output_asset_id: "asset-pv1" }),
-          makeCandidate(1, "succeeded", { version_id: "pv2", output_asset_id: "asset-pv2" }),
-          makeCandidate(2, "failed", { error_code: "request_timeout" }),
-          makeCandidate(3, "cancelled"),
-        ],
-      });
+      const updatedPartial = batchMembers(
+        "task-1-3",
+        ["succeeded", "succeeded", "failed", "cancelled"],
+        {},
+        {
+          0: { version_id: "pv1", output_asset_id: "asset-pv1" },
+          1: { version_id: "pv2", output_asset_id: "asset-pv2" },
+          2: { error_code: "request_timeout" },
+        },
+      );
       await partialView.rerender(
         <MediaViewer
           value={{
@@ -421,8 +376,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "pv1",
             selectedVersionID: "pv1",
           }}
-          tasksByID={new Map([[updatedPartial.id, updatedPartial]])}
-          latestTask={updatedPartial}
+          tasksByID={tasksMap(updatedPartial)}
+          latestUnit={deriveTaskUnit(updatedPartial)}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -435,7 +390,7 @@ describe("MediaViewer grid comparison view", () => {
       expect(partialView.byTestID("viewer-grid-scope-all").textContent).toBe("全部 (2)");
       expect(partialView.queryTestID("viewer-grid-placeholder-1")).toBeNull();
 
-      // 3. 克隆项目（task_id === ""）：直接展示全部已归档版本，不渲染空的「本次」筛选项
+      // 3. 克隆项目（batch_id === ""）：直接展示全部已归档版本，不渲染空的「本次」筛选项
       listSpy.mockResolvedValue([versionItem("cv1", 1, "", 0), versionItem("cv2", 2, "", 0)]);
       await cleanupDom();
       const clonedView = await render(
@@ -450,7 +405,7 @@ describe("MediaViewer grid comparison view", () => {
             selectedVersionID: "cv2",
           }}
           tasksByID={allTasks}
-          latestTask={newerBatch}
+          latestUnit={newerUnit}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -468,14 +423,9 @@ describe("MediaViewer grid comparison view", () => {
         id: "task-single-x",
         node_id: "node-1",
         status: "succeeded",
-        requested_count: 1,
-        succeeded_count: 1,
-        candidates: [makeCandidate(0, "succeeded", { version_id: "sv2" })],
+        version_id: "sv2",
       });
-      listSpy.mockResolvedValue([
-        versionItem("sv1", 1, "task-single-0", 0),
-        versionItem("sv2", 2, "task-single-x", 0),
-      ]);
+      listSpy.mockResolvedValue([versionItem("sv1", 1, "", 0), versionItem("sv2", 2, "", 0)]);
       await cleanupDom();
       const singleHistoryView = await render(
         <MediaViewer
@@ -488,8 +438,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "sv2",
             selectedVersionID: "sv2",
           }}
-          tasksByID={new Map([[singleTask.id, singleTask]])}
-          latestTask={singleTask}
+          tasksByID={tasksMap([singleTask])}
+          latestUnit={deriveTaskUnit([singleTask])}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -514,17 +464,11 @@ describe("MediaViewer grid comparison view", () => {
     const sameV2 = versionItem("v2", 2, "batch-a", 1);
     const crossV3 = versionItem("v3", 3, "batch-b", 0);
     const clonedV4 = versionItem("v4", 4, "", 0);
-    const batchA = batchTask({
-      id: "batch-a",
-      requested_count: 2,
-      succeeded_count: 2,
-      failed_count: 0,
-      status: "succeeded",
-      candidates: [
-        makeCandidate(0, "succeeded", { version_id: "v1" }),
-        makeCandidate(1, "succeeded", { version_id: "v2" }),
-      ],
+    const batchA = batchMembers("batch-a", ["succeeded", "succeeded"], {}, {
+      0: { version_id: "v1" },
+      1: { version_id: "v2" },
     });
+    const batchAUnit = deriveTaskUnit(batchA);
     const listSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue([
       sameV1,
       sameV2,
@@ -574,8 +518,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "v1",
             selectedVersionID: "v1",
           }}
-          tasksByID={new Map([[batchA.id, batchA]])}
-          latestTask={batchA}
+          tasksByID={tasksMap(batchA)}
+          latestUnit={batchAUnit}
           onEditImage={onEditImage}
           onBranchVersion={onBranchVersion}
           versionSwitchFlow={switchFlow}
@@ -594,14 +538,14 @@ describe("MediaViewer grid comparison view", () => {
       await click(view.byTestID("viewer-grid-tile-v2"));
       expect(view.byTestID("viewer-version-status").textContent).toContain("V2 / 共 4 版");
 
-      // 同非空 task_id（batch-a）点击「选用此版本」免确认一键直切
+      // 同非空 batch_id（batch-a）点击「选用此版本」免确认一键直切
       await click(view.byTestID("viewer-grid-use-v2"));
       await flushMicrotasks(2);
       expect(view.queryTestID("version-switch-dialog")).toBeNull();
       expect(switchCalls).toEqual([{ nodeID: "node-1", versionID: "v2", applyConfig: false }]);
       expect(view.byTestID("viewer-grid-tile-selected-v2").textContent).toContain("当前选用");
 
-      // 跨任务 V3 与空 task_id V4 均走原有 VersionSwitchDialog 确认框
+      // 跨批次 V3 与空 batch_id V4 均走原有 VersionSwitchDialog 确认框
       await click(view.byTestID("viewer-grid-scope-all"));
       await click(view.byTestID("viewer-grid-use-v3"));
       await flushMicrotasks(2);
@@ -647,8 +591,8 @@ describe("MediaViewer grid comparison view", () => {
             selectedVersionID: "v1",
             taskLocked: true,
           }}
-          tasksByID={new Map([[batchA.id, batchA]])}
-          latestTask={batchA}
+          tasksByID={tasksMap(batchA)}
+          latestUnit={batchAUnit}
           onBranchVersion={onBranchVersion}
           versionSwitchFlow={switchFlow}
           close={() => {}}
@@ -662,18 +606,18 @@ describe("MediaViewer grid comparison view", () => {
       expect(lockedView.byTestID<HTMLButtonElement>("viewer-grid-branch-v2").disabled).toBe(false);
 
       // 1 成功 + 3 失败批次（versions.length === 1）仍可在网格卡片直接「拉出为独立节点」
-      const partialOne = batchTask({
-        id: "batch-one",
-        succeeded_count: 1,
-        failed_count: 3,
-        candidates: [
-          makeCandidate(0, "succeeded", { version_id: "ov1" }),
-          makeCandidate(1, "failed", { error_code: "request_timeout" }),
-          makeCandidate(2, "failed", { error_code: "request_timeout" }),
-          makeCandidate(3, "failed", { error_code: "request_timeout" }),
-        ],
-      });
-      listSpy.mockResolvedValue([versionItem("ov1", 1, partialOne.id, 0)]);
+      const partialOne = batchMembers(
+        "batch-one",
+        ["succeeded", "failed", "failed", "failed"],
+        {},
+        {
+          0: { version_id: "ov1" },
+          1: { error_code: "request_timeout" },
+          2: { error_code: "request_timeout" },
+          3: { error_code: "request_timeout" },
+        },
+      );
+      listSpy.mockResolvedValue([versionItem("ov1", 1, "batch-one", 0)]);
       onBranchVersion.mockClear();
       await cleanupDom();
       const oneView = await render(
@@ -687,8 +631,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "ov1",
             selectedVersionID: "ov1",
           }}
-          tasksByID={new Map([[partialOne.id, partialOne]])}
-          latestTask={partialOne}
+          tasksByID={tasksMap(partialOne)}
+          latestUnit={deriveTaskUnit(partialOne)}
           onBranchVersion={onBranchVersion}
           versionSwitchFlow={switchFlow}
           close={() => {}}
@@ -722,8 +666,9 @@ describe("MediaViewer grid comparison view", () => {
     const a1 = makeVersion({
       id: "a1",
       node_id: "node-audio",
-      task_id: "batch-audio",
-      candidate_index: 0,
+      task_id: "batch-audio-0",
+      batch_id: "batch-audio",
+      batch_index: 0,
       version_number: 1,
       output_asset_id: "asset-a1",
       media: audioPreview("a1"),
@@ -731,25 +676,19 @@ describe("MediaViewer grid comparison view", () => {
     const a2 = makeVersion({
       id: "a2",
       node_id: "node-audio",
-      task_id: "batch-audio",
-      candidate_index: 1,
+      task_id: "batch-audio-1",
+      batch_id: "batch-audio",
+      batch_index: 1,
       version_number: 2,
       output_asset_id: "asset-a2",
       media: audioPreview("a2"),
     });
-    const audioBatch = batchTask({
-      id: "batch-audio",
-      node_id: "node-audio",
-      node_kind: "audio",
-      requested_count: 2,
-      succeeded_count: 2,
-      failed_count: 0,
-      status: "succeeded",
-      candidates: [
-        makeCandidate(0, "succeeded", { version_id: "a1" }),
-        makeCandidate(1, "succeeded", { version_id: "a2" }),
-      ],
-    });
+    const audioBatch = batchMembers(
+      "batch-audio",
+      ["succeeded", "succeeded"],
+      { node_id: "node-audio", node_kind: "audio" },
+      { 0: { version_id: "a1" }, 1: { version_id: "a2" } },
+    );
     const listSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue([a1, a2]);
     const playSpy = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
       this: HTMLMediaElement,
@@ -777,8 +716,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "a1",
             selectedVersionID: "a1",
           }}
-          tasksByID={new Map([[audioBatch.id, audioBatch]])}
-          latestTask={audioBatch}
+          tasksByID={tasksMap(audioBatch)}
+          latestUnit={deriveTaskUnit(audioBatch)}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -829,20 +768,18 @@ describe("MediaViewer grid comparison view", () => {
   test("wires Canvas double-click on a 1-succeeded-3-failed node card through to MediaViewer grid view", async () => {
     setLocaleForTest("zh-Hans");
     const project: Project = makeProject({ id: "proj-grid", viewport: { x: 0, y: 0, zoom: 1 } });
-    const partial = batchTask({
-      id: "task-canvas-partial",
-      project_id: project.id,
-      node_id: "node-c1",
-      succeeded_count: 1,
-      failed_count: 3,
-      candidates: [
-        makeCandidate(0, "succeeded", { version_id: "cv1", output_asset_id: "asset-cv1" }),
-        makeCandidate(1, "failed", { error_code: "content_safety_rejected" }),
-        makeCandidate(2, "failed", { error_code: "request_timeout" }),
-        makeCandidate(3, "failed", { error_code: "request_timeout" }),
-      ],
-    });
-    const versions = [versionItem("cv1", 1, partial.id, 0, "node-c1")];
+    const partial = batchMembers(
+      "task-canvas-partial",
+      ["succeeded", "failed", "failed", "failed"],
+      { project_id: project.id, node_id: "node-c1" },
+      {
+        0: { version_id: "cv1", output_asset_id: "asset-cv1" },
+        1: { error_code: "content_safety_rejected" },
+        2: { error_code: "request_timeout" },
+        3: { error_code: "request_timeout" },
+      },
+    );
+    const versions = [versionItem("cv1", 1, "task-canvas-partial", 0, "node-c1")];
     const node: CanvasNode = makeCanvasNode({
       node: makeNode({
         id: "node-c1",
@@ -875,7 +812,7 @@ describe("MediaViewer grid comparison view", () => {
     });
 
     const canvasRef = createRef<CanvasHandle>();
-    const taskView = deriveProjectTaskView([partial], new Set());
+    const taskView = deriveProjectTaskView({ list_tasks: partial, node_latest_tasks: partial });
     let lastSlot: CanvasOverlaySlotProps | null = null;
     const view = await render(
       <Canvas
@@ -901,7 +838,7 @@ describe("MediaViewer grid comparison view", () => {
               exportMedia={slot.exportViewerMedia}
               exportState={slot.exportState}
               tasksByID={slot.viewerTasksByID}
-              latestTask={slot.viewerLatestTask}
+              latestUnit={slot.viewerLatestTask}
               versionSwitchFlow={slot.versionSwitchFlow}
               onBranchVersion={
                 slot.viewer.nodeID
@@ -926,8 +863,8 @@ describe("MediaViewer grid comparison view", () => {
         .dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
     });
     await waitFor(() => Boolean(view.queryTestID("viewer-grid-toggle")), "canvas viewer grid orb");
-    expect(lastSlot!.viewerTasksByID?.get(partial.id)?.id).toBe(partial.id);
-    expect(lastSlot!.viewerLatestTask?.id).toBe(partial.id);
+    expect(lastSlot!.viewerTasksByID?.get(partial[0]!.id)?.id).toBe(partial[0]!.id);
+    expect(lastSlot!.viewerLatestTask?.batch_id).toBe("task-canvas-partial");
     await click(view.byTestID("viewer-grid-toggle"));
     expect(view.byTestID("viewer-grid-scope-batch").textContent).toBe("本次 (4)");
     expect(view.queryTestID("viewer-grid-tile-cv1")).not.toBeNull();
@@ -963,24 +900,17 @@ describe("MediaViewer grid comparison view", () => {
       expect(replacedView.queryTestID("viewer-branch-version")).toBeNull();
 
       // 替换素材 + 0 个历史版本 + 节点存在历史多候选终态任务时，不得绑定历史任务或显示空网格入口
-      const staleTerminalBatch = batchTask({
-        id: "old-terminal-batch",
-        node_id: "node-replaced-empty",
-        status: "partial_succeeded",
-        requested_count: 4,
-        succeeded_count: 1,
-        failed_count: 3,
-        output_asset_id: "asset-old-batch-0",
-        candidates: [
-          makeCandidate(0, "succeeded", {
-            version_id: "old-batch-v1",
-            output_asset_id: "asset-old-batch-0",
-          }),
-          makeCandidate(1, "failed", { error_code: "request_timeout" }),
-          makeCandidate(2, "failed", { error_code: "request_timeout" }),
-          makeCandidate(3, "failed", { error_code: "request_timeout" }),
-        ],
-      });
+      const staleTerminalBatch = batchMembers(
+        "old-terminal-batch",
+        ["succeeded", "failed", "failed", "failed"],
+        { node_id: "node-replaced-empty" },
+        {
+          0: { version_id: "old-batch-v1", output_asset_id: "asset-old-batch-0" },
+          1: { error_code: "request_timeout" },
+          2: { error_code: "request_timeout" },
+          3: { error_code: "request_timeout" },
+        },
+      );
       listSpy.mockResolvedValue([]);
       await cleanupDom();
       const replacedEmptyView = await render(
@@ -994,8 +924,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: undefined,
             selectedVersionID: "",
           }}
-          tasksByID={new Map([[staleTerminalBatch.id, staleTerminalBatch]])}
-          latestTask={staleTerminalBatch}
+          tasksByID={tasksMap(staleTerminalBatch)}
+          latestUnit={deriveTaskUnit(staleTerminalBatch)}
           close={() => {}}
           exportMedia={() => {}}
           exportState={{ status: "idle" }}
@@ -1008,22 +938,13 @@ describe("MediaViewer grid comparison view", () => {
       expect(replacedEmptyView.queryTestID("viewer-grid-toggle")).toBeNull();
 
       // 批次进行中（1 成功 + 3 运行中）：网格开关与单图底栏「拉出为独立节点」均立即可用
-      const runningBatch = batchTask({
-        id: "task-inflight-4",
-        node_id: "node-inflight",
-        status: "running",
-        requested_count: 4,
-        succeeded_count: 1,
-        failed_count: 0,
-        cancelled_count: 0,
-        candidates: [
-          makeCandidate(0, "succeeded", { version_id: "iv1", output_asset_id: "asset-iv1" }),
-          makeCandidate(1, "running"),
-          makeCandidate(2, "queued"),
-          makeCandidate(3, "pending"),
-        ],
-      });
-      const iv1 = versionItem("iv1", 1, runningBatch.id, 0, "node-inflight");
+      const runningBatch = batchMembers(
+        "task-inflight-4",
+        ["succeeded", "running", "queued", "pending"],
+        { node_id: "node-inflight" },
+        { 0: { version_id: "iv1", output_asset_id: "asset-iv1" } },
+      );
+      const iv1 = versionItem("iv1", 1, "task-inflight-4", 0, "node-inflight");
       listSpy.mockResolvedValue([iv1]);
       const onBranchVersion = mock(async (_version: NodeVersion) => ({
         status: "failed" as const,
@@ -1041,8 +962,8 @@ describe("MediaViewer grid comparison view", () => {
             versionID: "iv1",
             selectedVersionID: "iv1",
           }}
-          tasksByID={new Map([[runningBatch.id, runningBatch]])}
-          latestTask={runningBatch}
+          tasksByID={tasksMap(runningBatch)}
+          latestUnit={deriveTaskUnit(runningBatch)}
           onBranchVersion={onBranchVersion}
           close={() => {}}
           exportMedia={() => {}}
@@ -1071,22 +992,25 @@ describe("MediaViewer grid comparison view", () => {
 
   test("orders 本次 grid tiles by ascending version number before unsucceeded placeholders", async () => {
     setLocaleForTest("zh-Hans");
-    const task = batchTask({
-      id: "task-ooo", requested_count: 3, succeeded_count: 2, failed_count: 1,
-      candidates: [
-        makeCandidate(0, "succeeded", { version_id: "idx0-v2", output_asset_id: "asset-v2" }),
-        makeCandidate(1, "succeeded", { version_id: "idx1-v1", output_asset_id: "asset-v1" }),
-        makeCandidate(2, "failed", { error_code: "request_timeout" }),
-      ],
-    });
+    const task = batchMembers(
+      "task-ooo",
+      ["succeeded", "succeeded", "failed"],
+      {},
+      {
+        0: { version_id: "idx0-v2", output_asset_id: "asset-v2" },
+        1: { version_id: "idx1-v1", output_asset_id: "asset-v1" },
+        2: { error_code: "request_timeout" },
+      },
+    );
     const listSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue([
-      versionItem("idx0-v2", 2, task.id, 0), versionItem("idx1-v1", 1, task.id, 1),
+      versionItem("idx0-v2", 2, "task-ooo", 0),
+      versionItem("idx1-v1", 1, "task-ooo", 1),
     ]);
     try {
       const value = { nodeID: "node-1", source: "project-asset" as const, assetID: "asset-v1",
         kind: "image" as const, media: imagePreview("V1"), versionID: "idx1-v1", selectedVersionID: "idx1-v1" };
       const view = await render(
-        <MediaViewer value={value} tasksByID={new Map([[task.id, task]])} latestTask={task}
+        <MediaViewer value={value} tasksByID={tasksMap(task)} latestUnit={deriveTaskUnit(task)}
           close={() => {}} exportMedia={() => {}} exportState={{ status: "idle" }} />,
       );
       await waitFor(() => Boolean(view.queryTestID("viewer-grid-toggle")), "grid toggle ready");

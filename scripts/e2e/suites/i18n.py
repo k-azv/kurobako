@@ -190,8 +190,7 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "image_editor_inpaint_clear": "Clear",
         "image_editor_inpaint_prompt_placeholder": "Describe what to change in the painted area...",
         "image_editor_inpaint_confirm": "Start Inpaint",
-        "viewer_derivation_op_inpaint": "Image Inpaint",
-        "viewer_derivation_inpaint_params": "Inpaint Parameters",
+        "viewer_metadata_label": "Asset Metadata",
         "inpaint_created_prefix": 'Created inpainted node "',
         "canvas_menu_extract_frame": "Extract Frame",
         "canvas_menu_extract_frame_current": "Current Frame",
@@ -330,8 +329,7 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "image_editor_inpaint_clear": "清空选区",
         "image_editor_inpaint_prompt_placeholder": "描述希望修改涂抹区域的内容...",
         "image_editor_inpaint_confirm": "开始重绘",
-        "viewer_derivation_op_inpaint": "局部重绘",
-        "viewer_derivation_inpaint_params": "重绘参数",
+        "viewer_metadata_label": "生成信息",
         "inpaint_created_prefix": "已创建局部重绘节点「",
         "canvas_menu_extract_frame": "提取帧",
         "canvas_menu_extract_frame_current": "提取当前帧",
@@ -412,7 +410,7 @@ def _wait_active_tasks(automation: Automation, project_id: str, expected: int, l
     terminal = {"succeeded", "failed", "cancelled", "abandoned"}
 
     def ready() -> bool:
-        tasks = dom.mygo_call(automation, "Generation.ListProjectTasks", project_id)
+        tasks = dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]
         active = [task for task in tasks if task.get("status") not in terminal]
         return len(active) >= expected and all(task.get("status") == "queued" for task in active[:expected])
 

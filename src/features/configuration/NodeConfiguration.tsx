@@ -19,14 +19,7 @@ import {
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  api,
-  formatApiError,
-  type Node,
-  type NodeConfig,
-  type PromptToken,
-  type TaskSummary,
-} from "@/api/client";
+import { api, formatApiError, type Node, type NodeConfig, type PromptToken } from "@/api/client";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { textStreamReasoning, useTextTaskStream } from "@/api/textStream";
 import {
@@ -54,7 +47,8 @@ import type {
   TaskActionController,
   TaskActionFailure,
   TaskActionNotice,
-  TaskLevelAction,
+  TaskUnit,
+  TaskUnitAction,
 } from "@/lib/taskState";
 import { renderValidationIssue } from "@/lib/validationMessages";
 import { formatConfigurationError } from "./ConfigurationControls";
@@ -109,16 +103,16 @@ export interface NodeConfigurationProps {
   projectID: string;
   anchor: SelectedNodeAnchor;
   suspended: boolean;
-  activeTask?: TaskSummary;
-  latestTask?: TaskSummary | null;
-  failureTask: TaskSummary | null;
+  activeTask?: TaskUnit;
+  latestTask?: TaskUnit | null;
+  failureTask: TaskUnit | null;
   taskActionError?: TaskActionFailure;
-  taskActionErrorTask?: TaskSummary;
+  taskActionErrorTask?: TaskUnit;
   taskActionNotice?: TaskActionNotice;
-  onTaskActionErrorDismiss?: (taskID: string) => void;
+  onTaskActionErrorDismiss?: (unitKey: string) => void;
   pendingTaskAction?: TaskAction;
   taskControl?: TaskActionController;
-  onTaskAction?: (action: TaskLevelAction, taskID: string) => Promise<void> | void;
+  onTaskAction?: (action: TaskUnitAction, unit: TaskUnit) => Promise<void> | void;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   flushPendingCanvasLayouts?: () => Promise<void>;
   onUndo?: () => Promise<void>;
@@ -1145,7 +1139,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             {inlineFailureTask ? (
               <TaskFailureGuidance
                 compact
-                task={inlineFailureTask}
+                unit={inlineFailureTask}
                 onOpenProviders={onOpenProviders}
               />
             ) : null}

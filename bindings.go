@@ -27,16 +27,15 @@ func wireError(err error) error {
 // BatchExportProgress 是独立于 resourceChanged 的批量导出进度频道，不参与全局 revision
 var BatchExportProgress = mygo.NewEvent[project.BatchExportProgress]("batchExportProgress")
 
-// LocalMediaJobEvent 是独立于 resourceChanged 的本地媒体处理进度与状态频道，不参与全局 revision
-var LocalMediaJobEvent = mygo.NewEvent[mediajob.JobSummary]("localMediaJobEvent")
+var TaskProgress = mygo.NewEvent[generation.TaskProgressEvent]("taskProgress")
 
 func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service, undoService *undo.Service, services *app.Services, openConfigPath func(string) error) {
 	mygo.BindAs("App", newAppAPI(mygoLocaleBackend{}))
-	mygo.BindAs("Nodes", nodesAPI{service: nodes, undo: undoService})
+	mygo.BindAs("Nodes", nodesAPI{service: nodes, undo: undoService, services: services})
 	mygo.BindAs("Generation", generationAPI{service: catalog, openConfigPath: openConfigPath})
 	mygo.BindAs("Assets", assetsAPI{service: assets})
 	mygo.BindAs("MediaFiles", files)
-	mygo.BindAs("MediaJobs", mediaJobsAPI{services: services})
+	mygo.BindAs("Tasks", tasksAPI{services: services})
 	mygo.BindAs("Projects", projectsAPI{service: projects, undo: undoService, files: files})
 	mygo.BindAs("Library", libraryAPI{service: libraries})
 	mygo.BindAs("Undo", undoAPI{service: undoService})
@@ -330,8 +329,9 @@ func (api projectsAPI) CancelBatchExport(ctx context.Context, jobID string) bool
 // ============================================================================
 
 type nodesAPI struct {
-	service *node.Service
-	undo    *undo.Service
+	service  *node.Service
+	undo     *undo.Service
+	services *app.Services
 }
 
 // 节点生命周期与查询
@@ -569,6 +569,13 @@ func (api nodesAPI) SubmitNodeTask(ctx context.Context, id string) (generation.T
 	return wireValue(api.service.SubmitNodeTask(ctx, id))
 }
 
+func (api nodesAPI) SubmitImageAngleTask(ctx context.Context, req app.SubmitImageAngleTaskRequest) (app.SubmitImageEditTaskResult, error) {
+	if api.services == nil {
+		return wireValue(app.SubmitImageEditTaskResult{}, platform.NewAppError("generation_service_unavailable", nil))
+	}
+	return wireValue(api.services.SubmitImageAngleTask(ctx, req))
+}
+
 // ============================================================================
 // Generation
 // ============================================================================
@@ -650,12 +657,8 @@ func (api generationAPI) ListModels(ctx context.Context, nodeKind string) ([]gen
 	return wireValue(api.service.ListModels(ctx, nodeKind))
 }
 
-func (api generationAPI) ListImageEditModels(ctx context.Context) (generation.ImageEditModelsResult, error) {
-	return wireValue(api.service.ListImageEditModels(ctx))
-}
-
-func (api generationAPI) ListImageInpaintModels(ctx context.Context) (generation.ImageInpaintModelsResult, error) {
-	return wireValue(api.service.ListImageInpaintModels(ctx))
+func (api generationAPI) ListImageEditModels(ctx context.Context, minReferenceImages int) (generation.ImageEditModelsResult, error) {
+	return wireValue(api.service.ListImageEditModels(ctx, minReferenceImages))
 }
 
 func (api generationAPI) ListOptions(ctx context.Context, providerID, modelID, paramKey string, refresh bool) (generation.DynamicOptionsResult, error) {
@@ -668,8 +671,12 @@ func (api generationAPI) GetTask(ctx context.Context, taskID string) (generation
 	return wireValue(api.service.GetTask(ctx, taskID))
 }
 
-func (api generationAPI) ListProjectTasks(ctx context.Context, projectID string) ([]generation.TaskSummary, error) {
-	return wireValue(api.service.ListProjectTasks(ctx, projectID))
+func (api generationAPI) GetProjectTasksSnapshot(ctx context.Context, projectID string, recentLimit int) (generation.ProjectTasksSnapshot, error) {
+	return wireValue(api.service.GetProjectTasksSnapshot(ctx, projectID, recentLimit))
+}
+
+func (api generationAPI) ListBatchTasks(ctx context.Context, batchID string) ([]generation.TaskSummary, error) {
+	return wireValue(api.service.ListBatchTasks(ctx, batchID))
 }
 
 func (api generationAPI) WithdrawTask(ctx context.Context, taskID string) (generation.TaskSummary, error) {
@@ -688,28 +695,40 @@ func (api generationAPI) AbandonTask(ctx context.Context, taskID string) (genera
 	return wireValue(api.service.AbandonTask(ctx, taskID))
 }
 
-func (api generationAPI) WithdrawCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.TaskSummary, error) {
-	return wireValue(api.service.WithdrawCandidate(ctx, taskID, candidateIndex))
+func (api generationAPI) RetryTask(ctx context.Context, taskID string) (generation.TaskSummary, error) {
+	return wireValue(api.service.RetryTask(ctx, taskID))
 }
 
-func (api generationAPI) CancelCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.CancelTaskResult, error) {
-	return wireValue(api.service.CancelCandidate(ctx, taskID, candidateIndex))
+func (api generationAPI) HideTask(ctx context.Context, taskID string) (generation.TaskSummary, error) {
+	return wireValue(api.service.HideTask(ctx, taskID))
 }
 
-func (api generationAPI) RefreshCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.TaskSummary, error) {
-	return wireValue(api.service.RefreshCandidate(ctx, taskID, candidateIndex))
+func (api generationAPI) WithdrawBatch(ctx context.Context, batchID string) (generation.BatchControlResult, error) {
+	return wireValue(api.service.WithdrawBatch(ctx, batchID))
 }
 
-func (api generationAPI) AbandonCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.TaskSummary, error) {
-	return wireValue(api.service.AbandonCandidate(ctx, taskID, candidateIndex))
+func (api generationAPI) CancelBatch(ctx context.Context, batchID string) (generation.BatchCancelResult, error) {
+	return wireValue(api.service.CancelBatch(ctx, batchID))
 }
 
-func (api generationAPI) RetryFailedCandidates(ctx context.Context, taskID string) (generation.TaskSummary, error) {
-	return wireValue(api.service.RetryFailedCandidates(ctx, taskID))
+func (api generationAPI) RefreshBatch(ctx context.Context, batchID string) (generation.BatchControlResult, error) {
+	return wireValue(api.service.RefreshBatch(ctx, batchID))
 }
 
-func (api generationAPI) RetryCandidate(ctx context.Context, taskID string, candidateIndex int) (generation.TaskSummary, error) {
-	return wireValue(api.service.RetryCandidate(ctx, taskID, candidateIndex))
+func (api generationAPI) AbandonBatch(ctx context.Context, batchID string) (generation.BatchControlResult, error) {
+	return wireValue(api.service.AbandonBatch(ctx, batchID))
+}
+
+func (api generationAPI) RetryBatchFailed(ctx context.Context, batchID string) (generation.BatchControlResult, error) {
+	return wireValue(api.service.RetryBatchFailed(ctx, batchID))
+}
+
+func (api generationAPI) HideBatch(ctx context.Context, batchID string) (generation.BatchControlResult, error) {
+	return wireValue(api.service.HideBatch(ctx, batchID))
+}
+
+func (api generationAPI) HideCompletedTasks(ctx context.Context, projectID string) (int, error) {
+	return wireValue(api.service.HideCompletedTasks(ctx, projectID))
 }
 
 func (api generationAPI) AttachTextTaskStream(ctx context.Context, taskID string) generation.TextStreamSnapshot {
@@ -957,79 +976,65 @@ func (api undoAPI) ClearProject(ctx context.Context, projectID string) error {
 }
 
 // ============================================================================
-// MediaJobs
+// Tasks
 // ============================================================================
 
-type mediaJobsAPI struct {
+type tasksAPI struct {
 	services *app.Services
 }
 
-func (api mediaJobsAPI) ListProjectJobs(ctx context.Context, projectID string) []mediajob.JobSummary {
-	if api.services == nil || api.services.MediaJobs == nil {
-		return []mediajob.JobSummary{}
-	}
-	return api.services.MediaJobs.ListProjectJobs(projectID)
-}
-
-func (api mediaJobsAPI) CancelJob(ctx context.Context, jobID string) (mediajob.JobSummary, error) {
-	if api.services == nil || api.services.MediaJobs == nil {
-		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalJobNotFound, nil))
-	}
-	return wireValue(api.services.MediaJobs.CancelJob(jobID))
-}
-
-func (api mediaJobsAPI) SubmitVideoTrim(ctx context.Context, req app.SubmitVideoTrimRequest) (mediajob.JobSummary, error) {
+func (api tasksAPI) SubmitVideoTrim(ctx context.Context, req app.SubmitVideoTrimRequest) (generation.TaskSummary, error) {
 	if api.services == nil {
-		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+		return wireValue(generation.TaskSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.SubmitVideoTrim(ctx, req))
 }
 
-func (api mediaJobsAPI) SubmitAudioFade(ctx context.Context, req app.SubmitAudioFadeRequest) (mediajob.JobSummary, error) {
+func (api tasksAPI) SubmitAudioFade(ctx context.Context, req app.SubmitAudioFadeRequest) (generation.TaskSummary, error) {
 	if api.services == nil {
-		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+		return wireValue(generation.TaskSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.SubmitAudioFade(ctx, req))
 }
 
-func (api mediaJobsAPI) SubmitVideoSpeed(ctx context.Context, req app.SubmitVideoSpeedRequest) (mediajob.JobSummary, error) {
+func (api tasksAPI) SubmitVideoSpeed(ctx context.Context, req app.SubmitVideoSpeedRequest) (generation.TaskSummary, error) {
 	if api.services == nil {
-		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+		return wireValue(generation.TaskSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.SubmitVideoSpeed(ctx, req))
 }
 
-func (api mediaJobsAPI) ProbeVideoAudio(ctx context.Context, projectID, assetID string) (app.VideoAudioProbeResult, error) {
+func (api tasksAPI) ProbeVideoAudio(ctx context.Context, projectID, assetID string) (app.VideoAudioProbeResult, error) {
 	if api.services == nil {
 		return wireValue(app.VideoAudioProbeResult{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.ProbeVideoAudio(ctx, projectID, assetID))
 }
 
-func (api mediaJobsAPI) SubmitVideoMuxAudio(ctx context.Context, req app.SubmitVideoMuxAudioRequest) (mediajob.JobSummary, error) {
+func (api tasksAPI) SubmitVideoMuxAudio(ctx context.Context, req app.SubmitVideoMuxAudioRequest) (generation.TaskSummary, error) {
 	if api.services == nil {
-		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+		return wireValue(generation.TaskSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.SubmitVideoMuxAudio(ctx, req))
 }
 
-func (api mediaJobsAPI) ListOverlayFonts(ctx context.Context) (mediajob.OverlayFontCatalog, error) {
+func (api tasksAPI) ListOverlayFonts(ctx context.Context) (mediajob.OverlayFontCatalog, error) {
 	if api.services == nil {
 		return wireValue(mediajob.OverlayFontCatalog{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.ListOverlayFonts(ctx))
 }
 
-func (api mediaJobsAPI) SubmitVideoOverlayText(ctx context.Context, req app.SubmitVideoOverlayTextRequest) (mediajob.JobSummary, error) {
+func (api tasksAPI) SubmitVideoOverlayText(ctx context.Context, req app.SubmitVideoOverlayTextRequest) (generation.TaskSummary, error) {
 	if api.services == nil {
-		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+		return wireValue(generation.TaskSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.SubmitVideoOverlayText(ctx, req))
 }
 
-func (api mediaJobsAPI) SubmitVideoOverlayWatermark(ctx context.Context, req app.SubmitVideoOverlayWatermarkRequest) (mediajob.JobSummary, error) {
+func (api tasksAPI) SubmitVideoOverlayWatermark(ctx context.Context, req app.SubmitVideoOverlayWatermarkRequest) (generation.TaskSummary, error) {
 	if api.services == nil {
-		return wireValue(mediajob.JobSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
+		return wireValue(generation.TaskSummary{}, platform.NewAppError(mediajob.CodeLocalTranscodeFailed, nil))
 	}
 	return wireValue(api.services.SubmitVideoOverlayWatermark(ctx, req))
 }

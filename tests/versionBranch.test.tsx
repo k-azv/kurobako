@@ -417,7 +417,7 @@ function mountBranchCanvas(options: {
     <Canvas
       projectID={project.id}
       viewport={project.viewport}
-      taskView={deriveProjectTaskView([], options.lockedNodeIDs ?? new Set())}
+      taskView={deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] })}
       pendingTaskActions={{}}
       taskActionErrors={{}}
       taskActionNotices={{}}

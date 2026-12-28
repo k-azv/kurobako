@@ -522,11 +522,8 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (No
 }
 
 func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind string) (nodeRecord Node, before NodeContentSnapshot, transition *NodeConfigTransition, err error) {
-	defer func() {
-		if err == nil {
-			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
-		}
-	}()
+	committed := false
+	var reclaimedAssetIDs []string
 	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
 		before = snapshotFromNode(current)
 		nodeRecord = current
@@ -575,6 +572,7 @@ func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind str
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
+		committed = true
 		transition = &NodeConfigTransition{
 			ProjectID: current.ProjectID,
 			NodeType:  current.Type,
@@ -582,8 +580,16 @@ func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind str
 			After:     configSnapshotForUndo(afterConfig, current.NodeReferences, currentRevision+1),
 		}
 		nodeRecord, operationErr = service.GetNode(ctx, id)
+		if operationErr != nil {
+			return operationErr
+		}
+		reclaimedAssetIDs, operationErr = service.ReclaimUnreferencedInternalAssets(ctx, removedIndependentAssetIDs(beforeConfig.References, afterConfig.References))
 		return operationErr
 	})
+	if committed {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+		publishDeletedAssets(service.changes, reclaimedAssetIDs)
+	}
 	return
 }
 
@@ -649,6 +655,8 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]asset.Ass
 }
 func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
 	affected := []string{}
+	var reclaimedAssetIDs []string
+	committed := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		plan, operationErr := service.DeleteSelectionStatements(ctx, []string{id}, nil)
 		if operationErr != nil {
@@ -659,17 +667,62 @@ func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
 		if len(statements) > 0 && len(plan.DeletedNodes) > 0 {
 			statements = append(statements, platform.TouchProjectStatement(plan.DeletedNodes[0].Node.ProjectID, time.Now().UnixMilli()))
 		}
-		_, operationErr = service.store.Transaction(ctx, statements)
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		committed = true
+		reclaimedAssetIDs, operationErr = service.ReclaimUnreferencedInternalAssets(ctx, plan.RemovedAssetIDs)
 		return operationErr
 	})
-	if err != nil {
-		return err
+	if committed {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
+		for _, targetID := range affected {
+			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
+		}
+		publishDeletedAssets(service.changes, reclaimedAssetIDs)
 	}
-	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
-	for _, targetID := range affected {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
+	return err
+}
+
+// ReclaimUnreferencedInternalAssets 须在调用方 Store.WithWrite 内、引用移除事务提交后执行
+func (service *Service) ReclaimUnreferencedInternalAssets(ctx context.Context, candidateAssetIDs []string) ([]string, error) {
+	if len(candidateAssetIDs) == 0 || service.assets == nil {
+		return nil, nil
 	}
-	return nil
+	return service.assets.ReclaimUnreferencedInternalAssets(ctx, candidateAssetIDs)
+}
+
+func removedIndependentAssetIDs(before, after []ReferenceSlot) []string {
+	if len(before) == 0 {
+		return nil
+	}
+	retained := make(map[string]struct{}, len(after))
+	for _, slot := range after {
+		if slot.Kind == "independent_asset" && slot.AssetID != "" {
+			retained[slot.AssetID] = struct{}{}
+		}
+	}
+	var removed []string
+	for _, slot := range before {
+		if slot.Kind != "independent_asset" || slot.AssetID == "" {
+			continue
+		}
+		if _, keep := retained[slot.AssetID]; !keep {
+			removed = append(removed, slot.AssetID)
+		}
+	}
+	return removed
+}
+
+func publishDeletedAssets(changes *platform.Changes, assetIDs []string) {
+	if changes == nil || len(assetIDs) == 0 {
+		return
+	}
+	batch := make([]platform.Change, 0, len(assetIDs))
+	for _, assetID := range assetIDs {
+		batch = append(batch, platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "deleted"})
+	}
+	changes.PublishBatch(batch...)
 }
 
 func (service *Service) DeleteProjectStatements(projectID string) []sqlite.Statement {

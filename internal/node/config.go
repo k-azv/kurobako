@@ -439,6 +439,7 @@ func (service *Service) SaveNodeConfigWithTransition(ctx context.Context, id str
 		transition NodeConfigTransition
 	)
 	committed := false
+	var reclaimedAssetIDs []string
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		target, err := service.loadConfigTarget(ctx, id)
 		if err != nil {
@@ -502,10 +503,13 @@ func (service *Service) SaveNodeConfigWithTransition(ctx context.Context, id str
 			Before:    beforeSnapshot,
 			After:     configSnapshotForUndo(stored, nodeRefs, currentRevision+1),
 		}
-		return nil
+		var reclaimErr error
+		reclaimedAssetIDs, reclaimErr = service.ReclaimUnreferencedInternalAssets(ctx, removedIndependentAssetIDs(beforeConfig.References, stored.References))
+		return reclaimErr
 	})
 	if committed {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+		publishDeletedAssets(service.changes, reclaimedAssetIDs)
 	}
 	if err != nil {
 		return NodeConfig{}, NodeConfigTransition{}, err

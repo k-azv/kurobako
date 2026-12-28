@@ -74,24 +74,19 @@ type videoMuxAudioState struct {
 	sourceVideoStreamDurationMS int64
 }
 
-func videoMuxAudioOperationSpec() OperationSpec {
-	return OperationSpec{
+func VideoMuxAudioExecutor() Executor {
+	return Executor{
 		ID:         OperationVideoMuxAudio,
 		OutputKind: "video",
 		Validate:   validateVideoMuxAudio,
-		Prepare:    prepareVideoMuxAudio,
+		BuildPlan:  buildVideoMuxAudioPlan,
 		Finalize:   finalizeVideoMuxAudio,
 	}
 }
 
-func validateVideoMuxAudio(req EnqueueRequest) (OperationPlan, error) {
-	if len(req.Inputs) != 2 ||
-		req.Inputs[0].SlotIndex != 0 || req.Inputs[0].Role != "source" || req.Inputs[0].Kind != "video" ||
-		req.Inputs[1].SlotIndex != 1 || req.Inputs[1].Role != "audio" || req.Inputs[1].Kind != "audio" {
-		return OperationPlan{}, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
-	}
+func validateVideoMuxAudio(inputs []InputRef, rawParams any) (OperationPlan, error) {
 	var params VideoMuxAudioParams
-	switch raw := req.Params.(type) {
+	switch raw := rawParams.(type) {
 	case VideoMuxAudioParams:
 		params = raw
 	case *VideoMuxAudioParams:
@@ -102,22 +97,39 @@ func validateVideoMuxAudio(req EnqueueRequest) (OperationPlan, error) {
 	default:
 		return OperationPlan{}, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
 	}
+	plan, canonical, _, err := validateVideoMuxAudioParams(inputs, params)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	encoded, err := marshalParamsJSON(OperationVideoMuxAudio, canonical)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	plan.ParamsJSON = encoded
+	return plan, nil
+}
 
+func validateVideoMuxAudioParams(inputs []InputRef, params VideoMuxAudioParams) (OperationPlan, VideoMuxAudioParams, int64, error) {
+	if len(inputs) != 2 ||
+		inputs[0].SlotIndex != 0 || inputs[0].Role != "source" || inputs[0].Kind != "video" ||
+		inputs[1].SlotIndex != 1 || inputs[1].Role != "audio" || inputs[1].Kind != "audio" {
+		return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
+	}
 	if params.Mode != VideoMuxModeReplace && params.Mode != VideoMuxModeMix {
-		return OperationPlan{}, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
+		return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
 	}
 	if params.DurationPolicy != VideoMuxDurationMatchVideo &&
 		params.DurationPolicy != VideoMuxDurationLoopAudio &&
 		params.DurationPolicy != VideoMuxDurationShortest {
-		return OperationPlan{}, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
+		return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
 	}
 	if params.VideoDurationMS < minVideoMuxDurationMS || params.AudioDurationMS <= 0 {
-		return OperationPlan{}, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
+		return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
 	}
 	minRemainingMS := min(int64(minVideoMuxDurationMS), params.AudioDurationMS)
 	maxOffsetMS := params.VideoDurationMS - minRemainingMS
 	if params.AudioOffsetMS < 0 || params.AudioOffsetMS > maxOffsetMS {
-		return OperationPlan{}, platform.NewAppError(CodeVideoMuxInvalidOffset, nil)
+		return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxInvalidOffset, nil)
 	}
 
 	expectedOutputMS := params.VideoDurationMS
@@ -126,21 +138,21 @@ func validateVideoMuxAudio(req EnqueueRequest) (OperationPlan, error) {
 			expectedOutputMS = params.AudioOffsetMS + params.AudioDurationMS
 		}
 		if expectedOutputMS < minVideoMuxDurationMS {
-			return OperationPlan{}, platform.NewAppError(CodeVideoMuxOutputTooShort, nil)
+			return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxOutputTooShort, nil)
 		}
 	}
 
 	if params.OriginalVolumePct < 0 || params.OriginalVolumePct > 100 ||
 		params.AudioVolumePct < 0 || params.AudioVolumePct > 100 {
-		return OperationPlan{}, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
+		return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxInvalidParams, nil)
 	}
 	if params.Mode == VideoMuxModeReplace {
 		params.OriginalVolumePct = 0
 		if params.AudioVolumePct < 1 {
-			return OperationPlan{}, platform.NewAppError(CodeVideoMuxSilentOutput, nil)
+			return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxSilentOutput, nil)
 		}
 	} else if params.OriginalVolumePct+params.AudioVolumePct < 1 {
-		return OperationPlan{}, platform.NewAppError(CodeVideoMuxSilentOutput, nil)
+		return OperationPlan{}, VideoMuxAudioParams{}, 0, platform.NewAppError(CodeVideoMuxSilentOutput, nil)
 	}
 
 	params.SourceVideoMIME = strings.ToLower(strings.TrimSpace(params.SourceVideoMIME))
@@ -149,37 +161,38 @@ func validateVideoMuxAudio(req EnqueueRequest) (OperationPlan, error) {
 		OutputKind:         "video",
 		OutputFileName:     videoMuxOutputFile,
 		ArchiveSuffix:      videoMuxArchiveSuffix,
-		State: videoMuxAudioState{
-			params:           params,
-			expectedOutputMS: expectedOutputMS,
-		},
-	}, nil
+	}, params, expectedOutputMS, nil
 }
 
-func prepareVideoMuxAudio(ctx context.Context, env ExecutionEnv, job JobSnapshot, workDir string) (ExecutionPlan, error) {
-	state, ok := job.State.(videoMuxAudioState)
-	if !ok {
+func buildVideoMuxAudioPlan(ctx context.Context, req PlanRequest) (ExecutionPlan, error) {
+	if strings.TrimSpace(req.WorkDir) == "" {
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	sourcePath, err := env.Assets.ResolveBlobPath(ctx, job.Inputs[0].BlobID)
+	refs, err := frozenInputRefs(req.Inputs)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	audioPath, err := env.Assets.ResolveBlobPath(ctx, job.Inputs[1].BlobID)
+	params, err := decodeParams[VideoMuxAudioParams](req.ParamsJSON)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
-	videoStreams, err := probeMediaStreams(ctx, env.FFprobePath, sourcePath)
+	opPlan, canonical, expectedOutputMS, err := validateVideoMuxAudioParams(refs, params)
+	if err != nil {
+		return ExecutionPlan{}, err
+	}
+	sourcePath := req.Inputs[0].Path
+	audioPath := req.Inputs[1].Path
+	videoStreams, err := probeMediaStreams(ctx, req.FFprobePath, sourcePath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
 	if videoStreams.videoIndex < 0 {
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	if state.params.Mode == VideoMuxModeMix && videoStreams.audioIndex < 0 {
+	if canonical.Mode == VideoMuxModeMix && videoStreams.audioIndex < 0 {
 		return ExecutionPlan{}, platform.NewAppError(CodeVideoMuxSourceNoAudio, nil)
 	}
-	audioStreams, err := probeMediaStreams(ctx, env.FFprobePath, audioPath)
+	audioStreams, err := probeMediaStreams(ctx, req.FFprobePath, audioPath)
 	if err != nil {
 		return ExecutionPlan{}, err
 	}
@@ -187,19 +200,25 @@ func prepareVideoMuxAudio(ctx context.Context, env ExecutionEnv, job JobSnapshot
 		return ExecutionPlan{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
 
-	state.sourceWidth = videoStreams.displayWidth
-	state.sourceHeight = videoStreams.displayHeight
-	state.sourceFPS = videoStreams.fps
-	state.sourceHasAudio = videoStreams.audioIndex >= 0
-	state.sourceVideoStreamDurationMS = videoStreams.videoDurationMS
-	state.needsVideoTruncate = state.params.DurationPolicy == VideoMuxDurationShortest &&
-		state.expectedOutputMS < state.params.VideoDurationMS
-	state.copyVideo = state.params.SourceVideoMIME == "video/mp4" && !state.needsVideoTruncate
+	needsVideoTruncate := canonical.DurationPolicy == VideoMuxDurationShortest &&
+		expectedOutputMS < canonical.VideoDurationMS
+	copyVideo := canonical.SourceVideoMIME == "video/mp4" && !needsVideoTruncate
+	state := videoMuxAudioState{
+		params:                      canonical,
+		expectedOutputMS:            expectedOutputMS,
+		copyVideo:                   copyVideo,
+		needsVideoTruncate:          needsVideoTruncate,
+		sourceWidth:                 videoStreams.displayWidth,
+		sourceHeight:                videoStreams.displayHeight,
+		sourceFPS:                   videoStreams.fps,
+		sourceHasAudio:              videoStreams.audioIndex >= 0,
+		sourceVideoStreamDurationMS: videoStreams.videoDurationMS,
+	}
 
-	loopAudio := state.params.DurationPolicy == VideoMuxDurationLoopAudio &&
-		state.params.AudioDurationMS < state.expectedOutputMS-state.params.AudioOffsetMS
-	remainingMS := state.expectedOutputMS - state.params.AudioOffsetMS
-	outSec := formatMillisSeconds(state.expectedOutputMS)
+	loopAudio := canonical.DurationPolicy == VideoMuxDurationLoopAudio &&
+		canonical.AudioDurationMS < expectedOutputMS-canonical.AudioOffsetMS
+	remainingMS := expectedOutputMS - canonical.AudioOffsetMS
+	outSec := formatMillisSeconds(expectedOutputMS)
 	remainingSec := formatMillisSeconds(remainingMS)
 
 	newAudioParts := []string{
@@ -208,10 +227,10 @@ func prepareVideoMuxAudio(ctx context.Context, env ExecutionEnv, job JobSnapshot
 		"asetpts=N/SR/TB",
 		fmt.Sprintf("atrim=0:%s", remainingSec),
 		"asetpts=PTS-STARTPTS",
-		fmt.Sprintf("volume=%s", formatLinearGain(state.params.AudioVolumePct)),
+		fmt.Sprintf("volume=%s", formatLinearGain(canonical.AudioVolumePct)),
 	}
-	if state.params.AudioOffsetMS > 0 {
-		newAudioParts = append(newAudioParts, fmt.Sprintf("adelay=%d:all=1", state.params.AudioOffsetMS))
+	if canonical.AudioOffsetMS > 0 {
+		newAudioParts = append(newAudioParts, fmt.Sprintf("adelay=%d:all=1", canonical.AudioOffsetMS))
 	}
 	newAudioParts = append(newAudioParts,
 		fmt.Sprintf("apad=whole_dur=%s", outSec),
@@ -222,11 +241,11 @@ func prepareVideoMuxAudio(ctx context.Context, env ExecutionEnv, job JobSnapshot
 
 	filterComplex := newAudioChain
 	audioMapLabel := "[new_a]"
-	if state.params.Mode == VideoMuxModeMix {
+	if canonical.Mode == VideoMuxModeMix {
 		origAudioChain := fmt.Sprintf(
 			// first_pts=0 保留原视频音轨相对 t=0 的既有起始偏移并补齐起始静音，避免 asetpts=PTS-STARTPTS 抹零原声延迟
 			"[0:%d]aresample=async=1:first_pts=0,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=%s,apad=whole_dur=%s,atrim=0:%s,asetpts=PTS-STARTPTS[orig_a]",
-			videoStreams.audioIndex, formatLinearGain(state.params.OriginalVolumePct), outSec, outSec,
+			videoStreams.audioIndex, formatLinearGain(canonical.OriginalVolumePct), outSec, outSec,
 		)
 		// latency=1 补偿前瞻延迟避免尾部短音效被截断，level=0 关闭自动增益以保持线性音量比例
 		mixChain := "[orig_a][new_a]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.98:attack=5:release=50:latency=1:level=0[mix_a]"
@@ -234,7 +253,7 @@ func prepareVideoMuxAudio(ctx context.Context, env ExecutionEnv, job JobSnapshot
 		audioMapLabel = "[mix_a]"
 	}
 
-	outputPath := filepath.Join(workDir, videoMuxOutputFile)
+	outputPath := filepath.Join(req.WorkDir, videoMuxOutputFile)
 	args := []string{
 		"-loglevel", "error",
 		"-xerror",
@@ -249,7 +268,7 @@ func prepareVideoMuxAudio(ctx context.Context, env ExecutionEnv, job JobSnapshot
 		"-map", fmt.Sprintf("0:%d", videoStreams.videoIndex),
 		"-map", audioMapLabel,
 	)
-	if state.copyVideo {
+	if copyVideo {
 		args = append(args, "-c:v", "copy")
 	} else {
 		args = append(args,
@@ -272,15 +291,16 @@ func prepareVideoMuxAudio(ctx context.Context, env ExecutionEnv, job JobSnapshot
 	return ExecutionPlan{
 		Args:               args,
 		OutputPath:         outputPath,
-		ExpectedDurationUS: state.expectedOutputMS * 1000,
+		ExpectedDurationUS: expectedOutputMS * 1000,
+		OutputKind:         opPlan.OutputKind,
+		ArchiveSuffix:      opPlan.ArchiveSuffix,
 		State:              state,
 	}, nil
 }
 
 func finalizeVideoMuxAudio(
 	ctx context.Context,
-	env ExecutionEnv,
-	job JobSnapshot,
+	ffprobePath string,
 	plan ExecutionPlan,
 	prepared *asset.PreparedMedia,
 ) (OutputSpec, error) {
@@ -291,7 +311,7 @@ func finalizeVideoMuxAudio(
 	if !ok {
 		return OutputSpec{}, platform.NewAppError(CodeLocalTranscodeFailed, nil)
 	}
-	outStreams, err := probeMediaStreams(ctx, env.FFprobePath, plan.OutputPath)
+	outStreams, err := probeMediaStreams(ctx, ffprobePath, plan.OutputPath)
 	if err != nil {
 		return OutputSpec{}, err
 	}
@@ -344,7 +364,7 @@ func finalizeVideoMuxAudio(
 	}
 	return OutputSpec{
 		OutputKind:    "video",
-		ArchiveSuffix: job.ArchiveSuffix,
+		ArchiveSuffix: plan.ArchiveSuffix,
 		ParamsJSON:    string(encoded),
 	}, nil
 }

@@ -591,10 +591,10 @@ function mountVideoCanvas(options?: {
 
   const taskView = options?.taskLocked
     ? {
-        ...deriveProjectTaskView([], new Set()),
+        ...deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] }),
         lockedNodeIDs: new Set(["vid-1"]),
       }
-    : deriveProjectTaskView([], new Set());
+    : deriveProjectTaskView({ list_tasks: [], node_latest_tasks: [] });
 
   const ready = async () => {
     const view = await render(
