@@ -5,14 +5,14 @@
 ## 文档与语言
 
 - 代码或结构变更时同步评估并更新受影响的权威文档（归属与流程见 [docs/AGENTS.md](docs/AGENTS.md) 与 `maintain-repo-docs` Skill）；新增命令、配置或结果陈述须实跑验证
-- 中文正文保留英文技术术语、API、类型、配置项、命令与产品名；ADR 用英文；全角文本与注释段尾不加句号
+- 中文正文保留英文技术术语、API、类型、配置项、命令与产品名；ADR 用英文；中文正文与中文注释段尾不加全角句号「。」（英文注释与「.」不受限）
 
 ## 本地验证
 
 按变更范围选最小充分分层验证（命令见 [package.json](package.json)），不默认跑全量 E2E：
 
 - 改代码/文档跑 `bun run check`；改 Go 绑定跑 `bun run generate`
-- 改前端跑 `bun test`；改 Go 跑 `bun run test:go`（单实例/完整集成跑 `test:go:full`，并发/共享状态加跑 `test:go:race`）；仅改 GTK/WebKitGTK、IPC、单实例、PipeWire、GSettings、RemoteDesktop 或生产装配链路时跑 `python3 scripts/run_e2e.py <domain>`（完整判定见 [kurobako-e2e](.agents/skills/kurobako-e2e/SKILL.md)）
+- 改前端跑 `bun test`；改 Go 跑 `bun run test:go`（单实例/完整集成跑 `test:go:full`，并发/共享状态加跑 `test:go:race`，硬超时设为 `600s` 且避免与 `bun run check` 并行跑 Go 重媒体测试）；仅改 GTK/WebKitGTK、IPC、单实例、PipeWire、GSettings、RemoteDesktop 或生产装配链路时跑 `python3 scripts/run_e2e.py <domain>`（完整判定见 [kurobako-e2e](.agents/skills/kurobako-e2e/SKILL.md)）
 - 关键集成走真实应用入口验可观察行为；改既有行为时同步检查更新相关测试；占端口、文件或进程的测试须可靠释放并支持并发；未实跑不声称通过；不绕过安全机制
 - 易挂死/大输出命令必加硬超时（`timeout --kill-after=5s <N>s`）并限输出或早停；临时故障注入单点改动，并在同命令或 `finally` 立即 `git checkout -- <file>` 还原
 

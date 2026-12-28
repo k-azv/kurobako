@@ -160,7 +160,7 @@ func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {
 		t.Fatal("ListOverlayFonts during active job returned nil Fonts slice")
 	}
 
-	terminal := waitTask(t, s.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+	terminal := waitTaskWithTimeout(t, s.Catalog, queued.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
 	if terminal.Status != generation.TaskStatusSucceeded || terminal.Progress != 1 ||
@@ -385,7 +385,7 @@ func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testin
 	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
-	finished := waitTask(t, s.Catalog, keepJob.ID, func(summary generation.TaskSummary) bool {
+	finished := waitTaskWithTimeout(t, s.Catalog, keepJob.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
 	if finished.Status != generation.TaskStatusSucceeded || finished.OutputNodeID == "" {

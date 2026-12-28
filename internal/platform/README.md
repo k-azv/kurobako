@@ -6,7 +6,7 @@
 
 `OpenStore` 用 MyGo 官方 SQLite 插件打开连接，文件库启用 WAL 与独立只读连接，`:memory:` 回退单连接；写作用域外的查询优先走只读连接，`Store.Transaction` 在同一把写锁下提交，`Store.Migrate` 按版本记录迁移
 
-`Store.WithWrite` 为跨模块读取、检查与写入提供统一写锁作用域，回调 context 可传入嵌套写操作。`Store.WithRead` 是只读作用域：查询走独立连接且不等待写锁，每条 `SELECT` 读取提交时刻的 WAL 快照，跨表一致性用单条联表查询；该作用域在 `Store.StopWrites` 后仍可读取，在写作用域内复用外层上下文，独立只读作用域调用 `Store.Transaction` 或 `Store.WithWrite` 返回 `ErrReadOnlyScope`
+`Store.WithWrite` 为跨模块读取、检查与写入提供统一写锁作用域，回调 context 可传入嵌套写操作。`Store.WithRead` 是只读作用域：查询走独立连接且不等待写锁，每条 `SELECT` 读取提交时刻的 WAL 快照；因 `mygo/plugins/sqlite` 禁止在 `Query`/`Execute` 中执行 `BEGIN`/`ROLLBACK` 且 `Transaction` 固定为 `BEGIN IMMEDIATE`（只读连接不可用），多表或多分支一致性读快照须用单条 `WITH`/`JOIN` `SELECT`；该作用域在 `Store.StopWrites` 后仍可读取，在写作用域内复用外层上下文，独立只读作用域调用 `Store.Transaction` 或 `Store.WithWrite` 返回 `ErrReadOnlyScope`
 
 `TouchProjectStatement(projectID, now)` 生成把 `projects.updated_at` 更新为毫秒时间戳 `now` 的单条 SQL，由内容写事务按业务语义与业务语句同批追加，同一事务对同一项目至多追加一次；项目时间推进只依赖显式语句，事务回滚、空写入或未命中记录保持原值
 

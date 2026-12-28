@@ -305,7 +305,7 @@ func (store *Store) WithWrite(ctx context.Context, fn func(context.Context) erro
 	return fn(context.WithValue(ctx, writeScopeKey{}, store))
 }
 
-// 不等待写锁，每条查询读取各自最新的已提交 WAL 快照；跨表原子快照需用单条 JOIN SELECT
+// 不等待写锁，每条查询读取各自最新的已提交 WAL 快照；mygo/plugins/sqlite 禁止在 Query/Execute 中执行 BEGIN/ROLLBACK 且 Transaction 固定为 BEGIN IMMEDIATE（只读连接不可用），多表或多分支一致性读快照须用单条 WITH/JOIN SELECT
 func (store *Store) WithRead(ctx context.Context, fn func(context.Context) error) error {
 	if ctx.Value(writeScopeKey{}) == store || ctx.Value(readScopeKey{}) == store {
 		return fn(ctx)

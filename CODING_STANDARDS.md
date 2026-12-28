@@ -17,7 +17,7 @@
 
 ## 接口设计与回调约束
 
-- 优先用具名方法、显式联合类型与 `switch` 分发（参考 [taskState.ts](src/lib/taskState.ts)、[playbackVolume.ts](src/components/shared/playbackVolume.ts)），不将多个独立业务动作压缩为泛化 `execute`/`plan` 回调
+- 优先用具名方法、显式联合类型与 `switch` 分发（参考 [taskState.ts](src/lib/taskState.ts)、[playbackVolume.ts](src/components/shared/playbackVolume.ts)），不将多个独立业务动作压缩为泛化 `execute`/`plan` 回调；针对联合类型在多处使用显式 `switch` 分发是有意设计，审查时不得按 `Repeated Switches` 异味打回
 - 单个公开方法不堆叠多个可选钩子回调；不同策略拆分为具名方法或独立策略类型
 - 禁止多层嵌套回调包装：接收回调的方法内部不再层层构造闭包并转交另一层包装
 - 串行队列、锁、屏障等并发原语封装为独立小模块（如 [asyncQueue.ts](src/lib/asyncQueue.ts) 的 `SerialQueue`），不在业务模块手写 `.then()` 链或 `new Promise` 样板
@@ -36,6 +36,7 @@
 - `useSyncExternalStore` 的 `getSnapshot` 在状态未变更时必须返回稳定引用
 - 提升为顶层共享实例的弹层/表单/控制器，须按来源隔离未保存状态，并在来源卸载或视图切换时自动收起并丢弃过期回调
 - Go 领域包在 `doc.go` 说明包职责、核心不变量与公开入口，并将纯业务规则与 SQLite 事务编排分层组织
+- 新增 SQLite 部分索引（`WHERE ...`）或有界历史读模型时，所属包测试须对完整生产 SQL 执行 `EXPLAIN QUERY PLAN`，断言零全表 `SCAN` 且命中预期索引
 - 表驱动/规格表收敛后，构造函数须消费传入的键或 ID，不得忽略入参并硬编码字面量
 - 异步屏障等待使用 `while` 循环复检前置条件，不在可重入状态上只做单次 `if` 等待
 

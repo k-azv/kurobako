@@ -55,7 +55,7 @@ func TestMediaJobsAssemblyVideoSpeedUndoRedoCloneAndTierProtection(t *testing.T)
 		t.Fatalf("queued summary = %#v", queued)
 	}
 
-	terminal := waitTask(t, services.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+	terminal := waitTaskWithTimeout(t, services.Catalog, queued.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
 	if terminal.Status != generation.TaskStatusSucceeded || terminal.Progress != 1 ||
@@ -313,7 +313,7 @@ func TestMediaJobsAssemblyVideoSpeedMismatchedStreamDuration(t *testing.T) {
 		SpeedPercent:  200,
 		AudioMode:     mediajob.VideoSpeedAudioModeSync,
 	}))(t)
-	avDone := waitTask(t, services.Catalog, avJob.ID, func(summary generation.TaskSummary) bool {
+	avDone := waitTaskWithTimeout(t, services.Catalog, avJob.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
 	if avDone.Status != generation.TaskStatusSucceeded {

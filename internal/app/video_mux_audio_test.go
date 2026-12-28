@@ -151,7 +151,7 @@ func TestSubmitVideoMuxAudioProjectAudioDerivationEdgesAndDuplication(t *testing
 		t.Fatalf("queued mux job = %#v", queued)
 	}
 
-	terminal := waitTask(t, s.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+	terminal := waitTaskWithTimeout(t, s.Catalog, queued.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
 	if terminal.Status != generation.TaskStatusSucceeded || terminal.OutputNodeID == "" || terminal.OutputAssetID == "" {
@@ -496,7 +496,7 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 	must(s.Catalog.WithdrawTask(ctx, job2.ID))(t)
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
-	finished := waitTask(t, s.Catalog, job1.ID, func(summary generation.TaskSummary) bool {
+	finished := waitTaskWithTimeout(t, s.Catalog, job1.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
 	if finished.Status != generation.TaskStatusSucceeded || finished.OutputNodeID == "" {

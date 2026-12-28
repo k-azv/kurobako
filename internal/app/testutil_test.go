@@ -187,14 +187,21 @@ func saveConfig(
 	return must(services.Nodes.SaveNodeConfig(ctx, nodeID, current))(t)
 }
 
-func waitTask(t *testing.T, catalog *generation.Service, taskID string, pred func(generation.TaskSummary) bool) generation.TaskSummary {
+const localMediaTaskTimeout = 15 * time.Second
+
+func waitTaskWithTimeout(t *testing.T, catalog *generation.Service, taskID string, timeout time.Duration, pred func(generation.TaskSummary) bool) generation.TaskSummary {
 	t.Helper()
 	var last generation.TaskSummary
-	testkit.Eventually(t, 5*time.Second, fmt.Sprintf("task %s", taskID), func() bool {
+	testkit.Eventually(t, timeout, fmt.Sprintf("task %s", taskID), func() bool {
 		last = must(catalog.GetTask(context.Background(), taskID))(t)
 		return pred(last)
 	})
 	return last
+}
+
+func waitTask(t *testing.T, catalog *generation.Service, taskID string, pred func(generation.TaskSummary) bool) generation.TaskSummary {
+	t.Helper()
+	return waitTaskWithTimeout(t, catalog, taskID, 5*time.Second, pred)
 }
 
 func waitTempRootEmpty(t *testing.T, tempRoot string, msg string) {

@@ -104,7 +104,7 @@ func TestMediaJobsAssemblyAudioFadeUndoRedoCloneAndTierProtection(t *testing.T) 
 		t.Fatalf("queued summary = %#v", queued)
 	}
 
-	terminal := waitTask(t, services.Catalog, queued.ID, func(summary generation.TaskSummary) bool {
+	terminal := waitTaskWithTimeout(t, services.Catalog, queued.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
 	if terminal.Status != generation.TaskStatusSucceeded || terminal.Progress != 1 ||
@@ -268,7 +268,7 @@ func TestMediaJobsAssemblyAudioFadeFreezesResizedBoundsAndGuards(t *testing.T) {
 	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
-	terminal := waitTask(t, services.Catalog, job.ID, func(summary generation.TaskSummary) bool {
+	terminal := waitTaskWithTimeout(t, services.Catalog, job.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
 	if terminal.Status != generation.TaskStatusSucceeded {
