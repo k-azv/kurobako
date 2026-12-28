@@ -111,6 +111,70 @@ for (const file of allFiles) {
   }
 }
 
+// 5. E2E data-testid 静态交叉校验（scripts/e2e/**/*.py 引用的固定字面量必须在 src/ 中可解析）
+const srcTestIDStrings = new Set();
+const srcTestIDPrefixes = new Set();
+const srcTestIDSuffixes = new Set();
+
+for (const file of allFiles) {
+  if (!file.startsWith("src/") || !/\.tsx?$/.test(file)) continue;
+  const content = fs.readFileSync(file, "utf8");
+  for (const match of content.matchAll(/(?:data-testid|testID)\s*=\s*["']([a-z][a-z0-9-]*)["']/g)) {
+    srcTestIDStrings.add(match[1]);
+  }
+  for (const match of content.matchAll(/["'`]([a-z][a-z0-9]*(?:-[a-z0-9]+)+)["'`]/g)) {
+    srcTestIDStrings.add(match[1]);
+  }
+  for (const match of content.matchAll(/`([a-z][a-z0-9-]*-)\$\{/g)) {
+    srcTestIDPrefixes.add(match[1]);
+  }
+  for (const match of content.matchAll(
+    /(?:prefix|testIDPrefix|testIdPrefix)\s*[:=]\s*["']([a-z][a-z0-9-]*)["']/g,
+  )) {
+    srcTestIDPrefixes.add(`${match[1]}-`);
+  }
+  for (const match of content.matchAll(/\$\{[^}]+\}(-[a-z0-9-]+)`/g)) {
+    srcTestIDSuffixes.add(match[1]);
+  }
+}
+
+function isKnownSrcTestID(tid) {
+  if (srcTestIDStrings.has(tid)) return true;
+  for (const pre of srcTestIDPrefixes) {
+    if (tid.startsWith(pre)) return true;
+  }
+  for (const suf of srcTestIDSuffixes) {
+    if (tid.endsWith(suf) && srcTestIDStrings.has(tid.slice(0, -suf.length))) return true;
+  }
+  return false;
+}
+
+const e2eTestIDPattern = /\[data-testid=(?:"([a-z0-9-]+)"|'([a-z0-9-]+)'|([a-z0-9-]+))\]/g;
+for (const file of allFiles) {
+  if (!file.startsWith("scripts/e2e/") || !file.endsWith(".py")) continue;
+  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+    const trimmed = line.trimStart();
+    if (trimmed.startsWith("#")) continue;
+    if (
+      line.includes("# allow-removed-testid:") ||
+      /\bassert\s+not\s+(?:dom\.)?exists\(/.test(trimmed)
+    ) {
+      continue;
+    }
+    e2eTestIDPattern.lastIndex = 0;
+    for (const match of line.matchAll(e2eTestIDPattern)) {
+      const tid = match[1] ?? match[2] ?? match[3];
+      if (!isKnownSrcTestID(tid)) {
+        failures.push(
+          `[e2e-testid] ${file}:${idx + 1} 引用了未在 src/ 声明的 data-testid="${tid}"（若刻意断言已移除元素请标注 # allow-removed-testid:）`,
+        );
+      }
+    }
+  }
+}
+
 if (failures.length > 0) {
   process.stderr.write(`${failures.join("\n")}\n`);
   process.exit(1);

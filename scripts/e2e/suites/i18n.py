@@ -505,7 +505,7 @@ def _assert_core_ui(
         "const el=document.querySelector('[data-testid=workspace-settings-button]');"
         "if(!el)return null;"
         "return {text:(el.textContent||'').trim(),aria:el.getAttribute('aria-label'),"
-        "title:el.getAttribute('title'),legacy:!!document.querySelector('[data-testid=hud-providers-button]')};"
+        "title:el.getAttribute('title'),legacy:!!document.querySelector('[data-testid=hud-providers-button]')};"  # allow-removed-testid: verify legacy topbar button stays absent
     )
     if workspace_settings is None:
         raise AssertionError(f"{tag} workspace settings button missing")

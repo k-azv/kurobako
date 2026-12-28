@@ -10,13 +10,17 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
+import hashlib
 import importlib
 import io
 import multiprocessing
 import os
 from pathlib import Path
+import platform
+import shutil
 import signal
 import sys
+import tempfile
 import time
 import traceback
 from typing import Any
@@ -44,8 +48,99 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
     ("i18n", "多语言 en/zh-Hans/en-XA 启动同步、退出确认、设置模态持久化与核心界面无漏翻/布局验收"),
 )
 SINGLE_INSTANCE = "single-instance"
+BUILD_CACHE_ROOT = Path(tempfile.gettempdir()) / "kb-e2e-cache"
+BUILD_CACHE_MAX_ENTRIES = 4
+_BUILD_INPUT_DIRS = ("src", "locales", "internal", "assets")
+_BUILD_INPUT_ROOT_FILES = (
+    "go.mod",
+    "go.sum",
+    "mygo.json",
+    "package.json",
+    "bun.lock",
+    "index.html",
+    "tsconfig.json",
+    "tsconfig.app.json",
+    "vite.config.ts",
+    "vite.config.mjs",
+)
 _is_pool_worker = False
 _termination_signum: int | None = None
+
+
+def _compute_build_fingerprint(project_root: Path) -> str:
+    """对影响 mygo build 产物的源码与配置计算稳定内容指纹（含未提交与未跟踪文件）"""
+    h = hashlib.sha256()
+    h.update(f"arch={platform.machine()}\n".encode())
+    rel_paths: list[Path] = []
+    for name in _BUILD_INPUT_ROOT_FILES:
+        candidate = project_root / name
+        if candidate.is_file():
+            rel_paths.append(candidate)
+    for go_file in sorted(project_root.glob("*.go")):
+        if go_file.is_file() and not go_file.name.endswith("_test.go"):
+            rel_paths.append(go_file)
+    for dirname in _BUILD_INPUT_DIRS:
+        base = project_root / dirname
+        if not base.is_dir():
+            continue
+        for root_str, dirs, files in os.walk(base):
+            dirs[:] = sorted(d for d in dirs if d not in ("node_modules", "dist", "build", ".git", "__pycache__"))
+            for fname in sorted(files):
+                if fname.endswith("_test.go"):
+                    continue
+                rel_paths.append(Path(root_str) / fname)
+    for path in sorted(set(rel_paths)):
+        rel = path.relative_to(project_root).as_posix()
+        h.update(rel.encode())
+        h.update(b"\0")
+        h.update(path.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()[:16]
+
+
+def _prune_build_cache(keep_dir: Path) -> None:
+    if not BUILD_CACHE_ROOT.is_dir():
+        return
+    entries = sorted(
+        (p for p in BUILD_CACHE_ROOT.iterdir() if p.is_dir() and p != keep_dir),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for stale in entries[BUILD_CACHE_MAX_ENTRIES - 1 :]:
+        shutil.rmtree(stale, ignore_errors=True)
+
+
+def _build_or_reuse_cached_app(project_root: Path) -> Path:
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    if not arch:
+        raise RuntimeError(f"unsupported architecture: {platform.machine()}")
+    fingerprint = _compute_build_fingerprint(project_root)
+    cache_dir = BUILD_CACHE_ROOT / fingerprint
+    cached_bin = cache_dir / f"linux-{arch}" / "kurobako"
+    if cached_bin.is_file():
+        try:
+            cache_dir.touch(exist_ok=True)
+        except OSError:
+            pass
+        print(f"reusing cached debug desktop binary ({fingerprint}): {cached_bin}", flush=True)
+        return cached_bin.resolve()
+
+    BUILD_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+    staging = short_temp_dir("kb-e2e-stage-", base=BUILD_CACHE_ROOT)
+    try:
+        print(f"building debug desktop binary (CGO_ENABLED=0, cache={fingerprint})...", flush=True)
+        staged_dir = Path(staging.name) / "build"
+        built_bin = build_app(staged_dir, root=project_root)
+        try:
+            os.replace(staged_dir, cache_dir)
+        except OSError:
+            if not cached_bin.is_file():
+                shutil.copytree(staged_dir, cache_dir, dirs_exist_ok=True)
+        _prune_build_cache(cache_dir)
+        print(f"built and cached: {cached_bin}", flush=True)
+        return cached_bin.resolve()
+    finally:
+        staging.cleanup()
 
 
 @dataclass
@@ -212,7 +307,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     default_jobs = max(1, min(3, os.cpu_count() or 1))
     parser = argparse.ArgumentParser(description="在隔离无头 mutter 会话中运行 Kurobako 桌面端 E2E 领域套件")
     parser.add_argument("targets", nargs="*", help="套件名/子串过滤，或 single-instance [app]")
-    parser.add_argument("--app", default=None, help="复用已构建的调试二进制（未传时单次 mygo build）")
+    parser.add_argument("--app", default=None, help="复用已构建的调试二进制（未传时按源码指纹缓存单次 mygo build）")
+    parser.add_argument("--no-cache", action="store_true", help="忽略本地源码指纹构建缓存，强制重新构建")
     parser.add_argument("--jobs", type=int, default=default_jobs, help=f"并发进程数（默认 {default_jobs}）")
     parser.add_argument("--list", action="store_true", help="列出全部领域套件与独立子入口")
     parser.add_argument("--artifacts-dir", default=None, help="统一产物与场景截图目录")
@@ -256,11 +352,13 @@ def main(argv: list[str] | None = None) -> int:
             app = Path(raw_app).resolve()
             if not app.is_file():
                 raise SystemExit(f"app does not exist: {app}")
-        else:
+        elif args.no_cache:
             build_temp = short_temp_dir("kb-e2e-build-")
-            print("building debug desktop binary (CGO_ENABLED=0)...", flush=True)
+            print("building debug desktop binary (CGO_ENABLED=0, --no-cache)...", flush=True)
             app = build_app(Path(build_temp.name) / "build")
             print(f"built: {app}", flush=True)
+        else:
+            app = _build_or_reuse_cached_app(SCRIPTS_DIR.parent)
 
         if is_single:
             return _run_single_instance(app, temp_root, artifacts_root, screenshot_base)

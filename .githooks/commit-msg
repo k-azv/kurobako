@@ -38,5 +38,6 @@ fi
 # Require <subsystem>: <subject>
 if ! printf '%s\n' "$SUBJECT" | grep -Eq '^[a-z0-9][a-z0-9/_-]*: [[:graph:]]'; then
   printf 'commit-msg: commit subject must follow "<subsystem>: <subject>": "%s"\n' "$SUBJECT" >&2
+  printf 'Use a single subsystem or slash-separated pair without commas (e.g. "e2e: ..." or "e2e/docs: ...")\n' >&2
   exit 1
 fi
