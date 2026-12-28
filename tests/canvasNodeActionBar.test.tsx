@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act } from "react";
-import { Canvas, type CanvasProps } from "@/features/canvas/Canvas";
 import { canvasStore } from "@/features/canvas/canvasStore";
-import { deriveProjectTaskView } from "@/lib/taskState";
 import type { CanvasNode } from "@/mygo";
-import { createWorkspaceBackend } from "./helpers/coordinators";
-import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
+import { renderCanvasHarness } from "./helpers/canvasHarness";
+import { click, flushMicrotasks, pressKey, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeNode, makeProject } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -62,21 +60,6 @@ describe("Canvas Node Action Bar and slimmed node context menu", () => {
   });
 
   test("shows unified Node Action Bar for ready video, image, and audio nodes, hides on ineligible states, isolates Delete/Escape, and strips media edits from node right-click menu", async () => {
-    const originalInnerWidth = window.innerWidth;
-    const originalInnerHeight = window.innerHeight;
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 860 });
-    restores.push(() => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: originalInnerHeight,
-      });
-    });
-
     const records: CanvasNode[] = [
       makeMediaNode({ id: "vid-1", type: "video", x: 320, y: 180 }),
       makeMediaNode({ id: "img-1", type: "image", x: 640, y: 180 }),
@@ -89,52 +72,18 @@ describe("Canvas Node Action Bar and slimmed node context menu", () => {
       }),
     ];
 
-    const project = makeProject({ id: "proj-action-bar" });
-    const backend = createWorkspaceBackend({
-      project,
-      nodes: records,
-    });
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = backend.mygo;
-    restores.push(() => {
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
-    });
-
-    const baseCanvasProps = (): CanvasProps => ({
-      projectID: project.id,
-      viewport: { x: 0, y: 0, zoom: 1 },
-      taskView: deriveProjectTaskView({ node_latest_tasks: [], list_tasks: [] }),
-      pendingTaskActions: {},
-      taskActionErrors: {},
-      taskActionNotices: {},
-      onTaskAction: () => {},
-      onDismissTaskActionError: () => {},
-      onMove: () => {},
-      onNodeProjectionChange: () => {},
-      onCanvasReadStateChange: () => {},
-      onFocusNode: () => {},
-      children: null,
-    });
-
     let openedDerivedKind = "";
     let openedImageMode = "";
-    const view = await render(
-      <Canvas
-        {...baseCanvasProps()}
-        renderOverlays={(slot) => {
-          if (slot.derivedMediaTool) openedDerivedKind = slot.derivedMediaTool.kind;
-          if (slot.imageEditTarget) openedImageMode = slot.imageEditTarget.mode;
-          return null;
-        }}
-      />,
-    );
-
-    await waitFor(
-      () => canvasStore.getState().nodes.length === records.length,
-      "canvas nodes loaded",
-    );
+    const harness = await renderCanvasHarness({
+      project: makeProject({ id: "proj-action-bar" }),
+      nodes: records,
+      onOverlaySlot: (slot) => {
+        if (slot.derivedMediaTool) openedDerivedKind = slot.derivedMediaTool.kind;
+        if (slot.imageEditTarget) openedImageMode = slot.imageEditTarget.mode;
+      },
+    });
+    restores.push(harness.cleanup);
+    const { view } = harness;
 
     // 1. 单选视频节点（生成面板未打开）：显示编辑 ▾ + 提取帧 ▾ + 预览 + 另存为，无 ··· 按钮
     await act(async () => {
@@ -203,19 +152,15 @@ describe("Canvas Node Action Bar and slimmed node context menu", () => {
     await view.unmount();
 
     // 独立验证图片、音频、空节点、文本、多选、抓手模式及右键菜单清场
-    const view2 = await render(
-      <Canvas
-        {...baseCanvasProps()}
-        renderOverlays={(slot) => {
-          if (slot.imageEditTarget) openedImageMode = slot.imageEditTarget.mode;
-          return null;
-        }}
-      />,
-    );
-    await waitFor(
-      () => canvasStore.getState().nodes.length === records.length,
-      "canvas2 nodes loaded",
-    );
+    const harness2 = await renderCanvasHarness({
+      project: makeProject({ id: "proj-action-bar-2" }),
+      nodes: records,
+      onOverlaySlot: (slot) => {
+        if (slot.imageEditTarget) openedImageMode = slot.imageEditTarget.mode;
+      },
+    });
+    restores.push(harness2.cleanup);
+    const view2 = harness2.view;
 
     await act(async () => {
       canvasStore.getState().selectOnlyNode("img-1");
@@ -249,11 +194,12 @@ describe("Canvas Node Action Bar and slimmed node context menu", () => {
 
     // 3. 音频节点：编辑 ▾ 包含音频淡入淡出
     await view2.unmount();
-    const view3 = await render(<Canvas {...baseCanvasProps()} />);
-    await waitFor(
-      () => canvasStore.getState().nodes.length === records.length,
-      "canvas3 nodes loaded",
-    );
+    const harness3 = await renderCanvasHarness({
+      project: makeProject({ id: "proj-action-bar-3" }),
+      nodes: records,
+    });
+    restores.push(harness3.cleanup);
+    const view3 = harness3.view;
 
     await act(async () => {
       canvasStore.getState().selectOnlyNode("aud-1");
@@ -334,84 +280,20 @@ describe("Canvas Node Action Bar and slimmed node context menu", () => {
   });
 
   test("keeps Node Action Bar visible when NodeConfiguration is placed below, hides when placed above or viewport, and clamps to safe margins", async () => {
-    const originalInnerWidth = window.innerWidth;
-    const originalInnerHeight = window.innerHeight;
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 860 });
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 560 });
-    restores.push(() => {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: originalInnerHeight,
-      });
-    });
-
-    const originalRect = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function mockRect(this: HTMLElement) {
-      if (this.classList.contains("ticket-canvas")) {
-        return {
-          x: 0,
-          y: 0,
-          left: 0,
-          top: 0,
-          right: 860,
-          bottom: 560,
-          width: 860,
-          height: 560,
-          toJSON: () => ({}),
-        } as DOMRect;
-      }
-      return originalRect.call(this);
-    };
-    restores.push(() => {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
-    });
-
     const nodeBelow = makeMediaNode({ id: "img-below", type: "image", x: 10, y: 80 });
     const nodeAbove = makeMediaNode({ id: "img-above", type: "image", x: 300, y: 380 });
     const nodeViewport = makeMediaNode({ id: "img-viewport", type: "image", x: 560, y: 240 });
 
-    const project = makeProject({ id: "proj-layout" });
-    const backend = createWorkspaceBackend({
-      project,
+    const harness = await renderCanvasHarness({
+      project: makeProject({ id: "proj-layout" }),
       nodes: [nodeBelow, nodeAbove, nodeViewport],
+      width: 860,
+      height: 560,
+      mockCanvasRect: true,
     });
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = backend.mygo;
-    restores.push(() => {
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
-    });
-
-    let openConfig: ((id: string | null) => void) | null = null;
-    const view = await render(
-      <Canvas
-        projectID={project.id}
-        viewport={{ x: 0, y: 0, zoom: 1 }}
-        taskView={deriveProjectTaskView({ node_latest_tasks: [], list_tasks: [] })}
-        pendingTaskActions={{}}
-        taskActionErrors={{}}
-        taskActionNotices={{}}
-        onTaskAction={() => {}}
-        onDismissTaskActionError={() => {}}
-        onMove={() => {}}
-        onNodeProjectionChange={() => {}}
-        onCanvasReadStateChange={() => {}}
-        onFocusNode={() => {}}
-        renderOverlays={(slot) => {
-          openConfig = slot.setConfigurationNode;
-          return null;
-        }}
-      >
-        {null}
-      </Canvas>,
-    );
-
-    await waitFor(() => canvasStore.getState().nodes.length === 3, "layout nodes loaded");
+    restores.push(harness.cleanup);
+    const { view } = harness;
+    const openConfig = (id: string | null) => harness.getOverlaySlot().setConfigurationNode(id);
 
     // 1. 节点靠左且在顶部附近（y=80, bottom=206 -> below 可用 270px >= 220px -> placement="below"）
     await act(async () => {

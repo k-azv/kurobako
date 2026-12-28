@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { MediaViewer } from "@/features/media/MediaViewer";
-import { Canvas, type CanvasProps } from "@/features/canvas/Canvas";
 import { canvasStore } from "@/features/canvas/canvasStore";
-import { deriveProjectTaskView } from "@/lib/taskState";
 import type { CanvasNode, NodeVersion } from "@/mygo";
-import { createWorkspaceBackend } from "./helpers/coordinators";
+import { renderCanvasHarness } from "./helpers/canvasHarness";
 import { click, dispatchPointer, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import {
   makeCanvasNode,
@@ -257,43 +255,12 @@ describe("MediaViewer upgrade and editor cancel-restore-viewer flow", () => {
         media: v2.media!,
       }),
     });
-    const project = makeProject({ id: "proj-viewer-return" });
-    const backend = createWorkspaceBackend({
-      project,
+    const harness = await renderCanvasHarness({
+      project: makeProject({ id: "proj-viewer-return" }),
       nodes: [record],
     });
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = backend.mygo;
-    restores.push(() => {
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
-    });
-
-    let latestSlot: import("@/components/shared/workspaceContracts").CanvasOverlaySlotProps | null =
-      null;
-    const canvasProps: CanvasProps = {
-      projectID: project.id,
-      viewport: { x: 0, y: 0, zoom: 1 },
-      taskView: deriveProjectTaskView({ node_latest_tasks: [], list_tasks: [] }),
-      pendingTaskActions: {},
-      taskActionErrors: {},
-      taskActionNotices: {},
-      onTaskAction: () => {},
-      onDismissTaskActionError: () => {},
-      onMove: () => {},
-      onNodeProjectionChange: () => {},
-      onCanvasReadStateChange: () => {},
-      onFocusNode: () => {},
-      renderOverlays: (slot) => {
-        latestSlot = slot;
-        return null;
-      },
-      children: null,
-    };
-
-    const view = await render(<Canvas {...canvasProps} />);
-    await waitFor(() => canvasStore.getState().nodes.length === 1, "canvas loaded");
+    restores.push(harness.cleanup);
+    const slot = () => harness.getOverlaySlot();
 
     // 模拟从 MediaViewer（停留在 v1 且打开生成信息抽屉）进入裁剪编辑器
     const snapshot = {
@@ -307,12 +274,12 @@ describe("MediaViewer upgrade and editor cancel-restore-viewer flow", () => {
       metadataOpen: true,
     };
     await act(async () => {
-      latestSlot!.setViewer(snapshot);
+      slot().setViewer(snapshot);
     });
-    await waitFor(() => latestSlot?.viewer?.versionID === "v1", "viewer opened at v1");
+    await waitFor(() => slot().viewer?.versionID === "v1", "viewer opened at v1");
 
     await act(async () => {
-      latestSlot!.openImageEditFromViewer({
+      slot().openImageEditFromViewer({
         mode: "crop",
         sourceNodeID: "img-1",
         sourceAssetID: "asset-v1",
@@ -321,40 +288,40 @@ describe("MediaViewer upgrade and editor cancel-restore-viewer flow", () => {
       });
     });
     await waitFor(
-      () => latestSlot?.viewer === null && latestSlot?.imageEditTarget?.mode === "crop",
+      () => slot().viewer === null && slot().imageEditTarget?.mode === "crop",
       "switched to crop editor",
     );
 
     // 取消裁剪编辑器 -> 自动还原 MediaViewer（保留 v1 与 metadataOpen=true）
     await act(async () => {
-      latestSlot!.closeImageEdit();
+      slot().closeImageEdit();
     });
     await waitFor(
       () =>
-        latestSlot?.imageEditTarget === null &&
-        latestSlot?.viewer?.versionID === "v1" &&
-        latestSlot?.viewer?.metadataOpen === true,
+        slot().imageEditTarget === null &&
+        slot().viewer?.versionID === "v1" &&
+        slot().viewer?.metadataOpen === true,
       "viewer restored on editor cancel",
     );
 
     // 再次进入衍生音视频编辑器，在编辑器打开期间源节点被删除 -> clearMatching 清理后取消不再误复活查看器
     await act(async () => {
-      latestSlot!.openDerivedMediaFromViewer("video_trim", {
+      slot().openDerivedMediaFromViewer("video_trim", {
         sourceNodeID: "img-1",
         sourceAssetID: "asset-v1",
         media: v1.media!,
         returnViewer: snapshot,
       });
     });
-    await waitFor(() => latestSlot?.derivedMediaTool?.kind === "video_trim", "video trim opened");
+    await waitFor(() => slot().derivedMediaTool?.kind === "video_trim", "video trim opened");
 
     await act(async () => {
       canvasStore.setState({ records: [], nodes: [] });
-      latestSlot!.closeDerivedMedia();
+      slot().closeDerivedMedia();
     });
     await flushMicrotasks(2);
-    expect(latestSlot!.viewer).toBeNull();
+    expect(slot().viewer).toBeNull();
 
-    await view.unmount();
+    await harness.view.unmount();
   });
 });
