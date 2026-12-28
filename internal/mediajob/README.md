@@ -12,7 +12,7 @@
 ## 进程控制与只读工具
 
 - **FFmpeg 进度与进程树回收**：子进程附加 `-nostdin -progress pipe:1 -nostats` 解析 `out_time_us`（缺失回退 `out_time_ms`），进度 ratio 封顶 `0.99`；Unix/Linux/macOS 以独立进程组隔离 FFmpeg 并在取消时发 `SIGTERM`、宽限后 `SIGKILL`（见 [proc_unix.go](proc_unix.go)）；Windows 使用 Job Object / 进程树终止机制（见 [proc_windows.go](proc_windows.go)）
-- **`ProbeVideoAudio(ctx, ffprobePath, path)`**：复用共享流探测跳过 `attached_pic` 封面流解析首个可播放视频流、音频流存在性与经 `squarePixelDimensions` 换算的方形像素显示尺寸（`DisplayWidth` / `DisplayHeight`），缺失 `ffprobe` 时返回 `CodeFFmpegNotFound`
+- **`ProbeVideoAudio(ctx, ffprobePath, path)`**：复用共享流探测跳过 `attached_pic` 封面流解析首个可播放视频流、音频流存在性与按 SAR 换算的方形像素显示尺寸（`DisplayWidth` / `DisplayHeight`），缺失 `ffprobe` 时返回 `CodeFFmpegNotFound`
 - **`ListOverlayFonts(ctx)`**：无锁只读枚举系统字体目录：Linux 通过 `fc-list` 与 `fc-match` 按规范英文家族名去重并排序（默认推荐 CJK → 其余 CJK → 其余字体）；缺失 `fc-list`/`fc-match` 时安全返回空目录；非 Linux 平台（`overlay_fonts_other.go`）返回空目录
 
 ## 内置操作契约
