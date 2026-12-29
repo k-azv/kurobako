@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -48,26 +49,47 @@ for (const file of allFiles) {
   }
 }
 
-// 2. E2E 反模式禁令（scripts/e2e/suites/*.py）
+// 2. E2E 反模式禁令（scripts/e2e/**/*.py）
 const e2eAntiPatterns = [
   { name: "importlib", regex: /\bimportlib\b/ },
   { name: "--headed", regex: /--headed\b/ },
   { name: "tempfile.TemporaryDirectory", regex: /\bTemporaryDirectory\b/ },
   { name: "BaseHTTPRequestHandler", regex: /\bBaseHTTPRequestHandler\b/ },
 ];
+// 仅共享基座允许直接持有临时目录与本地假 HTTP 服务
+const e2eInfraAntiPatternOwners = new Map([
+  ["scripts/e2e/harness.py", new Set(["tempfile.TemporaryDirectory"])],
+  [
+    "scripts/e2e/fake_provider.py",
+    new Set(["BaseHTTPRequestHandler", "tempfile.TemporaryDirectory"]),
+  ],
+]);
 
 for (const file of allFiles) {
-  if (!/^scripts\/e2e\/suites\/[^/]+\.py$/.test(file)) continue;
+  if (!file.startsWith("scripts/e2e/") || !file.endsWith(".py")) continue;
+  const exempt = e2eInfraAntiPatternOwners.get(file);
   const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
     if (line.trimStart().startsWith("#")) continue;
     for (const rule of e2eAntiPatterns) {
+      if (exempt?.has(rule.name)) continue;
       if (rule.regex.test(line)) {
         failures.push(`[e2e] ${file}:${idx + 1} 禁止使用 ${rule.name}`);
       }
     }
   }
+}
+
+// 2b. E2E Python 语法与未定义自由变量 AST 校验
+const pyAstResult = spawnSync("python3", ["scripts/check-python-e2e-ast.py"], {
+  encoding: "utf8",
+});
+if (pyAstResult.error) {
+  failures.push(`[e2e-py-ast] 无法执行 python3 scripts/check-python-e2e-ast.py: ${pyAstResult.error.message}`);
+} else if (pyAstResult.status !== 0) {
+  const details = `${pyAstResult.stderr ?? ""}${pyAstResult.stdout ?? ""}`.trim();
+  failures.push(details || `[e2e-py-ast] check-python-e2e-ast.py 失败 (exit ${pyAstResult.status})`);
 }
 
 // 3. 前端硬睡眠与原型链遮蔽禁令（tests/**/*.ts*）
@@ -208,5 +230,5 @@ for (const file of allFiles) {
 
 if (failures.length > 0) {
   process.stderr.write(`${failures.join("\n")}\n`);
-  process.exit(1);
+  process.exitCode = 1;
 }

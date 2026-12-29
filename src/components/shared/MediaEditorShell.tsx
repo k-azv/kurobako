@@ -34,7 +34,7 @@ import {
   SliderTrack,
 } from "@/components/ui/slider";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { formatPercent } from "@/lib/formatters";
+import { formatPercent, formatShortcutHint } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -69,10 +69,16 @@ export interface MediaEditorShellProps {
   closeLabel: string;
   closeButtonTestID?: string;
   busy?: boolean;
+  hasUnsavedChanges: boolean;
   testID?: string;
+  dialogClassName?: string;
+  headerClassName?: string;
+  bodyClassName?: string;
   headerCenter?: ReactNode;
   initialFocus?: RefObject<HTMLElement | null>;
+  disableEscapeDismiss?: boolean;
   onRequestClose: () => void;
+  onEscapeDismiss?: () => void;
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   inspector?: ReactNode;
   children: ReactNode;
@@ -85,10 +91,16 @@ export function MediaEditorShell({
   closeLabel,
   closeButtonTestID,
   busy = false,
+  hasUnsavedChanges,
   testID,
+  dialogClassName,
+  headerClassName,
+  bodyClassName,
   headerCenter,
   initialFocus,
+  disableEscapeDismiss,
   onRequestClose,
+  onEscapeDismiss,
   onKeyDown,
   inspector,
   children,
@@ -102,14 +114,15 @@ export function MediaEditorShell({
     >
       <DialogContent
         size="stage"
-        className="media-editor-dialog"
+        className={cn("media-editor-dialog", dialogClassName)}
         data-testid={testID}
-        disableEscapeDismiss={busy}
-        onEscapeDismiss={onRequestClose}
+        data-unsaved={hasUnsavedChanges ? "true" : "false"}
+        disableEscapeDismiss={disableEscapeDismiss ?? busy}
+        onEscapeDismiss={onEscapeDismiss ?? onRequestClose}
         initialFocus={initialFocus}
         onKeyDown={onKeyDown}
       >
-        <header className="media-editor-header">
+        <header className={cn("media-editor-header", headerClassName)}>
           <div className="media-editor-header-left">
             <DialogTitle className="media-editor-title">{title}</DialogTitle>
             {sourceName ? <span className="media-editor-source">{sourceName}</span> : null}
@@ -129,7 +142,7 @@ export function MediaEditorShell({
           </button>
         </header>
 
-        <div className="media-editor-body">
+        <div className={cn("media-editor-body", bodyClassName)}>
           {inspector !== undefined ? (
             <>
               <section className="media-editor-stage-col">{children}</section>
@@ -286,7 +299,7 @@ export function MediaEditorTransport({
 
       <div className="media-editor-transport-grp is-center">
         <TooltipHint
-          label={`${messages.mediaEditorJumpToStart()} (Home)`}
+          label={formatShortcutHint(messages.mediaEditorJumpToStart(), "Home")}
           delay={300}
           side="top"
           sideOffset={6}
@@ -304,7 +317,7 @@ export function MediaEditorTransport({
         </TooltipHint>
 
         <TooltipHint
-          label={`${paused ? playLabel : pauseLabel} (Space)`}
+          label={formatShortcutHint(paused ? playLabel : pauseLabel, "Space")}
           delay={300}
           side="top"
           sideOffset={6}

@@ -163,7 +163,7 @@ function VideoPlayer({
         <button
           ref={playButtonRef}
           className={cn(
-            "video-inline-play nodrag absolute top-1/2 left-1/2 z-[5] grid size-[38px] -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay text-ink-primary ring-1 ring-inset ring-interactive-strong transition-[background-color,scale,opacity] duration-[150ms] ease-optical hover:scale-[1.05] hover:bg-glass-panel active:scale-[0.96] motion-reduce:transition-none",
+            "video-inline-play nodrag absolute top-1/2 left-1/2 z-[5] grid size-9.5 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay text-ink-primary ring-1 ring-inset ring-interactive-strong transition-[background-color,scale,opacity] duration-[150ms] ease-optical hover:scale-[1.05] hover:bg-glass-panel active:scale-[0.96] motion-reduce:transition-none",
             !playback.paused && "opacity-0 group-hover/video:opacity-100 focus:opacity-100",
           )}
           type="button"
@@ -184,7 +184,7 @@ function VideoPlayer({
         </button>
         {playback.paused ? null : (
           <div
-            className="video-inline-scrubber nodrag absolute inset-x-0 bottom-0 z-[5] bg-linear-to-t from-canvas/70 to-transparent px-2.5 pb-[7px]"
+            className="video-inline-scrubber nodrag absolute inset-x-0 bottom-0 z-[5] bg-linear-to-t from-canvas/70 to-transparent px-2.5 pb-2"
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
@@ -202,7 +202,7 @@ function VideoPlayer({
         {playback.error ? (
           <span
             className={cn(
-              "video-inline-error absolute inset-x-2 z-[7] rounded-xs bg-panel px-[7px] py-1 text-[11px] leading-[1.35] text-status-failed ring-1 ring-inset ring-status-failed-border [overflow-wrap:anywhere]",
+              "video-inline-error absolute inset-x-2 z-[7] rounded-xs bg-panel px-2 py-1 text-[11px] leading-[1.35] text-status-failed ring-1 ring-inset ring-status-failed-border [overflow-wrap:anywhere]",
               data.displayTask ? "bottom-[46px]" : "top-2",
             )}
             role="alert"

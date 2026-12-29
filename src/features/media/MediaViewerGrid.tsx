@@ -23,6 +23,7 @@ import {
   SquareArrowUpRight,
   TriangleAlert,
 } from "@/components/ui/icons";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { useLocale } from "@/lib/i18n";
 import type { MediaKind } from "@/lib/mediaAssets";
 import { mediaPosterThumbnailURL } from "@/lib/mediaAssets";
@@ -169,51 +170,53 @@ export function MediaViewerGrid({
           className="absolute top-2.5 left-3 z-[8] flex max-w-[calc(100%-172px)] flex-wrap items-center gap-2"
           data-viewer-control="true"
         >
-          <div
-            className="inline-flex items-center gap-0.5 rounded-md border border-rim-resting bg-glass-hud p-[3px] shadow-hud-pill"
-            role="tablist"
-            aria-label={messages.viewerGridScopeAriaLabel()}
+          <Tabs
+            value={effectiveScope}
+            onValueChange={(nextValue) => {
+              if (nextValue === "batch" || nextValue === "all") {
+                onScopeChange(nextValue);
+              }
+            }}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveScope === "batch"}
-              data-testid="viewer-grid-scope-batch"
-              data-media-focus="outer"
-              className={cn(
-                "h-7 cursor-pointer rounded-sm border-0 px-2.5 text-[12px] font-medium whitespace-nowrap tabular-nums transition-[background-color,color] duration-150 ease-optical",
-                effectiveScope === "batch"
-                  ? "bg-interactive-strong text-ink-primary"
-                  : "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
-              )}
-              onClick={() => onScopeChange("batch")}
+            <TabsList
+              className="inline-flex items-center gap-0.5 rounded-md border border-rim-resting bg-glass-hud p-0.75 shadow-hud-pill"
+              aria-label={messages.viewerGridScopeAriaLabel()}
             >
-              {messages.viewerGridScopeBatch(batchItems.length)}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveScope === "all"}
-              data-testid="viewer-grid-scope-all"
-              data-media-focus="outer"
-              className={cn(
-                "h-7 cursor-pointer rounded-sm border-0 px-2.5 text-[12px] font-medium whitespace-nowrap tabular-nums transition-[background-color,color] duration-150 ease-optical",
-                effectiveScope === "all"
-                  ? "bg-interactive-strong text-ink-primary"
-                  : "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
-              )}
-              onClick={() => onScopeChange("all")}
-            >
-              {messages.viewerGridScopeAll(allVersions.length)}
-            </button>
-          </div>
+              <TabsTab
+                value="batch"
+                data-testid="viewer-grid-scope-batch"
+                data-media-focus="outer"
+                className={cn(
+                  "h-7 cursor-pointer rounded-sm border-0 px-2.5 text-[12px] font-medium whitespace-nowrap tabular-nums shadow-none transition-[background-color,color] duration-150 ease-optical",
+                  effectiveScope === "batch"
+                    ? "bg-interactive-strong text-ink-primary"
+                    : "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
+                )}
+              >
+                {messages.viewerGridScopeBatch(batchItems.length)}
+              </TabsTab>
+              <TabsTab
+                value="all"
+                data-testid="viewer-grid-scope-all"
+                data-media-focus="outer"
+                className={cn(
+                  "h-7 cursor-pointer rounded-sm border-0 px-2.5 text-[12px] font-medium whitespace-nowrap tabular-nums shadow-none transition-[background-color,color] duration-150 ease-optical",
+                  effectiveScope === "all"
+                    ? "bg-interactive-strong text-ink-primary"
+                    : "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
+                )}
+              >
+                {messages.viewerGridScopeAll(allVersions.length)}
+              </TabsTab>
+            </TabsList>
+          </Tabs>
 
           {showRetryFailed && batchUnit && taskControl ? (
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              className="h-[34px]! gap-1.5! rounded-pill! border! border-border-strong! bg-glass-hud! px-3! text-[12px]! leading-none font-semibold whitespace-nowrap text-ink-primary! shadow-hud-pill transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] enabled:hover:border-border-emphasis! enabled:hover:bg-well! disabled:cursor-wait disabled:opacity-50!"
+              className="h-8.5! gap-1.5! rounded-pill! border! border-border-strong! bg-glass-hud! px-3! text-[12px]! leading-none font-semibold whitespace-nowrap text-ink-primary! shadow-hud-pill transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] enabled:hover:border-border-emphasis! enabled:hover:bg-well! disabled:cursor-wait disabled:opacity-50!"
               data-testid={`viewer-grid-retry-failed-${batchUnit.id}`}
               data-media-focus="outer"
               aria-busy={unitPending === "retry_failed" || undefined}
@@ -425,7 +428,7 @@ function GridVersionTile({
               type="button"
               variant="secondary"
               size="xs"
-              className="h-[24px] gap-1 rounded-pill! px-2 text-[11px] font-semibold"
+              className="h-6 gap-1 rounded-pill! px-2 text-[11px] font-semibold"
               data-testid={`viewer-grid-branch-${version.id}`}
               aria-busy={branching || undefined}
               disabled={branchBusy}
@@ -448,7 +451,7 @@ function GridVersionTile({
               type="button"
               variant="primary"
               size="xs"
-              className="h-[24px] gap-1 rounded-pill! px-2 text-[11px] font-semibold"
+              className="h-6 gap-1 rounded-pill! px-2 text-[11px] font-semibold"
               data-testid={`viewer-grid-use-${version.id}`}
               title={taskLocked ? messages.viewerGridTaskLockedSwitch() : undefined}
               aria-busy={switching || undefined}

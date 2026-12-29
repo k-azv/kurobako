@@ -254,7 +254,7 @@ export function ProviderDetailForm({
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel"
       data-testid="provider-detail-form"
     >
-      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[56px] pl-[18px]">
+      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-14 pl-4.5">
         <div className="flex min-w-0 items-center gap-2">
           <h3
             className="m-0 truncate text-[15px] font-semibold text-ink-primary"
@@ -277,7 +277,7 @@ export function ProviderDetailForm({
         </div>
       </header>
 
-      <div className="scroll-fade-bottom @container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-[18px] pt-4 pb-8">
+      <div className="ui-scroll-fade-bottom @container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4.5 pt-4 pb-8">
         <div className="grid grid-cols-1 gap-3 @[520px]:grid-cols-2">
           <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-name`}>
             <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
@@ -592,7 +592,7 @@ export function ProviderDetailForm({
         ) : null}
       </div>
 
-      <footer className="flex flex-none items-center justify-between gap-2 border-t border-border-subtle bg-base px-[18px] py-3">
+      <footer className="flex flex-none items-center justify-between gap-2 border-t border-border-subtle bg-base px-4.5 py-3">
         <div>
           {draft.id ? (
             <Button

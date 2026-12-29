@@ -8,6 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from e2e import dom, media_fixtures, providers
+from e2e.dom_physical_audit import (
+    PROJECT_CARD_OVERLAP_PAIRS,
+    assert_physical_dom_health as _assert_physical_dom_health,
+)
 from e2e.fake_provider import FakeProviderServer
 from e2e.i18n_checks import (
     assert_layout_clean as _assert_layout_clean,
@@ -460,6 +464,7 @@ def _assert_core_ui(
     dom.wait_selector(automation, "[data-testid=project-list]", "project list")
     _assert_no_cjk(automation, f"{tag} empty project home")
     _assert_layout_clean(automation, f"{tag} empty project home")
+    _assert_physical_dom_health(automation, f"{tag} empty project home")
     new_button = dom.text_of(automation, "[data-testid=new-project-button]")
     search_placeholder = automation.eval(
         "return document.querySelector('[data-testid=project-search-input]')?.placeholder ?? '';"
@@ -483,6 +488,11 @@ def _assert_core_ui(
     dom.wait_selector(automation, f"[data-testid=project-card-{project_id}]", "project card")
     _assert_no_cjk(automation, f"{tag} project home with card")
     _assert_layout_clean(automation, f"{tag} project home with card")
+    _assert_physical_dom_health(
+        automation,
+        f"{tag} project home with card",
+        allow_overlap_pairs=PROJECT_CARD_OVERLAP_PAIRS,
+    )
     if tag == "en":
         ctx.capture_visual(automation, "i18n-en-projects.png")
         _verify_project_management_i18n(automation, tag, expected, project_id, "I18n Demo Project")
@@ -501,6 +511,7 @@ def _assert_core_ui(
     )
     dom.add_node(automation, "text")
     wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===2;", "two canvas nodes")
+    dom.wait_selector(automation, "[data-testid=add-text]", "add text menu closed", absent=True)
     workspace_settings = automation.eval(
         "const el=document.querySelector('[data-testid=workspace-settings-button]');"
         "if(!el)return null;"
@@ -520,6 +531,7 @@ def _assert_core_ui(
         )
     _assert_no_cjk(automation, f"{tag} canvas workspace")
     _assert_layout_clean(automation, f"{tag} canvas workspace")
+    _assert_physical_dom_health(automation, f"{tag} canvas workspace")
 
     dom.open_config(automation, image_node)
     dom.choose_model(automation, provider["id"], "image-01")
@@ -532,6 +544,7 @@ def _assert_core_ui(
     )
     _assert_no_cjk(automation, f"{tag} generation panel")
     _assert_layout_clean(automation, f"{tag} generation panel")
+    _assert_physical_dom_health(automation, f"{tag} generation panel")
     if expected["pseudo"]:
         footer = dom.text_of(automation, "[data-testid=configuration-footer]")
         if "[Îɱåĝé one]" not in footer:
@@ -566,6 +579,7 @@ def _assert_core_ui(
         raise AssertionError(f"{tag} viewer aria-label = {viewer_aria!r}, want {expected['viewer_aria']!r}")
     _assert_no_cjk(automation, f"{tag} media viewer")
     _assert_layout_clean(automation, f"{tag} media viewer")
+    _assert_physical_dom_health(automation, f"{tag} media viewer")
     if tag == "en":
         ctx.capture_visual(automation, "i18n-en-viewer.png")
     dom.press_escape(automation, "[data-testid=media-viewer]")
@@ -1077,6 +1091,7 @@ def _verify_batch_export_narrow_i18n(
     try:
         automation = session.automation
         _assert_html_lang(automation, expected["html_lang"])
+        _assert_physical_dom_health(automation, f"{tag} 860x560 empty project home")
         project_id = dom.create_project(automation, "Batch Export Narrow")
         dom.wait_for_saved(automation)
         provider = _create_provider(automation, fake.base_url)

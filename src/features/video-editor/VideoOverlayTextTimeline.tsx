@@ -11,7 +11,7 @@ import {
 } from "@/components/shared/videoOverlayText";
 import { Magnet, Plus, Trash2, Undo2 } from "@/components/ui/icons";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { formatFrameTimestampTenths } from "@/lib/formatters";
+import { formatFrameTimestampTenths, formatShortcutHint } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
 import { tryCapturePointer, tryReleasePointer } from "@/lib/pointerCapture";
 import { cn } from "@/lib/utils";
@@ -297,7 +297,7 @@ export function VideoOverlayTextTimeline({
           </button>
           <span className="media-editor-tl-sep" aria-hidden="true" />
           <TooltipHint
-            label={`${messages.videoOverlayTextDeleteSelected()} (Delete)`}
+            label={formatShortcutHint(messages.videoOverlayTextDeleteSelected(), "Delete")}
             delay={300}
             side="top"
             sideOffset={6}
@@ -314,7 +314,7 @@ export function VideoOverlayTextTimeline({
             </button>
           </TooltipHint>
           <TooltipHint
-            label={`${messages.videoOverlayTextUndo()} (Ctrl+Z)`}
+            label={formatShortcutHint(messages.videoOverlayTextUndo(), "Ctrl+Z")}
             delay={300}
             side="top"
             sideOffset={6}

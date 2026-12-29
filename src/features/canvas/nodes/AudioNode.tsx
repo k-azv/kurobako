@@ -118,7 +118,7 @@ function AudioPlayer({
       media={media}
       selected={selected}
       resizable
-      mainCardClassName={playback.paused ? "" : "h-[88px]"}
+      mainCardClassName={playback.paused ? "" : "h-22"}
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
       afterCard={
@@ -174,7 +174,7 @@ function AudioPlayer({
           </span>
           <div
             className={cn(
-              "audio-wave ml-auto flex h-[18px] flex-none items-center gap-[2.5px]",
+              "audio-wave ml-auto flex h-4.5 flex-none items-center gap-0.5",
               !playback.paused && "playing",
             )}
             data-testid={`audio-waveform-${id}`}
@@ -193,7 +193,7 @@ function AudioPlayer({
           ref={scrubberRowRef}
           inert={playback.paused}
           className={cn(
-            "audio-scrubber-row mt-2 flex h-[22px] flex-none items-center overflow-hidden transition-[opacity,translate] duration-[150ms] ease-optical",
+            "audio-scrubber-row mt-2 flex h-5.5 flex-none items-center overflow-hidden transition-[opacity,translate] duration-[150ms] ease-optical",
             playback.paused
               ? "pointer-events-none -translate-y-1 opacity-0"
               : "translate-y-0 opacity-100",
@@ -218,7 +218,7 @@ function AudioPlayer({
             label={messages.nodeCardAudioProgress()}
             value={playback.position}
             max={playback.duration}
-            className="h-[22px] w-full flex-1 [&_.media-scrubber-track]:bg-ink-primary/35"
+            className="h-5.5 w-full flex-1 [&_.media-scrubber-track]:bg-ink-primary/35"
             onSeek={playback.seek}
           />
           <span className="flex-none whitespace-nowrap font-mono text-[11px] tabular-nums text-ink-primary/80">
@@ -227,7 +227,7 @@ function AudioPlayer({
         </div>
         {playback.error ? (
           <span
-            className="absolute inset-x-2 bottom-2 z-[7] rounded-xs bg-panel px-[7px] py-1 text-[11px] text-status-failed ring-1 ring-inset ring-status-failed-border"
+            className="absolute inset-x-2 bottom-2 z-[7] rounded-xs bg-panel px-2 py-1 text-[11px] text-status-failed ring-1 ring-inset ring-status-failed-border"
             role="alert"
           >
             {playback.error}

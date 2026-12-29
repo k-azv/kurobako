@@ -149,7 +149,7 @@ export function MediaViewerFooter({
               variant="secondary"
               size="sm"
               className={cn(
-                "h-[28px] gap-1.5 rounded-pill! px-3 text-[11px] font-semibold",
+                "h-7 gap-1.5 rounded-pill! px-3 text-[11px] font-semibold",
                 versions.length && "ml-3",
               )}
               data-media-focus="outer"
@@ -173,7 +173,7 @@ export function MediaViewerFooter({
                   type="button"
                   variant="primary"
                   size="sm"
-                  className="h-[28px] gap-1.5 rounded-pill! px-3 text-[11px] font-semibold"
+                  className="h-7 gap-1.5 rounded-pill! px-3 text-[11px] font-semibold"
                   data-testid="viewer-use-version"
                   onClick={onSelectVersion}
                 >

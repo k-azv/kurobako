@@ -484,3 +484,62 @@ func TestSubmitVideoTrimAndMuxAudioResolveMissingBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestVideoTrimLandingAfterUndoSkipsRedoDelete(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gate := t.TempDir()
+	startedFile := filepath.Join(gate, "started")
+	releaseFile := filepath.Join(gate, "release")
+	s := openAppServices(t, func(opts *Options) {
+		opts.LocalMedia.FFmpegPath = writeGatedRealFFmpeg(t, startedFile, releaseFile)
+		opts.Engine.LocalSlotLimit = 1
+	})
+
+	proj := must(s.Projects.CreateProject(ctx, "撤销后异步落盘跳过重做删除"))(t)
+	video := must(s.Assets.ImportMediaFile(ctx, proj.ID, writeAppTrimVideo(t)))(t)
+	source := must(s.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, video.ID, 80, 90))(t)
+
+	job := must(s.SubmitVideoTrim(ctx, SubmitVideoTrimRequest{
+		ProjectID:     proj.ID,
+		SourceNodeID:  source.Node.ID,
+		SourceAssetID: video.ID,
+		StartMS:       200,
+		EndMS:         700,
+		SourceBounds:  mediajob.SourceBounds{X: 80, Y: 90, Width: source.Width, Height: source.Height, Valid: true},
+	}))(t)
+	testkit.Eventually(t, 5*time.Second, "gated ffmpeg started", func() bool {
+		_, err := os.Stat(startedFile)
+		return err == nil
+	})
+
+	mustOK(t, s.Undo.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	undone := must(s.Undo.Undo(ctx, proj.ID))(t)
+	if !undone.Applied || undone.Kind != undo.KindDeleteSelection || !undone.State.CanRedo ||
+		undone.State.NextRedoKind != undo.KindDeleteSelection {
+		t.Fatalf("undo delete before trim landing = %#v", undone)
+	}
+
+	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
+	terminal := waitTaskWithTimeout(t, s.Catalog, job.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
+	})
+	if terminal.Status != generation.TaskStatusSucceeded || terminal.OutputNodeID == "" {
+		t.Fatalf("terminal trim job = %#v", terminal)
+	}
+	derived := must(s.Nodes.GetNode(ctx, terminal.OutputNodeID))(t)
+	if len(derived.NodeReferences) != 1 || derived.NodeReferences[0].SourceNodeID != source.Node.ID {
+		t.Fatalf("derived node references before redo = %#v, want edge from %s", derived.NodeReferences, source.Node.ID)
+	}
+
+	redone := must(s.Undo.Redo(ctx, proj.ID))(t)
+	if redone.Applied || redone.Kind != undo.KindDeleteSelection ||
+		redone.NoticeCode != undo.NoticeReferenceChangedSkipped {
+		t.Fatalf("redo delete after trim landing = %#v, want skipped %s", redone, undo.NoticeReferenceChangedSkipped)
+	}
+	_ = must(s.Nodes.GetNode(ctx, source.Node.ID))(t)
+	keptDerived := must(s.Nodes.GetNode(ctx, terminal.OutputNodeID))(t)
+	if len(keptDerived.NodeReferences) != 1 || keptDerived.NodeReferences[0].SourceNodeID != source.Node.ID {
+		t.Fatalf("derived node references after skipped redo = %#v, want preserved edge from %s", keptDerived.NodeReferences, source.Node.ID)
+	}
+}

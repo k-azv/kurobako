@@ -397,13 +397,13 @@ function MetadataPanelContent({
 
   return (
     <section
-      className="viewer-inspector scroll-fade-bottom flex min-h-0 flex-col overflow-y-auto"
+      className="viewer-inspector ui-scroll-fade-bottom flex min-h-0 flex-col overflow-y-auto"
       data-testid={open ? "viewer-metadata-panel" : undefined}
       aria-label={panelLabel}
       aria-hidden={!open || undefined}
       inert={!open}
     >
-      <header className="viewer-inspector-header flex h-[54px] flex-none items-center border-b border-border-subtle pl-4">
+      <header className="viewer-inspector-header flex h-13.5 flex-none items-center border-b border-border-subtle pl-4">
         <span className="truncate text-[13px] font-semibold tracking-[-0.005em] text-ink-primary">
           {panelLabel}
         </span>

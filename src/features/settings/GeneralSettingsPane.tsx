@@ -106,7 +106,7 @@ export function GeneralSettingsPane(): React.JSX.Element {
           </div>
           <Select<string | null> value={selectValue} onValueChange={handleValueChange}>
             <SelectTrigger
-              className="h-[34px] min-w-[196px] rounded-sm border-border-strong bg-input px-3 text-[13px] font-medium text-ink-primary hover:border-border-emphasis hover:bg-input-hover"
+              className="h-8.5 min-w-[196px] rounded-sm border-border-strong bg-input px-3 text-[13px] font-medium text-ink-primary hover:border-border-emphasis hover:bg-input-hover"
               data-testid="settings-language-trigger"
               aria-labelledby={languageLabelId}
               disabled={!settings || mutation.isPending}

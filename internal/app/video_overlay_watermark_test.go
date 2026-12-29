@@ -448,3 +448,75 @@ func TestSubmitVideoOverlayWatermarkLibraryReuseAtomicityGuardsAndDeletedSource(
 		t.Fatalf("created events for reusedImage = %d, want exactly 1", got)
 	}
 }
+
+func TestVideoOverlayWatermarkDuplicateAfterDeletingOneSourcePreviewable(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openAppServices(t)
+
+	proj := must(s.Projects.CreateProject(ctx, "双源删一复制可预览"))(t)
+	sourceVideo := must(s.Assets.ImportMediaFile(ctx, proj.ID, writeAppTrimVideo(t)))(t)
+	wmImage := must(s.Assets.ImportImageFile(ctx, proj.ID, testkit.WritePNG(t, "", "logo.png", 32, 32)))(t)
+	sourceNode := must(s.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, sourceVideo.ID, 20, 30))(t)
+
+	queued := must(s.SubmitVideoOverlayWatermark(ctx, SubmitVideoOverlayWatermarkRequest{
+		ProjectID:         proj.ID,
+		SourceNodeID:      sourceNode.Node.ID,
+		SourceAssetID:     sourceVideo.ID,
+		WatermarkAssetID:  wmImage.ID,
+		ScalePct:          20,
+		OpacityPct:        80,
+		PositionXPermille: 920,
+		PositionYPermille: 920,
+	}))(t)
+	terminal := waitTaskWithTimeout(t, s.Catalog, queued.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
+	})
+	if terminal.Status != generation.TaskStatusSucceeded || terminal.OutputAssetID == "" {
+		t.Fatalf("terminal watermark job = %#v", terminal)
+	}
+
+	deleted := must(s.Assets.DeleteProjectAsset(ctx, wmImage.ID, []string{terminal.OutputAssetID}, true))(t)
+	if !deleted.Deleted {
+		t.Fatalf("delete watermark image = %#v", deleted)
+	}
+
+	cloned := must(s.Projects.DuplicateProject(ctx, proj.ID, " 副本"))(t)
+	_, assetMap := pairedReadyAssets(t, s, proj.ID, cloned.ID)
+	cloneOutID := assetMap[terminal.OutputAssetID]
+	cloneVideoID := assetMap[sourceVideo.ID]
+
+	cloneDeriv := must(s.Assets.GetAssetDerivation(ctx, cloneOutID))(t)
+	if cloneDeriv == nil || cloneDeriv.Operation != mediajob.OperationVideoOverlayWatermark ||
+		cloneDeriv.ProjectID != cloned.ID || len(cloneDeriv.Inputs) != 2 {
+		t.Fatalf("cloned derivation = %#v", cloneDeriv)
+	}
+	srcIn, wmIn := cloneDeriv.Inputs[0], cloneDeriv.Inputs[1]
+	if srcIn.SlotIndex != 0 || srcIn.Role != "source" || srcIn.Removed ||
+		srcIn.InputAssetID != cloneVideoID || srcIn.InputBlobID != sourceVideo.BlobID {
+		t.Fatalf("surviving source input = %#v, want remapped %s/%s", srcIn, cloneVideoID, sourceVideo.BlobID)
+	}
+	if wmIn.SlotIndex != 1 || wmIn.Role != "watermark" || !wmIn.Removed ||
+		wmIn.InputAssetID != "" || wmIn.InputBlobID != "" {
+		t.Fatalf("deleted watermark input = %#v, want removed tombstone", wmIn)
+	}
+
+	surviving := must(s.Assets.GetAsset(ctx, srcIn.InputAssetID))(t)
+	if surviving.ProjectID != cloned.ID || surviving.BlobID != sourceVideo.BlobID {
+		t.Fatalf("cloned surviving asset = %#v", surviving)
+	}
+	previews := must(s.Assets.GetMediaPreviews(ctx, []string{cloneOutID, srcIn.InputAssetID}))(t)
+	srcPreview, ok := previews[srcIn.InputAssetID]
+	if !ok || srcPreview.MediaURL == "" || srcPreview.Width <= 0 || srcPreview.DurationMS <= 0 {
+		t.Fatalf("cloned surviving source preview = %#v (ok=%v)", srcPreview, ok)
+	}
+	if outPreview, hasOut := previews[cloneOutID]; !hasOut || !outPreview.HasDerivation || outPreview.MediaURL == "" {
+		t.Fatalf("cloned derived output preview = %#v (ok=%v)", outPreview, hasOut)
+	}
+	blobPath := must(s.Assets.ResolveBlobPath(ctx, surviving.BlobID))(t)
+	info, err := os.Stat(blobPath)
+	mustOK(t, err)
+	if info.Size() == 0 {
+		t.Fatalf("surviving source blob is empty: %s", blobPath)
+	}
+}

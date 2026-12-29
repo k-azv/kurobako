@@ -17,6 +17,10 @@
  * 13. locales-boundary：禁止 src/lib/i18n.ts 之外以运行时值导入或再导出 src/locales.ts
  * 14. invalid-media-focus：data-media-focus / data-media-focus-within 静态字面量仅允许 outer / inset / inset-overlay
  * 15. no-ui-primitive-internal-class：禁止 src/features/ 直接在 className 中引用 UI 原语内部控件类（ui-combobox-* / ui-tabs-* / ui-slider-* / ui-popover-* / ui-switch-* / ui-checkbox-*）
+ * 16. editor-no-direct-dialog：src/features/*-editor/ 禁止导入或再导出 src/components/ui/dialog
+ * 17. no-handwritten-composite-role：src/features/ 禁止 JSX 静态 role="tablist" 或 role="radiogroup"
+ * 18. no-hardcoded-shortcut-copy：src/ 下 .tsx 的 title / aria-label / label 禁止硬编码括号组合键或命名快捷键
+ * 19. no-local-timecode-formatter：除 src/lib/formatters.ts 外禁止自造含毫秒/秒/分换算与 ":"/padStart 的时间码格式化函数
  *
  * 门禁维护铁律：
  * 严禁通过新增白名单、豁免条目、基线列表或 ignore 绕过门禁报错
@@ -63,6 +67,14 @@ const MEDIA_FOCUS_ATTR_NAMES = new Set(["data-media-focus", "data-media-focus-wi
 const ALLOWED_MEDIA_FOCUS_VALUES = new Set(["outer", "inset", "inset-overlay"]);
 const UI_PRIMITIVE_INTERNAL_CLASS_PATTERN =
   /^ui-(?:combobox|tabs|slider|popover|switch|checkbox)(?:-|$)/;
+const EDITOR_FEATURE_FILE_PATTERN = /^src\/features\/[^/]+-editor\//;
+const FORBIDDEN_COMPOSITE_ROLES = new Set(["tablist", "radiogroup"]);
+const SHORTCUT_HINT_ATTR_NAMES = new Set(["title", "aria-label", "label"]);
+const SHORTCUT_HINT_PATTERN =
+  /[（(]\s*(?:(?:ctrl|cmd|command|alt|option|shift|meta)(?:\s*\/\s*(?:ctrl|cmd|command|alt|option|shift|meta))?\s*\+\s*[^）)]+|[⌘⌥⇧]\s*[^）)]*|(?:space|home|end|delete|backspace|enter|escape|esc|tab|f(?:[1-9]|1[0-2])))\s*[）)]/i;
+const LOCAL_TIMECODE_NAME_PATTERN = /timecode|timestamp|time_?label/i;
+const TIME_CONVERSION_DIVISORS = new Set([60, 100, 600, 1000, 3600, 36000, 60000, 3600000]);
+const BASE60_DIVISORS = new Set([60, 3600, 60000, 3600000]);
 
 const INLINE_COLOR_PROPS = new Set([
   "color",
@@ -699,6 +711,95 @@ function inspectInlineStyleExpr(rawExpr, ctx, visited = new Set()) {
   }
 }
 
+function isTwoDigitZeroPadSlice(callNode) {
+  const arg = callNode.arguments?.length === 1 ? unwrapTsNode(callNode.arguments[0]) : null;
+  if (arg?.type !== "UnaryExpression" || arg.operator !== "-") return false;
+  if (unwrapTsNode(arg.argument)?.type !== "Literal" || unwrapTsNode(arg.argument).value !== 2) return false;
+  const obj = unwrapTsNode(unwrapTsNode(callNode.callee)?.object);
+  if (obj?.type === "BinaryExpression" && obj.operator === "+") {
+    const left = readStaticString(unwrapTsNode(obj.left));
+    const right = readStaticString(unwrapTsNode(obj.right));
+    return Boolean((left && /^0+$/.test(left)) || (right && /^0+$/.test(right)));
+  }
+  if (obj?.type === "TemplateLiteral" && (obj.expressions?.length ?? 0) > 0) {
+    return (obj.quasis?.[0]?.value?.cooked ?? obj.quasis?.[0]?.value?.raw ?? "").endsWith("0");
+  }
+  if (obj?.type === "CallExpression") {
+    const name = extractCalleeName(obj.callee);
+    return name === "String" || name === "toString";
+  }
+  return false;
+}
+
+function isLocalTimecodeFormatterBody(fnNode, hasTimecodeName) {
+  let hasTimeArithmetic = false;
+  let hasBase60Arithmetic = false;
+  let hasColonFormat = false;
+  let hasZeroPad = false;
+  walkAst(fnNode?.body, (node) => {
+    if (
+      node.type === "BinaryExpression" &&
+      (node.operator === "/" || node.operator === "*" || node.operator === "%")
+    ) {
+      const left = unwrapTsNode(node.left);
+      const right = unwrapTsNode(node.right);
+      const leftVal = left?.type === "Literal" ? left.value : null;
+      const rightVal = right?.type === "Literal" ? right.value : null;
+      if (TIME_CONVERSION_DIVISORS.has(leftVal) || TIME_CONVERSION_DIVISORS.has(rightVal)) {
+        hasTimeArithmetic = true;
+      }
+      if (
+        (node.operator === "/" || node.operator === "%") &&
+        (BASE60_DIVISORS.has(leftVal) || BASE60_DIVISORS.has(rightVal))
+      ) {
+        hasBase60Arithmetic = true;
+      }
+    } else if (node.type === "BinaryExpression" && node.operator === "+") {
+      const left = unwrapTsNode(node.left);
+      const right = unwrapTsNode(node.right);
+      if (readStaticString(left)?.includes(":") || readStaticString(right)?.includes(":")) {
+        hasColonFormat = true;
+      }
+    } else if (node.type === "TemplateLiteral") {
+      if (
+        (node.expressions?.length ?? 0) > 0 &&
+        (node.quasis ?? []).some((quasi) =>
+          (quasi?.value?.cooked ?? quasi?.value?.raw ?? "").includes(":"),
+        )
+      ) {
+        hasColonFormat = true;
+      }
+    } else if (node.type === "CallExpression") {
+      const calleeName = extractCalleeName(node.callee);
+      if (calleeName === "padStart" || (calleeName === "slice" && isTwoDigitZeroPadSlice(node))) {
+        hasZeroPad = true;
+      } else if (calleeName === "join" && readStaticString(node.arguments?.[0]) === ":") {
+        hasColonFormat = true;
+      }
+    }
+  });
+  if (hasTimecodeName) {
+    return hasTimeArithmetic && (hasColonFormat || hasZeroPad);
+  }
+  return hasBase60Arithmetic && hasColonFormat && hasZeroPad;
+}
+
+function inspectShortcutHintAttr(attrName, valueNode, ctx) {
+  if (!valueNode) return;
+  const expr = valueNode.type === "JSXExpressionContainer" ? valueNode.expression : valueNode;
+  for (const branch of collectStaticValueBranches(expr, ctx.varBindings)) {
+    walkAst(branch, (node) => {
+      const text = readUiText(node);
+      const match = typeof text === "string" ? SHORTCUT_HINT_PATTERN.exec(text) : null;
+      if (!match || ctx.seen.has(`${attrName}:${match[0]}`)) return;
+      ctx.seen.add(`${attrName}:${match[0]}`);
+      ctx.failures.push(
+        `[no-hardcoded-shortcut-copy] 禁止在 ${attrName} 中硬编码括号快捷键 "${match[0]}": ${ctx.file}（请使用 formatShortcutHint 统一组装）`,
+      );
+    });
+  }
+}
+
 export function inspectArchSource(source, rawFile) {
   const file = rawFile.replaceAll("\\", "/");
   const failures = [];
@@ -736,6 +837,9 @@ export function inspectArchSource(source, rawFile) {
   const specifiers = [];
   const declaredClassNames = new Set();
   const isFeatureFile = file.startsWith("src/features/");
+  const isEditorFeatureFile = EDITOR_FEATURE_FILE_PATTERN.test(file);
+  const isTsxFile = file.startsWith("src/") && file.endsWith(".tsx");
+  const isFormattersFile = file === "src/lib/formatters.ts";
   const isComponentFile = file.startsWith("src/components/");
   const isUiPrimitiveFile = file.startsWith("src/components/ui/");
   const isApiOrMygo = file === "src/mygo.ts" || file.startsWith("src/api/");
@@ -762,6 +866,15 @@ export function inspectArchSource(source, rawFile) {
   const classEntryExprs = [];
   const inlineStyleExprs = [];
   const mediaFocusAttrs = [];
+  const roleAttrs = [];
+  const shortcutHintAttrs = [];
+  const localTimecodeFormatters = new Set();
+
+  const recordTimecodeFormatter = (fnNode, name) => {
+    if (!isFormattersFile && isLocalTimecodeFormatterBody(fnNode, LOCAL_TIMECODE_NAME_PATTERN.test(name))) {
+      localTimecodeFormatters.add(name);
+    }
+  };
 
   walkAst(program, (node) => {
     switch (node.type) {
@@ -770,7 +883,10 @@ export function inspectArchSource(source, rawFile) {
         return;
 
       case "FunctionDeclaration":
-        if (node.id?.type === "Identifier") pushBinding(fnBindings, node.id.name, node);
+        if (node.id?.type === "Identifier") {
+          pushBinding(fnBindings, node.id.name, node);
+          recordTimecodeFormatter(node, node.id.name);
+        }
         return;
 
       case "VariableDeclarator":
@@ -779,6 +895,7 @@ export function inspectArchSource(source, rawFile) {
           const init = unwrapTsNode(node.init);
           if (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression") {
             pushBinding(fnBindings, node.id.name, init);
+            recordTimecodeFormatter(init, node.id.name);
           }
         }
         return;
@@ -819,15 +936,16 @@ export function inspectArchSource(source, rawFile) {
         return;
       }
 
-      case "ExportDefaultDeclaration":
-        if (
-          isFeatureFile &&
-          (node.declaration?.type === "ClassDeclaration" ||
-            node.declaration?.type === "ClassExpression")
-        ) {
+      case "ExportDefaultDeclaration": {
+        const decl = unwrapTsNode(node.declaration);
+        if (isFeatureFile && (decl?.type === "ClassDeclaration" || decl?.type === "ClassExpression")) {
           hasFeatureExportClass = true;
         }
+        if ((decl?.type === "FunctionDeclaration" && !decl.id) || decl?.type === "FunctionExpression" || decl?.type === "ArrowFunctionExpression") {
+          recordTimecodeFormatter(decl, "default");
+        }
         return;
+      }
 
       case "ExportAllDeclaration": {
         const raw = readStaticString(node.source);
@@ -896,11 +1014,24 @@ export function inspectArchSource(source, rawFile) {
         return;
       }
 
+      case "MethodDefinition": {
+        if (node.value?.type === "FunctionExpression") {
+          const methodName = !node.computed && node.key?.type === "Identifier"
+            ? node.key.name
+            : (readStaticString(node.key) ?? "<method>");
+          recordTimecodeFormatter(node.value, methodName);
+        }
+        return;
+      }
+
       case "Property": {
-        if (node.computed || !node.value) return;
-        const keyName = getPropertyKeyName(node);
-        if (keyName && CLASS_NAME_ENTRY_PATTERN.test(keyName)) {
+        const keyName = node.computed ? null : getPropertyKeyName(node);
+        if (keyName && node.value && CLASS_NAME_ENTRY_PATTERN.test(keyName)) {
           classEntryExprs.push({ expr: node.value, asObjectKeys: false });
+        }
+        const val = node.value ? unwrapTsNode(node.value) : null;
+        if (val?.type === "FunctionExpression" || val?.type === "ArrowFunctionExpression") {
+          recordTimecodeFormatter(val, keyName ?? "<anonymous>");
         }
         return;
       }
@@ -913,6 +1044,14 @@ export function inspectArchSource(source, rawFile) {
         }
         if (MEDIA_FOCUS_ATTR_NAMES.has(node.name.name) && node.value) {
           mediaFocusAttrs.push({ name: node.name.name, value: node.value });
+          return;
+        }
+        if (isFeatureFile && node.name.name === "role" && node.value) {
+          roleAttrs.push({ value: node.value });
+          return;
+        }
+        if (isTsxFile && SHORTCUT_HINT_ATTR_NAMES.has(node.name.name) && node.value) {
+          shortcutHintAttrs.push({ name: node.name.name, value: node.value });
           return;
         }
         if (node.name.name === "style" && node.value?.type === "JSXExpressionContainer") {
@@ -997,6 +1136,32 @@ export function inspectArchSource(source, rawFile) {
     }
   }
 
+  const seenCompositeRoles = new Set();
+  for (const attr of roleAttrs) {
+    const expr =
+      attr.value.type === "JSXExpressionContainer" ? attr.value.expression : attr.value;
+    for (const branch of collectStaticValueBranches(expr, varBindings)) {
+      const val = readStaticString(branch);
+      if (val && FORBIDDEN_COMPOSITE_ROLES.has(val) && !seenCompositeRoles.has(val)) {
+        seenCompositeRoles.add(val);
+        failures.push(
+          `[no-handwritten-composite-role] 禁止在 src/features/ 手写 role="${val}": ${file}（请复用 src/components/ui/ 的 Tabs / RadioGroup 原语）`,
+        );
+      }
+    }
+  }
+
+  const shortcutCtx = { varBindings, file, seen: new Set(), failures };
+  for (const attr of shortcutHintAttrs) {
+    inspectShortcutHintAttr(attr.name, attr.value, shortcutCtx);
+  }
+
+  for (const fnName of localTimecodeFormatters) {
+    failures.push(
+      `[no-local-timecode-formatter] 禁止在 src/lib/formatters.ts 外自造时间码格式化函数 "${fnName}": ${file}（请复用 formatFrameTimestampMillis / formatFrameTimestampTenths）`,
+    );
+  }
+
   const styleCtx = { file, failures, varBindings, fnBindings };
   for (const styleExpr of inlineStyleExprs) {
     inspectInlineStyleExpr(styleExpr, styleCtx);
@@ -1011,10 +1176,18 @@ export function inspectArchSource(source, rawFile) {
   const reportedComponentTargets = new Set();
   let reportedMygo = false;
   let reportedAsyncQueue = false;
+  let reportedEditorDialog = false;
 
   for (const raw of specifiers) {
     const resolved = resolveSrcModule(file, raw);
     if (!resolved) continue;
+
+    if (isEditorFeatureFile && resolved === "src/components/ui/dialog" && !reportedEditorDialog) {
+      reportedEditorDialog = true;
+      failures.push(
+        `[editor-no-direct-dialog] 禁止编辑器 feature 直接导入或再导出 src/components/ui/dialog: ${file} -> ${raw}（请经 MediaEditorShell / ImageEditorShell / ConfirmDialog 复用）`,
+      );
+    }
 
     if (!isApiOrMygo && resolved === "src/mygo" && !reportedMygo) {
       reportedMygo = true;
@@ -1120,6 +1293,6 @@ if (import.meta.main) {
     process.stderr.write(
       "架构门禁未通过：严禁通过新增白名单、豁免条目或 ignore 绕过报错；请按上述指引调整业务代码边界后重跑 bun run check:arch\n",
     );
-    process.exit(1);
+    process.exitCode = 1;
   }
 }

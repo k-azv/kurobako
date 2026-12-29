@@ -9,12 +9,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { MediaEditorShell } from "@/components/shared/MediaEditorShell";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
+import { CircleAlert, LoaderCircle, RotateCcw } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
-import { isTextEntryTarget } from "@/lib/uiTargets";
+import { blocksMediaEditorSpaceShortcut, isTextEntryTarget } from "@/lib/uiTargets";
 import { useCorsStageImage } from "@/components/shared/useCorsStageImage";
 import {
   computeViewportGeometry,
@@ -60,6 +60,7 @@ export interface ImageEditorShellProps {
   sourceAlt?: string;
   resetViewportToken?: number;
   submitting?: boolean;
+  hasUnsavedChanges: boolean;
   noticeBanner?: ReactNode;
   errorBanner?: string | null;
   onClose: () => void;
@@ -80,21 +81,11 @@ interface ActivePan {
   readonly startIsFitted: boolean;
 }
 
-// 触发条件：焦点位于工具栏下拉、滑块或输入控件上按下 Space；
-// 移除后故障：window 捕获监听会拦截 Space 键并误切为画布平移模式，导致无法用空格操作按钮/下拉或输入空格；
-// 守卫测试：tests/imageInpaintIntegration.test.tsx
-const PAN_SPACE_BLOCKED_SELECTOR =
-  "button,input,textarea,select,a[href],[contenteditable='true'],[role='button'],[role='textbox'],[role='combobox'],[role='slider'],[aria-haspopup]";
-
 // 触发条件：点击工具栏中的模型选择器或笔刷滑块；
 // 移除后故障：handleToolbarClick 立即将焦点夺回舞台，导致下拉列表关闭及滑块失去键盘控制；
 // 守卫测试：tests/imageInpaintIntegration.test.tsx
 const TOOLBAR_KEEP_FOCUS_SELECTOR =
   "[role='combobox'],[aria-haspopup],[role='slider'],input[type='range']";
-
-function isSpacePanBlockedTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest(PAN_SPACE_BLOCKED_SELECTOR));
-}
 
 // 触发条件：编辑器之上打开了嵌套确认弹窗（如放弃批注确认框）；
 // 移除后故障：window 捕获阶段仍会由底层编辑器拦截 Escape/Space，误触发平移取消或抓手模式而干扰嵌套确认框交互；
@@ -118,6 +109,7 @@ export function ImageEditorShell({
   sourceAlt,
   resetViewportToken = 0,
   submitting = false,
+  hasUnsavedChanges,
   noticeBanner = null,
   errorBanner = null,
   onClose,
@@ -284,8 +276,8 @@ export function ImageEditorShell({
 
       if (event.code !== "Space" && event.key !== " ") return;
       if (
-        isSpacePanBlockedTarget(event.target) ||
-        isSpacePanBlockedTarget(document.activeElement)
+        blocksMediaEditorSpaceShortcut(event.target) ||
+        blocksMediaEditorSpaceShortcut(document.activeElement)
       ) {
         return;
       }
@@ -479,136 +471,118 @@ export function ImageEditorShell({
   if (isPanning) panMode = "panning";
   else if (isSpacePressed && ready) panMode = "ready";
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && !submitting) {
-      onClose();
-    }
-  };
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent
-        size="stage"
-        className="image-editor-dialog"
-        disableEscapeDismiss={submitting}
-        onEscapeDismiss={onEscapeDismiss}
-        initialFocus={stageRef}
-        onKeyDown={onKeyDown}
-      >
-        <header className="image-editor-header">
-          <div className="media-editor-header-left">
-            <DialogTitle className="media-editor-title">{title}</DialogTitle>
-            {sourceName ? <span className="media-editor-source">{sourceName}</span> : null}
-          </div>
-          <button
-            type="button"
-            className="media-editor-icon-btn"
-            aria-label={messages.imageEditorClose()}
-            disabled={submitting}
-            onClick={() => {
-              if (!submitting) onClose();
-            }}
-          >
-            <XIcon size={15} aria-hidden="true" />
-          </button>
-        </header>
-
-        {renderTopToolbar ? (
-          <div className="image-editor-top-toolbar" onClick={handleToolbarClick}>
-            {renderTopToolbar(toolbarContext)}
-          </div>
-        ) : null}
-
-        <div
-          ref={setStageRef}
-          tabIndex={-1}
-          data-testid="image-editor-stage"
-          data-pan-mode={panMode}
-          className="image-editor-stage"
-          onPointerDownCapture={handleStagePointerDownCapture}
-          onPointerDown={handleStagePointerDown}
-          onPointerMove={handleStagePointerMove}
-          onPointerUp={finishPan}
-          onPointerCancel={finishPan}
-          onLostPointerCapture={finishPan}
-        >
-          {loadState.status === "loading" ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-ink-secondary">
-              <LoaderCircle size={20} className="animate-spin" aria-hidden="true" />
-              <span className="text-[12px]">{messages.imageEditorLoading()}</span>
-            </div>
-          ) : null}
-
-          {loadState.status === "error" ? (
-            <div
-              role="alert"
-              className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center"
-            >
-              <CircleAlert size={22} className="text-status-failed" aria-hidden="true" />
-              <p className="m-0 text-[13px] text-ink-primary">{messages.imageEditorLoadFailed()}</p>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setIsFitted(true);
-                  retry();
-                }}
-              >
-                <RotateCcw size={13} aria-hidden="true" />
-                <span>{messages.imageEditorRetry()}</span>
-              </Button>
-            </div>
-          ) : null}
-
-          {loadState.status === "ready" ? (
-            <>
-              <div
-                className="image-editor-checkerboard pointer-events-none absolute"
-                style={{
-                  left: viewport.offsetX,
-                  top: viewport.offsetY,
-                  width: viewport.renderedWidth,
-                  height: viewport.renderedHeight,
-                }}
-              >
-                <img
-                  src={loadState.objectURL}
-                  alt={sourceAlt ?? title}
-                  draggable={false}
-                  className="block h-full w-full select-none"
-                />
-              </div>
-
-              {renderStageOverlay?.({
-                image: loadState.image,
-                naturalWidth: loadState.naturalWidth,
-                naturalHeight: loadState.naturalHeight,
-                viewport,
-                isSpacePanning: isSpacePressed || isPanning,
-                stagePointFromClient,
-                imageToStage: mapImageToStage,
-                stageToImage: mapStageToImage,
-              })}
-            </>
-          ) : null}
+    <MediaEditorShell
+      open={open}
+      title={title}
+      sourceName={sourceName}
+      closeLabel={messages.imageEditorClose()}
+      busy={submitting}
+      hasUnsavedChanges={hasUnsavedChanges}
+      dialogClassName="image-editor-dialog"
+      headerClassName="image-editor-header"
+      bodyClassName="flex-col"
+      initialFocus={stageRef}
+      disableEscapeDismiss={submitting}
+      onRequestClose={onClose}
+      onEscapeDismiss={onEscapeDismiss}
+      onKeyDown={onKeyDown}
+    >
+      {renderTopToolbar ? (
+        <div className="image-editor-top-toolbar" onClick={handleToolbarClick}>
+          {renderTopToolbar(toolbarContext)}
         </div>
+      ) : null}
 
-        {noticeBanner}
-
-        {errorBanner ? (
-          <div role="alert" className="image-editor-error-banner">
-            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">{errorBanner}</span>
+      <div
+        ref={setStageRef}
+        tabIndex={-1}
+        data-testid="image-editor-stage"
+        data-pan-mode={panMode}
+        className="image-editor-stage"
+        onPointerDownCapture={handleStagePointerDownCapture}
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerUp={finishPan}
+        onPointerCancel={finishPan}
+        onLostPointerCapture={finishPan}
+      >
+        {loadState.status === "loading" ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-ink-secondary">
+            <LoaderCircle size={20} className="animate-spin" aria-hidden="true" />
+            <span className="text-[12px]">{messages.imageEditorLoading()}</span>
           </div>
         ) : null}
 
-        <footer className="image-editor-footer">
-          <div className="image-editor-toolbar" onClick={handleToolbarClick}>
-            {renderToolbarControls?.(toolbarContext)}
+        {loadState.status === "error" ? (
+          <div
+            role="alert"
+            className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center"
+          >
+            <CircleAlert size={22} className="text-status-failed" aria-hidden="true" />
+            <p className="m-0 text-[13px] text-ink-primary">{messages.imageEditorLoadFailed()}</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setIsFitted(true);
+                retry();
+              }}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              <span>{messages.imageEditorRetry()}</span>
+            </Button>
           </div>
-          {footerActions ? <div className="image-editor-actions">{footerActions}</div> : null}
-        </footer>
-      </DialogContent>
-    </Dialog>
+        ) : null}
+
+        {loadState.status === "ready" ? (
+          <>
+            <div
+              className="image-editor-checkerboard pointer-events-none absolute"
+              style={{
+                left: viewport.offsetX,
+                top: viewport.offsetY,
+                width: viewport.renderedWidth,
+                height: viewport.renderedHeight,
+              }}
+            >
+              <img
+                src={loadState.objectURL}
+                alt={sourceAlt ?? title}
+                draggable={false}
+                className="block h-full w-full select-none"
+              />
+            </div>
+
+            {renderStageOverlay?.({
+              image: loadState.image,
+              naturalWidth: loadState.naturalWidth,
+              naturalHeight: loadState.naturalHeight,
+              viewport,
+              isSpacePanning: isSpacePressed || isPanning,
+              stagePointFromClient,
+              imageToStage: mapImageToStage,
+              stageToImage: mapStageToImage,
+            })}
+          </>
+        ) : null}
+      </div>
+
+      {noticeBanner}
+
+      {errorBanner ? (
+        <div role="alert" className="image-editor-error-banner">
+          <CircleAlert size={14} className="flex-none" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{errorBanner}</span>
+        </div>
+      ) : null}
+
+      <footer className="image-editor-footer">
+        <div className="image-editor-toolbar" onClick={handleToolbarClick}>
+          {renderToolbarControls?.(toolbarContext)}
+        </div>
+        {footerActions ? <div className="image-editor-actions">{footerActions}</div> : null}
+      </footer>
+    </MediaEditorShell>
   );
 }

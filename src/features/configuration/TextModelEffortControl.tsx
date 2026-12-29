@@ -519,7 +519,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
         render={
           <button
             className={cn(
-              "configuration-model-trigger inline-flex h-[30px] min-h-[30px] min-w-0 flex-[0_1_auto] cursor-pointer items-center justify-start gap-0 overflow-hidden rounded-pill border-0 bg-interactive-rest pr-[9px] pl-[11px] text-left text-xs font-medium whitespace-nowrap text-ink-primary transition-colors duration-150 ease-optical hover:bg-interactive-hover aria-expanded:bg-interactive-active disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
+              "configuration-model-trigger inline-flex h-7.5 min-h-[30px] min-w-0 flex-[0_1_auto] cursor-pointer items-center justify-start gap-0 overflow-hidden rounded-pill border-0 bg-interactive-rest pr-2 pl-3 text-left text-xs font-medium whitespace-nowrap text-ink-primary transition-colors duration-150 ease-optical hover:bg-interactive-hover aria-expanded:bg-interactive-active! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
               disabledModel && "border border-status-warning-border text-status-warning",
               unavailableModel &&
                 "is-invalid border border-status-failed-border text-status-failed",
@@ -552,7 +552,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
         {hasThinking ? (
           <>
             <span
-              className="mx-2 h-[11px] w-px flex-none bg-border-subtle"
+              className="mx-2 h-3 w-px flex-none bg-border-subtle"
               aria-hidden="true"
               data-testid="configuration-effort-separator"
             />
@@ -568,7 +568,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
           </>
         ) : null}
         <ChevronDown
-          className="configuration-model-chevron ml-[5px] flex-none text-ink-muted"
+          className="configuration-model-chevron ml-1.5 flex-none text-ink-muted"
           size={12}
           aria-hidden="true"
         />
@@ -584,7 +584,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
         {effectiveView === "effort" && reasoningParam ? (
           <div
             key="effort"
-            className="flex flex-col gap-2.5 px-3.5 pt-[13px] pb-1.5 transition-[opacity,transform] duration-150 ease-optical motion-reduce:transition-none starting:translate-x-[-6px] starting:opacity-0"
+            className="flex flex-col gap-2.5 px-3.5 pt-3.5 pb-1.5 transition-[opacity,transform] duration-150 ease-optical motion-reduce:transition-none starting:translate-x-[-6px] starting:opacity-0"
             data-testid="configuration-effort-view"
           >
             <div className="flex items-center justify-between gap-2.5">
@@ -670,7 +670,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
               </span>
             </div>
 
-            <div className="flex h-[30px] items-center gap-[7px] rounded-sm border border-border-strong bg-input px-[9px] text-ink-muted transition-[background-color,border-color] duration-150 ease-optical focus-within:border-border-emphasis focus-within:bg-input-hover">
+            <div className="flex h-7.5 items-center gap-2 rounded-sm border border-border-strong bg-input px-2 text-ink-muted transition-[background-color,border-color] duration-150 ease-optical focus-within:border-border-emphasis focus-within:bg-input-hover">
               <Search size={13} aria-hidden="true" />
               <input
                 ref={searchRef}
@@ -699,13 +699,13 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
               id={listboxId}
               className={cn(
                 "flex max-h-[236px] flex-col gap-2 overflow-y-auto pr-0.5 pb-2",
-                visible.length > 5 && "scroll-fade-bottom",
+                visible.length > 5 && "ui-scroll-fade-bottom",
               )}
               role="listbox"
               aria-label={messages.panelSelectModel()}
             >
               {visible.length === 0 ? (
-                <div className="configuration-model-empty px-2 py-[18px] text-center text-xs text-ink-muted">
+                <div className="configuration-model-empty px-2 py-4.5 text-center text-xs text-ink-muted">
                   {emptyText}
                 </div>
               ) : (
@@ -720,7 +720,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
                     >
                       <div
                         id={groupHeadingID}
-                        className="px-2 pt-0.5 pb-[3px] text-[11px] font-semibold text-ink-muted"
+                        className="px-2 pt-0.5 pb-1 text-[11px] font-semibold text-ink-muted"
                       >
                         {group.label}
                       </div>

@@ -441,7 +441,7 @@ describe("canvas connection visibility controls", () => {
     expect(triggerLabel(view)).toBe("连线显示：全部显示");
     expect(trigger.className).toContain("bg-transparent");
     expect(trigger.className).not.toContain("bg-interactive-strong");
-    expect(trigger.className).toContain("size-[30px]");
+    expect(trigger.className).toContain("size-7.5");
     const triggerIconClass = () => trigger.querySelector("svg")?.getAttribute("class") ?? "";
     expect(triggerIconClass()).toContain("kubai-icon-link");
     expect(renderedEdgeIDs()).toEqual([

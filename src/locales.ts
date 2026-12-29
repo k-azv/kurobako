@@ -340,9 +340,9 @@ export interface Messages {
    */
   errRetryNodeKindMismatch(): string;
   /**
-   * Error when retrying a failed multi-candidate task whose model is now bound to a different protocol.
+   * Error when retrying a failed multi-candidate task whose model configuration has changed.
    *
-   * `This model's protocol has changed; submit a new generation instead`
+   * `This model's configuration has changed; submit a new generation instead`
    */
   errRetryModelBindingChanged(): string;
   /**
@@ -14744,7 +14744,7 @@ const catalog = createCatalog<Messages>({
       "errRestoreMediaDeleted": "Asset was deleted and cannot be undone",
       "errNodeLocked": "Node has unfinished generation tasks",
       "errRetryNodeKindMismatch": "The node type changed and can no longer retry this task",
-      "errRetryModelBindingChanged": "This model's protocol has changed; submit a new generation instead",
+      "errRetryModelBindingChanged": "This model's configuration has changed; submit a new generation instead",
       "errInvalidCandidateCount": "Candidate count must be between 1 and 4",
       "errModelNodeKindMismatch": "Selected model does not match this node type",
       "errInputModeUnsupported": "Selected model does not support the current input mode",
@@ -16842,7 +16842,7 @@ const catalog = createCatalog<Messages>({
       "errRestoreMediaDeleted": "素材已删除，无法撤销",
       "errNodeLocked": "节点存在未结束的生成任务",
       "errRetryNodeKindMismatch": "节点类型已变更，无法原地重试该任务",
-      "errRetryModelBindingChanged": "该模型的协议绑定已变更，请重新发起生成",
+      "errRetryModelBindingChanged": "该模型的配置已变更，请重新发起生成",
       "errInvalidCandidateCount": "生成数量必须在 1 到 4 之间",
       "errModelNodeKindMismatch": "所选模型与节点类型不匹配",
       "errInputModeUnsupported": "所选模型不支持当前输入模式",

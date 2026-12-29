@@ -280,7 +280,7 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
   } else {
     waveformContent = (
       <div
-        className="waveform-placeholder flex h-[76px] items-center gap-[3px] opacity-50"
+        className="waveform-placeholder flex h-19 items-center gap-1 opacity-50"
         aria-hidden="true"
       >
         {Array.from({ length: 48 }, (_unused, index) => (
@@ -304,7 +304,7 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
         {...playback.handlers}
       />
       <button
-        className="grid size-[42px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.94]"
+        className="grid size-10.5 flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.94]"
         data-media-focus="outer"
         data-viewer-control="true"
         type="button"
@@ -344,7 +344,7 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
         {waveformContent}
       </div>
       <div
-        className="media-viewer-audio-controls relative z-[2] col-start-2 flex min-w-0 items-center gap-2.5 rounded-pill bg-media-overlay py-[5px] pr-2 pl-3 shadow-rim-subtle"
+        className="media-viewer-audio-controls relative z-[2] col-start-2 flex min-w-0 items-center gap-2.5 rounded-pill bg-media-overlay py-1.5 pr-2 pl-3 shadow-rim-subtle"
         data-testid="media-viewer-audio-controls"
         data-viewer-control="true"
       >

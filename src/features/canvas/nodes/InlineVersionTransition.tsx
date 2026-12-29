@@ -268,7 +268,7 @@ function renderTransitionStage(
           return (
             <motion.div
               key={card.version.id}
-              className="absolute right-0 bottom-0 h-[29px] w-[44px] origin-bottom-right"
+              className="absolute right-0 bottom-0 h-7 w-[44px] origin-bottom-right"
               style={{ zIndex: index + 1 }}
               variants={{
                 collapsed: {
@@ -309,12 +309,12 @@ function renderTransitionStage(
                       : { duration: 0.06, ease: OPTICAL_EASE }
                   }
                 >
-                  <span className="absolute top-[2px] left-[2px] rounded-micro bg-media-overlay px-[3px] py-px font-mono text-[11px] font-semibold leading-[1.15] tabular-nums text-ink-primary">
+                  <span className="absolute top-[2px] left-[2px] rounded-micro bg-media-overlay px-1 py-px font-mono text-[11px] font-semibold leading-[1.15] tabular-nums text-ink-primary">
                     V{card.version.version_number}
                   </span>
                   {card.selected ? (
                     <span className="absolute inset-0 rounded-xs border-[1.5px] border-solid border-ink-primary">
-                      <span className="absolute top-[2px] right-[2px] grid size-[13px] place-items-center rounded-micro bg-ink-primary text-ink-inverse">
+                      <span className="absolute top-[2px] right-[2px] grid size-3.5 place-items-center rounded-micro bg-ink-primary text-ink-inverse">
                         <Check size={9} strokeWidth={2.5} />
                       </span>
                     </span>

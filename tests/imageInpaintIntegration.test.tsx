@@ -453,6 +453,7 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
     expect(brushBtn.getAttribute("aria-selected")).toBe("true");
     expect(submitBtn.disabled).toBe(true);
     expect(undoBtn.disabled).toBe(true);
+    expect(document.querySelector(".image-editor-dialog")?.getAttribute("data-unsaved")).toBe("false");
 
     // 悬停显示圆形笔刷光标，按住 Space 自动隐藏
     await dispatchPointer(overlay, "pointermove", { clientX: 400, clientY: 200 });
@@ -478,6 +479,7 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
     await paintCenterStroke(overlay);
     expect(undoBtn.disabled).toBe(false);
     expect(submitBtn.disabled).toBe(true);
+    expect(document.querySelector(".image-editor-dialog")?.getAttribute("data-unsaved")).toBe("true");
 
     await setInput(promptInput, "把杯子换成🌸");
     expect(submitBtn.disabled).toBe(false);

@@ -132,7 +132,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
   const dismissNotice = taskControl?.onDismissUnitFeedback ?? onTaskActionNoticeDismiss;
   const headerAndFeedback = (
     <>
-      <div className="flex min-h-[22px] min-w-0 items-center gap-[9px]">
+      <div className="flex min-h-[22px] min-w-0 items-center gap-2">
         <span
           className={cn(
             "inline-flex min-w-0 items-center gap-1.5 text-xs leading-[1.3] font-semibold whitespace-nowrap tabular-nums",
@@ -169,7 +169,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
           ) : null}
         </span>
         {taskActions.length ? (
-          <span className="ml-auto flex flex-none items-center gap-[5px]">
+          <span className="ml-auto flex flex-none items-center gap-1.5">
             {taskActions.map((action) => {
               const pending = effectivePendingAction === action;
               return (
@@ -264,7 +264,7 @@ export const ConfigurationTextReferences = memo(function ConfigurationTextRefere
 }: ConfigurationTextReferencesProps): ReactElement | null {
   if (slots.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-[5px]">
+    <div className="flex flex-wrap gap-1.5">
       {slots.map(({ slot, id }) => (
         <ConfigurationTextReferencePill
           key={id}
@@ -329,7 +329,7 @@ function ConfigurationTextReferencePill({
       data-slot-id={slot.id}
       data-ref-highlighted={highlighted ? "true" : undefined}
       className={cn(
-        "configuration-text-pill h-auto max-w-[240px] gap-[5px] py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary transition-colors duration-150 ease-optical",
+        "configuration-text-pill h-auto max-w-[240px] gap-1.5 py-0.5 pr-2 pl-1 text-xs font-normal text-ink-primary transition-colors duration-150 ease-optical",
         highlighted
           ? "border border-focus-ring bg-interactive-strong"
           : "border border-transparent bg-interactive-hover",
@@ -346,7 +346,7 @@ function ConfigurationTextReferencePill({
         {label}
       </span>
       <button
-        className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+        className="grid size-4 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
         type="button"
         aria-label={messages.panelDisconnectTextRef()}
         title={messages.panelDisconnectTextRef()}
@@ -391,7 +391,7 @@ function resolveTextReferenceLabel(source?: Node, liveName?: string): string {
 export function ConfigurationPromptWell({ children }: { children: ReactNode }): ReactElement {
   return (
     <div
-      className="configuration-prompt-well flex flex-col gap-[7px] rounded-lg border border-border-subtle bg-input px-3 py-2.5 transition-[background-color,border-color] duration-150 ease-optical focus-within:border-border-strong focus-within:bg-input-hover"
+      className="configuration-prompt-well flex flex-col gap-2 rounded-lg border border-border-subtle bg-input px-3 py-2.5 transition-[background-color,border-color] duration-150 ease-optical focus-within:border-border-strong focus-within:bg-input-hover"
       data-testid="configuration-prompt-well"
     >
       {children}
@@ -431,12 +431,12 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
   if (!messages.length) return null;
   return (
     <div
-      className="configuration-feedback max-h-[96px] overflow-y-auto overscroll-contain rounded-sm bg-status-failed-soft px-2.5 py-[7px] text-[13px] leading-[1.45] text-status-failed select-text"
+      className="configuration-feedback max-h-[96px] overflow-y-auto overscroll-contain rounded-sm bg-status-failed-soft px-2.5 py-2 text-[13px] leading-[1.45] text-status-failed select-text"
       data-testid="configuration-feedback"
       role="alert"
     >
       {messages.map((message, index) => (
-        <p key={message} className={cn("m-0 break-words", index > 0 && "mt-[3px]")}>
+        <p key={message} className={cn("m-0 break-words", index > 0 && "mt-1")}>
           {message}
         </p>
       ))}
@@ -490,12 +490,12 @@ export const ConfigurationWarningStrip = memo(function ConfigurationWarningStrip
   if (!warnings.length) return null;
   return (
     <div
-      className="configuration-warning flex max-h-[84px] items-start gap-[7px] overflow-y-auto overscroll-contain rounded-sm border border-status-warning-border bg-status-warning-soft px-[9px] py-1.5 text-xs leading-[1.45] text-ink-secondary select-text"
+      className="configuration-warning flex max-h-[84px] items-start gap-2 overflow-y-auto overscroll-contain rounded-sm border border-status-warning-border bg-status-warning-soft px-2 py-1.5 text-xs leading-[1.45] text-ink-secondary select-text"
       data-testid="configuration-warning"
       role="status"
     >
       <CircleAlert className="mt-0.5 flex-none text-status-warning" size={12} aria-hidden="true" />
-      <div className="grid min-w-0 gap-[3px]">
+      <div className="grid min-w-0 gap-1">
         {warnings.map((warning) => (
           <p key={warning} className="m-0 break-words">
             {warning}
@@ -567,7 +567,7 @@ export const ConfigurationModelStatusBanner = memo(function ConfigurationModelSt
   return (
     <div
       className={cn(
-        "configuration-model-status-banner flex min-w-0 items-center gap-[7px] rounded-sm border px-2.5 py-[7px] text-xs leading-[1.45] select-text",
+        "configuration-model-status-banner flex min-w-0 items-center gap-2 rounded-sm border px-2.5 py-2 text-xs leading-[1.45] select-text",
         warning
           ? "border-status-warning-border bg-status-warning-soft text-ink-secondary"
           : "border-status-failed-border bg-status-failed-soft text-status-failed",
@@ -613,7 +613,7 @@ const ConfigurationQuota = memo(function ConfigurationQuota({
   if (!entries.length) return null;
   return (
     <div
-      className={cn("configuration-quota flex flex-none items-center gap-[9px]", className)}
+      className={cn("configuration-quota flex flex-none items-center gap-2", className)}
       aria-label={messages.panelReferenceQuotaAriaLabel()}
       data-testid="configuration-quota"
     >
@@ -710,7 +710,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
               aria-pressed={active}
               disabled={readOnly}
               className={cn(
-                "h-[25px] shrink-0 cursor-pointer rounded-pill border-0 px-2.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-45",
+                "h-6 shrink-0 cursor-pointer rounded-pill border-0 px-2.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-45",
                 active
                   ? "is-active bg-interactive-active font-semibold text-ink-primary disabled:bg-interactive-rest disabled:text-ink-secondary"
                   : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary disabled:bg-transparent disabled:text-ink-muted",
@@ -902,7 +902,7 @@ export function ConfigurationNotice({
   if (!noticeText) return null;
   return (
     <div
-      className="flex items-start gap-2 rounded-sm bg-interactive-rest px-2.5 py-[7px] text-[13px] leading-[1.45] text-ink-secondary select-text"
+      className="flex items-start gap-2 rounded-sm bg-interactive-rest px-2.5 py-2 text-[13px] leading-[1.45] text-ink-secondary select-text"
       role="status"
       data-testid="configuration-notice"
     >

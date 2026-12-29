@@ -115,7 +115,7 @@ export const DesignSheetCard = memo(function DesignSheetCard({
 
       <div
         className={cn(
-          "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-[5px] transition-opacity duration-150 ease-optical",
+          "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-1.5 transition-opacity duration-150 ease-optical",
           selected
             ? "opacity-100"
             : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100",

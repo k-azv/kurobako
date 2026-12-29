@@ -116,7 +116,7 @@ Fonts: Inter (display, headline, title, body, label); JetBrains Mono (mono)
 Spacing: xs 6px, sm 8px, md 12px, lg 16px, xl 22px, 2xl 28px
 Radius: micro 2px, xs 6px, sm 8px, md 12px, lg 16px, xl 20px, 2xl 22px, pill 999px
 North Star: "The Darkroom Optical Aperture"
-Token Authority: `src/styles/tokens.css` 为设计 Token 唯一真相源（Layer 1 `:root` 语义变量 + Layer 2 Tailwind v4 `@theme inline` 闭集映射）；所有基础视觉令牌、闭集 Tailwind 类与 Base UI 隔离边界（`src/components/ui/`）由 `bun run check:styles` 与 `bun run check:arch` 强制守卫
+Token Authority: `src/styles/tokens.css` 为设计 Token 唯一真相源（Layer 1 `:root` 语义变量含 `--control-h-*` 控件高度与 `--space-*` 间距闭集 + Layer 2 Tailwind v4 `@theme inline` 闭集映射）；所有基础视觉令牌、闭集 Tailwind 类、样式表归属与 Base UI 隔离边界（`src/components/ui/`）由 `bun run check:styles` 与 `bun run check:arch` 强制守卫
 Rules:
 - The Neutral Darkroom Rule. 画布与浮层底色严格保持中性冷灰黑阶，保护创作者对画面冷暖色温的感知
 - The Canvas Group Morandi Tint Exception. 画布编组（Canvas Group）容器、标题色标圆点与小地图编组框允许使用 6 档低饱和莫兰迪暗室微弱染色（闭集语义色标键 `neutral`、`slate`、`amber`、`sage`、`rose`、`violet`，默认 `neutral` 为中性冷灰）：所有填充底色、悬停/选中边框、圆点与小地图填充描边仅在 `src/styles/tokens.css` 的 `:root` 声明为 `--group-*` 令牌，组件与样式经 `[data-group-color]` / `[data-swatch-color]` 映射消费，禁止在持久化数据、业务代码或组件样式中写入裸 HEX/RGB 色值，确保未来换色板或接入多主题无需修改业务数据与结构；编组之外的画布、浮层、节点卡片与常规小地图节点仍严格保持中性冷灰黑阶
@@ -135,6 +135,7 @@ Rules:
 - The Consistency and Standards Rule. 遵循 `Consistency and Standards（一致性与标准）`：同类列表条目按相同维度呈现事实元信息，不按底层来源区别贴标；行尾操作按稳定性从右向左锚定（恒定主控最右对齐，可选次级动作向左收敛，0 项不渲染空触发器）；全应用四类内容/模型统一排序为 `视频 → 图片 → 音频 → 文本`，图标固定取自 `src/components/ui/icons.tsx` 的 `Film / ImageIcon / AudioLines / FileText`，新增入口默认继承当前视图筛选
 - The Scale-Appropriate Disclosure Rule. 遵循 `Progressive Disclosure（渐进式披露）` 与按规模选型：仅 2–4 项固定闭集使用分段控件或平铺，语言、预设等会持续增长的集合首期即采用下拉菜单或可搜索列表；居中大模态内承接二级选择时优先原位平滑切换（`←` 返回 + `200ms` `--motion-ease-optical`），避免弹窗套弹窗
 - The Surface Cohesion Rule. 规划与接入新增功能前，先对齐同层级成熟产品的界面归属与入口组织（并入既有界面承载还是拆为独立界面、收敛进既有入口结构还是新增顶层入口），先定承载边界再增量扩展功能，不按功能点清单逐项拆建平行界面或无上限平铺顶层操作
+- The Visual Reference Rule. 规划新界面或重构布局与交互外观前，直接采集并审视最新大版本成熟产品的真实界面截图，以实际视觉参考对齐布局比例、控件形态与入口组织
 - The Incumbent Refinement Rule. 优化既有控件或边缘态体验及产出设计原型（含 Artideck）时，默认立足现有控件与结构本体演进，不擅自删除原控件、跳过流程或另造新组件（确需替换须单列理由先征得同意），并严守本文既有规则与真实列表数据约束，不在产品界面中塞入解释性文案或虚构标签
 - The Honest Microcopy Rule. 面向用户的微文案（按钮、Tooltip、帮助提示、空态等）须主语明确并只描述用户可观察效果，主提交按钮使用指向具体动作的动词短语（不用「开始处理」等空洞泛化词），产品名 `Kurobako` 在所有语言界面均保留原名不作意译，不泄露代码仓库内部术语或穷举随版本扩展的具体能力清单；描述开关与选项的正反状态前须核对真实底层契约，不按直觉臆断反向态
 - The Component Shape Taxonomy Rule. 全站操作按钮（`<Button>`、横幅与弹窗确认操作、卡片主操作）、顶栏搜索/排序与悬浮 HUD/参数触发器采用全圆角胶囊（`--corner-pill` `999px`）；表单文本/数字输入框与表单内 `<Select>`/`<Combobox>` 触发器采用 `8px` 圆角矩形（`--corner-sm`，`shape="rect"` 默认态）；资源库平铺筛选页签采用无框细底线（`--ink-primary` 激活文字 + `2px` 底部中性指示线）；容器、弹窗与分段切换控件采用稳态圆角矩形并遵守同心圆角公式 `Outer - padding ≈ Inner`（分段外轨 `--corner-md` `12px` + `3px` 内边距 + 激活块 `--corner-sm` `8px`，选中不变形）；仅多选筛选芯片（如 `Thinking Effort`）允许在勾选态执行 `180ms` `--motion-ease-optical` 无回弹形变（`--corner-sm` `8px` → `--corner-pill` `999px` + `✓`）

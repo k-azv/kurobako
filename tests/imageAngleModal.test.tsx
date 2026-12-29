@@ -658,7 +658,7 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
     expect(submit.disabled).toBe(true);
     expect(cancel.disabled).toBe(true);
     expect(closeButton.disabled).toBe(true);
-    expect(stage.getAttribute("data-disabled")).toBe("true");
+    expect(stage.getAttribute("data-stage-disabled")).toBe("true");
     expect(view.byTestID<HTMLInputElement>("image-angle-extra-input").disabled).toBe(true);
     expect(view.byTestID("image-angle-distance-select").hasAttribute("data-disabled")).toBe(true);
     expect(view.byTestID("image-angle-preset-select").hasAttribute("data-disabled")).toBe(true);

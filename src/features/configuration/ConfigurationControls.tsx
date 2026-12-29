@@ -205,7 +205,7 @@ function SelectParameterControl({
           "configuration-parameter overflow-hidden text-xs! disabled:cursor-not-allowed disabled:opacity-45 [&>span]:min-w-0 [&>span]:truncate [&>svg]:flex-none [&>svg]:opacity-85",
           layout === "row"
             ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
-            : "h-[30px] min-h-[30px]! w-auto! min-w-[38px] max-w-[160px] flex-[0_1_auto] gap-[3px]! border-0! px-[10px]! max-[760px]:px-[7px]! max-[760px]:text-[11px]!",
+            : "h-7.5 min-h-[30px]! w-auto! min-w-[38px] max-w-[160px] flex-[0_1_auto] gap-1! border-0! px-2.5! max-[760px]:px-2! max-[760px]:text-[11px]!",
           stateClass,
           state === "invalid" && "border! border-status-failed-border! text-status-failed!",
           state === "warning"
@@ -282,7 +282,7 @@ function ToggleParameterControl({
   return (
     <button
       className={cn(
-        "configuration-toggle inline-flex h-[30px] min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-pill border-0 px-[10px] text-xs whitespace-nowrap transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
+        "configuration-toggle inline-flex h-7.5 min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-pill border-0 px-2.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
         checked
           ? "border border-border-strong bg-interactive-active font-medium text-ink-primary hover:not-disabled:bg-interactive-strong"
           : "bg-interactive-rest text-ink-secondary hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary",
@@ -481,7 +481,7 @@ function SearchableOptionPopup({
       </ComboboxEmpty>
       {showCustomAction ? (
         <button
-          className="configuration-dynamic-custom mt-[5px] flex w-full cursor-pointer items-center rounded-xs border-0 bg-transparent px-2 py-1.5 text-left text-xs text-ink-primary hover:not-disabled:bg-interactive-hover disabled:cursor-not-allowed disabled:opacity-45"
+          className="configuration-dynamic-custom mt-1.5 flex w-full cursor-pointer items-center rounded-xs border-0 bg-transparent px-2 py-1.5 text-left text-xs text-ink-primary hover:not-disabled:bg-interactive-hover disabled:cursor-not-allowed disabled:opacity-45"
           data-testid="configuration-use-custom-value"
           type="button"
           disabled={readOnly}
@@ -494,13 +494,11 @@ function SearchableOptionPopup({
         </button>
       ) : null}
       {error ? (
-        <p className="mt-[7px] mx-1 mb-0.5 text-[13px] leading-[1.45] text-status-failed">
-          {error}
-        </p>
+        <p className="mt-2 mx-1 mb-0.5 text-[13px] leading-[1.45] text-status-failed">{error}</p>
       ) : null}
       {refreshError ? (
         <p
-          className="configuration-option-note mt-[7px] mx-1 mb-0.5 text-[13px] leading-[1.45] text-ink-muted"
+          className="configuration-option-note mt-2 mx-1 mb-0.5 text-[13px] leading-[1.45] text-ink-muted"
           data-testid="configuration-option-note"
         >
           {messages.panelOptionsRefreshFallback()}
@@ -588,7 +586,7 @@ function SearchableSelectControl({
           "configuration-dynamic-trigger inline-flex! overflow-hidden bg-interactive-rest! text-xs! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest! [&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate [&>svg]:flex-none [&>svg]:text-ink-muted",
           layout === "row"
             ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
-            : "h-[30px] min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! border-0! px-[10px]! text-ink-secondary! hover:text-ink-primary!",
+            : "h-7.5 min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! border-0! px-2.5! text-ink-secondary! hover:text-ink-primary!",
         )}
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"
@@ -601,7 +599,7 @@ function SearchableSelectControl({
         <ChevronDown size={11} aria-hidden="true" />
       </ComboboxTrigger>
       <ComboboxPopup
-        className="configuration-dynamic-popover w-[min(318px,calc(100vw-24px))] p-[9px]!"
+        className="configuration-dynamic-popover w-[min(318px,calc(100vw-24px))] p-2!"
         data-testid="dynamic-option-popover"
         align="start"
         sideOffset={8}
@@ -691,7 +689,7 @@ function ParameterRow({
       data-locked={parameter.locked ? "true" : undefined}
     >
       <label
-        className="configuration-more-label inline-flex min-w-0 items-center gap-[5px] truncate text-xs text-ink-secondary"
+        className="configuration-more-label inline-flex min-w-0 items-center gap-1.5 truncate text-xs text-ink-secondary"
         htmlFor={id}
         data-testid={`configuration-more-label-${parameter.key}`}
         title={title}

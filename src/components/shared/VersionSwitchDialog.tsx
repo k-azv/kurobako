@@ -459,12 +459,12 @@ function VersionSwitchBody({
     return (
       <>
         <p
-          className="m-0 rounded-sm border border-status-failed-border bg-status-failed-soft px-2 py-[7px] text-[11px] leading-[1.45] tabular-nums text-status-failed"
+          className="m-0 rounded-sm border border-status-failed-border bg-status-failed-soft px-2 py-2 text-[11px] leading-[1.45] tabular-nums text-status-failed"
           data-status={partial.status}
           data-testid="version-switch-partial"
           role="alert"
         >
-          <strong className="mb-[3px] block font-semibold text-ink-primary">
+          <strong className="mb-1 block font-semibold text-ink-primary">
             {messages.sharedVersionSelectedPartial(versionNumber)}
           </strong>
           <span>{partial.message}</span>
@@ -557,7 +557,7 @@ function VersionSwitchFooter({
     <footer className="flex justify-end gap-1.5">
       <Button
         variant="secondary"
-        className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold text-ink-secondary hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
+        className="nodrag nowheel h-7.5 gap-1.5 px-3.5 text-xs font-semibold text-ink-secondary hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
         data-testid="version-switch-cancel"
         disabled={busy}
         onClick={onClose}
@@ -566,7 +566,7 @@ function VersionSwitchFooter({
       </Button>
       <Button
         variant="primary"
-        className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold disabled:opacity-[0.55]"
+        className="nodrag nowheel h-7.5 gap-1.5 px-3.5 text-xs font-semibold disabled:opacity-[0.55]"
         data-testid={retryControl.testID}
         disabled={disabled}
         aria-busy={busy || previewLoading || (!previewRetryRequired && previewBlocked)}
@@ -668,13 +668,13 @@ export function VersionDeleteDialog({
       <div
         className={cn(
           "relative grid w-full place-items-center overflow-hidden rounded-sm border border-rim-resting bg-sunken",
-          kind === "audio" ? "h-[72px]" : "h-[118px]",
+          kind === "audio" ? "h-18" : "h-29.5",
         )}
         data-testid="version-delete-preview"
       >
         <VersionVisual version={version} kind={kind} />
         {kind === "audio" && version.media ? (
-          <span className="absolute right-[7px] bottom-1.5 rounded-xs bg-media-overlay px-[5px] py-px font-mono text-[11px] font-semibold tabular-nums text-ink-primary">
+          <span className="absolute right-[7px] bottom-1.5 rounded-xs bg-media-overlay px-1.5 py-px font-mono text-[11px] font-semibold tabular-nums text-ink-primary">
             {formatPlaybackTime(version.media.duration_ms / 1000)}
           </span>
         ) : null}
@@ -684,7 +684,7 @@ export function VersionDeleteDialog({
         <Button
           ref={cancelRef}
           variant="secondary"
-          className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold text-ink-secondary hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
+          className="nodrag nowheel h-7.5 gap-1.5 px-3.5 text-xs font-semibold text-ink-secondary hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
           data-testid="version-delete-cancel"
           disabled={busy}
           onClick={onClose}
@@ -693,7 +693,7 @@ export function VersionDeleteDialog({
         </Button>
         <Button
           variant="danger"
-          className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold disabled:opacity-[0.55]"
+          className="nodrag nowheel h-7.5 gap-1.5 px-3.5 text-xs font-semibold disabled:opacity-[0.55]"
           data-testid="version-delete-confirm"
           disabled={busy || Boolean(blockedReason)}
           aria-busy={busy}

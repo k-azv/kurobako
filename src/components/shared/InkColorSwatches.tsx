@@ -1,8 +1,5 @@
-import {
-  useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useLocale } from "@/lib/i18n";
 
 const INK_SWATCH_COLORS = ["red", "amber", "green", "blue", "white", "black"] as const;
@@ -47,55 +44,32 @@ export function InkColorSwatches({
   onOptionMouseDown,
 }: InkColorSwatchesProps): React.JSX.Element {
   const { messages } = useLocale();
-  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
-
-  const handleOptionKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (disabled) return;
-    let delta = 0;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      delta = 1;
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      delta = -1;
-    } else {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    const nextIndex = (index + delta + INK_SWATCH_COLORS.length) % INK_SWATCH_COLORS.length;
-    const nextColor = INK_SWATCH_COLORS[nextIndex]!;
-    onChange(nextColor);
-    optionRefs.current[nextIndex]?.focus();
-  };
 
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className="ink-color-swatches">
-      {INK_SWATCH_COLORS.map((color, index) => {
+    <RadioGroup<InkSwatchColor>
+      value={value}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      className="ink-color-swatches"
+      onValueChange={onChange}
+    >
+      {INK_SWATCH_COLORS.map((color) => {
         const label = inkColorLabel(color, messages);
-        const checked = value === color;
         return (
-          <button
+          <RadioGroupItem
             key={color}
-            ref={(el) => {
-              optionRefs.current[index] = el;
-            }}
-            type="button"
-            role="radio"
+            value={color}
             className="ink-color-swatch"
             data-ink-color={color}
             data-testid={testIDPrefix ? `${testIDPrefix}-${color}` : undefined}
             title={label}
             aria-label={label}
-            aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
-            disabled={disabled}
             onMouseDown={onOptionMouseDown}
-            onKeyDown={(event) => handleOptionKeyDown(event, index)}
-            onClick={() => onChange(color)}
           >
             <span className="ink-color-swatch-dot" aria-hidden="true" />
-          </button>
+          </RadioGroupItem>
         );
       })}
-    </div>
+    </RadioGroup>
   );
 }

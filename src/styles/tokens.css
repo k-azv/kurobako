@@ -202,6 +202,19 @@
   --motion-fast: 150ms;
   --motion-normal: 200ms;
 
+  /* 显式控件高度与间距闭集 Token（对齐仓库真实高度阶梯与 DESIGN.md 间距阶梯） */
+  --control-h-2xs: 20px;
+  --control-h-xs: 24px;
+  --control-h-sm: 28px;
+  --control-h-md: 34px;
+  --control-h-lg: 44px;
+  --space-xs: 6px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 22px;
+  --space-2xl: 28px;
+
   /* 显式字阶与字体 Token */
   --type-xs: 11px;
   --type-sm: 12px;

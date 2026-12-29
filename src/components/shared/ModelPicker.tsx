@@ -133,10 +133,10 @@ function ModelPopupContent({
   const { messages } = useLocale();
   return (
     <>
-      <header className="flex items-center justify-between gap-3 px-[3px] pt-0.5 pb-[9px]">
+      <header className="flex items-center justify-between gap-3 px-1 pt-0.5 pb-2">
         <span className="font-mono text-xs text-ink-muted">{messages.panelSelectModel()}</span>
         <button
-          className="inline-flex h-[25px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-interactive-rest px-2.5 text-xs text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-pill border-0 bg-interactive-rest px-2.5 text-xs text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
           data-testid={manageProvidersTestID}
           type="button"
           onClick={onManageProviders}
@@ -154,7 +154,7 @@ function ModelPopupContent({
         {statusText}
       </ComboboxStatus>
       <ComboboxEmpty className="configuration-model-empty">{emptyText}</ComboboxEmpty>
-      <ComboboxList className="configuration-model-options mt-[7px]! grid! max-h-none! gap-0.5! overflow-visible!">
+      <ComboboxList className="configuration-model-options mt-2! grid! max-h-none! gap-0.5! overflow-visible!">
         {(group: ModelGroup) => (
           <ComboboxGroup
             key={group.label}
@@ -288,8 +288,8 @@ export const ModelPicker = memo(function ModelPicker({
         shape={triggerShape}
         className={cn(
           triggerShape === "pill"
-            ? "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden border-0! bg-interactive-rest! pl-[11px]! pr-[9px]! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!"
-            : "configuration-model-trigger inline-flex! min-w-0 cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden text-left text-xs! text-ink-primary! disabled:cursor-not-allowed disabled:opacity-42",
+            ? "configuration-model-trigger inline-flex! h-7.5 min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-1! overflow-hidden border-0! bg-interactive-rest! pl-3! pr-2! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!"
+            : "configuration-model-trigger inline-flex! min-w-0 cursor-pointer items-center! justify-start! gap-1! overflow-hidden text-left text-xs! text-ink-primary! disabled:cursor-not-allowed disabled:opacity-42",
           disabledModel && "border! border-status-warning-border! text-status-warning!",
           unavailableModel && "is-invalid border! border-status-failed-border! text-status-failed!",
           triggerClassName,
@@ -340,7 +340,7 @@ export const ModelPicker = memo(function ModelPicker({
         />
       </ComboboxTrigger>
       <ComboboxPopup
-        className="configuration-model-popover max-h-[min(420px,calc(100vh-96px))] w-[min(340px,calc(100vw-24px))] overflow-y-auto p-[9px]!"
+        className="configuration-model-popover max-h-[min(420px,calc(100vh-96px))] w-[min(340px,calc(100vw-24px))] overflow-y-auto p-2!"
         data-testid={popoverTestID}
         align="start"
         sideOffset={8}

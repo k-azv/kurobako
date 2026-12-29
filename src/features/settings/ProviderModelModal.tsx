@@ -415,7 +415,7 @@ export function ProviderModelModal({
 
   const tooltipClass = "max-w-[260px]";
   const helpButtonClass =
-    "grid size-[18px] flex-none cursor-help place-items-center rounded-full border border-border-strong bg-transparent p-0 text-[11px] font-semibold text-ink-secondary transition-colors duration-150 ease-optical hover:border-border-emphasis hover:bg-interactive-hover hover:text-ink-primary";
+    "grid size-4.5 flex-none cursor-help place-items-center rounded-full border border-border-strong bg-transparent p-0 text-[11px] font-semibold text-ink-secondary transition-colors duration-150 ease-optical hover:border-border-emphasis hover:bg-interactive-hover hover:text-ink-primary";
 
   const renderHelpTooltip = (testID: string, label: string) => (
     <TooltipHint label={label} delay={0} contentClassName={tooltipClass}>
@@ -437,7 +437,7 @@ export function ProviderModelModal({
         data-testid="provider-model-modal"
         onKeyDown={handleKeyDown}
       >
-        <header className="ui-dialog-header flex-none border-b border-border-subtle px-[18px] py-3.5">
+        <header className="ui-dialog-header flex-none border-b border-border-subtle px-4.5 py-3.5">
           <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
             {isEdit
               ? messages.providersModelModalEditTitle()
@@ -455,7 +455,7 @@ export function ProviderModelModal({
           </button>
         </header>
 
-        <div className="scroll-fade-bottom flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] pt-4 pb-6">
+        <div className="ui-scroll-fade-bottom flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4.5 pt-4 pb-6">
           <div className="grid grid-cols-2 gap-3 max-[520px]:grid-cols-1">
             <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-model-id`}>
               <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
@@ -671,7 +671,7 @@ export function ProviderModelModal({
                   </div>
                 ) : null}
                 <div className="flex items-start justify-between gap-3">
-                  <span className="flex h-[34px] items-center gap-1.5">
+                  <span className="flex h-8.5 items-center gap-1.5">
                     <label
                       htmlFor={`${idPrefix}-max-output`}
                       className="text-xs font-semibold text-ink-secondary"
@@ -713,7 +713,7 @@ export function ProviderModelModal({
                           <button
                             key={pick.value}
                             className={cn(
-                              "h-[22px] cursor-pointer rounded-pill border px-2 font-mono text-[11px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
+                              "h-5.5 cursor-pointer rounded-pill border px-2 font-mono text-[11px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
                               active
                                 ? "border-border-emphasis bg-interactive-active text-ink-primary"
                                 : "border-border-subtle bg-transparent text-ink-muted hover:border-border-strong hover:text-ink-primary",
@@ -900,7 +900,7 @@ export function ProviderModelModal({
 
         {nodeKind === "text" && resolution.resolveError ? (
           <p
-            className="m-0 flex-none border-t border-status-failed-border bg-status-failed-soft px-[18px] py-2 text-xs leading-normal text-status-failed"
+            className="m-0 flex-none border-t border-status-failed-border bg-status-failed-soft px-4.5 py-2 text-xs leading-normal text-status-failed"
             data-testid="provider-model-modal-error"
             role="alert"
           >
@@ -908,7 +908,7 @@ export function ProviderModelModal({
           </p>
         ) : null}
 
-        <div className="flex flex-none items-center justify-end gap-2 border-t border-border-subtle bg-base px-[18px] py-3">
+        <div className="flex flex-none items-center justify-end gap-2 border-t border-border-subtle bg-base px-4.5 py-3">
           <Button
             data-testid="provider-model-modal-cancel"
             type="button"

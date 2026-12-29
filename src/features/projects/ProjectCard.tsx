@@ -138,7 +138,7 @@ export function ProjectCard({
               ref={actions.renameInputRef}
               radius="xs"
               size="sm"
-              className="relative z-[2] h-6 flex-1 border-border-strong px-[7px] text-[13px] font-semibold focus-within:border-border-emphasis"
+              className="relative z-[2] h-6 flex-1 border-border-strong px-2 text-[13px] font-semibold focus-within:border-border-emphasis"
               data-testid={`rename-project-input-${project.id}`}
               value={actions.renameDraft?.value ?? ""}
               maxLength={120}

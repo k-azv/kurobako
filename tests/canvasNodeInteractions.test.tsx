@@ -82,7 +82,7 @@ describe("canvas nodes and focus handoff regressions", () => {
       audioEl.dispatchEvent(new Event("play"));
     });
     expect(scrubberRow.hasAttribute("inert")).toBe(false);
-    expect(card.className).toContain("h-[88px]");
+    expect(card.className).toContain("h-22");
     expect(card.className).not.toContain("is-expanded");
 
     await act(async () => {

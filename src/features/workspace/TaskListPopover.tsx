@@ -105,7 +105,7 @@ export function TaskListPopover({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         className={cn(
-          "task-trigger ui-surface-hud inline-flex h-[38px] max-w-[min(240px,44vw)] flex-none cursor-pointer items-center gap-2 rounded-pill px-[13px] text-[12px] font-semibold whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.98]",
+          "task-trigger ui-surface-hud inline-flex h-9.5 max-w-[min(240px,44vw)] flex-none cursor-pointer items-center gap-2 rounded-pill px-3.5 text-[12px] font-semibold whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.98]",
           open ? "bg-well text-ink-primary" : "bg-glass-hud text-ink-secondary",
         )}
         data-testid="task-list-trigger"
@@ -159,7 +159,7 @@ export function TaskListPopover({
           </PopoverTitle>
           {canClearFinished ? (
             <Button
-              className="h-[22px]! flex-none rounded-pill! px-2! text-[11px]! font-medium whitespace-nowrap text-ink-muted! hover:bg-interactive-hover! hover:text-ink-primary!"
+              className="h-5.5! flex-none rounded-pill! px-2! text-[11px]! font-medium whitespace-nowrap text-ink-muted! hover:bg-interactive-hover! hover:text-ink-primary!"
               data-testid="task-clear-all-finished"
               type="button"
               variant="ghost"
@@ -173,7 +173,7 @@ export function TaskListPopover({
 
         {taskListError && !empty ? (
           <div
-            className="mx-0.5 mt-0 mb-2 flex items-center justify-between gap-2 rounded-sm bg-status-failed-soft px-[9px] py-2 text-[11px] leading-[1.45] text-status-failed"
+            className="mx-0.5 mt-0 mb-2 flex items-center justify-between gap-2 rounded-sm bg-status-failed-soft px-2 py-2 text-[11px] leading-[1.45] text-status-failed"
             data-testid="task-list-error-banner"
             role="alert"
           >
@@ -205,7 +205,7 @@ export function TaskListPopover({
             data-testid="task-list-error-state"
             role="alert"
           >
-            <span className="grid size-[36px] place-items-center rounded-full bg-status-failed-soft text-status-failed">
+            <span className="grid size-9 place-items-center rounded-full bg-status-failed-soft text-status-failed">
               <CircleAlert size={18} />
             </span>
             <p className="m-0 text-xs leading-[1.5] text-status-failed [overflow-wrap:anywhere]">
@@ -249,7 +249,7 @@ function TaskProgressBar({ percent }: { percent: number | undefined }): ReactEle
   const { messages } = useLocale();
   return (
     <span
-      className="task-progress relative block h-[3px] w-full overflow-hidden rounded-pill bg-interactive-strong"
+      className="task-progress relative block h-0.5 w-full overflow-hidden rounded-pill bg-interactive-strong"
       role="progressbar"
       aria-label={messages.tasksProgressAriaLabel()}
       aria-valuemin={0}
@@ -385,7 +385,7 @@ function TaskItem({
     <>
       <span className="flex min-w-0 items-center gap-2">
         <span
-          className="block h-[28px] w-[44px] flex-none overflow-hidden rounded-xs border border-rim-resting bg-sunken"
+          className="block h-7 w-[44px] flex-none overflow-hidden rounded-xs border border-rim-resting bg-sunken"
           data-testid="task-node-thumbnail"
         >
           <NodeThumbnail className="size-full" kind={nodeKind} media={node?.media} />
@@ -398,7 +398,7 @@ function TaskItem({
           >
             {nodeName}
           </span>
-          <span className="flex min-w-0 items-center gap-[5px] font-mono text-[11px] leading-[1.3] font-medium whitespace-nowrap text-ink-muted tabular-nums">
+          <span className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-[1.3] font-medium whitespace-nowrap text-ink-muted tabular-nums">
             <span
               className="truncate"
               data-testid={isLocal ? "task-item-operation" : "task-item-model"}
@@ -419,7 +419,7 @@ function TaskItem({
           tabular
           variant={statusVariant}
           className={cn(
-            "h-[20px] flex-none rounded-pill px-2 font-sans text-[11px] leading-none font-medium",
+            "h-5 flex-none rounded-pill px-2 font-sans text-[11px] leading-none font-medium",
             unit.status === "succeeded" && "border-0 bg-status-done-soft text-status-done",
             statusVariant === "warning" &&
               "border border-status-warning-border bg-status-warning-soft text-status-warning",
@@ -479,7 +479,7 @@ function TaskItem({
 
   const mainClasses = cn(
     "flex w-full flex-col gap-2 border-0 bg-transparent px-2.5 pt-2.5 pb-2 text-left text-inherit",
-    terminal && "pr-[28px]",
+    terminal && "pr-7",
   );
 
   return (
@@ -744,7 +744,7 @@ function renderTaskListBody({
     <div
       className={cn(
         "task-list-body -mx-0.5 flex max-h-[min(480px,calc(100vh-152px))] flex-col gap-1.5 overflow-y-auto px-0.5 pt-0.5 [scrollbar-width:thin]",
-        totalTaskCount > 4 ? "scroll-fade-bottom pb-2.5" : "pb-0",
+        totalTaskCount > 4 ? "ui-scroll-fade-bottom pb-2.5" : "pb-0",
       )}
     >
       {empty ? (
@@ -752,7 +752,7 @@ function renderTaskListBody({
           className="grid justify-items-center rounded-md border border-border-subtle bg-interactive-subtle px-4 py-7 text-center text-ink-muted"
           data-testid="task-list-empty"
         >
-          <span className="grid size-[36px] place-items-center rounded-full border border-border-subtle bg-interactive-rest text-ink-secondary">
+          <span className="grid size-9 place-items-center rounded-full border border-border-subtle bg-interactive-rest text-ink-secondary">
             <ListTodo size={18} />
           </span>
           <p className="mt-3 mb-0 text-[12px] font-semibold text-ink-primary">
@@ -772,17 +772,17 @@ function renderTaskListBody({
           {view.recentCompletedUnits.length > 0 ? (
             <Collapsible defaultOpen className="mt-1 border-t border-border-subtle">
               <CollapsibleTrigger
-                className="px-1! pt-[9px]! pb-[7px]! text-ink-muted! hover:text-ink-secondary!"
+                className="px-1! pt-2! pb-2! text-ink-muted! hover:text-ink-secondary!"
                 data-testid="task-recent-toggle"
                 type="button"
               >
-                <span className="inline-flex items-center gap-[7px] text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-2 text-[11px] font-semibold">
                   {messages.tasksRecentCompleted()}
                   <Chip
                     size="xs"
                     tabular
                     variant="status"
-                    className="h-[17px] min-w-[18px] border-0 bg-interactive-rest px-1 text-ink-muted"
+                    className="h-4 min-w-[18px] border-0 bg-interactive-rest px-1 text-ink-muted"
                   >
                     {view.recentCompletedUnits.length}
                   </Chip>

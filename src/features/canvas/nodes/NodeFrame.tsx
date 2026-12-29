@@ -70,7 +70,7 @@ export function EmptyMediaNode({
     <div
       className={cn(
         "empty-media-node grid w-full place-items-center rounded-sm border border-dashed border-interactive-strong bg-panel/72 text-ink-secondary",
-        compact ? "h-full min-h-0 p-0" : "aspect-[16/9] p-[18px]",
+        compact ? "h-full min-h-0 p-0" : "aspect-[16/9] p-4.5",
       )}
       aria-label={messages.nodeCardImportEmptyAriaLabel(kindLabel)}
       role="img"
@@ -196,7 +196,7 @@ export function NodeFrame({
         tabular
         className={cn(
           externalTaskBadge ? "flex-none" : "absolute top-1.5 right-1.5",
-          "min-h-[18px] bg-media-overlay py-0.5 pr-[7px] pl-1.5 text-[11px] font-semibold leading-[1.35] [&_svg]:flex-none",
+          "min-h-[18px] bg-media-overlay py-0.5 pr-2 pl-1.5 text-[11px] font-semibold leading-[1.35] [&_svg]:flex-none",
           taskOverlay.tone === "active" && "text-status-running",
         )}
         data-testid={`node-task-badge-${nodeID}`}

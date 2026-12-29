@@ -7,9 +7,12 @@
  * 3. no-raw-shadow：box-shadow / text-shadow 按顶层逗号逐层校验，仅允许 none / inherit / var(--elevation-*) / var(--rim-*) / var(--focus-*) / var(--status-*)
  * 4. no-raw-blur：backdrop-filter / -webkit-backdrop-filter 仅允许 none / blur(var(--blur-*))
  * 5. no-sub-11px-font：font-size 与 font 简写字号不得小于 11px
- * 6. no-base-ui-data-in-feature-css：仅 ui-primitives.css 允许引用 Base UI 私有属性与变量
- * 7. css-file-budget & style-entry：src/style.css 严格校验导入顺序与完整性；src/styles/ 仅允许定稿的 9 个 CSS 文件
- * 8. @theme inline 约束与 @apply 视觉工具类校验
+ * 6. no-base-ui-data-in-feature-css：仅 ui-primitives.css 内命中 .ui-* / .media-scrubber* 的选择器允许引用 Base UI 私有属性与变量
+ * 7. ui-primitives-prefix-whitelist：ui-primitives.css 仅允许登记共享前缀（.ui-* / .media-scrubber* / .volume-* / .effort-level* / .ink-color* / .spin / .is-*）
+ * 8. css-file-budget & style-entry：src/style.css 严格校验导入顺序与完整性；src/styles/ 仅允许定稿的 11 个 CSS 文件
+ * 9. @theme inline 约束与 @apply 视觉工具类校验
+ * 10. no-duplicate-selector：禁止同作用域规则间存在同名属性取值冲突（豁免紧邻的同组单选择器成员特化）
+ * 11. css-file-size-warning：CLI 扫描单文件超过 1200 行时输出非阻断拆分建议
  */
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -21,6 +24,8 @@ const postcss = requireFromVite("postcss");
 export const ALLOWED_STYLE_FILES = new Set([
   "src/styles/tokens.css",
   "src/styles/ui-primitives.css",
+  "src/styles/viewer.css",
+  "src/styles/editors.css",
   "src/styles/canvas.css",
   "src/styles/nodes.css",
   "src/styles/text-editor.css",
@@ -29,6 +34,12 @@ export const ALLOWED_STYLE_FILES = new Set([
   "src/styles/workspace-hud.css",
   "src/styles/responsive.css",
 ]);
+
+const BASE_UI_PRIMITIVE_SELECTOR_PATTERN = /(?:\.ui-[a-z0-9_-]+|\.media-scrubber(?:-[a-z0-9_-]+)?)/;
+const UI_PRIMITIVE_ALLOWED_CLASS_PATTERN =
+  /^\.(?:ui-|media-scrubber|volume-|effort-level|ink-color|spin$|is-)/;
+// PopoverTrigger 打开态规则需排除调用方传入的这两个 @theme inline 语义工具类
+const UI_PRIMITIVE_ALLOWED_NOT_UTILITY_CLASSES = new Set([".bg-accent", ".text-ink-inverse"]);
 
 const BASE_UI_DATA_ATTR_NAMES =
   "popup-open|starting-style|ending-style|highlighted|selected|checked|dragging|active|disabled|panel-open|open|closed|side|align|nested";
@@ -132,156 +143,111 @@ const ARBITRARY_COLOR_PREFIX_PATTERN =
 const ARBITRARY_COLOR_VALUE_PATTERN =
   /^(?:#|rgb\(|rgba\(|hsl\(|hsla\(|oklch\(|oklab\(|color-mix\(|hwb\(|lab\(|lch\(|color:|0_|\d+px_\d+px)/i;
 const ARBITRARY_FONT_SIZE_PATTERN = /^text-\[(?:length:)?([0-9.]+)(px|rem|em)\]$/i;
+const ARBITRARY_SPACING_OR_CONTROL_HEIGHT_PATTERN =
+  /^-?(?:h|size|p|px|py|pt|pr|pb|pl|ps|pe|pbs|pbe|m|mx|my|mt|mr|mb|ml|ms|me|mbs|mbe|gap|gap-x|gap-y|space-x|space-y)-\[(?:length:)?((?:(?:-?[0-9.]+(?:px|rem|em)|0)_)*(?:-?[0-9.]+(?:px|rem|em)|0))\]$/i;
+const ARBITRARY_LENGTH_UNIT_PATTERN = /(?:px|rem|em)/i;
+const ARBITRARY_SPACING_OR_HEIGHT_PROPS = new Set([
+  "height",
+  "block-size",
+  "padding",
+  "padding-top",
+  "padding-right",
+  "padding-bottom",
+  "padding-left",
+  "padding-inline",
+  "padding-inline-start",
+  "padding-inline-end",
+  "padding-block",
+  "padding-block-start",
+  "padding-block-end",
+  "margin",
+  "margin-top",
+  "margin-right",
+  "margin-bottom",
+  "margin-left",
+  "margin-inline",
+  "margin-inline-start",
+  "margin-inline-end",
+  "margin-block",
+  "margin-block-start",
+  "margin-block-end",
+  "gap",
+  "row-gap",
+  "column-gap",
+]);
+const DYNAMIC_CSS_FUNC_PATTERN = /(?:calc|min|max|clamp|var)\(/gi;
+const LENGTH_TOKEN_PATTERN = /^-?([0-9]*\.?[0-9]+)(?:px|rem|em)$/i;
+
+function isArbitrarySpacingOrControlHeight(baseToken) {
+  const match = ARBITRARY_SPACING_OR_CONTROL_HEIGHT_PATTERN.exec(baseToken);
+  return Boolean(match && ARBITRARY_LENGTH_UNIT_PATTERN.test(match[1]));
+}
+
+function stripDynamicCssFunctions(value) {
+  let out = "";
+  let idx = 0;
+  while (idx < value.length) {
+    DYNAMIC_CSS_FUNC_PATTERN.lastIndex = idx;
+    const match = DYNAMIC_CSS_FUNC_PATTERN.exec(value);
+    if (!match) {
+      out += value.slice(idx);
+      break;
+    }
+    const prev = match.index > 0 ? value[match.index - 1] : "";
+    if (/[a-z0-9_-]/i.test(prev)) {
+      out += value.slice(idx, match.index + match[0].length);
+      idx = match.index + match[0].length;
+      continue;
+    }
+    out += value.slice(idx, match.index);
+    let depth = 1;
+    let cursor = match.index + match[0].length;
+    while (cursor < value.length && depth > 0) {
+      if (value[cursor] === "(") depth++;
+      else if (value[cursor] === ")") depth--;
+      cursor++;
+    }
+    out += " ";
+    idx = cursor;
+  }
+  return out;
+}
+
+function isArbitraryLengthValue(cssValue) {
+  const cleaned = stripDynamicCssFunctions(cssValue);
+  for (const token of cleaned.split(/[\s_]+/)) {
+    if (!token) continue;
+    const match = LENGTH_TOKEN_PATTERN.exec(token);
+    if (match && Number.parseFloat(match[1]) !== 0) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const CSS_NAMED_COLORS = new Set([
-  "aliceblue",
-  "antiquewhite",
-  "aqua",
-  "aquamarine",
-  "azure",
-  "beige",
-  "bisque",
-  "black",
-  "blanchedalmond",
-  "blue",
-  "blueviolet",
-  "brown",
-  "burlywood",
-  "cadetblue",
-  "chartreuse",
-  "chocolate",
-  "coral",
-  "cornflowerblue",
-  "cornsilk",
-  "crimson",
-  "cyan",
-  "darkblue",
-  "darkcyan",
-  "darkgoldenrod",
-  "darkgray",
-  "darkgreen",
-  "darkgrey",
-  "darkkhaki",
-  "darkmagenta",
-  "darkolivegreen",
-  "darkorange",
-  "darkorchid",
-  "darkred",
-  "darksalmon",
-  "darkseagreen",
-  "darkslateblue",
-  "darkslategray",
-  "darkslategrey",
-  "darkturquoise",
-  "darkviolet",
-  "deeppink",
-  "deepskyblue",
-  "dimgray",
-  "dimgrey",
-  "dodgerblue",
-  "firebrick",
-  "floralwhite",
-  "forestgreen",
-  "fuchsia",
-  "gainsboro",
-  "ghostwhite",
-  "gold",
-  "goldenrod",
-  "gray",
-  "green",
-  "greenyellow",
-  "grey",
-  "honeydew",
-  "hotpink",
-  "indianred",
-  "indigo",
-  "ivory",
-  "khaki",
-  "lavender",
-  "lavenderblush",
-  "lawngreen",
-  "lemonchiffon",
-  "lightblue",
-  "lightcoral",
-  "lightcyan",
-  "lightgoldenrodyellow",
-  "lightgray",
-  "lightgreen",
-  "lightgrey",
-  "lightpink",
-  "lightsalmon",
-  "lightseagreen",
-  "lightskyblue",
-  "lightslategray",
-  "lightslategrey",
-  "lightsteelblue",
-  "lightyellow",
-  "lime",
-  "limegreen",
-  "linen",
-  "magenta",
-  "maroon",
-  "mediumaquamarine",
-  "mediumblue",
-  "mediumorchid",
-  "mediumpurple",
-  "mediumseagreen",
-  "mediumslateblue",
-  "mediumspringgreen",
-  "mediumturquoise",
-  "mediumvioletred",
-  "midnightblue",
-  "mintcream",
-  "mistyrose",
-  "moccasin",
-  "navajowhite",
-  "navy",
-  "oldlace",
-  "olive",
-  "olivedrab",
-  "orange",
-  "orangered",
-  "orchid",
-  "palegoldenrod",
-  "palegreen",
-  "paleturquoise",
-  "palevioletred",
-  "papayawhip",
-  "peachpuff",
-  "peru",
-  "pink",
-  "plum",
-  "powderblue",
-  "purple",
-  "rebeccapurple",
-  "red",
-  "rosybrown",
-  "royalblue",
-  "saddlebrown",
-  "salmon",
-  "sandybrown",
-  "seagreen",
-  "seashell",
-  "sienna",
-  "silver",
-  "skyblue",
-  "slateblue",
-  "slategray",
-  "slategrey",
-  "snow",
-  "springgreen",
-  "steelblue",
-  "tan",
-  "teal",
-  "thistle",
-  "tomato",
-  "turquoise",
-  "violet",
-  "wheat",
-  "white",
-  "whitesmoke",
-  "yellow",
-  "yellowgreen",
+  "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black",
+  "blanchedalmond", "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse",
+  "chocolate", "coral", "cornflowerblue", "cornsilk", "crimson", "cyan", "darkblue", "darkcyan",
+  "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta",
+  "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen",
+  "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink",
+  "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen",
+  "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow",
+  "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender",
+  "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan",
+  "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey", "lightpink", "lightsalmon",
+  "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue",
+  "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine",
+  "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue",
+  "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue", "mintcream",
+  "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange",
+  "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred",
+  "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue", "purple", "rebeccapurple",
+  "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen", "seashell",
+  "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen",
+  "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white",
+  "whitesmoke", "yellow", "yellowgreen",
 ]);
 
 function normalizePath(filePath) {
@@ -553,10 +519,16 @@ function findArbitraryPropertyViolation(baseToken) {
   }
   if (prop === "font-size" || prop === "font") {
     const sub11 = findSub11pxFontSize(prop, cssValue);
-    if (sub11) return `<11px 字号 "${sub11}"`;
+    if (sub11) return { rule: "no-unconstrained-tailwind", detail: `<11px 字号 "${sub11}"` };
+  }
+  if (ARBITRARY_SPACING_OR_HEIGHT_PROPS.has(prop) && isArbitraryLengthValue(cssValue)) {
+    return {
+      rule: "no-arbitrary-spacing-or-control-height",
+      detail: `任意像素间距或控件高度属性 "${prop}: ${cssValue}"`,
+    };
   }
   const colorErr = findColorViolation(prop, cssValue);
-  if (colorErr) return `任意颜色属性 (${colorErr})`;
+  if (colorErr) return { rule: "no-unconstrained-tailwind", detail: `任意颜色属性 (${colorErr})` };
   return null;
 }
 
@@ -575,6 +547,14 @@ export function inspectTailwindClassString(rawText, options, seenTokens, failure
 
     const baseToken = stripTailwindVariantPrefix(rawToken);
     if (!baseToken) continue;
+
+    if (isArbitrarySpacingOrControlHeight(baseToken)) {
+      seenTokens.add(rawToken);
+      failures.push(
+        `[no-arbitrary-spacing-or-control-height] 禁止使用任意像素/rem/em 控件高度或间距类 "${rawToken}": ${location}（请改用标准 Tailwind 刻度或 tokens.css --control-h-* / --space-*）`,
+      );
+      continue;
+    }
 
     if (DEFAULT_TAILWIND_COLOR_PATTERN.test(baseToken)) {
       seenTokens.add(rawToken);
@@ -596,7 +576,7 @@ export function inspectTailwindClassString(rawText, options, seenTokens, failure
     if (arbitraryPropErr) {
       seenTokens.add(rawToken);
       failures.push(
-        `[no-unconstrained-tailwind] 禁止使用未受约束的任意属性类 "${rawToken}": ${location}（${arbitraryPropErr}）`,
+        `[${arbitraryPropErr.rule}] 禁止使用未受约束的任意属性类 "${rawToken}": ${location}（${arbitraryPropErr.detail}）`,
       );
       continue;
     }
@@ -810,6 +790,72 @@ function checkTokensNonInlineThemeDecls(decl, file, line, failures) {
   }
 }
 
+function isBaseUiPrimitiveSelector(selector) {
+  return BASE_UI_PRIMITIVE_SELECTOR_PATTERN.test(selector);
+}
+
+function findEnclosingRule(node) {
+  let parent = node.parent;
+  while (parent) {
+    if (parent.type === "rule") return parent;
+    parent = parent.parent;
+  }
+  return null;
+}
+
+function ruleAllowsBaseUi(node, isPrimitivesFile) {
+  if (!isPrimitivesFile) return false;
+  const rule = findEnclosingRule(node);
+  const selectors = rule?.selectors ?? [];
+  return selectors.length > 0 && selectors.every((sel) => isBaseUiPrimitiveSelector(sel.trim()));
+}
+
+function checkUiPrimitivesSelectorClasses(selector, file, line, failures) {
+  const notDepthStack = [];
+  let parenDepth = 0;
+  let quote = null;
+  for (let idx = 0; idx < selector.length; idx++) {
+    const ch = selector[idx];
+    if (quote) {
+      if (ch === quote && selector[idx - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (selector.slice(idx, idx + 5) === ":not(") {
+      notDepthStack.push(parenDepth + 1);
+      parenDepth++;
+      idx += 4;
+      continue;
+    }
+    if (ch === "(") {
+      parenDepth++;
+      continue;
+    }
+    if (ch === ")") {
+      if (notDepthStack.length > 0 && notDepthStack[notDepthStack.length - 1] === parenDepth) {
+        notDepthStack.pop();
+      }
+      if (parenDepth > 0) parenDepth--;
+      continue;
+    }
+    if (ch !== ".") continue;
+    const match = /^\.[a-zA-Z_][a-zA-Z0-9_-]*/.exec(selector.slice(idx));
+    if (!match) continue;
+    const className = match[0];
+    idx += className.length - 1;
+    if (UI_PRIMITIVE_ALLOWED_CLASS_PATTERN.test(className)) continue;
+    if (notDepthStack.length > 0 && UI_PRIMITIVE_ALLOWED_NOT_UTILITY_CLASSES.has(className)) {
+      continue;
+    }
+    failures.push(
+      `[ui-primitives-prefix-whitelist] ${file}:${line} ui-primitives.css 仅允许共享原语类前缀，禁止写入业务类 "${className}"`,
+    );
+  }
+}
+
 function checkBaseUiLeakInDecl(decl, file, line, failures) {
   for (const varName of BASE_UI_CSS_VARS) {
     if (decl.value.includes(varName)) {
@@ -922,19 +968,25 @@ export function inspectStylesheet(source, rawFile) {
   }
 
   root.walkRules((rule) => {
-    if (isPrimitivesFile) return;
     const line = rule.source?.start?.line ?? 1;
-    const selector = rule.selector ?? "";
-    if (BASE_UI_DATA_SELECTOR_PATTERN.test(selector)) {
-      failures.push(
-        `[no-base-ui-data-in-feature-css] ${file}:${line} 业务样式禁止引用 Base UI 私有属性选择器 "${selector.trim()}"`,
-      );
-    }
-    for (const varName of BASE_UI_CSS_VARS) {
-      if (selector.includes(varName)) {
+    for (const rawSelector of rule.selectors ?? []) {
+      const selector = rawSelector.trim();
+      if (!selector) continue;
+      if (isPrimitivesFile) {
+        checkUiPrimitivesSelectorClasses(selector, file, line, failures);
+      }
+      if (isPrimitivesFile && isBaseUiPrimitiveSelector(selector)) continue;
+      if (BASE_UI_DATA_SELECTOR_PATTERN.test(selector)) {
         failures.push(
-          `[no-base-ui-data-in-feature-css] ${file}:${line} 业务样式禁止引用 Base UI 变量 ${varName}`,
+          `[no-base-ui-data-in-feature-css] ${file}:${line} 业务样式禁止引用 Base UI 私有属性选择器 "${selector}"`,
         );
+      }
+      for (const varName of BASE_UI_CSS_VARS) {
+        if (selector.includes(varName)) {
+          failures.push(
+            `[no-base-ui-data-in-feature-css] ${file}:${line} 业务样式禁止引用 Base UI 变量 ${varName}`,
+          );
+        }
       }
     }
   });
@@ -945,7 +997,7 @@ export function inspectStylesheet(source, rawFile) {
     if (!rawParams) return;
     inspectTailwindClassString(
       rawParams,
-      { location: `${file}:${line}`, allowBaseUiData: isPrimitivesFile },
+      { location: `${file}:${line}`, allowBaseUiData: ruleAllowsBaseUi(atRule, isPrimitivesFile) },
       new Set(),
       failures,
     );
@@ -954,7 +1006,7 @@ export function inspectStylesheet(source, rawFile) {
   root.walkDecls((decl) => {
     const line = decl.source?.start?.line ?? 1;
 
-    if (!isPrimitivesFile) {
+    if (!ruleAllowsBaseUi(decl, isPrimitivesFile)) {
       checkBaseUiLeakInDecl(decl, file, line, failures);
     }
 
@@ -971,6 +1023,7 @@ export function inspectStylesheet(source, rawFile) {
   });
 
   checkHoverActiveSpecificity(root, file, failures);
+  checkDuplicateSelectors(root, file, failures);
 
   return failures;
 }
@@ -981,6 +1034,111 @@ function countClassLayerSpecificity(selector) {
   const attrs = (stripped.match(/\[[^\]]+\]/g) || []).length;
   const pseudos = (stripped.match(/:(?!not\b|is\b|where\b)[a-z-]+/g) || []).length;
   return classes + attrs + pseudos;
+}
+
+const CSS_FILE_SIZE_WARN_LINES = 1200;
+const SCOPE_AT_RULE_NAMES = new Set([
+  "layer",
+  "media",
+  "supports",
+  "container",
+  "keyframes",
+  "-webkit-keyframes",
+  "starting-style",
+  "scope",
+]);
+
+function countLines(source) {
+  if (source.length === 0) return 0;
+  const lines = source.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines.length;
+}
+
+function buildRuleScopeKey(rule) {
+  const parts = [];
+  let parent = rule.parent;
+  while (parent) {
+    if (parent.type === "atrule") {
+      const name = (parent.name ?? "").toLowerCase();
+      if (SCOPE_AT_RULE_NAMES.has(name)) {
+        const params = (parent.params ?? "").trim().replace(/\s+/g, " ");
+        parts.push(params ? `@${name} ${params}` : `@${name}`);
+      }
+    } else if (parent.type === "rule") {
+      parts.push(`&(${(parent.selector ?? "").trim().replace(/\s+/g, " ")})`);
+    }
+    parent = parent.parent;
+  }
+  return parts.reverse().join(" > ");
+}
+
+function collectDirectDecls(rule) {
+  const props = new Map();
+  rule.each((node) => {
+    if (node.type !== "decl") return;
+    const prop = node.prop.startsWith("--") ? node.prop : node.prop.toLowerCase();
+    const baseValue = node.value.trim().replace(/\s+/g, " ");
+    props.set(prop, node.important ? `${baseValue} !important` : baseValue);
+  });
+  return props;
+}
+
+function checkDuplicateSelectors(root, file, failures) {
+  const rulesByScope = new Map();
+  const historyByKey = new Map();
+
+  root.walkRules((rule) => {
+    const selectors = (rule.selectors ?? [])
+      .map((rawSel) => rawSel.trim().replace(/\s+/g, " "))
+      .filter(Boolean);
+    if (selectors.length === 0) return;
+
+    const selectorSet = new Set(selectors);
+    const props = collectDirectDecls(rule);
+    if (props.size === 0) return;
+
+    const scopeKey = buildRuleScopeKey(rule);
+    let scopeRules = rulesByScope.get(scopeKey);
+    if (!scopeRules) {
+      scopeRules = [];
+      rulesByScope.set(scopeKey, scopeRules);
+    }
+
+    const line = rule.source?.start?.line ?? 1;
+    const record = { scopeIndex: scopeRules.length, line, selectorSet, props };
+
+    for (const sel of selectorSet) {
+      const key = `${scopeKey}\0${sel}`;
+      const previous = historyByKey.get(key) ?? [];
+      for (const prev of previous) {
+        const conflicts = [];
+        for (const [prop, val] of props) {
+          if (prev.props.has(prop) && prev.props.get(prop) !== val) {
+            conflicts.push(`${prop}: ${prev.props.get(prop)} vs ${val}`);
+          }
+        }
+        if (conflicts.length === 0) continue;
+        // 放行紧跟在逗号组合规则后的同组单选择器成员特化块（如 .a, .b 后连续写 .a 与 .b）
+        const isGroupedSpecialization =
+          prev.selectorSet.size > 1 &&
+          record.selectorSet.size === 1 &&
+          scopeRules.slice(prev.scopeIndex + 1, record.scopeIndex).every((mid) => {
+            if (mid.selectorSet.size !== 1) return false;
+            const [midSel] = mid.selectorSet;
+            return prev.selectorSet.has(midSel);
+          });
+        if (!isGroupedSpecialization) {
+          failures.push(
+            `[no-duplicate-selector] ${file}:${line} 选择器 "${sel}" 与第 ${prev.line} 行同作用域规则存在属性冲突 (${conflicts.join("; ")})`,
+          );
+        }
+      }
+      previous.push(record);
+      historyByKey.set(key, previous);
+    }
+    scopeRules.push(record);
+  });
 }
 
 function checkHoverActiveSpecificity(root, file, failures) {
@@ -1061,7 +1219,7 @@ export function checkCssFileBudget(files) {
     if (file === "src/style.css") continue;
     if (!ALLOWED_STYLE_FILES.has(file)) {
       failures.push(
-        `[css-file-budget] 非定稿样式文件 "${file}"（仅允许 src/style.css 与 src/styles/ 下定稿的 9 个 CSS 文件）`,
+        `[css-file-budget] 非定稿样式文件 "${file}"（仅允许 src/style.css 与 src/styles/ 下定稿的 11 个 CSS 文件）`,
       );
     }
   }
@@ -1084,11 +1242,17 @@ if (import.meta.main) {
       continue;
     }
     const source = fs.readFileSync(file, "utf8");
+    const lineCount = countLines(source);
+    if (lineCount > CSS_FILE_SIZE_WARN_LINES) {
+      process.stderr.write(
+        `[warn:css-file-size] ${file} 为 ${lineCount} 行（超过 ${CSS_FILE_SIZE_WARN_LINES} 行拆分建议）\n`,
+      );
+    }
     failures.push(...inspectStylesheet(source, file));
   }
 
   if (failures.length > 0) {
     process.stderr.write(`${failures.join("\n")}\n`);
-    process.exit(1);
+    process.exitCode = 1;
   }
 }

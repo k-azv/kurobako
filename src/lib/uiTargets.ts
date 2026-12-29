@@ -3,8 +3,11 @@ const textEntryControls =
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
 const toolShortcutBlockedSelector = `${textEntrySelector},.canvas-search-bar,.canvas-minimap,audio,video,[role='slider'],.media-scrubber,[data-media-playback-control]`;
 const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem'],[role='menuitemradio'],.audio-version-track`;
+// 触发条件：焦点位于表单、下拉、滑块或菜单控件上按下 Space；
+// 移除后故障：媒体编辑器会拦截 Space 键并误切播放/暂停或画布抓手平移模式；
+// 守卫测试：tests/imageInpaintIntegration.test.tsx
 const mediaEditorSpaceBlockedSelector =
-  "input,textarea,select,button,a[href],[contenteditable='true'],[contenteditable=''],[role='slider'],[role='textbox'],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem'],[role='menuitemradio']";
+  "input,textarea,select,button,a[href],[contenteditable='true'],[contenteditable=''],[role='slider'],[role='textbox'],[role='button'],[role='combobox'],[role='switch'],[role='checkbox'],[role='menuitem'],[role='menuitemradio'],[aria-haspopup]";
 
 const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .canvas-search-bar, .canvas-minimap, .hud-pill, .task-trigger, .canvas-view-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
 

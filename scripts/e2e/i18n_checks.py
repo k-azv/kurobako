@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from e2e import db, dom
+from e2e.dom_physical_audit import PROJECT_CARD_OVERLAP_PAIRS, assert_physical_dom_health
 from e2e.harness import Automation, wait_for
 from e2e.media_fixtures import write_png
 
@@ -342,6 +343,9 @@ def verify_project_management_i18n(
     if tag == "en":
         assert_no_cjk(automation, "en pinned sections")
     assert_layout_clean(automation, f"{tag} pinned sections")
+    assert_physical_dom_health(
+        automation, f"{tag} pinned sections", allow_overlap_pairs=PROJECT_CARD_OVERLAP_PAIRS
+    )
 
     dom.click(automation, f"[data-testid=project-card-more-{project_id}]")
     dom.wait_selector(automation, "[data-testid=project-card-menu]", f"{tag} pinned menu", visible=True)
@@ -406,6 +410,7 @@ def verify_project_management_i18n(
     if tag == "en":
         assert_no_cjk(automation, "en delete dialog")
     assert_layout_clean(automation, f"{tag} delete dialog")
+    assert_physical_dom_health(automation, f"{tag} delete dialog")
     dom.click(automation, "[data-testid=delete-project-confirm]")
     dom.wait_selector(automation, "[data-testid=delete-project-dialog]", f"{tag} delete dialog closed", absent=True)
     wait_for(
@@ -471,6 +476,9 @@ def verify_project_management_i18n(
     if tag == "en":
         assert_no_cjk(automation, "en final project home")
     assert_layout_clean(automation, f"{tag} final project home")
+    assert_physical_dom_health(
+        automation, f"{tag} final project home", allow_overlap_pairs=PROJECT_CARD_OVERLAP_PAIRS
+    )
 
 
 def verify_project_delete_blocked_i18n(
@@ -498,6 +506,7 @@ def verify_project_delete_blocked_i18n(
     if tag == "en":
         assert_no_cjk(automation, "en delete blocked dialog")
     assert_layout_clean(automation, f"{tag} delete blocked dialog")
+    assert_physical_dom_health(automation, f"{tag} delete blocked dialog")
     dom.click(automation, "[data-testid=delete-project-open]")
     dom.wait_selector(automation, "[data-testid=delete-project-dialog]", f"{tag} blocked dialog closed", absent=True)
     wait_for(
@@ -566,6 +575,7 @@ def verify_canvas_minimap_i18n(
     if tag != "zh-Hans":
         assert_no_cjk(automation, f"{scope} canvas minimap")
     assert_layout_clean(automation, f"{scope} canvas minimap")
+    assert_physical_dom_health(automation, f"{scope} canvas minimap")
 
 def verify_canvas_search_i18n(
     automation: Automation, tag: str, expected: dict[str, Any]
@@ -1132,6 +1142,7 @@ def assert_batch_export_layout_clean(automation: Automation, label: str) -> None
     )
     if violations:
         raise AssertionError(f"batch export layout overflow on {label}: {violations}")
+    assert_physical_dom_health(automation, label)
 
 
 def verify_batch_export_i18n(
@@ -1482,7 +1493,7 @@ def assert_image_editor_layout_clean(
         const footerButtons = checkButtonContainer(footer, "footer");
         if (footer && expectCrop) {
           const actualBtn = footerButtons.find((b) => b.innerText.trim().includes("100%"));
-          const resetBtn = footer.querySelector(".image-editor-secondary-controls > button");
+          const resetBtn = footer.querySelector("[data-testid=image-crop-reset]");
           if (!actualBtn) violations.push({kind: "footer-actual-size-missing"});
           if (!resetBtn || !footerButtons.includes(resetBtn)) violations.push({kind: "footer-reset-missing"});
         }
@@ -1500,6 +1511,7 @@ def assert_image_editor_layout_clean(
     )
     if violations:
         raise AssertionError(f"image editor layout overflow on {label}: {violations}")
+    assert_physical_dom_health(automation, label)
 
 
 def verify_image_crop_i18n(
@@ -1632,6 +1644,7 @@ def verify_image_crop_i18n(
         if tag != "zh-Hans":
             assert_no_cjk(automation, f"{scope} viewer source info drawer")
         assert_layout_clean(automation, f"{scope} viewer source info drawer")
+        assert_physical_dom_health(automation, f"{scope} viewer source info drawer")
         if not label_suffix:
             overlap = automation.eval(
                 "const t=document.querySelector('[data-testid=viewer-metadata-panel] header span').getBoundingClientRect();"
@@ -1828,6 +1841,7 @@ def verify_image_inpaint_i18n(
         if tag != "zh-Hans":
             assert_no_cjk(automation, f"{scope} inpaint metadata drawer")
         assert_layout_clean(automation, f"{scope} inpaint metadata drawer")
+        assert_physical_dom_health(automation, f"{scope} inpaint metadata drawer")
         if not label_suffix:
             overlap = automation.eval(
                 "const t=document.querySelector('[data-testid=viewer-metadata-panel] header span').getBoundingClientRect();"
@@ -2104,6 +2118,7 @@ def verify_video_extract_frame_i18n(
         if tag != "zh-Hans":
             assert_no_cjk(automation, f"{scope} frame source info drawer")
         assert_layout_clean(automation, f"{scope} frame source info drawer")
+        assert_physical_dom_health(automation, f"{scope} frame source info drawer")
         _assert_viewer_drawer_no_overlap(automation, f"{scope} frame source info drawer")
         _close_localized_viewer(automation, f"{scope} frame source info")
 
@@ -2154,6 +2169,7 @@ def verify_video_extract_frame_i18n(
         if tag != "zh-Hans":
             assert_no_cjk(automation, f"{scope} video viewer extract menu and drawer")
         assert_layout_clean(automation, f"{scope} video viewer extract menu and drawer")
+        assert_physical_dom_health(automation, f"{scope} video viewer extract menu and drawer")
         dom.press_escape(automation, "[data-testid=viewer-extract-frame-menu]")
         dom.wait_selector(automation, "[data-testid=viewer-extract-frame-menu]", f"{scope} viewer extract orb menu closed", absent=True)
         _close_localized_viewer(automation, f"{scope} video viewer")

@@ -203,3 +203,7 @@ export function formatFrameRate(fps: number): string {
   }).format(fps);
   return `${formatted} fps`;
 }
+
+export function formatShortcutHint(label: string, shortcut: string): string {
+  return `${label} (${shortcut})`;
+}

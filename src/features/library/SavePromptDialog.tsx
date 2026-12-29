@@ -369,7 +369,7 @@ function SavePromptDialogContent({
               {messages.librarySavePromptDescription()}
             </DialogDescription>
           </DialogHeader>
-          <div className="library-scroll scroll-fade-bottom flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pb-3.5">
+          <div className="library-scroll ui-scroll-fade-bottom flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pb-3.5">
             {loading ? (
               <div className="flex min-h-[150px] items-center justify-center gap-2 text-xs text-ink-muted">
                 <LoaderCircle className="spin" size={18} />
@@ -385,7 +385,7 @@ function SavePromptDialogContent({
                     autoFocus
                     radius="sm"
                     size="md"
-                    className="h-[34px] px-2.5 text-xs"
+                    className="h-8.5 px-2.5 text-xs"
                     data-testid="save-prompt-name"
                     value={name}
                     placeholder={suggestedName}
@@ -542,7 +542,7 @@ function PromptAttachmentsSection({
   const { messages } = useLocale();
   const checkboxPrefix = useId();
   return (
-    <section className="grid gap-[7px]">
+    <section className="grid gap-2">
       <header className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
         <span>{messages.librarySectionReferenceImages()}</span>
         <small className="font-mono text-[11px] font-medium whitespace-nowrap tabular-nums text-ink-muted">
@@ -550,21 +550,21 @@ function PromptAttachmentsSection({
         </small>
       </header>
       {imageInputs.length ? (
-        <div className="library-scroll grid max-h-[230px] gap-[5px] overflow-y-auto">
+        <div className="library-scroll grid max-h-[230px] gap-1.5 overflow-y-auto">
           {imageInputs.map((input) => {
             if (!isAvailableAttachment(input)) {
               const removedName = input.name || messages.libraryHistoricalRefImageFallback();
               return (
                 <div
                   key={input.slot_index}
-                  className="flex min-w-0 cursor-default items-center gap-[9px] rounded-sm border border-border-subtle bg-interactive-subtle p-1.5 text-ink-muted"
+                  className="flex min-w-0 cursor-default items-center gap-2 rounded-sm border border-border-subtle bg-interactive-subtle p-1.5 text-ink-muted"
                   data-testid={`save-prompt-attachment-removed-${input.slot_index}`}
                   data-removed="true"
                 >
                   <MediaFrame
                     radius="xs"
                     rim={false}
-                    className="grid h-[34px] w-11 flex-none place-items-center bg-base text-ink-muted"
+                    className="grid h-8.5 w-11 flex-none place-items-center bg-base text-ink-muted"
                   >
                     <CircleSlash2 size={18} />
                   </MediaFrame>
@@ -592,7 +592,7 @@ function PromptAttachmentsSection({
               <div
                 key={input.slot_index}
                 className={cn(
-                  "flex min-w-0 items-center gap-[9px] rounded-sm border p-1.5 transition-colors duration-150 ease-optical",
+                  "flex min-w-0 items-center gap-2 rounded-sm border p-1.5 transition-colors duration-150 ease-optical",
                   isSelected
                     ? "border-border-emphasis bg-interactive-rest"
                     : "border-border-subtle bg-interactive-subtle",
@@ -603,7 +603,7 @@ function PromptAttachmentsSection({
                 <label
                   htmlFor={checkboxID}
                   className={cn(
-                    "flex min-w-0 flex-1 items-center gap-[9px]",
+                    "flex min-w-0 flex-1 items-center gap-2",
                     saving ? "cursor-not-allowed" : "cursor-pointer",
                   )}
                 >
@@ -611,7 +611,7 @@ function PromptAttachmentsSection({
                     as="span"
                     radius="xs"
                     rim={false}
-                    className="grid h-[34px] w-11 flex-none place-items-center bg-base text-ink-muted [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                    className="grid h-8.5 w-11 flex-none place-items-center bg-base text-ink-muted [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
                   >
                     <MediaAssetVisual
                       kind="image"
@@ -650,7 +650,7 @@ function PromptAttachmentsSection({
           })}
         </div>
       ) : (
-        <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
+        <p className="m-0 rounded-sm border border-dashed border-border-subtle p-3 text-xs text-ink-muted">
           {messages.librarySavePromptNoRefImages()}
         </p>
       )}

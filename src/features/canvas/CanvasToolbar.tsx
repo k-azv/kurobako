@@ -72,7 +72,7 @@ function CanvasNodeCreateMenu({
         className="min-w-[156px] p-1.5"
         finalFocus={() => !(handoffsFocusOnCreate && pickedRef.current)}
       >
-        <PopoverTitle className="block px-[9px] pt-1.5 pb-[7px] text-[11px] font-semibold text-ink-muted">
+        <PopoverTitle className="block px-2 pt-1.5 pb-2 text-[11px] font-semibold text-ink-muted">
           {messages.canvasNewNodeHeading()}
         </PopoverTitle>
         <div className="grid gap-0.5">
@@ -80,7 +80,7 @@ function CanvasNodeCreateMenu({
             <Button
               key={kind}
               variant="ghost"
-              className="h-auto w-full justify-start gap-[9px] rounded-xs px-2.5 py-2 text-left text-[11.5px] font-semibold text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+              className="h-auto w-full justify-start gap-2 rounded-xs px-2.5 py-2 text-left text-[11.5px] font-semibold text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
               data-testid={`add-${kind}`}
               onClick={() => {
                 pickedRef.current = true;
@@ -134,7 +134,7 @@ export function CanvasToolbar({
       onClick={(event) => event.stopPropagation()}
     >
       <CanvasNodeCreateMenu
-        triggerClassName="grid size-[34px] cursor-pointer place-items-center rounded-pill border-0 bg-accent text-ink-inverse transition-[background-color,color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.95]"
+        triggerClassName="grid size-8.5 cursor-pointer place-items-center rounded-pill border-0 bg-accent text-ink-inverse transition-[background-color,color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.95]"
         triggerContent={<Plus size={17} strokeWidth={2.1} />}
         triggerTestID="toolbar-add"
         tooltipSide="right"
@@ -200,7 +200,7 @@ export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): Re
       aria-label={messages.canvasEmptyGuideAriaLabel()}
     >
       <CanvasNodeCreateMenu
-        triggerClassName="pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-pill border-0 bg-interactive-active px-[13px] text-[12px] font-semibold text-ink-primary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-strong active:scale-[0.97]"
+        triggerClassName="pointer-events-auto inline-flex h-8.5 cursor-pointer items-center gap-2 rounded-pill border-0 bg-interactive-active px-3.5 text-[12px] font-semibold text-ink-primary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-strong active:scale-[0.97]"
         triggerContent={
           <>
             <Plus size={15} />
@@ -214,7 +214,7 @@ export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): Re
       <Button
         variant="ghost"
         size="md"
-        className="pointer-events-auto h-[34px] gap-[7px] px-3.5 text-[12px] font-semibold text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+        className="pointer-events-auto h-8.5 gap-2 px-3.5 text-[12px] font-semibold text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
         data-testid="empty-canvas-import"
         onClick={() => {
           void onImport();

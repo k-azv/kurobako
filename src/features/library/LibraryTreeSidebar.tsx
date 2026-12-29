@@ -264,7 +264,7 @@ function LibraryTreeRow({
   return (
     <>
       <div
-        className="group flex h-[30px] min-h-[30px] min-w-0 items-center gap-0.5 rounded-xs pr-1 transition-colors duration-150 ease-optical"
+        className="group flex h-7.5 min-h-[30px] min-w-0 items-center gap-0.5 rounded-xs pr-1 transition-colors duration-150 ease-optical"
         style={{ paddingLeft: `${6 + Math.min(depth, 5) * 10}px` }}
         data-drop-folder-id={folder.id}
         data-drop-active={shared.dropTargetFolderID === folder.id ? "true" : undefined}
@@ -272,7 +272,7 @@ function LibraryTreeRow({
         {hasChildren ? (
           <button
             type="button"
-            className="grid h-[22px] w-3.5 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
+            className="grid h-5.5 w-3.5 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
             aria-label={
               isExpanded
                 ? messages.libraryFolderCollapseAriaLabel(folder.name)
@@ -288,13 +288,13 @@ function LibraryTreeRow({
           </button>
         ) : (
           <span
-            className="grid h-[22px] w-3.5 flex-none place-items-center rounded-xs text-ink-muted"
+            className="grid h-5.5 w-3.5 flex-none place-items-center rounded-xs text-ink-muted"
             aria-hidden="true"
           />
         )}
         {renaming ? (
           <InlineNameInput
-            className="h-[26px] min-w-0 flex-1 bg-input-hover font-normal"
+            className="h-6.5 min-w-0 flex-1 bg-input-hover font-normal"
             initialValue={folder.name}
             testID={`library-folder-rename-${folder.id}`}
             ariaLabel={messages.libraryRenameFolderAriaLabel(folder.name)}
@@ -305,7 +305,7 @@ function LibraryTreeRow({
           <TreeItemTooltipButton
             aria-current={isActive ? "location" : undefined}
             className={cn(
-              "flex h-[30px] min-h-[30px] w-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-1.5 text-left text-xs transition-colors duration-150 ease-optical",
+              "flex h-7.5 min-h-[30px] w-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-1.5 text-left text-xs transition-colors duration-150 ease-optical",
               isActive
                 ? "bg-interactive-active font-semibold text-ink-primary"
                 : "text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
@@ -331,7 +331,7 @@ function LibraryTreeRow({
           <MenuTrigger
             type="button"
             className={cn(
-              "grid size-[22px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,opacity] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary aria-expanded:opacity-100",
+              "grid size-5.5 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,opacity] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary aria-expanded:opacity-100",
               isActive
                 ? "opacity-100"
                 : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
@@ -495,7 +495,7 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
   const rootActive = folderFilter === "";
   const treeItemClass = (active: boolean) =>
     cn(
-      "flex h-[30px] min-h-[30px] w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-[7px] text-left text-xs transition-colors duration-150 ease-optical",
+      "flex h-7.5 min-h-[30px] w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-2 text-left text-xs transition-colors duration-150 ease-optical",
       active
         ? "bg-interactive-active font-semibold text-ink-primary"
         : "text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
@@ -507,7 +507,7 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
       variant="sunken"
       rim="none"
       radius="md"
-      className="flex w-44 flex-none flex-col gap-[3px] overflow-hidden bg-input p-2 md:w-[224px]"
+      className="flex w-44 flex-none flex-col gap-1 overflow-hidden bg-input p-2 md:w-[224px]"
       aria-label={
         scope === "global-library"
           ? messages.libraryTreeGlobalAriaLabel()
@@ -668,7 +668,7 @@ export function FolderMoveDialog({
         </DialogHeader>
         <div
           ref={listboxRef}
-          className="library-scroll flex max-h-[260px] flex-col gap-0.5 overflow-y-auto rounded-sm border border-border-subtle bg-input p-[5px]"
+          className="library-scroll flex max-h-[260px] flex-col gap-0.5 overflow-y-auto rounded-sm border border-border-subtle bg-input p-1.5"
           role="listbox"
           aria-label={messages.libraryMoveTargetListAriaLabel()}
           onKeyDown={handleListboxKeyDown}
@@ -938,7 +938,7 @@ export function FolderSelect({
           }
         }}
       >
-        <SelectTrigger type="button" className="w-full px-[11px]" data-testid={testID}>
+        <SelectTrigger type="button" className="w-full px-3" data-testid={testID}>
           <SelectValue>
             {(current) =>
               labelMap.get(String(current ?? ROOT_FOLDER_VALUE)) ?? messages.libraryRootFolder()

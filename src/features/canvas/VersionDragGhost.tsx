@@ -63,8 +63,8 @@ export function VersionDragGhost({ ghost }: { ghost: VersionDragGhostState }): R
       aria-hidden="true"
     >
       {ghost.kind === "audio" ? (
-        <div className="flex h-[38px] items-center gap-2 rounded-sm bg-glass-popover px-2.5 opacity-90 shadow-hud-pill ring-1 ring-inset ring-rim-highlight">
-          <span className="flex h-[18px] items-center gap-[1.5px]">
+        <div className="flex h-9.5 items-center gap-2 rounded-sm bg-glass-popover px-2.5 opacity-90 shadow-hud-pill ring-1 ring-inset ring-rim-highlight">
+          <span className="flex h-4.5 items-center gap-0.5">
             {VERSION_WAVEFORM_HEIGHTS.map((height, index) => (
               <span
                 key={`${height}-${index}`}
@@ -83,7 +83,7 @@ export function VersionDragGhost({ ghost }: { ghost: VersionDragGhostState }): R
           style={{ width: `${mediaSize!.width}px`, height: `${mediaSize!.height}px` }}
         >
           <VersionVisual version={ghost.version} kind={ghost.kind} />
-          <span className="absolute top-[3px] left-[3px] rounded-micro bg-media-overlay px-[4px] py-px font-mono text-[11px] font-semibold leading-[1.15] tabular-nums text-ink-primary">
+          <span className="absolute top-[3px] left-[3px] rounded-micro bg-media-overlay px-1 py-px font-mono text-[11px] font-semibold leading-[1.15] tabular-nums text-ink-primary">
             {badge}
           </span>
         </div>

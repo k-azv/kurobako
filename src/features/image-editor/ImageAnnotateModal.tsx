@@ -941,6 +941,7 @@ export function ImageAnnotateModal({
         sourceURL={sourceURL}
         sourceAlt={sourceName}
         submitting={submitting}
+        hasUnsavedChanges={effectiveCount > 0}
         errorBanner={submitError}
         onClose={requestClose}
         onEscapeDismiss={handleEscapeDismiss}

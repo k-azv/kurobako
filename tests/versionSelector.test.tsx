@@ -721,7 +721,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     activeSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
     const imageView = await render(<Harness initialVersions={versions} kind="image" />);
     const trigger = imageView.byTestID("version-trigger-node");
-    expect(trigger.className).toContain("h-[34px]");
+    expect(trigger.className).toContain("h-8.5");
     expect(trigger.className).toContain("w-[52px]");
     await act(async () => {
       trigger.focus();
@@ -730,7 +730,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     const frames = trigger.querySelectorAll<HTMLElement>(":scope > span.version-stack-card");
     expect(frames).toHaveLength(2);
     expect(trigger.textContent?.trim()).toBe("");
-    expect(frames[0]!.className).toContain("h-[26px]");
+    expect(frames[0]!.className).toContain("h-6.5");
     expect(frames[0]!.className).toContain("w-[42px]");
     expect(frames[0]!.className).toContain("version-stack-card");
     expect(frames[0]!.style.getPropertyValue("--stack-x")).toBe("-3px");
@@ -743,7 +743,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     expect(nodesCss).toContain("translate: var(--stack-hover-x, 0px) var(--stack-hover-y, 0px)");
     await tap(imageView, "version-trigger-node");
     const thumbBox = imageView.container.querySelector<HTMLElement>('[data-version-id="v1"]')!;
-    expect(thumbBox.className).toContain("h-[29px]");
+    expect(thumbBox.className).toContain("h-7");
     expect(thumbBox.className).toContain("w-[44px]");
     expect(thumbBox.querySelector(".sr-only")).toBeNull();
     await imageView.unmount();

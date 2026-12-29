@@ -81,7 +81,7 @@ export function MediaAssetVisual({
   return (
     <span
       className={cn(
-        "media-asset-icon flex size-full flex-col items-center justify-center gap-[3px] bg-base text-ink-secondary",
+        "media-asset-icon flex size-full flex-col items-center justify-center gap-1 bg-base text-ink-secondary",
         kind === "audio" && "text-ink-primary",
       )}
       aria-hidden="true"
@@ -136,8 +136,8 @@ export function VersionVisual({
   }
   if (kind === "audio") {
     return (
-      <span className="version-audio-preview grid size-full place-items-center gap-[5px] bg-sunken">
-        <span className="flex h-6 items-center gap-[3px]" aria-hidden="true">
+      <span className="version-audio-preview grid size-full place-items-center gap-1.5 bg-sunken">
+        <span className="flex h-6 items-center gap-1" aria-hidden="true">
           {VERSION_WAVEFORM_HEIGHTS.map((height, index) => (
             <i
               key={`${height}-${index}`}

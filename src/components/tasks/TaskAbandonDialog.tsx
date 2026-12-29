@@ -64,7 +64,7 @@ function TaskAbandonActions({
 }: TaskAbandonActionsProps): React.JSX.Element {
   const { messages } = useLocale();
   return (
-    <footer className="mt-[18px] flex flex-wrap justify-end gap-1.5">
+    <footer className="mt-4.5 flex flex-wrap justify-end gap-1.5">
       <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
         {messages.sharedActionBack()}
       </Button>
@@ -139,7 +139,7 @@ function TaskAbandonStatus({
       ) : null}
       {queryError ? (
         <p
-          className="mt-2 mb-0 rounded-sm bg-status-failed-soft px-2 py-[7px] text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
+          className="mt-2 mb-0 rounded-sm bg-status-failed-soft px-2 py-2 text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
           data-testid="task-abandon-query-error"
           role="alert"
         >
@@ -148,7 +148,7 @@ function TaskAbandonStatus({
       ) : null}
       {actionError ? (
         <p
-          className="mt-2 mb-0 rounded-sm bg-status-failed-soft px-2 py-[7px] text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
+          className="mt-2 mb-0 rounded-sm bg-status-failed-soft px-2 py-2 text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
           data-testid="task-abandon-action-error"
           role="alert"
         >
@@ -296,7 +296,7 @@ export function TaskAbandonDialog({
           closeDisabled={busy}
           onClose={onClose}
         >
-          <div className="flex items-start gap-[11px]">
+          <div className="flex items-start gap-3">
             <span
               className="grid size-8 flex-none place-items-center rounded-sm bg-status-warning-soft text-status-warning"
               aria-hidden="true"
@@ -304,7 +304,7 @@ export function TaskAbandonDialog({
               <CircleAlert size={18} />
             </span>
             <div className="min-w-0">
-              <DialogTitle className="mt-0 mb-[3px] text-sm leading-[1.4] font-semibold text-ink-primary">
+              <DialogTitle className="mt-0 mb-1 text-sm leading-[1.4] font-semibold text-ink-primary">
                 {title}
               </DialogTitle>
               <p className="m-0 font-mono text-[11px] leading-[1.4] text-ink-muted tabular-nums">
@@ -314,7 +314,7 @@ export function TaskAbandonDialog({
           </div>
         </DialogHeader>
 
-        <DialogDescription className="mt-4 mb-0 rounded-sm border border-status-warning-border bg-status-warning-soft px-2.5 py-[9px] text-xs leading-[1.55] text-ink-secondary">
+        <DialogDescription className="mt-4 mb-0 rounded-sm border border-status-warning-border bg-status-warning-soft px-2.5 py-2 text-xs leading-[1.55] text-ink-secondary">
           {description}
         </DialogDescription>
 

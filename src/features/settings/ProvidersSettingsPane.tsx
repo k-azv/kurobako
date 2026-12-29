@@ -492,7 +492,7 @@ export function ProvidersSettingsPane({
   } else if (protectedMode) {
     rightPane = (
       <div
-        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-[22px] py-5"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-5.5 py-5"
         data-testid="providers-protection-details"
       >
         <div className="flex max-w-[760px] flex-col">
@@ -606,7 +606,7 @@ export function ProvidersSettingsPane({
       data-target-provider-id={targetProviderId ?? ""}
     >
       {protectedMode && closeButton ? (
-        <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[18px] pl-[22px]">
+        <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-4.5 pl-5.5">
           <span className="m-0 truncate text-[15px] font-semibold text-ink-primary">
             {headerTitle ?? messages.settingsNavProviders()}
           </span>
@@ -630,7 +630,7 @@ export function ProvidersSettingsPane({
 
       {stateError && !isInitialError ? (
         <div
-          className="flex flex-none items-center justify-between gap-3 border-b border-status-failed-border bg-status-failed-soft py-2 pr-[56px] pl-[18px] text-xs text-status-failed"
+          className="flex flex-none items-center justify-between gap-3 border-b border-status-failed-border bg-status-failed-soft py-2 pr-14 pl-4.5 text-xs text-status-failed"
           data-testid="providers-state-error"
           role="alert"
         >
@@ -654,7 +654,7 @@ export function ProvidersSettingsPane({
             <div
               className={cn(
                 "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2 pb-4",
-                railRows.length > 6 && "scroll-fade-bottom",
+                railRows.length > 6 && "ui-scroll-fade-bottom",
               )}
               data-testid="providers-rail-list"
               role="list"
@@ -697,7 +697,7 @@ export function ProvidersSettingsPane({
                         {row.dirtyRow ? (
                           <>
                             <span
-                              className="size-[6px] flex-none rounded-full bg-ink-primary"
+                              className="size-1.5 flex-none rounded-full bg-ink-primary"
                               data-testid="provider-dirty-dot"
                               aria-hidden="true"
                             />

@@ -167,6 +167,8 @@ describe("style token guard", () => {
     const srcs = walk(SRC, [".ts", ".tsx"]).map(rel);
     expect(sheets).toContain("src/styles/tokens.css");
     expect(sheets).toContain("src/styles/ui-primitives.css");
+    expect(sheets).toContain("src/styles/viewer.css");
+    expect(sheets).toContain("src/styles/editors.css");
     expect(sheets).not.toContain("src/styles/tokens-base.css");
     expect(srcs).toContain("src/App.tsx");
     expect(srcs.length).toBeGreaterThan(10);
@@ -389,13 +391,31 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
 `;
     expect(inspectStylesheet(okFeatureCss, "src/styles/feature.css")).toEqual([]);
 
-    const okPrimitivesCss = `
-.ui-popover[data-starting-style] {
-  transform-origin: var(--transform-origin);
-  box-shadow: 0 0 0 4px var(--focus-media-backdrop);
-}
-`;
+    const okPrimitivesCss = `.ui-popover[data-starting-style] { transform-origin: var(--transform-origin); box-shadow: 0 0 0 4px var(--focus-media-backdrop); }
+.media-scrubber-root[data-dragging] .media-scrubber-thumb { opacity: 1; }
+.volume-popover, .effort-level-pill.is-active, .ink-color-swatch, .spin { opacity: 1; }`;
     expect(inspectStylesheet(okPrimitivesCss, "src/styles/ui-primitives.css")).toEqual([]);
+
+    const prefixViolations = inspectStylesheet(
+      `.viewer-filmstrip-item { opacity: 1; }\n.ui-popover:not(.canvas-node) { opacity: 1; }`,
+      "src/styles/ui-primitives.css",
+    );
+    expect(prefixViolations.some((msg) => msg.includes("[ui-primitives-prefix-whitelist]") && msg.includes(".viewer-filmstrip-item"))).toBe(true);
+    expect(prefixViolations.some((msg) => msg.includes("[ui-primitives-prefix-whitelist]") && msg.includes(".canvas-node"))).toBe(true);
+
+    const scopedBaseUiViolations = inspectStylesheet(
+      `.volume-popover[data-disabled] { opacity: 0.5; }
+.ui-button, .effort-level-pill[data-disabled] { opacity: 0.5; }
+.ui-popover, .ink-color-swatch { transform-origin: var(--transform-origin); }`,
+      "src/styles/ui-primitives.css",
+    );
+    expect(scopedBaseUiViolations.some((msg) => msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes(".volume-popover[data-disabled]"))).toBe(true);
+    expect(scopedBaseUiViolations.some((msg) => msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes(".effort-level-pill[data-disabled]"))).toBe(true);
+    expect(scopedBaseUiViolations.some((msg) => msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("--transform-origin"))).toBe(true);
+
+    expect(ALLOWED_STYLE_FILES.size).toBe(11);
+    expect(ALLOWED_STYLE_FILES.has("src/styles/viewer.css")).toBe(true);
+    expect(ALLOWED_STYLE_FILES.has("src/styles/editors.css")).toBe(true);
     expect(checkCssFileBudget(Array.from(ALLOWED_STYLE_FILES))).toEqual([]);
     expect(checkCssFileBudget(["src/style.css"])).toEqual([]);
     expect(checkCssFileBudget(["src/styles/extra.css"])).toHaveLength(1);
@@ -1002,17 +1022,40 @@ ${prepareCssForTestDom(compiled)}
     expect(ok).toHaveLength(0);
   });
 
+  test("inspectTailwindClassString blocks arbitrary pixel spacing and control heights while allowing container bounds and expressions", () => {
+    const badFailures: string[] = [];
+    inspectTailwindClassString(
+      "h-[25px] h-[length:33px] gap-[5px] px-[7px] ps-[5px] pe-[5px] ms-[5px] me-[5px] pbs-[5px] pbe-[5px] mbs-[5px] mbe-[5px] hover:p-[7px] max-[760px]:px-[7px]! -mt-[3px] mt-[-7px] p-[7px_9px] p-[0_9px] [padding:7px] [padding:0_9px] [height:25px] [gap:5px] [margin:12px_auto] [padding:4px_5%] [gap:10px_normal] [margin:12px_calc(100%-4px)]",
+      { location: "test.tsx:1" },
+      new Set<string>(),
+      badFailures,
+    );
+    expect(badFailures).toHaveLength(26);
+    for (const msg of badFailures) {
+      expect(msg).toContain("[no-arbitrary-spacing-or-control-height]");
+    }
+
+    const okFailures: string[] = [];
+    inspectTailwindClassString(
+      "h-8 gap-1.5 min-h-[240px] max-h-[400px] w-[320px] min-w-[120px] max-w-[640px] h-[min(68vh,600px)] h-[calc(100vh-24px)] p-[0] [padding:0] [padding:0px_auto] [margin:0_auto] [padding:100%] [height:calc(100%-12px)] [height:min(68vh,600px)] [height:clamp(12px,2vw,24px)] [padding:var(--space-sm)]",
+      { location: "test.tsx:2" },
+      new Set<string>(),
+      okFailures,
+    );
+    expect(okFailures).toHaveLength(0);
+  });
+
   test("inspectStylesheet blocks :hover rules that override .is-active background or color", () => {
     const bad = inspectStylesheet(
-      `.demo-btn:hover:not(:disabled) { background: var(--interactive-strong); }
-       .demo-btn.is-active { background: var(--accent-primary); color: var(--ink-inverse); }`,
+      `.ui-demo-btn:hover:not(:disabled) { background: var(--interactive-strong); }
+       .ui-demo-btn.is-active { background: var(--accent-primary); color: var(--ink-inverse); }`,
       "src/styles/ui-primitives.css",
     );
     expect(bad.some((msg) => msg.includes("[hover-overrides-active]"))).toBe(true);
 
     const ok = inspectStylesheet(
-      `.demo-btn:hover:not(:disabled):not(.is-active) { background: var(--interactive-strong); }
-       .demo-btn.is-active { background: var(--accent-primary); color: var(--ink-inverse); }`,
+      `.ui-demo-btn:hover:not(:disabled):not(.is-active) { background: var(--interactive-strong); }
+       .ui-demo-btn.is-active { background: var(--accent-primary); color: var(--ink-inverse); }`,
       "src/styles/ui-primitives.css",
     );
     expect(ok).toHaveLength(0);

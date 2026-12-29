@@ -133,7 +133,7 @@ function MentionThumbnail({
   return (
     <span
       className={cn(
-        "grid size-[26px] flex-none place-items-center overflow-hidden rounded-xs border border-border-subtle bg-interactive-subtle [&_img]:size-full [&_img]:object-cover",
+        "grid size-6.5 flex-none place-items-center overflow-hidden rounded-xs border border-border-subtle bg-interactive-subtle [&_img]:size-full [&_img]:object-cover",
         dimmed && "opacity-65",
       )}
     >
@@ -233,7 +233,7 @@ function AttachedMentionRow({
             preview={item.slot.design_sheet}
             missing={item.slot.design_sheet?.missing}
             invalid={!item.valid}
-            sizeClassName="size-[26px]"
+            sizeClassName="size-6.5"
           />
         </span>
       ) : (
@@ -436,7 +436,7 @@ function DesignSheetMentionRow({
       }}
     >
       <span className={cn("flex-none", blocked && "opacity-65")}>
-        <DesignSheetStackedThumb preview={preview} sizeClassName="size-[26px]" />
+        <DesignSheetStackedThumb preview={preview} sizeClassName="size-6.5" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-px">
         <span

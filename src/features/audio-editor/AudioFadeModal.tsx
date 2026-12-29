@@ -763,6 +763,7 @@ export function AudioFadeModal({
         sourceName={sourceName}
         closeLabel={messages.audioFadeClose()}
         busy={submitting}
+        hasUnsavedChanges={isDirty}
         testID="audio-fade-modal"
         initialFocus={stageRef}
         onRequestClose={handleRequestClose}

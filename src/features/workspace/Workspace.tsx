@@ -471,7 +471,7 @@ function WorkspaceContent({
       </div>
 
       <button
-        className="hud-pill ui-surface-hud absolute bottom-4 left-[18px] z-50 grid size-[38px] cursor-pointer place-items-center rounded-full bg-glass-hud p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.95] max-[760px]:left-3"
+        className="hud-pill ui-surface-hud absolute bottom-4 left-[18px] z-50 grid size-9.5 cursor-pointer place-items-center rounded-full bg-glass-hud p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.95] max-[760px]:left-3"
         data-testid="workspace-settings-button"
         type="button"
         aria-label={messages.settingsTitle()}
@@ -598,7 +598,7 @@ function WorkspaceProjectPill({
     >
       <TooltipHint label={messages.workspaceBackToProjects()} side="bottom" sideOffset={10}>
         <Button
-          className="size-[26px]! flex-none p-0! text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
+          className="size-6.5! flex-none p-0! text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
           data-testid="back-to-projects"
           type="button"
           variant="icon"
@@ -614,14 +614,14 @@ function WorkspaceProjectPill({
       <div className="project-name-sizer grid max-w-[min(32vw,260px)] min-w-0 items-center transition-[min-width] duration-150 ease-optical focus-within:min-w-[min(180px,30vw)] max-[960px]:max-w-[min(30vw,190px)] max-[960px]:focus-within:min-w-[min(150px,28vw)] max-[760px]:max-w-[min(34vw,150px)] max-[480px]:max-w-none max-[480px]:flex-[1_1_90px] max-[480px]:focus-within:min-w-0">
         <span
           aria-hidden="true"
-          className="invisible col-start-1 row-start-1 min-w-[64px] truncate border border-transparent px-[7px] py-[3px] text-[13px] font-semibold whitespace-pre"
+          className="invisible col-start-1 row-start-1 min-w-[64px] truncate border border-transparent px-2 py-1 text-[13px] font-semibold whitespace-pre"
         >
           {name || " "}
         </span>
         <InputWell
           radius="xs"
           size="sm"
-          className="col-start-1 row-start-1 h-[27px] w-full min-w-[64px] border-transparent bg-transparent px-[7px] py-[3px] text-[13px] font-semibold text-ellipsis text-ink-primary hover:bg-interactive-rest focus:border-border-strong focus:bg-input"
+          className="col-start-1 row-start-1 h-7 w-full min-w-[64px] border-transparent bg-transparent px-2 py-1 text-[13px] font-semibold text-ellipsis text-ink-primary hover:bg-interactive-rest focus:border-border-strong focus:bg-input"
           data-testid="project-name"
           aria-label={messages.workspaceProjectNameAriaLabel()}
           value={name}
@@ -640,7 +640,7 @@ function WorkspaceProjectPill({
 
       <span
         className={cn(
-          "inline-flex flex-none items-center justify-end gap-[5px] font-mono text-[11px] font-semibold whitespace-nowrap tabular-nums max-[480px]:flex-wrap",
+          "inline-flex flex-none items-center justify-end gap-1.5 font-mono text-[11px] font-semibold whitespace-nowrap tabular-nums max-[480px]:flex-wrap",
           status === "pending" && "text-ink-primary/85",
           status === "saved" && "text-status-done",
           status === "error" &&
@@ -667,7 +667,7 @@ function WorkspaceProjectPill({
             <CircleAlert size={13} />
             <span title={saveError}>{messages.workspaceSaveFailed()}</span>
             <button
-              className="inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-xs border-0 bg-status-failed-soft px-1.5 text-[11px] font-semibold whitespace-nowrap text-status-failed transition-[background-color,color,transform] duration-150 ease-optical hover:bg-status-failed-soft-strong active:scale-[0.97]"
+              className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-xs border-0 bg-status-failed-soft px-1.5 text-[11px] font-semibold whitespace-nowrap text-status-failed transition-[background-color,color,transform] duration-150 ease-optical hover:bg-status-failed-soft-strong active:scale-[0.97]"
               data-testid="retry-save"
               type="button"
               onClick={() => void onRetry()}

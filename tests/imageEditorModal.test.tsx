@@ -456,6 +456,7 @@ describe("ImageEditorShell and ImageCropModal", () => {
     );
 
     await waitFor(() => view.queryTestID("image-crop-dimensions")?.textContent === "1200 × 800", "crop ready");
+    expect(document.querySelector(".image-editor-dialog")?.getAttribute("data-unsaved")).toBe("false");
     // 切换比例预设使选区变脏 -> 点击取消弹 3 键确认框
     await click(view.byTestID("image-crop-aspect-select"));
     await waitFor(
@@ -464,6 +465,7 @@ describe("ImageEditorShell and ImageCropModal", () => {
     );
     await click(view.byTestID("image-crop-aspect-option-1:1"));
     expect(view.byTestID("image-crop-dimensions").textContent).toBe("800 × 800");
+    expect(document.querySelector(".image-editor-dialog")?.getAttribute("data-unsaved")).toBe("true");
 
     await click(view.byRole("button", "取消"));
     expect(closeCount).toBe(0);
@@ -632,6 +634,7 @@ describe("ImageEditorShell and ImageCropModal", () => {
         open
         title="Shell test"
         sourceURL="http://127.0.0.1:43210/media/pan-escape.png"
+        hasUnsavedChanges={false}
         onClose={() => {
           closeCount += 1;
         }}

@@ -265,48 +265,86 @@ func ttsPayloadCaseFor(modelID string) conformance.MediaPayloadCase {
 
 func modelPayloadChecks() map[string][]conformance.MediaPayloadCase {
 	checks := map[string][]conformance.MediaPayloadCase{
-		modelBinding("MiniMax-H3-Max"): {{
-			Name: "omni reference prompt expansion with uploaded ref", InputMode: "omni-reference",
-			Params: map[string]string{
-				"prompt_expansion_mode": "quality", "duration": "10", "resolution": "1080P", "aspect_ratio": "adaptive",
+		modelBinding("MiniMax-H3-Max"): {
+			{
+				Name: "omni reference prompt expansion with uploaded ref", InputMode: "omni-reference",
+				Params: map[string]string{
+					"prompt_expansion_mode": "quality", "duration": "10", "resolution": "1080P", "aspect_ratio": "adaptive",
+				},
+				Prompt: []asset.ArchivedPromptToken{asset.NewArchivedTextToken("describe "), asset.NewArchivedRefToken(0, "")},
+				Inputs: []generation.MediaInput{{
+					SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, Name: "ref.png",
+					UploadedRef: "mm_file://9007199254740993123",
+				}},
+				Check: payloadCheck("MiniMax-H3-Max", "/v2/video_generation", func(root map[string]any, raw []byte) error {
+					if err := forbiddenKeyError(raw, "prompt_optimizer", "fast_pretreatment"); err != nil {
+						return err
+					}
+					extra, err := requireObject(root, "extra")
+					if err != nil {
+						return err
+					}
+					if extra["prompt_expansion_mode"] != "quality" {
+						return fmt.Errorf("extra = %v", extra)
+					}
+					if root["resolution"] != "1080P" || root["ratio"] != "adaptive" || !jsonNumberEquals(root["duration"], "10") {
+						return fmt.Errorf("payload = %v", root)
+					}
+					content, err := requireArray(root, "content")
+					if err != nil {
+						return err
+					}
+					if len(content) != 2 {
+						return fmt.Errorf("content = %v", content)
+					}
+					textItem, _ := content[0].(map[string]any)
+					imageItem, _ := content[1].(map[string]any)
+					imageURL, _ := imageItem["image_url"].(map[string]any)
+					if textItem["type"] != "text" || textItem["text"] != "describe <Picture 1>" ||
+						imageItem["type"] != "image_url" || imageItem["role"] != "reference_image" ||
+						imageURL["url"] != "mm_file://9007199254740993123" {
+						return fmt.Errorf("content = %v", content)
+					}
+					return nil
+				}),
 			},
-			Prompt: []asset.ArchivedPromptToken{asset.NewArchivedTextToken("describe "), asset.NewArchivedRefToken(0, "")},
-			Inputs: []generation.MediaInput{{
-				SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, Name: "ref.png",
-				UploadedRef: "mm_file://9007199254740993123",
-			}},
-			Check: payloadCheck("MiniMax-H3-Max", "/v2/video_generation", func(root map[string]any, raw []byte) error {
-				if err := forbiddenKeyError(raw, "prompt_optimizer", "fast_pretreatment"); err != nil {
-					return err
-				}
-				extra, err := requireObject(root, "extra")
-				if err != nil {
-					return err
-				}
-				if extra["prompt_expansion_mode"] != "quality" {
-					return fmt.Errorf("extra = %v", extra)
-				}
-				if root["resolution"] != "1080P" || root["ratio"] != "adaptive" || !jsonNumberEquals(root["duration"], "10") {
-					return fmt.Errorf("payload = %v", root)
-				}
-				content, err := requireArray(root, "content")
-				if err != nil {
-					return err
-				}
-				if len(content) != 2 {
-					return fmt.Errorf("content = %v", content)
-				}
-				textItem, _ := content[0].(map[string]any)
-				imageItem, _ := content[1].(map[string]any)
-				imageURL, _ := imageItem["image_url"].(map[string]any)
-				if textItem["type"] != "text" || textItem["text"] != "describe <Picture 1>" ||
-					imageItem["type"] != "image_url" || imageItem["role"] != "reference_image" ||
-					imageURL["url"] != "mm_file://9007199254740993123" {
-					return fmt.Errorf("content = %v", content)
-				}
-				return nil
-			}),
-		}},
+			{
+				Name: "omni reference mixed repeated text prompt appends text once", InputMode: "omni-reference",
+				Prompt: []asset.ArchivedPromptToken{
+					asset.NewArchivedTextToken("use "), asset.NewArchivedRefToken(1, ""),
+					asset.NewArchivedTextToken(" with "), asset.NewArchivedRefToken(2, ""),
+					asset.NewArchivedTextToken(", repeat "), asset.NewArchivedRefToken(1, ""),
+					asset.NewArchivedTextToken(", plus "), asset.NewArchivedRefToken(0, ""),
+					asset.NewArchivedTextToken(" and "), asset.NewArchivedRefToken(3, ""),
+				},
+				Inputs: []generation.MediaInput{
+					{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, Name: "a.png", UploadedRef: "mm_file://9007199254740993123"},
+					textMediaInput(1, "hero lighting cue"),
+					{SlotIndex: 2, Role: "reference", Kind: generation.NodeKindImage, Name: "b.png", UploadedRef: "mm_file://9007199254740993456"},
+					textMediaInput(3, "camera orbit cue"),
+				},
+				Check: payloadCheck("MiniMax-H3-Max", "/v2/video_generation", func(root map[string]any, _ []byte) error {
+					content, err := requireArray(root, "content")
+					if err != nil {
+						return err
+					}
+					if len(content) != 3 {
+						return fmt.Errorf("content length = %d, want 3 (1 text + 2 images): %v", len(content), content)
+					}
+					textItem, _ := content[0].(map[string]any)
+					got, _ := textItem["text"].(string)
+					want := "use <Text 1> with <Picture 2>, repeat <Text 1>, plus <Picture 1> and <Text 2>\n\n<Text 1>\nhero lighting cue\n\n<Text 2>\ncamera orbit cue"
+					if textItem["type"] != "text" || got != want {
+						return fmt.Errorf("compiled prompt = %q, want %q", got, want)
+					}
+					if strings.Count(got, "hero lighting cue") != 1 || strings.Count(got, "camera orbit cue") != 1 ||
+						strings.Count(got, "<Text 1>") != 3 {
+						return fmt.Errorf("unexpected text dedupe or numbering in %q", got)
+					}
+					return nil
+				}),
+			},
+		},
 		modelBinding("MiniMax-H3"): {
 			{
 				Name: "first frame compiles fixed label", InputMode: "first-frame",

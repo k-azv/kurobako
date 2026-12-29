@@ -40,7 +40,7 @@ export function MediaScrubber({
   return (
     <div
       className={cn(
-        "media-scrubber flex min-w-0 flex-1 items-center gap-[7px]",
+        "media-scrubber flex min-w-0 flex-1 items-center gap-2",
         variant === "edge" && "media-scrubber--edge",
         className,
       )}

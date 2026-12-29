@@ -63,7 +63,7 @@ import {
 
 function libraryFilterTabClass(active: boolean): string {
   return cn(
-    "relative inline-flex h-[28px] cursor-pointer items-center border-0 bg-transparent px-0.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical",
+    "relative inline-flex h-7 cursor-pointer items-center border-0 bg-transparent px-0.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical",
     active
       ? "font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-micro after:bg-ink-primary after:content-['']"
       : "font-medium text-ink-muted hover:text-ink-primary",
@@ -225,7 +225,7 @@ export function LibraryBrowserPanel({
 
   const breadcrumbClass = (active: boolean) =>
     cn(
-      "block h-[26px] max-w-[150px] flex-none truncate rounded-xs border-0 bg-transparent px-[7px] text-xs leading-[26px] transition-colors duration-150 ease-optical",
+      "block h-6.5 max-w-[150px] flex-none truncate rounded-xs border-0 bg-transparent px-2 text-xs leading-[26px] transition-colors duration-150 ease-optical",
       active ? "font-semibold text-ink-primary" : "font-medium text-ink-secondary",
     );
 
@@ -518,10 +518,10 @@ export function LibraryBrowserPanel({
               {showCreateCard ? (
                 <article
                   data-library-card
-                  className="relative flex min-w-0 cursor-default items-center gap-[9px] rounded-md bg-well p-[9px_10px] ring-1 ring-inset ring-rim-focused"
+                  className="relative flex min-w-0 cursor-default items-center gap-2 rounded-md bg-well px-2.5 py-2.25 ring-1 ring-inset ring-rim-focused"
                 >
                   <span
-                    className="grid size-[30px] flex-none place-items-center rounded-xs bg-interactive-subtle text-ink-secondary"
+                    className="grid size-7.5 flex-none place-items-center rounded-xs bg-interactive-subtle text-ink-secondary"
                     aria-hidden="true"
                   >
                     <FolderIcon size={16} />

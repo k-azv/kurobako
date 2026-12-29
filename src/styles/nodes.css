@@ -181,6 +181,12 @@
 .version-thumbnail.is-selected::before {
   border-color: var(--ink-primary);
 }
+:where(:root[data-focus-modality="keyboard"]) .version-thumbnail:focus-within::before {
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 2px var(--focus-media-backdrop),
+    inset 0 0 0 4px var(--focus-media-ring);
+}
 
 .audio-version-drawer {
   backdrop-filter: none;

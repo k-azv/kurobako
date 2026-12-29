@@ -264,7 +264,7 @@ function SaveToLibraryDialogContent({
               autoFocus
               radius="sm"
               size="md"
-              className="h-[34px] px-2.5 text-xs"
+              className="h-8.5 px-2.5 text-xs"
               data-testid="save-library-name"
               value={name}
               onChange={(event) => setName(event.target.value)}

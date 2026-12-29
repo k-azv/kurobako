@@ -85,10 +85,10 @@ export function ProviderPickerView({
       data-testid="providers-picker"
       onKeyDown={handleEscape}
     >
-      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[56px] pl-[18px]">
+      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-14 pl-4.5">
         <div className="flex min-w-0 items-center gap-2">
           <Button
-            className="size-[30px]! flex-none bg-transparent! p-0! text-ink-secondary! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
+            className="size-7.5! flex-none bg-transparent! p-0! text-ink-secondary! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
             data-testid="providers-picker-back"
             type="button"
             variant="icon"
@@ -116,7 +116,7 @@ export function ProviderPickerView({
         </Button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4.5 py-4">
         <div className="flex flex-wrap items-center gap-2">
           <InputWell
             ref={searchInputRef}

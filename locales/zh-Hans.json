@@ -56,7 +56,7 @@
   "errRestoreMediaDeleted": "素材已删除，无法撤销",
   "errNodeLocked": "节点存在未结束的生成任务",
   "errRetryNodeKindMismatch": "节点类型已变更，无法原地重试该任务",
-  "errRetryModelBindingChanged": "该模型的协议绑定已变更，请重新发起生成",
+  "errRetryModelBindingChanged": "该模型的配置已变更，请重新发起生成",
   "errInvalidCandidateCount": "生成数量必须在 1 到 4 之间",
   "errModelNodeKindMismatch": "所选模型与节点类型不匹配",
   "errInputModeUnsupported": "所选模型不支持当前输入模式",

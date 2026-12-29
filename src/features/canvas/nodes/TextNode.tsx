@@ -151,7 +151,7 @@ export function TextNode({
       <div
         ref={holder}
         className={cn(
-          "flex cursor-default flex-col overflow-hidden px-[18px]",
+          "flex cursor-default flex-col overflow-hidden px-4.5",
           displaySize.explicitHeight ? "h-full min-h-0" : "max-h-[188px]",
           data.displayTask ? "pt-9 pb-4" : "py-4",
         )}

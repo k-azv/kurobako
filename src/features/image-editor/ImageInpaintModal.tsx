@@ -212,13 +212,15 @@ function ImageInpaintModalContent({
     });
   }, []);
 
-  const finalizeActiveStroke = useCallback(() => {
-    if (activePointerIdRef.current === null) return;
+  const finalizeActiveStroke = useCallback((): boolean | null => {
+    if (activePointerIdRef.current === null) return null;
     activePointerIdRef.current = null;
     const engine = engineRef.current;
-    if (!engine) return;
-    syncMaskUi(engine.endStroke());
+    if (!engine) return null;
+    const stats = engine.endStroke();
+    syncMaskUi(stats);
     syncMaskPreview();
+    return stats.hasMask;
   }, [syncMaskPreview, syncMaskUi]);
 
   const disposeEngine = useCallback(() => {
@@ -432,6 +434,7 @@ function ImageInpaintModalContent({
 
   const trimmedPrompt = prompt.trim();
   const promptRunes = countUnicodeCodePoints(trimmedPrompt);
+  const hasUnsavedChanges = maskUi.hasMask || trimmedPrompt.length > 0;
   const promptOverLimit = promptRunes > IMAGE_INPAINT_MAX_PROMPT_RUNES;
   const busy = phase !== "idle";
   const canSubmit =
@@ -491,14 +494,15 @@ function ImageInpaintModalContent({
 
   const requestClose = useCallback(() => {
     if (phase !== "idle") return;
-    finalizeActiveStroke();
-    const hasMask = engineRef.current?.getState().stats.hasMask ?? false;
-    if (hasMask || prompt.trim().length > 0) {
+    const finalizedHasMask = finalizeActiveStroke();
+    const hasUnsavedAfterFlush =
+      finalizedHasMask === null ? hasUnsavedChanges : finalizedHasMask || trimmedPrompt.length > 0;
+    if (hasUnsavedAfterFlush) {
       setDiscardConfirmOpen(true);
       return;
     }
     onClose();
-  }, [finalizeActiveStroke, onClose, phase, prompt]);
+  }, [finalizeActiveStroke, hasUnsavedChanges, onClose, phase, trimmedPrompt.length]);
 
   const handleDiscardConfirm = useCallback(() => {
     setDiscardConfirmOpen(false);
@@ -813,6 +817,7 @@ function ImageInpaintModalContent({
         sourceURL={sourceURL}
         sourceAlt={sourceName}
         submitting={busy}
+        hasUnsavedChanges={hasUnsavedChanges}
         noticeBanner={noticeBanner}
         errorBanner={displayedError}
         onClose={requestClose}

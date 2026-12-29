@@ -128,7 +128,7 @@ export const ReferencePicker = memo(function ReferencePicker({
     >
       <DialogContent
         size="wide"
-        className="reference-picker-dialog flex max-h-[min(580px,calc(100vh-48px))] w-[min(820px,calc(100vw-48px))] flex-col gap-3.5 overflow-hidden px-5 py-[18px] max-[760px]:w-[calc(100vw-24px)]"
+        className="reference-picker-dialog flex max-h-[min(580px,calc(100vh-48px))] w-[min(820px,calc(100vw-48px))] flex-col gap-3.5 overflow-hidden px-5 py-4.5 max-[760px]:w-[calc(100vw-24px)]"
         finalFocus={finalFocus}
         data-testid="reference-picker-dialog"
         onKeyDownCapture={(event) => {
@@ -628,7 +628,7 @@ function renderLocalUploadContent({
   }
   return (
     <button
-      className="reference-local-upload flex min-h-[230px] w-full cursor-pointer flex-col items-center justify-center gap-[7px] rounded-lg border border-dashed border-interactive-strong bg-interactive-subtle/50 text-ink-secondary transition-colors hover:border-border-emphasis hover:bg-interactive-rest hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
+      className="reference-local-upload flex min-h-[230px] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-interactive-strong bg-interactive-subtle/50 text-ink-secondary transition-colors hover:border-border-emphasis hover:bg-interactive-rest hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
       data-testid="reference-local-upload"
       type="button"
       disabled={choosing}
@@ -777,7 +777,7 @@ function ReferenceSearch({
         type="search"
         radius="sm"
         size="sm"
-        className="h-[34px] border-border-subtle bg-input/78 pr-1 pl-[11px] text-xs"
+        className="h-8.5 border-border-subtle bg-input/78 pr-1 pl-3 text-xs"
         inputClassName="reference-search-input text-xs"
         value={query}
         placeholder={messages.pickerSearchPlaceholder()}
@@ -788,7 +788,7 @@ function ReferenceSearch({
         trailing={
           query ? (
             <button
-              className="grid size-[26px] shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
+              className="grid size-6.5 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
               type="button"
               data-testid="reference-search-clear"
               aria-label={messages.pickerClearSearch()}
@@ -874,7 +874,7 @@ function LibraryChoices({
     <div className="flex min-h-0 flex-1 flex-col gap-2.5">
       <div className="flex items-center justify-between gap-3">
         <div
-          className="flex gap-[5px]"
+          className="flex gap-1.5"
           role="group"
           aria-label={messages.pickerLibraryScopeAriaLabel()}
         >
@@ -918,7 +918,7 @@ function LibraryChoices({
               <button
                 key={item.id}
                 type="button"
-                className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72"
+                className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-2 text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72"
                 data-testid={`reference-library-item-${item.id}`}
                 data-asset-id={item.id}
                 data-blocked={rejection ? "true" : undefined}
@@ -934,7 +934,7 @@ function LibraryChoices({
                   as="span"
                   radius="md"
                   rim={false}
-                  className="size-[54px] flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                  className="size-13.5 flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
                 >
                   <MediaAssetVisual kind={item.kind} media={item.media} name={item.name} />
                 </MediaFrame>
@@ -944,7 +944,7 @@ function LibraryChoices({
                     <Chip
                       variant="status"
                       size="xs"
-                      className="h-auto flex-none px-[7px] py-px text-[11px] leading-[1.4] text-ink-secondary ring-0"
+                      className="h-auto flex-none px-2 py-px text-[11px] leading-[1.4] text-ink-secondary ring-0"
                     >
                       {item.scope === "global"
                         ? messages.pickerBadgeGlobal()
@@ -1048,7 +1048,7 @@ function AssetChoices({
           <button
             key={itemKey}
             type="button"
-            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors duration-150 ease-optical hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72 data-[referenced=true]:border-border-subtle data-[referenced=true]:bg-sunken/70 data-[referenced=true]:opacity-58"
+            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-2 text-left text-ink-primary transition-colors duration-150 ease-optical hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72 data-[referenced=true]:border-border-subtle data-[referenced=true]:bg-sunken/70 data-[referenced=true]:opacity-58"
             data-testid={testID}
             data-node-id={choice.nodeID}
             data-asset-id={choice.assetID || undefined}
@@ -1066,7 +1066,7 @@ function AssetChoices({
               as="span"
               radius="md"
               rim={false}
-              className="size-[54px] flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+              className="size-13.5 flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
             >
               {choice.kind === "text" ? (
                 <span
@@ -1087,7 +1087,7 @@ function AssetChoices({
                     id={reasonID}
                     variant="subtle"
                     size="xs"
-                    className="h-auto flex-none px-[7px] py-px text-[11px] leading-[1.4]"
+                    className="h-auto flex-none px-2 py-px text-[11px] leading-[1.4]"
                   >
                     {messages.pickerAlreadyReferenced()}
                   </Chip>
@@ -1153,7 +1153,7 @@ function PickerFilterEmpty({
         <Button
           variant="secondary"
           size="sm"
-          className="h-[30px]! border border-interactive-active bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
+          className="h-7.5! border border-interactive-active bg-interactive-rest! px-3.5! text-xs! font-normal! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
           data-testid="reference-filter-clear"
           onClick={onClear}
         >
@@ -1162,7 +1162,7 @@ function PickerFilterEmpty({
         <Button
           variant="secondary"
           size="sm"
-          className="h-[30px]! border border-interactive-active bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
+          className="h-7.5! border border-interactive-active bg-interactive-rest! px-3.5! text-xs! font-normal! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
           data-testid="reference-filter-local"
           disabled={!canSwitchLocal}
           title={canSwitchLocal ? undefined : messages.pickerNoAddableMediaTitle()}

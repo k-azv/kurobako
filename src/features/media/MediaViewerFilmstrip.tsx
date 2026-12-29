@@ -52,7 +52,7 @@ export function MediaViewerFilmstrip({
               type="button"
               className="viewer-filmstrip-item"
               data-testid={`viewer-filmstrip-item-${version.id}`}
-              data-active={active ? "true" : "false"}
+              data-filmstrip-active={active ? "true" : "false"}
               data-selected={selected ? "true" : "false"}
               data-media-focus="outer"
               aria-current={active ? "true" : undefined}

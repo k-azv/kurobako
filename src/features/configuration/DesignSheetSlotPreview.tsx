@@ -100,15 +100,15 @@ export function DesignSheetStackedThumb({
   preview,
   missing = false,
   invalid = false,
-  sizeClassName = "size-[38px]",
+  sizeClassName = "size-9.5",
 }: DesignSheetStackedThumbProps): ReactElement {
   const items = preview?.items ?? [];
   const cover = missing ? undefined : pickDesignSheetCoverItem(items);
   const backLayerCount = missing ? 0 : Math.min(2, Math.max(0, items.length - 1));
   const stackBorderClass = invalid ? "border-status-failed-border" : "border-rim-resting";
   let stackOffsetClass = "";
-  if (backLayerCount >= 2) stackOffsetClass = "mt-[2px] mr-[4px]";
-  else if (backLayerCount === 1) stackOffsetClass = "mr-[2px]";
+  if (backLayerCount >= 2) stackOffsetClass = "mt-0.5 mr-1";
+  else if (backLayerCount === 1) stackOffsetClass = "mr-0.5";
 
   let visual: ReactElement;
   if (missing) {
@@ -396,7 +396,7 @@ export function SortableDesignSheetSlot({
   const cardBody = (
     <div
       className={cn(
-        "reference-slot-drag relative flex h-[54px] min-w-[132px] max-w-[184px] flex-none items-center gap-2 rounded-md border px-2 py-1.5 outline-none transition-colors duration-150 ease-optical",
+        "reference-slot-drag relative flex h-13.5 min-w-[132px] max-w-[184px] flex-none items-center gap-2 rounded-md border px-2 py-1.5 outline-none transition-colors duration-150 ease-optical",
         readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing",
         toneClass,
       )}
@@ -466,7 +466,7 @@ export function SortableDesignSheetSlot({
       {previewNode}
       <button
         className={cn(
-          "reference-slot-remove absolute -top-[7px] -right-[7px] grid size-[18px] cursor-pointer place-items-center rounded-full border border-border-strong bg-media-overlay p-0 text-ink-primary transition-opacity duration-150 ease-optical",
+          "reference-slot-remove absolute -top-[7px] -right-[7px] grid size-4.5 cursor-pointer place-items-center rounded-full border border-border-strong bg-media-overlay p-0 text-ink-primary transition-opacity duration-150 ease-optical",
           invalid && !isDragActive
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0",

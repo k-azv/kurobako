@@ -232,7 +232,7 @@ function ProjectHomeContent({
     ) : null;
 
   return (
-    <main className="mx-auto min-h-screen w-[min(1240px,calc(100%-56px))] pt-7 pb-16 max-[920px]:w-[calc(100%-32px)] max-[920px]:pt-5 max-[760px]:w-[min(calc(100%-28px),620px)] max-[760px]:pt-[18px]">
+    <main className="mx-auto min-h-screen w-[min(1240px,calc(100%-56px))] pt-7 pb-16 max-[920px]:w-[calc(100%-32px)] max-[920px]:pt-5 max-[760px]:w-[min(calc(100%-28px),620px)] max-[760px]:pt-4.5">
       {renderProjectHeader({
         beginCreate: home.beginCreate,
         searchQuery,

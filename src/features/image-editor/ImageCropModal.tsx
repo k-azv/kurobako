@@ -556,6 +556,7 @@ export function ImageCropModal({
         sourceAlt={sourceName}
         resetViewportToken={resetViewportToken}
         submitting={submitting}
+        hasUnsavedChanges={dirty}
         errorBanner={submitError}
         onClose={requestClose}
         onEscapeDismiss={requestClose}

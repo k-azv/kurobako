@@ -25,8 +25,8 @@ const TASK_ACTION_BASE_CLASS =
   "gap-1! rounded-pill! border! text-[11px]! leading-none font-semibold shadow-none! transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-wait disabled:opacity-50!";
 
 const TASK_ACTION_SIZE_CLASS: Record<"sm" | "md", string> = {
-  sm: "h-[22px]! px-2!",
-  md: "h-[24px]! px-2.5!",
+  sm: "h-5.5! px-2!",
+  md: "h-6! px-2.5!",
 };
 
 const TASK_ACTION_STRONG_CLASS =
@@ -339,7 +339,7 @@ export function TaskFailureGuidance({
   return (
     <section
       className={cn(
-        "grid min-w-0 gap-[7px] rounded-sm border border-status-failed-border bg-status-failed-soft/50 px-2.5 py-[9px]",
+        "grid min-w-0 gap-2 rounded-sm border border-status-failed-border bg-status-failed-soft/50 px-2.5 py-2",
         compact && "gap-1.5 p-2",
       )}
       data-testid={`task-failure-guidance-${unit.id}`}
@@ -354,14 +354,14 @@ export function TaskFailureGuidance({
         </p>
       </div>
       {availableActions.length ? (
-        <div className="flex flex-wrap gap-[5px]">
+        <div className="flex flex-wrap gap-1.5">
           {availableActions.map((action) => (
             <Button
               key={action}
               type="button"
               variant="secondary"
               size="xs"
-              className="px-[9px] text-ink-secondary hover:not-disabled:text-ink-primary"
+              className="px-2 text-ink-secondary hover:not-disabled:text-ink-primary"
               data-testid={`task-failure-${action}-${unit.id}`}
               onClick={callbacks[action]}
             >

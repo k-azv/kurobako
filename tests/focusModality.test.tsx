@@ -338,7 +338,7 @@ describe("focus ring style guard", () => {
   });
 
   test("gates the version thumbnail focus ring on keyboard modality", () => {
-    const css = readFileSync(join(stylesDir, "ui-primitives.css"), "utf8");
+    const css = readFileSync(join(stylesDir, "nodes.css"), "utf8");
     expect(css).toContain(
       ':where(:root[data-focus-modality="keyboard"]) .version-thumbnail:focus-within::before',
     );

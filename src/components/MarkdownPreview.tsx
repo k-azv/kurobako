@@ -163,10 +163,7 @@ function renderOpenToken(
       return token.hidden ? (
         <Fragment key={key}>{content}</Fragment>
       ) : (
-        <p
-          key={key}
-          className="mt-0 mb-[7px] last:mb-0 text-[12.5px] leading-[1.6] text-ink-secondary"
-        >
+        <p key={key} className="mt-0 mb-2 last:mb-0 text-[12.5px] leading-[1.6] text-ink-secondary">
           {content}
         </p>
       );
@@ -176,20 +173,20 @@ function renderOpenToken(
       return (
         <blockquote
           key={key}
-          className="mt-0 mb-[7px] last:mb-0 border-l-2 border-border-emphasis pl-[9px] text-[11.5px] leading-[1.55] text-ink-muted"
+          className="mt-0 mb-2 last:mb-0 border-l-2 border-border-emphasis pl-2 text-[11.5px] leading-[1.55] text-ink-muted"
         >
           {content}
         </blockquote>
       );
     case "bullet_list_open":
       return (
-        <ul key={key} className="mt-0 mb-[7px] last:mb-0 pl-[17px]">
+        <ul key={key} className="mt-0 mb-2 last:mb-0 pl-4">
           {content}
         </ul>
       );
     case "ordered_list_open":
       return (
-        <ol key={key} start={orderedListStart(token)} className="mt-0 mb-[7px] last:mb-0 pl-[17px]">
+        <ol key={key} start={orderedListStart(token)} className="mt-0 mb-2 last:mb-0 pl-4">
           {content}
         </ol>
       );
@@ -318,7 +315,7 @@ function renderStandaloneToken(token: MarkdownToken, key: string, selectable: bo
         <pre
           key={key}
           tabIndex={selectable ? 0 : undefined}
-          className="markdown-code-block mt-0 mb-[7px] last:mb-0 overflow-x-auto rounded-sm bg-sunken p-2.5 font-mono text-[11px] leading-[1.55] text-ink-primary"
+          className="markdown-code-block mt-0 mb-2 last:mb-0 overflow-x-auto rounded-sm bg-sunken p-2.5 font-mono text-[11px] leading-[1.55] text-ink-primary"
         >
           <code className="bg-transparent p-0 font-mono text-[11px] text-inherit">
             {token.content}

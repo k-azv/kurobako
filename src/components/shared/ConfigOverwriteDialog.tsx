@@ -197,7 +197,7 @@ export function ConfigApplyNotice({
         <Button
           variant="ghost"
           size="sm"
-          className="h-[26px] flex-none gap-1 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done hover:bg-status-done/22 hover:text-status-done"
+          className="h-6.5 flex-none gap-1 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done hover:bg-status-done/22 hover:text-status-done"
           data-testid="undo-config-apply"
           aria-label={undoActionLabel}
           title={undoActionLabel}
@@ -210,7 +210,7 @@ export function ConfigApplyNotice({
       ) : null}
       <Button
         variant="icon"
-        className="size-[22px] flex-none p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
+        className="size-5.5 flex-none p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
         aria-label={messages.sharedConfigCloseApplyNotice()}
         disabled={exiting}
         onClick={onDismiss}
@@ -271,7 +271,7 @@ export function ConfigOverwriteDialog({
           <DialogTitle className="config-overwrite-title m-0 text-sm font-semibold leading-[1.4]">
             {messages.sharedConfigOverwriteTitle()}
           </DialogTitle>
-          <DialogDescription className="config-overwrite-description mt-[3px] mb-0 text-xs leading-[1.45] text-ink-secondary">
+          <DialogDescription className="config-overwrite-description mt-1 mb-0 text-xs leading-[1.45] text-ink-secondary">
             {messages.sharedConfigOverwriteDescription(preview.sourceLabel)}
           </DialogDescription>
         </DialogHeader>
@@ -280,7 +280,7 @@ export function ConfigOverwriteDialog({
           <Button
             ref={cancelRef}
             variant="secondary"
-            className="h-[30px] gap-[5px] bg-interactive-hover px-3.5 text-xs font-semibold text-ink-secondary shadow-none ring-0 hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary"
+            className="h-7.5 gap-1.5 bg-interactive-hover px-3.5 text-xs font-semibold text-ink-secondary shadow-none ring-0 hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary"
             data-testid="config-overwrite-cancel"
             onClick={onCancel}
           >
@@ -288,7 +288,7 @@ export function ConfigOverwriteDialog({
           </Button>
           <Button
             variant="primary"
-            className="h-[30px] gap-[5px] px-3.5 text-xs font-semibold hover:not-disabled:transform-none!"
+            className="h-7.5 gap-1.5 px-3.5 text-xs font-semibold hover:not-disabled:transform-none!"
             data-testid="config-overwrite-confirm"
             onClick={onConfirm}
           >
@@ -320,7 +320,7 @@ export function ConfigOverwriteSummary({
         {preview.sourceLabel}
       </p>
       {preview.modelChanged ? (
-        <div className="grid min-w-0 gap-[5px]">
+        <div className="grid min-w-0 gap-1.5">
           <h3 className="m-0 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-ink-secondary">
             {messages.sharedConfigSectionModelAndMode()}
           </h3>
@@ -360,7 +360,7 @@ export function ConfigOverwriteSummary({
         </p>
       ) : null}
       {preview.promptChanged ? (
-        <div className="grid min-w-0 gap-[5px]">
+        <div className="grid min-w-0 gap-1.5">
           <h3 className="m-0 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-ink-secondary">
             {messages.sharedConfigSectionPrompt()}
           </h3>
@@ -381,7 +381,7 @@ export function ConfigOverwriteSummary({
         </div>
       ) : null}
       {preview.changedParameterKeys.length ? (
-        <div className="grid min-w-0 gap-[5px]">
+        <div className="grid min-w-0 gap-1.5">
           <h3 className="m-0 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-ink-secondary">
             {messages.sharedConfigSectionParameters()}
           </h3>
@@ -425,7 +425,7 @@ function ReferenceChanges({
   showReason?: boolean;
 }): React.JSX.Element {
   return (
-    <div className="grid min-w-0 gap-[5px]">
+    <div className="grid min-w-0 gap-1.5">
       <h3 className="m-0 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-ink-secondary">
         {title}
         <span className="font-mono tabular-nums text-ink-muted">{items.length}</span>
@@ -434,7 +434,7 @@ function ReferenceChanges({
         {items.map((item) => (
           <li
             key={item.key}
-            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2.5 rounded-xs bg-interactive-subtle px-[7px] py-[5px]"
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2.5 rounded-xs bg-interactive-subtle px-2 py-1.5"
           >
             <strong className="min-w-0 truncate text-[11px] font-medium text-ink-primary">
               {item.name}

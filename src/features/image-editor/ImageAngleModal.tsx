@@ -785,6 +785,7 @@ function ImageAngleModalContent({
         closeLabel={messages.imageAngleClose()}
         closeButtonTestID="image-angle-close"
         busy={submitting}
+        hasUnsavedChanges={dirty}
         testID="image-angle-modal"
         initialFocus={stageRef}
         onRequestClose={requestClose}
@@ -795,8 +796,8 @@ function ImageAngleModalContent({
           className="image-angle-stage"
           data-testid="image-angle-stage"
           data-back-facing={projection.backFacing ? "true" : "false"}
-          data-dragging={dragging ? "true" : "false"}
-          data-disabled={submitting ? "true" : "false"}
+          data-stage-dragging={dragging ? "true" : "false"}
+          data-stage-disabled={submitting ? "true" : "false"}
           role="group"
           tabIndex={0}
           aria-label={messages.imageAngleStageAria()}

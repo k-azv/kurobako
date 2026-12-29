@@ -13,7 +13,7 @@ export interface SettingsModalProps {
 }
 
 const NAV_BASE =
-  "flex h-[34px] cursor-pointer items-center gap-[9px] rounded-sm border-0 px-2.5 text-left text-[13px] transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98]";
+  "flex h-8.5 cursor-pointer items-center gap-2 rounded-sm border-0 px-2.5 text-left text-[13px] transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98]";
 const NAV_ACTIVE = "bg-interactive-active font-semibold text-ink-primary";
 const NAV_IDLE =
   "bg-transparent font-medium text-ink-secondary hover:bg-interactive-subtle hover:text-ink-primary";
@@ -43,7 +43,7 @@ export function SettingsModal({
       finalFocus={finalFocus}
     >
       <nav
-        className="flex w-[168px] flex-none flex-col gap-1 border-r border-border-subtle bg-sunken px-3 pt-[18px] pb-3.5 max-[880px]:w-[144px] max-[880px]:px-2.5"
+        className="flex w-[168px] flex-none flex-col gap-1 border-r border-border-subtle bg-sunken px-3 pt-4.5 pb-3.5 max-[880px]:w-[144px] max-[880px]:px-2.5"
         aria-label={messages.settingsNavAriaLabel()}
       >
         <DialogTitle className="m-0 px-2.5 pt-0.5 pb-3.5 text-[15px] font-semibold text-ink-primary">
@@ -73,7 +73,7 @@ export function SettingsModal({
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-base">
         {section === "general" ? (
           <div key="general" className="flex min-h-0 flex-1 flex-col">
-            <header className="flex h-[54px] flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[18px] pl-6">
+            <header className="flex h-13.5 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-4.5 pl-6">
               <h2 className="m-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink-primary">
                 {sectionTitle}
               </h2>

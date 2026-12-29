@@ -88,7 +88,7 @@ export function MemberStatusStrip({
           <span
             key={member.id}
             className={cn(
-              "block h-[4px] min-w-0 flex-1 rounded-pill transition-colors duration-150 ease-optical",
+              "block h-1 min-w-0 flex-1 rounded-pill transition-colors duration-150 ease-optical",
               memberStripSegmentClass(member.status),
             )}
             data-candidate-index={member.batch_index}
@@ -238,7 +238,7 @@ function TaskMemberRow({
           tabular
           variant={memberChipVariant(member.status)}
           className={cn(
-            "h-[18px] flex-none rounded-pill px-1.5 text-[11px] leading-none font-medium",
+            "h-4.5 flex-none rounded-pill px-1.5 text-[11px] leading-none font-medium",
             member.status === "succeeded" && "border-0 bg-status-done-soft text-status-done",
             member.status === "succeeded" && member.version_number > 0 ? "font-mono" : "font-sans",
           )}

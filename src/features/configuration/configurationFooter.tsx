@@ -89,7 +89,7 @@ function CandidateCountControl({
     >
       <SelectTrigger
         shape="pill"
-        className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-[52px]! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! pr-[9px]! pl-[10px]! font-mono text-[11px]! font-semibold whitespace-nowrap tabular-nums hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:min-w-[46px]! max-[760px]:px-[8px]! [&_.ui-select-icon_svg]:size-3"
+        className="h-7.5 min-h-[30px]! w-auto! max-w-none min-w-[52px]! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! pr-2! pl-2.5! font-mono text-[11px]! font-semibold whitespace-nowrap tabular-nums hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:min-w-[46px]! max-[760px]:px-2! [&_.ui-select-icon_svg]:size-3"
         data-testid="configuration-candidate-count"
         aria-label={messages.panelCandidateCountAriaLabel()}
         title={messages.panelCandidateCountAriaLabel()}
@@ -133,12 +133,12 @@ function GenerateControl({
 }: GenerateControlProps): React.JSX.Element {
   const { messages } = useLocale();
   const slotClass =
-    "configuration-generate-slot grid size-[34px] flex-none place-items-center rounded-full outline-none ml-auto";
+    "configuration-generate-slot grid size-8.5 flex-none place-items-center rounded-full outline-none ml-auto";
   const hasTooltip = readiness.disabled && Boolean(readiness.reason);
   const button = (
     <button
       className={cn(
-        "grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,transform] duration-150 ease-optical enabled:hover:bg-accent-hover enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:bg-surface-disabled disabled:text-ink-disabled disabled:opacity-100 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-ink-inverse data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-surface-disabled data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:border data-[generate-state=incomplete]:border-border-disabled data-[generate-state=invalid]:bg-status-failed-soft data-[generate-state=invalid]:text-status-failed data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:border data-[generate-state=invalid]:border-status-failed-border",
+        "grid size-8.5 flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,transform] duration-150 ease-optical enabled:hover:bg-accent-hover enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:bg-surface-disabled disabled:text-ink-disabled disabled:opacity-100 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-ink-inverse data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-surface-disabled data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:border data-[generate-state=incomplete]:border-border-disabled data-[generate-state=invalid]:bg-status-failed-soft data-[generate-state=invalid]:text-status-failed data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:border data-[generate-state=invalid]:border-status-failed-border",
         hasTooltip && "pointer-events-none",
       )}
       data-testid="configuration-generate"
@@ -220,7 +220,7 @@ const ParametersTrigger = forwardRef<HTMLButtonElement, ParametersTriggerProps>(
         {...buttonProps}
         ref={ref}
         className={cn(
-          "configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] cursor-pointer items-center gap-1 overflow-hidden rounded-pill border-0 bg-interactive-rest px-[11px] text-xs whitespace-nowrap text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
+          "configuration-more-trigger inline-flex h-7.5 min-h-[30px] max-w-[220px] flex-[0_1_auto] cursor-pointer items-center gap-1 overflow-hidden rounded-pill border-0 bg-interactive-rest px-3 text-xs whitespace-nowrap text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
           className,
         )}
         data-testid="configuration-parameters-trigger"
@@ -269,7 +269,7 @@ function StaticParametersSummary({
   return (
     <span
       role="group"
-      className="configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] items-center gap-1 overflow-hidden rounded-pill bg-interactive-rest px-[11px] text-xs whitespace-nowrap text-ink-secondary"
+      className="configuration-more-trigger inline-flex h-7.5 min-h-[30px] max-w-[220px] flex-[0_1_auto] items-center gap-1 overflow-hidden rounded-pill bg-interactive-rest px-3 text-xs whitespace-nowrap text-ink-secondary"
       data-testid="configuration-parameters-trigger"
       aria-label={
         showSummary && summaryText
@@ -389,7 +389,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
 
   return (
     <div
-      className="configuration-footer flex min-w-0 shrink-0 flex-nowrap items-center gap-[5px] overflow-visible whitespace-nowrap max-[760px]:gap-1"
+      className="configuration-footer flex min-w-0 shrink-0 flex-nowrap items-center gap-1.5 overflow-visible whitespace-nowrap max-[760px]:gap-1"
       data-testid="configuration-footer"
     >
       <ConfigurationSelect
@@ -403,7 +403,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
       >
         <SelectTrigger
           shape="pill"
-          className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! px-[10px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:px-[7px]! max-[760px]:text-[11px]! [&_span]:overflow-visible [&_span]:text-clip"
+          className="h-7.5 min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! px-2.5! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:px-2! max-[760px]:text-[11px]! [&_span]:overflow-visible [&_span]:text-clip"
           aria-label={messages.panelNodeTypeLabel()}
           title={
             node?.type_locked ? messages.panelNodeTypeLockedTitle() : messages.panelNodeTypeLabel()

@@ -230,9 +230,9 @@
   "@errRetryNodeKindMismatch": {
     "description": "Error when retrying a failed multi-candidate task whose target node changed project or node kind."
   },
-  "errRetryModelBindingChanged": "This model's protocol has changed; submit a new generation instead",
+  "errRetryModelBindingChanged": "This model's configuration has changed; submit a new generation instead",
   "@errRetryModelBindingChanged": {
-    "description": "Error when retrying a failed multi-candidate task whose model is now bound to a different protocol."
+    "description": "Error when retrying a failed multi-candidate task whose model configuration has changed."
   },
   "errInvalidCandidateCount": "Candidate count must be between 1 and 4",
   "@errInvalidCandidateCount": {

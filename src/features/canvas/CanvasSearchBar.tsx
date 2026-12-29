@@ -19,7 +19,7 @@ const SEARCH_BAR_HUD_GAP = 12;
 const SEARCH_BAR_MIN_TOP = 16;
 
 const navBtnClass =
-  "grid size-[26px] flex-none cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-secondary disabled:active:scale-100";
+  "grid size-6.5 flex-none cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-secondary disabled:active:scale-100";
 
 export function CanvasSearchBar(): ReactElement | null {
   const { messages } = useLocale();

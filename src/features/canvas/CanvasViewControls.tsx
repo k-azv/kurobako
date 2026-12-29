@@ -60,10 +60,10 @@ function isConnectionVisibilityMode(value: unknown): value is ConnectionVisibili
 }
 
 const iconBtnClass =
-  "grid size-[30px] cursor-pointer place-items-center rounded-pill border-0 bg-transparent text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]";
+  "grid size-7.5 cursor-pointer place-items-center rounded-pill border-0 bg-transparent text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]";
 
 const toolBtnBaseClass =
-  "grid size-[30px] cursor-pointer place-items-center rounded-pill border border-transparent transition-[background-color,color,border-color,transform] duration-150 ease-optical active:scale-[0.94]";
+  "grid size-7.5 cursor-pointer place-items-center rounded-pill border border-transparent transition-[background-color,color,border-color,transform] duration-150 ease-optical active:scale-[0.94]";
 
 const toolBtnRestingClass =
   "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary";
@@ -170,7 +170,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({
       </TooltipHint>
       <TooltipHint label={messages.canvasZoomReset()} sideOffset={10}>
         <button
-          className="grid h-[30px] w-[52px] cursor-pointer place-items-center rounded-pill border-0 bg-transparent font-mono text-[12px] font-semibold text-ink-primary/90 tabular-nums transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.95]"
+          className="grid h-7.5 w-[52px] cursor-pointer place-items-center rounded-pill border-0 bg-transparent font-mono text-[12px] font-semibold text-ink-primary/90 tabular-nums transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.95]"
           type="button"
           data-testid="zoom-level"
           onClick={() => void zoomTo(1, { duration: reducedMotion ? 0 : 150 })}

@@ -178,9 +178,14 @@ describe("VideoEditorModal (trim tool)", () => {
     expect(video.volume).toBeCloseTo(playbackVolumeToGain(60), 4);
     await act(async () => togglePlaybackMuted());
     expect(video.muted).toBe(true);
+    expect(view.byTestID("video-editor-modal").getAttribute("data-unsaved")).toBe("false");
 
     await setInput(view.byTestID<HTMLInputElement>("video-trim-start-input"), "00:02.000");
     await setInput(view.byTestID<HTMLInputElement>("video-trim-end-input"), "00:05.000");
+    await waitFor(
+      () => view.byTestID("video-editor-modal").getAttribute("data-unsaved") === "true",
+      "video editor marked unsaved",
+    );
     const stage = view.byTestID("video-trim-stage");
     await act(async () => mockVideo.emitTimeUpdate(0));
     await pressKey(stage, " ");

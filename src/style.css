@@ -7,4 +7,6 @@
 @import "./styles/configuration.css";
 @import "./styles/library.css";
 @import "./styles/ui-primitives.css";
+@import "./styles/viewer.css";
+@import "./styles/editors.css";
 @import "./styles/responsive.css";

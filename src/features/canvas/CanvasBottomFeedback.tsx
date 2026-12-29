@@ -334,7 +334,7 @@ export function CanvasBottomFeedback({
           ) : null}
           <Button
             variant="icon"
-            className="size-[22px] flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
+            className="size-5.5 flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
             data-testid="dismiss-version-apply-error"
             aria-label={messages.canvasDismissApplyErrorAriaLabel()}
             onClick={() => onDismissVersionApplyError(versionApplyError.id)}
@@ -374,7 +374,7 @@ export function CanvasBottomFeedback({
           {localMediaReloadError.onDismiss ? (
             <Button
               variant="icon"
-              className="size-[22px] flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
+              className="size-5.5 flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
               data-testid="dismiss-local-media-reload-error"
               aria-label={messages.tasksLocalReloadErrorDismissAriaLabel()}
               onClick={localMediaReloadError.onDismiss}

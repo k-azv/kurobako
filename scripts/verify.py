@@ -56,6 +56,11 @@ STYLE_GATE_SCRIPTS = {
     "scripts/check-style-gates.mjs",
 }
 
+GUARDRAIL_GATE_SCRIPTS = {
+    "scripts/check-test-hygiene.mjs",
+    "scripts/check-python-e2e-ast.py",
+}
+
 ARCH_GUARD_RUN = (
     "Test(ModuleDependencies|ModuleDependencyRules|NoCGO|"
     "DomainPackageDocGo|ModuleReadmeSymbols|WireStructJSONTags)"
@@ -482,6 +487,9 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
         rel.startswith("src/") and rel.endswith((".ts", ".tsx")) for rel in files
     )
     has_style_gate_script = any(rel in STYLE_GATE_SCRIPTS for rel in files)
+    has_guardrail_gate_script = any(
+        rel in GUARDRAIL_GATE_SCRIPTS or rel.startswith("scripts/e2e/") for rel in files
+    )
     has_non_doc_file = any(not is_pure_doc_file(rel) for rel in files)
 
     go_packages: list[str] = []
@@ -650,7 +658,9 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
         if has_css:
             add_implicit(CSS_IMPLICIT_TESTS)
         if has_src_ts or has_go_file or has_style_gate_script:
-            add_implicit(["tests/styleTokens.test.ts"])
+            add_implicit(["tests/styleTokens.test.ts", "tests/guardrailGates.test.ts"])
+        if has_css or has_guardrail_gate_script:
+            add_implicit(["tests/guardrailGates.test.ts"])
         if has_locales:
             add_implicit(["tests/i18nGate.test.ts"])
 

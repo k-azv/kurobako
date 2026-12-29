@@ -1062,7 +1062,7 @@ function LibraryModalBody({
       <DialogContent
         size="wide"
         className={cn(
-          "flex h-[min(560px,calc(100vh-48px))] w-[min(860px,100%)] flex-col gap-3.5 p-[14px_18px_18px]",
+          "flex h-[min(560px,calc(100vh-48px))] w-[min(860px,100%)] flex-col gap-3.5 px-4.5 pt-3.5 pb-4.5",
           drag?.active && drag.mode === "canvas-drop" && "opacity-15",
         )}
         backdropClassName={
@@ -1228,7 +1228,7 @@ function LibraryModalBody({
               rim="focused"
               radius="sm"
               data-testid="library-drag-ghost"
-              className="pointer-events-none fixed z-110 h-[68px] w-28 overflow-hidden shadow-floating-composer ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+              className="pointer-events-none fixed z-110 h-17 w-28 overflow-hidden shadow-floating-composer ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
               style={{ left: drag.x + 12, top: drag.y + 12 }}
             >
               <DragGhost payload={drag.payload} />

@@ -19,6 +19,7 @@ import {
 import { applyPlaybackVolume, usePlaybackVolume } from "@/components/shared/playbackVolume";
 import type { DerivedMediaSubmission } from "@/components/shared/workspaceContracts";
 import { AudioLines, Gauge, Scissors, Stamp, Type } from "@/components/ui/icons";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { useLocale } from "@/lib/i18n";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { isSubmitShortcut } from "@/lib/uiTargets";
@@ -223,6 +224,7 @@ function VideoEditorSession({
   const sourceURL = media.media_url;
 
   const [activeTool, setActiveTool] = useState<VideoEditorTool>(initialTool);
+  const [toolHandle, setToolHandle] = useState<VideoEditorToolHandle | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingUnsavedAction | null>(null);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
@@ -401,6 +403,7 @@ function VideoEditorSession({
 
   const handleToolHandleChange = useCallback((handle: VideoEditorToolHandle | null) => {
     toolHandleRef.current = handle;
+    setToolHandle(handle);
   }, []);
 
   const handleSubmittingChange = useCallback((nextSubmitting: boolean) => {
@@ -408,21 +411,24 @@ function VideoEditorSession({
     setSubmitting(nextSubmitting);
   }, []);
 
-  const transitionToTool = useCallback((nextTool: VideoEditorTool) => {
-    const el = videoElRef.current;
-    if (el) {
-      if (!el.paused) {
-        el.pause();
+  const transitionToTool = useCallback(
+    (nextTool: VideoEditorTool) => {
+      const el = videoElRef.current;
+      if (el) {
+        if (!el.paused) {
+          el.pause();
+        }
+        if (el.playbackRate !== 1) {
+          el.playbackRate = 1;
+        }
       }
-      if (el.playbackRate !== 1) {
-        el.playbackRate = 1;
-      }
-    }
-    toolHandleRef.current = null;
-    videoHandlersRef.current = {};
-    stageHandlersRef.current = {};
-    setActiveTool(nextTool);
-  }, []);
+      handleToolHandleChange(null);
+      videoHandlersRef.current = {};
+      stageHandlersRef.current = {};
+      setActiveTool(nextTool);
+    },
+    [handleToolHandleChange],
+  );
 
   useEffect(() => {
     if (prevInitialToolRef.current === initialTool) return;
@@ -534,30 +540,34 @@ function VideoEditorSession({
   ]);
 
   const modeBar = (
-    <nav
-      className="media-editor-mode-bar"
-      role="tablist"
-      aria-label={messages.videoEditorToolNavAriaLabel()}
+    <Tabs
+      value={activeTool}
+      onValueChange={(nextValue) => {
+        const nextTool = REGISTERED_VIDEO_EDITOR_TOOLS.find((tool) => tool.id === nextValue);
+        if (nextTool) handleSelectTool(nextTool.id);
+      }}
     >
-      {REGISTERED_VIDEO_EDITOR_TOOLS.map((tool) => {
-        const selected = tool.id === activeTool;
-        return (
-          <button
-            key={tool.id}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            data-testid={tool.testID}
-            className={cn("media-editor-mode-tab", selected && "is-active")}
-            disabled={submitting}
-            onClick={() => handleSelectTool(tool.id)}
-          >
-            {renderToolIcon(tool.id)}
-            <span>{tool.label()}</span>
-          </button>
-        );
-      })}
-    </nav>
+      <TabsList
+        className="media-editor-mode-bar"
+        aria-label={messages.videoEditorToolNavAriaLabel()}
+      >
+        {REGISTERED_VIDEO_EDITOR_TOOLS.map((tool) => {
+          const selected = tool.id === activeTool;
+          return (
+            <TabsTab
+              key={tool.id}
+              value={tool.id}
+              data-testid={tool.testID}
+              className={cn("media-editor-mode-tab", selected && "is-active")}
+              disabled={submitting}
+            >
+              {renderToolIcon(tool.id)}
+              <span>{tool.label()}</span>
+            </TabsTab>
+          );
+        })}
+      </TabsList>
+    </Tabs>
   );
 
   return (
@@ -568,6 +578,7 @@ function VideoEditorSession({
         sourceName={media.name}
         closeLabel={messages.sharedActionClose()}
         busy={submitting}
+        hasUnsavedChanges={Boolean(toolHandle?.isDirty)}
         testID="video-editor-modal"
         headerCenter={modeBar}
         initialFocus={stageFocusRef}

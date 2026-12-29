@@ -295,7 +295,7 @@ function SortableDraftTile({
           {isCover ? (
             <span
               data-testid="design-sheet-cover-badge"
-              className="inline-flex h-[19px] items-center rounded-pill bg-accent px-2 text-[11px] font-semibold text-ink-inverse"
+              className="inline-flex h-5 items-center rounded-pill bg-accent px-2 text-[11px] font-semibold text-ink-inverse"
             >
               {messages.libraryDesignSheetCoverBadge()}
             </span>
@@ -304,7 +304,7 @@ function SortableDraftTile({
             <span
               aria-hidden="true"
               data-testid="design-sheet-draft-video-badge"
-              className="grid size-[19px] place-items-center rounded-xs bg-media-overlay text-ink-primary"
+              className="grid size-5 place-items-center rounded-xs bg-media-overlay text-ink-primary"
             >
               <Film size={11} />
             </span>
@@ -314,7 +314,7 @@ function SortableDraftTile({
       <button
         type="button"
         data-media-focus="outer"
-        className="absolute top-1.5 right-1.5 z-2 grid size-[22px] cursor-pointer place-items-center rounded-pill border-0 bg-media-overlay p-0 text-ink-primary ring-1 ring-inset ring-border-strong transition-[background-color,color,opacity] duration-150 ease-optical hover:not-disabled:bg-status-danger-strong hover:not-disabled:text-ink-on-strong disabled:cursor-not-allowed disabled:opacity-48"
+        className="absolute top-1.5 right-1.5 z-2 grid size-5.5 cursor-pointer place-items-center rounded-pill border-0 bg-media-overlay p-0 text-ink-primary ring-1 ring-inset ring-border-strong transition-[background-color,color,opacity] duration-150 ease-optical hover:not-disabled:bg-status-danger-strong hover:not-disabled:text-ink-on-strong disabled:cursor-not-allowed disabled:opacity-48"
         data-testid={`design-sheet-remove-item-${item.key}`}
         aria-label={messages.libraryDesignSheetRemoveItemAriaLabel(displayName)}
         disabled={disabled}
@@ -1054,7 +1054,7 @@ function DesignSheetEditorBody({
                 ref={nameInputRef}
                 radius="sm"
                 size="md"
-                className="h-[34px] px-2.5 text-[13px]"
+                className="h-8.5 px-2.5 text-[13px]"
                 data-testid="design-sheet-name-input"
                 placeholder={messages.libraryDesignSheetNamePlaceholder()}
                 disabled={saving}

@@ -621,7 +621,7 @@ export function LinkedReferenceBadge({
       className={cn(
         "configuration-linked-reference inline-grid flex-none place-items-center pointer-events-none",
         overlay
-          ? "absolute right-1 bottom-1 size-[18px] rounded-full border border-canvas bg-media-overlay text-ink-primary"
+          ? "absolute right-1 bottom-1 size-4.5 rounded-full border border-canvas bg-media-overlay text-ink-primary"
           : "text-ink-secondary",
       )}
       role="img"
@@ -729,7 +729,7 @@ export function SortableReferenceSlot({
   const dragHandle = (
     <div
       className={cn(
-        "reference-slot-drag relative size-[54px] flex-none rounded-md outline-none",
+        "reference-slot-drag relative size-13.5 flex-none rounded-md outline-none",
         readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing",
       )}
       data-testid={`reference-slot-${number}-drag`}
@@ -743,7 +743,7 @@ export function SortableReferenceSlot({
         radius="md"
         rim={false}
         className={cn(
-          "reference-slot-visual size-[54px] flex-none border bg-interactive-subtle transition-colors duration-150 ease-optical [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover",
+          "reference-slot-visual size-13.5 flex-none border bg-interactive-subtle transition-colors duration-150 ease-optical [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover",
           highlighted ? "border-2 border-focus-ring" : "border-border-subtle",
         )}
         data-testid={`reference-slot-${number}-visual`}
@@ -950,7 +950,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   const slots = (
     <div
       className={cn(
-        "configuration-slots flex min-h-[54px] items-start gap-[9px] overflow-x-auto rounded-lg border pt-2 pr-2 pb-1.5 pl-1.5 transition-[border-color,background-color] duration-150 ease-optical",
+        "configuration-slots flex min-h-[54px] items-start gap-2 overflow-x-auto rounded-lg border pt-2 pr-2 pb-1.5 pl-1.5 transition-[border-color,background-color] duration-150 ease-optical",
         hasTrailing ? "min-w-0 flex-1" : "shrink-0",
         dropHover ? "is-drop-hover border-focus-ring" : "border-transparent",
       )}
@@ -1006,7 +1006,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       }}
     >
       <button
-        className="reference-slot-add grid size-[54px] flex-none place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary transition-[background-color,border-color,color] duration-150 ease-optical enabled:cursor-pointer enabled:hover:border-border-emphasis enabled:hover:bg-interactive-hover enabled:hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
+        className="reference-slot-add grid size-13.5 flex-none place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary transition-[background-color,border-color,color] duration-150 ease-optical enabled:cursor-pointer enabled:hover:border-border-emphasis enabled:hover:bg-interactive-hover enabled:hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
         data-testid="reference-slot-add"
         type="button"
         aria-label={messages.panelAddReference()}
@@ -1017,7 +1017,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
         <Plus size={17} />
       </button>
       {mediaSlots.length > 0 ? (
-        <Divider orientation="vertical" className="slot-divider mt-[11px] h-8 bg-border-subtle" />
+        <Divider orientation="vertical" className="slot-divider mt-3 h-8 bg-border-subtle" />
       ) : null}
       {mediaSlots.length > 0 ? (
         <DndContext
@@ -1144,7 +1144,7 @@ function renderReferenceDragOverlay(
     return (
       <div
         aria-hidden="true"
-        className="reference-slot-drag-overlay z-95 flex h-[54px] max-w-[184px] cursor-grabbing items-center gap-2 rounded-md border border-focus-ring bg-interactive-subtle px-2 py-1.5 shadow-aperture-focused"
+        className="reference-slot-drag-overlay z-95 flex h-13.5 max-w-[184px] cursor-grabbing items-center gap-2 rounded-md border border-focus-ring bg-interactive-subtle px-2 py-1.5 shadow-aperture-focused"
         data-testid="reference-slot-drag-overlay"
       >
         <DesignSheetStackedThumb preview={slot.design_sheet} missing={slot.design_sheet?.missing} />
@@ -1159,7 +1159,7 @@ function renderReferenceDragOverlay(
       radius="md"
       rim={false}
       aria-hidden="true"
-      className="reference-slot-drag-overlay z-95 size-[54px] flex-none cursor-grabbing border border-focus-ring bg-interactive-subtle shadow-aperture-focused [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+      className="reference-slot-drag-overlay z-95 size-13.5 flex-none cursor-grabbing border border-focus-ring bg-interactive-subtle shadow-aperture-focused [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
       data-testid="reference-slot-drag-overlay"
     >
       <MediaAssetVisual

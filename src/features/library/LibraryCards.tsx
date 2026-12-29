@@ -408,7 +408,7 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
       ref={cardRef}
       {...cardInteractions(
         cn(
-          "group relative flex min-w-0 cursor-grab touch-none items-center gap-[9px] rounded-md bg-elevated p-[9px_10px] transition-[background-color,box-shadow,opacity] duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_48px] [content-visibility:auto]",
+          "group relative flex min-w-0 cursor-grab touch-none items-center gap-2 rounded-md bg-elevated px-2.5 py-2.25 transition-[background-color,box-shadow,opacity] duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_48px] [content-visibility:auto]",
           selected
             ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
             : "ring-1 ring-inset ring-rim-resting hover:bg-well hover:ring-rim-focused",
@@ -429,7 +429,7 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
       aria-label={messages.libraryFolderCardAriaLabel(folder.name)}
     >
       <span
-        className="grid size-[30px] flex-none place-items-center rounded-xs bg-interactive-subtle text-ink-secondary"
+        className="grid size-7.5 flex-none place-items-center rounded-xs bg-interactive-subtle text-ink-secondary"
         aria-hidden="true"
       >
         <FolderIcon size={16} />
@@ -567,7 +567,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
       )}
       <div
         className={cn(
-          "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-[5px] transition-opacity duration-150 ease-optical",
+          "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-1.5 transition-opacity duration-150 ease-optical",
           selected
             ? "opacity-100"
             : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100",
@@ -916,7 +916,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
       </MediaFrame>
       <div
         className={cn(
-          "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-[5px] transition-opacity duration-150 ease-optical",
+          "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-1.5 transition-opacity duration-150 ease-optical",
           selected
             ? "opacity-100"
             : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100",

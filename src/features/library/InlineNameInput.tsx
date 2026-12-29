@@ -59,7 +59,7 @@ export function InlineNameInput({
       radius="xs"
       size="sm"
       className={cn(
-        "h-6 border-border-strong bg-media-overlay px-[7px] text-xs font-semibold",
+        "h-6 border-border-strong bg-media-overlay px-2 text-xs font-semibold",
         className,
       )}
       data-testid={testID}

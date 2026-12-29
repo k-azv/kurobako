@@ -57,7 +57,7 @@ export function TextStopDecisionDialog({
         data-testid="text-stop-decision-dialog"
         aria-busy={busy}
       >
-        <div className="flex items-start gap-[11px]">
+        <div className="flex items-start gap-3">
           <span
             className="grid size-8 flex-none place-items-center rounded-sm bg-status-warning-soft text-status-warning"
             aria-hidden="true"
@@ -65,7 +65,7 @@ export function TextStopDecisionDialog({
             <CircleAlert size={18} />
           </span>
           <div className="min-w-0">
-            <DialogTitle className="mt-0 mb-[3px] text-[15px] leading-[1.35] font-semibold text-ink-primary">
+            <DialogTitle className="mt-0 mb-1 text-[15px] leading-[1.35] font-semibold text-ink-primary">
               {messages.tasksStopDecisionDialogTitle()}
             </DialogTitle>
             <p className="m-0 font-mono text-[11px] leading-[1.4] text-ink-muted tabular-nums">
@@ -95,7 +95,7 @@ export function TextStopDecisionDialog({
 
         {error ? (
           <p
-            className="mt-3 mb-0 rounded-sm bg-status-failed-soft px-2 py-[7px] text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
+            className="mt-3 mb-0 rounded-sm bg-status-failed-soft px-2 py-2 text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
             data-testid="text-stop-decision-error"
             role="alert"
           >
@@ -103,7 +103,7 @@ export function TextStopDecisionDialog({
           </p>
         ) : null}
 
-        <footer className="mt-[18px] flex flex-wrap justify-end gap-1.5">
+        <footer className="mt-4.5 flex flex-wrap justify-end gap-1.5">
           <Button
             variant="secondary"
             size="sm"

@@ -864,18 +864,18 @@ func (msgs Messages) ErrRetryNodeKindMismatch() string {
 	return Catalog.Format(msgs.locale, "errRetryNodeKindMismatch", nil)
 }
 
-// ErrRetryModelBindingChanged says "This model's protocol has changed; submit a new generation instead"
+// ErrRetryModelBindingChanged says "This model's configuration has changed; submit a new generation instead"
 // in the language the app shows.
 //
-// Error when retrying a failed multi-candidate task whose model is now
-// bound to a different protocol.
+// Error when retrying a failed multi-candidate task whose model
+// configuration has changed.
 func ErrRetryModelBindingChanged() string { return In(i18n.Locale()).ErrRetryModelBindingChanged() }
 
-// ErrRetryModelBindingChanged says "This model's protocol has changed; submit a new generation instead"
+// ErrRetryModelBindingChanged says "This model's configuration has changed; submit a new generation instead"
 // in the language of msgs.
 //
-// Error when retrying a failed multi-candidate task whose model is now
-// bound to a different protocol.
+// Error when retrying a failed multi-candidate task whose model
+// configuration has changed.
 func (msgs Messages) ErrRetryModelBindingChanged() string {
 	return Catalog.Format(msgs.locale, "errRetryModelBindingChanged", nil)
 }

@@ -410,7 +410,7 @@ describe("providers settings pane", () => {
     await setInput(view.byTestID("providers-api-key-input"), "sk-replacement-key");
     await waitFor(() => view.queryTestID("provider-dirty-dot") !== null, "dirty dot");
     const dirtyDot = view.byTestID("provider-dirty-dot");
-    expect(dirtyDot.className).toContain("size-[6px]");
+    expect(dirtyDot.className).toContain("size-1.5");
     expect(dirtyDot.className).toContain("bg-ink-primary");
 
     await click(view.byTestID("providers-save-button"));

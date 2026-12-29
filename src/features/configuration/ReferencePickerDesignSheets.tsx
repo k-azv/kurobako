@@ -98,7 +98,7 @@ export function DesignSheetChoices({
     <div className="flex min-h-0 flex-1 flex-col gap-2.5">
       <div className="flex items-center justify-between gap-3">
         <div
-          className="flex gap-[5px]"
+          className="flex gap-1.5"
           role="group"
           aria-label={messages.pickerDesignSheetScopeAriaLabel()}
         >
@@ -165,7 +165,7 @@ export function DesignSheetChoices({
               <button
                 key={sheet.id}
                 type="button"
-                className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72 data-[referenced=true]:border-border-subtle data-[referenced=true]:bg-sunken/70 data-[referenced=true]:opacity-58"
+                className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-2 text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72 data-[referenced=true]:border-border-subtle data-[referenced=true]:bg-sunken/70 data-[referenced=true]:opacity-58"
                 data-testid={`reference-design-sheet-${sheet.id}`}
                 data-referenced={admission.alreadyReferenced ? "true" : undefined}
                 data-blocked={blocked ? "true" : undefined}
@@ -181,7 +181,7 @@ export function DesignSheetChoices({
                   as="span"
                   radius="md"
                   rim={false}
-                  className="size-[54px] flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                  className="size-13.5 flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
                 >
                   {cover ? (
                     <MediaAssetVisual
@@ -202,7 +202,7 @@ export function DesignSheetChoices({
                     <Chip
                       variant="status"
                       size="xs"
-                      className="h-auto flex-none px-[7px] py-px text-[11px] leading-[1.4] text-ink-secondary ring-0"
+                      className="h-auto flex-none px-2 py-px text-[11px] leading-[1.4] text-ink-secondary ring-0"
                     >
                       {sheet.scope === "global"
                         ? messages.pickerBadgeGlobal()

@@ -280,7 +280,7 @@ function AudioVersionWaveform({ selected }: { selected: boolean }): ReactElement
   return (
     <span
       ref={waveRef}
-      className="audio-version-wave flex h-[18px] min-w-0 flex-1 items-center justify-between overflow-hidden"
+      className="audio-version-wave flex h-4.5 min-w-0 flex-1 items-center justify-between overflow-hidden"
       aria-hidden="true"
     >
       {heights.map((height, index) => (
@@ -335,7 +335,7 @@ function AudioVersionTrackFrame({
     <div
       ref={surfaceRef}
       className={cn(
-        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] outline-none transition-[background-color,box-shadow,translate] duration-[150ms] ease-optical",
+        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-1.5 rounded-md px-2.5 py-2 outline-none transition-[background-color,box-shadow,translate] duration-[150ms] ease-optical",
         selected
           ? "is-selected bg-well ring-1 ring-inset ring-border-emphasis"
           : "bg-glass-menu ring-1 ring-inset ring-rim-resting",
@@ -383,7 +383,7 @@ function AudioVersionTrackFrame({
     >
       {children}
       <button
-        className="audio-version-play nodrag nowheel grid size-[22px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-active p-0 text-ink-primary hover:not-disabled:bg-interactive-strong disabled:cursor-not-allowed disabled:text-ink-muted"
+        className="audio-version-play nodrag nowheel grid size-5.5 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-active p-0 text-ink-primary hover:not-disabled:bg-interactive-strong disabled:cursor-not-allowed disabled:text-ink-muted"
         type="button"
         data-media-focus="outer"
         data-testid={`version-audio-play-${version.id}`}
@@ -493,11 +493,11 @@ function VersionStackTrigger({
   const { messages } = useLocale();
   const stack = versions.slice(-3);
   const stackFrameClass =
-    "version-stack-card absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs shadow-card-sm";
+    "version-stack-card absolute right-0 bottom-0 block h-6.5 w-[42px] overflow-hidden rounded-xs shadow-card-sm";
   return (
     <button
       className={cn(
-        "version-stack-trigger group/stack nodrag nowheel relative block h-[34px] w-[52px] cursor-pointer border-0 bg-transparent p-0",
+        "version-stack-trigger group/stack nodrag nowheel relative block h-8.5 w-[52px] cursor-pointer border-0 bg-transparent p-0",
         hiddenVisual && "opacity-0",
       )}
       type="button"
@@ -584,7 +584,7 @@ function VersionThumbnail({
   return (
     <div
       className={cn(
-        "version-thumbnail group/thumb relative isolate block h-[29px] w-[44px] flex-none overflow-hidden rounded-xs bg-sunken",
+        "version-thumbnail group/thumb relative isolate block h-7 w-[44px] flex-none overflow-hidden rounded-xs bg-sunken",
         selected && "is-selected",
         dimmed &&
           "opacity-55 transition-opacity duration-[150ms] ease-optical hover:opacity-100 focus-within:opacity-100",
@@ -617,7 +617,7 @@ function VersionThumbnail({
         }}
       >
         <VersionVisual version={version} kind={kind} />
-        <span className="pointer-events-none absolute top-[2px] left-[2px] max-w-[calc(100%-18px)] truncate rounded-micro bg-media-overlay px-[3px] py-px font-mono text-[11px] font-semibold leading-[1.15] tabular-nums text-ink-primary">
+        <span className="pointer-events-none absolute top-[2px] left-[2px] max-w-[calc(100%-18px)] truncate rounded-micro bg-media-overlay px-1 py-px font-mono text-[11px] font-semibold leading-[1.15] tabular-nums text-ink-primary">
           V{version.version_number}
         </span>
       </button>
@@ -629,14 +629,14 @@ function VersionThumbnail({
       )}
       {selected ? (
         <span
-          className="pointer-events-none absolute top-[2px] right-[2px] z-[4] grid size-[13px] place-items-center rounded-micro bg-ink-primary text-ink-inverse"
+          className="pointer-events-none absolute top-[2px] right-[2px] z-[4] grid size-3.5 place-items-center rounded-micro bg-ink-primary text-ink-inverse"
           aria-hidden="true"
         >
           <Check size={9} strokeWidth={2.5} />
         </span>
       ) : (
         <button
-          className="version-delete nodrag nowheel pointer-events-none absolute top-[1px] right-[1px] z-[4] grid h-[13px] w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[150ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
+          className="version-delete nodrag nowheel pointer-events-none absolute top-[1px] right-[1px] z-[4] grid h-3.5 w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[150ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
           type="button"
           data-media-focus="inset"
           data-testid={`version-delete-${version.id}`}
@@ -655,7 +655,7 @@ function VersionThumbnail({
       )}
       <button
         className={cn(
-          "version-apply nodrag nowheel absolute right-[1px] bottom-[1px] z-[4] grid h-[13px] w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 transition-opacity duration-[150ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
+          "version-apply nodrag nowheel absolute right-[1px] bottom-[1px] z-[4] grid h-3.5 w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 transition-opacity duration-[150ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
           applying || applied
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0 group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100",
@@ -738,7 +738,7 @@ function VersionListPlaceholder({
       <button
         className={cn(
           "version-collapse nodrag nowheel grid w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-interactive-hover p-0 text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary",
-          placement === "inline" ? "h-6" : "h-[25px]",
+          placement === "inline" ? "h-6" : "h-6",
         )}
         type="button"
         data-media-focus="outer"
@@ -760,7 +760,7 @@ function VersionListPlaceholder({
     <span
       className={cn(
         "grid w-6 flex-none place-items-center text-ink-muted",
-        placement === "inline" ? "h-[29px]" : "h-[31px]",
+        placement === "inline" ? "h-7" : "h-8",
       )}
       data-testid={`version-loading-${nodeID}`}
       aria-hidden="true"
@@ -778,7 +778,7 @@ function renderVersionLoadError(
   if (!empty || !loadError) return null;
   return (
     <div
-      className="version-load-error mt-1 max-w-full rounded-xs bg-glass-popover px-[7px] py-1 text-[11px] leading-[1.4] tabular-nums text-status-failed shadow-card-sm [overflow-wrap:anywhere]"
+      className="version-load-error mt-1 max-w-full rounded-xs bg-glass-popover px-2 py-1 text-[11px] leading-[1.4] tabular-nums text-status-failed shadow-card-sm [overflow-wrap:anywhere]"
       data-testid={`version-load-error-${nodeID}`}
       role="alert"
     >
@@ -882,7 +882,7 @@ export function FloatingVersionStack({
           >
             <div
               ref={strip}
-              className="version-strip-scroll relative flex min-w-0 flex-1 items-center gap-[5px] overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
+              className="version-strip-scroll relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
               onScroll={(event) => transition.onStripScroll(event.currentTarget)}
             >
               {freshSplit.hasFreshGrouping ? (
@@ -890,13 +890,13 @@ export function FloatingVersionStack({
                   {freshSplit.older.map((version) => renderThumbnail(version, true))}
                   {freshSplit.older.length > 0 ? (
                     <span
-                      className="version-fresh-divider h-[22px] w-px flex-none bg-border-emphasis"
+                      className="version-fresh-divider h-5.5 w-px flex-none bg-border-emphasis"
                       data-testid={`version-fresh-divider-${nodeID}`}
                       aria-hidden="true"
                     />
                   ) : null}
                   <div
-                    className="version-fresh-group flex flex-none items-center gap-[5px] rounded-sm bg-interactive-subtle p-[2px] ring-1 ring-inset ring-border-strong"
+                    className="version-fresh-group flex flex-none items-center gap-1.5 rounded-sm bg-interactive-subtle p-0.5 ring-1 ring-inset ring-border-strong"
                     data-testid={`version-fresh-group-${nodeID}`}
                     data-fresh-batch-task-id={freshBatchTaskID ?? undefined}
                   >
@@ -1194,7 +1194,7 @@ function AudioVersionStack({
             aria-hidden="true"
           >
             <span
-              className="audio-version-grip mb-[3px] h-[2.5px] w-7 rounded-pill bg-ink-on-strong/28 transition-[background-color,width] duration-[200ms] ease-optical group-hover/lip:w-[34px] group-hover/lip:bg-focus-ring"
+              className="audio-version-grip mb-1 h-0.5 w-7 rounded-pill bg-ink-on-strong/28 transition-[background-color,width] duration-[200ms] ease-optical group-hover/lip:w-[34px] group-hover/lip:bg-focus-ring"
               aria-hidden="true"
             />
           </span>
@@ -1213,7 +1213,7 @@ function AudioVersionStack({
           {Array.from({ length: exitGhost.rowCount }).map((_entry, index) => (
             <span
               key={index}
-              className="block h-[42px] w-full rounded-md bg-glass-menu ring-1 ring-inset ring-rim-resting"
+              className="block h-10.5 w-full rounded-md bg-glass-menu ring-1 ring-inset ring-rim-resting"
             />
           ))}
         </div>

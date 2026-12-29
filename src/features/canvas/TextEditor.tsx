@@ -443,7 +443,7 @@ function TextEditorFormatToolbar({
   });
   return (
     <div
-      className="flex min-w-0 flex-1 items-center gap-[5px] overflow-x-auto [scrollbar-width:none]"
+      className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]"
       data-testid="text-editor-format"
     >
       <div

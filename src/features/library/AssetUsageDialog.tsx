@@ -374,7 +374,7 @@ export function LibraryTextPreviewDialog({
           </div>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5 pb-3.5">
-          <div className="library-text-preview-body library-scroll scroll-fade-bottom m-0 min-h-0 max-h-[min(520px,calc(100vh-180px))] overflow-auto rounded-md border border-border-subtle bg-input p-3.5 font-sans text-[12.5px] leading-[1.65] break-words text-ink-secondary">
+          <div className="library-text-preview-body library-scroll ui-scroll-fade-bottom m-0 min-h-0 max-h-[min(520px,calc(100vh-180px))] overflow-auto rounded-md border border-border-subtle bg-input p-3.5 font-sans text-[12.5px] leading-[1.65] break-words text-ink-secondary">
             {item?.text_body?.trim() ? (
               <MarkdownPreview source={item.text_body} />
             ) : (
@@ -493,10 +493,10 @@ function SavedPromptDetailDialogContent({
             {messages.libraryPromptDetailDescription()}
           </DialogDescription>
         </DialogHeader>
-        <div className="library-scroll scroll-fade-bottom min-h-0 flex-1 overflow-y-auto px-5 pb-3.5">
+        <div className="library-scroll ui-scroll-fade-bottom min-h-0 flex-1 overflow-y-auto px-5 pb-3.5">
           {prompt ? (
-            <div className="grid min-w-0 gap-[13px]">
-              <div className="flex min-w-0 flex-wrap gap-[5px]">
+            <div className="grid min-w-0 gap-3.5">
+              <div className="flex min-w-0 flex-wrap gap-1.5">
                 <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
                   {mediaKindLabel(prompt.node_kind)}
                 </Chip>
@@ -568,7 +568,7 @@ function SavedPromptDetailDialogContent({
                         variant="panel"
                         rim="resting"
                         radius="sm"
-                        className="grid gap-0.5 bg-interactive-subtle px-[9px] py-[7px]"
+                        className="grid gap-0.5 bg-interactive-subtle px-2 py-2"
                       >
                         <span className="text-[11px] text-ink-muted">{paramKey}</span>
                         <strong className="truncate font-mono text-[11.5px] font-semibold tabular-nums text-ink-primary">
@@ -578,7 +578,7 @@ function SavedPromptDetailDialogContent({
                     ))}
                   </div>
                 ) : (
-                  <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
+                  <p className="m-0 rounded-sm border border-dashed border-border-subtle p-3 text-xs text-ink-muted">
                     {messages.libraryDefaultParameters()}
                   </p>
                 )}
@@ -592,7 +592,7 @@ function SavedPromptDetailDialogContent({
                     {prompt.attachments.map((attachment) => (
                       <div
                         key={attachment.id}
-                        className="flex w-[150px] items-center gap-1.5 rounded-sm bg-interactive-subtle p-[5px]"
+                        className="flex w-[150px] items-center gap-1.5 rounded-sm bg-interactive-subtle p-1.5"
                       >
                         <MediaFrame
                           radius="xs"
@@ -605,7 +605,7 @@ function SavedPromptDetailDialogContent({
                             name={attachment.name}
                           />
                         </MediaFrame>
-                        <span className="grid min-w-0 gap-[1px]">
+                        <span className="grid min-w-0 gap-px">
                           <strong className="truncate text-xs font-semibold">
                             {attachment.name || messages.libraryAttachmentFallbackName()}
                           </strong>
@@ -617,7 +617,7 @@ function SavedPromptDetailDialogContent({
                     ))}
                   </div>
                 ) : (
-                  <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
+                  <p className="m-0 rounded-sm border border-dashed border-border-subtle p-3 text-xs text-ink-muted">
                     {messages.libraryNoReferenceImages()}
                   </p>
                 )}
@@ -744,7 +744,7 @@ function renderUsageReferences(
         {node ? (
           <span
             data-testid="asset-usage-locate-icon"
-            className="grid size-[26px] flex-none place-items-center rounded-xs text-ink-muted transition-colors duration-150 ease-optical group-hover:bg-interactive-hover group-hover:text-ink-primary group-focus-visible:bg-interactive-hover group-focus-visible:text-ink-primary"
+            className="grid size-6.5 flex-none place-items-center rounded-xs text-ink-muted transition-colors duration-150 ease-optical group-hover:bg-interactive-hover group-hover:text-ink-primary group-focus-visible:bg-interactive-hover group-focus-visible:text-ink-primary"
             title={messages.libraryUsageLocateNodeTitle()}
             aria-hidden="true"
           >
