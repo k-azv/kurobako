@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,14 +20,66 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
+var (
+	desktopTrimVideoOnce  sync.Once
+	desktopTrimVideoBytes []byte
+	desktopTrimVideoErr   error
+
+	desktopFadeWAVOnce  sync.Once
+	desktopFadeWAVBytes []byte
+	desktopFadeWAVErr   error
+
+	desktopAudioWAVOnce  sync.Once
+	desktopAudioWAVBytes []byte
+	desktopAudioWAVErr   error
+)
+
+func cachedDesktopFFmpegBytes(once *sync.Once, data *[]byte, cachedErr *error, fileName string, args ...string) []byte {
+	once.Do(func() {
+		dir, err := os.MkdirTemp("", "kurobako-desktop-media-*")
+		if err != nil {
+			*cachedErr = err
+			return
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		samplePath := filepath.Join(dir, fileName)
+		fullArgs := append([]string{"-v", "error", "-y", "-threads", "1"}, args...)
+		fullArgs = append(fullArgs, samplePath)
+		if out, err := exec.Command("ffmpeg", fullArgs...).CombinedOutput(); err != nil {
+			*cachedErr = fmt.Errorf("ffmpeg %s: %w %s", fileName, err, out)
+			return
+		}
+		*data, *cachedErr = os.ReadFile(samplePath)
+	})
+	return *data
+}
+
 func writeDesktopTrimVideo(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "desktop-trim.mp4")
-	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
+	data := cachedDesktopFFmpegBytes(&desktopTrimVideoOnce, &desktopTrimVideoBytes, &desktopTrimVideoErr, "desktop-trim.mp4",
 		"-f", "lavfi", "-i", "color=c=red:s=64x48:r=10:d=0.6",
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("ffmpeg: %v %s", err, out)
+		"-threads", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
+	if desktopTrimVideoErr != nil {
+		t.Fatalf("%v", desktopTrimVideoErr)
+	}
+	path := filepath.Join(t.TempDir(), "desktop-trim.mp4")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write desktop trim video: %v", err)
+	}
+	return path
+}
+
+func writeDesktopFadeWAV(t *testing.T) string {
+	t.Helper()
+	data := cachedDesktopFFmpegBytes(&desktopFadeWAVOnce, &desktopFadeWAVBytes, &desktopFadeWAVErr, "desktop-fade.wav",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=1.0",
+		"-c:a", "pcm_s16le")
+	if desktopFadeWAVErr != nil {
+		t.Fatalf("%v", desktopFadeWAVErr)
+	}
+	path := filepath.Join(t.TempDir(), "desktop-fade.wav")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write desktop fade wav: %v", err)
 	}
 	return path
 }
@@ -112,13 +165,7 @@ func TestTasksAPIBindingsAndStructuredErrors(t *testing.T) {
 	}
 
 	// audio_fade and video_speed structured validation errors propagate across tasksAPI.
-	wavPath := filepath.Join(t.TempDir(), "desktop-fade.wav")
-	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=1.0",
-		"-c:a", "pcm_s16le", wavPath)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("ffmpeg: %v %s", err, out)
-	}
+	wavPath := writeDesktopFadeWAV(t)
 	aud := must(s.Assets.ImportMediaFile(ctx, proj.ID, wavPath))(t)
 	cn := must(s.Projects.CreateCanvasNodeFromAsset(ctx, proj.ID, aud.ID, 24, 48))(t)
 	if _, err := api.SubmitAudioFade(ctx, app.SubmitAudioFadeRequest{
@@ -305,12 +352,15 @@ func TestQuitSessionEndClosesTasksAndCleansTemp(t *testing.T) {
 
 func writeDesktopAudioWAV(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "desktop-audio.wav")
-	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
+	data := cachedDesktopFFmpegBytes(&desktopAudioWAVOnce, &desktopAudioWAVBytes, &desktopAudioWAVErr, "desktop-audio.wav",
 		"-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
-		"-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("ffmpeg audio: %v %s", err, out)
+		"-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le")
+	if desktopAudioWAVErr != nil {
+		t.Fatalf("%v", desktopAudioWAVErr)
+	}
+	path := filepath.Join(t.TempDir(), "desktop-audio.wav")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write desktop audio wav: %v", err)
 	}
 	return path
 }

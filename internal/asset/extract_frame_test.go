@@ -116,6 +116,9 @@ func TestExtractVideoFrameModesAcrossContainers(t *testing.T) {
 	})
 
 	t.Run("webm_segments", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := openMediaFixture(t)
 		path := filepath.Join(t.TempDir(), "two.webm")

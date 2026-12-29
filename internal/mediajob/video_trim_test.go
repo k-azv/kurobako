@@ -126,7 +126,10 @@ func runTrim(t *testing.T, f *testFixture, projectID string, src asset.Asset, st
 
 func TestVideoTrimValidationAndMissingFFprobe(t *testing.T) {
 	t.Parallel()
-	f := newTestFixture(t, nil)
+	execUnit, ok := mediajob.LookupExecutor(mediajob.OperationVideoTrim)
+	if !ok {
+		t.Fatal("LookupExecutor(video_trim) returned false")
+	}
 	baseInputs := []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}}
 	baseParams := func(start, end, dur int64) mediajob.VideoTrimParams {
 		return mediajob.VideoTrimParams{
@@ -151,7 +154,7 @@ func TestVideoTrimValidationAndMissingFFprobe(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.validate(mediajob.OperationVideoTrim, baseInputs, tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+			if _, err := execUnit.Validate(baseInputs, tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
 				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
@@ -250,6 +253,9 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 		{"rotated_270", "-90", "red", "blue"},
 	} {
 		t.Run("mp4_"+angle.name, func(t *testing.T) {
+			if testing.Short() {
+				t.Skip("skipping multi-container codec matrix in -short mode")
+			}
 			t.Parallel()
 			f := newTestFixture(t, nil)
 			path := filepath.Join(t.TempDir(), angle.name+".mp4")
@@ -318,6 +324,9 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 	}
 
 	t.Run("mp4_with_attached_pic_skips_cover", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		coverPath := testkit.WritePNG(t, "", "cover.png", 32, 32)
@@ -342,6 +351,9 @@ func TestVideoTrimRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("webm_odd_dimensions_321x241_padded_to_even", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		path := filepath.Join(t.TempDir(), "odd.webm")

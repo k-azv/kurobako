@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -22,21 +23,46 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
+var (
+	projectTwoFrameVideoOnce  sync.Once
+	projectTwoFrameVideoBytes []byte
+	projectTwoFrameVideoErr   error
+)
+
 func runProjectFFmpeg(t *testing.T, args ...string) {
 	t.Helper()
-	if out, err := exec.Command("ffmpeg", append([]string{"-v", "error"}, args...)...).CombinedOutput(); err != nil {
+	if out, err := exec.Command("ffmpeg", append([]string{"-v", "error", "-threads", "1"}, args...)...).CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg: %v %s", err, out)
 	}
 }
 
 func writeProjectTwoFrameVideo(t *testing.T, dir, name string) string {
 	t.Helper()
+	projectTwoFrameVideoOnce.Do(func() {
+		tmpDir, err := os.MkdirTemp("", "kurobako-project-video-*")
+		if err != nil {
+			projectTwoFrameVideoErr = err
+			return
+		}
+		defer func() { _ = os.RemoveAll(tmpDir) }()
+		samplePath := filepath.Join(tmpDir, "two-frame.mp4")
+		if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-threads", "1",
+			"-f", "lavfi", "-i", "color=c=red:s=64x48:r=2:d=0.5",
+			"-f", "lavfi", "-i", "color=c=blue:s=64x48:r=2:d=0.5",
+			"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+			"-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", samplePath).CombinedOutput(); err != nil {
+			projectTwoFrameVideoErr = errors.New("ffmpeg: " + err.Error() + " " + string(out))
+			return
+		}
+		projectTwoFrameVideoBytes, projectTwoFrameVideoErr = os.ReadFile(samplePath)
+	})
+	if projectTwoFrameVideoErr != nil {
+		t.Fatalf("cached two-frame video: %v", projectTwoFrameVideoErr)
+	}
 	path := filepath.Join(dir, name)
-	runProjectFFmpeg(t, "-y",
-		"-f", "lavfi", "-i", "color=c=red:s=64x48:r=2:d=0.5",
-		"-f", "lavfi", "-i", "color=c=blue:s=64x48:r=2:d=0.5",
-		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
-		"-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
+	if err := os.WriteFile(path, projectTwoFrameVideoBytes, 0o600); err != nil {
+		t.Fatalf("write two-frame video: %v", err)
+	}
 	return path
 }
 

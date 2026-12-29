@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -63,7 +65,7 @@ func newTestFixture(t *testing.T, mutate func(f *testFixture)) *testFixture {
 		media:       media,
 		assets:      assets,
 		tempRoot:    tempRoot,
-		ffmpegPath:  "ffmpeg",
+		ffmpegPath:  defaultFFmpegWrapperPath(t),
 		ffprobePath: "ffprobe",
 		committer:   &fakeCommitter{},
 	}
@@ -192,9 +194,99 @@ func (f *testFixture) run(t *testing.T, ctx context.Context, projectID, operatio
 	return res, "", nil
 }
 
+var (
+	ffmpegWrapperOnce sync.Once
+	ffmpegWrapperDir  string
+	ffmpegWrapperPath string
+	ffmpegWrapperErr  error
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if ffmpegWrapperDir != "" {
+		_ = os.RemoveAll(ffmpegWrapperDir)
+	}
+	os.Exit(code)
+}
+
+// 测试期用 exec 原位替换进程限制编码线程为 1，确保 Cancel 信号直达真实 ffmpeg 进程且不改动生产编码参数
+func defaultFFmpegWrapperPath(t *testing.T) string {
+	t.Helper()
+	ffmpegWrapperOnce.Do(func() {
+		realFFmpeg, err := exec.LookPath("ffmpeg")
+		if err != nil {
+			ffmpegWrapperPath = "ffmpeg"
+			return
+		}
+		dir, err := os.MkdirTemp("", "kurobako-mediajob-ffmpeg-*")
+		if err != nil {
+			ffmpegWrapperErr = err
+			return
+		}
+		ffmpegWrapperDir = dir
+		quoted := "'" + strings.ReplaceAll(realFFmpeg, "'", "'\\''") + "'"
+		script := `#!/bin/sh
+set -eu
+count=$#
+i=0
+for arg in "$@"; do
+  i=$((i + 1))
+  if [ "$i" -eq 1 ]; then
+    set --
+  fi
+  if [ "$i" -eq "$count" ]; then
+    set -- "$@" -threads 1 "$arg"
+  else
+    set -- "$@" "$arg"
+  fi
+done
+exec ` + quoted + ` -threads 1 "$@"
+`
+		wrapper := filepath.Join(dir, "ffmpeg-1t.sh")
+		if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+			ffmpegWrapperErr = err
+			return
+		}
+		ffmpegWrapperPath = wrapper
+	})
+	if ffmpegWrapperErr != nil {
+		t.Fatalf("create ffmpeg wrapper: %v", ffmpegWrapperErr)
+	}
+	return ffmpegWrapperPath
+}
+
+func ffmpegFixtureArgs(args []string) []string {
+	hasPreset := slices.Contains(args, "-preset")
+	hasDeadline := slices.Contains(args, "-deadline")
+	out := make([]string, 0, len(args)+10)
+	out = append(out, "-y", "-v", "error", "-threads", "1")
+	for i, arg := range args {
+		if i == len(args)-1 {
+			out = append(out, "-threads", "1", arg)
+			break
+		}
+		out = append(out, arg)
+		if i > 0 && (args[i-1] == "-c:v" || args[i-1] == "-codec:v" || args[i-1] == "-vcodec" || strings.HasPrefix(args[i-1], "-c:v:")) {
+			switch arg {
+			case "libx264":
+				if !hasPreset {
+					out = append(out, "-preset", "ultrafast")
+					hasPreset = true
+				}
+			case "libvpx-vp9":
+				if !hasDeadline {
+					out = append(out, "-deadline", "realtime", "-cpu-used", "8")
+					hasDeadline = true
+				}
+			}
+		}
+	}
+	return out
+}
+
 func runFFmpegTest(t *testing.T, args ...string) {
 	t.Helper()
-	out, err := exec.Command("ffmpeg", append([]string{"-y", "-v", "error"}, args...)...).CombinedOutput()
+	out, err := exec.Command("ffmpeg", ffmpegFixtureArgs(args)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("ffmpeg %v: %v %s", args, err, out)
 	}

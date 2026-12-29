@@ -111,7 +111,10 @@ func decodeAudioRMS(t *testing.T, path string, startMS, durationMS int64) float6
 
 func TestAudioFadeValidationAndArchiveMetadata(t *testing.T) {
 	t.Parallel()
-	f := newTestFixture(t, nil)
+	execUnit, ok := mediajob.LookupExecutor(mediajob.OperationAudioFade)
+	if !ok {
+		t.Fatal("LookupExecutor(audio_fade) returned false")
+	}
 	baseInputs := []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "audio", AssetID: "a1", BlobID: "b1", Name: "voice.wav"}}
 	type valCase struct {
 		inputs []mediajob.InputRef
@@ -164,7 +167,7 @@ func TestAudioFadeValidationAndArchiveMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.validate(mediajob.OperationAudioFade, tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+			if _, err := execUnit.Validate(tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
 				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
@@ -226,6 +229,9 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("wav_24bit_fade_in_only_outputs_pcm_s16le", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		path := filepath.Join(t.TempDir(), "src24.wav")
@@ -259,6 +265,9 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("mp3_with_attached_pic_cover_fade_out_only", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		coverPath := testkit.WritePNG(t, "", "cover.png", 32, 32)
@@ -300,6 +309,9 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("flac_both_fades", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		path := filepath.Join(t.TempDir(), "src.flac")
@@ -341,6 +353,9 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 		{"opus", "libopus", "opus"},
 	} {
 		t.Run("ogg_"+codec.name+"_both_fades", func(t *testing.T) {
+			if testing.Short() {
+				t.Skip("skipping multi-container codec matrix in -short mode")
+			}
 			t.Parallel()
 			f := newTestFixture(t, nil)
 			path := filepath.Join(t.TempDir(), "src-"+codec.name+".ogg")
@@ -375,6 +390,9 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 	}
 
 	t.Run("ogg_multistream_uses_selected_stream_duration", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		path := filepath.Join(t.TempDir(), "multi.ogg")

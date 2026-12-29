@@ -1,7 +1,9 @@
 package node_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -172,7 +174,9 @@ func newTestNodeStore(t *testing.T) (*platform.Store, *asset.Service, *platform.
 func newTestNodeStoreWithCatalog(t *testing.T, catalog *generation.Service) (*platform.Store, *asset.Service, *platform.Changes, *node.Service, *generation.Service) {
 	t.Helper()
 	store, changes := testkit.OpenStore(t, allNodeMigrations()...), testkit.NewChanges(t)
-	assets := asset.New(store, changes, testkit.NewMediaServer(t))
+	media := testkit.NewMediaServer(t)
+	assets := asset.New(store, changes, media)
+	registerTestMediaService(t, assets, store, media, changes)
 	return store, assets, changes, node.New(store, assets, changes, catalog), catalog
 }
 
@@ -245,12 +249,225 @@ func importTestMediaBytes(t *testing.T, assets *asset.Service, projectID, name s
 
 func importTestAudioWAV(t *testing.T, assets *asset.Service, projectID, name string) asset.Asset {
 	t.Helper()
-	return importTestMediaBytes(t, assets, projectID, name, testkit.MinimalWAV())
+	return importCachedTestMedia(t, assets, projectID, name, "audio", testkit.MinimalWAV())
 }
 
 func importTestVideoMP4(t *testing.T, assets *asset.Service, projectID, name string) asset.Asset {
 	t.Helper()
-	return importTestMediaBytes(t, assets, projectID, name, cachedTestMP4(t))
+	return importCachedTestMedia(t, assets, projectID, name, "video", cachedTestMP4(t))
+}
+
+type testMediaEnv struct {
+	store   *platform.Store
+	media   *platform.MediaServer
+	changes *platform.Changes
+}
+
+type testMediaTemplate struct {
+	data           []byte
+	ext            string
+	blob           asset.Blob
+	insertBlobSQL  string
+	insertAssetSQL string
+}
+
+var (
+	testMediaEnvsMu sync.RWMutex
+	testMediaEnvs   = map[*asset.Service]testMediaEnv{}
+
+	mp4TemplateOnce sync.Once
+	mp4Template     testMediaTemplate
+	mp4TemplateErr  error
+
+	wavTemplateOnce sync.Once
+	wavTemplate     testMediaTemplate
+	wavTemplateErr  error
+)
+
+func registerTestMediaService(t *testing.T, assets *asset.Service, store *platform.Store, media *platform.MediaServer, changes *platform.Changes) {
+	t.Helper()
+	testMediaEnvsMu.Lock()
+	testMediaEnvs[assets] = testMediaEnv{store: store, media: media, changes: changes}
+	testMediaEnvsMu.Unlock()
+	t.Cleanup(func() {
+		testMediaEnvsMu.Lock()
+		delete(testMediaEnvs, assets)
+		testMediaEnvsMu.Unlock()
+	})
+}
+
+func lookupTestMediaEnv(assets *asset.Service) (testMediaEnv, bool) {
+	testMediaEnvsMu.RLock()
+	env, ok := testMediaEnvs[assets]
+	testMediaEnvsMu.RUnlock()
+	return env, ok
+}
+
+// 进程内仅经真实 asset.Service.PrepareMedia 探测一次固定样本，后续测试复用真实元数据与建表 SQL 模板
+func probeTestMediaTemplate(fileName, requiredKind string, data []byte) (testMediaTemplate, error) {
+	dir, err := os.MkdirTemp("", "kurobako-media-probe-*")
+	if err != nil {
+		return testMediaTemplate{}, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(dir, "probe.db"))
+	if err != nil {
+		return testMediaTemplate{}, err
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.Migrate(ctx, asset.Migrations()...); err != nil {
+		return testMediaTemplate{}, err
+	}
+	media, err := platform.NewMediaServer(filepath.Join(dir, "media"))
+	if err != nil {
+		return testMediaTemplate{}, err
+	}
+	defer func() { _ = media.Close() }()
+	changes := platform.NewChanges()
+	defer changes.Close()
+	svc := asset.New(store, changes, media)
+	prepared, err := svc.PrepareMedia(ctx, "probe-project", fileName, "", bytes.NewReader(data), requiredKind)
+	if err != nil {
+		return testMediaTemplate{}, err
+	}
+	defer prepared.Release()
+	var insertBlobSQL, insertAssetSQL string
+	for _, stmt := range prepared.Statements {
+		trimmed := strings.TrimSpace(stmt.SQL)
+		switch {
+		case strings.HasPrefix(trimmed, "INSERT INTO blobs"):
+			insertBlobSQL = stmt.SQL
+		case strings.HasPrefix(trimmed, "INSERT INTO project_assets"):
+			insertAssetSQL = stmt.SQL
+		}
+	}
+	if insertBlobSQL == "" || insertAssetSQL == "" {
+		return testMediaTemplate{}, fmt.Errorf("missing expected PreparedMedia statements for %s", fileName)
+	}
+	return testMediaTemplate{
+		data:           data,
+		ext:            filepath.Ext(prepared.Blob.RelativePath),
+		blob:           prepared.Blob,
+		insertBlobSQL:  insertBlobSQL,
+		insertAssetSQL: insertAssetSQL,
+	}, nil
+}
+
+func cachedTestMediaTemplate(t *testing.T, kind string) testMediaTemplate {
+	t.Helper()
+	switch kind {
+	case "video":
+		data := cachedTestMP4(t)
+		mp4TemplateOnce.Do(func() {
+			mp4Template, mp4TemplateErr = probeTestMediaTemplate("sample.mp4", "video", data)
+		})
+		if mp4TemplateErr != nil {
+			t.Fatalf("probe cached mp4 template: %v", mp4TemplateErr)
+		}
+		return mp4Template
+	case "audio":
+		wavTemplateOnce.Do(func() {
+			wavTemplate, wavTemplateErr = probeTestMediaTemplate("sample.wav", "audio", testkit.MinimalWAV())
+		})
+		if wavTemplateErr != nil {
+			t.Fatalf("probe cached wav template: %v", wavTemplateErr)
+		}
+		return wavTemplate
+	default:
+		t.Fatalf("unsupported cached test media kind %q", kind)
+		return testMediaTemplate{}
+	}
+}
+
+func buildCachedPreparedMedia(t *testing.T, assets *asset.Service, projectID, name, kind string) *asset.PreparedMedia {
+	t.Helper()
+	env, ok := lookupTestMediaEnv(assets)
+	if !ok {
+		return nil
+	}
+	tmpl := cachedTestMediaTemplate(t, kind)
+	blobID := rand.Text()
+	assetID := rand.Text()
+	relPath := blobID + tmpl.ext
+	targetPath := filepath.Join(env.media.Root(), relPath)
+	if err := os.WriteFile(targetPath, tmpl.data, 0o600); err != nil {
+		t.Fatalf("write cached test media: %v", err)
+	}
+	createdAt := time.Now().UnixMilli()
+	blob := tmpl.blob
+	blob.ID = blobID
+	blob.RelativePath = relPath
+	blob.CreatedAt = createdAt
+	blob.MediaURL = env.media.URL(relPath)
+	blob.ThumbnailURL = env.media.ThumbnailURL(relPath, blob.MIMEType, blob.Width, blob.Height)
+	cleanName := filepath.Base(strings.TrimSpace(name))
+	if cleanName == "" || cleanName == "." || cleanName == string(filepath.Separator) {
+		cleanName = "media" + tmpl.ext
+	}
+	rec := asset.Asset{
+		ID:              assetID,
+		ProjectID:       projectID,
+		Kind:            blob.Kind,
+		Status:          asset.StatusReady,
+		Visibility:      asset.VisibilityProject,
+		BlobID:          blob.ID,
+		DurationMS:      blob.DurationMS,
+		VideoDurationMS: blob.VideoDurationMS,
+		FPS:             blob.FPS,
+		Name:            cleanName,
+		MIMEType:        blob.MIMEType,
+		RelativePath:    blob.RelativePath,
+		SizeBytes:       blob.SizeBytes,
+		Width:           blob.Width,
+		Height:          blob.Height,
+		MediaURL:        blob.MediaURL,
+		ThumbnailURL:    blob.ThumbnailURL,
+	}
+	pm := &asset.PreparedMedia{
+		Asset: rec,
+		Blob:  blob,
+		Statements: []sqlite.Statement{
+			{
+				SQL: tmpl.insertBlobSQL,
+				Args: []any{
+					blob.ID, blob.Kind, blob.MIMEType, blob.RelativePath, blob.SizeBytes,
+					blob.Width, blob.Height, blob.DurationMS, blob.VideoDurationMS, blob.FPS, blob.CreatedAt,
+				},
+			},
+			{SQL: tmpl.insertAssetSQL},
+		},
+	}
+	pm.SetAssetName(cleanName)
+	return pm
+}
+
+func importCachedTestMedia(t *testing.T, assets *asset.Service, projectID, name, kind string, fallbackData []byte) asset.Asset {
+	t.Helper()
+	env, ok := lookupTestMediaEnv(assets)
+	if !ok {
+		return importTestMediaBytes(t, assets, projectID, name, fallbackData)
+	}
+	prepared := buildCachedPreparedMedia(t, assets, projectID, name, kind)
+	ctx := context.Background()
+	err := env.store.WithWrite(ctx, func(ctx context.Context) error {
+		stmts := append(append([]sqlite.Statement{}, prepared.Statements...),
+			platform.TouchProjectStatement(projectID, prepared.Blob.CreatedAt))
+		_, txErr := env.store.Transaction(ctx, stmts)
+		return txErr
+	})
+	if err != nil {
+		_ = os.Remove(filepath.Join(env.media.Root(), filepath.FromSlash(prepared.Blob.RelativePath)))
+		t.Fatalf("insert cached test media %s: %v", name, err)
+	}
+	if env.changes != nil {
+		env.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: prepared.Asset.ID, Kind: "created"})
+	}
+	rec, err := assets.GetAsset(ctx, prepared.Asset.ID)
+	if err != nil {
+		t.Fatalf("reload cached test media %s: %v", name, err)
+	}
+	return rec
 }
 
 var (
@@ -272,7 +489,7 @@ func cachedTestMP4(t *testing.T) []byte {
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		path := filepath.Join(dir, "sample.mp4")
-		if _, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=16x16:rate=10", "-t", "0.2", "-c", "mpeg4", path).CombinedOutput(); err != nil {
+		if _, err := exec.Command("ffmpeg", "-v", "error", "-threads", "1", "-f", "lavfi", "-i", "color=size=16x16:rate=10", "-t", "0.2", "-c", "mpeg4", path).CombinedOutput(); err != nil {
 			mp4CacheErr = err
 			return
 		}
@@ -299,7 +516,7 @@ func cachedTestAudio(t *testing.T, ext, codec string) []byte {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	path := filepath.Join(dir, "sample"+ext)
-	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.3", "-c:a", codec, path).CombinedOutput(); err != nil {
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-threads", "1", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.3", "-c:a", codec, path).CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg %s: %v %s", ext, err, out)
 	}
 	data, err := os.ReadFile(path)
@@ -418,6 +635,7 @@ func newTaskEngineFixtureAt(t *testing.T, dbPath, mediaRoot, dataDir string, opt
 	}
 	changes := testkit.NewChanges(t)
 	assets := asset.New(store, changes, media)
+	registerTestMediaService(t, assets, store, media, changes)
 	catalog := generation.New(store, changes, dataDir)
 	registerNodeTestRegistry(t, catalog, dataDir)
 	t.Cleanup(func() { _ = catalog.Close() })

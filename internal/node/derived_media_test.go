@@ -15,7 +15,22 @@ import (
 
 func prepareTestVideoMedia(t *testing.T, f *configPlanFixture, projectID string) *asset.PreparedMedia {
 	t.Helper()
+	if prepared := buildCachedPreparedMedia(t, f.assets, projectID, "clip-out.mp4", "video"); prepared != nil {
+		return prepared
+	}
 	prepared, err := f.assets.PrepareMedia(f.ctx, projectID, "clip-out.mp4", "", bytes.NewReader(cachedTestMP4(t)), "video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return prepared
+}
+
+func prepareTestAudioMedia(t *testing.T, f *configPlanFixture, projectID, name string) *asset.PreparedMedia {
+	t.Helper()
+	if prepared := buildCachedPreparedMedia(t, f.assets, projectID, name, "audio"); prepared != nil {
+		return prepared
+	}
+	prepared, err := f.assets.PrepareMedia(f.ctx, projectID, name, "", bytes.NewReader(testkit.MinimalWAV()), "audio")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,10 +374,7 @@ func TestPrepareDerivedMediaNodeGenericMultiInputDeletedSourceAndGuards(t *testi
 	}
 
 	// 多输入音频产出且使用任意非空 operation（node 不重复校验具体工具业务参数）
-	audioPrepared, err := f.assets.PrepareMedia(f.ctx, "proj-generic", "mix.wav", "", bytes.NewReader(testkit.MinimalWAV()), "audio")
-	if err != nil {
-		t.Fatal(err)
-	}
+	audioPrepared := prepareTestAudioMedia(t, f, "proj-generic", "mix.wav")
 	deletedSourceOut := commitPreparedDerivedMedia(t, f, node.DerivedMediaNodeRequest{
 		ProjectID:      "proj-generic",
 		SourceNodeID:   "deleted-source-node",
@@ -579,10 +591,7 @@ func TestVerifyDerivedAudioSourceAndAudioFadeNaming(t *testing.T) {
 	}
 
 	makeFadeReq := func(sourceNodeID, sourceNodeName string, input asset.Asset) node.DerivedMediaNodeRequest {
-		prepared, prepErr := f.assets.PrepareMedia(f.ctx, "proj-fade", "fade-out.wav", "", bytes.NewReader(testkit.MinimalWAV()), "audio")
-		if prepErr != nil {
-			t.Fatal(prepErr)
-		}
+		prepared := prepareTestAudioMedia(t, f, "proj-fade", "fade-out.wav")
 		return node.DerivedMediaNodeRequest{
 			ProjectID:      "proj-fade",
 			SourceNodeID:   sourceNodeID,

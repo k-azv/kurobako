@@ -24,14 +24,37 @@ import (
 	"github.com/k-azv/kurobako/internal/undo"
 )
 
+var (
+	appFadeWAVOnce  sync.Once
+	appFadeWAVBytes []byte
+	appFadeWAVErr   error
+)
+
 func writeAppFadeWAV(t *testing.T) string {
 	t.Helper()
+	appFadeWAVOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "kurobako-app-fade-*")
+		if err != nil {
+			appFadeWAVErr = err
+			return
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		samplePath := filepath.Join(dir, "fade-source.wav")
+		cmd := exec.Command("ffmpeg", "-v", "error", "-y", "-threads", "1",
+			"-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
+			"-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", samplePath)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			appFadeWAVErr = fmt.Errorf("ffmpeg: %w %s", err, out)
+			return
+		}
+		appFadeWAVBytes, appFadeWAVErr = os.ReadFile(samplePath)
+	})
+	if appFadeWAVErr != nil {
+		t.Fatalf("cached app fade wav: %v", appFadeWAVErr)
+	}
 	path := filepath.Join(t.TempDir(), "fade-source.wav")
-	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
-		"-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("ffmpeg: %v %s", err, out)
+	if err := os.WriteFile(path, appFadeWAVBytes, 0o600); err != nil {
+		t.Fatalf("write app fade wav: %v", err)
 	}
 	return path
 }

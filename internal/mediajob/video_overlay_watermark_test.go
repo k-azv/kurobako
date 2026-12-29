@@ -28,7 +28,10 @@ import (
 
 func TestVideoOverlayWatermarkValidation(t *testing.T) {
 	t.Parallel()
-	f := newTestFixture(t, nil)
+	execUnit, ok := mediajob.LookupExecutor(mediajob.OperationVideoOverlayWatermark)
+	if !ok {
+		t.Fatal("LookupExecutor(video_overlay_watermark) returned false")
+	}
 	twoInputs := []mediajob.InputRef{
 		{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "v1", BlobID: "bv1", Name: "shot.mp4"},
 		{SlotIndex: 1, Role: "watermark", Kind: "image", AssetID: "i1", BlobID: "bi1", Name: "logo.png"},
@@ -59,7 +62,7 @@ func TestVideoOverlayWatermarkValidation(t *testing.T) {
 	}
 
 	var genericErr *platform.AppError
-	if _, err := f.validate(mediajob.OperationVideoOverlayWatermark, nil, validParams(nil)); !errors.As(err, &genericErr) || genericErr.Code != mediajob.CodeVideoWatermarkInvalidParams {
+	if _, err := execUnit.Validate(nil, validParams(nil)); !errors.As(err, &genericErr) || genericErr.Code != mediajob.CodeVideoWatermarkInvalidParams {
 		t.Fatalf("empty inputs err = %v, want %s", err, mediajob.CodeVideoWatermarkInvalidParams)
 	}
 
@@ -91,7 +94,7 @@ func TestVideoOverlayWatermarkValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.validate(mediajob.OperationVideoOverlayWatermark, tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != mediajob.CodeVideoWatermarkInvalidParams {
+			if _, err := execUnit.Validate(tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != mediajob.CodeVideoWatermarkInvalidParams {
 				t.Fatalf("validate err = %v, want %s", err, mediajob.CodeVideoWatermarkInvalidParams)
 			}
 		})
@@ -647,6 +650,9 @@ func TestVideoOverlayWatermarkRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("rotated_videos_odd_webm_and_audio_policies", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		wm := importTestAsset(t, f, "proj-media", writeSolidPNG(t, 32, 32, color.NRGBA{255, 255, 255, 255}))

@@ -176,6 +176,9 @@ func TestFractionalFPSAndDamagedMP4(t *testing.T) {
 func TestMediaContainerAudioCoverRotationAndFLAC(t *testing.T) {
 	t.Parallel()
 	t.Run("containers", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := openMediaFixture(t)
 		dir := t.TempDir()
@@ -402,38 +405,43 @@ func TestVideoStreamDurationProbingAndPersistence(t *testing.T) {
 		t.Fatalf("mp4 preview = %#v, want VideoDurationMS=%d", prev, mp4Rec.VideoDurationMS)
 	}
 
-	webmPath := filepath.Join(dir, "av-mismatch.webm")
-	runFFmpeg(t,
-		"-f", "lavfi", "-i", "color=c=red:s=128x96:r=25:d=2",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=6",
-		"-c:v", "libvpx-vp9", "-c:a", "libopus",
-		webmPath,
-	)
-	webmRec, err := f.service.ImportMediaFile(f.ctx, "project", webmPath)
-	if err != nil {
-		t.Fatalf("import webm: %v", err)
-	}
-	if webmRec.DurationMS < 5800 || webmRec.DurationMS > 6200 {
-		t.Fatalf("webm container DurationMS = %d, want ~6000", webmRec.DurationMS)
-	}
-	if webmRec.VideoDurationMS < 1900 || webmRec.VideoDurationMS > 2100 {
-		t.Fatalf("webm VideoDurationMS = %d, want ~2000", webmRec.VideoDurationMS)
-	}
+	t.Run("webm_vp9", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
+		webmPath := filepath.Join(dir, "av-mismatch.webm")
+		runFFmpeg(t,
+			"-f", "lavfi", "-i", "color=c=red:s=128x96:r=25:d=2",
+			"-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+			"-c:v", "libvpx-vp9", "-c:a", "libopus",
+			webmPath,
+		)
+		webmRec, err := f.service.ImportMediaFile(f.ctx, "project", webmPath)
+		if err != nil {
+			t.Fatalf("import webm: %v", err)
+		}
+		if webmRec.DurationMS < 5800 || webmRec.DurationMS > 6200 {
+			t.Fatalf("webm container DurationMS = %d, want ~6000", webmRec.DurationMS)
+		}
+		if webmRec.VideoDurationMS < 1900 || webmRec.VideoDurationMS > 2100 {
+			t.Fatalf("webm VideoDurationMS = %d, want ~2000", webmRec.VideoDurationMS)
+		}
 
-	offsetWebmPath := filepath.Join(dir, "av-offset.webm")
-	runFFmpeg(t,
-		"-itsoffset", "0.06", "-f", "lavfi", "-i", "color=c=blue:s=64x48:r=25:d=2",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=6",
-		"-c:v", "libvpx-vp9", "-c:a", "libopus", "-copyts",
-		offsetWebmPath,
-	)
-	offsetWebmRec, err := f.service.ImportMediaFile(f.ctx, "project", offsetWebmPath)
-	if err != nil {
-		t.Fatalf("import offset webm: %v", err)
-	}
-	if offsetWebmRec.VideoDurationMS < 1950 || offsetWebmRec.VideoDurationMS > 2050 {
-		t.Fatalf("offset webm VideoDurationMS = %d, want ~2000 (start_time deducted)", offsetWebmRec.VideoDurationMS)
-	}
+		offsetWebmPath := filepath.Join(dir, "av-offset.webm")
+		runFFmpeg(t,
+			"-itsoffset", "0.06", "-f", "lavfi", "-i", "color=c=blue:s=64x48:r=25:d=2",
+			"-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+			"-c:v", "libvpx-vp9", "-c:a", "libopus", "-copyts",
+			offsetWebmPath,
+		)
+		offsetWebmRec, err := f.service.ImportMediaFile(f.ctx, "project", offsetWebmPath)
+		if err != nil {
+			t.Fatalf("import offset webm: %v", err)
+		}
+		if offsetWebmRec.VideoDurationMS < 1950 || offsetWebmRec.VideoDurationMS > 2050 {
+			t.Fatalf("offset webm VideoDurationMS = %d, want ~2000 (start_time deducted)", offsetWebmRec.VideoDurationMS)
+		}
+	})
 
 	wavPath := filepath.Join(dir, "tone.wav")
 	runFFmpeg(t, "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.5", "-c:a", "pcm_s16le", wavPath)

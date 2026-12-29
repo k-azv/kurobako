@@ -1,6 +1,7 @@
 package mediajob_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -15,9 +16,12 @@ import (
 
 func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 	t.Parallel()
-	f := newTestFixture(t, nil)
+	execUnit, ok := mediajob.LookupExecutor(mediajob.OperationVideoOverlayText)
+	if !ok {
+		t.Fatal("LookupExecutor(video_overlay_text) returned false")
+	}
 
-	catalog, err := mediajob.ListOverlayFonts(f.ctx)
+	catalog, err := mediajob.ListOverlayFonts(context.Background())
 	if err != nil || len(catalog.Fonts) == 0 || catalog.DefaultFamily == "" {
 		t.Fatalf("ListOverlayFonts = (%+v, %v), want non-empty catalog", catalog, err)
 	}
@@ -90,7 +94,7 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 			t.Parallel()
 			c := makeCase(tc.mutate)
 			var appErr *platform.AppError
-			if _, err := f.validate(mediajob.OperationVideoOverlayText, c.inputs, c.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+			if _, err := execUnit.Validate(c.inputs, c.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
 				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})

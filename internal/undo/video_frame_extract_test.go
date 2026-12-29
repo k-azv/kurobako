@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -17,18 +18,41 @@ import (
 	"github.com/k-azv/kurobako/internal/undo"
 )
 
+var (
+	undoTwoFrameVideoOnce  sync.Once
+	undoTwoFrameVideoBytes []byte
+	undoTwoFrameVideoErr   error
+)
+
 func writeUndoTwoFrameVideo(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "clip.mp4")
-	args := []string{
-		"-v", "error", "-y",
-		"-f", "lavfi", "-i", "color=c=red:s=64x48:r=2:d=0.5",
-		"-f", "lavfi", "-i", "color=c=blue:s=64x48:r=2:d=0.5",
-		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
-		"-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p", path,
+	undoTwoFrameVideoOnce.Do(func() {
+		tmpDir, err := os.MkdirTemp("", "kurobako-undo-video-*")
+		if err != nil {
+			undoTwoFrameVideoErr = err
+			return
+		}
+		defer func() { _ = os.RemoveAll(tmpDir) }()
+		samplePath := filepath.Join(tmpDir, "clip.mp4")
+		args := []string{
+			"-v", "error", "-y", "-threads", "1",
+			"-f", "lavfi", "-i", "color=c=red:s=64x48:r=2:d=0.5",
+			"-f", "lavfi", "-i", "color=c=blue:s=64x48:r=2:d=0.5",
+			"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+			"-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", samplePath,
+		}
+		if out, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
+			undoTwoFrameVideoErr = errors.New("ffmpeg: " + err.Error() + " " + string(out))
+			return
+		}
+		undoTwoFrameVideoBytes, undoTwoFrameVideoErr = os.ReadFile(samplePath)
+	})
+	if undoTwoFrameVideoErr != nil {
+		t.Fatalf("cached undo two-frame video: %v", undoTwoFrameVideoErr)
 	}
-	if out, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
-		t.Fatalf("ffmpeg: %v %s", err, out)
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	if err := os.WriteFile(path, undoTwoFrameVideoBytes, 0o600); err != nil {
+		t.Fatalf("write undo two-frame video: %v", err)
 	}
 	return path
 }

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"unicode"
 )
@@ -45,15 +46,45 @@ type parsedFunc struct {
 	imports map[string]string
 }
 
+type repoPackagesCacheEntry struct {
+	once     sync.Once
+	byImport map[string]*parsedGoPackage
+	byName   map[string][]*parsedGoPackage
+	err      error
+}
+
+var (
+	repoPackagesCacheMu sync.Mutex
+	repoPackagesCache   = map[string]*repoPackagesCacheEntry{}
+)
+
 func loadRepoPackages(t *testing.T, root string) (map[string]*parsedGoPackage, map[string][]*parsedGoPackage) {
 	t.Helper()
+	repoPackagesCacheMu.Lock()
+	entry := repoPackagesCache[root]
+	if entry == nil {
+		entry = &repoPackagesCacheEntry{}
+		repoPackagesCache[root] = entry
+	}
+	repoPackagesCacheMu.Unlock()
+
+	entry.once.Do(func() {
+		entry.byImport, entry.byName, entry.err = parseRepoPackages(root)
+	})
+	if entry.err != nil {
+		t.Fatalf("load repo packages %s: %v", root, entry.err)
+	}
+	return entry.byImport, entry.byName
+}
+
+func parseRepoPackages(root string) (map[string]*parsedGoPackage, map[string][]*parsedGoPackage, error) {
 	byImport := map[string]*parsedGoPackage{}
 	byName := map[string][]*parsedGoPackage{}
 
-	parseDir := func(dir, importPath, relDir string) {
+	parseDir := func(dir, importPath, relDir string) error {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			t.Fatalf("read dir %s: %v", dir, err)
+			return fmt.Errorf("read dir %s: %w", dir, err)
 		}
 		fset := token.NewFileSet()
 		var pkg *parsedGoPackage
@@ -64,7 +95,7 @@ func loadRepoPackages(t *testing.T, root string) (map[string]*parsedGoPackage, m
 			fullPath := filepath.Join(dir, entry.Name())
 			file, err := parser.ParseFile(fset, fullPath, nil, 0)
 			if err != nil {
-				t.Fatalf("parse %s: %v", fullPath, err)
+				return fmt.Errorf("parse %s: %w", fullPath, err)
 			}
 			if pkg == nil {
 				pkg = &parsedGoPackage{
@@ -135,15 +166,18 @@ func loadRepoPackages(t *testing.T, root string) (map[string]*parsedGoPackage, m
 			}
 		}
 		if pkg == nil {
-			return
+			return nil
 		}
 		byImport[importPath] = pkg
 		if strings.HasPrefix(importPath, internalPrefix) {
 			byName[pkg.name] = append(byName[pkg.name], pkg)
 		}
+		return nil
 	}
 
-	parseDir(root, modulePrefix, ".")
+	if err := parseDir(root, modulePrefix, "."); err != nil {
+		return nil, nil, err
+	}
 	internalRoot := filepath.Join(root, "internal")
 	err := filepath.WalkDir(internalRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -160,13 +194,12 @@ func loadRepoPackages(t *testing.T, root string) (map[string]*parsedGoPackage, m
 			return err
 		}
 		relSlash := filepath.ToSlash(rel)
-		parseDir(path, modulePrefix+"/"+relSlash, relSlash)
-		return nil
+		return parseDir(path, modulePrefix+"/"+relSlash, relSlash)
 	})
 	if err != nil {
-		t.Fatalf("walk internal/: %v", err)
+		return nil, nil, fmt.Errorf("walk internal/: %w", err)
 	}
-	return byImport, byName
+	return byImport, byName, nil
 }
 
 func recordSymbol(pkg *parsedGoPackage, name, kind string) {

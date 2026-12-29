@@ -73,8 +73,11 @@ type ModelsDevCatalog struct {
 	refreshDone chan struct{}
 }
 
-// NewModelsDevCatalog 解析内嵌快照并尝试加载独立缓存 <dataDir>/models_dev_cache.json
-// 缓存缺失或损坏时静默保留内嵌快照
+var embeddedModelsDevIndex = sync.OnceValue(func() *modelsDevIndex {
+	return buildModelsDevIndex(loadEmbeddedModelsDevSnapshot(), generation.TextCatalogSourceEmbedded)
+})
+
+// NewModelsDevCatalog 加载独立缓存 <dataDir>/models_dev_cache.json，缺失或损坏时回退共享内嵌快照
 func NewModelsDevCatalog(dataDir string) *ModelsDevCatalog {
 	return newModelsDevCatalog(Options{DataDir: dataDir})
 }
@@ -94,14 +97,12 @@ func newModelsDevCatalog(opts Options) *ModelsDevCatalog {
 		modelsDevURL: modelsDevURL,
 		now:          now,
 	}
-	source := generation.TextCatalogSourceEmbedded
-	models := loadEmbeddedModelsDevSnapshot()
 	if cacheModels, fetchedAt, ok := readModelsDevCache(opts.DataDir); ok {
-		models = cacheModels
-		source = generation.TextCatalogSourceOnline
 		catalog.fetchedAt = parseModelsDevFetchedAt(fetchedAt)
+		catalog.index = buildModelsDevIndex(cacheModels, generation.TextCatalogSourceOnline)
+	} else {
+		catalog.index = embeddedModelsDevIndex()
 	}
-	catalog.index = buildModelsDevIndex(models, source)
 	return catalog
 }
 

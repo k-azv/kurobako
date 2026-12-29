@@ -21,18 +21,41 @@ import (
 	"github.com/k-azv/kurobako/internal/undo"
 )
 
+var (
+	appTrimVideoOnce  sync.Once
+	appTrimVideoBytes []byte
+	appTrimVideoErr   error
+)
+
 func writeAppTrimVideo(t *testing.T) string {
 	t.Helper()
+	appTrimVideoOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "kurobako-app-trim-*")
+		if err != nil {
+			appTrimVideoErr = err
+			return
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		samplePath := filepath.Join(dir, "trim-source.mp4")
+		cmd := exec.Command("ffmpeg", "-v", "error", "-y", "-threads", "1",
+			"-f", "lavfi", "-i", "color=c=red:s=64x48:r=10:d=0.5",
+			"-f", "lavfi", "-i", "color=c=blue:s=64x48:r=10:d=0.5",
+			"-f", "lavfi", "-i", "sine=frequency=440:duration=1.0",
+			"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+			"-map", "[v]", "-map", "2:a",
+			"-threads", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", samplePath)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			appTrimVideoErr = fmt.Errorf("ffmpeg: %w %s", err, out)
+			return
+		}
+		appTrimVideoBytes, appTrimVideoErr = os.ReadFile(samplePath)
+	})
+	if appTrimVideoErr != nil {
+		t.Fatalf("cached app trim video: %v", appTrimVideoErr)
+	}
 	path := filepath.Join(t.TempDir(), "trim-source.mp4")
-	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
-		"-f", "lavfi", "-i", "color=c=red:s=64x48:r=10:d=0.5",
-		"-f", "lavfi", "-i", "color=c=blue:s=64x48:r=10:d=0.5",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=1.0",
-		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
-		"-map", "[v]", "-map", "2:a",
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("ffmpeg: %v %s", err, out)
+	if err := os.WriteFile(path, appTrimVideoBytes, 0o600); err != nil {
+		t.Fatalf("write app trim video: %v", err)
 	}
 	return path
 }

@@ -714,6 +714,9 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("webm_odd_321x241_opus_to_aac_and_preview_truncation", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		path := filepath.Join(t.TempDir(), "odd.webm")
@@ -757,6 +760,9 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		{"rotated_270", "-90", "red", "blue"},
 	} {
 		t.Run("mp4_"+angle.name, func(t *testing.T) {
+			if testing.Short() {
+				t.Skip("skipping multi-container codec matrix in -short mode")
+			}
 			t.Parallel()
 			f := newTestFixture(t, nil)
 			base := filepath.Join(t.TempDir(), angle.name+".mp4")

@@ -105,7 +105,10 @@ func TestProbeVideoAudio(t *testing.T) {
 
 func TestVideoMuxAudioValidation(t *testing.T) {
 	t.Parallel()
-	f := newTestFixture(t, nil)
+	execUnit, ok := mediajob.LookupExecutor(mediajob.OperationVideoMuxAudio)
+	if !ok {
+		t.Fatal("LookupExecutor(video_mux_audio) returned false")
+	}
 	twoInputs := []mediajob.InputRef{
 		{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "v1", BlobID: "bv1", Name: "shot.mp4"},
 		{SlotIndex: 1, Role: "audio", Kind: "audio", AssetID: "a1", BlobID: "ba1", Name: "bgm.wav"},
@@ -175,7 +178,7 @@ func TestVideoMuxAudioValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.validate(mediajob.OperationVideoMuxAudio, tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+			if _, err := execUnit.Validate(tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
 				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
@@ -405,6 +408,9 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("webm_odd_dimensions_mix_reencodes_to_mp4", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		webmPath := filepath.Join(t.TempDir(), "odd.webm")
@@ -601,6 +607,9 @@ func TestVideoMuxAudioRealFFmpegCases(t *testing.T) {
 		{"wav", ".wav", []string{"-c:a", "pcm_s16le"}},
 	} {
 		t.Run("loop_audio_"+tc.name+"_full_samples_and_tail_energy", func(t *testing.T) {
+			if testing.Short() && tc.name != "wav" {
+				t.Skip("skipping multi-container codec matrix in -short mode")
+			}
 			t.Parallel()
 			f := newTestFixture(t, nil)
 			srcMP4 := filepath.Join(t.TempDir(), "loop-src.mp4")

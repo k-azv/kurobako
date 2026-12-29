@@ -8,6 +8,9 @@ import (
 )
 
 func TestVideoSpeedWebMMismatchedStreamDuration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping multi-container codec matrix in -short mode")
+	}
 	t.Parallel()
 
 	f := newTestFixture(t, nil)

@@ -2,6 +2,7 @@ package mediajob_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -48,7 +49,10 @@ func runVideoSpeed(
 
 func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 	t.Parallel()
-	f := newTestFixture(t, nil)
+	execUnit, ok := mediajob.LookupExecutor(mediajob.OperationVideoSpeed)
+	if !ok {
+		t.Fatal("LookupExecutor(video_speed) returned false")
+	}
 	baseInputs := []mediajob.InputRef{{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a1", BlobID: "b1", Name: "clip.mp4"}}
 	type valCase struct {
 		inputs []mediajob.InputRef
@@ -106,7 +110,7 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var appErr *platform.AppError
-			if _, err := f.validate(mediajob.OperationVideoSpeed, tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
+			if _, err := execUnit.Validate(tc.tc.inputs, tc.tc.params); !errors.As(err, &appErr) || appErr.Code != tc.want {
 				t.Fatalf("validate err = %v, want %s", err, tc.want)
 			}
 		})
@@ -123,7 +127,7 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 			{mediajob.VideoSpeedModeReverse, 100, 60_000},
 			{mediajob.VideoSpeedModePingPong, 100, 60_000},
 		} {
-			if _, err := f.validate(mediajob.OperationVideoSpeed, baseInputs, mediajob.VideoSpeedParams{
+			if _, err := execUnit.Validate(baseInputs, mediajob.VideoSpeedParams{
 				Mode:             tc.mode,
 				SpeedPercent:     tc.pct,
 				AudioMode:        mediajob.VideoSpeedAudioModeSync,
@@ -194,6 +198,40 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 
 	t.Run("prepare_enforces_2gib_reverse_frame_buffer_budget", func(t *testing.T) {
 		t.Parallel()
+		if testing.Short() {
+			dir := t.TempDir()
+			fakeProbe := filepath.Join(dir, "fake-ffprobe.sh")
+			probeJSON := `{"format":{"duration":"3.0"},"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":3840,"height":2160,"avg_frame_rate":"60/1","duration":"3.0"}]}`
+			if err := os.WriteFile(fakeProbe, []byte("#!/bin/sh\nprintf '%s\\n' '"+probeJSON+"'\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			missingFFmpeg := filepath.Join(dir, "missing-ffmpeg")
+			frozen := []mediajob.FrozenInput{{
+				SlotIndex: 0, Role: "source", Kind: "video",
+				AssetID: "a-4k", BlobID: "b-4k", Name: "uhd-60fps.mp4",
+				Path: filepath.Join(dir, "uhd-60fps.mp4"),
+			}}
+			runCheck := func(mode string, pct int, wantCode string) {
+				t.Helper()
+				opPlan, err := execUnit.Validate(baseInputs, mediajob.VideoSpeedParams{
+					Mode: mode, SpeedPercent: pct, AudioMode: mediajob.VideoSpeedAudioModeMute, SourceDurationMS: 3000,
+				})
+				if err != nil {
+					t.Fatalf("validate %s: %v", mode, err)
+				}
+				var appErr *platform.AppError
+				if _, _, err := execUnit.Execute(context.Background(), mediajob.ExecuteRequest{
+					Inputs: frozen, ParamsJSON: opPlan.ParamsJSON, WorkDir: t.TempDir(),
+					FFmpegPath: missingFFmpeg, FFprobePath: fakeProbe,
+				}); !errors.As(err, &appErr) || appErr.Code != wantCode {
+					t.Fatalf("%s 4K60 err = %v, want %s", mode, err, wantCode)
+				}
+			}
+			runCheck(mediajob.VideoSpeedModeReverse, 100, mediajob.CodeVideoSpeedReverseMemoryLimit)
+			runCheck(mediajob.VideoSpeedModePingPong, 100, mediajob.CodeVideoSpeedReverseMemoryLimit)
+			runCheck(mediajob.VideoSpeedModeNormal, 200, mediajob.CodeFFmpegNotFound)
+			return
+		}
 		fm := newTestFixture(t, nil)
 		// 3840*2160*1.5*60*3 = 2,239,488,000 bytes > 2 GiB (2,147,483,648)
 		path := filepath.Join(t.TempDir(), "uhd-60fps.mp4")
@@ -581,6 +619,9 @@ func TestVideoSpeedRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("vfr_reverse_and_ping_pong_keep_av_sync", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 		dir := t.TempDir()
@@ -688,6 +729,9 @@ func TestVideoSpeedRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("av_positive_and_negative_start_time_offsets", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 
@@ -752,6 +796,9 @@ func TestVideoSpeedRealFFmpegCases(t *testing.T) {
 	})
 
 	t.Run("silent_source_sync_and_odd_webm_and_rotation_and_cover", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping multi-container codec matrix in -short mode")
+		}
 		t.Parallel()
 		f := newTestFixture(t, nil)
 

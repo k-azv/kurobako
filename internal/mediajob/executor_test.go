@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,17 +20,42 @@ import (
 	"github.com/k-azv/kurobako/internal/mediajob"
 )
 
+var (
+	trimFixtureVideoOnce  sync.Once
+	trimFixtureVideoBytes []byte
+	trimFixtureVideoErr   error
+)
+
 func writeTrimFixtureVideo(t *testing.T, name string) string {
 	t.Helper()
+	trimFixtureVideoOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "kurobako-trim-fixture-*")
+		if err != nil {
+			trimFixtureVideoErr = err
+			return
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		samplePath := filepath.Join(dir, "source.mp4")
+		args := ffmpegFixtureArgs([]string{
+			"-f", "lavfi", "-i", "color=c=navy:s=64x48:r=10:d=1.2",
+			"-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
+			"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-shortest",
+			samplePath,
+		})
+		if out, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
+			trimFixtureVideoErr = fmt.Errorf("ffmpeg trim fixture: %w %s", err, out)
+			return
+		}
+		trimFixtureVideoBytes, trimFixtureVideoErr = os.ReadFile(samplePath)
+	})
+	if trimFixtureVideoErr != nil {
+		t.Fatalf("cached trim fixture video: %v", trimFixtureVideoErr)
+	}
 	path := filepath.Join(t.TempDir(), name)
-	runFFmpegTest(
-		t,
-		"-f", "lavfi", "-i", "color=c=navy:s=64x48:r=10:d=1.2",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
-		"-c:v", "libx264", "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-shortest",
-		path,
-	)
+	if err := os.WriteFile(path, trimFixtureVideoBytes, 0o600); err != nil {
+		t.Fatalf("write trim fixture video: %v", err)
+	}
 	return path
 }
 

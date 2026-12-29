@@ -2,27 +2,73 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 )
+
+var (
+	devBinaryOnce sync.Once
+	devBinaryDir  string
+	devBinaryPath string
+	devBinaryErr  error
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if devBinaryDir != "" {
+		_ = os.RemoveAll(devBinaryDir)
+	}
+	os.Exit(code)
+}
+
+func cachedDevBinary(t *testing.T, root string) string {
+	t.Helper()
+	devBinaryOnce.Do(func() {
+		binDir, err := os.MkdirTemp("", "kurobako-dev-bin-*")
+		if err != nil {
+			devBinaryErr = err
+			return
+		}
+		devBinaryDir = binDir
+		binary := filepath.Join(binDir, "kurobako")
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		// mygo dev 注入 packageIdentifier 使 IsPackaged 返回 true
+		build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X github.com/egoist/mygo.packageIdentifier=com.example.kurobako.dev", "-o", binary, ".")
+		build.Dir = root
+		build.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if out, err := build.CombinedOutput(); err != nil {
+			devBinaryErr = fmt.Errorf("build app: %w\n%s", err, out)
+			return
+		}
+		entries, err := os.ReadDir(binDir)
+		if err != nil {
+			devBinaryErr = err
+			return
+		}
+		if len(entries) != 1 || entries[0].Name() != "kurobako" {
+			devBinaryErr = fmt.Errorf("build directory entries = %v", entries)
+			return
+		}
+		devBinaryPath = binary
+	})
+	if devBinaryErr != nil {
+		t.Fatalf("%v", devBinaryErr)
+	}
+	return devBinaryPath
+}
 
 // serial: 修改环境变量，不启用 t.Parallel()
 func TestGenerateClientWithoutPackagedResources(t *testing.T) {
 	root := must(os.Getwd())(t)
-	binDir := t.TempDir()
-	binary := filepath.Join(binDir, "kurobako")
-	// mygo dev 注入 packageIdentifier 使 IsPackaged 返回 true
-	build := exec.Command("go", "build", "-ldflags", "-X github.com/egoist/mygo.packageIdentifier=com.example.kurobako.dev", "-o", binary, ".")
-	build.Dir = root
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build app: %v\n%s", err, out)
-	}
-	if entries := must(os.ReadDir(binDir))(t); len(entries) != 1 || entries[0].Name() != "kurobako" {
-		t.Fatalf("build directory entries = %v", entries)
-	}
+	binary := cachedDevBinary(t, root)
 
 	configHome := t.TempDir()
 	clientPath := filepath.Join(t.TempDir(), "mygo.ts")

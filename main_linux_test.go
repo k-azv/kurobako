@@ -191,8 +191,8 @@ func TestSecondInstanceBinaryExitsBeforeOpeningDatabase(test *testing.T) {
 	if runtime.GOOS != "linux" {
 		test.Skip("XDG_CONFIG_HOME data directory override targets Linux")
 	}
-	root, binary := must(os.Getwd())(test), filepath.Join(test.TempDir(), "kurobako")
-	runChecked(test, 2*time.Minute, root, "go", append(os.Environ(), "CGO_ENABLED=0"), "build", "-ldflags", "-X github.com/egoist/mygo.packageIdentifier=com.example.kurobako.dev", "-o", binary, ".")
+	root := must(os.Getwd())(test)
+	binary := cachedDevBinary(test, root)
 	configHome := test.TempDir()
 	dataDir := filepath.Join(configHome, "Kurobako")
 	activated := make(chan struct{}, 1)
