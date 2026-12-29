@@ -737,12 +737,16 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
     wait_for(
         automation,
         "const v=document.querySelector('[data-testid=video-trim-video]');"
-        "return Boolean(v&&v.readyState>=1&&Number.isFinite(v.duration)&&v.duration>0);",
+        "return Boolean(v&&v.readyState>=2&&Number.isFinite(v.duration)&&v.duration>0);",
         "workbench trim video ready",
         timeout=15.0,
     )
+    assert automation.eval(
+        "const v=document.querySelector('[data-testid=video-editor-modal] video');"
+        "window.__workbenchVideoEl=v;return Boolean(v&&v.readyState>=2);"
+    )
 
-    # 未改动时自由切换工具，不应弹出未保存确认弹窗
+    # 未改动时自由切换工具，不应弹出未保存确认弹窗且持久复用同一 <video>
     rd.click_selector(automation, "[data-testid=video-editor-tool-speed]")
     wait_for(
         automation,
@@ -750,6 +754,10 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
         "clean switch to speed tool",
     )
     assert not dom.exists(automation, "[data-testid=video-editor-unsaved-dialog]")
+    assert automation.eval(
+        "const v=document.querySelector('[data-testid=video-editor-modal] video');"
+        "return Boolean(v&&v===window.__workbenchVideoEl&&v.readyState>=2);"
+    )
 
     # 变速工具脏状态切换至音频合入：验证 3 键弹窗 -> 继续编辑保留状态 -> 放弃修改并切换成功
     dom.wait_selector(automation, "[data-testid=video-speed-preset-150]", "speed 1.5x preset", visible=True)
@@ -779,7 +787,7 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
         "discard switches to mux tool",
     )
 
-    # 无修改遍历其余工具 tab 并切回修剪
+    # 无修改遍历其余工具 tab 并切回修剪（验证持久复用同一 <video> 且无重载退化）
     for next_tool in ("text", "watermark", "trim"):
         rd.click_selector(automation, f"[data-testid=video-editor-tool-{next_tool}]")
         wait_for(
@@ -788,6 +796,11 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
             f"clean switch to {next_tool} tool",
         )
         assert not dom.exists(automation, "[data-testid=video-editor-unsaved-dialog]")
+        assert automation.eval(
+            "const v=document.querySelector('[data-testid=video-editor-modal] video');"
+            "return Boolean(v&&v===window.__workbenchVideoEl&&v.readyState>=2);"
+        ), f"persistent video lost or reloaded on switch to {next_tool}"
+    automation.eval("delete window.__workbenchVideoEl;return true;")
 
     # 修剪脏状态退出 3 键确认：继续编辑保留输入 -> 放弃修改关闭零入队 -> 重开直接提交成功
     dom.set_input(automation, "video-trim-start-input", "00:01.000")
