@@ -42,8 +42,8 @@
 
 ### `video_overlay_text`
 
-- 输入固定为单槽位 `slot 0`（`role = "source"`、`kind = "video"`）；校验 `source_duration_ms >= 100`、`1..50` 条定时文本、时间窗、9 宫格位置、字号 `2..15`、字重、6 色语义闭集、3 态衬底、不透明度 `20..100` 与 `font_family`
-- 在受管工作目录内实跑 1 帧 `lavfi` 探针验证 `subtitles` + `wrap_unicode=true` 能力并校验 `fc-match` 字体命中；生成 ASS 字幕脚本（`6%` 安全边距、`WrapStyle: 0`、九宫格独立 `Layer 1..9`）
+- 输入固定为单槽位 `slot 0`（`role = "source"`、`kind = "video"`）；校验 `source_duration_ms >= 100`、`1..50` 条定时文本、时间窗、`position_x_permille` / `position_y_permille`（`0..1000`，中心锚点）、字号 `2..15`、字重、6 色语义闭集、3 态衬底、不透明度 `20..100` 与 `font_family`
+- 在受管工作目录内实跑 1 帧 `lavfi` 探针验证 `subtitles` + `wrap_unicode=true` 能力并校验 `fc-match` 字体命中；生成 ASS 字幕脚本（`6%` 安全边距、`WrapStyle: 0`、中心锚点 `{\an5\pos(x,y)}` 精确落位与独立 `Layer = i` 按列表序叠放）
 - MP4 且选中音轨为 `aac` 时流拷贝（`-c:a copy`），其余含音频源编码 AAC `128k`；产出 `VideoOverlayTextOutputParams`（归档后缀 `-text`）
 
 ### `video_overlay_watermark`

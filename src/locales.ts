@@ -9750,7 +9750,7 @@ export interface Messages {
   /**
    * Error when submitting normal 1x playback with no timeline transformation.
    *
-   * `Playback is still 1× normal. Change the mode or speed before processing`
+   * `Playback is still 1× normal. Change the direction or speed before applying speed`
    */
   errVideoSpeedUnchanged(): string;
   /**
@@ -9760,9 +9760,9 @@ export interface Messages {
    */
   errVideoSpeedReverseTooLong(): string;
   /**
-   * Error when estimated decoded frame buffer memory for reverse or ping-pong exceeds the safety limit.
+   * Error when estimated memory required for reverse or ping-pong exceeds the safety limit.
    *
-   * `This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed`
+   * `This video is too large to reverse in memory. Trim it shorter first or use Normal speed`
    */
   errVideoSpeedReverseMemoryLimit(): string;
   /**
@@ -9828,7 +9828,7 @@ export interface Messages {
   /**
    * Error when the available FFmpeg build lacks a subtitles filter supporting wrap_unicode.
    *
-   * `FFmpeg is missing subtitle rendering support with Unicode line breaking`
+   * `Subtitle rendering is unavailable in the current environment`
    */
   errVideoOverlayTextFilterUnavailable(): string;
   /**
@@ -10624,27 +10624,15 @@ export interface Messages {
    */
   videoTrimSubmitFailed(): string;
   /**
-   * Dialog title for the video trim modal.
-   *
-   * `Trim Video`
-   */
-  videoTrimTitle(): string;
-  /**
-   * Accessible label for the close button in the video trim modal.
-   *
-   * `Close`
-   */
-  videoTrimClose(): string;
-  /**
    * Cancel button label in the video trim modal footer.
    *
    * `Cancel`
    */
   videoTrimCancel(): string;
   /**
-   * Primary submit button label in the video trim modal footer.
+   * Primary submit button label for exporting the trimmed video clip.
    *
-   * `Start Trim`
+   * `Trim Clip`
    */
   videoTrimConfirm(): string;
   /**
@@ -10660,13 +10648,13 @@ export interface Messages {
    */
   videoTrimPause(): string;
   /**
-   * Accessible label for the video player inside the video trim modal.
+   * Accessible label for the video player inside the video trim tool.
    *
    * `Video trim preview`
    */
   videoTrimVideoAriaLabel(): string;
   /**
-   * Error alert shown when the video element fails to load in the trim modal.
+   * Error alert shown when the video element fails to load in the trim tool.
    *
    * `Failed to load video preview`
    */
@@ -10678,15 +10666,15 @@ export interface Messages {
    */
   videoTrimTimelineAriaLabel(): string;
   /**
-   * Accessible label for the start (In) range slider handle in the trim timeline.
+   * Accessible label for the In range slider handle in the trim timeline.
    *
-   * `Trim start`
+   * `In point handle`
    */
   videoTrimHandleStart(): string;
   /**
-   * Accessible label for the end (Out) range slider handle in the trim timeline.
+   * Accessible label for the Out range slider handle in the trim timeline.
    *
-   * `Trim end`
+   * `Out point handle`
    */
   videoTrimHandleEnd(): string;
   /**
@@ -10696,33 +10684,33 @@ export interface Messages {
    */
   videoTrimPlayhead(): string;
   /**
-   * Label for the trim start timestamp input.
+   * Label for the trim In point timestamp input.
    *
-   * `Start`
+   * `In`
    */
   videoTrimStartLabel(): string;
   /**
-   * Label for the trim end timestamp input.
+   * Label for the trim Out point timestamp input.
    *
-   * `End`
+   * `Out`
    */
   videoTrimEndLabel(): string;
   /**
    * Label for the read-only trimmed clip duration readout.
    *
-   * `Clip Length`
+   * `Duration`
    */
   videoTrimDurationLabel(): string;
   /**
-   * Button label that sets the trim start point to the current playhead time.
+   * Tooltip and accessible label for setting the trim In point to the current playhead time.
    *
-   * `Set In`
+   * `Mark In`
    */
   videoTrimSetIn(): string;
   /**
-   * Button label that sets the trim end point to the current playhead time.
+   * Tooltip and accessible label for setting the trim Out point to the current playhead time.
    *
-   * `Set Out`
+   * `Mark Out`
    */
   videoTrimSetOut(): string;
   /**
@@ -10738,17 +10726,131 @@ export interface Messages {
    */
   videoTrimSourceTooShort(): string;
   /**
-   * Hint explaining why the Start Trim button is disabled while the entire source video is selected.
+   * Inline validation error shown when a user enters an unparseable timestamp in the trim tool.
    *
-   * `Shorten the start or end time to enable trimming`
-   */
-  videoTrimFullRangeHint(): string;
-  /**
-   * Inline validation error shown when a user enters an unparseable timestamp in the trim modal.
-   *
-   * `Use mm:ss.SSS or seconds format`
+   * `Use min:sec.ms or seconds`
    */
   videoTrimInvalidTimeFormat(): string;
+  /**
+   * Inspector section heading for trim range controls.
+   *
+   * `Trim Range`
+   */
+  videoTrimRangeSection(): string;
+  /**
+   * Label for the read-only source video duration readout in the trim inspector.
+   *
+   * `Source`
+   */
+  videoTrimSourceDurationLabel(): string;
+  /**
+   * Tooltip and accessible label for resetting the trim range section.
+   *
+   * `Reset trim range`
+   */
+  videoTrimResetRange(): string;
+  /**
+   * Accessible label for the output duration readout in the video viewer header.
+   *
+   * `Output duration`
+   */
+  videoTrimOutputDurationAria(): string;
+  /**
+   * Accessible label for the current playhead timecode readout.
+   *
+   * `Current playhead timecode`
+   */
+  videoTrimPlayheadAria(): string;
+  /**
+   * Dialog title for the unified video editing workbench.
+   *
+   * `Video Editor`
+   */
+  videoEditorTitle(): string;
+  /**
+   * Accessible label for the mode bar switching between video editing tools.
+   *
+   * `Video editing tools`
+   */
+  videoEditorToolNavAriaLabel(): string;
+  /**
+   * Short tab label for the Trim tool inside the video editing workbench.
+   *
+   * `Trim`
+   */
+  videoEditorToolTrim(): string;
+  /**
+   * Short tab label for the Speed tool inside the video editing workbench.
+   *
+   * `Speed`
+   */
+  videoEditorToolSpeed(): string;
+  /**
+   * Short tab label for the Audio Mux tool inside the video editing workbench.
+   *
+   * `Audio`
+   */
+  videoEditorToolMux(): string;
+  /**
+   * Short tab label for the Titles & Subtitles tool inside the video editing workbench.
+   *
+   * `Titles`
+   */
+  videoEditorToolText(): string;
+  /**
+   * Short tab label for the Image Watermark tool inside the video editing workbench.
+   *
+   * `Watermark`
+   */
+  videoEditorToolWatermark(): string;
+  /**
+   * Read-only timeline track label for the subtitle track T1.
+   *
+   * `Titles`
+   */
+  videoEditorTrackSubtitle(): string;
+  /**
+   * Read-only timeline track label for the primary video track V1.
+   *
+   * `Video`
+   */
+  videoEditorTrackVideo(): string;
+  /**
+   * Read-only timeline track label for the source audio track A1.
+   *
+   * `Audio`
+   */
+  videoEditorTrackAudio(): string;
+  /**
+   * Read-only timeline track label for the overlay audio track A2.
+   *
+   * `New Audio`
+   */
+  videoEditorTrackNewAudio(): string;
+  /**
+   * Read-only timeline track label for the watermark overlay track V2.
+   *
+   * `Overlay`
+   */
+  videoEditorTrackWatermark(): string;
+  /**
+   * Discard button label when switching tools with unsaved edits in the video workbench.
+   *
+   * `Discard & Switch`
+   */
+  videoEditorUnsavedDiscardAndSwitch(): string;
+  /**
+   * Description in the unsaved confirmation dialog when switching tools in the video workbench.
+   *
+   * `Unsaved edits in this tool will be lost if you switch`
+   */
+  videoEditorUnsavedSwitchDescription(): string;
+  /**
+   * Description in the unsaved confirmation dialog when closing the video workbench.
+   *
+   * `Unsaved edits in this tool will be lost if you close`
+   */
+  videoEditorUnsavedExitDescription(): string;
   /**
    * Human-readable operation label for trimmed video clip derivations.
    *
@@ -10930,15 +11032,9 @@ export interface Messages {
    */
   videoMuxSubmitFailed(): string;
   /**
-   * Title of the video audio mux modal.
-   *
-   * `Mux Audio`
-   */
-  videoMuxTitle(): string;
-  /**
    * Primary confirm button label to queue a video audio mux job.
    *
-   * `Start Mux`
+   * `Mix Audio`
    */
   videoMuxConfirm(): string;
   /**
@@ -10978,18 +11074,6 @@ export interface Messages {
    */
   videoMuxTimelineAriaLabel(): string;
   /**
-   * Label for the source video track row in the mux alignment timeline.
-   *
-   * `Video`
-   */
-  videoMuxTrackVideoLabel(): string;
-  /**
-   * Label for the selected new audio track row in the mux alignment timeline.
-   *
-   * `New Audio`
-   */
-  videoMuxTrackAudioLabel(): string;
-  /**
    * Compact badge showing how many times the selected audio repeats across the video duration.
    *
    * `Loop ×{count}`
@@ -11002,29 +11086,11 @@ export interface Messages {
    */
   videoMuxTrackTrimmedLabel(): string;
   /**
-   * Section label for the selected audio track control in the mux modal.
-   *
-   * `Audio Track`
-   */
-  videoMuxAudioSectionLabel(): string;
-  /**
    * Placeholder text shown before the user picks an audio track to mux.
    *
    * `No audio track selected`
    */
   videoMuxAudioUnselected(): string;
-  /**
-   * Button label to open the in-place audio picker when no track is selected.
-   *
-   * `Choose Audio`
-   */
-  videoMuxChooseAudio(): string;
-  /**
-   * Button label to open the in-place audio picker to replace the selected track.
-   *
-   * `Change Audio`
-   */
-  videoMuxChangeAudio(): string;
   /**
    * Lightweight status text shown while probing whether the source video has an audio track.
    *
@@ -11044,11 +11110,119 @@ export interface Messages {
    */
   videoMuxProbeFailedHint(): string;
   /**
-   * Section label for original and new audio volume sliders.
+   * Inspector section heading for selecting or replacing the audio clip.
    *
-   * `Volume Balance`
+   * `Audio Clip`
    */
-  videoMuxVolumeLabel(): string;
+  videoMuxMediaSection(): string;
+  /**
+   * Inspector section heading for mix mode and per-track volume sliders.
+   *
+   * `Mix & Clip Volume`
+   */
+  videoMuxMixSection(): string;
+  /**
+   * Inspector section heading for audio start offset, alignment presets, and duration policy.
+   *
+   * `Timing & Alignment`
+   */
+  videoMuxAlignSection(): string;
+  /**
+   * Tooltip and aria-label for resetting mix mode and track volumes.
+   *
+   * `Reset mix and volume`
+   */
+  videoMuxResetMix(): string;
+  /**
+   * Tooltip and aria-label for resetting start offset and duration policy.
+   *
+   * `Reset alignment`
+   */
+  videoMuxResetAlign(): string;
+  /**
+   * Compact button label to pick an audio clip in the inspector.
+   *
+   * `Choose`
+   */
+  videoMuxChooseShort(): string;
+  /**
+   * Compact button label to replace the selected audio clip in the inspector.
+   *
+   * `Change`
+   */
+  videoMuxChangeShort(): string;
+  /**
+   * Short segmented option label for replacing original video audio.
+   *
+   * `Replace`
+   */
+  videoMuxModeReplaceShort(): string;
+  /**
+   * Short segmented option label for mixing with original video audio.
+   *
+   * `Mix`
+   */
+  videoMuxModeMixShort(): string;
+  /**
+   * Compact inspector row label for original video audio volume.
+   *
+   * `Original`
+   */
+  videoMuxOrigShort(): string;
+  /**
+   * Compact inspector row label for new audio track volume.
+   *
+   * `New Track`
+   */
+  videoMuxNewShort(): string;
+  /**
+   * Short segmented option label for matching the source video duration.
+   *
+   * `Match`
+   */
+  videoMuxPolicyMatchShort(): string;
+  /**
+   * Short segmented option label for looping audio to fill the video duration.
+   *
+   * `Loop`
+   */
+  videoMuxPolicyLoopShort(): string;
+  /**
+   * Short segmented option label for trimming output to the shorter track.
+   *
+   * `Shortest`
+   */
+  videoMuxPolicyShortestShort(): string;
+  /**
+   * Header button label in the in-place media picker that opens the native file dialog directly.
+   *
+   * `Import Local File`
+   */
+  mediaPickerImportLocal(): string;
+  /**
+   * Short tab label for current canvas nodes in the in-place media picker.
+   *
+   * `Canvas`
+   */
+  mediaPickerTabCanvas(): string;
+  /**
+   * Short tab label for current project assets in the in-place media picker.
+   *
+   * `Project`
+   */
+  mediaPickerTabProject(): string;
+  /**
+   * Short tab label for library items in the in-place media picker.
+   *
+   * `Library`
+   */
+  mediaPickerTabLibrary(): string;
+  /**
+   * Short placeholder text for the search input in the in-place media picker.
+   *
+   * `Search name`
+   */
+  mediaPickerSearchPlaceholder(): string;
   /**
    * Quick-align button that sets audio start offset to 00:00.000.
    *
@@ -11080,35 +11254,23 @@ export interface Messages {
    */
   videoMuxSourceTooShort(): string;
   /**
-   * Inline validation hint when no audio track is selected.
-   *
-   * `Select an audio track to continue`
-   */
-  videoMuxSelectAudioRequired(): string;
-  /**
    * Inline validation error when the selected audio duration is missing or non-positive.
    *
    * `Selected audio has invalid duration`
    */
   videoMuxAudioInvalidDuration(): string;
   /**
-   * Header title for the in-place audio picker view inside the mux modal.
+   * Header title for the in-place audio picker view inside the video editing workbench.
    *
-   * `Choose Audio Track`
+   * `Select Audio Media`
    */
   videoMuxPickerTitle(): string;
   /**
-   * Accessible label for the four audio source tabs in the mux picker view.
+   * Accessible label for the three audio source tabs in the in-place media picker.
    *
    * `Audio source categories`
    */
   videoMuxPickerSourcesAriaLabel(): string;
-  /**
-   * Tab label for importing a local audio file in the mux picker view.
-   *
-   * `Local File`
-   */
-  videoMuxPickerLocalTab(): string;
   /**
    * Accessible label for the search input in the mux audio picker view.
    *
@@ -11145,18 +11307,6 @@ export interface Messages {
    * `Stop previewing {name}`
    */
   videoMuxPickerAuditionPause(name: string): string;
-  /**
-   * Informational text describing supported audio formats and project asset archival in the local file tab.
-   *
-   * `Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets`
-   */
-  videoMuxPickerLocalHint(): string;
-  /**
-   * Button label to open the native audio file chooser dialog.
-   *
-   * `Choose Audio File`
-   */
-  videoMuxPickerChooseLocal(): string;
   /**
    * Button label shown while importing a chosen local audio file.
    *
@@ -11220,7 +11370,7 @@ export interface Messages {
   /**
    * Error when both fade-in and fade-out durations are zero.
    *
-   * `Set a fade-in or fade-out duration before processing`
+   * `Set a fade-in or fade-out duration before applying fade`
    */
   errAudioFadeUnchanged(): string;
   /**
@@ -11235,6 +11385,36 @@ export interface Messages {
    * `Queued audio fade for "{name}"`
    */
   canvasAudioFadeQueued(name: string): string;
+  /**
+   * Tooltip and accessible label for the transport button that jumps the playhead to the start.
+   *
+   * `Jump to start`
+   */
+  mediaEditorJumpToStart(): string;
+  /**
+   * Tooltip and accessible label for the transport button that toggles looping playback.
+   *
+   * `Loop playback`
+   */
+  mediaEditorLoop(): string;
+  /**
+   * Title of the unsaved changes confirmation dialog in media editors.
+   *
+   * `Discard unsaved changes?`
+   */
+  mediaEditorUnsavedTitle(): string;
+  /**
+   * Subtitle of the unsaved changes confirmation dialog in media editors.
+   *
+   * `Current adjustments have not been submitted yet`
+   */
+  mediaEditorUnsavedSubtitle(): string;
+  /**
+   * Destructive action label in the media editor unsaved confirmation dialog.
+   *
+   * `Discard Changes`
+   */
+  mediaEditorUnsavedDiscard(): string;
   /**
    * Fallback error message when submitting an audio fade job fails.
    *
@@ -11262,7 +11442,7 @@ export interface Messages {
   /**
    * Primary submit button label in the audio fade modal footer.
    *
-   * `Start Processing`
+   * `Apply Fade`
    */
   audioFadeConfirm(): string;
   /**
@@ -11296,6 +11476,48 @@ export interface Messages {
    */
   audioFadeWaveformAriaLabel(): string;
   /**
+   * Accessible label for the total audio duration readout in the viewer header.
+   *
+   * `Total audio duration`
+   */
+  audioFadeTotalDurationAria(): string;
+  /**
+   * Accessible label for the current playhead timecode readout in the viewer header.
+   *
+   * `Current playhead timecode`
+   */
+  audioFadePlayheadAria(): string;
+  /**
+   * Inspector section title displaying clip metadata.
+   *
+   * `Audio Clip`
+   */
+  audioFadeClipSection(): string;
+  /**
+   * Label for the read-only audio file format row.
+   *
+   * `Format`
+   */
+  audioFadeFormatLabel(): string;
+  /**
+   * Label for duration rows in the audio fade inspector.
+   *
+   * `Duration`
+   */
+  audioFadeDurationLabel(): string;
+  /**
+   * Inspector section title for fade-in controls.
+   *
+   * `Fade In`
+   */
+  audioFadeInSection(): string;
+  /**
+   * Inspector section title for fade-out controls.
+   *
+   * `Fade Out`
+   */
+  audioFadeOutSection(): string;
+  /**
    * Accessible label for the draggable fade-in duration handle slider.
    *
    * `Fade in duration`
@@ -11308,29 +11530,23 @@ export interface Messages {
    */
   audioFadeHandleOut(): string;
   /**
-   * Label for the fade-in duration input field in seconds.
+   * Tooltip and accessible label for the global button that resets both fade-in and fade-out durations to zero.
    *
-   * `Fade In (s)`
-   */
-  audioFadeFadeInLabel(): string;
-  /**
-   * Label for the fade-out duration input field in seconds.
-   *
-   * `Fade Out (s)`
-   */
-  audioFadeFadeOutLabel(): string;
-  /**
-   * Button label that resets both fade-in and fade-out durations to zero.
-   *
-   * `Reset`
+   * `Reset all`
    */
   audioFadeReset(): string;
   /**
-   * Hint explaining why Start Processing is disabled while both fade durations are zero.
+   * Tooltip and accessible label for resetting fade-in duration to zero.
    *
-   * `Set fade-in or fade-out duration to enable processing`
+   * `Reset fade in`
    */
-  audioFadeUnchangedHint(): string;
+  audioFadeResetIn(): string;
+  /**
+   * Tooltip and accessible label for resetting fade-out duration to zero.
+   *
+   * `Reset fade out`
+   */
+  audioFadeResetOut(): string;
   /**
    * Inline validation error shown when a user enters an invalid fade duration format.
    *
@@ -11344,11 +11560,11 @@ export interface Messages {
    */
   audioFadeSourceTooShort(): string;
   /**
-   * Compact summary of active fade-in and fade-out durations in the modal footer.
+   * Body copy in the unsaved changes dialog when closing the audio fade editor with edits.
    *
-   * `In {fadeIn} · Out {fadeOut}`
+   * `Closing will discard the current fade adjustments. You can keep editing or apply the fade now.`
    */
-  audioFadeSummary(fadeIn: string, fadeOut: string): string;
+  audioFadeUnsavedDescription(): string;
   /**
    * Human-readable operation label for audio fade derivations.
    *
@@ -11410,27 +11626,15 @@ export interface Messages {
    */
   videoSpeedSubmitFailed(): string;
   /**
-   * Dialog title for the video speed and reverse workbench modal.
-   *
-   * `Speed & Reverse`
-   */
-  videoSpeedTitle(): string;
-  /**
-   * Accessible label for the close button in the video speed modal.
-   *
-   * `Close`
-   */
-  videoSpeedClose(): string;
-  /**
    * Cancel button label in the video speed modal footer.
    *
    * `Cancel`
    */
   videoSpeedCancel(): string;
   /**
-   * Primary submit button label in the video speed modal footer.
+   * Primary submit button label in the video speed inspector footer.
    *
-   * `Start Processing`
+   * `Apply Speed`
    */
   videoSpeedConfirm(): string;
   /**
@@ -11464,9 +11668,15 @@ export interface Messages {
    */
   videoSpeedTimelineAriaLabel(): string;
   /**
-   * Label for the playback mode segmented control in the video speed modal.
+   * Section heading for speed controls in the video editor inspector.
    *
-   * `Playback mode`
+   * `Speed`
+   */
+  videoSpeedSectionTitle(): string;
+  /**
+   * Label for the playback direction segmented control in the video speed inspector.
+   *
+   * `Direction`
    */
   videoSpeedModeLabel(): string;
   /**
@@ -11500,15 +11710,33 @@ export interface Messages {
    */
   videoSpeedSpeedSliderAriaLabel(): string;
   /**
-   * Accessible label for the numeric speed multiplier input in the video speed modal.
+   * Row label for the original source duration in the video speed inspector.
    *
-   * `Speed multiplier`
+   * `Source`
    */
-  videoSpeedSpeedInputAriaLabel(): string;
+  videoSpeedSourceDurationLabel(): string;
   /**
-   * Label for the audio track handling segmented control in the video speed modal.
+   * Row label for the calculated output duration in the video speed inspector.
    *
-   * `Audio`
+   * `Output`
+   */
+  videoSpeedOutputDurationLabel(): string;
+  /**
+   * Accessible label for the output duration readout in the viewer header.
+   *
+   * `Output duration`
+   */
+  videoSpeedOutputDurationAria(): string;
+  /**
+   * Accessible label for the current playhead timecode in the viewer header.
+   *
+   * `Current playhead timecode`
+   */
+  videoSpeedPlayheadAria(): string;
+  /**
+   * Label for the source audio track handling segmented control in the video speed inspector.
+   *
+   * `Source Audio`
    */
   videoSpeedAudioLabel(): string;
   /**
@@ -11524,17 +11752,11 @@ export interface Messages {
    */
   videoSpeedAudioMute(): string;
   /**
-   * Button label that resets mode, speed, audio mode, and preview position to defaults.
+   * Tooltip and accessible label for resetting speed, direction, audio mode, and playhead.
    *
-   * `Reset`
+   * `Reset Speed`
    */
   videoSpeedReset(): string;
-  /**
-   * Hint explaining why Start Processing is disabled while playback remains normal 1x.
-   *
-   * `Change the playback mode or speed to enable processing`
-   */
-  videoSpeedUnchangedHint(): string;
   /**
    * Inline validation error shown when the entered speed multiplier is invalid or out of range.
    *
@@ -11608,27 +11830,15 @@ export interface Messages {
    */
   videoOverlayTextSubmitFailed(): string;
   /**
-   * Title of the video overlay text workbench modal.
-   *
-   * `Titles & Subtitles`
-   */
-  videoOverlayTextTitle(): string;
-  /**
-   * Accessible label for closing the video overlay text modal.
-   *
-   * `Close`
-   */
-  videoOverlayTextClose(): string;
-  /**
    * Label for the cancel button in the video overlay text modal.
    *
    * `Cancel`
    */
   videoOverlayTextCancel(): string;
   /**
-   * Primary submit button label in the video overlay text modal.
+   * Primary submit button label in the video overlay text tool.
    *
-   * `Start Processing`
+   * `Apply Titles`
    */
   videoOverlayTextConfirm(): string;
   /**
@@ -11656,6 +11866,18 @@ export interface Messages {
    */
   videoOverlayTextVideoLoadFailed(): string;
   /**
+   * Accessible label for the preview duration readout in the viewer header.
+   *
+   * `Preview duration`
+   */
+  videoOverlayTextOutputDurationAria(): string;
+  /**
+   * Accessible label for the highlighted playhead timecode in the viewer header.
+   *
+   * `Playhead timecode`
+   */
+  videoOverlayTextPlayheadAria(): string;
+  /**
    * Accessible label for the scrub timeline inside the video overlay text modal.
    *
    * `Overlay preview timeline`
@@ -11667,12 +11889,6 @@ export interface Messages {
    * `Playhead`
    */
   videoOverlayTextPlayhead(): string;
-  /**
-   * Heading for the timed text item list in the overlay text modal.
-   *
-   * `Text Items ({count}/{max})`
-   */
-  videoOverlayTextItemsHeading(count: number, max: number): string;
   /**
    * Button label for adding a preset title overlay item.
    *
@@ -11692,17 +11908,53 @@ export interface Messages {
    */
   videoOverlayTextItemFallback(): string;
   /**
-   * Accessible label prefix identifying an overlay text item.
+   * Accessible label and tooltip for the timeline delete button.
    *
-   * `Item {index}`
+   * `Delete selected item`
    */
-  videoOverlayTextItemNumber(index: number): string;
+  videoOverlayTextDeleteSelected(): string;
   /**
-   * Accessible label for deleting an overlay text item.
+   * Accessible label and tooltip for the local subtitle undo button.
    *
-   * `Delete item {index}`
+   * `Undo`
    */
-  videoOverlayTextDeleteItem(index: number): string;
+  videoOverlayTextUndo(): string;
+  /**
+   * Accessible label and tooltip for the stage center and safe-line snap toggle.
+   *
+   * `Snapping`
+   */
+  videoOverlayTextSnapToggle(): string;
+  /**
+   * Accessible label for the timeline subtitle item counter.
+   *
+   * `Title items {count}/{max}`
+   */
+  videoOverlayTextItemCountAria(count: number, max: number): string;
+  /**
+   * Accessible label for a subtitle bar on timeline track T1.
+   *
+   * `Title item {index}`
+   */
+  videoOverlayTextClipAria(index: number): string;
+  /**
+   * Accessible label for the start trim handle on a subtitle clip bar.
+   *
+   * `Title {index} In`
+   */
+  videoOverlayTextClipHandleStart(index: number): string;
+  /**
+   * Accessible label for the end trim handle on a subtitle clip bar.
+   *
+   * `Title {index} Out`
+   */
+  videoOverlayTextClipHandleEnd(index: number): string;
+  /**
+   * Accessible label for the draggable transform box over a visible title on the video stage.
+   *
+   * `Move title {index}`
+   */
+  videoOverlayTextDragAria(index: number): string;
   /**
    * Label for the multiline text textarea of the selected overlay item.
    *
@@ -11712,31 +11964,103 @@ export interface Messages {
   /**
    * Placeholder for the multiline text textarea in the overlay text modal.
    *
-   * `Enter title or subtitle text (Enter for new line)`
+   * `Enter title or subtitle`
    */
   videoOverlayTextBodyPlaceholder(): string;
   /**
+   * Quick style preset label for white outlined subtitles.
+   *
+   * `Outline`
+   */
+  videoOverlayTextPresetDefaultOutline(): string;
+  /**
+   * Quick style preset label for white text with a translucent box.
+   *
+   * `Boxed`
+   */
+  videoOverlayTextPresetTranslucentBox(): string;
+  /**
+   * Quick style preset label for bold amber outlined cinema subtitles.
+   *
+   * `Cinema Amber`
+   */
+  videoOverlayTextPresetCinemaYellow(): string;
+  /**
+   * Quick style preset label for large bold white titles.
+   *
+   * `Big Title`
+   */
+  videoOverlayTextPresetBigTitle(): string;
+  /**
+   * Accessible label and tooltip for resetting text style controls.
+   *
+   * `Reset text style`
+   */
+  videoOverlayTextResetTextStyle(): string;
+  /**
+   * Inspector section title for backdrop, coordinates, and time range.
+   *
+   * `Transform & Look`
+   */
+  videoOverlayTextSectionTransform(): string;
+  /**
+   * Accessible label and tooltip for resetting backdrop and position.
+   *
+   * `Reset transform & look`
+   */
+  videoOverlayTextResetTransform(): string;
+  /**
+   * Inspector row label for subtitle in and out timecodes.
+   *
+   * `Range`
+   */
+  videoOverlayTextTimeRangeLabel(): string;
+  /**
+   * Compact inline label prefix for subtitle start timecode.
+   *
+   * `In`
+   */
+  videoOverlayTextInShort(): string;
+  /**
+   * Compact inline label prefix for subtitle end timecode.
+   *
+   * `Out`
+   */
+  videoOverlayTextOutShort(): string;
+  /**
+   * Accessible label for horizontal center coordinate percentage input.
+   *
+   * `Position X`
+   */
+  videoOverlayTextPosXLabel(): string;
+  /**
+   * Accessible label for vertical center coordinate percentage input.
+   *
+   * `Position Y`
+   */
+  videoOverlayTextPosYLabel(): string;
+  /**
    * Label for the start timecode field of the selected overlay item.
    *
-   * `Start`
+   * `In`
    */
   videoOverlayTextStartLabel(): string;
   /**
    * Label for the end timecode field of the selected overlay item.
    *
-   * `End`
+   * `Out`
    */
   videoOverlayTextEndLabel(): string;
   /**
    * Button label to capture the current playhead as item start time.
    *
-   * `Set In`
+   * `Mark In`
    */
   videoOverlayTextSetIn(): string;
   /**
    * Button label to capture the current playhead as item end time.
    *
-   * `Set Out`
+   * `Mark Out`
    */
   videoOverlayTextSetOut(): string;
   /**
@@ -11962,12 +12286,6 @@ export interface Messages {
    */
   videoOverlayTextOpacityLabel(): string;
   /**
-   * Light inline footer hint shown when submit is disabled because an item has blank text.
-   *
-   * `Enter text for each item to start processing`
-   */
-  videoOverlayTextEmptyHint(): string;
-  /**
    * Alert shown when the source video duration is shorter than 100ms.
    *
    * `This video is too short (must be at least 0.1s)`
@@ -11988,7 +12306,7 @@ export interface Messages {
   /**
    * Validation error when start or end timecode cannot be parsed.
    *
-   * `Item {index}: invalid time format (use mm:ss.ms)`
+   * `Item {index}: invalid time format (e.g. 00:01.500)`
    */
   videoOverlayTextItemErrorTimeFormat(index: number): string;
   /**
@@ -12058,25 +12376,19 @@ export interface Messages {
    */
   videoWatermarkSubmitFailed(): string;
   /**
-   * Title of the image watermark workbench modal.
-   *
-   * `Image Watermark`
-   */
-  videoWatermarkTitle(): string;
-  /**
    * Primary confirm button label to queue an image watermark job.
    *
-   * `Start Processing`
+   * `Apply Watermark`
    */
   videoWatermarkConfirm(): string;
   /**
-   * Accessible label for the preview video element in the image watermark modal.
+   * Accessible label for the preview video element in the image watermark tool.
    *
    * `Image watermark preview`
    */
   videoWatermarkVideoAriaLabel(): string;
   /**
-   * Error shown when the source video preview fails to load in the image watermark modal.
+   * Error shown when the source video preview fails to load in the image watermark tool.
    *
    * `Failed to load video preview`
    */
@@ -12100,23 +12412,41 @@ export interface Messages {
    */
   videoWatermarkPause(): string;
   /**
-   * Accessible label for the video playback scrubber in the watermark modal.
-   *
-   * `Preview playback progress`
-   */
-  videoWatermarkScrubberLabel(): string;
-  /**
    * Accessible label for the draggable watermark overlay inside the video preview.
    *
    * `Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)`
    */
   videoWatermarkOverlayAriaLabel(): string;
   /**
-   * Section label for the selected watermark image control.
+   * Inspector section heading for the selected watermark overlay image.
    *
-   * `Watermark Image`
+   * `Overlay Image`
    */
   videoWatermarkSectionLabel(): string;
+  /**
+   * Inspector section heading for watermark scale and position controls.
+   *
+   * `Transform`
+   */
+  videoWatermarkTransformSection(): string;
+  /**
+   * Inspector section heading for watermark opacity controls.
+   *
+   * `Composite`
+   */
+  videoWatermarkCompositeSection(): string;
+  /**
+   * Accessible label and tooltip for resetting watermark scale and position to defaults.
+   *
+   * `Reset Transform`
+   */
+  videoWatermarkResetTransform(): string;
+  /**
+   * Accessible label and tooltip for resetting watermark opacity to its default value.
+   *
+   * `Reset Composite`
+   */
+  videoWatermarkResetComposite(): string;
   /**
    * Placeholder text shown before the user picks a watermark image.
    *
@@ -12124,19 +12454,19 @@ export interface Messages {
    */
   videoWatermarkUnselected(): string;
   /**
-   * Button label to open the in-place image picker when no watermark is selected.
+   * Compact button label to open the in-place image picker when no watermark is selected.
    *
-   * `Choose Image`
+   * `Choose`
    */
   videoWatermarkChooseImage(): string;
   /**
-   * Button label to open the in-place image picker to replace the selected watermark.
+   * Compact button label to open the in-place image picker to replace the selected watermark.
    *
-   * `Change Image`
+   * `Change`
    */
   videoWatermarkChangeImage(): string;
   /**
-   * Section label for watermark position controls.
+   * Row label for watermark position controls.
    *
    * `Position`
    */
@@ -12202,47 +12532,35 @@ export interface Messages {
    */
   videoWatermarkPresetBottomRight(): string;
   /**
-   * Label for the horizontal watermark position percentage input.
+   * Compact prefix label for the horizontal watermark position percentage input.
    *
-   * `X (%)`
+   * `X`
    */
   videoWatermarkPosXLabel(): string;
   /**
-   * Label for the vertical watermark position percentage input.
+   * Compact prefix label for the vertical watermark position percentage input.
    *
-   * `Y (%)`
+   * `Y`
    */
   videoWatermarkPosYLabel(): string;
   /**
-   * Label for the watermark size slider.
+   * Row label for the watermark scale slider.
    *
-   * `Size`
+   * `Scale`
    */
   videoWatermarkScaleLabel(): string;
   /**
-   * Label for the watermark opacity slider.
+   * Row label for the watermark opacity slider.
    *
    * `Opacity`
    */
   videoWatermarkOpacityLabel(): string;
-  /**
-   * Button label to reset watermark position, size, and opacity to defaults.
-   *
-   * `Reset`
-   */
-  videoWatermarkReset(): string;
   /**
    * Notice shown when the source video is shorter than the minimum 0.1s duration.
    *
    * `This video is too short to add a watermark (must be at least 0.1s)`
    */
   videoWatermarkSourceTooShort(): string;
-  /**
-   * Inline hint shown when no watermark image has been selected yet.
-   *
-   * `Select a watermark image to continue`
-   */
-  videoWatermarkSelectImageRequired(): string;
   /**
    * Validation error when the selected watermark image format is not PNG, JPEG, or GIF.
    *
@@ -12256,23 +12574,17 @@ export interface Messages {
    */
   videoWatermarkInvalidPosition(): string;
   /**
-   * Header title for the in-place image picker inside the watermark modal.
+   * Header title for the in-place image picker inside the watermark tool.
    *
-   * `Choose Watermark Image`
+   * `Choose Overlay Image`
    */
   videoWatermarkPickerTitle(): string;
   /**
-   * Accessible label for the four image source tabs in the watermark picker view.
+   * Accessible label for the image source tabs in the watermark picker view.
    *
    * `Watermark image sources`
    */
   videoWatermarkPickerSourcesAriaLabel(): string;
-  /**
-   * Tab label for importing a local image file in the watermark picker view.
-   *
-   * `Local File`
-   */
-  videoWatermarkPickerLocalTab(): string;
   /**
    * Accessible label for the search input in the watermark image picker view.
    *
@@ -12297,18 +12609,6 @@ export interface Messages {
    * `No PNG, JPEG, or GIF image items in this library scope`
    */
   videoWatermarkPickerEmptyLibrary(): string;
-  /**
-   * Informational text describing supported watermark image formats and archival in the local file tab.
-   *
-   * `Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets`
-   */
-  videoWatermarkPickerLocalHint(): string;
-  /**
-   * Button label to open the native image file chooser dialog.
-   *
-   * `Choose Image File`
-   */
-  videoWatermarkPickerChooseLocal(): string;
   /**
    * Button label shown while importing a chosen local image file.
    *
@@ -14167,8 +14467,6 @@ const catalog = createCatalog<Messages>({
     "canvasMenuTrimVideo": [],
     "canvasVideoTrimQueued": ["name"],
     "videoTrimSubmitFailed": [],
-    "videoTrimTitle": [],
-    "videoTrimClose": [],
     "videoTrimCancel": [],
     "videoTrimConfirm": [],
     "videoTrimPlay": [],
@@ -14186,8 +14484,27 @@ const catalog = createCatalog<Messages>({
     "videoTrimSetOut": [],
     "videoTrimReset": [],
     "videoTrimSourceTooShort": [],
-    "videoTrimFullRangeHint": [],
     "videoTrimInvalidTimeFormat": [],
+    "videoTrimRangeSection": [],
+    "videoTrimSourceDurationLabel": [],
+    "videoTrimResetRange": [],
+    "videoTrimOutputDurationAria": [],
+    "videoTrimPlayheadAria": [],
+    "videoEditorTitle": [],
+    "videoEditorToolNavAriaLabel": [],
+    "videoEditorToolTrim": [],
+    "videoEditorToolSpeed": [],
+    "videoEditorToolMux": [],
+    "videoEditorToolText": [],
+    "videoEditorToolWatermark": [],
+    "videoEditorTrackSubtitle": [],
+    "videoEditorTrackVideo": [],
+    "videoEditorTrackAudio": [],
+    "videoEditorTrackNewAudio": [],
+    "videoEditorTrackWatermark": [],
+    "videoEditorUnsavedDiscardAndSwitch": [],
+    "videoEditorUnsavedSwitchDescription": [],
+    "videoEditorUnsavedExitDescription": [],
     "viewerDerivationOpVideoTrim": [],
     "viewerDerivationSectionVideoTrimParams": [],
     "viewerDerivationParamTrimRange": [],
@@ -14218,7 +14535,6 @@ const catalog = createCatalog<Messages>({
     "canvasMenuMuxAudio": [],
     "canvasVideoMuxQueued": ["name"],
     "videoMuxSubmitFailed": [],
-    "videoMuxTitle": [],
     "videoMuxConfirm": [],
     "videoMuxVideoAriaLabel": [],
     "videoMuxVideoLoadFailed": [],
@@ -14226,36 +14542,45 @@ const catalog = createCatalog<Messages>({
     "videoMuxPlay": [],
     "videoMuxPause": [],
     "videoMuxTimelineAriaLabel": [],
-    "videoMuxTrackVideoLabel": [],
-    "videoMuxTrackAudioLabel": [],
     "videoMuxTrackLoopBadge": ["count"],
     "videoMuxTrackTrimmedLabel": [],
-    "videoMuxAudioSectionLabel": [],
     "videoMuxAudioUnselected": [],
-    "videoMuxChooseAudio": [],
-    "videoMuxChangeAudio": [],
     "videoMuxProbePending": [],
     "videoMuxSourceNoAudioHint": [],
     "videoMuxProbeFailedHint": [],
-    "videoMuxVolumeLabel": [],
+    "videoMuxMediaSection": [],
+    "videoMuxMixSection": [],
+    "videoMuxAlignSection": [],
+    "videoMuxResetMix": [],
+    "videoMuxResetAlign": [],
+    "videoMuxChooseShort": [],
+    "videoMuxChangeShort": [],
+    "videoMuxModeReplaceShort": [],
+    "videoMuxModeMixShort": [],
+    "videoMuxOrigShort": [],
+    "videoMuxNewShort": [],
+    "videoMuxPolicyMatchShort": [],
+    "videoMuxPolicyLoopShort": [],
+    "videoMuxPolicyShortestShort": [],
+    "mediaPickerImportLocal": [],
+    "mediaPickerTabCanvas": [],
+    "mediaPickerTabProject": [],
+    "mediaPickerTabLibrary": [],
+    "mediaPickerSearchPlaceholder": [],
     "videoMuxAlignStart": [],
     "videoMuxAlignCenter": [],
     "videoMuxAlignEnd": [],
     "videoMuxAlignAriaLabel": [],
     "videoMuxSourceTooShort": [],
-    "videoMuxSelectAudioRequired": [],
     "videoMuxAudioInvalidDuration": [],
     "videoMuxPickerTitle": [],
     "videoMuxPickerSourcesAriaLabel": [],
-    "videoMuxPickerLocalTab": [],
     "videoMuxPickerSearchAriaLabel": [],
     "videoMuxPickerEmptyCanvas": [],
     "videoMuxPickerEmptyProject": [],
     "videoMuxPickerEmptyLibrary": [],
     "videoMuxPickerAuditionPlay": ["name"],
     "videoMuxPickerAuditionPause": ["name"],
-    "videoMuxPickerLocalHint": [],
-    "videoMuxPickerChooseLocal": [],
     "videoMuxPickerImporting": [],
     "videoMuxPickerImportFailed": [],
     "videoMuxPickerLoadFailed": [],
@@ -14269,6 +14594,11 @@ const catalog = createCatalog<Messages>({
     "errAudioFadeUnchanged": [],
     "canvasMenuAudioFade": [],
     "canvasAudioFadeQueued": ["name"],
+    "mediaEditorJumpToStart": [],
+    "mediaEditorLoop": [],
+    "mediaEditorUnsavedTitle": [],
+    "mediaEditorUnsavedSubtitle": [],
+    "mediaEditorUnsavedDiscard": [],
     "audioFadeSubmitFailed": [],
     "audioFadeTitle": [],
     "audioFadeClose": [],
@@ -14279,15 +14609,21 @@ const catalog = createCatalog<Messages>({
     "audioFadeAudioAriaLabel": [],
     "audioFadeAudioLoadFailed": [],
     "audioFadeWaveformAriaLabel": [],
+    "audioFadeTotalDurationAria": [],
+    "audioFadePlayheadAria": [],
+    "audioFadeClipSection": [],
+    "audioFadeFormatLabel": [],
+    "audioFadeDurationLabel": [],
+    "audioFadeInSection": [],
+    "audioFadeOutSection": [],
     "audioFadeHandleIn": [],
     "audioFadeHandleOut": [],
-    "audioFadeFadeInLabel": [],
-    "audioFadeFadeOutLabel": [],
     "audioFadeReset": [],
-    "audioFadeUnchangedHint": [],
+    "audioFadeResetIn": [],
+    "audioFadeResetOut": [],
     "audioFadeInvalidFormat": [],
     "audioFadeSourceTooShort": [],
-    "audioFadeSummary": ["fadeIn", "fadeOut"],
+    "audioFadeUnsavedDescription": [],
     "viewerDerivationOpAudioFade": [],
     "viewerDerivationSectionAudioFadeParams": [],
     "viewerDerivationParamFadeIn": [],
@@ -14298,8 +14634,6 @@ const catalog = createCatalog<Messages>({
     "canvasMenuSpeedVideo": [],
     "canvasVideoSpeedQueued": ["name"],
     "videoSpeedSubmitFailed": [],
-    "videoSpeedTitle": [],
-    "videoSpeedClose": [],
     "videoSpeedCancel": [],
     "videoSpeedConfirm": [],
     "videoSpeedPlay": [],
@@ -14307,18 +14641,21 @@ const catalog = createCatalog<Messages>({
     "videoSpeedVideoAriaLabel": [],
     "videoSpeedVideoLoadFailed": [],
     "videoSpeedTimelineAriaLabel": [],
+    "videoSpeedSectionTitle": [],
     "videoSpeedModeLabel": [],
     "videoSpeedModeNormal": [],
     "videoSpeedModeReverse": [],
     "videoSpeedModePingPong": [],
     "videoSpeedSpeedLabel": [],
     "videoSpeedSpeedSliderAriaLabel": [],
-    "videoSpeedSpeedInputAriaLabel": [],
+    "videoSpeedSourceDurationLabel": [],
+    "videoSpeedOutputDurationLabel": [],
+    "videoSpeedOutputDurationAria": [],
+    "videoSpeedPlayheadAria": [],
     "videoSpeedAudioLabel": [],
     "videoSpeedAudioSync": [],
     "videoSpeedAudioMute": [],
     "videoSpeedReset": [],
-    "videoSpeedUnchangedHint": [],
     "videoSpeedInvalidSpeedFormat": [],
     "videoSpeedReverseTooLongWarning": [],
     "viewerDerivationOpVideoSpeed": [],
@@ -14331,24 +14668,41 @@ const catalog = createCatalog<Messages>({
     "canvasMenuOverlayText": [],
     "canvasVideoOverlayTextQueued": ["name"],
     "videoOverlayTextSubmitFailed": [],
-    "videoOverlayTextTitle": [],
-    "videoOverlayTextClose": [],
     "videoOverlayTextCancel": [],
     "videoOverlayTextConfirm": [],
     "videoOverlayTextPlay": [],
     "videoOverlayTextPause": [],
     "videoOverlayTextVideoAriaLabel": [],
     "videoOverlayTextVideoLoadFailed": [],
+    "videoOverlayTextOutputDurationAria": [],
+    "videoOverlayTextPlayheadAria": [],
     "videoOverlayTextTimelineAriaLabel": [],
     "videoOverlayTextPlayhead": [],
-    "videoOverlayTextItemsHeading": ["count", "max"],
     "videoOverlayTextAddTitle": [],
     "videoOverlayTextAddSubtitle": [],
     "videoOverlayTextItemFallback": [],
-    "videoOverlayTextItemNumber": ["index"],
-    "videoOverlayTextDeleteItem": ["index"],
+    "videoOverlayTextDeleteSelected": [],
+    "videoOverlayTextUndo": [],
+    "videoOverlayTextSnapToggle": [],
+    "videoOverlayTextItemCountAria": ["count", "max"],
+    "videoOverlayTextClipAria": ["index"],
+    "videoOverlayTextClipHandleStart": ["index"],
+    "videoOverlayTextClipHandleEnd": ["index"],
+    "videoOverlayTextDragAria": ["index"],
     "videoOverlayTextBodyLabel": [],
     "videoOverlayTextBodyPlaceholder": [],
+    "videoOverlayTextPresetDefaultOutline": [],
+    "videoOverlayTextPresetTranslucentBox": [],
+    "videoOverlayTextPresetCinemaYellow": [],
+    "videoOverlayTextPresetBigTitle": [],
+    "videoOverlayTextResetTextStyle": [],
+    "videoOverlayTextSectionTransform": [],
+    "videoOverlayTextResetTransform": [],
+    "videoOverlayTextTimeRangeLabel": [],
+    "videoOverlayTextInShort": [],
+    "videoOverlayTextOutShort": [],
+    "videoOverlayTextPosXLabel": [],
+    "videoOverlayTextPosYLabel": [],
     "videoOverlayTextStartLabel": [],
     "videoOverlayTextEndLabel": [],
     "videoOverlayTextSetIn": [],
@@ -14390,7 +14744,6 @@ const catalog = createCatalog<Messages>({
     "videoOverlayTextBackdropBox": [],
     "videoOverlayTextBackdropNone": [],
     "videoOverlayTextOpacityLabel": [],
-    "videoOverlayTextEmptyHint": [],
     "videoOverlayTextSourceTooShort": [],
     "videoOverlayTextItemErrorEmpty": ["index"],
     "videoOverlayTextItemErrorTooLong": ["index", "max"],
@@ -14406,16 +14759,18 @@ const catalog = createCatalog<Messages>({
     "canvasMenuWatermarkVideo": [],
     "canvasVideoWatermarkQueued": ["name"],
     "videoWatermarkSubmitFailed": [],
-    "videoWatermarkTitle": [],
     "videoWatermarkConfirm": [],
     "videoWatermarkVideoAriaLabel": [],
     "videoWatermarkVideoLoadFailed": [],
     "videoWatermarkImageLoadFailed": [],
     "videoWatermarkPlay": [],
     "videoWatermarkPause": [],
-    "videoWatermarkScrubberLabel": [],
     "videoWatermarkOverlayAriaLabel": [],
     "videoWatermarkSectionLabel": [],
+    "videoWatermarkTransformSection": [],
+    "videoWatermarkCompositeSection": [],
+    "videoWatermarkResetTransform": [],
+    "videoWatermarkResetComposite": [],
     "videoWatermarkUnselected": [],
     "videoWatermarkChooseImage": [],
     "videoWatermarkChangeImage": [],
@@ -14434,20 +14789,15 @@ const catalog = createCatalog<Messages>({
     "videoWatermarkPosYLabel": [],
     "videoWatermarkScaleLabel": [],
     "videoWatermarkOpacityLabel": [],
-    "videoWatermarkReset": [],
     "videoWatermarkSourceTooShort": [],
-    "videoWatermarkSelectImageRequired": [],
     "videoWatermarkUnsupportedMime": [],
     "videoWatermarkInvalidPosition": [],
     "videoWatermarkPickerTitle": [],
     "videoWatermarkPickerSourcesAriaLabel": [],
-    "videoWatermarkPickerLocalTab": [],
     "videoWatermarkPickerSearchAriaLabel": [],
     "videoWatermarkPickerEmptyCanvas": [],
     "videoWatermarkPickerEmptyProject": [],
     "videoWatermarkPickerEmptyLibrary": [],
-    "videoWatermarkPickerLocalHint": [],
-    "videoWatermarkPickerChooseLocal": [],
     "videoWatermarkPickerImporting": [],
     "videoWatermarkPickerImportFailed": [],
     "videoWatermarkPickerLoadFailed": [],
@@ -16088,9 +16438,9 @@ const catalog = createCatalog<Messages>({
       "errVideoTrimTooShort": "Clip duration must be at least 0.1 seconds",
       "errVideoTrimFullRangeUnchanged": "Trim range matches the full video. Adjust the start or end time",
       "errVideoSpeedInvalidParams": "Invalid speed and reverse parameters. Check the playback mode and speed",
-      "errVideoSpeedUnchanged": "Playback is still 1× normal. Change the mode or speed before processing",
+      "errVideoSpeedUnchanged": "Playback is still 1× normal. Change the direction or speed before applying speed",
       "errVideoSpeedReverseTooLong": "Reverse and ping-pong only support videos up to 60 seconds. Use Trim Video to shorten it first",
-      "errVideoSpeedReverseMemoryLimit": "This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed",
+      "errVideoSpeedReverseMemoryLimit": "This video is too large to reverse in memory. Trim it shorter first or use Normal speed",
       "errVideoSpeedOutputTooShort": "Estimated output duration must be at least 0.1 seconds",
       "errVideoMuxInvalidParams": "Invalid audio mux settings. Check the selected tracks and options",
       "errVideoMuxInvalidOffset": "Audio start offset is out of range for this video",
@@ -16101,7 +16451,7 @@ const catalog = createCatalog<Messages>({
       "errVideoOverlayTextEmptyText": "Text content cannot be empty",
       "errVideoOverlayTextInvalidRange": "Invalid display time range. Check the start and end times",
       "errVideoOverlayTextFontUnavailable": "Selected font is not available on this system",
-      "errVideoOverlayTextFilterUnavailable": "FFmpeg is missing subtitle rendering support with Unicode line breaking",
+      "errVideoOverlayTextFilterUnavailable": "Subtitle rendering is unavailable in the current environment",
       "errLocalTranscodeFailed": "Local media processing failed",
       "errLocalTranscodeInterrupted": "Local media processing was interrupted",
       "errUnsupportedDerivationOperation": "Unsupported image editing operation",
@@ -16234,27 +16584,44 @@ const catalog = createCatalog<Messages>({
       "canvasMenuTrimVideo": "Trim Video",
       "canvasVideoTrimQueued": "Queued video trim for \"{name}\"",
       "videoTrimSubmitFailed": "Failed to queue video trim",
-      "videoTrimTitle": "Trim Video",
-      "videoTrimClose": "Close",
       "videoTrimCancel": "Cancel",
-      "videoTrimConfirm": "Start Trim",
+      "videoTrimConfirm": "Trim Clip",
       "videoTrimPlay": "Play preview",
       "videoTrimPause": "Pause preview",
       "videoTrimVideoAriaLabel": "Video trim preview",
       "videoTrimVideoLoadFailed": "Failed to load video preview",
       "videoTrimTimelineAriaLabel": "Trim range timeline",
-      "videoTrimHandleStart": "Trim start",
-      "videoTrimHandleEnd": "Trim end",
+      "videoTrimHandleStart": "In point handle",
+      "videoTrimHandleEnd": "Out point handle",
       "videoTrimPlayhead": "Playhead",
-      "videoTrimStartLabel": "Start",
-      "videoTrimEndLabel": "End",
-      "videoTrimDurationLabel": "Clip Length",
-      "videoTrimSetIn": "Set In",
-      "videoTrimSetOut": "Set Out",
+      "videoTrimStartLabel": "In",
+      "videoTrimEndLabel": "Out",
+      "videoTrimDurationLabel": "Duration",
+      "videoTrimSetIn": "Mark In",
+      "videoTrimSetOut": "Mark Out",
       "videoTrimReset": "Reset",
       "videoTrimSourceTooShort": "This video is too short to trim (must be longer than 0.1s)",
-      "videoTrimFullRangeHint": "Shorten the start or end time to enable trimming",
-      "videoTrimInvalidTimeFormat": "Use mm:ss.SSS or seconds format",
+      "videoTrimInvalidTimeFormat": "Use min:sec.ms or seconds",
+      "videoTrimRangeSection": "Trim Range",
+      "videoTrimSourceDurationLabel": "Source",
+      "videoTrimResetRange": "Reset trim range",
+      "videoTrimOutputDurationAria": "Output duration",
+      "videoTrimPlayheadAria": "Current playhead timecode",
+      "videoEditorTitle": "Video Editor",
+      "videoEditorToolNavAriaLabel": "Video editing tools",
+      "videoEditorToolTrim": "Trim",
+      "videoEditorToolSpeed": "Speed",
+      "videoEditorToolMux": "Audio",
+      "videoEditorToolText": "Titles",
+      "videoEditorToolWatermark": "Watermark",
+      "videoEditorTrackSubtitle": "Titles",
+      "videoEditorTrackVideo": "Video",
+      "videoEditorTrackAudio": "Audio",
+      "videoEditorTrackNewAudio": "New Audio",
+      "videoEditorTrackWatermark": "Overlay",
+      "videoEditorUnsavedDiscardAndSwitch": "Discard & Switch",
+      "videoEditorUnsavedSwitchDescription": "Unsaved edits in this tool will be lost if you switch",
+      "videoEditorUnsavedExitDescription": "Unsaved edits in this tool will be lost if you close",
       "viewerDerivationOpVideoTrim": "Trim Video",
       "viewerDerivationSectionVideoTrimParams": "Trim Parameters",
       "viewerDerivationParamTrimRange": "Trim Range",
@@ -16285,44 +16652,52 @@ const catalog = createCatalog<Messages>({
       "canvasMenuMuxAudio": "Mux Audio",
       "canvasVideoMuxQueued": "Queued audio mux for \"{name}\"",
       "videoMuxSubmitFailed": "Failed to queue audio mux",
-      "videoMuxTitle": "Mux Audio",
-      "videoMuxConfirm": "Start Mux",
+      "videoMuxConfirm": "Mix Audio",
       "videoMuxVideoAriaLabel": "Video mux preview",
       "videoMuxVideoLoadFailed": "Failed to load video preview",
       "videoMuxAudioLoadFailed": "Failed to load audio preview",
       "videoMuxPlay": "Play preview",
       "videoMuxPause": "Pause preview",
       "videoMuxTimelineAriaLabel": "Dual-track alignment timeline",
-      "videoMuxTrackVideoLabel": "Video",
-      "videoMuxTrackAudioLabel": "New Audio",
       "videoMuxTrackLoopBadge": "Loop ×{count}",
       "videoMuxTrackTrimmedLabel": "Trimmed",
-      "videoMuxAudioSectionLabel": "Audio Track",
       "videoMuxAudioUnselected": "No audio track selected",
-      "videoMuxChooseAudio": "Choose Audio",
-      "videoMuxChangeAudio": "Change Audio",
       "videoMuxProbePending": "Checking original audio...",
       "videoMuxSourceNoAudioHint": "Source video has no audio track; locked to replace mode",
       "videoMuxProbeFailedHint": "Could not detect original audio track",
-      "videoMuxVolumeLabel": "Volume Balance",
+      "videoMuxMediaSection": "Audio Clip",
+      "videoMuxMixSection": "Mix & Clip Volume",
+      "videoMuxAlignSection": "Timing & Alignment",
+      "videoMuxResetMix": "Reset mix and volume",
+      "videoMuxResetAlign": "Reset alignment",
+      "videoMuxChooseShort": "Choose",
+      "videoMuxChangeShort": "Change",
+      "videoMuxModeReplaceShort": "Replace",
+      "videoMuxModeMixShort": "Mix",
+      "videoMuxOrigShort": "Original",
+      "videoMuxNewShort": "New Track",
+      "videoMuxPolicyMatchShort": "Match",
+      "videoMuxPolicyLoopShort": "Loop",
+      "videoMuxPolicyShortestShort": "Shortest",
+      "mediaPickerImportLocal": "Import Local File",
+      "mediaPickerTabCanvas": "Canvas",
+      "mediaPickerTabProject": "Project",
+      "mediaPickerTabLibrary": "Library",
+      "mediaPickerSearchPlaceholder": "Search name",
       "videoMuxAlignStart": "Align Start",
       "videoMuxAlignCenter": "Align Center",
       "videoMuxAlignEnd": "Align End",
       "videoMuxAlignAriaLabel": "Quick audio alignment",
       "videoMuxSourceTooShort": "This video is too short to mux audio (must be at least 0.1s)",
-      "videoMuxSelectAudioRequired": "Select an audio track to continue",
       "videoMuxAudioInvalidDuration": "Selected audio has invalid duration",
-      "videoMuxPickerTitle": "Choose Audio Track",
+      "videoMuxPickerTitle": "Select Audio Media",
       "videoMuxPickerSourcesAriaLabel": "Audio source categories",
-      "videoMuxPickerLocalTab": "Local File",
       "videoMuxPickerSearchAriaLabel": "Search audio tracks",
       "videoMuxPickerEmptyCanvas": "No ready audio nodes on this canvas",
       "videoMuxPickerEmptyProject": "No ready audio assets in this project",
       "videoMuxPickerEmptyLibrary": "No audio items in this library scope",
       "videoMuxPickerAuditionPlay": "Preview {name}",
       "videoMuxPickerAuditionPause": "Stop previewing {name}",
-      "videoMuxPickerLocalHint": "Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets",
-      "videoMuxPickerChooseLocal": "Choose Audio File",
       "videoMuxPickerImporting": "Importing audio...",
       "videoMuxPickerImportFailed": "Failed to import audio file",
       "videoMuxPickerLoadFailed": "Failed to load audio list",
@@ -16333,28 +16708,39 @@ const catalog = createCatalog<Messages>({
       "errAudioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
       "errAudioFadeTooShort": "Non-zero fade duration must be at least 0.1 seconds",
       "errAudioFadeOverlap": "Fade-in and fade-out durations cannot exceed the audio duration",
-      "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before processing",
+      "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before applying fade",
       "canvasMenuAudioFade": "Audio Fade",
       "canvasAudioFadeQueued": "Queued audio fade for \"{name}\"",
+      "mediaEditorJumpToStart": "Jump to start",
+      "mediaEditorLoop": "Loop playback",
+      "mediaEditorUnsavedTitle": "Discard unsaved changes?",
+      "mediaEditorUnsavedSubtitle": "Current adjustments have not been submitted yet",
+      "mediaEditorUnsavedDiscard": "Discard Changes",
       "audioFadeSubmitFailed": "Failed to queue audio fade",
       "audioFadeTitle": "Audio Fade",
       "audioFadeClose": "Close",
       "audioFadeCancel": "Cancel",
-      "audioFadeConfirm": "Start Processing",
+      "audioFadeConfirm": "Apply Fade",
       "audioFadePlay": "Play preview",
       "audioFadePause": "Pause preview",
       "audioFadeAudioAriaLabel": "Audio fade preview",
       "audioFadeAudioLoadFailed": "Failed to load audio preview",
       "audioFadeWaveformAriaLabel": "Audio fade envelope waveform",
+      "audioFadeTotalDurationAria": "Total audio duration",
+      "audioFadePlayheadAria": "Current playhead timecode",
+      "audioFadeClipSection": "Audio Clip",
+      "audioFadeFormatLabel": "Format",
+      "audioFadeDurationLabel": "Duration",
+      "audioFadeInSection": "Fade In",
+      "audioFadeOutSection": "Fade Out",
       "audioFadeHandleIn": "Fade in duration",
       "audioFadeHandleOut": "Fade out duration",
-      "audioFadeFadeInLabel": "Fade In (s)",
-      "audioFadeFadeOutLabel": "Fade Out (s)",
-      "audioFadeReset": "Reset",
-      "audioFadeUnchangedHint": "Set fade-in or fade-out duration to enable processing",
+      "audioFadeReset": "Reset all",
+      "audioFadeResetIn": "Reset fade in",
+      "audioFadeResetOut": "Reset fade out",
       "audioFadeInvalidFormat": "Enter a non-negative number with up to 3 decimal places",
       "audioFadeSourceTooShort": "This audio is too short to fade (must be at least 0.1s)",
-      "audioFadeSummary": "In {fadeIn} · Out {fadeOut}",
+      "audioFadeUnsavedDescription": "Closing will discard the current fade adjustments. You can keep editing or apply the fade now.",
       "viewerDerivationOpAudioFade": "Audio Fade",
       "viewerDerivationSectionAudioFadeParams": "Fade Parameters",
       "viewerDerivationParamFadeIn": "Fade In",
@@ -16365,27 +16751,28 @@ const catalog = createCatalog<Messages>({
       "canvasMenuSpeedVideo": "Speed & Reverse",
       "canvasVideoSpeedQueued": "Queued speed & reverse for \"{name}\"",
       "videoSpeedSubmitFailed": "Failed to queue speed & reverse",
-      "videoSpeedTitle": "Speed & Reverse",
-      "videoSpeedClose": "Close",
       "videoSpeedCancel": "Cancel",
-      "videoSpeedConfirm": "Start Processing",
+      "videoSpeedConfirm": "Apply Speed",
       "videoSpeedPlay": "Play preview",
       "videoSpeedPause": "Pause preview",
       "videoSpeedVideoAriaLabel": "Video speed and reverse preview",
       "videoSpeedVideoLoadFailed": "Failed to load video preview",
       "videoSpeedTimelineAriaLabel": "Preview timeline",
-      "videoSpeedModeLabel": "Playback mode",
+      "videoSpeedSectionTitle": "Speed",
+      "videoSpeedModeLabel": "Direction",
       "videoSpeedModeNormal": "Normal",
       "videoSpeedModeReverse": "Reverse",
       "videoSpeedModePingPong": "Ping-Pong",
       "videoSpeedSpeedLabel": "Speed",
       "videoSpeedSpeedSliderAriaLabel": "Speed multiplier slider",
-      "videoSpeedSpeedInputAriaLabel": "Speed multiplier",
-      "videoSpeedAudioLabel": "Audio",
+      "videoSpeedSourceDurationLabel": "Source",
+      "videoSpeedOutputDurationLabel": "Output",
+      "videoSpeedOutputDurationAria": "Output duration",
+      "videoSpeedPlayheadAria": "Current playhead timecode",
+      "videoSpeedAudioLabel": "Source Audio",
       "videoSpeedAudioSync": "Sync",
       "videoSpeedAudioMute": "Mute",
-      "videoSpeedReset": "Reset",
-      "videoSpeedUnchangedHint": "Change the playback mode or speed to enable processing",
+      "videoSpeedReset": "Reset Speed",
       "videoSpeedInvalidSpeedFormat": "Enter a speed between 0.25× and 4×",
       "videoSpeedReverseTooLongWarning": "Reverse and ping-pong require videos up to 60s. Use Trim Video to shorten this clip first, or switch back to Normal",
       "viewerDerivationOpVideoSpeed": "Speed & Reverse",
@@ -16398,28 +16785,45 @@ const catalog = createCatalog<Messages>({
       "canvasMenuOverlayText": "Titles & Subtitles",
       "canvasVideoOverlayTextQueued": "Queued titles & subtitles for \"{name}\"",
       "videoOverlayTextSubmitFailed": "Failed to queue titles & subtitles",
-      "videoOverlayTextTitle": "Titles & Subtitles",
-      "videoOverlayTextClose": "Close",
       "videoOverlayTextCancel": "Cancel",
-      "videoOverlayTextConfirm": "Start Processing",
+      "videoOverlayTextConfirm": "Apply Titles",
       "videoOverlayTextPlay": "Play preview",
       "videoOverlayTextPause": "Pause preview",
       "videoOverlayTextVideoAriaLabel": "Title and subtitle video preview",
       "videoOverlayTextVideoLoadFailed": "Failed to load video preview",
+      "videoOverlayTextOutputDurationAria": "Preview duration",
+      "videoOverlayTextPlayheadAria": "Playhead timecode",
       "videoOverlayTextTimelineAriaLabel": "Overlay preview timeline",
       "videoOverlayTextPlayhead": "Playhead",
-      "videoOverlayTextItemsHeading": "Text Items ({count}/{max})",
       "videoOverlayTextAddTitle": "Title",
       "videoOverlayTextAddSubtitle": "Subtitle",
       "videoOverlayTextItemFallback": "Blank item",
-      "videoOverlayTextItemNumber": "Item {index}",
-      "videoOverlayTextDeleteItem": "Delete item {index}",
+      "videoOverlayTextDeleteSelected": "Delete selected item",
+      "videoOverlayTextUndo": "Undo",
+      "videoOverlayTextSnapToggle": "Snapping",
+      "videoOverlayTextItemCountAria": "Title items {count}/{max}",
+      "videoOverlayTextClipAria": "Title item {index}",
+      "videoOverlayTextClipHandleStart": "Title {index} In",
+      "videoOverlayTextClipHandleEnd": "Title {index} Out",
+      "videoOverlayTextDragAria": "Move title {index}",
       "videoOverlayTextBodyLabel": "Text",
-      "videoOverlayTextBodyPlaceholder": "Enter title or subtitle text (Enter for new line)",
-      "videoOverlayTextStartLabel": "Start",
-      "videoOverlayTextEndLabel": "End",
-      "videoOverlayTextSetIn": "Set In",
-      "videoOverlayTextSetOut": "Set Out",
+      "videoOverlayTextBodyPlaceholder": "Enter title or subtitle",
+      "videoOverlayTextPresetDefaultOutline": "Outline",
+      "videoOverlayTextPresetTranslucentBox": "Boxed",
+      "videoOverlayTextPresetCinemaYellow": "Cinema Amber",
+      "videoOverlayTextPresetBigTitle": "Big Title",
+      "videoOverlayTextResetTextStyle": "Reset text style",
+      "videoOverlayTextSectionTransform": "Transform & Look",
+      "videoOverlayTextResetTransform": "Reset transform & look",
+      "videoOverlayTextTimeRangeLabel": "Range",
+      "videoOverlayTextInShort": "In",
+      "videoOverlayTextOutShort": "Out",
+      "videoOverlayTextPosXLabel": "Position X",
+      "videoOverlayTextPosYLabel": "Position Y",
+      "videoOverlayTextStartLabel": "In",
+      "videoOverlayTextEndLabel": "Out",
+      "videoOverlayTextSetIn": "Mark In",
+      "videoOverlayTextSetOut": "Mark Out",
       "videoOverlayTextFontLabel": "Font",
       "videoOverlayTextFontLoading": "Loading fonts...",
       "videoOverlayTextFontPlaceholder": "System default",
@@ -16457,11 +16861,10 @@ const catalog = createCatalog<Messages>({
       "videoOverlayTextBackdropBox": "Box",
       "videoOverlayTextBackdropNone": "None",
       "videoOverlayTextOpacityLabel": "Opacity",
-      "videoOverlayTextEmptyHint": "Enter text for each item to start processing",
       "videoOverlayTextSourceTooShort": "This video is too short (must be at least 0.1s)",
       "videoOverlayTextItemErrorEmpty": "Item {index}: text cannot be empty",
       "videoOverlayTextItemErrorTooLong": "Item {index}: text exceeds {max} characters",
-      "videoOverlayTextItemErrorTimeFormat": "Item {index}: invalid time format (use mm:ss.ms)",
+      "videoOverlayTextItemErrorTimeFormat": "Item {index}: invalid time format (e.g. 00:01.500)",
       "videoOverlayTextItemErrorRange": "Item {index}: time range must stay within the video and end after start",
       "videoOverlayTextItemErrorTooShort": "Item {index}: duration must be at least 0.1s",
       "videoOverlayTextItemErrorInvalidFont": "Item {index}: font family contains invalid characters",
@@ -16473,19 +16876,21 @@ const catalog = createCatalog<Messages>({
       "canvasMenuWatermarkVideo": "Image Watermark",
       "canvasVideoWatermarkQueued": "Queued image watermark for \"{name}\"",
       "videoWatermarkSubmitFailed": "Failed to queue image watermark",
-      "videoWatermarkTitle": "Image Watermark",
-      "videoWatermarkConfirm": "Start Processing",
+      "videoWatermarkConfirm": "Apply Watermark",
       "videoWatermarkVideoAriaLabel": "Image watermark preview",
       "videoWatermarkVideoLoadFailed": "Failed to load video preview",
       "videoWatermarkImageLoadFailed": "Failed to load watermark image preview",
       "videoWatermarkPlay": "Play preview",
       "videoWatermarkPause": "Pause preview",
-      "videoWatermarkScrubberLabel": "Preview playback progress",
       "videoWatermarkOverlayAriaLabel": "Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)",
-      "videoWatermarkSectionLabel": "Watermark Image",
+      "videoWatermarkSectionLabel": "Overlay Image",
+      "videoWatermarkTransformSection": "Transform",
+      "videoWatermarkCompositeSection": "Composite",
+      "videoWatermarkResetTransform": "Reset Transform",
+      "videoWatermarkResetComposite": "Reset Composite",
       "videoWatermarkUnselected": "No watermark image selected",
-      "videoWatermarkChooseImage": "Choose Image",
-      "videoWatermarkChangeImage": "Change Image",
+      "videoWatermarkChooseImage": "Choose",
+      "videoWatermarkChangeImage": "Change",
       "videoWatermarkPositionLabel": "Position",
       "videoWatermarkGridAriaLabel": "3x3 quick position presets",
       "videoWatermarkPresetTopLeft": "Top Left",
@@ -16497,24 +16902,19 @@ const catalog = createCatalog<Messages>({
       "videoWatermarkPresetBottomLeft": "Bottom Left",
       "videoWatermarkPresetBottomCenter": "Bottom Center",
       "videoWatermarkPresetBottomRight": "Bottom Right",
-      "videoWatermarkPosXLabel": "X (%)",
-      "videoWatermarkPosYLabel": "Y (%)",
-      "videoWatermarkScaleLabel": "Size",
+      "videoWatermarkPosXLabel": "X",
+      "videoWatermarkPosYLabel": "Y",
+      "videoWatermarkScaleLabel": "Scale",
       "videoWatermarkOpacityLabel": "Opacity",
-      "videoWatermarkReset": "Reset",
       "videoWatermarkSourceTooShort": "This video is too short to add a watermark (must be at least 0.1s)",
-      "videoWatermarkSelectImageRequired": "Select a watermark image to continue",
       "videoWatermarkUnsupportedMime": "Only PNG, JPEG, and GIF images are supported",
       "videoWatermarkInvalidPosition": "Enter X and Y positions between 0% and 100%",
-      "videoWatermarkPickerTitle": "Choose Watermark Image",
+      "videoWatermarkPickerTitle": "Choose Overlay Image",
       "videoWatermarkPickerSourcesAriaLabel": "Watermark image sources",
-      "videoWatermarkPickerLocalTab": "Local File",
       "videoWatermarkPickerSearchAriaLabel": "Search watermark images",
       "videoWatermarkPickerEmptyCanvas": "No ready PNG, JPEG, or GIF image nodes on this canvas",
       "videoWatermarkPickerEmptyProject": "No ready PNG, JPEG, or GIF image assets in this project",
       "videoWatermarkPickerEmptyLibrary": "No PNG, JPEG, or GIF image items in this library scope",
-      "videoWatermarkPickerLocalHint": "Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets",
-      "videoWatermarkPickerChooseLocal": "Choose Image File",
       "videoWatermarkPickerImporting": "Importing image...",
       "videoWatermarkPickerImportFailed": "Failed to import image file",
       "videoWatermarkPickerLoadFailed": "Failed to load image list",
@@ -18154,7 +18554,7 @@ const catalog = createCatalog<Messages>({
       "errVideoTrimTooShort": "截取片段时长至少需要 0.1 秒",
       "errVideoTrimFullRangeUnchanged": "截取区间与原视频完整时长相同，请调整起止时间",
       "errVideoSpeedInvalidParams": "变速与倒放参数无效，请检查模式与倍速设置",
-      "errVideoSpeedUnchanged": "当前仍为 1× 正放，请调整播放模式或倍速后再开始处理",
+      "errVideoSpeedUnchanged": "当前仍为 1× 正放，请调整方向或速度后再导出变速",
       "errVideoSpeedReverseTooLong": "倒放与往返循环仅支持 60 秒以内的视频，请先使用截取视频片段裁短",
       "errVideoSpeedReverseMemoryLimit": "该视频分辨率与时长超出倒放内存上限，请先使用截取视频片段裁短或改用正放变速",
       "errVideoSpeedOutputTooShort": "预计输出时长至少需要 0.1 秒",
@@ -18167,7 +18567,7 @@ const catalog = createCatalog<Messages>({
       "errVideoOverlayTextEmptyText": "文本内容不能为空",
       "errVideoOverlayTextInvalidRange": "显示时间区间无效，请检查起止时间",
       "errVideoOverlayTextFontUnavailable": "所选字体在当前系统中不可用",
-      "errVideoOverlayTextFilterUnavailable": "当前 FFmpeg 缺少支持 Unicode 断行的字幕渲染滤镜",
+      "errVideoOverlayTextFilterUnavailable": "当前环境缺少字幕渲染组件，无法叠加标题与字幕",
       "errLocalTranscodeFailed": "本地媒体处理失败",
       "errLocalTranscodeInterrupted": "本地媒体处理已中断",
       "errUnsupportedDerivationOperation": "不支持的图片处理操作",
@@ -18300,27 +18700,44 @@ const catalog = createCatalog<Messages>({
       "canvasMenuTrimVideo": "截取视频片段",
       "canvasVideoTrimQueued": "已将「{name}」加入截取队列",
       "videoTrimSubmitFailed": "提交视频截取失败",
-      "videoTrimTitle": "截取视频片段",
-      "videoTrimClose": "关闭",
       "videoTrimCancel": "取消",
-      "videoTrimConfirm": "开始截取",
+      "videoTrimConfirm": "导出修剪",
       "videoTrimPlay": "播放预览",
       "videoTrimPause": "暂停预览",
-      "videoTrimVideoAriaLabel": "视频截取预览",
+      "videoTrimVideoAriaLabel": "视频修剪预览",
       "videoTrimVideoLoadFailed": "视频预览加载失败",
-      "videoTrimTimelineAriaLabel": "截取区间时间轴",
-      "videoTrimHandleStart": "截取起点",
-      "videoTrimHandleEnd": "截取终点",
+      "videoTrimTimelineAriaLabel": "修剪范围时间线",
+      "videoTrimHandleStart": "入点手柄",
+      "videoTrimHandleEnd": "出点手柄",
       "videoTrimPlayhead": "播放头",
-      "videoTrimStartLabel": "开始",
-      "videoTrimEndLabel": "结束",
-      "videoTrimDurationLabel": "截取时长",
-      "videoTrimSetIn": "设为起点",
-      "videoTrimSetOut": "设为终点",
+      "videoTrimStartLabel": "入点",
+      "videoTrimEndLabel": "出点",
+      "videoTrimDurationLabel": "持续时间",
+      "videoTrimSetIn": "标记入点",
+      "videoTrimSetOut": "标记出点",
       "videoTrimReset": "重置",
-      "videoTrimSourceTooShort": "该视频过短（时长不超过 0.1 秒），无法截取片段",
-      "videoTrimFullRangeHint": "请调整起止时间以缩减原视频区间",
-      "videoTrimInvalidTimeFormat": "请输入 mm:ss.SSS 或秒数格式",
+      "videoTrimSourceTooShort": "该视频过短（时长不超过 0.1 秒），无法修剪片段",
+      "videoTrimInvalidTimeFormat": "请输入 分:秒.毫秒 或秒数格式",
+      "videoTrimRangeSection": "修剪范围",
+      "videoTrimSourceDurationLabel": "源时长",
+      "videoTrimResetRange": "重置修剪范围",
+      "videoTrimOutputDurationAria": "输出持续时间",
+      "videoTrimPlayheadAria": "当前播放头时间码",
+      "videoEditorTitle": "视频编辑",
+      "videoEditorToolNavAriaLabel": "视频编辑工具",
+      "videoEditorToolTrim": "修剪",
+      "videoEditorToolSpeed": "变速",
+      "videoEditorToolMux": "音频",
+      "videoEditorToolText": "字幕",
+      "videoEditorToolWatermark": "水印",
+      "videoEditorTrackSubtitle": "字幕",
+      "videoEditorTrackVideo": "视频",
+      "videoEditorTrackAudio": "原声",
+      "videoEditorTrackNewAudio": "新音轨",
+      "videoEditorTrackWatermark": "水印",
+      "videoEditorUnsavedDiscardAndSwitch": "放弃修改并切换",
+      "videoEditorUnsavedSwitchDescription": "当前工具的修改尚未提交，切换将丢失这些改动",
+      "videoEditorUnsavedExitDescription": "当前工具的修改尚未提交，关闭将丢失这些改动",
       "viewerDerivationOpVideoTrim": "截取视频片段",
       "viewerDerivationSectionVideoTrimParams": "截取参数",
       "viewerDerivationParamTrimRange": "截取区间",
@@ -18351,44 +18768,52 @@ const catalog = createCatalog<Messages>({
       "canvasMenuMuxAudio": "合入音轨",
       "canvasVideoMuxQueued": "已将「{name}」加入合音队列",
       "videoMuxSubmitFailed": "提交合入音轨失败",
-      "videoMuxTitle": "合入音轨",
-      "videoMuxConfirm": "开始合入",
+      "videoMuxConfirm": "合入音频",
       "videoMuxVideoAriaLabel": "合音视频预览",
       "videoMuxVideoLoadFailed": "视频预览加载失败",
       "videoMuxAudioLoadFailed": "音频预览加载失败",
       "videoMuxPlay": "播放预览",
       "videoMuxPause": "暂停预览",
       "videoMuxTimelineAriaLabel": "双轨对齐时间轴",
-      "videoMuxTrackVideoLabel": "原视频",
-      "videoMuxTrackAudioLabel": "新音轨",
       "videoMuxTrackLoopBadge": "循环 ×{count}",
       "videoMuxTrackTrimmedLabel": "截短",
-      "videoMuxAudioSectionLabel": "音轨",
       "videoMuxAudioUnselected": "尚未选择音轨",
-      "videoMuxChooseAudio": "选择音轨",
-      "videoMuxChangeAudio": "更换音轨",
       "videoMuxProbePending": "正在探测原视频音轨...",
       "videoMuxSourceNoAudioHint": "原视频无音轨，已锁定为替换原声",
       "videoMuxProbeFailedHint": "无法探测原视频音轨",
-      "videoMuxVolumeLabel": "音量平衡",
+      "videoMuxMediaSection": "音频片段",
+      "videoMuxMixSection": "混音与片段音量",
+      "videoMuxAlignSection": "时间对齐",
+      "videoMuxResetMix": "重置混音与音量",
+      "videoMuxResetAlign": "重置时间对齐",
+      "videoMuxChooseShort": "选择",
+      "videoMuxChangeShort": "更换",
+      "videoMuxModeReplaceShort": "替换原音",
+      "videoMuxModeMixShort": "混合",
+      "videoMuxOrigShort": "原声",
+      "videoMuxNewShort": "新音轨",
+      "videoMuxPolicyMatchShort": "匹配视频",
+      "videoMuxPolicyLoopShort": "循环填充",
+      "videoMuxPolicyShortestShort": "取最短",
+      "mediaPickerImportLocal": "导入本地文件",
+      "mediaPickerTabCanvas": "画布",
+      "mediaPickerTabProject": "项目",
+      "mediaPickerTabLibrary": "资源库",
+      "mediaPickerSearchPlaceholder": "搜索名称",
       "videoMuxAlignStart": "从头对齐",
       "videoMuxAlignCenter": "居中对齐",
       "videoMuxAlignEnd": "尾部对齐",
       "videoMuxAlignAriaLabel": "快捷对齐",
       "videoMuxSourceTooShort": "该视频过短（时长至少需 0.1 秒），无法合入音轨",
-      "videoMuxSelectAudioRequired": "请先选择要合入的音轨",
       "videoMuxAudioInvalidDuration": "所选音轨时长无效",
-      "videoMuxPickerTitle": "选择音轨",
+      "videoMuxPickerTitle": "选择音频素材",
       "videoMuxPickerSourcesAriaLabel": "音轨来源",
-      "videoMuxPickerLocalTab": "本地文件",
       "videoMuxPickerSearchAriaLabel": "搜索音轨",
       "videoMuxPickerEmptyCanvas": "当前画布暂无就绪的音频节点",
       "videoMuxPickerEmptyProject": "当前项目暂无就绪的音频素材",
       "videoMuxPickerEmptyLibrary": "当前范围的资源库暂无音频素材",
       "videoMuxPickerAuditionPlay": "试听 {name}",
       "videoMuxPickerAuditionPause": "停止试听 {name}",
-      "videoMuxPickerLocalHint": "支持 WAV、MP3、OGG、FLAC 格式，导入后将归档为本项目素材",
-      "videoMuxPickerChooseLocal": "选择本地音频文件",
       "videoMuxPickerImporting": "正在导入音频...",
       "videoMuxPickerImportFailed": "导入音频文件失败",
       "videoMuxPickerLoadFailed": "加载音轨列表失败",
@@ -18399,28 +18824,39 @@ const catalog = createCatalog<Messages>({
       "errAudioFadeSourceTooShort": "该音频过短（时长不足 0.1 秒），无法应用淡入淡出",
       "errAudioFadeTooShort": "启用的淡入或淡出时长不能小于 0.1 秒",
       "errAudioFadeOverlap": "淡入与淡出时长之和不能超过音频总时长",
-      "errAudioFadeUnchanged": "请至少设置淡入或淡出时长后再开始处理",
+      "errAudioFadeUnchanged": "请至少设置淡入或淡出时长后再应用淡入淡出",
       "canvasMenuAudioFade": "音频淡入淡出",
       "canvasAudioFadeQueued": "已将「{name}」加入淡入淡出队列",
+      "mediaEditorJumpToStart": "跳至开头",
+      "mediaEditorLoop": "循环播放",
+      "mediaEditorUnsavedTitle": "放弃未保存的修改？",
+      "mediaEditorUnsavedSubtitle": "当前调整尚未提交为后台任务",
+      "mediaEditorUnsavedDiscard": "放弃修改",
       "audioFadeSubmitFailed": "提交音频淡入淡出失败",
       "audioFadeTitle": "音频淡入淡出",
       "audioFadeClose": "关闭",
       "audioFadeCancel": "取消",
-      "audioFadeConfirm": "开始处理",
+      "audioFadeConfirm": "应用淡入淡出",
       "audioFadePlay": "播放试听",
       "audioFadePause": "暂停试听",
       "audioFadeAudioAriaLabel": "音频淡入淡出试听",
       "audioFadeAudioLoadFailed": "音频预览加载失败",
       "audioFadeWaveformAriaLabel": "音频淡入淡出包络波形",
+      "audioFadeTotalDurationAria": "音频总时长",
+      "audioFadePlayheadAria": "当前播放头时间码",
+      "audioFadeClipSection": "音频片段",
+      "audioFadeFormatLabel": "格式",
+      "audioFadeDurationLabel": "时长",
+      "audioFadeInSection": "淡入",
+      "audioFadeOutSection": "淡出",
       "audioFadeHandleIn": "淡入时长",
       "audioFadeHandleOut": "淡出时长",
-      "audioFadeFadeInLabel": "淡入（秒）",
-      "audioFadeFadeOutLabel": "淡出（秒）",
-      "audioFadeReset": "重置",
-      "audioFadeUnchangedHint": "请设置淡入或淡出时长以开始处理",
+      "audioFadeReset": "重置全部",
+      "audioFadeResetIn": "重置淡入",
+      "audioFadeResetOut": "重置淡出",
       "audioFadeInvalidFormat": "请输入最多三位小数的非负秒数",
       "audioFadeSourceTooShort": "该音频过短（时长不足 0.1 秒），无法应用淡入淡出",
-      "audioFadeSummary": "淡入 {fadeIn} · 淡出 {fadeOut}",
+      "audioFadeUnsavedDescription": "关闭将丢失当前的淡入淡出调整，也可以继续编辑或直接应用淡入淡出",
       "viewerDerivationOpAudioFade": "音频淡入淡出",
       "viewerDerivationSectionAudioFadeParams": "淡入淡出参数",
       "viewerDerivationParamFadeIn": "淡入时长",
@@ -18431,28 +18867,29 @@ const catalog = createCatalog<Messages>({
       "canvasMenuSpeedVideo": "变速与倒放",
       "canvasVideoSpeedQueued": "已将「{name}」加入变速与倒放队列",
       "videoSpeedSubmitFailed": "提交变速与倒放失败",
-      "videoSpeedTitle": "变速与倒放",
-      "videoSpeedClose": "关闭",
       "videoSpeedCancel": "取消",
-      "videoSpeedConfirm": "开始处理",
+      "videoSpeedConfirm": "导出变速",
       "videoSpeedPlay": "播放预览",
       "videoSpeedPause": "暂停预览",
       "videoSpeedVideoAriaLabel": "视频变速与倒放预览",
       "videoSpeedVideoLoadFailed": "视频预览加载失败",
       "videoSpeedTimelineAriaLabel": "预览时间轴",
-      "videoSpeedModeLabel": "播放模式",
+      "videoSpeedSectionTitle": "变速",
+      "videoSpeedModeLabel": "方向",
       "videoSpeedModeNormal": "正放",
       "videoSpeedModeReverse": "倒放",
       "videoSpeedModePingPong": "往返循环",
-      "videoSpeedSpeedLabel": "倍速",
-      "videoSpeedSpeedSliderAriaLabel": "倍速滑块",
-      "videoSpeedSpeedInputAriaLabel": "倍速数值",
-      "videoSpeedAudioLabel": "伴随音轨",
-      "videoSpeedAudioSync": "同步处理",
+      "videoSpeedSpeedLabel": "速度",
+      "videoSpeedSpeedSliderAriaLabel": "速度滑块",
+      "videoSpeedSourceDurationLabel": "源时长",
+      "videoSpeedOutputDurationLabel": "输出时长",
+      "videoSpeedOutputDurationAria": "输出持续时间",
+      "videoSpeedPlayheadAria": "当前播放头时间码",
+      "videoSpeedAudioLabel": "原片音频",
+      "videoSpeedAudioSync": "同步",
       "videoSpeedAudioMute": "静音",
-      "videoSpeedReset": "重置",
-      "videoSpeedUnchangedHint": "请调整播放模式或倍速以开始处理",
-      "videoSpeedInvalidSpeedFormat": "请输入 0.25 至 4 之间的倍速",
+      "videoSpeedReset": "重置变速",
+      "videoSpeedInvalidSpeedFormat": "请输入 0.25 至 4 之间的速度",
       "videoSpeedReverseTooLongWarning": "倒放与往返循环仅支持 60 秒以内的视频，请先使用截取视频片段裁短，或切回正放",
       "viewerDerivationOpVideoSpeed": "变速与倒放",
       "viewerDerivationSectionVideoSpeedParams": "变速与倒放参数",
@@ -18464,32 +18901,49 @@ const catalog = createCatalog<Messages>({
       "canvasMenuOverlayText": "标题与字幕",
       "canvasVideoOverlayTextQueued": "已将「{name}」加入标题与字幕队列",
       "videoOverlayTextSubmitFailed": "提交标题与字幕失败",
-      "videoOverlayTextTitle": "标题与字幕",
-      "videoOverlayTextClose": "关闭",
       "videoOverlayTextCancel": "取消",
-      "videoOverlayTextConfirm": "开始处理",
+      "videoOverlayTextConfirm": "应用字幕",
       "videoOverlayTextPlay": "播放预览",
       "videoOverlayTextPause": "暂停预览",
       "videoOverlayTextVideoAriaLabel": "标题与字幕视频预览",
       "videoOverlayTextVideoLoadFailed": "视频预览加载失败",
+      "videoOverlayTextOutputDurationAria": "字幕预览时长",
+      "videoOverlayTextPlayheadAria": "当前播放时间",
       "videoOverlayTextTimelineAriaLabel": "标题与字幕预览时间轴",
       "videoOverlayTextPlayhead": "播放头",
-      "videoOverlayTextItemsHeading": "文本条目（{count}/{max}）",
       "videoOverlayTextAddTitle": "标题",
       "videoOverlayTextAddSubtitle": "字幕",
       "videoOverlayTextItemFallback": "空白条目",
-      "videoOverlayTextItemNumber": "条目 {index}",
-      "videoOverlayTextDeleteItem": "删除条目 {index}",
-      "videoOverlayTextBodyLabel": "文字内容",
-      "videoOverlayTextBodyPlaceholder": "输入要叠加的标题或字幕（按 Enter 换行）",
+      "videoOverlayTextDeleteSelected": "删除选中条目",
+      "videoOverlayTextUndo": "撤销",
+      "videoOverlayTextSnapToggle": "吸附对齐",
+      "videoOverlayTextItemCountAria": "字幕条目数 {count}/{max}",
+      "videoOverlayTextClipAria": "字幕条目 {index}",
+      "videoOverlayTextClipHandleStart": "字幕 {index} 入点",
+      "videoOverlayTextClipHandleEnd": "字幕 {index} 出点",
+      "videoOverlayTextDragAria": "拖动字幕 {index} 位置",
+      "videoOverlayTextBodyLabel": "文本",
+      "videoOverlayTextBodyPlaceholder": "输入标题或字幕",
+      "videoOverlayTextPresetDefaultOutline": "默认描边",
+      "videoOverlayTextPresetTranslucentBox": "半透明底框",
+      "videoOverlayTextPresetCinemaYellow": "电影黄字",
+      "videoOverlayTextPresetBigTitle": "标题大字",
+      "videoOverlayTextResetTextStyle": "重置文本样式",
+      "videoOverlayTextSectionTransform": "外观与变换",
+      "videoOverlayTextResetTransform": "重置外观与变换",
+      "videoOverlayTextTimeRangeLabel": "时间范围",
+      "videoOverlayTextInShort": "入",
+      "videoOverlayTextOutShort": "出",
+      "videoOverlayTextPosXLabel": "水平位置",
+      "videoOverlayTextPosYLabel": "垂直位置",
       "videoOverlayTextStartLabel": "入点",
       "videoOverlayTextEndLabel": "出点",
-      "videoOverlayTextSetIn": "设为入点",
-      "videoOverlayTextSetOut": "设为出点",
+      "videoOverlayTextSetIn": "标记入点",
+      "videoOverlayTextSetOut": "标记出点",
       "videoOverlayTextFontLabel": "字体",
       "videoOverlayTextFontLoading": "正在读取系统字体...",
       "videoOverlayTextFontPlaceholder": "系统默认字体",
-      "videoOverlayTextFontSearchPlaceholder": "搜索字体（支持中英文）...",
+      "videoOverlayTextFontSearchPlaceholder": "搜索字体...",
       "videoOverlayTextFontEmpty": "未找到匹配字体",
       "videoOverlayTextFontGroupCJK": "推荐中文字体",
       "videoOverlayTextFontGroupOther": "其他系统字体",
@@ -18519,11 +18973,10 @@ const catalog = createCatalog<Messages>({
       "videoOverlayTextColorGreen": "绿色",
       "videoOverlayTextColorBlue": "蓝色",
       "videoOverlayTextBackdropLabel": "衬底",
-      "videoOverlayTextBackdropOutline": "描边阴影",
-      "videoOverlayTextBackdropBox": "半透明底框",
-      "videoOverlayTextBackdropNone": "无衬底",
+      "videoOverlayTextBackdropOutline": "描边",
+      "videoOverlayTextBackdropBox": "背景框",
+      "videoOverlayTextBackdropNone": "无",
       "videoOverlayTextOpacityLabel": "不透明度",
-      "videoOverlayTextEmptyHint": "请输入标题或字幕正文以开始处理",
       "videoOverlayTextSourceTooShort": "该视频过短（时长至少需 0.1 秒），无法叠加文字",
       "videoOverlayTextItemErrorEmpty": "第 {index} 条：文字内容不能为空",
       "videoOverlayTextItemErrorTooLong": "第 {index} 条：文字超过 {max} 字符上限",
@@ -18539,19 +18992,21 @@ const catalog = createCatalog<Messages>({
       "canvasMenuWatermarkVideo": "图片水印",
       "canvasVideoWatermarkQueued": "已将「{name}」加入图片水印队列",
       "videoWatermarkSubmitFailed": "提交图片水印失败",
-      "videoWatermarkTitle": "图片水印",
-      "videoWatermarkConfirm": "开始处理",
+      "videoWatermarkConfirm": "应用水印",
       "videoWatermarkVideoAriaLabel": "图片水印视频预览",
       "videoWatermarkVideoLoadFailed": "视频预览加载失败",
       "videoWatermarkImageLoadFailed": "水印图片预览加载失败",
       "videoWatermarkPlay": "播放预览",
       "videoWatermarkPause": "暂停预览",
-      "videoWatermarkScrubberLabel": "预览播放进度",
       "videoWatermarkOverlayAriaLabel": "水印预览叠层，可拖动或使用方向键微调（按住 Shift 步进 5%）",
-      "videoWatermarkSectionLabel": "水印图片",
+      "videoWatermarkSectionLabel": "叠加图片",
+      "videoWatermarkTransformSection": "变换",
+      "videoWatermarkCompositeSection": "复合",
+      "videoWatermarkResetTransform": "重置变换",
+      "videoWatermarkResetComposite": "重置复合",
       "videoWatermarkUnselected": "尚未选择水印图片",
-      "videoWatermarkChooseImage": "选择水印图片",
-      "videoWatermarkChangeImage": "更换图片",
+      "videoWatermarkChooseImage": "选择",
+      "videoWatermarkChangeImage": "更换",
       "videoWatermarkPositionLabel": "位置",
       "videoWatermarkGridAriaLabel": "九宫格快捷位置",
       "videoWatermarkPresetTopLeft": "左上",
@@ -18563,24 +19018,19 @@ const catalog = createCatalog<Messages>({
       "videoWatermarkPresetBottomLeft": "左下",
       "videoWatermarkPresetBottomCenter": "下中",
       "videoWatermarkPresetBottomRight": "右下",
-      "videoWatermarkPosXLabel": "X（%）",
-      "videoWatermarkPosYLabel": "Y（%）",
-      "videoWatermarkScaleLabel": "大小",
+      "videoWatermarkPosXLabel": "X",
+      "videoWatermarkPosYLabel": "Y",
+      "videoWatermarkScaleLabel": "缩放",
       "videoWatermarkOpacityLabel": "不透明度",
-      "videoWatermarkReset": "重置",
       "videoWatermarkSourceTooShort": "该视频过短（时长至少需 0.1 秒），无法叠加水印",
-      "videoWatermarkSelectImageRequired": "请先选择水印图片",
       "videoWatermarkUnsupportedMime": "仅支持 PNG、JPEG、GIF 图片",
       "videoWatermarkInvalidPosition": "请输入 0% 至 100% 之间的 X / Y 位置",
-      "videoWatermarkPickerTitle": "选择水印图片",
+      "videoWatermarkPickerTitle": "选择叠加图片",
       "videoWatermarkPickerSourcesAriaLabel": "水印图片来源",
-      "videoWatermarkPickerLocalTab": "本地文件",
       "videoWatermarkPickerSearchAriaLabel": "搜索水印图片",
       "videoWatermarkPickerEmptyCanvas": "当前画布暂无就绪的 PNG、JPEG 或 GIF 图片节点",
       "videoWatermarkPickerEmptyProject": "当前项目暂无就绪的 PNG、JPEG 或 GIF 图片素材",
       "videoWatermarkPickerEmptyLibrary": "当前范围的资源库暂无 PNG、JPEG 或 GIF 图片素材",
-      "videoWatermarkPickerLocalHint": "支持 PNG、JPEG、GIF 格式，导入后将归档为本项目素材",
-      "videoWatermarkPickerChooseLocal": "选择本地图片文件",
       "videoWatermarkPickerImporting": "正在导入图片...",
       "videoWatermarkPickerImportFailed": "导入图片文件失败",
       "videoWatermarkPickerLoadFailed": "加载图片列表失败",

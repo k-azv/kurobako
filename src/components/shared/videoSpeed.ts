@@ -1,4 +1,3 @@
-import type { MediaPreview } from "@/api/client";
 import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
 
@@ -13,12 +12,6 @@ export const VIDEO_SPEED_PRESET_PERCENTS = [25, 50, 75, 100, 150, 200, 400] as c
 export const VIDEO_SPEED_MAX_REVERSE_DURATION_MS = 60_000;
 export const VIDEO_SPEED_MIN_OUTPUT_DURATION_MS = 100;
 export const VIDEO_SPEED_NOTICE_DURATION_MS = 4000;
-
-export interface VideoSpeedTarget {
-  readonly sourceNodeID: string;
-  readonly sourceAssetID: string;
-  readonly media: MediaPreview;
-}
 
 export interface VideoSpeedCommitInput {
   readonly sourceNodeID: string;

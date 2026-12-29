@@ -32,16 +32,17 @@ func sampleOverlayTextItems(durationMS int64, text string) []mediajob.VideoOverl
 	}
 	return []mediajob.VideoOverlayTextItem{
 		{
-			Text:        text,
-			StartMS:     0,
-			EndMS:       endMS,
-			Position:    mediajob.OverlayPosBottomCenter,
-			FontFamily:  "",
-			FontSizePct: 6,
-			FontWeight:  mediajob.OverlayWeightNormal,
-			Color:       mediajob.OverlayColorWhite,
-			Backdrop:    mediajob.OverlayBackdropOutline,
-			OpacityPct:  100,
+			Text:              text,
+			StartMS:           0,
+			EndMS:             endMS,
+			PositionXPermille: 500,
+			PositionYPermille: 840,
+			FontFamily:        "",
+			FontSizePct:       6,
+			FontWeight:        mediajob.OverlayWeightNormal,
+			Color:             mediajob.OverlayColorWhite,
+			Backdrop:          mediajob.OverlayBackdropOutline,
+			OpacityPct:        100,
 		},
 	}
 }
@@ -131,16 +132,17 @@ func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {
 	items := append(
 		sampleOverlayTextItems(historicalVideo.DurationMS, "片头标题"),
 		mediajob.VideoOverlayTextItem{
-			Text:        "第二行字幕",
-			StartMS:     100,
-			EndMS:       historicalVideo.DurationMS,
-			Position:    mediajob.OverlayPosTopCenter,
-			FontFamily:  "",
-			FontSizePct: 5,
-			FontWeight:  mediajob.OverlayWeightBold,
-			Color:       mediajob.OverlayColorAmber,
-			Backdrop:    mediajob.OverlayBackdropBox,
-			OpacityPct:  90,
+			Text:              "第二行字幕",
+			StartMS:           100,
+			EndMS:             historicalVideo.DurationMS,
+			PositionXPermille: 500,
+			PositionYPermille: 180,
+			FontFamily:        "",
+			FontSizePct:       5,
+			FontWeight:        mediajob.OverlayWeightBold,
+			Color:             mediajob.OverlayColorAmber,
+			Backdrop:          mediajob.OverlayBackdropBox,
+			OpacityPct:        90,
 		},
 	)
 	// 不传 SourceBounds（Valid=false），要求装配层在写锁内补齐并冻结当前缩放布局 (10,20,320,180)

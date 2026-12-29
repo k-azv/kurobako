@@ -8,8 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -33,23 +31,11 @@ const (
 	videoOverlayTextMaxFontSizePct  = 15
 	videoOverlayTextMinOpacityPct   = 20
 	videoOverlayTextMaxOpacityPct   = 100
+	videoOverlayTextMinPermille     = 0
+	videoOverlayTextMaxPermille     = 1000
 	videoOverlayTextSafeMarginRatio = 0.06
 	videoOverlayTextPreviewRunes    = 60
 	videoOverlayTextShadowAlpha     = 0.72
-)
-
-type VideoOverlayTextPosition string
-
-const (
-	OverlayPosTopLeft      VideoOverlayTextPosition = "top_left"
-	OverlayPosTopCenter    VideoOverlayTextPosition = "top_center"
-	OverlayPosTopRight     VideoOverlayTextPosition = "top_right"
-	OverlayPosMiddleLeft   VideoOverlayTextPosition = "middle_left"
-	OverlayPosMiddleCenter VideoOverlayTextPosition = "middle_center"
-	OverlayPosMiddleRight  VideoOverlayTextPosition = "middle_right"
-	OverlayPosBottomLeft   VideoOverlayTextPosition = "bottom_left"
-	OverlayPosBottomCenter VideoOverlayTextPosition = "bottom_center"
-	OverlayPosBottomRight  VideoOverlayTextPosition = "bottom_right"
 )
 
 type VideoOverlayTextWeight string
@@ -79,16 +65,17 @@ const (
 )
 
 type VideoOverlayTextItem struct {
-	Text        string                   `json:"text"`
-	StartMS     int64                    `json:"start_ms"`
-	EndMS       int64                    `json:"end_ms"`
-	Position    VideoOverlayTextPosition `json:"position"`
-	FontFamily  string                   `json:"font_family"`
-	FontSizePct int                      `json:"font_size_pct"`
-	FontWeight  VideoOverlayTextWeight   `json:"font_weight"`
-	Color       VideoOverlayTextColor    `json:"color"`
-	Backdrop    VideoOverlayTextBackdrop `json:"backdrop"`
-	OpacityPct  int                      `json:"opacity_pct"`
+	Text              string                   `json:"text"`
+	StartMS           int64                    `json:"start_ms"`
+	EndMS             int64                    `json:"end_ms"`
+	PositionXPermille int                      `json:"position_x_permille"`
+	PositionYPermille int                      `json:"position_y_permille"`
+	FontFamily        string                   `json:"font_family"`
+	FontSizePct       int                      `json:"font_size_pct"`
+	FontWeight        VideoOverlayTextWeight   `json:"font_weight"`
+	Color             VideoOverlayTextColor    `json:"color"`
+	Backdrop          VideoOverlayTextBackdrop `json:"backdrop"`
+	OpacityPct        int                      `json:"opacity_pct"`
 }
 
 type VideoOverlayTextParams struct {
@@ -133,18 +120,6 @@ var (
 	overlayBackdropDark  = overlayBackdropColor{rgb: rgbColor{12, 14, 18}, alpha: 0.82}
 	overlayBackdropLight = overlayBackdropColor{rgb: rgbColor{248, 250, 252}, alpha: 0.9}
 )
-
-var overlayPositionAlignment = map[VideoOverlayTextPosition]int{
-	OverlayPosBottomLeft:   1,
-	OverlayPosBottomCenter: 2,
-	OverlayPosBottomRight:  3,
-	OverlayPosMiddleLeft:   4,
-	OverlayPosMiddleCenter: 5,
-	OverlayPosMiddleRight:  6,
-	OverlayPosTopLeft:      7,
-	OverlayPosTopCenter:    8,
-	OverlayPosTopRight:     9,
-}
 
 type videoOverlayTextState struct {
 	params       VideoOverlayTextParams
@@ -217,7 +192,8 @@ func validateVideoOverlayTextParams(inputs []InputRef, params VideoOverlayTextPa
 			item.EndMS-item.StartMS < videoOverlayTextMinDurationMS {
 			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidRange, nil)
 		}
-		if _, ok := overlayPositionAlignment[item.Position]; !ok {
+		if item.PositionXPermille < videoOverlayTextMinPermille || item.PositionXPermille > videoOverlayTextMaxPermille ||
+			item.PositionYPermille < videoOverlayTextMinPermille || item.PositionYPermille > videoOverlayTextMaxPermille {
 			return OperationPlan{}, VideoOverlayTextParams{}, platform.NewAppError(CodeVideoOverlayTextInvalidParams, nil)
 		}
 		if item.FontWeight != OverlayWeightNormal && item.FontWeight != OverlayWeightBold {
@@ -502,19 +478,9 @@ func buildOverlayASSScript(outW, outH int, items []VideoOverlayTextItem, fonts [
 	b.WriteString("[V4+ Styles]\n")
 	b.WriteString("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
 
-	type quantizedEvent struct {
-		itemIdx   int
-		alignment int
-		startCS   int64
-		endCS     int64
-		styleName string
-		text      string
-	}
-	byLayer := make(map[int][]quantizedEvent)
-
+	var dialogues strings.Builder
 	for i, item := range items {
 		styleName := fmt.Sprintf("S%d", i)
-		alignment := overlayPositionAlignment[item.Position]
 		baseCSSSize := float64(outH) * float64(item.FontSizePct) / 100.0
 		assFontSize := baseCSSSize * fonts[i].metrics.metricRatio
 		itemOpacity := float64(item.OpacityPct) / 100.0
@@ -562,60 +528,39 @@ func buildOverlayASSScript(outW, outH int, items []VideoOverlayTextItem, fonts [
 		}
 		fmt.Fprintf(
 			&b,
-			"Style: %s,%s,%.2f,%s,%s,%s,%s,%d,0,0,0,100,100,0,0,%d,%.2f,%.2f,%d,%d,%d,%d,1\n",
+			"Style: %s,%s,%.2f,%s,%s,%s,%s,%d,0,0,0,100,100,0,0,%d,%.2f,%.2f,5,%d,%d,%d,1\n",
 			styleName, fonts[i].canonicalFamily, assFontSize,
 			primary, primary, outlineColour, backColour,
 			boldFlag, borderStyle, outlineWidth, shadowDepth,
-			alignment, styleMarginLR, styleMarginLR, marginV,
+			styleMarginLR, styleMarginLR, marginV,
 		)
 
 		startCS, endCS := quantizeIntervalCS(item.StartMS, item.EndMS)
 		wrappedText := wrapOverwideOverlayText(item.Text, availW, baseCSSSize, item.FontWeight == OverlayWeightBold, fonts[i].metrics)
-		byLayer[alignment] = append(byLayer[alignment], quantizedEvent{
-			itemIdx:   i,
-			alignment: alignment,
-			startCS:   startCS,
-			endCS:     endCS,
-			styleName: styleName,
-			text:      escapeASSText(wrappedText),
-		})
+		posX, posY := clampOverlayAnchorPosition(outW, outH, marginLR, marginV, item.PositionXPermille, item.PositionYPermille)
+		// 独立 Layer=i 保持列表先后叠放层级并避免同层碰撞触发 libass 自动位移
+		fmt.Fprintf(
+			&dialogues,
+			"Dialogue: %d,%s,%s,%s,,0,0,0,,{\\an5\\pos(%d,%d)}%s\n",
+			i, formatASSTimestamp(startCS), formatASSTimestamp(endCS), styleName, posX, posY, escapeASSText(wrappedText),
+		)
 	}
 
 	b.WriteString("\n[Events]\n")
 	b.WriteString("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-
-	// 九宫格各自独立 Layer 1..9 避免跨锚点水平相交错行；同锚点按厘秒断点切分原子区间，
-	// 使重叠期间按固定顺序自动堆叠，重叠结束后存活条目立即回落首行
-	for layer := 1; layer <= 9; layer++ {
-		events := byLayer[layer]
-		if len(events) == 0 {
-			continue
-		}
-		points := make([]int64, 0, len(events)*2)
-		for _, ev := range events {
-			points = append(points, ev.startCS, ev.endCS)
-		}
-		sort.Slice(points, func(i, j int) bool { return points[i] < points[j] })
-		points = slices.Compact(points)
-
-		for pIdx := 0; pIdx+1 < len(points); pIdx++ {
-			t0, t1 := points[pIdx], points[pIdx+1]
-			if t1 <= t0 {
-				continue
-			}
-			for _, ev := range events {
-				if ev.startCS <= t0 && ev.endCS >= t1 {
-					fmt.Fprintf(
-						&b,
-						"Dialogue: %d,%s,%s,%s,,0,0,0,,%s\n",
-						layer, formatASSTimestamp(t0), formatASSTimestamp(t1), ev.styleName, ev.text,
-					)
-				}
-			}
-		}
-	}
+	b.WriteString(dialogues.String())
 
 	return b.String()
+}
+
+func clampOverlayAnchorPosition(outW, outH, marginLR, marginV, posXPermille, posYPermille int) (x, y int) {
+	rawX := int(math.Round(float64(outW) * float64(posXPermille) / 1000.0))
+	rawY := int(math.Round(float64(outH) * float64(posYPermille) / 1000.0))
+	maxX := max(0, outW-marginLR)
+	minX := min(marginLR, maxX)
+	maxY := max(0, outH-marginV)
+	minY := min(marginV, maxY)
+	return min(max(rawX, minX), maxX), min(max(rawY, minY), maxY)
 }
 
 func quantizeIntervalCS(startMS, endMS int64) (startCS, endCS int64) {

@@ -1,7 +1,13 @@
 import { forwardRef } from "react";
 import {
+  AlignCenterVertical as KubaiAlignCenterVertical,
+  AlignEndVertical as KubaiAlignEndVertical,
+  AlignStartVertical as KubaiAlignStartVertical,
   ArrowLeft as KubaiArrowLeft,
+  ArrowLeftRight as KubaiArrowLeftRight,
+  ArrowLeftToLine as KubaiArrowLeftToLine,
   ArrowRight as KubaiArrowRight,
+  ArrowRightToLine as KubaiArrowRightToLine,
   ArrowUp as KubaiArrowUp,
   ArrowUpDown as KubaiArrowUpDown,
   ArrowUpRight as KubaiArrowUpRight,
@@ -24,6 +30,7 @@ import {
   Eraser as KubaiEraser,
   Eye as KubaiEye,
   EyeOff as KubaiEyeOff,
+  FastForward as KubaiFastForward,
   FileText as KubaiFileText,
   Film as KubaiFilm,
   Folder as KubaiFolder,
@@ -46,6 +53,7 @@ import {
   ListTodo as KubaiListTodo,
   LoaderCircle as KubaiLoaderCircle,
   Lock as KubaiLock,
+  Magnet as KubaiMagnet,
   Map as KubaiMap,
   Maximize as KubaiMaximize,
   Minus as KubaiMinus,
@@ -60,6 +68,8 @@ import {
   Plus as KubaiPlus,
   Quote as KubaiQuote,
   Redo2 as KubaiRedo2,
+  Repeat as KubaiRepeat,
+  Rewind as KubaiRewind,
   Rotate3d as KubaiRotate3d,
   RotateCcw as KubaiRotateCcw,
   Save as KubaiSave,
@@ -68,6 +78,7 @@ import {
   Search as KubaiSearch,
   Server as KubaiServer,
   Settings as KubaiSettings,
+  SkipBack as KubaiSkipBack,
   Sliders as KubaiSliders,
   Square as KubaiSquare,
   SquareArrowUpRight as KubaiSquareArrowUpRight,
@@ -110,8 +121,18 @@ function withAutoTrigger(Icon: KubaiIconComponent, displayName?: string): IconCo
   return withTrigger(Icon, "auto", displayName);
 }
 
+export const AlignCenterVertical: IconComponent =
+  /* @__PURE__ */ withAutoTrigger(KubaiAlignCenterVertical);
+export const AlignEndVertical: IconComponent =
+  /* @__PURE__ */ withAutoTrigger(KubaiAlignEndVertical);
+export const AlignStartVertical: IconComponent =
+  /* @__PURE__ */ withAutoTrigger(KubaiAlignStartVertical);
 export const ArrowLeft: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowLeft);
+export const ArrowLeftRight: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowLeftRight);
+export const ArrowLeftToLine: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowLeftToLine);
 export const ArrowRight: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowRight);
+export const ArrowRightToLine: IconComponent =
+  /* @__PURE__ */ withAutoTrigger(KubaiArrowRightToLine);
 export const ArrowUp: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowUp);
 export const ArrowUpDown: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowUpDown);
 export const ArrowUpRight: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowUpRight);
@@ -143,6 +164,7 @@ export const Ellipsis: IconComponent = /* @__PURE__ */ withTrigger(
 );
 export const Eye: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiEye);
 export const EyeOff: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiEyeOff);
+export const FastForward: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFastForward);
 export const FileText: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFileText);
 export const Film: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFilm);
 export const Folder: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolder);
@@ -168,6 +190,7 @@ export const ListOrdered: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiL
 export const ListTodo: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiListTodo);
 export const LoaderCircle: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLoaderCircle);
 export const Lock: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLock);
+export const Magnet: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMagnet);
 export const MapIcon: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMap, "MapIcon");
 export const Maximize: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMaximize);
 export const Minus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMinus);
@@ -186,6 +209,8 @@ export const Plus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPlus);
 export const Quote: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiQuote);
 export const Redo2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRedo2);
 export const RefreshCw: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSync, "RefreshCw");
+export const Repeat: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRepeat);
+export const Rewind: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRewind);
 export const Rotate3d: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRotate3d);
 export const RotateCcw: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRotateCcw);
 export const Save: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSave);
@@ -194,6 +219,7 @@ export const Scissors: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiScis
 export const Search: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSearch);
 export const Server: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiServer);
 export const Settings: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSettings);
+export const SkipBack: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSkipBack);
 export const SlidersHorizontal: IconComponent = /* @__PURE__ */ withAutoTrigger(
   KubaiSliders,
   "SlidersHorizontal",

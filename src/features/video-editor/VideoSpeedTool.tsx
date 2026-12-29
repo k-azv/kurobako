@@ -1,13 +1,26 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { registerMediaConsumer, useManagedMediaSource } from "@/components/shared/managedMedia";
+import { createPortal } from "react-dom";
+import {
+  InspectorRow,
+  InspectorSection,
+  InspectorSliderRow,
+  InspectorValueWell,
+  MediaEditorInspector,
+} from "@/components/shared/MediaEditorInspector";
+import {
+  DecorativeWaveformBars,
+  MEDIA_EDITOR_A1_DECORATIVE_BARS,
+  MEDIA_EDITOR_RULER_STOPS,
+} from "@/components/shared/MediaEditorShell";
 import { applyPlaybackVolume, usePlaybackVolume } from "@/components/shared/playbackVolume";
 import {
   VIDEO_SPEED_DEFAULT_PERCENT,
@@ -25,22 +38,22 @@ import {
   type VideoSpeedMode,
 } from "@/components/shared/videoSpeed";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { CircleAlert, LoaderCircle, Pause, Play, RotateCcw, XIcon } from "@/components/ui/icons";
-import { InputWell } from "@/components/ui/input-well";
 import {
-  Slider,
-  SliderControl,
-  SliderIndicator,
-  SliderThumb,
-  SliderTrack,
-} from "@/components/ui/slider";
+  ArrowLeftRight,
+  CircleAlert,
+  FastForward,
+  LoaderCircle,
+  Rewind,
+} from "@/components/ui/icons";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
-import { formatFrameTimestampMillis } from "@/lib/formatters";
+import { TooltipHint } from "@/components/ui/tooltip";
+import { formatFrameTimestampMillis, formatFrameTimestampTenths } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
 import { tryCapturePointer, tryReleasePointer } from "@/lib/pointerCapture";
+import { blocksMediaEditorSpaceShortcut } from "@/lib/uiTargets";
 import { cn } from "@/lib/utils";
+import type { VideoEditorToolProps } from "./videoEditorTools";
+import { resolveInitialVideoDurationMs } from "./videoWorkbenchHost";
 import {
   VIDEO_SPEED_SCRUB_STEP_LARGE_MS,
   VIDEO_SPEED_SCRUB_STEP_SMALL_MS,
@@ -56,63 +69,60 @@ import {
   validateVideoSpeedParams,
 } from "./videoSpeedModel";
 
-interface VideoSpeedSubmitParams {
-  readonly mode: VideoSpeedMode;
-  readonly speedPercent: number;
-  readonly audioMode: VideoSpeedAudioMode;
-}
-
-export interface VideoSpeedModalProps {
-  open: boolean;
-  sourceURL: string;
-  sourceName?: string;
-  durationMs: number;
-  onClose: () => void;
-  onSubmit: (params: VideoSpeedSubmitParams) => Promise<void>;
-}
-
 const SEEK_THRESHOLD_SEC = 0.015;
-const SPACE_TOGGLE_BLOCKED_SELECTOR =
-  "input,textarea,select,button,a[href],[role='slider'],[role='tab'],[contenteditable='true']";
 
-export function VideoSpeedModal({
-  open,
-  sourceURL,
-  sourceName,
-  durationMs: initialDurationMs,
-  onClose,
+export function VideoSpeedTool({
+  sourceNodeID,
+  sourceAssetID,
+  media,
+  host,
+  onRequestClose,
   onSubmit,
-}: VideoSpeedModalProps): React.JSX.Element {
+  onSubmittingChange,
+  onToolHandleChange,
+}: VideoEditorToolProps): React.JSX.Element {
   const { messages } = useLocale();
-  const normalizedInitial = normalizeSpeedDurationMs(initialDurationMs);
-  const [durationMs, setDurationMs] = useState(normalizedInitial);
+  const { videoEl, slots, syncChrome, syncHandlers, videoLoadFailed } = host;
+  const sourceURL = media.media_url;
+  const authoritativeDurationMs = normalizeSpeedDurationMs(
+    media.video_duration_ms || media.duration_ms,
+  );
+  const [durationMs, setDurationMs] = useState(() =>
+    resolveInitialVideoDurationMs(authoritativeDurationMs, videoEl, normalizeSpeedDurationMs),
+  );
   const [mode, setMode] = useState<VideoSpeedMode>("normal");
   const [speedPercent, setSpeedPercent] = useState(VIDEO_SPEED_DEFAULT_PERCENT);
   const [speedInput, setSpeedInput] = useState(() => formatSpeedInput(VIDEO_SPEED_DEFAULT_PERCENT));
   const [audioMode, setAudioMode] = useState<VideoSpeedAudioMode>("sync");
-  const [outputTimeMs, setOutputTimeMs] = useState(0);
+  const [outputTimeMs, setOutputTimeMs] = useState(() =>
+    clampOutputTimeMs((videoEl?.currentTime ?? 0) * 1000, durationMs),
+  );
   const [paused, setPaused] = useState(true);
-  const [videoError, setVideoError] = useState<string | null>(null);
+  const [loop, setLoop] = useState(true);
+  const [canvasHasFrame, setCanvasHasFrame] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(() =>
+    videoLoadFailed ? messages.videoSpeedVideoLoadFailed() : null,
+  );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
 
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasCtxRef = useRef<CanvasRenderingContext2D | null>(null);
   const dragPointerIdRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastTimestampRef = useRef<number | null>(null);
   const pendingSeekSecRef = useRef<number | null>(null);
-  const sessionRef = useRef(0);
   const mountedRef = useRef(true);
   const submittingRef = useRef(false);
 
   const modeRef = useRef<VideoSpeedMode>("normal");
   const speedPercentRef = useRef(VIDEO_SPEED_DEFAULT_PERCENT);
   const audioModeRef = useRef<VideoSpeedAudioMode>("sync");
-  const durationMsRef = useRef(normalizedInitial);
-  const outputTimeMsRef = useRef(0);
+  const durationMsRef = useRef(durationMs);
+  const outputTimeMsRef = useRef(outputTimeMs);
   const pausedRef = useRef(true);
+  const loopRef = useRef(true);
 
   const volumeState = usePlaybackVolume();
   const volumeStateRef = useRef(volumeState);
@@ -124,12 +134,46 @@ export function VideoSpeedModal({
   durationMsRef.current = durationMs;
   outputTimeMsRef.current = outputTimeMs;
   pausedRef.current = paused;
+  loopRef.current = loop;
 
-  // Use useManagedMediaSource (never useManagedMediaElement) so only syncVideoState writes volume, muted, and playbackRate.
-  useManagedMediaSource(sourceURL, open, videoEl);
-  useEffect(
-    () => (open && sourceURL ? registerMediaConsumer(sourceURL) : undefined),
-    [open, sourceURL],
+  useEffect(() => {
+    setCanvasHasFrame(false);
+  }, [sourceURL]);
+
+  const ensureCanvasContext = useCallback((): CanvasRenderingContext2D | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    if (canvasCtxRef.current) return canvasCtxRef.current;
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas.getContext("2d");
+    } catch {
+      ctx = null;
+    }
+    canvasCtxRef.current = ctx;
+    return ctx;
+  }, []);
+
+  // Trigger: rapid seeks on single-keyframe WebM clips inside Linux WebKitGTK (GStreamer).
+  // Without blitting settled decoded frames (readyState >= 2) into a persistent canvas, the video texture flashes black.
+  // Guarded by tests/videoEditorPlaybackTools.test.tsx (canvas double-buffer test); exit once WebKitGTK retains the last frame during seeks.
+  const drawFrameToCanvas = useCallback(
+    (element: HTMLVideoElement | null, ctxOverride?: CanvasRenderingContext2D | null): boolean => {
+      const canvas = canvasRef.current;
+      const ctx = ctxOverride ?? canvasCtxRef.current;
+      if (!element || !canvas || !ctx) return false;
+      if (element.readyState < 2 || element.videoWidth <= 0 || element.videoHeight <= 0) {
+        return false;
+      }
+      const width = element.videoWidth;
+      const height = element.videoHeight;
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      ctx.drawImage(element, 0, 0, width, height);
+      setCanvasHasFrame(true);
+      return true;
+    },
+    [],
   );
 
   const syncVideoState = useCallback((element: HTMLVideoElement | null, isReverseLeg: boolean) => {
@@ -159,34 +203,9 @@ export function VideoSpeedModal({
     return () => {
       mountedRef.current = false;
       stopRafLoop();
+      onSubmittingChange(false);
     };
-  }, [stopRafLoop]);
-
-  useEffect(() => {
-    sessionRef.current += 1;
-    stopRafLoop();
-    dragPointerIdRef.current = null;
-    pendingSeekSecRef.current = null;
-    submittingRef.current = false;
-    const nextDuration = normalizeSpeedDurationMs(initialDurationMs);
-    const defaultInput = formatSpeedInput(VIDEO_SPEED_DEFAULT_PERCENT);
-    durationMsRef.current = nextDuration;
-    modeRef.current = "normal";
-    speedPercentRef.current = VIDEO_SPEED_DEFAULT_PERCENT;
-    audioModeRef.current = "sync";
-    outputTimeMsRef.current = 0;
-    pausedRef.current = true;
-    setDurationMs(nextDuration);
-    setMode("normal");
-    setSpeedPercent(VIDEO_SPEED_DEFAULT_PERCENT);
-    setSpeedInput(defaultInput);
-    setAudioMode("sync");
-    setOutputTimeMs(0);
-    setPaused(true);
-    setVideoError(null);
-    setSubmitError(null);
-    setSubmitting(false);
-  }, [initialDurationMs, open, sourceURL, stopRafLoop]);
+  }, [onSubmittingChange, stopRafLoop]);
 
   const parsedSpeedPercent = useMemo(() => parseSpeedInput(speedInput), [speedInput]);
   const validation = useMemo(
@@ -200,22 +219,26 @@ export function VideoSpeedModal({
   const reverseTooLong = !validation.valid && validation.reason === "reverse_too_long";
   const controlsDisabled = submitting || durationMs <= 0;
   const playDisabled = durationMs <= 0 || reverseTooLong;
+  const isDirty =
+    mode !== "normal" ||
+    speedPercent !== VIDEO_SPEED_DEFAULT_PERCENT ||
+    audioMode !== "sync" ||
+    speedInput !== formatSpeedInput(VIDEO_SPEED_DEFAULT_PERCENT);
+  const showCanvasBuffer = mode !== "normal" && canvasHasFrame;
 
-  // Single coordinated sync for volume/mute/playbackRate when parameters, global volume, or mounted video element change.
   useEffect(() => {
     const point = mapOutputTimeToSource(outputTimeMsRef.current, mode, speedPercent, durationMs);
     syncVideoState(videoEl, point.isReverseLeg);
-  }, [
-    audioMode,
-    durationMs,
-    mode,
-    open,
-    sourceURL,
-    speedPercent,
-    syncVideoState,
-    videoEl,
-    volumeState,
-  ]);
+  }, [audioMode, durationMs, mode, speedPercent, syncVideoState, videoEl, volumeState]);
+
+  // If entering Speed while the shared video is parked past effective video_duration_ms (audio-longer container),
+  // align the preview frame to the clamped playhead so timecode and frame stay in sync.
+  useEffect(() => {
+    if (!videoEl || durationMs <= 0) return;
+    if (videoEl.currentTime * 1000 > durationMs + 1) {
+      videoEl.currentTime = durationMs / 1000;
+    }
+  }, [durationMs, videoEl]);
 
   const requestVideoSeek = useCallback(
     (element: HTMLVideoElement | null, targetSec: number, force = true) => {
@@ -259,15 +282,19 @@ export function VideoSpeedModal({
   );
 
   const handleVideoSeeked = useCallback(() => {
+    if (!videoEl) return;
+    if (modeRef.current !== "normal") {
+      drawFrameToCanvas(videoEl);
+    }
     const targetSec = pendingSeekSecRef.current;
-    if (!videoEl || targetSec === null) return;
+    if (targetSec === null) return;
     pendingSeekSecRef.current = null;
     // 虚拟循环播放期间交由 rAF 步进最新墙钟帧，避免旧目标回拉
     if (!pausedRef.current && modeRef.current !== "normal") return;
     if (Math.abs(videoEl.currentTime - targetSec) >= 0.001) {
       videoEl.currentTime = targetSec;
     }
-  }, [videoEl]);
+  }, [drawFrameToCanvas, videoEl]);
 
   const seekToOutputMs = useCallback(
     (rawOutputMs: number, force = true) => {
@@ -315,8 +342,14 @@ export function VideoSpeedModal({
         }
         // Advance virtual output time at 1x wall clock; speed is applied only inside mapOutputTimeToSource.
         let nextOutputMs = outputTimeMsRef.current + deltaMs;
+        let finishedNonLoop = false;
         if (nextOutputMs >= expected) {
-          nextOutputMs = nextOutputMs % expected;
+          if (loopRef.current) {
+            nextOutputMs = nextOutputMs % expected;
+          } else {
+            nextOutputMs = expected;
+            finishedNonLoop = true;
+          }
         }
         const point = mapOutputTimeToSource(nextOutputMs, curMode, curSpeed, curDuration);
         outputTimeMsRef.current = point.outputTimeMs;
@@ -326,6 +359,13 @@ export function VideoSpeedModal({
           element.pause();
         }
         const targetSec = point.sourceTimeMs / 1000;
+        if (finishedNonLoop) {
+          stopRafLoop();
+          setPaused(true);
+          pausedRef.current = true;
+          requestVideoSeek(element, targetSec, true);
+          return;
+        }
         if (!element.seeking && Math.abs(element.currentTime - targetSec) >= SEEK_THRESHOLD_SEC) {
           element.currentTime = targetSec;
         }
@@ -333,7 +373,7 @@ export function VideoSpeedModal({
       };
       rafRef.current = requestAnimationFrame(tick);
     },
-    [stopRafLoop, syncVideoState],
+    [requestVideoSeek, stopRafLoop, syncVideoState],
   );
 
   const syncNormalOutputTime = useCallback((sourceTimeSec: number) => {
@@ -350,14 +390,27 @@ export function VideoSpeedModal({
 
   const handleNativeEnded = useCallback(() => {
     if (!videoEl || modeRef.current !== "normal") return;
-    stopRafLoop();
-    videoEl.pause();
     requestVideoSeek(videoEl, 0, true);
     outputTimeMsRef.current = 0;
     setOutputTimeMs(0);
+    if (loopRef.current && !pausedRef.current) {
+      syncVideoState(videoEl, false);
+      const playResult = videoEl.play();
+      if (playResult && typeof playResult.catch === "function") {
+        void playResult.catch(() => {
+          if (!mountedRef.current) return;
+          stopRafLoop();
+          setPaused(true);
+          pausedRef.current = true;
+        });
+      }
+      return;
+    }
+    stopRafLoop();
+    videoEl.pause();
     setPaused(true);
     pausedRef.current = true;
-  }, [requestVideoSeek, stopRafLoop, videoEl]);
+  }, [requestVideoSeek, stopRafLoop, syncVideoState, videoEl]);
 
   const startNormalBoundaryLoop = useCallback(
     (element: HTMLVideoElement) => {
@@ -379,9 +432,10 @@ export function VideoSpeedModal({
         if (!element.seeking && pendingSeekSecRef.current === null && durationMsRef.current > 0) {
           if (element.currentTime * 1000 >= durationMsRef.current) {
             handleNativeEnded();
-            return;
+            if (!loopRef.current || pausedRef.current) return;
+          } else {
+            syncNormalOutputTime(element.currentTime);
           }
-          syncNormalOutputTime(element.currentTime);
         }
         rafRef.current = requestAnimationFrame(tick);
       };
@@ -392,7 +446,7 @@ export function VideoSpeedModal({
 
   const syncDurationFromVideo = useCallback(() => {
     // Keep authoritative asset effective video duration when supplied to match backend validation bounds.
-    if (normalizeSpeedDurationMs(initialDurationMs) > 0) {
+    if (authoritativeDurationMs > 0) {
       if (
         videoEl &&
         !pausedRef.current &&
@@ -415,7 +469,7 @@ export function VideoSpeedModal({
       nextDuration,
     );
     syncVideoState(videoEl, point.isReverseLeg);
-  }, [initialDurationMs, startNormalBoundaryLoop, syncVideoState, videoEl]);
+  }, [authoritativeDurationMs, startNormalBoundaryLoop, syncVideoState, videoEl]);
 
   const togglePlayback = useCallback(() => {
     if (!videoEl || durationMsRef.current <= 0) return;
@@ -483,12 +537,17 @@ export function VideoSpeedModal({
     videoEl,
   ]);
 
+  const handleJumpToStart = useCallback(() => {
+    if (durationMsRef.current <= 0) return;
+    seekToOutputMs(0, true);
+  }, [seekToOutputMs]);
+
   const handleNativeTimeUpdate = useCallback(() => {
     if (!videoEl || modeRef.current !== "normal") return;
     if (videoEl.seeking || pendingSeekSecRef.current !== null) return;
     // Browsers fire timeupdate with paused=true when seeking to durationMs while paused; without this guard,
     // pressing End or scrubbing to the end while paused would invoke handleNativeEnded and jump back to 0.
-    // Guarded by tests/videoSpeedModal.test.tsx ("stops normal playback at effective video duration...").
+    // Guarded by tests/videoEditorPlaybackTools.test.tsx ("stops normal playback at effective video_duration_ms...").
     if (
       !pausedRef.current &&
       !videoEl.paused &&
@@ -505,6 +564,15 @@ export function VideoSpeedModal({
     (nextMode: VideoSpeedMode) => {
       if (submitting || nextMode === modeRef.current) return;
       pausePlayback(false);
+      // Seed the stable canvas buffer before issuing the initial seek so WebKitGTK never flashes black on switch.
+      if (nextMode !== "normal") {
+        const ctx = ensureCanvasContext();
+        if (ctx && videoEl && !videoEl.seeking) {
+          drawFrameToCanvas(videoEl, ctx);
+        }
+      } else {
+        setCanvasHasFrame(false);
+      }
       modeRef.current = nextMode;
       setMode(nextMode);
       setSubmitError(null);
@@ -519,7 +587,15 @@ export function VideoSpeedModal({
       syncVideoState(videoEl, point.isReverseLeg);
       requestVideoSeek(videoEl, point.sourceTimeMs / 1000, true);
     },
-    [pausePlayback, requestVideoSeek, submitting, syncVideoState, videoEl],
+    [
+      drawFrameToCanvas,
+      ensureCanvasContext,
+      pausePlayback,
+      requestVideoSeek,
+      submitting,
+      syncVideoState,
+      videoEl,
+    ],
   );
 
   const commitSpeedPercent = useCallback(
@@ -615,6 +691,7 @@ export function VideoSpeedModal({
     setSpeedInput(formatSpeedInput(VIDEO_SPEED_DEFAULT_PERCENT));
     setAudioMode("sync");
     setOutputTimeMs(0);
+    setCanvasHasFrame(false);
     setSubmitError(null);
     syncVideoState(videoEl, false);
     requestVideoSeek(videoEl, 0, true);
@@ -672,43 +749,70 @@ export function VideoSpeedModal({
     [controlsDisabled, expectedOutputMs, seekToOutputMs],
   );
 
-  const handleDialogKeyDown = useCallback(
+  const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.code !== "Space" && event.key !== " ") return;
-      const target = event.target;
-      if (target instanceof Element && target.closest(SPACE_TOGGLE_BLOCKED_SELECTOR)) {
+      if (event.key === "Home" && !blocksMediaEditorSpaceShortcut(event.target)) {
+        if (durationMsRef.current <= 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        seekToOutputMs(0, true);
         return;
       }
+      if (event.code !== "Space" && event.key !== " ") return;
+      if (blocksMediaEditorSpaceShortcut(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       togglePlayback();
     },
-    [togglePlayback],
+    [seekToOutputMs, togglePlayback],
   );
 
   const handleConfirm = useCallback(async () => {
     if (!validation.valid || parsedSpeedPercent === null || submittingRef.current) return;
-    const sessionId = sessionRef.current;
     submittingRef.current = true;
     setSubmitting(true);
+    onSubmittingChange(true);
     setSubmitError(null);
     pausePlayback();
     try {
       await onSubmit({
+        kind: "video_speed",
+        sourceNodeID,
+        sourceAssetID,
         mode: modeRef.current,
         speedPercent: parsedSpeedPercent,
         audioMode: audioModeRef.current,
       });
     } catch (cause) {
-      if (!mountedRef.current || sessionRef.current !== sessionId) return;
+      if (!mountedRef.current) return;
       setSubmitError(formatVideoSpeedError(cause));
     } finally {
-      if (mountedRef.current && sessionRef.current === sessionId) {
+      if (mountedRef.current) {
         submittingRef.current = false;
         setSubmitting(false);
+        onSubmittingChange(false);
       }
     }
-  }, [onSubmit, parsedSpeedPercent, pausePlayback, validation.valid]);
+  }, [
+    onSubmit,
+    onSubmittingChange,
+    parsedSpeedPercent,
+    pausePlayback,
+    sourceAssetID,
+    sourceNodeID,
+    validation.valid,
+  ]);
+
+  useLayoutEffect(() => {
+    onToolHandleChange({
+      isDirty,
+      canSubmit: validation.valid,
+      commitLabel: messages.videoSpeedConfirm(),
+      submit: handleConfirm,
+      onKeyDown: handleKeyDown,
+    });
+    return () => onToolHandleChange(null);
+  }, [handleConfirm, handleKeyDown, isDirty, messages, onToolHandleChange, validation.valid]);
 
   let inlineErrorMessage: string | null = null;
   if (!validation.valid) {
@@ -720,208 +824,391 @@ export function VideoSpeedModal({
   }
 
   const playheadPct = percentOnOutputTrack(outputTimeMs, expectedOutputMs);
+  const playheadText = formatFrameTimestampMillis(outputTimeMs);
+  const outputDurationText = formatFrameTimestampMillis(expectedOutputMs);
+  const sourceDurationText = formatFrameTimestampMillis(durationMs);
+
+  const handleToggleLoop = useCallback(() => setLoop((current) => !current), []);
+
+  useLayoutEffect(() => {
+    syncHandlers(
+      {
+        onLoadedMetadata: () => {
+          syncDurationFromVideo();
+          const point = mapOutputTimeToSource(
+            outputTimeMsRef.current,
+            modeRef.current,
+            speedPercentRef.current,
+            durationMsRef.current,
+          );
+          syncVideoState(videoEl, point.isReverseLeg);
+        },
+        onLoadedData: () => {
+          if (videoEl && modeRef.current !== "normal" && !videoEl.seeking) {
+            drawFrameToCanvas(videoEl);
+          }
+        },
+        onDurationChange: syncDurationFromVideo,
+        onPlay: () => {
+          if (modeRef.current !== "normal") return;
+          setPaused(false);
+          pausedRef.current = false;
+          if (videoEl && rafRef.current === null) {
+            startNormalBoundaryLoop(videoEl);
+          }
+        },
+        onPause: (event) => {
+          // Trigger: browser emits pause(ended=true) right before ended at EOF.
+          // Without this guard, pausedRef flips true and handleNativeEnded aborts loop replay.
+          // Guarded by tests/videoEditorPlaybackTools.test.tsx natural-end loop cases.
+          if (modeRef.current !== "normal" || event.currentTarget.ended) return;
+          stopRafLoop();
+          setPaused(true);
+          pausedRef.current = true;
+        },
+        onTimeUpdate: handleNativeTimeUpdate,
+        onSeeked: handleVideoSeeked,
+        onEnded: handleNativeEnded,
+        onError: () => setVideoError(messages.videoSpeedVideoLoadFailed()),
+      },
+      {
+        onClick: togglePlayback,
+      },
+    );
+  }, [
+    drawFrameToCanvas,
+    handleNativeEnded,
+    handleNativeTimeUpdate,
+    handleVideoSeeked,
+    messages,
+    startNormalBoundaryLoop,
+    stopRafLoop,
+    syncDurationFromVideo,
+    syncHandlers,
+    syncVideoState,
+    togglePlayback,
+    videoEl,
+  ]);
+
+  useLayoutEffect(() => {
+    syncChrome({
+      viewerHeader: {
+        durationText: outputDurationText,
+        durationAriaLabel: messages.videoSpeedOutputDurationAria(),
+        durationTestID: "video-speed-header-duration",
+        playheadText,
+        playheadAriaLabel: messages.videoSpeedPlayheadAria(),
+        playheadTestID: "video-speed-playhead-clock",
+      },
+      stage: {
+        stageAriaHidden: false,
+        stageTestID: "video-speed-stage",
+        stageFlush: false,
+        videoTestID: "video-speed-video",
+        videoAriaLabel: messages.videoSpeedVideoAriaLabel(),
+        videoOffscreen: showCanvasBuffer,
+      },
+      transport: {
+        paused,
+        disabled: playDisabled,
+        loop,
+        playLabel: messages.videoSpeedPlay(),
+        pauseLabel: messages.videoSpeedPause(),
+        homeTestID: "video-speed-home",
+        playTestID: "video-speed-play-toggle",
+        loopTestID: "video-speed-loop-toggle",
+        volumeTestID: "video-speed-volume",
+        onJumpToStart: handleJumpToStart,
+        onTogglePlay: togglePlayback,
+        onToggleLoop: handleToggleLoop,
+      },
+    });
+  }, [
+    handleJumpToStart,
+    handleToggleLoop,
+    loop,
+    messages,
+    outputDurationText,
+    paused,
+    playDisabled,
+    playheadText,
+    showCanvasBuffer,
+    syncChrome,
+    togglePlayback,
+  ]);
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !submitting) onClose();
-      }}
-    >
-      <DialogContent
-        size="stage"
-        className="image-editor-dialog video-speed-dialog"
-        data-testid="video-speed-modal"
-        disableEscapeDismiss={submitting}
-        initialFocus={stageRef}
-        onKeyDown={handleDialogKeyDown}
-      >
-        <header className="image-editor-header">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <DialogTitle className="truncate text-[14px] font-semibold text-ink-primary">
-              {messages.videoSpeedTitle()}
-            </DialogTitle>
-            {sourceName ? (
-              <span className="truncate text-[12px] text-ink-secondary">{sourceName}</span>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            className="ui-dialog-close"
-            aria-label={messages.videoSpeedClose()}
-            disabled={submitting}
-            onClick={() => {
-              if (!submitting) onClose();
-            }}
-          >
-            <XIcon size={15} aria-hidden="true" />
-          </button>
-        </header>
-
-        <div
-          ref={stageRef}
-          tabIndex={-1}
-          data-testid="video-speed-stage"
-          className="video-speed-stage"
-          onClick={togglePlayback}
-        >
-          <video
-            ref={setVideoEl}
-            data-testid="video-speed-video"
-            className="video-speed-video"
-            aria-label={messages.videoSpeedVideoAriaLabel()}
-            playsInline
-            preload="metadata"
-            onLoadedMetadata={() => {
-              syncDurationFromVideo();
-              const point = mapOutputTimeToSource(
-                outputTimeMsRef.current,
-                modeRef.current,
-                speedPercentRef.current,
-                durationMsRef.current,
-              );
-              syncVideoState(videoEl, point.isReverseLeg);
-            }}
-            onDurationChange={syncDurationFromVideo}
-            onPlay={() => {
-              if (modeRef.current !== "normal") return;
-              setPaused(false);
-              pausedRef.current = false;
-              if (videoEl && rafRef.current === null) {
-                startNormalBoundaryLoop(videoEl);
-              }
-            }}
-            onPause={(event) => {
-              if (modeRef.current !== "normal" || event.currentTarget.ended) return;
-              stopRafLoop();
-              setPaused(true);
-              pausedRef.current = true;
-            }}
-            onTimeUpdate={handleNativeTimeUpdate}
-            onSeeked={handleVideoSeeked}
-            onEnded={handleNativeEnded}
-            onError={() => setVideoError(messages.videoSpeedVideoLoadFailed())}
+    <>
+      {createPortal(
+        <>
+          <canvas
+            ref={canvasRef}
+            data-testid="video-speed-canvas"
+            className="media-editor-speed-canvas"
+            hidden={!showCanvasBuffer}
+            aria-hidden="true"
           />
           {videoError ? (
-            <div role="alert" className="video-speed-stage-error">
+            <div role="alert" className="media-editor-stage-error">
               <CircleAlert size={16} aria-hidden="true" />
               <span>{videoError}</span>
             </div>
           ) : null}
-        </div>
+        </>,
+        slots.stageOverlay,
+      )}
 
-        <div className="video-speed-deck">
-          <div className="video-speed-transport">
-            <button
-              type="button"
-              data-testid="video-speed-play-toggle"
-              className="video-speed-play-btn"
-              aria-label={paused ? messages.videoSpeedPlay() : messages.videoSpeedPause()}
-              disabled={playDisabled}
-              onClick={togglePlayback}
-            >
-              {paused ? (
-                <Play size={15} variant="fill" aria-hidden="true" />
-              ) : (
-                <Pause size={15} variant="fill" aria-hidden="true" />
-              )}
-            </button>
+      {reverseTooLong || inlineErrorMessage || submitError
+        ? createPortal(
+            <div className="media-editor-stage-alerts">
+              {reverseTooLong ? (
+                <div
+                  role="alert"
+                  data-testid="video-speed-reverse-too-long"
+                  className="media-editor-banner is-warning"
+                >
+                  <CircleAlert size={14} className="flex-none" aria-hidden="true" />
+                  <span>{messages.videoSpeedReverseTooLongWarning()}</span>
+                </div>
+              ) : null}
+              {inlineErrorMessage ? (
+                <div
+                  role="alert"
+                  data-testid="video-speed-validation-error"
+                  className="media-editor-banner is-error"
+                >
+                  <CircleAlert size={14} className="flex-none" aria-hidden="true" />
+                  <span>{inlineErrorMessage}</span>
+                </div>
+              ) : null}
+              {submitError ? (
+                <div
+                  role="alert"
+                  data-testid="video-speed-error"
+                  className="media-editor-banner is-error"
+                >
+                  <CircleAlert size={14} className="flex-none" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 break-words">{submitError}</span>
+                </div>
+              ) : null}
+            </div>,
+            slots.alerts,
+          )
+        : null}
 
-            <div
-              ref={trackRef}
-              data-testid="video-speed-timeline-track"
-              role="group"
-              aria-label={messages.videoSpeedTimelineAriaLabel()}
-              className="video-speed-timeline"
-              onPointerDown={startScrubDrag}
-              onPointerMove={moveScrubDrag}
-              onPointerUp={endScrubDrag}
-              onPointerCancel={endScrubDrag}
-              onLostPointerCapture={endScrubDrag}
-            >
-              <div className="video-speed-rail" aria-hidden="true" />
+      {createPortal(
+        <div className="media-editor-timeline-dock">
+          <div className="media-editor-tl-grid">
+            <div className="media-editor-tl-hdrs">
+              <div className="media-editor-tl-tc-corner" data-testid="video-speed-tl-clock">
+                {playheadText}
+              </div>
+              <div className="media-editor-tl-hdr">
+                <span className="media-editor-trk-badge">
+                  <span className="media-editor-trk-code">V1</span>
+                  <span>{messages.videoEditorTrackVideo()}</span>
+                </span>
+              </div>
+              <div className="media-editor-tl-hdr">
+                <span className="media-editor-trk-badge is-audio">
+                  <span className="media-editor-trk-code">A1</span>
+                  <span>{messages.videoEditorTrackAudio()}</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="media-editor-tl-tracks">
+              <div className="media-editor-tl-ruler" aria-hidden="true">
+                {MEDIA_EDITOR_RULER_STOPS.map((stop) => (
+                  <span key={stop}>{formatFrameTimestampTenths(expectedOutputMs * stop)}</span>
+                ))}
+              </div>
+
               <div
-                className="video-speed-progress"
-                style={{ width: `${playheadPct}%` }}
-                aria-hidden="true"
-              />
-              <div
-                role="slider"
-                tabIndex={controlsDisabled ? -1 : 0}
-                data-testid="video-speed-playhead"
-                data-media-focus="outer"
+                ref={trackRef}
+                data-testid="video-speed-timeline-track"
+                role="group"
                 aria-label={messages.videoSpeedTimelineAriaLabel()}
-                aria-valuemin={0}
-                aria-valuemax={expectedOutputMs}
-                aria-valuenow={Math.round(outputTimeMs)}
-                aria-valuetext={formatFrameTimestampMillis(outputTimeMs)}
-                aria-disabled={controlsDisabled || undefined}
-                className="video-speed-playhead"
-                style={{ left: `${playheadPct}%` }}
+                className="media-editor-tl-lane-area"
                 onPointerDown={startScrubDrag}
                 onPointerMove={moveScrubDrag}
                 onPointerUp={endScrubDrag}
                 onPointerCancel={endScrubDrag}
                 onLostPointerCapture={endScrubDrag}
-                onKeyDown={handlePlayheadKeyDown}
-              />
+              >
+                <div className="media-editor-tl-lane" aria-hidden="true">
+                  <div className="media-editor-v-strip" />
+                </div>
+                <div className="media-editor-tl-lane" aria-hidden="true">
+                  <div
+                    data-testid="video-speed-a1-strip"
+                    data-muted={audioMode === "mute" ? "true" : "false"}
+                    className={cn("media-editor-a1-strip", audioMode === "mute" && "is-muted")}
+                  >
+                    <DecorativeWaveformBars
+                      bars={MEDIA_EDITOR_A1_DECORATIVE_BARS}
+                      barClassName="media-editor-a1-bar"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  role="slider"
+                  tabIndex={controlsDisabled ? -1 : 0}
+                  data-testid="video-speed-playhead"
+                  data-media-focus="outer"
+                  aria-label={messages.videoSpeedTimelineAriaLabel()}
+                  aria-valuemin={0}
+                  aria-valuemax={expectedOutputMs}
+                  aria-valuenow={Math.round(outputTimeMs)}
+                  aria-valuetext={playheadText}
+                  aria-disabled={controlsDisabled || undefined}
+                  className="media-editor-tl-playhead"
+                  style={{ left: `${playheadPct}%` }}
+                  onPointerDown={startScrubDrag}
+                  onPointerMove={moveScrubDrag}
+                  onPointerUp={endScrubDrag}
+                  onPointerCancel={endScrubDrag}
+                  onLostPointerCapture={endScrubDrag}
+                  onKeyDown={handlePlayheadKeyDown}
+                />
+              </div>
             </div>
-
-            <span className="video-speed-clock" data-testid="video-speed-clock">
-              {`${formatFrameTimestampMillis(outputTimeMs)} / ${formatFrameTimestampMillis(durationMs)} → ${formatFrameTimestampMillis(expectedOutputMs)}`}
-            </span>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              data-testid="video-speed-reset"
-              disabled={submitting || durationMs <= 0}
-              onClick={handleReset}
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              <span>{messages.videoSpeedReset()}</span>
-            </Button>
           </div>
+        </div>,
+        slots.timeline,
+      )}
 
-          <div className="video-speed-controls-row">
-            <div className="video-speed-control-group">
-              <span className="video-speed-control-label">{messages.videoSpeedModeLabel()}</span>
+      {createPortal(
+        <MediaEditorInspector
+          footer={
+            <div className="media-editor-insp-foot-r">
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="video-speed-cancel"
+                disabled={submitting}
+                onClick={onRequestClose}
+              >
+                {messages.videoSpeedCancel()}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="video-speed-confirm"
+                disabled={!validation.valid || submitting}
+                aria-busy={submitting}
+                onClick={() => void handleConfirm()}
+              >
+                {submitting ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
+                <span>{messages.videoSpeedConfirm()}</span>
+              </Button>
+            </div>
+          }
+        >
+          <InspectorSection
+            title={messages.videoSpeedSectionTitle()}
+            resetLabel={messages.videoSpeedReset()}
+            resetTestID="video-speed-reset"
+            resetDisabled={submitting || durationMs <= 0 || !isDirty}
+            onReset={handleReset}
+          >
+            <InspectorRow label={messages.videoSpeedModeLabel()}>
               <Tabs
+                className="media-editor-tabs"
                 value={mode}
                 onValueChange={(nextValue) => {
                   if (isVideoSpeedMode(nextValue)) applyMode(nextValue);
                 }}
               >
                 <TabsList variant="segmented" aria-label={messages.videoSpeedModeLabel()}>
-                  <TabsTab
-                    value="normal"
-                    data-testid="video-speed-mode-normal"
-                    disabled={submitting}
-                  >
-                    {messages.videoSpeedModeNormal()}
-                  </TabsTab>
-                  <TabsTab
-                    value="reverse"
-                    data-testid="video-speed-mode-reverse"
-                    disabled={submitting}
-                  >
-                    {messages.videoSpeedModeReverse()}
-                  </TabsTab>
-                  <TabsTab
-                    value="ping_pong"
-                    data-testid="video-speed-mode-ping_pong"
-                    disabled={submitting}
-                  >
-                    {messages.videoSpeedModePingPong()}
-                  </TabsTab>
+                  <TooltipHint label={messages.videoSpeedModeNormal()} delay={300} side="top">
+                    <TabsTab
+                      value="normal"
+                      data-testid="video-speed-mode-normal"
+                      aria-label={messages.videoSpeedModeNormal()}
+                      disabled={submitting}
+                    >
+                      <FastForward size={13} aria-hidden="true" />
+                    </TabsTab>
+                  </TooltipHint>
+                  <TooltipHint label={messages.videoSpeedModeReverse()} delay={300} side="top">
+                    <TabsTab
+                      value="reverse"
+                      data-testid="video-speed-mode-reverse"
+                      aria-label={messages.videoSpeedModeReverse()}
+                      disabled={submitting}
+                    >
+                      <Rewind size={13} aria-hidden="true" />
+                    </TabsTab>
+                  </TooltipHint>
+                  <TooltipHint label={messages.videoSpeedModePingPong()} delay={300} side="top">
+                    <TabsTab
+                      value="ping_pong"
+                      data-testid="video-speed-mode-ping_pong"
+                      aria-label={messages.videoSpeedModePingPong()}
+                      disabled={submitting}
+                    >
+                      <ArrowLeftRight size={13} aria-hidden="true" />
+                    </TabsTab>
+                  </TooltipHint>
                 </TabsList>
               </Tabs>
-            </div>
+            </InspectorRow>
 
-            <div className="video-speed-control-group video-speed-audio-group">
-              <span className="video-speed-control-label">{messages.videoSpeedAudioLabel()}</span>
+            <InspectorSliderRow
+              label={messages.videoSpeedSpeedLabel()}
+              sliderAriaLabel={messages.videoSpeedSpeedSliderAriaLabel()}
+              sliderTestID="video-speed-slider"
+              sliderValue={speedPercent}
+              sliderMin={VIDEO_SPEED_MIN_PERCENT}
+              sliderMax={VIDEO_SPEED_MAX_PERCENT}
+              sliderStep={VIDEO_SPEED_SLIDER_STEP_PERCENT}
+              inputValue={speedInput}
+              inputTestID="video-speed-input"
+              unit="×"
+              disabled={controlsDisabled}
+              onSliderChange={applySpeedPercent}
+              onInputChange={handleSpeedInputChange}
+            />
+
+            <InspectorRow label="">
+              <div className="media-editor-speed-presets">
+                {VIDEO_SPEED_PRESET_PERCENTS.map((preset) => {
+                  const active = parsedSpeedPercent === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={cn("media-editor-preset-btn", active && "is-active")}
+                      aria-pressed={active}
+                      disabled={controlsDisabled}
+                      data-testid={`video-speed-preset-${preset}`}
+                      onClick={() => applySpeedPercent(preset)}
+                    >
+                      {formatSpeedMultiplier(preset)}
+                    </button>
+                  );
+                })}
+              </div>
+            </InspectorRow>
+
+            <InspectorRow label={messages.videoSpeedSourceDurationLabel()}>
+              <InspectorValueWell value={sourceDurationText} testID="video-speed-source-duration" />
+            </InspectorRow>
+
+            <InspectorRow label={messages.videoSpeedOutputDurationLabel()}>
+              <div
+                className="media-editor-well is-readonly is-accent"
+                data-testid="video-speed-output-duration"
+              >
+                <span>{outputDurationText}</span>
+              </div>
+            </InspectorRow>
+
+            <InspectorRow label={messages.videoSpeedAudioLabel()}>
               <Tabs
+                className="media-editor-tabs"
                 value={audioMode}
                 onValueChange={(nextValue) => {
                   if (isVideoSpeedAudioMode(nextValue)) applyAudioMode(nextValue);
@@ -936,131 +1223,11 @@ export function VideoSpeedModal({
                   </TabsTab>
                 </TabsList>
               </Tabs>
-            </div>
-          </div>
-
-          <div className="video-speed-speed-row">
-            <span className="video-speed-control-label">{messages.videoSpeedSpeedLabel()}</span>
-            <div className="video-speed-presets">
-              {VIDEO_SPEED_PRESET_PERCENTS.map((preset) => {
-                const active = parsedSpeedPercent === preset;
-                return (
-                  <Chip
-                    key={preset}
-                    interactive
-                    size="xs"
-                    tabular
-                    variant={active ? "parameter" : "subtle"}
-                    className={cn(active && "video-speed-preset-active")}
-                    aria-pressed={active}
-                    disabled={controlsDisabled}
-                    data-testid={`video-speed-preset-${preset}`}
-                    onClick={() => applySpeedPercent(preset)}
-                  >
-                    {formatSpeedMultiplier(preset)}
-                  </Chip>
-                );
-              })}
-            </div>
-
-            <div className="video-speed-slider-wrap">
-              <Slider
-                value={speedPercent}
-                min={VIDEO_SPEED_MIN_PERCENT}
-                max={VIDEO_SPEED_MAX_PERCENT}
-                step={VIDEO_SPEED_SLIDER_STEP_PERCENT}
-                disabled={controlsDisabled}
-                className="video-speed-slider"
-                data-testid="video-speed-slider"
-                onValueChange={(nextValue) => {
-                  if (typeof nextValue === "number") applySpeedPercent(nextValue);
-                }}
-              >
-                <SliderControl>
-                  <SliderTrack>
-                    <SliderIndicator />
-                    <SliderThumb aria-label={messages.videoSpeedSpeedSliderAriaLabel()} />
-                  </SliderTrack>
-                </SliderControl>
-              </Slider>
-            </div>
-
-            <div className="video-speed-input-wrap">
-              <InputWell
-                radius="sm"
-                size="sm"
-                inputMode="decimal"
-                aria-label={messages.videoSpeedSpeedInputAriaLabel()}
-                data-testid="video-speed-input"
-                className="video-speed-number-input"
-                disabled={controlsDisabled}
-                value={speedInput}
-                onChange={(event) => handleSpeedInputChange(event.target.value)}
-              />
-              <span className="video-speed-input-unit" aria-hidden="true">
-                ×
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {reverseTooLong ? (
-          <div
-            role="alert"
-            data-testid="video-speed-reverse-too-long"
-            className="image-editor-notice-banner"
-          >
-            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-            <span>{messages.videoSpeedReverseTooLongWarning()}</span>
-          </div>
-        ) : null}
-
-        {inlineErrorMessage ? (
-          <div
-            role="alert"
-            data-testid="video-speed-validation-error"
-            className="image-editor-error-banner"
-          >
-            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-            <span>{inlineErrorMessage}</span>
-          </div>
-        ) : null}
-
-        {submitError ? (
-          <div role="alert" data-testid="video-speed-error" className="image-editor-error-banner">
-            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">{submitError}</span>
-          </div>
-        ) : null}
-
-        <footer className="image-editor-footer">
-          {!validation.valid && validation.reason === "unchanged" ? (
-            <span data-testid="video-speed-unchanged-hint" className="video-speed-hint">
-              {messages.videoSpeedUnchangedHint()}
-            </span>
-          ) : (
-            <span />
-          )}
-          <div className="image-editor-actions">
-            <Button variant="secondary" size="sm" disabled={submitting} onClick={onClose}>
-              {messages.videoSpeedCancel()}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="video-speed-confirm"
-              disabled={!validation.valid || submitting}
-              aria-busy={submitting}
-              onClick={() => void handleConfirm()}
-            >
-              {submitting ? (
-                <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
-              ) : null}
-              <span>{messages.videoSpeedConfirm()}</span>
-            </Button>
-          </div>
-        </footer>
-      </DialogContent>
-    </Dialog>
+            </InspectorRow>
+          </InspectorSection>
+        </MediaEditorInspector>,
+        slots.inspector,
+      )}
+    </>
   );
 }

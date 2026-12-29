@@ -1,0 +1,253 @@
+"""音视频编辑桌面 E2E 共享无下划线辅助函数（供 video_*_flow、audio_fade_flow 与 video_editing 套件复用）"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+from typing import Any
+
+from e2e import db, dom
+from e2e.harness import Automation, wait_until
+from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
+from e2e.remote_desktop import KEY_ESC, RemoteDesktopSession
+
+RUNNING_PROGRESS_ZH_RE = re.compile(r"^生成中 · \d+%$")
+RUNNING_PROGRESS_EN_RE = re.compile(r"^Generating · \d+%$")
+
+PALETTE: dict[str, tuple[int, int, int]] = {
+    "red": (224, 48, 48),
+    "green": (32, 208, 80),
+    "blue": (32, 96, 224),
+    "yellow": (232, 216, 32),
+    "cyan": (32, 208, 224),
+    "magenta": (216, 48, 208),
+}
+
+
+def list_project_tasks(automation: Automation, project_id: str) -> list[dict[str, Any]]:
+    return dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]
+
+
+def list_cloud_tasks(automation: Automation, project_id: str) -> list[dict[str, Any]]:
+    return [task for task in list_project_tasks(automation, project_id) if task.get("driver_kind") == "cloud"]
+
+
+def lookup_node_asset_disk_info(db_path: Path, media_root: Path, node_id: str) -> dict[str, Any]:
+    rows = db.query_readonly(
+        db_path,
+        """
+        SELECT n.id AS node_id, n.name AS node_name, n.current_asset_id,
+               pa.name AS asset_name, pa.blob_id, pa.kind AS asset_kind,
+               b.relative_path, b.mime_type, b.width, b.height,
+               ad.operation, ad.params_json,
+               adi.input_asset_id, adi.kind AS input_kind, adi.role AS input_role
+        FROM nodes n
+        JOIN project_assets pa ON pa.id = n.current_asset_id
+        JOIN blobs b ON b.id = pa.blob_id
+        LEFT JOIN asset_derivations ad ON ad.asset_id = pa.id
+        LEFT JOIN asset_derivation_inputs adi ON adi.output_asset_id = pa.id AND adi.slot_index = 0
+        WHERE n.id = ?
+        """,
+        (node_id,),
+    )
+    assert len(rows) == 1, (node_id, rows)
+    row = dict(rows[0])
+    row["disk_path"] = media_root / row["relative_path"]
+    return row
+
+
+def lookup_asset_disk_path(db_path: Path, media_root: Path, asset_id: str) -> Path:
+    rows = db.query_readonly(
+        db_path,
+        "SELECT b.relative_path FROM project_assets pa JOIN blobs b ON b.id = pa.blob_id WHERE pa.id = ?",
+        (asset_id,),
+    )
+    assert len(rows) == 1, (asset_id, rows)
+    return media_root / rows[0]["relative_path"]
+
+
+def blobs_count(db_path: Path) -> int:
+    rows = db.query_readonly(db_path, "SELECT COUNT(*) AS cnt FROM blobs")
+    return int(rows[0]["cnt"])
+
+
+def boxes_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
+    return not (
+        a["x"] + a["width"] <= b["x"]
+        or b["x"] + b["width"] <= a["x"]
+        or a["y"] + a["height"] <= b["y"]
+        or b["y"] + b["height"] <= a["y"]
+    )
+
+
+def rects_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
+    return not (
+        a["right"] <= b["left"] + 0.5
+        or b["right"] <= a["left"] + 0.5
+        or a["bottom"] <= b["top"] + 0.5
+        or b["bottom"] <= a["top"] + 0.5
+    )
+
+
+def ensure_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
+    for _ in range(3):
+        if automation.eval("return document.hasFocus();"):
+            return
+        rd.press_tab()
+        time.sleep(0.2)
+    raise AssertionError("page never gained keyboard focus")
+
+
+def canvas_entries_by_id(automation: Automation, project_id: str) -> dict[str, dict[str, Any]]:
+    nodes = dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"]
+    return {str(entry["node"]["id"]): entry for entry in nodes}
+
+
+def assert_no_overlap_with(entry: dict[str, Any], others: list[dict[str, Any]], label: str) -> None:
+    for other in others:
+        if other["node"]["id"] == entry["node"]["id"]:
+            continue
+        assert not boxes_overlap(other, entry), (label, other, entry)
+
+
+def make_segmented_mp4(
+    path: Path,
+    segments: list[tuple[str, float]],
+    *,
+    width: int = 320,
+    height: int = 180,
+    fps: int = 10,
+    with_audio: bool = False,
+) -> bytes:
+    """用 ffmpeg 合成多时段明显纯色分段的 MP4 测试视频（不提交大二进制素材到仓库）"""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("video_editing E2E requires ffmpeg")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [ffmpeg, "-y", "-nostdin", "-v", "error"]
+    total_duration = sum(duration for _, duration in segments)
+    for color_name, duration in segments:
+        r, g, b = PALETTE[color_name]
+        cmd.extend(["-f", "lavfi", "-i", f"color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:r={fps}:d={duration}"])
+    if with_audio:
+        cmd.extend(["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=44100:duration={total_duration}"])
+    concat_inputs = "".join(f"[{idx}:v]" for idx in range(len(segments)))
+    cmd.extend([
+        "-filter_complex", f"{concat_inputs}concat=n={len(segments)}:v=1:a=0[v]",
+        "-map", "[v]",
+    ])
+    if with_audio:
+        cmd.extend(["-map", f"{len(segments)}:a", "-c:a", "aac", "-b:a", "64k", "-shortest"])
+    cmd.extend(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)])
+    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    return path.read_bytes()
+
+
+def make_transcode_stress_mp4(path: Path, *, duration_s: int = 45) -> bytes:
+    """合成高噪点 720p 带音轨 MP4：夹具以 ultrafast 快速生成，默认 medium 重编码需数秒以便验收进度、退出拦截与取消"""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("video_editing E2E requires ffmpeg")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        ffmpeg, "-y", "-nostdin", "-v", "error",
+        "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d={duration_s}",
+        "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=44100:duration={duration_s}",
+        "-vf", "noise=alls=18:allf=t+u",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "34", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "64k", "-shortest", "-movflags", "+faststart",
+        str(path),
+    ]
+    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    return path.read_bytes()
+
+
+def decode_audio_to_pcm(path: Path, *, sample_rate: int = 16000) -> bytes:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("audio_fade E2E requires ffmpeg")
+    result = subprocess.run(
+        [ffmpeg, "-v", "error", "-nostdin", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=30,
+    )
+    return result.stdout
+
+
+def assert_task_list_popover_layout(
+    automation: Automation, label: str, *, check_no_cjk: bool = False
+) -> None:
+    dom.wait_selector(automation, "[data-testid=task-list-popover]", f"{label} popover", visible=True)
+    if check_no_cjk:
+        assert_no_cjk(automation, label)
+    assert_layout_clean(automation, label)
+    snap = automation.eval(
+        """
+        const pop = document.querySelector('[data-testid=task-list-popover]');
+        const pr = pop.getBoundingClientRect();
+        const cards = [...pop.querySelectorAll('[data-target-kind="derived"][data-driver-kind="local"]')].map((card) => {
+          const cr = card.getBoundingClientRect();
+          const title = card.querySelector('[data-testid=task-item-title]')?.getBoundingClientRect() ?? null;
+          const op = card.querySelector('[data-testid=task-item-operation]')?.getBoundingClientRect() ?? null;
+          const cancelBtn = card.querySelector('[data-testid^=task-action-cancel-]')?.getBoundingClientRect() ?? null;
+          const badge = card.querySelector('[data-testid=task-item-main] .tabular-nums')?.getBoundingClientRect() ?? null;
+          return {
+            id: card.getAttribute('data-testid'),
+            status: card.getAttribute('data-task-status'),
+            left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom,
+            sw: card.scrollWidth, cw: card.clientWidth,
+            title, op, cancelBtn, badge,
+          };
+        });
+        return {
+          vw: innerWidth, vh: innerHeight,
+          docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+          pop: { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom, sw: pop.scrollWidth, cw: pop.clientWidth },
+          cards,
+        };
+        """
+    )
+    assert not snap["docOverflow"], (label, snap)
+    pr = snap["pop"]
+    assert pr["left"] >= -0.5 and pr["right"] <= snap["vw"] + 0.5, (label, snap)
+    assert pr["top"] >= -0.5 and pr["bottom"] <= snap["vh"] + 0.5, (label, snap)
+    assert pr["sw"] <= pr["cw"] + 1, (label, snap)
+    for card in snap["cards"]:
+        assert card["sw"] <= card["cw"] + 1, (label, card)
+        assert card["left"] >= pr["left"] - 1.0 and card["right"] <= pr["right"] + 1.0, (label, card, pr)
+        if card["cancelBtn"]:
+            cb = card["cancelBtn"]
+            assert cb["left"] >= pr["left"] - 1.0 and cb["right"] <= pr["right"] + 1.0, (label, cb, pr)
+            assert cb["top"] >= -0.5 and cb["bottom"] <= snap["vh"] + 0.5, (label, cb, snap["vh"])
+
+
+def open_task_list(automation: Automation, rd: RemoteDesktopSession) -> None:
+    if not dom.exists(automation, "[data-testid=task-list-popover]"):
+        rd.click_selector(automation, "[data-testid=task-list-trigger]")
+        dom.wait_selector(automation, "[data-testid=task-list-popover]", "task list popover open", visible=True)
+
+
+def close_task_list(automation: Automation, rd: RemoteDesktopSession) -> None:
+    if dom.exists(automation, "[data-testid=task-list-popover]"):
+        rd.press_keycode(KEY_ESC)
+        dom.wait_selector(automation, "[data-testid=task-list-popover]", "task list popover close", absent=True)
+
+
+def wait_local_job(
+    automation: Automation,
+    job_id: str,
+    predicate: Any,
+    label: str,
+    *,
+    timeout: float = 45.0,
+) -> dict[str, Any]:
+    def find_match() -> dict[str, Any] | None:
+        task = dom.mygo_call(automation, "Generation.GetTask", job_id)
+        return task if task and predicate(task) else None
+
+    return wait_until(find_match, label, timeout=timeout, interval=0.1)

@@ -12,7 +12,7 @@ import subprocess
 import time
 from typing import Any
 
-from e2e import db, dom
+from e2e import dom
 from e2e.harness import (
     NULL_SINK_NAME,
     Automation,
@@ -25,22 +25,23 @@ from e2e.harness import (
 from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
 from e2e.media_fixtures import sha256_hex, write_wav
 from e2e.remote_desktop import KEY_ESC, KEY_LEFT, KEY_RIGHT, KEY_Z, RemoteDesktopSession
-from e2e.video_trim_flow import (
+from e2e.media_editor_helpers import (
     RUNNING_PROGRESS_EN_RE,
     RUNNING_PROGRESS_ZH_RE,
-    _assert_no_overlap_with,
-    _assert_task_list_popover_layout,
-    _blobs_count,
-    _canvas_entries_by_id,
-    _close_task_list,
-    _ensure_focus,
-    _list_cloud_tasks,
-    _list_project_tasks,
-    _lookup_asset_disk_path,
-    _lookup_node_asset_disk_info,
-    _open_task_list,
-    _rects_overlap,
-    _wait_local_job,
+    assert_no_overlap_with,
+    assert_task_list_popover_layout,
+    blobs_count,
+    canvas_entries_by_id,
+    close_task_list,
+    decode_audio_to_pcm,
+    ensure_focus,
+    list_cloud_tasks,
+    list_project_tasks,
+    lookup_asset_disk_path,
+    lookup_node_asset_disk_info,
+    open_task_list,
+    rects_overlap,
+    wait_local_job,
 )
 
 FADE_ARCHIVE_RE = re.compile(
@@ -87,20 +88,6 @@ def _pcm_rms(
     return math.sqrt(mean_sq) / 32768.0
 
 
-def _decode_audio_to_pcm(path: Path, *, sample_rate: int = 16000) -> bytes:
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError("audio_fade E2E requires ffmpeg")
-    result = subprocess.run(
-        [ffmpeg, "-v", "error", "-nostdin", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
-        check=True,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=30,
-    )
-    return result.stdout
-
-
 def _wait_audio_fade_modal_ready(automation: Automation, label: str, *, require_waveform: bool = True) -> None:
     dom.wait_selector(automation, "[data-testid=audio-fade-modal]", f"{label} modal open", visible=True)
     wait_for(
@@ -120,7 +107,9 @@ def _wait_audio_fade_modal_ready(automation: Automation, label: str, *, require_
     wait_for(
         automation,
         "const btn=document.querySelector('[data-testid=audio-fade-confirm]');"
-        "return Boolean(btn&&btn.disabled&&document.querySelector('[data-testid=audio-fade-unchanged-hint]'));",
+        "const inpIn=document.querySelector('[data-testid=audio-fade-in-input]');"
+        "const inpOut=document.querySelector('[data-testid=audio-fade-out-input]');"
+        "return Boolean(btn&&btn.disabled&&inpIn&&inpIn.value==='0'&&inpOut&&inpOut.value==='0');",
         f"{label} initial unchanged disabled state",
     )
 
@@ -146,13 +135,19 @@ def _assert_audio_fade_modal_layout(
           };
         };
         const items = [
-          '.image-editor-header',
+          '.media-editor-header',
+          '[data-testid=audio-fade-total-duration]',
+          '[data-testid=audio-fade-playhead-clock]',
           '[data-testid=audio-fade-stage]',
           '[data-testid=audio-fade-waveform-track]',
           '[data-testid=audio-fade-handle-in]',
           '[data-testid=audio-fade-handle-out]',
+          '[data-testid=audio-fade-home]',
           '[data-testid=audio-fade-play-toggle]',
-          '[data-testid=audio-fade-playhead-clock]',
+          '[data-testid=audio-fade-loop-toggle]',
+          '.media-editor-inspector',
+          '[data-testid=audio-fade-reset-in]',
+          '[data-testid=audio-fade-reset-out]',
           '[data-testid=audio-fade-reset]',
           '[data-testid=audio-fade-in-input]',
           '[data-testid=audio-fade-out-input]',
@@ -160,14 +155,19 @@ def _assert_audio_fade_modal_layout(
           '[data-testid=audio-fade-in-preset-3000]',
           '[data-testid=audio-fade-out-preset-0]',
           '[data-testid=audio-fade-out-preset-3000]',
-          '.image-editor-footer .image-editor-actions button:first-child',
+          '[data-testid=audio-fade-cancel]',
           '[data-testid=audio-fade-confirm]',
         ].map(rectOf);
-        const hint = rectOf('[data-testid=audio-fade-unchanged-hint]') || rectOf('[data-testid=audio-fade-summary]');
-        const actions = rectOf('.image-editor-actions');
-        const groups = [...modal.querySelectorAll('.audio-fade-control-group')].map((el) => {
+        const resetBtn = rectOf('[data-testid=audio-fade-reset]');
+        const actions = rectOf('.media-editor-insp-foot-r');
+        const waveWell = rectOf('.media-editor-wave-well');
+        const waveTrack = rectOf('[data-testid=audio-fade-waveform-track]');
+        const handleIn = rectOf('[data-testid=audio-fade-handle-in]');
+        const handleOut = rectOf('[data-testid=audio-fade-handle-out]');
+        const inspector = rectOf('.media-editor-inspector');
+        const groups = [...modal.querySelectorAll('.media-editor-insp-section')].map((el) => {
           const r = el.getBoundingClientRect();
-          const chips = [...el.querySelectorAll('.audio-fade-presets button')].map((chip) => {
+          const chips = [...el.querySelectorAll('.media-editor-fade-presets button')].map((chip) => {
             const cr = chip.getBoundingClientRect();
             return { left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom, text: chip.textContent?.trim() || '' };
           });
@@ -181,7 +181,7 @@ def _assert_audio_fade_modal_layout(
           vw: innerWidth, vh: innerHeight,
           docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
           modal: { left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom, sw: modal.scrollWidth, cw: modal.clientWidth },
-          items, hint, actions, groups, inputs,
+          items, resetBtn, actions, waveWell, waveTrack, handleIn, handleOut, inspector, groups, inputs,
         };
         """
     )
@@ -190,6 +190,12 @@ def _assert_audio_fade_modal_layout(
     assert mr["left"] >= -0.5 and mr["right"] <= snap["vw"] + 0.5, (label, snap)
     assert mr["top"] >= -0.5 and mr["bottom"] <= snap["vh"] + 0.5, (label, snap)
     assert mr["sw"] <= mr["cw"] + 1, (label, snap)
+    assert snap["waveWell"] is not None and snap["waveWell"]["height"] >= 195, (label, snap["waveWell"])
+    assert snap["inspector"] is not None and snap["inspector"]["width"] >= 240, (label, snap["inspector"])
+    assert snap["waveTrack"] is not None and snap["handleIn"] is not None and snap["handleOut"] is not None, (label, snap)
+    for handle in (snap["handleIn"], snap["handleOut"]):
+        assert abs(handle["top"] - snap["waveTrack"]["top"]) <= 2.0, (label, "fade handle must anchor at top edge", handle, snap["waveTrack"])
+        assert handle["height"] <= 24.0, (label, "fade handle must be compact top-corner tab", handle)
     for item in snap["items"]:
         assert item is not None, (label, snap)
         assert item["width"] > 0 and item["height"] > 0, (label, item)
@@ -197,18 +203,18 @@ def _assert_audio_fade_modal_layout(
         assert item["top"] >= mr["top"] - 1.0 and item["bottom"] <= mr["bottom"] + 1.0, (label, item, mr)
         assert item["left"] >= -0.5 and item["right"] <= snap["vw"] + 0.5, (label, item, snap["vw"])
         assert item["top"] >= -0.5 and item["bottom"] <= snap["vh"] + 0.5, (label, item, snap["vh"])
-    if snap["hint"] and snap["actions"]:
-        assert not _rects_overlap(snap["hint"], snap["actions"]), (label, snap["hint"], snap["actions"])
+    if snap["resetBtn"] and snap["actions"]:
+        assert not rects_overlap(snap["resetBtn"], snap["actions"]), (label, snap["resetBtn"], snap["actions"])
     for idx, group in enumerate(snap["groups"]):
         for other in snap["groups"][idx + 1 :]:
-            assert not _rects_overlap(group, other), (label, snap["groups"])
+            assert not rects_overlap(group, other), (label, snap["groups"])
         chips = group["chips"]
         for cidx, chip in enumerate(chips):
             for other_chip in chips[cidx + 1 :]:
-                assert not _rects_overlap(chip, other_chip), (label, chips)
+                assert not rects_overlap(chip, other_chip), (label, chips)
     for idx, inp in enumerate(snap["inputs"]):
         for other in snap["inputs"][idx + 1 :]:
-            assert not _rects_overlap(inp, other), (label, snap["inputs"])
+            assert not rects_overlap(inp, other), (label, snap["inputs"])
 
 
 def _verify_audio_fade_derivation_db(
@@ -222,7 +228,7 @@ def _verify_audio_fade_derivation_db(
     expected_format: str,
     expected_mime: str,
 ) -> dict[str, Any]:
-    info = _lookup_node_asset_disk_info(db_path, media_root, out_node_id)
+    info = lookup_node_asset_disk_info(db_path, media_root, out_node_id)
     assert info["mime_type"] == expected_mime, info
     assert info["asset_kind"] == "audio", info
     assert info["operation"] == "audio_fade", info
@@ -311,9 +317,9 @@ def _verify_audio_fade_source_info_drawer(
     assert expected_format_text in by_id["viewer-parameter-output_format"], by_id
     assert not drawer["hasApply"] and not drawer["hasModel"] and not drawer["hasCopyPrompt"], drawer
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
     assert_layout_clean(automation, f"{'zh' if locale_zh else 'en'} audio fade source info drawer")
     if screenshot_name:
         ctx.capture_scene(automation, screenshot_name)
@@ -410,8 +416,8 @@ def _verify_live_pipewire_fade_audition(
 
 
 def _assert_disk_fade_rms(src_path: Path, out_path: Path) -> dict[str, float]:
-    src_pcm = _decode_audio_to_pcm(src_path, sample_rate=16000)
-    out_pcm = _decode_audio_to_pcm(out_path, sample_rate=16000)
+    src_pcm = decode_audio_to_pcm(src_path, sample_rate=16000)
+    out_pcm = decode_audio_to_pcm(out_path, sample_rate=16000)
     src_mid = _pcm_rms(src_pcm, start_s=2.5, end_s=3.5, sample_rate=16000, channels=1)
     in_early = _pcm_rms(out_pcm, start_s=0.0, end_s=0.5, sample_rate=16000, channels=1)
     in_late = _pcm_rms(out_pcm, start_s=1.3, end_s=1.8, sample_rate=16000, channels=1)
@@ -478,9 +484,9 @@ def run_audio_fade_flow(
     )
     src_before = dom.get_node(automation, audio_id)
     src_name = str(src_before["name"])
-    src_disk_path = _lookup_asset_disk_path(db_path, media_root, src_asset_id)
+    src_disk_path = lookup_asset_disk_path(db_path, media_root, src_asset_id)
     src_sha = sha256_hex(src_disk_path)
-    jobs_before = len(_list_project_tasks(automation, project_id))
+    jobs_before = len(list_project_tasks(automation, project_id))
 
     # 2. 画布 Node Action Bar「编辑 -> 音频淡入淡出」入口打开并验证默认 0/0 禁用状态与波形渲染，Escape 取消零入队
     dom.open_node_action_edit_menu(automation, audio_id, rd=rd)
@@ -493,7 +499,7 @@ def run_audio_fade_flow(
     _assert_audio_fade_modal_layout(automation, "zh 1280x860 audio fade modal (canvas)")
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "audio fade modal escaped", absent=True)
-    assert len(_list_project_tasks(automation, project_id)) == jobs_before
+    assert len(list_project_tasks(automation, project_id)) == jobs_before
 
     # 3. MediaViewer 单音频「编辑」下拉入口（先关查看器再开模态，Escape 取消自动还原查看器）
     dom.open_viewer(automation, audio_id)
@@ -597,14 +603,23 @@ def run_audio_fade_flow(
         "2s fade-in and 2s fade-out presets applied with envelope overlay",
     )
     _assert_audio_fade_modal_layout(automation, "zh 1280x860 audio fade modal (2s/2s)")
+    # 验证有未保存修改时按 Escape 弹出 3 键确认框，点继续编辑保留当前淡入淡出值
+    rd.press_keycode(KEY_ESC)
+    dom.wait_selector(automation, "[data-testid=audio-fade-unsaved-dialog]", "audio fade unsaved dialog", visible=True)
+    for btn in ("discard", "keep", "commit"):
+        dom.wait_selector(automation, f"[data-testid=audio-fade-unsaved-{btn}]", f"audio fade unsaved button {btn}", visible=True)
+    rd.click_selector(automation, "[data-testid=audio-fade-unsaved-keep]")
+    dom.wait_selector(automation, "[data-testid=audio-fade-unsaved-dialog]", "audio fade unsaved dialog closed (keep)", absent=True)
+    assert automation.eval("return document.querySelector('[data-testid=audio-fade-in-input]')?.value;") == "2"
+    assert automation.eval("return document.querySelector('[data-testid=audio-fade-out-input]')?.value;") == "2"
     ctx.capture_scene(automation, "video-editing-07-audio-fade-modal.png")
 
     # 6. 真实试听播放期间采集 PipeWire 虚拟监听流 RMS
     _verify_live_pipewire_fade_audition(automation, rd, env, temp_path)
 
     # 7. 提交真实 WAV 淡入淡出并核验右置 224x64 新节点、普通引用连线、源节点不变、磁盘 RMS 与来源信息
-    before_map = _canvas_entries_by_id(automation, project_id)
-    tasks_before = len(_list_cloud_tasks(automation, project_id))
+    before_map = canvas_entries_by_id(automation, project_id)
+    tasks_before = len(list_cloud_tasks(automation, project_id))
     rd.click_selector(automation, "[data-testid=audio-fade-confirm]")
     dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "audio fade modal closed on submit", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "audio fade queued notice shown", visible=True)
@@ -613,7 +628,7 @@ def run_audio_fade_flow(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("operation") == "audio_fade"
                 and j.get("source_node_id") == audio_id
                 and j.get("status") == "succeeded"
@@ -631,7 +646,7 @@ def run_audio_fade_flow(
         f"&&Boolean(document.querySelector('.react-flow__edge[data-id=\"{audio_id}->{out_id}\"]'));",
         "faded WAV audio node and reference edge rendered",
     )
-    after_map = _canvas_entries_by_id(automation, project_id)
+    after_map = canvas_entries_by_id(automation, project_id)
     assert len(after_map) == len(before_map) + 1
     out_entry = after_map[out_id]
     src_entry = after_map[audio_id]
@@ -640,13 +655,13 @@ def run_audio_fade_flow(
     assert out_entry["node"]["media"]["has_derivation"] is True and out_entry["node"]["media"]["has_metadata"] is False
     _assert_audio_node_default_size(automation, out_id, out_entry)
     assert out_entry["x"] >= src_entry["x"] + src_entry["width"] - 0.5
-    _assert_no_overlap_with(out_entry, list(after_map.values()), "faded WAV node overlap")
+    assert_no_overlap_with(out_entry, list(after_map.values()), "faded WAV node overlap")
 
     src_after = dom.get_node(automation, audio_id)
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
         assert src_after[key] == src_before[key], (key, src_before[key], src_after[key])
     assert sha256_hex(src_disk_path) == src_sha
-    assert len(_list_cloud_tasks(automation, project_id)) == tasks_before
+    assert len(list_cloud_tasks(automation, project_id)) == tasks_before
 
     wav_info = _verify_audio_fade_derivation_db(
         db_path,
@@ -670,7 +685,7 @@ def run_audio_fade_flow(
         screenshot_name="video-editing-08-audio-fade-source-info.png",
     )
 
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     wav_job_id = str(wav_job["id"])
     dom.wait_selector(automation, f'[data-testid="task-item-{wav_job_id}"]', "completed audio fade card", visible=True)
     assert dom.text_of(automation, f'[data-testid="task-item-{wav_job_id}"] [data-testid="task-item-operation"]') == "音频淡入淡出"
@@ -697,8 +712,8 @@ def run_audio_fade_flow(
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before stress audio fade")
     local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
-    blobs_before = _blobs_count(db_path)
-    nodes_before = len(_canvas_entries_by_id(automation, project_id))
+    blobs_before = blobs_count(db_path)
+    nodes_before = len(canvas_entries_by_id(automation, project_id))
 
     dom.click_node_action_edit(automation, stress_id, "fade-audio", rd=rd)
     _wait_audio_fade_modal_ready(automation, "stress OGG audio fade modal", require_waveform=False)
@@ -716,13 +731,13 @@ def run_audio_fade_flow(
         f"return document.querySelector('[data-id=\"{stress_id}\"] .canvas-node')?.dataset.taskLocked!=='true';"
     ), "audio_fade job must not lock source audio node"
 
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "audio fade active summary badge", visible=True)
     cancel_job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("operation") == "audio_fade"
                 and j.get("source_node_id") == stress_id
                 and j.get("status") == "running"
@@ -757,20 +772,20 @@ def run_audio_fade_flow(
         "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
-    _assert_task_list_popover_layout(automation, "zh 1280x860 task list audio fade running")
+    assert_task_list_popover_layout(automation, "zh 1280x860 task list audio fade running")
     ctx.capture_scene(automation, "video-editing-09-audio-fade-task-running.png")
 
     rd.click_selector(automation, f'[data-testid="task-action-cancel-{cancel_job_id}"]')
-    _wait_local_job(automation, project_id, cancel_job_id, lambda j: j.get("status") == "cancelled", "audio_fade job cancelled")
+    wait_local_job(automation, cancel_job_id, lambda j: j.get("status") == "cancelled", "audio_fade job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after audio fade cancel", absent=True)
     leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after audio_fade cancel, got {leftover}"
-    assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
-    assert _blobs_count(db_path) == blobs_before
-    _close_task_list(automation, rd)
+    assert len(canvas_entries_by_id(automation, project_id)) == nodes_before
+    assert blobs_count(db_path) == blobs_before
+    close_task_list(automation, rd)
 
     # 9. 撤销 move_nodes 后等待后台 OGG audio_fade 落盘，验证重做栈完好保留且重做不损新节点
-    before_move = _canvas_entries_by_id(automation, project_id)[move_target_id]
+    before_move = canvas_entries_by_id(automation, project_id)[move_target_id]
     moved_x = before_move["x"] + 90
     moved_y = before_move["y"] + 45
     dom.mygo_call(
@@ -803,7 +818,7 @@ def run_audio_fade_flow(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("id") != cancel_job_id
                 and j.get("operation") == "audio_fade"
                 and j.get("source_node_id") == stress_id
@@ -817,7 +832,7 @@ def run_audio_fade_flow(
     )
     ogg_job_id = str(active_ogg_job["id"])
 
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True)
     wait_for(
         automation,
@@ -826,8 +841,8 @@ def run_audio_fade_flow(
         "move_nodes pushed to redo stack while audio_fade active",
     )
 
-    ogg_job = _wait_local_job(
-        automation, project_id, ogg_job_id, lambda j: j.get("status") == "succeeded", "OGG audio_fade succeeded", timeout=45.0,
+    ogg_job = wait_local_job(
+        automation, ogg_job_id, lambda j: j.get("status") == "succeeded", "OGG audio_fade succeeded", timeout=45.0,
     )
     ogg_out_id = str(ogg_job["output_node_id"])
     wait_for(
@@ -840,7 +855,7 @@ def run_audio_fade_flow(
     undo_state = dom.mygo_call(automation, "Undo.State", project_id)
     assert undo_state["can_redo"] is True and undo_state["next_redo_kind"] == "move_nodes", undo_state
 
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True, shift=True)
     wait_for(
         automation,
@@ -900,7 +915,7 @@ def run_narrow_locale_audio_fade_flow(
     )
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_focus(automation, rd)
+        ensure_focus(automation, rd)
         dom.open_node_action_edit_menu(automation, stress_id, rd=rd)
         dom.wait_selector(automation, "[data-testid=node-action-bar-fade-audio]", f"{locale_tag} audio fade menu", visible=True)
         expected_menu_label = "音频淡入淡出" if is_zh else "Audio Fade"
@@ -920,12 +935,12 @@ def run_narrow_locale_audio_fade_flow(
         rd.click_selector(automation, "[data-testid=audio-fade-confirm]")
         dom.wait_selector(automation, "[data-testid=audio-fade-modal]", f"{locale_tag} narrow audio fade modal closed", absent=True)
 
-        _open_task_list(automation, rd)
+        open_task_list(automation, rd)
         running_job = wait_until(
             lambda: next(
                 (
                     j
-                    for j in _list_project_tasks(automation, project_id)
+                    for j in list_project_tasks(automation, project_id)
                     if j.get("operation") == "audio_fade"
                     and j.get("source_node_id") == stress_id
                     and j.get("status") == "running"
@@ -955,13 +970,13 @@ def run_narrow_locale_audio_fade_flow(
             interval=0.05,
         )
         assert chip_pattern.match(chip_text), chip_text
-        _assert_task_list_popover_layout(automation, f"{locale_tag} 860x560 task list audio fade running", check_no_cjk=not is_zh)
+        assert_task_list_popover_layout(automation, f"{locale_tag} 860x560 task list audio fade running", check_no_cjk=not is_zh)
 
         rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_id}"]')
-        _wait_local_job(automation, project_id, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow audio fade cancelled")
+        wait_local_job(automation, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow audio fade cancelled")
         leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
         assert leftover == [], f"expected zero leftover temp entries after narrow cancel, got {leftover}"
-        _close_task_list(automation, rd)
+        close_task_list(automation, rd)
 
         # 3. 英文窄视口完成单侧淡入（淡出为 0 -> None），验证冻结英文命名与英文 Source Info
         if not is_zh:
@@ -990,7 +1005,7 @@ def run_narrow_locale_audio_fade_flow(
                 lambda: next(
                     (
                         j
-                        for j in _list_project_tasks(automation, project_id)
+                        for j in list_project_tasks(automation, project_id)
                         if j.get("operation") == "audio_fade"
                         and j.get("source_node_id") == short_id
                         and j.get("status") == "succeeded"
@@ -1006,7 +1021,7 @@ def run_narrow_locale_audio_fade_flow(
                 f"return Boolean(document.querySelector('[data-id=\"{out_id}\"]'));",
                 "en narrow faded audio node rendered",
             )
-            out_entry = _canvas_entries_by_id(automation, project_id)[out_id]
+            out_entry = canvas_entries_by_id(automation, project_id)[out_id]
             assert out_entry["node"]["name"] == f"{short_name} · Fade", (out_entry["node"]["name"], short_name)
             _assert_audio_node_default_size(automation, out_id, out_entry)
             _verify_audio_fade_derivation_db(

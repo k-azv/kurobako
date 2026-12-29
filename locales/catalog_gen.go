@@ -25174,13 +25174,13 @@ func (msgs Messages) ErrVideoSpeedInvalidParams() string {
 	return Catalog.Format(msgs.locale, "errVideoSpeedInvalidParams", nil)
 }
 
-// ErrVideoSpeedUnchanged says "Playback is still 1× normal. Change the mode or speed before processing"
+// ErrVideoSpeedUnchanged says "Playback is still 1× normal. Change the direction or speed before applying speed"
 // in the language the app shows.
 //
 // Error when submitting normal 1x playback with no timeline transformation.
 func ErrVideoSpeedUnchanged() string { return In(i18n.Locale()).ErrVideoSpeedUnchanged() }
 
-// ErrVideoSpeedUnchanged says "Playback is still 1× normal. Change the mode or speed before processing"
+// ErrVideoSpeedUnchanged says "Playback is still 1× normal. Change the direction or speed before applying speed"
 // in the language of msgs.
 //
 // Error when submitting normal 1x playback with no timeline transformation.
@@ -25204,20 +25204,20 @@ func (msgs Messages) ErrVideoSpeedReverseTooLong() string {
 	return Catalog.Format(msgs.locale, "errVideoSpeedReverseTooLong", nil)
 }
 
-// ErrVideoSpeedReverseMemoryLimit says "This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed"
+// ErrVideoSpeedReverseMemoryLimit says "This video is too large to reverse in memory. Trim it shorter first or use Normal speed"
 // in the language the app shows.
 //
-// Error when estimated decoded frame buffer memory for reverse or ping-pong
-// exceeds the safety limit.
+// Error when estimated memory required for reverse or ping-pong exceeds the
+// safety limit.
 func ErrVideoSpeedReverseMemoryLimit() string {
 	return In(i18n.Locale()).ErrVideoSpeedReverseMemoryLimit()
 }
 
-// ErrVideoSpeedReverseMemoryLimit says "This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed"
+// ErrVideoSpeedReverseMemoryLimit says "This video is too large to reverse in memory. Trim it shorter first or use Normal speed"
 // in the language of msgs.
 //
-// Error when estimated decoded frame buffer memory for reverse or ping-pong
-// exceeds the safety limit.
+// Error when estimated memory required for reverse or ping-pong exceeds the
+// safety limit.
 func (msgs Messages) ErrVideoSpeedReverseMemoryLimit() string {
 	return Catalog.Format(msgs.locale, "errVideoSpeedReverseMemoryLimit", nil)
 }
@@ -25384,7 +25384,7 @@ func (msgs Messages) ErrVideoOverlayTextFontUnavailable() string {
 	return Catalog.Format(msgs.locale, "errVideoOverlayTextFontUnavailable", nil)
 }
 
-// ErrVideoOverlayTextFilterUnavailable says "FFmpeg is missing subtitle rendering support with Unicode line breaking"
+// ErrVideoOverlayTextFilterUnavailable says "Subtitle rendering is unavailable in the current environment"
 // in the language the app shows.
 //
 // Error when the available FFmpeg build lacks a subtitles filter supporting
@@ -25393,7 +25393,7 @@ func ErrVideoOverlayTextFilterUnavailable() string {
 	return In(i18n.Locale()).ErrVideoOverlayTextFilterUnavailable()
 }
 
-// ErrVideoOverlayTextFilterUnavailable says "FFmpeg is missing subtitle rendering support with Unicode line breaking"
+// ErrVideoOverlayTextFilterUnavailable says "Subtitle rendering is unavailable in the current environment"
 // in the language of msgs.
 //
 // Error when the available FFmpeg build lacks a subtitles filter supporting
@@ -27518,34 +27518,6 @@ func (msgs Messages) VideoTrimSubmitFailed() string {
 	return Catalog.Format(msgs.locale, "videoTrimSubmitFailed", nil)
 }
 
-// VideoTrimTitle says "Trim Video"
-// in the language the app shows.
-//
-// Dialog title for the video trim modal.
-func VideoTrimTitle() string { return In(i18n.Locale()).VideoTrimTitle() }
-
-// VideoTrimTitle says "Trim Video"
-// in the language of msgs.
-//
-// Dialog title for the video trim modal.
-func (msgs Messages) VideoTrimTitle() string {
-	return Catalog.Format(msgs.locale, "videoTrimTitle", nil)
-}
-
-// VideoTrimClose says "Close"
-// in the language the app shows.
-//
-// Accessible label for the close button in the video trim modal.
-func VideoTrimClose() string { return In(i18n.Locale()).VideoTrimClose() }
-
-// VideoTrimClose says "Close"
-// in the language of msgs.
-//
-// Accessible label for the close button in the video trim modal.
-func (msgs Messages) VideoTrimClose() string {
-	return Catalog.Format(msgs.locale, "videoTrimClose", nil)
-}
-
 // VideoTrimCancel says "Cancel"
 // in the language the app shows.
 //
@@ -27560,16 +27532,16 @@ func (msgs Messages) VideoTrimCancel() string {
 	return Catalog.Format(msgs.locale, "videoTrimCancel", nil)
 }
 
-// VideoTrimConfirm says "Start Trim"
+// VideoTrimConfirm says "Trim Clip"
 // in the language the app shows.
 //
-// Primary submit button label in the video trim modal footer.
+// Primary submit button label for exporting the trimmed video clip.
 func VideoTrimConfirm() string { return In(i18n.Locale()).VideoTrimConfirm() }
 
-// VideoTrimConfirm says "Start Trim"
+// VideoTrimConfirm says "Trim Clip"
 // in the language of msgs.
 //
-// Primary submit button label in the video trim modal footer.
+// Primary submit button label for exporting the trimmed video clip.
 func (msgs Messages) VideoTrimConfirm() string {
 	return Catalog.Format(msgs.locale, "videoTrimConfirm", nil)
 }
@@ -27605,13 +27577,13 @@ func (msgs Messages) VideoTrimPause() string {
 // VideoTrimVideoAriaLabel says "Video trim preview"
 // in the language the app shows.
 //
-// Accessible label for the video player inside the video trim modal.
+// Accessible label for the video player inside the video trim tool.
 func VideoTrimVideoAriaLabel() string { return In(i18n.Locale()).VideoTrimVideoAriaLabel() }
 
 // VideoTrimVideoAriaLabel says "Video trim preview"
 // in the language of msgs.
 //
-// Accessible label for the video player inside the video trim modal.
+// Accessible label for the video player inside the video trim tool.
 func (msgs Messages) VideoTrimVideoAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoTrimVideoAriaLabel", nil)
 }
@@ -27619,13 +27591,13 @@ func (msgs Messages) VideoTrimVideoAriaLabel() string {
 // VideoTrimVideoLoadFailed says "Failed to load video preview"
 // in the language the app shows.
 //
-// Error alert shown when the video element fails to load in the trim modal.
+// Error alert shown when the video element fails to load in the trim tool.
 func VideoTrimVideoLoadFailed() string { return In(i18n.Locale()).VideoTrimVideoLoadFailed() }
 
 // VideoTrimVideoLoadFailed says "Failed to load video preview"
 // in the language of msgs.
 //
-// Error alert shown when the video element fails to load in the trim modal.
+// Error alert shown when the video element fails to load in the trim tool.
 func (msgs Messages) VideoTrimVideoLoadFailed() string {
 	return Catalog.Format(msgs.locale, "videoTrimVideoLoadFailed", nil)
 }
@@ -27644,34 +27616,30 @@ func (msgs Messages) VideoTrimTimelineAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoTrimTimelineAriaLabel", nil)
 }
 
-// VideoTrimHandleStart says "Trim start"
+// VideoTrimHandleStart says "In point handle"
 // in the language the app shows.
 //
-// Accessible label for the start (In) range slider handle in the trim
-// timeline.
+// Accessible label for the In range slider handle in the trim timeline.
 func VideoTrimHandleStart() string { return In(i18n.Locale()).VideoTrimHandleStart() }
 
-// VideoTrimHandleStart says "Trim start"
+// VideoTrimHandleStart says "In point handle"
 // in the language of msgs.
 //
-// Accessible label for the start (In) range slider handle in the trim
-// timeline.
+// Accessible label for the In range slider handle in the trim timeline.
 func (msgs Messages) VideoTrimHandleStart() string {
 	return Catalog.Format(msgs.locale, "videoTrimHandleStart", nil)
 }
 
-// VideoTrimHandleEnd says "Trim end"
+// VideoTrimHandleEnd says "Out point handle"
 // in the language the app shows.
 //
-// Accessible label for the end (Out) range slider handle in the trim
-// timeline.
+// Accessible label for the Out range slider handle in the trim timeline.
 func VideoTrimHandleEnd() string { return In(i18n.Locale()).VideoTrimHandleEnd() }
 
-// VideoTrimHandleEnd says "Trim end"
+// VideoTrimHandleEnd says "Out point handle"
 // in the language of msgs.
 //
-// Accessible label for the end (Out) range slider handle in the trim
-// timeline.
+// Accessible label for the Out range slider handle in the trim timeline.
 func (msgs Messages) VideoTrimHandleEnd() string {
 	return Catalog.Format(msgs.locale, "videoTrimHandleEnd", nil)
 }
@@ -27692,41 +27660,41 @@ func (msgs Messages) VideoTrimPlayhead() string {
 	return Catalog.Format(msgs.locale, "videoTrimPlayhead", nil)
 }
 
-// VideoTrimStartLabel says "Start"
+// VideoTrimStartLabel says "In"
 // in the language the app shows.
 //
-// Label for the trim start timestamp input.
+// Label for the trim In point timestamp input.
 func VideoTrimStartLabel() string { return In(i18n.Locale()).VideoTrimStartLabel() }
 
-// VideoTrimStartLabel says "Start"
+// VideoTrimStartLabel says "In"
 // in the language of msgs.
 //
-// Label for the trim start timestamp input.
+// Label for the trim In point timestamp input.
 func (msgs Messages) VideoTrimStartLabel() string {
 	return Catalog.Format(msgs.locale, "videoTrimStartLabel", nil)
 }
 
-// VideoTrimEndLabel says "End"
+// VideoTrimEndLabel says "Out"
 // in the language the app shows.
 //
-// Label for the trim end timestamp input.
+// Label for the trim Out point timestamp input.
 func VideoTrimEndLabel() string { return In(i18n.Locale()).VideoTrimEndLabel() }
 
-// VideoTrimEndLabel says "End"
+// VideoTrimEndLabel says "Out"
 // in the language of msgs.
 //
-// Label for the trim end timestamp input.
+// Label for the trim Out point timestamp input.
 func (msgs Messages) VideoTrimEndLabel() string {
 	return Catalog.Format(msgs.locale, "videoTrimEndLabel", nil)
 }
 
-// VideoTrimDurationLabel says "Clip Length"
+// VideoTrimDurationLabel says "Duration"
 // in the language the app shows.
 //
 // Label for the read-only trimmed clip duration readout.
 func VideoTrimDurationLabel() string { return In(i18n.Locale()).VideoTrimDurationLabel() }
 
-// VideoTrimDurationLabel says "Clip Length"
+// VideoTrimDurationLabel says "Duration"
 // in the language of msgs.
 //
 // Label for the read-only trimmed clip duration readout.
@@ -27734,30 +27702,34 @@ func (msgs Messages) VideoTrimDurationLabel() string {
 	return Catalog.Format(msgs.locale, "videoTrimDurationLabel", nil)
 }
 
-// VideoTrimSetIn says "Set In"
+// VideoTrimSetIn says "Mark In"
 // in the language the app shows.
 //
-// Button label that sets the trim start point to the current playhead time.
+// Tooltip and accessible label for setting the trim In point to the current
+// playhead time.
 func VideoTrimSetIn() string { return In(i18n.Locale()).VideoTrimSetIn() }
 
-// VideoTrimSetIn says "Set In"
+// VideoTrimSetIn says "Mark In"
 // in the language of msgs.
 //
-// Button label that sets the trim start point to the current playhead time.
+// Tooltip and accessible label for setting the trim In point to the current
+// playhead time.
 func (msgs Messages) VideoTrimSetIn() string {
 	return Catalog.Format(msgs.locale, "videoTrimSetIn", nil)
 }
 
-// VideoTrimSetOut says "Set Out"
+// VideoTrimSetOut says "Mark Out"
 // in the language the app shows.
 //
-// Button label that sets the trim end point to the current playhead time.
+// Tooltip and accessible label for setting the trim Out point to the
+// current playhead time.
 func VideoTrimSetOut() string { return In(i18n.Locale()).VideoTrimSetOut() }
 
-// VideoTrimSetOut says "Set Out"
+// VideoTrimSetOut says "Mark Out"
 // in the language of msgs.
 //
-// Button label that sets the trim end point to the current playhead time.
+// Tooltip and accessible label for setting the trim Out point to the
+// current playhead time.
 func (msgs Messages) VideoTrimSetOut() string {
 	return Catalog.Format(msgs.locale, "videoTrimSetOut", nil)
 }
@@ -27792,36 +27764,322 @@ func (msgs Messages) VideoTrimSourceTooShort() string {
 	return Catalog.Format(msgs.locale, "videoTrimSourceTooShort", nil)
 }
 
-// VideoTrimFullRangeHint says "Shorten the start or end time to enable trimming"
-// in the language the app shows.
-//
-// Hint explaining why the Start Trim button is disabled while the entire
-// source video is selected.
-func VideoTrimFullRangeHint() string { return In(i18n.Locale()).VideoTrimFullRangeHint() }
-
-// VideoTrimFullRangeHint says "Shorten the start or end time to enable trimming"
-// in the language of msgs.
-//
-// Hint explaining why the Start Trim button is disabled while the entire
-// source video is selected.
-func (msgs Messages) VideoTrimFullRangeHint() string {
-	return Catalog.Format(msgs.locale, "videoTrimFullRangeHint", nil)
-}
-
-// VideoTrimInvalidTimeFormat says "Use mm:ss.SSS or seconds format"
+// VideoTrimInvalidTimeFormat says "Use min:sec.ms or seconds"
 // in the language the app shows.
 //
 // Inline validation error shown when a user enters an unparseable timestamp
-// in the trim modal.
+// in the trim tool.
 func VideoTrimInvalidTimeFormat() string { return In(i18n.Locale()).VideoTrimInvalidTimeFormat() }
 
-// VideoTrimInvalidTimeFormat says "Use mm:ss.SSS or seconds format"
+// VideoTrimInvalidTimeFormat says "Use min:sec.ms or seconds"
 // in the language of msgs.
 //
 // Inline validation error shown when a user enters an unparseable timestamp
-// in the trim modal.
+// in the trim tool.
 func (msgs Messages) VideoTrimInvalidTimeFormat() string {
 	return Catalog.Format(msgs.locale, "videoTrimInvalidTimeFormat", nil)
+}
+
+// VideoTrimRangeSection says "Trim Range"
+// in the language the app shows.
+//
+// Inspector section heading for trim range controls.
+func VideoTrimRangeSection() string { return In(i18n.Locale()).VideoTrimRangeSection() }
+
+// VideoTrimRangeSection says "Trim Range"
+// in the language of msgs.
+//
+// Inspector section heading for trim range controls.
+func (msgs Messages) VideoTrimRangeSection() string {
+	return Catalog.Format(msgs.locale, "videoTrimRangeSection", nil)
+}
+
+// VideoTrimSourceDurationLabel says "Source"
+// in the language the app shows.
+//
+// Label for the read-only source video duration readout in the trim
+// inspector.
+func VideoTrimSourceDurationLabel() string { return In(i18n.Locale()).VideoTrimSourceDurationLabel() }
+
+// VideoTrimSourceDurationLabel says "Source"
+// in the language of msgs.
+//
+// Label for the read-only source video duration readout in the trim
+// inspector.
+func (msgs Messages) VideoTrimSourceDurationLabel() string {
+	return Catalog.Format(msgs.locale, "videoTrimSourceDurationLabel", nil)
+}
+
+// VideoTrimResetRange says "Reset trim range"
+// in the language the app shows.
+//
+// Tooltip and accessible label for resetting the trim range section.
+func VideoTrimResetRange() string { return In(i18n.Locale()).VideoTrimResetRange() }
+
+// VideoTrimResetRange says "Reset trim range"
+// in the language of msgs.
+//
+// Tooltip and accessible label for resetting the trim range section.
+func (msgs Messages) VideoTrimResetRange() string {
+	return Catalog.Format(msgs.locale, "videoTrimResetRange", nil)
+}
+
+// VideoTrimOutputDurationAria says "Output duration"
+// in the language the app shows.
+//
+// Accessible label for the output duration readout in the video viewer
+// header.
+func VideoTrimOutputDurationAria() string { return In(i18n.Locale()).VideoTrimOutputDurationAria() }
+
+// VideoTrimOutputDurationAria says "Output duration"
+// in the language of msgs.
+//
+// Accessible label for the output duration readout in the video viewer
+// header.
+func (msgs Messages) VideoTrimOutputDurationAria() string {
+	return Catalog.Format(msgs.locale, "videoTrimOutputDurationAria", nil)
+}
+
+// VideoTrimPlayheadAria says "Current playhead timecode"
+// in the language the app shows.
+//
+// Accessible label for the current playhead timecode readout.
+func VideoTrimPlayheadAria() string { return In(i18n.Locale()).VideoTrimPlayheadAria() }
+
+// VideoTrimPlayheadAria says "Current playhead timecode"
+// in the language of msgs.
+//
+// Accessible label for the current playhead timecode readout.
+func (msgs Messages) VideoTrimPlayheadAria() string {
+	return Catalog.Format(msgs.locale, "videoTrimPlayheadAria", nil)
+}
+
+// VideoEditorTitle says "Video Editor"
+// in the language the app shows.
+//
+// Dialog title for the unified video editing workbench.
+func VideoEditorTitle() string { return In(i18n.Locale()).VideoEditorTitle() }
+
+// VideoEditorTitle says "Video Editor"
+// in the language of msgs.
+//
+// Dialog title for the unified video editing workbench.
+func (msgs Messages) VideoEditorTitle() string {
+	return Catalog.Format(msgs.locale, "videoEditorTitle", nil)
+}
+
+// VideoEditorToolNavAriaLabel says "Video editing tools"
+// in the language the app shows.
+//
+// Accessible label for the mode bar switching between video editing tools.
+func VideoEditorToolNavAriaLabel() string { return In(i18n.Locale()).VideoEditorToolNavAriaLabel() }
+
+// VideoEditorToolNavAriaLabel says "Video editing tools"
+// in the language of msgs.
+//
+// Accessible label for the mode bar switching between video editing tools.
+func (msgs Messages) VideoEditorToolNavAriaLabel() string {
+	return Catalog.Format(msgs.locale, "videoEditorToolNavAriaLabel", nil)
+}
+
+// VideoEditorToolTrim says "Trim"
+// in the language the app shows.
+//
+// Short tab label for the Trim tool inside the video editing workbench.
+func VideoEditorToolTrim() string { return In(i18n.Locale()).VideoEditorToolTrim() }
+
+// VideoEditorToolTrim says "Trim"
+// in the language of msgs.
+//
+// Short tab label for the Trim tool inside the video editing workbench.
+func (msgs Messages) VideoEditorToolTrim() string {
+	return Catalog.Format(msgs.locale, "videoEditorToolTrim", nil)
+}
+
+// VideoEditorToolSpeed says "Speed"
+// in the language the app shows.
+//
+// Short tab label for the Speed tool inside the video editing workbench.
+func VideoEditorToolSpeed() string { return In(i18n.Locale()).VideoEditorToolSpeed() }
+
+// VideoEditorToolSpeed says "Speed"
+// in the language of msgs.
+//
+// Short tab label for the Speed tool inside the video editing workbench.
+func (msgs Messages) VideoEditorToolSpeed() string {
+	return Catalog.Format(msgs.locale, "videoEditorToolSpeed", nil)
+}
+
+// VideoEditorToolMux says "Audio"
+// in the language the app shows.
+//
+// Short tab label for the Audio Mux tool inside the video editing
+// workbench.
+func VideoEditorToolMux() string { return In(i18n.Locale()).VideoEditorToolMux() }
+
+// VideoEditorToolMux says "Audio"
+// in the language of msgs.
+//
+// Short tab label for the Audio Mux tool inside the video editing
+// workbench.
+func (msgs Messages) VideoEditorToolMux() string {
+	return Catalog.Format(msgs.locale, "videoEditorToolMux", nil)
+}
+
+// VideoEditorToolText says "Titles"
+// in the language the app shows.
+//
+// Short tab label for the Titles & Subtitles tool inside the video editing
+// workbench.
+func VideoEditorToolText() string { return In(i18n.Locale()).VideoEditorToolText() }
+
+// VideoEditorToolText says "Titles"
+// in the language of msgs.
+//
+// Short tab label for the Titles & Subtitles tool inside the video editing
+// workbench.
+func (msgs Messages) VideoEditorToolText() string {
+	return Catalog.Format(msgs.locale, "videoEditorToolText", nil)
+}
+
+// VideoEditorToolWatermark says "Watermark"
+// in the language the app shows.
+//
+// Short tab label for the Image Watermark tool inside the video editing
+// workbench.
+func VideoEditorToolWatermark() string { return In(i18n.Locale()).VideoEditorToolWatermark() }
+
+// VideoEditorToolWatermark says "Watermark"
+// in the language of msgs.
+//
+// Short tab label for the Image Watermark tool inside the video editing
+// workbench.
+func (msgs Messages) VideoEditorToolWatermark() string {
+	return Catalog.Format(msgs.locale, "videoEditorToolWatermark", nil)
+}
+
+// VideoEditorTrackSubtitle says "Titles"
+// in the language the app shows.
+//
+// Read-only timeline track label for the subtitle track T1.
+func VideoEditorTrackSubtitle() string { return In(i18n.Locale()).VideoEditorTrackSubtitle() }
+
+// VideoEditorTrackSubtitle says "Titles"
+// in the language of msgs.
+//
+// Read-only timeline track label for the subtitle track T1.
+func (msgs Messages) VideoEditorTrackSubtitle() string {
+	return Catalog.Format(msgs.locale, "videoEditorTrackSubtitle", nil)
+}
+
+// VideoEditorTrackVideo says "Video"
+// in the language the app shows.
+//
+// Read-only timeline track label for the primary video track V1.
+func VideoEditorTrackVideo() string { return In(i18n.Locale()).VideoEditorTrackVideo() }
+
+// VideoEditorTrackVideo says "Video"
+// in the language of msgs.
+//
+// Read-only timeline track label for the primary video track V1.
+func (msgs Messages) VideoEditorTrackVideo() string {
+	return Catalog.Format(msgs.locale, "videoEditorTrackVideo", nil)
+}
+
+// VideoEditorTrackAudio says "Audio"
+// in the language the app shows.
+//
+// Read-only timeline track label for the source audio track A1.
+func VideoEditorTrackAudio() string { return In(i18n.Locale()).VideoEditorTrackAudio() }
+
+// VideoEditorTrackAudio says "Audio"
+// in the language of msgs.
+//
+// Read-only timeline track label for the source audio track A1.
+func (msgs Messages) VideoEditorTrackAudio() string {
+	return Catalog.Format(msgs.locale, "videoEditorTrackAudio", nil)
+}
+
+// VideoEditorTrackNewAudio says "New Audio"
+// in the language the app shows.
+//
+// Read-only timeline track label for the overlay audio track A2.
+func VideoEditorTrackNewAudio() string { return In(i18n.Locale()).VideoEditorTrackNewAudio() }
+
+// VideoEditorTrackNewAudio says "New Audio"
+// in the language of msgs.
+//
+// Read-only timeline track label for the overlay audio track A2.
+func (msgs Messages) VideoEditorTrackNewAudio() string {
+	return Catalog.Format(msgs.locale, "videoEditorTrackNewAudio", nil)
+}
+
+// VideoEditorTrackWatermark says "Overlay"
+// in the language the app shows.
+//
+// Read-only timeline track label for the watermark overlay track V2.
+func VideoEditorTrackWatermark() string { return In(i18n.Locale()).VideoEditorTrackWatermark() }
+
+// VideoEditorTrackWatermark says "Overlay"
+// in the language of msgs.
+//
+// Read-only timeline track label for the watermark overlay track V2.
+func (msgs Messages) VideoEditorTrackWatermark() string {
+	return Catalog.Format(msgs.locale, "videoEditorTrackWatermark", nil)
+}
+
+// VideoEditorUnsavedDiscardAndSwitch says "Discard & Switch"
+// in the language the app shows.
+//
+// Discard button label when switching tools with unsaved edits in the video
+// workbench.
+func VideoEditorUnsavedDiscardAndSwitch() string {
+	return In(i18n.Locale()).VideoEditorUnsavedDiscardAndSwitch()
+}
+
+// VideoEditorUnsavedDiscardAndSwitch says "Discard & Switch"
+// in the language of msgs.
+//
+// Discard button label when switching tools with unsaved edits in the video
+// workbench.
+func (msgs Messages) VideoEditorUnsavedDiscardAndSwitch() string {
+	return Catalog.Format(msgs.locale, "videoEditorUnsavedDiscardAndSwitch", nil)
+}
+
+// VideoEditorUnsavedSwitchDescription says "Unsaved edits in this tool will be lost if you switch"
+// in the language the app shows.
+//
+// Description in the unsaved confirmation dialog when switching tools in
+// the video workbench.
+func VideoEditorUnsavedSwitchDescription() string {
+	return In(i18n.Locale()).VideoEditorUnsavedSwitchDescription()
+}
+
+// VideoEditorUnsavedSwitchDescription says "Unsaved edits in this tool will be lost if you switch"
+// in the language of msgs.
+//
+// Description in the unsaved confirmation dialog when switching tools in
+// the video workbench.
+func (msgs Messages) VideoEditorUnsavedSwitchDescription() string {
+	return Catalog.Format(msgs.locale, "videoEditorUnsavedSwitchDescription", nil)
+}
+
+// VideoEditorUnsavedExitDescription says "Unsaved edits in this tool will be lost if you close"
+// in the language the app shows.
+//
+// Description in the unsaved confirmation dialog when closing the video
+// workbench.
+func VideoEditorUnsavedExitDescription() string {
+	return In(i18n.Locale()).VideoEditorUnsavedExitDescription()
+}
+
+// VideoEditorUnsavedExitDescription says "Unsaved edits in this tool will be lost if you close"
+// in the language of msgs.
+//
+// Description in the unsaved confirmation dialog when closing the video
+// workbench.
+func (msgs Messages) VideoEditorUnsavedExitDescription() string {
+	return Catalog.Format(msgs.locale, "videoEditorUnsavedExitDescription", nil)
 }
 
 // ViewerDerivationOpVideoTrim says "Trim Video"
@@ -28320,27 +28578,13 @@ func (msgs Messages) VideoMuxSubmitFailed() string {
 	return Catalog.Format(msgs.locale, "videoMuxSubmitFailed", nil)
 }
 
-// VideoMuxTitle says "Mux Audio"
-// in the language the app shows.
-//
-// Title of the video audio mux modal.
-func VideoMuxTitle() string { return In(i18n.Locale()).VideoMuxTitle() }
-
-// VideoMuxTitle says "Mux Audio"
-// in the language of msgs.
-//
-// Title of the video audio mux modal.
-func (msgs Messages) VideoMuxTitle() string {
-	return Catalog.Format(msgs.locale, "videoMuxTitle", nil)
-}
-
-// VideoMuxConfirm says "Start Mux"
+// VideoMuxConfirm says "Mix Audio"
 // in the language the app shows.
 //
 // Primary confirm button label to queue a video audio mux job.
 func VideoMuxConfirm() string { return In(i18n.Locale()).VideoMuxConfirm() }
 
-// VideoMuxConfirm says "Start Mux"
+// VideoMuxConfirm says "Mix Audio"
 // in the language of msgs.
 //
 // Primary confirm button label to queue a video audio mux job.
@@ -28436,34 +28680,6 @@ func (msgs Messages) VideoMuxTimelineAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoMuxTimelineAriaLabel", nil)
 }
 
-// VideoMuxTrackVideoLabel says "Video"
-// in the language the app shows.
-//
-// Label for the source video track row in the mux alignment timeline.
-func VideoMuxTrackVideoLabel() string { return In(i18n.Locale()).VideoMuxTrackVideoLabel() }
-
-// VideoMuxTrackVideoLabel says "Video"
-// in the language of msgs.
-//
-// Label for the source video track row in the mux alignment timeline.
-func (msgs Messages) VideoMuxTrackVideoLabel() string {
-	return Catalog.Format(msgs.locale, "videoMuxTrackVideoLabel", nil)
-}
-
-// VideoMuxTrackAudioLabel says "New Audio"
-// in the language the app shows.
-//
-// Label for the selected new audio track row in the mux alignment timeline.
-func VideoMuxTrackAudioLabel() string { return In(i18n.Locale()).VideoMuxTrackAudioLabel() }
-
-// VideoMuxTrackAudioLabel says "New Audio"
-// in the language of msgs.
-//
-// Label for the selected new audio track row in the mux alignment timeline.
-func (msgs Messages) VideoMuxTrackAudioLabel() string {
-	return Catalog.Format(msgs.locale, "videoMuxTrackAudioLabel", nil)
-}
-
 // VideoMuxTrackLoopBadge says "Loop ×{count}"
 // in the language the app shows.
 //
@@ -28496,20 +28712,6 @@ func (msgs Messages) VideoMuxTrackTrimmedLabel() string {
 	return Catalog.Format(msgs.locale, "videoMuxTrackTrimmedLabel", nil)
 }
 
-// VideoMuxAudioSectionLabel says "Audio Track"
-// in the language the app shows.
-//
-// Section label for the selected audio track control in the mux modal.
-func VideoMuxAudioSectionLabel() string { return In(i18n.Locale()).VideoMuxAudioSectionLabel() }
-
-// VideoMuxAudioSectionLabel says "Audio Track"
-// in the language of msgs.
-//
-// Section label for the selected audio track control in the mux modal.
-func (msgs Messages) VideoMuxAudioSectionLabel() string {
-	return Catalog.Format(msgs.locale, "videoMuxAudioSectionLabel", nil)
-}
-
 // VideoMuxAudioUnselected says "No audio track selected"
 // in the language the app shows.
 //
@@ -28522,36 +28724,6 @@ func VideoMuxAudioUnselected() string { return In(i18n.Locale()).VideoMuxAudioUn
 // Placeholder text shown before the user picks an audio track to mux.
 func (msgs Messages) VideoMuxAudioUnselected() string {
 	return Catalog.Format(msgs.locale, "videoMuxAudioUnselected", nil)
-}
-
-// VideoMuxChooseAudio says "Choose Audio"
-// in the language the app shows.
-//
-// Button label to open the in-place audio picker when no track is selected.
-func VideoMuxChooseAudio() string { return In(i18n.Locale()).VideoMuxChooseAudio() }
-
-// VideoMuxChooseAudio says "Choose Audio"
-// in the language of msgs.
-//
-// Button label to open the in-place audio picker when no track is selected.
-func (msgs Messages) VideoMuxChooseAudio() string {
-	return Catalog.Format(msgs.locale, "videoMuxChooseAudio", nil)
-}
-
-// VideoMuxChangeAudio says "Change Audio"
-// in the language the app shows.
-//
-// Button label to open the in-place audio picker to replace the selected
-// track.
-func VideoMuxChangeAudio() string { return In(i18n.Locale()).VideoMuxChangeAudio() }
-
-// VideoMuxChangeAudio says "Change Audio"
-// in the language of msgs.
-//
-// Button label to open the in-place audio picker to replace the selected
-// track.
-func (msgs Messages) VideoMuxChangeAudio() string {
-	return Catalog.Format(msgs.locale, "videoMuxChangeAudio", nil)
 }
 
 // VideoMuxProbePending says "Checking original audio..."
@@ -28600,18 +28772,276 @@ func (msgs Messages) VideoMuxProbeFailedHint() string {
 	return Catalog.Format(msgs.locale, "videoMuxProbeFailedHint", nil)
 }
 
-// VideoMuxVolumeLabel says "Volume Balance"
+// VideoMuxMediaSection says "Audio Clip"
 // in the language the app shows.
 //
-// Section label for original and new audio volume sliders.
-func VideoMuxVolumeLabel() string { return In(i18n.Locale()).VideoMuxVolumeLabel() }
+// Inspector section heading for selecting or replacing the audio clip.
+func VideoMuxMediaSection() string { return In(i18n.Locale()).VideoMuxMediaSection() }
 
-// VideoMuxVolumeLabel says "Volume Balance"
+// VideoMuxMediaSection says "Audio Clip"
 // in the language of msgs.
 //
-// Section label for original and new audio volume sliders.
-func (msgs Messages) VideoMuxVolumeLabel() string {
-	return Catalog.Format(msgs.locale, "videoMuxVolumeLabel", nil)
+// Inspector section heading for selecting or replacing the audio clip.
+func (msgs Messages) VideoMuxMediaSection() string {
+	return Catalog.Format(msgs.locale, "videoMuxMediaSection", nil)
+}
+
+// VideoMuxMixSection says "Mix & Clip Volume"
+// in the language the app shows.
+//
+// Inspector section heading for mix mode and per-track volume sliders.
+func VideoMuxMixSection() string { return In(i18n.Locale()).VideoMuxMixSection() }
+
+// VideoMuxMixSection says "Mix & Clip Volume"
+// in the language of msgs.
+//
+// Inspector section heading for mix mode and per-track volume sliders.
+func (msgs Messages) VideoMuxMixSection() string {
+	return Catalog.Format(msgs.locale, "videoMuxMixSection", nil)
+}
+
+// VideoMuxAlignSection says "Timing & Alignment"
+// in the language the app shows.
+//
+// Inspector section heading for audio start offset, alignment presets, and
+// duration policy.
+func VideoMuxAlignSection() string { return In(i18n.Locale()).VideoMuxAlignSection() }
+
+// VideoMuxAlignSection says "Timing & Alignment"
+// in the language of msgs.
+//
+// Inspector section heading for audio start offset, alignment presets, and
+// duration policy.
+func (msgs Messages) VideoMuxAlignSection() string {
+	return Catalog.Format(msgs.locale, "videoMuxAlignSection", nil)
+}
+
+// VideoMuxResetMix says "Reset mix and volume"
+// in the language the app shows.
+//
+// Tooltip and aria-label for resetting mix mode and track volumes.
+func VideoMuxResetMix() string { return In(i18n.Locale()).VideoMuxResetMix() }
+
+// VideoMuxResetMix says "Reset mix and volume"
+// in the language of msgs.
+//
+// Tooltip and aria-label for resetting mix mode and track volumes.
+func (msgs Messages) VideoMuxResetMix() string {
+	return Catalog.Format(msgs.locale, "videoMuxResetMix", nil)
+}
+
+// VideoMuxResetAlign says "Reset alignment"
+// in the language the app shows.
+//
+// Tooltip and aria-label for resetting start offset and duration policy.
+func VideoMuxResetAlign() string { return In(i18n.Locale()).VideoMuxResetAlign() }
+
+// VideoMuxResetAlign says "Reset alignment"
+// in the language of msgs.
+//
+// Tooltip and aria-label for resetting start offset and duration policy.
+func (msgs Messages) VideoMuxResetAlign() string {
+	return Catalog.Format(msgs.locale, "videoMuxResetAlign", nil)
+}
+
+// VideoMuxChooseShort says "Choose"
+// in the language the app shows.
+//
+// Compact button label to pick an audio clip in the inspector.
+func VideoMuxChooseShort() string { return In(i18n.Locale()).VideoMuxChooseShort() }
+
+// VideoMuxChooseShort says "Choose"
+// in the language of msgs.
+//
+// Compact button label to pick an audio clip in the inspector.
+func (msgs Messages) VideoMuxChooseShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxChooseShort", nil)
+}
+
+// VideoMuxChangeShort says "Change"
+// in the language the app shows.
+//
+// Compact button label to replace the selected audio clip in the inspector.
+func VideoMuxChangeShort() string { return In(i18n.Locale()).VideoMuxChangeShort() }
+
+// VideoMuxChangeShort says "Change"
+// in the language of msgs.
+//
+// Compact button label to replace the selected audio clip in the inspector.
+func (msgs Messages) VideoMuxChangeShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxChangeShort", nil)
+}
+
+// VideoMuxModeReplaceShort says "Replace"
+// in the language the app shows.
+//
+// Short segmented option label for replacing original video audio.
+func VideoMuxModeReplaceShort() string { return In(i18n.Locale()).VideoMuxModeReplaceShort() }
+
+// VideoMuxModeReplaceShort says "Replace"
+// in the language of msgs.
+//
+// Short segmented option label for replacing original video audio.
+func (msgs Messages) VideoMuxModeReplaceShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxModeReplaceShort", nil)
+}
+
+// VideoMuxModeMixShort says "Mix"
+// in the language the app shows.
+//
+// Short segmented option label for mixing with original video audio.
+func VideoMuxModeMixShort() string { return In(i18n.Locale()).VideoMuxModeMixShort() }
+
+// VideoMuxModeMixShort says "Mix"
+// in the language of msgs.
+//
+// Short segmented option label for mixing with original video audio.
+func (msgs Messages) VideoMuxModeMixShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxModeMixShort", nil)
+}
+
+// VideoMuxOrigShort says "Original"
+// in the language the app shows.
+//
+// Compact inspector row label for original video audio volume.
+func VideoMuxOrigShort() string { return In(i18n.Locale()).VideoMuxOrigShort() }
+
+// VideoMuxOrigShort says "Original"
+// in the language of msgs.
+//
+// Compact inspector row label for original video audio volume.
+func (msgs Messages) VideoMuxOrigShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxOrigShort", nil)
+}
+
+// VideoMuxNewShort says "New Track"
+// in the language the app shows.
+//
+// Compact inspector row label for new audio track volume.
+func VideoMuxNewShort() string { return In(i18n.Locale()).VideoMuxNewShort() }
+
+// VideoMuxNewShort says "New Track"
+// in the language of msgs.
+//
+// Compact inspector row label for new audio track volume.
+func (msgs Messages) VideoMuxNewShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxNewShort", nil)
+}
+
+// VideoMuxPolicyMatchShort says "Match"
+// in the language the app shows.
+//
+// Short segmented option label for matching the source video duration.
+func VideoMuxPolicyMatchShort() string { return In(i18n.Locale()).VideoMuxPolicyMatchShort() }
+
+// VideoMuxPolicyMatchShort says "Match"
+// in the language of msgs.
+//
+// Short segmented option label for matching the source video duration.
+func (msgs Messages) VideoMuxPolicyMatchShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxPolicyMatchShort", nil)
+}
+
+// VideoMuxPolicyLoopShort says "Loop"
+// in the language the app shows.
+//
+// Short segmented option label for looping audio to fill the video
+// duration.
+func VideoMuxPolicyLoopShort() string { return In(i18n.Locale()).VideoMuxPolicyLoopShort() }
+
+// VideoMuxPolicyLoopShort says "Loop"
+// in the language of msgs.
+//
+// Short segmented option label for looping audio to fill the video
+// duration.
+func (msgs Messages) VideoMuxPolicyLoopShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxPolicyLoopShort", nil)
+}
+
+// VideoMuxPolicyShortestShort says "Shortest"
+// in the language the app shows.
+//
+// Short segmented option label for trimming output to the shorter track.
+func VideoMuxPolicyShortestShort() string { return In(i18n.Locale()).VideoMuxPolicyShortestShort() }
+
+// VideoMuxPolicyShortestShort says "Shortest"
+// in the language of msgs.
+//
+// Short segmented option label for trimming output to the shorter track.
+func (msgs Messages) VideoMuxPolicyShortestShort() string {
+	return Catalog.Format(msgs.locale, "videoMuxPolicyShortestShort", nil)
+}
+
+// MediaPickerImportLocal says "Import Local File"
+// in the language the app shows.
+//
+// Header button label in the in-place media picker that opens the native
+// file dialog directly.
+func MediaPickerImportLocal() string { return In(i18n.Locale()).MediaPickerImportLocal() }
+
+// MediaPickerImportLocal says "Import Local File"
+// in the language of msgs.
+//
+// Header button label in the in-place media picker that opens the native
+// file dialog directly.
+func (msgs Messages) MediaPickerImportLocal() string {
+	return Catalog.Format(msgs.locale, "mediaPickerImportLocal", nil)
+}
+
+// MediaPickerTabCanvas says "Canvas"
+// in the language the app shows.
+//
+// Short tab label for current canvas nodes in the in-place media picker.
+func MediaPickerTabCanvas() string { return In(i18n.Locale()).MediaPickerTabCanvas() }
+
+// MediaPickerTabCanvas says "Canvas"
+// in the language of msgs.
+//
+// Short tab label for current canvas nodes in the in-place media picker.
+func (msgs Messages) MediaPickerTabCanvas() string {
+	return Catalog.Format(msgs.locale, "mediaPickerTabCanvas", nil)
+}
+
+// MediaPickerTabProject says "Project"
+// in the language the app shows.
+//
+// Short tab label for current project assets in the in-place media picker.
+func MediaPickerTabProject() string { return In(i18n.Locale()).MediaPickerTabProject() }
+
+// MediaPickerTabProject says "Project"
+// in the language of msgs.
+//
+// Short tab label for current project assets in the in-place media picker.
+func (msgs Messages) MediaPickerTabProject() string {
+	return Catalog.Format(msgs.locale, "mediaPickerTabProject", nil)
+}
+
+// MediaPickerTabLibrary says "Library"
+// in the language the app shows.
+//
+// Short tab label for library items in the in-place media picker.
+func MediaPickerTabLibrary() string { return In(i18n.Locale()).MediaPickerTabLibrary() }
+
+// MediaPickerTabLibrary says "Library"
+// in the language of msgs.
+//
+// Short tab label for library items in the in-place media picker.
+func (msgs Messages) MediaPickerTabLibrary() string {
+	return Catalog.Format(msgs.locale, "mediaPickerTabLibrary", nil)
+}
+
+// MediaPickerSearchPlaceholder says "Search name"
+// in the language the app shows.
+//
+// Short placeholder text for the search input in the in-place media picker.
+func MediaPickerSearchPlaceholder() string { return In(i18n.Locale()).MediaPickerSearchPlaceholder() }
+
+// MediaPickerSearchPlaceholder says "Search name"
+// in the language of msgs.
+//
+// Short placeholder text for the search input in the in-place media picker.
+func (msgs Messages) MediaPickerSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "mediaPickerSearchPlaceholder", nil)
 }
 
 // VideoMuxAlignStart says "Align Start"
@@ -28690,20 +29120,6 @@ func (msgs Messages) VideoMuxSourceTooShort() string {
 	return Catalog.Format(msgs.locale, "videoMuxSourceTooShort", nil)
 }
 
-// VideoMuxSelectAudioRequired says "Select an audio track to continue"
-// in the language the app shows.
-//
-// Inline validation hint when no audio track is selected.
-func VideoMuxSelectAudioRequired() string { return In(i18n.Locale()).VideoMuxSelectAudioRequired() }
-
-// VideoMuxSelectAudioRequired says "Select an audio track to continue"
-// in the language of msgs.
-//
-// Inline validation hint when no audio track is selected.
-func (msgs Messages) VideoMuxSelectAudioRequired() string {
-	return Catalog.Format(msgs.locale, "videoMuxSelectAudioRequired", nil)
-}
-
 // VideoMuxAudioInvalidDuration says "Selected audio has invalid duration"
 // in the language the app shows.
 //
@@ -28720,16 +29136,18 @@ func (msgs Messages) VideoMuxAudioInvalidDuration() string {
 	return Catalog.Format(msgs.locale, "videoMuxAudioInvalidDuration", nil)
 }
 
-// VideoMuxPickerTitle says "Choose Audio Track"
+// VideoMuxPickerTitle says "Select Audio Media"
 // in the language the app shows.
 //
-// Header title for the in-place audio picker view inside the mux modal.
+// Header title for the in-place audio picker view inside the video editing
+// workbench.
 func VideoMuxPickerTitle() string { return In(i18n.Locale()).VideoMuxPickerTitle() }
 
-// VideoMuxPickerTitle says "Choose Audio Track"
+// VideoMuxPickerTitle says "Select Audio Media"
 // in the language of msgs.
 //
-// Header title for the in-place audio picker view inside the mux modal.
+// Header title for the in-place audio picker view inside the video editing
+// workbench.
 func (msgs Messages) VideoMuxPickerTitle() string {
 	return Catalog.Format(msgs.locale, "videoMuxPickerTitle", nil)
 }
@@ -28737,7 +29155,8 @@ func (msgs Messages) VideoMuxPickerTitle() string {
 // VideoMuxPickerSourcesAriaLabel says "Audio source categories"
 // in the language the app shows.
 //
-// Accessible label for the four audio source tabs in the mux picker view.
+// Accessible label for the three audio source tabs in the in-place media
+// picker.
 func VideoMuxPickerSourcesAriaLabel() string {
 	return In(i18n.Locale()).VideoMuxPickerSourcesAriaLabel()
 }
@@ -28745,23 +29164,10 @@ func VideoMuxPickerSourcesAriaLabel() string {
 // VideoMuxPickerSourcesAriaLabel says "Audio source categories"
 // in the language of msgs.
 //
-// Accessible label for the four audio source tabs in the mux picker view.
+// Accessible label for the three audio source tabs in the in-place media
+// picker.
 func (msgs Messages) VideoMuxPickerSourcesAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoMuxPickerSourcesAriaLabel", nil)
-}
-
-// VideoMuxPickerLocalTab says "Local File"
-// in the language the app shows.
-//
-// Tab label for importing a local audio file in the mux picker view.
-func VideoMuxPickerLocalTab() string { return In(i18n.Locale()).VideoMuxPickerLocalTab() }
-
-// VideoMuxPickerLocalTab says "Local File"
-// in the language of msgs.
-//
-// Tab label for importing a local audio file in the mux picker view.
-func (msgs Messages) VideoMuxPickerLocalTab() string {
-	return Catalog.Format(msgs.locale, "videoMuxPickerLocalTab", nil)
 }
 
 // VideoMuxPickerSearchAriaLabel says "Search audio tracks"
@@ -28854,36 +29260,6 @@ func VideoMuxPickerAuditionPause(name string) string {
 // picker list.
 func (msgs Messages) VideoMuxPickerAuditionPause(name string) string {
 	return Catalog.Format(msgs.locale, "videoMuxPickerAuditionPause", map[string]any{"name": name})
-}
-
-// VideoMuxPickerLocalHint says "Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets"
-// in the language the app shows.
-//
-// Informational text describing supported audio formats and project asset
-// archival in the local file tab.
-func VideoMuxPickerLocalHint() string { return In(i18n.Locale()).VideoMuxPickerLocalHint() }
-
-// VideoMuxPickerLocalHint says "Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets"
-// in the language of msgs.
-//
-// Informational text describing supported audio formats and project asset
-// archival in the local file tab.
-func (msgs Messages) VideoMuxPickerLocalHint() string {
-	return Catalog.Format(msgs.locale, "videoMuxPickerLocalHint", nil)
-}
-
-// VideoMuxPickerChooseLocal says "Choose Audio File"
-// in the language the app shows.
-//
-// Button label to open the native audio file chooser dialog.
-func VideoMuxPickerChooseLocal() string { return In(i18n.Locale()).VideoMuxPickerChooseLocal() }
-
-// VideoMuxPickerChooseLocal says "Choose Audio File"
-// in the language of msgs.
-//
-// Button label to open the native audio file chooser dialog.
-func (msgs Messages) VideoMuxPickerChooseLocal() string {
-	return Catalog.Format(msgs.locale, "videoMuxPickerChooseLocal", nil)
 }
 
 // VideoMuxPickerImporting says "Importing audio..."
@@ -29036,13 +29412,13 @@ func (msgs Messages) ErrAudioFadeOverlap() string {
 	return Catalog.Format(msgs.locale, "errAudioFadeOverlap", nil)
 }
 
-// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before processing"
+// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before applying fade"
 // in the language the app shows.
 //
 // Error when both fade-in and fade-out durations are zero.
 func ErrAudioFadeUnchanged() string { return In(i18n.Locale()).ErrAudioFadeUnchanged() }
 
-// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before processing"
+// ErrAudioFadeUnchanged says "Set a fade-in or fade-out duration before applying fade"
 // in the language of msgs.
 //
 // Error when both fade-in and fade-out durations are zero.
@@ -29080,6 +29456,80 @@ func CanvasAudioFadeQueued(name string) string { return In(i18n.Locale()).Canvas
 // background.
 func (msgs Messages) CanvasAudioFadeQueued(name string) string {
 	return Catalog.Format(msgs.locale, "canvasAudioFadeQueued", map[string]any{"name": name})
+}
+
+// MediaEditorJumpToStart says "Jump to start"
+// in the language the app shows.
+//
+// Tooltip and accessible label for the transport button that jumps the
+// playhead to the start.
+func MediaEditorJumpToStart() string { return In(i18n.Locale()).MediaEditorJumpToStart() }
+
+// MediaEditorJumpToStart says "Jump to start"
+// in the language of msgs.
+//
+// Tooltip and accessible label for the transport button that jumps the
+// playhead to the start.
+func (msgs Messages) MediaEditorJumpToStart() string {
+	return Catalog.Format(msgs.locale, "mediaEditorJumpToStart", nil)
+}
+
+// MediaEditorLoop says "Loop playback"
+// in the language the app shows.
+//
+// Tooltip and accessible label for the transport button that toggles
+// looping playback.
+func MediaEditorLoop() string { return In(i18n.Locale()).MediaEditorLoop() }
+
+// MediaEditorLoop says "Loop playback"
+// in the language of msgs.
+//
+// Tooltip and accessible label for the transport button that toggles
+// looping playback.
+func (msgs Messages) MediaEditorLoop() string {
+	return Catalog.Format(msgs.locale, "mediaEditorLoop", nil)
+}
+
+// MediaEditorUnsavedTitle says "Discard unsaved changes?"
+// in the language the app shows.
+//
+// Title of the unsaved changes confirmation dialog in media editors.
+func MediaEditorUnsavedTitle() string { return In(i18n.Locale()).MediaEditorUnsavedTitle() }
+
+// MediaEditorUnsavedTitle says "Discard unsaved changes?"
+// in the language of msgs.
+//
+// Title of the unsaved changes confirmation dialog in media editors.
+func (msgs Messages) MediaEditorUnsavedTitle() string {
+	return Catalog.Format(msgs.locale, "mediaEditorUnsavedTitle", nil)
+}
+
+// MediaEditorUnsavedSubtitle says "Current adjustments have not been submitted yet"
+// in the language the app shows.
+//
+// Subtitle of the unsaved changes confirmation dialog in media editors.
+func MediaEditorUnsavedSubtitle() string { return In(i18n.Locale()).MediaEditorUnsavedSubtitle() }
+
+// MediaEditorUnsavedSubtitle says "Current adjustments have not been submitted yet"
+// in the language of msgs.
+//
+// Subtitle of the unsaved changes confirmation dialog in media editors.
+func (msgs Messages) MediaEditorUnsavedSubtitle() string {
+	return Catalog.Format(msgs.locale, "mediaEditorUnsavedSubtitle", nil)
+}
+
+// MediaEditorUnsavedDiscard says "Discard Changes"
+// in the language the app shows.
+//
+// Destructive action label in the media editor unsaved confirmation dialog.
+func MediaEditorUnsavedDiscard() string { return In(i18n.Locale()).MediaEditorUnsavedDiscard() }
+
+// MediaEditorUnsavedDiscard says "Discard Changes"
+// in the language of msgs.
+//
+// Destructive action label in the media editor unsaved confirmation dialog.
+func (msgs Messages) MediaEditorUnsavedDiscard() string {
+	return Catalog.Format(msgs.locale, "mediaEditorUnsavedDiscard", nil)
 }
 
 // AudioFadeSubmitFailed says "Failed to queue audio fade"
@@ -29138,13 +29588,13 @@ func (msgs Messages) AudioFadeCancel() string {
 	return Catalog.Format(msgs.locale, "audioFadeCancel", nil)
 }
 
-// AudioFadeConfirm says "Start Processing"
+// AudioFadeConfirm says "Apply Fade"
 // in the language the app shows.
 //
 // Primary submit button label in the audio fade modal footer.
 func AudioFadeConfirm() string { return In(i18n.Locale()).AudioFadeConfirm() }
 
-// AudioFadeConfirm says "Start Processing"
+// AudioFadeConfirm says "Apply Fade"
 // in the language of msgs.
 //
 // Primary submit button label in the audio fade modal footer.
@@ -29222,6 +29672,108 @@ func (msgs Messages) AudioFadeWaveformAriaLabel() string {
 	return Catalog.Format(msgs.locale, "audioFadeWaveformAriaLabel", nil)
 }
 
+// AudioFadeTotalDurationAria says "Total audio duration"
+// in the language the app shows.
+//
+// Accessible label for the total audio duration readout in the viewer
+// header.
+func AudioFadeTotalDurationAria() string { return In(i18n.Locale()).AudioFadeTotalDurationAria() }
+
+// AudioFadeTotalDurationAria says "Total audio duration"
+// in the language of msgs.
+//
+// Accessible label for the total audio duration readout in the viewer
+// header.
+func (msgs Messages) AudioFadeTotalDurationAria() string {
+	return Catalog.Format(msgs.locale, "audioFadeTotalDurationAria", nil)
+}
+
+// AudioFadePlayheadAria says "Current playhead timecode"
+// in the language the app shows.
+//
+// Accessible label for the current playhead timecode readout in the viewer
+// header.
+func AudioFadePlayheadAria() string { return In(i18n.Locale()).AudioFadePlayheadAria() }
+
+// AudioFadePlayheadAria says "Current playhead timecode"
+// in the language of msgs.
+//
+// Accessible label for the current playhead timecode readout in the viewer
+// header.
+func (msgs Messages) AudioFadePlayheadAria() string {
+	return Catalog.Format(msgs.locale, "audioFadePlayheadAria", nil)
+}
+
+// AudioFadeClipSection says "Audio Clip"
+// in the language the app shows.
+//
+// Inspector section title displaying clip metadata.
+func AudioFadeClipSection() string { return In(i18n.Locale()).AudioFadeClipSection() }
+
+// AudioFadeClipSection says "Audio Clip"
+// in the language of msgs.
+//
+// Inspector section title displaying clip metadata.
+func (msgs Messages) AudioFadeClipSection() string {
+	return Catalog.Format(msgs.locale, "audioFadeClipSection", nil)
+}
+
+// AudioFadeFormatLabel says "Format"
+// in the language the app shows.
+//
+// Label for the read-only audio file format row.
+func AudioFadeFormatLabel() string { return In(i18n.Locale()).AudioFadeFormatLabel() }
+
+// AudioFadeFormatLabel says "Format"
+// in the language of msgs.
+//
+// Label for the read-only audio file format row.
+func (msgs Messages) AudioFadeFormatLabel() string {
+	return Catalog.Format(msgs.locale, "audioFadeFormatLabel", nil)
+}
+
+// AudioFadeDurationLabel says "Duration"
+// in the language the app shows.
+//
+// Label for duration rows in the audio fade inspector.
+func AudioFadeDurationLabel() string { return In(i18n.Locale()).AudioFadeDurationLabel() }
+
+// AudioFadeDurationLabel says "Duration"
+// in the language of msgs.
+//
+// Label for duration rows in the audio fade inspector.
+func (msgs Messages) AudioFadeDurationLabel() string {
+	return Catalog.Format(msgs.locale, "audioFadeDurationLabel", nil)
+}
+
+// AudioFadeInSection says "Fade In"
+// in the language the app shows.
+//
+// Inspector section title for fade-in controls.
+func AudioFadeInSection() string { return In(i18n.Locale()).AudioFadeInSection() }
+
+// AudioFadeInSection says "Fade In"
+// in the language of msgs.
+//
+// Inspector section title for fade-in controls.
+func (msgs Messages) AudioFadeInSection() string {
+	return Catalog.Format(msgs.locale, "audioFadeInSection", nil)
+}
+
+// AudioFadeOutSection says "Fade Out"
+// in the language the app shows.
+//
+// Inspector section title for fade-out controls.
+func AudioFadeOutSection() string { return In(i18n.Locale()).AudioFadeOutSection() }
+
+// AudioFadeOutSection says "Fade Out"
+// in the language of msgs.
+//
+// Inspector section title for fade-out controls.
+func (msgs Messages) AudioFadeOutSection() string {
+	return Catalog.Format(msgs.locale, "audioFadeOutSection", nil)
+}
+
 // AudioFadeHandleIn says "Fade in duration"
 // in the language the app shows.
 //
@@ -29250,62 +29802,48 @@ func (msgs Messages) AudioFadeHandleOut() string {
 	return Catalog.Format(msgs.locale, "audioFadeHandleOut", nil)
 }
 
-// AudioFadeFadeInLabel says "Fade In (s)"
+// AudioFadeReset says "Reset all"
 // in the language the app shows.
 //
-// Label for the fade-in duration input field in seconds.
-func AudioFadeFadeInLabel() string { return In(i18n.Locale()).AudioFadeFadeInLabel() }
-
-// AudioFadeFadeInLabel says "Fade In (s)"
-// in the language of msgs.
-//
-// Label for the fade-in duration input field in seconds.
-func (msgs Messages) AudioFadeFadeInLabel() string {
-	return Catalog.Format(msgs.locale, "audioFadeFadeInLabel", nil)
-}
-
-// AudioFadeFadeOutLabel says "Fade Out (s)"
-// in the language the app shows.
-//
-// Label for the fade-out duration input field in seconds.
-func AudioFadeFadeOutLabel() string { return In(i18n.Locale()).AudioFadeFadeOutLabel() }
-
-// AudioFadeFadeOutLabel says "Fade Out (s)"
-// in the language of msgs.
-//
-// Label for the fade-out duration input field in seconds.
-func (msgs Messages) AudioFadeFadeOutLabel() string {
-	return Catalog.Format(msgs.locale, "audioFadeFadeOutLabel", nil)
-}
-
-// AudioFadeReset says "Reset"
-// in the language the app shows.
-//
-// Button label that resets both fade-in and fade-out durations to zero.
+// Tooltip and accessible label for the global button that resets both
+// fade-in and fade-out durations to zero.
 func AudioFadeReset() string { return In(i18n.Locale()).AudioFadeReset() }
 
-// AudioFadeReset says "Reset"
+// AudioFadeReset says "Reset all"
 // in the language of msgs.
 //
-// Button label that resets both fade-in and fade-out durations to zero.
+// Tooltip and accessible label for the global button that resets both
+// fade-in and fade-out durations to zero.
 func (msgs Messages) AudioFadeReset() string {
 	return Catalog.Format(msgs.locale, "audioFadeReset", nil)
 }
 
-// AudioFadeUnchangedHint says "Set fade-in or fade-out duration to enable processing"
+// AudioFadeResetIn says "Reset fade in"
 // in the language the app shows.
 //
-// Hint explaining why Start Processing is disabled while both fade
-// durations are zero.
-func AudioFadeUnchangedHint() string { return In(i18n.Locale()).AudioFadeUnchangedHint() }
+// Tooltip and accessible label for resetting fade-in duration to zero.
+func AudioFadeResetIn() string { return In(i18n.Locale()).AudioFadeResetIn() }
 
-// AudioFadeUnchangedHint says "Set fade-in or fade-out duration to enable processing"
+// AudioFadeResetIn says "Reset fade in"
 // in the language of msgs.
 //
-// Hint explaining why Start Processing is disabled while both fade
-// durations are zero.
-func (msgs Messages) AudioFadeUnchangedHint() string {
-	return Catalog.Format(msgs.locale, "audioFadeUnchangedHint", nil)
+// Tooltip and accessible label for resetting fade-in duration to zero.
+func (msgs Messages) AudioFadeResetIn() string {
+	return Catalog.Format(msgs.locale, "audioFadeResetIn", nil)
+}
+
+// AudioFadeResetOut says "Reset fade out"
+// in the language the app shows.
+//
+// Tooltip and accessible label for resetting fade-out duration to zero.
+func AudioFadeResetOut() string { return In(i18n.Locale()).AudioFadeResetOut() }
+
+// AudioFadeResetOut says "Reset fade out"
+// in the language of msgs.
+//
+// Tooltip and accessible label for resetting fade-out duration to zero.
+func (msgs Messages) AudioFadeResetOut() string {
+	return Catalog.Format(msgs.locale, "audioFadeResetOut", nil)
 }
 
 // AudioFadeInvalidFormat says "Enter a non-negative number with up to 3 decimal places"
@@ -29340,22 +29878,20 @@ func (msgs Messages) AudioFadeSourceTooShort() string {
 	return Catalog.Format(msgs.locale, "audioFadeSourceTooShort", nil)
 }
 
-// AudioFadeSummary says "In {fadeIn} · Out {fadeOut}"
+// AudioFadeUnsavedDescription says "Closing will discard the current fade adjustments. You can keep editing or apply the fade now."
 // in the language the app shows.
 //
-// Compact summary of active fade-in and fade-out durations in the modal
-// footer.
-func AudioFadeSummary(fadeIn string, fadeOut string) string {
-	return In(i18n.Locale()).AudioFadeSummary(fadeIn, fadeOut)
-}
+// Body copy in the unsaved changes dialog when closing the audio fade
+// editor with edits.
+func AudioFadeUnsavedDescription() string { return In(i18n.Locale()).AudioFadeUnsavedDescription() }
 
-// AudioFadeSummary says "In {fadeIn} · Out {fadeOut}"
+// AudioFadeUnsavedDescription says "Closing will discard the current fade adjustments. You can keep editing or apply the fade now."
 // in the language of msgs.
 //
-// Compact summary of active fade-in and fade-out durations in the modal
-// footer.
-func (msgs Messages) AudioFadeSummary(fadeIn string, fadeOut string) string {
-	return Catalog.Format(msgs.locale, "audioFadeSummary", map[string]any{"fadeIn": fadeIn, "fadeOut": fadeOut})
+// Body copy in the unsaved changes dialog when closing the audio fade
+// editor with edits.
+func (msgs Messages) AudioFadeUnsavedDescription() string {
+	return Catalog.Format(msgs.locale, "audioFadeUnsavedDescription", nil)
 }
 
 // ViewerDerivationOpAudioFade says "Audio Fade"
@@ -29516,34 +30052,6 @@ func (msgs Messages) VideoSpeedSubmitFailed() string {
 	return Catalog.Format(msgs.locale, "videoSpeedSubmitFailed", nil)
 }
 
-// VideoSpeedTitle says "Speed & Reverse"
-// in the language the app shows.
-//
-// Dialog title for the video speed and reverse workbench modal.
-func VideoSpeedTitle() string { return In(i18n.Locale()).VideoSpeedTitle() }
-
-// VideoSpeedTitle says "Speed & Reverse"
-// in the language of msgs.
-//
-// Dialog title for the video speed and reverse workbench modal.
-func (msgs Messages) VideoSpeedTitle() string {
-	return Catalog.Format(msgs.locale, "videoSpeedTitle", nil)
-}
-
-// VideoSpeedClose says "Close"
-// in the language the app shows.
-//
-// Accessible label for the close button in the video speed modal.
-func VideoSpeedClose() string { return In(i18n.Locale()).VideoSpeedClose() }
-
-// VideoSpeedClose says "Close"
-// in the language of msgs.
-//
-// Accessible label for the close button in the video speed modal.
-func (msgs Messages) VideoSpeedClose() string {
-	return Catalog.Format(msgs.locale, "videoSpeedClose", nil)
-}
-
 // VideoSpeedCancel says "Cancel"
 // in the language the app shows.
 //
@@ -29558,16 +30066,16 @@ func (msgs Messages) VideoSpeedCancel() string {
 	return Catalog.Format(msgs.locale, "videoSpeedCancel", nil)
 }
 
-// VideoSpeedConfirm says "Start Processing"
+// VideoSpeedConfirm says "Apply Speed"
 // in the language the app shows.
 //
-// Primary submit button label in the video speed modal footer.
+// Primary submit button label in the video speed inspector footer.
 func VideoSpeedConfirm() string { return In(i18n.Locale()).VideoSpeedConfirm() }
 
-// VideoSpeedConfirm says "Start Processing"
+// VideoSpeedConfirm says "Apply Speed"
 // in the language of msgs.
 //
-// Primary submit button label in the video speed modal footer.
+// Primary submit button label in the video speed inspector footer.
 func (msgs Messages) VideoSpeedConfirm() string {
 	return Catalog.Format(msgs.locale, "videoSpeedConfirm", nil)
 }
@@ -29646,16 +30154,32 @@ func (msgs Messages) VideoSpeedTimelineAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoSpeedTimelineAriaLabel", nil)
 }
 
-// VideoSpeedModeLabel says "Playback mode"
+// VideoSpeedSectionTitle says "Speed"
 // in the language the app shows.
 //
-// Label for the playback mode segmented control in the video speed modal.
-func VideoSpeedModeLabel() string { return In(i18n.Locale()).VideoSpeedModeLabel() }
+// Section heading for speed controls in the video editor inspector.
+func VideoSpeedSectionTitle() string { return In(i18n.Locale()).VideoSpeedSectionTitle() }
 
-// VideoSpeedModeLabel says "Playback mode"
+// VideoSpeedSectionTitle says "Speed"
 // in the language of msgs.
 //
-// Label for the playback mode segmented control in the video speed modal.
+// Section heading for speed controls in the video editor inspector.
+func (msgs Messages) VideoSpeedSectionTitle() string {
+	return Catalog.Format(msgs.locale, "videoSpeedSectionTitle", nil)
+}
+
+// VideoSpeedModeLabel says "Direction"
+// in the language the app shows.
+//
+// Label for the playback direction segmented control in the video speed
+// inspector.
+func VideoSpeedModeLabel() string { return In(i18n.Locale()).VideoSpeedModeLabel() }
+
+// VideoSpeedModeLabel says "Direction"
+// in the language of msgs.
+//
+// Label for the playback direction segmented control in the video speed
+// inspector.
 func (msgs Messages) VideoSpeedModeLabel() string {
 	return Catalog.Format(msgs.locale, "videoSpeedModeLabel", nil)
 }
@@ -29732,34 +30256,76 @@ func (msgs Messages) VideoSpeedSpeedSliderAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoSpeedSpeedSliderAriaLabel", nil)
 }
 
-// VideoSpeedSpeedInputAriaLabel says "Speed multiplier"
+// VideoSpeedSourceDurationLabel says "Source"
 // in the language the app shows.
 //
-// Accessible label for the numeric speed multiplier input in the video
-// speed modal.
-func VideoSpeedSpeedInputAriaLabel() string { return In(i18n.Locale()).VideoSpeedSpeedInputAriaLabel() }
+// Row label for the original source duration in the video speed inspector.
+func VideoSpeedSourceDurationLabel() string { return In(i18n.Locale()).VideoSpeedSourceDurationLabel() }
 
-// VideoSpeedSpeedInputAriaLabel says "Speed multiplier"
+// VideoSpeedSourceDurationLabel says "Source"
 // in the language of msgs.
 //
-// Accessible label for the numeric speed multiplier input in the video
-// speed modal.
-func (msgs Messages) VideoSpeedSpeedInputAriaLabel() string {
-	return Catalog.Format(msgs.locale, "videoSpeedSpeedInputAriaLabel", nil)
+// Row label for the original source duration in the video speed inspector.
+func (msgs Messages) VideoSpeedSourceDurationLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedSourceDurationLabel", nil)
 }
 
-// VideoSpeedAudioLabel says "Audio"
+// VideoSpeedOutputDurationLabel says "Output"
 // in the language the app shows.
 //
-// Label for the audio track handling segmented control in the video speed
-// modal.
-func VideoSpeedAudioLabel() string { return In(i18n.Locale()).VideoSpeedAudioLabel() }
+// Row label for the calculated output duration in the video speed
+// inspector.
+func VideoSpeedOutputDurationLabel() string { return In(i18n.Locale()).VideoSpeedOutputDurationLabel() }
 
-// VideoSpeedAudioLabel says "Audio"
+// VideoSpeedOutputDurationLabel says "Output"
 // in the language of msgs.
 //
-// Label for the audio track handling segmented control in the video speed
-// modal.
+// Row label for the calculated output duration in the video speed
+// inspector.
+func (msgs Messages) VideoSpeedOutputDurationLabel() string {
+	return Catalog.Format(msgs.locale, "videoSpeedOutputDurationLabel", nil)
+}
+
+// VideoSpeedOutputDurationAria says "Output duration"
+// in the language the app shows.
+//
+// Accessible label for the output duration readout in the viewer header.
+func VideoSpeedOutputDurationAria() string { return In(i18n.Locale()).VideoSpeedOutputDurationAria() }
+
+// VideoSpeedOutputDurationAria says "Output duration"
+// in the language of msgs.
+//
+// Accessible label for the output duration readout in the viewer header.
+func (msgs Messages) VideoSpeedOutputDurationAria() string {
+	return Catalog.Format(msgs.locale, "videoSpeedOutputDurationAria", nil)
+}
+
+// VideoSpeedPlayheadAria says "Current playhead timecode"
+// in the language the app shows.
+//
+// Accessible label for the current playhead timecode in the viewer header.
+func VideoSpeedPlayheadAria() string { return In(i18n.Locale()).VideoSpeedPlayheadAria() }
+
+// VideoSpeedPlayheadAria says "Current playhead timecode"
+// in the language of msgs.
+//
+// Accessible label for the current playhead timecode in the viewer header.
+func (msgs Messages) VideoSpeedPlayheadAria() string {
+	return Catalog.Format(msgs.locale, "videoSpeedPlayheadAria", nil)
+}
+
+// VideoSpeedAudioLabel says "Source Audio"
+// in the language the app shows.
+//
+// Label for the source audio track handling segmented control in the video
+// speed inspector.
+func VideoSpeedAudioLabel() string { return In(i18n.Locale()).VideoSpeedAudioLabel() }
+
+// VideoSpeedAudioLabel says "Source Audio"
+// in the language of msgs.
+//
+// Label for the source audio track handling segmented control in the video
+// speed inspector.
 func (msgs Messages) VideoSpeedAudioLabel() string {
 	return Catalog.Format(msgs.locale, "videoSpeedAudioLabel", nil)
 }
@@ -29794,36 +30360,20 @@ func (msgs Messages) VideoSpeedAudioMute() string {
 	return Catalog.Format(msgs.locale, "videoSpeedAudioMute", nil)
 }
 
-// VideoSpeedReset says "Reset"
+// VideoSpeedReset says "Reset Speed"
 // in the language the app shows.
 //
-// Button label that resets mode, speed, audio mode, and preview position to
-// defaults.
+// Tooltip and accessible label for resetting speed, direction, audio mode,
+// and playhead.
 func VideoSpeedReset() string { return In(i18n.Locale()).VideoSpeedReset() }
 
-// VideoSpeedReset says "Reset"
+// VideoSpeedReset says "Reset Speed"
 // in the language of msgs.
 //
-// Button label that resets mode, speed, audio mode, and preview position to
-// defaults.
+// Tooltip and accessible label for resetting speed, direction, audio mode,
+// and playhead.
 func (msgs Messages) VideoSpeedReset() string {
 	return Catalog.Format(msgs.locale, "videoSpeedReset", nil)
-}
-
-// VideoSpeedUnchangedHint says "Change the playback mode or speed to enable processing"
-// in the language the app shows.
-//
-// Hint explaining why Start Processing is disabled while playback remains
-// normal 1x.
-func VideoSpeedUnchangedHint() string { return In(i18n.Locale()).VideoSpeedUnchangedHint() }
-
-// VideoSpeedUnchangedHint says "Change the playback mode or speed to enable processing"
-// in the language of msgs.
-//
-// Hint explaining why Start Processing is disabled while playback remains
-// normal 1x.
-func (msgs Messages) VideoSpeedUnchangedHint() string {
-	return Catalog.Format(msgs.locale, "videoSpeedUnchangedHint", nil)
 }
 
 // VideoSpeedInvalidSpeedFormat says "Enter a speed between 0.25× and 4×"
@@ -30020,34 +30570,6 @@ func (msgs Messages) VideoOverlayTextSubmitFailed() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextSubmitFailed", nil)
 }
 
-// VideoOverlayTextTitle says "Titles & Subtitles"
-// in the language the app shows.
-//
-// Title of the video overlay text workbench modal.
-func VideoOverlayTextTitle() string { return In(i18n.Locale()).VideoOverlayTextTitle() }
-
-// VideoOverlayTextTitle says "Titles & Subtitles"
-// in the language of msgs.
-//
-// Title of the video overlay text workbench modal.
-func (msgs Messages) VideoOverlayTextTitle() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextTitle", nil)
-}
-
-// VideoOverlayTextClose says "Close"
-// in the language the app shows.
-//
-// Accessible label for closing the video overlay text modal.
-func VideoOverlayTextClose() string { return In(i18n.Locale()).VideoOverlayTextClose() }
-
-// VideoOverlayTextClose says "Close"
-// in the language of msgs.
-//
-// Accessible label for closing the video overlay text modal.
-func (msgs Messages) VideoOverlayTextClose() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextClose", nil)
-}
-
 // VideoOverlayTextCancel says "Cancel"
 // in the language the app shows.
 //
@@ -30062,16 +30584,16 @@ func (msgs Messages) VideoOverlayTextCancel() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextCancel", nil)
 }
 
-// VideoOverlayTextConfirm says "Start Processing"
+// VideoOverlayTextConfirm says "Apply Titles"
 // in the language the app shows.
 //
-// Primary submit button label in the video overlay text modal.
+// Primary submit button label in the video overlay text tool.
 func VideoOverlayTextConfirm() string { return In(i18n.Locale()).VideoOverlayTextConfirm() }
 
-// VideoOverlayTextConfirm says "Start Processing"
+// VideoOverlayTextConfirm says "Apply Titles"
 // in the language of msgs.
 //
-// Primary submit button label in the video overlay text modal.
+// Primary submit button label in the video overlay text tool.
 func (msgs Messages) VideoOverlayTextConfirm() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextConfirm", nil)
 }
@@ -30138,6 +30660,38 @@ func (msgs Messages) VideoOverlayTextVideoLoadFailed() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextVideoLoadFailed", nil)
 }
 
+// VideoOverlayTextOutputDurationAria says "Preview duration"
+// in the language the app shows.
+//
+// Accessible label for the preview duration readout in the viewer header.
+func VideoOverlayTextOutputDurationAria() string {
+	return In(i18n.Locale()).VideoOverlayTextOutputDurationAria()
+}
+
+// VideoOverlayTextOutputDurationAria says "Preview duration"
+// in the language of msgs.
+//
+// Accessible label for the preview duration readout in the viewer header.
+func (msgs Messages) VideoOverlayTextOutputDurationAria() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextOutputDurationAria", nil)
+}
+
+// VideoOverlayTextPlayheadAria says "Playhead timecode"
+// in the language the app shows.
+//
+// Accessible label for the highlighted playhead timecode in the viewer
+// header.
+func VideoOverlayTextPlayheadAria() string { return In(i18n.Locale()).VideoOverlayTextPlayheadAria() }
+
+// VideoOverlayTextPlayheadAria says "Playhead timecode"
+// in the language of msgs.
+//
+// Accessible label for the highlighted playhead timecode in the viewer
+// header.
+func (msgs Messages) VideoOverlayTextPlayheadAria() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPlayheadAria", nil)
+}
+
 // VideoOverlayTextTimelineAriaLabel says "Overlay preview timeline"
 // in the language the app shows.
 //
@@ -30168,22 +30722,6 @@ func VideoOverlayTextPlayhead() string { return In(i18n.Locale()).VideoOverlayTe
 // Accessible label for the timeline playhead slider.
 func (msgs Messages) VideoOverlayTextPlayhead() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextPlayhead", nil)
-}
-
-// VideoOverlayTextItemsHeading says "Text Items ({count}/{max})"
-// in the language the app shows.
-//
-// Heading for the timed text item list in the overlay text modal.
-func VideoOverlayTextItemsHeading(count int, max int) string {
-	return In(i18n.Locale()).VideoOverlayTextItemsHeading(count, max)
-}
-
-// VideoOverlayTextItemsHeading says "Text Items ({count}/{max})"
-// in the language of msgs.
-//
-// Heading for the timed text item list in the overlay text modal.
-func (msgs Messages) VideoOverlayTextItemsHeading(count int, max int) string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextItemsHeading", map[string]any{"count": count, "max": max})
 }
 
 // VideoOverlayTextAddTitle says "Title"
@@ -30228,36 +30766,132 @@ func (msgs Messages) VideoOverlayTextItemFallback() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextItemFallback", nil)
 }
 
-// VideoOverlayTextItemNumber says "Item {index}"
+// VideoOverlayTextDeleteSelected says "Delete selected item"
 // in the language the app shows.
 //
-// Accessible label prefix identifying an overlay text item.
-func VideoOverlayTextItemNumber(index int) string {
-	return In(i18n.Locale()).VideoOverlayTextItemNumber(index)
+// Accessible label and tooltip for the timeline delete button.
+func VideoOverlayTextDeleteSelected() string {
+	return In(i18n.Locale()).VideoOverlayTextDeleteSelected()
 }
 
-// VideoOverlayTextItemNumber says "Item {index}"
+// VideoOverlayTextDeleteSelected says "Delete selected item"
 // in the language of msgs.
 //
-// Accessible label prefix identifying an overlay text item.
-func (msgs Messages) VideoOverlayTextItemNumber(index int) string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextItemNumber", map[string]any{"index": index})
+// Accessible label and tooltip for the timeline delete button.
+func (msgs Messages) VideoOverlayTextDeleteSelected() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextDeleteSelected", nil)
 }
 
-// VideoOverlayTextDeleteItem says "Delete item {index}"
+// VideoOverlayTextUndo says "Undo"
 // in the language the app shows.
 //
-// Accessible label for deleting an overlay text item.
-func VideoOverlayTextDeleteItem(index int) string {
-	return In(i18n.Locale()).VideoOverlayTextDeleteItem(index)
-}
+// Accessible label and tooltip for the local subtitle undo button.
+func VideoOverlayTextUndo() string { return In(i18n.Locale()).VideoOverlayTextUndo() }
 
-// VideoOverlayTextDeleteItem says "Delete item {index}"
+// VideoOverlayTextUndo says "Undo"
 // in the language of msgs.
 //
-// Accessible label for deleting an overlay text item.
-func (msgs Messages) VideoOverlayTextDeleteItem(index int) string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextDeleteItem", map[string]any{"index": index})
+// Accessible label and tooltip for the local subtitle undo button.
+func (msgs Messages) VideoOverlayTextUndo() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextUndo", nil)
+}
+
+// VideoOverlayTextSnapToggle says "Snapping"
+// in the language the app shows.
+//
+// Accessible label and tooltip for the stage center and safe-line snap
+// toggle.
+func VideoOverlayTextSnapToggle() string { return In(i18n.Locale()).VideoOverlayTextSnapToggle() }
+
+// VideoOverlayTextSnapToggle says "Snapping"
+// in the language of msgs.
+//
+// Accessible label and tooltip for the stage center and safe-line snap
+// toggle.
+func (msgs Messages) VideoOverlayTextSnapToggle() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextSnapToggle", nil)
+}
+
+// VideoOverlayTextItemCountAria says "Title items {count}/{max}"
+// in the language the app shows.
+//
+// Accessible label for the timeline subtitle item counter.
+func VideoOverlayTextItemCountAria(count int, max int) string {
+	return In(i18n.Locale()).VideoOverlayTextItemCountAria(count, max)
+}
+
+// VideoOverlayTextItemCountAria says "Title items {count}/{max}"
+// in the language of msgs.
+//
+// Accessible label for the timeline subtitle item counter.
+func (msgs Messages) VideoOverlayTextItemCountAria(count int, max int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextItemCountAria", map[string]any{"count": count, "max": max})
+}
+
+// VideoOverlayTextClipAria says "Title item {index}"
+// in the language the app shows.
+//
+// Accessible label for a subtitle bar on timeline track T1.
+func VideoOverlayTextClipAria(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextClipAria(index)
+}
+
+// VideoOverlayTextClipAria says "Title item {index}"
+// in the language of msgs.
+//
+// Accessible label for a subtitle bar on timeline track T1.
+func (msgs Messages) VideoOverlayTextClipAria(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextClipAria", map[string]any{"index": index})
+}
+
+// VideoOverlayTextClipHandleStart says "Title {index} In"
+// in the language the app shows.
+//
+// Accessible label for the start trim handle on a subtitle clip bar.
+func VideoOverlayTextClipHandleStart(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextClipHandleStart(index)
+}
+
+// VideoOverlayTextClipHandleStart says "Title {index} In"
+// in the language of msgs.
+//
+// Accessible label for the start trim handle on a subtitle clip bar.
+func (msgs Messages) VideoOverlayTextClipHandleStart(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextClipHandleStart", map[string]any{"index": index})
+}
+
+// VideoOverlayTextClipHandleEnd says "Title {index} Out"
+// in the language the app shows.
+//
+// Accessible label for the end trim handle on a subtitle clip bar.
+func VideoOverlayTextClipHandleEnd(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextClipHandleEnd(index)
+}
+
+// VideoOverlayTextClipHandleEnd says "Title {index} Out"
+// in the language of msgs.
+//
+// Accessible label for the end trim handle on a subtitle clip bar.
+func (msgs Messages) VideoOverlayTextClipHandleEnd(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextClipHandleEnd", map[string]any{"index": index})
+}
+
+// VideoOverlayTextDragAria says "Move title {index}"
+// in the language the app shows.
+//
+// Accessible label for the draggable transform box over a visible title on
+// the video stage.
+func VideoOverlayTextDragAria(index int) string {
+	return In(i18n.Locale()).VideoOverlayTextDragAria(index)
+}
+
+// VideoOverlayTextDragAria says "Move title {index}"
+// in the language of msgs.
+//
+// Accessible label for the draggable transform box over a visible title on
+// the video stage.
+func (msgs Messages) VideoOverlayTextDragAria(index int) string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextDragAria", map[string]any{"index": index})
 }
 
 // VideoOverlayTextBodyLabel says "Text"
@@ -30274,7 +30908,7 @@ func (msgs Messages) VideoOverlayTextBodyLabel() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextBodyLabel", nil)
 }
 
-// VideoOverlayTextBodyPlaceholder says "Enter title or subtitle text (Enter for new line)"
+// VideoOverlayTextBodyPlaceholder says "Enter title or subtitle"
 // in the language the app shows.
 //
 // Placeholder for the multiline text textarea in the overlay text modal.
@@ -30282,7 +30916,7 @@ func VideoOverlayTextBodyPlaceholder() string {
 	return In(i18n.Locale()).VideoOverlayTextBodyPlaceholder()
 }
 
-// VideoOverlayTextBodyPlaceholder says "Enter title or subtitle text (Enter for new line)"
+// VideoOverlayTextBodyPlaceholder says "Enter title or subtitle"
 // in the language of msgs.
 //
 // Placeholder for the multiline text textarea in the overlay text modal.
@@ -30290,13 +30924,197 @@ func (msgs Messages) VideoOverlayTextBodyPlaceholder() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextBodyPlaceholder", nil)
 }
 
-// VideoOverlayTextStartLabel says "Start"
+// VideoOverlayTextPresetDefaultOutline says "Outline"
+// in the language the app shows.
+//
+// Quick style preset label for white outlined subtitles.
+func VideoOverlayTextPresetDefaultOutline() string {
+	return In(i18n.Locale()).VideoOverlayTextPresetDefaultOutline()
+}
+
+// VideoOverlayTextPresetDefaultOutline says "Outline"
+// in the language of msgs.
+//
+// Quick style preset label for white outlined subtitles.
+func (msgs Messages) VideoOverlayTextPresetDefaultOutline() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPresetDefaultOutline", nil)
+}
+
+// VideoOverlayTextPresetTranslucentBox says "Boxed"
+// in the language the app shows.
+//
+// Quick style preset label for white text with a translucent box.
+func VideoOverlayTextPresetTranslucentBox() string {
+	return In(i18n.Locale()).VideoOverlayTextPresetTranslucentBox()
+}
+
+// VideoOverlayTextPresetTranslucentBox says "Boxed"
+// in the language of msgs.
+//
+// Quick style preset label for white text with a translucent box.
+func (msgs Messages) VideoOverlayTextPresetTranslucentBox() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPresetTranslucentBox", nil)
+}
+
+// VideoOverlayTextPresetCinemaYellow says "Cinema Amber"
+// in the language the app shows.
+//
+// Quick style preset label for bold amber outlined cinema subtitles.
+func VideoOverlayTextPresetCinemaYellow() string {
+	return In(i18n.Locale()).VideoOverlayTextPresetCinemaYellow()
+}
+
+// VideoOverlayTextPresetCinemaYellow says "Cinema Amber"
+// in the language of msgs.
+//
+// Quick style preset label for bold amber outlined cinema subtitles.
+func (msgs Messages) VideoOverlayTextPresetCinemaYellow() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPresetCinemaYellow", nil)
+}
+
+// VideoOverlayTextPresetBigTitle says "Big Title"
+// in the language the app shows.
+//
+// Quick style preset label for large bold white titles.
+func VideoOverlayTextPresetBigTitle() string {
+	return In(i18n.Locale()).VideoOverlayTextPresetBigTitle()
+}
+
+// VideoOverlayTextPresetBigTitle says "Big Title"
+// in the language of msgs.
+//
+// Quick style preset label for large bold white titles.
+func (msgs Messages) VideoOverlayTextPresetBigTitle() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPresetBigTitle", nil)
+}
+
+// VideoOverlayTextResetTextStyle says "Reset text style"
+// in the language the app shows.
+//
+// Accessible label and tooltip for resetting text style controls.
+func VideoOverlayTextResetTextStyle() string {
+	return In(i18n.Locale()).VideoOverlayTextResetTextStyle()
+}
+
+// VideoOverlayTextResetTextStyle says "Reset text style"
+// in the language of msgs.
+//
+// Accessible label and tooltip for resetting text style controls.
+func (msgs Messages) VideoOverlayTextResetTextStyle() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextResetTextStyle", nil)
+}
+
+// VideoOverlayTextSectionTransform says "Transform & Look"
+// in the language the app shows.
+//
+// Inspector section title for backdrop, coordinates, and time range.
+func VideoOverlayTextSectionTransform() string {
+	return In(i18n.Locale()).VideoOverlayTextSectionTransform()
+}
+
+// VideoOverlayTextSectionTransform says "Transform & Look"
+// in the language of msgs.
+//
+// Inspector section title for backdrop, coordinates, and time range.
+func (msgs Messages) VideoOverlayTextSectionTransform() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextSectionTransform", nil)
+}
+
+// VideoOverlayTextResetTransform says "Reset transform & look"
+// in the language the app shows.
+//
+// Accessible label and tooltip for resetting backdrop and position.
+func VideoOverlayTextResetTransform() string {
+	return In(i18n.Locale()).VideoOverlayTextResetTransform()
+}
+
+// VideoOverlayTextResetTransform says "Reset transform & look"
+// in the language of msgs.
+//
+// Accessible label and tooltip for resetting backdrop and position.
+func (msgs Messages) VideoOverlayTextResetTransform() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextResetTransform", nil)
+}
+
+// VideoOverlayTextTimeRangeLabel says "Range"
+// in the language the app shows.
+//
+// Inspector row label for subtitle in and out timecodes.
+func VideoOverlayTextTimeRangeLabel() string {
+	return In(i18n.Locale()).VideoOverlayTextTimeRangeLabel()
+}
+
+// VideoOverlayTextTimeRangeLabel says "Range"
+// in the language of msgs.
+//
+// Inspector row label for subtitle in and out timecodes.
+func (msgs Messages) VideoOverlayTextTimeRangeLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextTimeRangeLabel", nil)
+}
+
+// VideoOverlayTextInShort says "In"
+// in the language the app shows.
+//
+// Compact inline label prefix for subtitle start timecode.
+func VideoOverlayTextInShort() string { return In(i18n.Locale()).VideoOverlayTextInShort() }
+
+// VideoOverlayTextInShort says "In"
+// in the language of msgs.
+//
+// Compact inline label prefix for subtitle start timecode.
+func (msgs Messages) VideoOverlayTextInShort() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextInShort", nil)
+}
+
+// VideoOverlayTextOutShort says "Out"
+// in the language the app shows.
+//
+// Compact inline label prefix for subtitle end timecode.
+func VideoOverlayTextOutShort() string { return In(i18n.Locale()).VideoOverlayTextOutShort() }
+
+// VideoOverlayTextOutShort says "Out"
+// in the language of msgs.
+//
+// Compact inline label prefix for subtitle end timecode.
+func (msgs Messages) VideoOverlayTextOutShort() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextOutShort", nil)
+}
+
+// VideoOverlayTextPosXLabel says "Position X"
+// in the language the app shows.
+//
+// Accessible label for horizontal center coordinate percentage input.
+func VideoOverlayTextPosXLabel() string { return In(i18n.Locale()).VideoOverlayTextPosXLabel() }
+
+// VideoOverlayTextPosXLabel says "Position X"
+// in the language of msgs.
+//
+// Accessible label for horizontal center coordinate percentage input.
+func (msgs Messages) VideoOverlayTextPosXLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosXLabel", nil)
+}
+
+// VideoOverlayTextPosYLabel says "Position Y"
+// in the language the app shows.
+//
+// Accessible label for vertical center coordinate percentage input.
+func VideoOverlayTextPosYLabel() string { return In(i18n.Locale()).VideoOverlayTextPosYLabel() }
+
+// VideoOverlayTextPosYLabel says "Position Y"
+// in the language of msgs.
+//
+// Accessible label for vertical center coordinate percentage input.
+func (msgs Messages) VideoOverlayTextPosYLabel() string {
+	return Catalog.Format(msgs.locale, "videoOverlayTextPosYLabel", nil)
+}
+
+// VideoOverlayTextStartLabel says "In"
 // in the language the app shows.
 //
 // Label for the start timecode field of the selected overlay item.
 func VideoOverlayTextStartLabel() string { return In(i18n.Locale()).VideoOverlayTextStartLabel() }
 
-// VideoOverlayTextStartLabel says "Start"
+// VideoOverlayTextStartLabel says "In"
 // in the language of msgs.
 //
 // Label for the start timecode field of the selected overlay item.
@@ -30304,13 +31122,13 @@ func (msgs Messages) VideoOverlayTextStartLabel() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextStartLabel", nil)
 }
 
-// VideoOverlayTextEndLabel says "End"
+// VideoOverlayTextEndLabel says "Out"
 // in the language the app shows.
 //
 // Label for the end timecode field of the selected overlay item.
 func VideoOverlayTextEndLabel() string { return In(i18n.Locale()).VideoOverlayTextEndLabel() }
 
-// VideoOverlayTextEndLabel says "End"
+// VideoOverlayTextEndLabel says "Out"
 // in the language of msgs.
 //
 // Label for the end timecode field of the selected overlay item.
@@ -30318,13 +31136,13 @@ func (msgs Messages) VideoOverlayTextEndLabel() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextEndLabel", nil)
 }
 
-// VideoOverlayTextSetIn says "Set In"
+// VideoOverlayTextSetIn says "Mark In"
 // in the language the app shows.
 //
 // Button label to capture the current playhead as item start time.
 func VideoOverlayTextSetIn() string { return In(i18n.Locale()).VideoOverlayTextSetIn() }
 
-// VideoOverlayTextSetIn says "Set In"
+// VideoOverlayTextSetIn says "Mark In"
 // in the language of msgs.
 //
 // Button label to capture the current playhead as item start time.
@@ -30332,13 +31150,13 @@ func (msgs Messages) VideoOverlayTextSetIn() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextSetIn", nil)
 }
 
-// VideoOverlayTextSetOut says "Set Out"
+// VideoOverlayTextSetOut says "Mark Out"
 // in the language the app shows.
 //
 // Button label to capture the current playhead as item end time.
 func VideoOverlayTextSetOut() string { return In(i18n.Locale()).VideoOverlayTextSetOut() }
 
-// VideoOverlayTextSetOut says "Set Out"
+// VideoOverlayTextSetOut says "Mark Out"
 // in the language of msgs.
 //
 // Button label to capture the current playhead as item end time.
@@ -30888,22 +31706,6 @@ func (msgs Messages) VideoOverlayTextOpacityLabel() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextOpacityLabel", nil)
 }
 
-// VideoOverlayTextEmptyHint says "Enter text for each item to start processing"
-// in the language the app shows.
-//
-// Light inline footer hint shown when submit is disabled because an item
-// has blank text.
-func VideoOverlayTextEmptyHint() string { return In(i18n.Locale()).VideoOverlayTextEmptyHint() }
-
-// VideoOverlayTextEmptyHint says "Enter text for each item to start processing"
-// in the language of msgs.
-//
-// Light inline footer hint shown when submit is disabled because an item
-// has blank text.
-func (msgs Messages) VideoOverlayTextEmptyHint() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextEmptyHint", nil)
-}
-
 // VideoOverlayTextSourceTooShort says "This video is too short (must be at least 0.1s)"
 // in the language the app shows.
 //
@@ -30952,7 +31754,7 @@ func (msgs Messages) VideoOverlayTextItemErrorTooLong(index int, max int) string
 	return Catalog.Format(msgs.locale, "videoOverlayTextItemErrorTooLong", map[string]any{"index": index, "max": max})
 }
 
-// VideoOverlayTextItemErrorTimeFormat says "Item {index}: invalid time format (use mm:ss.ms)"
+// VideoOverlayTextItemErrorTimeFormat says "Item {index}: invalid time format (e.g. 00:01.500)"
 // in the language the app shows.
 //
 // Validation error when start or end timecode cannot be parsed.
@@ -30960,7 +31762,7 @@ func VideoOverlayTextItemErrorTimeFormat(index int) string {
 	return In(i18n.Locale()).VideoOverlayTextItemErrorTimeFormat(index)
 }
 
-// VideoOverlayTextItemErrorTimeFormat says "Item {index}: invalid time format (use mm:ss.ms)"
+// VideoOverlayTextItemErrorTimeFormat says "Item {index}: invalid time format (e.g. 00:01.500)"
 // in the language of msgs.
 //
 // Validation error when start or end timecode cannot be parsed.
@@ -31148,27 +31950,13 @@ func (msgs Messages) VideoWatermarkSubmitFailed() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkSubmitFailed", nil)
 }
 
-// VideoWatermarkTitle says "Image Watermark"
-// in the language the app shows.
-//
-// Title of the image watermark workbench modal.
-func VideoWatermarkTitle() string { return In(i18n.Locale()).VideoWatermarkTitle() }
-
-// VideoWatermarkTitle says "Image Watermark"
-// in the language of msgs.
-//
-// Title of the image watermark workbench modal.
-func (msgs Messages) VideoWatermarkTitle() string {
-	return Catalog.Format(msgs.locale, "videoWatermarkTitle", nil)
-}
-
-// VideoWatermarkConfirm says "Start Processing"
+// VideoWatermarkConfirm says "Apply Watermark"
 // in the language the app shows.
 //
 // Primary confirm button label to queue an image watermark job.
 func VideoWatermarkConfirm() string { return In(i18n.Locale()).VideoWatermarkConfirm() }
 
-// VideoWatermarkConfirm says "Start Processing"
+// VideoWatermarkConfirm says "Apply Watermark"
 // in the language of msgs.
 //
 // Primary confirm button label to queue an image watermark job.
@@ -31180,14 +31968,14 @@ func (msgs Messages) VideoWatermarkConfirm() string {
 // in the language the app shows.
 //
 // Accessible label for the preview video element in the image watermark
-// modal.
+// tool.
 func VideoWatermarkVideoAriaLabel() string { return In(i18n.Locale()).VideoWatermarkVideoAriaLabel() }
 
 // VideoWatermarkVideoAriaLabel says "Image watermark preview"
 // in the language of msgs.
 //
 // Accessible label for the preview video element in the image watermark
-// modal.
+// tool.
 func (msgs Messages) VideoWatermarkVideoAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkVideoAriaLabel", nil)
 }
@@ -31196,14 +31984,14 @@ func (msgs Messages) VideoWatermarkVideoAriaLabel() string {
 // in the language the app shows.
 //
 // Error shown when the source video preview fails to load in the image
-// watermark modal.
+// watermark tool.
 func VideoWatermarkVideoLoadFailed() string { return In(i18n.Locale()).VideoWatermarkVideoLoadFailed() }
 
 // VideoWatermarkVideoLoadFailed says "Failed to load video preview"
 // in the language of msgs.
 //
 // Error shown when the source video preview fails to load in the image
-// watermark modal.
+// watermark tool.
 func (msgs Messages) VideoWatermarkVideoLoadFailed() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkVideoLoadFailed", nil)
 }
@@ -31252,20 +32040,6 @@ func (msgs Messages) VideoWatermarkPause() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkPause", nil)
 }
 
-// VideoWatermarkScrubberLabel says "Preview playback progress"
-// in the language the app shows.
-//
-// Accessible label for the video playback scrubber in the watermark modal.
-func VideoWatermarkScrubberLabel() string { return In(i18n.Locale()).VideoWatermarkScrubberLabel() }
-
-// VideoWatermarkScrubberLabel says "Preview playback progress"
-// in the language of msgs.
-//
-// Accessible label for the video playback scrubber in the watermark modal.
-func (msgs Messages) VideoWatermarkScrubberLabel() string {
-	return Catalog.Format(msgs.locale, "videoWatermarkScrubberLabel", nil)
-}
-
 // VideoWatermarkOverlayAriaLabel says "Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)"
 // in the language the app shows.
 //
@@ -31284,18 +32058,82 @@ func (msgs Messages) VideoWatermarkOverlayAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkOverlayAriaLabel", nil)
 }
 
-// VideoWatermarkSectionLabel says "Watermark Image"
+// VideoWatermarkSectionLabel says "Overlay Image"
 // in the language the app shows.
 //
-// Section label for the selected watermark image control.
+// Inspector section heading for the selected watermark overlay image.
 func VideoWatermarkSectionLabel() string { return In(i18n.Locale()).VideoWatermarkSectionLabel() }
 
-// VideoWatermarkSectionLabel says "Watermark Image"
+// VideoWatermarkSectionLabel says "Overlay Image"
 // in the language of msgs.
 //
-// Section label for the selected watermark image control.
+// Inspector section heading for the selected watermark overlay image.
 func (msgs Messages) VideoWatermarkSectionLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkSectionLabel", nil)
+}
+
+// VideoWatermarkTransformSection says "Transform"
+// in the language the app shows.
+//
+// Inspector section heading for watermark scale and position controls.
+func VideoWatermarkTransformSection() string {
+	return In(i18n.Locale()).VideoWatermarkTransformSection()
+}
+
+// VideoWatermarkTransformSection says "Transform"
+// in the language of msgs.
+//
+// Inspector section heading for watermark scale and position controls.
+func (msgs Messages) VideoWatermarkTransformSection() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkTransformSection", nil)
+}
+
+// VideoWatermarkCompositeSection says "Composite"
+// in the language the app shows.
+//
+// Inspector section heading for watermark opacity controls.
+func VideoWatermarkCompositeSection() string {
+	return In(i18n.Locale()).VideoWatermarkCompositeSection()
+}
+
+// VideoWatermarkCompositeSection says "Composite"
+// in the language of msgs.
+//
+// Inspector section heading for watermark opacity controls.
+func (msgs Messages) VideoWatermarkCompositeSection() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkCompositeSection", nil)
+}
+
+// VideoWatermarkResetTransform says "Reset Transform"
+// in the language the app shows.
+//
+// Accessible label and tooltip for resetting watermark scale and position
+// to defaults.
+func VideoWatermarkResetTransform() string { return In(i18n.Locale()).VideoWatermarkResetTransform() }
+
+// VideoWatermarkResetTransform says "Reset Transform"
+// in the language of msgs.
+//
+// Accessible label and tooltip for resetting watermark scale and position
+// to defaults.
+func (msgs Messages) VideoWatermarkResetTransform() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkResetTransform", nil)
+}
+
+// VideoWatermarkResetComposite says "Reset Composite"
+// in the language the app shows.
+//
+// Accessible label and tooltip for resetting watermark opacity to its
+// default value.
+func VideoWatermarkResetComposite() string { return In(i18n.Locale()).VideoWatermarkResetComposite() }
+
+// VideoWatermarkResetComposite says "Reset Composite"
+// in the language of msgs.
+//
+// Accessible label and tooltip for resetting watermark opacity to its
+// default value.
+func (msgs Messages) VideoWatermarkResetComposite() string {
+	return Catalog.Format(msgs.locale, "videoWatermarkResetComposite", nil)
 }
 
 // VideoWatermarkUnselected says "No watermark image selected"
@@ -31312,34 +32150,34 @@ func (msgs Messages) VideoWatermarkUnselected() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkUnselected", nil)
 }
 
-// VideoWatermarkChooseImage says "Choose Image"
+// VideoWatermarkChooseImage says "Choose"
 // in the language the app shows.
 //
-// Button label to open the in-place image picker when no watermark is
-// selected.
+// Compact button label to open the in-place image picker when no watermark
+// is selected.
 func VideoWatermarkChooseImage() string { return In(i18n.Locale()).VideoWatermarkChooseImage() }
 
-// VideoWatermarkChooseImage says "Choose Image"
+// VideoWatermarkChooseImage says "Choose"
 // in the language of msgs.
 //
-// Button label to open the in-place image picker when no watermark is
-// selected.
+// Compact button label to open the in-place image picker when no watermark
+// is selected.
 func (msgs Messages) VideoWatermarkChooseImage() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkChooseImage", nil)
 }
 
-// VideoWatermarkChangeImage says "Change Image"
+// VideoWatermarkChangeImage says "Change"
 // in the language the app shows.
 //
-// Button label to open the in-place image picker to replace the selected
-// watermark.
+// Compact button label to open the in-place image picker to replace the
+// selected watermark.
 func VideoWatermarkChangeImage() string { return In(i18n.Locale()).VideoWatermarkChangeImage() }
 
-// VideoWatermarkChangeImage says "Change Image"
+// VideoWatermarkChangeImage says "Change"
 // in the language of msgs.
 //
-// Button label to open the in-place image picker to replace the selected
-// watermark.
+// Compact button label to open the in-place image picker to replace the
+// selected watermark.
 func (msgs Messages) VideoWatermarkChangeImage() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkChangeImage", nil)
 }
@@ -31347,13 +32185,13 @@ func (msgs Messages) VideoWatermarkChangeImage() string {
 // VideoWatermarkPositionLabel says "Position"
 // in the language the app shows.
 //
-// Section label for watermark position controls.
+// Row label for watermark position controls.
 func VideoWatermarkPositionLabel() string { return In(i18n.Locale()).VideoWatermarkPositionLabel() }
 
 // VideoWatermarkPositionLabel says "Position"
 // in the language of msgs.
 //
-// Section label for watermark position controls.
+// Row label for watermark position controls.
 func (msgs Messages) VideoWatermarkPositionLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkPositionLabel", nil)
 }
@@ -31508,44 +32346,48 @@ func (msgs Messages) VideoWatermarkPresetBottomRight() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkPresetBottomRight", nil)
 }
 
-// VideoWatermarkPosXLabel says "X (%)"
+// VideoWatermarkPosXLabel says "X"
 // in the language the app shows.
 //
-// Label for the horizontal watermark position percentage input.
+// Compact prefix label for the horizontal watermark position percentage
+// input.
 func VideoWatermarkPosXLabel() string { return In(i18n.Locale()).VideoWatermarkPosXLabel() }
 
-// VideoWatermarkPosXLabel says "X (%)"
+// VideoWatermarkPosXLabel says "X"
 // in the language of msgs.
 //
-// Label for the horizontal watermark position percentage input.
+// Compact prefix label for the horizontal watermark position percentage
+// input.
 func (msgs Messages) VideoWatermarkPosXLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkPosXLabel", nil)
 }
 
-// VideoWatermarkPosYLabel says "Y (%)"
+// VideoWatermarkPosYLabel says "Y"
 // in the language the app shows.
 //
-// Label for the vertical watermark position percentage input.
+// Compact prefix label for the vertical watermark position percentage
+// input.
 func VideoWatermarkPosYLabel() string { return In(i18n.Locale()).VideoWatermarkPosYLabel() }
 
-// VideoWatermarkPosYLabel says "Y (%)"
+// VideoWatermarkPosYLabel says "Y"
 // in the language of msgs.
 //
-// Label for the vertical watermark position percentage input.
+// Compact prefix label for the vertical watermark position percentage
+// input.
 func (msgs Messages) VideoWatermarkPosYLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkPosYLabel", nil)
 }
 
-// VideoWatermarkScaleLabel says "Size"
+// VideoWatermarkScaleLabel says "Scale"
 // in the language the app shows.
 //
-// Label for the watermark size slider.
+// Row label for the watermark scale slider.
 func VideoWatermarkScaleLabel() string { return In(i18n.Locale()).VideoWatermarkScaleLabel() }
 
-// VideoWatermarkScaleLabel says "Size"
+// VideoWatermarkScaleLabel says "Scale"
 // in the language of msgs.
 //
-// Label for the watermark size slider.
+// Row label for the watermark scale slider.
 func (msgs Messages) VideoWatermarkScaleLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkScaleLabel", nil)
 }
@@ -31553,29 +32395,15 @@ func (msgs Messages) VideoWatermarkScaleLabel() string {
 // VideoWatermarkOpacityLabel says "Opacity"
 // in the language the app shows.
 //
-// Label for the watermark opacity slider.
+// Row label for the watermark opacity slider.
 func VideoWatermarkOpacityLabel() string { return In(i18n.Locale()).VideoWatermarkOpacityLabel() }
 
 // VideoWatermarkOpacityLabel says "Opacity"
 // in the language of msgs.
 //
-// Label for the watermark opacity slider.
+// Row label for the watermark opacity slider.
 func (msgs Messages) VideoWatermarkOpacityLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkOpacityLabel", nil)
-}
-
-// VideoWatermarkReset says "Reset"
-// in the language the app shows.
-//
-// Button label to reset watermark position, size, and opacity to defaults.
-func VideoWatermarkReset() string { return In(i18n.Locale()).VideoWatermarkReset() }
-
-// VideoWatermarkReset says "Reset"
-// in the language of msgs.
-//
-// Button label to reset watermark position, size, and opacity to defaults.
-func (msgs Messages) VideoWatermarkReset() string {
-	return Catalog.Format(msgs.locale, "videoWatermarkReset", nil)
 }
 
 // VideoWatermarkSourceTooShort says "This video is too short to add a watermark (must be at least 0.1s)"
@@ -31592,22 +32420,6 @@ func VideoWatermarkSourceTooShort() string { return In(i18n.Locale()).VideoWater
 // duration.
 func (msgs Messages) VideoWatermarkSourceTooShort() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkSourceTooShort", nil)
-}
-
-// VideoWatermarkSelectImageRequired says "Select a watermark image to continue"
-// in the language the app shows.
-//
-// Inline hint shown when no watermark image has been selected yet.
-func VideoWatermarkSelectImageRequired() string {
-	return In(i18n.Locale()).VideoWatermarkSelectImageRequired()
-}
-
-// VideoWatermarkSelectImageRequired says "Select a watermark image to continue"
-// in the language of msgs.
-//
-// Inline hint shown when no watermark image has been selected yet.
-func (msgs Messages) VideoWatermarkSelectImageRequired() string {
-	return Catalog.Format(msgs.locale, "videoWatermarkSelectImageRequired", nil)
 }
 
 // VideoWatermarkUnsupportedMime says "Only PNG, JPEG, and GIF images are supported"
@@ -31642,16 +32454,16 @@ func (msgs Messages) VideoWatermarkInvalidPosition() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkInvalidPosition", nil)
 }
 
-// VideoWatermarkPickerTitle says "Choose Watermark Image"
+// VideoWatermarkPickerTitle says "Choose Overlay Image"
 // in the language the app shows.
 //
-// Header title for the in-place image picker inside the watermark modal.
+// Header title for the in-place image picker inside the watermark tool.
 func VideoWatermarkPickerTitle() string { return In(i18n.Locale()).VideoWatermarkPickerTitle() }
 
-// VideoWatermarkPickerTitle says "Choose Watermark Image"
+// VideoWatermarkPickerTitle says "Choose Overlay Image"
 // in the language of msgs.
 //
-// Header title for the in-place image picker inside the watermark modal.
+// Header title for the in-place image picker inside the watermark tool.
 func (msgs Messages) VideoWatermarkPickerTitle() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkPickerTitle", nil)
 }
@@ -31659,8 +32471,7 @@ func (msgs Messages) VideoWatermarkPickerTitle() string {
 // VideoWatermarkPickerSourcesAriaLabel says "Watermark image sources"
 // in the language the app shows.
 //
-// Accessible label for the four image source tabs in the watermark picker
-// view.
+// Accessible label for the image source tabs in the watermark picker view.
 func VideoWatermarkPickerSourcesAriaLabel() string {
 	return In(i18n.Locale()).VideoWatermarkPickerSourcesAriaLabel()
 }
@@ -31668,24 +32479,9 @@ func VideoWatermarkPickerSourcesAriaLabel() string {
 // VideoWatermarkPickerSourcesAriaLabel says "Watermark image sources"
 // in the language of msgs.
 //
-// Accessible label for the four image source tabs in the watermark picker
-// view.
+// Accessible label for the image source tabs in the watermark picker view.
 func (msgs Messages) VideoWatermarkPickerSourcesAriaLabel() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkPickerSourcesAriaLabel", nil)
-}
-
-// VideoWatermarkPickerLocalTab says "Local File"
-// in the language the app shows.
-//
-// Tab label for importing a local image file in the watermark picker view.
-func VideoWatermarkPickerLocalTab() string { return In(i18n.Locale()).VideoWatermarkPickerLocalTab() }
-
-// VideoWatermarkPickerLocalTab says "Local File"
-// in the language of msgs.
-//
-// Tab label for importing a local image file in the watermark picker view.
-func (msgs Messages) VideoWatermarkPickerLocalTab() string {
-	return Catalog.Format(msgs.locale, "videoWatermarkPickerLocalTab", nil)
 }
 
 // VideoWatermarkPickerSearchAriaLabel says "Search watermark images"
@@ -31756,38 +32552,6 @@ func VideoWatermarkPickerEmptyLibrary() string {
 // view.
 func (msgs Messages) VideoWatermarkPickerEmptyLibrary() string {
 	return Catalog.Format(msgs.locale, "videoWatermarkPickerEmptyLibrary", nil)
-}
-
-// VideoWatermarkPickerLocalHint says "Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets"
-// in the language the app shows.
-//
-// Informational text describing supported watermark image formats and
-// archival in the local file tab.
-func VideoWatermarkPickerLocalHint() string { return In(i18n.Locale()).VideoWatermarkPickerLocalHint() }
-
-// VideoWatermarkPickerLocalHint says "Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets"
-// in the language of msgs.
-//
-// Informational text describing supported watermark image formats and
-// archival in the local file tab.
-func (msgs Messages) VideoWatermarkPickerLocalHint() string {
-	return Catalog.Format(msgs.locale, "videoWatermarkPickerLocalHint", nil)
-}
-
-// VideoWatermarkPickerChooseLocal says "Choose Image File"
-// in the language the app shows.
-//
-// Button label to open the native image file chooser dialog.
-func VideoWatermarkPickerChooseLocal() string {
-	return In(i18n.Locale()).VideoWatermarkPickerChooseLocal()
-}
-
-// VideoWatermarkPickerChooseLocal says "Choose Image File"
-// in the language of msgs.
-//
-// Button label to open the native image file chooser dialog.
-func (msgs Messages) VideoWatermarkPickerChooseLocal() string {
-	return Catalog.Format(msgs.locale, "videoWatermarkPickerChooseLocal", nil)
 }
 
 // VideoWatermarkPickerImporting says "Importing image..."

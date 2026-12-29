@@ -262,9 +262,11 @@ describe("AudioFadeModal", () => {
     mockTrackRect(track, 1000);
 
     expect(confirmBtn.disabled).toBe(true);
-    expect(view.byTestID("audio-fade-unchanged-hint").textContent).toBe(
-      activeMessages().audioFadeUnchangedHint(),
-    );
+    expect(confirmBtn.textContent).toBe("应用淡入淡出");
+    expect(view.queryTestID("audio-fade-unchanged-hint")).toBeNull();
+    expect(view.queryTestID("audio-fade-summary")).toBeNull();
+    expect(view.byTestID("audio-fade-total-duration").textContent).toBe("00:04.000");
+    expect(view.byTestID("audio-fade-playhead-clock").textContent).toBe("00:00.000");
     expect(inHandle.getAttribute("aria-valuenow")).toBe("0");
     expect(outHandle.getAttribute("aria-valuenow")).toBe("0");
 
@@ -354,6 +356,16 @@ describe("AudioFadeModal", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith(1500, 1100);
 
+    // Per-section reset clears only its own side; global reset clears both
+    await click(view.byTestID("audio-fade-reset-in"));
+    expect(inHandle.getAttribute("aria-valuenow")).toBe("0");
+    expect(outHandle.getAttribute("aria-valuenow")).toBe("1100");
+    expect(confirmBtn.disabled).toBe(false);
+    await setInput(inInput, "1.5");
+    await click(view.byTestID("audio-fade-reset-out"));
+    expect(inHandle.getAttribute("aria-valuenow")).toBe("1500");
+    expect(outHandle.getAttribute("aria-valuenow")).toBe("0");
+
     await click(view.byTestID("audio-fade-reset"));
     expect(inHandle.getAttribute("aria-valuenow")).toBe("0");
     expect(outHandle.getAttribute("aria-valuenow")).toBe("0");
@@ -405,16 +417,11 @@ describe("AudioFadeModal", () => {
       } else {
         expect(ramps).toHaveLength(1);
       }
-      const inSummary =
-        expectedInMs > 0
-          ? formatFrameTimestampMillis(expectedInMs)
-          : activeMessages().viewerDerivationFadeNone();
-      const outSummary =
-        expectedOutMs > 0
-          ? formatFrameTimestampMillis(expectedOutMs)
-          : activeMessages().viewerDerivationFadeNone();
-      expect(view.byTestID("audio-fade-summary").textContent).toBe(
-        activeMessages().audioFadeSummary(inSummary, outSummary),
+      expect(view.byTestID("audio-fade-badge-in").textContent).toBe(
+        expectedInMs > 0 ? `+${(expectedInMs / 1000).toFixed(2).padStart(5, "0")}s` : "",
+      );
+      expect(view.byTestID("audio-fade-badge-out").textContent).toBe(
+        expectedOutMs > 0 ? `-${(expectedOutMs / 1000).toFixed(2).padStart(5, "0")}s` : "",
       );
     };
 
@@ -581,12 +588,124 @@ describe("AudioFadeModal", () => {
     expect(mockAudio.currentTime).toBe(0);
     expect(mockAudio.volumeAtPlay[1]).toBe(0);
 
-    // Space inside text input does not toggle playback, Space on stage pauses playback
+    // Space inside text input or focused [role="slider"] does not toggle playback; Space on stage pauses playback
     const pauseBefore = mockAudio.pauseCalls;
     await pressKey(view.byTestID<HTMLInputElement>("audio-fade-in-input"), " ");
     expect(mockAudio.pauseCalls).toBe(pauseBefore);
+    await pressKey(inHandle, " ");
+    expect(mockAudio.pauseCalls).toBe(pauseBefore);
+    const volumeSlider = view
+      .byTestID("audio-fade-volume-slider")
+      .querySelector('[role="slider"]');
+    if (volumeSlider instanceof HTMLElement) {
+      await pressKey(volumeSlider, " ");
+      expect(mockAudio.pauseCalls).toBe(pauseBefore);
+    }
     await pressKey(view.byTestID("audio-fade-stage"), " ");
     expect(mockAudio.paused).toBe(true);
+    await view.unmount();
+  });
+
+  test("attenuates waveform bars, updates duration badges, supports loop playback, jump-to-start, Ctrl/Cmd+Enter submit, and 3-button unsaved exit confirmation", async () => {
+    setPlaybackVolumePct(100);
+    const { view, onClose, onSubmit } = await openFadeModal({ durationMs: 8000 });
+    const audio = view.byTestID<HTMLAudioElement>("audio-fade-audio");
+    const mockAudio = installAudioMock(audio, 8);
+
+    // Clean close skips unsaved dialog
+    await click(view.byTestID("audio-fade-cancel"));
+    expect(view.queryTestID("audio-fade-unsaved-dialog")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+
+    // Re-set fades and check live badge + attenuated bars
+    await click(view.byTestID("audio-fade-in-preset-1000"));
+    await setInput(view.byTestID<HTMLInputElement>("audio-fade-out-input"), "1.5");
+    expect(view.byTestID("audio-fade-badge-in").textContent).toBe("+01.00s");
+    expect(view.byTestID("audio-fade-badge-out").textContent).toBe("-01.50s");
+    const bars = Array.from(view.byTestID("audio-fade-waveform-fallback").children) as HTMLElement[];
+    const firstOpacity = Number.parseFloat(bars[0]?.style.opacity ?? "1");
+    const midOpacity = Number.parseFloat(bars[Math.floor(bars.length / 2)]?.style.opacity ?? "0");
+    expect(firstOpacity).toBeLessThan(midOpacity);
+
+    // Loop playback restarts from t=0 with zero fade-in gain
+    const loopBtn = view.byTestID<HTMLButtonElement>("audio-fade-loop-toggle");
+    expect(loopBtn.getAttribute("aria-pressed")).toBe("false");
+    await click(loopBtn);
+    expect(loopBtn.getAttribute("aria-pressed")).toBe("true");
+    await click(view.byTestID("audio-fade-play-toggle"));
+    expect(mockAudio.playCalls).toBe(1);
+    await act(async () => {
+      mockAudio.emitNaturalEnd();
+    });
+    expect(mockAudio.playCalls).toBe(2);
+    expect(mockAudio.currentTime).toBe(0);
+    expect(mockAudio.volumeAtPlay[1]).toBe(0);
+    expect(mockAudio.paused).toBe(false);
+
+    // Jump to start button and Home key reset playhead to 0
+    await act(async () => {
+      mockAudio.emitTimeUpdate(4);
+    });
+    expect(view.byTestID("audio-fade-playhead-clock").textContent).toBe(
+      formatFrameTimestampMillis(4000),
+    );
+    await click(view.byTestID("audio-fade-home"));
+    expect(mockAudio.currentTime).toBe(0);
+    await act(async () => {
+      mockAudio.emitTimeUpdate(3);
+    });
+    await pressKey(view.byTestID("audio-fade-stage"), "Home");
+    expect(mockAudio.currentTime).toBe(0);
+
+    // Ctrl+Enter submits directly when valid
+    await pressKey(view.byTestID("audio-fade-stage"), "Enter", { ctrlKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(1000, 1500);
+    onSubmit.mockClear();
+
+    // Dirty exit via Escape opens 3-button confirmation -> Keep Editing retains state
+    await pressKey(view.byTestID("audio-fade-stage"), "Escape");
+    await waitFor(
+      () => Boolean(view.queryTestID("audio-fade-unsaved-dialog")),
+      "unsaved dialog shown on Escape",
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    await click(view.byTestID("audio-fade-unsaved-keep"));
+    await waitFor(
+      () => view.queryTestID("audio-fade-unsaved-dialog") === null,
+      "unsaved dialog dismissed",
+    );
+    expect(view.byTestID<HTMLInputElement>("audio-fade-in-input").value).toBe("1");
+
+    // Dirty exit via Cancel -> Discard closes editor
+    await click(view.byTestID("audio-fade-cancel"));
+    await waitFor(
+      () => Boolean(view.queryTestID("audio-fade-unsaved-dialog")),
+      "unsaved dialog shown on Cancel",
+    );
+    await click(view.byTestID("audio-fade-unsaved-discard"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Dirty exit via Cancel -> Commit submits directly
+    await click(view.byTestID("audio-fade-cancel"));
+    await waitFor(
+      () => Boolean(view.queryTestID("audio-fade-unsaved-dialog")),
+      "unsaved dialog shown for direct commit",
+    );
+    await click(view.byTestID("audio-fade-unsaved-commit"));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(1000, 1500);
+
+    // Invalid dirty input disables Commit inside unsaved dialog
+    await setInput(view.byTestID<HTMLInputElement>("audio-fade-in-input"), "bad");
+    await click(view.byTestID("audio-fade-cancel"));
+    await waitFor(
+      () => Boolean(view.queryTestID("audio-fade-unsaved-dialog")),
+      "unsaved dialog shown for invalid dirty state",
+    );
+    expect(view.byTestID<HTMLButtonElement>("audio-fade-unsaved-commit").disabled).toBe(true);
+    await click(view.byTestID("audio-fade-unsaved-discard"));
     await view.unmount();
   });
 });

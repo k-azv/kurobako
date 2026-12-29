@@ -444,16 +444,17 @@ exec %s "$@"
 	nodeID, vid := importDesktopVideoNode(t, s, proj.ID)
 
 	validItem := mediajob.VideoOverlayTextItem{
-		Text:        "测试标题",
-		StartMS:     0,
-		EndMS:       400,
-		Position:    mediajob.OverlayPosBottomCenter,
-		FontFamily:  "",
-		FontSizePct: 6,
-		FontWeight:  mediajob.OverlayWeightNormal,
-		Color:       mediajob.OverlayColorWhite,
-		Backdrop:    mediajob.OverlayBackdropOutline,
-		OpacityPct:  100,
+		Text:              "测试标题",
+		StartMS:           0,
+		EndMS:             400,
+		PositionXPermille: 500,
+		PositionYPermille: 840,
+		FontFamily:        "",
+		FontSizePct:       6,
+		FontWeight:        mediajob.OverlayWeightNormal,
+		Color:             mediajob.OverlayColorWhite,
+		Backdrop:          mediajob.OverlayBackdropOutline,
+		OpacityPct:        100,
 	}
 	emptyItem := validItem
 	emptyItem.Text = "   "

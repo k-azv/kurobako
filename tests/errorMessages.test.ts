@@ -351,8 +351,8 @@ describe("structured AppError decoding and bilingual rendering", () => {
       ],
       [
         "video_overlay_text_filter_unavailable",
-        "FFmpeg is missing subtitle rendering support with Unicode line breaking",
-        "当前 FFmpeg 缺少支持 Unicode 断行的字幕渲染滤镜",
+        "Subtitle rendering is unavailable in the current environment",
+        "当前环境缺少字幕渲染组件，无法叠加标题与字幕",
       ],
     ];
     setLocaleForTest("en");

@@ -52,6 +52,7 @@ describe("videoMuxModel", () => {
     expect(matchShort.outputDurationMs).toBe(10000);
     expect(matchShort.outputEndPct).toBe(100);
     expect(matchShort.truncatedVideo).toBe(false);
+    expect(matchShort.truncatedAudio).toBe(false);
     expect(matchShort.segments).toEqual([
       { startMs: 2000, endMs: 5000, startPct: 20, widthPct: 30, looped: false },
     ]);
@@ -63,6 +64,7 @@ describe("videoMuxModel", () => {
       durationPolicy: "match_video",
     });
     expect(matchTrunc.truncatedVideo).toBe(false);
+    expect(matchTrunc.truncatedAudio).toBe(true);
     expect(matchTrunc.segments).toEqual([
       { startMs: 4000, endMs: 10000, startPct: 40, widthPct: 60, looped: false },
     ]);
@@ -74,6 +76,7 @@ describe("videoMuxModel", () => {
       durationPolicy: "loop_audio",
     });
     expect(looped.outputDurationMs).toBe(10000);
+    expect(looped.truncatedAudio).toBe(false);
     expect(looped.loopCount).toBe(3);
     expect(looped.segments).toEqual([
       { startMs: 2000, endMs: 5000, startPct: 20, widthPct: 30, looped: false },
@@ -90,6 +93,7 @@ describe("videoMuxModel", () => {
     expect(shortest.outputDurationMs).toBe(5000);
     expect(shortest.outputEndPct).toBe(50);
     expect(shortest.truncatedVideo).toBe(true);
+    expect(shortest.truncatedAudio).toBe(false);
     expect(shortest.segments).toEqual([
       { startMs: 2000, endMs: 5000, startPct: 20, widthPct: 30, looped: false },
     ]);

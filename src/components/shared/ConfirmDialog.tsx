@@ -67,7 +67,8 @@ export function ConfirmDialog({
     >
       <DialogContent
         size="compact"
-        className="flex flex-col gap-4"
+        className="ui-confirm-dialog flex flex-col gap-4"
+        backdropClassName="ui-confirm-dialog-backdrop"
         data-testid={testID}
         disableEscapeDismiss={busy}
         onEscapeDismiss={onClose}

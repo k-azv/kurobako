@@ -8350,7 +8350,7 @@
   "@errVideoSpeedInvalidParams": {
     "description": "Error when video speed mode, audio mode, speed percentage, or source duration is invalid."
   },
-  "errVideoSpeedUnchanged": "Playback is still 1× normal. Change the mode or speed before processing",
+  "errVideoSpeedUnchanged": "Playback is still 1× normal. Change the direction or speed before applying speed",
   "@errVideoSpeedUnchanged": {
     "description": "Error when submitting normal 1x playback with no timeline transformation."
   },
@@ -8358,9 +8358,9 @@
   "@errVideoSpeedReverseTooLong": {
     "description": "Error when reverse or ping-pong is requested for a video longer than 60 seconds."
   },
-  "errVideoSpeedReverseMemoryLimit": "This video exceeds the reverse frame buffer limit. Trim it shorter first or use Normal speed",
+  "errVideoSpeedReverseMemoryLimit": "This video is too large to reverse in memory. Trim it shorter first or use Normal speed",
   "@errVideoSpeedReverseMemoryLimit": {
-    "description": "Error when estimated decoded frame buffer memory for reverse or ping-pong exceeds the safety limit."
+    "description": "Error when estimated memory required for reverse or ping-pong exceeds the safety limit."
   },
   "errVideoSpeedOutputTooShort": "Estimated output duration must be at least 0.1 seconds",
   "@errVideoSpeedOutputTooShort": {
@@ -8402,7 +8402,7 @@
   "@errVideoOverlayTextFontUnavailable": {
     "description": "Error when a requested font family for video overlay text cannot be matched on the current system."
   },
-  "errVideoOverlayTextFilterUnavailable": "FFmpeg is missing subtitle rendering support with Unicode line breaking",
+  "errVideoOverlayTextFilterUnavailable": "Subtitle rendering is unavailable in the current environment",
   "@errVideoOverlayTextFilterUnavailable": {
     "description": "Error when the available FFmpeg build lacks a subtitles filter supporting wrap_unicode."
   },
@@ -9102,21 +9102,13 @@
   "@videoTrimSubmitFailed": {
     "description": "Fallback error message when submitting a video trim job fails."
   },
-  "videoTrimTitle": "Trim Video",
-  "@videoTrimTitle": {
-    "description": "Dialog title for the video trim modal."
-  },
-  "videoTrimClose": "Close",
-  "@videoTrimClose": {
-    "description": "Accessible label for the close button in the video trim modal."
-  },
   "videoTrimCancel": "Cancel",
   "@videoTrimCancel": {
     "description": "Cancel button label in the video trim modal footer."
   },
-  "videoTrimConfirm": "Start Trim",
+  "videoTrimConfirm": "Trim Clip",
   "@videoTrimConfirm": {
-    "description": "Primary submit button label in the video trim modal footer."
+    "description": "Primary submit button label for exporting the trimmed video clip."
   },
   "videoTrimPlay": "Play preview",
   "@videoTrimPlay": {
@@ -9128,47 +9120,47 @@
   },
   "videoTrimVideoAriaLabel": "Video trim preview",
   "@videoTrimVideoAriaLabel": {
-    "description": "Accessible label for the video player inside the video trim modal."
+    "description": "Accessible label for the video player inside the video trim tool."
   },
   "videoTrimVideoLoadFailed": "Failed to load video preview",
   "@videoTrimVideoLoadFailed": {
-    "description": "Error alert shown when the video element fails to load in the trim modal."
+    "description": "Error alert shown when the video element fails to load in the trim tool."
   },
   "videoTrimTimelineAriaLabel": "Trim range timeline",
   "@videoTrimTimelineAriaLabel": {
     "description": "Accessible label for the dual-handle trim timeline track."
   },
-  "videoTrimHandleStart": "Trim start",
+  "videoTrimHandleStart": "In point handle",
   "@videoTrimHandleStart": {
-    "description": "Accessible label for the start (In) range slider handle in the trim timeline."
+    "description": "Accessible label for the In range slider handle in the trim timeline."
   },
-  "videoTrimHandleEnd": "Trim end",
+  "videoTrimHandleEnd": "Out point handle",
   "@videoTrimHandleEnd": {
-    "description": "Accessible label for the end (Out) range slider handle in the trim timeline."
+    "description": "Accessible label for the Out range slider handle in the trim timeline."
   },
   "videoTrimPlayhead": "Playhead",
   "@videoTrimPlayhead": {
     "description": "Accessible label for the independent playhead slider in the trim timeline."
   },
-  "videoTrimStartLabel": "Start",
+  "videoTrimStartLabel": "In",
   "@videoTrimStartLabel": {
-    "description": "Label for the trim start timestamp input."
+    "description": "Label for the trim In point timestamp input."
   },
-  "videoTrimEndLabel": "End",
+  "videoTrimEndLabel": "Out",
   "@videoTrimEndLabel": {
-    "description": "Label for the trim end timestamp input."
+    "description": "Label for the trim Out point timestamp input."
   },
-  "videoTrimDurationLabel": "Clip Length",
+  "videoTrimDurationLabel": "Duration",
   "@videoTrimDurationLabel": {
     "description": "Label for the read-only trimmed clip duration readout."
   },
-  "videoTrimSetIn": "Set In",
+  "videoTrimSetIn": "Mark In",
   "@videoTrimSetIn": {
-    "description": "Button label that sets the trim start point to the current playhead time."
+    "description": "Tooltip and accessible label for setting the trim In point to the current playhead time."
   },
-  "videoTrimSetOut": "Set Out",
+  "videoTrimSetOut": "Mark Out",
   "@videoTrimSetOut": {
-    "description": "Button label that sets the trim end point to the current playhead time."
+    "description": "Tooltip and accessible label for setting the trim Out point to the current playhead time."
   },
   "videoTrimReset": "Reset",
   "@videoTrimReset": {
@@ -9178,13 +9170,89 @@
   "@videoTrimSourceTooShort": {
     "description": "Notice explaining that videos at or below 100ms cannot be trimmed into a shorter valid clip."
   },
-  "videoTrimFullRangeHint": "Shorten the start or end time to enable trimming",
-  "@videoTrimFullRangeHint": {
-    "description": "Hint explaining why the Start Trim button is disabled while the entire source video is selected."
-  },
-  "videoTrimInvalidTimeFormat": "Use mm:ss.SSS or seconds format",
+  "videoTrimInvalidTimeFormat": "Use min:sec.ms or seconds",
   "@videoTrimInvalidTimeFormat": {
-    "description": "Inline validation error shown when a user enters an unparseable timestamp in the trim modal."
+    "description": "Inline validation error shown when a user enters an unparseable timestamp in the trim tool."
+  },
+  "videoTrimRangeSection": "Trim Range",
+  "@videoTrimRangeSection": {
+    "description": "Inspector section heading for trim range controls."
+  },
+  "videoTrimSourceDurationLabel": "Source",
+  "@videoTrimSourceDurationLabel": {
+    "description": "Label for the read-only source video duration readout in the trim inspector."
+  },
+  "videoTrimResetRange": "Reset trim range",
+  "@videoTrimResetRange": {
+    "description": "Tooltip and accessible label for resetting the trim range section."
+  },
+  "videoTrimOutputDurationAria": "Output duration",
+  "@videoTrimOutputDurationAria": {
+    "description": "Accessible label for the output duration readout in the video viewer header."
+  },
+  "videoTrimPlayheadAria": "Current playhead timecode",
+  "@videoTrimPlayheadAria": {
+    "description": "Accessible label for the current playhead timecode readout."
+  },
+  "videoEditorTitle": "Video Editor",
+  "@videoEditorTitle": {
+    "description": "Dialog title for the unified video editing workbench."
+  },
+  "videoEditorToolNavAriaLabel": "Video editing tools",
+  "@videoEditorToolNavAriaLabel": {
+    "description": "Accessible label for the mode bar switching between video editing tools."
+  },
+  "videoEditorToolTrim": "Trim",
+  "@videoEditorToolTrim": {
+    "description": "Short tab label for the Trim tool inside the video editing workbench."
+  },
+  "videoEditorToolSpeed": "Speed",
+  "@videoEditorToolSpeed": {
+    "description": "Short tab label for the Speed tool inside the video editing workbench."
+  },
+  "videoEditorToolMux": "Audio",
+  "@videoEditorToolMux": {
+    "description": "Short tab label for the Audio Mux tool inside the video editing workbench."
+  },
+  "videoEditorToolText": "Titles",
+  "@videoEditorToolText": {
+    "description": "Short tab label for the Titles & Subtitles tool inside the video editing workbench."
+  },
+  "videoEditorToolWatermark": "Watermark",
+  "@videoEditorToolWatermark": {
+    "description": "Short tab label for the Image Watermark tool inside the video editing workbench."
+  },
+  "videoEditorTrackSubtitle": "Titles",
+  "@videoEditorTrackSubtitle": {
+    "description": "Read-only timeline track label for the subtitle track T1."
+  },
+  "videoEditorTrackVideo": "Video",
+  "@videoEditorTrackVideo": {
+    "description": "Read-only timeline track label for the primary video track V1."
+  },
+  "videoEditorTrackAudio": "Audio",
+  "@videoEditorTrackAudio": {
+    "description": "Read-only timeline track label for the source audio track A1."
+  },
+  "videoEditorTrackNewAudio": "New Audio",
+  "@videoEditorTrackNewAudio": {
+    "description": "Read-only timeline track label for the overlay audio track A2."
+  },
+  "videoEditorTrackWatermark": "Overlay",
+  "@videoEditorTrackWatermark": {
+    "description": "Read-only timeline track label for the watermark overlay track V2."
+  },
+  "videoEditorUnsavedDiscardAndSwitch": "Discard & Switch",
+  "@videoEditorUnsavedDiscardAndSwitch": {
+    "description": "Discard button label when switching tools with unsaved edits in the video workbench."
+  },
+  "videoEditorUnsavedSwitchDescription": "Unsaved edits in this tool will be lost if you switch",
+  "@videoEditorUnsavedSwitchDescription": {
+    "description": "Description in the unsaved confirmation dialog when switching tools in the video workbench."
+  },
+  "videoEditorUnsavedExitDescription": "Unsaved edits in this tool will be lost if you close",
+  "@videoEditorUnsavedExitDescription": {
+    "description": "Description in the unsaved confirmation dialog when closing the video workbench."
   },
   "viewerDerivationOpVideoTrim": "Trim Video",
   "@viewerDerivationOpVideoTrim": {
@@ -9311,11 +9379,7 @@
   "@videoMuxSubmitFailed": {
     "description": "Fallback error message when submitting a video audio mux job fails."
   },
-  "videoMuxTitle": "Mux Audio",
-  "@videoMuxTitle": {
-    "description": "Title of the video audio mux modal."
-  },
-  "videoMuxConfirm": "Start Mux",
+  "videoMuxConfirm": "Mix Audio",
   "@videoMuxConfirm": {
     "description": "Primary confirm button label to queue a video audio mux job."
   },
@@ -9343,14 +9407,6 @@
   "@videoMuxTimelineAriaLabel": {
     "description": "Accessible label for the dual-track alignment timeline in the audio mux modal."
   },
-  "videoMuxTrackVideoLabel": "Video",
-  "@videoMuxTrackVideoLabel": {
-    "description": "Label for the source video track row in the mux alignment timeline."
-  },
-  "videoMuxTrackAudioLabel": "New Audio",
-  "@videoMuxTrackAudioLabel": {
-    "description": "Label for the selected new audio track row in the mux alignment timeline."
-  },
   "videoMuxTrackLoopBadge": "Loop ×{count}",
   "@videoMuxTrackLoopBadge": {
     "description": "Compact badge showing how many times the selected audio repeats across the video duration.",
@@ -9364,21 +9420,9 @@
   "@videoMuxTrackTrimmedLabel": {
     "description": "Compact label indicating the video end is trimmed under the shortest duration policy."
   },
-  "videoMuxAudioSectionLabel": "Audio Track",
-  "@videoMuxAudioSectionLabel": {
-    "description": "Section label for the selected audio track control in the mux modal."
-  },
   "videoMuxAudioUnselected": "No audio track selected",
   "@videoMuxAudioUnselected": {
     "description": "Placeholder text shown before the user picks an audio track to mux."
-  },
-  "videoMuxChooseAudio": "Choose Audio",
-  "@videoMuxChooseAudio": {
-    "description": "Button label to open the in-place audio picker when no track is selected."
-  },
-  "videoMuxChangeAudio": "Change Audio",
-  "@videoMuxChangeAudio": {
-    "description": "Button label to open the in-place audio picker to replace the selected track."
   },
   "videoMuxProbePending": "Checking original audio...",
   "@videoMuxProbePending": {
@@ -9392,9 +9436,81 @@
   "@videoMuxProbeFailedHint": {
     "description": "Non-blocking warning shown when probing source video audio fails."
   },
-  "videoMuxVolumeLabel": "Volume Balance",
-  "@videoMuxVolumeLabel": {
-    "description": "Section label for original and new audio volume sliders."
+  "videoMuxMediaSection": "Audio Clip",
+  "@videoMuxMediaSection": {
+    "description": "Inspector section heading for selecting or replacing the audio clip."
+  },
+  "videoMuxMixSection": "Mix & Clip Volume",
+  "@videoMuxMixSection": {
+    "description": "Inspector section heading for mix mode and per-track volume sliders."
+  },
+  "videoMuxAlignSection": "Timing & Alignment",
+  "@videoMuxAlignSection": {
+    "description": "Inspector section heading for audio start offset, alignment presets, and duration policy."
+  },
+  "videoMuxResetMix": "Reset mix and volume",
+  "@videoMuxResetMix": {
+    "description": "Tooltip and aria-label for resetting mix mode and track volumes."
+  },
+  "videoMuxResetAlign": "Reset alignment",
+  "@videoMuxResetAlign": {
+    "description": "Tooltip and aria-label for resetting start offset and duration policy."
+  },
+  "videoMuxChooseShort": "Choose",
+  "@videoMuxChooseShort": {
+    "description": "Compact button label to pick an audio clip in the inspector."
+  },
+  "videoMuxChangeShort": "Change",
+  "@videoMuxChangeShort": {
+    "description": "Compact button label to replace the selected audio clip in the inspector."
+  },
+  "videoMuxModeReplaceShort": "Replace",
+  "@videoMuxModeReplaceShort": {
+    "description": "Short segmented option label for replacing original video audio."
+  },
+  "videoMuxModeMixShort": "Mix",
+  "@videoMuxModeMixShort": {
+    "description": "Short segmented option label for mixing with original video audio."
+  },
+  "videoMuxOrigShort": "Original",
+  "@videoMuxOrigShort": {
+    "description": "Compact inspector row label for original video audio volume."
+  },
+  "videoMuxNewShort": "New Track",
+  "@videoMuxNewShort": {
+    "description": "Compact inspector row label for new audio track volume."
+  },
+  "videoMuxPolicyMatchShort": "Match",
+  "@videoMuxPolicyMatchShort": {
+    "description": "Short segmented option label for matching the source video duration."
+  },
+  "videoMuxPolicyLoopShort": "Loop",
+  "@videoMuxPolicyLoopShort": {
+    "description": "Short segmented option label for looping audio to fill the video duration."
+  },
+  "videoMuxPolicyShortestShort": "Shortest",
+  "@videoMuxPolicyShortestShort": {
+    "description": "Short segmented option label for trimming output to the shorter track."
+  },
+  "mediaPickerImportLocal": "Import Local File",
+  "@mediaPickerImportLocal": {
+    "description": "Header button label in the in-place media picker that opens the native file dialog directly."
+  },
+  "mediaPickerTabCanvas": "Canvas",
+  "@mediaPickerTabCanvas": {
+    "description": "Short tab label for current canvas nodes in the in-place media picker."
+  },
+  "mediaPickerTabProject": "Project",
+  "@mediaPickerTabProject": {
+    "description": "Short tab label for current project assets in the in-place media picker."
+  },
+  "mediaPickerTabLibrary": "Library",
+  "@mediaPickerTabLibrary": {
+    "description": "Short tab label for library items in the in-place media picker."
+  },
+  "mediaPickerSearchPlaceholder": "Search name",
+  "@mediaPickerSearchPlaceholder": {
+    "description": "Short placeholder text for the search input in the in-place media picker."
   },
   "videoMuxAlignStart": "Align Start",
   "@videoMuxAlignStart": {
@@ -9416,25 +9532,17 @@
   "@videoMuxSourceTooShort": {
     "description": "Notice shown when the source video is shorter than the minimum 0.1s mux duration."
   },
-  "videoMuxSelectAudioRequired": "Select an audio track to continue",
-  "@videoMuxSelectAudioRequired": {
-    "description": "Inline validation hint when no audio track is selected."
-  },
   "videoMuxAudioInvalidDuration": "Selected audio has invalid duration",
   "@videoMuxAudioInvalidDuration": {
     "description": "Inline validation error when the selected audio duration is missing or non-positive."
   },
-  "videoMuxPickerTitle": "Choose Audio Track",
+  "videoMuxPickerTitle": "Select Audio Media",
   "@videoMuxPickerTitle": {
-    "description": "Header title for the in-place audio picker view inside the mux modal."
+    "description": "Header title for the in-place audio picker view inside the video editing workbench."
   },
   "videoMuxPickerSourcesAriaLabel": "Audio source categories",
   "@videoMuxPickerSourcesAriaLabel": {
-    "description": "Accessible label for the four audio source tabs in the mux picker view."
-  },
-  "videoMuxPickerLocalTab": "Local File",
-  "@videoMuxPickerLocalTab": {
-    "description": "Tab label for importing a local audio file in the mux picker view."
+    "description": "Accessible label for the three audio source tabs in the in-place media picker."
   },
   "videoMuxPickerSearchAriaLabel": "Search audio tracks",
   "@videoMuxPickerSearchAriaLabel": {
@@ -9469,14 +9577,6 @@
         "type": "String"
       }
     }
-  },
-  "videoMuxPickerLocalHint": "Supported formats: WAV, MP3, OGG, FLAC. Imported audio is saved to Project Assets",
-  "@videoMuxPickerLocalHint": {
-    "description": "Informational text describing supported audio formats and project asset archival in the local file tab."
-  },
-  "videoMuxPickerChooseLocal": "Choose Audio File",
-  "@videoMuxPickerChooseLocal": {
-    "description": "Button label to open the native audio file chooser dialog."
   },
   "videoMuxPickerImporting": "Importing audio...",
   "@videoMuxPickerImporting": {
@@ -9524,7 +9624,7 @@
   "@errAudioFadeOverlap": {
     "description": "Error when fade-in and fade-out durations overlap or exceed total duration."
   },
-  "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before processing",
+  "errAudioFadeUnchanged": "Set a fade-in or fade-out duration before applying fade",
   "@errAudioFadeUnchanged": {
     "description": "Error when both fade-in and fade-out durations are zero."
   },
@@ -9542,6 +9642,26 @@
       }
     }
   },
+  "mediaEditorJumpToStart": "Jump to start",
+  "@mediaEditorJumpToStart": {
+    "description": "Tooltip and accessible label for the transport button that jumps the playhead to the start."
+  },
+  "mediaEditorLoop": "Loop playback",
+  "@mediaEditorLoop": {
+    "description": "Tooltip and accessible label for the transport button that toggles looping playback."
+  },
+  "mediaEditorUnsavedTitle": "Discard unsaved changes?",
+  "@mediaEditorUnsavedTitle": {
+    "description": "Title of the unsaved changes confirmation dialog in media editors."
+  },
+  "mediaEditorUnsavedSubtitle": "Current adjustments have not been submitted yet",
+  "@mediaEditorUnsavedSubtitle": {
+    "description": "Subtitle of the unsaved changes confirmation dialog in media editors."
+  },
+  "mediaEditorUnsavedDiscard": "Discard Changes",
+  "@mediaEditorUnsavedDiscard": {
+    "description": "Destructive action label in the media editor unsaved confirmation dialog."
+  },
   "audioFadeSubmitFailed": "Failed to queue audio fade",
   "@audioFadeSubmitFailed": {
     "description": "Fallback error message when submitting an audio fade job fails."
@@ -9558,7 +9678,7 @@
   "@audioFadeCancel": {
     "description": "Cancel button label in the audio fade modal footer."
   },
-  "audioFadeConfirm": "Start Processing",
+  "audioFadeConfirm": "Apply Fade",
   "@audioFadeConfirm": {
     "description": "Primary submit button label in the audio fade modal footer."
   },
@@ -9582,6 +9702,34 @@
   "@audioFadeWaveformAriaLabel": {
     "description": "Accessible label for the waveform fade envelope editor stage."
   },
+  "audioFadeTotalDurationAria": "Total audio duration",
+  "@audioFadeTotalDurationAria": {
+    "description": "Accessible label for the total audio duration readout in the viewer header."
+  },
+  "audioFadePlayheadAria": "Current playhead timecode",
+  "@audioFadePlayheadAria": {
+    "description": "Accessible label for the current playhead timecode readout in the viewer header."
+  },
+  "audioFadeClipSection": "Audio Clip",
+  "@audioFadeClipSection": {
+    "description": "Inspector section title displaying clip metadata."
+  },
+  "audioFadeFormatLabel": "Format",
+  "@audioFadeFormatLabel": {
+    "description": "Label for the read-only audio file format row."
+  },
+  "audioFadeDurationLabel": "Duration",
+  "@audioFadeDurationLabel": {
+    "description": "Label for duration rows in the audio fade inspector."
+  },
+  "audioFadeInSection": "Fade In",
+  "@audioFadeInSection": {
+    "description": "Inspector section title for fade-in controls."
+  },
+  "audioFadeOutSection": "Fade Out",
+  "@audioFadeOutSection": {
+    "description": "Inspector section title for fade-out controls."
+  },
   "audioFadeHandleIn": "Fade in duration",
   "@audioFadeHandleIn": {
     "description": "Accessible label for the draggable fade-in duration handle slider."
@@ -9590,21 +9738,17 @@
   "@audioFadeHandleOut": {
     "description": "Accessible label for the draggable fade-out duration handle slider."
   },
-  "audioFadeFadeInLabel": "Fade In (s)",
-  "@audioFadeFadeInLabel": {
-    "description": "Label for the fade-in duration input field in seconds."
-  },
-  "audioFadeFadeOutLabel": "Fade Out (s)",
-  "@audioFadeFadeOutLabel": {
-    "description": "Label for the fade-out duration input field in seconds."
-  },
-  "audioFadeReset": "Reset",
+  "audioFadeReset": "Reset all",
   "@audioFadeReset": {
-    "description": "Button label that resets both fade-in and fade-out durations to zero."
+    "description": "Tooltip and accessible label for the global button that resets both fade-in and fade-out durations to zero."
   },
-  "audioFadeUnchangedHint": "Set fade-in or fade-out duration to enable processing",
-  "@audioFadeUnchangedHint": {
-    "description": "Hint explaining why Start Processing is disabled while both fade durations are zero."
+  "audioFadeResetIn": "Reset fade in",
+  "@audioFadeResetIn": {
+    "description": "Tooltip and accessible label for resetting fade-in duration to zero."
+  },
+  "audioFadeResetOut": "Reset fade out",
+  "@audioFadeResetOut": {
+    "description": "Tooltip and accessible label for resetting fade-out duration to zero."
   },
   "audioFadeInvalidFormat": "Enter a non-negative number with up to 3 decimal places",
   "@audioFadeInvalidFormat": {
@@ -9614,19 +9758,9 @@
   "@audioFadeSourceTooShort": {
     "description": "Notice explaining that audio shorter than 100ms cannot be processed with fade effects."
   },
-  "audioFadeSummary": "In {fadeIn} · Out {fadeOut}",
-  "@audioFadeSummary": {
-    "description": "Compact summary of active fade-in and fade-out durations in the modal footer.",
-    "placeholders": {
-      "fadeIn": {
-        "type": "String",
-        "example": "00:01.0"
-      },
-      "fadeOut": {
-        "type": "String",
-        "example": "None"
-      }
-    }
+  "audioFadeUnsavedDescription": "Closing will discard the current fade adjustments. You can keep editing or apply the fade now.",
+  "@audioFadeUnsavedDescription": {
+    "description": "Body copy in the unsaved changes dialog when closing the audio fade editor with edits."
   },
   "viewerDerivationOpAudioFade": "Audio Fade",
   "@viewerDerivationOpAudioFade": {
@@ -9674,21 +9808,13 @@
   "@videoSpeedSubmitFailed": {
     "description": "Fallback error message when submitting a video speed or reverse job fails."
   },
-  "videoSpeedTitle": "Speed & Reverse",
-  "@videoSpeedTitle": {
-    "description": "Dialog title for the video speed and reverse workbench modal."
-  },
-  "videoSpeedClose": "Close",
-  "@videoSpeedClose": {
-    "description": "Accessible label for the close button in the video speed modal."
-  },
   "videoSpeedCancel": "Cancel",
   "@videoSpeedCancel": {
     "description": "Cancel button label in the video speed modal footer."
   },
-  "videoSpeedConfirm": "Start Processing",
+  "videoSpeedConfirm": "Apply Speed",
   "@videoSpeedConfirm": {
-    "description": "Primary submit button label in the video speed modal footer."
+    "description": "Primary submit button label in the video speed inspector footer."
   },
   "videoSpeedPlay": "Play preview",
   "@videoSpeedPlay": {
@@ -9710,9 +9836,13 @@
   "@videoSpeedTimelineAriaLabel": {
     "description": "Accessible label for the preview scrubber timeline in the video speed modal."
   },
-  "videoSpeedModeLabel": "Playback mode",
+  "videoSpeedSectionTitle": "Speed",
+  "@videoSpeedSectionTitle": {
+    "description": "Section heading for speed controls in the video editor inspector."
+  },
+  "videoSpeedModeLabel": "Direction",
   "@videoSpeedModeLabel": {
-    "description": "Label for the playback mode segmented control in the video speed modal."
+    "description": "Label for the playback direction segmented control in the video speed inspector."
   },
   "videoSpeedModeNormal": "Normal",
   "@videoSpeedModeNormal": {
@@ -9734,13 +9864,25 @@
   "@videoSpeedSpeedSliderAriaLabel": {
     "description": "Accessible label for the precision speed slider in the video speed modal."
   },
-  "videoSpeedSpeedInputAriaLabel": "Speed multiplier",
-  "@videoSpeedSpeedInputAriaLabel": {
-    "description": "Accessible label for the numeric speed multiplier input in the video speed modal."
+  "videoSpeedSourceDurationLabel": "Source",
+  "@videoSpeedSourceDurationLabel": {
+    "description": "Row label for the original source duration in the video speed inspector."
   },
-  "videoSpeedAudioLabel": "Audio",
+  "videoSpeedOutputDurationLabel": "Output",
+  "@videoSpeedOutputDurationLabel": {
+    "description": "Row label for the calculated output duration in the video speed inspector."
+  },
+  "videoSpeedOutputDurationAria": "Output duration",
+  "@videoSpeedOutputDurationAria": {
+    "description": "Accessible label for the output duration readout in the viewer header."
+  },
+  "videoSpeedPlayheadAria": "Current playhead timecode",
+  "@videoSpeedPlayheadAria": {
+    "description": "Accessible label for the current playhead timecode in the viewer header."
+  },
+  "videoSpeedAudioLabel": "Source Audio",
   "@videoSpeedAudioLabel": {
-    "description": "Label for the audio track handling segmented control in the video speed modal."
+    "description": "Label for the source audio track handling segmented control in the video speed inspector."
   },
   "videoSpeedAudioSync": "Sync",
   "@videoSpeedAudioSync": {
@@ -9750,13 +9892,9 @@
   "@videoSpeedAudioMute": {
     "description": "Audio mode option that strips audio from the output video."
   },
-  "videoSpeedReset": "Reset",
+  "videoSpeedReset": "Reset Speed",
   "@videoSpeedReset": {
-    "description": "Button label that resets mode, speed, audio mode, and preview position to defaults."
-  },
-  "videoSpeedUnchangedHint": "Change the playback mode or speed to enable processing",
-  "@videoSpeedUnchangedHint": {
-    "description": "Hint explaining why Start Processing is disabled while playback remains normal 1x."
+    "description": "Tooltip and accessible label for resetting speed, direction, audio mode, and playhead."
   },
   "videoSpeedInvalidSpeedFormat": "Enter a speed between 0.25× and 4×",
   "@videoSpeedInvalidSpeedFormat": {
@@ -9811,21 +9949,13 @@
   "@videoOverlayTextSubmitFailed": {
     "description": "Fallback error message when submitting a video overlay text job fails."
   },
-  "videoOverlayTextTitle": "Titles & Subtitles",
-  "@videoOverlayTextTitle": {
-    "description": "Title of the video overlay text workbench modal."
-  },
-  "videoOverlayTextClose": "Close",
-  "@videoOverlayTextClose": {
-    "description": "Accessible label for closing the video overlay text modal."
-  },
   "videoOverlayTextCancel": "Cancel",
   "@videoOverlayTextCancel": {
     "description": "Label for the cancel button in the video overlay text modal."
   },
-  "videoOverlayTextConfirm": "Start Processing",
+  "videoOverlayTextConfirm": "Apply Titles",
   "@videoOverlayTextConfirm": {
-    "description": "Primary submit button label in the video overlay text modal."
+    "description": "Primary submit button label in the video overlay text tool."
   },
   "videoOverlayTextPlay": "Play preview",
   "@videoOverlayTextPlay": {
@@ -9843,6 +9973,14 @@
   "@videoOverlayTextVideoLoadFailed": {
     "description": "Error shown when the source video cannot load in the overlay text modal."
   },
+  "videoOverlayTextOutputDurationAria": "Preview duration",
+  "@videoOverlayTextOutputDurationAria": {
+    "description": "Accessible label for the preview duration readout in the viewer header."
+  },
+  "videoOverlayTextPlayheadAria": "Playhead timecode",
+  "@videoOverlayTextPlayheadAria": {
+    "description": "Accessible label for the highlighted playhead timecode in the viewer header."
+  },
   "videoOverlayTextTimelineAriaLabel": "Overlay preview timeline",
   "@videoOverlayTextTimelineAriaLabel": {
     "description": "Accessible label for the scrub timeline inside the video overlay text modal."
@@ -9850,18 +9988,6 @@
   "videoOverlayTextPlayhead": "Playhead",
   "@videoOverlayTextPlayhead": {
     "description": "Accessible label for the timeline playhead slider."
-  },
-  "videoOverlayTextItemsHeading": "Text Items ({count}/{max})",
-  "@videoOverlayTextItemsHeading": {
-    "description": "Heading for the timed text item list in the overlay text modal.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "max": {
-        "type": "int"
-      }
-    }
   },
   "videoOverlayTextAddTitle": "Title",
   "@videoOverlayTextAddTitle": {
@@ -9875,18 +10001,60 @@
   "@videoOverlayTextItemFallback": {
     "description": "Placeholder label shown in the list for an item with empty text."
   },
-  "videoOverlayTextItemNumber": "Item {index}",
-  "@videoOverlayTextItemNumber": {
-    "description": "Accessible label prefix identifying an overlay text item.",
+  "videoOverlayTextDeleteSelected": "Delete selected item",
+  "@videoOverlayTextDeleteSelected": {
+    "description": "Accessible label and tooltip for the timeline delete button."
+  },
+  "videoOverlayTextUndo": "Undo",
+  "@videoOverlayTextUndo": {
+    "description": "Accessible label and tooltip for the local subtitle undo button."
+  },
+  "videoOverlayTextSnapToggle": "Snapping",
+  "@videoOverlayTextSnapToggle": {
+    "description": "Accessible label and tooltip for the stage center and safe-line snap toggle."
+  },
+  "videoOverlayTextItemCountAria": "Title items {count}/{max}",
+  "@videoOverlayTextItemCountAria": {
+    "description": "Accessible label for the timeline subtitle item counter.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextClipAria": "Title item {index}",
+  "@videoOverlayTextClipAria": {
+    "description": "Accessible label for a subtitle bar on timeline track T1.",
     "placeholders": {
       "index": {
         "type": "int"
       }
     }
   },
-  "videoOverlayTextDeleteItem": "Delete item {index}",
-  "@videoOverlayTextDeleteItem": {
-    "description": "Accessible label for deleting an overlay text item.",
+  "videoOverlayTextClipHandleStart": "Title {index} In",
+  "@videoOverlayTextClipHandleStart": {
+    "description": "Accessible label for the start trim handle on a subtitle clip bar.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextClipHandleEnd": "Title {index} Out",
+  "@videoOverlayTextClipHandleEnd": {
+    "description": "Accessible label for the end trim handle on a subtitle clip bar.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "videoOverlayTextDragAria": "Move title {index}",
+  "@videoOverlayTextDragAria": {
+    "description": "Accessible label for the draggable transform box over a visible title on the video stage.",
     "placeholders": {
       "index": {
         "type": "int"
@@ -9897,23 +10065,71 @@
   "@videoOverlayTextBodyLabel": {
     "description": "Label for the multiline text textarea of the selected overlay item."
   },
-  "videoOverlayTextBodyPlaceholder": "Enter title or subtitle text (Enter for new line)",
+  "videoOverlayTextBodyPlaceholder": "Enter title or subtitle",
   "@videoOverlayTextBodyPlaceholder": {
     "description": "Placeholder for the multiline text textarea in the overlay text modal."
   },
-  "videoOverlayTextStartLabel": "Start",
+  "videoOverlayTextPresetDefaultOutline": "Outline",
+  "@videoOverlayTextPresetDefaultOutline": {
+    "description": "Quick style preset label for white outlined subtitles."
+  },
+  "videoOverlayTextPresetTranslucentBox": "Boxed",
+  "@videoOverlayTextPresetTranslucentBox": {
+    "description": "Quick style preset label for white text with a translucent box."
+  },
+  "videoOverlayTextPresetCinemaYellow": "Cinema Amber",
+  "@videoOverlayTextPresetCinemaYellow": {
+    "description": "Quick style preset label for bold amber outlined cinema subtitles."
+  },
+  "videoOverlayTextPresetBigTitle": "Big Title",
+  "@videoOverlayTextPresetBigTitle": {
+    "description": "Quick style preset label for large bold white titles."
+  },
+  "videoOverlayTextResetTextStyle": "Reset text style",
+  "@videoOverlayTextResetTextStyle": {
+    "description": "Accessible label and tooltip for resetting text style controls."
+  },
+  "videoOverlayTextSectionTransform": "Transform & Look",
+  "@videoOverlayTextSectionTransform": {
+    "description": "Inspector section title for backdrop, coordinates, and time range."
+  },
+  "videoOverlayTextResetTransform": "Reset transform & look",
+  "@videoOverlayTextResetTransform": {
+    "description": "Accessible label and tooltip for resetting backdrop and position."
+  },
+  "videoOverlayTextTimeRangeLabel": "Range",
+  "@videoOverlayTextTimeRangeLabel": {
+    "description": "Inspector row label for subtitle in and out timecodes."
+  },
+  "videoOverlayTextInShort": "In",
+  "@videoOverlayTextInShort": {
+    "description": "Compact inline label prefix for subtitle start timecode."
+  },
+  "videoOverlayTextOutShort": "Out",
+  "@videoOverlayTextOutShort": {
+    "description": "Compact inline label prefix for subtitle end timecode."
+  },
+  "videoOverlayTextPosXLabel": "Position X",
+  "@videoOverlayTextPosXLabel": {
+    "description": "Accessible label for horizontal center coordinate percentage input."
+  },
+  "videoOverlayTextPosYLabel": "Position Y",
+  "@videoOverlayTextPosYLabel": {
+    "description": "Accessible label for vertical center coordinate percentage input."
+  },
+  "videoOverlayTextStartLabel": "In",
   "@videoOverlayTextStartLabel": {
     "description": "Label for the start timecode field of the selected overlay item."
   },
-  "videoOverlayTextEndLabel": "End",
+  "videoOverlayTextEndLabel": "Out",
   "@videoOverlayTextEndLabel": {
     "description": "Label for the end timecode field of the selected overlay item."
   },
-  "videoOverlayTextSetIn": "Set In",
+  "videoOverlayTextSetIn": "Mark In",
   "@videoOverlayTextSetIn": {
     "description": "Button label to capture the current playhead as item start time."
   },
-  "videoOverlayTextSetOut": "Set Out",
+  "videoOverlayTextSetOut": "Mark Out",
   "@videoOverlayTextSetOut": {
     "description": "Button label to capture the current playhead as item end time."
   },
@@ -10065,10 +10281,6 @@
   "@videoOverlayTextOpacityLabel": {
     "description": "Label for the overlay opacity slider (20%-100%)."
   },
-  "videoOverlayTextEmptyHint": "Enter text for each item to start processing",
-  "@videoOverlayTextEmptyHint": {
-    "description": "Light inline footer hint shown when submit is disabled because an item has blank text."
-  },
   "videoOverlayTextSourceTooShort": "This video is too short (must be at least 0.1s)",
   "@videoOverlayTextSourceTooShort": {
     "description": "Alert shown when the source video duration is shorter than 100ms."
@@ -10094,7 +10306,7 @@
       }
     }
   },
-  "videoOverlayTextItemErrorTimeFormat": "Item {index}: invalid time format (use mm:ss.ms)",
+  "videoOverlayTextItemErrorTimeFormat": "Item {index}: invalid time format (e.g. 00:01.500)",
   "@videoOverlayTextItemErrorTimeFormat": {
     "description": "Validation error when start or end timecode cannot be parsed.",
     "placeholders": {
@@ -10183,21 +10395,17 @@
   "@videoWatermarkSubmitFailed": {
     "description": "Fallback error message when submitting a video image watermark job fails."
   },
-  "videoWatermarkTitle": "Image Watermark",
-  "@videoWatermarkTitle": {
-    "description": "Title of the image watermark workbench modal."
-  },
-  "videoWatermarkConfirm": "Start Processing",
+  "videoWatermarkConfirm": "Apply Watermark",
   "@videoWatermarkConfirm": {
     "description": "Primary confirm button label to queue an image watermark job."
   },
   "videoWatermarkVideoAriaLabel": "Image watermark preview",
   "@videoWatermarkVideoAriaLabel": {
-    "description": "Accessible label for the preview video element in the image watermark modal."
+    "description": "Accessible label for the preview video element in the image watermark tool."
   },
   "videoWatermarkVideoLoadFailed": "Failed to load video preview",
   "@videoWatermarkVideoLoadFailed": {
-    "description": "Error shown when the source video preview fails to load in the image watermark modal."
+    "description": "Error shown when the source video preview fails to load in the image watermark tool."
   },
   "videoWatermarkImageLoadFailed": "Failed to load watermark image preview",
   "@videoWatermarkImageLoadFailed": {
@@ -10211,33 +10419,45 @@
   "@videoWatermarkPause": {
     "description": "Button label to pause the watermark preview video."
   },
-  "videoWatermarkScrubberLabel": "Preview playback progress",
-  "@videoWatermarkScrubberLabel": {
-    "description": "Accessible label for the video playback scrubber in the watermark modal."
-  },
   "videoWatermarkOverlayAriaLabel": "Watermark overlay. Drag or use arrow keys to move (hold Shift for 5% steps)",
   "@videoWatermarkOverlayAriaLabel": {
     "description": "Accessible label for the draggable watermark overlay inside the video preview."
   },
-  "videoWatermarkSectionLabel": "Watermark Image",
+  "videoWatermarkSectionLabel": "Overlay Image",
   "@videoWatermarkSectionLabel": {
-    "description": "Section label for the selected watermark image control."
+    "description": "Inspector section heading for the selected watermark overlay image."
+  },
+  "videoWatermarkTransformSection": "Transform",
+  "@videoWatermarkTransformSection": {
+    "description": "Inspector section heading for watermark scale and position controls."
+  },
+  "videoWatermarkCompositeSection": "Composite",
+  "@videoWatermarkCompositeSection": {
+    "description": "Inspector section heading for watermark opacity controls."
+  },
+  "videoWatermarkResetTransform": "Reset Transform",
+  "@videoWatermarkResetTransform": {
+    "description": "Accessible label and tooltip for resetting watermark scale and position to defaults."
+  },
+  "videoWatermarkResetComposite": "Reset Composite",
+  "@videoWatermarkResetComposite": {
+    "description": "Accessible label and tooltip for resetting watermark opacity to its default value."
   },
   "videoWatermarkUnselected": "No watermark image selected",
   "@videoWatermarkUnselected": {
     "description": "Placeholder text shown before the user picks a watermark image."
   },
-  "videoWatermarkChooseImage": "Choose Image",
+  "videoWatermarkChooseImage": "Choose",
   "@videoWatermarkChooseImage": {
-    "description": "Button label to open the in-place image picker when no watermark is selected."
+    "description": "Compact button label to open the in-place image picker when no watermark is selected."
   },
-  "videoWatermarkChangeImage": "Change Image",
+  "videoWatermarkChangeImage": "Change",
   "@videoWatermarkChangeImage": {
-    "description": "Button label to open the in-place image picker to replace the selected watermark."
+    "description": "Compact button label to open the in-place image picker to replace the selected watermark."
   },
   "videoWatermarkPositionLabel": "Position",
   "@videoWatermarkPositionLabel": {
-    "description": "Section label for watermark position controls."
+    "description": "Row label for watermark position controls."
   },
   "videoWatermarkGridAriaLabel": "3x3 quick position presets",
   "@videoWatermarkGridAriaLabel": {
@@ -10279,33 +10499,25 @@
   "@videoWatermarkPresetBottomRight": {
     "description": "Watermark position preset for the bottom-right corner."
   },
-  "videoWatermarkPosXLabel": "X (%)",
+  "videoWatermarkPosXLabel": "X",
   "@videoWatermarkPosXLabel": {
-    "description": "Label for the horizontal watermark position percentage input."
+    "description": "Compact prefix label for the horizontal watermark position percentage input."
   },
-  "videoWatermarkPosYLabel": "Y (%)",
+  "videoWatermarkPosYLabel": "Y",
   "@videoWatermarkPosYLabel": {
-    "description": "Label for the vertical watermark position percentage input."
+    "description": "Compact prefix label for the vertical watermark position percentage input."
   },
-  "videoWatermarkScaleLabel": "Size",
+  "videoWatermarkScaleLabel": "Scale",
   "@videoWatermarkScaleLabel": {
-    "description": "Label for the watermark size slider."
+    "description": "Row label for the watermark scale slider."
   },
   "videoWatermarkOpacityLabel": "Opacity",
   "@videoWatermarkOpacityLabel": {
-    "description": "Label for the watermark opacity slider."
-  },
-  "videoWatermarkReset": "Reset",
-  "@videoWatermarkReset": {
-    "description": "Button label to reset watermark position, size, and opacity to defaults."
+    "description": "Row label for the watermark opacity slider."
   },
   "videoWatermarkSourceTooShort": "This video is too short to add a watermark (must be at least 0.1s)",
   "@videoWatermarkSourceTooShort": {
     "description": "Notice shown when the source video is shorter than the minimum 0.1s duration."
-  },
-  "videoWatermarkSelectImageRequired": "Select a watermark image to continue",
-  "@videoWatermarkSelectImageRequired": {
-    "description": "Inline hint shown when no watermark image has been selected yet."
   },
   "videoWatermarkUnsupportedMime": "Only PNG, JPEG, and GIF images are supported",
   "@videoWatermarkUnsupportedMime": {
@@ -10315,17 +10527,13 @@
   "@videoWatermarkInvalidPosition": {
     "description": "Validation error when watermark X or Y percentage input is out of range or malformed."
   },
-  "videoWatermarkPickerTitle": "Choose Watermark Image",
+  "videoWatermarkPickerTitle": "Choose Overlay Image",
   "@videoWatermarkPickerTitle": {
-    "description": "Header title for the in-place image picker inside the watermark modal."
+    "description": "Header title for the in-place image picker inside the watermark tool."
   },
   "videoWatermarkPickerSourcesAriaLabel": "Watermark image sources",
   "@videoWatermarkPickerSourcesAriaLabel": {
-    "description": "Accessible label for the four image source tabs in the watermark picker view."
-  },
-  "videoWatermarkPickerLocalTab": "Local File",
-  "@videoWatermarkPickerLocalTab": {
-    "description": "Tab label for importing a local image file in the watermark picker view."
+    "description": "Accessible label for the image source tabs in the watermark picker view."
   },
   "videoWatermarkPickerSearchAriaLabel": "Search watermark images",
   "@videoWatermarkPickerSearchAriaLabel": {
@@ -10342,14 +10550,6 @@
   "videoWatermarkPickerEmptyLibrary": "No PNG, JPEG, or GIF image items in this library scope",
   "@videoWatermarkPickerEmptyLibrary": {
     "description": "Empty state text for the library image items tab in the watermark picker view."
-  },
-  "videoWatermarkPickerLocalHint": "Supported formats: PNG, JPEG, GIF. Imported images are saved to Project Assets",
-  "@videoWatermarkPickerLocalHint": {
-    "description": "Informational text describing supported watermark image formats and archival in the local file tab."
-  },
-  "videoWatermarkPickerChooseLocal": "Choose Image File",
-  "@videoWatermarkPickerChooseLocal": {
-    "description": "Button label to open the native image file chooser dialog."
   },
   "videoWatermarkPickerImporting": "Importing image...",
   "@videoWatermarkPickerImporting": {

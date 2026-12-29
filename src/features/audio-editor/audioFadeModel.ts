@@ -149,3 +149,20 @@ export function percentOnAudioTrack(ms: number, durationMs: number): number {
   if (durationMs <= 0) return 0;
   return Math.min(100, Math.max(0, (ms / durationMs) * 100));
 }
+
+export function formatFadeOffsetBadge(side: "in" | "out", ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const sign = side === "in" ? "+" : "-";
+  const seconds = (Math.round(ms) / 1000).toFixed(2).padStart(5, "0");
+  return `${sign}${seconds}s`;
+}
+
+export function extractAudioFormatLabel(sourceName?: string): string | null {
+  if (!sourceName) return null;
+  const trimmed = sourceName.trim();
+  const dotIndex = trimmed.lastIndexOf(".");
+  if (dotIndex <= 0 || dotIndex >= trimmed.length - 1) return null;
+  const ext = trimmed.slice(dotIndex + 1).replace(/[^a-zA-Z0-9]/g, "");
+  if (!ext || ext.length > 6) return null;
+  return ext.toUpperCase();
+}

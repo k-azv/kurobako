@@ -55,6 +55,7 @@ export interface VideoMuxTimelineModel {
   readonly outputEndPct: number;
   readonly segments: VideoMuxAlignmentSegment[];
   readonly truncatedVideo: boolean;
+  readonly truncatedAudio: boolean;
   readonly loopCount: number;
 }
 
@@ -143,6 +144,13 @@ export function computeMuxTimeline(input: {
   const outputEndPct = video > 0 ? Math.min(100, Math.max(0, (outputDurationMs / video) * 100)) : 0;
   const truncatedVideo =
     video > 0 && audio > 0 && input.durationPolicy === "shortest" && outputDurationMs < video;
+  const truncatedAudio =
+    video > 0 &&
+    audio > 0 &&
+    rawOffset >= 0 &&
+    rawOffset < video &&
+    input.durationPolicy === "match_video" &&
+    rawOffset + audio > video;
 
   if (video <= 0 || audio <= 0 || rawOffset < 0 || rawOffset >= video) {
     return {
@@ -150,6 +158,7 @@ export function computeMuxTimeline(input: {
       outputEndPct,
       segments: [],
       truncatedVideo,
+      truncatedAudio: false,
       loopCount: 0,
     };
   }
@@ -175,6 +184,7 @@ export function computeMuxTimeline(input: {
         outputEndPct,
         segments: [toSegment(rawOffset, video, true)],
         truncatedVideo: false,
+        truncatedAudio: false,
         loopCount: rawCount,
       };
     }
@@ -192,6 +202,7 @@ export function computeMuxTimeline(input: {
       outputEndPct,
       segments,
       truncatedVideo: false,
+      truncatedAudio: false,
       loopCount: segments.length,
     };
   }
@@ -202,6 +213,7 @@ export function computeMuxTimeline(input: {
     outputEndPct,
     segments: [toSegment(rawOffset, endMs, false)],
     truncatedVideo,
+    truncatedAudio,
     loopCount: 1,
   };
 }

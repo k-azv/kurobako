@@ -11,16 +11,30 @@ import {
 import { useWavesurfer } from "@wavesurfer/react";
 import { MIN_AUDIO_FADE_DURATION_MS, formatAudioFadeError } from "@/components/shared/audioFade";
 import { registerMediaConsumer, useManagedMediaSource } from "@/components/shared/managedMedia";
+import {
+  InspectorRow,
+  InspectorSection,
+  InspectorSliderRow,
+  InspectorValueWell,
+  MediaEditorInspector,
+} from "@/components/shared/MediaEditorInspector";
+import {
+  MEDIA_EDITOR_RULER_STOPS,
+  MediaEditorShell,
+  MediaEditorTransport,
+  MediaEditorUnsavedDialog,
+  MediaEditorViewerHeader,
+} from "@/components/shared/MediaEditorShell";
 import { applyPlaybackVolumeWithGain, usePlaybackVolume } from "@/components/shared/playbackVolume";
 import { useAudioWaveformOrigin } from "@/components/shared/useAudioWaveformOrigin";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { CircleAlert, LoaderCircle, Pause, Play, RotateCcw, XIcon } from "@/components/ui/icons";
-import { InputWell } from "@/components/ui/input-well";
-import { formatFrameTimestampMillis } from "@/lib/formatters";
+import { CircleAlert, LoaderCircle, RotateCcw } from "@/components/ui/icons";
+import { TooltipHint } from "@/components/ui/tooltip";
+import { formatFrameTimestampMillis, formatFrameTimestampTenths } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { tryCapturePointer, tryReleasePointer } from "@/lib/pointerCapture";
+import { blocksMediaEditorSpaceShortcut, isSubmitShortcut } from "@/lib/uiTargets";
 import { cn } from "@/lib/utils";
 import {
   AUDIO_FADE_PRESET_MS,
@@ -30,6 +44,8 @@ import {
   clampFadeInMs,
   clampFadeOutMs,
   computeLinearFadeGain,
+  extractAudioFormatLabel,
+  formatFadeOffsetBadge,
   formatFadeSecondsInput,
   isFadePresetAvailable,
   normalizeAudioDurationMs,
@@ -55,10 +71,11 @@ interface ActiveFadeDrag {
   readonly pointerId: number;
 }
 
-const SPACE_TOGGLE_BLOCKED_SELECTOR =
-  "input,textarea,select,button,a[href],[contenteditable='true']";
-
-const FALLBACK_BARS = Array.from({ length: 64 }, (_unused, index) => 16 + ((index * 17) % 68));
+const FALLBACK_PEAKS = Array.from({ length: 96 }, (_unused, index) => {
+  const wave = Math.sin(index * 0.27) * 0.28 + Math.cos(index * 0.63) * 0.2;
+  const jitter = (((index * 37 + 17) % 29) / 29) * 0.34;
+  return Math.max(0.18, Math.min(0.95, 0.48 + wave + jitter));
+});
 
 export function AudioFadeModal({
   open,
@@ -77,8 +94,11 @@ export function AudioFadeModal({
   const [fadeOutInput, setFadeOutInput] = useState("0");
   const [playheadMs, setPlayheadMs] = useState(0);
   const [paused, setPaused] = useState(true);
+  const [loop, setLoop] = useState(false);
+  const [unsavedDialogOpen, setUnsavedDialogOpen] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [decodeError, setDecodeError] = useState<string | null>(null);
+  const [decodedPeaks, setDecodedPeaks] = useState<readonly number[] | null>(null);
   const [waveformRetryToken, setWaveformRetryToken] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -98,6 +118,7 @@ export function AudioFadeModal({
   const durationMsRef = useRef(normalizedInitial);
   const playheadMsRef = useRef(0);
   const pausedRef = useRef(true);
+  const loopRef = useRef(false);
 
   const volumeState = usePlaybackVolume();
   const volumeStateRef = useRef(volumeState);
@@ -110,6 +131,7 @@ export function AudioFadeModal({
   durationMsRef.current = durationMs;
   playheadMsRef.current = playheadMs;
   pausedRef.current = paused;
+  loopRef.current = loop;
 
   // AudioFadeModal uses useManagedMediaSource (never useManagedMediaElement) so only syncAudioGain/applyPlaybackVolumeWithGain writes volume/muted.
   useManagedMediaSource(sourceURL, open, audioEl);
@@ -158,6 +180,7 @@ export function AudioFadeModal({
     fadeOutInputRef.current = "0";
     playheadMsRef.current = 0;
     pausedRef.current = true;
+    loopRef.current = false;
     setDurationMs(nextDuration);
     setFadeInMs(0);
     setFadeOutMs(0);
@@ -165,8 +188,11 @@ export function AudioFadeModal({
     setFadeOutInput("0");
     setPlayheadMs(0);
     setPaused(true);
+    setLoop(false);
+    setUnsavedDialogOpen(false);
     setAudioError(null);
     setDecodeError(null);
+    setDecodedPeaks(null);
     setSubmitError(null);
     setSubmitting(false);
   }, [initialDurationMs, open, sourceURL, stopRafLoop]);
@@ -185,6 +211,7 @@ export function AudioFadeModal({
   );
   const sourceTooShort = durationMs > 0 && durationMs < MIN_AUDIO_FADE_DURATION_MS;
   const controlsDisabled = submitting || durationMs < MIN_AUDIO_FADE_DURATION_MS;
+  const isDirty = fadeInMs !== 0 || fadeOutMs !== 0 || fadeInInput !== "0" || fadeOutInput !== "0";
 
   const seekAudio = useCallback(
     (nextMs: number) => {
@@ -227,6 +254,24 @@ export function AudioFadeModal({
     [stopRafLoop, syncAudioGain],
   );
 
+  const startPlaybackAtCurrent = useCallback(() => {
+    if (!audioEl || durationMsRef.current <= 0) return;
+    // Apply exact linear envelope gain synchronously before invoking play() to prevent un-attenuated burst.
+    syncAudioGain(audioEl, playheadMsRef.current);
+    setPaused(false);
+    pausedRef.current = false;
+    const playResult = audioEl.play();
+    startRafLoop(audioEl);
+    if (playResult && typeof playResult.catch === "function") {
+      void playResult.catch(() => {
+        if (!mountedRef.current) return;
+        stopRafLoop();
+        setPaused(true);
+        pausedRef.current = true;
+      });
+    }
+  }, [audioEl, startRafLoop, stopRafLoop, syncAudioGain]);
+
   const syncDurationFromAudio = useCallback(() => {
     if (normalizeAudioDurationMs(initialDurationMs) > 0) return;
     if (!audioEl || !Number.isFinite(audioEl.duration) || audioEl.duration <= 0) return;
@@ -261,21 +306,13 @@ export function AudioFadeModal({
       playheadMsRef.current = 0;
       setPlayheadMs(0);
     }
-    // Apply exact linear envelope gain synchronously before invoking play() to prevent un-attenuated burst.
-    syncAudioGain(audioEl, playheadMsRef.current);
-    setPaused(false);
-    pausedRef.current = false;
-    const playResult = audioEl.play();
-    startRafLoop(audioEl);
-    if (playResult && typeof playResult.catch === "function") {
-      void playResult.catch(() => {
-        if (!mountedRef.current) return;
-        stopRafLoop();
-        setPaused(true);
-        pausedRef.current = true;
-      });
-    }
-  }, [audioEl, pauseAudio, startRafLoop, stopRafLoop, syncAudioGain]);
+    startPlaybackAtCurrent();
+  }, [audioEl, pauseAudio, startPlaybackAtCurrent]);
+
+  const handleJumpToStart = useCallback(() => {
+    if (durationMsRef.current <= 0) return;
+    seekAudio(0);
+  }, [seekAudio]);
 
   const handleTimeUpdate = useCallback(() => {
     if (!audioEl) return;
@@ -286,6 +323,13 @@ export function AudioFadeModal({
   }, [audioEl, syncAudioGain]);
 
   const handleEnded = useCallback(() => {
+    if (loopRef.current && audioEl && durationMsRef.current > 0) {
+      audioEl.currentTime = 0;
+      playheadMsRef.current = 0;
+      setPlayheadMs(0);
+      startPlaybackAtCurrent();
+      return;
+    }
     stopRafLoop();
     const endMs = durationMsRef.current;
     playheadMsRef.current = endMs;
@@ -293,7 +337,7 @@ export function AudioFadeModal({
     setPaused(true);
     pausedRef.current = true;
     syncAudioGain(audioEl, endMs);
-  }, [audioEl, stopRafLoop, syncAudioGain]);
+  }, [audioEl, startPlaybackAtCurrent, stopRafLoop, syncAudioGain]);
 
   const syncFadePairFromInputs = useCallback(
     (nextInRaw: string, nextOutRaw: string, changedSide: "in" | "out") => {
@@ -447,6 +491,22 @@ export function AudioFadeModal({
     [syncFadePairFromInputs],
   );
 
+  const handleResetSide = useCallback(
+    (side: "in" | "out") => {
+      if (controlsDisabled) return;
+      if (side === "in") {
+        fadeInInputRef.current = "0";
+        setFadeInInput("0");
+      } else {
+        fadeOutInputRef.current = "0";
+        setFadeOutInput("0");
+      }
+      setSubmitError(null);
+      syncFadePairFromInputs(fadeInInputRef.current, fadeOutInputRef.current, side);
+    },
+    [controlsDisabled, syncFadePairFromInputs],
+  );
+
   const handleReset = useCallback(() => {
     if (controlsDisabled) return;
     fadeInMsRef.current = 0;
@@ -463,29 +523,26 @@ export function AudioFadeModal({
 
   const handleWaveformRetry = useCallback(() => {
     setDecodeError(null);
+    setDecodedPeaks(null);
     setWaveformRetryToken((current) => current + 1);
     origin.retry();
   }, [origin]);
 
-  const handleDialogKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.code !== "Space" && event.key !== " ") return;
-      const target = event.target;
-      if (target instanceof Element && target.closest(SPACE_TOGGLE_BLOCKED_SELECTOR)) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      togglePlayback();
-    },
-    [togglePlayback],
-  );
+  const handleRequestClose = useCallback(() => {
+    if (submittingRef.current) return;
+    if (isDirty) {
+      setUnsavedDialogOpen(true);
+      return;
+    }
+    onClose();
+  }, [isDirty, onClose]);
 
   const handleConfirm = useCallback(async () => {
     if (!validation.valid || parsedFadeInMs === null || parsedFadeOutMs === null) return;
     if (submittingRef.current) return;
     const sessionId = sessionRef.current;
     submittingRef.current = true;
+    setUnsavedDialogOpen(false);
     setSubmitting(true);
     setSubmitError(null);
     pauseAudio();
@@ -502,6 +559,34 @@ export function AudioFadeModal({
     }
   }, [onSubmit, parsedFadeInMs, parsedFadeOutMs, pauseAudio, validation.valid]);
 
+  const handleDialogKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (isImeComposingKeyEvent(event.nativeEvent, null)) return;
+      if (isSubmitShortcut(event.nativeEvent)) {
+        if (!validation.valid || submittingRef.current || unsavedDialogOpen) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void handleConfirm();
+        return;
+      }
+      if (event.key === "Home" && !blocksMediaEditorSpaceShortcut(event.target)) {
+        if (durationMsRef.current <= 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        seekAudio(0);
+        return;
+      }
+      if (event.code !== "Space" && event.key !== " ") return;
+      if (blocksMediaEditorSpaceShortcut(event.target)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      togglePlayback();
+    },
+    [handleConfirm, seekAudio, togglePlayback, unsavedDialogOpen, validation.valid],
+  );
+
   let inlineValidationMessage: string | null = null;
   if (!sourceTooShort && !validation.valid) {
     if (validation.reason === "invalid_format") {
@@ -517,58 +602,187 @@ export function AudioFadeModal({
 
   const waveformErrorMessage = origin.error ?? decodeError;
   const showLiveWaveform = origin.ready && Boolean(audioEl) && decodeError === null;
+  const activePeaks = decodedPeaks && decodedPeaks.length > 0 ? decodedPeaks : FALLBACK_PEAKS;
+  const usingFallbackBars = decodedPeaks === null || !showLiveWaveform;
   const fadeInPct = percentOnAudioTrack(fadeInMs, durationMs);
   const fadeOutPct = percentOnAudioTrack(fadeOutMs, durationMs);
   const playheadPct = percentOnAudioTrack(playheadMs, durationMs);
   const maxFadeInAvailable = Math.max(0, durationMs - fadeOutMs);
   const maxFadeOutAvailable = Math.max(0, durationMs - fadeInMs);
-  const fadeInSummary =
-    fadeInMs > 0 ? formatFrameTimestampMillis(fadeInMs) : messages.viewerDerivationFadeNone();
-  const fadeOutSummary =
-    fadeOutMs > 0 ? formatFrameTimestampMillis(fadeOutMs) : messages.viewerDerivationFadeNone();
+  const fadeInBadge = formatFadeOffsetBadge("in", fadeInMs);
+  const fadeOutBadge = formatFadeOffsetBadge("out", fadeOutMs);
+  const formatLabel = extractAudioFormatLabel(sourceName);
+  const maxSliderSeconds = Math.max(0, durationMs / 1000);
+  const durationDisplay = formatFrameTimestampMillis(durationMs);
+
+  const inspector = (
+    <MediaEditorInspector
+      footer={
+        <>
+          <TooltipHint label={messages.audioFadeReset()} delay={300} side="top" sideOffset={6}>
+            <button
+              type="button"
+              className="media-editor-reset-btn"
+              data-testid="audio-fade-reset"
+              aria-label={messages.audioFadeReset()}
+              disabled={controlsDisabled || !isDirty}
+              onClick={handleReset}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+            </button>
+          </TooltipHint>
+          <div className="media-editor-insp-foot-r">
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="audio-fade-cancel"
+              disabled={submitting}
+              onClick={handleRequestClose}
+            >
+              {messages.audioFadeCancel()}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid="audio-fade-confirm"
+              disabled={!validation.valid || submitting}
+              aria-busy={submitting}
+              onClick={() => void handleConfirm()}
+            >
+              {submitting ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
+              <span>{messages.audioFadeConfirm()}</span>
+            </Button>
+          </div>
+        </>
+      }
+    >
+      <InspectorSection title={messages.audioFadeClipSection()}>
+        {formatLabel ? (
+          <InspectorRow label={messages.audioFadeFormatLabel()}>
+            <InspectorValueWell value={formatLabel} />
+          </InspectorRow>
+        ) : null}
+        <InspectorRow label={messages.audioFadeDurationLabel()}>
+          <InspectorValueWell value={durationDisplay} />
+        </InspectorRow>
+      </InspectorSection>
+
+      <InspectorSection
+        title={messages.audioFadeInSection()}
+        resetLabel={messages.audioFadeResetIn()}
+        resetTestID="audio-fade-reset-in"
+        resetDisabled={controlsDisabled || (fadeInMs === 0 && fadeInInput === "0")}
+        onReset={() => handleResetSide("in")}
+      >
+        <InspectorSliderRow
+          label={messages.audioFadeDurationLabel()}
+          sliderAriaLabel={messages.audioFadeHandleIn()}
+          sliderTestID="audio-fade-in-slider"
+          sliderValue={fadeInMs / 1000}
+          sliderMin={0}
+          sliderMax={maxSliderSeconds}
+          sliderStep={0.1}
+          inputValue={fadeInInput}
+          inputTestID="audio-fade-in-input"
+          unit="s"
+          disabled={controlsDisabled}
+          onSliderChange={(nextSeconds) => applyFadeSide("in", Math.round(nextSeconds * 1000))}
+          onInputChange={(nextRaw) => handleFadeInputChange("in", nextRaw)}
+        />
+        <div className="media-editor-fade-presets">
+          {AUDIO_FADE_PRESET_MS.map((presetMs) => {
+            const available = isFadePresetAvailable(presetMs, fadeOutMs, durationMs);
+            const active = parsedFadeInMs === presetMs;
+            return (
+              <button
+                key={presetMs}
+                type="button"
+                className={cn("media-editor-preset-btn", active && "is-active")}
+                aria-pressed={active}
+                disabled={controlsDisabled || !available}
+                data-testid={`audio-fade-in-preset-${presetMs}`}
+                onClick={() => applyFadeSide("in", presetMs)}
+              >
+                {`${presetMs / 1000}s`}
+              </button>
+            );
+          })}
+        </div>
+      </InspectorSection>
+
+      <InspectorSection
+        title={messages.audioFadeOutSection()}
+        resetLabel={messages.audioFadeResetOut()}
+        resetTestID="audio-fade-reset-out"
+        resetDisabled={controlsDisabled || (fadeOutMs === 0 && fadeOutInput === "0")}
+        onReset={() => handleResetSide("out")}
+      >
+        <InspectorSliderRow
+          label={messages.audioFadeDurationLabel()}
+          sliderAriaLabel={messages.audioFadeHandleOut()}
+          sliderTestID="audio-fade-out-slider"
+          sliderValue={fadeOutMs / 1000}
+          sliderMin={0}
+          sliderMax={maxSliderSeconds}
+          sliderStep={0.1}
+          inputValue={fadeOutInput}
+          inputTestID="audio-fade-out-input"
+          unit="s"
+          disabled={controlsDisabled}
+          onSliderChange={(nextSeconds) => applyFadeSide("out", Math.round(nextSeconds * 1000))}
+          onInputChange={(nextRaw) => handleFadeInputChange("out", nextRaw)}
+        />
+        <div className="media-editor-fade-presets">
+          {AUDIO_FADE_PRESET_MS.map((presetMs) => {
+            const available = isFadePresetAvailable(presetMs, fadeInMs, durationMs);
+            const active = parsedFadeOutMs === presetMs;
+            return (
+              <button
+                key={presetMs}
+                type="button"
+                className={cn("media-editor-preset-btn", active && "is-active")}
+                aria-pressed={active}
+                disabled={controlsDisabled || !available}
+                data-testid={`audio-fade-out-preset-${presetMs}`}
+                onClick={() => applyFadeSide("out", presetMs)}
+              >
+                {`${presetMs / 1000}s`}
+              </button>
+            );
+          })}
+        </div>
+      </InspectorSection>
+    </MediaEditorInspector>
+  );
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !submitting) onClose();
-      }}
-    >
-      <DialogContent
-        size="stage"
-        className="image-editor-dialog audio-fade-dialog"
-        data-testid="audio-fade-modal"
-        disableEscapeDismiss={submitting}
+    <>
+      <MediaEditorShell
+        open={open}
+        title={messages.audioFadeTitle()}
+        sourceName={sourceName}
+        closeLabel={messages.audioFadeClose()}
+        busy={submitting}
+        testID="audio-fade-modal"
         initialFocus={stageRef}
+        onRequestClose={handleRequestClose}
         onKeyDown={handleDialogKeyDown}
+        inspector={inspector}
       >
-        <header className="image-editor-header">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <DialogTitle className="truncate text-[14px] font-semibold text-ink-primary">
-              {messages.audioFadeTitle()}
-            </DialogTitle>
-            {sourceName ? (
-              <span className="truncate text-[12px] text-ink-secondary">{sourceName}</span>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            className="ui-dialog-close"
-            aria-label={messages.audioFadeClose()}
-            disabled={submitting}
-            onClick={() => {
-              if (!submitting) onClose();
-            }}
-          >
-            <XIcon size={15} aria-hidden="true" />
-          </button>
-        </header>
+        <MediaEditorViewerHeader
+          durationText={durationDisplay}
+          durationAriaLabel={messages.audioFadeTotalDurationAria()}
+          durationTestID="audio-fade-total-duration"
+          playheadText={formatFrameTimestampMillis(playheadMs)}
+          playheadAriaLabel={messages.audioFadePlayheadAria()}
+          playheadTestID="audio-fade-playhead-clock"
+        />
 
         <div
           ref={stageRef}
           tabIndex={-1}
           data-testid="audio-fade-stage"
-          className="audio-fade-stage"
+          className="media-editor-wave-stage"
         >
           <audio
             ref={setAudioEl}
@@ -587,7 +801,9 @@ export function AudioFadeModal({
               if (audioEl) startRafLoop(audioEl);
             }}
             onPause={(event) => {
-              // Natural completion dispatches pause(ended=true) before ended.
+              // Trigger: browser emits pause(ended=true) right before ended at EOF.
+              // Without this guard, pausedRef flips true and handleEnded aborts loop replay.
+              // Guarded by tests/audioFadeModal.test.tsx natural-end loop cases.
               if (event.currentTarget.ended) return;
               stopRafLoop();
               setPaused(true);
@@ -598,135 +814,175 @@ export function AudioFadeModal({
             onError={() => setAudioError(messages.audioFadeAudioLoadFailed())}
           />
 
-          <div className="audio-fade-waveform-area">
-            <div
-              ref={trackRef}
-              data-testid="audio-fade-waveform-track"
-              role="group"
-              aria-label={messages.audioFadeWaveformAriaLabel()}
-              className="audio-fade-waveform-inner"
-              onPointerDown={(event) => startDrag(event, "playhead")}
-              onPointerMove={moveDrag}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onLostPointerCapture={endDrag}
-            >
-              {showLiveWaveform && audioEl ? (
-                <AudioFadeWaveform
-                  key={`${sourceURL}-${waveformRetryToken}`}
-                  element={audioEl}
-                  sourceURL={sourceURL}
-                  onError={(message) => setDecodeError(message)}
-                />
-              ) : (
-                <div
-                  className="audio-fade-fallback-bars"
-                  data-testid="audio-fade-waveform-fallback"
-                  aria-hidden="true"
-                >
-                  {FALLBACK_BARS.map((heightPct, index) => (
-                    <span
-                      key={index}
-                      className="audio-fade-fallback-bar"
-                      style={{ height: `${heightPct}%` }}
-                    />
-                  ))}
-                </div>
-              )}
-
-              <svg
-                className="audio-fade-envelope"
-                data-testid="audio-fade-envelope"
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                {fadeInPct > 0 ? (
-                  <>
-                    <polygon
-                      className="audio-fade-envelope-mask"
-                      points={`0,0 ${fadeInPct},0 0,100`}
-                    />
-                    <line
-                      className="audio-fade-envelope-ramp"
-                      x1="0"
-                      y1="100"
-                      x2={fadeInPct}
-                      y2="0"
-                    />
-                  </>
-                ) : null}
-                {fadeOutPct > 0 ? (
-                  <>
-                    <polygon
-                      className="audio-fade-envelope-mask"
-                      points={`${100 - fadeOutPct},0 100,0 100,100`}
-                    />
-                    <line
-                      className="audio-fade-envelope-ramp"
-                      x1={100 - fadeOutPct}
-                      y1="0"
-                      x2="100"
-                      y2="100"
-                    />
-                  </>
-                ) : null}
-              </svg>
-
-              <div
-                className="audio-fade-playhead"
-                data-testid="audio-fade-playhead"
-                style={{ left: `${playheadPct}%` }}
-                aria-hidden="true"
-              />
+          <div className="media-editor-wave-well">
+            <div className="media-editor-wave-ruler" aria-hidden="true">
+              {MEDIA_EDITOR_RULER_STOPS.map((stop) => (
+                <span key={stop}>{formatFrameTimestampTenths(durationMs * stop)}</span>
+              ))}
             </div>
 
-            <div
-              role="slider"
-              tabIndex={controlsDisabled ? -1 : 0}
-              data-testid="audio-fade-handle-in"
-              data-media-focus="outer"
-              aria-label={messages.audioFadeHandleIn()}
-              aria-valuemin={0}
-              aria-valuemax={maxFadeInAvailable}
-              aria-valuenow={fadeInMs}
-              aria-valuetext={formatFrameTimestampMillis(fadeInMs)}
-              aria-disabled={controlsDisabled || undefined}
-              className="audio-fade-handle audio-fade-handle--in"
-              style={{ left: `${fadeInPct}%` }}
-              onPointerDown={(event) => startDrag(event, "in")}
-              onPointerMove={moveDrag}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onLostPointerCapture={endDrag}
-              onKeyDown={(event) => handleFadeSliderKeyDown(event, "in")}
-            />
+            <div className="media-editor-wave-body">
+              <div
+                ref={trackRef}
+                data-testid="audio-fade-waveform-track"
+                role="group"
+                aria-label={messages.audioFadeWaveformAriaLabel()}
+                className="media-editor-wave-canvas"
+                onPointerDown={(event) => startDrag(event, "playhead")}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onLostPointerCapture={endDrag}
+              >
+                {showLiveWaveform && audioEl ? (
+                  <AudioFadeWaveformDecoder
+                    key={`${sourceURL}-${waveformRetryToken}`}
+                    element={audioEl}
+                    sourceURL={sourceURL}
+                    onPeaks={(peaks) => setDecodedPeaks(peaks)}
+                    onError={(message) => setDecodeError(message)}
+                  />
+                ) : null}
 
-            <div
-              role="slider"
-              tabIndex={controlsDisabled ? -1 : 0}
-              data-testid="audio-fade-handle-out"
-              data-media-focus="outer"
-              aria-label={messages.audioFadeHandleOut()}
-              aria-valuemin={0}
-              aria-valuemax={maxFadeOutAvailable}
-              aria-valuenow={fadeOutMs}
-              aria-valuetext={formatFrameTimestampMillis(fadeOutMs)}
-              aria-disabled={controlsDisabled || undefined}
-              className="audio-fade-handle audio-fade-handle--out"
-              style={{ left: `${100 - fadeOutPct}%` }}
-              onPointerDown={(event) => startDrag(event, "out")}
-              onPointerMove={moveDrag}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onLostPointerCapture={endDrag}
-              onKeyDown={(event) => handleFadeSliderKeyDown(event, "out")}
-            />
+                <div
+                  className={cn("media-editor-wave-bars", usingFallbackBars && "is-fallback")}
+                  data-testid={usingFallbackBars ? "audio-fade-waveform-fallback" : undefined}
+                  aria-hidden="true"
+                >
+                  {activePeaks.map((peak, index) => {
+                    const frac = (index + 0.5) / activePeaks.length;
+                    const gain = computeLinearFadeGain(
+                      frac * durationMs,
+                      durationMs,
+                      fadeInMs,
+                      fadeOutMs,
+                    );
+                    const played = frac * 100 <= playheadPct;
+                    return (
+                      <span
+                        key={index}
+                        className={cn("media-editor-wave-bar", played && "is-played")}
+                        style={{
+                          height: `${Math.max(4, Math.round(peak * gain * 100))}%`,
+                          opacity: String(0.32 + gain * 0.68),
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+
+                <svg
+                  className="media-editor-fade-envelope"
+                  data-testid="audio-fade-envelope"
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  {fadeInPct > 0 ? (
+                    <>
+                      <polygon
+                        className="media-editor-fade-mask"
+                        points={`0,0 ${fadeInPct},0 0,100`}
+                      />
+                      <line
+                        className="media-editor-fade-ramp"
+                        x1="0"
+                        y1="100"
+                        x2={fadeInPct}
+                        y2="0"
+                      />
+                    </>
+                  ) : null}
+                  {fadeOutPct > 0 ? (
+                    <>
+                      <polygon
+                        className="media-editor-fade-mask"
+                        points={`${100 - fadeOutPct},0 100,0 100,100`}
+                      />
+                      <line
+                        className="media-editor-fade-ramp"
+                        x1={100 - fadeOutPct}
+                        y1="0"
+                        x2="100"
+                        y2="100"
+                      />
+                    </>
+                  ) : null}
+                </svg>
+
+                <div
+                  className="media-editor-wave-playhead"
+                  data-testid="audio-fade-playhead"
+                  style={{ left: `${playheadPct}%` }}
+                  aria-hidden="true"
+                />
+              </div>
+
+              <div
+                role="slider"
+                tabIndex={controlsDisabled ? -1 : 0}
+                data-testid="audio-fade-handle-in"
+                data-media-focus="outer"
+                aria-label={messages.audioFadeHandleIn()}
+                aria-valuemin={0}
+                aria-valuemax={maxFadeInAvailable}
+                aria-valuenow={fadeInMs}
+                aria-valuetext={formatFrameTimestampMillis(fadeInMs)}
+                aria-disabled={controlsDisabled || undefined}
+                className="media-editor-fade-handle is-in"
+                style={{ left: `${fadeInPct}%` }}
+                onPointerDown={(event) => startDrag(event, "in")}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onLostPointerCapture={endDrag}
+                onKeyDown={(event) => handleFadeSliderKeyDown(event, "in")}
+              />
+
+              <div
+                data-testid="audio-fade-badge-in"
+                className={cn("media-editor-fade-badge", fadeInBadge && "is-visible")}
+                style={{ left: `${Math.max(8, Math.min(44, fadeInPct))}%` }}
+                aria-hidden="true"
+              >
+                {fadeInBadge}
+              </div>
+
+              <div
+                role="slider"
+                tabIndex={controlsDisabled ? -1 : 0}
+                data-testid="audio-fade-handle-out"
+                data-media-focus="outer"
+                aria-label={messages.audioFadeHandleOut()}
+                aria-valuemin={0}
+                aria-valuemax={maxFadeOutAvailable}
+                aria-valuenow={fadeOutMs}
+                aria-valuetext={formatFrameTimestampMillis(fadeOutMs)}
+                aria-disabled={controlsDisabled || undefined}
+                className="media-editor-fade-handle is-out"
+                style={{ left: `${100 - fadeOutPct}%` }}
+                onPointerDown={(event) => startDrag(event, "out")}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onLostPointerCapture={endDrag}
+                onKeyDown={(event) => handleFadeSliderKeyDown(event, "out")}
+              />
+
+              <div
+                data-testid="audio-fade-badge-out"
+                className={cn("media-editor-fade-badge", fadeOutBadge && "is-visible")}
+                style={{ left: `${Math.max(56, Math.min(92, 100 - fadeOutPct))}%` }}
+                aria-hidden="true"
+              >
+                {fadeOutBadge}
+              </div>
+            </div>
           </div>
 
           {waveformErrorMessage !== null ? (
             <div
-              className="audio-fade-waveform-alert"
+              className="media-editor-wave-alert"
               role="alert"
               data-testid="audio-fade-waveform-error"
             >
@@ -750,204 +1006,105 @@ export function AudioFadeModal({
           ) : null}
 
           {audioError ? (
-            <div role="alert" className="audio-fade-waveform-alert">
+            <div role="alert" className="media-editor-wave-alert">
               <CircleAlert size={14} aria-hidden="true" />
               <span>{audioError}</span>
             </div>
           ) : null}
         </div>
 
-        <div className="audio-fade-deck">
-          <div className="audio-fade-transport">
-            <button
-              type="button"
-              data-testid="audio-fade-play-toggle"
-              className="audio-fade-play-btn"
-              aria-label={paused ? messages.audioFadePlay() : messages.audioFadePause()}
-              disabled={durationMs <= 0}
-              onClick={togglePlayback}
-            >
-              {paused ? (
-                <Play size={15} variant="fill" aria-hidden="true" />
-              ) : (
-                <Pause size={15} variant="fill" aria-hidden="true" />
-              )}
-            </button>
-
-            <span className="audio-fade-clock" data-testid="audio-fade-playhead-clock">
-              {`${formatFrameTimestampMillis(playheadMs)} / ${formatFrameTimestampMillis(durationMs)}`}
-            </span>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="ml-auto"
-              data-testid="audio-fade-reset"
-              disabled={controlsDisabled}
-              onClick={handleReset}
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              <span>{messages.audioFadeReset()}</span>
-            </Button>
-          </div>
-
-          <div className="audio-fade-controls">
-            <div className="audio-fade-control-group">
-              <label className="audio-fade-field">
-                <span className="audio-fade-field-label">{messages.audioFadeFadeInLabel()}</span>
-                <InputWell
-                  radius="sm"
-                  size="sm"
-                  inputMode="decimal"
-                  data-testid="audio-fade-in-input"
-                  className="audio-fade-seconds-input"
-                  disabled={controlsDisabled}
-                  value={fadeInInput}
-                  onChange={(event) => handleFadeInputChange("in", event.target.value)}
-                />
-              </label>
-              <div className="audio-fade-presets">
-                {AUDIO_FADE_PRESET_MS.map((presetMs) => {
-                  const available = isFadePresetAvailable(presetMs, fadeOutMs, durationMs);
-                  const active = parsedFadeInMs === presetMs;
-                  return (
-                    <Chip
-                      key={presetMs}
-                      interactive
-                      size="xs"
-                      tabular
-                      variant={active ? "parameter" : "subtle"}
-                      className={cn(active && "audio-fade-preset-active")}
-                      aria-pressed={active}
-                      disabled={controlsDisabled || !available}
-                      data-testid={`audio-fade-in-preset-${presetMs}`}
-                      onClick={() => applyFadeSide("in", presetMs)}
-                    >
-                      {`${presetMs / 1000}s`}
-                    </Chip>
-                  );
-                })}
+        {sourceTooShort || inlineValidationMessage || submitError ? (
+          <div className="media-editor-stage-alerts">
+            {sourceTooShort ? (
+              <div
+                role="alert"
+                data-testid="audio-fade-short-notice"
+                className="media-editor-banner is-warning"
+              >
+                <CircleAlert size={14} className="flex-none" aria-hidden="true" />
+                <span>{messages.audioFadeSourceTooShort()}</span>
               </div>
-            </div>
+            ) : null}
 
-            <div className="audio-fade-control-group">
-              <label className="audio-fade-field">
-                <span className="audio-fade-field-label">{messages.audioFadeFadeOutLabel()}</span>
-                <InputWell
-                  radius="sm"
-                  size="sm"
-                  inputMode="decimal"
-                  data-testid="audio-fade-out-input"
-                  className="audio-fade-seconds-input"
-                  disabled={controlsDisabled}
-                  value={fadeOutInput}
-                  onChange={(event) => handleFadeInputChange("out", event.target.value)}
-                />
-              </label>
-              <div className="audio-fade-presets">
-                {AUDIO_FADE_PRESET_MS.map((presetMs) => {
-                  const available = isFadePresetAvailable(presetMs, fadeInMs, durationMs);
-                  const active = parsedFadeOutMs === presetMs;
-                  return (
-                    <Chip
-                      key={presetMs}
-                      interactive
-                      size="xs"
-                      tabular
-                      variant={active ? "parameter" : "subtle"}
-                      className={cn(active && "audio-fade-preset-active")}
-                      aria-pressed={active}
-                      disabled={controlsDisabled || !available}
-                      data-testid={`audio-fade-out-preset-${presetMs}`}
-                      onClick={() => applyFadeSide("out", presetMs)}
-                    >
-                      {`${presetMs / 1000}s`}
-                    </Chip>
-                  );
-                })}
+            {inlineValidationMessage ? (
+              <div
+                role="alert"
+                data-testid="audio-fade-validation-error"
+                className="media-editor-banner is-error"
+              >
+                <CircleAlert size={14} className="flex-none" aria-hidden="true" />
+                <span>{inlineValidationMessage}</span>
               </div>
-            </div>
-          </div>
-        </div>
+            ) : null}
 
-        {sourceTooShort ? (
-          <div
-            role="alert"
-            data-testid="audio-fade-short-notice"
-            className="image-editor-notice-banner"
-          >
-            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-            <span>{messages.audioFadeSourceTooShort()}</span>
+            {submitError ? (
+              <div
+                role="alert"
+                data-testid="audio-fade-error"
+                className="media-editor-banner is-error"
+              >
+                <CircleAlert size={14} className="flex-none" aria-hidden="true" />
+                <span className="min-w-0 flex-1 break-words">{submitError}</span>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
-        {inlineValidationMessage ? (
-          <div
-            role="alert"
-            data-testid="audio-fade-validation-error"
-            className="image-editor-error-banner"
-          >
-            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-            <span>{inlineValidationMessage}</span>
-          </div>
-        ) : null}
+        <MediaEditorTransport
+          paused={paused}
+          disabled={durationMs <= 0}
+          loop={loop}
+          playLabel={messages.audioFadePlay()}
+          pauseLabel={messages.audioFadePause()}
+          homeTestID="audio-fade-home"
+          playTestID="audio-fade-play-toggle"
+          loopTestID="audio-fade-loop-toggle"
+          volumeTestID="audio-fade-volume"
+          onJumpToStart={handleJumpToStart}
+          onTogglePlay={togglePlayback}
+          onToggleLoop={() => setLoop((current) => !current)}
+        />
+      </MediaEditorShell>
 
-        {submitError ? (
-          <div role="alert" data-testid="audio-fade-error" className="image-editor-error-banner">
-            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">{submitError}</span>
-          </div>
-        ) : null}
-
-        <footer className="image-editor-footer">
-          {!sourceTooShort && !validation.valid && validation.reason === "unchanged" ? (
-            <span data-testid="audio-fade-unchanged-hint" className="audio-fade-hint">
-              {messages.audioFadeUnchangedHint()}
-            </span>
-          ) : (
-            <span data-testid="audio-fade-summary" className="audio-fade-summary">
-              {messages.audioFadeSummary(fadeInSummary, fadeOutSummary)}
-            </span>
-          )}
-          <div className="image-editor-actions">
-            <Button variant="secondary" size="sm" disabled={submitting} onClick={onClose}>
-              {messages.audioFadeCancel()}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="audio-fade-confirm"
-              disabled={!validation.valid || submitting}
-              aria-busy={submitting}
-              onClick={() => void handleConfirm()}
-            >
-              {submitting ? (
-                <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
-              ) : null}
-              <span>{messages.audioFadeConfirm()}</span>
-            </Button>
-          </div>
-        </footer>
-      </DialogContent>
-    </Dialog>
+      <MediaEditorUnsavedDialog
+        open={unsavedDialogOpen}
+        description={messages.audioFadeUnsavedDescription()}
+        commitLabel={messages.audioFadeConfirm()}
+        commitDisabled={!validation.valid}
+        busy={submitting}
+        testIDPrefix="audio-fade-unsaved"
+        onDiscard={() => {
+          setUnsavedDialogOpen(false);
+          onClose();
+        }}
+        onKeepEditing={() => setUnsavedDialogOpen(false)}
+        onCommit={() => {
+          void handleConfirm();
+        }}
+      />
+    </>
   );
 }
 
-interface AudioFadeWaveformProps {
+interface AudioFadeWaveformDecoderProps {
   element: HTMLAudioElement;
   sourceURL: string;
+  onPeaks: (peaks: readonly number[]) => void;
   onError: (message: string) => void;
 }
 
-function AudioFadeWaveform({
+function AudioFadeWaveformDecoder({
   element,
   sourceURL,
+  onPeaks,
   onError,
-}: AudioFadeWaveformProps): React.JSX.Element {
+}: AudioFadeWaveformDecoderProps): React.JSX.Element {
   const container = useRef<HTMLDivElement>(null);
+  const onPeaksRef = useRef(onPeaks);
   const onErrorRef = useRef(onError);
+  onPeaksRef.current = onPeaks;
   onErrorRef.current = onError;
+
   const { wavesurfer, isReady } = useWavesurfer({
     container,
     media: element,
@@ -976,20 +1133,46 @@ function AudioFadeWaveform({
 
   useEffect(() => {
     if (!wavesurfer) return;
-    const unsubscribe = wavesurfer.on("error", (cause) => {
+    const extractNormalizedPeaks = () => {
+      try {
+        const exported = wavesurfer.exportPeaks({ channels: 1, maxLength: 120 });
+        const channel = exported[0];
+        if (!channel || channel.length === 0) return;
+        let maxAbs = 0;
+        for (const sample of channel) {
+          const magnitude = Math.abs(sample);
+          if (magnitude > maxAbs) maxAbs = magnitude;
+        }
+        const normalized = channel.map((sample) => {
+          if (maxAbs <= 0) return 0.08;
+          return Math.max(0.08, Math.min(1, Math.abs(sample) / maxAbs));
+        });
+        onPeaksRef.current(normalized);
+      } catch {
+        // Keep fallback waveform bars if peak export fails before decoding completes.
+      }
+    };
+
+    const unsubscribeReady = wavesurfer.on("ready", extractNormalizedPeaks);
+    const unsubscribeError = wavesurfer.on("error", (cause) => {
       onErrorRef.current(cause instanceof Error && cause.message ? cause.message : "");
     });
+    if (isReady) {
+      extractNormalizedPeaks();
+    }
     return () => {
-      unsubscribe();
+      unsubscribeReady();
+      unsubscribeError();
     };
-  }, [wavesurfer]);
+  }, [isReady, wavesurfer]);
 
   return (
     <div
       ref={container}
-      className="h-full w-full"
+      className="pointer-events-none absolute inset-0 opacity-0"
       data-testid="audio-fade-waveform"
       data-ready={isReady}
+      aria-hidden="true"
     />
   );
 }

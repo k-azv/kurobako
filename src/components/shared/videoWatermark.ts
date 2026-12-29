@@ -1,6 +1,6 @@
 import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
-import { canTrimVideoSource, type VideoTrimTarget } from "./videoTrim";
+import { canTrimVideoSource } from "./videoTrim";
 
 export const MIN_VIDEO_WATERMARK_DURATION_MS = 100;
 export const VIDEO_WATERMARK_NOTICE_DURATION_MS = 4000;
@@ -56,8 +56,6 @@ const ALLOWED_WATERMARK_MIMES: ReadonlySet<string> = new Set([
   "image/jpeg",
   "image/gif",
 ]);
-
-export type VideoWatermarkTarget = VideoTrimTarget;
 
 export type VideoWatermarkImageSource =
   | { readonly kind: "project_asset"; readonly assetID: string }

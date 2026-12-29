@@ -375,14 +375,14 @@ func TestDualInputAndMultilineOverlayExecutorsReconstructFromParamsJSON(t *testi
 			Items: []mediajob.VideoOverlayTextItem{
 				{
 					Text: multilineFirst, StartMS: 0, EndMS: 600,
-					Position: mediajob.OverlayPosBottomCenter, FontFamily: "",
+					PositionXPermille: 500, PositionYPermille: 840, FontFamily: "",
 					FontSizePct: 6, FontWeight: mediajob.OverlayWeightNormal,
 					Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropOutline,
 					OpacityPct: 100,
 				},
 				{
 					Text: secondItem, StartMS: 600, EndMS: 1200,
-					Position: mediajob.OverlayPosTopLeft, FontFamily: "",
+					PositionXPermille: 160, PositionYPermille: 160, FontFamily: "",
 					FontSizePct: 5, FontWeight: mediajob.OverlayWeightBold,
 					Color: mediajob.OverlayColorAmber, Backdrop: mediajob.OverlayBackdropBox,
 					OpacityPct: 90,
@@ -419,9 +419,11 @@ func TestDualInputAndMultilineOverlayExecutorsReconstructFromParamsJSON(t *testi
 			t.Fatalf("read generated overlay.ass: %v", err)
 		}
 		assText := string(assBytes)
-		if !strings.Contains(assText, `\NLine two tail marker`) ||
+		if !strings.Contains(assText, `Dialogue: 0,0:00:00.00,0:00:00.60,S0,,0,0,0,,{\an5\pos(32,40)}`) ||
+			!strings.Contains(assText, `Dialogue: 1,0:00:00.60,0:00:01.20,S1,,0,0,0,,{\an5\pos(10,8)}`) ||
+			!strings.Contains(assText, `\NLine two tail marker`) ||
 			!strings.Contains(assText, `Second subtitle\NSecond line marker`) {
-			t.Fatalf("overlay.ass missing full multi-line subtitles:\n%s", assText)
+			t.Fatalf("overlay.ass missing full multi-line subtitles or exact \\an5\\pos coords:\n%s", assText)
 		}
 		plan2, err := exec.BuildPlan(ctx, mediajob.PlanRequest{
 			Inputs: frozen, ParamsJSON: opPlan.ParamsJSON, WorkDir: workDir, FFmpegPath: "ffmpeg", FFprobePath: "ffprobe",

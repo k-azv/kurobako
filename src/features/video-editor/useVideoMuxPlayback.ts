@@ -35,9 +35,8 @@ function computeOneShotCap(
 }
 
 export interface UseVideoMuxPlaybackOptions {
-  readonly open: boolean;
-  readonly sessionID: number;
-  readonly sourceURL: string;
+  readonly videoEl: HTMLVideoElement | null;
+  readonly initialVideoLoadFailed?: boolean;
   readonly selectedAudioURL: string;
   readonly hasSelectedAudio: boolean;
   readonly videoDurationMs: number;
@@ -49,12 +48,12 @@ export interface UseVideoMuxPlaybackOptions {
   readonly mode: VideoMuxAudioMode;
   readonly originalVolumePct: number;
   readonly audioVolumePct: number;
+  readonly loop?: boolean;
   readonly onVideoDurationDetected: (durationMs: number) => void;
   readonly onAudioDurationDetected: (durationMs: number) => void;
 }
 
 export interface VideoMuxPlaybackController {
-  readonly setVideoEl: (el: HTMLVideoElement | null) => void;
   readonly setAudioEl: (el: HTMLAudioElement | null) => void;
   readonly playheadMs: number;
   readonly paused: boolean;
@@ -87,9 +86,8 @@ function didCrossAudioStart(prevMs: number, nextMs: number, cfg: AudioPreviewCon
 }
 
 export function useVideoMuxPlayback({
-  open,
-  sessionID,
-  sourceURL,
+  videoEl,
+  initialVideoLoadFailed = false,
   selectedAudioURL,
   hasSelectedAudio,
   videoDurationMs,
@@ -101,25 +99,31 @@ export function useVideoMuxPlayback({
   mode,
   originalVolumePct,
   audioVolumePct,
+  loop = true,
   onVideoDurationDetected,
   onAudioDurationDetected,
 }: UseVideoMuxPlaybackOptions): VideoMuxPlaybackController {
   const { messages } = useLocale();
   const globalVolume = usePlaybackVolume();
 
-  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
-  const [playheadMs, setPlayheadMs] = useState(0);
+  const [playheadMs, setPlayheadMs] = useState(() => {
+    const raw = Math.max(0, Math.round((videoEl?.currentTime ?? 0) * 1000));
+    const max = expectedOutputMs > 0 ? expectedOutputMs : videoDurationMs;
+    return max > 0 ? Math.min(raw, max) : raw;
+  });
   const [paused, setPaused] = useState(true);
-  const [videoError, setVideoError] = useState<string | null>(null);
+  const [videoError, setVideoError] = useState<string | null>(() =>
+    initialVideoLoadFailed ? messages.videoMuxVideoLoadFailed() : null,
+  );
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
-  const sessionRef = useRef(sessionID);
   const selectedAudioURLRef = useRef(selectedAudioURL);
   const pausedRef = useRef(true);
-  const playheadMsRef = useRef(0);
-  const prevPlayheadMsRef = useRef(0);
+  const loopRef = useRef(loop);
+  const playheadMsRef = useRef(playheadMs);
+  const prevPlayheadMsRef = useRef(playheadMs);
   const oneShotCapRef = useRef<OneShotAudioCap | null>(null);
   const previewConfigRef = useRef<AudioPreviewConfig>({
     audioOffsetMs,
@@ -129,9 +133,9 @@ export function useVideoMuxPlayback({
     hasAudio: hasSelectedAudio,
   });
 
-  sessionRef.current = sessionID;
   selectedAudioURLRef.current = selectedAudioURL;
   pausedRef.current = paused;
+  loopRef.current = loop;
   playheadMsRef.current = playheadMs;
   previewConfigRef.current = {
     audioOffsetMs,
@@ -149,33 +153,12 @@ export function useVideoMuxPlayback({
   }, []);
 
   useEffect(
-    () => (open && sourceURL ? registerMediaConsumer(sourceURL) : undefined),
-    [open, sourceURL],
-  );
-  useEffect(
-    () => (open && selectedAudioURL ? registerMediaConsumer(selectedAudioURL) : undefined),
-    [open, selectedAudioURL],
+    () => (selectedAudioURL ? registerMediaConsumer(selectedAudioURL) : undefined),
+    [selectedAudioURL],
   );
 
-  // Own video src lifecycle directly because useManagedMediaElement resets volume/muted on global volume changes
   useEffect(() => {
-    if (!videoEl || !open || !sourceURL) return;
-    videoEl.src = sourceURL;
-    videoEl.load();
-    return () => {
-      videoEl.pause();
-      videoEl.removeAttribute("src");
-      videoEl.load();
-    };
-  }, [open, sourceURL, videoEl]);
-
-  useEffect(() => {
-    if (!audioEl || !open || !selectedAudioURL) {
-      if (audioEl) {
-        audioEl.pause();
-        audioEl.removeAttribute("src");
-        audioEl.load();
-      }
+    if (!audioEl || !selectedAudioURL) {
       return;
     }
     audioEl.src = selectedAudioURL;
@@ -185,18 +168,7 @@ export function useVideoMuxPlayback({
       audioEl.removeAttribute("src");
       audioEl.load();
     };
-  }, [audioEl, open, selectedAudioURL]);
-
-  useEffect(() => {
-    setPlayheadMs(0);
-    playheadMsRef.current = 0;
-    prevPlayheadMsRef.current = 0;
-    oneShotCapRef.current = null;
-    setPaused(true);
-    pausedRef.current = true;
-    setVideoError(null);
-    setAudioError(null);
-  }, [sessionID]);
+  }, [audioEl, selectedAudioURL]);
 
   // Apply quadratic global gain scaled linearly by each track's percentage; replace mode always mutes source video
   useEffect(() => {
@@ -225,16 +197,11 @@ export function useVideoMuxPlayback({
 
   const triggerAudioPlay = useCallback(
     (target: HTMLAudioElement) => {
-      const reqSession = sessionRef.current;
       const reqAudioURL = selectedAudioURLRef.current;
       const playResult = target.play();
       if (playResult && typeof playResult.catch === "function") {
         void playResult.catch(() => {
-          if (
-            !mountedRef.current ||
-            sessionRef.current !== reqSession ||
-            selectedAudioURLRef.current !== reqAudioURL
-          ) {
+          if (!mountedRef.current || selectedAudioURLRef.current !== reqAudioURL) {
             return;
           }
           setAudioError(messages.videoMuxAudioLoadFailed());
@@ -396,6 +363,14 @@ export function useVideoMuxPlayback({
     const playing = !videoEl.paused;
 
     if (playing && maxMs > 0 && currentMs >= maxMs) {
+      if (!loopRef.current) {
+        pausePlayback();
+        prevPlayheadMsRef.current = maxMs;
+        playheadMsRef.current = maxMs;
+        setPlayheadMs(maxMs);
+        videoEl.currentTime = maxMs / 1000;
+        return;
+      }
       const crossedOnWrap = Boolean(audioEl) && didCrossAudioStart(prevMs, currentMs, cfg);
       prevPlayheadMsRef.current = 0;
       playheadMsRef.current = 0;
@@ -417,10 +392,10 @@ export function useVideoMuxPlayback({
       setPlayheadMs(currentMs);
     }
     syncAudioForPlayhead(currentMs, playing, false, prevMs);
-  }, [audioEl, syncAudioForPlayhead, triggerAudioPlay, videoDurationMs, videoEl]);
+  }, [audioEl, pausePlayback, syncAudioForPlayhead, triggerAudioPlay, videoDurationMs, videoEl]);
 
   useEffect(() => {
-    if (!open || paused || !videoEl) return;
+    if (paused || !videoEl) return;
     let frameID = 0;
     const tick = () => {
       advancePlayhead();
@@ -430,7 +405,7 @@ export function useVideoMuxPlayback({
     return () => {
       window.cancelAnimationFrame(frameID);
     };
-  }, [advancePlayhead, open, paused, sessionID, videoEl]);
+  }, [advancePlayhead, paused, videoEl]);
 
   const handleVideoPlay = useCallback(() => {
     setPaused(false);
@@ -453,6 +428,13 @@ export function useVideoMuxPlayback({
     const cfg = previewConfigRef.current;
     const maxMs = cfg.outputDurationMs || videoDurationMs;
     if (!pausedRef.current && maxMs > 0) {
+      if (!loopRef.current) {
+        pausePlayback();
+        prevPlayheadMsRef.current = maxMs;
+        playheadMsRef.current = maxMs;
+        setPlayheadMs(maxMs);
+        return;
+      }
       const crossedOnWrap =
         Boolean(audioEl) && didCrossAudioStart(prevPlayheadMsRef.current, maxMs, cfg);
       prevPlayheadMsRef.current = 0;
@@ -513,7 +495,6 @@ export function useVideoMuxPlayback({
   const clearAudioError = useCallback(() => setAudioError(null), []);
 
   return {
-    setVideoEl,
     setAudioEl,
     playheadMs,
     paused,

@@ -5,14 +5,31 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import time
 from typing import Any
 
-from e2e import db, dom
+from e2e import dom
 from e2e.harness import Automation, SuiteContext, wait_for, wait_until
 from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
+from e2e.media_editor_helpers import (
+    RUNNING_PROGRESS_EN_RE,
+    RUNNING_PROGRESS_ZH_RE,
+    assert_no_overlap_with,
+    assert_task_list_popover_layout,
+    blobs_count,
+    canvas_entries_by_id,
+    close_task_list,
+    ensure_focus,
+    list_cloud_tasks,
+    list_project_tasks,
+    lookup_asset_disk_path,
+    lookup_node_asset_disk_info,
+    make_segmented_mp4,
+    make_transcode_stress_mp4,
+    open_task_list,
+    rects_overlap,
+    wait_local_job,
+)
 from e2e.media_fixtures import sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_LEFT, KEY_RIGHT, KEY_Z, RemoteDesktopSession
 from e2e.version_branch_flow import node_versions
@@ -31,163 +48,16 @@ QUIT_MESSAGE_EN_1 = (
     "and any queued or running local media jobs, while tasks already sent remotely will resume "
     "on the next launch."
 )
-RUNNING_PROGRESS_ZH_RE = re.compile(r"^生成中 · \d+%$")
-RUNNING_PROGRESS_EN_RE = re.compile(r"^Generating · \d+%$")
-
-
-def _list_project_tasks(automation: Automation, project_id: str) -> list[dict[str, Any]]:
-    return dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]
-
-
-def _list_cloud_tasks(automation: Automation, project_id: str) -> list[dict[str, Any]]:
-    return [task for task in _list_project_tasks(automation, project_id) if task.get("driver_kind") == "cloud"]
-
-
-def _lookup_node_asset_disk_info(db_path: Path, media_root: Path, node_id: str) -> dict[str, Any]:
-    rows = db.query_readonly(
-        db_path,
-        """
-        SELECT n.id AS node_id, n.name AS node_name, n.current_asset_id,
-               pa.name AS asset_name, pa.blob_id, pa.kind AS asset_kind,
-               b.relative_path, b.mime_type, b.width, b.height,
-               ad.operation, ad.params_json,
-               adi.input_asset_id, adi.kind AS input_kind, adi.role AS input_role
-        FROM nodes n
-        JOIN project_assets pa ON pa.id = n.current_asset_id
-        JOIN blobs b ON b.id = pa.blob_id
-        LEFT JOIN asset_derivations ad ON ad.asset_id = pa.id
-        LEFT JOIN asset_derivation_inputs adi ON adi.output_asset_id = pa.id AND adi.slot_index = 0
-        WHERE n.id = ?
-        """,
-        (node_id,),
-    )
-    assert len(rows) == 1, (node_id, rows)
-    row = dict(rows[0])
-    row["disk_path"] = media_root / row["relative_path"]
-    return row
-
-
-def _lookup_asset_disk_path(db_path: Path, media_root: Path, asset_id: str) -> Path:
-    rows = db.query_readonly(
-        db_path,
-        "SELECT b.relative_path FROM project_assets pa JOIN blobs b ON b.id = pa.blob_id WHERE pa.id = ?",
-        (asset_id,),
-    )
-    assert len(rows) == 1, (asset_id, rows)
-    return media_root / rows[0]["relative_path"]
-
-
-def _boxes_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
-    return not (
-        a["x"] + a["width"] <= b["x"]
-        or b["x"] + b["width"] <= a["x"]
-        or a["y"] + a["height"] <= b["y"]
-        or b["y"] + b["height"] <= a["y"]
-    )
-
-
-def _rects_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
-    return not (
-        a["right"] <= b["left"] + 0.5
-        or b["right"] <= a["left"] + 0.5
-        or a["bottom"] <= b["top"] + 0.5
-        or b["bottom"] <= a["top"] + 0.5
-    )
-
-
-def _ensure_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
-
-
-def _canvas_entries_by_id(automation: Automation, project_id: str) -> dict[str, dict[str, Any]]:
-    nodes = dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"]
-    return {str(entry["node"]["id"]): entry for entry in nodes}
-
-
-def _assert_no_overlap_with(entry: dict[str, Any], others: list[dict[str, Any]], label: str) -> None:
-    for other in others:
-        if other["node"]["id"] == entry["node"]["id"]:
-            continue
-        assert not _boxes_overlap(other, entry), (label, other, entry)
-
-
-PALETTE: dict[str, tuple[int, int, int]] = {
-    "red": (224, 48, 48),
-    "green": (32, 208, 80),
-    "blue": (32, 96, 224),
-    "yellow": (232, 216, 32),
-    "cyan": (32, 208, 224),
-    "magenta": (216, 48, 208),
-}
-
-
-def _make_segmented_mp4(
-    path: Path,
-    segments: list[tuple[str, float]],
-    *,
-    width: int = 320,
-    height: int = 180,
-    fps: int = 10,
-    with_audio: bool = False,
-) -> bytes:
-    """用 ffmpeg 合成多时段明显纯色分段的 MP4 测试视频（不提交大二进制素材到仓库）"""
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError("video_editing E2E requires ffmpeg")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [ffmpeg, "-y", "-nostdin", "-v", "error"]
-    total_duration = sum(duration for _, duration in segments)
-    for color_name, duration in segments:
-        r, g, b = PALETTE[color_name]
-        cmd.extend(["-f", "lavfi", "-i", f"color=c=0x{r:02x}{g:02x}{b:02x}:s={width}x{height}:r={fps}:d={duration}"])
-    if with_audio:
-        cmd.extend(["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=44100:duration={total_duration}"])
-    concat_inputs = "".join(f"[{idx}:v]" for idx in range(len(segments)))
-    cmd.extend([
-        "-filter_complex", f"{concat_inputs}concat=n={len(segments)}:v=1:a=0[v]",
-        "-map", "[v]",
-    ])
-    if with_audio:
-        cmd.extend(["-map", f"{len(segments)}:a", "-c:a", "aac", "-b:a", "64k", "-shortest"])
-    cmd.extend(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)])
-    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-    return path.read_bytes()
-
-
-def _make_transcode_stress_mp4(path: Path, *, duration_s: int = 45) -> bytes:
-    """合成高噪点 720p 带音轨 MP4：夹具以 ultrafast 快速生成，但 video_trim 默认 medium 重编码需数秒以便验收进度、退出拦截与取消"""
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError("video_editing E2E requires ffmpeg")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        ffmpeg, "-y", "-nostdin", "-v", "error",
-        "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d={duration_s}",
-        "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=44100:duration={duration_s}",
-        "-vf", "noise=alls=18:allf=t+u",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "34", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "64k", "-shortest", "-movflags", "+faststart",
-        str(path),
-    ]
-    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-    return path.read_bytes()
-
-
 def _assert_video_trim_modal_layout(
     automation: Automation, label: str, *, check_no_cjk: bool = False
 ) -> None:
-    dom.wait_selector(automation, "[data-testid=video-trim-modal]", f"{label} modal", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal", visible=True)
     if check_no_cjk:
         assert_no_cjk(automation, label)
     assert_layout_clean(automation, label)
     snap = automation.eval(
         """
-        const modal = document.querySelector('[data-testid=video-trim-modal]');
+        const modal = document.querySelector('[data-testid=video-editor-modal]');
         const mr = modal.getBoundingClientRect();
         const rectOf = (sel) => {
           const el = modal.querySelector(sel);
@@ -199,10 +69,14 @@ def _assert_video_trim_modal_layout(
           };
         };
         const items = [
-          '.image-editor-header',
+          '.media-editor-header',
+          '[data-testid=video-editor-tool-trim]',
           '[data-testid=video-trim-stage]',
+          '[data-testid=video-trim-home]',
           '[data-testid=video-trim-play-toggle]',
+          '[data-testid=video-trim-loop-toggle]',
           '[data-testid=video-trim-playhead-clock]',
+          '[data-testid=video-trim-tl-clock]',
           '[data-testid=video-trim-set-in]',
           '[data-testid=video-trim-set-out]',
           '[data-testid=video-trim-reset]',
@@ -210,12 +84,14 @@ def _assert_video_trim_modal_layout(
           '[data-testid=video-trim-start-input]',
           '[data-testid=video-trim-end-input]',
           '[data-testid=video-trim-duration]',
-          '.image-editor-footer .image-editor-actions button:first-child',
+          '[data-testid=video-trim-source-duration]',
+          '[data-testid=video-trim-cancel]',
           '[data-testid=video-trim-confirm]',
         ].map(rectOf);
-        const hint = rectOf('[data-testid=video-trim-full-range-hint]');
-        const actions = rectOf('.image-editor-actions');
-        const fields = [...modal.querySelectorAll('.video-trim-field')].map((el) => {
+        const stage = rectOf('[data-testid=video-trim-stage]');
+        const inspector = rectOf('.media-editor-inspector');
+        const actions = rectOf('.media-editor-insp-foot-r');
+        const fields = [...modal.querySelectorAll('.media-editor-drow')].map((el) => {
           const r = el.getBoundingClientRect();
           return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
         });
@@ -223,7 +99,7 @@ def _assert_video_trim_modal_layout(
           vw: innerWidth, vh: innerHeight,
           docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
           modal: { left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom, sw: modal.scrollWidth, cw: modal.clientWidth },
-          items, hint, actions, fields,
+          items, stage, inspector, actions, fields,
         };
         """
     )
@@ -232,6 +108,8 @@ def _assert_video_trim_modal_layout(
     assert mr["left"] >= -0.5 and mr["right"] <= snap["vw"] + 0.5, (label, snap)
     assert mr["top"] >= -0.5 and mr["bottom"] <= snap["vh"] + 0.5, (label, snap)
     assert mr["sw"] <= mr["cw"] + 1, (label, snap)
+    assert snap["stage"] is not None and snap["stage"]["height"] >= 240, (label, snap["stage"])
+    assert snap["inspector"] is not None and snap["inspector"]["width"] >= 240, (label, snap["inspector"])
     for item in snap["items"]:
         assert item is not None, (label, snap)
         assert item["width"] > 0 and item["height"] > 0, (label, item)
@@ -239,58 +117,9 @@ def _assert_video_trim_modal_layout(
         assert item["top"] >= mr["top"] - 1.0 and item["bottom"] <= mr["bottom"] + 1.0, (label, item, mr)
         assert item["left"] >= -0.5 and item["right"] <= snap["vw"] + 0.5, (label, item, snap["vw"])
         assert item["top"] >= -0.5 and item["bottom"] <= snap["vh"] + 0.5, (label, item, snap["vh"])
-    if snap["hint"] and snap["actions"]:
-        assert not _rects_overlap(snap["hint"], snap["actions"]), (label, snap["hint"], snap["actions"])
     for idx, field in enumerate(snap["fields"]):
         for other in snap["fields"][idx + 1 :]:
-            assert not _rects_overlap(field, other), (label, snap["fields"])
-
-
-def _assert_task_list_popover_layout(
-    automation: Automation, label: str, *, check_no_cjk: bool = False
-) -> None:
-    dom.wait_selector(automation, "[data-testid=task-list-popover]", f"{label} popover", visible=True)
-    if check_no_cjk:
-        assert_no_cjk(automation, label)
-    assert_layout_clean(automation, label)
-    snap = automation.eval(
-        """
-        const pop = document.querySelector('[data-testid=task-list-popover]');
-        const pr = pop.getBoundingClientRect();
-        const cards = [...pop.querySelectorAll('[data-target-kind="derived"][data-driver-kind="local"]')].map((card) => {
-          const cr = card.getBoundingClientRect();
-          const title = card.querySelector('[data-testid=task-item-title]')?.getBoundingClientRect() ?? null;
-          const op = card.querySelector('[data-testid=task-item-operation]')?.getBoundingClientRect() ?? null;
-          const cancelBtn = card.querySelector('[data-testid^=task-action-cancel-]')?.getBoundingClientRect() ?? null;
-          const badge = card.querySelector('[data-testid=task-item-main] .tabular-nums')?.getBoundingClientRect() ?? null;
-          return {
-            id: card.getAttribute('data-testid'),
-            status: card.getAttribute('data-task-status'),
-            left: cr.left, right: cr.right, top: cr.top, bottom: cr.bottom,
-            sw: card.scrollWidth, cw: card.clientWidth,
-            title, op, cancelBtn, badge,
-          };
-        });
-        return {
-          vw: innerWidth, vh: innerHeight,
-          docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
-          pop: { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom, sw: pop.scrollWidth, cw: pop.clientWidth },
-          cards,
-        };
-        """
-    )
-    assert not snap["docOverflow"], (label, snap)
-    pr = snap["pop"]
-    assert pr["left"] >= -0.5 and pr["right"] <= snap["vw"] + 0.5, (label, snap)
-    assert pr["top"] >= -0.5 and pr["bottom"] <= snap["vh"] + 0.5, (label, snap)
-    assert pr["sw"] <= pr["cw"] + 1, (label, snap)
-    for card in snap["cards"]:
-        assert card["sw"] <= card["cw"] + 1, (label, card)
-        assert card["left"] >= pr["left"] - 1.0 and card["right"] <= pr["right"] + 1.0, (label, card, pr)
-        if card["cancelBtn"]:
-            cb = card["cancelBtn"]
-            assert cb["left"] >= pr["left"] - 1.0 and cb["right"] <= pr["right"] + 1.0, (label, cb, pr)
-            assert cb["top"] >= -0.5 and cb["bottom"] <= snap["vh"] + 0.5, (label, cb, snap["vh"])
+            assert not rects_overlap(field, other), (label, snap["fields"])
 
 
 def _capture_quit_payload(automation: Automation, menu_file: str, menu_quit: str) -> dict[str, Any]:
@@ -309,36 +138,8 @@ def _capture_quit_payload(automation: Automation, menu_file: str, menu_quit: str
     )
 
 
-def _open_task_list(automation: Automation, rd: RemoteDesktopSession) -> None:
-    if not dom.exists(automation, "[data-testid=task-list-popover]"):
-        rd.click_selector(automation, "[data-testid=task-list-trigger]")
-        dom.wait_selector(automation, "[data-testid=task-list-popover]", "task list popover open", visible=True)
-
-
-def _close_task_list(automation: Automation, rd: RemoteDesktopSession) -> None:
-    if dom.exists(automation, "[data-testid=task-list-popover]"):
-        rd.press_keycode(KEY_ESC)
-        dom.wait_selector(automation, "[data-testid=task-list-popover]", "task list popover close", absent=True)
-
-
-def _wait_local_job(
-    automation: Automation,
-    _project_id: str,
-    job_id: str,
-    predicate: Any,
-    label: str,
-    *,
-    timeout: float = 45.0,
-) -> dict[str, Any]:
-    def find_match() -> dict[str, Any] | None:
-        task = dom.mygo_call(automation, "Generation.GetTask", job_id)
-        return task if task and predicate(task) else None
-
-    return wait_until(find_match, label, timeout=timeout, interval=0.1)
-
-
 def _wait_modal_video_ready(automation: Automation, label: str) -> None:
-    dom.wait_selector(automation, "[data-testid=video-trim-modal]", f"{label} modal open", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal open", visible=True)
     wait_for(
         automation,
         "const v=document.querySelector('[data-testid=video-trim-video]');"
@@ -349,7 +150,7 @@ def _wait_modal_video_ready(automation: Automation, label: str) -> None:
     wait_for(
         automation,
         "const btn=document.querySelector('[data-testid=video-trim-confirm]');"
-        "return Boolean(btn&&btn.disabled&&document.querySelector('[data-testid=video-trim-full-range-hint]'));",
+        "return Boolean(btn&&btn.disabled);",
         f"{label} initial full-range disabled state",
     )
 
@@ -365,7 +166,7 @@ def _verify_trim_derivation_db(
     expected_has_audio: bool,
     expected_size: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
-    info = _lookup_node_asset_disk_info(db_path, media_root, clip_node_id)
+    info = lookup_node_asset_disk_info(db_path, media_root, clip_node_id)
     assert info["mime_type"] == "video/mp4", info
     assert info["asset_kind"] == "video", info
     assert info["operation"] == "video_trim", info
@@ -451,9 +252,9 @@ def _verify_trim_source_info_drawer(
     assert expected_audio_label in by_id["viewer-parameter-audio_track"], by_id
     assert not drawer["hasApply"] and not drawer["hasModel"] and not drawer["hasCopyPrompt"], drawer
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
     assert_layout_clean(automation, f"{'zh' if locale_zh else 'en'} trim source info drawer")
     if screenshot_name:
         ctx.capture_scene(automation, screenshot_name)
@@ -462,12 +263,7 @@ def _verify_trim_source_info_drawer(
     dom.wait_selector(automation, "[data-testid=media-viewer]", "trim source info viewer close", absent=True)
 
 
-def _blobs_count(db_path: Path) -> int:
-    rows = db.query_readonly(db_path, "SELECT COUNT(*) AS cnt FROM blobs")
-    return int(rows[0]["cnt"])
-
-
-def _run_video_trim_viewer_and_canvas_flow(
+def run_video_trim_viewer_and_canvas_flow(
     automation: Automation,
     ctx: SuiteContext,
     rd: RemoteDesktopSession,
@@ -479,11 +275,11 @@ def _run_video_trim_viewer_and_canvas_flow(
 ) -> str:
     """验收查看器双入口（含历史 V1 预览、先关查看器不叠弹窗）、手柄拖拽/方向键微调、来源信息抽屉与任务列表聚焦"""
     mv_before = dom.get_node(automation, mv_video_id)
-    v1_sha = sha256_hex(_lookup_asset_disk_path(db_path, media_root, v1_asset_id))
+    v1_sha = sha256_hex(lookup_asset_disk_path(db_path, media_root, v1_asset_id))
     v2_id = str(mv_before["selected_version_id"])
     v2_asset_id = str(mv_before["current_asset_id"])
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
-    tasks_before = len(_list_cloud_tasks(automation, project_id))
+    tasks_before = len(list_cloud_tasks(automation, project_id))
 
     # 1. 打开多版本视频历史 V1 -> 点击大查看器右上圆钮「截取视频片段」 -> 验证查看器先关闭、不叠弹窗
     v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
@@ -500,13 +296,13 @@ def _run_video_trim_viewer_and_canvas_flow(
     _assert_video_trim_modal_layout(automation, "zh 1280x860 trim modal (from orb)")
 
     # 验证 Escape 取消模态自动还原历史 V1 查看器且零新增本地任务
-    jobs_before = len(_list_project_tasks(automation, project_id))
+    jobs_before = len(list_project_tasks(automation, project_id))
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-trim-modal]", "trim modal escaped", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "trim modal escaped", absent=True)
     dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer restored on historical V1 after trim cancel", visible=True)
-    assert len(_list_project_tasks(automation, project_id)) == jobs_before
+    assert len(list_project_tasks(automation, project_id)) == jobs_before
 
-    # 2. 在已还原的历史 V1 查看器经舞台右键菜单「编辑」子菜单打开 VideoTrimModal -> 指针拖拽 + Shift+方向键调整区间并提交
+    # 2. 在已还原的历史 V1 查看器经舞台右键菜单「编辑」子菜单打开 VideoEditorModal -> 指针拖拽 + Shift+方向键调整区间并提交
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
@@ -566,15 +362,15 @@ def _run_video_trim_viewer_and_canvas_flow(
     )
     ctx.capture_scene(automation, "video-editing-03-trim-modal.png")
 
-    before_map = _canvas_entries_by_id(automation, project_id)
-    known_task_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
+    before_map = canvas_entries_by_id(automation, project_id)
+    known_task_ids = {str(j["id"]) for j in list_project_tasks(automation, project_id)}
     rd.click_selector(automation, "[data-testid=video-trim-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-trim-modal]", "trim modal closed on submit", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "trim modal closed on submit", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "trim queued notice shown", visible=True)
 
     # 等待历史 V1 静音片段转码完成并右侧无重叠落地
     def find_succeeded_v1_job() -> dict[str, Any] | None:
-        jobs = _list_project_tasks(automation, project_id)
+        jobs = list_project_tasks(automation, project_id)
         for job in jobs:
             if (
                 str(job.get("id")) not in known_task_ids
@@ -593,7 +389,7 @@ def _run_video_trim_viewer_and_canvas_flow(
         f"&&Boolean(document.querySelector('.react-flow__edge[data-id=\"{mv_video_id}->{clip_id}\"]'));",
         "trimmed V1 clip node and reference edge rendered",
     )
-    after_map = _canvas_entries_by_id(automation, project_id)
+    after_map = canvas_entries_by_id(automation, project_id)
     assert len(after_map) == len(before_map) + 1
     clip_entry = after_map[clip_id]
     mv_entry = after_map[mv_video_id]
@@ -601,13 +397,13 @@ def _run_video_trim_viewer_and_canvas_flow(
     assert clip_entry["node"]["type"] == "video" and clip_entry["node"]["type_locked"] is True
     assert clip_entry["node"]["media"]["has_derivation"] is True and clip_entry["node"]["media"]["has_metadata"] is False
     assert clip_entry["x"] >= mv_entry["x"] + mv_entry["width"] - 0.5
-    _assert_no_overlap_with(clip_entry, list(after_map.values()), "trimmed V1 clip overlap")
+    assert_no_overlap_with(clip_entry, list(after_map.values()), "trimmed V1 clip overlap")
 
     # 校验原视频节点选中版本 V2、磁盘 V1 SHA-256 与云端任务数零变动
     mv_after = dom.get_node(automation, mv_video_id)
     assert mv_after["selected_version_id"] == v2_id and mv_after["current_asset_id"] == v2_asset_id
-    assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, v1_asset_id)) == v1_sha
-    assert len(_list_cloud_tasks(automation, project_id)) == tasks_before
+    assert sha256_hex(lookup_asset_disk_path(db_path, media_root, v1_asset_id)) == v1_sha
+    assert len(list_cloud_tasks(automation, project_id)) == tasks_before
 
     # 校验 SQLite 衍生来源记录（无音轨 has_audio=False）与大查看器「来源信息」抽屉
     _verify_trim_derivation_db(
@@ -631,11 +427,11 @@ def _run_video_trim_viewer_and_canvas_flow(
     )
 
     # 打开 TaskListPopover 验证已完成本地任务卡片可点击聚焦新片段节点
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     job_id = str(v1_job["id"])
     dom.wait_selector(automation, f'[data-testid="task-item-{job_id}"]', "completed local job card", visible=True)
     assert dom.text_of(automation, f'[data-testid="task-item-{job_id}"] [data-testid="task-item-operation"]') == "截取视频片段"
-    _assert_task_list_popover_layout(automation, "zh 1280x860 task list completed")
+    assert_task_list_popover_layout(automation, "zh 1280x860 task list completed")
     rd.click_selector(automation, f'[data-testid="task-item-{job_id}"] [data-testid="task-item-main"]')
     dom.wait_selector(automation, "[data-testid=task-list-popover]", "task list closed after focusing clip", absent=True)
     wait_for(
@@ -647,7 +443,7 @@ def _run_video_trim_viewer_and_canvas_flow(
     return clip_id
 
 
-def _run_local_job_progress_cancel_quit_and_undo_flow(
+def run_local_job_progress_cancel_quit_and_undo_flow(
     automation: Automation,
     ctx: SuiteContext,
     rd: RemoteDesktopSession,
@@ -659,7 +455,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
 ) -> str:
     """验收真实 FFmpeg 实时进度、源节点不锁定、退出确认保护、取消零残留，以及撤销后异步落地不清空重做栈"""
     stress_path = temp_path / "stress-audio-720p.mp4"
-    _make_transcode_stress_mp4(stress_path, duration_s=45)
+    make_transcode_stress_mp4(stress_path, duration_s=45)
     stress_video_id = dom.add_node_at(automation, "video", 200, 420)
     stress_asset_id = dom.import_node_media(automation, stress_video_id, stress_path)
     wait_for(
@@ -671,8 +467,8 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before stress trim")
     local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
-    blobs_before = _blobs_count(db_path)
-    nodes_before = len(_canvas_entries_by_id(automation, project_id))
+    blobs_before = blobs_count(db_path)
+    nodes_before = len(canvas_entries_by_id(automation, project_id))
 
     # 1. 画布 Node Action Bar「编辑 -> 截取视频片段」发起长时间截取 -> 实时进度 + 源节点不锁定 + 退出确认拦截 + 中途取消零残留
     dom.click_node_action_edit(automation, stress_video_id, "trim-video", rd=rd)
@@ -685,7 +481,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
         "stress trim submit enabled",
     )
     rd.click_selector(automation, "[data-testid=video-trim-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-trim-modal]", "stress trim modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "stress trim modal closed", absent=True)
 
     # 确认源节点不被锁定
     assert automation.eval(
@@ -693,13 +489,13 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     ), "local media job must not lock source video node"
 
     # 打开顶栏 TaskListPopover 观察真实进度推进
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary badge", visible=True)
     cancel_job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_trim"
                 and j.get("source_node_id") == stress_video_id
                 and j.get("status") == "running"
@@ -733,7 +529,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
         "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
-    _assert_task_list_popover_layout(automation, "zh 1280x860 task list running")
+    assert_task_list_popover_layout(automation, "zh 1280x860 task list running")
     ctx.capture_scene(automation, "video-editing-05-task-list-running.png")
 
     # 活跃本地转码期间触发退出确认保护与新中文文案（取消退出保持运行）
@@ -748,16 +544,16 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
 
     # 取消运行中的转码并验证零残留（无临时目录条目、无新增节点、无未提交 Blob）
     rd.click_selector(automation, f'[data-testid="task-action-cancel-{cancel_job_id}"]')
-    _wait_local_job(automation, project_id, cancel_job_id, lambda j: j.get("status") == "cancelled", "local job cancelled")
+    wait_local_job(automation, cancel_job_id, lambda j: j.get("status") == "cancelled", "local job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared", absent=True)
     leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after cancel, got {leftover}"
-    assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
-    assert _blobs_count(db_path) == blobs_before
-    _close_task_list(automation, rd)
+    assert len(canvas_entries_by_id(automation, project_id)) == nodes_before
+    assert blobs_count(db_path) == blobs_before
+    close_task_list(automation, rd)
 
     # 2. 撤销后等待异步转码落地再重做：验证不清空重做栈且新片段节点与引用连线完好保留
-    before_move = _canvas_entries_by_id(automation, project_id)[move_target_id]
+    before_move = canvas_entries_by_id(automation, project_id)[move_target_id]
     moved_x = before_move["x"] + 120
     moved_y = before_move["y"] + 60
     dom.mygo_call(
@@ -784,13 +580,13 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
         "undo test trim submit enabled",
     )
     rd.click_selector(automation, "[data-testid=video-trim-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-trim-modal]", "undo test trim modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "undo test trim modal closed", absent=True)
 
     active_job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("id") != cancel_job_id
                 and j.get("operation") == "video_trim"
                 and j.get("source_node_id") == stress_video_id
@@ -804,7 +600,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     )
     audio_job_id = str(active_job["id"])
 
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True)
     wait_for(
         automation,
@@ -813,8 +609,8 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
         "move_nodes pushed to redo stack while trim active",
     )
 
-    audio_job = _wait_local_job(
-        automation, project_id, audio_job_id, lambda j: j.get("status") == "succeeded", "audio-bearing trim succeeded", timeout=45.0,
+    audio_job = wait_local_job(
+        automation, audio_job_id, lambda j: j.get("status") == "succeeded", "audio-bearing trim succeeded", timeout=45.0,
     )
     audio_clip_id = str(audio_job["output_node_id"])
     wait_for(
@@ -829,7 +625,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     assert undo_state["can_redo"] is True and undo_state["next_redo_kind"] == "move_nodes", undo_state
 
     # 执行重做：原编辑恢复且新片段节点与引用连线完好保留
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True, shift=True)
     wait_for(
         automation,
@@ -864,7 +660,7 @@ def _run_local_job_progress_cancel_quit_and_undo_flow(
     return stress_video_id
 
 
-def _run_narrow_locale_trim_flow(
+def run_narrow_locale_trim_flow(
     automation: Automation,
     env: dict[str, str],
     ctx: SuiteContext,
@@ -874,7 +670,7 @@ def _run_narrow_locale_trim_flow(
     locale_tag: str,
     quit_after: bool = True,
 ) -> None:
-    """在 860×560 窄视口验收 en / zh-Hans 下 VideoTrimModal、TaskListPopover、退出确认文案与来源信息抽屉"""
+    """在 860×560 窄视口验收 en / zh-Hans 下 VideoEditorModal、TaskListPopover、退出确认文案与来源信息抽屉"""
     is_zh = locale_tag == "zh-Hans"
     menu_file = "文件" if is_zh else "File"
     menu_quit = "退出 Kurobako" if is_zh else "Quit Kurobako"
@@ -883,8 +679,8 @@ def _run_narrow_locale_trim_flow(
 
     stress_path = temp_path / f"narrow-stress-{locale_tag}.mp4"
     short_path = temp_path / f"narrow-short-{locale_tag}.mp4"
-    _make_transcode_stress_mp4(stress_path, duration_s=45)
-    _make_segmented_mp4(short_path, [("red", 2.0), ("green", 2.0)], with_audio=True)
+    make_transcode_stress_mp4(stress_path, duration_s=45)
+    make_segmented_mp4(short_path, [("red", 2.0), ("green", 2.0)], with_audio=True)
     media_root = temp_path / "config" / "Kurobako" / "media"
 
     stress_id = dom.add_node_at(automation, "video", 180, 180)
@@ -898,8 +694,8 @@ def _run_narrow_locale_trim_flow(
     stress_name = str(dom.get_node(automation, stress_id)["name"])
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_focus(automation, rd)
-        # 1. 打开 VideoTrimModal 核验 860×560 窄视口布局与双语文案
+        ensure_focus(automation, rd)
+        # 1. 打开 VideoEditorModal 核验 860×560 窄视口布局与双语文案
         dom.open_node_action_edit_menu(automation, stress_id, rd=rd)
         dom.wait_selector(automation, "[data-testid=node-action-bar-trim-video]", f"{locale_tag} trim menu", visible=True)
         expected_menu_label = "截取视频片段" if is_zh else "Trim Video"
@@ -919,14 +715,14 @@ def _run_narrow_locale_trim_flow(
             f"{locale_tag} narrow trim submit enabled",
         )
         rd.click_selector(automation, "[data-testid=video-trim-confirm]")
-        dom.wait_selector(automation, "[data-testid=video-trim-modal]", f"{locale_tag} narrow modal closed", absent=True)
+        dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{locale_tag} narrow modal closed", absent=True)
 
-        _open_task_list(automation, rd)
+        open_task_list(automation, rd)
         running_job = wait_until(
             lambda: next(
                 (
                     j
-                    for j in _list_project_tasks(automation, project_id)
+                    for j in list_project_tasks(automation, project_id)
                     if j.get("operation") == "video_trim"
                     and j.get("source_node_id") == stress_id
                     and j.get("status") == "running"
@@ -956,7 +752,7 @@ def _run_narrow_locale_trim_flow(
             interval=0.08,
         )
         assert chip_pattern.match(chip_text), chip_text
-        _assert_task_list_popover_layout(automation, f"{locale_tag} 860x560 task list running", check_no_cjk=not is_zh)
+        assert_task_list_popover_layout(automation, f"{locale_tag} 860x560 task list running", check_no_cjk=not is_zh)
 
         quit_payload = _capture_quit_payload(automation, menu_file, menu_quit)
         expected_quit = {
@@ -968,8 +764,8 @@ def _run_narrow_locale_trim_flow(
         assert quit_payload == expected_quit, (locale_tag, quit_payload, expected_quit)
 
         rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_id}"]')
-        _wait_local_job(automation, project_id, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow job cancelled")
-        _close_task_list(automation, rd)
+        wait_local_job(automation, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow job cancelled")
+        close_task_list(automation, rd)
 
         # 3. 英文窄视口额外完成一次短视频截取，核验 " · Clip" 冻结命名与英文「Source Info」抽屉
         if not is_zh:
@@ -992,12 +788,12 @@ def _run_narrow_locale_trim_flow(
                 "en narrow short trim submit enabled",
             )
             rd.click_selector(automation, "[data-testid=video-trim-confirm]")
-            dom.wait_selector(automation, "[data-testid=video-trim-modal]", "en narrow short modal closed", absent=True)
+            dom.wait_selector(automation, "[data-testid=video-editor-modal]", "en narrow short modal closed", absent=True)
             short_job = wait_until(
                 lambda: next(
                     (
                         j
-                        for j in _list_project_tasks(automation, project_id)
+                        for j in list_project_tasks(automation, project_id)
                         if j.get("operation") == "video_trim"
                         and j.get("source_node_id") == short_id
                         and j.get("status") == "succeeded"

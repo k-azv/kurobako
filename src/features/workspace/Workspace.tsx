@@ -43,11 +43,8 @@ import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
 import { MediaViewer } from "@/features/media/MediaViewer";
-import { VideoSpeedModal } from "@/features/video-editor/VideoSpeedModal";
-import { VideoMuxAudioModal } from "@/features/video-editor/VideoMuxAudioModal";
-import { VideoOverlayTextModal } from "@/features/video-editor/VideoOverlayTextModal";
-import { VideoOverlayWatermarkModal } from "@/features/video-editor/VideoOverlayWatermarkModal";
-import { VideoTrimModal } from "@/features/video-editor/VideoTrimModal";
+import { VideoEditorModal } from "@/features/video-editor/VideoEditorModal";
+import { toolFromDerivedMediaKind } from "@/features/video-editor/videoEditorTools";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { TaskListPopover } from "./TaskListPopover";
 import { useWorkspaceTasks, type WorkspaceTasksResult } from "./useWorkspaceTasks";
@@ -192,43 +189,16 @@ function renderWorkspaceOverlays(
         />
       ) : null}
 
-      {slot.derivedMediaTool?.kind === "video_trim" ? (
-        <VideoTrimModal
+      {slot.derivedMediaTool && slot.derivedMediaTool.kind !== "audio_fade" ? (
+        <VideoEditorModal
           open
-          sourceURL={slot.derivedMediaTool.target.media.media_url}
-          sourceName={slot.derivedMediaTool.target.media.name}
-          durationMs={slot.derivedMediaTool.target.media.duration_ms}
+          projectID={slot.projectID}
+          sourceNodeID={slot.derivedMediaTool.target.sourceNodeID}
+          sourceAssetID={slot.derivedMediaTool.target.sourceAssetID}
+          media={slot.derivedMediaTool.target.media}
+          initialTool={toolFromDerivedMediaKind(slot.derivedMediaTool.kind)}
           onClose={slot.closeDerivedMedia}
-          onSubmit={(startMs, endMs) =>
-            slot.commitDerivedMedia({
-              kind: "video_trim",
-              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
-              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
-              startMs,
-              endMs,
-            })
-          }
-        />
-      ) : null}
-
-      {slot.derivedMediaTool?.kind === "video_speed" ? (
-        <VideoSpeedModal
-          open
-          sourceURL={slot.derivedMediaTool.target.media.media_url}
-          sourceName={slot.derivedMediaTool.target.media.name}
-          durationMs={
-            slot.derivedMediaTool.target.media.video_duration_ms ||
-            slot.derivedMediaTool.target.media.duration_ms
-          }
-          onClose={slot.closeDerivedMedia}
-          onSubmit={(params) =>
-            slot.commitDerivedMedia({
-              kind: "video_speed",
-              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
-              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
-              ...params,
-            })
-          }
+          onSubmit={slot.commitDerivedMedia}
         />
       ) : null}
 
@@ -246,68 +216,6 @@ function renderWorkspaceOverlays(
               sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
               fadeInMs,
               fadeOutMs,
-            })
-          }
-        />
-      ) : null}
-
-      {slot.derivedMediaTool?.kind === "video_mux_audio" ? (
-        <VideoMuxAudioModal
-          open
-          projectID={slot.projectID}
-          sourceAssetID={slot.derivedMediaTool.target.sourceAssetID}
-          sourceURL={slot.derivedMediaTool.target.media.media_url}
-          sourceName={slot.derivedMediaTool.target.media.name}
-          videoDurationMs={slot.derivedMediaTool.target.media.duration_ms}
-          onClose={slot.closeDerivedMedia}
-          onSubmit={(input) =>
-            slot.commitDerivedMedia({
-              kind: "video_mux_audio",
-              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
-              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
-              ...input,
-            })
-          }
-        />
-      ) : null}
-
-      {slot.derivedMediaTool?.kind === "video_overlay_text" ? (
-        <VideoOverlayTextModal
-          open
-          sourceURL={slot.derivedMediaTool.target.media.media_url}
-          sourceName={slot.derivedMediaTool.target.media.name}
-          durationMs={slot.derivedMediaTool.target.media.duration_ms}
-          videoWidth={slot.derivedMediaTool.target.media.width}
-          videoHeight={slot.derivedMediaTool.target.media.height}
-          onClose={slot.closeDerivedMedia}
-          onSubmit={(items) =>
-            slot.commitDerivedMedia({
-              kind: "video_overlay_text",
-              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
-              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
-              items,
-            })
-          }
-        />
-      ) : null}
-
-      {slot.derivedMediaTool?.kind === "video_overlay_watermark" ? (
-        <VideoOverlayWatermarkModal
-          open
-          projectID={slot.projectID}
-          sourceAssetID={slot.derivedMediaTool.target.sourceAssetID}
-          sourceURL={slot.derivedMediaTool.target.media.media_url}
-          sourceName={slot.derivedMediaTool.target.media.name}
-          videoDurationMs={slot.derivedMediaTool.target.media.duration_ms}
-          sourceWidth={slot.derivedMediaTool.target.media.width}
-          sourceHeight={slot.derivedMediaTool.target.media.height}
-          onClose={slot.closeDerivedMedia}
-          onSubmit={(input) =>
-            slot.commitDerivedMedia({
-              kind: "video_overlay_watermark",
-              sourceNodeID: slot.derivedMediaTool!.target.sourceNodeID,
-              sourceAssetID: slot.derivedMediaTool!.target.sourceAssetID,
-              ...input,
             })
           }
         />

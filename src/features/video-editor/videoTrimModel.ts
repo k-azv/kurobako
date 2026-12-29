@@ -27,10 +27,6 @@ export function normalizeDurationMs(rawMs: number): number {
   return Math.round(rawMs);
 }
 
-export function createInitialTrimRange(durationMs: number): VideoTrimRange {
-  return { startMs: 0, endMs: normalizeDurationMs(durationMs) };
-}
-
 export function formatTrimTimecode(ms: number): string {
   return formatFrameTimestampMillis(ms);
 }

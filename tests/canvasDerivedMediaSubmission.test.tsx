@@ -311,7 +311,8 @@ describe("useCanvasDerivedMediaSubmission", () => {
                 text: "开场标题",
                 start_ms: 0,
                 end_ms: 2000,
-                position: "top_center",
+                position_x_permille: 500,
+                position_y_permille: 180,
                 font_family: "Noto Sans CJK SC",
                 font_size_pct: 8,
                 font_weight: "bold",
@@ -801,6 +802,131 @@ describe("useCanvasDerivedMediaSubmission", () => {
       ]);
       await view.unmount();
     } finally {
+      trimSpy.mockRestore();
+    }
+  });
+
+  test("allows submitting a different video tool from the same workbench session while preserving audio isolation and source binding", async () => {
+    const speedSpy = spyOn(Tasks, "submitVideoSpeed").mockImplementation(async (req) =>
+      makeDerivedTaskSummary("video_speed", req.source_node_id),
+    );
+    const trimSpy = spyOn(Tasks, "submitVideoTrim").mockImplementation(async (req) =>
+      makeDerivedTaskSummary("video_trim", req.source_node_id),
+    );
+    canvasStore.getState().applySnapshot(
+      {
+        project: makeProject({ id: "proj-1" }),
+        nodes: [videoRecord(), audioRecord()],
+        groups: [],
+      },
+      1,
+    );
+
+    const events: string[] = [];
+    const notices: HarnessOptions["notices"] = [];
+    const focused: string[] = [];
+    let clearedViewerReturn = 0;
+
+    function ViewerSwitchHarness() {
+      const flow = useRef(null);
+      controller = useCanvasDerivedMediaSubmission({
+        projectID: "proj-1",
+        flow,
+        setConfigurationNode: () => {
+          events.push("close-config");
+        },
+        closeEditing: () => {
+          events.push("close-editing");
+        },
+        closeViewer: () => {
+          events.push("close-viewer");
+        },
+        clearViewerReturn: () => {
+          clearedViewerReturn += 1;
+        },
+        showNotice: (text, _target, noticeOptions) => {
+          notices.push({
+            text,
+            durationMs: noticeOptions?.durationMs,
+            renderMessage: noticeOptions?.renderMessage,
+          });
+        },
+        handoffFocusToNodeCard: (nodeID) => {
+          focused.push(nodeID);
+        },
+      });
+      return (
+        <div data-testid="active-tool">
+          {controller.active
+            ? `${controller.active.kind}:${controller.active.target.sourceNodeID}:${controller.active.target.sourceAssetID}`
+            : "closed"}
+        </div>
+      );
+    }
+
+    let controller!: CanvasDerivedMediaSubmissionController;
+    const view = await render(<ViewerSwitchHarness />);
+
+    try {
+      await act(async () => {
+        controller.openFromViewer("video_trim", {
+          sourceNodeID: "vid-1",
+          sourceAssetID: "asset-vid-1",
+          media: videoMedia(),
+        });
+      });
+
+      // Mismatched source asset must still be rejected across video tools
+      await act(async () => {
+        await controller.commit({
+          kind: "video_speed",
+          sourceNodeID: "vid-1",
+          sourceAssetID: "asset-other",
+          mode: "reverse",
+          speedPercent: 100,
+          audioMode: "mute",
+        });
+      });
+      expect(speedSpy).toHaveBeenCalledTimes(0);
+      expect(view.byTestID("active-tool").textContent).toBe("video_trim:vid-1:asset-vid-1");
+
+      // Switching from video_trim to video_speed on the same video source must submit
+      await act(async () => {
+        await controller.commit({
+          kind: "video_speed",
+          sourceNodeID: "vid-1",
+          sourceAssetID: "asset-vid-1",
+          mode: "reverse",
+          speedPercent: 150,
+          audioMode: "mute",
+        });
+      });
+      expect(speedSpy).toHaveBeenCalledTimes(1);
+      expect(clearedViewerReturn).toBe(1);
+      expect(view.byTestID("active-tool").textContent).toBe("closed");
+      expect(notices).toHaveLength(1);
+      expect(notices[0]?.text).toBe(activeMessages().canvasVideoSpeedQueued("镜头视频"));
+      expect(focused).toEqual(["vid-1"]);
+
+      // Audio fade session must reject video submissions even on matching IDs
+      await act(async () => {
+        controller.openFromNode("audio_fade", "aud-1");
+      });
+      await act(async () => {
+        await controller.commit({
+          kind: "video_trim",
+          sourceNodeID: "aud-1",
+          sourceAssetID: "asset-aud-1",
+          startMs: 100,
+          endMs: 500,
+        });
+      });
+      expect(trimSpy).toHaveBeenCalledTimes(0);
+      expect(view.byTestID("active-tool").textContent).toBe("audio_fade:aud-1:asset-aud-1");
+
+      await view.unmount();
+    } finally {
+      speedSpy.mockRestore();
       trimSpy.mockRestore();
     }
   });

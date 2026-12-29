@@ -1,15 +1,8 @@
-import type { MediaPreview } from "@/api/client";
 import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
 
 export const MIN_AUDIO_FADE_DURATION_MS = 100;
 export const AUDIO_FADE_NOTICE_DURATION_MS = 4000;
-
-export interface AudioFadeTarget {
-  readonly sourceNodeID: string;
-  readonly sourceAssetID: string;
-  readonly media: MediaPreview;
-}
 
 export interface AudioFadeCommitInput {
   readonly sourceNodeID: string;

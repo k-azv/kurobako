@@ -18,19 +18,19 @@ from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
 from e2e.media_fixtures import sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_LEFT, KEY_RIGHT, KEY_Z, RemoteDesktopSession
 from e2e.version_branch_flow import node_versions
-from e2e.video_trim_flow import (
+from e2e.media_editor_helpers import (
     RUNNING_PROGRESS_ZH_RE,
-    _assert_no_overlap_with,
-    _assert_task_list_popover_layout,
-    _blobs_count,
-    _canvas_entries_by_id,
-    _close_task_list,
-    _ensure_focus,
-    _list_project_tasks,
-    _lookup_asset_disk_path,
-    _open_task_list,
-    _rects_overlap,
-    _wait_local_job,
+    assert_no_overlap_with,
+    assert_task_list_popover_layout,
+    blobs_count,
+    canvas_entries_by_id,
+    close_task_list,
+    ensure_focus,
+    list_project_tasks,
+    lookup_asset_disk_path,
+    open_task_list,
+    rects_overlap,
+    wait_local_job,
 )
 
 WATERMARK_ARCHIVE_RE = re.compile(r"-watermark\.mp4$")
@@ -219,7 +219,8 @@ def _project_assets_for_blob(db_path: Path, project_id: str, blob_id: str) -> li
 
 
 def _wait_watermark_modal_ready(automation: Automation, label: str) -> None:
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", f"{label} modal open", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal open", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-watermark-stage]", f"{label} watermark tool active", visible=True)
     wait_for(
         automation,
         "const v=document.querySelector('[data-testid=video-watermark-video]');"
@@ -257,16 +258,16 @@ def _set_watermark_slider(
     dom.wait_selector(automation, f"[data-testid={slider_testid}]", label, visible=True)
     current_value = int(
         automation.eval(
-            f"const el=document.querySelector('[data-testid={slider_testid}-value]');"
-            "return parseInt((el?.textContent||'0').replace('%',''), 10);"
+            f"const el=document.querySelector('[data-testid={slider_testid}-input]');"
+            "return parseInt(el?.value||'0', 10);"
         )
     )
     delta = target_value - current_value
     if delta == 0:
         return
     automation.eval(
-        f"const thumb=document.querySelector('[data-testid={slider_testid}]');"
-        "const input=thumb?.querySelector('input[type=\"range\"]')??thumb;"
+        f"const ctrl=document.querySelector('[data-testid={slider_testid}]');"
+        "const input=ctrl?.querySelector('[role=\"slider\"]')??ctrl?.querySelector('input[type=\"range\"]')??ctrl;"
         "input.focus();return true;"
     )
     keycode = KEY_RIGHT if delta > 0 else KEY_LEFT
@@ -274,7 +275,7 @@ def _set_watermark_slider(
         rd.press_keycode(keycode)
     wait_for(
         automation,
-        f"return document.querySelector('[data-testid={slider_testid}-value]')?.textContent?.trim()==='{target_value}%';",
+        f"return document.querySelector('[data-testid={slider_testid}-input]')?.value?.trim()==='{target_value}';",
         f"{label} set to {target_value}%",
     )
 
@@ -287,16 +288,18 @@ def _assert_watermark_modal_layout(
     expect_selected: bool = False,
     require_no_deck_scroll: bool = False,
 ) -> None:
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", f"{label} modal", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal", visible=True)
     if check_no_cjk:
         assert_no_cjk(automation, label)
     assert_layout_clean(automation, label)
     snap = automation.eval(
         """
-        const modal = document.querySelector('[data-testid=video-watermark-modal]');
-        const deck = modal.querySelector('.video-watermark-deck');
+        const modal = document.querySelector('[data-testid=video-editor-modal]');
+        const inspector = modal.querySelector('.media-editor-inspector');
+        const inspScroll = modal.querySelector('.media-editor-insp-scroll');
         const mr = modal.getBoundingClientRect();
-        const dr = deck ? deck.getBoundingClientRect() : null;
+        const ir = inspector ? inspector.getBoundingClientRect() : null;
+        const isr = inspScroll ? inspScroll.getBoundingClientRect() : null;
         const rectOf = (sel) => {
           const el = modal.querySelector(sel);
           if (!el) return null;
@@ -307,10 +310,11 @@ def _assert_watermark_modal_layout(
           };
         };
         const items = [
-          '.image-editor-header',
+          '.media-editor-header',
           '[data-testid=video-watermark-stage]',
           '[data-testid=video-watermark-play-toggle]',
-          '[data-testid=video-watermark-reset]',
+          '[data-testid=video-watermark-reset-transform]',
+          '[data-testid=video-watermark-reset-composite]',
           '[data-testid=video-watermark-choose-image]',
           '[data-testid=video-watermark-scale]',
           '[data-testid=video-watermark-opacity]',
@@ -321,24 +325,22 @@ def _assert_watermark_modal_layout(
           '[data-testid=video-watermark-pos-y]',
           '[data-testid=video-watermark-confirm]',
         ].map(rectOf);
-        const gridBtns = [...modal.querySelectorAll('.video-watermark-grid-btn')].map((el) => {
+        const gridBtns = [...modal.querySelectorAll('.media-editor-g9-btn')].map((el) => {
           const r = el.getBoundingClientRect();
           return { sel: el.dataset.testid, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
         });
-        const sliderPairs = [...modal.querySelectorAll('.video-mux-slider-row')].map((row) => {
-          const lbl = row.querySelector('.video-mux-slider-label')?.getBoundingClientRect();
-          const trk = row.querySelector('.video-mux-slider-track')?.getBoundingClientRect();
-          const val = row.querySelector('.video-mux-slider-value')?.getBoundingClientRect();
+        const sliderPairs = [...modal.querySelectorAll('.media-editor-drow')].filter((row) => row.querySelector('.media-editor-slider-track')).map((row) => {
+          const lbl = row.querySelector('.media-editor-dlbl')?.getBoundingClientRect();
+          const trk = row.querySelector('.media-editor-slider-track')?.getBoundingClientRect();
+          const val = row.querySelector('.media-editor-well--number')?.getBoundingClientRect();
           return {
-            text: row.querySelector('.video-mux-slider-label')?.textContent?.trim() ?? '',
+            text: row.querySelector('.media-editor-dlbl')?.textContent?.trim() ?? '',
             labelRight: lbl?.right ?? 0,
             trackLeft: trk?.left ?? 0,
             trackRight: trk?.right ?? 0,
             valueLeft: val?.left ?? 0,
           };
         });
-        const footerHint = rectOf('.video-trim-hint');
-        const actions = rectOf('.image-editor-actions');
         const contentBox = rectOf('[data-testid=video-watermark-content-box]');
         const overlay = rectOf('[data-testid=video-watermark-overlay]');
         const overlayImg = rectOf('[data-testid=video-watermark-overlay] img');
@@ -349,11 +351,11 @@ def _assert_watermark_modal_layout(
             left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom,
             sw: modal.scrollWidth, cw: modal.clientWidth,
           },
-          deck: dr ? {
-            top: dr.top, bottom: dr.bottom,
-            sh: deck.scrollHeight, ch: deck.clientHeight,
+          inspector: ir ? {
+            top: ir.top, bottom: ir.bottom, width: ir.width,
+            sh: inspScroll ? inspScroll.scrollHeight : 0, ch: inspScroll ? inspScroll.clientHeight : 0,
           } : null,
-          items, gridBtns, sliderPairs, footerHint, actions, contentBox, overlay, overlayImg,
+          items, gridBtns, sliderPairs, contentBox, overlay, overlayImg,
         };
         """
     )
@@ -368,16 +370,15 @@ def _assert_watermark_modal_layout(
         assert item["left"] >= mr["left"] - 1.0 and item["right"] <= mr["right"] + 1.0, (label, item, mr)
         assert item["top"] >= mr["top"] - 1.0 and item["bottom"] <= mr["bottom"] + 1.0, (label, item, mr)
     stage = next(i for i in snap["items"] if i["sel"] == "[data-testid=video-watermark-stage]")
-    assert stage["height"] >= 100.0, (label, stage)
+    assert stage["height"] >= 240.0, (label, stage)
+    assert snap["inspector"] is not None and snap["inspector"]["width"] >= 240.0, (label, snap["inspector"])
     assert len(snap["gridBtns"]) == 9, (label, snap["gridBtns"])
     for idx, btn in enumerate(snap["gridBtns"]):
         for other in snap["gridBtns"][idx + 1 :]:
-            assert not _rects_overlap(btn, other), (label, btn, other)
+            assert not rects_overlap(btn, other), (label, btn, other)
     for pair in snap["sliderPairs"]:
         assert pair["labelRight"] <= pair["trackLeft"] - 0.5, (label, "slider label overlaps track", pair)
         assert pair["trackRight"] <= pair["valueLeft"] - 0.5, (label, "slider track overlaps value", pair)
-    if snap["footerHint"] and snap["actions"]:
-        assert not _rects_overlap(snap["footerHint"], snap["actions"]), (label, snap["footerHint"], snap["actions"])
     if expect_selected:
         cb = snap["contentBox"]
         ov = snap["overlay"]
@@ -389,9 +390,9 @@ def _assert_watermark_modal_layout(
         for edge in ("left", "top", "right", "bottom"):
             assert abs(ov_img[edge] - ov[edge]) <= 0.5, (label, "overlay img inset by border/padding", ov, ov_img)
     if require_no_deck_scroll:
-        deck = snap["deck"]
-        assert deck is not None, (label, snap)
-        assert deck["sh"] <= deck["ch"] + 1, (label, "deck overflows vertically", deck)
+        inspector = snap["inspector"]
+        assert inspector is not None, (label, snap)
+        assert inspector["sh"] <= inspector["ch"] + 1, (label, "inspector overflows vertically", inspector)
 
 
 def _assert_watermark_picker_layout(
@@ -406,7 +407,7 @@ def _assert_watermark_picker_layout(
     assert_layout_clean(automation, label)
     snap = automation.eval(
         """
-        const modal = document.querySelector('[data-testid=video-watermark-modal]');
+        const modal = document.querySelector('[data-testid=video-editor-modal]');
         const picker = modal.querySelector('[data-testid=video-watermark-picker]');
         const mr = modal.getBoundingClientRect();
         const rectOf = (sel) => {
@@ -419,25 +420,26 @@ def _assert_watermark_picker_layout(
           '[data-testid=video-watermark-picker-tab-canvas]',
           '[data-testid=video-watermark-picker-tab-project]',
           '[data-testid=video-watermark-picker-tab-library]',
-          '[data-testid=video-watermark-picker-tab-local]',
         ].map(rectOf);
         const back = rectOf('[data-testid=video-watermark-picker-back]');
+        const importLocal = rectOf('[data-testid=video-watermark-picker-import-local]');
         const search = rectOf('[data-testid=video-watermark-picker-search]');
         return {
           modal: { left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom },
           pickerSw: picker.scrollWidth, pickerCw: picker.clientWidth,
-          tabs, back, search,
+          tabs, back, importLocal, search,
         };
         """
     )
     mr = snap["modal"]
     assert snap["pickerSw"] <= snap["pickerCw"] + 1, (label, snap)
     assert snap["back"] is not None and snap["back"]["width"] > 0, (label, snap)
+    assert snap["importLocal"] is not None and snap["importLocal"]["width"] > 0, (label, snap)
     for idx, tab in enumerate(snap["tabs"]):
         assert tab is not None and tab["width"] > 0 and tab["height"] > 0, (label, tab)
         assert tab["left"] >= mr["left"] - 1.0 and tab["right"] <= mr["right"] + 1.0, (label, tab, mr)
         for other in snap["tabs"][idx + 1 :]:
-            assert not _rects_overlap(tab, other), (label, tab, other)
+            assert not rects_overlap(tab, other), (label, tab, other)
     if snap["search"]:
         assert snap["search"]["left"] >= mr["left"] - 1.0 and snap["search"]["right"] <= mr["right"] + 1.0, (label, snap)
 
@@ -589,9 +591,9 @@ def _verify_watermark_source_info_drawer(
     assert "水印图片" in drawer["src1"], drawer
     assert not drawer["hasApply"] and not drawer["hasModel"] and not drawer["hasCopyPrompt"], drawer
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
     assert_layout_clean(automation, "zh watermark source info drawer")
     if screenshot_name:
         ctx.capture_scene(automation, screenshot_name)
@@ -608,7 +610,7 @@ def _run_watermark_viewer_entry_flow(
     """验证大查看器历史版本快速预览双入口（圆钮与舞台右键）顺序紧随合入音轨且先收起查看器再弹出工作台"""
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
     v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
-    jobs_before = len(_list_project_tasks(automation, project_id))
+    jobs_before = len(list_project_tasks(automation, project_id))
 
     def open_v1_viewer() -> None:
         if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
@@ -645,7 +647,7 @@ def _run_watermark_viewer_entry_flow(
     _wait_watermark_modal_ready(automation, "viewer edit watermark modal")
     assert automation.eval("return document.querySelector('[data-testid=video-watermark-confirm]')?.disabled;") is True
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "watermark modal closed from edit menu", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "watermark modal closed from edit menu", absent=True)
     dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage restored for watermark", visible=True)
 
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
@@ -668,10 +670,10 @@ def _run_watermark_viewer_entry_flow(
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before watermark modal (stage)", absent=True)
     _wait_watermark_modal_ready(automation, "viewer stage watermark modal")
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "watermark modal closed from stage", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "watermark modal closed from stage", absent=True)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer restored after stage watermark cancel", visible=True)
     dom.close_viewer(automation)
-    assert len(_list_project_tasks(automation, project_id)) == jobs_before
+    assert len(list_project_tasks(automation, project_id)) == jobs_before
 
 
 def _run_watermark_short_and_library_reuse_flow(
@@ -723,7 +725,7 @@ def _run_watermark_short_and_library_reuse_flow(
     )
 
     source_before = dom.get_node(automation, source_video_id)
-    source_sha = sha256_hex(_lookup_asset_disk_path(db_path, media_root, source_asset_id))
+    source_sha = sha256_hex(lookup_asset_disk_path(db_path, media_root, source_asset_id))
     project_images_before = _project_image_asset_count(db_path, project_id)
     assert _project_assets_for_blob(db_path, project_id, wm_blob_id) == []
 
@@ -751,12 +753,14 @@ def _run_watermark_short_and_library_reuse_flow(
     dom.wait_selector(automation, "[data-testid=video-watermark-overlay]", "watermark preview overlay shown", visible=True)
     assert dom.text_of(automation, "[data-testid=video-watermark-selected-name]") == "品牌透明角标"
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "trial modal closed on Escape", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", "unsaved guard shown for trial watermark", visible=True)
+    rd.click_selector(automation, "[data-testid=video-editor-unsaved-discard]")
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "trial modal closed on discard", absent=True)
     assert _project_image_asset_count(db_path, project_id) == project_images_before
     assert _project_assets_for_blob(db_path, project_id, wm_blob_id) == []
 
     # 2. 构造待重做 move_nodes 栈项以验证异步落盘不清空重做栈
-    before_move = _canvas_entries_by_id(automation, project_id)[move_target_id]
+    before_move = canvas_entries_by_id(automation, project_id)[move_target_id]
     moved_x = before_move["x"] + 90
     moved_y = before_move["y"] + 45
     dom.mygo_call(
@@ -766,7 +770,7 @@ def _run_watermark_short_and_library_reuse_flow(
         [{"id": move_target_id, "x": moved_x, "y": moved_y, "z_index": before_move["z_index"] + 1}],
     )
     dom.flush_pending(automation)
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True)
     wait_for(
         automation,
@@ -827,19 +831,19 @@ def _run_watermark_short_and_library_reuse_flow(
     assert preview_bbox is not None
     ctx.capture_scene(automation, "video-editing-watermark-modal.png")
 
-    before_map = _canvas_entries_by_id(automation, project_id)
+    before_map = canvas_entries_by_id(automation, project_id)
     before_edges = set(
         automation.eval("return [...document.querySelectorAll('.react-flow__edge')].map(e=>e.dataset.id);")
     )
     rd.click_selector(automation, "[data-testid=video-watermark-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "watermark modal closed on submit", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "watermark modal closed on submit", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "watermark queued notice shown", visible=True)
 
     wm_job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_watermark"
                 and j.get("source_node_id") == source_video_id
                 and j.get("status") == "succeeded"
@@ -866,7 +870,7 @@ def _run_watermark_short_and_library_reuse_flow(
     assert _project_image_asset_count(db_path, project_id) == project_images_before + 1
 
     # 校验右侧无重叠单连线落盘与原视频零变动
-    after_map = _canvas_entries_by_id(automation, project_id)
+    after_map = canvas_entries_by_id(automation, project_id)
     after_edges = set(
         automation.eval("return [...document.querySelectorAll('.react-flow__edge')].map(e=>e.dataset.id);")
     )
@@ -879,15 +883,15 @@ def _run_watermark_short_and_library_reuse_flow(
     assert out_entry["node"]["media"]["has_derivation"] is True
     assert out_entry["node"]["media"]["has_metadata"] is False
     assert out_entry["x"] >= src_entry["x"] + src_entry["width"] - 0.5
-    _assert_no_overlap_with(out_entry, list(after_map.values()), "watermarked video node overlap")
+    assert_no_overlap_with(out_entry, list(after_map.values()), "watermarked video node overlap")
 
     assert dom.get_node(automation, source_video_id)["current_asset_id"] == source_before["current_asset_id"]
-    assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, source_asset_id)) == source_sha
+    assert sha256_hex(lookup_asset_disk_path(db_path, media_root, source_asset_id)) == source_sha
 
     # 校验异步落盘未清空重做栈且重做可恢复原编辑同时保留带水印视频节点
     undo_state = dom.mygo_call(automation, "Undo.State", project_id)
     assert undo_state["can_redo"] is True and undo_state["next_redo_kind"] == "move_nodes", undo_state
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True, shift=True)
     wait_for(
         automation,
@@ -953,11 +957,11 @@ def _run_watermark_short_and_library_reuse_flow(
         screenshot_name="video-editing-watermark-source-info.png",
     )
 
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     card_sel = f'[data-testid="task-item-{job_id}"]'
     dom.wait_selector(automation, card_sel, "completed watermark job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "图片水印"
-    _close_task_list(automation, rd)
+    close_task_list(automation, rd)
 
     return reused_wm_asset_id, wm_lib_id
 
@@ -1032,13 +1036,13 @@ def _run_watermark_nonsquare_sar_consistency_flow(
         automation.eval("return [...document.querySelectorAll('.react-flow__edge')].map(e=>e.dataset.id);")
     )
     rd.click_selector(automation, "[data-testid=video-watermark-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "SAR watermark modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "SAR watermark modal closed", absent=True)
 
     sar_job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_watermark"
                 and j.get("source_node_id") == sar_node_id
                 and j.get("status") == "succeeded"
@@ -1115,8 +1119,8 @@ def _run_watermark_stress_progress_and_cancel_flow(
     """长耗时样本：验证右上角 TaskListPopover 实时进度、并发本地任务不阻塞入口与取消零残留"""
     stress_asset_id = str(dom.get_node(automation, stress_video_id)["current_asset_id"])
     local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
-    blobs_before = _blobs_count(db_path)
-    nodes_before = len(_canvas_entries_by_id(automation, project_id))
+    blobs_before = blobs_count(db_path)
+    nodes_before = len(canvas_entries_by_id(automation, project_id))
 
     dom.click_node_action_edit(automation, stress_video_id, "watermark-video", rd=rd)
     _wait_watermark_modal_ready(automation, "stress watermark modal")
@@ -1132,9 +1136,8 @@ def _run_watermark_stress_progress_and_cancel_flow(
         diag = automation.eval(
             "return {"
             "  pickerHidden: document.querySelector('[data-testid=video-watermark-picker]')?.hasAttribute('hidden'),"
-            "  mainHidden: document.querySelector('[data-testid=video-watermark-main]')?.hasAttribute('hidden'),"
             "  selectedName: document.querySelector('[data-testid=video-watermark-selected-name]')?.textContent,"
-            "  stageErr: document.querySelector('.video-trim-stage-error')?.textContent,"
+            "  stageErr: document.querySelector('.media-editor-stage-error')?.textContent,"
             "  valErr: document.querySelector('[data-testid=video-watermark-validation-error]')?.textContent,"
             "  hasContentBox: Boolean(document.querySelector('[data-testid=video-watermark-content-box]')),"
             "  hasOverlay: Boolean(document.querySelector('[data-testid=video-watermark-overlay]')),"
@@ -1153,20 +1156,20 @@ def _run_watermark_stress_progress_and_cancel_flow(
         "stress watermark confirm enabled",
     )
     rd.click_selector(automation, "[data-testid=video-watermark-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "stress watermark modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "stress watermark modal closed", absent=True)
 
     assert automation.eval(
         f"return document.querySelector('[data-id=\"{stress_video_id}\"] .canvas-node')?.dataset.taskLocked!=='true';"
     ), "video_overlay_watermark must not lock source video node"
 
     # 验证并发本地任务运行期间仍可打开同一源视频的水印工作台（不阻塞源节点）
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary badge for watermark", visible=True)
     running_job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_watermark"
                 and j.get("source_node_id") == stress_video_id
                 and j.get("status") == "running"
@@ -1201,23 +1204,22 @@ def _run_watermark_stress_progress_and_cancel_flow(
         "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
-    _assert_task_list_popover_layout(automation, "zh 1280x860 task list watermark running")
+    assert_task_list_popover_layout(automation, "zh 1280x860 task list watermark running")
     ctx.capture_scene(automation, "video-editing-watermark-task-running.png")
 
     # 趁任务仍处于活跃态，验证同源视频 Node Action Bar 入口与模态依然可打开（并发本地任务不阻塞）
-    _close_task_list(automation, rd)
+    close_task_list(automation, rd)
     dom.click_node_action_edit(automation, stress_video_id, "watermark-video", rd=rd)
     _wait_watermark_modal_ready(automation, "concurrent watermark modal while running")
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-watermark-modal]", "concurrent watermark modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "concurrent watermark modal closed", absent=True)
 
     # 取消运行中任务并核验进程树终止、受管临时目录清空、画布与 Blob 零残留
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     dom.wait_selector(automation, f'[data-testid="task-action-cancel-{running_job_id}"]', "cancel button while running", visible=True)
     rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_job_id}"]')
-    _wait_local_job(
+    wait_local_job(
         automation,
-        project_id,
         running_job_id,
         lambda j: j.get("status") == "cancelled",
         "watermark job cancelled",
@@ -1225,9 +1227,9 @@ def _run_watermark_stress_progress_and_cancel_flow(
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after cancel", absent=True)
     leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after watermark cancel, got {leftover}"
-    assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
-    assert _blobs_count(db_path) == blobs_before
-    _close_task_list(automation, rd)
+    assert len(canvas_entries_by_id(automation, project_id)) == nodes_before
+    assert blobs_count(db_path) == blobs_before
+    close_task_list(automation, rd)
 
 
 def run_narrow_locale_watermark_flow(
@@ -1260,7 +1262,7 @@ def run_narrow_locale_watermark_flow(
     )
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_focus(automation, rd)
+        ensure_focus(automation, rd)
         dom.open_node_action_edit_menu(automation, video_id, rd=rd)
         dom.wait_selector(
             automation,
@@ -1306,7 +1308,9 @@ def run_narrow_locale_watermark_flow(
         )
         ctx.capture_scene(automation, f"video-editing-watermark-narrow-{locale_tag}.png")
         rd.press_keycode(KEY_ESC)
-        dom.wait_selector(automation, "[data-testid=video-watermark-modal]", f"{locale_tag} narrow watermark modal closed", absent=True)
+        dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", f"{locale_tag} unsaved guard shown", visible=True)
+        rd.click_selector(automation, "[data-testid=video-editor-unsaved-discard]")
+        dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{locale_tag} narrow watermark modal closed", absent=True)
 
 
 def run_video_watermark_flow(

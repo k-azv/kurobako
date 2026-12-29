@@ -3,6 +3,8 @@ const textEntryControls =
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
 const toolShortcutBlockedSelector = `${textEntrySelector},.canvas-search-bar,.canvas-minimap,audio,video,[role='slider'],.media-scrubber,[data-media-playback-control]`;
 const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem'],[role='menuitemradio'],.audio-version-track`;
+const mediaEditorSpaceBlockedSelector =
+  "input,textarea,select,button,a[href],[contenteditable='true'],[contenteditable=''],[role='slider'],[role='textbox'],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem'],[role='menuitemradio']";
 
 const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .canvas-search-bar, .canvas-minimap, .hud-pill, .task-trigger, .canvas-view-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
 
@@ -36,6 +38,18 @@ export function blocksCanvasToolShortcut(target: EventTarget | null): boolean {
 
 export function blocksCanvasSpaceShortcut(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(spaceShortcutBlockedSelector));
+}
+
+export function blocksMediaEditorSpaceShortcut(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(mediaEditorSpaceBlockedSelector));
+}
+
+export function isSubmitShortcut(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+): boolean {
+  return Boolean(
+    (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key === "Enter",
+  );
 }
 
 export function isPlaybackSuspendedFocusTarget(target: unknown): boolean {

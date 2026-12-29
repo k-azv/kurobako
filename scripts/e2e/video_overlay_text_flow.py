@@ -16,19 +16,19 @@ from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
 from e2e.media_fixtures import decode_png_rgba, sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_RIGHT, KEY_Z, RemoteDesktopSession
 from e2e.version_branch_flow import node_versions
-from e2e.video_trim_flow import (
+from e2e.media_editor_helpers import (
     RUNNING_PROGRESS_ZH_RE,
-    _assert_no_overlap_with,
-    _assert_task_list_popover_layout,
-    _blobs_count,
-    _canvas_entries_by_id,
-    _close_task_list,
-    _ensure_focus,
-    _list_project_tasks,
-    _lookup_asset_disk_path,
-    _open_task_list,
-    _rects_overlap,
-    _wait_local_job,
+    assert_no_overlap_with,
+    assert_task_list_popover_layout,
+    blobs_count,
+    canvas_entries_by_id,
+    close_task_list,
+    ensure_focus,
+    list_project_tasks,
+    lookup_asset_disk_path,
+    open_task_list,
+    rects_overlap,
+    wait_local_job,
 )
 
 TEXT_ARCHIVE_RE = re.compile(r"-text\.mp4$")
@@ -217,7 +217,13 @@ def _expected_default_zh_family() -> str:
 
 
 def _wait_overlay_modal_ready(automation: Automation, label: str) -> dict[str, Any]:
-    dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", f"{label} modal open", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal open", visible=True)
+    dom.wait_selector(
+        automation,
+        '[data-testid=video-editor-tool-text][aria-selected="true"]',
+        f"{label} text tool selected",
+        visible=True,
+    )
     wait_for(
         automation,
         "const v=document.querySelector('[data-testid=video-overlay-video]');"
@@ -319,7 +325,8 @@ def _sample_preview_items(automation: Automation) -> dict[str, Any]:
           const nMaxY = (maxY - vr.top) / vr.height;
           return {
             index: idx,
-            position: el.dataset.position || '',
+            pos_x: Number(el.dataset.posX || 0),
+            pos_y: Number(el.dataset.posY || 0),
             color: el.dataset.overlayColor || '',
             backdrop: el.dataset.overlayBackdrop || '',
             fontFamily: cs.fontFamily,
@@ -389,13 +396,13 @@ def _assert_overlay_modal_layout(
     *,
     check_no_cjk: bool = False,
 ) -> None:
-    dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", f"{label} modal", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal", visible=True)
     if check_no_cjk:
         assert_no_cjk(automation, label)
     assert_layout_clean(automation, label)
     snap = automation.eval(
         """
-        const modal = document.querySelector('[data-testid=video-overlay-text-modal]');
+        const modal = document.querySelector('[data-testid=video-editor-modal]');
         const mr = modal.getBoundingClientRect();
         const rectOf = (sel) => {
           const el = modal.querySelector(sel);
@@ -407,43 +414,56 @@ def _assert_overlay_modal_layout(
           };
         };
         const required = [
-          '.image-editor-header',
-          '.video-overlay-body',
-          '.video-overlay-main',
+          '.media-editor-header',
+          '[data-testid=video-editor-tool-text]',
+          '.media-editor-stage-col',
           '[data-testid=video-overlay-stage]',
           '[data-testid=video-overlay-rect]',
-          '.video-overlay-transport-deck',
+          '.media-editor-transport',
+          '[data-testid=video-overlay-home]',
           '[data-testid=video-overlay-play-toggle]',
+          '[data-testid=video-overlay-loop-toggle]',
           '[data-testid=video-overlay-playhead-clock]',
-          '[data-testid=video-overlay-timeline-track]',
-          '[data-testid=video-overlay-inspector]',
-          '[data-testid=video-overlay-add-title]',
-          '[data-testid=video-overlay-add-subtitle]',
-          '[data-testid=video-overlay-text-input]',
-          '[data-testid=video-overlay-start-input]',
-          '[data-testid=video-overlay-end-input]',
+          '[data-testid=video-overlay-tl-clock]',
           '[data-testid=video-overlay-set-in]',
           '[data-testid=video-overlay-set-out]',
+          '.media-editor-tl-bar',
+          '[data-testid=video-overlay-add-title]',
+          '[data-testid=video-overlay-add-subtitle]',
+          '[data-testid=video-overlay-delete-selected]',
+          '[data-testid=video-overlay-undo]',
+          '[data-testid=video-overlay-snap-toggle]',
+          '[data-testid=video-overlay-item-count]',
+          '[data-testid=video-overlay-timeline-track]',
+          '.media-editor-inspector',
+          '[data-testid=video-overlay-reset-text]',
+          '[data-testid=video-overlay-text-input]',
+          '[data-testid=video-overlay-preset-default_outline]',
+          '[data-testid=video-overlay-preset-big_title]',
           '[data-testid=video-overlay-font-trigger]',
-          '[data-testid=video-overlay-pos-top_left]',
-          '[data-testid=video-overlay-pos-middle_center]',
-          '[data-testid=video-overlay-pos-bottom_right]',
-          '[data-testid=video-overlay-font-size-slider]',
           '[data-testid=video-overlay-weight-normal]',
           '[data-testid=video-overlay-weight-bold]',
+          '[data-testid=video-overlay-font-size-slider]',
           '[data-testid=video-overlay-color-white]',
           '[data-testid=video-overlay-color-blue]',
+          '[data-testid=video-overlay-opacity-slider]',
+          '[data-testid=video-overlay-reset-transform]',
           '[data-testid=video-overlay-backdrop-outline]',
           '[data-testid=video-overlay-backdrop-box]',
           '[data-testid=video-overlay-backdrop-none]',
-          '[data-testid=video-overlay-opacity-slider]',
-          '.image-editor-footer',
+          '[data-testid=video-overlay-pos-top_left]',
+          '[data-testid=video-overlay-pos-middle_center]',
+          '[data-testid=video-overlay-pos-bottom_right]',
+          '[data-testid=video-overlay-pos-x-input]',
+          '[data-testid=video-overlay-pos-y-input]',
+          '[data-testid=video-overlay-start-input]',
+          '[data-testid=video-overlay-end-input]',
+          '.media-editor-insp-foot',
           '[data-testid=video-overlay-cancel]',
           '[data-testid=video-overlay-confirm]',
         ].map(rectOf);
-        const inspector = rectOf('[data-testid=video-overlay-inspector]');
-        const hint = rectOf('[data-testid=video-overlay-empty-hint]');
-        const actions = rectOf('.image-editor-actions');
+        const inspector = rectOf('.media-editor-inspector');
+        const actions = rectOf('.media-editor-insp-foot-r');
         const presets = [
           rectOf('[data-testid=video-overlay-add-title]'),
           rectOf('[data-testid=video-overlay-add-subtitle]'),
@@ -457,36 +477,20 @@ def _assert_overlay_modal_layout(
           rectOf('[data-testid=video-overlay-end-input]'),
         ];
         const inspectorItems = [
-          '[data-testid=video-overlay-add-title]',
-          '[data-testid=video-overlay-add-subtitle]',
           '[data-testid=video-overlay-text-input]',
-          '[data-testid=video-overlay-start-input]',
-          '[data-testid=video-overlay-end-input]',
-          '[data-testid=video-overlay-set-in]',
-          '[data-testid=video-overlay-set-out]',
+          '.media-editor-style-presets',
           '[data-testid=video-overlay-font-trigger]',
-          '.video-overlay-pos-size-row',
-          '.video-overlay-swatches',
-          '.video-overlay-segment--3',
+          '[data-testid=video-overlay-font-size-slider]',
+          '.media-editor-swatches',
           '[data-testid=video-overlay-opacity-slider]',
+          '.media-editor-seg.is-three',
+          '.media-editor-pos-layout',
+          '.media-editor-range-pair',
         ].map(rectOf);
         const sliderTracks = [
           '[data-testid=video-overlay-font-size-slider] .ui-slider-track',
           '[data-testid=video-overlay-opacity-slider] .ui-slider-track',
         ].map(rectOf);
-        const itemRows = [...modal.querySelectorAll('.video-overlay-item-row')].map((el) => {
-          const r = el.getBoundingClientRect();
-          const select = el.querySelector('.video-overlay-item-select');
-          const sr = select?.getBoundingClientRect();
-          return {
-            testid: el.getAttribute('data-testid'),
-            height: r.height,
-            sh: el.scrollHeight,
-            ch: el.clientHeight,
-            selectSh: select?.scrollHeight ?? 0,
-            selectCh: sr?.height ?? 0,
-          };
-        });
         const textareaResize = getComputedStyle(
           modal.querySelector('[data-testid=video-overlay-text-input]'),
         ).resize;
@@ -495,7 +499,7 @@ def _assert_overlay_modal_layout(
           docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
           textareaResize,
           modal: { left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom, sw: modal.scrollWidth, cw: modal.clientWidth },
-          required, inspector, hint, actions, presets, marks, timeInputs, inspectorItems, sliderTracks, itemRows,
+          required, inspector, actions, presets, marks, timeInputs, inspectorItems, sliderTracks,
         };
         """
     )
@@ -512,22 +516,25 @@ def _assert_overlay_modal_layout(
         assert item["width"] > 0 and item["height"] > 0, (label, item)
         by_sel[item["sel"]] = item
 
-    header = by_sel[".image-editor-header"]
-    body = by_sel[".video-overlay-body"]
-    footer = by_sel[".image-editor-footer"]
-    main_pane = by_sel[".video-overlay-main"]
+    header = by_sel[".media-editor-header"]
+    stage_col = by_sel[".media-editor-stage-col"]
     stage = by_sel["[data-testid=video-overlay-stage]"]
-    deck = by_sel[".video-overlay-transport-deck"]
-    inspector = by_sel["[data-testid=video-overlay-inspector]"]
+    transport = by_sel[".media-editor-transport"]
+    tl_bar = by_sel[".media-editor-tl-bar"]
+    inspector = by_sel[".media-editor-inspector"]
+    footer = by_sel[".media-editor-insp-foot"]
 
-    for chrome in (header, body, footer, main_pane, stage, deck, inspector):
+    assert stage["height"] >= 240, (label, "stage collapsed below 240px", stage)
+    assert inspector["width"] >= 240, (label, "inspector collapsed below 240px", inspector)
+    for chrome in (header, stage_col, stage, transport, tl_bar, inspector, footer):
         assert chrome["left"] >= mr["left"] - 1.0 and chrome["right"] <= mr["right"] + 1.0, (label, chrome, mr)
         assert chrome["top"] >= mr["top"] - 1.0 and chrome["bottom"] <= mr["bottom"] + 1.0, (label, chrome, mr)
 
-    assert not _rects_overlap(header, body), (label, header, body)
-    assert not _rects_overlap(body, footer), (label, body, footer)
-    assert not _rects_overlap(main_pane, inspector), (label, main_pane, inspector)
-    assert not _rects_overlap(stage, deck), (label, stage, deck)
+    assert not rects_overlap(header, stage_col), (label, header, stage_col)
+    assert not rects_overlap(header, inspector), (label, header, inspector)
+    assert not rects_overlap(stage_col, inspector), (label, stage_col, inspector)
+    assert not rects_overlap(stage, transport), (label, stage, transport)
+    assert not rects_overlap(transport, tl_bar), (label, transport, tl_bar)
 
     assert inspector["sw"] <= inspector["cw"] + 1, (label, "inspector horizontal overflow", inspector)
     for item in snap["inspectorItems"]:
@@ -536,24 +543,18 @@ def _assert_overlay_modal_layout(
             label, "inspector item clipped horizontally", item, inspector,
         )
     for track in snap["sliderTracks"]:
-        assert track is not None and track["width"] >= 80 and track["height"] >= 3, (
+        assert track is not None and track["width"] >= 60 and track["height"] >= 3, (
             label, "slider track collapsed", track,
-        )
-    for row in snap["itemRows"]:
-        assert row["sh"] <= row["ch"] + 1 and row["selectSh"] <= row["selectCh"] + 1, (
-            label, "item row vertically squished", row,
         )
 
     for pair_name, pair in (("presets", snap["presets"]), ("marks", snap["marks"]), ("timeInputs", snap["timeInputs"])):
-        assert not _rects_overlap(pair[0], pair[1]), (label, pair_name, pair)
+        assert not rects_overlap(pair[0], pair[1]), (label, pair_name, pair)
 
     cancel_rect = by_sel["[data-testid=video-overlay-cancel]"]
     confirm_rect = by_sel["[data-testid=video-overlay-confirm]"]
-    assert not _rects_overlap(cancel_rect, confirm_rect), (label, cancel_rect, confirm_rect)
+    assert not rects_overlap(cancel_rect, confirm_rect), (label, cancel_rect, confirm_rect)
     for btn in (cancel_rect, confirm_rect):
         assert btn["top"] >= footer["top"] - 1.0 and btn["bottom"] <= footer["bottom"] + 1.0, (label, btn, footer)
-    if snap["hint"] and snap["actions"]:
-        assert not _rects_overlap(snap["hint"], snap["actions"]), (label, snap["hint"], snap["actions"])
 
 
 def _set_font_size_via_keyboard(
@@ -561,7 +562,7 @@ def _set_font_size_via_keyboard(
 ) -> None:
     cur = int(
         automation.eval(
-            "return parseInt(document.querySelector('[data-testid=video-overlay-font-size-value]')?.textContent??'0', 10);"
+            "return parseInt(document.querySelector('[data-testid=video-overlay-font-size-input]')?.value??'0', 10);"
         )
     )
     assert target_pct >= cur, (cur, target_pct)
@@ -576,7 +577,7 @@ def _set_font_size_via_keyboard(
         rd.press_keycode(KEY_RIGHT)
     wait_for(
         automation,
-        f"return document.querySelector('[data-testid=video-overlay-font-size-value]')?.textContent?.trim()==='{target_pct}%';",
+        f"return document.querySelector('[data-testid=video-overlay-font-size-input]')?.value?.trim()==='{target_pct}';",
         f"font size set to {target_pct}%",
     )
 
@@ -719,9 +720,9 @@ def _verify_overlay_source_info_drawer(
     assert "原视频" in drawer["src0"], drawer
     assert not drawer["hasApply"] and not drawer["hasModel"] and not drawer["hasCopyPrompt"], drawer
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
     assert_layout_clean(automation, "zh overlay text source info drawer")
     ctx.capture_scene(automation, "video-editing-12-overlay-text-source-info.png")
     dom.click(automation, "[data-testid=media-viewer] [aria-label=关闭]")
@@ -755,7 +756,7 @@ def _run_video_overlay_viewer_entry_flow(
     """验证大查看器历史 V1 快速预览的右上圆钮与舞台右键双入口紧邻「合入音轨」且先关查看器不叠弹窗"""
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
     v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
-    jobs_before = len(_list_project_tasks(automation, project_id))
+    jobs_before = len(list_project_tasks(automation, project_id))
 
     if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
         dom.click(automation, f"[data-testid=version-trigger-{mv_video_id}]")
@@ -776,9 +777,8 @@ def _run_video_overlay_viewer_entry_flow(
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before overlay modal (edit menu)", absent=True)
     _wait_overlay_modal_ready(automation, "viewer edit overlay modal")
     assert automation.eval("return document.querySelector('[data-testid=video-overlay-confirm]').disabled;") is True
-    dom.wait_selector(automation, "[data-testid=video-overlay-empty-hint]", "empty hint on blank initial subtitle", visible=True)
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", "overlay modal closed from edit menu", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "overlay modal closed from edit menu", absent=True)
     dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage restored for overlay", visible=True)
 
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
@@ -800,10 +800,10 @@ def _run_video_overlay_viewer_entry_flow(
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before overlay modal (stage)", absent=True)
     _wait_overlay_modal_ready(automation, "viewer stage overlay modal")
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", "overlay modal closed from stage", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "overlay modal closed from stage", absent=True)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer restored after stage overlay cancel", visible=True)
     dom.close_viewer(automation)
-    assert len(_list_project_tasks(automation, project_id)) == jobs_before
+    assert len(list_project_tasks(automation, project_id)) == jobs_before
 
 
 def _run_video_overlay_short_e2e_flow(
@@ -832,7 +832,7 @@ def _run_video_overlay_short_e2e_flow(
     )
 
     # 预先压入 move_nodes 到重做栈，验证后台异步落盘不清空重做栈
-    before_move = _canvas_entries_by_id(automation, project_id)[move_target_id]
+    before_move = canvas_entries_by_id(automation, project_id)[move_target_id]
     moved_x = before_move["x"] + 60
     moved_y = before_move["y"] + 30
     dom.mygo_call(
@@ -842,7 +842,7 @@ def _run_video_overlay_short_e2e_flow(
         [{"id": move_target_id, "x": moved_x, "y": moved_y, "z_index": before_move["z_index"] + 1}],
     )
     dom.flush_pending(automation)
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True)
     wait_for(
         automation,
@@ -852,8 +852,8 @@ def _run_video_overlay_short_e2e_flow(
     )
 
     source_before = dom.get_node(automation, source_video_id)
-    source_sha = sha256_hex(_lookup_asset_disk_path(db_path, media_root, source_asset_id))
-    before_map = _canvas_entries_by_id(automation, project_id)
+    source_sha = sha256_hex(lookup_asset_disk_path(db_path, media_root, source_asset_id))
+    before_map = canvas_entries_by_id(automation, project_id)
     before_edges = set(
         automation.eval("return [...document.querySelectorAll('.react-flow__edge')].map(e=>e.dataset.id);")
     )
@@ -880,7 +880,7 @@ def _run_video_overlay_short_e2e_flow(
 
     # 条目 1：bottom_center 重叠首行（white, normal, 6%, outline, 00:02.800–00:04.200）
     rd.click_selector(automation, "[data-testid=video-overlay-add-subtitle]")
-    dom.wait_selector(automation, '[data-testid="video-overlay-item-1"][data-active="true"]', "item 1 selected", visible=True)
+    dom.wait_selector(automation, '[data-testid="video-overlay-clip-1"][data-active="true"]', "item 1 selected", visible=True)
     dom.set_input(automation, "video-overlay-text-input", OVERLAP_FIRST_TEXT)
     dom.set_input(automation, "video-overlay-start-input", "00:02.800")
     dom.set_input(automation, "video-overlay-end-input", "00:04.200")
@@ -888,7 +888,7 @@ def _run_video_overlay_short_e2e_flow(
 
     # 条目 2：bottom_center 重叠后存活回落首行（green, bold, 6%, box, 00:03.200–00:05.200）
     rd.click_selector(automation, "[data-testid=video-overlay-add-subtitle]")
-    dom.wait_selector(automation, '[data-testid="video-overlay-item-2"][data-active="true"]', "item 2 selected", visible=True)
+    dom.wait_selector(automation, '[data-testid="video-overlay-clip-2"][data-active="true"]', "item 2 selected", visible=True)
     dom.set_input(automation, "video-overlay-text-input", OVERLAP_SECOND_TEXT)
     dom.set_input(automation, "video-overlay-start-input", "00:03.200")
     dom.set_input(automation, "video-overlay-end-input", "00:05.200")
@@ -911,7 +911,7 @@ def _run_video_overlay_short_e2e_flow(
 
     # 条目 3：middle_center 首条（white, normal, 6%, outline, 00:05.300–00:05.900）
     rd.click_selector(automation, "[data-testid=video-overlay-add-subtitle]")
-    dom.wait_selector(automation, '[data-testid="video-overlay-item-3"][data-active="true"]', "item 3 selected", visible=True)
+    dom.wait_selector(automation, '[data-testid="video-overlay-clip-3"][data-active="true"]', "item 3 selected", visible=True)
     dom.set_input(automation, "video-overlay-text-input", MIDDLE_PRIMARY_TEXT)
     dom.set_input(automation, "video-overlay-start-input", "00:05.300")
     dom.set_input(automation, "video-overlay-end-input", "00:05.900")
@@ -920,7 +920,7 @@ def _run_video_overlay_short_e2e_flow(
 
     # 条目 4：middle_center 重叠次条（green, bold, 6%, box, 00:05.550–00:05.900）
     rd.click_selector(automation, "[data-testid=video-overlay-add-subtitle]")
-    dom.wait_selector(automation, '[data-testid="video-overlay-item-4"][data-active="true"]', "item 4 selected", visible=True)
+    dom.wait_selector(automation, '[data-testid="video-overlay-clip-4"][data-active="true"]', "item 4 selected", visible=True)
     dom.set_input(automation, "video-overlay-text-input", MIDDLE_STACKED_TEXT)
     dom.set_input(automation, "video-overlay-start-input", "00:05.550")
     dom.set_input(automation, "video-overlay-end-input", "00:05.900")
@@ -950,17 +950,16 @@ def _run_video_overlay_short_e2e_flow(
 
     _seek_modal_playhead(automation, 3.7)
     preview_overlap_snap = _sample_preview_items(automation)
-    assert [it["index"] for it in preview_overlap_snap["items"]] == [2, 1], preview_overlap_snap
-    preview_ov_item2 = next(it for it in preview_overlap_snap["items"] if it["index"] == 2)
+    assert [it["index"] for it in preview_overlap_snap["items"]] == [1, 2], preview_overlap_snap
     preview_ov_item1 = next(it for it in preview_overlap_snap["items"] if it["index"] == 1)
-    assert preview_ov_item2["max_y"] < preview_ov_item1["min_y"], (preview_ov_item2, preview_ov_item1)
+    preview_ov_item2 = next(it for it in preview_overlap_snap["items"] if it["index"] == 2)
+    assert abs(preview_ov_item2["cy"] - preview_ov_item1["cy"]) <= 0.015, (preview_ov_item2, preview_ov_item1)
 
     _seek_modal_playhead(automation, 4.7)
     preview_fallback_snap = _sample_preview_items(automation)
     assert [it["index"] for it in preview_fallback_snap["items"]] == [2], preview_fallback_snap
     preview_fb_item2 = preview_fallback_snap["items"][0]
-    assert preview_fb_item2["max_y"] > preview_ov_item2["max_y"] + 0.04, (preview_fb_item2, preview_ov_item2)
-    assert abs(preview_fb_item2["max_y"] - preview_ov_item1["max_y"]) <= 0.015, (preview_fb_item2, preview_ov_item1)
+    assert abs(preview_fb_item2["cy"] - preview_ov_item2["cy"]) <= 0.015, (preview_fb_item2, preview_ov_item2)
 
     _seek_modal_playhead(automation, 5.4)
     preview_mid_single_snap = _sample_preview_items(automation)
@@ -973,22 +972,24 @@ def _run_video_overlay_short_e2e_flow(
     preview_mid_ov3 = next(it for it in preview_mid_ov_snap["items"] if it["index"] == 3)
     preview_mid_ov4 = next(it for it in preview_mid_ov_snap["items"] if it["index"] == 4)
     assert abs(preview_mid_ov3["cy"] - preview_mid_single3["cy"]) <= 0.01, (preview_mid_single3, preview_mid_ov3)
-    assert preview_mid_ov4["min_y"] > preview_mid_ov3["max_y"], (preview_mid_ov3, preview_mid_ov4)
+    assert abs(preview_mid_ov4["cy"] - preview_mid_single3["cy"]) <= 0.015, (preview_mid_single3, preview_mid_ov4)
 
-    # 验证模态内按 Ctrl+Z 不穿透触发画布重做/撤销
+    # 验证模态内按 Ctrl+Z 仅作用于字幕本地撤销栈，不穿透触发画布重做/撤销，再重做恢复最后一项样式
+    automation.eval("document.querySelector('[data-testid=video-overlay-stage]')?.focus();")
     rd.press_keycode(KEY_Z, ctrl=True)
     undo_inside = dom.mygo_call(automation, "Undo.State", project_id)
     assert undo_inside["can_redo"] is True and undo_inside["next_redo_kind"] == "move_nodes", undo_inside
+    rd.press_keycode(KEY_Z, ctrl=True, shift=True)
 
     rd.click_selector(automation, "[data-testid=video-overlay-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", "short overlay modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "short overlay modal closed", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "overlay queued notice shown", visible=True)
 
     job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_text"
                 and j.get("source_node_id") == source_video_id
                 and j.get("status") == "succeeded"
@@ -1008,7 +1009,7 @@ def _run_video_overlay_short_e2e_flow(
         "overlay video node and single source reference edge rendered",
     )
 
-    after_map = _canvas_entries_by_id(automation, project_id)
+    after_map = canvas_entries_by_id(automation, project_id)
     after_edges = set(
         automation.eval("return [...document.querySelectorAll('.react-flow__edge')].map(e=>e.dataset.id);")
     )
@@ -1021,18 +1022,18 @@ def _run_video_overlay_short_e2e_flow(
     assert out_entry["node"]["media"]["has_derivation"] is True
     assert out_entry["node"]["media"]["has_metadata"] is False
     assert out_entry["x"] >= src_entry["x"] + src_entry["width"] - 0.5
-    _assert_no_overlap_with(out_entry, list(after_map.values()), "overlay video node overlap")
+    assert_no_overlap_with(out_entry, list(after_map.values()), "overlay video node overlap")
 
     # 原视频内容、既有连线与磁盘文件零变动
     source_after = dom.get_node(automation, source_video_id)
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
         assert source_after[key] == source_before[key], (key, source_before[key], source_after[key])
-    assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, source_asset_id)) == source_sha
+    assert sha256_hex(lookup_asset_disk_path(db_path, media_root, source_asset_id)) == source_sha
 
     # 重做栈未被清空且执行重做后新视频节点与连线完整保留
     undo_after = dom.mygo_call(automation, "Undo.State", project_id)
     assert undo_after["can_redo"] is True and undo_after["next_redo_kind"] == "move_nodes", undo_after
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True, shift=True)
     wait_for(
         automation,
@@ -1078,20 +1079,16 @@ def _run_video_overlay_short_e2e_flow(
     _assert_preview_vs_burned("t=1.5s wrap", preview_wrap, burned_wrap, expected_lines=2)
 
     w_o, h_o, rgba_o = _decode_mp4_frame_rgba(info["disk_path"], 3.7)
-    burned_ov_item1 = _measure_burned_ink(w_o, h_o, rgba_o, _match_white)
     burned_ov_item2 = _measure_burned_ink(w_o, h_o, rgba_o, _match_green)
     assert _measure_burned_ink(w_o, h_o, rgba_o, _match_amber)["count"] == 0
-    _assert_preview_vs_burned("t=3.7s overlap-item1(bottom)", preview_ov_item1, burned_ov_item1, expected_lines=1)
-    _assert_preview_vs_burned("t=3.7s overlap-item2(stacked)", preview_ov_item2, burned_ov_item2, expected_lines=1)
-    assert burned_ov_item2["max_y"] < burned_ov_item1["min_y"], (burned_ov_item2, burned_ov_item1)
+    _assert_preview_vs_burned("t=3.7s overlap-item2(in-place)", preview_ov_item2, burned_ov_item2, expected_lines=1)
 
     w_f, h_f, rgba_f = _decode_mp4_frame_rgba(info["disk_path"], 4.7)
     burned_fb_item2 = _measure_burned_ink(w_f, h_f, rgba_f, _match_green)
     assert _measure_burned_ink(w_f, h_f, rgba_f, _match_white)["count"] == 0
     assert _measure_burned_ink(w_f, h_f, rgba_f, _match_amber)["count"] == 0
-    _assert_preview_vs_burned("t=4.7s fallback-item2", preview_fb_item2, burned_fb_item2, expected_lines=1)
-    assert burned_fb_item2["max_y"] > burned_ov_item2["max_y"] + 0.04, (burned_fb_item2, burned_ov_item2)
-    assert abs(burned_fb_item2["max_y"] - burned_ov_item1["max_y"]) <= 0.02, (burned_fb_item2, burned_ov_item1)
+    _assert_preview_vs_burned("t=4.7s solo-item2", preview_fb_item2, burned_fb_item2, expected_lines=1)
+    assert abs(burned_fb_item2["cy"] - burned_ov_item2["cy"]) <= 0.02, (burned_ov_item2, burned_fb_item2)
 
     w_ms, h_ms, rgba_ms = _decode_mp4_frame_rgba(info["disk_path"], 5.4)
     burned_mid_single3 = _measure_burned_ink(w_ms, h_ms, rgba_ms, _match_white)
@@ -1099,12 +1096,9 @@ def _run_video_overlay_short_e2e_flow(
     _assert_preview_vs_burned("t=5.4s middle-single-item3", preview_mid_single3, burned_mid_single3, expected_lines=1)
 
     w_mo, h_mo, rgba_mo = _decode_mp4_frame_rgba(info["disk_path"], 5.7)
-    burned_mid_ov3 = _measure_burned_ink(w_mo, h_mo, rgba_mo, _match_white)
     burned_mid_ov4 = _measure_burned_ink(w_mo, h_mo, rgba_mo, _match_green)
-    _assert_preview_vs_burned("t=5.7s middle-overlap-item3", preview_mid_ov3, burned_mid_ov3, expected_lines=1)
-    _assert_preview_vs_burned("t=5.7s middle-overlap-item4", preview_mid_ov4, burned_mid_ov4, expected_lines=1)
-    assert abs(burned_mid_ov3["cy"] - burned_mid_single3["cy"]) <= 0.015, (burned_mid_single3, burned_mid_ov3)
-    assert burned_mid_ov4["min_y"] > burned_mid_ov3["max_y"], (burned_mid_ov3, burned_mid_ov4)
+    _assert_preview_vs_burned("t=5.7s middle-overlap-item4(in-place)", preview_mid_ov4, burned_mid_ov4, expected_lines=1)
+    assert abs(burned_mid_ov4["cy"] - burned_mid_single3["cy"]) <= 0.02, (burned_mid_single3, burned_mid_ov4)
 
     _verify_overlay_source_info_drawer(
         automation,
@@ -1117,7 +1111,7 @@ def _run_video_overlay_short_e2e_flow(
         expected_audio_label="已保留",
     )
 
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     card_sel = f'[data-testid="task-item-{job_id}"]'
     dom.wait_selector(automation, card_sel, "completed overlay text job card", visible=True)
     assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "标题与字幕"
@@ -1142,8 +1136,8 @@ def _run_video_overlay_stress_cancel_flow(
     """长耗时样本：验证 TaskListPopover 中 video_overlay_text 实时进度与取消零残留"""
     stress_asset_id = str(dom.get_node(automation, stress_video_id)["current_asset_id"])
     local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
-    blobs_before = _blobs_count(db_path)
-    nodes_before = len(_canvas_entries_by_id(automation, project_id))
+    blobs_before = blobs_count(db_path)
+    nodes_before = len(canvas_entries_by_id(automation, project_id))
 
     # 确认节点在视口内再打开右键菜单
     dom.click(automation, "[data-testid=zoom-fit]")
@@ -1157,19 +1151,19 @@ def _run_video_overlay_stress_cancel_flow(
         "stress overlay submit enabled",
     )
     rd.click_selector(automation, "[data-testid=video-overlay-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", "stress overlay modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "stress overlay modal closed", absent=True)
 
     assert automation.eval(
         f"return document.querySelector('[data-id=\"{stress_video_id}\"] .canvas-node')?.dataset.taskLocked!=='true';"
     ), "video_overlay_text must not lock source video node"
 
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary badge for overlay text", visible=True)
     running_job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("operation") == "video_overlay_text"
                 and j.get("source_node_id") == stress_video_id
                 and j.get("status") == "running"
@@ -1204,18 +1198,18 @@ def _run_video_overlay_stress_cancel_flow(
         "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
-    _assert_task_list_popover_layout(automation, "zh 1280x860 task list overlay running")
+    assert_task_list_popover_layout(automation, "zh 1280x860 task list overlay running")
     ctx.capture_scene(automation, "video-editing-13-overlay-text-task-running.png")
 
     rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_job_id}"]')
-    _wait_local_job(automation, project_id, running_job_id, lambda j: j.get("status") == "cancelled", "overlay job cancelled")
+    wait_local_job(automation, running_job_id, lambda j: j.get("status") == "cancelled", "overlay job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after overlay cancel", absent=True)
     _assert_no_stray_ffmpeg_for_job(running_job_id)
     leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after overlay cancel, got {leftover}"
-    assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
-    assert _blobs_count(db_path) == blobs_before
-    _close_task_list(automation, rd)
+    assert len(canvas_entries_by_id(automation, project_id)) == nodes_before
+    assert blobs_count(db_path) == blobs_before
+    close_task_list(automation, rd)
 
 
 def run_narrow_locale_overlay_text_flow(
@@ -1243,7 +1237,7 @@ def run_narrow_locale_overlay_text_flow(
     )
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_focus(automation, rd)
+        ensure_focus(automation, rd)
         dom.open_node_action_edit_menu(automation, video_id, rd=rd)
         dom.wait_selector(automation, "[data-testid=node-action-bar-overlay-text]", f"{locale_tag} narrow overlay menu", visible=True)
         expected_menu_label = "标题与字幕" if is_zh else "Titles & Subtitles"
@@ -1257,7 +1251,7 @@ def run_narrow_locale_overlay_text_flow(
         )
         ctx.capture_scene(automation, f"video-editing-14-overlay-text-narrow-{locale_tag}.png")
         rd.press_keycode(KEY_ESC)
-        dom.wait_selector(automation, "[data-testid=video-overlay-text-modal]", f"{locale_tag} narrow overlay modal closed", absent=True)
+        dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{locale_tag} narrow overlay modal closed", absent=True)
 
 
 def run_video_overlay_text_flow(

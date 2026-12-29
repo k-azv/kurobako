@@ -20,16 +20,17 @@ import (
 
 func baseOverlayItem() mediajob.VideoOverlayTextItem {
 	return mediajob.VideoOverlayTextItem{
-		Text:        "测试字幕",
-		StartMS:     0,
-		EndMS:       1000,
-		Position:    mediajob.OverlayPosBottomCenter,
-		FontFamily:  "",
-		FontSizePct: 6,
-		FontWeight:  mediajob.OverlayWeightNormal,
-		Color:       mediajob.OverlayColorWhite,
-		Backdrop:    mediajob.OverlayBackdropOutline,
-		OpacityPct:  100,
+		Text:              "测试字幕",
+		StartMS:           0,
+		EndMS:             1000,
+		PositionXPermille: 500,
+		PositionYPermille: 840,
+		FontFamily:        "",
+		FontSizePct:       6,
+		FontWeight:        mediajob.OverlayWeightNormal,
+		Color:             mediajob.OverlayColorWhite,
+		Backdrop:          mediajob.OverlayBackdropOutline,
+		OpacityPct:        100,
 	}
 }
 
@@ -131,15 +132,16 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=360x640:r=10:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 		src := importTestVideo(t, f, "proj-portrait", path)
 		item := mediajob.VideoOverlayTextItem{
-			Text:        "这是一段没有任何空格的超长中文测试字幕用于验证自动折行与安全边距边界绝对不被裁切",
-			StartMS:     300,
-			EndMS:       1700,
-			Position:    mediajob.OverlayPosBottomCenter,
-			FontSizePct: 6,
-			FontWeight:  mediajob.OverlayWeightNormal,
-			Color:       mediajob.OverlayColorWhite,
-			Backdrop:    mediajob.OverlayBackdropNone,
-			OpacityPct:  100,
+			Text:              "这是一段没有任何空格的超长中文测试字幕用于验证自动折行与安全边距边界绝对不被裁切",
+			StartMS:           300,
+			EndMS:             1700,
+			PositionXPermille: 500,
+			PositionYPermille: 500,
+			FontSizePct:       6,
+			FontWeight:        mediajob.OverlayWeightNormal,
+			Color:             mediajob.OverlayColorWhite,
+			Backdrop:          mediajob.OverlayBackdropNone,
+			OpacityPct:        100,
 		}
 		call, _, err := runOverlayText(t, f, "proj-portrait", src, []mediajob.VideoOverlayTextItem{item})
 		if err != nil {
@@ -210,40 +212,43 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		src := importTestVideo(t, f, "proj-portrait-latin", path)
 		items := []mediajob.VideoOverlayTextItem{
 			{
-				Text:        "BehindTheScenes2026",
-				StartMS:     0,
-				EndMS:       1000,
-				Position:    mediajob.OverlayPosTopCenter,
-				FontFamily:  fontFamily,
-				FontSizePct: 8,
-				FontWeight:  mediajob.OverlayWeightNormal,
-				Color:       mediajob.OverlayColorWhite,
-				Backdrop:    mediajob.OverlayBackdropNone,
-				OpacityPct:  100,
+				Text:              "BehindTheScenes2026",
+				StartMS:           0,
+				EndMS:             1000,
+				PositionXPermille: 500,
+				PositionYPermille: 180,
+				FontFamily:        fontFamily,
+				FontSizePct:       8,
+				FontWeight:        mediajob.OverlayWeightNormal,
+				Color:             mediajob.OverlayColorWhite,
+				Backdrop:          mediajob.OverlayBackdropNone,
+				OpacityPct:        100,
 			},
 			{
-				Text:        "Wonderful Clip",
-				StartMS:     1000,
-				EndMS:       2000,
-				Position:    mediajob.OverlayPosTopCenter,
-				FontFamily:  fontFamily,
-				FontSizePct: 8,
-				FontWeight:  mediajob.OverlayWeightNormal,
-				Color:       mediajob.OverlayColorWhite,
-				Backdrop:    mediajob.OverlayBackdropNone,
-				OpacityPct:  100,
+				Text:              "Wonderful Clip",
+				StartMS:           1000,
+				EndMS:             2000,
+				PositionXPermille: 500,
+				PositionYPermille: 180,
+				FontFamily:        fontFamily,
+				FontSizePct:       8,
+				FontWeight:        mediajob.OverlayWeightNormal,
+				Color:             mediajob.OverlayColorWhite,
+				Backdrop:          mediajob.OverlayBackdropNone,
+				OpacityPct:        100,
 			},
 			{
-				Text:        "Wonderful\nClip",
-				StartMS:     2000,
-				EndMS:       3000,
-				Position:    mediajob.OverlayPosTopCenter,
-				FontFamily:  fontFamily,
-				FontSizePct: 8,
-				FontWeight:  mediajob.OverlayWeightNormal,
-				Color:       mediajob.OverlayColorWhite,
-				Backdrop:    mediajob.OverlayBackdropNone,
-				OpacityPct:  100,
+				Text:              "Wonderful\nClip",
+				StartMS:           2000,
+				EndMS:             3000,
+				PositionXPermille: 500,
+				PositionYPermille: 180,
+				FontFamily:        fontFamily,
+				FontSizePct:       8,
+				FontWeight:        mediajob.OverlayWeightNormal,
+				Color:             mediajob.OverlayColorWhite,
+				Backdrop:          mediajob.OverlayBackdropNone,
+				OpacityPct:        100,
 			},
 		}
 		call, _, err := runOverlayText(t, f, "proj-portrait-latin", src, items)
@@ -315,43 +320,46 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		src := importTestVideo(t, f, "proj-portrait-mono", path)
 		items := []mediajob.VideoOverlayTextItem{
 			{
-				Text:        "International",
-				StartMS:     0,
-				EndMS:       1000,
-				Position:    mediajob.OverlayPosTopCenter,
-				FontFamily:  monoFont,
-				FontSizePct: 8,
-				FontWeight:  mediajob.OverlayWeightNormal,
-				Color:       mediajob.OverlayColorWhite,
-				Backdrop:    mediajob.OverlayBackdropNone,
-				OpacityPct:  100,
+				Text:              "International",
+				StartMS:           0,
+				EndMS:             1000,
+				PositionXPermille: 500,
+				PositionYPermille: 180,
+				FontFamily:        monoFont,
+				FontSizePct:       8,
+				FontWeight:        mediajob.OverlayWeightNormal,
+				Color:             mediajob.OverlayColorWhite,
+				Backdrop:          mediajob.OverlayBackdropNone,
+				OpacityPct:        100,
 			},
 			{
-				Text:        "MOMENT IN",
-				StartMS:     1000,
-				EndMS:       2000,
-				Position:    mediajob.OverlayPosTopCenter,
-				FontFamily:  monoFont,
-				FontSizePct: 13,
-				FontWeight:  mediajob.OverlayWeightNormal,
-				Color:       mediajob.OverlayColorWhite,
-				Backdrop:    mediajob.OverlayBackdropNone,
-				OpacityPct:  100,
+				Text:              "MOMENT IN",
+				StartMS:           1000,
+				EndMS:             2000,
+				PositionXPermille: 500,
+				PositionYPermille: 180,
+				FontFamily:        monoFont,
+				FontSizePct:       13,
+				FontWeight:        mediajob.OverlayWeightNormal,
+				Color:             mediajob.OverlayColorWhite,
+				Backdrop:          mediajob.OverlayBackdropNone,
+				OpacityPct:        100,
 			},
 			{
-				Text:        "MOMENT\nIN",
-				StartMS:     2000,
-				EndMS:       3000,
-				Position:    mediajob.OverlayPosTopCenter,
-				FontFamily:  monoFont,
-				FontSizePct: 13,
-				FontWeight:  mediajob.OverlayWeightNormal,
-				Color:       mediajob.OverlayColorWhite,
-				Backdrop:    mediajob.OverlayBackdropNone,
-				OpacityPct:  100,
+				Text:              "MOMENT\nIN",
+				StartMS:           2000,
+				EndMS:             3000,
+				PositionXPermille: 500,
+				PositionYPermille: 180,
+				FontFamily:        monoFont,
+				FontSizePct:       13,
+				FontWeight:        mediajob.OverlayWeightNormal,
+				Color:             mediajob.OverlayColorWhite,
+				Backdrop:          mediajob.OverlayBackdropNone,
+				OpacityPct:        100,
 			},
-			{Text: "ON-SCREEN", StartMS: 3000, EndMS: 4000, Position: mediajob.OverlayPosTopCenter, FontFamily: monoFont, FontSizePct: 13, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
-			{Text: "ON-\nSCREEN", StartMS: 4000, EndMS: 5000, Position: mediajob.OverlayPosTopCenter, FontFamily: monoFont, FontSizePct: 13, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+			{Text: "ON-SCREEN", StartMS: 3000, EndMS: 4000, PositionXPermille: 500, PositionYPermille: 180, FontFamily: monoFont, FontSizePct: 13, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+			{Text: "ON-\nSCREEN", StartMS: 4000, EndMS: 5000, PositionXPermille: 500, PositionYPermille: 180, FontFamily: monoFont, FontSizePct: 13, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
 		call, _, err := runOverlayText(t, f, "proj-portrait-mono", src, items)
 		if err != nil {
@@ -404,7 +412,7 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=0x808080:s=360x640:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", boxPath)
 		srcBox := importTestVideo(t, f, "proj-portrait-mono-box", boxPath)
 		boxItem := mediajob.VideoOverlayTextItem{
-			Text: "MOMENT", StartMS: 0, EndMS: 1000, Position: mediajob.OverlayPosTopCenter,
+			Text: "MOMENT", StartMS: 0, EndMS: 1000, PositionXPermille: 500, PositionYPermille: 180,
 			FontFamily: monoFont, FontSizePct: 13, FontWeight: mediajob.OverlayWeightNormal,
 			Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropBox, OpacityPct: 100,
 		}
@@ -425,23 +433,23 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		}
 	})
 
-	t.Run("same_anchor_overlap_stack_and_snap_back", func(t *testing.T) {
+	t.Run("overlapping_same_coords_render_in_place_without_stacking", func(t *testing.T) {
 		t.Parallel()
 		f := newTestFixture(t, nil)
-		path := filepath.Join(t.TempDir(), "stack.mp4")
+		path := filepath.Join(t.TempDir(), "overlap.mp4")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=320x240:r=10:d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
-		src := importTestVideo(t, f, "proj-stack", path)
+		src := importTestVideo(t, f, "proj-overlap", path)
 		items := []mediajob.VideoOverlayTextItem{
-			{Text: "第一行红字", StartMS: 0, EndMS: 3000, Position: mediajob.OverlayPosBottomCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorRed, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
-			{Text: "第二行绿字", StartMS: 1000, EndMS: 2000, Position: mediajob.OverlayPosBottomCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorGreen, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+			{Text: "重叠红字", StartMS: 0, EndMS: 3000, PositionXPermille: 500, PositionYPermille: 840, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorRed, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+			{Text: "重叠绿字", StartMS: 1000, EndMS: 2000, PositionXPermille: 500, PositionYPermille: 840, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorGreen, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
-		call, _, err := runOverlayText(t, f, "proj-stack", src, items)
+		call, _, err := runOverlayText(t, f, "proj-overlap", src, items)
 		if err != nil {
 			t.Fatal(err)
 		}
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
 
-		// t=0.5s: only red at primary bottom row.
+		// t=0.5s: only red centered near y=202 (84% of 240).
 		f0 := decodeFrameAt(t, outPath, "0.5")
 		rCnt0, _, _, _, _, rSum0 := countMatchingPixels(f0, isStrongRed)
 		gCnt0, _, _, _, _, _ := countMatchingPixels(f0, isStrongGreen)
@@ -450,20 +458,18 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		}
 		rY0 := float64(rSum0) / float64(rCnt0)
 
-		// t=1.5s: green stacked strictly above red.
+		// t=1.5s: green renders directly at the same center coordinate (no vertical stacking shift).
 		f1 := decodeFrameAt(t, outPath, "1.5")
-		rCnt1, _, _, _, _, rSum1 := countMatchingPixels(f1, isStrongRed)
 		gCnt1, _, _, _, _, gSum1 := countMatchingPixels(f1, isStrongGreen)
-		if rCnt1 < 40 || gCnt1 < 40 {
-			t.Fatalf("t=1.5s red=%d green=%d, want both >40", rCnt1, gCnt1)
+		if gCnt1 < 40 {
+			t.Fatalf("t=1.5s green=%d, want >40", gCnt1)
 		}
-		rY1 := float64(rSum1) / float64(rCnt1)
 		gY1 := float64(gSum1) / float64(gCnt1)
-		if !(gY1 < rY1-10) {
-			t.Fatalf("expected green stacked above red during overlap, got greenY=%.1f redY=%.1f", gY1, rY1)
+		if math.Abs(gY1-rY0) > 3.0 {
+			t.Fatalf("expected green rendered in place at same Y without stacking, redY=%.1f greenY=%.1f", rY0, gY1)
 		}
 
-		// t=2.5s: overlap ended, red back at primary row.
+		// t=2.5s: red remains at the exact same Y.
 		f2 := decodeFrameAt(t, outPath, "2.5")
 		rCnt2, _, _, _, _, rSum2 := countMatchingPixels(f2, isStrongRed)
 		gCnt2, _, _, _, _, _ := countMatchingPixels(f2, isStrongGreen)
@@ -472,72 +478,55 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		}
 		rY2 := float64(rSum2) / float64(rCnt2)
 		if math.Abs(rY2-rY0) > 2.0 {
-			t.Fatalf("expected red to remain/snap back to primary row, before=%.1f after=%.1f", rY0, rY2)
+			t.Fatalf("expected red to stay at exact Y, before=%.1f after=%.1f", rY0, rY2)
 		}
 	})
 
-	t.Run("same_anchor_later_item_starts_earlier_snaps_back", func(t *testing.T) {
+	t.Run("free_coords_exact_center_and_safe_margin_clamp", func(t *testing.T) {
 		t.Parallel()
 		f := newTestFixture(t, nil)
-		path := filepath.Join(t.TempDir(), "snapback.mp4")
-		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=320x240:r=10:d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
-		src := importTestVideo(t, f, "proj-snapback", path)
-		// Item 0 overlaps [1000, 2000], item 1 spans [0, 3000]. After overlap ends, item 1 must snap back to row 0.
-		items := []mediajob.VideoOverlayTextItem{
-			{Text: "先排红字", StartMS: 1000, EndMS: 2000, Position: mediajob.OverlayPosTopCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorRed, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
-			{Text: "全程绿字", StartMS: 0, EndMS: 3000, Position: mediajob.OverlayPosTopCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorGreen, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+		path := filepath.Join(t.TempDir(), "coords.mp4")
+		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=300x300:r=10:d=1.8", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
+		src := importTestVideo(t, f, "proj-coords", path)
+		specs := []struct {
+			posX, posY   int
+			wantX, wantY float64
+		}{
+			{280, 620, 84, 186},
+			{0, 0, 18, 18},
+			{1000, 1000, 282, 282},
 		}
-		call, _, err := runOverlayText(t, f, "proj-snapback", src, items)
+		items := make([]mediajob.VideoOverlayTextItem, len(specs))
+		for i, sp := range specs {
+			items[i] = mediajob.VideoOverlayTextItem{
+				Text:              "点",
+				StartMS:           int64(i * 600),
+				EndMS:             int64((i + 1) * 600),
+				PositionXPermille: sp.posX,
+				PositionYPermille: sp.posY,
+				FontSizePct:       10,
+				FontWeight:        mediajob.OverlayWeightBold,
+				Color:             mediajob.OverlayColorWhite,
+				Backdrop:          mediajob.OverlayBackdropNone,
+				OpacityPct:        100,
+			}
+		}
+		call, _, err := runOverlayText(t, f, "proj-coords", src, items)
 		if err != nil {
 			t.Fatal(err)
 		}
 		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
-
-		gCnt0, _, _, _, _, gSum0 := countMatchingPixels(decodeFrameAt(t, outPath, "0.4"), isStrongGreen)
-		gCnt1, _, _, _, _, gSum1 := countMatchingPixels(decodeFrameAt(t, outPath, "1.5"), isStrongGreen)
-		gCnt2, _, _, _, _, gSum2 := countMatchingPixels(decodeFrameAt(t, outPath, "2.5"), isStrongGreen)
-		if gCnt0 < 40 || gCnt1 < 40 || gCnt2 < 40 {
-			t.Fatalf("expected green visible in all 3 intervals: %d, %d, %d", gCnt0, gCnt1, gCnt2)
-		}
-		gY0 := float64(gSum0) / float64(gCnt0)
-		gY1 := float64(gSum1) / float64(gCnt1)
-		gY2 := float64(gSum2) / float64(gCnt2)
-		if !(gY1 > gY0+10) {
-			t.Fatalf("expected green pushed downward during overlap, before=%.1f during=%.1f", gY0, gY1)
-		}
-		if math.Abs(gY2-gY0) > 2.0 {
-			t.Fatalf("expected green to snap back to top row after overlap ends, before=%.1f after=%.1f", gY0, gY2)
-		}
-	})
-
-	t.Run("cross_anchor_horizontal_intersection_no_shift", func(t *testing.T) {
-		t.Parallel()
-		f := newTestFixture(t, nil)
-		path := filepath.Join(t.TempDir(), "cross.mp4")
-		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=320x240:r=10:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
-		src := importTestVideo(t, f, "proj-cross", path)
-		items := []mediajob.VideoOverlayTextItem{
-			{Text: "左侧长标题横向测试", StartMS: 0, EndMS: 2000, Position: mediajob.OverlayPosTopLeft, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorRed, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
-			{Text: "居中交叉", StartMS: 500, EndMS: 1500, Position: mediajob.OverlayPosTopCenter, FontSizePct: 10, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorBlue, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
-		}
-		call, _, err := runOverlayText(t, f, "proj-cross", src, items)
-		if err != nil {
-			t.Fatal(err)
-		}
-		outPath := filepath.Join(f.media.Root(), filepath.FromSlash(call.PreparedMedia.Blob.RelativePath))
-
-		rCnt0, _, _, _, _, rSum0 := countMatchingPixels(decodeFrameAt(t, outPath, "0.2"), isStrongRed)
-		mid := decodeFrameAt(t, outPath, "1.0")
-		rCnt1, _, _, _, _, rSum1 := countMatchingPixels(mid, isStrongRed)
-		bCnt1, _, _, _, _, bSum1 := countMatchingPixels(mid, isStrongBlue)
-		if rCnt0 < 40 || rCnt1 < 40 || bCnt1 < 40 {
-			t.Fatalf("missing pixels: r0=%d r1=%d b1=%d", rCnt0, rCnt1, bCnt1)
-		}
-		rY0 := float64(rSum0) / float64(rCnt0)
-		rY1 := float64(rSum1) / float64(rCnt1)
-		bY1 := float64(bSum1) / float64(bCnt1)
-		if math.Abs(rY1-rY0) > 3.0 || math.Abs(bY1-rY0) > 6.0 {
-			t.Fatalf("cross-anchor collision shifted row: rY0=%.1f rY1=%.1f bY1=%.1f", rY0, rY1, bY1)
+		for i, sp := range specs {
+			ts := strconv.FormatFloat(float64(i*600+300)/1000.0, 'f', 2, 64)
+			cnt, minX, minY, maxX, maxY, _ := countMatchingPixels(decodeFrameAt(t, outPath, ts), isBrightWhite)
+			if cnt < 20 {
+				t.Fatalf("coord (%d,%d) at %ss: pixels=%d, want >=20", sp.posX, sp.posY, ts, cnt)
+			}
+			cx := float64(minX+maxX) / 2.0
+			cy := float64(minY+maxY) / 2.0
+			if math.Abs(cx-sp.wantX) > 6.0 || math.Abs(cy-sp.wantY) > 6.0 {
+				t.Fatalf("coord (%d,%d) centroid=(%.1f,%.1f), want near (%.1f,%.1f)", sp.posX, sp.posY, cx, cy, sp.wantX, sp.wantY)
+			}
 		}
 	})
 
@@ -549,11 +538,11 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=0x808080:s=360x200:r=10:d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", path)
 		src := importTestVideo(t, f, "proj-styles", path)
 		items := []mediajob.VideoOverlayTextItem{
-			{Text: "粗细对比", StartMS: 0, EndMS: 500, Position: mediajob.OverlayPosMiddleCenter, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
-			{Text: "粗细对比", StartMS: 500, EndMS: 1000, Position: mediajob.OverlayPosMiddleCenter, FontSizePct: 12, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
-			{Text: "浅框黑字", StartMS: 1000, EndMS: 1500, Position: mediajob.OverlayPosMiddleCenter, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorBlack, Backdrop: mediajob.OverlayBackdropBox, OpacityPct: 100},
-			{Text: "半透白字", StartMS: 1500, EndMS: 2000, Position: mediajob.OverlayPosMiddleCenter, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 40},
-			{Text: `A{\b1\c&H0000FF&}B\Nend`, StartMS: 2000, EndMS: 2800, Position: mediajob.OverlayPosMiddleCenter, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+			{Text: "粗细对比", StartMS: 0, EndMS: 500, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+			{Text: "粗细对比", StartMS: 500, EndMS: 1000, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+			{Text: "浅框黑字", StartMS: 1000, EndMS: 1500, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorBlack, Backdrop: mediajob.OverlayBackdropBox, OpacityPct: 100},
+			{Text: "半透白字", StartMS: 1500, EndMS: 2000, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 40},
+			{Text: `A{\b1\c&H0000FF&}B\Nend`, StartMS: 2000, EndMS: 2800, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
 		call, _, err := runOverlayText(t, f, "proj-styles", src, items)
 		if err != nil {
@@ -602,7 +591,8 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 		srcWhite := importTestVideo(t, f, "proj-outline", whitePath)
 		outlineItem := baseOverlayItem()
 		outlineItem.Text = "描边"
-		outlineItem.Position = mediajob.OverlayPosMiddleCenter
+		outlineItem.PositionXPermille = 500
+		outlineItem.PositionYPermille = 500
 		outlineItem.FontSizePct = 14
 		outlineItem.Color = mediajob.OverlayColorWhite
 		outlineItem.Backdrop = mediajob.OverlayBackdropOutline
@@ -617,37 +607,40 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			t.Fatalf("expected dark outline contrast pixels around white text on white video, got %d", darkOutlineCnt)
 		}
 
-		// Verify all 9 grid positions land in their expected 3x3 cell.
+		// Verify all 9 preset permille coordinates land in their expected 3x3 cell.
 		gridPath := filepath.Join(t.TempDir(), "grid.mp4")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=300x300:r=10:d=1.8", "-c:v", "libx264", "-pix_fmt", "yuv420p", gridPath)
 		srcGrid := importTestVideo(t, f, "proj-grid", gridPath)
 		positions := []struct {
-			pos mediajob.VideoOverlayTextPosition
-			col int
-			row int
+			name string
+			posX int
+			posY int
+			col  int
+			row  int
 		}{
-			{mediajob.OverlayPosTopLeft, 0, 0},
-			{mediajob.OverlayPosTopCenter, 1, 0},
-			{mediajob.OverlayPosTopRight, 2, 0},
-			{mediajob.OverlayPosMiddleLeft, 0, 1},
-			{mediajob.OverlayPosMiddleCenter, 1, 1},
-			{mediajob.OverlayPosMiddleRight, 2, 1},
-			{mediajob.OverlayPosBottomLeft, 0, 2},
-			{mediajob.OverlayPosBottomCenter, 1, 2},
-			{mediajob.OverlayPosBottomRight, 2, 2},
+			{"top_left", 160, 160, 0, 0},
+			{"top_center", 500, 160, 1, 0},
+			{"top_right", 840, 160, 2, 0},
+			{"middle_left", 160, 500, 0, 1},
+			{"middle_center", 500, 500, 1, 1},
+			{"middle_right", 840, 500, 2, 1},
+			{"bottom_left", 160, 840, 0, 2},
+			{"bottom_center", 500, 840, 1, 2},
+			{"bottom_right", 840, 840, 2, 2},
 		}
 		items := make([]mediajob.VideoOverlayTextItem, len(positions))
 		for i, p := range positions {
 			items[i] = mediajob.VideoOverlayTextItem{
-				Text:        "点",
-				StartMS:     int64(i * 200),
-				EndMS:       int64((i + 1) * 200),
-				Position:    p.pos,
-				FontSizePct: 10,
-				FontWeight:  mediajob.OverlayWeightBold,
-				Color:       mediajob.OverlayColorWhite,
-				Backdrop:    mediajob.OverlayBackdropNone,
-				OpacityPct:  100,
+				Text:              "点",
+				StartMS:           int64(i * 200),
+				EndMS:             int64((i + 1) * 200),
+				PositionXPermille: p.posX,
+				PositionYPermille: p.posY,
+				FontSizePct:       10,
+				FontWeight:        mediajob.OverlayWeightBold,
+				Color:             mediajob.OverlayColorWhite,
+				Backdrop:          mediajob.OverlayBackdropNone,
+				OpacityPct:        100,
 			}
 		}
 		callG, _, err := runOverlayText(t, f, "proj-grid", srcGrid, items)
@@ -660,12 +653,12 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			frame := decodeFrameAt(t, outG, ts)
 			cnt, minX, minY, maxX, maxY, _ := countMatchingPixels(frame, isBrightWhite)
 			if cnt < 20 {
-				t.Fatalf("pos %s at %ss: expected pixels, got %d", p.pos, ts, cnt)
+				t.Fatalf("pos %s at %ss: expected pixels, got %d", p.name, ts, cnt)
 			}
 			cx := (minX + maxX) / 2
 			cy := (minY + maxY) / 2
 			if cx/100 != p.col || cy/100 != p.row {
-				t.Fatalf("pos %s centroid (%d,%d) landed in cell (%d,%d), want (%d,%d)", p.pos, cx, cy, cx/100, cy/100, p.col, p.row)
+				t.Fatalf("pos %s centroid (%d,%d) landed in cell (%d,%d), want (%d,%d)", p.name, cx, cy, cx/100, cy/100, p.col, p.row)
 			}
 		}
 	})
@@ -778,7 +771,8 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			runFFmpegTest(t, "-display_rotation:v:0", angle.value, "-i", base, "-c", "copy", rot)
 			src := importTestVideo(t, f, "proj-ov-"+angle.name, rot)
 			item := baseOverlayItem()
-			item.Position = mediajob.OverlayPosMiddleCenter
+			item.PositionXPermille = 500
+			item.PositionYPermille = 500
 			item.FontSizePct = 10
 			item.Backdrop = mediajob.OverlayBackdropNone
 			item.Text = "正"

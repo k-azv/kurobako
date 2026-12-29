@@ -67,7 +67,10 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 			p.Items[0].StartMS = 500
 			p.Items[0].EndMS = 599
 		}, mediajob.CodeVideoOverlayTextInvalidRange},
-		{"bad_position", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].Position = "center" }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"pos_x_negative", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].PositionXPermille = -1 }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"pos_x_over_1000", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].PositionXPermille = 1001 }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"pos_y_negative", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].PositionYPermille = -1 }, mediajob.CodeVideoOverlayTextInvalidParams},
+		{"pos_y_over_1000", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].PositionYPermille = 1001 }, mediajob.CodeVideoOverlayTextInvalidParams},
 		{"bad_font_size_low", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontSizePct = 1 }, mediajob.CodeVideoOverlayTextInvalidParams},
 		{"bad_font_size_high", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontSizePct = 16 }, mediajob.CodeVideoOverlayTextInvalidParams},
 		{"bad_weight", func(_ *[]mediajob.InputRef, p *mediajob.VideoOverlayTextParams) { p.Items[0].FontWeight = "heavy" }, mediajob.CodeVideoOverlayTextInvalidParams},

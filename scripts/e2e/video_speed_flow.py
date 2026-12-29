@@ -13,29 +13,29 @@ import time
 from typing import Any
 
 from e2e import db, dom
-from e2e.audio_fade_flow import _decode_audio_to_pcm
 from e2e.harness import Automation, SuiteContext, wait_for, wait_until
 from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
 from e2e.media_fixtures import sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
-from e2e.video_trim_flow import (
+from e2e.media_editor_helpers import (
     PALETTE,
     RUNNING_PROGRESS_EN_RE,
     RUNNING_PROGRESS_ZH_RE,
-    _assert_no_overlap_with,
-    _assert_task_list_popover_layout,
-    _blobs_count,
-    _canvas_entries_by_id,
-    _close_task_list,
-    _ensure_focus,
-    _list_cloud_tasks,
-    _list_project_tasks,
-    _lookup_asset_disk_path,
-    _lookup_node_asset_disk_info,
-    _make_transcode_stress_mp4,
-    _open_task_list,
-    _rects_overlap,
-    _wait_local_job,
+    assert_no_overlap_with,
+    assert_task_list_popover_layout,
+    blobs_count,
+    canvas_entries_by_id,
+    close_task_list,
+    decode_audio_to_pcm,
+    ensure_focus,
+    list_cloud_tasks,
+    list_project_tasks,
+    lookup_asset_disk_path,
+    lookup_node_asset_disk_info,
+    make_transcode_stress_mp4,
+    open_task_list,
+    rects_overlap,
+    wait_local_job,
 )
 from e2e.version_branch_flow import node_versions
 
@@ -194,18 +194,20 @@ def _dominant_freq_hz(
 
 
 def _wait_video_speed_modal_ready(automation: Automation, label: str) -> None:
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", f"{label} modal open", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal open", visible=True)
     wait_for(
         automation,
+        "const tab=document.querySelector('[data-testid=video-editor-tool-speed]');"
         "const v=document.querySelector('[data-testid=video-speed-video]');"
-        "return Boolean(v&&v.readyState>=1&&Number.isFinite(v.duration)&&v.duration>0);",
+        "return Boolean(tab&&tab.getAttribute('aria-selected')==='true'"
+        "&&v&&v.readyState>=1&&Number.isFinite(v.duration)&&v.duration>0);",
         f"{label} video metadata ready",
         timeout=15.0,
     )
     wait_for(
         automation,
         "const btn=document.querySelector('[data-testid=video-speed-confirm]');"
-        "return Boolean(btn&&btn.disabled&&document.querySelector('[data-testid=video-speed-unchanged-hint]'));",
+        "return Boolean(btn&&btn.disabled);",
         f"{label} initial normal+1x disabled state",
     )
 
@@ -217,13 +219,13 @@ def _assert_video_speed_modal_layout(
     check_no_cjk: bool = False,
     expect_reverse_warning: bool = False,
 ) -> None:
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", f"{label} modal", visible=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal", visible=True)
     if check_no_cjk:
         assert_no_cjk(automation, label)
     assert_layout_clean(automation, label)
     snap = automation.eval(
         """
-        const modal = document.querySelector('[data-testid=video-speed-modal]');
+        const modal = document.querySelector('[data-testid=video-editor-modal]');
         const mr = modal.getBoundingClientRect();
         const rectOf = (sel) => {
           const el = modal.querySelector(sel);
@@ -235,12 +237,19 @@ def _assert_video_speed_modal_layout(
           };
         };
         const items = [
-          '.image-editor-header',
+          '.media-editor-header',
+          '[data-testid=video-editor-tool-trim]',
+          '[data-testid=video-editor-tool-speed]',
           '[data-testid=video-speed-stage]',
+          '[data-testid=video-speed-header-duration]',
+          '[data-testid=video-speed-playhead-clock]',
+          '[data-testid=video-speed-home]',
           '[data-testid=video-speed-play-toggle]',
+          '[data-testid=video-speed-loop-toggle]',
+          '[data-testid=video-speed-tl-clock]',
           '[data-testid=video-speed-timeline-track]',
+          '[data-testid=video-speed-a1-strip]',
           '[data-testid=video-speed-playhead]',
-          '[data-testid=video-speed-clock]',
           '[data-testid=video-speed-reset]',
           '[data-testid=video-speed-mode-normal]',
           '[data-testid=video-speed-mode-reverse]',
@@ -256,7 +265,9 @@ def _assert_video_speed_modal_layout(
           '[data-testid=video-speed-preset-400]',
           '[data-testid=video-speed-slider]',
           '[data-testid=video-speed-input]',
-          '.image-editor-footer .image-editor-actions button:first-child',
+          '[data-testid=video-speed-source-duration]',
+          '[data-testid=video-speed-output-duration]',
+          '[data-testid=video-speed-cancel]',
           '[data-testid=video-speed-confirm]',
         ].map(rectOf);
         const modeTabs = [
@@ -268,30 +279,23 @@ def _assert_video_speed_modal_layout(
           '[data-testid=video-speed-audio-sync]',
           '[data-testid=video-speed-audio-mute]',
         ].map(rectOf);
-        const presets = [...modal.querySelectorAll('.video-speed-presets button')].map((el) => {
+        const presets = [...modal.querySelectorAll('.media-editor-speed-presets button')].map((el) => {
           const r = el.getBoundingClientRect();
           return { sel: el.dataset.testid, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
         });
-        const hint = rectOf('[data-testid=video-speed-unchanged-hint]');
         const warning = rectOf('[data-testid=video-speed-reverse-too-long]');
-        const actions = rectOf('.image-editor-actions');
-        const deck = rectOf('.video-speed-deck');
+        const actions = rectOf('.media-editor-insp-foot-r');
+        const inspector = rectOf('.media-editor-inspector');
         const transportItems = [
+          '[data-testid=video-speed-home]',
           '[data-testid=video-speed-play-toggle]',
-          '[data-testid=video-speed-timeline-track]',
-          '[data-testid=video-speed-clock]',
-          '[data-testid=video-speed-reset]',
+          '[data-testid=video-speed-loop-toggle]',
         ].map(rectOf);
-        const speedRowItems = [
-          '.video-speed-presets',
-          '[data-testid=video-speed-slider-wrap]',
-          '.video-speed-input-wrap',
-        ].map((sel) => sel === '[data-testid=video-speed-slider-wrap]' ? rectOf('.video-speed-slider-wrap') : rectOf(sel));
         return {
           vw: innerWidth, vh: innerHeight,
           docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
           modal: { left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom, sw: modal.scrollWidth, cw: modal.clientWidth },
-          items, modeTabs, audioTabs, presets, hint, warning, actions, deck, transportItems, speedRowItems,
+          items, modeTabs, audioTabs, presets, warning, actions, inspector, transportItems,
         };
         """
     )
@@ -308,26 +312,24 @@ def _assert_video_speed_modal_layout(
         assert item["left"] >= -0.5 and item["right"] <= snap["vw"] + 0.5, (label, item, snap["vw"])
         assert item["top"] >= -0.5 and item["bottom"] <= snap["vh"] + 0.5, (label, item, snap["vh"])
     stage = next(item for item in snap["items"] if item["sel"] == "[data-testid=video-speed-stage]")
-    assert stage["height"] >= 100.0, (label, stage)
+    assert stage["height"] >= 240.0, (label, stage)
+    assert snap["inspector"] is not None and snap["inspector"]["width"] >= 240.0, (label, snap["inspector"])
     for group_name, rects in (
         ("modeTabs", snap["modeTabs"]),
         ("audioTabs", snap["audioTabs"]),
         ("presets", snap["presets"]),
         ("transportItems", snap["transportItems"]),
-        ("speedRowItems", snap["speedRowItems"]),
     ):
         for idx, rect in enumerate(rects):
             for other in rects[idx + 1 :]:
-                assert not _rects_overlap(rect, other), (label, group_name, rect, other)
-    if snap["hint"] and snap["actions"]:
-        assert not _rects_overlap(snap["hint"], snap["actions"]), (label, snap["hint"], snap["actions"])
+                assert not rects_overlap(rect, other), (label, group_name, rect, other)
     if expect_reverse_warning:
         warn = snap["warning"]
         assert warn is not None and warn["width"] > 0 and warn["height"] > 0, (label, snap)
         assert warn["left"] >= mr["left"] - 1.0 and warn["right"] <= mr["right"] + 1.0, (label, warn, mr)
         assert warn["top"] >= mr["top"] - 1.0 and warn["bottom"] <= mr["bottom"] + 1.0, (label, warn, mr)
-        assert not _rects_overlap(warn, snap["deck"]), (label, warn, snap["deck"])
-        assert not _rects_overlap(warn, snap["actions"]), (label, warn, snap["actions"])
+        assert not rects_overlap(warn, snap["inspector"]), (label, warn, snap["inspector"])
+        assert not rects_overlap(warn, snap["actions"]), (label, warn, snap["actions"])
 
 
 def _verify_video_speed_derivation_db(
@@ -344,7 +346,7 @@ def _verify_video_speed_derivation_db(
     duration_tolerance_ms: int = 350,
     expected_size: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
-    info = _lookup_node_asset_disk_info(db_path, media_root, node_id)
+    info = lookup_node_asset_disk_info(db_path, media_root, node_id)
     assert info["mime_type"] == "video/mp4", info
     assert info["asset_kind"] == "video", info
     assert info["operation"] == "video_speed", info
@@ -472,9 +474,9 @@ def _verify_video_speed_source_info_drawer(
 
     assert not drawer["hasApply"] and not drawer["hasModel"] and not drawer["hasCopyPrompt"], drawer
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
-    assert not _rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
+    assert not rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
     assert_layout_clean(automation, f"{locale_tag} video_speed source info drawer")
     if screenshot_name:
         ctx.capture_scene(automation, screenshot_name)
@@ -495,7 +497,7 @@ def _wait_speed_job_succeeded(automation: Automation, project_id: str, source_no
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("id") not in known_ids
                 and j.get("operation") == "video_speed"
                 and j.get("source_node_id") == source_node_id
@@ -517,7 +519,7 @@ def _verify_preview_and_long_video_guard(
     tone_video_id: str,
 ) -> None:
     """验证实时预览（normal 原生变速与 ping_pong rAF 步进无报错）及 >60s 倒放/往返守卫切回正放恢复"""
-    jobs_before = len(_list_project_tasks(automation, project_id))
+    jobs_before = len(list_project_tasks(automation, project_id))
 
     # 1. 在带音轨短视频上验证 normal 2× 真实 playbackRate 预览与 ping_pong 2× 虚拟播放头推进
     dom.open_node_action_edit_menu(automation, tone_video_id, rd=rd)
@@ -540,7 +542,7 @@ def _verify_preview_and_long_video_guard(
         automation,
         "const v=document.querySelector('[data-testid=video-speed-video]');"
         "return Boolean(v&&!v.paused&&v.playbackRate===2&&v.currentTime>0.05"
-        "&&!document.querySelector('.video-speed-stage-error'));",
+        "&&!document.querySelector('.media-editor-stage-error'));",
         "normal 2x live preview playback advancing without error",
         timeout=8.0,
     )
@@ -568,7 +570,7 @@ def _verify_preview_and_long_video_guard(
         "const ph=document.querySelector('[data-testid=video-speed-playhead]');"
         "const v=document.querySelector('[data-testid=video-speed-video]');"
         f"return Boolean(ph&&Number(ph.getAttribute('aria-valuenow'))>150&&v&&v.currentTime>{before_pp_time + 0.1:.3f}"
-        "&&!document.querySelector('.video-speed-stage-error'));",
+        "&&!document.querySelector('.media-editor-stage-error'));",
         "ping_pong 2x rAF preview advancing playhead and video currentTime without error",
         timeout=8.0,
     )
@@ -585,7 +587,7 @@ def _verify_preview_and_long_video_guard(
         "reset restores normal+1x+sync disabled state and zeroes playhead and video currentTime",
     )
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "preview speed modal escaped", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "preview speed modal escaped", absent=True)
 
     # 2. >60s 长视频：倒放与往返显示内联警告且禁用提交，切回正放 2× 立即恢复可提交
     long_path = temp_path / "speed-long-62s.mp4"
@@ -623,8 +625,10 @@ def _verify_preview_and_long_video_guard(
         "switching 62s video back to normal 2x clears warning and enables submit",
     )
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "62s guard modal closed", absent=True)
-    assert len(_list_project_tasks(automation, project_id)) == jobs_before
+    dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", "62s guard unsaved confirm opened", visible=True)
+    rd.click_selector(automation, "[data-testid=video-editor-unsaved-discard]")
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "62s guard modal closed", absent=True)
+    assert len(list_project_tasks(automation, project_id)) == jobs_before
 
 
 def _run_viewer_historical_v1_speed_flow(
@@ -639,11 +643,11 @@ def _run_viewer_historical_v1_speed_flow(
 ) -> None:
     """验证大查看器历史 V1 双入口（先关查看器不叠弹窗）及无音轨 normal 2× 输出"""
     mv_before = dom.get_node(automation, mv_video_id)
-    v1_sha = sha256_hex(_lookup_asset_disk_path(db_path, media_root, v1_asset_id))
+    v1_sha = sha256_hex(lookup_asset_disk_path(db_path, media_root, v1_asset_id))
     v2_id = str(mv_before["selected_version_id"])
     v2_asset_id = str(mv_before["current_asset_id"])
     v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
-    known_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
+    known_ids = {str(j["id"]) for j in list_project_tasks(automation, project_id)}
 
     def open_v1_viewer() -> None:
         v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
@@ -656,17 +660,17 @@ def _run_viewer_historical_v1_speed_flow(
         dom.click(automation, "[data-testid=version-context-preview]")
         dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer opened on historical V1 for speed", visible=True)
 
-    # 1. 编辑下拉入口 -> 先关查看器再开 VideoSpeedModal，Escape 取消自动还原查看器且零入队
+    # 1. 编辑下拉入口 -> 先关查看器再开 VideoEditorModal (speed)，Escape 取消自动还原查看器且零入队
     open_v1_viewer()
     dom.click_viewer_edit(automation, "speed-video", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before speed modal (edit menu)", absent=True)
     _wait_video_speed_modal_ready(automation, "viewer edit speed modal")
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "edit speed modal escaped", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "edit speed modal escaped", absent=True)
     dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer restored on V1 after speed cancel", visible=True)
-    assert {str(j["id"]) for j in _list_project_tasks(automation, project_id)} == known_ids
+    assert {str(j["id"]) for j in list_project_tasks(automation, project_id)} == known_ids
 
-    # 2. 舞台右键菜单「编辑」子菜单入口 -> 先关查看器再开 VideoSpeedModal -> 提交历史 V1 normal 2× sync（无音轨）
+    # 2. 舞台右键菜单「编辑」子菜单入口 -> 先关查看器再开 VideoEditorModal (speed) -> 提交历史 V1 normal 2× sync（无音轨）
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
@@ -685,9 +689,9 @@ def _run_viewer_historical_v1_speed_flow(
         "return !document.querySelector('[data-testid=video-speed-confirm]')?.disabled;",
         "historical V1 normal 2x submit enabled",
     )
-    before_map = _canvas_entries_by_id(automation, project_id)
+    before_map = canvas_entries_by_id(automation, project_id)
     rd.click_selector(automation, "[data-testid=video-speed-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "historical V1 speed modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "historical V1 speed modal closed", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "speed queued notice shown", visible=True)
 
     job = _wait_speed_job_succeeded(automation, project_id, mv_video_id, known_ids, "historical V1 normal 2x succeeded")
@@ -698,18 +702,18 @@ def _run_viewer_historical_v1_speed_flow(
         f"&&Boolean(document.querySelector('.react-flow__edge[data-id=\"{mv_video_id}->{out_id}\"]'));",
         "historical V1 speed node and reference wire rendered",
     )
-    after_map = _canvas_entries_by_id(automation, project_id)
+    after_map = canvas_entries_by_id(automation, project_id)
     out_entry = after_map[out_id]
     mv_entry = after_map[mv_video_id]
     assert out_entry["node"]["name"] == f"{mv_before['name']} · 变速", out_entry["node"]["name"]
     assert out_entry["node"]["type"] == "video" and out_entry["node"]["type_locked"] is True
     assert out_entry["node"]["media"]["has_derivation"] is True and out_entry["node"]["media"]["has_metadata"] is False
     assert out_entry["x"] >= mv_entry["x"] + mv_entry["width"] - 0.5
-    _assert_no_overlap_with(out_entry, list(after_map.values()), "historical V1 speed node overlap")
+    assert_no_overlap_with(out_entry, list(after_map.values()), "historical V1 speed node overlap")
 
     mv_after = dom.get_node(automation, mv_video_id)
     assert mv_after["selected_version_id"] == v2_id and mv_after["current_asset_id"] == v2_asset_id
-    assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, v1_asset_id)) == v1_sha
+    assert sha256_hex(lookup_asset_disk_path(db_path, media_root, v1_asset_id)) == v1_sha
 
     info = _verify_video_speed_derivation_db(
         db_path, media_root, out_id,
@@ -747,10 +751,10 @@ def _run_reverse_and_ping_pong_media_checks(
     tone_before: dict[str, Any],
 ) -> None:
     """验收 reverse 1× sync 与 ping_pong 1.5× mute 真实磁盘帧序/音调/静音、静态镜头完成轻提示与防重叠落位"""
-    tasks_before = len(_list_cloud_tasks(automation, project_id))
+    tasks_before = len(list_cloud_tasks(automation, project_id))
 
     # 1. reverse 1× sync（3.0s R@330 / G@660 / B@1320 -> B@1320 / G@660 / R@330）
-    known_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
+    known_ids = {str(j["id"]) for j in list_project_tasks(automation, project_id)}
     dom.click_node_action_edit(automation, tone_video_id, "speed-video", rd=rd)
     _wait_video_speed_modal_ready(automation, "reverse 1x modal")
     rd.click_selector(automation, "[data-testid=video-speed-mode-reverse]")
@@ -761,7 +765,7 @@ def _run_reverse_and_ping_pong_media_checks(
     )
     vp_before = _viewport_transform(automation)
     rd.click_selector(automation, "[data-testid=video-speed-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "reverse 1x modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "reverse 1x modal closed", absent=True)
 
     rev_job = _wait_speed_job_succeeded(automation, project_id, tone_video_id, known_ids, "reverse 1x sync succeeded")
     rev_id = str(rev_job["output_node_id"])
@@ -783,13 +787,13 @@ def _run_reverse_and_ping_pong_media_checks(
     )
     assert not dom.exists(automation, "[data-testid=node-configuration-dock]")
 
-    after_rev = _canvas_entries_by_id(automation, project_id)
+    after_rev = canvas_entries_by_id(automation, project_id)
     rev_entry = after_rev[rev_id]
     src_entry = after_rev[tone_video_id]
     assert rev_entry["node"]["name"] == f"{tone_name} · 倒放", rev_entry["node"]["name"]
     assert rev_entry["node"]["media"]["has_derivation"] is True and rev_entry["node"]["media"]["has_metadata"] is False
     assert rev_entry["x"] >= src_entry["x"] + src_entry["width"] - 0.5
-    _assert_no_overlap_with(rev_entry, list(after_rev.values()), "reverse node overlap")
+    assert_no_overlap_with(rev_entry, list(after_rev.values()), "reverse node overlap")
 
     rev_info = _verify_video_speed_derivation_db(
         db_path, media_root, rev_id,
@@ -803,7 +807,7 @@ def _run_reverse_and_ping_pong_media_checks(
     )
     rev_colors = [_sample_video_color_at(rev_info["disk_path"], t) for t in (0.3, 1.5, 2.7)]
     assert rev_colors == ["blue", "green", "red"], rev_colors
-    rev_pcm = _decode_audio_to_pcm(rev_info["disk_path"], sample_rate=16000)
+    rev_pcm = decode_audio_to_pcm(rev_info["disk_path"], sample_rate=16000)
     rev_freqs = [
         _dominant_freq_hz(rev_pcm, start_s=0.25, end_s=0.75),
         _dominant_freq_hz(rev_pcm, start_s=1.25, end_s=1.75),
@@ -843,7 +847,7 @@ def _run_reverse_and_ping_pong_media_checks(
     ctx.capture_scene(automation, "video-editing-11-speed-modal.png")
 
     rd.click_selector(automation, "[data-testid=video-speed-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "ping_pong modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "ping_pong modal closed", absent=True)
 
     pp_job = _wait_speed_job_succeeded(automation, project_id, tone_video_id, known_ids, "ping_pong 1.5x mute succeeded")
     pp_id = str(pp_job["output_node_id"])
@@ -853,11 +857,11 @@ def _run_reverse_and_ping_pong_media_checks(
         f"&&Boolean(document.querySelector('.react-flow__edge[data-id=\"{tone_video_id}->{pp_id}\"]'));",
         "ping_pong node and reference wire rendered",
     )
-    after_pp = _canvas_entries_by_id(automation, project_id)
+    after_pp = canvas_entries_by_id(automation, project_id)
     pp_entry = after_pp[pp_id]
     assert pp_entry["node"]["name"] == f"{tone_name} · 往返", pp_entry["node"]["name"]
     assert pp_entry["x"] >= src_entry["x"] + src_entry["width"] - 0.5
-    _assert_no_overlap_with(pp_entry, list(after_pp.values()), "ping_pong node collision avoidance")
+    assert_no_overlap_with(pp_entry, list(after_pp.values()), "ping_pong node collision avoidance")
 
     pp_info = _verify_video_speed_derivation_db(
         db_path, media_root, pp_id,
@@ -885,8 +889,8 @@ def _run_reverse_and_ping_pong_media_checks(
     tone_after = dom.get_node(automation, tone_video_id)
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
         assert tone_after[key] == tone_before[key], (key, tone_before[key], tone_after[key])
-    assert sha256_hex(_lookup_asset_disk_path(db_path, media_root, tone_asset_id)) == tone_sha
-    assert len(_list_cloud_tasks(automation, project_id)) == tasks_before
+    assert sha256_hex(lookup_asset_disk_path(db_path, media_root, tone_asset_id)) == tone_sha
+    assert len(list_cloud_tasks(automation, project_id)) == tasks_before
 
 
 def _run_speed_progress_cancel_and_redo_flow(
@@ -902,9 +906,9 @@ def _run_speed_progress_cancel_and_redo_flow(
     """验收顶栏 TaskListPopover 实时进度、取消零残留，以及撤销后异步 normal 0.5× 落盘不清空重做栈"""
     cancel_src = temp_path / "stress-audio-720p.mp4"
     if not cancel_src.exists():
-        _make_transcode_stress_mp4(cancel_src, duration_s=45)
+        make_transcode_stress_mp4(cancel_src, duration_s=45)
     redo_src = temp_path / "speed-redo-720p.mp4"
-    _make_transcode_stress_mp4(redo_src, duration_s=10)
+    make_transcode_stress_mp4(redo_src, duration_s=10)
 
     cancel_video_id = dom.add_node_at(automation, "video", 200, 720)
     cancel_asset_id = dom.import_node_media(automation, cancel_video_id, cancel_src)
@@ -917,11 +921,11 @@ def _run_speed_progress_cancel_and_redo_flow(
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before speed cancel stress")
     local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
-    blobs_before = _blobs_count(db_path)
-    nodes_before = len(_canvas_entries_by_id(automation, project_id))
+    blobs_before = blobs_count(db_path)
+    nodes_before = len(canvas_entries_by_id(automation, project_id))
 
     # 1. 提交长时 normal 0.5× 任务 -> 观察活跃计数与实时百分比进度 -> 显式取消 -> 零残留
-    known_ids = {str(j["id"]) for j in _list_project_tasks(automation, project_id)}
+    known_ids = {str(j["id"]) for j in list_project_tasks(automation, project_id)}
     dom.click_node_action_edit(automation, cancel_video_id, "speed-video", rd=rd)
     _wait_video_speed_modal_ready(automation, "speed cancel modal")
     rd.click_selector(automation, "[data-testid=video-speed-preset-50]")
@@ -931,19 +935,19 @@ def _run_speed_progress_cancel_and_redo_flow(
         "speed cancel submit enabled",
     )
     rd.click_selector(automation, "[data-testid=video-speed-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "speed cancel modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "speed cancel modal closed", absent=True)
 
     assert automation.eval(
         f"return document.querySelector('[data-id=\"{cancel_video_id}\"] .canvas-node')?.dataset.taskLocked!=='true';"
     ), "video_speed job must not lock source video node"
 
-    _open_task_list(automation, rd)
+    open_task_list(automation, rd)
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "speed active summary badge", visible=True)
     cancel_job = wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("id") not in known_ids
                 and j.get("operation") == "video_speed"
                 and j.get("source_node_id") == cancel_video_id
@@ -979,17 +983,17 @@ def _run_speed_progress_cancel_and_redo_flow(
         "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
     )
     assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
-    _assert_task_list_popover_layout(automation, "zh 1280x860 task list video_speed running")
+    assert_task_list_popover_layout(automation, "zh 1280x860 task list video_speed running")
     ctx.capture_scene(automation, "video-editing-12-speed-task-running.png")
 
     rd.click_selector(automation, f'[data-testid="task-action-cancel-{cancel_job_id}"]')
-    _wait_local_job(automation, project_id, cancel_job_id, lambda j: j.get("status") == "cancelled", "video_speed cancelled")
+    wait_local_job(automation, cancel_job_id, lambda j: j.get("status") == "cancelled", "video_speed cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after speed cancel", absent=True)
     leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after video_speed cancel, got {leftover}"
-    assert len(_canvas_entries_by_id(automation, project_id)) == nodes_before
-    assert _blobs_count(db_path) == blobs_before
-    _close_task_list(automation, rd)
+    assert len(canvas_entries_by_id(automation, project_id)) == nodes_before
+    assert blobs_count(db_path) == blobs_before
+    close_task_list(automation, rd)
 
     # 2. 撤销 move_nodes 后等待后台 normal 0.5× sync 落盘，验证不清空重做栈且新节点/连线完好
     redo_video_id = dom.add_node_at(automation, "video", 560, 720)
@@ -1000,7 +1004,7 @@ def _run_speed_progress_cancel_and_redo_flow(
         "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
         "speed redo stress video ready",
     )
-    before_move = _canvas_entries_by_id(automation, project_id)[move_target_id]
+    before_move = canvas_entries_by_id(automation, project_id)[move_target_id]
     moved_x = before_move["x"] + 80
     moved_y = before_move["y"] + 40
     dom.mygo_call(
@@ -1027,13 +1031,13 @@ def _run_speed_progress_cancel_and_redo_flow(
         "undo test speed submit enabled",
     )
     rd.click_selector(automation, "[data-testid=video-speed-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-speed-modal]", "undo test speed modal closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "undo test speed modal closed", absent=True)
 
     wait_until(
         lambda: next(
             (
                 j
-                for j in _list_project_tasks(automation, project_id)
+                for j in list_project_tasks(automation, project_id)
                 if j.get("id") not in known_ids
                 and j.get("operation") == "video_speed"
                 and j.get("source_node_id") == redo_video_id
@@ -1045,7 +1049,7 @@ def _run_speed_progress_cancel_and_redo_flow(
         timeout=10.0,
         interval=0.05,
     )
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True)
     wait_for(
         automation,
@@ -1065,7 +1069,7 @@ def _run_speed_progress_cancel_and_redo_flow(
     undo_state = dom.mygo_call(automation, "Undo.State", project_id)
     assert undo_state["can_redo"] is True and undo_state["next_redo_kind"] == "move_nodes", undo_state
 
-    _ensure_focus(automation, rd)
+    ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True, shift=True)
     wait_for(
         automation,
@@ -1151,7 +1155,7 @@ def run_narrow_locale_video_speed_flow(
     locale_tag: str,
     quit_after: bool = True,
 ) -> None:
-    """在 860×560 窄视口验收 zh-Hans / en / en-XA 下 VideoSpeedModal、TaskListPopover 与来源信息抽屉无裁切无重叠"""
+    """在 860×560 窄视口验收 zh-Hans / en / en-XA 下 VideoEditorModal (speed)、TaskListPopover 与来源信息抽屉无裁切无重叠"""
     is_zh = locale_tag == "zh-Hans"
     is_en = locale_tag == "en"
     if is_zh:
@@ -1166,7 +1170,7 @@ def run_narrow_locale_video_speed_flow(
 
     stress_path = temp_path / f"narrow-speed-stress-{locale_tag}.mp4"
     short_path = temp_path / f"narrow-speed-short-{locale_tag}.mp4"
-    _make_transcode_stress_mp4(stress_path, duration_s=45)
+    make_transcode_stress_mp4(stress_path, duration_s=45)
     _make_av_tone_color_mp4(short_path, [("red", 1.0, 330.0), ("green", 1.0, 660.0)])
     media_root = temp_path / "config" / "Kurobako" / "media"
     local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
@@ -1181,8 +1185,8 @@ def run_narrow_locale_video_speed_flow(
     )
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_focus(automation, rd)
-        # 1. 打开 VideoSpeedModal 校验 860×560 窄视口布局与文案
+        ensure_focus(automation, rd)
+        # 1. 打开 VideoEditorModal (speed) 校验 860×560 窄视口布局与文案
         dom.open_node_action_edit_menu(automation, stress_id, rd=rd)
         dom.wait_selector(automation, "[data-testid=node-action-bar-speed-video]", f"{locale_tag} speed menu", visible=True)
         if is_zh:
@@ -1205,14 +1209,14 @@ def run_narrow_locale_video_speed_flow(
             f"{locale_tag} narrow speed submit enabled",
         )
         rd.click_selector(automation, "[data-testid=video-speed-confirm]")
-        dom.wait_selector(automation, "[data-testid=video-speed-modal]", f"{locale_tag} narrow speed modal closed", absent=True)
+        dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{locale_tag} narrow speed modal closed", absent=True)
 
-        _open_task_list(automation, rd)
+        open_task_list(automation, rd)
         running_job = wait_until(
             lambda: next(
                 (
                     j
-                    for j in _list_project_tasks(automation, project_id)
+                    for j in list_project_tasks(automation, project_id)
                     if j.get("operation") == "video_speed"
                     and j.get("source_node_id") == stress_id
                     and j.get("status") == "running"
@@ -1248,15 +1252,15 @@ def run_narrow_locale_video_speed_flow(
             assert RUNNING_PROGRESS_EN_RE.match(pct_text), pct_text
         else:
             assert "%" in pct_text, pct_text
-        _assert_task_list_popover_layout(
+        assert_task_list_popover_layout(
             automation, f"{locale_tag} 860x560 task list video_speed running", check_no_cjk=not is_zh,
         )
 
         rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_id}"]')
-        _wait_local_job(automation, project_id, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow speed cancelled")
+        wait_local_job(automation, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow speed cancelled")
         leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
         assert leftover == [], f"expected zero leftover temp entries after narrow speed cancel, got {leftover}"
-        _close_task_list(automation, rd)
+        close_task_list(automation, rd)
 
         # 3. 窄视口完成一段短倒放并核验冻结命名与 MediaViewer 来源信息抽屉零裁切重叠
         short_id = dom.add_node_at(automation, "video", 460, 180)
@@ -1278,7 +1282,7 @@ def run_narrow_locale_video_speed_flow(
             f"{locale_tag} narrow short speed submit enabled",
         )
         rd.click_selector(automation, "[data-testid=video-speed-confirm]")
-        dom.wait_selector(automation, "[data-testid=video-speed-modal]", f"{locale_tag} narrow short speed modal closed", absent=True)
+        dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{locale_tag} narrow short speed modal closed", absent=True)
         short_job = _wait_speed_job_succeeded(
             automation, project_id, short_id, {running_id}, f"{locale_tag} narrow short speed succeeded",
         )

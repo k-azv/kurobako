@@ -104,6 +104,14 @@ function canOpenDerivedMediaTool(
   }
 }
 
+function isCompatibleDerivedSubmission(
+  activeKind: DerivedMediaToolKind,
+  submissionKind: DerivedMediaToolKind,
+): boolean {
+  if (activeKind === submissionKind) return true;
+  return activeKind !== "audio_fade" && submissionKind !== "audio_fade";
+}
+
 function submitDerivedMediaJob(
   projectID: string,
   submission: DerivedMediaSubmission,
@@ -330,7 +338,7 @@ export function useCanvasDerivedMediaSubmission(
       const current = activeRef.current;
       if (
         !current ||
-        current.kind !== submission.kind ||
+        !isCompatibleDerivedSubmission(current.kind, submission.kind) ||
         current.target.sourceNodeID !== submission.sourceNodeID ||
         current.target.sourceAssetID !== submission.sourceAssetID ||
         submittingRef.current

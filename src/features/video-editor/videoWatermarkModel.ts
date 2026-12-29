@@ -12,17 +12,11 @@ import {
   WATERMARK_SCALE_MIN,
   isAllowedWatermarkMime,
 } from "@/components/shared/videoWatermark";
+import { computeContainedMediaRect } from "./videoContentRect";
 import { normalizeDurationMs } from "./videoTrimModel";
 
 const WATERMARK_KEY_STEP_PERMILLE = 10;
 const WATERMARK_KEY_STEP_LARGE_PERMILLE = 50;
-
-export interface VideoContentRect {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-}
 
 export interface WatermarkRect {
   readonly outW: number;
@@ -111,45 +105,7 @@ function clampWatermarkPermille(value: number): number {
   return Math.min(WATERMARK_PERMILLE_MAX, Math.max(WATERMARK_PERMILLE_MIN, Math.round(value)));
 }
 
-export function computeVideoContentRect(
-  stageW: number,
-  stageH: number,
-  videoW: number,
-  videoH: number,
-): VideoContentRect | null {
-  if (
-    !Number.isFinite(stageW) ||
-    !Number.isFinite(stageH) ||
-    !Number.isFinite(videoW) ||
-    !Number.isFinite(videoH) ||
-    stageW <= 0 ||
-    stageH <= 0 ||
-    videoW <= 0 ||
-    videoH <= 0
-  ) {
-    return null;
-  }
-  const stageRatio = stageW / stageH;
-  const videoRatio = videoW / videoH;
-  if (videoRatio >= stageRatio) {
-    const width = stageW;
-    const height = stageW / videoRatio;
-    return {
-      left: 0,
-      top: (stageH - height) / 2,
-      width,
-      height,
-    };
-  }
-  const height = stageH;
-  const width = stageH * videoRatio;
-  return {
-    left: (stageW - width) / 2,
-    top: 0,
-    width,
-    height,
-  };
-}
+export const computeVideoContentRect = computeContainedMediaRect;
 
 export interface ComputeWatermarkRectInput {
   readonly videoW: number;
