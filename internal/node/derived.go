@@ -27,8 +27,6 @@ const (
 	DerivationOpVideoOverlayWatermark = "video_overlay_watermark"
 )
 
-var imageAnnotateToolOrder = []string{"brush", "arrow", "rect", "ellipse", "text"}
-
 var validImageCropAspectRatios = map[string]bool{
 	"free":     true,
 	"original": true,
@@ -53,10 +51,8 @@ type ImageCropParams struct {
 }
 
 type ImageAnnotateParams struct {
-	SourceWidth     int      `json:"source_width"`
-	SourceHeight    int      `json:"source_height"`
-	AnnotationCount int      `json:"annotation_count"`
-	ToolsUsed       []string `json:"tools_used"`
+	SourceWidth  int `json:"source_width"`
+	SourceHeight int `json:"source_height"`
 }
 
 type VideoExtractFrameParams struct {
@@ -209,40 +205,21 @@ func parseImageCropParams(paramsJSON string) (parsedDerivedImage, error) {
 
 func parseImageAnnotateParams(paramsJSON string) (parsedDerivedImage, error) {
 	var raw struct {
-		SourceWidth     *int      `json:"source_width"`
-		SourceHeight    *int      `json:"source_height"`
-		AnnotationCount *int      `json:"annotation_count"`
-		ToolsUsed       *[]string `json:"tools_used"`
+		SourceWidth  *int `json:"source_width"`
+		SourceHeight *int `json:"source_height"`
 	}
 	if err := decodeStrictJSONObject(paramsJSON, &raw); err != nil {
 		return parsedDerivedImage{}, err
 	}
-	if raw.SourceWidth == nil || raw.SourceHeight == nil || raw.AnnotationCount == nil || raw.ToolsUsed == nil {
+	if raw.SourceWidth == nil || raw.SourceHeight == nil {
 		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
 	}
 	params := ImageAnnotateParams{
-		SourceWidth:     *raw.SourceWidth,
-		SourceHeight:    *raw.SourceHeight,
-		AnnotationCount: *raw.AnnotationCount,
+		SourceWidth:  *raw.SourceWidth,
+		SourceHeight: *raw.SourceHeight,
 	}
-	rawTools := *raw.ToolsUsed
-	if params.SourceWidth < 1 || params.SourceHeight < 1 || params.AnnotationCount < 1 ||
-		len(rawTools) == 0 || len(rawTools) > params.AnnotationCount {
+	if params.SourceWidth < 1 || params.SourceHeight < 1 {
 		return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
-	}
-	seen := make([]bool, len(imageAnnotateToolOrder))
-	for _, tool := range rawTools {
-		idx := slices.Index(imageAnnotateToolOrder, tool)
-		if idx < 0 || seen[idx] {
-			return parsedDerivedImage{}, platform.NewAppError("invalid_derivation_params", nil)
-		}
-		seen[idx] = true
-	}
-	params.ToolsUsed = make([]string, 0, len(rawTools))
-	for idx, tool := range imageAnnotateToolOrder {
-		if seen[idx] {
-			params.ToolsUsed = append(params.ToolsUsed, tool)
-		}
 	}
 	canonical, err := json.Marshal(params)
 	if err != nil {

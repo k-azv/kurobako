@@ -8596,6 +8596,90 @@ func (msgs Messages) SharedVolumeLabel() string {
 	return Catalog.Format(msgs.locale, "sharedVolumeLabel", nil)
 }
 
+// SharedInkColorRed says "Red"
+// in the language the app shows.
+//
+// Accessible label for the shared red ink color swatch.
+func SharedInkColorRed() string { return In(i18n.Locale()).SharedInkColorRed() }
+
+// SharedInkColorRed says "Red"
+// in the language of msgs.
+//
+// Accessible label for the shared red ink color swatch.
+func (msgs Messages) SharedInkColorRed() string {
+	return Catalog.Format(msgs.locale, "sharedInkColorRed", nil)
+}
+
+// SharedInkColorAmber says "Amber"
+// in the language the app shows.
+//
+// Accessible label for the shared amber ink color swatch.
+func SharedInkColorAmber() string { return In(i18n.Locale()).SharedInkColorAmber() }
+
+// SharedInkColorAmber says "Amber"
+// in the language of msgs.
+//
+// Accessible label for the shared amber ink color swatch.
+func (msgs Messages) SharedInkColorAmber() string {
+	return Catalog.Format(msgs.locale, "sharedInkColorAmber", nil)
+}
+
+// SharedInkColorGreen says "Green"
+// in the language the app shows.
+//
+// Accessible label for the shared green ink color swatch.
+func SharedInkColorGreen() string { return In(i18n.Locale()).SharedInkColorGreen() }
+
+// SharedInkColorGreen says "Green"
+// in the language of msgs.
+//
+// Accessible label for the shared green ink color swatch.
+func (msgs Messages) SharedInkColorGreen() string {
+	return Catalog.Format(msgs.locale, "sharedInkColorGreen", nil)
+}
+
+// SharedInkColorBlue says "Blue"
+// in the language the app shows.
+//
+// Accessible label for the shared blue ink color swatch.
+func SharedInkColorBlue() string { return In(i18n.Locale()).SharedInkColorBlue() }
+
+// SharedInkColorBlue says "Blue"
+// in the language of msgs.
+//
+// Accessible label for the shared blue ink color swatch.
+func (msgs Messages) SharedInkColorBlue() string {
+	return Catalog.Format(msgs.locale, "sharedInkColorBlue", nil)
+}
+
+// SharedInkColorWhite says "White"
+// in the language the app shows.
+//
+// Accessible label for the shared white ink color swatch.
+func SharedInkColorWhite() string { return In(i18n.Locale()).SharedInkColorWhite() }
+
+// SharedInkColorWhite says "White"
+// in the language of msgs.
+//
+// Accessible label for the shared white ink color swatch.
+func (msgs Messages) SharedInkColorWhite() string {
+	return Catalog.Format(msgs.locale, "sharedInkColorWhite", nil)
+}
+
+// SharedInkColorBlack says "Black"
+// in the language the app shows.
+//
+// Accessible label for the shared black ink color swatch.
+func SharedInkColorBlack() string { return In(i18n.Locale()).SharedInkColorBlack() }
+
+// SharedInkColorBlack says "Black"
+// in the language of msgs.
+//
+// Accessible label for the shared black ink color swatch.
+func (msgs Messages) SharedInkColorBlack() string {
+	return Catalog.Format(msgs.locale, "sharedInkColorBlack", nil)
+}
+
 // SharedMarkdownDoubleClickToEdit says "Double-click to edit"
 // in the language the app shows.
 //
@@ -22804,20 +22888,38 @@ func (msgs Messages) ImageEditorCancel() string {
 	return Catalog.Format(msgs.locale, "imageEditorCancel", nil)
 }
 
-// ImageEditorCropConfirm says "Confirm Crop"
+// ImageEditorCropConfirm says "Save"
 // in the language the app shows.
 //
 // Primary confirmation button label that exports and submits the cropped
 // image.
 func ImageEditorCropConfirm() string { return In(i18n.Locale()).ImageEditorCropConfirm() }
 
-// ImageEditorCropConfirm says "Confirm Crop"
+// ImageEditorCropConfirm says "Save"
 // in the language of msgs.
 //
 // Primary confirmation button label that exports and submits the cropped
 // image.
 func (msgs Messages) ImageEditorCropConfirm() string {
 	return Catalog.Format(msgs.locale, "imageEditorCropConfirm", nil)
+}
+
+// ImageEditorCropUnsavedDescription says "You have unsaved crop adjustments. Closing now will discard them."
+// in the language the app shows.
+//
+// Description in the unsaved changes dialog when closing the image crop
+// editor with a modified selection.
+func ImageEditorCropUnsavedDescription() string {
+	return In(i18n.Locale()).ImageEditorCropUnsavedDescription()
+}
+
+// ImageEditorCropUnsavedDescription says "You have unsaved crop adjustments. Closing now will discard them."
+// in the language of msgs.
+//
+// Description in the unsaved changes dialog when closing the image crop
+// editor with a modified selection.
+func (msgs Messages) ImageEditorCropUnsavedDescription() string {
+	return Catalog.Format(msgs.locale, "imageEditorCropUnsavedDescription", nil)
 }
 
 // ImageEditorReset says "Reset"
@@ -23178,13 +23280,13 @@ func (msgs Messages) ImageEditorAnnotateTitle() string {
 	return Catalog.Format(msgs.locale, "imageEditorAnnotateTitle", nil)
 }
 
-// ImageEditorAnnotateConfirm says "Confirm Annotation"
+// ImageEditorAnnotateConfirm says "Save"
 // in the language the app shows.
 //
 // Primary submit button label in the image annotation editor.
 func ImageEditorAnnotateConfirm() string { return In(i18n.Locale()).ImageEditorAnnotateConfirm() }
 
-// ImageEditorAnnotateConfirm says "Confirm Annotation"
+// ImageEditorAnnotateConfirm says "Save"
 // in the language of msgs.
 //
 // Primary submit button label in the image annotation editor.
@@ -23292,22 +23394,6 @@ func ImageEditorAnnotateErrorEncodeFailed() string {
 // image.
 func (msgs Messages) ImageEditorAnnotateErrorEncodeFailed() string {
 	return Catalog.Format(msgs.locale, "imageEditorAnnotateErrorEncodeFailed", nil)
-}
-
-// ImageEditorAnnotateCount says "{count, plural, one {# annotation} other {# annotations}}"
-// in the language the app shows.
-//
-// Readout displaying the current count of valid annotations in the footer.
-func ImageEditorAnnotateCount(count int) string {
-	return In(i18n.Locale()).ImageEditorAnnotateCount(count)
-}
-
-// ImageEditorAnnotateCount says "{count, plural, one {# annotation} other {# annotations}}"
-// in the language of msgs.
-//
-// Readout displaying the current count of valid annotations in the footer.
-func (msgs Messages) ImageEditorAnnotateCount(count int) string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateCount", map[string]any{"count": count})
 }
 
 // ImageEditorAnnotateToolbarAria says "Annotation toolbar"
@@ -23444,90 +23530,6 @@ func (msgs Messages) ImageEditorAnnotateColorGroupAria() string {
 	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorGroupAria", nil)
 }
 
-// ImageEditorAnnotateColorRed says "Red"
-// in the language the app shows.
-//
-// Accessible label for the red annotation ink color.
-func ImageEditorAnnotateColorRed() string { return In(i18n.Locale()).ImageEditorAnnotateColorRed() }
-
-// ImageEditorAnnotateColorRed says "Red"
-// in the language of msgs.
-//
-// Accessible label for the red annotation ink color.
-func (msgs Messages) ImageEditorAnnotateColorRed() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorRed", nil)
-}
-
-// ImageEditorAnnotateColorAmber says "Amber"
-// in the language the app shows.
-//
-// Accessible label for the amber annotation ink color.
-func ImageEditorAnnotateColorAmber() string { return In(i18n.Locale()).ImageEditorAnnotateColorAmber() }
-
-// ImageEditorAnnotateColorAmber says "Amber"
-// in the language of msgs.
-//
-// Accessible label for the amber annotation ink color.
-func (msgs Messages) ImageEditorAnnotateColorAmber() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorAmber", nil)
-}
-
-// ImageEditorAnnotateColorGreen says "Green"
-// in the language the app shows.
-//
-// Accessible label for the green annotation ink color.
-func ImageEditorAnnotateColorGreen() string { return In(i18n.Locale()).ImageEditorAnnotateColorGreen() }
-
-// ImageEditorAnnotateColorGreen says "Green"
-// in the language of msgs.
-//
-// Accessible label for the green annotation ink color.
-func (msgs Messages) ImageEditorAnnotateColorGreen() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorGreen", nil)
-}
-
-// ImageEditorAnnotateColorBlue says "Blue"
-// in the language the app shows.
-//
-// Accessible label for the blue annotation ink color.
-func ImageEditorAnnotateColorBlue() string { return In(i18n.Locale()).ImageEditorAnnotateColorBlue() }
-
-// ImageEditorAnnotateColorBlue says "Blue"
-// in the language of msgs.
-//
-// Accessible label for the blue annotation ink color.
-func (msgs Messages) ImageEditorAnnotateColorBlue() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorBlue", nil)
-}
-
-// ImageEditorAnnotateColorWhite says "White"
-// in the language the app shows.
-//
-// Accessible label for the white annotation ink color.
-func ImageEditorAnnotateColorWhite() string { return In(i18n.Locale()).ImageEditorAnnotateColorWhite() }
-
-// ImageEditorAnnotateColorWhite says "White"
-// in the language of msgs.
-//
-// Accessible label for the white annotation ink color.
-func (msgs Messages) ImageEditorAnnotateColorWhite() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorWhite", nil)
-}
-
-// ImageEditorAnnotateColorBlack says "Black"
-// in the language the app shows.
-//
-// Accessible label for the black annotation ink color.
-func ImageEditorAnnotateColorBlack() string { return In(i18n.Locale()).ImageEditorAnnotateColorBlack() }
-
-// ImageEditorAnnotateColorBlack says "Black"
-// in the language of msgs.
-//
-// Accessible label for the black annotation ink color.
-func (msgs Messages) ImageEditorAnnotateColorBlack() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateColorBlack", nil)
-}
-
 // ImageEditorAnnotateStrokeGroupAria says "Stroke width"
 // in the language the app shows.
 //
@@ -23644,102 +23646,6 @@ func (msgs Messages) ImageEditorAnnotateFontSizeLg() string {
 	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeLg", nil)
 }
 
-// ImageEditorAnnotateStrokeBadgeSm says "Thin"
-// in the language the app shows.
-//
-// Compact visible label for the thin stroke width preset button.
-func ImageEditorAnnotateStrokeBadgeSm() string {
-	return In(i18n.Locale()).ImageEditorAnnotateStrokeBadgeSm()
-}
-
-// ImageEditorAnnotateStrokeBadgeSm says "Thin"
-// in the language of msgs.
-//
-// Compact visible label for the thin stroke width preset button.
-func (msgs Messages) ImageEditorAnnotateStrokeBadgeSm() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeBadgeSm", nil)
-}
-
-// ImageEditorAnnotateStrokeBadgeMd says "Med"
-// in the language the app shows.
-//
-// Compact visible label for the medium stroke width preset button.
-func ImageEditorAnnotateStrokeBadgeMd() string {
-	return In(i18n.Locale()).ImageEditorAnnotateStrokeBadgeMd()
-}
-
-// ImageEditorAnnotateStrokeBadgeMd says "Med"
-// in the language of msgs.
-//
-// Compact visible label for the medium stroke width preset button.
-func (msgs Messages) ImageEditorAnnotateStrokeBadgeMd() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeBadgeMd", nil)
-}
-
-// ImageEditorAnnotateStrokeBadgeLg says "Thick"
-// in the language the app shows.
-//
-// Compact visible label for the thick stroke width preset button.
-func ImageEditorAnnotateStrokeBadgeLg() string {
-	return In(i18n.Locale()).ImageEditorAnnotateStrokeBadgeLg()
-}
-
-// ImageEditorAnnotateStrokeBadgeLg says "Thick"
-// in the language of msgs.
-//
-// Compact visible label for the thick stroke width preset button.
-func (msgs Messages) ImageEditorAnnotateStrokeBadgeLg() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateStrokeBadgeLg", nil)
-}
-
-// ImageEditorAnnotateFontSizeBadgeSm says "S"
-// in the language the app shows.
-//
-// Compact visible label for the small font size preset button.
-func ImageEditorAnnotateFontSizeBadgeSm() string {
-	return In(i18n.Locale()).ImageEditorAnnotateFontSizeBadgeSm()
-}
-
-// ImageEditorAnnotateFontSizeBadgeSm says "S"
-// in the language of msgs.
-//
-// Compact visible label for the small font size preset button.
-func (msgs Messages) ImageEditorAnnotateFontSizeBadgeSm() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeBadgeSm", nil)
-}
-
-// ImageEditorAnnotateFontSizeBadgeMd says "M"
-// in the language the app shows.
-//
-// Compact visible label for the medium font size preset button.
-func ImageEditorAnnotateFontSizeBadgeMd() string {
-	return In(i18n.Locale()).ImageEditorAnnotateFontSizeBadgeMd()
-}
-
-// ImageEditorAnnotateFontSizeBadgeMd says "M"
-// in the language of msgs.
-//
-// Compact visible label for the medium font size preset button.
-func (msgs Messages) ImageEditorAnnotateFontSizeBadgeMd() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeBadgeMd", nil)
-}
-
-// ImageEditorAnnotateFontSizeBadgeLg says "L"
-// in the language the app shows.
-//
-// Compact visible label for the large font size preset button.
-func ImageEditorAnnotateFontSizeBadgeLg() string {
-	return In(i18n.Locale()).ImageEditorAnnotateFontSizeBadgeLg()
-}
-
-// ImageEditorAnnotateFontSizeBadgeLg says "L"
-// in the language of msgs.
-//
-// Compact visible label for the large font size preset button.
-func (msgs Messages) ImageEditorAnnotateFontSizeBadgeLg() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateFontSizeBadgeLg", nil)
-}
-
 // ImageEditorAnnotateHistoryGroupAria says "Annotation history"
 // in the language the app shows.
 //
@@ -23844,22 +23750,6 @@ func (msgs Messages) ImageEditorAnnotateTextInputAria() string {
 	return Catalog.Format(msgs.locale, "imageEditorAnnotateTextInputAria", nil)
 }
 
-// ImageEditorAnnotateDiscardTitle says "Discard unsaved annotations?"
-// in the language the app shows.
-//
-// Title of the confirmation dialog when closing with unsaved annotations.
-func ImageEditorAnnotateDiscardTitle() string {
-	return In(i18n.Locale()).ImageEditorAnnotateDiscardTitle()
-}
-
-// ImageEditorAnnotateDiscardTitle says "Discard unsaved annotations?"
-// in the language of msgs.
-//
-// Title of the confirmation dialog when closing with unsaved annotations.
-func (msgs Messages) ImageEditorAnnotateDiscardTitle() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardTitle", nil)
-}
-
 // ImageEditorAnnotateDiscardDescription says "You have unsaved annotations on this image. Closing now will discard them."
 // in the language the app shows.
 //
@@ -23874,38 +23764,6 @@ func ImageEditorAnnotateDiscardDescription() string {
 // Description of the discard unsaved annotations confirmation dialog.
 func (msgs Messages) ImageEditorAnnotateDiscardDescription() string {
 	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardDescription", nil)
-}
-
-// ImageEditorAnnotateDiscardKeep says "Keep Editing"
-// in the language the app shows.
-//
-// Button label to stay in the annotation editor.
-func ImageEditorAnnotateDiscardKeep() string {
-	return In(i18n.Locale()).ImageEditorAnnotateDiscardKeep()
-}
-
-// ImageEditorAnnotateDiscardKeep says "Keep Editing"
-// in the language of msgs.
-//
-// Button label to stay in the annotation editor.
-func (msgs Messages) ImageEditorAnnotateDiscardKeep() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardKeep", nil)
-}
-
-// ImageEditorAnnotateDiscardConfirm says "Discard and Close"
-// in the language the app shows.
-//
-// Button label to discard unsaved annotations and close the editor.
-func ImageEditorAnnotateDiscardConfirm() string {
-	return In(i18n.Locale()).ImageEditorAnnotateDiscardConfirm()
-}
-
-// ImageEditorAnnotateDiscardConfirm says "Discard and Close"
-// in the language of msgs.
-//
-// Button label to discard unsaved annotations and close the editor.
-func (msgs Messages) ImageEditorAnnotateDiscardConfirm() string {
-	return Catalog.Format(msgs.locale, "imageEditorAnnotateDiscardConfirm", nil)
 }
 
 // ImageAngleTitle says "Change Angle"
@@ -24416,13 +24274,13 @@ func (msgs Messages) ImageAngleModelNone() string {
 	return Catalog.Format(msgs.locale, "imageAngleModelNone", nil)
 }
 
-// ImageAngleManageProviders says "Manage providers"
+// ImageAngleManageProviders says "Manage Providers"
 // in the language the app shows.
 //
 // Button label that opens the providers section in settings.
 func ImageAngleManageProviders() string { return In(i18n.Locale()).ImageAngleManageProviders() }
 
-// ImageAngleManageProviders says "Manage providers"
+// ImageAngleManageProviders says "Manage Providers"
 // in the language of msgs.
 //
 // Button label that opens the providers section in settings.
@@ -24430,13 +24288,61 @@ func (msgs Messages) ImageAngleManageProviders() string {
 	return Catalog.Format(msgs.locale, "imageAngleManageProviders", nil)
 }
 
-// ImageAngleSubmit says "Generate new angle"
+// ImageAngleSectionCamera says "Camera"
+// in the language the app shows.
+//
+// Inspector section title for camera angle presets, rotation, elevation,
+// and framing distance.
+func ImageAngleSectionCamera() string { return In(i18n.Locale()).ImageAngleSectionCamera() }
+
+// ImageAngleSectionCamera says "Camera"
+// in the language of msgs.
+//
+// Inspector section title for camera angle presets, rotation, elevation,
+// and framing distance.
+func (msgs Messages) ImageAngleSectionCamera() string {
+	return Catalog.Format(msgs.locale, "imageAngleSectionCamera", nil)
+}
+
+// ImageAngleSectionGeneration says "Generation"
+// in the language the app shows.
+//
+// Inspector section title for model selection and optional extra prompt
+// notes.
+func ImageAngleSectionGeneration() string { return In(i18n.Locale()).ImageAngleSectionGeneration() }
+
+// ImageAngleSectionGeneration says "Generation"
+// in the language of msgs.
+//
+// Inspector section title for model selection and optional extra prompt
+// notes.
+func (msgs Messages) ImageAngleSectionGeneration() string {
+	return Catalog.Format(msgs.locale, "imageAngleSectionGeneration", nil)
+}
+
+// ImageAngleUnsavedDescription says "You have unsaved camera angle adjustments or extra notes. Closing now will discard them."
+// in the language the app shows.
+//
+// Description in the unsaved changes dialog when closing the angle editor
+// with unsubmitted adjustments.
+func ImageAngleUnsavedDescription() string { return In(i18n.Locale()).ImageAngleUnsavedDescription() }
+
+// ImageAngleUnsavedDescription says "You have unsaved camera angle adjustments or extra notes. Closing now will discard them."
+// in the language of msgs.
+//
+// Description in the unsaved changes dialog when closing the angle editor
+// with unsubmitted adjustments.
+func (msgs Messages) ImageAngleUnsavedDescription() string {
+	return Catalog.Format(msgs.locale, "imageAngleUnsavedDescription", nil)
+}
+
+// ImageAngleSubmit says "Generate"
 // in the language the app shows.
 //
 // Primary submit button label to generate a new camera angle.
 func ImageAngleSubmit() string { return In(i18n.Locale()).ImageAngleSubmit() }
 
-// ImageAngleSubmit says "Generate new angle"
+// ImageAngleSubmit says "Generate"
 // in the language of msgs.
 //
 // Primary submit button label to generate a new camera angle.
@@ -24492,30 +24398,30 @@ func (msgs Messages) ImageEditorInpaintToolGroupAria() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintToolGroupAria", nil)
 }
 
-// ImageEditorInpaintToolBrush says "Brush"
+// ImageEditorInpaintToolBrush says "Brush (B)"
 // in the language the app shows.
 //
-// Button label for activating the mask painting brush tool.
+// Tooltip and accessible label for activating the mask painting brush tool.
 func ImageEditorInpaintToolBrush() string { return In(i18n.Locale()).ImageEditorInpaintToolBrush() }
 
-// ImageEditorInpaintToolBrush says "Brush"
+// ImageEditorInpaintToolBrush says "Brush (B)"
 // in the language of msgs.
 //
-// Button label for activating the mask painting brush tool.
+// Tooltip and accessible label for activating the mask painting brush tool.
 func (msgs Messages) ImageEditorInpaintToolBrush() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintToolBrush", nil)
 }
 
-// ImageEditorInpaintToolEraser says "Eraser"
+// ImageEditorInpaintToolEraser says "Eraser (E)"
 // in the language the app shows.
 //
-// Button label for activating the mask erasing tool.
+// Tooltip and accessible label for activating the mask erasing tool.
 func ImageEditorInpaintToolEraser() string { return In(i18n.Locale()).ImageEditorInpaintToolEraser() }
 
-// ImageEditorInpaintToolEraser says "Eraser"
+// ImageEditorInpaintToolEraser says "Eraser (E)"
 // in the language of msgs.
 //
-// Button label for activating the mask erasing tool.
+// Tooltip and accessible label for activating the mask erasing tool.
 func (msgs Messages) ImageEditorInpaintToolEraser() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintToolEraser", nil)
 }
@@ -24536,13 +24442,13 @@ func (msgs Messages) ImageEditorInpaintBrushSizeAria() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintBrushSizeAria", nil)
 }
 
-// ImageEditorInpaintUndo says "Undo stroke"
+// ImageEditorInpaintUndo says "Undo stroke (Ctrl+Z)"
 // in the language the app shows.
 //
 // Accessible label and tooltip for undoing the last local mask stroke.
 func ImageEditorInpaintUndo() string { return In(i18n.Locale()).ImageEditorInpaintUndo() }
 
-// ImageEditorInpaintUndo says "Undo stroke"
+// ImageEditorInpaintUndo says "Undo stroke (Ctrl+Z)"
 // in the language of msgs.
 //
 // Accessible label and tooltip for undoing the last local mask stroke.
@@ -24550,14 +24456,14 @@ func (msgs Messages) ImageEditorInpaintUndo() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintUndo", nil)
 }
 
-// ImageEditorInpaintRedo says "Redo stroke"
+// ImageEditorInpaintRedo says "Redo stroke (Ctrl+Shift+Z)"
 // in the language the app shows.
 //
 // Accessible label and tooltip for redoing the last undone local mask
 // stroke.
 func ImageEditorInpaintRedo() string { return In(i18n.Locale()).ImageEditorInpaintRedo() }
 
-// ImageEditorInpaintRedo says "Redo stroke"
+// ImageEditorInpaintRedo says "Redo stroke (Ctrl+Shift+Z)"
 // in the language of msgs.
 //
 // Accessible label and tooltip for redoing the last undone local mask
@@ -24569,15 +24475,35 @@ func (msgs Messages) ImageEditorInpaintRedo() string {
 // ImageEditorInpaintClear says "Clear"
 // in the language the app shows.
 //
-// Button label for clearing the painted mask in the inpaint editor.
+// Accessible label and tooltip for clearing the painted mask in the inpaint
+// editor.
 func ImageEditorInpaintClear() string { return In(i18n.Locale()).ImageEditorInpaintClear() }
 
 // ImageEditorInpaintClear says "Clear"
 // in the language of msgs.
 //
-// Button label for clearing the painted mask in the inpaint editor.
+// Accessible label and tooltip for clearing the painted mask in the inpaint
+// editor.
 func (msgs Messages) ImageEditorInpaintClear() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintClear", nil)
+}
+
+// ImageEditorInpaintUnsavedDescription says "You have unsaved mask strokes or prompt text. Closing now will discard them."
+// in the language the app shows.
+//
+// Description in the unsaved changes dialog when closing the image inpaint
+// editor with mask strokes or prompt text.
+func ImageEditorInpaintUnsavedDescription() string {
+	return In(i18n.Locale()).ImageEditorInpaintUnsavedDescription()
+}
+
+// ImageEditorInpaintUnsavedDescription says "You have unsaved mask strokes or prompt text. Closing now will discard them."
+// in the language of msgs.
+//
+// Description in the unsaved changes dialog when closing the image inpaint
+// editor with mask strokes or prompt text.
+func (msgs Messages) ImageEditorInpaintUnsavedDescription() string {
+	return Catalog.Format(msgs.locale, "imageEditorInpaintUnsavedDescription", nil)
 }
 
 // ImageEditorInpaintOverlayAria says "Inpaint mask canvas"
@@ -24626,13 +24552,13 @@ func (msgs Messages) ImageEditorInpaintPromptAria() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintPromptAria", nil)
 }
 
-// ImageEditorInpaintConfirm says "Start Inpaint"
+// ImageEditorInpaintConfirm says "Generate"
 // in the language the app shows.
 //
 // Primary submit button label in the inpaint editor.
 func ImageEditorInpaintConfirm() string { return In(i18n.Locale()).ImageEditorInpaintConfirm() }
 
-// ImageEditorInpaintConfirm says "Start Inpaint"
+// ImageEditorInpaintConfirm says "Generate"
 // in the language of msgs.
 //
 // Primary submit button label in the inpaint editor.
@@ -24794,14 +24720,14 @@ func (msgs Messages) ImageEditorInpaintCommitFailed() string {
 	return Catalog.Format(msgs.locale, "imageEditorInpaintCommitFailed", nil)
 }
 
-// NodeCropName says "{name} Crop"
+// NodeCropName says "{name} · Crop"
 // in the language the app shows.
 //
 // Default automatic node name for an image node created by cropping a
 // source image node.
 func NodeCropName(name string) string { return In(i18n.Locale()).NodeCropName(name) }
 
-// NodeCropName says "{name} Crop"
+// NodeCropName says "{name} · Crop"
 // in the language of msgs.
 //
 // Default automatic node name for an image node created by cropping a
@@ -24810,14 +24736,14 @@ func (msgs Messages) NodeCropName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeCropName", map[string]any{"name": name})
 }
 
-// NodeAnnotateName says "{name} Annotate"
+// NodeAnnotateName says "{name} · Annotate"
 // in the language the app shows.
 //
 // Default automatic node name for an image node created by annotating a
 // source image node.
 func NodeAnnotateName(name string) string { return In(i18n.Locale()).NodeAnnotateName(name) }
 
-// NodeAnnotateName says "{name} Annotate"
+// NodeAnnotateName says "{name} · Annotate"
 // in the language of msgs.
 //
 // Default automatic node name for an image node created by annotating a
@@ -24826,14 +24752,14 @@ func (msgs Messages) NodeAnnotateName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeAnnotateName", map[string]any{"name": name})
 }
 
-// NodeAngleName says "{name} Angle"
+// NodeAngleName says "{name} · Angle"
 // in the language the app shows.
 //
 // Default automatic node name for an image node created by changing the
 // camera angle of a source image node.
 func NodeAngleName(name string) string { return In(i18n.Locale()).NodeAngleName(name) }
 
-// NodeAngleName says "{name} Angle"
+// NodeAngleName says "{name} · Angle"
 // in the language of msgs.
 //
 // Default automatic node name for an image node created by changing the
@@ -24842,14 +24768,14 @@ func (msgs Messages) NodeAngleName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeAngleName", map[string]any{"name": name})
 }
 
-// NodeInpaintName says "{name} Inpaint"
+// NodeInpaintName says "{name} · Inpaint"
 // in the language the app shows.
 //
 // Default automatic node name for an image node created by inpainting a
 // source image node.
 func NodeInpaintName(name string) string { return In(i18n.Locale()).NodeInpaintName(name) }
 
-// NodeInpaintName says "{name} Inpaint"
+// NodeInpaintName says "{name} · Inpaint"
 // in the language of msgs.
 //
 // Default automatic node name for an image node created by inpainting a
@@ -24858,14 +24784,14 @@ func (msgs Messages) NodeInpaintName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeInpaintName", map[string]any{"name": name})
 }
 
-// NodeFirstFrameName says "{name} First Frame"
+// NodeFirstFrameName says "{name} · First Frame"
 // in the language the app shows.
 //
 // Default automatic node name for an image node created by extracting the
 // first frame of a source video node.
 func NodeFirstFrameName(name string) string { return In(i18n.Locale()).NodeFirstFrameName(name) }
 
-// NodeFirstFrameName says "{name} First Frame"
+// NodeFirstFrameName says "{name} · First Frame"
 // in the language of msgs.
 //
 // Default automatic node name for an image node created by extracting the
@@ -24874,14 +24800,14 @@ func (msgs Messages) NodeFirstFrameName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeFirstFrameName", map[string]any{"name": name})
 }
 
-// NodeLastFrameName says "{name} Last Frame"
+// NodeLastFrameName says "{name} · Last Frame"
 // in the language the app shows.
 //
 // Default automatic node name for an image node created by extracting the
 // last frame of a source video node.
 func NodeLastFrameName(name string) string { return In(i18n.Locale()).NodeLastFrameName(name) }
 
-// NodeLastFrameName says "{name} Last Frame"
+// NodeLastFrameName says "{name} · Last Frame"
 // in the language of msgs.
 //
 // Default automatic node name for an image node created by extracting the
@@ -24890,14 +24816,14 @@ func (msgs Messages) NodeLastFrameName(name string) string {
 	return Catalog.Format(msgs.locale, "nodeLastFrameName", map[string]any{"name": name})
 }
 
-// NodeFrameName says "{name} Frame"
+// NodeFrameName says "{name} · Frame"
 // in the language the app shows.
 //
 // Default automatic node name for an image node created by extracting a
 // frame at a timestamp from a source video node.
 func NodeFrameName(name string) string { return In(i18n.Locale()).NodeFrameName(name) }
 
-// NodeFrameName says "{name} Frame"
+// NodeFrameName says "{name} · Frame"
 // in the language of msgs.
 //
 // Default automatic node name for an image node created by extracting a
@@ -25910,120 +25836,6 @@ func ViewerDerivationParamOutputSize() string {
 // Row label for derived output pixel dimensions in the source info panel.
 func (msgs Messages) ViewerDerivationParamOutputSize() string {
 	return Catalog.Format(msgs.locale, "viewerDerivationParamOutputSize", nil)
-}
-
-// ViewerDerivationParamAnnotationCount says "Annotations"
-// in the language the app shows.
-//
-// Row label for the number of annotations drawn on an annotated image
-// derivation.
-func ViewerDerivationParamAnnotationCount() string {
-	return In(i18n.Locale()).ViewerDerivationParamAnnotationCount()
-}
-
-// ViewerDerivationParamAnnotationCount says "Annotations"
-// in the language of msgs.
-//
-// Row label for the number of annotations drawn on an annotated image
-// derivation.
-func (msgs Messages) ViewerDerivationParamAnnotationCount() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamAnnotationCount", nil)
-}
-
-// ViewerDerivationParamToolsUsed says "Tools Used"
-// in the language the app shows.
-//
-// Row label for the annotation tools used on an annotated image derivation.
-func ViewerDerivationParamToolsUsed() string {
-	return In(i18n.Locale()).ViewerDerivationParamToolsUsed()
-}
-
-// ViewerDerivationParamToolsUsed says "Tools Used"
-// in the language of msgs.
-//
-// Row label for the annotation tools used on an annotated image derivation.
-func (msgs Messages) ViewerDerivationParamToolsUsed() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationParamToolsUsed", nil)
-}
-
-// ViewerDerivationToolBrush says "Brush"
-// in the language the app shows.
-//
-// Localized name of the brush annotation tool in the derivation source info
-// panel.
-func ViewerDerivationToolBrush() string { return In(i18n.Locale()).ViewerDerivationToolBrush() }
-
-// ViewerDerivationToolBrush says "Brush"
-// in the language of msgs.
-//
-// Localized name of the brush annotation tool in the derivation source info
-// panel.
-func (msgs Messages) ViewerDerivationToolBrush() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationToolBrush", nil)
-}
-
-// ViewerDerivationToolArrow says "Arrow"
-// in the language the app shows.
-//
-// Localized name of the arrow annotation tool in the derivation source info
-// panel.
-func ViewerDerivationToolArrow() string { return In(i18n.Locale()).ViewerDerivationToolArrow() }
-
-// ViewerDerivationToolArrow says "Arrow"
-// in the language of msgs.
-//
-// Localized name of the arrow annotation tool in the derivation source info
-// panel.
-func (msgs Messages) ViewerDerivationToolArrow() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationToolArrow", nil)
-}
-
-// ViewerDerivationToolRect says "Rectangle"
-// in the language the app shows.
-//
-// Localized name of the rectangle annotation tool in the derivation source
-// info panel.
-func ViewerDerivationToolRect() string { return In(i18n.Locale()).ViewerDerivationToolRect() }
-
-// ViewerDerivationToolRect says "Rectangle"
-// in the language of msgs.
-//
-// Localized name of the rectangle annotation tool in the derivation source
-// info panel.
-func (msgs Messages) ViewerDerivationToolRect() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationToolRect", nil)
-}
-
-// ViewerDerivationToolEllipse says "Ellipse"
-// in the language the app shows.
-//
-// Localized name of the ellipse annotation tool in the derivation source
-// info panel.
-func ViewerDerivationToolEllipse() string { return In(i18n.Locale()).ViewerDerivationToolEllipse() }
-
-// ViewerDerivationToolEllipse says "Ellipse"
-// in the language of msgs.
-//
-// Localized name of the ellipse annotation tool in the derivation source
-// info panel.
-func (msgs Messages) ViewerDerivationToolEllipse() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationToolEllipse", nil)
-}
-
-// ViewerDerivationToolText says "Text"
-// in the language the app shows.
-//
-// Localized name of the text annotation tool in the derivation source info
-// panel.
-func ViewerDerivationToolText() string { return In(i18n.Locale()).ViewerDerivationToolText() }
-
-// ViewerDerivationToolText says "Text"
-// in the language of msgs.
-//
-// Localized name of the text annotation tool in the derivation source info
-// panel.
-func (msgs Messages) ViewerDerivationToolText() string {
-	return Catalog.Format(msgs.locale, "viewerDerivationToolText", nil)
 }
 
 // ViewerDerivationParamSourceSize says "Original Size"
@@ -29504,13 +29316,13 @@ func (msgs Messages) MediaEditorUnsavedTitle() string {
 	return Catalog.Format(msgs.locale, "mediaEditorUnsavedTitle", nil)
 }
 
-// MediaEditorUnsavedSubtitle says "Current adjustments have not been submitted yet"
+// MediaEditorUnsavedSubtitle says "Unsaved edits will be discarded"
 // in the language the app shows.
 //
 // Subtitle of the unsaved changes confirmation dialog in media editors.
 func MediaEditorUnsavedSubtitle() string { return In(i18n.Locale()).MediaEditorUnsavedSubtitle() }
 
-// MediaEditorUnsavedSubtitle says "Current adjustments have not been submitted yet"
+// MediaEditorUnsavedSubtitle says "Unsaved edits will be discarded"
 // in the language of msgs.
 //
 // Subtitle of the unsaved changes confirmation dialog in media editors.
@@ -31548,90 +31360,6 @@ func VideoOverlayTextColorLabel() string { return In(i18n.Locale()).VideoOverlay
 // Label for the 6-color high-contrast swatch row.
 func (msgs Messages) VideoOverlayTextColorLabel() string {
 	return Catalog.Format(msgs.locale, "videoOverlayTextColorLabel", nil)
-}
-
-// VideoOverlayTextColorWhite says "White"
-// in the language the app shows.
-//
-// Accessible label for the white text color swatch.
-func VideoOverlayTextColorWhite() string { return In(i18n.Locale()).VideoOverlayTextColorWhite() }
-
-// VideoOverlayTextColorWhite says "White"
-// in the language of msgs.
-//
-// Accessible label for the white text color swatch.
-func (msgs Messages) VideoOverlayTextColorWhite() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextColorWhite", nil)
-}
-
-// VideoOverlayTextColorAmber says "Amber"
-// in the language the app shows.
-//
-// Accessible label for the amber text color swatch.
-func VideoOverlayTextColorAmber() string { return In(i18n.Locale()).VideoOverlayTextColorAmber() }
-
-// VideoOverlayTextColorAmber says "Amber"
-// in the language of msgs.
-//
-// Accessible label for the amber text color swatch.
-func (msgs Messages) VideoOverlayTextColorAmber() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextColorAmber", nil)
-}
-
-// VideoOverlayTextColorBlack says "Black"
-// in the language the app shows.
-//
-// Accessible label for the black text color swatch.
-func VideoOverlayTextColorBlack() string { return In(i18n.Locale()).VideoOverlayTextColorBlack() }
-
-// VideoOverlayTextColorBlack says "Black"
-// in the language of msgs.
-//
-// Accessible label for the black text color swatch.
-func (msgs Messages) VideoOverlayTextColorBlack() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextColorBlack", nil)
-}
-
-// VideoOverlayTextColorRed says "Red"
-// in the language the app shows.
-//
-// Accessible label for the red text color swatch.
-func VideoOverlayTextColorRed() string { return In(i18n.Locale()).VideoOverlayTextColorRed() }
-
-// VideoOverlayTextColorRed says "Red"
-// in the language of msgs.
-//
-// Accessible label for the red text color swatch.
-func (msgs Messages) VideoOverlayTextColorRed() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextColorRed", nil)
-}
-
-// VideoOverlayTextColorGreen says "Green"
-// in the language the app shows.
-//
-// Accessible label for the green text color swatch.
-func VideoOverlayTextColorGreen() string { return In(i18n.Locale()).VideoOverlayTextColorGreen() }
-
-// VideoOverlayTextColorGreen says "Green"
-// in the language of msgs.
-//
-// Accessible label for the green text color swatch.
-func (msgs Messages) VideoOverlayTextColorGreen() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextColorGreen", nil)
-}
-
-// VideoOverlayTextColorBlue says "Blue"
-// in the language the app shows.
-//
-// Accessible label for the blue text color swatch.
-func VideoOverlayTextColorBlue() string { return In(i18n.Locale()).VideoOverlayTextColorBlue() }
-
-// VideoOverlayTextColorBlue says "Blue"
-// in the language of msgs.
-//
-// Accessible label for the blue text color swatch.
-func (msgs Messages) VideoOverlayTextColorBlue() string {
-	return Catalog.Format(msgs.locale, "videoOverlayTextColorBlue", nil)
 }
 
 // VideoOverlayTextBackdropLabel says "Backdrop"

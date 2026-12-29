@@ -481,7 +481,7 @@ def _assert_overlay_modal_layout(
           '.media-editor-style-presets',
           '[data-testid=video-overlay-font-trigger]',
           '[data-testid=video-overlay-font-size-slider]',
-          '.media-editor-swatches',
+          '.ink-color-swatches',
           '[data-testid=video-overlay-opacity-slider]',
           '.media-editor-seg.is-three',
           '.media-editor-pos-layout',

@@ -71,8 +71,6 @@ const sampleAnnotatePayload = (): ImageAnnotateCommitPayload => ({
   params: {
     source_width: 1280,
     source_height: 720,
-    annotation_count: 3,
-    tools_used: ["brush", "arrow", "text"],
   },
 });
 
@@ -228,8 +226,6 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       params_json: JSON.stringify({
         source_width: 1280,
         source_height: 720,
-        annotation_count: 2,
-        tools_used: ["brush", "text"],
       }),
       created_at: 10,
       inputs: [],
@@ -326,8 +322,6 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       params_json: JSON.stringify({
         source_width: 1280,
         source_height: 720,
-        annotation_count: 3,
-        tools_used: ["brush", "arrow", "rect", "ellipse", "text"],
       }),
       created_at: 12,
       inputs: [
@@ -361,18 +355,15 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       expect(view.byTestID("viewer-derivation-operation").textContent).toContain("图片批注");
       expect(panel.querySelector("table caption")?.textContent).toBe("批注参数");
       expect(view.byTestID("viewer-parameter-output_size").textContent).toContain("1280×720");
-      expect(view.byTestID("viewer-parameter-annotation_count").textContent).toContain("3");
-      expect(view.byTestID("viewer-parameter-tools_used").textContent).toContain(
-        "画笔、箭头、矩形、椭圆、文字",
-      );
-      expect(view.queryTestID("viewer-parameter-raw-tools_used")).toBeNull();
+      expect(view.queryTestID("viewer-parameter-annotation_count")).toBeNull();
+      expect(view.queryTestID("viewer-parameter-tools_used")).toBeNull();
       expect(view.queryTestID("viewer-metadata-model")).toBeNull();
       expect(view.queryTestID("viewer-metadata-prompt")).toBeNull();
       expect(view.queryTestID("viewer-apply-config")).toBeNull();
       expect(view.byTestID("metadata-input-0").textContent).toContain("被批注原图.png");
       await view.unmount();
 
-      // 英文环境使用英文工具名与逗号拼接
+      // 英文环境使用英文操作标题与参数表标题
       setLocaleForTest("en");
       const enView = await openViewer({
         assetID: "asset-ann",
@@ -386,12 +377,10 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
       expect(
         enView.byTestID("viewer-metadata-panel").querySelector("table caption")?.textContent,
       ).toBe("Annotation Parameters");
-      expect(enView.byTestID("viewer-parameter-tools_used").textContent).toContain(
-        "Brush, Arrow, Rectangle, Ellipse, Text",
-      );
+      expect(enView.byTestID("viewer-parameter-output_size").textContent).toContain("1280×720");
       await enView.unmount();
 
-      // 未知操作回退通用「处理参数」标题，非法参数/空工具数组/非法工具名均复用 viewerMetaParamsParseError
+      // 未知操作回退通用「处理参数」标题，非法尺寸参数均复用 viewerMetaParamsParseError
       setLocaleForTest("zh-Hans");
       const messages = activeMessages();
       for (const badParams of [
@@ -399,26 +388,10 @@ describe("MediaViewer annotate entries, dual-zone anchoring, and source info", (
         JSON.stringify({
           source_width: 0,
           source_height: 720,
-          annotation_count: 1,
-          tools_used: ["brush"],
         }),
         JSON.stringify({
           source_width: 1280,
-          source_height: 720,
-          annotation_count: 0,
-          tools_used: ["brush"],
-        }),
-        JSON.stringify({
-          source_width: 1280,
-          source_height: 720,
-          annotation_count: 1,
-          tools_used: [],
-        }),
-        JSON.stringify({
-          source_width: 1280,
-          source_height: 720,
-          annotation_count: 1,
-          tools_used: ["laser"],
+          source_height: -1,
         }),
       ]) {
         const res = resolveDerivationParameterRows(
@@ -752,8 +725,6 @@ describe("Shared derived image coordinator for annotate mode and stale session g
     expect(JSON.parse(upload.searchParams.get("params") ?? "{}")).toEqual({
       source_width: 1280,
       source_height: 720,
-      annotation_count: 3,
-      tools_used: ["brush", "arrow", "text"],
     });
     expect(Number(upload.searchParams.get("x"))).toBe(360);
     expect(Number(upload.searchParams.get("y"))).toBe(250);

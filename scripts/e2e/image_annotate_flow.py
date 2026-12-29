@@ -1,4 +1,4 @@
-"""图片涂鸦与批注、查看器 8 圆钮双区锚定及多语言/窄视口布局 E2E 共享流程"""
+"""图片涂鸦与批注、查看器 3+2 双区圆钮锚定及多语言/窄视口布局 E2E 共享流程"""
 
 from __future__ import annotations
 
@@ -10,6 +10,20 @@ from typing import Any
 from e2e import db, dom, providers
 from e2e.harness import Automation, SuiteContext, wait_for
 from e2e.i18n_checks import assert_no_cjk
+from e2e.image_editor_helpers import (
+    VIS_ALL,
+    VIS_FOCUSED,
+    VIS_HIDDEN,
+    boxes_overlap,
+    click_editor_footer_button,
+    ensure_focus,
+    install_new_edge_probe,
+    open_node_viewer,
+    rects_overlap,
+    select_visibility,
+    wait_editor_ready,
+    wait_new_edge_probe_gone,
+)
 from e2e.media_fixtures import sha256_hex, write_png
 from e2e.remote_desktop import (
     BTN_LEFT,
@@ -23,13 +37,6 @@ from e2e.remote_desktop import (
     RemoteDesktopSession,
     read_png_rgba,
 )
-
-
-VIS_TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
-VIS_MENU = "[data-testid=canvas-connection-visibility-menu]"
-VIS_ALL = "[data-testid=canvas-connection-visibility-all]"
-VIS_FOCUSED = "[data-testid=canvas-connection-visibility-focused]"
-VIS_HIDDEN = "[data-testid=canvas-connection-visibility-hidden]"
 
 
 def _count_changed_pixels(
@@ -63,90 +70,14 @@ def _count_changed_pixels(
     return changed
 
 
-def rects_overlap(a: dict[str, float], b: dict[str, float], tol: float = 0.5) -> bool:
-    return (
-        a["left"] < b["right"] - tol
-        and a["right"] > b["left"] + tol
-        and a["top"] < b["bottom"] - tol
-        and a["bottom"] > b["top"] + tol
-    )
-
-
-def boxes_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
-    return not (
-        a["x"] + a["width"] <= b["x"]
-        or b["x"] + b["width"] <= a["x"]
-        or a["y"] + a["height"] <= b["y"]
-        or b["y"] + b["height"] <= a["y"]
-    )
-
-
-def ensure_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
-
-
-def select_visibility(
-    automation: Automation, rd: RemoteDesktopSession, item: str, label: str
-) -> None:
-    rd.click_selector(automation, VIS_TRIGGER)
-    dom.wait_selector(automation, VIS_MENU, "connection visibility menu", visible=True)
-    rd.click_selector(automation, item)
-    dom.wait_selector(automation, VIS_MENU, "connection visibility menu close", absent=True)
-    wait_for(
-        automation,
-        f"return document.querySelector({json.dumps(VIS_TRIGGER)})?.getAttribute('aria-label')==={json.dumps(label)};",
-        f"connection visibility {label}",
-    )
-
-
-def wait_editor_ready(
-    automation: Automation,
-    expected_w: int,
-    expected_h: int,
-    overlay_selector: str,
-    label: str,
-) -> None:
-    dom.wait_selector(automation, "[data-testid=image-editor-stage]", f"{label} stage", visible=True)
-    wait_for(
-        automation,
-        "const img=document.querySelector('[data-testid=image-editor-stage] img');"
-        f"return Boolean(img&&img.complete&&img.naturalWidth==={expected_w}&&img.naturalHeight==={expected_h});",
-        f"{label} CORS image decoded",
-        timeout=10.0,
-    )
-    dom.wait_selector(automation, overlay_selector, f"{label} overlay mounted", visible=True)
-    assert dom.exists(automation, ".image-editor-checkerboard"), "transparent checkerboard missing"
-    assert not dom.exists(automation, ".image-editor-error-banner"), "unexpected editor error banner"
-
-
 def _wait_annotate_editor_ready(automation: Automation, expected_w: int, expected_h: int) -> None:
     wait_editor_ready(
         automation, expected_w, expected_h, "[data-testid=image-annotate-svg]", "annotate editor"
     )
 
 
-def click_editor_footer_button(automation: Automation, rd: RemoteDesktopSession, text: str) -> None:
-    rect = automation.eval(
-        f"const btn=[...document.querySelectorAll('.image-editor-footer button')]"
-        f".find(b=>b.textContent.trim()==={json.dumps(text)});"
-        f"if(!btn)throw new Error('missing footer button '+{json.dumps(text)});"
-        "btn.scrollIntoView({block:'nearest',inline:'nearest'});"
-        "const r=btn.getBoundingClientRect();"
-        "return {x:r.left+r.width/2,y:r.top+r.height/2};"
-    )
-    rd.click_point(automation, float(rect["x"]), float(rect["y"]))
-
-
 def _read_annotation_count(automation: Automation) -> int:
-    text = dom.text_of(automation, "[data-testid=image-annotate-count]")
-    digits = "".join(ch for ch in text if ch.isdigit())
-    assert digits, f"unexpected annotate count readout: {text!r}"
-    return int(digits)
+    return int(automation.eval("return document.querySelectorAll('[data-annotation-id]').length;"))
 
 
 def _wait_viewer_settled(automation: Automation, label: str) -> None:
@@ -174,7 +105,7 @@ def assert_viewer_orbs_and_drawer(
     open_drawer: bool = True,
     expected_orb_labels: list[str] | None = None,
 ) -> dict[str, Any]:
-    """断言单图查看器 6 枚舞台动作圆钮与 2 枚常驻圆钮全部可见且互不重叠，展开信息抽屉后两区工具与标题零重叠且无截断"""
+    """断言单图查看器 3 枚舞台动作圆钮与 2 枚常驻圆钮全部可见且互不重叠，展开信息抽屉后两区工具与标题零重叠且无截断"""
     dom.wait_selector(automation, "[data-testid=media-viewer]", f"{label} viewer", visible=True)
     _wait_viewer_settled(automation, f"{label} viewer initial")
 
@@ -373,14 +304,7 @@ def assert_annotate_editor_layout_clean(automation: Automation, label: str) -> N
         checkSingleRow("top-toolbar", topWrap, topBar ? [...topBar.querySelectorAll("button")] : []);
 
         const footer = dialog.querySelector(".image-editor-footer");
-        const footerLeft = footer?.querySelector(".image-annotate-footer-left");
-        if (footerLeft && footerLeft.scrollWidth > footerLeft.clientWidth + 1) {
-          violations.push({kind: "footer-left-horizontal-overflow", sw: footerLeft.scrollWidth, cw: footerLeft.clientWidth});
-        }
-        const footerItems = footer ? [
-          ...(footerLeft ? [footerLeft.querySelector("[data-testid=image-annotate-count]")] : []),
-          ...footer.querySelectorAll("button"),
-        ].filter(Boolean) : [];
+        const footerItems = footer ? [...footer.querySelectorAll("button")].filter(Boolean) : [];
         checkSingleRow("footer", footer, footerItems);
         return violations.slice(0, 30);
         """
@@ -466,7 +390,7 @@ def _draw_tool_stroke(
 
 
 def _select_color(automation: Automation, rd: RemoteDesktopSession, color: str) -> None:
-    selector = f'.image-annotate-swatch[data-annotate-color="{color}"]'
+    selector = f'.ink-color-swatch[data-ink-color="{color}"]'
     rd.click_selector(automation, selector)
     wait_for(
         automation,
@@ -476,11 +400,11 @@ def _select_color(automation: Automation, rd: RemoteDesktopSession, color: str) 
 
 
 def _select_size(automation: Automation, rd: RemoteDesktopSession, label: str) -> None:
-    selector = f'.image-annotate-size-btn[aria-label="{label}"]'
+    selector = f'[data-testid^="image-annotate-size-"][aria-label="{label}"]'
     rd.click_selector(automation, selector)
     wait_for(
         automation,
-        f"return document.querySelector({json.dumps(selector)})?.getAttribute('aria-pressed')==='true';",
+        f"return document.querySelector({json.dumps(selector)})?.getAttribute('aria-selected')==='true';",
         f"annotate size {label}",
     )
 
@@ -491,53 +415,6 @@ def _wait_tool(automation: Automation, tool: str) -> None:
         f"return document.querySelector('[data-testid=image-annotate-svg]')?.dataset.tool==={json.dumps(tool)};",
         f"annotate tool {tool}",
     )
-
-
-def install_new_edge_probe(automation: Automation, source_id: str) -> None:
-    prefix = json.dumps(f"{source_id}->")
-    automation.eval(
-        f"const prefix={prefix};"
-        "const probe={edgeId:null,seen:null,fadingAt:null,gone:null};"
-        "const check=()=>{const el=probe.edgeId"
-        "?document.querySelector('.react-flow__edge[data-id=\"'+probe.edgeId+'\"]')"
-        ":document.querySelector('.react-flow__edge[data-id^=\"'+prefix+'\"]');"
-        "if(el){const recent=el.classList.contains('is-recently-created'),"
-        "fading=el.classList.contains('is-recently-created-fading');"
-        "if(recent||fading){if(!probe.edgeId)probe.edgeId=el.getAttribute('data-id');"
-        "if(probe.seen===null)probe.seen=performance.now();"
-        "if(fading&&probe.fadingAt===null)probe.fadingAt=performance.now();}}"
-        "else if(probe.seen!==null&&probe.gone===null){probe.gone=performance.now();}};"
-        "const mo=new MutationObserver(check);"
-        "window.__derivedEdgeProbe={probe,mo};"
-        "mo.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});"
-        "check();return true;"
-    )
-
-
-def wait_new_edge_probe_gone(automation: Automation, label: str) -> dict[str, Any]:
-    wait_for(
-        automation,
-        "const s=window.__derivedEdgeProbe;return Boolean(s&&s.probe.edgeId&&s.probe.gone!==null);",
-        label,
-        timeout=5.0,
-        interval=0.03,
-    )
-    probe = automation.eval(
-        "const s=window.__derivedEdgeProbe;if(!s)return null;s.mo.disconnect();"
-        "delete window.__derivedEdgeProbe;return s.probe;"
-    )
-    assert probe is not None, label
-    return probe
-
-
-def open_node_viewer(automation: Automation, node_id: str) -> None:
-    card_rect = dom.rect_of(automation, f'[data-id="{node_id}"] .node-main-card')
-    dom.double_click(
-        automation,
-        f'[data-id="{node_id}"] .node-main-card',
-        point=(card_rect["left"] + card_rect["width"] * 0.8, card_rect["top"] + card_rect["height"] * 0.2),
-    )
-    dom.wait_selector(automation, "[data-testid=media-viewer]", "media viewer opened", visible=True)
 
 
 def run_image_annotate_flow(
@@ -555,10 +432,10 @@ def run_image_annotate_flow(
     source_name: str,
     media_root: Path,
 ) -> None:
-    """验收查看器 8 圆钮与标题零重叠、双入口批注、多工具组合与中文多行文字、像素烧录、隐藏回显、来源信息及双向撤销重做"""
+    """验收查看器 3+2 双区圆钮与标题零重叠、双入口批注、多工具组合与中文多行文字、像素烧录、隐藏回显、来源信息及双向撤销重做"""
     ensure_focus(automation, rd)
 
-    # 1. 构造含 2 个有效生成版本且带生成信息的画布图片节点，验收 8 枚圆钮与信息抽屉标题零重叠/无截断
+    # 1. 构造含 2 个有效生成版本且带生成信息的画布图片节点，验收 3+2 双区圆钮与信息抽屉标题零重叠/无截断
     provider_id = providers.ensure_minimax_provider(automation, name="MiniMax 批注验收", models=("image-01",))
     v1_path = write_png(temp_path / "annotate-ver-1.png", 320, 240, (68, 92, 138))
     v2_path = write_png(temp_path / "annotate-ver-2.png", 320, 240, (132, 86, 98))
@@ -603,7 +480,7 @@ def run_image_annotate_flow(
     assert _read_annotation_count(automation) == 0
     confirm_disabled = automation.eval(
         "return [...document.querySelectorAll('.image-editor-footer button')]"
-        ".find(b=>b.textContent.trim()==='确认批注')?.disabled ?? null;"
+        ".find(b=>b.textContent.trim()==='保存')?.disabled ?? null;"
     )
     assert confirm_disabled is True, confirm_disabled
     rd.press_keycode(KEY_ESC)
@@ -643,59 +520,57 @@ def run_image_annotate_flow(
     svg_rect = dom.rect_of(automation, "[data-testid=image-annotate-svg]")
     # 2. 多工具组合批注：画笔 + 箭头 + 矩形 + 椭圆 + 局部撤销/重做 + 中文多行文字
     _wait_tool(automation, "brush")
-    stroke_badges = automation.eval(
-        "return [...document.querySelectorAll('.image-annotate-size-btn')].map(el=>el.textContent.trim());"
+    stroke_labels = automation.eval(
+        "return [...document.querySelectorAll('[data-testid^=\"image-annotate-size-\"]')].map(el=>el.getAttribute('aria-label'));"
     )
-    assert stroke_badges == ["细", "中", "粗"], stroke_badges
+    assert stroke_labels == ["细", "中", "粗"], stroke_labels
     _select_color(automation, rd, "white")
     _select_size(automation, rd, "粗")
     _draw_tool_stroke(automation, rd, svg_rect, [(30, 32), (82, 74), (146, 36)])
-    wait_for(automation, "return document.querySelector('[data-testid=image-annotate-count]')?.textContent?.includes('1');", "brush count 1")
+    wait_for(automation, "return document.querySelectorAll('[data-annotation-id]').length===1;", "brush count 1")
 
     rd.press_keycode(KEY_A)
     _wait_tool(automation, "arrow")
     _select_color(automation, rd, "blue")
     _select_size(automation, rd, "粗")
     _draw_tool_stroke(automation, rd, svg_rect, [(228, 30), (358, 86)])
-    wait_for(automation, "return document.querySelector('[data-testid=image-annotate-count]')?.textContent?.includes('2');", "arrow count 2")
+    wait_for(automation, "return document.querySelectorAll('[data-annotation-id]').length===2;", "arrow count 2")
 
     rd.press_keycode(KEY_R)
     _wait_tool(automation, "rect")
     _select_color(automation, rd, "amber")
     _select_size(automation, rd, "中")
     _draw_tool_stroke(automation, rd, svg_rect, [(28, 178), (156, 268)])
-    wait_for(automation, "return document.querySelector('[data-testid=image-annotate-count]')?.textContent?.includes('3');", "rect count 3")
+    wait_for(automation, "return document.querySelectorAll('[data-annotation-id]').length===3;", "rect count 3")
 
     rd.press_keycode(KEY_O)
     _wait_tool(automation, "ellipse")
     _select_color(automation, rd, "green")
     _select_size(automation, rd, "中")
     _draw_tool_stroke(automation, rd, svg_rect, [(230, 180), (362, 268)])
-    wait_for(automation, "return document.querySelector('[data-testid=image-annotate-count]')?.textContent?.includes('4');", "ellipse count 4")
+    wait_for(automation, "return document.querySelectorAll('[data-annotation-id]').length===4;", "ellipse count 4")
 
     # 局部撤销/重做（不穿透到画布项目撤销栈）
     rd.press_keycode(KEY_Z, ctrl=True)
     wait_for(
         automation,
-        "return document.querySelector('[data-testid=image-annotate-count]')?.textContent?.includes('3')"
-        "&&document.querySelectorAll('[data-annotation-id]').length===3;",
+        "return document.querySelectorAll('[data-annotation-id]').length===3;",
         "local undo removes ellipse",
     )
     rd.press_keycode(KEY_Z, ctrl=True, shift=True)
     wait_for(
         automation,
-        "return document.querySelector('[data-testid=image-annotate-count]')?.textContent?.includes('4')"
-        "&&document.querySelectorAll('[data-annotation-id]').length===4;",
+        "return document.querySelectorAll('[data-annotation-id]').length===4;",
         "local redo restores ellipse",
     )
 
     # 中文多行文字批注（模拟 IME 组合输入与 Ctrl+Enter 结算）
     rd.press_keycode(KEY_T)
     _wait_tool(automation, "text")
-    font_badges = automation.eval(
-        "return [...document.querySelectorAll('.image-annotate-size-btn')].map(el=>el.textContent.trim());"
+    font_labels = automation.eval(
+        "return [...document.querySelectorAll('[data-testid^=\"image-annotate-size-\"]')].map(el=>el.getAttribute('aria-label'));"
     )
-    assert font_badges == ["小", "中", "大"], font_badges
+    assert font_labels == ["小", "中", "大"], font_labels
     _select_color(automation, rd, "white")
     _select_size(automation, rd, "中")
     text_client = _image_to_client(svg_rect, 400, 300, 112, 116)
@@ -715,7 +590,6 @@ def run_image_annotate_flow(
         "return ta.value;"
     )
     assert entered == chinese_text, repr(entered)
-    wait_for(automation, "return document.querySelector('[data-testid=image-annotate-count]')?.textContent?.includes('5');", "text draft count 5")
     rd.press_keycode(KEY_ENTER, ctrl=True)
     dom.wait_selector(automation, "[data-testid=image-annotate-text-input]", "inline text settled", absent=True)
     wait_for(automation, "return document.querySelectorAll('[data-annotation-id]').length===5;", "five SVG annotations committed")
@@ -734,28 +608,27 @@ def run_image_annotate_flow(
     assert_annotate_editor_layout_clean(automation, "annotate editor 1280x860")
     ctx.capture_scene(automation, "image-editing-03-annotate-editor.png")
 
-    # 3. 放弃确认框保护（有批注时点取消弹出确认框，选择「继续编辑」完整保留批注）
+    # 3. 放弃确认框保护（有批注时点取消弹出共享 3 键确认框，选择「继续编辑」完整保留批注）
     click_editor_footer_button(automation, rd, "取消")
-    wait_for(
+    dom.wait_selector(
         automation,
-        "return [...document.querySelectorAll('[role=dialog]')].some(d=>d.textContent.includes('放弃未保存批注？'));",
+        "[data-testid=image-annotate-unsaved-dialog]",
         "discard confirm dialog shown",
+        visible=True,
     )
-    automation.eval(
-        "const keep=[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='继续编辑');"
-        "if(!keep)throw new Error('missing keep editing button');keep.click();return true;"
-    )
-    wait_for(
+    rd.click_selector(automation, "[data-testid=image-annotate-unsaved-keep]")
+    dom.wait_selector(
         automation,
-        "return ![...document.querySelectorAll('[role=dialog]')].some(d=>d.textContent.includes('放弃未保存批注？'));",
+        "[data-testid=image-annotate-unsaved-dialog]",
         "discard confirm closed",
+        absent=True,
     )
     assert dom.exists(automation, "[data-testid=image-editor-stage]")
     assert _read_annotation_count(automation) == 5
 
     # 4. 提交确认并安装新边回显探针，断言同步落盘无新增任务
     install_new_edge_probe(automation, source_id)
-    click_editor_footer_button(automation, rd, "确认批注")
+    click_editor_footer_button(automation, rd, "保存")
     dom.wait_selector(automation, "[data-testid=image-editor-stage]", "annotate editor closed after confirm", absent=True)
     wait_for(
         automation,
@@ -772,7 +645,7 @@ def run_image_annotate_flow(
     ann_name = str(ann_entry["node"]["name"])
 
     assert dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] == []
-    assert ann_name == f"{source_name} 批注", ann_name
+    assert ann_name == f"{source_name} · 批注", ann_name
     assert ann_entry["node"]["name_is_auto"] is True
     assert ann_entry["node"]["type_locked"] is True
     assert ann_entry["node"]["media"]["has_metadata"] is False
@@ -841,8 +714,6 @@ def run_image_annotate_flow(
     assert deriv_params == {
         "source_width": 400,
         "source_height": 300,
-        "annotation_count": 5,
-        "tools_used": ["brush", "arrow", "rect", "ellipse", "text"],
     }, deriv_params
 
     # 6. 切至「仅当前节点」核验正常普通引用连线可见，再核验右键无「保存提示词」及大查看器「来源信息」抽屉
@@ -889,8 +760,7 @@ def run_image_annotate_flow(
     assert "图片批注" in drawer_check["op"], drawer_check
     assert drawer_check["caption"] == "批注参数", drawer_check
     assert "生成参数" not in drawer_check["text"] and "裁剪参数" not in drawer_check["text"], drawer_check
-    assert "400×300" in drawer_check["text"] and "5" in drawer_check["text"], drawer_check
-    assert "画笔、箭头、矩形、椭圆、文字" in drawer_check["text"], drawer_check
+    assert "400×300" in drawer_check["text"], drawer_check
     assert not drawer_check["hasApply"] and not drawer_check["hasModel"] and not drawer_check["hasCopyPrompt"], drawer_check
     assert drawer_check["titleScrollWidth"] <= drawer_check["titleClientWidth"] + 1, drawer_check
     assert not rects_overlap(drawer_check["toolsRect"], drawer_check["titleRect"]), drawer_check
@@ -951,7 +821,7 @@ def verify_image_annotate_i18n_and_viewer(
     *,
     label_suffix: str = "",
 ) -> None:
-    """在当前语言与视口（1280×860 或 860×560）下验收查看器 8 圆钮/标题与批注编辑器单行布局"""
+    """在当前语言与视口（1280×860 或 860×560）下验收查看器 3+2 双区圆钮/标题与批注编辑器单行布局"""
     scope = f"{tag}{label_suffix}"
     slug = scope.lower().replace(" ", "-")
     if dom.exists(automation, "[data-testid=node-configuration-dock]"):

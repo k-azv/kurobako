@@ -6,7 +6,6 @@ import {
   ANNOTATE_DEFAULT_COLOR,
   ANNOTATE_DEFAULT_SIZE,
   clearAnnotations,
-  collectToolsUsed,
   computeAnnotationMetrics,
   createAnnotationHistoryState,
   createArrowAnnotation,
@@ -310,9 +309,6 @@ describe("imageAnnotateEngine", () => {
     history = undoAnnotationHistory(history);
     history = pushAnnotationSnapshot(history, [text]);
     expect(history.future).toEqual([]);
-
-    // tools_used 去重并严格按固定顺序输出
-    expect(collectToolsUsed([text, rect, arrow, rect, text])).toEqual(["arrow", "rect", "text"]);
   });
 
   test("keeps ellipse and diagonal brush/arrow strokes intersecting the image, returns same ref on zero delta, and hit-tests quadratic brush midpoints", async () => {
@@ -691,8 +687,6 @@ describe("imageAnnotateEngine", () => {
       if (pngRes.ok) {
         expect(pngRes.fileName).toBe("clip-annotate.png");
         expect(pngRes.mimeType).toBe("image/png");
-        expect(pngRes.toolsUsed).toEqual(["rect", "text"]);
-        expect(pngRes.annotationCount).toBe(2);
       }
       expect(ops[0]).toBe("drawImage");
       expect(ops).toContain("clip");

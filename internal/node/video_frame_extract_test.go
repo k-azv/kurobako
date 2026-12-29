@@ -293,7 +293,7 @@ func TestPrepareVideoFrameNodeNamingArchiveDerivationAndLockedHistory(t *testing
 	}
 
 	first := prepare(sourceAsset.ID, "first", 0)
-	if first.Node.Name != "镜头:01/测试 首帧" || !first.Node.NameIsAuto ||
+	if first.Node.Name != "镜头:01/测试 · 首帧" || !first.Node.NameIsAuto ||
 		first.Node.Type != "image" || !first.Node.TypeLocked ||
 		first.Node.SelectedVersionID != "" || first.Node.NextVersionNumber != 1 ||
 		first.Node.Media == nil || first.Node.Media.Name != "镜头-01-测试-frame-first.png" ||
@@ -338,11 +338,11 @@ func TestPrepareVideoFrameNodeNamingArchiveDerivationAndLockedHistory(t *testing
 	}
 
 	secondFirst := prepare(sourceAsset.ID, "first", 0)
-	if secondFirst.Node.Name != "镜头:01/测试 首帧 2" || !secondFirst.Node.NameIsAuto {
+	if secondFirst.Node.Name != "镜头:01/测试 · 首帧 2" || !secondFirst.Node.NameIsAuto {
 		t.Fatalf("second first name = %q", secondFirst.Node.Name)
 	}
 	last := prepare(sourceAsset.ID, "last", 0)
-	if last.Node.Name != "镜头:01/测试 尾帧" ||
+	if last.Node.Name != "镜头:01/测试 · 尾帧" ||
 		last.Node.Media == nil || last.Node.Media.Name != "镜头-01-测试-frame-last.png" {
 		t.Fatalf("last node = %#v media=%#v", last.Node, last.Node.Media)
 	}
@@ -360,7 +360,7 @@ func TestPrepareVideoFrameNodeNamingArchiveDerivationAndLockedHistory(t *testing
 		t.Fatalf("current params = %#v", currentPrepared.Params)
 	}
 	current := persist(sourceAsset.ID, currentPrepared)
-	if current.Node.Name != "镜头:01/测试 抽帧" ||
+	if current.Node.Name != "镜头:01/测试 · 抽帧" ||
 		current.Node.Media == nil || current.Node.Media.Name != "镜头-01-测试-frame-00m00s100ms.png" {
 		t.Fatalf("current node = %#v media=%#v", current.Node, current.Node.Media)
 	}
@@ -387,17 +387,17 @@ func TestPrepareVideoFrameNodeNamingArchiveDerivationAndLockedHistory(t *testing
 	// 英文界面冻结名称与空白源名回退
 	testLocale.Store("en")
 	enFirst := prepare(sourceAsset.ID, "first", 0)
-	if enFirst.Node.Name != "镜头:01/测试 First Frame" ||
+	if enFirst.Node.Name != "镜头:01/测试 · First Frame" ||
 		enFirst.Node.Media == nil || enFirst.Node.Media.Name != "镜头-01-测试-frame-first.png" {
 		t.Fatalf("en first node = %#v media=%#v", enFirst.Node, enFirst.Node.Media)
 	}
 	enLast := prepare(sourceAsset.ID, "last", 0)
-	if enLast.Node.Name != "镜头:01/测试 Last Frame" ||
+	if enLast.Node.Name != "镜头:01/测试 · Last Frame" ||
 		enLast.Node.Media == nil || enLast.Node.Media.Name != "镜头-01-测试-frame-last.png" {
 		t.Fatalf("en last node = %#v media=%#v", enLast.Node, enLast.Node.Media)
 	}
 	enCurrent := prepare(sourceAsset.ID, "current", 150)
-	if enCurrent.Node.Name != "镜头:01/测试 Frame" ||
+	if enCurrent.Node.Name != "镜头:01/测试 · Frame" ||
 		enCurrent.Node.Media == nil || enCurrent.Node.Media.Name != "镜头-01-测试-frame-00m00s100ms.png" {
 		t.Fatalf("en current node = %#v media=%#v", enCurrent.Node, enCurrent.Node.Media)
 	}
@@ -436,7 +436,7 @@ func TestPrepareVideoFrameNodeNamingArchiveDerivationAndLockedHistory(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if emptyOut.Node.Name != "Video Last Frame" ||
+	if emptyOut.Node.Name != "Video · Last Frame" ||
 		emptyOut.Node.Media == nil || emptyOut.Node.Media.Name != "Video-frame-last.png" {
 		t.Fatalf("empty source name node = %#v media=%#v", emptyOut.Node, emptyOut.Node.Media)
 	}

@@ -21,13 +21,20 @@ from e2e.harness import (
 )
 from e2e.image_angle_flow import run_image_angle_flow, run_image_angle_narrow_i18n_flow
 from e2e.image_annotate_flow import run_image_annotate_flow
+from e2e.image_editor_helpers import (
+    VIS_FOCUSED,
+    VIS_HIDDEN,
+    boxes_overlap,
+    click_editor_footer_button,
+    ensure_focus,
+    install_new_edge_probe,
+    select_visibility,
+    wait_editor_ready,
+    wait_new_edge_probe_gone,
+)
 from e2e.media_fixtures import make_png, sha256_hex
 from e2e.remote_desktop import BTN_LEFT, KEY_ESC, KEY_SPACE, KEY_Z, RemoteDesktopSession
 
-VIS_TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
-VIS_MENU = "[data-testid=canvas-connection-visibility-menu]"
-VIS_FOCUSED = "[data-testid=canvas-connection-visibility-focused]"
-VIS_HIDDEN = "[data-testid=canvas-connection-visibility-hidden]"
 INPAINT_MODEL_SELECT = "[data-testid=image-inpaint-model-select]"
 MODEL_PICKER_POPOVER = "[data-testid=model-picker-popover]"
 MODEL_PICKER_OPTION = f"{MODEL_PICKER_POPOVER} .configuration-model-option"
@@ -67,29 +74,6 @@ def _read_png_header(path: Path) -> tuple[int, int, int]:
     return width, height, color_type
 
 
-def _ensure_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
-
-
-def _select_visibility(
-    automation: Automation, rd: RemoteDesktopSession, item: str, label: str
-) -> None:
-    rd.click_selector(automation, VIS_TRIGGER)
-    dom.wait_selector(automation, VIS_MENU, "connection visibility menu", visible=True)
-    rd.click_selector(automation, item)
-    dom.wait_selector(automation, VIS_MENU, "connection visibility menu close", absent=True)
-    wait_for(
-        automation,
-        f"return document.querySelector({json.dumps(VIS_TRIGGER)})?.getAttribute('aria-label')==={json.dumps(label)};",
-        f"connection visibility {label}",
-    )
-
-
 def _read_crop_dimensions(automation: Automation) -> tuple[int, int]:
     text = dom.text_of(automation, "[data-testid=image-crop-dimensions]")
     parts = text.split("×")
@@ -98,74 +82,8 @@ def _read_crop_dimensions(automation: Automation) -> tuple[int, int]:
 
 
 def _wait_editor_ready(automation: Automation, expected_w: int, expected_h: int) -> None:
-    dom.wait_selector(automation, "[data-testid=image-editor-stage]", "image editor stage", visible=True)
-    wait_for(
-        automation,
-        "const img=document.querySelector('[data-testid=image-editor-stage] img');"
-        f"return Boolean(img&&img.complete&&img.naturalWidth==={expected_w}&&img.naturalHeight==={expected_h});",
-        "image editor CORS image decoded",
-        timeout=10.0,
-    )
-    dom.wait_selector(automation, "[data-testid=image-crop-selection]", "crop selection mounted", visible=True)
-    assert dom.exists(automation, ".image-editor-checkerboard"), "transparent checkerboard missing"
-    assert not dom.exists(automation, ".image-editor-error-banner"), "unexpected editor error banner"
-
-
-def _click_editor_button(automation: Automation, rd: RemoteDesktopSession, text: str) -> None:
-    rect = automation.eval(
-        f"const btn=[...document.querySelectorAll('.image-editor-footer button')]"
-        f".find(b=>b.textContent.trim()==={json.dumps(text)});"
-        f"if(!btn)throw new Error('missing editor button '+{json.dumps(text)});"
-        "btn.scrollIntoView({block:'nearest',inline:'nearest'});"
-        "const r=btn.getBoundingClientRect();"
-        "return {x:r.left+r.width/2,y:r.top+r.height/2};"
-    )
-    rd.click_point(automation, float(rect["x"]), float(rect["y"]))
-
-
-def _install_new_edge_probe(automation: Automation, source_id: str) -> None:
-    prefix = json.dumps(f"{source_id}->")
-    automation.eval(
-        f"const prefix={prefix};"
-        "const probe={edgeId:null,seen:null,fadingAt:null,gone:null};"
-        "const check=()=>{const el=probe.edgeId"
-        "?document.querySelector('.react-flow__edge[data-id=\"'+probe.edgeId+'\"]')"
-        ":document.querySelector('.react-flow__edge[data-id^=\"'+prefix+'\"]');"
-        "if(el){const recent=el.classList.contains('is-recently-created'),"
-        "fading=el.classList.contains('is-recently-created-fading');"
-        "if(recent||fading){if(!probe.edgeId)probe.edgeId=el.getAttribute('data-id');"
-        "if(probe.seen===null)probe.seen=performance.now();"
-        "if(fading&&probe.fadingAt===null)probe.fadingAt=performance.now();}}"
-        "else if(probe.seen!==null&&probe.gone===null){probe.gone=performance.now();}};"
-        "const mo=new MutationObserver(check);"
-        "window.__cropEdgeProbe={probe,mo};"
-        "mo.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});"
-        "check();return true;"
-    )
-
-
-def _wait_new_edge_probe_gone(automation: Automation, label: str) -> dict[str, Any]:
-    wait_for(
-        automation,
-        "const s=window.__cropEdgeProbe;return Boolean(s&&s.probe.edgeId&&s.probe.gone!==null);",
-        label,
-        timeout=5.0,
-        interval=0.03,
-    )
-    probe = automation.eval(
-        "const s=window.__cropEdgeProbe;if(!s)return null;s.mo.disconnect();"
-        "delete window.__cropEdgeProbe;return s.probe;"
-    )
-    assert probe is not None, label
-    return probe
-
-
-def _boxes_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
-    return not (
-        a["x"] + a["width"] <= b["x"]
-        or b["x"] + b["width"] <= a["x"]
-        or a["y"] + a["height"] <= b["y"]
-        or b["y"] + b["height"] <= a["y"]
+    wait_editor_ready(
+        automation, expected_w, expected_h, "[data-testid=image-crop-selection]", "image editor"
     )
 
 
@@ -227,17 +145,9 @@ def _verify_space_pan(
 
 
 def _wait_inpaint_editor_ready(automation: Automation, expected_w: int, expected_h: int) -> None:
-    dom.wait_selector(automation, "[data-testid=image-editor-stage]", "inpaint editor stage", visible=True)
-    wait_for(
-        automation,
-        "const img=document.querySelector('[data-testid=image-editor-stage] img');"
-        f"return Boolean(img&&img.complete&&img.naturalWidth==={expected_w}&&img.naturalHeight==={expected_h});",
-        "inpaint editor CORS image decoded",
-        timeout=10.0,
+    wait_editor_ready(
+        automation, expected_w, expected_h, "[data-testid=image-inpaint-overlay]", "inpaint editor"
     )
-    dom.wait_selector(automation, "[data-testid=image-inpaint-overlay]", "inpaint overlay mounted", visible=True)
-    assert dom.exists(automation, ".image-editor-checkerboard"), "transparent checkerboard missing"
-    assert not dom.exists(automation, ".image-editor-error-banner"), "unexpected inpaint error banner"
 
 
 def _assert_inpaint_model_control_geometry(
@@ -399,7 +309,7 @@ def _run_image_inpaint_flow(
     )
     submit_disabled = automation.eval(
         "const btn=[...document.querySelectorAll('.image-editor-footer button')]"
-        ".find(b=>b.textContent.trim()==='开始重绘');"
+        ".find(b=>b.textContent.trim()==='生成');"
         "return btn ? btn.disabled : null;"
     )
     assert submit_disabled is True, f"empty mask and prompt must disable submit: {submit_disabled}"
@@ -408,7 +318,7 @@ def _run_image_inpaint_flow(
     assert dom.count(automation, ".react-flow__node") == len(existing_entries)
 
     # 切换至「全部隐藏」连线模式，验证局部重绘建连触发只读成线回显并淡出收回
-    _select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
+    select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
     # 入口 2：共用大查看器（确认舞台右键菜单「编辑」子菜单亦有「局部重绘」，再点击右上角「编辑」下拉打开且不叠弹窗）
     card_rect = dom.rect_of(automation, f'[data-id="{source_id}"] .node-main-card')
@@ -450,8 +360,7 @@ def _run_image_inpaint_flow(
     rd.drag_pointer(automation, paint_start, paint_end, steps=10)
     wait_for(
         automation,
-        "const btn=[...document.querySelectorAll('.image-editor-top-toolbar button')]"
-        ".find(b=>b.textContent.trim()==='清空选区');"
+        "const btn=document.querySelector('[data-testid=image-inpaint-clear]');"
         "return Boolean(btn&&!btn.disabled);",
         "mask stroke enabled clear button",
     )
@@ -461,15 +370,15 @@ def _run_image_inpaint_flow(
     wait_for(
         automation,
         "const btn=[...document.querySelectorAll('.image-editor-footer button')]"
-        ".find(b=>b.textContent.trim()==='开始重绘');"
+        ".find(b=>b.textContent.trim()==='生成');"
         "return Boolean(btn&&!btn.disabled);",
         "inpaint submit button enabled",
     )
     ctx.capture_scene(automation, "image-editing-03-inpaint-editor.png")
 
     undo_before = dom.mygo_call(automation, "Undo.State", project_id)
-    _install_new_edge_probe(automation, source_id)
-    _click_editor_button(automation, rd, "开始重绘")
+    install_new_edge_probe(automation, source_id)
+    click_editor_footer_button(automation, rd, "生成")
     dom.wait_selector(automation, "[data-testid=image-editor-stage]", "inpaint editor closed after commit", absent=True)
     wait_for(
         automation,
@@ -484,14 +393,14 @@ def _run_image_inpaint_flow(
     inpaint_entry = next(entry for entry in nodes_after if str(entry["node"]["id"]) not in existing_ids)
     inpaint_id = str(inpaint_entry["node"]["id"])
     inpaint_name = str(inpaint_entry["node"]["name"])
-    assert inpaint_name == f"{source_name} 局部重绘", inpaint_name
+    assert inpaint_name == f"{source_name} · 局部重绘", inpaint_name
     assert inpaint_entry["node"]["name_is_auto"] is True
     assert inpaint_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5
     for other in existing_entries:
-        assert not _boxes_overlap(other, inpaint_entry), (other, inpaint_entry)
+        assert not boxes_overlap(other, inpaint_entry), (other, inpaint_entry)
 
     # 校验「全部隐藏」模式下触发短暂只读成线回显并淡出收回
-    probe = _wait_new_edge_probe_gone(automation, "hidden inpaint edge reveal retracted")
+    probe = wait_new_edge_probe_gone(automation, "hidden inpaint edge reveal retracted")
     assert probe["edgeId"] == f"{source_id}->{inpaint_id}", probe
     assert probe["fadingAt"] is not None and float(probe["fadingAt"]) > float(probe["seen"]), probe
     assert 950 <= float(probe["fadingAt"]) - float(probe["seen"]) <= 1850, probe
@@ -722,7 +631,7 @@ def _run_image_editing_flow(
     media_root = temp_path / "config" / "Kurobako" / "media"
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_focus(automation, rd)
+        ensure_focus(automation, rd)
 
         # 入口 1：画布 Node Action Bar「编辑」下拉打开图片编辑视口，验证初始焦点与 Space 拖拽平移，再按 Escape 静默退出
         dom.click_node_action_edit(automation, source_id, "crop")
@@ -762,7 +671,7 @@ def _run_image_editing_flow(
         assert dom.count(automation, ".react-flow__node") == 1
 
         # 切换至「全部隐藏」连线模式，以便验收裁剪自动建连触发只读成线回显并淡出
-        _select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
+        select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
         # 入口 2：共用大查看器（确认舞台右键菜单「编辑」子菜单亦有「裁剪」，再点右上角「编辑」下拉打开且不叠弹窗）
         card_rect = dom.rect_of(automation, f'[data-id="{source_id}"] .node-main-card')
@@ -792,7 +701,7 @@ def _run_image_editing_flow(
         _wait_editor_ready(automation, 400, 300)
 
         # 切换 1:1 预设（400×300 -> 300×300），再通过真实虚拟指针拖动右下角手柄等比缩小
-        _click_editor_button(automation, rd, "1:1")
+        dom.select_option(automation, "[data-testid=image-crop-aspect-select]", "1:1")
         wait_for(
             automation,
             "return document.querySelector('[data-testid=image-crop-dimensions]')?.textContent?.trim()==='300 × 300';",
@@ -814,8 +723,8 @@ def _run_image_editing_flow(
         ctx.capture_scene(automation, "image-editing-01-crop-editor.png")
 
         # 确认裁剪前安装新边回显探针，确认后同步落盘不进入右上角任务列表
-        _install_new_edge_probe(automation, source_id)
-        _click_editor_button(automation, rd, "确认裁剪")
+        install_new_edge_probe(automation, source_id)
+        click_editor_footer_button(automation, rd, "保存")
         dom.wait_selector(automation, "[data-testid=image-editor-stage]", "editor closed after confirm", absent=True)
         wait_for(
             automation,
@@ -833,7 +742,7 @@ def _run_image_editing_flow(
         crop1_name = str(crop1_entry["node"]["name"])
 
         assert dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] == []
-        assert crop1_name == f"{source_name} 裁剪", crop1_name
+        assert crop1_name == f"{source_name} · 裁剪", crop1_name
         assert crop1_entry["node"]["name_is_auto"] is True
         assert crop1_entry["node"]["type_locked"] is True
         assert crop1_entry["node"]["media"]["has_metadata"] is False
@@ -841,7 +750,7 @@ def _run_image_editing_flow(
         assert crop1_entry["node"]["media"]["width"] == crop_w
         assert crop1_entry["node"]["media"]["height"] == crop_h
         assert crop1_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5
-        assert not _boxes_overlap(source_entry, crop1_entry), (source_entry, crop1_entry)
+        assert not boxes_overlap(source_entry, crop1_entry), (source_entry, crop1_entry)
 
         # 验证单选新节点、不弹开生成面板、展示可点击底部轻提示
         wait_for(
@@ -855,7 +764,7 @@ def _run_image_editing_flow(
         assert notice == f"已创建裁剪节点「{crop1_name}」", notice
 
         # 验证「全部隐藏」模式下触发了只读成线回显并淡出收回
-        probe = _wait_new_edge_probe_gone(automation, "hidden crop edge reveal retracted")
+        probe = wait_new_edge_probe_gone(automation, "hidden crop edge reveal retracted")
         assert probe["edgeId"] == f"{source_id}->{crop1_id}", probe
         assert probe["fadingAt"] is not None and float(probe["fadingAt"]) > float(probe["seen"]), probe
         assert 950 <= float(probe["fadingAt"]) - float(probe["seen"]) <= 1850, probe
@@ -907,7 +816,7 @@ def _run_image_editing_flow(
         assert pixel_check["bottomRight"][3] == 0, pixel_check
 
         # 切换至「仅当前节点」，单选的新裁剪节点连线立即以正常可交互边可见
-        _select_visibility(automation, rd, VIS_FOCUSED, "连线显示：仅当前节点")
+        select_visibility(automation, rd, VIS_FOCUSED, "连线显示：仅当前节点")
         wait_for(
             automation,
             f"const e=document.querySelector('.react-flow__edge[data-id=\"{source_id}->{crop1_id}\"]');"
@@ -957,13 +866,13 @@ def _run_image_editing_flow(
         # 再次裁剪源节点：验证无重叠错开布局与 16:9 预设，随后验证单步 Ctrl+Z / Ctrl+Shift+Z 双向撤销重做
         dom.click_node_action_edit(automation, source_id, "crop")
         _wait_editor_ready(automation, 400, 300)
-        _click_editor_button(automation, rd, "16:9")
+        dom.select_option(automation, "[data-testid=image-crop-aspect-select]", "16:9")
         wait_for(
             automation,
             "return document.querySelector('[data-testid=image-crop-dimensions]')?.textContent?.trim()==='400 × 225';",
             "16:9 preset applied",
         )
-        _click_editor_button(automation, rd, "确认裁剪")
+        click_editor_footer_button(automation, rd, "保存")
         dom.wait_selector(automation, "[data-testid=image-editor-stage]", "second editor closed", absent=True)
         wait_for(
             automation,
@@ -973,8 +882,8 @@ def _run_image_editing_flow(
         nodes_after_second = dom.mygo_call(automation, "Projects.GetCanvas", project_id)["nodes"]
         crop2_entry = next(entry for entry in nodes_after_second if entry["node"]["id"] not in (source_id, crop1_id))
         crop2_id = str(crop2_entry["node"]["id"])
-        assert not _boxes_overlap(source_entry, crop2_entry), (source_entry, crop2_entry)
-        assert not _boxes_overlap(crop1_entry, crop2_entry), (crop1_entry, crop2_entry)
+        assert not boxes_overlap(source_entry, crop2_entry), (source_entry, crop2_entry)
+        assert not boxes_overlap(crop1_entry, crop2_entry), (crop1_entry, crop2_entry)
         crop2_refs_before = dom.get_node(automation, crop2_id)["node_references"]
         crop2_slot_before = dom.get_config(automation, crop2_id)["references"][0]["id"]
         crop2_deriv_before = db.query_readonly(
@@ -983,7 +892,7 @@ def _run_image_editing_flow(
         assert len(crop2_deriv_before) == 1 and crop2_deriv_before[0]["operation"] == "image_crop"
 
         # 撤销第二步裁剪（原节点与第一步裁剪节点不受影响）
-        _ensure_focus(automation, rd)
+        ensure_focus(automation, rd)
         rd.press_keycode(KEY_Z, ctrl=True)
         wait_for(
             automation,
@@ -1082,7 +991,7 @@ def _run_inpaint_model_selector_narrow_flow(
         automation, "MiniMax 工作室", base_url=fake.base_url, api_key="inpaint-e2e-key", models=("MiniMax-H3-Image",),
     )
     with RemoteDesktopSession(env) as rd:
-        _ensure_focus(automation, rd)
+        ensure_focus(automation, rd)
 
         dom.click_node_action_edit(automation, source_id, "inpaint")
         _wait_inpaint_editor_ready(automation, 240, 160)

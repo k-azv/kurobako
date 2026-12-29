@@ -38,8 +38,8 @@ func TestDerivedImageNodeAnnotateUploadLifecycleUndoAndDeletion(t *testing.T) {
 	mustOK(t, services.Undo.AddNodeReference(ctx, srcCanvas.Node.ID, downstream.Node.ID))
 	downstreamBefore := must(services.Nodes.GetNode(ctx, downstream.Node.ID))(t)
 
-	rawParams := `{"tools_used":["text","rect","brush"],"annotation_count":3,"source_height":8,"source_width":10}`
-	const wantCanonical = `{"source_width":10,"source_height":8,"annotation_count":3,"tools_used":["brush","rect","text"]}`
+	rawParams := `{"source_height":8,"source_width":10}`
+	const wantCanonical = `{"source_width":10,"source_height":8}`
 	recorder := testkit.NewChangeRecorder(t, services.Changes)
 	status, body := uploadDerived(t, services, origin, "image/png", map[string]string{
 		"project_id":      proj.ID,
@@ -196,13 +196,9 @@ func TestDerivedImageNodeAnnotateUploadLifecycleUndoAndDeletion(t *testing.T) {
 		body     []byte
 		wantCode string
 	}{
-		{"duplicate tool", `{"source_width":10,"source_height":8,"annotation_count":2,"tools_used":["brush","brush"]}`, "image/png", testkit.PNG(10, 8), "invalid_derivation_params"},
-		{"unknown tool", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["highlighter"]}`, "image/png", testkit.PNG(10, 8), "invalid_derivation_params"},
-		{"tools exceed count", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["brush","text"]}`, "image/png", testkit.PNG(10, 8), "invalid_derivation_params"},
-		{"zero count", `{"source_width":10,"source_height":8,"annotation_count":0,"tools_used":["brush"]}`, "image/png", testkit.PNG(10, 8), "invalid_derivation_params"},
-		{"unknown field", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["brush"],"extra":1}`, "image/png", testkit.PNG(10, 8), "invalid_derivation_params"},
-		{"output size mismatch", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "image/png", testkit.PNG(9, 8), "invalid_derivation_params"},
-		{"format mismatch", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "image/jpeg", jpegBytes(t, 10, 8), "derivation_output_format_mismatch"},
+		{"unknown field", `{"source_width":10,"source_height":8,"extra":1}`, "image/png", testkit.PNG(10, 8), "invalid_derivation_params"},
+		{"output size mismatch", `{"source_width":10,"source_height":8}`, "image/png", testkit.PNG(9, 8), "invalid_derivation_params"},
+		{"format mismatch", `{"source_width":10,"source_height":8}`, "image/jpeg", jpegBytes(t, 10, 8), "derivation_output_format_mismatch"},
 	} {
 		badStatus, badBody := uploadDerived(t, services, origin, tc.mime, map[string]string{
 			"project_id":      proj.ID,
@@ -258,7 +254,7 @@ func TestDerivedImageNodeAnnotateUploadLifecycleUndoAndDeletion(t *testing.T) {
 		"x":               "270",
 		"y":               "220",
 		"name":            "annotate.jpg",
-		"params":          `{"source_width":12,"source_height":10,"annotation_count":1,"tools_used":["ellipse"]}`,
+		"params":          `{"source_width":12,"source_height":10}`,
 	}, jpegBytes(t, 12, 10))
 	if jpgStatus != http.StatusOK {
 		t.Fatalf("jpeg annotate status = %d, body = %s", jpgStatus, jpgBody)
@@ -291,7 +287,7 @@ func TestDerivedImageNodeAnnotateUploadLifecycleUndoAndDeletion(t *testing.T) {
 		"x":               "270",
 		"y":               "420",
 		"name":            "hist-ann.png",
-		"params":          `{"source_width":10,"source_height":10,"annotation_count":1,"tools_used":["arrow"]}`,
+		"params":          `{"source_width":10,"source_height":10}`,
 	}, testkit.PNG(10, 10))
 	if histStatus != http.StatusOK {
 		t.Fatalf("locked historical annotate status = %d, body = %s", histStatus, histBody)
@@ -326,7 +322,7 @@ func TestDerivedImageNodeAnnotateUploadLifecycleUndoAndDeletion(t *testing.T) {
 		"x":               "270",
 		"y":               "620",
 		"name":            "gif-ann.png",
-		"params":          `{"source_width":8,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`,
+		"params":          `{"source_width":8,"source_height":8}`,
 	}, testkit.PNG(8, 8))
 	if gifStatus != http.StatusOK {
 		t.Fatalf("gif->png annotate status = %d, body = %s", gifStatus, gifBody)

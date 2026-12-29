@@ -726,4 +726,76 @@ describe("ImageAngleModal model availability, submission lock, cancel, errors an
     await pressKey(view.byTestID("image-angle-stage"), "ArrowRight");
     expect(view.byTestID<HTMLButtonElement>("image-angle-submit").disabled).toBe(false);
   });
+
+  test("shows retry button on model query failure and guards dirty draft behind 3-button unsaved dialog", async () => {
+    const env = installMockMediaEnv();
+    activeRestore = env.restore;
+    let calls = 0;
+    let closeCalls = 0;
+    const commits: ImageAngleCommitPayload[] = [];
+    const { view } = await renderModal({
+      result: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("network down");
+        return { protected_mode: false, models: [defaultModel()] };
+      },
+      onClose: () => {
+        closeCalls += 1;
+      },
+      onCommit: async (payload) => {
+        commits.push(payload);
+      },
+    });
+
+    // 模型查询失败展示带重试按钮的 alert 横幅（不显示管理供应商）
+    await waitFor(
+      () => Boolean(view.queryTestID("image-angle-model-error")),
+      "model query error banner",
+    );
+    expect(view.queryTestID("image-angle-manage-providers")).toBeNull();
+    await click(view.byTestID("image-angle-model-retry"));
+    await waitFor(
+      () =>
+        view.queryTestID("image-angle-model-error") === null &&
+        (view.queryTestID("image-angle-model-select")?.textContent?.includes("MiniMax-H3-Image") ??
+          false),
+      "models recovered after retry",
+    );
+
+    // 干净态点取消直接静默关闭
+    await click(view.byTestID("image-angle-cancel"));
+    expect(closeCalls).toBe(1);
+
+    // 调整视角后进入脏态，按 Escape/取消弹 3 键确认，支持继续编辑、确认提交与放弃关闭
+    await selectOption(view, "image-angle-preset-select", "image-angle-preset-option-front_right");
+    await click(view.byTestID("image-angle-cancel"));
+    expect(closeCalls).toBe(1);
+    await waitFor(
+      () => Boolean(view.queryTestID("image-angle-unsaved-dialog")),
+      "angle unsaved dialog shown",
+    );
+    await click(view.byTestID("image-angle-unsaved-keep"));
+    await waitFor(
+      () => view.queryTestID("image-angle-unsaved-dialog") === null,
+      "angle unsaved dialog closed on keep",
+    );
+    expect(summaryText(view)).toContain("右转 45°");
+
+    await click(view.byTestID("image-angle-cancel"));
+    await waitFor(
+      () => Boolean(view.queryTestID("image-angle-unsaved-dialog")),
+      "angle unsaved dialog reopened",
+    );
+    await click(view.byTestID("image-angle-unsaved-commit"));
+    await waitFor(() => commits.length === 1, "angle committed from unsaved dialog");
+    expect(commits[0]?.params.azimuth).toBe(45);
+
+    await click(view.byTestID("image-angle-cancel"));
+    await waitFor(
+      () => Boolean(view.queryTestID("image-angle-unsaved-dialog")),
+      "angle unsaved dialog opened for discard",
+    );
+    await click(view.byTestID("image-angle-unsaved-discard"));
+    expect(closeCalls).toBe(2);
+  });
 });

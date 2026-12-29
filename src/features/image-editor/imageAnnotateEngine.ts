@@ -1,4 +1,3 @@
-import { IMAGE_ANNOTATE_TOOLS, type ImageAnnotateTool } from "@/lib/imageAnnotate";
 import type { ImagePoint, ImageSize } from "@/components/shared/imageViewport";
 
 export const IMAGE_ANNOTATE_EDITOR_TOOLS = [
@@ -12,7 +11,7 @@ export const IMAGE_ANNOTATE_EDITOR_TOOLS = [
 
 export type ImageAnnotateEditorTool = (typeof IMAGE_ANNOTATE_EDITOR_TOOLS)[number];
 
-export const IMAGE_ANNOTATE_COLORS = ["red", "amber", "green", "blue", "white", "black"] as const;
+const IMAGE_ANNOTATE_COLORS = ["red", "amber", "green", "blue", "white", "black"] as const;
 
 export type ImageAnnotateColor = (typeof IMAGE_ANNOTATE_COLORS)[number];
 
@@ -1002,12 +1001,4 @@ export function redoAnnotationHistory(history: AnnotationHistoryState): Annotati
 export function clearAnnotations(history: AnnotationHistoryState): AnnotationHistoryState {
   if (history.present.length === 0) return history;
   return pushAnnotationSnapshot(history, []);
-}
-
-export function collectToolsUsed(annotations: ReadonlyArray<ImageAnnotation>): ImageAnnotateTool[] {
-  const present = new Set<ImageAnnotateTool>();
-  for (const item of annotations) {
-    present.add(item.tool);
-  }
-  return IMAGE_ANNOTATE_TOOLS.filter((tool) => present.has(tool));
 }

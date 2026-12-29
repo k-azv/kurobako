@@ -9,23 +9,12 @@ import {
 } from "react";
 import { formatApiError } from "@/api/client";
 import { EnsureQueryClientProvider } from "@/api/queries";
+import { ImageZoomControls } from "@/components/shared/ImageZoomControls";
+import { MediaEditorUnsavedDialog } from "@/components/shared/MediaEditorShell";
 import { ModelPicker, resolveModelPickerDisplay } from "@/components/shared/ModelPicker";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { Button } from "@/components/ui/button";
-import {
-  CircleAlert,
-  Eraser,
-  LoaderCircle,
-  Maximize,
-  Paintbrush,
-  Redo2,
-  RotateCcw,
-  Trash2,
-  TriangleAlert,
-  Undo2,
-  ZoomIn,
-  ZoomOut,
-} from "@/components/ui/icons";
+import { Eraser, LoaderCircle, Paintbrush, Redo2, Trash2, Undo2 } from "@/components/ui/icons";
 import {
   Slider,
   SliderControl,
@@ -33,7 +22,9 @@ import {
   SliderThumb,
   SliderTrack,
 } from "@/components/ui/slider";
-import { formatNumber, formatPercent } from "@/lib/formatters";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
+import { TooltipHint } from "@/components/ui/tooltip";
+import { formatNumber } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
 import { IMAGE_INPAINT_MAX_PROMPT_RUNES, type ImageInpaintCommitPayload } from "@/lib/imageInpaint";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition";
@@ -57,6 +48,7 @@ import {
   type ImageEditorStageContext,
   type ImageEditorToolbarContext,
 } from "./ImageEditorShell";
+import { ImageEditModelStatusBanner } from "./ImageEditModelStatusBanner";
 import {
   tryCapturePointer,
   tryReleasePointer,
@@ -156,6 +148,7 @@ function ImageInpaintModalContent({
   const [prompt, setPrompt] = useState("");
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [phase, setPhase] = useState<InpaintPhase>("idle");
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cursorStagePoint, setCursorStagePoint] = useState<ImagePoint | null>(null);
 
@@ -255,6 +248,7 @@ function ImageInpaintModalContent({
     setPrompt("");
     setModelPopoverOpen(false);
     setPhase("idle");
+    setDiscardConfirmOpen(false);
     setSubmitError(null);
     setCursorStagePoint(null);
   }, [disposeEngine, open, sourceURL]);
@@ -340,7 +334,7 @@ function ImageInpaintModalContent({
 
   const handleDialogKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (phase !== "idle") return;
+      if (phase !== "idle" || discardConfirmOpen) return;
       if (isImeComposingKeyEvent(event.nativeEvent, null)) return;
       if (isTextEntryTarget(event.target)) return;
 
@@ -376,7 +370,7 @@ function ImageInpaintModalContent({
         stepBrush(1);
       }
     },
-    [handleRedo, handleUndo, phase, stepBrush],
+    [discardConfirmOpen, handleRedo, handleUndo, phase, stepBrush],
   );
 
   const handleOverlayPointerDown = useCallback(
@@ -495,58 +489,49 @@ function ImageInpaintModalContent({
     }
   }, [canSubmit, finalizeActiveStroke, messages, onCommit, selectedModel, trimmedPrompt]);
 
-  const handleCancelClick = useCallback(() => {
-    if (phase === "idle") {
-      onClose();
+  const requestClose = useCallback(() => {
+    if (phase !== "idle") return;
+    finalizeActiveStroke();
+    const hasMask = engineRef.current?.getState().stats.hasMask ?? false;
+    if (hasMask || prompt.trim().length > 0) {
+      setDiscardConfirmOpen(true);
+      return;
     }
-  }, [onClose, phase]);
+    onClose();
+  }, [finalizeActiveStroke, onClose, phase, prompt]);
 
-  let noticeBanner: React.JSX.Element | null = null;
-  if (modelSelection.isError) {
-    noticeBanner = (
-      <div
-        role="alert"
-        data-testid="image-inpaint-model-error"
-        className="image-editor-error-banner"
-      >
-        <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-        <span className="min-w-0 flex-1 break-words">
-          {formatApiError(
-            modelSelection.error,
-            "provider",
-            messages.imageEditorInpaintModelsLoadFailed(),
-          )}
-        </span>
-        <Button variant="secondary" size="xs" onClick={() => void modelSelection.refetch()}>
-          <RotateCcw size={12} aria-hidden="true" />
-          <span>{messages.imageEditorRetry()}</span>
-        </Button>
-      </div>
-    );
-  } else if (!modelSelection.isPending && (protectedMode || models.length === 0)) {
-    noticeBanner = (
-      <div
-        role="status"
-        data-testid="image-inpaint-model-notice"
-        className="image-editor-notice-banner"
-      >
-        <TriangleAlert size={14} className="flex-none" aria-hidden="true" />
-        <span className="min-w-0 flex-1 break-words">
-          {protectedMode
-            ? messages.imageEditorInpaintProtectedMode()
-            : messages.imageEditorInpaintNoModels()}
-        </span>
-        <Button
-          variant="secondary"
-          size="xs"
-          data-testid="image-inpaint-manage-providers"
-          onClick={() => openSettings({ section: "providers" })}
-        >
-          {messages.imageEditorInpaintManageProviders()}
-        </Button>
-      </div>
-    );
-  }
+  const handleDiscardConfirm = useCallback(() => {
+    setDiscardConfirmOpen(false);
+    onClose();
+  }, [onClose]);
+
+  const handleKeepEditing = useCallback(() => {
+    setDiscardConfirmOpen(false);
+  }, []);
+
+  const handleCommitFromConfirm = useCallback(() => {
+    setDiscardConfirmOpen(false);
+    void handleStartInpaint();
+  }, [handleStartInpaint]);
+
+  const noticeBanner = (
+    <ImageEditModelStatusBanner
+      isError={modelSelection.isError}
+      isPending={modelSelection.isPending}
+      error={modelSelection.error}
+      protectedMode={protectedMode}
+      hasModels={models.length > 0}
+      loadFailedFallback={messages.imageEditorInpaintModelsLoadFailed()}
+      protectedMessage={messages.imageEditorInpaintProtectedMode()}
+      emptyMessage={messages.imageEditorInpaintNoModels()}
+      manageProvidersLabel={messages.imageEditorInpaintManageProviders()}
+      errorTestID="image-inpaint-model-error"
+      noticeTestID="image-inpaint-model-notice"
+      manageProvidersTestID="image-inpaint-manage-providers"
+      onRetry={() => void modelSelection.refetch()}
+      onManageProviders={() => openSettings({ section: "providers" })}
+    />
+  );
 
   const renderStageOverlay = (context: ImageEditorStageContext) => {
     stageContextRef.current = context;
@@ -598,150 +583,144 @@ function ImageInpaintModalContent({
   };
 
   const renderTopToolbar = (toolbar: ImageEditorToolbarContext) => (
-    <>
-      <div className="image-inpaint-tools-group">
-        <div
-          role="group"
-          aria-label={messages.imageEditorInpaintToolGroupAria()}
-          className="flex flex-none items-center gap-1"
+    <div className="image-inpaint-tools-group">
+      <Tabs
+        value={tool}
+        onValueChange={(nextValue) => {
+          if (nextValue === "brush" || nextValue === "eraser") {
+            setTool(nextValue);
+          }
+        }}
+      >
+        <TabsList variant="segmented" aria-label={messages.imageEditorInpaintToolGroupAria()}>
+          <TooltipHint
+            label={messages.imageEditorInpaintToolBrush()}
+            delay={300}
+            side="bottom"
+            sideOffset={6}
+          >
+            <TabsTab
+              value="brush"
+              data-testid="image-inpaint-tool-brush"
+              className="image-inpaint-tool-tab"
+              disabled={!toolbar.ready || busy}
+              aria-label={messages.imageEditorInpaintToolBrush()}
+              aria-keyshortcuts="B"
+            >
+              <Paintbrush size={14} aria-hidden="true" />
+            </TabsTab>
+          </TooltipHint>
+          <TooltipHint
+            label={messages.imageEditorInpaintToolEraser()}
+            delay={300}
+            side="bottom"
+            sideOffset={6}
+          >
+            <TabsTab
+              value="eraser"
+              data-testid="image-inpaint-tool-eraser"
+              className="image-inpaint-tool-tab"
+              disabled={!toolbar.ready || busy}
+              aria-label={messages.imageEditorInpaintToolEraser()}
+              aria-keyshortcuts="E"
+            >
+              <Eraser size={14} aria-hidden="true" />
+            </TabsTab>
+          </TooltipHint>
+        </TabsList>
+      </Tabs>
+
+      <span className="image-annotate-divider" aria-hidden="true" />
+
+      <div className="image-inpaint-slider-wrap">
+        <Slider
+          min={brushRange.min}
+          max={brushRange.max}
+          step={1}
+          value={brushDiameter}
+          disabled={!toolbar.ready || busy}
+          onValueChange={(nextValue) => {
+            if (!imageSize) return;
+            const numeric = Array.isArray(nextValue) ? (nextValue[0] ?? brushDiameter) : nextValue;
+            setBrushDiameter(clampInpaintBrushDiameter(numeric, imageSize.width, imageSize.height));
+          }}
+        >
+          <SliderControl className="image-inpaint-slider-control">
+            <SliderTrack className="image-inpaint-slider-track">
+              <SliderIndicator />
+              <SliderThumb aria-label={messages.imageEditorInpaintBrushSizeAria()} />
+            </SliderTrack>
+          </SliderControl>
+        </Slider>
+        <span
+          data-testid="image-inpaint-brush-size"
+          className="image-editor-readout min-w-[44px] text-right"
+        >
+          {`${formatNumber(brushDiameter, { useGrouping: false })} px`}
+        </span>
+      </div>
+
+      <span className="image-annotate-divider" aria-hidden="true" />
+
+      <div className="image-annotate-group">
+        <TooltipHint
+          label={messages.imageEditorInpaintUndo()}
+          delay={300}
+          side="bottom"
+          sideOffset={6}
         >
           <button
             type="button"
-            disabled={!toolbar.ready || busy}
-            aria-pressed={tool === "brush"}
-            aria-label={messages.imageEditorInpaintToolBrush()}
-            aria-keyshortcuts="B"
-            title={`${messages.imageEditorInpaintToolBrush()} (B)`}
-            className="image-crop-preset-btn gap-1"
-            onClick={() => setTool("brush")}
-          >
-            <Paintbrush size={13} aria-hidden="true" />
-            <span>{messages.imageEditorInpaintToolBrush()}</span>
-          </button>
-          <button
-            type="button"
-            disabled={!toolbar.ready || busy}
-            aria-pressed={tool === "eraser"}
-            aria-label={messages.imageEditorInpaintToolEraser()}
-            aria-keyshortcuts="E"
-            title={`${messages.imageEditorInpaintToolEraser()} (E)`}
-            className="image-crop-preset-btn gap-1"
-            onClick={() => setTool("eraser")}
-          >
-            <Eraser size={13} aria-hidden="true" />
-            <span>{messages.imageEditorInpaintToolEraser()}</span>
-          </button>
-        </div>
-
-        <div className="image-inpaint-slider-wrap">
-          <Slider
-            min={brushRange.min}
-            max={brushRange.max}
-            step={1}
-            value={brushDiameter}
-            disabled={!toolbar.ready || busy}
-            onValueChange={(nextValue) => {
-              if (!imageSize) return;
-              const numeric = Array.isArray(nextValue)
-                ? (nextValue[0] ?? brushDiameter)
-                : nextValue;
-              setBrushDiameter(
-                clampInpaintBrushDiameter(numeric, imageSize.width, imageSize.height),
-              );
-            }}
-          >
-            <SliderControl className="image-inpaint-slider-control">
-              <SliderTrack className="image-inpaint-slider-track">
-                <SliderIndicator />
-                <SliderThumb aria-label={messages.imageEditorInpaintBrushSizeAria()} />
-              </SliderTrack>
-            </SliderControl>
-          </Slider>
-          <span
-            data-testid="image-inpaint-brush-size"
-            className="image-editor-readout min-w-[44px] text-right"
-          >
-            {`${formatNumber(brushDiameter, { useGrouping: false })} px`}
-          </span>
-        </div>
-
-        <div className="flex flex-none items-center gap-1">
-          <Button
-            variant="icon"
-            size="xs"
+            className="image-annotate-tool-btn"
             aria-label={messages.imageEditorInpaintUndo()}
-            title={`${messages.imageEditorInpaintUndo()} (Ctrl/Cmd+Z)`}
             disabled={!toolbar.ready || busy || !maskUi.canUndo}
             onClick={handleUndo}
           >
-            <Undo2 size={13} aria-hidden="true" />
-          </Button>
-          <Button
-            variant="icon"
-            size="xs"
+            <Undo2 size={14} aria-hidden="true" />
+          </button>
+        </TooltipHint>
+        <TooltipHint
+          label={messages.imageEditorInpaintRedo()}
+          delay={300}
+          side="bottom"
+          sideOffset={6}
+        >
+          <button
+            type="button"
+            className="image-annotate-tool-btn"
             aria-label={messages.imageEditorInpaintRedo()}
-            title={`${messages.imageEditorInpaintRedo()} (Ctrl/Cmd+Shift+Z)`}
             disabled={!toolbar.ready || busy || !maskUi.canRedo}
             onClick={handleRedo}
           >
-            <Redo2 size={13} aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
+            <Redo2 size={14} aria-hidden="true" />
+          </button>
+        </TooltipHint>
+        <TooltipHint
+          label={messages.imageEditorInpaintClear()}
+          delay={300}
+          side="bottom"
+          sideOffset={6}
+        >
+          <button
+            type="button"
+            data-testid="image-inpaint-clear"
+            className="image-annotate-tool-btn"
+            aria-label={messages.imageEditorInpaintClear()}
             disabled={!toolbar.ready || busy || !maskUi.hasMask}
             onClick={handleClear}
           >
-            <Trash2 size={13} aria-hidden="true" />
-            <span>{messages.imageEditorInpaintClear()}</span>
-          </Button>
-        </div>
+            <Trash2 size={14} aria-hidden="true" />
+          </button>
+        </TooltipHint>
       </div>
-
-      <div className="flex flex-none items-center gap-1">
-        <Button
-          variant="icon"
-          size="xs"
-          aria-label={messages.imageEditorZoomOut()}
-          disabled={!toolbar.canZoomOut}
-          onClick={toolbar.zoomOut}
-        >
-          <ZoomOut size={14} aria-hidden="true" />
-        </Button>
-        <span
-          data-testid="image-editor-zoom"
-          className="image-editor-readout min-w-[40px] text-center"
-        >
-          {formatPercent(toolbar.zoom, { maximumFractionDigits: 0 })}
-        </span>
-        <Button
-          variant="icon"
-          size="xs"
-          aria-label={messages.imageEditorZoomIn()}
-          disabled={!toolbar.canZoomIn}
-          onClick={toolbar.zoomIn}
-        >
-          <ZoomIn size={14} aria-hidden="true" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          aria-label={messages.imageEditorFitToView()}
-          disabled={!toolbar.ready}
-          onClick={toolbar.fitToView}
-        >
-          <Maximize size={13} aria-hidden="true" />
-        </Button>
-        <Button variant="ghost" size="xs" disabled={!toolbar.ready} onClick={toolbar.setActualSize}>
-          {messages.imageEditorActualSize()}
-        </Button>
-      </div>
-    </>
+    </div>
   );
 
   const showPromptCounter = promptOverLimit || promptRunes >= PROMPT_WARNING_THRESHOLD;
   const renderToolbarControls = (toolbar: ImageEditorToolbarContext) => (
     <div className="image-inpaint-prompt-controls">
+      <ImageZoomControls controls={toolbar} />
+
       <div className="image-inpaint-prompt-wrap">
         <textarea
           rows={1}
@@ -802,7 +781,7 @@ function ImageInpaintModalContent({
         variant="secondary"
         size="sm"
         disabled={phase === "committing"}
-        onClick={handleCancelClick}
+        onClick={requestClose}
       >
         {cancelLabel}
       </Button>
@@ -826,21 +805,36 @@ function ImageInpaintModalContent({
       : null);
 
   return (
-    <ImageEditorShell
-      open={open}
-      title={title ?? messages.imageEditorInpaintTitle()}
-      sourceURL={sourceURL}
-      sourceAlt={sourceName}
-      submitting={busy}
-      noticeBanner={noticeBanner}
-      errorBanner={displayedError}
-      onClose={onClose}
-      onKeyDown={handleDialogKeyDown}
-      onImageLoaded={handleImageLoaded}
-      renderStageOverlay={renderStageOverlay}
-      renderTopToolbar={renderTopToolbar}
-      renderToolbarControls={renderToolbarControls}
-      footerActions={footerActions}
-    />
+    <>
+      <ImageEditorShell
+        open={open}
+        title={title ?? messages.imageEditorInpaintTitle()}
+        sourceName={sourceName}
+        sourceURL={sourceURL}
+        sourceAlt={sourceName}
+        submitting={busy}
+        noticeBanner={noticeBanner}
+        errorBanner={displayedError}
+        onClose={requestClose}
+        onEscapeDismiss={requestClose}
+        onKeyDown={handleDialogKeyDown}
+        onImageLoaded={handleImageLoaded}
+        renderStageOverlay={renderStageOverlay}
+        renderTopToolbar={renderTopToolbar}
+        renderToolbarControls={renderToolbarControls}
+        footerActions={footerActions}
+      />
+      <MediaEditorUnsavedDialog
+        open={discardConfirmOpen}
+        description={messages.imageEditorInpaintUnsavedDescription()}
+        commitLabel={submitLabel}
+        commitDisabled={!canSubmit}
+        busy={busy}
+        testIDPrefix="image-inpaint-unsaved"
+        onDiscard={handleDiscardConfirm}
+        onKeepEditing={handleKeepEditing}
+        onCommit={handleCommitFromConfirm}
+      />
+    </>
   );
 }

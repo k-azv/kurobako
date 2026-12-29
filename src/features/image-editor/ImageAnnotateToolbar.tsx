@@ -1,3 +1,4 @@
+import { InkColorSwatches } from "@/components/shared/InkColorSwatches";
 import {
   ArrowUpRight,
   Circle,
@@ -9,9 +10,10 @@ import {
   Type,
   Undo2,
 } from "@/components/ui/icons";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { useLocale } from "@/lib/i18n";
 import {
-  IMAGE_ANNOTATE_COLORS,
   IMAGE_ANNOTATE_EDITOR_TOOLS,
   IMAGE_ANNOTATE_SIZES,
   type ImageAnnotateColor,
@@ -75,26 +77,6 @@ function renderToolIcon(tool: ImageAnnotateEditorTool): React.JSX.Element {
   }
 }
 
-function colorLabel(
-  color: ImageAnnotateColor,
-  messages: ReturnType<typeof useLocale>["messages"],
-): string {
-  switch (color) {
-    case "red":
-      return messages.imageEditorAnnotateColorRed();
-    case "amber":
-      return messages.imageEditorAnnotateColorAmber();
-    case "green":
-      return messages.imageEditorAnnotateColorGreen();
-    case "blue":
-      return messages.imageEditorAnnotateColorBlue();
-    case "white":
-      return messages.imageEditorAnnotateColorWhite();
-    case "black":
-      return messages.imageEditorAnnotateColorBlack();
-  }
-}
-
 function sizeLabel(
   size: ImageAnnotateSize,
   isTextMode: boolean,
@@ -110,19 +92,15 @@ function sizeLabel(
   return messages.imageEditorAnnotateStrokeLg();
 }
 
-function sizeBadge(
-  size: ImageAnnotateSize,
-  isTextMode: boolean,
-  messages: ReturnType<typeof useLocale>["messages"],
-): string {
+function renderSizeGraphic(size: ImageAnnotateSize, isTextMode: boolean): React.JSX.Element {
   if (isTextMode) {
-    if (size === "sm") return messages.imageEditorAnnotateFontSizeBadgeSm();
-    if (size === "md") return messages.imageEditorAnnotateFontSizeBadgeMd();
-    return messages.imageEditorAnnotateFontSizeBadgeLg();
+    return (
+      <span className="image-annotate-font-glyph" data-size={size} aria-hidden="true">
+        A
+      </span>
+    );
   }
-  if (size === "sm") return messages.imageEditorAnnotateStrokeBadgeSm();
-  if (size === "md") return messages.imageEditorAnnotateStrokeBadgeMd();
-  return messages.imageEditorAnnotateStrokeBadgeLg();
+  return <span className="image-annotate-stroke-glyph" data-size={size} aria-hidden="true" />;
 }
 
 export function ImageAnnotateToolbar({
@@ -178,63 +156,52 @@ export function ImageAnnotateToolbar({
 
       <span className="image-annotate-divider" aria-hidden="true" />
 
-      <div
-        role="radiogroup"
-        aria-label={messages.imageEditorAnnotateColorGroupAria()}
-        className="image-annotate-group"
-      >
-        {IMAGE_ANNOTATE_COLORS.map((color) => {
-          const label = colorLabel(color, messages);
-          return (
-            <button
-              key={color}
-              type="button"
-              role="radio"
-              className="image-annotate-swatch"
-              data-annotate-color={color}
-              title={label}
-              aria-label={label}
-              aria-checked={displayedColor === color}
-              disabled={controlsDisabled}
-              onMouseDown={onKeepTextFocusMouseDown}
-              onClick={() => onSelectColor(color)}
-            >
-              <span className="image-annotate-swatch-dot" aria-hidden="true" />
-            </button>
-          );
-        })}
-      </div>
+      <InkColorSwatches
+        value={displayedColor}
+        ariaLabel={messages.imageEditorAnnotateColorGroupAria()}
+        disabled={controlsDisabled}
+        onOptionMouseDown={onKeepTextFocusMouseDown}
+        onChange={onSelectColor}
+      />
 
       <span className="image-annotate-divider" aria-hidden="true" />
 
-      <div
-        role="group"
-        aria-label={
-          isTextSizeMode
-            ? messages.imageEditorAnnotateFontSizeGroupAria()
-            : messages.imageEditorAnnotateStrokeGroupAria()
-        }
-        className="image-annotate-size-track"
+      <Tabs
+        value={displayedSize}
+        onValueChange={(nextValue) => {
+          if (nextValue === "sm" || nextValue === "md" || nextValue === "lg") {
+            onSelectSize(nextValue);
+          }
+        }}
       >
-        {IMAGE_ANNOTATE_SIZES.map((size) => {
-          const label = sizeLabel(size, isTextSizeMode, messages);
-          return (
-            <button
-              key={size}
-              type="button"
-              className="image-annotate-size-btn"
-              title={label}
-              aria-label={label}
-              aria-pressed={displayedSize === size}
-              disabled={controlsDisabled}
-              onMouseDown={onKeepTextFocusMouseDown}
-              onClick={() => onSelectSize(size)}
-            >
-              {sizeBadge(size, isTextSizeMode, messages)}
-            </button>
-          );
-        })}
-      </div>
+        <TabsList
+          variant="segmented"
+          aria-label={
+            isTextSizeMode
+              ? messages.imageEditorAnnotateFontSizeGroupAria()
+              : messages.imageEditorAnnotateStrokeGroupAria()
+          }
+        >
+          {IMAGE_ANNOTATE_SIZES.map((size) => {
+            const label = sizeLabel(size, isTextSizeMode, messages);
+            return (
+              <TooltipHint key={size} label={label} delay={300} side="bottom" sideOffset={6}>
+                <TabsTab
+                  value={size}
+                  data-testid={`image-annotate-size-${size}`}
+                  data-size-mode={isTextSizeMode ? "font" : "stroke"}
+                  className="image-annotate-size-tab"
+                  aria-label={label}
+                  disabled={controlsDisabled}
+                  onMouseDown={onKeepTextFocusMouseDown}
+                >
+                  {renderSizeGraphic(size, isTextSizeMode)}
+                </TabsTab>
+              </TooltipHint>
+            );
+          })}
+        </TabsList>
+      </Tabs>
 
       <span className="image-annotate-divider" aria-hidden="true" />
 

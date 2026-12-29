@@ -2692,6 +2692,30 @@
   "@sharedVolumeLabel": {
     "description": "Accessible label for the playback volume slider and popover group."
   },
+  "sharedInkColorRed": "Red",
+  "@sharedInkColorRed": {
+    "description": "Accessible label for the shared red ink color swatch."
+  },
+  "sharedInkColorAmber": "Amber",
+  "@sharedInkColorAmber": {
+    "description": "Accessible label for the shared amber ink color swatch."
+  },
+  "sharedInkColorGreen": "Green",
+  "@sharedInkColorGreen": {
+    "description": "Accessible label for the shared green ink color swatch."
+  },
+  "sharedInkColorBlue": "Blue",
+  "@sharedInkColorBlue": {
+    "description": "Accessible label for the shared blue ink color swatch."
+  },
+  "sharedInkColorWhite": "White",
+  "@sharedInkColorWhite": {
+    "description": "Accessible label for the shared white ink color swatch."
+  },
+  "sharedInkColorBlack": "Black",
+  "@sharedInkColorBlack": {
+    "description": "Accessible label for the shared black ink color swatch."
+  },
   "sharedMarkdownDoubleClickToEdit": "Double-click to edit",
   "@sharedMarkdownDoubleClickToEdit": {
     "description": "Empty placeholder text inside Markdown preview prompting the user to double-click."
@@ -7622,9 +7646,13 @@
   "@imageEditorCancel": {
     "description": "Button label to cancel and close the image editor without saving changes."
   },
-  "imageEditorCropConfirm": "Confirm Crop",
+  "imageEditorCropConfirm": "Save",
   "@imageEditorCropConfirm": {
     "description": "Primary confirmation button label that exports and submits the cropped image."
+  },
+  "imageEditorCropUnsavedDescription": "You have unsaved crop adjustments. Closing now will discard them.",
+  "@imageEditorCropUnsavedDescription": {
+    "description": "Description in the unsaved changes dialog when closing the image crop editor with a modified selection."
   },
   "imageEditorReset": "Reset",
   "@imageEditorReset": {
@@ -7722,7 +7750,7 @@
   "@imageEditorAnnotateTitle": {
     "description": "Title of the image annotation editor modal."
   },
-  "imageEditorAnnotateConfirm": "Confirm Annotation",
+  "imageEditorAnnotateConfirm": "Save",
   "@imageEditorAnnotateConfirm": {
     "description": "Primary submit button label in the image annotation editor."
   },
@@ -7749,16 +7777,6 @@
   "imageEditorAnnotateErrorEncodeFailed": "Failed to encode annotated image",
   "@imageEditorAnnotateErrorEncodeFailed": {
     "description": "Inline error shown when the browser canvas cannot encode the annotated image."
-  },
-  "imageEditorAnnotateCount": "{count, plural, one {# annotation} other {# annotations}}",
-  "@imageEditorAnnotateCount": {
-    "description": "Readout displaying the current count of valid annotations in the footer.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
   },
   "imageEditorAnnotateToolbarAria": "Annotation toolbar",
   "@imageEditorAnnotateToolbarAria": {
@@ -7796,30 +7814,6 @@
   "@imageEditorAnnotateColorGroupAria": {
     "description": "Accessible label for the annotation color radiogroup."
   },
-  "imageEditorAnnotateColorRed": "Red",
-  "@imageEditorAnnotateColorRed": {
-    "description": "Accessible label for the red annotation ink color."
-  },
-  "imageEditorAnnotateColorAmber": "Amber",
-  "@imageEditorAnnotateColorAmber": {
-    "description": "Accessible label for the amber annotation ink color."
-  },
-  "imageEditorAnnotateColorGreen": "Green",
-  "@imageEditorAnnotateColorGreen": {
-    "description": "Accessible label for the green annotation ink color."
-  },
-  "imageEditorAnnotateColorBlue": "Blue",
-  "@imageEditorAnnotateColorBlue": {
-    "description": "Accessible label for the blue annotation ink color."
-  },
-  "imageEditorAnnotateColorWhite": "White",
-  "@imageEditorAnnotateColorWhite": {
-    "description": "Accessible label for the white annotation ink color."
-  },
-  "imageEditorAnnotateColorBlack": "Black",
-  "@imageEditorAnnotateColorBlack": {
-    "description": "Accessible label for the black annotation ink color."
-  },
   "imageEditorAnnotateStrokeGroupAria": "Stroke width",
   "@imageEditorAnnotateStrokeGroupAria": {
     "description": "Accessible label for the stroke width presets group."
@@ -7852,30 +7846,6 @@
   "@imageEditorAnnotateFontSizeLg": {
     "description": "Label for the large font size preset."
   },
-  "imageEditorAnnotateStrokeBadgeSm": "Thin",
-  "@imageEditorAnnotateStrokeBadgeSm": {
-    "description": "Compact visible label for the thin stroke width preset button."
-  },
-  "imageEditorAnnotateStrokeBadgeMd": "Med",
-  "@imageEditorAnnotateStrokeBadgeMd": {
-    "description": "Compact visible label for the medium stroke width preset button."
-  },
-  "imageEditorAnnotateStrokeBadgeLg": "Thick",
-  "@imageEditorAnnotateStrokeBadgeLg": {
-    "description": "Compact visible label for the thick stroke width preset button."
-  },
-  "imageEditorAnnotateFontSizeBadgeSm": "S",
-  "@imageEditorAnnotateFontSizeBadgeSm": {
-    "description": "Compact visible label for the small font size preset button."
-  },
-  "imageEditorAnnotateFontSizeBadgeMd": "M",
-  "@imageEditorAnnotateFontSizeBadgeMd": {
-    "description": "Compact visible label for the medium font size preset button."
-  },
-  "imageEditorAnnotateFontSizeBadgeLg": "L",
-  "@imageEditorAnnotateFontSizeBadgeLg": {
-    "description": "Compact visible label for the large font size preset button."
-  },
   "imageEditorAnnotateHistoryGroupAria": "Annotation history",
   "@imageEditorAnnotateHistoryGroupAria": {
     "description": "Accessible label for local undo, redo, and clear actions."
@@ -7904,21 +7874,9 @@
   "@imageEditorAnnotateTextInputAria": {
     "description": "Accessible label for the inline multiline annotation textarea."
   },
-  "imageEditorAnnotateDiscardTitle": "Discard unsaved annotations?",
-  "@imageEditorAnnotateDiscardTitle": {
-    "description": "Title of the confirmation dialog when closing with unsaved annotations."
-  },
   "imageEditorAnnotateDiscardDescription": "You have unsaved annotations on this image. Closing now will discard them.",
   "@imageEditorAnnotateDiscardDescription": {
     "description": "Description of the discard unsaved annotations confirmation dialog."
-  },
-  "imageEditorAnnotateDiscardKeep": "Keep Editing",
-  "@imageEditorAnnotateDiscardKeep": {
-    "description": "Button label to stay in the annotation editor."
-  },
-  "imageEditorAnnotateDiscardConfirm": "Discard and Close",
-  "@imageEditorAnnotateDiscardConfirm": {
-    "description": "Button label to discard unsaved annotations and close the editor."
   },
   "imageAngleTitle": "Change Angle",
   "@imageAngleTitle": {
@@ -8084,11 +8042,23 @@
   "@imageAngleModelNone": {
     "description": "Guidance banner text when no enabled image model supports at least 1 reference image."
   },
-  "imageAngleManageProviders": "Manage providers",
+  "imageAngleManageProviders": "Manage Providers",
   "@imageAngleManageProviders": {
     "description": "Button label that opens the providers section in settings."
   },
-  "imageAngleSubmit": "Generate new angle",
+  "imageAngleSectionCamera": "Camera",
+  "@imageAngleSectionCamera": {
+    "description": "Inspector section title for camera angle presets, rotation, elevation, and framing distance."
+  },
+  "imageAngleSectionGeneration": "Generation",
+  "@imageAngleSectionGeneration": {
+    "description": "Inspector section title for model selection and optional extra prompt notes."
+  },
+  "imageAngleUnsavedDescription": "You have unsaved camera angle adjustments or extra notes. Closing now will discard them.",
+  "@imageAngleUnsavedDescription": {
+    "description": "Description in the unsaved changes dialog when closing the angle editor with unsubmitted adjustments."
+  },
+  "imageAngleSubmit": "Generate",
   "@imageAngleSubmit": {
     "description": "Primary submit button label to generate a new camera angle."
   },
@@ -8104,29 +8074,33 @@
   "@imageEditorInpaintToolGroupAria": {
     "description": "Accessible label for the brush and eraser segmented tool group in the inpaint editor."
   },
-  "imageEditorInpaintToolBrush": "Brush",
+  "imageEditorInpaintToolBrush": "Brush (B)",
   "@imageEditorInpaintToolBrush": {
-    "description": "Button label for activating the mask painting brush tool."
+    "description": "Tooltip and accessible label for activating the mask painting brush tool."
   },
-  "imageEditorInpaintToolEraser": "Eraser",
+  "imageEditorInpaintToolEraser": "Eraser (E)",
   "@imageEditorInpaintToolEraser": {
-    "description": "Button label for activating the mask erasing tool."
+    "description": "Tooltip and accessible label for activating the mask erasing tool."
   },
   "imageEditorInpaintBrushSizeAria": "Brush size",
   "@imageEditorInpaintBrushSizeAria": {
     "description": "Accessible label for the brush diameter slider in the inpaint editor."
   },
-  "imageEditorInpaintUndo": "Undo stroke",
+  "imageEditorInpaintUndo": "Undo stroke (Ctrl+Z)",
   "@imageEditorInpaintUndo": {
     "description": "Accessible label and tooltip for undoing the last local mask stroke."
   },
-  "imageEditorInpaintRedo": "Redo stroke",
+  "imageEditorInpaintRedo": "Redo stroke (Ctrl+Shift+Z)",
   "@imageEditorInpaintRedo": {
     "description": "Accessible label and tooltip for redoing the last undone local mask stroke."
   },
   "imageEditorInpaintClear": "Clear",
   "@imageEditorInpaintClear": {
-    "description": "Button label for clearing the painted mask in the inpaint editor."
+    "description": "Accessible label and tooltip for clearing the painted mask in the inpaint editor."
+  },
+  "imageEditorInpaintUnsavedDescription": "You have unsaved mask strokes or prompt text. Closing now will discard them.",
+  "@imageEditorInpaintUnsavedDescription": {
+    "description": "Description in the unsaved changes dialog when closing the image inpaint editor with mask strokes or prompt text."
   },
   "imageEditorInpaintOverlayAria": "Inpaint mask canvas",
   "@imageEditorInpaintOverlayAria": {
@@ -8140,7 +8114,7 @@
   "@imageEditorInpaintPromptAria": {
     "description": "Accessible label for the edit prompt input in the inpaint editor."
   },
-  "imageEditorInpaintConfirm": "Start Inpaint",
+  "imageEditorInpaintConfirm": "Generate",
   "@imageEditorInpaintConfirm": {
     "description": "Primary submit button label in the inpaint editor."
   },
@@ -8180,7 +8154,7 @@
   "@imageEditorInpaintCommitFailed": {
     "description": "Fallback error message when committing the composited inpainted PNG node fails."
   },
-  "nodeCropName": "{name} Crop",
+  "nodeCropName": "{name} · Crop",
   "@nodeCropName": {
     "description": "Default automatic node name for an image node created by cropping a source image node.",
     "placeholders": {
@@ -8190,7 +8164,7 @@
       }
     }
   },
-  "nodeAnnotateName": "{name} Annotate",
+  "nodeAnnotateName": "{name} · Annotate",
   "@nodeAnnotateName": {
     "description": "Default automatic node name for an image node created by annotating a source image node.",
     "placeholders": {
@@ -8200,7 +8174,7 @@
       }
     }
   },
-  "nodeAngleName": "{name} Angle",
+  "nodeAngleName": "{name} · Angle",
   "@nodeAngleName": {
     "description": "Default automatic node name for an image node created by changing the camera angle of a source image node.",
     "placeholders": {
@@ -8210,7 +8184,7 @@
       }
     }
   },
-  "nodeInpaintName": "{name} Inpaint",
+  "nodeInpaintName": "{name} · Inpaint",
   "@nodeInpaintName": {
     "description": "Default automatic node name for an image node created by inpainting a source image node.",
     "placeholders": {
@@ -8220,7 +8194,7 @@
       }
     }
   },
-  "nodeFirstFrameName": "{name} First Frame",
+  "nodeFirstFrameName": "{name} · First Frame",
   "@nodeFirstFrameName": {
     "description": "Default automatic node name for an image node created by extracting the first frame of a source video node.",
     "placeholders": {
@@ -8230,7 +8204,7 @@
       }
     }
   },
-  "nodeLastFrameName": "{name} Last Frame",
+  "nodeLastFrameName": "{name} · Last Frame",
   "@nodeLastFrameName": {
     "description": "Default automatic node name for an image node created by extracting the last frame of a source video node.",
     "placeholders": {
@@ -8240,7 +8214,7 @@
       }
     }
   },
-  "nodeFrameName": "{name} Frame",
+  "nodeFrameName": "{name} · Frame",
   "@nodeFrameName": {
     "description": "Default automatic node name for an image node created by extracting a frame at a timestamp from a source video node.",
     "placeholders": {
@@ -8535,34 +8509,6 @@
   "viewerDerivationParamOutputSize": "Output Size",
   "@viewerDerivationParamOutputSize": {
     "description": "Row label for derived output pixel dimensions in the source info panel."
-  },
-  "viewerDerivationParamAnnotationCount": "Annotations",
-  "@viewerDerivationParamAnnotationCount": {
-    "description": "Row label for the number of annotations drawn on an annotated image derivation."
-  },
-  "viewerDerivationParamToolsUsed": "Tools Used",
-  "@viewerDerivationParamToolsUsed": {
-    "description": "Row label for the annotation tools used on an annotated image derivation."
-  },
-  "viewerDerivationToolBrush": "Brush",
-  "@viewerDerivationToolBrush": {
-    "description": "Localized name of the brush annotation tool in the derivation source info panel."
-  },
-  "viewerDerivationToolArrow": "Arrow",
-  "@viewerDerivationToolArrow": {
-    "description": "Localized name of the arrow annotation tool in the derivation source info panel."
-  },
-  "viewerDerivationToolRect": "Rectangle",
-  "@viewerDerivationToolRect": {
-    "description": "Localized name of the rectangle annotation tool in the derivation source info panel."
-  },
-  "viewerDerivationToolEllipse": "Ellipse",
-  "@viewerDerivationToolEllipse": {
-    "description": "Localized name of the ellipse annotation tool in the derivation source info panel."
-  },
-  "viewerDerivationToolText": "Text",
-  "@viewerDerivationToolText": {
-    "description": "Localized name of the text annotation tool in the derivation source info panel."
   },
   "viewerDerivationParamSourceSize": "Original Size",
   "@viewerDerivationParamSourceSize": {
@@ -9654,7 +9600,7 @@
   "@mediaEditorUnsavedTitle": {
     "description": "Title of the unsaved changes confirmation dialog in media editors."
   },
-  "mediaEditorUnsavedSubtitle": "Current adjustments have not been submitted yet",
+  "mediaEditorUnsavedSubtitle": "Unsaved edits will be discarded",
   "@mediaEditorUnsavedSubtitle": {
     "description": "Subtitle of the unsaved changes confirmation dialog in media editors."
   },
@@ -10236,30 +10182,6 @@
   "videoOverlayTextColorLabel": "Color",
   "@videoOverlayTextColorLabel": {
     "description": "Label for the 6-color high-contrast swatch row."
-  },
-  "videoOverlayTextColorWhite": "White",
-  "@videoOverlayTextColorWhite": {
-    "description": "Accessible label for the white text color swatch."
-  },
-  "videoOverlayTextColorAmber": "Amber",
-  "@videoOverlayTextColorAmber": {
-    "description": "Accessible label for the amber text color swatch."
-  },
-  "videoOverlayTextColorBlack": "Black",
-  "@videoOverlayTextColorBlack": {
-    "description": "Accessible label for the black text color swatch."
-  },
-  "videoOverlayTextColorRed": "Red",
-  "@videoOverlayTextColorRed": {
-    "description": "Accessible label for the red text color swatch."
-  },
-  "videoOverlayTextColorGreen": "Green",
-  "@videoOverlayTextColorGreen": {
-    "description": "Accessible label for the green text color swatch."
-  },
-  "videoOverlayTextColorBlue": "Blue",
-  "@videoOverlayTextColorBlue": {
-    "description": "Accessible label for the blue text color swatch."
   },
   "videoOverlayTextBackdropLabel": "Backdrop",
   "@videoOverlayTextBackdropLabel": {

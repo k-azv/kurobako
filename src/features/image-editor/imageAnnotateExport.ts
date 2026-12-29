@@ -1,8 +1,6 @@
-import type { ImageAnnotateTool } from "@/lib/imageAnnotate";
 import type { ImagePoint } from "@/components/shared/imageViewport";
 import { exportDerivedImageCanvas, type DerivedImageExportErrorCode } from "./imageDerivedExport";
 import {
-  collectToolsUsed,
   computeAnnotationMetrics,
   computeArrowGeometry,
   estimateTextLineWidth,
@@ -40,8 +38,6 @@ export type ExportAnnotatedImageResult =
       readonly blob: Blob;
       readonly fileName: string;
       readonly mimeType: "image/png" | "image/jpeg";
-      readonly toolsUsed: ImageAnnotateTool[];
-      readonly annotationCount: number;
     }
   | {
       readonly ok: false;
@@ -285,9 +281,5 @@ export async function exportAnnotatedImage({
   if (!result.ok) {
     return result;
   }
-  return {
-    ...result,
-    toolsUsed: collectToolsUsed(annotations),
-    annotationCount: annotations.length,
-  };
+  return result;
 }

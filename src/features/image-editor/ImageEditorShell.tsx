@@ -55,6 +55,7 @@ export interface ImageEditorToolbarContext extends ImageZoomControlsState {
 export interface ImageEditorShellProps {
   open: boolean;
   title: string;
+  sourceName?: string;
   sourceURL: string;
   sourceAlt?: string;
   resetViewportToken?: number;
@@ -112,6 +113,7 @@ function hasNestedOpenDialog(stageElement: HTMLElement | null): boolean {
 export function ImageEditorShell({
   open,
   title,
+  sourceName,
   sourceURL,
   sourceAlt,
   resetViewportToken = 0,
@@ -494,12 +496,13 @@ export function ImageEditorShell({
         onKeyDown={onKeyDown}
       >
         <header className="image-editor-header">
-          <DialogTitle className="truncate text-[14px] font-semibold text-ink-primary">
-            {title}
-          </DialogTitle>
+          <div className="media-editor-header-left">
+            <DialogTitle className="media-editor-title">{title}</DialogTitle>
+            {sourceName ? <span className="media-editor-source">{sourceName}</span> : null}
+          </div>
           <button
             type="button"
-            className="ui-dialog-close"
+            className="media-editor-icon-btn"
             aria-label={messages.imageEditorClose()}
             disabled={submitting}
             onClick={() => {

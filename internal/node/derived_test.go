@@ -94,13 +94,9 @@ func TestValidateDerivedImageOperationAndParams(t *testing.T) {
 
 func TestValidateImageAnnotateOperationAndParams(t *testing.T) {
 	t.Parallel()
-	valid := `{"source_width":1024,"source_height":768,"annotation_count":3,"tools_used":["text","arrow","brush"]}`
+	valid := `{"source_width":1024,"source_height":768}`
 	if err := node.ValidateDerivedImageOperation(node.DerivationOpImageAnnotate, valid); err != nil {
 		t.Fatalf("valid annotate params rejected: %v", err)
-	}
-	allTools := `{"source_width":1,"source_height":1,"annotation_count":5,"tools_used":["text","ellipse","rect","arrow","brush"]}`
-	if err := node.ValidateDerivedImageOperation(node.DerivationOpImageAnnotate, allTools); err != nil {
-		t.Fatalf("all unique tools annotate params rejected: %v", err)
 	}
 
 	for _, tc := range []struct {
@@ -110,24 +106,13 @@ func TestValidateImageAnnotateOperationAndParams(t *testing.T) {
 		{"array json", "[]", "invalid_params_json"},
 		{"null json", "null", "invalid_params_json"},
 		{"trailing garbage", valid + "{}", "invalid_params_json"},
-		{"unknown field", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["brush"],"extra":true}`, "invalid_derivation_params"},
-		{"missing source_width", `{"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"missing source_height", `{"source_width":10,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"missing annotation_count", `{"source_width":10,"source_height":8,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"missing tools_used", `{"source_width":10,"source_height":8,"annotation_count":1}`, "invalid_derivation_params"},
-		{"null tools_used", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":null}`, "invalid_derivation_params"},
-		{"non-array tools_used", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":"brush"}`, "invalid_derivation_params"},
-		{"float source_width", `{"source_width":10.5,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"decimal integer syntax", `{"source_width":10.0,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"zero source_width", `{"source_width":0,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"negative source_height", `{"source_width":10,"source_height":-1,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"zero annotation_count", `{"source_width":10,"source_height":8,"annotation_count":0,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"negative annotation_count", `{"source_width":10,"source_height":8,"annotation_count":-2,"tools_used":["brush"]}`, "invalid_derivation_params"},
-		{"empty tools_used", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":[]}`, "invalid_derivation_params"},
-		{"null element in tools_used", `{"source_width":10,"source_height":8,"annotation_count":2,"tools_used":["brush",null]}`, "invalid_derivation_params"},
-		{"unknown tool", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["mosaic"]}`, "invalid_derivation_params"},
-		{"duplicate tool", `{"source_width":10,"source_height":8,"annotation_count":3,"tools_used":["brush","arrow","brush"]}`, "invalid_derivation_params"},
-		{"more tools than annotations", `{"source_width":10,"source_height":8,"annotation_count":1,"tools_used":["brush","arrow"]}`, "invalid_derivation_params"},
+		{"unknown field", `{"source_width":10,"source_height":8,"extra":true}`, "invalid_derivation_params"},
+		{"missing source_width", `{"source_height":8}`, "invalid_derivation_params"},
+		{"missing source_height", `{"source_width":10}`, "invalid_derivation_params"},
+		{"float source_width", `{"source_width":10.5,"source_height":8}`, "invalid_derivation_params"},
+		{"decimal integer syntax", `{"source_width":10.0,"source_height":8}`, "invalid_derivation_params"},
+		{"zero source_width", `{"source_width":0,"source_height":8}`, "invalid_derivation_params"},
+		{"negative source_height", `{"source_width":10,"source_height":-1}`, "invalid_derivation_params"},
 	} {
 		err := node.ValidateDerivedImageOperation(node.DerivationOpImageAnnotate, tc.params)
 		if got := appErrorCode(t, err).Code; got != tc.wantCode {
@@ -185,7 +170,7 @@ func TestPrepareDerivedImageNodeNamingSanitizationAndDefaults(t *testing.T) {
 	}
 
 	first := cropOnce(srcNode)
-	if first.Node.Name != "镜头:01/测试 裁剪" || !first.Node.NameIsAuto ||
+	if first.Node.Name != "镜头:01/测试 · 裁剪" || !first.Node.NameIsAuto ||
 		!first.Node.TypeLocked || first.Node.SelectedVersionID != "" ||
 		first.Node.NextVersionNumber != 1 || first.SourceNodeID != srcNode.ID {
 		t.Fatalf("first derived node = %#v", first)
@@ -202,7 +187,7 @@ func TestPrepareDerivedImageNodeNamingSanitizationAndDefaults(t *testing.T) {
 	}
 
 	second := cropOnce(srcNode)
-	if second.Node.Name != "镜头:01/测试 裁剪 2" || !second.Node.NameIsAuto {
+	if second.Node.Name != "镜头:01/测试 · 裁剪 2" || !second.Node.NameIsAuto {
 		t.Fatalf("second derived node name = %q (auto=%v), want incremented crop name", second.Node.Name, second.Node.NameIsAuto)
 	}
 
@@ -219,7 +204,7 @@ func TestPrepareDerivedImageNodeNamingSanitizationAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	fallback := cropOnce(emptyNameNode)
-	if fallback.Node.Name != "图片 裁剪" || fallback.Node.Media == nil || fallback.Node.Media.Name != "图片-crop.png" {
+	if fallback.Node.Name != "图片 · 裁剪" || fallback.Node.Media == nil || fallback.Node.Media.Name != "图片-crop.png" {
 		t.Fatalf("empty-name derived node = %#v media=%#v", fallback.Node, fallback.Node.Media)
 	}
 
@@ -455,13 +440,13 @@ func TestPrepareDerivedImageNodeAnnotateNamingAndCanonicalParams(t *testing.T) {
 		return src
 	}
 
-	rawParams := `{"tools_used":["text","arrow","brush"],"annotation_count":4,"source_height":8,"source_width":10}`
-	const wantCanonical = `{"source_width":10,"source_height":8,"annotation_count":4,"tools_used":["brush","arrow","text"]}`
+	rawParams := `{"source_height":8,"source_width":10}`
+	const wantCanonical = `{"source_width":10,"source_height":8}`
 
 	testLocale.Store("zh-Hans")
 	zhSrc := makeSourceNode(`镜头:01/测试`)
 	zhFirst := runAnnotate(zhSrc, rawParams)
-	if zhFirst.Node.Name != "镜头:01/测试 批注" || !zhFirst.Node.NameIsAuto ||
+	if zhFirst.Node.Name != "镜头:01/测试 · 批注" || !zhFirst.Node.NameIsAuto ||
 		!zhFirst.Node.TypeLocked || zhFirst.Node.SelectedVersionID != "" ||
 		zhFirst.Node.NextVersionNumber != 1 || zhFirst.SourceNodeID != zhSrc.ID {
 		t.Fatalf("zh first annotate node = %#v", zhFirst)
@@ -476,11 +461,11 @@ func TestPrepareDerivedImageNodeAnnotateNamingAndCanonicalParams(t *testing.T) {
 		t.Fatalf("zh first config = %#v", zhFirst.Node.Config)
 	}
 	zhSecond := runAnnotate(zhSrc, rawParams)
-	if zhSecond.Node.Name != "镜头:01/测试 批注 2" || !zhSecond.Node.NameIsAuto {
+	if zhSecond.Node.Name != "镜头:01/测试 · 批注 2" || !zhSecond.Node.NameIsAuto {
 		t.Fatalf("zh second annotate name = %q (auto=%v), want incremented name", zhSecond.Node.Name, zhSecond.Node.NameIsAuto)
 	}
 	zhEmpty := runAnnotate(makeSourceNode("   "), rawParams)
-	if zhEmpty.Node.Name != "图片 批注" || zhEmpty.Node.Media == nil || zhEmpty.Node.Media.Name != "图片-annotate.png" {
+	if zhEmpty.Node.Name != "图片 · 批注" || zhEmpty.Node.Media == nil || zhEmpty.Node.Media.Name != "图片-annotate.png" {
 		t.Fatalf("zh empty-name annotate node = %#v media=%#v", zhEmpty.Node, zhEmpty.Node.Media)
 	}
 
@@ -496,16 +481,16 @@ func TestPrepareDerivedImageNodeAnnotateNamingAndCanonicalParams(t *testing.T) {
 	testLocale.Store("en")
 	enSrc := makeSourceNode("Shot 1")
 	enFirst := runAnnotate(enSrc, rawParams)
-	if enFirst.Node.Name != "Shot 1 Annotate" || !enFirst.Node.NameIsAuto ||
+	if enFirst.Node.Name != "Shot 1 · Annotate" || !enFirst.Node.NameIsAuto ||
 		enFirst.Node.Media == nil || enFirst.Node.Media.Name != "Shot 1-annotate.png" {
 		t.Fatalf("en first annotate node = %#v media=%#v", enFirst.Node, enFirst.Node.Media)
 	}
 	enSecond := runAnnotate(enSrc, rawParams)
-	if enSecond.Node.Name != "Shot 1 Annotate 2" || !enSecond.Node.NameIsAuto {
+	if enSecond.Node.Name != "Shot 1 · Annotate 2" || !enSecond.Node.NameIsAuto {
 		t.Fatalf("en second annotate name = %q (auto=%v), want incremented name", enSecond.Node.Name, enSecond.Node.NameIsAuto)
 	}
 	enEmpty := runAnnotate(makeSourceNode(""), rawParams)
-	if enEmpty.Node.Name != "Image Annotate" || enEmpty.Node.Media == nil || enEmpty.Node.Media.Name != "Image-annotate.png" {
+	if enEmpty.Node.Name != "Image · Annotate" || enEmpty.Node.Media == nil || enEmpty.Node.Media.Name != "Image-annotate.png" {
 		t.Fatalf("en empty-name annotate node = %#v media=%#v", enEmpty.Node, enEmpty.Node.Media)
 	}
 }
@@ -554,7 +539,7 @@ func TestPrepareDerivedImageNodeAnnotateEXIFAndMIMEChecks(t *testing.T) {
 		})
 	}
 
-	swappedParams := `{"source_width":20,"source_height":40,"annotation_count":1,"tools_used":["arrow"]}`
+	swappedParams := `{"source_width":20,"source_height":40}`
 	if err := attempt(rot6LE, "ann.jpg", "image/jpeg", encodeJPEGBytes(t, 20, 40), swappedParams); err != nil {
 		t.Fatalf("EXIF Orientation=6 (LE) annotate rejected: %v", err)
 	}
@@ -573,7 +558,7 @@ func TestPrepareDerivedImageNodeAnnotateEXIFAndMIMEChecks(t *testing.T) {
 		}
 	}
 
-	validParams := `{"source_width":10,"source_height":8,"annotation_count":2,"tools_used":["ellipse","rect"]}`
+	validParams := `{"source_width":10,"source_height":8}`
 	if err := attempt(gifSrc, "out.png", "image/png", testkit.PNG(10, 8), validParams); err != nil {
 		t.Fatalf("GIF source -> PNG annotate rejected: %v", err)
 	}
@@ -593,7 +578,7 @@ func TestPrepareDerivedImageNodeAnnotateEXIFAndMIMEChecks(t *testing.T) {
 		{"png->jpeg", pngSrc, "out.jpg", "image/jpeg", encodeJPEGBytes(t, 10, 8), validParams, "derivation_output_format_mismatch"},
 		{"gif->jpeg", gifSrc, "out.jpg", "image/jpeg", encodeJPEGBytes(t, 10, 8), validParams, "derivation_output_format_mismatch"},
 		{"jpeg->png", jpgSrc, "out.png", "image/png", testkit.PNG(10, 8), validParams, "derivation_output_format_mismatch"},
-		{"source size mismatch", pngSrc, "out.png", "image/png", testkit.PNG(12, 8), `{"source_width":12,"source_height":8,"annotation_count":1,"tools_used":["brush"]}`, "invalid_derivation_params"},
+		{"source size mismatch", pngSrc, "out.png", "image/png", testkit.PNG(12, 8), `{"source_width":12,"source_height":8}`, "invalid_derivation_params"},
 		{"output size mismatch", pngSrc, "out.png", "image/png", testkit.PNG(8, 8), validParams, "invalid_derivation_params"},
 	} {
 		if got := appErrorCode(t, attempt(tc.src, tc.outName, tc.outMIME, tc.outBytes, tc.params)).Code; got != tc.wantCode {

@@ -106,9 +106,9 @@ func TestProjectsAPIExtractVideoFrameNodeLifecycle(t *testing.T) {
 		wantTimestamp int64
 	}
 	cases := []frameCase{
-		{"first", 0, 100, 60, "Clip:01/Shot First Frame", "Clip-01-Shot-frame-first.png", "red", 0},
-		{"current", 250, 400, 60, "Clip:01/Shot Frame", "Clip-01-Shot-frame-00m00s000ms.png", "red", 0},
-		{"last", 0, 700, 60, "Clip:01/Shot Last Frame", "Clip-01-Shot-frame-last.png", "blue", 500},
+		{"first", 0, 100, 60, "Clip:01/Shot · First Frame", "Clip-01-Shot-frame-first.png", "red", 0},
+		{"current", 250, 400, 60, "Clip:01/Shot · Frame", "Clip-01-Shot-frame-00m00s000ms.png", "red", 0},
+		{"last", 0, 700, 60, "Clip:01/Shot · Last Frame", "Clip-01-Shot-frame-last.png", "blue", 500},
 	}
 	created := make([]project.CreateDerivedImageNodeResult, 0, len(cases))
 	fullNodes := make([]node.Node, 0, len(cases))

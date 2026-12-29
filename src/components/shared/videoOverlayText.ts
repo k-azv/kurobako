@@ -61,12 +61,12 @@ export const VIDEO_OVERLAY_TEXT_POSITION_PRESETS: readonly VideoOverlayTextPosit
 ];
 
 export const VIDEO_OVERLAY_TEXT_COLORS: readonly VideoOverlayTextColor[] = [
-  "white",
-  "amber",
-  "black",
   "red",
+  "amber",
   "green",
   "blue",
+  "white",
+  "black",
 ];
 
 export const VIDEO_OVERLAY_TEXT_WEIGHTS: readonly VideoOverlayTextWeight[] = ["normal", "bold"];

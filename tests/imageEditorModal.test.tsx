@@ -238,7 +238,12 @@ describe("ImageEditorShell and ImageCropModal", () => {
     // 1600×900 适应 864×564（32px 边距 -> 可用 800×500）缩放比 50%
     expect(view.byTestID("image-editor-zoom").textContent).toBe("50%");
 
-    await click(view.byRole("button", "1:1"));
+    await click(view.byTestID("image-crop-aspect-select"));
+    await waitFor(
+      () => Boolean(view.queryTestID("image-crop-aspect-option-1:1")),
+      "aspect option visible",
+    );
+    await click(view.byTestID("image-crop-aspect-option-1:1"));
     expect(view.byTestID("image-crop-dimensions").textContent).toBe("900 × 900");
 
     // 切到 100% 再按适应画幅恢复 50%
@@ -274,9 +279,9 @@ describe("ImageEditorShell and ImageCropModal", () => {
     expect(stage.dataset.panMode).toBe("idle");
 
     // 重置恢复全幅自由选区并复原视图缩放
-    await click(view.byRole("button", "重置"));
+    await click(view.byTestID("image-crop-reset"));
     expect(view.byTestID("image-crop-dimensions").textContent).toBe("1600 × 900");
-    expect(view.byRole("button", "自由").getAttribute("aria-pressed")).toBe("true");
+    expect(view.byTestID("image-crop-aspect-select").textContent).toContain("自由");
   });
 
   test("commits full-frame JPEG/PNG crops, prevents re-entry, and keeps selection on failure", async () => {
@@ -316,10 +321,15 @@ describe("ImageEditorShell and ImageCropModal", () => {
 
     await waitFor(() => Boolean(view.queryTestID("image-crop-dimensions")), "crop ready");
     // 先切 1:1 产生非全幅裁剪框，验证失败后裁剪框完整保留
-    await click(view.byRole("button", "1:1"));
+    await click(view.byTestID("image-crop-aspect-select"));
+    await waitFor(
+      () => Boolean(view.queryTestID("image-crop-aspect-option-1:1")),
+      "aspect option visible before commit",
+    );
+    await click(view.byTestID("image-crop-aspect-option-1:1"));
     expect(view.byTestID("image-crop-dimensions").textContent).toBe("600 × 600");
 
-    const confirmBtn = view.byRole("button", "确认裁剪");
+    const confirmBtn = view.byRole("button", "保存");
     await click(confirmBtn);
     await waitFor(() => committed.length === 1, "first commit started");
     expect(confirmBtn.getAttribute("aria-busy")).toBe("true");
@@ -375,7 +385,7 @@ describe("ImageEditorShell and ImageCropModal", () => {
       />,
     );
     await waitFor(() => view.queryTestID("image-crop-dimensions")?.textContent === "800 × 600", "gif reloaded");
-    await click(view.byRole("button", "确认裁剪"));
+    await click(view.byRole("button", "保存"));
     await waitFor(() => committed.length === 3, "gif crop committed");
     expect(committed[2]?.mimeType).toBe("image/png");
     expect(committed[2]?.fileName).toBe("sticker-crop.png");
@@ -422,6 +432,60 @@ describe("ImageEditorShell and ImageCropModal", () => {
     } finally {
       window.removeEventListener("keydown", onWindowKey);
     }
+  });
+
+  test("guards modified crop selection behind 3-button unsaved confirmation dialog", async () => {
+    const env = installMockMediaEnv({ naturalWidth: 1200, naturalHeight: 800 });
+    activeRestore = env.restore;
+
+    let closeCount = 0;
+    const committed: ImageCropCommitPayload[] = [];
+    const view = await render(
+      <ImageCropModal
+        open
+        sourceURL="http://127.0.0.1:43210/media/dirty.png"
+        sourceMimeType="image/png"
+        sourceName="dirty.png"
+        onClose={() => {
+          closeCount += 1;
+        }}
+        onCommit={async (payload) => {
+          committed.push(payload);
+        }}
+      />,
+    );
+
+    await waitFor(() => view.queryTestID("image-crop-dimensions")?.textContent === "1200 × 800", "crop ready");
+    // 切换比例预设使选区变脏 -> 点击取消弹 3 键确认框
+    await click(view.byTestID("image-crop-aspect-select"));
+    await waitFor(
+      () => Boolean(view.queryTestID("image-crop-aspect-option-1:1")),
+      "aspect option 1:1 visible",
+    );
+    await click(view.byTestID("image-crop-aspect-option-1:1"));
+    expect(view.byTestID("image-crop-dimensions").textContent).toBe("800 × 800");
+
+    await click(view.byRole("button", "取消"));
+    expect(closeCount).toBe(0);
+    await waitFor(() => Boolean(view.queryTestID("image-crop-unsaved-dialog")), "crop unsaved dialog open");
+
+    // 继续编辑保留选区
+    await click(view.byTestID("image-crop-unsaved-keep"));
+    await waitFor(() => view.queryTestID("image-crop-unsaved-dialog") === null, "crop unsaved dialog closed");
+    expect(view.byTestID("image-crop-dimensions").textContent).toBe("800 × 800");
+
+    // 按 Escape 弹确认框 -> 主动作提交裁剪
+    await pressKey(view.byTestID("image-editor-stage"), "Escape");
+    await waitFor(() => Boolean(view.queryTestID("image-crop-unsaved-dialog")), "crop unsaved dialog on Escape");
+    await click(view.byTestID("image-crop-unsaved-commit"));
+    await waitFor(() => committed.length === 1, "crop committed from unsaved dialog");
+    expect(committed[0]?.params.aspect_ratio).toBe("1:1");
+
+    // 点击取消 -> 放弃修改直接关闭
+    await click(view.byRole("button", "取消"));
+    await waitFor(() => Boolean(view.queryTestID("image-crop-unsaved-dialog")), "crop unsaved dialog reopened");
+    await click(view.byTestID("image-crop-unsaved-discard"));
+    expect(closeCount).toBe(1);
   });
 
   test("focuses stage on open, returns focus after pointer toolbar clicks and stage pointerdown, and keeps Space working for keyboard-focused buttons", async () => {
@@ -490,7 +554,7 @@ describe("ImageEditorShell and ImageCropModal", () => {
       });
     };
     const zoomInBtn = view.byRole("button", "放大");
-    const squarePresetBtn = view.byRole("button", "1:1");
+    const resetBtn = view.byTestID("image-crop-reset");
     await act(async () => {
       zoomInBtn.focus();
     });
@@ -506,10 +570,10 @@ describe("ImageEditorShell and ImageCropModal", () => {
     expect(view.byTestID("image-editor-zoom").textContent).toBe("63%");
 
     await act(async () => {
-      squarePresetBtn.focus();
+      resetBtn.focus();
     });
-    await pointerClick(squarePresetBtn);
-    expect(view.byTestID("image-crop-dimensions").textContent).toBe("900 × 900");
+    await pointerClick(resetBtn);
+    expect(view.byTestID("image-crop-dimensions").textContent).toBe("1600 × 900");
     expect(document.activeElement).toBe(stage);
     await pressKey(stage, " ", { code: "Space" });
     expect(stage.dataset.panMode).toBe("ready");
@@ -517,7 +581,7 @@ describe("ImageEditorShell and ImageCropModal", () => {
       stage.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true }));
     });
     expect(stage.dataset.panMode).toBe("idle");
-    expect(view.byTestID("image-crop-dimensions").textContent).toBe("900 × 900");
+    expect(view.byTestID("image-crop-dimensions").textContent).toBe("1600 × 900");
 
     // 3. 纯键盘聚焦工具栏按钮按 Space（detail: 0）仍放行给按钮，不误入平移态
     await act(async () => {
@@ -537,7 +601,7 @@ describe("ImageEditorShell and ImageCropModal", () => {
     expect(keydownPrevented).toBe(false);
     expect(stage.dataset.panMode).toBe("idle");
     await click(zoomInBtn);
-    expect(view.byTestID("image-editor-zoom").textContent).toBe("78%");
+    expect(view.byTestID("image-editor-zoom").textContent).toBe("63%");
     expect(document.activeElement).toBe(zoomInBtn);
 
     // 4. 按钮持焦时在裁剪框或舞台空白处 pointerdown 会归还焦点至舞台

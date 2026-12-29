@@ -442,15 +442,15 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
 
     const overlay = modal.view.byTestID("image-inpaint-overlay");
     const stage = modal.view.byTestID("image-editor-stage");
-    const brushBtn = modal.view.byRole<HTMLButtonElement>("button", "画笔");
-    const eraserBtn = modal.view.byRole<HTMLButtonElement>("button", "橡皮擦");
-    const undoBtn = modal.view.byRole<HTMLButtonElement>("button", "撤销笔画");
-    const redoBtn = modal.view.byRole<HTMLButtonElement>("button", "重做笔画");
+    const brushBtn = modal.view.byRole<HTMLButtonElement>("tab", "画笔 (B)");
+    const eraserBtn = modal.view.byRole<HTMLButtonElement>("tab", "橡皮擦 (E)");
+    const undoBtn = modal.view.byRole<HTMLButtonElement>("button", "撤销笔画 (Ctrl+Z)");
+    const redoBtn = modal.view.byRole<HTMLButtonElement>("button", "重做笔画 (Ctrl+Shift+Z)");
     const clearBtn = modal.view.byRole<HTMLButtonElement>("button", "清空选区");
-    const submitBtn = modal.view.byRole<HTMLButtonElement>("button", "开始重绘");
+    const submitBtn = modal.view.byRole<HTMLButtonElement>("button", "生成");
     const promptInput = modal.view.byRole<HTMLTextAreaElement>("textbox", "修改提示词");
 
-    expect(brushBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(brushBtn.getAttribute("aria-selected")).toBe("true");
     expect(submitBtn.disabled).toBe(true);
     expect(undoBtn.disabled).toBe(true);
 
@@ -465,9 +465,9 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
 
     // B/E 切换画笔橡皮擦与 [ / ] 调整笔刷读数
     await pressKey(stage, "e");
-    expect(eraserBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(eraserBtn.getAttribute("aria-selected")).toBe("true");
     await pressKey(stage, "b");
-    expect(brushBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(brushBtn.getAttribute("aria-selected")).toBe("true");
     const beforeBrush = modal.view.byTestID("image-inpaint-brush-size").textContent;
     await pressKey(stage, "]");
     expect(modal.view.byTestID("image-inpaint-brush-size").textContent).not.toBe(beforeBrush);
@@ -495,7 +495,7 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
       await pressKey(promptInput, "e");
       await pressKey(promptInput, "z", { ctrlKey: true });
       await pressKey(promptInput, " ");
-      expect(brushBtn.getAttribute("aria-pressed")).toBe("true");
+      expect(brushBtn.getAttribute("aria-selected")).toBe("true");
       expect(undoBtn.disabled).toBe(false);
       expect(leakedKeys).toEqual([]);
     } finally {
@@ -521,6 +521,45 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
     expect(submitBtn.disabled).toBe(false);
     await click(clearBtn);
     expect(submitBtn.disabled).toBe(true);
+  });
+
+  test("guards dirty mask or prompt behind 3-button unsaved confirmation dialog", async () => {
+    const env = installMockInpaintEnv({ naturalWidth: 40, naturalHeight: 30 });
+    let closeCalls = 0;
+    const commits: ImageInpaintCommitPayload[] = [];
+    const modal = await renderInpaintModal({
+      onClose: () => { closeCalls += 1; },
+      onCommit: async (payload) => { commits.push(payload); },
+    });
+    activeRestore = () => { modal.restore(); env.restore(); };
+
+    const overlay = modal.view.byTestID("image-inpaint-overlay");
+    const promptInput = modal.view.byRole<HTMLTextAreaElement>("textbox", "修改提示词");
+    const cancelBtn = modal.view.byRole<HTMLButtonElement>("button", "取消");
+
+    // 仅输入提示词（无蒙版）点击取消 -> 弹 3 键确认，主动作禁用，继续编辑保留文本
+    await setInput(promptInput, "把草地换成雪地");
+    await click(cancelBtn);
+    expect(closeCalls).toBe(0);
+    await waitFor(() => Boolean(modal.view.queryTestID("image-inpaint-unsaved-dialog")), "unsaved dialog for prompt");
+    expect(modal.view.byTestID<HTMLButtonElement>("image-inpaint-unsaved-commit").disabled).toBe(true);
+    await click(modal.view.byTestID("image-inpaint-unsaved-keep"));
+    await waitFor(() => modal.view.queryTestID("image-inpaint-unsaved-dialog") === null, "unsaved dialog kept");
+    expect(promptInput.value).toBe("把草地换成雪地");
+
+    // 涂抹蒙版后点取消 -> 确认弹窗主动作启用并可提交，再次取消点放弃修改关闭
+    await paintCenterStroke(overlay);
+    await click(cancelBtn);
+    await waitFor(() => Boolean(modal.view.queryTestID("image-inpaint-unsaved-dialog")), "unsaved dialog for mask+prompt");
+    expect(modal.view.byTestID<HTMLButtonElement>("image-inpaint-unsaved-commit").disabled).toBe(false);
+    await click(modal.view.byTestID("image-inpaint-unsaved-commit"));
+    await waitFor(() => commits.length === 1, "committed from unsaved dialog");
+    expect(commits[0]?.prompt).toBe("把草地换成雪地");
+
+    await click(cancelBtn);
+    await waitFor(() => Boolean(modal.view.queryTestID("image-inpaint-unsaved-dialog")), "unsaved dialog reopened");
+    await click(modal.view.byTestID("image-inpaint-unsaved-discard"));
+    expect(closeCalls).toBe(1);
   });
 
   test("renders shared ModelPicker across empty, protected, single, and multi-model states with four-step fallback and keyboard isolation", async () => {
@@ -575,7 +614,7 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
     // Node Config matches Relay H3 before first compatible model
     await refreshModels({ protected_mode: false, models: [MINIMAX_MODEL, CUSTOM_MODEL] });
     await waitFor(() => modelTrigger().textContent?.includes("Relay H3") ?? false, "node config fallback selected");
-    const brushBtn = modal.view.byRole<HTMLButtonElement>("button", "画笔");
+    const brushBtn = modal.view.byRole<HTMLButtonElement>("tab", "画笔 (B)");
     await act(async () => {
       modelTrigger().focus();
       modelTrigger().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
@@ -583,7 +622,7 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
     expect(document.activeElement).not.toBe(modal.view.byTestID("image-editor-stage"));
     await waitFor(() => Boolean(modal.view.queryRole("option", /MiniMax H3 Image/)), "multi-model option visible");
     await pressKey(document.querySelector<HTMLInputElement>('[aria-label="搜索模型"]')!, "e");
-    expect(brushBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(brushBtn.getAttribute("aria-selected")).toBe("true");
     await click(modal.view.byRole("option", /MiniMax H3 Image/));
     await flushMicrotasks(2);
     expect(modelTrigger().textContent).toContain("MiniMax H3 Image");
@@ -617,7 +656,7 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
 
     const overlay = modal.view.byTestID("image-inpaint-overlay");
     const promptInput = modal.view.byRole<HTMLTextAreaElement>("textbox", "修改提示词");
-    const submitBtn = modal.view.byRole<HTMLButtonElement>("button", "开始重绘");
+    const submitBtn = modal.view.byRole<HTMLButtonElement>("button", "生成");
     const closeBtn = modal.view.byRole<HTMLButtonElement>("button", "关闭编辑器");
 
     await paintCenterStroke(overlay);
@@ -643,11 +682,11 @@ describe("ImageInpaintModal core controls and cancel boundaries", () => {
     await waitFor(() => !closeBtn.disabled, "commit settled");
 
     mode = "rate_limited";
-    await click(modal.view.byRole("button", "开始重绘"));
+    await click(modal.view.byRole("button", "生成"));
     await waitFor(() => Boolean(modal.view.queryRole("alert")), "rate limited alert");
     expect(modal.view.byRole("alert").textContent).toBe("请求过于频繁，请稍后重试");
     expect(promptInput.value).toBe("把背景换成海边");
-    expect(modal.view.byRole<HTMLButtonElement>("button", "开始重绘").disabled).toBe(false);
+    expect(modal.view.byRole<HTMLButtonElement>("button", "生成").disabled).toBe(false);
   });
 });
 

@@ -1557,11 +1557,12 @@ def verify_image_crop_i18n(
             "image_editor_crop_title",
             f"{scope} editor title",
         )
-        preset_texts = automation.eval(
-            "return [...document.querySelectorAll('.image-crop-preset-btn')].map(b=>b.textContent.trim());"
+        _assert_localized_value(
+            dom.text_of(automation, "[data-testid=image-crop-aspect-select]"),
+            expected,
+            "image_editor_aspect_free",
+            f"{scope} free preset",
         )
-        _assert_localized_value(preset_texts[0], expected, "image_editor_aspect_free", f"{scope} free preset")
-        _assert_localized_value(preset_texts[1], expected, "image_editor_aspect_original", f"{scope} original preset")
         action_texts = automation.eval(
             "return [...document.querySelectorAll('.image-editor-footer > div:last-child button')].map(b=>b.textContent.trim());"
         )
@@ -1710,16 +1711,18 @@ def verify_image_inpaint_i18n(
             "image_editor_inpaint_title",
             f"{scope} inpaint editor title",
         )
-        tool_texts = automation.eval(
-            "return [...document.querySelectorAll('.image-inpaint-tools-group [role=group] button')].map(b=>b.textContent.trim());"
+        tool_labels = automation.eval(
+            "return ["
+            "document.querySelector('[data-testid=image-inpaint-tool-brush]')?.getAttribute('aria-label')??'',"
+            "document.querySelector('[data-testid=image-inpaint-tool-eraser]')?.getAttribute('aria-label')??''"
+            "];"
         )
-        _assert_localized_value(tool_texts[0], expected, "image_editor_inpaint_brush", f"{scope} brush button")
-        _assert_localized_value(tool_texts[1], expected, "image_editor_inpaint_eraser", f"{scope} eraser button")
-        clear_text = automation.eval(
-            "const btns=[...document.querySelectorAll('.image-inpaint-tools-group button')];"
-            "return btns[btns.length-1]?.textContent?.trim()??'';"
+        _assert_localized_value(tool_labels[0], expected, "image_editor_inpaint_brush", f"{scope} brush button")
+        _assert_localized_value(tool_labels[1], expected, "image_editor_inpaint_eraser", f"{scope} eraser button")
+        clear_label = automation.eval(
+            "return document.querySelector('[data-testid=image-inpaint-clear]')?.getAttribute('aria-label')??'';"
         )
-        _assert_localized_value(clear_text, expected, "image_editor_inpaint_clear", f"{scope} clear button")
+        _assert_localized_value(clear_label, expected, "image_editor_inpaint_clear", f"{scope} clear button")
         prompt_placeholder = automation.eval(
             "return document.querySelector('.image-inpaint-prompt')?.getAttribute('placeholder')??'';"
         )

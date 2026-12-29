@@ -1,12 +1,21 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { LoaderCircle, RotateCcw } from "@/components/ui/icons";
+import { Crop, LoaderCircle, RotateCcw } from "@/components/ui/icons";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { formatApiError } from "@/lib/errorMessages";
 import { formatNumber } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
@@ -32,6 +41,7 @@ import {
   type ImageEditorToolbarContext,
 } from "./ImageEditorShell";
 import { ImageZoomControls } from "@/components/shared/ImageZoomControls";
+import { MediaEditorUnsavedDialog } from "@/components/shared/MediaEditorShell";
 import {
   tryCapturePointer,
   tryReleasePointer,
@@ -126,6 +136,20 @@ function cropExportErrorMessage(
   }
 }
 
+function isCropStateDirty(
+  cropState: ImageCropState | null,
+  imageSize: { width: number; height: number } | null,
+): boolean {
+  if (!cropState || !imageSize) return false;
+  return (
+    cropState.aspectPreset !== "free" ||
+    cropState.rect.x !== 0 ||
+    cropState.rect.y !== 0 ||
+    cropState.rect.width !== imageSize.width ||
+    cropState.rect.height !== imageSize.height
+  );
+}
+
 export function ImageCropModal({
   open,
   sourceURL,
@@ -139,6 +163,7 @@ export function ImageCropModal({
   const [cropState, setCropState] = useState<ImageCropState | null>(null);
   const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [resetViewportToken, setResetViewportToken] = useState(0);
 
@@ -162,6 +187,7 @@ export function ImageCropModal({
     setCropState(null);
     setImageSize(null);
     setSubmitting(false);
+    setDiscardConfirmOpen(false);
     setSubmitError(null);
   }, [open, sourceURL]);
 
@@ -404,56 +430,107 @@ export function ImageCropModal({
     );
   };
 
+  const aspectItems = useMemo(
+    () =>
+      IMAGE_CROP_ASPECT_RATIOS.map((preset) => ({
+        value: preset,
+        label: presetLabel(preset, messages),
+      })),
+    [messages],
+  );
+
   const renderToolbarControls = (toolbar: ImageEditorToolbarContext) => (
-    <>
-      <div
-        role="group"
-        aria-label={messages.imageEditorAspectRatioGroupAria()}
-        className="image-crop-presets"
+    <div className="image-crop-footer-controls">
+      <ImageZoomControls controls={toolbar} />
+
+      <span className="image-annotate-divider" aria-hidden="true" />
+
+      <Select<ImageCropAspectRatio>
+        items={aspectItems}
+        value={cropState?.aspectPreset ?? "free"}
+        disabled={!toolbar.ready || submitting}
+        onValueChange={(value) => {
+          if (value !== null) handlePresetSelect(value);
+        }}
       >
-        {IMAGE_CROP_ASPECT_RATIOS.map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            disabled={!toolbar.ready || submitting}
-            aria-pressed={cropState?.aspectPreset === preset}
-            className="image-crop-preset-btn"
-            onClick={() => handlePresetSelect(preset)}
-          >
-            {presetLabel(preset, messages)}
-          </button>
-        ))}
-      </div>
+        <SelectTrigger
+          shape="pill"
+          className="image-crop-aspect-trigger"
+          data-testid="image-crop-aspect-select"
+          aria-label={messages.imageEditorAspectRatioGroupAria()}
+        >
+          <Crop size={13} className="flex-none text-ink-secondary" aria-hidden="true" />
+          <SelectValue>
+            {(current: ImageCropAspectRatio | null) => presetLabel(current ?? "free", messages)}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {IMAGE_CROP_ASPECT_RATIOS.map((preset) => (
+            <SelectItem
+              key={preset}
+              value={preset}
+              data-testid={`image-crop-aspect-option-${preset}`}
+            >
+              {presetLabel(preset, messages)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
 
-      <div className="image-editor-secondary-controls">
-        {cropState ? (
-          <span
-            data-testid="image-crop-dimensions"
-            aria-label={messages.imageEditorCropDimensionsAria()}
-            className="image-editor-readout"
-          >
-            {`${formatNumber(cropState.rect.width, { useGrouping: false })} × ${formatNumber(cropState.rect.height, { useGrouping: false })}`}
-          </span>
-        ) : null}
+      {cropState ? (
+        <span
+          data-testid="image-crop-dimensions"
+          aria-label={messages.imageEditorCropDimensionsAria()}
+          className="image-editor-readout"
+        >
+          {`${formatNumber(cropState.rect.width, { useGrouping: false })} × ${formatNumber(cropState.rect.height, { useGrouping: false })}`}
+        </span>
+      ) : null}
 
-        <ImageZoomControls controls={toolbar} />
-
-        <Button
-          variant="ghost"
-          size="xs"
+      <TooltipHint label={messages.imageEditorReset()} delay={300} side="top" sideOffset={6}>
+        <button
+          type="button"
+          className="image-annotate-tool-btn"
+          data-testid="image-crop-reset"
+          aria-label={messages.imageEditorReset()}
           disabled={!toolbar.ready || submitting}
           onClick={handleReset}
         >
-          <RotateCcw size={13} aria-hidden="true" />
-          <span>{messages.imageEditorReset()}</span>
-        </Button>
-      </div>
-    </>
+          <RotateCcw size={14} aria-hidden="true" />
+        </button>
+      </TooltipHint>
+    </div>
   );
+
+  const dirty = isCropStateDirty(cropState, imageSize);
+
+  const requestClose = useCallback(() => {
+    if (submitting) return;
+    dragRef.current = null;
+    if (dirty) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
+    onClose();
+  }, [dirty, onClose, submitting]);
+
+  const handleDiscardConfirm = useCallback(() => {
+    setDiscardConfirmOpen(false);
+    onClose();
+  }, [onClose]);
+
+  const handleKeepEditing = useCallback(() => {
+    setDiscardConfirmOpen(false);
+  }, []);
+
+  const handleCommitFromConfirm = useCallback(() => {
+    setDiscardConfirmOpen(false);
+    void handleConfirm();
+  }, [handleConfirm]);
 
   const footerActions = (
     <>
-      <Button variant="secondary" size="sm" disabled={submitting} onClick={onClose}>
+      <Button variant="secondary" size="sm" disabled={submitting} onClick={requestClose}>
         {messages.imageEditorCancel()}
       </Button>
       <Button
@@ -470,19 +547,34 @@ export function ImageCropModal({
   );
 
   return (
-    <ImageEditorShell
-      open={open}
-      title={title ?? messages.imageEditorCropTitle()}
-      sourceURL={sourceURL}
-      sourceAlt={sourceName}
-      resetViewportToken={resetViewportToken}
-      submitting={submitting}
-      errorBanner={submitError}
-      onClose={onClose}
-      onImageLoaded={handleImageLoaded}
-      renderStageOverlay={renderStageOverlay}
-      renderToolbarControls={renderToolbarControls}
-      footerActions={footerActions}
-    />
+    <>
+      <ImageEditorShell
+        open={open}
+        title={title ?? messages.imageEditorCropTitle()}
+        sourceName={sourceName}
+        sourceURL={sourceURL}
+        sourceAlt={sourceName}
+        resetViewportToken={resetViewportToken}
+        submitting={submitting}
+        errorBanner={submitError}
+        onClose={requestClose}
+        onEscapeDismiss={requestClose}
+        onImageLoaded={handleImageLoaded}
+        renderStageOverlay={renderStageOverlay}
+        renderToolbarControls={renderToolbarControls}
+        footerActions={footerActions}
+      />
+      <MediaEditorUnsavedDialog
+        open={discardConfirmOpen}
+        description={messages.imageEditorCropUnsavedDescription()}
+        commitLabel={messages.imageEditorCropConfirm()}
+        commitDisabled={!cropState}
+        busy={submitting}
+        testIDPrefix="image-crop-unsaved"
+        onDiscard={handleDiscardConfirm}
+        onKeepEditing={handleKeepEditing}
+        onCommit={handleCommitFromConfirm}
+      />
+    </>
   );
 }

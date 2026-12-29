@@ -7,8 +7,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { MediaEditorUnsavedDialog } from "@/components/shared/MediaEditorShell";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { LoaderCircle } from "@/components/ui/icons";
 import { formatApiError } from "@/lib/errorMessages";
 import { useLocale } from "@/lib/i18n";
@@ -818,8 +818,6 @@ export function ImageAnnotateModal({
       const params: ImageAnnotateParams = {
         source_width: ctx.naturalWidth,
         source_height: ctx.naturalHeight,
-        annotation_count: exported.annotationCount,
-        tools_used: exported.toolsUsed,
       };
       await onCommit({
         blob: exported.blob,
@@ -913,12 +911,7 @@ export function ImageAnnotateModal({
   };
 
   const renderToolbarControls = (toolbar: ImageEditorToolbarContext) => (
-    <div className="image-annotate-footer-left">
-      <span data-testid="image-annotate-count" className="image-editor-readout">
-        {messages.imageEditorAnnotateCount(effectiveCount)}
-      </span>
-      <ImageZoomControls controls={toolbar} />
-    </div>
+    <ImageZoomControls controls={toolbar} />
   );
 
   const footerActions = (
@@ -944,6 +937,7 @@ export function ImageAnnotateModal({
       <ImageEditorShell
         open={open}
         title={title ?? messages.imageEditorAnnotateTitle()}
+        sourceName={sourceName}
         sourceURL={sourceURL}
         sourceAlt={sourceName}
         submitting={submitting}
@@ -957,36 +951,23 @@ export function ImageAnnotateModal({
         footerActions={footerActions}
       />
 
-      <Dialog
+      <MediaEditorUnsavedDialog
         open={discardConfirmOpen}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) closeDiscardConfirm();
+        description={messages.imageEditorAnnotateDiscardDescription()}
+        commitLabel={messages.imageEditorAnnotateConfirm()}
+        commitDisabled={!imageSize || effectiveCount === 0}
+        busy={submitting}
+        testIDPrefix="image-annotate-unsaved"
+        onDiscard={() => {
+          setDiscardConfirmOpen(false);
+          onClose();
         }}
-      >
-        <DialogContent size="compact" onEscapeDismiss={closeDiscardConfirm}>
-          <DialogTitle className="text-[14px] font-semibold text-ink-primary">
-            {messages.imageEditorAnnotateDiscardTitle()}
-          </DialogTitle>
-          <DialogDescription className="mt-2 text-[13px] leading-relaxed text-ink-secondary">
-            {messages.imageEditorAnnotateDiscardDescription()}
-          </DialogDescription>
-          <div className="mt-5 flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={closeDiscardConfirm}>
-              {messages.imageEditorAnnotateDiscardKeep()}
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                setDiscardConfirmOpen(false);
-                onClose();
-              }}
-            >
-              {messages.imageEditorAnnotateDiscardConfirm()}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        onKeepEditing={closeDiscardConfirm}
+        onCommit={() => {
+          setDiscardConfirmOpen(false);
+          void handleConfirm();
+        }}
+      />
     </>
   );
 }

@@ -315,7 +315,7 @@ def _run_canvas_submenu_flow(
     cur_id = next(nid for nid in after_cur if nid not in before_map)
     cur_entry = after_cur[cur_id]
     source_entry = after_cur[video_id]
-    assert cur_entry["node"]["name"] == f"{source_name} 抽帧", cur_entry["node"]["name"]
+    assert cur_entry["node"]["name"] == f"{source_name} · 抽帧", cur_entry["node"]["name"]
     assert cur_entry["node"]["type"] == "image" and cur_entry["node"]["type_locked"] is True
     assert cur_entry["node"]["media"]["has_derivation"] is True and cur_entry["node"]["media"]["has_metadata"] is False
     assert cur_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5
@@ -329,7 +329,7 @@ def _run_canvas_submenu_flow(
 
     # 校验可点击轻提示居中定位
     notice_text = dom.text_of(automation, "[data-testid=canvas-notice]")
-    assert notice_text == f"已创建抽帧节点「{source_name} 抽帧」", notice_text
+    assert notice_text == f"已创建抽帧节点「{source_name} · 抽帧」", notice_text
     assert automation.eval("return document.querySelector('[data-testid=canvas-notice]')?.tagName;") == "BUTTON"
     rd.click_selector(automation, f'[data-id="{video_id}"] .node-main-card')
     if dom.exists(automation, "[data-testid=node-configuration-dock]"):
@@ -359,7 +359,7 @@ def _run_canvas_submenu_flow(
     after_first = canvas_entries_by_id(automation, project_id)
     first_id = next(nid for nid in after_first if nid not in after_cur)
     first_entry = after_first[first_id]
-    assert first_entry["node"]["name"] == f"{source_name} 首帧", first_entry["node"]["name"]
+    assert first_entry["node"]["name"] == f"{source_name} · 首帧", first_entry["node"]["name"]
     assert first_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5
     assert_no_overlap_with(first_entry, list(after_first.values()), "canvas first frame overlap")
     _verify_extracted_png(

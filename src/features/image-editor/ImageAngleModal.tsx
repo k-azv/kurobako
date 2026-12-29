@@ -9,11 +9,12 @@ import {
 } from "react";
 import { formatApiError } from "@/api/client";
 import { EnsureQueryClientProvider } from "@/api/queries";
+import { InspectorSection, MediaEditorInspector } from "@/components/shared/MediaEditorInspector";
+import { MediaEditorShell, MediaEditorUnsavedDialog } from "@/components/shared/MediaEditorShell";
 import { ModelPicker, resolveModelPickerDisplay } from "@/components/shared/ModelPicker";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { CircleAlert, LoaderCircle, Rotate3d, RotateCcw, XIcon } from "@/components/ui/icons";
+import { CircleAlert, LoaderCircle, Rotate3d, RotateCcw } from "@/components/ui/icons";
 import { InputWell } from "@/components/ui/input-well";
 import {
   Select,
@@ -61,6 +62,7 @@ import {
   type ProjectionPoint,
 } from "./imageAngleEngine";
 import { tryCapturePointer, tryReleasePointer } from "@/components/shared/imageViewport";
+import { ImageEditModelStatusBanner } from "./ImageEditModelStatusBanner";
 import { useImageEditModelSelection } from "./useImageEditModelSelection";
 import { useCorsStageImage } from "@/components/shared/useCorsStageImage";
 
@@ -101,16 +103,6 @@ function presetLabel(id: ImageAnglePresetID, messages: Messages): string {
     case "low":
       return messages.imageAnglePresetLow();
   }
-}
-
-function modelBannerMessage(
-  queryError: boolean,
-  protectedMode: boolean,
-  messages: Messages,
-): string {
-  if (queryError) return messages.imageAngleModelLoadFailed();
-  if (protectedMode) return messages.imageAngleModelProtected();
-  return messages.imageAngleModelNone();
 }
 
 function angleSummary(draft: ImageAngleDraft, messages: Messages): string {
@@ -218,6 +210,7 @@ function ImageAngleModalContent({
   const { openSettings } = useSettingsModalActions();
   const [draft, setDraft] = useState<ImageAngleDraft>(createImageAngleDraft);
   const [submitting, setSubmitting] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -229,6 +222,8 @@ function ImageAngleModalContent({
   draftRef.current = draft;
   const submittingRef = useRef(submitting);
   submittingRef.current = submitting;
+  const discardConfirmOpenRef = useRef(discardConfirmOpen);
+  discardConfirmOpenRef.current = discardConfirmOpen;
   const sessionRef = useRef(0);
   const mountedRef = useRef(true);
 
@@ -262,6 +257,7 @@ function ImageAngleModalContent({
     setDragging(false);
     setDraft(createImageAngleDraft());
     setSubmitting(false);
+    setDiscardConfirmOpen(false);
     setSubmitError(null);
     setModelPopoverOpen(false);
   }, [open, sourceURL]);
@@ -319,7 +315,7 @@ function ImageAngleModalContent({
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
       event.stopPropagation();
-      if (submittingRef.current) return;
+      if (submittingRef.current || discardConfirmOpenRef.current) return;
       let delta = 0;
       if (event.deltaY > 0) delta = 1;
       else if (event.deltaY < 0) delta = -1;
@@ -384,7 +380,7 @@ function ImageAngleModalContent({
   );
 
   const handleStageKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || discardConfirmOpenRef.current) return;
     if (isImeComposingKeyEvent(event.nativeEvent, null)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const current = draftRef.current;
@@ -515,17 +511,28 @@ function ImageAngleModalContent({
     }
   }, [canSubmit, messages, onCommit, selectedModel]);
 
-  const handleCancel = useCallback(() => {
-    if (!submittingRef.current) {
-      onClose();
+  const requestClose = useCallback(() => {
+    if (submittingRef.current) return;
+    if (isImageAngleDirty(draftRef.current)) {
+      setDiscardConfirmOpen(true);
+      return;
     }
+    onClose();
   }, [onClose]);
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && !submittingRef.current) {
-      onClose();
-    }
-  };
+  const handleDiscardConfirm = useCallback(() => {
+    setDiscardConfirmOpen(false);
+    onClose();
+  }, [onClose]);
+
+  const handleKeepEditing = useCallback(() => {
+    setDiscardConfirmOpen(false);
+  }, []);
+
+  const handleCommitFromConfirm = useCallback(() => {
+    setDiscardConfirmOpen(false);
+    void handleSubmit();
+  }, [handleSubmit]);
 
   const presetItems = useMemo(
     () =>
@@ -549,340 +556,16 @@ function ImageAngleModalContent({
       ? resolveCardSize(loadState.naturalWidth, loadState.naturalHeight)
       : null;
 
-  return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent
-        size="stage"
-        className="image-angle-dialog"
-        data-testid="image-angle-modal"
-        disableEscapeDismiss={submitting}
-        initialFocus={stageRef}
-      >
-        <header className="image-angle-header">
-          <DialogTitle className="truncate text-[14px] font-semibold text-ink-primary">
-            {title ?? messages.imageAngleTitle()}
-          </DialogTitle>
-          <button
-            type="button"
-            className="ui-dialog-close"
-            data-testid="image-angle-close"
-            aria-label={messages.imageAngleClose()}
-            disabled={submitting}
-            onClick={() => {
-              if (!submittingRef.current) onClose();
-            }}
-          >
-            <XIcon size={15} aria-hidden="true" />
-          </button>
-        </header>
-
-        <div className="image-angle-body">
-          <section className="image-angle-stage-column">
-            <div
-              ref={setStageRef}
-              className="image-angle-stage"
-              data-testid="image-angle-stage"
-              data-back-facing={projection.backFacing ? "true" : "false"}
-              data-dragging={dragging ? "true" : "false"}
-              data-disabled={submitting ? "true" : "false"}
-              role="group"
-              tabIndex={0}
-              aria-label={messages.imageAngleStageAria()}
-              aria-disabled={submitting || undefined}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerCancel}
-              onLostPointerCapture={handlePointerCancel}
-              onKeyDown={handleStageKeyDown}
-            >
-              <AngleBackgroundScene projection={projection} />
-              <div className="image-angle-card-poser">
-                {loadState.status === "ready" && cardSize ? (
-                  <div
-                    className="image-angle-card"
-                    data-testid="image-angle-card"
-                    data-back-facing={projection.backFacing ? "true" : "false"}
-                    style={{
-                      width: cardSize.width,
-                      height: cardSize.height,
-                      transform: projection.cardTransform,
-                    }}
-                  >
-                    <img
-                      className="image-angle-card-image"
-                      src={loadState.objectURL}
-                      alt={sourceName ?? messages.imageAngleTitle()}
-                      draggable={false}
-                    />
-                    {projection.backFacing ? (
-                      <div className="image-angle-back-overlay" aria-hidden="true" />
-                    ) : null}
-                  </div>
-                ) : null}
-                {projection.backFacing && cardSize ? (
-                  <span className="image-angle-back-badge" data-testid="image-angle-back-indicator">
-                    <Rotate3d size={14} aria-hidden="true" />
-                    <span>{messages.imageAngleBackFacing()}</span>
-                  </span>
-                ) : null}
-                {loadState.status === "loading" || loadState.status === "idle" ? (
-                  <div className="image-angle-loading" role="status">
-                    <LoaderCircle size={20} className="animate-spin" aria-hidden="true" />
-                    <span>{messages.imageEditorLoading()}</span>
-                  </div>
-                ) : null}
-                {loadState.status === "error" ? (
-                  <div role="alert" className="image-angle-load-error">
-                    <CircleAlert size={22} className="text-status-failed" aria-hidden="true" />
-                    <p>{messages.imageEditorLoadFailed()}</p>
-                    <Button variant="secondary" size="sm" onClick={retryImage}>
-                      <RotateCcw size={13} aria-hidden="true" />
-                      <span>{messages.imageEditorRetry()}</span>
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-              <AngleCameraLayer projection={projection} />
-              <div className="image-angle-stage-hud">
-                <span className="image-angle-summary" data-testid="image-angle-summary">
-                  {summary}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <aside className="image-angle-controls">
-            <div className="image-angle-field">
-              <span className="image-angle-field-label">{messages.imageAngleModelLabel()}</span>
-              {!modelSelection.isPending &&
-              (modelSelection.isError || protectedMode || models.length === 0) ? (
-                <div
-                  className="image-angle-banner"
-                  role="status"
-                  data-testid="image-angle-model-banner"
-                >
-                  <span>{modelBannerMessage(modelSelection.isError, protectedMode, messages)}</span>
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    data-testid="image-angle-manage-providers"
-                    onClick={() => openSettings({ section: "providers" })}
-                  >
-                    {messages.imageAngleManageProviders()}
-                  </Button>
-                </div>
-              ) : null}
-              <ModelPicker
-                open={modelPopoverOpen}
-                onOpenChange={setModelPopoverOpen}
-                disabled={submitting || modelSelection.isPending}
-                modelDisplay={resolveModelPickerDisplay(selectedModel, {
-                  protectedMode,
-                  loadingLabel: modelSelection.isPending
-                    ? messages.imageAngleModelLoading()
-                    : undefined,
-                })}
-                modelStatus={protectedMode || modelSelection.isError ? "unavailable" : undefined}
-                modelUnavailable={protectedMode || modelSelection.isError}
-                modelReason={protectedMode ? messages.imageAngleModelProtected() : ""}
-                models={models}
-                providerID={selectedModel?.provider_id}
-                modelID={selectedModel?.model_id}
-                onChangeModel={handleModelChange}
-                onOpenProviders={() => openSettings({ section: "providers" })}
-                triggerShape="rect"
-                triggerClassName="image-angle-select"
-                triggerTestID="image-angle-model-select"
-              />
-            </div>
-
-            <div className="image-angle-field">
-              <span className="image-angle-field-label">{messages.imageAnglePresetLabel()}</span>
-              <div className="image-angle-preset-row">
-                <Select<ImageAnglePresetID>
-                  items={presetItems}
-                  value={matchedPreset?.id ?? null}
-                  disabled={submitting}
-                  onValueChange={(value) => {
-                    if (value !== null) applyPreset(value);
-                  }}
-                >
-                  <SelectTrigger
-                    shape="rect"
-                    className="image-angle-select"
-                    data-testid="image-angle-preset-select"
-                    aria-label={messages.imageAnglePresetLabel()}
-                  >
-                    <SelectValue>
-                      {(current: ImageAnglePresetID | null) =>
-                        current
-                          ? presetLabel(current, messages)
-                          : messages.imageAnglePresetPlaceholder()
-                      }
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {IMAGE_ANGLE_PRESETS.map((preset) => (
-                      <SelectItem
-                        key={preset.id}
-                        value={preset.id}
-                        data-testid={`image-angle-preset-option-${preset.id}`}
-                      >
-                        {presetLabel(preset.id, messages)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="image-angle-reset"
-                  data-testid="image-angle-reset"
-                  disabled={submitting}
-                  onClick={resetView}
-                >
-                  <RotateCcw size={13} aria-hidden="true" />
-                  <span>{messages.imageAngleReset()}</span>
-                </Button>
-              </div>
-            </div>
-
-            <div className="image-angle-field">
-              <div className="image-angle-field-head">
-                <span className="image-angle-field-label">{messages.imageAngleAzimuthLabel()}</span>
-                <span className="image-angle-value" data-testid="image-angle-azimuth-value">
-                  {signedDegrees(draft.azimuth)}
-                </span>
-              </div>
-              <Slider
-                className="image-angle-slider"
-                min={IMAGE_ANGLE_AZIMUTH_MIN}
-                max={IMAGE_ANGLE_AZIMUTH_MAX}
-                step={1}
-                largeStep={10}
-                value={draft.azimuth}
-                disabled={submitting}
-                onValueChange={handleAzimuthChange}
-              >
-                <SliderControl>
-                  <SliderTrack>
-                    <SliderIndicator />
-                    <SliderThumb aria-label={messages.imageAngleAzimuthLabel()} />
-                  </SliderTrack>
-                </SliderControl>
-              </Slider>
-            </div>
-
-            <div className="image-angle-field">
-              <div className="image-angle-field-head">
-                <span className="image-angle-field-label">
-                  {messages.imageAngleElevationLabel()}
-                </span>
-                <span className="image-angle-value" data-testid="image-angle-elevation-value">
-                  {signedDegrees(draft.elevation)}
-                </span>
-              </div>
-              <Slider
-                className="image-angle-slider"
-                min={IMAGE_ANGLE_ELEVATION_MIN}
-                max={IMAGE_ANGLE_ELEVATION_MAX}
-                step={1}
-                largeStep={10}
-                value={draft.elevation}
-                disabled={submitting}
-                onValueChange={handleElevationChange}
-              >
-                <SliderControl>
-                  <SliderTrack>
-                    <SliderIndicator />
-                    <SliderThumb aria-label={messages.imageAngleElevationLabel()} />
-                  </SliderTrack>
-                </SliderControl>
-              </Slider>
-            </div>
-
-            <div className="image-angle-field">
-              <span className="image-angle-field-label">{messages.imageAngleDistanceLabel()}</span>
-              <Select<ImageAngleDistance>
-                items={distanceItems}
-                value={draft.distance}
-                disabled={submitting}
-                onValueChange={handleDistanceChange}
-              >
-                <SelectTrigger
-                  shape="rect"
-                  className="image-angle-select"
-                  data-testid="image-angle-distance-select"
-                  aria-label={messages.imageAngleDistanceLabel()}
-                >
-                  <SelectValue>
-                    {(current: ImageAngleDistance | null) =>
-                      imageAngleDistanceLabel(current ?? "original", messages)
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {IMAGE_ANGLE_DISTANCES.map((distance) => (
-                    <SelectItem
-                      key={distance}
-                      value={distance}
-                      data-testid={`image-angle-distance-option-${distance}`}
-                    >
-                      {imageAngleDistanceLabel(distance, messages)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="image-angle-field">
-              <label className="image-angle-field-label" htmlFor="image-angle-extra-input">
-                {messages.imageAngleExtraLabel()}
-              </label>
-              <InputWell
-                id="image-angle-extra-input"
-                data-testid="image-angle-extra-input"
-                radius="sm"
-                size="md"
-                value={draft.extra_prompt}
-                disabled={submitting}
-                placeholder={messages.imageAngleExtraPlaceholder()}
-                aria-invalid={extraTooLong || undefined}
-                aria-describedby={extraTooLong ? "image-angle-extra-error" : undefined}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  updateDraft((current) => ({ ...current, extra_prompt: value }));
-                }}
-              />
-              {extraTooLong ? (
-                <p
-                  id="image-angle-extra-error"
-                  role="alert"
-                  className="image-angle-extra-error"
-                  data-testid="image-angle-extra-error"
-                >
-                  {messages.imageAngleExtraTooLong()}
-                </p>
-              ) : null}
-            </div>
-          </aside>
-        </div>
-
-        {submitError ? (
-          <div role="alert" className="image-editor-error-banner" data-testid="image-angle-error">
-            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">{submitError}</span>
-          </div>
-        ) : null}
-
-        <footer className="image-angle-footer">
+  const inspector = (
+    <MediaEditorInspector
+      footer={
+        <>
           <Button
             variant="secondary"
             size="sm"
             data-testid="image-angle-cancel"
             disabled={submitting}
-            onClick={handleCancel}
+            onClick={requestClose}
           >
             {messages.imageEditorCancel()}
           </Button>
@@ -899,8 +582,324 @@ function ImageAngleModalContent({
             ) : null}
             <span>{messages.imageAngleSubmit()}</span>
           </Button>
-        </footer>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <InspectorSection
+        title={messages.imageAngleSectionCamera()}
+        resetLabel={messages.imageAngleReset()}
+        resetDisabled={submitting}
+        resetTestID="image-angle-reset"
+        onReset={resetView}
+      >
+        <div className="image-angle-field">
+          <span className="image-angle-field-label">{messages.imageAnglePresetLabel()}</span>
+          <Select<ImageAnglePresetID>
+            items={presetItems}
+            value={matchedPreset?.id ?? null}
+            disabled={submitting}
+            onValueChange={(value) => {
+              if (value !== null) applyPreset(value);
+            }}
+          >
+            <SelectTrigger
+              shape="rect"
+              className="image-angle-select"
+              data-testid="image-angle-preset-select"
+              aria-label={messages.imageAnglePresetLabel()}
+            >
+              <SelectValue>
+                {(current: ImageAnglePresetID | null) =>
+                  current ? presetLabel(current, messages) : messages.imageAnglePresetPlaceholder()
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {IMAGE_ANGLE_PRESETS.map((preset) => (
+                <SelectItem
+                  key={preset.id}
+                  value={preset.id}
+                  data-testid={`image-angle-preset-option-${preset.id}`}
+                >
+                  {presetLabel(preset.id, messages)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="image-angle-field">
+          <div className="image-angle-field-head">
+            <span className="image-angle-field-label">{messages.imageAngleAzimuthLabel()}</span>
+            <span className="image-angle-value" data-testid="image-angle-azimuth-value">
+              {signedDegrees(draft.azimuth)}
+            </span>
+          </div>
+          <Slider
+            className="image-angle-slider"
+            min={IMAGE_ANGLE_AZIMUTH_MIN}
+            max={IMAGE_ANGLE_AZIMUTH_MAX}
+            step={1}
+            largeStep={10}
+            value={draft.azimuth}
+            disabled={submitting}
+            onValueChange={handleAzimuthChange}
+          >
+            <SliderControl>
+              <SliderTrack>
+                <SliderIndicator />
+                <SliderThumb aria-label={messages.imageAngleAzimuthLabel()} />
+              </SliderTrack>
+            </SliderControl>
+          </Slider>
+        </div>
+
+        <div className="image-angle-field">
+          <div className="image-angle-field-head">
+            <span className="image-angle-field-label">{messages.imageAngleElevationLabel()}</span>
+            <span className="image-angle-value" data-testid="image-angle-elevation-value">
+              {signedDegrees(draft.elevation)}
+            </span>
+          </div>
+          <Slider
+            className="image-angle-slider"
+            min={IMAGE_ANGLE_ELEVATION_MIN}
+            max={IMAGE_ANGLE_ELEVATION_MAX}
+            step={1}
+            largeStep={10}
+            value={draft.elevation}
+            disabled={submitting}
+            onValueChange={handleElevationChange}
+          >
+            <SliderControl>
+              <SliderTrack>
+                <SliderIndicator />
+                <SliderThumb aria-label={messages.imageAngleElevationLabel()} />
+              </SliderTrack>
+            </SliderControl>
+          </Slider>
+        </div>
+
+        <div className="image-angle-field">
+          <span className="image-angle-field-label">{messages.imageAngleDistanceLabel()}</span>
+          <Select<ImageAngleDistance>
+            items={distanceItems}
+            value={draft.distance}
+            disabled={submitting}
+            onValueChange={handleDistanceChange}
+          >
+            <SelectTrigger
+              shape="rect"
+              className="image-angle-select"
+              data-testid="image-angle-distance-select"
+              aria-label={messages.imageAngleDistanceLabel()}
+            >
+              <SelectValue>
+                {(current: ImageAngleDistance | null) =>
+                  imageAngleDistanceLabel(current ?? "original", messages)
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {IMAGE_ANGLE_DISTANCES.map((distance) => (
+                <SelectItem
+                  key={distance}
+                  value={distance}
+                  data-testid={`image-angle-distance-option-${distance}`}
+                >
+                  {imageAngleDistanceLabel(distance, messages)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </InspectorSection>
+
+      <InspectorSection title={messages.imageAngleSectionGeneration()}>
+        <div className="image-angle-field">
+          <span className="image-angle-field-label">{messages.imageAngleModelLabel()}</span>
+          <ModelPicker
+            open={modelPopoverOpen}
+            onOpenChange={setModelPopoverOpen}
+            disabled={submitting || modelSelection.isPending}
+            modelDisplay={resolveModelPickerDisplay(selectedModel, {
+              protectedMode,
+              loadingLabel: modelSelection.isPending
+                ? messages.imageAngleModelLoading()
+                : undefined,
+            })}
+            modelStatus={protectedMode || modelSelection.isError ? "unavailable" : undefined}
+            modelUnavailable={protectedMode || modelSelection.isError}
+            modelReason={protectedMode ? messages.imageAngleModelProtected() : ""}
+            models={models}
+            providerID={selectedModel?.provider_id}
+            modelID={selectedModel?.model_id}
+            onChangeModel={handleModelChange}
+            onOpenProviders={() => openSettings({ section: "providers" })}
+            triggerShape="rect"
+            triggerClassName="image-angle-select"
+            triggerTestID="image-angle-model-select"
+          />
+        </div>
+
+        <div className="image-angle-field">
+          <label className="image-angle-field-label" htmlFor="image-angle-extra-input">
+            {messages.imageAngleExtraLabel()}
+          </label>
+          <InputWell
+            id="image-angle-extra-input"
+            data-testid="image-angle-extra-input"
+            radius="sm"
+            size="md"
+            value={draft.extra_prompt}
+            disabled={submitting}
+            placeholder={messages.imageAngleExtraPlaceholder()}
+            aria-invalid={extraTooLong || undefined}
+            aria-describedby={extraTooLong ? "image-angle-extra-error" : undefined}
+            onChange={(event) => {
+              const value = event.target.value;
+              updateDraft((current) => ({ ...current, extra_prompt: value }));
+            }}
+          />
+          {extraTooLong ? (
+            <p
+              id="image-angle-extra-error"
+              role="alert"
+              className="image-angle-extra-error"
+              data-testid="image-angle-extra-error"
+            >
+              {messages.imageAngleExtraTooLong()}
+            </p>
+          ) : null}
+        </div>
+      </InspectorSection>
+    </MediaEditorInspector>
+  );
+
+  return (
+    <>
+      <MediaEditorShell
+        open={open}
+        title={title ?? messages.imageAngleTitle()}
+        sourceName={sourceName}
+        closeLabel={messages.imageAngleClose()}
+        closeButtonTestID="image-angle-close"
+        busy={submitting}
+        testID="image-angle-modal"
+        initialFocus={stageRef}
+        onRequestClose={requestClose}
+        inspector={inspector}
+      >
+        <div
+          ref={setStageRef}
+          className="image-angle-stage"
+          data-testid="image-angle-stage"
+          data-back-facing={projection.backFacing ? "true" : "false"}
+          data-dragging={dragging ? "true" : "false"}
+          data-disabled={submitting ? "true" : "false"}
+          role="group"
+          tabIndex={0}
+          aria-label={messages.imageAngleStageAria()}
+          aria-disabled={submitting || undefined}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
+          onLostPointerCapture={handlePointerCancel}
+          onKeyDown={handleStageKeyDown}
+        >
+          <AngleBackgroundScene projection={projection} />
+          <div className="image-angle-card-poser">
+            {loadState.status === "ready" && cardSize ? (
+              <div
+                className="image-angle-card"
+                data-testid="image-angle-card"
+                data-back-facing={projection.backFacing ? "true" : "false"}
+                style={{
+                  width: cardSize.width,
+                  height: cardSize.height,
+                  transform: projection.cardTransform,
+                }}
+              >
+                <img
+                  className="image-angle-card-image"
+                  src={loadState.objectURL}
+                  alt={sourceName ?? messages.imageAngleTitle()}
+                  draggable={false}
+                />
+                {projection.backFacing ? (
+                  <div className="image-angle-back-overlay" aria-hidden="true" />
+                ) : null}
+              </div>
+            ) : null}
+            {projection.backFacing && cardSize ? (
+              <span className="image-angle-back-badge" data-testid="image-angle-back-indicator">
+                <Rotate3d size={14} aria-hidden="true" />
+                <span>{messages.imageAngleBackFacing()}</span>
+              </span>
+            ) : null}
+            {loadState.status === "loading" || loadState.status === "idle" ? (
+              <div className="image-angle-loading" role="status">
+                <LoaderCircle size={20} className="animate-spin" aria-hidden="true" />
+                <span>{messages.imageEditorLoading()}</span>
+              </div>
+            ) : null}
+            {loadState.status === "error" ? (
+              <div role="alert" className="image-angle-load-error">
+                <CircleAlert size={22} className="text-status-failed" aria-hidden="true" />
+                <p>{messages.imageEditorLoadFailed()}</p>
+                <Button variant="secondary" size="sm" onClick={retryImage}>
+                  <RotateCcw size={13} aria-hidden="true" />
+                  <span>{messages.imageEditorRetry()}</span>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+          <AngleCameraLayer projection={projection} />
+          <div className="image-angle-stage-hud">
+            <span className="image-angle-summary" data-testid="image-angle-summary">
+              {summary}
+            </span>
+          </div>
+        </div>
+
+        <ImageEditModelStatusBanner
+          isError={modelSelection.isError}
+          isPending={modelSelection.isPending}
+          error={modelSelection.error}
+          protectedMode={protectedMode}
+          hasModels={models.length > 0}
+          loadFailedFallback={messages.imageAngleModelLoadFailed()}
+          protectedMessage={messages.imageAngleModelProtected()}
+          emptyMessage={messages.imageAngleModelNone()}
+          manageProvidersLabel={messages.imageAngleManageProviders()}
+          errorTestID="image-angle-model-error"
+          noticeTestID="image-angle-model-banner"
+          manageProvidersTestID="image-angle-manage-providers"
+          retryTestID="image-angle-model-retry"
+          onRetry={() => void modelSelection.refetch()}
+          onManageProviders={() => openSettings({ section: "providers" })}
+        />
+
+        {submitError ? (
+          <div role="alert" className="image-editor-error-banner" data-testid="image-angle-error">
+            <CircleAlert size={14} className="flex-none" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">{submitError}</span>
+          </div>
+        ) : null}
+      </MediaEditorShell>
+
+      <MediaEditorUnsavedDialog
+        open={discardConfirmOpen}
+        description={messages.imageAngleUnsavedDescription()}
+        commitLabel={messages.imageAngleSubmit()}
+        commitDisabled={!canSubmit}
+        busy={submitting}
+        testIDPrefix="image-angle-unsaved"
+        onDiscard={handleDiscardConfirm}
+        onKeepEditing={handleKeepEditing}
+        onCommit={handleCommitFromConfirm}
+      />
+    </>
   );
 }

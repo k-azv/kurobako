@@ -2,9 +2,8 @@ import type { AssetDerivation, AssetMetadata, MediaPreview } from "@/api/client"
 import { CircleSlash2, FileText } from "@/components/ui/icons";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { derivationInputRoleLabel } from "@/lib/catalogLabels";
-import { formatDimensions, formatList, formatNumber } from "@/lib/formatters";
+import { formatDimensions, formatNumber } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
-import { IMAGE_ANNOTATE_TOOLS, type ImageAnnotateTool } from "@/lib/imageAnnotate";
 import { cn } from "@/lib/utils";
 import {
   isFiniteInteger,
@@ -208,27 +207,6 @@ function derivationParamsSectionLabel(operation: string, messages: ViewerMessage
   }
 }
 
-function derivationToolLabel(tool: ImageAnnotateTool, messages: ViewerMessages): string {
-  switch (tool) {
-    case "brush":
-      return messages.viewerDerivationToolBrush();
-    case "arrow":
-      return messages.viewerDerivationToolArrow();
-    case "rect":
-      return messages.viewerDerivationToolRect();
-    case "ellipse":
-      return messages.viewerDerivationToolEllipse();
-    case "text":
-      return messages.viewerDerivationToolText();
-  }
-}
-
-const IMAGE_ANNOTATE_TOOL_SET: ReadonlySet<string> = new Set(IMAGE_ANNOTATE_TOOLS);
-
-function isImageAnnotateTool(value: unknown): value is ImageAnnotateTool {
-  return typeof value === "string" && IMAGE_ANNOTATE_TOOL_SET.has(value);
-}
-
 function derivationAspectLabel(aspectRatio: string, messages: ViewerMessages): string {
   switch (aspectRatio) {
     case "free":
@@ -307,20 +285,11 @@ function resolveImageAnnotateParameterRows(
 ): ViewerParametersResult {
   const parsed = parseDerivationParamsObject(paramsJSON, messages);
   if (!parsed.ok) return parsed;
-  const { source_width, source_height, annotation_count, tools_used } = parsed.value;
-  if (
-    !isPositiveInteger(source_width) ||
-    !isPositiveInteger(source_height) ||
-    !isPositiveInteger(annotation_count) ||
-    !Array.isArray(tools_used) ||
-    tools_used.length === 0 ||
-    !tools_used.every(isImageAnnotateTool)
-  ) {
+  const { source_width, source_height } = parsed.value;
+  if (!isPositiveInteger(source_width) || !isPositiveInteger(source_height)) {
     return { ok: false, message: messages.viewerMetaParamsParseError() };
   }
   const outputSize = formatDimensions(source_width, source_height);
-  const countText = formatNumber(annotation_count, { useGrouping: false });
-  const toolsText = formatList(tools_used.map((tool) => derivationToolLabel(tool, messages)));
   return {
     ok: true,
     rows: [
@@ -329,18 +298,6 @@ function resolveImageAnnotateParameterRows(
         label: messages.viewerDerivationParamOutputSize(),
         value: outputSize,
         rawValue: outputSize,
-      },
-      {
-        key: "annotation_count",
-        label: messages.viewerDerivationParamAnnotationCount(),
-        value: countText,
-        rawValue: countText,
-      },
-      {
-        key: "tools_used",
-        label: messages.viewerDerivationParamToolsUsed(),
-        value: toolsText,
-        rawValue: toolsText,
       },
     ],
   };

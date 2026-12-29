@@ -3,9 +3,9 @@ import type {
   OverlayFontCatalog,
   OverlayFontOption,
   VideoOverlayTextBackdrop,
-  VideoOverlayTextColor,
   VideoOverlayTextWeight,
 } from "@/api/client";
+import { InkColorSwatches } from "@/components/shared/InkColorSwatches";
 import {
   InspectorRow,
   InspectorSection,
@@ -19,7 +19,6 @@ import {
   MIN_VIDEO_OVERLAY_TEXT_FONT_SIZE_PCT,
   MIN_VIDEO_OVERLAY_TEXT_OPACITY_PCT,
   VIDEO_OVERLAY_TEXT_BACKDROPS,
-  VIDEO_OVERLAY_TEXT_COLORS,
   VIDEO_OVERLAY_TEXT_POSITION_PRESETS,
   VIDEO_OVERLAY_TEXT_WEIGHTS,
   type VideoOverlayTextPositionPresetID,
@@ -121,23 +120,6 @@ function presetLabel(presetID: OverlayTextStylePresetID, messages: Messages): st
       return messages.videoOverlayTextPresetCinemaYellow();
     case "big_title":
       return messages.videoOverlayTextPresetBigTitle();
-  }
-}
-
-function colorLabel(color: VideoOverlayTextColor, messages: Messages): string {
-  switch (color) {
-    case "white":
-      return messages.videoOverlayTextColorWhite();
-    case "amber":
-      return messages.videoOverlayTextColorAmber();
-    case "black":
-      return messages.videoOverlayTextColorBlack();
-    case "red":
-      return messages.videoOverlayTextColorRed();
-    case "green":
-      return messages.videoOverlayTextColorGreen();
-    case "blue":
-      return messages.videoOverlayTextColorBlue();
   }
 }
 
@@ -564,32 +546,13 @@ export function VideoOverlayTextSidebar({
             />
 
             <InspectorRow label={messages.videoOverlayTextColorLabel()}>
-              <div
-                className="media-editor-swatches"
-                role="group"
-                aria-label={messages.videoOverlayTextColorLabel()}
-              >
-                {VIDEO_OVERLAY_TEXT_COLORS.map((color) => {
-                  const active = selectedItem.color === color;
-                  const label = colorLabel(color, messages);
-                  return (
-                    <button
-                      key={color}
-                      type="button"
-                      data-testid={`video-overlay-color-${color}`}
-                      data-overlay-color={color}
-                      className={cn("media-editor-swatch", active && "is-active")}
-                      aria-label={label}
-                      aria-pressed={active}
-                      title={label}
-                      disabled={disabled}
-                      onClick={() => onCommitPatch({ color })}
-                    >
-                      <span className="media-editor-swatch-dot" aria-hidden="true" />
-                    </button>
-                  );
-                })}
-              </div>
+              <InkColorSwatches
+                value={selectedItem.color}
+                ariaLabel={messages.videoOverlayTextColorLabel()}
+                testIDPrefix="video-overlay-color"
+                disabled={disabled}
+                onChange={(color) => onCommitPatch({ color })}
+              />
             </InspectorRow>
 
             <InspectorSliderRow

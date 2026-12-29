@@ -9,14 +9,14 @@ from typing import Any
 
 from e2e import db, dom, providers
 from e2e.fake_provider import FakeProviderServer
-from e2e.image_annotate_flow import (
+from e2e.image_editor_helpers import (
     VIS_ALL,
     VIS_HIDDEN,
-    open_node_viewer,
-    rects_overlap,
     boxes_overlap,
     ensure_focus,
     install_new_edge_probe,
+    open_node_viewer,
+    rects_overlap,
     select_visibility,
     wait_new_edge_probe_gone,
 )
@@ -87,9 +87,9 @@ def assert_angle_modal_layout_clean(automation: Automation, label: str) -> None:
         if (dialog.scrollWidth > dialog.clientWidth + 1) {
           violations.push({kind: "dialog-horizontal-overflow", sw: dialog.scrollWidth, cw: dialog.clientWidth});
         }
-        const header = dialog.querySelector(".image-angle-header");
-        const body = dialog.querySelector(".image-angle-body");
-        const footer = dialog.querySelector(".image-angle-footer");
+        const header = dialog.querySelector(".media-editor-header");
+        const body = dialog.querySelector(".media-editor-body");
+        const footer = dialog.querySelector(".media-editor-insp-foot");
         for (const [sel, el] of [["header", header], ["body", body], ["footer", footer]]) {
           if (!el) {
             violations.push({kind: "missing-section", sel});
@@ -123,15 +123,17 @@ def assert_angle_modal_layout_clean(automation: Automation, label: str) -> None:
 
         const br = R(body);
         const stage = body.querySelector("[data-testid=image-angle-stage]");
-        const controls = body.querySelector(".image-angle-controls");
-        if (!stage || !controls) return [...violations, {kind: "stage-or-controls-missing"}].slice(0, 30);
+        const inspector = body.querySelector(".media-editor-inspector");
+        const controls = body.querySelector(".media-editor-insp-scroll");
+        if (!stage || !inspector || !controls) return [...violations, {kind: "stage-or-controls-missing"}].slice(0, 30);
         const sr = R(stage);
+        const ir = R(inspector);
         const cr = R(controls);
         if (sr.w <= 0 || sr.h < 180) violations.push({kind: "stage-collapsed", sr});
-        if (cr.w <= 0 || cr.h <= 0) violations.push({kind: "controls-collapsed", cr});
-        if (overlap(sr, cr)) violations.push({kind: "stage-controls-overlap", sr, cr});
+        if (ir.w <= 0 || ir.h <= 0 || cr.w <= 0 || cr.h <= 0) violations.push({kind: "controls-collapsed", ir, cr});
+        if (overlap(sr, ir)) violations.push({kind: "stage-controls-overlap", sr, ir});
         if (!inside(sr, br)) violations.push({kind: "stage-outside-body", sr, br});
-        if (!inside(cr, br)) violations.push({kind: "controls-outside-body", cr, br});
+        if (!inside(ir, br)) violations.push({kind: "controls-outside-body", ir, br});
         if (controls.scrollWidth > controls.clientWidth + 1) {
           violations.push({kind: "controls-horizontal-overflow", sw: controls.scrollWidth, cw: controls.clientWidth});
         }
@@ -314,7 +316,7 @@ def run_image_angle_flow(
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before angle modal", absent=True)
     _wait_angle_modal_ready(automation, 400, 300, "viewer entry")
     assert automation.eval("return document.querySelectorAll('[role=dialog]').length;") == 1
-    assert "改变视角" in dom.text_of(automation, ".image-angle-header")
+    assert "改变视角" in dom.text_of(automation, ".media-editor-header")
     assert dom.text_of(automation, "[data-testid=image-angle-summary]") == "正面 0° · 平视 0° · 保持原景别"
     assert automation.eval("return document.querySelector('[data-testid=image-angle-submit]').disabled;") is True
     assert_angle_modal_layout_clean(automation, "angle modal zh 1280x860")
@@ -382,7 +384,7 @@ def run_image_angle_flow(
     angle_entry = next(entry for entry in nodes_after if entry["node"]["id"] not in before_ids)
     angle_id = str(angle_entry["node"]["id"])
     angle_name = str(angle_entry["node"]["name"])
-    assert angle_name == f"{source_name} 换视角", angle_name
+    assert angle_name == f"{source_name} · 视角", angle_name
     assert angle_entry["node"]["name_is_auto"] is True
     assert angle_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5, (source_entry, angle_entry)
     for existing in nodes_before:
@@ -553,7 +555,7 @@ def run_image_angle_flow(
         entry for entry in nodes_after_second if entry["node"]["id"] not in before_ids | {angle_id}
     )
     angle2_id = str(angle2_entry["node"]["id"])
-    assert angle2_entry["node"]["name"] == f"{source_name} 换视角 2", angle2_entry["node"]["name"]
+    assert angle2_entry["node"]["name"] == f"{source_name} · 视角 2", angle2_entry["node"]["name"]
     assert angle2_entry["x"] >= source_entry["x"] + source_entry["width"] - 0.5
     for existing in nodes_after:
         assert not boxes_overlap(existing, angle2_entry), (existing, angle2_entry)
@@ -656,7 +658,7 @@ def run_image_angle_narrow_i18n_flow(
     dom.wait_selector(automation, "[data-testid=media-viewer]", "en viewer closed before angle modal", absent=True)
     _wait_angle_modal_ready(automation, 240, 160, "en narrow")
     assert automation.eval("return document.querySelectorAll('[role=dialog]').length;") == 1
-    header_text = dom.text_of(automation, ".image-angle-header")
+    header_text = dom.text_of(automation, ".media-editor-header")
     assert "Change Angle" in header_text, header_text
     assert dom.text_of(automation, "[data-testid=image-angle-summary]") == (
         "Front 0° · Eye level 0° · Keep original framing"
@@ -669,9 +671,9 @@ def run_image_angle_narrow_i18n_flow(
         == "Add details to keep or complete"
     )
     footer_labels = automation.eval(
-        "return [...document.querySelectorAll('.image-angle-footer button')].map(b=>b.textContent.trim());"
+        "return [...document.querySelectorAll('.media-editor-insp-foot button')].map(b=>b.textContent.trim());"
     )
-    assert footer_labels == ["Cancel", "Generate new angle"], footer_labels
+    assert footer_labels == ["Cancel", "Generate"], footer_labels
     assert automation.eval("return document.querySelector('[data-testid=image-angle-submit]').disabled;") is True
     assert_angle_modal_layout_clean(automation, "angle modal en 860x560")
     ctx.capture_scene(automation, "image-editing-07-angle-narrow-en-workbench.png")
@@ -702,7 +704,7 @@ def run_image_angle_narrow_i18n_flow(
     angle_entry = next(entry for entry in nodes_after if entry["node"]["id"] != node_id)
     angle_id = str(angle_entry["node"]["id"])
     assert angle_entry["node"]["name_is_auto"] is True
-    assert angle_entry["node"]["name"].endswith(" Angle"), angle_entry["node"]["name"]
+    assert angle_entry["node"]["name"].endswith(" · Angle"), angle_entry["node"]["name"]
     angle_task = wait_for(
         automation,
         f"const tasks=(await window.mygo.call('Generation.GetProjectTasksSnapshot',{json.dumps(project_id)},50)).list_tasks;"

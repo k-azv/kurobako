@@ -116,7 +116,7 @@ func TestExtractVideoFrameNodeUndoRedoRoundTripPreservesSlotAndContent(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if full.Name != "Clip:01 First Frame" || !full.NameIsAuto || !full.TypeLocked ||
+	if full.Name != "Clip:01 · First Frame" || !full.NameIsAuto || !full.TypeLocked ||
 		full.Config == nil || len(full.Config.References) != 1 {
 		t.Fatalf("created node = %#v", full)
 	}

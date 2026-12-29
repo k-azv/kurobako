@@ -158,7 +158,7 @@ func TestExtractVideoFrameNodeSingleTransactionAndSourceIsolation(t *testing.T) 
 		t.Fatalf("source_node_id = %q, want %q", first.SourceNodeID, source.Node.ID)
 	}
 	created := first.Node
-	if created.Node.Type != "image" || created.Node.Name != "Clip:01/Shot First Frame" ||
+	if created.Node.Type != "image" || created.Node.Name != "Clip:01/Shot · First Frame" ||
 		!created.Node.NameIsAuto || !created.Node.TypeLocked ||
 		created.Node.SelectedVersionID != "" || created.Node.NextVersionNumber != 1 ||
 		created.Node.Media == nil || created.Node.Media.MIMEType != "image/png" ||
@@ -223,7 +223,7 @@ func TestExtractVideoFrameNodeSingleTransactionAndSourceIsolation(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if currentPrepared.Node.Node.Name != "Clip:01/Shot Frame" ||
+	if currentPrepared.Node.Node.Name != "Clip:01/Shot · Frame" ||
 		currentPrepared.Node.Node.Media.Name != "Clip-01-Shot-frame-00m00s000ms.png" {
 		t.Fatalf("current node = %#v media=%#v", currentPrepared.Node.Node, currentPrepared.Node.Node.Media)
 	}
@@ -239,7 +239,7 @@ func TestExtractVideoFrameNodeSingleTransactionAndSourceIsolation(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last.Node.Node.Name != "Clip:01/Shot Last Frame" ||
+	if last.Node.Node.Name != "Clip:01/Shot · Last Frame" ||
 		last.Node.Node.Media.Name != "Clip-01-Shot-frame-last.png" {
 		t.Fatalf("last node = %#v media=%#v", last.Node.Node, last.Node.Node.Media)
 	}

@@ -67,6 +67,7 @@ export interface MediaEditorShellProps {
   title: string;
   sourceName?: string;
   closeLabel: string;
+  closeButtonTestID?: string;
   busy?: boolean;
   testID?: string;
   headerCenter?: ReactNode;
@@ -82,6 +83,7 @@ export function MediaEditorShell({
   title,
   sourceName,
   closeLabel,
+  closeButtonTestID,
   busy = false,
   testID,
   headerCenter,
@@ -116,6 +118,7 @@ export function MediaEditorShell({
           <button
             type="button"
             className="media-editor-icon-btn"
+            data-testid={closeButtonTestID}
             aria-label={closeLabel}
             disabled={busy}
             onClick={() => {

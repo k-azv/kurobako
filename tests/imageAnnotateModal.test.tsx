@@ -216,8 +216,8 @@ describe("ImageAnnotateModal", () => {
     );
 
     await waitFor(() => Boolean(view.queryTestID("image-annotate-svg")), "annotate ready");
-    expect(view.byTestID("image-annotate-count").textContent).toBe("0 处批注");
-    const confirmBtn = view.byRole<HTMLButtonElement>("button", "确认批注");
+    expect(view.queryTestID("image-annotate-count")).toBeNull();
+    const confirmBtn = view.byRole<HTMLButtonElement>("button", "保存");
     expect(confirmBtn.disabled).toBe(true);
     expect(view.byTestID("image-editor-zoom").textContent).toBe("50%");
 
@@ -225,29 +225,37 @@ describe("ImageAnnotateModal", () => {
     await click(view.byRole("button", "取消"));
     expect(closeCount).toBe(1);
 
-    // 快捷键切换工具，文字工具切换字号语义及可见档位文案
-    const readSizeBadges = () =>
-      Array.from(document.querySelectorAll(".image-annotate-size-btn")).map((el) =>
-        el.textContent?.trim(),
+    // 快捷键切换工具，文字工具切换字号语义及纯图形档位模式
+    const readSizeLabels = () =>
+      Array.from(document.querySelectorAll('[data-testid^="image-annotate-size-"]')).map((el) =>
+        el.getAttribute("aria-label"),
+      );
+    const readSizeModes = () =>
+      Array.from(document.querySelectorAll('[data-testid^="image-annotate-size-"]')).map((el) =>
+        el.getAttribute("data-size-mode"),
       );
     const stage = view.byTestID("image-editor-stage");
-    expect(readSizeBadges()).toEqual(["细", "中", "粗"]);
+    expect(readSizeLabels()).toEqual(["细", "中", "粗"]);
+    expect(readSizeModes()).toEqual(["stroke", "stroke", "stroke"]);
     await pressKey(stage, "t");
     expect(view.byRole("button", "文字 (T)").getAttribute("aria-pressed")).toBe("true");
-    expect(view.queryRole("group", "字号")).not.toBeNull();
-    expect(readSizeBadges()).toEqual(["小", "中", "大"]);
+    expect(view.queryRole("tablist", "字号")).not.toBeNull();
+    expect(readSizeLabels()).toEqual(["小", "中", "大"]);
+    expect(readSizeModes()).toEqual(["font", "font", "font"]);
 
     await pressKey(stage, "r");
     expect(view.byRole("button", "矩形 (R)").getAttribute("aria-pressed")).toBe("true");
-    expect(view.queryRole("group", "线宽")).not.toBeNull();
-    expect(readSizeBadges()).toEqual(["细", "中", "粗"]);
+    expect(view.queryRole("tablist", "线宽")).not.toBeNull();
+    expect(readSizeLabels()).toEqual(["细", "中", "粗"]);
+    expect(readSizeModes()).toEqual(["stroke", "stroke", "stroke"]);
 
     // 画幅外起笔不启动绘制
     const svg = view.byTestID("image-annotate-svg");
     await dispatchPointer(svg, "pointerdown", { clientX: 5, clientY: 5, pointerId: 1 });
     await dispatchPointer(svg, "pointermove", { clientX: 120, clientY: 120, pointerId: 1 });
     await dispatchPointer(svg, "pointerup", { clientX: 120, clientY: 120, pointerId: 1 });
-    expect(view.byTestID("image-annotate-count").textContent).toBe("0 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(0);
+    expect(confirmBtn.disabled).toBe(true);
 
     // 画幅内拖拽矩形（Shift 锁正方形）
     await dispatchPointer(svg, "pointerdown", { clientX: 100, clientY: 120, pointerId: 2 });
@@ -263,7 +271,7 @@ describe("ImageAnnotateModal", () => {
       shiftKey: true,
       pointerId: 2,
     });
-    expect(view.byTestID("image-annotate-count").textContent).toBe("1 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(1);
     expect(confirmBtn.disabled).toBe(false);
     const rectEl = svg.querySelector("rect[data-annotation-id]");
     expect(rectEl).not.toBeNull();
@@ -299,29 +307,38 @@ describe("ImageAnnotateModal", () => {
       const stage = view.byTestID("image-editor-stage");
       const svg = view.byTestID("image-annotate-svg");
 
-      // 用默认朱红画矩形
+      // 用默认红色画矩形
       await pressKey(stage, "r");
       await dispatchPointer(svg, "pointerdown", { clientX: 132, clientY: 157, pointerId: 3 });
       await dispatchPointer(svg, "pointermove", { clientX: 232, clientY: 257, pointerId: 3 });
       await dispatchPointer(svg, "pointerup", { clientX: 232, clientY: 257, pointerId: 3 });
-      expect(view.byTestID("image-annotate-count").textContent).toBe("1 处批注");
+      expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(1);
 
       // 切选择工具并点击命中矩形
       await pressKey(stage, "v");
       await dispatchPointer(svg, "pointerdown", { clientX: 180, clientY: 200, pointerId: 4 });
       await dispatchPointer(svg, "pointerup", { clientX: 180, clientY: 200, pointerId: 4 });
-      expect(view.byRole("radio", "朱红").getAttribute("aria-checked")).toBe("true");
+      expect(view.byRole("radio", "红色").getAttribute("aria-checked")).toBe("true");
+      expect(view.byRole("radio", "红色").getAttribute("tabindex")).toBe("0");
+      expect(view.byRole("radio", "蓝色").getAttribute("tabindex")).toBe("-1");
       expect(svg.querySelector("[data-selected='true']")).not.toBeNull();
 
-      // 原地改色为天蓝 -> 局部撤销还原朱红 -> 重做回到天蓝
-      await click(view.byRole("radio", "天蓝"));
+      // 方向键在 radiogroup 内切色并移动焦点，再点击蓝色 -> 局部撤销还原 -> 重做
+      await pressKey(view.byRole("radio", "红色"), "ArrowRight");
+      expect(view.byRole("radio", "琥珀黄").getAttribute("aria-checked")).toBe("true");
+      await click(view.byRole("radio", "蓝色"));
       expect(
         svg.querySelector("rect[data-annotation-id]")?.getAttribute("data-annotate-color"),
       ).toBe("blue");
       await pressKey(stage, "z", { ctrlKey: true });
       expect(
         svg.querySelector("rect[data-annotation-id]")?.getAttribute("data-annotate-color"),
+      ).toBe("amber");
+      await pressKey(stage, "z", { ctrlKey: true });
+      expect(
+        svg.querySelector("rect[data-annotation-id]")?.getAttribute("data-annotate-color"),
       ).toBe("red");
+      await pressKey(stage, "z", { ctrlKey: true, shiftKey: true });
       await pressKey(stage, "z", { ctrlKey: true, shiftKey: true });
       expect(
         svg.querySelector("rect[data-annotation-id]")?.getAttribute("data-annotate-color"),
@@ -355,13 +372,13 @@ describe("ImageAnnotateModal", () => {
 
       // Delete 删除 + Ctrl+Z 恢复 + 清空单步压栈 + Ctrl+Z 恢复
       await pressKey(stage, "Delete");
-      expect(view.byTestID("image-annotate-count").textContent).toBe("0 处批注");
+      expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(0);
       await pressKey(stage, "z", { ctrlKey: true });
-      expect(view.byTestID("image-annotate-count").textContent).toBe("1 处批注");
+      expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(1);
       await click(view.byRole("button", "清空"));
-      expect(view.byTestID("image-annotate-count").textContent).toBe("0 处批注");
+      expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(0);
       await pressKey(stage, "z", { ctrlKey: true });
-      expect(view.byTestID("image-annotate-count").textContent).toBe("1 处批注");
+      expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(1);
       expect(leakedKeys).toEqual([]);
     } finally {
       window.removeEventListener("keydown", onWindowKey);
@@ -415,7 +432,7 @@ describe("ImageAnnotateModal", () => {
     // 非 IME Ctrl+Enter 提交文字并归还焦点至舞台
     await pressKey(textarea, "Enter", { ctrlKey: true });
     expect(view.queryTestID("image-annotate-text-input")).toBeNull();
-    expect(view.byTestID("image-annotate-count").textContent).toBe("1 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(1);
     expect(document.activeElement).toBe(stage);
 
     // 选择工具下双击文字进入原地重编辑并更新内容
@@ -444,7 +461,7 @@ describe("ImageAnnotateModal", () => {
     }
   });
 
-  test("enforces layered Escape priority (pan -> text -> gesture -> selection -> discard confirm) and commits pending text with ordered tools_used", async () => {
+  test("enforces layered Escape priority (pan -> text -> gesture -> selection -> discard confirm) and commits pending text", async () => {
     const env = installMockAnnotateEnv();
     activeRestore = env.restore;
 
@@ -492,15 +509,15 @@ describe("ImageAnnotateModal", () => {
     await dispatchPointer(svg, "pointerdown", { clientX: 300, clientY: 150, pointerId: 11 });
     await dispatchPointer(svg, "pointermove", { clientX: 340, clientY: 190, pointerId: 11 });
     await dispatchPointer(svg, "pointerup", { clientX: 340, clientY: 190, pointerId: 11 });
-    expect(view.byTestID("image-annotate-count").textContent).toBe("2 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(2);
 
     // 2. 进行中绘制手势按 Escape 取消（零入栈）
     await dispatchPointer(svg, "pointerdown", { clientX: 400, clientY: 200, pointerId: 12 });
     await dispatchPointer(svg, "pointermove", { clientX: 480, clientY: 260, pointerId: 12 });
     await pressKey(stage, "Escape");
-    expect(view.byTestID("image-annotate-count").textContent).toBe("2 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(2);
     await dispatchPointer(svg, "pointerup", { clientX: 480, clientY: 260, pointerId: 12 });
-    expect(view.byTestID("image-annotate-count").textContent).toBe("2 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(2);
 
     // 3. 选中箭头后，先测试 Space 平移中按 Escape 仅取消平移而不清选中
     await pressKey(stage, "v");
@@ -525,11 +542,11 @@ describe("ImageAnnotateModal", () => {
     expect(svg.querySelector("[data-selected='true']")).toBeNull();
     expect(closeCount).toBe(0);
 
-    // 5. 再按 Escape 弹放弃确认框；在确认框内按 Escape 仅关闭确认框
+    // 5. 再按 Escape 弹共享 3 键未保存确认框；在确认框内按 Escape 仅关闭确认框
     await pressKey(stage, "Escape");
-    await waitFor(() => Boolean(view.queryRole("button", "放弃并关闭")), "discard dialog open");
-    await pressKey(view.byRole("button", "继续编辑"), "Escape");
-    await waitFor(() => view.queryRole("button", "放弃并关闭") === null, "discard dialog closed");
+    await waitFor(() => Boolean(view.queryTestID("image-annotate-unsaved-dialog")), "discard dialog open");
+    await pressKey(view.byTestID("image-annotate-unsaved-keep"), "Escape");
+    await waitFor(() => view.queryTestID("image-annotate-unsaved-dialog") === null, "discard dialog closed");
     expect(closeCount).toBe(0);
 
     // 6. 开启活跃非空文字输入框，不失焦直接点击「确认批注」-> 自动结算并按固定顺序导出 JPEG
@@ -538,9 +555,9 @@ describe("ImageAnnotateModal", () => {
     await dispatchPointer(svg, "pointerup", { clientX: 400, clientY: 300, pointerId: 15 });
     const textarea = await waitForTextInput(view);
     await setInput(textarea, "收紧构图");
-    expect(view.byTestID("image-annotate-count").textContent).toBe("3 处批注");
 
-    const confirmBtn = view.byRole<HTMLButtonElement>("button", "确认批注");
+    const confirmBtn = view.byRole<HTMLButtonElement>("button", "保存");
+    expect(confirmBtn.disabled).toBe(false);
     await click(confirmBtn);
     await waitFor(() => commits.length === 1, "first commit started");
     expect(confirmBtn.getAttribute("aria-busy")).toBe("true");
@@ -556,8 +573,6 @@ describe("ImageAnnotateModal", () => {
     expect(commits[0]?.params).toEqual({
       source_width: 1600,
       source_height: 900,
-      annotation_count: 3,
-      tools_used: ["brush", "arrow", "text"],
     });
 
     // 失败原位报错并保态供重试
@@ -566,7 +581,7 @@ describe("ImageAnnotateModal", () => {
     });
     await waitFor(() => Boolean(view.queryRole("alert")), "commit alert");
     expect(view.byRole("alert").textContent).toContain("保存批注图片失败");
-    expect(view.byTestID("image-annotate-count").textContent).toBe("3 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(3);
     expect(closeCount).toBe(0);
 
     await click(confirmBtn);
@@ -576,10 +591,20 @@ describe("ImageAnnotateModal", () => {
     });
     await waitFor(() => confirmBtn.getAttribute("aria-busy") !== "true", "commit finished");
 
-    // 再次点击取消 -> 弹出放弃确认框 -> 点击「放弃并关闭」关闭
+    // 再次点击取消 -> 弹出共享 3 键未保存确认框 -> 主动作键可直接提交批注
     await click(view.byRole("button", "取消"));
-    await waitFor(() => Boolean(view.queryRole("button", "放弃并关闭")), "discard dialog open");
-    await click(view.byRole("button", "放弃并关闭"));
+    await waitFor(() => Boolean(view.queryTestID("image-annotate-unsaved-dialog")), "discard dialog open");
+    await click(view.byTestID("image-annotate-unsaved-commit"));
+    await waitFor(() => commits.length === 3, "third commit started from unsaved dialog");
+    await act(async () => {
+      resolveSecond();
+    });
+    await waitFor(() => confirmBtn.getAttribute("aria-busy") !== "true", "third commit finished");
+
+    // 再次点击取消 -> 弹出共享 3 键未保存确认框 -> 点击「放弃修改」关闭
+    await click(view.byRole("button", "取消"));
+    await waitFor(() => Boolean(view.queryTestID("image-annotate-unsaved-dialog")), "discard dialog open");
+    await click(view.byTestID("image-annotate-unsaved-discard"));
     expect(closeCount).toBe(1);
   });
 
@@ -659,12 +684,12 @@ describe("ImageAnnotateModal", () => {
     await dispatchPointer(svg, "pointerdown", { clientX: 120, clientY: 120, pointerId: 21 });
     await dispatchPointer(svg, "pointermove", { clientX: 200, clientY: 150, pointerId: 21 });
     await dispatchPointer(svg, "pointerup", { clientX: 200, clientY: 150, pointerId: 21 });
-    expect(view.byTestID("image-annotate-count").textContent).toBe("1 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(1);
 
     await pressKey(stage, "z", { ctrlKey: true });
-    expect(view.byTestID("image-annotate-count").textContent).toBe("0 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(0);
     await pressKey(stage, "z", { ctrlKey: true, shiftKey: true });
-    expect(view.byTestID("image-annotate-count").textContent).toBe("1 处批注");
+    expect(svg.querySelectorAll("[data-annotation-id]")).toHaveLength(1);
     expect(projectUndoCalls).toBe(0);
     expect(projectRedoCalls).toBe(0);
   });

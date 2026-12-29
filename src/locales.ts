@@ -3310,6 +3310,42 @@ export interface Messages {
    */
   sharedVolumeLabel(): string;
   /**
+   * Accessible label for the shared red ink color swatch.
+   *
+   * `Red`
+   */
+  sharedInkColorRed(): string;
+  /**
+   * Accessible label for the shared amber ink color swatch.
+   *
+   * `Amber`
+   */
+  sharedInkColorAmber(): string;
+  /**
+   * Accessible label for the shared green ink color swatch.
+   *
+   * `Green`
+   */
+  sharedInkColorGreen(): string;
+  /**
+   * Accessible label for the shared blue ink color swatch.
+   *
+   * `Blue`
+   */
+  sharedInkColorBlue(): string;
+  /**
+   * Accessible label for the shared white ink color swatch.
+   *
+   * `White`
+   */
+  sharedInkColorWhite(): string;
+  /**
+   * Accessible label for the shared black ink color swatch.
+   *
+   * `Black`
+   */
+  sharedInkColorBlack(): string;
+  /**
    * Empty placeholder text inside Markdown preview prompting the user to double-click.
    *
    * `Double-click to edit`
@@ -8820,9 +8856,15 @@ export interface Messages {
   /**
    * Primary confirmation button label that exports and submits the cropped image.
    *
-   * `Confirm Crop`
+   * `Save`
    */
   imageEditorCropConfirm(): string;
+  /**
+   * Description in the unsaved changes dialog when closing the image crop editor with a modified selection.
+   *
+   * `You have unsaved crop adjustments. Closing now will discard them.`
+   */
+  imageEditorCropUnsavedDescription(): string;
   /**
    * Button label that resets the crop selection to the full image in free mode and refits the viewport.
    *
@@ -8970,7 +9012,7 @@ export interface Messages {
   /**
    * Primary submit button label in the image annotation editor.
    *
-   * `Confirm Annotation`
+   * `Save`
    */
   imageEditorAnnotateConfirm(): string;
   /**
@@ -9009,12 +9051,6 @@ export interface Messages {
    * `Failed to encode annotated image`
    */
   imageEditorAnnotateErrorEncodeFailed(): string;
-  /**
-   * Readout displaying the current count of valid annotations in the footer.
-   *
-   * `{count, plural, one {# annotation} other {# annotations}}`
-   */
-  imageEditorAnnotateCount(count: number): string;
   /**
    * Accessible label for the top toolbar in the image annotation editor.
    *
@@ -9070,42 +9106,6 @@ export interface Messages {
    */
   imageEditorAnnotateColorGroupAria(): string;
   /**
-   * Accessible label for the red annotation ink color.
-   *
-   * `Red`
-   */
-  imageEditorAnnotateColorRed(): string;
-  /**
-   * Accessible label for the amber annotation ink color.
-   *
-   * `Amber`
-   */
-  imageEditorAnnotateColorAmber(): string;
-  /**
-   * Accessible label for the green annotation ink color.
-   *
-   * `Green`
-   */
-  imageEditorAnnotateColorGreen(): string;
-  /**
-   * Accessible label for the blue annotation ink color.
-   *
-   * `Blue`
-   */
-  imageEditorAnnotateColorBlue(): string;
-  /**
-   * Accessible label for the white annotation ink color.
-   *
-   * `White`
-   */
-  imageEditorAnnotateColorWhite(): string;
-  /**
-   * Accessible label for the black annotation ink color.
-   *
-   * `Black`
-   */
-  imageEditorAnnotateColorBlack(): string;
-  /**
    * Accessible label for the stroke width presets group.
    *
    * `Stroke width`
@@ -9154,42 +9154,6 @@ export interface Messages {
    */
   imageEditorAnnotateFontSizeLg(): string;
   /**
-   * Compact visible label for the thin stroke width preset button.
-   *
-   * `Thin`
-   */
-  imageEditorAnnotateStrokeBadgeSm(): string;
-  /**
-   * Compact visible label for the medium stroke width preset button.
-   *
-   * `Med`
-   */
-  imageEditorAnnotateStrokeBadgeMd(): string;
-  /**
-   * Compact visible label for the thick stroke width preset button.
-   *
-   * `Thick`
-   */
-  imageEditorAnnotateStrokeBadgeLg(): string;
-  /**
-   * Compact visible label for the small font size preset button.
-   *
-   * `S`
-   */
-  imageEditorAnnotateFontSizeBadgeSm(): string;
-  /**
-   * Compact visible label for the medium font size preset button.
-   *
-   * `M`
-   */
-  imageEditorAnnotateFontSizeBadgeMd(): string;
-  /**
-   * Compact visible label for the large font size preset button.
-   *
-   * `L`
-   */
-  imageEditorAnnotateFontSizeBadgeLg(): string;
-  /**
    * Accessible label for local undo, redo, and clear actions.
    *
    * `Annotation history`
@@ -9232,29 +9196,11 @@ export interface Messages {
    */
   imageEditorAnnotateTextInputAria(): string;
   /**
-   * Title of the confirmation dialog when closing with unsaved annotations.
-   *
-   * `Discard unsaved annotations?`
-   */
-  imageEditorAnnotateDiscardTitle(): string;
-  /**
    * Description of the discard unsaved annotations confirmation dialog.
    *
    * `You have unsaved annotations on this image. Closing now will discard them.`
    */
   imageEditorAnnotateDiscardDescription(): string;
-  /**
-   * Button label to stay in the annotation editor.
-   *
-   * `Keep Editing`
-   */
-  imageEditorAnnotateDiscardKeep(): string;
-  /**
-   * Button label to discard unsaved annotations and close the editor.
-   *
-   * `Discard and Close`
-   */
-  imageEditorAnnotateDiscardConfirm(): string;
   /**
    * Dialog title of the 3D camera angle editor.
    *
@@ -9468,13 +9414,31 @@ export interface Messages {
   /**
    * Button label that opens the providers section in settings.
    *
-   * `Manage providers`
+   * `Manage Providers`
    */
   imageAngleManageProviders(): string;
   /**
+   * Inspector section title for camera angle presets, rotation, elevation, and framing distance.
+   *
+   * `Camera`
+   */
+  imageAngleSectionCamera(): string;
+  /**
+   * Inspector section title for model selection and optional extra prompt notes.
+   *
+   * `Generation`
+   */
+  imageAngleSectionGeneration(): string;
+  /**
+   * Description in the unsaved changes dialog when closing the angle editor with unsubmitted adjustments.
+   *
+   * `You have unsaved camera angle adjustments or extra notes. Closing now will discard them.`
+   */
+  imageAngleUnsavedDescription(): string;
+  /**
    * Primary submit button label to generate a new camera angle.
    *
-   * `Generate new angle`
+   * `Generate`
    */
   imageAngleSubmit(): string;
   /**
@@ -9496,15 +9460,15 @@ export interface Messages {
    */
   imageEditorInpaintToolGroupAria(): string;
   /**
-   * Button label for activating the mask painting brush tool.
+   * Tooltip and accessible label for activating the mask painting brush tool.
    *
-   * `Brush`
+   * `Brush (B)`
    */
   imageEditorInpaintToolBrush(): string;
   /**
-   * Button label for activating the mask erasing tool.
+   * Tooltip and accessible label for activating the mask erasing tool.
    *
-   * `Eraser`
+   * `Eraser (E)`
    */
   imageEditorInpaintToolEraser(): string;
   /**
@@ -9516,21 +9480,27 @@ export interface Messages {
   /**
    * Accessible label and tooltip for undoing the last local mask stroke.
    *
-   * `Undo stroke`
+   * `Undo stroke (Ctrl+Z)`
    */
   imageEditorInpaintUndo(): string;
   /**
    * Accessible label and tooltip for redoing the last undone local mask stroke.
    *
-   * `Redo stroke`
+   * `Redo stroke (Ctrl+Shift+Z)`
    */
   imageEditorInpaintRedo(): string;
   /**
-   * Button label for clearing the painted mask in the inpaint editor.
+   * Accessible label and tooltip for clearing the painted mask in the inpaint editor.
    *
    * `Clear`
    */
   imageEditorInpaintClear(): string;
+  /**
+   * Description in the unsaved changes dialog when closing the image inpaint editor with mask strokes or prompt text.
+   *
+   * `You have unsaved mask strokes or prompt text. Closing now will discard them.`
+   */
+  imageEditorInpaintUnsavedDescription(): string;
   /**
    * Accessible label for the interactive mask drawing overlay in the inpaint editor.
    *
@@ -9552,7 +9522,7 @@ export interface Messages {
   /**
    * Primary submit button label in the inpaint editor.
    *
-   * `Start Inpaint`
+   * `Generate`
    */
   imageEditorInpaintConfirm(): string;
   /**
@@ -9612,43 +9582,43 @@ export interface Messages {
   /**
    * Default automatic node name for an image node created by cropping a source image node.
    *
-   * `{name} Crop`
+   * `{name} · Crop`
    */
   nodeCropName(name: string): string;
   /**
    * Default automatic node name for an image node created by annotating a source image node.
    *
-   * `{name} Annotate`
+   * `{name} · Annotate`
    */
   nodeAnnotateName(name: string): string;
   /**
    * Default automatic node name for an image node created by changing the camera angle of a source image node.
    *
-   * `{name} Angle`
+   * `{name} · Angle`
    */
   nodeAngleName(name: string): string;
   /**
    * Default automatic node name for an image node created by inpainting a source image node.
    *
-   * `{name} Inpaint`
+   * `{name} · Inpaint`
    */
   nodeInpaintName(name: string): string;
   /**
    * Default automatic node name for an image node created by extracting the first frame of a source video node.
    *
-   * `{name} First Frame`
+   * `{name} · First Frame`
    */
   nodeFirstFrameName(name: string): string;
   /**
    * Default automatic node name for an image node created by extracting the last frame of a source video node.
    *
-   * `{name} Last Frame`
+   * `{name} · Last Frame`
    */
   nodeLastFrameName(name: string): string;
   /**
    * Default automatic node name for an image node created by extracting a frame at a timestamp from a source video node.
    *
-   * `{name} Frame`
+   * `{name} · Frame`
    */
   nodeFrameName(name: string): string;
   /**
@@ -10017,48 +9987,6 @@ export interface Messages {
    * `Output Size`
    */
   viewerDerivationParamOutputSize(): string;
-  /**
-   * Row label for the number of annotations drawn on an annotated image derivation.
-   *
-   * `Annotations`
-   */
-  viewerDerivationParamAnnotationCount(): string;
-  /**
-   * Row label for the annotation tools used on an annotated image derivation.
-   *
-   * `Tools Used`
-   */
-  viewerDerivationParamToolsUsed(): string;
-  /**
-   * Localized name of the brush annotation tool in the derivation source info panel.
-   *
-   * `Brush`
-   */
-  viewerDerivationToolBrush(): string;
-  /**
-   * Localized name of the arrow annotation tool in the derivation source info panel.
-   *
-   * `Arrow`
-   */
-  viewerDerivationToolArrow(): string;
-  /**
-   * Localized name of the rectangle annotation tool in the derivation source info panel.
-   *
-   * `Rectangle`
-   */
-  viewerDerivationToolRect(): string;
-  /**
-   * Localized name of the ellipse annotation tool in the derivation source info panel.
-   *
-   * `Ellipse`
-   */
-  viewerDerivationToolEllipse(): string;
-  /**
-   * Localized name of the text annotation tool in the derivation source info panel.
-   *
-   * `Text`
-   */
-  viewerDerivationToolText(): string;
   /**
    * Row label for source image pixel dimensions in the source info panel.
    *
@@ -11406,7 +11334,7 @@ export interface Messages {
   /**
    * Subtitle of the unsaved changes confirmation dialog in media editors.
    *
-   * `Current adjustments have not been submitted yet`
+   * `Unsaved edits will be discarded`
    */
   mediaEditorUnsavedSubtitle(): string;
   /**
@@ -12219,42 +12147,6 @@ export interface Messages {
    * `Color`
    */
   videoOverlayTextColorLabel(): string;
-  /**
-   * Accessible label for the white text color swatch.
-   *
-   * `White`
-   */
-  videoOverlayTextColorWhite(): string;
-  /**
-   * Accessible label for the amber text color swatch.
-   *
-   * `Amber`
-   */
-  videoOverlayTextColorAmber(): string;
-  /**
-   * Accessible label for the black text color swatch.
-   *
-   * `Black`
-   */
-  videoOverlayTextColorBlack(): string;
-  /**
-   * Accessible label for the red text color swatch.
-   *
-   * `Red`
-   */
-  videoOverlayTextColorRed(): string;
-  /**
-   * Accessible label for the green text color swatch.
-   *
-   * `Green`
-   */
-  videoOverlayTextColorGreen(): string;
-  /**
-   * Accessible label for the blue text color swatch.
-   *
-   * `Blue`
-   */
-  videoOverlayTextColorBlue(): string;
   /**
    * Label for the 3-state adaptive backdrop control.
    *
@@ -13248,6 +13140,12 @@ const catalog = createCatalog<Messages>({
     "sharedVolumeMute": [],
     "sharedVolumeUnmute": [],
     "sharedVolumeLabel": [],
+    "sharedInkColorRed": [],
+    "sharedInkColorAmber": [],
+    "sharedInkColorGreen": [],
+    "sharedInkColorBlue": [],
+    "sharedInkColorWhite": [],
+    "sharedInkColorBlack": [],
     "sharedMarkdownDoubleClickToEdit": [],
     "sharedNodeKindText": [],
     "sharedNodeKindImage": [],
@@ -14167,6 +14065,7 @@ const catalog = createCatalog<Messages>({
     "imageEditorRetry": [],
     "imageEditorCancel": [],
     "imageEditorCropConfirm": [],
+    "imageEditorCropUnsavedDescription": [],
     "imageEditorReset": [],
     "imageEditorFitToView": [],
     "imageEditorActualSize": [],
@@ -14198,7 +14097,6 @@ const catalog = createCatalog<Messages>({
     "imageEditorAnnotateErrorExceedsSide": [],
     "imageEditorAnnotateErrorExceedsPixels": [],
     "imageEditorAnnotateErrorEncodeFailed": [],
-    "imageEditorAnnotateCount": ["count"],
     "imageEditorAnnotateToolbarAria": [],
     "imageEditorAnnotateToolsGroupAria": [],
     "imageEditorAnnotateToolSelect": [],
@@ -14208,12 +14106,6 @@ const catalog = createCatalog<Messages>({
     "imageEditorAnnotateToolEllipse": [],
     "imageEditorAnnotateToolText": [],
     "imageEditorAnnotateColorGroupAria": [],
-    "imageEditorAnnotateColorRed": [],
-    "imageEditorAnnotateColorAmber": [],
-    "imageEditorAnnotateColorGreen": [],
-    "imageEditorAnnotateColorBlue": [],
-    "imageEditorAnnotateColorWhite": [],
-    "imageEditorAnnotateColorBlack": [],
     "imageEditorAnnotateStrokeGroupAria": [],
     "imageEditorAnnotateFontSizeGroupAria": [],
     "imageEditorAnnotateStrokeSm": [],
@@ -14222,12 +14114,6 @@ const catalog = createCatalog<Messages>({
     "imageEditorAnnotateFontSizeSm": [],
     "imageEditorAnnotateFontSizeMd": [],
     "imageEditorAnnotateFontSizeLg": [],
-    "imageEditorAnnotateStrokeBadgeSm": [],
-    "imageEditorAnnotateStrokeBadgeMd": [],
-    "imageEditorAnnotateStrokeBadgeLg": [],
-    "imageEditorAnnotateFontSizeBadgeSm": [],
-    "imageEditorAnnotateFontSizeBadgeMd": [],
-    "imageEditorAnnotateFontSizeBadgeLg": [],
     "imageEditorAnnotateHistoryGroupAria": [],
     "imageEditorAnnotateUndo": [],
     "imageEditorAnnotateRedo": [],
@@ -14235,10 +14121,7 @@ const catalog = createCatalog<Messages>({
     "imageEditorAnnotateStageAria": [],
     "imageEditorAnnotateTextPlaceholder": [],
     "imageEditorAnnotateTextInputAria": [],
-    "imageEditorAnnotateDiscardTitle": [],
     "imageEditorAnnotateDiscardDescription": [],
-    "imageEditorAnnotateDiscardKeep": [],
-    "imageEditorAnnotateDiscardConfirm": [],
     "imageAngleTitle": [],
     "imageAngleClose": [],
     "imageAngleStageAria": [],
@@ -14275,6 +14158,9 @@ const catalog = createCatalog<Messages>({
     "imageAngleModelProtected": [],
     "imageAngleModelNone": [],
     "imageAngleManageProviders": [],
+    "imageAngleSectionCamera": [],
+    "imageAngleSectionGeneration": [],
+    "imageAngleUnsavedDescription": [],
     "imageAngleSubmit": [],
     "imageAngleCommitFailed": [],
     "imageEditorInpaintTitle": [],
@@ -14285,6 +14171,7 @@ const catalog = createCatalog<Messages>({
     "imageEditorInpaintUndo": [],
     "imageEditorInpaintRedo": [],
     "imageEditorInpaintClear": [],
+    "imageEditorInpaintUnsavedDescription": [],
     "imageEditorInpaintOverlayAria": [],
     "imageEditorInpaintPromptPlaceholder": [],
     "imageEditorInpaintPromptAria": [],
@@ -14366,13 +14253,6 @@ const catalog = createCatalog<Messages>({
     "viewerDerivationFrameModeLast": [],
     "viewerDerivationParamRegion": [],
     "viewerDerivationParamOutputSize": [],
-    "viewerDerivationParamAnnotationCount": [],
-    "viewerDerivationParamToolsUsed": [],
-    "viewerDerivationToolBrush": [],
-    "viewerDerivationToolArrow": [],
-    "viewerDerivationToolRect": [],
-    "viewerDerivationToolEllipse": [],
-    "viewerDerivationToolText": [],
     "viewerDerivationParamSourceSize": [],
     "viewerDerivationParamAspectRatio": [],
     "viewerDerivationAspectFree": [],
@@ -14733,12 +14613,6 @@ const catalog = createCatalog<Messages>({
     "videoOverlayTextWeightNormal": [],
     "videoOverlayTextWeightBold": [],
     "videoOverlayTextColorLabel": [],
-    "videoOverlayTextColorWhite": [],
-    "videoOverlayTextColorAmber": [],
-    "videoOverlayTextColorBlack": [],
-    "videoOverlayTextColorRed": [],
-    "videoOverlayTextColorGreen": [],
-    "videoOverlayTextColorBlue": [],
     "videoOverlayTextBackdropLabel": [],
     "videoOverlayTextBackdropOutline": [],
     "videoOverlayTextBackdropBox": [],
@@ -15365,6 +15239,12 @@ const catalog = createCatalog<Messages>({
       "sharedVolumeMute": "Mute",
       "sharedVolumeUnmute": "Unmute",
       "sharedVolumeLabel": "Playback volume",
+      "sharedInkColorRed": "Red",
+      "sharedInkColorAmber": "Amber",
+      "sharedInkColorGreen": "Green",
+      "sharedInkColorBlue": "Blue",
+      "sharedInkColorWhite": "White",
+      "sharedInkColorBlack": "Black",
       "sharedMarkdownDoubleClickToEdit": "Double-click to edit",
       "sharedNodeKindText": "Text",
       "sharedNodeKindImage": "Image",
@@ -16283,7 +16163,8 @@ const catalog = createCatalog<Messages>({
       "imageEditorLoadFailed": "Failed to load image for editing",
       "imageEditorRetry": "Retry",
       "imageEditorCancel": "Cancel",
-      "imageEditorCropConfirm": "Confirm Crop",
+      "imageEditorCropConfirm": "Save",
+      "imageEditorCropUnsavedDescription": "You have unsaved crop adjustments. Closing now will discard them.",
       "imageEditorReset": "Reset",
       "imageEditorFitToView": "Fit to view",
       "imageEditorActualSize": "100%",
@@ -16308,14 +16189,13 @@ const catalog = createCatalog<Messages>({
       "imageEditorCropErrorEncodeFailed": "Failed to encode cropped image",
       "imageEditorCropCommitFailed": "Failed to save cropped image",
       "imageEditorAnnotateTitle": "Annotate Image",
-      "imageEditorAnnotateConfirm": "Confirm Annotation",
+      "imageEditorAnnotateConfirm": "Save",
       "imageEditorAnnotateCommitFailed": "Failed to save annotated image",
       "imageEditorAnnotateErrorEmpty": "Add at least one annotation before saving",
       "imageEditorAnnotateErrorInvalidDimensions": "Image dimensions must be valid positive integers",
       "imageEditorAnnotateErrorExceedsSide": "Annotated image exceeds the maximum dimension limit",
       "imageEditorAnnotateErrorExceedsPixels": "Annotated image exceeds the maximum pixel limit",
       "imageEditorAnnotateErrorEncodeFailed": "Failed to encode annotated image",
-      "imageEditorAnnotateCount": "{count, plural, one {# annotation} other {# annotations}}",
       "imageEditorAnnotateToolbarAria": "Annotation toolbar",
       "imageEditorAnnotateToolsGroupAria": "Drawing tools",
       "imageEditorAnnotateToolSelect": "Select (V)",
@@ -16325,12 +16205,6 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateToolEllipse": "Ellipse (O)",
       "imageEditorAnnotateToolText": "Text (T)",
       "imageEditorAnnotateColorGroupAria": "Annotation color",
-      "imageEditorAnnotateColorRed": "Red",
-      "imageEditorAnnotateColorAmber": "Amber",
-      "imageEditorAnnotateColorGreen": "Green",
-      "imageEditorAnnotateColorBlue": "Blue",
-      "imageEditorAnnotateColorWhite": "White",
-      "imageEditorAnnotateColorBlack": "Black",
       "imageEditorAnnotateStrokeGroupAria": "Stroke width",
       "imageEditorAnnotateFontSizeGroupAria": "Font size",
       "imageEditorAnnotateStrokeSm": "Thin",
@@ -16339,12 +16213,6 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateFontSizeSm": "Small",
       "imageEditorAnnotateFontSizeMd": "Medium",
       "imageEditorAnnotateFontSizeLg": "Large",
-      "imageEditorAnnotateStrokeBadgeSm": "Thin",
-      "imageEditorAnnotateStrokeBadgeMd": "Med",
-      "imageEditorAnnotateStrokeBadgeLg": "Thick",
-      "imageEditorAnnotateFontSizeBadgeSm": "S",
-      "imageEditorAnnotateFontSizeBadgeMd": "M",
-      "imageEditorAnnotateFontSizeBadgeLg": "L",
       "imageEditorAnnotateHistoryGroupAria": "Annotation history",
       "imageEditorAnnotateUndo": "Undo (Ctrl+Z)",
       "imageEditorAnnotateRedo": "Redo (Ctrl+Shift+Z)",
@@ -16352,10 +16220,7 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateStageAria": "Annotation canvas",
       "imageEditorAnnotateTextPlaceholder": "Type annotation...",
       "imageEditorAnnotateTextInputAria": "Annotation text",
-      "imageEditorAnnotateDiscardTitle": "Discard unsaved annotations?",
       "imageEditorAnnotateDiscardDescription": "You have unsaved annotations on this image. Closing now will discard them.",
-      "imageEditorAnnotateDiscardKeep": "Keep Editing",
-      "imageEditorAnnotateDiscardConfirm": "Discard and Close",
       "imageAngleTitle": "Change Angle",
       "imageAngleClose": "Close angle editor",
       "imageAngleStageAria": "3D camera orbit stage",
@@ -16391,21 +16256,25 @@ const catalog = createCatalog<Messages>({
       "imageAngleModelLoadFailed": "Failed to load available models",
       "imageAngleModelProtected": "Provider settings are read-only protected, so new angles cannot be generated",
       "imageAngleModelNone": "No compatible image model is available. Enable an image model that supports reference images to continue",
-      "imageAngleManageProviders": "Manage providers",
-      "imageAngleSubmit": "Generate new angle",
+      "imageAngleManageProviders": "Manage Providers",
+      "imageAngleSectionCamera": "Camera",
+      "imageAngleSectionGeneration": "Generation",
+      "imageAngleUnsavedDescription": "You have unsaved camera angle adjustments or extra notes. Closing now will discard them.",
+      "imageAngleSubmit": "Generate",
       "imageAngleCommitFailed": "Failed to generate a new angle",
       "imageEditorInpaintTitle": "Image Inpaint",
       "imageEditorInpaintToolGroupAria": "Inpaint brush tools",
-      "imageEditorInpaintToolBrush": "Brush",
-      "imageEditorInpaintToolEraser": "Eraser",
+      "imageEditorInpaintToolBrush": "Brush (B)",
+      "imageEditorInpaintToolEraser": "Eraser (E)",
       "imageEditorInpaintBrushSizeAria": "Brush size",
-      "imageEditorInpaintUndo": "Undo stroke",
-      "imageEditorInpaintRedo": "Redo stroke",
+      "imageEditorInpaintUndo": "Undo stroke (Ctrl+Z)",
+      "imageEditorInpaintRedo": "Redo stroke (Ctrl+Shift+Z)",
       "imageEditorInpaintClear": "Clear",
+      "imageEditorInpaintUnsavedDescription": "You have unsaved mask strokes or prompt text. Closing now will discard them.",
       "imageEditorInpaintOverlayAria": "Inpaint mask canvas",
       "imageEditorInpaintPromptPlaceholder": "Describe what to change in the painted area...",
       "imageEditorInpaintPromptAria": "Edit prompt",
-      "imageEditorInpaintConfirm": "Start Inpaint",
+      "imageEditorInpaintConfirm": "Generate",
       "imageEditorInpaintNoModels": "No compatible image model is available. Enable an image model that supports at least 2 reference images to continue",
       "imageEditorInpaintProtectedMode": "Provider configuration is in read-only protected mode. Inpainting is temporarily unavailable",
       "imageEditorInpaintModelsLoadFailed": "Failed to load available inpaint models",
@@ -16415,13 +16284,13 @@ const catalog = createCatalog<Messages>({
       "imageEditorInpaintErrorExceedsPixels": "Image exceeds the maximum pixel limit",
       "imageEditorInpaintErrorEncodeFailed": "Failed to encode inpaint image",
       "imageEditorInpaintCommitFailed": "Failed to save inpainted image",
-      "nodeCropName": "{name} Crop",
-      "nodeAnnotateName": "{name} Annotate",
-      "nodeAngleName": "{name} Angle",
-      "nodeInpaintName": "{name} Inpaint",
-      "nodeFirstFrameName": "{name} First Frame",
-      "nodeLastFrameName": "{name} Last Frame",
-      "nodeFrameName": "{name} Frame",
+      "nodeCropName": "{name} · Crop",
+      "nodeAnnotateName": "{name} · Annotate",
+      "nodeAngleName": "{name} · Angle",
+      "nodeInpaintName": "{name} · Inpaint",
+      "nodeFirstFrameName": "{name} · First Frame",
+      "nodeLastFrameName": "{name} · Last Frame",
+      "nodeFrameName": "{name} · Frame",
       "nodeVideoTrimName": "{sourceName} · Clip",
       "nodeVideoMuxAudioName": "{sourceName} · Audio Mix",
       "nodeVideoOverlayTextName": "{sourceName} · Text",
@@ -16483,13 +16352,6 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationFrameModeLast": "Last Frame",
       "viewerDerivationParamRegion": "Crop Region",
       "viewerDerivationParamOutputSize": "Output Size",
-      "viewerDerivationParamAnnotationCount": "Annotations",
-      "viewerDerivationParamToolsUsed": "Tools Used",
-      "viewerDerivationToolBrush": "Brush",
-      "viewerDerivationToolArrow": "Arrow",
-      "viewerDerivationToolRect": "Rectangle",
-      "viewerDerivationToolEllipse": "Ellipse",
-      "viewerDerivationToolText": "Text",
       "viewerDerivationParamSourceSize": "Original Size",
       "viewerDerivationParamAspectRatio": "Aspect Ratio",
       "viewerDerivationAspectFree": "Free",
@@ -16714,7 +16576,7 @@ const catalog = createCatalog<Messages>({
       "mediaEditorJumpToStart": "Jump to start",
       "mediaEditorLoop": "Loop playback",
       "mediaEditorUnsavedTitle": "Discard unsaved changes?",
-      "mediaEditorUnsavedSubtitle": "Current adjustments have not been submitted yet",
+      "mediaEditorUnsavedSubtitle": "Unsaved edits will be discarded",
       "mediaEditorUnsavedDiscard": "Discard Changes",
       "audioFadeSubmitFailed": "Failed to queue audio fade",
       "audioFadeTitle": "Audio Fade",
@@ -16850,12 +16712,6 @@ const catalog = createCatalog<Messages>({
       "videoOverlayTextWeightNormal": "Regular",
       "videoOverlayTextWeightBold": "Bold",
       "videoOverlayTextColorLabel": "Color",
-      "videoOverlayTextColorWhite": "White",
-      "videoOverlayTextColorAmber": "Amber",
-      "videoOverlayTextColorBlack": "Black",
-      "videoOverlayTextColorRed": "Red",
-      "videoOverlayTextColorGreen": "Green",
-      "videoOverlayTextColorBlue": "Blue",
       "videoOverlayTextBackdropLabel": "Backdrop",
       "videoOverlayTextBackdropOutline": "Outline",
       "videoOverlayTextBackdropBox": "Box",
@@ -17481,6 +17337,12 @@ const catalog = createCatalog<Messages>({
       "sharedVolumeMute": "静音",
       "sharedVolumeUnmute": "取消静音",
       "sharedVolumeLabel": "播放音量",
+      "sharedInkColorRed": "红色",
+      "sharedInkColorAmber": "琥珀黄",
+      "sharedInkColorGreen": "绿色",
+      "sharedInkColorBlue": "蓝色",
+      "sharedInkColorWhite": "白色",
+      "sharedInkColorBlack": "黑色",
       "sharedMarkdownDoubleClickToEdit": "双击编辑正文",
       "sharedNodeKindText": "文本",
       "sharedNodeKindImage": "图片",
@@ -18399,7 +18261,8 @@ const catalog = createCatalog<Messages>({
       "imageEditorLoadFailed": "加载待编辑图片失败",
       "imageEditorRetry": "重试",
       "imageEditorCancel": "取消",
-      "imageEditorCropConfirm": "确认裁剪",
+      "imageEditorCropConfirm": "保存",
+      "imageEditorCropUnsavedDescription": "当前已调整裁剪选区，关闭后这些修改将被丢弃",
       "imageEditorReset": "重置",
       "imageEditorFitToView": "适应画幅",
       "imageEditorActualSize": "100%",
@@ -18424,14 +18287,13 @@ const catalog = createCatalog<Messages>({
       "imageEditorCropErrorEncodeFailed": "裁剪图片编码失败",
       "imageEditorCropCommitFailed": "保存裁剪图片失败",
       "imageEditorAnnotateTitle": "批注图片",
-      "imageEditorAnnotateConfirm": "确认批注",
+      "imageEditorAnnotateConfirm": "保存",
       "imageEditorAnnotateCommitFailed": "保存批注图片失败",
       "imageEditorAnnotateErrorEmpty": "请至少添加一处批注后再保存",
       "imageEditorAnnotateErrorInvalidDimensions": "图片尺寸必须是有效的正整数",
       "imageEditorAnnotateErrorExceedsSide": "批注结果超出单边尺寸上限",
       "imageEditorAnnotateErrorExceedsPixels": "批注结果超出总像素上限",
       "imageEditorAnnotateErrorEncodeFailed": "批注图片编码失败",
-      "imageEditorAnnotateCount": "{count, plural, other {# 处批注}}",
       "imageEditorAnnotateToolbarAria": "批注工具栏",
       "imageEditorAnnotateToolsGroupAria": "绘图工具",
       "imageEditorAnnotateToolSelect": "选择 (V)",
@@ -18441,12 +18303,6 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateToolEllipse": "椭圆 (O)",
       "imageEditorAnnotateToolText": "文字 (T)",
       "imageEditorAnnotateColorGroupAria": "批注颜色",
-      "imageEditorAnnotateColorRed": "朱红",
-      "imageEditorAnnotateColorAmber": "琥珀黄",
-      "imageEditorAnnotateColorGreen": "翠绿",
-      "imageEditorAnnotateColorBlue": "天蓝",
-      "imageEditorAnnotateColorWhite": "纯白",
-      "imageEditorAnnotateColorBlack": "炭黑",
       "imageEditorAnnotateStrokeGroupAria": "线宽",
       "imageEditorAnnotateFontSizeGroupAria": "字号",
       "imageEditorAnnotateStrokeSm": "细",
@@ -18455,12 +18311,6 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateFontSizeSm": "小",
       "imageEditorAnnotateFontSizeMd": "中",
       "imageEditorAnnotateFontSizeLg": "大",
-      "imageEditorAnnotateStrokeBadgeSm": "细",
-      "imageEditorAnnotateStrokeBadgeMd": "中",
-      "imageEditorAnnotateStrokeBadgeLg": "粗",
-      "imageEditorAnnotateFontSizeBadgeSm": "小",
-      "imageEditorAnnotateFontSizeBadgeMd": "中",
-      "imageEditorAnnotateFontSizeBadgeLg": "大",
       "imageEditorAnnotateHistoryGroupAria": "批注历史",
       "imageEditorAnnotateUndo": "撤销 (Ctrl+Z)",
       "imageEditorAnnotateRedo": "重做 (Ctrl+Shift+Z)",
@@ -18468,10 +18318,7 @@ const catalog = createCatalog<Messages>({
       "imageEditorAnnotateStageAria": "批注画布",
       "imageEditorAnnotateTextPlaceholder": "输入批注文字...",
       "imageEditorAnnotateTextInputAria": "批注文字",
-      "imageEditorAnnotateDiscardTitle": "放弃未保存批注？",
       "imageEditorAnnotateDiscardDescription": "当前图片上有尚未保存的批注，关闭后这些批注将被丢弃",
-      "imageEditorAnnotateDiscardKeep": "继续编辑",
-      "imageEditorAnnotateDiscardConfirm": "放弃并关闭",
       "imageAngleTitle": "改变视角",
       "imageAngleClose": "关闭视角编辑器",
       "imageAngleStageAria": "3D 视角轨道球台",
@@ -18508,20 +18355,24 @@ const catalog = createCatalog<Messages>({
       "imageAngleModelProtected": "供应商配置处于只读保护模式，暂时无法生成新视角",
       "imageAngleModelNone": "没有可用的视角编辑模型，请启用支持参考图的图片模型",
       "imageAngleManageProviders": "管理供应商",
-      "imageAngleSubmit": "生成新视角",
+      "imageAngleSectionCamera": "机位参数",
+      "imageAngleSectionGeneration": "生成配置",
+      "imageAngleUnsavedDescription": "当前已调整机位视角或输入了补充说明，关闭后这些修改将被丢弃",
+      "imageAngleSubmit": "生成",
       "imageAngleCommitFailed": "生成新视角失败",
       "imageEditorInpaintTitle": "局部重绘",
       "imageEditorInpaintToolGroupAria": "重绘选区工具",
-      "imageEditorInpaintToolBrush": "画笔",
-      "imageEditorInpaintToolEraser": "橡皮擦",
+      "imageEditorInpaintToolBrush": "画笔 (B)",
+      "imageEditorInpaintToolEraser": "橡皮擦 (E)",
       "imageEditorInpaintBrushSizeAria": "笔刷大小",
-      "imageEditorInpaintUndo": "撤销笔画",
-      "imageEditorInpaintRedo": "重做笔画",
+      "imageEditorInpaintUndo": "撤销笔画 (Ctrl+Z)",
+      "imageEditorInpaintRedo": "重做笔画 (Ctrl+Shift+Z)",
       "imageEditorInpaintClear": "清空选区",
+      "imageEditorInpaintUnsavedDescription": "当前画布上有尚未提交的重绘选区或提示词，关闭后这些修改将被丢弃",
       "imageEditorInpaintOverlayAria": "局部重绘蒙版画布",
       "imageEditorInpaintPromptPlaceholder": "描述希望修改涂抹区域的内容...",
       "imageEditorInpaintPromptAria": "修改提示词",
-      "imageEditorInpaintConfirm": "开始重绘",
+      "imageEditorInpaintConfirm": "生成",
       "imageEditorInpaintNoModels": "没有可用的局部重绘模型，请启用至少支持 2 张参考图的图片模型",
       "imageEditorInpaintProtectedMode": "供应商配置当前处于只读保护态，暂时无法发起局部重绘",
       "imageEditorInpaintModelsLoadFailed": "加载可用局部重绘模型失败",
@@ -18531,13 +18382,13 @@ const catalog = createCatalog<Messages>({
       "imageEditorInpaintErrorExceedsPixels": "图片超出总像素上限",
       "imageEditorInpaintErrorEncodeFailed": "局部重绘图片编码失败",
       "imageEditorInpaintCommitFailed": "保存局部重绘图片失败",
-      "nodeCropName": "{name} 裁剪",
-      "nodeAnnotateName": "{name} 批注",
-      "nodeAngleName": "{name} 换视角",
-      "nodeInpaintName": "{name} 局部重绘",
-      "nodeFirstFrameName": "{name} 首帧",
-      "nodeLastFrameName": "{name} 尾帧",
-      "nodeFrameName": "{name} 抽帧",
+      "nodeCropName": "{name} · 裁剪",
+      "nodeAnnotateName": "{name} · 批注",
+      "nodeAngleName": "{name} · 视角",
+      "nodeInpaintName": "{name} · 局部重绘",
+      "nodeFirstFrameName": "{name} · 首帧",
+      "nodeLastFrameName": "{name} · 尾帧",
+      "nodeFrameName": "{name} · 抽帧",
       "nodeVideoTrimName": "{sourceName} · 片段",
       "nodeVideoMuxAudioName": "{sourceName} · 合音",
       "nodeVideoOverlayTextName": "{sourceName} · 字幕",
@@ -18599,13 +18450,6 @@ const catalog = createCatalog<Messages>({
       "viewerDerivationFrameModeLast": "尾帧",
       "viewerDerivationParamRegion": "裁剪区域",
       "viewerDerivationParamOutputSize": "输出尺寸",
-      "viewerDerivationParamAnnotationCount": "批注数量",
-      "viewerDerivationParamToolsUsed": "使用工具",
-      "viewerDerivationToolBrush": "画笔",
-      "viewerDerivationToolArrow": "箭头",
-      "viewerDerivationToolRect": "矩形",
-      "viewerDerivationToolEllipse": "椭圆",
-      "viewerDerivationToolText": "文字",
       "viewerDerivationParamSourceSize": "原图尺寸",
       "viewerDerivationParamAspectRatio": "画幅比例",
       "viewerDerivationAspectFree": "自由",
@@ -18830,7 +18674,7 @@ const catalog = createCatalog<Messages>({
       "mediaEditorJumpToStart": "跳至开头",
       "mediaEditorLoop": "循环播放",
       "mediaEditorUnsavedTitle": "放弃未保存的修改？",
-      "mediaEditorUnsavedSubtitle": "当前调整尚未提交为后台任务",
+      "mediaEditorUnsavedSubtitle": "未保存的编辑内容将被丢弃",
       "mediaEditorUnsavedDiscard": "放弃修改",
       "audioFadeSubmitFailed": "提交音频淡入淡出失败",
       "audioFadeTitle": "音频淡入淡出",
@@ -18966,12 +18810,6 @@ const catalog = createCatalog<Messages>({
       "videoOverlayTextWeightNormal": "常规",
       "videoOverlayTextWeightBold": "粗体",
       "videoOverlayTextColorLabel": "颜色",
-      "videoOverlayTextColorWhite": "白色",
-      "videoOverlayTextColorAmber": "琥珀黄",
-      "videoOverlayTextColorBlack": "黑色",
-      "videoOverlayTextColorRed": "红色",
-      "videoOverlayTextColorGreen": "绿色",
-      "videoOverlayTextColorBlue": "蓝色",
       "videoOverlayTextBackdropLabel": "衬底",
       "videoOverlayTextBackdropOutline": "描边",
       "videoOverlayTextBackdropBox": "背景框",
