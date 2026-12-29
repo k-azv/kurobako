@@ -8,13 +8,39 @@ import { render, waitFor } from "./dom";
 import { makeProject } from "./factories";
 
 function installWindowViewport(width: number, height: number): () => void {
+  const widthDescriptor = Object.getOwnPropertyDescriptor(window, "innerWidth");
+  const heightDescriptor = Object.getOwnPropertyDescriptor(window, "innerHeight");
   const originalWidth = window.innerWidth;
   const originalHeight = window.innerHeight;
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
-  Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: width,
+  });
+  Object.defineProperty(window, "innerHeight", {
+    configurable: true,
+    writable: true,
+    value: height,
+  });
   return () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
+    if (widthDescriptor) {
+      Object.defineProperty(window, "innerWidth", widthDescriptor);
+    } else {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      });
+    }
+    if (heightDescriptor) {
+      Object.defineProperty(window, "innerHeight", heightDescriptor);
+    } else {
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        writable: true,
+        value: originalHeight,
+      });
+    }
   };
 }
 
