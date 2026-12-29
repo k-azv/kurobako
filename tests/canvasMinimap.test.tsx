@@ -24,6 +24,7 @@ import {
   mockRect,
 } from "./helpers/minimapDom";
 import { useZhLocale } from "./helpers/zhLocale";
+import { registerCleanup } from "./setup";
 
 const CSS_PATH = new URL("../src/styles/canvas.css", import.meta.url);
 
@@ -385,8 +386,36 @@ describe("canvas minimap integration", () => {
     const rect = mockRect(0, 0, 1000, 800);
     flowRoot.getBoundingClientRect = () => rect;
     pane.getBoundingClientRect = () => rect;
-    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [svg, minimap, pane, flowRoot] });
-    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => svg });
+    const prevElementsFromPointDescriptor = Object.getOwnPropertyDescriptor(
+      document,
+      "elementsFromPoint",
+    );
+    const prevElementFromPointDescriptor = Object.getOwnPropertyDescriptor(
+      document,
+      "elementFromPoint",
+    );
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      writable: true,
+      value: () => [svg, minimap, pane, flowRoot],
+    });
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      writable: true,
+      value: () => svg,
+    });
+    registerCleanup(() => {
+      if (prevElementsFromPointDescriptor) {
+        Object.defineProperty(document, "elementsFromPoint", prevElementsFromPointDescriptor);
+      } else {
+        Reflect.deleteProperty(document, "elementsFromPoint");
+      }
+      if (prevElementFromPointDescriptor) {
+        Object.defineProperty(document, "elementFromPoint", prevElementFromPointDescriptor);
+      } else {
+        Reflect.deleteProperty(document, "elementFromPoint");
+      }
+    });
     backend.emit("fileDrop", { paths: ["/tmp/native.png"], x: 600, y: 500 });
     await flushMicrotasks(2);
     expect(createdPaths.length).toBe(1);

@@ -311,7 +311,18 @@ describe("video frame extraction timestamp formatter and context submenu", () =>
         );
       });
     };
-    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const clock = installFakeClock(30);
+    // @base-ui/react safePolygon 读取 performance.now 计算鼠标速度，与伪时钟同步推进避免真实睡眠
+    const realPerfNow = performance.now.bind(performance);
+    let fakePerfNow = realPerfNow();
+    performance.now = () => fakePerfNow;
+    registerCleanup(() => {
+      performance.now = realPerfNow;
+    });
+    const advanceClock = async (ms: number) => {
+      fakePerfNow += ms;
+      await clock.advance(ms);
+    };
 
     const parentPopup = view.byTestID("node-context-menu");
     const preview = view.byTestID("node-context-preview");
@@ -324,10 +335,7 @@ describe("video frame extraction timestamp formatter and context submenu", () =>
 
     const openAndMockSubmenu = async () => {
       await emitHoverItem(trigger, 132, 86);
-      await waitFor(
-        () => Boolean(view.queryTestID("node-context-extract-frame-menu")),
-        "submenu opened via hover",
-      );
+      await advanceClock(120);
       const submenu = view.byTestID("node-context-extract-frame-menu");
       const last = view.byTestID("node-context-extract-frame-last");
       mockRect(submenu, 226, 66, 184, 110);
@@ -347,14 +355,16 @@ describe("video frame extraction timestamp formatter and context submenu", () =>
       [parentPopup, 222, 140],
       [last, 240, 150],
     ] as const) {
-      await sleep(55);
+      await advanceClock(55);
       await emitMove(target, clientX, clientY);
       expect(view.queryTestID("node-context-extract-frame-menu")).not.toBeNull();
     }
     await emitHoverItem(last, 260, 154);
 
     // 2. Resting inside submenu popup past Base UI closeDelay (260ms) + aim idle window (320ms) does not close from stale sibling-open.
-    await sleep(400);
+    await advanceClock(270);
+    expect(view.queryTestID("node-context-extract-frame-menu")).not.toBeNull();
+    await advanceClock(330);
     expect(view.queryTestID("node-context-extract-frame-menu")).not.toBeNull();
     await click(last);
     expect(extracted).toEqual([{ nodeID: "vid-1", mode: "last" }]);
@@ -364,29 +374,25 @@ describe("video frame extraction timestamp formatter and context submenu", () =>
     await emitLeave(trigger, copy, 160, 112);
     await emitHoverItem(copy, 160, 112);
     expect(view.queryTestID("node-context-extract-frame-menu")).not.toBeNull();
-    await waitFor(() => view.queryTestID("node-context-extract-frame-menu") === null, {
-      label: "submenu auto-closed after idling inside aim triangle",
-      timeoutMs: 800,
-    });
+    // 分两段推进：首段触发 closeDelay (260ms) 安排剩余 idle 定时器，次段越过 320ms 窗口触发自动关闭
+    await advanceClock(270);
+    await advanceClock(70);
+    expect(view.queryTestID("node-context-extract-frame-menu")).toBeNull();
 
     // 4. Leaving upward onto preview (outside aim triangle) closes the submenu.
     await openAndMockSubmenu();
     await emitLeave(trigger, preview, 132, 52);
     await emitHoverItem(preview, 132, 52);
-    await waitFor(() => view.queryTestID("node-context-extract-frame-menu") === null, {
-      label: "submenu closed when moving outside aim triangle",
-      timeoutMs: 800,
-    });
+    await advanceClock(270);
+    expect(view.queryTestID("node-context-extract-frame-menu")).toBeNull();
 
     // 5. Escape still closes only the submenu while pointer rests inside it.
     ({ last } = await openAndMockSubmenu());
     await emitLeave(trigger, last, 260, 154);
     await emitHoverItem(last, 260, 154);
     await pressKey(last, "Escape");
-    await waitFor(
-      () => view.queryTestID("node-context-extract-frame-menu") === null,
-      "submenu closed via Escape while hovered",
-    );
+    await flushMicrotasks(2);
+    expect(view.queryTestID("node-context-extract-frame-menu")).toBeNull();
     expect(view.queryTestID("node-context-menu")).not.toBeNull();
     await view.unmount();
   });

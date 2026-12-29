@@ -71,7 +71,8 @@ for (const file of allFiles) {
 }
 
 // 3. 前端硬睡眠禁令（tests/**/*.test.ts*）
-const sleepPattern = /\bsetTimeout\s*\([^,]+,\s*(\d[\d_]*)/g;
+const sleepPattern =
+  /\bsetTimeout\s*\([^,]+,\s*(\d[\d_]*)|\b(?:sleep|delay|waitMs|waitForMs)\s*\(\s*(\d[\d_]*)/g;
 for (const file of allFiles) {
   if (!file.startsWith("tests/") || !/\.test\.tsx?$/.test(file)) continue;
   const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
@@ -79,9 +80,10 @@ for (const file of allFiles) {
     const line = lines[idx];
     const prev = idx > 0 ? lines[idx - 1] : "";
     if (line.includes("// allow-sleep:") || prev.includes("// allow-sleep:")) continue;
+    if (line.trimStart().startsWith("//")) continue;
     sleepPattern.lastIndex = 0;
     for (const match of line.matchAll(sleepPattern)) {
-      const delayMs = Number(match[1].replaceAll("_", ""));
+      const delayMs = Number((match[1] ?? match[2]).replaceAll("_", ""));
       if (Number.isFinite(delayMs) && delayMs >= 200) {
         failures.push(
           `[ts-sleep] ${file}:${idx + 1} 禁止 >= 200ms 的硬睡眠 (${delayMs}ms)，请使用条件等待/伪时钟或标注 // allow-sleep:`,

@@ -773,14 +773,23 @@ describe("PromptEditor English mention menu and fallback labels", () => {
   });
 
   test("PromptMentionMenu stays below cursor and clamps maxHeight when anchor is near viewport top", async () => {
+    const prevInnerHeightDescriptor = Object.getOwnPropertyDescriptor(window, "innerHeight");
     const prevInnerHeight = window.innerHeight;
-    Object.defineProperty(window, "innerHeight", { value: 240, configurable: true });
+    Object.defineProperty(window, "innerHeight", {
+      value: 240,
+      writable: true,
+      configurable: true,
+    });
     registerCleanup(() => {
-      Object.defineProperty(window, "innerHeight", {
-        value: prevInnerHeight,
-        writable: true,
-        configurable: true,
-      });
+      if (prevInnerHeightDescriptor) {
+        Object.defineProperty(window, "innerHeight", prevInnerHeightDescriptor);
+      } else {
+        Object.defineProperty(window, "innerHeight", {
+          value: prevInnerHeight,
+          writable: true,
+          configurable: true,
+        });
+      }
     });
     const slots: ReferenceSlot[] = Array.from({ length: 8 }, (_item, index) => ({
       ...independentReferenceSlot(

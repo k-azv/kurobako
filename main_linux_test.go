@@ -158,6 +158,17 @@ func runChecked(t *testing.T, timeout time.Duration, dir, name string, env []str
 	}
 }
 
+func envWithout(env []string, excludeKey string) []string {
+	prefix := excludeKey + "="
+	out := make([]string, 0, len(env))
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, prefix) {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
 // serial: 启动隔离无头桌面单实例多进程验收
 func TestSingleInstanceDesktopProcesses(test *testing.T) {
 	if testing.Short() {
@@ -175,12 +186,13 @@ func TestSingleInstanceDesktopProcesses(test *testing.T) {
 		test.Skip("requires Python dbus and gi")
 	}
 	root, output := must(os.Getwd())(test), filepath.Join(test.TempDir(), "build")
-	runChecked(test, 5*time.Minute, root, filepath.Join(root, "node_modules", ".bin", "mygo"), append(os.Environ(), "CGO_ENABLED=0"), "build", "-debug", "-skip-installer", "-o", output)
+	// 剥离外层 go test -trimpath 注入的 MYGO_NATIVE_SQLITECORE，避免绕过打包产物的原生 SQLite 资源完整性校验
+	runChecked(test, 5*time.Minute, root, filepath.Join(root, "node_modules", ".bin", "mygo"), append(envWithout(os.Environ(), "MYGO_NATIVE_SQLITECORE"), "CGO_ENABLED=0"), "build", "-debug", "-skip-installer", "-o", output)
 	shortRoot, longTempRoot := newShortE2ERoot(test), must(os.MkdirTemp("/tmp", "kurobako-long-tmpdir-"))(test)
 	test.Cleanup(func() { _ = os.RemoveAll(longTempRoot) })
 	longTemp := filepath.Join(longTempRoot, strings.Repeat("nested-", 12))
 	mustOK(test, os.MkdirAll(longTemp, 0o700))
-	runChecked(test, 5*time.Minute, root, "python3", append(os.Environ(), "TMPDIR="+longTemp), filepath.Join(root, "scripts", "run_e2e.py"), "single-instance", "--app", filepath.Join(output, "linux-"+runtime.GOARCH, "kurobako"), "--temp-root", shortRoot)
+	runChecked(test, 5*time.Minute, root, "python3", append(envWithout(os.Environ(), "MYGO_NATIVE_SQLITECORE"), "TMPDIR="+longTemp), filepath.Join(root, "scripts", "run_e2e.py"), "single-instance", "--app", filepath.Join(output, "linux-"+runtime.GOARCH, "kurobako"), "--temp-root", shortRoot)
 	if entries := must(os.ReadDir(shortRoot))(test); len(entries) != 0 {
 		test.Fatalf("left temporary roots: %v", entries)
 	}
