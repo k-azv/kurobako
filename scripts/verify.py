@@ -66,7 +66,7 @@ ARCH_GUARD_RUN = (
 class CommandStep:
     label: str
     cmd: list[str]
-    env_extra: dict[str, str] | None = None
+    env_extra: dict[str, str | None] | None = None
     fail_on_stdout: bool = False
 
 
@@ -105,11 +105,15 @@ class VerificationPlan:
 
 def run_capture(
     cmd: list[str],
-    env_extra: dict[str, str] | None = None,
+    env_extra: dict[str, str | None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     if env_extra:
-        env.update(env_extra)
+        for key, value in env_extra.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
     return subprocess.run(
         cmd,
         cwd=REPO_ROOT,
@@ -263,43 +267,72 @@ def _load_sqlitecore_manifest_entry() -> tuple[str | None, str | None, str | Non
     return name, expected_sha, None
 
 
-def resolve_go_trimpath() -> tuple[bool, str | None, str]:
-    override = os.environ.get("MYGO_NATIVE_SQLITECORE", "")
-    if override:
-        candidate = Path(override)
-        if not candidate.is_file():
-            return False, override, "env-unverified:missing"
-        _name, expected_sha, err = _load_sqlitecore_manifest_entry()
-        if err or not expected_sha:
-            return False, override, f"env-unverified:{err}"
-        try:
-            actual_sha = sha256_file(candidate).lower()
-        except OSError:
-            return False, override, "env-unverified:unreadable"
-        if actual_sha != expected_sha:
-            return False, override, f"env-unverified:sha256-mismatch:{actual_sha[:12]}"
-        return True, override, "env-verified"
-
+def _resolve_cached_sqlitecore(
+    name: str | None = None,
+    expected_sha: str | None = None,
+) -> tuple[str | None, str]:
     cache_dir = user_cache_dir()
     if cache_dir is None:
-        return False, None, "no-cache-dir"
-
-    name, expected_sha, err = _load_sqlitecore_manifest_entry()
-    if err or not name or not expected_sha:
-        return False, None, err or "manifest-entry-incomplete"
+        return None, "no-cache-dir"
+    if not name or not expected_sha:
+        name, expected_sha, err = _load_sqlitecore_manifest_entry()
+        if err or not name or not expected_sha:
+            return None, err or "manifest-entry-incomplete"
 
     candidate = cache_dir / "mygo" / "natives" / expected_sha / name
     if not candidate.is_file():
-        return False, None, "native-not-cached"
+        return None, "native-not-cached"
 
     try:
         actual_sha = sha256_file(candidate).lower()
     except OSError:
-        return False, None, "unreadable"
+        return None, "unreadable"
     if actual_sha != expected_sha:
-        return False, None, f"sha256-mismatch:{actual_sha[:12]}"
+        return None, f"sha256-mismatch:{actual_sha[:12]}"
+    return str(candidate.resolve()), "verified"
 
-    return True, str(candidate), "verified"
+
+def resolve_go_trimpath() -> tuple[bool, str | None, str]:
+    override = os.environ.get("MYGO_NATIVE_SQLITECORE", "")
+    if not override:
+        cached_path, cache_status = _resolve_cached_sqlitecore()
+        return cached_path is not None, cached_path, cache_status
+
+    # 按调用方 cwd 解析相对路径，后续统一覆写为绝对路径避免 go test 切换子包目录后失效
+    candidate = Path(override).resolve()
+    name, expected_sha, err = _load_sqlitecore_manifest_entry()
+    invalid_reason: str | None = None
+    if not candidate.is_file():
+        invalid_reason = "missing"
+    elif err or not expected_sha:
+        invalid_reason = err or "manifest-entry-incomplete"
+    else:
+        try:
+            actual_sha = sha256_file(candidate).lower()
+        except OSError:
+            invalid_reason = "unreadable"
+        else:
+            if actual_sha != expected_sha:
+                invalid_reason = f"sha256-mismatch:{actual_sha[:12]}"
+    if invalid_reason is None:
+        return True, str(candidate), "env-verified"
+
+    if not err and name and expected_sha:
+        cached_path, _ = _resolve_cached_sqlitecore(name, expected_sha)
+        if cached_path is not None:
+            return True, cached_path, f"env-invalid-fallback-cache:{invalid_reason}"
+    return False, None, f"env-unverified:{invalid_reason}"
+
+
+def sqlitecore_env_override(
+    go_sqlitecore_path: str | None,
+    go_sqlitecore_source: str,
+) -> dict[str, str | None]:
+    if go_sqlitecore_path is not None:
+        return {"MYGO_NATIVE_SQLITECORE": go_sqlitecore_path}
+    if go_sqlitecore_source.startswith("env-unverified:"):
+        return {"MYGO_NATIVE_SQLITECORE": None}
+    return {}
 
 
 def load_go_graph() -> GoGraph | None:
@@ -522,6 +555,13 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
                         key=lambda s: (s == ".", s),
                     )
 
+    go_trimpath = False
+    go_sqlitecore_path: str | None = None
+    go_sqlitecore_source = "unused"
+    if go_packages:
+        go_trimpath, go_sqlitecore_path, go_sqlitecore_source = resolve_go_trimpath()
+    sqlitecore_env = sqlitecore_env_override(go_sqlitecore_path, go_sqlitecore_source)
+
     checks: list[CommandStep] = []
     if docs_full or has_md or has_internal_readme:
         checks.append(CommandStep("check:docs", ["bun", "scripts/check-doc-links.mjs"]))
@@ -568,14 +608,14 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
             CommandStep(
                 "vet:mygo",
                 [*resolve_local_bin("mygo"), "vet", "."],
-                {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
+                {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check, **sqlitecore_env},
             )
         )
         checks.append(
             CommandStep(
                 "check:arch:go",
                 ["go", "test", "./internal/platform", "-run", ARCH_GUARD_RUN],
-                {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
+                {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check, **sqlitecore_env},
             )
         )
     else:
@@ -584,7 +624,7 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
                 CommandStep(
                     "vet:mygo",
                     [*resolve_local_bin("mygo"), "vet", "."],
-                    {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
+                    {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check, **sqlitecore_env},
                 )
             )
         if has_internal_readme:
@@ -592,7 +632,7 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
                 CommandStep(
                     "check:readme-symbols",
                     ["go", "test", "./internal/platform", "-run", "TestModuleReadmeSymbols"],
-                    {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
+                    {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check, **sqlitecore_env},
                 )
             )
 
@@ -617,12 +657,6 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
     frontend_changed_base: str | None = None
     if not frontend_full and has_frontend:
         frontend_changed_base = changes.base_sha
-
-    go_trimpath = False
-    go_sqlitecore_path: str | None = None
-    go_sqlitecore_source = "unused"
-    if go_packages:
-        go_trimpath, go_sqlitecore_path, go_sqlitecore_source = resolve_go_trimpath()
 
     return VerificationPlan(
         changes=changes,
@@ -672,14 +706,22 @@ def build_test_steps(plan: VerificationPlan) -> list[CommandStep]:
             cmd.append("-trimpath")
         go_p = "4" if plan.go_packages == ["./..."] else "2"
         cmd.extend(["-p", go_p, "-parallel", "4", "-short", *plan.go_packages])
-        env_extra = {"CGO_ENABLED": "0"}
-        if plan.go_trimpath and plan.go_sqlitecore_path and not os.environ.get(
-            "MYGO_NATIVE_SQLITECORE"
-        ):
-            env_extra["MYGO_NATIVE_SQLITECORE"] = plan.go_sqlitecore_path
+        env_extra: dict[str, str | None] = {
+            "CGO_ENABLED": "0",
+            **sqlitecore_env_override(plan.go_sqlitecore_path, plan.go_sqlitecore_source),
+        }
         steps.append(CommandStep("test:go", cmd, env_extra))
 
     return steps
+
+
+def format_step_env(env_extra: dict[str, str | None] | None) -> str:
+    if not env_extra or "MYGO_NATIVE_SQLITECORE" not in env_extra:
+        return ""
+    value = env_extra["MYGO_NATIVE_SQLITECORE"]
+    if value is None:
+        return " (MYGO_NATIVE_SQLITECORE=<unset>)"
+    return f" (MYGO_NATIVE_SQLITECORE={value})"
 
 
 def print_plan(plan: VerificationPlan, test_steps: list[CommandStep]) -> None:
@@ -700,15 +742,12 @@ def print_plan(plan: VerificationPlan, test_steps: list[CommandStep]) -> None:
     if not plan.checks:
         print("  (none)")
     for step in plan.checks:
-        print(f"  - [{step.label}] {' '.join(step.cmd)}")
+        print(f"  - [{step.label}] {' '.join(step.cmd)}{format_step_env(step.env_extra)}")
     print("tests:")
     if not test_steps:
         print("  (none)")
     for step in test_steps:
-        extra = ""
-        if step.env_extra and "MYGO_NATIVE_SQLITECORE" in step.env_extra:
-            extra = f" (MYGO_NATIVE_SQLITECORE={step.env_extra['MYGO_NATIVE_SQLITECORE']})"
-        print(f"  - [{step.label}] {' '.join(step.cmd)}{extra}")
+        print(f"  - [{step.label}] {' '.join(step.cmd)}{format_step_env(step.env_extra)}")
 
 
 def execute_step(step: CommandStep) -> tuple[CommandStep, int, float, str, str]:
@@ -796,8 +835,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # 全量模式复用 package.json 权威 check 命令，并串行执行检查与测试避免重任务争用
+    full_check_env = (
+        sqlitecore_env_override(plan.go_sqlitecore_path, plan.go_sqlitecore_source) or None
+    )
     checks_to_run = (
-        [CommandStep("check:full", ["bun", "run", "check"])] if args.full else plan.checks
+        [CommandStep("check:full", ["bun", "run", "check"], full_check_env)]
+        if args.full
+        else plan.checks
     )
     checks_ok = run_phase("checks", checks_to_run, parallel=not args.full)
     if not checks_ok:
