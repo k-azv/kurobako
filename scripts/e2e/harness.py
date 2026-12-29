@@ -77,10 +77,14 @@ def build_app(output_dir: Path, root: Path | None = None) -> Path:
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
     if not arch:
         raise RuntimeError(f"unsupported architecture: {platform.machine()}")
+    # 剥离父进程注入的 MYGO_NATIVE_SQLITECORE，防止绕过打包产物的原生 SQLite 动态库完整性校验
+    env = os.environ.copy()
+    env.pop("MYGO_NATIVE_SQLITECORE", None)
+    env["CGO_ENABLED"] = "0"
     subprocess.run(
         [str(project_root / "node_modules/.bin/mygo"), "build", "-debug", "-skip-installer", "-o", str(output_dir)],
         cwd=project_root,
-        env={**os.environ, "CGO_ENABLED": "0"},
+        env=env,
         check=True,
     )
     binary = output_dir / f"linux-{arch}" / "kurobako"
@@ -408,7 +412,7 @@ def make_app_env(
     require_short_unix_socket(socket_path)
     config_home.mkdir(parents=True, exist_ok=True)
     data_home.mkdir(parents=True, exist_ok=True)
-    return {
+    env = {
         **base_env,
         "XDG_CONFIG_HOME": str(config_home),
         "XDG_DATA_HOME": str(data_home),
@@ -417,6 +421,26 @@ def make_app_env(
         "MYGO_LOCALE": "zh-Hans",
         **(extra or {}),
     }
+    env.pop("MYGO_NATIVE_SQLITECORE", None)
+    return env
+
+
+def make_scenario_env(
+    desktop_env: dict[str, str],
+    scenario_dir: Path,
+    socket_path: str | Path,
+    *,
+    content_size: str = "1280x860",
+    extra: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """基于已启动的 isolated_desktop 环境派生隔离场景 env，分配独立 config/data 目录与窗口尺寸"""
+    return make_app_env(
+        desktop_env,
+        scenario_dir / "config",
+        scenario_dir / "data",
+        socket_path,
+        extra={"KUROBAKO_E2E_CONTENT_SIZE": content_size, **(extra or {})},
+    )
 
 
 def remove_document_mount_dir(directory: Path) -> None:
@@ -785,6 +809,8 @@ def isolated_display(
     env.setdefault("KUROBAKO_E2E_CONTENT_SIZE", content_size)
     if disable_dmabuf:
         env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+        # 限制 Mesa llvmpipe 软件光栅化线程数，避免无头 mutter 与 WebKitWebProcess 默认拉起满核线程争抢 CPU
+        env.setdefault("LP_NUM_THREADS", "2")
     else:
         env.pop("WEBKIT_DISABLE_DMABUF_RENDERER", None)
     display_name = f"kurobako-e2e-{os.getpid()}"
@@ -916,6 +942,61 @@ def launch_and_run(
         if expect_exit:
             wait_for_exit(session.process, timeout=exit_timeout)
         return result
+
+
+def run_in_desktop(
+    ctx: SuiteContext,
+    prefix: str,
+    log_name: str,
+    flow: Callable[[Automation, Path, dict[str, str], int], Any],
+    *,
+    content_size: str = "1280x860",
+    desktop: tuple[Path, dict[str, str]] | None = None,
+    extra_env: dict[str, str] | None = None,
+    prepare_environment: Callable[[Path, dict[str, str]], None] | None = None,
+) -> Any:
+    """在复用桌面或新启动的隔离桌面中分配独立 config/data 子目录与短 socket 并执行单个应用会话"""
+    if desktop is not None:
+        if prepare_environment is not None:
+            raise ValueError("prepare_environment requires a fresh isolated desktop")
+        desktop_temp, desktop_env = desktop
+        scenario_name = Path(log_name).stem
+        scenario_dir = desktop_temp / scenario_name
+        socket_path = desktop_temp / f"{scenario_name}.sock"
+        env = make_scenario_env(
+            desktop_env,
+            scenario_dir,
+            socket_path,
+            content_size=content_size,
+            extra={**ctx.extra_env, **(extra_env or {})},
+        )
+        return launch_and_run(
+            ctx.app,
+            env,
+            socket_path,
+            scenario_dir / log_name,
+            lambda automation, _w, pid: flow(automation, scenario_dir, env, pid),
+        )
+    with ctx.make_temp_dir(prefix=prefix) as temp:
+        temp_path = Path(temp)
+        socket_path = temp_path / "automation.sock"
+        env = make_app_env(
+            os.environ.copy(),
+            temp_path / "config",
+            temp_path / "data",
+            socket_path,
+            extra={**ctx.extra_env, **(extra_env or {})},
+        )
+        with isolated_desktop(
+            temp_path, env, prepare_environment=prepare_environment, content_size=content_size
+        ):
+            return launch_and_run(
+                ctx.app,
+                env,
+                socket_path,
+                temp_path / log_name,
+                lambda automation, _w, pid: flow(automation, temp_path, env, pid),
+            )
 
 
 def run_two_phase_suite(

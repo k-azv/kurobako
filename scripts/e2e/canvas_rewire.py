@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import time
 from typing import Any
 
 from . import dom, providers
-from .harness import Automation, SuiteContext, isolated_desktop, launch_and_run, make_app_env, wait_for
+from .harness import Automation, SuiteContext, run_in_desktop, wait_for
 from .media_fixtures import write_png
 from .remote_desktop import KEY_LEFTSHIFT, KEY_Z, RemoteDesktopSession
 
@@ -346,22 +345,14 @@ def _run_canvas_rewire_flow(automation: Automation, temp_path: Path, env: dict[s
         automation.menu("文件", "退出 Kurobako")
 
 
-def verify_canvas_rewire(ctx: SuiteContext) -> None:
-    with ctx.make_temp_dir(prefix="kb-canvas-rewire-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
-        )
-        with isolated_desktop(temp_path, env, content_size="1280x860"):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "canvas-rewire.log",
-                lambda automation, _w, _p: _run_canvas_rewire_flow(automation, temp_path, env),
-            )
+def verify_canvas_rewire(
+    ctx: SuiteContext, *, desktop: tuple[Path, dict[str, str]] | None = None
+) -> None:
+    run_in_desktop(
+        ctx,
+        "kb-canvas-rewire-",
+        "canvas-rewire.log",
+        lambda automation, scenario_dir, env, _pid: _run_canvas_rewire_flow(automation, scenario_dir, env),
+        content_size="1280x860",
+        desktop=desktop,
+    )

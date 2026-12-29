@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import time
 from typing import Any
@@ -13,9 +12,7 @@ from .canvas_pointer import marquee_around
 from .harness import (
     Automation,
     SuiteContext,
-    isolated_desktop,
-    launch_and_run,
-    make_app_env,
+    run_in_desktop,
     wait_for,
 )
 from .remote_desktop import (
@@ -380,25 +377,17 @@ def _run_connection_visibility_flow(automation: Automation, env: dict[str, str])
         automation.menu("文件", "退出 Kurobako")
 
 
-def verify_canvas_connection_visibility(ctx: SuiteContext) -> None:
-    with ctx.make_temp_dir(prefix="kb-connection-visibility-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
-        )
-        with isolated_desktop(temp_path, env, content_size="860x560"):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "connection-visibility.log",
-                lambda automation, _w, _p: _run_connection_visibility_flow(automation, env),
-            )
+def verify_canvas_connection_visibility(
+    ctx: SuiteContext, *, desktop: tuple[Path, dict[str, str]] | None = None
+) -> None:
+    run_in_desktop(
+        ctx,
+        "kb-connection-visibility-",
+        "connection-visibility.log",
+        lambda automation, _dir, env, _pid: _run_connection_visibility_flow(automation, env),
+        content_size="860x560",
+        desktop=desktop,
+    )
 
 
 def _wait_visible_edges(automation: Automation, expected: list[str], label: str) -> None:
@@ -662,22 +651,14 @@ def _run_focused_connection_flow(automation: Automation, env: dict[str, str]) ->
     automation.menu("文件", "退出 Kurobako")
 
 
-def verify_canvas_focused_connections(ctx: SuiteContext) -> None:
-    with ctx.make_temp_dir(prefix="kb-focused-connections-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
-        )
-        with isolated_desktop(temp_path, env):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "focused-connections.log",
-                lambda automation, _w, _p: _run_focused_connection_flow(automation, env),
-            )
+def verify_canvas_focused_connections(
+    ctx: SuiteContext, *, desktop: tuple[Path, dict[str, str]] | None = None
+) -> None:
+    run_in_desktop(
+        ctx,
+        "kb-focused-connections-",
+        "focused-connections.log",
+        lambda automation, _dir, env, _pid: _run_focused_connection_flow(automation, env),
+        content_size="1280x860",
+        desktop=desktop,
+    )

@@ -3,59 +3,36 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import time
 from typing import Any
 from urllib.parse import urlparse
 
 from e2e import undo_flow
-from e2e.canvas_connection_feedback import verify_canvas_connection_feedback
+from e2e.canvas_connection_feedback import verify_canvas_connection_feedback, verify_canvas_connection_feedback_reduced
 from e2e.canvas_connection_visibility import verify_canvas_connection_visibility, verify_canvas_focused_connections
 from e2e.canvas_copy_paste import verify_canvas_copy_paste
 from e2e.canvas_groups import verify_canvas_groups, verify_canvas_groups_persisted
 from e2e.canvas_minimap import verify_canvas_minimap
 from e2e.canvas_resize_flow import verify_node_resize, verify_node_resize_persisted
 from e2e.canvas_rewire import verify_canvas_rewire
-from e2e.canvas_search import verify_canvas_search
+from e2e.canvas_search import verify_canvas_search, verify_canvas_search_short_viewport
 from e2e.canvas_wire_create import verify_canvas_wire_create
 from e2e.design_sheet_mention import verify_design_sheet_mention
 from e2e.prompt_mention_link import verify_prompt_mention_link
 from e2e.db import database_path_for_pid, temporary_task_lock
 from e2e.canvas_pointer import (marquee_around, verify_aggregate_batch_wiring, verify_canvas_tool_modes, verify_multi_selection_boundaries)
 from e2e.dom import (
-    add_node,
-    add_node_at,
-    canvas_edges,
-    canvas_key,
-    click,
-    close_config,
-    close_library,
-    close_text_editor,
-    connect_nodes,
-    context_menu,
-    create_project,
-    deselect_canvas,
-    drag_node,
-    exists,
-    flush_pending,
-    get_node,
-    install_native_responses,
-    mygo_call,
-    node_context,
-    node_ids,
-    open_config,
-    open_library,
-    open_project,
-    open_text_editor,
-    press_escape,
-    real_click,
-    replace_editor_text,
-    select_option,
-    wait_edges_and_refs,
-    wait_node_lock,
+    add_node, add_node_at, canvas_edges, canvas_key, click, close_config,
+    close_library, close_text_editor, connect_nodes, context_menu, create_project,
+    deselect_canvas, drag_node, exists, flush_pending, get_node,
+    install_native_responses, mygo_call, node_context, node_ids, open_config,
+    open_library, open_project, open_text_editor, press_escape, real_click,
+    replace_editor_text, select_option, wait_edges_and_refs, wait_node_lock,
     wait_selector,
 )
-from e2e.harness import Automation, SuiteContext, run_two_phase_suite, wait_for, wait_until
+from e2e.harness import Automation, SuiteContext, isolated_desktop, launch_and_run, make_app_env, wait_for, wait_until
 from e2e.media_fixtures import write_png
 from e2e.remote_desktop import (
     BTN_LEFT, BTN_RIGHT, CLICK_SEQUENCE, RemoteDesktopSession,
@@ -1138,17 +1115,10 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_multi_selection_boundaries(automation, env, project, img_b, img_a, first_text, video_node)
     # 聚合输出口批量连线、净增过滤、空间排序与单步撤销
     verify_aggregate_batch_wiring(automation, env, ctx, project, img_b, img_a, first_text, audio_node)
-    verify_canvas_search(automation, env, project, first_text, ctx)
+    verify_canvas_search(automation, env, project, first_text)
     resize_state = verify_node_resize(automation, env, project, temp_path)
     verify_canvas_copy_paste(automation, env, project, temp_path)
     verify_canvas_wire_create(automation, env, project)
-    verify_canvas_connection_visibility(ctx)
-    verify_canvas_focused_connections(ctx)
-    verify_canvas_connection_feedback(ctx)
-    verify_canvas_rewire(ctx)
-    verify_prompt_mention_link(ctx)
-    verify_design_sheet_mention(ctx)
-    verify_canvas_minimap(ctx)
     group_state = verify_canvas_groups(automation, env, project)
 
     deselect_canvas(automation)
@@ -1196,4 +1166,29 @@ def _run_restart(automation: Automation, _window: int, _pid: int, state: tuple[s
 
 def run(ctx: SuiteContext) -> None:
     """运行域 2（空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、磁吸连线、右键菜单与框选撤销）双进程 E2E"""
-    run_two_phase_suite(ctx, lambda a, w, p, t, e: _run_first(a, w, p, t, e, ctx), _run_restart)
+    with ctx.make_temp_dir() as temp:
+        temp_path = Path(temp)
+        socket_path = temp_path / "automation.sock"
+        env = make_app_env(os.environ.copy(), temp_path / "config", temp_path / "data", socket_path, extra=ctx.extra_env)
+        with isolated_desktop(temp_path, env, content_size="1280x860"):
+            state = launch_and_run(
+                ctx.app, env, socket_path, temp_path / "first.log",
+                lambda a, w, p: _run_first(a, w, p, temp_path, env, ctx),
+            )
+            launch_and_run(
+                ctx.app, env, socket_path, temp_path / "second.log",
+                lambda a, w, p: _run_restart(a, w, p, state, temp_path, env),
+            )
+            desktop = (temp_path, env)
+            verify_canvas_connection_feedback(ctx, desktop=desktop, include_reduced=False)
+            for verify in (
+                verify_canvas_search_short_viewport,
+                verify_canvas_connection_visibility,
+                verify_canvas_focused_connections,
+                verify_canvas_rewire,
+                verify_prompt_mention_link,
+                verify_design_sheet_mention,
+                verify_canvas_minimap,
+            ):
+                verify(ctx, desktop=desktop)
+    verify_canvas_connection_feedback_reduced(ctx)

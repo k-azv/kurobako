@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import hashlib
 import importlib
 import io
+import json
 import multiprocessing
 import os
 from pathlib import Path
@@ -50,16 +51,18 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
 SINGLE_INSTANCE = "single-instance"
 BUILD_CACHE_ROOT = Path(tempfile.gettempdir()) / "kb-e2e-cache"
 BUILD_CACHE_MAX_ENTRIES = 4
-_BUILD_INPUT_DIRS = ("src", "locales", "internal", "assets")
+BUILD_CACHE_SCHEMA_VERSION = 1
+BUILD_CACHE_META_NAME = "cache-meta.json"
+_BUILD_ENV_KEYS = ("GOFLAGS", "MYGO_LDFLAGS", "MYGO_INSPECTOR")
+_BUILD_INPUT_DIRS = ("src", "locales", "internal", "resources")
 _BUILD_INPUT_ROOT_FILES = (
     "go.mod",
     "go.sum",
-    "mygo.json",
+    "mygo.config.ts",
     "package.json",
     "bun.lock",
     "index.html",
     "tsconfig.json",
-    "tsconfig.app.json",
     "vite.config.ts",
     "vite.config.mjs",
 )
@@ -68,9 +71,12 @@ _termination_signum: int | None = None
 
 
 def _compute_build_fingerprint(project_root: Path) -> str:
-    """对影响 mygo build 产物的源码与配置计算稳定内容指纹（含未提交与未跟踪文件）"""
+    """对影响 mygo build 产物的源码、配置与环境变量计算稳定内容指纹（含未提交与未跟踪文件）"""
     h = hashlib.sha256()
+    h.update(f"schema_version={BUILD_CACHE_SCHEMA_VERSION}\n".encode())
     h.update(f"arch={platform.machine()}\n".encode())
+    for key in _BUILD_ENV_KEYS:
+        h.update(f"env:{key}={os.environ.get(key, '')}\n".encode())
     rel_paths: list[Path] = []
     for name in _BUILD_INPUT_ROOT_FILES:
         candidate = project_root / name
@@ -110,6 +116,18 @@ def _prune_build_cache(keep_dir: Path) -> None:
         shutil.rmtree(stale, ignore_errors=True)
 
 
+def _is_valid_build_cache(cache_dir: Path, cached_bin: Path, fingerprint: str) -> bool:
+    meta_path = cache_dir / BUILD_CACHE_META_NAME
+    if not cached_bin.is_file() or not meta_path.is_file():
+        return False
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    version = meta.get("schema_version") if isinstance(meta, dict) else None
+    return type(version) is int and version == BUILD_CACHE_SCHEMA_VERSION and meta.get("fingerprint") == fingerprint
+
+
 def _build_or_reuse_cached_app(project_root: Path) -> Path:
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
     if not arch:
@@ -117,7 +135,7 @@ def _build_or_reuse_cached_app(project_root: Path) -> Path:
     fingerprint = _compute_build_fingerprint(project_root)
     cache_dir = BUILD_CACHE_ROOT / fingerprint
     cached_bin = cache_dir / f"linux-{arch}" / "kurobako"
-    if cached_bin.is_file():
+    if _is_valid_build_cache(cache_dir, cached_bin, fingerprint):
         try:
             cache_dir.touch(exist_ok=True)
         except OSError:
@@ -130,11 +148,22 @@ def _build_or_reuse_cached_app(project_root: Path) -> Path:
     try:
         print(f"building debug desktop binary (CGO_ENABLED=0, cache={fingerprint})...", flush=True)
         staged_dir = Path(staging.name) / "build"
-        built_bin = build_app(staged_dir, root=project_root)
+        build_app(staged_dir, root=project_root)
+        (staged_dir / BUILD_CACHE_META_NAME).write_text(
+            json.dumps({"schema_version": BUILD_CACHE_SCHEMA_VERSION, "fingerprint": fingerprint}) + "\n",
+            encoding="utf-8",
+        )
+        # POSIX 下 os.replace 无法覆盖非空目录，缓存元数据失效时先移走旧目录再原子替换
+        if cache_dir.exists() and not _is_valid_build_cache(cache_dir, cached_bin, fingerprint):
+            stale_dir = Path(staging.name) / "stale"
+            try:
+                os.replace(cache_dir, stale_dir)
+            except OSError:
+                shutil.rmtree(cache_dir, ignore_errors=True)
         try:
             os.replace(staged_dir, cache_dir)
         except OSError:
-            if not cached_bin.is_file():
+            if not _is_valid_build_cache(cache_dir, cached_bin, fingerprint):
                 shutil.copytree(staged_dir, cache_dir, dirs_exist_ok=True)
         _prune_build_cache(cache_dir)
         print(f"built and cached: {cached_bin}", flush=True)

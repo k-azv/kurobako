@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import time
 from typing import Any
@@ -12,9 +11,7 @@ from . import dom
 from .harness import (
     Automation,
     SuiteContext,
-    isolated_desktop,
-    launch_and_run,
-    make_app_env,
+    run_in_desktop,
     wait_for,
 )
 from .remote_desktop import (
@@ -491,45 +488,30 @@ def _run_reduced_motion_flow(automation: Automation, env: dict[str, str]) -> Non
         automation.menu("文件", "退出 Kurobako")
 
 
-def verify_canvas_connection_feedback(ctx: SuiteContext) -> None:
-    with ctx.make_temp_dir(prefix="kb-connection-feedback-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
-        )
-        with isolated_desktop(temp_path, env, content_size="1120x740"):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "connection-feedback.log",
-                lambda automation, _w, _p: _run_connection_feedback_flow(automation, env),
-            )
-    with ctx.make_temp_dir(prefix="kb-connection-feedback-reduced-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
-        )
-        with isolated_desktop(
-            temp_path,
-            env,
-            prepare_environment=configure_reduced_motion,
-            content_size="960x600",
-        ):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "connection-feedback-reduced.log",
-                lambda automation, _w, _p: _run_reduced_motion_flow(automation, env),
-            )
+def verify_canvas_connection_feedback(
+    ctx: SuiteContext,
+    *,
+    desktop: tuple[Path, dict[str, str]] | None = None,
+    include_reduced: bool = True,
+) -> None:
+    run_in_desktop(
+        ctx,
+        "kb-connection-feedback-",
+        "connection-feedback.log",
+        lambda automation, _dir, env, _pid: _run_connection_feedback_flow(automation, env),
+        content_size="1120x740",
+        desktop=desktop,
+    )
+    if include_reduced:
+        verify_canvas_connection_feedback_reduced(ctx)
+
+
+def verify_canvas_connection_feedback_reduced(ctx: SuiteContext) -> None:
+    run_in_desktop(
+        ctx,
+        "kb-connection-feedback-reduced-",
+        "connection-feedback-reduced.log",
+        lambda automation, _dir, env, _pid: _run_reduced_motion_flow(automation, env),
+        content_size="960x600",
+        prepare_environment=configure_reduced_motion,
+    )

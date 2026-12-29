@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from pathlib import Path
 import time
 from typing import Any
@@ -13,9 +12,7 @@ from . import dom
 from .harness import (
     Automation,
     SuiteContext,
-    isolated_desktop,
-    launch_and_run,
-    make_app_env,
+    run_in_desktop,
     wait_for,
 )
 from .media_fixtures import write_png
@@ -437,42 +434,23 @@ def _run_minimap_narrow_flow(automation: Automation, env: dict[str, str]) -> Non
     automation.menu("文件", "退出 Kurobako")
 
 
-def verify_canvas_minimap(ctx: SuiteContext) -> None:
+def verify_canvas_minimap(
+    ctx: SuiteContext, *, desktop: tuple[Path, dict[str, str]] | None = None
+) -> None:
     """运行小地图 1280×860 交互闭环与 860×560 最小桌面窗口防遮挡验收"""
-    with ctx.make_temp_dir(prefix="kb-minimap-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
-        )
-        with isolated_desktop(temp_path, env):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "minimap.log",
-                lambda automation, _w, _p: _run_minimap_navigation_flow(automation, env, temp_path),
-            )
-
-    with ctx.make_temp_dir(prefix="kb-minimap-860-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
-        )
-        with isolated_desktop(temp_path, env, content_size="860x560"):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "minimap-narrow.log",
-                lambda automation, _w, _p: _run_minimap_narrow_flow(automation, env),
-            )
+    run_in_desktop(
+        ctx,
+        "kb-minimap-",
+        "minimap.log",
+        lambda automation, scenario_dir, env, _pid: _run_minimap_navigation_flow(automation, env, scenario_dir),
+        content_size="1280x860",
+        desktop=desktop,
+    )
+    run_in_desktop(
+        ctx,
+        "kb-minimap-860-",
+        "minimap-narrow.log",
+        lambda automation, _dir, env, _pid: _run_minimap_narrow_flow(automation, env),
+        content_size="860x560",
+        desktop=desktop,
+    )

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+import hashlib
+import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from typing import Any
+import uuid
 
 from e2e import db, dom
 from e2e.harness import Automation, wait_until
@@ -16,6 +22,8 @@ from e2e.remote_desktop import KEY_ESC, RemoteDesktopSession
 
 RUNNING_PROGRESS_ZH_RE = re.compile(r"^生成中 · \d+%$")
 RUNNING_PROGRESS_EN_RE = re.compile(r"^Generating · \d+%$")
+MEDIA_CACHE_ROOT = Path(tempfile.gettempdir()) / "kb-e2e-media-cache"
+MEDIA_CACHE_SCHEMA_VERSION = 1
 
 PALETTE: dict[str, tuple[int, int, int]] = {
     "red": (224, 48, 48),
@@ -146,23 +154,110 @@ def make_segmented_mp4(
     return path.read_bytes()
 
 
-def make_transcode_stress_mp4(path: Path, *, duration_s: int = 45) -> bytes:
-    """合成高噪点 720p 带音轨 MP4：夹具以 ultrafast 快速生成，默认 medium 重编码需数秒以便验收进度、退出拦截与取消"""
+@lru_cache(maxsize=4)
+def _ffmpeg_version_line(ffmpeg: str) -> str:
+    result = subprocess.run(
+        [ffmpeg, "-version"], check=True, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10
+    )
+    lines = result.stdout.splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def _generate_or_reuse_cached_media(
+    path: Path, *, ext: str, args: list[str], timeout: int, label: str
+) -> bytes:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        raise RuntimeError("video_editing E2E requires ffmpeg")
+        raise RuntimeError(f"{label} requires ffmpeg")
+    version_line = _ffmpeg_version_line(ffmpeg)
+    key_payload = {
+        "schema_version": MEDIA_CACHE_SCHEMA_VERSION,
+        "ffmpeg_version": version_line,
+        "ext": ext,
+        "args": args,
+    }
+    cache_key = hashlib.sha256(
+        json.dumps(key_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:24]
+    cached_media = MEDIA_CACHE_ROOT / f"{cache_key}.{ext}"
+    cached_meta = MEDIA_CACHE_ROOT / f"{cache_key}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        ffmpeg, "-y", "-nostdin", "-v", "error",
+
+    if cached_media.is_file() and cached_meta.is_file():
+        try:
+            meta = json.loads(cached_meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = None
+        version = meta.get("schema_version") if isinstance(meta, dict) else None
+        expected_sha = meta.get("sha256") if isinstance(meta, dict) else None
+        if (
+            type(version) is int
+            and version == MEDIA_CACHE_SCHEMA_VERSION
+            and isinstance(expected_sha, str)
+            and len(expected_sha) == 64
+        ):
+            try:
+                shutil.copyfile(cached_media, path)
+                data = path.read_bytes()
+            except OSError:
+                data = b""
+            if data and hashlib.sha256(data).hexdigest() == expected_sha:
+                print(f"reusing cached E2E media ({ext}, {cache_key[:12]}): {cached_media}", flush=True)
+                return data
+
+    MEDIA_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+    unique = f"{os.getpid()}.{uuid.uuid4().hex}"
+    tmp_media = MEDIA_CACHE_ROOT / f".{cache_key}.{unique}.tmp.{ext}"
+    tmp_meta = MEDIA_CACHE_ROOT / f".{cache_key}.{unique}.tmp.json"
+    try:
+        subprocess.run(
+            [ffmpeg, "-y", "-nostdin", "-v", "error", *args, str(tmp_media)],
+            check=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=timeout,
+        )
+        data = tmp_media.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        shutil.copyfile(tmp_media, path)
+        tmp_meta.write_text(
+            json.dumps({"schema_version": MEDIA_CACHE_SCHEMA_VERSION, "sha256": digest}) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp_media, cached_media)
+        os.replace(tmp_meta, cached_meta)
+        print(f"generated and cached E2E media ({ext}, {cache_key[:12]}): {cached_media}", flush=True)
+        return data
+    finally:
+        for leftover in (tmp_media, tmp_meta):
+            try:
+                leftover.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def make_transcode_stress_mp4(path: Path, *, duration_s: int = 45) -> bytes:
+    """合成高噪点 720p 带音轨 MP4：夹具以 ultrafast 快速生成，默认 medium 重编码需数秒以便验收进度、退出拦截与取消"""
+    args = [
+        "-filter_threads", "1",
         "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d={duration_s}",
         "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=44100:duration={duration_s}",
-        "-vf", "noise=alls=18:allf=t+u",
+        "-vf", "noise=alls=18:allf=t+u:all_seed=42",
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "34", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "64k", "-shortest", "-movflags", "+faststart",
-        str(path),
+        "-c:a", "aac", "-b:a", "64k", "-threads", "1", "-shortest", "-movflags", "+faststart",
     ]
-    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
-    return path.read_bytes()
+    return _generate_or_reuse_cached_media(path, ext="mp4", args=args, timeout=60, label="video_editing E2E")
+
+
+def make_transcode_stress_ogg(path: Path, *, duration_s: int = 360) -> bytes:
+    """合成粉红噪声单声道 48kHz OGG Vorbis：低质量快速生成，audio_fade 按 q5 重编码耗时数秒便于观测进度与取消"""
+    args = [
+        "-filter_threads", "1",
+        "-f", "lavfi", "-i",
+        f"anoisesrc=color=pink:amplitude=0.4:sample_rate=48000:duration={duration_s}:seed=42",
+        "-ac", "1", "-c:a", "libvorbis", "-q:a", "1", "-threads", "1",
+    ]
+    return _generate_or_reuse_cached_media(path, ext="ogg", args=args, timeout=60, label="video_editing E2E")
 
 
 def decode_audio_to_pcm(path: Path, *, sample_rate: int = 16000) -> bytes:

@@ -32,7 +32,7 @@ from e2e.harness import (
     Automation,
     SuiteContext,
     isolated_desktop,
-    make_app_env,
+    make_scenario_env,
     restore_from_tray,
     start_app,
     tray_menu_labels,
@@ -589,144 +589,144 @@ def _run_locale(
     tag: str,
     expected: dict[str, Any],
     fake: FakeProviderServer,
+    desktop: tuple[Path, dict[str, str]],
 ) -> None:
-    with ctx.make_temp_dir(prefix=f"kb-i18n-{tag.lower()[:3]}-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra={**ctx.extra_env, "MYGO_LOCALE": tag},
-        )
-        with isolated_desktop(temp_path, env):
-            session = start_app(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "app.log",
-                wait_selector="[data-testid=project-list]",
+    desktop_temp, desktop_env = desktop
+    temp_path = desktop_temp / f"loc-{tag.lower()}"
+    socket_path = desktop_temp / f"l-{tag.lower()}.sock"
+    env = make_scenario_env(
+        desktop_env,
+        temp_path,
+        socket_path,
+        content_size="1280x860",
+        extra={**ctx.extra_env, "MYGO_LOCALE": tag},
+    )
+    session = start_app(
+        ctx.app,
+        env,
+        socket_path,
+        temp_path / "app.log",
+        wait_selector="[data-testid=project-list]",
+    )
+    try:
+        automation = session.automation
+        _assert_html_lang(automation, expected["html_lang"])
+        if tag in ("en", "en-XA"):
+            state = _assert_core_ui(automation, fake, tag, expected, ctx, temp_path)
+        else:
+            new_button = dom.text_of(automation, "[data-testid=new-project-button]")
+            search_placeholder = automation.eval(
+                "return document.querySelector('[data-testid=project-search-input]')?.placeholder ?? '';"
             )
-            try:
-                automation = session.automation
-                _assert_html_lang(automation, expected["html_lang"])
-                if tag in ("en", "en-XA"):
-                    state = _assert_core_ui(automation, fake, tag, expected, ctx, temp_path)
-                else:
-                    new_button = dom.text_of(automation, "[data-testid=new-project-button]")
-                    search_placeholder = automation.eval(
-                        "return document.querySelector('[data-testid=project-search-input]')?.placeholder ?? '';"
-                    )
-                    if new_button != expected["new_project"] or search_placeholder != expected["search_placeholder"]:
-                        raise AssertionError(
-                            f"{tag} home labels = ({new_button!r}, {search_placeholder!r}), "
-                            f"want ({expected['new_project']!r}, {expected['search_placeholder']!r})"
-                        )
-                    project_id = dom.create_project(automation, "I18n Demo Project")
-                    dom.wait_for_saved(automation)
-                    dom.back_to_projects(automation)
-                    _verify_project_management_i18n(automation, tag, expected, project_id, "I18n Demo Project")
-                    dom.open_project(automation, project_id)
-                    dom.wait_for_saved(automation)
-                    provider = _create_provider(automation, fake.base_url)
-                    state = {"project": project_id, "provider": provider["id"]}
+            if new_button != expected["new_project"] or search_placeholder != expected["search_placeholder"]:
+                raise AssertionError(
+                    f"{tag} home labels = ({new_button!r}, {search_placeholder!r}), "
+                    f"want ({expected['new_project']!r}, {expected['search_placeholder']!r})"
+                )
+            project_id = dom.create_project(automation, "I18n Demo Project")
+            dom.wait_for_saved(automation)
+            dom.back_to_projects(automation)
+            _verify_project_management_i18n(automation, tag, expected, project_id, "I18n Demo Project")
+            dom.open_project(automation, project_id)
+            dom.wait_for_saved(automation)
+            provider = _create_provider(automation, fake.base_url)
+            state = {"project": project_id, "provider": provider["id"]}
 
-                _verify_canvas_connection_visibility_i18n(automation, tag, expected)
-                _verify_canvas_minimap_i18n(automation, tag, expected)
-                _verify_canvas_search_i18n(automation, tag, expected)
-                _verify_canvas_redo_i18n(automation, tag, expected, state["project"])
-                _verify_image_crop_i18n(automation, tag, expected, temp_path)
-                _verify_image_inpaint_i18n(automation, tag, expected, temp_path)
-                _verify_image_annotate_i18n_and_viewer(
-                    automation, tag, expected, session.pid, state["provider"], temp_path
-                )
-                _verify_video_extract_frame_i18n(
-                    automation, tag, expected, state["provider"]
-                )
-                _verify_version_branch_i18n(automation, tag, expected, session.pid, temp_path)
-                _verify_batch_export_i18n(
-                    automation,
-                    tag,
-                    expected,
-                    state["provider"],
-                    temp_path,
-                    return_to_project_id=state["project"],
-                )
-                _verify_tray_restore(automation, session, env, expected["tray_show"], tag)
-                project_id, provider_id = state["project"], state["provider"]
-                _submit_queued_task(automation, project_id, provider_id, "queued task 1", 0)
-                _wait_active_tasks(automation, project_id, 1, f"{tag} first active task")
-                payload_one = _capture_quit_payload(automation, expected["menu_file"], expected["menu_quit"])
-                if payload_one.get("count") != 1:
-                    raise AssertionError(f"{tag} first quit payload count = {payload_one}")
-                if tag == "en":
-                    _assert_quit_payload(
-                        payload_one,
-                        title=expected["quit_title"],
-                        message=expected["quit_message_1"],
-                        buttons=expected["quit_buttons"],
-                        count=1,
-                        label=f"{tag} singular",
-                    )
+        _verify_canvas_connection_visibility_i18n(automation, tag, expected)
+        _verify_canvas_minimap_i18n(automation, tag, expected)
+        _verify_canvas_search_i18n(automation, tag, expected)
+        _verify_canvas_redo_i18n(automation, tag, expected, state["project"])
+        _verify_image_crop_i18n(automation, tag, expected, temp_path)
+        _verify_image_inpaint_i18n(automation, tag, expected, temp_path)
+        _verify_image_annotate_i18n_and_viewer(
+            automation, tag, expected, session.pid, state["provider"], temp_path
+        )
+        _verify_video_extract_frame_i18n(
+            automation, tag, expected, state["provider"]
+        )
+        _verify_version_branch_i18n(automation, tag, expected, session.pid, temp_path)
+        _verify_batch_export_i18n(
+            automation,
+            tag,
+            expected,
+            state["provider"],
+            temp_path,
+            return_to_project_id=state["project"],
+        )
+        _verify_tray_restore(automation, session, env, expected["tray_show"], tag)
+        project_id, provider_id = state["project"], state["provider"]
+        _submit_queued_task(automation, project_id, provider_id, "queued task 1", 0)
+        _wait_active_tasks(automation, project_id, 1, f"{tag} first active task")
+        payload_one = _capture_quit_payload(automation, expected["menu_file"], expected["menu_quit"])
+        if payload_one.get("count") != 1:
+            raise AssertionError(f"{tag} first quit payload count = {payload_one}")
+        if tag == "en":
+            _assert_quit_payload(
+                payload_one,
+                title=expected["quit_title"],
+                message=expected["quit_message_1"],
+                buttons=expected["quit_buttons"],
+                count=1,
+                label=f"{tag} singular",
+            )
 
-                _submit_queued_task(automation, project_id, provider_id, "queued task 2", 1)
-                _wait_active_tasks(automation, project_id, 2, f"{tag} two active tasks")
-                payload_two = _capture_quit_payload(automation, expected["menu_file"], expected["menu_quit"])
-                _assert_quit_payload(
-                    payload_two,
-                    title=expected["quit_title"],
-                    message=expected["quit_message_2"],
-                    buttons=expected["quit_buttons"],
-                    count=2,
-                    label=f"{tag} plural",
-                )
-                if tag in ("en", "zh-Hans"):
-                    _verify_project_delete_blocked_i18n(automation, project_id, tag, expected)
+        _submit_queued_task(automation, project_id, provider_id, "queued task 2", 1)
+        _wait_active_tasks(automation, project_id, 2, f"{tag} two active tasks")
+        payload_two = _capture_quit_payload(automation, expected["menu_file"], expected["menu_quit"])
+        _assert_quit_payload(
+            payload_two,
+            title=expected["quit_title"],
+            message=expected["quit_message_2"],
+            buttons=expected["quit_buttons"],
+            count=2,
+            label=f"{tag} plural",
+        )
+        if tag in ("en", "zh-Hans"):
+            _verify_project_delete_blocked_i18n(automation, project_id, tag, expected)
 
-                with RemoteDesktopSession(env) as rd:
-                    if not automation.eval("return document.hasFocus();"):
-                        rd.press_tab()
-                        wait_for(automation, "return document.hasFocus();", "window focus before native dialog")
-                    automation.eval("delete window.__kurobakoE2EConfirmQuit; return true;")
-                    automation.menu(expected["menu_file"], expected["menu_quit"])
-                    wait_until(
-                        lambda: automation.eval("return document.hasFocus();") is False,
-                        f"{tag} native quit dialog opened",
-                        timeout=5.0,
-                    )
-                    if session.process.poll() is not None or window_visible(automation) is not True:
-                        raise AssertionError(f"{tag} native quit dialog closed the window or exited")
-                    rd.press_keycode(KEY_ESC)
-                    wait_until(
-                        lambda: automation.eval("return document.hasFocus();") is True,
-                        f"{tag} native quit dialog canceled",
-                        timeout=5.0,
-                    )
-                    if session.process.poll() is not None:
-                        raise AssertionError(f"{tag} canceled native quit dialog exited the app")
-                    _assert_quit_payload(
-                        _capture_quit_payload(automation, expected["menu_file"], expected["menu_quit"]),
-                        title=expected["quit_title"],
-                        message=expected["quit_message_2"],
-                        buttons=expected["quit_buttons"],
-                        count=2,
-                        label=f"{tag} after native dialog cancel",
-                    )
+        with RemoteDesktopSession(env) as rd:
+            if not automation.eval("return document.hasFocus();"):
+                rd.press_tab()
+                wait_for(automation, "return document.hasFocus();", "window focus before native dialog")
+            automation.eval("delete window.__kurobakoE2EConfirmQuit; return true;")
+            automation.menu(expected["menu_file"], expected["menu_quit"])
+            wait_until(
+                lambda: automation.eval("return document.hasFocus();") is False,
+                f"{tag} native quit dialog opened",
+                timeout=5.0,
+            )
+            if session.process.poll() is not None or window_visible(automation) is not True:
+                raise AssertionError(f"{tag} native quit dialog closed the window or exited")
+            rd.press_keycode(KEY_ESC)
+            wait_until(
+                lambda: automation.eval("return document.hasFocus();") is True,
+                f"{tag} native quit dialog canceled",
+                timeout=5.0,
+            )
+            if session.process.poll() is not None:
+                raise AssertionError(f"{tag} canceled native quit dialog exited the app")
+            _assert_quit_payload(
+                _capture_quit_payload(automation, expected["menu_file"], expected["menu_quit"]),
+                title=expected["quit_title"],
+                message=expected["quit_message_2"],
+                buttons=expected["quit_buttons"],
+                count=2,
+                label=f"{tag} after native dialog cancel",
+            )
 
-                automation.eval("window.__kurobakoE2EConfirmQuit = () => true; return true;")
-                automation.menu(expected["menu_file"], expected["menu_quit"])
-                wait_until(
-                    lambda: session.process.poll() is not None,
-                    f"{tag} quit through localized menu",
-                    timeout=10.0,
-                )
-                if session.process.returncode != 0:
-                    raise AssertionError(
-                        f"{tag} localized quit exited with status {session.process.returncode}"
-                    )
-            finally:
-                session.close(graceful=False)
+        automation.eval("window.__kurobakoE2EConfirmQuit = () => true; return true;")
+        automation.menu(expected["menu_file"], expected["menu_quit"])
+        wait_until(
+            lambda: session.process.poll() is not None,
+            f"{tag} quit through localized menu",
+            timeout=10.0,
+        )
+        if session.process.returncode != 0:
+            raise AssertionError(
+                f"{tag} localized quit exited with status {session.process.returncode}"
+            )
+    finally:
+        session.close(graceful=False)
 
 
 def _wait_language_trigger(automation: Automation, label: str) -> None:
@@ -773,354 +773,363 @@ def _wait_tray_labels(pid: int, bus_address: str, expected: list[str], label: st
         raise AssertionError(f"{label}: tray labels = {last}, want {expected}") from cause
 
 
-def _verify_locale_persistence(ctx: SuiteContext) -> None:
-    with ctx.make_temp_dir(prefix="kb-i18n-persist-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
+def _verify_locale_persistence(
+    ctx: SuiteContext, desktop: tuple[Path, dict[str, str]]
+) -> None:
+    desktop_temp, desktop_env = desktop
+    temp_path = desktop_temp / "persist"
+    socket_path = desktop_temp / "persist.sock"
+    env = make_scenario_env(
+        desktop_env,
+        temp_path,
+        socket_path,
+        content_size="1280x860",
+        extra=ctx.extra_env,
+    )
+    env.pop("MYGO_LOCALE", None)
+    env["LANG"] = "en_US.UTF-8"
+    env["LC_ALL"] = "en_US.UTF-8"
+    env.pop("LANGUAGE", None)
+    bus_address = env["DBUS_SESSION_BUS_ADDRESS"]
+    session = start_app(
+        ctx.app,
+        env,
+        socket_path,
+        temp_path / "first.log",
+        wait_selector="[data-testid=project-list]",
+    )
+    try:
+        automation = session.automation
+        _assert_html_lang(automation, "en")
+        if dom.text_of(automation, "[data-testid=open-settings-button]") != "Settings":
+            raise AssertionError("first launch settings entry is not localized to English")
+        if dom.text_of(automation, "[data-testid=new-project-button]") != "New Project":
+            raise AssertionError("first launch new project button is not localized to English")
+        initial = dom.mygo_call(automation, "App.GetLocaleSettings")
+        if initial.get("chosen_locale") != "" or initial.get("effective_locale") != "en":
+            raise AssertionError(f"first launch locale settings = {initial}")
+        _wait_tray_labels(
+            session.pid,
+            bus_address,
+            ["Show Kurobako", "Quit Kurobako"],
+            "first launch tray menu",
         )
-        env.pop("MYGO_LOCALE", None)
-        env["LANG"] = "en_US.UTF-8"
-        env["LC_ALL"] = "en_US.UTF-8"
-        env.pop("LANGUAGE", None)
-        with isolated_desktop(temp_path, env):
-            bus_address = env["DBUS_SESSION_BUS_ADDRESS"]
-            session = start_app(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "first.log",
-                wait_selector="[data-testid=project-list]",
+        frozen_source = "Frozen Sample"
+        dom.create_project(automation, frozen_source)
+        dom.wait_for_saved(automation)
+        dom.back_to_projects(automation)
+        dom.wait_selector(automation, "[data-testid=project-list]", "frozen source home")
+        frozen_source_id = _wait_card_id_by_title(automation, frozen_source, "frozen source card")
+        wait_for(
+            automation,
+            "return [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
+            ".every(e=>e.textContent.trim().startsWith('Edited '));",
+            "relative time copy in English",
+        )
+        dom.click(automation, f"[data-testid=project-card-more-{frozen_source_id}]")
+        dom.wait_selector(automation, "[data-testid=project-card-menu]", "english duplicate menu", visible=True)
+        dom.click(automation, "[data-testid=project-context-duplicate]")
+        frozen_en_clone = f"{frozen_source} Copy"
+        frozen_en_clone_id = _wait_card_id_by_title(automation, frozen_en_clone, "english duplicate card")
+        wait_for(
+            automation,
+            f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(f'open-project-{frozen_en_clone_id}')};",
+            "english duplicate focus",
+        )
+        dom.wait_selector(
+            automation, "[data-testid=project-duplicate-toast]", "english duplicate toast", visible=True
+        )
+        wait_for(
+            automation,
+            "return (document.querySelector('[data-testid=\"project-duplicate-toast\"]')?.textContent??'')"
+            f".includes({json.dumps(f'Duplicated as \"{frozen_en_clone}\"')});",
+            "english duplicate toast copy",
+        )
+        dom.click(automation, "[data-testid=project-duplicate-toast-dismiss]")
+        dom.wait_selector(
+            automation, "[data-testid=project-duplicate-toast]", "english toast dismissed", absent=True
+        )
+
+        automation.eval(
+            "document.querySelector('[data-testid=open-settings-button]').focus(); return true;"
+        )
+        dom.click(automation, "[data-testid=open-settings-button]")
+        dom.wait_selector(
+            automation, "[data-testid=settings-modal]", "settings modal", visible=True
+        )
+        _wait_language_trigger(automation, "System")
+        _select_settings_language(automation, "zh-Hans")
+        wait_for(
+            automation,
+            "return document.documentElement.lang==='zh-Hans' && document.documentElement.dir==='ltr';",
+            "live zh-Hans html lang",
+        )
+        wait_for(
+            automation,
+            "const modal=document.querySelector('[data-testid=settings-modal]');"
+            "return !!modal && modal.textContent.includes('设置') && modal.textContent.includes('常规') && modal.textContent.includes('供应商');",
+            "settings modal zh-Hans copy",
+        )
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=new-project-button]')?.textContent?.trim()==='新建项目'"
+            " && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==='设置';",
+            "project home live zh-Hans copy",
+        )
+        wait_for(
+            automation,
+            "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
+            f"return titles.includes({json.dumps(frozen_source)})&&titles.includes({json.dumps(frozen_en_clone)});",
+            "duplicate name frozen after switching to zh-Hans",
+        )
+        wait_for(
+            automation,
+            f"const b=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
+            f"return b?.getAttribute('aria-label')==={json.dumps(f'项目 {frozen_en_clone} 的更多操作')};",
+            "clone card chrome localized to zh-Hans",
+        )
+        dom.read_tooltip(
+            automation,
+            f'[data-testid="project-card-more-{frozen_en_clone_id}"]',
+            "clone card more tooltip localized to zh-Hans",
+            expected="更多操作",
+        )
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='最近编辑';",
+            "sort trigger localized to zh-Hans",
+        )
+        wait_for(
+            automation,
+            "return [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
+            ".every(e=>e.textContent.trim().startsWith('编辑于 '));",
+            "relative time copy in zh-Hans",
+        )
+        _wait_language_trigger(automation, "简体中文")
+        _wait_tray_labels(
+            session.pid,
+            bus_address,
+            ["显示 Kurobako", "退出 Kurobako"],
+            "first launch tray menu hot rebuilt to zh-Hans",
+        )
+
+        dom.press_escape(automation, "[data-testid=settings-modal]")
+        dom.wait_selector(
+            automation,
+            "[data-testid=settings-modal]",
+            "settings modal closed",
+            absent=True,
+        )
+        wait_for(
+            automation,
+            "return document.activeElement?.getAttribute('data-testid')==='open-settings-button';",
+            "focus restored to settings entry",
+        )
+        dom.click(automation, f"[data-testid=project-card-more-{frozen_source_id}]")
+        dom.wait_selector(automation, "[data-testid=project-card-menu]", "zh-Hans duplicate menu", visible=True)
+        dom.click(automation, "[data-testid=project-context-duplicate]")
+        frozen_zh_clone = f"{frozen_source} 副本"
+        _wait_card_id_by_title(automation, frozen_zh_clone, "zh-Hans duplicate card")
+        dom.wait_selector(
+            automation, "[data-testid=project-duplicate-toast]", "zh-Hans duplicate toast", visible=True
+        )
+        wait_for(
+            automation,
+            "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
+            "const toast=document.querySelector('[data-testid=\"project-duplicate-toast\"]')?.textContent??'';"
+            f"return titles.includes({json.dumps(frozen_en_clone)})&&toast.includes({json.dumps(f'已复制为「{frozen_zh_clone}」')});",
+            "zh-Hans duplicate suffix and frozen English clone name",
+        )
+        dom.click(automation, "[data-testid=project-duplicate-toast-dismiss]")
+        dom.wait_selector(
+            automation, "[data-testid=project-duplicate-toast]", "zh-Hans toast dismissed", absent=True
+        )
+        automation.menu("文件", "退出 Kurobako")
+        wait_until(
+            lambda: session.process.poll() is not None,
+            "first launch quit through localized menu",
+            timeout=10.0,
+        )
+        if session.process.returncode != 0:
+            raise AssertionError(
+                f"first launch exited with status {session.process.returncode}"
             )
-            try:
-                automation = session.automation
-                _assert_html_lang(automation, "en")
-                if dom.text_of(automation, "[data-testid=open-settings-button]") != "Settings":
-                    raise AssertionError("first launch settings entry is not localized to English")
-                if dom.text_of(automation, "[data-testid=new-project-button]") != "New Project":
-                    raise AssertionError("first launch new project button is not localized to English")
-                initial = dom.mygo_call(automation, "App.GetLocaleSettings")
-                if initial.get("chosen_locale") != "" or initial.get("effective_locale") != "en":
-                    raise AssertionError(f"first launch locale settings = {initial}")
-                _wait_tray_labels(
-                    session.pid,
-                    bus_address,
-                    ["Show Kurobako", "Quit Kurobako"],
-                    "first launch tray menu",
-                )
-                frozen_source = "Frozen Sample"
-                dom.create_project(automation, frozen_source)
-                dom.wait_for_saved(automation)
-                dom.back_to_projects(automation)
-                dom.wait_selector(automation, "[data-testid=project-list]", "frozen source home")
-                frozen_source_id = _wait_card_id_by_title(automation, frozen_source, "frozen source card")
-                wait_for(
-                    automation,
-                    "return [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
-                    ".every(e=>e.textContent.trim().startsWith('Edited '));",
-                    "relative time copy in English",
-                )
-                dom.click(automation, f"[data-testid=project-card-more-{frozen_source_id}]")
-                dom.wait_selector(automation, "[data-testid=project-card-menu]", "english duplicate menu", visible=True)
-                dom.click(automation, "[data-testid=project-context-duplicate]")
-                frozen_en_clone = f"{frozen_source} Copy"
-                frozen_en_clone_id = _wait_card_id_by_title(automation, frozen_en_clone, "english duplicate card")
-                wait_for(
-                    automation,
-                    f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(f'open-project-{frozen_en_clone_id}')};",
-                    "english duplicate focus",
-                )
-                dom.wait_selector(
-                    automation, "[data-testid=project-duplicate-toast]", "english duplicate toast", visible=True
-                )
-                wait_for(
-                    automation,
-                    "return (document.querySelector('[data-testid=\"project-duplicate-toast\"]')?.textContent??'')"
-                    f".includes({json.dumps(f'Duplicated as \"{frozen_en_clone}\"')});",
-                    "english duplicate toast copy",
-                )
-                dom.click(automation, "[data-testid=project-duplicate-toast-dismiss]")
-                dom.wait_selector(
-                    automation, "[data-testid=project-duplicate-toast]", "english toast dismissed", absent=True
-                )
+    finally:
+        session.close(graceful=False)
 
-                automation.eval(
-                    "document.querySelector('[data-testid=open-settings-button]').focus(); return true;"
-                )
-                dom.click(automation, "[data-testid=open-settings-button]")
-                dom.wait_selector(
-                    automation, "[data-testid=settings-modal]", "settings modal", visible=True
-                )
-                _wait_language_trigger(automation, "System")
-                _select_settings_language(automation, "zh-Hans")
-                wait_for(
-                    automation,
-                    "return document.documentElement.lang==='zh-Hans' && document.documentElement.dir==='ltr';",
-                    "live zh-Hans html lang",
-                )
-                wait_for(
-                    automation,
-                    "const modal=document.querySelector('[data-testid=settings-modal]');"
-                    "return !!modal && modal.textContent.includes('设置') && modal.textContent.includes('常规') && modal.textContent.includes('供应商');",
-                    "settings modal zh-Hans copy",
-                )
-                wait_for(
-                    automation,
-                    "return document.querySelector('[data-testid=new-project-button]')?.textContent?.trim()==='新建项目'"
-                    " && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==='设置';",
-                    "project home live zh-Hans copy",
-                )
-                wait_for(
-                    automation,
-                    "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
-                    f"return titles.includes({json.dumps(frozen_source)})&&titles.includes({json.dumps(frozen_en_clone)});",
-                    "duplicate name frozen after switching to zh-Hans",
-                )
-                wait_for(
-                    automation,
-                    f"const b=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
-                    f"return b?.getAttribute('aria-label')==={json.dumps(f'项目 {frozen_en_clone} 的更多操作')};",
-                    "clone card chrome localized to zh-Hans",
-                )
-                dom.read_tooltip(
-                    automation,
-                    f'[data-testid="project-card-more-{frozen_en_clone_id}"]',
-                    "clone card more tooltip localized to zh-Hans",
-                    expected="更多操作",
-                )
-                wait_for(
-                    automation,
-                    "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='最近编辑';",
-                    "sort trigger localized to zh-Hans",
-                )
-                wait_for(
-                    automation,
-                    "return [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
-                    ".every(e=>e.textContent.trim().startsWith('编辑于 '));",
-                    "relative time copy in zh-Hans",
-                )
-                _wait_language_trigger(automation, "简体中文")
-                _wait_tray_labels(
-                    session.pid,
-                    bus_address,
-                    ["显示 Kurobako", "退出 Kurobako"],
-                    "first launch tray menu hot rebuilt to zh-Hans",
-                )
+    second = start_app(
+        ctx.app,
+        env,
+        socket_path,
+        temp_path / "second.log",
+        wait_selector="[data-testid=project-list]",
+    )
+    try:
+        automation = second.automation
+        _assert_html_lang(automation, "zh-Hans")
+        persisted = dom.mygo_call(automation, "App.GetLocaleSettings")
+        if (
+            persisted.get("chosen_locale") != "zh-Hans"
+            or persisted.get("effective_locale") != "zh-Hans"
+        ):
+            raise AssertionError(f"second launch locale settings = {persisted}")
+        if dom.text_of(automation, "[data-testid=new-project-button]") != "新建项目":
+            raise AssertionError("second launch new project button is not localized to zh-Hans")
+        if dom.text_of(automation, "[data-testid=open-settings-button]") != "设置":
+            raise AssertionError("second launch settings entry is not localized to zh-Hans")
+        wait_for(
+            automation,
+            "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
+            f"return [{json.dumps(frozen_source)},{json.dumps(frozen_en_clone)},{json.dumps(frozen_zh_clone)}].every(n=>titles.includes(n));",
+            "frozen duplicate names persisted in zh-Hans",
+        )
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='最近编辑'"
+            " && [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
+            ".every(e=>e.textContent.trim().startsWith('编辑于 '));",
+            "zh-Hans project home copy after restart",
+        )
+        frozen_en_clone_id = _wait_card_id_by_title(
+            automation, frozen_en_clone, "persisted english clone card"
+        )
 
-                dom.press_escape(automation, "[data-testid=settings-modal]")
-                dom.wait_selector(
-                    automation,
-                    "[data-testid=settings-modal]",
-                    "settings modal closed",
-                    absent=True,
-                )
-                wait_for(
-                    automation,
-                    "return document.activeElement?.getAttribute('data-testid')==='open-settings-button';",
-                    "focus restored to settings entry",
-                )
-                dom.click(automation, f"[data-testid=project-card-more-{frozen_source_id}]")
-                dom.wait_selector(automation, "[data-testid=project-card-menu]", "zh-Hans duplicate menu", visible=True)
-                dom.click(automation, "[data-testid=project-context-duplicate]")
-                frozen_zh_clone = f"{frozen_source} 副本"
-                _wait_card_id_by_title(automation, frozen_zh_clone, "zh-Hans duplicate card")
-                dom.wait_selector(
-                    automation, "[data-testid=project-duplicate-toast]", "zh-Hans duplicate toast", visible=True
-                )
-                wait_for(
-                    automation,
-                    "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
-                    "const toast=document.querySelector('[data-testid=\"project-duplicate-toast\"]')?.textContent??'';"
-                    f"return titles.includes({json.dumps(frozen_en_clone)})&&toast.includes({json.dumps(f'已复制为「{frozen_zh_clone}」')});",
-                    "zh-Hans duplicate suffix and frozen English clone name",
-                )
-                dom.click(automation, "[data-testid=project-duplicate-toast-dismiss]")
-                dom.wait_selector(
-                    automation, "[data-testid=project-duplicate-toast]", "zh-Hans toast dismissed", absent=True
-                )
-                automation.menu("文件", "退出 Kurobako")
-                wait_until(
-                    lambda: session.process.poll() is not None,
-                    "first launch quit through localized menu",
-                    timeout=10.0,
-                )
-                if session.process.returncode != 0:
-                    raise AssertionError(
-                        f"first launch exited with status {session.process.returncode}"
-                    )
-            finally:
-                session.close(graceful=False)
-
-            second = start_app(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "second.log",
-                wait_selector="[data-testid=project-list]",
+        dom.click(automation, "[data-testid=open-settings-button]")
+        dom.wait_selector(
+            automation, "[data-testid=settings-modal]", "settings modal", visible=True
+        )
+        _wait_language_trigger(automation, "简体中文")
+        _select_settings_language(automation, "system")
+        wait_for(
+            automation,
+            "return document.documentElement.lang==='en' && document.documentElement.dir==='ltr';",
+            "system locale resolves to en",
+        )
+        _wait_language_trigger(automation, "System")
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=new-project-button]')?.textContent?.trim()==='New Project'"
+            " && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==='Settings';",
+            "project home switched back to English",
+        )
+        wait_for(
+            automation,
+            "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
+            f"const b=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
+            f"return [{json.dumps(frozen_source)},{json.dumps(frozen_en_clone)},{json.dumps(frozen_zh_clone)}].every(n=>titles.includes(n))"
+            "&&document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='Recently edited'"
+            "&&[...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
+            ".every(e=>e.textContent.trim().startsWith('Edited '))"
+            f"&&b?.getAttribute('aria-label')==={json.dumps(f'More actions for project {frozen_en_clone}')};",
+            "frozen duplicate names and English home copy after switching back",
+        )
+        _wait_tray_labels(
+            second.pid,
+            bus_address,
+            ["Show Kurobako", "Quit Kurobako"],
+            "second launch tray menu hot rebuilt to English",
+        )
+        dom.press_escape(automation, "[data-testid=settings-modal]")
+        dom.wait_selector(
+            automation,
+            "[data-testid=settings-modal]",
+            "settings modal closed",
+            absent=True,
+        )
+        automation.menu("File", "Quit Kurobako")
+        wait_until(
+            lambda: second.process.poll() is not None,
+            "second launch quit through English menu",
+            timeout=10.0,
+        )
+        if second.process.returncode != 0:
+            raise AssertionError(
+                f"second launch exited with status {second.process.returncode}"
             )
-            try:
-                automation = second.automation
-                _assert_html_lang(automation, "zh-Hans")
-                persisted = dom.mygo_call(automation, "App.GetLocaleSettings")
-                if (
-                    persisted.get("chosen_locale") != "zh-Hans"
-                    or persisted.get("effective_locale") != "zh-Hans"
-                ):
-                    raise AssertionError(f"second launch locale settings = {persisted}")
-                if dom.text_of(automation, "[data-testid=new-project-button]") != "新建项目":
-                    raise AssertionError("second launch new project button is not localized to zh-Hans")
-                if dom.text_of(automation, "[data-testid=open-settings-button]") != "设置":
-                    raise AssertionError("second launch settings entry is not localized to zh-Hans")
-                wait_for(
-                    automation,
-                    "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
-                    f"return [{json.dumps(frozen_source)},{json.dumps(frozen_en_clone)},{json.dumps(frozen_zh_clone)}].every(n=>titles.includes(n));",
-                    "frozen duplicate names persisted in zh-Hans",
-                )
-                wait_for(
-                    automation,
-                    "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='最近编辑'"
-                    " && [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
-                    ".every(e=>e.textContent.trim().startsWith('编辑于 '));",
-                    "zh-Hans project home copy after restart",
-                )
-                frozen_en_clone_id = _wait_card_id_by_title(
-                    automation, frozen_en_clone, "persisted english clone card"
-                )
-
-                dom.click(automation, "[data-testid=open-settings-button]")
-                dom.wait_selector(
-                    automation, "[data-testid=settings-modal]", "settings modal", visible=True
-                )
-                _wait_language_trigger(automation, "简体中文")
-                _select_settings_language(automation, "system")
-                wait_for(
-                    automation,
-                    "return document.documentElement.lang==='en' && document.documentElement.dir==='ltr';",
-                    "system locale resolves to en",
-                )
-                _wait_language_trigger(automation, "System")
-                wait_for(
-                    automation,
-                    "return document.querySelector('[data-testid=new-project-button]')?.textContent?.trim()==='New Project'"
-                    " && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==='Settings';",
-                    "project home switched back to English",
-                )
-                wait_for(
-                    automation,
-                    "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
-                    f"const b=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
-                    f"return [{json.dumps(frozen_source)},{json.dumps(frozen_en_clone)},{json.dumps(frozen_zh_clone)}].every(n=>titles.includes(n))"
-                    "&&document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='Recently edited'"
-                    "&&[...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
-                    ".every(e=>e.textContent.trim().startsWith('Edited '))"
-                    f"&&b?.getAttribute('aria-label')==={json.dumps(f'More actions for project {frozen_en_clone}')};",
-                    "frozen duplicate names and English home copy after switching back",
-                )
-                _wait_tray_labels(
-                    second.pid,
-                    bus_address,
-                    ["Show Kurobako", "Quit Kurobako"],
-                    "second launch tray menu hot rebuilt to English",
-                )
-                dom.press_escape(automation, "[data-testid=settings-modal]")
-                dom.wait_selector(
-                    automation,
-                    "[data-testid=settings-modal]",
-                    "settings modal closed",
-                    absent=True,
-                )
-                automation.menu("File", "Quit Kurobako")
-                wait_until(
-                    lambda: second.process.poll() is not None,
-                    "second launch quit through English menu",
-                    timeout=10.0,
-                )
-                if second.process.returncode != 0:
-                    raise AssertionError(
-                        f"second launch exited with status {second.process.returncode}"
-                    )
-            finally:
-                second.close(graceful=False)
+    finally:
+        second.close(graceful=False)
 
 
 def _verify_batch_export_narrow_i18n(
-    ctx: SuiteContext, tag: str, expected: dict[str, Any], fake: FakeProviderServer
+    ctx: SuiteContext,
+    tag: str,
+    expected: dict[str, Any],
+    fake: FakeProviderServer,
+    desktop: tuple[Path, dict[str, str]],
 ) -> None:
-    with ctx.make_temp_dir(prefix=f"kb-i18n-exp-{tag.lower()[:3]}-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra={**ctx.extra_env, "MYGO_LOCALE": tag},
+    desktop_temp, desktop_env = desktop
+    temp_path = desktop_temp / f"nar-{tag.lower()}"
+    socket_path = desktop_temp / f"n-{tag.lower()}.sock"
+    env = make_scenario_env(
+        desktop_env,
+        temp_path,
+        socket_path,
+        content_size="860x560",
+        extra={**ctx.extra_env, "MYGO_LOCALE": tag},
+    )
+    session = start_app(
+        ctx.app,
+        env,
+        socket_path,
+        temp_path / "narrow.log",
+        wait_selector="[data-testid=project-list]",
+    )
+    try:
+        automation = session.automation
+        _assert_html_lang(automation, expected["html_lang"])
+        project_id = dom.create_project(automation, "Batch Export Narrow")
+        dom.wait_for_saved(automation)
+        provider = _create_provider(automation, fake.base_url)
+        _verify_canvas_minimap_i18n(automation, tag, expected, label_suffix=" 860x560")
+        _verify_image_crop_i18n(automation, tag, expected, temp_path, label_suffix=" 860x560")
+        _verify_image_inpaint_i18n(automation, tag, expected, temp_path, label_suffix=" 860x560")
+        _verify_image_annotate_i18n_and_viewer(
+            automation,
+            tag,
+            expected,
+            session.pid,
+            provider["id"],
+            temp_path,
+            label_suffix=" 860x560",
         )
-        with isolated_desktop(temp_path, env, content_size="860x560"):
-            session = start_app(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "narrow.log",
-                wait_selector="[data-testid=project-list]",
+        _verify_video_extract_frame_i18n(
+            automation,
+            tag,
+            expected,
+            provider["id"],
+            label_suffix=" 860x560",
+        )
+        _verify_batch_export_i18n(
+            automation,
+            tag,
+            expected,
+            provider["id"],
+            temp_path,
+            existing_project_id=project_id,
+            label_suffix=" 860x560",
+        )
+        automation.menu(expected["menu_file"], expected["menu_quit"])
+        wait_until(
+            lambda: session.process.poll() is not None,
+            f"{tag} narrow quit through localized menu",
+            timeout=10.0,
+        )
+        if session.process.returncode != 0:
+            raise AssertionError(
+                f"{tag} narrow quit exited with status {session.process.returncode}"
             )
-            try:
-                automation = session.automation
-                _assert_html_lang(automation, expected["html_lang"])
-                project_id = dom.create_project(automation, "Batch Export Narrow")
-                dom.wait_for_saved(automation)
-                provider = _create_provider(automation, fake.base_url)
-                _verify_canvas_minimap_i18n(automation, tag, expected, label_suffix=" 860x560")
-                _verify_image_crop_i18n(automation, tag, expected, temp_path, label_suffix=" 860x560")
-                _verify_image_inpaint_i18n(automation, tag, expected, temp_path, label_suffix=" 860x560")
-                _verify_image_annotate_i18n_and_viewer(
-                    automation,
-                    tag,
-                    expected,
-                    session.pid,
-                    provider["id"],
-                    temp_path,
-                    label_suffix=" 860x560",
-                )
-                _verify_video_extract_frame_i18n(
-                    automation,
-                    tag,
-                    expected,
-                    provider["id"],
-                    label_suffix=" 860x560",
-                )
-                _verify_batch_export_i18n(
-                    automation,
-                    tag,
-                    expected,
-                    provider["id"],
-                    temp_path,
-                    existing_project_id=project_id,
-                    label_suffix=" 860x560",
-                )
-                automation.menu(expected["menu_file"], expected["menu_quit"])
-                wait_until(
-                    lambda: session.process.poll() is not None,
-                    f"{tag} narrow quit through localized menu",
-                    timeout=10.0,
-                )
-                if session.process.returncode != 0:
-                    raise AssertionError(
-                        f"{tag} narrow quit exited with status {session.process.returncode}"
-                    )
-            finally:
-                session.close(graceful=False)
+    finally:
+        session.close(graceful=False)
 
 
 def run(ctx: SuiteContext) -> None:
-    with FakeProviderServer(queued_markers=("queued task",)) as fake:
-        for tag, expected in LOCALE_CASES.items():
-            _run_locale(ctx, tag, expected, fake)
-            _verify_batch_export_narrow_i18n(ctx, tag, expected, fake)
-    _verify_locale_persistence(ctx)
+    with ctx.make_temp_dir(prefix="kb-i18n-") as temp:
+        desktop_temp = Path(temp)
+        desktop_env = os.environ.copy()
+        with isolated_desktop(desktop_temp, desktop_env, content_size="1280x860"):
+            desktop = (desktop_temp, desktop_env)
+            with FakeProviderServer(queued_markers=("queued task",)) as fake:
+                for tag, expected in LOCALE_CASES.items():
+                    _run_locale(ctx, tag, expected, fake, desktop)
+                    _verify_batch_export_narrow_i18n(ctx, tag, expected, fake, desktop)
+            _verify_locale_persistence(ctx, desktop)

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import struct
 import time
-from typing import Any, Callable
+from typing import Any
 import zlib
 
 from e2e import db, dom, providers
@@ -16,8 +16,7 @@ from e2e.harness import (
     Automation,
     SuiteContext,
     isolated_desktop,
-    launch_and_run,
-    make_app_env,
+    run_in_desktop,
     wait_for,
 )
 from e2e.image_angle_flow import run_image_angle_flow, run_image_angle_narrow_i18n_flow
@@ -1114,42 +1113,39 @@ def _run_inpaint_model_selector_narrow_flow(
 
 
 
-def _run_isolated(
-    ctx: SuiteContext,
-    prefix: str,
-    content_size: str,
-    log_name: str,
-    extra: dict[str, str],
-    flow: Callable[[Automation, dict[str, str], Path, int], None],
-) -> None:
-    with ctx.make_temp_dir(prefix=prefix) as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(os.environ.copy(), temp_path / "config", temp_path / "data", socket_path, extra=extra)
-        with isolated_desktop(temp_path, env, content_size=content_size):
-            launch_and_run(ctx.app, env, socket_path, temp_path / log_name, lambda automation, _w, pid: flow(automation, env, temp_path, pid))
-
-
 def run(ctx: SuiteContext) -> None:
     """运行域 10 桌面无头验收（图片裁剪、画笔蒙版局部重绘、图片涂鸦批注、3D 视角与 860×560 窄视口全链路）"""
-    with FakeProviderServer() as fake:
-        def _angle_narrow(automation: Automation, env: dict[str, str], temp_path: Path, _pid: int) -> None:
+    with FakeProviderServer() as fake, ctx.make_temp_dir(prefix="kb-image-edit-") as temp:
+        def _angle_narrow(automation: Automation, scenario_dir: Path, env: dict[str, str], _pid: int) -> None:
             dom.wait_selector(automation, "[data-testid=project-list]", "narrow en project list", timeout=15.0)
             with RemoteDesktopSession(env) as rd:
-                run_image_angle_narrow_i18n_flow(automation, rd, ctx, temp_path, temp_path / "config" / "Kurobako" / "media", fake)
+                run_image_angle_narrow_i18n_flow(automation, rd, ctx, scenario_dir, scenario_dir / "config" / "Kurobako" / "media", fake)
 
-        _run_isolated(
-            ctx, "kb-image-edit-", "1280x860", "image-editing.log", ctx.extra_env,
-            lambda automation, env, temp_path, pid: _run_image_editing_flow(
-                automation, env, ctx, temp_path, db.database_path_for_pid(pid), pid, fake
-            ),
-        )
-        fake.image_edit_output = None
-        _run_isolated(
-            ctx, "kb-image-angle-en-", "860x560", "image-angle-narrow.log", {**ctx.extra_env, "MYGO_LOCALE": "en"},
-            _angle_narrow,
-        )
-        _run_isolated(
-            ctx, "kb-image-edit-860-", "860x560", "image-editing-narrow.log", ctx.extra_env,
-            lambda automation, env, temp_path, _pid: _run_inpaint_model_selector_narrow_flow(automation, env, temp_path, fake),
-        )
+        desktop_temp = Path(temp)
+        desktop_env = os.environ.copy()
+        with isolated_desktop(desktop_temp, desktop_env, content_size="1280x860"):
+            desktop = (desktop_temp, desktop_env)
+            run_in_desktop(
+                ctx, "kb-image-edit-", "image-editing.log",
+                lambda automation, scenario_dir, env, pid: _run_image_editing_flow(
+                    automation, env, ctx, scenario_dir, db.database_path_for_pid(pid), pid, fake
+                ),
+                content_size="1280x860",
+                desktop=desktop,
+            )
+            fake.image_edit_output = None
+            run_in_desktop(
+                ctx, "kb-image-angle-en-", "image-angle-narrow.log",
+                _angle_narrow,
+                content_size="860x560",
+                desktop=desktop,
+                extra_env={"MYGO_LOCALE": "en"},
+            )
+            run_in_desktop(
+                ctx, "kb-image-edit-860-", "image-editing-narrow.log",
+                lambda automation, scenario_dir, env, _pid: _run_inpaint_model_selector_narrow_flow(
+                    automation, env, scenario_dir, fake
+                ),
+                content_size="860x560",
+                desktop=desktop,
+            )

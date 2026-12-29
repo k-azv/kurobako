@@ -16,8 +16,7 @@ from e2e.harness import (
     Automation,
     SuiteContext,
     isolated_desktop,
-    launch_and_run,
-    make_app_env,
+    run_in_desktop,
     wait_for,
 )
 from e2e.media_fixtures import decode_png_rgba, sha256_hex
@@ -968,67 +967,44 @@ def _run_narrow_locale_flows(
 
 def run(ctx: SuiteContext) -> None:
     """运行域 11 桌面无头验收（视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环、视频合入新音轨、标题与字幕、图片水印、取消零残留、重做栈保护、退出拦截及三语言窄视口布局）"""
-    with FakeProviderServer() as fake:
-        with ctx.make_temp_dir(prefix="kb-video-edit-") as temp:
-            temp_path = Path(temp)
-            socket_path = temp_path / "automation.sock"
-            env = make_app_env(
-                os.environ.copy(),
-                temp_path / "config",
-                temp_path / "data",
-                socket_path,
-                extra=ctx.extra_env,
-            )
-            with isolated_desktop(temp_path, env, content_size="1280x860"):
-                launch_and_run(
-                    ctx.app,
-                    env,
-                    socket_path,
-                    temp_path / "video-editing.log",
-                    lambda automation, _w, pid: _run_video_editing_flow(
-                        automation, env, ctx, temp_path, db.database_path_for_pid(pid), fake
-                    ),
-                )
-
-    for locale_tag, prefix in (("en", "kb-vid-en-860-"), ("zh-Hans", "kb-vid-zh-860-")):
-        with ctx.make_temp_dir(prefix=prefix) as temp:
-            temp_path = Path(temp)
-            socket_path = temp_path / "automation.sock"
-            env = make_app_env(
-                os.environ.copy(),
-                temp_path / "config",
-                temp_path / "data",
-                socket_path,
-                extra={**ctx.extra_env, "MYGO_LOCALE": locale_tag},
-            )
-            with isolated_desktop(temp_path, env, content_size="860x560"):
-                launch_and_run(
-                    ctx.app,
-                    env,
-                    socket_path,
-                    temp_path / f"video-editing-narrow-{locale_tag}.log",
-                    lambda automation, _w, pid, tag=locale_tag: _run_narrow_locale_flows(
-                        automation, env, ctx, temp_path, db.database_path_for_pid(pid), locale_tag=tag
-                    ),
-                )
-
-    with ctx.make_temp_dir(prefix="kb-vid-xa-860-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra={**ctx.extra_env, "MYGO_LOCALE": "en-XA"},
-        )
-        with isolated_desktop(temp_path, env, content_size="860x560"):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "video-editing-narrow-en-XA.log",
-                lambda automation, _w, pid: run_narrow_locale_video_speed_flow(
-                    automation, env, ctx, temp_path, db.database_path_for_pid(pid), locale_tag="en-XA",
+    with FakeProviderServer() as fake, ctx.make_temp_dir(prefix="kb-video-edit-") as temp:
+        desktop_temp = Path(temp)
+        desktop_env = os.environ.copy()
+        with isolated_desktop(desktop_temp, desktop_env, content_size="1280x860"):
+            desktop = (desktop_temp, desktop_env)
+            run_in_desktop(
+                ctx,
+                "kb-video-edit-",
+                "video-editing.log",
+                lambda automation, scenario_dir, env, pid: _run_video_editing_flow(
+                    automation, env, ctx, scenario_dir, db.database_path_for_pid(pid), fake
                 ),
+                content_size="1280x860",
+                desktop=desktop,
+            )
+            for locale_tag, log_name in (
+                ("en", "video-editing-narrow-en.log"),
+                ("zh-Hans", "video-editing-narrow-zh-Hans.log"),
+            ):
+                run_in_desktop(
+                    ctx,
+                    f"kb-vid-{locale_tag}-860-",
+                    log_name,
+                    lambda automation, scenario_dir, env, pid, tag=locale_tag: _run_narrow_locale_flows(
+                        automation, env, ctx, scenario_dir, db.database_path_for_pid(pid), locale_tag=tag
+                    ),
+                    content_size="860x560",
+                    desktop=desktop,
+                    extra_env={"MYGO_LOCALE": locale_tag},
+                )
+            run_in_desktop(
+                ctx,
+                "kb-vid-xa-860-",
+                "video-editing-narrow-en-XA.log",
+                lambda automation, scenario_dir, env, pid: run_narrow_locale_video_speed_flow(
+                    automation, env, ctx, scenario_dir, db.database_path_for_pid(pid), locale_tag="en-XA",
+                ),
+                content_size="860x560",
+                desktop=desktop,
+                extra_env={"MYGO_LOCALE": "en-XA"},
             )

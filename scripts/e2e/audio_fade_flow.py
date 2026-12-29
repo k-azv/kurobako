@@ -39,6 +39,7 @@ from e2e.media_editor_helpers import (
     list_project_tasks,
     lookup_asset_disk_path,
     lookup_node_asset_disk_info,
+    make_transcode_stress_ogg,
     open_task_list,
     rects_overlap,
     wait_local_job,
@@ -47,23 +48,6 @@ from e2e.media_editor_helpers import (
 FADE_ARCHIVE_RE = re.compile(
     r"-fade-in\d{2}m\d{2}s\d{3}ms-out\d{2}m\d{2}s\d{3}ms\.(wav|mp3|flac|ogg)$"
 )
-
-
-def _make_transcode_stress_ogg(path: Path, *, duration_s: int = 360) -> bytes:
-    """合成粉红噪声单声道 48kHz OGG Vorbis：低质量快速生成，audio_fade 按 q5 重编码耗时数秒便于观测进度与取消"""
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise RuntimeError("video_editing E2E requires ffmpeg")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        ffmpeg, "-y", "-nostdin", "-v", "error",
-        "-f", "lavfi", "-i",
-        f"anoisesrc=color=pink:amplitude=0.4:sample_rate=48000:duration={duration_s}",
-        "-ac", "1", "-c:a", "libvorbis", "-q:a", "1",
-        str(path),
-    ]
-    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
-    return path.read_bytes()
 
 
 def _pcm_rms(
@@ -700,7 +684,7 @@ def run_audio_fade_flow(
 
     # 8. 足够长的真实 OGG Vorbis 压力夹具：观测活跃计数与中间进度 -> 取消 -> 零节点/Blob/临时目录残留
     stress_path = temp_path / "audio-fade-stress-vorbis.ogg"
-    _make_transcode_stress_ogg(stress_path, duration_s=360)
+    make_transcode_stress_ogg(stress_path, duration_s=360)
     stress_id = dom.add_node_at(automation, "audio", 200, 560)
     stress_asset_id = dom.import_node_media(automation, stress_id, stress_path)
     wait_for(
@@ -900,7 +884,7 @@ def run_narrow_locale_audio_fade_flow(
 
     stress_path = temp_path / f"narrow-fade-stress-{locale_tag}.ogg"
     short_path = temp_path / f"narrow-fade-short-{locale_tag}.wav"
-    _make_transcode_stress_ogg(stress_path, duration_s=360)
+    make_transcode_stress_ogg(stress_path, duration_s=360)
     write_wav(short_path, frequency=440.0, duration_ms=4000, sample_rate=48000)
     media_root = temp_path / "config" / "Kurobako" / "media"
     local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"

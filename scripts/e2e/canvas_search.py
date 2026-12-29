@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import re
 import time
@@ -27,9 +26,7 @@ from .dom import (
 from .harness import (
     Automation,
     SuiteContext,
-    isolated_desktop,
-    launch_and_run,
-    make_app_env,
+    run_in_desktop,
     wait_for,
 )
 from .remote_desktop import (
@@ -502,7 +499,7 @@ def verify_canvas_search(
         assert cleared["unmatchedOpacity"] is not None and abs(cleared["unmatchedOpacity"] - 1.0) < 0.02, cleared
         _assert_search_outline(cleared, "focus handoff ring", width="2px", offset="2px", alpha=0.56)
     if ctx is not None:
-        _verify_canvas_search_short_viewport(ctx)
+        verify_canvas_search_short_viewport(ctx)
 
 
 def _rect_intersects(first: dict[str, float], second: dict[str, float]) -> bool:
@@ -713,22 +710,14 @@ def _run_canvas_search_short_viewport_flow(automation: Automation) -> None:
     automation.menu("文件", "退出 Kurobako")
 
 
-def _verify_canvas_search_short_viewport(ctx: SuiteContext) -> None:
-    with ctx.make_temp_dir(prefix="kb-short-search-") as temp:
-        temp_path = Path(temp)
-        socket_path = temp_path / "automation.sock"
-        env = make_app_env(
-            os.environ.copy(),
-            temp_path / "config",
-            temp_path / "data",
-            socket_path,
-            extra=ctx.extra_env,
-        )
-        with isolated_desktop(temp_path, env, content_size="860x560"):
-            launch_and_run(
-                ctx.app,
-                env,
-                socket_path,
-                temp_path / "short-search.log",
-                lambda automation, _w, _p: _run_canvas_search_short_viewport_flow(automation),
-            )
+def verify_canvas_search_short_viewport(
+    ctx: SuiteContext, *, desktop: tuple[Path, dict[str, str]] | None = None
+) -> None:
+    run_in_desktop(
+        ctx,
+        "kb-short-search-",
+        "short-search.log",
+        lambda automation, _dir, _env, _pid: _run_canvas_search_short_viewport_flow(automation),
+        content_size="860x560",
+        desktop=desktop,
+    )
