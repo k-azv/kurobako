@@ -980,4 +980,39 @@ ${prepareCssForTestDom(compiled)}
     );
     expect(okFailures).toHaveLength(0);
   });
+
+  test("inspectArchSource blocks invalid data-media-focus values and ui primitive internal classes in features", () => {
+    const bad = inspectArchSource(
+      `export function Demo() {
+        return <button data-media-focus="inner" className="ui-combobox-trigger">x</button>;
+      }`,
+      "src/features/video-editor/Demo.tsx",
+    );
+    expect(bad.some((msg) => msg.includes("[invalid-media-focus]"))).toBe(true);
+    expect(bad.some((msg) => msg.includes("[no-ui-primitive-internal-class]"))).toBe(true);
+
+    const ok = inspectArchSource(
+      `export function Demo() {
+        return <button data-media-focus="inset" className="ui-surface-hud">x</button>;
+      }`,
+      "src/features/video-editor/Demo.tsx",
+    );
+    expect(ok).toHaveLength(0);
+  });
+
+  test("inspectStylesheet blocks :hover rules that override .is-active background or color", () => {
+    const bad = inspectStylesheet(
+      `.demo-btn:hover:not(:disabled) { background: var(--interactive-strong); }
+       .demo-btn.is-active { background: var(--accent-primary); color: var(--ink-inverse); }`,
+      "src/styles/ui-primitives.css",
+    );
+    expect(bad.some((msg) => msg.includes("[hover-overrides-active]"))).toBe(true);
+
+    const ok = inspectStylesheet(
+      `.demo-btn:hover:not(:disabled):not(.is-active) { background: var(--interactive-strong); }
+       .demo-btn.is-active { background: var(--accent-primary); color: var(--ink-inverse); }`,
+      "src/styles/ui-primitives.css",
+    );
+    expect(ok).toHaveLength(0);
+  });
 });

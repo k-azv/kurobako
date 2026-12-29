@@ -175,6 +175,27 @@ for (const file of allFiles) {
   }
 }
 
+// 6. E2E 跨模块私有符号导入禁令（scripts/e2e/**/*.py 禁止 from e2e.<mod> import _...）
+const e2eFromImportPattern = /^from\s+(e2e\.[a-zA-Z0-9_.]+)\s+import\s+(\([\s\S]*?\)|[^\n#]+)/gm;
+for (const file of allFiles) {
+  if (!file.startsWith("scripts/e2e/") || !file.endsWith(".py")) continue;
+  const content = fs.readFileSync(file, "utf8");
+  e2eFromImportPattern.lastIndex = 0;
+  for (const match of content.matchAll(e2eFromImportPattern)) {
+    const modName = match[1];
+    const body = match[2].replace(/[()]/g, "").replace(/#[^\n]*/g, "");
+    const lineNo = content.slice(0, match.index ?? 0).split(/\r?\n/).length;
+    for (const rawPart of body.split(",")) {
+      const symbol = rawPart.trim().split(/\s+as\s+/)[0]?.trim() ?? "";
+      if (/^_[a-zA-Z0-9_]+$/.test(symbol)) {
+        failures.push(
+          `[e2e-private-import] ${file}:${lineNo} 禁止跨模块导入私有符号 ${modName}.${symbol}（请提升为无下划线公共辅助函数）`,
+        );
+      }
+    }
+  }
+}
+
 if (failures.length > 0) {
   process.stderr.write(`${failures.join("\n")}\n`);
   process.exit(1);

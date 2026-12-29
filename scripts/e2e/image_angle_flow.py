@@ -12,8 +12,8 @@ from e2e.fake_provider import FakeProviderServer
 from e2e.image_annotate_flow import (
     VIS_ALL,
     VIS_HIDDEN,
-    _open_node_viewer,
-    _rects_overlap,
+    open_node_viewer,
+    rects_overlap,
     boxes_overlap,
     ensure_focus,
     install_new_edge_probe,
@@ -282,7 +282,7 @@ def run_image_angle_flow(
     select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
     # 1. 入口一：共用大查看器舞台菜单与右上「编辑」下拉「改变视角」，先关闭查看器再打开视角模态
-    _open_node_viewer(automation, source_id)
+    open_node_viewer(automation, source_id)
     dom.wait_selector(automation, "[data-testid=viewer-edit-button]", "viewer edit button", visible=True)
     tool_labels = automation.eval(
         "return [...document.querySelectorAll('[data-testid=viewer-stage-tools] button')]"
@@ -518,8 +518,8 @@ def run_image_angle_flow(
     assert renamed_provider in drawer["provider"], drawer
     assert extra_prompt in drawer["prompt"] and azimuth_clause in drawer["prompt"], drawer
     assert drawer["hasApply"] and drawer["hasCopyPrompt"] and not drawer["hasDerivation"], drawer
-    assert not _rects_overlap(drawer["titleRect"], drawer["toolsRect"]), drawer
-    assert not _rects_overlap(drawer["titleRect"], drawer["chromeRect"]), drawer
+    assert not rects_overlap(drawer["titleRect"], drawer["toolsRect"]), drawer
+    assert not rects_overlap(drawer["titleRect"], drawer["chromeRect"]), drawer
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
     ctx.capture_scene(automation, "image-editing-06-angle-source-info.png")
     dom.close_viewer(automation)
@@ -630,7 +630,7 @@ def run_image_angle_narrow_i18n_flow(
         "narrow en source image cached",
     )
     before_requests = len(fake.image_requests)
-    _open_node_viewer(automation, node_id)
+    open_node_viewer(automation, node_id)
     dom.open_viewer_edit_menu(automation, rd=rd)
     dom.wait_selector(automation, "[data-testid=viewer-edit-angle]", "en viewer edit angle item", visible=True)
     assert dom.text_of(automation, "[data-testid=viewer-edit-angle]") == "Change Angle"
@@ -778,8 +778,8 @@ def run_image_angle_narrow_i18n_flow(
     assert "Narrow view note" in drawer["prompt"], drawer
     assert drawer["hasApply"] and not drawer["hasDerivation"], drawer
     assert not drawer["panelHorizontalOverflow"], drawer
-    assert not _rects_overlap(drawer["titleRect"], drawer["toolsRect"]), drawer
-    assert not _rects_overlap(drawer["titleRect"], drawer["chromeRect"]), drawer
+    assert not rects_overlap(drawer["titleRect"], drawer["toolsRect"]), drawer
+    assert not rects_overlap(drawer["titleRect"], drawer["chromeRect"]), drawer
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
     dom.close_viewer(automation)
     dom.flush_pending(automation)

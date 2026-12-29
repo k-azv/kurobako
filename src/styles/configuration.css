@@ -286,7 +286,7 @@
   transform: translateX(calc(-100% + 4px));
 }
 
-.effort-slider-tick:not(:disabled):hover {
+.effort-slider-tick:not(:disabled):not(.is-active):hover {
   color: var(--ink-secondary);
 }
 

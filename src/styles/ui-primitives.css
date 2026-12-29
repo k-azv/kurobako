@@ -3098,7 +3098,7 @@
 
 .media-editor-g9-btn:hover:not(:disabled):not(.is-active),
 .media-editor-inline-action:hover,
-.media-editor-pos-cell:hover:not(:disabled) {
+.media-editor-pos-cell:hover:not(:disabled):not(.is-active) {
   background: var(--interactive-hover);
 }
 
@@ -3533,7 +3533,7 @@
     color var(--motion-fast) var(--motion-ease-optical);
 }
 
-.media-editor-icon-btn:hover:not(:disabled),
+.media-editor-icon-btn:hover:not(:disabled):not(.is-active),
 .media-editor-reset-btn:hover:not(:disabled) {
   background: var(--interactive-hover);
   color: var(--ink-primary);
@@ -3837,7 +3837,7 @@
     color var(--motion-fast) var(--motion-ease-optical);
 }
 
-.media-editor-mode-tab:hover:not(:disabled) {
+.media-editor-mode-tab:hover:not(:disabled):not(.is-active) {
   background: var(--interactive-subtle);
   color: var(--ink-primary);
 }

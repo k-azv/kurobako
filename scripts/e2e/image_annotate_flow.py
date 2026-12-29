@@ -63,7 +63,7 @@ def _count_changed_pixels(
     return changed
 
 
-def _rects_overlap(a: dict[str, float], b: dict[str, float], tol: float = 0.5) -> bool:
+def rects_overlap(a: dict[str, float], b: dict[str, float], tol: float = 0.5) -> bool:
     return (
         a["left"] < b["right"] - tol
         and a["right"] > b["left"] + tol
@@ -246,8 +246,8 @@ def assert_viewer_orbs_and_drawer(
         assert b["top"] >= vr["top"] - 0.5 and b["bottom"] <= vr["bottom"] + 0.5, (label, b, vr)
     for i in range(len(all_orbs)):
         for j in range(i + 1, len(all_orbs)):
-            assert not _rects_overlap(all_orbs[i], all_orbs[j]), (label, all_orbs[i], all_orbs[j])
-    assert not _rects_overlap(before["stageTools"], before["stageChrome"]), (label, before)
+            assert not rects_overlap(all_orbs[i], all_orbs[j]), (label, all_orbs[i], all_orbs[j])
+    assert not rects_overlap(before["stageTools"], before["stageChrome"]), (label, before)
 
     if not open_drawer:
         return {"before": before}
@@ -278,9 +278,9 @@ def assert_viewer_orbs_and_drawer(
     )
     after_orbs = after["toolButtons"] + after["chromeButtons"]
     assert all(b["visible"] for b in after_orbs), (label, after_orbs)
-    assert not _rects_overlap(after["stageTools"], after["stageChrome"]), (label, after)
-    assert not _rects_overlap(after["stageTools"], drawer["titleRect"]), (label, after["stageTools"], drawer["titleRect"])
-    assert not _rects_overlap(after["stageChrome"], drawer["titleRect"]), (label, after["stageChrome"], drawer["titleRect"])
+    assert not rects_overlap(after["stageTools"], after["stageChrome"]), (label, after)
+    assert not rects_overlap(after["stageTools"], drawer["titleRect"]), (label, after["stageTools"], drawer["titleRect"])
+    assert not rects_overlap(after["stageChrome"], drawer["titleRect"]), (label, after["stageChrome"], drawer["titleRect"])
     assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, (label, drawer)
     return {"before": before, "after": after, "drawer": drawer}
 
@@ -530,7 +530,7 @@ def wait_new_edge_probe_gone(automation: Automation, label: str) -> dict[str, An
     return probe
 
 
-def _open_node_viewer(automation: Automation, node_id: str) -> None:
+def open_node_viewer(automation: Automation, node_id: str) -> None:
     card_rect = dom.rect_of(automation, f'[data-id="{node_id}"] .node-main-card')
     dom.double_click(
         automation,
@@ -567,7 +567,7 @@ def run_image_annotate_flow(
     )
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before versioned viewer")
-    _open_node_viewer(automation, versioned_id)
+    open_node_viewer(automation, versioned_id)
     assert_viewer_orbs_and_drawer(
         automation,
         "versioned image 1280x860",
@@ -614,7 +614,7 @@ def run_image_annotate_flow(
     select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
     # 入口 2：共用大查看器（舞台右键菜单「编辑」子菜单有「批注」位于「裁剪」下方，点击右上「编辑 -> 批注」关闭查看器再开批注）
-    _open_node_viewer(automation, source_id)
+    open_node_viewer(automation, source_id)
     dom.wait_selector(automation, "[data-testid=viewer-edit-button]", "viewer edit button", visible=True)
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
@@ -893,9 +893,9 @@ def run_image_annotate_flow(
     assert "画笔、箭头、矩形、椭圆、文字" in drawer_check["text"], drawer_check
     assert not drawer_check["hasApply"] and not drawer_check["hasModel"] and not drawer_check["hasCopyPrompt"], drawer_check
     assert drawer_check["titleScrollWidth"] <= drawer_check["titleClientWidth"] + 1, drawer_check
-    assert not _rects_overlap(drawer_check["toolsRect"], drawer_check["titleRect"]), drawer_check
-    assert not _rects_overlap(drawer_check["chromeRect"], drawer_check["titleRect"]), drawer_check
-    assert not _rects_overlap(drawer_check["toolsRect"], drawer_check["chromeRect"]), drawer_check
+    assert not rects_overlap(drawer_check["toolsRect"], drawer_check["titleRect"]), drawer_check
+    assert not rects_overlap(drawer_check["chromeRect"], drawer_check["titleRect"]), drawer_check
+    assert not rects_overlap(drawer_check["toolsRect"], drawer_check["chromeRect"]), drawer_check
     ctx.capture_scene(automation, "image-editing-04-annotate-source-info.png")
     dom.close_viewer(automation)
 
@@ -970,7 +970,7 @@ def verify_image_annotate_i18n_and_viewer(
     try:
         dom.click(automation, "[data-testid=zoom-fit]")
         dom.wait_viewport_stable(automation, f"{scope} annotate viewer fit")
-        _open_node_viewer(automation, node_id)
+        open_node_viewer(automation, node_id)
 
         expected_labels = (
             None

@@ -15,6 +15,8 @@
  * 11. src-root-budget：src/ 根目录仅保留 src/main.tsx、src/App.tsx、src/mygo.ts 与生成模块 src/locales.ts
  * 12. no-ui-emoji：禁止 JSX 文本、字符串与模板字面量中出现 emoji，统一使用 src/components/ui/icons.tsx 图标
  * 13. locales-boundary：禁止 src/lib/i18n.ts 之外以运行时值导入或再导出 src/locales.ts
+ * 14. invalid-media-focus：data-media-focus / data-media-focus-within 静态字面量仅允许 outer / inset / inset-overlay
+ * 15. no-ui-primitive-internal-class：禁止 src/features/ 直接在 className 中引用 UI 原语内部控件类（ui-combobox-* / ui-tabs-* / ui-slider-* / ui-popover-* / ui-switch-* / ui-checkbox-*）
  *
  * 门禁维护铁律：
  * 严禁通过新增白名单、豁免条目、基线列表或 ignore 绕过门禁报错
@@ -57,6 +59,10 @@ const SUBSCRIPTION_CALLEE_NAMES = new Set(["on", "once", "off", "event", "addEve
 const RAW_MYGO_EVENT_NAMES = new Set(["resourceChanged", "textStream", "taskProgress"]);
 const CLASS_NAME_ENTRY_PATTERN = /^(?:className|.*ClassName)$/;
 const CLASS_COMBINER_NAMES = new Set(["cn", "clsx"]);
+const MEDIA_FOCUS_ATTR_NAMES = new Set(["data-media-focus", "data-media-focus-within"]);
+const ALLOWED_MEDIA_FOCUS_VALUES = new Set(["outer", "inset", "inset-overlay"]);
+const UI_PRIMITIVE_INTERNAL_CLASS_PATTERN =
+  /^ui-(?:combobox|tabs|slider|popover|switch|checkbox)(?:-|$)/;
 
 const INLINE_COLOR_PROPS = new Set([
   "color",
@@ -755,6 +761,7 @@ export function inspectArchSource(source, rawFile) {
   const fnBindings = new Map();
   const classEntryExprs = [];
   const inlineStyleExprs = [];
+  const mediaFocusAttrs = [];
 
   walkAst(program, (node) => {
     switch (node.type) {
@@ -904,6 +911,10 @@ export function inspectArchSource(source, rawFile) {
           classEntryExprs.push({ expr: node.value, asObjectKeys: false });
           return;
         }
+        if (MEDIA_FOCUS_ATTR_NAMES.has(node.name.name) && node.value) {
+          mediaFocusAttrs.push({ name: node.name.name, value: node.value });
+          return;
+        }
         if (node.name.name === "style" && node.value?.type === "JSXExpressionContainer") {
           inlineStyleExprs.push(node.value.expression);
         }
@@ -946,9 +957,44 @@ export function inspectArchSource(source, rawFile) {
     collectClassStringsFromExpr(entry.expr, classCtx, entry.asObjectKeys);
   }
   const seenTailwindTokens = new Set();
+  const seenInternalUiClasses = new Set();
   const classOptions = { location: file, allowBaseUiData: isUiPrimitiveFile };
   for (const str of classCtx.out) {
     inspectTailwindClassString(str, classOptions, seenTailwindTokens, failures);
+    if (isFeatureFile) {
+      for (const token of str.split(/\s+/)) {
+        if (
+          token &&
+          UI_PRIMITIVE_INTERNAL_CLASS_PATTERN.test(token) &&
+          !seenInternalUiClasses.has(token)
+        ) {
+          seenInternalUiClasses.add(token);
+          failures.push(
+            `[no-ui-primitive-internal-class] 禁止在 src/features/ 直接拼接 UI 原语内部控件类 "${token}": ${file}（请直接复用 src/components/ui/ 封装组件）`,
+          );
+        }
+      }
+    }
+  }
+
+  const seenInvalidMediaFocus = new Set();
+  for (const attr of mediaFocusAttrs) {
+    const expr =
+      attr.value.type === "JSXExpressionContainer" ? attr.value.expression : attr.value;
+    const branches = collectStaticValueBranches(expr, varBindings);
+    for (const branch of branches) {
+      const val = readStaticString(branch);
+      if (!val) continue;
+      if (!ALLOWED_MEDIA_FOCUS_VALUES.has(val)) {
+        const key = `${attr.name}=${val}`;
+        if (!seenInvalidMediaFocus.has(key)) {
+          seenInvalidMediaFocus.add(key);
+          failures.push(
+            `[invalid-media-focus] ${file} 的 ${attr.name}="${val}" 非法（仅允许 outer / inset / inset-overlay）`,
+          );
+        }
+      }
+    }
   }
 
   const styleCtx = { file, failures, varBindings, fnBindings };

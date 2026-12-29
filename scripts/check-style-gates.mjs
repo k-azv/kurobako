@@ -970,7 +970,72 @@ export function inspectStylesheet(source, rawFile) {
     checkSub11pxFontDecl(decl, file, line, failures);
   });
 
+  checkHoverActiveSpecificity(root, file, failures);
+
   return failures;
+}
+
+function countClassLayerSpecificity(selector) {
+  const stripped = selector.replace(/:where\([^)]*\)/g, "").replace(/::[a-z-]+/g, "");
+  const classes = (stripped.match(/\.[a-zA-Z0-9_-]+/g) || []).length;
+  const attrs = (stripped.match(/\[[^\]]+\]/g) || []).length;
+  const pseudos = (stripped.match(/:(?!not\b|is\b|where\b)[a-z-]+/g) || []).length;
+  return classes + attrs + pseudos;
+}
+
+function checkHoverActiveSpecificity(root, file, failures) {
+  const activeByBase = new Map();
+  const hoverByBase = new Map();
+  const explicitActiveHover = new Set();
+
+  root.walkRules((rule) => {
+    const props = new Set();
+    rule.walkDecls((decl) => {
+      if (decl.prop === "background" || decl.prop === "background-color") props.add("background");
+      if (decl.prop === "color") props.add("color");
+    });
+    if (props.size === 0) return;
+
+    const line = rule.source?.start?.line ?? 1;
+    for (const rawSel of rule.selectors ?? []) {
+      const sel = rawSel.trim();
+      const activeMatch = sel.match(/^(\.[a-z][a-z0-9_-]*)\.is-active$/);
+      if (activeMatch) {
+        activeByBase.set(activeMatch[1], {
+          line,
+          sel,
+          spec: countClassLayerSpecificity(sel),
+          props,
+        });
+      }
+      const activeHoverMatch = sel.match(/^(\.[a-z][a-z0-9_-]*)(?:\.is-active:hover|:hover\.is-active)/);
+      if (activeHoverMatch) {
+        explicitActiveHover.add(activeHoverMatch[1]);
+      }
+      const hoverMatch = sel.match(
+        /^(\.[a-z][a-z0-9_-]*)(:hover(?::not\([^)]+\))*|:not\([^)]+\):hover(?::not\([^)]+\))*)$/,
+      );
+      if (hoverMatch && !sel.includes(":not(.is-active)")) {
+        const base = hoverMatch[1];
+        const entries = hoverByBase.get(base) ?? [];
+        entries.push({ line, sel, spec: countClassLayerSpecificity(sel), props });
+        hoverByBase.set(base, entries);
+      }
+    }
+  });
+
+  for (const [base, active] of activeByBase) {
+    if (explicitActiveHover.has(base)) continue;
+    for (const hover of hoverByBase.get(base) ?? []) {
+      const overlaps = Array.from(hover.props).filter((prop) => active.props.has(prop));
+      if (overlaps.length === 0) continue;
+      if (hover.spec > active.spec || (hover.spec === active.spec && hover.line > active.line)) {
+        failures.push(
+          `[hover-overrides-active] ${file}:${hover.line} "${hover.sel}" 特异性覆盖了 ${file}:${active.line} "${active.sel}" 的 ${overlaps.join("/")}（请补 :not(.is-active) 或显式定义 .is-active:hover）`,
+        );
+      }
+    }
+  }
 }
 
 export function prepareCssForTestDom(source) {
