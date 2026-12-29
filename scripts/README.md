@@ -2,17 +2,27 @@
 
 ## 总览与统一入口
 
-桌面端无头端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：启动时执行一次 `CGO_ENABLED=0 mygo build -debug -skip-installer` 构建调试二进制并在各套件间复用，随后使用 `ProcessPoolExecutor` 并发执行 [scripts/e2e/suites/](e2e/suites/) 下的 11 个业务能力域套件
+日常跨语言增量验证通过 [verify.py](verify.py) 调度（零第三方依赖 Python 标准库，跨平台支持 Linux / macOS / Windows）：根据当前分支相对 `main`（或显式 `--base`）的已提交与未提交变更裁剪静态检查，前端复用 `tsconfig` 增量 `.tsbuildinfo` 与 `bun test --changed` 并自动补齐 CSS/i18n/色板等非静态 `import` 门禁测试，Go 解析 `go list -json ./...` 反向依赖与 `go:embed` 闭包，并在核验用户缓存中 MyGo SQLite 原生库 SHA-256 后启用 `-trimpath` 跨 worktree 共享 `GOCACHE`；命中全局构建配置或无法解析删除包时自动升级为全量
+
+```sh
+bun run verify                                           # 按当前 Git 变更集执行增量检查与受影响测试
+python3 scripts/verify.py --dry-run                      # 仅打印匹配变更、升级原因与计划执行命令
+python3 scripts/verify.py --base HEAD~1                  # 指定对比基准修订
+bun run verify:full                                      # 串行执行全量 check、前端并行测试与 Go -short 测试
+```
+
+桌面端无头端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：未传 `--app` 时按源码、`resources/`、构建配置及 `GOFLAGS`/`MYGO_LDFLAGS`/`MYGO_INSPECTOR` 计算内容指纹，在 `/tmp/kb-e2e-cache/<fingerprint>` 缓存单次 `CGO_ENABLED=0 mygo build -debug -skip-installer` 产物（经 `cache-meta.json` 强校验 `schema_version`）并在各套件间复用，随后使用 `ProcessPoolExecutor` 并发执行 [scripts/e2e/suites/](e2e/suites/) 下的 11 个业务能力域套件
 
 ```sh
 python3 scripts/run_e2e.py                               # 全量并行运行 11 个领域套件
 python3 scripts/run_e2e.py --list                        # 列出全部领域套件与独立子入口
 python3 scripts/run_e2e.py generation media              # 按套件名或子串过滤运行
+python3 scripts/run_e2e.py --no-cache image_editing      # 忽略本地指纹缓存强制重新构建
 python3 scripts/run_e2e.py --app /path/to/kurobako       # 复用已构建的调试二进制
 python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /tmp/kb-si
 ```
 
-运行器常用选项包括 `--jobs N`（并发进程数，默认 `min(3, cpu_count)`）、`--artifacts-dir DIR`（统一产物与场景截图输出目录）、`--screenshot PATH`（最终验收截图路径）与 `--temp-root DIR`（隔离临时目录根路径，默认 `/tmp`）
+运行器常用选项包括 `--jobs N`（并发进程数，默认 `min(3, cpu_count)`）、`--no-cache`（跳过指纹构建缓存）、`--artifacts-dir DIR`（统一产物与场景截图输出目录）、`--screenshot PATH`（最终验收截图路径）与 `--temp-root DIR`（隔离临时目录根路径，默认 `/tmp`）
 
 ## 业务能力域套件
 
@@ -38,7 +48,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 
 | 模块 | 核心职责 |
 | --- | --- |
-| [harness.py](e2e/harness.py) | 隔离 D-Bus 会话、`StatusNotifierWatcher` 子进程、无头 `mutter`、PipeWire 虚拟音频（`NULL_SINK_NAME = "kurobako-e2e-null"`）、`MYGO_AUTOMATION` 客户端、`AppSession`、双进程编排 `run_two_phase_suite`、托盘菜单标签查询 `tray_menu_labels`、`short_temp_dir`（校验 `sockaddr_un` 108 字节上限）与 `capture_scene`；`make_app_env` 默认注入 `MYGO_LOCALE=zh-Hans` 并允许通过 `extra` 或 `env_overrides` 单用例覆盖 |
+| [harness.py](e2e/harness.py) | 隔离 D-Bus 会话、`StatusNotifierWatcher` 子进程、无头 `mutter`、PipeWire 虚拟音频（`NULL_SINK_NAME = "kurobako-e2e-null"`）、`MYGO_AUTOMATION` 客户端、`AppSession`、同桌面多场景隔离复用（`make_scenario_env`、`run_in_desktop`）、双进程编排 `run_two_phase_suite`、托盘菜单标签查询 `tray_menu_labels`、`short_temp_dir`（校验 `sockaddr_un` 108 字节上限）与 `capture_scene`；构建与启动打包应用时显式剥离测试侧 `MYGO_NATIVE_SQLITECORE`，`make_app_env` 默认注入 `MYGO_LOCALE=zh-Hans` 并允许通过 `extra` 或 `env_overrides` 单用例覆盖 |
 | [dom.py](e2e/dom.py) | 统一 DOM 查询、表单输入、ReactFlow 与 Tiptap 交互、右键菜单、文件拖放、原生文件对话框页面层桩与 `window.mygo.call` 只读断言原语 |
 | [fake_provider.py](e2e/fake_provider.py) | 并发安全的本地回环 `FakeProviderServer`，统一提供 MiniMax V1/V2 全媒体与 `/v1/files/upload` 预上传/下载路由、`H3-Image` 图像及 `/v1/images/edits` 局部重绘双图红罩校验与特征色输出覆写、音频动态音色、模型与音色发现及断网/刷新故障、OpenAI Chat / OpenAI Responses / Anthropic Messages / Google Gemini 4 套可控慢速 SSE 流式（含思考增量）与 HTTP 中断注入 |
 | [providers.py](e2e/providers.py) | 共享供应商注册表、IPC 测试夹具与真实磁盘 `providers.json` 保护态辅助：读取 `GetRegistryCatalog` / `GetProvidersState`、构造 `CreateProvider` 预设与自定义输入、模拟双损坏与写配置、等待 `PingProvider` 状态 |
@@ -58,7 +68,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [design_sheet_mention.py](e2e/design_sheet_mention.py) | 资源库新建设定卡、画布图片节点提示词 `@` 一步挂载、聚合槽位卡与行内胶囊呈现、局部与项目级双层双向撤销/重做及资源库编辑后实时同步桌面 E2E 闭环 |
 | [image_annotate_flow.py](e2e/image_annotate_flow.py) | 图片涂鸦与批注桌面 E2E 闭环（多版本带生成信息图片查看器 8 圆钮与信息抽屉标题零重叠/无截断测量、双入口无堆叠交接、`RemoteDesktop` 画笔/箭头/矩形/椭圆/中文多行文字组合绘制与局部撤重、放弃确认框保护、零依赖 8-bit PNG 磁盘字节解码校验烧录与 Alpha 保留、源图 SHA-256 零变动、隐藏模式 `1200ms + 150ms` 成线回显、「来源信息」抽屉批注参数、单步双向撤销重做）及 `en`/`zh-Hans`/`en-XA` × `1280×860`/`860×560` 布局核验 |
 | [image_angle_flow.py](e2e/image_angle_flow.py) | 节点化 3D 视角编辑桌面 E2E 闭环（本地假 MiniMax 供应商启用 `MiniMax-H3-Image`、共享 `ModelPicker`、大查看器圆钮/舞台菜单与画布右键双入口、`RemoteDesktop` 真实指针拖拽球台、立即关模态入队标准后台任务且不入撤销栈、假服务 `/v1/images/edits` 与英文结构化角度提示词、右侧无重叠建节点与普通引用连线、隐藏模式 `1200ms + 150ms` 成线回显、源节点与源图 SHA-256 零变动、供应商更名后「生成信息」抽屉按 `provider_id` 展示最新供应商名与结构化提示词、无 `asset_derivations` 记录，以及 `860×560` 英文窄视口双入口/模态/生成信息抽屉零裁切溢出） |
-| [media_editor_helpers.py](e2e/media_editor_helpers.py) | 供 `video_*_flow.py`、`audio_fade_flow.py` 与 `suites/video_editing.py` 共享的音视频 E2E 无下划线辅助函数（任务快照与本地作业轮询、画布几何与重叠断言、焦点确保、资产磁盘路径查询、`ffmpeg` 测试媒体合成、`decode_audio_to_pcm` 及 `TaskListPopover` 布局校验） |
+| [media_editor_helpers.py](e2e/media_editor_helpers.py) | 供 `video_*_flow.py`、`audio_fade_flow.py` 与 `suites/video_editing.py` 共享的音视频 E2E 无下划线辅助函数（任务快照与本地作业轮询、画布几何与重叠断言、焦点确保、资产磁盘路径查询、`ffmpeg` 测试媒体合成与 `/tmp/kb-e2e-media-cache` 确定性压力样本缓存 `make_transcode_stress_mp4` / `make_transcode_stress_ogg`、`decode_audio_to_pcm` 及 `TaskListPopover` 布局校验） |
 | [video_trim_flow.py](e2e/video_trim_flow.py) | 截取视频片段与统一后台任务引擎本地通道桌面 E2E 闭环（`Node Action Bar` 与大查看器圆钮/舞台右键双入口进入统一 `VideoEditorModal`、历史 V1 预览无叠弹窗、`RemoteDesktop` 拖拽起止手柄与 `Shift+方向键` 1s 微调、`TaskListPopover` 实时进度与完成卡片聚焦、源节点不锁定、活跃转码退出确认保护、中途取消零残留、撤销后异步落地不清空重做栈、`video_trim` 来源信息抽屉及 `en`/`zh-Hans` × `1280×860`/`860×560` 舞台/检查器布局核验） |
 | [audio_fade_flow.py](e2e/audio_fade_flow.py) | 独立音频淡入淡出与统一后台任务引擎本地通道桌面 E2E 闭环（恒幅 WAV `Node Action Bar` 与大查看器双入口无叠弹窗、波形渲染与顶角拖拽手柄定位断言/键盘/高对比预设/输入交互/未保存退出 3 键确认、`pw-record` 采集 `kurobako-e2e-null` 监听流实测 WebKitGTK 播放 RMS 线性衰减、360s OGG Vorbis 压力进度与取消零残留、WAV 完成落盘 `224×64` 与引用连线/磁盘解码 RMS/无 AI 控件/`audio_fade` 来源信息抽屉、OGG 重做栈保护及 `zh-Hans`/`en` × `1280×860`/`860×560` 波形/检查器布局核验） |
 | [video_speed_flow.py](e2e/video_speed_flow.py) | 视频变速、倒放与往返循环桌面 E2E 闭环（空视频隐藏、`Node Action Bar` 与查看器历史 V1 双入口打开统一 `VideoEditorModal`、`62s` 倒放/往返守卫恢复、长时 `normal 0.5×` 进度观测与取消零残留、完成态 MP4 帧序/Goertzel 音调/静音与静态镜头完成轻提示、6 行 `video_speed` 来源信息抽屉、重做栈保护及 `zh-Hans`/`en`/`en-XA` × `860×560` 舞台/检查器布局核验） |
@@ -76,7 +86,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 
 Agent 执行桌面自动验收时，只能使用 [run_e2e.py](run_e2e.py) 与 [harness.py](e2e/harness.py) 提供的隔离无头 `mutter` 会话。禁止在宿主 GNOME、Wayland 或 X11 桌面会话启动可见窗口，禁止向宿主桌面注入鼠标或键盘事件
 
-无头会话通过独立 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 运行，子进程默认设置 `KUROBAKO_E2E_CONTENT_SIZE=1280x860`、`WEBKIT_DISABLE_DMABUF_RENDERER=1`（`isolated_desktop` 与 `isolated_display` 支持通过 `disable_dmabuf=False` 关闭，供硬件 DMA-BUF 与高刷新率门禁按需启用）与 `KUROBAKO_LOOPBACK_ONLY=1`（拦截非回环外网请求），并将 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_RUNTIME_DIR`、`PIPEWIRE_RUNTIME_DIR`、`PULSE_SERVER` 与 `DBUS_SESSION_BUS_ADDRESS` 全部指向当前测试的短临时根目录，支持安全并发并在退出后等待 `runtime/doc` 卸载再清理临时目录。`isolated_session_bus` 与 `isolated_desktop` 在启动 `dbus-daemon` 及前置钩子前即覆写 `XDG_RUNTIME_DIR` 并剥离宿主会话、显示与音频连接变量；Linux 上 `setpriv` 可用时为隔离后台子进程绑定父进程死亡 `SIGTERM`（缺失 `setpriv` 时退化为直接启动），多进程 worker 通过 `PR_SET_PDEATHSIG` 绑定父死 `SIGTERM`；`run_e2e.py` 在收到 `SIGTERM` 等可捕获终止信号时回收进程组、等待 `runtime/doc` 卸载并清理临时目录（直接 `SIGKILL` 场景无法执行 Python 临时目录删除，仅依赖父死信号触发后台进程退出与 FUSE 自动卸载）
+无头会话通过独立 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 运行，子进程默认设置 `KUROBAKO_E2E_CONTENT_SIZE=1280x860`、`WEBKIT_DISABLE_DMABUF_RENDERER=1`（开启时默认设 `LP_NUM_THREADS=2` 收敛软件光栅化线程，`isolated_desktop` 与 `isolated_display` 支持通过 `disable_dmabuf=False` 关闭，供硬件 DMA-BUF 与高刷新率门禁按需启用）与 `KUROBAKO_LOOPBACK_ONLY=1`（拦截非回环外网请求），并将 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_RUNTIME_DIR`、`PIPEWIRE_RUNTIME_DIR`、`PULSE_SERVER` 与 `DBUS_SESSION_BUS_ADDRESS` 全部指向当前测试的短临时根目录，支持安全并发并在退出后等待 `runtime/doc` 卸载再清理临时目录。`isolated_session_bus` 与 `isolated_desktop` 在启动 `dbus-daemon` 及前置钩子前即覆写 `XDG_RUNTIME_DIR` 并剥离宿主会话、显示与音频连接变量；Linux 上 `setpriv` 可用时为隔离后台子进程绑定父进程死亡 `SIGTERM`（缺失 `setpriv` 时退化为直接启动），多进程 worker 通过 `PR_SET_PDEATHSIG` 绑定父死 `SIGTERM`；`run_e2e.py` 在收到 `SIGTERM` 等可捕获终止信号时回收进程组、等待 `runtime/doc` 卸载并清理临时目录（直接 `SIGKILL` 场景无法执行 Python 临时目录删除，仅依赖父死信号触发后台进程退出与 FUSE 自动卸载）
 
 完整运行依赖系统工具与库：`mutter`、`dbus-daemon`、`setpriv`（`util-linux`）、`python3-dbus`、PyGObject（`gi`）、`pipewire`、`pipewire-pulse`、`wireplumber`、`pw-dump`、`pw-record`、`ffmpeg`/`ffprobe`、`gsettings`、`gdbus` 与 `wl-copy`（`wl-clipboard`）
 

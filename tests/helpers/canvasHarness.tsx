@@ -94,6 +94,10 @@ export async function renderCanvasHarness(options: CanvasHarnessOptions) {
 
   if (options.mockCanvasRect) {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const originalRectDesc = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "getBoundingClientRect",
+    );
     HTMLElement.prototype.getBoundingClientRect = function mockRect(this: HTMLElement) {
       if (this.classList.contains("ticket-canvas")) {
         return {
@@ -111,7 +115,11 @@ export async function renderCanvasHarness(options: CanvasHarnessOptions) {
       return originalRect.call(this);
     };
     cleanups.push(() => {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      if (originalRectDesc) {
+        Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", originalRectDesc);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect");
+      }
     });
   }
 

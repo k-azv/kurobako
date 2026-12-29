@@ -70,17 +70,25 @@ for (const file of allFiles) {
   }
 }
 
-// 3. 前端硬睡眠禁令（tests/**/*.test.ts*）
+// 3. 前端硬睡眠与原型链遮蔽禁令（tests/**/*.ts*）
 const sleepPattern =
   /\bsetTimeout\s*\([^,]+,\s*(\d[\d_]*)|\b(?:sleep|delay|waitMs|waitForMs)\s*\(\s*(\d[\d_]*)/g;
+const protoRectShadowPattern =
+  /\b(?:HTMLElement|SVGElement)\.prototype\.getBoundingClientRect\s*=\s*(?!function\b)[a-zA-Z_$][\w$]*\s*;/;
 for (const file of allFiles) {
-  if (!file.startsWith("tests/") || !/\.test\.tsx?$/.test(file)) continue;
+  if (!file.startsWith("tests/") || !/\.tsx?$/.test(file)) continue;
+  const isTestEntry = /\.test\.tsx?$/.test(file);
   const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
     const prev = idx > 0 ? lines[idx - 1] : "";
-    if (line.includes("// allow-sleep:") || prev.includes("// allow-sleep:")) continue;
     if (line.trimStart().startsWith("//")) continue;
+    if (protoRectShadowPattern.test(line)) {
+      failures.push(
+        `[ts-proto-shadow] ${file}:${idx + 1} 禁止直接赋值还原子类 prototype.getBoundingClientRect（会遮蔽 Element.prototype），请保存 ownPropertyDescriptor 或 Reflect.deleteProperty`,
+      );
+    }
+    if (!isTestEntry || line.includes("// allow-sleep:") || prev.includes("// allow-sleep:")) continue;
     sleepPattern.lastIndex = 0;
     for (const match of line.matchAll(sleepPattern)) {
       const delayMs = Number((match[1] ?? match[2]).replaceAll("_", ""));

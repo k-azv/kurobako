@@ -32,6 +32,10 @@ describe("SourcePreviewDialog", () => {
 
   test("supports shared wheel zoom, left-drag pan, fit icon button, and 100% actual size for image sources", async () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const originalRectDesc = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "getBoundingClientRect",
+    );
     HTMLElement.prototype.getBoundingClientRect = function mockRect(this: HTMLElement) {
       if (this.dataset.testid === "source-preview-stage") {
         return createRect(864, 564);
@@ -39,7 +43,11 @@ describe("SourcePreviewDialog", () => {
       return originalRect.call(this);
     };
     restores.push(() => {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      if (originalRectDesc) {
+        Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", originalRectDesc);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect");
+      }
     });
 
     const trigger = document.createElement("button");

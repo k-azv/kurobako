@@ -51,10 +51,12 @@ const strip = (src: string) =>
   src.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
 const pxVal = (val: string, unit?: string) =>
   unit === "rem" || unit === "em" ? Number(val) * 16 : Number(val);
-const colorHits = (line: string, file: string, lineNo: number, colors: string[]) =>
-  colors
-    .filter((col) => norm(line).includes(col))
+const colorHits = (line: string, file: string, lineNo: number, colors: string[]) => {
+  const normalized = norm(line);
+  return colors
+    .filter((col) => normalized.includes(col))
     .map((col) => `${file}:${lineNo}: deprecated semantic color ${col}`);
+};
 
 function scanLine(
   line: string,

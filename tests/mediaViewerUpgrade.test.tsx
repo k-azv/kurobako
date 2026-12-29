@@ -41,6 +41,10 @@ describe("MediaViewer upgrade and editor cancel-restore-viewer flow", () => {
 
   test("consolidates edit actions into Edit dropdown, supports image wheel zoom/pan/reset on version switch, and renders stage prev/next and filmstrip for multi-version images", async () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const originalRectDesc = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "getBoundingClientRect",
+    );
     HTMLElement.prototype.getBoundingClientRect = function mockRect(this: HTMLElement) {
       if (this.dataset.testid === "viewer-image-stage") {
         return createRect(864, 564);
@@ -48,7 +52,11 @@ describe("MediaViewer upgrade and editor cancel-restore-viewer flow", () => {
       return originalRect.call(this);
     };
     restores.push(() => {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      if (originalRectDesc) {
+        Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", originalRectDesc);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect");
+      }
     });
 
     const v1: NodeVersion = makeVersion({

@@ -428,15 +428,21 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
     if i18n_full or has_locales:
         checks.append(CommandStep("check:i18n", ["bun", "scripts/check-i18n.mjs"]))
 
+    gomaxprocs_check = os.environ.get("GOMAXPROCS") or "4"
     if frontend_full or has_frontend:
         checks.extend(
             [
-                CommandStep("typecheck:app", [*resolve_local_bin("tsc"), "--noEmit"]),
+                CommandStep(
+                    "typecheck:app",
+                    [*resolve_local_bin("tsc"), "--noEmit"],
+                    {"GOMAXPROCS": gomaxprocs_check},
+                ),
                 CommandStep(
                     "typecheck:test",
                     [*resolve_local_bin("tsc"), "--noEmit", "-p", "tsconfig.test.json"],
+                    {"GOMAXPROCS": gomaxprocs_check},
                 ),
-                CommandStep("lint", [*resolve_local_bin("oxlint"), "."]),
+                CommandStep("lint", [*resolve_local_bin("oxlint"), "--threads=4", "."]),
                 CommandStep("format:check", [*resolve_local_bin("oxfmt"), "--check", "src"]),
                 CommandStep("check:styles", ["bun", "scripts/check-style-gates.mjs"]),
                 CommandStep("check:arch:web", ["bun", "scripts/check-arch-gates.mjs"]),
@@ -459,13 +465,17 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
                 CommandStep("gofmt", ["gofmt", "-l", *gofmt_targets], fail_on_stdout=True)
             )
         checks.append(
-            CommandStep("vet:mygo", [*resolve_local_bin("mygo"), "vet", "."], {"CGO_ENABLED": "0"})
+            CommandStep(
+                "vet:mygo",
+                [*resolve_local_bin("mygo"), "vet", "."],
+                {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
+            )
         )
         checks.append(
             CommandStep(
                 "check:arch:go",
                 ["go", "test", "./internal/platform", "-run", ARCH_GUARD_RUN],
-                {"CGO_ENABLED": "0"},
+                {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
             )
         )
     elif has_internal_readme:
@@ -473,7 +483,7 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
             CommandStep(
                 "check:readme-symbols",
                 ["go", "test", "./internal/platform", "-run", "TestModuleReadmeSymbols"],
-                {"CGO_ENABLED": "0"},
+                {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
             )
         )
 
@@ -600,24 +610,27 @@ def build_test_steps(plan: VerificationPlan) -> list[CommandStep]:
                         "bun",
                         "test",
                         f"--changed={plan.frontend_changed_base}",
+                        "--parallel=2",
+                        "--no-isolate",
+                        "--timeout=15000",
                         "--pass-with-no-tests",
                         "--no-orphans",
                     ],
                 )
             )
         if plan.frontend_implicit_tests:
-            steps.append(
-                CommandStep(
-                    "test:web:implicit",
-                    ["bun", "test", "--no-orphans", *plan.frontend_implicit_tests],
-                )
-            )
+            implicit_cmd = ["bun", "test", "--timeout=15000", "--no-orphans"]
+            if len(plan.frontend_implicit_tests) > 1:
+                implicit_cmd.extend(["--parallel=2", "--no-isolate"])
+            implicit_cmd.extend(plan.frontend_implicit_tests)
+            steps.append(CommandStep("test:web:implicit", implicit_cmd))
 
     if plan.go_packages:
         cmd = ["go", "test"]
         if plan.go_trimpath:
             cmd.append("-trimpath")
-        cmd.extend(["-short", *plan.go_packages])
+        go_p = "4" if plan.go_packages == ["./..."] else "2"
+        cmd.extend(["-p", go_p, "-parallel", "4", "-short", *plan.go_packages])
         env_extra = {"CGO_ENABLED": "0"}
         if plan.go_trimpath and plan.go_sqlitecore_path and not os.environ.get(
             "MYGO_NATIVE_SQLITECORE"
@@ -673,7 +686,7 @@ def run_phase(name: str, steps: list[CommandStep], parallel: bool) -> bool:
     phase_start = time.monotonic()
     results: list[tuple[CommandStep, int, float, str, str]] = []
     if parallel and len(steps) > 1:
-        max_workers = min(len(steps), max(2, os.cpu_count() or 2))
+        max_workers = min(len(steps), 2)
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = [pool.submit(execute_step, step) for step in steps]
             for fut in as_completed(futures):

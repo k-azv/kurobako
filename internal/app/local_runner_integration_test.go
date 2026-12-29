@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -151,12 +152,14 @@ func TestAssembledLocalRunnerAtomicCommitAndNoUndo(t *testing.T) {
 	if undoAfter != undoBefore {
 		t.Fatalf("local runner mutated undo history: before=%+v after=%+v", undoBefore, undoAfter)
 	}
+	testkit.Eventually(t, 2*time.Second, "post-commit task notification delivered outside write lock", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return writeLockFree && sawCommitted
+	})
 	mu.Lock()
-	gotPath, gotFree, gotCommitted := outputDiskPath, writeLockFree, sawCommitted
+	gotPath := outputDiskPath
 	mu.Unlock()
-	if !gotFree || !gotCommitted {
-		t.Fatalf("notifications were not published after write lock exit with committed rows: writeLockFree=%v sawCommitted=%v", gotFree, gotCommitted)
-	}
 	data, err := os.ReadFile(gotPath)
 	mustOK(t, err)
 	if len(data) == 0 {

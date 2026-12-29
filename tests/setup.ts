@@ -1,6 +1,9 @@
-import { afterEach, beforeEach } from "bun:test";
+import { afterEach, beforeEach, setDefaultTimeout } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { resetFailedEntityWrites } from "@/api/useEntityWriter";
+
+// Bun 1.4.4 忽略 bunfig.toml 的 [test].timeout 并退回 5000ms 默认值，必须在 preload 中显式设定
+setDefaultTimeout(15_000);
 
 type CleanupCallback = () => Promise<void> | void;
 
@@ -103,6 +106,13 @@ function resetDomState(): void {
   }
   if (typeof sessionStorage !== "undefined") {
     sessionStorage.clear();
+  }
+  // Happy-DOM 的 getBoundingClientRect 定义在 Element.prototype 上，清除子类残留自有属性以免跨文件遮蔽
+  if (typeof HTMLElement !== "undefined" && Object.hasOwn(HTMLElement.prototype, "getBoundingClientRect")) {
+    Reflect.deleteProperty(HTMLElement.prototype, "getBoundingClientRect");
+  }
+  if (typeof SVGElement !== "undefined" && Object.hasOwn(SVGElement.prototype, "getBoundingClientRect")) {
+    Reflect.deleteProperty(SVGElement.prototype, "getBoundingClientRect");
   }
 }
 

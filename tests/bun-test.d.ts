@@ -55,6 +55,7 @@ declare module "bun:test" {
   export function afterAll(fn: TestCallback, timeout?: number): void;
   export function beforeEach(fn: TestCallback, timeout?: number): void;
   export function afterEach(fn: TestCallback, timeout?: number): void;
+  export function setDefaultTimeout(timeout: number): void;
 
   export interface MockResult<Return> {
     type: "return" | "throw";
