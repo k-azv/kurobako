@@ -2,9 +2,11 @@ package mediajob_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -201,7 +203,15 @@ var (
 	ffmpegWrapperErr  error
 )
 
+const (
+	ffmpegWrapperExeBase = "kurobako-test-ffmpeg-1t"
+	stdoutFixtureExeBase = "kurobako-test-stdout"
+)
+
 func TestMain(m *testing.M) {
+	if code, handled := dispatchHelperExecutable(); handled {
+		os.Exit(code)
+	}
 	code := m.Run()
 	if ffmpegWrapperDir != "" {
 		_ = os.RemoveAll(ffmpegWrapperDir)
@@ -209,7 +219,99 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// 测试期用 exec 原位替换进程限制编码线程为 1，确保 Cancel 信号直达真实 ffmpeg 进程且不改动生产编码参数
+func platformExeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
+
+func linkOrCopySelf(dst string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := os.Link(self, dst); err == nil {
+		return nil
+	}
+	srcFile, err := os.Open(self)
+	if err != nil {
+		return err
+	}
+	defer srcFile.Close()
+	dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dstFile, srcFile); err != nil {
+		_ = dstFile.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	return dstFile.Close()
+}
+
+func insertSingleThreadFFmpegArgs(args []string) []string {
+	if len(args) == 0 {
+		return []string{"-threads", "1"}
+	}
+	out := make([]string, 0, len(args)+4)
+	out = append(out, "-threads", "1")
+	out = append(out, args[:len(args)-1]...)
+	out = append(out, "-threads", "1", args[len(args)-1])
+	return out
+}
+
+func dispatchHelperExecutable() (int, bool) {
+	if len(os.Args) == 0 {
+		return 0, false
+	}
+	base := strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
+	if base != ffmpegWrapperExeBase && base != stdoutFixtureExeBase {
+		return 0, false
+	}
+	selfPath := os.Args[0]
+	if !filepath.IsAbs(selfPath) {
+		if resolved, err := exec.LookPath(selfPath); err == nil {
+			selfPath = resolved
+		}
+	}
+	switch base {
+	case ffmpegWrapperExeBase:
+		targetBytes, err := os.ReadFile(selfPath + ".target")
+		if err != nil {
+			_, _ = os.Stderr.WriteString("read ffmpeg wrapper target: " + err.Error() + "\n")
+			return 127, true
+		}
+		return execOrRunFFmpeg(strings.TrimSpace(string(targetBytes)), insertSingleThreadFFmpegArgs(os.Args[1:])), true
+	case stdoutFixtureExeBase:
+		payload, err := os.ReadFile(selfPath + ".stdout")
+		if err != nil {
+			_, _ = os.Stderr.WriteString("read stdout fixture: " + err.Error() + "\n")
+			return 127, true
+		}
+		if _, err := os.Stdout.Write(payload); err != nil {
+			_, _ = os.Stderr.WriteString("write stdout fixture: " + err.Error() + "\n")
+			return 1, true
+		}
+		return 0, true
+	}
+	return 0, false
+}
+
+func writeStdoutFixtureBinary(t *testing.T, dir, content string) string {
+	t.Helper()
+	exePath := filepath.Join(dir, stdoutFixtureExeBase+platformExeSuffix())
+	if err := linkOrCopySelf(exePath); err != nil {
+		t.Fatalf("create stdout fixture binary: %v", err)
+	}
+	if err := os.WriteFile(exePath+".stdout", []byte(content), 0o600); err != nil {
+		t.Fatalf("write stdout fixture payload: %v", err)
+	}
+	return exePath
+}
+
+// 跨平台通过 TestMain 自执行包装将编码线程限制为 1，避免依赖 POSIX /bin/sh 且不改动生产编码参数
 func defaultFFmpegWrapperPath(t *testing.T) string {
 	t.Helper()
 	ffmpegWrapperOnce.Do(func() {
@@ -224,26 +326,12 @@ func defaultFFmpegWrapperPath(t *testing.T) string {
 			return
 		}
 		ffmpegWrapperDir = dir
-		quoted := "'" + strings.ReplaceAll(realFFmpeg, "'", "'\\''") + "'"
-		script := `#!/bin/sh
-set -eu
-count=$#
-i=0
-for arg in "$@"; do
-  i=$((i + 1))
-  if [ "$i" -eq 1 ]; then
-    set --
-  fi
-  if [ "$i" -eq "$count" ]; then
-    set -- "$@" -threads 1 "$arg"
-  else
-    set -- "$@" "$arg"
-  fi
-done
-exec ` + quoted + ` -threads 1 "$@"
-`
-		wrapper := filepath.Join(dir, "ffmpeg-1t.sh")
-		if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		wrapper := filepath.Join(dir, ffmpegWrapperExeBase+platformExeSuffix())
+		if err := linkOrCopySelf(wrapper); err != nil {
+			ffmpegWrapperErr = err
+			return
+		}
+		if err := os.WriteFile(wrapper+".target", []byte(realFFmpeg), 0o600); err != nil {
 			ffmpegWrapperErr = err
 			return
 		}

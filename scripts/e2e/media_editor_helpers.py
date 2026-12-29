@@ -163,6 +163,35 @@ def _ffmpeg_version_line(ffmpeg: str) -> str:
     return lines[0].strip() if lines else ""
 
 
+def _try_reuse_cached_media(
+    cached_media: Path, cached_meta: Path, path: Path, *, ext: str, cache_key: str
+) -> bytes | None:
+    if not (cached_media.is_file() and cached_meta.is_file()):
+        return None
+    try:
+        meta = json.loads(cached_meta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    version = meta.get("schema_version") if isinstance(meta, dict) else None
+    expected_sha = meta.get("sha256") if isinstance(meta, dict) else None
+    if not (
+        type(version) is int
+        and version == MEDIA_CACHE_SCHEMA_VERSION
+        and isinstance(expected_sha, str)
+        and len(expected_sha) == 64
+    ):
+        return None
+    try:
+        shutil.copyfile(cached_media, path)
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if data and hashlib.sha256(data).hexdigest() == expected_sha:
+        print(f"reusing cached E2E media ({ext}, {cache_key[:12]}): {cached_media}", flush=True)
+        return data
+    return None
+
+
 def _generate_or_reuse_cached_media(
     path: Path, *, ext: str, args: list[str], timeout: int, label: str
 ) -> bytes:
@@ -179,37 +208,26 @@ def _generate_or_reuse_cached_media(
     cache_key = hashlib.sha256(
         json.dumps(key_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()[:24]
-    cached_media = MEDIA_CACHE_ROOT / f"{cache_key}.{ext}"
-    cached_meta = MEDIA_CACHE_ROOT / f"{cache_key}.json"
+    cache_dir = MEDIA_CACHE_ROOT / cache_key
+    cached_media = cache_dir / f"media.{ext}"
+    cached_meta = cache_dir / "meta.json"
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    if cached_media.is_file() and cached_meta.is_file():
-        try:
-            meta = json.loads(cached_meta.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            meta = None
-        version = meta.get("schema_version") if isinstance(meta, dict) else None
-        expected_sha = meta.get("sha256") if isinstance(meta, dict) else None
-        if (
-            type(version) is int
-            and version == MEDIA_CACHE_SCHEMA_VERSION
-            and isinstance(expected_sha, str)
-            and len(expected_sha) == 64
-        ):
-            try:
-                shutil.copyfile(cached_media, path)
-                data = path.read_bytes()
-            except OSError:
-                data = b""
-            if data and hashlib.sha256(data).hexdigest() == expected_sha:
-                print(f"reusing cached E2E media ({ext}, {cache_key[:12]}): {cached_media}", flush=True)
-                return data
+    if (
+        reused := _try_reuse_cached_media(
+            cached_media, cached_meta, path, ext=ext, cache_key=cache_key
+        )
+    ) is not None:
+        return reused
 
     MEDIA_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
     unique = f"{os.getpid()}.{uuid.uuid4().hex}"
-    tmp_media = MEDIA_CACHE_ROOT / f".{cache_key}.{unique}.tmp.{ext}"
-    tmp_meta = MEDIA_CACHE_ROOT / f".{cache_key}.{unique}.tmp.json"
+    tmp_dir = MEDIA_CACHE_ROOT / f".{cache_key}.{unique}.tmp"
+    stale_dir = MEDIA_CACHE_ROOT / f".{cache_key}.{unique}.stale"
+    tmp_media = tmp_dir / f"media.{ext}"
+    tmp_meta = tmp_dir / "meta.json"
     try:
+        tmp_dir.mkdir(mode=0o755, exist_ok=False)
         subprocess.run(
             [ffmpeg, "-y", "-nostdin", "-v", "error", *args, str(tmp_media)],
             check=True,
@@ -224,16 +242,26 @@ def _generate_or_reuse_cached_media(
             json.dumps({"schema_version": MEDIA_CACHE_SCHEMA_VERSION, "sha256": digest}) + "\n",
             encoding="utf-8",
         )
-        os.replace(tmp_media, cached_media)
-        os.replace(tmp_meta, cached_meta)
+        # 单目录原子发布媒体与元数据，避免双文件分步覆盖留下摘要错配缓存
+        try:
+            os.rename(tmp_dir, cache_dir)
+        except OSError:
+            if (
+                reused := _try_reuse_cached_media(
+                    cached_media, cached_meta, path, ext=ext, cache_key=cache_key
+                )
+            ) is not None:
+                return reused
+            try:
+                os.replace(cache_dir, stale_dir)
+                os.rename(tmp_dir, cache_dir)
+            except OSError:
+                return data
         print(f"generated and cached E2E media ({ext}, {cache_key[:12]}): {cached_media}", flush=True)
         return data
     finally:
-        for leftover in (tmp_media, tmp_meta):
-            try:
-                leftover.unlink(missing_ok=True)
-            except OSError:
-                pass
+        for leftover in (tmp_dir, stale_dir):
+            shutil.rmtree(leftover, ignore_errors=True)
 
 
 def make_transcode_stress_mp4(path: Path, *, duration_s: int = 45) -> bytes:
@@ -245,6 +273,7 @@ def make_transcode_stress_mp4(path: Path, *, duration_s: int = 45) -> bytes:
         "-vf", "noise=alls=18:allf=t+u:all_seed=42",
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "34", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "64k", "-threads", "1", "-shortest", "-movflags", "+faststart",
+        "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-map_metadata", "-1",
     ]
     return _generate_or_reuse_cached_media(path, ext="mp4", args=args, timeout=60, label="video_editing E2E")
 
@@ -256,6 +285,7 @@ def make_transcode_stress_ogg(path: Path, *, duration_s: int = 360) -> bytes:
         "-f", "lavfi", "-i",
         f"anoisesrc=color=pink:amplitude=0.4:sample_rate=48000:duration={duration_s}:seed=42",
         "-ac", "1", "-c:a", "libvorbis", "-q:a", "1", "-threads", "1",
+        "-fflags", "+bitexact", "-flags:a", "+bitexact", "-map_metadata", "-1",
     ]
     return _generate_or_reuse_cached_media(path, ext="ogg", args=args, timeout=60, label="video_editing E2E")
 

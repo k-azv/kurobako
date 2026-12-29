@@ -220,38 +220,30 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def resolve_go_trimpath() -> tuple[bool, str | None, str]:
-    override = os.environ.get("MYGO_NATIVE_SQLITECORE", "")
-    if override:
-        return True, override, "env"
-
-    cache_dir = user_cache_dir()
-    if cache_dir is None:
-        return False, None, "no-cache-dir"
-
+def _load_sqlitecore_manifest_entry() -> tuple[str | None, str | None, str | None]:
     mod_proc = run_capture(
         ["go", "list", "-m", "-f", "{{.Dir}}", "github.com/egoist/mygo"],
         {"CGO_ENABLED": "0"},
     )
     env_proc = run_capture(["go", "env", "GOOS", "GOARCH"], {"CGO_ENABLED": "0"})
     if mod_proc.returncode != 0 or env_proc.returncode != 0:
-        return False, None, "go-metadata-unavailable"
+        return None, None, "go-metadata-unavailable"
 
     mygo_dir = mod_proc.stdout.strip()
     go_env_lines = [line.strip() for line in env_proc.stdout.splitlines() if line.strip()]
     if not mygo_dir or len(go_env_lines) < 2:
-        return False, None, "go-env-incomplete"
+        return None, None, "go-env-incomplete"
 
     manifest_path = (
         Path(mygo_dir) / "plugins" / "sqlite" / "internal" / "sqlitecore" / "mygo-plugin.json"
     )
     if not manifest_path.is_file():
-        return False, None, "manifest-missing"
+        return None, None, "manifest-missing"
 
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return False, None, "manifest-invalid"
+        return None, None, "manifest-invalid"
 
     platform_key = f"{go_env_lines[0]}-{go_env_lines[1]}"
     entry: dict[str, str] | None = None
@@ -262,18 +254,48 @@ def resolve_go_trimpath() -> tuple[bool, str | None, str]:
                 entry = files[platform_key]
             break
     if not entry:
-        return False, None, f"platform-missing:{platform_key}"
+        return None, None, f"platform-missing:{platform_key}"
 
     name = entry.get("name", "")
     expected_sha = entry.get("sha256", "").lower()
     if not name or not expected_sha:
-        return False, None, "manifest-entry-incomplete"
+        return None, None, "manifest-entry-incomplete"
+    return name, expected_sha, None
+
+
+def resolve_go_trimpath() -> tuple[bool, str | None, str]:
+    override = os.environ.get("MYGO_NATIVE_SQLITECORE", "")
+    if override:
+        candidate = Path(override)
+        if not candidate.is_file():
+            return False, override, "env-unverified:missing"
+        _name, expected_sha, err = _load_sqlitecore_manifest_entry()
+        if err or not expected_sha:
+            return False, override, f"env-unverified:{err}"
+        try:
+            actual_sha = sha256_file(candidate).lower()
+        except OSError:
+            return False, override, "env-unverified:unreadable"
+        if actual_sha != expected_sha:
+            return False, override, f"env-unverified:sha256-mismatch:{actual_sha[:12]}"
+        return True, override, "env-verified"
+
+    cache_dir = user_cache_dir()
+    if cache_dir is None:
+        return False, None, "no-cache-dir"
+
+    name, expected_sha, err = _load_sqlitecore_manifest_entry()
+    if err or not name or not expected_sha:
+        return False, None, err or "manifest-entry-incomplete"
 
     candidate = cache_dir / "mygo" / "natives" / expected_sha / name
     if not candidate.is_file():
         return False, None, "native-not-cached"
 
-    actual_sha = sha256_file(candidate).lower()
+    try:
+        actual_sha = sha256_file(candidate).lower()
+    except OSError:
+        return False, None, "unreadable"
     if actual_sha != expected_sha:
         return False, None, f"sha256-mismatch:{actual_sha[:12]}"
 
@@ -364,6 +386,12 @@ def is_internal_readme(rel_path: str) -> bool:
     return rel_path.startswith("internal/") and rel_path.endswith("/README.md")
 
 
+def is_pure_doc_file(rel_path: str) -> bool:
+    if is_internal_readme(rel_path):
+        return False
+    return rel_path.endswith(".md") or rel_path.startswith("docs/")
+
+
 def is_css_file(rel_path: str) -> bool:
     if rel_path == "src/style.css":
         return True
@@ -421,6 +449,78 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
         rel.startswith("src/") and rel.endswith((".ts", ".tsx")) for rel in files
     )
     has_style_gate_script = any(rel in STYLE_GATE_SCRIPTS for rel in files)
+    has_non_doc_file = any(not is_pure_doc_file(rel) for rel in files)
+
+    go_packages: list[str] = []
+    has_go_embed = False
+    if go_full:
+        go_packages = ["./..."]
+    else:
+        need_go = (
+            has_go_file
+            or has_locales
+            or has_internal_readme
+            or "src/styles/tokens.css" in files
+            or any(is_desktop_contract_file(rel) for rel in files)
+            or has_non_doc_file
+        )
+        if need_go:
+            graph = load_go_graph()
+            if graph is None:
+                escalation_reasons.append("go-graph-unavailable")
+                go_packages = ["./..."]
+            else:
+                seeds: set[str] = set()
+                direct_pkgs: set[str] = set()
+                fallback_all = False
+                for rel in files:
+                    if rel in graph.embed_owners:
+                        has_go_embed = True
+                        seeds.update(graph.embed_owners[rel])
+                    if rel.endswith(".go"):
+                        parent = PurePosixPath(rel).parent.as_posix()
+                        pkg = graph.dir_to_pkg.get(parent)
+                        if pkg is None:
+                            escalation_reasons.append(f"go-pkg-unresolved:{rel}")
+                            fallback_all = True
+                            break
+                        seeds.add(pkg)
+                    elif rel.startswith("locales/"):
+                        pkg = graph.dir_to_pkg.get("locales")
+                        if pkg:
+                            seeds.add(pkg)
+                    elif rel == "src/styles/tokens.css":
+                        pkg = graph.dir_to_pkg.get("internal/mediajob")
+                        if pkg:
+                            direct_pkgs.add(pkg)
+                    elif is_internal_readme(rel):
+                        pkg = graph.dir_to_pkg.get("internal/platform")
+                        if pkg:
+                            direct_pkgs.add(pkg)
+                    if is_desktop_contract_file(rel):
+                        root_pkg = graph.dir_to_pkg.get(".")
+                        if root_pkg:
+                            direct_pkgs.add(root_pkg)
+                    if rel.endswith("_test.go") and rel in changes.existing_files:
+                        testkit_pkg = graph.dir_to_pkg.get("internal/testkit")
+                        if testkit_pkg:
+                            direct_pkgs.add(testkit_pkg)
+
+                if fallback_all:
+                    go_packages = ["./..."]
+                elif seeds or direct_pkgs:
+                    closure: set[str] = set(seeds) | set(direct_pkgs)
+                    queue = deque(seeds)
+                    while queue:
+                        current = queue.popleft()
+                        for rev in graph.reverse_deps.get(current, ()):
+                            if rev not in closure:
+                                closure.add(rev)
+                                queue.append(rev)
+                    go_packages = sorted(
+                        (pkg_spec(p, graph) for p in closure),
+                        key=lambda s: (s == ".", s),
+                    )
 
     checks: list[CommandStep] = []
     if docs_full or has_md or has_internal_readme:
@@ -478,14 +578,23 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
                 {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
             )
         )
-    elif has_internal_readme:
-        checks.append(
-            CommandStep(
-                "check:readme-symbols",
-                ["go", "test", "./internal/platform", "-run", "TestModuleReadmeSymbols"],
-                {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
+    else:
+        if has_go_embed:
+            checks.append(
+                CommandStep(
+                    "vet:mygo",
+                    [*resolve_local_bin("mygo"), "vet", "."],
+                    {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
+                )
             )
-        )
+        if has_internal_readme:
+            checks.append(
+                CommandStep(
+                    "check:readme-symbols",
+                    ["go", "test", "./internal/platform", "-run", "TestModuleReadmeSymbols"],
+                    {"CGO_ENABLED": "0", "GOMAXPROCS": gomaxprocs_check},
+                )
+            )
 
     # 前端隐式读取依赖（node:fs / createRequire）不被 bun test --changed 的静态 import 图覆盖
     implicit_tests: list[str] = []
@@ -508,74 +617,6 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
     frontend_changed_base: str | None = None
     if not frontend_full and has_frontend:
         frontend_changed_base = changes.base_sha
-
-    go_packages: list[str] = []
-    if go_full:
-        go_packages = ["./..."]
-    else:
-        need_go = (
-            has_go_file
-            or has_locales
-            or has_internal_readme
-            or "src/styles/tokens.css" in files
-            or any(is_desktop_contract_file(rel) for rel in files)
-        )
-        if need_go:
-            graph = load_go_graph()
-            if graph is None:
-                escalation_reasons.append("go-graph-unavailable")
-                go_packages = ["./..."]
-            else:
-                seeds: set[str] = set()
-                direct_pkgs: set[str] = set()
-                fallback_all = False
-                for rel in files:
-                    if rel in graph.embed_owners:
-                        seeds.update(graph.embed_owners[rel])
-                    if rel.endswith(".go"):
-                        parent = PurePosixPath(rel).parent.as_posix()
-                        pkg = graph.dir_to_pkg.get(parent)
-                        if pkg is None:
-                            escalation_reasons.append(f"go-pkg-unresolved:{rel}")
-                            fallback_all = True
-                            break
-                        seeds.add(pkg)
-                    elif rel.startswith("locales/"):
-                        pkg = graph.dir_to_pkg.get("locales")
-                        if pkg:
-                            seeds.add(pkg)
-                    elif rel == "src/styles/tokens.css":
-                        pkg = graph.dir_to_pkg.get("internal/mediajob")
-                        if pkg:
-                            direct_pkgs.add(pkg)
-                    elif is_internal_readme(rel):
-                        pkg = graph.dir_to_pkg.get("internal/platform")
-                        if pkg:
-                            direct_pkgs.add(pkg)
-                    if is_desktop_contract_file(rel):
-                        root_pkg = graph.dir_to_pkg.get(".")
-                        if root_pkg:
-                            direct_pkgs.add(root_pkg)
-                    if rel.endswith("_test.go") and rel in changes.existing_files:
-                        testkit_pkg = graph.dir_to_pkg.get("internal/testkit")
-                        if testkit_pkg:
-                            direct_pkgs.add(testkit_pkg)
-
-                if fallback_all:
-                    go_packages = ["./..."]
-                elif seeds or direct_pkgs:
-                    closure: set[str] = set(seeds) | set(direct_pkgs)
-                    queue = deque(seeds)
-                    while queue:
-                        current = queue.popleft()
-                        for rev in graph.reverse_deps.get(current, ()):
-                            if rev not in closure:
-                                closure.add(rev)
-                                queue.append(rev)
-                    go_packages = sorted(
-                        (pkg_spec(p, graph) for p in closure),
-                        key=lambda s: (s == ".", s),
-                    )
 
     go_trimpath = False
     go_sqlitecore_path: str | None = None

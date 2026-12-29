@@ -18,8 +18,10 @@ import multiprocessing
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -50,9 +52,11 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
 )
 SINGLE_INSTANCE = "single-instance"
 BUILD_CACHE_ROOT = Path(tempfile.gettempdir()) / "kb-e2e-cache"
-BUILD_CACHE_MAX_ENTRIES = 4
+BUILD_CACHE_MAX_ENTRIES = 12
+BUILD_CACHE_ACTIVE_WINDOW_S = 3600.0
 BUILD_CACHE_SCHEMA_VERSION = 1
 BUILD_CACHE_META_NAME = "cache-meta.json"
+_FINGERPRINT_DIR_RE = re.compile(r"^[0-9a-f]{16}$")
 _BUILD_ENV_KEYS = ("GOFLAGS", "MYGO_LDFLAGS", "MYGO_INSPECTOR")
 _BUILD_INPUT_DIRS = ("src", "locales", "internal", "resources")
 _BUILD_INPUT_ROOT_FILES = (
@@ -107,12 +111,26 @@ def _compute_build_fingerprint(project_root: Path) -> str:
 def _prune_build_cache(keep_dir: Path) -> None:
     if not BUILD_CACHE_ROOT.is_dir():
         return
-    entries = sorted(
-        (p for p in BUILD_CACHE_ROOT.iterdir() if p.is_dir() and p != keep_dir),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    for stale in entries[BUILD_CACHE_MAX_ENTRIES - 1 :]:
+    now = time.time()
+    keep_resolved = keep_dir.resolve()
+    entries: list[tuple[float, Path]] = []
+    for p in BUILD_CACHE_ROOT.iterdir():
+        # 仅淘汰合法指纹缓存目录，避免误删活动 staging 目录或其他非缓存条目
+        if not _FINGERPRINT_DIR_RE.fullmatch(p.name):
+            continue
+        try:
+            if p.resolve() == keep_resolved:
+                continue
+            st = p.stat()
+        except OSError:
+            continue
+        if not stat.S_ISDIR(st.st_mode):
+            continue
+        entries.append((st.st_mtime, p))
+    entries.sort(key=lambda item: item[0], reverse=True)
+    for mtime, stale in entries[BUILD_CACHE_MAX_ENTRIES - 1 :]:
+        if now - mtime < BUILD_CACHE_ACTIVE_WINDOW_S:
+            continue
         shutil.rmtree(stale, ignore_errors=True)
 
 
@@ -143,8 +161,9 @@ def _build_or_reuse_cached_app(project_root: Path) -> Path:
         print(f"reusing cached debug desktop binary ({fingerprint}): {cached_bin}", flush=True)
         return cached_bin.resolve()
 
-    BUILD_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
-    staging = short_temp_dir("kb-e2e-stage-", base=BUILD_CACHE_ROOT)
+    staging_root = BUILD_CACHE_ROOT / ".staging"
+    staging_root.mkdir(parents=True, exist_ok=True)
+    staging = short_temp_dir("kb-e2e-stage-", base=staging_root)
     try:
         print(f"building debug desktop binary (CGO_ENABLED=0, cache={fingerprint})...", flush=True)
         staged_dir = Path(staging.name) / "build"

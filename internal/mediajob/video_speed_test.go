@@ -200,11 +200,8 @@ func TestVideoSpeedValidationAndBudgets(t *testing.T) {
 		t.Parallel()
 		if testing.Short() {
 			dir := t.TempDir()
-			fakeProbe := filepath.Join(dir, "fake-ffprobe.sh")
 			probeJSON := `{"format":{"duration":"3.0"},"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":3840,"height":2160,"avg_frame_rate":"60/1","duration":"3.0"}]}`
-			if err := os.WriteFile(fakeProbe, []byte("#!/bin/sh\nprintf '%s\\n' '"+probeJSON+"'\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			fakeProbe := writeStdoutFixtureBinary(t, dir, probeJSON+"\n")
 			missingFFmpeg := filepath.Join(dir, "missing-ffmpeg")
 			frozen := []mediajob.FrozenInput{{
 				SlotIndex: 0, Role: "source", Kind: "video",

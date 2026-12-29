@@ -837,14 +837,30 @@ def isolated_display(
                 stop_process(compositor)
 
 
+def _ensure_isolated_xdg_dir(env: dict[str, str], key: str, temp_path: Path, default_name: str) -> Path:
+    resolved_temp = temp_path.resolve()
+    target = resolved_temp / default_name
+    raw = env.get(key)
+    if raw:
+        candidate = Path(raw)
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            if resolved != resolved_temp and resolved.is_relative_to(resolved_temp):
+                target = resolved
+    target.mkdir(parents=True, exist_ok=True)
+    env[key] = str(target)
+    return target
+
+
 @contextmanager
 def isolated_desktop(
     temp_path: Path, env: dict[str, str], *, prepare_environment: Callable[[Path, dict[str, str]], None] | None = None,
     content_size: str = "1280x860", monitor_size: str = "1440x1000", disable_dmabuf: bool = True,
 ):
     """组合初始化隔离配置目录、前置钩子、D-Bus、SNI Watcher、PipeWire 与无头 mutter"""
-    Path(env.setdefault("XDG_CONFIG_HOME", str(temp_path / "config"))).mkdir(parents=True, exist_ok=True)
-    Path(env.setdefault("XDG_DATA_HOME", str(temp_path / "data"))).mkdir(parents=True, exist_ok=True)
+    # 共享桌面可能直接传入 os.environ.copy()，强制收口到 temp_path 内避免桌面服务继承宿主 XDG 目录
+    _ensure_isolated_xdg_dir(env, "XDG_CONFIG_HOME", temp_path, "config")
+    _ensure_isolated_xdg_dir(env, "XDG_DATA_HOME", temp_path, "data")
     env.setdefault("KUROBAKO_LOOPBACK_ONLY", "1")
     _prepare_isolated_runtime(temp_path, env, strip_session_bus=True)
     # 在隔离总线和合成器启动前执行钩子，使总线激活服务与 mutter 继承预设环境
