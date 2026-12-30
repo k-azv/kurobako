@@ -473,9 +473,16 @@ def _select_settings_language(automation: Automation, option: str) -> None:
     dom.wait_selector(automation, option_selector, f"language option {option}", visible=True)
     dom.real_click(automation, option_selector)
     try:
+        # Base UI Select 在触发器获焦后会置 forceMount=true 并保留隐藏的 popup 节点，
+        # 因此同时校验触发器已关闭、无打开/退场态且弹窗几何尺寸归零（或已卸载）
         wait_for(
             automation,
-            "return !document.querySelector('[data-testid=settings-language-popup]');",
+            "const t=document.querySelector('[data-testid=settings-language-trigger]');"
+            "const p=document.querySelector('[data-testid=settings-language-popup]');"
+            "if(!t||t.hasAttribute('data-popup-open'))return false;"
+            "if(!p)return true;"
+            "const r=p.getBoundingClientRect();"
+            "return !p.hasAttribute('data-open')&&!p.hasAttribute('data-ending-style')&&r.width===0&&r.height===0;",
             f"language option {option} popup close",
         )
     except AssertionError as cause:
