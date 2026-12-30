@@ -546,7 +546,7 @@ func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
 			{Text: "粗细对比", StartMS: 500, EndMS: 1000, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightBold, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 			{Text: "浅框黑字", StartMS: 1000, EndMS: 1500, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorBlack, Backdrop: mediajob.OverlayBackdropBox, OpacityPct: 100},
 			{Text: "半透白字", StartMS: 1500, EndMS: 2000, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 40},
-			{Text: `A{\b1\c&H0000FF&}B\Nend`, StartMS: 2000, EndMS: 2800, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 12, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
+			{Text: `{\c&H0000FF&}A\NB`, StartMS: 2000, EndMS: 2800, PositionXPermille: 500, PositionYPermille: 500, FontSizePct: 7, FontWeight: mediajob.OverlayWeightNormal, Color: mediajob.OverlayColorWhite, Backdrop: mediajob.OverlayBackdropNone, OpacityPct: 100},
 		}
 		call, _, err := runOverlayText(t, f, "proj-styles", src, items)
 		if err != nil {

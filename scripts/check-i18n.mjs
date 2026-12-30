@@ -27,12 +27,18 @@ const PROTOCOL_BINDING_EXEMPT_KEY_PATTERN = /^providers/;
 const TEACHING_FLUFF_PATTERN = /以开始处理|按 Enter 换行|按 Shift\+Enter|温馨提示：/i;
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const MYGO_BINARY = path.join(
-  PROJECT_ROOT,
-  "node_modules",
-  ".bin",
-  process.platform === "win32" ? "mygo.cmd" : "mygo",
-);
+function resolveMygoBinary(rootDir) {
+  const candidates =
+    process.platform === "win32" ? ["mygo.exe", "mygo.cmd", "mygo"] : ["mygo"];
+  for (const baseDir of [rootDir, PROJECT_ROOT]) {
+    const binDir = path.join(baseDir, "node_modules", ".bin");
+    for (const name of candidates) {
+      const fullPath = path.join(binDir, name);
+      if (fs.existsSync(fullPath)) return fullPath;
+    }
+  }
+  return path.join(PROJECT_ROOT, "node_modules", ".bin", candidates[0]);
+}
 const WARNING_PATTERN = /\bwarning:/i;
 
 function readCatalogMessage(entry) {
@@ -133,11 +139,12 @@ function validateCatalogFiles(rootDir) {
 }
 
 function runMygoCheck(rootDir) {
-  const result = spawnSync(MYGO_BINARY, ["i18n", "check"], {
+  const mygoBinary = resolveMygoBinary(rootDir);
+  const result = spawnSync(mygoBinary, ["i18n", "check"], {
     cwd: rootDir,
     encoding: "utf8",
     env: process.env,
-    shell: process.platform === "win32",
+    shell: process.platform === "win32" && /\.(?:cmd|bat)$/i.test(mygoBinary),
   });
   if (result.error) {
     throw new Error(`[check:i18n] 无法执行 mygo i18n check: ${result.error.message}`);

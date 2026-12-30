@@ -35,7 +35,8 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { collectDesignSheetItemsFromNodes } from "@/components/shared/designSheetDraft";
-import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
+import { formatConjunctionList } from "@/lib/formatters";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { resolveCanvasGroupColor, type CanvasGroupColorKey } from "./canvasGroupColors";
@@ -102,12 +103,7 @@ export function selectionMenuDeleteLabel(targets: SelectionMenuTargets): string 
   if (targets.nodeIDs.length)
     counts.push(messages.canvasSelectionNodeCount(targets.nodeIDs.length));
   if (targets.edges.length) counts.push(messages.canvasSelectionEdgeCount(targets.edges.length));
-  const localeTag = activeLocale();
-  const items = new Intl.ListFormat(localeTag, {
-    type: "conjunction",
-    style: localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long",
-  }).format(counts);
-  return messages.canvasMenuDeleteSelection(items);
+  return messages.canvasMenuDeleteSelection(formatConjunctionList(counts));
 }
 
 type CanvasMenuBase = {
