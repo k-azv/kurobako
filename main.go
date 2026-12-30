@@ -44,6 +44,12 @@ func main() {
 		return
 	}
 
+	if override := os.Getenv("KUROBAKO_USER_DATA_DIR"); override != "" {
+		if err := os.MkdirAll(override, 0o755); err != nil {
+			log.Fatal().Err(err).Msg("create override user data directory")
+		}
+		mygo.App.SetPath(mygo.PathUserData, override)
+	}
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		log.Fatal().Err(err).Msg("resolve user data directory")

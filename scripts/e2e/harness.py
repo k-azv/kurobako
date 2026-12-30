@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""桌面端无头 E2E 隔离环境、Automation 客户端与进程生命周期管理
+"""桌面端 E2E 隔离环境、平台能力声明、Automation 客户端与进程生命周期管理
 
-仅允许隔离会话总线、SNI Watcher、PipeWire 虚拟音频与无头 mutter，严禁连接宿主桌面
+Linux 下仅允许隔离会话总线、SNI Watcher、PipeWire 虚拟音频与无头 mutter，严禁连接宿主桌面；
+macOS / Windows 下在隔离临时数据目录中直接运行于当前桌面会话（面向专用 CI runner）
 """
 
 from __future__ import annotations
@@ -22,11 +23,99 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 
 UNIX_SOCKET_PATH_MAX = 108
 NULL_SINK_NAME = "kurobako-e2e-null"
+
+# 显式平台能力标签：用于集中声明套件/子用例依赖并在运行器中强制汇报 SKIPPED
+CAP_TRUSTED_INPUT = "trusted_input"
+CAP_LINUX_TRAY = "linux_tray"
+CAP_WAYLAND_CLIPBOARD = "wayland_clipboard"
+CAP_FONTCONFIG = "fontconfig"
+CAP_POSIX_PERMS = "posix_perms"
+
+ALL_CAPABILITIES: frozenset[str] = frozenset(
+    {
+        CAP_TRUSTED_INPUT,
+        CAP_LINUX_TRAY,
+        CAP_WAYLAND_CLIPBOARD,
+        CAP_FONTCONFIG,
+        CAP_POSIX_PERMS,
+    }
+)
+
+
+def available_capabilities() -> frozenset[str]:
+    if sys.platform.startswith("linux"):
+        return ALL_CAPABILITIES
+    if sys.platform == "darwin":
+        return frozenset({CAP_POSIX_PERMS})
+    return frozenset()
+
+
+def missing_capabilities(required: Iterable[str]) -> tuple[str, ...]:
+    avail = available_capabilities()
+    return tuple(cap for cap in required if cap not in avail)
+
+
+class SkipSuite(Exception):
+    """由套件主动抛出，通知运行器按显式原因记为 SKIPPED"""
+
+    def __init__(self, reason: str, *, missing: tuple[str, ...] = ()) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.missing = missing
+
+
+@dataclass(frozen=True)
+class SubSkip:
+    check: str
+    capability: str
+    reason: str
+
+
+def platform_go_os_arch() -> tuple[str, str]:
+    if sys.platform.startswith("linux"):
+        goos = "linux"
+    elif sys.platform == "darwin":
+        goos = "darwin"
+    elif sys.platform == "win32":
+        goos = "windows"
+    else:
+        raise RuntimeError(f"unsupported platform: {sys.platform}")
+    arch = {
+        "x86_64": "amd64",
+        "amd64": "amd64",
+        "aarch64": "arm64",
+        "arm64": "arm64",
+    }.get(platform.machine().lower())
+    if not arch:
+        raise RuntimeError(f"unsupported architecture: {platform.machine()}")
+    return goos, arch
+
+
+def platform_binary_relpath() -> Path:
+    goos, arch = platform_go_os_arch()
+    target = f"{goos}-{arch}"
+    if goos == "darwin":
+        return Path(target) / "kurobako.app" / "Contents" / "MacOS" / "kurobako"
+    if goos == "windows":
+        return Path(target) / "kurobako.exe"
+    return Path(target) / "kurobako"
+
+
+def _resolve_mygo_cli(project_root: Path) -> list[str]:
+    bin_dir = project_root / "node_modules" / ".bin"
+    names = ("mygo.exe", "mygo.cmd", "mygo") if os.name == "nt" else ("mygo",)
+    for name in names:
+        candidate = bin_dir / name
+        if candidate.is_file():
+            return [str(candidate)]
+    if found := shutil.which("mygo"):
+        return [found]
+    return ["go", "tool", "mygo"]
 
 PIPEWIRE_CONFIG = f"""
 context.properties = {{ core.daemon = true, core.name = pipewire-0, default.clock.rate = 48000, default.clock.quantum = 1024 }}
@@ -63,8 +152,18 @@ def require_short_unix_socket(path: str | Path) -> str | Path:
 
 
 def short_temp_dir(prefix: str = "kb-e2e-", base: str | Path | None = None) -> tempfile.TemporaryDirectory[str]:
-    # 默认建在 /tmp 短路径下，避免宿主长 TMPDIR 突破 108 字节 sockaddr_un 上限
-    resolved = str(base) if base is not None else ("/tmp" if Path("/tmp").is_dir() else None)
+    # 默认建在短路径下，避免宿主长 TMPDIR 突破 108 字节 sockaddr_un 上限
+    if base is not None:
+        resolved: str | None = str(base)
+    elif os.name == "nt":
+        resolved = None
+        for cand in (os.environ.get("RUNNER_TEMP"), r"C:\Temp"):
+            if cand and len(cand) <= 40:
+                Path(cand).mkdir(parents=True, exist_ok=True)
+                resolved = cand
+                break
+    else:
+        resolved = "/tmp" if Path("/tmp").is_dir() else None
     return tempfile.TemporaryDirectory(dir=resolved, prefix=prefix)
 
 
@@ -74,20 +173,17 @@ def default_screenshot(suite_name: str) -> Path:
 
 def build_app(output_dir: Path, root: Path | None = None) -> Path:
     project_root = (root or Path(__file__).resolve().parent.parent.parent).resolve()
-    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
-    if not arch:
-        raise RuntimeError(f"unsupported architecture: {platform.machine()}")
     # 剥离父进程注入的 MYGO_NATIVE_SQLITECORE，防止绕过打包产物的原生 SQLite 动态库完整性校验
     env = os.environ.copy()
     env.pop("MYGO_NATIVE_SQLITECORE", None)
     env["CGO_ENABLED"] = "0"
     subprocess.run(
-        [str(project_root / "node_modules/.bin/mygo"), "build", "-debug", "-skip-installer", "-o", str(output_dir)],
+        [*_resolve_mygo_cli(project_root), "build", "-debug", "-skip-installer", "-skip-dmg", "-o", str(output_dir)],
         cwd=project_root,
         env=env,
         check=True,
     )
-    binary = output_dir / f"linux-{arch}" / "kurobako"
+    binary = output_dir / platform_binary_relpath()
     if not binary.is_file():
         raise RuntimeError(f"desktop build did not produce binary: {binary}")
     return binary.resolve()
@@ -95,7 +191,7 @@ def build_app(output_dir: Path, root: Path | None = None) -> Path:
 
 @dataclass
 class SuiteContext:
-    """运行器传入各领域套件的上下文，统一管理二进制路径与产物目录"""
+    """运行器传入各领域套件的上下文，统一管理二进制路径、产物目录与显式跳过记录"""
 
     app: Path
     suite_name: str
@@ -104,6 +200,15 @@ class SuiteContext:
     screenshot_path: Path | None = None
     scene_dir: Path | None = None
     extra_env: dict[str, str] = field(default_factory=dict)
+    capabilities: frozenset[str] = field(default_factory=available_capabilities)
+    sub_skips: list[SubSkip] = field(default_factory=list)
+
+    def has_capability(self, capability: str) -> bool:
+        return capability in self.capabilities
+
+    def record_skip(self, check: str, capability: str, reason: str) -> None:
+        self.sub_skips.append(SubSkip(check=check, capability=capability, reason=reason))
+        print(f"[SKIP-CHECK] {self.suite_name}.{check}: missing {capability} ({reason})", flush=True)
 
     def make_temp_dir(self, prefix: str | None = None) -> tempfile.TemporaryDirectory[str]:
         return short_temp_dir(prefix or f"kb-{self.suite_name[:8]}-", base=self.temp_root)
@@ -288,12 +393,76 @@ def _prepare_isolated_runtime(temp_path: Path, env: dict[str, str], *, strip_ses
 
 
 def _popen_session(argv: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
+    if os.name == "nt":
+        flags = int(kwargs.pop("creationflags", 0)) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        return subprocess.Popen(argv, creationflags=flags, **kwargs)
     process = subprocess.Popen(with_pdeathsig(argv), start_new_session=True, **kwargs)
     setattr(process, "_kurobako_own_pgid", True)
     return process
 
 
+popen_session = _popen_session
+
+
+def is_pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        kernel32 = getattr(ctypes, "windll", None)
+        if kernel32 is None:
+            return False
+        handle = kernel32.kernel32.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == 259
+        finally:
+            kernel32.kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def kill_process_hard(process: subprocess.Popen[Any], timeout: float = 5.0) -> None:
+    """跨平台模拟进程硬崩溃（POSIX SIGKILL 整组 / Windows taskkill /F /T）"""
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                check=False,
+            )
+        except OSError:
+            try:
+                process.kill()
+            except OSError:
+                pass
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            try:
+                process.kill()
+            except OSError:
+                pass
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def _pgid_alive(pgid: int) -> bool:
+    if os.name == "nt":
+        return False
     try:
         os.killpg(pgid, 0)
         return True
@@ -302,7 +471,35 @@ def _pgid_alive(pgid: int) -> bool:
 
 
 def stop_process(process: subprocess.Popen[Any], timeout: float = 3.0) -> None:
-    """优先按进程组发送 SIGTERM，超时后 SIGKILL 回收全部后代进程"""
+    """优先按进程组/进程树优雅终止，超时后强杀回收全部后代进程"""
+    if os.name == "nt":
+        if process.poll() is not None:
+            return
+        try:
+            process.terminate()
+            process.wait(timeout=timeout)
+            return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        except OSError:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            pass
+        return
+
     leader_exited = process.poll() is not None
     pgid: int | None = None
     if not leader_exited:
@@ -412,10 +609,13 @@ def make_app_env(
     require_short_unix_socket(socket_path)
     config_home.mkdir(parents=True, exist_ok=True)
     data_home.mkdir(parents=True, exist_ok=True)
+    user_data_dir = config_home / "Kurobako"
+    user_data_dir.mkdir(parents=True, exist_ok=True)
     env = {
         **base_env,
         "XDG_CONFIG_HOME": str(config_home),
         "XDG_DATA_HOME": str(data_home),
+        "KUROBAKO_USER_DATA_DIR": str(user_data_dir),
         "MYGO_AUTOMATION": str(socket_path),
         "KUROBAKO_LOOPBACK_ONLY": "1",
         "MYGO_LOCALE": "zh-Hans",
@@ -613,16 +813,17 @@ def _open_tray_menu(pid: int, address: str | None) -> tuple[Any, Any, Any]:
     bus = dbus.bus.BusConnection(address) if address else dbus.SessionBus()
     try:
         dbus_obj = bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus")
-        service = None
+        services: list[str] = []
         for name in (str(n) for n in bus.list_names() if str(n).startswith(":")):
             try:
                 if dbus_obj.GetConnectionUnixProcessID(name, dbus_interface="org.freedesktop.DBus") == pid:
-                    service = name
-                    break
+                    services.append(name)
             except dbus.DBusException:
                 continue
-        if service is None:
+        if not services:
             raise AssertionError("application has no session bus connection")
+        # 同进程可能存在多个 D-Bus 连接（如 GTK/AppIndicator 主循环连接与辅助只发连接），按序号逐一探测并跳过耗时 Introspect
+        services.sort(key=lambda n: tuple(int(p) for p in n.lstrip(":").split(".") if p.isdigit()))
 
         watcher = bus.get_object("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher")
         registered = [
@@ -631,18 +832,25 @@ def _open_tray_menu(pid: int, address: str | None) -> tuple[Any, Any, Any]:
             )
         ]
         item = None
-        for path in (v for v in registered if v.startswith("/")):
-            try:
-                props = dbus.Interface(bus.get_object(service, path), "org.freedesktop.DBus.Properties").GetAll("org.kde.StatusNotifierItem")
-            except dbus.DBusException:
-                continue
-            if str(props.get("Id", "")).startswith(f"mygo-{pid}-"):
-                item = props
+        matched_service = None
+        for service in services:
+            for path in (v for v in registered if v.startswith("/")):
+                try:
+                    props = dbus.Interface(
+                        bus.get_object(service, path, introspect=False), "org.freedesktop.DBus.Properties"
+                    ).GetAll("org.kde.StatusNotifierItem", timeout=2)
+                except dbus.DBusException:
+                    continue
+                if str(props.get("Id", "")).startswith(f"mygo-{pid}-"):
+                    item = props
+                    matched_service = service
+                    break
+            if item is not None:
                 break
-        if item is None:
+        if item is None or matched_service is None:
             raise AssertionError("application tray item is not registered")
 
-        menu_iface = dbus.Interface(bus.get_object(service, str(item["Menu"])), "com.canonical.dbusmenu")
+        menu_iface = dbus.Interface(bus.get_object(matched_service, str(item["Menu"])), "com.canonical.dbusmenu")
         return bus, menu_iface, dbus
     except BaseException:
         if address:
@@ -662,9 +870,9 @@ def _collect_menu_labels(node: Any, labels: list[str]) -> None:
 def tray_menu_labels(pid: int, bus_address: str | None = None) -> list[str]:
     """读取应用托盘菜单标签，用于验证语言热重建而不触发菜单动作"""
     address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
-    bus, menu_iface, _ = _open_tray_menu(pid, address)
+    bus, menu_iface, dbus = _open_tray_menu(pid, address)
     try:
-        _, layout = menu_iface.GetLayout(0, -1, [])
+        _, layout = menu_iface.GetLayout(0, -1, dbus.Array([], signature="s"))
         labels: list[str] = []
         _collect_menu_labels(layout, labels)
         return labels
@@ -678,7 +886,7 @@ def restore_from_tray(pid: int, automation: Automation | None = None, *, label: 
     address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     bus, menu_iface, dbus = _open_tray_menu(pid, address)
     try:
-        _, layout = menu_iface.GetLayout(0, -1, [])
+        _, layout = menu_iface.GetLayout(0, -1, dbus.Array([], signature="s"))
         target = find_menu_item(layout, label)
         if target is None:
             raise AssertionError(f"tray menu has no item labeled {label!r}")
@@ -857,11 +1065,20 @@ def isolated_desktop(
     temp_path: Path, env: dict[str, str], *, prepare_environment: Callable[[Path, dict[str, str]], None] | None = None,
     content_size: str = "1280x860", monitor_size: str = "1440x1000", disable_dmabuf: bool = True,
 ):
-    """组合初始化隔离配置目录、前置钩子、D-Bus、SNI Watcher、PipeWire 与无头 mutter"""
+    """组合初始化隔离配置目录与桌面会话（Linux 走无头 mutter/D-Bus/PipeWire；macOS/Windows 直启隔离数据目录）"""
     # 共享桌面可能直接传入 os.environ.copy()，强制收口到 temp_path 内避免桌面服务继承宿主 XDG 目录
-    _ensure_isolated_xdg_dir(env, "XDG_CONFIG_HOME", temp_path, "config")
+    config_home = _ensure_isolated_xdg_dir(env, "XDG_CONFIG_HOME", temp_path, "config")
     _ensure_isolated_xdg_dir(env, "XDG_DATA_HOME", temp_path, "data")
+    user_data_dir = config_home / "Kurobako"
+    user_data_dir.mkdir(parents=True, exist_ok=True)
+    env["KUROBAKO_USER_DATA_DIR"] = str(user_data_dir)
     env.setdefault("KUROBAKO_LOOPBACK_ONLY", "1")
+    env.setdefault("KUROBAKO_E2E_CONTENT_SIZE", content_size)
+    if not sys.platform.startswith("linux"):
+        if prepare_environment is not None:
+            prepare_environment(temp_path, env)
+        yield env
+        return
     _prepare_isolated_runtime(temp_path, env, strip_session_bus=True)
     # 在隔离总线和合成器启动前执行钩子，使总线激活服务与 mutter 继承预设环境
     if prepare_environment is not None:
@@ -894,8 +1111,11 @@ class AppSession:
                 except Exception:
                     pass
         finally:
+            from . import db
+
             self.automation.close()
             stop_process(self.process)
+            db.unregister_pid_data_dir(self.pid)
             try:
                 self.log_file.close()
             except OSError:
@@ -905,12 +1125,18 @@ class AppSession:
 def start_app(
     app: Path, env: dict[str, str], socket_path: str | Path, log_path: Path, *, socket_timeout: float = 20.0, wait_selector: str | None = None
 ) -> AppSession:
+    from . import db
+
     sock = Path(require_short_unix_socket(socket_path))
     if sock.exists():
         sock.unlink()
     child_env = {**env, "MYGO_AUTOMATION": str(sock)}
     log_file = log_path.open("w")
     process = _popen_session([str(app)], cwd=app.parent, env=child_env, stdout=log_file, stderr=subprocess.STDOUT)
+    if data_dir := child_env.get("KUROBAKO_USER_DATA_DIR"):
+        db.register_pid_data_dir(process.pid, Path(data_dir))
+    elif config_home := child_env.get("XDG_CONFIG_HOME"):
+        db.register_pid_data_dir(process.pid, Path(config_home) / "Kurobako")
     automation: Automation | None = None
     try:
         wait_for_socket(sock, process, timeout=socket_timeout)
@@ -923,6 +1149,7 @@ def start_app(
         if automation is not None:
             automation.close()
         stop_process(process)
+        db.unregister_pid_data_dir(process.pid)
         log_file.flush()
         log_file.close()
         if isinstance(cause, Exception):

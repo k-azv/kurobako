@@ -13,12 +13,16 @@ import zlib
 from e2e import db, dom, providers
 from e2e.fake_provider import FakeProviderServer
 from e2e.harness import (
+    CAP_TRUSTED_INPUT,
     Automation,
     SuiteContext,
     isolated_desktop,
     run_in_desktop,
     wait_for,
 )
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = (CAP_TRUSTED_INPUT,)
 from e2e.image_angle_flow import run_image_angle_flow, run_image_angle_narrow_i18n_flow
 from e2e.image_annotate_flow import run_image_annotate_flow
 from e2e.image_editor_helpers import (

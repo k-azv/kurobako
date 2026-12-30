@@ -11,6 +11,7 @@ from typing import Any
 
 from e2e import batch_export_flow, db, dom, media_fixtures, providers
 from e2e.harness import (
+    CAP_TRUSTED_INPUT,
     Automation,
     SuiteContext,
     isolated_desktop,
@@ -18,6 +19,9 @@ from e2e.harness import (
     run_two_phase_suite,
     wait_for,
 )
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = (CAP_TRUSTED_INPUT,)
 from e2e.remote_desktop import (
     BTN_RIGHT,
     RemoteDesktopSession,
@@ -169,9 +173,9 @@ def _select_box(automation: Automation, selected_ids: list[str]) -> None:
 
 def _install_deferred_export(automation: Automation) -> None:
     automation.eval(
-        "(()=>{const h=window.webkit.messageHandlers.mygo;"
+        f"(()=>{{const h={dom.MYGO_BRIDGE_JS};"
         "if(!window.__e2eExport){const orig=h.postMessage.bind(h);"
-        "window.__e2eExport={orig,pending:null,count:0};"
+        "window.__e2eExport={handler:h,orig,pending:null,count:0};"
         "h.postMessage=(msg)=>{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
         "if(p.m==='MediaFiles.ChooseExportPath'){window.__e2eExport.count+=1;window.__e2eExport.pending=p;return;}"
         "return orig(msg);};}window.__e2eExport.pending=null;window.__e2eExport.count=0;return true;})()"
@@ -187,7 +191,7 @@ def _resolve_deferred_export(automation: Automation, target: str | Path) -> None
 
 def _uninstall_deferred_export(automation: Automation) -> None:
     automation.eval(
-        "if(window.__e2eExport){window.webkit.messageHandlers.mygo.postMessage=window.__e2eExport.orig;delete window.__e2eExport;}return true;"
+        "if(window.__e2eExport){window.__e2eExport.handler.postMessage=window.__e2eExport.orig;delete window.__e2eExport;}return true;"
     )
 
 

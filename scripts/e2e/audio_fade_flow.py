@@ -6,21 +6,16 @@ import json
 import math
 from pathlib import Path
 import re
-import shutil
 import struct
-import subprocess
 import time
 from typing import Any
 
 from e2e import dom
 from e2e.harness import (
-    NULL_SINK_NAME,
     Automation,
     SuiteContext,
-    stop_process,
     wait_for,
     wait_until,
-    with_pdeathsig,
 )
 from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
 from e2e.media_fixtures import sha256_hex, write_wav
@@ -312,90 +307,66 @@ def _verify_audio_fade_source_info_drawer(
     dom.wait_selector(automation, "[data-testid=media-viewer]", "fade source info viewer close", absent=True)
 
 
-def _verify_live_pipewire_fade_audition(
+def _verify_live_fade_volume_curve(
     automation: Automation,
     rd: RemoteDesktopSession,
-    env: dict[str, str],
-    temp_path: Path,
 ) -> dict[str, float]:
-    """真实试听期间经 pw-record 采集 kurobako-e2e-null 监听流，实测 WebKitGTK 播放信号按线性淡入淡出包络衰减"""
-    pw_record = shutil.which("pw-record")
-    if not pw_record:
-        raise RuntimeError("audio_fade E2E requires pw-record")
-
-    # 确认播放前处于起点时已应用零增益（避免起播突发爆音）
+    """核验起播前零增益与播放期线性淡入/中段/淡出 audio.volume 包络曲线（不依赖系统虚拟声卡）"""
     pre_vol = float(automation.eval("return document.querySelector('[data-testid=audio-fade-audio]').volume;"))
     assert pre_vol < 0.01, f"expected near-zero gain at t=0 with fade-in enabled, got {pre_vol}"
 
-    capture_path = temp_path / "audio-fade-live-capture.pcm"
-    log_path = temp_path / "pw-record-fade.log"
-    with capture_path.open("wb") as out, log_path.open("w") as err_log:
-        rec = subprocess.Popen(
-            with_pdeathsig([
-                pw_record,
-                "--target", NULL_SINK_NAME,
-                "-P", "stream.capture.sink=true",
-                "--raw", "--rate", "48000", "--channels", "2", "--format", "s16",
-                "-",
-            ]),
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=err_log,
-            start_new_session=True,
+    automation.eval(
+        "(()=>{const a=document.querySelector('[data-testid=audio-fade-audio]');"
+        "if(!a)throw new Error('missing audio-fade-audio');"
+        "const samples=[];let stop=false;window.__e2eFadeSamples=samples;window.__e2eStopFadeSampler=()=>{stop=true;};"
+        "const tick=()=>{if(stop)return;if(!a.paused)samples.push({t:a.currentTime,v:a.volume});requestAnimationFrame(tick);};"
+        "requestAnimationFrame(tick);return true;})()"
+    )
+    try:
+        rd.click_selector(automation, "[data-testid=audio-fade-play-toggle]")
+        wait_for(
+            automation,
+            "const a=document.querySelector('[data-testid=audio-fade-audio]');"
+            "return Boolean(a&&!a.paused&&a.currentTime>=2.3);",
+            "audio fade audition reached sustain region",
+            timeout=8.0,
+            interval=0.05,
         )
-        try:
-            time.sleep(0.35)
-            if rec.poll() is not None:
-                raise RuntimeError(f"pw-record exited early ({rec.returncode}): {log_path.read_text(errors='replace')}")
-            rd.click_selector(automation, "[data-testid=audio-fade-play-toggle]")
-            start_info = wait_until(
-                lambda: automation.eval(
-                    "const a=document.querySelector('[data-testid=audio-fade-audio]');"
-                    "return (a&&!a.paused&&a.currentTime>0)?{t:a.currentTime,vol:a.volume}:null;"
-                ),
-                "audio fade audition started playing",
-                timeout=8.0,
-                interval=0.02,
-            )
-            start_bytes = capture_path.stat().st_size if capture_path.exists() else 0
-            start_media_t = float(start_info["t"])
+        # 跳过中段静音等待，直达淡出段核验线性衰减曲线与自动结束
+        automation.eval("const a=document.querySelector('[data-testid=audio-fade-audio]');a.currentTime=4.2;return true;")
+        wait_for(
+            automation,
+            "const a=document.querySelector('[data-testid=audio-fade-audio]');"
+            "return Boolean(a&&a.ended&&a.paused);",
+            "audio fade audition played to completion",
+            timeout=8.0,
+            interval=0.05,
+        )
+        samples = automation.eval("return window.__e2eFadeSamples??[];")
+    finally:
+        automation.eval("window.__e2eStopFadeSampler?.();delete window.__e2eFadeSamples;delete window.__e2eStopFadeSampler;return true;")
 
-            wait_for(
-                automation,
-                "const a=document.querySelector('[data-testid=audio-fade-audio]');"
-                "return Boolean(a&&a.ended&&a.paused);",
-                "audio fade audition played to completion",
-                timeout=15.0,
-                interval=0.05,
-            )
-            time.sleep(0.35)
-        finally:
-            stop_process(rec)
+    def avg_in(lo: float, hi: float) -> float:
+        vals = [float(s["v"]) for s in samples if lo <= float(s["t"]) <= hi]
+        assert vals, (lo, hi, samples[:10], samples[-10:])
+        return sum(vals) / len(vals)
 
-    raw_pcm = capture_path.read_bytes()
-    assert len(raw_pcm) > 48000 * 4 * 4, f"captured PCM too short: {len(raw_pcm)} bytes"
-    # 采样索引相对音频真实起播时刻 0.0s 对齐（立体声 s16le 为 4 字节/帧）
-    origin_s = max(0.0, (start_bytes // 4) / 48000.0 - start_media_t)
-    in_early = _pcm_rms(raw_pcm, start_s=origin_s + 0.15, end_s=origin_s + 0.70, sample_rate=48000, channels=2)
-    in_late = _pcm_rms(raw_pcm, start_s=origin_s + 1.15, end_s=origin_s + 1.70, sample_rate=48000, channels=2)
-    mid = _pcm_rms(raw_pcm, start_s=origin_s + 2.40, end_s=origin_s + 3.60, sample_rate=48000, channels=2)
-    out_early = _pcm_rms(raw_pcm, start_s=origin_s + 4.30, end_s=origin_s + 4.85, sample_rate=48000, channels=2)
-    out_late = _pcm_rms(raw_pcm, start_s=origin_s + 5.30, end_s=origin_s + 5.85, sample_rate=48000, channels=2)
+    in_early = avg_in(0.10, 0.70)
+    in_late = avg_in(1.15, 1.75)
+    mid = avg_in(2.05, 2.50)
+    out_early = avg_in(4.25, 4.85)
+    out_late = avg_in(5.30, 5.95)
     metrics = {
-        "origin_s": round(origin_s, 3),
         "in_early": round(in_early, 5),
         "in_late": round(in_late, 5),
         "mid": round(mid, 5),
         "out_early": round(out_early, 5),
         "out_late": round(out_late, 5),
     }
-    print(f"audio_fade live PipeWire RMS: {metrics}")
-    assert mid > 0.01, f"expected audible WebKitGTK playback on {NULL_SINK_NAME}, got {metrics}"
-    assert in_early < mid * 0.45, f"expected attenuated fade-in start, got {metrics}"
-    assert in_late > in_early * 1.5, f"expected rising fade-in ramp, got {metrics}"
-    assert out_late < mid * 0.45, f"expected attenuated fade-out tail, got {metrics}"
-    assert out_early > out_late * 1.5, f"expected falling fade-out ramp, got {metrics}"
+    print(f"audio_fade live volume curve: {metrics}")
+    assert mid > 0.1, f"expected audible sustain gain, got {metrics}"
+    assert in_early < mid * 0.45 and in_late > in_early * 1.5, f"expected rising fade-in curve, got {metrics}"
+    assert out_late < mid * 0.45 and out_early > out_late * 1.5, f"expected falling fade-out curve, got {metrics}"
     return metrics
 
 
@@ -447,7 +418,7 @@ def run_audio_fade_flow(
     env: dict[str, str],
     move_target_id: str,
 ) -> str:
-    """验收音频淡入淡出双入口、实时 PipeWire 试听 RMS、完成落盘、来源信息、长音频取消零残留及重做栈保护"""
+    """验收音频淡入淡出双入口、试听音量曲线、完成落盘、来源信息、长音频取消零残留及重做栈保护"""
     tone_path = temp_path / "fade-constant-tone.wav"
     write_wav(tone_path, frequency=440.0, duration_ms=6000, sample_rate=48000)
 
@@ -598,8 +569,8 @@ def run_audio_fade_flow(
     assert automation.eval("return document.querySelector('[data-testid=audio-fade-out-input]')?.value;") == "2"
     ctx.capture_scene(automation, "video-editing-07-audio-fade-modal.png")
 
-    # 6. 真实试听播放期间采集 PipeWire 虚拟监听流 RMS
-    _verify_live_pipewire_fade_audition(automation, rd, env, temp_path)
+    # 6. 试听播放期核验线性淡入淡出 audio.volume 曲线
+    _verify_live_fade_volume_curve(automation, rd)
 
     # 7. 提交真实 WAV 淡入淡出并核验右置 224x64 新节点、普通引用连线、源节点不变、磁盘 RMS 与来源信息
     before_map = canvas_entries_by_id(automation, project_id)

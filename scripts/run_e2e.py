@@ -34,7 +34,16 @@ SUITES_DIR = SCRIPTS_DIR / "e2e" / "suites"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from e2e.harness import SuiteContext, build_app, set_parent_death_signal, short_temp_dir
+from e2e.harness import (
+    SkipSuite,
+    SuiteContext,
+    available_capabilities,
+    build_app,
+    missing_capabilities,
+    platform_binary_relpath,
+    set_parent_death_signal,
+    short_temp_dir,
+)
 
 
 SUITE_CATALOG: tuple[tuple[str, str], ...] = (
@@ -46,8 +55,8 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
     ("generation_tasks", "生产装配全链路（MiniMax 全模态媒体 + 4 协议 textStream）、双进程重启恢复与保护态挂起"),
     ("versions_and_viewer", "多版本胶片条与音频抽屉、快览与跨版导航、Asset Metadata 应用与统一项目时间线撤销"),
     ("image_editing", "共用图片编辑视口 CORS 加载、裁剪与局部重绘双图红罩校验、磁盘 PNG 逐像素保真、多模型长名称选择器几何守卫、建连回显、来源信息抽屉与撤销重做"),
-    ("video_editing", "视频抽帧、截取视频片段、音频淡入淡出、合入音轨、标题与字幕双入口、预览与烧录帧一致性、PipeWire 实时试听与磁盘 RMS 核验、本地 FFmpeg 队列进度/取消/重做栈保护及双语窄视口验收"),
-    ("a11y_and_motion", "GSettings 减弱动态即时卸载 + Mutter RemoteDesktop 可信 Tab 媒体焦点环对比"),
+    ("video_editing", "视频抽帧、截取视频片段、音频淡入淡出、合入音轨、标题与字幕双入口、预览与烧录帧一致性、试听音量曲线与磁盘 RMS 核验、本地 FFmpeg 队列进度/取消/重做栈保护及双语窄视口验收"),
+    ("a11y_and_motion", "Mutter RemoteDesktop 可信输入模态、Shift+F10 菜单焦点归还与 Tab 媒体焦点环对比"),
     ("i18n", "多语言 en/zh-Hans/en-XA 启动同步、退出确认、设置模态持久化与核心界面无漏翻/布局验收"),
 )
 SINGLE_INSTANCE = "single-instance"
@@ -78,7 +87,8 @@ def _compute_build_fingerprint(project_root: Path) -> str:
     """对影响 mygo build 产物的源码、配置与环境变量计算稳定内容指纹（含未提交与未跟踪文件）"""
     h = hashlib.sha256()
     h.update(f"schema_version={BUILD_CACHE_SCHEMA_VERSION}\n".encode())
-    h.update(f"arch={platform.machine()}\n".encode())
+    h.update(f"platform={sys.platform}\n".encode())
+    h.update(f"arch={platform.machine().lower()}\n".encode())
     for key in _BUILD_ENV_KEYS:
         h.update(f"env:{key}={os.environ.get(key, '')}\n".encode())
     rel_paths: list[Path] = []
@@ -147,12 +157,9 @@ def _is_valid_build_cache(cache_dir: Path, cached_bin: Path, fingerprint: str) -
 
 
 def _build_or_reuse_cached_app(project_root: Path) -> Path:
-    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
-    if not arch:
-        raise RuntimeError(f"unsupported architecture: {platform.machine()}")
     fingerprint = _compute_build_fingerprint(project_root)
     cache_dir = BUILD_CACHE_ROOT / fingerprint
-    cached_bin = cache_dir / f"linux-{arch}" / "kurobako"
+    cached_bin = cache_dir / platform_binary_relpath()
     if _is_valid_build_cache(cache_dir, cached_bin, fingerprint):
         try:
             cache_dir.touch(exist_ok=True)
@@ -194,12 +201,21 @@ def _build_or_reuse_cached_app(project_root: Path) -> Path:
 @dataclass
 class SuiteResult:
     name: str
-    passed: bool
+    status: str  # "passed" | "failed" | "skipped"
     duration_s: float
     stdout: str
     stderr: str
     artifacts_dir: str | None
     screenshot_path: str | None
+    skip_reason: str | None = None
+    missing_capabilities: tuple[str, ...] = ()
+    sub_skips: tuple[tuple[str, str, str], ...] = ()
+
+
+def _suite_required_capabilities(name: str) -> tuple[str, ...]:
+    mod = importlib.import_module(f"e2e.suites.{name}")
+    raw = getattr(mod, "REQUIRED_CAPABILITIES", ())
+    return tuple(str(cap) for cap in raw)
 
 
 def discover_suites() -> list[tuple[str, str, bool]]:
@@ -311,11 +327,49 @@ def _run_suite_worker(
     try:
         with redirect_stdout(out_buf), redirect_stderr(err_buf):
             mod = importlib.import_module(f"e2e.suites.{name}")
+            required = tuple(str(cap) for cap in getattr(mod, "REQUIRED_CAPABILITIES", ()))
+            if missing := missing_capabilities(required):
+                reason = f"missing platform capabilities: {', '.join(missing)}"
+                return SuiteResult(
+                    name,
+                    "skipped",
+                    time.monotonic() - started,
+                    out_buf.getvalue(),
+                    err_buf.getvalue(),
+                    artifacts_dir,
+                    screenshot,
+                    skip_reason=reason,
+                    missing_capabilities=missing,
+                )
             entry = getattr(mod, "run", None)
             if not callable(entry):
                 raise RuntimeError(f"e2e.suites.{name} missing callable run(ctx)")
             entry(ctx)
-        return SuiteResult(name, True, time.monotonic() - started, out_buf.getvalue(), err_buf.getvalue(), artifacts_dir, screenshot)
+        sub_skips = tuple((s.check, s.capability, s.reason) for s in ctx.sub_skips)
+        return SuiteResult(
+            name,
+            "passed",
+            time.monotonic() - started,
+            out_buf.getvalue(),
+            err_buf.getvalue(),
+            artifacts_dir,
+            screenshot,
+            sub_skips=sub_skips,
+        )
+    except SkipSuite as skipped:
+        sub_skips = tuple((s.check, s.capability, s.reason) for s in ctx.sub_skips)
+        return SuiteResult(
+            name,
+            "skipped",
+            time.monotonic() - started,
+            out_buf.getvalue(),
+            err_buf.getvalue(),
+            artifacts_dir,
+            screenshot,
+            skip_reason=skipped.reason,
+            missing_capabilities=skipped.missing,
+            sub_skips=sub_skips,
+        )
     except (KeyboardInterrupt, SystemExit) as cause:
         if _is_pool_worker:
             # CPython ProcessPoolExecutor 的 worker 循环会捕获任务抛出的 SystemExit 并继续取下一项任务
@@ -325,8 +379,16 @@ def _run_suite_worker(
             os._exit(code)
         raise
     except Exception:
+        sub_skips = tuple((s.check, s.capability, s.reason) for s in ctx.sub_skips)
         return SuiteResult(
-            name, False, time.monotonic() - started, out_buf.getvalue(), err_buf.getvalue() + traceback.format_exc(), artifacts_dir, screenshot
+            name,
+            "failed",
+            time.monotonic() - started,
+            out_buf.getvalue(),
+            err_buf.getvalue() + traceback.format_exc(),
+            artifacts_dir,
+            screenshot,
+            sub_skips=sub_skips,
         )
 
 
@@ -344,24 +406,44 @@ def _run_single_instance(app: Path, temp_root: Path | None, artifacts_dir: Path 
 
 
 def _print_list(discovered: list[tuple[str, str, bool]]) -> None:
+    avail = sorted(available_capabilities())
+    print(f"当前平台：{sys.platform}（可用能力：{', '.join(avail) if avail else '无平台专属能力'}）")
     print("领域套件（scripts/e2e/suites/）：")
     for name, desc, ok in discovered:
-        print(f"  {name:<22} [{'ready' if ok else 'pending':<7}] {desc}")
+        caps = _suite_required_capabilities(name) if ok else ()
+        missing = missing_capabilities(caps) if ok else ()
+        state = "pending" if not ok else ("skip" if missing else "ready")
+        cap_note = f" [requires: {', '.join(caps)}]" if caps else " [cross-platform]"
+        print(f"  {name:<22} [{state:<7}]{cap_note} {desc}")
     si_ok = (SUITES_DIR / "app_lifecycle.py").is_file()
     print(f"\n独立子入口：\n  {SINGLE_INSTANCE:<22} [{'ready' if si_ok else 'pending':<7}] 单实例锁与退出落盘屏障（供 main_linux_test.go 调用，兼容 --app 与 --temp-root）")
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    default_jobs = max(1, min(3, os.cpu_count() or 1))
-    parser = argparse.ArgumentParser(description="在隔离无头 mutter 会话中运行 Kurobako 桌面端 E2E 领域套件")
+    default_jobs = max(1, min(3, os.cpu_count() or 1)) if sys.platform.startswith("linux") else 1
+    parser = argparse.ArgumentParser(description="运行 Kurobako 桌面端 E2E 领域套件（Linux 无头隔离 / macOS & Windows 跨平台桌面）")
     parser.add_argument("targets", nargs="*", help="套件名/子串过滤，或 single-instance [app]")
     parser.add_argument("--app", default=None, help="复用已构建的调试二进制（未传时按源码指纹缓存单次 mygo build）")
     parser.add_argument("--no-cache", action="store_true", help="忽略本地源码指纹构建缓存，强制重新构建")
     parser.add_argument("--jobs", type=int, default=default_jobs, help=f"并发进程数（默认 {default_jobs}）")
-    parser.add_argument("--list", action="store_true", help="列出全部领域套件与独立子入口")
+    parser.add_argument("--list", action="store_true", help="列出全部领域套件、平台能力要求与独立子入口")
     parser.add_argument("--artifacts-dir", default=None, help="统一产物与场景截图目录")
     parser.add_argument("--screenshot", default=None, help="最终验收截图路径")
-    parser.add_argument("--temp-root", default=None, help="隔离临时目录根路径（默认 /tmp）")
+    parser.add_argument("--temp-root", default=None, help="隔离临时目录根路径（默认短临时目录）")
+    skip_group = parser.add_mutually_exclusive_group()
+    skip_group.add_argument(
+        "--strict-skips",
+        dest="strict_skips",
+        action="store_true",
+        default=sys.platform.startswith("linux"),
+        help="将任何 SKIPPED 套件或子项视为失败（Linux 默认开启，防止静默遗漏）",
+    )
+    skip_group.add_argument(
+        "--allow-skips",
+        dest="strict_skips",
+        action="store_false",
+        help="允许因显式声明的平台能力缺失而 SKIPPED（macOS / Windows 默认开启，仍强制打印完整跳过清单）",
+    )
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs 必须大于等于 1")
@@ -419,11 +501,18 @@ def main(argv: list[str] | None = None) -> int:
             shot = _screenshot_for(screenshot_base, name, len(selected))
             return (name, str(app), str(temp_root) if temp_root else None, art, str(shot) if shot else None, scene_dir)
 
+        def print_suite_status(res: SuiteResult) -> None:
+            tag = {"passed": "PASS", "failed": "FAIL", "skipped": "SKIP"}[res.status]
+            suffix = f" — {res.skip_reason}" if res.status == "skipped" and res.skip_reason else ""
+            if res.sub_skips:
+                suffix += f" ({len(res.sub_skips)} sub-check skipped)"
+            print(f"[{tag}] {res.name} ({res.duration_s:.1f}s){suffix}", flush=True)
+
         if workers == 1:
             for name in selected:
                 res = _run_suite_worker(*job_args(name))
                 results[name] = res
-                print(f"[{'PASS' if res.passed else 'FAIL'}] {res.name} ({res.duration_s:.1f}s)", flush=True)
+                print_suite_status(res)
         else:
             mp_ctx = multiprocessing.get_context("spawn")
             pool = ProcessPoolExecutor(
@@ -438,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
                 for fut in as_completed(futs):
                     res = fut.result()
                     results[res.name] = res
-                    print(f"[{'PASS' if res.passed else 'FAIL'}] {res.name} ({res.duration_s:.1f}s)", flush=True)
+                    print_suite_status(res)
             except (KeyboardInterrupt, SystemExit):
                 interrupted = True
                 _terminate_children(mp_ctx.active_children(), timeout=10.0)
@@ -446,10 +535,27 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 pool.shutdown(wait=not interrupted, cancel_futures=interrupted)
 
-        failed = [results[n] for n in selected if not results[n].passed]
-        print(f"\nE2E summary: {len(selected) - len(failed)}/{len(selected)} passed in {time.monotonic() - started:.1f}s")
+        passed = [results[n] for n in selected if results[n].status == "passed"]
+        failed = [results[n] for n in selected if results[n].status == "failed"]
+        skipped = [results[n] for n in selected if results[n].status == "skipped"]
+        sub_skips = [
+            (results[n].name, check, cap, reason)
+            for n in selected
+            for (check, cap, reason) in results[n].sub_skips
+        ]
+        print(
+            f"\nE2E summary: {len(passed)} passed, {len(failed)} failed, {len(skipped)} skipped"
+            + (f" (+{len(sub_skips)} skipped sub-checks)" if sub_skips else "")
+            + f" in {time.monotonic() - started:.1f}s"
+        )
         if artifacts_root:
             print(f"artifacts: {artifacts_root}")
+        if skipped or sub_skips:
+            print("\nSkipped items (explicit platform capability audit):")
+            for res in skipped:
+                print(f"  - suite {res.name}: {res.skip_reason}")
+            for suite_name, check, cap, reason in sub_skips:
+                print(f"  - check {suite_name}.{check}: missing {cap} ({reason})")
         for res in failed:
             print(f"\n===== FAIL: {res.name} ({res.duration_s:.1f}s) =====", file=sys.stderr)
             if res.artifacts_dir:
@@ -460,7 +566,16 @@ def main(argv: list[str] | None = None) -> int:
                 print("--- stdout ---\n" + res.stdout, file=sys.stderr, end="" if res.stdout.endswith("\n") else "\n")
             if res.stderr:
                 print("--- stderr ---\n" + res.stderr, file=sys.stderr, end="" if res.stderr.endswith("\n") else "\n")
-        return 1 if failed else 0
+        if failed:
+            return 1
+        if args.strict_skips and (skipped or sub_skips):
+            print(
+                "\nE2E strict-skips gate failed: unexpected skipped suites/checks on this platform "
+                "(pass --allow-skips only when intentionally running a partial subset)",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
     finally:
         if build_temp is not None:
             build_temp.cleanup()

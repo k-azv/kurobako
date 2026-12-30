@@ -11,6 +11,7 @@ from typing import Any
 
 from e2e.db import database_path, read_project_viewport
 from e2e.dom import (
+    MYGO_BRIDGE_JS,
     add_node,
     assert_viewport,
     back_to_projects,
@@ -34,11 +35,13 @@ from e2e.dom import (
     wait_selector,
 )
 from e2e.harness import (
+    CAP_LINUX_TRAY,
     AppSession,
     Automation,
     SuiteContext,
     isolated_desktop,
     make_app_env,
+    popen_session,
     require_short_unix_socket,
     restore_from_tray,
     run_two_phase_suite,
@@ -47,8 +50,10 @@ from e2e.harness import (
     wait_for,
     wait_for_exit,
     window_visible,
-    with_pdeathsig,
 )
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = ()
 from e2e.i18n_checks import wait_card_id_by_title, wait_card_titles
 
 
@@ -161,8 +166,8 @@ def _si_verify_second_activation(
     wait_for(automation, "return false;", "first window hidden", condition=lambda: window_visible(automation) is False)
     second_env = make_app_env(env, config, data, temp / "activation-second.sock")
     with (temp / "activation-second.log").open("w") as second_log:
-        second = subprocess.Popen(
-            with_pdeathsig([str(app)]), cwd=app.parent, env=second_env, stdout=second_log, stderr=subprocess.STDOUT, start_new_session=True
+        second = popen_session(
+            [str(app)], cwd=app.parent, env=second_env, stdout=second_log, stderr=subprocess.STDOUT
         )
         try:
             wait_for_exit(second)
@@ -309,8 +314,8 @@ def _verify_fail_closed(app: Path, temp: Path, env: dict[str, str]) -> None:
     sock = require_short_unix_socket(temp / "fail-closed.sock")
     fail_env = make_app_env(env, config, data, sock)
     with (temp / "fail-closed.log").open("w") as log:
-        process = subprocess.Popen(
-            with_pdeathsig([str(app)]), cwd=app.parent, env=fail_env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+        process = popen_session(
+            [str(app)], cwd=app.parent, env=fail_env, stdout=log, stderr=subprocess.STDOUT
         )
         try:
             deadline = time.monotonic() + 20.0
@@ -387,7 +392,7 @@ def _verify_task_popover(automation: Automation) -> None:
 
 def _verify_concurrent_saves(automation: Automation, project_id: str, name: str) -> None:
     automation.eval(
-        "const h=window.webkit.messageHandlers.mygo,orig=h.postMessage;"
+        f"const h={MYGO_BRIDGE_JS},orig=h.postMessage;"
         "window.e2eSave={handler:h,original:orig,releases:[],calls:[]};"
         "h.postMessage=msg=>{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
         "if(p.m==='Projects.RenameProject'){window.e2eSave.calls.push(p.a[1]);window.e2eSave.releases.push(()=>orig.call(h,msg));return;}"
@@ -569,7 +574,7 @@ def _verify_project_card_menu(automation: Automation, project_id: str, name: str
 def _verify_project_card_open_guard(automation: Automation, project_id: str) -> None:
     card_sel = f'[data-testid="project-card-{project_id}"]'
     automation.eval(
-        "const h=window.webkit.messageHandlers.mygo,orig=h.postMessage;window.e2eOpen={handler:h,original:orig,calls:[],releases:[]};"
+        f"const h={MYGO_BRIDGE_JS},orig=h.postMessage;window.e2eOpen={{handler:h,original:orig,calls:[],releases:[]}};"
         "h.postMessage=msg=>{const p=JSON.parse(msg.slice(msg.indexOf('{')));if(p.m==='Projects.GetProject'){"
         "window.e2eOpen.calls.push(p.a[0]);window.e2eOpen.releases.push(()=>orig.call(h,msg));return;}return orig.call(h,msg);};return true;"
     )
@@ -676,7 +681,11 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
     automation.eval("await window.mygo.window.close(); return true;")
     wait_for(automation, "return false;", "window hide", condition=lambda: window_visible(automation) is False)
     assert automation.call("windows")["windows"], "window disappeared instead of hiding"
-    restore_from_tray(pid, automation)
+    if ctx.has_capability(CAP_LINUX_TRAY):
+        restore_from_tray(pid, automation)
+    else:
+        ctx.record_skip("tray_menu_restore", CAP_LINUX_TRAY, "tray menu click requires Linux StatusNotifierWatcher")
+        automation.menu("文件", "显示 Kurobako")
     wait_for(automation, "return true;", "window restore", condition=lambda: window_visible(automation) is True)
 
     back_to_projects(automation)

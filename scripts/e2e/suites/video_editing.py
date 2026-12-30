@@ -13,12 +13,17 @@ from e2e import db, dom, providers
 from e2e.audio_fade_flow import run_audio_fade_flow, run_narrow_locale_audio_fade_flow
 from e2e.fake_provider import FakeProviderServer
 from e2e.harness import (
+    CAP_FONTCONFIG,
+    CAP_TRUSTED_INPUT,
     Automation,
     SuiteContext,
     isolated_desktop,
     run_in_desktop,
     wait_for,
 )
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = (CAP_TRUSTED_INPUT, CAP_FONTCONFIG)
 from e2e.media_fixtures import decode_png_rgba, sha256_hex
 from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
 from e2e.video_speed_flow import run_narrow_locale_video_speed_flow, run_video_speed_flow

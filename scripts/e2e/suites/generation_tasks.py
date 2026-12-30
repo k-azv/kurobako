@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import signal
-import subprocess
 import time
 from typing import Any
 
@@ -54,12 +52,17 @@ from e2e.fake_provider import FakeProviderServer
 from e2e.harness import (
     Automation,
     SuiteContext,
+    is_pid_alive,
     isolated_desktop,
+    kill_process_hard,
     make_app_env,
     start_app,
     wait_for,
     wait_until,
 )
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = ()
 from e2e.media_fixtures import wait_export_bytes, write_png
 
 
@@ -763,7 +766,7 @@ def _flow_task_controls(
     automation.eval("window.__kbQuitCalls=0;window.__kurobakoE2EConfirmQuit=()=>{window.__kbQuitCalls+=1;return false;};return true;")
     automation.menu("文件", "退出 Kurobako")
     wait_until(lambda: fake.v2_query_count("锁定及放弃") > q_before, "polling continues after canceled quit", timeout=10.0)
-    os.kill(pid, 0)
+    assert is_pid_alive(pid), f"process {pid} exited after canceled quit"
     assert automation.eval("return window.__kbQuitCalls;") == 1
     assert mygo_call(automation, "Generation.GetTask", running_task["id"])["status"] == "running"
 
@@ -891,14 +894,7 @@ def _queue_protected_task(
 
 
 def _force_kill_session(session: Any) -> None:
-    try:
-        os.killpg(session.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    try:
-        session.process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        pass
+    kill_process_hard(session.process, timeout=5.0)
     session.close(graceful=False)
 
 

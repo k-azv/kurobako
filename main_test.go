@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -37,7 +38,11 @@ func cachedDevBinary(t *testing.T, root string) string {
 			return
 		}
 		devBinaryDir = binDir
-		binary := filepath.Join(binDir, "kurobako")
+		binName := "kurobako"
+		if runtime.GOOS == "windows" {
+			binName += ".exe"
+		}
+		binary := filepath.Join(binDir, binName)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		// mygo dev 注入 packageIdentifier 使 IsPackaged 返回 true
@@ -53,7 +58,7 @@ func cachedDevBinary(t *testing.T, root string) string {
 			devBinaryErr = err
 			return
 		}
-		if len(entries) != 1 || entries[0].Name() != "kurobako" {
+		if len(entries) != 1 || entries[0].Name() != binName {
 			devBinaryErr = fmt.Errorf("build directory entries = %v", entries)
 			return
 		}
@@ -73,6 +78,7 @@ func TestGenerateClientWithoutPackagedResources(t *testing.T) {
 	configHome := t.TempDir()
 	clientPath := filepath.Join(t.TempDir(), "mygo.ts")
 	t.Setenv("XDG_CONFIG_HOME", configHome)
+	t.Setenv("KUROBAKO_USER_DATA_DIR", filepath.Join(configHome, "Kurobako"))
 	t.Setenv("MYGO_NATIVE_SQLITECORE", "")
 	run := exec.Command(binary)
 	run.Dir = root

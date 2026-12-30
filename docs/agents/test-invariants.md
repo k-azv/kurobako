@@ -40,9 +40,9 @@
 | TS#8 | **衍生图片与音视频编辑器状态机**：图片裁剪/批注/局部重绘/3D 视角共用 CORS 原图加载与 `useCanvasDerivedImageEditor` 互斥协调；视频截取/变速/合音/字幕/水印与音频淡入淡出共用 `useCanvasDerivedMediaSubmission` 纪元隔离、全局音量同步与严格来源信息抽屉解析 | [src/features/image-editor/ImageEditorShell.tsx](../../src/features/image-editor/ImageEditorShell.tsx)、[src/features/canvas/useCanvasDerivedImageEditor.ts](../../src/features/canvas/useCanvasDerivedImageEditor.ts)、[useCanvasDerivedMediaSubmission.ts](../../src/features/canvas/useCanvasDerivedMediaSubmission.ts)、[src/features/media/mediaViewerDerivation.tsx](../../src/features/media/mediaViewerDerivation.tsx) | [tests/imageEditorModal.test.tsx](../../tests/imageEditorModal.test.tsx)、[tests/imageAnnotateModal.test.tsx](../../tests/imageAnnotateModal.test.tsx)、[tests/imageAngleModal.test.tsx](../../tests/imageAngleModal.test.tsx)、[tests/canvasDerivedMediaSubmission.test.tsx](../../tests/canvasDerivedMediaSubmission.test.tsx)、[tests/videoEditorPlaybackTools.test.tsx](../../tests/videoEditorPlaybackTools.test.tsx)、[tests/videoEditorMediaPickerTools.test.tsx](../../tests/videoEditorMediaPickerTools.test.tsx)、[tests/videoEditorOverlayText.test.tsx](../../tests/videoEditorOverlayText.test.tsx)、[tests/mediaEditorEntries.test.tsx](../../tests/mediaEditorEntries.test.tsx)、[tests/viewerMediaDerivation.test.tsx](../../tests/viewerMediaDerivation.test.tsx)、[tests/audioFadeModal.test.tsx](../../tests/audioFadeModal.test.tsx) |
 | TS#9 | **视频抽帧协调、关闭交接与批量导出进度**：`useCanvasVideoFrameExtract` 保持查看器打开并由 `Canvas` 独占 `pendingViewerReload` 锁直至重读成功，关闭时交接提示与 `hidden` 态回显；`BatchExportDialog` 订阅独立 `batchExportProgress` 丢弃旧 `job_id`/乱序 `seq` | [src/features/canvas/useCanvasVideoFrameExtract.ts](../../src/features/canvas/useCanvasVideoFrameExtract.ts)、[src/features/canvas/BatchExportDialog.tsx](../../src/features/canvas/BatchExportDialog.tsx) | [tests/canvasVideoExtractFrame.test.tsx](../../tests/canvasVideoExtractFrame.test.tsx)、[tests/viewerVideoExtractFrame.test.tsx](../../tests/viewerVideoExtractFrame.test.tsx)、[tests/batchExportState.test.ts](../../tests/batchExportState.test.ts) |
 
-## 无头桌面 E2E 层
+## 桌面 E2E 层
 
-覆盖真实 GTK/WebKitGTK 渲染与几何、MyGo IPC、单实例锁、PipeWire、GSettings/RemoteDesktop、真实 FFmpeg 与生产启动装配（运行方式见 [scripts/README.md](../../scripts/README.md)）：
+覆盖真实桌面渲染与几何、MyGo IPC、单实例锁、PipeWire、Mutter `RemoteDesktop`、真实 FFmpeg 与生产启动装配（运行方式与跨平台能力矩阵见 [scripts/README.md](../../scripts/README.md)）：
 
 | 领域套件 | 守卫的真实桌面闭环 | 套件入口 |
 | --- | --- | --- |
@@ -54,6 +54,6 @@
 | `generation_tasks` | `main.go` 生产装配全模态生成、4 协议文本流与停止裁决、双进程重启恢复与保护态挂起 | [generation_tasks.py](../../scripts/e2e/suites/generation_tasks.py) |
 | `versions_and_viewer` | 多版本叠片/音频抽屉/直接拖出、大查看器缩放/胶片条/双容器与 `SourcePreviewDialog` 共享缩放、Asset Metadata 应用与统一撤销 | [versions_and_viewer.py](../../scripts/e2e/suites/versions_and_viewer.py) |
 | `image_editing` | `NodeActionBar` 与查看器「编辑 ▾」双入口、CORS 加载、裁剪/批注/局部重绘/3D 视角、取消还原查看器与磁盘 PNG 逐像素核验 | [image_editing.py](../../scripts/e2e/suites/image_editing.py) |
-| `video_editing` | 视频抽帧、统一视频工作台 5 项工具（截取、变速倒放、合音、自由坐标字幕烧录、水印含 SAR 方形化）真实菜单入口、跨工具切换与 3 键未保存确认、音频淡入淡出顶角手柄/预设/未保存确认、PipeWire RMS、FFmpeg 取消零残留与 `860×560` 窄视口舞台高度/检查器宽度 | [video_editing.py](../../scripts/e2e/suites/video_editing.py) |
-| `a11y_and_motion` | GSettings `prefers-reduced-motion` 即时卸载 + Mutter `RemoteDesktop` 可信 Tab 双层媒体焦点环对比度 | [a11y_and_motion.py](../../scripts/e2e/suites/a11y_and_motion.py) |
+| `video_editing` | 视频抽帧、统一视频工作台 5 项工具（截取、变速倒放、合音、自由坐标字幕烧录、水印含 SAR 方形化）真实菜单入口、跨工具切换与 3 键未保存确认、音频淡入淡出顶角手柄/预设/未保存确认、播放期音量曲线与磁盘解码 RMS、FFmpeg 取消零残留与 `860×560` 窄视口舞台高度/检查器宽度 | [video_editing.py](../../scripts/e2e/suites/video_editing.py) |
+| `a11y_and_motion` | Mutter `RemoteDesktop` 可信输入模态、`Shift+F10` 焦点归还与可信 Tab 双层媒体焦点环对比度 | [a11y_and_motion.py](../../scripts/e2e/suites/a11y_and_motion.py) |
 | `i18n` | `en`/`zh-Hans`/`en-XA` 启动同步、原生菜单与退出确认、瘦身节点右键菜单零溢出、`1280×860` 与 `860×560` 全界面无漏翻与布局验收 | [i18n.py](../../scripts/e2e/suites/i18n.py) |

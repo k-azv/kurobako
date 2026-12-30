@@ -9,6 +9,9 @@ import time
 from typing import Any
 
 from e2e import db, dom, harness, providers
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = (harness.CAP_TRUSTED_INPUT,)
 from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png, write_wav
 from e2e.remote_desktop import KEY_ENTER, KEY_SPACE, RemoteDesktopSession, install_focus_probe, tab_roundtrip
@@ -696,14 +699,14 @@ def _verify_image_versions_and_undo(
         dom.click(automation, "[data-testid=viewer-metadata-toggle]")
         dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "viewer metadata panel reopen")
         automation.eval(
-            "(()=>{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
-            "window.__e2eFailReload={orig,armed:true};h.postMessage=(msg)=>{try{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
+            f"(()=>{{const h={dom.MYGO_BRIDGE_JS},orig=h.postMessage.bind(h);"
+            "window.__e2eFailReload={handler:h,orig,armed:true};h.postMessage=(msg)=>{try{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
             "if(window.__e2eFailReload?.armed&&p.m==='Projects.GetCanvas'){window.__mygo.receive([{t:'reply',k:p.k,id:p.id,ok:false,e:'simulated reload error'}]);return;}}catch{}return orig(msg);};return true;})()"
         )
         rd.click_selector(automation, "[data-testid=viewer-apply-config]")
         _handle_config_overwrite(automation, "版本 V1", "viewer reload fail", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
         harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('画布重读失败')&&!!document.querySelector('[data-testid=viewer-retry-reload]')&&!!document.querySelector('[data-testid=viewer-reload-undo]');", "viewer reload-failed controls")
-        automation.eval("if(window.__e2eFailReload){window.webkit.messageHandlers.mygo.postMessage=window.__e2eFailReload.orig;delete window.__e2eFailReload;}return true;")
+        automation.eval("if(window.__e2eFailReload){window.__e2eFailReload.handler.postMessage=window.__e2eFailReload.orig;delete window.__e2eFailReload;}return true;")
         automation.eval("document.querySelector('[data-testid=viewer-apply-config]').focus({preventScroll:true});return true;")
         rd.press_tab()
         harness.wait_for(automation, "return document.activeElement?.getAttribute('data-testid')==='viewer-retry-reload';", "Tab reaches viewer retry reload")
@@ -1146,7 +1149,7 @@ def _verify_short_viewport_feedback(ctx: harness.SuiteContext, provider_url: str
         dom.wait_selector(automation, "[data-testid=config-apply-notice]", "short receipt")
 
         automation.eval(
-            "(()=>{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
+            f"(()=>{{const h={dom.MYGO_BRIDGE_JS},orig=h.postMessage.bind(h);"
             "h.postMessage=(msg)=>{try{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
             "if(p.m==='Nodes.PreviewConfigOverwrite'){h.postMessage=orig;window.__mygo.receive([{t:'reply',k:p.k,id:p.id,ok:false,e:'short viewport preview fail'}]);return;}}catch{}return orig(msg);};return true;})()"
         )

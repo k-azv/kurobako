@@ -1,4 +1,4 @@
-"""隔离无头会话的 Mutter RemoteDesktop 可信输入、GSettings 减弱动态配置与边缘像素对比"""
+"""隔离无头会话的 Mutter RemoteDesktop 可信输入与边缘像素对比"""
 
 from __future__ import annotations
 
@@ -21,17 +21,6 @@ _POINTER_STATE_JS = (
     "const p=window.__pointerProbe;"
     "return {seq:p?p.seq:0,pos:p&&p.pos?{x:p.pos.x,y:p.pos.y}:null,innerWidth:innerWidth,innerHeight:innerHeight};"
 )
-
-
-def configure_reduced_motion(_temp_path: Path, env: dict[str, str]) -> None:
-    """作为 prepare_environment 钩子在隔离总线启动前写入减弱动态效果配置"""
-    config_home = Path(env["XDG_CONFIG_HOME"])
-    for gtk_dir in ("gtk-3.0", "gtk-4.0"):
-        path = config_home / gtk_dir / "settings.ini"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("[Settings]\ngtk-enable-animations=false\n")
-    env.update({"GSETTINGS_BACKEND": "keyfile", "GIO_USE_VFS": "local"})
-    subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "enable-animations", "false"], env=env, check=True)
 
 
 class RemoteDesktopSession:

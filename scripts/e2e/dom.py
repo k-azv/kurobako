@@ -6,10 +6,15 @@ import base64
 import json
 import mimetypes
 from pathlib import Path
+import sys
 import time
 from typing import Any, Callable
 
 from .harness import Automation, wait_for, wait_until
+
+
+IS_MACOS = sys.platform == "darwin"
+MYGO_BRIDGE_JS = "(window.webkit?.messageHandlers?.mygo||window.chrome?.webview)"
 
 
 # --- IPC 与原生对话框桩 ---
@@ -26,7 +31,7 @@ def flush_pending(automation: Automation, deadline: float | None = None) -> None
 def install_native_responses(automation: Automation, responses: dict[str, Any]) -> None:
     """在页面层拦截指定原生文件对话框 IPC（如 MediaFiles.Choose*）并返回测试路径"""
     automation.eval(
-        f"(()=>{{const h=window.webkit.messageHandlers.mygo;"
+        f"(()=>{{const h={MYGO_BRIDGE_JS};if(!h)throw new Error('missing mygo webview bridge');"
         f"if(!window.__kurobakoE2ENative){{const orig=h.postMessage.bind(h);"
         f"window.__kurobakoE2ENative={{original:orig,responses:{{}}}};"
         f"h.postMessage=(msg)=>{{const p=JSON.parse(msg.slice(msg.indexOf('{{')));"
@@ -40,7 +45,7 @@ def install_native_responses(automation: Automation, responses: dict[str, Any]) 
 def install_mygo_interceptor(automation: Automation, key: str, hold_method: str | None = None) -> None:
     held = json.dumps(hold_method) if hold_method else "null"
     automation.eval(
-        f"(()=>{{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
+        f"(()=>{{const h={MYGO_BRIDGE_JS};if(!h)throw new Error('missing mygo webview bridge');const orig=h.postMessage.bind(h);"
         f"const st={{handler:h,original:orig,holdMethod:{held},calls:[],held:[],heldCalls:[]}};"
         f"window[{json.dumps(key)}]=st;h.postMessage=(msg)=>{{try{{"
         f"const p=JSON.parse(msg.slice(msg.indexOf('{{')));"
@@ -197,7 +202,23 @@ def context_menu(automation: Automation, selector: str, *, x_offset: float = 24,
     )
 
 
-def press_key(automation: Automation, selector: str | None, key: str, *, control: bool = False, shift: bool = False, meta: bool = False, code: str = "", focus: bool = False) -> None:
+def press_key(
+    automation: Automation,
+    selector: str | None,
+    key: str,
+    *,
+    control: bool = False,
+    shift: bool = False,
+    meta: bool = False,
+    primary_mod: bool = False,
+    code: str = "",
+    focus: bool = False,
+) -> None:
+    if primary_mod:
+        if IS_MACOS:
+            meta = True
+        else:
+            control = True
     target_js = f"document.querySelector({json.dumps(selector)})" if selector else "(document.activeElement||window)"
     automation.eval(
         f"const t={target_js};if(!t)throw new Error('missing key target '+{json.dumps(selector)});if({str(focus).lower()})t.focus?.();"

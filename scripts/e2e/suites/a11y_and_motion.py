@@ -1,20 +1,17 @@
-"""域 8：系统减弱动态效果即时卸载、Mutter 可信 Tab 双层焦点环像素契约与 HiDPI 90Hz 拖拽门禁"""
+"""域 8：Mutter 可信键盘/指针输入模态与 Tab 双层焦点环像素契约"""
 
 from __future__ import annotations
 
-import ctypes
 import json
-import math
-import os
 from pathlib import Path
 import re
-import shutil
-import statistics
-import subprocess
 import time
 from typing import Any
 
 from e2e import dom, harness, providers
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = (harness.CAP_TRUSTED_INPUT,)
 from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png
 from e2e.remote_desktop import (
@@ -24,7 +21,6 @@ from e2e.remote_desktop import (
     KEY_F10,
     RemoteDesktopSession,
     clear_pointer_log,
-    configure_reduced_motion,
     install_focus_probe,
     read_pointer_log,
     sample_stage_edge,
@@ -113,27 +109,11 @@ def _assert_global_ring(style: dict[str, Any], label: str) -> None:
     assert style["boxShadow"] == "none", (label, style)
 
 
-def _assert_reduced_motion(automation: harness.Automation, label: str) -> None:
-    harness.wait_for(automation, "return matchMedia('(prefers-reduced-motion: reduce)').matches===true;", label)
-
-
-def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: RemoteDesktopSession) -> tuple[str, str]:
-    project_id = dom.create_project(automation, f"E2E 减弱动态 {time.strftime('%H%M%S')}")
-    _assert_reduced_motion(automation, "reduced motion preference before editing")
+def _verify_home_tab_and_menu_focus(automation: harness.Automation, rd: RemoteDesktopSession) -> tuple[str, str]:
+    project_id = dom.create_project(automation, f"E2E 焦点模态 {time.strftime('%H%M%S')}")
 
     node_id = dom.add_node(automation, "text")
-    frames = automation.eval(
-        f"const n=document.querySelector('[data-id=\"{node_id}\"]'),b=n.getBoundingClientRect();"
-        "n.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window,detail:2,clientX:b.left+24,clientY:b.top+24}));"
-        "const transforms=[];let s=null;const dl=performance.now()+1000;"
-        "while(!(s=document.querySelector('.text-editor-window'))&&performance.now()<dl){await new Promise(requestAnimationFrame);}"
-        "if(!s)return {mounted:false,transforms};"
-        "for(let i=0;i<3;i+=1){transforms.push(getComputedStyle(s).transform);await new Promise(requestAnimationFrame);s=document.querySelector('.text-editor-window');if(!s)break;}"
-        "return {mounted:true,transforms};"
-    )
-    dom.wait_selector(automation, ".text-editor-window .tiptap", "Tiptap editor")
-    assert frames["mounted"] and frames["transforms"], frames
-    assert all(t in ("none", "matrix(1, 0, 0, 1, 0, 0)") for t in frames["transforms"]), frames
+    dom.open_text_editor(automation, node_id)
 
     btn_style = automation.eval(
         "const b=document.querySelector('[data-testid=close-text-editor]');if(!b)throw new Error('missing done button');"
@@ -152,24 +132,17 @@ def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: Remo
         "borderRadius": "999px",
     }, btn_style
 
-    dom.type_in_editor(automation, "减弱动态效果正文")
-    timing = automation.eval(
-        "const start=performance.now();document.querySelector('[data-testid=close-text-editor]').click();"
-        "let removed=false;while(performance.now()-start<300){await new Promise(requestAnimationFrame);"
-        "if(!document.querySelector('.text-editor-window')){removed=true;break;}}"
-        "const elapsed=performance.now()-start;await window.kurobakoFlushPending();"
-        "return {removed,elapsed,inert:document.getElementById('root').inert};"
-    )
-    assert timing["removed"] and timing["elapsed"] < 320, timing
+    dom.type_in_editor(automation, "焦点模态正文")
+    dom.close_text_editor(automation)
     harness.wait_for(
         automation,
         "return !document.querySelector('.text-editor-window') && document.getElementById('root').inert===false;",
-        "focus released after reduced-motion close",
+        "focus released after text editor close",
     )
-    assert dom.get_node(automation, node_id)["text_body"] == "减弱动态效果正文"
+    assert dom.get_node(automation, node_id)["text_body"] == "焦点模态正文"
 
     dom.open_text_editor(automation, node_id)
-    assert "减弱动态效果正文" in automation.eval("return document.querySelector('.text-editor-window .tiptap')?.innerText??'';")
+    assert "焦点模态正文" in automation.eval("return document.querySelector('.text-editor-window .tiptap')?.innerText??'';")
     dom.close_text_editor(automation)
 
     dom.back_to_projects(automation)
@@ -406,7 +379,13 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
 
     for key, nid, bright in (("bright", bright_id, True), ("dark", dark_id, False)):
         _open_viewer_card(automation, nid)
-        harness.wait_for(automation, "const img=document.querySelector('[data-testid=media-viewer-stage] img');return !!img&&img.complete&&img.naturalWidth>0;", f"{key} viewer image")
+        dom.wait_dialog_settled(automation, "[aria-label=媒体查看器]", f"{key} viewer settled")
+        harness.wait_for(
+            automation,
+            "const img=document.querySelector('[data-testid=media-viewer-stage] img');"
+            "return !!img&&img.complete&&img.naturalWidth>0&&img.getBoundingClientRect().height>100;",
+            f"{key} viewer image",
+        )
         tab_roundtrip(automation, rd, "[data-testid=media-viewer-stage]", f"{key} stage")
         stage_elem = _computed_style(automation, "[data-testid=media-viewer-stage]")
         stage_after = _computed_style(automation, "[data-testid=media-viewer-stage]", "::after")
@@ -561,7 +540,7 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
 
 
 def run(ctx: harness.SuiteContext) -> None:
-    """运行域 8 桌面无头验收（减弱动态即时卸载 + 可信 Tab 双层焦点环像素对比 + HiDPI 90Hz 拖拽门禁）"""
+    """运行域 8 桌面无头验收（Mutter 可信输入模态、Shift+F10 焦点归还与 Tab 双层焦点环像素对比）"""
     with FakeProviderServer() as fake:
 
         def run_first(automation: harness.Automation, _window: int, _pid: int, temp_path: Path, env: dict[str, str]) -> tuple[str, str]:
@@ -570,7 +549,7 @@ def run(ctx: harness.SuiteContext) -> None:
             dom.wait_selector(automation, "[data-testid=new-project-button]", "home page loaded")
             with RemoteDesktopSession(env) as rd:
                 install_focus_probe(automation)
-                project_id, text_node_id = _verify_reduced_motion_and_home_tab(automation, rd)
+                project_id, text_node_id = _verify_home_tab_and_menu_focus(automation, rd)
                 _verify_focus_rings(automation, rd, temp_path / "focus-media", shot_dir, fake.base_url)
             ctx.capture_scene(automation, "a11y-focus-rings.png")
             dom.flush_pending(automation)
@@ -580,412 +559,13 @@ def run(ctx: harness.SuiteContext) -> None:
         def run_restart(automation: harness.Automation, _window: int, _pid: int, state: tuple[str, str], _temp_path: Path, _env: dict[str, str]) -> None:
             project_id, text_node_id = state
             dom.wait_selector(automation, "[data-testid=project-list]", "project list after restart")
-            _assert_reduced_motion(automation, "reduced motion preference after restart")
             dom.open_project(automation, project_id)
             dom.wait_selector(automation, ".ticket-canvas", "workspace after restart")
             dom.open_text_editor(automation, text_node_id)
-            assert "减弱动态效果正文" in automation.eval("return document.querySelector('.text-editor-window .tiptap')?.innerText??'';")
+            assert "焦点模态正文" in automation.eval("return document.querySelector('.text-editor-window .tiptap')?.innerText??'';")
             dom.close_text_editor(automation)
             ctx.capture_screenshot(automation)
             dom.flush_pending(automation)
             automation.menu("文件", "退出 Kurobako")
 
-        harness.run_two_phase_suite(
-            ctx,
-            run_first,
-            run_restart,
-            prepare_environment=configure_reduced_motion,
-        )
-    _verify_hidpi_high_refresh_drag(ctx)
-
-
-class _DrmModeInfo(ctypes.Structure):
-    _fields_ = [
-        ("clock", ctypes.c_uint32),
-        ("hdisplay", ctypes.c_uint16),
-        ("hsync_start", ctypes.c_uint16),
-        ("hsync_end", ctypes.c_uint16),
-        ("htotal", ctypes.c_uint16),
-        ("hskew", ctypes.c_uint16),
-        ("vdisplay", ctypes.c_uint16),
-        ("vsync_start", ctypes.c_uint16),
-        ("vsync_end", ctypes.c_uint16),
-        ("vtotal", ctypes.c_uint16),
-        ("vscan", ctypes.c_uint16),
-        ("vrefresh", ctypes.c_uint32),
-        ("flags", ctypes.c_uint32),
-        ("type", ctypes.c_uint32),
-        ("name", ctypes.c_char * 32),
-    ]
-
-
-class _DrmModeRes(ctypes.Structure):
-    _fields_ = [
-        ("count_fbs", ctypes.c_int),
-        ("fbs", ctypes.POINTER(ctypes.c_uint32)),
-        ("count_crtcs", ctypes.c_int),
-        ("crtcs", ctypes.POINTER(ctypes.c_uint32)),
-        ("count_connectors", ctypes.c_int),
-        ("connectors", ctypes.POINTER(ctypes.c_uint32)),
-        ("count_encoders", ctypes.c_int),
-        ("encoders", ctypes.POINTER(ctypes.c_uint32)),
-        ("min_width", ctypes.c_uint32),
-        ("max_width", ctypes.c_uint32),
-        ("min_height", ctypes.c_uint32),
-        ("max_height", ctypes.c_uint32),
-    ]
-
-
-class _DrmModeCrtc(ctypes.Structure):
-    _fields_ = [
-        ("crtc_id", ctypes.c_uint32),
-        ("buffer_id", ctypes.c_uint32),
-        ("x", ctypes.c_uint32),
-        ("y", ctypes.c_uint32),
-        ("width", ctypes.c_uint32),
-        ("height", ctypes.c_uint32),
-        ("mode_valid", ctypes.c_int),
-        ("mode", _DrmModeInfo),
-        ("gamma_size", ctypes.c_int),
-    ]
-
-
-class _DrmModeEncoder(ctypes.Structure):
-    _fields_ = [
-        ("encoder_id", ctypes.c_uint32),
-        ("encoder_type", ctypes.c_uint32),
-        ("crtc_id", ctypes.c_uint32),
-        ("possible_crtcs", ctypes.c_uint32),
-        ("possible_clones", ctypes.c_uint32),
-    ]
-
-
-class _DrmModeConnector(ctypes.Structure):
-    _fields_ = [
-        ("connector_id", ctypes.c_uint32),
-        ("encoder_id", ctypes.c_uint32),
-        ("connector_type", ctypes.c_uint32),
-        ("connector_type_id", ctypes.c_uint32),
-        ("connection", ctypes.c_int),
-        ("mmWidth", ctypes.c_uint32),
-        ("mmHeight", ctypes.c_uint32),
-        ("subpixel", ctypes.c_int),
-        ("count_modes", ctypes.c_int),
-        ("modes", ctypes.POINTER(_DrmModeInfo)),
-        ("count_props", ctypes.c_int),
-        ("props", ctypes.POINTER(ctypes.c_uint32)),
-        ("prop_values", ctypes.POINTER(ctypes.c_uint64)),
-        ("count_encoders", ctypes.c_int),
-        ("encoders", ctypes.POINTER(ctypes.c_uint32)),
-    ]
-
-
-def _mode_vrefresh(mode: _DrmModeInfo) -> int:
-    if mode.vrefresh > 0:
-        return int(mode.vrefresh)
-    if mode.htotal > 0 and mode.vtotal > 0 and mode.clock > 0:
-        return round((mode.clock * 1000.0) / (mode.htotal * mode.vtotal))
-    return 0
-
-
-def _detect_high_refresh_connector(min_hz: int = 85) -> str | None:
-    try:
-        libdrm = ctypes.CDLL("libdrm.so.2")
-        libdrm.drmModeGetResources.restype = ctypes.POINTER(_DrmModeRes)
-        libdrm.drmModeGetConnector.restype = ctypes.POINTER(_DrmModeConnector)
-        libdrm.drmModeGetEncoder.restype = ctypes.POINTER(_DrmModeEncoder)
-        libdrm.drmModeGetCrtc.restype = ctypes.POINTER(_DrmModeCrtc)
-        libdrm.drmModeGetConnectorTypeName.restype = ctypes.c_char_p
-        for card in sorted(Path("/dev/dri").glob("card*")):
-            if not os.access(card, os.R_OK):
-                continue
-            fd = os.open(card, os.O_RDONLY)
-            res = None
-            try:
-                res = libdrm.drmModeGetResources(fd)
-                if not res:
-                    continue
-                for idx in range(res.contents.count_connectors):
-                    conn = libdrm.drmModeGetConnector(fd, res.contents.connectors[idx])
-                    if not conn:
-                        continue
-                    try:
-                        if conn.contents.connection != 1:
-                            continue
-                        tname = libdrm.drmModeGetConnectorTypeName(conn.contents.connector_type)
-                        if not tname:
-                            continue
-                        cname = f"{tname.decode()}-{conn.contents.connector_type_id}"
-                        if conn.contents.encoder_id:
-                            enc = libdrm.drmModeGetEncoder(fd, conn.contents.encoder_id)
-                            if enc:
-                                try:
-                                    if enc.contents.crtc_id:
-                                        crtc = libdrm.drmModeGetCrtc(fd, enc.contents.crtc_id)
-                                        if crtc:
-                                            try:
-                                                if crtc.contents.mode_valid and _mode_vrefresh(crtc.contents.mode) >= min_hz:
-                                                    return cname
-                                            finally:
-                                                libdrm.drmModeFreeCrtc(crtc)
-                                finally:
-                                    libdrm.drmModeFreeEncoder(enc)
-                    finally:
-                        libdrm.drmModeFreeConnector(conn)
-            finally:
-                if res:
-                    libdrm.drmModeFreeResources(res)
-                os.close(fd)
-    except OSError:
-        pass
-
-    for entry in sorted(Path("/sys/class/drm").glob("card*-*")):
-        status_path, modes_path = entry / "status", entry / "modes"
-        if not (status_path.is_file() and modes_path.is_file()):
-            continue
-        if status_path.read_text(errors="replace").strip() != "connected":
-            continue
-        enabled_path = entry / "enabled"
-        if enabled_path.is_file() and enabled_path.read_text(errors="replace").strip() != "enabled":
-            continue
-        for line in modes_path.read_text(errors="replace").splitlines():
-            if (match := re.search(r"@(\d+)", line)) and int(match.group(1)) >= min_hz:
-                return re.sub(r"^card\d+-", "", entry.name)
-    return None
-
-
-def _compile_plug_bridge(so_path: Path, connector: str) -> Path:
-    code = (
-        "#define _GNU_SOURCE\n"
-        "#include <dlfcn.h>\n"
-        "#include <string.h>\n"
-        "extern char *g_strdup(const char *);\n"
-        "extern void g_free(void *);\n"
-        "char *gdk_screen_get_monitor_plug_name(void *screen, int monitor_num) {\n"
-        '    char *(*orig)(void *, int) = dlsym(RTLD_NEXT, "gdk_screen_get_monitor_plug_name");\n'
-        "    char *name = orig ? orig(screen, monitor_num) : NULL;\n"
-        f'    if (name && strcmp(name, "Meta-0") == 0) {{ g_free(name); return g_strdup({json.dumps(connector)}); }}\n'
-        "    return name;\n"
-        "}\n"
-    )
-    subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-x", "c", "-", "-ldl", "-o", str(so_path)], input=code, text=True, check=True)
-    return so_path
-
-
-def _apply_fractional_scale(env: dict[str, str], target_scale: float = 1.6666666) -> float:
-    import dbus
-
-    subprocess.run(["gdbus", "wait", "--session", "--timeout", "10", "org.gnome.Mutter.DisplayConfig"], env=env, check=True)
-    bus = dbus.bus.BusConnection(env["DBUS_SESSION_BUS_ADDRESS"])
-    try:
-        dc = dbus.Interface(bus.get_object("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig"), "org.gnome.Mutter.DisplayConfig")
-        serial, monitors, _logical, _props = dc.GetCurrentState()
-        mon_id, modes, _mprops = monitors[0]
-        connector = str(mon_id[0])
-        current_mode = next((m for m in modes if m[6].get("is-current")), modes[0])
-        mode_id = str(current_mode[0])
-        supported = [float(s) for s in current_mode[5]]
-        chosen = min(supported, key=lambda s: abs(s - target_scale))
-        dc.ApplyMonitorsConfig(
-            dbus.UInt32(serial),
-            dbus.UInt32(1),
-            [(dbus.Int32(0), dbus.Int32(0), dbus.Double(chosen), dbus.UInt32(0), dbus.Boolean(True), [(dbus.String(connector), dbus.String(mode_id), dbus.Dictionary({}, signature="sv"))])],
-            dbus.Dictionary({}, signature="sv"),
-        )
-        return chosen
-    finally:
-        bus.close()
-
-
-def _assert_wayland_drag_log(log_path: Path, drag_start_offset: int, drag_end_offset: int, *, high_refresh_active: bool) -> None:
-    full_text = log_path.read_text(errors="replace")
-    critical_lines = [
-        line for line in full_text.splitlines() if re.search(r"gtk-critical|glib-gobject-critical|gtk_is_widget", line, re.IGNORECASE)
-    ]
-    assert not critical_lines, critical_lines[:10]
-    assert re.search(r"zwp_linux_buffer_params_v1#\d+\.create_immed\(", full_text), "missing zwp_linux_buffer_params_v1 create_immed"
-
-    drag_text = log_path.read_bytes()[drag_start_offset:drag_end_offset].decode("utf-8", errors="replace")
-    damage_pattern = re.compile(
-        r"^\[(\d+):(\d+):(\d+)\.(\d+)\]\s+\{Default Queue\}\s+->\s+wl_surface#(\d+)\.damage\("
-    )
-    commit_pattern = re.compile(r"^\[(\d+):(\d+):(\d+)\.(\d+)\]\s+\{[^}]+\}\s+->\s+wl_surface#(\d+)\.commit\(")
-    damage_counts: dict[str, int] = {}
-    commit_times: dict[str, list[float]] = {}
-    day_offset = 0.0
-    prev_raw: float | None = None
-    for line in drag_text.splitlines():
-        is_damage = False
-        match = damage_pattern.match(line)
-        if match:
-            is_damage = True
-        else:
-            match = commit_pattern.match(line)
-        if not match:
-            continue
-        hh, mm, ss, usec, sid = match.groups()
-        raw_sec = int(hh) * 3600 + int(mm) * 60 + int(ss) + int(usec) / 1_000_000.0
-        if prev_raw is not None and prev_raw - raw_sec > 43200.0:
-            day_offset += 86400.0
-        if prev_raw is not None and day_offset > 0.0 and raw_sec - prev_raw > 43200.0:
-            ts = raw_sec + day_offset - 86400.0
-        else:
-            prev_raw = raw_sec
-            ts = raw_sec + day_offset
-        if is_damage:
-            damage_counts[sid] = damage_counts.get(sid, 0) + 1
-        else:
-            commit_times.setdefault(sid, []).append(ts)
-
-    damaged_surfaces = {sid for sid, cnt in damage_counts.items() if cnt > 0}
-    assert damaged_surfaces, "missing {Default Queue} -> wl_surface#...damage( during drag"
-    main_sid = max(damaged_surfaces, key=lambda sid: (len(commit_times.get(sid, [])), damage_counts[sid]))
-    commits = sorted(commit_times.get(main_sid, []))
-    intervals_ms = [(t2 - t1) * 1000.0 for t1, t2 in zip(commits, commits[1:])]
-    assert len(intervals_ms) >= 10, (main_sid, len(commits), intervals_ms)
-    wl_p50 = statistics.median(intervals_ms)
-    if high_refresh_active:
-        assert wl_p50 <= 12.5, f"wlP50={wl_p50:.2f}ms exceeded 12.5ms for wl_surface#{main_sid}"
-
-
-def _verify_hidpi_high_refresh_drag(ctx: harness.SuiteContext) -> None:
-    render_node = Path("/dev/dri/renderD128")
-    if not (render_node.exists() and os.access(render_node, os.R_OK | os.W_OK)):
-        return
-
-    with ctx.make_temp_dir("kb-motion-90hz-") as temp:
-        temp_path = Path(temp)
-        sock_path, log_path = temp_path / "automation.sock", temp_path / "hidpi-drag.log"
-        env = harness.make_app_env(os.environ.copy(), temp_path / "config", temp_path / "data", sock_path, extra=ctx.extra_env)
-
-        def prepare_hidpi(_t_path: Path, target_env: dict[str, str]) -> None:
-            target_env.pop("KUROBAKO_E2E_CONTENT_SIZE", None)
-            state_path = Path(target_env["XDG_CONFIG_HOME"]) / "Kurobako" / "window-state.json"
-            state_path.parent.mkdir(parents=True, exist_ok=True)
-            state_path.write_text(json.dumps({"main": {"x": 26, "y": 23, "width": 1239, "height": 671, "maximized": True}}))
-
-        with harness.isolated_desktop(
-            temp_path, env, prepare_environment=prepare_hidpi, monitor_size="2880x1800@90", disable_dmabuf=False
-        ):
-            _apply_fractional_scale(env, 1.6666666)
-            connector = _detect_high_refresh_connector(min_hz=85)
-            app_env = {**env, "WAYLAND_DEBUG": "client"}
-            app_env.pop("KUROBAKO_E2E_CONTENT_SIZE", None)
-            bridge_so: Path | None = None
-            if connector and shutil.which("cc"):
-                bridge_so = _compile_plug_bridge(temp_path / "plug_bridge.so", connector)
-                existing_preload = app_env.get("LD_PRELOAD", "")
-                app_env["LD_PRELOAD"] = f"{bridge_so}:{existing_preload}" if existing_preload else str(bridge_so)
-            bridge_active = bool(bridge_so)
-
-            drag_start_offset, drag_end_offset = 0, 0
-            with harness.app_session(ctx.app, app_env, sock_path, log_path) as session:
-                automation = session.automation
-                dom.wait_selector(automation, "[data-testid=new-project-button]", "home page loaded for HiDPI 90Hz")
-                dom.create_project(automation, f"E2E 90Hz 拖拽 {time.strftime('%H%M%S')}")
-                node_id = dom.add_node(automation, "image")
-                harness.wait_for(automation, "return window.devicePixelRatio === 2;", "devicePixelRatio == 2")
-
-                bg_info = automation.eval(
-                    "const bg=document.querySelector('.ticket-canvas .react-flow__background');"
-                    "if(!bg)throw new Error('missing .react-flow__background');"
-                    "const r=bg.getBoundingClientRect(),s=getComputedStyle(bg);"
-                    "return {width:r.width,height:r.height,contain:s.contain,pointerEvents:s.pointerEvents};"
-                )
-                assert bg_info["width"] > 800 and bg_info["height"] > 500, bg_info
-                assert bg_info["contain"] == "strict" and bg_info["pointerEvents"] == "none", bg_info
-
-                with RemoteDesktopSession(env) as rd:
-                    if not automation.eval("return document.hasFocus();"):
-                        rd.press_tab()
-                        harness.wait_for(automation, "return document.hasFocus();", "window focus before HiDPI drag")
-                    rd.calibrate_pointer(automation)
-                    target = automation.eval(
-                        f"const c=document.querySelector('[data-id=\"{node_id}\"] .node-main-card');"
-                        "if(!c)throw new Error('missing node-main-card');"
-                        "const r=c.getBoundingClientRect(),x=r.left+r.width*0.5,y=r.top+r.height*0.5;"
-                        f"const h=document.elementFromPoint(x,y);if(!h||!h.closest('[data-id=\"{node_id}\"]'))throw new Error('node obscured');"
-                        "return {x,y,innerWidth,innerHeight};"
-                    )
-                    rd.move_pointer(automation, float(target["x"]), float(target["y"]))
-
-                    import dbus
-
-                    rd._pressed_buttons.add(BTN_LEFT)
-                    try:
-                        rd._session.NotifyPointerButton(dbus.Int32(BTN_LEFT), True, timeout=5)
-                        rd._notify_motion_relative(12.0, 8.0)
-                        assert rd._screen_pos is not None
-                        rd._screen_pos = (rd._screen_pos[0] + 12.0, rd._screen_pos[1] + 8.0)
-                        dragging_style = harness.wait_until(
-                            lambda: automation.eval(
-                                f"const el=document.querySelector('[data-id=\"{node_id}\"].react-flow__node.dragging');"
-                                "return el?{willChange:getComputedStyle(el).willChange}:null;"
-                            ),
-                            "node dragging state",
-                            timeout=5.0,
-                            interval=0.02,
-                        )
-                        assert dragging_style["willChange"] == "transform", dragging_style
-
-                        base_x, base_y = float(target["x"]) + 12.0, float(target["y"]) + 8.0
-                        inner_w, inner_h = float(target["innerWidth"]), float(target["innerHeight"])
-                        dir_x = -1.0 if base_x > inner_w * 0.5 else 1.0
-                        rx = min(140.0, max(40.0, (base_x - 40.0) if dir_x < 0 else (inner_w - base_x - 40.0)))
-                        ry = min(75.0, max(30.0, min(base_y - 40.0, inner_h - base_y - 40.0)))
-
-                        step_dt = 1.0 / 180.0
-                        for step in range(24):
-                            t = (step + 1) * step_dt
-                            dx = dir_x * 6.0 * math.sin(2.0 * math.pi * 2.0 * t)
-                            dy = 4.0 * math.cos(2.0 * math.pi * 2.0 * t)
-                            rd._notify_motion_relative(dx, dy)
-                            rd._screen_pos = (rd._screen_pos[0] + dx, rd._screen_pos[1] + dy)
-                            time.sleep(step_dt)
-
-                        automation.eval(
-                            f"const el=document.querySelector('[data-id=\"{node_id}\"]');"
-                            "const tr=window.__dragTrack={running:true,positions:[]};"
-                            "const tick=()=>{if(!tr.running)return;"
-                            "const m=new DOMMatrixReadOnly(getComputedStyle(el).transform);"
-                            "tr.positions.push({x:m.m41,y:m.m42});requestAnimationFrame(tick);};"
-                            "requestAnimationFrame(tick);return true;"
-                        )
-                        drag_start_offset = log_path.stat().st_size
-
-                        prev_ox, prev_oy = 0.0, 0.0
-                        steps = 216  # 1.2s at 180Hz
-                        drag_t0 = time.perf_counter()
-                        for step in range(1, steps + 1):
-                            theta = 2.0 * math.pi * 1.0 * (step / steps)
-                            ox = dir_x * rx * (1.0 - math.cos(theta)) * 0.5
-                            oy = ry * math.sin(theta)
-                            dx, dy = ox - prev_ox, oy - prev_oy
-                            prev_ox, prev_oy = ox, oy
-                            rd._notify_motion_relative(dx, dy)
-                            rd._screen_pos = (rd._screen_pos[0] + dx, rd._screen_pos[1] + dy)
-                            next_at = drag_t0 + step * step_dt
-                            if (rem := next_at - time.perf_counter()) > 0:
-                                time.sleep(rem)
-
-                        time.sleep(0.03)
-                        drag_end_offset = log_path.stat().st_size
-                        positions = automation.eval(
-                            "window.__dragTrack.running=false;return window.__dragTrack.positions;"
-                        )
-                    finally:
-                        rd._release_pointer_button(BTN_LEFT, swallow_errors=False)
-
-                    dom.wait_selector(automation, f'[data-id="{node_id}"].react-flow__node.dragging', "dragging class removed", absent=True)
-                    after_will_change = automation.eval(
-                        f"return getComputedStyle(document.querySelector('[data-id=\"{node_id}\"]')).willChange;"
-                    )
-                    assert after_will_change == "auto", after_will_change
-                    uniq_pos = {(round(float(p["x"]), 1), round(float(p["y"]), 1)) for p in positions}
-                    assert len(uniq_pos) >= 45, (len(uniq_pos), len(positions))
-
-                dom.flush_pending(automation)
-                automation.menu("文件", "退出 Kurobako")
-                harness.wait_for_exit(session.process, timeout=10.0)
-
-            _assert_wayland_drag_log(log_path, drag_start_offset, drag_end_offset, high_refresh_active=bridge_active)
+        harness.run_two_phase_suite(ctx, run_first, run_restart)

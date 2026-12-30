@@ -13,6 +13,7 @@ from typing import Any, Callable
 from e2e import db, dom, providers as provider_lib
 from e2e.fake_provider import FakeProviderServer
 from e2e.harness import (
+    CAP_POSIX_PERMS,
     Automation,
     SuiteContext,
     isolated_desktop,
@@ -22,6 +23,9 @@ from e2e.harness import (
     wait_for_exit,
     wait_until,
 )
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = ()
 
 
 # --- 本地选择器与状态等待原语 ---
@@ -976,6 +980,7 @@ def _main_phase(
 
 
 def _protection_phase(
+    ctx: SuiteContext,
     automation: Automation,
     state: dict[str, Any],
     providers_dir: Path,
@@ -1099,7 +1104,10 @@ def _protection_phase(
     assert not (providers_dir / "providers.json.bak").exists()
     clean = (providers_dir / "providers.json").read_bytes()
     assert json.loads(clean) == {"schema_version": 1, "providers": []}
-    assert stat.S_IMODE((providers_dir / "providers.json").stat().st_mode) == 0o600
+    if ctx.has_capability(CAP_POSIX_PERMS):
+        assert stat.S_IMODE((providers_dir / "providers.json").stat().st_mode) == 0o600
+    else:
+        ctx.record_skip("providers_file_mode_0600", CAP_POSIX_PERMS, "Windows NTFS does not enforce POSIX 0o600 bits")
     dom.click(automation, _sel("providers-reset-toast-dismiss"))
     dom.wait_selector(automation, _sel("providers-reset-toast"), "reset toast dismiss", absent=True)
     dom.close_settings(automation)
@@ -1145,7 +1153,7 @@ def run(ctx: SuiteContext) -> None:
                 wait_selector="[data-testid=project-list]",
             )
             try:
-                _protection_phase(protected_session.automation, state, providers_dir, original_primary)
+                _protection_phase(ctx, protected_session.automation, state, providers_dir, original_primary)
                 _quit_gracefully(protected_session)
             finally:
                 protected_session.close(graceful=False)

@@ -229,9 +229,9 @@ def _ensure_keyboard_focus(automation: Automation, rd: RemoteDesktopSession) -> 
 
 def _install_deferred_export(automation: Automation) -> None:
     automation.eval(
-        "(()=>{const h=window.webkit.messageHandlers.mygo;"
+        f"(()=>{{const h={dom.MYGO_BRIDGE_JS};"
         "if(!window.__e2eExport){const orig=h.postMessage.bind(h);"
-        "window.__e2eExport={orig,pending:null,count:0};"
+        "window.__e2eExport={handler:h,orig,pending:null,count:0};"
         "h.postMessage=(msg)=>{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
         "if(p.m==='MediaFiles.ChooseExportPath'){window.__e2eExport.count+=1;window.__e2eExport.pending=p;return;}"
         "return orig(msg);};}window.__e2eExport.pending=null;window.__e2eExport.count=0;return true;})()"
@@ -247,7 +247,7 @@ def _resolve_deferred_export(automation: Automation, target: str | Path) -> None
 
 def _uninstall_deferred_export(automation: Automation) -> None:
     automation.eval(
-        "if(window.__e2eExport){window.webkit.messageHandlers.mygo.postMessage=window.__e2eExport.orig;delete window.__e2eExport;}return true;"
+        "if(window.__e2eExport){window.__e2eExport.handler.postMessage=window.__e2eExport.orig;delete window.__e2eExport;}return true;"
     )
 
 

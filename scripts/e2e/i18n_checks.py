@@ -420,8 +420,8 @@ def verify_project_management_i18n(
     )
 
     automation.eval(
-        "(()=>{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
-        "window.__e2eReclaimFail={original:orig};"
+        f"(()=>{{const h={dom.MYGO_BRIDGE_JS},orig=h.postMessage.bind(h);"
+        "window.__e2eReclaimFail={handler:h,original:orig};"
         "h.postMessage=(msg)=>{try{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
         "if(window.__e2eReclaimFail&&p.m==='Projects.DeleteProject'){"
         "h.postMessage=orig;delete window.__e2eReclaimFail;"
@@ -458,7 +458,7 @@ def verify_project_management_i18n(
         )
     finally:
         automation.eval(
-            "if(window.__e2eReclaimFail){window.webkit.messageHandlers.mygo.postMessage=window.__e2eReclaimFail.original;delete window.__e2eReclaimFail;}return true;"
+            "if(window.__e2eReclaimFail){window.__e2eReclaimFail.handler.postMessage=window.__e2eReclaimFail.original;delete window.__e2eReclaimFail;}return true;"
         )
     dom.mygo_call(automation, "Projects.DeleteProject", companion_id)
 

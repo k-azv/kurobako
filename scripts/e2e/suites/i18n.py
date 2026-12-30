@@ -33,6 +33,8 @@ from e2e.image_annotate_flow import (
     verify_image_annotate_i18n_and_viewer as _verify_image_annotate_i18n_and_viewer,
 )
 from e2e.harness import (
+    CAP_LINUX_TRAY,
+    CAP_TRUSTED_INPUT,
     Automation,
     SuiteContext,
     isolated_desktop,
@@ -44,6 +46,9 @@ from e2e.harness import (
     wait_until,
     window_visible,
 )
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = (CAP_TRUSTED_INPUT, CAP_LINUX_TRAY)
 from e2e.remote_desktop import KEY_ESC, RemoteDesktopSession
 
 

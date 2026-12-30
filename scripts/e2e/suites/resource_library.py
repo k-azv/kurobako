@@ -10,6 +10,7 @@ from typing import Any
 from e2e import providers
 from e2e.db import database_path_for_pid
 from e2e.dom import (
+    MYGO_BRIDGE_JS,
     add_node,
     back_to_projects,
     canvas_key,
@@ -47,6 +48,9 @@ from e2e.dom import (
 )
 from e2e.harness import Automation, SuiteContext, run_two_phase_suite, wait_for, wait_until
 from e2e.media_fixtures import wait_export_bytes, write_png
+
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = ()
 
 
 # --- 本地辅助原语 ---
@@ -154,7 +158,7 @@ def _trigger_asset_delete(automation: Automation, asset_id: str) -> None:
 
 def _install_call_gate(automation: Automation, method: str, *, error: str | None = None, hold: bool = False) -> None:
     automation.eval(
-        f"(()=>{{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
+        f"(()=>{{const h={MYGO_BRIDGE_JS},orig=h.postMessage.bind(h);"
         f"const st={{h,orig,method:{json.dumps(method)},err:{json.dumps(error)},hold:{str(hold).lower()},triggered:false,release:null}};"
         "h.postMessage=(enc)=>{if(!st.triggered&&typeof enc==='string'){try{"
         "const p=JSON.parse(enc.slice(enc.indexOf('{')));if(p?.t==='call'&&p.m===st.method){"

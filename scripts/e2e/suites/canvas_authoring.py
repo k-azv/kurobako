@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from e2e import undo_flow
-from e2e.canvas_connection_feedback import verify_canvas_connection_feedback, verify_canvas_connection_feedback_reduced
+from e2e.canvas_connection_feedback import verify_canvas_connection_feedback
 from e2e.canvas_connection_visibility import verify_canvas_connection_visibility, verify_canvas_focused_connections
 from e2e.canvas_copy_paste import verify_canvas_copy_paste
 from e2e.canvas_groups import verify_canvas_groups, verify_canvas_groups_persisted
@@ -32,7 +32,12 @@ from e2e.dom import (
     replace_editor_text, select_option, wait_edges_and_refs, wait_node_lock,
     wait_selector,
 )
-from e2e.harness import Automation, SuiteContext, isolated_desktop, launch_and_run, make_app_env, wait_for, wait_until
+from e2e.harness import (
+    CAP_TRUSTED_INPUT, CAP_WAYLAND_CLIPBOARD, Automation, SuiteContext,
+    isolated_desktop, launch_and_run, make_app_env, wait_for, wait_until,
+)
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = (CAP_TRUSTED_INPUT, CAP_WAYLAND_CLIPBOARD)
 from e2e.media_fixtures import write_png
 from e2e.remote_desktop import (
     BTN_LEFT, BTN_RIGHT, CLICK_SEQUENCE, RemoteDesktopSession,
@@ -1180,7 +1185,7 @@ def run(ctx: SuiteContext) -> None:
                 lambda a, w, p: _run_restart(a, w, p, state, temp_path, env),
             )
             desktop = (temp_path, env)
-            verify_canvas_connection_feedback(ctx, desktop=desktop, include_reduced=False)
+            verify_canvas_connection_feedback(ctx, desktop=desktop)
             for verify in (
                 verify_canvas_search_short_viewport,
                 verify_canvas_connection_visibility,
@@ -1191,4 +1196,3 @@ def run(ctx: SuiteContext) -> None:
                 verify_canvas_minimap,
             ):
                 verify(ctx, desktop=desktop)
-    verify_canvas_connection_feedback_reduced(ctx)

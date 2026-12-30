@@ -6,9 +6,21 @@ from contextlib import contextmanager
 import json
 from pathlib import Path
 import sqlite3
+import sys
 import time
 from typing import Any
 import uuid
+
+
+_PID_DATA_DIRS: dict[int, Path] = {}
+
+
+def register_pid_data_dir(pid: int, data_dir: Path) -> None:
+    _PID_DATA_DIRS[pid] = data_dir
+
+
+def unregister_pid_data_dir(pid: int) -> None:
+    _PID_DATA_DIRS.pop(pid, None)
 
 
 def database_path(config_home: Path) -> Path:
@@ -16,10 +28,15 @@ def database_path(config_home: Path) -> Path:
 
 
 def database_path_for_pid(pid: int) -> Path:
-    for entry in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
-        if entry.startswith(b"XDG_CONFIG_HOME="):
-            return database_path(Path(entry.split(b"=", 1)[1].decode()))
-    raise RuntimeError(f"process {pid} has no XDG_CONFIG_HOME in /proc/{pid}/environ")
+    if (data_dir := _PID_DATA_DIRS.get(pid)) is not None:
+        return data_dir / "kurobako.db"
+    if sys.platform.startswith("linux"):
+        for entry in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
+            if entry.startswith(b"KUROBAKO_USER_DATA_DIR="):
+                return Path(entry.split(b"=", 1)[1].decode()) / "kurobako.db"
+            if entry.startswith(b"XDG_CONFIG_HOME="):
+                return database_path(Path(entry.split(b"=", 1)[1].decode()))
+    raise RuntimeError(f"process {pid} has no registered user data directory")
 
 
 def connect_readonly(db_path: Path, *, deadline: float | None = None, timeout: float = 5.0) -> sqlite3.Connection:
@@ -32,7 +49,7 @@ def connect_readonly(db_path: Path, *, deadline: float | None = None, timeout: f
         return val
 
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=remaining())
+        conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=remaining())
     except sqlite3.Error as cause:
         if deadline is not None and time.monotonic() >= deadline:
             raise TimeoutError("SQLite read deadline exceeded") from cause

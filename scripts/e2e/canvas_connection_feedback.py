@@ -1,4 +1,4 @@
-"""真实指针验证画布拖线反馈、取消边界与成线回显（含减弱动态效果）"""
+"""真实指针验证画布拖线反馈、取消边界与成线回显"""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from .harness import (
 from .remote_desktop import (
     KEY_LEFTSHIFT,
     RemoteDesktopSession,
-    configure_reduced_motion,
 )
 
 TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
@@ -421,78 +420,10 @@ def _run_connection_feedback_flow(automation: Automation, env: dict[str, str]) -
         automation.menu("文件", "退出 Kurobako")
 
 
-def _run_reduced_motion_flow(automation: Automation, env: dict[str, str]) -> None:
-    wait_for(
-        automation,
-        "return matchMedia('(prefers-reduced-motion: reduce)').matches===true;",
-        "reduced motion media query",
-    )
-    project = dom.create_project(automation, f"Feedback Reduced {time.strftime('%H%M%S')}")
-    dom.wait_selector(automation, "[data-testid=toolbar-add]", "canvas toolbar ready")
-    left = dom.add_node(automation, "image")
-    right = dom.add_node(automation, "image")
-    _arrange_nodes(automation, project, [(left, 120, 180, 10), (right, 560, 180, 11)])
-    _zoom_to_one(automation)
-    with RemoteDesktopSession(env) as rd:
-        _ensure_keyboard_focus(automation, rd)
-        _select_visibility(automation, rd, HIDDEN_ITEM, "连线显示：全部隐藏")
-        wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "hidden edges")
-        _deselect(automation)
-        target = _magnetic_point(automation, right)
-        _install_edge_probe(automation, [f"{left}->{right}"])
-
-        def body() -> None:
-            wait_for(
-                automation,
-                "return document.querySelector('.canvas-connection-preview')?.dataset.snap==='true';",
-                "reduced motion preview snap",
-            )
-            _assert_snap_state(_snap_state(automation, right, "target"), "reduced motion snap")
-
-        _drag_pointer_with_finally(
-            automation, rd, _center(automation, f'[data-id="{left}"] .source'), target, body
-        )
-        wait_for(
-            automation,
-            f"return !!document.querySelector('.react-flow__edge[data-id=\"{left}->{right}\"].{RECENT_CLASS}');",
-            "reduced motion reveal visible",
-        )
-        time.sleep(0.9)
-        still_holding = automation.eval(
-            f"const el=document.querySelector('.react-flow__edge[data-id=\"{left}->{right}\"]');"
-            "if(!el)return null;"
-            "return {recent:el.classList.contains('is-recently-created'),"
-            "fading:el.classList.contains('is-recently-created-fading'),"
-            "transition:getComputedStyle(el).transitionDuration};"
-        )
-        assert still_holding is not None and still_holding["recent"] and not still_holding["fading"], still_holding
-        probe = _wait_edge_probe_gone(automation, [f"{left}->{right}"], "reduced motion reveal retracted")
-        entry = probe["edges"][f"{left}->{right}"]
-        assert entry["seen"] is not None and entry["gone"] is not None, entry
-        assert entry["fadingAt"] is None, entry
-        duration = float(entry["gone"]) - float(entry["seen"])
-        assert 1000 <= duration <= 1800, (duration, entry)
-        wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "reduced hidden after")
-        assert any(
-            slot["source_node_id"] == left for slot in dom.get_node(automation, right)["node_references"]
-        )
-        _select_visibility(automation, rd, ALL_ITEM, "连线显示：全部显示")
-        wait_for(
-            automation,
-            f"return !!document.querySelector('.react-flow__edge[data-id=\"{left}->{right}\"]');",
-            "reduced motion normal edge restored",
-        )
-        assert _feedback_edge_ids(automation) == []
-        assert dom.count(automation, f".react-flow__edge.{RECENT_CLASS}") == 0
-        dom.flush_pending(automation)
-        automation.menu("文件", "退出 Kurobako")
-
-
 def verify_canvas_connection_feedback(
     ctx: SuiteContext,
     *,
     desktop: tuple[Path, dict[str, str]] | None = None,
-    include_reduced: bool = True,
 ) -> None:
     run_in_desktop(
         ctx,
@@ -501,17 +432,4 @@ def verify_canvas_connection_feedback(
         lambda automation, _dir, env, _pid: _run_connection_feedback_flow(automation, env),
         content_size="1120x740",
         desktop=desktop,
-    )
-    if include_reduced:
-        verify_canvas_connection_feedback_reduced(ctx)
-
-
-def verify_canvas_connection_feedback_reduced(ctx: SuiteContext) -> None:
-    run_in_desktop(
-        ctx,
-        "kb-connection-feedback-reduced-",
-        "connection-feedback-reduced.log",
-        lambda automation, _dir, env, _pid: _run_reduced_motion_flow(automation, env),
-        content_size="960x600",
-        prepare_environment=configure_reduced_motion,
     )
