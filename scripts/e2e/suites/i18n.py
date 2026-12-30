@@ -472,11 +472,30 @@ def _select_settings_language(automation: Automation, option: str) -> None:
     option_selector = f"[data-testid=settings-language-option-{option}]"
     dom.wait_selector(automation, option_selector, f"language option {option}", visible=True)
     dom.real_click(automation, option_selector)
-    wait_for(
-        automation,
-        "return !document.querySelector('[data-testid=settings-language-popup]');",
-        f"language option {option} popup close",
-    )
+    try:
+        wait_for(
+            automation,
+            "return !document.querySelector('[data-testid=settings-language-popup]');",
+            f"language option {option} popup close",
+        )
+    except AssertionError as cause:
+        diag = automation.eval(
+            "const t=document.querySelector('[data-testid=settings-language-trigger]');"
+            "const p=document.querySelector('[data-testid=settings-language-popup]');"
+            f"const o=document.querySelector({json.dumps(option_selector)});"
+            "return {"
+            "lang:document.documentElement.lang,"
+            "triggerText:t?.textContent?.trim()??null,"
+            "triggerOpen:t?.hasAttribute('data-popup-open')??null,"
+            "triggerDisabled:t?.disabled??null,"
+            "popupOpen:p?.hasAttribute('data-open')??null,"
+            "popupEnding:p?.hasAttribute('data-ending-style')??null,"
+            "popupOpacity:p?getComputedStyle(p).opacity:null,"
+            "popupAnims:p?.getAnimations?.().map(a=>({name:a.transitionProperty||a.animationName||'',state:a.playState}))??null,"
+            "optionSelected:o?.getAttribute('aria-selected')??null"
+            "};"
+        )
+        raise AssertionError(f"{cause}; diag={diag}") from cause
 
 
 def _wait_tray_labels(pid: int, bus_address: str, expected: list[str], label: str) -> None:
