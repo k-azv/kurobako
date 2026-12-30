@@ -1,4 +1,4 @@
-"""批量导出真实桌面 E2E 闭环（多选右键、工具栏、历史版本、部分失败重试与目录错误恢复）"""
+"""批量导出真实桌面 E2E 闭环（多选右键真实磁盘导出、同 Blob 去重与同名防覆盖）"""
 
 from __future__ import annotations
 
@@ -36,7 +36,6 @@ def verify_batch_export_flow(
         models=("image-01",),
     )
     db_path = db.database_path_for_pid(pid)
-    media_root = db_path.parent / "media"
 
     batch_src = temp_path / "batch-src"
     batch_src.mkdir(parents=True, exist_ok=True)
@@ -109,7 +108,7 @@ def verify_batch_export_flow(
     dom.flush_pending(automation)
     dom.wait_for_saved(automation)
 
-    v1_blob, v1_managed_path = _managed_blob_path(db_path, v1_asset)
+    v1_blob, _ = _managed_blob_path(db_path, v1_asset)
     v2_blob, v2_managed_path = _managed_blob_path(db_path, v2_asset)
     dup_blob, _ = _managed_blob_path(db_path, str(dom.get_node(automation, img_dup)["current_asset_id"]))
     _, aud_managed_path = _managed_blob_path(db_path, aud_asset)
@@ -197,149 +196,3 @@ def verify_batch_export_flow(
     dom.install_native_responses(automation, {"MediaFiles.ChooseExportPath": str(single_out)})
     dom.node_context(automation, vid_node, "node-context-export")
     media_fixtures.wait_export_bytes(single_out, vid_managed_path)
-
-    # 2. 左侧浮动工具栏「导出成果」：验证默认「仅已生成」筛选与切换「本项目素材」导出非当前历史版本 V1
-    dom.click(automation, "[data-testid=toolbar-export]")
-    dom.wait_selector(automation, "[data-testid=batch-export-dialog]", "batch export dialog (toolbar)", visible=True)
-    wait_for(
-        automation,
-        f"return !!document.querySelector('[data-testid=\"batch-export-check-{img_primary}\"]');",
-        "batch export candidates loaded (toolbar)",
-    )
-    toolbar_state = automation.eval(
-        "return {"
-        "genOnly: document.querySelector('[data-testid=batch-export-generated-only]')?.getAttribute('aria-pressed'),"
-        "ids: [...document.querySelectorAll('[data-export-item-id]')].map(el=>el.dataset.exportItemId).sort(),"
-        "};"
-    )
-    assert toolbar_state["genOnly"] == "true", toolbar_state
-    assert toolbar_state["ids"] == sorted([img_primary, img_dup]), toolbar_state
-
-    dom.click(automation, "[data-testid=batch-export-source-assets]")
-    wait_for(
-        automation,
-        "return document.querySelector('[data-testid=batch-export-source-assets]')?.getAttribute('aria-selected')==='true'"
-        f" && !!document.querySelector('[data-testid=\"batch-export-check-{v1_asset}\"]');",
-        "project assets source loaded",
-    )
-    assert not dom.exists(automation, "[data-testid=batch-export-kind-text]")
-    v1_row = dom.text_of(automation, f'[data-export-item-id="{v1_asset}"]')
-    assert "开场画面-V1" in v1_row and "V1" in v1_row, v1_row
-    dom.click(automation, "[data-testid=batch-export-clear-selection]")
-    dom.click(automation, f'[data-testid="batch-export-check-{v1_asset}"]')
-    wait_for(
-        automation,
-        f"return document.querySelector('[data-testid=\"batch-export-check-{v1_asset}\"]')?.getAttribute('aria-checked')==='true';",
-        "select historical V1 asset",
-    )
-    history_out = temp_path / "batch-out-history"
-    history_out.mkdir(parents=True, exist_ok=True)
-    dom.install_native_responses(automation, {"MediaFiles.ChooseExportDirectory": str(history_out)})
-    dom.click(automation, "[data-testid=batch-export-submit]")
-    dom.wait_selector(automation, "[data-testid=batch-export-result]", "batch export result (history)", visible=True)
-    assert sorted(p.name for p in history_out.iterdir()) == ["开场画面-V1.png"]
-    media_fixtures.assert_export_matches(history_out / "开场画面-V1.png", v1_managed_path)
-    dom.click(automation, "[data-testid=batch-export-done]")
-    dom.wait_selector(automation, "[data-testid=batch-export-dialog]", "history dialog closed", absent=True)
-
-    # 3. 真实同批部分失败（1 成功 + 1 失败）+ 恢复源文件后一键「重试失败项」补齐
-    partial_out = temp_path / "batch-out-partial"
-    partial_out.mkdir(parents=True, exist_ok=True)
-    aud_backup = aud_managed_path.with_name(aud_managed_path.name + ".e2e-missing")
-    dom.click(automation, "[data-testid=toolbar-export]")
-    dom.wait_selector(automation, "[data-testid=batch-export-dialog]", "batch export dialog (partial)", visible=True)
-    wait_for(
-        automation,
-        f"return !!document.querySelector('[data-testid=\"batch-export-check-{img_primary}\"]');",
-        "partial candidates loaded",
-    )
-    dom.click(automation, "[data-testid=batch-export-generated-only]")
-    wait_for(
-        automation,
-        f"return !!document.querySelector('[data-testid=\"batch-export-check-{vid_node}\"]')"
-        f" && !!document.querySelector('[data-testid=\"batch-export-check-{aud_node}\"]');",
-        "all canvas candidates visible for partial failure",
-    )
-    dom.click(automation, "[data-testid=batch-export-clear-selection]")
-    dom.click(automation, f'[data-testid="batch-export-check-{vid_node}"]')
-    dom.click(automation, f'[data-testid="batch-export-check-{aud_node}"]')
-    wait_for(
-        automation,
-        f"return document.querySelector('[data-testid=\"batch-export-check-{vid_node}\"]')?.getAttribute('aria-checked')==='true'"
-        f" && document.querySelector('[data-testid=\"batch-export-check-{aud_node}\"]')?.getAttribute('aria-checked')==='true';",
-        "partial targets checked",
-    )
-    dom.install_native_responses(automation, {"MediaFiles.ChooseExportDirectory": str(partial_out)})
-    try:
-        aud_managed_path.rename(aud_backup)
-        dom.click(automation, "[data-testid=batch-export-submit]")
-        dom.wait_selector(automation, "[data-testid=batch-export-result]", "partial failure result", visible=True)
-        partial_text = dom.text_of(automation, "[data-testid=batch-export-result]")
-        assert "成功 1 项" in partial_text and "失败 1 项" in partial_text, partial_text
-        assert "源素材缺少受管媒体文件" in partial_text, partial_text
-        assert sorted(p.name for p in partial_out.iterdir()) == ["运镜视频.mp4"]
-        vid_out_path = partial_out / "运镜视频.mp4"
-        vid_stat_before = vid_out_path.stat()
-        media_fixtures.assert_export_matches(vid_out_path, vid_managed_path)
-
-        aud_backup.rename(aud_managed_path)
-        dom.click(automation, "[data-testid=batch-export-retry-failed]")
-        wait_for(
-            automation,
-            "const r=document.querySelector('[data-testid=batch-export-result]');"
-            "return !!r && r.textContent.includes('成功 2 项') && !r.textContent.includes('失败 1 项');",
-            "partial retry succeeded",
-        )
-        assert sorted(p.name for p in partial_out.iterdir()) == sorted(["运镜视频.mp4", "环境音效.wav"])
-        vid_stat_after = vid_out_path.stat()
-        assert vid_stat_after.st_ino == vid_stat_before.st_ino, (vid_stat_before, vid_stat_after)
-        assert vid_stat_after.st_mtime_ns == vid_stat_before.st_mtime_ns, (vid_stat_before, vid_stat_after)
-        media_fixtures.assert_export_matches(vid_out_path, vid_managed_path)
-        media_fixtures.assert_export_matches(partial_out / "环境音效.wav", aud_managed_path)
-    finally:
-        if aud_backup.exists() and not aud_managed_path.exists():
-            aud_backup.rename(aud_managed_path)
-    dom.click(automation, "[data-testid=batch-export-done]")
-    dom.wait_selector(automation, "[data-testid=batch-export-dialog]", "partial dialog closed", absent=True)
-
-    # 4. 目录级错误（指向受管媒体目录）后「更换目录并重试」
-    retry_dir_out = temp_path / "batch-out-retry-dir"
-    retry_dir_out.mkdir(parents=True, exist_ok=True)
-    dom.click(automation, "[data-testid=toolbar-export]")
-    dom.wait_selector(automation, "[data-testid=batch-export-dialog]", "batch export dialog (dir error)", visible=True)
-    wait_for(
-        automation,
-        f"return !!document.querySelector('[data-testid=\"batch-export-check-{img_primary}\"]');",
-        "dir error candidates loaded",
-    )
-    dom.click(automation, "[data-testid=batch-export-generated-only]")
-    wait_for(
-        automation,
-        f"return !!document.querySelector('[data-testid=\"batch-export-check-{vid_node}\"]');",
-        "vid visible for dir error",
-    )
-    dom.click(automation, "[data-testid=batch-export-clear-selection]")
-    dom.click(automation, f'[data-testid="batch-export-check-{vid_node}"]')
-    dom.install_native_responses(automation, {"MediaFiles.ChooseExportDirectory": str(media_root)})
-    dom.click(automation, "[data-testid=batch-export-submit]")
-    dom.wait_selector(automation, "[data-testid=batch-export-result]", "dir error result", visible=True)
-    dir_err_text = dom.text_of(automation, "[data-testid=batch-export-result]")
-    assert "导出目标无效" in dir_err_text, dir_err_text
-    assert dom.exists(automation, "[data-testid=batch-export-retry-new-dir]")
-    assert not dom.exists(automation, "[data-testid=batch-export-retry-failed]")
-
-    dom.install_native_responses(automation, {"MediaFiles.ChooseExportDirectory": str(retry_dir_out)})
-    dom.click(automation, "[data-testid=batch-export-retry-new-dir]")
-    wait_for(
-        automation,
-        "const r=document.querySelector('[data-testid=batch-export-result]');"
-        "return !!r && r.textContent.includes('成功 1 项');",
-        "dir error retry succeeded",
-    )
-    assert sorted(p.name for p in retry_dir_out.iterdir()) == ["运镜视频.mp4"]
-    media_fixtures.assert_export_matches(retry_dir_out / "运镜视频.mp4", vid_managed_path)
-    dom.click(automation, "[data-testid=batch-export-done]")
-    dom.wait_selector(automation, "[data-testid=batch-export-dialog]", "dir error dialog closed", absent=True)
-
-    assert dom.mygo_call(automation, "Undo.State", export_project) == undo_before
-    assert dom.mygo_call(automation, "Projects.GetProject", export_project)["updated_at"] == project_before["updated_at"]

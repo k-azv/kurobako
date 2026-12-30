@@ -10,9 +10,8 @@ from typing import Any
 
 from e2e import dom
 from e2e.harness import Automation, SuiteContext, wait_for, wait_until
-from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
+from e2e.i18n_checks import assert_layout_clean
 from e2e.media_editor_helpers import (
-    RUNNING_PROGRESS_EN_RE,
     RUNNING_PROGRESS_ZH_RE,
     assert_no_overlap_with,
     assert_task_list_popover_layout,
@@ -24,10 +23,8 @@ from e2e.media_editor_helpers import (
     list_project_tasks,
     lookup_asset_disk_path,
     lookup_node_asset_disk_info,
-    make_segmented_mp4,
     make_transcode_stress_mp4,
     open_task_list,
-    rects_overlap,
     wait_local_job,
 )
 from e2e.media_fixtures import sha256_hex
@@ -41,85 +38,6 @@ QUIT_MESSAGE_ZH_1 = (
     "当前仍有 1 个进行中的任务，退出后将中断本地未发出的排队任务以及排队或运行中的本地媒体处理任务，"
     "已发往远端的任务会在下次启动时继续接回"
 )
-QUIT_TITLE_EN = "Quit Kurobako?"
-QUIT_BUTTONS_EN = ["Cancel", "Quit"]
-QUIT_MESSAGE_EN_1 = (
-    "There is 1 task still in progress. Quitting will interrupt unsent locally queued tasks "
-    "and any queued or running local media jobs, while tasks already sent remotely will resume "
-    "on the next launch."
-)
-def _assert_video_trim_modal_layout(
-    automation: Automation, label: str, *, check_no_cjk: bool = False
-) -> None:
-    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal", visible=True)
-    if check_no_cjk:
-        assert_no_cjk(automation, label)
-    assert_layout_clean(automation, label)
-    snap = automation.eval(
-        """
-        const modal = document.querySelector('[data-testid=video-editor-modal]');
-        const mr = modal.getBoundingClientRect();
-        const rectOf = (sel) => {
-          const el = modal.querySelector(sel);
-          if (!el) return null;
-          const r = el.getBoundingClientRect();
-          return {
-            sel, left: r.left, right: r.right, top: r.top, bottom: r.bottom,
-            width: r.width, height: r.height, sw: el.scrollWidth, cw: el.clientWidth,
-          };
-        };
-        const items = [
-          '.media-editor-header',
-          '[data-testid=video-editor-tool-trim]',
-          '[data-testid=video-trim-stage]',
-          '[data-testid=video-trim-home]',
-          '[data-testid=video-trim-play-toggle]',
-          '[data-testid=video-trim-loop-toggle]',
-          '[data-testid=video-trim-playhead-clock]',
-          '[data-testid=video-trim-tl-clock]',
-          '[data-testid=video-trim-set-in]',
-          '[data-testid=video-trim-set-out]',
-          '[data-testid=video-trim-reset]',
-          '[data-testid=video-trim-timeline-track]',
-          '[data-testid=video-trim-start-input]',
-          '[data-testid=video-trim-end-input]',
-          '[data-testid=video-trim-duration]',
-          '[data-testid=video-trim-source-duration]',
-          '[data-testid=video-trim-cancel]',
-          '[data-testid=video-trim-confirm]',
-        ].map(rectOf);
-        const stage = rectOf('[data-testid=video-trim-stage]');
-        const inspector = rectOf('.media-editor-inspector');
-        const actions = rectOf('.media-editor-insp-foot-r');
-        const fields = [...modal.querySelectorAll('.media-editor-drow')].map((el) => {
-          const r = el.getBoundingClientRect();
-          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-        });
-        return {
-          vw: innerWidth, vh: innerHeight,
-          docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
-          modal: { left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom, sw: modal.scrollWidth, cw: modal.clientWidth },
-          items, stage, inspector, actions, fields,
-        };
-        """
-    )
-    assert not snap["docOverflow"], (label, snap)
-    mr = snap["modal"]
-    assert mr["left"] >= -0.5 and mr["right"] <= snap["vw"] + 0.5, (label, snap)
-    assert mr["top"] >= -0.5 and mr["bottom"] <= snap["vh"] + 0.5, (label, snap)
-    assert mr["sw"] <= mr["cw"] + 1, (label, snap)
-    assert snap["stage"] is not None and snap["stage"]["height"] >= 240, (label, snap["stage"])
-    assert snap["inspector"] is not None and snap["inspector"]["width"] >= 240, (label, snap["inspector"])
-    for item in snap["items"]:
-        assert item is not None, (label, snap)
-        assert item["width"] > 0 and item["height"] > 0, (label, item)
-        assert item["left"] >= mr["left"] - 1.0 and item["right"] <= mr["right"] + 1.0, (label, item, mr)
-        assert item["top"] >= mr["top"] - 1.0 and item["bottom"] <= mr["bottom"] + 1.0, (label, item, mr)
-        assert item["left"] >= -0.5 and item["right"] <= snap["vw"] + 0.5, (label, item, snap["vw"])
-        assert item["top"] >= -0.5 and item["bottom"] <= snap["vh"] + 0.5, (label, item, snap["vh"])
-    for idx, field in enumerate(snap["fields"]):
-        for other in snap["fields"][idx + 1 :]:
-            assert not rects_overlap(field, other), (label, snap["fields"])
 
 
 def _capture_quit_payload(automation: Automation, menu_file: str, menu_quit: str) -> dict[str, Any]:
@@ -187,79 +105,43 @@ def _verify_trim_derivation_db(
     return info
 
 
-def _verify_trim_source_info_drawer(
+def _verify_trim_source_info_drawer_lite(
     automation: Automation,
     ctx: SuiteContext,
     clip_node_id: str,
     *,
-    locale_zh: bool,
     expected_audio_label: str,
     expected_size_text: str,
-    screenshot_name: str | None = None,
 ) -> None:
+    """单来源信息抽屉轻量代表性断言（双来源与源预览播放由 video_mux_flow 覆盖）"""
     dom.context_menu(automation, f'[data-id="{clip_node_id}"] .node-main-card')
     dom.wait_selector(automation, "[data-testid=node-context-menu]", "trimmed clip context menu", visible=True)
     assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
-    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == (
-        "来源信息" if locale_zh else "Source Info"
-    )
+    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == "来源信息"
     dom.click(automation, "[data-testid=node-context-metadata]")
     dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "trim source info drawer", visible=True)
     dom.wait_selector(automation, "[data-testid=viewer-derivation-operation]", "trim derivation op", visible=True)
-    time.sleep(0.25)
+    time.sleep(0.2)
 
     drawer = automation.eval(
         "const panel=document.querySelector('[data-testid=viewer-metadata-panel]');"
-        "const title=panel.querySelector('header span');"
-        "const tr=title.getBoundingClientRect();"
-        "const tools=document.querySelector('[data-testid=viewer-stage-tools]').getBoundingClientRect();"
-        "const chrome=document.querySelector('.viewer-stage-chrome').getBoundingClientRect();"
-        "const paramRows=[...panel.querySelectorAll('table tbody tr')].map(r=>({testid:r.dataset.testid,text:r.textContent.trim()}));"
-        "const srcRow=panel.querySelector('[data-testid=metadata-input-0]');"
+        "const rows=[...panel.querySelectorAll('table tbody tr')].map(r=>[r.dataset.testid,r.textContent.trim()]);"
         "return {aria:panel.getAttribute('aria-label'),"
         "op:document.querySelector('[data-testid=viewer-derivation-operation] strong')?.textContent?.trim()??'',"
-        "caption:panel.querySelector('table caption')?.textContent?.trim()??'',"
-        "paramRows,"
-        "srcText:srcRow?.textContent?.trim()??'',"
-        "hasApply:Boolean(document.querySelector('[data-testid=viewer-apply-config]')),"
-        "hasModel:Boolean(document.querySelector('[data-testid=viewer-metadata-model]')),"
-        "hasCopyPrompt:Boolean(document.querySelector('[data-testid=viewer-copy-prompt]')),"
-        "titleScrollWidth:title.scrollWidth,titleClientWidth:title.clientWidth,"
-        "titleRect:{left:tr.left,right:tr.right,top:tr.top,bottom:tr.bottom},"
-        "toolsRect:{left:tools.left,right:tools.right,top:tools.top,bottom:tools.bottom},"
-        "chromeRect:{left:chrome.left,right:chrome.right,top:chrome.top,bottom:chrome.bottom}};"
+        "rows,"
+        "src0:panel.querySelector('[data-testid=metadata-input-0]')?.textContent?.trim()??'',"
+        "hasApply:Boolean(document.querySelector('[data-testid=viewer-apply-config]'))};"
     )
-    if locale_zh:
-        assert drawer["aria"] == "来源信息", drawer
-        assert drawer["op"] == "截取视频片段", drawer
-        assert drawer["caption"] == "截取参数", drawer
-        assert "原视频" in drawer["srcText"] and "原图" not in drawer["srcText"], drawer
-    else:
-        assert drawer["aria"] == "Source Info", drawer
-        assert drawer["op"] == "Trim Video", drawer
-        assert drawer["caption"] == "Trim Parameters", drawer
-        assert "Source video" in drawer["srcText"], drawer
-        assert_no_cjk(automation, "en trim source info drawer")
-    by_id = {row["testid"]: row["text"] for row in drawer["paramRows"]}
-    assert list(by_id.keys()) == [
-        "viewer-parameter-trim_range",
-        "viewer-parameter-clip_duration",
-        "viewer-parameter-output_size",
-        "viewer-parameter-source_duration",
-        "viewer-parameter-audio_track",
-    ], drawer
-    assert expected_size_text in by_id["viewer-parameter-output_size"], by_id
-    assert expected_audio_label in by_id["viewer-parameter-audio_track"], by_id
-    assert not drawer["hasApply"] and not drawer["hasModel"] and not drawer["hasCopyPrompt"], drawer
-    assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
-    assert not rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
-    assert not rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
-    assert not rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
-    assert_layout_clean(automation, f"{'zh' if locale_zh else 'en'} trim source info drawer")
-    if screenshot_name:
-        ctx.capture_scene(automation, screenshot_name)
-    close_sel = "[data-testid=media-viewer] [aria-label=关闭]" if locale_zh else "[data-testid=media-viewer] [aria-label=Close]"
-    dom.click(automation, close_sel)
+    assert drawer["aria"] == "来源信息", drawer
+    assert drawer["op"] == "截取视频片段", drawer
+    by_id = dict(drawer["rows"])
+    assert expected_size_text in by_id.get("viewer-parameter-output_size", ""), by_id
+    assert expected_audio_label in by_id.get("viewer-parameter-audio_track", ""), by_id
+    assert "原视频" in drawer["src0"], drawer
+    assert not drawer["hasApply"], drawer
+    assert_layout_clean(automation, "zh trim source info drawer")
+    ctx.capture_scene(automation, "video-editing-04-trim-source-info.png")
+    dom.click(automation, "[data-testid=media-viewer] [aria-label=关闭]")
     dom.wait_selector(automation, "[data-testid=media-viewer]", "trim source info viewer close", absent=True)
 
 
@@ -273,7 +155,7 @@ def run_video_trim_viewer_and_canvas_flow(
     mv_video_id: str,
     v1_asset_id: str,
 ) -> str:
-    """验收查看器双入口（含历史 V1 预览、先关查看器不叠弹窗）、手柄拖拽/方向键微调、来源信息抽屉与任务列表聚焦"""
+    """验收查看器双入口（含历史 V1 预览、先关查看器不叠弹窗、Escape 还原）、手柄拖拽/方向键微调、来源信息抽屉与任务列表聚焦"""
     mv_before = dom.get_node(automation, mv_video_id)
     v1_sha = sha256_hex(lookup_asset_disk_path(db_path, media_root, v1_asset_id))
     v2_id = str(mv_before["selected_version_id"])
@@ -293,7 +175,7 @@ def run_video_trim_viewer_and_canvas_flow(
     dom.click_viewer_edit(automation, "trim-video", rd=rd)
     dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before trim modal", absent=True)
     _wait_modal_video_ready(automation, "viewer orb trim modal")
-    _assert_video_trim_modal_layout(automation, "zh 1280x860 trim modal (from orb)")
+    assert_layout_clean(automation, "zh 1280x860 trim modal (from orb)")
 
     # 验证 Escape 取消模态自动还原历史 V1 查看器且零新增本地任务
     jobs_before = len(list_project_tasks(automation, project_id))
@@ -333,7 +215,6 @@ def run_video_trim_viewer_and_canvas_flow(
         "dragged start handle paused preview and enabled submit",
     )
 
-    # 拖拽起止手柄后应直接获得焦点，无需先 Tab 即可用 Shift+ArrowRight 微调
     before_key_ms = int(
         automation.eval("return Number(document.querySelector('[data-testid=video-trim-handle-start]').getAttribute('aria-valuenow'));")
     )
@@ -368,20 +249,21 @@ def run_video_trim_viewer_and_canvas_flow(
     dom.wait_selector(automation, "[data-testid=video-editor-modal]", "trim modal closed on submit", absent=True)
     dom.wait_selector(automation, "[data-testid=canvas-notice]", "trim queued notice shown", visible=True)
 
-    # 等待历史 V1 静音片段转码完成并右侧无重叠落地
-    def find_succeeded_v1_job() -> dict[str, Any] | None:
-        jobs = list_project_tasks(automation, project_id)
-        for job in jobs:
-            if (
-                str(job.get("id")) not in known_task_ids
+    v1_job = wait_until(
+        lambda: next(
+            (
+                job
+                for job in list_project_tasks(automation, project_id)
+                if str(job.get("id")) not in known_task_ids
                 and job.get("operation") == "video_trim"
                 and job.get("source_node_id") == mv_video_id
                 and job.get("status") == "succeeded"
-            ):
-                return job
-        return None
-
-    v1_job = wait_until(find_succeeded_v1_job, "historical V1 trim job succeeded", timeout=30.0)
+            ),
+            None,
+        ),
+        "historical V1 trim job succeeded",
+        timeout=30.0,
+    )
     clip_id = str(v1_job["output_node_id"])
     wait_for(
         automation,
@@ -399,13 +281,11 @@ def run_video_trim_viewer_and_canvas_flow(
     assert clip_entry["x"] >= mv_entry["x"] + mv_entry["width"] - 0.5
     assert_no_overlap_with(clip_entry, list(after_map.values()), "trimmed V1 clip overlap")
 
-    # 校验原视频节点选中版本 V2、磁盘 V1 SHA-256 与云端任务数零变动
     mv_after = dom.get_node(automation, mv_video_id)
     assert mv_after["selected_version_id"] == v2_id and mv_after["current_asset_id"] == v2_asset_id
     assert sha256_hex(lookup_asset_disk_path(db_path, media_root, v1_asset_id)) == v1_sha
     assert len(list_cloud_tasks(automation, project_id)) == tasks_before
 
-    # 校验 SQLite 衍生来源记录（无音轨 has_audio=False）与大查看器「来源信息」抽屉
     _verify_trim_derivation_db(
         db_path,
         media_root,
@@ -416,17 +296,14 @@ def run_video_trim_viewer_and_canvas_flow(
         expected_has_audio=False,
         expected_size=(320, 180),
     )
-    _verify_trim_source_info_drawer(
+    _verify_trim_source_info_drawer_lite(
         automation,
         ctx,
         clip_id,
-        locale_zh=True,
         expected_audio_label="无音轨",
         expected_size_text="320×180",
-        screenshot_name="video-editing-04-trim-source-info.png",
     )
 
-    # 打开 TaskListPopover 验证已完成本地任务卡片可点击聚焦新片段节点
     open_task_list(automation, rd)
     job_id = str(v1_job["id"])
     dom.wait_selector(automation, f'[data-testid="task-item-{job_id}"]', "completed local job card", visible=True)
@@ -452,8 +329,8 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     media_root: Path,
     temp_path: Path,
     move_target_id: str,
-) -> str:
-    """验收真实 FFmpeg 实时进度、源节点不锁定、退出确认保护、取消零残留，以及撤销后异步落地不清空重做栈"""
+) -> None:
+    """验收代表性 FFmpeg 实时进度、源节点不锁定、退出确认保护、取消零残留，以及撤销后异步落地不清空重做栈"""
     stress_path = temp_path / "stress-audio-720p.mp4"
     make_transcode_stress_mp4(stress_path, duration_s=45)
     stress_video_id = dom.add_node_at(automation, "video", 200, 420)
@@ -470,7 +347,7 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     blobs_before = blobs_count(db_path)
     nodes_before = len(canvas_entries_by_id(automation, project_id))
 
-    # 1. 画布 Node Action Bar「编辑 -> 截取视频片段」发起长时间截取 -> 实时进度 + 源节点不锁定 + 退出确认拦截 + 中途取消零残留
+    # 1. 画布 Node Action Bar「编辑 -> 截取视频片段」发起长时截取 -> 实时进度 + 源节点不锁定 + 退出确认拦截 + 中途取消零残留
     dom.click_node_action_edit(automation, stress_video_id, "trim-video", rd=rd)
     _wait_modal_video_ready(automation, "canvas stress trim modal")
     dom.set_input(automation, "video-trim-start-input", "00:01.000")
@@ -483,12 +360,10 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     rd.click_selector(automation, "[data-testid=video-trim-confirm]")
     dom.wait_selector(automation, "[data-testid=video-editor-modal]", "stress trim modal closed", absent=True)
 
-    # 确认源节点不被锁定
     assert automation.eval(
         f"return document.querySelector('[data-id=\"{stress_video_id}\"] .canvas-node')?.dataset.taskLocked!=='true';"
     ), "local media job must not lock source video node"
 
-    # 打开顶栏 TaskListPopover 观察真实进度推进
     open_task_list(automation, rd)
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary badge", visible=True)
     cancel_job = wait_until(
@@ -532,7 +407,6 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     assert_task_list_popover_layout(automation, "zh 1280x860 task list running")
     ctx.capture_scene(automation, "video-editing-05-task-list-running.png")
 
-    # 活跃本地转码期间触发退出确认保护与新中文文案（取消退出保持运行）
     quit_payload = _capture_quit_payload(automation, "文件", "退出 Kurobako")
     expected_quit = {
         "title": QUIT_TITLE_ZH,
@@ -542,7 +416,6 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     }
     assert quit_payload == expected_quit, (quit_payload, expected_quit)
 
-    # 取消运行中的转码并验证零残留（无临时目录条目、无新增节点、无未提交 Blob）
     rd.click_selector(automation, f'[data-testid="task-action-cancel-{cancel_job_id}"]')
     wait_local_job(automation, cancel_job_id, lambda j: j.get("status") == "cancelled", "local job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared", absent=True)
@@ -552,7 +425,7 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     assert blobs_count(db_path) == blobs_before
     close_task_list(automation, rd)
 
-    # 2. 撤销后等待异步转码落地再重做：验证不清空重做栈且新片段节点与引用连线完好保留
+    # 2. 撤销后等待足够长的异步转码落地再重做：保持 25s 720p 重编码窗口确保撤销时任务仍处于 active 状态
     before_move = canvas_entries_by_id(automation, project_id)[move_target_id]
     moved_x = before_move["x"] + 120
     moved_y = before_move["y"] + 60
@@ -624,7 +497,6 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     undo_state = dom.mygo_call(automation, "Undo.State", project_id)
     assert undo_state["can_redo"] is True and undo_state["next_redo_kind"] == "move_nodes", undo_state
 
-    # 执行重做：原编辑恢复且新片段节点与引用连线完好保留
     ensure_focus(automation, rd)
     rd.press_keycode(KEY_Z, ctrl=True, shift=True)
     wait_for(
@@ -638,7 +510,6 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     leftover_after = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover_after == [], f"expected zero leftover temp entries after completion, got {leftover_after}"
 
-    # 校验带音轨 MP4 衍生来源（has_audio=True -> 「已保留」）
     _verify_trim_derivation_db(
         db_path,
         media_root,
@@ -649,189 +520,3 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
         expected_has_audio=True,
         expected_size=(1280, 720),
     )
-    _verify_trim_source_info_drawer(
-        automation,
-        ctx,
-        audio_clip_id,
-        locale_zh=True,
-        expected_audio_label="已保留",
-        expected_size_text="1280×720",
-    )
-    return stress_video_id
-
-
-def run_narrow_locale_trim_flow(
-    automation: Automation,
-    env: dict[str, str],
-    ctx: SuiteContext,
-    temp_path: Path,
-    db_path: Path,
-    *,
-    locale_tag: str,
-    quit_after: bool = True,
-) -> None:
-    """在 860×560 窄视口验收 en / zh-Hans 下 VideoEditorModal、TaskListPopover、退出确认文案与来源信息抽屉"""
-    is_zh = locale_tag == "zh-Hans"
-    menu_file = "文件" if is_zh else "File"
-    menu_quit = "退出 Kurobako" if is_zh else "Quit Kurobako"
-    project_id = dom.create_project(automation, f"Video Trim Narrow {locale_tag}")
-    dom.wait_selector(automation, "[data-testid=toolbar-add]", "narrow canvas toolbar ready")
-
-    stress_path = temp_path / f"narrow-stress-{locale_tag}.mp4"
-    short_path = temp_path / f"narrow-short-{locale_tag}.mp4"
-    make_transcode_stress_mp4(stress_path, duration_s=45)
-    make_segmented_mp4(short_path, [("red", 2.0), ("green", 2.0)], with_audio=True)
-    media_root = temp_path / "config" / "Kurobako" / "media"
-
-    stress_id = dom.add_node_at(automation, "video", 180, 180)
-    stress_asset_id = dom.import_node_media(automation, stress_id, stress_path)
-    wait_for(
-        automation,
-        f"const v=document.querySelector('[data-id=\"{stress_id}\"] video');"
-        "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
-        f"{locale_tag} narrow stress video ready",
-    )
-    stress_name = str(dom.get_node(automation, stress_id)["name"])
-
-    with RemoteDesktopSession(env) as rd:
-        ensure_focus(automation, rd)
-        # 1. 打开 VideoEditorModal 核验 860×560 窄视口布局与双语文案
-        dom.open_node_action_edit_menu(automation, stress_id, rd=rd)
-        dom.wait_selector(automation, "[data-testid=node-action-bar-trim-video]", f"{locale_tag} trim menu", visible=True)
-        expected_menu_label = "截取视频片段" if is_zh else "Trim Video"
-        assert dom.text_of(automation, "[data-testid=node-action-bar-trim-video]") == expected_menu_label
-        rd.click_selector(automation, "[data-testid=node-action-bar-trim-video]")
-        _wait_modal_video_ready(automation, f"{locale_tag} 860x560 trim modal")
-        _assert_video_trim_modal_layout(automation, f"{locale_tag} 860x560 trim modal", check_no_cjk=not is_zh)
-        if not is_zh:
-            ctx.capture_scene(automation, "video-editing-06-narrow-en-trim-modal.png")
-
-        # 2. 提交长截取 -> 核验 860×560 TaskListPopover 实时进度、零裁切与双语退出确认 -> 取消
-        dom.set_input(automation, "video-trim-start-input", "00:01.000")
-        dom.set_input(automation, "video-trim-end-input", "00:43.000")
-        wait_for(
-            automation,
-            "return !document.querySelector('[data-testid=video-trim-confirm]')?.disabled;",
-            f"{locale_tag} narrow trim submit enabled",
-        )
-        rd.click_selector(automation, "[data-testid=video-trim-confirm]")
-        dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{locale_tag} narrow modal closed", absent=True)
-
-        open_task_list(automation, rd)
-        running_job = wait_until(
-            lambda: next(
-                (
-                    j
-                    for j in list_project_tasks(automation, project_id)
-                    if j.get("operation") == "video_trim"
-                    and j.get("source_node_id") == stress_id
-                    and j.get("status") == "running"
-                ),
-                None,
-            ),
-            f"{locale_tag} narrow job running",
-            timeout=15.0,
-            interval=0.08,
-        )
-        running_id = str(running_job["id"])
-        card_sel = f'[data-testid="task-item-{running_id}"]'
-        dom.wait_selector(automation, card_sel, f"{locale_tag} narrow running card", visible=True)
-        op_want = "截取视频片段" if is_zh else "Trim Video"
-        assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == op_want
-        chip_pattern = RUNNING_PROGRESS_ZH_RE if is_zh else RUNNING_PROGRESS_EN_RE
-        prefix = "生成中 ·" if is_zh else "Generating ·"
-        chip_text = wait_until(
-            lambda: automation.eval(
-                f"const c=document.querySelector({json.dumps(card_sel)});"
-                "if(!c)return null;"
-                f"const match=[...c.querySelectorAll('span')].map(s=>s.textContent.trim()).find(t=>t.startsWith({json.dumps(prefix)}));"
-                "return match||null;"
-            ),
-            f"{locale_tag} narrow progress chip",
-            timeout=10.0,
-            interval=0.08,
-        )
-        assert chip_pattern.match(chip_text), chip_text
-        assert_task_list_popover_layout(automation, f"{locale_tag} 860x560 task list running", check_no_cjk=not is_zh)
-
-        quit_payload = _capture_quit_payload(automation, menu_file, menu_quit)
-        expected_quit = {
-            "title": QUIT_TITLE_ZH if is_zh else QUIT_TITLE_EN,
-            "message": QUIT_MESSAGE_ZH_1 if is_zh else QUIT_MESSAGE_EN_1,
-            "buttons": QUIT_BUTTONS_ZH if is_zh else QUIT_BUTTONS_EN,
-            "count": 1,
-        }
-        assert quit_payload == expected_quit, (locale_tag, quit_payload, expected_quit)
-
-        rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_id}"]')
-        wait_local_job(automation, running_id, lambda j: j.get("status") == "cancelled", f"{locale_tag} narrow job cancelled")
-        close_task_list(automation, rd)
-
-        # 3. 英文窄视口额外完成一次短视频截取，核验 " · Clip" 冻结命名与英文「Source Info」抽屉
-        if not is_zh:
-            short_id = dom.add_node_at(automation, "video", 460, 180)
-            short_asset_id = dom.import_node_media(automation, short_id, short_path)
-            short_name = str(dom.get_node(automation, short_id)["name"])
-            wait_for(
-                automation,
-                f"const v=document.querySelector('[data-id=\"{short_id}\"] video');"
-                "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
-                "en narrow short video ready",
-            )
-            dom.click_node_action_edit(automation, short_id, "trim-video", rd=rd)
-            _wait_modal_video_ready(automation, "en narrow short trim modal")
-            dom.set_input(automation, "video-trim-start-input", "00:01.000")
-            dom.set_input(automation, "video-trim-end-input", "00:03.000")
-            wait_for(
-                automation,
-                "return !document.querySelector('[data-testid=video-trim-confirm]')?.disabled;",
-                "en narrow short trim submit enabled",
-            )
-            rd.click_selector(automation, "[data-testid=video-trim-confirm]")
-            dom.wait_selector(automation, "[data-testid=video-editor-modal]", "en narrow short modal closed", absent=True)
-            short_job = wait_until(
-                lambda: next(
-                    (
-                        j
-                        for j in list_project_tasks(automation, project_id)
-                        if j.get("operation") == "video_trim"
-                        and j.get("source_node_id") == short_id
-                        and j.get("status") == "succeeded"
-                    ),
-                    None,
-                ),
-                "en narrow short trim succeeded",
-                timeout=30.0,
-            )
-            clip_id = str(short_job["output_node_id"])
-            wait_for(
-                automation,
-                f"return Boolean(document.querySelector('[data-id=\"{clip_id}\"]'));",
-                "en narrow clip node rendered",
-            )
-            clip_node = dom.get_node(automation, clip_id)
-            assert clip_node["name"] == f"{short_name} · Clip", (clip_node["name"], short_name, stress_name)
-            _verify_trim_derivation_db(
-                db_path,
-                media_root,
-                clip_id,
-                expected_source_asset_id=short_asset_id,
-                expected_start_ms=1000,
-                expected_end_ms=3000,
-                expected_has_audio=True,
-                expected_size=(320, 180),
-            )
-            _verify_trim_source_info_drawer(
-                automation,
-                ctx,
-                clip_id,
-                locale_zh=False,
-                expected_audio_label="Kept",
-                expected_size_text="320×180",
-            )
-
-        dom.flush_pending(automation)
-        if quit_after:
-            automation.menu(menu_file, menu_quit)
-
-

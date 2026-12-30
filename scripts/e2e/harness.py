@@ -167,10 +167,6 @@ def short_temp_dir(prefix: str = "kb-e2e-", base: str | Path | None = None) -> t
     return tempfile.TemporaryDirectory(dir=resolved, prefix=prefix)
 
 
-def default_screenshot(suite_name: str) -> Path:
-    return Path(tempfile.gettempdir()) / f"kurobako-{suite_name}-e2e-{os.getpid()}.png"
-
-
 def build_app(output_dir: Path, root: Path | None = None) -> Path:
     project_root = (root or Path(__file__).resolve().parent.parent.parent).resolve()
     # 剥离父进程注入的 MYGO_NATIVE_SQLITECORE，防止绕过打包产物的原生 SQLite 动态库完整性校验
@@ -881,8 +877,7 @@ def tray_menu_labels(pid: int, bus_address: str | None = None) -> list[str]:
             bus.close()
 
 
-def restore_from_tray(pid: int, automation: Automation | None = None, *, label: str = "显示 Kurobako", bus_address: str | None = None) -> None:
-    del automation
+def restore_from_tray(pid: int, *, label: str = "显示 Kurobako", bus_address: str | None = None) -> None:
     address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     bus, menu_iface, dbus = _open_tray_menu(pid, address)
     try:
@@ -1007,7 +1002,7 @@ def isolated_audio(temp_path: Path, env: dict[str, str], runtime_dir: Path):
 
 @contextmanager
 def isolated_display(
-    temp_path: Path, env: dict[str, str], *, content_size: str = "1280x860", monitor_size: str = "1440x1000", disable_dmabuf: bool = True
+    temp_path: Path, env: dict[str, str], *, content_size: str = "1280x860", monitor_size: str = "1440x1000"
 ):
     """启动完全隔离的无头 mutter 合成器与虚拟音频栈（严禁连接宿主桌面）"""
     mutter = shutil.which("mutter")
@@ -1015,12 +1010,9 @@ def isolated_display(
         raise RuntimeError("headless E2E requires mutter")
     runtime_dir = _prepare_isolated_runtime(temp_path, env, strip_session_bus=False)
     env.setdefault("KUROBAKO_E2E_CONTENT_SIZE", content_size)
-    if disable_dmabuf:
-        env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
-        # 限制 Mesa llvmpipe 软件光栅化线程数，避免无头 mutter 与 WebKitWebProcess 默认拉起满核线程争抢 CPU
-        env.setdefault("LP_NUM_THREADS", "2")
-    else:
-        env.pop("WEBKIT_DISABLE_DMABUF_RENDERER", None)
+    env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+    # 限制 Mesa llvmpipe 软件光栅化线程数，避免无头 mutter 与 WebKitWebProcess 默认拉起满核线程争抢 CPU
+    env.setdefault("LP_NUM_THREADS", "2")
     display_name = f"kurobako-e2e-{os.getpid()}"
     wayland_sock = require_short_unix_socket(runtime_dir / display_name)
     with isolated_audio(temp_path, env, runtime_dir):
@@ -1063,7 +1055,7 @@ def _ensure_isolated_xdg_dir(env: dict[str, str], key: str, temp_path: Path, def
 @contextmanager
 def isolated_desktop(
     temp_path: Path, env: dict[str, str], *, prepare_environment: Callable[[Path, dict[str, str]], None] | None = None,
-    content_size: str = "1280x860", monitor_size: str = "1440x1000", disable_dmabuf: bool = True,
+    content_size: str = "1280x860", monitor_size: str = "1440x1000",
 ):
     """组合初始化隔离配置目录与桌面会话（Linux 走无头 mutter/D-Bus/PipeWire；macOS/Windows 直启隔离数据目录）"""
     # 共享桌面可能直接传入 os.environ.copy()，强制收口到 temp_path 内避免桌面服务继承宿主 XDG 目录
@@ -1084,7 +1076,7 @@ def isolated_desktop(
     if prepare_environment is not None:
         prepare_environment(temp_path, env)
     with isolated_session_bus(temp_path, env), status_notifier_watcher(temp_path, env), isolated_display(
-        temp_path, env, content_size=content_size, monitor_size=monitor_size, disable_dmabuf=disable_dmabuf
+        temp_path, env, content_size=content_size, monitor_size=monitor_size
     ):
         yield env
 

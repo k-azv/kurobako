@@ -21,7 +21,6 @@ from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
 from e2e.remote_desktop import KEY_ESC, RemoteDesktopSession
 
 RUNNING_PROGRESS_ZH_RE = re.compile(r"^生成中 · \d+%$")
-RUNNING_PROGRESS_EN_RE = re.compile(r"^Generating · \d+%$")
 MEDIA_CACHE_ROOT = Path(tempfile.gettempdir()) / "kb-e2e-media-cache"
 MEDIA_CACHE_SCHEMA_VERSION = 1
 
@@ -276,18 +275,6 @@ def make_transcode_stress_mp4(path: Path, *, duration_s: int = 45) -> bytes:
         "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-map_metadata", "-1",
     ]
     return _generate_or_reuse_cached_media(path, ext="mp4", args=args, timeout=60, label="video_editing E2E")
-
-
-def make_transcode_stress_ogg(path: Path, *, duration_s: int = 360) -> bytes:
-    """合成粉红噪声单声道 48kHz OGG Vorbis：低质量快速生成，audio_fade 按 q5 重编码耗时数秒便于观测进度与取消"""
-    args = [
-        "-filter_threads", "1",
-        "-f", "lavfi", "-i",
-        f"anoisesrc=color=pink:amplitude=0.4:sample_rate=48000:duration={duration_s}:seed=42",
-        "-ac", "1", "-c:a", "libvorbis", "-q:a", "1", "-threads", "1",
-        "-fflags", "+bitexact", "-flags:a", "+bitexact", "-map_metadata", "-1",
-    ]
-    return _generate_or_reuse_cached_media(path, ext="ogg", args=args, timeout=60, label="video_editing E2E")
 
 
 def decode_audio_to_pcm(path: Path, *, sample_rate: int = 16000) -> bytes:

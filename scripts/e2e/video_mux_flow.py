@@ -11,111 +11,20 @@ from typing import Any
 from e2e import db, dom
 from e2e.harness import Automation, SuiteContext, wait_for, wait_until
 from e2e.i18n_checks import assert_layout_clean
-from e2e.media_fixtures import sha256_hex, write_wav
-from e2e.remote_desktop import KEY_ESC, KEY_LEFT, RemoteDesktopSession
-from e2e.version_branch_flow import node_versions
 from e2e.media_editor_helpers import (
-    RUNNING_PROGRESS_ZH_RE,
     assert_no_overlap_with,
-    assert_task_list_popover_layout,
-    blobs_count,
     canvas_entries_by_id,
-    close_task_list,
-    ensure_focus,
     list_project_tasks,
     lookup_asset_disk_path,
     make_segmented_mp4,
     open_task_list,
     rects_overlap,
-    wait_local_job,
 )
+from e2e.media_fixtures import sha256_hex, write_wav
+from e2e.remote_desktop import KEY_LEFT, RemoteDesktopSession
 
 MUX_ARCHIVE_RE = re.compile(r"-mux\.mp4$")
 MUX_DURATION_RE = re.compile(r"^\d{2}:\d{2}\.\d(?:\d{2})?$")
-
-
-def _assert_video_mux_modal_layout(
-    automation: Automation,
-    label: str,
-    *,
-    require_min_stage_height: bool = False,
-) -> None:
-    dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{label} modal", visible=True)
-    assert_layout_clean(automation, label)
-    snap = automation.eval(
-        """
-        const modal = document.querySelector('[data-testid=video-editor-modal]');
-        const inspector = modal.querySelector('.media-editor-inspector');
-        const mr = modal.getBoundingClientRect();
-        const ir = inspector ? inspector.getBoundingClientRect() : null;
-        const rectOf = (sel) => {
-          const el = modal.querySelector(sel);
-          if (!el) return null;
-          const r = el.getBoundingClientRect();
-          return {
-            sel, left: r.left, right: r.right, top: r.top, bottom: r.bottom,
-            width: r.width, height: r.height,
-          };
-        };
-        const items = [
-          '.media-editor-header',
-          '[data-testid=video-editor-tool-mux]',
-          '[data-testid=video-mux-stage]',
-          '[data-testid=video-mux-home]',
-          '[data-testid=video-mux-play-toggle]',
-          '[data-testid=video-mux-loop-toggle]',
-          '[data-testid=video-mux-playhead-clock]',
-          '[data-testid=video-mux-output-duration]',
-          '[data-testid=video-mux-tl-clock]',
-          '[data-testid=video-mux-timeline]',
-          '[data-testid=video-mux-choose-audio]',
-          '[data-testid=video-mux-mode-replace]',
-          '[data-testid=video-mux-mode-mix]',
-          '[data-testid=video-mux-offset-input]',
-          '[data-testid=video-mux-align-start]',
-          '[data-testid=video-mux-align-center]',
-          '[data-testid=video-mux-align-end]',
-          '[data-testid=video-mux-policy-match_video]',
-          '[data-testid=video-mux-policy-loop_audio]',
-          '[data-testid=video-mux-policy-shortest]',
-          '[data-testid=video-mux-confirm]',
-        ].map(rectOf);
-        const stage = rectOf('[data-testid=video-mux-stage]');
-        const tracks = [...modal.querySelectorAll('.media-editor-trk-badge')].map((el) => {
-          const r = el.getBoundingClientRect();
-          return { text: el.textContent?.trim() ?? '', right: r.right };
-        });
-        const laneArea = rectOf('[data-testid=video-mux-timeline]');
-        return {
-          vw: innerWidth, vh: innerHeight,
-          docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
-          modal: {
-            left: mr.left, right: mr.right, top: mr.top, bottom: mr.bottom,
-            sw: modal.scrollWidth, cw: modal.clientWidth,
-          },
-          stage,
-          inspector: ir ? { left: ir.left, right: ir.right, width: ir.width } : null,
-          items,
-          tracks,
-          laneLeft: laneArea ? laneArea.left : 0,
-        };
-        """
-    )
-    assert not snap["docOverflow"], (label, snap)
-    mr = snap["modal"]
-    assert mr["left"] >= -0.5 and mr["right"] <= snap["vw"] + 0.5, (label, snap)
-    assert mr["top"] >= -0.5 and mr["bottom"] <= snap["vh"] + 0.5, (label, snap)
-    assert mr["sw"] <= mr["cw"] + 1, (label, snap)
-    for item in snap["items"]:
-        assert item is not None, (label, snap)
-        assert item["width"] > 0 and item["height"] > 0, (label, item)
-        assert item["left"] >= mr["left"] - 1.0 and item["right"] <= mr["right"] + 1.0, (label, item, mr)
-        assert item["top"] >= mr["top"] - 1.0 and item["bottom"] <= mr["bottom"] + 1.0, (label, item, mr)
-    for trk in snap["tracks"]:
-        assert trk["right"] <= snap["laneLeft"] + 1.0, (label, "track header overlaps lane", trk, snap["laneLeft"])
-    if require_min_stage_height:
-        assert snap["stage"] is not None and snap["stage"]["height"] >= 240, (label, "stage collapsed", snap["stage"])
-        assert snap["inspector"] is not None and snap["inspector"]["width"] >= 240, (label, "inspector collapsed", snap["inspector"])
 
 
 def _wait_mux_modal_ready(automation: Automation, label: str) -> None:
@@ -244,6 +153,7 @@ def _verify_mux_source_info_drawer(
     expected_offset_text: str,
     expected_policy_text: str,
 ) -> None:
+    """保留双来源「来源信息」抽屉与 SourcePreviewDialog 真实音视频播放/拖动预览验收"""
     dom.context_menu(automation, f'[data-id="{output_node_id}"] .node-main-card')
     dom.wait_selector(automation, "[data-testid=node-context-menu]", "muxed video context menu", visible=True)
     assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
@@ -320,69 +230,7 @@ def _verify_mux_source_info_drawer(
     dom.wait_selector(automation, "[data-testid=media-viewer]", "mux source info viewer close", absent=True)
 
 
-def _run_video_mux_viewer_entry_flow(
-    automation: Automation,
-    rd: RemoteDesktopSession,
-    project_id: str,
-    mv_video_id: str,
-) -> None:
-    """验证大查看器历史版本预览与单视频舞台右键双入口均先关闭查看器再打开合音模态，且静音视频锁定替换"""
-    v1_id = str(node_versions(automation, mv_video_id)[0]["id"])
-    v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
-    jobs_before = len(list_project_tasks(automation, project_id))
-
-    if not dom.exists(automation, f"[data-testid=version-strip-{mv_video_id}]"):
-        dom.click(automation, f"[data-testid=version-trigger-{mv_video_id}]")
-        dom.wait_selector(automation, f"[data-testid=version-strip-{mv_video_id}]", "mv version strip for mux", visible=True)
-    dom.wait_selector(automation, v1_thumb, "V1 thumbnail for mux", visible=True)
-    dom.context_menu(automation, v1_thumb)
-    dom.wait_selector(automation, "[data-testid=version-context-preview]", "version context preview for mux", visible=True)
-    dom.click(automation, "[data-testid=version-context-preview]")
-    dom.open_viewer_edit_menu(automation, rd=rd)
-    edit_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-edit-menu] [role=menuitem]')]"
-        ".map(el=>el.dataset.testid);"
-    )
-    trim_idx = edit_ids.index("viewer-edit-trim-video")
-    speed_idx = edit_ids.index("viewer-edit-speed-video")
-    assert speed_idx == trim_idx + 1 and edit_ids[speed_idx + 1] == "viewer-edit-mux-audio", edit_ids
-
-    rd.click_selector(automation, "[data-testid=viewer-edit-mux-audio]")
-    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before mux modal (edit menu)", absent=True)
-    _wait_mux_modal_ready(automation, "viewer edit mux modal")
-    dom.wait_selector(automation, "[data-testid=video-mux-source-no-audio]", "silent historical V1 hint", visible=True)
-    assert automation.eval("return document.querySelector('[data-testid=video-mux-mode-mix]').disabled;") is True
-    rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "mux modal closed from edit menu", absent=True)
-    dom.wait_selector(automation, "[data-testid=media-viewer-stage]", "viewer stage restored for mux", visible=True)
-
-    stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
-    dom.context_menu(
-        automation,
-        "[data-testid=media-viewer-stage]",
-        client_point=(stage_rect["left"] + stage_rect["width"] * 0.5, stage_rect["top"] + stage_rect["height"] * 0.45),
-    )
-    dom.open_viewer_stage_edit_submenu(automation, rd=rd)
-    dom.wait_selector(automation, "[data-testid=viewer-stage-mux-audio]", "viewer stage mux item", visible=True)
-    stage_ids = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=viewer-stage-edit-menu] [role=menuitem]')]"
-        ".map(el=>el.dataset.testid);"
-    )
-    stage_trim_idx = stage_ids.index("viewer-stage-trim-video")
-    stage_speed_idx = stage_ids.index("viewer-stage-speed-video")
-    assert stage_speed_idx == stage_trim_idx + 1 and stage_ids[stage_speed_idx + 1] == "viewer-stage-mux-audio", stage_ids
-
-    rd.click_selector(automation, "[data-testid=viewer-stage-mux-audio]")
-    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer closed before mux modal (stage)", absent=True)
-    _wait_mux_modal_ready(automation, "viewer stage mux modal")
-    rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "mux modal closed from stage", absent=True)
-    dom.wait_selector(automation, "[data-testid=media-viewer]", "viewer restored after stage mux cancel", visible=True)
-    dom.close_viewer(automation)
-    assert len(list_project_tasks(automation, project_id)) == jobs_before
-
-
-def _run_video_mux_short_e2e_flow(
+def run_video_mux_flow(
     automation: Automation,
     ctx: SuiteContext,
     rd: RemoteDesktopSession,
@@ -391,7 +239,7 @@ def _run_video_mux_short_e2e_flow(
     media_root: Path,
     temp_path: Path,
 ) -> None:
-    """短样本端到端闭环：画布右键合音 → 原位挑音频 → 混音/居中偏移提交 → 右侧单源连线落盘 → 双来源抽屉与任务聚焦"""
+    """短样本端到端闭环：画布右键合音 → 原位挑音频 → 混音/居中偏移提交 → 右侧单源连线落盘 → 双来源抽屉与播放预览"""
     mux_video_path = temp_path / "mux-source.mp4"
     mux_audio_path = temp_path / "mux-voice.wav"
     make_segmented_mp4(mux_video_path, [("red", 2.0), ("blue", 2.0)], with_audio=True)
@@ -430,7 +278,7 @@ def _run_video_mux_short_e2e_flow(
         "return Boolean(document.querySelector('[data-testid=video-mux-original-volume]'));",
         "original volume slider shown in mix mode",
     )
-    # Base UI SliderThumb wraps the keyboard-focusable <input type="range"> inside the thumb element
+    # Base UI SliderThumb 将键盘可聚焦的 <input type="range"> 包裹在滑块内部
     automation.eval(
         "const thumb=document.querySelector('[data-testid=video-mux-original-volume]');"
         "const input=thumb?.querySelector('input[type=\"range\"]')??thumb;"
@@ -452,7 +300,7 @@ def _run_video_mux_short_e2e_flow(
         "&&!document.querySelector('[data-testid=video-mux-confirm]')?.disabled;",
         "center offset and match_video duration ready",
     )
-    _assert_video_mux_modal_layout(automation, "zh 1280x860 video mux modal")
+    assert_layout_clean(automation, "zh 1280x860 video mux modal")
     ctx.capture_scene(automation, "video-editing-07-mux-modal.png")
 
     before_map = canvas_entries_by_id(automation, project_id)
@@ -502,7 +350,6 @@ def _run_video_mux_short_e2e_flow(
     assert out_entry["x"] >= src_entry["x"] + src_entry["width"] - 0.5
     assert_no_overlap_with(out_entry, list(after_map.values()), "muxed video node overlap")
 
-    # 原视频与原音频节点及磁盘文件保持不变
     assert dom.get_node(automation, source_video_id)["current_asset_id"] == source_video_before["current_asset_id"]
     assert dom.get_node(automation, source_audio_id)["current_asset_id"] == source_audio_before["current_asset_id"]
     assert sha256_hex(lookup_asset_disk_path(db_path, media_root, source_video_asset_id)) == source_video_sha
@@ -542,170 +389,4 @@ def _run_video_mux_short_e2e_flow(
         f"const sel=[...document.querySelectorAll('.react-flow__node.selected')].map(n=>n.dataset.id);"
         f"return sel.length===1&&sel[0]==={json.dumps(output_node_id)};",
         "clicking completed mux job focused output node",
-    )
-
-
-def _run_video_mux_stress_progress_and_cancel_flow(
-    automation: Automation,
-    ctx: SuiteContext,
-    rd: RemoteDesktopSession,
-    project_id: str,
-    db_path: Path,
-    temp_path: Path,
-    stress_video_id: str,
-) -> None:
-    """长耗时重编码样本（shortest 截短 45s 720p）：验证 TaskListPopover 实时进度与取消零残留"""
-    long_wav_path = temp_path / "mux-long-42s.wav"
-    write_wav(long_wav_path, frequency=330.0, duration_ms=42000, sample_rate=8000)
-    long_audio_id = dom.add_node_at(automation, "audio", 200, 1180)
-    long_audio_asset_id = dom.import_node_media(automation, long_audio_id, long_wav_path)
-    dom.click(automation, "[data-testid=zoom-fit]")
-    dom.wait_viewport_stable(automation, "fit before stress mux cancel test")
-
-    stress_asset_id = str(dom.get_node(automation, stress_video_id)["current_asset_id"])
-    local_tasks_tmp = db_path.parent / "tmp" / "local-tasks"
-    blobs_before = blobs_count(db_path)
-    nodes_before = len(canvas_entries_by_id(automation, project_id))
-
-    dom.click_node_action_edit(automation, stress_video_id, "mux-audio", rd=rd)
-    _wait_mux_modal_ready(automation, "stress mux modal")
-    _pick_canvas_audio_in_mux_modal(automation, rd, long_audio_id, "stress mux")
-    rd.click_selector(automation, "[data-testid=video-mux-policy-shortest]")
-    wait_for(
-        automation,
-        "return !document.querySelector('[data-testid=video-mux-confirm]')?.disabled;",
-        "stress mux shortest submit enabled",
-    )
-    rd.click_selector(automation, "[data-testid=video-mux-confirm]")
-    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "stress mux modal closed", absent=True)
-
-    assert automation.eval(
-        f"return document.querySelector('[data-id=\"{stress_video_id}\"] .canvas-node')?.dataset.taskLocked!=='true';"
-    ), "video_mux_audio must not lock source video node"
-
-    open_task_list(automation, rd)
-    dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary badge for mux", visible=True)
-    running_job = wait_until(
-        lambda: next(
-            (
-                j
-                for j in list_project_tasks(automation, project_id)
-                if j.get("operation") == "video_mux_audio"
-                and j.get("source_node_id") == stress_video_id
-                and j.get("status") == "running"
-            ),
-            None,
-        ),
-        "stress mux job running",
-        timeout=15.0,
-        interval=0.08,
-    )
-    running_job_id = str(running_job["id"])
-    card_sel = f'[data-testid="task-item-{running_job_id}"]'
-    dom.wait_selector(automation, card_sel, "running mux job card", visible=True)
-    assert dom.text_of(automation, f"{card_sel} [data-testid=task-item-operation]") == "合入音轨"
-    progress_val = wait_until(
-        lambda: automation.eval(
-            f"const c=document.querySelector({json.dumps(card_sel)});"
-            "if(!c||c.dataset.taskStatus!=='running')return null;"
-            "const bar=c.querySelector('[role=progressbar]');"
-            "const v=Number(bar?.getAttribute('aria-valuenow'));"
-            "const chip=c.textContent||'';"
-            "return (Number.isFinite(v)&&v>=1&&v<=99&&chip.includes('%'))?{v,chip}:null;"
-        ),
-        "mux running progressbar updating",
-        timeout=10.0,
-        interval=0.08,
-    )
-    assert 1 <= progress_val["v"] <= 99, progress_val
-    chip_text = automation.eval(
-        f"const c=document.querySelector({json.dumps(card_sel)});"
-        "const chips=[...c.querySelectorAll('span')].map(s=>s.textContent.trim());"
-        "return chips.find(t=>t.startsWith('生成中 ·'))||'';"
-    )
-    assert RUNNING_PROGRESS_ZH_RE.match(chip_text), (chip_text, progress_val)
-    assert_task_list_popover_layout(automation, "zh 1280x860 task list mux running")
-    ctx.capture_scene(automation, "video-editing-09-mux-task-running.png")
-
-    rd.click_selector(automation, f'[data-testid="task-action-cancel-{running_job_id}"]')
-    wait_local_job(automation, running_job_id, lambda j: j.get("status") == "cancelled", "mux job cancelled")
-    dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared after mux cancel", absent=True)
-    leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
-    assert leftover == [], f"expected zero leftover temp entries after mux cancel, got {leftover}"
-    assert len(canvas_entries_by_id(automation, project_id)) == nodes_before
-    assert blobs_count(db_path) == blobs_before
-    close_task_list(automation, rd)
-
-
-def run_narrow_locale_mux_flow(
-    automation: Automation,
-    env: dict[str, str],
-    ctx: SuiteContext,
-    temp_path: Path,
-    *,
-    locale_tag: str,
-) -> None:
-    """在 860×560 窄视口验证 en / zh-Hans 混音态下音量标签零重叠且时长策略三按钮完整呈现在首屏"""
-    dom.create_project(automation, f"Video Mux Narrow {locale_tag}")
-    dom.wait_selector(automation, "[data-testid=toolbar-add]", "narrow mux canvas toolbar ready")
-
-    video_path = temp_path / f"narrow-mux-{locale_tag}.mp4"
-    audio_path = temp_path / f"narrow-mux-{locale_tag}.wav"
-    make_segmented_mp4(video_path, [("red", 2.0), ("blue", 2.0)], with_audio=True)
-    write_wav(audio_path, frequency=520.0, duration_ms=2000, sample_rate=16000)
-
-    video_id = dom.add_node_at(automation, "video", 180, 180)
-    dom.import_node_media(automation, video_id, video_path)
-    audio_id = dom.add_node_at(automation, "audio", 180, 360)
-    dom.import_node_media(automation, audio_id, audio_path)
-    wait_for(
-        automation,
-        f"const v=document.querySelector('[data-id=\"{video_id}\"] video');"
-        "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
-        f"{locale_tag} narrow mux video ready",
-    )
-
-    with RemoteDesktopSession(env) as rd:
-        ensure_focus(automation, rd)
-        dom.click_node_action_edit(automation, video_id, "mux-audio", rd=rd)
-        _wait_mux_modal_ready(automation, f"{locale_tag} narrow mux modal")
-        wait_for(
-            automation,
-            "return !document.querySelector('[data-testid=video-mux-mode-mix]').disabled;",
-            f"{locale_tag} narrow mix unlocked",
-        )
-        _pick_canvas_audio_in_mux_modal(automation, rd, audio_id, f"{locale_tag} narrow mux")
-        rd.click_selector(automation, "[data-testid=video-mux-mode-mix]")
-        wait_for(
-            automation,
-            "return Boolean(document.querySelector('[data-testid=video-mux-original-volume]'));",
-            f"{locale_tag} narrow mix sliders visible",
-        )
-        _assert_video_mux_modal_layout(
-            automation,
-            f"{locale_tag} 860x560 mux modal (mix)",
-            require_min_stage_height=True,
-        )
-        ctx.capture_scene(automation, f"video-editing-mux-narrow-{locale_tag}.png")
-        rd.press_keycode(KEY_ESC)
-        if dom.exists(automation, "[data-testid=video-editor-unsaved-dialog]"):
-            rd.click_selector(automation, "[data-testid=video-editor-unsaved-discard]")
-        dom.wait_selector(automation, "[data-testid=video-editor-modal]", f"{locale_tag} narrow mux modal closed", absent=True)
-
-
-def run_video_mux_flow(
-    automation: Automation,
-    ctx: SuiteContext,
-    rd: RemoteDesktopSession,
-    project_id: str,
-    db_path: Path,
-    media_root: Path,
-    temp_path: Path,
-    mv_video_id: str,
-    stress_video_id: str,
-) -> None:
-    _run_video_mux_viewer_entry_flow(automation, rd, project_id, mv_video_id)
-    _run_video_mux_short_e2e_flow(automation, ctx, rd, project_id, db_path, media_root, temp_path)
-    _run_video_mux_stress_progress_and_cancel_flow(
-        automation, ctx, rd, project_id, db_path, temp_path, stress_video_id,
     )

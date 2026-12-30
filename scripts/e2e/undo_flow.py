@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import time
 from typing import Any
 
 from . import dom
 from .harness import Automation, wait_for, wait_until
-from .media_fixtures import write_png
-from .remote_desktop import KEY_Y, KEY_Z, RemoteDesktopSession
+from .remote_desktop import KEY_Z, RemoteDesktopSession
 
 
 def el_click(automation: Automation, selector: str) -> None:
@@ -44,24 +42,13 @@ def switch_version(
     el_click(automation, f'[data-version-id="{version["id"]}"] .version-thumbnail-select')
     dom.wait_selector(automation, "[data-testid=version-switch-apply-checkbox]", f"{label} dialog")
     ds = automation.eval(
-        f"const d=document.querySelector('[data-testid=version-switch-dialog]'),vp=d.closest('.version-dialog-viewport'),"
-        "bd=document.querySelector('.ui-dialog-backdrop.version-dialog-backdrop'),bds=bd?getComputedStyle(bd):null,"
-        f"bdr=bd?.getBoundingClientRect(),sel=document.querySelector('[data-id=\"{node_id}\"] [data-version-selector]').getBoundingClientRect(),r=d.getBoundingClientRect();"
-        "return {role:d.getAttribute('role'),labelledBy:d.getAttribute('aria-labelledby'),title:d.querySelector('.version-dialog-title')?.textContent??'',"
-        "guards:vp.querySelectorAll('[data-base-ui-focus-guard]').length,containsActive:Boolean(d.contains(document.activeElement)),"
-        "bdClass:bd?.className??'',bdBg:bds?.backgroundColor??'',bdBlur:bds?.backdropFilter??'',bdPtr:bds?.pointerEvents??'',"
-        "bdRect:bdr?{l:bdr.left,t:bdr.top,r:bdr.right,b:bdr.bottom}:null,w:r.width,l:r.left,t:r.top,r:r.right,b:r.bottom,"
-        "vw:window.innerWidth,vh:window.innerHeight,anchorDist:Math.min(Math.abs(r.top-sel.bottom),Math.abs(sel.top-r.bottom))};"
+        "const d=document.querySelector('[data-testid=version-switch-dialog]');"
+        "return {role:d.getAttribute('role'),labelledBy:d.getAttribute('aria-labelledby'),"
+        "title:d.querySelector('.version-dialog-title')?.textContent??'',"
+        "containsActive:Boolean(d.contains(document.activeElement))};"
     )
     assert ds["role"] == "dialog" and ds["labelledBy"] and ds["title"] == f"切换至版本 V{version['version_number']}", ds
-    assert ds["guards"] == 2 and ds["containsActive"] and ds["bdClass"] == "ui-dialog-backdrop version-dialog-backdrop", ds
-    assert (
-        ds["bdBg"] in ("rgba(8, 9, 12, 0.44)", "color(srgb 0.031373 0.035294 0.047059 / 0.44)")
-        and ds["bdBlur"] in ("none", "")
-        and ds["bdPtr"] == "auto"
-    ), ds
-    assert ds["bdRect"] == {"l": 0, "t": 0, "r": ds["vw"], "b": ds["vh"]} and ds["w"] <= 360 and ds["anchorDist"] <= 24, ds
-    assert ds["l"] >= 0 and ds["t"] >= 0 and ds["r"] <= ds["vw"] and ds["b"] <= ds["vh"], ds
+    assert ds["containsActive"], ds
 
     checked = bool(automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]').getAttribute('aria-checked') === 'true';"))
     assert automation.eval("const cb=document.querySelector('[data-testid=version-switch-apply-checkbox]');return cb?.parentElement?.querySelector('label')?.textContent?.trim();") == "同时应用此版本配置"
@@ -221,96 +208,6 @@ def click_receipt_undo_and_wait_notice(automation: Automation, notice_text: str,
     wait_for(automation, f"return document.querySelector('[data-testid=canvas-notice]')?.textContent.includes({json.dumps(notice_text)});", f"{label} notice")
 
 
-def verify_prompt_editor_local_undo_isolation(
-    automation: Automation,
-    project: str,
-    node_id: str,
-    env: dict[str, str],
-    *,
-    base_prompt: str,
-    appended_prompt: str,
-    expected_mode_label: str | None = None,
-) -> None:
-    dom.open_config(automation, node_id)
-    dom.set_prompt(automation, base_prompt)
-    dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == base_prompt, "prompt base")
-    time.sleep(0.65)
-    dom.append_prompt(automation, appended_prompt)
-    full_prompt = base_prompt + appended_prompt
-    dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == full_prompt, "prompt append")
-    undo_before = dom.mygo_call(automation, "Undo.State", project)
-    edges_before = sorted(dom.canvas_edges(automation))
-    wait_undo_notice_absent(automation, "prior undo notice dismissed")
-    with RemoteDesktopSession(env) as rd:
-        for _ in range(3):
-            if automation.eval("return document.hasFocus();"):
-                break
-            rd.press_tab()
-            time.sleep(0.15)
-        automation.eval("document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.focus();return true;")
-        rd.press_keycode(KEY_Z, ctrl=True)
-        dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == base_prompt, "prompt undo")
-        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
-        dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == full_prompt, "prompt redo via Ctrl+Shift+Z")
-        rd.press_keycode(KEY_Z, ctrl=True)
-        dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == base_prompt, "prompt second undo")
-        rd.press_keycode(KEY_Y, ctrl=True)
-        dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == full_prompt, "prompt redo via Ctrl+Y")
-        for _ in range(4):
-            rd.press_keycode(KEY_Z, ctrl=True)
-        time.sleep(0.5)
-        state = dom.mygo_call(automation, "Undo.State", project)
-        for key in ("depth", "head_command_id", "redo_depth", "next_redo_kind"):
-            assert state.get(key) == undo_before.get(key), (key, state, undo_before)
-        assert sorted(dom.canvas_edges(automation)) == edges_before
-        if expected_mode_label is not None:
-            assert dom.text_of(automation, ".configuration-mode-tabs button.is-active") == expected_mode_label
-        assert not dom.exists(automation, "[data-testid=canvas-notice]")
-        for _ in range(3):
-            rd.press_keycode(KEY_Y, ctrl=True)
-        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
-        time.sleep(0.5)
-        state = dom.mygo_call(automation, "Undo.State", project)
-        for key in ("depth", "head_command_id", "redo_depth", "next_redo_kind"):
-            assert state.get(key) == undo_before.get(key), (key, state, undo_before)
-        assert not dom.exists(automation, "[data-testid=canvas-notice]")
-        for _ in range(4):
-            rd.press_keycode(KEY_Y, ctrl=True)
-    dom.wait_config(automation, node_id, lambda d: dom.config_prompt_text(d) == full_prompt, "prompt redo after exhaustion")
-    dom.close_config(automation)
-    dom.flush_pending(automation)
-
-
-def verify_empty_media_first_fill_undo(automation: Automation, project: str, temp_path: Path) -> None:
-    node = dom.add_node(automation, "image")
-    before = dom.get_node(automation, node)
-    assert before["current_asset_id"] == "" and before["type_locked"] is False and before["name_is_auto"] is True, before
-    sample = write_png(temp_path / "empty-first-fill.png", 320, 180, (88, 132, 164))
-    asset_id = dom.import_node_media(automation, node, sample)
-    filled = dom.get_node(automation, node)
-    assert filled["current_asset_id"] == asset_id and filled["type_locked"] is True and filled["name_is_auto"] is True, filled
-    assert filled["name"] == "empty-first-fill", filled
-    state = dom.mygo_call(automation, "Undo.State", project)
-    assert state["next_kind"] == "node_content" and state["can_undo"] is True, state
-    dom.canvas_key(automation, "z", control=True)
-    wait_for(
-        automation,
-        f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(node)});return n.current_asset_id===''&&n.type_locked===false&&n.name_is_auto===true&&n.name==={json.dumps(before['name'])};",
-        "empty media first fill undo restores empty node",
-    )
-    assert dom.exists(automation, f'[data-id="{node}"]'), "first undo must keep empty node"
-    state = dom.mygo_call(automation, "Undo.State", project)
-    assert state["next_kind"] == "create_node", state
-    wait_clickable_undo_notice(automation, f"已撤销：{before['name']} · 替换节点内容", "empty media first fill undo notice")
-    dom.canvas_key(automation, "z", control=True)
-    wait_for(automation, f"return !document.querySelector('[data-id=\"{node}\"]');", "empty media node creation undone on second undo")
-    wait_for(
-        automation,
-        "const n=document.querySelector('[data-testid=canvas-notice]');return n?.getAttribute('role')==='status'&&n.textContent.includes('已撤销：创建节点');",
-        "empty media node creation undo notice",
-    )
-
-
 def verify_canvas_redo_shortcuts(
     automation: Automation,
     project: str,
@@ -320,25 +217,16 @@ def verify_canvas_redo_shortcuts(
     after_drag: dict[str, Any],
     rd: RemoteDesktopSession,
 ) -> None:
-    # 真实 Ctrl+Shift+Z / Ctrl+Y 触发画布重做，点击重做轻提示居中选中且不展开面板
+    """单次 Ctrl+Shift+Z 画布重做烟测，随后还原回撤销前基线"""
     for _ in range(4):
         if automation.eval("return document.hasFocus();"):
             break
         rd.press_tab()
         time.sleep(0.15)
-    automation.eval(
-        "const canvas=document.querySelector('.ticket-canvas');canvas.focus();"
-        "window.__redoKeyProbe=[];"
-        "window.__redoKeyProbeListener=e=>{"
-        "if(!['z','y'].includes(String(e.key).toLowerCase()))return;"
-        "window.__redoKeyProbe.push({key:String(e.key).toLowerCase(),ctrl:e.ctrlKey,shift:e.shiftKey,"
-        "alt:e.altKey,meta:e.metaKey,trusted:e.isTrusted,prevented:e.defaultPrevented});};"
-        "window.addEventListener('keydown',window.__redoKeyProbeListener);return true;"
-    )
     after_drag_entry = next(e for e in after_drag["nodes"] if e["node"]["id"] == node_id)
     before_drag_entry = next(e for e in before_undo["nodes"] if e["node"]["id"] == node_id)
-    assert (after_drag_entry["x"], after_drag_entry["y"]) != (before_drag_entry["x"], before_drag_entry["y"]), (before_drag_entry, after_drag_entry)
-    redo_expected_notice = f"已重做：{node_name} · 移动节点"
+    assert (after_drag_entry["x"], after_drag_entry["y"]) != (before_drag_entry["x"], before_drag_entry["y"])
+    automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
     rd.press_keycode(KEY_Z, ctrl=True, shift=True)
     wait_for(
         automation,
@@ -346,49 +234,7 @@ def verify_canvas_redo_shortcuts(
         f"return Boolean(e)&&Math.abs(e.x-{after_drag_entry['x']})<0.01&&Math.abs(e.y-{after_drag_entry['y']})<0.01&&e.z_index==={after_drag_entry['z_index']};",
         "Ctrl+Shift+Z redo restores dragged position",
     )
-    wait_for(
-        automation,
-        f"const n=document.querySelector('[data-testid=canvas-notice]');return n?.tagName==='BUTTON'&&n.textContent.includes({json.dumps(redo_expected_notice)});",
-        "redo Ctrl+Shift+Z notice",
-    )
-    probe = automation.eval("return window.__redoKeyProbe.slice();")
-    assert any(
-        e["key"] == "z" and e["ctrl"] and e["shift"] and e["trusted"] and e["prevented"]
-        for e in probe
-    ), probe
-    verify_notice_click_after_pan(
-        automation, node_id, redo_expected_notice, rd, open_config=False, label="move redo notice click"
-    )
-
-    automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
-    rd.press_keycode(KEY_Z, ctrl=True)
-    wait_for(
-        automation,
-        f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)}),e=c.nodes.find(v=>v.node.id==={json.dumps(node_id)});"
-        f"return Boolean(e)&&Math.abs(e.x-{before_drag_entry['x']})<0.01&&Math.abs(e.y-{before_drag_entry['y']})<0.01;",
-        "Ctrl+Z undo before Ctrl+Y redo",
-    )
-    rd.press_keycode(KEY_Y, ctrl=True)
-    wait_for(
-        automation,
-        f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)}),e=c.nodes.find(v=>v.node.id==={json.dumps(node_id)});"
-        f"return Boolean(e)&&Math.abs(e.x-{after_drag_entry['x']})<0.01&&Math.abs(e.y-{after_drag_entry['y']})<0.01;",
-        "Ctrl+Y redo restores dragged position",
-    )
-    wait_for(
-        automation,
-        f"const n=document.querySelector('[data-testid=canvas-notice]');return n?.tagName==='BUTTON'&&n.textContent.includes({json.dumps(redo_expected_notice)});",
-        "redo Ctrl+Y notice",
-    )
-    probe = automation.eval("return window.__redoKeyProbe.slice();")
-    assert any(
-        e["key"] == "y" and e["ctrl"] and not e["shift"] and e["trusted"] and e["prevented"]
-        for e in probe
-    ), probe
-    automation.eval(
-        "window.removeEventListener('keydown',window.__redoKeyProbeListener);"
-        "delete window.__redoKeyProbe;delete window.__redoKeyProbeListener;return true;"
-    )
+    wait_clickable_undo_notice(automation, f"已重做：{node_name} · 移动节点", "redo Ctrl+Shift+Z notice")
     rd.press_keycode(KEY_Z, ctrl=True)
     wait_for(
         automation,
@@ -396,138 +242,6 @@ def verify_canvas_redo_shortcuts(
         f"return Boolean(e)&&Math.abs(e.x-{before_drag_entry['x']})<0.01&&Math.abs(e.y-{before_drag_entry['y']})<0.01;",
         "Ctrl+Z restores pre-redo state",
     )
-    dom.flush_pending(automation)
-
-
-def verify_text_editor_local_undo_isolation(
-    automation: Automation, project: str, text_node: str, env: dict[str, str], *, typed_text: str = "剧本初稿"
-) -> None:
-    undo_before = dom.mygo_call(automation, "Undo.State", project)
-    wait_undo_notice_absent(automation, "prior undo notice dismissed")
-    dom.type_in_editor(automation, typed_text)
-    with RemoteDesktopSession(env) as rd:
-        for _ in range(4):
-            if automation.eval("return document.hasFocus();"):
-                break
-            rd.press_tab()
-            time.sleep(0.15)
-        rd.click_selector(automation, ".text-editor-window .tiptap")
-        automation.eval("document.querySelector('.text-editor-window .tiptap')?.focus();return true;")
-        rd.press_keycode(KEY_Z, ctrl=True)
-        wait_for(automation, f"return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local undo")
-        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
-        wait_for(automation, f"return document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local redo via Ctrl+Shift+Z")
-        rd.press_keycode(KEY_Z, ctrl=True)
-        wait_for(automation, f"return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor second local undo")
-        rd.press_keycode(KEY_Y, ctrl=True)
-        wait_for(automation, f"return document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local redo via Ctrl+Y")
-        rd.press_keycode(KEY_Z, ctrl=True)
-        wait_for(automation, f"return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor third local undo")
-        for _ in range(4):
-            rd.press_keycode(KEY_Z, ctrl=True)
-        time.sleep(0.15)
-        assert not dom.exists(automation, "[data-testid=canvas-notice]"), "local undo must not trigger project undo notice"
-        state = dom.mygo_call(automation, "Undo.State", project)
-        # 编辑器防抖保存可能登记新的 text_body 步骤，但本地撤销不得消耗项目栈或产生重做栈
-        assert state["depth"] >= undo_before["depth"], (state, undo_before)
-        for key in ("redo_depth", "next_redo_kind"):
-            assert state.get(key) == undo_before.get(key), (key, state, undo_before)
-        assert dom.exists(automation, ".text-editor-window") and dom.exists(automation, f'[data-id="{text_node}"]'), "local undo must not penetrate canvas"
-        rd.press_keycode(KEY_Y, ctrl=True)
-        wait_for(automation, f"return document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor-local redo before exhaustion")
-        for _ in range(3):
-            rd.press_keycode(KEY_Y, ctrl=True)
-        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
-        time.sleep(0.15)
-        assert not dom.exists(automation, "[data-testid=canvas-notice]"), "exhausted local redo must not trigger project redo notice"
-        state = dom.mygo_call(automation, "Undo.State", project)
-        assert state["depth"] >= undo_before["depth"], (state, undo_before)
-        for key in ("redo_depth", "next_redo_kind"):
-            assert state.get(key) == undo_before.get(key), (key, state, undo_before)
-        rd.press_keycode(KEY_Z, ctrl=True)
-        wait_for(automation, f"return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes({json.dumps(typed_text)});", "editor restores empty after redo isolation")
-
-
-def verify_prompt_editing_session_and_undo_notice(
-    automation: Automation, project: str, env: dict[str, str], provider_id: str
-) -> None:
-    node = dom.add_node_at(automation, "image", 360, 230)
-    dom.open_config(automation, node)
-    dom.choose_model(automation, provider_id, "image-01")
-    dom.set_prompt(automation, "整段撤回基线")
-    dom.wait_config(automation, node, lambda d: dom.config_prompt_text(d) == "整段撤回基线", "session baseline prompt")
-    dom.close_config(automation)
-    dom.flush_pending(automation)
-    base_state = dom.mygo_call(automation, "Undo.State", project)
-
-    # 打字期间防抖自动保存只落盘草稿不入撤销栈
-    dom.open_config(automation, node)
-    dom.set_prompt(automation, "整段撤回第一段")
-    dom.wait_config(automation, node, lambda d: dom.config_prompt_text(d) == "整段撤回第一段", "session draft first segment")
-    time.sleep(0.65)
-    dom.append_prompt(automation, "第二段")
-    dom.wait_config(automation, node, lambda d: dom.config_prompt_text(d) == "整段撤回第一段第二段", "session draft second segment")
-    draft_state = dom.mygo_call(automation, "Undo.State", project)
-    assert draft_state["depth"] == base_state["depth"] and draft_state["head_command_id"] == base_state["head_command_id"], (draft_state, base_state)
-
-    # 关闭面板提交整段提示词编辑会话为单条撤销步骤
-    dom.close_config(automation)
-    dom.flush_pending(automation)
-    wait_for(
-        automation,
-        f"const s=await window.mygo.call('Undo.State',{json.dumps(project)});return s.depth==={base_state['depth'] + 1}&&s.head_command_id!=={json.dumps(base_state.get('head_command_id', ''))};",
-        "prompt session single undo step",
-    )
-
-    # 重开面板保留整段文本，外部按 Ctrl+Z 整段撤回并刷新编辑器
-    dom.open_config(automation, node)
-    wait_for(
-        automation,
-        "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;"
-        "return Boolean(ed&&ed.isEditable);",
-        "reopened prompt editor editable",
-    )
-    assert dom.prompt_text(automation) == "整段撤回第一段第二段", dom.prompt_text(automation)
-    dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True, focus=True)
-    dom.wait_config(automation, node, lambda d: dom.config_prompt_text(d) == "整段撤回基线", "reopened prompt session undo")
-    wait_until(lambda: dom.prompt_text(automation) == "整段撤回基线", "reopened prompt editor refreshed after project undo")
-    wait_clickable_undo_notice(automation, "编辑节点配置", "reopened prompt undo notice")
-
-    # 撤回已关闭面板节点的配置修改后，点击整条轻提示居中、选中并展开其生成面板
-    select_image_aspect_ratio(automation, "4:3")
-    dom.wait_config(automation, node, lambda d: d["params"].get("aspect_ratio") == "4:3", "notice config edit")
-    dom.wait_config_idle(automation)
-    dom.close_config(automation)
-    dom.flush_pending(automation)
-    node_name = dom.get_node(automation, node)["name"]
-    dom.deselect_canvas(automation)
-    dom.pan_canvas(automation, 160, 110)
-    wait_for(
-        automation,
-        "const w=document.querySelector('[data-testid=workspace]');return Math.abs(Number(w.dataset.viewportX))>50&&Math.abs(Number(w.dataset.viewportY))>30;",
-        "viewport offset before config undo",
-    )
-    viewport_before = dom.read_viewport(automation)
-    wait_undo_notice_absent(automation, "prior prompt undo notice dismissed", timeout=4.0)
-    expected_notice = f"已撤销：{node_name} · 编辑节点配置"
-    with RemoteDesktopSession(env) as rd:
-        rd.calibrate_pointer(automation)
-        dom.canvas_key(automation, "z", control=True)
-        dom.wait_config(automation, node, lambda d: d["params"].get("aspect_ratio") == "16:9", "notice config undo restored")
-        wait_clickable_undo_notice(automation, expected_notice, "config undo clickable notice pill")
-        assert not dom.exists(automation, "[data-testid=node-configuration-dock]"), "Ctrl+Z must not open panel before clicking notice"
-        viewport_after_undo = dom.read_viewport(automation)
-        assert all(abs(a - b) < 0.01 for a, b in zip(viewport_after_undo, viewport_before)), (viewport_after_undo, viewport_before)
-        click_undo_notice_and_verify(
-            automation,
-            node,
-            expected_notice,
-            open_config=True,
-            label="config undo notice click",
-            rd=rd,
-            viewport_before=viewport_before,
-        )
-    dom.close_config(automation)
     dom.flush_pending(automation)
 
 

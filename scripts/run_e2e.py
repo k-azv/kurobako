@@ -47,17 +47,17 @@ from e2e.harness import (
 
 
 SUITE_CATALOG: tuple[tuple[str, str], ...] = (
-    ("app_lifecycle", "单实例锁、退出落盘屏障、托盘隐藏恢复、首页搜索/重命名与视口持久化"),
-    ("canvas_authoring", "空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、磁吸连线与右键菜单"),
-    ("media_playback", "图/视/音本地导入/拖放/粘贴、PipeWire 播放与 Wavesurfer、单活跃仲裁与导出"),
-    ("config_and_providers", "设置大模态与供应商/模型 binding、生成面板求值与只读保护态恢复"),
-    ("resource_library", "项目与全局资源库目录树、跨项目复用与 SavedPrompt、两级删除与 Blob 清理"),
-    ("generation_tasks", "生产装配全链路（MiniMax 全模态媒体 + 4 协议 textStream）、双进程重启恢复与保护态挂起"),
-    ("versions_and_viewer", "多版本胶片条与音频抽屉、快览与跨版导航、Asset Metadata 应用与统一项目时间线撤销"),
-    ("image_editing", "共用图片编辑视口 CORS 加载、裁剪与局部重绘双图红罩校验、磁盘 PNG 逐像素保真、多模型长名称选择器几何守卫、建连回显、来源信息抽屉与撤销重做"),
-    ("video_editing", "视频抽帧、截取视频片段、音频淡入淡出、合入音轨、标题与字幕双入口、预览与烧录帧一致性、试听音量曲线与磁盘 RMS 核验、本地 FFmpeg 队列进度/取消/重做栈保护及双语窄视口验收"),
-    ("a11y_and_motion", "Mutter RemoteDesktop 可信输入模态、Shift+F10 菜单焦点归还与 Tab 媒体焦点环对比"),
-    ("i18n", "多语言 en/zh-Hans/en-XA 启动同步、退出确认、设置模态持久化与核心界面无漏翻/布局验收"),
+    ("app_lifecycle", "单实例锁、退出落盘屏障、托盘隐藏恢复、项目复制隔离与视口重启持久化"),
+    ("canvas_authoring", "节点创建/命名/缩放/编组、聚合磁吸与拉线建连、@ 引用撤重、原生右键菜单与剪贴板覆盖"),
+    ("media_playback", "图/视/音导入播放与 Wavesurfer、单活跃互斥、全局音量持久化、原生规格菜单与批量导出"),
+    ("config_and_providers", "设置供应商落盘脱敏与双损坏只读保护态重载/重置备份恢复"),
+    ("resource_library", "全局资源库与 SavedPrompt 跨项目复用、Blob 共享导出核对及末持有者物理清理"),
+    ("generation_tasks", "生产装配全模态冒烟（含动态音色与流式停止 keep）、双进程强杀重启恢复与损坏挂起"),
+    ("versions_and_viewer", "音频抽屉试听抢占、版本切版应用撤重、版本拖出独立节点、元数据跳过已删参考与重启持久化"),
+    ("image_editing", "共用图片编辑视口 CORS 加载、裁剪/批注/局部重绘/3D 视角主闭环、建连回显与撤销重做"),
+    ("video_editing", "视频抽帧、截取/淡入淡出/变速/合音/字幕中文折行/SAR 64:45 水印闭环、压力取消与重做栈保护及 860×560 布局"),
+    ("a11y_and_motion", "Mutter RemoteDesktop 可信输入模态、Shift+F10 焦点归还与查看器亮暗帧防原生蓝环"),
+    ("i18n", "en/en-XA 核心界面无漏翻与 3 规则物理审计、原生退出确认弹窗及语言热切换重启持久化"),
 )
 SINGLE_INSTANCE = "single-instance"
 BUILD_CACHE_ROOT = Path(tempfile.gettempdir()) / "kb-e2e-cache"

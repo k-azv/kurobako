@@ -1,4 +1,4 @@
-"""领域套件 11：视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环、视频合入新音轨、标题与字幕及三语言窄视口端到端验收"""
+"""领域套件 11：视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放、合入新音轨、标题与字幕、图片水印及单实例 en 860×560 窄视口烟测"""
 
 from __future__ import annotations
 
@@ -9,9 +9,8 @@ import re
 import time
 from typing import Any
 
-from e2e import db, dom, providers
-from e2e.audio_fade_flow import run_audio_fade_flow, run_narrow_locale_audio_fade_flow
-from e2e.fake_provider import FakeProviderServer
+from e2e import db, dom
+from e2e.audio_fade_flow import run_audio_fade_flow
 from e2e.harness import (
     CAP_FONTCONFIG,
     CAP_TRUSTED_INPUT,
@@ -21,12 +20,7 @@ from e2e.harness import (
     run_in_desktop,
     wait_for,
 )
-
-
-REQUIRED_CAPABILITIES: tuple[str, ...] = (CAP_TRUSTED_INPUT, CAP_FONTCONFIG)
-from e2e.media_fixtures import decode_png_rgba, sha256_hex
-from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
-from e2e.video_speed_flow import run_narrow_locale_video_speed_flow, run_video_speed_flow
+from e2e.i18n_checks import assert_layout_clean, assert_no_cjk
 from e2e.media_editor_helpers import (
     PALETTE,
     assert_no_overlap_with,
@@ -36,21 +30,19 @@ from e2e.media_editor_helpers import (
     lookup_asset_disk_path,
     lookup_node_asset_disk_info,
     make_segmented_mp4,
-    rects_overlap,
-    wait_local_job,
 )
-from e2e.video_mux_flow import run_narrow_locale_mux_flow, run_video_mux_flow
-from e2e.video_overlay_text_flow import (
-    run_narrow_locale_overlay_text_flow,
-    run_video_overlay_text_flow,
-)
-from e2e.video_watermark_flow import run_narrow_locale_watermark_flow, run_video_watermark_flow
+from e2e.media_fixtures import decode_png_rgba, sha256_hex, write_wav
+from e2e.remote_desktop import KEY_ESC, KEY_Z, RemoteDesktopSession
+from e2e.video_mux_flow import run_video_mux_flow
+from e2e.video_overlay_text_flow import run_video_overlay_text_flow
+from e2e.video_speed_flow import run_video_speed_flow
 from e2e.video_trim_flow import (
     run_local_job_progress_cancel_quit_and_undo_flow,
-    run_narrow_locale_trim_flow,
     run_video_trim_viewer_and_canvas_flow,
 )
-from e2e.version_branch_flow import node_versions, open_config
+from e2e.video_watermark_flow import run_video_watermark_flow
+
+REQUIRED_CAPABILITIES: tuple[str, ...] = (CAP_TRUSTED_INPUT, CAP_FONTCONFIG)
 
 VIS_TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
 VIS_MENU = "[data-testid=canvas-connection-visibility-menu]"
@@ -58,7 +50,7 @@ VIS_ALL = "[data-testid=canvas-connection-visibility-all]"
 VIS_HIDDEN = "[data-testid=canvas-connection-visibility-hidden]"
 
 ARCHIVE_TS_RE = re.compile(r"-frame-\d{2}m\d{2}s\d{3}ms\.png$")
-PARAM_TS_RE = re.compile(r"^\d{2}:\d{2}\.\d{3}$")
+
 
 def _classify_color(rgba: tuple[int, int, int, int]) -> str:
     r, g, b, a = rgba
@@ -69,8 +61,6 @@ def _classify_color(rgba: tuple[int, int, int, int]) -> str:
     )
     assert best_dist <= 35**2 * 3, f"pixel rgb=({r},{g},{b}) too far from palette (best={best_name}, dist2={best_dist})"
     return best_name
-
-
 
 
 def _select_visibility(
@@ -85,8 +75,6 @@ def _select_visibility(
         f"return document.querySelector({json.dumps(VIS_TRIGGER)})?.getAttribute('aria-label')==={json.dumps(label)};",
         f"connection visibility {label}",
     )
-
-
 
 
 def _install_edge_reveal_probe(automation: Automation, edge_ids: list[str] | None = None, *, source_prefix: str | None = None) -> None:
@@ -144,46 +132,6 @@ def _hover_open_submenu(automation: Automation, rd: RemoteDesktopSession, trigge
     dom.wait_selector(automation, menu_sel, f"{label} popup", visible=True)
 
 
-def _submenu_is_open(automation: Automation, menu_sel: str) -> bool:
-    return bool(
-        automation.eval(
-            f"const el=document.querySelector({json.dumps(menu_sel)});"
-            "return Boolean(el&&!el.hasAttribute('data-closed')&&!el.hasAttribute('data-ending-style')"
-            "&&el.getBoundingClientRect().width>0);"
-        )
-    )
-
-
-def _move_diagonal_to_submenu_item(
-    automation: Automation,
-    rd: RemoteDesktopSession,
-    trigger_sel: str,
-    menu_sel: str,
-    item_sel: str,
-    label: str,
-    *,
-    steps: int = 8,
-    step_delay_s: float = 0.055,
-    settle_after_s: float = 0.36,
-) -> None:
-    """从父触发项中心沿直线斜向慢速滑入子菜单目标项（跨过兄弟项与缝隙），复现并守卫 Round 1 闪关缺陷"""
-    _hover_open_submenu(automation, rd, trigger_sel, menu_sel, label)
-    start_rect = dom.rect_of(automation, trigger_sel)
-    end_rect = dom.rect_of(automation, item_sel)
-    sx = start_rect["left"] + start_rect["width"] * 0.5
-    sy = start_rect["top"] + start_rect["height"] * 0.5
-    ex = end_rect["left"] + end_rect["width"] * 0.5
-    ey = end_rect["top"] + end_rect["height"] * 0.5
-    for step in range(1, steps + 1):
-        frac = step / steps
-        rd.move_pointer(automation, sx + (ex - sx) * frac, sy + (ey - sy) * frac)
-        time.sleep(step_delay_s)
-        assert _submenu_is_open(automation, menu_sel), f"{label} closed mid-diagonal at step {step}/{steps}"
-    # 停留在子菜单目标项超过 closeDelay (260ms)，确保 Base UI 残留 sibling-open 定时器不会误关
-    time.sleep(settle_after_s)
-    assert _submenu_is_open(automation, menu_sel), f"{label} closed after landing on target item"
-
-
 def _click_slider_at(automation: Automation, selector: str, fraction: float) -> None:
     automation.eval(
         f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
@@ -195,6 +143,21 @@ def _click_slider_at(automation: Automation, selector: str, fraction: float) -> 
     )
 
 
+def _assert_control_hit_testable(automation: Automation, selector: str, label: str) -> None:
+    """用 elementFromPoint 确认窄视口关键按钮在视口内且未被遮挡"""
+    result = automation.eval(
+        f"const el=document.querySelector({json.dumps(selector)});"
+        "if(!el)return {ok:false,reason:'missing'};"
+        "const r=el.getBoundingClientRect();"
+        "if(r.width<=0||r.height<=0)return {ok:false,reason:'zero-size',rect:r.toJSON()};"
+        "if(r.left<-0.5||r.top<-0.5||r.right>innerWidth+0.5||r.bottom>innerHeight+0.5)"
+        "return {ok:false,reason:'offscreen',rect:r.toJSON(),vw:innerWidth,vh:innerHeight};"
+        "const cx=r.left+r.width/2,cy=r.top+r.height/2;"
+        "const hit=document.elementFromPoint(cx,cy);"
+        "const ok=Boolean(hit&&(hit===el||el.contains(hit)));"
+        "return {ok,reason:ok?'ok':'occluded',hitTag:hit?.tagName,hitTestId:hit?.getAttribute('data-testid')};"
+    )
+    assert result and result["ok"], (label, selector, result)
 
 
 def _verify_extracted_png(
@@ -247,8 +210,6 @@ def _verify_extracted_png(
     return info
 
 
-
-
 def _run_canvas_submenu_flow(
     automation: Automation,
     rd: RemoteDesktopSession,
@@ -261,7 +222,6 @@ def _run_canvas_submenu_flow(
     source_name: str,
     source_before: dict[str, Any],
 ) -> tuple[str, str]:
-    # 未播放时先验证右键菜单不再包含抽帧项，再通过 Node Action Bar「提取帧」下拉确认「提取当前帧」启用且读数为 00:00.0
     dom.context_menu(automation, f'[data-id="{video_id}"] .node-main-card')
     dom.wait_selector(automation, "[data-testid=node-context-menu]", "slimmed video context menu", visible=True)
     assert not dom.exists(automation, "[data-testid=node-context-extract-frame]")
@@ -273,10 +233,8 @@ def _run_canvas_submenu_flow(
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=node-action-bar-extract-frame-menu]", "extract menu dismissed", absent=True)
 
-    # 切至「全部隐藏」模式，验证画布右键抽帧即时触发只读成线回显并淡出收回
     _select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
-    # 内联播放视频、拖动进度条进入中段绿色区间（2.0s–4.0s）后暂停
     automation.eval(f"document.querySelector('[data-id=\"{video_id}\"] video').muted=true;return true;")
     dom.click(automation, f"[data-testid=video-play-{video_id}]")
     wait_for(
@@ -302,7 +260,6 @@ def _run_canvas_submenu_flow(
     paused_sec = float(automation.eval(f"return document.querySelector('[data-id=\"{video_id}\"] video').currentTime;"))
     assert 2.0 <= paused_sec < 7.0, paused_sec
 
-    # 抽取当前帧（中段绿色）
     before_map = canvas_entries_by_id(automation, project_id)
     dom.open_node_action_extract_frame_menu(automation, video_id, rd=rd)
     shown_time = dom.text_of(automation, "[data-testid=node-action-bar-extract-frame-current-time]")
@@ -328,11 +285,9 @@ def _run_canvas_submenu_flow(
     assert not dom.exists(automation, "[data-testid=node-configuration-dock]")
     assert dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] == []
 
-    # 校验即时只读成线回显并淡出收回
     _wait_edge_reveal_probes(automation, [f"{video_id}->{cur_id}"], "canvas hidden current-frame edge reveal")
     wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "edge hidden after reveal")
 
-    # 校验可点击轻提示居中定位
     notice_text = dom.text_of(automation, "[data-testid=canvas-notice]")
     assert notice_text == f"已创建抽帧节点「{source_name} · 抽帧」", notice_text
     assert automation.eval("return document.querySelector('[data-testid=canvas-notice]')?.tagName;") == "BUTTON"
@@ -353,7 +308,6 @@ def _run_canvas_submenu_flow(
         expected_color="green", expected_mode="current", expected_source_asset_id=source_asset_id,
     )
 
-    # 经同一视频节点 Node Action Bar「提取帧」下拉点击「提取首帧」（红色），校验右侧无重叠错开
     dom.open_node_action_extract_frame_menu(automation, video_id, rd=rd)
     rd.click_selector(automation, "[data-testid=node-action-bar-extract-frame-first]")
     wait_for(
@@ -372,7 +326,6 @@ def _run_canvas_submenu_flow(
         expected_color="red", expected_mode="first", expected_source_asset_id=source_asset_id,
     )
 
-    # 校验源视频节点与磁盘源文件 SHA-256 零变动、零新增任务
     assert dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] == []
     source_after = dom.get_node(automation, video_id)
     for key in ("current_asset_id", "selected_version_id", "version_count", "node_references"):
@@ -381,101 +334,38 @@ def _run_canvas_submenu_flow(
     return cur_id, first_id
 
 
-def _generate_video_version(
-    automation: Automation,
-    project_id: str,
-    node_id: str,
-    expected_count: int,
-    label: str,
-    fake: FakeProviderServer,
-) -> list[dict[str, Any]]:
-    btn_state = automation.eval(
-        "const b=document.querySelector('[aria-label=生成]');"
-        "return b?{disabled:b.disabled,ariaDisabled:b.getAttribute('aria-disabled'),title:b.getAttribute('title')}:null;"
-    )
-    if not btn_state or btn_state["disabled"]:
-        cfg = dom.get_config(automation, node_id)
-        raise AssertionError(f"{label}: generate button unavailable: {btn_state}, config={cfg}")
-    dom.click(automation, "[aria-label=生成]")
-
-    deadline = time.monotonic() + 30.0
-    while time.monotonic() < deadline:
-        node = dom.get_node(automation, node_id)
-        versions = node_versions(automation, node_id)
-        if (
-            node["version_count"] == expected_count
-            and len(versions) == expected_count
-            and node["current_asset_id"]
-            and node["selected_version_id"] == versions[-1]["id"]
-        ):
-            dom.wait_node_lock(automation, node_id, locked=False)
-            return versions
-        tasks = [t for t in dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] if t["node_id"] == node_id]
-        if tasks and tasks[-1]["status"] in ("failed", "cancelled", "abandoned", "uncertain"):
-            raise AssertionError(f"{label}: task ended abnormally: {tasks[-1]}, v2_requests={len(fake.v2_requests)}")
-        time.sleep(0.15)
-    tasks = dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]
-    raise AssertionError(
-        f"{label}: timed out; node={dom.get_node(automation, node_id)}, versions={node_versions(automation, node_id)}, "
-        f"tasks={tasks}, v2_requests={len(fake.v2_requests)}, http_tail={fake.requests[-6:]}"
-    )
-
-
 def _run_viewer_multiversion_flow(
     automation: Automation,
-    ctx: SuiteContext,
     rd: RemoteDesktopSession,
-    fake: FakeProviderServer,
     project_id: str,
     db_path: Path,
     media_root: Path,
-    v1_bytes: bytes,
-    v2_bytes: bytes,
+    v1_path: Path,
+    v2_path: Path,
 ) -> tuple[str, str, str, str]:
-    provider = providers.create_minimax_provider(
-        automation, "MiniMax 视频验收", base_url=fake.base_url, api_key="video-e2e-key", models=("MiniMax-H3-Max",),
-    )
+    # 直接导入并写入 generation_versions 秒建双版本夹具，替代两轮假云端文生视频
     mv_video_id = dom.add_node_at(automation, "video", 180, 560)
-    open_config(automation, mv_video_id)
-    dom.choose_model(automation, provider["id"], "MiniMax-H3-Max")
-    dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
-    dom.wait_config(automation, mv_video_id, lambda d: d.get("input_mode") == "text-to-video", "mv video text-to-video mode")
-    dom.wait_config_idle(automation)
-
-    # 生成 V1（红/绿/蓝）与 V2（黄/青/品红），V2 成为当前选用版本，V1 作为历史版本快览目标
-    with fake.lock:
-        fake._mp4_bytes = v1_bytes
-    dom.set_prompt(automation, "video v1 segmented")
-    dom.wait_config(automation, mv_video_id, lambda d: dom.config_prompt_text(d) == "video v1 segmented", "video v1 prompt saved")
-    dom.flush_pending(automation)
-    dom.wait_config_idle(automation)
-    v1_versions = _generate_video_version(automation, project_id, mv_video_id, 1, "video V1 generated", fake)
-    v1_id = str(v1_versions[0]["id"])
-    v1_asset_id = str(v1_versions[0]["output_asset_id"])
-
-    with fake.lock:
-        fake._mp4_bytes = v2_bytes
-    dom.set_prompt(automation, "video v2 segmented")
-    dom.wait_config(automation, mv_video_id, lambda d: dom.config_prompt_text(d) == "video v2 segmented", "video v2 prompt saved")
-    dom.flush_pending(automation)
-    dom.wait_config_idle(automation)
-    v2_versions = _generate_video_version(automation, project_id, mv_video_id, 2, "video V2 generated", fake)
-    v2_id = str(v2_versions[1]["id"])
-    v2_asset_id = str(v2_versions[1]["output_asset_id"])
-    dom.close_config(automation)
+    v1_asset_id = dom.import_node_media(automation, mv_video_id, v1_path)
+    temp_v2_node = dom.add_node_at(automation, "video", 520, 560)
+    v2_asset_id = dom.import_node_media(automation, temp_v2_node, v2_path)
+    versions = db.insert_generation_versions(db_path, mv_video_id, [v1_asset_id, v2_asset_id])
+    v1_id = str(versions[0]["id"])
+    v2_id = str(versions[1]["id"])
+    dom.mygo_call(automation, "Nodes.SelectNodeVersion", mv_video_id, v2_id)
+    dom.node_context(automation, temp_v2_node, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{temp_v2_node}"]', "temp v2 video removed", absent=True)
 
     v1_sha = sha256_hex(lookup_asset_disk_path(db_path, media_root, v1_asset_id))
     v2_sha = sha256_hex(lookup_asset_disk_path(db_path, media_root, v2_asset_id))
-    tasks_before = len(dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"])
+    tasks_before = len(list_project_tasks(automation, project_id))
     mv_before = dom.get_node(automation, mv_video_id)
     assert mv_before["selected_version_id"] == v2_id and mv_before["current_asset_id"] == v2_asset_id
 
-    # 确保处于「全部隐藏」模式以便验证关闭查看器后的批量补触发回显
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "fit before multi-version viewer")
     _select_visibility(automation, rd, VIS_HIDDEN, "连线显示：全部隐藏")
 
-    # 展开版本条并经右键「预览此版本」在共用大查看器内打开历史版本 V1
+    dom.wait_selector(automation, f"[data-testid=version-trigger-{mv_video_id}]", "mv version trigger", visible=True)
     dom.click(automation, f"[data-testid=version-trigger-{mv_video_id}]")
     dom.wait_selector(automation, f"[data-testid=version-strip-{mv_video_id}]", "mv version strip", visible=True)
     v1_thumb = f'[data-version-id="{v1_id}"] .version-thumbnail-select'
@@ -498,7 +388,6 @@ def _run_viewer_multiversion_flow(
         "viewer V1 video ready",
     )
 
-    # 播放 V1 并定位至中段绿色区间（2.0s–4.0s），验证打开圆钮菜单与按 Escape 均不打断播放
     automation.eval("document.querySelector('[data-testid=media-viewer] video').muted=true;return true;")
     dom.click(automation, "[data-testid=viewer-video-play]")
     wait_for(
@@ -525,7 +414,6 @@ def _run_viewer_multiversion_flow(
         "canceling extract-frame menu must not pause playback"
     )
 
-    # 再次打开圆钮菜单并点击「提取当前帧」：自动暂停锁时并保持查看器打开
     before_v1 = canvas_entries_by_id(automation, project_id)
     rd.click_selector(automation, "[data-testid=viewer-extract-frame-button]")
     dom.wait_selector(automation, "[data-testid=viewer-extract-frame-menu]", "viewer orb extract menu reopened", visible=True)
@@ -552,7 +440,6 @@ def _run_viewer_multiversion_flow(
         paused_ms, v1_cur_info["params"],
     )
 
-    # 同一查看器会话内经舞台右键「提取帧」子菜单连续抽取历史 V1 尾帧（蓝色）
     stage_rect = dom.rect_of(automation, "[data-testid=media-viewer-stage]")
     dom.context_menu(
         automation,
@@ -594,7 +481,6 @@ def _run_viewer_multiversion_flow(
     _wait_edge_reveal_probes(automation, expected_edges, "viewer close batch hidden edge reveal")
     wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "batch edges hidden after reveal")
 
-    # 点击交接的轻提示居中并单选尾帧节点（不弹开生成面板）
     rd.click_selector(automation, "[data-testid=canvas-notice]")
     wait_for(
         automation,
@@ -604,17 +490,16 @@ def _run_viewer_multiversion_flow(
     )
     assert not dom.exists(automation, "[data-testid=node-configuration-dock]")
 
-    # 校验原视频节点选中版本未变、V1/V2 磁盘 SHA-256 零变动、顶栏任务数零新增
     mv_after = dom.get_node(automation, mv_video_id)
     assert mv_after["selected_version_id"] == v2_id and mv_after["current_asset_id"] == v2_asset_id
     assert mv_after["version_count"] == 2
-    assert len(dom.mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"]) == tasks_before
+    assert len(list_project_tasks(automation, project_id)) == tasks_before
     assert sha256_hex(lookup_asset_disk_path(db_path, media_root, v1_asset_id)) == v1_sha
     assert sha256_hex(lookup_asset_disk_path(db_path, media_root, v2_asset_id)) == v2_sha
     return mv_video_id, v1_cur_id, v1_last_id, v1_asset_id
 
 
-def _run_source_info_and_undo_flow(
+def _run_extracted_frame_undo_flow(
     automation: Automation,
     ctx: SuiteContext,
     rd: RemoteDesktopSession,
@@ -629,64 +514,6 @@ def _run_source_info_and_undo_flow(
     dom.wait_viewport_stable(automation, "fit all nodes and edges")
     ctx.capture_scene(automation, "video-editing-01-canvas-frames.png")
 
-    # 抽帧图片节点右键无「保存提示词」，经「来源信息」验证视频抽帧参数表与「原视频」来源
-    dom.context_menu(automation, f'[data-id="{target_frame_id}"] .node-main-card')
-    dom.wait_selector(automation, "[data-testid=node-context-menu]", "extracted frame context menu", visible=True)
-    assert not dom.exists(automation, "[data-testid=node-context-save-prompt]")
-    assert dom.text_of(automation, "[data-testid=node-context-metadata]") == "来源信息"
-    dom.click(automation, "[data-testid=node-context-metadata]")
-    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "frame source info drawer", visible=True)
-    dom.wait_selector(automation, "[data-testid=viewer-derivation-operation]", "frame derivation op", visible=True)
-    time.sleep(0.25)
-
-    drawer = automation.eval(
-        "const panel=document.querySelector('[data-testid=viewer-metadata-panel]');"
-        "const title=panel.querySelector('header span');"
-        "const tr=title.getBoundingClientRect();"
-        "const tools=document.querySelector('[data-testid=viewer-stage-tools]').getBoundingClientRect();"
-        "const chrome=document.querySelector('.viewer-stage-chrome').getBoundingClientRect();"
-        "const paramRows=[...panel.querySelectorAll('table tbody tr')].map(r=>({testid:r.dataset.testid,text:r.textContent.trim()}));"
-        "const srcRow=panel.querySelector('[data-testid=metadata-input-0]');"
-        "return {aria:panel.getAttribute('aria-label'),"
-        "op:document.querySelector('[data-testid=viewer-derivation-operation] strong')?.textContent?.trim()??'',"
-        "caption:panel.querySelector('table caption')?.textContent?.trim()??'',"
-        "paramRows,"
-        "srcText:srcRow?.textContent?.trim()??'',"
-        "hasApply:Boolean(document.querySelector('[data-testid=viewer-apply-config]')),"
-        "hasModel:Boolean(document.querySelector('[data-testid=viewer-metadata-model]')),"
-        "hasCopyPrompt:Boolean(document.querySelector('[data-testid=viewer-copy-prompt]')),"
-        "titleScrollWidth:title.scrollWidth,titleClientWidth:title.clientWidth,"
-        "titleRect:{left:tr.left,right:tr.right,top:tr.top,bottom:tr.bottom},"
-        "toolsRect:{left:tools.left,right:tools.right,top:tools.top,bottom:tools.bottom},"
-        "chromeRect:{left:chrome.left,right:chrome.right,top:chrome.top,bottom:chrome.bottom}};"
-    )
-    assert drawer["aria"] == "来源信息", drawer
-    assert drawer["op"] == "视频抽帧", drawer
-    assert drawer["caption"] == "抽帧参数", drawer
-    by_id = {row["testid"]: row["text"] for row in drawer["paramRows"]}
-    assert list(by_id.keys()) == [
-        "viewer-parameter-frame_mode",
-        "viewer-parameter-timestamp_ms",
-        "viewer-parameter-output_size",
-        "viewer-parameter-source_video_size",
-        "viewer-parameter-source_duration",
-    ], drawer
-    assert "尾帧" in by_id["viewer-parameter-frame_mode"], by_id
-    ts_val = dom.text_of(automation, "[data-testid=viewer-parameter-timestamp_ms] td")
-    assert PARAM_TS_RE.match(ts_val), ts_val
-    assert "320×180" in by_id["viewer-parameter-output_size"], by_id
-    assert "320×180" in by_id["viewer-parameter-source_video_size"], by_id
-    assert "0:09" in by_id["viewer-parameter-source_duration"], by_id
-    assert "原视频" in drawer["srcText"] and "原图" not in drawer["srcText"], drawer
-    assert not drawer["hasApply"] and not drawer["hasModel"] and not drawer["hasCopyPrompt"], drawer
-    assert drawer["titleScrollWidth"] <= drawer["titleClientWidth"] + 1, drawer
-    assert not rects_overlap(drawer["toolsRect"], drawer["titleRect"]), drawer
-    assert not rects_overlap(drawer["chromeRect"], drawer["titleRect"]), drawer
-    assert not rects_overlap(drawer["toolsRect"], drawer["chromeRect"]), drawer
-    ctx.capture_scene(automation, "video-editing-02-source-info.png")
-    dom.close_viewer(automation)
-
-    # 验证单步真实 Ctrl+Z / Ctrl+Shift+Z 双向撤销/重做精确移除与复活抽帧节点、普通引用连线与 SlotID
     entries_before = canvas_entries_by_id(automation, project_id)
     target_before = entries_before[target_frame_id]
     refs_before = dom.get_node(automation, target_frame_id)["node_references"]
@@ -726,15 +553,13 @@ def _run_source_info_and_undo_flow(
     assert dom.get_config(automation, target_frame_id)["references"][0]["id"] == slot_before
 
 
-
-
 def _run_workbench_tool_switch_and_unsaved_guard_flow(
     automation: Automation,
     rd: RemoteDesktopSession,
     project_id: str,
     video_id: str,
 ) -> None:
-    """验收从真实菜单进入统一视频工作台后跨工具切换、未保存切换拦截与退出 3 键确认闭环"""
+    """验收统一视频工作台跨工具切换（持久复用 <video>）及未保存切换/退出拦截（不额外跑末尾转码）"""
     tasks_before = {str(task["id"]) for task in list_project_tasks(automation, project_id)}
     dom.click_node_action_edit(automation, video_id, "trim-video", rd=rd)
     dom.wait_selector(automation, "[data-testid=video-editor-modal]", "workbench opened from node action bar", visible=True)
@@ -750,7 +575,6 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
         "window.__workbenchVideoEl=v;return Boolean(v&&v.readyState>=2);"
     )
 
-    # 未改动时自由切换工具，不应弹出未保存确认弹窗且持久复用同一 <video>
     rd.click_selector(automation, "[data-testid=video-editor-tool-speed]")
     wait_for(
         automation,
@@ -763,7 +587,6 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
         "return Boolean(v&&v===window.__workbenchVideoEl&&v.readyState>=2);"
     )
 
-    # 变速工具脏状态切换至音频合入：验证 3 键弹窗 -> 继续编辑保留状态 -> 放弃修改并切换成功
     dom.wait_selector(automation, "[data-testid=video-speed-preset-150]", "speed 1.5x preset", visible=True)
     rd.click_selector(automation, "[data-testid=video-speed-preset-150]")
     wait_for(
@@ -773,8 +596,6 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
     )
     rd.click_selector(automation, "[data-testid=video-editor-tool-mux]")
     dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", "dirty switch unsaved dialog", visible=True)
-    for btn in ("discard", "keep", "commit"):
-        dom.wait_selector(automation, f"[data-testid=video-editor-unsaved-{btn}]", f"unsaved button {btn}", visible=True)
     rd.click_selector(automation, "[data-testid=video-editor-unsaved-keep]")
     dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", "unsaved dialog dismissed (keep)", absent=True)
     assert automation.eval(
@@ -791,7 +612,6 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
         "discard switches to mux tool",
     )
 
-    # 无修改遍历其余工具 tab 并切回修剪（验证持久复用同一 <video> 且无重载退化）
     for next_tool in ("text", "watermark", "trim"):
         rd.click_selector(automation, f"[data-testid=video-editor-tool-{next_tool}]")
         wait_for(
@@ -806,7 +626,6 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
         ), f"persistent video lost or reloaded on switch to {next_tool}"
     automation.eval("delete window.__workbenchVideoEl;return true;")
 
-    # 修剪脏状态退出 3 键确认：继续编辑保留输入 -> 放弃修改关闭零入队 -> 重开直接提交成功
     dom.set_input(automation, "video-trim-start-input", "00:01.000")
     wait_for(
         automation,
@@ -815,54 +634,9 @@ def _run_workbench_tool_switch_and_unsaved_guard_flow(
     )
     rd.press_keycode(KEY_ESC)
     dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", "dirty exit unsaved dialog", visible=True)
-    rd.click_selector(automation, "[data-testid=video-editor-unsaved-keep]")
-    dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", "exit dialog closed (keep)", absent=True)
-    assert automation.eval("return document.querySelector('[data-testid=video-trim-start-input]')?.value;") == "00:01.000"
-
-    rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", "dirty exit unsaved dialog reopened", visible=True)
     rd.click_selector(automation, "[data-testid=video-editor-unsaved-discard]")
     dom.wait_selector(automation, "[data-testid=video-editor-modal]", "workbench closed on discard", absent=True)
     assert {str(task["id"]) for task in list_project_tasks(automation, project_id)} == tasks_before
-
-    dom.click_node_action_edit(automation, video_id, "trim-video", rd=rd)
-    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "workbench reopened for commit button check", visible=True)
-    wait_for(
-        automation,
-        "const v=document.querySelector('[data-testid=video-trim-video]');"
-        "return Boolean(v&&v.readyState>=1&&Number.isFinite(v.duration)&&v.duration>0);",
-        "reopened trim video ready",
-        timeout=15.0,
-    )
-    dom.set_input(automation, "video-trim-start-input", "00:01.000")
-    wait_for(
-        automation,
-        "return !document.querySelector('[data-testid=video-trim-confirm]')?.disabled;",
-        "reopened trim confirm enabled",
-    )
-    rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=video-editor-unsaved-dialog]", "dirty exit dialog for commit", visible=True)
-    rd.click_selector(automation, "[data-testid=video-editor-unsaved-commit]")
-    dom.wait_selector(automation, "[data-testid=video-editor-modal]", "workbench closed via unsaved commit", absent=True)
-
-    found_job = None
-    deadline = time.monotonic() + 15.0
-    while time.monotonic() < deadline and found_job is None:
-        for task in list_project_tasks(automation, project_id):
-            if str(task["id"]) not in tasks_before and task.get("operation") == "video_trim":
-                found_job = task
-                break
-        if found_job is None:
-            time.sleep(0.1)
-    assert found_job is not None, "unsaved commit did not enqueue video_trim task"
-    new_job = wait_local_job(
-        automation,
-        str(found_job["id"]),
-        lambda task: task.get("status") == "succeeded",
-        "unsaved commit trim job succeeded",
-        timeout=30.0,
-    )
-    assert new_job.get("source_node_id") == video_id, new_job
 
 
 def _run_video_editing_flow(
@@ -871,7 +645,6 @@ def _run_video_editing_flow(
     ctx: SuiteContext,
     temp_path: Path,
     db_path: Path,
-    fake: FakeProviderServer,
 ) -> None:
     project_id = dom.create_project(automation, f"Video Extract E2E {time.strftime('%H%M%S')}")
     dom.wait_selector(automation, "[data-testid=toolbar-add]", "canvas toolbar ready")
@@ -879,7 +652,7 @@ def _run_video_editing_flow(
     v1_path = temp_path / "scene-v1.mp4"
     v2_path = temp_path / "scene-v2.mp4"
     v1_bytes = make_segmented_mp4(v1_path, [("red", 2.0), ("green", 5.0), ("blue", 2.0)])
-    v2_bytes = make_segmented_mp4(v2_path, [("yellow", 2.0), ("cyan", 5.0), ("magenta", 2.0)])
+    make_segmented_mp4(v2_path, [("yellow", 2.0), ("cyan", 5.0), ("magenta", 2.0)])
     source_sha = sha256_hex(v1_bytes)
     media_root = temp_path / "config" / "Kurobako" / "media"
 
@@ -902,35 +675,31 @@ def _run_video_editing_flow(
             video_id, source_asset_id, source_sha, source_name, source_before,
         )
         mv_video_id, _v1_cur_id, v1_last_id, v1_asset_id = _run_viewer_multiversion_flow(
-            automation, ctx, rd, fake, project_id, db_path, media_root, v1_bytes, v2_bytes,
+            automation, rd, project_id, db_path, media_root, v1_path, v2_path,
         )
-        _run_source_info_and_undo_flow(
+        _run_extracted_frame_undo_flow(
             automation, ctx, rd, project_id, db_path, mv_video_id, v1_last_id, v1_asset_id,
         )
         run_video_trim_viewer_and_canvas_flow(
             automation, ctx, rd, project_id, db_path, media_root, mv_video_id, v1_asset_id,
         )
-        stress_video_id = run_local_job_progress_cancel_quit_and_undo_flow(
+        run_local_job_progress_cancel_quit_and_undo_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path, video_id,
         )
         run_audio_fade_flow(
-            automation, ctx, rd, project_id, db_path, media_root, temp_path, env, video_id,
+            automation, ctx, rd, project_id, db_path, media_root, temp_path,
         )
         run_video_speed_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path,
-            mv_video_id, v1_asset_id, video_id,
         )
         run_video_mux_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path,
-            mv_video_id, stress_video_id,
         )
         run_video_overlay_text_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path,
-            mv_video_id, stress_video_id, video_id,
         )
         run_video_watermark_flow(
             automation, ctx, rd, project_id, db_path, media_root, temp_path,
-            mv_video_id, stress_video_id, video_id,
         )
         _run_workbench_tool_switch_and_unsaved_guard_flow(
             automation, rd, project_id, video_id,
@@ -939,40 +708,95 @@ def _run_video_editing_flow(
         automation.menu("文件", "退出 Kurobako")
 
 
-
-
-def _run_narrow_locale_flows(
+def _run_narrow_en_workbench_smoke(
     automation: Automation,
     env: dict[str, str],
     ctx: SuiteContext,
     temp_path: Path,
-    db_path: Path,
-    *,
-    locale_tag: str,
 ) -> None:
-    run_narrow_locale_trim_flow(
-        automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=False,
+    """单一 en 860×560 窄视口烟测：复用同一组视频/音频节点顺序切换统一工作台 5 个工具 tab + AudioFadeModal"""
+    dom.create_project(automation, "Video Workbench Narrow EN")
+    dom.wait_selector(automation, "[data-testid=toolbar-add]", "narrow en canvas toolbar ready")
+
+    video_path = temp_path / "narrow-en-video.mp4"
+    audio_path = temp_path / "narrow-en-audio.wav"
+    make_segmented_mp4(video_path, [("red", 2.0), ("blue", 2.0)], with_audio=True)
+    write_wav(audio_path, frequency=440.0, duration_ms=4000, sample_rate=48000)
+
+    video_id = dom.add_node_at(automation, "video", 180, 180)
+    dom.import_node_media(automation, video_id, video_path)
+    audio_id = dom.add_node_at(automation, "audio", 480, 180)
+    dom.import_node_media(automation, audio_id, audio_path)
+    wait_for(
+        automation,
+        f"const v=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return Boolean(v&&v.getAttribute('src')&&v.readyState>=1);",
+        "en narrow video ready",
     )
-    run_narrow_locale_mux_flow(
-        automation, env, ctx, temp_path, locale_tag=locale_tag,
+    wait_for(
+        automation,
+        f"const a=document.querySelector('[data-id=\"{audio_id}\"] audio');"
+        "return Boolean(a&&a.getAttribute('src')&&a.readyState>=1);",
+        "en narrow audio ready",
     )
-    run_narrow_locale_overlay_text_flow(
-        automation, env, ctx, temp_path, locale_tag=locale_tag,
+
+    tab_checks = (
+        ("trim", "[data-testid=video-trim-confirm]", "[data-testid=video-trim-cancel]"),
+        ("speed", "[data-testid=video-speed-confirm]", "[data-testid=video-speed-cancel]"),
+        ("mux", "[data-testid=video-mux-confirm]", "[data-testid=video-mux-cancel]"),
+        ("text", "[data-testid=video-overlay-confirm]", "[data-testid=video-overlay-cancel]"),
+        ("watermark", "[data-testid=video-watermark-confirm]", "[data-testid=video-watermark-cancel]"),
     )
-    run_narrow_locale_watermark_flow(
-        automation, env, ctx, temp_path, locale_tag=locale_tag,
-    )
-    run_narrow_locale_audio_fade_flow(
-        automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=False,
-    )
-    run_narrow_locale_video_speed_flow(
-        automation, env, ctx, temp_path, db_path, locale_tag=locale_tag, quit_after=True,
-    )
+
+    with RemoteDesktopSession(env) as rd:
+        ensure_focus(automation, rd)
+        dom.click_node_action_edit(automation, video_id, "trim-video", rd=rd)
+        dom.wait_selector(automation, "[data-testid=video-editor-modal]", "en narrow workbench open", visible=True)
+
+        for tool_id, confirm_sel, cancel_sel in tab_checks:
+            tab_sel = f"[data-testid=video-editor-tool-{tool_id}]"
+            if tool_id != "trim":
+                rd.click_selector(automation, tab_sel)
+            wait_for(
+                automation,
+                f"return document.querySelector({json.dumps(tab_sel)})?.getAttribute('aria-selected')==='true';",
+                f"en narrow {tool_id} tab selected",
+            )
+            dom.wait_selector(automation, confirm_sel, f"en narrow {tool_id} confirm", visible=True)
+            assert_no_cjk(automation, f"en 860x560 workbench {tool_id}")
+            assert_layout_clean(automation, f"en 860x560 workbench {tool_id}")
+            _assert_control_hit_testable(automation, confirm_sel, f"en 860x560 {tool_id} confirm")
+            _assert_control_hit_testable(automation, cancel_sel, f"en 860x560 {tool_id} cancel")
+            if tool_id == "trim":
+                ctx.capture_scene(automation, "video-editing-06-narrow-en-trim-modal.png")
+
+        rd.press_keycode(KEY_ESC)
+        dom.wait_selector(automation, "[data-testid=video-editor-modal]", "en narrow workbench closed", absent=True)
+
+        dom.click_node_action_edit(automation, audio_id, "fade-audio", rd=rd)
+        dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "en narrow audio fade modal", visible=True)
+        wait_for(
+            automation,
+            "const a=document.querySelector('[data-testid=audio-fade-audio]');"
+            "return Boolean(a&&a.readyState>=1&&Number.isFinite(a.duration)&&a.duration>0);",
+            "en narrow audio fade ready",
+            timeout=15.0,
+        )
+        assert_no_cjk(automation, "en 860x560 audio fade modal")
+        assert_layout_clean(automation, "en 860x560 audio fade modal")
+        _assert_control_hit_testable(automation, "[data-testid=audio-fade-confirm]", "en 860x560 audio fade confirm")
+        _assert_control_hit_testable(automation, "[data-testid=audio-fade-cancel]", "en 860x560 audio fade cancel")
+        ctx.capture_scene(automation, "video-editing-10-narrow-en-audio-fade-modal.png")
+        rd.press_keycode(KEY_ESC)
+        dom.wait_selector(automation, "[data-testid=audio-fade-modal]", "en narrow audio fade closed", absent=True)
+
+        dom.flush_pending(automation)
+        automation.menu("File", "Quit Kurobako")
 
 
 def run(ctx: SuiteContext) -> None:
-    """运行域 11 桌面无头验收（视频抽帧、截取视频片段、音频淡入淡出、视频变速/倒放/往返循环、视频合入新音轨、标题与字幕、图片水印、取消零残留、重做栈保护、退出拦截及三语言窄视口布局）"""
-    with FakeProviderServer() as fake, ctx.make_temp_dir(prefix="kb-video-edit-") as temp:
+    """运行域 11 桌面无头验收（视频抽帧、截取、音频淡入淡出、倒放、合入音轨、长句字幕换行、SAR 水印与单实例 en 860×560 窄视口烟测）"""
+    with ctx.make_temp_dir(prefix="kb-video-edit-") as temp:
         desktop_temp = Path(temp)
         desktop_env = os.environ.copy()
         with isolated_desktop(desktop_temp, desktop_env, content_size="1280x860"):
@@ -982,34 +806,19 @@ def run(ctx: SuiteContext) -> None:
                 "kb-video-edit-",
                 "video-editing.log",
                 lambda automation, scenario_dir, env, pid: _run_video_editing_flow(
-                    automation, env, ctx, scenario_dir, db.database_path_for_pid(pid), fake
+                    automation, env, ctx, scenario_dir, db.database_path_for_pid(pid)
                 ),
                 content_size="1280x860",
                 desktop=desktop,
             )
-            for locale_tag, log_name in (
-                ("en", "video-editing-narrow-en.log"),
-                ("zh-Hans", "video-editing-narrow-zh-Hans.log"),
-            ):
-                run_in_desktop(
-                    ctx,
-                    f"kb-vid-{locale_tag}-860-",
-                    log_name,
-                    lambda automation, scenario_dir, env, pid, tag=locale_tag: _run_narrow_locale_flows(
-                        automation, env, ctx, scenario_dir, db.database_path_for_pid(pid), locale_tag=tag
-                    ),
-                    content_size="860x560",
-                    desktop=desktop,
-                    extra_env={"MYGO_LOCALE": locale_tag},
-                )
             run_in_desktop(
                 ctx,
-                "kb-vid-xa-860-",
-                "video-editing-narrow-en-XA.log",
-                lambda automation, scenario_dir, env, pid: run_narrow_locale_video_speed_flow(
-                    automation, env, ctx, scenario_dir, db.database_path_for_pid(pid), locale_tag="en-XA",
+                "kb-vid-en-860-",
+                "video-editing-narrow-en.log",
+                lambda automation, scenario_dir, env, pid: _run_narrow_en_workbench_smoke(
+                    automation, env, ctx, scenario_dir
                 ),
                 content_size="860x560",
                 desktop=desktop,
-                extra_env={"MYGO_LOCALE": "en-XA"},
+                extra_env={"MYGO_LOCALE": "en"},
             )

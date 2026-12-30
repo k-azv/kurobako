@@ -14,7 +14,7 @@ from .media_fixtures import decode_png_rgba
 
 
 KEY_ESC, KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_LEFTCTRL, KEY_SPACE, KEY_LEFT, KEY_RIGHT = 1, 15, 28, 42, 29, 57, 105, 106
-KEY_A, KEY_B, KEY_C, KEY_F, KEY_F10, KEY_H, KEY_O, KEY_R, KEY_T, KEY_U, KEY_V, KEY_Y, KEY_Z = 30, 48, 46, 33, 68, 35, 24, 19, 20, 22, 47, 21, 44
+KEY_A, KEY_C, KEY_F, KEY_F10, KEY_H, KEY_O, KEY_R, KEY_T, KEY_U, KEY_V, KEY_Y, KEY_Z = 30, 46, 33, 68, 35, 24, 19, 20, 22, 47, 21, 44
 BTN_LEFT, BTN_RIGHT = 0x110, 0x111
 
 _POINTER_STATE_JS = (
@@ -454,18 +454,26 @@ def relative_luminance(rgb: tuple[int, int, int]) -> float:
 def sample_stage_edge(automation: Automation, path: Path, *, bright: bool, stage_selector: str = "[data-testid=media-viewer-stage]") -> dict[str, Any]:
     """截取媒体查看器舞台边缘像素并校验亮白/暗黑帧上的双层焦点环对比度"""
     stage = automation.eval(
-        f"const r=document.querySelector({json.dumps(stage_selector)}).getBoundingClientRect();"
-        "return {left:r.left,top:r.top,width:r.width,height:r.height,innerWidth:window.innerWidth,innerHeight:window.innerHeight};"
+        f"const st=document.querySelector({json.dumps(stage_selector)});"
+        "const r=st.getBoundingClientRect(),img=st.querySelector('img')?.getBoundingClientRect()??null;"
+        "return {left:r.left,top:r.top,width:r.width,height:r.height,"
+        "imgTop:img?img.top:null,imgHeight:img?img.height:null,"
+        "innerWidth:window.innerWidth,innerHeight:window.innerHeight};"
     )
     capture_window(automation, path)
     w, h, rgb_bytes = read_png_rgb(path)
     sx, sy = w / stage["innerWidth"], h / stage["innerHeight"]
     x, y0 = max(0, min(w - 1, int((stage["left"] + stage["width"] / 2) * sx))), int(stage["top"] * sy)
+    # ZoomableImageStage 默认保留 32px 画布内边距，media 采样须落在真实渲染的 <img> 内部
+    if stage["imgTop"] is not None and stage["imgHeight"] and stage["imgHeight"] > 20:
+        media_y = max(0, min(h - 1, int((stage["imgTop"] + min(18.0, stage["imgHeight"] / 2.0)) * sy)))
+    else:
+        media_y = min(h - 1, y0 + 18)
     below_y = max(0, min(h - 1, int((stage["top"] + stage["height"] + 4) * sy)))
     pixels = {
         "backdrop": pixel_rgb(w, rgb_bytes, x, min(h - 1, y0 + 1)),
         "ring": pixel_rgb(w, rgb_bytes, x, min(h - 1, y0 + 3)),
-        "media": pixel_rgb(w, rgb_bytes, x, min(h - 1, y0 + 18)),
+        "media": pixel_rgb(w, rgb_bytes, x, media_y),
         "below": pixel_rgb(w, rgb_bytes, x, below_y),
     }
     lum = {k: relative_luminance(v) for k, v in pixels.items()}

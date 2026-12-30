@@ -46,14 +46,14 @@
 
 | 领域套件 | 守卫的真实桌面闭环 | 套件入口 |
 | --- | --- | --- |
-| `app_lifecycle` | 单实例锁、退出落盘屏障、Linux 托盘隐藏/恢复、项目首页排序/置顶/复制/删除与视口持久化 | [app_lifecycle.py](../../scripts/e2e/suites/app_lifecycle.py) |
-| `canvas_authoring` | 空画布起步、节点创建/缩放/编组/搜索/小地图、剪贴板与 `Ctrl+D`、拖线建连、`Shift` 改接、连线三态与 Tiptap 编辑 | [canvas_authoring.py](../../scripts/e2e/suites/canvas_authoring.py) |
-| `media_playback` | 图/视/音导入/拖放/粘贴、PipeWire 实时播放与 Wavesurfer、单流互斥、全局音量持久化与批量导出 | [media_playback.py](../../scripts/e2e/suites/media_playback.py) |
-| `config_and_providers` | 设置大模态、供应商/模型绑定、生成面板 `evaluated` 求值与 `providers.json` 只读保护态恢复 | [config_and_providers.py](../../scripts/e2e/suites/config_and_providers.py) |
-| `resource_library` | 项目/全局资源库、设定卡 `@` 一步挂载与双层撤重、SavedPrompt 与两级删除/Blob 清理 | [resource_library.py](../../scripts/e2e/suites/resource_library.py) |
-| `generation_tasks` | `main.go` 生产装配全模态生成、4 协议文本流与停止裁决、双进程重启恢复与保护态挂起 | [generation_tasks.py](../../scripts/e2e/suites/generation_tasks.py) |
-| `versions_and_viewer` | 多版本叠片/音频抽屉/直接拖出、大查看器缩放/胶片条/双容器与 `SourcePreviewDialog` 共享缩放、Asset Metadata 应用与统一撤销 | [versions_and_viewer.py](../../scripts/e2e/suites/versions_and_viewer.py) |
-| `image_editing` | `NodeActionBar` 与查看器「编辑 ▾」双入口、CORS 加载、裁剪/批注/局部重绘/3D 视角、取消还原查看器与磁盘 PNG 逐像素核验 | [image_editing.py](../../scripts/e2e/suites/image_editing.py) |
-| `video_editing` | 视频抽帧、统一视频工作台 5 项工具（截取、变速倒放、合音、自由坐标字幕烧录、水印含 SAR 方形化）真实菜单入口、跨工具切换与 3 键未保存确认、音频淡入淡出顶角手柄/预设/未保存确认、播放期音量曲线与磁盘解码 RMS、FFmpeg 取消零残留与 `860×560` 窄视口舞台高度/检查器宽度 | [video_editing.py](../../scripts/e2e/suites/video_editing.py) |
-| `a11y_and_motion` | Mutter `RemoteDesktop` 可信输入模态、`Shift+F10` 焦点归还与可信 Tab 双层媒体焦点环对比度 | [a11y_and_motion.py](../../scripts/e2e/suites/a11y_and_motion.py) |
-| `i18n` | `en`/`zh-Hans`/`en-XA` 启动同步、原生菜单与退出确认、瘦身节点右键菜单零溢出、`1280×860` 与 `860×560` 全界面无漏翻与布局验收 | [i18n.py](../../scripts/e2e/suites/i18n.py) |
+| `app_lifecycle` | 跨平台（`()`）：单实例锁、退出落盘屏障、托盘隐藏/恢复（非 Linux 按 `CAP_LINUX_TRAY` 跳过）、跨项目复制/编辑/删除隔离与视口跨重启持久化 | [app_lifecycle.py](../../scripts/e2e/suites/app_lifecycle.py) |
+| `canvas_authoring` | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap、真实端口拖拽与原生右键菜单、工具模式/框选删除撤重、搜索、缩放、剪贴板、隐藏态磁吸、拖线建连、提示词 `@` 建连/设定卡、编组与双进程重启持久化 | [canvas_authoring.py](../../scripts/e2e/suites/canvas_authoring.py) |
+| `media_playback` | 跨平台（`()`）：图/视/音导入、PipeWire 实时播放与 Wavesurfer、单活跃互斥、离屏流释放/保持、全局音量同步与跨重启持久化、查看器规格文本原生右键菜单（非 Linux 按 `CAP_TRUSTED_INPUT` 跳过）与批量导出 | [media_playback.py](../../scripts/e2e/suites/media_playback.py) |
+| `config_and_providers` | 跨平台（`()`）：UI 创建保存供应商与 API Key 脱敏持久化、同进程运行时双损坏只读保护态重载恢复与重置配置备份（非 POSIX 按 `CAP_POSIX_PERMS` 跳过 `0600` 权限校验） | [config_and_providers.py](../../scripts/e2e/suites/config_and_providers.py) |
+| `resource_library` | 跨平台（`()`）：全局资源库媒体与 `SavedPrompt` 跨项目复用（共享物理 Blob）、原生导出逐字节校验、删项目存活与末引用物理 Blob 回收 | [resource_library.py](../../scripts/e2e/suites/resource_library.py) |
+| `generation_tasks` | 跨平台（`()`）：`main.go` 生产装配图/视/音（动态音色）/`openai_chat` 文本流最小冒烟、1 轮流式停止 `keep`、强杀双进程重启恢复与损坏冷启保护态挂起 | [generation_tasks.py](../../scripts/e2e/suites/generation_tasks.py) |
+| `versions_and_viewer` | 多版本音频抽屉抢占、版本切换与面板/回执撤销重做、图片版本条真实指针拖出独立节点、查看器元数据跳过已删参考应用、定点 `elementFromPoint` 检查与重启持久化 | [versions_and_viewer.py](../../scripts/e2e/suites/versions_and_viewer.py) |
+| `image_editing` | 单进程 `1280×860` 共用图片编辑视口 CORS 缓存重加载、裁剪（唯一 `1200ms + 150ms` 隐藏回显探针与撤重）、涂鸦批注（画笔+中文多行文字烧录/Alpha）、3D 视角工作台与局部重绘主干闭环 | [image_editing.py](../../scripts/e2e/suites/image_editing.py) |
+| `video_editing` | 视频抽帧、统一视频工作台 5 项工具（截取含 45s 压力取消/退出拦截/撤重、`reverse 1×` 同步提交、合入音轨双来源预览、28 字无空格中文长句字幕换行校验、`SAR 64:45` 水印校验）、音频淡入淡出（增益斜坡与 WAV 3 段 RMS）、跨工具切换与未保存切换/退出拦截及单一 `en 860×560` 窄视口烟测 | [video_editing.py](../../scripts/e2e/suites/video_editing.py) |
+| `a11y_and_motion` | 单进程 Mutter `RemoteDesktop` 可信 Tab/`Shift+F10` 焦点归还、未保存弹窗与 `zoom-fit` 输入模态切换、亮/暗 PNG 查看器舞台原生焦点环防泄漏 | [a11y_and_motion.py](../../scripts/e2e/suites/a11y_and_motion.py) |
+| `i18n` | `en`/`en-XA` 核心界面烟测与 `en` 单复数退出载荷/活跃任务阻断删项目内联反馈/1 次原生退出弹窗 Esc 取消、清除 `MYGO_LOCALE` 的 `zh-Hans`/系统语言跨重启持久化与托盘热重建（[dom_physical_audit.py](../../scripts/e2e/dom_physical_audit.py) 3 条通用物理规则与定点 `elementFromPoint` 命中检查） | [i18n.py](../../scripts/e2e/suites/i18n.py) |

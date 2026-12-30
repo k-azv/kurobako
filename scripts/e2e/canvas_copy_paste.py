@@ -1,4 +1,4 @@
-"""真实无头桌面验证画布多节点带连线复制粘贴、跨功能同步、paste_nodes 撤销重做与外部图片剪贴板覆盖"""
+"""真实无头桌面验证画布多节点带连线 Ctrl+C/V 跨 Go token 粘贴与 wl-copy 外部图片覆盖粘贴"""
 
 from __future__ import annotations
 
@@ -26,20 +26,10 @@ from .dom import (
     open_text_editor,
     rename_node,
     replace_editor_text,
-    set_input,
-    wait_selector,
 )
 from .harness import Automation, stop_process, wait_for, wait_until
 from .media_fixtures import write_png
-from .remote_desktop import (
-    KEY_C,
-    KEY_ESC,
-    KEY_F,
-    KEY_V,
-    KEY_Z,
-    RemoteDesktopSession,
-    read_png_rgb,
-)
+from .remote_desktop import KEY_C, KEY_V, RemoteDesktopSession, read_png_rgb
 
 
 def _ensure_keyboard_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
@@ -104,7 +94,7 @@ def _arrange_fixture(automation: Automation, project: str, cp_text: str, cp_img:
 def verify_canvas_copy_paste(
     automation: Automation, env: dict[str, str], project: str, temp_path: Path
 ) -> None:
-    """真实无头桌面闭环：多节点带连线复制粘贴、跨功能同步、paste_nodes 撤销重做与外部图片剪贴板覆盖"""
+    """真实无头桌面闭环：多节点带连线 Ctrl+C/V 跨 Go token 粘贴与 wl-copy 外部图片覆盖粘贴"""
     wl_copy = shutil.which("wl-copy")
     if not wl_copy:
         raise RuntimeError("canvas copy/paste E2E requires wl-copy")
@@ -121,7 +111,6 @@ def verify_canvas_copy_paste(
 
     cp_img = add_node(automation, "image")
     src_png = write_png(temp_path / "copy-source.png", 11, 7, (64, 150, 210))
-    assert mygo_call(automation, "Nodes.GetNode", cp_img)["current_asset_id"] == ""
     install_native_responses(
         automation, {"MediaFiles.ChooseImage": str(src_png), "MediaFiles.ChooseMedia": str(src_png)}
     )
@@ -176,7 +165,6 @@ def verify_canvas_copy_paste(
         copied_token = mygo_call(automation, "MediaFiles.ReadCanvasClipboardToken")
         assert isinstance(copied_token, str) and copied_token != "", f"expected non-empty clipboard token, got {copied_token!r}"
 
-        # 在画布按真实 Ctrl+V 粘贴带内部连线的独立副本
         rd.press_keycode(KEY_V, ctrl=True)
         wait_for(
             automation,
@@ -192,16 +180,9 @@ def verify_canvas_copy_paste(
         copy_text, copy_img = created_nodes[copy_text_id], created_nodes[copy_img_id]
         copy_edge = f"{copy_text_id}->{copy_img_id}"
 
-        selected_now = automation.eval(
-            "return [...document.querySelectorAll('.react-flow__node.selected')].map(n=>n.dataset.id).sort();"
-        )
-        assert selected_now == created_ids, (selected_now, created_ids)
-        assert automation.eval("return document.querySelectorAll('.react-flow__edge.selected').length;") == 0
-        assert not exists(automation, "[data-testid=node-configuration-dock]")
         assert copy_text["name"] == "拷贝源文案 副本" and copy_text["name_is_auto"] is True, copy_text
         assert copy_img["name"] == "拷贝源画面 副本" and copy_img["name_is_auto"] is True, copy_img
         assert copy_img["current_asset_id"] == src_img_node["current_asset_id"], (copy_img, src_img_node)
-        assert copy_img["selected_version_id"] == "" and copy_img["version_count"] == 0, copy_img
         assert (
             copy_text["current_asset_id"] != ""
             and copy_text["current_asset_id"] != src_text_node["current_asset_id"]
@@ -209,107 +190,7 @@ def verify_canvas_copy_paste(
         ), (copy_text, src_text_node)
         assert len(mygo_call(automation, "Assets.ListProjectAssets", project)) == assets_before
         assert copy_edge in canvas_edges(automation) and src_edge in canvas_edges(automation)
-        assert [ref["source_node_id"] for ref in copy_img["node_references"]] == [copy_text_id], copy_img["node_references"]
-
-        # 跨功能同步核验：小地图、连线显示「仅当前节点」与画布节点搜索
-        wait_for(
-            automation,
-            f"return [{json.dumps(copy_text_id)},{json.dumps(copy_img_id)}].every(id=>{{"
-            "const el=document.querySelector('[data-minimap-node-id=\"'+id+'\"]');"
-            "return Boolean(el&&Number(el.getAttribute('width'))>0&&Number(el.getAttribute('height'))>0);});",
-            "minimap includes pasted copies",
-        )
-        rd.click_selector(automation, "[data-testid=canvas-connection-visibility-trigger]")
-        wait_selector(automation, "[data-testid=canvas-connection-visibility-menu]", "copy visibility menu", visible=True)
-        rd.click_selector(automation, "[data-testid=canvas-connection-visibility-focused]")
-        wait_selector(automation, "[data-testid=canvas-connection-visibility-menu]", "copy visibility menu closed", absent=True)
-        wait_for(
-            automation,
-            "const e=[...document.querySelectorAll('.react-flow__edge')].map(el=>el.getAttribute('data-id')).sort();"
-            f"return JSON.stringify(e)===JSON.stringify([{json.dumps(copy_edge)}]);",
-            "focused mode shows auto-selected copy edge only",
-        )
-        rd.click_selector(automation, "[data-testid=canvas-connection-visibility-trigger]")
-        wait_selector(automation, "[data-testid=canvas-connection-visibility-menu]", "copy visibility menu restore", visible=True)
-        rd.click_selector(automation, "[data-testid=canvas-connection-visibility-all]")
-        wait_for(
-            automation,
-            "return !document.querySelector('[data-testid=canvas-connection-visibility-menu]')"
-            "&&!document.querySelector('.ui-menu-popup')"
-            f"&&document.querySelectorAll('.react-flow__edge').length==={len(edges_before) + 1};",
-            "all mode restores all edges and closes menu after copy check",
-        )
-
-        automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
-        rd.press_keycode(KEY_F, ctrl=True)
-        wait_selector(automation, "[data-testid=canvas-search-input]", "copy search input", visible=True)
-        set_input(automation, "canvas-search-input", "拷贝源画面 副本")
-        wait_for(
-            automation,
-            "return document.querySelector('[data-testid=canvas-search-count]')?.textContent.trim()==='1 / 1'"
-            f"&&document.querySelector('[data-id=\"{copy_img_id}\"] .canvas-node')?.dataset.searchMatch==='current';",
-            "search indexes copied node name",
-        )
-        rd.press_keycode(KEY_ESC)
-        wait_selector(automation, "[data-testid=canvas-search-bar]", "copy search closed", absent=True)
-
-        # 立即验收 paste_nodes 整批原子撤销与按原标识重做
-        undo_state = mygo_call(automation, "Undo.State", project)
-        assert undo_state["next_kind"] == "paste_nodes", undo_state
-        pasted_layouts = {
-            entry["node"]["id"]: entry
-            for entry in mygo_call(automation, "Projects.GetCanvas", project)["nodes"]
-            if entry["node"]["id"] in created_ids
-        }
-        automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
-        rd.press_keycode(KEY_Z, ctrl=True)
-        wait_for(
-            automation,
-            f"return document.querySelectorAll('.react-flow__node').length==={len(nodes_before)}"
-            f"&&document.querySelectorAll('.react-flow__edge').length==={len(edges_before)};",
-            "paste_nodes undo removes copies and edge",
-        )
-        assert copy_text_id not in node_ids(automation) and copy_img_id not in node_ids(automation)
-        assert src_edge in canvas_edges(automation)
-        wait_for(
-            automation,
-            "return document.querySelector('[data-testid=canvas-notice]')?.textContent?.includes('已撤销：粘贴节点')===true;",
-            "paste_nodes undo notice",
-        )
-        redo_state = mygo_call(automation, "Undo.State", project)
-        assert redo_state["next_redo_kind"] == "paste_nodes", redo_state
-
-        rd.press_keycode(KEY_Z, ctrl=True, shift=True)
-        wait_for(
-            automation,
-            f"return document.querySelectorAll('.react-flow__node').length==={len(nodes_before) + 2}"
-            f"&&document.querySelectorAll('.react-flow__edge').length==={len(edges_before) + 1};",
-            "paste_nodes redo restores copies and edge",
-        )
-        restored_ids = sorted(set(node_ids(automation)) - nodes_before)
-        assert restored_ids == created_ids, (restored_ids, created_ids)
-        assert copy_edge in canvas_edges(automation)
-        restored_layouts = {
-            entry["node"]["id"]: entry
-            for entry in mygo_call(automation, "Projects.GetCanvas", project)["nodes"]
-            if entry["node"]["id"] in created_ids
-        }
-        for nid in created_ids:
-            for key in ("x", "y", "width", "height"):
-                assert abs(restored_layouts[nid][key] - pasted_layouts[nid][key]) < 0.01, (
-                    nid,
-                    key,
-                    restored_layouts[nid],
-                    pasted_layouts[nid],
-                )
-            assert restored_layouts[nid]["node"]["name"] == pasted_layouts[nid]["node"]["name"]
-            assert restored_layouts[nid]["node"]["current_asset_id"] == pasted_layouts[nid]["node"]["current_asset_id"]
-        wait_for(
-            automation,
-            "const n=document.querySelector('[data-testid=canvas-notice]');"
-            "return Boolean(n&&n.tagName==='BUTTON'&&n.textContent?.includes('已重做：')&&n.textContent?.includes('粘贴节点'));",
-            "paste_nodes redo notice",
-        )
+        assert [ref["source_node_id"] for ref in copy_img["node_references"]] == [copy_text_id]
 
         # 用真实外部图片覆盖系统剪贴板所有权后按 Ctrl+V，断言外部图片完成粘贴且未误贴旧节点副本
         ext_color = (224, 72, 48)

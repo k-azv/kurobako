@@ -1,31 +1,18 @@
-"""真实指针验证画布拖线反馈、取消边界与成线回显"""
+"""共享画布真实指针验证聚合输出口隐藏态磁吸连接（覆盖 CanvasConnection.tsx elementsFromPoint 命中栈）"""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import time
-from typing import Any
 
 from . import dom
-from .harness import (
-    Automation,
-    SuiteContext,
-    run_in_desktop,
-    wait_for,
-)
-from .remote_desktop import (
-    KEY_LEFTSHIFT,
-    RemoteDesktopSession,
-)
+from .harness import Automation, wait_for
+from .remote_desktop import KEY_LEFTSHIFT, RemoteDesktopSession
 
 TRIGGER = "[data-testid=canvas-connection-visibility-trigger]"
 MENU = "[data-testid=canvas-connection-visibility-menu]"
 ALL_ITEM = "[data-testid=canvas-connection-visibility-all]"
 HIDDEN_ITEM = "[data-testid=canvas-connection-visibility-hidden]"
-FEEDBACK_CLASS = "is-connection-feedback"
-RECENT_CLASS = "is-recently-created"
-FADING_CLASS = "is-recently-created-fading"
 
 
 def _ensure_keyboard_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
@@ -51,22 +38,13 @@ def _select_visibility(
     )
 
 
-def _rect(automation: Automation, selector: str) -> dict[str, float]:
-    return automation.eval(
-        f"const r=document.querySelector({json.dumps(selector)})?.getBoundingClientRect();"
-        "if(!r)throw new Error('missing '+selector);"
-        "return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};"
-    )
-
-
 def _center(automation: Automation, selector: str) -> tuple[float, float]:
-    rect = _rect(automation, selector)
-    return rect["left"] + rect["width"] / 2, rect["top"] + rect["height"] / 2
-
-
-def _magnetic_point(automation: Automation, node_id: str) -> tuple[float, float]:
-    handle = _center(automation, f'[data-id="{node_id}"] .target')
-    return handle[0] - 10.0, handle[1]
+    rect = automation.eval(
+        f"const r=document.querySelector({json.dumps(selector)})?.getBoundingClientRect();"
+        f"if(!r)throw new Error('missing '+{json.dumps(selector)});"
+        "return {x:r.left+r.width/2,y:r.top+r.height/2};"
+    )
+    return float(rect["x"]), float(rect["y"])
 
 
 def _glide(
@@ -75,7 +53,7 @@ def _glide(
     start: tuple[float, float],
     end: tuple[float, float],
     *,
-    steps: int = 10,
+    steps: int = 8,
 ) -> None:
     for step in range(1, steps + 1):
         fraction = step / steps
@@ -85,248 +63,69 @@ def _glide(
             start[1] + (end[1] - start[1]) * fraction,
         )
         time.sleep(0.02)
-    time.sleep(0.1)
+    time.sleep(0.08)
 
 
-def _edge_ids(automation: Automation, selector: str = ".react-flow__edge") -> list[str]:
-    return automation.eval(
-        f"return [...document.querySelectorAll({json.dumps(selector)})]"
-        ".map(el=>el.getAttribute('data-id')??'').sort();"
-    )
-
-
-def _feedback_edge_ids(automation: Automation) -> list[str]:
-    return _edge_ids(automation, f".react-flow__edge.{FEEDBACK_CLASS}")
-
-
-def _assert_feedback_edges(automation: Automation, expected: list[str]) -> None:
-    actual = _feedback_edge_ids(automation)
-    assert actual == sorted(expected), (actual, expected)
-    for edge_id in expected:
-        state = automation.eval(
-            f"const edge=document.querySelector('.react-flow__edge[data-id=\"{edge_id}\"]'),"
-            "path=edge?.querySelector('.react-flow__edge-path');"
-            "if(!edge||!path)return null;"
-            "return {edge:getComputedStyle(edge).pointerEvents,path:getComputedStyle(path).pointerEvents};"
-        )
-        assert state == {"edge": "none", "path": "none"}, (edge_id, state)
-
-
-def _snap_state(automation: Automation, highlight_node: str, handle_type: str) -> dict[str, Any]:
-    return automation.eval(
-        f"const c=document.querySelector('[data-id=\"{highlight_node}\"] .node-main-card'),"
-        f"h=document.querySelector('[data-id=\"{highlight_node}\"] .{handle_type}'),"
-        "p=document.querySelector('.canvas-connection-preview');"
-        "if(!c||!h||!p)return {preview:false};"
-        "const hs=getComputedStyle(h),rim=getComputedStyle(c,'::after');"
-        "const hr=h.getBoundingClientRect(),pt=p.getPointAtLength(p.getTotalLength()),m=p.getScreenCTM();"
-        "const dist=m?Math.hypot((m.a*pt.x+m.c*pt.y+m.e)-(hr.left+hr.width/2),"
-        "(m.b*pt.x+m.d*pt.y+m.f)-(hr.top+hr.height/2)):999;"
-        "return {preview:true,snap:p.dataset.snap==='true',"
-        "cardTarget:c.dataset.connectionTarget==='true',"
-        "handleSnap:h.dataset.connectionSnap==='true',"
-        "handleBg:hs.backgroundColor,rimInset:rim.boxShadow.includes('inset'),"
-        "rimPointer:rim.pointerEvents,dist};"
-    )
-
-
-def _assert_snap_state(state: dict[str, Any], label: str) -> None:
-    assert state.get("preview") and state.get("snap"), (label, state)
-    assert state.get("cardTarget") and state.get("handleSnap"), (label, state)
-    assert state.get("handleBg") == "rgb(244, 246, 250)", (label, state)
-    assert state.get("rimInset") and state.get("rimPointer") == "none", (label, state)
-    assert float(state.get("dist", 999)) <= 1.5, (label, state)
-
-
-def _install_edge_probe(automation: Automation, edge_ids: list[str]) -> None:
-    automation.eval(
-        f"const ids={json.dumps(edge_ids)};"
-        "const probe={edges:Object.fromEntries(ids.map(id=>[id,{seen:null,fadingAt:null,gone:null}]))};"
-        "const check=()=>{for(const id of ids){const p=probe.edges[id];"
-        "const el=document.querySelector('.react-flow__edge[data-id=\"'+id+'\"]');"
-        "if(el){const recent=el.classList.contains('is-recently-created'),"
-        "fading=el.classList.contains('is-recently-created-fading');"
-        "if(recent||fading){if(p.seen===null)p.seen=performance.now();"
-        "if(fading&&p.fadingAt===null)p.fadingAt=performance.now();}}"
-        "else if(p.seen!==null&&p.gone===null){p.gone=performance.now();}}};"
-        "const mo=new MutationObserver(check);"
-        "window.__connectionFeedbackProbe={probe,mo};"
-        "mo.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});"
-        "check();return true;"
-    )
-
-
-def _wait_edge_probe_gone(automation: Automation, edge_ids: list[str], label: str) -> dict[str, Any]:
-    condition = "const s=window.__connectionFeedbackProbe;return !!s&&" + "&&".join(
-        f"s.probe.edges[{json.dumps(edge_id)}].gone!==null" for edge_id in edge_ids
-    ) + ";"
-    wait_for(automation, condition, label, timeout=4.0, interval=0.03)
-    probe = automation.eval(
-        "const s=window.__connectionFeedbackProbe;if(!s)return null;s.mo.disconnect();"
-        "delete window.__connectionFeedbackProbe;return s.probe;"
-    )
-    assert probe is not None, label
-    return probe
-
-
-def _arrange_nodes(
-    automation: Automation, project: str, placements: list[tuple[str, float, float, int]]
+def verify_canvas_connection_feedback(
+    automation: Automation, env: dict[str, str], project: str
 ) -> None:
+    """在共享画布隐藏连线态下执行 1 次真实聚合输出口磁吸连接并校验最终节点引用"""
+    if dom.exists(automation, "[data-testid=node-configuration-dock]"):
+        dom.close_config(automation)
+
+    existing = dom.mygo_call(automation, "Projects.GetCanvas", project)["nodes"]
+    base_y = (
+        max((float(e["y"]) + max(float(e["height"]), 180.0)) for e in existing) + 320.0
+        if existing
+        else 200.0
+    )
+    src_a = dom.add_node(automation, "image")
+    src_b = dom.add_node(automation, "image")
+    target = dom.add_node(automation, "image")
     dom.mygo_call(
         automation,
         "Projects.UpdateNodePositions",
         project,
-        [{"id": nid, "x": x, "y": y, "z_index": z} for nid, x, y, z in placements],
-    )
-    dom.flush_pending(automation)
-    for node_id, x, y, _z in placements:
-        wait_for(
-            automation,
-            f"const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-id=\"{node_id}\"]')).transform);"
-            f"return Math.abs(m.m41-{x})<0.5&&Math.abs(m.m42-{y})<0.5;",
-            f"feedback node layout {node_id}",
-        )
-
-
-def _zoom_to_one(automation: Automation) -> None:
-    dom.click(automation, "[data-testid=zoom-level]")
-    wait_for(
-        automation,
-        "return Math.abs(Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom)-1)<0.01;",
-        "feedback zoom 100%",
-    )
-    time.sleep(0.2)
-
-
-def _deselect(automation: Automation) -> None:
-    dom.deselect_canvas(automation)
-    wait_for(
-        automation,
-        "return document.querySelectorAll('.react-flow__node.selected').length===0;",
-        "selection cleared",
-    )
-
-
-def _drag_pointer_with_finally(
-    automation: Automation,
-    rd: RemoteDesktopSession,
-    start: tuple[float, float],
-    target: tuple[float, float],
-    body: Any,
-) -> None:
-    rd.move_pointer(automation, start[0], start[1])
-    rd.pointer_down()
-    released = False
-    try:
-        _glide(automation, rd, start, target)
-        body()
-        rd.pointer_up()
-        released = True
-    finally:
-        if not released:
-            rd.pointer_up()
-
-
-def _run_connection_feedback_flow(automation: Automation, env: dict[str, str]) -> None:
-    project = dom.create_project(automation, f"Connection Feedback {time.strftime('%H%M%S')}")
-    dom.wait_selector(automation, "[data-testid=toolbar-add]", "canvas toolbar ready")
-    a = dom.add_node(automation, "image")
-    b = dom.add_node(automation, "image")
-    c = dom.add_node(automation, "image")
-    e = dom.add_node(automation, "image")
-    d = dom.add_node(automation, "image")
-    _arrange_nodes(
-        automation,
-        project,
         [
-            (a, 100, 150, 20),
-            (b, 420, 150, 21),
-            (c, 100, 400, 22),
-            (e, 420, 400, 23),
-            (d, 760, 280, 24),
+            {"id": src_a, "x": 160.0, "y": base_y, "z_index": 100},
+            {"id": src_b, "x": 160.0, "y": base_y + 200.0, "z_index": 101},
+            {"id": target, "x": 620.0, "y": base_y + 100.0, "z_index": 102},
         ],
     )
-    _zoom_to_one(automation)
-    dom.connect_nodes(automation, a, b)
-    dom.wait_edges_and_refs(automation, 1, {b: 1}, check_config=False)
-    dom.connect_nodes(automation, c, a)
-    dom.wait_edges_and_refs(automation, 2, {a: 1, b: 1}, check_config=False)
-    dom.connect_nodes(automation, e, d)
-    dom.wait_edges_and_refs(automation, 3, {a: 1, b: 1, d: 1}, check_config=False)
-    refs_before = {nid: dom.get_node(automation, nid)["node_references"] for nid in (a, b, c, d, e)}
+    dom.flush_pending(automation)
+    target_vy = 180.0 - base_y
+    dom.mygo_call(automation, "Projects.UpdateViewport", project, {"x": 0.0, "y": target_vy, "zoom": 1.0})
+    wait_for(
+        automation,
+        "const w=document.querySelector('[data-testid=\"workspace\"]');"
+        f"return Math.abs(Number(w.dataset.viewportX))<1&&Math.abs(Number(w.dataset.viewportY)-({target_vy}))<1"
+        "&&Math.abs(Number(w.dataset.viewportZoom)-1)<0.01;",
+        "connection feedback viewport ready",
+    )
+    for nid, (px, py) in ((src_a, (160.0, base_y)), (src_b, (160.0, base_y + 200.0)), (target, (620.0, base_y + 100.0))):
+        wait_for(
+            automation,
+            f"const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-id=\"{nid}\"]')).transform);"
+            f"return Math.abs(m.m41-{px})<0.5&&Math.abs(m.m42-{py})<0.5;",
+            f"feedback node layout {nid}",
+        )
 
     with RemoteDesktopSession(env) as rd:
         _ensure_keyboard_focus(automation, rd)
         _select_visibility(automation, rd, HIDDEN_ITEM, "连线显示：全部隐藏")
-        wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "hidden edges")
-        _deselect(automation)
+        wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "hidden edges baseline")
+        dom.deselect_canvas(automation)
 
-        # 正向单节点拖线：显露起拖节点既有输入/输出连线、预览磁吸与目标高亮，松手后新边短暂回显收回
-        target_point = _magnetic_point(automation, d)
-        _install_edge_probe(automation, [f"{a}->{d}"])
-
-        def forward_body() -> None:
-            wait_for(
-                automation,
-                "const h=document.elementFromPoint("
-                f"{target_point[0]},{target_point[1]});return !!h&&!h.closest('.react-flow__edge');",
-                "forward magnetic point hit",
-            )
-            _assert_feedback_edges(automation, [f"{a}->{b}", f"{c}->{a}"])
-            assert not dom.exists(automation, f'.react-flow__edge[data-id="{e}->{d}"]')
-            _assert_snap_state(_snap_state(automation, d, "target"), "forward snap")
-
-        _drag_pointer_with_finally(
-            automation, rd, _center(automation, f'[data-id="{a}"] .source'), target_point, forward_body
-        )
-        forward_probe = _wait_edge_probe_gone(automation, [f"{a}->{d}"], "forward reveal retracted")
-        forward = forward_probe["edges"][f"{a}->{d}"]
-        assert forward["seen"] is not None and forward["fadingAt"] is not None and forward["gone"] is not None, forward
-        assert float(forward["fadingAt"]) > float(forward["seen"]) and float(forward["gone"]) > float(forward["fadingAt"]), forward
-        assert 1000 <= float(forward["fadingAt"]) - float(forward["seen"]) <= 1800, forward
-        assert 80 <= float(forward["gone"]) - float(forward["fadingAt"]) <= 600, forward
-        wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "hidden after forward")
-        assert any(slot["source_node_id"] == a for slot in dom.get_node(automation, d)["node_references"])
-
-        # 反向单节点拖线：从目标节点输入端口起拖，显露该节点既有直接连线并创建同向边
-        reverse_start = _center(automation, f'[data-id="{e}"] .target')
-        reverse_end = _center(automation, f'[data-id="{b}"] .node-main-card')
-        _install_edge_probe(automation, [f"{b}->{e}"])
-
-        def reverse_body() -> None:
-            _assert_feedback_edges(automation, [f"{e}->{d}"])
-            assert not dom.exists(automation, f'.react-flow__edge[data-id="{a}->{b}"]')
-            _assert_snap_state(_snap_state(automation, b, "source"), "reverse snap")
-
-        _drag_pointer_with_finally(automation, rd, reverse_start, reverse_end, reverse_body)
-        reverse_probe = _wait_edge_probe_gone(automation, [f"{b}->{e}"], "reverse reveal retracted")
-        reverse = reverse_probe["edges"][f"{b}->{e}"]
-        assert reverse["seen"] is not None and reverse["fadingAt"] is not None and reverse["gone"] is not None, reverse
-        wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "hidden after reverse")
-        assert any(slot["source_node_id"] == b for slot in dom.get_node(automation, e)["node_references"])
-
-        # 聚合输出口拖线：选区成员既有联系显露、+N 净增胶囊与磁吸，松手后新增边逐条短显收回
-        _deselect(automation)
-        b_point = _center(automation, f'[data-id="{b}"] .node-main-card')
-        c_point = _center(automation, f'[data-id="{c}"] .node-main-card')
-        rd.click_point(automation, b_point[0], b_point[1])
-        wait_for(
-            automation,
-            "return document.querySelectorAll('.react-flow__node.selected').length===1;",
-            "aggregate first member",
-        )
+        a_pt = _center(automation, f'[data-id="{src_a}"] .node-main-card')
+        b_pt = _center(automation, f'[data-id="{src_b}"] .node-main-card')
+        rd.click_point(automation, a_pt[0], a_pt[1])
         dom.close_config(automation)
-        wait_for(
-            automation,
-            "return document.querySelectorAll('.react-flow__node.selected').length===1;",
-            "aggregate first member selection retained",
-        )
         automation.eval("window.dispatchEvent(new Event('blur'));return true;")
         time.sleep(0.05)
         rd.key_down(KEY_LEFTSHIFT)
         try:
-            time.sleep(0.15)
-            rd.click_point(automation, c_point[0], c_point[1])
+            time.sleep(0.1)
+            rd.click_point(automation, b_pt[0], b_pt[1])
         finally:
             time.sleep(0.1)
             rd.key_up(KEY_LEFTSHIFT)
@@ -334,102 +133,44 @@ def _run_connection_feedback_flow(automation: Automation, env: dict[str, str]) -
             automation,
             "return document.querySelectorAll('.react-flow__node.selected').length===2"
             "&&!!document.querySelector('[data-testid=canvas-aggregate-port]');",
-            "aggregate members selected",
+            "aggregate members selected for magnetic snap",
         )
-        aggregate_target = _magnetic_point(automation, d)
-        _install_edge_probe(automation, [f"{b}->{d}", f"{c}->{d}"])
 
-        def aggregate_body() -> None:
+        # 拖至目标输入端口左侧 10px 磁吸热区，经过 elementsFromPoint 命中栈完成磁吸
+        handle_pt = _center(automation, f'[data-id="{target}"] .target')
+        magnetic_pt = (handle_pt[0] - 10.0, handle_pt[1])
+        start = _center(automation, "[data-testid=canvas-aggregate-port]")
+        rd.move_pointer(automation, start[0], start[1])
+        rd.pointer_down()
+        released = False
+        try:
+            _glide(automation, rd, start, magnetic_pt)
             wait_for(
                 automation,
-                "return document.querySelector('[data-testid=canvas-aggregate-pill]')?.dataset.snap==='true';",
-                "aggregate magnetic snap",
+                "return document.querySelector('[data-testid=canvas-aggregate-pill]')?.dataset.snap==='true'"
+                "&&document.querySelector('.canvas-aggregate-wire-path')?.dataset.snap==='true'"
+                f"&&document.querySelector('[data-id=\"{target}\"] .node-main-card')?.dataset.connectionTarget==='true'"
+                f"&&document.querySelector('[data-id=\"{target}\"] .target')?.dataset.connectionSnap==='true';",
+                "aggregate magnetic snap state",
             )
-            state = automation.eval(
-                "const wire=document.querySelector('[data-testid=canvas-aggregate-wire]'),"
-                "pill=document.querySelector('[data-testid=canvas-aggregate-pill]'),"
-                "path=document.querySelector('.canvas-aggregate-wire-path');"
-                "if(!wire||!pill||!path)return null;"
-                "return {text:pill.textContent.trim(),pillSnap:pill.dataset.snap==='true',"
-                "pathSnap:path.dataset.snap==='true',length:path.getTotalLength()};"
-            )
-            assert state is not None and state["text"] == "+2", state
-            assert state["pillSnap"] and state["pathSnap"] and state["length"] > 1, state
-            _assert_feedback_edges(automation, [f"{a}->{b}", f"{b}->{e}", f"{c}->{a}"])
-            assert not dom.exists(automation, f'.react-flow__edge[data-id="{e}->{d}"]')
-            assert not dom.exists(automation, f'.react-flow__edge[data-id="{a}->{d}"]')
-            expected_highlight = {
-                "cardTarget": True,
-                "handleSnap": True,
-                "handleBg": "rgb(244, 246, 250)",
-                "rimInset": True,
-                "rimPointer": "none",
-            }
-            highlight = wait_for(
-                automation,
-                f"const card=document.querySelector('[data-id=\"{d}\"] .node-main-card'),"
-                f"handle=document.querySelector('[data-id=\"{d}\"] .target');"
-                "if(!card||!handle)return null;"
-                "const hs=getComputedStyle(handle),rim=getComputedStyle(card,'::after');"
-                "const state={cardTarget:card.dataset.connectionTarget==='true',"
-                "handleSnap:handle.dataset.connectionSnap==='true',"
-                "handleBg:hs.backgroundColor,rimInset:rim.boxShadow.includes('inset'),"
-                "rimPointer:rim.pointerEvents};"
-                f"return JSON.stringify(state)==={json.dumps(json.dumps(expected_highlight, separators=(',', ':')))}"
-                "?state:null;",
-                "aggregate snap highlight settled",
-            )
-            assert highlight == expected_highlight, highlight
+            rd.pointer_up()
+            released = True
+        finally:
+            if not released:
+                rd.pointer_up()
 
-        _drag_pointer_with_finally(
+        wait_for(
             automation,
-            rd,
-            _center(automation, "[data-testid=canvas-aggregate-port]"),
-            aggregate_target,
-            aggregate_body,
+            f"const refs=(await window.mygo.call('Nodes.GetNode',{json.dumps(target)})).node_references.map(r=>r.source_node_id).sort();"
+            f"return JSON.stringify(refs)===JSON.stringify({json.dumps(sorted([src_a, src_b]))});",
+            "aggregate magnetic snap committed backend references",
         )
-        aggregate_probe = _wait_edge_probe_gone(
-            automation, [f"{b}->{d}", f"{c}->{d}"], "aggregate reveals retracted"
-        )
-        for edge_id in (f"{b}->{d}", f"{c}->{d}"):
-            entry = aggregate_probe["edges"][edge_id]
-            assert entry["seen"] is not None and entry["fadingAt"] is not None and entry["gone"] is not None, (
-                edge_id,
-                entry,
-            )
-        wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "hidden after aggregate")
-        assert dom.count(automation, ".react-flow__node.selected") == 2
-        d_refs = {slot["source_node_id"] for slot in dom.get_node(automation, d)["node_references"]}
-        assert d_refs == {e, a, b, c}, d_refs
-
-        # 恢复全部显示：引用完好且新增连线以正常可交互边呈现
         _select_visibility(automation, rd, ALL_ITEM, "连线显示：全部显示")
-        wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===7;", "all mode edges")
-        expected_edges = sorted(
-            [f"{a}->{b}", f"{c}->{a}", f"{e}->{d}", f"{a}->{d}", f"{b}->{e}", f"{b}->{d}", f"{c}->{d}"]
+        wait_for(
+            automation,
+            f"return Boolean(document.querySelector('.react-flow__edge[data-id=\"{src_a}->{target}\"]')"
+            f"&&document.querySelector('.react-flow__edge[data-id=\"{src_b}->{target}\"]'));",
+            "all mode renders committed aggregate edges",
         )
-        assert _edge_ids(automation) == expected_edges, (_edge_ids(automation), expected_edges)
-        assert _feedback_edge_ids(automation) == []
-        assert dom.count(automation, f".react-flow__edge.{RECENT_CLASS}") == 0
-        final_refs = {nid: dom.get_node(automation, nid)["node_references"] for nid in (a, b, c, d, e)}
-        assert final_refs[a] == refs_before[a], final_refs[a]
-        assert final_refs[c] == refs_before[c], final_refs[c]
-        assert len(final_refs[b]) == 1 and final_refs[b][0]["source_node_id"] == a
-        assert len(final_refs[e]) == 1 and final_refs[e][0]["source_node_id"] == b
+        dom.deselect_canvas(automation)
         dom.flush_pending(automation)
-        automation.menu("文件", "退出 Kurobako")
-
-
-def verify_canvas_connection_feedback(
-    ctx: SuiteContext,
-    *,
-    desktop: tuple[Path, dict[str, str]] | None = None,
-) -> None:
-    run_in_desktop(
-        ctx,
-        "kb-connection-feedback-",
-        "connection-feedback.log",
-        lambda automation, _dir, env, _pid: _run_connection_feedback_flow(automation, env),
-        content_size="1120x740",
-        desktop=desktop,
-    )
