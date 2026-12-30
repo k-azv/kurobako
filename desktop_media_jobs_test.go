@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -439,6 +440,9 @@ func TestVideoMuxAudioBindingsAndQuitProtection(t *testing.T) {
 }
 
 func TestVideoOverlayTextBindingsAndQuitProtection(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("video_overlay_text bindings burn-in requires Linux fontconfig/libass; non-Linux support is tracked in TODO.md")
+	}
 	t.Parallel()
 	if runDesktopChild(t, "TestVideoOverlayTextBindingsAndQuitProtection") {
 		return

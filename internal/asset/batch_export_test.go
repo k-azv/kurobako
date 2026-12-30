@@ -211,6 +211,9 @@ func TestExportMediaAndTextToDirectoryParityCollisionsAndGuards(t *testing.T) {
 	}
 
 	targetDir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(targetDir); err == nil {
+		targetDir = resolved
+	}
 	// 预先放入外部同名文件，验证绝不静默覆盖或改写
 	existingContent := []byte("do-not-overwrite-external-file")
 	existingPath := filepath.Join(targetDir, "shot.png")

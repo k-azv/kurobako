@@ -9,6 +9,7 @@ import (
 	"math"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -123,6 +124,9 @@ func isStrongGreen(r, g, b uint8) bool { return g > 150 && r < 90 && b < 90 }
 func isStrongBlue(r, g, b uint8) bool  { return b > 160 && r < 110 && g > 130 }
 
 func TestVideoOverlayTextRealFFmpegCases(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("video_overlay_text real FFmpeg burn-in requires Linux fontconfig/libass; non-Linux support is tracked in TODO.md")
+	}
 	t.Parallel()
 
 	t.Run("portrait_360x640_unspaced_cjk_wrap_and_safe_margin", func(t *testing.T) {

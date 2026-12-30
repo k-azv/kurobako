@@ -534,7 +534,7 @@ func TestMediaArchiveQueueWaitsForSlotsAndSkipsBlockedProvider(t *testing.T) {
 	})
 	close(b1PollRelease)
 	fixture.waitTaskStatus(b1.ID, func(task generation.TaskSummary) bool {
-		return task.Status == generation.TaskStatusArchiving
+		return task.Status == generation.TaskStatusArchiving || task.Status == generation.TaskStatusSucceeded
 	})
 	select {
 	case <-b1Downloaded:

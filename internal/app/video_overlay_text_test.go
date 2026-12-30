@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -81,6 +82,9 @@ exec %s "$@"
 }
 
 func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("video_overlay_text end-to-end burn-in requires Linux fontconfig/libass; non-Linux support is tracked in TODO.md")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
@@ -273,6 +277,9 @@ func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {
 }
 
 func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("video_overlay_text concurrency burn-in requires Linux fontconfig/libass; non-Linux support is tracked in TODO.md")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()

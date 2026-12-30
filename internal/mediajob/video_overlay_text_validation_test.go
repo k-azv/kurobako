@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -21,9 +22,11 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 		t.Fatal("LookupExecutor(video_overlay_text) returned false")
 	}
 
-	catalog, err := mediajob.ListOverlayFonts(context.Background())
-	if err != nil || len(catalog.Fonts) == 0 || catalog.DefaultFamily == "" {
-		t.Fatalf("ListOverlayFonts = (%+v, %v), want non-empty catalog", catalog, err)
+	if runtime.GOOS == "linux" {
+		catalog, err := mediajob.ListOverlayFonts(context.Background())
+		if err != nil || len(catalog.Fonts) == 0 || catalog.DefaultFamily == "" {
+			t.Fatalf("ListOverlayFonts = (%+v, %v), want non-empty catalog", catalog, err)
+		}
 	}
 
 	type valCase struct {
@@ -101,6 +104,9 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 	}
 
 	t.Run("explicit_missing_font_unavailable", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("video_overlay_text burn-in requires Linux fontconfig/libass; non-Linux support is tracked in TODO.md")
+		}
 		t.Parallel()
 		fm := newTestFixture(t, nil)
 		path := filepath.Join(t.TempDir(), "src.mp4")
@@ -117,6 +123,9 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 	})
 
 	t.Run("wrap_unicode_warning_fails_without_false_positive", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("video_overlay_text filter probe script requires Linux; non-Linux support is tracked in TODO.md")
+		}
 		t.Parallel()
 		fakeFFmpeg := filepath.Join(t.TempDir(), "fake-ffmpeg.sh")
 		script := "#!/bin/sh\necho '[Parsed_subtitles_0 @ 0x1] libass does not support wrap_unicode' >&2\nexit 0\n"
@@ -158,6 +167,9 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 		{"output_too_long_rejected", "2.5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS != "linux" {
+				t.Skip("video_overlay_text fake-ffmpeg shell wrapper requires Linux; non-Linux support is tracked in TODO.md")
+			}
 			t.Parallel()
 			realFFmpeg, err := exec.LookPath("ffmpeg")
 			if err != nil {

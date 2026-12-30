@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -95,6 +96,9 @@ func TestReadFontMetricRatioSyntheticAndFallback(t *testing.T) {
 }
 
 func TestResolveOverlayFontAndListRealLinuxFontconfig(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("overlay font enumeration uses Linux fontconfig; non-Linux support is tracked in TODO.md")
+	}
 	t.Parallel()
 
 	ctx := context.Background()

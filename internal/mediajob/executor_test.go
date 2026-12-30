@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -431,6 +432,9 @@ func TestDualInputAndMultilineOverlayExecutorsReconstructFromParamsJSON(t *testi
 			t.Fatalf("persisted subtitle items truncated or altered: %+v", persisted.Items)
 		}
 
+		if runtime.GOOS != "linux" {
+			t.Skip("video_overlay_text BuildPlan/Execute requires Linux fontconfig/libass; non-Linux support is tracked in TODO.md")
+		}
 		frozen := []mediajob.FrozenInput{
 			{SlotIndex: 0, Role: "source", Kind: "video", AssetID: "a-v", BlobID: "b-v", Name: "text-video.mp4", Path: videoPath},
 		}

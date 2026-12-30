@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +42,9 @@ func verifyOutputDiskMedia(t *testing.T, s *Services, assetID, expectedKind stri
 }
 
 func TestPostRestartManualRetryMultiLineAndDualInputWithWindowPromotion(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("includes video_overlay_text burn-in retry which requires Linux fontconfig/libass; non-Linux support is tracked in TODO.md")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()

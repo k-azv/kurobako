@@ -89,14 +89,21 @@ export function formatRelativeTime(value: DateInput, now: DateInput = Date.now()
 
 export function formatConjunctionList(items: readonly string[]): string {
   const localeTag = activeLocale();
+  if (localeTag.toLowerCase().startsWith("zh")) {
+    return items.join("、");
+  }
   return new Intl.ListFormat(localeTag, {
     type: "conjunction",
-    style: localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long",
+    style: "long",
   }).format(items);
 }
 
 export function formatList(items: readonly string[]): string {
-  return new Intl.ListFormat(activeLocale(), {
+  const localeTag = activeLocale();
+  if (localeTag.toLowerCase().startsWith("zh")) {
+    return items.join("、");
+  }
+  return new Intl.ListFormat(localeTag, {
     type: "conjunction",
     style: "narrow",
   }).format(items);

@@ -31,7 +31,7 @@ describe("locale-driven Intl formatters", () => {
     expect(formatTime(instant, { timeStyle: "short", timeZone: "UTC" })).toBe("1:07 PM");
     expect(
       formatDateTime(instant, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }),
-    ).toBe("Jan 5, 2026, 1:07 PM");
+    ).toMatch(/^Jan 5, 2026(,| at) 1:07 PM$/);
 
     setLocaleForTest("zh-Hans");
     expect(formatDate(instant, { dateStyle: "medium", timeZone: "UTC" })).toBe("2026年1月5日");

@@ -66,9 +66,9 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: oven-sh/setup-bun@v2
-      - name: Install FFmpeg (Linux)
+      - name: Install FFmpeg and Fonts (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk fonts-noto-mono
       - name: Install FFmpeg (macOS)
         if: runner.os == 'macOS'
         run: command -v ffmpeg >/dev/null 2>&1 || brew install ffmpeg
@@ -117,6 +117,7 @@ jobs:
             wl-clipboard \
             ffmpeg \
             fonts-noto-cjk \
+            fonts-noto-mono \
             libwebkit2gtk-4.1-0
       - name: Install FFmpeg (macOS)
         if: runner.os == 'macOS'
