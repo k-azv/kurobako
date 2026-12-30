@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 from pathlib import Path
 import sqlite3
@@ -86,7 +86,7 @@ def read_project_viewport(db_path: Path, project_id: str, *, deadline: float | N
 
 def set_config_save_failure(db_path: Path, enabled: bool) -> None:
     """在 node_config 表安装或切换保存失败触发器，验证 Nodes.UpdateNodeConfig 门禁"""
-    with sqlite3.connect(db_path, timeout=5) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS e2e_save_failure(id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL)")
         conn.execute("INSERT INTO e2e_save_failure(id,enabled) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled", (1 if enabled else 0,))
         conn.execute(
@@ -97,7 +97,7 @@ def set_config_save_failure(db_path: Path, enabled: bool) -> None:
 
 
 def clear_config_save_failure(db_path: Path) -> None:
-    with sqlite3.connect(db_path, timeout=5) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn:
         conn.execute("DROP TRIGGER IF EXISTS e2e_node_config_save_failure")
         conn.execute("DROP TABLE IF EXISTS e2e_save_failure")
         conn.commit()
@@ -118,7 +118,7 @@ def fail_position_update(
 ):
     sp, sn, sm = project_id.replace("'", "''"), node_id.replace("'", "''"), message.replace("'", "''")
     extra = f" AND ABS(NEW.x - {float(target_x)}) < 0.001" if target_x is not None else ""
-    with sqlite3.connect(db_path, timeout=5) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn:
         conn.execute(
             f"CREATE TRIGGER {trigger_name} BEFORE UPDATE OF x ON canvas_nodes "
             f"WHEN OLD.project_id='{sp}' AND OLD.node_id='{sn}'{extra} BEGIN SELECT RAISE(ABORT, '{sm}'); END"
@@ -127,7 +127,7 @@ def fail_position_update(
     try:
         yield
     finally:
-        with sqlite3.connect(db_path, timeout=5) as conn:
+        with closing(sqlite3.connect(db_path, timeout=5)) as conn:
             conn.execute(f"DROP TRIGGER IF EXISTS {trigger_name}")
             conn.commit()
 
@@ -172,7 +172,7 @@ def insert_task_row(
         "cancelled": "not_sent",
         "abandoned": "accepted",
     }.get(status, "not_sent")
-    with sqlite3.connect(db_path, timeout=5) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn:
         conn.execute(
             "INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,"
             "prompt,params_json,execution_snapshot_json,submit_evidence,cancel_capability,remote_task_id,"
@@ -191,7 +191,7 @@ def insert_task_row(
 
 
 def delete_task_row(db_path: Path, task_id: str) -> None:
-    with sqlite3.connect(db_path, timeout=5) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn:
         conn.execute("DELETE FROM generation_tasks WHERE id=?", (task_id,))
         conn.commit()
 
@@ -211,7 +211,7 @@ def insert_generation_versions(db_path: Path, node_id: str, asset_ids: list[str]
         {"id": uuid.uuid4().hex.upper(), "version_number": idx, "output_asset_id": aid, "created_at": base + idx}
         for idx, aid in enumerate(asset_ids, start=start_version)
     ]
-    with sqlite3.connect(db_path, timeout=5) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn:
         row = conn.execute("SELECT project_id FROM nodes WHERE id=?", (node_id,)).fetchone()
         if row is None:
             raise AssertionError(f"database has no node {node_id}")
@@ -226,6 +226,6 @@ def insert_generation_versions(db_path: Path, node_id: str, asset_ids: list[str]
 def delete_generation_versions(db_path: Path, version_ids: list[str]) -> None:
     if not version_ids:
         return
-    with sqlite3.connect(db_path, timeout=5) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn:
         conn.executemany("DELETE FROM generation_versions WHERE id=?", [(vid,) for vid in version_ids])
         conn.commit()

@@ -471,10 +471,7 @@ def _select_settings_language(automation: Automation, option: str) -> None:
     dom.click(automation, trigger)
     option_selector = f"[data-testid=settings-language-option-{option}]"
     dom.wait_selector(automation, option_selector, f"language option {option}", visible=True)
-    automation.eval(
-        f"const el=document.querySelector({json.dumps(option_selector)});"
-        "if(!el)throw new Error('missing language option');el.click();return true;"
-    )
+    dom.real_click(automation, option_selector)
     wait_for(
         automation,
         "return !document.querySelector('[data-testid=settings-language-popup]');",

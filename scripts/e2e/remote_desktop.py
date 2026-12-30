@@ -390,9 +390,11 @@ def wait_pointer_event(
 def assert_native_popup_dismissed(
     rd: RemoteDesktopSession, automation: Automation, safe: tuple[float, float]
 ) -> None:
-    """空白点第一次左键由原生 popup grab 消费，同点第二次左键证明 grab 已释放且页面完整收到点击"""
+    """空白点第一次左键按下由原生 popup grab 消费，同点第二次左键证明 grab 已释放且页面完整收到点击"""
     dismissed = rd.dismiss_native_popup(automation, safe)
-    assert not [e for e in dismissed["first"] if e["trusted"] and e["type"] in CLICK_SEQUENCE], dismissed["first"]
+    # Ubuntu 24.04 的 GTK3/Mutter 46 在 pointerdown 释放原生菜单 grab 后可能把松手 pointerup/click 透传给底层窗口，
+    # 此处断言 pointerdown 必被拦截（证明原生菜单确曾打开并抢占指针），第二次点击完整收到三连事件
+    assert not [e for e in dismissed["first"] if e["trusted"] and e["type"] == "pointerdown"], dismissed["first"]
     for event_type in CLICK_SEQUENCE:
         assert trusted_events(dismissed["second"], event_type, 0, point=safe), (event_type, dismissed["second"])
 
