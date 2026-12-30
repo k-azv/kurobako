@@ -61,28 +61,13 @@ func writeAppFadeWAV(t *testing.T) string {
 
 func writeBlockingFakeWAVFFmpeg(t *testing.T, sampleWAV, startedFile, releaseFile string) string {
 	t.Helper()
-	quotedWAV := "'" + strings.ReplaceAll(sampleWAV, "'", "'\\''") + "'"
-	script := filepath.Join(t.TempDir(), "fake-wav-ffmpeg.sh")
-	body := fmt.Sprintf(`#!/bin/sh
-set -eu
-out=""
-for arg in "$@"; do
-  out="$arg"
-done
-echo "out_time_us=100000"
-echo "progress=continue"
-: > %q
-while [ ! -f %q ]; do
-  sleep 0.02
-done
-cp %s "$out"
-echo "out_time_us=1200000"
-echo "progress=end"
-`, startedFile, releaseFile, quotedWAV)
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatalf("write fake wav ffmpeg: %v", err)
-	}
-	return script
+	return testkit.WriteFakeCommand(t, "", "fake-wav-ffmpeg", testkit.FakeCommandSpec{
+		PreStdout:     "out_time_us=100000\nprogress=continue\n",
+		TouchFile:     startedFile,
+		WaitForFile:   releaseFile,
+		CopyToLastArg: sampleWAV,
+		PostStdout:    "out_time_us=1200000\nprogress=end\n",
+	})
 }
 
 func TestMediaJobsAssemblyAudioFadeUndoRedoCloneAndTierProtection(t *testing.T) {
@@ -312,29 +297,12 @@ func TestMediaJobsAssemblyAudioFadeFreezesResizedBoundsAndGuards(t *testing.T) {
 
 func writeBlockingFakeMediaFFmpeg(t *testing.T, realFFmpeg, startLog, releaseFile string) string {
 	t.Helper()
-	quote := func(v string) string {
-		return "'" + strings.ReplaceAll(v, "'", "'\\''") + "'"
-	}
-	script := filepath.Join(t.TempDir(), "fake-media-ffmpeg.sh")
-	body := fmt.Sprintf(`#!/bin/sh
-set -eu
-out=""
-for arg in "$@"; do
-  out="$arg"
-done
-base="$(basename "$out")"
-printf '%%s\n' "$base" >> %s
-echo "out_time_us=100000"
-echo "progress=continue"
-while [ ! -f %s ]; do
-  sleep 0.02
-done
-exec %s "$@"
-`, quote(startLog), quote(releaseFile), quote(realFFmpeg))
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatalf("write fake media ffmpeg: %v", err)
-	}
-	return script
+	return testkit.WriteFakeCommand(t, "", "fake-media-ffmpeg", testkit.FakeCommandSpec{
+		PreStdout:           "out_time_us=100000\nprogress=continue\n",
+		AppendLastArgBaseTo: startLog,
+		WaitForFile:         releaseFile,
+		ExecReal:            realFFmpeg,
+	})
 }
 
 func readStartedOutputNames(path string) []string {

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -225,7 +226,7 @@ func TestSyncTextModelBaselinesPersistsOnlineChangesOnly(t *testing.T) {
 	noErr(t, err)
 	backupInfo, err := os.Stat(filepath.Join(dataDir, "providers.json.bak"))
 	noErr(t, err)
-	if primaryInfo.Mode().Perm() != 0o600 || backupInfo.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && (primaryInfo.Mode().Perm() != 0o600 || backupInfo.Mode().Perm() != 0o600) {
 		t.Fatalf("provider file modes primary=%o backup=%o", primaryInfo.Mode().Perm(), backupInfo.Mode().Perm())
 	}
 	backup, err := os.ReadFile(filepath.Join(dataDir, "providers.json.bak"))

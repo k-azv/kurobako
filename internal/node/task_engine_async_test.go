@@ -812,9 +812,10 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 		})
 		oldPath := os.Getenv("PATH")
 		toolDir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(toolDir, "ffprobe"), []byte("#!/bin/sh\necho 'permission denied' >&2\nexit 1\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testkit.WriteFakeCommand(t, toolDir, "ffprobe", testkit.FakeCommandSpec{
+			PreStderr: "permission denied\n",
+			ExitCode:  1,
+		})
 		t.Setenv("PATH", toolDir)
 		fake.SetTaskStatus(queued.RemoteTaskID, "succeeded")
 		uncertain := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {

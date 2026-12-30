@@ -931,13 +931,9 @@ func TestVideoSpeedRealFFmpegCases(t *testing.T) {
 			maskedShort,
 		)
 		fakeCopy := func(filePath string) string {
-			script := filepath.Join(t.TempDir(), "copy-ffmpeg.sh")
-			quoted := "'" + strings.ReplaceAll(filePath, "'", "'\\''") + "'"
-			body := "#!/bin/sh\nset -eu\nout=\"\"\nfor arg in \"$@\"; do out=\"$arg\"; done\ncp " + quoted + " \"$out\"\n"
-			if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			return script
+			return testkit.WriteFakeCommand(t, "", "copy-ffmpeg", testkit.FakeCommandSpec{
+				CopyToLastArg: filePath,
+			})
 		}
 		fm := newTestFixture(t, func(fx *testFixture) {
 			fx.ffmpegPath = fakeCopy(maskedShort)

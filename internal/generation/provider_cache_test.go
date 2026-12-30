@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -41,7 +42,7 @@ func TestProviderCacheDualPartitionPersistenceAndFingerprintGuards(t *testing.T)
 		t.Fatalf("cache document = %#v", doc)
 	}
 	info, err := os.Stat(filepath.Join(dir, "provider_cache.json"))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("cache file mode = %v, err=%v", info, err)
 	}
 	if strings.Contains(string(raw), "api_key") {

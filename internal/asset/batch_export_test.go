@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -162,7 +163,7 @@ func TestValidateExportTargetDir(t *testing.T) {
 		t.Fatalf("probe file leaked in valid dir: %v", entries)
 	}
 
-	if os.Geteuid() != 0 {
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		readOnlyDir := filepath.Join(t.TempDir(), "readonly")
 		if err := os.MkdirAll(readOnlyDir, 0o500); err != nil {
 			t.Fatal(err)

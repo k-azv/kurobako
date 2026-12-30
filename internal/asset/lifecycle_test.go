@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -558,7 +559,7 @@ func TestManagedRemovalErrorsAndCleanupBoundaries(t *testing.T) {
 	}
 	requireMissing(t, orphan)
 
-	if os.Geteuid() == 0 {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		return
 	}
 	fLock := openMediaFixture(t)

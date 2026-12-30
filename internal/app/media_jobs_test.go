@@ -62,27 +62,13 @@ func writeAppTrimVideo(t *testing.T) string {
 
 func writeBlockingFakeFFmpeg(t *testing.T, startedFile, releaseFile string) string {
 	t.Helper()
-	script := filepath.Join(t.TempDir(), "fake-ffmpeg.sh")
-	body := fmt.Sprintf(`#!/bin/sh
-set -eu
-out=""
-for arg in "$@"; do
-  out="$arg"
-done
-echo "out_time_us=100000"
-echo "progress=continue"
-: > %q
-while [ ! -f %q ]; do
-  sleep 0.02
-done
-printf 'fake-mp4' > "$out"
-echo "out_time_us=400000"
-echo "progress=end"
-`, startedFile, releaseFile)
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatalf("write fake ffmpeg: %v", err)
-	}
-	return script
+	return testkit.WriteFakeCommand(t, "", "fake-ffmpeg", testkit.FakeCommandSpec{
+		PreStdout:        "out_time_us=100000\nprogress=continue\n",
+		TouchFile:        startedFile,
+		WaitForFile:      releaseFile,
+		WriteLastArgText: "fake-mp4",
+		PostStdout:       "out_time_us=400000\nprogress=end\n",
+	})
 }
 
 type failingAppBlobHolderChecker struct {

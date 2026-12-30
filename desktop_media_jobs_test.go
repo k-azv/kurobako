@@ -87,27 +87,13 @@ func writeDesktopFadeWAV(t *testing.T) string {
 
 func writeDesktopFakeFFmpeg(t *testing.T, startedFile, releaseFile string) string {
 	t.Helper()
-	script := filepath.Join(t.TempDir(), "desktop-fake-ffmpeg.sh")
-	body := fmt.Sprintf(`#!/bin/sh
-set -eu
-out=""
-for arg in "$@"; do
-  out="$arg"
-done
-echo "out_time_us=100000"
-echo "progress=continue"
-: > %q
-while [ ! -f %q ]; do
-  sleep 0.02
-done
-printf 'fake-mp4' > "$out"
-echo "out_time_us=400000"
-echo "progress=end"
-`, startedFile, releaseFile)
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatalf("write fake ffmpeg: %v", err)
-	}
-	return script
+	return testkit.WriteFakeCommand(t, "", "desktop-fake-ffmpeg", testkit.FakeCommandSpec{
+		PreStdout:        "out_time_us=100000\nprogress=continue\n",
+		TouchFile:        startedFile,
+		WaitForFile:      releaseFile,
+		WriteLastArgText: "fake-mp4",
+		PostStdout:       "out_time_us=400000\nprogress=end\n",
+	})
 }
 
 func importDesktopVideoNode(t *testing.T, s *app.Services, projID string) (string, asset.Asset) {
@@ -455,29 +441,12 @@ func TestVideoOverlayTextBindingsAndQuitProtection(t *testing.T) {
 	gate := t.TempDir()
 	startedFile := filepath.Join(gate, "started")
 	releaseFile := filepath.Join(gate, "release")
-	quote := func(v string) string {
-		return "'" + strings.ReplaceAll(v, "'", "'\\''") + "'"
-	}
-	gatedFFmpeg := filepath.Join(gate, "desktop-gated-overlay.sh")
-	script := fmt.Sprintf(`#!/bin/sh
-set -eu
-out=""
-for arg in "$@"; do
-  out="$arg"
-done
-case "$out" in
-  *.mp4)
-    : > %s
-    while [ ! -f %s ]; do
-      sleep 0.02
-    done
-    ;;
-esac
-exec %s "$@"
-`, quote(startedFile), quote(releaseFile), quote(realFFmpeg))
-	if err := os.WriteFile(gatedFFmpeg, []byte(script), 0o700); err != nil {
-		t.Fatalf("write gated overlay ffmpeg: %v", err)
-	}
+	gatedFFmpeg := testkit.WriteFakeCommand(t, gate, "desktop-gated-overlay", testkit.FakeCommandSpec{
+		GateLastArgSuffix: ".mp4",
+		TouchFile:         startedFile,
+		WaitForFile:       releaseFile,
+		ExecReal:          realFFmpeg,
+	})
 	dataDir := t.TempDir()
 	dbPath := filepath.Join(dataDir, "overlay.db")
 	s := openDesktopServicesAt(t, dataDir, dbPath, withFastDesktopEngine, func(opts *app.Options) {

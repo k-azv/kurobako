@@ -3,9 +3,7 @@ package mediajob_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/k-azv/kurobako/internal/mediajob"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
@@ -127,11 +126,9 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 			t.Skip("video_overlay_text filter probe script requires Linux; non-Linux support is tracked in TODO.md")
 		}
 		t.Parallel()
-		fakeFFmpeg := filepath.Join(t.TempDir(), "fake-ffmpeg.sh")
-		script := "#!/bin/sh\necho '[Parsed_subtitles_0 @ 0x1] libass does not support wrap_unicode' >&2\nexit 0\n"
-		if err := os.WriteFile(fakeFFmpeg, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fakeFFmpeg := testkit.WriteFakeCommand(t, "", "fake-ffmpeg", testkit.FakeCommandSpec{
+			PreStderr: "[Parsed_subtitles_0 @ 0x1] libass does not support wrap_unicode\n",
+		})
 		fm := newTestFixture(t, func(fx *testFixture) {
 			fx.ffmpegPath = fakeFFmpeg
 		})
@@ -171,23 +168,12 @@ func TestVideoOverlayTextValidationAndRuntimeErrors(t *testing.T) {
 				t.Skip("video_overlay_text fake-ffmpeg shell wrapper requires Linux; non-Linux support is tracked in TODO.md")
 			}
 			t.Parallel()
-			realFFmpeg, err := exec.LookPath("ffmpeg")
-			if err != nil {
-				t.Fatalf("ffmpeg not found: %v", err)
-			}
-			fakeFFmpeg := filepath.Join(t.TempDir(), "fake-dur-ffmpeg.sh")
-			script := fmt.Sprintf(`#!/bin/sh
-for arg in "$@"; do
-  if [ "$arg" = "null" ]; then
-    exit 0
-  fi
-  out="$arg"
-done
-exec %q -y -nostdin -v error -f lavfi -i color=c=black:s=160x120:r=10:d=%s -c:v libx264 -pix_fmt yuv420p -f mp4 "$out"
-`, realFFmpeg, tc.outDur)
-			if err := os.WriteFile(fakeFFmpeg, []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			fakeOut := filepath.Join(t.TempDir(), tc.name+".mp4")
+			runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=160x120:r=10:d="+tc.outDur, "-c:v", "libx264", "-pix_fmt", "yuv420p", fakeOut)
+			fakeFFmpeg := testkit.WriteFakeCommand(t, "", "fake-dur-ffmpeg", testkit.FakeCommandSpec{
+				EarlyExitArg:  "null",
+				CopyToLastArg: fakeOut,
+			})
 			fm := newTestFixture(t, func(fx *testFixture) {
 				fx.ffmpegPath = fakeFFmpeg
 			})

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -279,7 +280,10 @@ func TestMediaToolExitAndProgressClassification(t *testing.T) {
 		t.Fatalf("missing tool err = %v", err)
 	}
 	ioDir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(ioDir, "ffprobe"), []byte("#!/bin/sh\necho 'permission denied' >&2\nexit 1\n"), 0o700)
+	testkit.WriteFakeCommand(t, ioDir, "ffprobe", testkit.FakeCommandSpec{
+		PreStderr: "permission denied\n",
+		ExitCode:  1,
+	})
 	t.Setenv("PATH", ioDir)
 	if _, err := f.service.ImportMediaFile(f.ctx, "project", unknown); err == nil || errors.Is(err, asset.ErrInvalidMedia) {
 		t.Fatalf("tool IO err = %v", err)
@@ -287,31 +291,38 @@ func TestMediaToolExitAndProgressClassification(t *testing.T) {
 
 	probePath := filepath.Join(t.TempDir(), "probe.mp4")
 	_ = os.WriteFile(probePath, []byte("probe input"), 0o600)
-	okProbe := "#!/bin/sh\nprintf '%s\\n' '{\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"codec_name\":\"mpeg4\",\"avg_frame_rate\":\"10/1\",\"width\":16,\"height\":16}],\"format\":{\"format_name\":\"mov,mp4,m4a,3gp,3g2,mj2\",\"duration\":\"1.0\",\"tags\":{\"major_brand\":\"isom\"}}}'\n"
+	okProbe := &testkit.FakeCommandSpec{
+		PreStdout: "{\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"codec_name\":\"mpeg4\",\"avg_frame_rate\":\"10/1\",\"width\":16,\"height\":16}],\"format\":{\"format_name\":\"mov,mp4,m4a,3gp,3g2,mj2\",\"duration\":\"1.0\",\"tags\":{\"major_brand\":\"isom\"}}}\n",
+	}
 
 	for _, tc := range []struct {
-		name, ffprobe, ffmpeg                    string
+		name                                     string
+		ffprobe, ffmpeg                          *testkit.FakeCommandSpec
 		wantInvalid, wantExit, wantSig, wantPass bool
 	}{
-		{"ffprobe_signal_corrupt", "#!/bin/sh\necho 'moov atom not found' >&2\nkill -TERM $$\n", "", false, true, true, false},
-		{"ffprobe_generic_decode", "#!/bin/sh\necho 'error while decoding stream' >&2\nexit 1\n", "", false, true, false, false},
-		{"ffprobe_mixed_io_corrupt", "#!/bin/sh\nprintf '%s\\n' 'input/output error' 'moov atom not found' >&2\nexit 1\n", "", false, true, false, false},
-		{"ffmpeg_signal_corrupt", okProbe, "#!/bin/sh\necho 'invalid nal unit' >&2\nkill -TERM $$\n", false, true, true, false},
-		{"ffmpeg_generic_decode", okProbe, "#!/bin/sh\necho 'error while decoding stream' >&2\nexit 1\n", false, true, false, false},
-		{"ffmpeg_na_only", okProbe, "#!/bin/sh\nprintf '%s\\n' 'out_time_us=N/A'\n", false, false, false, false},
-		{"ffmpeg_na_then_pos", okProbe, "#!/bin/sh\nprintf '%s\\n' 'out_time_us=N/A' 'out_time_us=100000' 'progress=end'\n", false, false, false, true},
-		{"ffmpeg_malformed_prog", okProbe, "#!/bin/sh\nprintf '%s\\n' 'out_time_us=garbage'\n", false, false, false, false},
-		{"ffmpeg_neg_prog", okProbe, "#!/bin/sh\nprintf '%s\\n' 'out_time_us=-1'\n", false, false, false, false},
-		{"ffmpeg_missing_prog", okProbe, "#!/bin/sh\nprintf '%s\\n' 'progress=end'\n", false, false, false, false},
-		{"ffmpeg_zero_prog", okProbe, "#!/bin/sh\nprintf '%s\\n' 'out_time_us=0' 'progress=end'\n", true, false, false, false},
-		{"ffmpeg_pos_prog", okProbe, "#!/bin/sh\nprintf '%s\\n' 'out_time_us=100000' 'progress=end'\n", false, false, false, true},
+		{"ffprobe_signal_corrupt", &testkit.FakeCommandSpec{PreStderr: "moov atom not found\n", SelfSignalTerm: true}, nil, false, true, true, false},
+		{"ffprobe_generic_decode", &testkit.FakeCommandSpec{PreStderr: "error while decoding stream\n", ExitCode: 1}, nil, false, true, false, false},
+		{"ffprobe_mixed_io_corrupt", &testkit.FakeCommandSpec{PreStderr: "input/output error\nmoov atom not found\n", ExitCode: 1}, nil, false, true, false, false},
+		{"ffmpeg_signal_corrupt", okProbe, &testkit.FakeCommandSpec{PreStderr: "invalid nal unit\n", SelfSignalTerm: true}, false, true, true, false},
+		{"ffmpeg_generic_decode", okProbe, &testkit.FakeCommandSpec{PreStderr: "error while decoding stream\n", ExitCode: 1}, false, true, false, false},
+		{"ffmpeg_na_only", okProbe, &testkit.FakeCommandSpec{PreStdout: "out_time_us=N/A\n"}, false, false, false, false},
+		{"ffmpeg_na_then_pos", okProbe, &testkit.FakeCommandSpec{PreStdout: "out_time_us=N/A\nout_time_us=100000\nprogress=end\n"}, false, false, false, true},
+		{"ffmpeg_malformed_prog", okProbe, &testkit.FakeCommandSpec{PreStdout: "out_time_us=garbage\n"}, false, false, false, false},
+		{"ffmpeg_neg_prog", okProbe, &testkit.FakeCommandSpec{PreStdout: "out_time_us=-1\n"}, false, false, false, false},
+		{"ffmpeg_missing_prog", okProbe, &testkit.FakeCommandSpec{PreStdout: "progress=end\n"}, false, false, false, false},
+		{"ffmpeg_zero_prog", okProbe, &testkit.FakeCommandSpec{PreStdout: "out_time_us=0\nprogress=end\n"}, true, false, false, false},
+		{"ffmpeg_pos_prog", okProbe, &testkit.FakeCommandSpec{PreStdout: "out_time_us=100000\nprogress=end\n"}, false, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.wantSig && runtime.GOOS == "windows" {
+				t.Skip("POSIX signal exit classification is not supported on Windows")
+			}
 			dir := t.TempDir()
-			for name, body := range map[string]string{"ffprobe": tc.ffprobe, "ffmpeg": tc.ffmpeg} {
-				if body != "" {
-					_ = os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700)
-				}
+			if tc.ffprobe != nil {
+				testkit.WriteFakeCommand(t, dir, "ffprobe", *tc.ffprobe)
+			}
+			if tc.ffmpeg != nil {
+				testkit.WriteFakeCommand(t, dir, "ffmpeg", *tc.ffmpeg)
 			}
 			t.Setenv("PATH", dir)
 			_, err := f.service.ImportMediaFile(f.ctx, "project", probePath)

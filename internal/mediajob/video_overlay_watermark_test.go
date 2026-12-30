@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -579,12 +578,9 @@ func TestVideoOverlayWatermarkRealFFmpegCases(t *testing.T) {
 				t.Parallel()
 				fakeOut := filepath.Join(t.TempDir(), tc.name+".mp4")
 				runFFmpegTest(t, "-f", "lavfi", "-i", "color=c=black:s=200x120:r=10:d="+tc.outDuration, "-c:v", "libx264", "-pix_fmt", "yuv420p", fakeOut)
-				fakeFFmpeg := filepath.Join(t.TempDir(), "fake-ffmpeg.sh")
-				quotedOut := "'" + strings.ReplaceAll(fakeOut, "'", "'\\''") + "'"
-				body := "#!/bin/sh\nset -eu\nout=\"\"\nfor arg in \"$@\"; do out=\"$arg\"; done\ncp " + quotedOut + " \"$out\"\n"
-				if err := os.WriteFile(fakeFFmpeg, []byte(body), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				fakeFFmpeg := testkit.WriteFakeCommand(t, "", "fake-ffmpeg", testkit.FakeCommandSpec{
+					CopyToLastArg: fakeOut,
+				})
 				f := newTestFixture(t, func(fx *testFixture) {
 					fx.ffmpegPath = fakeFFmpeg
 				})
@@ -738,11 +734,10 @@ func TestVideoOverlayWatermarkRealFFmpegCases(t *testing.T) {
 		gate := t.TempDir()
 		started := filepath.Join(gate, "started")
 		release := filepath.Join(gate, "release")
-		fakeFFmpeg := filepath.Join(gate, "fake-ffmpeg.sh")
-		script := "#!/bin/sh\nset -eu\n: > '" + started + "'\nwhile [ ! -f '" + release + "' ]; do sleep 0.02; done\nexit 0\n"
-		if err := os.WriteFile(fakeFFmpeg, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fakeFFmpeg := testkit.WriteFakeCommand(t, gate, "fake-ffmpeg", testkit.FakeCommandSpec{
+			TouchFile:   started,
+			WaitForFile: release,
+		})
 		f := newTestFixture(t, func(fx *testFixture) {
 			fx.ffmpegPath = fakeFFmpeg
 		})

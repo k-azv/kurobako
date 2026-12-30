@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -184,7 +185,7 @@ func TestAssembleSyncsLinkedBaselineOnStartup(t *testing.T) {
 	}
 	backupInfo, err := os.Stat(filepath.Join(dataDir, "providers.json.bak"))
 	mustOK(t, err)
-	if backupInfo.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && backupInfo.Mode().Perm() != 0o600 {
 		t.Fatalf("startup sync backup mode = %o", backupInfo.Mode().Perm())
 	}
 	backupRaw, err := os.ReadFile(filepath.Join(dataDir, "providers.json.bak"))

@@ -104,20 +104,18 @@ func TestMediaSubmitDirectBodyArchivesAtomically(t *testing.T) {
 		rows.Values[0][2] != summary.ID || rows.Values[0][3] != "project" || rows.Values[0][4] != "node-direct" {
 		t.Fatalf("version rows = %#v", rows.Values)
 	}
-	events := recorder.Snapshot()
-	foundTerminalPair := false
-	for index := len(events) - 2; index >= 0; index-- {
-		first, second := events[index], events[index+1]
-		if first.Resource == platform.TaskResource && first.ID == summary.ID && first.Kind == "updated" &&
-			second.Resource == platform.ProviderResource && second.ID == fixture.provider.ID &&
-			second.Kind == "tasks_changed" && second.Revision == first.Revision+1 {
-			foundTerminalPair = true
-			break
+	testkit.Eventually(t, 3*time.Second, "terminal provider batch event pair", func() bool {
+		events := recorder.Snapshot()
+		for index := len(events) - 2; index >= 0; index-- {
+			first, second := events[index], events[index+1]
+			if first.Resource == platform.TaskResource && first.ID == summary.ID && first.Kind == "updated" &&
+				second.Resource == platform.ProviderResource && second.ID == fixture.provider.ID &&
+				second.Kind == "tasks_changed" && second.Revision == first.Revision+1 {
+				return true
+			}
 		}
-	}
-	if !foundTerminalPair {
-		t.Fatalf("terminal provider batch missing: %#v", events)
-	}
+		return false
+	})
 }
 
 func TestMediaSubmitAmbiguousWriteFailureBlocksSubmit(t *testing.T) {

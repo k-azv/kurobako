@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -474,12 +473,9 @@ func TestAudioFadeRealFFmpegCases(t *testing.T) {
 		shortOut := filepath.Join(t.TempDir(), "short.wav")
 		runFFmpegTest(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3", "-c:a", "pcm_s16le", shortOut)
 		// 模拟 FFmpeg 以退出码 0 提前结束并产出严重短于有效音轨时长的合法音频
-		fakeFFmpeg := filepath.Join(t.TempDir(), "short-ffmpeg.sh")
-		quotedShort := "'" + strings.ReplaceAll(shortOut, "'", "'\\''") + "'"
-		body := "#!/bin/sh\nset -eu\nout=\"\"\nfor arg in \"$@\"; do out=\"$arg\"; done\ncp " + quotedShort + " \"$out\"\n"
-		if err := os.WriteFile(fakeFFmpeg, []byte(body), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		fakeFFmpeg := testkit.WriteFakeCommand(t, "", "short-ffmpeg", testkit.FakeCommandSpec{
+			CopyToLastArg: shortOut,
+		})
 		f := newTestFixture(t, func(fx *testFixture) {
 			fx.ffmpegPath = fakeFFmpeg
 		})

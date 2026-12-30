@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -87,7 +88,7 @@ func TestProviderStoreCRUDAtomicWriteAndBackupRotation(t *testing.T) {
 	}
 
 	info, err := os.Stat(dataDir)
-	if err != nil || info.Mode().Perm() != 0o700 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o700) {
 		t.Fatalf("data dir mode = %v, err=%v", info, err)
 	}
 	providersPath := filepath.Join(dataDir, "providers.json")
@@ -96,7 +97,7 @@ func TestProviderStoreCRUDAtomicWriteAndBackupRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	fileInfo, err := os.Stat(providersPath)
-	if err != nil || fileInfo.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fileInfo.Mode().Perm() != 0o600) {
 		t.Fatalf("providers.json mode = %v, err=%v", fileInfo, err)
 	}
 	if !strings.HasPrefix(string(raw), "{\n  \"schema_version\": 1,\n  \"providers\": [") || !strings.HasSuffix(string(raw), "\n") {
@@ -117,7 +118,7 @@ func TestProviderStoreCRUDAtomicWriteAndBackupRotation(t *testing.T) {
 	if err != nil || string(backup) != string(raw) {
 		t.Fatalf("backup mismatch err=%v backup=%q", err, backup)
 	}
-	if info, err := os.Stat(backupPath); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(backupPath); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("backup mode = %v, err=%v", info, err)
 	}
 

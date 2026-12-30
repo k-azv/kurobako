@@ -55,30 +55,12 @@ func writeGatedOverlayFFmpeg(t *testing.T, startLog, releaseFile string) string 
 	if err != nil {
 		t.Fatalf("lookpath ffmpeg: %v", err)
 	}
-	quote := func(v string) string {
-		return "'" + strings.ReplaceAll(v, "'", "'\\''") + "'"
-	}
-	script := filepath.Join(t.TempDir(), "gated-overlay-ffmpeg.sh")
-	body := fmt.Sprintf(`#!/bin/sh
-set -eu
-out=""
-for arg in "$@"; do
-  out="$arg"
-done
-case "$out" in
-  *.mp4)
-    printf '%%s\n' "$out" >> %s
-    while [ ! -f %s ]; do
-      sleep 0.02
-    done
-    ;;
-esac
-exec %s "$@"
-`, quote(startLog), quote(releaseFile), quote(realFFmpeg))
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatalf("write gated overlay ffmpeg: %v", err)
-	}
-	return script
+	return testkit.WriteFakeCommand(t, "", "gated-overlay-ffmpeg", testkit.FakeCommandSpec{
+		GateLastArgSuffix: ".mp4",
+		AppendLastArgTo:   startLog,
+		WaitForFile:       releaseFile,
+		ExecReal:          realFFmpeg,
+	})
 }
 
 func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {

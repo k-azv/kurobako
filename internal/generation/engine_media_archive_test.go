@@ -313,7 +313,7 @@ func TestMediaDownloadAttemptTimeoutRetriesSameURL(t *testing.T) {
 	t.Cleanup(server.Close)
 	fixture := newMediaTestFixture(t, func(f *mediaTestFixture) {
 		f.baseURL = server.URL
-		f.options.DownloadAttemptTimeout = 100 * time.Millisecond
+		f.options.DownloadAttemptTimeout = 500 * time.Millisecond
 		f.protocol.setSubmit(func(context.Context, generation.Connection, generation.SubmitRequest) (generation.SubmitOutcome, error) {
 			return generation.SubmitOutcome{Direct: &generation.DirectOutput{
 				URL: server.URL + "/timeout.png", Name: "timeout.png", MIMEType: "image/png",

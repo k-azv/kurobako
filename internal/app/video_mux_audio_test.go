@@ -54,19 +54,11 @@ func writeGatedRealFFmpeg(t *testing.T, startedFile, releaseFile string) string 
 	if err != nil {
 		t.Fatalf("lookpath ffmpeg: %v", err)
 	}
-	script := filepath.Join(t.TempDir(), "gated-ffmpeg.sh")
-	body := fmt.Sprintf(`#!/bin/sh
-set -eu
-: > %q
-while [ ! -f %q ]; do
-  sleep 0.02
-done
-exec %q "$@"
-`, startedFile, releaseFile, realFFmpeg)
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatalf("write gated ffmpeg: %v", err)
-	}
-	return script
+	return testkit.WriteFakeCommand(t, "", "gated-ffmpeg", testkit.FakeCommandSpec{
+		TouchFile:   startedFile,
+		WaitForFile: releaseFile,
+		ExecReal:    realFFmpeg,
+	})
 }
 
 func TestProbeVideoAudioAssembly(t *testing.T) {
@@ -103,9 +95,9 @@ func TestProbeVideoAudioAssembly(t *testing.T) {
 	}
 
 	// ffprobe 未返回有效视频流时返回 CodeLocalTranscodeFailed
-	fakeProbeDir := t.TempDir()
-	fakeProbe := filepath.Join(fakeProbeDir, "ffprobe")
-	mustOK(t, os.WriteFile(fakeProbe, []byte("#!/bin/sh\nprintf '%s\\n' '{\"streams\":[{\"index\":0,\"codec_type\":\"audio\",\"duration\":\"1.0\"}]}'\n"), 0o700))
+	fakeProbe := testkit.WriteFakeCommand(t, "", "ffprobe", testkit.FakeCommandSpec{
+		PreStdout: "{\"streams\":[{\"index\":0,\"codec_type\":\"audio\",\"duration\":\"1.0\"}]}\n",
+	})
 	sNoVideo := openAppServices(t, func(opts *Options) {
 		opts.LocalMedia.FFprobePath = fakeProbe
 	})
