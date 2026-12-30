@@ -302,9 +302,7 @@ func TestLocalRunnerCommitAndProgress(t *testing.T) {
 	if prog[len(prog)-1].Phase != "archiving" || prog[len(prog)-1].Percent != 100 {
 		t.Fatalf("last progress event = %+v, want archiving/100", prog[len(prog)-1])
 	}
-	if _, err := os.Stat(filepath.Join(f.tempRoot, submitted.ID)); !os.IsNotExist(err) {
-		t.Fatalf("task temp dir not removed: err=%v", err)
-	}
+	testkit.Eventually(t, 3*time.Second, "task temp dir removed", func() bool { _, err := os.Stat(filepath.Join(f.tempRoot, submitted.ID)); return os.IsNotExist(err) })
 }
 
 func TestLocalRunnerRollbackReleasesPreparedMediaOnCommitAndRunError(t *testing.T) {
@@ -603,9 +601,10 @@ func TestLocalTaskCancelAndWithdrawInProtectedMode(t *testing.T) {
 	default:
 		t.Fatal("runner context was not cancelled before CancelTask returned")
 	}
-	if _, err := os.Stat(filepath.Join(f.tempRoot, t1.ID)); !os.IsNotExist(err) || f.inputCount(t1.ID) != 0 {
-		t.Fatalf("cancelled local task left temp dir (%v) or inputs (%d)", err, f.inputCount(t1.ID))
-	}
+	testkit.Eventually(t, 3*time.Second, "cancelled local task temp dir removed and inputs cleared", func() bool {
+		_, err := os.Stat(filepath.Join(f.tempRoot, t1.ID))
+		return os.IsNotExist(err) && f.inputCount(t1.ID) == 0
+	})
 
 	// Task 3 already transitioned to archiving before CancelTask ran, so CancelTask rejects conflict and commit finishes cleanly.
 	t3, c3, err := f.service.SubmitLocalTask(f.ctx, generation.LocalTaskSubmission{

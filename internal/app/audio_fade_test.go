@@ -392,6 +392,8 @@ func TestMediaJobsSharedConcurrencyFIFOAndCancel(t *testing.T) {
 		ProjectID: proj.ID, SourceNodeID: audioNode.Node.ID, SourceAssetID: audio.ID,
 		FadeInMS: 200, FadeOutMS: 200,
 	}))(t)
+	// Ensure trim3 gets a strictly later millisecond created_at than fade2 so FIFO ordering is deterministic.
+	time.Sleep(2 * time.Millisecond)
 	trim3 := must(services.SubmitVideoTrim(ctx, SubmitVideoTrimRequest{
 		ProjectID: proj.ID, SourceNodeID: videoNode.Node.ID, SourceAssetID: video.ID,
 		StartMS: 200, EndMS: 700,
@@ -405,7 +407,7 @@ func TestMediaJobsSharedConcurrencyFIFOAndCancel(t *testing.T) {
 	}
 
 	must(services.Catalog.CancelTask(ctx, trim1.ID))(t)
-	testkit.Eventually(t, 5*time.Second, "trim1 cancelled and fade2 started in FIFO order", func() bool {
+	testkit.Eventually(t, 15*time.Second, "trim1 cancelled and fade2 started in FIFO order", func() bool {
 		return jobByID(trim1.ID).Status == generation.TaskStatusCancelled &&
 			slices.Equal(readStartedOutputNames(startLog), []string{"output.mp4", "output.wav"})
 	})

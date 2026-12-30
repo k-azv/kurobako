@@ -128,7 +128,7 @@ const walk = (dir: string, exts: string[]): string[] =>
     if (entry.isDirectory()) return SKIP.has(entry.name) ? [] : walk(full, exts);
     return exts.some((ext) => entry.name.endsWith(ext)) ? [full] : [];
   });
-const rel = (path: string) => path.slice(ROOT.length + 1);
+const rel = (path: string) => path.slice(ROOT.length + 1).replace(/\\/g, "/");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
 describe("style token guard", () => {
