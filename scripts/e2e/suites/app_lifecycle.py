@@ -404,7 +404,7 @@ def _run_first(
         restore_from_tray(pid)
     else:
         ctx.record_skip("tray_menu_restore", CAP_LINUX_TRAY, "tray menu click requires Linux StatusNotifierWatcher")
-        automation.menu("文件", "显示 Kurobako")
+        automation.menu("文件", "显示窗口")
     wait_for(automation, "return true;", "window restore", condition=lambda: window_visible(automation) is True)
 
     # 跨项目数据隔离闭环：复制项目 → 打开副本并编辑正文 → 原项目不受影响 → 删除副本 → 原项目完好

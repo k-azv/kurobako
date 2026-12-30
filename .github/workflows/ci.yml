@@ -99,7 +99,13 @@ jobs:
             python3-gi \
             libglib2.0-bin \
             wl-clipboard \
-            libwebkit2gtk-4.1-0
+            libwebkit2gtk-4.1-0 \
+            libayatana-appindicator3-1 \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly \
+            gstreamer1.0-libav
       - name: Run Desktop E2E (Linux Full, Strict Skips)
         if: runner.os == 'Linux' && needs.scope.outputs.run_e2e == 'true'
         run: /usr/bin/python3 scripts/run_e2e.py --jobs 2 --strict-skips

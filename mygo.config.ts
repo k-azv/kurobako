@@ -13,4 +13,35 @@ export default defineConfig({
   i18n: { dir: "locales", source: "en" },
   bindings: "src/mygo.ts",
   out: "build",
+  linux: {
+    depends: {
+      deb: [
+        "ffmpeg",
+        "libayatana-appindicator3-1",
+        "gstreamer1.0-plugins-base",
+        "gstreamer1.0-plugins-good",
+        "gstreamer1.0-plugins-bad",
+        "gstreamer1.0-plugins-ugly",
+        "gstreamer1.0-libav",
+      ],
+      rpm: [
+        "/usr/bin/ffmpeg",
+        "libayatana-appindicator-gtk3",
+        "gstreamer1-plugins-base",
+        "gstreamer1-plugins-good",
+        "gstreamer1-plugins-bad-free",
+        "gstreamer1-plugins-ugly-free",
+        "gstreamer1-libav",
+      ],
+      arch: [
+        "ffmpeg",
+        "libayatana-appindicator",
+        "gst-plugins-base",
+        "gst-plugins-good",
+        "gst-plugins-bad",
+        "gst-plugins-ugly",
+        "gst-libav",
+      ],
+    },
+  },
 });

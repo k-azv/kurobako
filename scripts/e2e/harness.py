@@ -229,13 +229,21 @@ class SuiteContext:
         return capture_window(automation, self.artifacts_dir / f"{self.suite_name}.png", window=window) if self.artifacts_dir else None
 
 
+def open_unix_socket() -> Any:
+    if hasattr(socket, "AF_UNIX"):
+        return socket.socket(socket.AF_UNIX)
+    from .win_unix_socket import WinUnixSocket
+
+    return WinUnixSocket()
+
+
 class Automation:
     """MyGo MYGO_AUTOMATION Unix domain socket JSON-line 客户端"""
 
     def __init__(self, socket_path: str | Path, window: int, deadline: float | None = None):
         self.socket_path, self.window, self.next_id = str(socket_path), window, 0
         self.recv_buffer = bytearray()
-        self.sock: socket.socket | None = socket.socket(socket.AF_UNIX)
+        self.sock: Any = open_unix_socket()
         try:
             self._apply_deadline(deadline)
             self.sock.connect(self.socket_path)
@@ -569,8 +577,9 @@ def wait_for_socket(socket_path: str | Path, process: subprocess.Popen[Any], tim
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise AssertionError(f"application exited before opening automation socket (status {process.returncode})")
-        if os.path.exists(target):
-            with socket.socket(socket.AF_UNIX) as probe:
+        # Windows 上 AF_UNIX 套接字是重解析点，os.path.exists 可能返回 False，用 lexists 判断存在性
+        if os.path.lexists(target):
+            with open_unix_socket() as probe:
                 try:
                     probe.settimeout(1.0)
                     probe.connect(target)
@@ -1120,7 +1129,7 @@ def start_app(
     from . import db
 
     sock = Path(require_short_unix_socket(socket_path))
-    if sock.exists():
+    if os.path.lexists(sock):
         sock.unlink()
     child_env = {**env, "MYGO_AUTOMATION": str(sock)}
     log_file = log_path.open("w")

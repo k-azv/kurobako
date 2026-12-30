@@ -46,6 +46,7 @@ def _rename_node_for_search(automation: Automation, nid: str, name: str) -> None
         f"const n=await window.mygo.call('Nodes.GetNode',{json.dumps(nid)});return n.name==={json.dumps(name)};",
         f"search node stored name {name}",
     )
+    wait_selector(automation, selector, f"search node rename input closed {nid}", absent=True)
 
 
 def verify_canvas_search(

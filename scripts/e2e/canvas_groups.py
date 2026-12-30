@@ -55,6 +55,7 @@ def _node_coords(canvas: dict[str, Any], ids: list[str]) -> dict[str, tuple[floa
 def _center_viewport_on(
     automation: Automation, project: str, world_x: float, world_y: float, zoom: float, label: str
 ) -> None:
+    flush_pending(automation)
     dims = automation.eval("return {w:innerWidth,h:innerHeight};")
     vx = float(dims["w"]) / 2.0 - world_x * zoom
     vy = float(dims["h"]) / 2.0 - world_y * zoom
