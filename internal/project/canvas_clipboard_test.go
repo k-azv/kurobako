@@ -34,13 +34,13 @@ func TestCanvasClipboardCopyPasteSnapshotSemanticsAndEdges(t *testing.T) {
 	// 以及 srcText (选区内非空文本) 与 srcEmpty (选区内空节点)
 	extSrc := rf.createNode(t, "image", -200, 0)
 	extSrcAsset := rf.importPNG(t, rf.projectID, "ext.png", 8, 8)
-	if _, err := rf.nodes.SetNodeContent(rf.ctx, extSrc.Node.ID, extSrcAsset.ID); err != nil {
+	if _, err := rf.nodes.FillEmptyNodeFromAsset(rf.ctx, extSrc.Node.ID, extSrcAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	srcA := rf.createNode(t, "image", 10, 20)
 	srcAAsset := rf.importPNG(t, rf.projectID, "hero.png", 10, 20) // 1:2 竖图，测试 SQLite displaySize aspect ratio
-	if _, err := rf.nodes.SetNodeContent(rf.ctx, srcA.Node.ID, srcAAsset.ID); err != nil {
+	if _, err := rf.nodes.FillEmptyNodeFromAsset(rf.ctx, srcA.Node.ID, srcAAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rf.nodes.RenameNode(rf.ctx, srcA.Node.ID, "主镜头"); err != nil {
@@ -233,7 +233,7 @@ func TestCanvasClipboardCenterAnchorAfterPartialSkipAndAllSkippedGuard(t *testin
 	// 两个节点相距很远：live 在 (0,0) 200x100，dead 在 (1000,0) 200x100
 	live := rf.createNode(t, "image", 0, 0)
 	liveAsset := rf.importPNG(t, rf.projectID, "live.png", 200, 100)
-	if _, err := rf.nodes.SetNodeContent(rf.ctx, live.Node.ID, liveAsset.ID); err != nil {
+	if _, err := rf.nodes.FillEmptyNodeFromAsset(rf.ctx, live.Node.ID, liveAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := rf.projects.UpdateNodeLayout(rf.ctx, rf.projectID, project.NodeLayoutUpdate{
@@ -243,7 +243,7 @@ func TestCanvasClipboardCenterAnchorAfterPartialSkipAndAllSkippedGuard(t *testin
 	}
 	dead := rf.createNode(t, "image", 1000, 0)
 	deadAsset := rf.importPNG(t, rf.projectID, "dead.png", 200, 100)
-	if _, err := rf.nodes.SetNodeContent(rf.ctx, dead.Node.ID, deadAsset.ID); err != nil {
+	if _, err := rf.nodes.FillEmptyNodeFromAsset(rf.ctx, dead.Node.ID, deadAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := rf.projects.UpdateNodeLayout(rf.ctx, rf.projectID, project.NodeLayoutUpdate{
@@ -261,7 +261,7 @@ func TestCanvasClipboardCenterAnchorAfterPartialSkipAndAllSkippedGuard(t *testin
 	}
 
 	// 删除 dead 节点后永久删除 deadAsset，模拟复制后主素材消失
-	if err := rf.projects.DeleteCanvasNodes(rf.ctx, rf.projectID, []string{dead.Node.ID}); err != nil {
+	if _, err := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{dead.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	rf.deleteAsset(t, deadAsset.ID)
@@ -286,7 +286,7 @@ func TestCanvasClipboardCenterAnchorAfterPartialSkipAndAllSkippedGuard(t *testin
 	}
 
 	// 再删除 liveAsset（先移除所有引用节点）后再次粘贴 => 全跳过返回 ErrRestoreMediaDeleted 且零写库零事件
-	if err := rf.projects.DeleteCanvasNodes(rf.ctx, rf.projectID, []string{live.Node.ID, got.Node.ID}); err != nil {
+	if _, err := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{live.Node.ID, got.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	rf.deleteAsset(t, liveAsset.ID)
@@ -579,12 +579,12 @@ func TestCanvasClipboardGroupCopyPasteDuplicateAndDeleteCreated(t *testing.T) {
 	// G1 (完整覆盖): g1A (image,有素材) -> g1B (image,有素材)
 	g1A := rf.createNode(t, "image", 0, 0)
 	assetA := rf.importPNG(t, rf.projectID, "g1a.png", 16, 16)
-	if _, err := rf.nodes.SetNodeContent(rf.ctx, g1A.Node.ID, assetA.ID); err != nil {
+	if _, err := rf.nodes.FillEmptyNodeFromAsset(rf.ctx, g1A.Node.ID, assetA.ID); err != nil {
 		t.Fatal(err)
 	}
 	g1B := rf.createNode(t, "image", 260, 0)
 	assetB := rf.importPNG(t, rf.projectID, "g1b.png", 16, 16)
-	if _, err := rf.nodes.SetNodeContent(rf.ctx, g1B.Node.ID, assetB.ID); err != nil {
+	if _, err := rf.nodes.FillEmptyNodeFromAsset(rf.ctx, g1B.Node.ID, assetB.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := rf.nodes.AddNodeReference(rf.ctx, g1A.Node.ID, g1B.Node.ID); err != nil {
@@ -759,7 +759,7 @@ func TestCanvasClipboardGroupCopyPasteDuplicateAndDeleteCreated(t *testing.T) {
 			toDelete = append(toDelete, entry.Node.ID)
 		}
 	}
-	if err := rf.projects.DeleteCanvasNodes(rf.ctx, rf.projectID, toDelete); err != nil {
+	if _, err := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, toDelete, nil); err != nil {
 		t.Fatal(err)
 	}
 	rf.deleteAsset(t, assetB.ID)
@@ -784,7 +784,7 @@ func TestCanvasClipboardGroupCopyPasteDuplicateAndDeleteCreated(t *testing.T) {
 			deleteA = append(deleteA, entry.Node.ID)
 		}
 	}
-	if err := rf.projects.DeleteCanvasNodes(rf.ctx, rf.projectID, deleteA); err != nil {
+	if _, err := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, deleteA, nil); err != nil {
 		t.Fatal(err)
 	}
 	rf.deleteAsset(t, assetA.ID)

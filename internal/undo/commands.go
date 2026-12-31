@@ -1026,11 +1026,6 @@ func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID str
 	return snapshot, nil
 }
 
-func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) error {
-	_, err := service.DeleteCanvasSelection(ctx, projectID, ids, nil)
-	return err
-}
-
 func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID string) error {
 	var (
 		added  bool
@@ -1220,27 +1215,6 @@ func (service *Service) FillEmptyNodeFromMediaReader(
 	return after, nil
 }
 
-func (service *Service) SetNodeContent(ctx context.Context, id, assetID string) (node.Node, error) {
-	var (
-		after  node.Node
-		runErr error
-	)
-	if err := service.runNodeUndoable(ctx, id, func(projectID string, stack *projectStack, epoch uint64) bool {
-		var before node.NodeContentSnapshot
-		after, before, runErr = service.nodes.SetNodeContentCaptured(ctx, id, assetID)
-		if runErr != nil {
-			return false
-		}
-		return service.recordContentChange(projectID, before, after, stack, epoch)
-	}); err != nil {
-		return node.Node{}, err
-	}
-	if runErr != nil {
-		return node.Node{}, runErr
-	}
-	return after, nil
-}
-
 func (service *Service) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (node.ImportNodeMediaResult, error) {
 	var (
 		result node.ImportNodeMediaResult
@@ -1283,31 +1257,6 @@ func (service *Service) SetNodeMediaFromReader(
 		return node.ImportNodeMediaResult{}, runErr
 	}
 	return result, nil
-}
-
-func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body string) (node.Node, error) {
-	var (
-		after  node.Node
-		runErr error
-	)
-	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
-		var before node.NodeContentSnapshot
-		after, before, runErr = service.nodes.FillEmptyTextNodeCaptured(ctx, nodeID, body)
-		if runErr != nil {
-			return false
-		}
-		_, pushed := service.pushOnStack(projectID, stack, epoch, textBodyCommand{
-			nodeID:  nodeID,
-			restore: textBodyRestoreFromSnapshots(before, after),
-		})
-		return pushed
-	}); err != nil {
-		return node.Node{}, err
-	}
-	if runErr != nil {
-		return node.Node{}, runErr
-	}
-	return after, nil
 }
 
 func (service *Service) FillEmptyTextNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {

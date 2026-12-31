@@ -223,7 +223,7 @@ func TestDerivedImageNodeAnnotateUploadLifecycleUndoAndDeletion(t *testing.T) {
 	}
 
 	// Tier 2 衍生来源删除保护与断链（先删源节点解除 Tier 1 节点内容占用）
-	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{srcCanvas.Node.ID}))
+	must(services.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{srcCanvas.Node.ID}, nil))(t)
 	unconfirmed := must(services.Assets.DeleteProjectAsset(ctx, srcAsset.ID, nil, false))(t)
 	if unconfirmed.Deleted || unconfirmed.BlockedTier != asset.UsageTierDetachable || len(unconfirmed.Usages) != 1 ||
 		unconfirmed.Usages[0].Kind != "derivation_input" || unconfirmed.Usages[0].OutputAssetID != storedAsset.ID ||

@@ -162,13 +162,6 @@ func New(
 	}
 }
 
-func (service *Service) CurrentRevision() uint64 {
-	if service == nil || service.changes == nil {
-		return 0
-	}
-	return service.changes.CurrentRevision()
-}
-
 // acquireProjectLock 在 service.mu 下登记活跃执行并锁定持久 execMu，使 ClearProject 无需阻塞等待该锁也能清空栈并推进 epoch
 func (service *Service) acquireProjectLock(projectID string, create bool) (*projectStack, uint64, func()) {
 	service.mu.Lock()

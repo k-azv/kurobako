@@ -88,7 +88,7 @@ func assertNoMediaImportResidue(t *testing.T, f *mediaImportFixture, recorder *t
 func TestFillEmptyNodeFromMediaFileNamesFromArchive(t *testing.T) {
 	t.Parallel()
 	f := newMediaImportFixture(t)
-	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestFillEmptyNodeFromMediaFileNamesFromArchive(t *testing.T) {
 func TestFillEmptyNodeFromMediaReaderUsesFileName(t *testing.T) {
 	t.Parallel()
 	f := newMediaImportFixture(t)
-	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestFillEmptyNodeFromMediaReaderUsesFileName(t *testing.T) {
 func TestSetNodeMediaReplacesContentAndKeepsName(t *testing.T) {
 	t.Parallel()
 	f := newMediaImportFixture(t)
-	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestSetNodeMediaReplacesContentAndKeepsName(t *testing.T) {
 func TestSetNodeMediaOnEmptyNodeAutoNames(t *testing.T) {
 	t.Parallel()
 	f := newMediaImportFixture(t)
-	target, err := f.nodes.CreateNode(f.ctx, "project", "video")
+	target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "video")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 	t.Run("text_node", func(t *testing.T) {
 		t.Parallel()
 		f := newMediaImportFixture(t)
-		target, err := f.nodes.CreateNode(f.ctx, "project", "text")
+		target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "text")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,7 +233,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 	t.Run("incompatible_kind", func(t *testing.T) {
 		t.Parallel()
 		f := newMediaImportFixture(t)
-		target, err := f.nodes.CreateNode(f.ctx, "project", "audio")
+		target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "audio")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -249,7 +249,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 	t.Run("non_empty_fill", func(t *testing.T) {
 		t.Parallel()
 		f := newMediaImportFixture(t)
-		target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+		target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,7 +276,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 	t.Run("locked_node", func(t *testing.T) {
 		t.Parallel()
 		f := newMediaImportFixture(t)
-		target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+		target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -310,7 +310,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 	t.Run("corrupt_media", func(t *testing.T) {
 		t.Parallel()
 		f := newMediaImportFixture(t)
-		target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+		target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -325,7 +325,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 	t.Run("update_rollback_empty_fill", func(t *testing.T) {
 		t.Parallel()
 		f := newMediaImportFixture(t)
-		target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+		target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -350,7 +350,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 	t.Run("update_rollback_replace", func(t *testing.T) {
 		t.Parallel()
 		f := newMediaImportFixture(t)
-		target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+		target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}

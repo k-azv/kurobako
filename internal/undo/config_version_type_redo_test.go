@@ -70,7 +70,7 @@ func TestRedoEditConfigSevenEntryPointsRoundTrip(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "配置更新重做账号")
 		proj := f.createProject(t, "配置更新重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,7 +101,7 @@ func TestRedoEditConfigSevenEntryPointsRoundTrip(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "提示词提交重做账号")
 		proj := f.createProject(t, "提示词提交重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestRedoEditConfigSevenEntryPointsRoundTrip(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "保存配置重做账号")
 		proj := f.createProject(t, "保存配置重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +165,7 @@ func TestRedoEditConfigSevenEntryPointsRoundTrip(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "已保存提示词重做账号")
 		proj := f.createProject(t, "已保存提示词重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,7 +203,7 @@ func TestRedoEditConfigSevenEntryPointsRoundTrip(t *testing.T) {
 		f.nodes.AttachLibraryItems(undoLibraryMediaAdapter{library: f.libraries})
 		provider := createTimelineProvider(t, f, "资源库引用重做账号")
 		proj := f.createProject(t, "资源库引用重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +246,7 @@ func TestRedoEditConfigSevenEntryPointsRoundTrip(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "版本配置应用重做账号")
 		proj := f.createProject(t, "版本配置应用重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -277,7 +277,7 @@ func TestRedoEditConfigSevenEntryPointsRoundTrip(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "设置配置素材重做账号")
 		proj := f.createProject(t, "设置配置素材重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -312,7 +312,7 @@ func TestRedoConfigLiteralRestoresDisabledAndUnavailableModel(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "禁用模型重做账号")
 		proj := f.createProject(t, "禁用模型重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -357,7 +357,7 @@ func TestRedoConfigLiteralRestoresDisabledAndUnavailableModel(t *testing.T) {
 		provider := createTimelineProvider(t, f, "不可用模型重做账号")
 		targetProvider := createTimelineProvider(t, f, "不可用模型新账号")
 		proj := f.createProject(t, "不可用模型重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,7 +397,7 @@ func TestRedoEditConfigPromptDriftAndSlotSourceConflict(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "提示词漂移重做账号")
 		proj := f.createProject(t, "提示词漂移重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -433,7 +433,7 @@ func TestRedoEditConfigPromptDriftAndSlotSourceConflict(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "独立槽位冲突账号")
 		proj := f.createProject(t, "独立槽位冲突")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -486,7 +486,7 @@ func TestRedoEditConfigPromptDriftAndSlotSourceConflict(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "混合槽位冲突账号")
 		proj := f.createProject(t, "混合槽位冲突")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -547,15 +547,15 @@ func TestRedoEditConfigPromptDriftAndSlotSourceConflict(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "连线槽位冲突账号")
 		proj := f.createProject(t, "连线槽位冲突")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		sourceA, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		sourceA, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		sourceB, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		sourceB, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -609,11 +609,11 @@ func TestRedoEditConfigThreeWayReferenceMergeRoundTrip(t *testing.T) {
 	f := newUndoFixture(t)
 	provider := createTimelineProvider(t, f, "三路合并往返账号")
 	proj := f.createProject(t, "三路合并往返")
-	target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wireSource, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	wireSource, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}

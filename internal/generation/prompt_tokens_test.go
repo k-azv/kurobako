@@ -22,9 +22,6 @@ func TestPromptTokenHelpers(t *testing.T) {
 		{Type: generation.PromptTokenTypeRef, SlotID: "slot-1", FallbackLabel: "主角"},
 		{Type: generation.PromptTokenTypeText, Text: " 构图"},
 	}
-	if plain := generation.PromptTokensPlainText(tokens); plain != "参考  构图" {
-		t.Fatalf("plain text = %q", plain)
-	}
 	if !generation.PromptTokensHasText(tokens) {
 		t.Fatal("tokens with text must report text")
 	}

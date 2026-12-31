@@ -206,7 +206,7 @@ func TestMediaJobsAssemblyAudioFadeUndoRedoCloneAndTierProtection(t *testing.T) 
 	}
 
 	// 完成后删除源节点，再删除原音频触发 Tier 2 软保护并支持确认断链
-	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(services.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	unconfirmed := must(services.Assets.DeleteProjectAsset(ctx, audio.ID, nil, false))(t)
 	if unconfirmed.Deleted || unconfirmed.BlockedTier != asset.UsageTierDetachable ||
 		len(unconfirmed.Usages) != 1 || unconfirmed.Usages[0].Kind != "derivation_input" {
@@ -273,7 +273,7 @@ func TestMediaJobsAssemblyAudioFadeFreezesResizedBoundsAndGuards(t *testing.T) {
 	}
 
 	// 转码中途删除已调整宽度的非原点源音频节点；释放后成果节点仍须落于冻结边界右侧且尺寸 224x64、无连线
-	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(services.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
 	terminal := waitTaskWithTimeout(t, services.Catalog, job.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {

@@ -250,7 +250,7 @@ func TestRedoAllThirteenCommandsRoundTripContract(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := f.undo.FillEmptyTextNode(f.ctx, created.Node.ID, "正文一"); err != nil {
+				if _, err := f.undo.UpdateTextNodeBody(f.ctx, created.Node.ID, "正文一"); err != nil {
 					t.Fatal(err)
 				}
 				return expectation{
@@ -277,7 +277,7 @@ func TestRedoAllThirteenCommandsRoundTripContract(t *testing.T) {
 			kind: undo.KindEditConfig,
 			setup: func(t *testing.T, f *undoFixture, projectID string) expectation {
 				provider := createTimelineProvider(t, f, "命令往返配置账号")
-				target, err := f.nodes.CreateNode(f.ctx, projectID, "image")
+				target, err := f.createCanvasNodeRecord(f.ctx, projectID, "image")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -313,7 +313,7 @@ func TestRedoAllThirteenCommandsRoundTripContract(t *testing.T) {
 			kind: undo.KindSelectVersion,
 			setup: func(t *testing.T, f *undoFixture, projectID string) expectation {
 				provider := createTimelineProvider(t, f, "命令往返版本账号")
-				target, err := f.nodes.CreateNode(f.ctx, projectID, "image")
+				target, err := f.createCanvasNodeRecord(f.ctx, projectID, "image")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -348,7 +348,7 @@ func TestRedoAllThirteenCommandsRoundTripContract(t *testing.T) {
 			kind: undo.KindSelectVersionWithConfig,
 			setup: func(t *testing.T, f *undoFixture, projectID string) expectation {
 				provider := createTimelineProvider(t, f, "命令往返版本配置账号")
-				target, err := f.nodes.CreateNode(f.ctx, projectID, "image")
+				target, err := f.createCanvasNodeRecord(f.ctx, projectID, "image")
 				if err != nil {
 					t.Fatal(err)
 				}

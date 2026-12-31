@@ -6,6 +6,7 @@ import (
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/library"
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
@@ -89,7 +90,7 @@ func TestCanvasNamingEntrypointsAndDeletionUndo(t *testing.T) {
 
 	_, _ = f.nodes.RenameNode(f.ctx, first.Node.ID, "主镜头")
 	snap, _ := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{first.Node.ID, second.Node.ID}, nil)
-	_, _ = f.projects.RestoreCanvasNodes(f.ctx, proj.ID, snap)
+	_, _ = f.projects.RestoreCanvasNodesWithOptions(f.ctx, proj.ID, snap, node.RestoreNodesOptions{})
 
 	if r1, _ := f.nodes.GetNode(f.ctx, first.Node.ID); r1.Name != "主镜头" || r1.NameIsAuto {
 		t.Fatalf("restored manual name = %#v", r1)
@@ -108,7 +109,7 @@ func TestCanvasNamingEntrypointsAndDeletionUndo(t *testing.T) {
 		if rep.Node.Name != "Image 1" {
 			t.Fatalf("reused auto name = %#v", rep.Node)
 		}
-		if _, err := fx.projects.RestoreCanvasNodes(fx.ctx, p.ID, s); err != nil {
+		if _, err := fx.projects.RestoreCanvasNodesWithOptions(fx.ctx, p.ID, s, node.RestoreNodesOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := fx.nodes.GetNode(fx.ctx, orig.Node.ID); got.Name != "Image 1" || !got.NameIsAuto {

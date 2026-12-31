@@ -1,6 +1,7 @@
 package asset_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -42,7 +43,7 @@ func TestArchivedPromptTokensRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !asset.ArchivedPromptTokensEqual(tokens, decoded) {
+	if !reflect.DeepEqual(tokens, decoded) {
 		t.Fatalf("round trip = %#v", decoded)
 	}
 
@@ -67,12 +68,12 @@ func TestArchivedPromptTokensRoundTrip(t *testing.T) {
 
 	other := asset.CloneArchivedPromptTokens(tokens)
 	other[2].Text = "与"
-	if asset.ArchivedPromptTokensEqual(tokens, other) {
+	if reflect.DeepEqual(tokens, other) {
 		t.Fatal("expected unequal archived prompts")
 	}
 	renumbered := asset.CloneArchivedPromptTokens(tokens)
 	*renumbered[1].SlotIndex = 2
-	if asset.ArchivedPromptTokensEqual(tokens, renumbered) {
+	if reflect.DeepEqual(tokens, renumbered) {
 		t.Fatal("slot index must participate in equality")
 	}
 }

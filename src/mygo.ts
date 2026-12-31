@@ -996,14 +996,6 @@ export interface Project {
   cover_thumbnail_url?: string;
 }
 
-export interface ProjectSummary {
-  node_count: number;
-  asset_count: number;
-  cover_media_url: string;
-  cover_media_kind: string;
-  cover_thumbnail_url?: string;
-}
-
 export interface ProjectTasksSnapshot {
   list_tasks: TaskSummary[];
   node_latest_tasks: TaskSummary[];
@@ -1155,15 +1147,6 @@ export interface RestoreCanvasSnapshot {
   nodes: RestoreCanvasNode[];
   references: DeletedReferenceSnapshot[];
   groups?: CanvasGroup[];
-}
-
-export interface RestoreNodesResult {
-  restored_node_ids: string[];
-  updated_node_ids: string[];
-  skipped_asset_count: number;
-  skipped_version_count: number;
-  skipped_reference_count: number;
-  skipped_node_count: number;
 }
 
 export interface RewireNodeReferencesResult {
@@ -1633,14 +1616,8 @@ export const Nodes = {
   commitPromptEdit(nodeID: string, expectedRevision: number, baselinePrompt: PromptToken[], finalPrompt: PromptToken[]): Promise<NodeConfig> {
     return call("Nodes.CommitPromptEdit", nodeID, expectedRevision, baselinePrompt, finalPrompt);
   },
-  createNode(projectID: string, kind: string): Promise<Node> {
-    return call("Nodes.CreateNode", projectID, kind);
-  },
   deleteGenerationVersion(nodeID: string, versionID: string): Promise<NodeVersion[]> {
     return call("Nodes.DeleteGenerationVersion", nodeID, versionID);
-  },
-  deleteNode(id: string): Promise<void> {
-    return call("Nodes.DeleteNode", id);
   },
   fillEmptyNodeFromAsset(nodeID: string, assetID: string): Promise<Node> {
     return call("Nodes.FillEmptyNodeFromAsset", nodeID, assetID);
@@ -1650,9 +1627,6 @@ export const Nodes = {
   },
   fillEmptyNodeFromMediaFile(nodeID: string, sourcePath: string): Promise<Node> {
     return call("Nodes.FillEmptyNodeFromMediaFile", nodeID, sourcePath);
-  },
-  fillEmptyTextNode(nodeID: string, body: string): Promise<Node> {
-    return call("Nodes.FillEmptyTextNode", nodeID, body);
   },
   fillEmptyTextNodeFromLibraryItem(nodeID: string, itemID: string): Promise<Node> {
     return call("Nodes.FillEmptyTextNodeFromLibraryItem", nodeID, itemID);
@@ -1666,9 +1640,6 @@ export const Nodes = {
   listNodeVersions(nodeID: string): Promise<NodeVersion[]> {
     return call("Nodes.ListNodeVersions", nodeID);
   },
-  listProjectNodeSummaries(projectID: string): Promise<Node[]> {
-    return call("Nodes.ListProjectNodeSummaries", projectID);
-  },
   planNodeConfigEdit(nodeID: string, req: PlanNodeConfigEditRequest): Promise<NodeConfig> {
     return call("Nodes.PlanNodeConfigEdit", nodeID, req);
   },
@@ -1678,23 +1649,11 @@ export const Nodes = {
   previewRewireNodeReferences(fromSourceID: string): Promise<RewirePreview> {
     return call("Nodes.PreviewRewireNodeReferences", fromSourceID);
   },
-  projectSummaries(projectIDs: string[]): Promise<Record<string, ProjectSummary>> {
-    return call("Nodes.ProjectSummaries", projectIDs);
-  },
-  projectSummariesWithNodeOrder(projectIDs: string[], nodeOrder: Record<string, string[]>): Promise<Record<string, ProjectSummary>> {
-    return call("Nodes.ProjectSummariesWithNodeOrder", projectIDs, nodeOrder);
-  },
-  projectSummary(projectID: string): Promise<ProjectSummary> {
-    return call("Nodes.ProjectSummary", projectID);
-  },
   removeNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.RemoveNodeReference", sourceID, targetID);
   },
   renameNode(nodeID: string, name: string): Promise<Node> {
     return call("Nodes.RenameNode", nodeID, name);
-  },
-  restoreNode(nodeRecord: Node): Promise<void> {
-    return call("Nodes.RestoreNode", nodeRecord);
   },
   rewireNodeReferences(fromSourceID: string, toSourceID: string): Promise<RewireNodeReferencesResult> {
     return call("Nodes.RewireNodeReferences", fromSourceID, toSourceID);
@@ -1704,9 +1663,6 @@ export const Nodes = {
   },
   selectNodeVersionWithConfig(nodeID: string, versionID: string, applyConfig: boolean, expectedConfigRevision: number, expectedWireSignature: string): Promise<SelectVersionResult> {
     return call("Nodes.SelectNodeVersionWithConfig", nodeID, versionID, applyConfig, expectedConfigRevision, expectedWireSignature);
-  },
-  setNodeContent(id: string, assetID: string): Promise<Node> {
-    return call("Nodes.SetNodeContent", id, assetID);
   },
   setNodeMediaFromFile(nodeID: string, sourcePath: string): Promise<ImportNodeMediaResult> {
     return call("Nodes.SetNodeMediaFromFile", nodeID, sourcePath);
@@ -1761,9 +1717,6 @@ export const Generation = {
   },
   getRegistryCatalog(): Promise<RegistryCatalog> {
     return call("Generation.GetRegistryCatalog");
-  },
-  getTask(taskID: string): Promise<TaskSummary> {
-    return call("Generation.GetTask", taskID);
   },
   hideBatch(batchID: string): Promise<BatchControlResult> {
     return call("Generation.HideBatch", batchID);
@@ -1834,14 +1787,8 @@ export const Generation = {
 } as const;
 
 export const Assets = {
-  assetUsages(id: string): Promise<AssetUsage[]> {
-    return call("Assets.AssetUsages", id);
-  },
   beginPendingUpload(projectID: string, kind: string, name: string): Promise<Asset> {
     return call("Assets.BeginPendingUpload", projectID, kind, name);
-  },
-  cleanupFailedUpload(assetID: string): Promise<void> {
-    return call("Assets.CleanupFailedUpload", assetID);
   },
   deleteAsset(id: string): Promise<void> {
     return call("Assets.DeleteAsset", id);
@@ -1884,9 +1831,6 @@ export const Assets = {
   },
   listProjectAssets(projectID: string): Promise<Asset[]> {
     return call("Assets.ListProjectAssets", projectID);
-  },
-  recordAssetMetadata(metadata: AssetMetadata): Promise<void> {
-    return call("Assets.RecordAssetMetadata", metadata);
   },
   registerMediaOrigin(origin: string): Promise<void> {
     return call("Assets.RegisterMediaOrigin", origin);
@@ -1990,17 +1934,8 @@ export const Projects = {
   createCanvasNodeWithReferences(projectID: string, kind: string, positionX: number, positionY: number, sourceNodeIDs: string[]): Promise<CreateCanvasNodeWithReferencesResult> {
     return call("Projects.CreateCanvasNodeWithReferences", projectID, kind, positionX, positionY, sourceNodeIDs);
   },
-  createCanvasNodeWithText(projectID: string, textBody: string, positionX: number, positionY: number): Promise<CanvasNode> {
-    return call("Projects.CreateCanvasNodeWithText", projectID, textBody, positionX, positionY);
-  },
   createProject(name: string): Promise<Project> {
     return call("Projects.CreateProject", name);
-  },
-  currentRevision(): Promise<number> {
-    return call("Projects.CurrentRevision");
-  },
-  deleteCanvasNodes(projectID: string, ids: string[]): Promise<void> {
-    return call("Projects.DeleteCanvasNodes", projectID, ids);
   },
   deleteCanvasSelection(projectID: string, ids: string[], edges: DeletedReferenceSnapshot[]): Promise<RestoreCanvasSnapshot> {
     return call("Projects.DeleteCanvasSelection", projectID, ids, edges);
@@ -2029,9 +1964,6 @@ export const Projects = {
   getCanvasLayouts(projectID: string, nodeIDs: string[]): Promise<NodeLayout[]> {
     return call("Projects.GetCanvasLayouts", projectID, nodeIDs);
   },
-  getCanvasPositions(projectID: string, nodeIDs: string[]): Promise<Position[]> {
-    return call("Projects.GetCanvasPositions", projectID, nodeIDs);
-  },
   getProject(id: string): Promise<Project> {
     return call("Projects.GetProject", id);
   },
@@ -2052,9 +1984,6 @@ export const Projects = {
   },
   renameProject(id: string, name: string): Promise<Project> {
     return call("Projects.RenameProject", id, name);
-  },
-  restoreCanvasNodes(projectID: string, snapshot: RestoreCanvasSnapshot): Promise<RestoreNodesResult> {
-    return call("Projects.RestoreCanvasNodes", projectID, snapshot);
   },
   setProjectPinned(id: string, pinned: boolean): Promise<Project> {
     return call("Projects.SetProjectPinned", id, pinned);
@@ -2094,12 +2023,6 @@ export const Library = {
   },
   deleteSavedPrompt(id: string): Promise<void> {
     return call("Library.DeleteSavedPrompt", id);
-  },
-  getDesignSheet(id: string): Promise<DesignSheet> {
-    return call("Library.GetDesignSheet", id);
-  },
-  getSavedPrompt(id: string): Promise<SavedPrompt> {
-    return call("Library.GetSavedPrompt", id);
   },
   importMediaFile(input: ImportLibraryMediaInput): Promise<AssetItem> {
     return call("Library.ImportMediaFile", input);
@@ -2152,9 +2075,6 @@ export const Library = {
 } as const;
 
 export const Undo = {
-  clearProject(projectID: string): Promise<void> {
-    return call("Undo.ClearProject", projectID);
-  },
   redo(projectID: string): Promise<UndoResult> {
     return call("Undo.Redo", projectID);
   },

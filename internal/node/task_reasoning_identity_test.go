@@ -107,7 +107,7 @@ func TestTextTaskFreezesReasoningModelIDAcrossSameAsMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := f.nodes.CreateNode(ctx, "project", "text")
+	target, err := f.nodes.CreateNodeForTest(ctx, "project", "text")
 	if err != nil {
 		t.Fatal(err)
 	}

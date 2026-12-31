@@ -33,7 +33,7 @@ func TestTextBodyWritersKeepDistinctErrorPriorityAndResult(t *testing.T) {
 		}
 	}
 
-	lockedText, _ := nodes.CreateNode(ctx, "project", "text")
+	lockedText, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	insertTask("locked-text-task", lockedText.ID, "text")
 	got, err := nodes.UpdateTextNodeBody(ctx, lockedText.ID, "不应写入")
 	if !errors.Is(err, generation.ErrNodeLocked) {
@@ -42,36 +42,14 @@ func TestTextBodyWritersKeepDistinctErrorPriorityAndResult(t *testing.T) {
 	assertZero("locked text update", got)
 
 	img := importTestImage(t, assets, "project", "content.png", 2, 2)
-	imgNode, _ := nodes.CreateNode(ctx, "project", "image")
-	if _, err := nodes.SetNodeContent(ctx, imgNode.ID, img.ID); err != nil {
+	imgNode, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	if _, err := nodes.FillEmptyNodeFromAsset(ctx, imgNode.ID, img.ID); err != nil {
 		t.Fatal(err)
 	}
 	view, err := nodes.UpdateTextNodeBody(ctx, imgNode.ID, "正文")
 	if err == nil || appErrorCode(t, err).Code != "text_node_required" || view.ID != imgNode.ID || view.CurrentAssetID != img.ID {
 		t.Fatalf("non-text update view=%#v err=%v", view, err)
 	}
-
-	lockedImg, _ := nodes.CreateNode(ctx, "project", "image")
-	insertTask("locked-image-task", lockedImg.ID, "image")
-	filled, err := nodes.FillEmptyTextNode(ctx, lockedImg.ID, "正文")
-	if !errors.Is(err, generation.ErrNodeLocked) {
-		t.Fatalf("locked image fill = %v", err)
-	}
-	assertZero("locked image fill", filled)
-
-	filled, err = nodes.FillEmptyTextNode(ctx, imgNode.ID, "正文")
-	if err == nil || appErrorCode(t, err).Code != "text_node_required" {
-		t.Fatalf("non-text fill = %v", err)
-	}
-	assertZero("non-text fill", filled)
-
-	textNode, _ := nodes.CreateNode(ctx, "project", "text")
-	_, _ = nodes.FillEmptyTextNode(ctx, textNode.ID, "既有正文")
-	filled, err = nodes.FillEmptyTextNode(ctx, textNode.ID, "不应覆盖")
-	if !errors.Is(err, node.ErrNodeNotEmpty) {
-		t.Fatalf("non-empty fill = %v", err)
-	}
-	assertZero("non-empty fill", filled)
 }
 
 func TestFillEmptyNodeFromLibraryItemReusesBlobAndRejectsNonEmpty(t *testing.T) {
@@ -79,7 +57,7 @@ func TestFillEmptyNodeFromLibraryItemReusesBlobAndRejectsNonEmpty(t *testing.T) 
 	ctx := context.Background()
 	store, assets, _, nodes, _ := newTestNodeStore(t)
 	source := importTestImage(t, assets, "source-project", "source.png", 7, 5)
-	target, _ := nodes.CreateNode(ctx, "target-project", "image")
+	target, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 
 	if _, err := nodes.FillEmptyNodeFromLibraryItem(ctx, target.ID, "item-global"); err == nil {
 		t.Fatal("succeeded without LibraryItemReader")
@@ -139,7 +117,7 @@ func TestConcurrentLibraryPlacementAllowsOneWriter(t *testing.T) {
 		items[id] = node.LibraryItemMedia{ID: id, Scope: "global", Kind: "image", Name: "并发投放", BlobID: rec.BlobID}
 	}
 	attachTestLibraryItems(nodes, items, errors.New("scope mismatch"))
-	target, _ := nodes.CreateNode(ctx, "target-project", "image")
+	target, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 
 	start := make(chan struct{})
 	results := make(chan error, len(ids))
@@ -173,38 +151,13 @@ func TestConcurrentLibraryPlacementAllowsOneWriter(t *testing.T) {
 	}
 }
 
-func TestFillEmptyTextNodeRejectsExistingContent(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	_, assets, _, nodes, _ := newTestNodeStore(t)
-	target, _ := nodes.CreateNode(ctx, "text-project", "text")
-	filled, err := nodes.FillEmptyTextNode(ctx, target.ID, "第一版正文")
-	if err != nil || filled.TextBody != "第一版正文" || filled.CurrentAssetID == "" || !filled.TypeLocked {
-		t.Fatalf("filled text = %#v, err=%v", filled, err)
-	}
-	a, _ := assets.GetAsset(ctx, filled.CurrentAssetID)
-	if a.Kind != "text" || a.ProjectID != "text-project" || a.TextBody != "第一版正文" {
-		t.Fatalf("text asset = %#v", a)
-	}
-	if _, err := nodes.FillEmptyTextNode(ctx, target.ID, "不应覆盖"); !errors.Is(err, node.ErrNodeNotEmpty) {
-		t.Fatalf("non-empty fill = %v", err)
-	}
-	if cur, _ := nodes.GetNode(ctx, target.ID); cur.TextBody != "第一版正文" || cur.CurrentAssetID != filled.CurrentAssetID {
-		t.Fatalf("non-empty node mutated = %#v", cur)
-	}
-	mediaNode, _ := nodes.CreateNode(ctx, "text-project", "image")
-	if _, err := nodes.FillEmptyTextNode(ctx, mediaNode.ID, "错误类型"); err == nil {
-		t.Fatal("text fill accepted media node")
-	}
-}
-
 func TestAddConfigLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store, assets, _, nodes, _ := newTestNodeStore(t)
 	firstSrc := importTestImage(t, assets, "source-project", "first.png", 9, 6)
 	secondSrc := importTestImage(t, assets, "source-project", "second.png", 3, 3)
-	target, _ := nodes.CreateNode(ctx, "target-project", "video")
+	target, _ := nodes.CreateNodeForTest(ctx, "target-project", "video")
 
 	if _, err := nodes.AddConfigLibraryReference(ctx, target.ID, 0, "item-first", "first_frame"); err == nil {
 		t.Fatal("succeeded without LibraryItemReader")
@@ -272,8 +225,8 @@ func TestAddConfigLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(t *testin
 	}
 	assertBlobCount(secondSrc.BlobID, 0)
 
-	wireSrc, _ := nodes.CreateNode(ctx, "target-project", "image")
-	imgTarget, _ := nodes.CreateNode(ctx, "target-project", "image")
+	wireSrc, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
+	imgTarget, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 	imgConfig, _ := nodes.GetNodeConfig(ctx, imgTarget.ID)
 	imgConfig.ModelID, imgConfig.InputMode = "image-01", "reference"
 	imgConfig, _ = nodes.SaveNodeConfig(ctx, imgTarget.ID, imgConfig)

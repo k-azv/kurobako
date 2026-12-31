@@ -284,7 +284,7 @@ func TestAssembledLocalRunnerRetryAfterSourceNodeDeleted(t *testing.T) {
 	waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusFailed
 	})
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{srcNodeID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{srcNodeID}, nil))(t)
 
 	shouldFail.Store(false)
 	_, err = s.Catalog.RetryTask(ctx, task.ID)

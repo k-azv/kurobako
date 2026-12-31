@@ -96,7 +96,7 @@ func TestMediaSubmitDirectBodyArchivesAtomically(t *testing.T) {
 	if metadata.ProviderID != fixture.provider.ID || metadata.ModelID != fixture.modelID ||
 		metadata.InputMode != "reference" || len(metadata.Inputs) != 1 ||
 		metadata.Inputs[0].InputAssetID != input.AssetID || metadata.Inputs[0].InputBlobID != input.BlobID ||
-		!asset.ArchivedPromptTokensEqual(metadata.Prompt, asset.ArchivedPromptTokensFromText("直接归档")) {
+		!reflect.DeepEqual(metadata.Prompt, asset.ArchivedPromptTokensFromText("直接归档")) {
 		t.Fatalf("metadata = %#v", metadata)
 	}
 	rows := mustQuery(t, fixture.store, `SELECT version_number,output_asset_id,task_id,project_id,node_id FROM generation_versions WHERE task_id=?`, summary.ID)

@@ -682,12 +682,6 @@ export interface Messages {
    */
   errUploadNotPending(): string;
   /**
-   * Error when trying to clean up an asset whose upload already succeeded.
-   *
-   * `Only pending or failed uploads can be cleaned up`
-   */
-  errUploadNotRemovable(): string;
-  /**
    * Error when deleting an asset that is still referenced.
    *
    * `Asset is currently in use and cannot be deleted`
@@ -12702,7 +12696,6 @@ const catalog = createCatalog<Messages>({
     "errBlobNotFound": [],
     "errUploadInProgress": [],
     "errUploadNotPending": [],
-    "errUploadNotRemovable": [],
     "errAssetInUse": [],
     "errInvalidMedia": [],
     "errMediaEmpty": [],
@@ -14801,7 +14794,6 @@ const catalog = createCatalog<Messages>({
       "errBlobNotFound": "Media blob not found",
       "errUploadInProgress": "Upload is already in progress",
       "errUploadNotPending": "Upload is not in a pending state",
-      "errUploadNotRemovable": "Only pending or failed uploads can be cleaned up",
       "errAssetInUse": "Asset is currently in use and cannot be deleted",
       "errInvalidMedia": "Invalid media file",
       "errMediaEmpty": "Media file is empty",
@@ -16899,7 +16891,6 @@ const catalog = createCatalog<Messages>({
       "errBlobNotFound": "媒体 Blob 不存在",
       "errUploadInProgress": "上传已在进行中",
       "errUploadNotPending": "上传不处于待上传状态",
-      "errUploadNotRemovable": "仅待上传或失败记录可清理",
       "errAssetInUse": "素材正在被使用，无法删除",
       "errInvalidMedia": "无效的媒体文件",
       "errMediaEmpty": "媒体文件为空",

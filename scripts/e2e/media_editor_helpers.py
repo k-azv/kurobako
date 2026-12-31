@@ -352,6 +352,7 @@ def close_task_list(automation: Automation, rd: RemoteDesktopSession) -> None:
 
 def wait_local_job(
     automation: Automation,
+    project_id: str,
     job_id: str,
     predicate: Any,
     label: str,
@@ -359,7 +360,7 @@ def wait_local_job(
     timeout: float = 45.0,
 ) -> dict[str, Any]:
     def find_match() -> dict[str, Any] | None:
-        task = dom.mygo_call(automation, "Generation.GetTask", job_id)
+        task = next((t for t in list_project_tasks(automation, project_id) if t.get("id") == job_id), None)
         return task if task and predicate(task) else None
 
     return wait_until(find_match, label, timeout=timeout, interval=0.1)

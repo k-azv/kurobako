@@ -326,7 +326,7 @@ func TestStaggeredMemberDeletePartialRestoreRecreatesOriginalGroup(t *testing.T)
 		t.Fatal(err)
 	}
 	imgB := f.importPNG(t, proj.ID, "b.png", 16, 16)
-	if _, err := f.nodes.SetNodeContent(f.ctx, nodeB.Node.ID, imgB.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, nodeB.Node.ID, imgB.ID); err != nil {
 		t.Fatal(err)
 	}
 

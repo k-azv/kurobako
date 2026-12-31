@@ -192,13 +192,13 @@ func TestRewireSameKindPreservesSlotsRolesAndBypassesRestrictions(t *testing.T) 
 	imgAssetA := f.importImage(t, "sourceA.png")
 	imgAssetB := f.importImage(t, "sourceB.png")
 	srcA := f.createNode(t, "image")
-	if _, err := f.nodes.SetNodeContent(ctx, srcA.ID, imgAssetA.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(ctx, srcA.ID, imgAssetA.ID); err != nil {
 		t.Fatal(err)
 	}
 	srcB := f.createNode(t, "image") // 空源节点，验证允许改接到空源
 
 	// 错误边界：缺失节点与跨项目
-	otherProjNode, err := f.nodes.CreateNode(ctx, "other-project", "image")
+	otherProjNode, err := f.nodes.CreateNodeForTest(ctx, "other-project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func TestRewireSameKindPreservesSlotsRolesAndBypassesRestrictions(t *testing.T) 
 	if _, err := f.store.Transaction(ctx, []sqlite.Statement{{SQL: "DELETE FROM generation_tasks WHERE id='lock-b'"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(ctx, srcB.ID, imgAssetB.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(ctx, srcB.ID, imgAssetB.ID); err != nil {
 		t.Fatal(err)
 	}
 	cfgFixedFilled, err := f.nodes.GetNodeConfig(ctx, dstFixed.ID)
@@ -608,7 +608,7 @@ func TestRestoreRewiredNodeReferencesGuardsIncompatibleSourceAndOrderedImages(t 
 	}
 
 	// 制造 3 种漂移
-	if err := f.nodes.DeleteNode(ctx, dstDeleted.ID); err != nil {
+	if err := f.nodes.DeleteNodeForTest(ctx, dstDeleted.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.nodes.RemoveNodeReference(ctx, srcText.ID, dstSlotDrifted.ID); err != nil {

@@ -14,18 +14,6 @@ type ProjectSummary struct {
 	CoverThumbnailURL string `json:"cover_thumbnail_url,omitempty"`
 }
 
-func (service *Service) ProjectSummary(ctx context.Context, projectID string) (ProjectSummary, error) {
-	summaries, err := service.ProjectSummaries(ctx, []string{projectID})
-	if err != nil {
-		return ProjectSummary{}, err
-	}
-	return summaries[projectID], nil
-}
-
-func (service *Service) ProjectSummaries(ctx context.Context, projectIDs []string) (map[string]ProjectSummary, error) {
-	return service.ProjectSummariesWithNodeOrder(ctx, projectIDs, nil)
-}
-
 func (service *Service) ProjectSummariesWithNodeOrder(ctx context.Context, projectIDs []string, nodeOrder map[string][]string) (map[string]ProjectSummary, error) {
 	summaries := make(map[string]ProjectSummary, len(projectIDs))
 	uniqueIDs := make([]string, 0, len(projectIDs))

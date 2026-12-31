@@ -18,10 +18,10 @@ import (
 func TestTextOwnership(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	_, assets, _, nodes, _ := newTestNodeStore(t)
+	store, assets, _, nodes, _ := newTestNodeStore(t)
 	assets.RegisterUsageChecker(nodes)
 
-	val, err := nodes.CreateNode(ctx, "p", "text")
+	val, err := nodes.CreateNodeForTest(ctx, "p", "text")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,10 +34,8 @@ func TestTextOwnership(t *testing.T) {
 	if err != nil || val.CurrentAssetID != id {
 		t.Fatalf("in-place edit: val=%#v err=%v", val, err)
 	}
-	other, _ := nodes.CreateNode(ctx, "p", "text")
-	if _, err := nodes.SetNodeContent(ctx, other.ID, id); err != nil {
-		t.Fatal(err)
-	}
+	other, _ := nodes.CreateNodeForTest(ctx, "p", "text")
+	attachTestNodeAsset(t, store, other.ID, id)
 	val, err = nodes.UpdateTextNodeBody(ctx, val.ID, "分离")
 	if err != nil || val.CurrentAssetID == id {
 		t.Fatalf("copy-on-write: val=%#v err=%v", val, err)
@@ -70,7 +68,7 @@ func TestNodeKindsAndConfigUsage(t *testing.T) {
 	}
 	wrongKinds := map[string]string{"text": "image", "image": "text", "video": "audio", "audio": "video"}
 	for _, kind := range []string{"text", "image", "video", "audio"} {
-		v, err := nodes.CreateNode(ctx, "p", kind)
+		v, err := nodes.CreateNodeForTest(ctx, "p", kind)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,10 +76,14 @@ func TestNodeKindsAndConfigUsage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := nodes.SetNodeContent(ctx, v.ID, contents[wrongKinds[kind]].ID); err == nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, v.ID, contents[wrongKinds[kind]].ID); err == nil {
 			t.Fatalf("%s accepted %s asset", kind, wrongKinds[kind])
 		}
-		v, err = nodes.SetNodeContent(ctx, v.ID, contents[kind].ID)
+		if kind == "text" {
+			v, err = nodes.UpdateTextNodeBody(ctx, v.ID, "正文")
+		} else {
+			v, err = nodes.FillEmptyNodeFromAsset(ctx, v.ID, contents[kind].ID)
+		}
 		if err != nil || !v.TypeLocked {
 			t.Fatalf("%s set content: v=%#v err=%v", kind, v, err)
 		}
@@ -90,9 +92,9 @@ func TestNodeKindsAndConfigUsage(t *testing.T) {
 		}
 	}
 
-	v, _ := nodes.CreateNode(ctx, "p", "text")
+	v, _ := nodes.CreateNodeForTest(ctx, "p", "text")
 	v, _ = nodes.UpdateTextNodeBody(ctx, v.ID, "原文")
-	other, _ := nodes.CreateNode(ctx, "p", "image")
+	other, _ := nodes.CreateNodeForTest(ctx, "p", "image")
 	if err := nodes.SetConfigAsset(ctx, other.ID, "reference", v.CurrentAssetID); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestNodeKindsAndConfigUsage(t *testing.T) {
 	if err := assets.DeleteAsset(ctx, old); err == nil {
 		t.Fatal("config reference ignored")
 	}
-	if err := nodes.DeleteNode(ctx, other.ID); err != nil {
+	if err := nodes.DeleteNodeForTest(ctx, other.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := assets.DeleteAsset(ctx, old); err != nil {
@@ -116,7 +118,7 @@ func TestChangeNodeTypeRejectsUnknownKind(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	_, _, _, nodes, _ := newTestNodeStore(t)
-	v, _ := nodes.CreateNode(ctx, "project", "text")
+	v, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	if _, err := nodes.ChangeNodeType(ctx, v.ID, "document"); err == nil {
 		t.Fatal("unknown type accepted")
 	}
@@ -142,7 +144,7 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 	imgPath := testkit.WritePNG(t, "", "cover.png", 640, 360)
 	createImage := func(pid string) (string, asset.Asset) {
 		t.Helper()
-		created, _ := nodes.CreateNode(ctx, pid, "image")
+		created, _ := nodes.CreateNodeForTest(ctx, pid, "image")
 		data, _ := os.ReadFile(imgPath)
 		p := filepath.Join(t.TempDir(), "cover.png")
 		_ = os.WriteFile(p, data, 0o600)
@@ -150,7 +152,7 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := nodes.SetNodeContent(ctx, created.ID, imp.ID); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, created.ID, imp.ID); err != nil {
 			t.Fatal(err)
 		}
 		return created.ID, imp
@@ -170,10 +172,10 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 			t.Fatalf("summary = %#v, want (%d,%d,%q,%q)", s, nodesN, assetsN, url, thumb)
 		}
 	}
-	single, _ := nodes.ProjectSummary(ctx, "project-a")
-	assertCover(single, 2, 2, a1.MediaURL, a1.ThumbnailURL)
+	singleMap, _ := nodes.ProjectSummariesWithNodeOrder(ctx, []string{"project-a"}, nil)
+	assertCover(singleMap["project-a"], 2, 2, a1.MediaURL, a1.ThumbnailURL)
 
-	defaults, _ := nodes.ProjectSummaries(ctx, []string{"project-a", "project-b"})
+	defaults, _ := nodes.ProjectSummariesWithNodeOrder(ctx, []string{"project-a", "project-b"}, nil)
 	assertCover(defaults["project-a"], 2, 2, a1.MediaURL, a1.ThumbnailURL)
 	assertCover(defaults["project-b"], 2, 2, a3.MediaURL, a3.ThumbnailURL)
 
@@ -196,10 +198,10 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 	if fallback.ThumbnailURL == "" {
 		t.Fatal("fallback image should expose a thumbnail URL")
 	}
-	fallbackSummary, _ := nodes.ProjectSummary(ctx, "project-fallback")
-	assertCover(fallbackSummary, 0, 1, fallback.MediaURL, fallback.ThumbnailURL)
+	fallbackSummaries, _ := nodes.ProjectSummariesWithNodeOrder(ctx, []string{"project-fallback"}, nil)
+	assertCover(fallbackSummaries["project-fallback"], 0, 1, fallback.MediaURL, fallback.ThumbnailURL)
 
-	dups, _ := nodes.ProjectSummaries(ctx, []string{"project-a", "project-a", "project-b"})
+	dups, _ := nodes.ProjectSummariesWithNodeOrder(ctx, []string{"project-a", "project-a", "project-b"}, nil)
 	if len(dups) != 2 {
 		t.Fatalf("duplicate summaries = %#v", dups)
 	}
@@ -214,7 +216,7 @@ func TestGetNodeSerializesEmptyConfigCollectionsAsArraysAndObjects(t *testing.T)
 	ctx := context.Background()
 	_, _, _, nodes, _ := newTestNodeStore(t)
 
-	created, err := nodes.CreateNode(ctx, "project-json", "image")
+	created, err := nodes.CreateNodeForTest(ctx, "project-json", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

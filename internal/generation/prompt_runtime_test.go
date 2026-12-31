@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -64,24 +65,30 @@ func TestCompilePromptMediaLabelsAndTextBlocks(t *testing.T) {
 		asset.NewArchivedTextToken("; txt="), runtimeRef(1), runtimeRef(1),
 		asset.NewArchivedTextToken(";  "),
 	}
-	compiled, err := generation.CompilePrompt(prompt, inputs)
+	formatLabel := func(input generation.MediaInput, number int) string {
+		return fmt.Sprintf("{{%s %d}}", input.Kind, number)
+	}
+	compiled, err := generation.CompilePromptWithLabels(prompt, inputs, formatLabel)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "first={{image 1}}; last={{image 3}}; img={{image 2}}; vid={{video 1}}; aud={{audio 1}}; txt={{text 1}}{{text 1}};\n\n{{text 1}}\ninline script\n\n{{text 2}}\nunreferenced one\n\n{{text 3}}\nunreferenced two"
 	if compiled != want {
-		t.Fatalf("CompilePrompt = %q, want %q", compiled, want)
+		t.Fatalf("CompilePromptWithLabels = %q, want %q", compiled, want)
 	}
-	if compiled, err := generation.CompilePrompt(nil, []generation.MediaInput{runtimeTestText(0, "only text")}); err != nil || compiled != "{{text 1}}\nonly text" {
+	if compiled, err := generation.CompilePromptWithLabels(nil, []generation.MediaInput{runtimeTestText(0, "only text")}, formatLabel); err != nil || compiled != "{{text 1}}\nonly text" {
 		t.Fatalf("text-only compile = %q, %v", compiled, err)
 	}
 }
 
 func TestCompilePromptRejectsUnsupportedAndMissingRefs(t *testing.T) {
 	t.Parallel()
+	formatLabel := func(input generation.MediaInput, number int) string {
+		return fmt.Sprintf("{{%s %d}}", input.Kind, number)
+	}
 	check := func(prompt []asset.ArchivedPromptToken, inputs []generation.MediaInput, wantCode string, wantParam string) {
 		t.Helper()
-		_, err := generation.CompilePrompt(prompt, inputs)
+		_, err := generation.CompilePromptWithLabels(prompt, inputs, formatLabel)
 		assertParamFailureNotSent(t, err, wantCode)
 		var taskErr *generation.TaskError
 		if !errors.As(err, &taskErr) || taskErr.Code != wantCode || (wantParam != "" && taskErr.Params["slotIndex"] != wantParam) {

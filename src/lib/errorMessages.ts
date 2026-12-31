@@ -204,7 +204,6 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   blob_not_found: "errBlobNotFound",
   upload_in_progress: "errUploadInProgress",
   upload_not_pending: "errUploadNotPending",
-  upload_not_removable: "errUploadNotRemovable",
   asset_in_use: "errAssetInUse",
   invalid_media: "errInvalidMedia",
   media_empty: "errMediaEmpty",

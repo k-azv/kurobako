@@ -79,7 +79,7 @@ func TestAddNodeReferencesBatchAssignsRolesInCallerOrder(t *testing.T) {
 	ctx := context.Background()
 	_, _, changes, nodes, _ := newTestNodeStore(t)
 
-	target, err := nodes.CreateNode(ctx, "project", "video")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +91,9 @@ func TestAddNodeReferencesBatchAssignsRolesInCallerOrder(t *testing.T) {
 	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
-	first, _ := nodes.CreateNode(ctx, "project", "image")
-	second, _ := nodes.CreateNode(ctx, "project", "image")
-	third, _ := nodes.CreateNode(ctx, "project", "image")
+	first, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	second, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	third, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err := nodes.AddNodeReference(ctx, second.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -135,9 +135,9 @@ func TestAddNodeReferencesBatchMergesLiveEdgeWithoutSlot(t *testing.T) {
 	ctx := context.Background()
 	store, _, changes, nodes, _ := newTestNodeStore(t)
 
-	target, _ := nodes.CreateNode(ctx, "project", "image")
-	slotted, _ := nodes.CreateNode(ctx, "project", "text")
-	edgeOnly, _ := nodes.CreateNode(ctx, "project", "text")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	slotted, _ := nodes.CreateNodeForTest(ctx, "project", "text")
+	edgeOnly, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	if err := nodes.AddNodeReference(ctx, slotted.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestAddNodeReferencesBatchMergesLiveEdgeWithoutSlot(t *testing.T) {
 	}
 
 	// 已有实时边在下一次真实新增时合并进草稿槽位，槽位在新增源之前
-	fresh, _ := nodes.CreateNode(ctx, "project", "text")
+	fresh, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	_, added, err = nodes.AddNodeReferencesCaptured(ctx, []string{edgeOnly.ID, fresh.ID}, target.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -185,9 +185,9 @@ func TestAddNodeReferencesBatchRollsBackOnInvalidSource(t *testing.T) {
 	ctx := context.Background()
 	_, _, changes, nodes, _ := newTestNodeStore(t)
 
-	target, _ := nodes.CreateNode(ctx, "project", "image")
-	valid, _ := nodes.CreateNode(ctx, "project", "text")
-	otherProject, _ := nodes.CreateNode(ctx, "other-project", "text")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	valid, _ := nodes.CreateNodeForTest(ctx, "project", "text")
+	otherProject, _ := nodes.CreateNodeForTest(ctx, "other-project", "text")
 
 	revisionBefore := requireConfigRevision(t, ctx, nodes, target.ID)
 	notifications, unsubscribe := countNodeUpdated(changes, target.ID)
@@ -216,8 +216,8 @@ func TestAddNodeReferencesBatchSkipsSelfAndNoOp(t *testing.T) {
 	ctx := context.Background()
 	store, _, changes, nodes, _ := newTestNodeStore(t)
 
-	target, _ := nodes.CreateNode(ctx, "project", "image")
-	source, _ := nodes.CreateNode(ctx, "project", "text")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	source, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -252,8 +252,8 @@ func TestAddNodeReferencesBatchAllowsTaskLockedTarget(t *testing.T) {
 	ctx := context.Background()
 	store, _, _, nodes, _ := newTestNodeStore(t)
 
-	target, _ := nodes.CreateNode(ctx, "project", "image")
-	source, _ := nodes.CreateNode(ctx, "project", "text")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	source, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{
 		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('batch-locked',?,?,'image','running','provider','model','text-to-image',1,1)`,
 		Args: []any{"project", target.ID},
@@ -275,15 +275,15 @@ func TestRemoveNodeReferencesBatchRenormalizesRemainingSlots(t *testing.T) {
 	ctx := context.Background()
 	_, _, changes, nodes, _ := newTestNodeStore(t)
 
-	target, _ := nodes.CreateNode(ctx, "project", "video")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "video")
 	config, _ := nodes.GetNodeConfig(ctx, target.ID)
 	config.InputMode = "first-last-frame"
 	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
-	first, _ := nodes.CreateNode(ctx, "project", "image")
-	second, _ := nodes.CreateNode(ctx, "project", "image")
-	third, _ := nodes.CreateNode(ctx, "project", "image")
+	first, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	second, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	third, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 	if _, _, err := nodes.AddNodeReferencesCaptured(ctx, []string{first.ID, second.ID, third.ID}, target.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestAddNodeReferencesBatchResolvesMissingSlotExistingImageSourceType(t *tes
 	ctx := context.Background()
 	store, _, _, nodes, _ := newTestNodeStore(t)
 
-	target, err := nodes.CreateNode(ctx, "project", "video")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,9 +336,9 @@ func TestAddNodeReferencesBatchResolvesMissingSlotExistingImageSourceType(t *tes
 		t.Fatal(err)
 	}
 
-	existingA, _ := nodes.CreateNode(ctx, "project", "image")
-	sourceB, _ := nodes.CreateNode(ctx, "project", "image")
-	sourceC, _ := nodes.CreateNode(ctx, "project", "image")
+	existingA, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	sourceB, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	sourceC, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 	if _, err := store.Transaction(ctx, []sqlite.Statement{
 		{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{existingA.ID, target.ID}},
 	}); err != nil {

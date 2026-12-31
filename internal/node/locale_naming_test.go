@@ -36,19 +36,19 @@ func TestNodeDefaultNamesFollowLocaleAndFreeze(t *testing.T) {
 			setNodeTestLocale(t, tc.tag)
 			_, assets, _, nodes, _ := newTestNodeStore(t)
 			projectID := "locale-create-" + tc.tag
-			txt, err := nodes.CreateNode(ctx, projectID, "text")
+			txt, err := nodes.CreateNodeForTest(ctx, projectID, "text")
 			if err != nil {
 				t.Fatal(err)
 			}
-			img, err := nodes.CreateNode(ctx, projectID, "image")
+			img, err := nodes.CreateNodeForTest(ctx, projectID, "image")
 			if err != nil {
 				t.Fatal(err)
 			}
-			vid, err := nodes.CreateNode(ctx, projectID, "video")
+			vid, err := nodes.CreateNodeForTest(ctx, projectID, "video")
 			if err != nil {
 				t.Fatal(err)
 			}
-			audio, err := nodes.CreateNode(ctx, projectID, "audio")
+			audio, err := nodes.CreateNodeForTest(ctx, projectID, "audio")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,14 +60,14 @@ func TestNodeDefaultNamesFollowLocaleAndFreeze(t *testing.T) {
 			if err != nil || renamed.Name != tc.text || !renamed.NameIsAuto {
 				t.Fatalf("blank rename = %#v, err=%v", renamed, err)
 			}
-			img2, err := nodes.CreateNode(ctx, projectID, "image")
+			img2, err := nodes.CreateNodeForTest(ctx, projectID, "image")
 			if err != nil || img2.Name != tc.image2 {
 				t.Fatalf("second image = %#v, err=%v", img2, err)
 			}
 
 			mechanicalProject := "locale-mechanical-" + tc.tag
 			clip := importTestImage(t, assets, mechanicalProject, "kurobako-clipboard-123.png", 4, 3)
-			empty, err := nodes.CreateNode(ctx, mechanicalProject, "image")
+			empty, err := nodes.CreateNodeForTest(ctx, mechanicalProject, "image")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -88,11 +88,11 @@ func TestNodeDefaultNamesFollowLocaleAndFreeze(t *testing.T) {
 					t.Fatalf("existing node name changed after locale switch = %#v, err=%v", got, err)
 				}
 			}
-			otherTxt, err := nodes.CreateNode(ctx, projectID, "text")
+			otherTxt, err := nodes.CreateNodeForTest(ctx, projectID, "text")
 			if err != nil {
 				t.Fatal(err)
 			}
-			otherImg, err := nodes.CreateNode(ctx, projectID, "image")
+			otherImg, err := nodes.CreateNodeForTest(ctx, projectID, "image")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -187,7 +187,7 @@ func TestArchivedPromptFallbackLabelFreezesLocaleAtSubmission(t *testing.T) {
 			mechanical := importTestImage(t, f.assets, "project", "media-123.png", 6, 4)
 
 			prepare := func() (node.Node, string) {
-				target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+				target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -294,7 +294,7 @@ func TestEvaluatedPrivateParameterLabelsFollowLocale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := nodes.CreateNode(ctx, "project", "video")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 	if err != nil {
 		t.Fatal(err)
 	}

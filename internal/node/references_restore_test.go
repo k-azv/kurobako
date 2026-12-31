@@ -190,7 +190,7 @@ func TestRestoreNodeReferencesRollsBackInvalidBatch(t *testing.T) {
 	ctx := f.ctx
 	target := f.createNode(t, "image")
 	valid := f.createNode(t, "image")
-	otherProject, err := f.nodes.CreateNode(ctx, "other-project", "image")
+	otherProject, err := f.nodes.CreateNodeForTest(ctx, "other-project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

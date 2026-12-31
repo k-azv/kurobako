@@ -26,16 +26,16 @@ func TestPreviewConfigOverwriteVersionAndSavedPrompt(t *testing.T) {
 	pid := providerState.Providers[0].ID
 	model := catalog.ResolveModelForNode(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
 
-	target, err := nodes.CreateNode(ctx, "project", "image")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := nodes.CreateNode(ctx, "project", "image")
+	source, err := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
 	wireImg := importTestImage(t, assets, "project", "wire.png", 4, 4)
-	if _, err := nodes.SetNodeContent(ctx, source.ID, wireImg.ID); err != nil {
+	if _, err := nodes.FillEmptyNodeFromAsset(ctx, source.ID, wireImg.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
@@ -230,7 +230,7 @@ func TestPreviewConfigOverwriteModelStatusTriState(t *testing.T) {
 		t.Fatalf("providers = %#v, err=%v", providerState, err)
 	}
 	summary := providerState.Providers[0]
-	target, err := nodes.CreateNode(ctx, "project", "image")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,17 +318,16 @@ func TestApplyEntriesRejectStaleWireSignatureAndEmptySignature(t *testing.T) {
 	}
 	pid := providerState.Providers[0].ID
 	model := catalog.ResolveModelForNode(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
-	target, err := nodes.CreateNode(ctx, "project", "image")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := nodes.CreateNode(ctx, "project", "image")
+	source, err := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
 	first := importTestImage(t, assets, "project", "first.png", 4, 4)
-	second := importTestImage(t, assets, "project", "second.png", 4, 4)
-	if _, err := nodes.SetNodeContent(ctx, source.ID, first.ID); err != nil {
+	if _, err := nodes.FillEmptyNodeFromAsset(ctx, source.ID, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
@@ -381,9 +380,7 @@ func TestApplyEntriesRejectStaleWireSignatureAndEmptySignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 上游源节点替换内容后目标配置 revision 不变，但实时水合后的 wire_signature 已过期
-	if _, err := nodes.SetNodeContent(ctx, source.ID, second.ID); err != nil {
-		t.Fatal(err)
-	}
+	replaceTestNodeImage(t, nodes, source.ID, "second.png", 5, 5)
 	if _, err := nodes.ApplySavedPrompt(ctx, target.ID, preview.Basis.Revision, preview.Basis.WireSignature, "prompt-1"); !errors.Is(err, node.ErrConfigRevisionConflict) {
 		t.Fatalf("stale saved prompt err = %v", err)
 	}
@@ -428,7 +425,7 @@ func TestApplyEntriesRejectStaleWireSignatureAndEmptySignature(t *testing.T) {
 	}
 
 	// 槽位角色变化即使 revision 不变也必须使旧 wire_signature 失效
-	roleTarget, err := nodes.CreateNode(ctx, "project", "image")
+	roleTarget, err := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

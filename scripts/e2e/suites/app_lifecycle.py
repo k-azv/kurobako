@@ -124,16 +124,16 @@ def _si_create_workspace(automation: Automation, config: Path) -> dict[str, Any]
             return true;
           }
         };
-        const missingTaskRejected = await checkErr('Generation.GetTask', ['missing-task'], '"code":"task_not_found"');
+        const missingNodeRejected = await checkErr('Nodes.GetNode', ['missing-node'], '"code":"node_not_found"');
         const submitRejected = await checkErr('Nodes.SubmitNodeTask', [canvasNode.node.id], '');
-        return {project:project.id,node:node.id,canvasNode:canvas.nodes[0].node.id,projectRead:projectRead.id,taskCount:tasks.length,missingTaskRejected,submitRejected};
+        return {project:project.id,node:node.id,canvasNode:canvas.nodes[0].node.id,projectRead:projectRead.id,taskCount:tasks.length,missingNodeRejected,submitRejected};
         """
     )
     if (
         persisted["node"] != persisted["canvasNode"]
         or persisted["projectRead"] != persisted["project"]
         or persisted["taskCount"] != 0
-        or not persisted["missingTaskRejected"]
+        or not persisted["missingNodeRejected"]
         or not persisted["submitRejected"]
     ):
         raise AssertionError(f"real binding checks failed: {persisted}")

@@ -3,7 +3,6 @@ package generation
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"path/filepath"
 	"strconv"
@@ -13,12 +12,6 @@ import (
 )
 
 const mediaSniffLimit = 512
-
-func CompilePrompt(prompt []asset.ArchivedPromptToken, inputs []MediaInput) (string, error) {
-	return CompilePromptWithLabels(prompt, inputs, func(input MediaInput, number int) string {
-		return fmt.Sprintf("{{%s %d}}", input.Kind, number)
-	})
-}
 
 // 编号按请求中各类型的输入顺序分配，提示词中的引用顺序和重复次数不影响编号
 func CompilePromptWithLabels(prompt []asset.ArchivedPromptToken, inputs []MediaInput, format func(MediaInput, int) string) (string, error) {

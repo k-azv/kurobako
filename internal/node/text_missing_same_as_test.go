@@ -65,7 +65,7 @@ func TestMissingTextSameAsReferenceStillResolvesEvaluatesAndSubmits(t *testing.T
 		t.Fatalf("resolved missing-reference reasoning = %#v", reasoning)
 	}
 
-	target, err := f.nodes.CreateNode(ctx, "project", "text")
+	target, err := f.nodes.CreateNodeForTest(ctx, "project", "text")
 	if err != nil {
 		t.Fatal(err)
 	}

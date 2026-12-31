@@ -11,6 +11,10 @@ import (
 	"testing"
 )
 
+func readFontMetricRatio(filePath string, rawIndex int64) float64 {
+	return readOverlayFontMetrics(filePath, rawIndex).metricRatio
+}
+
 func TestOverlayFontCatalogParsingAndSorting(t *testing.T) {
 	t.Parallel()
 

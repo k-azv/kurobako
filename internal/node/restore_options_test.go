@@ -28,7 +28,7 @@ func TestRestoreNodesStatementsRequirePrimaryAsset(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		created, err := nodes.CreateNode(ctx, "project", "text")
+		created, err := nodes.CreateNodeForTest(ctx, "project", "text")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,12 +59,12 @@ func TestRestoreNodesStatementsRequirePrimaryAsset(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		created, err := nodes.CreateNode(ctx, "project", "image")
+		created, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
 		primary := importTestImage(t, assets, "project", "primary.png", 4, 3)
-		if _, err := nodes.SetNodeContent(ctx, created.ID, primary.ID); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, created.ID, primary.ID); err != nil {
 			t.Fatal(err)
 		}
 		plan := deleteSelectionPlanForTest(t, ctx, store, nodes, created.ID)
@@ -87,7 +87,7 @@ func TestRestoreNodesStatementsRequirePrimaryAsset(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		created, err := nodes.CreateNode(ctx, "project", "image")
+		created, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}

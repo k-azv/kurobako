@@ -58,7 +58,7 @@ func TestSubmitNodeTaskDesignSheetExpansionReuseDedupAndMetadataIsolation(t *tes
 	})
 
 	recorder := testkit.NewChangeRecorder(t, f.changes)
-	target, err := f.nodes.CreateNode(f.ctx, dstProj.ID, "image")
+	target, err := f.nodes.CreateNodeForTest(f.ctx, dstProj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestSubmitNodeTaskDesignSheetRollbackAndMusicLyricsSeparation(t *testing.T)
 	})
 
 	// 1. Failing submit (missing music-2.5 lyrics) must leave zero project_assets rows in dstProj.
-	audNode, err := f.nodes.CreateNode(f.ctx, dstProj.ID, "audio")
+	audNode, err := f.nodes.CreateNodeForTest(f.ctx, dstProj.ID, "audio")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestSubmitNodeTaskDesignSheetRollbackAndMusicLyricsSeparation(t *testing.T)
 		t.Fatal("expected music-2.5 submit without real lyrics node to fail")
 	}
 	// Image node failing on quota must also leave zero reused project_assets in dstProj.
-	imgNode, err := f.nodes.CreateNode(f.ctx, dstProj.ID, "image")
+	imgNode, err := f.nodes.CreateNodeForTest(f.ctx, dstProj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestSubmitNodeTaskDesignSheetRollbackAndMusicLyricsSeparation(t *testing.T)
 	}
 
 	// 2. Adding a real unreferenced lyrics text node lets music-2.5 succeed with sheet description as style prompt.
-	lyrics, err := f.nodes.CreateNode(f.ctx, dstProj.ID, "text")
+	lyrics, err := f.nodes.CreateNodeForTest(f.ctx, dstProj.ID, "text")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestSubmitNodeTaskDesignSheetRollbackAndMusicLyricsSeparation(t *testing.T)
 	}
 
 	// 3. Inline @pure-desc on an image node with empty editor text compiles directly to description text.
-	textImg, err := f.nodes.CreateNode(f.ctx, dstProj.ID, "image")
+	textImg, err := f.nodes.CreateNodeForTest(f.ctx, dstProj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestDesignSheetOverwritePreviewCopyAndDeleteRestore(t *testing.T) {
 	})
 
 	// 1. Copy/paste retains live sheet with fresh SlotID and skips deleted sheet with orphan fallback label.
-	src, err := f.nodes.CreateNode(ctx, "project", "image")
+	src, err := f.nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func TestDesignSheetOverwritePreviewCopyAndDeleteRestore(t *testing.T) {
 	}
 
 	// 3. Overwrite preview reports live sheet name in Replaced and PromptBefore.
-	defaultImg, err := f.nodes.CreateNode(ctx, "project", "image")
+	defaultImg, err := f.nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestDesignSheetOverwritePreviewCopyAndDeleteRestore(t *testing.T) {
 	if len(ovrPreview.PromptBefore) != 1 || ovrPreview.PromptBefore[0].FallbackLabel != "林夏" {
 		t.Fatalf("prompt_before should resolve live sheet name, got %+v", ovrPreview.PromptBefore)
 	}
-	wireSrc, err := f.nodes.CreateNode(ctx, "project", "image")
+	wireSrc, err := f.nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

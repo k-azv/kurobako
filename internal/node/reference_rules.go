@@ -225,11 +225,6 @@ func buildConfigReferenceAdmission(mode generation.ModeSpec, inputs []generation
 	return admission
 }
 
-func evaluateReferenceAdmission(admission ConfigReferenceAdmission, kind string, reservedKinds map[string]int) ConfigReferenceAdmissionResult {
-	result, _ := evaluateReferenceAdmissionResult(admission, kind, reservedKinds)
-	return result
-}
-
 const (
 	admissionReasonNotLoaded         = "not_loaded"
 	admissionReasonTextNotAccepted   = "text_not_accepted"

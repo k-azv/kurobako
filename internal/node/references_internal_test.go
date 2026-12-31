@@ -9,6 +9,11 @@ import (
 	"github.com/k-azv/kurobako/internal/generation"
 )
 
+func evaluateReferenceAdmission(admission ConfigReferenceAdmission, kind string, reservedKinds map[string]int) ConfigReferenceAdmissionResult {
+	result, _ := evaluateReferenceAdmissionResult(admission, kind, reservedKinds)
+	return result
+}
+
 func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 	t.Parallel()
 	t.Run("explicit_zero_limit", func(t *testing.T) {

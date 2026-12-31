@@ -51,13 +51,16 @@ def verify_batch_export_flow(
     v1_asset = dom.import_node_media(automation, img_primary, v1_path)
     temp_node = dom.add_node_at(automation, "image", 920, 440)
     v2_asset = dom.import_node_media(automation, temp_node, v2_path)
-    automation.eval(
-        f"for (const aid of {json.dumps([v1_asset, v2_asset])}) {{"
-        f"await window.mygo.call('Assets.RecordAssetMetadata', {{asset_id:aid,project_id:{json.dumps(export_project)},"
-        f"provider_id:{json.dumps(provider_id)},model_id:'image-01',input_mode:'text-to-image',"
-        "prompt:[{type:'text',text:'batch export scene'}],params_json:'{}',created_at:0,inputs:[]});"
-        "} return true;"
-    )
+    for aid in (v1_asset, v2_asset):
+        db.insert_asset_metadata(
+            db_path,
+            asset_id=aid,
+            project_id=export_project,
+            provider_id=provider_id,
+            model_id="image-01",
+            input_mode="text-to-image",
+            prompt_text="batch export scene",
+        )
     versions = db.insert_generation_versions(db_path, img_primary, [v1_asset, v2_asset])
     dom.mygo_call(automation, "Nodes.SelectNodeVersion", img_primary, versions[-1]["id"])
     wait_for(

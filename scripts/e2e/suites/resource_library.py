@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from e2e import providers
+from e2e import db, providers
 from e2e.db import database_path_for_pid
 from e2e.dom import (
     add_node,
@@ -21,7 +21,6 @@ from e2e.dom import (
     double_click,
     get_config,
     get_node,
-    import_node_media,
     install_native_responses,
     mygo_call,
     node_context,
@@ -79,7 +78,7 @@ def _click_popup_item(automation: Automation, label: str) -> None:
 
 
 def _record_metadata(
-    automation: Automation,
+    db_path: Path,
     project_id: str,
     output_asset_id: str,
     input_asset: dict[str, Any],
@@ -87,16 +86,16 @@ def _record_metadata(
     model_id: str,
     prompt: str,
 ) -> None:
-    payload = {
-        "asset_id": output_asset_id,
-        "project_id": project_id,
-        "provider_id": provider_id,
-        "model_id": model_id,
-        "input_mode": "reference",
-        "prompt": [{"type": "text", "text": prompt}],
-        "params_json": '{"duration":"5"}',
-        "created_at": 0,
-        "inputs": [
+    db.insert_asset_metadata(
+        db_path,
+        asset_id=output_asset_id,
+        project_id=project_id,
+        provider_id=provider_id,
+        model_id=model_id,
+        input_mode="reference",
+        prompt_text=prompt,
+        params_json='{"duration":"5"}',
+        inputs=[
             {
                 "slot_index": 0,
                 "role": "reference",
@@ -107,8 +106,7 @@ def _record_metadata(
                 "removed": False,
             }
         ],
-    }
-    mygo_call(automation, "Assets.RecordAssetMetadata", payload)
+    )
 
 
 def _clear_selection(automation: Automation) -> None:
@@ -146,9 +144,10 @@ def _first_phase(
 
     ref_asset = mygo_call(automation, "Assets.ImportMediaFile", project_a, str(global_path))
     output_node = add_node(automation, "image")
-    output_asset_id = import_node_media(automation, output_node, output_path)
     model_id = get_config(automation, output_node)["model_id"]
-    _record_metadata(automation, project_a, output_asset_id, ref_asset, p1, model_id, "跨项目复用镜头提示词")
+    output_asset = mygo_call(automation, "Assets.ImportMediaFile", project_a, str(output_path))
+    _record_metadata(database_path_for_pid(pid), project_a, output_asset["id"], ref_asset, p1, model_id, "跨项目复用镜头提示词")
+    mygo_call(automation, "Nodes.FillEmptyNodeFromAsset", output_node, output_asset["id"])
     wait_until(lambda: get_node(automation, output_node)["media"].get("has_metadata") is True, "output metadata recorded")
 
     node_context(automation, output_node, "node-context-save-prompt")

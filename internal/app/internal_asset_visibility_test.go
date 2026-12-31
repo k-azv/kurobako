@@ -340,11 +340,11 @@ func TestInternalAssetReclaimAcrossConfigAndOverwriteMutations(t *testing.T) {
 	must(s.Nodes.ApplySavedPrompt(ctx, nVer.Node.ID, previewPrompt.Basis.Revision, previewPrompt.Basis.WireSignature, prompt.ID))(t)
 	assertAssetAndBlobState(t, s, gPrompt, false, false)
 
-	// 7. DeleteNode removes ungenerated node holding sole internal ref -> reclaimed.
+	// 7. DeleteCanvasSelection removes ungenerated node holding sole internal ref -> reclaimed.
 	nDel := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 400, 0))(t)
 	gDel := mustCreateInternalImage(t, s, proj.ID, "del-node-guide.png", 4, 4, 20)
 	attachIndependentRef(t, s, nDel.Node.ID, gDel)
-	mustOK(t, s.Nodes.DeleteNode(ctx, nDel.Node.ID))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{nDel.Node.ID}, nil))(t)
 	assertAssetAndBlobState(t, s, gDel, false, false)
 
 	// 8. DeleteProjectAsset cascades metadata/derivation input holding last internal ref -> reclaimed.
@@ -400,9 +400,9 @@ func TestInternalAssetReclaimGuardsAllUsageTiersAndUndo(t *testing.T) {
 	n2 := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 100, 0))(t)
 	attachIndependentRef(t, s, n1.Node.ID, gShared)
 	attachIndependentRef(t, s, n2.Node.ID, gShared)
-	mustOK(t, s.Nodes.DeleteNode(ctx, n1.Node.ID))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{n1.Node.ID}, nil))(t)
 	assertAssetAndBlobState(t, s, gShared, true, true)
-	mustOK(t, s.Nodes.DeleteNode(ctx, n2.Node.ID))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{n2.Node.ID}, nil))(t)
 	assertAssetAndBlobState(t, s, gShared, false, false)
 
 	// 2. Active task frozen input blocks reclamation even after node config slot is removed.
@@ -470,7 +470,7 @@ func TestInternalAssetReclaimGuardsAllUsageTiersAndUndo(t *testing.T) {
 	visCopy := must(s.Assets.ReuseBlobInProject(ctx, proj.ID, gBlobShared.BlobID, "visible-same-blob.png"))(t)
 	nBlob := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 400, 0))(t)
 	attachIndependentRef(t, s, nBlob.Node.ID, gBlobShared)
-	mustOK(t, s.Nodes.DeleteNode(ctx, nBlob.Node.ID))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{nBlob.Node.ID}, nil))(t)
 	assertAssetAndBlobState(t, s, gBlobShared, false, true)
 	assertAssetAndBlobState(t, s, visCopy, true, true)
 

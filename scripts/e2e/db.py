@@ -229,3 +229,45 @@ def delete_generation_versions(db_path: Path, version_ids: list[str]) -> None:
     with closing(sqlite3.connect(db_path, timeout=5)) as conn:
         conn.executemany("DELETE FROM generation_versions WHERE id=?", [(vid,) for vid in version_ids])
         conn.commit()
+
+
+def insert_asset_metadata(
+    db_path: Path,
+    *,
+    asset_id: str,
+    project_id: str,
+    provider_id: str,
+    model_id: str,
+    input_mode: str,
+    prompt_text: str,
+    params_json: str = "{}",
+    inputs: list[dict[str, Any]] | None = None,
+) -> None:
+    now = int(time.time() * 1000)
+    prompt_json = json.dumps([{"type": "text", "text": prompt_text}], ensure_ascii=False, separators=(",", ":"))
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn:
+        conn.execute(
+            "INSERT INTO asset_metadata(asset_id,project_id,provider_id,model_id,input_mode,prompt,params_json,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (asset_id, project_id, provider_id, model_id, input_mode, prompt_json, params_json, now),
+        )
+        for item in inputs or []:
+            blob_id = item.get("input_blob_id") or None
+            conn.execute(
+                "INSERT INTO asset_metadata_inputs("
+                "id,output_asset_id,project_id,slot_index,role,kind,name,input_asset_id,input_blob_id,removed"
+                ") VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    uuid.uuid4().hex.upper(),
+                    asset_id,
+                    project_id,
+                    int(item["slot_index"]),
+                    str(item["role"]),
+                    str(item["kind"]),
+                    str(item["name"]),
+                    str(item["input_asset_id"]),
+                    blob_id,
+                    1 if item.get("removed") else 0,
+                ),
+            )
+        conn.commit()

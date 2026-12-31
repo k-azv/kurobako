@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
@@ -185,7 +186,7 @@ func TestUpdateNodeLayoutValidationZeroSideEffectsAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.projects.RestoreCanvasNodes(f.ctx, proj.ID, snap); err != nil {
+	if _, err := f.projects.RestoreCanvasNodesWithOptions(f.ctx, proj.ID, snap, node.RestoreNodesOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	restoredLayouts, err := f.projects.GetCanvasLayouts(f.ctx, proj.ID, []string{imgNode.Node.ID})

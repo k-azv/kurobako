@@ -33,7 +33,7 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 	provider := createTimelineProvider(t, f, "矩阵账号")
 	seedImageNode := func(t *testing.T, proj project.Project, name string) node.Node {
 		t.Helper()
-		created, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		created, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,11 +89,11 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 
 	t.Run("delete_selection_edges_only", func(t *testing.T) {
 		proj := f.createProject(t, "矩阵-删除连线")
-		src, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		src, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		dst, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		dst, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,11 +123,11 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 
 	t.Run("add_reference", func(t *testing.T) {
 		proj := f.createProject(t, "矩阵-添加引用")
-		src, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		src, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		dst, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		dst, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,15 +143,15 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 
 	t.Run("add_references", func(t *testing.T) {
 		proj := f.createProject(t, "矩阵-批量引用")
-		src1, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		src1, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		src2, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		src2, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		dst, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		dst, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,11 +167,11 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 
 	t.Run("remove_reference", func(t *testing.T) {
 		proj := f.createProject(t, "矩阵-移除引用")
-		src, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		src, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		dst, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		dst, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,13 +192,10 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 		proj := f.createProject(t, "矩阵-节点内容")
 		target := seedImageNode(t, proj, "content")
 		first := f.importPNG(t, proj.ID, "matrix-first.png", 1)
-		second := f.importPNG(t, proj.ID, "matrix-second.png", 2)
-		if _, err := f.nodes.SetNodeContent(f.ctx, target.ID, first.ID); err != nil {
+		if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, target.ID, first.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SetNodeContent(f.ctx, target.ID, second.ID); err != nil {
-			t.Fatal(err)
-		}
+		f.replaceImageMedia(t, target.ID, "matrix-second.png", 6, 4)
 		res, err := f.undo.Undo(f.ctx, proj.ID)
 		if err != nil || !res.Applied || res.Kind != undo.KindNodeContent ||
 			res.TargetNodeID != target.ID || res.OpensConfig {
@@ -208,7 +205,7 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 
 	t.Run("text_body", func(t *testing.T) {
 		proj := f.createProject(t, "矩阵-文本正文")
-		created, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+		created, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -375,7 +372,7 @@ func TestUndoSelectVersionMatchingConfigDetectsExternalDrift(t *testing.T) {
 	seedMatchingSwitch := func(t *testing.T, name string, shade uint8) (project.Project, node.Node) {
 		t.Helper()
 		proj := f.createProject(t, name)
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -530,7 +527,7 @@ func TestUndoRetryRetainExposesOnlyFinalStateAndSerializesWrites(t *testing.T) {
 	f := newUndoFixture(t)
 	provider := createTimelineProvider(t, f, "重试保留账号")
 	proj := f.createProject(t, "重试保留")
-	target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +542,7 @@ func TestUndoRetryRetainExposesOnlyFinalStateAndSerializesWrites(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	other, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	other, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -703,7 +700,7 @@ func TestUndoVersionSwitchWriteLockSnapshotProtectsAsyncOutput(t *testing.T) {
 
 	t.Run("select_version", func(t *testing.T) {
 		proj := f.createProject(t, "版本快照-单选")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -745,7 +742,7 @@ func TestUndoVersionSwitchWriteLockSnapshotProtectsAsyncOutput(t *testing.T) {
 
 	t.Run("select_version_with_config", func(t *testing.T) {
 		proj := f.createProject(t, "版本快照-组合")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -816,18 +813,15 @@ func TestUndoRestoresCommittedTransactionDespiteContextCancelOnPublish(t *testin
 
 	t.Run("node_content", func(t *testing.T) {
 		proj := f.createProject(t, "提交后取消-内容")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
 		first := f.importPNG(t, proj.ID, "cancel-first.png", 1)
-		second := f.importPNG(t, proj.ID, "cancel-second.png", 2)
-		if _, err := f.nodes.SetNodeContent(f.ctx, target.ID, first.ID); err != nil {
+		if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, target.ID, first.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SetNodeContent(f.ctx, target.ID, second.ID); err != nil {
-			t.Fatal(err)
-		}
+		f.replaceImageMedia(t, target.ID, "cancel-second.png", 6, 4)
 		res, err := runUndoCancelOnPublish(t, proj.ID, target.ID)
 		if err != nil || !res.Applied || res.Kind != undo.KindNodeContent || res.State.CanUndo {
 			t.Fatalf("node_content undo with cancel = %#v, err=%v", res, err)
@@ -840,7 +834,7 @@ func TestUndoRestoresCommittedTransactionDespiteContextCancelOnPublish(t *testin
 
 	t.Run("text_body", func(t *testing.T) {
 		proj := f.createProject(t, "提交后取消-正文")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -859,7 +853,7 @@ func TestUndoRestoresCommittedTransactionDespiteContextCancelOnPublish(t *testin
 
 	t.Run("select_version_with_config", func(t *testing.T) {
 		proj := f.createProject(t, "提交后取消-版本")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -889,7 +883,7 @@ func TestUndoRestoresCommittedTransactionDespiteContextCancelOnPublish(t *testin
 
 	t.Run("change_node_type", func(t *testing.T) {
 		proj := f.createProject(t, "提交后取消-类型")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}

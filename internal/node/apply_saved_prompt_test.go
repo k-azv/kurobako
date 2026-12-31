@@ -28,7 +28,7 @@ func TestApplySavedPromptSharesBlobAndHydrates(t *testing.T) {
 			},
 		}, nil
 	}))
-	target, _ := nodes.CreateNode(ctx, "target-project", "image")
+	target, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 	saved, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "[]", "prompt")
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +70,8 @@ func TestApplySavedPromptPreservesWiresAndDeduplicates(t *testing.T) {
 	_, assets, _, nodes, _ := newTestNodeStore(t)
 	source := importTestImage(t, assets, "source-project", "wire-source.png", 6, 4)
 	oldIndep := importTestImage(t, assets, "source-project", "old-independent.png", 3, 2)
-	target, _ := nodes.CreateNode(ctx, "target-project", "video")
-	sourceNode, _ := nodes.CreateNode(ctx, "target-project", "image")
+	target, _ := nodes.CreateNodeForTest(ctx, "target-project", "video")
+	sourceNode, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 	attachTestLibraryItems(nodes, map[string]node.LibraryItemMedia{
 		"wire-source-item":     {ID: "wire-source-item", Scope: "global", Kind: "image", Name: "源图", BlobID: source.BlobID},
 		"old-independent-item": {ID: "old-independent-item", Scope: "global", Kind: "image", Name: "旧独立", BlobID: oldIndep.BlobID},
@@ -116,7 +116,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		store, assets, _, nodes, _ := newTestNodeStoreWithCatalog(t, nil)
 		existing := importTestImage(t, assets, "source-project", "existing.png", 4, 4)
 		rejected := importTestImage(t, assets, "source-project", "rejected.png", 5, 3)
-		target, _ := nodes.CreateNode(ctx, "target-project", "image")
+		target, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 		attachTestLibraryItems(nodes, map[string]node.LibraryItemMedia{
 			"existing-item": {ID: "existing-item", Scope: "global", Kind: "image", Name: "现有", BlobID: existing.BlobID},
 		}, errors.New("scope mismatch"))
@@ -149,7 +149,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "附件", BlobID: source.BlobID}},
 			}, nil
 		}))
-		target, _ := nodes.CreateNode(ctx, "target-project", "image")
+		target, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 		if _, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "[]", "prompt"); err == nil {
 			t.Fatal("invalid params JSON accepted")
 		}
@@ -180,7 +180,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "附件", BlobID: source.BlobID}},
 			}, nil
 		}))
-		target, _ := nodes.CreateNode(ctx, "target-project", "image")
+		target, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 		applied, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "[]", "prompt")
 		if err != nil || applied.Evaluated.ModelStatus != node.ModelStatusUnavailable ||
 			promptText(applied.Prompt) != "保留的提示词" || applied.Params["resolution"] != "1K" ||
@@ -204,9 +204,9 @@ func TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef(t *testi
 	_, assets, _, nodes, _ := newTestNodeStoreWithCatalog(t, catalog)
 
 	shared := importTestImage(t, assets, "source-project", "hero.png", 6, 4)
-	target, _ := nodes.CreateNode(ctx, "target-project", "video")
-	wireNodeA, _ := nodes.CreateNode(ctx, "target-project", "image")
-	wireNodeB, _ := nodes.CreateNode(ctx, "target-project", "image")
+	target, _ := nodes.CreateNodeForTest(ctx, "target-project", "video")
+	wireNodeA, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
+	wireNodeB, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 	attachTestLibraryItems(nodes, map[string]node.LibraryItemMedia{
 		"shared-item": {ID: "shared-item", Scope: "global", Kind: "image", Name: "主角", BlobID: shared.BlobID},
 	}, errors.New("scope mismatch"))

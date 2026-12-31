@@ -149,7 +149,7 @@ describe("saved prompt config application", () => {
     });
 
     await expect(actions.applyLibraryPrompt(savedPrompt, undefined)).resolves.toBe("applied");
-    expect(calls.filter(([name]) => name === "Projects.DeleteCanvasNodes")).toEqual([]);
+    expect(calls.filter(([name]) => name === "Projects.DeleteCanvasSelection")).toEqual([]);
     expect(notices).toEqual(["提示词节点已添加到画布，但画布刷新失败：媒体操作失败，请重试"]);
   });
 

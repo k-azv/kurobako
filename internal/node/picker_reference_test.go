@@ -45,7 +45,7 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 		t.Helper()
 		n := f.createNode(t, "image")
 		img := f.importImage(t, name)
-		filled, err := f.nodes.SetNodeContent(ctx, n.ID, img.ID)
+		filled, err := f.nodes.FillEmptyNodeFromAsset(ctx, n.ID, img.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +54,7 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 	createFilledText := func(body string) node.Node {
 		t.Helper()
 		n := f.createNode(t, "text")
-		filled, err := f.nodes.FillEmptyTextNode(ctx, n.ID, body)
+		filled, err := f.nodes.UpdateTextNodeBody(ctx, n.ID, body)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +84,7 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		crossProjectSrc, err := f.nodes.CreateNode(ctx, "other-project", "image")
+		crossProjectSrc, err := f.nodes.CreateNodeForTest(ctx, "other-project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -275,7 +275,7 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 
 		audNode := f.createNode(t, "audio")
 		aud := importTestAudioWAV(t, f.assets, "project", "omni-aud.wav")
-		if _, err := f.nodes.SetNodeContent(ctx, audNode.ID, aud.ID); err != nil {
+		if _, err := f.nodes.FillEmptyNodeFromAsset(ctx, audNode.ID, aud.ID); err != nil {
 			t.Fatal(err)
 		}
 		_, err = f.nodes.AddPickerNodeReference(ctx, audNode.ID, target.ID)

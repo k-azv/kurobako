@@ -127,7 +127,7 @@ func TestSubmitVideoOverlayWatermarkDerivationEdgesUndoCloneAndDeletion(t *testi
 
 	// Clear cloud lock so canvas source deletion can proceed for Tier 2 check.
 	mustExec(t, s.Store, sqlite.Statement{SQL: `DELETE FROM generation_tasks WHERE id='wm-src-lock'`})
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID, wmNode.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID, wmNode.Node.ID}, nil))(t)
 	vidTier2 := must(s.Assets.DeleteProjectAsset(ctx, historicalVideo.ID, nil, false))(t)
 	if vidTier2.Deleted || vidTier2.BlockedTier != asset.UsageTierDetachable ||
 		!slices.ContainsFunc(vidTier2.Usages, func(u asset.AssetUsage) bool {
@@ -420,7 +420,7 @@ func TestSubmitVideoOverlayWatermarkLibraryReuseAtomicityGuardsAndDeletedSource(
 	}
 
 	// Delete source node mid-job, withdraw job2, release ffmpeg -> job1 lands at frozen bounds without dangling edge.
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	must(s.Catalog.WithdrawTask(ctx, job2.ID))(t)
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 

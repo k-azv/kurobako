@@ -210,7 +210,7 @@ func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
 	target := f.createNode(t, "image")
 	source := f.createNode(t, "image")
 	image := f.importImage(t, "revived.png")
-	if _, err := f.nodes.SetNodeContent(f.ctx, source.ID, image.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, source.ID, image.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.nodes.AddNodeReference(f.ctx, source.ID, target.ID); err != nil {
@@ -299,7 +299,7 @@ func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
 		t.Fatal(err)
 	}
 	image := importTestImage(t, f.assets, "project", "submit-ref.png", 5, 4)
-	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

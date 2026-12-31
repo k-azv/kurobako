@@ -4,7 +4,7 @@
 
 ## 定位与分工
 
-语法、类型、复杂度、格式化、样式、导入边界、测试卫生与死代码由工具自动守卫，以 [package.json](package.json) 的 `bun run check` 及各配置文件为准；本文件只记录工具无法强制的架构与设计标准；源码注释原则见 [AGENTS.md](AGENTS.md#注释与接口契约)
+语法、类型、复杂度、格式化、样式、导入边界、测试卫生与死代码由工具自动守卫，以 [package.json](package.json) 的 `bun run check`、`bun run check:reachability`（桌面 IPC 前端引用与 Go 全程序生产可达性，随 `bun run verify:full` 与 CI 强制执行，零白名单）及各配置文件为准；本文件只记录工具无法强制的架构与设计标准；源码注释原则见 [AGENTS.md](AGENTS.md#注释与接口契约)
 
 ## 架构与状态边界
 

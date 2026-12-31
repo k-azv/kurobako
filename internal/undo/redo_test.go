@@ -169,7 +169,7 @@ func TestRedoRenameWorksWhileTaskLockedAndConsumesDeletedNode(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{created.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{created.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := f.undo.Redo(f.ctx, proj.ID); err == nil || res.Applied {
@@ -202,7 +202,7 @@ func TestRedoMovePartialAndMissingTargets(t *testing.T) {
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied {
 		t.Fatalf("undo move = %#v, err=%v", res, err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{nodeB.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{nodeB.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	redone, err := f.undo.Redo(f.ctx, proj.ID)
@@ -230,7 +230,7 @@ func TestRedoMovePartialAndMissingTargets(t *testing.T) {
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied {
 		t.Fatalf("undo second move = %#v, err=%v", res, err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{nodeA.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{nodeA.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	skipped, err := f.undo.Redo(f.ctx, proj.ID)
@@ -555,7 +555,7 @@ func TestRedoUndoCommandTopOnlyAndUpdatedAt(t *testing.T) {
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied {
 		t.Fatalf("undo for guard test = %#v, err=%v", res, err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{created.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{created.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	markUpdatedAt(t, proj.ID, 54321)

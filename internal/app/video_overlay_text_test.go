@@ -245,7 +245,7 @@ func TestOverlayFontsAndSubmitVideoOverlayTextEndToEnd(t *testing.T) {
 	mustExec(t, s.Store, sqlite.Statement{
 		SQL: `DELETE FROM generation_tasks WHERE id='overlay-cloud-lock'`,
 	})
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	tier2 := must(s.Assets.DeleteProjectAsset(ctx, historicalVideo.ID, nil, false))(t)
 	if tier2.Deleted || tier2.BlockedTier != asset.UsageTierDetachable ||
 		!slices.ContainsFunc(tier2.Usages, func(u asset.AssetUsage) bool {
@@ -373,7 +373,7 @@ func TestSubmitVideoOverlayTextConcurrencyCancelGuardsAndDeletedSource(t *testin
 	testkit.Eventually(t, 10*time.Second, "second overlay burn started", func() bool {
 		return len(readStartedOutputNames(startLog)) == 2
 	})
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
 	finished := waitTaskWithTimeout(t, s.Catalog, keepJob.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {

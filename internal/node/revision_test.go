@@ -19,7 +19,7 @@ func TestConfigDefaultsRevisionAndConfigPersistence(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store, _, _, nodes, _ := newTestNodeStore(t)
-	video, _ := nodes.CreateNode(ctx, "project", "video")
+	video, _ := nodes.CreateNodeForTest(ctx, "project", "video")
 	config, _ := nodes.GetNodeConfig(ctx, video.ID)
 	if config.Revision != 0 || config.ExpectedRevision != 0 ||
 		config.ProviderName != "MiniMax 测试账号" || config.Evaluated.ModelStatus != node.ModelStatusAvailable ||
@@ -76,14 +76,14 @@ func TestConfigEdgeProviderAndKindValidation(t *testing.T) {
 		ctx := context.Background()
 		_, _, _, nodes, catalog := newTestNodeStore(t)
 
-		video, _ := nodes.CreateNode(ctx, "project", "video")
+		video, _ := nodes.CreateNodeForTest(ctx, "project", "video")
 		vd, _ := nodes.GetNodeConfig(ctx, video.ID)
 		vd.ModelID = "MiniMax-H3-Image"
 		if _, err := nodes.SaveNodeConfig(ctx, video.ID, vd); err == nil {
 			t.Fatal("image model accepted on video node")
 		}
 
-		txt, _ := nodes.CreateNode(ctx, "project", "text")
+		txt, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 		config, _ := nodes.GetNodeConfig(ctx, txt.ID)
 		config.Prompt = promptTokens("保留提示词")
 		saved, _ := nodes.SaveNodeConfig(ctx, txt.ID, config)
@@ -104,7 +104,7 @@ func TestConfigEdgeProviderAndKindValidation(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		_, _, _, nodes, _ := newTestNodeStoreWithCatalog(t, generation.New(nil, nil, ""))
-		img, _ := nodes.CreateNode(ctx, "project", "image")
+		img, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 		d, _ := nodes.GetNodeConfig(ctx, img.ID)
 		if d.Revision != 0 || d.ProviderID != "" || d.Evaluated.ModelStatus != node.ModelStatusUnavailable || !hasConfigIssue(d.Evaluated.SubmitErrors, "provider_required") {
 			t.Fatalf("unconfigured config = %#v", d)
@@ -123,8 +123,8 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	assets.RegisterUsageChecker(nodes)
 	rec := testkit.NewChangeRecorder(t, changes)
 
-	source, _ := nodes.CreateNode(ctx, "project", "text")
-	target, _ := nodes.CreateNode(ctx, "project", "image")
+	source, _ := nodes.CreateNodeForTest(ctx, "project", "text")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 	_ = nodes.AddNodeReference(ctx, source.ID, target.ID)
 	d, _ := nodes.GetNodeConfig(ctx, target.ID)
 	if d.Revision != 1 || len(d.References) != 1 || d.References[0].SourceNodeID != source.ID {
@@ -138,15 +138,15 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	if d, _ = nodes.GetNodeConfig(ctx, target.ID); d.Revision != 2 || len(d.References) != 0 {
 		t.Fatalf("after remove ref = %#v", d)
 	}
-	_ = nodes.DeleteNode(ctx, source.ID)
+	_ = nodes.DeleteNodeForTest(ctx, source.ID)
 	_ = nodes.AddNodeReference(ctx, target.ID, target.ID) // ignored self-ref
 
 	// Verify DeleteNode downstream cascade + notification sequence
 	rec.Reset()
-	s2, _ := nodes.CreateNode(ctx, "project", "text")
-	t2, _ := nodes.CreateNode(ctx, "project", "image")
+	s2, _ := nodes.CreateNodeForTest(ctx, "project", "text")
+	t2, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 	_ = nodes.AddNodeReference(ctx, s2.ID, t2.ID)
-	_ = nodes.DeleteNode(ctx, s2.ID)
+	_ = nodes.DeleteNodeForTest(ctx, s2.ID)
 	d2, _ := nodes.GetNodeConfig(ctx, t2.ID)
 	if d2.Revision != 2 || len(d2.References) != 0 {
 		t.Fatalf("cascade config = %#v", d2)
@@ -168,7 +168,7 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	}
 
 	// ChangeNodeType resets config & bumps revision while keeping edges
-	vTarget, _ := nodes.CreateNode(ctx, "project", "video")
+	vTarget, _ := nodes.CreateNodeForTest(ctx, "project", "video")
 	_ = nodes.AddNodeReference(ctx, t2.ID, vTarget.ID)
 	vd, _ := nodes.GetNodeConfig(ctx, vTarget.ID)
 	img := importTestImage(t, assets, "project", "config.png", 4, 3)
@@ -187,7 +187,7 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	}
 
 	// SetConfigAsset bumps revision & protects referenced asset from deletion
-	slotNode, _ := nodes.CreateNode(ctx, "project", "image")
+	slotNode, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 	aA := importTestImage(t, assets, "project", "slot-a.png", 6, 2)
 	aB := importTestImage(t, assets, "project", "slot-b.png", 6, 2)
 	_ = nodes.SetConfigAsset(ctx, slotNode.ID, "reference", aA.ID)

@@ -614,7 +614,7 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 		t.Fatalf("pending upload survived DeleteProject: err=%v", err)
 	}
 
-	// 3. 活跃任务阻断 DeleteProject/DeleteCanvasNodes 返回结构化错误且不清空撤销栈；解锁后经绑定删除并由 undoAPI 撤销恢复
+	// 3. 活跃任务阻断 DeleteProject/DeleteCanvasSelection 返回结构化错误且不清空撤销栈；解锁后经绑定删除并由 undoAPI 撤销恢复
 	activeProj := must(projAPI.CreateProject(ctx, "绑定守卫与转发"))(t)
 	pinned := must(projAPI.SetProjectPinned(ctx, activeProj.ID, true))(t)
 	if pinned.PinnedAt == nil {
@@ -632,9 +632,6 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if task := must(genAPI.GetTask(ctx, "bind-active-task"))(t); task.ID != "bind-active-task" || task.Status != generation.TaskStatusQueued {
-		t.Fatalf("generationAPI.GetTask = %#v", task)
-	}
 	if snap := must(genAPI.GetProjectTasksSnapshot(ctx, activeProj.ID, 10))(t); len(snap.ListTasks) != 1 || snap.ListTasks[0].ID != "bind-active-task" {
 		t.Fatalf("generationAPI.GetProjectTasksSnapshot = %#v", snap)
 	}
@@ -644,20 +641,20 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 	if st := must(undoBinding.State(ctx, activeProj.ID))(t); !st.CanUndo || st.Depth != 1 {
 		t.Fatalf("blocked DeleteProject cleared undo stack: %#v", st)
 	}
-	if err := projAPI.DeleteCanvasNodes(ctx, activeProj.ID, []string{lockedNode.Node.ID}); !errors.Is(err, generation.ErrNodeLocked) || !strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
-		t.Fatalf("blocked DeleteCanvasNodes = %v", err)
+	if _, err := projAPI.DeleteCanvasSelection(ctx, activeProj.ID, []string{lockedNode.Node.ID}, nil); !errors.Is(err, generation.ErrNodeLocked) || !strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("blocked DeleteCanvasSelection = %v", err)
 	}
 	if _, err := services.Store.Transaction(ctx, []sqlite.Statement{{
 		SQL: `UPDATE generation_tasks SET status='succeeded',updated_at=2 WHERE id='bind-active-task'`,
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	mustOK(t, projAPI.DeleteCanvasNodes(ctx, activeProj.ID, []string{lockedNode.Node.ID}))
+	must(projAPI.DeleteCanvasSelection(ctx, activeProj.ID, []string{lockedNode.Node.ID}, nil))(t)
 	if canvas := must(projAPI.GetCanvas(ctx, activeProj.ID))(t); len(canvas.Nodes) != 0 {
-		t.Fatalf("canvas after DeleteCanvasNodes = %#v", canvas)
+		t.Fatalf("canvas after DeleteCanvasSelection = %#v", canvas)
 	}
 	if undone := must(undoBinding.Undo(ctx, activeProj.ID))(t); !undone.Applied || undone.Kind != undo.KindDeleteSelection {
-		t.Fatalf("undoAPI.Undo after DeleteCanvasNodes = %#v", undone)
+		t.Fatalf("undoAPI.Undo after DeleteCanvasSelection = %#v", undone)
 	}
 	if canvas := must(projAPI.GetCanvas(ctx, activeProj.ID))(t); len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != lockedNode.Node.ID {
 		t.Fatalf("canvas after undoAPI.Undo = %#v", canvas)
@@ -684,9 +681,9 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 		!redoneMove.State.CanUndo || redoneMove.State.CanRedo || redoneMove.State.RedoDepth != 0 {
 		t.Fatalf("undoAPI.Redo move = %#v", redoneMove)
 	}
-	movedPositions := must(projAPI.GetCanvasPositions(ctx, moveProj.ID, []string{moveNode.Node.ID}))(t)
-	if len(movedPositions) != 1 || movedPositions[0].X != 60 || movedPositions[0].Y != 70 {
-		t.Fatalf("redone positions = %#v", movedPositions)
+	movedLayouts := must(projAPI.GetCanvasLayouts(ctx, moveProj.ID, []string{moveNode.Node.ID}))(t)
+	if len(movedLayouts) != 1 || movedLayouts[0].X != 60 || movedLayouts[0].Y != 70 {
+		t.Fatalf("redone layouts = %#v", movedLayouts)
 	}
 	emptyRedo := must(undoBinding.Redo(ctx, moveProj.ID))(t)
 	if emptyRedo.Applied || emptyRedo.State.CanRedo || emptyRedo.State.RedoDepth != 0 {

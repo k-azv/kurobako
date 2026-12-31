@@ -141,7 +141,7 @@ func TestMediaJobsAssemblyVideoSpeedUndoRedoCloneAndTierProtection(t *testing.T)
 	}
 
 	// 删除源节点后删除原视频触发 Tier 2 软保护并支持确认断链
-	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(services.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	unconfirmed := must(services.Assets.DeleteProjectAsset(ctx, video.ID, nil, false))(t)
 	if unconfirmed.Deleted || unconfirmed.BlockedTier != asset.UsageTierDetachable ||
 		len(unconfirmed.Usages) != 1 || unconfirmed.Usages[0].Kind != "derivation_input" {
@@ -236,7 +236,7 @@ func TestMediaJobsAssemblyVideoSpeedBoundsResolutionAndSharedQueue(t *testing.T)
 	mustOK(t, services.Projects.UpdateNodeLayout(ctx, proj.ID, project.NodeLayoutUpdate{
 		ID: liveSource.Node.ID, X: 200, Y: 80, Width: 420, Height: 220,
 	}))
-	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{deletedSource.Node.ID}))
+	must(services.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{deletedSource.Node.ID}, nil))(t)
 
 	// 取消在途 trim -> FIFO 释放槽位给 liveSpeedJob；撤回排队的 fadeJob
 	must(services.Catalog.CancelTask(ctx, trimJob.ID))(t)

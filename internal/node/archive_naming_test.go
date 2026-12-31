@@ -199,7 +199,7 @@ func TestArchiveFallbackLabelHumanizesMechanicalFilename(t *testing.T) {
 	f := newMiniMaxEnv(t, hookOptions(gate))
 	provider := createMiniMaxProvider(t, f, "回退命名账号", fake.URL(), "fallback-key")
 	mechanical := importTestImage(t, f.assets, "project", "media-123.png", 6, 4)
-	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestSyncArchiveAndBranchPreservesTextNodeName(t *testing.T) {
 	provider := createMiniMaxProvider(t, f, "文本输入命名账号", fake.URL(), "text-node-name-key")
 	refImg := importTestImage(t, f.assets, "project", "ref.png", 4, 4)
 
-	textSrc, err := f.nodes.CreateNode(f.ctx, "project", "text")
+	textSrc, err := f.nodes.CreateNodeForTest(f.ctx, "project", "text")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestSyncArchiveAndBranchPreservesTextNodeName(t *testing.T) {
 	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, textSrc.ID, "主角走过雨夜街道"); err != nil {
 		t.Fatal(err)
 	}
-	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

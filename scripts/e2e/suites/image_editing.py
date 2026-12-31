@@ -347,7 +347,7 @@ def _run_image_inpaint_flow(
     dom.close_viewer(automation)
 
     # 删除重绘节点后，internal 引导图仍受产出素材引用保护；删除产出素材后立即回收
-    dom.mygo_call(automation, "Projects.DeleteCanvasNodes", project_id, [inpaint_id])
+    dom.mygo_call(automation, "Projects.DeleteCanvasSelection", project_id, [inpaint_id], [])
     wait_for(
         automation,
         f"return !document.querySelector('[data-id=\"{inpaint_id}\"]');",

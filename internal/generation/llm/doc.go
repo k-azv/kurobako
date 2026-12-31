@@ -1,9 +1,8 @@
 // Package llm 实现四套标准 LLM 流式协议与仅面向文本模型的 models.dev 元数据装饰层
 //
 // 公开入口：
-//   - Register 一次性向全局 generation.Registry 注册 llm/openai_chat、llm/openai_responses、llm/anthropic_messages、llm/google_gemini 与 models.dev 装饰器
-//   - NewModelsDevCatalog 构造基于内嵌压缩快照与独立缓存文件 models_dev_cache.json 的文本模型元数据查询器
-//   - CompactModelsDevRawJSON 将上游 models.dev api.json 压缩为与运行时缓存一致的快照 JSON，内嵌快照经 go generate ./internal/generation/llm 重建
+//   - Register 一次性向全局 generation.Registry 注册 llm/openai_chat、llm/openai_responses、llm/anthropic_messages、llm/google_gemini 与基于内嵌快照和 models_dev_cache.json 的 models.dev 装饰器
+//   - CompactModelsDevRawJSON 将上游 models.dev api.json 压缩为与运行时缓存一致的快照 JSON，供运行时刷新与 go generate ./internal/generation/llm 共用
 //
 // 核心不变量：
 //   - LLMProtocol.Stream 产出 EventTextDelta、EventReasoningDelta、EventKeepalive 与 EventDone 四类事件，思考增量绝不拼入正文

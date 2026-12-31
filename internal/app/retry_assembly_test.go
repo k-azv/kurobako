@@ -57,7 +57,7 @@ func TestAssembledRetryNodeGuardsTimestampsAdoptionAndUndoBaselines(t *testing.T
 		}
 
 		// 删除节点后同样拒绝且不改任务状态
-		mustOK(t, s.Nodes.DeleteNode(ctx, target.Node.ID))
+		must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{target.Node.ID}, nil))(t)
 		_, err = s.Catalog.RetryTask(ctx, task.ID)
 		appErr, ok = platform.AsAppError(err)
 		if !ok || appErr.Code != "node_not_found" {

@@ -16,9 +16,8 @@ import (
 )
 
 var (
-	ErrUploadNotPending        = platform.NewAppError("upload_not_pending", nil)
-	ErrUploadInProgress        = platform.NewAppError("upload_in_progress", nil)
-	ErrAssetNotRemovableUpload = platform.NewAppError("upload_not_removable", nil)
+	ErrUploadNotPending = platform.NewAppError("upload_not_pending", nil)
+	ErrUploadInProgress = platform.NewAppError("upload_in_progress", nil)
 )
 
 type pendingUploadState struct {
@@ -434,41 +433,4 @@ func (service *Service) FailPendingUpload(ctx context.Context, assetID string) (
 		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "updated"})
 	}
 	return updated, nil
-}
-
-func (service *Service) CleanupFailedUpload(ctx context.Context, assetID string) error {
-	if assetID == "" {
-		return platform.NewAppError("asset_id_required", nil)
-	}
-	deleted := false
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		current, err := service.GetAsset(ctx, assetID)
-		if errors.Is(err, ErrAssetNotFound) {
-			service.unregisterPending(assetID)
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if current.Status != StatusPending && current.Status != StatusFailed {
-			return fmt.Errorf("%w: %s (%s)", ErrAssetNotRemovableUpload, assetID, current.Status)
-		}
-		results, err := service.store.Transaction(ctx, []sqlite.Statement{{
-			SQL:  "DELETE FROM project_assets WHERE id=? AND status IN (?,?)",
-			Args: []any{assetID, StatusPending, StatusFailed},
-		}})
-		if err != nil {
-			return err
-		}
-		deleted = len(results) > 0 && results[0].Changes > 0
-		service.unregisterPending(assetID)
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	if deleted && service.changes != nil {
-		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "deleted"})
-	}
-	return nil
 }

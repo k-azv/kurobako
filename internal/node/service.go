@@ -152,66 +152,6 @@ func insertNodeStatement(nodeRecord Node) sqlite.Statement {
 	}
 }
 
-func (service *Service) CreateNode(ctx context.Context, projectID, kind string) (Node, error) {
-	var created Node
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		var statements []sqlite.Statement
-		var operationErr error
-		created, statements, operationErr = service.PrepareNewNodeStatements(ctx, projectID, kind)
-		if operationErr != nil {
-			return operationErr
-		}
-		statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
-		_, operationErr = service.store.Transaction(ctx, statements)
-		return operationErr
-	})
-	if err == nil {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: created.ID, Kind: "created"})
-	}
-	return created, err
-}
-
-func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID string) ([]Node, error) {
-	var summaries []Node
-	err := service.store.WithRead(ctx, func(ctx context.Context) error {
-		var readErr error
-		summaries, readErr = service.listProjectNodeSummaries(ctx, projectID)
-		return readErr
-	})
-	if err != nil {
-		return nil, err
-	}
-	return summaries, nil
-}
-
-func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID string) ([]Node, error) {
-	rows, err := service.store.Query(ctx, `SELECT
-		id,project_id,type,name,name_is_auto,type_locked,COALESCE(current_asset_id,''),
-		COALESCE(selected_version_id,''),next_version_number
-		FROM nodes WHERE project_id=? ORDER BY rowid`, projectID)
-	if err != nil {
-		return nil, err
-	}
-	summaries := make([]Node, 0, len(rows.Values))
-	for _, row := range rows.Values {
-		summaries = append(summaries, Node{
-			ID:                row[0].(string),
-			ProjectID:         row[1].(string),
-			Type:              row[2].(string),
-			Name:              row[3].(string),
-			NameIsAuto:        row[4].(int64) != 0,
-			TypeLocked:        row[5].(int64) != 0,
-			CurrentAssetID:    row[6].(string),
-			SelectedVersionID: row[7].(string),
-			NextVersionNumber: int(row[8].(int64)),
-		})
-	}
-	if err := service.enrichNodeSummaries(ctx, projectID, summaries); err != nil {
-		return nil, err
-	}
-	return summaries, nil
-}
-
 // EnrichNodeSummaries 为已由单快照读取的节点身份行补齐版本计数、预览、引用与媒体摘要
 func (service *Service) EnrichNodeSummaries(ctx context.Context, projectID string, summaries []Node) ([]Node, error) {
 	if len(summaries) == 0 {
@@ -399,43 +339,6 @@ func snapshotFromNode(record Node) NodeContentSnapshot {
 
 func (service *Service) HasGenerationOutcomes(ctx context.Context, nodeID string) (bool, error) {
 	return generation.HasNodeGenerationOutcomes(ctx, service.store, nodeID)
-}
-
-func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (Node, error) {
-	updated, _, err := service.SetNodeContentCaptured(ctx, id, aid)
-	return updated, err
-}
-
-func (service *Service) SetNodeContentCaptured(ctx context.Context, id, aid string) (nodeRecord Node, before NodeContentSnapshot, err error) {
-	defer func() {
-		if err == nil {
-			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
-		}
-	}()
-	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
-		before = snapshotFromNode(current)
-		nodeRecord = current
-		assetRecord, operationErr := service.assets.GetAsset(ctx, aid)
-		if operationErr != nil {
-			return operationErr
-		}
-		if !assetReady(assetRecord) || rules[nodeRecord.Type].ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
-			return platform.NewAppError("node_content_incompatible", nil)
-		}
-		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{
-			{SQL: "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?", Args: []any{aid, id}},
-			platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()),
-		})
-		if operationErr == nil {
-			nodeRecord.CurrentAssetID = aid
-			nodeRecord.SelectedVersionID = ""
-			nodeRecord.TypeLocked = true
-			nodeRecord.TextBody = assetRecord.TextBody
-			nodeRecord.Media = service.assets.Preview(assetRecord)
-		}
-		return operationErr
-	})
-	return
 }
 
 const maxNodeVersionPreviews = 3
@@ -652,36 +555,6 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]asset.Ass
 		})
 	}
 	return out, nil
-}
-func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
-	affected := []string{}
-	var reclaimedAssetIDs []string
-	committed := false
-	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		plan, operationErr := service.DeleteSelectionStatements(ctx, []string{id}, nil)
-		if operationErr != nil {
-			return operationErr
-		}
-		affected = plan.AffectedNodeIDs
-		statements := plan.Statements
-		if len(statements) > 0 && len(plan.DeletedNodes) > 0 {
-			statements = append(statements, platform.TouchProjectStatement(plan.DeletedNodes[0].Node.ProjectID, time.Now().UnixMilli()))
-		}
-		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
-			return operationErr
-		}
-		committed = true
-		reclaimedAssetIDs, operationErr = service.ReclaimUnreferencedInternalAssets(ctx, plan.RemovedAssetIDs)
-		return operationErr
-	})
-	if committed {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
-		for _, targetID := range affected {
-			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
-		}
-		publishDeletedAssets(service.changes, reclaimedAssetIDs)
-	}
-	return err
 }
 
 // ReclaimUnreferencedInternalAssets 须在调用方 Store.WithWrite 内、引用移除事务提交后执行

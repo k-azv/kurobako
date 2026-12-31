@@ -59,6 +59,8 @@ STYLE_GATE_SCRIPTS = {
 GUARDRAIL_GATE_SCRIPTS = {
     "scripts/check-test-hygiene.mjs",
     "scripts/check-python-e2e-ast.py",
+    "scripts/check-ipc-usage.mjs",
+    "scripts/check-go-deadcode.mjs",
 }
 
 ARCH_GUARD_RUN = (
@@ -644,6 +646,15 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
                 )
             )
 
+    if force_full:
+        checks.append(
+            CommandStep(
+                "check:reachability",
+                ["bun", "run", "check:reachability"],
+                sqlitecore_env or None,
+            )
+        )
+
     # 前端隐式读取依赖（node:fs / createRequire）不被 bun test --changed 的静态 import 图覆盖
     implicit_tests: list[str] = []
     if not frontend_full:
@@ -848,12 +859,15 @@ def main(argv: list[str] | None = None) -> int:
         print("no changes detected; nothing to verify")
         return 0
 
-    # 全量模式复用 package.json 权威 check 命令，并串行执行检查与测试避免重任务争用
+    # 全量模式复用 package.json 权威 check 与生产可达性门禁，并串行执行检查与测试避免重任务争用
     full_check_env = (
         sqlitecore_env_override(plan.go_sqlitecore_path, plan.go_sqlitecore_source) or None
     )
     checks_to_run = (
-        [CommandStep("check:full", ["bun", "run", "check"], full_check_env)]
+        [
+            CommandStep("check:full", ["bun", "run", "check"], full_check_env),
+            CommandStep("check:reachability", ["bun", "run", "check:reachability"], full_check_env),
+        ]
         if args.full
         else plan.checks
     )

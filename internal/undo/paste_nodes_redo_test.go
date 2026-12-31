@@ -27,7 +27,7 @@ func TestPasteAndDuplicatePushSinglePasteNodesAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	assetA := f.importPNG(t, proj.ID, "a.png", 10)
-	if _, err := f.nodes.SetNodeContent(f.ctx, srcA.Node.ID, assetA.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, srcA.Node.ID, assetA.ID); err != nil {
 		t.Fatal(err)
 	}
 	srcB, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "video", 260, 40)
@@ -136,7 +136,7 @@ func TestPasteNodesUndoLockOutputGuardsAndPartialRedo(t *testing.T) {
 		t.Fatal(err)
 	}
 	assetA := f.importPNG(t, proj.ID, "a.png", 8)
-	if _, err := f.nodes.SetNodeContent(f.ctx, srcA.Node.ID, assetA.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, srcA.Node.ID, assetA.ID); err != nil {
 		t.Fatal(err)
 	}
 	srcB, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 260, 0)
@@ -144,7 +144,7 @@ func TestPasteNodesUndoLockOutputGuardsAndPartialRedo(t *testing.T) {
 		t.Fatal(err)
 	}
 	assetB := f.importPNG(t, proj.ID, "b.png", 9)
-	if _, err := f.nodes.SetNodeContent(f.ctx, srcB.Node.ID, assetB.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, srcB.Node.ID, assetB.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.nodes.AddNodeReference(f.ctx, srcA.Node.ID, srcB.Node.ID); err != nil {
@@ -207,7 +207,7 @@ func TestPasteNodesUndoLockOutputGuardsAndPartialRedo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{pastedGone.Nodes[0].Node.ID, pastedGone.Nodes[1].Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{pastedGone.Nodes[0].Node.ID, pastedGone.Nodes[1].Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	goneRes, err := f.undo.Undo(f.ctx, proj.ID)
@@ -227,7 +227,7 @@ func TestPasteNodesUndoLockOutputGuardsAndPartialRedo(t *testing.T) {
 		t.Fatalf("undo partial paste = %+v, err=%v", undone, err)
 	}
 	// 先删除仍引用 assetB 的源节点与旧副本，使 assetB 可被永久删除
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{srcB.Node.ID, copyB.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{srcB.Node.ID, copyB.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	deleteUnusedAssetForTest(t, f, assetB.ID)
@@ -247,7 +247,7 @@ func TestPasteNodesUndoLockOutputGuardsAndPartialRedo(t *testing.T) {
 	if undone, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !undone.Applied {
 		t.Fatalf("undo surviving pA = %+v, err=%v", undone, err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{srcA.Node.ID, copyA.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{srcA.Node.ID, copyA.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	deleteUnusedAssetForTest(t, f, assetA.ID)
@@ -271,7 +271,7 @@ func TestPasteAndDuplicateGroupRoundTripAndGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	assetA := f.importPNG(t, proj.ID, "ga.png", 12)
-	if _, err := f.nodes.SetNodeContent(f.ctx, srcA.Node.ID, assetA.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, srcA.Node.ID, assetA.ID); err != nil {
 		t.Fatal(err)
 	}
 	srcB, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 260, 0)
@@ -279,7 +279,7 @@ func TestPasteAndDuplicateGroupRoundTripAndGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	assetB := f.importPNG(t, proj.ID, "gb.png", 12)
-	if _, err := f.nodes.SetNodeContent(f.ctx, srcB.Node.ID, assetB.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, srcB.Node.ID, assetB.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.nodes.AddNodeReference(f.ctx, srcA.Node.ID, srcB.Node.ID); err != nil {
@@ -405,7 +405,7 @@ func TestPasteAndDuplicateGroupRoundTripAndGuards(t *testing.T) {
 			dropB = append(dropB, entry.Node.ID)
 		}
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, dropB); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, dropB, nil); err != nil {
 		t.Fatal(err)
 	}
 	deleteUnusedAssetForTest(t, f, assetB.ID)

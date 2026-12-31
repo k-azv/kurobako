@@ -100,9 +100,14 @@ def _submit_task(automation: Automation, project_id: str, node_id: str, label: s
     )
 
 
-def _wait_task_id(automation: Automation, task_id: str, predicate: Any, label: str, *, timeout: float = 60.0) -> dict[str, Any]:
+def _get_project_task(automation: Automation, project_id: str, task_id: str) -> dict[str, Any] | None:
+    snap = mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 100)
+    return next((t for t in snap.get("list_tasks", []) if t.get("id") == task_id), None)
+
+
+def _wait_task_id(automation: Automation, project_id: str, task_id: str, predicate: Any, label: str, *, timeout: float = 60.0) -> dict[str, Any]:
     return wait_until(
-        lambda: t if predicate(t := mygo_call(automation, "Generation.GetTask", task_id)) else None,
+        lambda: t if (t := _get_project_task(automation, project_id, task_id)) is not None and predicate(t) else None,
         label,
         timeout=timeout,
     )
@@ -248,7 +253,7 @@ def _smoke_media_and_llm(
     choose_model(automation, providers["chat"]["id"], "e2e-chat")
     _set_prompt_and_wait(automation, tid, "生成正文一 带思考")
     task = _submit_task(automation, nodes["project"], tid, "openai chat smoke")
-    assert _wait_task_id(automation, task["id"], lambda t: t["status"] in ("succeeded", "failed"), "chat terminal")["status"] == "succeeded"
+    assert _wait_task_id(automation, nodes["project"], task["id"], lambda t: t["status"] in ("succeeded", "failed"), "chat terminal")["status"] == "succeeded"
     assert fake.latest_request(fake.text_requests, "生成正文一 带思考")["protocol"] == "openai_chat"
     wait_node_lock(automation, tid, locked=False)
     wait_until(lambda: get_node(automation, tid)["text_body"] == "第一版正文", "first text body")
@@ -265,7 +270,7 @@ def _flow_text_stop_keep(automation: Automation, fake: FakeProviderServer, provi
         _set_prompt_and_wait(automation, nid, "可控慢速 带思考 慢速保留")
         task = _submit_task(automation, project_id, nid, "stop keep")
         assert fake.stream_paused.wait(15), "stop keep slow stream did not pause"
-        _wait_task_id(automation, task["id"], lambda t: t["status"] == "running", "stop keep running")
+        _wait_task_id(automation, project_id, task["id"], lambda t: t["status"] == "running", "stop keep running")
         wait_for(
             automation,
             f"const p=document.querySelector('[data-id=\"{nid}\"] .markdown-preview');return Boolean(p)&&(p.textContent??'').includes('慢速保留');",
@@ -278,7 +283,7 @@ def _flow_text_stop_keep(automation: Automation, fake: FakeProviderServer, provi
         assert preview == "慢速保留", preview
         click(automation, "[data-testid=text-stop-decision-keep]")
         wait_selector(automation, "[data-testid=text-stop-decision-dialog]", "stop keep dialog close", absent=True)
-        done = _wait_task_id(automation, task["id"], lambda t: t["status"] == "cancelled", "stop keep cancelled")
+        done = _wait_task_id(automation, project_id, task["id"], lambda t: t["status"] == "cancelled", "stop keep cancelled")
         assert done["id"] == task["id"]
         wait_node_lock(automation, nid, locked=False)
         wait_until(lambda: get_node(automation, nid)["text_body"] == "慢速保留", "keep persists partial body")
@@ -309,7 +314,7 @@ def _queue_restart_v2(
     flush_pending(automation)
     task = _submit_task(automation, nodes["project"], nid, prompt)
     task = _wait_task_id(
-        automation, task["id"], lambda t: t["status"] in ("queued", "running") and bool(t["remote_task_id"]), f"{prompt} queued"
+        automation, nodes["project"], task["id"], lambda t: t["status"] in ("queued", "running") and bool(t["remote_task_id"]), f"{prompt} queued"
     )
     close_config(automation)
     return {
@@ -330,7 +335,7 @@ def _start_direct_download_task(
     _set_prompt_and_wait(automation, nid, "直出挂起")
     fake.hold_direct_downloads()
     task = _submit_task(automation, nodes["project"], nid, "direct url hold")
-    _wait_task_id(automation, task["id"], lambda t: t["status"] == "archiving", "direct url archiving", timeout=30.0)
+    _wait_task_id(automation, nodes["project"], task["id"], lambda t: t["status"] == "archiving", "direct url archiving", timeout=30.0)
     assert fake.direct_download_started.wait(15), "direct url download did not start"
     rows = db.query_readonly(db_path, "SELECT status,remote_meta_json FROM generation_tasks WHERE id=?", (task["id"],))
     assert rows and rows[0]["status"] == "archiving" and '"direct_output"' in rows[0]["remote_meta_json"], rows
@@ -349,7 +354,7 @@ def _queue_protected_task(
     _select_video_params(automation, [("分辨率", "480P"), ("时长", "5 秒")])
     _set_prompt_and_wait(automation, nid, "保护态挂起")
     task = _submit_task(automation, nodes["project"], nid, "protect suspend")
-    task = _wait_task_id(automation, task["id"], lambda t: t["status"] == "queued" and bool(t["remote_task_id"]), "protect task queued")
+    task = _wait_task_id(automation, nodes["project"], task["id"], lambda t: t["status"] == "queued" and bool(t["remote_task_id"]), "protect task queued")
     close_config(automation)
     return {"node": nid, "task": task["id"], "remote": task["remote_task_id"], "queries_before": fake.v2_query_count("保护态挂起")}
 
@@ -404,8 +409,8 @@ def _restart_phase(
     ra, rb = state["restart_a"], state["restart_b"]
 
     # 1. 复用远端句柄续查归档，不重复提交
-    rec = _wait_task_id(automation, ra["task"], lambda t: t["status"] == "succeeded", "remote handle recovery", timeout=90.0)
-    exp = _wait_task_id(automation, rb["task"], lambda t: t["status"] == "failed", "expired handle failure", timeout=90.0)
+    rec = _wait_task_id(automation, project_id, ra["task"], lambda t: t["status"] == "succeeded", "remote handle recovery", timeout=90.0)
+    exp = _wait_task_id(automation, project_id, rb["task"], lambda t: t["status"] == "failed", "expired handle failure", timeout=90.0)
     assert rec["remote_task_id"] == ra["remote"] and exp["remote_task_id"] == rb["remote"]
     assert fake.v2_create_count("重启接回") == 1 and fake.v2_create_count("重启过期") == 1
     assert fake.v2_query_count("重启接回") > ra["queries_before"] and fake.v2_query_count("重启过期") > rb["queries_before"]
@@ -434,14 +439,14 @@ def _restart_phase(
     resubmitted = _submit_task(automation, project_id, rb["node"], "expired resubmit")
     wait_until(lambda: fake.v2_create_count("重启过期") == 2, "resubmit v2 create")
     fake.complete_v2("重启过期")
-    _wait_task_id(automation, resubmitted["id"], lambda t: t["status"] == "succeeded", "expired task resubmit", timeout=30.0)
+    _wait_task_id(automation, project_id, resubmitted["id"], lambda t: t["status"] == "succeeded", "expired task resubmit", timeout=30.0)
     assert fake.v2_create_count("重启过期") == 2
     wait_node_lock(automation, rb["node"], locked=False)
     close_config(automation)
 
     # 3. 同步直出中断后跨重启续下归档
     ds = state["direct"]
-    direct = _wait_task_id(automation, ds["task"], lambda t: t["status"] == "succeeded", "direct url resume archive", timeout=60.0)
+    direct = _wait_task_id(automation, project_id, ds["task"], lambda t: t["status"] == "succeeded", "direct url resume archive", timeout=60.0)
     assert direct["error_code"] == "", direct
     wait_node_lock(automation, ds["node"], locked=False)
     direct_versions = wait_until(
@@ -476,8 +481,8 @@ def _protection_phase(
     pstate = provider_lib.providers_state(automation)
     assert pstate["status"] == "read_only_protected" and pstate["providers"] == [], pstate
 
-    task = mygo_call(automation, "Generation.GetTask", protect["task"])
-    assert task["status"] == "queued" and task["remote_task_id"] == protect["remote"] and task["protected_mode"] is True, task
+    task = _get_project_task(automation, state["project"], protect["task"])
+    assert task is not None and task["status"] == "queued" and task["remote_task_id"] == protect["remote"] and task["protected_mode"] is True, task
     assert set(task["allowed_actions"]) == {"open_settings", "abandon"}, task
 
     # 用检查设置页保护提示承担自然观察窗口（替代 1.2s 固定死等）后再核对请求计数未增长
@@ -501,7 +506,7 @@ def _protection_phase(
     fake.complete_v2("保护态挂起")
     reloaded = mygo_call(automation, "Generation.ReloadProviders")
     assert reloaded["status"] == "ready" and any(p["id"] == state["providers"]["media"] for p in reloaded["providers"]), reloaded
-    done = _wait_task_id(automation, protect["task"], lambda t: t["status"] == "succeeded", "protected task resumes archive", timeout=60.0)
+    done = _wait_task_id(automation, state["project"], protect["task"], lambda t: t["status"] == "succeeded", "protected task resumes archive", timeout=60.0)
     assert done["remote_task_id"] == protect["remote"]
     assert fake.v2_create_count("保护态挂起") == 1
     assert fake.v2_query_count("保护态挂起") > protect["queries_before"]

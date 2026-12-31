@@ -212,7 +212,7 @@ func TestVersionBranchRedoAssetGuardsAndFallback(t *testing.T) {
 		if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied {
 			t.Fatalf("undo branch = %#v, err=%v", res, err)
 		}
-		if err := f.nodes.DeleteNode(f.ctx, sourceID); err != nil {
+		if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{sourceID}, nil); err != nil {
 			t.Fatal(err)
 		}
 		deleteUnusedAssetForTest(t, f, outputAsset.ID)

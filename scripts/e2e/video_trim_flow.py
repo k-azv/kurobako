@@ -417,7 +417,7 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     assert quit_payload == expected_quit, (quit_payload, expected_quit)
 
     rd.click_selector(automation, f'[data-testid="task-action-cancel-{cancel_job_id}"]')
-    wait_local_job(automation, cancel_job_id, lambda j: j.get("status") == "cancelled", "local job cancelled")
+    wait_local_job(automation, project_id, cancel_job_id, lambda j: j.get("status") == "cancelled", "local job cancelled")
     dom.wait_selector(automation, "[data-testid=task-summary-active]", "active summary cleared", absent=True)
     leftover = list(local_tasks_tmp.iterdir()) if local_tasks_tmp.exists() else []
     assert leftover == [], f"expected zero leftover temp entries after cancel, got {leftover}"
@@ -483,7 +483,7 @@ def run_local_job_progress_cancel_quit_and_undo_flow(
     )
 
     audio_job = wait_local_job(
-        automation, audio_job_id, lambda j: j.get("status") == "succeeded", "audio-bearing trim succeeded", timeout=45.0,
+        automation, project_id, audio_job_id, lambda j: j.get("status") == "succeeded", "audio-bearing trim succeeded", timeout=45.0,
     )
     audio_clip_id = str(audio_job["output_node_id"])
     wait_for(

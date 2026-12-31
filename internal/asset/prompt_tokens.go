@@ -34,16 +34,6 @@ func ArchivedPromptTokensFromText(text string) []ArchivedPromptToken {
 	return []ArchivedPromptToken{NewArchivedTextToken(text)}
 }
 
-func ArchivedPromptTokensPlainText(tokens []ArchivedPromptToken) string {
-	var builder strings.Builder
-	for _, token := range tokens {
-		if token.Type == ArchivedPromptTokenTypeText {
-			builder.WriteString(token.Text)
-		}
-	}
-	return builder.String()
-}
-
 func CloneArchivedPromptTokens(tokens []ArchivedPromptToken) []ArchivedPromptToken {
 	if tokens == nil {
 		return nil
@@ -57,27 +47,6 @@ func CloneArchivedPromptTokens(tokens []ArchivedPromptToken) []ArchivedPromptTok
 		clone[index] = token
 	}
 	return clone
-}
-
-func ArchivedPromptTokensEqual(left, right []ArchivedPromptToken) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index].Type != right[index].Type ||
-			left[index].Text != right[index].Text ||
-			left[index].FallbackLabel != right[index].FallbackLabel {
-			return false
-		}
-		leftIndex, rightIndex := left[index].SlotIndex, right[index].SlotIndex
-		if (leftIndex == nil) != (rightIndex == nil) {
-			return false
-		}
-		if leftIndex != nil && *leftIndex != *rightIndex {
-			return false
-		}
-	}
-	return true
 }
 
 func EncodeArchivedPromptTokens(tokens []ArchivedPromptToken) (string, error) {

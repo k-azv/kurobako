@@ -77,11 +77,6 @@ var embeddedModelsDevIndex = sync.OnceValue(func() *modelsDevIndex {
 	return buildModelsDevIndex(loadEmbeddedModelsDevSnapshot(), generation.TextCatalogSourceEmbedded)
 })
 
-// NewModelsDevCatalog 加载独立缓存 <dataDir>/models_dev_cache.json，缺失或损坏时回退共享内嵌快照
-func NewModelsDevCatalog(dataDir string) *ModelsDevCatalog {
-	return newModelsDevCatalog(Options{DataDir: dataDir})
-}
-
 func newModelsDevCatalog(opts Options) *ModelsDevCatalog {
 	modelsDevURL := strings.TrimSpace(opts.ModelsDevURL)
 	if modelsDevURL == "" {
@@ -178,20 +173,21 @@ func (catalog *ModelsDevCatalog) refreshOnce(ctx context.Context) error {
 	if !fetchedAt.IsZero() && now.Sub(fetchedAt) < modelsDevCacheTTL {
 		return nil
 	}
-	providers, err := catalog.fetchModelsDev(ctx)
+	raw, err := catalog.fetchModelsDev(ctx)
 	if err != nil {
 		return err
 	}
-	models := compactModelsDevModels(providers)
-	if len(models) == 0 {
-		return fmt.Errorf("llm: models.dev returned no text models")
+	compact, err := CompactModelsDevRawJSON(raw)
+	if err != nil {
+		return err
 	}
-	index := buildModelsDevIndex(models, generation.TextCatalogSourceOnline)
-	if err := writeModelsDevCache(catalog.dataDir, modelsDevCacheFile{
-		SchemaVersion: modelsDevCacheSchemaVersion,
-		FetchedAt:     now.UTC().Format(time.RFC3339),
-		Models:        models,
-	}); err != nil {
+	var cacheFile modelsDevCacheFile
+	if err := json.Unmarshal(compact, &cacheFile); err != nil {
+		return err
+	}
+	cacheFile.FetchedAt = now.UTC().Format(time.RFC3339)
+	index := buildModelsDevIndex(cacheFile.Models, generation.TextCatalogSourceOnline)
+	if err := writeModelsDevCache(catalog.dataDir, cacheFile); err != nil {
 		return err
 	}
 	catalog.mu.Lock()
@@ -231,7 +227,7 @@ type modelsDevModel struct {
 	} `json:"provider"`
 }
 
-func (catalog *ModelsDevCatalog) fetchModelsDev(ctx context.Context) (map[string]modelsDevProvider, error) {
+func (catalog *ModelsDevCatalog) fetchModelsDev(ctx context.Context) ([]byte, error) {
 	client := catalog.httpClient
 	var closeIdle func()
 	if client == nil {
@@ -259,15 +255,7 @@ func (catalog *ModelsDevCatalog) fetchModelsDev(ctx context.Context) (map[string
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("llm: models.dev refresh status %d", response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, modelsDevMaxResponseSize))
-	if err != nil {
-		return nil, err
-	}
-	var providers map[string]modelsDevProvider
-	if err := json.Unmarshal(data, &providers); err != nil {
-		return nil, err
-	}
-	return providers, nil
+	return io.ReadAll(io.LimitReader(response.Body, modelsDevMaxResponseSize))
 }
 
 // zai/zhipuai 与 moonshotai 排在 alibaba 之前，避免百炼转售的 GLM/Kimi 覆盖原厂推理档位元数据

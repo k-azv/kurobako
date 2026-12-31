@@ -33,7 +33,7 @@ func TestUndoCommitPromptEditSessionLifecycle(t *testing.T) {
 	f := newUndoFixture(t)
 	provider := createTimelineProvider(t, f, "提示词会话账号")
 	proj := f.createProject(t, "提示词会话")
-	target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestUndoCommitPromptEditChainsAfterVersionSwitchWithConfig(t *testing.T) {
 	f := newUndoFixture(t)
 	provider := createTimelineProvider(t, f, "版本提示词链账号")
 	proj := f.createProject(t, "版本提示词链")
-	target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,11 +253,11 @@ func TestUndoCommitPromptEditConcurrentWritesPushInCommitOrder(t *testing.T) {
 	f := newUndoFixture(t)
 	provider := createTimelineProvider(t, f, "提示词并发账号")
 	proj := f.createProject(t, "提示词并发")
-	nodeA, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	nodeA, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeB, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	nodeB, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}

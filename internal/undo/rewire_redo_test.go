@@ -158,7 +158,7 @@ func TestRewireUndoRedoDriftGuardsAndPartialSubsetInverse(t *testing.T) {
 	}
 
 	// 部分漂移：删除 t1，断线重连 t2（SlotID 变化），保留 t3 完好
-	if err := f.nodes.DeleteNode(ctx, t1.Node.ID); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(ctx, proj.ID, []string{t1.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.nodes.RemoveNodeReference(ctx, srcB.Node.ID, t2.Node.ID); err != nil {
@@ -202,7 +202,7 @@ func TestRewireUndoRedoDriftGuardsAndPartialSubsetInverse(t *testing.T) {
 	if _, err := f.undo.RewireNodeReferences(ctx, srcC.Node.ID, srcB.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.nodes.DeleteNode(ctx, srcC.Node.ID); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(ctx, proj.ID, []string{srcC.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	sourceGone, err := f.undo.Undo(ctx, proj.ID)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/undo"
 )
 
@@ -88,13 +89,10 @@ func TestRedoNodeContentPreservesNamesContentAndGuards(t *testing.T) {
 			t.Fatal(err)
 		}
 		first := f.importPNG(t, proj.ID, "first.png", 1)
-		second := f.importPNG(t, proj.ID, "second.png", 2)
-		if _, err := f.undo.SetNodeContent(f.ctx, created.Node.ID, first.ID); err != nil {
+		if _, err := f.undo.FillEmptyNodeFromAsset(f.ctx, created.Node.ID, first.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SetNodeContent(f.ctx, created.Node.ID, second.ID); err != nil {
-			t.Fatal(err)
-		}
+		f.replaceImageMedia(t, created.Node.ID, "second.png", 6, 4)
 		if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindNodeContent {
 			t.Fatalf("undo replacement = %#v, err=%v", res, err)
 		}
@@ -114,46 +112,42 @@ func TestRedoNodeContentPreservesNamesContentAndGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("text_content_skips_redo_after_in_place_async_body_update", func(t *testing.T) {
+	t.Run("text_content_skips_redo_after_async_body_update", func(t *testing.T) {
 		t.Parallel()
 		f := newUndoFixture(t)
+		f.nodes.AttachLibraryTextItems(undoLibraryMediaAdapter{library: f.libraries})
 		proj := f.createProject(t, "文本内容重做正文保护")
 		created, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 0, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		emptyAsset, err := f.assets.CreateText(f.ctx, proj.ID, "")
+		item, err := f.libraries.SaveTextToLibrary(f.ctx, library.SaveTextToLibraryInput{
+			Scope: library.ScopeProject, ProjectID: proj.ID, Name: "库正文", TextBody: "替换正文",
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		replacement, err := f.assets.CreateText(f.ctx, proj.ID, "替换正文")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.undo.SetNodeContent(f.ctx, created.Node.ID, emptyAsset.ID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.undo.SetNodeContent(f.ctx, created.Node.ID, replacement.ID); err != nil {
+		if _, err := f.undo.FillEmptyTextNodeFromLibraryItem(f.ctx, created.Node.ID, item.ID); err != nil {
 			t.Fatal(err)
 		}
 		if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindNodeContent {
-			t.Fatalf("undo text replacement = %#v, err=%v", res, err)
+			t.Fatalf("undo text fill = %#v, err=%v", res, err)
 		}
 		generated, err := f.nodes.UpdateTextNodeBody(f.ctx, created.Node.ID, "异步生成正文")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if generated.CurrentAssetID != emptyAsset.ID || generated.TextBody != "异步生成正文" {
-			t.Fatalf("expected in-place generation = %#v", generated)
+		if generated.CurrentAssetID == "" || generated.TextBody != "异步生成正文" {
+			t.Fatalf("expected generated text = %#v", generated)
 		}
 		skipped, err := f.undo.Redo(f.ctx, proj.ID)
 		if err != nil || skipped.Applied || skipped.Kind != undo.KindNodeContent ||
 			skipped.NoticeCode != undo.NoticeContentChangedSkipped ||
 			skipped.TargetNodeID != created.Node.ID || skipped.OpensConfig || skipped.State.RedoDepth != 0 {
-			t.Fatalf("redo text content after in-place generation = %#v, err=%v", skipped, err)
+			t.Fatalf("redo text content after generation = %#v, err=%v", skipped, err)
 		}
 		got, err := f.nodes.GetNode(f.ctx, created.Node.ID)
-		if err != nil || got.CurrentAssetID != emptyAsset.ID || got.TextBody != "异步生成正文" {
+		if err != nil || got.CurrentAssetID != generated.CurrentAssetID || got.TextBody != "异步生成正文" {
 			t.Fatalf("generated text clobbered by content redo: %#v, err=%v", got, err)
 		}
 	})
@@ -167,17 +161,14 @@ func TestRedoNodeContentPreservesNamesContentAndGuards(t *testing.T) {
 			t.Fatal(err)
 		}
 		first := f.importPNG(t, proj.ID, "first.png", 1)
-		second := f.importPNG(t, proj.ID, "second.png", 2)
-		if _, err := f.undo.SetNodeContent(f.ctx, created.Node.ID, first.ID); err != nil {
+		if _, err := f.undo.FillEmptyNodeFromAsset(f.ctx, created.Node.ID, first.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SetNodeContent(f.ctx, created.Node.ID, second.ID); err != nil {
-			t.Fatal(err)
-		}
+		replaced := f.replaceImageMedia(t, created.Node.ID, "second.png", 6, 4)
 		if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied {
 			t.Fatalf("undo replacement = %#v, err=%v", res, err)
 		}
-		if err := f.assets.DeleteAsset(f.ctx, second.ID); err != nil {
+		if err := f.assets.DeleteAsset(f.ctx, replaced.CurrentAssetID); err != nil {
 			t.Fatal(err)
 		}
 		res, err := f.undo.Redo(f.ctx, proj.ID)
@@ -293,13 +284,11 @@ func TestRedoTextBodyRoundTripsAndGuards(t *testing.T) {
 				t.Fatal(err)
 			}
 			sharedAssetID := initial.CurrentAssetID
-			other, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+			other, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.nodes.SetNodeContent(f.ctx, other.ID, sharedAssetID); err != nil {
-				t.Fatal(err)
-			}
+			f.attachSharedTextAsset(t, other.ID, sharedAssetID)
 			edited, err := f.undo.UpdateTextNodeBody(f.ctx, created.Node.ID, "改稿")
 			if err != nil {
 				t.Fatal(err)
@@ -338,13 +327,11 @@ func TestRedoTextBodyRoundTripsAndGuards(t *testing.T) {
 				t.Fatal(err)
 			}
 			sharedAssetID := initial.CurrentAssetID
-			other, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+			other, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.nodes.SetNodeContent(f.ctx, other.ID, sharedAssetID); err != nil {
-				t.Fatal(err)
-			}
+			f.attachSharedTextAsset(t, other.ID, sharedAssetID)
 			edited, err := f.undo.UpdateTextNodeBody(f.ctx, created.Node.ID, "改稿")
 			if err != nil {
 				t.Fatal(err)
@@ -352,13 +339,11 @@ func TestRedoTextBodyRoundTripsAndGuards(t *testing.T) {
 			if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindTextBody {
 				t.Fatalf("undo edited draft = %#v, err=%v", res, err)
 			}
-			holder, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+			holder, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := f.nodes.SetNodeContent(f.ctx, holder.ID, edited.CurrentAssetID); err != nil {
-				t.Fatal(err)
-			}
+			f.attachSharedTextAsset(t, holder.ID, edited.CurrentAssetID)
 			changed, err := f.nodes.UpdateTextNodeBody(f.ctx, holder.ID, "外部改写")
 			if err != nil {
 				t.Fatal(err)
@@ -400,13 +385,11 @@ func TestRedoTextBodyCoWRebindChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	initialAssetID := initial.CurrentAssetID
-	other, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	other, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, other.ID, initialAssetID); err != nil {
-		t.Fatal(err)
-	}
+	f.attachSharedTextAsset(t, other.ID, initialAssetID)
 	third, err := f.undo.UpdateTextNodeBody(f.ctx, mainID, "三稿")
 	if err != nil {
 		t.Fatal(err)
@@ -491,43 +474,32 @@ func TestRedoTextBodyCoWRebindsPendingNodeContentCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	targetID := created.Node.ID
-	first, err := f.assets.CreateText(f.ctx, proj.ID, "初始")
+	f.nodes.AttachLibraryTextItems(undoLibraryMediaAdapter{library: f.libraries})
+	item, err := f.libraries.SaveTextToLibrary(f.ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: proj.ID, Name: "初始文本", TextBody: "初始",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.assets.CreateText(f.ctx, proj.ID, "替换")
+	filled, err := f.undo.FillEmptyTextNodeFromLibraryItem(f.ctx, targetID, item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.undo.SetNodeContent(f.ctx, targetID, first.ID); err != nil {
-		t.Fatal(err)
-	}
+	firstAssetID := filled.CurrentAssetID
 	if _, err := f.undo.UpdateTextNodeBody(f.ctx, targetID, "改稿"); err != nil {
 		t.Fatal(err)
 	}
-	other, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	other, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, other.ID, first.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.undo.SetNodeContent(f.ctx, targetID, second.ID); err != nil {
-		t.Fatal(err)
-	}
+	f.attachSharedTextAsset(t, other.ID, firstAssetID)
 
-	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindNodeContent {
-		t.Fatalf("undo replacement = %#v, err=%v", res, err)
-	}
-	restoredFirst, err := f.nodes.GetNode(f.ctx, targetID)
-	if err != nil || restoredFirst.CurrentAssetID != first.ID || restoredFirst.TextBody != "改稿" {
-		t.Fatalf("node after undo replacement = %#v, err=%v", restoredFirst, err)
-	}
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindTextBody {
 		t.Fatalf("undo edit triggering copy-on-write = %#v, err=%v", res, err)
 	}
 	forked, err := f.nodes.GetNode(f.ctx, targetID)
-	if err != nil || forked.CurrentAssetID == first.ID || forked.TextBody != "初始" {
+	if err != nil || forked.CurrentAssetID == firstAssetID || forked.TextBody != "初始" {
 		t.Fatalf("node after copy-on-write fork = %#v, err=%v", forked, err)
 	}
 	forkedAssetID := forked.CurrentAssetID
@@ -554,15 +526,8 @@ func TestRedoTextBodyCoWRebindsPendingNodeContentCommand(t *testing.T) {
 	if err != nil || redoneEdit.CurrentAssetID != forkedAssetID || redoneEdit.TextBody != "改稿" {
 		t.Fatalf("node after redo edit = %#v, err=%v", redoneEdit, err)
 	}
-	if res, err := f.undo.Redo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindNodeContent {
-		t.Fatalf("redo replacement = %#v, err=%v", res, err)
-	}
-	final, err := f.nodes.GetNode(f.ctx, targetID)
-	if err != nil || final.CurrentAssetID != second.ID || final.TextBody != "替换" {
-		t.Fatalf("node after redo replacement = %#v, err=%v", final, err)
-	}
 	shared, err := f.nodes.GetNode(f.ctx, other.ID)
-	if err != nil || shared.CurrentAssetID != first.ID || shared.TextBody != "改稿" {
+	if err != nil || shared.CurrentAssetID != firstAssetID || shared.TextBody != "改稿" {
 		t.Fatalf("shared original node mutated = %#v, err=%v", shared, err)
 	}
 }

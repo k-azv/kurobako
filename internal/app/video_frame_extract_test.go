@@ -116,7 +116,7 @@ func TestVideoFrameExtractCrossModuleLifecycle(t *testing.T) {
 	}
 
 	// 删除源节点后，原视频删除触发 Tier 2 衍生来源保护并确认断链
-	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{sourceNodeID}))
+	must(services.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{sourceNodeID}, nil))(t)
 	outputIDs := make([]string, 0, len(storedAssets))
 	for _, stored := range storedAssets {
 		outputIDs = append(outputIDs, stored.ID)

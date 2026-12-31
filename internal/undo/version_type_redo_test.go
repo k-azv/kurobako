@@ -15,7 +15,7 @@ func TestRedoSelectVersionChainRoundTrip(t *testing.T) {
 	f := newUndoFixture(t)
 	provider := createTimelineProvider(t, f, "版本切换链账号")
 	proj := f.createProject(t, "版本切换链")
-	target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestRedoSelectVersionWithConfigChainAndPermanentNarrowing(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "版本配置链重做账号")
 		proj := f.createProject(t, "版本配置链重做")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,7 +140,7 @@ func TestRedoSelectVersionWithConfigChainAndPermanentNarrowing(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "配置跳过收缩账号")
 		proj := f.createProject(t, "配置跳过收缩")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -195,7 +195,7 @@ func TestRedoSelectVersionWithConfigChainAndPermanentNarrowing(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "仅配置跳过账号")
 		proj := f.createProject(t, "仅配置跳过")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -243,11 +243,11 @@ func TestRedoChangeNodeTypeRoundTripAndGuards(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, name)
 		proj := f.createProject(t, name)
-		source, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		source, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -410,7 +410,7 @@ func TestRedoChangeNodeTypeRoundTripAndGuards(t *testing.T) {
 	t.Run("prompt_slot_source_conflict_skips_prompt_during_type_restore", func(t *testing.T) {
 		t.Parallel()
 		f, projectID, targetID, _, _, _, oldSlotID, _ := setupTypeChange(t, "类型恢复提示词冲突")
-		otherSource, err := f.nodes.CreateNode(f.ctx, projectID, "image")
+		otherSource, err := f.createCanvasNodeRecord(f.ctx, projectID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}

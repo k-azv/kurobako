@@ -183,7 +183,7 @@ describe("createMedia", () => {
       actions.createMedia({ x: 0, y: 0 }, { kind: "path", path: "/tmp/a.png" }),
     ).rejects.toThrow("create failed");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
-    expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
+    expect(callNames(calls)).not.toContain("Projects.DeleteCanvasSelection");
     expect(reloads).toEqual([]);
   });
 
@@ -198,7 +198,7 @@ describe("createMedia", () => {
       actions.createMedia({ x: 0, y: 0 }, { kind: "file", file: imageFile() }),
     ).rejects.toThrow("invalid media");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
-    expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
+    expect(callNames(calls)).not.toContain("Projects.DeleteCanvasSelection");
   });
 });
 
@@ -254,7 +254,7 @@ describe("fillEmptyMedia", () => {
       actions.fillEmptyMedia("node", { kind: "path", path: "/tmp/a.png" }),
     ).rejects.toThrow("fill failed");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
-    expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
+    expect(callNames(calls)).not.toContain("Projects.DeleteCanvasSelection");
   });
 });
 
@@ -314,7 +314,7 @@ describe("replaceMedia", () => {
       failing.actions.replaceMedia("node", { kind: "file", file: imageFile() }),
     ).rejects.toThrow("replace failed");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
-    expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
+    expect(callNames(calls)).not.toContain("Projects.DeleteCanvasSelection");
   });
 });
 

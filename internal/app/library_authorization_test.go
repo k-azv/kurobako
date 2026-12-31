@@ -68,9 +68,9 @@ func newLibraryAuthEnv(t *testing.T) *libraryAuthEnv {
 	e.projTxt = saveT(library.ScopeProject, e.source.ID, "项目文本")
 	e.globTxt = saveT(library.ScopeGlobal, "", "全局文本")
 	e.tgtI = saveM(library.ScopeProject, e.target.ID, e.wireImg.ID, "目标媒体")
-	e.wireSource = must(s.Nodes.CreateNode(ctx, e.target.ID, "image"))(t)
-	must(s.Nodes.SetNodeContent(ctx, e.wireSource.ID, e.wireImg.ID))(t)
-	e.targetNode = must(s.Nodes.CreateNode(ctx, e.target.ID, "image"))(t)
+	e.wireSource = must(s.Projects.CreateCanvasNode(ctx, e.target.ID, "image", 0, 0))(t).Node
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, e.wireSource.ID, e.wireImg.ID))(t)
+	e.targetNode = must(s.Projects.CreateCanvasNode(ctx, e.target.ID, "image", 120, 0))(t).Node
 	mustOK(t, s.Nodes.AddNodeReference(ctx, e.wireSource.ID, e.targetNode.ID))
 	e.configRevision = must(s.Nodes.GetNodeConfig(ctx, e.targetNode.ID))(t).Revision
 	return e
@@ -141,7 +141,7 @@ func TestSavedPromptAdapterEnforcesScopeAndMapsRecipe(t *testing.T) {
 	adapter := savedPromptAdapter{library: library.New(store, asset.New(store, changes, testkit.NewMediaServer(t)), changes)}
 
 	recipe := must(adapter.GetSavedPromptRecipe(ctx, "global-prompt", "project-b"))(t)
-	if recipe.Scope != library.ScopeGlobal || asset.ArchivedPromptTokensPlainText(recipe.Prompt) != "全局正文" || len(recipe.Attachments) != 1 || recipe.Attachments[0].BlobID != "blob" {
+	if recipe.Scope != library.ScopeGlobal || !reflect.DeepEqual(recipe.Prompt, asset.ArchivedPromptTokensFromText("全局正文")) || len(recipe.Attachments) != 1 || recipe.Attachments[0].BlobID != "blob" {
 		t.Fatalf("global recipe = %#v", recipe)
 	}
 	must(adapter.GetSavedPromptRecipe(ctx, "project-prompt", "project-a"))(t)
@@ -164,17 +164,17 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			role string
 		}{0, "reference"})
 
-		videoNode := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "video"))(t)
-		filledNode := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
+		videoNode := must(e.services.Projects.CreateCanvasNode(e.ctx, e.target.ID, "video", 0, 0))(t).Node
+		filledNode := must(e.services.Projects.CreateCanvasNode(e.ctx, e.target.ID, "image", 0, 0))(t).Node
 		must(e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, filledNode.ID, e.globItem.ID))(t)
-		lockedNode := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
+		lockedNode := must(e.services.Projects.CreateCanvasNode(e.ctx, e.target.ID, "image", 0, 0))(t).Node
 		mustExec(t, e.services.Store, sqlite.Statement{
 			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('auth-lock',?,?,'image','queued','provider','model','reference',1,1)`,
 			Args: []any{e.target.ID, lockedNode.ID},
 		})
 		lockedRev := must(e.services.Nodes.GetNodeConfig(e.ctx, lockedNode.ID))(t).Revision
 		prov := createMediaProvider(t, e.services, "配额账号")
-		quotaNode := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
+		quotaNode := must(e.services.Projects.CreateCanvasNode(e.ctx, e.target.ID, "image", 0, 0))(t).Node
 		expectedRev, providerID, modelID, inputMode := 0, prov.ID, "image-01", "reference"
 		refs := []node.ReferenceSlot{{Kind: "independent_asset", AssetID: e.wireImg.ID, Role: "reference"}}
 		quotaRev := must(e.services.Nodes.UpdateNodeConfig(e.ctx, quotaNode.ID, node.NodeConfigPatch{
@@ -300,11 +300,11 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			t.Fatalf("shared project assets = %d, want 1", got)
 		}
 
-		srcEmpty := must(e.services.Nodes.CreateNode(e.ctx, e.source.ID, "image"))(t)
+		srcEmpty := must(e.services.Projects.CreateCanvasNode(e.ctx, e.source.ID, "image", 0, 0))(t).Node
 		if filled := must(e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, srcEmpty.ID, e.projItem.ID))(t); filled.CurrentAssetID != e.sourceImg.ID {
 			t.Fatalf("same-project fill = %#v", filled)
 		}
-		tgtA, tgtB := must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t), must(e.services.Nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
+		tgtA, tgtB := must(e.services.Projects.CreateCanvasNode(e.ctx, e.target.ID, "image", 0, 0))(t).Node, must(e.services.Projects.CreateCanvasNode(e.ctx, e.target.ID, "image", 0, 0))(t).Node
 		fA, fB := must(e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, tgtA.ID, e.globItem.ID))(t), must(e.services.Nodes.FillEmptyNodeFromLibraryItem(e.ctx, tgtB.ID, e.globItem.ID))(t)
 		if fA.CurrentAssetID == "" || fA.CurrentAssetID != fB.CurrentAssetID {
 			t.Fatalf("global fill = %#v / %#v", fA, fB)
@@ -316,16 +316,16 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 		}
 
 		srcWireImg := mustImportPNG(t, e.services, e.source.ID, "src-wire.png", 6, 4, 30)
-		srcWire, srcTarget := must(e.services.Nodes.CreateNode(e.ctx, e.source.ID, "image"))(t), must(e.services.Nodes.CreateNode(e.ctx, e.source.ID, "image"))(t)
-		must(e.services.Nodes.SetNodeContent(e.ctx, srcWire.ID, srcWireImg.ID))(t)
+		srcWire, srcTarget := must(e.services.Projects.CreateCanvasNode(e.ctx, e.source.ID, "image", 0, 0))(t).Node, must(e.services.Projects.CreateCanvasNode(e.ctx, e.source.ID, "image", 0, 0))(t).Node
+		must(e.services.Nodes.FillEmptyNodeFromAsset(e.ctx, srcWire.ID, srcWireImg.ID))(t)
 		mustOK(t, e.services.Nodes.AddNodeReference(e.ctx, srcWire.ID, srcTarget.ID))
 		srcConfig := must(e.services.Nodes.GetNodeConfig(e.ctx, srcTarget.ID))(t)
-		if applied := must(e.services.Nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, int64(srcConfig.Revision), testWireSignature(srcConfig.References), "prompt-project"))(t); generation.PromptTokensPlainText(applied.Prompt) != "项目提示词" || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
+		if applied := must(e.services.Nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, int64(srcConfig.Revision), testWireSignature(srcConfig.References), "prompt-project"))(t); !generation.PromptTokensEqual(applied.Prompt, generation.PromptTokensFromText("项目提示词")) || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
 			t.Fatalf("same-project apply prompt = %#v", applied)
 		}
 
 		appliedGlobal := must(e.services.Nodes.ApplySavedPrompt(e.ctx, e.targetNode.ID, int64(added.Revision), testWireSignature(added.References), "prompt-global"))(t)
-		if generation.PromptTokensPlainText(appliedGlobal.Prompt) != "全局提示词" || len(appliedGlobal.References) != 3 ||
+		if !generation.PromptTokensEqual(appliedGlobal.Prompt, generation.PromptTokensFromText("全局提示词")) || len(appliedGlobal.References) != 3 ||
 			appliedGlobal.References[0].SourceNodeID != e.wireSource.ID ||
 			appliedGlobal.References[1].Role != "reference" || appliedGlobal.References[2].Role != "last_frame" ||
 			appliedGlobal.References[1].AssetID == "" || appliedGlobal.References[1].AssetID != appliedGlobal.References[2].AssetID {

@@ -35,7 +35,7 @@ func submitConfigAndWait(
 	params map[string]string, refs []node.ReferenceSlot, linkNodeIDs ...string,
 ) (string, generation.TaskSummary) {
 	t.Helper()
-	c, _ := f.nodes.CreateNode(f.ctx, projectID, kind)
+	c, _ := f.nodes.CreateNodeForTest(f.ctx, projectID, kind)
 	for _, srcID := range linkNodeIDs {
 		_ = f.nodes.AddNodeReference(f.ctx, srcID, c.ID)
 	}
@@ -63,7 +63,7 @@ func submitConfigExpectValidationError(
 	params map[string]string, refs []node.ReferenceSlot,
 ) (string, *platform.AppError) {
 	t.Helper()
-	c, _ := f.nodes.CreateNode(f.ctx, projectID, kind)
+	c, _ := f.nodes.CreateNodeForTest(f.ctx, projectID, kind)
 	if params == nil {
 		m := f.catalog.ResolveModelForNode(f.ctx, providerID, modelID, kind)
 		params = generation.DefaultParamValues(m.Capabilities, mode)
@@ -181,16 +181,16 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 
 	fake.SetUseDownloadURL(true)
 	fake.SetMediaBytes(testkit.PNG(12, 9), nil, nil)
-	upNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	upNode, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "image")
 	gp := importTestImage(t, f.assets, proj.ID, "grandparent.png", 3, 3)
 	_ = f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
 		AssetID: gp.ID, ProjectID: proj.ID, ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: asset.ArchivedPromptTokensFromText("上游"),
 	})
 	refImg := importTestImage(t, f.assets, proj.ID, "char.png", 5, 5)
-	if _, err := f.nodes.SetNodeContent(f.ctx, upNode.ID, refImg.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, upNode.ID, refImg.ID); err != nil {
 		t.Fatal(err)
 	}
-	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	txtNode, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "补充文字参考")
 	_, refDone := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "image-01", "reference", "海边肖像", nil,
 		[]node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: upNode.ID, Role: "reference"}, {Kind: "node_reference", SourceNodeID: txtNode.ID, Role: "reference"}},
@@ -310,7 +310,7 @@ func TestMiniMaxTTSEndToEndAndListOptionsCache(t *testing.T) {
 		t.Fatalf("cache persisted=%#v offline=%#v err=%v/%v", persisted, offline, err, err2)
 	}
 
-	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	txtNode, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "你好，世界")
 	for _, tc := range []struct {
 		id, format, emotion, eng, mime string
@@ -355,7 +355,7 @@ func TestMiniMaxMusicEndToEndAndPolicyErrors(t *testing.T) {
 	f := newMiniMaxEnv(t, defaultEngineOptions())
 	proj, _ := f.projects.CreateProject(f.ctx, "音乐项目")
 	p := createMiniMaxProvider(t, f, "MiniMax 音乐", fake.URL(), "music-secret")
-	lyricsNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	lyricsNode, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, lyricsNode.ID, "[verse]\n星光落在海面")
 
 	runMusic := func(id, prompt, inst string, withLyrics bool) generation.TaskSummary {
@@ -433,7 +433,7 @@ func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
 	p := createMiniMaxProvider(t, f, "MiniMax Hailuo", fake.URL(), "hailuo-secret")
 	firstImg := importTestImage(t, f.assets, proj.ID, "first.png", 8, 8)
 	lastImg := importTestImage(t, f.assets, proj.ID, "last.png", 8, 8)
-	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	txtNode, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "镜头缓慢推进")
 
 	_, t2v := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-2.3", "text-to-video", "雪夜街头",
@@ -494,7 +494,7 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 	lastImg := importTestImage(t, f.assets, proj.ID, "last.png", 8, 8)
 	refVid := importTestVideoMP4(t, f.assets, proj.ID, "ref.mp4")
 	refAud := importTestAudioWAV(t, f.assets, proj.ID, "ref.wav")
-	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	txtNode, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "胶片质感")
 
 	_, b1 := submitConfigExpectValidationError(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "自适应拦截",
@@ -588,7 +588,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 			if withRef {
 				mode, refs = "first-frame", []node.ReferenceSlot{{Kind: "independent_asset", AssetID: refImg.ID, Role: "first_frame"}}
 			}
-			n, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
+			n, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "video")
 			if _, err := f.nodes.SaveNodeConfig(f.ctx, n.ID, node.NodeConfig{
 				ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: mode, Prompt: promptTokens("取消"),
 				Params: paramsWith(t, f, p.ID, "MiniMax-H3", "video", mode), References: refs,
@@ -700,7 +700,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 		f := newMiniMaxEnvAt(t, dbPath, mediaRoot, dataDir, defaultEngineOptions())
 		proj, _ := f.projects.CreateProject(f.ctx, "过期恢复")
 		p := createMiniMaxProvider(t, f, "Recovery", fake.URL(), "recover-secret")
-		v2Node, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
+		v2Node, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "video")
 		if _, err := f.nodes.SaveNodeConfig(f.ctx, v2Node.ID, node.NodeConfig{
 			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("保留草稿提示词"),
 			Params: paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video"),

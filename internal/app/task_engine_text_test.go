@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/testkit"
 	"github.com/k-azv/kurobako/internal/undo"
 )
@@ -88,7 +90,10 @@ func TestAssembledTextOverwriteClearsRedoAndRedoRestoresGeneratedBody(t *testing
 	holder := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 200, 0))(t)
 	oldNode := must(s.Nodes.UpdateTextNodeBody(ctx, cn.Node.ID, "旧剧本正文"))(t)
 	oldAssetID := oldNode.CurrentAssetID
-	must(s.Nodes.SetNodeContent(ctx, holder.Node.ID, oldAssetID))(t)
+	mustExec(t, s.Store, sqlite.Statement{
+		SQL:  `UPDATE nodes SET current_asset_id=?, type_locked=1 WHERE id=?`,
+		Args: []any{oldAssetID, holder.Node.ID},
+	})
 	if _, err := s.Undo.RenameNode(ctx, cn.Node.ID, "覆写前名称"); err != nil {
 		t.Fatal(err)
 	}
@@ -155,27 +160,19 @@ func TestAssembledTextContentRedoSkipsAfterEmptyAssetGeneration(t *testing.T) {
 	s := openAppServices(t, withFastEngine)
 	proj := must(s.Projects.CreateProject(ctx, "文本内容重做保护"))(t)
 	cn := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 0, 0))(t)
-	emptyAsset, err := s.Assets.CreateText(ctx, proj.ID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	replacement, err := s.Assets.CreateText(ctx, proj.ID, "替换正文")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Undo.SetNodeContent(ctx, cn.Node.ID, emptyAsset.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Undo.SetNodeContent(ctx, cn.Node.ID, replacement.ID); err != nil {
+	libText := must(s.Libraries.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: proj.ID, Name: "库正文", TextBody: "替换正文",
+	}))(t)
+	if _, err := s.Undo.FillEmptyTextNodeFromLibraryItem(ctx, cn.Node.ID, libText.ID); err != nil {
 		t.Fatal(err)
 	}
 	undone := must(s.Undo.Undo(ctx, proj.ID))(t)
 	if !undone.Applied || undone.Kind != undo.KindNodeContent ||
 		undone.TargetNodeID != cn.Node.ID || undone.OpensConfig {
-		t.Fatalf("undo replacement = %#v", undone)
+		t.Fatalf("undo fill = %#v", undone)
 	}
 	restored := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
-	if restored.CurrentAssetID != emptyAsset.ID || restored.TextBody != "" {
+	if restored.CurrentAssetID != "" || restored.TextBody != "" {
 		t.Fatalf("restored node = %#v", restored)
 	}
 	provider, modelID := createTextProvider(t, s, "文本内容重做账号", srv.URL)
@@ -185,11 +182,11 @@ func TestAssembledTextContentRedoSkipsAfterEmptyAssetGeneration(t *testing.T) {
 	finished := waitTask(t, s.Catalog, task.ID, func(summary generation.TaskSummary) bool {
 		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if finished.Status != generation.TaskStatusSucceeded || finished.OutputAssetID != emptyAsset.ID {
+	if finished.Status != generation.TaskStatusSucceeded || finished.OutputAssetID == "" {
 		t.Fatalf("finished task = %#v", finished)
 	}
 	generated := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
-	if generated.CurrentAssetID != emptyAsset.ID || generated.TextBody != "异步生成正文" {
+	if generated.CurrentAssetID != finished.OutputAssetID || generated.TextBody != "异步生成正文" {
 		t.Fatalf("generated node = %#v", generated)
 	}
 	state := must(s.Undo.State(ctx, proj.ID))(t)
@@ -200,10 +197,10 @@ func TestAssembledTextContentRedoSkipsAfterEmptyAssetGeneration(t *testing.T) {
 	if skipped.Applied || skipped.Kind != undo.KindNodeContent ||
 		skipped.NoticeCode != undo.NoticeContentChangedSkipped ||
 		skipped.TargetNodeID != cn.Node.ID || skipped.OpensConfig {
-		t.Fatalf("redo content after in-place generation = %#v", skipped)
+		t.Fatalf("redo content after generation = %#v", skipped)
 	}
 	protected := must(s.Nodes.GetNode(ctx, cn.Node.ID))(t)
-	if protected.CurrentAssetID != emptyAsset.ID || protected.TextBody != "异步生成正文" {
+	if protected.CurrentAssetID != finished.OutputAssetID || protected.TextBody != "异步生成正文" {
 		t.Fatalf("generated node clobbered = %#v", protected)
 	}
 }

@@ -102,7 +102,7 @@ func validateCapabilitiesSchema(t Reporter, label string, caps generation.Capabi
 		default:
 			fail("parameter %q has invalid placement %q", key, param.Placement)
 		}
-		if !generation.IsStandardParamKey(key) {
+		if !isStandardParamKey(key) {
 			if strings.TrimSpace(param.FallbackLabel) == "" {
 				fail("private parameter %q requires FallbackLabel", key)
 			}
@@ -714,5 +714,16 @@ func checkProviderLocaleInvariance(t Reporter, harness *loopbackHarness, targets
 				t.Errorf("conformance: %s: locale invariance outbound body differs between en and zh-Hans at request %d", label, index)
 			}
 		}
+	}
+}
+
+func isStandardParamKey(key string) bool {
+	switch key {
+	case generation.ParamKeyAspectRatio, generation.ParamKeyResolution, generation.ParamKeyDuration, generation.ParamKeyVoiceID,
+		generation.ParamKeySpeed, generation.ParamKeyVolume, generation.ParamKeyPitch, generation.ParamKeyAudioFormat,
+		generation.ParamKeySampleRate, generation.ParamKeyBitrate, generation.ParamKeyReasoningEffort:
+		return true
+	default:
+		return false
 	}
 }

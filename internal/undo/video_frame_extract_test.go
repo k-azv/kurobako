@@ -310,7 +310,7 @@ func TestExtractVideoFrameNodeUndoGuards(t *testing.T) {
 			t.Fatalf("undo = %#v err=%v", undone, err)
 		}
 		// 绕过撤销服务直接删除上游源节点，模拟历史栈外删除
-		if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{source.Node.ID}); err != nil {
+		if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{source.Node.ID}, nil); err != nil {
 			t.Fatal(err)
 		}
 		redone, err := f.undo.Redo(f.ctx, proj.ID)

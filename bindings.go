@@ -53,10 +53,6 @@ type projectsAPI struct {
 
 // 项目管理与视口
 
-func (api projectsAPI) CurrentRevision() uint64 {
-	return api.undo.CurrentRevision()
-}
-
 func (api projectsAPI) CreateProject(ctx context.Context, name string) (project.Project, error) {
 	return wireValue(api.service.CreateProject(ctx, name))
 }
@@ -99,10 +95,6 @@ func (api projectsAPI) DeleteProject(ctx context.Context, id string) error {
 
 func (api projectsAPI) GetCanvas(ctx context.Context, id string) (project.Canvas, error) {
 	return wireValue(api.service.GetCanvas(ctx, id))
-}
-
-func (api projectsAPI) GetCanvasPositions(ctx context.Context, projectID string, nodeIDs []string) ([]project.Position, error) {
-	return wireValue(api.service.GetCanvasPositions(ctx, projectID, nodeIDs))
 }
 
 func (api projectsAPI) GetCanvasLayouts(ctx context.Context, projectID string, nodeIDs []string) ([]project.NodeLayout, error) {
@@ -227,13 +219,6 @@ func (api projectsAPI) CreateCanvasNodeFromVersion(ctx context.Context, projectI
 	return wireValue(api.service.CreateCanvasNodeFromVersion(ctx, projectID, sourceNodeID, versionID, positionX, positionY))
 }
 
-func (api projectsAPI) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (project.CanvasNode, error) {
-	if api.undo != nil {
-		return wireValue(api.undo.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY))
-	}
-	return wireValue(api.service.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY))
-}
-
 func (api projectsAPI) CreateCanvasNodeWithReferences(ctx context.Context, projectID, kind string, positionX, positionY float64, sourceNodeIDs []string) (project.CreateCanvasNodeWithReferencesResult, error) {
 	if api.undo != nil {
 		return wireValue(api.undo.CreateCanvasNodeWithReferences(ctx, projectID, kind, positionX, positionY, sourceNodeIDs))
@@ -248,24 +233,13 @@ func (api projectsAPI) ExtractVideoFrameNode(ctx context.Context, req project.Ex
 	return wireValue(api.service.ExtractVideoFrameNode(ctx, req))
 }
 
-// 画布选区删除与恢复
-
-func (api projectsAPI) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) error {
-	if api.undo != nil {
-		return wireError(api.undo.DeleteCanvasNodes(ctx, projectID, ids))
-	}
-	return wireError(api.service.DeleteCanvasNodes(ctx, projectID, ids))
-}
+// 画布选区删除
 
 func (api projectsAPI) DeleteCanvasSelection(ctx context.Context, projectID string, ids []string, edges []node.DeletedReferenceSnapshot) (project.RestoreCanvasSnapshot, error) {
 	if api.undo != nil {
 		return wireValue(api.undo.DeleteCanvasSelection(ctx, projectID, ids, edges))
 	}
 	return wireValue(api.service.DeleteCanvasSelection(ctx, projectID, ids, edges))
-}
-
-func (api projectsAPI) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot project.RestoreCanvasSnapshot) (node.RestoreNodesResult, error) {
-	return wireValue(api.service.RestoreCanvasNodes(ctx, projectID, snapshot))
 }
 
 // 画布剪贴板复制、粘贴与复刻
@@ -334,30 +308,10 @@ type nodesAPI struct {
 	services *app.Services
 }
 
-// 节点生命周期与查询
-
-func (api nodesAPI) CreateNode(ctx context.Context, projectID, kind string) (node.Node, error) {
-	return wireValue(api.service.CreateNode(ctx, projectID, kind))
-}
+// 节点查询与属性修改
 
 func (api nodesAPI) GetNode(ctx context.Context, id string) (node.Node, error) {
 	return wireValue(api.service.GetNode(ctx, id))
-}
-
-func (api nodesAPI) ListProjectNodeSummaries(ctx context.Context, projectID string) ([]node.Node, error) {
-	return wireValue(api.service.ListProjectNodeSummaries(ctx, projectID))
-}
-
-func (api nodesAPI) ProjectSummary(ctx context.Context, projectID string) (node.ProjectSummary, error) {
-	return wireValue(api.service.ProjectSummary(ctx, projectID))
-}
-
-func (api nodesAPI) ProjectSummaries(ctx context.Context, projectIDs []string) (map[string]node.ProjectSummary, error) {
-	return wireValue(api.service.ProjectSummaries(ctx, projectIDs))
-}
-
-func (api nodesAPI) ProjectSummariesWithNodeOrder(ctx context.Context, projectIDs []string, nodeOrder map[string][]string) (map[string]node.ProjectSummary, error) {
-	return wireValue(api.service.ProjectSummariesWithNodeOrder(ctx, projectIDs, nodeOrder))
 }
 
 func (api nodesAPI) RenameNode(ctx context.Context, nodeID, name string) (node.Node, error) {
@@ -374,22 +328,7 @@ func (api nodesAPI) ChangeNodeType(ctx context.Context, id, kind string) (node.N
 	return wireValue(api.service.ChangeNodeType(ctx, id, kind))
 }
 
-func (api nodesAPI) DeleteNode(ctx context.Context, id string) error {
-	return wireError(api.service.DeleteNode(ctx, id))
-}
-
-func (api nodesAPI) RestoreNode(ctx context.Context, nodeRecord node.Node) error {
-	return wireError(api.service.RestoreNode(ctx, nodeRecord))
-}
-
 // 节点内容与媒体填充
-
-func (api nodesAPI) SetNodeContent(ctx context.Context, id, assetID string) (node.Node, error) {
-	if api.undo != nil {
-		return wireValue(api.undo.SetNodeContent(ctx, id, assetID))
-	}
-	return wireValue(api.service.SetNodeContent(ctx, id, assetID))
-}
 
 func (api nodesAPI) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (node.ImportNodeMediaResult, error) {
 	if api.undo != nil {
@@ -424,13 +363,6 @@ func (api nodesAPI) FillEmptyNodeFromMediaFile(ctx context.Context, nodeID, sour
 		return wireValue(api.undo.FillEmptyNodeFromMediaFile(ctx, nodeID, sourcePath))
 	}
 	return wireValue(api.service.FillEmptyNodeFromMediaFile(ctx, nodeID, sourcePath))
-}
-
-func (api nodesAPI) FillEmptyTextNode(ctx context.Context, nodeID, body string) (node.Node, error) {
-	if api.undo != nil {
-		return wireValue(api.undo.FillEmptyTextNode(ctx, nodeID, body))
-	}
-	return wireValue(api.service.FillEmptyTextNode(ctx, nodeID, body))
 }
 
 func (api nodesAPI) FillEmptyTextNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
@@ -667,10 +599,6 @@ func (api generationAPI) ListOptions(ctx context.Context, providerID, modelID, p
 
 // 任务查询与控制
 
-func (api generationAPI) GetTask(ctx context.Context, taskID string) (generation.TaskSummary, error) {
-	return wireValue(api.service.GetTask(ctx, taskID))
-}
-
 func (api generationAPI) GetProjectTasksSnapshot(ctx context.Context, projectID string, recentLimit int) (generation.ProjectTasksSnapshot, error) {
 	return wireValue(api.service.GetProjectTasksSnapshot(ctx, projectID, recentLimit))
 }
@@ -765,10 +693,6 @@ func (api assetsAPI) GetMediaPreviews(ctx context.Context, assetIDs []string) (m
 	return wireValue(api.service.GetMediaPreviews(ctx, assetIDs))
 }
 
-func (api assetsAPI) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
-	return wireValue(api.service.AssetUsages(ctx, id))
-}
-
 // 媒体导入与上传生命周期
 
 func (api assetsAPI) RegisterMediaOrigin(origin string) error {
@@ -799,10 +723,6 @@ func (api assetsAPI) FailPendingUpload(ctx context.Context, assetID string) (ass
 	return wireValue(api.service.FailPendingUpload(ctx, assetID))
 }
 
-func (api assetsAPI) CleanupFailedUpload(ctx context.Context, assetID string) error {
-	return wireError(api.service.CleanupFailedUpload(ctx, assetID))
-}
-
 // 删除、导出与元数据
 
 func (api assetsAPI) DeleteAsset(ctx context.Context, id string) error {
@@ -827,10 +747,6 @@ func (api assetsAPI) GetAssetMetadata(ctx context.Context, assetID string) (*ass
 
 func (api assetsAPI) GetAssetDerivation(ctx context.Context, assetID string) (*asset.AssetDerivation, error) {
 	return wireValue(api.service.GetAssetDerivation(ctx, assetID))
-}
-
-func (api assetsAPI) RecordAssetMetadata(ctx context.Context, metadata asset.AssetMetadata) error {
-	return wireError(api.service.RecordAssetMetadata(ctx, metadata))
 }
 
 // ============================================================================
@@ -901,10 +817,6 @@ func (api libraryAPI) SavePromptFromAsset(ctx context.Context, input library.Sav
 	return wireValue(api.service.SavePromptFromAsset(ctx, input))
 }
 
-func (api libraryAPI) GetSavedPrompt(ctx context.Context, id string) (library.SavedPrompt, error) {
-	return wireValue(api.service.GetSavedPrompt(ctx, id))
-}
-
 func (api libraryAPI) RenameSavedPrompt(ctx context.Context, id, name string) (library.SavedPrompt, error) {
 	return wireValue(api.service.RenameSavedPrompt(ctx, id, name))
 }
@@ -921,10 +833,6 @@ func (api libraryAPI) DeleteSavedPrompt(ctx context.Context, id string) error {
 
 func (api libraryAPI) ListDesignSheets(ctx context.Context, projectID string) ([]library.DesignSheet, error) {
 	return wireValue(api.service.ListDesignSheets(ctx, projectID))
-}
-
-func (api libraryAPI) GetDesignSheet(ctx context.Context, id string) (library.DesignSheet, error) {
-	return wireValue(api.service.GetDesignSheet(ctx, id))
 }
 
 func (api libraryAPI) CreateDesignSheet(ctx context.Context, input library.CreateDesignSheetInput) (library.DesignSheet, error) {
@@ -969,10 +877,6 @@ func (api undoAPI) UndoCommand(ctx context.Context, projectID, commandID string)
 
 func (api undoAPI) State(ctx context.Context, projectID string) (undo.StackState, error) {
 	return wireValue(api.service.State(ctx, projectID))
-}
-
-func (api undoAPI) ClearProject(ctx context.Context, projectID string) error {
-	return wireError(api.service.ClearProject(ctx, projectID))
 }
 
 // ============================================================================

@@ -506,10 +506,6 @@
   "@errUploadNotPending": {
     "description": "Error when completing an upload that is no longer pending."
   },
-  "errUploadNotRemovable": "Only pending or failed uploads can be cleaned up",
-  "@errUploadNotRemovable": {
-    "description": "Error when trying to clean up an asset whose upload already succeeded."
-  },
   "errAssetInUse": "Asset is currently in use and cannot be deleted",
   "@errAssetInUse": {
     "description": "Error when deleting an asset that is still referenced."

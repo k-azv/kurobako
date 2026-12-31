@@ -101,7 +101,7 @@ func seedCleanupPrompt(t *testing.T, s *Services, pid, scope, folderID, name, pr
 	in := mustImportPNG(t, s, pid, name+"-in.png", 7, 5, shade)
 	out := mustImportPNG(t, s, pid, name+"-out.png", 6, 6, shade+1)
 	cn := must(s.Projects.CreateCanvasNode(ctx, pid, "image", 0, 0))(t)
-	must(s.Nodes.SetNodeContent(ctx, cn.Node.ID, out.ID))(t)
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, cn.Node.ID, out.ID))(t)
 	mustOK(t, s.Assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 		AssetID: out.ID, ProjectID: pid, ProviderID: "p", ModelID: "m", InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText(prompt), ParamsJSON: `{"seed":"42"}`,
 		Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "in.png", InputAssetID: in.ID, InputBlobID: in.BlobID}},
@@ -191,7 +191,7 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 	}
 
 	mustExec(t, s.Store, sqlite.Statement{SQL: "UPDATE generation_tasks SET status='succeeded',updated_at=2 WHERE id='cleanup-task'"})
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, srcProj.ID, []string{gNodeID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, srcProj.ID, []string{gNodeID}, nil))(t)
 	if _, err := s.Assets.DeleteProjectAsset(ctx, gIn.ID, []string{gOut.ID}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 	}
 
 	placed := must(s.Projects.CreateCanvasNodeFromLibraryItem(ctx, tgtProj.ID, globalItem.ID, 300, 100))(t)
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, tgtProj.ID, []string{tgtNode.Node.ID, placed.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, tgtProj.ID, []string{tgtNode.Node.ID, placed.Node.ID}, nil))(t)
 	if _, err := s.Assets.DeleteProjectAsset(ctx, applied.References[0].AssetID, nil, true); err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestAssembledDeleteCanvasNodes(t *testing.T) {
 		Args: []any{proj.ID, lockedNode.Node.ID},
 	})
 	rejRec := testkit.NewChangeRecorder(t, s.Changes)
-	if err := s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{lockedNode.Node.ID, downstream.Node.ID}); !errors.Is(err, generation.ErrNodeLocked) {
+	if _, err := s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{lockedNode.Node.ID, downstream.Node.ID}, nil); !errors.Is(err, generation.ErrNodeLocked) {
 		t.Fatalf("locked batch delete = %v", err)
 	}
 	if len(rejRec.Snapshot()) != 0 || testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM canvas_nodes WHERE project_id=?", proj.ID) != 2 {
@@ -400,7 +400,7 @@ func TestAssembledDeleteCanvasNodes(t *testing.T) {
 	mustOK(t, s.Nodes.AddNodeReference(ctx, lockedNode.Node.ID, downstream.Node.ID))
 	beforeRev := must(s.Nodes.GetNodeConfig(ctx, downstream.Node.ID))(t).Revision
 	okRec := testkit.NewChangeRecorder(t, s.Changes)
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{lockedNode.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{lockedNode.Node.ID}, nil))(t)
 	if after := must(s.Nodes.GetNodeConfig(ctx, downstream.Node.ID))(t); after.Revision != beforeRev+1 || len(after.References) != 0 {
 		t.Fatalf("downstream config = %#v", after)
 	}

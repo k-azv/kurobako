@@ -8,7 +8,8 @@
 bun run verify                                           # 按当前 Git 变更集执行增量检查与受影响测试
 python3 scripts/verify.py --dry-run                      # 仅打印匹配变更、升级原因与计划执行命令
 python3 scripts/verify.py --base HEAD~1                  # 指定对比基准修订
-bun run verify:full                                      # 串行执行全量 check、前端并行测试与 Go -short 测试
+bun run check:reachability                               # 单独运行桌面 IPC 前端引用与 Go 生产可达性门禁（零白名单）
+bun run verify:full                                      # 串行执行全量 check、check:reachability、前端并行测试与 Go -short 测试
 ```
 
 桌面端端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：未传 `--app` 时按源码、`resources/`、平台/架构、构建配置及 `GOFLAGS`/`MYGO_LDFLAGS`/`MYGO_INSPECTOR` 计算内容指纹，在临时缓存目录按 `cache-meta.json` 复用单次 `CGO_ENABLED=0 mygo build -debug -skip-installer -skip-dmg` 产物，随后调度 [scripts/e2e/suites/](e2e/suites/) 下的 11 个业务能力域套件（其中 `app_lifecycle`、`media_playback`、`config_and_providers`、`resource_library`、`generation_tasks` 共 5 个为跨平台套件）；运行器基于套件显式声明的 `REQUIRED_CAPABILITIES` 与 `SuiteContext.record_skip` 固定汇报 `PASS / FAIL / SKIPPED` 清单，Linux 默认启用 `--strict-skips`（任何非预期跳过直接判失败），macOS / Windows 默认启用 `--allow-skips`（运行全部跨平台套件并打印完整跳过项与缺失能力）

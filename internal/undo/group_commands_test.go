@@ -425,7 +425,7 @@ func TestDeleteGroupedSelectionTaskLockPartialRestoreAndStaggeredRedo(t *testing
 		t.Fatal(err)
 	}
 	assetB := f.importPNG(t, proj.ID, "b.png", 12)
-	if _, err := f.nodes.SetNodeContent(f.ctx, nB.Node.ID, assetB.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, nB.Node.ID, assetB.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -495,7 +495,7 @@ func TestDeleteGroupedSelectionTaskLockPartialRestoreAndStaggeredRedo(t *testing
 	}
 	pImg, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 780, 0)
 	pImgAsset := f.importPNG(t, proj.ID, "pimg.png", 10)
-	if _, err := f.nodes.SetNodeContent(f.ctx, pImg.Node.ID, pImgAsset.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, pImg.Node.ID, pImgAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 	pg, err := f.undo.CreateCanvasGroup(f.ctx, proj.ID, []string{pText.Node.ID, pImg.Node.ID}, "编组")

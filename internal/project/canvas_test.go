@@ -1,6 +1,7 @@
 package project_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
@@ -82,13 +84,13 @@ func TestProjectSummariesIncludeMediaCountsAndCovers(t *testing.T) {
 	img2A := f.importPNG(t, mediaProj.ID, "cover2.png", 8, 8)
 	vidA := importMedia(mediaProj.ID, videoPath)
 	importMedia(mediaProj.ID, audioPath)
-	if _, err := f.nodes.SetNodeContent(f.ctx, videoN.Node.ID, vidA.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, videoN.Node.ID, vidA.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, imgN.Node.ID, imgA.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, imgN.Node.ID, imgA.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, img2N.Node.ID, img2A.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, img2N.Node.ID, img2A.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -105,7 +107,7 @@ func TestProjectSummariesIncludeMediaCountsAndCovers(t *testing.T) {
 	}
 	f.importPNG(t, videoProj.ID, "unused.png", 8, 8)
 	vcAsset := importMedia(videoProj.ID, videoPath)
-	if _, err := f.nodes.SetNodeContent(f.ctx, vcNode.Node.ID, vcAsset.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, vcNode.Node.ID, vcAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -183,7 +185,7 @@ func TestProjectSummaryExposesCoverThumbnailForNodeAndAssetFallback(t *testing.T
 	if nodeAsset.ThumbnailURL == "" {
 		t.Fatal("node cover image should expose a thumbnail URL")
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, nodeValue.Node.ID, nodeAsset.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, nodeValue.Node.ID, nodeAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -240,12 +242,21 @@ func TestProjectSummariesWithoutCanvasOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := f.nodes.CreateNode(f.ctx, created.ID, "image")
-	if err != nil {
+	var n node.Node
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		var stmts []sqlite.Statement
+		var opErr error
+		n, stmts, opErr = f.nodes.PrepareNewNodeStatements(ctx, created.ID, "image")
+		if opErr != nil {
+			return opErr
+		}
+		_, opErr = f.store.Transaction(ctx, stmts)
+		return opErr
+	}); err != nil {
 		t.Fatal(err)
 	}
 	img := f.importPNG(t, created.ID, "no-canvas.png", 8, 8)
-	if _, err := f.nodes.SetNodeContent(f.ctx, n.ID, img.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, n.ID, img.ID); err != nil {
 		t.Fatal(err)
 	}
 	assertSummaryFromService(t, f, created.ID, 1, 1, img.MediaURL, "image")
@@ -276,13 +287,13 @@ func TestCanvasRestoreAndBatchRollback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := f.projects.DeleteCanvasNodes(f.ctx, pr.ID, []string{v.Node.ID}); err != nil {
+		if _, err := f.projects.DeleteCanvasSelection(f.ctx, pr.ID, []string{v.Node.ID}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.assets.GetAsset(f.ctx, v.Node.CurrentAssetID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.projects.RestoreCanvasNodes(f.ctx, pr.ID, canvasSnapshot(v)); err != nil {
+		if _, err := f.projects.RestoreCanvasNodesWithOptions(f.ctx, pr.ID, canvasSnapshot(v), node.RestoreNodesOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		canvas, _ = f.projects.GetCanvas(f.ctx, pr.ID)
@@ -304,8 +315,8 @@ func TestCanvasRestoreAndBatchRollback(t *testing.T) {
 		if _, err := f.projects.CreateCanvasNode(f.ctx, rec.ID, "text", 0, 0); err == nil {
 			t.Fatal("expected layout failure")
 		}
-		if sums, _ := f.nodes.ListProjectNodeSummaries(f.ctx, rec.ID); len(sums) != 0 || len(chg.Snapshot()) != 0 {
-			t.Fatalf("rolled back create leaked nodes=%v events=%v", sums, chg.Snapshot())
+		if count := testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM nodes WHERE project_id=?", rec.ID); count != 0 || len(chg.Snapshot()) != 0 {
+			t.Fatalf("rolled back create leaked nodes=%d events=%v", count, chg.Snapshot())
 		}
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "DROP TRIGGER reject_layout"}}); err != nil {
 			t.Fatal(err)
@@ -323,7 +334,7 @@ func TestCanvasRestoreAndBatchRollback(t *testing.T) {
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "CREATE TRIGGER reject_delete BEFORE DELETE ON nodes WHEN OLD.type='image' BEGIN SELECT RAISE(ABORT,'delete rejected'); END"}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.projects.DeleteCanvasNodes(f.ctx, rec.ID, []string{first.Node.ID, second.Node.ID}); err == nil {
+		if _, err := f.projects.DeleteCanvasSelection(f.ctx, rec.ID, []string{first.Node.ID, second.Node.ID}, nil); err == nil {
 			t.Fatal("expected delete failure")
 		}
 		if canvas, _ := f.projects.GetCanvas(f.ctx, rec.ID); len(canvas.Nodes) != 2 || len(chg.Snapshot()) != 0 {
@@ -332,12 +343,12 @@ func TestCanvasRestoreAndBatchRollback(t *testing.T) {
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "DROP TRIGGER reject_delete"}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.projects.DeleteCanvasNodes(f.ctx, rec.ID, []string{first.Node.ID, second.Node.ID}); err != nil {
+		if _, err := f.projects.DeleteCanvasSelection(f.ctx, rec.ID, []string{first.Node.ID, second.Node.ID}, nil); err != nil {
 			t.Fatal(err)
 		}
 
 		chg.Reset()
-		if _, err := f.projects.RestoreCanvasNodes(f.ctx, rec.ID, canvasSnapshot(first, second, first)); err == nil {
+		if _, err := f.projects.RestoreCanvasNodesWithOptions(f.ctx, rec.ID, canvasSnapshot(first, second, first), node.RestoreNodesOptions{}); err == nil {
 			t.Fatal("expected duplicate restore failure")
 		}
 		if canvas, _ := f.projects.GetCanvas(f.ctx, rec.ID); len(canvas.Nodes) != 0 || len(chg.Snapshot()) != 0 {
@@ -391,7 +402,7 @@ func TestCanvasReferencesAndDownstreamCascades(t *testing.T) {
 		t.Fatalf("reopened refs = %#v", canvas.Nodes[1].Node.NodeReferences)
 	}
 	chg := testkit.NewChangeRecorder(t, f.changes)
-	if err := f.projects.DeleteCanvasNodes(f.ctx, rec.ID, []string{src.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, rec.ID, []string{src.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if detail, _ := f.nodes.GetNode(f.ctx, mid.Node.ID); len(detail.NodeReferences) != 0 {
@@ -407,17 +418,17 @@ func TestCanvasReferencesAndDownstreamCascades(t *testing.T) {
 		t.Fatalf("missing downstream update change in %#v", chg.Snapshot())
 	}
 
-	if _, err := f.projects.RestoreCanvasNodes(f.ctx, rec.ID, canvasSnapshot(canvas.Nodes[:1]...)); err != nil {
+	if _, err := f.projects.RestoreCanvasNodesWithOptions(f.ctx, rec.ID, canvasSnapshot(canvas.Nodes[:1]...), node.RestoreNodesOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.nodes.AddNodeReference(f.ctx, src.Node.ID, mid.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.nodes.DeleteNode(f.ctx, src.Node.ID); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, rec.ID, []string{src.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if detail, _ := f.nodes.GetNode(f.ctx, mid.Node.ID); len(detail.NodeReferences) != 0 {
-		t.Fatalf("downstream refs after DeleteNode = %#v", detail.NodeReferences)
+		t.Fatalf("downstream refs after DeleteCanvasSelection = %#v", detail.NodeReferences)
 	}
 }
 
@@ -483,10 +494,10 @@ func TestCanvasZIndexOrderReopenAndRestore(t *testing.T) {
 	}
 	wantOrder := []string{snap.Nodes[0].Node.ID, snap.Nodes[1].Node.ID, snap.Nodes[2].Node.ID}
 	assertCanvasOrder(t, snap, wantOrder, []int{10, 20, 30})
-	if err := f.projects.DeleteCanvasNodes(f.ctx, rec.ID, ids); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, rec.ID, ids, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.projects.RestoreCanvasNodes(f.ctx, rec.ID, canvasSnapshot(snap.Nodes[2], snap.Nodes[1], snap.Nodes[0])); err != nil {
+	if _, err := f.projects.RestoreCanvasNodesWithOptions(f.ctx, rec.ID, canvasSnapshot(snap.Nodes[2], snap.Nodes[1], snap.Nodes[0]), node.RestoreNodesOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	canvas, err = f.projects.GetCanvas(f.ctx, rec.ID)

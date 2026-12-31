@@ -19,7 +19,7 @@ func TestRedoDeleteSelectionRoundTripWithExistingVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := f.importPNG(t, proj.ID, "content.png", 6)
-	if _, err := f.nodes.SetNodeContent(f.ctx, created.Node.ID, content.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, created.Node.ID, content.ID); err != nil {
 		t.Fatal(err)
 	}
 	provider := createTimelineProvider(t, f, "删除重做账号")
@@ -97,13 +97,11 @@ func TestRedoDeleteSelectionRebindsTextBaselineAfterCoW(t *testing.T) {
 		t.Fatalf("restored text node = %#v, err=%v", restored, err)
 	}
 
-	other, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	other, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, other.ID, sharedAssetID); err != nil {
-		t.Fatal(err)
-	}
+	f.attachSharedTextAsset(t, other.ID, sharedAssetID)
 	undoneDraft, err := f.undo.Undo(f.ctx, proj.ID)
 	if err != nil || !undoneDraft.Applied || undoneDraft.Kind != undo.KindTextBody || undoneDraft.TargetNodeID != textID {
 		t.Fatalf("undo second draft = %#v, err=%v", undoneDraft, err)
@@ -256,7 +254,7 @@ func TestRedoDeleteSelectionPartiallyRestoredRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	assetA := f.importPNG(t, proj.ID, "partial-a.png", 6)
-	if _, err := f.nodes.SetNodeContent(f.ctx, nodeA.Node.ID, assetA.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, nodeA.Node.ID, assetA.ID); err != nil {
 		t.Fatal(err)
 	}
 	nodeB, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 240, 0)
@@ -264,7 +262,7 @@ func TestRedoDeleteSelectionPartiallyRestoredRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	assetB := f.importPNG(t, proj.ID, "partial-b.png", 8)
-	if _, err := f.nodes.SetNodeContent(f.ctx, nodeB.Node.ID, assetB.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, nodeB.Node.ID, assetB.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{nodeA.Node.ID, nodeB.Node.ID}, nil); err != nil {

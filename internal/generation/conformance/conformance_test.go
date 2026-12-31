@@ -109,7 +109,9 @@ func (protocol *fakeMediaProtocol) Submit(ctx context.Context, conn generation.C
 		}
 		fields["forbidden"] = value
 	}
-	prompt, err := generation.CompilePrompt(req.Prompt, req.Inputs)
+	prompt, err := generation.CompilePromptWithLabels(req.Prompt, req.Inputs, func(input generation.MediaInput, number int) string {
+		return fmt.Sprintf("{{%s %d}}", input.Kind, number)
+	})
 	if err != nil {
 		return generation.SubmitOutcome{}, err
 	}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"sort"
-	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -682,26 +681,4 @@ func uniqueStrings(values []string) []string {
 		unique = append(unique, value)
 	}
 	return unique
-}
-
-func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error {
-	var result RestoreNodesResult
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		statements, restoreResult, err := service.RestoreNodesStatements(ctx, nodeRecord.ProjectID, []DeletedNodeSnapshot{{
-			Node: nodeRecord,
-		}}, nil, RestoreNodesOptions{})
-		result = restoreResult
-		if err != nil {
-			return err
-		}
-		if len(statements) > 0 {
-			statements = append(statements, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()))
-		}
-		_, err = service.store.Transaction(ctx, statements)
-		return err
-	})
-	if err == nil && len(result.RestoredNodeIDs) > 0 {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeRecord.ID, Kind: "restored"})
-	}
-	return err
 }

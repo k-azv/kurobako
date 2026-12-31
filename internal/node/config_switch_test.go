@@ -180,15 +180,11 @@ func TestSwitchModel_IncompatibleModeFallbackAndPruneWires(t *testing.T) {
 
 	imageSource := f.createNode(t, "image")
 	imageContent := f.importImage(t, "wire-source.png")
-	if _, err := f.nodes.SetNodeContent(ctx, imageSource.ID, imageContent.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(ctx, imageSource.ID, imageContent.ID); err != nil {
 		t.Fatal(err)
 	}
 	textSource := f.createNode(t, "text")
-	textContent, err := f.assets.CreateText(ctx, "project", "连线文本")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.nodes.SetNodeContent(ctx, textSource.ID, textContent.ID); err != nil {
+	if _, err := f.nodes.UpdateTextNodeBody(ctx, textSource.ID, "连线文本"); err != nil {
 		t.Fatal(err)
 	}
 	independent := f.importImage(t, "independent-reference.png")
@@ -394,7 +390,7 @@ func TestRestoreNodeConfigFieldsChecked_LiteralAllowsDisabledUnavailableProtecte
 			t.Fatal(err)
 		}
 		_, assets, _, nodes, _ := newTestNodeStoreWithCatalog(t, catalog)
-		target, err := nodes.CreateNode(ctx, "project", "video")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}

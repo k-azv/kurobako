@@ -20,7 +20,7 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		c, err := nodes.CreateNode(ctx, "project", "image")
+		c, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -37,9 +37,9 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 			t.Fatalf("versions = %#v, err=%v", vers, err)
 		}
 		d, _ := nodes.GetNode(ctx, c.ID)
-		sums, _ := nodes.ListProjectNodeSummaries(ctx, "project")
-		if d.VersionCount != 2 || len(sums) != 1 || sums[0].VersionCount != 2 {
-			t.Fatalf("counts d=%#v sums=%#v", d, sums)
+		enriched, err := nodes.EnrichNodeSummaries(ctx, "project", []node.Node{{ID: c.ID, ProjectID: "project", Type: "image", CurrentAssetID: a1, SelectedVersionID: "version-1"}})
+		if err != nil || d.VersionCount != 2 || len(enriched) != 1 || enriched[0].VersionCount != 2 {
+			t.Fatalf("counts d=%#v enriched=%#v err=%v", d, enriched, err)
 		}
 	})
 
@@ -47,7 +47,7 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		c, err := nodes.CreateNode(ctx, "project", "image")
+		c, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,11 +81,11 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		n1, err := nodes.CreateNode(ctx, "project", "image")
+		n1, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		n2, err := nodes.CreateNode(ctx, "project", "image")
+		n2, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +135,7 @@ func TestDeleteGenerationVersionKeepsCounterAndOutputs(t *testing.T) {
 	fake.SetMediaBytes(testkit.PNG(8, 5), nil, nil)
 	f := newMiniMaxEnv(t, defaultEngineOptions())
 	provider := createMiniMaxProvider(t, f, "版本删除账号", fake.URL(), "version-key")
-	c, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	c, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,27 +200,24 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		providers := providerState.Providers
 		pid := providers[0].ID
 		model := catalog.ResolveModelForNode(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
-		target, err := nodes.CreateNode(ctx, "project", "image")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		txtSrc, err := nodes.CreateNode(ctx, "project", "text")
+		txtSrc, err := nodes.CreateNodeForTest(ctx, "project", "text")
 		if err != nil {
 			t.Fatal(err)
 		}
-		imgSrc, err := nodes.CreateNode(ctx, "project", "image")
+		imgSrc, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		wireTxt, err := assets.CreateText(ctx, "project", "当前文本连线")
+		wireTxtNode, err := nodes.UpdateTextNodeBody(ctx, txtSrc.ID, "当前文本连线")
 		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := nodes.SetNodeContent(ctx, txtSrc.ID, wireTxt.ID); err != nil {
 			t.Fatal(err)
 		}
 		wireImg := importTestImage(t, assets, "project", "wire-image.png", 6, 4)
-		if _, err := nodes.SetNodeContent(ctx, imgSrc.ID, wireImg.ID); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, imgSrc.ID, wireImg.ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := nodes.AddNodeReference(ctx, txtSrc.ID, target.ID); err != nil {
@@ -261,7 +258,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 			AssetID: output.ID, ProjectID: "project", ProviderID: pid, ModelID: "MiniMax-H3-Image",
 			InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText("历史提示词"), ParamsJSON: string(paramsJSON),
 			Inputs: []asset.AssetMetadataInput{
-				{SlotIndex: 0, Role: "reference", Kind: "text", InputAssetID: wireTxt.ID},
+				{SlotIndex: 0, Role: "reference", Kind: "text", InputAssetID: wireTxtNode.CurrentAssetID},
 				{SlotIndex: 1, Role: "reference", Kind: "text", InputAssetID: oldTxt.ID, Name: "未连线文本.txt"},
 				{SlotIndex: 2, Role: "reference", Kind: "text", InputAssetID: oldTxt.ID, Name: "已删除文本.txt", Removed: true},
 				{SlotIndex: 3, Role: "reference", Kind: "image", InputAssetID: wireImg.ID, InputBlobID: wireImg.BlobID},
@@ -306,7 +303,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		pid := providers[0].ID
 
 		mVideo := catalog.ResolveModelForNode(ctx, pid, "MiniMax-Hailuo-02", generation.NodeKindVideo)
-		tv, err := nodes.CreateNode(ctx, "project", "video")
+		tv, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -331,7 +328,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		}
 
 		mImg := catalog.ResolveModelForNode(ctx, pid, "image-01", generation.NodeKindImage)
-		ti, err := nodes.CreateNode(ctx, "project", "image")
+		ti, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -366,17 +363,17 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		src, err := nodes.CreateNode(ctx, "project", "image")
+		src, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		target, err := nodes.CreateNode(ctx, "project", "video")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
 		cur := importTestImage(t, assets, "project", "del-cur.png", 6, 4)
 		ver := importTestImage(t, assets, "project", "del-ver.png", 6, 4)
-		if _, err := nodes.SetNodeContent(ctx, src.ID, cur.ID); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, src.ID, cur.ID); err != nil {
 			t.Fatal(err)
 		}
 		insertVersion(t, store, src.ID, "version-1", 1, ver.ID, 10)
@@ -402,11 +399,11 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		}
 
 		// Standalone edge deletion
-		s2, err := nodes.CreateNode(ctx, "project", "image")
+		s2, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		t2, err := nodes.CreateNode(ctx, "project", "video")
+		t2, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -434,13 +431,13 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		c, err := nodes.CreateNode(ctx, "project", "image")
+		c, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
 		cur := importTestImage(t, assets, "project", "rej-cur.png", 6, 4).ID
 		ind := importTestImage(t, assets, "project", "rej-ind.png", 6, 4).ID
-		if _, err := nodes.SetNodeContent(ctx, c.ID, cur); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, c.ID, cur); err != nil {
 			t.Fatal(err)
 		}
 		if err := nodes.SetConfigAsset(ctx, c.ID, "reference", ind); err != nil {
@@ -469,13 +466,13 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
-		custom, err := nodes.CreateNode(ctx, "project", "image")
+		custom, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
 		cur := importTestImage(t, assets, "project", "c-cur.png", 6, 4).ID
 		ind := importTestImage(t, assets, "project", "c-ind.png", 6, 4).ID
-		if _, err := nodes.SetNodeContent(ctx, custom.ID, cur); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, custom.ID, cur); err != nil {
 			t.Fatal(err)
 		}
 		if err := nodes.SetConfigAsset(ctx, custom.ID, "reference", ind); err != nil {
@@ -489,7 +486,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if _, err := nodes.SaveNodeConfig(ctx, custom.ID, d); err != nil {
 			t.Fatal(err)
 		}
-		empty, err := nodes.CreateNode(ctx, "project", "image")
+		empty, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -524,7 +521,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		}
 
 		// Surviving versions and task_id preservation
-		c2, err := nodes.CreateNode(ctx, "project", "image")
+		c2, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -591,21 +588,20 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		model := catalog.ResolveModelForNode(ctx, pid, "image-01", generation.NodeKindImage)
 		pj, _ := json.Marshal(generation.DefaultParamValues(model.Capabilities, "text"))
 
-		target, err := nodes.CreateNode(ctx, "project", "image")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		src1, err := nodes.CreateNode(ctx, "project", "image")
+		src1, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		src2, err := nodes.CreateNode(ctx, "project", "image")
+		src2, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
 		img1 := importTestImage(t, assets, "project", "src1-a.png", 4, 4)
-		img1Updated := importTestImage(t, assets, "project", "src1-b.png", 4, 4)
-		if _, err := nodes.SetNodeContent(ctx, src1.ID, img1.ID); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, src1.ID, img1.ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := nodes.AddNodeReference(ctx, src1.ID, target.ID); err != nil {
@@ -660,9 +656,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		staleSig := wireSig(savedConfig)
 
 		// 上游 src1 替换素材后，target 的 config.Revision 未变但有效连线签名已过期
-		if _, err := nodes.SetNodeContent(ctx, src1.ID, img1Updated.ID); err != nil {
-			t.Fatal(err)
-		}
+		replaceTestNodeImage(t, nodes, src1.ID, "src1-b.png", 5, 5)
 		if _, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", true, int64(savedConfig.Revision), staleSig); !errors.Is(err, node.ErrConfigRevisionConflict) {
 			t.Fatalf("stale wire signature err = %v, want ErrConfigRevisionConflict", err)
 		}
@@ -687,7 +681,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		}
 
 		// 无连线节点传入 "[]" 校验通过，传入非空连线签名则被原子拒绝
-		noWireNode, err := nodes.CreateNode(ctx, "project", "image")
+		noWireNode, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -717,7 +711,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		model := catalog.ResolveModelForNode(ctx, pid, "image-01", generation.NodeKindImage)
 		pj, _ := json.Marshal(generation.DefaultParamValues(model.Capabilities, "text"))
 
-		target, err := nodes.CreateNode(ctx, "project", "image")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -780,14 +774,14 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		}
 		outVid := importTestVideoMP4(t, assets, "project", "shared-blob-out.mp4")
 
-		wireSrc, err := nodes.CreateNode(ctx, "project", "image")
+		wireSrc, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := nodes.SetNodeContent(ctx, wireSrc.ID, assetB.ID); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, wireSrc.ID, assetB.ID); err != nil {
 			t.Fatal(err)
 		}
-		target, err := nodes.CreateNode(ctx, "project", "video")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}

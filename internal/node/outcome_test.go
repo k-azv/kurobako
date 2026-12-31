@@ -16,7 +16,7 @@ func TestTextOutcomeStatementsCreateUpdateAndCopyOnWrite(t *testing.T) {
 	ctx := context.Background()
 	store, assets, _, nodes, _ := newTestNodeStore(t)
 	assets.RegisterUsageChecker(nodes)
-	target, _ := nodes.CreateNode(ctx, "project", "text")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	builder := node.NewOutcomeStatementBuilder(nodes)
 	archive := func(body string) generation.TextOutcomePlan {
 		t.Helper()
@@ -59,10 +59,8 @@ func TestTextOutcomeStatementsCreateUpdateAndCopyOnWrite(t *testing.T) {
 		t.Fatalf("updated asset = %#v", a)
 	}
 
-	holder, _ := nodes.CreateNode(ctx, "project", "text")
-	if _, err := nodes.SetNodeContent(ctx, holder.ID, created.OutputAssetID); err != nil {
-		t.Fatal(err)
-	}
+	holder, _ := nodes.CreateNodeForTest(ctx, "project", "text")
+	attachTestNodeAsset(t, store, holder.ID, created.OutputAssetID)
 	separated := archive("分离正文")
 	if separated.OutputAssetID == created.OutputAssetID || len(separated.Changes) != 2 ||
 		separated.Changes[0] != (platform.Change{Resource: platform.AssetResource, ID: separated.OutputAssetID, Kind: "created"}) ||
@@ -84,7 +82,7 @@ func TestOutcomeStatementsRejectAndAdvanceVersion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store, assets, _, nodes, _ := newTestNodeStore(t)
-	target, _ := nodes.CreateNode(ctx, "project", "image")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 	output := importTestImage(t, assets, "project", "outcome.png", 3, 2)
 	builder := node.NewOutcomeStatementBuilder(nodes)
 

@@ -217,7 +217,7 @@ func TestCreateCanvasNodeFromVersionMediaKindsAndIsolation(t *testing.T) {
 				gotNode.Media == nil || gotNode.Media.MediaURL == "" ||
 				gotNode.Config == nil || gotNode.Config.Revision != 1 ||
 				gotNode.Config.ProviderID != pid || gotNode.Config.ModelID != tc.modelID || gotNode.Config.InputMode != tc.inputMode ||
-				generation.PromptTokensPlainText(gotNode.Config.Prompt) != "配方-"+v1Asset.Name ||
+				!generation.PromptTokensEqual(gotNode.Config.Prompt, generation.PromptTokensFromText("配方-"+v1Asset.Name)) ||
 				branchedV1.Node.X != 260 || branchedV1.Node.Y != 40 {
 				t.Fatalf("branchedV1 node = %#v", branchedV1.Node)
 			}
@@ -292,7 +292,7 @@ func TestCreateCanvasNodeFromVersionMediaKindsAndIsolation(t *testing.T) {
 				ExpectedRevision: &revision,
 				Prompt:           func() *[]generation.PromptToken { p := generation.PromptTokensFromText("新分支编辑"); return &p }(),
 			})
-			if err != nil || generation.PromptTokensPlainText(updatedCfg.Prompt) != "新分支编辑" {
+			if err != nil || !generation.PromptTokensEqual(updatedCfg.Prompt, generation.PromptTokensFromText("新分支编辑")) {
 				t.Fatalf("edit branched config = %#v, err=%v", updatedCfg, err)
 			}
 		})
@@ -328,7 +328,7 @@ func TestCreateCanvasNodeFromVersionSingleVersionAndMetadataDerivation(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, upstream.Node.ID, liveRef.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, upstream.Node.ID, liveRef.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.nodes.AddNodeReference(f.ctx, upstream.Node.ID, source.Node.ID); err != nil {

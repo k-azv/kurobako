@@ -202,7 +202,7 @@ func TestWireCreateRedoWithDeletedSourceSkipsMissingEdge(t *testing.T) {
 	if undone, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !undone.Applied {
 		t.Fatalf("undo = %#v, err=%v", undone, err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{src1.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{src1.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 

@@ -552,7 +552,7 @@ func TestDerivedImageNodeUndoRedoAndGuards(t *testing.T) {
 	if st := must(services.Undo.State(ctx, proj.ID))(t); !st.CanRedo {
 		t.Fatalf("expected redo available before source delete: %#v", st)
 	}
-	mustOK(t, services.Undo.DeleteCanvasNodes(ctx, proj.ID, []string{srcNode.Node.ID}))
+	must(services.Undo.DeleteCanvasSelection(ctx, proj.ID, []string{srcNode.Node.ID}, nil))(t)
 	if st := must(services.Undo.State(ctx, proj.ID))(t); st.CanRedo {
 		t.Fatalf("normal undo-tracked source delete should clear redo stack: %#v", st)
 	}
@@ -575,7 +575,7 @@ func TestDerivedImageNodeUndoRedoAndGuards(t *testing.T) {
 	var res2 project.CreateDerivedImageNodeResult
 	mustOK(t, json.Unmarshal(body, &res2))
 	must(services.Undo.Undo(ctx, proj.ID))(t)
-	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{src2.Node.ID}))
+	must(services.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{src2.Node.ID}, nil))(t)
 	partialRedo := must(services.Undo.Redo(ctx, proj.ID))(t)
 	if !partialRedo.Applied || partialRedo.NoticeCode != undo.NoticeRestoredWithSkipped ||
 		partialRedo.NoticeParams == nil || partialRedo.NoticeParams.SkippedEdges != 1 {

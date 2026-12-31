@@ -25,7 +25,7 @@ func TestUpdateNodeConfigAndEvaluatedView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := service.CreateNode(ctx, "project-1", "image")
+	target, err := service.CreateNodeForTest(ctx, "project-1", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +97,8 @@ func TestUpdateNodeConfigAndEvaluatedView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.SetNodeContent(ctx, target.ID, pending.ID); err == nil {
-		t.Fatal("expected SetNodeContent to reject pending asset")
+	if _, err := service.FillEmptyNodeFromAsset(ctx, target.ID, pending.ID); err == nil {
+		t.Fatal("expected FillEmptyNodeFromAsset to reject pending asset")
 	}
 	refs := []node.ReferenceSlot{{Kind: "independent_asset", AssetID: pending.ID, Role: "reference"}}
 	rev := updated2.Revision
@@ -122,19 +122,15 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondAsset, err := assets.ImportImageFile(ctx, "project-1", testkit.WritePNG(t, "", "b.png", 5, 5))
+	source, err := service.CreateNodeForTest(ctx, "project-1", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := service.CreateNode(ctx, "project-1", "image")
+	target, err := service.CreateNodeForTest(ctx, "project-1", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := service.CreateNode(ctx, "project-1", "image")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.SetNodeContent(ctx, target.ID, firstAsset.ID); err != nil {
+	if _, err := service.FillEmptyNodeFromAsset(ctx, target.ID, firstAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
@@ -159,9 +155,7 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟异步生成更新了当前素材为 secondAsset，随后仅恢复 prompt 字段不应覆盖 secondAsset
-	if _, err := service.SetNodeContent(ctx, target.ID, secondAsset.ID); err != nil {
-		t.Fatal(err)
-	}
+	secondAssetID := replaceTestNodeImage(t, service, target.ID, "b.png", 5, 5).Node.CurrentAssetID
 	if _, err := service.RestoreNodeConfigFields(ctx, target.ID, node.NodeConfigPatch{
 		Prompt: promptTokensPtr("旧提示词"),
 	}); err != nil {
@@ -171,8 +165,8 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotNode.CurrentAssetID != secondAsset.ID {
-		t.Fatalf("RestoreNodeConfigFields clobbered current asset: got %q want %q", gotNode.CurrentAssetID, secondAsset.ID)
+	if gotNode.CurrentAssetID != secondAssetID {
+		t.Fatalf("RestoreNodeConfigFields clobbered current asset: got %q want %q", gotNode.CurrentAssetID, secondAssetID)
 	}
 	if len(gotNode.NodeReferences) != 1 || gotNode.NodeReferences[0].SourceNodeID != source.ID {
 		t.Fatalf("restored references = %#v", gotNode.NodeReferences)
@@ -220,11 +214,11 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 	}
 
 	// 1. UpdateNodeConfig 整表替换 References 必须校验 ExpectedRevision，拒绝缺失或过期修订号
-	n1, err := service.CreateNode(ctx, "project-1", "video")
+	n1, err := service.CreateNodeForTest(ctx, "project-1", "video")
 	if err != nil {
 		t.Fatal(err)
 	}
-	imgSrc, err := service.CreateNode(ctx, "project-1", "image")
+	imgSrc, err := service.CreateNodeForTest(ctx, "project-1", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +254,7 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 	}
 
 	// 3. 模式/模型切换前合入缺槽位的实时连线（如 ChangeNodeType 保留连线后切到 first-frame）
-	wireTarget, err := service.CreateNode(ctx, "project-1", "image")
+	wireTarget, err := service.CreateNodeForTest(ctx, "project-1", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +354,7 @@ func TestConfigCommitExpectedProviderAndModelIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	target, err := service.CreateNode(ctx, "project-1", "video")
+	target, err := service.CreateNodeForTest(ctx, "project-1", "video")
 	if err != nil {
 		t.Fatal(err)
 	}

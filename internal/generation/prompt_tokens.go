@@ -55,17 +55,6 @@ func PromptTokensEqual(left, right []PromptToken) bool {
 	return slices.Equal(left, right)
 }
 
-// PromptTokensPlainText 仅拼接文本 token，引用 token 由供应商驱动编译时展开
-func PromptTokensPlainText(tokens []PromptToken) string {
-	var builder strings.Builder
-	for _, token := range tokens {
-		if token.Type == PromptTokenTypeText {
-			builder.WriteString(token.Text)
-		}
-	}
-	return builder.String()
-}
-
 func PromptTokensHasText(tokens []PromptToken) bool {
 	for _, token := range tokens {
 		if token.Type == PromptTokenTypeText && strings.TrimSpace(token.Text) != "" {

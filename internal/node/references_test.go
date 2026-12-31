@@ -10,13 +10,13 @@ import (
 func TestNodeReferences(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	_, assets, _, nodes, _ := newTestNodeStore(t)
+	_, _, _, nodes, _ := newTestNodeStore(t)
 
-	source, err := nodes.CreateNode(ctx, "project", "text")
+	source, err := nodes.CreateNodeForTest(ctx, "project", "text")
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := nodes.CreateNode(ctx, "project", "image")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestNodeReferences(t *testing.T) {
 	if err != nil || len(detail.NodeReferences) != 1 || detail.NodeReferences[0].SourceNodeID != source.ID {
 		t.Fatalf("detail=%#v err=%v", detail, err)
 	}
-	other, _ := nodes.CreateNode(ctx, "other-project", "image")
+	other, _ := nodes.CreateNodeForTest(ctx, "other-project", "image")
 	for _, pair := range [][2]string{
 		{source.ID, target.ID}, {source.ID, source.ID},
 		{source.ID, other.ID}, {"missing", target.ID}, {source.ID, "missing"},
@@ -36,16 +36,17 @@ func TestNodeReferences(t *testing.T) {
 			t.Fatalf("invalid reference %v accepted", pair)
 		}
 	}
-	first, _ := assets.CreateText(ctx, "project", "first")
-	if _, err := nodes.SetNodeContent(ctx, source.ID, first.ID); err != nil {
+	first, err := nodes.UpdateTextNodeBody(ctx, source.ID, "first")
+	if err != nil {
 		t.Fatal(err)
 	}
-	second, _ := assets.CreateText(ctx, "project", "second")
-	if _, err := nodes.SetNodeContent(ctx, source.ID, second.ID); err != nil {
+	_ = first
+	second, err := nodes.UpdateTextNodeBody(ctx, source.ID, "second")
+	if err != nil {
 		t.Fatal(err)
 	}
 	detail, err = nodes.GetNode(ctx, target.ID)
-	if err != nil || len(detail.NodeReferences) != 1 || detail.NodeReferences[0].CurrentAssetID != second.ID {
+	if err != nil || len(detail.NodeReferences) != 1 || detail.NodeReferences[0].CurrentAssetID != second.CurrentAssetID {
 		t.Fatalf("updated ref=%#v err=%v", detail, err)
 	}
 	if err := nodes.RemoveNodeReference(ctx, source.ID, target.ID); err != nil {
@@ -61,15 +62,15 @@ func TestAddNodeReferenceSelectsCompatibleVideoRole(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	_, _, _, nodes, _ := newTestNodeStore(t)
-	target, _ := nodes.CreateNode(ctx, "project", "video")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "video")
 	config, _ := nodes.GetNodeConfig(ctx, target.ID)
 	config.InputMode = "first-last-frame"
 	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
-	first, _ := nodes.CreateNode(ctx, "project", "image")
-	second, _ := nodes.CreateNode(ctx, "project", "image")
-	third, _ := nodes.CreateNode(ctx, "project", "image")
+	first, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	second, _ := nodes.CreateNodeForTest(ctx, "project", "image")
+	third, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 
 	assertRole := func(sourceID, want string) {
 		t.Helper()
@@ -118,18 +119,18 @@ func TestConfigReferencesKeepDuplicateAssetsAndWireRolesStable(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	_, assets, _, nodes, _ := newTestNodeStore(t)
-	target, _ := nodes.CreateNode(ctx, "project", "video")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "video")
 	config, _ := nodes.GetNodeConfig(ctx, target.ID)
 	config.InputMode, config.Prompt = "first-last-frame", promptTokens("混排参考")
 	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 
-	textSrc, _ := nodes.CreateNode(ctx, "project", "text")
+	textSrc, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	textSrc, _ = nodes.UpdateTextNodeBody(ctx, textSrc.ID, "旁白")
-	imgSrc, _ := nodes.CreateNode(ctx, "project", "image")
+	imgSrc, _ := nodes.CreateNodeForTest(ctx, "project", "image")
 	shared := importTestImage(t, assets, "project", "shared-reference.png", 9, 6)
-	if _, err := nodes.SetNodeContent(ctx, imgSrc.ID, shared.ID); err != nil {
+	if _, err := nodes.FillEmptyNodeFromAsset(ctx, imgSrc.ID, shared.ID); err != nil {
 		t.Fatal(err)
 	}
 	_ = nodes.AddNodeReference(ctx, textSrc.ID, target.ID)

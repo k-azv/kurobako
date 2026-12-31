@@ -204,11 +204,6 @@ func (service *Service) publishCanvasSelectionDeleted(projectID string, deletedI
 	service.changes.PublishBatch(batch...)
 }
 
-func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) error {
-	_, err := service.DeleteCanvasSelection(ctx, projectID, ids, nil)
-	return err
-}
-
 // DeleteCreatedCanvasNode 在写作用域内先校验生成成果守卫，再复用选区删除逻辑返回完整恢复快照
 func (service *Service) DeleteCreatedCanvasNode(ctx context.Context, projectID, nodeID string) (snapshot RestoreCanvasSnapshot, deleted bool, err error) {
 	if nodeID == "" {
@@ -312,11 +307,6 @@ func (service *Service) DeleteCreatedCanvasNodes(ctx context.Context, projectID 
 		return emptyRestoreSnapshot(), skipReason, err
 	}
 	return snapshot, "", nil
-}
-
-func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot) (result node.RestoreNodesResult, err error) {
-	restored, err := service.RestoreCanvasNodesWithOptions(ctx, projectID, snapshot, node.RestoreNodesOptions{})
-	return restored.RestoreNodesResult, err
 }
 
 func (service *Service) RestoreCanvasNodesWithOptions(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot, options node.RestoreNodesOptions) (result RestoreCanvasNodesResult, err error) {

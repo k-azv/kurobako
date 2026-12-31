@@ -18,6 +18,10 @@ func TestDeleteCreatedCanvasNodeReturnsRestoreSnapshot(t *testing.T) {
 
 	created := rf.createNode(t, "image", 10, 20)
 	contentID := rf.setImageContent(t, created.Node.ID)
+	filledNode, err := rf.nodes.GetNode(rf.ctx, created.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	other := rf.createNode(t, "image", 400, 20)
 	if err := rf.nodes.AddNodeReference(rf.ctx, created.Node.ID, other.Node.ID); err != nil {
 		t.Fatal(err)
@@ -45,10 +49,10 @@ func TestDeleteCreatedCanvasNodeReturnsRestoreSnapshot(t *testing.T) {
 	}
 	saved := snapshot.Nodes[0]
 	if saved.Node.ID != created.Node.ID || saved.Node.Type != "image" ||
-		saved.Node.Name != created.Node.Name || saved.Node.NameIsAuto != created.Node.NameIsAuto ||
+		saved.Node.Name != filledNode.Name || saved.Node.NameIsAuto != filledNode.NameIsAuto ||
 		saved.X != 77 || saved.Y != 88 || saved.Width != 224 || saved.Height != 126 || saved.ZIndex != 5 ||
 		saved.Node.CurrentAssetID != contentID || saved.Node.NextVersionNumber != 1 ||
-		saved.Node.Config == nil || generation.PromptTokensPlainText(saved.Node.Config.Prompt) != "创建节点提示词" {
+		saved.Node.Config == nil || !generation.PromptTokensEqual(saved.Node.Config.Prompt, generation.PromptTokensFromText("创建节点提示词")) {
 		t.Fatalf("deleted node snapshot = %#v", saved)
 	}
 	ref := snapshot.References[0]
@@ -101,7 +105,7 @@ func TestRestoreCanvasNodesReportsReferencesAndOutcomeBaselines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snapshot)
+	result, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, snapshot, node.RestoreNodesOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +192,7 @@ func TestRestoreCanvasNodesSkipsWriteWhenNetRestoreEmpty(t *testing.T) {
 	}
 	recorder := testkit.NewChangeRecorder(t, rf.changes)
 
-	result, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snapshot)
+	result, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, snapshot, node.RestoreNodesOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +235,7 @@ func TestRedoDeleteCanvasSelectionLockAndSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restored, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snapshot)
+	restored, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, snapshot, node.RestoreNodesOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +278,7 @@ func TestRedoDeleteCanvasSelectionLockAndSnapshot(t *testing.T) {
 	if _, err := rf.nodes.GetNode(rf.ctx, src.Node.ID); err == nil {
 		t.Fatal("node remained after redo delete")
 	}
-	if _, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, applied.Snapshot); err != nil {
+	if _, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, applied.Snapshot, node.RestoreNodesOptions{}); err != nil {
 		t.Fatalf("restore redo snapshot: %v", err)
 	}
 }

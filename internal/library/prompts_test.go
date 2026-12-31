@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -342,7 +343,7 @@ func TestSavePromptFromAssetRemapsArchivedSlotsAndDetachesOthers(t *testing.T) {
 		asset.NewArchivedRefToken(-1, "配乐参考"),
 		asset.NewArchivedRefToken(-1, "早已失效"),
 	}
-	if !asset.ArchivedPromptTokensEqual(saved.Prompt, wantTokens) {
+	if !reflect.DeepEqual(saved.Prompt, wantTokens) {
 		t.Fatalf("saved.Prompt = %#v, want %#v", saved.Prompt, wantTokens)
 	}
 	if len(saved.Attachments) != 2 ||
@@ -354,11 +355,11 @@ func TestSavePromptFromAssetRemapsArchivedSlotsAndDetachesOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !asset.ArchivedPromptTokensEqual(reloaded.Prompt, wantTokens) {
+	if !reflect.DeepEqual(reloaded.Prompt, wantTokens) {
 		t.Fatalf("reloaded.Prompt = %#v, want %#v", reloaded.Prompt, wantTokens)
 	}
 	snap, err := f.service.ListLibrary(f.ctx, library.ScopeProject, "project")
-	if err != nil || len(snap.Prompts) != 1 || !asset.ArchivedPromptTokensEqual(snap.Prompts[0].Prompt, wantTokens) {
+	if err != nil || len(snap.Prompts) != 1 || !reflect.DeepEqual(snap.Prompts[0].Prompt, wantTokens) {
 		t.Fatalf("ListLibrary prompt = %#v, err=%v", snap.Prompts, err)
 	}
 }

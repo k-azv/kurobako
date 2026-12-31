@@ -18,16 +18,16 @@ func TestCandidateCountEditConfigUndoRedo(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "候选数配置账号")
 		proj := f.createProject(t, "候选数独立修改撤销")
-		source, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		source, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
 		refAsset := f.importPNG(t, proj.ID, "ref.png", 9)
-		if _, err := f.nodes.SetNodeContent(f.ctx, source.ID, refAsset.ID); err != nil {
+		if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, source.ID, refAsset.ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.nodes.AddNodeReference(f.ctx, source.ID, target.ID); err != nil {
@@ -67,7 +67,7 @@ func TestCandidateCountEditConfigUndoRedo(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "组合补丁账号")
 		proj := f.createProject(t, "提示词与候选数同时修改撤销")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ func TestCandidateCountEditConfigUndoRedo(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "整表保存账号")
 		proj := f.createProject(t, "保存配置候选数撤销")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +129,7 @@ func TestCandidateCountEditConfigUndoRedo(t *testing.T) {
 		f := newUndoFixture(t)
 		provider := createTimelineProvider(t, f, "切版配置账号")
 		proj := f.createProject(t, "切版配置不误判候选数漂移")
-		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -6,9 +6,9 @@
 
 `Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_config_assets` 与 `node_references`，版本 7 为 `nodes` 增加 `name` 与 `name_is_auto`；`nodes` 保存当前素材、名称、可空 `selected_version_id` 与单调递增 `next_version_number`，`node_config` 保存配置 JSON 与单调递增 `revision`。类型为 `text`、`image`、`video`、`audio`
 
-`SetNodeContent` 校验素材并固定类型；`ChangeNodeType` 只允许未固定节点，变化时同一事务删除独立素材槽位、重置默认配置、为保留连线重建带新 `id` 的槽位并递增 `revision`。`RestoreNodeContent` 委托 `RestoreNodeContentCaptured` 在节点写锁内返回提交前后快照供双向命令构造对侧基线，撤销无生成版本的首次填充时可解除类型锁，并在记录名称变化时还原快照保存的名称与 `name_is_auto`（自定义名称保持不变），`NodeContentRestore` 还可附带 `CheckExpectedTextBody` 与 `ExpectedTextBody` 校验文本正文基线；`SetNodeContent` 置空 `selected_version_id` 并保留版本
+`FillEmptyNodeFromAsset` / `SetNodeMediaFrom*` 校验素材并固定类型（媒体替换同时置空 `selected_version_id` 并保留版本）；`ChangeNodeType` 只允许未固定节点，变化时同一事务删除独立素材槽位、重置默认配置、为保留连线重建带新 `id` 的槽位并递增 `revision`。`RestoreNodeContent` 委托 `RestoreNodeContentCaptured` 在节点写锁内返回提交前后快照供双向命令构造对侧基线，撤销无生成版本的首次填充时可解除类型锁，并在记录名称变化时还原快照保存的名称与 `name_is_auto`（自定义名称保持不变），`NodeContentRestore` 还可附带 `CheckExpectedTextBody` 与 `ExpectedTextBody` 校验文本正文基线
 
-`ProjectSummary` 返回节点数、就绪媒体素材数、封面类型、`cover_media_url` 与可空 `cover_thumbnail_url`；封面优先取画布图片/视频节点当前素材，无媒体节点时回退本项目首个图片/视频素材，缩略图地址直接复用 [asset](../asset/README.md) `MediaPreview.ThumbnailURL`
+`ProjectSummary` 结构（由 `ProjectSummariesWithNodeOrder` 批量返回）包含节点数、就绪媒体素材数、封面类型、`cover_media_url` 与可空 `cover_thumbnail_url`；封面优先取画布图片/视频节点当前素材，无媒体节点时回退本项目首个图片/视频素材，缩略图地址直接复用 [asset](../asset/README.md) `MediaPreview.ThumbnailURL`
 
 节点内容写入（节点创建与删除、当前内容设置/空节点填充/替换、文本正文编辑、类型切换、重命名、配置保存与补丁、应用已保存提示词、版本选择与配置应用、版本删除、引用增删、撤销恢复与生成成果归档）在成功写事务内显式追加一次所属项目 `updated_at` 更新；同类型切换早退、`ReconcileConfigAssetIndex`、无净增或无删除的引用批量操作及未写入的跳过恢复保持原时间。`CreateNodeStatements`、`Prepare*Statements`、`DeleteSelectionStatements` 与 `RestoreNodesStatements` 只返回业务语句，不内置项目时间更新；实际执行这些语句的入口在确有写入时于同一事务追加一次。`BuildMediaOutcomeStatements` 与 `BuildTextOutcomeStatements` 返回的 `Statements` 自带一次所属项目时间更新，供成果终态事务原子提交
 
@@ -16,7 +16,7 @@
 
 `Node` 公开 `name` 与 `name_is_auto`。创建画布节点的入口在同一 `Store.WithWrite` 内分配最小未占用的 `<类型前缀> <序号>`；类型前缀与编号模板来自生成 Go 目录，按发生瞬间的界面语言生成（`en` 为 `Text`/`Image`/`Video`/`Audio`/`Node`，`zh-Hans` 为 `文本`/`图片`/`视频`/`音频`/`节点`），名称落盘后冻结，切换界面语言不回改已有节点名称；查询与插入不释放写作用域，并发创建不会重名
 
-空节点首填按来源取名：本地文件与本项目非 AI 素材取去扩展名后的素材名，生成成果、无名上传与临时位图回退类型默认名，重名追加 ` 2`、` 3`；资源库条目取条目名去扩展名且同一 Blob 的不同条目不共享名称；文本入口为 `FillEmptyTextNodeFromLibraryItem`/`PrepareNodeFromLibraryTextItemStatements`，普通 `FillEmptyTextNode` 保留原名，新建节点用机械默认名
+空节点首填按来源取名：本地文件与本项目非 AI 素材取去扩展名后的素材名，生成成果、无名上传与临时位图回退类型默认名，重名追加 ` 2`、` 3`；资源库条目取条目名去扩展名且同一 Blob 的不同条目不共享名称；文本入口为 `FillEmptyTextNodeFromLibraryItem`/`PrepareNodeFromLibraryTextItemStatements`，普通 `UpdateTextNodeBody` 首填保留原名，新建节点用机械默认名
 
 只有 `name_is_auto = 1` 且内容为空的节点会在首次填素材或 `ChangeNodeType` 时改名；手动名称在后续内容与版本变化后保持。`RenameNode`（[naming.go](naming.go)）在独立写作用域写非空名称并置 `name_is_auto = 0`，空名称按类型重分配默认名并置回 `1`；`RenameNodeCaptured` 在同一写作用域内返回提交前节点快照，`RenameNode` 委托该入口；`RestoreNodeName`（[undo_restore.go](undo_restore.go)）按传入名称与 `name_is_auto` 写回并在写作用域内捕获被替换前的快照供撤销与重做构造反向命令；两者均不检查任务锁也不依赖 revision，`RenameNode` 发布 `renamed`。快照与撤销恢复保存两个字段；自动命名只避开当时已占用名称
 
@@ -37,7 +37,7 @@
 
 ## 生成版本历史与配置恢复
 
-`GetNode`、`ListProjectNodeSummaries` 与 `EnrichNodeSummaries`（供 `project.GetCanvas` 为单快照读取的节点身份行补齐摘要）的 `version_count` 来自 generation 的 `CountNodeVersions`/`CountProjectNodeVersions`；当节点类型为 `image`/`video` 且 `version_count >= 2` 时，额外填充按 `version_number` 升序（同号按创建时间升序）排列的最近至多 3 条 `version_previews`（`NodeVersionPreview` 仅含 `id`、`version_number` 与可选 `media`，为空时在 JSON 中省略），0/1 版本及 `audio`/`text` 节点不查询也不下发该字段。项目级读取仅在存在符合条件节点时按筛出的候选节点 ID 分批调用 `generation.ListProjectRecentVersionRows`，单节点读取调用 `generation.ListNodeRecentVersionRows`（仅扫目标节点索引），并将产出素材合并进既有批量 `GetMediaPreviews` 一次性水合。`NodeProjectID` 在 `Store.WithRead` 内按节点 ID 解析所属项目供撤销服务串行化定位，节点缺失返回 `node_not_found`；`ListNodeVersions` 在 `Store.WithRead` 内按 `version_number` 升序读取并水合媒体预览，不检查任务锁
+`GetNode` 与 `EnrichNodeSummaries`（供 `project.GetCanvas` 为单快照读取的节点身份行补齐摘要）的 `version_count` 来自 generation 的 `CountNodeVersions`/`CountProjectNodeVersions`；当节点类型为 `image`/`video` 且 `version_count >= 2` 时，额外填充按 `version_number` 升序（同号按创建时间升序）排列的最近至多 3 条 `version_previews`（`NodeVersionPreview` 仅含 `id`、`version_number` 与可选 `media`，为空时在 JSON 中省略），0/1 版本及 `audio`/`text` 节点不查询也不下发该字段。项目级读取仅在存在符合条件节点时按筛出的候选节点 ID 分批调用 `generation.ListProjectRecentVersionRows`，单节点读取调用 `generation.ListNodeRecentVersionRows`（仅扫目标节点索引），并将产出素材合并进既有批量 `GetMediaPreviews` 一次性水合。`NodeProjectID` 在 `Store.WithRead` 内按节点 ID 解析所属项目供撤销服务串行化定位，节点缺失返回 `node_not_found`；`ListNodeVersions` 在 `Store.WithRead` 内按 `version_number` 升序读取并水合媒体预览，不检查任务锁
 
 `NodeVersion` 透出经 `LEFT JOIN generation_tasks` 投影的 `batch_id` 与 `batch_index` 字段并随删除快照与 `RestoreVersionStatements` 端到端往返；`SelectNodeVersion` 在节点写锁内校验版本归属与成果素材，只更新当前素材、`selected_version_id` 与 `type_locked`，并在写锁内直接沿用已读取节点的 `version_previews` 构造提交后的节点快照返回，不额外查库；`DeleteGenerationVersion` 拒绝删除当前选用版本并返回 `ErrCannotDeleteSelectedVersion`，允许时只删版本单行
 
@@ -47,7 +47,7 @@
 
 文本正文经 `UpdateTextNodeBody` 在节点写锁与任务锁内按内容调用 [asset](../asset/README.md) 的 `CreateTextStatements`/`EditTextStatements` 并发布素材与节点通知；`RestoreTextNodeBody` 委托 `RestoreTextNodeBodyCaptured` 在写锁内校验当前素材、选用版本与正文，切回既有素材时额外校验目标素材当前正文与捕获值一致，原地恢复因外部共享触发写时复制时返回已分叉的新独占素材与提交前后快照而不改动共享原素材
 
-删除节点解除配置与画布布局引用，素材保留。`DeleteSelectionStatements` 先经 generation 未终结任务谓词校验整批节点，在同一写作用域捕获节点身份、配置、素材槽位、当前素材、选用版本、下一版本号、全部版本行与被删边（含目标配置 `role`、槽位序号与 `id`）；批次删边、从存活下游移槽并递增 `revision`，再删除版本与节点。`DeleteNode` 提交后先发布被删节点 `deleted`，再发布下游 `updated`
+删除节点解除配置与画布布局引用，素材保留。`DeleteSelectionStatements` 先经 generation 未终结任务谓词校验整批节点，在同一写作用域捕获节点身份、配置、素材槽位、当前素材、选用版本、下一版本号、全部版本行与被删边（含目标配置 `role`、槽位序号与 `id`）；批次删边、从存活下游移槽并递增 `revision`，再删除版本与节点，提交后由调用方先发布被删节点 `deleted`，再发布下游 `updated`
 
 `RestoreNodesStatements` 拒绝重复、跨项目与已存在 ID，核查素材与版本产出，过滤已删独立槽位并累计 `SkippedAssetCount`/`SkippedVersionCount`。文本节点、从未持有媒体的空节点、仍有存活媒体或独立素材的节点可恢复；媒体全删的节点仅在配置保留非空提示词、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`；整批无一可恢复时返回 `ErrRestoreMediaDeleted`。`RestoreNodesOptions{RequirePrimaryAsset}` 为 `create_node` 与 `paste_nodes` 重做启用：按节点判定可恢复性，快照原有非空主内容素材缺失时仅将该候选节点置为不可恢复并计入 `SkippedNodeCount`（过滤其关联边并计入 `SkippedReferenceCount`，不再将该已跳过节点自身的主素材或其未恢复配置中的独立素材、版本重复计入 `SkippedAssetCount`/`SkippedVersionCount`），仅存活待恢复节点丢失的独立参考素材计入 `SkippedAssetCount`；整批（含单节点 `create_node`）无一可恢复时仍返回 `ErrRestoreMediaDeleted` 且不插入空节点；`RestoreNodesResult` 额外返回不序列化的 `RestoredReferences`（完成全部槽位分配与缺失槽位身份补齐后最终落盘的连线快照，含 `SlotID`、`Role` 与 `SlotIndex`）和 `RestoredBaselines`（逐恢复节点的 `VersionIDs`、`SucceededTaskIDs`、`CurrentAssetID`、`SelectedVersionID` 与 `TextBody`），已存在连线计入 `SkippedReferenceCount`。`EnsureNodesWritable` 在调用方写作用域内批量校验节点任务锁，`NodeOutcomeBaseline` 读取节点当前版本集合、成功任务集合与内容基线供删除重做守卫比对
 
@@ -65,7 +65,7 @@
 
 批量改接整束输出连线与方向中性回放见 [rewire.go](rewire.go)：`PreviewRewireNodeReferences` 在单次只读 JOIN 快照内对 `text`/`image`/`video`/`audio` 四类源返回 `RewirePreview`（`OutgoingTargetIDs` 与 `CompatibleTargetIDsByKind`，零写库且不推进项目时间）；`RewireNodeReferences` / `RewireNodeReferencesCaptured` 在单一写作用域与单事务内校验双源同项目（缺失返 `node_not_found`、跨项目返 `incompatible_node_reference`，自改接零写库返回空结果），同类换源直通保留原槽位角色（不受未配置/停用/保护态或既有超配额阻断），跨类型换源基于移除原源槽位后的剩余输入集合按目标可用模型与 `InputMode` 校验类型接受度、角色可用性与配额（无可用模型或模式回退 `"reference"`，绝不自动切换下游 `InputMode` 或改写参数/提示词），跳过项按 `self_target`、`already_connected` 与 `incompatible_slot` 原样保留原边；对净可改接子集原地替换 `SourceNodeID`、严格保留原 `SlotID` 与 `SlotIndex`（缺配置槽位时补建新身份），跨类型变更后按槽位顺序规范化专职有序图片角色，递增各目标 `revision` 并仅追加单次项目 `updated_at` 更新；净改接为 `0` 时零写库不通知，提交后按确定性顺序发布各实际变更目标 `updated`。`RestoreRewiredNodeReferences` 供双向撤销/重做共用：接收源缺失返 `SourceUnavailable` 零写库，逐目标校验存活、当前边、`SlotID` 匹配与无重复边且不因当前模式拒绝历史不兼容旧源而丢线，跨类型回放同样规范化专职有序图片角色并返回实际提交记录与跳过数。上述批量改接与回放入口均不受任务锁限制
 
-画布连线事务见 [references.go](references.go)，角色、准入与模式择优纯规则见 [reference_rules.go](reference_rules.go)。`PrepareNewNodeWithReferencesStatements`（[wire_create.go](wire_create.go)）供 [project](../project/README.md#画布节点) 在调用方 `Store.WithWrite` 内按去重保序的源节点列表准备带入边新节点语句：校验目标类型与全部已存在源节点同属目标项目（跨项目返 `incompatible_node_reference`），过滤并发缺失源节点（存活为 0 时零写库返 `source_node_not_found`）且不检查源节点任务锁；分配本地化自动编号名称（`type_locked = false`、`next_version_number = 1`），存在可用默认模型时调用 [reference_rules.go](reference_rules.go) 的模式择优纯规则严格按 `Capabilities.Modes` 声明顺序执行 3 级 Schema 规则选择兼容 `InputMode`（第 1 级全满足类型覆盖、单项/总媒体上限及全部 `Min > 0` 必填角色互不互斥的联合分配；第 2 级先选覆盖全部源类型、再退而选接受任一出现媒体类型的首个模式；第 3 级回退首个模式）并初始化该模式默认参数、按源顺序分配兼容角色且归位专职有序图片角色；无默认模型或只读保护态时写入空模型默认配置并将全部槽位设为 `reference`，返回 `PreparedWiredNode{Node, ConnectedSourceIDs, Statements}`（`revision = 1`、全新唯一持久化 `SlotID`，不修改源节点）。引用由 `node_references` 维护，节点删除时外键清理；`GetNode` 与 `ListProjectNodeSummaries` 返回源节点 ID、类型、当前素材 ID 与媒体展示，读取时跟随源节点当前内容。引用只含直接来源；删除撤销时序见 [project](../project/README.md#画布节点)。节点层 `FillEmptyNodeFrom*Captured`、`FillEmptyTextNode*Captured`、`SetNodeContentCaptured` 与 `SetNodeMediaFrom*Captured` 在节点写锁内捕获提交前 `NodeContentSnapshot`，供撤销服务将空节点首填与已有内容替换均登记为单条内容撤销项
+画布连线事务见 [references.go](references.go)，角色、准入与模式择优纯规则见 [reference_rules.go](reference_rules.go)。`PrepareNewNodeWithReferencesStatements`（[wire_create.go](wire_create.go)）供 [project](../project/README.md#画布节点) 在调用方 `Store.WithWrite` 内按去重保序的源节点列表准备带入边新节点语句：校验目标类型与全部已存在源节点同属目标项目（跨项目返 `incompatible_node_reference`），过滤并发缺失源节点（存活为 0 时零写库返 `source_node_not_found`）且不检查源节点任务锁；分配本地化自动编号名称（`type_locked = false`、`next_version_number = 1`），存在可用默认模型时调用 [reference_rules.go](reference_rules.go) 的模式择优纯规则严格按 `Capabilities.Modes` 声明顺序执行 3 级 Schema 规则选择兼容 `InputMode`（第 1 级全满足类型覆盖、单项/总媒体上限及全部 `Min > 0` 必填角色互不互斥的联合分配；第 2 级先选覆盖全部源类型、再退而选接受任一出现媒体类型的首个模式；第 3 级回退首个模式）并初始化该模式默认参数、按源顺序分配兼容角色且归位专职有序图片角色；无默认模型或只读保护态时写入空模型默认配置并将全部槽位设为 `reference`，返回 `PreparedWiredNode{Node, ConnectedSourceIDs, Statements}`（`revision = 1`、全新唯一持久化 `SlotID`，不修改源节点）。引用由 `node_references` 维护，节点删除时外键清理；`GetNode` 与 `EnrichNodeSummaries` 返回源节点 ID、类型、当前素材 ID 与媒体展示，读取时跟随源节点当前内容。引用只含直接来源；删除撤销时序见 [project](../project/README.md#画布节点)。节点层 `FillEmptyNodeFrom*Captured`、`FillEmptyTextNodeFromLibraryItemCaptured` 与 `SetNodeMediaFrom*Captured` 在节点写锁内捕获提交前 `NodeContentSnapshot`，供撤销服务将空节点首填与已有内容替换均登记为单条内容撤销项
 
 ## 项目复制
 
@@ -93,7 +93,7 @@
 
 `SubmitNodeTask` 在单事务内按槽位顺序展开兼容媒体项并经 `ReuseBlobInProjectStatements` 复用登记为 `ProjectAsset`（按 `blob_id` 去重，经 `generation.TaskSubmission.PreStatements` 与 `PendingAssets` 原子提交，失败零残留）；绑定设定卡的 `@` 引用原位展开为兼容媒体序词序列及冻结特征描述，未引用且描述非空的已挂载设定卡按槽位顺序追加描述文本至归档提示词末尾，随后再处理未引用上游文本节点。历史 `Asset Metadata` 仅记录单跳展开后的输入与冻结提示词，零耦合可变 `design_sheet_id`
 
-`FillEmptyNodeFromLibraryItem` 在 `Store.WithWrite` 内以 `ErrNodeNotEmpty` 拒绝非空节点，经授权条目与 [asset](../asset/README.md) 的 `ReuseBlobInProjectStatements` 登记或复用同一 `blob_id` 的 `ProjectAsset`，名称按条目名分配，素材、内容与名称同事务提交；新建素材时发布 `AssetResource` 的 `created` 与 `NodeResource` 的 `updated`。`FillEmptyTextNode` 只接受空文本节点，在写锁与任务锁内校验类型并写正文与机械默认名，同样发布两类通知
+`FillEmptyNodeFromLibraryItem` 在 `Store.WithWrite` 内以 `ErrNodeNotEmpty` 拒绝非空节点，经授权条目与 [asset](../asset/README.md) 的 `ReuseBlobInProjectStatements` 登记或复用同一 `blob_id` 的 `ProjectAsset`，名称按条目名分配，素材、内容与名称同事务提交；新建素材时发布 `AssetResource` 的 `created` 与 `NodeResource` 的 `updated`
 
 `PrepareNodeFrom*Statements` 系列供 [project](../project/README.md#画布节点) 组合节点、素材与布局的单事务批次，在同一写作用域分配名称并返回节点视图与 SQL 批次；自身不提交、不通知，已保存提示词入口额外返回新建素材标识，待提交媒体文件由 `PreparedNodeMedia` 管理
 
@@ -139,6 +139,6 @@
 
 `SubmitNodeTask` 在统一节点写锁边界内重读节点、配置与连线，执行 generation 的节点任务谓词，再按引用顺序解析源内容与独立素材，使用素材实际 kind、name、asset id 与正文，保留空引用并传播其他读取错误，只冻结可用输入并保留顺序与角色与 `source_node_id`。提交前执行与读取视图相同的配置求值，校验输入模式、参数取值、`ExtraValidator.ValidateExtra` 与强制 `FileUploader` 可用性；双损坏只读保护态返回 `provider_store_protected`，禁用模型返回 `model_disabled`，缺失供应商/模型返回 `provider_unavailable_reselect` / `model_unavailable_reselect`，模型类型不匹配返回 `model_node_kind_mismatch`，其余问题把 `evaluated.SubmitErrors` 经 `platform.NewValidationAppError` 编码为 `config_validation_failed`（保留完整 `Code`、`Field` 与 `Params`，含 `provider_file_uploader_required` 等），失败不写任务或冻结行。通过后以 `EffectiveParamValues` 过滤后的有效参数与归一化 `CandidateCount` 提交，`generation.SubmitTask` 在同一写事务内冻结 `execution_snapshot_json`（解析后 `binding`、有效连接地址、节点类型与输入模式、有效参数、文本能力与三值 `cancel_capability`，不含凭据）并写入 `1..4` 条扁平 `pending` / `not_sent` 任务行（媒体多输出共享 `batch_id` 与有序 `batch_index`，无候选子表）；`slot_id` 按冻结顺序映射为跳过空槽后的 `slot_index`，提示词改写为 `[]asset.ArchivedPromptToken`（引用 `fallback_label` 取源节点当前 `nodes.name`，为空回落 token 快照，独立素材取去扩展名名称；机械素材名按提交瞬间界面语言生成 `<类型前缀> <序号>` 并冻结落盘）。无法解析为冻结输入的引用拒绝提交；空首帧即使尾帧有效也返回 `role_required`。提交回调在写作用域退出后同批发布 `task/created` 与 `provider/tasks_changed` 并唤醒调度器，失败不通知也不入队
 
-配置保存与撤销恢复、内容写入与恢复、类型切换与恢复、文本正文更新与恢复、版本切换与恢复、任务提交及单节点删除共用未终结任务锁；连线增删、连线恢复、批量改接与回放及 `RenameNode` 不受限制。`DeleteCanvasNodes` 删除前复用同一 batch guard，任一节点有任务时整批保持原状，锁错误为 `generation.ErrNodeLocked`。任务终结并清理冻结行后受锁入口恢复；受锁入口共用同一写锁边界，提交成功后才发布节点变化
+配置保存与撤销恢复、内容写入与恢复、类型切换与恢复、文本正文更新与恢复、版本切换与恢复、任务提交及单节点删除共用未终结任务锁；连线增删、连线恢复、批量改接与回放及 `RenameNode` 不受限制。`DeleteCanvasSelection` 删除前复用同一 batch guard，任一节点有任务时整批保持原状，锁错误为 `generation.ErrNodeLocked`。任务终结并清理冻结行后受锁入口恢复；受锁入口共用同一写锁边界，提交成功后才发布节点变化
 
 验证：`go test ./internal/node`

@@ -150,7 +150,7 @@ func TestUndoDeleteSelectionReportsAllSkipParams(t *testing.T) {
 	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{dst.Node.ID, kept.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{src.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{src.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
@@ -214,7 +214,7 @@ func TestUndoStateAndResultJSONUseStructuredContract(t *testing.T) {
 	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{dst.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{src.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{src.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	res, err := f.undo.Undo(f.ctx, proj.ID)

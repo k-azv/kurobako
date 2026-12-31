@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -80,7 +81,13 @@ func promptTokensPtr(text string) *[]generation.PromptToken {
 }
 
 func promptText(tokens []generation.PromptToken) string {
-	return generation.PromptTokensPlainText(tokens)
+	var b strings.Builder
+	for _, token := range tokens {
+		if token.Type == generation.PromptTokenTypeText {
+			b.WriteString(token.Text)
+		}
+	}
+	return b.String()
 }
 
 func (f *undoFixture) createProject(t *testing.T, name string) project.Project {
@@ -92,6 +99,11 @@ func (f *undoFixture) createProject(t *testing.T, name string) project.Project {
 	return rec
 }
 
+func (f *undoFixture) createCanvasNodeRecord(ctx context.Context, projectID, kind string) (node.Node, error) {
+	created, err := f.projects.CreateCanvasNode(ctx, projectID, kind, 0, 0)
+	return created.Node, err
+}
+
 func (f *undoFixture) importPNG(t *testing.T, projectID, name string, shade uint8) asset.Asset {
 	t.Helper()
 	path := testkit.WritePNG(t, "", name, 4, 4)
@@ -101,6 +113,26 @@ func (f *undoFixture) importPNG(t *testing.T, projectID, name string, shade uint
 		t.Fatal(err)
 	}
 	return rec
+}
+
+func (f *undoFixture) replaceImageMedia(t *testing.T, nodeID, name string, width, height int) node.Node {
+	t.Helper()
+	path := testkit.WritePNG(t, "", name, width, height)
+	res, err := f.undo.SetNodeMediaFromFile(f.ctx, nodeID, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Node
+}
+
+func (f *undoFixture) attachSharedTextAsset(t *testing.T, nodeID, assetID string) {
+	t.Helper()
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL:  `UPDATE nodes SET current_asset_id=?, selected_version_id=NULL, type_locked=1 WHERE id=?`,
+		Args: []any{assetID, nodeID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *undoFixture) seedVersion(t *testing.T, projectID, nodeID, versionID, taskID string, number int, outputAsset asset.Asset, providerID, modelID, mode, prompt string) {
@@ -511,13 +543,10 @@ func TestUndoRetainsEntryWhenNodeLockedAndDropsWhenMediaDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := f.importPNG(t, proj.ID, "first.png", 1)
-	second := f.importPNG(t, proj.ID, "second.png", 2)
-	if _, err := f.undo.SetNodeContent(f.ctx, cn.Node.ID, first.ID); err != nil {
+	if _, err := f.undo.FillEmptyNodeFromAsset(f.ctx, cn.Node.ID, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.undo.SetNodeContent(f.ctx, cn.Node.ID, second.ID); err != nil {
-		t.Fatal(err)
-	}
+	f.replaceImageMedia(t, cn.Node.ID, "second.png", 6, 4)
 
 	// 模拟节点正在执行生成任务（ErrNodeLocked）：撤销应报错并保留栈顶供任务结束后重试
 	now := time.Now().UnixMilli()
@@ -617,7 +646,7 @@ func TestUndoDeleteSelectionReportsSkipNoticeWhenPeerDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 通过内部服务直接删除上游节点（模拟不可逆物理清理/CLI 写入，不入撤销栈）
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{src.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{src.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 

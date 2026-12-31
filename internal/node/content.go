@@ -108,52 +108,6 @@ func (service *Service) prepareTextBodyPlan(ctx context.Context, projectID, node
 	}, nil
 }
 
-func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body string) (Node, error) {
-	nodeRecord, _, err := service.FillEmptyTextNodeCaptured(ctx, nodeID, body)
-	return nodeRecord, err
-}
-
-func (service *Service) FillEmptyTextNodeCaptured(ctx context.Context, nodeID, body string) (nodeRecord Node, before NodeContentSnapshot, err error) {
-	var assetRecord asset.Asset
-	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
-		before = snapshotFromNode(current)
-		nodeRecord = current
-		var operationErr error
-		if nodeRecord.Type != "text" {
-			return platform.NewAppError("text_node_required", nil)
-		}
-		if nodeRecord.CurrentAssetID != "" {
-			return ErrNodeNotEmpty
-		}
-		var textStatements []sqlite.Statement
-		assetRecord, textStatements, operationErr = service.assets.CreateTextStatements(ctx, nodeRecord.ProjectID, body)
-		if operationErr != nil {
-			return operationErr
-		}
-		statements := append([]sqlite.Statement{}, textStatements...)
-		statements = append(statements, sqlite.Statement{
-			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?",
-			Args: []any{assetRecord.ID, nodeID},
-		})
-		statements = append(statements, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()))
-		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
-			return operationErr
-		}
-		nodeRecord.CurrentAssetID = assetRecord.ID
-		nodeRecord.SelectedVersionID = ""
-		nodeRecord.TypeLocked = true
-		nodeRecord.TextBody = body
-		nodeRecord.Media = nil
-		return nil
-	})
-	if err != nil {
-		return Node{}, NodeContentSnapshot{}, err
-	}
-	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
-	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	return nodeRecord, before, nil
-}
-
 func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context, projectID, itemID string) (nodeRecord Node, statements []sqlite.Statement, assetID string, assetCreated bool, err error) {
 	if service.libraryItems == nil {
 		return Node{}, nil, "", false, platform.NewAppError("library_service_unavailable", nil)

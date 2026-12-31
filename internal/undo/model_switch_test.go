@@ -33,27 +33,23 @@ func TestUndo_SwitchModelRestoresOriginalParamsAndWires(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := f.nodes.CreateNode(ctx, proj.ID, "video")
+	target, err := f.createCanvasNodeRecord(ctx, proj.ID, "video")
 	if err != nil {
 		t.Fatal(err)
 	}
-	imageSource, err := f.nodes.CreateNode(ctx, proj.ID, "image")
+	imageSource, err := f.createCanvasNodeRecord(ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
 	imageContent := f.importPNG(t, proj.ID, "wire-image-source.png", 1)
-	if _, err := f.nodes.SetNodeContent(ctx, imageSource.ID, imageContent.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(ctx, imageSource.ID, imageContent.ID); err != nil {
 		t.Fatal(err)
 	}
-	textSource, err := f.nodes.CreateNode(ctx, proj.ID, "text")
+	textSource, err := f.createCanvasNodeRecord(ctx, proj.ID, "text")
 	if err != nil {
 		t.Fatal(err)
 	}
-	textContent, err := f.assets.CreateText(ctx, proj.ID, "连线文本")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.nodes.SetNodeContent(ctx, textSource.ID, textContent.ID); err != nil {
+	if _, err := f.nodes.UpdateTextNodeBody(ctx, textSource.ID, "连线文本"); err != nil {
 		t.Fatal(err)
 	}
 	independent := f.importPNG(t, proj.ID, "independent-reference.png", 2)
@@ -154,7 +150,7 @@ func TestUndoVersionConfigLiteralRestoresDisabledModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := f.nodes.CreateNode(ctx, proj.ID, "image")
+	target, err := f.createCanvasNodeRecord(ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}

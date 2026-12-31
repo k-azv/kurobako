@@ -28,6 +28,9 @@
     "check:styles": "bun scripts/check-style-gates.mjs",
     "check:arch": "bun scripts/check-arch-gates.mjs && CGO_ENABLED=0 go test ./internal/platform -run 'Test(ModuleDependencies|ModuleDependencyRules|NoCGO|DomainPackageDocGo|ModuleReadmeSymbols|WireStructJSONTags)'",
     "check:dead": "knip --no-progress",
+    "check:ipc": "bun scripts/check-ipc-usage.mjs",
+    "check:go:dead": "bun scripts/check-go-deadcode.mjs",
+    "check:reachability": "bun run check:ipc && bun run check:go:dead",
     "check:web": "bun run typecheck && bun run lint && bun run format:check && bun run check:i18n && bun run check:tests && bun run check:styles && bun run check:arch && bun run check:dead",
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run vet:mygo && test -z \"$(gofmt -l .)\" && bun run check:docs && bun run check:i18n && bun run check:tests && bun run check:styles && bun run check:arch && bun run check:dead"
   },

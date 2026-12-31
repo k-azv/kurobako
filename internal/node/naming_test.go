@@ -18,9 +18,9 @@ func TestNodeNamesUseKindDefaultsAndRespectManualEdits(t *testing.T) {
 	ctx := context.Background()
 	_, _, _, nodes, _ := newTestNodeStore(t)
 
-	txt, _ := nodes.CreateNode(ctx, "naming", "text")
-	img1, _ := nodes.CreateNode(ctx, "naming", "image")
-	img2, _ := nodes.CreateNode(ctx, "naming", "image")
+	txt, _ := nodes.CreateNodeForTest(ctx, "naming", "text")
+	img1, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
+	img2, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	if txt.Name != "Text 1" || !txt.NameIsAuto || img1.Name != "Image 1" || img2.Name != "Image 2" {
 		t.Fatalf("defaults: txt=%#v img1=%q img2=%q", txt, img1.Name, img2.Name)
 	}
@@ -29,7 +29,7 @@ func TestNodeNamesUseKindDefaultsAndRespectManualEdits(t *testing.T) {
 	if renamed.Name != "雨夜街道" || renamed.NameIsAuto {
 		t.Fatalf("manual name lost = %#v", renamed)
 	}
-	autoVid, _ := nodes.CreateNode(ctx, "naming", "image")
+	autoVid, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	autoVid, _ = nodes.ChangeNodeType(ctx, autoVid.ID, "video")
 	fallback, _ := nodes.RenameNode(ctx, autoVid.ID, "   ")
 	if autoVid.Name != "Video 1" || !autoVid.NameIsAuto || fallback.Name != "Video 1" || !fallback.NameIsAuto {
@@ -44,7 +44,7 @@ func TestRenameNodeIgnoresTaskLockAndConcurrentCreationIsUnique(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store, _, _, nodes, _ := newTestNodeStore(t)
-	created, _ := nodes.CreateNode(ctx, "naming", "image")
+	created, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{
 		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES(?,?,?,?,'running','provider','model','mode',1,1)`,
 		Args: []any{"task-naming", "naming", created.ID, created.Type},
@@ -63,7 +63,7 @@ func TestRenameNodeIgnoresTaskLockAndConcurrentCreationIsUnique(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c, err := nodes.CreateNode(ctx, "naming-concurrent", "image")
+			c, err := nodes.CreateNodeForTest(ctx, "naming-concurrent", "image")
 			if err != nil {
 				errs <- err
 				return
@@ -99,9 +99,9 @@ func TestEmptyNodeFillUsesAssetAndLibraryNamingRules(t *testing.T) {
 	_, assets, _, nodes, _ := newTestNodeStore(t)
 
 	local := importTestImage(t, assets, "naming", "雨夜街道.png", 4, 3)
-	n1, _ := nodes.CreateNode(ctx, "naming", "image")
+	n1, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	n1, _ = nodes.FillEmptyNodeFromAsset(ctx, n1.ID, local.ID)
-	n2, _ := nodes.CreateNode(ctx, "naming", "image")
+	n2, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	n2, _ = nodes.FillEmptyNodeFromAsset(ctx, n2.ID, local.ID)
 	if n1.Name != "雨夜街道" || !n1.NameIsAuto || n2.Name != "雨夜街道 2" {
 		t.Fatalf("local fill names = %q, %q", n1.Name, n2.Name)
@@ -109,16 +109,16 @@ func TestEmptyNodeFillUsesAssetAndLibraryNamingRules(t *testing.T) {
 
 	gen := importTestImage(t, assets, "naming", "provider-random-name.png", 4, 3)
 	_ = assets.RecordAssetMetadata(ctx, asset.AssetMetadata{AssetID: gen.ID, ProjectID: "naming", ModelID: "image-model", InputMode: "text-to-image", Inputs: []asset.AssetMetadataInput{}})
-	genNode, _ := nodes.CreateNode(ctx, "naming", "image")
+	genNode, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	genNode, _ = nodes.FillEmptyNodeFromAsset(ctx, genNode.ID, gen.ID)
 	clip := importTestImage(t, assets, "naming", "kurobako-clipboard-123.png", 4, 3)
-	clipNode, _ := nodes.CreateNode(ctx, "naming", "image")
+	clipNode, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	clipNode, _ = nodes.FillEmptyNodeFromAsset(ctx, clipNode.ID, clip.ID)
 	if genNode.Name != "Image 1" || clipNode.Name != "Image 2" {
 		t.Fatalf("generated=%q clip=%q", genNode.Name, clipNode.Name)
 	}
 
-	manual, _ := nodes.CreateNode(ctx, "naming", "image")
+	manual, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	manual, _ = nodes.RenameNode(ctx, manual.ID, "手工镜头")
 	manual, _ = nodes.FillEmptyNodeFromAsset(ctx, manual.ID, local.ID)
 	if manual.Name != "手工镜头" || manual.NameIsAuto {
@@ -138,9 +138,9 @@ func TestEmptyNodeFillUsesAssetAndLibraryNamingRules(t *testing.T) {
 	}, errors.New("scope mismatch"))
 	charN, _, _, _, _ := nodes.PrepareNodeFromLibraryItemStatements(ctx, "target-project", "character")
 	sceneN, _, _, _, _ := nodes.PrepareNodeFromLibraryItemStatements(ctx, "target-project", "scene")
-	emptyImg, _ := nodes.CreateNode(ctx, "target-project", "image")
+	emptyImg, _ := nodes.CreateNodeForTest(ctx, "target-project", "image")
 	filledImg, _ := nodes.FillEmptyNodeFromLibraryItem(ctx, emptyImg.ID, "scene")
-	txtN, _ := nodes.CreateNode(ctx, "target-project", "text")
+	txtN, _ := nodes.CreateNodeForTest(ctx, "target-project", "text")
 	txtN, _ = nodes.FillEmptyTextNodeFromLibraryItem(ctx, txtN.ID, "script")
 	prepTxt, _, _, _ := nodes.PrepareNodeFromLibraryTextItemStatements(ctx, "target-project", "script")
 	if charN.Name != "女主立绘" || sceneN.Name != "雨夜街道" || filledImg.Name != "雨夜街道" ||
@@ -155,30 +155,35 @@ func TestNamingPreservedAcrossTextFillRestoreAndVersionSwitch(t *testing.T) {
 	ctx := context.Background()
 	store, assets, _, nodes, _ := newTestNodeStore(t)
 
-	t1, _ := nodes.CreateNode(ctx, "project", "text")
-	t2, _ := nodes.CreateNode(ctx, "project", "text")
+	t1, _ := nodes.CreateNodeForTest(ctx, "project", "text")
+	t2, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 	_, _ = nodes.RenameNode(ctx, t1.ID, "场景提纲")
-	if filled, _ := nodes.FillEmptyTextNode(ctx, t2.ID, "第一场正文"); filled.Name != "Text 2" || !filled.NameIsAuto {
+	if filled, _ := nodes.UpdateTextNodeBody(ctx, t2.ID, "第一场正文"); filled.Name != "Text 2" || !filled.NameIsAuto {
 		t.Fatalf("fill empty text kept wrong name = %#v", filled)
 	}
 
-	vNode, _ := nodes.CreateNode(ctx, "naming", "video")
+	vNode, _ := nodes.CreateNodeForTest(ctx, "naming", "video")
 	renamed, _ := nodes.RenameNode(ctx, vNode.ID, "主镜头")
 	del, _ := nodes.DeleteSelectionStatements(ctx, []string{vNode.ID}, nil)
 	if _, err := store.Transaction(ctx, del.Statements); err != nil {
 		t.Fatal(err)
 	}
-	_ = nodes.RestoreNode(ctx, renamed)
+	restoreStmts, _, err := nodes.RestoreNodesStatements(ctx, "naming", []node.DeletedNodeSnapshot{{Node: renamed}}, nil, node.RestoreNodesOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Transaction(ctx, restoreStmts); err != nil {
+		t.Fatal(err)
+	}
 	if restored, _ := nodes.GetNode(ctx, vNode.ID); restored.Name != "主镜头" || restored.NameIsAuto {
 		t.Fatalf("restored name = %#v", restored)
 	}
 
 	a1 := importTestImage(t, assets, "naming", "first.png", 4, 3)
-	a2 := importTestImage(t, assets, "naming", "second.png", 4, 3)
-	imgN, _ := nodes.CreateNode(ctx, "naming", "image")
+	imgN, _ := nodes.CreateNodeForTest(ctx, "naming", "image")
 	imgN, _ = nodes.FillEmptyNodeFromAsset(ctx, imgN.ID, a1.ID)
 	imgN, _ = nodes.RenameNode(ctx, imgN.ID, "主镜头")
-	imgN, _ = nodes.SetNodeContent(ctx, imgN.ID, a2.ID)
+	imgN = replaceTestNodeImage(t, nodes, imgN.ID, "second.png", 5, 3).Node
 	if imgN.Name != "主镜头" || imgN.NameIsAuto {
 		t.Fatalf("replacement changed name = %#v", imgN)
 	}
@@ -215,7 +220,7 @@ func TestAssetNotReadyReturnsDedicatedError(t *testing.T) {
 		if _, _, err := nodes.PrepareNodeFromAssetStatements(ctx, "naming", assetID); !errors.Is(err, node.ErrAssetNotReady) {
 			t.Fatalf("PrepareNodeFromAssetStatements(%s) err = %v, want ErrAssetNotReady", assetID, err)
 		}
-		emptyNode, err := nodes.CreateNode(ctx, "naming", "image")
+		emptyNode, err := nodes.CreateNodeForTest(ctx, "naming", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -229,7 +234,7 @@ func TestAssetNotReadyReturnsDedicatedError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	emptyImg, err := nodes.CreateNode(ctx, "naming", "image")
+	emptyImg, err := nodes.CreateNodeForTest(ctx, "naming", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

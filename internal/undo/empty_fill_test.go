@@ -238,35 +238,6 @@ func TestUndoEmptyMediaNodeFillFromMediaReaderRestoresEmptyVideoNode(t *testing.
 func TestUndoSetNodeContentAndMediaOnEmptyNodeRecordUndoableStep(t *testing.T) {
 	t.Parallel()
 
-	t.Run("set_node_content", func(t *testing.T) {
-		t.Parallel()
-		f := newUndoFixture(t)
-		proj := f.createProject(t, "空节点SetNodeContent")
-		created, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		original := created.Node
-		assetRecord := f.importPNG(t, proj.ID, "素材.png", 1)
-		filled, err := f.undo.SetNodeContent(f.ctx, original.ID, assetRecord.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if filled.CurrentAssetID != assetRecord.ID || !filled.TypeLocked ||
-			filled.Name != original.Name || filled.NameIsAuto != original.NameIsAuto {
-			t.Fatalf("filled = %#v", filled)
-		}
-		st, err := f.undo.State(f.ctx, proj.ID)
-		if err != nil || st.Depth != 2 || st.NextKind != undo.KindNodeContent {
-			t.Fatalf("state after set content = %#v, err=%v", st, err)
-		}
-		res, err := f.undo.Undo(f.ctx, proj.ID)
-		if err != nil || !res.Applied || res.Kind != undo.KindNodeContent || res.TargetNodeID != original.ID {
-			t.Fatalf("undo set content = %#v, err=%v", res, err)
-		}
-		assertEmptyNodeRestored(t, f, original.ID, original.Name, original.NameIsAuto, false)
-	})
-
 	t.Run("set_node_media_from_file", func(t *testing.T) {
 		t.Parallel()
 		f := newUndoFixture(t)
@@ -332,15 +303,11 @@ func TestUndoSetNodeContentAndMediaOnEmptyNodeRecordUndoableStep(t *testing.T) {
 			t.Fatal(err)
 		}
 		first := f.importPNG(t, proj.ID, "first.png", 1)
-		second := f.importPNG(t, proj.ID, "second.png", 2)
-		if _, err := f.undo.SetNodeContent(f.ctx, created.Node.ID, first.ID); err != nil {
+		if _, err := f.undo.FillEmptyNodeFromAsset(f.ctx, created.Node.ID, first.ID); err != nil {
 			t.Fatal(err)
 		}
-		replaced, err := f.undo.SetNodeContent(f.ctx, created.Node.ID, second.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if replaced.CurrentAssetID != second.ID {
+		replaced := f.replaceImageMedia(t, created.Node.ID, "second.png", 6, 4)
+		if replaced.CurrentAssetID == "" || replaced.CurrentAssetID == first.ID {
 			t.Fatalf("replaced = %#v", replaced)
 		}
 		res, err := f.undo.Undo(f.ctx, proj.ID)
@@ -608,7 +575,7 @@ func TestUndoEmptyTextNodeFillRestoresEmptyAndName(t *testing.T) {
 			t.Fatal(err)
 		}
 		original := created.Node
-		filled, err := f.undo.FillEmptyTextNode(f.ctx, original.ID, "第一场正文")
+		filled, err := f.undo.UpdateTextNodeBody(f.ctx, original.ID, "第一场正文")
 		if err != nil {
 			t.Fatal(err)
 		}

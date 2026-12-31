@@ -104,7 +104,7 @@ func TestMediaUploadHandlerNodeMediaRoutes(t *testing.T) {
 	ctx := context.Background()
 	origin := "http://localhost:5173"
 	projectRecord := must(services.Projects.CreateProject(ctx, "上传节点"))(t)
-	emptyNode := must(services.Nodes.CreateNode(ctx, projectRecord.ID, "image"))(t)
+	emptyNode := must(services.Projects.CreateCanvasNode(ctx, projectRecord.ID, "image", 0, 0))(t).Node
 
 	fillEndpoint := uploadEndpoint(t, services, "/upload/node-fill-empty", origin, map[string]string{
 		"node_id": emptyNode.ID, "name": "填充.png",

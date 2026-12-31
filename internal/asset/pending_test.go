@@ -134,9 +134,6 @@ func TestPendingUploadLifecycleAndReadyQueries(t *testing.T) {
 	if _, err := f.service.CompletePendingUpload(f.ctx, ready.ID, "again.png", "image/png", bytes.NewReader(pngBytes)); !errors.Is(err, asset.ErrUploadNotPending) {
 		t.Fatalf("second complete err = %v, want ErrUploadNotPending", err)
 	}
-	if err := f.service.CleanupFailedUpload(f.ctx, ready.ID); !errors.Is(err, asset.ErrAssetNotRemovableUpload) {
-		t.Fatalf("cleanup ready err = %v, want ErrAssetNotRemovableUpload", err)
-	}
 }
 
 func TestPendingUploadFailureAndCleanup(t *testing.T) {
@@ -154,11 +151,11 @@ func TestPendingUploadFailureAndCleanup(t *testing.T) {
 	if err != nil || got.Status != asset.StatusFailed || got.BlobID != "" {
 		t.Fatalf("corrupt asset = %#v, err=%v", got, err)
 	}
-	if err := f.service.CleanupFailedUpload(f.ctx, corrupt.ID); err != nil {
+	if err := f.service.DeleteAsset(f.ctx, corrupt.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.service.GetAsset(f.ctx, corrupt.ID); !errors.Is(err, asset.ErrAssetNotFound) {
-		t.Fatalf("cleaned failed asset err = %v, want ErrAssetNotFound", err)
+		t.Fatalf("deleted failed asset err = %v, want ErrAssetNotFound", err)
 	}
 
 	aborted, err := f.service.BeginPendingUpload(f.ctx, "project-1", "video", "clip.mp4")
@@ -173,12 +170,11 @@ func TestPendingUploadFailureAndCleanup(t *testing.T) {
 	if again, err := f.service.FailPendingUpload(f.ctx, aborted.ID); err != nil || again.Status != asset.StatusFailed {
 		t.Fatalf("second FailPendingUpload = %#v, err=%v", again, err)
 	}
-	if err := f.service.CleanupFailedUpload(f.ctx, aborted.ID); err != nil {
+	if err := f.service.DeleteAsset(f.ctx, aborted.ID); err != nil {
 		t.Fatal(err)
 	}
-	// 对已清理的记录重复清理保持幂等
-	if err := f.service.CleanupFailedUpload(f.ctx, aborted.ID); err != nil {
-		t.Fatalf("idempotent cleanup err = %v", err)
+	if _, err := f.service.GetAsset(f.ctx, aborted.ID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("deleted aborted asset err = %v, want ErrAssetNotFound", err)
 	}
 }
 

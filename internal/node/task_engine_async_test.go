@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -30,7 +31,7 @@ func submitNodeConfigTask(
 	params map[string]string, refs []node.ReferenceSlot,
 ) generation.TaskSummary {
 	t.Helper()
-	target, err := f.nodes.CreateNode(f.ctx, projectID, kind)
+	target, err := f.nodes.CreateNodeForTest(f.ctx, projectID, kind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +366,7 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 	provider := createMiniMaxProvider(t, f, "版本回环", srv.URL, "version-loop-key")
 	model := f.catalog.ResolveModelForNode(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
 	wantParams := generation.DefaultParamValues(model.Capabilities, "text-to-video")
-	nodeTarget, err := f.nodes.CreateNode(f.ctx, "project", "video")
+	nodeTarget, err := f.nodes.CreateNodeForTest(f.ctx, "project", "video")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +428,7 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 		gotParams := map[string]string{}
 		_ = json.Unmarshal([]byte(meta.ParamsJSON), &gotParams)
 		if readErr != nil || metaErr != nil || meta == nil || !bytes.Equal(data, want.b) ||
-			!asset.ArchivedPromptTokensEqual(meta.Prompt, asset.ArchivedPromptTokensFromText("两个版本")) || !maps.Equal(gotParams, wantParams) {
+			!reflect.DeepEqual(meta.Prompt, asset.ArchivedPromptTokensFromText("两个版本")) || !maps.Equal(gotParams, wantParams) {
 			t.Fatalf("version %d mismatch: readErr=%v meta=%#v gotParams=%v", i+1, readErr, meta, gotParams)
 		}
 	}
@@ -437,11 +438,11 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 	if firstCalls < 3 || secondCalls < 3 || submits.Load() != 2 {
 		t.Fatalf("calls=%v submits=%d", calls, submits.Load())
 	}
-	rep := importTestVideoMP4(t, f.assets, "project", "replacement.mp4")
-	if _, err := f.nodes.SetNodeContent(f.ctx, nodeTarget.ID, rep.ID); err != nil {
+	repRes, err := f.nodes.SetNodeMediaFromReader(f.ctx, nodeTarget.ID, "replacement.mp4", "video/mp4", bytes.NewReader(cachedTestMP4(t)))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if after, err := f.nodes.GetNode(f.ctx, nodeTarget.ID); err != nil || after.SelectedVersionID != "" || after.CurrentAssetID != rep.ID ||
+	if after, err := f.nodes.GetNode(f.ctx, nodeTarget.ID); err != nil || after.SelectedVersionID != "" || after.CurrentAssetID != repRes.Node.CurrentAssetID ||
 		countRows(t, f, "generation_versions") != 2 || submits.Load() != 2 {
 		t.Fatalf("after replacement = %#v err=%v submits=%d", after, err, submits.Load())
 	}
@@ -559,7 +560,7 @@ func TestArchiveFailureRollsBackAndRefreshReusesRemoteTask(t *testing.T) {
 			countRows(t, f, "generation_task_inputs") != 1 || fake.Count("/v2/video_generation") != 1 {
 			t.Fatalf("archive rollback failed: uncertain=%#v files=%q->%q", uncertain, filesBefore, mediaFileNames(t, f))
 		}
-		if _, err := f.nodes.SetNodeContent(f.ctx, task.NodeID, input.ID); !errors.Is(err, generation.ErrNodeLocked) {
+		if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, task.NodeID, input.ID); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("uncertain task unlocked node: %v", err)
 		}
 		for _, ev := range rec.Snapshot() {
@@ -680,7 +681,7 @@ func TestWithdrawAndLimitsLifecycle(t *testing.T) {
 		if _, err := f.catalog.WithdrawTask(f.ctx, task.ID); !errors.Is(err, generation.ErrTaskStateConflict) {
 			t.Fatalf("withdraw after dispatch = %v", err)
 		}
-		if _, err := f.nodes.SetNodeContent(f.ctx, task.NodeID, input.ID); !errors.Is(err, generation.ErrNodeLocked) ||
+		if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, task.NodeID, input.ID); !errors.Is(err, generation.ErrNodeLocked) ||
 			countRows(t, f, "generation_task_inputs") != 1 {
 			t.Fatalf("conflicting withdraw released node or inputs: %v", err)
 		}
@@ -826,7 +827,7 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 			fake.Count("/v2/video_generation") != 1 {
 			t.Fatalf("tool failure = %#v inputs=%d versions=%d", uncertain, countRows(t, f, "generation_task_inputs"), countRows(t, f, "generation_versions"))
 		}
-		if _, err := f.nodes.SetNodeContent(f.ctx, task.NodeID, input.ID); !errors.Is(err, generation.ErrNodeLocked) {
+		if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, task.NodeID, input.ID); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("tool failure released node: %v", err)
 		}
 		t.Setenv("PATH", oldPath)

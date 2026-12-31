@@ -55,10 +55,13 @@ func TestNonTerminalNodeStatesHoldEveryNodeWriteBoundary(t *testing.T) {
 				"save":   func() error { _, e := f.nodes.SaveNodeConfig(f.ctx, nodeID, config); return e }(),
 				"asset":  f.nodes.SetConfigAsset(f.ctx, nodeID, "reference", other.ID),
 				"type":   func() error { _, e := f.nodes.ChangeNodeType(f.ctx, nodeID, "video"); return e }(),
-				"body":   func() error { _, e := f.nodes.SetNodeContent(f.ctx, nodeID, input.ID); return e }(),
+				"body":   func() error { _, e := f.nodes.FillEmptyNodeFromAsset(f.ctx, nodeID, input.ID); return e }(),
 				"submit": func() error { _, e := f.nodes.SubmitNodeTask(f.ctx, nodeID); return e }(),
-				"del":    f.nodes.DeleteNode(f.ctx, nodeID),
-				"batch":  f.projects.DeleteCanvasNodes(f.ctx, "project", []string{peerID, nodeID}),
+				"del":    f.nodes.DeleteNodeForTest(f.ctx, nodeID),
+				"batch": func() error {
+					_, e := f.projects.DeleteCanvasSelection(f.ctx, "project", []string{peerID, nodeID}, nil)
+					return e
+				}(),
 			} {
 				if !errors.Is(err, generation.ErrNodeLocked) {
 					t.Fatalf("%s on %s = %v, want ErrNodeLocked", op, status, err)
@@ -85,7 +88,7 @@ func TestDeleteRestoreClearsMissingSelectedVersion(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "恢复项目")
 	nv, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
 	out := importTestImage(t, f.assets, proj.ID, "version.png", 5, 5)
-	if _, err := f.nodes.SetNodeContent(f.ctx, nv.Node.ID, out.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, nv.Node.ID, out.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
@@ -96,14 +99,14 @@ func TestDeleteRestoreClearsMissingSelectedVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID)
-	_ = f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{nv.Node.ID})
+	_, _ = f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{nv.Node.ID}, nil)
 	if countRows(t, f, "generation_versions") != 0 {
 		t.Fatal("node deletion retained versions")
 	}
 	if _, err := f.assets.GetAsset(f.ctx, out.ID); err != nil {
 		t.Fatalf("node deletion removed asset: %v", err)
 	}
-	_, _ = f.projects.RestoreCanvasNodes(f.ctx, proj.ID, project.RestoreCanvasSnapshot{Nodes: []project.RestoreCanvasNode{{CanvasNode: canvas.Nodes[0]}}})
+	_, _ = f.projects.RestoreCanvasNodesWithOptions(f.ctx, proj.ID, project.RestoreCanvasSnapshot{Nodes: []project.RestoreCanvasNode{{CanvasNode: canvas.Nodes[0]}}}, node.RestoreNodesOptions{})
 	if r, err := f.nodes.GetNode(f.ctx, nv.Node.ID); err != nil || r.SelectedVersionID != "" || r.CurrentAssetID != out.ID || r.NextVersionNumber != 5 {
 		t.Fatalf("restored = %#v, err=%v", r, err)
 	}

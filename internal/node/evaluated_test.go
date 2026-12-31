@@ -45,7 +45,7 @@ func TestEvaluatedNodeConfigTriStateAndProtectedMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolved := catalog.ResolveModelForNode(ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
-	target, err := nodes.CreateNode(ctx, "project", "video")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestEvaluatedNodeConfigTriStateAndProtectedMode(t *testing.T) {
 		}
 		_, assets, _, nodes, _ := newTestNodeStoreWithCatalog(t, catalog)
 		_ = assets
-		target, err := nodes.CreateNode(ctx, "project", "video")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,7 +192,7 @@ func TestEvaluatedNodeConfigTextReasoningAndVisionProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := nodes.CreateNode(ctx, "project", "text")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "text")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestEvaluatedNodeConfigFileUploaderRequired(t *testing.T) {
 	}
 	saveFor := func(provider generation.ProviderSummary) (node.NodeConfig, string) {
 		t.Helper()
-		target, err := nodes.CreateNode(ctx, "project", "image")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -447,7 +447,7 @@ func TestUpdateNodeConfigAutoSnapInSingleTransaction(t *testing.T) {
 	}
 	saveVideo := func(modelID, mode string, params map[string]string) (string, node.NodeConfig) {
 		t.Helper()
-		target, err := nodes.CreateNode(ctx, "project", "video")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -791,7 +791,7 @@ func TestRedoAddReferencesRollsBackWhenSourceDeleted(t *testing.T) {
 	if res, err := f.undo.Undo(ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindAddReferences {
 		t.Fatalf("undo batch = %#v, err=%v", res, err)
 	}
-	if err := f.projects.DeleteCanvasNodes(ctx, proj.ID, []string{second.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(ctx, proj.ID, []string{second.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	revisionBefore := configRevision(t, f, target.Node.ID)

@@ -56,7 +56,7 @@ func seedUpdatedAtPromptSource(t *testing.T, s *Services, projectID, providerID,
 	ctx := context.Background()
 	output := mustImportPNG(t, s, projectID, name+".png", 4, 4, shade)
 	sourceNode := must(s.Projects.CreateCanvasNode(ctx, projectID, "image", 0, 0))(t)
-	must(s.Nodes.SetNodeContent(ctx, sourceNode.Node.ID, output.ID))(t)
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, sourceNode.Node.ID, output.ID))(t)
 	mustOK(t, s.Assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 		AssetID: output.ID, ProjectID: projectID, ProviderID: providerID, ModelID: modelID,
 		InputMode: "text-to-image", Prompt: asset.ArchivedPromptTokensFromText("保存提示词"), ParamsJSON: "{}",
@@ -148,11 +148,11 @@ func TestAssembledProjectUpdatedAtCanvasMutations(t *testing.T) {
 	assertUpdatedAtAdvances(t, "DeleteCanvasSelection", s, projectID, func() {
 		deletedSnapshot = must(s.Projects.DeleteCanvasSelection(ctx, projectID, []string{movingA.Node.ID}, nil))(t)
 	})
-	assertUpdatedAtAdvances(t, "RestoreCanvasNodes", s, projectID, func() {
-		must(s.Projects.RestoreCanvasNodes(ctx, projectID, deletedSnapshot))(t)
+	assertUpdatedAtAdvances(t, "RestoreCanvasNodesWithOptions", s, projectID, func() {
+		must(s.Projects.RestoreCanvasNodesWithOptions(ctx, projectID, deletedSnapshot, node.RestoreNodesOptions{}))(t)
 	})
-	assertUpdatedAtUnchanged(t, "RestoreCanvasNodes empty", s, projectID, func() {
-		must(s.Projects.RestoreCanvasNodes(ctx, projectID, project.RestoreCanvasSnapshot{}))(t)
+	assertUpdatedAtUnchanged(t, "RestoreCanvasNodesWithOptions empty", s, projectID, func() {
+		must(s.Projects.RestoreCanvasNodesWithOptions(ctx, projectID, project.RestoreCanvasSnapshot{}, node.RestoreNodesOptions{}))(t)
 	})
 	assertUpdatedAtUnchanged(t, "DeleteCanvasSelection empty", s, projectID, func() {
 		empty := must(s.Projects.DeleteCanvasSelection(ctx, projectID, nil, nil))(t)
@@ -163,18 +163,18 @@ func TestAssembledProjectUpdatedAtCanvasMutations(t *testing.T) {
 
 	skippable := must(s.Projects.CreateCanvasNode(ctx, projectID, "image", 1000, 0))(t)
 	skippableAsset := mustImportPNG(t, s, projectID, "skipped-restore.png", 2, 2, 9)
-	must(s.Nodes.SetNodeContent(ctx, skippable.Node.ID, skippableAsset.ID))(t)
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, skippable.Node.ID, skippableAsset.ID))(t)
 	skippedSnapshot := must(s.Projects.DeleteCanvasSelection(ctx, projectID, []string{skippable.Node.ID}, nil))(t)
 	if deletedAsset := must(s.Assets.DeleteProjectAsset(ctx, skippableAsset.ID, nil, true))(t); !deletedAsset.Deleted {
 		t.Fatalf("skipped restore asset deletion = %#v", deletedAsset)
 	}
-	assertUpdatedAtUnchanged(t, "RestoreCanvasNodes skipped", s, projectID, func() {
-		if _, err := s.Projects.RestoreCanvasNodes(ctx, projectID, skippedSnapshot); !errors.Is(err, node.ErrRestoreMediaDeleted) {
+	assertUpdatedAtUnchanged(t, "RestoreCanvasNodesWithOptions skipped", s, projectID, func() {
+		if _, err := s.Projects.RestoreCanvasNodesWithOptions(ctx, projectID, skippedSnapshot, node.RestoreNodesOptions{}); !errors.Is(err, node.ErrRestoreMediaDeleted) {
 			t.Fatalf("skipped restore err = %v", err)
 		}
 	})
 
-	nodeCountBeforeRollback := len(must(s.Nodes.ListProjectNodeSummaries(ctx, projectID))(t))
+	nodeCountBeforeRollback := testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM nodes WHERE project_id=?", projectID)
 	resetProjectUpdatedAt(t, s, projectID)
 	mustExec(t, s.Store, sqlite.Statement{
 		SQL: "CREATE TRIGGER reject_project_touch BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT,'touch rejected'); END",
@@ -186,7 +186,7 @@ func TestAssembledProjectUpdatedAtCanvasMutations(t *testing.T) {
 	if got := projectUpdatedAt(t, s, projectID); got != pastProjectUpdatedAt {
 		t.Fatalf("rollback updated_at = %d, want %d", got, pastProjectUpdatedAt)
 	}
-	if got := len(must(s.Nodes.ListProjectNodeSummaries(ctx, projectID))(t)); got != nodeCountBeforeRollback {
+	if got := testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM nodes WHERE project_id=?", projectID); got != nodeCountBeforeRollback {
 		t.Fatalf("rollback leaked node: before=%d after=%d", nodeCountBeforeRollback, got)
 	}
 }
@@ -216,7 +216,7 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 	}
 
 	contentNode := createNode("image")
-	assertUpdatedAtAdvances(t, "SetNodeContent", s, projectID, func() { must(s.Nodes.SetNodeContent(ctx, contentNode.Node.ID, imageAssetA.ID))(t) })
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, contentNode.Node.ID, imageAssetA.ID))(t)
 	assertUpdatedAtAdvances(t, "RenameNode", s, projectID, func() { must(s.Nodes.RenameNode(ctx, contentNode.Node.ID, "重命名节点"))(t) })
 
 	typeNode, unlockedNode := createNode("image"), createNode("image")
@@ -234,7 +234,6 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 		{"FillEmptyNodeFromLibraryItem", func() {
 			must(s.Nodes.FillEmptyNodeFromLibraryItem(ctx, createNode("image").Node.ID, globalMedia.ID))(t)
 		}},
-		{"FillEmptyTextNode", func() { must(s.Nodes.FillEmptyTextNode(ctx, createNode("text").Node.ID, "填充正文"))(t) }},
 		{"FillEmptyTextNodeFromLibraryItem", func() {
 			must(s.Nodes.FillEmptyTextNodeFromLibraryItem(ctx, createNode("text").Node.ID, globalText.ID))(t)
 		}},
@@ -249,7 +248,7 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 	}
 
 	setMediaNode := createNode("image")
-	must(s.Nodes.SetNodeContent(ctx, setMediaNode.Node.ID, imageAssetA.ID))(t)
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, setMediaNode.Node.ID, imageAssetA.ID))(t)
 	assertUpdatedAtAdvances(t, "SetNodeMediaFromFile", s, projectID, func() {
 		must(s.Nodes.SetNodeMediaFromFile(ctx, setMediaNode.Node.ID, testkit.WritePNG(t, "", "set-media.png", 4, 4)))(t)
 	})
@@ -282,7 +281,7 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 	})
 
 	refSource, refTarget := createNode("image"), createNode("image")
-	must(s.Nodes.SetNodeContent(ctx, refSource.Node.ID, imageAssetA.ID))(t)
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, refSource.Node.ID, imageAssetA.ID))(t)
 	assertUpdatedAtAdvances(t, "AddNodeReference", s, projectID, func() { mustOK(t, s.Nodes.AddNodeReference(ctx, refSource.Node.ID, refTarget.Node.ID)) })
 	assertUpdatedAtAdvances(t, "RemoveNodeReference", s, projectID, func() { mustOK(t, s.Nodes.RemoveNodeReference(ctx, refSource.Node.ID, refTarget.Node.ID)) })
 
@@ -292,7 +291,7 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 
 	pickerTarget, pickerSource := createNode("video"), createNode("image")
 	saveConfig(t, s, pickerTarget.Node.ID, provider.ID, "MiniMax-H3", "video", "first-last-frame", "picker", nil)
-	must(s.Nodes.SetNodeContent(ctx, pickerSource.Node.ID, imageAssetA.ID))(t)
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, pickerSource.Node.ID, imageAssetA.ID))(t)
 	assertUpdatedAtAdvances(t, "AddPickerNodeReference", s, projectID, func() {
 		must(s.Nodes.AddPickerNodeReference(ctx, pickerSource.Node.ID, pickerTarget.Node.ID))(t)
 	})
@@ -319,7 +318,6 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 		must(s.Nodes.SelectNodeVersionWithConfig(ctx, versionNode.Node.ID, "version-3", true, int64(appliedConfig.Revision), "[]"))(t)
 	})
 	assertUpdatedAtAdvances(t, "DeleteGenerationVersion", s, projectID, func() { must(s.Nodes.DeleteGenerationVersion(ctx, versionNode.Node.ID, "version-1"))(t) })
-	assertUpdatedAtAdvances(t, "DeleteNode", s, projectID, func() { mustOK(t, s.Nodes.DeleteNode(ctx, createNode("text").Node.ID)) })
 
 	moveNode := createNode("image")
 	mustOK(t, s.Undo.UpdateNodePositions(ctx, projectID, []project.Position{{ID: moveNode.Node.ID, X: 50, Y: 60, ZIndex: moveNode.ZIndex}}))
@@ -363,7 +361,7 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 	if res := must(s.Undo.Undo(ctx, projectID))(t); !res.Applied || res.Kind != undo.KindMoveNodes {
 		t.Fatalf("move undo before skipped redo = %#v", res)
 	}
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, projectID, []string{skipMoveNode.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, projectID, []string{skipMoveNode.Node.ID}, nil))(t)
 	assertUpdatedAtUnchanged(t, "skipped move redo", s, projectID, func() {
 		if res := must(s.Undo.Redo(ctx, projectID))(t); res.Applied || res.NoticeCode != undo.NoticeTargetsUnavailableSkipped {
 			t.Fatalf("skipped move redo = %#v", res)
@@ -372,7 +370,7 @@ func TestAssembledProjectUpdatedAtNodeEditsConfigReferencesAndUndo(t *testing.T)
 
 	skipContentNode := createNode("image")
 	must(s.Undo.FillEmptyNodeFromAsset(ctx, skipContentNode.Node.ID, imageAssetA.ID))(t)
-	must(s.Nodes.SetNodeContent(ctx, skipContentNode.Node.ID, imageAssetB.ID))(t)
+	must(s.Nodes.SetNodeMediaFromReader(ctx, skipContentNode.Node.ID, "drift.png", "image/png", bytes.NewReader(testkit.PNG(5, 5))))(t)
 	assertUpdatedAtUnchanged(t, "skipped content undo", s, projectID, func() {
 		if res := must(s.Undo.Undo(ctx, projectID))(t); res.Applied || res.NoticeCode != undo.NoticeContentChangedSkipped {
 			t.Fatalf("skipped content undo = %#v", res)
@@ -447,7 +445,7 @@ func TestAssembledProjectUpdatedAtReadyAssetsAndPendingUploads(t *testing.T) {
 			t.Fatalf("failed pending asset = %#v", failed)
 		}
 	})
-	assertUpdatedAtUnchanged(t, "CleanupFailedUpload", s, projectID, func() { mustOK(t, s.Assets.CleanupFailedUpload(ctx, failedPending.ID)) })
+	assertUpdatedAtUnchanged(t, "DeleteAsset failed", s, projectID, func() { mustOK(t, s.Assets.DeleteAsset(ctx, failedPending.ID)) })
 
 	invalidPending := must(s.Assets.BeginPendingUpload(ctx, projectID, "image", "invalid.png"))(t)
 	assertUpdatedAtUnchanged(t, "CompletePendingUpload invalid", s, projectID, func() {

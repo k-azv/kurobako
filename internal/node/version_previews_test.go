@@ -156,16 +156,6 @@ func TestNodeVersionPreviewsBatchAndLifecycle(t *testing.T) {
 			}
 		}
 
-		summaries, err := f.nodes.ListProjectNodeSummaries(f.ctx, proj.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		summaryByID := make(map[string]node.Node, len(summaries))
-		for _, item := range summaries {
-			summaryByID[item.ID] = item
-		}
-		checkByID(t, summaryByID)
-
 		canvas, err := f.projects.GetCanvas(f.ctx, proj.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -226,15 +216,11 @@ func TestNodeVersionPreviewsBatchAndLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			summaries, err := f.nodes.ListProjectNodeSummaries(f.ctx, proj.ID)
-			if err != nil || len(summaries) != 1 {
-				t.Fatalf("summaries = %#v, err=%v", summaries, err)
-			}
 			canvas, err := f.projects.GetCanvas(f.ctx, proj.ID)
 			if err != nil || len(canvas.Nodes) != 1 {
 				t.Fatalf("canvas = %#v, err=%v", canvas, err)
 			}
-			for _, view := range []node.Node{detail, summaries[0], canvas.Nodes[0].Node} {
+			for _, view := range []node.Node{detail, canvas.Nodes[0].Node} {
 				if len(wantIDs) == 0 {
 					assertJSONOmitted(t, view)
 				} else {

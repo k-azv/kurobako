@@ -369,13 +369,6 @@ func (service *Service) publishProvider(id, kind string) {
 	service.changes.Publish(platform.Change{Resource: platform.ProviderResource, ID: id, Kind: kind})
 }
 
-func (service *Service) publishProviderBatch(changes ...platform.Change) {
-	if service.changes == nil {
-		return
-	}
-	service.changes.PublishBatch(changes...)
-}
-
 func invalidProviderConfigError(code string) error {
 	return platform.WrapAppError(code, nil, ErrInvalidProviderConfig)
 }

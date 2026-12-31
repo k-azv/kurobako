@@ -132,8 +132,7 @@ func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
 	source := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
 	target := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 240, 0))(t)
 	in := mustImportPNG(t, s, proj.ID, "locked.png", 6, 4, 1)
-	rep := mustImportPNG(t, s, proj.ID, "rep.png", 6, 4, 2)
-	must(s.Nodes.SetNodeContent(ctx, source.Node.ID, in.ID))(t)
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, source.Node.ID, in.ID))(t)
 	mustOK(t, s.Nodes.AddNodeReference(ctx, source.Node.ID, target.Node.ID))
 
 	prov := createMediaProviderAtURL(t, s, "装配锁账号", fake.URL())
@@ -168,7 +167,7 @@ func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
 		t.Fatalf("frozen asset delete = %#v", res)
 	}
 	mustOK(t, s.Nodes.RemoveNodeReference(ctx, source.Node.ID, target.Node.ID))
-	must(s.Nodes.SetNodeContent(ctx, source.Node.ID, rep.ID))(t)
+	must(s.Nodes.SetNodeMediaFromFile(ctx, source.Node.ID, testkit.WritePNG(t, "", "rep.png", 6, 4)))(t)
 	if del := must(s.Assets.DeleteProjectAsset(ctx, in.ID, nil, false))(t); del.Deleted || del.BlockedTier != asset.UsageTierBlocking || del.Usages[0].Kind != "generation_task_input" {
 		t.Fatalf("frozen asset delete after wire removal = %#v", del)
 	}
@@ -316,7 +315,7 @@ func TestDeletedFailedNodeExcludedFromTaskSnapshot(t *testing.T) {
 		t.Fatalf("before delete snapshot missing failed tasks: latest=%d list=%d", len(before.NodeLatestTasks), len(before.ListTasks))
 	}
 
-	if err := s.Nodes.DeleteNode(ctx, deletedNode.Node.ID); err != nil {
+	if _, err := s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{deletedNode.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 

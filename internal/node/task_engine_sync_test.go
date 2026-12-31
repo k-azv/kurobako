@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -134,9 +135,9 @@ func TestLoopbackSyncImageDeliversResponseBodyDirectly(t *testing.T) {
 	wantPrompt := asset.ArchivedPromptTokensFromText("同步回环")
 	if decodeErr != nil || fake.Count("/v1/image_generation") != 1 || fake.Count("/v1/query/video_generation") != 0 ||
 		fake.Count("/media/out.png") != 0 || !bytes.Equal(data, output) || detail.SelectedVersionID == "" ||
-		!asset.ArchivedPromptTokensEqual(meta.Prompt, wantPrompt) || len(gotParams) != len(wantParams) ||
+		!reflect.DeepEqual(meta.Prompt, wantPrompt) || len(gotParams) != len(wantParams) ||
 		len(rows.Values) != 1 || rows.Values[0][0] != provider.ID || rows.Values[0][1] != "image-01" ||
-		rows.Values[0][2] != "text-to-image" || !asset.ArchivedPromptTokensEqual(storedTaskPrompt, wantPrompt) {
+		rows.Values[0][2] != "text-to-image" || !reflect.DeepEqual(storedTaskPrompt, wantPrompt) {
 		t.Fatalf("loopback sync mismatch: fin=%#v meta=%#v decodeErr=%v reqs=%d", finished, meta, decodeErr, fake.Count("/v1/image_generation"))
 	}
 	for k, v := range wantParams {
@@ -156,11 +157,11 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 		fake := testkit.NewMiniMaxFakeServer(t)
 		f := newMiniMaxEnv(t, defaultEngineOptions())
 		provider := createMiniMaxProvider(t, f, "空参考", fake.URL(), "empty-ref-key")
-		src, err := f.nodes.CreateNode(f.ctx, "project", "image")
+		src, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		dst, err := f.nodes.CreateNode(f.ctx, "project", "image")
+		dst, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -197,7 +197,7 @@ func setupBlobIsolationFixture(t *testing.T) *blobIsolationFixture {
 		Scope: library.ScopeGlobal, AssetID: mediaAsset.ID, Name: "全局共享素材",
 	}))(t)
 	verNode := must(s.Projects.CreateCanvasNode(ctx, src.ID, "image", 0, 0))(t)
-	must(s.Nodes.SetNodeContent(ctx, verNode.Node.ID, mediaAsset.ID))(t)
+	must(s.Nodes.FillEmptyNodeFromAsset(ctx, verNode.Node.ID, mediaAsset.ID))(t)
 	mustExec(t, s.Store,
 		sqlite.Statement{SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('iso-version',?,?,NULL,1,?,1)`, Args: []any{src.ID, verNode.Node.ID, mediaAsset.ID}},
 		sqlite.Statement{SQL: `UPDATE nodes SET selected_version_id='iso-version' WHERE id=?`, Args: []any{verNode.Node.ID}},

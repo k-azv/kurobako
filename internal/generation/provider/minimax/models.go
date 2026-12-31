@@ -122,18 +122,6 @@ func modeSpec(id string, roles map[string][]string, rules map[string]generation.
 	}
 }
 
-func cloneOverrides(overrides map[string]generation.ParamOverride) map[string]generation.ParamOverride {
-	if overrides == nil {
-		return nil
-	}
-	cloned := make(map[string]generation.ParamOverride, len(overrides))
-	for key, override := range overrides {
-		override.Options = slices.Clone(override.Options)
-		cloned[key] = override
-	}
-	return cloned
-}
-
 func lockAspectOverride(code, fallbackLabel string) map[string]generation.ParamOverride {
 	return map[string]generation.ParamOverride{
 		generation.ParamKeyAspectRatio: {

@@ -50,27 +50,3 @@ func compileExecutionPrompt(
 	}
 	return builder.String(), referenced, nil
 }
-
-func unreferencedExecutionText(inputs []ExecutionInput, referenced map[int]bool) string {
-	parts := make([]string, 0, len(inputs))
-	for _, input := range inputs {
-		if input.Kind != NodeKindText || referenced[input.SlotIndex] {
-			continue
-		}
-		if text := strings.TrimSpace(input.Text); text != "" {
-			parts = append(parts, text)
-		}
-	}
-	return strings.Join(parts, "\n")
-}
-
-func joinCompiledExecutionText(compiled, appended string) string {
-	parts := make([]string, 0, 2)
-	if prompt := strings.TrimSpace(compiled); prompt != "" {
-		parts = append(parts, prompt)
-	}
-	if appended != "" {
-		parts = append(parts, appended)
-	}
-	return strings.Join(parts, "\n")
-}

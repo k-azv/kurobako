@@ -208,7 +208,7 @@ func TestMediaJobsAssemblyVideoTrimUndoRedoAndTierProtection(t *testing.T) {
 	}
 
 	// 完成后删除源节点，再删除原视频触发 Tier 2 衍生来源软保护并可确认断链
-	mustOK(t, services.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(services.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	unconfirmed := must(services.Assets.DeleteProjectAsset(ctx, video.ID, nil, false))(t)
 	if unconfirmed.Deleted || unconfirmed.BlockedTier != asset.UsageTierDetachable ||
 		len(unconfirmed.Usages) != 1 || unconfirmed.Usages[0].Kind != "derivation_input" {
@@ -448,7 +448,7 @@ func TestSubmitVideoTrimAndMuxAudioResolveMissingBounds(t *testing.T) {
 				_, err := os.Stat(startedFile)
 				return err == nil
 			})
-			mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+			must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 			mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 
 			terminal := waitTaskWithTimeout(t, s.Catalog, job.ID, localMediaTaskTimeout, func(summary generation.TaskSummary) bool {
@@ -499,7 +499,7 @@ func TestVideoTrimLandingAfterUndoSkipsRedoDelete(t *testing.T) {
 		return err == nil
 	})
 
-	mustOK(t, s.Undo.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(s.Undo.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	undone := must(s.Undo.Undo(ctx, proj.ID))(t)
 	if !undone.Applied || undone.Kind != undo.KindDeleteSelection || !undone.State.CanRedo ||
 		undone.State.NextRedoKind != undo.KindDeleteSelection {

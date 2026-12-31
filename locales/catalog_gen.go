@@ -1722,20 +1722,6 @@ func (msgs Messages) ErrUploadNotPending() string {
 	return Catalog.Format(msgs.locale, "errUploadNotPending", nil)
 }
 
-// ErrUploadNotRemovable says "Only pending or failed uploads can be cleaned up"
-// in the language the app shows.
-//
-// Error when trying to clean up an asset whose upload already succeeded.
-func ErrUploadNotRemovable() string { return In(i18n.Locale()).ErrUploadNotRemovable() }
-
-// ErrUploadNotRemovable says "Only pending or failed uploads can be cleaned up"
-// in the language of msgs.
-//
-// Error when trying to clean up an asset whose upload already succeeded.
-func (msgs Messages) ErrUploadNotRemovable() string {
-	return Catalog.Format(msgs.locale, "errUploadNotRemovable", nil)
-}
-
 // ErrAssetInUse says "Asset is currently in use and cannot be deleted"
 // in the language the app shows.
 //

@@ -295,7 +295,7 @@ func TestPrepareNewNodeWithReferencesSelectsCompatibleInputMode(t *testing.T) {
 
 			sourceIDs := make([]string, 0, len(tc.sourceTypes))
 			for _, sourceType := range tc.sourceTypes {
-				created, err := nodes.CreateNode(ctx, "project", sourceType)
+				created, err := nodes.CreateNodeForTest(ctx, "project", sourceType)
 				if err != nil {
 					t.Fatal(err)
 				}

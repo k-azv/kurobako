@@ -232,7 +232,7 @@ func TestAssembledBatchExportExecutionDedupDriftAndReadOnly(t *testing.T) {
 	missingDiskPath := filepath.Join(s.Media.Root(), filepath.FromSlash(imgMissing.RelativePath))
 	mustOK(t, os.Remove(missingDiskPath))
 	oldTextHash := sha256HexString("旧文本")
-	must(s.Nodes.SetNodeContent(ctx, nDriftMedia.Node.ID, imgA2.ID))(t)
+	must(s.Nodes.SetNodeMediaFromReader(ctx, nDriftMedia.Node.ID, "drift-new.png", "image/png", bytes.NewReader(testkit.PNG(5, 5))))(t)
 	must(s.Nodes.UpdateTextNodeBody(ctx, nDriftText.Node.ID, "新文本"))(t)
 
 	// 先通过 undo 记录一条命令，随后验证批量导出零影响 undo 栈、updated_at、数据库与 changes

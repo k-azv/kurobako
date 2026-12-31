@@ -195,13 +195,11 @@ func TestUndoTextBodyCoWRestoresPreviousAssetChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	originalAssetID := filled.CurrentAssetID
-	other, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	other, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, other.ID, originalAssetID); err != nil {
-		t.Fatal(err)
-	}
+	f.attachSharedTextAsset(t, other.ID, originalAssetID)
 	split, err := f.undo.UpdateTextNodeBody(f.ctx, mainNode.Node.ID, "写时分离稿")
 	if err != nil {
 		t.Fatal(err)

@@ -82,7 +82,7 @@ func assertClonedMetadata(t *testing.T, s *Services, assetMap map[string]string,
 	if cloneMeta.AssetID != assetMap[outID] || cloneMeta.ProjectID != cloneProjectID ||
 		cloneMeta.ProviderID != srcMeta.ProviderID || cloneMeta.ModelID != srcMeta.ModelID ||
 		cloneMeta.InputMode != srcMeta.InputMode || cloneMeta.ParamsJSON != srcMeta.ParamsJSON ||
-		cloneMeta.CreatedAt != srcMeta.CreatedAt || !asset.ArchivedPromptTokensEqual(cloneMeta.Prompt, srcMeta.Prompt) {
+		cloneMeta.CreatedAt != srcMeta.CreatedAt || !reflect.DeepEqual(cloneMeta.Prompt, srcMeta.Prompt) {
 		t.Fatalf("clone metadata = %+v, want source %+v", cloneMeta, srcMeta)
 	}
 	if len(cloneMeta.Inputs) != len(srcMeta.Inputs) || len(cloneMeta.Inputs) != 1 {
@@ -189,7 +189,7 @@ func assertCloneLibraryFidelity(t *testing.T, srcSnapshot, cloneSnapshot library
 		clonePrompt.Name != srcPrompt.Name || clonePrompt.NodeKind != srcPrompt.NodeKind ||
 		clonePrompt.ProviderID != srcPrompt.ProviderID || clonePrompt.ModelID != srcPrompt.ModelID ||
 		clonePrompt.InputMode != srcPrompt.InputMode || clonePrompt.ParamsJSON != srcPrompt.ParamsJSON ||
-		!asset.ArchivedPromptTokensEqual(clonePrompt.Prompt, srcPrompt.Prompt) ||
+		!reflect.DeepEqual(clonePrompt.Prompt, srcPrompt.Prompt) ||
 		clonePrompt.FolderID != cloneFoldersByName["第一场"].ID ||
 		clonePrompt.CreatedAt != cloneCreatedAt || clonePrompt.UpdatedAt != cloneCreatedAt ||
 		len(clonePrompt.Attachments) != 1 || len(srcPrompt.Attachments) != 1 {

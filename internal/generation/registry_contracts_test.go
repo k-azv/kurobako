@@ -168,26 +168,6 @@ func schemaTextPrompt() []generation.PromptToken {
 	return []generation.PromptToken{{Type: generation.PromptTokenTypeText, Text: "hello"}}
 }
 
-func TestStandardParamKeys(t *testing.T) {
-	t.Parallel()
-	standard := []string{
-		generation.ParamKeyAspectRatio, generation.ParamKeyResolution, generation.ParamKeyDuration,
-		generation.ParamKeyVoiceID, generation.ParamKeySpeed, generation.ParamKeyVolume,
-		generation.ParamKeyPitch, generation.ParamKeyAudioFormat, generation.ParamKeySampleRate,
-		generation.ParamKeyBitrate, generation.ParamKeyReasoningEffort,
-	}
-	for _, key := range standard {
-		if !generation.IsStandardParamKey(key) {
-			t.Fatalf("IsStandardParamKey(%q) = false", key)
-		}
-	}
-	for _, key := range []string{"", "private_key", "aspect-ratio", "temperature", "prompt_optimizer"} {
-		if generation.IsStandardParamKey(key) {
-			t.Fatalf("IsStandardParamKey(%q) = true", key)
-		}
-	}
-}
-
 func TestSchemaDefaultAndEffectiveParamValues(t *testing.T) {
 	t.Parallel()
 	caps := schemaTestCapabilities()
@@ -550,7 +530,7 @@ func TestContractEnumAndStructShapes(t *testing.T) {
 		t.Fatalf("SubmitRequest = %+v", request)
 	}
 	extra := generation.ExtraValidationRequest{ForSubmit: true, HasFileUploader: func(purpose string) bool { return purpose == "purpose" }}
-	if !extra.HasFileUploader("purpose") || !generation.IsStandardParamKey(generation.ParamKeyReasoningEffort) {
+	if !extra.HasFileUploader("purpose") || generation.ParamKeyReasoningEffort != "reasoning_effort" {
 		t.Fatal("ExtraValidationRequest mismatch")
 	}
 	response := generation.CancelResponse{Outcome: generation.CancelOutcomeAccepted, RemoteStatus: generation.RemoteStatusRunning}

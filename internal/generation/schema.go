@@ -37,17 +37,6 @@ const (
 	ParamKeyReasoningEffort = "reasoning_effort"
 )
 
-func IsStandardParamKey(key string) bool {
-	switch key {
-	case ParamKeyAspectRatio, ParamKeyResolution, ParamKeyDuration, ParamKeyVoiceID,
-		ParamKeySpeed, ParamKeyVolume, ParamKeyPitch, ParamKeyAudioFormat,
-		ParamKeySampleRate, ParamKeyBitrate, ParamKeyReasoningEffort:
-		return true
-	default:
-		return false
-	}
-}
-
 type ParamOption struct {
 	Value         string            `json:"value"`
 	Label         string            `json:"label,omitempty"`          // 上游动态返回的可读展示名（如远端音色名）

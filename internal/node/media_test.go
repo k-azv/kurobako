@@ -44,10 +44,10 @@ func TestImageMediaMetadataReuseAndReopen(t *testing.T) {
 
 	pngData := testkit.PNG(11, 5)
 	imgAsset := importTestImage(t, assets, proj.ID, "shared.png", 11, 5)
-	if _, err := nodes.SetNodeContent(ctx, src.Node.ID, imgAsset.ID); err != nil {
+	if _, err := nodes.FillEmptyNodeFromAsset(ctx, src.Node.ID, imgAsset.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := nodes.SetNodeContent(ctx, peer.Node.ID, imgAsset.ID); err != nil {
+	if _, err := nodes.FillEmptyNodeFromAsset(ctx, peer.Node.ID, imgAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 	_ = nodes.AddNodeReference(ctx, src.Node.ID, target.Node.ID)
@@ -57,20 +57,21 @@ func TestImageMediaMetadataReuseAndReopen(t *testing.T) {
 		detail.Media.Name != "shared.png" || detail.Media.MediaURL == "" {
 		t.Fatalf("image node detail = %#v", detail)
 	}
-	summaries, _ := nodes.ListProjectNodeSummaries(ctx, proj.ID)
-	if len(summaries) != 3 || summaries[0].Media.MediaURL != summaries[1].Media.MediaURL ||
-		summaries[0].CurrentAssetID != summaries[1].CurrentAssetID {
-		t.Fatalf("summaries reuse mismatch = %#v", summaries)
+	canvasBefore, err := projects.GetCanvas(ctx, proj.ID)
+	if err != nil || len(canvasBefore.Nodes) != 3 ||
+		canvasBefore.Nodes[0].Node.Media.MediaURL != canvasBefore.Nodes[1].Node.Media.MediaURL ||
+		canvasBefore.Nodes[0].Node.CurrentAssetID != canvasBefore.Nodes[1].Node.CurrentAssetID {
+		t.Fatalf("canvas reuse mismatch = %#v, err=%v", canvasBefore, err)
 	}
 	var targetSum *node.Node
-	for i := range summaries {
-		if summaries[i].ID == target.Node.ID {
-			targetSum = &summaries[i]
+	for i := range canvasBefore.Nodes {
+		if canvasBefore.Nodes[i].Node.ID == target.Node.ID {
+			targetSum = &canvasBefore.Nodes[i].Node
 		}
 	}
 	targetDetail, _ := nodes.GetNode(ctx, target.Node.ID)
 	if targetSum == nil || len(targetSum.NodeReferences) != 1 ||
-		targetSum.NodeReferences[0].SourceMedia.MediaURL != summaries[0].Media.MediaURL ||
+		targetSum.NodeReferences[0].SourceMedia.MediaURL != canvasBefore.Nodes[0].Node.Media.MediaURL ||
 		len(targetDetail.NodeReferences) != 1 || targetDetail.NodeReferences[0].SourceMedia.MediaURL != detail.Media.MediaURL {
 		t.Fatalf("reference media = %#v / %#v", targetSum, targetDetail.NodeReferences)
 	}
@@ -95,7 +96,7 @@ func TestImageMediaMetadataReuseAndReopen(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !bytes.Equal(body, pngData) {
 		t.Fatalf("reopened preview = %d %d bytes", resp.StatusCode, len(body))
 	}
-	_ = projects.DeleteCanvasNodes(ctx, proj.ID, []string{src.Node.ID, peer.Node.ID})
+	_, _ = projects.DeleteCanvasSelection(ctx, proj.ID, []string{src.Node.ID, peer.Node.ID}, nil)
 	if _, err := assets.GetAsset(ctx, imgAsset.ID); err != nil {
 		t.Fatalf("asset disappeared with nodes: %v", err)
 	}
@@ -119,11 +120,11 @@ func TestAudioContentReuseAndReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, _ := nodes.CreateNode(ctx, "project", "audio")
-	peer, _ := nodes.CreateNode(ctx, "project", "audio")
-	target, _ := nodes.CreateNode(ctx, "project", "video")
+	src, _ := nodes.CreateNodeForTest(ctx, "project", "audio")
+	peer, _ := nodes.CreateNodeForTest(ctx, "project", "audio")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "video")
 	for _, id := range []string{src.ID, peer.ID} {
-		if _, err := nodes.SetNodeContent(ctx, id, rec.ID); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, id, rec.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,10 +134,10 @@ func TestAudioContentReuseAndReference(t *testing.T) {
 		detail.NodeReferences[0].SourceMedia.DurationMS != 1000 || detail.NodeReferences[0].SourceMedia.MediaURL != rec.MediaURL {
 		t.Fatalf("reference: %#v", detail)
 	}
-	summaries, _ := nodes.ListProjectNodeSummaries(ctx, "project")
-	for _, s := range summaries {
-		if s.Type == "audio" && (s.CurrentAssetID != rec.ID || s.Media == nil || s.Media.MediaURL != rec.MediaURL) {
-			t.Fatalf("reuse: %#v", s)
+	for _, id := range []string{src.ID, peer.ID} {
+		n, err := nodes.GetNode(ctx, id)
+		if err != nil || n.CurrentAssetID != rec.ID || n.Media == nil || n.Media.MediaURL != rec.MediaURL {
+			t.Fatalf("reuse: %#v, err=%v", n, err)
 		}
 	}
 }
@@ -153,9 +154,9 @@ func TestVideoFPSPropagatesToNodeAndReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, _ := nodes.CreateNode(ctx, "project", "video")
-	target, _ := nodes.CreateNode(ctx, "project", "video")
-	if _, err := nodes.SetNodeContent(ctx, src.ID, rec.ID); err != nil {
+	src, _ := nodes.CreateNodeForTest(ctx, "project", "video")
+	target, _ := nodes.CreateNodeForTest(ctx, "project", "video")
+	if _, err := nodes.FillEmptyNodeFromAsset(ctx, src.ID, rec.ID); err != nil {
 		t.Fatal(err)
 	}
 	_ = nodes.AddNodeReference(ctx, src.ID, target.ID)
@@ -163,10 +164,8 @@ func TestVideoFPSPropagatesToNodeAndReference(t *testing.T) {
 	if len(detail.NodeReferences) != 1 || detail.NodeReferences[0].SourceMedia == nil || detail.NodeReferences[0].SourceMedia.FPS != 24 {
 		t.Fatalf("reference fps: %#v", detail.NodeReferences)
 	}
-	summaries, _ := nodes.ListProjectNodeSummaries(ctx, "project")
-	for _, s := range summaries {
-		if s.ID == src.ID && (s.Media == nil || s.Media.FPS != 24) {
-			t.Fatalf("node fps: %#v", s)
-		}
+	srcDetail, err := nodes.GetNode(ctx, src.ID)
+	if err != nil || srcDetail.Media == nil || srcDetail.Media.FPS != 24 {
+		t.Fatalf("node fps: %#v, err=%v", srcDetail, err)
 	}
 }

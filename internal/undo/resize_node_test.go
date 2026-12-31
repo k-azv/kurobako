@@ -153,7 +153,7 @@ func TestResizeNodeCrossTypeInterleavingAndDeletedTargetSkip(t *testing.T) {
 	})
 
 	// 目标节点被外部删除后，撤销 resize_node 返回 targets_unavailable_skipped 并消耗死项
-	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{created.Node.ID}); err != nil {
+	if _, err := f.projects.DeleteCanvasSelection(f.ctx, proj.ID, []string{created.Node.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// 先撤掉 move，再撤 resize

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -123,11 +124,11 @@ func TestSubmitNodeTaskFreezesPromptAndInputsFromSameRevision(t *testing.T) {
 	imageA := importTestImage(t, f.assets, proj.ID, "a.png", 3, 3)
 	imageB := importTestImage(t, f.assets, proj.ID, "b.png", 4, 4)
 	video := importTestVideoMP4(t, f.assets, proj.ID, "clip.mp4")
-	text1, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	text1, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, text1.ID, "被引用文本")
-	text2, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	text2, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, text2.ID, "未引用文本")
-	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
+	target, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "video")
 
 	refs := []node.ReferenceSlot{
 		promptSlot("slot-b", "independent_asset", imageB.ID, "", "reference"),
@@ -159,7 +160,7 @@ func TestSubmitNodeTaskFreezesPromptAndInputsFromSameRevision(t *testing.T) {
 		asset.NewArchivedRefToken(1, text1.Name),
 		asset.NewArchivedTextToken("结束"),
 	}
-	if got := frozenPrompt(t, f, task.ID); !asset.ArchivedPromptTokensEqual(got, wantFrozen) {
+	if got := frozenPrompt(t, f, task.ID); !reflect.DeepEqual(got, wantFrozen) {
 		t.Fatalf("frozen prompt = %#v", got)
 	}
 	wantNames := []string{imageB.Name, text1.Name, imageA.Name, text2.Name, video.Name, imageA.Name}
@@ -205,8 +206,8 @@ func TestSubmitNodeTaskSkipsEmptySlotWhenFreezingPromptRefs(t *testing.T) {
 
 	imageA := importTestImage(t, f.assets, proj.ID, "a.png", 3, 3)
 	imageB := importTestImage(t, f.assets, proj.ID, "b.png", 4, 4)
-	emptyText, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
-	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
+	emptyText, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
+	target, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "video")
 	refs := []node.ReferenceSlot{
 		promptSlot("slot-a", "independent_asset", imageA.ID, "", "reference"),
 		promptSlot("slot-empty", "node_reference", "", emptyText.ID, "reference"),
@@ -225,7 +226,7 @@ func TestSubmitNodeTaskSkipsEmptySlotWhenFreezingPromptRefs(t *testing.T) {
 		asset.NewArchivedTextToken("图"),
 		asset.NewArchivedRefToken(1, "b"),
 	}
-	if got := frozenPrompt(t, f, task.ID); !asset.ArchivedPromptTokensEqual(got, wantFrozen) {
+	if got := frozenPrompt(t, f, task.ID); !reflect.DeepEqual(got, wantFrozen) {
 		t.Fatalf("frozen prompt = %#v", got)
 	}
 	if names := frozenInputNames(t, f, task.ID); len(names) != 2 {
@@ -255,7 +256,7 @@ func TestSubmitNodeTaskSwappedFramesKeepOutboundOrderConsistent(t *testing.T) {
 	lastImage := importTestImage(t, f.assets, proj.ID, "last.png", 3, 3)
 	firstBytes := readTestAssetBytes(t, f, firstImage)
 	lastBytes := readTestAssetBytes(t, f, lastImage)
-	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
+	target, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "video")
 	prompt := []generation.PromptToken{
 		promptTextToken("从"), promptRefToken("slot-first"), promptTextToken("到"), promptRefToken("slot-last"),
 	}
@@ -318,12 +319,12 @@ func TestSubmitNodeTaskImageDriversCompilePromptReferences(t *testing.T) {
 
 	imageA := importTestImage(t, f.assets, proj.ID, "a.png", 2, 2)
 	imageB := importTestImage(t, f.assets, proj.ID, "b.png", 3, 3)
-	textReferenced, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	textReferenced, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, textReferenced.ID, "被引用")
-	textExtra, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	textExtra, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, textExtra.ID, "未引用")
 
-	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	target, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "image")
 	savePromptConfig(t, f, target.ID, p.ID, "MiniMax-H3-Image", "reference", []node.ReferenceSlot{
 		promptSlot("slot-a", "independent_asset", imageA.ID, "", "reference"),
 		promptSlot("slot-text", "node_reference", "", textReferenced.ID, "reference"),
@@ -346,7 +347,7 @@ func TestSubmitNodeTaskImageDriversCompilePromptReferences(t *testing.T) {
 		t.Fatalf("h3 image order mismatch")
 	}
 
-	single, _ := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	single, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "image")
 	savePromptConfig(t, f, single.ID, p.ID, "image-01", "reference", []node.ReferenceSlot{
 		promptSlot("slot-single", "independent_asset", imageA.ID, "", "reference"),
 		promptSlot("slot-text", "node_reference", "", textReferenced.ID, "reference"),
@@ -369,11 +370,11 @@ func TestSubmitNodeTaskTTSCompilesTextReferences(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "语音编译")
 	p := createMiniMaxProvider(t, f, "语音账号", fake.URL(), "tts-key")
 
-	referenced, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	referenced, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, referenced.ID, "被引用")
-	extra, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	extra, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, extra.ID, "未引用")
-	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "audio")
+	target, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "audio")
 	savePromptConfig(t, f, target.ID, p.ID, "speech-2.8-turbo", "tts", []node.ReferenceSlot{
 		promptSlot("slot-text", "node_reference", "", referenced.ID, "reference"),
 		promptSlot("slot-extra", "node_reference", "", extra.ID, "reference"),
@@ -401,9 +402,9 @@ func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "音乐编译")
 	p := createMiniMaxProvider(t, f, "音乐账号", fake.URL(), "music-key")
 
-	referenced, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	referenced, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, referenced.ID, "风格A")
-	extra, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	extra, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, extra.ID, "歌词B")
 	refs := []node.ReferenceSlot{
 		promptSlot("slot-text", "node_reference", "", referenced.ID, "reference"),
@@ -412,7 +413,7 @@ func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
 	prompt := []generation.PromptToken{promptTextToken("主风格，"), promptRefToken("slot-text")}
 
 	prepareMusic := func(modelID, instrumental string, withExtra bool) string {
-		target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "audio")
+		target, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "audio")
 		usedRefs := refs
 		if !withExtra {
 			usedRefs = refs[:1]
@@ -479,11 +480,11 @@ func TestSubmitNodeTaskTextDriversCompilePromptReferences(t *testing.T) {
 			proj, _ := f.projects.CreateProject(f.ctx, "文本编译")
 
 			image := importTestImage(t, f.assets, proj.ID, "image.png", 2, 2)
-			referenced, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+			referenced, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 			_, _ = f.nodes.UpdateTextNodeBody(f.ctx, referenced.ID, "被引用正文")
-			extra, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+			extra, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 			_, _ = f.nodes.UpdateTextNodeBody(f.ctx, extra.ID, "未引用正文")
-			target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+			target, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "text")
 			savePromptConfig(t, f, target.ID, p.ID, "vision-model", "script", []node.ReferenceSlot{
 				promptSlot("slot-image", "independent_asset", image.ID, "", "reference"),
 				promptSlot("slot-text", "node_reference", "", referenced.ID, "reference"),
@@ -578,7 +579,7 @@ func TestConcurrentConfigWriteDuringSubmitKeepsFrozenPrompt(t *testing.T) {
 	p := createMiniMaxProvider(t, f, "交错账号", fake.URL(), "interleave-key")
 
 	image := importTestImage(t, f.assets, proj.ID, "a.png", 2, 2)
-	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
+	target, _ := f.nodes.CreateNodeForTest(f.ctx, proj.ID, "video")
 	savePromptConfig(t, f, target.ID, p.ID, "MiniMax-H3", "omni-reference", []node.ReferenceSlot{
 		promptSlot("slot-a", "independent_asset", image.ID, "", "reference"),
 	}, []generation.PromptToken{

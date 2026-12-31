@@ -202,7 +202,7 @@ func newConfigPlanFixtureWithCatalog(t *testing.T, catalog *generation.Service) 
 
 func (f *configPlanFixture) createNode(t *testing.T, kind string) node.Node {
 	t.Helper()
-	c, err := f.nodes.CreateNode(f.ctx, "project", kind)
+	c, err := f.nodes.CreateNodeForTest(f.ctx, "project", kind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +232,25 @@ func importTestImage(t *testing.T, assets *asset.Service, projectID, name string
 		t.Fatal(err)
 	}
 	return rec
+}
+
+func replaceTestNodeImage(t *testing.T, nodes *node.Service, nodeID, name string, w, h int) node.ImportNodeMediaResult {
+	t.Helper()
+	res, err := nodes.SetNodeMediaFromFile(context.Background(), nodeID, testkit.WritePNG(t, "", name, w, h))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func attachTestNodeAsset(t *testing.T, store *platform.Store, nodeID, assetID string) {
+	t.Helper()
+	if _, err := store.Transaction(context.Background(), []sqlite.Statement{{
+		SQL:  `UPDATE nodes SET current_asset_id=?, selected_version_id=NULL, type_locked=1 WHERE id=?`,
+		Args: []any{assetID, nodeID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func importTestMediaBytes(t *testing.T, assets *asset.Service, projectID, name string, data []byte) asset.Asset {
@@ -691,7 +710,13 @@ func promptTokensPtr(text string) *[]generation.PromptToken {
 }
 
 func promptText(tokens []generation.PromptToken) string {
-	return generation.PromptTokensPlainText(tokens)
+	var b strings.Builder
+	for _, token := range tokens {
+		if token.Type == generation.PromptTokenTypeText {
+			b.WriteString(token.Text)
+		}
+	}
+	return b.String()
 }
 
 func decodeArchivedPrompt(t *testing.T, raw string) []asset.ArchivedPromptToken {
@@ -712,7 +737,7 @@ func createProviderAndSubmit(t *testing.T, f *taskEngineFixture, projectID, kind
 		}
 		providerID = p.ID
 	}
-	c, _ := f.nodes.CreateNode(f.ctx, projectID, kind)
+	c, _ := f.nodes.CreateNodeForTest(f.ctx, projectID, kind)
 	model := f.catalog.ResolveModelForNode(f.ctx, providerID, modelID, kind)
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{
 		ProviderID: providerID, ModelID: modelID, InputMode: mode, Prompt: promptTokens(prompt),

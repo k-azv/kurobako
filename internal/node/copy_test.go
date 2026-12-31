@@ -176,7 +176,7 @@ func TestPrepareCopiedNodesReferencesPromptRebindingAndSkipDegradation(t *testin
 	store, assets, _, nodes, _ := newTestNodeStore(t)
 	projectID := "copy-refs"
 
-	extLive, err := nodes.CreateNode(ctx, projectID, "image")
+	extLive, err := nodes.CreateNodeForTest(ctx, projectID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}

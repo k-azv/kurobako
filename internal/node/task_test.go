@@ -75,7 +75,7 @@ func TestEvaluatedConfigReportsUnavailableModelOrMode(t *testing.T) {
 	t.Run("catalog_unavailable", func(t *testing.T) {
 		t.Parallel()
 		_, _, _, nodes, _ := newTestNodeStoreWithCatalog(t, nil)
-		c, _ := nodes.CreateNode(context.Background(), "project", "video")
+		c, _ := nodes.CreateNodeForTest(context.Background(), "project", "video")
 		res, err := validateNodeConfigStored(t, context.Background(), nodes, c.ID)
 		if err != nil || res.Valid {
 			t.Fatalf("catalog-less validation = %#v, err=%v", res, err)
@@ -203,14 +203,13 @@ func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		src, emptySrc, target := func() (node.Node, node.Node, node.Node) {
-			s, _ := f.nodes.CreateNode(f.ctx, "project", "image")
-			e, _ := f.nodes.CreateNode(f.ctx, "project", "image")
-			tg, _ := f.nodes.CreateNode(f.ctx, "project", "video")
+			s, _ := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
+			e, _ := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
+			tg, _ := f.nodes.CreateNodeForTest(f.ctx, "project", "video")
 			return s, e, tg
 		}()
 		aA := importTestImage(t, f.assets, "project", "val-a.png", 5, 3)
-		aB := importTestImage(t, f.assets, "project", "val-b.png", 7, 2)
-		if _, err := f.nodes.SetNodeContent(f.ctx, src.ID, aA.ID); err != nil {
+		if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, src.ID, aA.ID); err != nil {
 			t.Fatal(err)
 		}
 		saveValVideoConfig(t, f.nodes, f.catalog, target.ID, p.ID, "first-frame", "沿用最新首帧")
@@ -219,7 +218,9 @@ func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 		if !res.Valid {
 			t.Fatalf("preflight = %#v", res)
 		}
-		if _, err := f.nodes.SetNodeContent(f.ctx, src.ID, aB.ID); err != nil {
+		replaced := replaceTestNodeImage(t, f.nodes, src.ID, "val-b.png", 7, 2)
+		aB, err := f.assets.GetAsset(f.ctx, replaced.Node.CurrentAssetID)
+		if err != nil {
 			t.Fatal(err)
 		}
 		sub1, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
@@ -268,8 +269,8 @@ func TestEvaluatedConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		t.Parallel()
 		f := newTaskEngineFixture(t)
 		p := createValProvider(t, f.catalog, "素材读取失败账号")
-		target, _ := f.nodes.CreateNode(f.ctx, "project", "image")
-		src, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+		target, _ := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
+		src, _ := f.nodes.CreateNodeForTest(f.ctx, "project", "text")
 		ref, _ := f.nodes.UpdateTextNodeBody(f.ctx, src.ID, "正文")
 		model := f.catalog.ResolveModelForNode(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 		_, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, node.NodeConfig{

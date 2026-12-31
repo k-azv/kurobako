@@ -119,21 +119,6 @@ func (service *Service) loadNodeConfig(ctx context.Context, nodeID string) (stor
 	return config, int(revision), true, nil
 }
 
-func (service *Service) loadNodeConfigRevision(ctx context.Context, nodeID string) (int, error) {
-	rows, err := service.store.Query(ctx, "SELECT revision FROM node_config WHERE node_id=?", nodeID)
-	if err != nil {
-		return 0, err
-	}
-	if len(rows.Values) == 0 {
-		return 0, nil
-	}
-	revision, ok := rows.Values[0][0].(int64)
-	if !ok {
-		return 0, fmt.Errorf("node: stored config revision has unexpected type")
-	}
-	return int(revision), nil
-}
-
 // 单条 SELECT 读取节点、节点生成配置与连线，避免 WAL 读视图在 node_config 与 node_references 间出现撕裂读
 func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (Node, storedNodeConfig, int, bool, error) {
 	rows, err := service.store.Query(ctx, `SELECT n.project_id, n.type, c.config, c.revision, s.id, s.type, s.current_asset_id

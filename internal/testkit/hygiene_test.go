@@ -15,16 +15,16 @@ import (
 
 var (
 	protectedWriteMethods = map[string]bool{
-		"WithWrite":           true,
-		"Transaction":         true,
-		"SaveNodeConfig":      true,
-		"SetNodeContent":      true,
-		"UpdateNodePositions": true,
-		"DeleteProjectAsset":  true,
-		"DeleteAsset":         true,
-		"CreateProject":       true,
-		"CreateNode":          true,
-		"SubmitNodeTask":      true,
+		"WithWrite":              true,
+		"Transaction":            true,
+		"SaveNodeConfig":         true,
+		"FillEmptyNodeFromAsset": true,
+		"UpdateNodePositions":    true,
+		"DeleteProjectAsset":     true,
+		"DeleteAsset":            true,
+		"CreateProject":          true,
+		"CreateCanvasNode":       true,
+		"SubmitNodeTask":         true,
 	}
 	pngMagicPattern  = regexp.MustCompile(`(?i)\b0x89\s*,\s*0x50\s*,\s*0x4e\s*,\s*0x47\b`)
 	heavyMediaTokens = []string{"3840x2160", "libvpx-vp9"}

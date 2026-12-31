@@ -286,7 +286,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       call: async (method: string, ...args: unknown[]) => {
         if (method === "Nodes.GetNode") return makeNode({ id: "node-ref", type: "video" });
         if (method === "Nodes.GetNodeConfig") return structuredClone(config);
-        if (method === "Nodes.ListProjectNodeSummaries") return [];
         if (method === "Generation.ListModels") return [modelSummary];
         if (method === "Assets.ListProjectAssets") {
           return [makeAsset({ id: "asset-2", kind: "image", name: "候选图.png" })];

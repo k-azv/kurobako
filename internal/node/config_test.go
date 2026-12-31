@@ -174,7 +174,7 @@ func TestGetNodeConfigConcurrencyAndViewFailure(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, _, _, nodes, _ := newTestNodeStore(t)
-		video, _ := nodes.CreateNode(ctx, "project", "video")
+		video, _ := nodes.CreateNodeForTest(ctx, "project", "video")
 		entered, release, writerDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		var writeErr error
 		go func() {
@@ -215,8 +215,8 @@ func TestGetNodeConfigConcurrencyAndViewFailure(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		_, _, _, nodes, _ := newTestNodeStore(t)
-		src, _ := nodes.CreateNode(ctx, "project", "text")
-		dst, _ := nodes.CreateNode(ctx, "project", "text")
+		src, _ := nodes.CreateNodeForTest(ctx, "project", "text")
+		dst, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 		done := make(chan struct{})
 		errCh := make(chan error, 1)
 		go func() {
@@ -275,7 +275,7 @@ func TestGetNodeConfigConcurrencyAndViewFailure(t *testing.T) {
 		changes := testkit.NewChanges(t)
 		assets := asset.New(store, changes, testkit.NewMediaServer(t))
 		nodes := node.New(store, assets, changes, generation.New(store, nil, dataDir))
-		video, err := nodes.CreateNode(ctx, "project", "video")
+		video, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -303,11 +303,11 @@ func TestConfigPersistenceIndependentMediaAndText(t *testing.T) {
 		assets := asset.New(store, changes, testkit.NewMediaServer(t))
 		nodes := node.New(store, assets, changes, catalog)
 
-		src, err := nodes.CreateNode(ctx, "project", "image")
+		src, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		target, err := nodes.CreateNode(ctx, "project", "video")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -353,17 +353,16 @@ func TestConfigPersistenceIndependentMediaAndText(t *testing.T) {
 		_, assets, _, nodes, _ := newTestNodeStore(t)
 		assets.RegisterUsageChecker(nodes)
 
-		src, err := nodes.CreateNode(ctx, "project", "image")
+		src, err := nodes.CreateNodeForTest(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
 		}
-		target, err := nodes.CreateNode(ctx, "project", "video")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
 		original := importTestImage(t, assets, "project", "reference.png", 11, 5)
-		replacement := importTestImage(t, assets, "project", "replacement.png", 11, 5)
-		if _, err := nodes.SetNodeContent(ctx, src.ID, original.ID); err != nil {
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, src.ID, original.ID); err != nil {
 			t.Fatal(err)
 		}
 		d, err := nodes.GetNodeConfig(ctx, target.ID)
@@ -375,10 +374,8 @@ func TestConfigPersistenceIndependentMediaAndText(t *testing.T) {
 		if _, err := nodes.SaveNodeConfig(ctx, target.ID, d); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := nodes.SetNodeContent(ctx, src.ID, replacement.ID); err != nil {
-			t.Fatal(err)
-		}
-		if err := nodes.DeleteNode(ctx, src.ID); err != nil {
+		replacementID := replaceTestNodeImage(t, nodes, src.ID, "replacement.png", 12, 5).Node.CurrentAssetID
+		if err := nodes.DeleteNodeForTest(ctx, src.ID); err != nil {
 			t.Fatal(err)
 		}
 
@@ -403,13 +400,13 @@ func TestConfigPersistenceIndependentMediaAndText(t *testing.T) {
 			t.Fatalf("delete unreferenced failed: %v", err)
 		}
 
-		txtNode, _ := nodes.CreateNode(ctx, "project", "text")
+		txtNode, _ := nodes.CreateNodeForTest(ctx, "project", "text")
 		td, _ := nodes.GetNodeConfig(ctx, txtNode.ID)
 		if td.ModelID != "MiniMax-M3.1-Flash" || td.InputMode != "script" {
 			t.Fatalf("default text config = %#v", td)
 		}
 		td.Prompt = promptTokens("扩写第三镜")
-		td.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: replacement.ID, Role: "reference"}}
+		td.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: replacementID, Role: "reference"}}
 		ts, err := nodes.SaveNodeConfig(ctx, txtNode.ID, td)
 		if err != nil || !generation.PromptTokensEqual(ts.Prompt, td.Prompt) || len(ts.References) != 1 || len(ts.Evaluated.Warnings) != 0 {
 			t.Fatalf("saved text config = %#v, err=%v", ts, err)

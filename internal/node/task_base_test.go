@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -156,7 +157,7 @@ func TestSubmitSnapshotFreezeAndModelMutationUnblocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := f.nodes.CreateNode(ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func TestSubmitSnapshotFreezeAndModelMutationUnblocked(t *testing.T) {
 	if !maps.Equal(snapshot.Params, wantParams) {
 		t.Fatalf("frozen params = %v, want %v", snapshot.Params, wantParams)
 	}
-	if !asset.ArchivedPromptTokensEqual(snapshot.Prompt, asset.ArchivedPromptTokensFromText("快照冻结")) {
+	if !reflect.DeepEqual(snapshot.Prompt, asset.ArchivedPromptTokensFromText("快照冻结")) {
 		t.Fatalf("frozen prompt = %#v", snapshot.Prompt)
 	}
 	if strings.Contains(raw, apiKey) || strings.Contains(raw, "api_key") {
@@ -270,7 +271,7 @@ func TestExecutionSnapshotFreezesTextCapabilitiesAndVideoCapability(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		target, err := f.nodes.CreateNode(ctx, "project", "text")
+		target, err := f.nodes.CreateNodeForTest(ctx, "project", "text")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -329,7 +330,7 @@ func TestExecutionSnapshotFreezesTextCapabilitiesAndVideoCapability(t *testing.T
 			t.Fatal(err)
 		}
 		ref := importTestImage(t, f.assets, "project", "snapshot-ref.png", 4, 3)
-		target, err := f.nodes.CreateNode(ctx, "project", "video")
+		target, err := f.nodes.CreateNodeForTest(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -378,7 +379,7 @@ func TestSubmitNodeTaskPreflightErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := f.nodes.CreateNode(ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +420,7 @@ func TestSubmitNodeTaskPreflightErrors(t *testing.T) {
 	addErrCode(t, err, "provider_unavailable_reselect")
 
 	// ExtraValidator 失败返回结构化 config_validation_failed
-	video, err := f.nodes.CreateNode(ctx, "project", "video")
+	video, err := f.nodes.CreateNodeForTest(ctx, "project", "video")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +470,7 @@ func TestProtectedModeSubmitReturnsProviderStoreProtected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := f.nodes.CreateNode(ctx, "project", "image")
+	target, err := f.nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ func TestPrepareNodeFromVersionBlankSourceNameFollowsLocale(t *testing.T) {
 		t.Run(tc.tag, func(t *testing.T) {
 			setNodeTestLocale(t, tc.tag)
 			store, assets, _, nodes, _ := newTestNodeStore(t)
-			source, err := nodes.CreateNode(ctx, "project", "image")
+			source, err := nodes.CreateNodeForTest(ctx, "project", "image")
 			if err != nil {
 				t.Fatal(err)
 			}

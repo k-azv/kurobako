@@ -35,7 +35,7 @@ func TestStartupSchemaCheckUsesAssemblyMigrations(t *testing.T) {
 			t.Fatalf("renamed node = %#v", renamed)
 		}
 		currentAsset := mustImportPNG(t, s, proj.ID, "kept.png", 7, 6, 0)
-		must(s.Nodes.SetNodeContent(ctx, created.Node.ID, currentAsset.ID))(t)
+		must(s.Nodes.FillEmptyNodeFromAsset(ctx, created.Node.ID, currentAsset.ID))(t)
 		currentPath := filepath.Join(mediaRoot, filepath.FromSlash(currentAsset.RelativePath))
 		mustExec(t, s.Store, sqlite.Statement{
 			SQL: `INSERT INTO generation_tasks(
@@ -170,8 +170,8 @@ func TestStartupRestoresConfigAssetDeletionProtection(t *testing.T) {
 	dbPath := filepath.Join(dataDir, "kurobako.db")
 	s := openAppServicesAt(t, dataDir, dbPath)
 	proj := must(s.Projects.CreateProject(ctx, "草稿引用"))(t)
-	target := must(s.Nodes.CreateNode(ctx, proj.ID, "image"))(t)
-	source := must(s.Nodes.CreateNode(ctx, proj.ID, "text"))(t)
+	target := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t).Node
+	source := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 120, 0))(t).Node
 	first := mustImportPNG(t, s, proj.ID, "config-first.png", 4, 4, 10)
 	second := mustImportPNG(t, s, proj.ID, "config-second.png", 4, 4, 20)
 	deleted := mustImportPNG(t, s, proj.ID, "config-deleted.png", 4, 4, 30)

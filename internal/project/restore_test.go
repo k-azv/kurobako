@@ -51,7 +51,7 @@ func (rf *restoreFixture) createNode(t *testing.T, kind string, x, y float64) pr
 func (rf *restoreFixture) setImageContent(t *testing.T, nodeID string) string {
 	t.Helper()
 	a := rf.importPNG(t, rf.projectID, "content.png", 6, 4)
-	if _, err := rf.nodes.SetNodeContent(rf.ctx, nodeID, a.ID); err != nil {
+	if _, err := rf.nodes.FillEmptyNodeFromAsset(rf.ctx, nodeID, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	return a.ID
@@ -139,15 +139,15 @@ func TestDeleteCanvasSelectionCapturesSnapshotAndRestoresEdges(t *testing.T) {
 		if err != nil || len(edgeSnap.Nodes) != 0 || len(edgeSnap.References) != 1 {
 			t.Fatalf("edge snap = %#v, err=%v", edgeSnap, err)
 		}
-		res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, edgeSnap)
+		res, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, edgeSnap, node.RestoreNodesOptions{})
 		if err != nil || len(res.UpdatedNodeIDs) != 1 || res.UpdatedNodeIDs[0] != d.Node.ID {
 			t.Fatalf("edge restore = %#v, err=%v", res, err)
 		}
 		if detail, _ := rf.nodes.GetNode(rf.ctx, d.Node.ID); len(detail.NodeReferences) != 1 {
 			t.Fatalf("node refs = %#v", detail.NodeReferences)
 		}
-		_ = rf.projects.DeleteCanvasNodes(rf.ctx, rf.projectID, []string{s.Node.ID})
-		res, err = rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, edgeSnap)
+		_, _ = rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{s.Node.ID}, nil)
+		res, err = rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, edgeSnap, node.RestoreNodesOptions{})
 		if err != nil || res.SkippedReferenceCount != 1 || len(res.UpdatedNodeIDs) != 0 {
 			t.Fatalf("missing endpoint restore = %#v, err=%v", res, err)
 		}
@@ -191,18 +191,18 @@ func TestRestoreCanvasNodesRejectsMediaDeletedAndRestoresMixedBatch(t *testing.T
 	for _, id := range []string{defCur, defInd, defVer, prmCur, prmInd, prmVer, parCur} {
 		rf.deleteAsset(t, id)
 	}
-	if _, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, project.RestoreCanvasSnapshot{Nodes: snap.Nodes[:1]}); !errors.Is(err, node.ErrRestoreMediaDeleted) {
+	if _, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, project.RestoreCanvasSnapshot{Nodes: snap.Nodes[:1]}, node.RestoreNodesOptions{}); !errors.Is(err, node.ErrRestoreMediaDeleted) {
 		t.Fatalf("restore deleted media = %v, want ErrRestoreMediaDeleted", err)
 	}
 
-	res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snap)
+	res, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, snap, node.RestoreNodesOptions{})
 	if err != nil || len(res.RestoredNodeIDs) != 3 || res.SkippedNodeCount != 1 || res.SkippedAssetCount != 5 || res.SkippedVersionCount != 2 {
 		t.Fatalf("mixed restore = %#v, err=%v", res, err)
 	}
 	if _, err := rf.nodes.GetNode(rf.ctx, defaultN.Node.ID); err == nil {
 		t.Fatal("fully deleted media node was restored")
 	}
-	if got, _ := rf.nodes.GetNode(rf.ctx, promptN.Node.ID); got.CurrentAssetID != "" || generation.PromptTokensPlainText(got.Config.Prompt) != "删除后仍保留的提示词" {
+	if got, _ := rf.nodes.GetNode(rf.ctx, promptN.Node.ID); got.CurrentAssetID != "" || !generation.PromptTokensEqual(got.Config.Prompt, generation.PromptTokensFromText("删除后仍保留的提示词")) {
 		t.Fatalf("restored prompt = %#v", got)
 	}
 	if got, _ := rf.nodes.GetNode(rf.ctx, paramsN.Node.ID); got.Config.Params["restore_custom_param"] != "kept" {
@@ -233,12 +233,12 @@ func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) 
 			t.Fatal(err)
 		}
 
-		res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snap)
+		res, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, snap, node.RestoreNodesOptions{})
 		if err != nil || len(res.RestoredNodeIDs) != 1 || len(res.UpdatedNodeIDs) != 1 {
 			t.Fatalf("restore = %#v, err=%v", res, err)
 		}
 		merged, _ := rf.nodes.GetNodeConfig(rf.ctx, dst.Node.ID)
-		if generation.PromptTokensPlainText(merged.Prompt) != "删除后新增编辑" || len(merged.References) != 2 ||
+		if !generation.PromptTokensEqual(merged.Prompt, generation.PromptTokensFromText("删除后新增编辑")) || len(merged.References) != 2 ||
 			merged.References[0].Kind != "node_reference" || merged.References[0].SourceNodeID != src.Node.ID ||
 			merged.References[1].Kind != "independent_asset" || merged.References[1].AssetID != ind {
 			t.Fatalf("merged config = %#v", merged)
@@ -277,7 +277,7 @@ func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) 
 		rf.deleteAsset(t, n1V1)
 		rf.deleteAsset(t, n2Cur)
 
-		res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snap)
+		res, err := rf.projects.RestoreCanvasNodesWithOptions(rf.ctx, rf.projectID, snap, node.RestoreNodesOptions{})
 		if err != nil || res.SkippedVersionCount != 2 || len(res.RestoredNodeIDs) != 2 {
 			t.Fatalf("partial restore = %#v, err=%v", res, err)
 		}

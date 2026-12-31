@@ -114,7 +114,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	model := f.catalog.ResolveModelForNode(f.ctx, prov.ID, "MiniMax-H3-Image", generation.NodeKindImage)
 
 	proj := f.createProject(t, "黄金归档恢复")
-	target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	target, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +122,11 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	emptyNode, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	emptyNode, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
-	txtUnwired, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	txtUnwired, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	txtCOW, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	txtCOW, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "text")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		asset.NewArchivedTextToken(" 台词 "),
 		asset.NewArchivedRefToken(4, "台词约束"),
 	}
-	if !asset.ArchivedPromptTokensEqual(meta.Prompt, wantArchivedPrompt) {
+	if !reflect.DeepEqual(meta.Prompt, wantArchivedPrompt) {
 		t.Fatalf("archived prompt = %#v, want %#v", meta.Prompt, wantArchivedPrompt)
 	}
 
@@ -325,7 +325,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	}
 	outAfterRename, _ := f.assets.GetAsset(f.ctx, finished.OutputAssetID)
 	metaAfterRename, _ := f.assets.GetAssetMetadata(f.ctx, finished.OutputAssetID)
-	if outAfterRename.Name != "终稿镜头-01-V1.png" || !asset.ArchivedPromptTokensEqual(metaAfterRename.Prompt, wantArchivedPrompt) {
+	if outAfterRename.Name != "终稿镜头-01-V1.png" || !reflect.DeepEqual(metaAfterRename.Prompt, wantArchivedPrompt) {
 		t.Fatalf("post-archive rename polluted archive: asset=%#v meta=%#v", outAfterRename, metaAfterRename)
 	}
 
@@ -357,11 +357,11 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		asset.NewArchivedTextToken(" 台词 "),
 		asset.NewArchivedRefToken(-1, "台词约束"),
 	}
-	if !asset.ArchivedPromptTokensEqual(savedPrompt.Prompt, wantSavedPromptTokens) {
+	if !reflect.DeepEqual(savedPrompt.Prompt, wantSavedPromptTokens) {
 		t.Fatalf("saved prompt tokens = %#v, want %#v", savedPrompt.Prompt, wantSavedPromptTokens)
 	}
 
-	applyTarget, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	applyTarget, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,11 +416,11 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err := f.nodes.RemoveNodeReference(f.ctx, txtUnwired.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	wireDualNode, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	wireDualNode, err := f.createCanvasNodeRecord(f.ctx, proj.ID, "image")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SetNodeContent(f.ctx, wireDualNode.ID, imgDual.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, wireDualNode.ID, imgDual.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.nodes.AddNodeReference(f.ctx, wireDualNode.ID, target.ID); err != nil {

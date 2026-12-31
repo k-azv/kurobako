@@ -28,7 +28,7 @@ func TestCandidateCountIsolationPersistenceAndSwitchCopyOverwriteBranch(t *testi
 	store, assets, nodes := f.store, f.assets, f.nodes
 	provider := createMiniMaxProvider(t, f, "配置账号", "https://api.example.test", "test-key")
 
-	imgNode, err := nodes.CreateNode(ctx, "project", "image")
+	imgNode, err := nodes.CreateNodeForTest(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestCandidateCountIsolationPersistenceAndSwitchCopyOverwriteBranch(t *testi
 	}
 
 	// 文本节点强制为 1
-	textNode, err := nodes.CreateNode(ctx, "project", "text")
+	textNode, err := nodes.CreateNodeForTest(ctx, "project", "text")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestSubmitNodeNativeBatchImageEndToEndAndFirstAdoptionOnly(t *testing.T) {
 
 	f := newMiniMaxEnv(t, defaultEngineOptions())
 	provider := createMiniMaxProvider(t, f, "批量出图账号", server.URL, "batch-key")
-	imgNode, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	imgNode, err := f.nodes.CreateNodeForTest(f.ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
 	}

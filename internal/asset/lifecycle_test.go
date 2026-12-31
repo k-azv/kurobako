@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -211,7 +212,7 @@ func TestMetadataTwoTierDeletionAndUsageGuards(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := f.service.GetAssetMetadata(f.ctx, out.ID); err != nil || got == nil || len(got.Inputs) != 2 || got.Inputs[0].SlotIndex != 0 || !asset.ArchivedPromptTokensEqual(got.Prompt, promptTokens) {
+		if got, err := f.service.GetAssetMetadata(f.ctx, out.ID); err != nil || got == nil || len(got.Inputs) != 2 || got.Inputs[0].SlotIndex != 0 || !reflect.DeepEqual(got.Prompt, promptTokens) {
 			t.Fatalf("metadata = %#v, err=%v", got, err)
 		}
 		if rec, err := f.service.GetAsset(f.ctx, out.ID); err != nil || !rec.HasMetadata {

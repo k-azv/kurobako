@@ -229,12 +229,6 @@ func escapeFontconfigFamily(family string) string {
 	return b.String()
 }
 
-// readFontMetricRatio 解析单字面 .ttf/.otf 或 .ttc 指定子字面的 OpenType 度量比值 (ascent+descent)/unitsPerEm；
-// 可变字体在 fontconfig FC_INDEX 高 16 位编码命名实例序号，仅低 16 位为真实 TTC face index
-func readFontMetricRatio(filePath string, rawIndex int64) float64 {
-	return readOverlayFontMetrics(filePath, rawIndex).metricRatio
-}
-
 func readOverlayFontMetrics(filePath string, rawIndex int64) overlayFontMetrics {
 	fallback := overlayFontMetrics{metricRatio: 1.0}
 	if rawIndex < 0 {

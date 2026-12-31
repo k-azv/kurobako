@@ -202,7 +202,7 @@ func TestSubmitVideoMuxAudioProjectAudioDerivationEdgesAndDuplication(t *testing
 	}
 
 	// 删除源节点后，原视频与原音频均触发二级断链保护且槽位分别为 0:source 与 1:audio
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID, audioNode.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID, audioNode.Node.ID}, nil))(t)
 	vidTier2 := must(s.Assets.DeleteProjectAsset(ctx, video.ID, nil, false))(t)
 	if vidTier2.Deleted || vidTier2.BlockedTier != asset.UsageTierDetachable ||
 		!slices.ContainsFunc(vidTier2.Usages, func(u asset.AssetUsage) bool {
@@ -484,7 +484,7 @@ func TestSubmitVideoMuxAudioLibraryReuseAtomicityGuardsAndDeletedSource(t *testi
 		t.Fatalf("updated_at changed on repeated reuse: first=%d second=%d", updatedAfterFirst, updatedAfterSecond)
 	}
 	// 中途删除源节点（证明任务未锁画布节点），再放行 ffmpeg 验证回退按冻结边界落盘且无悬空连线
-	mustOK(t, s.Projects.DeleteCanvasNodes(ctx, proj.ID, []string{source.Node.ID}))
+	must(s.Projects.DeleteCanvasSelection(ctx, proj.ID, []string{source.Node.ID}, nil))(t)
 	must(s.Catalog.WithdrawTask(ctx, job2.ID))(t)
 	mustOK(t, os.WriteFile(releaseFile, []byte("go"), 0o600))
 

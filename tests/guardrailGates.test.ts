@@ -13,6 +13,13 @@ const { inspectStylesheet } = require("../scripts/check-style-gates.mjs") as {
 const { inspectArchSource } = require("../scripts/check-arch-gates.mjs") as {
   inspectArchSource: (source: string, rawFile: string) => string[];
 };
+const { inspectIpcUsage } = require("../scripts/check-ipc-usage.mjs") as {
+  inspectIpcUsage: (input: {
+    mygoSource: string;
+    clientSource: string;
+    files: { file: string; source: string }[];
+  }) => string[];
+};
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -432,5 +439,127 @@ describe("A2-5 Python E2E AST and hygiene gates", () => {
     });
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
+  });
+
+  test("check-ipc-usage requires every bound IPC method to have a static src/ caller", () => {
+    const mygoSource = `
+      import { call, event } from "mygo-runtime";
+      export const Nodes = {
+        getNode(id: string) { return call("Nodes.GetNode", id); },
+        deadMethod() { return call("Nodes.DeadMethod"); },
+      } as const;
+      export const Assets = {
+        imageUploadURL(origin: string) { return call("Assets.ImageUploadURL", origin); },
+      } as const;
+      export const events = {
+        resourceChanged: event("resourceChanged"),
+      } as const;
+    `;
+    const clientSource = `
+      import { Assets, Nodes } from "@/mygo";
+      export const api = { assets: Assets, nodes: Nodes } as const;
+      export async function uploadUrl() { return Assets.imageUploadURL("http://localhost"); }
+    `;
+
+    expect(
+      inspectIpcUsage({
+        mygoSource,
+        clientSource,
+        files: [
+          { file: "src/api/client.ts", source: clientSource },
+          {
+            file: "src/features/canvas/useNode.ts",
+            source: `
+              import { api } from "@/api/client";
+              export const load = (id: string) => api.nodes.getNode(id);
+            `,
+          },
+        ],
+      }),
+    ).toEqual([expect.stringContaining("[unused-ipc] Nodes.DeadMethod")]);
+
+    expect(
+      inspectIpcUsage({
+        mygoSource,
+        clientSource,
+        files: [
+          { file: "src/api/client.ts", source: clientSource },
+          {
+            file: "src/features/canvas/useNode.ts",
+            source: `
+              import { api } from "@/api/client";
+              export const load = (id: string) => {
+                const { deadMethod } = api.nodes;
+                return [api.nodes.getNode(id), deadMethod()];
+              };
+            `,
+          },
+        ],
+      }),
+    ).toEqual([]);
+
+    expect(
+      inspectIpcUsage({
+        mygoSource,
+        clientSource,
+        files: [
+          { file: "src/api/client.ts", source: clientSource },
+          {
+            file: "src/features/canvas/useNode.ts",
+            source: `
+              import { api } from "@/api/client";
+              export const dyn = (k: "getNode") => api.nodes[k]("1");
+            `,
+          },
+        ],
+      }),
+    ).toEqual(expect.arrayContaining([expect.stringContaining("[dynamic-ipc-access]")]));
+
+    expect(
+      inspectIpcUsage({
+        mygoSource,
+        clientSource,
+        files: [
+          { file: "src/api/client.ts", source: clientSource },
+          {
+            file: "src/features/canvas/useNode.ts",
+            source: `
+              import { api } from "@/api/client";
+              export function first() {
+                const svc = api.nodes;
+                return svc.getNode("1");
+              }
+              export function second(svc: { deadMethod: () => void }) {
+                return svc.deadMethod();
+              }
+              export function third(other: { deadMethod: () => void }) {
+                const svc = other;
+                return svc.deadMethod();
+              }
+            `,
+          },
+        ],
+      }),
+    ).toEqual([expect.stringContaining("[unused-ipc] Nodes.DeadMethod")]);
+
+    expect(
+      inspectIpcUsage({
+        mygoSource,
+        clientSource,
+        files: [
+          { file: "src/api/client.ts", source: clientSource },
+          {
+            file: "src/features/canvas/useNode.ts",
+            source: `
+              import { api } from "@/api/client";
+              export function dynDestructure(action: "getNode") {
+                const { [action]: fn } = api.nodes;
+                return [fn, api.nodes.getNode("1"), api.nodes.deadMethod()];
+              }
+            `,
+          },
+        ],
+      }),
+    ).toEqual([expect.stringContaining("[dynamic-ipc-access]")]);
   });
 });

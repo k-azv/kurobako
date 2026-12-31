@@ -210,7 +210,7 @@ func TestRestoreNodeTypeCheckedGuardsAndTransition(t *testing.T) {
 	image := f.importImage(t, "type-restore.png")
 
 	// ExpectedType 先于 TypeLocked 校验
-	if _, err := f.nodes.SetNodeContent(f.ctx, target.ID, image.ID); err != nil {
+	if _, err := f.nodes.FillEmptyNodeFromAsset(f.ctx, target.ID, image.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := f.nodes.RestoreNodeTypeChecked(f.ctx, target.ID, node.RestoreNodeTypeRequest{
@@ -319,19 +319,17 @@ func TestRestoreNodeContentCapturedTextBodyBaseline(t *testing.T) {
 	_, assets, _, nodes, _ := newTestNodeStore(t)
 	assets.RegisterUsageChecker(nodes)
 
-	target, err := nodes.CreateNode(ctx, "project", "text")
+	target, err := nodes.CreateNodeForTest(ctx, "project", "text")
 	if err != nil {
 		t.Fatal(err)
 	}
-	emptyAsset, err := assets.CreateText(ctx, "project", "")
+	emptyNode, err := nodes.UpdateTextNodeBody(ctx, target.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	emptyAssetID := emptyNode.CurrentAssetID
 	replacement, err := assets.CreateText(ctx, "project", "替换正文")
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := nodes.SetNodeContent(ctx, target.ID, emptyAsset.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -339,7 +337,7 @@ func TestRestoreNodeContentCapturedTextBodyBaseline(t *testing.T) {
 		AssetID:                   replacement.ID,
 		TypeLocked:                true,
 		CheckExpectedCurrent:      true,
-		ExpectedAssetID:           emptyAsset.ID,
+		ExpectedAssetID:           emptyAssetID,
 		ExpectedSelectedVersionID: "",
 		CheckExpectedTextBody:     true,
 		ExpectedTextBody:          "",
@@ -347,7 +345,7 @@ func TestRestoreNodeContentCapturedTextBodyBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.AssetID != emptyAsset.ID || before.TextBody != "" ||
+	if before.AssetID != emptyAssetID || before.TextBody != "" ||
 		after.CurrentAssetID != replacement.ID || after.TextBody != "替换正文" {
 		t.Fatalf("captured restore after=%#v before=%#v", after, before)
 	}
@@ -360,7 +358,7 @@ func TestRestoreNodeContentCapturedTextBodyBaseline(t *testing.T) {
 		t.Fatalf("in-place update = %#v", updated)
 	}
 	if _, _, err := nodes.RestoreNodeContentCaptured(ctx, target.ID, node.NodeContentRestore{
-		AssetID:                   emptyAsset.ID,
+		AssetID:                   emptyAssetID,
 		TypeLocked:                true,
 		CheckExpectedCurrent:      true,
 		ExpectedAssetID:           replacement.ID,
@@ -385,14 +383,14 @@ func TestRestoreTextNodeBodyCapturedGuardsAndCoWFork(t *testing.T) {
 
 	t.Run("in_place_copy_on_write_forks_exclusive_asset", func(t *testing.T) {
 		t.Parallel()
-		_, assets, _, nodes, _ := newTestNodeStore(t)
+		store, assets, _, nodes, _ := newTestNodeStore(t)
 		assets.RegisterUsageChecker(nodes)
 
-		target, err := nodes.CreateNode(ctx, "project", "text")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "text")
 		if err != nil {
 			t.Fatal(err)
 		}
-		holder, err := nodes.CreateNode(ctx, "project", "text")
+		holder, err := nodes.CreateNodeForTest(ctx, "project", "text")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -401,9 +399,7 @@ func TestRestoreTextNodeBodyCapturedGuardsAndCoWFork(t *testing.T) {
 			t.Fatal(err)
 		}
 		sharedAssetID := updated.CurrentAssetID
-		if _, err := nodes.SetNodeContent(ctx, holder.ID, sharedAssetID); err != nil {
-			t.Fatal(err)
-		}
+		attachTestNodeAsset(t, store, holder.ID, sharedAssetID)
 
 		after, before, cowForked, err := nodes.RestoreTextNodeBodyCaptured(ctx, target.ID, node.TextBodyRestore{
 			PrevAssetID:               sharedAssetID,
@@ -440,7 +436,7 @@ func TestRestoreTextNodeBodyCapturedGuardsAndCoWFork(t *testing.T) {
 		_, assets, _, nodes, _ := newTestNodeStore(t)
 		assets.RegisterUsageChecker(nodes)
 
-		target, err := nodes.CreateNode(ctx, "project", "text")
+		target, err := nodes.CreateNodeForTest(ctx, "project", "text")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -448,13 +444,11 @@ func TestRestoreTextNodeBodyCapturedGuardsAndCoWFork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		currentAsset, err := assets.CreateText(ctx, "project", "当前稿")
+		currentNode, err := nodes.UpdateTextNodeBody(ctx, target.ID, "当前稿")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := nodes.SetNodeContent(ctx, target.ID, currentAsset.ID); err != nil {
-			t.Fatal(err)
-		}
+		currentAssetID := currentNode.CurrentAssetID
 
 		if _, _, _, err := nodes.RestoreTextNodeBodyCaptured(ctx, target.ID, node.TextBodyRestore{
 			PrevAssetID:               oldAsset.ID,
@@ -462,7 +456,7 @@ func TestRestoreTextNodeBodyCapturedGuardsAndCoWFork(t *testing.T) {
 			PrevTypeLocked:            true,
 			PrevTextBody:              "期望旧稿",
 			CheckExpectedCurrent:      true,
-			ExpectedAssetID:           currentAsset.ID,
+			ExpectedAssetID:           currentAssetID,
 			ExpectedSelectedVersionID: "",
 			ExpectedTextBody:          "当前稿",
 		}); !errors.Is(err, node.ErrUndoTargetChanged) {
@@ -472,7 +466,7 @@ func TestRestoreTextNodeBodyCapturedGuardsAndCoWFork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if guarded.CurrentAssetID != currentAsset.ID || guarded.TextBody != "当前稿" {
+		if guarded.CurrentAssetID != currentAssetID || guarded.TextBody != "当前稿" {
 			t.Fatalf("guarded node = %#v", guarded)
 		}
 
@@ -482,14 +476,14 @@ func TestRestoreTextNodeBodyCapturedGuardsAndCoWFork(t *testing.T) {
 			PrevTypeLocked:            true,
 			PrevTextBody:              "旧稿",
 			CheckExpectedCurrent:      true,
-			ExpectedAssetID:           currentAsset.ID,
+			ExpectedAssetID:           currentAssetID,
 			ExpectedSelectedVersionID: "",
 			ExpectedTextBody:          "当前稿",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cowForked || before.AssetID != currentAsset.ID || before.TextBody != "当前稿" ||
+		if cowForked || before.AssetID != currentAssetID || before.TextBody != "当前稿" ||
 			after.CurrentAssetID != oldAsset.ID || after.TextBody != "旧稿" || !after.TypeLocked {
 			t.Fatalf("pointer restore cowForked=%v after=%#v before=%#v", cowForked, after, before)
 		}
